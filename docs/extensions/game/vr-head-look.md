@@ -154,6 +154,22 @@ reader thread applies each pose straight to the atomics: the view turns
 at the next present and the tick's overtake lands as any producer's
 would.
 
+#### Enabling VR on the running game
+
+`vr.stream.start {port?, lan?}` opens the same service with no restart and
+turns the stereo eyes on (`head_look_glue.rs`, `head_pose_server::open`);
+the default port is 8771, the one the Quest app dials. The same port and
+interfaces again is success; another is a refusal naming the open one; a
+port another process holds is `UNAVAILABLE` naming it. `vr.stream.stop`
+(`head_pose_server::close`) ends the accept thread and frees the port, ends
+every open `/eyes` and `/audio` stream, and clears the held pose, hands and
+pad; the stereo switch returns to `H2_HEAD_STEREO`. The game process, its
+map and its session are untouched. A connection that posted poses and
+closes (an `adb reverse` socket closes with the cable) releases the input
+at once when it was the last one posting, so a pulled cable does not wait
+out the one-second hold; a headset reconnecting on a new connection keeps
+its pose. `vr.stream.status` answers what is open.
+
 ### The reticle
 
 The game projects the reticle's place through its own camera; the drawn

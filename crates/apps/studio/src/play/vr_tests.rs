@@ -1,0 +1,210 @@
+//! The VR section against the invented game: enable and disable keep the
+//! process and the map, a synthetic pose is one `vr.pose.set`, a held pose
+//! that goes away is named released
+//! (docs/apps/studio/game-view.md, "Enable VR").
+#![cfg(unix)]
+
+use std::sync::{Arc, Mutex};
+
+use agent::Access;
+use agent_proto::sim::SessionKind;
+use agent_proto::{VrStreamStatus, method};
+use serde_json::{Value, json};
+
+use super::pair::Request;
+use super::testing::Temp;
+use super::testing::fake::{Game, until};
+use super::tests::paired_with;
+use super::vr::{Pose, VrOp, head_quat, pose_params};
+use super::*;
+use crate::app::App;
+
+#[derive(Default)]
+struct Fake {
+    status: VrStreamStatus,
+    calls: Vec<(String, Value)>,
+}
+
+type Shared = Arc<Mutex<Fake>>;
+
+fn install(game: &Game, fake: &Shared) {
+    for name in [
+        method::VR_STREAM_START,
+        method::VR_STREAM_STATUS,
+        method::VR_STREAM_STOP,
+        method::VR_POSE_SET,
+    ] {
+        let fake = Arc::clone(fake);
+        game.agent.add_method(name, Access::Act, move |params| {
+            let mut f = fake.lock().unwrap();
+            f.calls.push((name.to_owned(), params.clone()));
+            f.status.pid = std::process::id();
+            match name {
+                method::VR_STREAM_START => {
+                    f.status.on = true;
+                    f.status.port = Some(8771);
+                    f.status.stereo = true;
+                    f.status.lan = params["lan"] == true;
+                }
+                method::VR_STREAM_STOP => {
+                    f.status = VrStreamStatus {
+                        pid: f.status.pid,
+                        ..Default::default()
+                    }
+                }
+                method::VR_POSE_SET => {
+                    f.status.pose_held = true;
+                    return Ok(json!({"took": true, "epoch": 1, "id": 1}));
+                }
+                _ => {}
+            }
+            Ok(serde_json::to_value(&f.status).unwrap())
+        });
+    }
+}
+
+fn setup(tag: &str) -> (Temp, Game, App, Play, Shared) {
+    let fake = Shared::default();
+    let (t, game, app, play) =
+        paired_with(tag, "example", SessionKind::Local, |g| install(g, &fake));
+    (t, game, app, play, fake)
+}
+
+fn names(fake: &Shared) -> Vec<String> {
+    fake.lock()
+        .unwrap()
+        .calls
+        .iter()
+        .map(|c| c.0.clone())
+        .collect()
+}
+
+#[test]
+fn enable_and_disable_keep_the_process_and_the_map() {
+    let (_t, _game, mut app, mut play, fake) = setup("vr-enable");
+    let map = play.map().map(str::to_owned);
+    let pid = play.paired_pid;
+    for round in 0..2 {
+        play.request(Request::Vr(VrOp::Enable { lan: true }));
+        until(&mut play, &mut app, "the service on", |p, _| p.vr.on());
+        let s = play.vr.status.clone().unwrap();
+        assert_eq!(
+            (s.port, s.stereo, s.pid),
+            (Some(8771), true, std::process::id()),
+            "round {round}"
+        );
+        assert!(play.vr.line.contains("no restart"), "{}", play.vr.line);
+        assert_eq!(play.vr.usb, "LAN route: no USB mapping made");
+        play.request(Request::Vr(VrOp::Disable));
+        until(&mut play, &mut app, "the service off", |p, _| {
+            p.vr.status.as_ref().is_some_and(|s| !s.on)
+        });
+        assert!(play.vr.line.contains("released"), "{}", play.vr.line);
+        assert!(play.is_paired(), "still paired to the same game");
+        assert_eq!(
+            (play.map().map(str::to_owned), play.paired_pid),
+            (map.clone(), pid)
+        );
+    }
+    let n = names(&fake);
+    assert_eq!(
+        n.iter().filter(|m| *m == method::VR_STREAM_START).count(),
+        2
+    );
+    assert_eq!(n.iter().filter(|m| *m == method::VR_STREAM_STOP).count(), 2);
+}
+
+#[test]
+fn a_synthetic_pose_is_one_pose_set_with_the_head_and_both_hands() {
+    let (_t, _game, mut app, mut play, fake) = setup("vr-pose");
+    play.request(Request::Vr(VrOp::Enable { lan: true }));
+    until(&mut play, &mut app, "the service on", |p, _| p.vr.on());
+    play.request(Request::Vr(VrOp::Pose {
+        yaw_deg: 90.0,
+        pitch_deg: 0.0,
+        head: [0.0, 1.7, 0.0],
+        hands: true,
+    }));
+    until(&mut play, &mut app, "the pose sent", |p, _| {
+        p.vr.line.starts_with("Pose sent")
+    });
+    let sent = fake
+        .lock()
+        .unwrap()
+        .calls
+        .iter()
+        .find(|c| c.0 == method::VR_POSE_SET)
+        .cloned()
+        .unwrap();
+    let want = serde_json::to_value(pose_params(Pose {
+        yaw_deg: 90.0,
+        pitch_deg: 0.0,
+        head: [0.0, 1.7, 0.0],
+        hands: true,
+    }))
+    .unwrap();
+    assert_eq!(sent.1, want);
+    assert!((sent.1["head"]["p"][1].as_f64().unwrap() - 1.7).abs() < 1e-5);
+    assert_eq!(sent.1["hands"].as_array().map(Vec::len), Some(2));
+    // A quarter turn left about up: y = w = sin 45 degrees.
+    let q = head_quat(90.0, 0.0);
+    assert!(
+        (q[1] - 0.70710678).abs() < 1e-5 && (q[3] - 0.70710678).abs() < 1e-5,
+        "{q:?}"
+    );
+}
+
+#[test]
+fn a_headset_pose_that_goes_away_is_named_released() {
+    let (_t, _game, mut app, mut play, fake) = setup("vr-cable");
+    play.request(Request::Vr(VrOp::Enable { lan: true }));
+    until(&mut play, &mut app, "the service on", |p, _| p.vr.on());
+    fake.lock().unwrap().status.pose_held = true;
+    until(&mut play, &mut app, "the headset's pose seen", |p, _| {
+        p.vr.status.as_ref().is_some_and(|s| s.pose_held)
+    });
+    // The cable goes: the game side releases the pose, the section says so.
+    fake.lock().unwrap().status.pose_held = false;
+    until(&mut play, &mut app, "the release named", |p, _| {
+        p.vr.line.contains("released")
+    });
+    assert!(play.vr.error);
+    assert!(
+        play.vr.on(),
+        "the service stays open for the headset to return"
+    );
+}
+
+#[test]
+fn losing_the_session_forgets_the_service_and_says_why() {
+    let (_t, _game, mut app, mut play, _fake) = setup("vr-lost");
+    play.request(Request::Vr(VrOp::Enable { lan: true }));
+    until(&mut play, &mut app, "the service on", |p, _| p.vr.on());
+    play.disconnect(&mut app);
+    play.update(&mut app);
+    assert!(play.vr.status.is_none());
+    assert!(play.vr.line.contains("session ended"), "{}", play.vr.line);
+}
+
+#[test]
+fn without_a_game_a_request_is_refused_by_name() {
+    let mut app = App::new();
+    let mut play = Play::new();
+    play.vr_request(&mut app, VrOp::Enable { lan: false });
+    assert_eq!(play.vr.line, "VR: not paired");
+    assert!(play.vr.error);
+}
+
+#[test]
+fn adb_missing_is_a_named_refusal() {
+    // A PATH with no adb in it.
+    let dir = Temp::new("vr-no-adb");
+    let was = std::env::var_os("PATH");
+    // SAFETY: tests of this module do not run adb concurrently with this one's PATH.
+    unsafe { std::env::set_var("PATH", &dir.0) };
+    let why = super::vr::find_adb();
+    if let Some(p) = was {
+        unsafe { std::env::set_var("PATH", p) };
+    }
+    assert!(why.unwrap_err().contains("adb is not on the PATH"));
+}

@@ -308,6 +308,10 @@ impl PlayUi {
             }
             theme::section(ui, "Session");
             self.session(ui, app, &view);
+            if view.paired {
+                theme::section(ui, "VR");
+                self.vr(ui, gpu);
+            }
             theme::section(ui, "Bots");
             bots_picker(ui, &mut self.play);
             theme::section(ui, "Player");
@@ -487,6 +491,84 @@ impl PlayUi {
             Outcome::Sent => ui.text_disabled("Sent"),
             Outcome::Applied(generation) => ui.text(format!("In the game: generation {generation}")),
             Outcome::Refused(why) => ui.text_colored(theme::WARN, why),
+        }
+    }
+
+    /// Enable VR on the one game, the synthetic rig and the eyes it draws
+    /// (docs/apps/studio/game-view.md, "Enable VR").
+    fn vr(&mut self, ui: &Ui, gpu: &mut Gpu<'_>) {
+        use play::pair::Request as R;
+        use play::vr::VrOp;
+        let on = self.play.vr.on();
+        let busy = self.play.vr.busy();
+        {
+            let _off = ui.begin_disabled_with_cond(busy);
+            if on {
+                if ui.button("Disable VR##vr") {
+                    self.play.request(R::Vr(VrOp::Disable));
+                }
+            } else if ui.button("Enable VR##vr") {
+                self.play.request(R::Vr(VrOp::Enable { lan: false }));
+            }
+        }
+        if let Some(s) = &self.play.vr.status {
+            let held = if s.pose_held { "pose held" } else { "no pose" };
+            ui.text_disabled(format!(
+                "{} · port {} · {} · process {}",
+                if s.on { "On" } else { "Off" },
+                s.port.map_or("-".into(), |p| p.to_string()),
+                held,
+                s.pid
+            ));
+        }
+        if !self.play.vr.usb.is_empty() {
+            ui.text_disabled(&self.play.vr.usb);
+        }
+        if !self.play.vr.line.is_empty() {
+            if self.play.vr.error {
+                ui.text_colored(theme::WARN, &self.play.vr.line);
+            } else {
+                ui.text(&self.play.vr.line);
+            }
+        }
+        if !on {
+            return;
+        }
+        let mut pose = self.play.vr.pose;
+        let mut changed = false;
+        for (label, v, lo, hi) in [
+            ("Head yaw (deg)##vr-yaw", &mut pose.yaw_deg, -180.0, 180.0),
+            ("Head pitch (deg)##vr-pitch", &mut pose.pitch_deg, -80.0, 80.0),
+            ("Head height (m)##vr-h", &mut pose.head[1], 0.2, 2.2),
+        ] {
+            ui.set_next_item_width(220.0);
+            changed |= ui.slider_config(label, lo, hi).build(v);
+        }
+        changed |= ui.checkbox("Hands##vr-hands", &mut pose.hands);
+        if changed {
+            self.play.vr.pose = pose;
+        }
+        if ui.button("Send pose##vr") {
+            self.play.request(R::Vr(VrOp::Pose {
+                yaw_deg: pose.yaw_deg,
+                pitch_deg: pose.pitch_deg,
+                head: pose.head,
+                hands: pose.hands,
+            }));
+        }
+        for view in ["eyes", "left", "right"] {
+            ui.same_line();
+            if ui.button(format!("Capture {view}##vr-{view}")) {
+                self.play.request(R::Vr(VrOp::Capture(view.into())));
+            }
+        }
+        if let Some(shot) = self.play.vr.shot.as_ref()
+            && let Some(tex) = self.game_view.vr_shot(shot, gpu)
+        {
+            let wide = ui.content_region_avail()[0].max(64.0);
+            let [w, h] = shot.size;
+            ui.image(tex, [wide, wide * h as f32 / w.max(1) as f32]);
+            ui.text_disabled(format!("{} {}x{}", shot.view, w, h));
         }
     }
 

@@ -23,7 +23,7 @@
 use agent_proto::{
     HeadAppliedView, HeadCurrent, HeadParams, HeadRequest, HeadTestcardParams, HeadTestcardReply, RpcError, VrHand,
     VrCaptureParams, VrHandsReply, VrHandsSetParams, VrPad, VrPose, VrPoseSetParams, VrPoseSetReply, VrRigParams,
-    VrScaleReply, VrScaleSetParams, code, method,
+    VrScaleReply, VrScaleSetParams, VrStreamStartParams, VrStreamStatus, VR_STREAM_PORT, code, method,
 };
 use hooks::{Builder, Feature, Manifest, Registry};
 
@@ -446,6 +446,46 @@ fn vr_scale(set: Option<f32>) -> Result<VrScaleReply, String> {
     Ok(VrScaleReply { scale: ws::get(), unit_m: ws::unit_m(), min: ws::MIN, max: ws::MAX })
 }
 
+/// The headset service as `vr.stream.status` reports it.
+fn vr_stream_status() -> VrStreamStatus {
+    let service = crate::head_pose_server::service();
+    VrStreamStatus {
+        on: service.is_some(),
+        opened_by: service.as_ref().map(|s| s.opened_by.to_owned()),
+        port: service.as_ref().map(|s| s.port),
+        lan: service.as_ref().is_some_and(|s| s.lan),
+        #[cfg(feature = "gpu")]
+        stereo: native_render::stereo::active(),
+        #[cfg(not(feature = "gpu"))]
+        stereo: false,
+        pose_held: crate::head_pose_server::immersive_pose().is_some(),
+        since_ms: service.map(|s| s.since.as_millis() as u64),
+        pid: std::process::id(),
+    }
+}
+
+/// `vr.stream.start`: opens the headset service and turns the stereo eyes
+/// on, in this process. Open already on the same port is success.
+fn vr_stream_start(params: VrStreamStartParams) -> Result<VrStreamStatus, String> {
+    let port = params.port.unwrap_or(VR_STREAM_PORT);
+    if port == 0 {
+        return Err("`port` is 0".into());
+    }
+    crate::head_pose_server::open(port, params.lan, "vr.stream.start")?;
+    #[cfg(feature = "gpu")]
+    native_render::stereo::set(true);
+    Ok(vr_stream_status())
+}
+
+/// `vr.stream.stop`: closes the service, releases the headset's input and
+/// turns the stereo eyes back to what `H2_HEAD_STEREO` says.
+fn vr_stream_stop() -> VrStreamStatus {
+    crate::head_pose_server::close();
+    #[cfg(feature = "gpu")]
+    native_render::stereo::set(std::env::var("H2_HEAD_STEREO").is_ok_and(|v| v != "0"));
+    vr_stream_status()
+}
+
 /// The agent API's two methods, on the tick boundary: setting the offset
 /// between ticks keeps a scene's views agreed on one pose.
 fn install_methods(agent: &agent::Agent) {
@@ -520,6 +560,19 @@ fn install_methods(agent: &agent::Agent) {
         };
         vr_capture_arm(params, ctx)
     });
+    let encode = |status: VrStreamStatus| {
+        serde_json::to_value(status).map_err(|err| RpcError::new(code::UNAVAILABLE, err.to_string()))
+    };
+    agent.add_game_method(method::VR_STREAM_START, agent::Access::Act, move |params, _| {
+        let params = if params.is_null() {
+            VrStreamStartParams::default()
+        } else {
+            serde_json::from_value::<VrStreamStartParams>(params).map_err(|err| invalid(err.to_string()))?
+        };
+        encode(vr_stream_start(params).map_err(|why| RpcError::new(code::UNAVAILABLE, why))?)
+    });
+    agent.add_game_method(method::VR_STREAM_STATUS, agent::Access::Read, move |_, _| encode(vr_stream_status()));
+    agent.add_game_method(method::VR_STREAM_STOP, agent::Access::Act, move |_, _| encode(vr_stream_stop()));
     agent.add_game_method(method::VR_SCALE, agent::Access::Read, |_, _| {
         serde_json::to_value(vr_scale(None).map_err(invalid)?)
             .map_err(|err| RpcError::new(code::UNAVAILABLE, err.to_string()))
@@ -809,5 +862,110 @@ mod tests {
         assert!(vr_hands_set(VrHandsSetParams::default(), now).is_err());
         vr_hands_set(VrHandsSetParams { clear: true, ..Default::default() }, now).unwrap();
         assert!(!vr_hands(now).live);
+    }
+
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+
+    fn serial() -> std::sync::MutexGuard<'static, ()> {
+        crate::head_pose_server::tests::IMMERSIVE_TEST.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn get_root(port: u16) -> Option<String> {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).ok()?;
+        stream.set_read_timeout(Some(std::time::Duration::from_secs(2))).ok()?;
+        stream.write_all(b"GET / HTTP/1.1\r\nhost: x\r\n\r\n").ok()?;
+        let mut head = [0u8; 15];
+        stream.read_exact(&mut head).ok()?;
+        Some(String::from_utf8_lossy(&head).into_owned())
+    }
+
+    fn refused(port: u16) -> bool {
+        (0..40).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(25));
+            TcpStream::connect(("127.0.0.1", port)).is_err()
+        })
+    }
+
+    #[test]
+    fn enable_and_disable_keep_the_process_and_free_and_retake_the_port() {
+        let _g = serial();
+        vr_stream_stop();
+        let port = crate::head_pose_adb::test_port();
+        let off = vr_stream_status();
+        assert!(!off.on && off.port.is_none());
+        let on = vr_stream_start(VrStreamStartParams { port: Some(port), lan: false }).unwrap();
+        assert!(on.on && on.port == Some(port) && !on.lan, "{on:?}");
+        assert_eq!((on.pid, on.opened_by.as_deref()), (std::process::id(), Some("vr.stream.start")));
+        assert_eq!(get_root(port).as_deref(), Some("HTTP/1.1 200 OK"));
+        // The same request again is the same service; another port is a named refusal.
+        assert!(vr_stream_start(VrStreamStartParams { port: Some(port), lan: false }).unwrap().on);
+        let why = vr_stream_start(VrStreamStartParams { port: Some(port.wrapping_add(1).max(1)), lan: false })
+            .unwrap_err();
+        assert!(why.contains("already open") && why.contains(&port.to_string()), "{why}");
+        let down = vr_stream_stop();
+        assert!(!down.on && down.pid == off.pid, "{down:?}");
+        assert!(refused(port), "the port is still answering");
+        // And it opens again on the same port, in the same process.
+        assert!(vr_stream_start(VrStreamStartParams { port: Some(port), lan: false }).unwrap().on);
+        assert_eq!(get_root(port).as_deref(), Some("HTTP/1.1 200 OK"));
+        vr_stream_stop();
+    }
+
+    #[test]
+    fn a_port_another_process_holds_is_a_named_failure() {
+        let _g = serial();
+        vr_stream_stop();
+        let held = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = held.local_addr().unwrap().port();
+        let why = vr_stream_start(VrStreamStartParams { port: Some(port), lan: false }).unwrap_err();
+        assert!(why.contains("in use") && why.contains(&port.to_string()), "{why}");
+        assert!(!vr_stream_status().on);
+    }
+
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn a_synthetic_pose_reaches_both_eyes_and_disabling_takes_it_back() {
+        use agent_proto::VrPoseSetParams;
+        let _g = serial();
+        vr_stream_stop();
+        let port = crate::head_pose_adb::test_port();
+        let on = vr_stream_start(VrStreamStartParams { port: Some(port), lan: false }).unwrap();
+        assert!(on.stereo, "enabling turns the stereo eyes on before any pose");
+        let reply = vr_pose_set(VrPoseSetParams {
+            head: Some(VrPose { q: [0.0, 0.0, 0.0, 1.0], p: [0.0, 1.6, 0.0] }),
+            ipd: Some(0.07),
+            ..Default::default()
+        })
+        .unwrap();
+        assert!(reply.took);
+        let drawn = native_render::immersive::latch().expect("the sample reaches the eye draw");
+        let [left, right] = drawn.eyes;
+        let gap = [0, 1, 2].map(|i| right.1[i] - left.1[i]);
+        assert!((gap.iter().map(|v| v * v).sum::<f32>().sqrt() - 0.07).abs() < 1e-4, "{gap:?}");
+        assert!(vr_stream_status().pose_held);
+        let off = vr_stream_stop();
+        assert!(!off.on && !off.pose_held && !off.stereo, "{off:?}");
+        assert!(native_render::immersive::latch().is_none(), "the eyes lose the pose");
+    }
+
+    #[test]
+    fn closing_the_service_releases_the_poses_the_hands_and_the_pad() {
+        let _g = serial();
+        vr_stream_stop();
+        let port = crate::head_pose_adb::test_port();
+        vr_stream_start(VrStreamStartParams { port: Some(port), lan: false }).unwrap();
+        let at = VrPose { q: [0.0, 0.0, 0.0, 1.0], p: [0.1, 1.0, -0.2] };
+        let hand = VrHand { grip: at, aim: at, v: [0.0; 3], w: [0.0; 3], ok: 3 };
+        let now = std::time::Instant::now();
+        vr_hands_set(
+            VrHandsSetParams { hands: Some([hand, hand]), pad: Some(VrPad { b: 1, rt: 1.0, ..Default::default() }), clear: false },
+            now,
+        )
+        .unwrap();
+        assert!(vr_hands(now).live && vr_hands(now).pad_live);
+        vr_stream_stop();
+        let held = vr_hands(std::time::Instant::now());
+        assert!(!held.live && held.hands.is_none() && held.pad.is_none() && !held.pad_live, "{held:?}");
     }
 }

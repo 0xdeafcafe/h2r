@@ -148,6 +148,11 @@ pub fn take_frame(cons: &mut Consumer, rate: u32, seq: &mut u32, out: &mut Vec<u
 
 /// Serves one `/audio` connection until the client goes, a newer one
 /// takes over, or the rate changes.
+/// Ends every audio stream: each sees a newer ticket at its next block.
+pub fn end_streams() {
+    TICKET.fetch_add(1, Ordering::SeqCst);
+}
+
 pub fn serve(stream: &mut TcpStream) {
     let ticket = TICKET.fetch_add(1, Ordering::SeqCst) + 1;
     CLIENTS.fetch_add(1, Ordering::AcqRel);

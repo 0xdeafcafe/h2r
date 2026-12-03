@@ -61,6 +61,8 @@ pub enum Purpose {
     ForgeThings,
     /// One `vr.grip.set` or `vr.grip.reset` of the grip inspector (`play::grip`).
     Grip(u64),
+    /// One call of the VR section (`play::vr`): status, poll, enable, disable, pose or capture.
+    Vr(&'static str),
     /// A call the user asked for by hand.
     Other,
 }

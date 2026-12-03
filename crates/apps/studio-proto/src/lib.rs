@@ -380,6 +380,7 @@ pub mod method {
     pub const GAME_EDIT: &str = "game.edit";
     pub const GAME_CONTROL: &str = "game.control";
     pub const GAME_GRIP: &str = "game.grip";
+    pub const GAME_VR: &str = "game.vr";
     pub const GAME_SETTINGS: &str = "game.settings";
     pub const GAME_PREVIEW: &str = "game.preview";
     pub const GAME_AUDIO: &str = "game.audio";

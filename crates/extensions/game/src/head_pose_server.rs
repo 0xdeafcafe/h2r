@@ -675,6 +675,33 @@ pub fn rumble_header(r: input::gamepad::Rumble) -> String {
 
 /// Serves one connection: the page, the pose POSTs, and `/eyes`'s
 /// stream, until it closes.
+/// Connections that have posted an immersive pose and are still open.
+static POSTERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// A pose-posting connection's end: the last one to end releases the
+/// headset's pose, hands and pad. An `adb reverse` socket closes with the
+/// cable, so a pulled cable stops the input at once instead of a second
+/// later; a headset reconnecting posts on its new connection before the
+/// old one is dropped, so a reconnect releases nothing.
+struct PosterGuard(bool);
+
+impl PosterGuard {
+    fn posted(&mut self) {
+        if !self.0 {
+            self.0 = true;
+            POSTERS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+}
+
+impl Drop for PosterGuard {
+    fn drop(&mut self) {
+        if self.0 && POSTERS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst) == 1 {
+            clear_immersive();
+        }
+    }
+}
+
 fn serve(mut stream: TcpStream) {
     // No Nagle: a pose answer is two small writes (head, body), and the
     // chunks of the eye stream are written one a unit; held back for an
@@ -685,7 +712,13 @@ fn serve(mut stream: TcpStream) {
         return;
     };
     let mut reader = BufReader::new(clone);
+    let opened_in = generation();
+    let mut poster = PosterGuard(false);
     while let Some(request) = read_request(&mut reader) {
+        // A closed service answers nothing and applies nothing.
+        if generation() != opened_in {
+            return;
+        }
         // The eye stream holds the connection for as long as the
         // client stays: it answers outside the request loop, which
         // ends with the connection (`connection: close`).
@@ -722,6 +755,7 @@ fn serve(mut stream: TcpStream) {
             ("POST", "/pose") if is_immersive(&request.body) => {
                 match parse_immersive(&request.body) {
                     Some(pose) => {
+                        poster.posted();
                         apply_immersive(pose);
                         ("HTTP/1.1 204 No Content", "text/plain", Vec::new())
                     }
@@ -806,6 +840,7 @@ fn serve_eyes(stream: &mut TcpStream) {
     // app's connection open forever, and it would otherwise go on
     // stealing frames from the live one.
     let ticket = EYES_TICKET.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+    let opened_in = generation();
     crate::head_eyes::attach();
     let mut live = stream
         .write_all(EYES_HEAD.as_bytes())
@@ -838,10 +873,17 @@ fn serve_eyes(stream: &mut TcpStream) {
         // page waiting on a tail that never comes.
         let encoder_ok = crate::head_eyes::available();
         let newest = EYES_TICKET.load(std::sync::atomic::Ordering::SeqCst) == ticket;
-        if live && !(encoder_ok && newest) {
-            ended = if encoder_ok { "a newer client took the stream" } else { "the encoder gave up" };
+        let open = generation() == opened_in;
+        if live && !(encoder_ok && newest && open) {
+            ended = if !open {
+                "the headset service closed"
+            } else if encoder_ok {
+                "a newer client took the stream"
+            } else {
+                "the encoder gave up"
+            };
         }
-        live = live && encoder_ok && newest;
+        live = live && encoder_ok && newest && open;
     }
     eprintln!("head pose: /eyes ended: {ended}");
     let _ = stream.write_all(chunk_end());
@@ -884,29 +926,129 @@ pub fn start_from_env() {
         return;
     };
     let lan = std::env::var_os("H2_HEAD_POSE_LAN").is_some();
+    match open(port, lan, "H2_HEAD_POSE") {
+        Ok(()) => crate::head_pose_adb::offer(port),
+        Err(why) => eprintln!("head pose: {why}"),
+    }
+}
+
+/// The listener the headset service holds: who opened it, where, and the
+/// flag that ends its accept thread.
+struct Running {
+    port: u16,
+    lan: bool,
+    opened_by: &'static str,
+    since: std::time::Instant,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+static SERVICE: std::sync::Mutex<Option<Running>> = std::sync::Mutex::new(None);
+
+/// Bumped by [`close`]: a connection opened before it ends at its next
+/// request or chunk, so a closed service keeps no stream and applies no pose.
+static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn service_state() -> std::sync::MutexGuard<'static, Option<Running>> {
+    SERVICE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub(crate) fn generation() -> u64 {
+    GENERATION.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// What the service holds, for `vr.stream.status`: port, interfaces, who
+/// opened it and for how long. `None` while closed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ServiceInfo {
+    pub port: u16,
+    pub lan: bool,
+    pub opened_by: &'static str,
+    pub since: Duration,
+}
+
+pub fn service() -> Option<ServiceInfo> {
+    service_state().as_ref().map(|r| ServiceInfo {
+        port: r.port,
+        lan: r.lan,
+        opened_by: r.opened_by,
+        since: r.since.elapsed(),
+    })
+}
+
+/// Opens the service on `port` (every interface with `lan`): one accept
+/// thread that [`close`] ends and releases the port of, one reader thread
+/// per connection. Open already on the same port and interfaces is
+/// success; on another is a named refusal, and a port another process
+/// holds is a named failure.
+pub fn open(port: u16, lan: bool, opened_by: &'static str) -> Result<(), String> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let mut state = service_state();
+    if let Some(held) = state.as_ref() {
+        return if (held.port, held.lan) == (port, lan) {
+            Ok(())
+        } else {
+            Err(format!(
+                "the headset service is already open on port {} ({}); close it first",
+                held.port,
+                if held.lan { "every interface" } else { "loopback" }
+            ))
+        };
+    }
     let host = if lan { "0.0.0.0" } else { "127.0.0.1" };
-    let listener = match TcpListener::bind((host, port)) {
-        Ok(listener) => listener,
-        Err(why) => {
-            eprintln!("head pose: not listening on {host}:{port}: {why}");
-            return;
+    // A service just closed frees its port within one accept poll.
+    let mut bound = TcpListener::bind((host, port));
+    for _ in 0..10 {
+        if bound.as_ref().is_ok() {
+            break;
         }
-    };
-    eprintln!(
-        "head pose: listening on http://{host}:{port}/ (adb reverse tcp:{port} tcp:{port})"
-    );
-    crate::head_pose_adb::offer(port);
+        thread::sleep(Duration::from_millis(30));
+        bound = TcpListener::bind((host, port));
+    }
+    let listener =
+        bound.map_err(|why| format!("not listening on {host}:{port}: {why} (is the port in use?)"))?;
+    listener
+        .set_nonblocking(true)
+        .map_err(|why| format!("the listener on {host}:{port} cannot poll: {why}"))?;
+    let stop = std::sync::Arc::new(AtomicBool::new(false));
+    let flag = std::sync::Arc::clone(&stop);
     thread::Builder::new()
         .name("head-pose-accept".to_owned())
         .spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                _ = thread::Builder::new()
-                    .name("head-pose-serve".to_owned())
-                    .spawn(move || serve(stream));
+            while !flag.load(Ordering::SeqCst) {
+                match listener.accept() {
+                    Ok((stream, _)) => {
+                        _ = stream.set_nonblocking(false);
+                        _ = thread::Builder::new()
+                            .name("head-pose-serve".to_owned())
+                            .spawn(move || serve(stream));
+                    }
+                    Err(_) => thread::sleep(Duration::from_millis(20)),
+                }
             }
+            // The listener drops here: the port is free again.
         })
-        .map_err(|why| eprintln!("head pose: no accept thread: {why}"));
+        .map_err(|why| format!("no accept thread: {why}"))?;
+    eprintln!(
+        "head pose: listening on http://{host}:{port}/ (adb reverse tcp:{port} tcp:{port})"
+    );
+    *state = Some(Running { port, lan, opened_by, since: std::time::Instant::now(), stop });
+    Ok(())
+}
+
+/// Closes the service: the accept thread ends and frees the port, every
+/// open connection ends at its next request or chunk, and the headset's
+/// pose, hands and pad are released ([`clear_immersive`]). False when it
+/// was not open (the release still happens).
+pub fn close() -> bool {
+    let held = service_state().take();
+    GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    if let Some(held) = &held {
+        held.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        eprintln!("head pose: closed (port {})", held.port);
+    }
+    crate::head_audio::end_streams();
+    clear_immersive();
+    held.is_some()
 }
 
 #[cfg(test)]
@@ -1245,5 +1387,45 @@ pub(crate) mod tests {
         assert_eq!(immersive_pose().map(|p| p.id), Some(second.id));
         clear_immersive();
         assert!(immersive_pose().is_none());
+    }
+
+    /// A cable pulled closes the headset's `adb reverse` socket: the
+    /// connection that was posting poses ends, and its pose, hands and
+    /// pad are released at once, not a second later.
+    #[test]
+    fn the_last_posting_connection_ending_releases_the_input() {
+        let _g = IMMERSIVE_TEST.lock().unwrap_or_else(|e| e.into_inner());
+        close();
+        clear_immersive();
+        let port = crate::head_pose_adb::test_port();
+        open(port, false, "test").unwrap();
+        let post = |stream: &mut TcpStream, id: u64| {
+            let body = BODY.replace("\"id\":7", &format!("\"id\":{id}"));
+            let request = format!(
+                "POST /pose HTTP/1.1\r\nhost: x\r\ncontent-length: {}\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(request.as_bytes()).unwrap();
+            let mut answer = [0u8; 12];
+            stream.read_exact(&mut answer).unwrap();
+            assert_eq!(&answer, b"HTTP/1.1 204");
+        };
+        let mut old = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        post(&mut old, 1);
+        assert!(immersive_pose().is_some());
+        // A reconnect posts on its own connection before the old one drops:
+        // nothing is released.
+        let mut new = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        post(&mut new, 2);
+        drop(old);
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(immersive_pose().is_some(), "an old connection ending took the new one's pose");
+        drop(new);
+        let released = (0..60).any(|_| {
+            std::thread::sleep(Duration::from_millis(25));
+            immersive_pose().is_none()
+        });
+        assert!(released, "the last posting connection ended and the pose was kept");
+        close();
     }
 }

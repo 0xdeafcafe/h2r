@@ -40,6 +40,7 @@ mod edits;
 mod feedback;
 mod forge;
 pub mod grip;
+pub mod vr;
 pub mod stage;
 mod subject;
 pub use edits::Apply;
@@ -49,6 +50,8 @@ pub(crate) mod testing;
 mod reload_tests;
 #[cfg(all(test, unix))]
 mod grip_tests;
+#[cfg(all(test, unix))]
+mod vr_tests;
 #[cfg(test)]
 mod tests;
 
@@ -326,6 +329,8 @@ pub struct Play {
     subject: subject::State,
     /// The grip inspector's state (`play::grip`).
     pub grip: grip::State,
+    /// The VR section's state (`play::vr`).
+    pub vr: vr::State,
 }
 
 impl Default for Play {
@@ -389,6 +394,7 @@ impl Play {
             queue: Vec::new(),
             subject: Default::default(),
             grip: Default::default(),
+            vr: Default::default(),
         }
     }
 
@@ -990,6 +996,7 @@ impl Play {
         self.drive_camera(app);
         self.drive_overlays(app);
         self.drive_input(app);
+        self.vr_tick(now);
         self.remember_place(app);
         self.maybe_spawn(app);
         self.continue_playtest(app);
@@ -1088,6 +1095,7 @@ impl Play {
                     self.playtest_consent = false;
                 }
                 Request::Grip(op) => self.grip_request(app, op),
+                Request::Vr(op) => self.vr_request(app, op),
                 Request::Pause => self.pause(),
                 Request::Resume => self.resume(),
                 Request::Step(ticks) => self.step(ticks),
@@ -1248,6 +1256,7 @@ impl Play {
             "prompt": app.pairing.prompt.as_ref().map(|p| p.id),
             "playtest_busy": link.playtest_busy,
             "grip": self.grip.view(),
+            "vr": self.vr.view(),
         });
         app.pairing.published = Some(published);
         app.pairing.link = Some(link.into());
@@ -1441,6 +1450,7 @@ impl Play {
             }
             (Purpose::Subject(ticket), result) => self.subject_answer(app, ticket, result),
             (Purpose::Grip(id), result) => self.grip_answer(app, id, result),
+            (Purpose::Vr(what), result) => self.vr_answer(app, what, result),
             (Purpose::Forge, result) => self.forge_propose_answer(app, result),
             (Purpose::ForgeThings, result) => self.forge_things_answer(app, result),
             (Purpose::Other, _) if method == agent_proto::editor::method::MARKS => {}

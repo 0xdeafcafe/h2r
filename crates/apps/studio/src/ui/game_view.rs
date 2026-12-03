@@ -43,6 +43,8 @@ pub struct GameViewUi {
     pub line: String,
     /// The frame (`rev`, size) the texture holds.
     pub uploaded: Option<(u64, [u32; 2])>,
+    /// The VR section's eye capture (`play::vr::Shot`).
+    vr: Option<Texture>,
 }
 
 impl GameViewUi {
@@ -100,6 +102,55 @@ impl GameViewUi {
             _ => theme::WARN,
         };
         ui.text_colored(colour, &self.line);
+    }
+
+    /// The newest eye capture as a texture, uploaded when its `rev` changes.
+    pub fn vr_shot(&mut self, shot: &crate::play::vr::Shot, gpu: &mut Gpu<'_>) -> Option<dear_imgui_rs::TextureId> {
+        let size = (shot.size[0], shot.size[1]);
+        if size.0 == 0 || size.1 == 0 || shot.rgba.len() != (size.0 * size.1 * 4) as usize {
+            return None;
+        }
+        if self.vr.as_ref().is_none_or(|t| t.size != size) {
+            let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("vr eyes"),
+                size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            let view = texture.create_view(&Default::default());
+            let id = match self.vr.as_ref().map(|t| t.id) {
+                Some(id) => gpu.renderer.update_external_texture(id, &view).map(|()| id),
+                None => gpu.renderer.register_external_texture(&view),
+            };
+            let id = match id {
+                Ok(id) => id,
+                Err(e) => {
+                    eprintln!("vr eyes texture: {e}");
+                    return None;
+                }
+            };
+            self.vr = Some(Texture { texture, id, size, rev: u64::MAX });
+        }
+        let t = self.vr.as_mut()?;
+        if t.rev != shot.rev {
+            gpu.queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &t.texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &shot.rgba,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * size.0), rows_per_image: Some(size.1) },
+                wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+            );
+            t.rev = shot.rev;
+        }
+        Some(t.id.texture_id())
     }
 
     fn upload(&mut self, picture: &Picture, gpu: &mut Gpu<'_>) -> Option<dear_imgui_rs::TextureId> {

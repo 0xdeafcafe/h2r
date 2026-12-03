@@ -82,6 +82,12 @@ One game session per Studio instance, launched or connected ([game-view.md](../g
   game, an open map or a pause returns `REFUSED` when that requirement
   is missing. The pill's **Open** action uses the normal map selection
   path (`doc.open {map}` for a map in the source).
+- **VR.** `game.vr {op}` queues one step of the Game panel's VR section
+  ([game-view.md](../game-view.md#enable-vr)): `enable {lan?}` and `disable`
+  (`vr.stream.start`/`stop`), `pose {yaw_deg?, pitch_deg?, head?: [x, y, z],
+  hands?}` (`vr.pose.set`), `capture {view?: eyes|left|right}` (`vr.capture`)
+  and `status`, which reads `{on, status, line, error, usb, busy, pose,
+  shot}`. Steps answer `{"requested":true}`; `REFUSED` without a pairing.
 - **Grip inspector.** `game.grip {op}` queues one step of the Game panel's
   Grip section ([game-view.md](../game-view.md#the-grip-edit)): `open {path?}`
   reads a `vr-grip` file (default `content/vr/grips/shotgun.grip.yaml` found

@@ -1,0 +1,444 @@
+//! Enable VR on Studio's one game: the headset service opened in the
+//! running process (`vr.stream.start`), the first USB pairing through
+//! `adb reverse`, synthetic rig poses (`vr.pose.set`) and the eyes captured
+//! into the Game panel (docs/apps/studio/game-view.md, "Enable VR").
+//!
+//! * Enable and Disable are calls on the one session; the game keeps its
+//!   process and map. Disable also releases the headset's input (the game
+//!   side), so a pulled cable and a click end the same way.
+//! * `adb` is run on a thread: no `adb` on the PATH is a named refusal that
+//!   leaves the service open for a LAN or manual route.
+//! * The status is polled once a second while the service is on; a held
+//!   headset pose that goes away is shown as released.
+use std::path::PathBuf;
+use std::process::Command;
+use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
+
+use agent_proto::{
+    RpcError, VR_STREAM_PORT, VrCaptureParams, VrCaptureReply, VrHand, VrPose, VrPoseSetParams,
+    VrStreamStartParams, VrStreamStatus, method,
+};
+use serde_json::{Value, json};
+
+use super::Play;
+use super::link::Purpose;
+use crate::app::App;
+
+const POLL_EVERY: Duration = Duration::from_secs(1);
+/// A synthetic post holds the game's pose for a second; the panel names a
+/// release as the headset's only after this long without one.
+const SYNTHETIC_HELD: Duration = Duration::from_millis(2500);
+
+/// What the VR section is asked to do.
+#[derive(Clone, Debug, PartialEq)]
+pub enum VrOp {
+    Enable {
+        lan: bool,
+    },
+    Disable,
+    Status,
+    /// One synthetic rig sample: head yaw and pitch (degrees) at a position
+    /// (metres), hands on or off.
+    Pose {
+        yaw_deg: f32,
+        pitch_deg: f32,
+        head: [f32; 3],
+        hands: bool,
+    },
+    /// The eyes as a PNG: `eyes`, `left` or `right`.
+    Capture(String),
+}
+
+/// An eye capture the panel shows.
+pub struct Shot {
+    pub path: PathBuf,
+    pub size: [u32; 2],
+    pub view: String,
+    pub rgba: Vec<u8>,
+    pub rev: u64,
+}
+
+/// The section's state.
+#[derive(Default)]
+pub struct State {
+    pub status: Option<VrStreamStatus>,
+    /// The last line the section shows: what happened and why.
+    pub line: String,
+    pub error: bool,
+    /// The USB route: what `adb reverse` said.
+    pub usb: String,
+    adb: Option<Receiver<Result<String, String>>>,
+    next_poll: Option<Instant>,
+    synthetic_at: Option<Instant>,
+    pub pose: Pose,
+    pub shot: Option<Shot>,
+    shots: u64,
+    /// The pose was held last poll.
+    was_held: bool,
+    pending: Option<&'static str>,
+}
+
+/// The synthetic rig the controls drive.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pose {
+    pub yaw_deg: f32,
+    pub pitch_deg: f32,
+    pub head: [f32; 3],
+    pub hands: bool,
+}
+
+impl Default for Pose {
+    fn default() -> Self {
+        Self {
+            yaw_deg: 0.0,
+            pitch_deg: 0.0,
+            head: [0.0, 1.6, 0.0],
+            hands: true,
+        }
+    }
+}
+
+impl State {
+    pub fn on(&self) -> bool {
+        self.status.as_ref().is_some_and(|s| s.on)
+    }
+
+    pub fn busy(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    /// For `game.status` and `game.vr {op: status}`.
+    pub fn view(&self) -> Value {
+        json!({
+            "on": self.on(),
+            "status": self.status,
+            "line": self.line,
+            "error": self.error,
+            "usb": self.usb,
+            "busy": self.busy(),
+            "pose": {
+                "yaw_deg": self.pose.yaw_deg,
+                "pitch_deg": self.pose.pitch_deg,
+                "head": self.pose.head,
+                "hands": self.pose.hands,
+            },
+            "shot": self.shot.as_ref().map(|s| json!({"path": s.path, "size": s.size, "view": s.view})),
+        })
+    }
+
+    fn say(&mut self, line: impl Into<String>, error: bool) {
+        self.line = line.into();
+        self.error = error;
+    }
+}
+
+/// The quaternion `[x, y, z, w]` for a yaw (+ turns left) then a pitch.
+pub fn head_quat(yaw_deg: f32, pitch_deg: f32) -> [f32; 4] {
+    let (hy, hp) = (yaw_deg.to_radians() * 0.5, pitch_deg.to_radians() * 0.5);
+    let (qy, qx) = (
+        [0.0, hy.sin(), 0.0, hy.cos()],
+        [hp.sin(), 0.0, 0.0, hp.cos()],
+    );
+    let [ax, ay, az, aw] = qy;
+    let [bx, by, bz, bw] = qx;
+    [
+        aw * bx + ax * bw + ay * bz - az * by,
+        aw * by - ax * bz + ay * bw + az * bx,
+        aw * bz + ax * by - ay * bx + az * bw,
+        aw * bw - ax * bx - ay * by - az * bz,
+    ]
+}
+
+/// The `vr.pose.set` a synthetic pose is.
+pub fn pose_params(p: Pose) -> VrPoseSetParams {
+    let at = |x: f32| VrPose {
+        q: [0.0, 0.0, 0.0, 1.0],
+        p: [p.head[0] + x, p.head[1] - 0.4, p.head[2] - 0.3],
+    };
+    let hand = |x: f32| VrHand {
+        grip: at(x),
+        aim: at(x),
+        v: [0.0; 3],
+        w: [0.0; 3],
+        ok: 3,
+    };
+    VrPoseSetParams {
+        head: Some(VrPose {
+            q: head_quat(p.yaw_deg, p.pitch_deg),
+            p: p.head,
+        }),
+        hands: p.hands.then(|| [hand(-0.2), hand(0.2)]),
+        ..Default::default()
+    }
+}
+
+/// `adb` on the PATH, or why not.
+pub fn find_adb() -> Result<PathBuf, String> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path)
+        .map(|dir| dir.join("adb"))
+        .find(|p| p.is_file())
+        .ok_or_else(|| {
+            "adb is not on the PATH: install Android platform-tools to pair a headset over USB (or enable with the LAN route)".into()
+        })
+}
+
+/// `adb reverse tcp:<port> tcp:<port>` (or its removal), as the one line the
+/// panel shows. Named refusals for no adb, no device and no authorisation.
+pub fn adb_reverse(port: u16, remove: bool) -> Result<String, String> {
+    let adb = find_adb()?;
+    let spec = format!("tcp:{port}");
+    let mut cmd = Command::new(adb);
+    if remove {
+        cmd.args(["reverse", "--remove", &spec]);
+    } else {
+        cmd.args(["reverse", &spec, &spec]);
+    }
+    let out = cmd.output().map_err(|e| format!("adb did not run: {e}"))?;
+    let text = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+    if out.status.success() {
+        return Ok(if remove {
+            "USB route removed".into()
+        } else {
+            format!("USB connected: the headset's localhost:{port} is this game")
+        });
+    }
+    Err(if text.contains("unauthorized") {
+        "the headset has not authorised this Mac: accept the USB debugging prompt in the headset"
+            .into()
+    } else if text.contains("no devices") || text.contains("not found") {
+        "no headset on USB: plug it in and turn on USB debugging".into()
+    } else if text.contains("Address already in use") || text.contains("already") {
+        format!("port {port} is already mapped on the headset by another host")
+    } else {
+        format!("adb reverse failed: {text}")
+    })
+}
+
+impl Play {
+    fn vr_blocked(&self, name: &str) -> Option<String> {
+        if !self.is_paired() {
+            return Some("not paired".into());
+        }
+        self.require_method(name).err()
+    }
+
+    /// One `game.vr` operation.
+    pub(super) fn vr_request(&mut self, app: &mut App, op: VrOp) {
+        let (name, params, what) = match op {
+            VrOp::Status => (method::VR_STREAM_STATUS, Value::Null, "status"),
+            VrOp::Enable { lan } => (
+                method::VR_STREAM_START,
+                json!(VrStreamStartParams { port: None, lan }),
+                "enable",
+            ),
+            VrOp::Disable => (method::VR_STREAM_STOP, Value::Null, "disable"),
+            VrOp::Pose {
+                yaw_deg,
+                pitch_deg,
+                head,
+                hands,
+            } => {
+                self.vr.pose = Pose {
+                    yaw_deg,
+                    pitch_deg,
+                    head,
+                    hands,
+                };
+                self.vr.synthetic_at = Some(Instant::now());
+                (
+                    method::VR_POSE_SET,
+                    json!(pose_params(self.vr.pose)),
+                    "pose",
+                )
+            }
+            VrOp::Capture(view) => {
+                self.vr.shots += 1;
+                let out = std::env::temp_dir().join(format!(
+                    "studio-vr-{}-{}.png",
+                    std::process::id(),
+                    self.vr.shots
+                ));
+                (
+                    method::VR_CAPTURE,
+                    json!(VrCaptureParams {
+                        view,
+                        out: Some(out.display().to_string())
+                    }),
+                    "capture",
+                )
+            }
+        };
+        if let Some(why) = self.vr_blocked(name) {
+            self.vr.say(format!("VR: {why}"), true);
+            app.error(format!("VR: {why}"));
+            return;
+        }
+        self.vr.pending = Some(what);
+        self.call(name, params, Purpose::Vr(what));
+    }
+
+    /// Polls the service while it is on, reads the USB route's answer and
+    /// forgets everything when the session is gone.
+    pub(super) fn vr_tick(&mut self, now: Instant) {
+        if !self.is_paired() {
+            if self.vr.status.take().is_some() {
+                self.vr.say(
+                    "The game session ended: the headset service went with it",
+                    true,
+                );
+            }
+            self.vr.was_held = false;
+            self.vr.pending = None;
+            return;
+        }
+        if let Some(rx) = &self.vr.adb
+            && let Ok(result) = rx.try_recv()
+        {
+            self.vr.adb = None;
+            match result {
+                Ok(line) => self.vr.usb = line,
+                Err(why) => self.vr.usb = format!("USB: {why}"),
+            }
+        }
+        let due = self.vr.next_poll.is_none_or(|t| now >= t);
+        let wants =
+            self.vr.on() || (self.vr.status.is_none() && self.has_method(method::VR_STREAM_STATUS));
+        if due && wants && self.vr.pending.is_none() {
+            self.vr.next_poll = Some(now + POLL_EVERY);
+            self.vr.pending = Some("poll");
+            self.call(method::VR_STREAM_STATUS, Value::Null, Purpose::Vr("poll"));
+        }
+    }
+
+    /// The game's answer to a VR call.
+    pub(super) fn vr_answer(
+        &mut self,
+        app: &mut App,
+        what: &'static str,
+        result: Result<Value, RpcError>,
+    ) {
+        self.vr.pending = None;
+        let reply = match result {
+            Ok(v) => v,
+            Err(e) => {
+                let why = format!("VR {what}: {}", e.message);
+                if what != "poll" {
+                    app.error(why.clone());
+                }
+                self.vr.say(why, true);
+                return;
+            }
+        };
+        match what {
+            "status" | "poll" | "enable" | "disable" => {
+                let Ok(status) = serde_json::from_value::<VrStreamStatus>(reply) else {
+                    self.vr
+                        .say(format!("VR {what}: the game's answer does not read"), true);
+                    return;
+                };
+                let held = status.pose_held;
+                let synthetic = self
+                    .vr
+                    .synthetic_at
+                    .is_some_and(|t| t.elapsed() < SYNTHETIC_HELD);
+                if self.vr.was_held && !held && status.on && !synthetic {
+                    self.vr.say(
+                        "Headset input released: the cable or the headset went away",
+                        true,
+                    );
+                }
+                self.vr.was_held = held && !synthetic;
+                match what {
+                    "enable" if status.on => {
+                        let port = status.port.unwrap_or(VR_STREAM_PORT);
+                        self.vr.say(
+                            format!("VR on, port {port}, process {} (no restart)", status.pid),
+                            false,
+                        );
+                        if status.lan {
+                            self.vr.usb = "LAN route: no USB mapping made".into();
+                        } else {
+                            self.vr.usb = "USB: mapping...".into();
+                            let (tx, rx) = channel();
+                            self.vr.adb = Some(rx);
+                            std::thread::spawn(move || _ = tx.send(adb_reverse(port, false)));
+                        }
+                    }
+                    "disable" => {
+                        self.vr
+                            .say("VR off: the headset's input is released", false);
+                        let port = self
+                            .vr
+                            .status
+                            .as_ref()
+                            .and_then(|s| s.port)
+                            .unwrap_or(VR_STREAM_PORT);
+                        self.vr.usb.clear();
+                        self.vr.was_held = false;
+                        std::thread::spawn(move || _ = adb_reverse(port, true));
+                    }
+                    _ => {}
+                }
+                self.vr.status = Some(status);
+            }
+            "pose" => {
+                if reply["took"] == false {
+                    self.vr.say("The game dropped the sample as stale", true);
+                } else {
+                    self.vr
+                        .say(format!("Pose sent (id {})", reply["id"]), false);
+                }
+            }
+            "capture" => match serde_json::from_value::<VrCaptureReply>(reply) {
+                Ok(r) => match read_png(&r.path) {
+                    Ok((size, rgba)) => {
+                        let rev = self.vr.shot.as_ref().map_or(1, |s| s.rev + 1);
+                        self.vr.say(
+                            format!(
+                                "Captured {} at {}x{}, pose {}",
+                                r.view, size[0], size[1], r.pose_id
+                            ),
+                            false,
+                        );
+                        self.vr.shot = Some(Shot {
+                            path: r.path.into(),
+                            size,
+                            view: r.view,
+                            rgba,
+                            rev,
+                        });
+                    }
+                    Err(why) => self
+                        .vr
+                        .say(format!("The capture does not read: {why}"), true),
+                },
+                Err(e) => self
+                    .vr
+                    .say(format!("The capture answer does not read: {e}"), true),
+            },
+            _ => {}
+        }
+    }
+}
+
+/// An RGBA8 PNG: size and pixels.
+pub fn read_png(path: &str) -> Result<([u32; 2], Vec<u8>), String> {
+    let file = std::fs::File::open(path).map_err(|e| format!("{path}: {e}"))?;
+    let mut decoder = png::Decoder::new(std::io::BufReader::new(file));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::ALPHA);
+    let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
+    let mut buf = vec![0; reader.output_buffer_size().ok_or("the PNG is too large")?];
+    let info = reader.next_frame(&mut buf).map_err(|e| e.to_string())?;
+    buf.truncate(info.buffer_size());
+    let rgba = match info.color_type {
+        png::ColorType::Rgba => buf,
+        png::ColorType::Rgb => buf
+            .chunks_exact(3)
+            .flat_map(|p| [p[0], p[1], p[2], 255])
+            .collect(),
+        other => return Err(format!("color type {other:?} is not RGB or RGBA")),
+    };
+    Ok(([info.width, info.height], rgba))
+}

@@ -91,6 +91,13 @@ const METHODS: &[MethodDef] = &[
         r#"{"op":"status"}"#,
     ),
     def(
+        m::GAME_VR,
+        "Enable or disable VR on the session's one game (vr.stream.start/stop: the headset service and stereo eyes open in the running process, no restart; the first USB pairing runs adb reverse, refused by name without adb). `pose` posts a synthetic rig (vr.pose.set, optional hands), `capture` shows the eyes in the Game panel (vr.capture), `status` answers the section's state",
+        r#"{"op":"enable|disable|status|pose|capture","lan?":"boolean","yaw_deg?":"number","pitch_deg?":"number","head?":"[x, y, z] metres","hands?":"boolean","view?":"eyes|left|right"}"#,
+        r#"{"requested":"boolean"} or the section's state for status"#,
+        r#"{"op":"enable"}"#,
+    ),
+    def(
         m::GAME_CONTROL,
         "Pause, step or resume through the editor's game link. Needs the window or --serve",
         r#"{"action":"string","ticks?":"integer"}"#,
@@ -282,6 +289,40 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 _ => return Err(err(code::INVALID_PARAMS, "op must be open, begin, drag, end, undo, save or status")),
             };
             enqueue(app, Request::Grip(op))
+        }
+        m::GAME_VR => {
+            use crate::play::vr::VrOp;
+            let op = match p.str("op")? {
+                "status" => return Ok(need_window(app)?.0["vr"].clone()),
+                "enable" => VrOp::Enable { lan: p.get("lan").is_some_and(|v| v == &Value::Bool(true)) },
+                "disable" => VrOp::Disable,
+                "pose" => {
+                    let num = |k: &str, d: f64| p.get(k).map_or(Some(d), Value::as_f64).filter(|v| v.is_finite());
+                    let head = match p.get("head") {
+                        None => Some([0.0, 1.6, 0.0]),
+                        Some(v) => v
+                            .as_array()
+                            .filter(|a| a.len() == 3)
+                            .and_then(|a| a.iter().map(|x| x.as_f64().filter(|x| x.is_finite()).map(|x| x as f32)).collect::<Option<Vec<_>>>())
+                            .map(|a| [a[0], a[1], a[2]]),
+                    };
+                    match (num("yaw_deg", 0.0), num("pitch_deg", 0.0), head) {
+                        (Some(yaw), Some(pitch), Some(head)) => VrOp::Pose {
+                            yaw_deg: yaw as f32,
+                            pitch_deg: pitch as f32,
+                            head,
+                            hands: p.get("hands").is_none_or(|v| v != &Value::Bool(false)),
+                        },
+                        _ => return Err(err(code::INVALID_PARAMS, "yaw_deg and pitch_deg are finite numbers, head is [x, y, z] metres")),
+                    }
+                }
+                "capture" => match p.opt_str("view")?.unwrap_or("eyes") {
+                    v @ ("eyes" | "left" | "right") => VrOp::Capture(v.to_owned()),
+                    _ => return Err(err(code::INVALID_PARAMS, "view is eyes, left or right")),
+                },
+                _ => return Err(err(code::INVALID_PARAMS, "op must be enable, disable, status, pose or capture")),
+            };
+            enqueue(app, Request::Vr(op))
         }
         m::GAME_CONTROL => {
             let req = match (p.str("action")?, p.get("ticks")) {

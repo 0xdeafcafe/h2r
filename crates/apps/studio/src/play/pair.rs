@@ -246,6 +246,8 @@ pub enum Request {
     Edit(bool),
     /// The grip inspector (`game.grip`).
     Grip(GripOp),
+    /// The VR section (`game.vr`).
+    Vr(super::vr::VrOp),
     Pause,
     Resume,
     Step(u64),
@@ -281,6 +283,7 @@ impl Request {
                 Self::StartOwn.refusal(link)
             }
             Self::Stop if !link.can_stop => Some("the editor has no game of its own to stop"),
+            Self::Vr(_) if !link.state.can_edit() => Some("pair with a game first"),
             Self::Edit(_) if !link.state.can_edit() => Some("pair with a game first"),
             Self::Pause => link.controls.pause,
             Self::Resume => link.controls.resume,

@@ -728,6 +728,20 @@ Types `VrScaleReply`, `VrScaleSetParams` in
 `crates/extensions/agent-proto/src/vr.rs`; the methods in
 `crates/extensions/game/src/head_look_glue.rs`.
 
+#### `vr.stream.start`, `vr.stream.status` and `vr.stream.stop`: the headset service
+
+`vr.stream.start {port?, lan?}` opens the pose server and the stereo eyes in
+the running game (default port 8771, loopback; `lan: true` binds every
+interface) and answers the status. `vr.stream.stop` closes it, releases the
+headset's pose, hands and pad and ends its streams; `vr.stream.status` reads
+`{on, opened_by, port, lan, stereo, pose_held, since_ms, pid}`. `pid` is the
+game's process id, the same before and after. A different port while open,
+or a port held by another process, is refused by name
+([vr-head-look.md, "Enabling VR on the running game"](../game/vr-head-look.md#enabling-vr-on-the-running-game)).
+Types `VrStreamStartParams`, `VrStreamStatus` in
+`crates/extensions/agent-proto/src/vr.rs`; the methods in
+`crates/extensions/game/src/head_look_glue.rs`.
+
 #### `vr.grip`, `vr.grip.set` and `vr.grip.reset`: the grip contact, live
 
 | Method | Access | Params |

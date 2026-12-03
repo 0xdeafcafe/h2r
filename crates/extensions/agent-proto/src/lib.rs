@@ -73,7 +73,7 @@ pub use vr::{
     VrAimPoint, VrAngles, VrCaptureParams, VrCaptureReply, VrEye, VrEyeCamera, VrFrame, VrGates, VrGun, VrHand,
     VrHandsReply, VrHandsSetParams, VrInstance, VrPad, VrPose, VrPoseSetParams, VrPoseSetReply, VrRigHand,
     VrInteract, VrPickup, VrProjectionGeneration, VrProjectionReply, VrProjectionSetParams,
-    VrRigParams, VrRigReply, VrScaleReply, VrScaleSetParams,
+    VrRigParams, VrRigReply, VrScaleReply, VrScaleSetParams, VR_STREAM_PORT, VrStreamStartParams, VrStreamStatus,
 };
 pub use vr_grip::{VrGripDoc, VrGripReply, VrGripResetParams, VrGripSetParams, VrGripState};
 pub use render_effects::{RenderEffect, RenderEffects, RenderEffectsParams};
@@ -406,6 +406,13 @@ pub mod method {
     pub const VR_GRIP_SET: &str = "vr.grip.set";
     /// Drop the pinned grip ([`crate::VrGripResetParams`]).
     pub const VR_GRIP_RESET: &str = "vr.grip.reset";
+    /// Open the running game's headset service and the stereo eyes, with no
+    /// restart ([`crate::VrStreamStartParams`], [`crate::VrStreamStatus`]).
+    pub const VR_STREAM_START: &str = "vr.stream.start";
+    /// The headset service's state ([`crate::VrStreamStatus`]).
+    pub const VR_STREAM_STATUS: &str = "vr.stream.status";
+    /// Close the headset service, release the headset's input and end its streams.
+    pub const VR_STREAM_STOP: &str = "vr.stream.stop";
     pub const VR_PROJECTION: &str = "vr.projection";
     pub const VR_PROJECTION_SET: &str = "vr.projection.set";
     pub const VR_PROJECTION_RELOAD: &str = "vr.projection.reload";

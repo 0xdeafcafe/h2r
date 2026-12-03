@@ -53,6 +53,25 @@ hand in a running game, with no rebuild (`play::grip`, `game.grip`). It opens
 `game.grip {op}` drives it for agents: `open {path?}`, `begin`, `drag
 {contact_cm: [x, y, z]}`, `end`, `undo`, `save` and `status` ([agent-api-pairing.md](agent-api/agent-api-pairing.md)).
 
+### Enable VR
+
+The Game panel's **VR** section turns the one game's headset service on and
+off without a restart (`play::vr`, `game.vr`).
+
+| Part | Contract |
+|---|---|
+| Enable / Disable | `vr.stream.start` / `vr.stream.stop` through the one session. The process, map and session stay; the section shows the game's pid, port and whether a pose is held. Disable also releases the headset's input |
+| First USB pairing | After Enable, `adb reverse tcp:8771 tcp:8771` runs off the UI thread. No `adb` on the PATH, no device, an unauthorised headset or a mapped port is a named line and the service stays open (`lan: true` skips adb) |
+| Rig controls | Head yaw, pitch and height and a hands toggle post one `vr.pose.set` (head, derived eyes, both hands). The game holds a pose for a second, so a rig is re-sent to keep it |
+| Eyes | Capture eyes, left or right runs `vr.capture` and shows the PNG in the section |
+| Cable loss | The section polls `vr.stream.status` once a second. A headset pose that was held and goes away is named released; the game side releases it when the last posting connection closes. The service stays open for the headset to return |
+
+`game.vr {op}` drives it for agents: `enable {lan?}`, `disable`, `pose
+{yaw_deg?, pitch_deg?, head?, hands?}`, `capture {view?}` and `status`
+([agent-api-pairing.md](agent-api/agent-api-pairing.md)). The section is part
+of the Game panel, so it is drawn under the panel's four gate fixtures
+([ui-quality-gate.md](ui-quality-gate.md)); it shows only while paired.
+
 ## How it works
 
 ### Frames

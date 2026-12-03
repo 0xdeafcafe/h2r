@@ -491,3 +491,52 @@ pub struct VrProjectionReply {
     pub last_error: Option<String>,
     pub reload_enabled: bool,
 }
+
+/// The default port of the headset service (`vr.stream.start`): the one the
+/// Quest app and `platform/quest` already dial.
+pub const VR_STREAM_PORT: u16 = 8771;
+
+/// `vr.stream.start`: opens the running game's headset service, with no
+/// restart (docs/extensions/game/vr-head-look.md, "Enabling VR on the
+/// running game").
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct VrStreamStartParams {
+    /// The loopback port (default [`VR_STREAM_PORT`]).
+    pub port: Option<u16>,
+    /// Bind every interface instead of loopback, for a headset browser over Wi-Fi.
+    pub lan: bool,
+}
+
+/// `vr.stream.start`'s, `vr.stream.status`'s and `vr.stream.stop`'s reply.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct VrStreamStatus {
+    /// The service is listening.
+    pub on: bool,
+    /// Whether `H2_HEAD_POSE` or `vr.stream.start` opened it.
+    pub opened_by: Option<String>,
+    pub port: Option<u16>,
+    pub lan: bool,
+    /// The stereo eyes draw (the switch, or a pose held).
+    pub stereo: bool,
+    /// A headset pose is held (a headset, or `vr.pose.set`).
+    pub pose_held: bool,
+    /// Milliseconds since the service opened.
+    pub since_ms: Option<u64>,
+    /// The game's process id: the same before and after an enable or disable.
+    pub pid: u32,
+}
+
+#[cfg(test)]
+mod stream_tests {
+    use super::*;
+
+    #[test]
+    fn stream_params_default_and_refuse_unknown_fields() {
+        let p: VrStreamStartParams = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert_eq!((p.port, p.lan), (None, false));
+        let p: VrStreamStartParams = serde_json::from_value(serde_json::json!({"port": 9000, "lan": true})).unwrap();
+        assert_eq!((p.port, p.lan), (Some(9000), true));
+        assert!(serde_json::from_value::<VrStreamStartParams>(serde_json::json!({"host": "x"})).is_err());
+    }
+}
