@@ -257,14 +257,18 @@ mod tests {
     #[test]
     fn a_frame_is_capped_and_a_stalled_ring_drops_its_oldest_audio() {
         let (mut p, mut c) = ring_with(48_000, CHANNELS);
-        // 100 ms queued: past the cap, so it drops to KEEP_MS, newest kept.
-        let block: Vec<f32> = (0..4800).flat_map(|i| [i as f32 / 8000.0; 2]).collect();
+        // 200 ms queued: past MAX_QUEUE_MS, so it drops to KEEP_MS, newest kept.
+        let block: Vec<f32> = (0..9600).flat_map(|i| [i as f32 / 16000.0; 2]).collect();
         p.write(&block);
         let (mut seq, mut out) = (0, Vec::new());
         let n = take_frame(&mut c, 48_000, &mut seq, &mut out);
-        assert_eq!(n, frames_of(48_000, KEEP_MS));
+        // The frame is still at most MAX_FRAME_MS, taken from the kept tail.
+        assert_eq!(n, frames_of(48_000, MAX_FRAME_MS));
+        let keep = frames_of(48_000, KEEP_MS);
         let first = parse(&out)[0].1[0];
-        assert_eq!(first, s16((4800 - n) as f32 / 8000.0), "the newest {n} frames are kept");
+        assert_eq!(first, s16((9600 - keep) as f32 / 16000.0), "the newest {keep} frames are kept");
+        // Drain the kept rest so the next check starts empty.
+        while take_frame(&mut c, 48_000, &mut seq, &mut out) > 0 {}
         // Under the cap a frame is at most MAX_FRAME_MS.
         p.write(&vec![0.1; frames_of(48_000, 50) * 2]);
         out.clear();
