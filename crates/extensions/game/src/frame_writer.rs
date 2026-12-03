@@ -131,7 +131,7 @@ fn readback_for(
     // frame was read costs nothing. A capture and `H2_BOOT_GFX` keep the
     // window's frame.
     if write.is_none() && shot.is_none() {
-        return Some(native_render::Readback::eyes(|result| crate::head_eyes::frame(&result)));
+        return Some(native_render::Readback::eyes(|result| crate::head_eyes::frame(result)));
     }
     let window = native_render::Readback::new(move |result| {
         let png = result.and_then(|((w, h), rgba)| {
@@ -162,7 +162,7 @@ fn readback_for(
             capture.written(n, written);
         }
     });
-    Some(if eyes { window.with_eyes(|result| crate::head_eyes::frame(&result)) } else { window })
+    Some(if eyes { window.with_eyes(|result| crate::head_eyes::frame(result)) } else { window })
 }
 
 #[cfg(test)]

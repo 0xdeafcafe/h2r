@@ -12,6 +12,8 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <math.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -54,6 +56,11 @@ static int connect_server(void) {
     // reaching their g_running checks and joins never hang.
     struct timeval tv = {.tv_sec = 2, .tv_usec = 0};
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    // No Nagle: the pose goes out as one small write per sample, and
+    // held back for the ACK of the last (the peer's delayed ACK is
+    // 40 ms) each would be a frame of delay.
+    int one = 1;
+    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
     struct sockaddr_in addr = {0};
     addr.sin_family = AF_INET;
     addr.sin_port = htons(H2QUEST_PORT);
@@ -134,6 +141,20 @@ static ssize_t reader_take(struct reader *r, uint8_t *out, size_t n) {
 /// a burst; a tail past it is a broken stream and is dropped.
 #define HELD_MAX (4u << 20)
 
+/// Whether the bytes carry a slice NAL (types 1 to 5) behind a start
+/// code of either length: the picture itself, not only a delimiter and
+/// parameter sets.
+static bool bytes_have_slice(const uint8_t *p, size_t n) {
+    for (size_t i = 0; i + 3 < n; i++) {
+        if (p[i] == 0 && p[i + 1] == 0 && p[i + 2] == 1) {
+            int t = p[i + 3] & 0x1f;
+            if (t >= 1 && t <= 5)
+                return true;
+        }
+    }
+    return false;
+}
+
 /// The access-unit splitter: a unit starts at a long start code ahead of
 /// an AUD (9), or of an SPS (7) after a slice; the tail is the start of a unit still
 /// arriving. `held` carries the bytes between reads.
@@ -178,6 +199,17 @@ static void feed_units(uint8_t *held, size_t *held_len, uint8_t *chunk, size_t n
     *held_len = tail;
     memcpy(held, buf + start, tail);
     free(buf);
+
+    // The server sends one whole unit a chunk and does not wait for the
+    // next frame's delimiter to end it (head_eyes.rs, read_units): what
+    // is held at the end of a chunk is a complete frame once it has its
+    // slice, and goes to the decoder now rather than a frame interval
+    // later, when the next unit's delimiter would have cut it.
+    if (*held_len > 4 && held[0] == 0 && held[1] == 0 && held[2] == 0 && held[3] == 1 &&
+        bytes_have_slice(held, *held_len)) {
+        codec_feed(held, *held_len);
+        *held_len = 0;
+    }
 }
 
 static void *eyes_loop(void *unused) {
@@ -316,13 +348,15 @@ static void *pose_loop(void *unused) {
                     imm.extent[0], imm.extent[1],
                     (long long)imm.time, (unsigned long long)imm.id, imm.epoch,
                     imm.origin_yaw, imm.origin_p[0], imm.origin_p[1], imm.origin_p[2]);
-                char head[160];
-                int hn = snprintf(head, sizeof(head),
+                // Head and body in one send: two small ones leave the
+                // second waiting on the first's ACK where Nagle is on.
+                char request[1024];
+                int rn = n > 0 ? snprintf(request, sizeof(request),
                                   "POST /pose HTTP/1.1\r\nhost: localhost\r\n"
                                   "content-type: application/json\r\n"
-                                  "content-length: %d\r\n\r\n", n);
-                if (n > 0 && n < (int)sizeof(body) &&
-                    send_all(fd, head, (size_t)hn) && send_all(fd, body, (size_t)n)) {
+                                  "content-length: %d\r\n\r\n%.*s", n, n, body) : 0;
+                if (n > 0 && n < (int)sizeof(body) && rn > 0 &&
+                    rn < (int)sizeof(request) && send_all(fd, request, (size_t)rn)) {
                     char sink[256];
                     while (read_line(fd, sink, sizeof(sink)) > 0 && sink[0] != 0) {}
                 } else {

@@ -40,11 +40,22 @@ pub type ReadbackResult = Result<((u32, u32), Vec<u8>), String>;
 pub struct Entry {
     pub seq: u64,
     pub bytes: Vec<u8>,
+    /// The render record's frame id the unit carries (0: none, the
+    /// preview stream's), for the latency line ([`sent`]).
+    pub frame_id: u64,
 }
 
 /// The ring's ceiling, in encoded bytes. A client slower than the
 /// encoder loses the front: a live stream is worth fresh over whole.
 const CAP: usize = 8 * 1024 * 1024;
+
+/// The most units the ring holds for a client before it jumps to the
+/// newest key unit: a client this far behind shows a picture this many
+/// frames old, and a key unit restarts it at the live edge (the
+/// frames before it are superseded; without B-frames nothing after the
+/// key refers to them). A ring with no key unit in it keeps everything,
+/// since dropping a delta frame breaks the picture until the next key.
+const BACKLOG: usize = 6;
 
 /// The ring, and how many encoded bytes it holds. The newest key access
 /// unit sits outside the cap ([`last_key`]): a client joining between
@@ -95,16 +106,19 @@ pub fn available() -> bool {
 /// One presented frame, from the frame writer's readback closure on
 /// the render thread. A frame nobody waits on stops here; a failed
 /// readback is dropped.
-pub fn frame(result: &ReadbackResult) {
+pub fn frame(result: ReadbackResult) {
     if !wants() {
         return;
     }
+    let fed_at = Instant::now();
     FED.fetch_add(1, Ordering::Relaxed);
     tell();
     let Ok((size, rgba)) = result else {
         return;
     };
-    encoder::encode(*size, rgba, next_record(*size));
+    let (record, pose_at, drawn_at) = next_record(size);
+    latency::fed(record.frame_id, record.pose.pose_id, pose_at, drawn_at, fed_at);
+    encoder::encode(size, rgba, record);
 }
 
 /// How the stream encodes.
@@ -143,37 +157,73 @@ pub fn profile() -> Profile {
 /// frames across the gap recovers at once.
 const GAP: Duration = Duration::from_millis(250);
 
-/// The pose the next frames are drawn from, latched by the pose server
-/// (lane 1's `ImmersivePose`; a stub until it lands).
-static LATEST_POSE: Mutex<Option<crate::render_record::ImmersivePose>> = Mutex::new(None);
+/// The poses the headset posted lately, newest last, each with the time
+/// the game received it. A frame's record carries the pose the frame
+/// was drawn from, found by id ([`next_record`]): the newest one at the
+/// time the readback returns is a later pose than the draw used when a
+/// post landed in between, and the headset reprojects from the record.
+static POSES: Mutex<VecDeque<(crate::render_record::ImmersivePose, Instant)>> =
+    Mutex::new(VecDeque::new());
 static FRAME_ID: AtomicU64 = AtomicU64::new(1);
+/// The poses kept: about a second at the headset's 72 Hz sample.
+const POSE_HISTORY: usize = 96;
 
 /// Latches the pose the frames from now on are drawn from.
 pub fn latch_pose(pose: crate::render_record::ImmersivePose) {
-    *LATEST_POSE.lock().unwrap_or_else(|e| e.into_inner()) = Some(pose);
+    let mut poses = POSES.lock().unwrap_or_else(|e| e.into_inner());
+    if poses.len() >= POSE_HISTORY {
+        poses.pop_front();
+    }
+    poses.push_back((pose, Instant::now()));
+}
+
+/// The pose the draw behind the frame being fed used: the held one with
+/// the id and epoch the renderer latched, else the newest (a build with
+/// no renderer, or a pose older than the history). With when the game
+/// received it.
+fn pose_drawn(drawn: Option<(u32, u64)>) -> Option<(crate::render_record::ImmersivePose, Instant)> {
+    let poses = POSES.lock().unwrap_or_else(|e| e.into_inner());
+    drawn
+        .and_then(|(epoch, id)| {
+            poses
+                .iter()
+                .rev()
+                .find(|(p, _)| p.epoch == epoch && p.pose_id == id)
+        })
+        .or(poses.back())
+        .copied()
 }
 
 /// The render record for the frame being fed: a fresh frame id, the
-/// latched pose (the default one, in floating mode, when none was
-/// latched) and the two eye rectangles, the frame's halves.
-fn next_record(size: (u32, u32)) -> crate::render_record::RenderRecord {
+/// pose it was drawn from (the default one, in floating mode, when none
+/// was latched) and the two eye rectangles, the frame's halves. And when
+/// that pose was received and when the draw latched it, for the latency
+/// line.
+fn next_record(
+    size: (u32, u32),
+) -> (crate::render_record::RenderRecord, Option<Instant>, Option<Instant>) {
     use crate::render_record::{Mode, Rect, RenderRecord};
-    let pose = *LATEST_POSE.lock().unwrap_or_else(|e| e.into_inner());
+    #[cfg(feature = "gpu")]
+    let drawn = native_render::immersive::last_drawn();
+    #[cfg(not(feature = "gpu"))]
+    let drawn: Option<(u32, u64, Instant)> = None;
+    let held = pose_drawn(drawn.map(|(epoch, id, _)| (epoch, id)));
     let half = (size.0 / 2) as u16;
     let high = size.1 as u16;
-    RenderRecord {
+    let record = RenderRecord {
         frame_id: FRAME_ID.fetch_add(1, Ordering::Relaxed),
-        mode: if pose.is_some() && profile() == Profile::Immersive {
+        mode: if held.is_some() && profile() == Profile::Immersive {
             Mode::Immersive
         } else {
             Mode::Floating
         },
-        pose: pose.unwrap_or_default(),
+        pose: held.map(|(pose, _)| pose).unwrap_or_default(),
         rects: [
             Rect { x: 0, y: 0, w: half, h: high },
             Rect { x: half, y: 0, w: half, h: high },
         ],
-    }
+    };
+    (record, held.map(|(_, at)| at), drawn.map(|(_, _, at)| at))
 }
 
 /// Stamps the access units a sidecar produced with the records of the
@@ -199,12 +249,149 @@ static LAST_TELL: AtomicU64 = AtomicU64::new(0);
 static START: std::sync::LazyLock<std::time::Instant> =
     std::sync::LazyLock::new(std::time::Instant::now);
 
-/// A heartbeat while the stream runs: what the tap fed, once a second.
+/// A heartbeat while the stream runs: what the tap fed, and how old the
+/// pose was at each stage ([`latency`]), once a second.
 fn tell() {
     let second = START.elapsed().as_secs();
     let told = LAST_TELL.swap(second, Ordering::Relaxed);
     if second > told {
         eprintln!("head eyes: fed {}", FED.load(Ordering::Relaxed));
+        if let Some(line) = latency::line() {
+            eprintln!("{line}");
+        }
+    }
+}
+
+/// The frames the encoder thread's slot replaced before it wrote them
+/// (the encoder was behind; the newest frame wins), and the units the
+/// ring skipped to reach a key ([`BACKLOG`]).
+static REPLACED: AtomicU64 = AtomicU64::new(0);
+static SKIPPED: AtomicU64 = AtomicU64::new(0);
+
+/// A unit the writer has put on the client's socket: the last stage of
+/// the latency line ([`latency`]).
+pub(crate) fn sent(entry: &Entry) {
+    latency::sent(entry.frame_id);
+}
+
+/// Where the time goes between the headset's pose and the first byte of
+/// the picture drawn from it, per frame id, summed up once a second in
+/// the `head eyes: latency` line. Every column counts from the moment
+/// the game received the pose (the pose server's latch): `drawn` is when
+/// the renderer latched it for the frame, `fed` when the readback handed
+/// the frame over (draw, present and the GPU readback in between),
+/// `encoded` when the encoder's unit for it left the sidecar and `sent`
+/// when the writer had put it on the socket. What follows `sent` (adb
+/// reverse, the app's splitter, MediaCodec, the swapchain) is the app's
+/// own log line, `predictedDisplayTime - record.time_ns`.
+mod latency {
+    use std::collections::VecDeque;
+    use std::sync::Mutex;
+    use std::sync::atomic::Ordering;
+    use std::time::Instant;
+
+    struct Stage {
+        frame: u64,
+        pose_id: u64,
+        pose: Instant,
+        drawn: Option<Instant>,
+        fed: Instant,
+        encoded: Option<Instant>,
+    }
+
+    /// Frames kept while their units are in flight.
+    const IN_FLIGHT: usize = 256;
+
+    type Columns = [f32; 4];
+
+    static STAGES: Mutex<VecDeque<Stage>> = Mutex::new(VecDeque::new());
+    /// Finished frames' columns (`drawn`, `fed`, `encoded`, `sent`, ms)
+    /// since the last line, and the newest frame's.
+    static DONE: Mutex<(Vec<Columns>, Option<(u64, u64, Columns)>)> =
+        Mutex::new((Vec::new(), None));
+
+    /// A frame the readback handed over, with the pose it was drawn from.
+    /// A frame with no pose (floating) is not measured.
+    pub fn fed(
+        frame: u64,
+        pose_id: u64,
+        pose: Option<Instant>,
+        drawn: Option<Instant>,
+        fed: Instant,
+    ) {
+        let Some(pose) = pose else { return };
+        let mut stages = STAGES.lock().unwrap_or_else(|e| e.into_inner());
+        if stages.len() >= IN_FLIGHT {
+            stages.pop_front();
+        }
+        stages.push_back(Stage { frame, pose_id, pose, drawn, fed, encoded: None });
+    }
+
+    /// The frame's unit left the sidecar.
+    pub fn encoded(frame: u64) {
+        let now = Instant::now();
+        let mut stages = STAGES.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(stage) = stages.iter_mut().rev().find(|s| s.frame == frame) {
+            stage.encoded = Some(now);
+        }
+    }
+
+    /// The frame's unit is on the socket: the frame is done.
+    pub fn sent(frame: u64) {
+        let now = Instant::now();
+        let mut stages = STAGES.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(at) = stages.iter().position(|s| s.frame == frame) else {
+            return;
+        };
+        let stage = stages.remove(at).expect("found");
+        drop(stages);
+        let ms = |t: Instant| t.saturating_duration_since(stage.pose).as_secs_f32() * 1e3;
+        let columns = [
+            stage.drawn.map_or(0.0, ms),
+            ms(stage.fed),
+            stage.encoded.map_or(0.0, ms),
+            ms(now),
+        ];
+        let mut done = DONE.lock().unwrap_or_else(|e| e.into_inner());
+        done.0.push(columns);
+        done.1 = Some((frame, stage.pose_id, columns));
+    }
+
+    fn quantile(sorted: &[f32], q: f32) -> f32 {
+        sorted[((sorted.len() as f32 * q).ceil() as usize).clamp(1, sorted.len()) - 1]
+    }
+
+    /// The line for the frames finished since the last one, and the
+    /// counts the slot and the ring dropped; `None` when nothing was.
+    pub fn line() -> Option<String> {
+        let (samples, last) = {
+            let mut done = DONE.lock().unwrap_or_else(|e| e.into_inner());
+            (std::mem::take(&mut done.0), done.1.take())
+        };
+        let (last_frame, last_pose, last) = last?;
+        let mut out = format!(
+            "head eyes: latency, pose received to (ms, median/p95 over {} frames):",
+            samples.len()
+        );
+        for (i, name) in ["drawn", "fed", "encoded", "sent"].into_iter().enumerate() {
+            let mut values: Vec<f32> = samples.iter().map(|sample| sample[i]).collect();
+            values.sort_by(f32::total_cmp);
+            out.push_str(&format!(
+                " {name} {:.0}/{:.0}",
+                quantile(&values, 0.5),
+                quantile(&values, 0.95)
+            ));
+        }
+        out.push_str(&format!(
+            "; frame {last_frame} (pose {last_pose}): {:.0}/{:.0}/{:.0}/{:.0}; encoder slot replaced {} frames, ring skipped {} units",
+            last[0],
+            last[1],
+            last[2],
+            last[3],
+            super::REPLACED.swap(0, Ordering::Relaxed),
+            super::SKIPPED.swap(0, Ordering::Relaxed),
+        ));
+        Some(out)
     }
 }
 
@@ -218,22 +405,39 @@ pub fn selftest() -> String {
 /// Pushes one entry onto the ring, evicting from the front while the
 /// ring is past [`CAP`]. Empty bytes are refused: an empty entry would
 /// read as the chunked stream's end. A key access unit also becomes the
-/// pinned one.
+/// pinned one, and a ring holding more than [`BACKLOG`] units jumps to
+/// its newest key unit: a client that cannot keep up gets the live edge
+/// whole, not the old frames first.
 fn push(bytes: Vec<u8>) {
     if bytes.is_empty() {
         return;
     }
     let seq = SEQ.fetch_add(1, Ordering::Relaxed);
     let key = carries_key(&bytes);
+    let frame_id = crate::render_record::parse_sei(&bytes).map_or(0, |record| record.frame_id);
+    if frame_id != 0 {
+        latency::encoded(frame_id);
+    }
     let mut ring = RING.lock().unwrap_or_else(|e| e.into_inner());
     if key {
         ring.key = Some(Entry {
             seq,
             bytes: bytes.clone(),
+            frame_id,
         });
     }
     ring.bytes += bytes.len();
-    ring.queue.push_back(Entry { seq, bytes });
+    ring.queue.push_back(Entry { seq, bytes, frame_id });
+    if ring.queue.len() > BACKLOG
+        && let Some(at) = ring.queue.iter().rposition(|entry| carries_key(&entry.bytes))
+        && at > 0
+    {
+        let skipped: Vec<Entry> = ring.queue.drain(..at).collect();
+        for entry in skipped {
+            ring.bytes -= entry.bytes.len();
+            SKIPPED.fetch_add(1, Ordering::Relaxed);
+        }
+    }
     while ring.bytes > CAP
         && let Some(front) = ring.queue.pop_front()
     {
@@ -249,6 +453,17 @@ fn carries_key(bytes: &[u8]) -> bool {
     (0..bytes.len().saturating_sub(4)).any(|at| {
         bytes[at..].starts_with(&START_CODE) && matches!(bytes[at + 4] & 0x1f, 5 | 7)
     })
+}
+
+/// Whether Annex-B bytes carry a slice NAL (types 1 to 5) behind a
+/// start code of either length: the picture's own data, which a unit
+/// still arriving has not reached while it holds only its delimiter,
+/// parameter sets and SEI. Emulation prevention keeps `00 00 01` out of
+/// a NAL's payload, so a hit is a NAL header.
+fn has_slice(bytes: &[u8]) -> bool {
+    bytes
+        .windows(4)
+        .any(|w| w[..3] == [0, 0, 1] && matches!(w[3] & 0x1f, 1..=5))
 }
 
 /// The pinned key access unit: what a client joining between key frames
@@ -329,25 +544,71 @@ mod encoder {
     use std::io::{Read, Write};
     use std::process::{Child, ChildStdin, Command, Stdio};
     use std::sync::OnceLock;
-    use std::sync::atomic::Ordering;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::thread;
     use std::time::Duration;
 
-    use super::{BROKEN, GAP, Profile, push, split_units, stamp};
+    use super::{BROKEN, GAP, Profile, START_CODE, has_slice, push, split_units, stamp};
     use crate::render_record::RenderRecord;
     use std::collections::VecDeque;
     use std::sync::Mutex;
     use std::time::Instant;
 
+    /// A unit was cut mid-frame ([`read_units`]'s quiet-pipe release
+    /// guessed wrong): the next frame starts a fresh sidecar, whose
+    /// first unit is a key, so the client recovers at once.
+    static RESPAWN: AtomicBool = AtomicBool::new(false);
+
+    /// How long the sidecar's stdout must stay quiet, with a slice in
+    /// what it has sent, for the frame to count as complete.
+    /// ffmpeg writes a packet's bytes back to back and flushes at its
+    /// end (`-flush_packets 1`), and the next packet is a frame
+    /// interval away at the earliest.
+    const QUIET: Duration = Duration::from_millis(1);
+
     /// The records of the frames the live sidecar was fed and has not
     /// yet answered, oldest first ([`stamp`] takes them in order).
     static PENDING: Mutex<VecDeque<RenderRecord>> = Mutex::new(VecDeque::new());
 
-    /// The encoder thread's inbox. The encode is handed off the render
-    /// thread entirely; two frames of room, and a third frame arriving
-    /// before the thread took one is dropped, the live edge over the
-    /// backlog.
-    static INBOX: OnceLock<std::sync::mpsc::SyncSender<Job>> = OnceLock::new();
+    /// The encoder thread's inbox: one slot. The encode is handed off
+    /// the render thread entirely; a frame arriving before the thread
+    /// took the last one replaces it (and counts in
+    /// [`super::REPLACED`]), so the thread always takes the newest frame
+    /// the game drew, never a queue of older ones (a bounded channel
+    /// that refused the newest kept the two oldest, each a frame of
+    /// delay at the game's 20 fps).
+    static INBOX: Inbox = Inbox {
+        slot: Mutex::new(None),
+        arrived: std::sync::Condvar::new(),
+    };
+    static THREAD: std::sync::Once = std::sync::Once::new();
+
+    struct Inbox {
+        slot: Mutex<Option<Job>>,
+        arrived: std::sync::Condvar,
+    }
+
+    impl Inbox {
+        /// Takes the slot's frame, waiting for one.
+        fn take(&self) -> Job {
+            let mut slot = self.slot.lock().unwrap_or_else(|e| e.into_inner());
+            loop {
+                if let Some(job) = slot.take() {
+                    return job;
+                }
+                slot = self.arrived.wait(slot).unwrap_or_else(|e| e.into_inner());
+            }
+        }
+
+        /// Puts a frame in the slot; the frame it replaces is dropped.
+        fn put(&self, job: Job) {
+            let replaced = self.slot.lock().unwrap_or_else(|e| e.into_inner()).replace(job);
+            if replaced.is_some() {
+                super::REPLACED.fetch_add(1, Ordering::Relaxed);
+            }
+            self.arrived.notify_one();
+        }
+    }
 
     /// One presented frame for the encoder thread.
     struct Job {
@@ -454,8 +715,20 @@ mod encoder {
             "h264_videotoolbox",
             "-realtime",
             "0",
+            // ffmpeg's low-delay mode: without it the sidecar holds
+            // about four frames between its stdin and its stdout (210 ms
+            // at the game's 20 fps, 150 at 40), with it the first byte
+            // of a frame is out 25 to 45 ms after the frame went in
+            // (docs/extensions/game/notes/2026-12-03-eye-stream-latency.md).
+            "-flags",
+            "+low_delay",
             "-bf",
             "0",
+            // One reference frame: the SPS then says max_dec_frame_buffering
+            // 1 (VideoToolbox's default is 5), and a device decoder that
+            // sizes its output delay by it shows a frame as it is decoded.
+            "-max_ref_frames",
+            "1",
             "-g",
             "72",
             "-b:v",
@@ -545,17 +818,15 @@ mod encoder {
     /// bytes and the encoder a quarter of the pixels, worth several
     /// frames a second on a busy machine where the whole frame was
     /// worth one.
-    pub(super) fn encode(size: (u32, u32), rgba: &[u8], record: RenderRecord) {
+    pub(super) fn encode(size: (u32, u32), rgba: Vec<u8>, record: RenderRecord) {
         let (width, height) = (size.0 as usize, size.1 as usize);
         if width == 0 || height == 0 || rgba.len() < width * height * 4 {
             return;
         }
-        let inbox = INBOX.get_or_init(|| {
-            let (send, recv) = std::sync::mpsc::sync_channel(2);
+        THREAD.call_once(|| {
             let _ = thread::Builder::new()
                 .name("head-eyes-encode".to_owned())
-                .spawn(move || run(recv));
-            send
+                .spawn(run);
         });
         // The immersive frame goes whole (cropped to even sizes for 4:2:0);
         // the preview's is halved.
@@ -577,19 +848,22 @@ mod encoder {
                 size: (size.0 / 2 & !1, size.1 / 2 & !1),
                 profile: Profile::Preview,
                 record,
-                rgba: halved(width, height, rgba),
+                rgba: halved(width, height, &rgba),
                 gap,
             },
         };
-        let _ = inbox.try_send(job);
+        INBOX.put(job);
     }
 
     /// `rgba` cropped to even width and height, which are what 4:2:0
-    /// needs; a frame that is already even is copied whole.
-    fn cropped(width: usize, height: usize, rgba: &[u8]) -> Vec<u8> {
+    /// needs; a frame that is already even is passed on as it is (the
+    /// readback's rows are the encoder's input, no copy on the render
+    /// thread).
+    fn cropped(width: usize, height: usize, mut rgba: Vec<u8>) -> Vec<u8> {
         let (out_w, out_h) = (width & !1, height & !1);
         if (out_w, out_h) == (width, height) {
-            return rgba[..width * height * 4].to_vec();
+            rgba.truncate(width * height * 4);
+            return rgba;
         }
         let mut out = Vec::with_capacity(out_w * out_h * 4);
         for y in 0..out_h {
@@ -623,9 +897,10 @@ mod encoder {
     /// sidecar's own reading happens on the thread its stdout feeds
     /// ([`read_units`]); a sidecar that dies sets [`super::BROKEN`],
     /// the stream's end.
-    fn run(recv: std::sync::mpsc::Receiver<Job>) {
+    fn run() {
         let mut sidecar = None;
-        for Job { size, profile, record, rgba, gap } in recv {
+        loop {
+            let Job { size, profile, record, rgba, gap } = INBOX.take();
             // A new size or profile, or (immersive) a feed that went
             // quiet for [`GAP`], ends the sidecar: the next one's first
             // unit is an IDR. The gap is the render thread's, not the
@@ -636,6 +911,7 @@ mod encoder {
                 live.size != size
                     || live.profile != profile
                     || (profile == Profile::Immersive && gap > GAP)
+                    || RESPAWN.swap(false, Ordering::Relaxed)
             };
             if sidecar.as_ref().is_none_or(stale) {
                 if let Some(mut dead) = sidecar.take() {
@@ -672,26 +948,42 @@ mod encoder {
                 return;
             }
         }
-        if let Some(mut live) = sidecar {
-            let _ = live.stdin.flush();
-            let _ = live.child.kill();
-            let _ = live.child.wait();
-        }
     }
 
     /// Reads the sidecar's stdout until it ends, splitting what arrives
     /// into access units for the ring. An encoder with nothing to read
     /// from is the stream's end; a read error sets [`super::BROKEN`].
+    ///
+    /// A unit ends where the next one's delimiter begins, which is a
+    /// frame interval after its own last byte (50 ms at the game's 20
+    /// fps) and one more again at the client, which cuts the same way.
+    /// The immersive stream does not wait for it: when the bytes held
+    /// carry a slice and nothing more arrives for [`QUIET`], the frame
+    /// is whole and goes out then. Should the next bytes then not begin
+    /// a unit (the guess cut a frame), the sidecar is respawned
+    /// ([`RESPAWN`]).
     fn read_units(mut stdout: std::process::ChildStdout) {
-        let mut held = Vec::new();
+        let mut held: Vec<u8> = Vec::new();
         let mut chunk = [0u8; 64 * 1024];
+        let mut released_early = false;
         loop {
             match stdout.read(&mut chunk) {
                 Ok(0) => return,
                 Ok(read) => {
+                    if released_early && !chunk[..read].starts_with(&START_CODE) {
+                        eprintln!("head eyes: a unit was released mid-frame; restarting the encoder");
+                        RESPAWN.store(true, Ordering::Relaxed);
+                    }
+                    released_early = false;
                     held.extend_from_slice(&chunk[..read]);
-                    let (units, rest) = split_units(&held);
-                    let units = if super::profile() == Profile::Immersive {
+                    let (mut units, rest) = split_units(&held);
+                    let mut rest = rest.to_vec();
+                    let immersive = super::profile() == Profile::Immersive;
+                    if immersive && has_slice(&rest) && !more_within(&stdout, QUIET) {
+                        units.push(std::mem::take(&mut rest));
+                        released_early = true;
+                    }
+                    let units = if immersive {
                         stamp(units, &mut PENDING.lock().unwrap_or_else(|e| e.into_inner()))
                     } else {
                         units
@@ -699,7 +991,7 @@ mod encoder {
                     for unit in units {
                         push(unit);
                     }
-                    held = rest.to_vec();
+                    held = rest;
                 }
                 Err(why) => {
                     eprintln!("head eyes: the encoded stream broke: {why}");
@@ -710,13 +1002,100 @@ mod encoder {
         }
     }
 
+    /// Whether the sidecar writes more within `wait`. Without a poll
+    /// (not unix) it always does: a unit then ends at the next delimiter.
+    fn more_within(stdout: &std::process::ChildStdout, wait: Duration) -> bool {
+        #[cfg(unix)]
+        {
+            use std::os::fd::AsRawFd;
+            let mut fd = libc::pollfd {
+                fd: stdout.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            // A closed pipe polls readable too (POLLHUP): the next read
+            // sees the end.
+            let ready = unsafe { libc::poll(&mut fd, 1, wait.as_millis() as libc::c_int) };
+            ready != 0
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = (stdout, wait);
+            true
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn the_inbox_hands_the_encoder_the_newest_frame() {
+            let job = |n: u32| Job {
+                size: (n, n),
+                profile: Profile::Immersive,
+                record: Default::default(),
+                rgba: Vec::new(),
+                gap: Duration::ZERO,
+            };
+            INBOX.put(job(2));
+            INBOX.put(job(4));
+            INBOX.put(job(6));
+            assert_eq!(INBOX.take().size, (6, 6), "the older frames were replaced");
+            assert_eq!(super::super::REPLACED.load(Ordering::Relaxed), 2);
+        }
+
+        /// A child that writes `first`, waits, then writes `second`
+        /// (printf escapes), read by [`read_units`] on a thread.
+        fn pipe(first: &str, second: &str) -> thread::JoinHandle<()> {
+            super::super::set_profile(Profile::Immersive);
+            let _ = super::super::drain(Duration::ZERO);
+            let mut child = Command::new("sh")
+                .arg("-c")
+                .arg(format!("printf '{first}'; sleep 0.6; printf '{second}'"))
+                .stdout(Stdio::piped())
+                .spawn()
+                .expect("sh");
+            let stdout = child.stdout.take().expect("piped");
+            thread::spawn(move || {
+                read_units(stdout);
+                let _ = child.wait();
+            })
+        }
+
+        #[test]
+        fn a_frame_goes_out_when_the_pipe_goes_quiet_not_at_the_next_delimiter() {
+            // AUD and a delta slice, then 600 ms of nothing: the unit is
+            // out in well under that, before the next frame's delimiter.
+            let reader = pipe(
+                r"\000\000\000\001\011\360\000\000\001\001\007",
+                r"\000\000\000\001\011\360\000\000\001\001\010",
+            );
+            let first = super::super::drain(Duration::from_millis(400));
+            assert_eq!(first.len(), 1, "released before the next delimiter");
+            assert!(first[0].bytes.ends_with(&[0, 0, 1, 1, 7]), "{:?}", first[0].bytes);
+            reader.join().expect("reader");
+            assert_eq!(super::super::drain(Duration::ZERO).len(), 1, "the second frame too");
+            assert!(!RESPAWN.load(Ordering::Relaxed), "both cuts were frame ends");
+        }
+
+        #[test]
+        fn bytes_that_continue_a_released_unit_restart_the_encoder() {
+            // A slice, quiet, then bytes with no start code: the quiet
+            // was a stall inside the frame, not its end.
+            let reader = pipe(r"\000\000\000\001\011\360\000\000\001\001\007", r"\011\012\013");
+            reader.join().expect("reader");
+            assert!(RESPAWN.load(Ordering::Relaxed), "the next sidecar starts on a key");
+        }
+    }
+
     /// [`super::selftest`]: three grey frames through the sidecar and
     /// what came back, on the encoder thread.
     pub(super) fn selftest() -> String {
         let size = (320u32, 240u32);
         let rgba = vec![128u8; size.0 as usize * size.1 as usize * 4];
         for _ in 0..3 {
-            encode(size, &rgba, Default::default());
+            encode(size, rgba.clone(), Default::default());
         }
         thread::sleep(Duration::from_secs(2));
         let bytes: usize = super::drain(Duration::ZERO)
@@ -744,7 +1123,7 @@ mod encoder {
 
     pub(super) fn encode(
         _size: (u32, u32),
-        _rgba: &[u8],
+        _rgba: Vec<u8>,
         _record: crate::render_record::RenderRecord,
     ) {
     }
@@ -893,11 +1272,79 @@ mod tests {
     }
 
     #[test]
+    fn a_slice_marks_a_unit_with_its_picture_in() {
+        // A delimiter and SEI alone: the frame has not arrived.
+        assert!(!has_slice(&[0, 0, 0, 1, 9, 0xf0, 0, 0, 0, 1, 6, 5, 1]));
+        // A delta slice behind a short start code, as VideoToolbox writes.
+        assert!(has_slice(&[0, 0, 0, 1, 9, 0xf0, 0, 0, 1, 1, 7, 7]));
+        // A key unit: parameter sets then the IDR slice.
+        assert!(has_slice(&[0, 0, 0, 1, 9, 0xf0, 0, 0, 0, 1, 7, 0x64, 0, 0, 0, 1, 8, 0xee, 0, 0, 1, 5, 2]));
+        // Parameter sets alone are not a picture.
+        assert!(!has_slice(&[0, 0, 0, 1, 7, 0x64, 0, 0, 0, 1, 8, 0xee]));
+    }
+
+    #[test]
+    fn a_ring_behind_by_more_than_the_backlog_jumps_to_its_newest_key() {
+        let _ = drain(Duration::ZERO);
+        let key = || vec![0, 0, 0, 1, 9, 0xf0, 0, 0, 0, 1, 5, 1];
+        let delta = |n: u8| vec![0, 0, 0, 1, 9, 0xf0, 0, 0, 1, 1, n];
+        push(key());
+        for n in 0..BACKLOG as u8 {
+            push(delta(n));
+        }
+        // Past the backlog with no newer key: everything is kept, since
+        // dropping a delta frame breaks the picture until the next key.
+        assert_eq!(drain(Duration::ZERO).len(), BACKLOG + 1, "no newer key: all kept");
+        push(key());
+        for n in 0..BACKLOG as u8 {
+            push(delta(n));
+        }
+        let mut newer = key();
+        newer.push(2);
+        push(newer.clone());
+        push(delta(9));
+        let kept = drain(Duration::ZERO);
+        assert_eq!(kept.len(), 2, "the newest key and what follows it");
+        assert_eq!(kept[0].bytes, newer);
+    }
+
+    #[test]
+    fn a_frame_is_drawn_from_the_pose_its_draw_latched() {
+        use crate::render_record::ImmersivePose;
+        let pose = |id| ImmersivePose { pose_id: id, epoch: 1, ..Default::default() };
+        latch_pose(pose(10));
+        latch_pose(pose(11));
+        latch_pose(pose(12));
+        // The draw latched 11; 12 arrived while the readback ran.
+        assert_eq!(pose_drawn(Some((1, 11))).expect("held").0.pose_id, 11);
+        // One the history never had, or none: the newest.
+        assert_eq!(pose_drawn(Some((1, 3))).expect("held").0.pose_id, 12);
+        assert_eq!(pose_drawn(None).expect("held").0.pose_id, 12);
+        // Another epoch's id 11 is not this one.
+        assert_eq!(pose_drawn(Some((2, 11))).expect("held").0.pose_id, 12);
+    }
+
+    #[test]
+    fn the_latency_line_counts_from_the_pose_to_the_socket() {
+        let pose_at = Instant::now();
+        latency::fed(7, 70, Some(pose_at), Some(pose_at), Instant::now());
+        latency::encoded(7);
+        latency::sent(7);
+        // A floating frame (no pose) is not measured.
+        latency::fed(8, 0, None, None, Instant::now());
+        latency::sent(8);
+        let line = latency::line().expect("one frame finished");
+        assert!(line.contains("over 1 frames"), "{line}");
+        assert!(line.contains("frame 7 (pose 70)"), "{line}");
+        assert!(latency::line().is_none(), "the second's frames are taken");
+    }
+
+    #[test]
     fn the_eye_rects_are_the_frames_halves() {
-        let record = next_record((3840, 1920));
+        let (record, _, _) = next_record((3840, 1920));
         assert_eq!((record.rects[0].x, record.rects[0].w), (0, 1920));
         assert_eq!((record.rects[1].x, record.rects[1].w, record.rects[1].h), (1920, 1920, 1920));
-        assert_eq!(next_record((8, 8)).frame_id, record.frame_id + 1);
+        assert_eq!(next_record((8, 8)).0.frame_id, record.frame_id + 1);
     }
 
     #[test]
@@ -918,8 +1365,8 @@ mod tests {
         // No client: nothing reaches the encoder. A zero-sized frame
         // keeps this true even if a parallel test's client lands in
         // between (the encoder refuses it).
-        frame(&Err("no frame".to_owned()));
-        frame(&Ok(((0, 0), Vec::new())));
+        frame(Err("no frame".to_owned()));
+        frame(Ok(((0, 0), Vec::new())));
     }
 
     #[test]

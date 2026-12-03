@@ -135,7 +135,7 @@ impl Renderer {
     pub fn draw(&mut self, f: &mut Frame, from: Option<(&FrameScene, f32)>) -> (FrameReport, Cameras) {
         self.targets.begin_scene(&f.scene);
         // One pose per present, for both eyes (`crate::immersive`).
-        let pose = crate::immersive::latch();
+        let pose = crate::immersive::latch_for_draw();
         let blended = from.map(|(a, alpha)| frame_scene::blend::blend(a, &f.scene, alpha));
         let mut cameras = Cameras::blended(&f.scene, blended.as_ref());
         // The head's motion since the scene sealed (`head_present`): the

@@ -80,6 +80,8 @@ pub struct ImmersivePose {
 
 struct State {
     pose: Option<ImmersivePose>,
+    /// The epoch, id and time of the pose the last [`latch_for_draw`] returned.
+    drawn: Option<(u32, u64, std::time::Instant)>,
     chase: bool,
     extent: (u32, u32),
     /// The firing ray's distance in world units (`f32::INFINITY` on a miss).
@@ -90,7 +92,7 @@ struct State {
 }
 
 static STATE: Mutex<State> =
-    Mutex::new(State { pose: None, chase: false, extent: DEFAULT_EXTENT, aim: None, eye: None, hud: [None; 2] });
+    Mutex::new(State { pose: None, drawn: None, chase: false, extent: DEFAULT_EXTENT, aim: None, eye: None, hud: [None; 2] });
 
 fn lock() -> std::sync::MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
@@ -109,6 +111,21 @@ pub fn set_pose(pose: Option<ImmersivePose>) {
 /// The pose to draw this present with: copied once, so both eyes agree.
 pub fn latch() -> Option<ImmersivePose> {
     lock().pose
+}
+
+/// [`latch`] for a draw: the same pose, noted as the one the frame now
+/// being drawn uses ([`last_drawn`]).
+pub fn latch_for_draw() -> Option<ImmersivePose> {
+    let mut s = lock();
+    s.drawn = s.pose.map(|p| (p.epoch, p.id, std::time::Instant::now()));
+    s.pose
+}
+
+/// The epoch and id of the pose the newest [`latch_for_draw`] copied, and when:
+/// what the frame just drawn used, for the eye stream's render record
+/// and its latency line (a later pose may have arrived since).
+pub fn last_drawn() -> Option<(u32, u64, std::time::Instant)> {
+    lock().drawn
 }
 
 /// Whether a pose is held.

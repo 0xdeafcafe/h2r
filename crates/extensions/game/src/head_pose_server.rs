@@ -481,6 +481,11 @@ fn read_request(reader: &mut BufReader<TcpStream>) -> Option<Request> {
 /// Serves one connection: the page, the pose POSTs, and `/eyes`'s
 /// stream, until it closes.
 fn serve(mut stream: TcpStream) {
+    // No Nagle: a pose answer is two small writes (head, body), and the
+    // chunks of the eye stream are written one a unit; held back for an
+    // ACK that a delayed-ACK peer sends 40 ms late, each is a frame of
+    // delay.
+    let _ = stream.set_nodelay(true);
     let Ok(clone) = stream.try_clone() else {
         return;
     };
@@ -620,6 +625,7 @@ fn serve_eyes(stream: &mut TcpStream) {
             if !live {
                 break;
             }
+            crate::head_eyes::sent(&entry);
         }
         // The encoder gave up: end the stream rather than leave the
         // page waiting on a tail that never comes.

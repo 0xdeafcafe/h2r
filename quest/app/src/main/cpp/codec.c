@@ -136,6 +136,16 @@ static int configure(const uint8_t *csd, size_t csd_len) {
     // A 3840x1920 key unit runs ~350 KB; the decoder's input buffers take it.
     AMediaFormat_setInt32(g_format, AMEDIAFORMAT_KEY_MAX_INPUT_SIZE, 4 << 20);
     AMediaFormat_setBuffer(g_format, "csd-0", csd, csd_len);
+    // Low latency: output a frame as soon as it is decoded instead of
+    // after the reorder window the SPS allows (KEY_LOW_LATENCY, API 30),
+    // realtime priority, an operating rate above the stream's, and the
+    // Qualcomm decoder's own switches (the Quest's c2.qti.avc.decoder
+    // reads them; a decoder that does not know a key ignores it).
+    AMediaFormat_setInt32(g_format, "low-latency", 1);
+    AMediaFormat_setInt32(g_format, "priority", 0);
+    AMediaFormat_setInt32(g_format, "operating-rate", 72);
+    AMediaFormat_setInt32(g_format, "vendor.qti-ext-dec-low-latency.enable", 1);
+    AMediaFormat_setInt32(g_format, "vendor.rtc-ext-dec-low-latency.enable", 1);
     media_status_t st = AMediaCodec_configure(g_codec, g_format, g_window, NULL, 0);
     if (st != AMEDIA_OK) {
         LOGE("configure: %d", (int)st);
@@ -213,12 +223,19 @@ void codec_update_texture(float *matrix16) {
         return;
 
     // Surface mode still dequeues output: each buffer returns with no
-    // bytes and renders to the surface when released.
-    for (int i = 0; i < 4; i++) {
+    // bytes and renders to the surface when released. Only the newest
+    // decoded picture is rendered: the ones before it are released
+    // without (a SurfaceTexture latches the oldest queued buffer per
+    // updateTexImage, so rendering all of them shows a backlog frame by
+    // frame, each a frame of delay).
+    ssize_t newest = -1;
+    for (int i = 0; i < 16; i++) {
         AMediaCodecBufferInfo info;
         ssize_t idx = AMediaCodec_dequeueOutputBuffer(g_codec, &info, 0);
         if (idx >= 0) {
-            AMediaCodec_releaseOutputBuffer(g_codec, (size_t)idx, true);
+            if (newest >= 0)
+                AMediaCodec_releaseOutputBuffer(g_codec, (size_t)newest, false);
+            newest = idx;
         } else if (idx == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED) {
             AMediaFormat *out = AMediaCodec_getOutputFormat(g_codec);
             int32_t w = 0, h = 0;
@@ -232,6 +249,8 @@ void codec_update_texture(float *matrix16) {
             break; // nothing more right now
         }
     }
+    if (newest >= 0)
+        AMediaCodec_releaseOutputBuffer(g_codec, (size_t)newest, true);
 
     (*g_jni)->CallVoidMethod(g_jni, g_st, g_update);
     if ((*g_jni)->ExceptionCheck(g_jni)) {

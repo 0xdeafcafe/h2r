@@ -347,15 +347,54 @@ that check; the note under `docs/rewrites/native-render/notes/` records
 the bisect).
 
 Encoded frames collect in a ring capped at 8 MiB that
-drops its oldest entries first, so a slow client reads the live edge
-instead of a growing backlog, and each entry keeps its sequence number
-for a client to note gaps by. The newest key access unit is pinned
+drops its oldest entries first. A ring holding more than six units
+(`head_eyes::BACKLOG`) jumps to its newest key unit, dropping the
+frames before it, so a slow client reads the live edge instead of a
+growing backlog (a ring with no key unit in it keeps all, since
+dropping a delta frame breaks the picture until the next key). Each
+entry keeps its sequence number for a client to note gaps by. The newest key access unit is pinned
 outside the cap, and a joining client is handed it before the live
 entries, so it decodes from its first chunk rather than at the next key
 (a key frame every 30; at the encode rate of a busy machine an interval
 is long). `GET /eyes` writes the pinned key and then the ring as HTTP
 chunks, one chunk per entry, and closes the connection when the client
 goes away or the encoder has failed.
+
+### Latency
+
+The shown picture's pose is old by the time it is displayed: the sum of
+the stages below, then the app's `predictedDisplayTime - record.time_ns`
+log line. Every stage that holds frames is one frame interval of the
+game's rate (50 ms at 20 fps), so the design keeps none in a queue.
+
+| Stage | Where | Frames held |
+|---|---|---|
+| Pose to the next draw | the renderer latches the pose at the start of each draw (`native_render::immersive::latch_for_draw`); a post that lands mid-draw waits for the next | up to one draw, average half |
+| Readback | `Renderer::read_eyes` is synchronous on the render thread right after the draw; the rows move on as they are, not copied | 0 |
+| Encoder inbox | one slot (`head_eyes::encoder::Inbox`): a frame the encoder thread has not taken yet is replaced by the newer one, never queued behind it | 0 (the newest wins) |
+| ffmpeg and VideoToolbox | `-flags +low_delay` and `-max_ref_frames 1`; without low delay the sidecar holds about 4 frames between stdin and stdout | 0 (4 without the flag) |
+| Unit end | a unit is released when its slice is in and the pipe has been quiet for 1 ms (`read_units`), not at the next frame's delimiter; a guess that cut a frame restarts the sidecar on a key | 0 (1 without the release) |
+| Ring and socket | `TCP_NODELAY` on the served sockets; a client more than six units behind jumps to the newest key unit | 0 |
+| App splitter | a chunk is a whole unit and goes to the decoder at its end, not at the next unit's delimiter (`stream.c`) | 0 (1 without) |
+| MediaCodec | `low-latency`, realtime priority and the Qualcomm low-latency keys; an SPS with `max_dec_frame_buffering` 1 | 0 to 1 |
+| Output to texture | only the newest decoded buffer is rendered per `updateTexImage`; older ones are released unrendered (`codec.c`) | 0 |
+| Pose post | the app posts the newest sample with `TCP_NODELAY` and one write for head and body (`stream.c`) | 0 |
+
+The game measures the first half itself. While a client is on the
+stream it logs once a second, from the pose-received instant of each
+frame's pose:
+
+```
+head eyes: latency, pose received to (ms, median/p95 over N frames): drawn A/B fed A/B encoded A/B sent A/B; frame F (pose P): d/f/e/s; encoder slot replaced R frames, ring skipped S units
+```
+
+`drawn` is the renderer's latch of the frame's pose (the pose is found
+by id, so the render record carries the pose the picture was drawn from,
+not a newer one that arrived during the readback), `fed` the readback's
+hand-over, `encoded` the unit leaving the sidecar, `sent` its chunk on
+the socket (`head_eyes::latency`). The numbers behind the sidecar
+options are in
+[the latency note](notes/2026-12-03-eye-stream-latency.md).
 
 ## Immersive pose
 
@@ -397,8 +436,9 @@ encode (`head_eyes::Profile::Immersive`); bare `/eyes` stays the page's
 preview above. The sidecar then takes the full frame, both eye targets
 side by side, cropped to even sizes and not halved, and encodes with
 VideoToolbox H.264 (`h264_videotoolbox`, high profile, 40 Mbps):
-`-realtime 0 -bf 0`, no lookahead, a key every 72 frames, an
-access-unit delimiter ahead of every frame, `-fps_mode passthrough`.
+`-realtime 0 -bf 0 -flags +low_delay -max_ref_frames 1`, no lookahead, a
+key every 72 frames, an access-unit delimiter ahead of every frame,
+`-fps_mode passthrough`.
 `-realtime 0` is the setting that sustains 72 fps at 3840x1920, 107 fps
 on the bench against 59 for `-realtime 1`
 ([the bench note](notes/2026-12-02-immersive-encoder-bench.md)).
