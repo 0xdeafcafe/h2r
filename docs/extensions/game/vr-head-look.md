@@ -818,14 +818,14 @@ renderer's scope state changed).
 A hand's reach for a world object is one recorded command per seat, hand and
 tick (`input::hand_command`), made from the tick's admitted inputs, so the
 same admitted inputs give the same commands and results however the samples
-were posted. Nothing in the game uses it yet beyond its tests; the hand weapon
-swap and the Grunt carry are its first callers.
+were posted. The [hand pickup](#hand-pickup) is its first caller; the Grunt
+carry is the next.
 
 | Part | Contract |
 |---|---|
-| Command | `Commands::make(seat, tick, &Admitted, target)`: hand, the sim's proposed `Target` (datum and generation), the grip edge (the admitted left grip against the previous tick's: a press and release inside one tick make no edge), the grip pose quantised (`QPose`: 1 cm and a smallest-three `u32` quaternion), validity (position tracked and finite), and the admitted sample's `(epoch, id)` |
+| Command | `Commands::make(seat, tick, &Admitted, target)` (left) and `make_side(side, ..)` (either hand; the right grip is `Admitted::right_grip`, posted with the sample): hand, the sim's proposed `Target` (datum and generation), the grip edge (the admitted left grip against the previous tick's: a press and release inside one tick make no edge), the grip pose quantised (`QPose`: 1 cm and a smallest-three `u32` quaternion), validity (position tracked and finite), and the admitted sample's `(epoch, id)` |
 | Authority | `Authority::resolve(&[Command], &dyn World)` once a tick, before the tick's collision queries, in `(seat, hand, sequence)` order (the stable tie-break: the lower seat takes a contested target). It checks, in order: the tick (the same tick again is ignored, an older one is `Late`), the hand is free, a target, a pose within `MAX_LOCAL_REACH` (1.5 m) of the origin, the generation is current (`Stale`), nobody else holds the target (`Claimed`), `World::legal` and `World::reach` (`TooFar`, `Obstructed`: the sim's sweep from the player at canonical scale). Every result is a `Record` in a ring of `LOG_CAP` |
-| Ownership | a hand is `Free`, `Reload`, `Biped`, `Shield` or `Swap`. A held hand refuses a second grab (`Owned`); `claim_reload` takes a free hand for the gun grip, which wins over a world grab. `Authority::owned(seat)` is the hands holding a world interaction |
+| Ownership | a hand is `Free`, `Reload`, `Biped`, `Shield` or `Swap`. A held hand refuses a second grab (`Owned`); `claim_reload` takes a free hand for the gun grip, which wins over a world grab; `claim_swap` takes a free hand for a weapon retail has already detached (the checks of a grab less reach and sweep); `expire` ends a hold with no velocity (a timeout, a cancel). `Authority::owned(seat)` is the hands holding a world interaction |
 | Gestures | `Admission::step_masked(tick, batch, owned)` feeds an owned hand's samples to no gesture: no melee run, no right-hand flick, no left grab, and the hand's history clears so it rearms from neutral at release. The other hand keeps its gestures. A reload owner keeps its own |
 | Tracking loss | the last valid pose is held for `FREEZE_TICKS` (3) ticks (`Frozen`), then the hold ends gently (`Released { gentle: true }`, no velocity). A grip held through the loss has no new edge, so a grab needs a fresh press |
 | Release | the velocity (m/s, recentred frame) from the oldest and newest of the last `HISTORY` (3) accepted poses, clamped to `MAX_RELEASE_SPEED`. A new epoch (a recentre) clears the history; `reset_history` does it for a snap turn or teleport |
@@ -834,6 +834,44 @@ swap and the Grunt carry are its first callers.
 Pinned by `input::hand_command::tests` (cadence, duplicate, late and
 reordered samples, two seats on one target, stale grips, recentre, tracking
 loss, clears, gesture suppression).
+
+### Hand pickup
+
+Code: `crates/extensions/game/src/hand_interact.rs` (the state, the scene,
+the glue), `input::hand_command` (commands and authority),
+`input::backend::headset::Headset::hold_pickup`. Agent API: `interact` in
+[`vr.rig`](../agent/agent-api-input.md). Switch: `hand-interact`
+([switches](../../runtime/switches.md)).
+
+The left grip within `GRAB_M` (15 cm) of the weapon the [pickup cue](#the-pickup-cue)
+marks takes it. `hand_aim_glue`'s tick row admits the tick's samples
+(`step_masked` with the authority's owned hands), then runs
+`hand_interact::drive`: the fixed point after the tick's admission and before
+the next tick's collision queries, reading only the admitted inputs and the
+sim's state. Nothing runs without the headset's view (the rig heading hand
+aim set, the retail camera), on foot, outside a cinematic.
+
+| Step | Rule |
+|---|---|
+| Offer | the marked weapon (`pickup_cue::candidate`: the interaction record's item while its prompt shows). The command proposes it; `Scene` answers the authority: the datum's generation is the handle's salt, `legal` is true only for a left hand and the very target retail marked (any other target is `Illegal`: a mismatch is refused, another item is never taken), `reach` is the grip's world place (`camera + hand_aim::gun_frame_at_scale`) within `GRAB_M` of the item's origin (`TooFar`) and the sim's own cast from the unit's eye meeting no wall first (`pickup_cue::occluded`, `Obstructed`). The grab-reload (a left press at the right hand, `fired.reload`) wins: no offer |
+| Take | an accepted grab holds the retail pickup, Xbox X held (`Headset::hold_pickup`, re-asked every tick), so the take or swap, dual legality, ammunition and drop are retail's own for exactly its candidate. The hold ends when the target is in a weapon slot, the left grip is released, tracking is lost for over 3 ticks, the candidate stops naming the target (another item is marked: nothing else is taken) or after `PICK_TICKS` (24). The right B / X button pickup is not touched |
+| Toss | a right grip held at the accepted grab arms a toss. If the swap detached exactly one weapon (in the unit's slots before, not after), the right hand claims it (`Owner::Swap`, `claim_swap`) for up to `TOSS_TICKS` (8): each tick the weapon is placed at the right grip's place (`Call::ObjectSet` through the agent calls queue) with zero velocity, so it rides the hand. A release leaves it with the velocity of the last 3 accepted poses, rig space to world, capped at `MAX_RELEASE_SPEED` (12 m/s), written to the object and its Havok motions; a timeout or a tracking loss sets it down at the hand with none; a weapon that is no longer live is dropped from the hold. A free-slot pickup, or a swap with the right grip open, arms nothing: retail drops the old gun as it does for the button |
+| State | `State` (commands, authority, the grab and the toss) is a snapshot section (JSON). Death, a vehicle and a level (the tick running backwards) clear it |
+
+Not done: the label (`Take X` / `Swap X for Y`; the prompt stays retail's),
+the two-tick focus hold, the pile choice by hand (the hand offers only the
+marked item), left-Y dual pickup, the new gun's fire gate during a toss, and
+the weapon's grip marker (the item's origin is the reach point). The release
+velocity is written in world units a tick, as the sim's object velocity is;
+the distance a thrown gun flies is to be checked live.
+
+Tests: `hand_interact::tests` (grab takes the marked item, mismatched target
+refused, a changed candidate lets go, far and walled-off refused, a swap
+conserves both guns, free slot and open right grip arm nothing, capped
+release, eight-tick timeout, tracking loss, a gone weapon, buttons alone
+ask nothing, determinism and a snapshot round trip, clears),
+`input::hand_command::tests` (`claim_swap`, `expire`, the right command),
+`headset::tests` (the pickup hold leaves the button alone).
 
 ### Soft snap
 

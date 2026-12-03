@@ -174,6 +174,7 @@ pub fn reply(probe: Option<Vec<agent_proto::VrInstance>>) -> VrRigReply {
         first_person: probe.unwrap_or_default(),
         ..VrRigReply::default()
     };
+    r.interact = crate::hand_interact::status().map(interact_reply);
     let last = crate::hand_aim_glue::last();
     if let Some(l) = &last {
         from_hand_aim(&mut r, l);
@@ -181,6 +182,20 @@ pub fn reply(probe: Option<Vec<agent_proto::VrInstance>>) -> VrRigReply {
     #[cfg(feature = "gpu")]
     from_renderer(&mut r, last.and_then(|l| l.shot).is_some_and(|s| s.assisted));
     r
+}
+
+/// The hands' pickup state as `vr.rig` tells it.
+fn interact_reply(s: crate::hand_interact::Status) -> agent_proto::VrInteract {
+    let owner = |o: input::hand_command::Owner| format!("{o:?}").to_lowercase();
+    agent_proto::VrInteract {
+        tick: s.tick,
+        owners: s.owners.map(owner),
+        marked: s.marked,
+        pick_ticks: s.pick,
+        toss_ticks: s.toss,
+        hold_pickup: s.hold_pickup,
+        last: s.last,
+    }
 }
 
 /// Arms the first-person probe; `take_probe` answers after the next extract.

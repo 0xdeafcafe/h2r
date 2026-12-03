@@ -336,9 +336,10 @@ fn vr_hands_set(params: VrHandsSetParams, now: std::time::Instant) -> Result<(),
     // The sim takes the injected sample in like a posted one, after
     // everything posted so far (`input::hand_admit`).
     let left_grip = pad.is_some_and(|p| p.b & input::backend::headset::bit::LEFT_GRIP != 0);
+    let right_grip = pad.is_some_and(|p| p.b & input::backend::headset::bit::RIGHT_GRIP != 0);
     input::hand_admit::submit_next(
         0,
-        input::hand_admit::Sample { epoch: 0, id: 0, head: None, hands, left_grip, rx: pad.map(|p| p.rx) },
+        input::hand_admit::Sample { epoch: 0, id: 0, head: None, hands, left_grip, right_grip, rx: pad.map(|p| p.rx) },
     );
     Ok(())
 }
@@ -594,6 +595,8 @@ pub fn install(registry: &mut Registry, agent: Option<&agent::Agent>) -> anyhow:
         // Hand aim rides the headset's pose post; it is its own feature
         // (`H2_FEATURES=-hand-aim`), on by default.
         crate::hand_aim_glue::install(registry)?;
+        // The left hand's pickup rides the same admitted inputs.
+        crate::hand_interact::install(registry)?;
     }
     Ok(added)
 }

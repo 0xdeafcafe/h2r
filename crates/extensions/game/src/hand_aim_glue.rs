@@ -349,7 +349,7 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
     st.ran = Some((in_game, tick));
     // The tick's admitted inputs; the gestures that fired hold their pad
     // button for the next ticks, live aim or not.
-    let adm: Admitted = st.admit.step(tick, input::hand_admit::drain(0));
+    let adm: Admitted = st.admit.step_masked(tick, input::hand_admit::drain(0), crate::hand_interact::owned());
     input::backend::headset::Headset::global().hold_pulses(tick, adm.fired);
     let hand = right_hand_usable(adm.hands);
     let head = adm.head;
@@ -363,6 +363,17 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
         cinematic: crate::aim_hit::cinematic(&*m).unwrap_or(false),
         look_locked: !matches!(m.u8(crate::touch_glue::LOOK_LOCKED), Ok(0)),
     };
+    // The left hand's pickup, at this fixed point: the admitted inputs of
+    // the tick and the sim's own state, through the rig heading the
+    // previous tick's aim set (the sim's, not a draw's).
+    if crate::hand_interact::enabled() {
+        let view = pc.zip(camera).zip(immersive::rig()).map(|((pc, camera), rig)| (pc, rig, camera));
+        crate::hand_interact::drive(
+            &mut m,
+            &adm,
+            &crate::hand_interact::Frame { tick, view, on_foot: gates.on_foot, cinematic: gates.cinematic },
+        );
+    }
     let ticks = TICKS.fetch_add(1, Ordering::Relaxed) + 1;
     let shut = |live: bool| Last {
         ticks,
@@ -727,6 +738,7 @@ mod tests {
             head: Some(([0.0, 0.0, 0.0, 1.0], [0.0, 1.6, 0.0])),
             hands: Some(swept(a)),
             left_grip: false,
+            right_grip: false,
             rx: Some(if (40..45).contains(&id) { 1.0 } else { 0.0 }),
         }
     }

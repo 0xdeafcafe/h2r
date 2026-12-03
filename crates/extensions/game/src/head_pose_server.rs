@@ -233,6 +233,7 @@ pub fn apply_immersive(next: ImmersivePose) -> bool {
                 head: Some(head),
                 hands,
                 left_grip: next.pad.is_some_and(|p| p.b & input::backend::headset::bit::LEFT_GRIP != 0),
+                right_grip: next.pad.is_some_and(|p| p.b & input::backend::headset::bit::RIGHT_GRIP != 0),
                 rx: next.pad.map(|p| p.rx),
             },
         );

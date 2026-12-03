@@ -314,6 +314,27 @@ pub struct VrPickup {
     pub bracket_ndc: [Option<[f32; 2]>; 2],
 }
 
+/// The hands' pickup (`vr.rig`): what each hand holds and the grab and
+/// toss in flight.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct VrInteract {
+    /// The game tick it was made on.
+    pub tick: u64,
+    /// What each hand holds, left first: `free`, `reload`, `biped`,
+    /// `shield` or `swap`.
+    pub owners: [String; 2],
+    /// The weapon the retail pickup would take (its datum handle).
+    pub marked: Option<u32>,
+    /// Ticks since the grab and since the old gun was taken in the right
+    /// hand; null with none.
+    pub pick_ticks: Option<u64>,
+    pub toss_ticks: Option<u64>,
+    /// The retail pickup button is held for the grab this tick.
+    pub hold_pickup: bool,
+    /// The newest authority record the tick made, as text.
+    pub last: Option<String>,
+}
+
 /// `vr.rig`'s reply; world units unless named `_m`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct VrRigReply {
@@ -352,6 +373,9 @@ pub struct VrRigReply {
     /// The pickup the retail interaction names while its prompt shows;
     /// null with none.
     pub pickup: Option<VrPickup>,
+    /// The hands' pickup state (the left grab and the right toss); null
+    /// while the feature is off or the headset has no view.
+    pub interact: Option<VrInteract>,
 }
 
 #[cfg(test)]
@@ -397,6 +421,11 @@ mod tests {
                 hidden: Some("zoom".into()),
                 bracket_ndc: [Some([0.1, -0.2]), None],
                 ..VrPickup::default()
+            }),
+            interact: Some(VrInteract {
+                owners: ["free".into(), "swap".into()],
+                toss_ticks: Some(3),
+                ..VrInteract::default()
             }),
             ..VrRigReply::default()
         };

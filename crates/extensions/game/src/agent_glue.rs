@@ -188,6 +188,7 @@ impl AgentGlue {
             Ok(true) => {
                 // The superbounce verifier's trials teleport through it too.
                 crate::superbounce_verify::set_calls(calls.clone());
+                crate::hand_interact::set_calls(calls.clone());
                 sim.set_calls(calls)
             }
             Ok(false) => logging::info!(

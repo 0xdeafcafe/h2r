@@ -57,6 +57,8 @@ pub struct Sample {
     pub hands: Option<[Hand; 2]>,
     /// The left grip's pressed state, for the grab gesture.
     pub left_grip: bool,
+    /// The right grip's pressed state: a toss held ahead of a swap.
+    pub right_grip: bool,
     /// The right stick's x, +1 right; `None` keeps the held one.
     pub rx: Option<f32>,
 }
@@ -159,6 +161,8 @@ pub struct Admitted {
     /// The left grip's pressed state as the newest admitted sample left it
     /// (the level the interaction command's edge is made from).
     pub left_grip: bool,
+    /// The right grip's level, likewise.
+    pub right_grip: bool,
     /// The newest admitted sample's `(epoch, id)`: the command's sequence.
     pub newest: Option<(u32, u64)>,
     /// What fired on this tick's samples.
@@ -179,6 +183,7 @@ pub struct Admission {
     hands: Option<[Hand; 2]>,
     rx: f32,
     left_grip: bool,
+    right_grip: bool,
     gestures: Gestures,
 }
 
@@ -207,6 +212,7 @@ impl Admission {
             self.hands = None;
             self.rx = 0.0;
             self.left_grip = false;
+            self.right_grip = false;
             self.gestures.clear();
         }
         batch.sort_by_key(Sample::key);
@@ -229,6 +235,7 @@ impl Admission {
             if let Some(hands) = s.hands {
                 self.hands = Some(hands);
                 self.left_grip = s.left_grip;
+                self.right_grip = s.right_grip;
                 let f = self.gestures.step_masked(&hands, s.left_grip, now, owned);
                 out.fired.melee |= f.melee;
                 out.fired.reload |= f.reload;
@@ -242,6 +249,7 @@ impl Admission {
             hands: self.hands.filter(|_| held),
             rx: if held { self.rx } else { 0.0 },
             left_grip: held && self.left_grip,
+            right_grip: held && self.right_grip,
             newest: self.newest.filter(|_| held),
             ..out
         }
@@ -281,6 +289,7 @@ mod tests {
             head: Some(([0.0, 0.0, 0.0, 1.0], [0.0, 1.6, 0.0])),
             hands: Some(hands),
             left_grip: false,
+            right_grip: false,
             rx: Some(0.0),
         }
     }

@@ -164,7 +164,7 @@ pub struct Command {
 }
 
 /// One seat's command source: the previous tick's grip levels, for the edge.
-#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Commands {
     grip: [bool; 2],
 }
@@ -175,8 +175,8 @@ impl Commands {
         *self = Self::default();
     }
 
-    /// The left hand's command for `tick` from what the tick admitted.
-    /// Only the left grip is posted today; `target` is the sim's pick.
+    /// The left hand's command for `tick` from what the tick admitted;
+    /// `target` is the sim's pick.
     pub fn make(
         &mut self,
         seat: u8,
@@ -184,10 +184,25 @@ impl Commands {
         adm: &Admitted,
         target: Option<Target>,
     ) -> Command {
-        let side = Side::Left;
+        self.make_side(Side::Left, seat, tick, adm, target)
+    }
+
+    /// `side`'s command for `tick` from what the tick admitted.
+    pub fn make_side(
+        &mut self,
+        side: Side,
+        seat: u8,
+        tick: u64,
+        adm: &Admitted,
+        target: Option<Target>,
+    ) -> Command {
         let held = adm.hands.map(|h| h[side.index()]);
         let valid = held.is_some_and(|h| h.ok & OK_POSITION != 0 && h.valid());
-        let grip = adm.hands.is_some() && adm.left_grip;
+        let level = match side {
+            Side::Left => adm.left_grip,
+            Side::Right => adm.right_grip,
+        };
+        let grip = adm.hands.is_some() && level;
         let was = std::mem::replace(&mut self.grip[side.index()], grip);
         let edge = match (was, grip) {
             (false, true) => Edge::Press,
@@ -413,6 +428,85 @@ impl Authority {
         true
     }
 
+    /// The hand takes the detached `target` the retail swap just left (a
+    /// toss held before the swap): the checks a grab makes, less the reach
+    /// and the sweep (the weapon is already at the hand's seat).
+    /// `Owner::Swap`, the pose seeding the velocity history.
+    #[allow(clippy::too_many_arguments)]
+    pub fn claim_swap(
+        &mut self,
+        tick: u64,
+        seat: u8,
+        side: Side,
+        target: Target,
+        seq: (u32, u64),
+        pose: QPose,
+        world: &dyn World,
+    ) -> Result<(), Reason> {
+        let reason = if self
+            .hands
+            .get(seat as usize)
+            .is_none_or(|h| h[side.index()].owner != Owner::Free)
+        {
+            Some(Reason::Owned)
+        } else if world.generation(target.datum) != Some(target.generation) {
+            Some(Reason::Stale)
+        } else if self.reserved.contains_key(&target.datum) {
+            Some(Reason::Claimed)
+        } else {
+            None
+        };
+        if let Some(why) = reason {
+            self.record(Record {
+                tick,
+                seat,
+                hand: side,
+                seq,
+                outcome: Outcome::Rejected(why),
+            });
+            return Err(why);
+        }
+        let h = &mut self.hands[seat as usize][side.index()];
+        h.owner = Owner::Swap;
+        h.target = Some(target);
+        h.lost = 0;
+        h.epoch = Some(seq.0);
+        h.history = vec![(tick, pose.p)];
+        h.last_tick = Some(tick);
+        self.reserved.insert(target.datum, (seat, side));
+        self.record(Record {
+            tick,
+            seat,
+            hand: side,
+            seq,
+            outcome: Outcome::Accepted {
+                owner: Owner::Swap,
+                target: Some(target),
+            },
+        });
+        Ok(())
+    }
+
+    /// Ends `side`'s hold without a velocity (a timeout, a cancel, a pickup
+    /// that finished): the target is set down. `None` if the hand is free.
+    pub fn expire(&mut self, tick: u64, seat: u8, side: Side) -> Option<Record> {
+        if self.owner(seat, side) == Owner::Free {
+            return None;
+        }
+        let (target, _) = self.release_hold(seat, side);
+        Some(self.record(Record {
+            tick,
+            seat,
+            hand: side,
+            seq: (0, 0),
+            outcome: Outcome::Released {
+                target,
+                velocity: [0.0; 3],
+                gentle: true,
+            },
+        }))
+    }
+
     /// Resets `seat`'s velocity histories (a snap turn or teleport; a
     /// recentre resets them itself): a throw measures the poses after it.
     pub fn reset_history(&mut self, seat: u8) {
@@ -602,6 +696,7 @@ mod tests {
             head: Some(([0.0, 0.0, 0.0, 1.0], [0.0, 1.6, 0.0])),
             hands: Some([hand(left, [0.0; 3]), hand([0.3, -0.3, -0.3], [0.0; 3])]),
             left_grip: grip,
+            right_grip: false,
             rx: Some(0.0),
         }
     }
@@ -1057,5 +1152,82 @@ mod tests {
         assert!(reload([false; 2]));
         assert!(!reload([true, false]));
         assert!(reload([false, true]));
+    }
+
+    #[test]
+    fn a_right_command_reads_the_right_grip_and_pose() {
+        let mut s = sample(0, 1, AT, false);
+        s.right_grip = true;
+        let a = admit(1, s);
+        let mut c = Commands::default();
+        let left = c.make_side(Side::Left, 0, 1, &a, None);
+        let right = c.make_side(Side::Right, 0, 1, &a, None);
+        assert_eq!((left.edge, right.edge), (Edge::None, Edge::Press));
+        assert_eq!(right.pose.p, [30, -30, -30], "the right hand's own pose");
+    }
+
+    #[test]
+    fn a_claimed_swap_is_owned_reserved_and_released_with_the_hands_velocity() {
+        let mut auth = Authority::default();
+        let scene = Scene::new();
+        let pose = |x: i32| QPose { p: [x, 0, 0], q: 0 };
+        assert_eq!(
+            auth.claim_swap(1, 0, Side::Right, BOX, (0, 1), pose(0), &scene),
+            Ok(())
+        );
+        assert_eq!(auth.owner(0, Side::Right), Owner::Swap);
+        assert_eq!(auth.owned(0), [false, true], "the right hand's gestures are silent");
+        assert_eq!(
+            auth.claim_swap(1, 0, Side::Left, BOX, (0, 1), pose(0), &scene),
+            Err(Reason::Claimed),
+            "one holder"
+        );
+        // The hand moves along +x for three ticks, then lets go.
+        let mut released = None;
+        for (t, grip) in [(2u64, true), (3, true), (4, true), (5, false)] {
+            let c = Command {
+                seat: 0,
+                tick: t,
+                seq: (0, t),
+                hand: Side::Right,
+                target: None,
+                edge: if grip { Edge::None } else { Edge::Release },
+                grip,
+                pose: pose(10 * (t as i32 - 1).min(3)),
+                valid: true,
+            };
+            released = auth.resolve(&[c], &scene).pop().map(|r| r.outcome).or(released);
+        }
+        let Some(Outcome::Released { target, velocity, gentle: false }) = released else {
+            panic!("released: {released:?}");
+        };
+        assert_eq!(target, Some(BOX));
+        assert!(velocity[0] > 0.0 && velocity[0] <= MAX_RELEASE_SPEED, "{velocity:?}");
+        assert_eq!(auth.owner(0, Side::Right), Owner::Free);
+    }
+
+    #[test]
+    fn a_swap_of_a_stale_weapon_is_refused_and_an_expired_hold_lets_go_gently() {
+        let mut auth = Authority::default();
+        let scene = Scene::new();
+        let stale = Target { datum: 7, generation: 1 };
+        assert_eq!(
+            auth.claim_swap(1, 0, Side::Right, stale, (0, 1), QPose::default(), &scene),
+            Err(Reason::Stale)
+        );
+        assert_eq!(auth.owner(0, Side::Right), Owner::Free);
+        auth.claim_swap(2, 0, Side::Right, BOX, (0, 2), QPose::default(), &scene)
+            .unwrap();
+        let rec = auth.expire(10, 0, Side::Right).unwrap();
+        assert_eq!(
+            rec.outcome,
+            Outcome::Released { target: Some(BOX), velocity: [0.0; 3], gentle: true }
+        );
+        assert_eq!(auth.expire(11, 0, Side::Right), None, "free hands expire nothing");
+        // The reservation went with it.
+        assert_eq!(
+            auth.claim_swap(12, 0, Side::Left, BOX, (0, 3), QPose::default(), &scene),
+            Ok(())
+        );
     }
 }

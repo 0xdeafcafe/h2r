@@ -98,6 +98,9 @@ struct Inner {
     /// Before which tick a fired gesture's button is held.
     melee_until: u64,
     reload_until: u64,
+    /// Before which tick the sim holds the pickup (Xbox X held), for a
+    /// hand grab the retail action takes ([`Headset::hold_pickup`]).
+    pickup_until: u64,
 }
 
 /// The shared half: the producer ([`Headset::push`]) and the backend
@@ -151,6 +154,17 @@ impl Headset {
         }
     }
 
+    /// Holds the retail pickup button (Xbox X, held) through the pad reads
+    /// after game tick `tick` when `held`, or lets it go: a hand grab of the
+    /// marked weapon is that action, so retail takes exactly its own
+    /// candidate (docs/extensions/game/vr-head-look.md, "Hand pickup").
+    /// Nothing else sets it: the button's own presses are untouched.
+    pub fn hold_pickup(&self, tick: u64, held: bool) {
+        let mut s = self.inner();
+        s.tick = tick;
+        s.pickup_until = if held { tick + 2 } else { 0 };
+    }
+
     /// Whether any sample has arrived.
     pub fn spoken(&self) -> bool {
         self.inner().sample.is_some()
@@ -178,7 +192,11 @@ impl Headset {
             return neutral();
         };
         s.reported = s.pending;
-        let pulses = Pulses { melee: s.tick < s.melee_until, reload: s.tick < s.reload_until };
+        let pulses = Pulses {
+            melee: s.tick < s.melee_until,
+            reload: s.tick < s.reload_until,
+            pickup: s.tick < s.pickup_until,
+        };
         let state = state_with(&sample, s.pending, pulses);
         adjusted(state, crate::hand_aim::pad_adjust(now))
     }
@@ -191,6 +209,7 @@ impl Headset {
         s.reported = 0;
         s.melee_until = 0;
         s.reload_until = 0;
+        s.pickup_until = 0;
     }
 }
 
@@ -217,6 +236,8 @@ pub struct Pulses {
     pub melee: bool,
     /// Reload tap: Xbox X.
     pub reload: bool,
+    /// A hand grab's pickup: Xbox X, held.
+    pub pickup: bool,
 }
 
 /// `sample` with the held `edge` presses as a normalised pad, no gesture.
@@ -235,7 +256,7 @@ pub fn state_with(sample: &PadSample, edge: u16, pulses: Pulses) -> HostPadState
     let b = pulses.melee;
     // Right B (action) and the reload gesture are both the retail X: a tap
     // reloads, a hold picks up.
-    let x = down(bit::B) || pulses.reload;
+    let x = down(bit::B) || pulses.reload || pulses.pickup;
     let y = down(bit::Y);
     // Retail default: Black switches grenades.
     let black = down(bit::X);
@@ -478,8 +499,28 @@ mod tests {
         let trig = state_with(&PadSample { lt: 1.0, rt: 1.0, ..PadSample::default() }, 0, none)
             .to_gamepad(&ConvertConfig::default(), false);
         assert_eq!((trig.analog(LeftTrigger), trig.analog(RightTrigger)), (255, 255), "grenade, fire");
-        assert_eq!(lit(&bits_of(0, Pulses { melee: true, reload: false })), [B], "melee gesture");
-        assert_eq!(lit(&bits_of(0, Pulses { melee: false, reload: true })), [X], "reload gesture");
+        assert_eq!(lit(&bits_of(0, Pulses { melee: true, ..Pulses::default() })), [B], "melee gesture");
+        assert_eq!(lit(&bits_of(0, Pulses { reload: true, ..Pulses::default() })), [X], "reload gesture");
+    }
+
+    /// A hand grab holds the retail X while the sim asks, and no longer; the
+    /// button's own press reads as it always did.
+    #[test]
+    fn a_hand_pickup_holds_x_only_while_the_sim_asks_and_leaves_the_button_alone() {
+        use AnalogButton::X;
+        let shared = Headset::new();
+        let mut h = HeadsetPads::new(shared.clone());
+        let t = Instant::now();
+        shared.push(PadSample::default(), t, true);
+        assert_eq!(pad(&mut h, t).analog(X), 0, "idle");
+        shared.hold_pickup(10, true);
+        assert_eq!(pad(&mut h, t).analog(X), 255, "held");
+        shared.hold_pickup(11, true);
+        assert_eq!(pad(&mut h, t).analog(X), 255, "still held");
+        shared.hold_pickup(12, false);
+        assert_eq!(pad(&mut h, t).analog(X), 0, "let go at once");
+        shared.push(PadSample { b: bit::B, ..PadSample::default() }, t, true);
+        assert_eq!(pad(&mut h, t).analog(X), 255, "right B is still X");
     }
 
     #[test]
