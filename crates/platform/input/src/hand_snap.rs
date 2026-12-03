@@ -286,7 +286,8 @@ mod tests {
     /// spring quicker.
     #[test]
     fn zoomed_the_cone_is_wider_and_the_pull_quicker() {
-        let off = 5.0f32.to_radians();
+        // Outside the plain cone (CONE_DEG), inside the zoomed one.
+        let off = (CONE_DEG * (1.0 + ZOOM_CONE_SCALE) / 2.0).to_radians();
         assert_eq!(pull(off), 0.0);
         assert!(pull_in(off, ZOOM_CONE_SCALE) > 0.0);
         let lean = |zoomed: bool, angle: f32| {
