@@ -427,24 +427,26 @@ impl Walk {
     }
 }
 
-/// Every guest function the drivers call themselves: the table's callbacks
-/// in row order (each column, each row), then `new_map`'s two.
+fn callback_slots() -> impl Iterator<Item = Slot> {
+    TABLE.iter().flat_map(|r| [r.new_map, r.dispose_map, r.activate_bsp, r.deactivate_bsp])
+}
+
+/// Every guest callback entry the retail reference reaches, including the
+/// slots the native walk answers directly in Rust.
 pub fn guest_calls() -> Vec<u32> {
-    let mut out: Vec<u32> = TABLE
-        .iter()
-        .flat_map(|r| [r.new_map, r.dispose_map, r.activate_bsp, r.deactivate_bsp])
+    let mut out: Vec<u32> = callback_slots()
         .filter_map(Slot::address)
+        .chain([CONTROLFP, COPY_OPTIONS])
         .collect();
-    out.extend([CONTROLFP, COPY_OPTIONS]);
     out.sort_unstable();
     out.dedup();
     out
 }
 
-/// The same list as a `'static` slice, for `calls_guest_slice`.
+/// The native drivers' guest calls. Native slots declare their own calls.
 pub fn guest_call_slice() -> &'static [u32] {
     static LIST: std::sync::OnceLock<Vec<u32>> = std::sync::OnceLock::new();
-    LIST.get_or_init(guest_calls)
+    LIST.get_or_init(|| callback_slots().filter_map(Slot::guest).chain([CONTROLFP, COPY_OPTIONS]).collect())
 }
 
 /// The map epoch the derived caches were last dropped at.

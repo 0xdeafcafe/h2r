@@ -534,6 +534,26 @@ impl Ctx {
     }
 }
 
+#[test]
+fn the_lifecycle_driver_bodies_are_dropped_from_the_shared_image() {
+    let Some(c) = ctx() else { return };
+    use guest_layout::points;
+    for point in [
+        &points::GAME_NEW_MAP,
+        &points::GAME_DISPOSE_MAP,
+        &points::STRUCTURE_BSP_ACTIVATE,
+        &points::STRUCTURE_BSP_DEACTIVATE,
+    ] {
+        assert!(
+            c.replaced.entries.contains_key(&point.base) && c.keep.dropped.contains_key(&point.base),
+            "{} ({:#010x}) is still in the lift: {}",
+            point.name,
+            point.base,
+            analyze::prune::why(&c.graph, &c.keep, point.base),
+        );
+    }
+}
+
 /// What the plans declare Rust calls or resumes at: `calls_guest` points
 /// and every hook's continuation sites.
 fn declared_targets(plans: &[hooks::Plan]) -> Vec<Target> {
