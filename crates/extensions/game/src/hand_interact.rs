@@ -52,11 +52,16 @@ pub const FEATURE: &str = "hand-interact";
 
 /// How near the grip is to the marked item to take it, metres.
 pub const GRAB_M: f32 = 0.15;
+/// How near a hand is to the marked item for the bracket to name the take
+/// (`Take X`, `Swap Y for X`), metres.
+pub const NEAR_M: f32 = 0.35;
 /// The longest the old weapon stays in the right hand, ticks.
 pub const TOSS_TICKS: u64 = 8;
 /// The longest the pickup button is held for a grab, ticks (retail's own
 /// hold threshold decides sooner; this only bounds a grab that never lands).
 pub const PICK_TICKS: u64 = 24;
+/// Weapons the unit carries before a take swaps one out.
+pub const SLOTS_CARRIED: usize = 2;
 /// The local seat.
 pub const SEAT: u8 = 0;
 
@@ -67,6 +72,13 @@ pub struct Marked {
     pub datum: u32,
     pub generation: u16,
     pub world: [f32; 3],
+    /// The point a hand reaches for: the weapon's grip marker when its
+    /// model has one, else its origin ([`world`](Self::world)).
+    pub grip: [f32; 3],
+    /// Retail's own candidate now. The focus hold keeps the last marked
+    /// item for a tick or two after retail names another; a hand takes
+    /// only retail's own.
+    pub retail: bool,
 }
 
 impl Marked {
@@ -101,6 +113,10 @@ pub struct Scene {
     pub unit_m: f32,
     /// A cast from the unit's eye meets a wall before the marked item.
     pub blocked: bool,
+    /// The marked weapon's name for the label, and the name of the weapon
+    /// a take would swap out (the held one, with the slots full).
+    pub take_name: Option<String>,
+    pub held_name: Option<String>,
 }
 
 impl Scene {
@@ -113,6 +129,13 @@ impl Scene {
             self.unit_m.max(1e-6),
         );
         [0, 1, 2].map(|i| self.camera[i] + offset[i])
+    }
+
+    /// Metres from a recentred hand position to the item's reach point.
+    pub fn distance_m(&self, hand: [f32; 3], item: &Marked) -> f32 {
+        let at = self.hand_world(hand);
+        let d2: f32 = (0..3).map(|i| (at[i] - item.grip[i]).powi(2)).sum();
+        d2.sqrt() * self.unit_m
     }
 
     /// A rig-space velocity, m/s, as the object's world units a tick.
@@ -130,17 +153,17 @@ impl World for Scene {
     /// The left hand takes exactly the retail candidate: any other target
     /// is not an action retail can commit.
     fn legal(&self, seat: u8, side: Side, target: Target) -> Option<Owner> {
-        (seat == SEAT && side == Side::Left && self.marked.map(|m| m.target()) == Some(target))
-            .then_some(Owner::Swap)
+        (seat == SEAT
+            && side == Side::Left
+            && self.marked.is_some_and(|m| m.retail && m.target() == target))
+        .then_some(Owner::Swap)
     }
 
     fn reach(&self, _: u8, hand: [f32; 3], target: Target) -> Reach {
         let Some(item) = self.marked.filter(|m| m.target() == target) else {
             return Reach::TooFar;
         };
-        let at = self.hand_world(hand);
-        let d2: f32 = (0..3).map(|i| (at[i] - item.world[i]).powi(2)).sum();
-        if d2.sqrt() * self.unit_m > GRAB_M {
+        if self.distance_m(hand, &item) > GRAB_M {
             Reach::TooFar
         } else if self.blocked {
             Reach::Obstructed
@@ -178,6 +201,9 @@ pub struct State {
     pick: Option<Pick>,
     toss: Option<Toss>,
     tick: Option<u64>,
+    /// The marked item held for [`pickup_cue::FOCUS_TICKS`](crate::pickup_cue::FOCUS_TICKS) ticks
+    /// against a rival.
+    focus: crate::pickup_cue::Focus<Marked>,
 }
 
 /// An old weapon the right hand carries this tick, for the glue to place.
@@ -197,6 +223,11 @@ pub struct Out {
     /// Hold the retail pickup button this tick.
     pub hold_pickup: bool,
     pub carry: Option<Carry>,
+    /// The bracket's label while a hand is near the marked item.
+    pub label: Option<String>,
+    /// The right trigger reads released: the weapon just taken does not
+    /// fire while the toss holds the old one.
+    pub hold_fire: bool,
     pub records: Vec<Record>,
 }
 
@@ -238,8 +269,18 @@ impl State {
         )
     }
 
+    /// The marked item after the focus hold: retail's candidate this tick
+    /// (`None`: no item, the focus ends), kept as the focus until a
+    /// different one has stood for `FOCUS_TICKS` ticks.
+    pub fn focus(&mut self, raw: Option<Marked>) -> Option<Marked> {
+        self.focus
+            .step(raw.map(|m| (m.datum, m)))
+            .map(|(m, retail)| Marked { retail, ..m })
+    }
+
     /// Releases every hold (death, a vehicle, a level transfer).
     pub fn clear(&mut self, tick: u64, cause: Cause) {
+        self.focus = Default::default();
         match cause {
             Cause::Level => self.authority.clear_all(tick, cause),
             _ => self.authority.clear_seat(tick, SEAT, cause),
@@ -336,7 +377,19 @@ impl State {
 
         self.advance_pick(tick, adm, scene, &right, &mut out);
         self.advance_toss(tick, scene, &right, &mut out);
+        out.hold_fire = self.toss.is_some();
+        out.label = self.label(scene, &left);
         out
+    }
+
+    /// `Take X` or `Swap Y for X` while the left hand is within [`NEAR_M`]
+    /// of the marked item's reach point. Nothing for an unnamed weapon or a
+    /// hand that is not tracked: the prompt stays retail's.
+    fn label(&self, scene: &Scene, left: &input::hand_command::Command) -> Option<String> {
+        let item = scene.marked?;
+        let take = scene.take_name.as_deref()?;
+        (left.valid && scene.distance_m(left.pose.metres(), &item) <= NEAR_M)
+            .then(|| crate::pickup_cue::label(take, scene.held_name.as_deref()))
     }
 
     fn advance_pick(
@@ -393,7 +446,9 @@ impl State {
             }
             return;
         }
-        let still_marked = scene.marked.map(|m| m.target()) == Some(pick.target);
+        let still_marked = scene
+            .marked
+            .is_some_and(|m| m.retail && m.target() == pick.target);
         if !still_marked || tick.saturating_sub(pick.since) >= PICK_TICKS {
             end(self, out);
             return;
@@ -443,6 +498,8 @@ impl State {
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static LAST: Mutex<Option<Status>> = Mutex::new(None);
+/// The label the newest tick made and the item it names.
+static LABEL: Mutex<Option<(u32, String)>> = Mutex::new(None);
 static CALLS: OnceLock<agent::sim::calls::Shared> = OnceLock::new();
 
 /// Runs `f` on the feature's state.
@@ -474,6 +531,10 @@ pub struct Status {
     pub pick: Option<u64>,
     pub toss: Option<u64>,
     pub hold_pickup: bool,
+    /// The right trigger is held off for the toss.
+    pub hold_fire: bool,
+    /// The bracket's label while a hand is near.
+    pub label: Option<String>,
     /// The newest record the tick made, as text.
     pub last: Option<String>,
 }
@@ -481,6 +542,15 @@ pub struct Status {
 /// The newest tick's status; `None` before the first or while off.
 pub fn status() -> Option<Status> {
     LAST.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// The bracket's label for the item `object`, while a hand is near it.
+pub fn label_for(object: u32) -> Option<String> {
+    LABEL
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+        .and_then(|(datum, text)| (datum == object).then_some(text))
 }
 
 /// The feature.
@@ -539,6 +609,8 @@ pub fn drive(m: &mut runtime::ffi::MemoryGuard<'_>, adm: &Admitted, f: &Frame) {
     let headset = input::backend::headset::Headset::global();
     let off = |why: Option<Cause>| {
         headset.hold_pickup(f.tick, false);
+        headset.hold_fire_off(f.tick, false);
+        *LABEL.lock().unwrap_or_else(|e| e.into_inner()) = None;
         if let Some(cause) = why {
             with(|s| crate::hand_authority::lend(s, |s| (&mut s.commands, &mut s.authority), |s| s.clear(f.tick, cause)));
         }
@@ -557,14 +629,17 @@ pub fn drive(m: &mut runtime::ffi::MemoryGuard<'_>, adm: &Admitted, f: &Frame) {
     if f.cinematic {
         return off(None);
     }
-    let marked = crate::pickup_cue::candidate(&**m, 0)
+    let raw = crate::pickup_cue::candidate(&**m, 0)
         .ok()
         .flatten()
         .map(|c| Marked {
             datum: c.object.0,
             generation: generation_of(c.object.0),
             world: c.world,
+            grip: crate::pickup_cue::grip_world(&**m, c.object).unwrap_or(c.world),
+            retail: true,
         });
+    let marked = with(|s| s.focus(raw));
     let inventory: Vec<u32> = (0..guest_layout::unit::WEAPON_SLOTS as i8)
         .filter_map(|slot| Unit::at(body.addr).weapon(&**m as &dyn guest_layout::memory::GuestMemory, slot).ok().flatten())
         .map(|d| d.0)
@@ -582,6 +657,18 @@ pub fn drive(m: &mut runtime::ffi::MemoryGuard<'_>, adm: &Admitted, f: &Frame) {
             let hit = crate::pickup_cue::eye_cast(m, x.world);
             crate::pickup_cue::occluded(hit.map(|(d, _)| d), hit.map_or(0.0, |(_, away)| away))
         });
+    // The names for the label: the marked weapon's and, with the slots
+    // full, the held one's that a take swaps out.
+    let take_name = marked.and_then(|x| crate::pickup_cue::weapon_name(&**m, DatumHandle(x.datum)));
+    let held_name = (marked.is_some() && inventory.len() >= SLOTS_CARRIED)
+        .then(|| {
+            Unit::at(body.addr)
+                .held_weapon(&**m as &dyn guest_layout::memory::GuestMemory)
+                .ok()
+                .flatten()
+                .and_then(|d| crate::pickup_cue::weapon_name(&**m, DatumHandle(d.0)))
+        })
+        .flatten();
     let scene = Scene {
         marked,
         live,
@@ -590,6 +677,8 @@ pub fn drive(m: &mut runtime::ffi::MemoryGuard<'_>, adm: &Admitted, f: &Frame) {
         rig,
         unit_m: frame_types::world_scale::unit_m(),
         blocked,
+        take_name,
+        held_name,
     };
     let (out, owners, progress) = with(|s| {
         crate::hand_authority::lend(s, |s| (&mut s.commands, &mut s.authority), |s| {
@@ -598,6 +687,8 @@ pub fn drive(m: &mut runtime::ffi::MemoryGuard<'_>, adm: &Admitted, f: &Frame) {
         })
     });
     headset.hold_pickup(f.tick, out.hold_pickup);
+    headset.hold_fire_off(f.tick, out.hold_fire);
+    *LABEL.lock().unwrap_or_else(|e| e.into_inner()) = marked.zip(out.label.clone()).map(|(x, l)| (x.datum, l));
     if let Some(carry) = out.carry {
         carry_weapon(m, &carry);
     }
@@ -608,6 +699,8 @@ pub fn drive(m: &mut runtime::ffi::MemoryGuard<'_>, adm: &Admitted, f: &Frame) {
         pick: progress.0,
         toss: progress.1,
         hold_pickup: out.hold_pickup,
+        hold_fire: out.hold_fire,
+        label: out.label.clone(),
         last: out.records.last().map(|r| format!("{:?}", r.outcome)),
     });
 }
@@ -684,6 +777,8 @@ mod tests {
             datum,
             generation: generation_of(datum),
             world: WORLD,
+            grip: WORLD,
+            retail: true,
         }
     }
 
@@ -727,6 +822,8 @@ mod tests {
             rig: 0.0,
             unit_m: UNIT_M,
             blocked: false,
+            take_name: Some("Needler".into()),
+            held_name: None,
         }
     }
 
@@ -980,5 +1077,114 @@ mod tests {
         grab(&mut s, &[OLD], &[NEW], true);
         step(&mut s, 1, &adm(1, LEFT_AT, false, RIGHT_AT, false), &scene(&[NEW], None, &[OLD]));
         assert_eq!(s.owner(Side::Right), Owner::Free);
+    }
+
+    // ---- the follow-ups: focus hold, labels, fire gate, grip marker ----
+
+    /// The marked item changes only after the other stood two ticks; no
+    /// candidate ends it at once; a rival that blinks away starts over.
+    #[test]
+    fn the_focus_moves_after_two_ticks_and_ends_with_the_candidate() {
+        let mut s = State::default();
+        let pick = |s: &mut State, d: Option<u32>| s.focus(d.map(marked));
+        assert_eq!(pick(&mut s, Some(NEW)).map(|m| (m.datum, m.retail)), Some((NEW, true)));
+        let held = pick(&mut s, Some(OTHER)).unwrap();
+        assert_eq!((held.datum, held.retail), (NEW, false), "one tick of a rival: held, not retail's");
+        assert_eq!(pick(&mut s, Some(NEW)).map(|m| m.datum), Some(NEW));
+        assert_eq!(pick(&mut s, Some(OTHER)).map(|m| m.datum), Some(NEW), "the rival's count restarted");
+        let won = pick(&mut s, Some(OTHER)).unwrap();
+        assert_eq!((won.datum, won.retail), (OTHER, true), "two ticks in a row");
+        assert_eq!(pick(&mut s, None), None, "the prompt is gone: no focus");
+        assert_eq!(pick(&mut s, Some(NEW)).map(|m| m.datum), Some(NEW), "a new focus is taken at once");
+    }
+
+    /// A hand never takes the held focus while retail names another: the
+    /// grab is refused as a mismatch, nothing is taken.
+    #[test]
+    fn a_held_focus_that_is_not_retails_candidate_is_not_taken() {
+        let mut s = State::default();
+        let mut sc = scene(&[SPARE], Some(NEW), &[]);
+        sc.marked = sc.marked.map(|m| Marked { retail: false, ..m });
+        step(&mut s, 1, &adm(1, LEFT_AT, false, RIGHT_AT, false), &sc);
+        let out = step(&mut s, 2, &adm(2, LEFT_AT, true, RIGHT_AT, false), &sc);
+        assert!(!out.hold_pickup);
+        assert!(matches!(out.records.as_slice(), [r] if r.outcome == Outcome::Rejected(Reason::Illegal)));
+    }
+
+    /// `Take X` with a free slot, `Swap Y for X` with the slots full, only
+    /// while the left hand is within `NEAR_M` and the weapon has a name.
+    #[test]
+    fn a_near_hand_names_the_take_and_a_far_one_leaves_the_prompt() {
+        let mut s = State::default();
+        let take = scene(&[SPARE], Some(NEW), &[]);
+        let at = |s: &mut State, t: u64, left: [f32; 3], sc: &Scene| {
+            step(s, t, &adm(t, left, false, RIGHT_AT, false), sc).label
+        };
+        assert_eq!(at(&mut s, 1, LEFT_AT, &take).as_deref(), Some("Take Needler"));
+        let swap = Scene { held_name: Some("SMG".into()), ..scene(&[SPARE, OLD], Some(NEW), &[]) };
+        assert_eq!(at(&mut s, 2, LEFT_AT, &swap).as_deref(), Some("Swap SMG for Needler"));
+        // 0.34 m off is near, 0.6 m is not.
+        assert!(at(&mut s, 3, [0.0, 0.0, -0.3 - 0.34], &swap).is_some());
+        assert_eq!(at(&mut s, 4, [0.0, 0.0, -0.9], &swap), None, "far: retail's prompt");
+        let unnamed = Scene { take_name: None, ..take.clone() };
+        assert_eq!(at(&mut s, 5, LEFT_AT, &unnamed), None, "no name: no label");
+        let none = scene(&[SPARE], None, &[]);
+        assert_eq!(at(&mut s, 6, LEFT_AT, &none), None, "nothing marked");
+    }
+
+    /// The same admitted inputs give the same labels (no clock, no render).
+    #[test]
+    fn the_label_is_deterministic() {
+        let run = || {
+            let mut s = State::default();
+            let sc = scene(&[SPARE], Some(NEW), &[]);
+            (1..6)
+                .map(|t| step(&mut s, t, &adm(t, LEFT_AT, false, RIGHT_AT, false), &sc).label)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(run(), run());
+    }
+
+    /// The trigger is held off from the tick the toss takes the old gun to
+    /// the tick it ends, on a release or the eighth tick, and never else.
+    #[test]
+    fn the_new_gun_does_not_fire_while_the_toss_holds_the_old_one() {
+        let (_, outs) = carried(|_| (RIGHT_AT, true), 12);
+        // Ticks 1..=3 are the grab, 4 the take (outs[3]).
+        assert!(outs[..3].iter().all(|o| !o.hold_fire), "not before the take");
+        assert!(outs[3..11].iter().all(|o| o.hold_fire), "ticks 4..=11 hold the old gun");
+        assert!(!outs[11].hold_fire, "the timeout ends it (tick 12)");
+
+        let (_, released) = carried(|t| (RIGHT_AT, t < 7), 8);
+        assert!(released[3..6].iter().all(|o| o.hold_fire));
+        assert!(!released[6].hold_fire, "a release (tick 7) lets the gun fire");
+
+        let mut s = State::default();
+        let outs = grab(&mut s, &[SPARE], &[SPARE, NEW], true);
+        assert!(outs.iter().all(|o| !o.hold_fire), "a free-slot take arms no toss: no gate");
+        let outs = grab(&mut State::default(), &[OLD, SPARE], &[NEW, SPARE], false);
+        assert!(outs.iter().all(|o| !o.hold_fire), "an open right grip arms none");
+    }
+
+    /// The reach point is the grip marker, not the origin, when there is one.
+    #[test]
+    fn the_hand_reaches_for_the_grip_marker() {
+        // The item's origin is where the hand is, its grip 0.4 m off.
+        let grip = [WORLD[0] + 0.4 / UNIT_M, 0.0, 0.0];
+        let mut sc = scene(&[SPARE], Some(NEW), &[]);
+        sc.marked = sc.marked.map(|m| Marked { grip, ..m });
+        let mut s = State::default();
+        step(&mut s, 1, &adm(1, LEFT_AT, false, RIGHT_AT, false), &sc);
+        let out = step(&mut s, 2, &adm(2, LEFT_AT, true, RIGHT_AT, false), &sc);
+        assert!(
+            matches!(out.records.as_slice(), [r] if r.outcome == Outcome::Rejected(Reason::TooFar)),
+            "at the origin, 0.4 m from the grip"
+        );
+        // At the grip it is taken.
+        let at_grip = [0.0, 0.0, -0.7];
+        let mut s = State::default();
+        step(&mut s, 1, &adm(1, at_grip, false, RIGHT_AT, false), &sc);
+        let out = step(&mut s, 2, &adm(2, at_grip, true, RIGHT_AT, false), &sc);
+        assert!(out.hold_pickup, "{:?}", out.records);
     }
 }

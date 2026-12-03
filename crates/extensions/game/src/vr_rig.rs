@@ -148,6 +148,7 @@ fn pickup_reply(cue: &native_render::immersive::PickupCue, drawn: native_render:
         occluded: cue.occluded,
         hidden: drawn.hidden.map(str::to_owned),
         bracket_ndc: drawn.ndc,
+        label: cue.label.clone(),
     }
 }
 
@@ -195,6 +196,8 @@ fn interact_reply(s: crate::hand_interact::Status) -> agent_proto::VrInteract {
         pick_ticks: s.pick,
         toss_ticks: s.toss,
         hold_pickup: s.hold_pickup,
+        hold_fire: s.hold_fire,
+        label: s.label,
         last: s.last,
     }
 }

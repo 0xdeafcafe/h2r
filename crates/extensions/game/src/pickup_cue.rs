@@ -15,6 +15,7 @@
 use guest_layout::DatumHandle;
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::view::objects;
+use serde::{Deserialize, Serialize};
 
 /// The interaction records' table pointer, a user's stride, and where the
 /// record stands in it (E `0x001918a8`, `0x001918c0`, `0x001918d7`).
@@ -97,6 +98,152 @@ pub fn occluded(hit: Option<f32>, distance: f32) -> bool {
     hit.is_some_and(|hit| hit + OCCLUSION_MARGIN < distance)
 }
 
+/// How many ticks a different candidate must stand before the focus moves
+/// to it (the design's focus hold).
+pub const FOCUS_TICKS: u8 = 2;
+
+/// The marked item held steady: the candidate the retail interaction names
+/// changes the focus only after it has differed from it for [`FOCUS_TICKS`]
+/// ticks in a row, so two items on the edge of a tie do not make the
+/// bracket flicker. No candidate ends the focus at once (the prompt is
+/// gone, the item invalid). Counted in the sim's ticks (one `step` a tick),
+/// no clock.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Focus<T> {
+    held: Option<(u32, T)>,
+    /// A different candidate and the ticks it has stood.
+    rival: Option<(u32, u8)>,
+}
+
+impl<T> Default for Focus<T> {
+    fn default() -> Self {
+        Self { held: None, rival: None }
+    }
+}
+
+impl<T: Clone> Focus<T> {
+    /// One tick: the retail candidate (its datum and value) now. Gives the
+    /// held focus, and whether it is the retail candidate itself (`false`
+    /// while a rival has not yet won).
+    pub fn step(&mut self, raw: Option<(u32, T)>) -> Option<(T, bool)> {
+        let Some((key, value)) = raw else {
+            *self = Self::default();
+            return None;
+        };
+        match &mut self.held {
+            Some((held, at)) if *held == key => {
+                // The item itself: its newest place.
+                *at = value;
+                self.rival = None;
+            }
+            Some(_) => {
+                let n = match self.rival {
+                    Some((k, n)) if k == key => n.saturating_add(1),
+                    _ => 1,
+                };
+                if n >= FOCUS_TICKS {
+                    self.held = Some((key, value));
+                    self.rival = None;
+                } else {
+                    self.rival = Some((key, n));
+                }
+            }
+            None => {
+                self.held = Some((key, value));
+                self.rival = None;
+            }
+        }
+        self.held.as_ref().map(|(k, v)| (v.clone(), *k == key))
+    }
+}
+
+/// The bracket's label while a hand is near: `Take X`, or `Swap Y for X`
+/// when a weapon of the unit's goes (`held` is Y).
+pub fn label(take: &str, held: Option<&str>) -> String {
+    match held {
+        Some(old) => format!("Swap {old} for {take}"),
+        None => format!("Take {take}"),
+    }
+}
+
+/// The weapon tag's name string (`weap +0x28c`, a string id).
+pub const WEAPON_NAME: u32 = 0x28c;
+/// The marker a hand holds a weapon by.
+pub const GRIP_MARKER: &str = "grip";
+
+/// A weapon's name as the player reads it: the string the tag's name id
+/// stands for in the map's strings table (`smg`, `battle_rifle`), words
+/// capitalised and a word with no vowel (`smg`) in capitals.
+pub fn display_name(raw: &str) -> String {
+    raw.split(['_', ' '])
+        .filter(|w| !w.is_empty())
+        .map(|w| {
+            if !w.chars().any(|c| "aeiouAEIOU".contains(c)) {
+                w.to_uppercase()
+            } else {
+                let mut c = w.chars();
+                c.next().map(|f| f.to_uppercase().chain(c).collect::<String>()).unwrap_or_default()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The text of string id `id` in a map's strings table: `None` when the
+/// index is past the table or the id's length byte is not the string's.
+pub fn string_text(strings: &[Option<String>], id: u32) -> Option<&str> {
+    let text = strings.get((id & 0x00ff_ffff) as usize)?.as_deref()?;
+    (usize::from((id >> 24) as u8) == text.len()).then_some(text)
+}
+
+/// The id of the string `text` in a map's strings table, when it is there
+/// once.
+pub fn string_id_of(strings: &[Option<String>], text: &str) -> Option<u32> {
+    let mut hits = strings.iter().enumerate().filter(|(_, s)| s.as_deref() == Some(text));
+    let index = hits.next()?.0;
+    hits.next().is_none().then(|| map::build::string_id(index, text).ok()).flatten()
+}
+
+/// The loaded map's strings, kept for the map named.
+static STRINGS: std::sync::Mutex<Option<(String, std::sync::Arc<Vec<Option<String>>>)>> =
+    std::sync::Mutex::new(None);
+
+fn loaded_strings(mem: &dyn GuestMemory) -> Option<std::sync::Arc<Vec<Option<String>>>> {
+    let name = crate::health::loaded_map_name(mem).ok()?;
+    let mut cached = STRINGS.lock().unwrap_or_else(|e| e.into_inner());
+    if cached.as_ref().is_none_or(|(n, _)| *n != name) {
+        let strings = crate::native_map::open(&name)
+            .map(|(map, _)| map.strings().to_vec())
+            .unwrap_or_default();
+        *cached = Some((name, std::sync::Arc::new(strings)));
+    }
+    cached.as_ref().map(|(_, s)| s.clone())
+}
+
+/// A weapon object's name for the label: its tag's name string.
+pub fn weapon_name(mem: &dyn GuestMemory, object: DatumHandle) -> Option<String> {
+    let (_, body) = objects::get(mem, object).ok().flatten()?;
+    let def = crate::h1_hud_text::weapon::origin::tag(mem, body.addr, *b"weap").ok().flatten()?;
+    let id = mem.u32(def + WEAPON_NAME).ok()?;
+    let strings = loaded_strings(mem)?;
+    string_text(&strings, id).map(display_name)
+}
+
+/// Where a weapon object's grip marker stands, world units: `None` when
+/// its model has no such marker (the caller reaches for the origin).
+pub fn grip_world(mem: &dyn GuestMemory, object: DatumHandle) -> Option<[f32; 3]> {
+    let (_, body) = objects::get(mem, object).ok().flatten()?;
+    let def = crate::h1_hud_text::weapon::origin::tag(mem, body.addr, *b"weap").ok().flatten()?;
+    let strings = loaded_strings(mem)?;
+    let name = string_id_of(&strings, GRIP_MARKER)?;
+    crate::h1_hud_text::weapon::origin::named_marker(mem, body, def, name).ok().flatten()
+}
+
+/// The bracket's own focus (the hand's is in `hand_interact::State`; both
+/// are stepped with the same candidate every tick, so they agree).
+#[cfg(feature = "gpu")]
+static FOCUS: std::sync::Mutex<Focus<Candidate>> = std::sync::Mutex::new(Focus { held: None, rival: None });
+
 /// One tick: the candidate, and whether the unit's eye is walled off from
 /// it, to the headset's draw (`immersive::set_pickup`). Nothing without a
 /// headset pose.
@@ -107,22 +254,34 @@ pub fn tick(c: &hooks::TickCtx) {
         return;
     }
     let mut mem = c.memory();
-    let cue = match candidate(&*mem, 0) {
-        Ok(Some(found)) => {
+    let raw = candidate(&*mem, 0);
+    // The focus hold: the bracket stays on its item until another has
+    // stood for `FOCUS_TICKS` ticks; no candidate ends it at once.
+    let held = match raw {
+        Ok(found) => FOCUS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .step(found.map(|f| (f.object.0, f)))
+            .map(|(f, _)| f),
+        Err(why) => {
+            *FOCUS.lock().unwrap_or_else(|e| e.into_inner()) = Focus::default();
+            logging::error_once!(target: "pickup_cue", "the pickup candidate did not read: {why:?}");
+            None
+        }
+    };
+    let cue = match held {
+        Some(found) => {
             let hit = eye_cast(&mut mem, found.world);
             Some(immersive::PickupCue {
                 object: found.object.0,
                 kind: found.kind,
                 world: found.world,
                 occluded: occluded(hit.map(|(d, _)| d), hit.map_or(0.0, |(_, away)| away)),
+                label: crate::hand_interact::label_for(found.object.0),
                 prompt: found.prompt,
             })
         }
-        Ok(None) => None,
-        Err(why) => {
-            logging::error_once!(target: "pickup_cue", "the pickup candidate did not read: {why:?}");
-            None
-        }
+        None => None,
     };
     immersive::set_pickup(cue);
 }
@@ -205,5 +364,45 @@ mod tests {
         assert!(!occluded(Some(f32::INFINITY), 5.0), "a miss");
         assert!(!occluded(None, 5.0), "no cast");
         assert!(occluded(Some(4.5), 5.0), "past the margin");
+    }
+
+    /// The focus holds its item until a different one has stood for two
+    /// ticks in a row; no candidate ends it at once.
+    #[test]
+    fn the_focus_holds_for_two_ticks_against_a_rival() {
+        let mut f: Focus<&str> = Focus::default();
+        assert_eq!(f.step(Some((1, "a"))), Some(("a", true)));
+        assert_eq!(f.step(Some((2, "b"))), Some(("a", false)), "one tick");
+        assert_eq!(f.step(Some((1, "a2"))), Some(("a2", true)), "the old one back: the item's newest place");
+        assert_eq!(f.step(Some((2, "b"))), Some(("a2", false)), "the count restarted");
+        assert_eq!(f.step(Some((3, "c"))), Some(("a2", false)), "a different rival restarts it too");
+        assert_eq!(f.step(Some((3, "c"))), Some(("c", true)), "two in a row");
+        assert_eq!(f.step(None), None, "gone: at once");
+        assert_eq!(f.step(Some((2, "b"))), Some(("b", true)), "nothing held: taken at once");
+    }
+
+    #[test]
+    fn a_label_takes_or_swaps() {
+        assert_eq!(label("Needler", None), "Take Needler");
+        assert_eq!(label("Needler", Some("SMG")), "Swap SMG for Needler");
+    }
+
+    /// A tag's name string is its entry in the strings table, shown with
+    /// words capitalised and vowel-less ones in capitals.
+    #[test]
+    fn a_weapon_name_is_its_strings_table_entry_as_read() {
+        let table = vec![None, Some("smg".to_string()), Some("battle_rifle".to_string()), Some("grip".to_string())];
+        let id = |i: usize, t: &str| map::build::string_id(i, t).unwrap();
+        assert_eq!(string_text(&table, id(1, "smg")), Some("smg"));
+        assert_eq!(string_text(&table, 0x0300_0001), Some("smg"));
+        assert_eq!(string_text(&table, 0x0400_0001), None, "the length byte is not the string's");
+        assert_eq!(string_text(&table, 0x0300_0000), None, "an empty entry");
+        assert_eq!(string_text(&table, 0x0300_0009), None, "past the table");
+        assert_eq!(display_name("smg"), "SMG");
+        assert_eq!(display_name("battle_rifle"), "Battle Rifle");
+        assert_eq!(string_id_of(&table, "grip"), Some(id(3, "grip")));
+        assert_eq!(string_id_of(&table, "muzzle"), None, "no such string: no grip marker, the origin");
+        let twice = vec![Some("grip".to_string()), Some("grip".to_string())];
+        assert_eq!(string_id_of(&twice, "grip"), None, "ambiguous: not guessed");
     }
 }

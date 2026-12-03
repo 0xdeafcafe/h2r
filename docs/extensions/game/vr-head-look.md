@@ -353,19 +353,22 @@ faces, in glyphs 1.3 degrees tall: drawn, and not read.
 | Never dropped | a prompt the string layout refuses (`lay_out`'s named causes) draws nothing: `native_ui_overlay_string_prompt_refused` counts it beside the gap's log line, and `..._prompt_drawn` counts the draws (`render.stats`) |
 | The bracket | one `[ ]` of the HUD font (`PICKUP_BRACKET_HEIGHT` by `PICKUP_BRACKET_GAP` canvas pixels) in the HUD text colour at the item's point in each eye (`immersive::place_pickup`: the one world point through each eye's pose, so the eyes part by the item's disparity; `HudPlacement::pickup_at` in canvas pixels). It is a tracked marker (`OverlayItem::marker`), so a layered eye keeps it and the layer has none. The prompt line is its label: no second string |
 | The item | `pickup_cue::candidate`: the weapon named by the user's interaction record (`[0x004ed284] + user * 0x94 + 0x80`: kind word, object datum at `+4`; kinds 1 and 7 are the held-X primary pickup, E `0x00151961`..`0x00151971`) while the prompt shows. It is the record the prompt's picker reads (`0x00191d9a`), so the bracket and the prompt name one item. Run each tick by the head-look row |
+| Focus | `pickup_cue::Focus`: the marked item changes only after a different candidate has stood for `FOCUS_TICKS` (2) ticks in a row; a candidate that blinks back starts the count over, and no candidate (the prompt gone, the item invalid) ends the focus at once. One step a tick, in the sim's ticks; the bracket's copy is in `pickup_cue` and the hand's is in `hand_interact::State` (a snapshot section), both fed the same candidate |
+| Label | `PickupCue::label`: `Take X`, or `Swap Y for X` with the unit's slots full (`Y` its held weapon), in the bracket's label slot: the HUD font, `PICKUP_LABEL_HEIGHT` (20) canvas pixels, centred `PICKUP_LABEL_GAP` under the bracket and part of its tracked marker. It shows while the left hand is within `hand_interact::NEAR_M` (35 cm) of the item's reach point and both weapons are named; the retail prompt line is then not drawn (`ui_fit::hide_prompt`, after the lift, only while a bracket stands in an eye). With no hand near, or a weapon without a name, the label is retail's prompt. `X` and `Y` are the weapon tags' name strings (`weap +0x28c`) read from the loaded map's strings table (`pickup_cue::weapon_name`: `smg` is "SMG", `battle_rifle` "Battle Rifle") |
 | Hidden | `immersive::cue_hidden`, in this order: a UI screen, a fade, a zoom (a scope's ring or the weapon's zoom), then an occluded item: `pickup_cue::occluded` is a cast from the unit's sight point to the item that hits a wall more than `OCCLUSION_MARGIN` (0.4) short of it. A point behind both eyes or past the clip box is `behind`. Hidden at once, restored from the current candidate |
 
 Not done: the bracket is not depth-tested per pixel against the scene; a
 wall hides it through the tick's cast, so a thin occluder that covers part
-of the item shows the whole bracket. The design's focus hold over two ticks,
-the direct hand grab and the labels `Take X` / `Swap X for Y` are not built:
-the label is retail's prompt.
+of the item shows the whole bracket. The names are the tags' identifier
+strings, not the localised text retail's prompt shows (no Rust reader of the
+guest's string lookup `0x0013925f` exists), so a label reads in English only.
 
 Tests: `ui_fit::hud_place_tests` (the prompt is lifted on the layer and a
 plane, another line is not, a wide line is held to the canvas),
 `strings::tests::the_messages_first_line_is_the_prompt_only_when_the_routine_picked_it`,
+`ui_fit::hud_place_tests` (`a_labelled_pickup_hides_only_the_prompt_line`),
 `immersive::tests` (the bracket per eye, the hide rules),
-`pickup_cue::tests`, `hud_native` `a_plain_strings_runs_...`.
+`pickup_cue::tests` (the two-tick focus, the label text, the strings table's names), `hud_native` `a_plain_strings_runs_...`.
 
 ### Dual wield
 
@@ -858,7 +861,7 @@ loss, clears, gesture suppression).
 
 Code: `crates/extensions/game/src/hand_interact.rs` (the state, the scene,
 the glue), `input::hand_command` (commands and authority),
-`input::backend::headset::Headset::hold_pickup`. Agent API: `interact` in
+`input::backend::headset::Headset::hold_pickup` and `hold_fire_off`. Agent API: `interact` in
 [`vr.rig`](../agent/agent-api-input.md). Switch: `hand-interact`
 ([switches](../../runtime/switches.md)).
 
@@ -872,15 +875,19 @@ aim set, the retail camera), on foot, outside a cinematic.
 
 | Step | Rule |
 |---|---|
-| Offer | the marked weapon (`pickup_cue::candidate`: the interaction record's item while its prompt shows). The command proposes it; `Scene` answers the authority: the datum's generation is the handle's salt, `legal` is true only for a left hand and the very target retail marked (any other target is `Illegal`: a mismatch is refused, another item is never taken), `reach` is the grip's world place (`camera + hand_aim::gun_frame_at_scale`) within `GRAB_M` of the item's origin (`TooFar`) and the sim's own cast from the unit's eye meeting no wall first (`pickup_cue::occluded`, `Obstructed`). The grab-reload (a left press at the right hand, `fired.reload`) wins: no offer |
+| Offer | the marked weapon (`pickup_cue::candidate` through the [focus hold](#the-pickup-cue): the interaction record's item while its prompt shows). The command proposes it; `Scene` answers the authority: the datum's generation is the handle's salt, `legal` is true only for a left hand and the very target retail marked (any other target is `Illegal`: a mismatch is refused, another item is never taken), `reach` is the grip's world place (`camera + hand_aim::gun_frame_at_scale`) within `GRAB_M` of the item's origin (`TooFar`) and the sim's own cast from the unit's eye meeting no wall first (`pickup_cue::occluded`, `Obstructed`). The grab-reload (a left press at the right hand, `fired.reload`) wins: no offer |
 | Take | an accepted grab holds the retail pickup, Xbox X held (`Headset::hold_pickup`, re-asked every tick), so the take or swap, dual legality, ammunition and drop are retail's own for exactly its candidate. The hold ends when the target is in a weapon slot, the left grip is released, tracking is lost for over 3 ticks, the candidate stops naming the target (another item is marked: nothing else is taken) or after `PICK_TICKS` (24). The right B / X button pickup is not touched |
 | Toss | a right grip held at the accepted grab arms a toss. If the swap detached exactly one weapon (in the unit's slots before, not after), the right hand claims it (`Owner::Swap`, `claim_swap`) for up to `TOSS_TICKS` (8): each tick the weapon is placed at the right grip's place (`Call::ObjectSet` through the agent calls queue) with zero velocity, so it rides the hand. A release leaves it with the velocity of the last 3 accepted poses, rig space to world, capped at `MAX_RELEASE_SPEED` (12 m/s), written to the object and its Havok motions; a timeout or a tracking loss sets it down at the hand with none; a weapon that is no longer live is dropped from the hold. A free-slot pickup, or a swap with the right grip open, arms nothing: retail drops the old gun as it does for the button |
 | State | `State` (the grab and the toss; the commands and authority are the shared pair, above) is a snapshot section (JSON). Death, a vehicle and a level (the tick running backwards) clear it |
 
-Not done: the label (`Take X` / `Swap X for Y`; the prompt stays retail's),
-the two-tick focus hold, the pile choice by hand (the hand offers only the
-marked item), left-Y dual pickup, the new gun's fire gate during a toss, and
-the weapon's grip marker (the item's origin is the reach point). The release
+| Focus | `State::focus` keeps the marked item through the two-tick hold. `Marked::retail` says whether it is retail's own candidate this tick: while a rival has stood fewer than two ticks it is not, and `legal` (and a grab in flight) refuse it, so a hand never takes an item retail would not |
+| Reach point | `Marked::grip` is the weapon's grip marker (`pickup_cue::grip_world`: the marker named `grip` in the weapon model's render groups, `origin::named_marker`, in the weapon's world pose) when its model has one, else its origin; `Scene::distance_m` measures `GRAB_M` and `NEAR_M` to it. The occlusion cast still aims at the origin |
+| Label | `State::step` makes `Out::label` from the scene's names while the left hand is within `NEAR_M` of the reach point and it is tracked (`Take X`; `Swap Y for X` with `SLOTS_CARRIED` (2) weapons held, `Y` the held one); `drive` keeps it for the cue (`label_for`) |
+| Fire gate | while a toss holds the old gun (`Toss` from the take to its release or timeout) `Out::hold_fire` is set and `drive` asks `Headset::hold_fire_off` each tick: the right trigger reads released (`Pulses::no_fire`, two ticks like the pickup hold, counted in game ticks), so the gun just taken does not fire; the left trigger and every button are untouched. A free-slot take or an open right grip arms no toss and no gate |
+
+Not done: the pile choice by hand (the hand offers only the marked item) and
+left-Y dual pickup. The grip marker's name (`grip`) is the design's, not yet
+read off a disc weapon: a model without it reaches for its origin. The release
 velocity is written in world units a tick, as the sim's object velocity is;
 the distance a thrown gun flies is to be checked live.
 
@@ -889,8 +896,9 @@ refused, a changed candidate lets go, far and walled-off refused, a swap
 conserves both guns, free slot and open right grip arm nothing, capped
 release, eight-tick timeout, tracking loss, a gone weapon, buttons alone
 ask nothing, determinism and a snapshot round trip, clears),
+the focus (`the_focus_moves_after_two_ticks_and_ends_with_the_candidate`, `a_held_focus_that_is_not_retails_candidate_is_not_taken`), the labels (`a_near_hand_names_the_take_and_a_far_one_leaves_the_prompt`, `the_label_is_deterministic`), the fire gate (`the_new_gun_does_not_fire_while_the_toss_holds_the_old_one`) and the grip marker (`the_hand_reaches_for_the_grip_marker`),
 `input::hand_command::tests` (`claim_swap`, `expire`, the right command),
-`headset::tests` (the pickup hold leaves the button alone).
+`headset::tests` (the pickup hold leaves the button alone; the fire gate releases only the right trigger).
 
 ### Jackal shield
 

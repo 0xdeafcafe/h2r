@@ -80,7 +80,7 @@ fn biped_eye(mem: &dyn GuestMemory, body: objects::Body, def: u32) -> Result<[f3
 
 const HEAD: u32 = 0x0400_0095; // H2 0xcb378
 
-fn tag(mem: &dyn GuestMemory, datum: u32, group: [u8; 4]) -> Result<Option<u32>, MemFault> {
+pub(crate) fn tag(mem: &dyn GuestMemory, datum: u32, group: [u8; 4]) -> Result<Option<u32>, MemFault> {
     Tags.get(
         mem,
         DatumHandle(mem.u32(datum)?),
@@ -107,6 +107,37 @@ fn marker_position(
     def: u32,
     name: u32,
 ) -> Result<Option<[f32; 3]>, MemFault> {
+    if let Some((node, local)) = marker_node(mem, body, def, name)? {
+        return node_point(mem, body.addr, node, local);
+    }
+    // Both retail marker routines return node zero's transform when the
+    // named marker is absent (H1 0x8d6cb, H2 0xb8dfc).
+    node_point(mem, body.addr, 0, [0.0; 3])
+}
+
+/// Where the model's marker `name` stands in the world: `None` when the
+/// model has no such marker for its active permutation (no fallback to node
+/// zero, as [`marker_position`] makes).
+pub(crate) fn named_marker(
+    mem: &dyn GuestMemory,
+    body: objects::Body,
+    def: u32,
+    name: u32,
+) -> Result<Option<[f32; 3]>, MemFault> {
+    match marker_node(mem, body, def, name)? {
+        Some((node, local)) => node_point(mem, body.addr, node, local),
+        None => Ok(None),
+    }
+}
+
+/// The node and local point of the marker `name` in the model's render
+/// groups.
+fn marker_node(
+    mem: &dyn GuestMemory,
+    body: objects::Body,
+    def: u32,
+    name: u32,
+) -> Result<Option<(i16, [f32; 3])>, MemFault> {
     if name != 0
         && name != u32::MAX
         && let Some(model) = tag(mem, def + 0x38, *b"hlmt")?
@@ -133,19 +164,12 @@ fn marker_position(
                         continue;
                     }
                 }
-                return node_point(
-                    mem,
-                    body.addr,
-                    i16::from(mem.u8(marker + 2)?),
-                    mem.vec3(marker + 4)?,
-                );
+                return Ok(Some((i16::from(mem.u8(marker + 2)?), mem.vec3(marker + 4)?)));
             }
             break;
         }
     }
-    // Both retail marker routines return node zero's transform when the
-    // named marker is absent (H1 0x8d6cb, H2 0xb8dfc).
-    node_point(mem, body.addr, 0, [0.0; 3])
+    Ok(None)
 }
 
 fn node_point(

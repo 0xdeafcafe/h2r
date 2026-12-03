@@ -315,6 +315,8 @@ pub struct VrPickup {
     pub hidden: Option<String>,
     /// Where each eye stood the bracket, in its clip space (left first).
     pub bracket_ndc: [Option<[f32; 2]>; 2],
+    /// The label under the bracket while a hand is near; null: the prompt.
+    pub label: Option<String>,
 }
 
 /// The hands' pickup (`vr.rig`): what each hand holds and the grab and
@@ -334,6 +336,10 @@ pub struct VrInteract {
     pub toss_ticks: Option<u64>,
     /// The retail pickup button is held for the grab this tick.
     pub hold_pickup: bool,
+    /// The right trigger reads released while the toss holds the old gun.
+    pub hold_fire: bool,
+    /// The bracket's label while a hand is near (`Take X`, `Swap Y for X`).
+    pub label: Option<String>,
     /// The newest authority record the tick made, as text.
     pub last: Option<String>,
 }
@@ -428,6 +434,8 @@ mod tests {
             interact: Some(VrInteract {
                 owners: ["free".into(), "swap".into()],
                 toss_ticks: Some(3),
+                hold_fire: true,
+                label: Some("Swap SMG for Needler".into()),
                 ..VrInteract::default()
             }),
             ..VrRigReply::default()

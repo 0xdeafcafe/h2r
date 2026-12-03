@@ -412,11 +412,14 @@ fn add_scope_label(overlay: &mut Overlay, assets: &Arc<Mutex<OverlayAssets>>, la
 /// around the item's centre.
 pub const PICKUP_BRACKET_HEIGHT: f32 = 36.0;
 pub const PICKUP_BRACKET_GAP: f32 = 44.0;
+/// The label's glyph height and its gap under the bracket, canvas pixels.
+pub const PICKUP_LABEL_HEIGHT: f32 = 20.0;
+pub const PICKUP_LABEL_GAP: f32 = 6.0;
 
 /// The pickup's bracket, `[` and `]` of the HUD font about `at` (canvas
 /// pixels), in the HUD text colour: one text run in the HUD slot on an
 /// overlay of `size`. `None` without the disc's fonts.
-fn pickup_bracket(at: [f32; 2], size: [f32; 2]) -> Option<Overlay> {
+fn pickup_bracket(at: [f32; 2], size: [f32; 2], label: Option<&str>) -> Option<Overlay> {
     use native_render::immersive as im;
     let fonts = fonts()?;
     let (open, line) = fonts.layout(im::SCOPE_LABEL_FONT, "[")?;
@@ -426,6 +429,21 @@ fn pickup_bracket(at: [f32; 2], size: [f32; 2]) -> Option<Overlay> {
     let top = at[1] - PICKUP_BRACKET_HEIGHT * 0.5;
     let mut glyphs = Vec::new();
     for (laid, left) in [(&open, at[0] - half - open.width as f32 * k), (&close, at[0] + half)] {
+        glyphs.extend(laid.glyphs.iter().filter(|g| g.width != 0 && g.height != 0).map(|g| frame_scene::OverlayGlyph {
+            index: g.index,
+            rect: [
+                left + g.x as f32 * k,
+                top + g.y as f32 * k,
+                left + (g.x + i64::from(g.width)) as f32 * k,
+                top + (g.y + i64::from(g.height)) as f32 * k,
+            ],
+        }));
+    }
+    // The label stands centred under the bracket, in the same font.
+    if let Some((laid, line)) = label.and_then(|text| fonts.layout(im::SCOPE_LABEL_FONT, text)) {
+        let k = PICKUP_LABEL_HEIGHT / line.max(1) as f32;
+        let left = at[0] - laid.width as f32 * k * 0.5;
+        let top = at[1] + PICKUP_BRACKET_HEIGHT * 0.5 + PICKUP_LABEL_GAP;
         glyphs.extend(laid.glyphs.iter().filter(|g| g.width != 0 && g.height != 0).map(|g| frame_scene::OverlayGlyph {
             index: g.index,
             rect: [
@@ -755,6 +773,13 @@ impl Stage for OverlayPass {
         // the HUD layer, once, on the first eye; each eye keeps only the
         // reticle and the tracked markers on its plane.
         let layered = plane.is_some() && native_render::immersive::layered().hud;
+        // A labelled pickup whose bracket stands in an eye names itself:
+        // the retail prompt line is not drawn beside it.
+        let label = native_render::immersive::pickup().and_then(|c| c.label);
+        let labelled = plane.is_some() && label.is_some() && {
+            let drawn = native_render::immersive::pickup_drawn();
+            drawn.hidden.is_none() && drawn.ndc.iter().any(Option::is_some)
+        };
         let fitted_overlay = |layer: bool| {
             let mut overlay = (*self.overlay).clone();
             if let Some(fit) = self.fit {
@@ -783,13 +808,17 @@ impl Stage for OverlayPass {
                 }
                 // The retail action's pickup: a bracket where this eye sees it.
                 if let (Some(at), Some(assets)) = (plane.pickup_at(canvas), &self.assets)
-                    && let Some(bracket) = pickup_bracket(at, canvas)
+                    && let Some(bracket) = pickup_bracket(at, canvas, label.as_deref())
                 {
                     add_pickup_bracket(&mut overlay, assets, bracket);
                 }
                 if layered {
                     native_render::ui_fit::only_for(&mut overlay, native_render::ui_fit::HudPass::Eye);
                 }
+            }
+            // After the placement: it sets a lifted line's clip whole.
+            if labelled {
+                native_render::ui_fit::hide_prompt(&mut overlay);
             }
             overlay
         };

@@ -196,6 +196,10 @@ pub struct PickupCue {
     pub occluded: bool,
     /// The prompt's text as retail wrote it.
     pub prompt: String,
+    /// `Take X` or `Swap Y for X` while a hand is near: drawn under the
+    /// bracket, and the prompt line is not drawn beside it. `None`: the
+    /// prompt is the label.
+    pub label: Option<String>,
 }
 
 /// What hides the bracket besides an occluded item.
@@ -1912,7 +1916,7 @@ mod tests {
     }
 
     fn cue(world: [f32; 3], occluded: bool) -> PickupCue {
-        PickupCue { object: 0xe0a1_0042, kind: 1, world, occluded, prompt: "Hold X to pick up SMG".into() }
+        PickupCue { object: 0xe0a1_0042, kind: 1, world, occluded, prompt: "Hold X to pick up SMG".into(), label: None }
     }
 
     /// The bracket stands where each eye sees the item's world point: the

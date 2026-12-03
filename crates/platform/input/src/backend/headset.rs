@@ -101,6 +101,9 @@ struct Inner {
     /// Before which tick the sim holds the pickup (Xbox X held), for a
     /// hand grab the retail action takes ([`Headset::hold_pickup`]).
     pickup_until: u64,
+    /// Before which tick the right trigger reads released
+    /// ([`Headset::hold_fire_off`]).
+    fire_off_until: u64,
 }
 
 /// The shared half: the producer ([`Headset::push`]) and the backend
@@ -165,6 +168,17 @@ impl Headset {
         s.pickup_until = if held { tick + 2 } else { 0 };
     }
 
+    /// Reads the right trigger (fire) as released through the pad reads
+    /// after game tick `tick` when `off`, or lets it through: the gun just
+    /// taken in a hand swap does not fire while the toss holds the old one
+    /// (docs/extensions/game/vr-head-look.md, "Hand pickup"). Counted in
+    /// game ticks, like [`Headset::hold_pickup`].
+    pub fn hold_fire_off(&self, tick: u64, off: bool) {
+        let mut s = self.inner();
+        s.tick = tick;
+        s.fire_off_until = if off { tick + 2 } else { 0 };
+    }
+
     /// Whether any sample has arrived.
     pub fn spoken(&self) -> bool {
         self.inner().sample.is_some()
@@ -196,6 +210,7 @@ impl Headset {
             melee: s.tick < s.melee_until,
             reload: s.tick < s.reload_until,
             pickup: s.tick < s.pickup_until,
+            no_fire: s.tick < s.fire_off_until,
         };
         let state = state_with(&sample, s.pending, pulses);
         adjusted(state, crate::hand_aim::pad_adjust(now))
@@ -210,6 +225,7 @@ impl Headset {
         s.melee_until = 0;
         s.reload_until = 0;
         s.pickup_until = 0;
+        s.fire_off_until = 0;
     }
 }
 
@@ -238,6 +254,8 @@ pub struct Pulses {
     pub reload: bool,
     /// A hand grab's pickup: Xbox X, held.
     pub pickup: bool,
+    /// The right trigger reads released.
+    pub no_fire: bool,
 }
 
 /// `sample` with the held `edge` presses as a normalised pad, no gesture.
@@ -281,7 +299,7 @@ pub fn state_with(sample: &PadSample, edge: u16, pulses: Pulses) -> HostPadState
     state.right_stick = (sample.rx.clamp(-1.0, 1.0), sample.ry.clamp(-1.0, 1.0));
     // The left trigger: a grenade, or the left weapon when dual wielding.
     state.left_trigger = sample.lt.clamp(0.0, 1.0);
-    state.right_trigger = sample.rt.clamp(0.0, 1.0);
+    state.right_trigger = if pulses.no_fire { 0.0 } else { sample.rt.clamp(0.0, 1.0) };
     state
 }
 
@@ -521,6 +539,29 @@ mod tests {
         assert_eq!(pad(&mut h, t).analog(X), 0, "let go at once");
         shared.push(PadSample { b: bit::B, ..PadSample::default() }, t, true);
         assert_eq!(pad(&mut h, t).analog(X), 255, "right B is still X");
+    }
+
+    /// The fire gate reads the right trigger released while the sim asks
+    /// (in game ticks), and nothing else on the pad changes.
+    #[test]
+    fn a_fire_gate_releases_only_the_right_trigger_while_the_sim_asks() {
+        use AnalogButton::{LeftTrigger, RightTrigger, X};
+        let shared = Headset::new();
+        let mut h = HeadsetPads::new(shared.clone());
+        let t = Instant::now();
+        let held = PadSample { rt: 1.0, lt: 1.0, b: bit::B, ..PadSample::default() };
+        shared.push(held, t, true);
+        let read = |h: &mut HeadsetPads| {
+            let p = pad(h, t);
+            (p.analog(RightTrigger), p.analog(LeftTrigger), p.analog(X))
+        };
+        assert_eq!(read(&mut h), (255, 255, 255), "no gate");
+        shared.hold_fire_off(10, true);
+        assert_eq!(read(&mut h), (0, 255, 255), "gated: fire off, grenade and X kept");
+        shared.hold_fire_off(11, true);
+        assert_eq!(read(&mut h).0, 0, "still gated");
+        shared.hold_fire_off(12, false);
+        assert_eq!(read(&mut h).0, 255, "let through at once");
     }
 
     #[test]

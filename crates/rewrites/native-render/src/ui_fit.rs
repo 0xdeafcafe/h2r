@@ -187,6 +187,15 @@ pub fn place_hud(overlay: &mut Overlay, fit: Fit, shift: [f32; 2], marker: &dyn 
     }
 }
 
+/// Draws no prompt line (the HUD slot's items marked `prompt`): a labelled
+/// pickup names itself under its bracket, so the retail line would say it
+/// twice. The items stay, with an empty clip.
+pub fn hide_prompt(overlay: &mut Overlay) {
+    for item in overlay.items.iter_mut().filter(|i| i.prompt && i.slot == frame_scene::ViewSlot::Hud) {
+        item.clip = ClipRect { x: item.clip.x, y: item.clip.y, width: 0, height: 0 };
+    }
+}
+
 /// The prompt line's size in the headset, over the retail line's.
 pub const PROMPT_SCALE: f32 = 1.6;
 /// Where the prompt line stands in the canvas, from its top, as a share of
@@ -516,6 +525,20 @@ mod hud_place_tests {
         only_for(&mut lay, HudPass::Layer);
         assert!(eye.items.iter().all(|i| i.clip.width == 0), "not on the eyes' planes");
         assert!(lay.items.iter().all(|i| i.clip.width != 0), "on the layer");
+    }
+
+    /// A labelled pickup draws no retail prompt line, after the lift too;
+    /// any other line stays.
+    #[test]
+    fn a_labelled_pickup_hides_only_the_prompt_line() {
+        let mut o = prompt_overlay(true);
+        place_hud(&mut o, [1.0, 1.0, 0.0, 0.0], [0.0; 2], &|_| None);
+        assert!(o.items.iter().all(|i| i.clip.width != 0), "lifted and drawn");
+        hide_prompt(&mut o);
+        assert!(o.items.iter().all(|i| i.clip.width == 0 && i.clip.height == 0), "the shadow and the line");
+        let mut other = prompt_overlay(false);
+        hide_prompt(&mut other);
+        assert!(other.items.iter().all(|i| i.clip.width != 0), "not the prompt: kept");
     }
 
     /// Another HUD line (the objective, the help text) stays at its place.
