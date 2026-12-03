@@ -53,6 +53,8 @@ sim-state.workspace = true
 # The headset reticle's read-only firing-ray cast (aim_hit.rs).
 sim-collision = { workspace = true, features = ["runtime-glue"] }
 sim-effects.workspace = true
+# The Grunt carry's machine (grunt_carry_glue.rs, sim_objects::biped::carry).
+sim-objects.workspace = true
 # The state track Theater plays: captured each tick into the film file.
 theater-state.workspace = true
 coop = { path = "../../live/coop" }

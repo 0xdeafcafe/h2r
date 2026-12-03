@@ -349,7 +349,10 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
     st.ran = Some((in_game, tick));
     // The tick's admitted inputs; the gestures that fired hold their pad
     // button for the next ticks, live aim or not.
-    let adm: Admitted = st.admit.step_masked(tick, input::hand_admit::drain(0), crate::hand_interact::owned());
+    // A hand holding a world interaction (a weapon pickup or toss, the Grunt
+    // carry) fires no gesture. The two authorities are merged in a follow-up.
+    let (a, b) = (crate::hand_interact::owned(), crate::grunt_carry_glue::owned());
+    let adm: Admitted = st.admit.step_masked(tick, input::hand_admit::drain(0), [a[0] || b[0], a[1] || b[1]]);
     input::backend::headset::Headset::global().hold_pulses(tick, adm.fired);
     let hand = right_hand_usable(adm.hands);
     let head = adm.head;
@@ -389,7 +392,9 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
         limits: None,
         shot: None,
     };
+    let hand_off = |camera| crate::grunt_carry_glue::admit(crate::grunt_carry_glue::Admit { tick, adm, rig: None, camera });
     let (Some(head), Some(camera), Some(hand), Some(pc), true) = (head, camera, hand, pc, gates.live()) else {
+        hand_off(camera);
         note(shut(false));
         if st.last.is_some() {
             release(st, live);
@@ -398,6 +403,7 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
     };
     let unit = guest_layout::DatumHandle(m.u32(pc + crate::touch_glue::PC_UNIT).unwrap_or(u32::MAX));
     let Ok(Some(eye)) = crate::h1_hud_text::weapon::origin::eye(&*m, unit) else {
+        hand_off(Some(camera));
         note(shut(false));
         release(st, live);
         return;
@@ -428,6 +434,8 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
     let stepped = yaw.map(|_| aim_step(st, &inputs, trace));
     let frame = stepped.map(|(f, _)| f);
     let out = stepped.map(|(_, o)| o);
+    // The Grunt carry's next tick places the left hand through this rig.
+    crate::grunt_carry_glue::admit(crate::grunt_carry_glue::Admit { tick, adm, rig: out.map(|o| o.rig), camera: Some(camera) });
     let limits = crate::touch_glue::pitch_limits(&*m, pc);
     let out = out.filter(|out| crate::touch_glue::face(&mut *m, pc, out.yaw, out.pitch));
     let record = Last {

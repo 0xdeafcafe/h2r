@@ -599,6 +599,9 @@ pub fn install(registry: &mut Registry, agent: Option<&agent::Agent>) -> anyhow:
         crate::hand_aim_glue::install(registry)?;
         // The left hand's pickup rides the same admitted inputs.
         crate::hand_interact::install(registry)?;
+        // The left hand's Grunt carry reads what hand aim admitted
+        // (`H2_FEATURES=-grunt-carry`), on by default.
+        crate::grunt_carry_glue::install(registry)?;
     }
     Ok(added)
 }

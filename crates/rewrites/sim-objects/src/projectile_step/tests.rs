@@ -5,7 +5,7 @@
 use super::*;
 use crate::projectile_part::BODY_LEN;
 
-fn block_on<T>(f: impl Future<Output = T>) -> T {
+pub(crate) fn block_on<T>(f: impl Future<Output = T>) -> T {
     let mut f = std::pin::pin!(f);
     let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
     match f.as_mut().poll(&mut cx) {
@@ -14,13 +14,13 @@ fn block_on<T>(f: impl Future<Output = T>) -> T {
     }
 }
 
-const OBJECT: u32 = 0xe001_0007;
+pub(crate) const OBJECT: u32 = 0xe001_0007;
 const ONE: f32 = 1.0;
 
-struct Fake {
-    body: ObjectRecord,
-    def: StepDef,
-    log: Vec<&'static str>,
+pub(crate) struct Fake {
+    pub(crate) body: ObjectRecord,
+    pub(crate) def: StepDef,
+    pub(crate) log: Vec<&'static str>,
     hit: bool,
     mode: u8,
     gravity: f32,
@@ -31,7 +31,7 @@ struct Fake {
 }
 
 impl Fake {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let mut body = ObjectRecord::with_core(0, 5, BODY_LEN as u16);
         body.set_field(ObjectCore::VELOCITY, [10.0, 0.0, 0.0]);
         body.set_field(ObjectCore::FORWARD, [1.0, 0.0, 0.0]);

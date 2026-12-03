@@ -2974,6 +2974,7 @@ dependencies = [
  "sim-bridge",
  "sim-collision",
  "sim-effects",
+ "sim-objects",
  "sim-sound",
  "sim-state",
  "sim-world",

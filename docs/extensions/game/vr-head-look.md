@@ -818,8 +818,10 @@ renderer's scope state changed).
 A hand's reach for a world object is one recorded command per seat, hand and
 tick (`input::hand_command`), made from the tick's admitted inputs, so the
 same admitted inputs give the same commands and results however the samples
-were posted. The [hand pickup](#hand-pickup) is its first caller; the Grunt
-carry is the next.
+were posted. Its callers are the [hand pickup](#hand-pickup) and the Grunt
+carry ([vr-grunt-carry.md](vr-grunt-carry.md)), which resolve seat 0's left
+hand each tick; hand aim admits with `step_masked` so a hand either owns fires
+no gesture.
 
 | Part | Contract |
 |---|---|

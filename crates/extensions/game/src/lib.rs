@@ -133,6 +133,7 @@ pub mod head_eyes;
 pub mod render_record;
 pub mod aim_hit;
 pub mod pickup_cue;
+pub mod grunt_carry_glue;
 pub mod hand_aim_glue;
 pub mod hand_interact;
 pub mod head_look_glue;

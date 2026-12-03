@@ -365,4 +365,4 @@ mod run;
 pub use run::step;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
