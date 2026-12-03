@@ -5,7 +5,8 @@ use crate::{
     handler::OriginalHandler,
     tsc::{GuestClock, Tsc},
 };
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock, TryLockError};
 use std::time::Duration;
 use timeline::host_clock::Instant;
@@ -46,6 +47,10 @@ pub struct Runtime {
 pub(crate) struct LockContention {
     waits: AtomicU64,
     nanos: AtomicU64,
+    /// The thread that took the lock last ([`thread_tag`]), 0 before any.
+    holder: AtomicU32,
+    /// Waits by (waiter, holder) tag: the holder as the waiter found it.
+    by_pair: Mutex<BTreeMap<(u32, u32), PairCounts>>,
 }
 
 /// What [`Runtime::memory_contention`] reports: how often taking the guest
@@ -56,24 +61,91 @@ pub struct Contention {
     pub waited: Duration,
 }
 
+/// What [`Runtime::memory_waits`] reports for one pair of threads: the
+/// waits `waiter` made on the guest memory lock while `holder` had it.
+/// Threads go by their name, or `thread <n>` for an unnamed one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LockWait {
+    pub waiter: String,
+    pub holder: String,
+    pub waits: u64,
+    pub waited: Duration,
+    /// The longest of those waits.
+    pub longest: Duration,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct PairCounts {
+    waits: u64,
+    nanos: u64,
+    max: u64,
+}
+
+/// Each thread's name, by its [`thread_tag`] less one.
+static THREAD_NAMES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+thread_local! {
+    static TAG: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// This thread's tag for the lock's holder and waits: 1 and up, given the
+/// first time a thread asks, with its name kept in [`THREAD_NAMES`].
+#[inline]
+fn thread_tag() -> u32 {
+    TAG.with(|t| match t.get() {
+        0 => {
+            let tag = new_tag();
+            t.set(tag);
+            tag
+        }
+        tag => tag,
+    })
+}
+
+#[cold]
+#[inline(never)]
+fn new_tag() -> u32 {
+    let mut names = THREAD_NAMES.lock().unwrap_or_else(|e| e.into_inner());
+    let n = names.len() as u32 + 1;
+    names.push(std::thread::current().name().map_or_else(|| format!("thread {n}"), str::to_owned));
+    n
+}
+
+fn tag_name(names: &[String], tag: u32) -> String {
+    match tag {
+        0 => "unknown".to_owned(),
+        t => names.get(t as usize - 1).cloned().unwrap_or_else(|| format!("thread {t}")),
+    }
+}
+
 impl LockContention {
     #[inline]
     pub(crate) fn lock<'a>(&self, memory: &'a Mutex<Guest>) -> MutexGuard<'a, Guest> {
-        match memory.try_lock() {
+        let g = match memory.try_lock() {
             Ok(g) => g,
             Err(TryLockError::Poisoned(e)) => e.into_inner(),
-            Err(TryLockError::WouldBlock) => self.contended(memory),
-        }
+            Err(TryLockError::WouldBlock) => return self.contended(memory),
+        };
+        self.holder.store(thread_tag(), Ordering::Relaxed);
+        g
     }
     #[cold]
     #[inline(never)]
     fn contended<'a>(&self, memory: &'a Mutex<Guest>) -> MutexGuard<'a, Guest> {
         let _t = timeline::span(timeline::Cat::Lock, timeline::Track::Host, "memory lock wait");
+        let holder = self.holder.load(Ordering::Relaxed);
         let start = Instant::now();
         let g = memory.lock().unwrap_or_else(|e| e.into_inner());
         let waited = start.elapsed().as_nanos().min(u64::MAX as u128) as u64;
+        let me = thread_tag();
+        self.holder.store(me, Ordering::Relaxed);
         self.waits.fetch_add(1, Ordering::Relaxed);
         self.nanos.fetch_add(waited, Ordering::Relaxed);
+        let mut pairs = self.by_pair.lock().unwrap_or_else(|e| e.into_inner());
+        let p = pairs.entry((me, holder)).or_default();
+        p.waits += 1;
+        p.nanos += waited;
+        p.max = p.max.max(waited);
         g
     }
     pub(crate) fn snapshot(&self) -> Contention {
@@ -81,6 +153,20 @@ impl LockContention {
             waits: self.waits.load(Ordering::Relaxed),
             waited: Duration::from_nanos(self.nanos.load(Ordering::Relaxed)),
         }
+    }
+    pub(crate) fn by_pair(&self) -> Vec<LockWait> {
+        let pairs = self.by_pair.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let names = THREAD_NAMES.lock().unwrap_or_else(|e| e.into_inner());
+        pairs
+            .into_iter()
+            .map(|((w, h), c)| LockWait {
+                waiter: tag_name(&names, w),
+                holder: tag_name(&names, h),
+                waits: c.waits,
+                waited: Duration::from_nanos(c.nanos),
+                longest: Duration::from_nanos(c.max),
+            })
+            .collect()
     }
 }
 
@@ -310,6 +396,12 @@ impl Runtime {
     /// Contended waits on the guest mutex since the runtime was made.
     pub fn memory_contention(&self) -> Contention {
         self.memory.contention()
+    }
+    /// [`memory_contention`](Self::memory_contention)'s waits by the thread
+    /// that waited and the thread that held the lock when it began to, in
+    /// all since the runtime was made.
+    pub fn memory_waits(&self) -> Vec<LockWait> {
+        self.memory.waits()
     }
     /// The guest layout as the last memory guard left it ([`Guest`]'s
     /// layout identity): an execute check that passed under this value

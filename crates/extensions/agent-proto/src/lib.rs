@@ -1337,6 +1337,11 @@ pub struct SpikeSim {
     pub major_faults: u64,
     #[serde(default)]
     pub preempted: u64,
+    /// Waits on the guest memory lock over those ticks, all threads, each
+    /// named `<waiter> <- <holder>` (the thread that had the lock when the
+    /// wait began), most time first; `calls` counts the waits.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lock_waits: Vec<SimPart>,
 }
 
 /// One row, seam or callee in a [`SpikeSim`].

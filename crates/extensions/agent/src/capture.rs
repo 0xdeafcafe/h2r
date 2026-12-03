@@ -85,6 +85,9 @@ pub struct TickSim {
     pub faults: u64,
     pub major_faults: u64,
     pub preempted: u64,
+    /// Waits on the guest memory lock, by `<waiter> <- <holder>`: `calls`
+    /// the waits, `ns` their time.
+    pub lock_waits: Vec<TickPart>,
 }
 
 /// One row, seam or callee's calls and time in a [`TickSim`].
@@ -155,6 +158,7 @@ fn spike_sim(marks: &[TickMark], f: &FrameSample) -> Option<SpikeSim> {
         faults: sims.iter().map(|s| s.faults).sum(),
         major_faults: sims.iter().map(|s| s.major_faults).sum(),
         preempted: sims.iter().map(|s| s.preempted).sum(),
+        lock_waits: sum(|s| &s.lock_waits),
     })
 }
 
@@ -505,6 +509,7 @@ mod tests {
             faults: 3,
             major_faults: 0,
             preempted: 1,
+            lock_waits: vec![part("main <- render", 2, row_ms / 2)],
         };
         let mark = |ms: u64, s: Option<TickSim>| TickMark { ns: ms * 1_000_000, sim: s, ..Default::default() };
         // A 50 ms frame from 100 to 150 ms with two ticks inside; one tick before it, one after.
@@ -524,6 +529,8 @@ mod tests {
         assert_eq!(s.callouts[0], SimPart { name: "actor_update_guest".into(), calls: 6, ms: 12.0, max_ms: 0.0, slowest: BTreeMap::new() });
         // The thread's CPU time and the faults are summed over the ticks.
         assert_eq!((s.cpu_ms, s.faults, s.major_faults, s.preempted), (15.0, 6, 0, 2));
+        // The memory lock's waits by waiter and holder, summed the same way.
+        assert_eq!(s.lock_waits, vec![SimPart { name: "main <- render".into(), calls: 4, ms: 15.0, max_ms: 0.0, slowest: BTreeMap::new() }]);
         // A frame with no reporting tick inside has none.
         let mut quiet = frame(1, 100, 5, 0, 0);
         quiet.total_ns = 5_000_000;
