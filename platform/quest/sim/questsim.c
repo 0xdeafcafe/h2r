@@ -20,6 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../app/src/main/cpp/pose.h"
 #include "../app/src/main/cpp/record.h"
 #include "../app/src/main/cpp/xrmath.h"
 
@@ -131,7 +132,28 @@ static void blit_eye(unsigned char *out, int stride, int x0, const unsigned char
         }
 }
 
+/// `questsim hands`: the immersive post's body for a sample with both hands
+/// tracked, the right trigger half pulled and A pressed, as the app writes it.
+static int print_hands(void) {
+    struct h2_immersive s = {0};
+    s.head_q[3] = 1;
+    s.eye_q[0][3] = s.eye_q[1][3] = 1;
+    s.hands[0] = (struct h2_hand){.grip_q = {0, 0, 0, 1}, .grip_p = {-0.2f, 1.1f, -0.3f},
+        .aim_q = {0, 0, 0, 1}, .aim_p = {-0.2f, 1.1f, -0.3f}, .ok = 3};
+    s.hands[1] = (struct h2_hand){.grip_q = {0, 0, 0, 1}, .grip_p = {0.2f, 1.1f, -0.3f},
+        .aim_q = {0, 0, 0, 1}, .aim_p = {0.2f, 1.1f, -0.3f}, .v = {0, 0, -0.5f}, .ok = 3};
+    struct pad_state st = {0};
+    struct pad_in in = {.a = true, .rt = 0.5f, .ly = 1};
+    pad_step(&st, &in, 0, &s.pad);
+    char body[2048];
+    if (pose_json(&s, body, sizeof body) < 0) return 1;
+    puts(body);
+    return 0;
+}
+
 int main(int argc, char **argv) {
+    if (argc == 2 && strcmp(argv[1], "hands") == 0)
+        return print_hands();
     if (argc < 3) {
         fprintf(stderr, "usage: questsim <frame.ppm> <out.ppm> [yaw_deg] [pitch_deg]\n");
         return 2;

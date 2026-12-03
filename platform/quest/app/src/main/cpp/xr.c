@@ -24,6 +24,7 @@
 #include <openxr/openxr_platform.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 static PFN_xrCreatePassthroughFB xrCreatePassthroughFB_fn;
@@ -63,7 +64,13 @@ static XrSwapchain g_swapchain;
 static uint32_t g_swap_w, g_swap_h;
 static GLuint g_framebuffer;
 static XrActionSet g_actions;
-static XrAction g_trigger;
+// Controllers: [0] left, [1] right wherever an action has a subaction path.
+static XrPath g_hand_path[2];
+static XrAction g_grip_pose, g_aim_pose, g_trigger_v, g_squeeze_v, g_stick_v,
+    g_stick_click, g_btn_a, g_btn_b, g_btn_x, g_btn_y, g_btn_menu, g_haptic;
+static XrSpace g_grip_space[2], g_aim_space[2];
+static struct pad_state g_pad_state;
+static bool g_buzzing[2];
 static XrSessionState g_state;
 
 // the swapchain's images, each an EGLImage wrapped into a texture the
@@ -347,6 +354,26 @@ static bool hud_upload(const struct hud_canvas *c) {
     return true;
 }
 
+static int make_action(XrAction *out, const char *name, XrActionType type,
+                       bool per_hand) {
+    XrActionCreateInfo ai = {
+        .type = XR_TYPE_ACTION_CREATE_INFO,
+        .actionType = type,
+        .countSubactionPaths = per_hand ? 2 : 0,
+        .subactionPaths = per_hand ? g_hand_path : NULL,
+    };
+    strcpy(ai.actionName, name);
+    strcpy(ai.localizedActionName, name);
+    CHK(xrCreateAction(g_actions, &ai, out));
+    return 0;
+}
+
+static XrPath path_of(const char *s) {
+    XrPath p = XR_NULL_PATH;
+    xrStringToPath(g_instance, s, &p);
+    return p;
+}
+
 static int make_actions(void) {
     XrActionSetCreateInfo asi = {
         .type = XR_TYPE_ACTION_SET_CREATE_INFO,
@@ -354,59 +381,227 @@ static int make_actions(void) {
     strcpy(asi.actionSetName, "play");
     strcpy(asi.localizedActionSetName, "play");
     CHK(xrCreateActionSet(g_instance, &asi, &g_actions));
-    XrActionCreateInfo ai = {
-        .type = XR_TYPE_ACTION_CREATE_INFO,
-        .actionType = XR_ACTION_TYPE_BOOLEAN_INPUT,
-    };
-    strcpy(ai.actionName, "recenter");
-    strcpy(ai.localizedActionName, "recenter");
-    // The thumbstick click recenters; the trigger is reserved for the
-    // pointer.
-    CHK(xrCreateAction(g_actions, &ai, &g_trigger));
+    g_hand_path[0] = path_of("/user/hand/left");
+    g_hand_path[1] = path_of("/user/hand/right");
+
+    if (make_action(&g_grip_pose, "grip_pose", XR_ACTION_TYPE_POSE_INPUT, true) ||
+        make_action(&g_aim_pose, "aim_pose", XR_ACTION_TYPE_POSE_INPUT, true) ||
+        make_action(&g_trigger_v, "trigger", XR_ACTION_TYPE_FLOAT_INPUT, true) ||
+        make_action(&g_squeeze_v, "squeeze", XR_ACTION_TYPE_FLOAT_INPUT, true) ||
+        make_action(&g_stick_v, "thumbstick", XR_ACTION_TYPE_VECTOR2F_INPUT, true) ||
+        make_action(&g_stick_click, "thumbstick_click", XR_ACTION_TYPE_BOOLEAN_INPUT, true) ||
+        make_action(&g_btn_a, "a", XR_ACTION_TYPE_BOOLEAN_INPUT, false) ||
+        make_action(&g_btn_b, "b", XR_ACTION_TYPE_BOOLEAN_INPUT, false) ||
+        make_action(&g_btn_x, "x", XR_ACTION_TYPE_BOOLEAN_INPUT, false) ||
+        make_action(&g_btn_y, "y", XR_ACTION_TYPE_BOOLEAN_INPUT, false) ||
+        make_action(&g_btn_menu, "menu", XR_ACTION_TYPE_BOOLEAN_INPUT, false) ||
+        make_action(&g_haptic, "rumble", XR_ACTION_TYPE_VIBRATION_OUTPUT, true))
+        return -1;
 
     // Bindings are suggested before the sets attach: after attaching,
     // suggestions are refused. The controller profile's name moved with
-    // the hardware generations, so each is tried and none is fatal -
-    // recenter is the only thing the thumbstick click buys.
+    // the hardware generations, so each is tried and none is fatal.
     static const char *profiles[] = {
         "/interaction_profiles/oculus/touch_controller",
         "/interaction_profiles/by/meta/quest_controller",
         "/interaction_profiles/by/meta/touch_plus",
     };
+    static const char *const side[2] = {"left", "right"};
     bool bound = false;
-    for (unsigned p = 0; p < 3 && !bound; p++) {
-        XrPath profile, left, right;
-        if (xrStringToPath(g_instance, profiles[p], &profile) != XR_SUCCESS)
+    for (unsigned p = 0; p < 3; p++) {
+        XrPath profile = path_of(profiles[p]);
+        if (profile == XR_NULL_PATH)
             continue;
-        if (xrStringToPath(g_instance, "/user/hand/left/input/thumbstick/click",
-                           &left) != XR_SUCCESS)
-            continue;
-        if (xrStringToPath(g_instance, "/user/hand/right/input/thumbstick/click",
-                           &right) != XR_SUCCESS)
-            continue;
-        XrActionSuggestedBinding bindings[2] = {
-            {.action = g_trigger, .binding = left},
-            {.action = g_trigger, .binding = right},
-        };
+        XrActionSuggestedBinding bindings[32];
+        uint32_t n = 0;
+        char buf[64];
+#define BIND(act, fmt, ...)                                                \
+        do {                                                                  \
+            snprintf(buf, sizeof buf, fmt, ##__VA_ARGS__);                    \
+            bindings[n++] = (XrActionSuggestedBinding){                       \
+                .action = (act), .binding = path_of(buf)};                    \
+        } while (0)
+        for (int h = 0; h < 2; h++) {
+            BIND(g_grip_pose, "/user/hand/%s/input/grip/pose", side[h]);
+            BIND(g_aim_pose, "/user/hand/%s/input/aim/pose", side[h]);
+            BIND(g_trigger_v, "/user/hand/%s/input/trigger/value", side[h]);
+            BIND(g_squeeze_v, "/user/hand/%s/input/squeeze/value", side[h]);
+            BIND(g_stick_v, "/user/hand/%s/input/thumbstick", side[h]);
+            BIND(g_stick_click, "/user/hand/%s/input/thumbstick/click", side[h]);
+            BIND(g_haptic, "/user/hand/%s/output/haptic", side[h]);
+        }
+        BIND(g_btn_a, "/user/hand/right/input/a/click");
+        BIND(g_btn_b, "/user/hand/right/input/b/click");
+        BIND(g_btn_x, "/user/hand/left/input/x/click");
+        BIND(g_btn_y, "/user/hand/left/input/y/click");
+        BIND(g_btn_menu, "/user/hand/left/input/menu/click");
+#undef BIND
         XrResult r = xrSuggestInteractionProfileBindings(g_instance,
             &(XrInteractionProfileSuggestedBinding){
                 .type = XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING,
                 .interactionProfile = profile,
-                .countSuggestedBindings = 2,
+                .countSuggestedBindings = n,
                 .suggestedBindings = bindings});
-        bound = r == XR_SUCCESS;
-        if (!bound)
+        if (r == XR_SUCCESS)
+            bound = true;
+        else
             LOGW("bindings on %s: %d %s", profiles[p], (int)r, xrstr(r));
     }
     if (!bound)
-        LOGW("no thumbstick binding; recenter falls back to none");
+        LOGW("no controller binding; hands and pad stay neutral");
 
     CHK(xrAttachSessionActionSets(g_session,
         &(XrSessionActionSetsAttachInfo){
             .type = XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO,
             .countActionSets = 1,
             .actionSets = &g_actions}));
+
+    // The pose actions' spaces, one per hand and kind (after the attach).
+    for (int h = 0; h < 2; h++) {
+        CHK(xrCreateActionSpace(g_session,
+            &(XrActionSpaceCreateInfo){
+                .type = XR_TYPE_ACTION_SPACE_CREATE_INFO,
+                .action = g_grip_pose,
+                .subactionPath = g_hand_path[h],
+                .poseInActionSpace = {.orientation = {0, 0, 0, 1}}},
+            &g_grip_space[h]));
+        CHK(xrCreateActionSpace(g_session,
+            &(XrActionSpaceCreateInfo){
+                .type = XR_TYPE_ACTION_SPACE_CREATE_INFO,
+                .action = g_aim_pose,
+                .subactionPath = g_hand_path[h],
+                .poseInActionSpace = {.orientation = {0, 0, 0, 1}}},
+            &g_aim_space[h]));
+    }
     return 0;
+}
+
+static float float_of(XrAction a, XrPath hand) {
+    XrActionStateFloat st = {.type = XR_TYPE_ACTION_STATE_FLOAT};
+    if (xrGetActionStateFloat(g_session,
+            &(XrActionStateGetInfo){.type = XR_TYPE_ACTION_STATE_GET_INFO,
+                                    .action = a, .subactionPath = hand},
+            &st) != XR_SUCCESS || !st.isActive)
+        return 0;
+    return st.currentState;
+}
+
+static bool bool_of(XrAction a, XrPath hand) {
+    XrActionStateBoolean st = {.type = XR_TYPE_ACTION_STATE_BOOLEAN};
+    return xrGetActionStateBoolean(g_session,
+               &(XrActionStateGetInfo){.type = XR_TYPE_ACTION_STATE_GET_INFO,
+                                       .action = a, .subactionPath = hand},
+               &st) == XR_SUCCESS && st.isActive && st.currentState;
+}
+
+/// A tracked space in LOCAL at `t`, with its velocity when `vel` is given.
+/// Returns the `ok` bits (1 position, 2 orientation valid).
+static int locate(XrSpace space, XrTime t, float q[4], float p[3], float *vel,
+                  float *ang) {
+    XrSpaceVelocity v = {.type = XR_TYPE_SPACE_VELOCITY};
+    XrSpaceLocation loc = {.type = XR_TYPE_SPACE_LOCATION,
+                           .next = vel ? &v : NULL};
+    if (xrLocateSpace(space, g_local, t, &loc) != XR_SUCCESS)
+        return 0;
+    int ok = 0;
+    if (loc.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT) {
+        ok |= 1;
+        p[0] = loc.pose.position.x; p[1] = loc.pose.position.y;
+        p[2] = loc.pose.position.z;
+    }
+    if (loc.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT) {
+        ok |= 2;
+        q[0] = loc.pose.orientation.x; q[1] = loc.pose.orientation.y;
+        q[2] = loc.pose.orientation.z; q[3] = loc.pose.orientation.w;
+    }
+    if (vel) {
+        if (v.velocityFlags & XR_SPACE_VELOCITY_LINEAR_VALID_BIT) {
+            vel[0] = v.linearVelocity.x; vel[1] = v.linearVelocity.y;
+            vel[2] = v.linearVelocity.z;
+        }
+        if (v.velocityFlags & XR_SPACE_VELOCITY_ANGULAR_VALID_BIT) {
+            ang[0] = v.angularVelocity.x; ang[1] = v.angularVelocity.y;
+            ang[2] = v.angularVelocity.z;
+        }
+    }
+    return ok;
+}
+
+/// Both hands' poses at `t`: an untracked hand is all zero with `ok` 0
+/// (never a half-filled pose). The pose is valid only with both its
+/// position and orientation, so a hand the runtime has lost reads gone.
+static void locate_hands(XrTime t, struct h2_hand hands[2]) {
+    for (int h = 0; h < 2; h++) {
+        struct h2_hand *o = &hands[h];
+        memset(o, 0, sizeof *o);
+        o->grip_q[3] = 1;
+        o->aim_q[3] = 1;
+        int gok = locate(g_grip_space[h], t, o->grip_q, o->grip_p, NULL, NULL);
+        int aok = locate(g_aim_space[h], t, o->aim_q, o->aim_p, o->v, o->w);
+        // `ok` is the aim's (the ray the game fires along); a hand whose
+        // grip is lost is treated as lost too.
+        o->ok = (gok == 3) ? aok : 0;
+        if (o->ok != 3) {
+            memset(o, 0, sizeof *o);
+            o->grip_q[3] = 1;
+            o->aim_q[3] = 1;
+        }
+    }
+}
+
+/// The controllers into the pad (nothing active reads neutral).
+static bool read_pad(int64_t now, struct h2_pad *out) {
+    struct pad_in in = {0};
+    XrPath L = g_hand_path[0], R = g_hand_path[1];
+    in.a = bool_of(g_btn_a, XR_NULL_PATH);
+    in.b = bool_of(g_btn_b, XR_NULL_PATH);
+    in.x = bool_of(g_btn_x, XR_NULL_PATH);
+    in.y = bool_of(g_btn_y, XR_NULL_PATH);
+    in.menu = bool_of(g_btn_menu, XR_NULL_PATH);
+    in.lclick = bool_of(g_stick_click, L);
+    in.rclick = bool_of(g_stick_click, R);
+    in.lt = float_of(g_trigger_v, L);
+    in.rt = float_of(g_trigger_v, R);
+    in.lg = float_of(g_squeeze_v, L);
+    in.rg = float_of(g_squeeze_v, R);
+    for (int h = 0; h < 2; h++) {
+        XrActionStateVector2f st = {.type = XR_TYPE_ACTION_STATE_VECTOR2F};
+        float x = 0, y = 0;
+        if (xrGetActionStateVector2f(g_session,
+                &(XrActionStateGetInfo){.type = XR_TYPE_ACTION_STATE_GET_INFO,
+                                        .action = g_stick_v,
+                                        .subactionPath = g_hand_path[h]},
+                &st) == XR_SUCCESS && st.isActive) {
+            x = st.currentState.x;
+            y = st.currentState.y;
+        }
+        if (h == 0) { in.lx = x; in.ly = y; } else { in.rx = x; in.ry = y; }
+    }
+    return pad_step(&g_pad_state, &in, now, out);
+}
+
+/// Applies what the game's last answer asked of the motors, per frame
+/// while it lasts (a vibration is a pulse; each call refreshes it).
+static void apply_rumble(void) {
+    uint16_t want[2];
+    stream_rumble(want);
+    for (int h = 0; h < 2; h++) {
+        XrHapticActionInfo info = {.type = XR_TYPE_HAPTIC_ACTION_INFO,
+                                   .action = g_haptic,
+                                   .subactionPath = g_hand_path[h]};
+        if (want[h]) {
+            XrHapticVibration v = {.type = XR_TYPE_HAPTIC_VIBRATION,
+                                   .duration = 100000000, // 100 ms, refreshed
+                                   .frequency = XR_FREQUENCY_UNSPECIFIED,
+                                   .amplitude = want[h] / 65535.0f};
+            xrApplyHapticFeedback(g_session, &info,
+                                  (const XrHapticBaseHeader *)&v);
+            g_buzzing[h] = true;
+        } else if (g_buzzing[h]) {
+            xrStopHapticFeedback(g_session, &info);
+            g_buzzing[h] = false;
+        }
+    }
 }
 
 static int start_passthrough(bool passthrough) {
@@ -487,7 +682,13 @@ void xr_teardown(void) {
     memset(g_hud_image_gen, 0, sizeof g_hud_image_gen);
     g_hud_gen = 1;
     g_actions = XR_NULL_HANDLE;
-    g_trigger = XR_NULL_HANDLE;
+    g_grip_pose = g_aim_pose = g_trigger_v = g_squeeze_v = g_stick_v =
+        g_stick_click = g_btn_a = g_btn_b = g_btn_x = g_btn_y = g_btn_menu =
+        g_haptic = XR_NULL_HANDLE;
+    memset(g_grip_space, 0, sizeof g_grip_space);
+    memset(g_aim_space, 0, sizeof g_aim_space);
+    memset(&g_pad_state, 0, sizeof g_pad_state);
+    memset(g_buzzing, 0, sizeof g_buzzing);
     g_passthrough = XR_NULL_HANDLE;
     g_passthrough_layer = XR_NULL_HANDLE;
     g_passthrough_on = false;
@@ -629,11 +830,14 @@ int xr_run(void) {
                 (head_loc.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT) &&
                 (head_loc.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT);
 
-            // The thumbstick click recenters both the screen and the
-            // game's head: it captures the head's position and heading
-            // as the new origin and bumps the epoch.
-            // Syncing is refused until the session has focus - nobody
-            // wearing the headset is not fatal, just quiet.
+            // Menu held 0.7 s recentres both the screen and the game's
+            // head: it captures the head's position and heading as the
+            // new origin and bumps the epoch. The controllers read here
+            // too; syncing is refused until the session has focus -
+            // nobody wearing the headset is not fatal, just quiet.
+            struct h2_pad pad;
+            memset(&pad, 0, sizeof pad);
+            bool recentre = false;
             XrResult sr = xrSyncActions(g_session,
                 &(XrActionsSyncInfo){
                     .type = XR_TYPE_ACTIONS_SYNC_INFO,
@@ -641,15 +845,12 @@ int xr_run(void) {
                     .activeActionSets = &(XrActiveActionSet){
                         .actionSet = g_actions, .subactionPath = XR_NULL_PATH}});
             if (sr == XR_SUCCESS) {
-                XrActionStateBoolean trig = {
-                    .type = XR_TYPE_ACTION_STATE_BOOLEAN};
-                CHK(xrGetActionStateBoolean(g_session,
-                    &(XrActionStateGetInfo){
-                        .type = XR_TYPE_ACTION_STATE_GET_INFO,
-                        .action = g_trigger},
-                    &trig));
-                if (trig.isActive && trig.currentState &&
-                    trig.changedSinceLastSync) {
+                struct timespec ts;
+                clock_gettime(CLOCK_MONOTONIC, &ts);
+                recentre = read_pad((int64_t)ts.tv_sec * 1000000000ll + ts.tv_nsec,
+                                    &pad);
+                apply_rumble();
+                if (recentre) {
                     stream_send_recenter();
                     screen_ahead(&views[0].pose, 2.4f);
                     if (head_ok) {
@@ -697,6 +898,8 @@ int xr_run(void) {
                 s.epoch = g_epoch;
                 s.origin_yaw = g_origin_yaw;
                 memcpy(s.origin_p, g_origin_p, sizeof(s.origin_p));
+                locate_hands(frame.predictedDisplayTime, s.hands);
+                s.pad = pad;
                 stream_send_immersive(&s);
             }
             last_yaw = yaw;

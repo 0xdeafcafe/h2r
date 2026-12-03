@@ -24,6 +24,7 @@ add_library(h2quest SHARED
     codec.c
     limits.c
     record.c
+    pose.c
     stream.c
     audio.c
     audio_buf.c

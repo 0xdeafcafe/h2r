@@ -17,6 +17,7 @@
 #include <GLES3/gl3.h>
 #include <android/log.h>
 
+#include "pose.h"
 #include "record.h"
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "h2quest", __VA_ARGS__)
@@ -75,20 +76,12 @@ void stream_stop(void);
 void stream_send_pose(float dyaw, float dpitch);
 /// Non-blocking: queues a recenter to post.
 void stream_send_recenter(void);
-/// One immersive pose sample, all in LOCAL space, metres, quaternions
-/// x y z w, fov = left right up down in radians (left and down negative).
-struct h2_immersive {
-    float head_q[4], head_p[3];
-    float eye_q[2][4], eye_p[2][3], eye_fov[2][4];
-    int64_t time; // XrTime, predicted display time
-    uint32_t extent[2]; // the swapchain's per-eye width, height
-    uint64_t id;  // rising sample id
-    uint32_t epoch; // bumped on every recentre
-    float origin_yaw, origin_p[3]; // the recentre origin of this epoch
-};
 /// Non-blocking: keeps only the newest sample; the poster sends it as
 /// POST /pose {"mode":"immersive", ...} on its persistent connection.
 void stream_send_immersive(const struct h2_immersive *s);
+/// The rumble the game last asked for (the 204 answer'"'"'s `x-h2-rumble`
+/// header: left u16, right u16; an answer without it is 0, 0).
+void stream_rumble(uint16_t out[2]);
 /// Whether a /eyes connection is live right now.
 bool stream_connected(void);
 

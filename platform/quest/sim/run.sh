@@ -1,4 +1,5 @@
 #!/bin/zsh
+# (`questsim hands` prints the pose post's hands and pad.)
 # platform/quest/sim/run.sh <outdir> [yaw...]: one frame of the running game's immersive
 # eye stream (H2_HEAD_POSE=8771, /eyes?profile=immersive, as the app asks)
 # through the Quest app's submission: an immersive picture shows each eye's
@@ -6,7 +7,7 @@
 set -e
 out=$1; shift; mkdir -p $out
 here=${0:A:h}
-clang -O2 -o $out/questsim $here/questsim.c $here/../app/src/main/cpp/xrmath.c $here/../app/src/main/cpp/record.c -lm
+clang -O2 -o $out/questsim $here/questsim.c $here/../app/src/main/cpp/xrmath.c $here/../app/src/main/cpp/record.c $here/../app/src/main/cpp/pose.c -lm
 curl -s -m 3 http://127.0.0.1:${H2_HEAD_POSE:-8771}/eyes?profile=immersive -o $out/eyes.chunked || true
 # curl undoes the chunked framing: the body is the Annex-B stream
 mv $out/eyes.chunked $out/eyes.h264

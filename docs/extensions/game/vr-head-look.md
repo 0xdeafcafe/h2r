@@ -479,14 +479,57 @@ persistent connection (`platform/quest/app/src/main/cpp/xr.c`, `stream.c`):
  "head":{"q":[x,y,z,w],"p":[x,y,z]},
  "eyes":[{"q":[..],"p":[..],"fov":[l,r,u,d]}, {..}],
  "extent":[w,h], "time":<XrTime ns>, "id":<n>, "epoch":<n>,
- "origin":{"yaw":<rad>,"p":[x,y,z]}}
+ "origin":{"yaw":<rad>,"p":[x,y,z]},
+ "hands":[{"grip":{"q":[..],"p":[..]}, "aim":{"q":[..],"p":[..]},
+           "v":[x,y,z], "w":[x,y,z], "ok":3}, {..}],
+ "pad":{"b":<bits>, "edge":<bits>, "lx":f,"ly":f,"rx":f,"ry":f,
+        "lt":f,"rt":f,"lg":f,"rg":f}}
 ```
 
 Metres, quaternions x y z w, fov angles in radians (left and down
 negative). `extent` is the headset's per-eye swapchain size, the size
-the eye targets should be rendered at. The thumbstick click recentres: the app captures the head's
-position and heading as `origin` and bumps `epoch`; the trigger is left
-for the pointer. `head_pose_server::parse_immersive` refuses non-finite
+the eye targets should be rendered at. Menu held 0.7 s recentres: the app captures the head's
+position and heading as `origin` and bumps `epoch` (the stick clicks are
+the game's crouch and zoom). `hands[0]` is the left hand, `hands[1]` the right. Each pose is an
+OpenXR grip and aim action space located in LOCAL at
+`predictedDisplayTime`, with `v` (m/s) and `w` (rad/s) the aim space's
+velocity. `ok` is 3 when position and orientation are valid and the grip
+is tracked too; a lost hand posts `ok` 0 with identity rotations and
+zero positions and velocities. The pad's sticks are -1..1 (up positive),
+triggers and grips 0..1. `pad.b` holds the buttons now and `pad.edge`
+the presses since the last sample that reached the game (the app ORs a
+replaced or failed sample's presses into the next), so a tap cannot
+vanish in the newest-sample-only slot (`pose.c`, `pose_slot_put`).
+
+| Bit | Value | Button | Xbox |
+|---|---|---|---|
+| 0 | 1 | right A | A |
+| 1 | 2 | right B | B |
+| 2 | 4 | left X | X |
+| 3 | 8 | left Y | Y |
+| 4 | 16 | left grip | White |
+| 5 | 32 | right grip | Black |
+| 6 | 64 | Menu tap | Start |
+| 7 | 128 | left grip + Menu | Back |
+| 8 | 256 | left stick click | left click |
+| 9 | 512 | right stick click | right click |
+
+The triggers ride `lt` and `rt` only (no bits). Grips press at 0.6 and
+release at 0.4 (`pad_hysteresis`). Start is sent when Menu is released
+after a tap: one sample with the bit set and in `edge`. Held 0.7 s,
+Menu recentres and sends no Start. Left grip then Menu is Back for as
+long as Menu is held, with the left grip's White bit silent until the
+grip is released; Menu pressed first is a plain Menu. The app
+(`platform/quest/app/src/main/cpp/pose.c`, `xr.c`) reads the
+controllers each frame after `xrSyncActions`; with no focus the sample
+is not sent and the Mac sees silence.
+
+The answer to each post may carry `x-h2-rumble: <left u16>,<right u16>`;
+the app applies it to the controllers' motors every frame it lasts
+(amplitude over 65535) and stops them when the header is absent
+(`stream_rumble`, `apply_rumble`).
+
+`head_pose_server::parse_immersive` refuses non-finite
 numbers, zero quaternions and inverted fovs with a 400.
 
 `head_pose_server::latch` keeps the newest sample: a lower epoch (from

@@ -41,8 +41,8 @@ static volatile bool g_running;
 static volatile bool g_connected;
 
 // the newest immersive sample, overwritten in place (never queued)
-static struct h2_immersive g_imm;
-static bool g_imm_pending;
+static struct pose_slot g_slot;
+static uint16_t g_rumble[2]; // the newest 204's x-h2-rumble, under g_queue_lock
 
 // the pose queue: many producers (the render thread), one consumer
 static struct motion g_queue[POSE_QUEUE];
@@ -371,54 +371,53 @@ static void *pose_loop(void *unused) {
 
         // The immersive sample first: only the newest is ever sent.
         struct h2_immersive imm;
-        bool imm_got = false;
+        bool imm_got;
         pthread_mutex_lock(&g_queue_lock);
-        if (g_imm_pending) {
-            imm = g_imm;
-            g_imm_pending = false;
-            imm_got = true;
-        }
+        imm_got = pose_slot_take(&g_slot, &imm);
         pthread_mutex_unlock(&g_queue_lock);
         if (imm_got) {
+            bool sent = false;
             if (fd < 0)
                 fd = connect_server();
             if (fd >= 0) {
-                char body[768];
-                int n = snprintf(body, sizeof(body),
-                    "{\"mode\":\"immersive\","
-                    "\"head\":{\"q\":[%.6f,%.6f,%.6f,%.6f],\"p\":[%.5f,%.5f,%.5f]},"
-                    "\"eyes\":["
-                    "{\"q\":[%.6f,%.6f,%.6f,%.6f],\"p\":[%.5f,%.5f,%.5f],\"fov\":[%.5f,%.5f,%.5f,%.5f]},"
-                    "{\"q\":[%.6f,%.6f,%.6f,%.6f],\"p\":[%.5f,%.5f,%.5f],\"fov\":[%.5f,%.5f,%.5f,%.5f]}],"
-                    "\"extent\":[%u,%u],"
-                    "\"time\":%lld,\"id\":%llu,\"epoch\":%u,"
-                    "\"origin\":{\"yaw\":%.6f,\"p\":[%.5f,%.5f,%.5f]}}",
-                    imm.head_q[0], imm.head_q[1], imm.head_q[2], imm.head_q[3],
-                    imm.head_p[0], imm.head_p[1], imm.head_p[2],
-                    imm.eye_q[0][0], imm.eye_q[0][1], imm.eye_q[0][2], imm.eye_q[0][3],
-                    imm.eye_p[0][0], imm.eye_p[0][1], imm.eye_p[0][2],
-                    imm.eye_fov[0][0], imm.eye_fov[0][1], imm.eye_fov[0][2], imm.eye_fov[0][3],
-                    imm.eye_q[1][0], imm.eye_q[1][1], imm.eye_q[1][2], imm.eye_q[1][3],
-                    imm.eye_p[1][0], imm.eye_p[1][1], imm.eye_p[1][2],
-                    imm.eye_fov[1][0], imm.eye_fov[1][1], imm.eye_fov[1][2], imm.eye_fov[1][3],
-                    imm.extent[0], imm.extent[1],
-                    (long long)imm.time, (unsigned long long)imm.id, imm.epoch,
-                    imm.origin_yaw, imm.origin_p[0], imm.origin_p[1], imm.origin_p[2]);
+                char body[2048];
+                int n = pose_json(&imm, body, sizeof(body));
                 // Head and body in one send: two small ones leave the
                 // second waiting on the first's ACK where Nagle is on.
-                char request[1024];
+                char request[2304];
                 int rn = n > 0 ? snprintf(request, sizeof(request),
                                   "POST /pose HTTP/1.1\r\nhost: localhost\r\n"
                                   "content-type: application/json\r\n"
                                   "content-length: %d\r\n\r\n%.*s", n, n, body) : 0;
-                if (n > 0 && n < (int)sizeof(body) && rn > 0 &&
-                    rn < (int)sizeof(request) && send_all(fd, request, (size_t)rn)) {
-                    char sink[256];
-                    while (read_line(fd, sink, sizeof(sink)) > 0 && sink[0] != 0) {}
+                if (n > 0 && rn > 0 && rn < (int)sizeof(request) &&
+                    send_all(fd, request, (size_t)rn)) {
+                    // The answer's head: x-h2-rumble is the game's rumble
+                    // now (an answer without it is none).
+                    char line[256];
+                    uint16_t rumble[2] = {0, 0};
+                    while (read_line(fd, line, sizeof(line)) > 0 && line[0] != 0) {
+                        if (strncasecmp(line, "x-h2-rumble:", 12) == 0) {
+                            unsigned l = 0, r = 0;
+                            if (sscanf(line + 12, " %u , %u", &l, &r) == 2) {
+                                rumble[0] = l > 65535 ? 65535 : (uint16_t)l;
+                                rumble[1] = r > 65535 ? 65535 : (uint16_t)r;
+                            }
+                        }
+                    }
+                    pthread_mutex_lock(&g_queue_lock);
+                    g_rumble[0] = rumble[0];
+                    g_rumble[1] = rumble[1];
+                    pthread_mutex_unlock(&g_queue_lock);
+                    sent = true;
                 } else {
                     close(fd);
                     fd = -1;
                 }
+            }
+            if (!sent) { // its presses ride the next sample
+                pthread_mutex_lock(&g_queue_lock);
+                pose_slot_failed(&g_slot, &imm);
+                pthread_mutex_unlock(&g_queue_lock);
             }
         }
 
@@ -507,8 +506,14 @@ void stream_send_pose(float dyaw, float dpitch) {
 
 void stream_send_immersive(const struct h2_immersive *s) {
     pthread_mutex_lock(&g_queue_lock);
-    g_imm = *s;
-    g_imm_pending = true;
+    pose_slot_put(&g_slot, s);
+    pthread_mutex_unlock(&g_queue_lock);
+}
+
+void stream_rumble(uint16_t out[2]) {
+    pthread_mutex_lock(&g_queue_lock);
+    out[0] = g_rumble[0];
+    out[1] = g_rumble[1];
     pthread_mutex_unlock(&g_queue_lock);
 }
 
