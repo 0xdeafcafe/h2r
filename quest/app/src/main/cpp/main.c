@@ -18,10 +18,12 @@ void stream_stop(void);
 
 static void *render_thread(void *unused) {
     (void)unused;
+    audio_start();
     int r = xr_run();
     LOGI("render thread done: %d", r);
     codec_stop();
     stream_stop();
+    audio_stop();
     xr_teardown();
     __atomic_store_n(&g.thread_started, 0, __ATOMIC_SEQ_CST);
     return NULL;

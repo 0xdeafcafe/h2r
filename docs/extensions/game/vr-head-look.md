@@ -552,6 +552,50 @@ post.
 swapchain image gets (the rect blit) and prints the record's poses;
 a floating picture is drawn as the screen.
 
+## Sound
+
+`GET /audio` on the pose server (`crates/extensions/game/src/head_audio.rs`)
+streams the game's final mixed output to the headset, which has no
+sound of its own.
+
+```
+mixer -> dsound output thread -> tap_samples -> head_audio::feed -> ring
+                              \-> device (unchanged)          |
+                                   serve thread <-- wakes per block
+                                        |  frame: seq, frames, s16le
+                                   Quest audio.c -> AAudio (low latency)
+```
+
+- **The tap.** Boot's sample tap (`dsound::Output::tap_samples`, the one
+  `audio.meter` reads) also calls `head_audio::feed` with each rendered
+  block: interleaved stereo `f32` at the mixer's rate, wide spatial
+  frames already folded to stereo. Desktop playback is the device path
+  and is not touched. With no client attached the feed returns before it
+  copies anything.
+- **The ring.** A lock-free ring (`audio::sink`, 250 ms) between the
+  tap's thread and the serving thread; each block wakes the server, so a
+  block (256 frames, about 5 ms at 48 kHz) is on the wire as it is mixed.
+- **The wire.** The response head names the format (`x-h2-format:
+  s16le`, `x-h2-channels: 2`, `x-h2-rate`, the mixer's rate: no
+  resampling on the Mac), then frames of `u32 LE seq` (rising by one),
+  `u32 LE frames`, `4 * frames` bytes of PCM, at most 20 ms each. The
+  body is not chunked; `TCP_NODELAY` is set. A ring past 60 ms (a stalled
+  client) drops its oldest audio down to 15 ms before the next frame.
+  The newest client takes the stream and ends an older one; a change of
+  the mixer's rate ends the connection and the client reconnects. 503
+  when no audio output is mixing (a clock-only run).
+- **The player.** `quest/app/src/main/cpp/audio.c`, started from
+  `main.c`'s render thread beside the eye stream, connects to the same
+  loopback port as `stream.c` (adb reverse), reconnects the same way,
+  and plays through an AAudio output (`LOW_LATENCY`, shared, `PCM_I16`,
+  two bursts of buffer, non-blocking writes). It holds about 40 ms: once
+  more than 80 ms is queued (frames written less frames the device has
+  read) arriving frames are dropped until it is back at 40 ms, so a
+  stall is a gap and never a growing delay.
+
+A setting to mute the desktop output while the headset plays is not
+built.
+
 ## Interfaces
 
 | Side | Who | What |
@@ -559,6 +603,7 @@ a floating picture is drawn as the screen.
 | producer | `render.head`, `render.head.current` ([agent-api-render-checks.md](../agent/agent-api-render-checks.md#framescene-checks-compare-capture-scene-parity-hashes)) | set, recenter, read |
 | producer | the pose server's page, `POST /pose` (`H2_HEAD_POSE`) | add (the head's motion), recenter, clear |
 | producer | `GET /eyes` on the pose server (`H2_HEAD_POSE`) | the presented frame as Annex-B H.264 |
+| producer | `GET /audio` on the pose server (`H2_HEAD_POSE`) | the game's mixed output as s16le stereo PCM ([Sound](#sound)) |
 | consumer | the page's own transitions, `POST /report` (`H2_HEAD_POSE`) | one line in the game's log |
 | consumer | the `head-look` render row | publishes to `scene_step::set_head_look` |
 | consumer | `scene_step::game_record` | turns the view, records `head_applied` |

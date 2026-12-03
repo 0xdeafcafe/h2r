@@ -1248,8 +1248,16 @@ fn run_configured(
     #[cfg(feature = "local-io")]
     if let Some(audio) = &mut ds {
         let film = host.film_capture.clone();
+        // The headset's /audio stream (game/src/head_audio.rs) takes the
+        // mixer's rate as the output thread last set it.
+        let mixer = audio.mixer();
+        let mut rate = 0;
         audio.output.tap_samples(move |pcm| {
             game::mixer_meter::feed(pcm);
+            if let Ok(m) = mixer.try_lock() {
+                rate = m.sample_rate();
+            }
+            game::head_audio::feed(pcm, rate);
             if let Some(capture) = &film {
                 capture.audio(pcm);
             }

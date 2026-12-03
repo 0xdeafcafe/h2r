@@ -82,4 +82,8 @@ void stream_send_immersive(const struct h2_immersive *s);
 /// Whether a /eyes connection is live right now.
 bool stream_connected(void);
 
+// audio.c - the /audio reader, played through AAudio (low latency).
+int audio_start(void);
+void audio_stop(void);
+
 #endif

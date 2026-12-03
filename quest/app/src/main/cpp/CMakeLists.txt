@@ -24,6 +24,7 @@ add_library(h2quest SHARED
     codec.c
     record.c
     stream.c
+    audio.c
 )
 
 target_include_directories(h2quest PRIVATE "${OPENXR_SDK}/include"
@@ -35,6 +36,7 @@ target_link_libraries(h2quest
     GLESv3
     android
     mediandk
+    aaudio
     log
 )
 

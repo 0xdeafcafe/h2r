@@ -20,6 +20,10 @@
 //! ([`crate::head_eyes`], docs/extensions/game/vr-head-look.md, "The
 //! eye stream"), one long-lived chunked response per connection.
 //!
+//! `GET /audio` is the game's sound as raw PCM ([`crate::head_audio`],
+//! docs/extensions/game/vr-head-look.md, "Sound"), one long-lived
+//! response per connection.
+//!
 //! One accept thread and one reader thread per connection, plain std
 //! threads as the agent server takes (`crates/extensions/agent/src/server.rs`);
 //! a reader applies a pose straight to the accumulator's atomics, no game
@@ -542,6 +546,10 @@ fn serve(mut stream: TcpStream) {
                 crate::head_eyes::Profile::Preview
             });
             serve_eyes(&mut stream);
+            return;
+        }
+        if request.method == "GET" && route == "/audio" {
+            crate::head_audio::serve(&mut stream);
             return;
         }
         if request.method == "GET" && request.path == "/eyes-selftest" {
