@@ -489,11 +489,16 @@ fn basis(camera: &RenderCamera) -> Option<([f32; 3], [f32; 3], [f32; 3])> {
 /// lens is [`lens`], the retail near, far and guest viewport kept. A base
 /// or field that does not read keeps `base`.
 pub fn eye_camera(base: &RenderCamera, eye: EyePose) -> RenderCamera {
+    eye_camera_at_scale(base, eye, frame_types::world_scale::unit_m())
+}
+
+/// An absolute LOCAL eye already includes the head rotation and translation.
+pub fn eye_camera_at_scale(base: &RenderCamera, eye: EyePose, metres_per_unit: f32) -> RenderCamera {
     let (Some((r, u, f)), Some(xy)) = (basis(base), lens(eye.2)) else { return *base };
     let map = |v: [f32; 3]| axpy(-v[2], f, axpy(v[1], u, [r[0] * v[0], r[1] * v[0], r[2] * v[0]]));
     let (q, p, fov) = (eye.0, eye.1, eye.2);
     RenderCamera {
-        position: axpy(1.0 / frame_types::world_scale::unit_m(), map(p), base.position),
+        position: axpy(1.0 / metres_per_unit, map(p), base.position),
         forward: map(rotate(q, [0.0, 0.0, -1.0])),
         up: map(rotate(q, [0.0, 1.0, 0.0])),
         fov: fov[2] - fov[3],
@@ -504,7 +509,12 @@ pub fn eye_camera(base: &RenderCamera, eye: EyePose) -> RenderCamera {
 
 /// Both eyes of `pose` on `base`.
 pub fn eyes(base: &RenderCamera, pose: &ImmersivePose) -> [RenderCamera; 2] {
-    pose.eyes.map(|e| eye_camera(base, e))
+    eyes_at_scale(base, pose, frame_types::world_scale::unit_m())
+}
+
+/// Both eyes share the same rig origin and world scale for the draw.
+pub fn eyes_at_scale(base: &RenderCamera, pose: &ImmersivePose, metres_per_unit: f32) -> [RenderCamera; 2] {
+    pose.eyes.map(|eye| eye_camera_at_scale(base, eye, metres_per_unit))
 }
 
 /// The eyes of `pose` around the game camera `game` for a cinematic: the
@@ -954,12 +964,6 @@ pub fn set_walk_camera(camera: Option<RenderCamera>) {
     lock().walk_camera = camera;
 }
 
-/// Whether an eye walk is in progress ([`set_walk_camera`]): its game
-/// view's `c[0..3]` are the eye's own rows.
-pub fn walking_eye() -> bool {
-    lock().walk_camera.is_some()
-}
-
 /// `planned` for a decision a stage makes from a camera the scene
 /// carried (the retail camera the frame sealed with): while an eye walks,
 /// the eye's own camera instead, so a cull or an occlusion map follows
@@ -1256,6 +1260,29 @@ mod tests {
         // Right is -y: the right eye is 64 mm toward -y.
         assert!(((l.position[1] - r.position[1]) * WORLD_UNIT_M - 0.064).abs() < 1e-5);
         assert_eq!(l.forward, r.forward);
+    }
+
+    #[test]
+    fn absolute_eyes_compose_the_translated_and_turned_head_once() {
+        let base = rig_base(&retail(), std::f32::consts::FRAC_PI_2);
+        let h = std::f32::consts::FRAC_1_SQRT_2;
+        let mut sample = pose();
+        sample.head = ([0., h, 0., h], [0.2, 0.1, -0.3]);
+        // After the head's quarter turn the eyes' right axis points along LOCAL -Z.
+        for (eye, half_ipd) in sample.eyes.iter_mut().zip([-0.032, 0.032]) {
+            eye.0 = sample.head.0;
+            eye.1 = [0.2, 0.1, -0.3 - half_ipd];
+        }
+        for scale in [0.5, 2.] {
+            let metres = 3.048 * scale;
+            for (cam, half_ipd) in eyes_at_scale(&base, &sample, metres).iter().zip([-0.032, 0.032]) {
+                let delta = [0.2, 0.3 + half_ipd, 0.1];
+                for i in 0..3 {
+                    assert!(((cam.position[i] - base.position[i]) * metres - delta[i]).abs() < 1e-5);
+                    assert!((cam.forward[i] - [-1., 0., 0.][i]).abs() < 1e-5);
+                }
+            }
+        }
     }
 
     #[test]

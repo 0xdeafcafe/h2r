@@ -377,6 +377,7 @@ fn model_part(
     decompression: [Row; 3],
     aux: Option<&frame_scene::AuxDepth>,
     view_rows: &[Row],
+    eye_view: bool,
 ) {
     if let Some(v) = model_vertex(vertex.clone(), nodes, decompression) {
         *vertex = v;
@@ -384,7 +385,7 @@ fn model_part(
     if let Some(aux) = aux {
         // The gun at the hand draws under the eye's rows
         // (`object_program_gpu::aux_at_eye`).
-        let eye = crate::object_program_gpu::aux_at_eye(aux, view_rows);
+        let eye = crate::object_program_gpu::aux_at_eye(aux, view_rows, eye_view);
         crate::object_program_gpu::with_aux_depth(vertex, pixel, eye.as_ref().unwrap_or(aux));
     }
 }
@@ -872,7 +873,7 @@ impl LightDraw<'_> {
         }
         self.device.apply(self.program, &mut vertex, &mut pixel);
         if let Some(m) = &self.model {
-            model_part(&mut vertex, &mut pixel, m.nodes, m.decompression, m.aux_depth, &view.constants[..4]);
+            model_part(&mut vertex, &mut pixel, m.nodes, m.decompression, m.aux_depth, &view.constants[..4], view.eye_view);
         }
         (vertex, pixel)
     }
@@ -1303,6 +1304,7 @@ mod tests {
         let nodes: Vec<Row> = (0..3).map(|r| [r as f32; 4]).collect();
         let decompression = [[2.0; 4], [3.0; 4], [4.0; 4]];
         let aux = frame_scene::AuxDepth {
+            at_hand: false,
             scale: 0.5,
             rows: [[5.0; 4], [6.0; 4], [7.0; 4], [8.0; 4]],
             clip: [1.0, 900.0],
@@ -1310,11 +1312,11 @@ mod tests {
             rest_clip: [2.0, 900.0],
         };
         let (mut plain, mut plain_pixel) = (base.clone(), PixelUniforms::default());
-        model_part(&mut plain, &mut plain_pixel, &nodes, decompression, None, &[]);
+        model_part(&mut plain, &mut plain_pixel, &nodes, decompression, None, &[], false);
         assert_eq!(plain.constants[..4], base.constants[..4], "a plain part keeps the view's rows");
         assert_eq!(plain.w_clip, base.w_clip);
         let (mut toggled, mut pixel) = (base.clone(), PixelUniforms::default());
-        model_part(&mut toggled, &mut pixel, &nodes, decompression, Some(&aux), &[]);
+        model_part(&mut toggled, &mut pixel, &nodes, decompression, Some(&aux), &[], false);
         assert_eq!(toggled.constants[..4], aux.rows);
         assert_eq!((toggled.w_clip, pixel.depth_range), (Some(aux.clip), aux.clip));
         assert_eq!(&toggled.constants[MODEL_ROWS..MODEL_ROWS + 3], nodes.as_slice(), "its node rows too");
@@ -1436,6 +1438,7 @@ mod tests {
             guest_size: (8, 8),
             size: (8, 8),
             z_scale: 1.,
+            eye_view: false,
             w_clip: None,
         };
         let gel = texture(device, queue, &Image::solid([255; 4]), "test light gel");
@@ -1631,6 +1634,7 @@ mod tests {
             guest_size: (SIZE, SIZE),
             size: (SIZE, SIZE),
             z_scale: 1.,
+            eye_view: false,
             w_clip: None,
         };
         fn draw<'a>(
@@ -1879,6 +1883,7 @@ mod tests {
             guest_size: (SIZE, SIZE),
             size: (SIZE, SIZE),
             z_scale: 1.,
+            eye_view: false,
             w_clip: None,
         };
         let projection = [1.0f32.to_bits(); crate::shadow_look::PROJECTION_DWORDS];
@@ -2070,6 +2075,7 @@ mod tests {
             guest_size: (SIZE, SIZE),
             size: (SIZE, SIZE),
             z_scale: 1.,
+            eye_view: false,
             w_clip: None,
         };
         let map_texture = device.create_texture(&wgpu::TextureDescriptor {
@@ -2326,6 +2332,7 @@ mod tests {
             guest_size: (SIZE, SIZE),
             size: (SIZE, SIZE),
             z_scale: 1.,
+            eye_view: false,
             w_clip: None,
         };
         let range = 0..3;

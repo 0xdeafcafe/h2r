@@ -2332,7 +2332,7 @@ impl LitObjects {
             pixel.eye[3] = 0.0;
         }
         if let Some(aux) = d.drawn_aux_depth() {
-            match aux_at_eye(aux, &view.constants[..4]) {
+            match aux_at_eye(aux, &view.constants[..4], view.eye_view) {
                 // The eye's rows carry the eye's own lens: no widening.
                 Some(eye) => with_aux_depth(&mut vertex, &mut pixel, &eye),
                 None => {
@@ -2738,21 +2738,9 @@ pub fn aux_in_view(aux: &AuxDepth, view_rows: &[Row]) -> AuxDepth {
     AuxDepth { rows, ..*aux }
 }
 
-/// [`aux_in_view`] of the eye's rows when an eye walks
-/// ([`crate::immersive::walking_eye`]) and the newest first person was
-/// moved to the hand ([`crate::hand_pose::at_hand`]); `None` keeps the
-/// guest's rows. The guest's rows are the retail camera's, which hand aim
-/// turns with the hand: a gun already placed in the world at the hand
-/// drawn under them turns by the hand's rotation a second time, inverted
-/// (aimed down, the gun swings up). Under the eye's rows it sits where
-/// the hand is (docs/extensions/game/vr-head-look.md, "The gun at the
-/// hand").
-pub fn aux_at_eye(aux: &AuxDepth, view_rows: &[Row]) -> Option<AuxDepth> {
-    eye_aux(aux, view_rows, crate::immersive::walking_eye(), crate::hand_pose::at_hand())
-}
-
-fn eye_aux(aux: &AuxDepth, view_rows: &[Row], walking_eye: bool, at_hand: bool) -> Option<AuxDepth> {
-    (walking_eye && at_hand && view_rows.len() >= 4).then(|| aux_in_view(aux, view_rows))
+/// A placed part uses this eye's projection with the sealed auxiliary depth range.
+pub fn aux_at_eye(aux: &AuxDepth, view_rows: &[Row], eye_view: bool) -> Option<AuxDepth> {
+    (eye_view && aux.at_hand && view_rows.len() >= 4).then(|| aux_in_view(aux, view_rows))
 }
 
 /// The depth and stencil a lit part's pipeline draws with on a
@@ -5111,7 +5099,7 @@ mod tests {
         let parts = [part(4, 0, [Some((0, 0)), None, None, None, None])];
         let rows = [[1.0f32; 4]; 3];
         let mut draw = plan_part(&parts, &|_| Some(&pass), &frame(), &key(4, 0, 0), &rows, &entry()).unwrap();
-        let aux = |w: f32| AuxDepth { scale: 0.15, rows: [[w; 4]; 4], clip: [1.0, 2.0], rest_rows: [[w; 4]; 4], rest_clip: [1.0, 2.0] };
+        let aux = |w: f32| AuxDepth { at_hand: false, scale: 0.15, rows: [[w; 4]; 4], clip: [1.0, 2.0], rest_rows: [[w; 4]; 4], rest_clip: [1.0, 2.0] };
         let (sealed, drawn, other) = (aux(1.0), aux(2.0), aux(3.0));
         draw.aux_depth = Some(sealed);
         // The display frame's: the pair whose sealed rows the plan copied.
@@ -5156,6 +5144,7 @@ mod tests {
         // Given the toggle's values for its view, an aux-depth record draws
         // with them; a record without bit 11 takes none.
         let aux = AuxDepth {
+            at_hand: false,
             scale: 0.5,
             rows: [[9.0; 4], [8.0; 4], [7.0; 4], [6.0; 4]],
             clip: [1.0, 900.0],
@@ -5319,12 +5308,14 @@ mod tests {
             guest_size: (640, 480),
             size: (640, 480),
             z_scale: 1000.0,
+            eye_view: false,
             w_clip: Some(([2.0, 900.0], true)),
         };
         let mut vertex = frame_vertex(&base, &view);
         let mut pixel = frame_pixel(&PixelUniforms::default(), &view);
         let (before_v, before_p) = (vertex.clone(), pixel);
         let aux = AuxDepth {
+            at_hand: false,
             scale: 0.5,
             rows: [[9.0; 4], [8.0; 4], [7.0; 4], [6.0; 4]],
             clip: [1.0, 900.0],
@@ -5344,7 +5335,7 @@ mod tests {
     /// hand aim turns the retail camera with it, the eye stays level. The
     /// retail weapon root (in the retail camera's frame) is moved to the
     /// hand by `X = W * R^-1` and its barrel tip projected through the
-    /// draw's rows: under the eye's ([`eye_aux`]) the tip goes down, then
+    /// draw's rows: under the eye's ([`aux_at_eye`]) the tip goes down, then
     /// left, with the hand; under the guest's rows (the retail camera's)
     /// it goes the other way, the bug the eye's rows fix.
     #[test]
@@ -5382,13 +5373,14 @@ mod tests {
             let guest = crate::program::ViewInputs::from_camera(&retail, (640, 480)).constants;
             let k = 0.125;
             let aux = AuxDepth {
+                at_hand: false,
                 scale: k,
                 rows: std::array::from_fn(|i| guest[i].map(|v| v * k)),
                 clip: [0.5 * k, 16_777_215.0],
                 rest_rows: std::array::from_fn(|i| guest[i]),
                 rest_clip: [0.5, 16_777_215.0],
             };
-            let drawn = eye_aux(&aux, &eye_rows[..4], at_eye, true).unwrap_or(aux);
+            let drawn = aux_at_eye(&AuxDepth { at_hand: true, ..aux }, &eye_rows[..4], at_eye).unwrap_or(aux);
             let dot = |r: [f32; 4]| r[0] * p[0] + r[1] * p[1] + r[2] * p[2] + r[3];
             let w = dot(drawn.rows[3]);
             assert!(w > 0.0, "the tip is ahead of the view");
@@ -5404,10 +5396,10 @@ mod tests {
         assert!(tip(0.0, -30.0, false)[1] > tip(0.0, 0.0, false)[1], "the guest's rows: aimed down, up");
         assert!(tip(30.0, 0.0, false)[0] > tip(0.0, 0.0, false)[0], "the guest's rows: aimed left, right");
         // Outside an eye walk, or with the gun not at the hand, the guest's rows.
-        let aux = AuxDepth { scale: 0.5, rows: [[1.0; 4]; 4], clip: [1.0, 2.0], rest_rows: [[2.0; 4]; 4], rest_clip: [2.0, 2.0] };
-        assert_eq!(eye_aux(&aux, &eye_rows[..4], false, true), None);
-        assert_eq!(eye_aux(&aux, &eye_rows[..4], true, false), None);
-        let on = eye_aux(&aux, &eye_rows[..4], true, true).unwrap();
+        let aux = AuxDepth { at_hand: false, scale: 0.5, rows: [[1.0; 4]; 4], clip: [1.0, 2.0], rest_rows: [[2.0; 4]; 4], rest_clip: [2.0, 2.0] };
+        assert_eq!(aux_at_eye(&AuxDepth { at_hand: true, ..aux }, &eye_rows[..4], false), None);
+        assert_eq!(aux_at_eye(&AuxDepth { at_hand: false, ..aux }, &eye_rows[..4], true), None);
+        let on = aux_at_eye(&AuxDepth { at_hand: true, ..aux }, &eye_rows[..4], true).unwrap();
         assert_eq!((on.rows[0], on.clip), (eye_rows[0].map(|v| v * 0.5), aux.clip), "the toggle's scale on the eye's rows, its clip kept");
     }
 
@@ -6567,6 +6559,7 @@ mod tests {
         // With them, every pass draws with the toggle's rows and clip on,
         // and an item that does not toggle takes none.
         let toggle = AuxDepth {
+            at_hand: false,
             scale: 0.5,
             rows: [[9.0; 4], [8.0; 4], [7.0; 4], [6.0; 4]],
             clip: [1.0, 900.0],
@@ -6840,7 +6833,7 @@ mod tests {
         assert!(!objects.has_draw_assets(7, &requested));
         let pool = gfx::ring::UploadPool::default();
         let view = ViewInputs { constants: Default::default(), guest_size: (16, 16), size: (16, 16),
-            z_scale: 1.0, w_clip: None };
+            z_scale: 1.0, eye_view: false, w_clip: None };
         let mut record = |translate| {
             let arena = pool.begin();
             let rows = [[translate; 4]; 3];

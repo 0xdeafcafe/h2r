@@ -4,6 +4,8 @@ use engine::render::light_gather::first_person_items as items;
 use frame_scene::{InstanceInput, InstanceKey, ItemKey, LayerItem, LayerOwner, LayerPass, PartFlags, SceneBuilder};
 use native_render::{object_nodes, objects, object_walk, skip};
 use scene_extract::GuestRead;
+use native_render::hand_pose::{self, Kind};
+use crate::native_objects::NativeSet;
 
 /// The first person's layers besides 3 whose object items its view draws,
 /// in the order their stages are pushed: 1 before layer 3 (it writes the
@@ -18,14 +20,6 @@ pub const FIRST_PERSON_ITEM_LAYERS: [u8; 5] = [1, 8, 20, 7, SORTED_LAYER];
 /// the look-down body's record does not. Only the former move to the hand.
 const MOVED_WITH_GUN: u32 = 1 << 11;
 
-/// Whether the first-person record with render flags `flags` is drawn: the
-/// look-down body (a record without bit 11) is not while hand aim holds the
-/// rig (`native_render::immersive::rig_active`), as the gun's hand at real
-/// arm's length would sit inside the Chief's chest. Flat play draws it.
-pub(crate) fn record_drawn(flags: u32, rig_active: bool) -> bool {
-    !rig_active || flags & MOVED_WITH_GUN != 0
-}
-
 /// One first-person model row (`sections::FIRST_PERSON_MODELS`) as the
 /// gun's grip needs it: its owner, whether it moves with the gun (byte `+8`
 /// bit 0, the records' bit 11) and its node 0 as the guest posed it, in the
@@ -34,6 +28,8 @@ pub(crate) fn record_drawn(flags: u32, rig_active: bool) -> bool {
 pub(crate) struct ModelRoot {
     pub owner: u32,
     pub moved: bool,
+    pub model: u32,
+    pub pose: u32,
     pub root: frame_scene::NodeMatrix,
 }
 
@@ -43,31 +39,29 @@ fn model_roots(m: &dyn GuestMemory) -> Result<Vec<ModelRoot>> {
     (0..count.min(sections::MODEL_LIMIT))
         .map(|i| {
             let row = at(sections::FIRST_PERSON_MODELS, i * sections::FIRST_PERSON_STRIDE)?;
-            let mut w = [0f32; 13];
-            for (k, v) in w.iter_mut().enumerate() {
-                *v = m.f32(at(row, 0xc + 4 * k as u32)?)?;
-            }
+            let pose = at(row, 0xc)?;
+            let mut bytes = [0; frame_scene::NODE_MATRIX_SIZE];
+            m.read(pose, &mut bytes)?;
+            let words = std::array::from_fn(|i| f32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap()));
             Ok(ModelRoot {
+                model: m.u32(row)?,
+                pose,
                 owner: m.u32(at(row, 4)?)?,
                 moved: m.u8(at(row, 8)?)? & 1 != 0,
-                root: frame_scene::NodeMatrix::from_words(&w),
+                root: frame_scene::NodeMatrix::from_words(&words),
             })
         })
         .collect()
 }
 
-/// The right weapon's root, where the gun's grip is
-/// (`native_render::hand_pose::retail_grip`): node 0 of a row that moves
-/// with the gun and is not the unit's (the arms' row is the unit's, each
-/// weapon's its own); with two weapons (dual wield), the one furthest to
-/// `camera`'s right. `None` with no weapon row.
-pub(crate) fn right_weapon_root(rows: &[ModelRoot], unit: u32, camera: &frame_scene::Camera) -> Option<frame_scene::NodeMatrix> {
-    let frame = native_render::hand_pose::camera_frame(camera)?;
-    let left_of = |p: [f32; 3]| (0..3).map(|i| (p[i] - camera.position[i]) * frame.left[i]).sum::<f32>();
-    rows.iter()
-        .filter(|r| r.moved && r.owner != unit && r.owner != NONE && r.root.is_finite())
-        .min_by(|a, b| left_of(a.root.position).total_cmp(&left_of(b.root.position)))
-        .map(|r| r.root)
+/// Retail's slot 0 holds an index into the unit's four inventory handles.
+fn right_weapon(m: &dyn GuestMemory, unit_body: u32) -> Option<u32> {
+    guest_layout::Unit::at(unit_body).held_weapon(m).ok().flatten().map(|d| d.0)
+}
+
+fn right_weapon_root(rows: &[ModelRoot], unit: u32, right: Option<u32>) -> Option<frame_scene::NodeMatrix> {
+    rows.iter().find(|r| Kind::from_owner(r.moved, r.owner, unit, right) == Kind::RightWeapon
+        && r.root.is_finite()).map(|r| r.root)
 }
 
 /// The transparents' layer, drawn at its template's level 0 (`0x00040fbe`).
@@ -87,10 +81,11 @@ pub(crate) fn append(
     camera: frame_scene::Camera,
     mounted: DisplayGeometry<'_>,
     parts: &items::MountedParts,
+    set: Option<&NativeSet>,
     passes: LayerPassCount<'_>,
     builder: &mut SceneBuilder,
 ) -> std::result::Result<(), String> {
-    extract(m, camera, mounted, parts, passes, builder).map_err(|why| format!("{why:?}"))
+    extract(m, camera, mounted, parts, set, passes, builder).map_err(|why| format!("{why:?}"))
 }
 
 /// One part's item of a layer besides 3.
@@ -117,11 +112,28 @@ fn private_owner(written: &[WrittenRecord], record: u16) -> Option<(u32, u32)> {
     written.iter().find(|w| w.record == record).map(|w| (w.owner, w.lighting))
 }
 
+/// Collapse hidden nodes before inverse bind, weighted blends and section remaps.
+fn mask_arm_pose(scratch: &mut Staged<'_>, pose: u32, sides: &[Option<hand_pose::Side>], placement: &hand_pose::Placement) -> Result<()> {
+    if sides.len() > 64 { return Err(Refusal::Layout) }
+    // Direct-matrix draws read the axes without multiplying by scale.
+    let mut collapsed = [0; frame_scene::NODE_MATRIX_SIZE];
+    for (bytes, value) in collapsed[0x28..].chunks_exact_mut(4).zip(placement.retail_grip.position) {
+        bytes.copy_from_slice(&value.to_le_bytes());
+    }
+    for (i, &side) in sides.iter().enumerate() {
+        if placement.hides_arm_node(side) {
+            scratch.write(at(pose, i as u32 * 0x34)?, &collapsed)?;
+        }
+    }
+    Ok(())
+}
+
 fn extract(
     m: &dyn GuestMemory,
     camera: frame_scene::Camera,
     mounted: DisplayGeometry<'_>,
     parts: &items::MountedParts,
+    set: Option<&NativeSet>,
     passes: LayerPassCount<'_>,
     builder: &mut SceneBuilder,
 ) -> Result<()> {
@@ -144,6 +156,25 @@ fn extract(
     };
     let mut scratch = Staged::new(m);
     scratch.set_u32(palette::PALETTE_CURSOR, 0)?;
+    let roots = model_roots(m)?;
+    let right = right_weapon(m, body);
+    let weapon_root = right_weapon_root(&roots, owner, right);
+    let measured = right.and_then(|h| objects.body(m, h).ok())
+        .and_then(|b| m.u32(b).ok())
+        .and_then(|def| set?.weapon_grips.get(&(def as u16)));
+    let grip = measured.filter(|_| weapon_root.is_some()).copied().unwrap_or_default();
+    let gun = hand_pose::current_grip(&camera, weapon_root.as_ref(), &grip);
+    if let Some(mut aux) = builder.open().and_then(|(_, view)| view.aux_depth) {
+        aux.at_hand = gun.is_some();
+        builder.set_aux_depth(aux).map_err(|_| Refusal::Layout)?;
+    }
+    if let (Some(placement), Some(set)) = (&gun, set) {
+        for arms in roots.iter().filter(|row| row.moved && row.owner == owner) {
+            if let Some(sides) = set.arm_sides.get(&arms.model) {
+                mask_arm_pose(&mut scratch, arms.pose, sides, placement)?;
+            }
+        }
+    }
     let prepared = sections::prepare(&mut scratch, scene, owner, state)?;
     scratch.set_u32(records::COUNT, 0)?;
     scratch.set_u32(records::ATTACHMENT_COUNT, 0)?;
@@ -171,14 +202,6 @@ fn extract(
     let selected = items::mounted_records(&scratch, 0, parts)
         .map_err(|_| Refusal::ObjectModel(ObjectModelRefusal::FirstPersonItems))?;
     let mem = crate::native_world::Mem(&mut scratch);
-    // The gun at the right hand (`native_render::hand_pose`): the arms'
-    // and weapon's nodes and rows move rigidly before any layer item copies
-    // them, so layers 1 and 3 keep their rows bit-equal. The look-down body
-    // (a record without bit 11) stays on the unit. The right weapon's root
-    // is what lands on the controller's grip.
-    let weapon_root = model_roots(m).ok().and_then(|rows| right_weapon_root(&rows, owner, &camera));
-    let gun = native_render::hand_pose::current(&camera, weapon_root.as_ref());
-    let hand_aim_live = native_render::immersive::rig_active();
     let mut last = None;
     // `vr.rig {bones: true}` asked for these instances (`native_render::rig_probe`).
     let probing = native_render::rig_probe::armed();
@@ -211,10 +234,11 @@ fn extract(
             }));
         };
         let flags = mem.read_u32(address).ok_or(Refusal::Layout)?;
-        if !record_drawn(flags, hand_aim_live) {
+        let kind = Kind::from_owner(flags & MOVED_WITH_GUN != 0, handle, owner, right);
+        if !kind.drawn(gun.as_ref()) {
             continue;
         }
-        let at_hand = gun.filter(|_| flags & MOVED_WITH_GUN != 0);
+        let sides = set.and_then(|s| s.arm_sides.get(&model)).map_or(&[][..], Vec::as_slice);
         let (instance, lighting) = match last {
             Some((previous, id, lighting)) if previous == (model, handle) => (id, lighting),
             _ => {
@@ -232,14 +256,22 @@ fn extract(
                 if let (Some(lighting), Some(of)) = (object.lighting.as_mut(), shaders.get(&handle)) {
                     super::functions::give(m, scene.tags, of, lighting);
                 }
-                if let Some(x) = &at_hand {
-                    native_render::hand_pose::apply_nodes(x, &mut object.nodes);
+                if let Some(placement) = &gun {
+                    if let Some(row) = roots.iter().find(|r| r.owner == handle && r.model == model && r.moved)
+                        && let Some(n) = set.and_then(|s| s.node_count(model))
+                    {
+                        if n > 64 { return Err(Refusal::Layout) }
+                        object.nodes = (0..n as u32).map(|i| palette::matrix(m, at(row.pose, i * 0x34)?, i, false))
+                            .collect::<Result<_>>()?;
+                    }
+                    placement.move_nodes(kind, &mut object.nodes, sides);
+                    object.sphere.0 = placement.x.point(object.sphere.0);
                 }
                 if probing {
                     probe.push(native_render::rig_probe::Instance {
                         object: handle,
                         definition: object.definition,
-                        at_hand: at_hand.is_some(),
+                        at_hand: gun.is_some(),
                         sphere: object.sphere,
                         nodes: object.nodes.clone(),
                     });
@@ -259,8 +291,10 @@ fn extract(
             .ok_or(Refusal::ObjectModel(ObjectModelRefusal::FirstPersonItems))?;
         let mut rows = object_nodes::node_rows(&mem, address)
             .map_err(|_| Refusal::Palette(PaletteRefusal::NodeRows { record: address }))?;
-        if let Some(x) = &at_hand {
-            native_render::hand_pose::apply_rows(x, &mut rows);
+        if let Some(placement) = &gun {
+            // These are the final draw rows. The private pose already went through
+            // side hiding, inverse bind, blends, remaps and rigid section selection.
+            hand_pose::apply_rows(&placement.x, &mut rows);
         }
         if part.layers & (1 << 3) != 0 {
             let (flags, subparts) = object_walk::mounted_layer_part(&mem, 3, address, key, section).map_err(|_| {
@@ -340,30 +374,48 @@ fn extract(
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_look_down_body_is_not_drawn_while_hand_aim_holds_the_rig() {
-        assert!(record_drawn(0, false), "flat play keeps the body");
-        assert!(record_drawn(MOVED_WITH_GUN, false));
-        assert!(!record_drawn(0x0f, true), "no bit 11 is the body: hidden with hand aim");
-        assert!(record_drawn(MOVED_WITH_GUN | 0x0f, true), "the arms and weapon stay");
+    fn row(owner: u32, moved: bool, position: [f32; 3]) -> ModelRoot {
+        ModelRoot { owner, moved, model: 0, pose: 0, root: frame_scene::NodeMatrix { position, ..frame_scene::NodeMatrix::IDENTITY } }
     }
 
-    fn row(owner: u32, moved: bool, position: [f32; 3]) -> ModelRoot {
-        ModelRoot { owner, moved, root: frame_scene::NodeMatrix { position, ..frame_scene::NodeMatrix::IDENTITY } }
+    #[test]
+    fn masking_left_arm_nodes_changes_only_the_private_pose() {
+        use hand_pose::{Anchors, ArmPolicy, Grip, GunHand, Side};
+        let root = frame_scene::NodeMatrix::IDENTITY;
+        let camera = frame_scene::Camera { position: [1., 2., 3.], forward: root.forward, up: root.up,
+            fov: 1., projection_xy: None, near: 0.1, far: 100., viewport: [0, 0, 480, 640] };
+        let hand = GunHand { forward: root.forward, up: root.up, offset: [0.2, 0., -0.1] };
+        let grip = Grip { point: [0.1, 0.02, -0.03], left_arm: ArmPolicy::HideUntracked, ..Grip::default() };
+        let p = hand_pose::place(&camera, Anchors::root(Some(&root)), Some(&hand), false, &grip).unwrap();
+        let base = 0x1000;
+        let mut original = guest_layout::memory::FlatMemory::new(base, 0x68);
+        original.bytes.fill(0x3f);
+        let mut scratch = Staged::new(&original);
+        mask_arm_pose(&mut scratch, base, &[Some(Side::Right), Some(Side::Left)], &p).unwrap();
+        assert_eq!(scratch.bytes(base, 0x34).unwrap(), original.bytes[..0x34]);
+        let left = palette::matrix(&scratch, base + 0x34, 1, false).unwrap();
+        assert_eq!((left.scale, left.forward, left.left, left.up), (0., [0.; 3], [0.; 3], [0.; 3]));
+        assert_eq!(left.position, p.retail_grip.position);
+        assert!(original.bytes.iter().all(|&b| b == 0x3f));
     }
 
     #[test]
     fn the_grip_is_the_right_weapons_root_not_the_arms_or_body() {
         const UNIT: u32 = 0xe001_0001;
-        let camera = frame_scene::Camera {
-            position: [0.0, 0.0, 1.0], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0],
-            fov: 1.0, projection_xy: None, viewport: [0, 0, 640, 480], near: 0.01, far: 512.0,
-        };
         let arms = row(UNIT, true, [0.0, 0.0, 0.9]);
         let body = row(UNIT, false, [0.0, 0.0, 0.5]);
-        let right = row(0xe002_0002, true, [0.15, -0.06, 0.92]);
+        let right = row(0xe002_0002, true, [0.15, 0.12, 0.92]);
         let left = row(0xe003_0003, true, [0.15, 0.06, 0.92]);
-        let at = |rows: &[ModelRoot]| right_weapon_root(rows, UNIT, &camera).map(|r| r.position);
+        let mut mem = guest_layout::memory::FlatMemory::new(0x1000, 0x300);
+        mem.set_u8(0x1212, 3).unwrap();
+        mem.set_u8(0x1213, 1).unwrap();
+        mem.set_u32(0x1218 + 4, left.owner).unwrap();
+        mem.set_u32(0x1218 + 12, right.owner).unwrap();
+        let held = right_weapon(&mem, 0x1000);
+        assert_eq!(held, Some(right.owner));
+        mem.set_u8(0x1212, 0xff).unwrap();
+        assert_eq!(right_weapon(&mem, 0x1000), None);
+        let at = |rows: &[ModelRoot]| right_weapon_root(rows, UNIT, held).map(|r| r.position);
         assert_eq!(at(&[arms, right, body]), Some(right.root.position));
         assert_eq!(at(&[arms, left, right, body]), Some(right.root.position), "dual wield: the right-hand gun");
         assert_eq!(at(&[arms, body]), None, "no weapon: the camera's grip stands in");

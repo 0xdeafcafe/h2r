@@ -492,6 +492,7 @@ fn tiled_shading_equals_the_per_light_passes() {
         guest_size: SIZE,
         size: SIZE,
         z_scale: 100.0,
+        eye_view: false,
         w_clip: Some(([0.0, 100.0], true)),
     };
 
@@ -1004,6 +1005,7 @@ fn a_masked_run_reads_each_lights_alpha_as_its_per_light_pass_did() {
         guest_size: SIZE,
         size: SIZE,
         z_scale: 100.0,
+        eye_view: false,
         w_clip: Some(([0.0, 100.0], true)),
     };
     let set = LightSet::new(device, queue, None, None);

@@ -76,6 +76,7 @@ pub fn read(mem: &dyn GuestRead) -> Option<AuxDepth> {
     let (near, far) = (float(mem, CLIP_NEAR)?, float(mem, CLIP_FAR)?);
     let rest_rows = rows(mem, VIEW)?;
     Some(AuxDepth {
+        at_hand: false,
         scale: k,
         rows: rest_rows.map(|r| r.map(|x| x * k)),
         clip: [k * near, far],

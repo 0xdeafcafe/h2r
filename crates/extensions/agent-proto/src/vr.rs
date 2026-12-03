@@ -260,7 +260,7 @@ pub struct VrGun {
     /// Where the retail grip `R` stood in the camera frame (forward, left,
     /// up, world units).
     pub grip_in_camera: [f32; 3],
-    /// `R` was the right weapon's root; `false`: `GRIP_IN_CAMERA` stood in
+    /// The grip came from the right weapon's posed root and contact offset. Otherwise `GRIP_IN_CAMERA` stood in
     /// (no weapon row).
     #[serde(default)]
     pub from_weapon: bool,

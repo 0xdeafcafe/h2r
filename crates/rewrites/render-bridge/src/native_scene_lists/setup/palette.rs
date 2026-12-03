@@ -95,7 +95,7 @@ pub(in crate::native_scene_lists) fn blend_group(
 }
 
 /// Node `node`'s pose matrix, or (`rest`) its inverse rest matrix.
-fn matrix(m: &dyn GuestMemory, address: u32, node: u32, rest: bool) -> Result<NodeMatrix> {
+pub(super) fn matrix(m: &dyn GuestMemory, address: u32, node: u32, rest: bool) -> Result<NodeMatrix> {
     let mut bytes = [0u8; NODE_MATRIX_SIZE];
     m.read(address, &mut bytes)?;
     let values =

@@ -1,0 +1,208 @@
+//! Placement in world space. Input positions are in world units. The hand
+//! orientation is the controller's aim orientation, including roll.
+use super::{GunHand, apply_nodes, apply_rows, frame, hand_frame, inverse, retail_grip};
+use frame_scene::{Camera, NodeMatrix, Row};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ArmPolicy {
+    #[default]
+    Rigid,
+    Hide,
+    HideUntracked,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    Left,
+    Right,
+}
+
+impl Side {
+    /// L0 found these model names match the graph's left flag 0x20.
+    pub fn from_node_name(name: &str) -> Option<Self> {
+        if name.starts_with("l_") {
+            Some(Self::Left)
+        } else if name.starts_with("r_") {
+            Some(Self::Right)
+        } else {
+            None
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Grip {
+    /// Contact point in its anchor frame. The tip and axis use the barrel anchor.
+    pub point: [f32; 3],
+    pub tip: Option<[f32; 3]>,
+    pub axis: [f32; 3],
+    /// Positive angles rotate local left towards up about barrel forward.
+    pub roll_deg: f32,
+    pub left_arm: ArmPolicy,
+    pub right_arm: ArmPolicy,
+}
+
+impl Default for Grip {
+    fn default() -> Self {
+        Self {
+            point: [0.; 3],
+            tip: None,
+            axis: [1., 0., 0.],
+            roll_deg: 0.,
+            left_arm: ArmPolicy::Rigid,
+            right_arm: ArmPolicy::Rigid,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Arms,
+    RightWeapon,
+    LeftWeapon,
+    Body,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placement {
+    pub x: NodeMatrix,
+    pub retail_grip: NodeMatrix,
+    pub grip: [f32; 3],
+    pub barrel_direction: [f32; 3],
+    pub muzzle: Option<[f32; 3]>,
+    hide_left: bool,
+    hide_right: bool,
+}
+
+/// The resolved world frames of the authored contact and barrel anchors.
+#[derive(Clone, Copy)]
+pub struct Anchors<'a> {
+    pub contact: Option<&'a NodeMatrix>,
+    pub barrel: Option<&'a NodeMatrix>,
+}
+
+impl<'a> Anchors<'a> {
+    pub fn root(root: Option<&'a NodeMatrix>) -> Self {
+        Self {
+            contact: root,
+            barrel: root,
+        }
+    }
+}
+
+/// X moves the complete posed grip frame onto the controller. An absent
+/// right hand releases the whole rig, including visibility overrides.
+pub fn place(
+    camera: &Camera,
+    anchors: Anchors<'_>,
+    hand: Option<&GunHand>,
+    left_tracked: bool,
+    grip: &Grip,
+) -> Option<Placement> {
+    let hand = hand.filter(|h| super::finite(h))?;
+    if !camera.position.iter().all(|v| v.is_finite())
+        || grip.tip.is_some_and(|p| !p.iter().all(|v| v.is_finite()))
+    {
+        return None;
+    }
+    let w = hand_frame(camera, hand)?;
+    let r = retail_grip(camera, anchors.barrel)?;
+    let contact_rigid = retail_grip(camera, anchors.contact)?;
+    let contact = anchors
+        .contact
+        .filter(|n| n.is_finite())
+        .unwrap_or(&contact_rigid);
+    let barrel = anchors.barrel.filter(|n| n.is_finite()).unwrap_or(&r);
+    let point = if grip.point == [0.; 3] {
+        contact_rigid.position
+    } else {
+        contact.point(grip.point)
+    };
+    // Preserve the retail identity path bit for bit, including its rounding.
+    let g = if grip.axis == [1., 0., 0.] && grip.roll_deg == 0. {
+        NodeMatrix {
+            position: point,
+            ..r
+        }
+    } else {
+        let local = frame(grip.axis, [0., 0., 1.], [0.; 3])
+            .or_else(|| frame(grip.axis, [0., 1., 0.], [0.; 3]))?;
+        let (s, c) = grip.roll_deg.to_radians().sin_cos();
+        let up = std::array::from_fn(|i| c * local.up[i] - s * local.left[i]);
+        frame(r.vector(local.forward), r.vector(up), point)?
+    };
+    if !g.is_finite() {
+        return None;
+    }
+    let x = w.compose(&inverse(&g));
+    Some(Placement {
+        x,
+        retail_grip: g,
+        grip: x.point(point),
+        barrel_direction: x.vector(g.forward),
+        muzzle: grip.tip.map(|p| x.point(barrel.point(p))),
+        hide_left: grip.left_arm == ArmPolicy::Hide
+            || (grip.left_arm == ArmPolicy::HideUntracked && !left_tracked),
+        hide_right: grip.right_arm == ArmPolicy::Hide,
+    })
+}
+
+impl Kind {
+    /// The row keeps the weapon object's identity even when both guns share a model.
+    pub fn from_owner(moved: bool, owner: u32, unit: u32, right_weapon: Option<u32>) -> Self {
+        if !moved {
+            Self::Body
+        } else if owner == unit {
+            Self::Arms
+        } else if Some(owner) == right_weapon {
+            Self::RightWeapon
+        } else {
+            Self::LeftWeapon
+        }
+    }
+
+    pub fn drawn(self, placement: Option<&Placement>) -> bool {
+        self != Self::Body || placement.is_none()
+    }
+}
+
+impl Placement {
+    pub fn hides_arm_node(&self, side: Option<Side>) -> bool {
+        match side {
+            Some(Side::Left) => self.hide_left,
+            Some(Side::Right) => self.hide_right,
+            None => false,
+        }
+    }
+
+    pub fn move_nodes(&self, kind: Kind, nodes: &mut [NodeMatrix], sides: &[Option<Side>]) {
+        apply_nodes(&self.x, nodes);
+        if kind == Kind::Arms && (self.hide_left || self.hide_right) {
+            for (node, side) in nodes.iter_mut().zip(sides) {
+                if self.hides_arm_node(*side) {
+                    *node = NodeMatrix {
+                        scale: 0.,
+                        position: self.grip,
+                        ..NodeMatrix::IDENTITY
+                    };
+                }
+            }
+        }
+    }
+
+    /// Section palette indices can differ from model node indices. Every
+    /// vertex of a hidden triangle must collapse to the same point.
+    pub fn move_rows(&self, kind: Kind, rows: &mut [Row], sides: &[Option<Side>], remap: &[u8]) {
+        apply_rows(&self.x, rows);
+        if kind == Kind::Arms && (self.hide_left || self.hide_right) {
+            for (i, matrix) in rows.chunks_exact_mut(3).enumerate() {
+                let node = remap.get(i).map_or(i, |n| usize::from(*n));
+                if self.hides_arm_node(sides.get(node).copied().flatten()) {
+                    for (row, t) in matrix.iter_mut().zip(self.grip) {
+                        *row = [0., 0., 0., t];
+                    }
+                }
+            }
+        }
+    }
+}

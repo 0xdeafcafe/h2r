@@ -1564,6 +1564,8 @@ pub(crate) fn put(regs: &mut [[f32; 4]], r: &Register) {
 /// and the target's sizes and depth scale.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ViewInputs {
+    /// The frame walker supplied an eye projection for this draw.
+    pub eye_view: bool,
     pub constants: [[f32; 4]; VIEW_CONSTANTS],
     /// Guest pixels and this copy's texels.
     pub guest_size: (u32, u32),
@@ -1623,6 +1625,7 @@ impl ViewInputs {
             guest_size: size,
             size,
             z_scale: zs,
+            eye_view: false,
             w_clip: Some(([near, zs], false)),
         }
     }
@@ -4419,6 +4422,7 @@ mod tests {
             guest_size: (640, 480),
             size: (1280, 960),
             z_scale: 16_777_215.0,
+            eye_view: false,
             w_clip: None,
         };
         let u = frame_vertex(&base, &view);
@@ -4501,6 +4505,7 @@ mod tests {
                 size,
                 guest_size: (8, 4),
                 z_scale: 10.0,
+                eye_view: false,
                 w_clip,
             };
             let bytes = view_bytes(&view);
@@ -5304,6 +5309,7 @@ mod tests {
             guest_size: (SIZE, SIZE),
             size: (SIZE, SIZE),
             z_scale: 16_777_215.0,
+            eye_view: false,
             w_clip: None,
         };
         let texture = |format| {
@@ -5545,7 +5551,7 @@ mod tests {
         constants[..4].copy_from_slice(&[
             [0.0, -2.0, 0.0, 16.0], [0.0, 0.0, -2.0, 16.0], [0.5, 0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0],
         ]);
-        let view = ViewInputs { constants, guest_size: (SIZE, SIZE), size: (SIZE, SIZE), z_scale: 16_777_215.0, w_clip: None };
+        let view = ViewInputs { constants, guest_size: (SIZE, SIZE), size: (SIZE, SIZE), z_scale: 16_777_215.0, eye_view: false, w_clip: None };
         let guest = [(Owner::Cluster(0), 0), (Owner::Cluster(1), 0), (Owner::Cluster(2), 0), (Owner::Cluster(0), 0)];
         assert!(gpu.select_parts(&guest, &camera).is_none(), "the CPU admission refuses the list");
         let all = gpu.select_unculled(&guest).unwrap();
@@ -6853,6 +6859,7 @@ mod tests {
             guest_size: (640, 480),
             size: (640, 480),
             z_scale: 16_777_215.0,
+            eye_view: false,
             w_clip: None,
         };
         let u = rigid_vertex(&r.vertex, &view, &rows);

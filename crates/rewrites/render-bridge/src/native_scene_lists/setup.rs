@@ -1925,7 +1925,7 @@ mod setup_tests {
         let mut builder = SceneBuilder::default();
         builder.begin(SceneId::default());
         builder.open_view(ViewKey { player: 0, view: 0, kind: ViewKind::FirstPerson }, camera).unwrap();
-        append_viewmodels(&mem, camera, TEST_MOUNTED, &parts, &|_, _, _, _, _, _| None, &mut builder).unwrap();
+        append_viewmodels(&mem, camera, TEST_MOUNTED, &parts, None, &|_, _, _, _, _, _| None, &mut builder).unwrap();
         let (scene, view) = builder.open().unwrap();
         let instances = scene.instances_of(view);
         assert_eq!(instances.len(), 1);
@@ -1935,6 +1935,32 @@ mod setup_tests {
         assert_eq!((drawn[0].key.part, drawn[0].key.shader, drawn[0].layer), (1, shader, 3));
         assert!(!drawn[0].flags.contains(PartFlags::STRIP));
 
+        // A released hand keeps the mounted gun's exact retail rows despite its measured grip.
+        use scene_extract::layout::aux_depth as aux;
+        let mut equipped = mem.clone();
+        equipped.put_f32(aux::AUX_SCALE, 0.125).put_f32(aux::ONE, 1.)
+            .put_f32(aux::CLIP_NEAR, 0.1).put_f32(aux::CLIP_FAR, 1000.)
+            .put_f32(aux::SCALE_NUMERATOR, 1.).put_f32(aux::SCALE_DENOMINATOR, 1.);
+        let toggle = aux::read(&crate::native_world::Mem(&mut equipped)).unwrap();
+        equipped.put_u32(row + 4, CHILD_HANDLE).put_u32(row + 8, 1)
+            .put_u8(ROOT + 0x212, 3).put_u32(ROOT + 0x218 + 12, CHILD_HANDLE);
+        let mut measured = crate::native_objects::NativeSet::default();
+        measured.weapon_grips.insert(equipped.u32(CHILD).unwrap() as u16,
+            native_render::hand_pose::measured_grip(r"objects\weapons\rifle\shotgun\shotgun").unwrap());
+        let extract_rows = |set: Option<&crate::native_objects::NativeSet>| {
+            let mut builder = SceneBuilder::default();
+            builder.begin(SceneId::default());
+            builder.open_view(view.key, camera).unwrap();
+            builder.set_aux_depth(toggle).unwrap();
+            append_viewmodels(&equipped, camera, TEST_MOUNTED, &parts, set, &|_, _, _, _, _, _| None, &mut builder).unwrap();
+            let (s, v) = builder.open().unwrap();
+            assert_eq!(v.aux_depth, Some(toggle));
+            assert_eq!(s.instances_of(v)[0].key, frame_scene::InstanceKey(CHILD_HANDLE));
+            assert!(!s.rows.is_empty());
+            s.rows.iter().map(|r| r.map(f32::to_bits)).collect::<Vec<_>>()
+        };
+        assert_eq!(extract_rows(None), extract_rows(Some(&measured)));
+
         // Hit on the shield, the arms draw again with the row's first-person
         // impact shader (`+0x80`), in layer 15 at level 0 alone: an item of
         // the view's last layer pass, the base part still in layer 3.
@@ -1942,7 +1968,7 @@ mod setup_tests {
         let mut builder = SceneBuilder::default();
         builder.begin(SceneId::default());
         builder.open_view(ViewKey { player: 0, view: 0, kind: ViewKind::FirstPerson }, camera).unwrap();
-        append_viewmodels(&mem, camera, TEST_MOUNTED, &parts, &|_, _, _, _, _, _| None, &mut builder).unwrap();
+        append_viewmodels(&mem, camera, TEST_MOUNTED, &parts, None, &|_, _, _, _, _, _| None, &mut builder).unwrap();
         let (scene, view) = builder.open().unwrap();
         let drawn = scene.parts_of(&scene.instances_of(view)[0]);
         assert_eq!(drawn.len(), 1, "the overlay takes no layer-3 part");
@@ -1994,7 +2020,7 @@ mod setup_tests {
         let mut builder = SceneBuilder::default();
         builder.begin(SceneId::default());
         builder.open_view(ViewKey { player: 0, view: 0, kind: ViewKind::FirstPerson }, camera).unwrap();
-        append_viewmodels(&mem, camera, TEST_MOUNTED, &parts, &|_, _, _, _, _, _| None, &mut builder).unwrap();
+        append_viewmodels(&mem, camera, TEST_MOUNTED, &parts, None, &|_, _, _, _, _, _| None, &mut builder).unwrap();
         let (scene, view) = builder.open().unwrap();
         assert_eq!(scene.instances_of(view).len(), 1);
     }

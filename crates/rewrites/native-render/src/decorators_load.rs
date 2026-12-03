@@ -748,6 +748,7 @@ pub(crate) mod tests {
             guest_size: (8, 8),
             size: (8, 8),
             z_scale: 16_777_215.0,
+            eye_view: false,
             w_clip: None,
         };
         let (_, pixel) = uniforms(&p, &view, [0.0; 4]);
@@ -834,6 +835,7 @@ pub(crate) mod tests {
             guest_size: (8, 8),
             size: (8, 8),
             z_scale: 1.0,
+            eye_view: false,
             w_clip: None,
         };
         let (v, _) = uniforms(&p, &view, [1.0, 2.0, 0.0, 1.0]);

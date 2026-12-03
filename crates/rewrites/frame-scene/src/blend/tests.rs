@@ -360,7 +360,7 @@ fn the_first_persons_aux_rows_follow_the_blended_camera() {
     let mut b = scene(ViewKind::FirstPerson, looking(quarter, eye_b), ahead(quarter, eye_b), 2);
     for s in [&mut a, &mut b] {
         let rows = aux_rows(&s.views[0].camera);
-        s.views[0].aux_depth = Some(AuxDepth { scale: 0.15, rows, clip: [1.0, 2.0], rest_rows: rows, rest_clip: [3.0, 4.0] });
+        s.views[0].aux_depth = Some(AuxDepth { at_hand: false, scale: 0.15, rows, clip: [1.0, 2.0], rest_rows: rows, rest_clip: [3.0, 4.0] });
     }
     let out = blend(&a, &b, 0.5);
     let drawn = out.apply(&b);
@@ -381,6 +381,29 @@ fn the_first_persons_aux_rows_follow_the_blended_camera() {
     // A cut view draws `B`'s rows.
     b.views[0].cut = true;
     assert_eq!(blend(&a, &b, 0.5).apply(&b).views[0].aux_depth, b.views[0].aux_depth);
+}
+
+#[test]
+fn first_person_hand_rows_blend_in_world_and_snap_on_release() {
+    let a_node = node([1., 0., 0.], 0.);
+    let b_node = node([1., 0., 0.], 0.);
+    let mut a = with_layer_item(scene(ViewKind::FirstPerson, looking(0., [0.; 3]), a_node, 1));
+    let mut b = with_layer_item(scene(ViewKind::FirstPerson, looking(1.1, [0.; 3]), b_node, 2));
+    let placed = crate::AuxDepth { at_hand: true, rows: [[0.; 4]; 4], rest_rows: [[0.; 4]; 4],
+        scale: 0.125, clip: [0.1, 100.], rest_clip: [0.8, 100.] };
+    a.views[0].aux_depth = Some(placed);
+    b.views[0].aux_depth = Some(placed);
+    let held = blend(&a, &b, 0.5);
+    assert!(close(held.nodes[0].position, [1., 0., 0.]));
+    assert_eq!(held.rows, b.rows);
+    let rows = aux_rows(&b.views[0].camera);
+    b.views[0].aux_depth = Some(AuxDepth { at_hand: false, rows, rest_rows: rows, ..placed });
+    b.nodes[0] = node([0.3, 0.2, 0.1], 0.4);
+    for chunk in b.rows.chunks_exact_mut(3) { chunk.copy_from_slice(&rows_of(&b.nodes[0])); }
+    let released = blend(&a, &b, 0.5);
+    assert_eq!(released.nodes, b.nodes);
+    assert_eq!(released.rows, b.rows);
+    assert_eq!(released.apply(&b).views[0].aux_depth, b.views[0].aux_depth);
 }
 
 /// `s` with a layer-1 item of its object over the part's rows, as the

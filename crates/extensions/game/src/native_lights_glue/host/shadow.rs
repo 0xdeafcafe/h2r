@@ -635,6 +635,7 @@ mod tests {
             guest_size: (640, 480),
             size: (1280, 960),
             z_scale: 1.0,
+            eye_view: false,
             w_clip: Some(([0.0, 1.0], true)),
         };
         let v = caster_view(&request, (256, 128));

@@ -413,7 +413,12 @@ pub fn to_world(rig: f32, v: [f32; 3]) -> [f32; 3] {
 /// axes. What the first-person gun is moved to
 /// (`native_render::hand_pose`).
 pub fn gun_frame(rig: f32, grip_p: [f32; 3], aim_q: [f32; 4]) -> ([f32; 3], [f32; 3], [f32; 3]) {
-    let offset = scale(to_world(rig, grip_p), 1.0 / frame_types::world_scale::unit_m());
+    gun_frame_at_scale(rig, grip_p, aim_q, frame_types::world_scale::unit_m())
+}
+
+/// Converts a controller in LOCAL metres to the same world units as the eyes.
+pub fn gun_frame_at_scale(rig: f32, grip_p: [f32; 3], aim_q: [f32; 4], metres_per_unit: f32) -> ([f32; 3], [f32; 3], [f32; 3]) {
+    let offset = scale(to_world(rig, grip_p), 1.0 / metres_per_unit);
     let forward = to_world(rig, rotate(aim_q, [0.0, 0.0, -1.0]));
     let up = to_world(rig, rotate(aim_q, [0.0, 1.0, 0.0]));
     (offset, forward, up)

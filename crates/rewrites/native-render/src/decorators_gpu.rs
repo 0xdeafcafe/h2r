@@ -724,7 +724,7 @@ struct Out { @builtin(position) pos: vec4f, @location(0) c: vec4f }
         let mut constants = [[0.0; 4]; VIEW_CONSTANTS];
         let half = SIZE as f32 / 2.0;
         constants[..4].copy_from_slice(&[[half, 0.0, 0.0, half], [0.0, half, 0.0, half], [0.0, 0.0, 0.0, 0.5], [0.0, 0.0, 0.0, 1.0]]);
-        let view = ViewInputs { constants, guest_size: (SIZE, SIZE), size: (SIZE, SIZE), z_scale: 16_777_215.0, w_clip: None };
+        let view = ViewInputs { constants, guest_size: (SIZE, SIZE), size: (SIZE, SIZE), z_scale: 16_777_215.0, eye_view: false, w_clip: None };
         // The synthetic test owns the compile deadline. A live view
         // leaves its slots on D3D while the same pipeline is pending.
         let gpu = materials.get_mut(&material).unwrap();

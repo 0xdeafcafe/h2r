@@ -532,6 +532,7 @@ impl OceanSet {
             guest_size: t.guest_size,
             size: t.size,
             z_scale: t.z_scale,
+            eye_view: false,
             w_clip: draw.w_clip,
         };
         let inputs = OceanInputs { view, rows: draw.rows, structure: draw.structure, time: draw.time, target_sizes: sizes };
@@ -679,6 +680,7 @@ mod tests {
             guest_size: (640, 480),
             size: (640, 480),
             z_scale: 1.0,
+            eye_view: false,
             w_clip: None,
         };
         OceanInputs { view, rows: ROWS, structure: &STRUCTURE, time, target_sizes: [None; 4] }

@@ -1937,7 +1937,7 @@ pub(crate) mod tests {
     pub(crate) fn view() -> ViewInputs {
         let mut constants = [[0.0; 4]; crate::program::VIEW_CONSTANTS];
         constants[..4].copy_from_slice(&[[0.0, -2.0, 0.0, 16.0], [0.0, 0.0, -2.0, 16.0], [0.5, 0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0]]);
-        ViewInputs { constants, guest_size: (SIZE, SIZE), size: (SIZE, SIZE), z_scale: 16_777_215.0, w_clip: None }
+        ViewInputs { constants, guest_size: (SIZE, SIZE), size: (SIZE, SIZE), z_scale: 16_777_215.0, eye_view: false, w_clip: None }
     }
 
     pub(crate) fn fogs() -> HashMap<u16, (psh::fog::Fog, [f32; 4])> {

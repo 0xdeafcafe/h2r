@@ -112,6 +112,7 @@ pub struct Glue {
 }
 
 impl Host for Glue {
+
     fn retire_map(&self) {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let generation = render_bridge::native_map_work::generation();
@@ -463,7 +464,7 @@ mod aux_tests {
     use frame_scene::{AuxDepth, PartFlags, SceneBuilder, SceneId, ViewKey, ViewKind};
 
     fn aux() -> AuxDepth {
-        AuxDepth { scale: 0.5, rows: [[0.5; 4]; 4], clip: [0.5, 100.0], rest_rows: [[1.0; 4]; 4], rest_clip: [1.0, 100.0] }
+        AuxDepth { at_hand: false, scale: 0.5, rows: [[0.5; 4]; 4], clip: [0.5, 100.0], rest_rows: [[1.0; 4]; 4], rest_clip: [1.0, 100.0] }
     }
 
     fn view(with: bool) -> (std::sync::Arc<frame_scene::FrameScene>, usize) {

@@ -21,7 +21,7 @@ pub fn on(_: &hooks::Switches) -> bool {
 }
 
 /// What the host draws natively right now.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct NativeSet {
     /// The map the set is for (the per-map counts start again at another).
     pub map: String,
@@ -41,6 +41,9 @@ pub struct NativeSet {
     /// sections remap their nodes through ([`DisplayGeometry::Mounted`](crate::native_scene_lists::DisplayGeometry)),
     /// since one_frame never fills the guest's geometry cache.
     pub node_maps: HashMap<u32, Vec<Vec<u8>>>,
+    /// Retail VR measurements by weapon definition index and arm membership by model node.
+    pub weapon_grips: HashMap<u16, native_render::hand_pose::Grip>,
+    pub arm_sides: HashMap<u32, Vec<Option<native_render::hand_pose::Side>>>,
     /// The first-person item's section geometry from that same mount.
     pub section_parts: engine::render::light_gather::first_person_items::MountedParts,
 }

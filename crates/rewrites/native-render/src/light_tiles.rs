@@ -558,6 +558,7 @@ mod tests {
             guest_size: (64, 64),
             size: (128, 128),
             z_scale: 100.0,
+            eye_view: false,
             w_clip: None,
         };
         let v = TileVolume::from_bounds(&view, ([-1.0, -1.0, 10.0], [1.0, 1.0, 20.0])).unwrap();

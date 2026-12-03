@@ -31,11 +31,11 @@ static LAST_TURNED: AtomicU32 = AtomicU32::new(0);
 /// head's motion since their seal, clamped to [`MARGIN`]. The cameras the
 /// frame draws with, and the marks then follow. Returns how many turned;
 /// [`last_turned`] says the same of the last call.
-pub fn turned(cameras: &mut Cameras) -> u32 {
+pub fn turned(cameras: &mut Cameras, headset_pose: bool) -> u32 {
     let (live, sealed) = {
         let state = head_seal::lock();
         // The headset's eyes carry the head (`crate::immersive`): no turn.
-        (state.live.filter(|_| !crate::immersive::present()), state.sealed)
+        (state.live.filter(|_| !headset_pose), state.sealed)
     };
     let Some((player, live_yaw, live_pitch)) = live else {
         LAST_TURNED.store(0, Ordering::Relaxed);
@@ -113,8 +113,11 @@ mod tests {
         // `scene_step` leaves it; the present adds the head's motion.
         seal(0, 0, 0.2, -0.1);
         set_live(Some((0, 0.35, 0.0)));
+        let mut headset = table(0, camera());
+        assert_eq!(turned(&mut headset, true), 0);
+        assert_eq!(headset.drawn()[0], camera());
         let mut cameras = table(0, camera().turned(0.2, -0.1));
-        assert_eq!(turned(&mut cameras), 1);
+        assert_eq!(turned(&mut cameras, false), 1);
         let drawn = cameras.drawn();
         assert_eq!(drawn.len(), 1);
         let heading = drawn[0].forward[1].atan2(drawn[0].forward[0]);
@@ -133,7 +136,7 @@ mod tests {
         seal(1, 2, 0.0, 0.0);
         set_live(Some((0, MARGIN * 3.0, 0.0)));
         let mut cameras = table(0, camera());
-        assert_eq!(turned(&mut cameras), 1);
+        assert_eq!(turned(&mut cameras, false), 1);
         let drawn = cameras.drawn();
         let heading = drawn[0].forward[1].atan2(drawn[0].forward[0]);
         assert!(
@@ -142,7 +145,7 @@ mod tests {
         );
         // A view sealed by another player never turns.
         let mut other = table(1, camera());
-        assert_eq!(turned(&mut other), 0, "view 1 is player 2's");
+        assert_eq!(turned(&mut other, false), 0, "view 1 is player 2's");
         set_live(None);
         seal_reset();
     }
@@ -154,7 +157,7 @@ mod tests {
         set_live(None);
         seal(0, 0, 0.2, 0.0);
         let mut cameras = table(0, camera());
-        assert_eq!(turned(&mut cameras), 0);
+        assert_eq!(turned(&mut cameras, false), 0);
         assert_eq!(cameras.drawn()[0], camera(), "the scene's own camera");
         seal_reset();
     }

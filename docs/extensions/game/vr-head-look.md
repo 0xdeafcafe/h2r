@@ -810,82 +810,45 @@ entering and leaving, a steadier zoomed aim), `input::hand_snap::tests`
 
 ### The gun at the hand
 
-Render only (`native_render::hand_pose`; the guest's first-person pose, the
-sim and the shot are untouched). Each live hand-aim tick publishes the right
-hand (`hand_pose::set_gun_hand`: the grip's offset from the retail camera and
-the aim pose's forward and up axes in the world, `input::hand_aim::gun_frame` through the [limits](#limits-on-the-gun)).
-The first person's extract (`render_bridge` `viewmodels::extract`) moves every
-node and palette row of the arms' and weapon's records (record flag bit 11)
-by `X = W * R^-1`, before any layer item copies the rows, so layers 1 and 3
-keep their rows bit-equal:
-
-| Term | Meaning |
+| Input | Frame and units |
 |---|---|
-| `R` | the retail grip (`hand_pose::retail_grip`): the right weapon's root node as the guest posed it this frame, scale dropped. It is node 0 of a first-person model row (`0x004c1bd8`, stride `0xd0c`, nodes from `+0xc`) that moves with the gun (byte `+8` bit 0) and is not the unit's (the arms' row is); of two (dual wield), the one furthest to the camera's right (`viewmodels::right_weapon_root`). A held weapon's root is where it attaches to the hand, and its forward is the barrel. With no weapon row, the camera's axes at `GRIP_IN_CAMERA` (forward 0.13, left -0.05, up -0.06 world units) stand in |
-| `W` | the hand: the controller's grip position (the same placement the hand ray starts from, `camera + rig * grip_p / unit_m`, the frame the eyes are placed in) with the aim pose's orientation, roll included |
+| Right weapon | Slot 0 is the weapon object at the unit’s held inventory index (`Unit::held_weapon`). The first-person row with that owner and flag bit 0 supplies posed node 0. Crossing the two weapons preserves their identities. |
+| Retail grip | `hand_pose::measured_grip` resolves the full weapon tag path. Each of the 20 disc defaults supplies the idle fist in root-local world units. The physical muzzle is a separate point where a marker exists. The authored node scale applies to both points. Unknown definitions use an identity grip. With no weapon row, the camera frame at `GRIP_IN_CAMERA` supplies the grip. |
+| Controller | `input::hand_limits::gun_frame` applies the [head-relative limits](#limits-on-the-gun), then converts the grip position from LOCAL metres using rig yaw and world scale. The retail camera origin is added once. Aim orientation supplies forward and roll. |
+| Eyes | Each LOCAL eye already contains the head pose. `immersive::eyes_at_scale` maps each eye through the rig base once. The present uses the same latched headset sample to suppress the flat head-look turn. |
 
-```
-controller grip  ──>  weapon root          (position)
-controller aim   ──>  weapon root forward  (barrel)
-controller up    ──>  weapon root up       (roll)
-arms             ──>  keep their pose relative to the weapon
+```text
+posed weapon root R + local grip G  ->  rigid source frame S
+controller grip + aim orientation   ->  target frame W
+X = W * inverse(S)                  ->  posed nodes and draw rows
+physical muzzle                     ->  X * posed muzzle
 ```
 
-The weapon is locked to the controller each frame: the retail animation's
-motion of the weapon in the camera (sway, recoil kick, the ready and reload
-moves) does not move it off the hand, and the arms, rigid with it through
-the same `X`, keep their pose relative to it, so a reload's hand still
-reaches the gun.
+`native_render::hand_pose::place` pins the measured fist to the controller
+and aligns the barrel direction with aim. The physical bore keeps its
+offset from the fist. The guest supplies the locked animation each frame.
+The transform moves the skinned palette before layer 1 and layer 3 copy it.
 
-The moved rows draw under each eye's view. A first-person part toggles the
-auxiliary depth state (record bit 11), whose `c[0..3]` are the guest's
-view-projection: the retail camera's, which hand aim turns with the hand.
-Rows already placed at the hand, drawn under those, would turn by the hand's
-rotation a second time, inverted (aimed 30 degrees down, the gun swings up;
-aimed left, it shifts right).
-
-So the part takes the eye's own `c[0..3]` times the toggle's scale `k`, with
-the toggle's clip range `[k * near, far]` (`object_program_gpu::aux_at_eye`,
-used by `issued` and `light_gpu::model_part`). Scaling all four rows by `k`
-keeps the eye's screen position and shrinks only the W depth, so the gun
-still draws in front of the walls. The eye's rows carry the eye's lens, so
-the window's projection factor does not widen them.
-
-| Rows a toggled part draws with | When |
+| Part or state | Draw |
 |---|---|
-| the eye's `c[0..3]` x `k`, clip `[k * near, far]` | an eye walks (`immersive::walking_eye`) and the newest extract moved the gun (`hand_pose::at_hand`) |
-| the guest's `c[0..3]` x `k` (`aux_depth::read`), widened by the projection factor | otherwise: flat play, or no hand |
+| Two-handed weapon | Both arms keep their retail pose relative to the gun, including the support arm with left tracking lost. |
+| Arm override | `Hide` and `HideUntracked` collapse the selected arm nodes to one point. The left set is `l_*` (graph flag `0x20`). The Chief’s left region also contains right fingers. The private pose feeds the inverse bind, blends and section remaps. |
+| Dual wield | Both guns follow the right controller. The left gun keeps its own retail dual animation and the left reticle uses its own ray. |
+| Look-down body | Hidden during placement. Releasing the right hand restores the retail body and rows together. |
+| Muzzle flash | `particle_set::first_person_camera` moves births through the inverse of the extract’s transform. Tracers start at the simulated muzzle. |
+| Hand samples | The tick enables hand aim. The draw samples both hands together. A sample with an unusable right hand releases placement. |
 
-The hand is per draw, not per tick. The tick's published hand says hand aim
-holds one; each extract asks the provider the game registers
-(`hand_pose::set_provider`, `hand_aim_glue::draw_hand`) for the newest hand
-sample carried to now by its velocities (`input::hands::at`) through the rig
-heading, so the gun moves with every frame as the eyes do. With no answer the
-tick's hand is used.
-
-| Case | Behaviour |
+| Projection of a part with auxiliary depth | Rows |
 |---|---|
-| Look-down body | a record without bit 11 stays on the unit in flat play; while hand aim holds the rig (`immersive::rig_active`) it is not drawn (`viewmodels::record_drawn`), as the hand at arm's length sits inside the Chief's chest |
-| Muzzle flash | its births follow: `particle_set::first_person_camera` sees the pose through the inverse of the newest `X` |
-| Tracers | not at the hand: the projectile starts at the unit's muzzle, up to about 0.3 m from the hand for the first metres |
-| Dual wield | the left gun stays rigid in the right hand's frame; its reticle is [its own](#dual-wield) |
-| No hand posted | `X` is absent and the retail pose draws |
+| Placed part in an eye view | `object_program_gpu::aux_at_eye` uses the drawn eye’s four view-projection rows times the retail toggle scale. The homogeneous scale preserves screen position and the clip range keeps first-person depth. |
+| Flat or retail part | The draw uses the guest auxiliary projection, rebased to the drawn camera when the retail pose is blended. |
 
-Tests: `hand_pose::tests` (the weapon root lands on the grip with its barrel
-on the aim and its top on the controller's up, rigid; the retail weapon's
-motion does not move it off the hand; the stand-in with no root),
-`viewmodels::tests::the_grip_is_the_right_weapons_root_not_the_arms_or_body`,
-`hand_aim_glue::tests::a_known_controller_holds_the_guns_grip_and_aims_its_barrel`
-(a controller pose in LOCAL through `gun_hand_at` and `gun_transform`, read in
-the headset eye's space: the grip at the controller's metres from the eye, the
-barrel along its aim),
-`object_program_gpu::tests::the_gun_at_the_hand_moves_on_the_eyes_screen_with_the_hand`
-(hand poses ahead, 30 degrees down and 30 degrees left, the retail camera
-turned with the hand: under the eye's rows the barrel tip goes down, then
-left, on the eye's screen; under the guest's rows it goes up, then right).
+The auxiliary draw carries its sealed placement flag with the part. The
+eye walker supplies its eye flag with the view inputs. Lit objects and
+model lights read both flags from the draw.
 
-Retail's grip, barrel, arm and dual-wield facts per weapon, from the XBE and
-the disc's tags: [notes/2026-12-03-first-person-rig-facts.md](notes/2026-12-03-first-person-rig-facts.md).
+The contact measurements, marker directions, arm weights and dual-slot
+evidence come from the [retail XBE and disc tags](notes/2026-12-03-first-person-rig-facts.md).
 
 ### World scale
 

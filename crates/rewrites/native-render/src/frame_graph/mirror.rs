@@ -136,7 +136,7 @@ mod tests {
         let mut constants = [[0.0; 4]; crate::program::VIEW_CONSTANTS];
         constants[3] = [g, 0.0, 0.0, 0.0];
         constants[2] = constants[3];
-        ViewInputs { constants, guest_size: (640, 480), size: (1280, 960), z_scale: 100.0, w_clip: Some(([2.0, 90.0], false)) }
+        ViewInputs { constants, guest_size: (640, 480), size: (1280, 960), z_scale: 100.0, eye_view: false, w_clip: Some(([2.0, 90.0], false)) }
     }
 
     fn words(w_row: [f32; 4]) -> [u32; 48] {

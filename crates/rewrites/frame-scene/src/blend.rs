@@ -389,8 +389,18 @@ pub fn blend(a: &FrameScene, b: &FrameScene, alpha: f32) -> Blended {
             }
             None => out.counts.cameras_snapped += 1,
         }
-        blend_instances(a, b, va, vb, &out.cameras[vi].clone(), &mut out);
-        blend_layer_items(a, b, va, vb, &out.cameras[vi].clone(), &mut out);
+        // Auxiliary rows change coordinate space on hand acquisition and release.
+        // On that boundary the newer view supplies both its geometry and projection.
+        if vb.key.kind == ViewKind::FirstPerson
+            && va.aux_depth.is_some_and(|a| a.at_hand) != vb.aux_depth.is_some_and(|a| a.at_hand)
+        {
+            out.aux_depth[vi] = None;
+            out.counts.instances_snapped += vb.instances.len() as u32;
+            out.counts.parts_snapped += b.instances_of(vb).iter().map(|i| i.parts.len() as u32).sum::<u32>();
+        } else {
+            blend_instances(a, b, va, vb, &out.cameras[vi].clone(), &mut out);
+            blend_layer_items(a, b, va, vb, &out.cameras[vi].clone(), &mut out);
+        }
         blend_lights(a, b, va, vb, &mut out);
     }
     out
@@ -428,7 +438,7 @@ struct Space {
 }
 
 fn space(va: &View, vb: &View, blended: &Camera) -> Option<Space> {
-    (vb.key.kind == ViewKind::FirstPerson).then_some(())?;
+    (vb.key.kind == ViewKind::FirstPerson && !vb.aux_depth.is_some_and(|a| a.at_hand)).then_some(())?;
     Some(Space {
         a: camera_frame(&va.camera)?,
         b: camera_frame(&vb.camera)?,

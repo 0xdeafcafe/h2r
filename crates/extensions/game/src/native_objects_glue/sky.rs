@@ -272,6 +272,7 @@ mod tests {
             guest_size: (640, 480),
             size: (1280, 960),
             z_scale: 7.0,
+            eye_view: false,
             w_clip: None,
         };
         let words: [u32; 48] = std::array::from_fn(|i| (i as f32).to_bits());

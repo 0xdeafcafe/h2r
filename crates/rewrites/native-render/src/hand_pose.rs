@@ -1,24 +1,9 @@
-//! The first-person gun at the right hand (docs/extensions/game/vr-head-look.md,
-//! "The gun at the hand"). Render only: the guest's first-person pose, the
-//! sim and the shot are untouched.
-//!
-//! Hand aim publishes the hand each tick ([`set_gun_hand`]). The first
-//! person's extract moves every arm and weapon node and palette row of the
-//! scene rigidly by [`gun_transform`], `X = W * R^-1`:
-//!
-//! - `R` ([`retail_grip`]) is the retail weapon's root frame this draw, as
-//!   the guest posed it in the world: the right weapon's node 0 in the
-//!   first-person model list. The root is where a held weapon attaches to
-//!   the hand and its forward is the barrel;
-//! - `W` is the hand's frame: the hand's position (`camera + offset`, the
-//!   same placement hand aim casts its ray from) with the aim pose's
-//!   orientation, roll included.
-//!
-//! So the weapon's root lands on the controller's grip and its barrel
-//! points along the controller's aim, whatever the retail animation does
-//! to the weapon relative to the camera; the arms keep their pose relative
-//! to the weapon, so they follow it. The muzzle flash's births follow with
-//! [`gun_inverse`] (`particle_set::first_person_camera`).
+//! The retail first-person rig placed at the controller grip, with the physical muzzle offset preserved.
+
+mod defaults;
+mod placement;
+pub use defaults::measured_grip;
+pub use placement::{place, Anchors, ArmPolicy, Grip, Kind, Placement, Side};
 
 use std::sync::Mutex;
 
@@ -41,7 +26,13 @@ pub struct GunHand {
 
 /// Builds the hand's frame for the draw being extracted (see
 /// [`set_provider`]).
-pub type Provider = fn() -> Option<GunHand>;
+pub type Provider = fn() -> Option<DrawHands>;
+
+/// One extrapolated sample for both hands. An untracked right hand releases placement.
+pub struct DrawHands {
+    pub right: Option<GunHand>,
+    pub left_tracked: bool,
+}
 
 struct State {
     hand: Option<GunHand>,
@@ -70,7 +61,7 @@ pub struct LastGun {
     pub x: NodeMatrix,
     /// The retail grip `R` in the camera frame (forward, left, up).
     pub grip_in_camera: [f32; 3],
-    /// `R` was the weapon's root; `false`: [`GRIP_IN_CAMERA`].
+    /// The frame came from the weapon root and its measured grip; `false`: [`GRIP_IN_CAMERA`].
     pub from_weapon: bool,
     pub retail_grip_world: [f32; 3],
     pub placed_grip_world: [f32; 3],
@@ -179,35 +170,35 @@ pub fn hand_frame(camera: &Camera, hand: &GunHand) -> Option<NodeMatrix> {
 /// retail first person to its place at the hand. `None` for a camera or
 /// hand that is not a frame.
 pub fn gun_transform(camera: &Camera, hand: &GunHand, weapon_root: Option<&NodeMatrix>) -> Option<NodeMatrix> {
-    let r = retail_grip(camera, weapon_root)?;
-    Some(hand_frame(camera, hand)?.compose(&inverse(&r)))
+    place(camera, Anchors::root(weapon_root), Some(hand), false, &Grip::default()).map(|p| p.x)
 }
 
-/// [`gun_transform`] for the published hand, remembered as the transform
-/// the newest extract used ([`gun_inverse`]). `None` with no hand.
-pub fn current(camera: &Camera, weapon_root: Option<&NodeMatrix>) -> Option<NodeMatrix> {
+/// Resolve the latched hand once and publish the exact placement used by
+/// this extract for muzzle effects and the rig probe.
+pub fn current_grip(camera: &Camera, weapon_root: Option<&NodeMatrix>, grip: &Grip) -> Option<Placement> {
     let (published, provider) = {
         let s = lock();
         (s.hand, s.provider)
     };
     // The provider runs outside the lock: it reads other state.
-    let hand = published.map(|h| provider.and_then(|p| p()).filter(finite).unwrap_or(h));
+    let sample = published.and_then(|_| provider.and_then(|p| p()));
+    let (hand, left_tracked) = match sample {
+        Some(sample) => (sample.right.filter(finite), sample.left_tracked),
+        None => (published, false),
+    };
     let mut s = lock();
     s.applied = hand;
-    let x = hand.and_then(|h| gun_transform(camera, &h, weapon_root));
-    s.last = x;
-    s.camera = x.map(|_| *camera);
+    let placed = place(camera, Anchors::root(weapon_root), hand.as_ref(), left_tracked, grip);
+    s.last = placed.map(|p| p.x);
+    s.camera = placed.map(|_| *camera);
     let from_weapon = weapon_root.is_some_and(|r| r.is_finite());
-    s.grip = x.and_then(|_| retail_grip(camera, weapon_root)).map(|r| (r, from_weapon));
-    x
+    s.grip = placed.map(|p| (p.retail_grip, from_weapon));
+    placed
 }
 
-/// Whether the newest first-person extract moved the gun to the hand:
-/// its rows are in the world at the hand, not in the retail camera's
-/// frame, so they draw under the eye's view
-/// (`object_program_gpu::aux_at_eye`).
-pub fn at_hand() -> bool {
-    lock().last.is_some()
+#[cfg(test)]
+fn current(camera: &Camera, weapon_root: Option<&NodeMatrix>) -> Option<NodeMatrix> {
+    current_grip(camera, weapon_root, &Grip::default()).map(|p| p.x)
 }
 
 /// The inverse of the transform the newest extract applied: what moves a
@@ -344,11 +335,14 @@ mod tests {
         let tick = GunHand { offset: [0.0, 0.1, -0.1], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] };
         set_gun_hand(Some(tick));
         let at_tick = current(&cam, None).unwrap();
-        set_provider(Some(|| Some(GunHand { offset: [0.0, 0.3, -0.1], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] })));
+        set_provider(Some(|| Some(DrawHands { right: Some(GunHand { offset: [0.0, 0.3, -0.1], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] }), left_tracked: true })));
         let at_draw = current(&cam, None).unwrap();
         assert!(near(at_draw.point(grip(&cam)), [0.0, 0.3, 0.9]), "{:?}", at_draw.point(grip(&cam)));
         assert!(!near(at_draw.point([0.0; 3]), at_tick.point([0.0; 3])), "the draw's hand, not the tick's");
         assert_eq!(last_gun().unwrap().hand.offset, [0.0, 0.3, -0.1]);
+        set_provider(Some(|| Some(DrawHands { right: None, left_tracked: true })));
+        assert!(current(&cam, None).is_none());
+        assert!(last_gun().is_none());
         set_provider(Some(|| None));
         assert!(near(current(&cam, None).unwrap().point([0.0; 3]), at_tick.point([0.0; 3])), "no answer keeps the tick's hand");
         set_gun_hand(None);
@@ -364,6 +358,123 @@ mod tests {
         let (s, k) = 10f32.to_radians().sin_cos();
         let local = frame([k, s, 0.05], [0.0, 0.2, 1.0], [0.21, -0.07, -0.09]).unwrap();
         NodeMatrix { scale: 1.3, ..c.compose(&local) }
+    }
+
+    #[test]
+    fn measured_contact_and_physical_bore_survive_twenty_posed_frames() {
+        let shotgun = measured_grip(r"objects\weapons\rifle\shotgun\shotgun").unwrap();
+        assert_eq!(shotgun.point, [-33., -4., -11.].map(|v| v / 304.8));
+        assert_eq!(shotgun.tip, Some([52., 0., -1.].map(|v| v / 304.8)));
+        let mut seed = 0x8103_000eu32;
+        let mut random = || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 8) as f32 / 8388608. - 1.
+        };
+        for i in 0..20 {
+            let cam = camera([random(), random(), random()], [1., random(), random()]);
+            let root = NodeMatrix { scale: 1. + random() / 2., ..posed_root(&cam) };
+            let hand = GunHand { offset: [random(), random(), random()], forward: [1., random(), random()], up: [0., random(), 1.] };
+            let grip = Grip { axis: if i == 0 { [0., 0., 1.] } else { [1., random(), random()] }, roll_deg: random() * 180., ..shotgun };
+            let placed = place(&cam, Anchors::root(Some(&root)), Some(&hand), false, &grip).unwrap();
+            let at = std::array::from_fn(|j| cam.position[j] + hand.offset[j]);
+            assert!(near(placed.x.point(root.point(grip.point)), at));
+            let barrel = norm(placed.x.vector(root.vector(grip.axis))).unwrap();
+            assert!(near(barrel, norm(hand.forward).unwrap()));
+            let length = |v: [f32; 3]| v.iter().map(|x| x * x).sum::<f32>().sqrt();
+            let tip = placed.muzzle.unwrap();
+            let delta = std::array::from_fn(|j| tip[j] - at[j]);
+            let local = std::array::from_fn(|j| grip.tip.unwrap()[j] - grip.point[j]);
+            assert!((length(delta) - root.scale * length(local)).abs() < 1e-5);
+            // The unmeasured identity record follows the original expression down to the bits.
+            let expected = hand_frame(&cam, &hand).unwrap().compose(&inverse(&retail_grip(&cam, Some(&root)).unwrap()));
+            let identity = place(&cam, Anchors::root(Some(&root)), Some(&hand), false, &Grip::default()).unwrap();
+            let mut rows = [[0.4, -0.5, 1.2, 0.1]; 3];
+            let mut original = rows;
+            apply_rows(&expected, &mut original);
+            identity.move_rows(Kind::Arms, &mut rows, &[], &[]);
+            assert_eq!(rows.map(|r| r.map(f32::to_bits)), original.map(|r| r.map(f32::to_bits)));
+        }
+    }
+
+    #[test]
+    fn contact_and_muzzle_can_belong_to_different_posed_nodes() {
+        let cam = camera([0.; 3], [1., 0., 0.]);
+        let contact = NodeMatrix { scale: 1.5, ..posed_root(&cam) };
+        let barrel = frame([0., 0., 1.], [1., 0., 0.], [0.2, 0.1, -0.3]).unwrap();
+        let hand = GunHand { offset: [0.15, 0., -0.1], forward: cam.forward, up: cam.up };
+        let grip = Grip { point: [0.04, 0., 0.], tip: Some([0.3, 0.01, 0.02]), roll_deg: 90., ..Grip::default() };
+        let p = place(&cam, Anchors { contact: Some(&contact), barrel: Some(&barrel) }, Some(&hand), false, &grip).unwrap();
+        assert!(near(p.x.point(contact.point(grip.point)), hand.offset));
+        assert!(near(p.x.vector(barrel.forward), hand.forward));
+        assert!(near(p.x.vector(barrel.left), [0., 0., -1.]));
+        assert!(near(p.muzzle.unwrap(), p.x.point(barrel.point(grip.tip.unwrap()))));
+    }
+
+    #[test]
+    fn down_thirty_keeps_the_shotgun_at_arms_length() {
+        let cam = camera([0.; 3], [1., 0., 0.]);
+        let grip = measured_grip(r"objects\weapons\rifle\shotgun\shotgun").unwrap();
+        let angle = -30f32.to_radians();
+        let hand = GunHand { offset: [0.18, -0.02, -0.06], forward: [angle.cos(), 0., angle.sin()], up: [-angle.sin(), 0., angle.cos()] };
+        let root = posed_root(&cam);
+        let placement = place(&cam, Anchors::root(Some(&root)), Some(&hand), false, &grip).unwrap();
+        let expected = frame(hand.forward, hand.up, hand.offset).unwrap();
+        let delta = std::array::from_fn(|i| (grip.tip.unwrap()[i] - grip.point[i]) * root.scale);
+        assert!(near(placement.muzzle.unwrap(), expected.point(delta)));
+        assert!(near(placement.grip, hand.offset));
+        assert!(placement.muzzle.unwrap()[0] > hand.offset[0]);
+        // A 10 cm gauge across the fist stays the same angular width under downward aim.
+        // The independent pinhole prediction uses controller depth and the drawn eye's lens.
+        let half_width = 0.05 / 3.048;
+        for side in [-1., 1.] {
+            let eye = Camera { position: [0., side * 0.032 / 3.048, 0.],
+                projection_xy: Some([1.2, 1.4, side * 0.08, -0.02]), ..cam };
+            let vp = eye.view_projection();
+            let screen_x = |sign: f32| {
+                let mut local = grip.point;
+                local[1] += sign * half_width / root.scale;
+                let [x, y, z] = placement.x.point(root.point(local));
+                let clip = |r: usize| vp[0][r]*x + vp[1][r]*y + vp[2][r]*z + vp[3][r];
+                clip(0) / clip(3)
+            };
+            let width = (screen_x(1.) - screen_x(-1.)).abs();
+            let expected_width = 2. * half_width * eye.projection()[0][0].abs() / hand.offset[0];
+            assert!((width - expected_width).abs() < 1e-5);
+        }
+    }
+
+    #[test]
+    fn untracked_left_arm_policy_uses_model_nodes_even_in_a_shared_section() {
+        let cam = camera([0.; 3], [1., 0., 0.]);
+        let hand = GunHand { offset: [0.1, -0.1, 0.1], forward: cam.forward, up: cam.up };
+        let source = NodeMatrix::IDENTITY;
+        let sides = ["base", "l_hand", "r_finger_low", "l_forearm"].map(Side::from_node_name);
+        let section = [2, 3, 1];
+        for (policy, tracked, hide) in [(ArmPolicy::Rigid, false, false), (ArmPolicy::HideUntracked, false, true),
+            (ArmPolicy::HideUntracked, true, false), (ArmPolicy::Hide, true, true)] {
+            let grip = Grip { left_arm: policy, ..Grip::default() };
+            let p = place(&cam, Anchors::root(Some(&source)), Some(&hand), tracked, &grip).unwrap();
+            assert!(!Kind::Body.drawn(Some(&p)));
+            let mut nodes = [source; 4];
+            p.move_nodes(Kind::Arms, &mut nodes, &sides);
+            let one = [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.]];
+            let mut rows = one.repeat(3);
+            p.move_rows(Kind::Arms, &mut rows, &sides, &section);
+            assert_eq!(nodes[2], p.x.compose(&source));
+            assert_ne!(rows[0][0], 0.);
+            for (slot, &node) in section.iter().enumerate().skip(1) {
+                if hide {
+                    assert_eq!(nodes[node as usize].scale, 0.);
+                    for axis in 0..3 {
+                        assert_eq!(rows[3 * slot + axis], [0., 0., 0., p.grip[axis]]);
+                    }
+                } else {
+                    assert_eq!(nodes[node as usize], p.x.compose(&source));
+                    assert_eq!(rows[3 * slot], rows[0]);
+                }
+            }
+            assert!(Kind::Body.drawn(place(&cam, Anchors::root(Some(&source)), None, tracked, &grip).as_ref()));
+        }
     }
 
     #[test]

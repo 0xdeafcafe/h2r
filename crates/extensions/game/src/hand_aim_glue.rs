@@ -210,11 +210,16 @@ pub fn gun_hand_at(
 /// (`native_render::hand_pose::set_provider`): the gun moves with every
 /// frame, not once a tick.
 #[cfg(feature = "gpu")]
-fn draw_hand() -> Option<native_render::hand_pose::GunHand> {
+fn draw_hand() -> Option<native_render::hand_pose::DrawHands> {
+    use native_render::hand_pose::{DrawHands, GunHand};
     let rig = native_render::immersive::rig()?;
     let head = native_render::immersive::latch().map(|p| p.head);
-    let (offset, forward, up) = gun_hand_at(rig, head, input::hands::at(Instant::now()))?;
-    Some(native_render::hand_pose::GunHand { offset, forward, up })
+    let hands = input::hands::at(Instant::now());
+    let both = OK_ORIENTATION | OK_POSITION;
+    Some(DrawHands {
+        right: gun_hand_at(rig, head, hands).map(|(offset, forward, up)| GunHand { offset, forward, up }),
+        left_tracked: hands.is_some_and(|h| h[0].ok & both == both),
+    })
 }
 
 #[cfg(feature = "gpu")]

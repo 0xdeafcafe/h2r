@@ -69,7 +69,7 @@ pub fn summary_hash(scene: &FrameScene) -> u64 {
         h.word(v.remainder);
         match &v.aux_depth {
             Some(a) => {
-                h.word(1);
+                h.word(if a.at_hand { 2 } else { 1 });
                 h.float(a.scale);
                 for r in a.rows.iter().chain(&a.rest_rows) {
                     h.floats(r);

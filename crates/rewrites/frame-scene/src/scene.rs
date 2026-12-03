@@ -114,6 +114,8 @@ pub struct WorldState {
 /// the rows whole and the clip's near end.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct AuxDepth {
+    /// This view's auxiliary parts have world-space hand placement baked into their rows.
+    pub at_hand: bool,
     pub scale: f32,
     pub rows: [Row; 4],
     pub clip: [f32; 2],

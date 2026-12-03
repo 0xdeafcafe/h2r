@@ -568,7 +568,7 @@ pub(crate) fn frame_draw(mem: &mut dyn GuestMemory, key: frame_scene::ViewKey, c
         let passes = |model, layer, level, section, part, shader| host.layer_pass_count(model, layer, level, section, part, shader);
         // The owner and its weapon are the sim's objects (`crate::sim_view`).
         let appended = crate::sim_view::with_sim_owned(&*mem, |m| {
-            crate::native_scene_lists::append_viewmodels(m, camera, mounted, parts, &passes, builder)
+            crate::native_scene_lists::append_viewmodels(m, camera, mounted, parts, set.as_deref(), &passes, builder)
         });
         if let Err(why) = appended {
             let Some(model) = missing.get() else {

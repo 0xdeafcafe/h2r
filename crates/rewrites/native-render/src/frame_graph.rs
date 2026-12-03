@@ -147,6 +147,7 @@ pub struct CapturedFrame {
 /// the scene before for a display frame; and the view's fog block words,
 /// which its `c[12..17]` are made from with the camera drawn.
 pub struct Cameras {
+    eye_view: bool,
     views: Vec<(u8, RenderCamera)>,
     /// The same views' cameras as the scene was sealed with: what the
     /// tick's placements (a first-person weapon's effects) were made from.
@@ -201,7 +202,7 @@ impl Cameras {
                 b.views.iter().zip(&bl.aux_depth).filter_map(|(v, drawn)| Some((v.aux_depth?, (*drawn)?))).collect()
             })
             .unwrap_or_default();
-        Self { views, sealed, fog, aux, counts }
+        Self { views, sealed, fog, aux, counts, eye_view: false }
     }
 
     /// The views' auxiliary rows, sealed then drawn ([`Self::aux`]).
@@ -885,6 +886,7 @@ fn view_inputs(cameras: &Cameras, slot: SlotAt, size: (u32, u32)) -> ViewInputs 
     match camera {
         Some(camera) => {
             let mut inputs = crate::model_view::view_inputs(&camera, [GUEST.0, GUEST.1], [size.0, size.1]);
+            inputs.eye_view = cameras.eye_view;
             crate::program::set_game_view_block(&mut inputs.constants, &camera);
             let fog = cameras.fog_registers(slot.view);
             let first = frame_scene::view_fog::FIRST;
@@ -896,6 +898,7 @@ fn view_inputs(cameras: &Cameras, slot: SlotAt, size: (u32, u32)) -> ViewInputs 
             guest_size: GUEST,
             size,
             z_scale: D24_SCALE,
+            eye_view: false,
             w_clip: None,
         },
     }
@@ -1031,6 +1034,7 @@ pub(crate) fn walk_eyes(
     for (n, (eye, targets)) in pair.into_iter().zip(eyes.iter_mut()).enumerate() {
         crate::immersive::set_eye(immersive.map(|_| n));
         let table_of = |camera: RenderCamera| Cameras {
+            eye_view: true,
             views: vec![(view, camera)],
             sealed: match &sealed_pair {
                 Some(pair) => cameras.sealed.iter().map(|&(v, c)| (v, if v == view { pair[n] } else { c })).collect(),
@@ -1295,6 +1299,7 @@ mod tests {
     fn a_view_without_fog_keeps_the_last_views_fog_registers() {
         let fog = frame_scene::ViewFog { near: [0.0, 100.0], far: [50.0, 500.0], ..Default::default() };
         let cameras = Cameras {
+            eye_view: false,
             views: vec![(0, camera()), (1, camera()), (2, camera())],
             sealed: vec![],
             fog: vec![(1, fog)],
