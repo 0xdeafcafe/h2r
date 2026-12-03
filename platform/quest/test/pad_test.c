@@ -196,6 +196,10 @@ static void json_shape(void) {
 
 
 static void eyes_feedback(void) {
+    const struct eyes_ack standalone = {.ticket = 42, .seq = 9, .valid = true};
+    char receipt[64];
+    CHECK(pose_json_ack(NULL, &standalone, receipt, sizeof receipt) > 0);
+    CHECK(strcmp(receipt, "{\"eyes_ack\":{\"ticket\":42,\"seq\":9}}") == 0);
     uint64_t ticket = 0, size = 0, seq = 0;
     bool has_seq = false;
     CHECK(eyes_ticket_header("X-H2-Eyes-Ticket: 18446744073709551615", &ticket));

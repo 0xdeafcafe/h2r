@@ -404,6 +404,7 @@ static void *pose_loop(void *unused) {
     int fd = -1;
     float dyaw = 0, dpitch = 0;
     bool have = false, recenter = false;
+    struct eyes_ack sent_ack = {0};
 
     while (g_running) {
         struct motion m;
@@ -433,13 +434,15 @@ static void *pose_loop(void *unused) {
         imm_got = pose_slot_take(&g_slot, &imm);
         ack = g_eyes_ack;
         pthread_mutex_unlock(&g_queue_lock);
-        if (imm_got) {
+        bool new_ack = ack.valid && ack.seq &&
+                       (ack.ticket != sent_ack.ticket || ack.seq != sent_ack.seq);
+        if (imm_got || new_ack) {
             bool sent = false;
             if (fd < 0)
                 fd = connect_server();
             if (fd >= 0) {
                 char body[2048];
-                int n = pose_json_ack(&imm, &ack, body, sizeof(body));
+                int n = pose_json_ack(imm_got ? &imm : NULL, &ack, body, sizeof(body));
                 // Head and body in one send: two small ones leave the
                 // second waiting on the first's ACK where Nagle is on.
                 char request[2304];
@@ -491,13 +494,15 @@ static void *pose_loop(void *unused) {
                     g_rumble[0] = rumble[0];
                     g_rumble[1] = rumble[1];
                     pthread_mutex_unlock(&g_queue_lock);
+                    if (left == 0 && (status == 204 || status == 200))
+                        sent_ack = ack;
                     sent = status != 0; // no answer: its presses ride the next
                 } else {
                     close(fd);
                     fd = -1;
                 }
             }
-            if (!sent) { // its presses ride the next sample
+            if (imm_got && !sent) { // its presses ride the next sample
                 pthread_mutex_lock(&g_queue_lock);
                 pose_slot_failed(&g_slot, &imm);
                 pthread_mutex_unlock(&g_queue_lock);

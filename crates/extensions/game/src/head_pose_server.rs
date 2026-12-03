@@ -32,26 +32,29 @@
 //! POSTs its pose every animation frame on one connection.
 
 use std::io::{BufRead, BufReader, Read, Write};
+mod eye_feedback;
+
 use std::net::{TcpListener, TcpStream};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use eye_feedback::{Ack, Window};
 use serde::Deserialize;
 
 /// The page at `GET /`, served verbatim.
 const PAGE: &str = include_str!("head_pose_page.html");
 
-/// The `/eyes` response head: H.264, chunked, never cached, the
+/// The shared `/eyes` response headers: chunked, never cached, the
 /// connection closed at the end.
-const EYES_HEAD: &str = "HTTP/1.1 200 OK\r\n\
-                         content-type: video/h264\r\n\
+const EYES_HEADERS: &str = "HTTP/1.1 200 OK\r\n\
                          transfer-encoding: chunked\r\n\
                          cache-control: no-store\r\n\
-                         connection: close\r\n\r\n";
+                         connection: close\r\n";
 
 /// How long `/eyes` waits on the ring before handing back an empty
 /// read: a quiet stream holds the connection open, it does not spin.
-const EYES_WAIT: Duration = Duration::from_secs(5);
+const EYES_WAIT: Duration = Duration::from_millis(25);
+const EYES_WRITE_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// A head pose in the headset's LOCAL space: metres, quaternion
 /// `[x, y, z, w]` (OpenXR's order).
@@ -113,6 +116,8 @@ struct ImmersiveBody {
     mode: String,
     #[serde(flatten)]
     pose: ImmersivePose,
+    #[serde(default)]
+    eyes_ack: Option<Ack>,
 }
 
 impl ImmersivePose {
@@ -145,13 +150,17 @@ impl ImmersivePose {
 /// tracking reports zero quaternions) is taken as untracked, `ok` 0 at
 /// the identity: the head and pad still land.
 pub fn parse_immersive(body: &[u8]) -> Option<ImmersivePose> {
+    parse_immersive_body(body).map(|body| body.pose)
+}
+
+fn parse_immersive_body(body: &[u8]) -> Option<ImmersiveBody> {
     let mut parsed = serde_json::from_slice::<ImmersiveBody>(body).ok()?;
     if let Some(hands) = parsed.pose.hands.as_mut() {
         for h in hands.iter_mut().filter(|h| !h.valid()) {
             *h = input::hands::Hand::untracked();
         }
     }
-    (parsed.mode == "immersive" && parsed.pose.valid()).then_some(parsed.pose)
+    (parsed.mode == "immersive" && parsed.pose.valid()).then_some(parsed)
 }
 
 struct PoseState {
@@ -559,6 +568,8 @@ pub struct PoseParams {
     pub recenter: bool,
     #[serde(default)]
     pub stop: bool,
+    #[serde(default)]
+    eyes_ack: Option<Ack>,
 }
 
 /// What a pose POST means; [`PoseParams::action`].
@@ -723,16 +734,13 @@ fn serve(mut stream: TcpStream) {
         // client stays: it answers outside the request loop, which
         // ends with the connection (`connection: close`).
         // `/eyes?profile=immersive` asks for the headset's encode (full
-        // frame, hardware H.264, a render record SEI per access unit);
+        // frame, hardware HEVC, a render record SEI per access unit);
         // bare `/eyes` is the page's preview stream.
         let (route, query) = request.path.split_once('?').unwrap_or((&request.path, ""));
         if request.method == "GET" && route == "/eyes" {
-            crate::head_eyes::set_profile(if query.split('&').any(|q| q == "profile=immersive") {
-                crate::head_eyes::Profile::Immersive
-            } else {
-                crate::head_eyes::Profile::Preview
-            });
-            serve_eyes(&mut stream);
+            let immersive = query.split('&').any(|q| q == "profile=immersive");
+            let feedback = immersive && query.split('&').any(|q| q == "feedback=1");
+            serve_eyes(&mut stream, immersive, feedback);
             return;
         }
         if request.method == "GET" && route == "/audio" {
@@ -753,10 +761,13 @@ fn serve(mut stream: TcpStream) {
                 PAGE.as_bytes().to_vec(),
             ),
             ("POST", "/pose") if is_immersive(&request.body) => {
-                match parse_immersive(&request.body) {
-                    Some(pose) => {
+                match parse_immersive_body(&request.body) {
+                    Some(body) => {
                         poster.posted();
-                        apply_immersive(pose);
+                        if let Some(ack) = body.eyes_ack {
+                            acknowledge_eyes(ack);
+                        }
+                        apply_immersive(body.pose);
                         ("HTTP/1.1 204 No Content", "text/plain", Vec::new())
                     }
                     None => (
@@ -767,15 +778,17 @@ fn serve(mut stream: TcpStream) {
                 }
             }
             ("POST", "/pose") => {
-                let action = serde_json::from_slice::<PoseParams>(&request.body)
-                    .ok()
-                    .and_then(|params| params.action());
-                match action {
-                    Some(action) => {
-                        apply(action);
+                match serde_json::from_slice::<PoseParams>(&request.body) {
+                    Ok(params) if params.action().is_some() || params.eyes_ack.is_some() => {
+                        if let Some(action) = params.action() {
+                            apply(action);
+                        }
+                        if let Some(ack) = params.eyes_ack {
+                            acknowledge_eyes(ack);
+                        }
                         ("HTTP/1.1 204 No Content", "text/plain", Vec::new())
                     }
-                    None => (
+                    _ => (
                         "HTTP/1.1 400 Bad Request",
                         "text/plain",
                         b"{yaw, pitch} | {dyaw, dpitch} | {recenter: true} | {stop: true}"
@@ -821,8 +834,34 @@ fn serve(mut stream: TcpStream) {
 /// 501 and the connection closes.
 /// The newest `/eyes` client's ticket; see [`serve_eyes`].
 static EYES_TICKET: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static EYES_READER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static EYES_ACK: std::sync::Mutex<Option<Ack>> = std::sync::Mutex::new(None);
+static EYES_ACKED: std::sync::Condvar = std::sync::Condvar::new();
 
-fn serve_eyes(stream: &mut TcpStream) {
+fn acknowledge_eyes(ack: Ack) {
+    let mut latest = EYES_ACK.lock().unwrap_or_else(|e| e.into_inner());
+    if ack.ticket == EYES_TICKET.load(std::sync::atomic::Ordering::SeqCst)
+        && latest.is_none_or(|old| old.ticket != ack.ticket || old.seq < ack.seq)
+    {
+        *latest = Some(ack);
+        EYES_ACKED.notify_one();
+    }
+}
+
+fn eyes_end(ticket: u64, opened_in: u64) -> Option<&'static str> {
+    if generation() != opened_in {
+        Some("the headset service closed")
+    } else if EYES_TICKET.load(std::sync::atomic::Ordering::SeqCst) != ticket {
+        Some("a newer client took the stream")
+    } else if !crate::head_eyes::available() {
+        Some("the encoder gave up")
+    } else {
+        None
+    }
+}
+
+fn serve_eyes(stream: &mut TcpStream, immersive: bool, feedback: bool) {
+    use crate::head_eyes::{self, Profile};
     if !crate::head_eyes::available() {
         let body =
             b"this build has no eye encoder; the stream is macOS VideoToolbox only";
@@ -841,62 +880,145 @@ fn serve_eyes(stream: &mut TcpStream) {
     // stealing frames from the live one.
     let ticket = EYES_TICKET.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
     let opened_in = generation();
-    crate::head_eyes::attach();
-    let mut live = stream
-        .write_all(EYES_HEAD.as_bytes())
-        .and_then(|()| stream.flush())
-        .is_ok();
-    // The pinned key access unit first, so a client joining between key
-    // frames decodes from its first chunk instead of waiting the
-    // interval out.
-    if live && let Some(key) = crate::head_eyes::last_key() {
-        live = stream
-            .write_all(&chunk(&key.bytes))
-            .and_then(|()| stream.flush())
-            .is_ok();
+    let _reader = EYES_READER.lock().unwrap_or_else(|e| e.into_inner());
+    if eyes_end(ticket, opened_in).is_some() {
+        return;
     }
-    // Why the stream ended, for the log: the client's socket failing is
-    // the common one.
-    let mut ended = "the client's socket failed";
-    while live {
-        for entry in crate::head_eyes::drain(EYES_WAIT) {
-            live = stream
-                .write_all(&chunk(&entry.bytes))
-                .and_then(|()| stream.flush())
-                .is_ok();
-            if !live {
-                break;
-            }
-            crate::head_eyes::sent(&entry);
-        }
-        // The encoder gave up: end the stream rather than leave the
-        // page waiting on a tail that never comes.
-        let encoder_ok = crate::head_eyes::available();
-        let newest = EYES_TICKET.load(std::sync::atomic::Ordering::SeqCst) == ticket;
-        let open = generation() == opened_in;
-        if live && !(encoder_ok && newest && open) {
-            ended = if !open {
-                "the headset service closed"
-            } else if encoder_ok {
-                "a newer client took the stream"
-            } else {
-                "the encoder gave up"
-            };
-        }
-        live = live && encoder_ok && newest && open;
+    let _ = stream.set_write_timeout(Some(EYES_WRITE_TIMEOUT));
+    head_eyes::set_profile(if immersive { Profile::Immersive } else { Profile::Preview });
+    if immersive && !feedback {
+        head_eyes::restore_immersive_rate();
     }
+    let ticket_header = if feedback {
+        format!("x-h2-eyes-ticket: {ticket}\r\n")
+    } else {
+        String::new()
+    };
+    let codec = if immersive { "hevc" } else { "h264" };
+    let headers = format!("{EYES_HEADERS}content-type: video/{codec}\r\n{ticket_header}\r\n");
+    if stream.write_all(headers.as_bytes()).is_err() {
+        return;
+    }
+    head_eyes::attach();
+    let ended = if feedback {
+        send_feedback_eyes(stream, ticket, opened_in)
+    } else {
+        send_legacy_eyes(stream, ticket, opened_in)
+    };
     eprintln!("head pose: /eyes ended: {ended}");
     let _ = stream.write_all(chunk_end());
     let _ = stream.flush();
-    crate::head_eyes::detach();
+    head_eyes::detach();
+}
+
+fn send_legacy_eyes(stream: &mut TcpStream, ticket: u64, opened_in: u64) -> &'static str {
+    use crate::head_eyes;
+    // The pinned key access unit first, so a client joining between key
+    // frames decodes from its first chunk instead of waiting the
+    // interval out.
+    if let Some(key) = head_eyes::last_key()
+        && stream.write_all(&chunk(&key.bytes)).is_err()
+    {
+        return "the client's socket failed";
+    }
+    loop {
+        if let Some(reason) = eyes_end(ticket, opened_in) {
+            return reason;
+        }
+        if let Some(entry) = head_eyes::take_next(EYES_WAIT) {
+            if stream.write_all(&chunk(&entry.bytes)).is_err() {
+                return "the client's socket failed";
+            }
+            head_eyes::sent(&entry);
+        }
+    }
+}
+
+fn send_feedback_eyes(stream: &mut TcpStream, ticket: u64, opened_in: u64) -> &'static str {
+    use crate::head_eyes;
+    let mut window = Window::new();
+    let mut encoder_epoch = head_eyes::restart_immersive(window.mbps);
+    let mut last_sent = None;
+    let mut restart_at = None;
+    loop {
+        if let Some(reason) = eyes_end(ticket, opened_in) {
+            return reason;
+        }
+        let now = Instant::now();
+        let ack = *EYES_ACK.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(ack) = ack.filter(|ack| ack.ticket == ticket) {
+            window.ack(ack.seq, now);
+        }
+        if window.stalled(now) {
+            return "the headset stopped acknowledging eye units";
+        }
+        if let Some(mbps) = window.rate_change(now) {
+            // A full, late window takes precedence over a pending rate increase.
+            restart_at = Some(restart_at.map_or(mbps, |pending: u32| pending.min(mbps)));
+        }
+        if let Some(mbps) = restart_at {
+            if window.idle() {
+                eprintln!("head pose: /eyes restarting at {mbps} Mbit/s (was {})", window.mbps);
+                encoder_epoch = head_eyes::restart_immersive(mbps);
+                window.restarted(mbps);
+                last_sent = None;
+                restart_at = None;
+            } else {
+                wait_for_eye_ack(ticket, ack);
+                continue;
+            }
+        }
+        if !window.room() {
+            wait_for_eye_ack(ticket, ack);
+            continue;
+        }
+        let Some(entry) = head_eyes::take_next(EYES_WAIT) else {
+            continue;
+        };
+        if entry.encoder_epoch != encoder_epoch {
+            continue;
+        }
+        if !entry.key_picture && last_sent.is_none_or(|seq| entry.seq != seq + 1) {
+            if last_sent.is_some() {
+                // The ring evicted units we never sent. Delta pictures
+                // beyond the gap refer to pictures the headset lacks.
+                restart_at = Some(window.mbps);
+            }
+            continue;
+        }
+        let began = Instant::now();
+        if stream.write_all(&chunk_with_seq(&entry.bytes, Some(entry.seq))).is_err() {
+            return "the client's socket failed";
+        }
+        window.sent(entry.seq, began);
+        last_sent = Some(entry.seq);
+        head_eyes::sent(&entry);
+    }
+}
+
+fn wait_for_eye_ack(ticket: u64, previous: Option<Ack>) {
+    let guard = EYES_ACK.lock().unwrap_or_else(|e| e.into_inner());
+    drop(EYES_ACKED.wait_timeout_while(guard, EYES_WAIT, |ack| {
+        ack.filter(|ack| ack.ticket == ticket).map(|ack| ack.seq)
+            == previous.filter(|ack| ack.ticket == ticket).map(|ack| ack.seq)
+    }));
 }
 
 /// One RFC 2616 chunk: the payload framed as
 /// `<hex length>\r\n<payload>\r\n`, ready to write. `pub(crate)` for
 /// `head_eyes`'s framing test.
 pub(crate) fn chunk(bytes: &[u8]) -> Vec<u8> {
-    let mut framed = Vec::with_capacity(bytes.len() + 18);
-    framed.extend_from_slice(format!("{:x}\r\n", bytes.len()).as_bytes());
+    chunk_with_seq(bytes, None)
+}
+
+fn chunk_with_seq(bytes: &[u8], seq: Option<u64>) -> Vec<u8> {
+    let size = bytes.len();
+    let header = match seq {
+        Some(seq) => format!("{size:x};seq={seq}\r\n"),
+        None => format!("{size:x}\r\n"),
+    };
+    let mut framed = Vec::with_capacity(header.len() + bytes.len() + 2);
+    framed.extend_from_slice(header.as_bytes());
     framed.extend_from_slice(bytes);
     framed.extend_from_slice(b"\r\n");
     framed
@@ -1086,6 +1208,20 @@ pub(crate) mod tests {
         let mut b = BODY.trim_end().strip_suffix('}').expect("an object").to_owned();
         b.push_str(HANDS);
         b
+    }
+
+    #[test]
+    fn eye_receipts_use_the_chunk_sequence_and_can_ride_without_a_pose() {
+        let expected = Ack { ticket: 5, seq: 23 };
+        let receipt = r#""eyes_ack":{"ticket":5,"seq":23}"#;
+        let body = format!("{{{receipt}}}");
+        let params: PoseParams = serde_json::from_str(&body).unwrap();
+        assert_eq!(params.eyes_ack, Some(expected));
+        assert_eq!(params.action(), None);
+        let pose = BODY.trim_end().strip_suffix('}').unwrap();
+        let body = format!("{pose},{receipt}}}");
+        assert_eq!(parse_immersive_body(body.as_bytes()).unwrap().eyes_ack, Some(expected));
+        assert_eq!(chunk_with_seq(b"frame", Some(23)), b"5;seq=23\r\nframe\r\n");
     }
 
     #[test]

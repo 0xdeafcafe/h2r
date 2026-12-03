@@ -67,6 +67,8 @@ pub fn wants_nv12() -> bool {
 pub struct Entry {
     pub seq: u64,
     pub bytes: Vec<u8>,
+    pub(crate) encoder_epoch: u64,
+    pub(crate) key_picture: bool,
     /// The render record's frame id the unit carries (0: none, the
     /// preview stream's), for the latency line ([`sent`]).
     pub frame_id: u64,
@@ -106,6 +108,36 @@ static SEQ: AtomicU64 = AtomicU64::new(1);
 static CLIENTS: AtomicUsize = AtomicUsize::new(0);
 /// The encoder failed to start and will not retry.
 static BROKEN: AtomicBool = AtomicBool::new(false);
+
+pub(crate) const DEFAULT_IMMERSIVE_MBPS: u32 = 60;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ImmersiveSettings {
+    epoch: u64,
+    mbps: u32,
+}
+
+static IMMERSIVE_SETTINGS: Mutex<ImmersiveSettings> = Mutex::new(ImmersiveSettings {
+    epoch: 0,
+    mbps: DEFAULT_IMMERSIVE_MBPS,
+});
+
+/// Starts a new encoder epoch. A late unit from the preceding encoder
+/// cannot be used to restart a client's decoder.
+pub(crate) fn restart_immersive(mbps: u32) -> u64 {
+    let mut settings = IMMERSIVE_SETTINGS.lock().unwrap_or_else(|e| e.into_inner());
+    settings.epoch += 1;
+    settings.mbps = mbps;
+    settings.epoch
+}
+
+pub(crate) fn restore_immersive_rate() {
+    let mut settings = IMMERSIVE_SETTINGS.lock().unwrap_or_else(|e| e.into_inner());
+    if settings.mbps != DEFAULT_IMMERSIVE_MBPS {
+        settings.epoch += 1;
+        settings.mbps = DEFAULT_IMMERSIVE_MBPS;
+    }
+}
 
 /// Counts one `/eyes` connection in; [`wants`] turns true.
 pub fn attach() {
@@ -231,11 +263,6 @@ pub(crate) fn codec_of(profile: Profile) -> Codec {
         Profile::Preview => Codec::H264,
         Profile::Immersive => Codec::Hevc,
     }
-}
-
-/// The codec of the profile in force.
-fn stream_codec() -> Codec {
-    codec_of(profile())
 }
 
 /// The profile in force.
@@ -571,13 +598,8 @@ pub fn selftest() -> String {
 /// read as the chunked stream's end. A key access unit also becomes the
 /// pinned one, and a ring holding more than [`BACKLOG`] units jumps to
 /// its newest key unit: a client that cannot keep up gets the live edge
-/// whole, not the old frames first.
-fn push(bytes: Vec<u8>) {
-    push_as(bytes, stream_codec());
-}
-
-/// [`push`] for a stream in `codec`.
-fn push_as(bytes: Vec<u8>, codec: Codec) {
+/// whole rather than the old frames first.
+fn push_as(bytes: Vec<u8>, codec: Codec, encoder_epoch: u64) {
     if bytes.is_empty() {
         return;
     }
@@ -588,15 +610,15 @@ fn push_as(bytes: Vec<u8>, codec: Codec) {
         latency::encoded(frame_id);
     }
     let mut ring = RING.lock().unwrap_or_else(|e| e.into_inner());
+    let key_picture = key && bytes.windows(4).any(|w| {
+        w[..3] == [0, 0, 1] && codec.is_idr(codec.nal_type(w[3]))
+    });
+    let entry = Entry { seq, bytes, encoder_epoch, key_picture, frame_id };
     if key {
-        ring.key = Some(Entry {
-            seq,
-            bytes: bytes.clone(),
-            frame_id,
-        });
+        ring.key = Some(entry.clone());
     }
-    ring.bytes += bytes.len();
-    ring.queue.push_back(Entry { seq, bytes, frame_id });
+    ring.bytes += entry.bytes.len();
+    ring.queue.push_back(entry);
     if ring.queue.len() > BACKLOG
         && let Some(at) = ring.queue.iter().rposition(|entry| carries_key(&entry.bytes, codec))
         && at > 0
@@ -648,22 +670,35 @@ pub(crate) fn last_key() -> Option<Entry> {
 /// Waits up to `timeout` for entries and takes everything queued. An
 /// empty Vec is a quiet stream, not an end: the caller polls on.
 pub fn drain(timeout: Duration) -> Vec<Entry> {
+    let mut ring = wait_for_ring(timeout);
+    ring.bytes = 0;
+    ring.queue.drain(..).collect()
+}
+
+/// Take one unit without pulling pending units out of the ring.
+pub(crate) fn take_next(timeout: Duration) -> Option<Entry> {
+    let mut ring = wait_for_ring(timeout);
+    let entry = ring.queue.pop_front()?;
+    ring.bytes -= entry.bytes.len();
+    Some(entry)
+}
+
+fn wait_for_ring(timeout: Duration) -> std::sync::MutexGuard<'static, Ring> {
     let deadline = Instant::now() + timeout;
     let mut ring = RING.lock().unwrap_or_else(|e| e.into_inner());
     while ring.queue.is_empty() {
         let Some(wait) = deadline.checked_duration_since(Instant::now()) else {
-            return Vec::new();
+            break;
         };
         if wait.is_zero() {
-            return Vec::new();
+            break;
         }
         ring = RING_ADDED
             .wait_timeout(ring, wait)
             .unwrap_or_else(|e| e.into_inner())
             .0;
     }
-    ring.bytes = 0;
-    ring.queue.drain(..).collect()
+    ring
 }
 
 /// The long form of the Annex-B start code.
@@ -803,8 +838,10 @@ mod encoder {
     struct Sidecar {
         child: Child,
         stdin: ChildStdin,
+        reader: thread::JoinHandle<()>,
         size: (u32, u32),
         profile: Profile,
+        settings: ImmersiveSettings,
     }
 
     /// Whether `ffmpeg` is on the PATH; looked up once.
@@ -831,10 +868,10 @@ mod encoder {
     /// parameter sets repeated ahead of every key frame and an
     /// access-unit delimiter ahead of every
     /// frame (what [`super::split_units`] cuts on).
-    fn spawn(size: (u32, u32), profile: Profile) -> Option<(Sidecar, std::process::ChildStdout)> {
+    fn spawn(size: (u32, u32), profile: Profile, settings: ImmersiveSettings) -> Option<Sidecar> {
         let args = match profile {
             Profile::Preview => preview_args(size),
-            Profile::Immersive => immersive_args(size),
+            Profile::Immersive => immersive_args(size, settings.mbps),
         };
         let mut child = Command::new("ffmpeg")
             .args(args)
@@ -846,15 +883,18 @@ mod encoder {
         let stdin = child.stdin.take()?;
         let stdout = child.stdout.take()?;
         PENDING.lock().unwrap_or_else(|e| e.into_inner()).clear();
-        Some((
-            Sidecar {
-                child,
-                stdin,
-                size,
-                profile,
-            },
-            stdout,
-        ))
+        let reader = match thread::Builder::new()
+            .name("head-eyes-read".to_owned())
+            .spawn(move || read_units(stdout, profile, settings.epoch))
+        {
+            Ok(reader) => reader,
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        };
+        Some(Sidecar { child, stdin, reader, size, profile, settings })
     }
 
     /// The bitstream filter that inserts the access-unit delimiter and
@@ -862,15 +902,6 @@ mod encoder {
     /// primaries 1 (BT.709), transfer 13 (sRGB, IEC 61966-2-1), matrix 1
     /// (BT.709), limited range.
     pub(super) const IMMERSIVE_BSF: &str = "hevc_metadata=aud=insert:video_full_range_flag=0:colour_primaries=1:transfer_characteristics=13:matrix_coefficients=1";
-
-    /// The immersive stream's bitrate: 60 Mbit/s. The decoder takes up to
-    /// 160 Mbit/s (`c2.qti.hevc.decoder`, High tier), but the link does
-    /// not: over `adb reverse` a 150 Mbit/s stream reached the headset at
-    /// 12 to 22 of 30 frames a second, and the rest queued in adb until
-    /// the frames arrived 4 to 11 s old (the headset's `codec:` log lines,
-    /// "unit age at recv"). 60 Mbit/s is 7.5 MB/s, inside what the tunnel
-    /// moved on a loaded Mac.
-    pub(super) const IMMERSIVE_BITRATE: &str = "60M";
 
     /// The immersive sidecar's arguments: the NV12 frame in as it is (the
     /// renderer's compute pass made it from the full-range, sRGB-encoded
@@ -880,7 +911,7 @@ mod encoder {
     /// fps at 3840x1920 where `-realtime 1` does not), no B-frames, no
     /// lookahead, one key a second, an access-unit delimiter ahead of
     /// every frame and every frame passed through at its own time.
-    pub(super) fn immersive_args(size: (u32, u32)) -> Vec<String> {
+    pub(super) fn immersive_args(size: (u32, u32), mbps: u32) -> Vec<String> {
         [
             "-hide_banner",
             "-loglevel",
@@ -918,7 +949,7 @@ mod encoder {
             "-g",
             "72",
             "-b:v",
-            IMMERSIVE_BITRATE,
+            &format!("{mbps}M"),
             "-profile:v",
             "main",
             // The colour the stream means, in the encoder's own tags and
@@ -1109,31 +1140,29 @@ mod encoder {
         let mut sidecar = None;
         loop {
             let Job { size, profile, record, pixels, gap } = INBOX.take();
+            let settings = *IMMERSIVE_SETTINGS.lock().unwrap_or_else(|e| e.into_inner());
             // A new size or profile, or (immersive) a feed that went
             // quiet for [`GAP`], ends the sidecar: the next one's first
             // unit is an IDR. The gap is the render thread's, not the
             // time since the last write: a fresh sidecar's first write
             // blocks while the encoder starts, and timing that respawned
             // the sidecar every frame, so nothing was ever encoded.
+            let respawn = RESPAWN.swap(false, Ordering::Relaxed);
             let stale = |live: &Sidecar| {
                 live.size != size
                     || live.profile != profile
-                    || (profile == Profile::Immersive && gap > GAP)
-                    || RESPAWN.swap(false, Ordering::Relaxed)
+                    || (profile == Profile::Immersive && (gap > GAP || live.settings != settings))
+                    || respawn
             };
             if sidecar.as_ref().is_none_or(stale) {
                 if let Some(mut dead) = sidecar.take() {
-                    let _ = dead.stdin.flush();
                     let _ = dead.child.kill();
                     let _ = dead.child.wait();
+                    let _ = dead.reader.join();
+                    RESPAWN.store(false, Ordering::Relaxed);
                 }
-                match spawn(size, profile) {
-                    Some((live, stdout)) => {
-                        let _ = thread::Builder::new()
-                            .name("head-eyes-read".to_owned())
-                            .spawn(move || read_units(stdout));
-                        sidecar = Some(live);
-                    }
+                match spawn(size, profile, settings) {
+                    Some(live) => sidecar = Some(live),
                     None => {
                         BROKEN.store(true, Ordering::Relaxed);
                         eprintln!("head eyes: no ffmpeg to encode {}x{}", size.0, size.1);
@@ -1170,9 +1199,9 @@ mod encoder {
     /// is whole and goes out then. Should the next bytes then not begin
     /// a unit (the guess cut a frame), the sidecar is respawned
     /// ([`RESPAWN`]).
-    fn read_units(mut stdout: std::process::ChildStdout) {
-        // The codec of the profile the sidecar was spawned for.
-        let codec = super::stream_codec();
+    fn read_units(mut stdout: std::process::ChildStdout, profile: Profile, encoder_epoch: u64) {
+        let codec = super::codec_of(profile);
+        let immersive = profile == Profile::Immersive;
         let mut held: Vec<u8> = Vec::new();
         let mut chunk = [0u8; 64 * 1024];
         let mut released_early = false;
@@ -1181,10 +1210,10 @@ mod encoder {
                 Ok(0) => {
                     // The sidecar ended: a whole frame still held goes
                     // out (the hang-up polled as more to come).
-                    if super::profile() == Profile::Immersive && has_slice(&held, codec) {
+                    if immersive && has_slice(&held, codec) {
                         let pending = &mut PENDING.lock().unwrap_or_else(|e| e.into_inner());
                         for unit in stamp(vec![held], pending, codec) {
-                            push_as(unit, codec);
+                            push_as(unit, codec, encoder_epoch);
                         }
                     }
                     return;
@@ -1198,7 +1227,6 @@ mod encoder {
                     held.extend_from_slice(&chunk[..read]);
                     let (mut units, rest) = split_units(&held, codec);
                     let mut rest = rest.to_vec();
-                    let immersive = super::profile() == Profile::Immersive;
                     if immersive && has_slice(&rest, codec) && !more_within(&stdout, QUIET) {
                         units.push(std::mem::take(&mut rest));
                         released_early = true;
@@ -1209,7 +1237,7 @@ mod encoder {
                         units
                     };
                     for unit in units {
-                        push_as(unit, codec);
+                        push_as(unit, codec, encoder_epoch);
                     }
                     held = rest;
                 }
@@ -1256,7 +1284,7 @@ mod encoder {
 
         #[test]
         fn the_immersive_stream_says_its_colour_in_the_vui_and_takes_nv12_as_it_is() {
-            let args = immersive_args((4096, 2304));
+            let args = immersive_args((4096, 2304), DEFAULT_IMMERSIVE_MBPS);
             // The renderer's pass converts (BT.709, limited range, the
             // tags below): the sidecar takes NV12 and runs no filter.
             assert_eq!(arg_after(&args, "-pix_fmt"), "nv12", "1.5 bytes a pixel down the pipe");
@@ -1288,8 +1316,9 @@ mod encoder {
             assert_eq!(arg_after(&args, "-max_ref_frames"), "1");
             assert_eq!(arg_after(&args, "-g"), "72");
             assert_eq!(arg_after(&args, "-flags"), "+low_delay");
-            assert_eq!(IMMERSIVE_BITRATE, "60M");
-            assert_eq!(arg_after(&args, "-b:v"), IMMERSIVE_BITRATE);
+            assert_eq!(arg_after(&args, "-b:v"), "60M");
+            let adaptive = immersive_args((4096, 2304), 45);
+            assert_eq!(arg_after(&adaptive, "-b:v"), "45M");
             assert!(!args.contains(&"-level".to_owned()), "VideoToolbox picks the HEVC level");
             assert_eq!(arg_after(&args, "-s"), "4096x2304");
         }
@@ -1342,7 +1371,7 @@ mod encoder {
                 .expect("sh");
             let stdout = child.stdout.take().expect("piped");
             thread::spawn(move || {
-                read_units(stdout);
+                read_units(stdout, Profile::Immersive, 0);
                 let _ = child.wait();
             })
         }
@@ -1423,7 +1452,7 @@ mod tests {
     use crate::head_pose_server::{chunk, chunk_end};
 
     fn push_h264(bytes: Vec<u8>) {
-        push_as(bytes, Codec::H264);
+        push_as(bytes, Codec::H264, 0);
     }
 
     #[test]

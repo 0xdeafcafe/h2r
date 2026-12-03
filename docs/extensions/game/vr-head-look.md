@@ -570,14 +570,31 @@ drops its oldest entries first. A ring holding more than six units
 (`head_eyes::BACKLOG`) jumps to its newest key unit, dropping the
 frames before it, so a slow client reads the live edge instead of a
 growing backlog (a ring with no key unit in it keeps all, since
-dropping a delta frame breaks the picture until the next key). Each
-entry keeps its sequence number for a client to note gaps by. The newest key access unit is pinned
-outside the cap, and a joining client is handed it before the live
-entries, so it decodes from its first chunk rather than at the next key
-(a key frame every 30; at the encode rate of a busy machine an interval
-is long). `GET /eyes` writes the pinned key and then the ring as HTTP
-chunks, one chunk per entry, and closes the connection when the client
-goes away or the encoder has failed.
+dropping a delta frame breaks the picture until the next key).
+`GET /eyes` writes one access unit per HTTP chunk. Clients without
+feedback start from the pinned key unit and read the ring as it fills.
+
+The Quest asks for feedback with `GET /eyes?profile=immersive&feedback=1`.
+The response carries `X-H2-Eyes-Ticket`, which identifies the connection,
+and each chunk size carries a `;seq=<number>` extension. After reading
+the whole chunk, the app includes the latest receipt as
+`"eyes_ack":{"ticket":X,"seq":Y}` in its next immersive `POST /pose`.
+When tracking is unavailable, the receipt goes in a post of its own.
+
+The Mac writes at most three units ahead of the acknowledged one. It
+starts each connection with a fresh key picture and restarts the
+encoder at a fresh one if ring eviction drops a picture the next delta
+needs.
+
+The immersive encoder starts at 60 Mbit/s. When all three slots have
+been outstanding and the oldest has waited 180 ms, the Mac waits for
+receipt, discards pending encoded pictures and restarts the encoder at
+three quarters of the old rate, down to 20 Mbit/s. Eight seconds of
+timely receipts allow a 5 Mbit/s increase, up to 100 Mbit/s. With no
+receipt for an outstanding unit for two seconds, the stream ends and
+the app reconnects.
+
+A client without feedback uses 60 Mbit/s.
 
 ### Latency
 
@@ -1199,7 +1216,7 @@ by its mode:
 |---|---|
 | mode 1, epoch equal to the app's | `gl_blit_eye` (`gl.c`) draws each eye's record rect over that eye's half of the swapchain image: a full-viewport quad, no screen in the world. The fragment shader un-warps the rect with the record's foveation ("Foveated encoding"). The two `XrCompositionLayerProjectionView`s carry that record's eye poses and fovs, in LOCAL space |
 | mode 1, another epoch | the picture is dropped, once-logged; the frame ends with no layer: black |
-| mode 0, or no record | the floating screen: a world-locked quad per eye, with the located poses, placed 2.4 m ahead of the head each time it returns after immersive pictures (the first picture, a menu, a cutscene; `screen_ahead`) and on recentre |
+| mode 0, or no record | the floating screen: a world-locked quad per eye, placed 2.4 m along the view's level OpenXR forward axis when it appears or recentres (`xrmath.c`, `xm_screen_ahead`) |
 | mode 1 with the record's `hud` flag (flags bit 0, record v2) | the projection layer as above, then one `XrCompositionLayerQuad` after it: VIEW space (`g_view`), pose (0, 0, -`HUD_DISTANCE_M`) m (1.2 m, past arm's reach; 0.6 and 0.9 m felt too close; the one number to tune), `hud_width_m()` x `hud_height_m()` (`hud_layer.h`: the width that spans `HUD_FOV_DEG`, the game camera's 70 degrees horizontal, at that distance, 1.68 x 1.26 m, the canvas's 4:3; the headset's field is about 100 degrees, so the corners stay in view), both eyes, flags `HUD_LAYER_FLAGS` (`BLEND_TEXTURE_SOURCE_ALPHA`, not `UNPREMULTIPLIED_ALPHA`: the compositor makes `src + dst * (1 - alpha)`). It reads the HUD swapchain, a 1280x960 `GL_SRGB8_ALPHA8` image set. Without the flag, or in a floating or dropped frame, no quad is submitted |
 
 An immersive frame is the whole view: its projection layer carries no
@@ -1341,7 +1358,7 @@ M1 Max encodes about 9.5 million pixels a frame at the rates in the
 Mbit/s"), and the sidecar's pipe, which carries NV12 (1.0 GB/s at 72 fps, where
 RGBA's 2.7 GB/s was past the 2.4 GB/s the pipe moved) and no longer runs
 swscale, is not a limit ahead of it.
-The bitrate is 150 Mbps, a High tier rate under the decoder's 160. The game
+The Quest stream stays within the decoder's 160 Mbit/s ceiling. The game
 feeds 20 to 40 frames a second, below the 72 Hz the stream is sized for;
 the headset reprojects between pictures.
 

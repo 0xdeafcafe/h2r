@@ -53,6 +53,13 @@ int pose_json(const struct h2_immersive *i, char *out, size_t cap) {
 
 int pose_json_ack(const struct h2_immersive *s, const struct eyes_ack *ack,
                   char *out, size_t cap) {
+    if (!s) {
+        if (!ack || !ack->valid)
+            return -1;
+        int n = snprintf(out, cap, "{\"eyes_ack\":{\"ticket\":%llu,\"seq\":%llu}}",
+                         (unsigned long long)ack->ticket, (unsigned long long)ack->seq);
+        return n > 0 && (size_t)n < cap ? n : -1;
+    }
     int n = pose_json(s, out, cap);
     if (n < 0 || !ack || !ack->valid)
         return n;
