@@ -350,7 +350,7 @@ pub fn gun_frame(rig: f32, grip_p: [f32; 3], aim_q: [f32; 4]) -> ([f32; 3], [f32
     (offset, forward, up)
 }
 
-fn rotate(q: [f32; 4], v: [f32; 3]) -> [f32; 3] {
+pub(crate) fn rotate(q: [f32; 4], v: [f32; 3]) -> [f32; 3] {
     let n = q.iter().map(|x| x * x).sum::<f32>().sqrt();
     let q = if n > 1e-6 { q.map(|x| x / n) } else { [0.0, 0.0, 0.0, 1.0] };
     let u = [q[0], q[1], q[2]];

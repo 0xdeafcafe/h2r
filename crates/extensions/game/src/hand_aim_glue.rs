@@ -195,9 +195,15 @@ impl Feature for HandAimGlue {
 /// The right hand's gun frame for a draw at `now`: the newest hand sample
 /// carried to `now` by its velocities (`input::hands::at`) through the rig
 /// heading `rig`. `None` when the right hand is not usable.
-pub fn gun_hand_at(rig: f32, hands: Option<[input::hands::Hand; 2]>) -> Option<([f32; 3], [f32; 3], [f32; 3])> {
+/// `head` is the head's `(orientation, position)` in LOCAL for the limits on
+/// the gun (`input::hand_limits`); `None` leaves the hand's frame as posted.
+pub fn gun_hand_at(
+    rig: f32,
+    head: Option<([f32; 4], [f32; 3])>,
+    hands: Option<[input::hands::Hand; 2]>,
+) -> Option<([f32; 3], [f32; 3], [f32; 3])> {
     let hand = right_hand_usable(hands)?;
-    Some(input::hand_aim::gun_frame(rig, hand.grip.p, hand.aim.q))
+    Some(input::hand_limits::gun_frame(rig, head, hand.grip.p, hand.aim.q))
 }
 
 /// What the first person's extract asks per draw
@@ -206,7 +212,8 @@ pub fn gun_hand_at(rig: f32, hands: Option<[input::hands::Hand; 2]>) -> Option<(
 #[cfg(feature = "gpu")]
 fn draw_hand() -> Option<native_render::hand_pose::GunHand> {
     let rig = native_render::immersive::rig()?;
-    let (offset, forward, up) = gun_hand_at(rig, input::hands::at(Instant::now()))?;
+    let head = native_render::immersive::latch().map(|p| p.head);
+    let (offset, forward, up) = gun_hand_at(rig, head, input::hands::at(Instant::now()))?;
     Some(native_render::hand_pose::GunHand { offset, forward, up })
 }
 
@@ -265,7 +272,8 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
     let frame = Frame {
         dt,
         game_yaw: 0.0,
-        aim_q: hand.aim.q,
+        // The shot's ray stays the hand's unless it points behind the head.
+        aim_q: input::hand_limits::limit_ray(pose.head.0, hand.aim.q),
         aim_p: hand.aim.p,
         head_q: pose.head.0,
         camera,
@@ -316,7 +324,8 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
             immersive::set_aim_point(crate::aim_hit::point(&mut m, 0));
             immersive::set_aim_point_left(crate::aim_hit::left_point(&mut m, 0));
             note(Last { shot: crate::aim_hit::shot(&*m, 0).ok().flatten(), ..record });
-            let (offset, forward, up) = input::hand_aim::gun_frame(out.rig, hand.grip.p, hand.aim.q);
+            let (offset, forward, up) =
+                input::hand_limits::gun_frame(out.rig, Some(pose.head), hand.grip.p, hand.aim.q);
             native_render::hand_pose::set_gun_hand(Some(native_render::hand_pose::GunHand { offset, forward, up }));
             live.store(true, Ordering::Relaxed);
             immersive::set_rig(Some(out.rig));
@@ -449,15 +458,15 @@ mod tests {
     fn the_draw_hand_is_the_newest_sample_carried_forward() {
         let pose = Pose { q: [0.0, 0.0, 0.0, 1.0], p: [0.0, 0.0, -0.4] };
         let moving = Hand { grip: pose, aim: pose, v: [0.0, 0.0, -1.0], ok: 3, ..Hand::default() };
-        let at_sample = gun_hand_at(0.0, Some([moving, moving])).unwrap();
+        let at_sample = gun_hand_at(0.0, None, Some([moving, moving])).unwrap();
         let later = moving.extrapolated(0.02);
-        let at_draw = gun_hand_at(0.0, Some([later, later])).unwrap();
+        let at_draw = gun_hand_at(0.0, None, Some([later, later])).unwrap();
         assert!(at_draw.0 != at_sample.0, "a later draw places the gun further along the hand's motion");
         // The rig heading turns the offset: the same hand 90 degrees left.
-        let turned = gun_hand_at(std::f32::consts::FRAC_PI_2, Some([moving, moving])).unwrap();
+        let turned = gun_hand_at(std::f32::consts::FRAC_PI_2, None, Some([moving, moving])).unwrap();
         assert!(turned.0 != at_sample.0);
-        assert!(gun_hand_at(0.0, Some([moving, hand(OK_POSITION)])).is_none(), "an unusable right hand gives none");
-        assert!(gun_hand_at(0.0, None).is_none());
+        assert!(gun_hand_at(0.0, None, Some([moving, hand(OK_POSITION)])).is_none(), "an unusable right hand gives none");
+        assert!(gun_hand_at(0.0, None, None).is_none());
     }
 
     /// `a * b` for `[x, y, z, w]` quaternions.
@@ -523,7 +532,7 @@ mod tests {
             ok: 3,
             ..Hand::default()
         };
-        let (offset, forward, up) = gun_hand_at(rig, Some([hand, hand])).unwrap();
+        let (offset, forward, up) = gun_hand_at(rig, None, Some([hand, hand])).unwrap();
         let x = hand_pose::gun_transform(&retail, &hand_pose::GunHand { offset, forward, up }, Some(&root)).unwrap();
         // The eye of a head at the recentre point, level, looking ahead.
         let eye = immersive::eye_camera(

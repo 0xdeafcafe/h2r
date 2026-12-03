@@ -703,17 +703,41 @@ bend, so the bullet goes where the reticle is.
 | Topic | Rule |
 |---|---|
 | Candidate | the unit's shot-assist target (`aim_hit::assist_target`: `Unit::SHOT_ASSIST_TARGET` with a score above 0), which retail picks by the weapon's autoaim angle and range; no target, no lean. Its eye (or position) is the point |
-| Pull | `hand_snap::pull(angle)`: the angle is between the raw hand aim and the target from the unit's eye; smoothstep from 1 at the centre to 0 at `CONE_DEG` (4 degrees), 0 beyond. Measured from the raw hand aim, not the leaned one, so leaning does not tighten the pull |
+| Pull | `hand_snap::pull(angle)`: the angle is between the raw hand aim and the target from the unit's eye; `PULL_GAIN` (1.15) times a smoothstep that falls from 1 at the centre to 0 at `CONE_DEG` (6 degrees), held at 1, 0 beyond. Measured from the raw hand aim, not the leaned one, so leaning does not tighten the pull |
+| Friction | while the raw aim is inside the cone the aim follows only part of the hand's angular motion: `friction_gain(angle)` is `FRICTION_GAIN` (0.55) at the centre, easing by smoothstep to 1 at the edge, so the reticle lingers on a target the hand sweeps over. The motion held back is a lag added to the aim; it relaxes with a 0.3 s time constant (`FRICTION_RELAX`) and is held within the cone, so the aim never parts far from the hand. No target, or outside the cone, gain 1 |
 | Spring | per axis, a critically damped spring on the lean toward `pull * (target - raw)`, `TIME_CONSTANT` 80 ms, integrated exactly per tick: no overshoot from rest, and the lean decays to 0 the same way once the target is gone or the hand leaves the cone |
 | Per hand | `SoftSnap` is one hand's spring; hand aim holds the right hand's (the left weapon's shot shares the right aim, [Dual wield](#dual-wield)), reset when hand aim releases |
 | Retail's bend | the shot aim's own blend toward the target by the assist score stays on top, and the reticle (`aim_hit::point`) shows both |
+
+### Limits on the gun
+
+The hand frame is bent back toward the head's frame before the gun is placed,
+so the arms never roll upside down, point behind the head or sit inside it
+(`input::hand_limits::limit_gun`, in LOCAL; `hand_limits::gun_frame` is
+`hand_aim::gun_frame` through it, used by the tick and by `draw_hand`, which
+reads the head from `immersive::latch`). Each limit is a smooth clamp
+(`soft_limit`): the value passes unchanged until a knee below the limit,
+eases onto it with no corner, and holds it.
+
+| Limit | Constant | Rule |
+|---|---|---|
+| Aim | `AIM_MAX_DEG` 110, knee 15 | the aim stays within 110 degrees of the head's forward; past that it is turned back toward it, the up turning with it |
+| Roll | `ROLL_MAX_DEG` 70, knee 15 | the roll about the aim, from the head's up, stays within 70 degrees either way (a gun turned 180 degrees is drawn at 70) |
+| Eyes | `EYE_RADIUS_M` 0.18, knee 0.04 | the grip stays outside a sphere around the eyes, pushed out sideways (straight above or below, along the head's gaze) |
+| Ceiling | `GRIP_ABOVE_EYE_M` 0.10, knee 0.04 | the grip stays below eye height plus 0.10 m; the ceiling is applied first, then the sphere, so a push out never lifts the grip over it |
+
+The shot's ray (`limit_ray`, into `Frame::aim_q`) stays the unclamped hand's
+unless it points behind the head: past `RAY_MAX_DEG` (90 degrees, knee 10) of
+the head's forward it is turned back the same way. The gun and the ray
+therefore agree except where the gun would be drawn somewhere the hand is
+not.
 
 ### The gun at the hand
 
 Render only (`native_render::hand_pose`; the guest's first-person pose, the
 sim and the shot are untouched). Each live hand-aim tick publishes the right
 hand (`hand_pose::set_gun_hand`: the grip's offset from the retail camera and
-the aim pose's forward and up axes in the world, `input::hand_aim::gun_frame`).
+the aim pose's forward and up axes in the world, `input::hand_aim::gun_frame` through the [limits](#limits-on-the-gun)).
 The first person's extract (`render_bridge` `viewmodels::extract`) moves every
 node and palette row of the arms' and weapon's records (record flag bit 11)
 by `X = W * R^-1`, before any layer item copies the rows, so layers 1 and 3

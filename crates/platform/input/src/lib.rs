@@ -37,6 +37,7 @@ pub mod gamepad;
 pub mod gestures;
 pub mod haptics;
 pub mod hand_aim;
+pub mod hand_limits;
 pub mod hand_snap;
 pub mod hands;
 pub mod head_look;
