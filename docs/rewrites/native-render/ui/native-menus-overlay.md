@@ -58,12 +58,14 @@ Every other draw is the game's, counted by what is not read (`render.stats`, `na
 - The list emits scroll arrows using the bound first and last rows, live row occupancy and the active skin. The sorted children carry the row layout and animated highlight. A button's bitmap uses its focus state and precedes its label in the same claim. Button and arrow art resolve the selected tag image from the mounted map. The quad submit's disable word (`0x00485602`) suppresses the art ([list and button draws](../notes/2026-11-24-menu-list-button.md)).
 - An idle model scene or a selection without objects or lights can produce an empty claim. At the nested camera call an active scene records its viewport, camera and ordered object handles as a `ModelView`, and its geometry still draws through the model material hooks ([model selection and camera](../notes/2026-11-24-menu-model-selection.md)).
 
-The lobby token handlers in `ui_overlay::text::tokens` read the active session and keep their last result in the guest's original static storage when the draw is skipped.
+The lobby token handlers in `ui_overlay::text::tokens` read the active session; the two that resolve by a remembered value keep it in the guest's original static storage when the draw is skipped.
 
 | Token | Resolution |
 |---|---|
 | `mapname` (`0x0022d5a7`) | The current language's UTF-16 name in the active session's campaign or multiplayer UI level list. A missing session map or level record falls through to the menu's campaign selection, then to the last name. |
 | `active_multiplayer_protocol` (`0x0022d93b`) | The squad's protocol, the active session's campaign map or multiplayer variant, and the squad's Live mode select a string ID. An unrecognized combination retains the previous ID. The UI globals' `unic` supplies the string in the current language. |
+| `coop_level_name` (`0x0022db96`), `coop_level_description` (`0x0022dbe0`) | The current language's UTF-16 name or description of the campaign level the active session's map names, from the UI level list's campaign rows. The co-op pregame panel shows them; a session holding a multiplayer map, or a map with no row, writes nothing, as the panel has no multiplayer row of its own. |
+| `coop_difficulty` (`0x0022dc2a`) | The active session's difficulty (`+0x5dd0`) as a UI string of the UI globals' `unic`: Easy, Normal, Heroic or Legendary for 0 to 3, Normal for any other value, the -1 of no session included. |
 
 ### Gaps
 
