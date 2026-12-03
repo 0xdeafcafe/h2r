@@ -508,12 +508,31 @@ one `render_frame_and_present` entry to the next
 | `sim_frame_lighting_ns`, `_draw_view_ns`, `_effects_draw_ns` | the object lighting, the view's draw, the sorted effects |
 | `sim_frame_player_ns`, `_after_record_ns`, `_alternate_ns`, `_tail_ns` | the HUD and player draw, the record's close, menus and loading frames, the frame's tail |
 | `sim_frame_frame_wait_ns`, `_present_ns` | the wait for the vblank (idle, not work) and the present |
-| `sim_frame_other_ns` | what no step claims |
+| `sim_frame_loop_<item>_ns` | one main-loop item's own time (below) |
+| `sim_frame_hook_<feature>_<label>_ns` | one hook link of the `RENDER_FRAME` chain: its feature and label in snake case (`flare_store_enter_the_render_s_flare_state`) |
+| `sim_frame_thread_<id>_ns` | the slices of guest thread `<id>` that ran on the sim thread, the frame's own thread left out |
+| `sim_frame_other_ns` | what no row claims |
 
-Steps never nest, so the step rows and `sim_frame_other_ns` sum to
-`sim_frame_ns`. The texture camera's view counts in the game's rows. Rows
-appear after the first closed frame. A step costs two clock reads and a
-short lock.
+The loop items (`game::frame_items`, one observer pair each, the order of
+[high-framerate.md](../game/high-framerate.md) "In the guest"):
+`transition_map`, `transition_state`, `input_poll`, `input_decode`,
+`frame_timing`, `network_receive`, `tick_budget`, `control_prepare`,
+`network_send`, `frame_update`, `director`, `observer`, `rumble` and
+`sound`. An item inside another (the director inside the frame update) is
+not counted in it.
+
+Hook rows time each link's own call. The befores of one `RENDER_FRAME` run
+before its entry, so they land in the frame before it; the afters land in
+the frame itself. Thread rows read the kernel's slice clock
+(`timeline::frame_rows`). A row appears once it has been charged.
+
+Steps never nest, so the step rows, the loop, hook and thread rows and
+`sim_frame_other_ns` sum to `sim_frame_ns`. The rows beyond the steps claim
+after the steps, each only what the frame has left, so a thread slice that
+ran while a step was timed (the frame wait, an idle step) stays in the step.
+The texture camera's view counts in the game's rows. Rows appear after the
+first closed frame. A step costs two clock reads and a short lock; a loop
+item or hook link the same; a slice one clock read pair and an atomic add.
 
 **`sim.events`** reads the simulation's event buffer through `sim-state`
 (`sim_state::events`, [sim-rewrite-objects.md](../../rewrites/sim-objects/sim-rewrite-objects.md)

@@ -11,6 +11,16 @@
 //! `other` always sum to the frame's time. Steps are disjoint: a step
 //! never opens inside another.
 //!
+//! Beyond the steps, a frame has rows for what the sim thread does around
+//! the frame step ([`Key`]): each main-loop item (`loop_<item>`, its own
+//! time), each hook link of the `RENDER_FRAME` chain (`hook_<feature>_<label>`)
+//! and the slices of the other guest threads that run on the same host
+//! thread (`thread_<id>`). The hooks and the kernel charge them in
+//! `timeline::frame_rows`; [`begin_frame`] drains them into the closing
+//! frame. They claim after the steps, so a slice that ran while a step was
+//! timed (the frame wait) is in the step and the thread row keeps only what
+//! the frame had left.
+//!
 //! Cost: one clock read at each end of a step and a short lock; the
 //! recorder reads no guest memory and answers at any time.
 
@@ -66,8 +76,37 @@ steps! {
 
 const N: usize = STEPS.len();
 
+/// A row beyond the steps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Key {
+    /// A main-loop item.
+    Loop(&'static str),
+    /// A hook link of the `RENDER_FRAME` chain.
+    Hook(&'static str),
+    /// The slices of a guest thread other than the frame's.
+    Thread(u32),
+}
+
+impl Key {
+    /// The row's name: `sim_frame_<kind>_<name>_ns`.
+    pub fn row(self) -> String {
+        match self {
+            Key::Loop(n) => format!("sim_frame_loop_{n}_ns"),
+            Key::Hook(n) => format!("sim_frame_hook_{n}_ns"),
+            Key::Thread(t) => format!("sim_frame_thread_{t}_ns"),
+        }
+    }
+}
+
+fn bump(rows: &mut Vec<(Key, u64)>, key: Key, ns: u64) {
+    match rows.iter_mut().find(|(k, _)| *k == key) {
+        Some((_, total)) => *total = total.saturating_add(ns),
+        None => rows.push((key, ns)),
+    }
+}
+
 /// The totals over the closed frames.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Rows {
     /// Frames closed.
     pub frames: u64,
@@ -75,8 +114,10 @@ pub struct Rows {
     pub frame_ns: u64,
     /// Each step's time in them, by [`Step`] index.
     pub step_ns: [u64; N],
-    /// What no step claimed.
+    /// What no step or other row claimed.
     pub other_ns: u64,
+    /// The rows beyond the steps, in the order first charged.
+    pub extra: Vec<(Key, u64)>,
 }
 
 impl Rows {
@@ -84,12 +125,17 @@ impl Rows {
     pub fn step(&self, step: Step) -> u64 {
         self.step_ns[step as usize]
     }
+    /// A row beyond the steps; zero when it never appeared.
+    pub fn extra(&self, key: Key) -> u64 {
+        self.extra.iter().find(|(k, _)| *k == key).map_or(0, |(_, n)| *n)
+    }
 }
 
 /// The recorder: the open frame's steps and the closed frames' totals.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Ledger {
     open: [u64; N],
+    open_extra: Vec<(Key, u64)>,
     began: Option<Instant>,
     rows: Rows,
 }
@@ -102,12 +148,21 @@ impl Default for Ledger {
 
 impl Ledger {
     pub const fn new() -> Self {
-        Ledger { open: [0; N], began: None, rows: Rows { frames: 0, frame_ns: 0, step_ns: [0; N], other_ns: 0 } }
+        Ledger {
+            open: [0; N],
+            open_extra: Vec::new(),
+            began: None,
+            rows: Rows { frames: 0, frame_ns: 0, step_ns: [0; N], other_ns: 0, extra: Vec::new() },
+        }
     }
     /// `ns` spent in `step` in the open frame.
     pub fn add(&mut self, step: Step, ns: u64) {
         let slot = &mut self.open[step as usize];
         *slot = slot.saturating_add(ns);
+    }
+    /// `ns` in the row `key` in the open frame.
+    pub fn add_row(&mut self, key: Key, ns: u64) {
+        bump(&mut self.open_extra, key, ns);
     }
     /// A frame begins at `now`: the one before it closes. The first frame
     /// has none to close, and drops what was recorded before it.
@@ -122,16 +177,22 @@ impl Ledger {
                 left -= ns;
                 *total = total.saturating_add(ns);
             }
+            for &(key, ns) in &self.open_extra {
+                let ns = ns.min(left);
+                left -= ns;
+                bump(&mut self.rows.extra, key, ns);
+            }
             self.rows.other_ns = self.rows.other_ns.saturating_add(left);
             self.rows.frame_ns = self.rows.frame_ns.saturating_add(span);
             self.rows.frames += 1;
         }
         self.open = [0; N];
+        self.open_extra.clear();
         self.began = Some(now);
     }
     /// The closed frames' totals.
     pub fn rows(&self) -> Rows {
-        self.rows
+        self.rows.clone()
     }
 }
 
@@ -141,9 +202,25 @@ fn ledger() -> std::sync::MutexGuard<'static, Ledger> {
     LEDGER.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// A frame begins now (`render_frame_and_present`'s entry).
-pub fn begin_frame() {
-    ledger().begin_frame(Instant::now());
+/// A frame begins now (`render_frame_and_present`'s entry, on guest thread
+/// `main`): what the hooks, the loop's items and the other threads' slices
+/// charged since the last frame goes to the frame that closes.
+pub fn begin_frame(main: u32) {
+    let drained = timeline::frame_rows::drain();
+    let mut l = ledger();
+    for (kind, name, ns) in drained.named {
+        l.add_row(
+            match kind {
+                timeline::frame_rows::Kind::Loop => Key::Loop(name),
+                timeline::frame_rows::Kind::Hook => Key::Hook(name),
+            },
+            ns,
+        );
+    }
+    for (tid, ns) in drained.slices.into_iter().filter(|&(tid, _)| tid != main) {
+        l.add_row(Key::Thread(tid), ns);
+    }
+    l.begin_frame(Instant::now());
 }
 
 /// `ns` in `step`, for a span the caller timed itself.
@@ -176,7 +253,9 @@ impl Drop for Timer {
 
 /// The means per closed frame as counter rows, empty before the first:
 /// `sim_frame_ns`, `sim_frame_<step>_ns` for every step and
-/// `sim_frame_other_ns`. The steps and `other` sum to `sim_frame_ns`.
+/// the rows beyond the steps (`sim_frame_loop_<item>_ns`,
+/// `sim_frame_hook_<feature>_<label>_ns`, `sim_frame_thread_<id>_ns`) and
+/// `sim_frame_other_ns`. All of them sum to `sim_frame_ns`.
 pub fn counts(r: &Rows) -> Vec<(String, f64)> {
     if r.frames == 0 {
         return Vec::new();
@@ -184,6 +263,7 @@ pub fn counts(r: &Rows) -> Vec<(String, f64)> {
     let per = |ns: u64| ns as f64 / r.frames as f64;
     let mut out = vec![("sim_frame_ns".to_owned(), per(r.frame_ns))];
     out.extend(STEPS.iter().map(|&s| (format!("sim_frame_{}_ns", s.name()), per(r.step(s)))));
+    out.extend(r.extra.iter().map(|&(k, ns)| (k.row(), per(ns))));
     out.push(("sim_frame_other_ns".to_owned(), per(r.other_ns)));
     out
 }
@@ -254,6 +334,63 @@ mod tests {
         let claimed: u64 = r.step_ns.iter().sum();
         assert_eq!(claimed + r.other_ns, r.frame_ns);
         assert_eq!(r.other_ns, 0);
+    }
+
+    #[test]
+    fn loop_hook_and_thread_rows_sum_with_the_steps_and_other_to_the_frame() {
+        let t0 = Instant::now();
+        let mut l = Ledger::new();
+        l.begin_frame(t0);
+        l.add(Step::Tick, 10_000_000);
+        l.add_row(Key::Loop("input"), 1_000_000);
+        l.add_row(Key::Loop("sound"), 2_000_000);
+        l.add_row(Key::Loop("input"), 500_000);
+        l.add_row(Key::Hook("flare_store_enter"), 700_000);
+        l.add_row(Key::Thread(5), 3_000_000);
+        l.begin_frame(at(t0, 33));
+        let c = counts(&l.rows());
+        assert_eq!(get(&c, "sim_frame_loop_input_ns"), 1_500_000.0);
+        assert_eq!(get(&c, "sim_frame_loop_sound_ns"), 2_000_000.0);
+        assert_eq!(get(&c, "sim_frame_hook_flare_store_enter_ns"), 700_000.0);
+        assert_eq!(get(&c, "sim_frame_thread_5_ns"), 3_000_000.0);
+        assert_eq!(get(&c, "sim_frame_other_ns"), 15_800_000.0);
+        let sum: f64 = c.iter().filter(|(n, _)| n != "sim_frame_ns").map(|(_, v)| v).sum();
+        assert_eq!(sum, get(&c, "sim_frame_ns"));
+    }
+
+    #[test]
+    fn the_other_rows_cannot_claim_more_than_the_steps_left() {
+        let t0 = Instant::now();
+        let mut l = Ledger::new();
+        l.begin_frame(t0);
+        l.add(Step::Tick, 8_000_000);
+        l.add_row(Key::Loop("a"), 1_500_000);
+        l.add_row(Key::Thread(2), 9_000_000);
+        l.begin_frame(at(t0, 10));
+        let r = l.rows();
+        assert_eq!(r.extra(Key::Loop("a")), 1_500_000);
+        assert_eq!(r.extra(Key::Thread(2)), 500_000, "clamped to what was left");
+        assert_eq!(r.other_ns, 0);
+        let all: u64 = r.step_ns.iter().sum::<u64>() + r.extra.iter().map(|(_, n)| n).sum::<u64>() + r.other_ns;
+        assert_eq!(all, r.frame_ns);
+    }
+
+    #[test]
+    fn hooks_by_label_and_other_threads_come_from_the_recorder() {
+        use timeline::frame_rows as rows;
+        begin_frame(1);
+        rows::hook("flare_store_enter", 400_000);
+        rows::hook("flare_store_enter", 100_000);
+        rows::hook("bots_phantom_pads", 250_000);
+        rows::slice(1, 9_000_000); // the frame's own thread: not a row
+        rows::slice(7, 2_000_000);
+        std::thread::sleep(std::time::Duration::from_millis(12));
+        begin_frame(1);
+        let r = rows();
+        assert_eq!(r.extra(Key::Hook("flare_store_enter")), 500_000);
+        assert_eq!(r.extra(Key::Hook("bots_phantom_pads")), 250_000);
+        assert_eq!(r.extra(Key::Thread(7)), 2_000_000);
+        assert_eq!(r.extra(Key::Thread(1)), 0);
     }
 
     #[test]

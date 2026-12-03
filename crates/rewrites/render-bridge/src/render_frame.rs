@@ -266,7 +266,7 @@ fn loop_present(me: &RenderFrame, cpu: &mut CpuAbi, ctx: &mut ExecCtx) -> Result
 fn run(me: &RenderFrame, frame: Frame, step: Step, cpu: &mut CpuAbi, ctx: &mut ExecCtx) -> Result<TransferAbi, GuestFault> {
     use engine::frame_ledger::{self as ledger, Step as Ft};
     if step == Step::Start {
-        ledger::begin_frame();
+        ledger::begin_frame(ctx.thread_id);
     }
     let rt = Arc::clone(ctx.runtime());
     let mut mem = rt.memory();

@@ -24,6 +24,8 @@
 pub mod host;
 // The host's monotonic and wall clocks, the page's on wasm32 (host_clock.rs).
 pub mod host_clock;
+// Hook, loop-item and thread-slice time for the sim frame ledger.
+pub mod frame_rows;
 pub mod phase;
 pub mod native;
 pub mod setup;

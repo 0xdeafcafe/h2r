@@ -1086,6 +1086,20 @@ points! { ALL;
     UI_LOADING_START @ 0x0002_8980: [fn(progress: ecx) ret 0]; "docs/rewrites/native-render/ui/native-menus-overlay.md";
     UI_LOADING_CLOSE @ 0x0002_8950: [fn() ret 0]; "docs/rewrites/native-render/ui/native-menus-overlay.md";
     UI_LOADING_DRAW @ 0x0002_89e0: [fn() -> al ret 0], Optional; "docs/rewrites/native-render/native-renderer.md";
+    /// The main loop's items that no feature otherwise names
+    /// (`docs/extensions/game/high-framerate.md`, "In the guest"): the map
+    /// and state transitions, the input poll and its decode, the frame
+    /// timing, the tick budget, the player-control preparation and the
+    /// controller feedback. The frame ledger times them
+    /// (`frame_items`), one row each.
+    LOOP_TRANSITION_MAP @ 0x0018_f1c0: [opaque], Optional; "docs/extensions/game/high-framerate.md";
+    LOOP_TRANSITION_STATE @ 0x0018_e810: [opaque], Optional; "docs/extensions/game/high-framerate.md";
+    LOOP_INPUT_POLL @ 0x0012_4950: [opaque], Optional; "docs/extensions/game/high-framerate.md";
+    LOOP_INPUT_DECODE @ 0x0021_7c40: [opaque], Optional; "docs/extensions/game/high-framerate.md";
+    LOOP_FRAME_TIMING @ 0x0012_b0e0: [opaque], Optional; "docs/extensions/game/high-framerate.md";
+    LOOP_TICK_BUDGET @ 0x0014_6660: [opaque], Optional; "docs/extensions/game/high-framerate.md";
+    LOOP_CONTROL_PREPARE @ 0x0018_70a0: [opaque], Optional; "docs/extensions/game/high-framerate.md";
+    LOOP_RUMBLE @ 0x0022_2a70: [opaque], Optional; "docs/extensions/game/high-framerate.md";
     NETWORK_PRE_UPDATE @ 0x0008_df50: [opaque], Optional; "docs/retail/engine-map/README.md";
     NETWORK_POST_UPDATE @ 0x0008_dfc0: [opaque], Optional; "docs/retail/engine-map/README.md";
     /// The game-end path; the end latch is game globals `+0x1128`. Sets

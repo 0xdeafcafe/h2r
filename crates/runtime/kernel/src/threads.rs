@@ -580,6 +580,7 @@ impl Machine {
             let mut charged = 0u64;
             // Frame stats charge a guest scope (the render front-end) only
             // to the thread that opened it.
+            let slice_began = timeline::host_clock::Instant::now();
             timeline::phase::guest_thread(Some(tid));
             let yields = self.transfer_yields.is_some_and(|n| self.held_runs < n);
             let (transfer, preempted, spent) = loop {
@@ -624,6 +625,11 @@ impl Machine {
                 resume = next;
             };
             timeline::phase::guest_thread(None);
+            // The frame ledger's thread rows (engine::frame_ledger).
+            timeline::frame_rows::slice(
+                tid,
+                u64::try_from(slice_began.elapsed().as_nanos()).unwrap_or(u64::MAX),
+            );
             slice.set_arg("accesses", charged);
             drop(slice);
             {

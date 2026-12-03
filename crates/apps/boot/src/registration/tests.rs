@@ -1375,6 +1375,18 @@ fn every_rendering_session_keeps_the_flare_state_out_of_the_arena() {
     }
 }
 
+/// Every rendering session times the main loop's items for the frame
+/// ledger (docs/extensions/agent/agent-api-sim.md, "Frame rows").
+#[test]
+fn every_rendering_session_times_the_main_loops_items() {
+    let profile = super::compiled_render_hooks();
+    let play = Case { coop_live: true, ..Case::full("") };
+    let lockstep = Case { lockstep: true, ..play.clone() };
+    for case in [&play, &lockstep] {
+        assert!(hooked_at(registry_for_profile(case, profile), "SOUND_UPDATE").contains(&crate::frame_items::ID));
+    }
+}
+
 /// A recording and its replay register the render stream alike, so the
 /// film's simulation hooks match whatever window either had.
 #[test]

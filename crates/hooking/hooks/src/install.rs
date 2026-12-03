@@ -137,6 +137,32 @@ struct Link<F: ?Sized> {
     f: Arc<F>,
     name: Option<String>,
     seen: AtomicBool,
+    /// The frame ledger's row for a link of the `RENDER_FRAME` chain.
+    row: Option<&'static str>,
+}
+
+/// `feature_label` as a counter name: lower case, one `_` for each run of
+/// other characters.
+fn row_name(feature: &str, label: &str) -> String {
+    let mut out = String::new();
+    for c in feature.chars().chain(std::iter::once('_')).chain(label.chars()) {
+        if c.is_ascii_alphanumeric() {
+            out.push(c.to_ascii_lowercase());
+        } else if !out.ends_with('_') {
+            out.push('_');
+        }
+    }
+    out.trim_end_matches('_').to_owned()
+}
+
+/// Times a link of the `RENDER_FRAME` chain into the frame ledger's hook
+/// rows (docs/extensions/agent/agent-api-sim.md, "Frame rows").
+fn timed<T>(row: Option<&'static str>, run: impl FnOnce() -> T) -> T {
+    let Some(row) = row else { return run() };
+    let at = timeline::host_clock::Instant::now();
+    let out = run();
+    timeline::frame_rows::hook(row, u64::try_from(at.elapsed().as_nanos()).unwrap_or(u64::MAX));
+    out
 }
 
 impl<F: ?Sized> Link<F> {
@@ -147,6 +173,9 @@ impl<F: ?Sized> Link<F> {
                 format!("{} {} {}:{}", h.point.name, h.kind().as_str(), h.feature, h.label)
             }),
             seen: AtomicBool::new(false),
+            // Named once, when the plan installs: a few dozen strings.
+            row: (h.point.name == "RENDER_FRAME")
+                .then(|| &*Box::leak(row_name(h.feature, h.label).into_boxed_str())),
         })
     }
     fn announce(&self) {
@@ -465,21 +494,25 @@ fn place(d: &mut runtime::Dispatch, c: Chain, body: Body) {
     d.register_override(addr, name, move |cpu, ctx, _| {
         for o in &observe_before {
             o.announce();
-            (o.f)(&Obs {
-                thread_id: ctx.thread_id,
-                cpu,
-                runtime: ctx.runtime(),
-                addr,
-                point,
+            timed(o.row, || {
+                (o.f)(&Obs {
+                    thread_id: ctx.thread_id,
+                    cpu,
+                    runtime: ctx.runtime(),
+                    addr,
+                    point,
+                })
             });
         }
         for b in &before {
             b.announce();
-            let flow = (b.f)(&mut Call {
-                cpu,
-                ctx,
-                addr,
-                point,
+            let flow = timed(b.row, || {
+                (b.f)(&mut Call {
+                    cpu,
+                    ctx,
+                    addr,
+                    point,
+                })
             })?;
             if let Flow::Return(t) = flow {
                 return Ok(t);
@@ -502,21 +535,25 @@ fn place(d: &mut runtime::Dispatch, c: Chain, body: Body) {
             ctx.call_guest_named(cpu, &mut mem, shadow, AFTER_HOOKS, move |cpu, ctx| {
                 for a in after.iter() {
                     a.announce();
-                    (a.f)(&mut Call {
-                        cpu,
-                        ctx,
-                        addr,
-                        point,
+                    timed(a.row, || {
+                        (a.f)(&mut Call {
+                            cpu,
+                            ctx,
+                            addr,
+                            point,
+                        })
                     })?;
                 }
                 for o in observe_after.iter() {
                     o.announce();
-                    (o.f)(&Obs {
-                        thread_id: ctx.thread_id,
-                        cpu,
-                        runtime: ctx.runtime(),
-                        addr,
-                        point,
+                    timed(o.row, || {
+                        (o.f)(&Obs {
+                            thread_id: ctx.thread_id,
+                            cpu,
+                            runtime: ctx.runtime(),
+                            addr,
+                            point,
+                        })
                     });
                 }
                 Ok(TransferAbi::ret(return_pc))
@@ -535,5 +572,28 @@ fn place(d: &mut runtime::Dispatch, c: Chain, body: Body) {
     }
     if context_only {
         d.mark_context_only(addr);
+    }
+}
+
+#[cfg(test)]
+mod row_tests {
+    use super::*;
+
+    #[test]
+    fn a_hook_row_is_the_feature_and_label_in_snake_case() {
+        assert_eq!(row_name("flare-store", "enter the render's flare state"), "flare_store_enter_the_render_s_flare_state");
+        assert_eq!(row_name("map-slots", "drop outdated map slots"), "map_slots_drop_outdated_map_slots");
+        assert_eq!(row_name("a", "B  c!"), "a_b_c");
+    }
+
+    #[test]
+    fn only_a_timed_link_charges_the_ledger() {
+        let _ = timeline::frame_rows::drain();
+        assert_eq!(timed(None, || 7), 7);
+        assert!(timeline::frame_rows::drain().named.is_empty());
+        assert_eq!(timed(Some("row_tests_probe"), || 8), 8);
+        let d = timeline::frame_rows::drain();
+        assert_eq!(d.named.len(), 1);
+        assert_eq!(d.named[0].1, "row_tests_probe");
     }
 }
