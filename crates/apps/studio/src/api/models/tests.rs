@@ -73,7 +73,7 @@ fn unsc_first_person(models: impl Fn(&content_kit::kit::Tags) -> Vec<TagId>) -> 
         content_kit::kit::Facts::read_with_class(&mut map, content_kit::fixture::fixture_class())
             .unwrap();
     let mut set = TagSet::from_map(&mut map).unwrap();
-    let looks = content_kit::kit::install_all(&mut set, &facts).unwrap();
+    let looks = content_kit::kit::install_all_with(&mut set, &facts, Some(&content_kit::fixture::atlas())).unwrap();
     let unsc = looks[content_kit::Style::Unsc.index()];
     let models = models(&unsc);
     let entry = set.tag_mut(unsc.weapon).expect("the weap");

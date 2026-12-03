@@ -19,6 +19,7 @@ fn given() -> Given {
     Given {
         class: Some(fixture_class()),
         tag_memory: None,
+        atlas: Some(crate::fixture::atlas()),
     }
 }
 

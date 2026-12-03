@@ -645,6 +645,39 @@ a generated PNG: import, package, export and a rebuild from the exported
 copy equal byte for byte; the picker's refusals by name; both preview
 images at native size and at a lower mip.
 
+
+## Project history
+
+`history.*` (`api/history.rs`, over `workspace::history`) keeps a project's
+files in a Git repository of the user's own; the design is
+[project-history.md](../project-history.md). The History window
+(`ui/history.rs`) sends the same calls, and its state is `app.history`.
+
+| Method | Params | Answers |
+|---|---|---|
+| `history.new` | `{root, id, name, git?}` | a package folder with its `package.toml`; with `git`, the history started and open. `{root, package, git}` |
+| `history.start` | `{root}` | `git init` at the folder with the ignore and attribute rules. `{root, branch}` |
+| `history.open` | `{root}` | the repository `root` is in. `{root, branch}` |
+| `history.status` | `{}` | `{open, root, branch, has_commits, entries: [{path, from?, staged?, unstaged?}]}`; a change is added, modified, deleted, renamed, untracked or conflicted |
+| `history.diff` | `{path, staged?}` | `{path, staged, binary, text, added, removed}`; a binary file has no text |
+| `history.stage`, `history.unstage` | `{paths?}` (all when none) | `{staged}`: the paths staged in all |
+| `history.commit` | `{message}` | `{commit, short}` |
+| `history.restore` | `{paths}` | `{restored}`: the paths as the last commit has them |
+| `history.log` | `{path, limit?}` | `{path, commits: [{id, short, author, date, subject}]}`, newest first |
+
+`REFUSED`: a root that is, holds or lies inside the data root or tag tree;
+a root inside another checkout (no nested repository) or one that already
+is a repository; no open history; an empty message, nothing staged, a
+conflicted path or no author identity on a commit; a restore of a new
+file that is not staged. `FAILED` is a `git` error with its stderr. Tests:
+`api/tests/history_tests.rs`.
+
+```sh
+h2 studio history.new '{"root":"/Users/me/Projects/grip","id":"grip","name":"Grip","git":true}'
+h2 studio history.status
+h2 studio history.diff '{"path":"grip.yaml"}'
+```
+
 ## Errors
 
 The JSON-RPC codes (`-32700` parse, `-32601` no such method, `-32602`

@@ -557,6 +557,7 @@ Reading and converting Halo 1 data:
 - [editor-scenario.md](apps/studio/editor-scenario.md): the editor for developers, Scenario: the Maps list, packages, Halo 1 maps, the Map Pack, what the viewport shows
 - [editor-play.md](apps/studio/editor-play.md): the editor for developers, play and pair, game variants and playlists
 - [editor-tags.md](apps/studio/editor-tags.md): the editor for developers, the Tags tool: field registry, document, bundles, windows and panel
+- [project-history.md](apps/studio/project-history.md): a project's history in Git: the authoring root, ignore and LFS rules, status, diff, stage, commit, restore, per-asset log
 - [scenario-editor.md](tools/scenario-edit/scenario-editor.md): the scenario placement editor (`crates/tools/scenario-edit`): blocks, fields, save rules, packages
 - [rules-editors.md](formats/rules/rules-editors.md): game type scripts in VS Code and Zed: the extensions in `editors/`, `h2 rules editors`, the language server's features, CI and troubleshooting
 - [variants.md](formats/variants/variants.md): the game variant record, its schema and saved files (`crates/formats/variants`)

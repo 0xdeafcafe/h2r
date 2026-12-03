@@ -20,6 +20,7 @@ pub mod disc_values;
 mod favourites;
 pub(crate) mod convert;
 pub(crate) mod new_map;
+pub mod history;
 pub mod hud;
 pub mod kinds;
 pub mod live;
@@ -411,6 +412,10 @@ pub enum Action {
     Forge(forge_variants::ForgeAction),
     /// Run a package document control through the package API handlers.
     PackageCommand { method: &'static str, params: serde_json::Value },
+    /// Run a History window control through the `history.*` handlers.
+    HistoryCommand { method: &'static str, params: serde_json::Value },
+    /// Show or hide the History window.
+    HistoryWindow(bool),
     /// **Fork for this map**: the asset's edit lines for the open map, in
     /// the edit target (`app::mods`).
     ForkAsset { asset: String },
@@ -835,6 +840,8 @@ pub struct App {
     /// Voices: the clone's datasets, jobs and sidecar (`voices`).
     pub voices: voices::Voices,
     pub(crate) package_document: package_doc::Document,
+    /// The authoring repository's history (`history`).
+    pub history: history::History,
     /// The game type script editor (`rules_edit`).
     pub rules: rules_edit::RulesEditor,
     /// The Shader tab's WGSL drafts and pushed overrides (`shader_override`).
@@ -951,6 +958,7 @@ impl App {
             announcer: Default::default(),
             voices: Default::default(),
             package_document: Default::default(),
+            history: Default::default(),
             rules: Default::default(),
             shader_overrides: Default::default(),
             tabs: Default::default(),
@@ -1398,6 +1406,8 @@ impl App {
             Action::ClearBrowse => self.clear_browse(),
             Action::Forge(action) => self.run_forge(action),
             Action::PackageCommand { method, params } => self.package_command(method, params),
+            Action::HistoryWindow(shown) => self.history.shown = shown,
+            Action::HistoryCommand { method, params } => crate::api::history_command(self, method, params),
             Action::ForkAsset { asset } => self.fork_asset(&asset),
             Action::RevertAsset { asset } => self.revert_asset(&asset),
             Action::RefreshProblems(source) => self.refresh_problems(source.as_deref()),

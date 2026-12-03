@@ -297,6 +297,16 @@ pub mod method {
     pub const GROUND_SAVE: &str = "ground.save";
     pub const SIEGE_LAYOUT: &str = "siege.layout";
     pub const MAP_NEW: &str = "map.new";
+    pub const HISTORY_NEW: &str = "history.new";
+    pub const HISTORY_START: &str = "history.start";
+    pub const HISTORY_OPEN: &str = "history.open";
+    pub const HISTORY_STATUS: &str = "history.status";
+    pub const HISTORY_DIFF: &str = "history.diff";
+    pub const HISTORY_STAGE: &str = "history.stage";
+    pub const HISTORY_UNSTAGE: &str = "history.unstage";
+    pub const HISTORY_COMMIT: &str = "history.commit";
+    pub const HISTORY_RESTORE: &str = "history.restore";
+    pub const HISTORY_LOG: &str = "history.log";
     pub const PLAYTEST_STATIC: &str = "playtest.static";
     pub const PLAYTEST_RUN: &str = "playtest.run";
     pub const PLAYTEST_STATUS: &str = "playtest.status";

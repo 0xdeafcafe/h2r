@@ -29,6 +29,7 @@ mod uv;
 mod outliner;
 mod palette;
 mod menu_commands;
+mod history;
 mod package;
 mod perf_overlay;
 mod play;
@@ -188,6 +189,7 @@ pub struct Studio {
     /// The browser panel's state.
     pub browser: browser::BrowserUi,
     package: package::PackageUi,
+    history: history::HistoryUi,
     /// The Problems panel's state.
     pub problems: problems::ProblemsUi,
     /// The Review panel's state.
@@ -357,6 +359,7 @@ impl Studio {
             scripts: scripts::ScriptsUi::default(),
             browser: browser::BrowserUi::default(),
             package: package::PackageUi::default(),
+            history: history::HistoryUi::default(),
             problems: problems::ProblemsUi::default(),
             review: review::ReviewUi::default(),
             chat: chat::ChatUi::default(),
@@ -671,6 +674,7 @@ impl Studio {
             // Image generation: the Generate window over any tool, opened from
             // a bitmap's slot (app::image_gen).
             image_gen::window(ui, app, self.dialogs, &mut actions, &mut self.image_editor, gpu);
+            history::window(ui, app, &mut self.history, &mut actions);
         }
         // After the Map tab: Game in the same frame would take its focus.
         if focus_game && self.want_tab.is_none() {

@@ -71,6 +71,9 @@ pub struct Given {
     pub class: Option<(String, String)>,
     /// The tag memory a multiplayer map may have, not the engine's.
     pub tag_memory: Option<u32>,
+    /// The atlas the three looks are painted on, not the built-in PNGs
+    /// (the invented fixture's; they are LFS pointers without LFS).
+    pub atlas: Option<crate::texture::Rgba>,
 }
 
 /// `original` (the multiplayer map `stem`) with the kit added.
@@ -99,7 +102,7 @@ pub fn add_pogo_with(original: &[u8], stem: &str, given: &Given) -> Result<Added
     let mut set = TagSet::from_map(&mut map).with_context(|| format!("{stem}: its tags"))?;
     let before = set.slots.len();
     let looks =
-        kit::install_all(&mut set, &facts).with_context(|| format!("{stem}: the pogo kit"))?;
+        kit::install_all_with(&mut set, &facts, given.atlas.as_ref()).with_context(|| format!("{stem}: the pogo kit"))?;
     // The version travels in the map.
     set.intern(&marker_string())?;
     // The headroom is checked here, against the layout built, so a

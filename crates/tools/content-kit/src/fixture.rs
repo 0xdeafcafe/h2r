@@ -134,12 +134,28 @@ pub fn fixture(pad: usize) -> Vec<u8> {
     set.build().expect("the fixture builds").0
 }
 
+/// The invented atlas the fixture's kit is painted on: the size the kit's
+/// regions are laid on, a diagonal ramp. The built-in PNGs are Git LFS
+/// pointers in a checkout without LFS, and the fixture is invented anyway.
+pub fn atlas() -> crate::texture::Rgba {
+    let (w, h) = crate::source::atlas_size();
+    let (width, height) = (u32::from(w), u32::from(h));
+    let mut pixels = Vec::with_capacity(width as usize * height as usize * 4);
+    for y in 0..height {
+        for x in 0..width {
+            pixels.extend([(x % 251) as u8, (y % 251) as u8, ((x + y) % 251) as u8, 255]);
+        }
+    }
+    crate::texture::Rgba { width, height, pixels }
+}
+
 /// The fixture with the kit in it, built as the game serves a map
 /// ([`crate::inject::add_pogo_with`], the class given).
 pub fn kitted() -> crate::inject::Added {
     let given = crate::inject::Given {
         class: Some(fixture_class()),
         tag_memory: None,
+        atlas: Some(atlas()),
     };
     crate::inject::add_pogo_with(&fixture(0), "court", &given).expect("the kit goes into the fixture")
 }

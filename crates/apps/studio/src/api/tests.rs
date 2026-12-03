@@ -48,6 +48,7 @@ mod ui_setting_tests;
 mod shader_tests;
 mod siege_tests;
 mod new_map_tests;
+mod history_tests;
 mod project_levels_tests;
 mod perf_tests;
 
@@ -204,6 +205,10 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             if name != m::JOB_START {
                 app.start_job("h2-help", &json!({})).unwrap();
             }
+        }
+        // A started project with a note, in the state the example needs.
+        n if n.starts_with("history.") && n != m::HISTORY_NEW && n != m::HISTORY_START => {
+            history_tests::setup(api, app, t, n);
         }
         m::DOC_SAVE => c(
             m::DOC_SAVE_AS,

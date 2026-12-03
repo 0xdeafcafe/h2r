@@ -363,6 +363,10 @@ pub fn draw(
     }
     if st.root == Root::Packages {
         super::package::new_package(ui, &mut st.new_package_name, actions);
+        ui.same_line();
+        if ui.button("History...") {
+            actions.push(Action::HistoryWindow(!app.history.shown));
+        }
         // Where a dropped source file goes.
         ui.text_disabled(match st.drop_package().or_else(|| app.edit_target()) {
             Some(package) => format!("Drop a WAV, a PNG or a model YAML here to add it to {package}"),

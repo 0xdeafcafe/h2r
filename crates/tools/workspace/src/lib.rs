@@ -91,6 +91,7 @@ mod game;
 mod ground;
 mod hash;
 mod hud;
+pub mod history;
 pub mod import;
 pub mod importer;
 pub mod kits;
@@ -144,6 +145,8 @@ mod level_tests;
 mod mod_tests;
 #[cfg(test)]
 mod pogo_tests;
+#[cfg(test)]
+mod history_tests;
 #[cfg(test)]
 mod project_tests;
 #[cfg(test)]

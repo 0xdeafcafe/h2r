@@ -231,4 +231,7 @@ pub fn register(api: &mut Api) {
     // map.new: File > New map, a starter map built and opened
     // (app::new_map, starter_map).
     api.register(Box::new(super::new_map::NewMap));
+    // history.*: the authoring folder's Git history, status, diff, stage,
+    // commit, restore and per-asset log (workspace::history).
+    api.register(Box::new(super::history::History));
 }

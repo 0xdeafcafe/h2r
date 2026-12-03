@@ -779,11 +779,27 @@ pub fn make_index_room(set: &mut TagSet) {
 /// the three looks, by [`Style::index`]. The set's index gains room for
 /// them first (`h1_assets::sounds::convert::make_index_room`).
 pub fn install_all(set: &mut TagSet, facts: &Facts) -> Result<[Tags; 3]> {
+    install_all_with(set, facts, None)
+}
+
+/// [`install_all`] with the three looks painted on a given atlas instead
+/// of the built-in PNGs (which are Git LFS pointers in a checkout without
+/// LFS): the invented fixture's, so its tests need no LFS content.
+pub fn install_all_with(
+    set: &mut TagSet,
+    facts: &Facts,
+    atlas: Option<&texture::Rgba>,
+) -> Result<[Tags; 3]> {
     h1_assets::sounds::convert::make_index_room(set);
     let shared = install_shared(set, facts)?;
     let mut looks = Vec::with_capacity(Style::ALL.len());
     for style in Style::ALL {
-        looks.push(install(set, facts, shared, style).with_context(|| style.id().to_owned())?);
+        let one = match atlas {
+            None => install(set, facts, shared, style),
+            Some(atlas) => Source::builtin(style)
+                .and_then(|source| install_from(set, facts, shared, style, &source, atlas)),
+        };
+        looks.push(one.with_context(|| style.id().to_owned())?);
     }
     looks
         .try_into()

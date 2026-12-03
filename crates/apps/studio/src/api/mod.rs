@@ -50,6 +50,7 @@ mod disc;
 mod forge_variants;
 mod game_script;
 mod geometry;
+mod history;
 mod hud;
 mod image_gen;
 mod import;
@@ -106,6 +107,7 @@ mod workspace;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use history::history_command;
 pub use params::P;
 pub(crate) use params::block_name;
 pub use seams::Provider;
