@@ -1,8 +1,7 @@
 //! Hand aim's pure part (docs/extensions/game/vr-head-look.md, "Hand aim";
 //! design `hand-aim-design.md` section 6): the right hand's aim ray becomes
-//! the player's yaw and pitch, the right stick snaps a rig heading, the rig
-//! (the body) follows the hand past a zone, and the left stick moves along
-//! the body.
+//! the player's yaw and pitch, the right stick turns a rig heading, and the
+//! left stick moves along the head.
 //!
 //! Frames. Poses are OpenXR LOCAL (x right, y up, -z forward, metres). The
 //! **rig** is a heading `rig` (radians, the game's own sense: +yaw turns
@@ -15,8 +14,7 @@
 //!
 //! 1. changes of the game's yaw that this module did not write (a teleport,
 //!    a lunge, a biped reseed, a mouse) turn the rig by the same amount;
-//! 2. the right stick turns the rig (snap or smooth), then the rig follows
-//!    the hand's heading ([`follow_turn`]);
+//! 2. the right stick turns the rig (snap or smooth);
 //! 3. the hand's aim direction is smoothed (One Euro) and cast from the
 //!    hand by the caller; the hit distance is low-passed in 1/d and floored
 //!    at [`MIN_DISTANCE`] so a gun poked at a wall does not cross the eyes;
@@ -24,7 +22,7 @@
 //!    unit's eye) to that point, so retail's own muzzle turn lands the shot
 //!    where the hand points.
 //!
-//! The left stick's rotation (rig heading minus aim heading) and the
+//! The left stick's rotation (head heading minus aim heading) and the
 //! zeroed right stick reach the headset pad through [`set_pad`] and
 //! [`pad_adjust`].
 
@@ -51,29 +49,6 @@ const SNAP_REARM: f32 = 0.3;
 /// Smooth turn: dead zone and full-deflection rate (radians a second).
 const SMOOTH_DEAD: f32 = 0.15;
 const SMOOTH_RATE: f32 = 2.1;
-
-/// The body follows the hand. While the hand's heading is within
-/// `FOLLOW_ZONE_DEG` of the rig (yaw), nothing turns. Past it the rig turns
-/// toward the hand at a rate that eases in (smoothstep) from 0 at the edge
-/// to `FOLLOW_MAX_DEG_S` once the hand is `FOLLOW_EASE_DEG` beyond the edge.
-/// The three numbers that tune it, in degrees and degrees a second.
-pub const FOLLOW_ZONE_DEG: f32 = 30.0;
-pub const FOLLOW_EASE_DEG: f32 = 30.0;
-pub const FOLLOW_MAX_DEG_S: f32 = 45.0;
-
-/// The rig's turn this tick (radians, +left) toward a hand at heading
-/// `hand` from the rig (+left): zero inside the zone, eased past it, never
-/// more than the hand's excess over the zone edge, so it never overshoots.
-pub fn follow_turn(hand: f32, dt: f32) -> f32 {
-    let hand = wrap(hand);
-    let excess = hand.abs() - FOLLOW_ZONE_DEG.to_radians();
-    if !(excess > 0.0) || !dt.is_finite() {
-        return 0.0;
-    }
-    let t = (excess / FOLLOW_EASE_DEG.to_radians()).min(1.0);
-    let rate = FOLLOW_MAX_DEG_S.to_radians() * t * t * (3.0 - 2.0 * t);
-    hand.signum() * (rate * dt).min(excess)
-}
 
 /// How the right stick turns the rig.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -134,6 +109,8 @@ pub struct Frame {
     /// The right hand's aim pose in LOCAL: orientation `[x, y, z, w]`, metres.
     pub aim_q: [f32; 4],
     pub aim_p: [f32; 3],
+    /// The head's orientation in LOCAL.
+    pub head_q: [f32; 4],
     /// The retail camera's position and the shot's origin (the unit's eye),
     /// world units.
     pub camera: [f32; 3],
@@ -153,7 +130,7 @@ pub struct Output {
     pub pitch: f32,
     /// The rig heading after the tick.
     pub rig: f32,
-    /// The left stick's rotation: rig (body) heading minus aim heading.
+    /// The left stick's rotation: head heading minus aim heading.
     pub rotate: f32,
     /// The convergence distance used, world units.
     pub distance: f32,
@@ -167,7 +144,22 @@ pub struct HandAim {
     inv: Option<f32>,
     dir: [OneEuro; 3],
     armed: bool,
+    /// The heading the left stick walks along, relative to the rig: the
+    /// head's, held inside [`WALK_DEADBAND_DEG`].
+    walk: Option<f32>,
     pub turn: Turn,
+}
+
+/// The walk heading follows the head only once the head has turned more
+/// than this from it, and then trails it by this much: small head motions
+/// never swing the walking direction (less sway, less nausea).
+pub const WALK_DEADBAND_DEG: f32 = 5.0;
+
+/// `walk` dragged by `head` with a dead band of `band` radians either side.
+pub fn walk_heading(walk: Option<f32>, head: f32, band: f32) -> f32 {
+    let Some(w) = walk else { return head };
+    let off = wrap(head - w);
+    if off.abs() <= band { w } else { wrap(head - band * off.signum()) }
 }
 
 impl HandAim {
@@ -201,6 +193,8 @@ impl HandAim {
             self.armed = true;
         }
         rig += self.stick_turn(f.rx, dt);
+        rig = rig.rem_euclid(TAU);
+        self.rig = Some(rig);
 
         let fwd = rotate(f.aim_q, [0.0, 0.0, -1.0]);
         let local = [
@@ -208,13 +202,6 @@ impl HandAim {
             self.dir[1].apply(fwd[1], dt),
             self.dir[2].apply(fwd[2], dt),
         ];
-        // The body follows the hand (a hand pointing up or down has no heading).
-        if local[0].hypot(local[2]) > 0.2 {
-            rig += follow_turn((-local[0]).atan2(-local[2]), dt);
-        }
-        rig = rig.rem_euclid(TAU);
-        self.rig = Some(rig);
-
         let dir = norm(to_world(rig, local)).unwrap_or_else(|| norm(to_world(rig, fwd)).unwrap_or([1.0, 0.0, 0.0]));
         let origin = add(f.camera, scale(to_world(rig, f.aim_p), 1.0 / frame_types::world_scale::unit_m()));
 
@@ -231,7 +218,11 @@ impl HandAim {
         let (yaw, pitch) = angles(f.eye, point);
         self.written = yaw.rem_euclid(TAU);
 
-        let rotate = wrap(rig - self.written);
+        let walk = head_heading(f.head_q).map(|h| walk_heading(self.walk, h, WALK_DEADBAND_DEG.to_radians()));
+        if walk.is_some() {
+            self.walk = walk;
+        }
+        let rotate = self.walk.map_or(0.0, |h| wrap(rig + h - self.written));
         Output { yaw, pitch, rig, rotate, distance }
     }
 
@@ -267,6 +258,23 @@ pub fn wrap(a: f32) -> f32 {
 pub fn angles(eye: [f32; 3], point: [f32; 3]) -> (f32, f32) {
     let Some(d) = norm(sub(point, eye)) else { return (0.0, 0.0) };
     (d[1].atan2(d[0]), d[2].clamp(-1.0, 1.0).asin())
+}
+
+/// The head's heading relative to the rig (+left, 0 along the rig's
+/// forward): from its forward, or from its up when it looks straight up or
+/// down. `None` for an unusable orientation.
+pub fn head_heading(q: [f32; 4]) -> Option<f32> {
+    let f = rotate(q, [0.0, 0.0, -1.0]);
+    let (x, z) = if f[0].hypot(f[2]) > 0.2 {
+        (f[0], f[2])
+    } else {
+        // Looking up: the head's up points back; down: forward.
+        let u = rotate(q, [0.0, 1.0, 0.0]);
+        let s = if f[1] > 0.0 { -1.0 } else { 1.0 };
+        (u[0] * s, u[2] * s)
+    };
+    let h = (-x).atan2(-z);
+    h.is_finite().then_some(h)
 }
 
 /// The stick `(x right, y forward)` turned by `delta` (+left): the same
@@ -324,7 +332,7 @@ fn norm(a: [f32; 3]) -> Option<[f32; 3]> {
 /// What the headset pad does while hand aim is live.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PadAdjust {
-    /// Rotation of the left stick (rig heading minus aim heading).
+    /// Rotation of the left stick (head heading minus aim heading).
     pub rotate: f32,
 }
 
@@ -381,6 +389,7 @@ mod tests {
             game_yaw: 0.0,
             aim_q: ID,
             aim_p: [0.2, -0.3, -0.3],
+            head_q: ID,
             camera: [10.0, 20.0, 1.5],
             eye: [10.0, 20.0, 1.5],
             reach: 50.0,
@@ -465,12 +474,12 @@ mod tests {
         f.aim_q = [a.sin(), 0.0, 0.0, a.cos()];
         let out = h.step(&f, |_, _| None);
         assert!(close(out.pitch, 30f32.to_radians()), "{}", out.pitch);
-        // Turn left 25 degrees about y (XR +y rotation turns -z toward -x).
+        // Turn left 40 degrees about y (XR +y rotation turns -z toward -x).
         let mut h = HandAim::new();
-        let a = 25f32.to_radians() / 2.0;
+        let a = 40f32.to_radians() / 2.0;
         f.aim_q = [0.0, a.sin(), 0.0, a.cos()];
         let out = h.step(&f, |_, _| None);
-        assert!(close(wrap(out.yaw), 25f32.to_radians()), "{}", out.yaw);
+        assert!(close(wrap(out.yaw), 40f32.to_radians()), "{}", out.yaw);
     }
 
     #[test]
@@ -547,82 +556,52 @@ mod tests {
     }
 
     #[test]
-    fn the_left_stick_turns_by_the_given_rotation() {
+    fn the_left_stick_turns_with_the_head_heading() {
+        // Head looking where the aim does: no change.
         assert_eq!(rotate_stick(0.0, 1.0, 0.0), (0.0, 1.0));
+        // Head 90 degrees left of the aim: pushing forward moves left of the aim.
         let (x, y) = rotate_stick(0.0, 1.0, PI / 2.0);
         assert!(close(x, -1.0) && close(y, 0.0), "{x} {y}");
+        // Head 90 left, push right: moves forward of the aim.
         let (x, y) = rotate_stick(1.0, 0.0, PI / 2.0);
         assert!(close(x, 0.0) && close(y, 1.0), "{x} {y}");
+        // Length is kept.
         let (x, y) = rotate_stick(0.6, 0.8, 1.234);
         assert!(close(x.hypot(y), 1.0));
     }
 
-    fn hand_at(deg: f32) -> [f32; 4] {
-        let a = deg.to_radians() / 2.0;
-        [0.0, a.sin(), 0.0, a.cos()]
+    #[test]
+    fn the_walk_heading_holds_inside_five_degrees_and_trails_past_it() {
+        let band = WALK_DEADBAND_DEG.to_radians();
+        let d = |x: f32| x.to_radians();
+        assert!(close(walk_heading(None, d(20.0), band), d(20.0)), "seeded from the head");
+        assert!(close(walk_heading(Some(0.0), d(4.0), band), 0.0), "inside the band: held");
+        assert!(close(walk_heading(Some(0.0), d(-4.9), band), 0.0));
+        assert!(close(walk_heading(Some(0.0), d(30.0), band), d(25.0)), "past it: trails by 5");
+        assert!(close(walk_heading(Some(0.0), d(-30.0), band), d(-25.0)));
     }
 
     #[test]
-    fn no_turn_inside_the_zone() {
-        for d in [0.0f32, 10.0, 29.9, -29.9] {
-            assert_eq!(follow_turn(d.to_radians(), 0.1), 0.0, "{d}");
-        }
-        let mut h = HandAim::new();
-        let mut f = Frame { aim_q: hand_at(25.0), ..frame() };
-        let base = go(&mut h, &mut f, |_, _| None).rig;
-        for _ in 0..30 {
-            assert!(close(go(&mut h, &mut f, |_, _| None).rig, base));
-        }
+    fn the_head_heading_is_its_yaw_and_survives_looking_down() {
+        assert!(close(head_heading(ID).unwrap(), 0.0));
+        let a = 50f32.to_radians() / 2.0;
+        assert!(close(head_heading([0.0, a.sin(), 0.0, a.cos()]).unwrap(), 50f32.to_radians()));
+        // Looking straight down with the head's top toward forward.
+        let a = -PI / 4.0;
+        let down = [a.sin(), 0.0, 0.0, a.cos()];
+        assert!(close(head_heading(down).unwrap(), 0.0), "{:?}", head_heading(down));
     }
 
     #[test]
-    fn the_rate_eases_in_and_caps_at_45_a_second() {
-        let rate = |d: f32| follow_turn(d.to_radians(), 1.0).to_degrees();
-        assert!(rate(30.5) > 0.0 && rate(30.5) < 0.1, "{}", rate(30.5));
-        assert!(rate(40.0) < rate(50.0) && rate(50.0) < rate(60.0));
-        assert!((follow_turn(45f32.to_radians(), 0.01).to_degrees() / 0.01 - 22.5).abs() < 0.1);
-        // Capped from 60 degrees on (excess a full ease zone).
-        assert!((follow_turn(60f32.to_radians(), 0.01).to_degrees() / 0.01 - 45.0).abs() < 0.1);
-        assert!((follow_turn(170f32.to_radians(), 0.01).to_degrees() / 0.01 - 45.0).abs() < 0.1);
-        // Left is positive, right negative.
-        assert!(follow_turn(60f32.to_radians(), 0.01) > 0.0 && follow_turn(-60f32.to_radians(), 0.01) < 0.0);
-    }
-
-    #[test]
-    fn the_follow_never_overshoots_the_aim() {
-        // A long step stops at the zone edge.
-        let t = follow_turn(31f32.to_radians(), 10.0);
-        assert!(close(t, 1f32.to_radians()), "{t}");
-        // Over many ticks the rig never passes the point that puts the hand at the edge.
-        let mut h = HandAim::new();
-        let mut f = Frame { aim_q: hand_at(80.0), dt: 0.25, ..frame() };
-        let mut prev = go(&mut h, &mut f, |_, _| None).rig;
-        let mut turned = 0.0;
-        for _ in 0..40 {
-            let r = go(&mut h, &mut f, |_, _| None).rig;
-            let d = wrap(r - prev);
-            assert!(d >= 0.0 && d <= 45f32.to_radians() * 0.25 + 1e-3, "{d}");
-            turned += d;
-            prev = r;
-        }
-        assert!(turned > 0.0);
-    }
-
-    #[test]
-    fn the_left_stick_follows_the_body_not_the_head() {
+    fn the_output_rotation_is_head_minus_aim() {
         let mut h = HandAim::new();
         let mut f = frame();
         f.aim_p = [0.0; 3];
-        let out = go(&mut h, &mut f, |_, _| None);
-        assert!(close(out.rotate, 0.0), "{}", out.rotate);
-        // A hand 20 degrees left (inside the zone): the body stays, the game
-        // aims 20 degrees left of it, so the stick turns back by minus 20.
-        f.aim_q = hand_at(20.0);
-        let mut out = out;
-        for _ in 0..60 {
-            out = go(&mut h, &mut f, |_, _| None);
-        }
-        assert!(close(out.rotate, -20f32.to_radians()), "{}", out.rotate);
+        let a = 25f32.to_radians() / 2.0;
+        f.head_q = [0.0, a.sin(), 0.0, a.cos()];
+        let out = h.step(&f, |_, _| None);
+        // The hand points along the rig, the head 25 degrees left of it.
+        assert!(close(out.rotate, 25f32.to_radians()), "{}", out.rotate);
     }
 
     #[test]
