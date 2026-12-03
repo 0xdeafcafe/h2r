@@ -657,8 +657,11 @@ mod encoder {
     /// what it has sent, for the frame to count as complete.
     /// ffmpeg writes a packet's bytes back to back and flushes at its
     /// end (`-flush_packets 1`), and the next packet is a frame
-    /// interval away at the earliest.
-    const QUIET: Duration = Duration::from_millis(1);
+    /// interval away at the earliest. 1 ms cut frames about every 10 s
+    /// with the game loading every core (128 sidecar restarts, each a
+    /// stall and a key, in a 20-minute session); 6 ms of a 33 ms frame
+    /// interval does not.
+    const QUIET: Duration = Duration::from_millis(6);
 
     /// The records of the frames the live sidecar was fed and has not
     /// yet answered, oldest first ([`stamp`] takes them in order).
