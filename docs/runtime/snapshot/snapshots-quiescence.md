@@ -89,7 +89,12 @@ snapshot saves and no origin rebuilds, and a slice that ended inside one
 (a preempt request lands on any transfer of the guest call, e.g. inside the
 node-matrix call `0x000bd090`) left the machine blocked. `ExecCtx::call_guest_atomic` makes
 the continuation atomic: while one is live on a context, `preempt_decide`
-does not give up the thread (`Continuations::atomic_live`).
+does not give up the thread (`Continuations::atomic_live`). That question is asked at every
+held safe point, so the pool keeps a count of its live atomic
+continuations and answers from it rather than walking its slots (the pool
+fills all 1024 before it reuses one; the walk cost 06b's path request
+260 ms in one tick:
+[2026-12-03-atomic-continuation-scan.md](../notes/2026-12-03-atomic-continuation-scan.md)).
 
 It holds the
 slice's end and its reasons (`Slice::held`) and leaves the preempt word
