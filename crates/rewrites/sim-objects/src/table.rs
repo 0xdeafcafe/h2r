@@ -1055,6 +1055,40 @@ impl ObjectTable {
         words.iter().flat_map(|w| w.to_le_bytes()).collect()
     }
 
+    /// Whether the guest provably holds what the table holds, with nothing to read:
+    /// the table has no write of its own, the array is the one it read (data
+    /// address, capacity) with the allocation state it holds
+    /// ([`Self::agrees_with`]), and `unwritten` vouches for every byte a read
+    /// of it would visit (the headers, the bitmap, every body and the object
+    /// memory pool's region and blocks). Then [`Self::resync_with`] would
+    /// leave the table as it is (docs/rewrites/sim-objects/sim-rewrite-objects.md,
+    /// "Reading the guest again"). `false` is no claim: read it.
+    pub fn is_current<M: Mem + ?Sized>(&self, m: &M, unwritten: &dyn crate::Unwritten) -> Result<bool, Fault> {
+        if self.is_dirty() || !self.graves.lock().unwrap().is_empty() {
+            return Ok(false);
+        }
+        let Some(addr) = guest_layout::global::OBJECTS.pointer(m)? else {
+            return Ok(false);
+        };
+        let head = ArrayHead::read(m, addr);
+        if head.get(DatumArray::DATA)? != self.data_addr || head.get(DatumArray::MAXIMUM_COUNT)?.max(0) as u32 != self.capacity() {
+            return Ok(false);
+        }
+        if !self.agrees_with(m)? {
+            return Ok(false);
+        }
+        let Some((lo, hi)) = self.read_span() else { return Ok(false) };
+        if !unwritten.unwritten(lo, hi - lo) {
+            return Ok(false);
+        }
+        let (base, size) = self.heap.region();
+        if size != 0 && !unwritten.unwritten(base, size) {
+            return Ok(false);
+        }
+        let (low, high) = (self.heap.lowest(), self.heap.highest());
+        Ok(low == 0 || unwritten.unwritten(low, high - low + crate::heap::BLOCK_HEADER))
+    }
+
     /// Whether the guest's array holds this table's allocation state
     /// (`free_scan_start`, `high_water`, `active_count`, `next_salt`) and
     /// its pool the heap's (free bytes, lowest and highest block). A

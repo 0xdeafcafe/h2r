@@ -603,6 +603,7 @@ what the guest wrote since the last read.
 | `BlockPool::resync` | `sim-objects/src/heap.rs` | the pool header in one read; with the pages listed and the blocks in the listed span, only the block headers on a listed page (`check_listed`), else each block header the source cannot vouch for, each in one 16-byte read, checked against the held list; the list walked again only when its shape changed |
 | `Unwritten`, `AnyWritten`, `WrittenPages` | `sim-objects/src/unwritten.rs` | the vouch: `true` only for a range the guest certainly did not write; `AnyWritten` vouches for nothing. A source may also list the virtual pages of a span the guest may have written (`written_pages`): every other byte of the span is unwritten |
 | `ObjectReads` | `sim-bridge/src/object_writes.rs` | a reader over one runtime write watch (`Guest::subscribe_writes`) on the span the headers, the bitmap, the bodies and the block headers sit on (`ObjectTable::read_span`, the pool's region): it drains the watch, reads a table again with the drain's pages as its `Unwritten`, and stamps the table with the drain's number in the process-wide sequence (`ObjectTable::read_at`) |
+| `ObjectTable::is_current` | `sim-objects/src/table.rs` | the read that is not made: the table has no write of its own, the array is the one it read (data address, capacity), its allocation state and the pool's are the table's (`agrees_with`), and the source vouches for the whole read span, the pool's region and its blocks. `ObjectReads` asks it only when the drain found no page written and vouches for the table; when it holds, no slot, bitmap word or block is read and the crossing counts `skipped` |
 | `EntryObjects` | same | the tables the AI's entries hold between calls (`run_entry`), and the entries' `ObjectReads`, which their callouts' reads share (`take_stores`, `object_writes::sync`) |
 | `import_object_table_watched` | `sim-bridge/src/world.rs` | the world table after a callout (`import_callout`, under `Callouts::call` and `call_shared`), over the world's own `ObjectReads` |
 | `ObjectTable::scatter_dirty_at` | `sim-objects/src/table.rs` | the write side: the dirty slots and block headers only (`scatter_slots_at`): the allocation state in one store, each live slot's guest header in one read, a block header in one store and the pool header in two, where the memory allows plain spans. A header or bitmap word already in the arena, and a body the merge would leave as the guest has it, is not stored (see below). Every seam scatter of a shared table goes through it (`store::scatter_objects_at`, `world::scatter_object_table`, the players seam) |
@@ -637,6 +638,18 @@ headers that share a page cost one lookup. The listing (`Pages::list`)
 goes the other way: each drained physical range is taken back through the
 mappings the span lies in, so it costs the ranges written, not the span's
 pages, and a listed read costs the slots on those pages, not the array.
+
+An entry's crossing in is then one drain, a few header reads and nothing
+else when the guest wrote no page of the watch since the table was read:
+the AI's behaviours that retail runs between two entries write the objects
+they move, so a crossing after one lists the slots on the pages written,
+and a crossing after an entry that changed no object finds the table
+current (`ObjectTable::is_current`; a debug build and `H2_OBJECTS_COMPARE`
+check the skipped read against a whole import, as every in-place read).
+`profile.stores` shows both: `sim-ai entry crossings` counts the entries'
+crossings in (`calls`, so crossings a tick) and those whose object read was
+skipped (`vouched`); `sim-ai entry objects` counts the skipped reads' slots
+as `kept`.
 
 A table with a Rust write not scattered is read whole, whatever the vouch.
 Every seam scatter writes only the dirty slots, so the bodies a port left

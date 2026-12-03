@@ -362,7 +362,29 @@ pub struct Watched {
     /// `(watch, drain)`, set by the watch's reader in `sim-bridge` right after it read the store.
     pub read_at: Option<u64>,
     places: [PoolPlace; POOLS],
+    /// Each block's address and the bytes the guest held there at the last read or scatter.
+    blocks: [BlockImage; BLOCKS],
 }
+
+/// The blocks a crossing reads and scatters: the globals, player slots, dialogue, path references
+/// and the swarm, flock and script globals.
+const BLOCKS: usize = 7;
+
+/// A block's address in the guest and the bytes the guest holds there as of the last read or
+/// scatter of the store. Not state: empty until a crossing reads the block.
+#[derive(Clone, Debug, Default)]
+struct BlockImage {
+    addr: u32,
+    image: Vec<u8>,
+}
+
+/// Blocks a watched crossing kept as held, and blocks it read, for the tests and the profiles.
+pub static BLOCKS_KEPT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub static BLOCKS_READ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Blocks a scatter found equal to the guest's bytes without reading them, and blocks it compared
+/// with the guest's.
+pub static BLOCKS_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub static BLOCKS_COMPARED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// The pools a crossing reads.
 const POOLS: usize = 15;
@@ -480,30 +502,45 @@ fn scatter_pool<T: RecordImage + Record, M: MemMut + ?Sized>(m: &mut M, at: u32,
     Ok(())
 }
 
-/// The block the pointer global `at` names, read in: `None` while the guest has not made it.
-fn import_block<T: RecordImage, M: Mem + ?Sized>(g: &Globals<'_, M>, at: u32) -> Result<Option<T>, Fault> {
+/// The block the pointer global `at` names, read in with its address and the guest's bytes:
+/// `None` while the guest has not made it.
+fn import_block<T: RecordImage, M: Mem + ?Sized>(g: &Globals<'_, M>, at: u32) -> Result<Option<(T, BlockImage)>, Fault> {
     let addr = g.pointer(at)?;
     if addr == 0 {
         return Ok(None);
     }
     let mut bytes = vec![0u8; T::SIZE];
     g.m.read_bytes(addr, &mut bytes)?;
-    Ok(Some(T::from_retail(&bytes)))
+    Ok(Some((T::from_retail(&bytes), BlockImage { addr, image: bytes })))
 }
 
 /// The block into the guest when its bytes differ from the guest's: a block the entry left alone
 /// stores nothing, so its page stays unwritten for the next watched crossing ([`Ai::refresh_with`]).
-fn scatter_block<T: RecordImage, M: MemMut + ?Sized>(m: &mut M, at: u32, block: &T) -> Result<(), Fault> {
+/// `held` is what the last read or scatter found the guest's bytes to be: a block that encodes to
+/// them again is not read from the guest (debug builds check the guest still holds them), and
+/// `held` is the block's bytes after.
+fn scatter_block<T: RecordImage, M: MemMut + ?Sized>(m: &mut M, at: u32, block: &T, held: &mut BlockImage) -> Result<(), Fault> {
     let addr = global(&*m, at)?;
     if addr == 0 {
         return Ok(());
     }
     let image = block.to_retail();
-    let mut held = vec![0u8; image.len()];
-    m.read_bytes(addr, &mut held)?;
-    if held != image {
+    if held.addr == addr && held.image == image {
+        BLOCKS_SKIPPED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if cfg!(debug_assertions) {
+            let mut now = vec![0u8; image.len()];
+            m.read_bytes(addr, &mut now)?;
+            assert_eq!(now, image, "the AI block at {at:#x} changed in the guest since the store last read it");
+        }
+        return Ok(());
+    }
+    BLOCKS_COMPARED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let mut now = vec![0u8; image.len()];
+    m.read_bytes(addr, &mut now)?;
+    if now != image {
         m.write_bytes(addr, &image)?;
     }
+    *held = BlockImage { addr, image };
     Ok(())
 }
 
@@ -633,7 +670,7 @@ impl Ai {
     /// [`Self::refresh`] with a write watch's vouch: a pool whose global names the array the last
     /// crossing read, which holds no write of its own and whose header, elements and bitmap
     /// `unwritten` vouches for is kept as held, its loaded records with it; every other pool, and
-    /// every block and word, is read as [`Self::refresh`] reads it. The caller passes a vouch only
+    /// every block the watch cannot vouch for and every word, is read as [`Self::refresh`] reads it. The caller passes a vouch only
     /// for a store read at or after its watch's previous drain ([`Watched::read_at`]).
     pub fn refresh_with<M: Mem + ?Sized>(&mut self, m: &M, unwritten: &dyn sim_objects::Unwritten) -> Result<(), ImportError> {
         crossing(|| self.read_in(m, Take::InPlace, Some(unwritten)))
@@ -647,6 +684,7 @@ impl Ai {
             .iter()
             .filter(|p| p.addr != 0)
             .flat_map(|p| p.ranges())
+            .chain(self.watched.blocks.iter().filter(|b| b.addr != 0).map(|b| (b.addr, b.image.len() as u32)))
             .filter(|&(_, len)| len != 0)
             .map(|(a, len)| (a, a.saturating_add(len)))
             .reduce(|(a, b), (c, d)| (a.min(c), b.max(d)))
@@ -683,9 +721,37 @@ impl Ai {
                 }
             };
         }
+        let mut block_index = 0usize;
         macro_rules! block {
             ($field:ident, $at:expr) => {
-                self.$field = import_block(&g, $at)?.unwrap_or_default();
+                let i = block_index;
+                block_index += 1;
+                // A block the guest left alone since the store last read or scattered it is kept:
+                // its bytes are in the store.
+                let kept = match keep {
+                    Some(u) => {
+                        let held = &self.watched.blocks[i];
+                        held.addr != 0 && g.pointer($at)? == held.addr && u.unwritten(held.addr, held.image.len() as u32)
+                    }
+                    None => false,
+                };
+                if kept {
+                    BLOCKS_KEPT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    debug_assert!(
+                        {
+                            let held = &self.watched.blocks[i];
+                            let mut now = vec![0u8; held.image.len()];
+                            m.read_bytes(held.addr, &mut now).is_ok_and(|()| now == held.image)
+                        },
+                        "a block the watch vouched for changed in the guest"
+                    );
+                } else {
+                    BLOCKS_READ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    match import_block(&g, $at)? {
+                        Some((block, held)) => (self.$field, self.watched.blocks[i]) = (block, held),
+                        None => (self.$field, self.watched.blocks[i]) = (Default::default(), BlockImage::default()),
+                    }
+                }
             };
         }
         block!(globals, at::GLOBALS);
@@ -763,11 +829,11 @@ impl Ai {
 
     /// Writes what the Rust side changed into the guest: the dirty slots of each array with its
     /// header words, and every block and word the AI writes.
-    pub fn scatter<M: MemMut + ?Sized>(&self, m: &mut M) -> Result<(), Fault> {
+    pub fn scatter<M: MemMut + ?Sized>(&mut self, m: &mut M) -> Result<(), Fault> {
         crossing(|| self.scatter_in(m))
     }
 
-    fn scatter_in<M: MemMut + ?Sized>(&self, m: &mut M) -> Result<(), Fault> {
+    fn scatter_in<M: MemMut + ?Sized>(&mut self, m: &mut M) -> Result<(), Fault> {
         scatter_pool(m, at::ACTORS, &self.actors)?;
         scatter_pool(m, at::PROPS, &self.props)?;
         scatter_pool(m, at::PROP_REFS, &self.prop_refs)?;
@@ -783,13 +849,13 @@ impl Ai {
         scatter_pool(m, at::CS_RECORDS, &self.cs_records)?;
         scatter_pool(m, at::VOCALISATIONS, &self.vocalisations)?;
         scatter_pool(m, at::RECORDED, &self.recorded)?;
-        scatter_block(m, at::GLOBALS, &self.globals)?;
-        scatter_block(m, at::PLAYER_SLOTS, &self.player_slots)?;
-        scatter_block(m, at::DIALOGUE, &self.dialogue)?;
-        scatter_block(m, at::PATH_REFS, &self.path_refs)?;
-        scatter_block(m, at::SWARM_GLOBALS, &self.swarm_globals)?;
-        scatter_block(m, at::FLOCK_GLOBALS, &self.flock_globals)?;
-        scatter_block(m, at::SCRIPT_GLOBALS, &self.script_globals)?;
+        scatter_block(m, at::GLOBALS, &self.globals, &mut self.watched.blocks[0])?;
+        scatter_block(m, at::PLAYER_SLOTS, &self.player_slots, &mut self.watched.blocks[1])?;
+        scatter_block(m, at::DIALOGUE, &self.dialogue, &mut self.watched.blocks[2])?;
+        scatter_block(m, at::PATH_REFS, &self.path_refs, &mut self.watched.blocks[3])?;
+        scatter_block(m, at::SWARM_GLOBALS, &self.swarm_globals, &mut self.watched.blocks[4])?;
+        scatter_block(m, at::FLOCK_GLOBALS, &self.flock_globals, &mut self.watched.blocks[5])?;
+        scatter_block(m, at::SCRIPT_GLOBALS, &self.script_globals, &mut self.watched.blocks[6])?;
         let spawners = global(&*m, at::SWARM_SPAWNERS)?;
         if spawners != 0 {
             // Adjacent records: one store when the memory allows it, else a store each.

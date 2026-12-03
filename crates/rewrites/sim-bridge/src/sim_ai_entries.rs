@@ -126,6 +126,12 @@ fn note_slowest(counter: &'static engine::store_stats::Seam, start: timeline::ho
     }
 }
 
+/// The counter of the entries' crossings in: `calls` the entries run, `ns` their time bringing the
+/// stores up to the guest, `vouched` those whose object table needed no read.
+fn crossings_seam() -> &'static engine::store_stats::Seam {
+    engine::seam_static!("sim-ai entry crossings", "watched", "")
+}
+
 /// One call of an entry: the typed port over the guest's stores.
 pub async fn run_entry(cx: Cx, addr: u32, sig: Sig, thunk: Thunk, needs_tags: bool) -> EntryResult {
     let counter = entry_counter(addr);
@@ -145,6 +151,12 @@ pub async fn run_entry(cx: Cx, addr: u32, sig: Sig, thunk: Thunk, needs_tags: bo
     // The AI's arrays stay in the guest: the headers and salts now, each record when the port
     // first touches it, through this entry's memory while `_reading` is held.
     let _reading = sim_ai::guest::reading(&cx);
+    // The crossing in: one count of `sim-ai entry crossings` per entry, and whether the objects'
+    // read found the table current (`vouched`), so the agent's `profile.stores` gives crossings
+    // a tick and how many needed no object read.
+    let crossing = crossings_seam();
+    let _crossing = crossing.time();
+    let skipped_before = crate::object_writes::skipped();
     let (rng, tick, mut objects, game, players) = cx.write(|m| {
         // The objects the last entry left, read again for what the guest
         // wrote since (`crate::object_writes`), not imported whole.
@@ -168,6 +180,8 @@ pub async fn run_entry(cx: Cx, addr: u32, sig: Sig, thunk: Thunk, needs_tags: bo
         let rng = engine::players_seam::read_seed(m).unwrap_or_else(|e| panic!("sim-ai entry: the stream: {e:?}"));
         (rng, Tick::new(now, rate.max(0) as u32), objects, game, players)
     });
+    crossing.watched(crate::object_writes::skipped() != skipped_before, 0);
+    drop(_crossing);
     // The map lifecycle slots run at a map load and dispose, before (or without) the AI's tags:
     // a multiplayer map has none to read. They read no tag, so they get empty views.
     let tags = if needs_tags { cx.read(|m| sim_ai::guest::tags(m)) } else { std::sync::Arc::new(sim_ai::tags::AiTags::default()) };

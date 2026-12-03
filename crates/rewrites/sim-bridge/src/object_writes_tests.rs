@@ -325,3 +325,90 @@ fn the_worlds_watched_read_follows_the_guest() {
         assert_eq!(t.encode(), import(&g).encode());
     }
 }
+
+/// The guest's whole memory, for comparing two runs byte for byte.
+fn bytes(g: &Guest) -> Vec<u8> {
+    let mut b = vec![0u8; LEN as usize];
+    GuestMemory::read(g, synth::BASE, &mut b).unwrap();
+    b
+}
+
+/// A seeded run of ticks, each a row of entries with the guest's own stores between them: one
+/// guest brought up by the held table over the watch (which finds the table current when no page was
+/// written), the other by a whole import at every entry. After every entry the two tables encode
+/// alike and the two guests hold the same bytes.
+#[test]
+fn entries_over_the_watch_leave_what_whole_imports_leave() {
+    let (mut a, pa) = guest();
+    let (mut b, pb) = guest();
+    let mut e = EntryObjects::default();
+    let mut seed = 0x2545_f491_4f6c_dd1du64;
+    let mut next = move |n: u64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed % n
+    };
+    let slots = [0u16, 1, 4];
+    let mut entries = 0;
+    for tick in 0..30 {
+        for _ in 0..(1 + next(6)) {
+            // The guest's own store between two entries, one in three.
+            if next(3) == 0 {
+                let slot = slots[next(3) as usize];
+                let v = next(1000) as f32 / 1000.0;
+                store_health(&mut a, &pa, slot, v);
+                store_health(&mut b, &pb, slot, v);
+            }
+            let mut ta = e.take(&mut a);
+            let mut tb = import(&b);
+            assert_eq!(ta.encode(), tb.encode(), "tick {tick}: the held table is the guest's");
+            // The entry's own change, one in three, scattered as an entry scatters.
+            if next(3) == 0 {
+                let slot = slots[next(3) as usize];
+                let v = next(1000) as f32 / 1000.0;
+                let h = ta.handle_at(slot).unwrap();
+                ta.get_mut(h).unwrap().set_field(Object::HEALTH, v);
+                ta.scatter_dirty_at(&mut a as &mut dyn GuestMemory, "test").unwrap();
+                let h = tb.handle_at(slot).unwrap();
+                tb.get_mut(h).unwrap().set_field(Object::HEALTH, v);
+                tb.scatter_dirty_at(&mut b as &mut dyn GuestMemory, "test").unwrap();
+            }
+            e.put(ta);
+            entries += 1;
+            assert_eq!(bytes(&a), bytes(&b), "tick {tick}: the guests hold the same bytes");
+        }
+    }
+    assert!(e.skipped() > 0, "some of {entries} entries found the table current");
+    assert!(e.skipped() < entries, "the entries that followed a store read it");
+    assert_eq!(e.imports(), 1);
+}
+
+/// A read that finds the table current counts and reads nothing; a store on any watched page is a
+/// read.
+#[test]
+fn a_current_table_is_not_read_and_a_store_is() {
+    let (mut g, p) = guest();
+    let mut e = EntryObjects::default();
+    // The synthetic array's allocation state is not the table's until an entry scatters it: the
+    // first entry does, the second reads what it wrote, the third finds nothing written.
+    let mut t = e.take(&mut g);
+    let h = t.handle_at(4).unwrap();
+    t.get_mut(h).unwrap().set_field(Object::HEALTH, 0.5);
+    t.scatter_dirty_at(&mut g as &mut dyn GuestMemory, "test").unwrap();
+    e.put(t);
+    let t = e.take(&mut g);
+    e.put(t);
+    assert_eq!(e.skipped(), 0);
+    let t = e.take(&mut g);
+    assert_eq!(e.skipped(), 1);
+    e.put(t);
+    store_health(&mut g, &p, 4, 0.75);
+    let t = e.take(&mut g);
+    assert_eq!(e.skipped(), 1, "a store on slot 4's page is read");
+    assert_eq!(t.get(t.handle_at(4).unwrap()).unwrap().field(Object::HEALTH), 0.75);
+    e.put(t);
+    let t = e.take(&mut g);
+    assert_eq!(e.skipped(), 2, "and the next entry finds it current again");
+    e.put(t);
+}

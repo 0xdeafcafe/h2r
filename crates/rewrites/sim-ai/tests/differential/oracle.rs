@@ -152,7 +152,7 @@ impl Lifted {
     /// A fresh clone of the image with `ai` laid out above it, the stream's word made and the
     /// seed scattered.
     fn seeded(image: &Image, f: &mut Fixture) -> Self {
-        let (ai, rng, tags) = (&f.ai, &f.rng, &f.tags);
+        let (ai, rng, tags) = (&mut f.ai, &f.rng, &f.tags);
         let mut ram = image.ram.clone();
         let mut heap = ram.base + ram.bytes.len() as u32;
         let end = (ram.bytes.len() + HEAP_BYTES).max((RAW_BASE - ram.base + RAW_BYTES) as usize);
@@ -189,7 +189,7 @@ impl Lifted {
     }
 
     /// The stores into the image's memory.
-    fn put(&mut self, ai: &Ai, rng: &Rng) {
+    fn put(&mut self, ai: &mut Ai, rng: &Rng) {
         let mut m = Ram(&mut self.ram);
         ai.mark_all_dirty();
         ai.scatter(&mut m).expect("scatter the AI");

@@ -4,8 +4,8 @@
 //! salts again, and a pool whose bytes no store reached since the last
 //! entry read it is kept as held ([`sim_ai::Ai::refresh_with`]). What the
 //! guest wrote comes from a write watch over every pool's array, as for the
-//! objects (`crate::object_writes`). The blocks and words are read every
-//! time.
+//! objects (`crate::object_writes`). A block the watch
+//! vouches for is kept too; the words are read every time.
 //!
 //! The watch vouches for a store read at or after its previous drain, by
 //! either reader, which the store carries (`Ai::watched`;

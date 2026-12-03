@@ -111,6 +111,16 @@ impl EntryObjects {
     pub fn vouched(&self) -> u64 {
         self.reads.vouched
     }
+
+    /// Reads that found nothing to read so far ([`ObjectReads::skipped`]).
+    pub fn skipped(&self) -> u64 {
+        self.reads.skipped
+    }
+}
+
+/// Reads of the entries' watch that found nothing to read so far.
+pub fn skipped() -> u64 {
+    lock().skipped()
 }
 
 /// The process-wide drain sequence: every reader's drains take the next
@@ -136,6 +146,8 @@ pub struct ObjectReads {
     imports: u64,
     /// Reads the watch vouched for, for the tests.
     vouched: u64,
+    /// Reads that found the table current, so none was made.
+    skipped: u64,
     /// The agent's counters for this reader (`profile.stores`), by `owner`.
     seam: &'static engine::store_stats::Seam,
 }
@@ -147,6 +159,7 @@ impl ObjectReads {
             writes: ObjectWrites::new(owner),
             imports: 0,
             vouched: 0,
+            skipped: 0,
             seam: engine::store_stats::seam(owner, "watched", "slots"),
         }
     }
@@ -175,7 +188,22 @@ impl ObjectReads {
         let g = m.machine_mut().expect("a memory with a machine lends it");
         let since = self.writes.drain(g);
         let vouched = vouches(since, table.read_at());
-        let imported = {
+        // No page of the watch was written since the table agreed with the guest: when the
+        // array and the allocation state are the table's too, there is nothing to read, and
+        // the walk over the slots, the bitmap and the pool is not made.
+        let current = vouched && self.writes.clean && {
+            let guest: &Guest = g;
+            let pages = Pages { writes: &self.writes, guest };
+            table.is_current(guest as &dyn GuestMemory, &pages).unwrap_or(false)
+        };
+        let imported = if current {
+            self.skipped += 1;
+            self.seam.items(0, u64::from(table.len()));
+            if cfg!(debug_assertions) || crate::world::objects_compare_on() {
+                crate::world::assert_resync_is_import(&*g as &dyn GuestMemory, table);
+            }
+            false
+        } else {
             let guest: &Guest = g;
             let pages = Pages { writes: &self.writes, guest };
             let unwritten: &dyn Unwritten = if vouched { &pages } else { &AnyWritten };
@@ -196,6 +224,13 @@ impl ObjectReads {
     /// Reads the write watch vouched for so far.
     pub fn vouched(&self) -> u64 {
         self.vouched
+    }
+
+    /// Reads that found the table current, so no slot, bitmap word or block was read: the
+    /// watch found no page written and the array and its allocation state are the table's
+    /// ([`ObjectTable::is_current`]).
+    pub fn skipped(&self) -> u64 {
+        self.skipped
     }
 }
 
