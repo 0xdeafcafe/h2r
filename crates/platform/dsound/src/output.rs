@@ -56,6 +56,7 @@ use crate::state::{Consumer, Lease, Stop};
 #[cfg(feature = "playback")]
 use audio::{
     mix_thread::{self, MixThread, Work},
+    Synth,
     resample::LinearResampler,
     sink::Pump as RingPump,
 };
@@ -837,7 +838,7 @@ impl Output {
                     tap: &self.tap,
                 };
                 let max = self.shared.max_queued.load(Ordering::Acquire);
-                quantum.render(gate, block, side, width, max, &mut stereo)?;
+                quantum.render(gate, block, side, width, max, &mut stereo, None)?;
             } else {
                 self.hle.advance_audio_leased(&self.runtime, QUANTUM, &self.lease)?;
             }
@@ -1312,6 +1313,14 @@ impl Quantum<'_> {
     /// Renders one quantum into `block` (and `side` while the side sink is
     /// live) and completes what it finished, with `gate` held across the
     /// guest-memory step; then feeds the tap and queues the PCM to play.
+    ///
+    /// With a `synth` (the output thread's) only the state half of the
+    /// render (cursors, status, completions, the voices' frames read out of
+    /// their buffers: `Hle::render_leased_job`) runs under the guest memory
+    /// lock; the effects, routing, HRTF and reverb are mixed after it is
+    /// released, so the game thread never waits on them. A mixer that cannot
+    /// defer (bins tapped into guest memory) mixes inline.
+    #[allow(clippy::too_many_arguments)]
     fn render(
         &self,
         gate: MutexGuard<'_, Gate>,
@@ -1320,15 +1329,34 @@ impl Quantum<'_> {
         width: usize,
         max_queued: usize,
         stereo: &mut Vec<f32>,
+        synth: Option<&mut Synth>,
     ) -> Result<(), Stop> {
         let side_live = self.shared.side_live.load(Ordering::Acquire);
-        self.hle.render_leased(
-            self.runtime,
-            &mut *block,
-            side_live.then_some(&mut *side),
-            self.lease,
-        )?;
-        drop(gate);
+        let job = match &synth {
+            Some(_) => self.hle.render_leased_job(
+                self.runtime,
+                block.len() / width,
+                side_live,
+                self.lease,
+            )?,
+            None => None,
+        };
+        match (job, synth) {
+            (Some(job), Some(synth)) => {
+                drop(gate);
+                self.hle.probe_mix();
+                synth.mix_wide(job, &mut *block, side_live.then_some(&mut *side));
+            }
+            _ => {
+                self.hle.render_leased(
+                    self.runtime,
+                    &mut *block,
+                    side_live.then_some(&mut *side),
+                    self.lease,
+                )?;
+                drop(gate);
+            }
+        }
         if let Some(tap) = self.tap.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
             tap(stereo_of(block, width, stereo));
         }
@@ -1475,6 +1503,7 @@ fn run_realtime<S: AudioSink>(
     let mut block = vec![0.0f32; width * QUANTUM as usize];
     let mut side_block = [0.0f32; 2 * QUANTUM as usize];
     let mut stereo = Vec::new();
+    let mut synth = Synth::new();
     let started = timeline::host_clock::Instant::now();
     let mut last = started;
     while !shared.stop.load(Ordering::Acquire) {
@@ -1496,8 +1525,15 @@ fn run_realtime<S: AudioSink>(
             if !gate.open() {
                 return;
             }
-            let rendered =
-                q.render(gate, &mut block, &mut side_block, width, max_queued, &mut stereo);
+            let rendered = q.render(
+                gate,
+                &mut block,
+                &mut side_block,
+                width,
+                max_queued,
+                &mut stereo,
+                Some(&mut synth),
+            );
             if let Err(stop) = rendered {
                 q.hle.record_stop(StopRecord {
                     addr: 0,

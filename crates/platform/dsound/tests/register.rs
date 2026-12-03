@@ -2205,3 +2205,58 @@ fn device_pacing_feeds_the_side_output_too() {
     assert!(main.iter().all(|&v| v == 0.0), "the routed tone stays off the main mix");
     assert!(side[..255].iter().all(|&v| v > 0.2));
 }
+
+/// The output thread mixes a block's samples with neither the guest memory
+/// lock nor the DirectSound lock held: another thread takes both while it
+/// mixes (it used to hold the guest lock across the whole render, and the
+/// game thread waited on it).
+#[test]
+fn realtime_output_mixes_without_the_guest_lock() {
+    let (mut w, status_of, _seen) = status_world();
+    let stream = stream_of(&mut w, 8);
+    for event in 0xa1..=0xa4u32 {
+        let status = tone_packet(&mut w, stream, 1024, 4096, event);
+        status_of.lock().unwrap().push((event, status));
+    }
+    let probes = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let stuck = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let (runtime, hle) = (Arc::clone(&w.runtime), Arc::clone(&w.hle));
+    let (p, s) = (Arc::clone(&probes), Arc::clone(&stuck));
+    w.hle.set_mix_probe(Some(Arc::new(move || {
+        let (tx, rx) = mpsc::channel();
+        let (runtime, hle) = (Arc::clone(&runtime), Arc::clone(&hle));
+        thread::spawn(move || {
+            drop(runtime.memory());
+            drop(hle.direct_sound());
+            let _ = tx.send(());
+        });
+        p.fetch_add(1, Ordering::SeqCst);
+        if rx.recv_timeout(Duration::from_secs(2)).is_err() {
+            s.fetch_add(1, Ordering::SeqCst);
+        }
+    })));
+    let output = w
+        .hle
+        .spawn_output(
+            Arc::clone(&w.runtime),
+            move || WallSink {
+                rate: 8000,
+                state: Mutex::default(),
+                stats: Arc::default(),
+            },
+            dsound::OutputConfig {
+                period: Duration::from_millis(5),
+                pacing: dsound::Pacing::Realtime {
+                    playout: dsound::Playout::default(),
+                },
+                halt_when: None,
+                side: None,
+            },
+        )
+        .unwrap();
+    thread::sleep(Duration::from_millis(300));
+    drop(output);
+    w.hle.set_mix_probe(None);
+    assert!(probes.load(Ordering::SeqCst) > 0, "no block was mixed deferred");
+    assert_eq!(stuck.load(Ordering::SeqCst), 0, "a lock was held while mixing");
+}

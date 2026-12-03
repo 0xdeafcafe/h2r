@@ -599,8 +599,8 @@ discard renderer. `frames_rendered()` counts what the shim's manual,
 
 With logical pacing, `Output::enable_mix_thread()` (on whenever
 `boot::dsound_glue` builds a logical output; `H2_MIX_THREAD=0` turns it
-off; a no-op under real-time pacing, which already renders on its own
-thread) splits each quantum of `advance_to` in two
+off; a no-op under real-time pacing, whose own thread splits each quantum
+the same way, below) splits each quantum of `advance_to` in two
 ([audio.md](../audio/audio.md#mixing-off-the-game-thread)):
 
 - On the caller's thread, under the same guest memory, `DirectSound` and gate
@@ -625,6 +625,15 @@ The FIFO holds 64 quanta; a caller that outruns the thread waits for room.
 mixes what is queued. Filter and reverb memory is not in a snapshot, as it
 never reached the guest. `StreamHealth::unrouted_frames` counts on the
 `Synth` (`MixThread::unrouted_frames`).
+
+The `dsound-output` thread of real-time pacing does the same split
+(`Quantum::render` with its own `audio::Synth`): `Hle::render_leased_job`
+runs the state half under the guest memory, `DirectSound` and gate locks, the
+locks are released, and `Synth::mix_wide` mixes the block with none held (the
+game thread's `guest <- dsound-output` lock wait is the state half alone).
+A quantum that cannot defer renders inline under the locks, as above. Test:
+`realtime_output_mixes_without_the_guest_lock` (`Hle::set_mix_probe` runs a
+check on the thread just before the mix).
 
 ### Real-time output
 

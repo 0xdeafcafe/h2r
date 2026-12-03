@@ -154,6 +154,8 @@ impl Hle {
             stops: _,
             signal_failures: _,
             tracing_voices: _,
+            // Test hook.
+            mix_probe: _,
         } = self;
         let ds = lock(ds);
         let mut w = Writer::new();

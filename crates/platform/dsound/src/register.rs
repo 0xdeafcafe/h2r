@@ -211,6 +211,9 @@ pub struct Hle {
     delivering: Mutex<()>,
     stops: Mutex<Vec<StopRecord>>,
     signal_failures: Mutex<Vec<SignalFailure>>,
+    /// Called on the output thread just before it mixes a block's samples
+    /// ([`Hle::set_mix_probe`]).
+    mix_probe: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
 
 fn lock<T: ?Sized>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -230,7 +233,24 @@ impl Hle {
             delivering: Mutex::new(()),
             stops: Mutex::new(Vec::new()),
             signal_failures: Mutex::new(Vec::new()),
+            mix_probe: Mutex::new(None),
         })
+    }
+
+    /// Test hook: `probe` runs on the output thread right before it mixes a
+    /// block's samples, where no guest memory or DirectSound lock may be
+    /// held (`tests/register.rs`, the mix runs without the guest lock).
+    #[doc(hidden)]
+    pub fn set_mix_probe(&self, probe: Option<Arc<dyn Fn() + Send + Sync>>) {
+        *lock(&self.mix_probe) = probe;
+    }
+
+    #[cfg(feature = "playback")]
+    pub(crate) fn probe_mix(&self) {
+        let probe = lock(&self.mix_probe).clone();
+        if let Some(probe) = probe {
+            probe();
+        }
     }
     /// Begin the match's verification window, including notification delivery.
     pub fn begin_voice_trace(&self) {
