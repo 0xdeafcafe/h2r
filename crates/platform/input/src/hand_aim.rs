@@ -299,7 +299,7 @@ pub fn to_world(rig: f32, v: [f32; 3]) -> [f32; 3] {
 /// axes. What the first-person gun is moved to
 /// (`native_render::hand_pose`).
 pub fn gun_frame(rig: f32, grip_p: [f32; 3], aim_q: [f32; 4]) -> ([f32; 3], [f32; 3], [f32; 3]) {
-    let offset = scale(to_world(rig, grip_p), 1.0 / WORLD_UNIT_M);
+    let offset = scale(to_world(rig, grip_p), 1.0 / frame_types::world_scale::unit_m());
     let forward = to_world(rig, rotate(aim_q, [0.0, 0.0, -1.0]));
     let up = to_world(rig, rotate(aim_q, [0.0, 1.0, 0.0]));
     (offset, forward, up)
