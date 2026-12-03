@@ -19,7 +19,7 @@ tick N end   hand_aim_glue: admit seat 0 (gestures masked for an owned hand)
 tick N+1     before row "carry a grunt: the hand's moves"
              ├─ candidates: bipeds within 2 m of the camera (plus the carried)
              ├─ propose: nearest eligible harness within 18 cm of the left grip
-             ├─ Commands::make → Authority::resolve(&SimWorld)
+             ├─ Commands::make → Authority::resolve_for(&[Biped], &SimWorld)
              │    Accepted(Biped) → Carries::grab     Released → Carries::release
              │    Frozen → the hand holds              Cleared → Carries::drop_seat
              ├─ Carries::step(&SimSpace, hand) → effects
@@ -73,11 +73,14 @@ and the corpse path owns the body.
 - One hand holds one body; a carried body cannot be grabbed again.
 - A death in the hand leaves the authority's hold until the grip opens (the
   release then names a body the machine has forgotten and does nothing).
-- The snapshot section holds the command source, the authority, the
-  suspended set and `Carries::save` together; a tick that goes back clears
+- The snapshot section holds the suspended set and `Carries::save`
+  together (the command source and the authority are the shared pair's
+  section, `hand_authority`); a tick that goes back clears
   them all and the next grab needs a fresh press.
-- The Grunt carry has its own `Authority`; the weapon swap's lane uses the
-  same type, and the two share one once both are wired.
+- The Grunt carry shares one `Authority` and `Commands` with the weapon
+  pickup and the shield (`game::hand_authority`, see vr-head-look.md "Hand
+  interactions"): it takes a hand only while it is free or its own
+  (`Owner::Biped`), and its tick runs inside `hand_authority::lend`.
 
 ## Not verified
 

@@ -284,7 +284,7 @@ impl State {
         if self.authority.owner(SEAT, Side::Right) != Owner::Free {
             batch.push(right);
         }
-        let records = self.authority.resolve(&batch, scene);
+        let records = self.authority.resolve_for(&[Owner::Swap], &batch, scene);
 
         for r in &records {
             match (r.hand, r.outcome) {
@@ -352,7 +352,7 @@ impl State {
         };
         let end = |s: &mut Self, out: &mut Out| {
             s.pick = None;
-            out.records.extend(s.authority.expire(tick, SEAT, Side::Left));
+            out.records.extend(s.authority.expire_for(&[Owner::Swap], tick, SEAT, Side::Left));
         };
         if scene.inventory.contains(&pick.target.datum) {
             // Retail took it. A swap detached exactly one weapon: the one
@@ -422,7 +422,7 @@ impl State {
         let stale = scene.live.get(&toss.weapon.datum) != Some(&toss.weapon.generation);
         if stale || tick.saturating_sub(toss.since) >= TOSS_TICKS {
             self.toss = None;
-            out.records.extend(self.authority.expire(tick, SEAT, Side::Right));
+            out.records.extend(self.authority.expire_for(&[Owner::Swap], tick, SEAT, Side::Right));
             if !stale {
                 out.carry = Some(Carry {
                     weapon: toss.weapon.datum,
@@ -456,12 +456,6 @@ pub fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
 /// Whether the feature is built (not switched off).
 pub fn enabled() -> bool {
     ENABLED.load(Ordering::Relaxed)
-}
-
-/// The hands whose gestures an interaction silences, left first
-/// ([`input::hand_admit::Admission::step_masked`]).
-pub fn owned() -> [bool; 2] {
-    if enabled() { with(|s| s.owned()) } else { [false; 2] }
 }
 
 /// The game's own calls queue, for placing a carried weapon
@@ -546,7 +540,7 @@ pub fn drive(m: &mut runtime::ffi::MemoryGuard<'_>, adm: &Admitted, f: &Frame) {
     let off = |why: Option<Cause>| {
         headset.hold_pickup(f.tick, false);
         if let Some(cause) = why {
-            with(|s| s.clear(f.tick, cause));
+            with(|s| crate::hand_authority::lend(s, |s| (&mut s.commands, &mut s.authority), |s| s.clear(f.tick, cause)));
         }
         *LAST.lock().unwrap_or_else(|e| e.into_inner()) = None;
     };
@@ -598,8 +592,10 @@ pub fn drive(m: &mut runtime::ffi::MemoryGuard<'_>, adm: &Admitted, f: &Frame) {
         blocked,
     };
     let (out, owners, progress) = with(|s| {
-        let out = s.step(f.tick, adm, &scene, marked.map(|x| x.target()));
-        (out, [s.owner(Side::Left), s.owner(Side::Right)], s.progress(f.tick))
+        crate::hand_authority::lend(s, |s| (&mut s.commands, &mut s.authority), |s| {
+            let out = s.step(f.tick, adm, &scene, marked.map(|x| x.target()));
+            (out, [s.owner(Side::Left), s.owner(Side::Right)], s.progress(f.tick))
+        })
     });
     headset.hold_pickup(f.tick, out.hold_pickup);
     if let Some(carry) = out.carry {

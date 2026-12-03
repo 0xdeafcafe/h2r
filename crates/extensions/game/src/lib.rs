@@ -135,6 +135,7 @@ pub mod aim_hit;
 pub mod pickup_cue;
 pub mod grunt_carry_glue;
 pub mod hand_aim_glue;
+pub mod hand_authority;
 pub mod hand_interact;
 pub mod shield_hand;
 pub mod head_look_glue;

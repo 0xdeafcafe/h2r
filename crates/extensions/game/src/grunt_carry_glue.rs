@@ -108,12 +108,6 @@ pub fn admit(a: Admit) {
     with(|s| s.admit = Some(a));
 }
 
-/// The hands of seat 0 that hold a world interaction (left first): their
-/// gestures are masked at admission.
-pub fn owned() -> [bool; 2] {
-    with(|s| s.authority.owned(0))
-}
-
 /// A LOCAL point (recentred metres) in the world: the camera plus the
 /// rig-turned offset at the gameplay scale.
 pub fn hand_world(rig: f32, camera: V, local: [f32; 3]) -> V {
@@ -261,7 +255,7 @@ fn tick_once(
     }
     let cmd = s.commands.make(0, admit.tick, &admit.adm, proposed);
     let mut frozen = !cmd.valid;
-    for rec in s.authority.resolve(&[cmd], world) {
+    for rec in s.authority.resolve_for(&[Owner::Biped], &[cmd], world) {
         match rec.outcome {
             Outcome::Accepted {
                 owner: Owner::Biped,
@@ -583,10 +577,12 @@ fn before_tick(m: &mut runtime::ffi::MemoryGuard<'_>) -> Option<Plan> {
     };
     if s.ran.is_some_and(|t| tick < t) {
         // A restored tick: holds go, the next grab needs a fresh press.
-        s.authority.clear_all(tick, Cause::Level);
+        crate::hand_authority::lend(s, |s| (&mut s.commands, &mut s.authority), |s| {
+            s.authority.clear_all(tick, Cause::Level);
+            s.commands.clear();
+        });
         s.carries.clear();
         s.suspended.clear();
-        s.commands.clear();
     }
     if s.ran == Some(tick) {
         return None;
@@ -655,7 +651,9 @@ fn before_tick(m: &mut runtime::ffi::MemoryGuard<'_>) -> Option<Plan> {
         clear: &clear,
     };
     let admit = Admit { tick, ..admit };
-    let plan = tick_once(s, &admit, &world, &space, carrier, on_foot);
+    let plan = crate::hand_authority::lend(s, |s| (&mut s.commands, &mut s.authority), |s| {
+        tick_once(s, &admit, &world, &space, carrier, on_foot)
+    });
     Some(plan)
 }
 

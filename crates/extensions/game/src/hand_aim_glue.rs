@@ -350,9 +350,8 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
     // The tick's admitted inputs; the gestures that fired hold their pad
     // button for the next ticks, live aim or not.
     // A hand holding a world interaction (a weapon pickup or toss, the Grunt
-    // carry) fires no gesture. The two authorities are merged in a follow-up.
-    let (a, b) = (crate::hand_interact::owned(), crate::grunt_carry_glue::owned());
-    let adm: Admitted = st.admit.step_masked(tick, input::hand_admit::drain(0), [a[0] || b[0], a[1] || b[1]]);
+    // carry, the shield) fires no gesture: the one hand authority's owned().
+    let adm: Admitted = st.admit.step_masked(tick, input::hand_admit::drain(0), crate::hand_authority::owned());
     input::backend::headset::Headset::global().hold_pulses(tick, adm.fired);
     let hand = right_hand_usable(adm.hands);
     let head = adm.head;

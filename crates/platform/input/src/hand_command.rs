@@ -167,6 +167,9 @@ pub struct Command {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Commands {
     grip: [bool; 2],
+    /// Each hand's newest tick and the edge made for it: a second command
+    /// for the same tick (another feature's) sees the same edge.
+    seen: [Option<(u64, Edge)>; 2],
 }
 
 impl Commands {
@@ -203,11 +206,18 @@ impl Commands {
             Side::Right => adm.right_grip,
         };
         let grip = adm.hands.is_some() && level;
-        let was = std::mem::replace(&mut self.grip[side.index()], grip);
-        let edge = match (was, grip) {
-            (false, true) => Edge::Press,
-            (true, false) => Edge::Release,
-            _ => Edge::None,
+        let edge = match self.seen[side.index()] {
+            Some((t, edge)) if t == tick => edge,
+            _ => {
+                let was = std::mem::replace(&mut self.grip[side.index()], grip);
+                let edge = match (was, grip) {
+                    (false, true) => Edge::Press,
+                    (true, false) => Edge::Release,
+                    _ => Edge::None,
+                };
+                self.seen[side.index()] = Some((tick, edge));
+                edge
+            }
         };
         let pose = held
             .filter(|_| valid)
@@ -495,6 +505,21 @@ impl Authority {
         Ok(())
     }
 
+    /// [`Self::expire`] for a hold of one of `owners` only (a feature ends
+    /// its own hold, not another's). `None` if the hand holds anything else.
+    pub fn expire_for(
+        &mut self,
+        owners: &[Owner],
+        tick: u64,
+        seat: u8,
+        side: Side,
+    ) -> Option<Record> {
+        owners
+            .contains(&self.owner(seat, side))
+            .then(|| self.expire(tick, seat, side))
+            .flatten()
+    }
+
     /// Ends `side`'s hold without a velocity (a timeout, a cancel, a pickup
     /// that finished): the target is set down. `None` if the hand is free.
     pub fn expire(&mut self, tick: u64, seat: u8, side: Side) -> Option<Record> {
@@ -582,6 +607,46 @@ impl Authority {
                     outcome,
                 }));
             }
+        }
+        out
+    }
+
+    /// [`Self::resolve`] for one feature of several that share the
+    /// authority: `owners` are the [`Owner`]s it takes. A hand held by any
+    /// other owner is skipped (one hand, one owner), and a grab refused for
+    /// lack of a target leaves the hand open to a later feature the same
+    /// tick (their order is the tick's fixed order).
+    pub fn resolve_for(
+        &mut self,
+        owners: &[Owner],
+        commands: &[Command],
+        world: &dyn World,
+    ) -> Vec<Record> {
+        let mut sorted: Vec<&Command> = commands
+            .iter()
+            .filter(|c| (c.seat as usize) < SEATS)
+            .filter(|c| {
+                let held = self.owner(c.seat, c.hand);
+                held == Owner::Free || owners.contains(&held)
+            })
+            .collect();
+        sorted.sort_by_key(|c| (c.seat, c.hand, c.seq));
+        let mut out = Vec::new();
+        for c in sorted {
+            let before = self.hands[c.seat as usize][c.hand.index()].last_tick;
+            let Some(outcome) = self.one(c, world) else {
+                continue;
+            };
+            if outcome == Outcome::Rejected(Reason::NoTarget) {
+                self.hands[c.seat as usize][c.hand.index()].last_tick = before;
+            }
+            out.push(self.record(Record {
+                tick: c.tick,
+                seat: c.seat,
+                hand: c.hand,
+                seq: c.seq,
+                outcome,
+            }));
         }
         out
     }
@@ -1122,6 +1187,7 @@ mod tests {
         );
         let up = Commands {
             grip: [true, false],
+            ..Commands::default()
         }
         .make(0, 3, &admit(3, sample(0, 3, AT, false)), None);
         assert!(matches!(
@@ -1287,5 +1353,38 @@ mod tests {
             auth.claim_swap(12, 0, Side::Left, BOX, (0, 3), QPose::default(), &scene),
             Ok(())
         );
+    }
+    #[test]
+    fn a_second_command_in_a_tick_sees_the_same_edge() {
+        let mut cmds = Commands::default();
+        let adm = admit(1, sample(0, 1, AT, true));
+        let a = cmds.make(0, 1, &adm, Some(BOX));
+        let b = cmds.make(0, 1, &adm, None);
+        assert_eq!((a.edge, b.edge), (Edge::Press, Edge::Press));
+        let held = cmds.make(0, 2, &admit(2, sample(0, 2, AT, true)), None);
+        assert_eq!(held.edge, Edge::None, "the next tick is a level again");
+    }
+
+    #[test]
+    fn one_hand_is_held_by_one_owner_and_a_refusal_leaves_it_to_the_next() {
+        let mut auth = Authority::default();
+        let adm = admit(1, sample(0, 1, AT, true));
+        let mut cmds = Commands::default();
+        // The first feature (swap) has nothing to grab; the hand stays open.
+        let none = cmds.make(0, 1, &adm, None);
+        let r = auth.resolve_for(&[Owner::Swap], &[none], &Scene::new());
+        assert_eq!(r[0].outcome, Outcome::Rejected(Reason::NoTarget));
+        // The second (biped) takes it the same tick.
+        let with = cmds.make(0, 1, &adm, Some(BOX));
+        let r = auth.resolve_for(&[Owner::Biped], &[with], &Scene::new());
+        assert!(matches!(r[0].outcome, Outcome::Accepted { owner: Owner::Biped, .. }));
+        // A third that also has a target is turned away: the hand is held.
+        let other = Target { datum: 8, generation: 1 };
+        let late = cmds.make(0, 1, &adm, Some(other));
+        assert!(auth.resolve_for(&[Owner::Swap], &[late], &Scene::new()).is_empty());
+        assert_eq!(auth.owner(0, Side::Left), Owner::Biped);
+        // Its release is the owner's alone, and so is an expiry.
+        assert!(auth.expire_for(&[Owner::Swap], 2, 0, Side::Left).is_none());
+        assert!(auth.expire_for(&[Owner::Biped], 2, 0, Side::Left).is_some());
     }
 }

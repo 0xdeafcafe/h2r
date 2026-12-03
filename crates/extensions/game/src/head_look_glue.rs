@@ -597,6 +597,9 @@ pub fn install(registry: &mut Registry, agent: Option<&agent::Agent>) -> anyhow:
         // Hand aim rides the headset's pose post; it is its own feature
         // (`H2_FEATURES=-hand-aim`), on by default.
         crate::hand_aim_glue::install(registry)?;
+        // One authority for the hands: the pickup, the Grunt carry and the
+        // shield share it.
+        crate::hand_authority::install(registry)?;
         // The left hand's pickup rides the same admitted inputs.
         crate::hand_interact::install(registry)?;
         // The left hand's Grunt carry reads what hand aim admitted

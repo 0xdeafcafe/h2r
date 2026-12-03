@@ -478,7 +478,7 @@ impl State {
         {
             self.worn = None;
             out.records
-                .extend(self.authority.expire(tick, SEAT, Side::Left));
+                .extend(self.authority.expire_for(&[Owner::Shield], tick, SEAT, Side::Left));
         }
         for item in self.items.values_mut() {
             item.charge.step(&values);
@@ -508,7 +508,7 @@ impl State {
             live: &self.items,
             allowed: refusal.is_none(),
         };
-        let records = self.authority.resolve(&[left], &ask);
+        let records = self.authority.resolve_for(&[Owner::Shield], &[left], &ask);
         for r in &records {
             match r.outcome {
                 Outcome::Accepted {
@@ -529,7 +529,7 @@ impl State {
         {
             let at = scene.hand_world(self.wrist.unwrap_or_default().metres());
             out.records
-                .extend(self.authority.expire(tick, SEAT, Side::Left));
+                .extend(self.authority.expire_for(&[Owner::Shield], tick, SEAT, Side::Left));
             out.drop = Some((w, at));
         }
         out.field_up = self.field_up();
