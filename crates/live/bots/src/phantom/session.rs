@@ -349,11 +349,12 @@ pub fn coop_session(m: &dyn GuestMemory) -> Result<u32, NotNow> {
 
 /// The pregame lobby of a co-op campaign this console hosts: a squad
 /// session, live, synchronous and this console's. Retail makes no
-/// synchronous lobby but a campaign's, so the protocol alone tells it;
-/// the game has not started ([`coop_session`] takes that), or has ended
-/// and the host is back in it.
+/// synchronous lobby but a campaign's, so the protocol alone tells it.
+/// The game has not started ([`coop_session`] takes that): the main menu
+/// is a game of its own and ticks in the lobby, so what rules a lobby
+/// out is a campaign game running, not a tick.
 pub fn coop_lobby(m: &dyn GuestMemory) -> Result<u32, NotNow> {
-    if guest::game_tick(m).is_some() {
+    if guest::game_tick(m).is_some() && campaign(m) {
         return Err(NotNow::Wait);
     }
     let Ok(f) = crate::lobby::membership(m) else {
