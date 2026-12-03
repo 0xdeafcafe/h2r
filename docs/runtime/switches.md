@@ -393,7 +393,7 @@ The family rows in the tables here cover these names.
 | `H2_BOOT_*` | The headless boot names: `H2_BOOT_GFX`, `_GFX_EVERY`, `_GFX_SHADOWS` (also write the first N frames that sample shadows), `_GFX_LIGHTING_AB` (draw a retail and a Vibey view of one run), `H2_BOOT_INPUT`, `_INPUT_FILE` ([BOOT.md](boot.md)). |
 | `H2_PROFILE*`, `H2_TIMELINE*`, `H2_FRAME_STATS*`, `H2_SAMPLE_*` | `H2_PROFILE` (output directory), `_HZ`, `_TOP`, `_CPU`; `H2_TIMELINE` (output file), `_CATS`; `H2_FRAME_STATS`, `_CSV`, `_FROM`; `H2_SAMPLE_DIR`, `H2_SAMPLE_SECONDS` ([profiling.md](../tools/perf/profiling.md)). |
 | `H2_PAD_*`, `H2_STEAM_*`, `H2_TOUCH_*`, `H2_VOICE_*` | Setting env names defined in `crates/extensions/game/src/setting_defs.rs`; `H2_PAD_SPEAKER*` and `H2_PAD_MUTE` are in [playstation-audio.md](../platform/audio/playstation-audio.md), `H2_PAD_CHECKPOINT` is a test input. |
-| `H2_OBJ_CACHE*` | `H2_OBJ_CACHE` (the object directory clang's objects and the fast tier's shard objects share) and `H2_OBJ_CACHE_MAX` (its size cap: unset is 4 GiB, `off` keeps everything, [build-cache.md](../recompiler/emit/build-cache.md#stable-shards)). |
+| `H2_OBJ_CACHE*` | `H2_OBJ_CACHE` (the object directory clang's objects and the fast tier's shard objects share; a leading `~/` is the home directory, `crates/recompiler/emit/src/compile.rs` `obj_dir_with`) and `H2_OBJ_CACHE_MAX` (its size cap: unset is 4 GiB, `off` keeps everything, [build-cache.md](../recompiler/emit/build-cache.md#stable-shards)). |
 | `H2_CACHE_DIR` | The cache directory `h2-jobpool` keeps its pools and binary in (`scripts/jobpool`; default `~/Library/Caches/h2recomp`); its tests point it at a temporary directory ([the job pool](../dev/build-speed.md#the-job-pool)). |
 
 ## Waiting for a measurement

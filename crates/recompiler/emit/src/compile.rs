@@ -771,10 +771,20 @@ pub fn obj_dir(out_dir: &Path) -> PathBuf {
     obj_dir_with(out_dir, std::env::var_os("H2_OBJ_CACHE"))
 }
 
-/// [`obj_dir`] with the value of `H2_OBJ_CACHE` given.
+/// [`obj_dir`] with the value of `H2_OBJ_CACHE` given. A leading `~/` is
+/// the home directory: `.claude/settings.json` hands its env values over
+/// unexpanded, and a literal `~` would make a `~` folder under the build's
+/// working directory.
 pub fn obj_dir_with(out_dir: &Path, cache: Option<OsString>) -> PathBuf {
+    obj_dir_in(out_dir, cache, std::env::var_os("HOME"))
+}
+
+fn obj_dir_in(out_dir: &Path, cache: Option<OsString>, home: Option<OsString>) -> PathBuf {
     match cache {
-        Some(c) if !c.is_empty() => PathBuf::from(c),
+        Some(c) if !c.is_empty() => match (c.to_str().and_then(|s| s.strip_prefix("~/")), home) {
+            (Some(rest), Some(home)) if !home.is_empty() => PathBuf::from(home).join(rest),
+            _ => PathBuf::from(c),
+        },
         _ => out_dir.join("obj"),
     }
 }
@@ -1787,6 +1797,10 @@ mod tests {
         assert_eq!(obj_dir_with(out, None), Path::new("/o/obj"));
         assert_eq!(obj_dir_with(out, Some("".into())), Path::new("/o/obj"));
         assert_eq!(obj_dir_with(out, Some("/shared/h2obj".into())), Path::new("/shared/h2obj"));
+        let home = || Some("/Users/me".into());
+        assert_eq!(obj_dir_in(out, Some("~/Library/h2obj".into()), home()), Path::new("/Users/me/Library/h2obj"));
+        assert_eq!(obj_dir_in(out, Some("~/Library/h2obj".into()), None), Path::new("~/Library/h2obj"));
+        assert_eq!(obj_dir_in(out, Some("~other/h2obj".into()), home()), Path::new("~other/h2obj"));
         assert_eq!(parse_size("1000").unwrap(), 1000);
         assert_eq!(parse_size("64k").unwrap(), 64 << 10);
         assert_eq!(parse_size("512MiB").unwrap(), 512 << 20);
