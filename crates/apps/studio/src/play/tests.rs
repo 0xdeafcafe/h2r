@@ -1058,7 +1058,7 @@ fn the_agent_api_lists_pairs_and_unpairs() {
     let mut app = editor(&t);
     let mut api = crate::api::Api::new();
     // No window yet: nothing is published.
-    assert!(api.call(&mut app, "game.status", Value::Null).is_err());
+    assert!(api.call(&mut app, "game.status", Value::Null).unwrap()["session"].is_null());
     assert!(api.call(&mut app, "game.connect", json!({"socket": "/x"})).is_err());
     assert_eq!(
         api.call(&mut app, "pair.auto", json!({"enabled": false})).unwrap_err().code,
@@ -1170,6 +1170,7 @@ fn the_link_view_names_every_state() {
     check(&play, &app, "editing", LinkTone::Live);
 
     let other = Game::start("link-other", "other", SessionKind::Local);
+    play.unpair(&mut app);
     play.pair(&mut app, Endpoint::Unix(other.path.clone()));
     until(&mut play, &mut app, "the other map", |p, _| {
         p.map() == Some("other")
@@ -1179,6 +1180,7 @@ fn the_link_view_names_every_state() {
 
     let coop = Game::start("link-coop", "example", SessionKind::CoopHost);
     let endpoint = Endpoint::Unix(coop.path.clone());
+    play.unpair(&mut app);
     play.pair(&mut app, endpoint.clone());
     until(&mut play, &mut app, "the co-op session", |p, _| {
         p.session == Some(SessionKind::CoopHost) && p.scenario_tag.is_some()

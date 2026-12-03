@@ -139,6 +139,9 @@ fn a_refused_owned_reload_prepares_a_relaunch() {
     let game = Game::start("owned-reload-refusal", "own-refusal", SessionKind::Local);
     super::testing::fake::pair_for_view(&mut play, &mut app, &game);
     play.child_endpoint = play.endpoint().cloned();
+    let own = play.endpoint().cloned().unwrap();
+    app.pairing.resolver.end();
+    app.pairing.resolver.begin(super::session::Origin::Launched, own, None).unwrap();
     // A missing executable lets preparation finish without starting a game.
     play.h2_path = t.0.join("missing-h2").display().to_string();
     game.agent.add_game_method(MAP_RELOAD, Access::Act, |_, _| {

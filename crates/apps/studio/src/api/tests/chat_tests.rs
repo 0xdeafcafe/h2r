@@ -267,7 +267,7 @@ fn the_tools_are_the_method_table_cut_to_the_limit() {
         assert!(tools.len() <= tools::MAX_TOOLS, "{scope}: {}", tools.len());
         assert!(tools.iter().all(|t| !t.name.starts_with("chat__")));
         let names: Vec<&str> = tools.iter().map(|t| t.name.as_str()).collect();
-        for core in ["session__methods", "review__list", "pair__status", "doc__save"] {
+        for core in ["session__methods", "review__list", "game__status", "doc__save"] {
             assert!(names.contains(&core), "{scope} lacks {core}");
         }
     }

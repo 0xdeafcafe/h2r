@@ -207,6 +207,14 @@ impl Game {
             "state": "connected", "socket": self.path.display().to_string(),
             "live_edits": false, "paused": false, "edit_refusal": null,
         }));
+        app.pairing
+            .resolver
+            .begin(
+                crate::play::session::Origin::Connected,
+                agent_proto::Endpoint::Unix(self.path.clone()),
+                None,
+            )
+            .unwrap();
         app
     }
 }
@@ -532,7 +540,9 @@ mod switch {
 
     fn app_with_tags(game: &Game, t: &Temp) -> App {
         let mut app = tabbed::app(&t.0);
-        app.pairing.published = game.app().pairing.published;
+        let paired = game.app();
+        app.pairing.published = paired.pairing.published;
+        app.pairing.resolver = paired.pairing.resolver;
         app
     }
 
@@ -781,6 +791,6 @@ mod switch {
         let mut alone = tabbed::app(&Temp::new("pv-click-alone").0);
         alone.dispatch(Action::OpenDoc(Doc::Tag(weap_id())));
         assert_eq!(click(&mut api, &mut alone, None), None);
-        assert!(logged(&alone, "pair with a game first") || logged(&alone, "previews run in the editor window"));
+        assert!(logged(&alone, "no game session") || logged(&alone, "previews run in the editor window"));
     }
 }

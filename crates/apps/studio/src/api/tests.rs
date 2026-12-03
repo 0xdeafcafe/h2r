@@ -731,7 +731,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             call(api, app, m::UI_PICK, json!({"screen": UI_EDIT_SCREEN}));
         }
         // The window's pairing, as its first frame publishes it.
-        n if n.starts_with("pair.") => {
+        m::GAME_LIST | m::GAME_CONNECT | m::GAME_DISCONNECT | m::GAME_PLAY | m::GAME_EDIT | m::GAME_CONTROL | m::GAME_SETTINGS
+        | m::GAME_PREVIEW | m::GAME_AUDIO | m::GAME_RESULT | m::GAME_STATUS => {
             crate::play::Play::new().update(app);
         }
         // The Pogo kit's invented map with the kit in it, as court.map.
@@ -1930,6 +1931,7 @@ mod paired_socket {
         );
 
         let replacement = Game::start("mir-new", "example", SessionKind::Local);
+        editor.play.unpair(&mut editor.app);
         fake::pair_for_view(&mut editor.play, &mut editor.app, &replacement);
         editor.call(m::MIRROR_APPLY, json!({"what":"send"}));
         editor.wait("the fresh game to acknowledge the edit", |p, a| {

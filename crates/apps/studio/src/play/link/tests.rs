@@ -71,6 +71,7 @@ fn check_mark_handoff(tag: &str, other_game: bool) {
         other
     });
     if let Some(other) = &other {
+        play.unpair(&mut app);
         fake::pair_for_view(&mut play, &mut app, other);
         fake::until(
             &mut play,
@@ -93,6 +94,7 @@ fn check_mark_handoff(tag: &str, other_game: bool) {
 
     // A second connection to the first game can pair and serve controls
     // while its new indicator and selection wait for the old clear.
+    play.unpair(&mut app);
     fake::pair_for_view(&mut play, &mut app, &game);
     fake::until(
         &mut play,
