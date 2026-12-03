@@ -2661,6 +2661,12 @@ impl native_render::stage::Stage for ObjectsPass {
         }
     }
 
+    fn set_aux_depth(&mut self, swaps: &[(frame_scene::AuxDepth, frame_scene::AuxDepth)]) {
+        for (_, draw) in &mut self.draws {
+            draw.set_aux_depth(swaps);
+        }
+    }
+
     fn name(&self) -> &'static str { "objects" }
 
     /// Layer 3's run is the opaque objects'; the late run is the sky's.

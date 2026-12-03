@@ -1439,6 +1439,10 @@ pub struct PlannedDraw {
     /// Range in the sealed scene's palette. A draw planned from independent
     /// geometry keeps the rows already in its vertex block.
     scene_rows: Range<u32>,
+    /// The auxiliary rows this walk draws with in place of `aux_depth`:
+    /// a display frame's, re-based onto its blended camera
+    /// ([`PlannedDraw::set_aux_depth`]); `None` draws `aux_depth`.
+    aux_shown: Option<AuxDepth>,
     pub vertex: VertexUniforms,
     pub pixel: PixelUniforms,
     pub state: DrawState,
@@ -1503,6 +1507,21 @@ impl PlannedDraw {
             stencil: s.stencil.enable,
             stipple: self.stipple.is_some(),
         }
+    }
+
+    /// Draw with the auxiliary rows of the scene being drawn: of `swaps`
+    /// (the sealed scene's rows, then the drawn scene's), the drawn rows
+    /// of the pair whose sealed rows the draw was planned with; its own
+    /// with none. A display frame re-bases a view's rows onto its blended
+    /// camera (`frame_scene::blend`), and the draw copied the view's at
+    /// the plan.
+    pub fn set_aux_depth(&mut self, swaps: &[(AuxDepth, AuxDepth)]) {
+        self.aux_shown = self.aux_depth.and_then(|a| swaps.iter().find(|(sealed, _)| *sealed == a).map(|(_, drawn)| *drawn));
+    }
+
+    /// The auxiliary rows the draw is drawn with ([`Self::set_aux_depth`]).
+    pub fn drawn_aux_depth(&self) -> Option<&AuxDepth> {
+        self.aux_shown.as_ref().or(self.aux_depth.as_ref())
     }
 
     /// Bind the pose of the scene being drawn, including the newest tick
@@ -2312,7 +2331,7 @@ impl LitObjects {
         if !self.sun_live || d.aux_depth.is_some() {
             pixel.eye[3] = 0.0;
         }
-        if let Some(aux) = &d.aux_depth {
+        if let Some(aux) = d.drawn_aux_depth() {
             with_aux_depth(&mut vertex, &mut pixel, aux);
             // This per-part matrix replaced the view upload above.
             gfx::guest_program::widen_projection_rows(&mut vertex.constants[..4], projection_factor);
@@ -2933,6 +2952,7 @@ fn plan_layer_part_at_entry<'a>(
         out.push(PlannedDraw {
             instance,
             scene_rows: 0..0,
+            aux_shown: None,
             part: at,
             implementation,
             program,
@@ -3201,6 +3221,7 @@ fn plan_indexed_part<'a>(
     Ok(PlannedDraw {
         instance: frame.instance,
         scene_rows: 0..0,
+        aux_shown: None,
         part,
         implementation: key.implementation,
         program,
@@ -5050,6 +5071,30 @@ mod tests {
             assert_eq!(&draw.vertex.constants[..first], &before[..first]);
             assert_eq!(&draw.vertex.constants[first + 3..], &before[first + 3..]);
         }
+    }
+
+    #[test]
+    fn a_display_frame_draws_the_views_rebased_aux_rows_and_the_next_draw_its_own() {
+        let pass = equal_pass(0);
+        let parts = [part(4, 0, [Some((0, 0)), None, None, None, None])];
+        let rows = [[1.0f32; 4]; 3];
+        let mut draw = plan_part(&parts, &|_| Some(&pass), &frame(), &key(4, 0, 0), &rows, &entry()).unwrap();
+        let aux = |w: f32| AuxDepth { scale: 0.15, rows: [[w; 4]; 4], clip: [1.0, 2.0], rest_rows: [[w; 4]; 4], rest_clip: [1.0, 2.0] };
+        let (sealed, drawn, other) = (aux(1.0), aux(2.0), aux(3.0));
+        draw.aux_depth = Some(sealed);
+        // The display frame's: the pair whose sealed rows the plan copied.
+        draw.set_aux_depth(&[(other, aux(4.0)), (sealed, drawn)]);
+        assert_eq!(draw.drawn_aux_depth(), Some(&drawn));
+        // The same frame drawn as it is, then a blend whose views hold
+        // other rows: its own.
+        draw.set_aux_depth(&[]);
+        assert_eq!(draw.drawn_aux_depth(), Some(&sealed));
+        draw.set_aux_depth(&[(other, drawn)]);
+        assert_eq!(draw.drawn_aux_depth(), Some(&sealed));
+        // A draw that does not toggle the state takes none.
+        draw.aux_depth = None;
+        draw.set_aux_depth(&[(sealed, drawn)]);
+        assert_eq!(draw.drawn_aux_depth(), None);
     }
 
     /// A first-person item draws the topology and subparts its record

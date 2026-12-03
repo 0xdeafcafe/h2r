@@ -306,7 +306,7 @@ mod tests {
     }
 
     fn cameras() -> Cameras {
-        Cameras { views: vec![(0, camera()), (1, camera())], sealed: Vec::new(), fog: Vec::new(), counts: Default::default() }
+        Cameras { views: vec![(0, camera()), (1, camera())], sealed: Vec::new(), fog: Vec::new(), aux: Vec::new(), counts: Default::default() }
     }
 
     fn full() -> RenderOptions {
@@ -344,7 +344,7 @@ mod tests {
         assert_eq!(plan(&ops, &cameras(), full(), March::default()).len(), 1);
         assert!(plan(&[stage(Slot::Opaque, 0, Some(7))], &cameras(), full(), March::default()).is_empty());
         assert!(plan(&[stage(Slot::Opaque, 0, Some(8))], &cameras(), full(), March::default()).is_empty(), "no op before it");
-        assert!(plan(&ops, &Cameras { views: Vec::new(), sealed: Vec::new(), fog: Vec::new(), counts: Default::default() }, full(), March::default()).is_empty());
+        assert!(plan(&ops, &Cameras { views: Vec::new(), sealed: Vec::new(), fog: Vec::new(), aux: Vec::new(), counts: Default::default() }, full(), March::default()).is_empty());
     }
 
     /// The march's basis is the camera's: a world direction along the

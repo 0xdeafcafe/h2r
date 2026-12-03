@@ -209,6 +209,13 @@ pub trait Stage: Send {
     /// row ranges when the display loop substitutes an interpolated pose.
     fn set_model_rows(&mut self, _rows: &[frame_scene::Row]) {}
 
+    /// Set the auxiliary rows for this draw: `swaps` pairs each view's
+    /// rows as the scene was sealed with them (what a draw toggling the
+    /// auxiliary state copied at its plan) with the rows the display frame
+    /// draws, re-based onto the view's blended camera; empty when the
+    /// scene is drawn as it is.
+    fn set_aux_depth(&mut self, _swaps: &[(frame_scene::AuxDepth, frame_scene::AuxDepth)]) {}
+
     /// Whether the stage's draws march the view's copies when the frame
     /// has them (`ExternalAttachments::reflections`): its stage timing is
     /// then reported as `reflection_march`.
