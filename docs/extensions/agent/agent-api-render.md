@@ -509,11 +509,11 @@ h2 agent profile.gpu '{"ms":2000,"source":"private"}'
 | `dropped`, `skipped` | frames the history dropped before the agent read them; draws not timed because every query set was in flight |
 | `csv` | every frame under the cache directory's `captures/`: `frame,source,view,slot,stage,mirrored,pass,us,own_us,reason` (`us` the span, `own_us` the own time), a `span` and a `covered` row per frame, then each stage and pass |
 
-The frame's span runs to the present's blit, which waits for the
-window's next drawable, so a game held to the display's rate has a span
-near the refresh interval whatever its GPU work: `covered_us` is the GPU
-time. Timing adds a pair of counter samples per pass and a resolve per
-frame; measured numbers are in
+`covered_us` is the GPU's stamped work; `frame_gpu_us` also holds the
+GPU idle between the frame's submits. A stage's time is what the GPU
+spent, not frame time saved: a game whose CPU sets the frame rate keeps
+its rate when a stage goes. Timing adds a pair of counter samples per
+pass and a resolve per frame; measured numbers are in
 [2026-12-03-gpu-stage-times.md](../../rewrites/native-render/notes/2026-12-03-gpu-stage-times.md).
 
 ### `render.stats`
