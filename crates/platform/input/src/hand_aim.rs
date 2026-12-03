@@ -150,6 +150,8 @@ pub struct HandAim {
     /// The heading the left stick walks along, relative to the rig: the
     /// head's, held inside [`WALK_DEADBAND_DEG`].
     walk: Option<f32>,
+    /// Whether the rig is turning toward the head ([`head_turn`]).
+    head_turning: bool,
     pub turn: Turn,
 }
 
@@ -157,6 +159,38 @@ pub struct HandAim {
 /// than this from it, and then trails it by this much: small head motions
 /// never swing the walking direction (less sway, less nausea).
 pub const WALK_DEADBAND_DEG: f32 = 5.0;
+
+/// Seated turning: once the head is turned more than this from the rig's
+/// forward, the rig turns toward the head until the head is back inside
+/// [`HEAD_TURN_STOP_DEG`], so a player who looks down a hall and keeps it in
+/// view ends facing their real-world forward and, in game, down the hall.
+pub const HEAD_TURN_START_DEG: f32 = 30.0;
+/// The rig stops turning once the head is this close to its forward.
+pub const HEAD_TURN_STOP_DEG: f32 = 5.0;
+/// The rig's turn rate per radian of head turn (1/s).
+pub const HEAD_TURN_GAIN: f32 = 1.5;
+/// The fastest the rig turns from the head (degrees a second).
+pub const HEAD_TURN_MAX_DEG_S: f32 = 90.0;
+
+/// The rig's turn this tick toward a head `head` radians off its forward.
+/// `turning` latches past [`HEAD_TURN_START_DEG`] and clears inside
+/// [`HEAD_TURN_STOP_DEG`]; while it holds the rate is [`HEAD_TURN_GAIN`]
+/// times the head's offset, at most [`HEAD_TURN_MAX_DEG_S`].
+pub fn head_turn(head: f32, dt: f32, turning: &mut bool) -> f32 {
+    if !head.is_finite() {
+        return 0.0;
+    }
+    let off = head.abs();
+    if off > HEAD_TURN_START_DEG.to_radians() {
+        *turning = true;
+    } else if off < HEAD_TURN_STOP_DEG.to_radians() {
+        *turning = false;
+    }
+    if !*turning {
+        return 0.0;
+    }
+    (HEAD_TURN_GAIN * off).min(HEAD_TURN_MAX_DEG_S.to_radians()).min(off / dt) * dt * head.signum()
+}
 
 /// `walk` dragged by `head` with a dead band of `band` radians either side.
 pub fn walk_heading(walk: Option<f32>, head: f32, band: f32) -> f32 {
@@ -196,6 +230,14 @@ impl HandAim {
             self.armed = true;
         }
         rig += self.stick_turn(f.rx, dt);
+        if let Some(h) = head_heading(f.head_q) {
+            let d = head_turn(h, dt, &mut self.head_turning);
+            rig += d;
+            // The walk heading stays put in the world while the rig turns.
+            if let Some(w) = self.walk.as_mut() {
+                *w = wrap(*w - d);
+            }
+        }
         rig = rig.rem_euclid(TAU);
         self.rig = Some(rig);
 
@@ -586,6 +628,29 @@ mod tests {
         let turned = Frame { game_yaw: next.yaw + 90f32.to_radians(), ..frame() };
         let after = h.step(&turned, |_, _| Some(10.0));
         assert!((wrap(after.rig - next.rig) - 90f32.to_radians()).abs() < 1e-3);
+    }
+
+    #[test]
+    fn the_head_turns_the_rig_past_thirty_degrees_until_it_is_back_inside_five() {
+        let d = f32::to_radians;
+        let mut on = false;
+        assert_eq!(head_turn(d(29.0), 0.1, &mut on), 0.0, "inside the start: no turn");
+        let left = head_turn(d(40.0), 0.1, &mut on);
+        assert!(on && left > 0.0 && (left - 1.5 * d(40.0) * 0.1).abs() < 1e-5, "toward the head");
+        assert!(head_turn(d(20.0), 0.1, &mut on) > 0.0, "latched: keeps turning inside 30");
+        assert_eq!(head_turn(d(4.0), 0.1, &mut on), 0.0, "stops inside 5");
+        assert!(!on);
+        let mut on = false;
+        assert!(head_turn(d(-40.0), 0.1, &mut on) < 0.0);
+        let mut on = false;
+        assert!((head_turn(d(170.0), 1.0, &mut on) - d(90.0)).abs() < 1e-5, "capped");
+        // Look down a hall 60 degrees left and keep it in view: the rig
+        // turns while the head comes back, until the head is inside 5.
+        let (mut rig, view, mut on) = (0.0f32, d(60.0), false);
+        for _ in 0..900 {
+            rig += head_turn(view - rig, 1.0 / 30.0, &mut on);
+        }
+        assert!(view - rig < d(5.0) && !on, "rig {rig}");
     }
 
     #[test]
