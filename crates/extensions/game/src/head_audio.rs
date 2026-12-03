@@ -21,7 +21,10 @@
 //! (about 5 ms at 48 kHz), so a frame is a block or a few. A ring past
 //! [`MAX_QUEUE_MS`] (a stalled client) drops its oldest audio down to
 //! [`KEEP_MS`] before the next frame: the headset hears the present, late
-//! audio is not queued up. A change of the mixer's rate ends the
+//! audio is not queued up. The headset keeps its own jitter buffer
+//! (platform/quest/app/src/main/cpp/audio_buf.c) and smooths the rest,
+//! so this cap is only a backstop above its own limit. The header's rate
+//! is the rate of the tapped blocks (`Output::tap_rate`). A change of the mixer's rate ends the
 //! connection; the client reconnects and reads the new rate.
 
 use std::io::Write;
@@ -37,9 +40,9 @@ pub const CHANNELS: usize = 2;
 /// The ring holds this much audio, ms.
 pub const RING_MS: u32 = 250;
 /// A ring past this much audio drops down to [`KEEP_MS`], ms.
-pub const MAX_QUEUE_MS: u32 = 60;
+pub const MAX_QUEUE_MS: u32 = 150;
 /// What a drop leaves, ms.
-pub const KEEP_MS: u32 = 15;
+pub const KEEP_MS: u32 = 60;
 /// A frame carries at most this much audio, ms.
 pub const MAX_FRAME_MS: u32 = 20;
 /// Bytes of a frame's header.
@@ -82,8 +85,8 @@ pub fn frames_of(rate: u32, ms: u32) -> usize {
     (u64::from(rate) * u64::from(ms) / 1000) as usize
 }
 
-/// One sample as s16.
-fn s16(v: f32) -> i16 {
+/// One sample as s16, clamped to full scale; NaN is silence.
+pub fn s16(v: f32) -> i16 {
     (v.clamp(-1.0, 1.0) * 32767.0).round() as i16
 }
 
@@ -269,6 +272,18 @@ mod tests {
     }
 
     #[test]
+    fn s16_clamps_to_full_scale_and_silences_nan() {
+        assert_eq!(s16(1.0), 32767);
+        assert_eq!(s16(-1.0), -32767);
+        assert_eq!(s16(5.0), 32767);
+        assert_eq!(s16(-5.0), -32767);
+        assert_eq!(s16(f32::INFINITY), 32767);
+        assert_eq!(s16(f32::NEG_INFINITY), -32767);
+        assert_eq!(s16(f32::NAN), 0);
+        assert_eq!(s16(0.0), 0);
+    }
+
+    #[test]
     fn the_head_names_the_format() {
         let h = head(44_100);
         assert!(h.starts_with("HTTP/1.1 200 OK\r\n"));
@@ -321,5 +336,46 @@ mod tests {
         stop.store(true, Ordering::Relaxed);
         feeder.join().unwrap();
         assert_eq!(CLIENTS.load(Ordering::Acquire), 0);
+    }
+
+    /// Connects a client, feeds `rate` blocks, returns the response head.
+    fn head_for(rate: u32) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            serve(&mut s);
+        });
+        let mut client = TcpStream::connect(addr).unwrap();
+        client.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = stop.clone();
+        let feeder = std::thread::spawn(move || {
+            while !flag.load(Ordering::Relaxed) {
+                feed(&[0.25; 512], rate);
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        });
+        let mut got = Vec::new();
+        let mut buf = [0u8; 1024];
+        while !got.windows(4).any(|w| w == b"\r\n\r\n") {
+            let n = client.read(&mut buf).unwrap();
+            assert!(n > 0, "closed early");
+            got.extend_from_slice(&buf[..n]);
+        }
+        drop(client);
+        server.join().unwrap();
+        stop.store(true, Ordering::Relaxed);
+        feeder.join().unwrap();
+        String::from_utf8_lossy(&got).to_string()
+    }
+
+    #[test]
+    fn the_rate_in_the_head_is_the_rate_the_tap_fed() {
+        let _one = lock(&ONE);
+        for rate in [44_100, 48_000] {
+            let h = head_for(rate);
+            assert!(h.contains(&format!("x-h2-rate: {rate}\r\n")), "{rate}: {h}");
+        }
     }
 }

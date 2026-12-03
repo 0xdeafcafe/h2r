@@ -3,12 +3,15 @@
 // One thread owns a /audio connection for its life, as stream.c's reader
 // owns /eyes: the response head names the format (x-h2-rate), then frames
 // follow - u32 LE sequence, u32 LE frame count, that many s16le stereo
-// frames (head_audio.rs). Each frame goes to a low-latency shared AAudio
-// stream with a non-blocking write. The stream holds about
-// AUDIO_TARGET_MS of audio: past AUDIO_MAX_MS queued, arriving frames are
-// dropped until it is back at the target, so a stall (the headset busy,
-// the network late) costs a gap and never a growing delay.
+// frames (head_audio.rs). The reader reassembles them from whatever the
+// socket returns (audio_buf.c) into a jitter buffer that holds about
+// AUDIO_TARGET_MS; the AAudio data callback pulls from it. The stream is
+// opened at the rate the head names (resampled in the buffer if the
+// device gives another). Past AUDIO_MAX_MS queued whole blocks are
+// dropped with a crossfade; a dry buffer fades out and fills again. Under-
+// and overruns are logged once a second.
 #include "h2quest.h"
+#include "audio_buf.h"
 
 #include <aaudio/AAudio.h>
 #include <arpa/inet.h>
@@ -22,18 +25,15 @@
 #include <strings.h>
 #include <sys/socket.h>
 #include <sys/time.h>
+#include <time.h>
 #include <unistd.h>
 
 #ifndef H2QUEST_PORT
 #define H2QUEST_PORT 8771
 #endif
 
-#define AUDIO_CHANNELS 2
-#define AUDIO_TARGET_MS 40
-#define AUDIO_MAX_MS 80
-// A frame carries at most 20 ms (head_audio.rs MAX_FRAME_MS); the
-// ceiling leaves room for a high rate.
-#define AUDIO_FRAME_MAX 4096
+#define AUDIO_TARGET_MS 50
+#define AUDIO_MAX_MS 90
 
 static pthread_t g_thread;
 static bool g_thread_created;
@@ -91,26 +91,15 @@ static ssize_t read_line(int fd, char *out, size_t cap) {
     return (ssize_t)cap - 1;
 }
 
-/// Reads exactly n bytes; false at EOF, an error, or shutdown. A receive
-/// timeout is a quiet game (nothing mixed yet), not an error: it waits on.
-static bool read_full(int fd, void *buf, size_t n) {
-    uint8_t *p = buf;
-    while (n > 0 && g_running) {
-        ssize_t r = recv(fd, p, n, 0);
-        if (r > 0) {
-            p += r;
-            n -= (size_t)r;
-        } else if (r == 0) {
-            return false;
-        } else if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
-            return false;
-        }
-    }
-    return n == 0;
+static int data_callback(AAudioStream *stream, void *user, void *data, int32_t frames) {
+    (void)stream;
+    audio_jitter_pull(user, data, (uint32_t)frames);
+    return AAUDIO_CALLBACK_RESULT_CONTINUE;
 }
 
-/// Opens the output at `rate`: low-latency, shared, stereo s16. NULL on failure.
-static AAudioStream *open_output(int rate) {
+/// Opens the output at `rate`: low-latency, shared, stereo s16, pulling
+/// from `jitter`. NULL on failure.
+static AAudioStream *open_output(int rate, struct audio_jitter *jitter) {
     AAudioStreamBuilder *b = NULL;
     if (AAudio_createStreamBuilder(&b) != AAUDIO_OK)
         return NULL;
@@ -122,6 +111,7 @@ static AAudioStream *open_output(int rate) {
     AAudioStreamBuilder_setSampleRate(b, rate);
     AAudioStreamBuilder_setUsage(b, AAUDIO_USAGE_GAME);
     AAudioStreamBuilder_setContentType(b, AAUDIO_CONTENT_TYPE_MOVIE);
+    AAudioStreamBuilder_setDataCallback(b, data_callback, jitter);
     AAudioStream *s = NULL;
     aaudio_result_t r = AAudioStreamBuilder_openStream(b, &s);
     AAudioStreamBuilder_delete(b);
@@ -129,8 +119,6 @@ static AAudioStream *open_output(int rate) {
         LOGW("audio: open failed: %s", AAudio_convertResultToText(r));
         return NULL;
     }
-    // Two bursts of buffer: small enough for latency, one spare against
-    // a late callback. Our own queue limit (AUDIO_TARGET_MS) sits above it.
     int burst = AAudioStream_getFramesPerBurst(s);
     AAudioStream_setBufferSizeInFrames(s, burst * 2);
     LOGI("audio: %d Hz, burst %d, buffer %d, mode %d", AAudioStream_getSampleRate(s),
@@ -139,67 +127,84 @@ static AAudioStream *open_output(int rate) {
     return s;
 }
 
+static void emit(void *ctx, uint32_t seq, const int16_t *pcm, uint32_t frames) {
+    (void)seq;
+    audio_jitter_push(ctx, pcm, frames);
+}
+
+static int64_t now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
 /// Plays one connection's frames until it ends.
 static void play(int fd, int rate) {
-    AAudioStream *out = open_output(rate);
-    if (!out)
+    struct audio_jitter jitter;
+    if (!audio_jitter_init(&jitter, (uint32_t)rate, (uint32_t)rate, AUDIO_TARGET_MS, AUDIO_MAX_MS))
         return;
-    static int16_t pcm[AUDIO_FRAME_MAX * AUDIO_CHANNELS];
-    int64_t written = 0; // frames handed to the stream
-    int64_t target = (int64_t)rate * AUDIO_TARGET_MS / 1000;
-    int64_t max_queued = (int64_t)rate * AUDIO_MAX_MS / 1000;
-    bool started = false, dropping = false;
-    uint32_t want_seq = 0;
-    uint64_t dropped = 0;
+    AAudioStream *out = open_output(rate, &jitter);
+    if (!out) {
+        audio_jitter_free(&jitter);
+        return;
+    }
+    int device = AAudioStream_getSampleRate(out);
+    if (device != rate && device > 0) {
+        // The device kept its own rate: the buffer resamples to it.
+        LOGW("audio: asked for %d Hz, device runs %d Hz: resampling", rate, device);
+        AAudioStream_close(out);
+        audio_jitter_free(&jitter);
+        if (!audio_jitter_init(&jitter, (uint32_t)rate, (uint32_t)device, AUDIO_TARGET_MS,
+                               AUDIO_MAX_MS))
+            return;
+        out = open_output(device, &jitter);
+        if (!out) {
+            audio_jitter_free(&jitter);
+            return;
+        }
+    }
+    AAudioStream_requestStart(out);
 
+    static struct audio_parser parser;
+    audio_parser_init(&parser);
+    uint8_t buf[4096];
+    int64_t log_at = now_ms() + 1000;
+    uint64_t last_under = 0, last_over = 0, last_gaps = 0;
     while (g_running) {
-        uint32_t head[2];
-        if (!read_full(fd, head, sizeof(head)))
+        ssize_t r = recv(fd, buf, sizeof(buf), 0);
+        if (r == 0)
             break;
-        uint32_t seq = head[0], frames = head[1];
-        if (frames == 0 || frames > AUDIO_FRAME_MAX) {
-            LOGW("audio: a frame of %u frames", frames);
-            break;
-        }
-        if (!read_full(fd, pcm, (size_t)frames * AUDIO_CHANNELS * sizeof(int16_t)))
-            break;
-        if (seq != want_seq)
-            LOGW("audio: sequence %u, wanted %u", seq, want_seq);
-        want_seq = seq + 1;
-
-        // What the device has yet to play. After an underrun the device
-        // counts silence, so read can pass written: queued is then 0.
-        int64_t read = AAudioStream_getFramesRead(out);
-        int64_t queued = written - read;
-        if (queued < 0) {
-            written = read;
-            queued = 0;
-        }
-        // Behind: drop frames until the queue is back at the target.
-        if (queued > max_queued)
-            dropping = true;
-        if (dropping && queued <= target)
-            dropping = false;
-        if (dropping) {
-            if (++dropped % 100 == 1)
-                LOGW("audio: behind by %lld ms, dropping", (long long)(queued * 1000 / rate));
-            continue;
-        }
-        // Non-blocking: what the stream cannot take now is dropped as well.
-        aaudio_result_t w = AAudioStream_write(out, pcm, (int32_t)frames, 0);
-        if (w < 0) {
-            LOGW("audio: write failed: %s", AAudio_convertResultToText(w));
+        if (r < 0) {
+            // A receive timeout is a quiet game (nothing mixed yet), not
+            // an error.
+            if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)
+                continue;
             break;
         }
-        written += w;
-        // Start with a little queued, so the first callback has audio.
-        if (!started && written - read >= target / 2) {
-            AAudioStream_requestStart(out);
-            started = true;
+        if (!audio_parser_feed(&parser, buf, (size_t)r, emit, &jitter)) {
+            LOGW("audio: a frame of %u frames", parser.frames);
+            break;
+        }
+        int64_t t = now_ms();
+        if (t >= log_at) {
+            log_at = t + 1000;
+            struct audio_stats st = audio_jitter_stats(&jitter);
+            LOGI("audio: fill %u ms, underruns %llu (+%llu), overruns %llu (+%llu), "
+                 "lost frames %llu (+%llu)",
+                 st.fill_ms, (unsigned long long)st.underruns,
+                 (unsigned long long)(st.underruns - last_under),
+                 (unsigned long long)st.overruns,
+                 (unsigned long long)(st.overruns - last_over),
+                 (unsigned long long)parser.gaps,
+                 (unsigned long long)(parser.gaps - last_gaps));
+            last_under = st.underruns;
+            last_over = st.overruns;
+            last_gaps = parser.gaps;
         }
     }
     AAudioStream_requestStop(out);
     AAudioStream_close(out);
+    audio_jitter_free(&jitter);
 }
 
 static void *audio_loop(void *unused) {

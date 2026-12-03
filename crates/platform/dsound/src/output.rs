@@ -619,9 +619,19 @@ pub struct Output {
     #[cfg(feature = "playback")]
     mix: Option<MixThread>,
     clock_only: bool,
+    /// The mixer's rate when the output started: the rate of the PCM the
+    /// tap sees ([`Output::tap_rate`]).
+    tap_rate: u32,
 }
 
 impl Output {
+    /// The rate, in frames a second, of the blocks [`tap_samples`](Self::tap_samples)
+    /// hands over: the grid's, the mixer's rate the output was started at,
+    /// never the device's (the sink resamples to that after the tap).
+    pub fn tap_rate(&self) -> u32 {
+        self.tap_rate
+    }
+
     /// Observe the rendered PCM before the device queue can drop old
     /// samples: on logical time, or on the output thread's clock under
     /// [`Pacing::Realtime`]. Clock-only output has no PCM. The tap must not
@@ -1139,6 +1149,7 @@ impl Hle {
             #[cfg(feature = "playback")]
             mix: None,
             clock_only,
+            tap_rate: mixer_rate,
         })
     }
 }

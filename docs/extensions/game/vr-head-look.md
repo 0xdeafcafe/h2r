@@ -620,30 +620,45 @@ mixer -> dsound output thread -> tap_samples -> head_audio::feed -> ring
 
 - **The tap.** Boot's sample tap (`dsound::Output::tap_samples`, the one
   `audio.meter` reads) also calls `head_audio::feed` with each rendered
-  block: interleaved stereo `f32` at the mixer's rate, wide spatial
-  frames already folded to stereo. Desktop playback is the device path
+  block: interleaved stereo `f32` at the rate `Output::tap_rate` names (the
+  mixer's rate the output started at, never the device's: the sink
+  resamples to that after the tap), wide spatial frames already folded to
+  stereo (`stereo_of`, `audio::objects::downmix`). Desktop playback is the device path
   and is not touched. With no client attached the feed returns before it
   copies anything.
 - **The ring.** A lock-free ring (`audio::sink`, 250 ms) between the
   tap's thread and the serving thread; each block wakes the server, so a
   block (256 frames, about 5 ms at 48 kHz) is on the wire as it is mixed.
 - **The wire.** The response head names the format (`x-h2-format:
-  s16le`, `x-h2-channels: 2`, `x-h2-rate`, the mixer's rate: no
+  s16le`, `x-h2-channels: 2`, `x-h2-rate`, the tap's rate: no
   resampling on the Mac), then frames of `u32 LE seq` (rising by one),
   `u32 LE frames`, `4 * frames` bytes of PCM, at most 20 ms each. The
-  body is not chunked; `TCP_NODELAY` is set. A ring past 60 ms (a stalled
-  client) drops its oldest audio down to 15 ms before the next frame.
+  body is not chunked; `TCP_NODELAY` is set. Samples are `clamp(-1, 1) * 32767` (NaN is silence).
+  A ring past 150 ms (a stalled client) drops its oldest audio down to
+  60 ms before the next frame, a backstop above the player's own limit.
   The newest client takes the stream and ends an older one; a change of
   the mixer's rate ends the connection and the client reconnects. 503
   when no audio output is mixing (a clock-only run).
 - **The player.** `platform/quest/app/src/main/cpp/audio.c`, started from
   `main.c`'s render thread beside the eye stream, connects to the same
-  loopback port as `stream.c` (adb reverse), reconnects the same way,
-  and plays through an AAudio output (`LOW_LATENCY`, shared, `PCM_I16`,
-  two bursts of buffer, non-blocking writes). It holds about 40 ms: once
-  more than 80 ms is queued (frames written less frames the device has
-  read) arriving frames are dropped until it is back at 40 ms, so a
-  stall is a gap and never a growing delay.
+  loopback port as `stream.c` (adb reverse) and reconnects the same way.
+  `audio_buf.c` (no Android dependency) has the two parts that matter:
+  the parser, which rebuilds frames from reads of any size (the header
+  and a sample may split across `recv`s; fields are decoded
+  little-endian by hand), and a jitter buffer. The AAudio stream
+  (`LOW_LATENCY`, shared, `PCM_I16`, data callback) opens at the head's
+  rate; if the device keeps another rate the buffer resamples (linear).
+  The callback pulls from the buffer, which holds about 50 ms: silence
+  until it has filled to that, an underrun fades the last sample out over
+  up to 2 ms and fills again, and past 90 ms queued it drops whole 5 ms
+  blocks back to 50 ms with a short crossfade at the seam. Once a second
+  the app logs the fill, under- and overruns (with the second's change)
+  and frames lost by sequence.
+- **Tests.** `platform/quest/test/audio_test.c` (cc line in its header)
+  covers the parser (byte order, every chunking, bad sizes, sequence
+  gaps) and the buffer (priming, underrun, overrun, resampling);
+  `head_audio.rs` tests pin the framing, the s16 clamp and that the head's
+  rate is the rate fed.
 
 A setting to mute the desktop output while the headset plays is not
 built.
