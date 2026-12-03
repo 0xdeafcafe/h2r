@@ -20,6 +20,7 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 
 #ifndef H2QUEST_PORT
@@ -72,12 +73,53 @@ static int connect_server(void) {
     return fd;
 }
 
+/// Why the last recv_live on this thread gave up, for the close log.
+static __thread const char *g_why = "";
+
+/// The longest a socket may stay silent before it counts as dead. The
+/// two-second receive timeout only paces the loop: a stream with nothing
+/// to say for that long (the game not drawing, a load, an encoder
+/// restart) is quiet, not closed, and giving up on it reconnected the
+/// app every few seconds.
+#define SILENCE_MAX_MS 15000
+
+/// recv that waits out the receive timeout while the app runs and the
+/// peer is merely quiet. 0 at EOF, a dead peer, a long silence or the
+/// app stopping; `g_why` says which.
+static ssize_t recv_live(int fd, void *buf, size_t n) {
+    int quiet_ms = 0;
+    for (;;) {
+        ssize_t got = recv(fd, buf, n, 0);
+        if (got > 0)
+            return got;
+        if (got == 0) {
+            g_why = "the server closed it";
+            return 0;
+        }
+        if (errno == EINTR)
+            continue;
+        if (errno != EAGAIN && errno != EWOULDBLOCK) {
+            g_why = strerror(errno);
+            return 0;
+        }
+        quiet_ms += 2000;
+        if (!g_running) {
+            g_why = "the app is stopping";
+            return 0;
+        }
+        if (quiet_ms >= SILENCE_MAX_MS) {
+            g_why = "silent too long";
+            return 0;
+        }
+    }
+}
+
 /// Reads a line (through CRLF) off the socket. 0 at EOF.
 static ssize_t read_line(int fd, char *out, size_t cap) {
     size_t n = 0;
     while (n + 1 < cap) {
         char c;
-        ssize_t r = recv(fd, &c, 1, 0);
+        ssize_t r = recv_live(fd, &c, 1);
         if (r <= 0)
             return 0;
         if (c == '\n') {
@@ -114,7 +156,7 @@ struct reader {
 static ssize_t reader_fill(struct reader *r) {
     if (r->pos < r->len)
         return (ssize_t)(r->len - r->pos);
-    ssize_t got = recv(r->fd, r->buf, sizeof(r->buf), 0);
+    ssize_t got = recv_live(r->fd, r->buf, sizeof(r->buf));
     if (got <= 0)
         return 0;
     r->len = (size_t)got;
@@ -253,6 +295,10 @@ static void *eyes_loop(void *unused) {
         g_connected = true;
         LOGI("eyes: streaming");
         held_len = 0;
+        g_why = "the stream ended";
+        struct timespec began;
+        clock_gettime(CLOCK_MONOTONIC, &began);
+        unsigned long long got_bytes = 0, got_chunks = 0;
 
         struct reader r = {.fd = fd};
         bool open = true;
@@ -261,11 +307,14 @@ static void *eyes_loop(void *unused) {
             if (read_line(fd, size_line, sizeof(size_line)) <= 0)
                 break;
             unsigned long long sz = strtoull(size_line, NULL, 16);
-            if (sz == 0)
+            if (sz == 0) {
+                g_why = "the server ended the stream";
                 break; // the end chunk
+            }
             static uint8_t chunk[HELD_MAX];
             if (sz > sizeof(chunk)) {
                 LOGW("eyes: chunk %llu over the buffer", sz);
+                g_why = "a chunk over the buffer";
                 break;
             }
             if (reader_take(&r, chunk, sz) != (ssize_t)sz)
@@ -273,9 +322,16 @@ static void *eyes_loop(void *unused) {
             char crlf[2];
             reader_take(&r, (uint8_t *)crlf, 2);
             feed_units(held, &held_len, chunk, sz);
+            got_bytes += sz;
+            got_chunks++;
         }
         g_connected = false;
-        LOGI("eyes: connection closed");
+        struct timespec ended;
+        clock_gettime(CLOCK_MONOTONIC, &ended);
+        LOGI("eyes: connection closed: %s (after %.1f s, %llu chunks, %llu bytes)",
+             g_why,
+             (double)(ended.tv_sec - began.tv_sec) + (double)(ended.tv_nsec - began.tv_nsec) / 1e9,
+             got_chunks, got_bytes);
         close(fd);
         if (g_running)
             sleep(1); // and around again: the server serves a new one

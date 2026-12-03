@@ -129,7 +129,27 @@ pub fn latch_for_draw() -> Option<ImmersivePose> {
 /// what the frame just drawn used, for the eye stream's render record
 /// and its latency line (a later pose may have arrived since).
 pub fn last_drawn() -> Option<(u32, u64, std::time::Instant)> {
+    if let Some(answering) = ANSWERING.with(std::cell::Cell::get) {
+        return answering;
+    }
     lock().drawn
+}
+
+thread_local! {
+    /// The draw an asynchronous answer is for, set by [`answering`] on the
+    /// thread that delivers it.
+    static ANSWERING: std::cell::Cell<Option<Option<(u32, u64, std::time::Instant)>>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// Runs `f` with [`last_drawn`] answering `drawn`: the draw a readback was
+/// queued for, which the renderer has since moved past when the readback
+/// completes on another thread.
+pub fn answering<R>(drawn: Option<(u32, u64, std::time::Instant)>, f: impl FnOnce() -> R) -> R {
+    let before = ANSWERING.with(|a| a.replace(Some(drawn)));
+    let out = f();
+    ANSWERING.with(|a| a.set(before));
+    out
 }
 
 /// Whether a pose is held.

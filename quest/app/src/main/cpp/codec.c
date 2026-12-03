@@ -15,6 +15,7 @@
 #include <media/NdkMediaCodec.h>
 #include <media/NdkMediaFormat.h>
 #include <string.h>
+#include <time.h>
 
 static AMediaCodec *g_codec;
 static AMediaFormat *g_format;
@@ -33,11 +34,53 @@ static struct {
     uint64_t pts_us;
     bool used;
     struct render_record rec;
+    // CLOCK_MONOTONIC ns at each stage: the unit complete off the socket,
+    // queued into the decoder, its picture out of the decoder (seen by
+    // the GL thread's drain).
+    uint64_t t_recv, t_queued, t_out;
 } g_records[RECORDS];
 static struct render_record g_latched; // the last updateTexImage's record
 static bool g_have_latched;
 /// The immersive stream's clock: one frame at 72 fps per frame id.
 #define FRAME_US 13889
+
+static uint64_t now_ns(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+}
+
+/// What the stage log sums up once a second ([`stage_report`]): counts,
+/// and per stage the sum and the worst, in ns. Written by the reader
+/// thread (rx, fed, dropped, age) and the GL thread (the rest) under no
+/// lock: a line off by a unit now and then is still the right size.
+static struct {
+    unsigned rx, fed, dropped, decoded, skipped, shown;
+    uint64_t n;
+    double recv_queued, queued_out, out_shown, total, age;
+    double max_queued_out, max_total, max_age;
+    uint64_t since;
+} g_stage;
+
+static void stage_report(uint64_t now) {
+    if (!g_stage.since) {
+        g_stage.since = now;
+        return;
+    }
+    if (now - g_stage.since < 1000000000ull)
+        return;
+    double n = g_stage.n ? (double)g_stage.n : 1.0;
+    LOGI("codec: 1 s rx %u fed %u dropped %u | out %u skipped %u shown %u | "
+         "recv->queued %.1f, queued->out %.1f (max %.0f), out->shown %.1f, "
+         "recv->shown %.1f (max %.0f) ms | unit age at recv %.0f (max %.0f) ms",
+         g_stage.rx, g_stage.fed, g_stage.dropped, g_stage.decoded,
+         g_stage.skipped, g_stage.shown, g_stage.recv_queued / n / 1e6,
+         g_stage.queued_out / n / 1e6, g_stage.max_queued_out / 1e6,
+         g_stage.out_shown / n / 1e6, g_stage.total / n / 1e6,
+         g_stage.max_total / 1e6, g_stage.age / n / 1e6, g_stage.max_age / 1e6);
+    memset(&g_stage, 0, sizeof g_stage);
+    g_stage.since = now;
+}
 
 static bool g_started;      // configured and running
 static uint64_t g_pts_us;   // the input clock
@@ -146,6 +189,9 @@ static int configure(const uint8_t *csd, size_t csd_len) {
     AMediaFormat_setInt32(g_format, "operating-rate", 72);
     AMediaFormat_setInt32(g_format, "vendor.qti-ext-dec-low-latency.enable", 1);
     AMediaFormat_setInt32(g_format, "vendor.rtc-ext-dec-low-latency.enable", 1);
+    // Output in decode order: no reorder buffer to fill before a picture
+    // leaves (the stream has no B-frames).
+    AMediaFormat_setInt32(g_format, "vendor.qti-ext-dec-picture-order.enable", 1);
     media_status_t st = AMediaCodec_configure(g_codec, g_format, g_window, NULL, 0);
     if (st != AMEDIA_OK) {
         LOGE("configure: %d", (int)st);
@@ -162,6 +208,8 @@ static int configure(const uint8_t *csd, size_t csd_len) {
 }
 
 void codec_feed(const uint8_t *au, size_t len) {
+    uint64_t t_recv = now_ns();
+    g_stage.rx++;
     if (!g_started) {
         // The first unit must be a key one: its parameter sets configure
         // the decoder and the rest of it is the first input buffer.
@@ -184,8 +232,10 @@ void codec_feed(const uint8_t *au, size_t len) {
         pts_us = (rec.frame_id + 1) * FRAME_US;
 
     ssize_t idx = AMediaCodec_dequeueInputBuffer(g_codec, 50);
-    if (idx < 0)
+    if (idx < 0) {
+        g_stage.dropped++;
         return; // the codec is behind: drop the frame, the live edge wins
+    }
 
     size_t cap = 0;
     uint8_t *buf = AMediaCodec_getInputBuffer(g_codec, (size_t)idx, &cap);
@@ -207,11 +257,23 @@ void codec_feed(const uint8_t *au, size_t len) {
         g_codec = NULL;
         return;
     }
+    g_stage.fed++;
     if (stamped) {
         unsigned slot = (unsigned)(rec.frame_id % RECORDS);
         g_records[slot].pts_us = pts_us;
         g_records[slot].used = true;
         g_records[slot].rec = rec;
+        g_records[slot].t_recv = t_recv;
+        g_records[slot].t_queued = now_ns();
+        g_records[slot].t_out = 0;
+        // Against the pose's XrTime, which Android runtimes count on
+        // CLOCK_MONOTONIC: the pose's age when its picture's unit arrived
+        // (the display time it was predicted for, so a frame or two of
+        // the prediction horizon is in it).
+        double age = (double)((int64_t)t_recv - rec.time_ns);
+        g_stage.age += age;
+        if (age > g_stage.max_age)
+            g_stage.max_age = age;
         g_pts_us = pts_us + FRAME_US;
     } else {
         g_pts_us += 33333; // the 30 fps clock the preview stream encodes at
@@ -233,8 +295,17 @@ void codec_update_texture(float *matrix16) {
         AMediaCodecBufferInfo info;
         ssize_t idx = AMediaCodec_dequeueOutputBuffer(g_codec, &info, 0);
         if (idx >= 0) {
-            if (newest >= 0)
+            g_stage.decoded++;
+            if (info.presentationTimeUs > 0) {
+                uint64_t pts = (uint64_t)info.presentationTimeUs;
+                unsigned slot = (unsigned)((pts / FRAME_US - 1) % RECORDS);
+                if (g_records[slot].used && g_records[slot].pts_us == pts)
+                    g_records[slot].t_out = now_ns();
+            }
+            if (newest >= 0) {
+                g_stage.skipped++;
                 AMediaCodec_releaseOutputBuffer(g_codec, (size_t)newest, false);
+            }
             newest = idx;
         } else if (idx == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED) {
             AMediaFormat *out = AMediaCodec_getOutputFormat(g_codec);
@@ -271,8 +342,24 @@ void codec_update_texture(float *matrix16) {
         if (g_records[slot].used && g_records[slot].pts_us == pts_us) {
             g_latched = g_records[slot].rec;
             g_have_latched = true;
+            uint64_t t = now_ns();
+            uint64_t recv = g_records[slot].t_recv, queued = g_records[slot].t_queued,
+                     out = g_records[slot].t_out;
+            if (out >= queued && queued >= recv && t >= out) {
+                g_stage.n++;
+                g_stage.shown++;
+                g_stage.recv_queued += (double)(queued - recv);
+                g_stage.queued_out += (double)(out - queued);
+                g_stage.out_shown += (double)(t - out);
+                g_stage.total += (double)(t - recv);
+                if ((double)(out - queued) > g_stage.max_queued_out)
+                    g_stage.max_queued_out = (double)(out - queued);
+                if ((double)(t - recv) > g_stage.max_total)
+                    g_stage.max_total = (double)(t - recv);
+            }
         }
     }
+    stage_report(now_ns());
     jfloatArray m = (*g_jni)->NewFloatArray(g_jni, 16);
     (*g_jni)->CallVoidMethod(g_jni, g_st, g_matrix, m);
     (*g_jni)->GetFloatArrayRegion(g_jni, m, 0, 16, matrix16);

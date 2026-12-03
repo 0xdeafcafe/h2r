@@ -26,6 +26,8 @@ pub struct Renderer {
     /// The side-by-side texture the eye stream reads, made at the eye
     /// targets' size twice wide.
     stream: Option<wgpu::Texture>,
+    /// The pipelined reader of [`Self::stream`] ([`Self::read_eyes_async`]).
+    eyes_reader: Option<gfx::readback::PipelinedReader>,
     /// The scratch targets a headset scope's zoomed walk draws on
     /// (`frame_graph::walk_eyes`), made when a zoomed view first draws.
     scope: Option<Targets>,
@@ -69,6 +71,7 @@ impl Renderer {
             eyes: None,
             eyes_immersive: false,
             stream: None,
+            eyes_reader: None,
             scope: None,
             options,
             uploads: gfx::ring::UploadPool::default(),
@@ -224,11 +227,17 @@ impl Renderer {
         true
     }
 
-    /// The headset's two eye targets side by side at their own size, read
-    /// back for the eye stream: left eye at x = 0, right at x = eye width,
-    /// each 1:1 from its target, `(2 * eye_w, eye_h)`. `None` unless the
-    /// last draw was the immersive one; the window is untouched.
-    pub fn read_eyes(&mut self) -> Option<Result<((u32, u32), Vec<u8>), String>> {
+    /// Whether the last draw was the immersive one, so the eye targets can
+    /// be read ([`Self::read_eyes`], [`Self::read_eyes_async`]).
+    pub fn eyes_ready(&self) -> bool {
+        self.eyes_immersive && self.eyes.is_some()
+    }
+
+    /// Composes the headset's two eye targets side by side into the
+    /// stream texture (left eye at x = 0, right at x = eye width, each
+    /// 1:1) and submits the blits; the texture's size, `(2 * eye_w,
+    /// eye_h)`. `None` unless the last draw was the immersive one.
+    fn compose_eyes(&mut self) -> Option<(u32, u32)> {
         if !self.eyes_immersive {
             return None;
         }
@@ -249,8 +258,7 @@ impl Renderer {
                 view_formats: &[],
             }));
         }
-        let stream = self.stream.as_ref()?;
-        let view = stream.create_view(&Default::default());
+        let view = self.stream.as_ref()?.create_view(&Default::default());
         let mut encoder = self.ctx.device.create_command_encoder(&Default::default());
         for (eye, x) in [(&left, 0), (&right, w)] {
             let opts = gfx::blit::BlitOptions {
@@ -261,9 +269,42 @@ impl Renderer {
             self.blitter.blit(&self.ctx, &mut encoder, &eye.view, &view, gfx::presenter::SINK_FORMAT, opts);
         }
         self.ctx.queue.submit([encoder.finish()]);
+        Some(size)
+    }
+
+    /// The headset's two eye targets side by side at their own size, read
+    /// back for the eye stream, waiting for the GPU. `None` unless the
+    /// last draw was the immersive one; the window is untouched. The
+    /// stream itself uses [`Self::read_eyes_async`].
+    pub fn read_eyes(&mut self) -> Option<Result<((u32, u32), Vec<u8>), String>> {
+        let size = self.compose_eyes()?;
+        let stream = self.stream.as_ref()?;
         Some(
             gfx::readback::try_read_texture(&self.ctx, stream, wgpu::TextureAspect::All, 4, size).map(|rgba| (size, rgba)),
         )
+    }
+
+    /// [`Self::read_eyes`] without waiting: the copy is queued behind the
+    /// frame's own work and the GPU-to-CPU transfer finishes on a worker
+    /// thread, which calls `answer` with the rows (in request order, not
+    /// on the render thread). The render thread goes straight on to its
+    /// next frame. `answer` gets an error when nothing was immersive or
+    /// the ring of staging buffers is full (the encoder is behind: the
+    /// newest frame wins). The answer sees the draw it was queued for as
+    /// [`crate::immersive::last_drawn`].
+    pub fn read_eyes_async(&mut self, answer: crate::stage::EyeAnswer) {
+        let Some(size) = self.compose_eyes() else {
+            answer(Err("the last draw was not the immersive one".into()));
+            return;
+        };
+        let drawn = crate::immersive::last_drawn();
+        let reader = self
+            .eyes_reader
+            .get_or_insert_with(|| gfx::readback::PipelinedReader::new(self.ctx.device.clone()));
+        let Some(stream) = self.stream.as_ref() else { return };
+        reader.start(&self.ctx, stream, wgpu::TextureAspect::All, 4, size, Box::new(move |rows| {
+            crate::immersive::answering(drawn, || answer(rows.map(|rgba| (size, rgba))));
+        }));
     }
 
     /// `f` drawn privately at `size` and read back (screenshots, film
@@ -322,5 +363,38 @@ mod tests {
         assert_eq!((w, h), (2 * eye.0, eye.1));
         assert_ne!((w, h), window);
         assert_eq!(rgba.len(), (w * h * 4) as usize);
+    }
+
+    /// The pipelined read returns before its answer, which comes from a
+    /// worker with the same rows the blocking read gives and with the
+    /// draw it was queued for as the last drawn.
+    #[test]
+    fn the_pipelined_eye_read_answers_from_a_worker_for_its_own_draw() {
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            eprintln!("no wgpu adapter; skipping");
+            return;
+        };
+        let window = (640, 360);
+        let mut renderer = Renderer::with_options(ctx, window, RenderOptions::default());
+        let scale = eye_scale(window, true);
+        renderer.eyes = Some([Targets::new(scale), Targets::new(scale)]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let again = tx.clone();
+        renderer.read_eyes_async(Box::new(move |r| tx.send(("floating", r)).unwrap()));
+        let (_, refused) = rx.recv().unwrap();
+        assert!(refused.is_err(), "no immersive draw: an error, at once");
+
+        renderer.eyes_immersive = true;
+        let blocking = renderer.read_eyes().unwrap().unwrap();
+        let caller = std::thread::current().id();
+        renderer.read_eyes_async(Box::new(move |r| {
+            assert_ne!(std::thread::current().id(), caller);
+            assert!(crate::immersive::last_drawn().is_none(), "answering the draw it was queued for");
+            again.send(("immersive", r)).unwrap();
+        }));
+        let (_, rows) = rx.recv_timeout(std::time::Duration::from_secs(10)).expect("answered");
+        let (size, rgba) = rows.expect("read");
+        assert_eq!(size, blocking.0);
+        assert_eq!(rgba, blocking.1);
     }
 }

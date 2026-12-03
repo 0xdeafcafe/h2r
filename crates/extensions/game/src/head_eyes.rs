@@ -103,9 +103,13 @@ pub fn available() -> bool {
     !BROKEN.load(Ordering::Relaxed) && encoder::available()
 }
 
-/// One presented frame, from the frame writer's readback closure on
-/// the render thread. A frame nobody waits on stops here; a failed
-/// readback is dropped.
+/// One presented frame, from the frame writer's readback closure. The
+/// immersive eye read is pipelined (`native_render::Renderer::read_eyes_async`),
+/// so this runs on the `gfx-readback` worker a frame or so after the
+/// draw, never on the render thread; the draw it answers is
+/// `immersive::last_drawn` for the duration. A frame nobody waits on stops
+/// here; a failed readback (including a full ring: the encoder is behind)
+/// is dropped.
 pub fn frame(result: ReadbackResult) {
     if !wants() {
         return;

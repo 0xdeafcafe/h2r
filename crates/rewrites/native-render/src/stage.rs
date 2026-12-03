@@ -58,6 +58,11 @@ pub struct Readback {
 
 type Answer = Box<dyn FnOnce(ReadbackResult) + Send>;
 
+/// The eye stream's answer, taken off a [`Readback`] to be given to the
+/// renderer's pipelined eye read
+/// ([`crate::renderer::Renderer::read_eyes_async`]).
+pub type EyeAnswer = Box<dyn FnOnce(ReadbackResult) + Send>;
+
 impl Readback {
     pub fn new(answer: impl FnOnce(ReadbackResult) + Send + 'static) -> Self {
         Self { window: Some(Box::new(answer)), eyes: None }
@@ -82,6 +87,11 @@ impl Readback {
     /// The eye stream's answer is still owed.
     pub fn wants_eyes(&self) -> bool {
         self.eyes.is_some()
+    }
+
+    /// Takes the eye stream's asker, if any, to answer later.
+    pub fn take_eyes(&mut self) -> Option<EyeAnswer> {
+        self.eyes.take()
     }
 
     /// Answers the eye stream's asker, if any.

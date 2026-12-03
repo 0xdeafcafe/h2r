@@ -616,6 +616,9 @@ fn serve_eyes(stream: &mut TcpStream) {
             .and_then(|()| stream.flush())
             .is_ok();
     }
+    // Why the stream ended, for the log: the client's socket failing is
+    // the common one.
+    let mut ended = "the client's socket failed";
     while live {
         for entry in crate::head_eyes::drain(EYES_WAIT) {
             live = stream
@@ -629,10 +632,14 @@ fn serve_eyes(stream: &mut TcpStream) {
         }
         // The encoder gave up: end the stream rather than leave the
         // page waiting on a tail that never comes.
-        live = live
-            && crate::head_eyes::available()
-            && EYES_TICKET.load(std::sync::atomic::Ordering::SeqCst) == ticket;
+        let encoder_ok = crate::head_eyes::available();
+        let newest = EYES_TICKET.load(std::sync::atomic::Ordering::SeqCst) == ticket;
+        if live && !(encoder_ok && newest) {
+            ended = if encoder_ok { "a newer client took the stream" } else { "the encoder gave up" };
+        }
+        live = live && encoder_ok && newest;
     }
+    eprintln!("head pose: /eyes ended: {ended}");
     let _ = stream.write_all(chunk_end());
     let _ = stream.flush();
     crate::head_eyes::detach();

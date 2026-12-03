@@ -163,10 +163,14 @@ impl FrameOwner {
         if let Some(mut readback) = readback {
             // The eye stream: with a headset pose the two eye targets at
             // their own size, not the window's frame.
+            // The read is pipelined: the copy queues behind this frame's
+            // draw and the answer comes from a worker, so this thread
+            // does not wait for the GPU.
             if readback.wants_eyes()
-                && let Some(eyes) = self.renderer.read_eyes()
+                && self.renderer.eyes_ready()
+                && let Some(answer) = readback.take_eyes()
             {
-                readback.answer_eyes(eyes);
+                self.renderer.read_eyes_async(answer);
             }
             if readback.wants_window() || readback.wants_eyes() {
                 let result = if shown {

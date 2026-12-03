@@ -391,13 +391,13 @@ game's rate (50 ms at 20 fps), so the design keeps none in a queue.
 | Stage | Where | Frames held |
 |---|---|---|
 | Pose to the next draw | the renderer latches the pose at the start of each draw (`native_render::immersive::latch_for_draw`); a post that lands mid-draw waits for the next | up to one draw, average half |
-| Readback | `Renderer::read_eyes` is synchronous on the render thread right after the draw; the rows move on as they are, not copied | 0 |
+| Readback | `Renderer::read_eyes_async` queues the copy behind the draw and returns; a `gfx-readback` worker (`gfx::readback::PipelinedReader`, a ring of 3 staging buffers) waits for that one submission and answers, so the render thread never waits for the GPU. A full ring answers an error and the frame is dropped | 0 (the render thread does not stall) |
 | Encoder inbox | one slot (`head_eyes::encoder::Inbox`): a frame the encoder thread has not taken yet is replaced by the newer one, never queued behind it | 0 (the newest wins) |
 | ffmpeg and VideoToolbox | `-flags +low_delay` and `-max_ref_frames 1`; without low delay the sidecar holds about 4 frames between stdin and stdout | 0 (4 without the flag) |
 | Unit end | a unit is released when its slice is in and the pipe has been quiet for 1 ms (`read_units`), not at the next frame's delimiter; a guess that cut a frame restarts the sidecar on a key | 0 (1 without the release) |
 | Ring and socket | `TCP_NODELAY` on the served sockets; a client more than six units behind jumps to the newest key unit | 0 |
 | App splitter | a chunk is a whole unit and goes to the decoder at its end, not at the next unit's delimiter (`stream.c`) | 0 (1 without) |
-| MediaCodec | `low-latency`, realtime priority and the Qualcomm low-latency keys; an SPS with `max_dec_frame_buffering` 1 | 0 to 1 |
+| MediaCodec | `low-latency`, realtime priority, the Qualcomm low-latency and decode-order keys; an SPS with `max_dec_frame_buffering` 1 | 0 to 1 |
 | Output to texture | only the newest decoded buffer is rendered per `updateTexImage`; older ones are released unrendered (`codec.c`) | 0 |
 | Pose post | the app posts the newest sample with `TCP_NODELAY` and one write for head and body (`stream.c`) | 0 |
 
@@ -413,9 +413,22 @@ head eyes: latency, pose received to (ms, median/p95 over N frames): drawn A/B f
 by id, so the render record carries the pose the picture was drawn from,
 not a newer one that arrived during the readback), `fed` the readback's
 hand-over, `encoded` the unit leaving the sidecar, `sent` its chunk on
-the socket (`head_eyes::latency`). The numbers behind the sidecar
+the socket (`head_eyes::latency`). `fed` includes the pipelined read's
+wait for the GPU to finish the draw, which the render thread no longer
+spends. The numbers behind the sidecar
 options are in
 [the latency note](notes/2026-12-03-eye-stream-latency.md).
+
+The app measures its half the same way. Once a second `codec.c` logs
+`codec: 1 s rx R fed F dropped D | out O skipped K shown N | recv->queued,
+queued->out (max), out->shown, recv->shown (max) ms | unit age at recv`:
+the unit complete off the socket, queued into MediaCodec, its picture
+dequeued by the GL thread, and latched into the texture, with the
+pose's age when its unit arrived (against its `XrTime` on
+`CLOCK_MONOTONIC`). `xr.c`'s `pose age` line adds the wait for display.
+`stream.c` logs why each `/eyes` connection ended and how long it
+lived; the game logs `head pose: /eyes ended: <reason>`. A silent
+stream is waited out (up to 15 s) rather than treated as closed.
 
 ## Immersive pose
 

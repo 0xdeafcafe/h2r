@@ -42,3 +42,18 @@ VideoToolbox's SPS says `max_num_ref_frames` 5 and `max_dec_frame_buffering` 5 (
 | `-realtime 1` | no latency change; sustained 55 fps against 72 at 3840x1920 in [the encoder bench](2026-12-02-immersive-encoder-bench.md) |
 | `-prio_speed 1` | no change on the base line or with low delay |
 | `-fflags nobuffer` | not measured: the sidecar's comment records that it drops a frame, and the render records line up with the units one to one |
+
+## The readback and the app (2026-12-03, read from the code and the logs; not yet measured after the change)
+
+Measured live on 03a before the change (game log, headset log): pose received to drawn 6 ms, to fed 75, encoded 102, sent 102; about 14 frames a second fed while the game drew 22 to 30; the headset's `pose age` about 300 ms; `eyes: connection closed` and `streaming` every 3 to 30 s.
+
+| Finding | Cause | Change |
+|---|---|---|
+| drawn to fed 70 ms | `Renderer::read_eyes` submitted a copy and then `device.poll(wait_indefinitely)` on the render thread: the wait covers the draw's own GPU time, the transfer and a 23 MB row-unpadding copy, all before the next frame could start | `read_eyes_async` (`gfx::readback::PipelinedReader`): the copy and `map_async` are queued behind the draw, a worker waits on that submission alone, unpads and answers |
+| 14 frames/s fed | the same stall: a thread that waits 70 ms a frame feeds at most 1000/70 = 14 a second (`inbox replaced` 0 because the encoder was never offered more) | the render thread no longer waits; frames reach the encoder at the draw rate, and the one-slot inbox drops the older when the encoder is behind |
+| periodic reconnects | the app's receive timeout (2 s, set so threads reach their `g_running` checks) was read as a closed stream: any 2 s with no chunk (a load, the game not drawing, an encoder restart after a 250 ms feed gap) ended the connection and the app reconnected after 1 s | `recv_live` waits out the timeout while the app runs, up to 15 s; the close log names its reason and age; the game logs why it ended a `/eyes` stream |
+| 200 ms between send and display | not attributable from the code alone: a decoder holding frames costs one frame interval each, and at 14 fps that is 70 ms a frame, so the readback stall multiplies it | per-stage app log (`codec: 1 s ...`); the decode-order key `vendor.qti-ext-dec-picture-order.enable` is set; the figure needs a run |
+
+A pipelined answer arrives after the render thread has moved on, so `immersive::last_drawn` (which the render record's pose is looked up by) is the draw the read was queued for, restored on the answering thread (`immersive::answering`). Answers keep request order (one worker), which the encoder's record queue relies on.
+
+Reproduce: run the game with a headset on `/eyes?profile=immersive`, read `head eyes: latency` and `head eyes: fed` once a second in the game log and `codec: 1 s` and `eyes: connection closed` in `adb logcat -s h2quest`.
