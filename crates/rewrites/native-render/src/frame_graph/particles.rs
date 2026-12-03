@@ -437,9 +437,21 @@ impl ParticleStage {
                     uploads.copy(src, at, &g.view, 0, view_bytes.len() as u64);
                     g.particles.set_definition_staged(&mut uploads, &system.definition);
                     g.particles.emit(&system.births);
-                    g.particles.mirror_staged(&compute, &mut uploads);
+                    g.particles.stage_mirror(&mut uploads);
                 }
                 let encoder = uploads.encoder;
+                // Every system's kernels in one compute pass, after all the
+                // copies: the systems share no buffer, and a pass each cost
+                // a tile GPU its fixed per-pass time per system.
+                if !guards.is_empty() {
+                    let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                        label: Some("particle update"),
+                        timestamp_writes: gfx::timing::pass_stamps("particle update").compute(),
+                    });
+                    for g in guards.iter_mut() {
+                        g.particles.dispatch_in(&compute, &mut pass);
+                    }
+                }
                 // An attachment cannot be sampled as it is drawn into: a
                 // distortion system reads a copy of the colour as it is when
                 // its run of systems starts, so the pass ends and the copy is

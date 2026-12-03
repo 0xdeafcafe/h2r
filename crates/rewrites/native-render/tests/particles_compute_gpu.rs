@@ -327,9 +327,11 @@ fn a_mirror_reused_over_frames_is_each_frames_births_alone() {
 }
 
 /// The frame graph's path: each frame's definition, step and births staged
-/// in the submission's upload arena and copied in encoder order. Several
-/// systems a frame cost the arena's one queue write, and each system's
-/// particles are those the queue-written mirror makes.
+/// in the submission's upload arena and copied in encoder order, then every
+/// system's kernels in one shared compute pass. Several systems a frame
+/// cost the arena's one queue write, and each system's particles are those
+/// the queue-written mirror makes with a pass of its own: the same records
+/// byte for byte.
 #[test]
 fn a_staged_mirror_is_the_queued_one_with_one_queue_write_a_submission() {
     let Ok(ctx) = gfx::GfxContext::headless() else {
@@ -352,7 +354,11 @@ fn a_staged_mirror_is_the_queued_one_with_one_queue_write_a_submission() {
             for (i, s) in staged.iter_mut().enumerate() {
                 s.set_definition_staged(&mut uploads, &plain());
                 s.emit(&births(i as u32));
-                s.mirror_staged(&compute, &mut uploads);
+                s.stage_mirror(&mut uploads);
+            }
+            let mut pass = uploads.encoder.begin_compute_pass(&Default::default());
+            for s in staged.iter_mut() {
+                s.dispatch_in(&compute, &mut pass);
             }
         }
         let front = arena.upload_commands(&ctx.queue);

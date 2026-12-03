@@ -253,13 +253,23 @@ impl GpuParticles {
     /// queue write per system (docs/rewrites/native-render/objects/native-particles.md,
     /// "The frame graph's particle stage").
     pub fn mirror_staged(&mut self, compute: &ParticleCompute, uploads: &mut gfx::ring::EncoderUploads<'_>) {
+        self.stage_mirror(uploads);
+        self.dispatch(compute, uploads.encoder);
+    }
+
+    /// [`Self::mirror_staged`]'s copies alone: the step and births staged
+    /// ahead of a compute pass that [`Self::dispatch_in`] then records into.
+    /// The frame graph stages every system of a view first and runs all
+    /// their kernels in one pass: on a tile GPU each compute pass has a
+    /// fixed cost, and a pass per system was most of the particle stage's
+    /// GPU time (docs/rewrites/native-render/notes/2026-12-03-gpu-stage-times.md).
+    pub fn stage_mirror(&mut self, uploads: &mut gfx::ring::EncoderUploads<'_>) {
         let step = self.step_for(0.0, 1);
         uploads.write(&self.step, 0, bytemuck::bytes_of(&step));
         if !self.pending.is_empty() {
             uploads.write(&self.spawns, 0, bytemuck::cast_slice(&self.pending));
             self.pending.clear();
         }
-        self.dispatch(compute, uploads.encoder);
     }
 
     fn step_for(&self, dt: f32, mirror: u32) -> Step {
@@ -279,21 +289,29 @@ impl GpuParticles {
     }
 
     fn dispatch(&mut self, compute: &ParticleCompute, encoder: &mut wgpu::CommandEncoder) {
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("particle update"),
+            timestamp_writes: gfx::timing::pass_stamps("particle update").compute(),
+        });
+        self.dispatch_in(compute, &mut pass);
+    }
+
+    /// The step's kernels, recorded into `pass`: update, offsets, scatter.
+    /// Each dispatch is its own usage scope and a pass runs its dispatches
+    /// in order, so the scatter's indirect read follows the offsets
+    /// kernel's write, and another system's kernels in the same pass touch
+    /// none of this one's buffers.
+    pub fn dispatch_in(&mut self, compute: &ParticleCompute, pass: &mut wgpu::ComputePass<'_>) {
         let from = self.current;
-        // One pass: each dispatch is its own usage scope, so the scatter's
-        // indirect read follows the offsets kernel's write.
-        {
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("particle update"), timestamp_writes: gfx::timing::pass_stamps("particle update").compute() });
-            pass.set_pipeline(&compute.update);
-            pass.set_bind_group(0, &self.update[from], &[]);
-            pass.dispatch_workgroups_indirect(&self.args, args::UPDATE);
-            pass.set_pipeline(&compute.offsets);
-            pass.set_bind_group(0, &self.offsets, &[]);
-            pass.dispatch_workgroups(1, 1, 1);
-            pass.set_pipeline(&compute.scatter);
-            pass.set_bind_group(0, &self.scatter[from], &[]);
-            pass.dispatch_workgroups_indirect(&self.args, args::SCATTER);
-        }
+        pass.set_pipeline(&compute.update);
+        pass.set_bind_group(0, &self.update[from], &[]);
+        pass.dispatch_workgroups_indirect(&self.args, args::UPDATE);
+        pass.set_pipeline(&compute.offsets);
+        pass.set_bind_group(0, &self.offsets, &[]);
+        pass.dispatch_workgroups(1, 1, 1);
+        pass.set_pipeline(&compute.scatter);
+        pass.set_bind_group(0, &self.scatter[from], &[]);
+        pass.dispatch_workgroups_indirect(&self.args, args::SCATTER);
         self.current = 1 - from;
     }
 
