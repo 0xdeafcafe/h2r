@@ -548,7 +548,8 @@ written page discards the previous generation only when it changed one
 of the watched bytes; writes through a virtual alias count, and a changed
 layout or a replacement RAM image always discards it. A new BSP
 generation drops the BSPs, the cluster table and the portal graph, not
-the MOPP trees, which carry their own revision (below).
+the MOPP trees, which carry their own revision (below). The numbers are
+in [the cache churn note](notes/2026-12-03-collision-cache-churn.md).
 
 Expanding the source index beyond 1,024 distinct BSPs starts a fresh subscription. The cache also drops when
 `EPOCH` advances (map load, structure switch, snapshot load). The index
