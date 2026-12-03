@@ -856,8 +856,11 @@ impl hooks::Feature for CheatsFeature {
             })
             // Inside every other `before` that answers the tick: a teleport
             // the agent's calls make lands first, and is held where it lands.
+            // Forge's park of its body's biped is also last; it runs outside,
+            // and the held unit is never the parked one.
             .last()
-            .after_feature(crate::editor_bots::host::FEATURE);
+            .after_feature(crate::editor_bots::host::FEATURE)
+            .after_feature(crate::forge_glue::FEATURE);
         let c = Arc::clone(&self.0);
         let policy = Arc::clone(&self.1);
         b.tick()
