@@ -460,6 +460,94 @@ mod tests {
         assert!(gun_hand_at(0.0, None).is_none());
     }
 
+    /// `a * b` for `[x, y, z, w]` quaternions.
+    #[cfg(feature = "gpu")]
+    fn qmul(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+        let [ax, ay, az, aw] = a;
+        let [bx, by, bz, bw] = b;
+        [
+            aw * bx + ax * bw + ay * bz - az * by,
+            aw * by - ax * bz + ay * bw + az * bx,
+            aw * bz + ax * by - ay * bx + az * bw,
+            aw * bw - ax * bx - ay * by - az * bz,
+        ]
+    }
+
+    /// The whole chain a draw runs: a known controller pose (LOCAL, the
+    /// recentred frame) through `gun_hand_at` and `hand_pose::gun_transform`
+    /// moves the retail weapon root onto the controller as the headset's eye
+    /// sees it (`immersive::eye_camera` on the rig base): the grip at the
+    /// controller's metres from the eye, the barrel along its aim.
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn a_known_controller_holds_the_guns_grip_and_aims_its_barrel() {
+        use native_render::{hand_pose, immersive};
+        let _scale = frame_types::world_scale::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let cross = |a: [f32; 3], b: [f32; 3]| {
+            [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+        };
+        let near = |a: f32, b: f32, what: &str| assert!((a - b).abs() < 2e-3, "{what}: {a} vs {b}");
+        let rig = 0.7f32;
+        // The retail camera at the unit's eye, pitched by hand aim's write.
+        let (p, k) = 0.3f32.sin_cos();
+        let retail = frame_scene::Camera {
+            position: [5.0, -3.0, 2.0],
+            forward: [rig.cos() * k, rig.sin() * k, p],
+            up: [-rig.cos() * p, -rig.sin() * p, k],
+            fov: 1.2,
+            projection_xy: None,
+            viewport: [0, 0, 640, 480],
+            near: 0.015625,
+            far: 1024.0,
+        };
+        // Where the guest posed the weapon's root: low right, ahead, turned.
+        let c = hand_pose::camera_frame(&retail).unwrap();
+        let (s10, c10) = 10f32.to_radians().sin_cos();
+        let root = frame_scene::NodeMatrix {
+            position: c.point([0.2, -0.08, -0.1]),
+            forward: c.vector([c10, s10, 0.0]),
+            left: c.vector([-s10, c10, 0.0]),
+            up: c.up,
+            scale: 1.0,
+        };
+        // The controller: grip 0.2 m right, 0.3 m down, 0.4 m ahead of the
+        // recentred head; aimed 20 degrees up, then turned 15 degrees left.
+        let half = |deg: f32| (deg.to_radians() / 2.0).sin_cos();
+        let ((sp, cp), (sy, cy)) = (half(20.0), half(15.0));
+        let aim_q = qmul([0.0, sy, 0.0, cy], [sp, 0.0, 0.0, cp]);
+        let grip_p = [0.2, -0.3, -0.4];
+        let hand = Hand {
+            grip: Pose { q: aim_q, p: grip_p },
+            aim: Pose { q: aim_q, p: [0.2, -0.28, -0.45] },
+            ok: 3,
+            ..Hand::default()
+        };
+        let (offset, forward, up) = gun_hand_at(rig, Some([hand, hand])).unwrap();
+        let x = hand_pose::gun_transform(&retail, &hand_pose::GunHand { offset, forward, up }, Some(&root)).unwrap();
+        // The eye of a head at the recentre point, level, looking ahead.
+        let eye = immersive::eye_camera(
+            &immersive::rig_base(&retail, rig),
+            ([0.0, 0.0, 0.0, 1.0], [0.0; 3], [-0.8, 0.8, 0.8, -0.8]),
+        );
+        let (f, u) = (eye.forward, eye.up);
+        let r = cross(f, u);
+        let m = frame_types::world_scale::unit_m();
+        let g = x.point(root.position);
+        let d = [0, 1, 2].map(|i| (g[i] - eye.position[i]) * m);
+        near(dot(d, r), 0.2, "grip right of the eye, metres");
+        near(dot(d, u), -0.3, "grip below the eye");
+        near(dot(d, f), 0.4, "grip ahead of the eye");
+        let b = x.vector(root.forward);
+        let (s20, c20) = 20f32.to_radians().sin_cos();
+        let (s15, c15) = 15f32.to_radians().sin_cos();
+        // The aim's -z in LOCAL: (-cos20 sin15, sin20, -cos20 cos15).
+        near(dot(b, r), -c20 * s15, "barrel turned left");
+        near(dot(b, u), s20, "barrel raised");
+        near(dot(b, f), c20 * c15, "barrel ahead");
+        near(dot(x.vector(root.up), u), c20, "the gun's top is the controller's up");
+    }
+
     #[test]
     fn the_snapshot_gate_follows_the_live_flag() {
         let live = AtomicBool::new(false);

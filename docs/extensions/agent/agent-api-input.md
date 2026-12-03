@@ -695,7 +695,7 @@ how the frame was drawn. World units unless named `_m`.
 | `hit_distance`, `converged_distance` | the hand ray's first hit (null for a miss); the convergence distance hand aim aimed at |
 | `aim_point {origin, dir, distance, source}` | where the reticle stands; `source` is `hit`, `assist` (the shot assist bent the direction), `reach` (a miss) or `stub` (no sim point: a fixed distance on the camera's ray) |
 | `shot_origin`, `shot_dir`, `shot_assisted` | the shot the unit fires next |
-| `gun {camera, x, grip_in_camera, retail_grip_world, placed_grip_world}` | the retail camera frame the first person was composed in, the transform `X` the extract applied, the grip's estimate, and where the retail viewmodel's grip stood and where `X` put it (the second is `grip_world` when the gun lands on the hand) |
+| `gun {camera, x, grip_in_camera, from_weapon, retail_grip_world, placed_grip_world}` | the retail camera frame the first person was composed in, the transform `X` the extract applied, the retail grip `R` in that camera frame, whether `R` was the right weapon's root (false: `GRIP_IN_CAMERA` stood in), and where the retail grip stood and where `X` put it (the second is `grip_world` when the gun lands on the hand) |
 | `eyes [{position, forward, up, fov, near, far, reticle_ndc}]` | the cameras of the newest immersive draw, left first, and the reticle in each eye's clip space |
 | `scale`, `unit_m` | the world scale |
 | `first_person [{object, definition, at_hand, sphere, nodes}]` | with `bones: true`: the first person's instances and node frames after `X`, from the next extract (empty after 3 s if none came) |

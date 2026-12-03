@@ -26,6 +26,50 @@ pub(crate) fn record_drawn(flags: u32, rig_active: bool) -> bool {
     !rig_active || flags & MOVED_WITH_GUN != 0
 }
 
+/// One first-person model row (`sections::FIRST_PERSON_MODELS`) as the
+/// gun's grip needs it: its owner, whether it moves with the gun (byte `+8`
+/// bit 0, the records' bit 11) and its node 0 as the guest posed it, in the
+/// world (`+0xc`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ModelRoot {
+    pub owner: u32,
+    pub moved: bool,
+    pub root: frame_scene::NodeMatrix,
+}
+
+/// The first person's model rows, up to `sections::MODEL_LIMIT`.
+fn model_roots(m: &dyn GuestMemory) -> Result<Vec<ModelRoot>> {
+    let count = (m.u16(sections::FIRST_PERSON_COUNT)? as i16).max(0) as u32;
+    (0..count.min(sections::MODEL_LIMIT))
+        .map(|i| {
+            let row = at(sections::FIRST_PERSON_MODELS, i * sections::FIRST_PERSON_STRIDE)?;
+            let mut w = [0f32; 13];
+            for (k, v) in w.iter_mut().enumerate() {
+                *v = m.f32(at(row, 0xc + 4 * k as u32)?)?;
+            }
+            Ok(ModelRoot {
+                owner: m.u32(at(row, 4)?)?,
+                moved: m.u8(at(row, 8)?)? & 1 != 0,
+                root: frame_scene::NodeMatrix::from_words(&w),
+            })
+        })
+        .collect()
+}
+
+/// The right weapon's root, where the gun's grip is
+/// (`native_render::hand_pose::retail_grip`): node 0 of a row that moves
+/// with the gun and is not the unit's (the arms' row is the unit's, each
+/// weapon's its own); with two weapons (dual wield), the one furthest to
+/// `camera`'s right. `None` with no weapon row.
+pub(crate) fn right_weapon_root(rows: &[ModelRoot], unit: u32, camera: &frame_scene::Camera) -> Option<frame_scene::NodeMatrix> {
+    let frame = native_render::hand_pose::camera_frame(camera)?;
+    let left_of = |p: [f32; 3]| (0..3).map(|i| (p[i] - camera.position[i]) * frame.left[i]).sum::<f32>();
+    rows.iter()
+        .filter(|r| r.moved && r.owner != unit && r.owner != NONE && r.root.is_finite())
+        .min_by(|a, b| left_of(a.root.position).total_cmp(&left_of(b.root.position)))
+        .map(|r| r.root)
+}
+
 /// The transparents' layer, drawn at its template's level 0 (`0x00040fbe`).
 const SORTED_LAYER: u8 = 15;
 
@@ -130,8 +174,10 @@ fn extract(
     // The gun at the right hand (`native_render::hand_pose`): the arms'
     // and weapon's nodes and rows move rigidly before any layer item copies
     // them, so layers 1 and 3 keep their rows bit-equal. The look-down body
-    // (a record without bit 11) stays on the unit.
-    let gun = native_render::hand_pose::current(&camera);
+    // (a record without bit 11) stays on the unit. The right weapon's root
+    // is what lands on the controller's grip.
+    let weapon_root = model_roots(m).ok().and_then(|rows| right_weapon_root(&rows, owner, &camera));
+    let gun = native_render::hand_pose::current(&camera, weapon_root.as_ref());
     let hand_aim_live = native_render::immersive::rig_active();
     let mut last = None;
     // `vr.rig {bones: true}` asked for these instances (`native_render::rig_probe`).
@@ -300,5 +346,27 @@ mod tests {
         assert!(record_drawn(MOVED_WITH_GUN, false));
         assert!(!record_drawn(0x0f, true), "no bit 11 is the body: hidden with hand aim");
         assert!(record_drawn(MOVED_WITH_GUN | 0x0f, true), "the arms and weapon stay");
+    }
+
+    fn row(owner: u32, moved: bool, position: [f32; 3]) -> ModelRoot {
+        ModelRoot { owner, moved, root: frame_scene::NodeMatrix { position, ..frame_scene::NodeMatrix::IDENTITY } }
+    }
+
+    #[test]
+    fn the_grip_is_the_right_weapons_root_not_the_arms_or_body() {
+        const UNIT: u32 = 0xe001_0001;
+        let camera = frame_scene::Camera {
+            position: [0.0, 0.0, 1.0], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0],
+            fov: 1.0, projection_xy: None, viewport: [0, 0, 640, 480], near: 0.01, far: 512.0,
+        };
+        let arms = row(UNIT, true, [0.0, 0.0, 0.9]);
+        let body = row(UNIT, false, [0.0, 0.0, 0.5]);
+        let right = row(0xe002_0002, true, [0.15, -0.06, 0.92]);
+        let left = row(0xe003_0003, true, [0.15, 0.06, 0.92]);
+        let at = |rows: &[ModelRoot]| right_weapon_root(rows, UNIT, &camera).map(|r| r.position);
+        assert_eq!(at(&[arms, right, body]), Some(right.root.position));
+        assert_eq!(at(&[arms, left, right, body]), Some(right.root.position), "dual wield: the right-hand gun");
+        assert_eq!(at(&[arms, body]), None, "no weapon: the camera's grip stands in");
+        assert_eq!(at(&[arms, row(0xe002_0002, false, [0.1, 0.0, 1.0])]), None, "a row that stays on the unit");
     }
 }

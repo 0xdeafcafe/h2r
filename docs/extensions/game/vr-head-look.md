@@ -713,17 +713,26 @@ hand (`hand_pose::set_gun_hand`: the grip's offset from the retail camera and
 the aim pose's forward and up axes in the world, `input::hand_aim::gun_frame`).
 The first person's extract (`render_bridge` `viewmodels::extract`) moves every
 node and palette row of the arms' and weapon's records (record flag bit 11)
-by `X = W * T(-G) * C^-1`, before any layer item copies the rows, so layers
-1 and 3 keep their rows bit-equal:
+by `X = W * R^-1`, before any layer item copies the rows, so layers 1 and 3
+keep their rows bit-equal:
 
 | Term | Meaning |
 |---|---|
-| `C` | the retail camera frame the guest composed the rows with |
-| `G` | `GRIP_IN_CAMERA`, where the retail viewmodel's grip sits in that frame (forward 0.13, left -0.05, up -0.06 world units): the recoil, reload and melee animations stay relative to it |
-| `W` | the hand: its position (the same placement the hand ray starts from) with the aim pose's orientation, roll included |
+| `R` | the retail grip (`hand_pose::retail_grip`): the right weapon's root node as the guest posed it this frame, scale dropped. It is node 0 of a first-person model row (`0x004c1bd8`, stride `0xd0c`, nodes from `+0xc`) that moves with the gun (byte `+8` bit 0) and is not the unit's (the arms' row is); of two (dual wield), the one furthest to the camera's right (`viewmodels::right_weapon_root`). A held weapon's root is where it attaches to the hand, and its forward is the barrel. With no weapon row, the camera's axes at `GRIP_IN_CAMERA` (forward 0.13, left -0.05, up -0.06 world units) stand in |
+| `W` | the hand: the controller's grip position (the same placement the hand ray starts from, `camera + rig * grip_p / unit_m`, the frame the eyes are placed in) with the aim pose's orientation, roll included |
 
-The grip lands on the hand, so the gun is at the arm's length the controller
-is held at, not at the flat-screen viewmodel's offset.
+```
+controller grip  ──>  weapon root          (position)
+controller aim   ──>  weapon root forward  (barrel)
+controller up    ──>  weapon root up       (roll)
+arms             ──>  keep their pose relative to the weapon
+```
+
+The weapon is locked to the controller each frame: the retail animation's
+motion of the weapon in the camera (sway, recoil kick, the ready and reload
+moves) does not move it off the hand, and the arms, rigid with it through
+the same `X`, keep their pose relative to it, so a reload's hand still
+reaches the gun.
 
 The hand is per draw, not per tick. The tick's published hand says hand aim
 holds one; each extract asks the provider the game registers
@@ -739,6 +748,15 @@ tick's hand is used.
 | Tracers | not at the hand: the projectile starts at the unit's muzzle, up to about 0.3 m from the hand for the first metres |
 | Dual wield | the left gun stays rigid in the right hand's frame; its reticle is [its own](#dual-wield) |
 | No hand posted | `X` is absent and the retail pose draws |
+
+Tests: `hand_pose::tests` (the weapon root lands on the grip with its barrel
+on the aim and its top on the controller's up, rigid; the retail weapon's
+motion does not move it off the hand; the stand-in with no root),
+`viewmodels::tests::the_grip_is_the_right_weapons_root_not_the_arms_or_body`,
+`hand_aim_glue::tests::a_known_controller_holds_the_guns_grip_and_aims_its_barrel`
+(a controller pose in LOCAL through `gun_hand_at` and `gun_transform`, read in
+the headset eye's space: the grip at the controller's metres from the eye, the
+barrel along its aim).
 
 ### World scale
 

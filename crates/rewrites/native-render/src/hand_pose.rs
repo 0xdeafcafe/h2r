@@ -4,31 +4,29 @@
 //!
 //! Hand aim publishes the hand each tick ([`set_gun_hand`]). The first
 //! person's extract moves every arm and weapon node and palette row of the
-//! scene rigidly by [`gun_transform`], `X = W * T(-G) * C^-1`:
+//! scene rigidly by [`gun_transform`], `X = W * R^-1`:
 //!
-//! - `C` is the retail camera frame the guest composed the rows with;
-//! - `G` ([`GRIP_IN_CAMERA`]) is where the retail viewmodel's grip sits in
-//!   that frame, so the retail pose of the gun, with its recoil, reload and
-//!   melee animation, stays relative to the grip;
+//! - `R` ([`retail_grip`]) is the retail weapon's root frame this draw, as
+//!   the guest posed it in the world: the right weapon's node 0 in the
+//!   first-person model list. The root is where a held weapon attaches to
+//!   the hand and its forward is the barrel;
 //! - `W` is the hand's frame: the hand's position (`camera + offset`, the
 //!   same placement hand aim casts its ray from) with the aim pose's
 //!   orientation, roll included.
 //!
-//! So the grip point lands on the hand and the barrel points where the hand
-//! aims, at the arm's length the hand is held at, not at the flat-screen
-//! offset. The muzzle flash's births follow with [`gun_inverse`]
-//! (`particle_set::first_person_camera`).
+//! So the weapon's root lands on the controller's grip and its barrel
+//! points along the controller's aim, whatever the retail animation does
+//! to the weapon relative to the camera; the arms keep their pose relative
+//! to the weapon, so they follow it. The muzzle flash's births follow with
+//! [`gun_inverse`] (`particle_set::first_person_camera`).
 
 use std::sync::Mutex;
 
 use frame_scene::{Camera, NodeMatrix, Row};
 
-/// Where the retail viewmodel's grip sits in the camera frame: forward,
-/// left and up, world units (10 ft). An estimate of the retail offset
-/// (a hand about 0.4 m ahead, 0.15 m right and 0.18 m below the eye); the
-/// hand lands where the grip is, so a wrong value shows as the gun sitting
-/// a few centimetres off the controller, and is read off one capture
-/// (`render.capture` with `vr.hands.set`).
+/// Where the grip is taken to sit in the retail camera frame when the
+/// first person holds no weapon root ([`retail_grip`]'s fallback): forward,
+/// left and up, world units (10 ft), with the camera's own axes.
 pub const GRIP_IN_CAMERA: [f32; 3] = [0.13, -0.05, -0.06];
 
 /// The right hand as the gun sees it: its grip's offset from the retail
@@ -54,18 +52,26 @@ struct State {
     last: Option<NodeMatrix>,
     /// The retail camera that transform was made for (`vr.rig`).
     camera: Option<Camera>,
+    /// The retail grip frame `R` it moved onto the hand, and whether it was
+    /// the weapon's root.
+    grip: Option<(NodeMatrix, bool)>,
 }
 
-static STATE: Mutex<State> = Mutex::new(State { hand: None, applied: None, provider: None, last: None, camera: None });
+static STATE: Mutex<State> =
+    Mutex::new(State { hand: None, applied: None, provider: None, last: None, camera: None, grip: None });
 
 /// What the newest first-person extract applied: the retail camera the rows
 /// were composed in, the transform `X`, and where `X` carries the retail
-/// viewmodel's grip (it should be the hand's grip, `camera + offset`).
+/// grip (it should be the hand's grip, `camera + offset`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LastGun {
     pub camera: Camera,
     pub hand: GunHand,
     pub x: NodeMatrix,
+    /// The retail grip `R` in the camera frame (forward, left, up).
+    pub grip_in_camera: [f32; 3],
+    /// `R` was the weapon's root; `false`: [`GRIP_IN_CAMERA`].
+    pub from_weapon: bool,
     pub retail_grip_world: [f32; 3],
     pub placed_grip_world: [f32; 3],
 }
@@ -74,9 +80,17 @@ pub struct LastGun {
 /// no hand or before an extract.
 pub fn last_gun() -> Option<LastGun> {
     let s = lock();
-    let (camera, hand, x) = (s.camera?, s.applied.or(s.hand)?, s.last?);
-    let retail_grip_world = camera_frame(&camera)?.point(GRIP_IN_CAMERA);
-    Some(LastGun { camera, hand, x, retail_grip_world, placed_grip_world: x.point(retail_grip_world) })
+    let (camera, hand, x, (grip, from_weapon)) = (s.camera?, s.applied.or(s.hand)?, s.last?, s.grip?);
+    let grip_in_camera = inverse(&camera_frame(&camera)?).point(grip.position);
+    Some(LastGun {
+        camera,
+        hand,
+        x,
+        grip_in_camera,
+        from_weapon,
+        retail_grip_world: grip.position,
+        placed_grip_world: x.point(grip.position),
+    })
 }
 
 fn lock() -> std::sync::MutexGuard<'static, State> {
@@ -86,12 +100,17 @@ fn lock() -> std::sync::MutexGuard<'static, State> {
 /// Sets the hand the gun is drawn at (`None`: the retail viewmodel).
 pub fn set_gun_hand(hand: Option<GunHand>) {
     let mut s = lock();
-    s.hand = hand.filter(|h| h.offset.iter().chain(&h.forward).chain(&h.up).all(|v| v.is_finite()));
+    s.hand = hand.filter(finite);
     if s.hand.is_none() {
         s.applied = None;
         s.last = None;
         s.camera = None;
+        s.grip = None;
     }
+}
+
+fn finite(h: &GunHand) -> bool {
+    h.offset.iter().chain(&h.forward).chain(&h.up).all(|v| v.is_finite())
 }
 
 /// Registers the draw-time source of the hand's frame: the game side builds
@@ -138,37 +157,48 @@ pub fn inverse(m: &NodeMatrix) -> NodeMatrix {
     inv
 }
 
-/// `X = W * T(-G) * C^-1` for the retail camera `camera` and `hand`:
-/// the transform that takes a point of the retail viewmodel to its place
-/// at the hand. `None` for a camera or hand that is not a frame.
-pub fn gun_transform(camera: &Camera, hand: &GunHand) -> Option<NodeMatrix> {
+/// The retail grip frame `R` the hand takes the place of: the weapon's
+/// root node `weapon_root` (world, as the guest posed it this draw; its
+/// scale dropped), or with none the camera's axes at [`GRIP_IN_CAMERA`].
+pub fn retail_grip(camera: &Camera, weapon_root: Option<&NodeMatrix>) -> Option<NodeMatrix> {
+    if let Some(root) = weapon_root.filter(|r| r.is_finite()).and_then(|r| frame(r.forward, r.up, r.position)) {
+        return Some(root);
+    }
     let c = camera_frame(camera)?;
+    Some(NodeMatrix { position: c.point(GRIP_IN_CAMERA), ..c })
+}
+
+/// The hand's frame `W` in the world for the retail camera `camera`.
+pub fn hand_frame(camera: &Camera, hand: &GunHand) -> Option<NodeMatrix> {
     let at = [0, 1, 2].map(|i| camera.position[i] + hand.offset[i]);
-    let w = frame(hand.forward, hand.up, at)?;
-    let g = GRIP_IN_CAMERA;
-    let t = NodeMatrix { position: [-g[0], -g[1], -g[2]], ..NodeMatrix::IDENTITY };
-    Some(w.compose(&t.compose(&inverse(&c))))
+    frame(hand.forward, hand.up, at)
+}
+
+/// `X = W * R^-1` for the retail camera `camera`, `hand` and the retail
+/// weapon root ([`retail_grip`]): the transform that takes a point of the
+/// retail first person to its place at the hand. `None` for a camera or
+/// hand that is not a frame.
+pub fn gun_transform(camera: &Camera, hand: &GunHand, weapon_root: Option<&NodeMatrix>) -> Option<NodeMatrix> {
+    let r = retail_grip(camera, weapon_root)?;
+    Some(hand_frame(camera, hand)?.compose(&inverse(&r)))
 }
 
 /// [`gun_transform`] for the published hand, remembered as the transform
 /// the newest extract used ([`gun_inverse`]). `None` with no hand.
-pub fn current(camera: &Camera) -> Option<NodeMatrix> {
+pub fn current(camera: &Camera, weapon_root: Option<&NodeMatrix>) -> Option<NodeMatrix> {
     let (published, provider) = {
         let s = lock();
         (s.hand, s.provider)
     };
     // The provider runs outside the lock: it reads other state.
-    let hand = published.map(|h| {
-        provider
-            .and_then(|p| p())
-            .filter(|h| h.offset.iter().chain(&h.forward).chain(&h.up).all(|v| v.is_finite()))
-            .unwrap_or(h)
-    });
+    let hand = published.map(|h| provider.and_then(|p| p()).filter(finite).unwrap_or(h));
     let mut s = lock();
     s.applied = hand;
-    let x = hand.and_then(|h| gun_transform(camera, &h));
+    let x = hand.and_then(|h| gun_transform(camera, &h, weapon_root));
     s.last = x;
     s.camera = x.map(|_| *camera);
+    let from_weapon = weapon_root.is_some_and(|r| r.is_finite());
+    s.grip = x.and_then(|_| retail_grip(camera, weapon_root)).map(|r| (r, from_weapon));
     x
 }
 
@@ -232,7 +262,7 @@ mod tests {
     fn the_retail_grip_lands_on_the_hand() {
         let cam = camera([10.0, 4.0, 1.5], [0.6, 0.8, 0.0]);
         let hand = GunHand { offset: [0.05, 0.1, -0.12], forward: [0.0, 1.0, 0.2], up: [0.0, 0.0, 1.0] };
-        let x = gun_transform(&cam, &hand).unwrap();
+        let x = gun_transform(&cam, &hand, None).unwrap();
         let at = [0, 1, 2].map(|i| cam.position[i] + hand.offset[i]);
         assert!(near(x.point(grip(&cam)), at), "{:?} vs {at:?}", x.point(grip(&cam)));
     }
@@ -242,7 +272,7 @@ mod tests {
         let cam = camera([0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
         // A hand aimed left and tilted: forward +y, up toward -x.
         let hand = GunHand { offset: [0.0; 3], forward: [0.0, 1.0, 0.0], up: [-0.3, 0.0, 0.954] };
-        let x = gun_transform(&cam, &hand).unwrap();
+        let x = gun_transform(&cam, &hand, None).unwrap();
         let f = norm(hand.forward).unwrap();
         assert!(near(x.vector([1.0, 0.0, 0.0]), f), "the camera's forward is the hand's");
         let up = x.vector(camera_frame(&cam).unwrap().up);
@@ -255,7 +285,7 @@ mod tests {
     fn the_transform_is_rigid_and_the_inverse_undoes_it() {
         let cam = camera([3.0, -2.0, 0.7], [0.0, -1.0, 0.0]);
         let hand = GunHand { offset: [0.02, 0.07, -0.1], forward: [0.5, 0.5, 0.7], up: [0.0, 0.0, 1.0] };
-        let x = gun_transform(&cam, &hand).unwrap();
+        let x = gun_transform(&cam, &hand, None).unwrap();
         assert!((x.scale - 1.0).abs() < 1e-6);
         let p = [4.0, -3.0, 1.0];
         assert!(near(inverse(&x).point(x.point(p)), p));
@@ -268,7 +298,7 @@ mod tests {
     fn rows_and_nodes_move_alike() {
         let cam = camera([0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
         let hand = GunHand { offset: [0.0, 0.1, -0.1], forward: [0.0, 1.0, 0.0], up: [0.0, 0.0, 1.0] };
-        let x = gun_transform(&cam, &hand).unwrap();
+        let x = gun_transform(&cam, &hand, None).unwrap();
         // A node at the grip with a 90 degree turn, and its palette row.
         let node = NodeMatrix { forward: [0.0, 1.0, 0.0], left: [-1.0, 0.0, 0.0], position: grip(&cam), ..NodeMatrix::IDENTITY };
         let mut rows: Vec<Row> =
@@ -290,9 +320,9 @@ mod tests {
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let cam = camera([0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
         set_gun_hand(None);
-        assert!(current(&cam).is_none() && gun_inverse().is_none());
+        assert!(current(&cam, None).is_none() && gun_inverse().is_none());
         set_gun_hand(Some(GunHand { offset: [0.0, 0.1, -0.1], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] }));
-        let x = current(&cam).unwrap();
+        let x = current(&cam, None).unwrap();
         assert!(near(gun_inverse().unwrap().point(x.point([1.0, 1.0, 1.0])), [1.0, 1.0, 1.0]));
         set_gun_hand(Some(GunHand { offset: [f32::NAN, 0.0, 0.0], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] }));
         assert!(gun_hand().is_none(), "a pose that is not a number is no hand");
@@ -305,16 +335,80 @@ mod tests {
         let cam = camera([0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
         let tick = GunHand { offset: [0.0, 0.1, -0.1], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] };
         set_gun_hand(Some(tick));
-        let at_tick = current(&cam).unwrap();
+        let at_tick = current(&cam, None).unwrap();
         set_provider(Some(|| Some(GunHand { offset: [0.0, 0.3, -0.1], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] })));
-        let at_draw = current(&cam).unwrap();
+        let at_draw = current(&cam, None).unwrap();
         assert!(near(at_draw.point(grip(&cam)), [0.0, 0.3, 0.9]), "{:?}", at_draw.point(grip(&cam)));
         assert!(!near(at_draw.point([0.0; 3]), at_tick.point([0.0; 3])), "the draw's hand, not the tick's");
         assert_eq!(last_gun().unwrap().hand.offset, [0.0, 0.3, -0.1]);
         set_provider(Some(|| None));
-        assert!(near(current(&cam).unwrap().point([0.0; 3]), at_tick.point([0.0; 3])), "no answer keeps the tick's hand");
+        assert!(near(current(&cam, None).unwrap().point([0.0; 3]), at_tick.point([0.0; 3])), "no answer keeps the tick's hand");
         set_gun_hand(None);
-        assert!(current(&cam).is_none(), "the provider never makes a hand hand aim does not hold");
+        assert!(current(&cam, None).is_none(), "the provider never makes a hand hand aim does not hold");
         set_provider(None);
+    }
+
+    /// A retail weapon root the guest posed below, right of and ahead of
+    /// the camera, its barrel turned 10 degrees off the camera's forward and
+    /// rolled, with the node scale the model carries.
+    fn posed_root(cam: &Camera) -> NodeMatrix {
+        let c = camera_frame(cam).unwrap();
+        let (s, k) = 10f32.to_radians().sin_cos();
+        let local = frame([k, s, 0.05], [0.0, 0.2, 1.0], [0.21, -0.07, -0.09]).unwrap();
+        NodeMatrix { scale: 1.3, ..c.compose(&local) }
+    }
+
+    #[test]
+    fn the_weapon_root_lands_on_the_grip_and_its_barrel_on_the_aim() {
+        let cam = camera([10.0, 4.0, 1.5], [0.6, 0.8, 0.0]);
+        let root = posed_root(&cam);
+        // The controller held low and right, aimed up-left and rolled.
+        let hand = GunHand { offset: [0.05, 0.1, -0.12], forward: [-0.3, 0.9, 0.3], up: [0.2, -0.1, 1.0] };
+        let x = gun_transform(&cam, &hand, Some(&root)).unwrap();
+        let at = [0, 1, 2].map(|i| cam.position[i] + hand.offset[i]);
+        assert!(near(x.point(root.position), at), "the root is the grip: {:?} vs {at:?}", x.point(root.position));
+        let w = frame(hand.forward, hand.up, at).unwrap();
+        assert!(near(norm(x.vector(root.forward)).unwrap(), w.forward), "the barrel is the aim");
+        assert!(near(norm(x.vector(root.up)).unwrap(), w.up), "the gun's top is the controller's");
+        assert!((x.scale - 1.0).abs() < 1e-6, "rigid: the node's scale is not taken");
+    }
+
+    #[test]
+    fn the_retail_weapon_motion_does_not_move_the_gun_off_the_hand() {
+        // Recoil, sway and reload move the retail weapon in the camera; the
+        // root still lands on the hand each draw.
+        let cam = camera([0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+        let hand = GunHand { offset: [0.12, -0.06, -0.1], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] };
+        let at = [0.12, -0.06, 0.9];
+        for kick in [0.0, 0.02, -0.05] {
+            let mut root = posed_root(&cam);
+            root.position[0] -= kick;
+            root.position[2] += kick;
+            let x = gun_transform(&cam, &hand, Some(&root)).unwrap();
+            assert!(near(x.point(root.position), at), "{kick}");
+        }
+    }
+
+    #[test]
+    fn with_no_weapon_root_the_camera_grip_stands_in() {
+        let cam = camera([0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+        let r = retail_grip(&cam, None).unwrap();
+        assert!(near(r.position, grip(&cam)) && near(r.forward, [1.0, 0.0, 0.0]));
+        let bad = NodeMatrix { position: [f32::NAN; 3], ..NodeMatrix::IDENTITY };
+        assert!(near(retail_grip(&cam, Some(&bad)).unwrap().position, grip(&cam)), "a root that is not a number");
+    }
+
+    #[test]
+    fn the_last_gun_reports_the_weapon_grip_it_moved() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let cam = camera([0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+        let root = posed_root(&cam);
+        set_gun_hand(Some(GunHand { offset: [0.1, -0.05, -0.1], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] }));
+        current(&cam, Some(&root)).unwrap();
+        let g = last_gun().unwrap();
+        assert!(g.from_weapon);
+        assert!(near(g.grip_in_camera, [0.21, -0.07, -0.09]), "{:?}", g.grip_in_camera);
+        assert!(near(g.placed_grip_world, [0.1, -0.05, 0.9]));
+        set_gun_hand(None);
     }
 }

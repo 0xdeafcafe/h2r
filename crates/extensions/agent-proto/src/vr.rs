@@ -255,12 +255,17 @@ pub struct VrAimPoint {
 pub struct VrGun {
     /// The retail camera the first person's rows were composed in.
     pub camera: VrFrame,
-    /// `X = W * T(-G) * C^-1`, the transform the extract applied.
+    /// `X = W * R^-1`, the transform the extract applied.
     pub x: VrFrame,
-    /// `GRIP_IN_CAMERA` (forward, left, up, world units).
+    /// Where the retail grip `R` stood in the camera frame (forward, left,
+    /// up, world units).
     pub grip_in_camera: [f32; 3],
-    /// Where the retail viewmodel's grip stood in the world, and where `x`
-    /// carries it: the second should be the hand (`grip_world`).
+    /// `R` was the right weapon's root; `false`: `GRIP_IN_CAMERA` stood in
+    /// (no weapon row).
+    #[serde(default)]
+    pub from_weapon: bool,
+    /// Where the retail grip stood in the world, and where `x` carries it:
+    /// the second should be the hand (`grip_world`).
     pub retail_grip_world: [f32; 3],
     pub placed_grip_world: [f32; 3],
 }

@@ -124,7 +124,8 @@ fn from_renderer(r: &mut VrRigReply, assisted: bool) {
         r.gun = Some(agent_proto::VrGun {
             camera: hand_pose::camera_frame(&g.camera).map(|c| wire_frame(&c)).unwrap_or_default(),
             x: wire_frame(&g.x),
-            grip_in_camera: hand_pose::GRIP_IN_CAMERA,
+            grip_in_camera: g.grip_in_camera,
+            from_weapon: g.from_weapon,
             retail_grip_world: g.retail_grip_world,
             placed_grip_world: g.placed_grip_world,
         });
