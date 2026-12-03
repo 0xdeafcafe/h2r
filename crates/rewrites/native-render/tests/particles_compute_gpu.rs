@@ -44,6 +44,12 @@ fn particles(ctx: &gfx::GfxContext, s: &GpuParticles, n: u32) -> Vec<Particle> {
     bytemuck::cast_slice(&bytes)[..n as usize].to_vec()
 }
 
+/// The whole indirect-arguments buffer: the next update's dispatch, the
+/// scatter's, the draw's.
+fn indirect_words(ctx: &gfx::GfxContext, s: &GpuParticles) -> Vec<u32> {
+    bytemuck::cast_slice(&read(ctx, s.indirect(), args::BYTES)).to_vec()
+}
+
 fn draw_args(ctx: &gfx::GfxContext, s: &GpuParticles) -> [u32; 4] {
     let bytes = read(ctx, s.indirect(), args::BYTES);
     let words: &[u32] = bytemuck::cast_slice(&bytes);
@@ -404,7 +410,7 @@ fn n_staged_systems_run_their_kernels_in_one_compute_pass() {
             }
             GpuParticles::dispatch_all(batched.iter_mut(), &compute, uploads.encoder)
         };
-        assert_eq!((recorded.passes, recorded.dispatches), (1, 3 * n as u32), "{n} systems: one pass");
+        assert_eq!((recorded.passes, recorded.dispatches), (1, n as u32), "{n} systems: one pass, one dispatch each");
         let front = arena.upload_commands(&ctx.queue);
         ctx.queue.submit(front.into_iter().chain([enc.finish()]));
         let mut enc = ctx.device.create_command_encoder(&Default::default());
@@ -422,6 +428,51 @@ fn n_staged_systems_run_their_kernels_in_one_compute_pass() {
             assert_eq!(bytemuck::cast_slice::<Particle, u8>(&pa), bytemuck::cast_slice::<Particle, u8>(&pb), "{n} systems, system {i}");
             assert_eq!(draw_args(&ctx, a), draw_args(&ctx, b));
         }
+    }
+}
+
+/// A staged mirror is one births dispatch of `ceil(live / 256)` workgroups
+/// and writes the counters and indirect arguments the three kernels write:
+/// the same bytes, the same records, over a capacity far above the live
+/// count and across a growing and a shrinking system.
+#[test]
+fn a_staged_mirror_is_one_dispatch_sized_to_its_live_count_and_the_kernels_bytes() {
+    let Ok(ctx) = gfx::GfxContext::headless() else {
+        eprintln!("no wgpu adapter; skipping");
+        return;
+    };
+    let compute = ParticleCompute::new(&ctx.device);
+    let pool = gfx::ring::UploadPool::default();
+    let mut staged = GpuParticles::new(&ctx.device, &compute, &plain(), &[], 1024).unwrap();
+    let mut queued = GpuParticles::new(&ctx.device, &compute, &plain(), &[], 1024).unwrap();
+    // Live counts either side of the workgroup size, a shrink, an empty frame.
+    for (frame, n) in [1u32, 255, 256, 257, 600, 3, 0, 1024].into_iter().enumerate() {
+        let births: Vec<Spawn> = (0..n).map(|i| Spawn { age: 0.1, ..at([i as f32; 3], 4.0, 100 * frame as u32 + i) }).collect();
+        let arena = pool.begin();
+        let mut enc = ctx.device.create_command_encoder(&Default::default());
+        let recorded = {
+            let mut uploads = gfx::ring::EncoderUploads { arena: &arena, device: &ctx.device, queue: &ctx.queue, encoder: &mut enc };
+            staged.set_definition_staged(&mut uploads, &plain());
+            staged.emit(&births);
+            staged.stage_mirror(&mut uploads);
+            GpuParticles::dispatch_all([&mut staged], &compute, uploads.encoder)
+        };
+        assert_eq!((recorded.passes, recorded.dispatches), (1, 1), "frame {frame}: one dispatch for {n} live");
+        let front = arena.upload_commands(&ctx.queue);
+        ctx.queue.submit(front.into_iter().chain([enc.finish()]));
+        let mut enc = ctx.device.create_command_encoder(&Default::default());
+        queued.set_definition(&ctx.queue, &plain());
+        queued.emit(&births);
+        queued.mirror(&compute, &ctx.queue, &mut enc);
+        ctx.queue.submit([enc.finish()]);
+
+        assert_eq!(counts(&ctx, &staged), counts(&ctx, &queued), "frame {frame}: the counters");
+        assert_eq!(counts(&ctx, &staged).count, n);
+        let words = indirect_words(&ctx, &staged);
+        assert_eq!(words, indirect_words(&ctx, &queued), "frame {frame}: the indirect arguments");
+        assert_eq!(words[0], n.div_ceil(256), "frame {frame}: the next update's size is the live count's, not the capacity's");
+        let (a, b) = (particles(&ctx, &staged, n), particles(&ctx, &queued, n));
+        assert_eq!(bytemuck::cast_slice::<Particle, u8>(&a), bytemuck::cast_slice::<Particle, u8>(&b), "frame {frame}: the records");
     }
 }
 

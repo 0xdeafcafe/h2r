@@ -8,6 +8,7 @@
 // offsets  one workgroup: the block totals scanned into block offsets;
 //          the survivors, the births that fit, the new count, and the
 //          indirect arguments (next update, this scatter, the draw).
+// births   (a mirror, whose counts the CPU staged: this kernel alone)
 // scatter  survivors to `dst` in their order, then the births after
 //          them, born and evaluated.
 //
@@ -344,6 +345,16 @@ fn scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
             dst[blocks[i / WORKGROUP] + (s & ~ALIVE)] = src[i];
         }
     }
+    birth(i);
+}
+
+// The births half of the scatter: birth `i`, if it fits, after the survivors.
+@compute @workgroup_size(256)
+fn births(@builtin(global_invocation_id) gid: vec3<u32>) {
+    birth(gid.x);
+}
+
+fn birth(i: u32) {
     if i < state.spawned {
         let s = spawns[i];
         var p: Particle;

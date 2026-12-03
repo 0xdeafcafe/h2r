@@ -11,7 +11,7 @@
 //! bitmap tag and cause; every outcome is counted ([`stats`],
 //! `render.stats`' `effects.particles`).
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 use frame_scene::RenderCamera;
 use frame_types::{Slot, SlotAt};
@@ -65,6 +65,23 @@ struct Pooled {
     /// The frame copy's texture the binding reads (a distortion draw's).
     frame: Option<wgpu::Texture>,
     used: u64,
+    /// The published set and the system in it this system mirrors, and
+    /// whether its kernels have run for them. A mirror is its births
+    /// evaluated, the same whichever view draws it, so the views of one set
+    /// (the two eyes) share the system and the kernels run once.
+    owner: Option<(Weak<Set>, usize)>,
+    updated: bool,
+}
+
+impl Pooled {
+    fn owned_by(&self, set: &Arc<Set>, system: usize) -> bool {
+        self.owner.as_ref().is_some_and(|(s, i)| *i == system && std::ptr::eq(s.as_ptr(), Arc::as_ptr(set)))
+    }
+
+    /// Whether it mirrors a system of `set`, any one.
+    fn of_set(&self, set: &Arc<Set>) -> bool {
+        self.owner.as_ref().is_some_and(|(s, _)| std::ptr::eq(s.as_ptr(), Arc::as_ptr(set)))
+    }
 }
 
 /// Encodes a pooled system may sit unclaimed before it is dropped.
@@ -93,8 +110,11 @@ pub struct StageStats {
     /// (`record`), and recording their commands (`commands`).
     pub record_us: u64,
     pub commands_us: u64,
-    /// Compute passes recorded: one a frame's view, whatever its systems.
+    /// Compute passes recorded: one a set, whatever its systems and views.
     pub compute_passes: u64,
+    /// Systems whose kernels a view did not run, the set's earlier view
+    /// having mirrored them already.
+    pub shared: u64,
 }
 
 static STATS: Mutex<StageStats> = Mutex::new(StageStats {
@@ -108,6 +128,7 @@ static STATS: Mutex<StageStats> = Mutex::new(StageStats {
     record_us: 0,
     commands_us: 0,
     compute_passes: 0,
+    shared: 0,
 });
 
 fn note(f: impl FnOnce(&mut StageStats)) {
@@ -340,15 +361,33 @@ impl ParticleStage {
             let draw = held.draw(formats.0, formats.1, formats.2);
             // A system of this view no other system has claimed in this
             // encode, made with this room and sprite table.
-            let found = held.pool.iter().filter(|(v, _)| *v == self.view).map(|(_, p)| p).find(|p| {
-                let g = p.lock().unwrap_or_else(|e| e.into_inner());
-                g.used != epoch && g.capacity == room && g.sprites == sprites
-            });
+            // The same system of this set an earlier view of it (the other eye)
+            // claimed is preferred: its kernels have run.
+            let fits = |g: &Pooled| g.used != epoch && g.capacity == room && g.sprites == sprites;
+            let found = held
+                .pool
+                .iter()
+                .filter(|(v, _)| *v == self.view)
+                .map(|(_, p)| p)
+                .find(|p| {
+                    let g = p.lock().unwrap_or_else(|e| e.into_inner());
+                    fits(&g) && g.owned_by(&self.set, index)
+                })
+                .or_else(|| {
+                    held.pool.iter().filter(|(v, _)| *v == self.view).map(|(_, p)| p).find(|p| {
+                        let g = p.lock().unwrap_or_else(|e| e.into_inner());
+                        fits(&g) && !g.of_set(&self.set)
+                    })
+                });
             let pooled = if let Some(p) = found {
                 let p = Arc::clone(p);
                 {
                     let mut g = p.lock().unwrap_or_else(|e| e.into_inner());
                     g.used = epoch;
+                    if !g.owned_by(&self.set, index) {
+                        g.owner = Some((Arc::downgrade(&self.set), index));
+                        g.updated = false;
+                    }
                     let frame_texture = frame_view.map(|v| v.texture().clone());
                     if !Arc::ptr_eq(&g.bitmap, &system.bitmap) || g.formats != formats || g.frame != frame_texture {
                         g.binding = draw.bind_frame(device, &g.particles, &g.view, &texture, &held.sampler, frame_view);
@@ -390,6 +429,8 @@ impl ParticleStage {
                     binding,
                     frame: frame_view.map(|v| v.texture().clone()),
                     used: epoch,
+                    owner: Some((Arc::downgrade(&self.set), index)),
+                    updated: false,
                 }));
                 held.pool.push((self.view, Arc::clone(&p)));
                 note(|s| s.made += 1);
@@ -431,13 +472,22 @@ impl ParticleStage {
                     .any(|d| d.first_person)
                     .then(|| arena.stage(&device, &queue, &first_person_bytes));
                 let mut guards: Vec<_> = drawn.iter().map(|d| d.pooled.lock().unwrap_or_else(|e| e.into_inner())).collect();
-                for (g, d) in guards.iter_mut().zip(&drawn) {
+                let mut fresh = Vec::new();
+                for (n, (g, d)) in guards.iter_mut().zip(&drawn).enumerate() {
                     let system = &set.systems[d.system];
                     let (src, at) = match (&first_person, d.first_person) {
                         (Some((src, at)), true) => (src, *at),
                         _ => (&view_src, view_at),
                     };
                     uploads.copy(src, at, &g.view, 0, view_bytes.len() as u64);
+                    // Another view of this set already mirrored the system:
+                    // its particles are in the buffers, this view draws them.
+                    if g.updated {
+                        note(|s| s.shared += 1);
+                        continue;
+                    }
+                    g.updated = true;
+                    fresh.push(n);
                     g.particles.set_definition_staged(&mut uploads, &system.definition);
                     g.particles.emit(&system.births);
                     g.particles.stage_mirror(&mut uploads);
@@ -445,8 +495,14 @@ impl ParticleStage {
                 // Every system's kernels in one compute pass, after all the
                 // copies: a copy between two systems' kernels would end the
                 // pass and begin another a system.
-                let recorded = GpuParticles::dispatch_all(guards.iter_mut().map(|g| &mut g.particles), &compute, uploads.encoder);
-                note(|s| s.compute_passes += u64::from(recorded.passes));
+                if !fresh.is_empty() {
+                    let recorded = GpuParticles::dispatch_all(
+                        guards.iter_mut().enumerate().filter(|(n, _)| fresh.contains(n)).map(|(_, g)| &mut g.particles),
+                        &compute,
+                        uploads.encoder,
+                    );
+                    note(|s| s.compute_passes += u64::from(recorded.passes));
+                }
                 let encoder = uploads.encoder;
                 // An attachment cannot be sampled as it is drawn into: a
                 // distortion system reads a copy of the colour as it is when
