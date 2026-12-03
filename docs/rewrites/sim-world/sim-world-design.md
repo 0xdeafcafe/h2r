@@ -235,9 +235,8 @@ allocations and frees, and reverts.
 
 ### The lights import
 
-After a callout that declares the lights (the effect event clock, whose
-light parts are rare) and after a row that writes the objects or lights,
-the lights array is read over a write watch of its own
+The frame entry, a callout that declares the lights and a row that writes
+objects or lights all read the lights array over the same write watch
 (`sim-bridge/src/light_writes.rs`, `LightReads`, `sim-world lights` in
 `profile.stores`) rather than imported whole each time. The subscription
 covers the array's header, elements and bitmap (`LightTable::read_span`).
@@ -259,8 +258,8 @@ measured as `callout import lights`) on each callout that wrote no light.
 
 ### The effects import
 
-After a callout (`sim_bridge::world::import_callout`) the effects array is
-read over the runtime's write watch (`sim-bridge/src/effect_writes.rs`,
+The frame entry and the callout seam (`sim_bridge::world::import_callout`)
+read the effects array over the runtime's write watch (`sim-bridge/src/effect_writes.rs`,
 `EffectReads`), as the objects are (docs/rewrites/sim-objects/sim-rewrite-objects.md,
 "Reading the guest again"). One subscription covers the elements' span
 (`[data, data + capacity * 0x190)`, `EffectTable::elements_span`) and is
@@ -297,10 +296,9 @@ restore moves its epoch and starts the subscription over, which vouches for
 nothing. A memory that is not the runtime's (a test's) has no watch and
 every element is read.
 
-A row's read (`import_stores`) goes over the same watch. The other
-imports of the effects (`import_objects`) read every element and leave the
-stamp as it is: the table still agrees with the guest, and every store since the
-stamped drain is still in the next drain.
+Frame entry (`import_frame_tables`) and row reads (`import_stores`) share that watch. The sim rig's
+`import_objects` reads every element and keeps the stamp. The next drain
+still covers every store since that stamp.
 
 `EffectTable::scatter` stores only the elements, bitmap and allocation state
 that differ from the guest's, so a scatter leaves the pages of the slots it

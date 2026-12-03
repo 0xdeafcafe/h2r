@@ -57,16 +57,14 @@ impl Drop for Installed {
 
 impl FrameWorld {
     /// The frame's entry, first half: the arena's objects and players come into
-    /// the sim's tables (a frame before the first tick, or after guest writes
-    /// outside one, reads them fresh, as the tick does) and the poses the guest
-    /// dirtied since the tick's end are built
+    /// the sim's tables through the tick's watched import seam, and the poses
+    /// the guest dirtied since the tick's end are built
     /// (`docs/rewrites/sim-bridge/sim-render-split.md`, "2. Node matrices").
     /// The second half is [`Self::copy_of_live`], which the frame ledger times
     /// as `frame_copy`.
     pub async fn import(cx: &Cx) -> Result<(), EntryError> {
         let objects = crate::world::objects();
-        cx.read(|m| crate::world::import_objects(m, &objects));
-        cx.read(|m| crate::world::reread_players(m));
+        cx.write(|m| crate::world::import_frame_tables(m, &objects));
         crate::tick::build_frame_poses(cx, &objects).await?;
         Ok(())
     }

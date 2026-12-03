@@ -341,12 +341,6 @@ pub fn with_players<R>(f: impl FnOnce(&PlayersState) -> R) -> R {
     f(lock(&WORLD).get::<PlayersState>())
 }
 
-/// Read the guest's players arrays into the process world's state (a frame
-/// that runs before the first tick or after guest writes outside one).
-pub fn reread_players(m: &(impl guest_layout::Mem + ?Sized)) {
-    engine::players_seam::refresh_players(&mut lock(&WORLD), m);
-}
-
 /// The world as the machine snapshot's section: saved with
 /// `World::save`, loaded with `World::restore_into`.
 pub struct SimWorld {
@@ -507,7 +501,7 @@ fn scatter_stores(
 /// pages stay unwritten for the callout's watched read
 /// ([`import_object_table_watched`]). A guest call made outside a row seam
 /// (the tick-end node matrices, `crate::tick`) brackets itself with this
-/// and [`import_object_table`].
+/// and [`import_object_table_watched`].
 pub fn scatter_object_table(m: &mut dyn guest_layout::memory::GuestMemory, objects: &Mutex<ObjectTable>) -> Result<(), MemFault> {
     sim_objects::store::scatter_objects_at(m, objects, "world seam")
 }
@@ -533,8 +527,7 @@ pub fn import_stores(stores: StoreSet, world: &mut World, m: &mut dyn guest_layo
     }
     let m: &dyn guest_layout::memory::GuestMemory = &*m;
     if stores.contains(StoreId::Players) {
-        let _t = engine::seam_static!("world import players", "read", "").time();
-        engine::players_seam::refresh_players(world, m);
+        import_players(world, m);
     }
     if stores.contains(StoreId::Ai) {
         let _t = engine::seam_static!("world import ai", "read", "").time();
@@ -552,6 +545,21 @@ pub fn import_stores(stores: StoreSet, world: &mut World, m: &mut dyn guest_layo
         engine::game_seam::import(m, &sim_game::GAME)?;
     }
     Ok(())
+}
+
+/// Refresh the frame's players and the stores the object import carries.
+/// Frame entry can run before the game timers exist, so it refreshes the
+/// player store directly.
+pub(crate) fn import_frame_tables(m: &mut dyn guest_layout::memory::GuestMemory, objects: &Mutex<ObjectTable>) {
+    import_object_table_watched(&mut *m, objects);
+    crate::effect_writes::import_watched(&mut *m, &EFFECT_TABLE);
+    crate::light_writes::import_watched(&mut *m, &LIGHTS);
+    import_players(&mut lock(&WORLD), &*m);
+}
+
+fn import_players(world: &mut World, m: &dyn guest_layout::memory::GuestMemory) {
+    let _t = engine::seam_static!("world import players", "read", "").time();
+    engine::players_seam::refresh_players(world, m);
 }
 
 /// Whether the per-row check of the objects store is on

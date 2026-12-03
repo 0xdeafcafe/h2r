@@ -21,7 +21,7 @@ const FORBIDDEN: &[&str] = &[
     "lock_objects",
     "lock_lights",
     "import_objects",
-    "reread_players",
+    "import_stores",
     "OBJECT_TABLE",
     "EFFECT_TABLE",
 ];
@@ -34,6 +34,8 @@ const ALLOWED: &[(&str, usize)] = &[
     ("extensions/game/src/lights_agent.rs", 2),
     // The film recorder, on the game thread after the tick.
     ("extensions/game/src/theater/record.rs", 2),
+    // VR hand aim reads the active seat on the simulation tick.
+    ("extensions/game/src/hand_aim_glue.rs", 1),
 ];
 
 /// The crates a frame step runs in.

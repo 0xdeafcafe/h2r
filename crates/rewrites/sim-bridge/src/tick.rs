@@ -189,7 +189,7 @@ async fn build_poses(
     let built = engine::tick_poses::run(cx, sim_tick::GUEST_RESERVE).await?;
     engine::tick_poses::preload_overlays(cx, sim_tick::GUEST_RESERVE).await?;
     if built > 0 {
-        cx.read(|m| crate::world::import_object_table(m, objects));
+        cx.write(|m| crate::world::import_object_table_watched(m, objects));
     }
     Ok(built)
 }
