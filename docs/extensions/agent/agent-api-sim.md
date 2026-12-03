@@ -413,7 +413,7 @@ boundary while the game ticks. The wire types are `agent_proto::sim`.
 | `sim.ai.place` | act | `{squad, count, pos, spread?, team?}`: the game places `count` actors of a squad (index or name) over a disc around `pos`; answered after the next tick |
 | `sim.view` | read | `{roots?}`: the game as one JSON document |
 | `sim.expect` | read | `{checks}`: expectations judged against `sim.view`, at one tick |
-| `sim.session` | read | the session kind and whether writes are allowed |
+| `sim.session` | read | the session kind; the squad session as read (`host`, `peers`, `players`, `protocol`, `campaign`, and the `campaign_id`, `map_id` and `difficulty` it holds); and whether writes are allowed |
 | `sim.objects` | read | `{kinds?, max?}`: every live object in slot order through the simulation's typed views, `{objects, truncated}` |
 | `sim.events` | read | `{kinds?}`: the last tick's simulation events in order (`deleted`, `damage`, `kill`, `actor_killed`), `{events}` |
 | `sim.ledger` | read | `{}`: the guest phases of the game tick the Rust driver still calls, `{tick, ticks, phases: [{entry, name, owner, calls, ns, last_ns}], guest_total, tick_ns, tick_last_ns, loop_ns, loop_last_ns, loops, sound}`, with nanoseconds per phase (total and last tick) and for the whole loop; answered on the connection's thread |
@@ -660,6 +660,14 @@ saying what it saw.
 | 4 | `mp_host` (distributed server world) | allowed: host-authoritative |
 | 5 | `mp_client` (distributed client world) | refused: the host owns the state and overwrites it |
 | unreadable | `unknown` | refused |
+
+The squad session's other fields are `campaign_id` and `map_id` (Halo 2's
+campaign is 1; -1 for none) and `difficulty` (0 easy, 1 normal, 2 heroic, 3
+legendary; 65535 for none), with `campaign` true once the difficulty is
+set. A co-op lobby advertises its level to a guest and takes Start only
+while its session holds a campaign, a map and a difficulty, so
+`h2 agent sim view session` says which of the three a silent lobby lacks
+([live-coop-clankers.md](../../live/coop/live-coop-clankers.md)).
 
 A refusal is `INVALID_REQUEST` with the session in `data`. In co-op, drive
 players with pads instead (`sim.player.pad`, `input.pad`): pads are
