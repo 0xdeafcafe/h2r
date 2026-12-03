@@ -1,0 +1,357 @@
+//! The UI quality gate (docs/apps/studio/ui-quality-gate.md): every panel
+//! declares what it shows in four fixtures (empty, loaded, error, lost
+//! session), every workspace is drawn with each fixture at a compact and a
+//! normal size, at 1x and 2x, and the geometry checks of
+//! [`layout_check`] must find nothing but what [`KNOWN`] lists with its
+//! reason.
+use std::collections::BTreeMap;
+
+use super::*;
+use crate::ToolKind;
+use crate::app::panel_state::{Kind, Panel};
+use crate::app::shell::Scope;
+use crate::app::{Action, App};
+use crate::layout_check::{self, Finding};
+use crate::play::testing::{Temp, fake};
+use crate::ui::states::window_id;
+use agent_proto::sim::SessionKind;
+
+fn headless() -> Option<(std::sync::MutexGuard<'static, ()>, Headless)> {
+    let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    Headless::new([1280.0, 800.0], 1.0).ok().map(|h| (turn, h))
+}
+
+/// A map file named past every column, so a label that does not fit shows.
+const LONG_NAME: &str = "a-level-with-a-very-long-name-that-keeps-going-and-going-past-every-column-width-of-every-panel";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Scenario {
+    /// No source, no game.
+    Empty,
+    /// The invented map open, under a long name.
+    Loaded,
+    /// A source that does not read, under a long name.
+    Error,
+    /// The map open, a game paired, then the link lost.
+    LostSession,
+}
+
+const SCENARIOS: [Scenario; 4] = [
+    Scenario::Empty,
+    Scenario::Loaded,
+    Scenario::Error,
+    Scenario::LostSession,
+];
+
+/// What a panel shows in each scenario, in [`SCENARIOS`] order: the state
+/// `App::panel_state` answers. An exhaustive match: a panel added without
+/// fixtures does not compile.
+fn fixtures(panel: Panel) -> [Kind; 4] {
+    use Kind::{Empty as E, Error as X, Loading as L, Ready as R, Stale as T};
+    use Panel as P;
+    match panel {
+        P::Browser => [R, R, R, R],
+        P::Levels => [E, R, E, R],
+        P::Scene => [E, R, E, R],
+        P::Tags => [R, R, R, R],
+        P::Scripts => [E, X, E, X],
+        P::Viewport => [E, R, E, R],
+        P::Inspector => [E, E, E, E],
+        P::Game => [T, T, T, T],
+        P::Pending => [T, T, T, T],
+        P::Log => [E, R, R, R],
+        P::Problems => [E, E, E, E],
+        P::Playtest => [E, E, E, E],
+        P::Cinematics => [E, E, E, E],
+        P::Bytes => [E, E, E, E],
+        P::GameScript => [R, R, R, R],
+        P::Package => [E, E, E, E],
+        P::VariantList => [L, L, L, L],
+        P::VariantSettings => [L, L, L, L],
+        P::VariantInspector => [L, L, L, L],
+        P::PlaylistList => [E, E, E, E],
+        P::PlaylistEntries => [E, E, E, E],
+        P::PlaylistInspector => [E, E, E, E],
+        P::ScreenList => [R, R, R, R],
+        P::ScreenPreview => [E, E, E, E],
+        P::ScreenInspector => [E, E, E, E],
+        P::HudList => [R, R, R, R],
+        P::HudPreview => [E, E, E, E],
+        P::HudInspector => [E, E, E, E],
+        P::TextureList => [E, R, E, R],
+        P::TextureCanvas => [E, E, E, E],
+        P::TextureInspector => [E, E, E, E],
+    }
+}
+
+/// The scope each tool's workspace is drawn in, `None` for a tool with no
+/// workspace of its own. An exhaustive match: a tool added without one does
+/// not compile.
+fn scope_of(tool: ToolKind) -> Scope {
+    match tool {
+        ToolKind::Scenario | ToolKind::Scripts | ToolKind::Textures => Scope::Level,
+        ToolKind::Tags => Scope::Disc,
+        ToolKind::Variants | ToolKind::Playlists | ToolKind::UiScreens | ToolKind::Hud => {
+            Scope::Engine
+        }
+        ToolKind::Package => Scope::Package,
+    }
+}
+
+/// Every workspace the window draws: each tool in its scope, then the
+/// Project scope that shows the levels.
+fn workspaces() -> Vec<(String, ToolKind, Scope)> {
+    let mut out: Vec<_> = ToolKind::ALL
+        .iter()
+        .map(|&t| (format!("{t:?}"), t, scope_of(t)))
+        .collect();
+    out.push(("Project".into(), ToolKind::Scenario, Scope::Project));
+    out.push(("Package".into(), ToolKind::Package, Scope::Package));
+    out
+}
+
+/// Sizes (points) and scales every workspace is drawn at.
+const SIZES: [(&str, [f32; 2]); 2] = [("compact", [1024.0, 700.0]), ("normal", [1440.0, 900.0])];
+const SCALES: [f32; 2] = [1.0, 2.0];
+
+/// Findings not yet fixed: `kind|window|widget|other`, why. A finding not
+/// here fails the gate; one here that no longer occurs fails it too, so the
+/// list only shrinks.
+const KNOWN: &[(&str, &str)] = &[];
+
+/// The app a scenario is, with the game it keeps paired.
+fn build(h: &mut Headless, tmp: &Temp, scenario: Scenario) -> (App, Option<fake::Game>) {
+    h.studio.play.play = crate::play::Play::new();
+    let mut app = App::new();
+    app.set_data_root(tmp.0.join(format!("data-{scenario:?}")));
+    let mut game = None;
+    match scenario {
+        Scenario::Empty => {}
+        Scenario::Loaded | Scenario::LostSession => {
+            app.dispatch(Action::OpenSource(tmp.map(LONG_NAME)));
+            if scenario == Scenario::LostSession {
+                let g = fake::Game::start("ui-gate", LONG_NAME, SessionKind::Local);
+                fake::pair_for_view(&mut h.studio.play.play, &mut app, &g);
+                fake::lose_link(&mut h.studio.play.play, &mut app);
+                game = Some(g);
+            }
+        }
+        Scenario::Error => {
+            let broken = tmp.0.join(format!("{LONG_NAME}-that-does-not-read.map"));
+            std::fs::write(
+                &broken,
+                b"not a map, however long this error line is made to be",
+            )
+            .unwrap();
+            app.dispatch(Action::OpenSource(broken));
+        }
+    }
+    (app, game)
+}
+
+fn key(f: &Finding) -> String {
+    format!(
+        "{}|{}|{}|{}",
+        f.kind.id(),
+        window_id(&f.window),
+        f.item,
+        f.other.as_deref().unwrap_or("")
+    )
+}
+
+/// The panels of the workspace that offer a command whose button is not
+/// among the widgets drawn.
+fn unreachable_fixes(app: &App, h: &Headless) -> Vec<String> {
+    let scope = app.scope();
+    let mut out = Vec::new();
+    for panel in app.panels_shown() {
+        let Some(fix) = app.panel_state(panel).fix() else {
+            continue;
+        };
+        let id = panel.window_id(scope);
+        let mine: Vec<_> = h
+            .scene
+            .items
+            .iter()
+            .filter(|i| i.label != i.window && window_id(&i.window) == id)
+            .collect();
+        // A panel behind another tab draws nothing.
+        if !mine.is_empty() && !mine.iter().any(|i| i.label.contains(fix.label())) {
+            out.push(format!("fix|{id}|{}|", fix.label()));
+        }
+    }
+    out
+}
+
+#[test]
+fn every_panel_declares_its_fixtures_and_the_workspaces_show_every_panel() {
+    let Some((_turn, mut h)) = headless() else {
+        return;
+    };
+    let tmp = Temp::new("ui-gate-registry");
+    // Every panel appears in some workspace of a loaded window.
+    let (mut app, _game) = build(&mut h, &tmp, Scenario::Loaded);
+    let mut shown = Vec::new();
+    for (_, tool, scope) in workspaces() {
+        app.dispatch(Action::SetTool(tool));
+        app.set_scope(scope);
+        shown.extend(app.panels_shown());
+    }
+    let missing: Vec<_> = Panel::ALL.iter().filter(|p| !shown.contains(p)).collect();
+    assert!(missing.is_empty(), "panels no workspace shows: {missing:?}");
+    for panel in Panel::ALL {
+        assert_eq!(fixtures(panel).len(), SCENARIOS.len());
+    }
+}
+
+#[test]
+fn every_declared_fixture_is_the_state_the_panel_shows() {
+    let Some((_turn, mut h)) = headless() else {
+        return;
+    };
+    let tmp = Temp::new("ui-gate-states");
+    let mut wrong = Vec::new();
+    let mut observed = BTreeMap::new();
+    for (n, scenario) in SCENARIOS.into_iter().enumerate() {
+        let (app, _game) = build(&mut h, &tmp, scenario);
+        for panel in Panel::ALL {
+            let state = app.panel_state(panel);
+            observed
+                .entry(format!("{panel:?}"))
+                .or_insert_with(Vec::new)
+                .push(format!("{:?}", state.kind()));
+            // A state that takes the panel's place says something.
+            if state.kind() != Kind::Ready && state.text().is_empty() {
+                wrong.push(format!(
+                    "{panel:?} {scenario:?}: {:?} with no line",
+                    state.kind()
+                ));
+            }
+            let kind = fixtures(panel)[n];
+            if kind != state.kind() {
+                wrong.push(format!(
+                    "{panel:?} {scenario:?}: declared {kind:?}, shows {:?}",
+                    state.kind()
+                ));
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{}\nobserved: {observed:#?}",
+        wrong.join("\n")
+    );
+}
+
+#[test]
+fn ui_gate_draws_every_workspace_in_every_fixture_without_geometry_findings() {
+    let tmp = Temp::new("ui-gate");
+    // key -> where it was seen.
+    let mut found: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut drawn = 0;
+    for (size_name, size) in SIZES {
+        for scale in SCALES {
+            let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+            let Ok(mut h) = Headless::new(size, scale) else {
+                return;
+            };
+            for scenario in SCENARIOS {
+                let (mut app, _game) = build(&mut h, &tmp, scenario);
+                for (name, tool, scope) in workspaces() {
+                    app.dispatch(Action::SetTool(tool));
+                    app.set_scope(scope);
+                    h.frames(&mut app, 6).unwrap();
+                    drawn += 1;
+                    // The probe must have seen the frame: panels with a
+                    // content rectangle and widgets in them. A silent
+                    // probe would pass every check.
+                    let docked = h
+                        .scene
+                        .windows
+                        .iter()
+                        .filter(|w| w.docked && w.inner[2] > w.inner[0])
+                        .count();
+                    assert!(
+                        docked >= 2 && h.scene.items.len() >= 10,
+                        "{scenario:?}/{name}/{size_name}@{scale}x: probe saw {docked} docked windows and {} widgets",
+                        h.scene.items.len()
+                    );
+                    let at = format!("{scenario:?}/{name}/{size_name}@{scale}x");
+                    for f in layout_check::check(&h.scene.items, &h.scene.windows, size) {
+                        found
+                            .entry(key(&f))
+                            .or_default()
+                            .push(format!("{at} {}", f.line()));
+                    }
+                    for k in unreachable_fixes(&app, &h) {
+                        found.entry(k).or_default().push(at.clone());
+                    }
+                }
+            }
+            drop(turn);
+        }
+    }
+    assert!(drawn > 0);
+    let known: Vec<&str> = KNOWN.iter().map(|(k, _)| *k).collect();
+    let new: Vec<String> = found
+        .iter()
+        .filter(|(k, _)| !known.contains(&k.as_str()))
+        .map(|(k, at)| format!("{k}\n    {} times, first: {}", at.len(), at[0]))
+        .collect();
+    let fixed: Vec<&str> = known
+        .iter()
+        .copied()
+        .filter(|k| !found.contains_key(*k))
+        .collect();
+    assert!(
+        new.is_empty() && fixed.is_empty(),
+        "{} new findings:\n{}\nlisted but gone: {fixed:?}",
+        new.len(),
+        new.join("\n")
+    );
+}
+
+/// The gate's eyes work end to end: a frame drawn with an overlap, a
+/// button cut by its window and one past it is found by the same probe and
+/// checks the workspaces go through.
+#[test]
+fn the_geometry_checks_find_what_a_broken_frame_draws() {
+    use dear_imgui_rs::{Condition, WindowFlags};
+    let Some((_turn, mut h)) = headless() else {
+        return;
+    };
+    // Content size is known from the frame before: draw it twice.
+    let broken = |ui: &dear_imgui_rs::Ui| {
+        ui.window("Broken###broken")
+            .size([240.0, 140.0], Condition::Always)
+            .position([20.0, 20.0], Condition::Always)
+            .flags(
+                WindowFlags::NO_SCROLLBAR
+                    | WindowFlags::NO_SCROLL_WITH_MOUSE
+                    | WindowFlags::NO_SAVED_SETTINGS,
+            )
+            .build(|| {
+                ui.set_cursor_pos([10.0, 30.0]);
+                ui.button_with_size("Name##name", [120.0, 24.0]);
+                ui.set_cursor_pos([60.0, 30.0]);
+                ui.button_with_size("Save##save", [100.0, 24.0]);
+                ui.set_cursor_pos([180.0, 70.0]);
+                ui.button_with_size("Cut##cut", [100.0, 24.0]);
+                ui.set_cursor_pos([10.0, 400.0]);
+                ui.button_with_size("Gone##gone", [100.0, 24.0]);
+            });
+    };
+    h.draw(broken).unwrap();
+    h.draw(broken).unwrap();
+    let found = layout_check::check(&h.scene.items, &h.scene.windows, [1280.0, 800.0]);
+    let got: Vec<(&str, &str)> = found
+        .iter()
+        .map(|f| (f.kind.id(), f.item.as_str()))
+        .collect();
+    assert!(got.contains(&("overlap", "Name##name")), "{got:?}");
+    assert!(got.contains(&("clipped", "Cut##cut")), "{got:?}");
+    assert!(
+        got.contains(&("unreachable", "(content past the window's edge)")),
+        "{got:?}"
+    );
+}

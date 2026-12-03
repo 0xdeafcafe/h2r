@@ -23,11 +23,29 @@ pub struct Item {
     pub rect: [f32; 4],
 }
 
+impl Window {
+    /// Whether the content scrolls along `axis` (0 is x, 1 is y).
+    pub fn scrolls(&self, axis: usize) -> bool {
+        !self.no_scroll && self.scroll_max[axis] > 0.5
+    }
+}
+
 /// A window the last frame drew.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Window {
     pub name: String,
     pub rect: [f32; 4],
+    /// Where its content shows: the rectangle less its title bar and
+    /// scrollbars (`[x0, y0, x1, y1]`). All zero when not read.
+    pub inner: [f32; 4],
+    /// How far its content runs past the content rectangle in x and y.
+    pub scroll_max: [f32; 2],
+    /// It has no scrollbar and no wheel: content past its edge stays there.
+    pub no_scroll: bool,
+    /// A docked panel, whose edges are the dock's.
+    pub docked: bool,
+    /// A child, a popup or a tooltip: drawn inside or over another window.
+    pub transient: bool,
 }
 
 #[derive(Default)]
@@ -191,9 +209,19 @@ pub fn windows() -> Vec<Window> {
                 continue;
             }
             let (p, s) = ((*w).Pos, (*w).Size);
+            let (inner, scroll) = ((*w).InnerRect, (*w).ScrollMax);
+            let transient = sys::ImGuiWindowFlags_ChildWindow
+                | sys::ImGuiWindowFlags_Tooltip
+                | sys::ImGuiWindowFlags_Popup;
+            let no_scroll = sys::ImGuiWindowFlags_NoScrollbar | sys::ImGuiWindowFlags_NoScrollWithMouse;
             out.push(Window {
                 name: name_of(w),
                 rect: [p.x, p.y, p.x + s.x, p.y + s.y],
+                inner: [inner.Min.x, inner.Min.y, inner.Max.x, inner.Max.y],
+                scroll_max: [scroll.x, scroll.y],
+                no_scroll: (*w).Flags & no_scroll as i32 == no_scroll as i32,
+                docked: !(*w).DockNode.is_null(),
+                transient: (*w).Flags & transient as i32 != 0,
             });
         }
     }

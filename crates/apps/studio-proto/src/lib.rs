@@ -96,6 +96,9 @@ pub mod method {
     // What each panel shows before its content
     // (docs/apps/studio/studio-redesign.md, "States").
     pub const SHELL_STATE: &str = "shell.state";
+    // The shell drawn at a size and scale, with its geometry checks
+    // (docs/apps/studio/ui-quality-gate.md; api/shell_capture.rs).
+    pub const SHELL_CAPTURE: &str = "shell.capture";
     // The browser (docs/apps/studio/studio-redesign.md, "The browser";
     // api/assets.rs).
     pub const ASSET_LIST: &str = "asset.list";

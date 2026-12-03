@@ -535,9 +535,12 @@ pub fn read_texture(
     Ok(out)
 }
 
-/// Dear ImGui allows one context at a time: the tests take turns.
-#[cfg(test)]
+/// Dear ImGui allows one context at a time: the tests (and
+/// `shell.capture`) take turns.
 pub(crate) static ONE_CONTEXT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(all(test, unix))]
+mod gate;
 
 #[cfg(test)]
 mod tests {

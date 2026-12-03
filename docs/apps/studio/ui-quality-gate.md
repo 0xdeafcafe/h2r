@@ -1,0 +1,81 @@
+# Studio's UI quality gate
+
+Status: Built. The gate runs in `cargo xtask test -p studio -E 'test(/headless::gate/)'`; the pixel goldens of the spec's release evidence are not built (see "Not verified").
+Code: `crates/apps/studio/src/headless/gate.rs`, `crates/apps/studio/src/layout_check.rs`, `crates/apps/studio/src/probe.rs`, `crates/apps/studio/src/api/shell_capture.rs`
+Switch: none.
+
+Every panel of the window declares what it shows in four fixtures, and every
+workspace is drawn with each of them at two sizes and two scales. Geometry
+checks on the drawn frame fail the test on an overlap, a cut-off widget or
+an action out of reach.
+
+```
+Panel (31) x Scenario (4)          Workspace (tool + scope)
+  fixtures(panel)  ->  Kind (ready, empty, loading, error, stale)
+        |                                   |
+        v                                   v
+  App built per scenario  ->  Headless at size x scale  ->  frames
+                                                              |
+                          probe: windows + labelled widgets <-+
+                                   |
+                       layout_check::check  ->  findings
+```
+
+## Fixtures
+
+| Scenario | App state | Long label |
+|---|---|---|
+| empty | no source, no game | none: the copy of each empty state |
+| loaded | the invented map open | a map file named past every column |
+| error | a source that does not read | the same long file name |
+| lost session | loaded, a game paired, then the link lost | the same long file name |
+
+`fixtures(panel)` is an exhaustive `match` on [`Panel`](../../../crates/apps/studio/src/app/panel_state.rs):
+a panel added without fixtures does not compile. Each entry is the `Kind`
+`App::panel_state` answers in that scenario. The gate checks each against the
+real state, and that a state other than `Ready` has its line, so no panel is
+blank.
+
+## Sizes and checks
+
+| | Values |
+|---|---|
+| Compact | 1024 x 700 |
+| Normal | 1440 x 900 |
+| Scale | 1x, 2x (the font atlas follows) |
+| Workspaces | every `ToolKind` in its scope, Project and Package; together they show every panel |
+
+| Check | Fails when |
+|---|---|
+| overlap | two labelled widgets of a window partly cover each other, neither holding the other |
+| clipped | a widget is cut by its window's content edge where the window does not scroll that way, or by the screen |
+| unreachable | a widget lies wholly outside its window or the screen where nothing scrolls it into view, or a window with no scrollbar and no wheel has content past its edge (Dear ImGui draws none of it, so the window's overflow is the evidence) |
+| fix reachable | a panel's state offers a command and its button is not among the drawn widgets |
+
+The checks are `layout_check::check` over what `probe` recorded (Dear
+ImGui's test-engine hooks; each window's content rectangle and scroll
+range). The gate's `the_geometry_checks_find_what_a_broken_frame_draws`
+draws an overlap, a cut button and an overflowing window and requires all
+three, so a silent probe cannot pass.
+
+Two widgets overlap when they share more than the theme's item
+spacing (8 by 6), because a selectable's hit area grows by half of it on
+each side. `KNOWN` in the gate lists findings not yet fixed, each with its
+reason; a finding not listed fails, and a listed one that no longer occurs
+fails until it is removed.
+
+## Capture through the API
+
+`shell.capture {size?, scale?, frames?, out?}` draws the open state through
+the same `Headless` the gate uses, writes the PNG and answers the windows
+drawn and the findings ([agent-api.md](agent-api/agent-api.md)). It runs
+under `h2-editor --serve`; the window refuses it.
+
+## Not verified
+
+- Pixel goldens of the editor chrome (owned synthetic assets, changed
+  pixels and rects in a diff report) and the focus path in a diff.
+- The 1024 x 700 rule that the tree collapses to a drawer before the
+  centre drops below 480 px.
+- Content canvases (viewport, previews) are not compared: the gate checks
+  their frame, not their picture.

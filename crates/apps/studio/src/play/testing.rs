@@ -672,6 +672,13 @@ pub(crate) mod fake {
         play.edits.sent.is_some()
     }
 
+    /// The game stopped answering: the link is reconnecting, as the window
+    /// shows it before the game is back or given up on.
+    pub(crate) fn lose_link(play: &mut Play, app: &mut App) {
+        play.on_event(app, crate::play::link::Event::Lost("the game stopped answering".into()));
+        play.publish(app);
+    }
+
     pub(crate) fn pair_for_view(play: &mut Play, app: &mut App, game: &Game) {
         play.pair(app, agent_proto::Endpoint::Unix(game.path.clone()));
         until(play, app, "the loaded map and its journal", |p, a| {

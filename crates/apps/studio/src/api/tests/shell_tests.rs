@@ -339,6 +339,36 @@ fn shell_state_lists_each_panel_of_the_scope_with_its_state() {
     assert_eq!(panel(&got, "tag-bytes")["title"], "Data and bytes");
 }
 
+/// `shell.capture` draws the open state at a size and scale, writes the
+/// picture, names the panels and answers the geometry findings; the
+/// window refuses it. Skipped (NO_GPU) on a machine with no renderer.
+#[test]
+fn shell_capture_draws_the_state_and_answers_its_geometry() {
+    let t = Temp::new("shell-capture");
+    let mut app = app(&t);
+    let out = t.path("shell.png");
+    let params = json!({"size": [1024, 700], "scale": 2, "out": out.display().to_string()});
+    let mut api = Api::new();
+    let got = match api.call(&mut app, m::SHELL_CAPTURE, params.clone()) {
+        Ok(got) => got,
+        Err(e) if e.code == code::NO_GPU => return,
+        Err(e) => panic!("{e}"),
+    };
+    assert!(out.exists());
+    assert_eq!((got["size"].clone(), got["scale"].clone()), (json!([1024.0, 700.0]), json!(2.0)));
+    assert_eq!(got["scope"], "level");
+    let windows = got["windows"].as_array().unwrap();
+    assert!(windows.iter().any(|w| w["name"].as_str().is_some_and(|n| n.ends_with("###viewport"))), "{got}");
+    assert!(got["findings"].is_array());
+    // A size or scale off the table is refused, and the window refuses it.
+    let bad = api.call(&mut app, m::SHELL_CAPTURE, json!({"scale": 3})).unwrap_err();
+    assert_eq!(bad.code, code::INVALID_PARAMS);
+    let mut windowed = Api::new();
+    windowed.window = true;
+    let refused = windowed.call(&mut app, m::SHELL_CAPTURE, params).unwrap_err();
+    assert_eq!(refused.code, code::REFUSED);
+}
+
 /// `shell.front` reads the tab in front, `home` or a document, and brings
 /// another forward as a click on the strip does: Home first in the list,
 /// no tab closes, and the layout follows the tab.

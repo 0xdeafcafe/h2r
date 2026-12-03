@@ -404,6 +404,11 @@ fn search_hint(root: Root, total: usize) -> String {
     }
 }
 
+/// The space between the roots, and the room the last root leaves for the
+/// menu button.
+const TAB_SPACING: f32 = 2.0;
+const TAB_GAP: f32 = 6.0;
+
 /// The strip at the top of the panel: the three roots, close together,
 /// and a "..." menu at the right edge that holds the source, import and
 /// reload commands. The source's path is the menu button's tooltip.
@@ -413,14 +418,21 @@ fn tab_strip(ui: &Ui, app: &App, st: &mut BrowserUi, dialogs: bool, actions: &mu
     let menu_w = ui.calc_text_size("...")[0] + 2.0 * pad;
     let x0 = ui.cursor_pos()[0];
     let width = ui.content_region_avail()[0];
-    for (root, label) in [(Root::Tags, "Tags"), (Root::Packages, "Packages"), (Root::Live, "Live")] {
+    let roots = [(Root::Tags, "Tags"), (Root::Packages, "Packages"), (Root::Live, "Live")];
+    // A column too narrow for the roots and the menu button trims the
+    // roots' padding, so the last root never runs into the button. A
+    // selectable's hit area reaches `TAB_GAP` past its text.
+    let texts: f32 = roots.iter().map(|(_, l)| ui.calc_text_size(l)[0]).sum();
+    let fixed = texts + TAB_SPACING * (roots.len() - 1) as f32 + menu_w + TAB_GAP;
+    let tab_pad = ((width - fixed) / (2.0 * roots.len() as f32)).clamp(2.0, pad);
+    for (root, label) in roots {
         if root != Root::Tags {
-            ui.same_line_with_spacing(0.0, 2.0);
+            ui.same_line_with_spacing(0.0, TAB_SPACING);
         }
         if ui
             .selectable_config(format!("{label}##browser-root-{}", root_id(root)))
             .selected(st.root == root)
-            .size([ui.calc_text_size(label)[0] + 2.0 * pad, 0.0])
+            .size([ui.calc_text_size(label)[0] + 2.0 * tab_pad, 0.0])
             .build()
         {
             st.root = root;

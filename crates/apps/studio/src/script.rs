@@ -240,6 +240,7 @@ mod tests {
             windows: vec![Window {
                 name: "Inspector###inspector".into(),
                 rect: [1000.0, 30.0, 1400.0, 900.0],
+                ..Window::default()
             }],
         }
     }

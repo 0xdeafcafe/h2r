@@ -79,6 +79,7 @@ pub(crate) mod recordings;
 pub(crate) mod scripts;
 pub mod seams;
 mod shell;
+mod shell_capture;
 pub mod server;
 pub(crate) mod sound;
 mod strings;
@@ -519,6 +520,13 @@ pub const METHODS: &[MethodDef] = &[
         "{}",
         r#"{"scope":"string","panels":"[{panel,title,state,text?,why?,fraction?,cancel?,action?}]"}"#,
         "null",
+    ),
+    def(
+        m::SHELL_CAPTURE,
+        "Draw the shell as it is for the open state, at `size` points (default 1440 x 900) and `scale` (1, 1.5 or 2), over `frames` settling frames, write the picture (a PNG, by default under studio/shell in the cache directory; refused inside a Git checkout) and check its geometry: `findings` lists each widget that overlaps another, is cut by its window's or the screen's edge, or lies where nothing scrolls it into view. `windows` are the panels drawn. The same state the UI quality gate renders its fixtures in. REFUSED in the window (a second Dear ImGui context cannot run beside its own): use h2-editor --serve; NO_GPU with no renderer",
+        r#"{"size?":"[w, h]","scale?":"1|1.5|2","frames?":"integer","out?":"string (a path outside Git)"}"#,
+        r#"{"path":"string","size":"[w, h]","scale":"number","scope":"string","tool":"string","windows":"[{name,rect,docked,transient}]","widgets":"integer","findings":"[{kind,window,item,other,rect}]"}"#,
+        r#"{"size":[1024,700],"scale":2,"out":"$OUT/shell.png"}"#,
     ),
     def(
         m::SHELL_OPEN,
@@ -1123,6 +1131,7 @@ impl Api {
             "shell" if method == m::SHELL_MENU => {
                 crate::app::commands::menu_bar::request(app, self.window, &p)
             }
+            "shell" if method == m::SHELL_CAPTURE => shell_capture::call(app, self.window, &p),
             "shell" => shell::call(app, method, &p),
             "asset" | "assets" => assets::call(app, method, &p),
             "package" => packages::call(app, method, &p),
