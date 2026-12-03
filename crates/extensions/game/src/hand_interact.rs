@@ -572,7 +572,7 @@ pub fn drive(m: &mut runtime::ffi::MemoryGuard<'_>, adm: &Admitted, f: &Frame) {
             world: c.world,
         });
     let inventory: Vec<u32> = (0..guest_layout::unit::WEAPON_SLOTS as i8)
-        .filter_map(|slot| Unit::at(body.addr).weapon(&**m, slot).ok().flatten())
+        .filter_map(|slot| Unit::at(body.addr).weapon(&**m as &dyn guest_layout::memory::GuestMemory, slot).ok().flatten())
         .map(|d| d.0)
         .collect();
     let mut watch = with(|s| s.watch());
@@ -645,19 +645,22 @@ fn carry_weapon(m: &mut runtime::ffi::MemoryGuard<'_>, c: &Carry) {
         logging::error_once!(target: "hand_interact", "the carried weapon was not placed: {why}");
     }
     let v = c.release.unwrap_or([0.0; 3]);
-    let bytes: Vec<u8> = v.iter().flat_map(|c| c.to_bits().to_le_bytes()).collect();
+    let mut bytes = [0u8; 12];
+    for (i, c) in v.iter().enumerate() {
+        bytes[i * 4..i * 4 + 4].copy_from_slice(&c.to_bits().to_le_bytes());
+    }
     let Some(handle) = guest_layout::DatumHandle::from_raw(c.weapon) else {
         return;
     };
     let Ok(Some((_, body))) = guest_layout::view::objects::get(&**m, handle) else {
         return;
     };
-    let _ = m.write(body.addr.wrapping_add(BODY_VELOCITY), &bytes);
+    let _ = m.write(body.addr.wrapping_add(BODY_VELOCITY), bytes);
     for e in live_telemetry::havok_agents::object_entities(&**m, c.weapon).unwrap_or_default() {
         if let Ok(motion) = m.u32(e + RIGID_MOTION)
             && motion != 0
         {
-            let _ = m.write(motion + MOTION_VELOCITY, &bytes);
+            let _ = m.write(motion + MOTION_VELOCITY, bytes);
         }
     }
 }
