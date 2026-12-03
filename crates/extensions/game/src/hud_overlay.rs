@@ -671,6 +671,10 @@ impl Stage for OverlayPass {
             } else if let Some(plane) = plane {
                 let canvas = overlay.size.map(|v| v as f32);
                 native_render::ui_fit::place_hud(&mut overlay, plane.fit(canvas), plane.reticle_shift(canvas), &|centre| plane.marker_shift(canvas, centre));
+                // Dual wield: the left weapon's reticle at its own landing point.
+                if let Some(by) = plane.left_reticle_offset(canvas) {
+                    native_render::ui_fit::add_second_reticle(&mut overlay, by);
+                }
                 if layered {
                     native_render::ui_fit::only_for(&mut overlay, native_render::ui_fit::HudPass::Eye);
                 }

@@ -928,7 +928,13 @@ pub(crate) fn walk_eyes(
     if let Some(pose) = immersive {
         // Reticle, markers and scope are seen along the retail camera.
         let base = crate::immersive::sight_camera(&camera);
-        crate::immersive::set_hud(crate::immersive::hud_placements(pose, &base, &pair, &crate::immersive::aim_point(&base)));
+        crate::immersive::set_hud(crate::immersive::hud_placements_dual(
+            pose,
+            &base,
+            &pair,
+            &crate::immersive::aim_point(&base),
+            crate::immersive::aim_point_left().as_ref(),
+        ));
         // A zoomed view keeps each eye unzoomed outside the scope's ring;
         // the ring's zoomed image is a second walk composed below.
         scopes = crate::immersive::scopes(&camera, &base, &pair);

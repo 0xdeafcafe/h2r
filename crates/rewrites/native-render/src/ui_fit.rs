@@ -178,6 +178,47 @@ pub fn place_hud(overlay: &mut Overlay, fit: Fit, shift: [f32; 2], marker: &dyn 
     }
 }
 
+/// Draws the HUD slot's reticle again, `by` canvas pixels from where
+/// [`place_hud`] stood it: the second weapon's reticle when dual wielding
+/// (docs/extensions/game/vr-head-look.md, "Dual wield"). Call after
+/// `place_hud`; the copies are reticle items too, so a layered eye pass
+/// keeps them. `by` is the left shot's reticle shift minus the right's.
+pub fn add_second_reticle(overlay: &mut Overlay, by: [f32; 2]) {
+    let size = overlay.size.map(|v| v as f32);
+    let originals: Vec<usize> = overlay
+        .items
+        .iter()
+        .enumerate()
+        .filter(|(_, i)| i.reticle && i.slot == frame_scene::ViewSlot::Hud)
+        .map(|(n, _)| n)
+        .collect();
+    for n in originals {
+        let mut item = overlay.items[n].clone();
+        let (v, g) = (item.vertices.clone(), item.glyphs.clone());
+        let vertices: Vec<_> = overlay.vertices.get(v.start as usize..v.end as usize).unwrap_or(&[]).to_vec();
+        let glyphs: Vec<_> = overlay.glyphs.get(g.start as usize..g.end as usize).unwrap_or(&[]).to_vec();
+        let start = overlay.vertices.len() as u32;
+        overlay.vertices.extend(vertices.into_iter().map(|mut v| {
+            v.position = [v.position[0] + by[0], v.position[1] + by[1]];
+            v
+        }));
+        item.vertices = start..overlay.vertices.len() as u32;
+        let start = overlay.glyphs.len() as u32;
+        overlay.glyphs.extend(glyphs.into_iter().map(|mut g| {
+            g.rect = [g.rect[0] + by[0], g.rect[1] + by[1], g.rect[2] + by[0], g.rect[3] + by[1]];
+            g
+        }));
+        item.glyphs = start..overlay.glyphs.len() as u32;
+        let c = item.clip;
+        let edge = |v: f32, axis: usize| v.clamp(0.0, size[axis]).round() as u32;
+        let (x0, y0) = (edge(c.x as f32 + by[0], 0), edge(c.y as f32 + by[1], 1));
+        let x1 = edge((c.x + c.width) as f32 + by[0], 0);
+        let y1 = edge((c.y + c.height) as f32 + by[1], 1);
+        item.clip = ClipRect { x: x0, y: y0, width: x1.saturating_sub(x0), height: y1.saturating_sub(y0) };
+        overlay.items.push(item);
+    }
+}
+
 /// Which pass of a layered immersive frame a HUD overlay is drawn for
 /// (docs/extensions/game/vr-head-look.md, "HUD in the headset").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -276,6 +317,38 @@ mod hud_place_tests {
         only_for(&mut layer, HudPass::Layer);
         assert_eq!(live(&eye), [false, true, true, true], "reticle, marker and the fade");
         assert_eq!(live(&layer), [true, false, false, false], "the panel");
+    }
+
+    /// Dual wield draws the reticle a second time, offset, and an eye pass
+    /// keeps both.
+    #[test]
+    fn a_second_reticle_is_a_shifted_copy_of_the_first() {
+        let all = ClipRect::full([640, 480]);
+        let mut o = Overlay::new([640, 480]);
+        o.push_fill(all, [10.0, 10.0, 100.0, 30.0], [1.0; 4], OverlayBlend::ALPHA).unwrap();
+        o.push_fill(all, [300.0, 220.0, 340.0, 260.0], [1.0; 4], OverlayBlend::ALPHA).unwrap();
+        o.set_slot(ViewSlot::Hud);
+        o.items[1].reticle = true;
+        let before = o.items.len();
+        add_second_reticle(&mut o, [-30.0, 5.0]);
+        assert_eq!(o.items.len(), before + 1, "one copy of the one reticle");
+        let (first, second) = (o.vertices_of(&o.items[1]).to_vec(), o.vertices_of(&o.items[2]).to_vec());
+        assert_eq!(first.len(), second.len());
+        for (a, b) in first.iter().zip(&second) {
+            assert_eq!(b.position, [a.position[0] - 30.0, a.position[1] + 5.0]);
+        }
+        assert!(o.items[2].reticle && o.items[2].slot == ViewSlot::Hud);
+        assert!(o.items[2].clip.width > 0 && o.items[2].clip.x == 0, "the clip moves with it, kept inside the canvas");
+        only_for(&mut o, HudPass::Eye);
+        assert!(o.items[2].clip.width != 0, "the eye pass keeps the second reticle");
+        let none = {
+            let mut p = Overlay::new([640, 480]);
+            p.push_fill(all, [1.0, 1.0, 2.0, 2.0], [1.0; 4], OverlayBlend::ALPHA).unwrap();
+            p.set_slot(ViewSlot::Hud);
+            add_second_reticle(&mut p, [1.0, 1.0]);
+            p.items.len()
+        };
+        assert_eq!(none, 1, "no reticle, no copy");
     }
 
     /// A fill over the whole canvas in the HUD slot has alpha 0 on the

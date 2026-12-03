@@ -113,6 +113,8 @@ struct State {
     extent: (u32, u32),
     /// Where the shot will land ([`set_aim_point`]).
     aim: Option<AimPoint>,
+    /// Where the left weapon's shot will land when dual wielding ([`set_aim_point_left`]).
+    aim_left: Option<AimPoint>,
     /// The eye being walked and both eyes' HUD placements.
     eye: Option<usize>,
     hud: [Option<HudPlacement>; 2],
@@ -161,7 +163,7 @@ pub fn has_aim_point() -> bool {
 }
 
 static STATE: Mutex<State> =
-    Mutex::new(State { sample: None, drawn_cinematic: false, chase: false, menu: false, cinematic: false, zoomed: false, extent: DEFAULT_EXTENT, aim: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE, rig: None, retail_position: None, drawn_rig: None, walk_camera: None });
+    Mutex::new(State { sample: None, drawn_cinematic: false, chase: false, menu: false, cinematic: false, zoomed: false, extent: DEFAULT_EXTENT, aim: None, aim_left: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE, rig: None, retail_position: None, drawn_rig: None, walk_camera: None });
 
 /// Which parts of an immersive frame are drawn on layers of their own
 /// instead of into the eyes (docs/extensions/game/vr-head-look.md, "HUD in
@@ -622,6 +624,19 @@ pub fn set_aim_point(point: Option<AimPoint>) {
     });
 }
 
+/// Sets where the left weapon's shot lands when dual wielding (`None`:
+/// one weapon, one reticle).
+pub fn set_aim_point_left(point: Option<AimPoint>) {
+    lock().aim_left = point.filter(|p| {
+        p.distance > 0.0 && p.origin.iter().chain(p.dir.iter()).all(|v| v.is_finite()) && norm(p.dir).is_some()
+    });
+}
+
+/// The left weapon's aim point, while the sim gives one.
+pub fn aim_point_left() -> Option<AimPoint> {
+    lock().aim_left
+}
+
 /// The reticle's aim point now: the sim's, or the stub along `base`'s ray.
 pub fn aim_point(base: &RenderCamera) -> AimPoint {
     lock().aim.unwrap_or_else(|| AimPoint::along(base, AIM_STUB))
@@ -700,6 +715,8 @@ pub struct HudPlacement {
     /// `[left, right, bottom, top]` in the eye's clip space.
     pub plane: [f32; 4],
     pub reticle: Option<[f32; 2]>,
+    /// The left weapon's reticle when dual wielding.
+    pub reticle_left: Option<[f32; 2]>,
     /// What the tracked markers are placed from ([`Self::marker_shift`]).
     pub markers: Option<MarkerView>,
 }
@@ -721,6 +738,13 @@ impl HudPlacement {
         let [xl, xr, yb, yt] = self.plane;
         let c = [(xl + xr) * 0.5, (yb + yt) * 0.5];
         [(r[0] - c[0]) * canvas[0] * 0.5, -(r[1] - c[1]) * canvas[1] * 0.5]
+    }
+
+    /// The canvas pixels the second reticle stands from the first, when
+    /// dual wielding (`None` for one weapon or a point not in front of the eye).
+    pub fn left_reticle_offset(&self, canvas: [f32; 2]) -> Option<[f32; 2]> {
+        let (r, l) = (self.reticle?, self.reticle_left?);
+        Some([(l[0] - r[0]) * canvas[0] * 0.5, -(l[1] - r[1]) * canvas[1] * 0.5])
     }
 
     /// The canvas pixels a tracked marker moves, from where the plane
@@ -755,10 +779,22 @@ pub fn hud_placements(
     cameras: &[RenderCamera; 2],
     aim: &AimPoint,
 ) -> [Option<HudPlacement>; 2] {
+    hud_placements_dual(pose, base, cameras, aim, None)
+}
+
+/// [`hud_placements`] with the left weapon's aim point when dual wielding.
+pub fn hud_placements_dual(
+    pose: &ImmersivePose,
+    base: &RenderCamera,
+    cameras: &[RenderCamera; 2],
+    aim: &AimPoint,
+    left: Option<&AimPoint>,
+) -> [Option<HudPlacement>; 2] {
     std::array::from_fn(|i| {
         hud_plane(&pose.head, &pose.eyes[i]).map(|plane| HudPlacement {
             plane,
             reticle: reticle_ndc(&cameras[i], aim),
+            reticle_left: left.and_then(|l| reticle_ndc(&cameras[i], l)),
             markers: Some(MarkerView { base: *base, eye: cameras[i] }),
         })
     })
@@ -1134,7 +1170,7 @@ mod tests {
 
     #[test]
     fn the_fit_puts_the_canvas_on_the_plane() {
-        let p = HudPlacement { plane: [-0.2, 0.6, -0.3, 0.5], reticle: None, markers: None };
+        let p = HudPlacement { plane: [-0.2, 0.6, -0.3, 0.5], reticle: None, reticle_left: None, markers: None };
         let fit = p.fit([640.0, 480.0]);
         let to_clip = |x: f32, y: f32| [(x * fit[0] + fit[2]) / 320.0 - 1.0, 1.0 - (y * fit[1] + fit[3]) / 240.0];
         let tl = to_clip(0.0, 0.0);
@@ -1219,8 +1255,24 @@ mod tests {
     }
 
     #[test]
+    fn a_left_weapon_gets_its_own_reticle_and_one_weapon_none() {
+        let p = HudPlacement { plane: [-0.2, 0.2, -0.1, 0.1], reticle: Some([0.1, -0.05]), reticle_left: Some([0.0, -0.05]), markers: None };
+        // Left of the first by 0.1 clip: 32 canvas px; same height.
+        let by = p.left_reticle_offset([640.0, 480.0]).unwrap();
+        assert!((by[0] + 32.0).abs() < 1e-4 && by[1].abs() < 1e-4, "{by:?}");
+        assert_eq!(HudPlacement { reticle_left: None, ..p }.left_reticle_offset([640.0, 480.0]), None);
+        set_aim_point_left(None);
+        assert!(aim_point_left().is_none());
+        let shot = AimPoint { origin: [0.0; 3], dir: [0.0, 1.0, 0.0], distance: 10.0 };
+        set_aim_point_left(Some(shot));
+        assert_eq!(aim_point_left(), Some(shot));
+        set_aim_point_left(Some(AimPoint { distance: f32::NAN, ..shot }));
+        assert!(aim_point_left().is_none(), "a point that is not a distance is none");
+    }
+
+    #[test]
     fn the_reticle_shift_lands_the_art_on_the_world_point() {
-        let p = HudPlacement { plane: [-0.2, 0.2, -0.1, 0.1], reticle: Some([0.1, -0.05]), markers: None };
+        let p = HudPlacement { plane: [-0.2, 0.2, -0.1, 0.1], reticle: Some([0.1, -0.05]), reticle_left: None, markers: None };
         // Right 0.1 clip is 32 canvas px; down 0.05 clip is 12 canvas px.
         let s = p.reticle_shift([640.0, 480.0]);
         assert!((s[0] - 32.0).abs() < 1e-4 && (s[1] - 12.0).abs() < 1e-4, "{s:?}");
@@ -1432,7 +1484,7 @@ mod tests {
     fn a_floating_draw_has_no_hud_placement() {
         set_sample(None);
         assert_eq!(hud_placement(), None);
-        let p = HudPlacement { plane: [-0.2, 0.2, -0.1, 0.1], reticle: None, markers: None };
+        let p = HudPlacement { plane: [-0.2, 0.2, -0.1, 0.1], reticle: None, reticle_left: None, markers: None };
         set_hud([Some(p), None]);
         set_eye(Some(0));
         assert_eq!(hud_placement(), Some(p));

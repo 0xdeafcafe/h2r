@@ -5,7 +5,7 @@ use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::tags::GroupTag;
 use guest_layout::view::{Tags, objects};
 
-pub(super) fn position(
+pub(crate) fn position(
     mem: &dyn GuestMemory,
     target: objects::Body,
 ) -> Result<Option<[f32; 3]>, MemFault> {

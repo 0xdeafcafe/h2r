@@ -18,6 +18,14 @@ pub const FIRST_PERSON_ITEM_LAYERS: [u8; 5] = [1, 8, 20, 7, SORTED_LAYER];
 /// the look-down body's record does not. Only the former move to the hand.
 const MOVED_WITH_GUN: u32 = 1 << 11;
 
+/// Whether the first-person record with render flags `flags` is drawn: the
+/// look-down body (a record without bit 11) is not while hand aim holds the
+/// rig (`native_render::immersive::rig_active`), as the gun's hand at real
+/// arm's length would sit inside the Chief's chest. Flat play draws it.
+pub(crate) fn record_drawn(flags: u32, rig_active: bool) -> bool {
+    !rig_active || flags & MOVED_WITH_GUN != 0
+}
+
 /// The transparents' layer, drawn at its template's level 0 (`0x00040fbe`).
 const SORTED_LAYER: u8 = 15;
 
@@ -124,6 +132,7 @@ fn extract(
     // them, so layers 1 and 3 keep their rows bit-equal. The look-down body
     // (a record without bit 11) stays on the unit.
     let gun = native_render::hand_pose::current(&camera);
+    let hand_aim_live = native_render::immersive::rig_active();
     let mut last = None;
     // `vr.rig {bones: true}` asked for these instances (`native_render::rig_probe`).
     let probing = native_render::rig_probe::armed();
@@ -156,6 +165,9 @@ fn extract(
             }));
         };
         let flags = mem.read_u32(address).ok_or(Refusal::Layout)?;
+        if !record_drawn(flags, hand_aim_live) {
+            continue;
+        }
         let at_hand = gun.filter(|_| flags & MOVED_WITH_GUN != 0);
         let (instance, lighting) = match last {
             Some((previous, id, lighting)) if previous == (model, handle) => (id, lighting),
@@ -276,4 +288,17 @@ fn extract(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_look_down_body_is_not_drawn_while_hand_aim_holds_the_rig() {
+        assert!(record_drawn(0, false), "flat play keeps the body");
+        assert!(record_drawn(MOVED_WITH_GUN, false));
+        assert!(!record_drawn(0x0f, true), "no bit 11 is the body: hidden with hand aim");
+        assert!(record_drawn(MOVED_WITH_GUN | 0x0f, true), "the arms and weapon stay");
+    }
 }

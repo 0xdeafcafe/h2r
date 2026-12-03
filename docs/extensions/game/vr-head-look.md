@@ -293,6 +293,20 @@ blend is our reading of `0x1a4c00`, not the shot itself: the shot's own
 target point (`0x1a6a80`) and bend clamp are not ported, so a prediction that
 misses the fired shot is a bug in `blend_toward`'s inputs, not a second aim.
 
+#### Dual wield
+
+With a left weapon (`Unit::LEFT_WEAPON_INDEX` names a weapon in the unit's
+slots) the reticle is drawn twice. `aim_hit::left_shot` is the right shot's
+aim (one aiming vector, one assist bend) from the left weapon object's own
+position (`origin::position`), cast as the right is (`aim_hit::left_point`,
+`immersive::set_aim_point_left`, written beside the right point by hand aim
+and by the head-look row). `hud_placements_dual` projects it per eye
+(`HudPlacement::reticle_left`); the overlay copies the reticle items by the
+difference of the two shifts (`ui_fit::add_second_reticle`, after
+`place_hud`), and the layered eye pass keeps both. One weapon has no left
+point and one reticle, as before. The two points differ by the weapons'
+spacing, so they part at close range and meet at distance.
+
 Markers. A navpoint's arrow and outline and a waypoint marker are guest
 quads (`OverlayKind::Navpoint`, `Waypoint`); `HudTagQuad::tracked` marks
 them and `hud_native::draw` sets `OverlayItem::marker` on their items. The
@@ -692,12 +706,19 @@ by `X = W * T(-G) * C^-1`, before any layer item copies the rows, so layers
 The grip lands on the hand, so the gun is at the arm's length the controller
 is held at, not at the flat-screen viewmodel's offset.
 
+The hand is per draw, not per tick. The tick's published hand says hand aim
+holds one; each extract asks the provider the game registers
+(`hand_pose::set_provider`, `hand_aim_glue::draw_hand`) for the newest hand
+sample carried to now by its velocities (`input::hands::at`) through the rig
+heading, so the gun moves with every frame as the eyes do. With no answer the
+tick's hand is used.
+
 | Case | Behaviour |
 |---|---|
-| Look-down body | a record without bit 11 stays on the unit |
+| Look-down body | a record without bit 11 stays on the unit in flat play; while hand aim holds the rig (`immersive::rig_active`) it is not drawn (`viewmodels::record_drawn`), as the hand at arm's length sits inside the Chief's chest |
 | Muzzle flash | its births follow: `particle_set::first_person_camera` sees the pose through the inverse of the newest `X` |
 | Tracers | not at the hand: the projectile starts at the unit's muzzle, up to about 0.3 m from the hand for the first metres |
-| Dual wield | the left gun stays rigid in the right hand's frame |
+| Dual wield | the left gun stays rigid in the right hand's frame; its reticle is [its own](#dual-wield) |
 | No hand posted | `X` is absent and the retail pose draws |
 
 ### World scale

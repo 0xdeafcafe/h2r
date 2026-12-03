@@ -41,15 +41,22 @@ pub struct GunHand {
     pub up: [f32; 3],
 }
 
+/// Builds the hand's frame for the draw being extracted (see
+/// [`set_provider`]).
+pub type Provider = fn() -> Option<GunHand>;
+
 struct State {
     hand: Option<GunHand>,
+    /// The hand the newest extract placed the gun at (the provider's, else `hand`).
+    applied: Option<GunHand>,
+    provider: Option<Provider>,
     /// The transform the newest first-person extract applied.
     last: Option<NodeMatrix>,
     /// The retail camera that transform was made for (`vr.rig`).
     camera: Option<Camera>,
 }
 
-static STATE: Mutex<State> = Mutex::new(State { hand: None, last: None, camera: None });
+static STATE: Mutex<State> = Mutex::new(State { hand: None, applied: None, provider: None, last: None, camera: None });
 
 /// What the newest first-person extract applied: the retail camera the rows
 /// were composed in, the transform `X`, and where `X` carries the retail
@@ -67,7 +74,7 @@ pub struct LastGun {
 /// no hand or before an extract.
 pub fn last_gun() -> Option<LastGun> {
     let s = lock();
-    let (camera, hand, x) = (s.camera?, s.hand?, s.last?);
+    let (camera, hand, x) = (s.camera?, s.applied.or(s.hand)?, s.last?);
     let retail_grip_world = camera_frame(&camera)?.point(GRIP_IN_CAMERA);
     Some(LastGun { camera, hand, x, retail_grip_world, placed_grip_world: x.point(retail_grip_world) })
 }
@@ -81,9 +88,19 @@ pub fn set_gun_hand(hand: Option<GunHand>) {
     let mut s = lock();
     s.hand = hand.filter(|h| h.offset.iter().chain(&h.forward).chain(&h.up).all(|v| v.is_finite()));
     if s.hand.is_none() {
+        s.applied = None;
         s.last = None;
         s.camera = None;
     }
+}
+
+/// Registers the draw-time source of the hand's frame: the game side builds
+/// it from the newest hand sample extrapolated to now and the rig heading
+/// (`input::hands::at`), as native-render does not see `input`. While hand
+/// aim holds a published hand, each extract asks it, so the gun moves with
+/// every frame instead of once a tick; a `None` answer keeps the tick's.
+pub fn set_provider(provider: Option<Provider>) {
+    lock().provider = provider;
 }
 
 /// The hand the gun is drawn at, if hand aim holds one.
@@ -136,8 +153,20 @@ pub fn gun_transform(camera: &Camera, hand: &GunHand) -> Option<NodeMatrix> {
 /// [`gun_transform`] for the published hand, remembered as the transform
 /// the newest extract used ([`gun_inverse`]). `None` with no hand.
 pub fn current(camera: &Camera) -> Option<NodeMatrix> {
+    let (published, provider) = {
+        let s = lock();
+        (s.hand, s.provider)
+    };
+    // The provider runs outside the lock: it reads other state.
+    let hand = published.map(|h| {
+        provider
+            .and_then(|p| p())
+            .filter(|h| h.offset.iter().chain(&h.forward).chain(&h.up).all(|v| v.is_finite()))
+            .unwrap_or(h)
+    });
     let mut s = lock();
-    let x = s.hand.and_then(|h| gun_transform(camera, &h));
+    s.applied = hand;
+    let x = hand.and_then(|h| gun_transform(camera, &h));
     s.last = x;
     s.camera = x.map(|_| *camera);
     x
@@ -268,5 +297,24 @@ mod tests {
         set_gun_hand(Some(GunHand { offset: [f32::NAN, 0.0, 0.0], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] }));
         assert!(gun_hand().is_none(), "a pose that is not a number is no hand");
         set_gun_hand(None);
+    }
+
+    #[test]
+    fn the_draw_time_provider_moves_the_gun_between_ticks() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let cam = camera([0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+        let tick = GunHand { offset: [0.0, 0.1, -0.1], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] };
+        set_gun_hand(Some(tick));
+        let at_tick = current(&cam).unwrap();
+        set_provider(Some(|| Some(GunHand { offset: [0.0, 0.3, -0.1], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] })));
+        let at_draw = current(&cam).unwrap();
+        assert!(near(at_draw.point(grip(&cam)), [0.0, 0.3, 0.9]), "{:?}", at_draw.point(grip(&cam)));
+        assert!(!near(at_draw.point([0.0; 3]), at_tick.point([0.0; 3])), "the draw's hand, not the tick's");
+        assert_eq!(last_gun().unwrap().hand.offset, [0.0, 0.3, -0.1]);
+        set_provider(Some(|| None));
+        assert!(near(current(&cam).unwrap().point([0.0; 3]), at_tick.point([0.0; 3])), "no answer keeps the tick's hand");
+        set_gun_hand(None);
+        assert!(current(&cam).is_none(), "the provider never makes a hand hand aim does not hold");
+        set_provider(None);
     }
 }

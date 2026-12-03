@@ -187,6 +187,29 @@ pub fn shot(mem: &dyn GuestMemory, user: u32) -> Result<Option<Shot>, MemFault> 
     Ok(Some(Shot { origin, dir, assisted: false }))
 }
 
+/// The left weapon's shot when dual wielding: the right shot's aim (the
+/// unit's one aiming vector and its assist bend) from the left weapon
+/// object's own position, as the weapon fires from where it is held, so its
+/// landing point is its own. `None` with one weapon, no unit, or a left
+/// weapon that does not read.
+pub fn left_shot(mem: &dyn GuestMemory, user: u32) -> Result<Option<Shot>, MemFault> {
+    let Some(right) = shot(mem, user)? else { return Ok(None) };
+    let base = mem.u32(crate::touch_glue::PLAYER_CONTROL)?;
+    let pc = base.wrapping_add(crate::touch_glue::PC_HEADER + crate::touch_glue::PC_STRIDE * user);
+    let unit_handle = DatumHandle(mem.u32(pc + crate::touch_glue::PC_UNIT)?);
+    let Some((_, body)) = objects::get(mem, unit_handle)? else { return Ok(None) };
+    let slot = mem.u8(body.addr + Unit::LEFT_WEAPON_INDEX.offset)? as i8;
+    let Some(weapon) = Unit::at(body.addr).weapon(mem, slot).ok().flatten() else { return Ok(None) };
+    let Some((_, held)) = objects::get(mem, DatumHandle(weapon.0))? else { return Ok(None) };
+    let Some(origin) = crate::h1_hud_text::weapon::origin::position(mem, held)? else { return Ok(None) };
+    Ok(Some(left_of(right, origin)))
+}
+
+/// The left weapon's shot from the right's aim and the left weapon's `origin`.
+pub fn left_of(right: Shot, origin: [f32; 3]) -> Shot {
+    Shot { origin, ..right }
+}
+
 /// The unit body's zoom level byte: `0xff` when the weapon is not zoomed,
 /// 0 for the first zoom (`0xc6e51` writes the level the control asks for;
 /// docs/game/notes/2026-11-26-bots-detail.md).
@@ -227,6 +250,19 @@ pub fn point(mem: &mut runtime::ffi::MemoryGuard<'_>, user: u32) -> Option<nativ
         return None;
     }
     let shot = shot(&**mem, user).ok().flatten()?;
+    let ray = ray_from(&**mem, user, shot.origin, shot.dir).ok().flatten()?;
+    let distance = cast(mem, &ray)?;
+    Some(native_render::immersive::AimPoint { origin: shot.origin, dir: unit(shot.dir)?, distance })
+}
+
+/// Where the left weapon's shot lands ([`left_shot`] cast as [`point`]
+/// casts); `None` with one weapon.
+#[cfg(feature = "gpu")]
+pub fn left_point(mem: &mut runtime::ffi::MemoryGuard<'_>, user: u32) -> Option<native_render::immersive::AimPoint> {
+    if mem.has_trap() {
+        return None;
+    }
+    let shot = left_shot(&**mem, user).ok().flatten()?;
     let ray = ray_from(&**mem, user, shot.origin, shot.dir).ok().flatten()?;
     let distance = cast(mem, &ray)?;
     Some(native_render::immersive::AimPoint { origin: shot.origin, dir: unit(shot.dir)?, distance })
@@ -310,6 +346,15 @@ mod tests {
         // The bend moves the aim toward the target and never past it.
         let bent = blend_toward(dir, to, 0.3);
         assert!(bent[1] > 0.0 && bent[1] < blend_toward(dir, to, 0.6)[1]);
+    }
+
+    #[test]
+    fn the_left_shot_aims_as_the_right_from_the_left_weapon() {
+        let right = Shot { origin: [1.0, 2.0, 3.0], dir: [0.0, 1.0, 0.0], assisted: true };
+        let left = left_of(right, [1.0, 2.2, 2.8]);
+        assert_eq!((left.dir, left.assisted), (right.dir, true));
+        assert_eq!(left.origin, [1.0, 2.2, 2.8]);
+        assert_ne!(left, right, "its own origin, so its own landing point");
     }
 
     #[test]

@@ -139,6 +139,8 @@ fn release(st: &mut State, live: &AtomicBool) {
     #[cfg(feature = "gpu")]
     native_render::immersive::set_rig(None);
     #[cfg(feature = "gpu")]
+    native_render::immersive::set_aim_point_left(None);
+    #[cfg(feature = "gpu")]
     native_render::hand_pose::set_gun_hand(None);
     input::hand_aim::set_pad(None, Instant::now());
 }
@@ -155,6 +157,8 @@ impl Feature for HandAimGlue {
     fn build(&self, b: &mut Builder) -> Result<(), hooks::BuildError> {
         let st = Arc::new(Mutex::new(State::default()));
         let live = Arc::new(AtomicBool::new(false));
+        #[cfg(feature = "gpu")]
+        native_render::hand_pose::set_provider(Some(draw_hand));
         let (tick_st, tick_live) = (Arc::clone(&st), Arc::clone(&live));
         b.tick()
             .after("aim from the right hand", move |c| {
@@ -183,6 +187,24 @@ impl Feature for HandAimGlue {
         }));
         Ok(())
     }
+}
+
+/// The right hand's gun frame for a draw at `now`: the newest hand sample
+/// carried to `now` by its velocities (`input::hands::at`) through the rig
+/// heading `rig`. `None` when the right hand is not usable.
+pub fn gun_hand_at(rig: f32, hands: Option<[input::hands::Hand; 2]>) -> Option<([f32; 3], [f32; 3], [f32; 3])> {
+    let hand = right_hand_usable(hands)?;
+    Some(input::hand_aim::gun_frame(rig, hand.grip.p, hand.aim.q))
+}
+
+/// What the first person's extract asks per draw
+/// (`native_render::hand_pose::set_provider`): the gun moves with every
+/// frame, not once a tick.
+#[cfg(feature = "gpu")]
+fn draw_hand() -> Option<native_render::hand_pose::GunHand> {
+    let rig = native_render::immersive::rig()?;
+    let (offset, forward, up) = gun_hand_at(rig, input::hands::at(Instant::now()))?;
+    Some(native_render::hand_pose::GunHand { offset, forward, up })
 }
 
 #[cfg(feature = "gpu")]
@@ -281,6 +303,7 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
             // The shot's landing point from the facing just written (the
             // head-look row earlier this tick cast the previous one).
             immersive::set_aim_point(crate::aim_hit::point(&mut m, 0));
+            immersive::set_aim_point_left(crate::aim_hit::left_point(&mut m, 0));
             note(Last { shot: crate::aim_hit::shot(&*m, 0).ok().flatten(), ..record });
             let (offset, forward, up) = input::hand_aim::gun_frame(out.rig, hand.grip.p, hand.aim.q);
             native_render::hand_pose::set_gun_hand(Some(native_render::hand_pose::GunHand { offset, forward, up }));
@@ -409,6 +432,21 @@ mod tests {
         assert!(right_hand_usable(Some([hand(3), hand(OK_POSITION)])).is_none());
         assert!(right_hand_usable(Some([hand(3), hand(OK_ORIENTATION)])).is_none());
         assert!(right_hand_usable(Some([hand(0), hand(3)])).is_some(), "the left hand is not asked");
+    }
+
+    #[test]
+    fn the_draw_hand_is_the_newest_sample_carried_forward() {
+        let pose = Pose { q: [0.0, 0.0, 0.0, 1.0], p: [0.0, 0.0, -0.4] };
+        let moving = Hand { grip: pose, aim: pose, v: [0.0, 0.0, -1.0], ok: 3, ..Hand::default() };
+        let at_sample = gun_hand_at(0.0, Some([moving, moving])).unwrap();
+        let later = moving.extrapolated(0.02);
+        let at_draw = gun_hand_at(0.0, Some([later, later])).unwrap();
+        assert!(at_draw.0 != at_sample.0, "a later draw places the gun further along the hand's motion");
+        // The rig heading turns the offset: the same hand 90 degrees left.
+        let turned = gun_hand_at(std::f32::consts::FRAC_PI_2, Some([moving, moving])).unwrap();
+        assert!(turned.0 != at_sample.0);
+        assert!(gun_hand_at(0.0, Some([moving, hand(OK_POSITION)])).is_none(), "an unusable right hand gives none");
+        assert!(gun_hand_at(0.0, None).is_none());
     }
 
     #[test]

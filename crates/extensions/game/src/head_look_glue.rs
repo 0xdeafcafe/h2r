@@ -185,6 +185,7 @@ fn reticle_point(c: &hooks::TickCtx) {
     }
     let point = crate::aim_hit::point(&mut c.memory(), 0);
     native_render::immersive::set_aim_point(point);
+    native_render::immersive::set_aim_point_left(crate::aim_hit::left_point(&mut c.memory(), 0));
 }
 
 #[cfg(not(feature = "gpu"))]
