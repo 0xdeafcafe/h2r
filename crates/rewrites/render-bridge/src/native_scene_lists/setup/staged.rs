@@ -1,40 +1,53 @@
 //! Shared writes during a recursive setup. Later children read the
 //! palette cursor, caches and records the earlier entries would publish.
 
-use std::collections::BTreeMap;
-
 use super::*;
 
 pub(super) struct Staged<'a> {
     base: &'a dyn GuestMemory,
-    edits: BTreeMap<u32, Vec<u8>>,
     /// The 4 KiB pages any edit touched, unordered: a setup writes a few
     /// (the records, the palette, a cursor) and reads many more (object
-    /// bodies, node matrices, tags), and a read in none of them skips the
-    /// edits' range walk.
-    pages: Vec<u32>,
-    /// Reads that walked the edits.
+    /// bodies, node matrices, tags). A read in none of them takes the
+    /// base's bytes alone; one in a written page overlays the bytes its
+    /// mask marks written, the latest write of each.
+    pages: Vec<Page>,
+    /// Reads that overlaid a written page.
     #[cfg(test)]
     walks: std::cell::Cell<u32>,
 }
 
 const PAGE_SHIFT: u32 = 12;
+const PAGE: usize = 1 << PAGE_SHIFT;
+
+/// A written page: its bytes, and which of them a write set.
+struct Page {
+    number: u32,
+    bytes: Box<[u8; PAGE]>,
+    written: Box<[u64; PAGE / 64]>,
+}
+
+impl Page {
+    fn new(number: u32) -> Self {
+        Self { number, bytes: Box::new([0; PAGE]), written: Box::new([0; PAGE / 64]) }
+    }
+
+    fn is_written(&self, at: usize) -> bool {
+        self.written[at / 64] >> (at % 64) & 1 != 0
+    }
+}
 
 impl<'a> Staged<'a> {
     pub(super) fn new(base: &'a dyn GuestMemory) -> Self {
         Self {
             base,
-            edits: BTreeMap::new(),
             pages: Vec::new(),
             #[cfg(test)]
             walks: Default::default(),
         }
     }
 
-    /// Some edit may cover a byte of `[addr, end)`.
-    fn edited(&self, addr: u32, end: u64) -> bool {
-        let (first, last) = (addr >> PAGE_SHIFT, ((end - 1) >> PAGE_SHIFT) as u32);
-        self.pages.iter().any(|&p| p >= first && p <= last)
+    fn page(&self, number: u32) -> Option<&Page> {
+        self.pages.iter().find(|p| p.number == number)
     }
 
     pub(super) fn apply(&mut self, output: Output) -> Result<()> {
@@ -44,18 +57,28 @@ impl<'a> Staged<'a> {
         Ok(())
     }
 
-    pub(super) fn finish(self) -> Output {
+    /// Every written byte, as runs in address order: adjacent written
+    /// bytes join a run, across pages too.
+    pub(super) fn finish(mut self) -> Output {
+        self.pages.sort_unstable_by_key(|p| p.number);
         let mut out = Output::default();
         let mut run = None::<(u32, Vec<u8>)>;
-        for (addr, bytes) in self.edits {
-            if let Some((start, span)) = &mut run
-                && u64::from(*start) + span.len() as u64 == u64::from(addr)
-            {
-                span.extend(bytes);
-                continue;
-            }
-            if let Some((start, span)) = run.replace((addr, bytes)) {
-                out.array(start, span);
+        for page in &self.pages {
+            let base = page.number << PAGE_SHIFT;
+            for at in 0..PAGE {
+                if !page.is_written(at) {
+                    continue;
+                }
+                let addr = base + at as u32;
+                if let Some((start, span)) = &mut run
+                    && u64::from(*start) + span.len() as u64 == u64::from(addr)
+                {
+                    span.push(page.bytes[at]);
+                    continue;
+                }
+                if let Some((start, span)) = run.replace((addr, vec![page.bytes[at]])) {
+                    out.array(start, span);
+                }
             }
         }
         if let Some((addr, bytes)) = run {
@@ -68,25 +91,23 @@ impl<'a> Staged<'a> {
 impl GuestMemory for Staged<'_> {
     fn read(&self, addr: u32, buf: &mut [u8]) -> std::result::Result<(), MemFault> {
         self.base.read(addr, buf)?;
-        let end = u64::from(addr) + buf.len() as u64;
-        if buf.is_empty() || !self.edited(addr, end) {
+        if buf.is_empty() || self.pages.is_empty() {
             return Ok(());
         }
-        #[cfg(test)]
-        self.walks.set(self.walks.get() + 1);
-        let previous = self.edits.range(..addr).next_back();
-        for (&start, edit) in previous.into_iter().chain(
-            self.edits
-                .range(addr..)
-                .take_while(|(start, _)| u64::from(**start) < end),
-        ) {
-            let first = addr.max(start) as u64;
-            let last = end.min(u64::from(start) + edit.len() as u64);
-            if first < last {
-                let to = (first - u64::from(addr)) as usize;
-                let from = (first - u64::from(start)) as usize;
-                let len = (last - first) as usize;
-                buf[to..to + len].copy_from_slice(&edit[from..from + len]);
+        let end = u64::from(addr) + buf.len() as u64;
+        let (first, last) = (addr >> PAGE_SHIFT, ((end - 1) >> PAGE_SHIFT) as u32);
+        for number in first..=last {
+            let Some(page) = self.page(number) else { continue };
+            #[cfg(test)]
+            self.walks.set(self.walks.get() + 1);
+            let base = u64::from(number) << PAGE_SHIFT;
+            let from = u64::from(addr).max(base);
+            let to = end.min(base + PAGE as u64);
+            for a in from..to {
+                let at = (a - base) as usize;
+                if page.is_written(at) {
+                    buf[(a - u64::from(addr)) as usize] = page.bytes[at];
+                }
             }
         }
         Ok(())
@@ -104,33 +125,26 @@ impl GuestMemory for Staged<'_> {
                 write: true,
             });
         }
-        for page in addr >> PAGE_SHIFT..=((end - 1) >> PAGE_SHIFT) as u32 {
-            if !self.pages.contains(&page) {
-                self.pages.push(page);
-            }
-        }
-        // Keep final ranges disjoint, even when a child changed a
-        // parent-written byte.
-        if let Some((&start, prior)) = self.edits.range_mut(..addr).next_back() {
-            let left = (addr - start) as usize;
-            if left < prior.len() {
-                let tail = prior.split_off(left);
-                if tail.len() > buf.len() {
-                    self.edits.insert(end as u32, tail[buf.len()..].to_vec());
+        let mut a = u64::from(addr);
+        while a < end {
+            let number = (a >> PAGE_SHIFT) as u32;
+            let index = match self.pages.iter().position(|p| p.number == number) {
+                Some(i) => i,
+                None => {
+                    self.pages.push(Page::new(number));
+                    self.pages.len() - 1
                 }
+            };
+            let page = &mut self.pages[index];
+            let base = u64::from(number) << PAGE_SHIFT;
+            let to = end.min(base + PAGE as u64);
+            for b in a..to {
+                let at = (b - base) as usize;
+                page.bytes[at] = buf[(b - u64::from(addr)) as usize];
+                page.written[at / 64] |= 1 << (at % 64);
             }
+            a = to;
         }
-        while let Some((&start, _)) = self.edits.range(addr..).next() {
-            if u64::from(start) >= end {
-                break;
-            }
-            let covered = (end - u64::from(start)) as usize;
-            let bytes = self.edits.remove(&start).unwrap();
-            if covered < bytes.len() {
-                self.edits.insert(end as u32, bytes[covered..].to_vec());
-            }
-        }
-        self.edits.insert(addr, buf.to_vec());
         Ok(())
     }
 }
@@ -171,5 +185,56 @@ mod tests {
         assert_eq!(plan.bytes(0x3000, 4).unwrap(), [3, 4, 0, 0]);
         assert_eq!(plan.bytes(0x1fff, 0x1000).unwrap()[0xfff..], [1]);
         assert_eq!(plan.walks.get(), 3);
+    }
+
+    /// Overlapping writes across page edges read back, and finish, as
+    /// the latest write of each byte, the same as a plain byte map.
+    #[test]
+    fn writes_across_pages_read_and_finish_as_the_latest_byte() {
+        let m = FlatMemory::new(0x1000, 0x4000);
+        let mut plan = Staged::new(&m);
+        let mut model = std::collections::BTreeMap::<u32, u8>::new();
+        let mut seed = 0x2545_f491_u32;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed
+        };
+        for i in 0..400u32 {
+            let addr = 0x1f00 + next() % 0x2200;
+            let len = 1 + next() % 300;
+            let bytes: Vec<u8> = (0..len).map(|j| (i + j) as u8 | 1).collect();
+            plan.write(addr, &bytes).unwrap();
+            for (j, &b) in bytes.iter().enumerate() {
+                model.insert(addr + j as u32, b);
+            }
+        }
+        let shown = plan.bytes(0x1000, 0x4000).unwrap();
+        for (a, b) in shown.iter().enumerate() {
+            let addr = 0x1000 + a as u32;
+            assert_eq!(*b, model.get(&addr).copied().unwrap_or(0), "{addr:#x}");
+        }
+        let mut runs: Vec<(u32, Vec<u8>)> = Vec::new();
+        for (&addr, &b) in &model {
+            match runs.last_mut() {
+                Some((start, span)) if *start + span.len() as u32 == addr => span.push(b),
+                _ => runs.push((addr, vec![b])),
+            }
+        }
+        let writes = plan.finish().writes;
+        let got: Vec<_> = writes.iter().map(|w| (w.addr, w.bytes.slice().to_vec())).collect();
+        assert_eq!(got, runs);
+    }
+
+    #[test]
+    fn a_write_past_the_top_of_the_space_faults() {
+        let m = FlatMemory::new(0x1000, 0x10);
+        let mut plan = Staged::new(&m);
+        assert!(plan.write(0xffff_fffe, &[1, 2, 3]).is_err());
+        plan.write(0xffff_fffe, &[1, 2]).unwrap();
+        let writes = plan.finish().writes;
+        assert_eq!(writes[0].addr, 0xffff_fffe);
+        assert_eq!(writes[0].bytes.slice(), [1, 2]);
     }
 }
