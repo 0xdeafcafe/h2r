@@ -9,6 +9,28 @@ pub trait GuestRead {
         self.read_u32(addr).map(f32::from_bits)
     }
 
+    /// `buf.len()` bytes from `addr`: each word under them read once. A
+    /// memory with a bulk read answers it in one call (the object views
+    /// read node matrices this way, 52 bytes a node).
+    fn read_bytes(&self, addr: u32, buf: &mut [u8]) -> Option<()> {
+        let end = u64::from(addr) + buf.len() as u64;
+        if end > 1 << 32 {
+            return None;
+        }
+        let mut word = u64::from(addr) & !3;
+        while word < end {
+            let bytes = self.read_u32(word as u32)?.to_le_bytes();
+            for (k, b) in bytes.iter().enumerate() {
+                let at = word + k as u64;
+                if at >= u64::from(addr) && at < end {
+                    buf[(at - u64::from(addr)) as usize] = *b;
+                }
+            }
+            word += 4;
+        }
+        Some(())
+    }
+
     /// Runs `f` over the simulation's object pool as `sim-state` reads it
     /// (`sim_objects::PoolMem`) and answers true; false, without running
     /// `f`, reads the pool out of this memory.
@@ -29,13 +51,9 @@ pub struct WordMem<'a>(pub &'a dyn GuestRead);
 
 impl guest_layout::Mem for WordMem<'_> {
     fn read_bytes(&self, addr: u32, buf: &mut [u8]) -> Result<(), guest_layout::Fault> {
-        let fault = guest_layout::Fault { addr, len: buf.len() as u32, write: false };
-        for (i, byte) in buf.iter_mut().enumerate() {
-            let at = addr.checked_add(i as u32).ok_or(fault)?;
-            let word = self.0.read_u32(at & !3).ok_or(fault)?;
-            *byte = (word >> ((at & 3) * 8)) as u8;
-        }
-        Ok(())
+        self.0
+            .read_bytes(addr, buf)
+            .ok_or(guest_layout::Fault { addr, len: buf.len() as u32, write: false })
     }
 }
 
@@ -77,3 +95,7 @@ pub fn with_players<R>(mem: &dyn GuestRead, f: impl FnOnce(&dyn guest_layout::Me
 pub trait GuestWrite: GuestRead {
     fn write_u32(&mut self, addr: u32, value: u32) -> Option<()>;
 }
+
+#[cfg(test)]
+#[path = "guest_tests.rs"]
+mod tests;
