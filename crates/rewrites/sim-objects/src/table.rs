@@ -139,6 +139,9 @@ pub struct ObjectTable {
     /// The guest's copy of a body a scatter reads to merge with
     /// ([`Self::write_body`]), kept between scatters. Not state.
     body_buf: Mutex<Vec<u8>>,
+    /// The last [`PoolMem`] shape built, with the pool's stamp it was
+    /// built at. Not state.
+    shape: Mutex<Option<std::sync::Arc<PoolShape>>>,
 }
 
 /// Each slot's body as the guest last had it when the table read it, by
@@ -273,6 +276,7 @@ impl ObjectTable {
             bodies: BodyIndex::default(),
             read_at: None,
             body_buf: Mutex::default(),
+            shape: Mutex::default(),
         }
     }
 
@@ -530,6 +534,7 @@ impl ObjectTable {
             read_at: None,
             graves: Mutex::default(),
             body_buf: Mutex::default(),
+            shape: Mutex::default(),
         })
     }
 
@@ -1306,10 +1311,20 @@ const VIRT_DATA: u32 = 0x7f10_0000;
 /// The table seen as guest memory: the objects global, the array header,
 /// the headers, the bitmap and the bodies (at their real addresses), and
 /// nothing else. `view::Objects` and `sim-state` read it as they read the
-/// arena. It is a snapshot of the table's shape taken when built, so build
-/// one per read burst and keep none across a tick.
+/// arena. Its shape (the array header, the headers, the bitmap and where
+/// each body sits) is the table's when built, so build one per read burst
+/// and keep none across a tick; the bodies' bytes are read as they are.
+/// The table keeps the shape it last built and hands it to the next
+/// `PoolMem` while its pool is unchanged ([`sim_world::Pool::stamp`]):
+/// the HUD builds one per question it asks the sim, many a frame.
 pub struct PoolMem<'a> {
     table: &'a ObjectTable,
+    shape: std::sync::Arc<PoolShape>,
+}
+
+/// What [`PoolMem`] shows of the table's slots, as of `stamp`.
+struct PoolShape {
+    stamp: u64,
     array: [u8; 0x4c],
     headers: Vec<u8>,
     bitmap: Vec<u8>,
@@ -1317,22 +1332,38 @@ pub struct PoolMem<'a> {
     bodies: Vec<(u32, u32, Handle)>,
 }
 
-impl<'a> PoolMem<'a> {
-    pub fn new(table: &'a ObjectTable) -> Self {
+impl PoolShape {
+    fn of(table: &ObjectTable) -> Self {
         let high = table.high_water();
         let mut bodies: Vec<_> = table
             .iter()
             .filter(|(_, r)| r.body_addr != 0 && !r.body.is_empty())
             .map(|(h, r)| (r.body_addr, r.body_addr.wrapping_add(r.body.len() as u32), h))
             .collect();
-        bodies.sort_by_key(|b| b.0);
+        bodies.sort_unstable_by_key(|b| b.0);
         Self {
-            table,
+            stamp: table.pool.stamp(),
             array: table.array_image(VIRT_DATA, VIRT_BITMAP),
             headers: table.headers_image(high),
             bitmap: table.bitmap_image(high),
             bodies,
         }
+    }
+}
+
+impl<'a> PoolMem<'a> {
+    pub fn new(table: &'a ObjectTable) -> Self {
+        let stamp = table.pool.stamp();
+        let mut kept = table.shape.lock().unwrap();
+        let shape = match &*kept {
+            Some(shape) if shape.stamp == stamp => shape.clone(),
+            _ => {
+                let shape = std::sync::Arc::new(PoolShape::of(table));
+                *kept = Some(shape.clone());
+                shape
+            }
+        };
+        Self { table, shape }
     }
 
     fn region(&self, addr: u32, len: usize) -> Option<&[u8]> {
@@ -1340,9 +1371,10 @@ impl<'a> PoolMem<'a> {
             let at = addr.checked_sub(base)? as usize;
             bytes.get(at..at.checked_add(len)?)
         }
-        within(addr, len, VIRT_ARRAY, &self.array)
-            .or_else(|| within(addr, len, VIRT_BITMAP, &self.bitmap))
-            .or_else(|| within(addr, len, VIRT_DATA, &self.headers))
+        let shape = &*self.shape;
+        within(addr, len, VIRT_ARRAY, &shape.array)
+            .or_else(|| within(addr, len, VIRT_BITMAP, &shape.bitmap))
+            .or_else(|| within(addr, len, VIRT_DATA, &shape.headers))
     }
 }
 
@@ -1357,8 +1389,9 @@ impl Mem for PoolMem<'_> {
             buf.copy_from_slice(bytes);
             return Ok(());
         }
-        let i = self.bodies.partition_point(|b| b.0 <= addr).checked_sub(1).ok_or(fault)?;
-        let (start, end, h) = self.bodies[i];
+        let bodies = &self.shape.bodies;
+        let i = bodies.partition_point(|b| b.0 <= addr).checked_sub(1).ok_or(fault)?;
+        let (start, end, h) = bodies[i];
         let at = (addr - start) as usize;
         let body = &self.table.get(h).ok_or(fault)?.body;
         if addr >= end || at + buf.len() > body.len() {

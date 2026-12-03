@@ -84,6 +84,9 @@ pub struct Pool<T> {
     /// A `OnceLock`, not a `Cell`, so a pool is `Sync`: a system may hold
     /// `&` stores across a seam's await.
     hash: std::sync::OnceLock<u64>,
+    /// This pool in its present state ([`Pool::stamp`]): taken afresh
+    /// with the hash's clear, by every `&mut` access.
+    stamp: u64,
     /// Slots changed since the last scatter or import, one bit per slot
     /// index (docs/rewrites/sim-world/sim-world.md, "Dirty slots"). Interior (a mutex, so the pool
     /// stays `Sync`), so a scatter that takes `&self` can clear it. Not state: never saved or
@@ -104,7 +107,29 @@ fn seed_salt(name: u16) -> u16 {
     if seed == SALT_END { SALT_FLOOR } else { seed }
 }
 
+/// A stamp no pool state has had: one counter for every pool, so two
+/// pools, or one pool before and after a change, never share one.
+fn next_stamp() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 impl<T> Pool<T> {
+    /// A `&mut` access may change any slot: the hash and the stamp go.
+    fn touched(&mut self) {
+        self.hash = std::sync::OnceLock::new();
+        self.stamp = next_stamp();
+    }
+
+    /// Names this pool as it is now: any `&mut` access (an alloc, a free,
+    /// a `get_mut`, a reset or a resync) takes a new one, and no other
+    /// pool ever has it. A reader that keeps something built from the
+    /// pool's slots keeps the stamp with it, and builds again when they
+    /// differ.
+    pub fn stamp(&self) -> u64 {
+        self.stamp
+    }
+
     /// An empty pool of `capacity` slots whose first salt is
     /// `name | 0x8000`. A seed of `0xffff` is moved to `0x8000`: the
     /// next salt would wrap to 0, which marks a free slot.
@@ -117,6 +142,7 @@ impl<T> Pool<T> {
             active: 0,
             valid: true,
             hash: std::sync::OnceLock::new(),
+            stamp: next_stamp(),
             dirty: std::sync::Mutex::new(Vec::new()),
             source: None,
         }
@@ -196,7 +222,7 @@ impl<T> Pool<T> {
 
     /// Take a slot as `datum_new` does. `None` when the pool is full.
     pub fn alloc(&mut self, value: T) -> Option<Handle> {
-        self.hash = std::sync::OnceLock::new();
+        self.touched();
         let high = self.slots.len() as u32;
         let mut i = self.free_scan_start;
         let slot = loop {
@@ -233,7 +259,7 @@ impl<T> Pool<T> {
     /// of one array). The capacity and the valid byte stay. Every slot that
     /// was below the high water is marked dirty, as a `free` of each would.
     pub fn reset(&mut self, name: u16) {
-        self.hash = std::sync::OnceLock::new();
+        self.touched();
         for i in 0..self.slots.len() {
             self.mark(i);
         }
@@ -258,7 +284,7 @@ impl<T> Pool<T> {
     /// does not match (retail frees whatever is in the slot).
     pub fn free(&mut self, h: Handle) -> Result<T, StaleHandle> {
         self.live(h).ok_or(StaleHandle(h))?;
-        self.hash = std::sync::OnceLock::new();
+        self.touched();
         let i = u32::from(h.index());
         self.mark(i as usize);
         self.value(i as usize);
@@ -288,7 +314,7 @@ impl<T> Pool<T> {
     /// Borrowing mutably clears the cached section hash.
     pub fn get_mut(&mut self, h: Handle) -> Option<&mut T> {
         let i = self.live(h)?;
-        self.hash = std::sync::OnceLock::new();
+        self.touched();
         self.mark(i);
         Some(self.value_mut(i))
     }
@@ -364,6 +390,7 @@ impl<T> Pool<T> {
             active,
             valid: true,
             hash: std::sync::OnceLock::new(),
+            stamp: next_stamp(),
             dirty: std::sync::Mutex::new(Vec::new()),
             source: None,
         })
@@ -401,6 +428,7 @@ impl<T> Pool<T> {
             active,
             valid: true,
             hash: std::sync::OnceLock::new(),
+            stamp: next_stamp(),
             dirty: std::sync::Mutex::new(Vec::new()),
             source: Some(source),
         })
@@ -412,7 +440,7 @@ impl<T> Pool<T> {
     /// pool did not have come in free. Marks nothing changed: the guest is
     /// the source. [`Self::sync_state`] must follow, before any other use.
     pub fn sync_slot(&mut self, index: u16, salt: u16, value: Option<T>) {
-        self.hash = std::sync::OnceLock::new();
+        self.touched();
         let i = usize::from(index);
         while self.slots.len() <= i {
             self.slots.push(Slot::new(0, None));
@@ -425,7 +453,7 @@ impl<T> Pool<T> {
     /// start, checked as [`Self::from_parts`] checks them. The live count
     /// is counted again. An `Err` leaves the pool to be replaced.
     pub fn sync_state(&mut self, high: u32, next_salt: u16, free_scan_start: u32) -> Result<(), &'static str> {
-        self.hash = std::sync::OnceLock::new();
+        self.touched();
         if next_salt < SALT_FLOOR || next_salt == SALT_END {
             return Err("next salt out of range");
         }
@@ -534,6 +562,7 @@ impl<T: Record> Pool<T> {
             active,
             valid: true,
             hash: std::sync::OnceLock::new(),
+            stamp: next_stamp(),
             dirty: std::sync::Mutex::new(Vec::new()),
             source: None,
         };
