@@ -198,6 +198,10 @@ pub fn state_of(sample: &PadSample, edge: u16) -> HostPadState {
     state
 }
 
+/// The headset pad's name: the keyboard fallback makes it player one
+/// over any other pad while a headset posts (`fallback::KeyboardFallback`).
+pub const PAD_NAME: &str = "Headset controllers";
+
 /// The backend: one pad, once the headset has spoken.
 pub struct HeadsetPads {
     shared: Headset,
@@ -219,7 +223,7 @@ impl HeadsetPads {
         }
         vec![HostPad {
             id: HostPadId(1),
-            name: "Headset controllers".into(),
+            name: PAD_NAME.into(),
             state: self.shared.state(now),
             physical: false,
             supports_rumble: true,

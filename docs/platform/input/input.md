@@ -231,7 +231,9 @@ the immersive pose post ([vr-head-look.md](../../extensions/game/vr-head-look.md
 `Headset` is the shared half: the pose server pushes samples
 (`Headset::global().push`), and `HeadsetPads` is the backend the app puts
 first in its physical `Multi` (`crates/apps/app/src/lib.rs`
-`physical_pads`), so once a headset has posted its pad is port 0's primary.
+`physical_pads`). Once a headset has posted, the keyboard fallback makes its
+pad (named `headset::PAD_NAME`) port 0's primary even when another pad was
+primary first; that pad moves to the next port (`KeyboardFallback::poll`).
 No pad exists before the first sample. The pad is not physical (no host
 deadzone) and prefiltered; `supports_rumble` is true and `set_rumble` keeps
 the motors for the pose server's answer. Silent for 1 s it reads neutral.

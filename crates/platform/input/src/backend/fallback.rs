@@ -73,9 +73,12 @@ impl HostBackend for KeyboardFallback {
 
     fn poll(&mut self) -> Vec<HostPad> {
         let mut pads = self.physical.as_mut().map_or_else(Vec::new, |p| p.poll());
-        let selected = self
-            .primary
-            .and_then(|id| pads.iter().position(|p| p.id == id))
+        // A posting headset is player one: whoever wears it plays, even
+        // with a pad already connected (that one moves to port 1).
+        let selected = pads
+            .iter()
+            .position(|p| p.name == super::headset::PAD_NAME)
+            .or_else(|| self.primary.and_then(|id| pads.iter().position(|p| p.id == id)))
             .or_else(|| (!pads.is_empty()).then_some(0));
         let primary = selected.map(|i| pads.remove(i));
         let new_id = primary.as_ref().map(|p| p.id);
@@ -363,6 +366,42 @@ mod tests {
             1000,
             "retain selected primary across enumeration reordering"
         );
+    }
+    #[test]
+    fn a_posting_headset_takes_player_one_from_a_connected_pad() {
+        use std::sync::{Arc, Mutex};
+        struct Physical(Arc<Mutex<Vec<HostPad>>>);
+        impl HostBackend for Physical {
+            fn name(&self) -> &str {
+                "test"
+            }
+            fn poll(&mut self) -> Vec<HostPad> {
+                self.0.lock().unwrap().clone()
+            }
+        }
+        let pad = |id: u64, name: &str, lx: i16| HostPad {
+            id: HostPadId(id),
+            name: name.into(),
+            state: HostPadState::from_gamepad(Gamepad { thumb_lx: lx, ..Default::default() }),
+            physical: true,
+            supports_rumble: true,
+        };
+        let shared = Arc::new(Mutex::new(vec![pad(7, "DualSense", 1000)]));
+        let keyboard = KeyboardMouse::new(Bindings::default());
+        keyboard.set_enabled(false);
+        let mut manager = InputManager::new(Default::default()).unwrap();
+        manager.add_backend(Box::new(KeyboardFallback::new(
+            keyboard,
+            Some(Box::new(Physical(shared.clone()))),
+            ConvertConfig::default(),
+        )));
+        manager.sync();
+        let h0 = manager.open(PortIndex::new(0).unwrap()).unwrap();
+        assert_eq!(manager.get_state(h0).unwrap().gamepad.thumb_lx, 1000, "the pad first");
+        // The headset starts posting after the pad was already player one.
+        shared.lock().unwrap().push(pad(1, crate::backend::headset::PAD_NAME, 2000));
+        manager.sync();
+        assert_eq!(manager.get_state(h0).unwrap().gamepad.thumb_lx, 2000, "the headset is player one");
     }
     #[test]
     fn last_used_device_follows_keyboard_and_pad_activity() {
