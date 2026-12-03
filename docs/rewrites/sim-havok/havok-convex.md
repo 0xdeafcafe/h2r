@@ -1,7 +1,7 @@
 # The Havok convex agent
 
-Status: Partly built. Three answering arms: the convex agent's process call `0x002eeb40` on separated pairs; the closest-feature query `0x003048a0` whole, its shapes' virtuals (capsule, biped wrapper, convex polygon), its triangle case `0x00303dd0` and the penetration call `0x0030a6b0` all in Rust; the add-point call `0x00302c70` on a point that moves its slot or takes a new one; and the contact commit `0x00318c10` whole, with Halo's contact callback and the manager's removal in Rust. The process call also removes a manifold's points through the manager. The manifold refresh `0x00302eb0` and the add-point call's other paths with its cut `0x00302a10` are ported and compared with the lifted code; the commit's array growth (`array::reserve`, `array::expand` on the allocator model) and a constraint's first point (`commit::world_add`) are answered in the commit arm. What stays guest code: the process call's closest-feature path with the manifold refresh, a constraint's first point on an inactive island (Halo's activation listener `0x00278b60`), and the effect code under the holds.
-Code: `crates/rewrites/sim-havok/src/convex.rs` (`process`), `crates/rewrites/sim-havok/src/gjk.rs` (the query, its leaves and the triangle case), `crates/rewrites/sim-havok/src/shape_support.rs` (the support and vertex virtuals), `crates/rewrites/sim-havok/src/manifold.rs` (the refresh, the add-point call and its cut), `crates/rewrites/sim-havok/src/penetration.rs` (the penetration call), `crates/rewrites/sim-havok/src/closest.rs` (the query with every call out in Rust), `crates/rewrites/sim-havok/src/contact_point.rs` (the add-point arm's model), `crates/rewrites/sim-havok/src/commit.rs` (the contact commit); `crates/rewrites/engine/src/sim_physics/convex_agent.rs`, `convex_query.rs`, `contact_point.rs` and `contact_commit.rs` (the captures), `crates/rewrites/engine/src/sim_physics/parity.rs` (`physics.agent.convex`, `physics.agent.query`, `physics.agent.point`, `physics.contact.commit`), `crates/rewrites/sim-bridge/src/sim_physics.rs` (the hooks). Tests: `crates/rewrites/engine/tests/sim_havok_differential.rs` (seeded pairs, the arms, the declines) and the unit tests in `convex.rs`, `gjk.rs`, `shape_support.rs`, `manifold.rs`, `penetration.rs`, `closest.rs`, `contact_point.rs` and `commit.rs`.
+Status: Partly built. Three answering arms: the convex agent's process call `0x002eeb40`, the separated pairs and the closest-feature path whole; the closest-feature query `0x003048a0` whole, its shapes' virtuals (capsule, biped wrapper, convex polygon), its triangle case `0x00303dd0` and the penetration call `0x0030a6b0` all in Rust; the add-point call `0x00302c70` on a point that moves its slot or takes a new one; and the contact commit `0x00318c10` whole, with Halo's contact callback and the manager's removal in Rust. The process call also removes a manifold's points through the manager. The manifold refresh `0x00302eb0` and the add-point call's other paths with its cut `0x00302a10` are ported and compared with the lifted code; the commit's array growth (`array::reserve`, `array::expand` on the allocator model) and a constraint's first point (`commit::world_add`) are answered in the commit arm. What stays guest code: a call whose query meets a shape virtual with no port, whose manager add or removal the ports do not transcribe, or whose point removal needs the manager's registers outside the game's manager, a constraint's first point on an inactive island (Halo's activation listener `0x00278b60`), and the effect code under the holds.
+Code: `crates/rewrites/sim-havok/src/convex.rs` (`process`, `process_full`, `closest_path`), `crates/rewrites/sim-havok/src/gjk.rs` (the query, its leaves and the triangle case), `crates/rewrites/sim-havok/src/shape_support.rs` (the support and vertex virtuals), `crates/rewrites/sim-havok/src/manifold.rs` (the refresh, the add-point call and its cut), `crates/rewrites/sim-havok/src/penetration.rs` (the penetration call), `crates/rewrites/sim-havok/src/closest.rs` (the query with every call out in Rust), `crates/rewrites/sim-havok/src/contact_point.rs` (the add-point arm's model), `crates/rewrites/sim-havok/src/commit.rs` (the contact commit); `crates/rewrites/engine/src/sim_physics/convex_agent.rs`, `convex_query.rs`, `contact_point.rs` and `contact_commit.rs` (the captures), `crates/rewrites/engine/src/sim_physics/parity.rs` (`physics.agent.convex`, `physics.agent.query`, `physics.agent.point`, `physics.contact.commit`), `crates/rewrites/sim-bridge/src/sim_physics.rs` (the hooks). Tests: `crates/rewrites/engine/tests/sim_havok_differential.rs` (seeded pairs, the arms, the declines) and the unit tests in `convex.rs`, `gjk.rs`, `shape_support.rs`, `manifold.rs`, `penetration.rs`, `closest.rs`, `contact_point.rs` and `commit.rs`.
 Always installed: the physics entries have no switch.
 
 A convex pair's agent keeps a separating axis and a bound on the
@@ -56,7 +56,7 @@ flowchart TD
 - With no points the removal call returns at once; with points it calls
   the manager's `vt[+0x08]` for each, last first.
 
-**The port.** `sim_havok::convex::process` on a journal, the engine's
+**The port.** `sim_havok::convex::process_full` on a journal (`process` is its separated path alone), the engine's
 `sim_physics/convex_agent.rs` capture, and `parity`'s
 `physics.agent.convex` arm answering every call it captures from the first (sim-rewrite-havok.md
 §9.5). The answer is the bound's store with eax the point-count address,
@@ -68,8 +68,8 @@ counted by reason (`convex::fallbacks`, `havok.islands`'s `convex`):
 | Reason | When |
 |---|---|
 | `memory` | a word is unmapped or unaligned, a vector not 16-byte aligned, a store unwritable |
-| `closest` | the bound is not above zero before or after the projection |
-| `points` | the pair is apart but its manifold holds points |
+| `closest` | the closest-feature path's query meets a shape virtual with no port |
+| `points` | a manager call the ports do not transcribe: the add, or a removal (a manifold's points, a dropped point) |
 | `float` | an unmasked exception, an x87 stack not empty, a non-finite x87 load or projection |
 | `monitor` | the monitor stream is on |
 | `unobserved` | kept on the wire; no call is audited, so it reads 0 |
@@ -95,10 +95,38 @@ frame and runs the closest-feature query. **E**
 
 The ported functions are compared with the lifted ones in
 `sim_havok_differential.rs`. The process call's arm declines the query
-path (`closest`); the query and the add-point call answer from their own
-arms inside the guest's process call ("The query arm", "The add-point
-arm"). A point that needs a new slot runs the add-point call lifted,
-and its manager's add answers from the commit arm ("The commit arm").
+path in Rust too ("The closest-feature path"); the query, the add-point call
+and the commit also answer from their own arms when a guest caller reaches them
+outside it ("The query arm", "The add-point arm", "The commit arm").
+
+## The closest-feature path
+
+`convex::closest_path` runs the call from `0x002eec35` when the bound is not
+above zero, before or after the projection (the bound's store, if any, is
+already on the journal). The frame is the guest's: `F` is esp after the
+prologue (`((esp - 4) & -16) - 0x230`), and the stores below the entry esp are
+dead at the return. **E**
+
+| Step | At | Does |
+|---|---|---|
+| relative | `0x002eec6e` | B's transform in A's frame at `F+0x80` (`gjk::relative`) |
+| query | `0x002eec9d` | state at `F+0xc0` with `+0x0c` cleared, output `F+0x70`, cache the agent's `+0x0c` (`closest::query`); eax not 0 goes to the removal |
+| contact | `0x002eecbf`, `0x002eecd4` | `gjk::contact` at `F+0x20`, `gjk::rotate` of its normal by A's transform to `F+0x60` |
+| distance | `0x002eecd9` | `d` = contact distance - radius A - radius B (shape `+0x0c`), rounded to binary32 |
+| keep | `0x002eecfe` | only an ordered `d < input +0x08` adds the point |
+| add | `0x002eed0c` | the contact point moved by `-radius A` and `-d` along the normal into `F+0x30`, taken into B's frame by the relative transform's columns to `F+0x50`, `d` to `F+0x40`; `manifold::add_point` on `F+0x20` (its registers are not read) |
+| refresh | `0x002eede9` | floor `d - [0x0045dc70]` rounded at the store; `manifold::refresh`; its eax, ecx, edx end the call (ecx is the monitor head) |
+| axis | `0x002eee1c` | not kept, no points and the tolerances' byte set: the world normal is the axis, `d - keep [0x0045dc80]` the bound |
+| removal | `0x002eee44` | the points' removal, as on the separated path |
+
+The manager's add is the commit arm's model, the collector array's growth
+(`0x002d9160`) the allocator model (`commit::grow_array`), both through `Halo`.
+`convex_agent::capture` holds every store outside the dead stack
+(`DEAD_STACK`). `the_closest_path_matches_the_lifted_process_call` compares the
+model with the lifted call over seeded capsules, polygons, boxes, spheres,
+triangles and biped wrappers, the manager's add and removal answered by stubs,
+the add-and-refresh and the axis paths included; a call whose removal needs the
+stub's registers declines.
 
 ## The query
 
@@ -577,8 +605,8 @@ not decline it.
 
 ## Not verified
 
-- How many of a match's convex calls take the separated path; `closest`
-  and `answered` on `havok.islands` give it.
+- How many of a match's convex calls the arm answers; `answered` and the
+  declines on `havok.islands` give it.
 - What the motion's two positions and allowance are (**S**).
 - The penetration call's retries add a frame word the jitter leaves to
   the translation's `w`; the port reads that word from its own frame

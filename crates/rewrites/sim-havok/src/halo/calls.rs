@@ -9,7 +9,7 @@
 use super::{Fallback, Fpu, callback, removal, word};
 use crate::commit::{self, Calls, Committed};
 use crate::convex;
-use crate::manifold::PointCalls;
+use crate::manifold::{self, PointCalls};
 use crate::mem::Journal;
 
 /// Halo's world listener, `vt[+0]`.
@@ -121,6 +121,23 @@ impl PointCalls for Halo {
             return Err(convex::Fallback::Memory);
         }
         removal::remove(j, self.fpu, manager, id, esp).map_err(point_decline)
+    }
+}
+
+/// The refresh's calls out: the collector array's growth through the
+/// allocator model (`0x002d9160`, `(array, capacity, 0x30)`) and the
+/// manager's removal.
+impl manifold::Calls for Halo {
+    fn reserve(&mut self, j: &mut Journal, array: u32, capacity: u32, _: u32) -> Result<(), convex::Fallback> {
+        commit::grow_array(j, array, Some(capacity), 0x30).map_err(|_| convex::Fallback::Memory)
+    }
+
+    fn remove(&mut self, j: &mut Journal, manager: u32, id: u32, esp: u32) -> Result<(), convex::Fallback> {
+        PointCalls::remove(self, j, manager, id, esp)
+    }
+
+    fn remove_regs(&mut self, j: &mut Journal, manager: u32, id: u32, esp: u32) -> Result<(u32, u32), convex::Fallback> {
+        PointCalls::remove_regs(self, j, manager, id, esp)
     }
 }
 

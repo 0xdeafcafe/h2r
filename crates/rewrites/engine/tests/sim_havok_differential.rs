@@ -2918,7 +2918,14 @@ fn the_convex_arm_answers_as_the_lifted_process_call() {
 fn convex_calls_the_model_does_not_cover_are_declined_and_counted() {
     let Some((_, base)) = ram() else { return };
     let cases: [(ConvexDecline, fn(&mut FlatMemory, &mut runtime::CpuAbi)); 5] = [
-        (ConvexDecline::Closest, |m, _| word(m, CONVEX_AGENT + convex::field::BOUND, 0)),
+        (ConvexDecline::Closest, |m, _| {
+            // A spent bound whose shape has no ported virtual.
+            word(m, CONVEX_AGENT + convex::field::BOUND, 0);
+            word(m, UNPORTED_VTABLE + closest::SUPPORT, 0x0012_3450);
+            word(m, UNPORTED_VTABLE + closest::VERTICES, 0x0012_3460);
+            let shape = m.read_u32(CONVEX_A).unwrap();
+            word(m, shape, UNPORTED_VTABLE);
+        }),
         (ConvexDecline::Points, |m, _| word(m, CONVEX_AGENT + convex::field::POINTS, 2)),
         (ConvexDecline::Float, |_, cpu| cpu.mxcsr = 0x1f00),
         (ConvexDecline::Monitor, |m, _| word(m, MONITOR_END, 0x0060_0900)),
@@ -2936,10 +2943,10 @@ fn convex_calls_the_model_does_not_cover_are_declined_and_counted() {
         let mut g = guest(&mem);
         let index = ConvexDecline::ALL.iter().position(|f| *f == reason).unwrap();
         let before = convex::fallbacks()[index].1;
-        let declined = parity::status()[8].3;
+        let declined = parity::status()[7].3;
         assert!(matches!(parity::convex_enter(&mut cpu, &mut g), Step::Guest), "{reason:?}");
         assert!(convex::fallbacks()[index].1 > before, "{reason:?} counted");
-        assert!(parity::status()[8].3 > declined, "{reason:?} counted on the arm");
+        assert!(parity::status()[7].3 > declined, "{reason:?} counted on the arm");
         assert_eq!(cpu.esp, STACK, "{reason:?}: the frame is the guest's");
         let start = g.mappings()[0].physical_start as usize;
         assert!(g.physical_ram()[start..start + RAM] == mem.bytes[..], "{reason:?}: nothing written");
@@ -8591,4 +8598,175 @@ fn havok_evict_matches_lifted() {
         let n = seen.get(&target).copied().unwrap_or(0);
         assert!(n >= least, "{target:#x} called {n} times");
     }
+}
+
+// The convex agent's closest-feature path (`sim_havok::convex::process_full`,
+// docs/rewrites/sim-havok/havok-convex.md, "The closest-feature path")
+// against the lifted process call: a pair whose bound is spent runs the
+// relative transform, the query, the contact, the add-point call and the
+// refresh, or caches the axis, or removes the points. The manager's add
+// and removal are the harness's stubs, in the lifted run and the model.
+
+const CL_AGENT: u32 = 0x007c_0000;
+const CL_A: u32 = 0x007c_1000;
+const CL_B: u32 = 0x007c_1100;
+const CL_MOTION_A: u32 = 0x007c_2000;
+const CL_MOTION_B: u32 = 0x007c_2100;
+const CL_INPUT: u32 = 0x007c_3000;
+const CL_TOLERANCES: u32 = 0x007c_3100;
+const CL_COLLECTOR: u32 = 0x007c_3200;
+const CL_ARRAY: u32 = 0x007c_3300;
+const CL_DATA: u32 = 0x007c_4000;
+const CL_MANAGER: u32 = 0x007c_5000;
+const CL_VTABLE: u32 = 0x007c_5100;
+const CL_ARGS: [u32; 4] = [CL_A, CL_B, CL_INPUT, CL_COLLECTOR];
+
+fn closest_code(image: &Image) -> lifted::Original {
+    let mut code = query_code_all(image);
+    for f in [CONVEX, 0x3029d0, 0x302c70, 0x302a10, 0x2da610, 0x302eb0] {
+        code.prime(f);
+    }
+    code
+}
+
+/// The manager's stubs, and a collector array that always has room.
+struct ClosestStub;
+
+impl PointCalls for ClosestStub {
+    fn add(&mut self, j: &mut Journal, manager: u32, args: [u32; 4], esp: u32) -> Result<u32, sim_havok::convex::Fallback> {
+        StubManager.add(j, manager, args, esp)
+    }
+
+    fn remove(&mut self, j: &mut Journal, manager: u32, id: u32, esp: u32) -> Result<(), sim_havok::convex::Fallback> {
+        manifold::Calls::remove(&mut ManifoldCalls, j, manager, id, esp)
+    }
+}
+
+impl manifold::Calls for ClosestStub {
+    fn reserve(&mut self, j: &mut Journal, a: u32, c: u32, esp: u32) -> Result<(), sim_havok::convex::Fallback> {
+        manifold::Calls::reserve(&mut ManifoldCalls, j, a, c, esp)
+    }
+
+    fn remove(&mut self, j: &mut Journal, manager: u32, id: u32, esp: u32) -> Result<(), sim_havok::convex::Fallback> {
+        manifold::Calls::remove(&mut ManifoldCalls, j, manager, id, esp)
+    }
+}
+
+/// One pair of shapes with a spent or nearly spent bound, zero to four
+/// manifold points, and the stubs.
+fn closest_world(r: &mut Rng, m: &mut FlatMemory, seed: u64) {
+    let ids_a = seed_arm_shape(r, m, QUERY_A, seed, seed);
+    let ids_b = seed_arm_shape(r, m, QUERY_B, seed / 7, seed);
+    for shape in [QUERY_A, QUERY_B] {
+        word(m, shape + 0x0c, bits(r, 0.0, 0.3));
+    }
+    word(m, CL_A, QUERY_A);
+    word(m, CL_B, QUERY_B);
+    for (collidable, motion) in [(CL_A, CL_MOTION_A), (CL_B, CL_MOTION_B)] {
+        word(m, collidable + convex::COLLIDABLE_MOTION, motion);
+        let from: [f32; 3] = std::array::from_fn(|_| float(r, -1.0, 1.0));
+        put_lanes(m, motion + convex::MOTION_FROM, [from[0], from[1], from[2], float(r, 0.0, 0.2)]);
+        let to: [f32; 3] = std::array::from_fn(|i| from[i] + float(r, -0.3, 0.3));
+        put_lanes(m, motion + convex::MOTION_TO, [to[0], to[1], to[2], 0.0]);
+        for i in 0..4 {
+            seed_vector(r, m, motion + manifold::MOTION_TRANSFORM + 16 * i);
+        }
+    }
+    let mut pick = |ids: &[u16], most: usize| -> Vec<u16> {
+        let n = 1 + r.below(ids.len().min(most) as u32) as usize;
+        let start = r.below(ids.len() as u32) as usize;
+        (0..n).map(|k| ids[(start + k) % ids.len()]).collect()
+    };
+    let cached_a = pick(&ids_a, 3);
+    let cached_b = pick(&ids_b, 4 - cached_a.len());
+    let mut halves = [0u16; 8];
+    for (slot, id) in halves.iter_mut().zip(cached_a.iter().chain(&cached_b)) {
+        *slot = *id;
+    }
+    for i in 0..4 {
+        word(m, CL_AGENT + convex::field::FEATURES + 4 * i as u32, u32::from(halves[2 * i]) | u32::from(halves[2 * i + 1]) << 16);
+    }
+    let (max_a, max_b) = (2 + r.below(3), 2 + r.below(3));
+    word(m, CL_AGENT + convex::field::FEATURES + 8, cached_a.len() as u32 | (cached_b.len() as u32) << 8 | max_a << 16 | max_b << 24);
+    seed_vector(r, m, CL_AGENT + convex::field::AXIS);
+    let bound = [0.0f32, -1.0, 0.001, 0.0][seed as usize % 4];
+    word(m, CL_AGENT + convex::field::BOUND, bound.to_bits());
+    word(m, CL_AGENT + convex::field::MANAGER, CL_MANAGER);
+    let count = if seed % 3 == 0 { 0 } else { r.below(5) };
+    word(m, CL_AGENT + convex::field::POINTS, count);
+    for i in 0..5 {
+        let s = CL_AGENT + convex::field::SLOTS + manifold::slot::BYTES * i;
+        seed_vector(r, m, s);
+        seed_vector(r, m, s + manifold::slot::POINT_B);
+        word(m, s + manifold::slot::ID, 0x3f00_0000 | r.below(0x100));
+        seed_vector(r, m, s + manifold::slot::NORMAL);
+    }
+    word(m, CL_INPUT + manifold::INPUT_KEEP, bits(r, 0.0, 3.0));
+    word(m, CL_INPUT + manifold::INPUT_TOLERANCES, CL_TOLERANCES);
+    word(m, CL_TOLERANCES, u32::from(seed % 2 == 0));
+    word(m, CL_TOLERANCES + manifold::TOLERANCE_MATCH, bits(r, 0.0, 0.5));
+    word(m, CL_TOLERANCES + manifold::TOLERANCE_DRIFT, bits(r, 0.0, 2.0));
+    word(m, CL_COLLECTOR, CL_ARRAY);
+    word(m, CL_ARRAY + manifold::ARRAY_DATA, CL_DATA);
+    word(m, CL_ARRAY + manifold::ARRAY_SIZE, r.below(3));
+    word(m, CL_ARRAY + manifold::ARRAY_CAPACITY, 64);
+    random_bytes(r, m, CL_DATA, manifold::slot::BYTES * 16);
+    word(m, CL_MANAGER, CL_VTABLE);
+    word(m, CL_VTABLE + 4, ADD_STUB);
+    word(m, CL_VTABLE + 8, REMOVE_STUB);
+    word(m, ADD_LOG, 0);
+    word(m, REMOVE_LOG, 0);
+    word(m, ADD_NEXT, 0x5a5a_0000 | r.below(0x8000));
+    word(m, MONITOR_HEAD, 0);
+    word(m, MONITOR_END, 0);
+    for (i, v) in std::iter::once(EXIT).chain(CL_ARGS).enumerate() {
+        word(m, STACK + 4 * i as u32, v);
+    }
+}
+
+/// Seeded pairs over every shape kind with a spent bound: the model's
+/// stores and registers equal the lifted process call's outside the dead
+/// stack, for each of the paths (add and refresh, axis, removal).
+#[test]
+fn the_closest_path_matches_the_lifted_process_call() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = closest_code(image);
+    let fpu = Fpu { mxcsr: 0x1f80, control: 0x027f };
+    let (mut refreshed, mut cached, mut removed, mut declined) = (0, 0, 0, std::collections::BTreeMap::new());
+    for seed in 0..1024u64 {
+        let mut r = Rng(0x2eeb_c000 + seed);
+        let mut mem = base.clone();
+        closest_world(&mut r, &mut mem, seed);
+        let why = format!("seed {seed}");
+        let before = mem.clone();
+        let view = Flat(&before);
+        let mut j = Journal::new(&view);
+        let full = convex::Full { agent: CL_AGENT, a: CL_A, b: CL_B, input: CL_INPUT, collector: CL_COLLECTOR, esp: STACK };
+        let done = match convex::process_full(&mut j, &full, fpu, &mut ClosestStub) {
+            Ok(d) => d,
+            Err(f) => {
+                *declined.entry(format!("{f:?}")).or_insert(0) += 1;
+                continue;
+            }
+        };
+        let mut expected = before.clone();
+        apply(&mut expected, j);
+        let after = run_this(&mut code, &mut mem, CONVEX, CL_AGENT, &CL_ARGS, fpu);
+        assert_eq!((after.eax, after.edx, after.esp), (done.eax, done.edx, STACK + 0x14), "{why}: eax, edx, ret 0x10");
+        assert_eq!(after.ecx, 0, "{why}: the monitor head");
+        assert_eq!((after.ebx, after.ebp, after.esi, after.edi), (0x1111, 0x2222, 0x3333, 0x4444), "{why}: kept");
+        for m in [&mut mem, &mut expected] {
+            m.bytes[(STACK - 0x1_0000) as usize..(STACK + 4 + 0x10) as usize].fill(0);
+        }
+        assert_eq!(first_difference(&mem, &expected), None, "{why}: first different byte");
+        let touched = mem.read_u32(ADD_LOG).unwrap() + mem.read_u32(REMOVE_LOG).unwrap();
+        if mem.read_u32(ADD_LOG).unwrap() > 0 {
+            refreshed += 1;
+        } else if mem.read_u32(CL_AGENT + convex::field::AXIS) != before.read_u32(CL_AGENT + convex::field::AXIS) {
+            cached += 1;
+        } else if touched > 0 {
+            removed += 1;
+        }
+    }
+    assert!(refreshed > 64 && cached > 16, "{refreshed} refreshed, {cached} cached, {removed} removed, declined {declined:?}");
 }

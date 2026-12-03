@@ -15,8 +15,10 @@
 //! ([`Fallback::Closest`], [`Fallback::Points`]). On a [`Fallback`] the
 //! journal is discarded and nothing has been written.
 use crate::fp::Exact;
-use crate::jacobian::{above, vector, Fpu, Fx, Sse};
-use crate::manifold::PointCalls;
+use crate::closest;
+use crate::gjk::{self, shuf1, shuf2};
+use crate::jacobian::{above, below, put_vector, splat, vector, Fpu, Fx, Sse};
+use crate::manifold::{self, PointArgs, PointCalls};
 use crate::mem::Journal;
 use crate::solver::{finite, load};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -186,12 +188,202 @@ pub fn process_with(j: &mut Journal, a: &Args, fpu: Fpu, points: Option<(&mut dy
     if !above(next, load(zero)) {
         return Err(Fallback::Closest);
     }
-    // 0x002eee44: the removal call (`0x003029d0`, cdecl `(slots, count,
-    // manager)`) takes the points from the last slot down, the manager's
-    // `vt[+0x08]` for each.
+    remove_points(j, a, stored, points)
+}
+
+/// The closest-feature path's slack under the refresh's floor (`0x0045dc70`).
+const FLOOR_SLACK: u32 = 0x0045_dc70;
+
+/// The whole call's arguments for [`process_full`]. `esp` is the stack
+/// pointer at the entry (at the return address), which fixes the frame's
+/// addresses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Full {
+    pub agent: u32,
+    pub a: u32,
+    pub b: u32,
+    pub input: u32,
+    pub collector: u32,
+    pub esp: u32,
+}
+
+/// The calls the closest-feature path makes out: the manager's add and
+/// removal, and the collector array's growth.
+pub trait ClosestCalls: PointCalls + manifold::Calls {}
+impl<T: PointCalls + manifold::Calls> ClosestCalls for T {}
+
+/// The whole process call `0x002eeb40`: the separated-pair path of
+/// [`process_with`], and a pair whose bound is spent (before or after the
+/// projection) answered by [`closest_path`]. The call's frame lies below
+/// `esp` and is dead at the return: the caller drops its stores.
+pub fn process_full<C: ClosestCalls>(j: &mut Journal, f: &Full, fpu: Fpu, calls: &mut C) -> Result<Separated, Fallback> {
+    let a = Args { agent: f.agent, a: f.a, b: f.b };
+    // `push ebp; and esp,-16; sub esp,0x224`, then three pushes.
+    let frame = (f.esp.wrapping_sub(4) & !15).wrapping_sub(0x224).wrapping_sub(12);
+    let dead = frame.wrapping_sub(0x100);
+    let points: &mut dyn PointCalls = &mut *calls;
+    match process_with(j, &a, fpu, Some((points, dead))) {
+        Err(Fallback::Closest) => closest_path(j, f, fpu, calls, frame),
+        done => done,
+    }
+}
+
+/// A query decline as the call's.
+fn query_decline(f: closest::Fallback) -> Fallback {
+    match f {
+        closest::Fallback::Memory => Fallback::Memory,
+        closest::Fallback::Shape => Fallback::Closest,
+        closest::Fallback::Float => Fallback::Float,
+        closest::Fallback::Monitor => Fallback::Monitor,
+        closest::Fallback::Unobserved => Fallback::Unobserved,
+    }
+}
+
+fn put(j: &mut Journal, at: u32, v: u128) -> Result<(), Fallback> {
+    if at & 15 != 0 {
+        return Err(Fallback::Memory);
+    }
+    put_vector(j, at, v).ok_or(Fallback::Memory)
+}
+
+/// `0x002eec35` on: the pair is not known apart. B's transform is taken
+/// into A's frame (`0x002da4d0`) and the closest-feature query runs
+/// (`0x003048a0`); a query that found the shapes apart (eax 0) gives the
+/// contact (`0x003032c0`) and the separating direction in the world
+/// (`0x002da6e0`), and `d` is the distance less both shapes' radii. A `d`
+/// under the input's keep distance adds the point to the manifold
+/// (`0x00302c70`) and refreshes it (`0x00302eb0`), which ends the call;
+/// otherwise, with no points and the tolerances' byte set, the axis and
+/// bound are cached from it. Every other ending, and the query's
+/// not-apart ones, run the removal call. `frame` is the guest's esp after
+/// the prologue: the locals are at the offsets the code uses.
+fn closest_path<C: ClosestCalls>(j: &mut Journal, f: &Full, fpu: Fpu, calls: &mut C, frame: u32) -> Result<Separated, Fallback> {
+    let a = Args { agent: f.agent, a: f.a, b: f.b };
+    let x = Fx { mode: Mode::from_cw(fpu.control) };
+    let at = |off: u32| f.agent.wrapping_add(off);
+    let local = |off: u32| frame.wrapping_add(off);
+    let shape_a = word(j, f.a.wrapping_add(COLLIDABLE_SHAPE))?;
+    let shape_b = word(j, f.b.wrapping_add(COLLIDABLE_SHAPE))?;
+    let motion_a = word(j, f.a.wrapping_add(COLLIDABLE_MOTION))?;
+    let motion_b = word(j, f.b.wrapping_add(COLLIDABLE_MOTION))?;
+    let (transform_a, transform_b) = (motion_a.wrapping_add(manifold::MOTION_TRANSFORM), motion_b.wrapping_add(manifold::MOTION_TRANSFORM));
+    // 0x002eec6e: B's transform in A's frame, at `F+0x80`.
+    let relative = local(0x80);
+    gjk::relative(j, relative, transform_a, transform_b, fpu)?;
+    // 0x002eec95: the query's state at `F+0xc0` with its `+0x0c` byte
+    // cleared, its output at `F+0x70`; its entry esp is `F-24`.
+    let state = local(0xc0);
+    let settle = word(j, state.wrapping_add(gjk::state::SETTLE))?;
+    j.put(state.wrapping_add(gjk::state::SETTLE), settle & !0xff).ok_or(Fallback::Memory)?;
+    let separation = local(0x70);
+    let query_args = gjk::Args { a: shape_a, b: shape_b, transform: relative, cache: at(field::FEATURES), out: separation };
+    let query = closest::query(j, state, local(0).wrapping_sub(24), query_args, fpu).map_err(query_decline)?;
+    if query.eax != 0 {
+        let bound = word(j, at(field::BOUND))?;
+        return remove_points(j, &a, bound, Some((calls as &mut dyn PointCalls, local(0).wrapping_sub(0x100))));
+    }
+    // 0x002eecaa: the contact at `F+0x20`, the direction in the world at `F+0x60`.
+    let contact = local(0x20);
+    gjk::contact(j, state, separation, contact, fpu)?;
+    let world_normal = local(0x60);
+    gjk::rotate(j, world_normal, transform_a, contact, fpu)?;
+    // 0x002eecd9: `d = distance - radius A - radius B`, rounded to binary32
+    // at the store and read back.
+    let distance = x87_word(j, contact.wrapping_add(gjk::contact_field::DISTANCE))?;
+    let radius_a = x87_word(j, shape_a.wrapping_add(0x0c))?;
+    let radius_b = x87_word(j, shape_b.wrapping_add(0x0c))?;
+    let d = x.st(x.sub(x.sub(load(distance), load(radius_a)), load(radius_b)));
+    if !finite(d) {
+        return Err(Fallback::Float);
+    }
+    j.put(contact.wrapping_add(gjk::contact_field::DISTANCE), d).ok_or(Fallback::Memory)?;
+    let keep = x87_word(j, f.input.wrapping_add(manifold::INPUT_KEEP))?;
+    // `fcomp` then `test ah,5; jp`: only an ordered `d < keep` adds the point.
+    if below(load(d), load(keep)) {
+        let mut sse = Sse { e: Exact::new(fpu.mxcsr) };
+        let n = vec(j, contact)?;
+        let t = vec(j, relative.wrapping_add(0x30))?;
+        let (c0, c1, c2) = (vec(j, relative)?, vec(j, relative.wrapping_add(0x10))?, vec(j, relative.wrapping_add(0x20))?);
+        let neg_radius = radius_a ^ 0x8000_0000;
+        let neg_d = d ^ 0x8000_0000;
+        let point = vec(j, contact.wrapping_add(gjk::contact_field::POINT))?;
+        let on_a = sse.mul(splat(neg_radius), n);
+        let on_a = sse.add(point, on_a);
+        put(j, contact.wrapping_add(gjk::contact_field::POINT), on_a)?;
+        let along = sse.mul(splat(neg_d), n);
+        let beyond = sse.add(on_a, along);
+        let moved = sse.sub(beyond, t);
+        // 0x002eed7b: the point taken into B's frame by the relative
+        // transform's columns, `(c0 x + c1 y) + c2 z` in shuffled halves.
+        let low2 = shuf1(c2, 0x44);
+        let high2 = shuf1(c2, 0xee);
+        let low01 = shuf2(c0, c1, 0x44);
+        let high01 = shuf2(c0, c1, 0xee);
+        let ys = sse.mul(shuf2(low01, low2, 0xdd), shuf1(moved, 0x55));
+        let xs = sse.mul(shuf2(low01, low2, 0x88), shuf1(moved, 0x00));
+        let zs = sse.mul(shuf2(high01, high2, 0x88), shuf1(moved, 0xaa));
+        let xy = sse.add(xs, ys);
+        let local_b = sse.add(xy, zs);
+        if sse.e.trapped {
+            return Err(Fallback::Float);
+        }
+        put(j, local(0x50), local_b)?;
+        let manager = word(j, at(field::MANAGER))?;
+        let args = PointArgs {
+            a: f.a,
+            b: f.b,
+            input: f.input,
+            point: contact,
+            manager,
+            slots: at(field::SLOTS),
+            count: at(field::POINTS),
+            esp: local(0).wrapping_sub(32),
+        };
+        // The add's registers are not read: every ending is the same call.
+            manifold::add_point(j, &args, fpu, calls as &mut dyn PointCalls)?;
+        // 0x002eede9: the refresh's floor, `d` less the slack, rounded at the store.
+        let d = x87_word(j, contact.wrapping_add(gjk::contact_field::DISTANCE))?;
+        let slack = x87_word(j, FLOOR_SLACK)?;
+        let floor = x.st(x.sub(load(d), load(slack)));
+        let args = manifold::Args {
+            a: f.a,
+            b: f.b,
+            input: f.input,
+            floor,
+            slots: at(field::SLOTS),
+            count: at(field::POINTS),
+            collector: f.collector,
+            manager,
+            esp: local(0).wrapping_sub(36),
+        };
+        let exit = manifold::refresh(j, &args, fpu, calls)?;
+        let bound = word(j, at(field::BOUND))?;
+        return Ok(Separated { bound, manager, eax: exit.eax, edx: exit.edx });
+    }
+    // 0x002eee1c: no points and the tolerances' byte set: the world
+    // direction is the axis, and `d - keep * margin` the bound.
+    if word(j, at(field::POINTS))? == 0 {
+        let tolerances = word(j, f.input.wrapping_add(manifold::INPUT_TOLERANCES))?;
+        if word(j, tolerances)? & 0xff != 0 {
+            let axis = vec(j, world_normal)?;
+            put(j, at(field::AXIS), axis)?;
+            let margin = x87_word(j, gjk::MARGIN)?;
+            let bound = x.st(x.sub(load(d), x.mul(load(keep), load(margin))));
+            j.put(at(field::BOUND), bound).ok_or(Fallback::Memory)?;
+        }
+    }
+    let bound = word(j, at(field::BOUND))?;
+    remove_points(j, &a, bound, Some((calls as &mut dyn PointCalls, local(0).wrapping_sub(0x100))))
+}
+
+/// 0x002eee44: the removal call (`0x003029d0`, cdecl `(slots, count,
+/// manager)`) takes the points from the last slot down, the manager's
+/// `vt[+0x08]` for each. `bound` is the bound the call has stored.
+fn remove_points(j: &mut Journal, a: &Args, bound: u32, points: Option<(&mut dyn PointCalls, u32)>) -> Result<Separated, Fallback> {
+    let at = |off: u32| a.agent.wrapping_add(off);
     let manager = word(j, at(field::MANAGER))?;
     let count = at(field::POINTS);
-    let mut out = Separated { bound: stored, manager, eax: count, edx: manager };
+    let mut out = Separated { bound, manager, eax: count, edx: manager };
     if word(j, count)? == 0 {
         return Ok(out);
     }

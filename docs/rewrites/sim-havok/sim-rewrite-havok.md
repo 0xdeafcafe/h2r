@@ -878,7 +878,7 @@ answered and declined since start.
   only (a manifold with points has them removed through the manager, in
   Rust): the bound's store with eax the point-count address, ecx the
   monitor head, edx the manager word, ebx, ebp, esi, edi and esp;
-  declines `memory`, `closest` (the query path), `points`, `float`,
+  declines `memory`, `closest` (a shape virtual with no port on the closest-feature path, which Rust answers whole), `points`, `float`,
   `monitor`, `unobserved` (`havok.islands`'s `convex`).
 - **Closest-feature query.** The same at `3048a0`, inside the guest's
   process call: the whole query with the shapes' virtuals, the triangle
