@@ -31,6 +31,8 @@ mod offscreen_caster_differential;
 mod particles_compute_gpu;
 #[path = "particles_flash_disc.rs"]
 mod particles_flash_disc;
+#[path = "ribbons_gpu.rs"]
+mod ribbons_gpu;
 #[path = "showcase_gpu.rs"]
 mod showcase_gpu;
 #[path = "transparent_sort_gpu.rs"]

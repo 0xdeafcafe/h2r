@@ -75,6 +75,14 @@ pub(crate) fn register(mem: &dyn GuestMemory, datum: u32, image: i16) -> Result<
     Ok(())
 }
 
+/// The name of the bitmap tag `datum` in the map opened for the
+/// registered bitmaps (`render.effects`); none before one opened.
+pub(crate) fn bitmap_name(datum: u32) -> Option<String> {
+    let mut opened = OPENED.lock().unwrap_or_else(|e| e.into_inner());
+    let o = opened.as_mut()?;
+    o.map.tag(map::TagId(datum)).ok().and_then(|t| t.name.clone())
+}
+
 /// The dynamic upload helper's call whose frame is at `esp`, for
 /// `Host::try_dynamic`: true when it is made an item and the guest's draw
 /// is cut. A call that is not a contrail's or an effect quad's, or is at

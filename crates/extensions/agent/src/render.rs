@@ -27,6 +27,9 @@
 //!   host's [`ParticlesSource`] ([`set_particles_source`]); CPU only.
 //! - `render.pick`: what is under a point of the main view, the host's
 //!   [`PickSource`] ([`set_pick_source`]) over the guest's memory.
+//! - `render.effects`: the last sealed frame's contrail ribbons, effect
+//!   quads, billboards and weather plates with their materials, the host's
+//!   [`EffectsSource`] ([`set_effects_source`]); CPU only.
 //! - `render.flares`: the lens flare array's entries, their tests and the
 //!   last flare pass, the host's [`FlaresSource`] ([`set_flares_source`])
 //!   over the guest's memory.
@@ -425,6 +428,10 @@ pub type ParticlesSource = fn(&agent_proto::RenderParticlesParams) -> Result<age
 pub type PickSource =
     fn(&mut dyn guest_layout::GuestMemory, &agent_proto::RenderPickParams) -> Result<agent_proto::RenderPick, String>;
 
+/// Fills `render.effects`: the effect items of the last sealed frame as the
+/// params ask.
+pub type EffectsSource = fn(&agent_proto::RenderEffectsParams) -> Result<agent_proto::RenderEffects, String>;
+
 /// Fills `render.flares`: the flare array's entries as the params ask, read
 /// with the guest's memory.
 pub type FlaresSource =
@@ -465,6 +472,7 @@ pub struct Hosted {
     object: Mutex<Option<ObjectSource>>,
     pick: Mutex<Option<PickSource>>,
     flares: Mutex<Option<FlaresSource>>,
+    effects: Mutex<Option<EffectsSource>>,
     particles: Mutex<Option<ParticlesSource>>,
     target: Mutex<Option<TargetSource>>,
     parity: Mutex<Option<ParitySource>>,
@@ -488,6 +496,7 @@ impl Hosted {
             object: Mutex::new(None),
             pick: Mutex::new(None),
             flares: Mutex::new(None),
+            effects: Mutex::new(None),
             particles: Mutex::new(None),
             target: Mutex::new(None),
             parity: Mutex::new(None),
@@ -529,6 +538,14 @@ impl Hosted {
 
     fn pick_source(&self) -> Option<PickSource> {
         *self.pick.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn set_effects_source(&self, f: EffectsSource) {
+        *self.effects.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+
+    fn effects_source(&self) -> Option<EffectsSource> {
+        *self.effects.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn set_flares_source(&self, f: FlaresSource) {
@@ -600,6 +617,11 @@ pub fn set_target_source(f: TargetSource) {
 /// Registers `render.pick`'s source (boot's scene glue).
 pub fn set_pick_source(f: PickSource) {
     HOSTED.set_pick_source(f);
+}
+
+/// Registers `render.effects`' source (boot's scene glue).
+pub fn set_effects_source(f: EffectsSource) {
+    HOSTED.set_effects_source(f);
 }
 
 /// Registers `render.flares`' source (boot's scene glue).
@@ -1140,6 +1162,27 @@ pub fn add_frame_methods(agent: &Agent, capture: &'static FrameCapture, hosted: 
         }
         let source = hosted.particles_source().ok_or_else(|| {
             RpcError::new(code::UNAVAILABLE, "render.particles reads the native renderer's particle set, and nothing registered one")
+        })?;
+        let r = source(&p).map_err(|e| RpcError::new(code::UNAVAILABLE, e))?;
+        reply(serde_json::to_value(r))
+    });
+    agent.add_method(method::RENDER_EFFECTS, Access::Read, move |v| {
+        let p: agent_proto::RenderEffectsParams = if v.is_null() {
+            Default::default()
+        } else {
+            serde_json::from_value(v).map_err(invalid)?
+        };
+        if p.limit == Some(0) {
+            return Err(RpcError::new(code::INVALID_PARAMS, "limit is at least 1"));
+        }
+        const KINDS: [&str; 5] = ["ribbon", "quad", "light_volume", "reflection", "weather_plate"];
+        if let Some(k) = &p.kind
+            && !KINDS.contains(&k.as_str())
+        {
+            return Err(RpcError::new(code::INVALID_PARAMS, format!("kind is one of {}", KINDS.join(", "))));
+        }
+        let source = hosted.effects_source().ok_or_else(|| {
+            RpcError::new(code::UNAVAILABLE, "render.effects reads the native renderer's sealed frame, and nothing registered a source")
         })?;
         let r = source(&p).map_err(|e| RpcError::new(code::UNAVAILABLE, e))?;
         reply(serde_json::to_value(r))
@@ -1771,6 +1814,33 @@ mod frame_scene_tests {
         let entry = agent_proto::FlareEntry { view: p.view.unwrap_or(0), lens: Some("needle".into()), byte: 200, ..Default::default() };
         let keep = p.lens.as_deref().is_none_or(|l| "needle".contains(l));
         Ok(agent_proto::RenderFlares { on: true, entries: if keep { vec![entry] } else { Vec::new() }, ..Default::default() })
+    }
+
+    fn one_effect(p: &agent_proto::RenderEffectsParams) -> Result<agent_proto::RenderEffects, String> {
+        let item = agent_proto::RenderEffect { kind: "light_volume".into(), blend: 3, view: p.view.unwrap_or(0), ..Default::default() };
+        let keep = p.kind.as_deref().is_none_or(|k| k == "light_volume");
+        Ok(agent_proto::RenderEffects { frame: Some(7), total: u32::from(keep), items: if keep { vec![item] } else { Vec::new() } })
+    }
+
+    #[test]
+    fn render_effects_needs_a_source_and_checks_the_kind_and_limit() {
+        let r = Rig::new();
+        let ask = |p: Value| {
+            r.send(method::RENDER_EFFECTS, p);
+            r.agent.on_tick(&mut WithGuest(guest_layout::testing::FakeGuest::new()));
+            serde_json::from_str::<Value>(&r.rx.recv_timeout(Duration::from_millis(200)).unwrap()).unwrap()
+        };
+        let e = ask(json!(null));
+        assert_eq!(e["error"]["code"], code::UNAVAILABLE, "{e}");
+        assert!(e["error"]["message"].as_str().unwrap().contains("nothing registered"));
+        r.hosted.set_effects_source(one_effect);
+        let all = ask(json!(null));
+        assert_eq!(all["result"]["items"][0]["blend"], 3, "{all}");
+        assert_eq!(ask(json!({"view": 1}))["result"]["items"][0]["view"], 1);
+        assert!(ask(json!({"kind": "ribbon"}))["result"]["items"].as_array().unwrap().is_empty());
+        assert_eq!(ask(json!({"kind": "sprite"}))["error"]["code"], code::INVALID_PARAMS);
+        assert_eq!(ask(json!({"limit": 0}))["error"]["code"], code::INVALID_PARAMS);
+        assert_eq!(ask(json!({"object": 1}))["error"]["code"], code::INVALID_PARAMS);
     }
 
     #[test]

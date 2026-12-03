@@ -310,24 +310,25 @@ impl RibbonStage {
                 continue;
             }
             let Some(Drawn { bytes, stride, material, depth_tested, flare }) = drawn(item, &self.camera) else { continue };
-            if let Err(cause) = ribbon_draw::check(material) {
-                logging::error_once!(
-                    target: "native_render",
-                    "ribbons: bitmap {:#x}, blend mode {}, flags {:#x}: {cause}; the item draws nothing",
-                    material.bitmap,
-                    material.blend,
-                    material.flags
-                );
-                continue;
-            }
-            if !matches!(stride, RIBBON_STRIDE | QUAD_STRIDE) || bytes.is_empty() || bytes.len() % stride as usize != 0 {
-                logging::error_once!(target: "native_render", "ribbons: {} vertex bytes at stride {stride}; the item draws nothing", bytes.len());
-                continue;
+            match ribbon_draw::refused(material, stride, bytes.len()) {
+                None => {}
+                Some("too_few_vertices") => continue,
+                Some("stride") => {
+                    logging::error_once!(target: "native_render", "ribbons: {} vertex bytes at stride {stride}; the item draws nothing", bytes.len());
+                    continue;
+                }
+                Some(cause) => {
+                    logging::error_once!(
+                        target: "native_render",
+                        "ribbons: bitmap {:#x}, blend mode {}, flags {:#x}: {cause}; the item draws nothing",
+                        material.bitmap,
+                        material.blend,
+                        material.flags
+                    );
+                    continue;
+                }
             }
             let vertices = (bytes.len() / stride as usize) as u32;
-            if vertices < 3 {
-                continue;
-            }
             let Some(bitmap) = crate::effect_bitmaps::get(material.bitmap, material.image) else {
                 logging::error_once!(
                     target: "native_render",
@@ -345,16 +346,7 @@ impl RibbonStage {
             used.push(bitmap);
             let draw = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("ribbon draw"),
-                contents: bytemuck::bytes_of(&[
-                    material.blend as u32,
-                    u32::from(material.flags >> 1 & 1),
-                    u32::from(flare.is_some()),
-                    0,
-                    flare.unwrap_or(0.0).to_bits(),
-                    0,
-                    0,
-                    0,
-                ]),
+                contents: bytemuck::bytes_of(&ribbon_draw::draw_uniform(material, flare)),
                 usage: wgpu::BufferUsages::UNIFORM,
             });
             let group = pipeline.bind(device, &view, &draw, &texture, &sampler);
