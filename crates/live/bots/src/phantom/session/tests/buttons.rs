@@ -878,3 +878,96 @@ fn a_built_action_releases_the_bipeds_facing_flag() {
     assert_eq!(g.u8(flags).unwrap(), 0);
     assert_eq!(ph.maintenance().facing_releases, 2);
 }
+
+/// [`Phantoms::push_coop`] as the hook after the player-control preparation
+/// runs it: the count of slots that took an action in the result's EAX.
+fn push(
+    ph: &Phantoms,
+    mut g: FakeGuest,
+    build: fn(crate::phantom::SeatInput) -> Option<[u8; ACTION_SIZE]>,
+) -> entry::testing::Run {
+    g.map(OUT, ACTION_SIZE as u32);
+    let ph = ph.clone();
+    entry::testing::run(
+        &move |cx| {
+            let ph = ph.clone();
+            Box::pin(async move {
+                ph.push_coop(cx, OUT, |s| std::future::ready(build(s)))
+                    .await
+                    .map(|n| Ret::new(n as u32, 8))
+            })
+        },
+        g,
+        Regs {
+            esp: STACK,
+            ..Default::default()
+        },
+        guest_query,
+    )
+}
+
+/// A co-op campaign's pad (docs/live/coop/live-coop-clankers.md, "The pad
+/// in a synchronous world"): nobody gathers. The push stores the
+/// Clanker's action in its slot as the gather would, stamped with the
+/// tick, and the gather's own gate no longer owns the slot.
+#[test]
+fn a_co_op_campaigns_push_stores_the_action_in_its_slot() {
+    let (ph, mut g, slot) = game(|_| active_pad());
+    // The same game as a co-op campaign: a synchronous session, the slot
+    // a remote player's on a synchronous world.
+    g.put_u32(S + PROTOCOL, PROTOCOL_SYNCHRONOUS)
+        .put_u32(S + CLASS, 1)
+        .put_u32(SIM + SIM_MODE, WORLD_SYNC_SERVER)
+        .put_u32(GAME + guest::OPTIONS, guest::MODE_CAMPAIGN)
+        .put_u32(slot + 8, SLOT_REMOTE_SYNC);
+    assert_eq!(coop_session(&g), Ok(S));
+    ph.tick(&mut g, 2).unwrap();
+    let handle = ph.list()[0].handle;
+    assert!(ph.stands_for(ph.list()[0].machine));
+    assert!(!ph.owns_action_slot(&g, slot), "the gather's gate refuses it");
+
+    at_tick(&mut g, 100);
+    let run = push(&ph, g, |s| Some(fixture_record(s.pad.gamepad)));
+    assert_eq!(run.result, Ok(Ret::new(1, 8)));
+    let g = run.guest;
+    let mut stored = [0; ACTION_SIZE];
+    g.read(slot + SLOT_ACTION, &mut stored).unwrap();
+    assert_eq!(
+        stored,
+        fixture_record(active_pad().to_gamepad(&Default::default(), false))
+    );
+    assert_eq!(g.u32(slot + SLOT_STAMP).unwrap(), 100);
+    assert_eq!(
+        g.u32(slot + 8).unwrap(),
+        SLOT_REMOTE_SYNC,
+        "the slot's mode is as it was"
+    );
+    // The gather's own diagnostics show the action given.
+    assert_eq!(
+        ph.gather_view(handle).unwrap().built_tick,
+        Some(100)
+    );
+
+    // A frame that runs no tick asks again at the same tick: kept, not
+    // rebuilt.
+    let again = push(&ph, g, |_| panic!("sampled twice in one tick"));
+    assert_eq!(again.result, Ok(Ret::new(1, 8)));
+    // The next tick builds again.
+    let mut g = again.guest;
+    at_tick(&mut g, 101);
+    let next = push(&ph, g, |s| Some(fixture_record(s.pad.gamepad)));
+    assert_eq!(next.result, Ok(Ret::new(1, 8)));
+    assert_eq!(next.guest.u32(slot + SLOT_STAMP).unwrap(), 101);
+}
+
+/// Outside a co-op campaign the push finds no slot to fill: a
+/// distributed game's slots are the gather's.
+#[test]
+fn a_distributed_games_slots_are_not_pushed() {
+    let (ph, mut g, slot) = game(|_| active_pad());
+    at_tick(&mut g, 100);
+    let run = push(&ph, g, |_| panic!("the gather supplies a distributed slot"));
+    assert_eq!(run.result, Ok(Ret::new(0, 8)));
+    assert_eq!(run.guest.u32(slot + SLOT_STAMP).unwrap(), u32::MAX);
+    assert!(ph.owns_action_slot(&run.guest, slot));
+}

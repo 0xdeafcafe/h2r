@@ -3,18 +3,23 @@
 //!
 //! A co-op Clanker assists the people and does not clear the level for
 //! them: it holds a formation place of its own around the nearest
-//! person — not on top of them — stays inside the campaign's gather
+//! person (not on top of them), stays inside the campaign's gather
 //! leash so the engine's own gather almost never has to fetch it,
 //! leaves a person's fight to them, and leaves the power pickups
 //! nearer a person than itself. A working gun is always free to take:
 //! a Clanker that cannot shoot assists nobody.
 //!
 //! The campaign's AI goes through the Firefight actor path
-//! ([`crate::firefight`]): actors are enemies, a squadmate never is.
-//! This module is the goal, the deferral and the courtesy; the game
-//! side sets the [`Context`] when a co-op campaign runs with Clankers.
+//! ([`crate::firefight::read_actors`]), the actors on a team the engine
+//! counts friendly to the players left out ([`read_enemies`]): a squad of
+//! Marines beside the people is never a target. This module is the
+//! campaign as the brains hold it ([`set_context`]), what they see of it,
+//! the goal, the deferral and the courtesy; the game side sets the
+//! [`Context`] when a co-op campaign runs with Clankers.
 
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
+
+use guest_layout::memory::{GuestMemory, MemFault};
 
 use crate::arms::Pickup;
 use crate::brain::{Me, Perception, Seen, Vec3};
@@ -50,18 +55,99 @@ pub struct Context {
     pub leash: f32,
 }
 
+static CONTEXT: RwLock<Option<Arc<Context>>> = RwLock::new(None);
+
+/// Sets the running co-op campaign, or `None` when none runs.
+pub fn set_context(ctx: Option<Context>) {
+    *CONTEXT.write().unwrap_or_else(|e| e.into_inner()) = ctx.map(Arc::new);
+}
+
+/// The running co-op campaign ([`set_context`]).
+pub fn current() -> Option<Arc<Context>> {
+    CONTEXT.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// The players' team in the engine's team relations, the one the AI and
+/// the Assassins skull ask of (`guest_layout::global::TEAM_RELATIONS`).
+pub const PLAYER_TEAM: i16 = 1;
+/// Where the team relations sit in the block the global points at.
+const RELATIONS: u32 = 0xc4;
+/// A row of the relations: this many teams.
+const TEAMS: i16 = 16;
+
+/// Whether the engine counts teams `a` and `b` friendly to each other:
+/// the same team always, else either way round of its relations (bit
+/// `a * 16 + b`, read as `0xbfe60` reads it). A team outside the table,
+/// or no block, is friendly to nobody.
+pub fn friendly(m: &dyn GuestMemory, a: i16, b: i16) -> Result<bool, MemFault> {
+    if a == b {
+        return Ok(true);
+    }
+    if !(0..TEAMS).contains(&a) || !(0..TEAMS).contains(&b) {
+        return Ok(false);
+    }
+    let block = m.u32(guest_layout::global::TEAM_RELATIONS.base)?;
+    if block == 0 || block == u32::MAX {
+        return Ok(false);
+    }
+    let set = block.wrapping_add(RELATIONS);
+    let bit = |i: i32| -> Result<bool, MemFault> {
+        let word = m.u32(set.wrapping_add(4 * (i as u32 >> 5)))?;
+        Ok(word & (1 << (i & 31)) != 0)
+    };
+    let (a, b) = (i32::from(a), i32::from(b));
+    Ok(bit(a * 16 + b)? || bit(b * 16 + a)?)
+}
+
+/// Appends the campaign's hostile actors to `out`, as
+/// [`crate::firefight::read_actors`] reads them, leaving out the ones on
+/// a team the engine counts friendly to the players ([`friendly`]): a
+/// squad of Marines fighting beside the people is never a target.
+pub fn read_enemies(m: &dyn GuestMemory, out: &mut Vec<Seen>) -> Result<(), MemFault> {
+    let mut friends = [false; TEAMS as usize];
+    for (team, is) in friends.iter_mut().enumerate() {
+        *is = friendly(m, PLAYER_TEAM, team as i16)?;
+    }
+    let first = out.len();
+    crate::firefight::read_actors(m, out)?;
+    let mut actors = out.split_off(first);
+    actors.retain(|o| !(0..TEAMS).contains(&o.team) || !friends[o.team as usize]);
+    out.extend(actors);
+    Ok(())
+}
+
+/// Puts a guest-read perception in a co-op campaign's terms before the
+/// sight filter: a team game, and every player on the perceiving
+/// Clanker's team `team`, the people it assists and the Clankers beside
+/// it, whatever team byte the engine gave them. The actors are enemies
+/// whatever theirs ([`crate::firefight::hostile`]).
+pub fn normalise(p: &mut Perception, team: i16) {
+    p.teams = true;
+    if let Some((_, t)) = &mut p.observations.player {
+        *t = team;
+    }
+    for o in p
+        .others
+        .iter_mut()
+        .filter(|o| !crate::firefight::is_actor(o.id))
+    {
+        o.team = team;
+    }
+}
+
 /// The name's co-op numbers, as Firefight's are (crate::firefight).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Traits {
     /// The formation's hold radius around the person: the leash, ranged
-    /// wider by an aggressive name.
+    /// wider by an aggressive name (5.6 of it to a wholly peaceful one,
+    /// the whole of it from 0.75 aggression up).
     pub hold: f32,
     /// Falls back to its formation place under this vitality (shield,
     /// at most 1, plus health): higher with the name's retreat.
     pub hurt: f32,
-    /// A person's claim on an enemy reaches this many units beyond
-    /// their distance to it: an aggressive name needs the person much
-    /// closer before it stands down.
+    /// The bot leaves a person's fight while it is this many units
+    /// farther from the enemy than the person is: a peaceful name stands
+    /// down from near, an aggressive one only from far.
     pub defer: f32,
 }
 
@@ -69,7 +155,7 @@ impl Traits {
     pub fn of(weights: Option<Weights>) -> Traits {
         let (aggression, retreat) = weights.map_or((0.5, 0.5), |w| (w.aggression, w.retreat));
         Traits {
-            hold: LEASH * (0.7 + 0.4 * (1.0 - aggression)),
+            hold: LEASH * (0.7 + 0.4 * aggression),
             hurt: 0.4 + 0.6 * retreat,
             defer: 2.0 + 4.0 * aggression,
         }

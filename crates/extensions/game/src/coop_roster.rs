@@ -3,8 +3,8 @@
 //!
 //! The map globals' player representation block (`matg+0x138`, elements
 //! of `0xbc`, the unit tagref at `+0xb0`) holds one filled element on a
-//! campaign level — the Chief's on his levels, the Arbiter's on the
-//! Arbiter's — and two free ones everywhere. The player's model byte
+//! campaign level (the Chief's on his levels, the Arbiter's on the
+//! Arbiter's) and two free ones everywhere. The player's model byte
 //! (player `+0x88`, as the rules' `set_body` writes it) indexes it, and
 //! in a campaign the index is the element: a spawn whose byte is 2
 //! reads element 2.
@@ -16,8 +16,8 @@
 //! `PLAYER_SPAWN` runs, and puts both back after it
 //! ([`put`], [`restore`]). Every console makes the same writes on the
 //! same tick, as `coop-players` does. The retail table is keyed by the
-//! level's own hero unit datum — stable on every disc, and naming no
-//! tag names, which the loaded game's index does not carry; a level the
+//! level's own hero unit datum (stable on every disc, and naming no
+//! tag names, which the loaded game's index does not carry); a level the
 //! table does not know keeps the stock bodies.
 
 use std::sync::{Arc, Mutex};
@@ -241,8 +241,8 @@ impl Roster {
     /// The unit datum the player of `seat` spawns in; `None` keeps the
     /// stock body. Seat 0 is the level's own hero. Seat 1 is the other
     /// hero where the map carries the biped, else the first armour.
-    /// The seats after the heroes cycle the armours the map carries —
-    /// the Elite, the Ranger, the Heretic — around again, starting
+    /// The seats after the heroes cycle the armours the map carries
+    /// (the Elite, the Ranger, the Heretic) around again, starting
     /// where the heroes stopped; a level with none (01a) falls back to
     /// the hero's own body.
     pub fn body(&self, seat: u16, hero: u32) -> Option<u32> {

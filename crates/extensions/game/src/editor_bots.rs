@@ -17,8 +17,10 @@
 //!   Clankers page's.
 //! - [`hosts_game`] is `bots.add`'s gate: a multiplayer game or pregame
 //!   lobby this console hosts on a distributed session (System Link or
-//!   Xbox Live). A level boot's local game, Split Screen, a campaign and
-//!   a game another console hosts are refused, with why.
+//!   Xbox Live), or the game or lobby of a co-op campaign it hosts
+//!   (docs/live/coop/live-coop-clankers.md). A level boot's local game,
+//!   Split Screen, a campaign played alone and a game another console
+//!   hosts are refused, with why.
 //! - [`host`] is the editor-mode game with bots: a System Link lobby on
 //!   loopback XNet, as `h2 sim`'s host opens one, in place of the level
 //!   boot's local game, with controller 0's profile ([`profile`]) seated
@@ -348,13 +350,19 @@ pub fn global() -> &'static Seater {
 }
 
 /// `bots.add`'s gate: a multiplayer game or a pregame lobby this console
-/// hosts on a distributed session, else why not.
+/// hosts on a distributed session, or a co-op campaign's game or lobby
+/// this console hosts on the synchronous one
+/// (docs/live/coop/live-coop-clankers.md), else why not.
 pub fn hosts_game(m: &dyn GuestMemory) -> Result<(), String> {
-    admit(session::host_session(m), session::host_lobby(m))
+    admit(
+        session::coop_session(m).or_else(|_| session::host_session(m)),
+        session::coop_lobby(m).or_else(|_| session::host_lobby(m)),
+    )
 }
 
 /// [`hosts_game`] from the two checks: the running game's host session,
-/// and the pregame lobby's.
+/// and the pregame lobby's. Each takes a multiplayer's or a co-op
+/// campaign's.
 pub fn admit(game: Result<u32, NotNow>, lobby: Result<u32, NotNow>) -> Result<(), String> {
     let why = match (game, lobby) {
         (Ok(_), _) | (_, Ok(_)) => return Ok(()),
@@ -365,7 +373,8 @@ pub fn admit(game: Result<u32, NotNow>, lobby: Result<u32, NotNow>) -> Result<()
         }
     };
     Err(format!(
-        "bots join a multiplayer game or lobby this console hosts (System Link or Xbox Live): {why}"
+        "bots join a multiplayer game or lobby this console hosts (System Link or Xbox Live), or a \
+         co-op campaign it hosts: {why}"
     ))
 }
 

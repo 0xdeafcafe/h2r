@@ -137,24 +137,24 @@ fn outside_the_leash_it_walks_back_and_is_free_within() {
     // what it does not see.
     p.others.clear();
     assert_eq!(st.plan(&p, &me, None), None);
-    // An aggressive name ranges wider (5.6 of its own), a peaceful one
-    // wider still — but never past the gather leash.
+    // An aggressive name ranges wider: its 8.8 is capped at the gather
+    // leash of 8, and it is still free at 7.5. A wholly peaceful one
+    // holds within 5.6.
     let mut wide = State::new(3);
     wide.set(Some(context(&[HUMAN]).into()));
-    let me = me_at([5.0, 0.0, 0.0]);
+    let me = me_at([7.5, 0.0, 0.0]);
     let p = perception(me, vec![seen(HUMAN, [0.0, 0.0, 0.0])]);
     assert_eq!(wide.plan(&p, &me, Some(weights(1.0, 0.5))), None);
-    let me = me_at([6.0, 0.0, 0.0]);
+    let me = me_at([8.5, 0.0, 0.0]);
     let p = perception(me, vec![seen(HUMAN, [0.0, 0.0, 0.0])]);
     assert!(matches!(
         wide.plan(&p, &me, Some(weights(1.0, 0.5))),
         Some(_)
     ));
-    // A peaceful name's 8.8 is capped at the leash of 8.
-    let me = me_at([7.5, 0.0, 0.0]);
+    let me = me_at([5.0, 0.0, 0.0]);
     let p = perception(me, vec![seen(HUMAN, [0.0, 0.0, 0.0])]);
     assert_eq!(wide.plan(&p, &me, Some(weights(0.0, 0.5))), None);
-    let me = me_at([8.5, 0.0, 0.0]);
+    let me = me_at([6.0, 0.0, 0.0]);
     let p = perception(me, vec![seen(HUMAN, [0.0, 0.0, 0.0])]);
     assert!(matches!(
         wide.plan(&p, &me, Some(weights(0.0, 0.5))),
@@ -249,4 +249,152 @@ fn the_cool_pickups_are_a_persons_the_working_guns_are_free() {
     // An ordinary working gun wherever it lies: free, always.
     assert!(!st.leaves(&pickup([2.0, 0.0, 0.0], false), &p, &me));
     assert!(!st.leaves(&pickup([0.5, 0.0, 0.0], false), &p, &me));
+}
+
+// ---- the campaign as the brains hold it ----
+
+const RELATIONS_BLOCK: u32 = 0x0081_0000;
+
+/// The team relations block, with bit `a * 16 + b` of its bitset set for
+/// each `(a, b)` in `set`.
+fn relations(g: &mut guest_layout::testing::FakeGuest, set: &[(i16, i16)]) {
+    g.put_u32(guest_layout::global::TEAM_RELATIONS.base, RELATIONS_BLOCK)
+        .map(RELATIONS_BLOCK, 0x100);
+    for &(a, b) in set {
+        let i = i32::from(a) * 16 + i32::from(b);
+        let at = RELATIONS_BLOCK + RELATIONS + 4 * (i as u32 >> 5);
+        let word = g.u32(at).unwrap_or(0) | 1 << (i & 31);
+        g.put_u32(at, word);
+    }
+}
+
+#[test]
+fn the_engine_s_team_relations_decide_who_is_friendly() {
+    use guest_layout::testing::FakeGuest;
+    let mut g = FakeGuest::new();
+    // The players (1) and the Marines (2) are friendly; the Covenant (3)
+    // are not; a one-way relation counts either way round.
+    relations(&mut g, &[(1, 2), (9, 1)]);
+    assert!(friendly(&g, 1, 1).unwrap(), "a team with itself");
+    assert!(friendly(&g, 1, 2).unwrap());
+    assert!(friendly(&g, 2, 1).unwrap(), "the other way round");
+    assert!(!friendly(&g, 1, 3).unwrap());
+    assert!(friendly(&g, 9, 1).unwrap());
+    assert!(
+        friendly(&g, 1, 9).unwrap(),
+        "a one-way relation, either way"
+    );
+    // No team, or one outside the table, is friendly to nobody.
+    assert!(!friendly(&g, -1, 1).unwrap());
+    assert!(!friendly(&g, 1, 16).unwrap());
+    // No block at all: a team is still with itself, and nobody else.
+    g.put_u32(guest_layout::global::TEAM_RELATIONS.base, 0);
+    assert!(friendly(&g, 1, 1).unwrap());
+    assert!(!friendly(&g, 1, 2).unwrap());
+}
+
+/// Three living biped actors, on teams 2, 3 and 9: their ids.
+fn actors(g: &mut guest_layout::testing::FakeGuest) -> [u32; 3] {
+    use guest_layout::datum::layout as dl;
+    use guest_layout::handle::DatumHandle;
+    use guest_layout::view::{fake, objects};
+    const OBJECTS_HEADER: u32 = 0x0062_0000;
+    const OBJECTS_DATA: u32 = 0x0062_1000;
+    const BODIES: u32 = 0x0063_0000;
+    g.put_u32(guest_layout::points::OBJECTS.base, OBJECTS_HEADER);
+    g.map(OBJECTS_HEADER, 0x48)
+        .put_u32(OBJECTS_HEADER + dl::ELEMENT_SIZE, 0xc)
+        .put_u32(OBJECTS_HEADER + dl::HIGH_WATER, 3)
+        .put_u32(OBJECTS_HEADER + dl::DATA, OBJECTS_DATA)
+        .map(OBJECTS_DATA, 0xc * 3);
+    let units: Vec<DatumHandle> = (0..3u32)
+        .map(|i| {
+            let unit = DatumHandle::new(0xb000 + i as u16, i);
+            let (h, body) = (OBJECTS_DATA + i * 0xc, BODIES + i * 0x400);
+            g.put_u16(h, unit.salt())
+                .put_u8(h + 3, objects::BIPED)
+                .put_u32(h + 8, body);
+            g.map(body, 0x400);
+            for k in 0..3 {
+                g.put_f32(body + 0x64 + 4 * k, 10.0 * i as f32 + k as f32);
+            }
+            unit
+        })
+        .collect();
+    let pool = fake::datums::<guest_layout::actor::Actor>(g, 0x0064_0000, 8);
+    g.put_u32(guest_layout::global::ACTORS.base, pool.array.addr);
+    let mut ids = [0; 3];
+    for (i, unit) in units.iter().enumerate() {
+        let (handle, a) = fake::push(g, &pool);
+        g.put_u32(a.addr + 0x18, unit.raw())
+            .put_u16(a.addr + 0x24, [2, 3, 9][i]);
+        ids[i] = crate::firefight::ACTOR_ID_BASE + u32::from(handle.index());
+    }
+    ids
+}
+
+#[test]
+fn the_campaign_s_actors_are_enemies_but_the_players_friends() {
+    use guest_layout::testing::FakeGuest;
+    let mut g = FakeGuest::new();
+    relations(&mut g, &[(1, 2)]);
+    let ids = actors(&mut g);
+    let mut out = vec![seen(HUMAN, [0.0, 0.0, 0.0])];
+    read_enemies(&g, &mut out).unwrap();
+    // The person already there is kept; the team-2 actor (the players'
+    // friends) is left out; the others are enemies whatever their team.
+    assert_eq!(
+        out,
+        vec![
+            seen(HUMAN, [0.0, 0.0, 0.0]),
+            Seen {
+                id: ids[1],
+                position: [10.0, 11.0, 12.0],
+                team: 3
+            },
+            Seen {
+                id: ids[2],
+                position: [20.0, 21.0, 22.0],
+                team: 9
+            },
+        ]
+    );
+}
+
+#[test]
+fn in_a_co_op_campaign_every_player_is_a_teammate() {
+    let mut me = me_at([4.0, 0.0, 0.0]);
+    me.team = 1;
+    let mut p = perception(
+        me,
+        vec![
+            seen(HUMAN, [0.0, 0.0, 0.0]),
+            seen(3, [1.0, 0.0, 0.0]),
+            Seen {
+                id: ACTOR_ID_BASE + 5,
+                position: [9.0, 0.0, 0.0],
+                team: 3,
+            },
+        ],
+    );
+    // Whatever team bytes the engine gave the players.
+    p.others[0].team = 7;
+    p.others[1].team = 0;
+    p.teams = false;
+    normalise(&mut p, 1);
+    assert!(p.teams);
+    assert_eq!((p.others[0].team, p.others[1].team), (1, 1));
+    assert_eq!(p.others[2].team, 3, "an actor keeps its team");
+    assert_eq!(p.observations.player.map(|(_, t)| t), Some(1));
+}
+
+#[test]
+fn the_context_is_what_the_game_side_set() {
+    set_context(Some(Context {
+        humans: vec![0, 1],
+        leash: LEASH,
+    }));
+    assert_eq!(current().map(|c| c.humans.clone()), Some(vec![0, 1]));
+    set_context(None);
+    assert!(current().is_none());
 }

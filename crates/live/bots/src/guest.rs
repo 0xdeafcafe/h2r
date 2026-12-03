@@ -200,7 +200,10 @@ pub fn breakable(m: &dyn GuestMemory, bsp: u32) -> R<Option<Breakable>> {
 /// A fast same-tick check before reusing a phantom's sampled pad.
 pub(crate) fn same_live_unit(m: &dyn GuestMemory, machine: [u8; 6], slot: u32, unit: u32) -> bool {
     let check = || -> R<bool> {
-        if game_mode(m) != Some(MODE_MULTIPLAYER) {
+        let mode = game_mode(m);
+        let reads = mode == Some(MODE_MULTIPLAYER)
+            || (mode == Some(MODE_CAMPAIGN) && crate::coop::current().is_some());
+        if !reads {
             return Ok(false);
         }
         let Some(array) = players::array(m)? else {
@@ -416,7 +419,13 @@ pub(crate) fn perception_with(
         sites.clear();
     }
     let globals = m.u32(points::GAME_GLOBALS.base)?;
-    if globals == 0 || m.u32(globals + OPTIONS)? != MODE_MULTIPLAYER {
+    // A co-op campaign reads as a multiplayer game does, while the brains
+    // hold one (crate::coop): its people, Clankers and pickups are the
+    // same records.
+    let mode = (globals != 0).then(|| m.u32(globals + OPTIONS)).transpose()?;
+    let reads = matches!(mode, Some(MODE_MULTIPLAYER))
+        || (mode == Some(MODE_CAMPAIGN) && crate::coop::current().is_some());
+    if !reads {
         out.observations.supplies = None;
         return Ok(());
     }

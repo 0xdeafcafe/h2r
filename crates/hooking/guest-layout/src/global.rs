@@ -141,6 +141,11 @@ crate::globals! { GLOBALS;
     AI_GLOBALS @ 0x004f_55d0; "docs/live/actor-net/notes/ai-networking.md";
     /// Pointer to the actor datum array (`0x888`-byte actors).
     ACTORS @ 0x004f_55f0; "docs/retail/live-gamestate.md";
+    /// Pointer to a block whose `+0xc4` is the team relations, a bitset of
+    /// 16 rows of 16 bits that `0xbfe60` tests one index of: the AI asks
+    /// `team * 16 + 1` (`0xd9cfe`), the Assassins skull `0x10 + team`
+    /// (`0xc6873`), both against the players' team 1.
+    TEAM_RELATIONS @ 0x004f_55ec; "docs/live/coop/live-coop-clankers.md";
     /// likely: the four local player slots, one per controller, `0xc70`
     /// apart; a signed-in slot embeds its `0x1e0`-byte profile at `+0x18`.
     PLAYER_SLOTS @ 0x0054_e8e0; "docs/retail/live-gamestate.md";

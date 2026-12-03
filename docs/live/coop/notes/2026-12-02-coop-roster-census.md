@@ -20,8 +20,8 @@ free everywhere:
 
 | map | [0] | [1] | [2] | [3] |
 |---|---|---|---|---|
-| 00a, 01a, 01b, 03a, 03b, 05a, 05b, 07a, 07b | chief | — | — | — |
-| 04a, 04b, 06a, 06b, 08a, 08b | — | dervish | — | — |
+| 00a, 01a, 01b, 03a, 03b, 05a, 05b, 07a, 07b | chief | none | none | none |
+| 04a, 04b, 06a, 06b, 08a, 08b | none | dervish | none | none |
 
 The filled element carries its character's unit, first-person hands and
 body (`masterchief\fp`, `dervish\fp`); the free elements are zeroed, so

@@ -400,7 +400,7 @@ impl Phantoms {
 
     /// Only a remote slot of a running match this console hosts can be answered.
     pub fn owns_action_slot(&self, m: &dyn GuestMemory, slot: u32) -> bool {
-        if slot == 0 || m.u32(slot + 8) != Ok(4) {
+        if slot == 0 || m.u32(slot + 8) != Ok(session::SLOT_REMOTE_DIST) {
             return false;
         }
         let mut mac = [0; 6];
@@ -422,12 +422,92 @@ impl Phantoms {
         F: std::future::Future<Output = Option<[u8; ACTION_SIZE]>>,
     {
         let out = cx.arg(1)?;
+        if !self.supply(cx.clone(), slot, out, build).await? {
+            return Ok(Ret::new(0, 8));
+        }
+        // Built or replayed this call, the slot holds the action the check
+        // accepted; kept from a repeated call, the tick's.
+        cx.write(|m| {
+            let mut bytes = [0; ACTION_SIZE];
+            m.read(slot + SLOT_ACTION, &mut bytes)?;
+            m.write(out, &bytes)
+        })?;
+        Ok(Ret::new(1, 8))
+    }
+
+    /// A co-op campaign's supply (docs/live/coop/live-coop-clankers.md,
+    /// "The pad in a synchronous world"): each phantom's action for the
+    /// tick, stored in its slot by [`Self::supply`], where the ticks that
+    /// follow take it beside the people's own. On that path nobody
+    /// gathers a slot: a remote player's is mode 3, and retail lands an
+    /// arriving action in it as this stores one, at `+0x2c`, stamped
+    /// `+0x28` (`0x6a7f0`). The caller runs it after the player-control
+    /// preparation on the host of the campaign, with `scratch`, a block
+    /// of [`ACTION_SIZE`] bytes the retail check may write in; a phantom
+    /// whose slot is not a remote player's there is left alone. How many
+    /// slots took an action.
+    pub async fn push_coop<F>(
+        &self,
+        cx: Cx,
+        scratch: u32,
+        mut build: impl FnMut(SeatInput) -> F,
+    ) -> Result<usize, EntryError>
+    where
+        F: std::future::Future<Output = Option<[u8; ACTION_SIZE]>>,
+    {
+        // The gather visits slots in slot order; so does this.
+        let slots = cx.read(|m| -> Result<Vec<u32>, MemFault> {
+            let mut out = Vec::new();
+            let books = self.lock();
+            for p in books.list.iter().filter(|p| p.made) {
+                let Some(at) = session::slot_of(m, p.info.machine)? else {
+                    continue;
+                };
+                if m.u32(at + 8)? == session::SLOT_REMOTE_SYNC {
+                    out.push(at);
+                }
+            }
+            out.sort_unstable();
+            Ok(out)
+        })?;
+        let mut given = 0;
+        for slot in slots {
+            if self
+                .supply(cx.clone(), slot, scratch, |sample| build(sample))
+                .await?
+            {
+                given += 1;
+            }
+        }
+        Ok(given)
+    }
+
+    /// One slot's pad sampled, its action built and stored in the slot:
+    /// what the distributed gather answers ([`Self::slot_action`]) and
+    /// the co-op campaign's push ([`Self::push_coop`]) share. `out` is
+    /// where the built action goes first, for retail's check `0x14d0a0`
+    /// to take in place; whether the slot's action is this tick's
+    /// (built, replayed, or kept from a repeated call): false when there
+    /// was nothing to give.
+    async fn supply<F>(
+        &self,
+        cx: Cx,
+        slot: u32,
+        out: u32,
+        build: impl FnOnce(SeatInput) -> F,
+    ) -> Result<bool, EntryError>
+    where
+        F: std::future::Future<Output = Option<[u8; ACTION_SIZE]>>,
+    {
         let input = cx.read(|m| -> Result<_, MemFault> {
             let Some(tick) = guest::game_tick(m) else {
                 return Ok(None);
             };
             let mut slot_mac = [0; 6];
             m.read(slot + SLOT_MAC, &mut slot_mac)?;
+            // The slot's mode tells a distributed remote slot from a
+            // synchronous one: the batch holds this slot's own kind.
+            let want = m.u32(slot + 8).unwrap_or(session::SLOT_REMOTE_DIST);
             let seat = seat_why(m, slot)?;
             let mut books = self.lock();
             let books = &mut *books;
@@ -504,7 +584,7 @@ impl Phantoms {
                 let key = u64::from(session) << 32 | u64::from(tick);
                 let report = crate::arms::share_ground(&mut ground, key, || {
                     if mode.batched() {
-                        books.batch_pad(m, session, tick, slot, i)
+                        books.batch_pad(m, session, tick, slot, i, want)
                     } else {
                         Ok(books.list[i].serial_pad(m, tick))
                     }
@@ -531,7 +611,7 @@ impl Phantoms {
             Ok(Some((books.list[i].info.handle, state, Some((sample, neutral)))))
         })?;
         let Some((handle, mut state, sample)) = input else {
-            return Ok(Ret::new(0, 8));
+            return Ok(false);
         };
         if let Some((sample, neutral)) = sample {
             let gated = neutral.is_some();
@@ -591,16 +671,13 @@ impl Phantoms {
                 p.gather.note(tick, outcome, neutral);
             }
             if state.publication == Publication::Missing {
-                return Ok(Ret::new(0, 8));
+                return Ok(false);
             }
         } else {
-            cx.write(|m| {
-                let mut bytes = [0; ACTION_SIZE];
-                m.read(slot + SLOT_ACTION, &mut bytes)?;
-                m.write(out, &bytes)
-            })?;
+            // Sampled and published already this tick.
+            return Ok(true);
         }
-        Ok(Ret::new(1, 8))
+        Ok(true)
     }
 }
 
@@ -696,8 +773,9 @@ impl Books {
     ///
     /// The batch holds every phantom whose slot the gather would sample
     /// now: the checks of [`Phantoms::slot_action`] against each phantom's
-    /// own slot, an interrupted stream reset as there. Seats go in slot
-    /// order, the order the gather visits them.
+    /// own slot of the caller's mode `want` (a distributed remote slot, or
+    /// a synchronous one in a co-op campaign), an interrupted stream reset
+    /// as there. Seats go in slot order, the order the gather visits them.
     fn batch_pad(
         &mut self,
         m: &dyn GuestMemory,
@@ -705,6 +783,7 @@ impl Books {
         tick: u32,
         slot: u32,
         caller: usize,
+        want: u32,
     ) -> Result<Report, MemFault> {
         let handle = self.list[caller].info.handle;
         let current = self
@@ -720,7 +799,7 @@ impl Books {
                 let Some(at) = session::slot_of(m, p.info.machine)? else {
                     continue;
                 };
-                if m.u32(at + 8)? != 4 {
+                if m.u32(at + 8)? != want {
                     continue;
                 }
                 let Some(seat) = seat_at(m, at)? else {
