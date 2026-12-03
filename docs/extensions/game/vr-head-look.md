@@ -582,9 +582,8 @@ the whole chunk, the app includes the latest receipt as
 When tracking is unavailable, the receipt goes in a post of its own.
 
 The Mac writes at most three units ahead of the acknowledged one. It
-starts each connection with a fresh key picture and restarts the
-encoder at a fresh one if ring eviction drops a picture the next delta
-needs.
+starts each connection with a fresh key picture and restarts the encoder
+if ring eviction drops a picture the next delta needs.
 
 The immersive encoder starts at 60 Mbit/s. When all three slots have
 been outstanding and the oldest has waited 180 ms, the Mac waits for
@@ -595,6 +594,10 @@ receipt for an outstanding unit for two seconds, the stream ends and
 the app reconnects.
 
 A client without feedback uses 60 Mbit/s.
+
+The Quest keeps the pose connection open between samples and reconnects
+if a pose response stalls. A quiet video connection can wait through
+loading without interrupting the pose sender.
 
 ### Latency
 

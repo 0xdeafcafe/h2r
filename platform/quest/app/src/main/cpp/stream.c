@@ -51,14 +51,19 @@ static struct motion g_queue[POSE_QUEUE];
 static unsigned g_queue_head, g_queue_tail;
 static pthread_mutex_t g_queue_lock = PTHREAD_MUTEX_INITIALIZER;
 
-static int connect_server(void) {
+static int connect_server(bool pose_socket) {
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0)
         return -1;
     // Every read comes back within two seconds so the threads keep
     // reaching their g_running checks and joins never hang.
-    struct timeval tv = {.tv_sec = 2, .tv_usec = 0};
+    // A stalled pose request also holds up video receipts. Drop it before
+    // the Mac's two-second receipt deadline and post again on a new socket.
+    struct timeval tv = {.tv_sec = pose_socket ? 0 : 2,
+                         .tv_usec = pose_socket ? 350000 : 0};
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    if (pose_socket)
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
     // No Nagle: the pose goes out as one small write per sample, and
     // held back for the ACK of the last (the peer's delayed ACK is
     // 40 ms) each would be a frame of delay.
@@ -88,7 +93,7 @@ static __thread const char *g_why = "";
 /// recv that waits out the receive timeout while the app runs and the
 /// peer is merely quiet. 0 at EOF, a dead peer, a long silence or the
 /// app stopping; `g_why` says which.
-static ssize_t recv_live(int fd, void *buf, size_t n) {
+static ssize_t recv_stream(int fd, void *buf, size_t n, bool wait_out_timeout) {
     int quiet_ms = 0;
     for (;;) {
         ssize_t got = recv(fd, buf, n, 0);
@@ -104,6 +109,10 @@ static ssize_t recv_live(int fd, void *buf, size_t n) {
             g_why = strerror(errno);
             return 0;
         }
+        if (!wait_out_timeout) {
+            g_why = "pose response timed out";
+            return 0;
+        }
         quiet_ms += 2000;
         if (!g_running) {
             g_why = "the app is stopping";
@@ -116,14 +125,14 @@ static ssize_t recv_live(int fd, void *buf, size_t n) {
     }
 }
 
-/// Reads a line (through CRLF) off the socket. 0 at EOF.
-static ssize_t read_line(int fd, char *out, size_t cap) {
+/// Reads a line (through CRLF) off the socket. A blank line is 0, EOF is -1.
+static ssize_t read_line(int fd, char *out, size_t cap, bool wait_out_timeout) {
     size_t n = 0;
     while (n + 1 < cap) {
         char c;
-        ssize_t r = recv_live(fd, &c, 1);
+        ssize_t r = recv_stream(fd, &c, 1, wait_out_timeout);
         if (r <= 0)
-            return 0;
+            return -1;
         if (c == '\n') {
             out[n] = 0;
             return (ssize_t)n;
@@ -158,7 +167,7 @@ struct reader {
 static ssize_t reader_fill(struct reader *r) {
     if (r->pos < r->len)
         return (ssize_t)(r->len - r->pos);
-    ssize_t got = recv_live(r->fd, r->buf, sizeof(r->buf));
+    ssize_t got = recv_stream(r->fd, r->buf, sizeof(r->buf), true);
     if (got <= 0)
         return 0;
     r->len = (size_t)got;
@@ -291,7 +300,7 @@ static void *eyes_loop(void *unused) {
         pthread_mutex_lock(&g_queue_lock);
         g_eyes_ack = (struct eyes_ack){0};
         pthread_mutex_unlock(&g_queue_lock);
-        int fd = connect_server();
+        int fd = connect_server(false);
         if (fd < 0) {
             g_connected = false;
             sleep(2);
@@ -310,7 +319,7 @@ static void *eyes_loop(void *unused) {
         bool chunked = false;
         uint64_t ticket = 0;
         bool have_ticket = false;
-        while (read_line(fd, line, sizeof(line)) > 0) {
+        while (read_line(fd, line, sizeof(line), true) > 0) {
             if (line[0] == 0)
                 break;
             if (!strncasecmp(line, "transfer-encoding:", 18) &&
@@ -439,7 +448,7 @@ static void *pose_loop(void *unused) {
         if (imm_got || new_ack) {
             bool sent = false;
             if (fd < 0)
-                fd = connect_server();
+                fd = connect_server(true);
             if (fd >= 0) {
                 char body[2048];
                 int n = pose_json_ack(imm_got ? &imm : NULL, &ack, body, sizeof(body));
@@ -458,9 +467,10 @@ static void *pose_loop(void *unused) {
                     uint16_t rumble[2] = {0, 0};
                     int status = 0;
                     long body_len = 0;
-                    if (read_line(fd, line, sizeof(line)) > 0)
+                    if (read_line(fd, line, sizeof(line), false) > 0)
                         sscanf(line, "HTTP/%*s %d", &status);
-                    while (read_line(fd, line, sizeof(line)) > 0 && line[0] != 0) {
+                    ssize_t header = -1;
+                    while (status && (header = read_line(fd, line, sizeof(line), false)) > 0) {
                         if (strncasecmp(line, "content-length:", 15) == 0)
                             body_len = strtol(line + 15, NULL, 10);
                         if (strncasecmp(line, "x-h2-rumble:", 12) == 0) {
@@ -474,9 +484,9 @@ static void *pose_loop(void *unused) {
                     // The body too, or it is read as the next answer's head.
                     char why[256] = {0};
                     long left = body_len;
-                    while (left > 0) {
+                    while (header == 0 && left > 0) {
                         char c;
-                        if (recv_live(fd, &c, 1) <= 0)
+                        if (recv_stream(fd, &c, 1, false) <= 0)
                             break;
                         if (body_len - left < (long)sizeof(why) - 1)
                             why[body_len - left] = c;
@@ -485,7 +495,7 @@ static void *pose_loop(void *unused) {
                     static int refused;
                     if (status != 204 && status != 200 && refused++ % 300 == 0)
                         LOGW("pose: the game answered %d (%d so far): %s", status, refused, why);
-                    if (status == 0 || left > 0) { // the connection is gone
+                    if (header != 0 || left > 0) { // the connection is gone
                         LOGW("pose: no answer from the game (%s); reconnecting", g_why);
                         close(fd);
                         fd = -1;
@@ -494,9 +504,9 @@ static void *pose_loop(void *unused) {
                     g_rumble[0] = rumble[0];
                     g_rumble[1] = rumble[1];
                     pthread_mutex_unlock(&g_queue_lock);
-                    if (left == 0 && (status == 204 || status == 200))
+                    if (header == 0 && left == 0 && (status == 204 || status == 200))
                         sent_ack = ack;
-                    sent = status != 0; // no answer: its presses ride the next
+                    sent = header == 0 && left == 0; // unanswered presses ride the next
                 } else {
                     close(fd);
                     fd = -1;
@@ -512,7 +522,7 @@ static void *pose_loop(void *unused) {
         bool posted = false;
         if (have || recenter) {
             if (fd < 0)
-                fd = connect_server();
+                fd = connect_server(true);
             if (fd >= 0) {
                 char body[96];
                 int n;
@@ -529,8 +539,15 @@ static void *pose_loop(void *unused) {
                 if (send_all(fd, head, (size_t)hn) && send_all(fd, body, (size_t)n)) {
                     // drain the answer's head so the connection stays reusable
                     char sink[256];
-                    while (read_line(fd, sink, sizeof(sink)) > 0 && sink[0] != 0) {}
-                    posted = true;
+                    ssize_t header;
+                    do {
+                        header = read_line(fd, sink, sizeof(sink), false);
+                    } while (header > 0);
+                    if (header < 0) {
+                        close(fd);
+                        fd = -1;
+                    }
+                    posted = header == 0;
                 }
             }
         }
@@ -542,7 +559,9 @@ static void *pose_loop(void *unused) {
                 dpitch = 0;
                 have = false;
             }
-        } else if (fd >= 0) {
+        } else if ((have || recenter) && fd >= 0) {
+            // Only a failed flat request ends the connection here. The
+            // idle loop between immersive poses keeps its socket open.
             close(fd);
             fd = -1;
         }

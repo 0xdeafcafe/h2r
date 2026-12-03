@@ -55,6 +55,7 @@ const EYES_HEADERS: &str = "HTTP/1.1 200 OK\r\n\
 /// read: a quiet stream holds the connection open, it does not spin.
 const EYES_WAIT: Duration = Duration::from_millis(25);
 const EYES_WRITE_TIMEOUT: Duration = Duration::from_secs(1);
+const EYES_KEY_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// A head pose in the headset's LOCAL space: metres, quaternion
 /// `[x, y, z, w]` (OpenXR's order).
@@ -939,12 +940,16 @@ fn send_feedback_eyes(stream: &mut TcpStream, ticket: u64, opened_in: u64) -> &'
     let mut window = Window::new();
     let mut encoder_epoch = head_eyes::restart_immersive(window.mbps);
     let mut last_sent = None;
+    let mut key_deadline = Instant::now() + EYES_KEY_TIMEOUT;
     let mut restart_at = None;
     loop {
         if let Some(reason) = eyes_end(ticket, opened_in) {
             return reason;
         }
         let now = Instant::now();
+        if last_sent.is_none() && now >= key_deadline {
+            return "the encoder did not produce a fresh key picture";
+        }
         let ack = *EYES_ACK.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(ack) = ack.filter(|ack| ack.ticket == ticket) {
             window.ack(ack.seq, now);
@@ -961,6 +966,9 @@ fn send_feedback_eyes(stream: &mut TcpStream, ticket: u64, opened_in: u64) -> &'
                 eprintln!("head pose: /eyes restarting at {mbps} Mbit/s (was {})", window.mbps);
                 encoder_epoch = head_eyes::restart_immersive(mbps);
                 window.restarted(mbps);
+                if last_sent.is_some() {
+                    key_deadline = now + EYES_KEY_TIMEOUT;
+                }
                 last_sent = None;
                 restart_at = None;
             } else {
@@ -979,11 +987,9 @@ fn send_feedback_eyes(stream: &mut TcpStream, ticket: u64, opened_in: u64) -> &'
             continue;
         }
         if !entry.key_picture && last_sent.is_none_or(|seq| entry.seq != seq + 1) {
-            if last_sent.is_some() {
-                // The ring evicted units we never sent. Delta pictures
-                // beyond the gap refer to pictures the headset lacks.
-                restart_at = Some(window.mbps);
-            }
+            // The ring evicted the opening key or units we never sent.
+            // Delta pictures beyond the gap refer to pictures the headset lacks.
+            restart_at = Some(window.mbps);
             continue;
         }
         let began = Instant::now();
