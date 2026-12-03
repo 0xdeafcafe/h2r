@@ -386,6 +386,7 @@ impl Job {
                     player,
                     pos: None,
                     facing: Some([c, s, 0.0]),
+                    exact: false,
                 },
             ),
             (None, _) => Err("the agent-calls feature is off".into()),

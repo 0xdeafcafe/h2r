@@ -363,6 +363,13 @@ pub struct SetParams {
     /// a little above the point, its physics told.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pos: Option<[f64; 3]>,
+    /// With `pos`: put the unit exactly there with the game's object move
+    /// (`object_set_position`, `0xb75a0`) instead of the placement, which
+    /// searches for room and refuses a point outside the level's rooms
+    /// (above the map). The unit stays in a vehicle it rides and falls from
+    /// the point unless something holds it (the `noclip` cheat).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub exact: bool,
     /// Turn the unit and its player's view: degrees about +z from +x
     /// (`world.query`'s `yaw`).
     #[serde(default, skip_serializing_if = "Option::is_none")]

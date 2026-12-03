@@ -10,7 +10,8 @@
 //! the renderer's `pass.first_person` toggle (`render.toggle`) off, where
 //! a renderer declares it. Then it places the player with
 //! `sim.state.set`'s teleport (the game's own, at the next tick) at the
-//! camera point, facing down.
+//! camera point, `exact` (the object move: the placement refuses a point
+//! outside the level's rooms), facing down.
 //!
 //! Where: `over: "fight"` looks down on the densest group of actors (the
 //! actor with the most others within `radius`, and the centroid of that
@@ -327,6 +328,8 @@ impl Sim {
         let set = SetParams {
             player: id,
             pos: Some(camera),
+            // Above the map is outside every room: the placement refuses it.
+            exact: true,
             yaw: Some(yaw),
             pitch: Some(pitch),
             ..SetParams::default()

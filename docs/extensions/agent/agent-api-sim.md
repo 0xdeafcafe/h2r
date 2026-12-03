@@ -348,8 +348,9 @@ itself) and `hide_hud`. It hides the first-person arms and weapon with the
 renderer's `pass.first_person` toggle
 ([`render.toggle`](agent-api-edit.md#pass-toggles)), where the renderer
 declares it (not headless). Then it places the player at the camera point with
-[`sim.state.set`'s teleport](#the-games-own-functions-teleport-give-spawn),
-facing `yaw` and `pitch`.
+[`sim.state.set`'s teleport](#the-games-own-functions-teleport-give-spawn)
+with `exact: true` (the point is outside the level's rooms, where the
+game's placement refuses), facing `yaw` and `pitch`.
 
 - `over`: `fight` (default) looks down on the densest group of actors: the
   actor with the most others within `radius` (default 30 world units; a
@@ -402,7 +403,7 @@ boundary while the game ticks. The wire types are `agent_proto::sim`.
 | `sim.player.remove` | act | `{id}` or `{all: true}` |
 | `sim.player.list` | read | `players` (simulated players and their game player `player.<i>`) and `clankers` (the host's brain-driven bots and their brain state) |
 | `sim.player.pad` | act | `{id, steps, append?}` sets or appends pad steps for a phantom with a script source, in `input.pad`'s step format |
-| `sim.state.set` | act | `{player, pos?, yaw?, pitch?, facing? (or forward?), team?, health?, shield?, grenades?, ammo?}`: host writes; `pos` and the facing go through the game's own teleport, answered after the next tick |
+| `sim.state.set` | act | `{player, pos?, exact?, yaw?, pitch?, facing? (or forward?), team?, health?, shield?, grenades?, ammo?}`: host writes; `pos` and the facing go through the game's own teleport, answered after the next tick |
 | `sim.give` | act | `{player, weapon, ammo?, keep?}`: the game makes a weapon from a `weap` tag (datum or name) and gives it to the player's unit; answered after the next tick |
 | `sim.spawn` | act | `{tag, pos, yaw?}`: the game makes an object from its tag at `pos`; answered after the next tick |
 | `sim.view` | read | `{roots?}`: the game as one JSON document |
@@ -697,7 +698,11 @@ calls are queued.
   the co-op placement `PLAYER_PLACE_NEAR` (`0x14e970`; EBX the player, ESI
   the point, anchor -1, as `0x2a01ec` calls it), which takes the unit out
   of a vehicle (`0xe68c0` action `0x1e`) and places it through `0x14e200` a
-  little above the point. The facing: the unit's desired facing, aiming and
+  little above the point. The placement searches for room near the point
+  and refuses one outside the level's rooms; `exact: true` instead puts
+  the unit at the point with `object_set_position` (`0xb75a0`; EAX the
+  point, no orientation, the unit), no search, the unit left in a vehicle
+  it rides and falling from there unless held (the `noclip` cheat). The facing: the unit's desired facing, aiming and
   looking vectors (`+0x150`, `+0x15c`, `+0x180`, as `0x2a019e..0x2a01d9`
   writes them), a local player's view (`0x1874b0`: yaw and pitch into the
   player controls, `[0x4ed284] + 0x14 + 0x94 * user`, `+0x10`, `+0x14`),

@@ -372,6 +372,9 @@ pub enum Call {
         pos: Option<[f32; 3]>,
         /// A unit vector.
         facing: Option<[f32; 3]>,
+        /// `pos` with the object move, not the placement
+        /// (`SetParams::exact`).
+        exact: bool,
     },
     /// Make a weapon from `weapon` (a `weap` tag datum) and add it to
     /// `unit` with `unit_add_weapon`'s `mode`.
@@ -1613,6 +1616,7 @@ async fn run_call(
             player,
             pos,
             facing,
+            exact,
         } => {
             let unit = match cx.read(|m| player_unit(m, player)) {
                 Ok(Some(u)) => u,
@@ -1621,7 +1625,19 @@ async fn run_call(
             };
             let (unit, body, user) = unit;
             let mut out = serde_json::Map::new();
-            if let Some(p) = pos {
+            if let Some(p) = pos
+                && exact
+            {
+                cx.write(|m| put_vec(m, scratch + SCRATCH_POS, p))?;
+                cx.call(
+                    GuestCall::new(addr::OBJECT_SET_POSITION)
+                        .eax(scratch + SCRATCH_POS)
+                        .ecx(0)
+                        .edx(0)
+                        .args([unit, 0, 0]),
+                )
+                .await?;
+            } else if let Some(p) = pos {
                 cx.write(|m| put_vec(m, scratch + SCRATCH_POS, p))?;
                 let r = cx
                     .call(

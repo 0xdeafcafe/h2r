@@ -115,6 +115,7 @@ fn a_teleport_places_the_player_through_the_game_then_turns_unit_and_view() {
             player,
             pos: Some([10.0, 20.0, 3.0]),
             facing: Some(f),
+            exact: false,
         },
         |c, m| {
             if c.target == addr::PLAYER_PLACE_NEAR {
@@ -162,6 +163,40 @@ fn a_teleport_places_the_player_through_the_game_then_turns_unit_and_view() {
 }
 
 #[test]
+fn an_exact_teleport_moves_the_unit_with_the_object_move_and_no_placement() {
+    let w = world();
+    let (player, unit) = (w.player, w.unit);
+    let (out, calls, g) = one(
+        w,
+        Call::Teleport {
+            player,
+            pos: Some([10.0, 20.0, 900.0]),
+            facing: None,
+            exact: true,
+        },
+        |c, m| {
+            // The placement would refuse a point above the map.
+            if c.target == addr::PLAYER_PLACE_NEAR {
+                return al(0);
+            }
+            if c.target == addr::OBJECT_SET_POSITION && c.eax != Some(0) {
+                let p = vec3(m, c.eax.unwrap());
+                Body::at(UNIT_BODY).set_position(m, p).unwrap();
+            }
+            Regs::default()
+        },
+    );
+    let out = out.unwrap();
+    let targets: Vec<u32> = calls.iter().map(|c| c.target).collect();
+    assert_eq!(targets, [addr::OBJECT_SET_POSITION]);
+    // EAX the point, no orientation, the unit as the first argument.
+    assert_eq!(vec3(&g, calls[0].eax.unwrap()), [10.0, 20.0, 900.0]);
+    assert_eq!((calls[0].ecx, calls[0].edx), (Some(0), Some(0)));
+    assert_eq!(calls[0].args, vec![unit, 0, 0]);
+    assert_eq!(out["pos"], json!([10.0, 20.0, 900.0]));
+}
+
+#[test]
 fn a_teleport_the_placement_refuses_is_an_error_and_nothing_turns() {
     let w = world();
     let player = w.player;
@@ -171,6 +206,7 @@ fn a_teleport_the_placement_refuses_is_an_error_and_nothing_turns() {
             player,
             pos: Some([1.0, 2.0, 3.0]),
             facing: Some([0.0, 1.0, 0.0]),
+            exact: false,
         },
         |_, _| al(0),
     );
@@ -191,6 +227,7 @@ fn a_seated_unit_moves_only_by_its_position_and_says_why_it_did_not_turn() {
             player,
             pos: None,
             facing: Some([0.0, 1.0, 0.0]),
+            exact: false,
         },
         |_, _| Regs::default(),
     );
@@ -215,6 +252,7 @@ fn a_teleport_of_a_player_between_lives_is_refused_before_any_call() {
             player,
             pos: Some([0.0; 3]),
             facing: None,
+            exact: false,
         },
         |_, _| Regs::default(),
     );
@@ -383,6 +421,7 @@ fn queued_calls_run_then_the_tick_with_reentry_set() {
             player,
             pos: Some([1.0, 1.0, 1.0]),
             facing: None,
+            exact: false,
         },
     )
     .unwrap();

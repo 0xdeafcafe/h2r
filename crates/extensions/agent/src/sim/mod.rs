@@ -479,6 +479,7 @@ impl Sim {
                 player: handle,
                 pos: p.pos.map(|v| v.map(|c| c as f32)),
                 facing: facing.map(|v| v.map(|c| c as f32)),
+                exact: p.exact,
             },
         )
         .map_err(unavailable)?;
