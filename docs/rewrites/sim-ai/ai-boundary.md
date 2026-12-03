@@ -161,11 +161,20 @@ seam and a callout's),
 `take_stores` in `sim-bridge/src/sim_ai_host.rs` and `run_entry` in
 `sim-bridge/src/sim_ai_entries.rs`. Every crossing out scatters first, so
 a refresh drops what the pool held and loses nothing. `run_entry`'s
-crossing in and a callout's keep the pools the guest left alone since
-that reader's last crossing (`AiReads`): the scatter stores a pool's
+crossing in, a row's callout and a port's callout (`take_stores`, over
+the entries' reader) keep the pools the guest left alone since
+that reader's last crossing (`AiReads`), loaded records and all, so a
+port that calls out between two actors does not read them again: the scatter stores a pool's
 valid byte, a block and the spawners only when the guest's bytes differ,
 so a crossing that wrote nothing to a pool leaves its pages unwritten. A slot never loaded
 is the guest's record already: the scatter skips it even when it is dirty.
+
+A port's callout to a callee that reads and writes no store moves none:
+`x::call_level` sets `Args::storeless`, and `GuestHost::callout` then
+neither scatters before the call nor reads back after it. The level
+lookups of `x::coll` (a point's leaf and cluster, a cluster's flags,
+planes and matrix bit, the sphere and segment tests) are such callees;
+perception calls them for every actor and everything it notices.
 
 A load takes guest memory for itself, so a slot loaded inside a memory
 closure would take the runtime's memory lock twice. The crossings' own
