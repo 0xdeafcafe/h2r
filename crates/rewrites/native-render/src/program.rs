@@ -1065,6 +1065,31 @@ pub(crate) fn border_scope() -> BorderScope {
     BorderScope(BORDER.replace(true))
 }
 
+thread_local! {
+    /// Whether the passes this thread now compiles read a projective
+    /// stage's border where `w` is negative ([`behind_scope`]).
+    static BEHIND: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Holds [`behind_scope`]'s value until it is dropped.
+pub(crate) struct BehindScope(bool);
+
+impl Drop for BehindScope {
+    fn drop(&mut self) {
+        BEHIND.set(self.0);
+    }
+}
+
+/// Until the result is dropped, the passes this thread compiles read a
+/// stage's border colour for a projective fetch whose `w` is negative
+/// (`shaders::psh::PixelOptions::behind_clip`): a light's gel or volume
+/// projects from the light, and a fragment behind it would otherwise
+/// divide into the texture mirrored and be lit. The light passes use it
+/// ([`crate::light_look::compile_light`]).
+pub(crate) fn behind_scope() -> BehindScope {
+    BehindScope(BEHIND.replace(true))
+}
+
 /// A program's bind group layouts: its uniforms and textures, and the
 /// march's (`march`, [`crate::frame_graph::reflections::layout`]) when it
 /// marches.
@@ -1225,6 +1250,9 @@ fn translate_program(
         options.alpha_kill[n] = s.alpha_kill != 0;
         if BORDER.get() && p.dims[n].is_some() {
             options.border[n] = border_axes(s);
+        }
+        if BEHIND.get() && p.dims[n].is_some() {
+            options.behind_clip |= 1 << n;
         }
     }
     let ps = translate_pixel(&def, &options);

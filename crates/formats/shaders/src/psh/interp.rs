@@ -390,6 +390,10 @@ pub fn run(
                     TextureDim::D2 => s2([t[0] / t[3], t[1] / t[3]]),
                     TextureDim::D3 => s3(TextureDim::D3, [t[0] / t[3], t[1] / t[3], t[2] / t[3]]),
                     TextureDim::Cube => s3(TextureDim::Cube, [t[0], t[1], t[2]]),
+                };
+                // Behind the projector: the border, as the translation reads it.
+                if options.behind_clip & (1 << i) != 0 && dim != Some(TextureDim::Cube) && t[3] < 0.0 {
+                    r.t[i] = u.border[i];
                 }
             }
             Passthru => r.t[i] = clamp01(t),

@@ -518,6 +518,9 @@ fn compile(
     // (`crate::program::border_scope`): a light's attenuation volume is
     // bordered.
     let _border = crate::program::border_scope();
+    // A frustum light's gel and a sphere's volume project from the light:
+    // a fragment behind it reads the border, not the mirrored texture.
+    let _behind = crate::program::behind_scope();
     let t = translate_pass(&PassParts {
         microcode,
         pixel_shader: &look.pixel_shader,
@@ -1096,6 +1099,9 @@ pub(crate) mod tests {
             "instance constants"
         );
         assert!(p.state.blend.is_some());
+        // A fragment behind the light reads the volume's border, not the
+        // mirrored volume (`PixelOptions::behind_clip`).
+        assert_eq!(p.pixel_options.behind_clip & 0b1000, 0b1000);
 
         // The gel is 2D: the projective fetch follows the bound texture,
         // as D3D's texture-mode adjust does.

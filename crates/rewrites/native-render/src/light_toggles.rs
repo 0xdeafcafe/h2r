@@ -1,0 +1,121 @@
+//! Live light switches (docs/extensions/agent/agent-api-edit.md, "Light
+//! toggles"): `render.toggle`'s `light.*` names skip a light layer's draws
+//! or one light, to find which light pass draws a fault. Read where a
+//! light run records its draws (`native_lights_glue`'s `RunPass`); every
+//! light draws at start and nothing here is saved.
+//!
+//! | name              | skips                                                   |
+//! |-------------------|---------------------------------------------------------|
+//! | `light.layer12`   | every light's layer 12 passes (diffuse)                 |
+//! | `light.layer13`   | every light's layer 13 passes (specular)                |
+//! | `light.skip<N>`   | every pass of light `N`, in the order lights were first drawn |
+//!
+//! A light is named by its origin (the frame's first three words): the
+//! first draw of an origin gives it the next number ([`ordinal`]), and
+//! the game logs the number with the origin. `light.skip<N>` exists from
+//! the first `render.toggle` that names it
+//! (`hot_render::Hub::declare_toggle_family`).
+
+use std::collections::HashSet;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
+/// The prefix of every light toggle.
+pub const PREFIX: &str = "light.";
+/// The prefix of the per-light family.
+pub const SKIP_PREFIX: &str = "light.skip";
+
+/// A light layer's switch.
+pub const LAYER_DIFFUSE: usize = 12;
+pub const LAYER_SPECULAR: usize = 13;
+
+/// The `render.toggle` name of a layer's switch.
+pub fn layer_toggle(layer: usize) -> String {
+    format!("light.layer{layer}")
+}
+
+static LAYERS_OFF: AtomicU32 = AtomicU32::new(0);
+static ANY_SKIP: AtomicBool = AtomicBool::new(false);
+static SKIPPED: Mutex<Option<HashSet<u32>>> = Mutex::new(None);
+static SEEN: Mutex<Vec<[u32; 3]>> = Mutex::new(Vec::new());
+
+/// Switches a light layer (12 or 13) on or off.
+pub fn set_layer(layer: usize, on: bool) {
+    let bit = 1u32 << layer;
+    if on {
+        LAYERS_OFF.fetch_and(!bit, Ordering::Relaxed);
+    } else {
+        LAYERS_OFF.fetch_or(bit, Ordering::Relaxed);
+    }
+}
+
+/// Whether light layer `layer` draws.
+pub fn layer_drawn(layer: usize) -> bool {
+    layer >= 32 || LAYERS_OFF.load(Ordering::Relaxed) & (1 << layer) == 0
+}
+
+/// The number of the light at `origin` (its frame's first three words),
+/// and whether it is new.
+pub fn ordinal(origin: [u32; 3]) -> (u32, bool) {
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    match seen.iter().position(|o| *o == origin) {
+        Some(n) => (n as u32, false),
+        None => {
+            seen.push(origin);
+            (seen.len() as u32 - 1, true)
+        }
+    }
+}
+
+/// Skips (`on` false) or draws light `n`.
+pub fn set_light(n: u32, on: bool) {
+    let mut guard = SKIPPED.lock().unwrap_or_else(|e| e.into_inner());
+    let set = guard.get_or_insert_with(HashSet::new);
+    if on {
+        set.remove(&n);
+    } else {
+        set.insert(n);
+    }
+    ANY_SKIP.store(!set.is_empty(), Ordering::Release);
+}
+
+/// Whether light `n` draws.
+pub fn light_drawn(n: u32) -> bool {
+    !ANY_SKIP.load(Ordering::Acquire)
+        || !SKIPPED.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|s| s.contains(&n))
+}
+
+/// Applies a `light.skip<N>` name: the setter the hub's family calls.
+pub fn apply(name: &str, on: bool) -> Result<(), String> {
+    let n = name
+        .strip_prefix(SKIP_PREFIX)
+        .filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|n| n.parse::<u32>().ok())
+        .ok_or_else(|| format!("{name:?} is not light.skip<N> (N from the native-lights log line)"))?;
+    set_light(n, on);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layers_and_lights_switch_and_reset() {
+        assert!(layer_drawn(LAYER_DIFFUSE) && layer_drawn(LAYER_SPECULAR));
+        set_layer(LAYER_SPECULAR, false);
+        assert!(layer_drawn(LAYER_DIFFUSE) && !layer_drawn(LAYER_SPECULAR));
+        set_layer(LAYER_SPECULAR, true);
+        assert!(layer_drawn(LAYER_SPECULAR));
+
+        let (a, new_a) = ordinal([1, 2, 3]);
+        let (b, new_b) = ordinal([4, 5, 6]);
+        assert!(new_a && new_b && a != b);
+        assert_eq!(ordinal([1, 2, 3]), (a, false));
+        apply(&format!("light.skip{b}"), false).unwrap();
+        assert!(light_drawn(a) && !light_drawn(b));
+        apply(&format!("light.skip{b}"), true).unwrap();
+        assert!(light_drawn(b));
+        assert!(apply("light.skipx", false).is_err() && apply("light.skip", false).is_err());
+    }
+}

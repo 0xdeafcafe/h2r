@@ -110,6 +110,15 @@ pub struct PixelOptions {
     /// default) leaves the program as it was, byte for byte.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub glyph: u8,
+    /// Stages (bit `i` for stage `i`) whose plain 2D or 3D projective
+    /// fetch reads the stage's border colour where the coordinate's `w`
+    /// is negative: a point behind the projector, which dividing by `w`
+    /// would mirror back into the texture. A light's gel and attenuation
+    /// stages set it (`native_render::program`, "behind the projector").
+    /// Zero (the default) is retail's program, byte for byte, and is left
+    /// out of persisted keys.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub behind_clip: u8,
     /// Hard shadows (Vibey lighting, docs/rewrites/native-render/lighting/vibey-lighting.md, "The edge"):
     /// per shadow stage, the stages that sample the same shadow map, as a
     /// mask (bit `n` for stage `n`). A shadow stage with a non-zero mask
@@ -1038,6 +1047,15 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                     ));
                 }
                 let glyph_stage = glyph & (1 << i) != 0 && sign == 0 && axes == 0;
+                // A point behind the projector (`w < 0`) reads the border
+                // colour, not the mirror image the divide would give.
+                let behind = |line: String| {
+                    if options.behind_clip & (1 << i) == 0 {
+                        return line;
+                    }
+                    let (head, fetch) = line.split_once(" = ").unwrap();
+                    format!("{head} = select({}, xps.border[{i}], {tc}.w < 0.0);", fetch.trim_end_matches(';'))
+                };
                 match textures[i].unwrap() {
                     TextureDim::D2 if glyph_stage && mode == TexMode::Project2d => format!(
                         "{{\n        let guest = {};\n        let uv = ({tc}.xy / {tc}.w) * xps.tex_scale[{i}].xy;\n        let px = uv * vec2f(textureDimensions(xps_tex{i}, 0));\n        let k = 1.0 / max(max(length(dpdx(px)), length(dpdy(px))), 1e-6);\n        t{i} = xps_glyph(xps_tex{i}, guest, uv, k);\n    }}",
@@ -1056,8 +1074,12 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                             sample2(&format!("{tc}.xy / {tc}.w"))
                         )
                     }
-                    TextureDim::D2 => format!("t{i} = {};", sample2(&format!("{tc}.xy / {tc}.w"))),
-                    TextureDim::D3 => format!("t{i} = {};", sample(&format!("{tc}.xyz / {tc}.w"))),
+                    TextureDim::D2 => {
+                        behind(format!("t{i} = {};", sample2(&format!("{tc}.xy / {tc}.w"))))
+                    }
+                    TextureDim::D3 => {
+                        behind(format!("t{i} = {};", sample(&format!("{tc}.xyz / {tc}.w"))))
+                    }
                     TextureDim::Cube => {
                         let r = format!("{tc}.xyz");
                         format!("t{i} = {};", reflect(i, sample(&r), &r))

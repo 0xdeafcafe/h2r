@@ -1550,3 +1550,33 @@ fn glyph_filter_changes_only_its_stages() {
     let back: PixelOptions = serde_json::from_str(&json).unwrap();
     assert_eq!(back.glyph, 0);
 }
+
+/// A projective stage that reads its border behind the projector
+/// (`PixelOptions::behind_clip`): `w < 0` would otherwise divide into the
+/// texture mirrored, and light what lies behind a light.
+#[test]
+fn a_projective_fetch_behind_the_projector_reads_the_border() {
+    let d = def(
+        &[(
+            inputs(REG_T0, REG_V0, 0, 0),
+            outputs(REG_R0, 0, 0, 0),
+            inputs(REG_T0 | CHAN_ALPHA, REG_V0 | CHAN_ALPHA, 0, 0),
+            outputs(REG_R0, 0, 0, 0),
+        )],
+        [TEX_PROJECT2D, 0, 0, 0],
+    );
+    let run = |options: &PixelOptions, w: f32| {
+        let mut inp = Inputs::default();
+        inp.d0 = [1.0; 4];
+        inp.t[0] = [0.0, 0.0, 0.0, w];
+        let s = Flat([[0.5, 0.5, 1.0, 0.8], [0.0; 4], [0.0; 4], [0.0; 4]]);
+        interp::run(&d, options, &inp, &PixelUniforms::default(), &s).unwrap()
+    };
+    let clipped = PixelOptions { behind_clip: 1, ..Default::default() };
+    approx(run(&clipped, 1.0), [0.5, 0.5, 1.0, 0.8]);
+    approx(run(&clipped, -1.0), [0.0; 4]);
+    approx(run(&PixelOptions::default(), -1.0), [0.5, 0.5, 1.0, 0.8]);
+    let wgsl = |o: &PixelOptions| psh::translate(&d, o).body;
+    assert!(wgsl(&clipped).contains("t0.w < 0.0") || wgsl(&clipped).contains(".w < 0.0)"));
+    assert!(!wgsl(&PixelOptions::default()).contains(".w < 0.0"));
+}

@@ -65,6 +65,7 @@ fn install_overrides(agent: &agent::Agent, watch: bool) {
     let hub = hot_render::global();
     declare_pass_toggles(hub);
     declare_structure_toggles(hub);
+    declare_light_toggles(hub);
     agent::hot::add_render_methods(agent, hub);
     if !watch {
         hub.set_dir(Some(agent_proto::hot::default_override_dir()));
@@ -125,6 +126,28 @@ fn declare_structure_toggles(hub: &hot_render::Hub) {
         structure::PREFIX,
         "one structure part in every layer it draws (render.pick names them)",
         structure::apply,
+    );
+}
+
+/// The `light.*` toggles (docs/extensions/agent/agent-api-edit.md, "Light
+/// toggles"): layers 12 and 13 of every light, and the family that makes
+/// `light.skip<N>` on first use. Each is read where a light run records
+/// its draws (`native_render::light_toggles`).
+#[cfg(feature = "gpu")]
+fn declare_light_toggles(hub: &hot_render::Hub) {
+    use native_render::light_toggles as lights;
+    for (layer, what) in [(lights::LAYER_DIFFUSE, "diffuse"), (lights::LAYER_SPECULAR, "specular")] {
+        hub.declare_toggle_with(
+            &lights::layer_toggle(layer),
+            true,
+            &format!("every light's layer {layer} passes ({what}; off: skipped)"),
+            move |on| lights::set_layer(layer, on),
+        );
+    }
+    hub.declare_toggle_family(
+        lights::SKIP_PREFIX,
+        "every pass of one light (N from the native_lights log line; off: skipped)",
+        lights::apply,
     );
 }
 

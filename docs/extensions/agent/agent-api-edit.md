@@ -25,7 +25,7 @@ is `$H2_RENDER_OVERRIDES`, else `render-overrides` in the cache directory.
 | `render.programs` | read | `{vertex?, limit?}` | the translated programs, by id |
 | `render.dump` | act | `{program?, to?}` | writes translated WGSL, the start of an override |
 | `render.param` | act | none, `{name}`, `{name, value}` | lists, reads, sets (`value: null` resets) a parameter |
-| `render.toggle` | act | none, `{name, on}` | lists, sets (`on: null` resets) a toggle: `overrides`, one `pass.*` per native pass ([Pass toggles](#pass-toggles)), and `structure.*` for structure layers and parts ([Structure toggles](#structure-toggles)) |
+| `render.toggle` | act | none, `{name, on}` | lists, sets (`on: null` resets) a toggle: `overrides`, one `pass.*` per native pass ([Pass toggles](#pass-toggles)), `structure.*` for structure layers and parts ([Structure toggles](#structure-toggles)), and `light.*` for light layers and single lights ([Light toggles](#light-toggles)) |
 
 All three edit writes check the session at the game boundary. Co-op, clients,
 matchmade or other-hosted Live games, film playback and unknown sessions
@@ -130,6 +130,31 @@ different besides the missing part.
 h2 agent render toggle structure.layer15 off
 h2 agent render toggle structure.cluster7.part2 off
 h2 agent render toggle structure.cluster7.part2 reset
+```
+
+### Light toggles
+
+Light passes are switched live to find which light or layer draws a lit
+fault. All draw at start; nothing is saved.
+
+| Toggle | Off skips |
+|---|---|
+| `light.layer12` | every light's layer 12 passes (diffuse) |
+| `light.layer13` | every light's layer 13 passes (specular, which reads the alpha layer 12 wrote) |
+| `light.skip<N>` | every pass of light `N`: its shadow layers and layers 12 and 13 |
+
+A light is numbered in the order its origin (the frame's first three
+words) was first drawn; the game logs `light N at (x, y, z)` (target
+`native_lights`) on that first draw. `light.skip<N>` is made by the first
+`render.toggle` that names it (`Hub::declare_toggle_family`). The switches
+are `crates/rewrites/native-render/src/light_toggles.rs`, read in
+`RunPass::draws` (`native_lights_glue.rs`); the toggles are declared in
+`crates/extensions/game/src/hot_glue.rs`. The light tiles
+(`light_tiles_gpu`) are not drawn by the game, so they have no toggle.
+
+```sh
+h2 agent render toggle light.layer13 off
+h2 agent render toggle light.skip3 off
 ```
 
 ### Raw edits

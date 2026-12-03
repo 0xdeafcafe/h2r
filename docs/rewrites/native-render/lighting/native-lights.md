@@ -407,6 +407,13 @@ view does not hold`) and left out, and the light draws over the rest.
   per-part state). A generated gel needs the light's producer and a
   matching texture view on each copy. A failed reservation retains the
   original draw.
+- **Behind the light.** A light pass's projective fetch (the gel, the
+  attenuation volume: `Project2d`, `Project3d`) divides by `w`, which is
+  negative for a fragment behind the light and would mirror it back into
+  the texture and light it up to the light's plane. The light passes
+  compile with `PixelOptions::behind_clip` (`program::behind_scope`,
+  set in `compile_light`) for each bound stage: a fetch with `w < 0` reads
+  the stage's border colour instead (see "Not verified").
 - **Shading.** Each draw takes its view constants and W range at issue,
   the light's 36 frame words in `c[31..39]`, material colours and
   inherited culling. A pass that sets no `CULLMODE` draws with the cull
@@ -446,6 +453,7 @@ view does not hold`) and left out, and the light draws over the rest.
 
 ## Not verified
 
+- That retail's frustum and gel passes read nothing behind the light: "Behind the light" is derived from a lit region ending at a straight line on 03a, not from the retail pass's own cut (a clip stage, an attenuation term or the NV2A's divide).
 - Real-map admission counts and pixel parity for mixed gathered models, placements and BSP parts whose base draw stays on D3D.
 - A first-person light's layers drawn from the scene against the guest's (pixel parity over the first-person weapon in a lit room), and that the target bound at the loop's start is the first person's.
 - A shadowed light's layers 10, 11 and 14 against retail (pixel parity on 03a_oldmombasa's projected lights), including the caster viewport and the receivers' texcoord scale.

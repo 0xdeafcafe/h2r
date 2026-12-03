@@ -249,3 +249,25 @@ fn structure_layers_and_parts_are_render_toggles_that_hide_them() {
     assert!(hub.set_toggle("structure.layer40", Some(false)).unwrap_err().contains("not below 32"));
     assert!(hub.set_toggle("structure.nonsense", Some(false)).is_err());
 }
+
+/// `light.layer12`, `light.layer13` and `light.skip<N>` are `render.toggle`s
+/// that switch what a light run records.
+#[cfg(feature = "gpu")]
+#[test]
+fn light_layers_and_lights_are_render_toggles() {
+    use native_render::light_toggles as lights;
+    let hub = hot_render::Hub::new();
+    declare_light_toggles(&hub);
+    let listed: Vec<String> = hub.toggles().into_iter().map(|t| t.name).collect();
+    assert!(listed.contains(&"light.layer12".into()) && listed.contains(&"light.layer13".into()), "{listed:?}");
+    hub.set_toggle("light.layer13", Some(false)).unwrap();
+    assert!(lights::layer_drawn(12) && !lights::layer_drawn(13));
+    hub.set_toggle("light.layer13", None).unwrap();
+    assert!(lights::layer_drawn(13));
+    let (n, _) = lights::ordinal([0xdead, 0xbeef, 0xf00d]);
+    hub.set_toggle(&format!("light.skip{n}"), Some(false)).unwrap();
+    assert!(!lights::light_drawn(n));
+    hub.set_toggle(&format!("light.skip{n}"), None).unwrap();
+    assert!(lights::light_drawn(n));
+    assert!(hub.set_toggle("light.skipper", Some(false)).is_err());
+}

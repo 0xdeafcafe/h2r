@@ -1680,10 +1680,25 @@ impl RunPass {
         } else {
             None
         };
+        // The live light switches (`render.toggle` `light.*`,
+        // native_render::light_toggles): one light, or a layer of them.
+        let origin = [self.light.constants.frame[0], self.light.constants.frame[1], self.light.constants.frame[2]];
+        let (number, new) = native_render::light_toggles::ordinal(origin);
+        if new {
+            logging::info!(
+                target: "native_lights",
+                "light {number} at ({}, {}, {}): render.toggle light.skip{number}",
+                f32::from_bits(origin[0]),
+                f32::from_bits(origin[1]),
+                f32::from_bits(origin[2]),
+            );
+        }
+        let light_on = native_render::light_toggles::light_drawn(number);
         let draws: Vec<_> = self
             .light
             .draws
             .iter()
+            .filter(|p| light_on && native_render::light_toggles::layer_drawn(p.layer))
             .filter_map(|p| {
                 let (compiled, local) = match (receiving, p.compiled.local.as_ref()) {
                     (true, Some(program)) => match &published {
