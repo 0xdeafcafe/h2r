@@ -157,6 +157,9 @@ impl Memory {
     pub(crate) fn contention(&self) -> crate::services::Contention {
         self.contention.snapshot()
     }
+    pub(crate) fn waits(&self) -> Vec<crate::services::LockWait> {
+        self.contention.by_pair()
+    }
     pub(crate) fn lock(&self) -> MemoryGuard<'_> {
         let parking = self.parking.load(Ordering::Relaxed);
         let mut restore = if parking { self.leave_running() } else { NO_RESTORE };

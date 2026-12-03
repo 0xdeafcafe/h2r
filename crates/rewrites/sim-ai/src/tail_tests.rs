@@ -507,3 +507,23 @@ fn the_location_plane_test_gets_its_point_in_edi() {
     let point = mem.iter().flatten().find(|m| m.at == Slot::Reg(Reg::Edi)).expect("edi points at the point");
     assert_eq!(point.words, vec![1.0f32.to_bits(), 2.0f32.to_bits(), 3.0f32.to_bits()]);
 }
+
+/// `263ed0` takes the actor's range from the character tags (`1e51a0`'s port), not a guest call, and
+/// both its cluster lookups (`11bf30`) are calls that move no store: perception asks them for every
+/// actor and everything it notices.
+#[test]
+fn perception_reads_the_range_from_the_tags_and_moves_no_store_for_the_cluster_lookups() {
+    let mut w = World::new();
+    w.character(CHAR, NONE, 0x4c, 1);
+    let a = w.actor(CHAR);
+    let mut eye = [0u32; 14];
+    eye[10] = 3;
+    let target = crate::x::coll::Location { leaf: 7, cluster: 4, bsp: 0 };
+    let r = with_cx!(w, cx, crate::perception::f263ed0(&mut cx, a, [1000.0, 0.0, 0.0], &eye, target, 2, 0).await);
+    assert_eq!(r, 0, "a point far past the range is not noticed");
+    let addrs: Vec<u32> = w.probe.calls.iter().map(|(addr, _)| *addr).collect();
+    assert!(!addrs.contains(&0x1e51a0), "the range is the port's, no guest call: {addrs:x?}");
+    let lookups: Vec<&Args> = w.probe.calls.iter().filter(|(addr, _)| *addr == 0x11bf30).map(|(_, args)| args).collect();
+    assert_eq!(lookups.len(), 2, "the eye's and the target's cluster: {addrs:x?}");
+    assert!(lookups.iter().all(|args| args.storeless));
+}

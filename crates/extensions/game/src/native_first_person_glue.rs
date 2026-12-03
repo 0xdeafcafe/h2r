@@ -851,6 +851,12 @@ impl native_render::stage::Stage for FirstPersonPass {
         }
     }
 
+    fn set_aux_depth(&mut self, swaps: &[(frame_scene::AuxDepth, frame_scene::AuxDepth)]) {
+        for (_, draw) in &mut self.draws {
+            draw.set_aux_depth(swaps);
+        }
+    }
+
     fn name(&self) -> &'static str { "first_person" }
 
     fn pass(&self) -> Option<native_render::passes::Pass> { Some(native_render::passes::Pass::FirstPerson) }

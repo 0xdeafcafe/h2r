@@ -374,6 +374,7 @@ mod tests {
             present: gfx::present_camera::Present::Guest { image: None, reference: false },
             readback: None,
             observe: None,
+            projection_factor: None,
         }
     }
 

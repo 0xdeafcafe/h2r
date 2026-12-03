@@ -319,6 +319,18 @@ impl Stage for LayerViewPass {
         }
     }
 
+    /// The object draws toggling the auxiliary state draw the display
+    /// frame's rows, as layer 3's do.
+    fn set_aux_depth(&mut self, swaps: &[(frame_scene::AuxDepth, frame_scene::AuxDepth)]) {
+        for run in &mut self.runs {
+            if let LayerRun::Objects(draws) = run {
+                for (_, draw) in draws {
+                    draw.set_aux_depth(swaps);
+                }
+            }
+        }
+    }
+
     /// The layer the stage draws: the frame graph's reflection copy goes
     /// before layer 8's first stage of a view.
     fn layer(&self) -> Option<u8> {

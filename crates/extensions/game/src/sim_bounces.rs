@@ -329,6 +329,7 @@ pub fn tick(g: &mut runtime::Guest, seats: &[Seat]) -> Ticked {
                         player,
                         pos: Some(to),
                         facing: Some([facing[0], facing[1], 0.0]),
+                        exact: false,
                     },
                 ),
                 (None, _) => Err("no guest calls queue (agent-calls is off)".into()),

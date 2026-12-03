@@ -18,6 +18,7 @@ use super::bots::{Bot, FakeBots, NotLanded, PadSource};
 use crate::{Agent, GameStatus, Reader};
 
 mod authorization;
+mod overhead;
 
 const PLAYERS_HDR: u32 = 0x8000_0000;
 const OBJECTS_HDR: u32 = 0x8010_0000;
@@ -757,6 +758,7 @@ fn a_teleport_goes_through_the_games_placement_and_answers_after_the_tick() {
         player,
         pos,
         facing,
+        ..
     } = calls[0].clone()
     else {
         panic!("{calls:?}");
@@ -1783,6 +1785,7 @@ fn a_mark_keeps_the_local_players_place_and_a_recall_teleports_back() {
         player,
         pos,
         facing,
+        ..
     } = calls[0].clone()
     else {
         panic!("{calls:?}");

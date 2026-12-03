@@ -741,6 +741,10 @@ struct ModelDraw {
     /// What the auxiliary state toggle sets, for an entry toggling it
     /// (`frame_scene::EntryState::aux_depth`).
     aux_depth: Option<frame_scene::AuxDepth>,
+    /// The rows this walk draws with in place of `aux_depth`: a display
+    /// frame's, re-based onto its blended camera
+    /// (`native_render::stage::Stage::set_aux_depth`).
+    aux_shown: Option<frame_scene::AuxDepth>,
 }
 
 impl std::fmt::Debug for ModelDraw {
@@ -775,7 +779,7 @@ impl ModelDraw {
             layout: &buffer.layout,
             nodes: &self.rows,
             decompression: section.decompression,
-            aux_depth: self.aux_depth.as_ref(),
+            aux_depth: self.aux_shown.as_ref().or(self.aux_depth.as_ref()),
         })
     }
 }
@@ -1057,6 +1061,7 @@ impl LightsWorld {
                 scene_rows: rows.clone(),
                 rows: Vec::new(),
                 aux_depth,
+                aux_shown: None,
             }),
             inherited: None,
         };
@@ -1212,6 +1217,7 @@ impl LightsWorld {
                     scene_rows: rows.clone(),
                     rows: Vec::new(),
                     aux_depth: None,
+                    aux_shown: None,
                 }),
                 inherited: None,
             },
@@ -1575,6 +1581,12 @@ impl Stage for RunPass {
             let range = model.scene_rows.start as usize..model.scene_rows.end as usize;
             model.rows.clear();
             model.rows.extend_from_slice(&rows[range]);
+        }
+    }
+
+    fn set_aux_depth(&mut self, swaps: &[(frame_scene::AuxDepth, frame_scene::AuxDepth)]) {
+        for model in self.light.draws.iter_mut().filter_map(|draw| draw.model.as_mut()) {
+            model.aux_shown = model.aux_depth.and_then(|a| swaps.iter().find(|(sealed, _)| *sealed == a).map(|(_, drawn)| *drawn));
         }
     }
 

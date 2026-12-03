@@ -145,7 +145,7 @@ Six mechanisms join Rust and lifted code. Counts are the graph's `owners` rows (
 | Shared memory | both | records live at retail addresses; a row imports and scatters the stores it names | 25 port and 10 guest row lines | `seam-ledger.toml`, `Host::scatter` and `gather` |
 | Host answer | lifted to host | a library entry or data word is answered by an override | 251 entries and 67 data words | `boot::registration::host_answers` |
 
-The ledger's callout lines per store (`[callout_rows]`): objects 410, rng 351, AI 336, physics 32, players 62, game 22, seats 16, effects 3, lights 2; anim, sound, scripts, ext and input are 0 in all three tables. Callout lines are the crash class: a wrong register in a hand-built frame corrupts a record some ticks later ([lifted-to-rust-map.md](sim-bridge/lifted-to-rust-map.md), "Why seams come first").
+The ledger's callout lines per store (`[callout_rows]`): objects 403, rng 339, AI 327, physics 32, players 62, game 22, seats 16, effects 3, lights 2; anim, sound, scripts, ext and input are 0 in all three tables. Callout lines are the crash class: a wrong register in a hand-built frame corrupts a record some ticks later ([lifted-to-rust-map.md](sim-bridge/lifted-to-rust-map.md), "Why seams come first").
 
 Gaps are `logging::gap!` sites: the run logs once and carries on (`H2_GAPS=panic` stops in tests). 154 sites across `crates/rewrites`, none outside it:
 
@@ -168,7 +168,7 @@ Each section: what Rust owns, what is still lifted, the seams, the gaps. Crate l
 | Rust owns | `sim-ai` (51,000 lines): the update frame, actors, perception, targeting scoring, clumps, path references and build, firing positions. The `ai` row (`engine::ai_update::row`) is a `World` row |
 | Still lifted | 1,375 functions, 426 KB: behaviours, aim and fire, movement, squads, orders, swarms, command scripts, dialogue, path search. The boundary is "senses and routes in Rust, how it decides retail" ([ai-boundary.md](sim-ai/ai-boundary.md)) |
 | Pruned | 22 functions, 4.9 KB |
-| Seams | `World` row to guest: 336 ledger callout lines, the `sim_ai::x` wrappers (`engine::ai_update::callees::TABLE`). Lifted to Rust: entries such as target scoring are replaced. Script builtins and the UI call AI entries (HaloScript, UI/HUD). Shared memory: both sides read and write the same guest records |
+| Seams | `World` row to guest: 327 ledger callout lines, the `sim_ai::x` wrappers (`engine::ai_update::callees::TABLE`); the level lookups move no store and the getters (an object's position and type, an actor's tag elements) write none. Lifted to Rust: entries such as target scoring are replaced. Script builtins and the UI call AI entries (HaloScript, UI/HUD). Shared memory: both sides read and write the same guest records |
 | Gaps | 30 (`sim-ai` 29, `ai_update/row.rs` 1) |
 
 ### HaloScript
@@ -208,7 +208,7 @@ Each section: what Rust owns, what is still lifted, the seams, the gaps. Crate l
 | Rust owns | `sim-objects` (59,000 lines: core, walks, damage, lights, markers, functions, kinds for biped, projectile, weapon, creature, device, scenery, item), `engine::sim_objects` (17,000 lines of register-level ports), `sim_native` (7,000), `lights_seam`, `lifecycle_objects`. The `lights` row is a `World` row; the four object lifecycle slots are Rust over the table. 166 entries replaced, 69 hooked |
 | Still lifted | 968 functions, 283 KB: most unit, vehicle and device bodies. The three walks (`objects_before_physics`, `objects_after_physics`, `objects_final`) are the only `Guest` rows of the tick |
 | Pruned | 69 functions, 36 KB |
-| Seams | the hub: 410 ledger callout lines (the largest), 3 port and 3 guest row lines. Lifted AI, script and player code call object entries (replaced or hooked); `World` rows call lifted object leaves. Shared memory: the objects table is scattered and gathered at row seams |
+| Seams | the hub: 403 ledger callout lines (the largest), 3 port and 3 guest row lines. Lifted AI, script and player code call object entries (replaced or hooked); `World` rows call lifted object leaves. Shared memory: the objects table is scattered and gathered at row seams |
 | Gaps | 2 (`sim-objects` 1, `engine::sim_objects/transform.rs` 1) |
 
 ### Collision

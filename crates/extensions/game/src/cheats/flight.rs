@@ -5,8 +5,11 @@
 //! `0xc6e02..0xc6e9a`) left in the unit after the tick: the control flags,
 //! the throttle and the aiming vector. Fly sets the body's velocity and
 //! leaves the move to the game's physics, collision and all, the way our
-//! Acrophobia skull does. Noclip holds a position of its own and writes it
-//! over whatever the physics did, so walls never stop it. Turning noclip
+//! Acrophobia skull does. Noclip holds a position of its own and moves the
+//! body there before each tick with the game's own move
+//! (`object_set_position`, [`hold`] and the cheats' `before` row), which
+//! tells the body's physics, its pose and its place in the world, so the
+//! whole unit goes through walls, not just the view. Turning noclip
 //! off hands the body back to the physics where it is, then watches it for
 //! [`WATCH_SECONDS`]: shielded from damage, and put back on the last floor
 //! the physics stood it on if it is stuck or falls far.
@@ -59,6 +62,10 @@ pub const STILL: f32 = 0.001;
 pub const STUCK_SECONDS: f32 = 0.5;
 /// Fallen: this far (world units) below where noclip let go.
 pub const FALL_RESCUE: f32 = 20.0;
+/// Noclip: a body this far (world units) from where the last tick left it
+/// was moved between ticks by someone else (a teleport); noclip holds it
+/// there instead.
+pub const MOVED: f32 = 0.01;
 
 /// What the player is asking for this tick.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -180,8 +187,13 @@ pub struct Pilot {
     pub crouch_was: bool,
     /// Seconds the stick has been held past [`BOOST_STICK`].
     pub held: f32,
-    /// Noclip: the position we hold.
+    /// Noclip: the position we hold; the body is moved there before the
+    /// next tick ([`hold`]).
     pub at: Option<[f32; 3]>,
+    /// Noclip: where the last tick left the body.
+    pub seen: Option<[f32; 3]>,
+    /// A rescue's floor: the body is moved there before the next tick.
+    pub put: Option<[f32; 3]>,
     /// The last floor the physics stood the body on (or where flight
     /// began): where a stuck or falling body goes back to.
     pub safe: Option<[f32; 3]>,
@@ -196,8 +208,12 @@ impl Pilot {
 
     /// Whether there is anything left to do with flight off.
     pub fn idle(&self) -> bool {
-        !self.flying && self.at.is_none() && self.watch.is_none()
+        !self.flying && self.at.is_none() && self.watch.is_none() && self.put.is_none()
     }
+}
+
+fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
+    (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f32>().sqrt()
 }
 
 fn add(a: [f32; 3], v: [f32; 3], dt: f32) -> [f32; 3] {
@@ -258,14 +274,20 @@ pub fn step(
             at
         };
         p.at = Some(at);
-        set_vec3(m, b.wrapping_add(BODY_POSITION), at)?;
+        p.seen = Some(pos);
+        // The move itself is the game's, before the next tick ([`hold`]):
+        // a write of the position alone would move the view and leave the
+        // body, its physics and its pose where they were.
         set_vec3(m, vel, [0.0; 3])?;
         // Back with fly on: keep flying from here.
         p.flying = fly;
         p.lifted = fly;
         return Ok(None);
     }
-    if let Some(at) = p.at.take() {
+    p.seen = None;
+    if p.at.take().is_some() {
+        // Where the last move and tick left the body.
+        let at = if pos.iter().all(|c| c.is_finite()) { pos } else { p.safe.unwrap_or(pos) };
         p.watch = Some(Watch::new(at, true));
         said = Some(format!(
             "cheats: noclip off for player {}: back to the physics at ({:.2}, {:.2}, {:.2})",
@@ -302,7 +324,8 @@ pub fn step(
         let pushing = c.stick() > 0.5;
         if w.step(pos, grounded, pushing, dt) {
             if let Some(safe) = p.safe {
-                set_vec3(m, b.wrapping_add(BODY_POSITION), safe)?;
+                // With the game's move before the next tick, as noclip's.
+                p.put = Some(safe);
                 set_vec3(m, vel, [0.0; 3])?;
                 said = Some(format!(
                     "cheats: player {} was stuck or falling after noclip: put back at ({:.2}, {:.2}, {:.2})",
@@ -317,4 +340,30 @@ pub fn step(
         }
     }
     Ok(said)
+}
+
+/// Before a tick: where to move the body with the game's own move
+/// (`object_set_position`): a rescue's floor, once, or the position noclip
+/// holds. `None` when there is nothing to move, or when noclip's body was
+/// moved since the last tick by someone else (a teleport), in which case
+/// noclip holds it where it now is.
+pub fn hold(m: &dyn GuestMemory, body: u32, p: &mut Pilot) -> Result<Option<[f32; 3]>, MemFault> {
+    if let Some(put) = p.put.take() {
+        return Ok(Some(put));
+    }
+    let Some(at) = p.at else {
+        return Ok(None);
+    };
+    let pos = m.vec3(body.wrapping_add(BODY_POSITION))?;
+    if let Some(seen) = p.seen
+        && pos.iter().all(|c| c.is_finite())
+        && distance(pos, seen) > MOVED
+    {
+        p.at = Some(pos);
+        p.seen = Some(pos);
+        return Ok(None);
+    }
+    // Where the move leaves it: not a move of someone else's.
+    p.seen = Some(at);
+    Ok(Some(at))
 }

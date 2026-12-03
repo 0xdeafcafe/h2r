@@ -335,6 +335,53 @@ fn the_first_person_stays_locked_to_the_blended_camera() {
     assert!((len(out.nodes[0].position) - 0.5f32.sqrt()).abs() < 1e-4);
 }
 
+/// A view-projection's rows for `c`: camera-space forward, left and up,
+/// then w as the depth along forward, as `AuxDepth::rows` hold `B`'s.
+fn aux_rows(c: &Camera) -> [Row; 4] {
+    let inv = camera_frame(c).unwrap().rigid_inverse().to_rows();
+    [inv[1], inv[2], [0.0, 0.0, 0.0, 0.25], inv[0]]
+}
+
+fn clip(rows: &[Row; 4], p: V3) -> [f32; 4] {
+    rows.map(|r| r[0] * p[0] + r[1] * p[1] + r[2] * p[2] + r[3])
+}
+
+#[test]
+fn the_first_persons_aux_rows_follow_the_blended_camera() {
+    // The weapon's parts draw through the view's auxiliary rows, `B`'s
+    // view-projection. Placed by the blended camera, the weapon must
+    // project where `B`'s own weapon does through `B`'s rows; `B`'s rows
+    // as they are see it from `B`'s eye, a quarter turn away.
+    let ahead = |yaw: f32, at: V3| node([at[0] + yaw.cos(), at[1] + yaw.sin(), 0.0], yaw);
+    let (eye_a, eye_b) = ([0.0, 0.0, 0.0], [0.4, 0.0, 0.0]);
+    let quarter = std::f32::consts::FRAC_PI_2;
+    let mut a = scene(ViewKind::FirstPerson, looking(0.0, eye_a), ahead(0.0, eye_a), 1);
+    let mut b = scene(ViewKind::FirstPerson, looking(quarter, eye_b), ahead(quarter, eye_b), 2);
+    for s in [&mut a, &mut b] {
+        let rows = aux_rows(&s.views[0].camera);
+        s.views[0].aux_depth = Some(AuxDepth { scale: 0.15, rows, clip: [1.0, 2.0], rest_rows: rows, rest_clip: [3.0, 4.0] });
+    }
+    let out = blend(&a, &b, 0.5);
+    let drawn = out.apply(&b);
+    let aux = drawn.views[0].aux_depth.expect("the view keeps its auxiliary state");
+    let weapon = drawn.nodes[0].position;
+    let want = clip(&b.views[0].aux_depth.unwrap().rows, b.nodes[0].position);
+    for got in [clip(&aux.rows, weapon), clip(&aux.rest_rows, weapon)] {
+        assert!(got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-4), "{got:?} != {want:?}");
+    }
+    assert_eq!((aux.scale, aux.clip, aux.rest_clip), (0.15, [1.0, 2.0], [3.0, 4.0]), "only the rows move");
+
+    // The world through the rebased rows is seen from the blended eye.
+    let cam = drawn.views[0].camera;
+    let p = [cam.position[0] + 3.0 * cam.forward[0], cam.position[1] + 3.0 * cam.forward[1], 0.0];
+    let at = clip(&aux.rows, p);
+    assert!(at[0].abs() < 1e-4 && at[1].abs() < 1e-4 && (at[3] - 3.0).abs() < 1e-4, "{at:?}");
+
+    // A cut view draws `B`'s rows.
+    b.views[0].cut = true;
+    assert_eq!(blend(&a, &b, 0.5).apply(&b).views[0].aux_depth, b.views[0].aux_depth);
+}
+
 /// `s` with a layer-1 item of its object over the part's rows, as the
 /// first person's arms take one (`viewmodels::extract`).
 fn with_layer_item(mut s: FrameScene) -> FrameScene {

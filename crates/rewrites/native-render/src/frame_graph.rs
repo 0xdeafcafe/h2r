@@ -127,6 +127,12 @@ pub struct Cameras {
     /// tick's placements (a first-person weapon's effects) were made from.
     sealed: Vec<(u8, RenderCamera)>,
     fog: Vec<(u8, frame_scene::ViewFog)>,
+    /// Each view's auxiliary rows as the scene was sealed with them, then
+    /// as the display frame draws them, re-based onto its blended camera
+    /// (`frame_scene::blend::Blended::aux_depth`); empty for a scene drawn
+    /// as it is. A stage's draws copied the sealed rows at the plan
+    /// ([`crate::stage::Stage::set_aux_depth`]).
+    aux: Vec<(frame_scene::AuxDepth, frame_scene::AuxDepth)>,
     /// What the blend did to the views, objects, parts and lights; zero
     /// for a scene drawn as it is.
     pub counts: frame_scene::blend::BlendCounts,
@@ -165,7 +171,17 @@ impl Cameras {
             .filter(|v| v.key.kind == ViewKind::Game)
             .map(|v| (v.key.view, v.camera))
             .collect();
-        Self { views, sealed, fog, counts }
+        let aux = blended
+            .map(|bl| {
+                b.views.iter().zip(&bl.aux_depth).filter_map(|(v, drawn)| Some((v.aux_depth?, (*drawn)?))).collect()
+            })
+            .unwrap_or_default();
+        Self { views, sealed, fog, aux, counts }
+    }
+
+    /// The views' auxiliary rows, sealed then drawn ([`Self::aux`]).
+    pub fn aux_swaps(&self) -> &[(frame_scene::AuxDepth, frame_scene::AuxDepth)] {
+        &self.aux
     }
 
     /// The view's camera as the scene was sealed, before any blend or head
@@ -983,6 +999,7 @@ pub(crate) fn walk_eyes(
                 None => cameras.sealed.clone(),
             },
             fog: cameras.fog.clone(),
+            aux: cameras.aux.clone(),
             counts: cameras.counts,
         };
         // The first eye is timed on its own submission; the second carries
@@ -1090,6 +1107,9 @@ fn walk_with(
     // A frame that shadows cones makes it at least the flashlight's tile.
     let floor = crate::lighting::shadow_scale(1, options.shadows);
     targets.set_shadow_floor(if options.cones_shadowed() { floor.max(crate::cone_shadows::FLASHLIGHT_FACTOR) } else { floor });
+    // Every stage draws by the projection factor its frame was sealed
+    // with, however long after the seal, and however often, it is drawn.
+    let _drawing = crate::stage::Drawing::enter(frame);
     let Frame { scene, ops, observe, .. } = frame;
     let observer = observe.take().map(|make| make(scene.id, options));
     let mut extra = graph_stages(ops, cameras, scene, &options, contact_pipes);
@@ -1125,6 +1145,7 @@ fn walk_with(
         } else {
             if let FrameOp::Stage { stage, .. } = &mut ops[i] {
                 stage.set_model_rows(&scene.rows);
+                stage.set_aux_depth(cameras.aux_swaps());
             }
             walk.op(&mut ops[i], &view);
         }
@@ -1226,6 +1247,7 @@ mod tests {
             views: vec![(0, camera()), (1, camera()), (2, camera())],
             sealed: vec![],
             fog: vec![(1, fog)],
+            aux: vec![],
             counts: Default::default(),
         };
         let own = cameras.fog_constants(1).unwrap();

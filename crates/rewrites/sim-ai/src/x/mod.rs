@@ -164,6 +164,25 @@ pub(crate) async fn call_mem(
     ret
 }
 
+/// [`call_mem`] for a callee that reads and writes none of the [`Stores`]: a lookup in the level's
+/// structure and the tags (a point's leaf, a cluster's flags) or arithmetic on its arguments alone
+/// ([`Args::storeless`]). The guest host puts no store before it and reads none back after, so it
+/// costs the call alone; a callee that reads an actor, an object or the random stream is not one.
+pub(crate) async fn call_level(cx: &mut AiCx<'_>, addr: u32, regs: &[(Reg, u32)], stack: &[u32], mem: &mut [Option<Mem>]) -> Ret {
+    let mut args = Args::none();
+    args.storeless = true;
+    for &(r, v) in regs {
+        args.regs[r as usize] = v;
+    }
+    args.stack[..stack.len()].copy_from_slice(stack);
+    assert!(mem.len() <= MEMS, "sim-ai: a call passes at most {MEMS} pointers");
+    args.mem[..mem.len()].clone_from_slice(mem);
+    let st = Stores { ai: &mut *cx.ai, objects: &mut *cx.objects, rng: &mut *cx.rng };
+    let ret = cx.host.callout(addr, &mut args, st).await;
+    mem.clone_from_slice(&args.mem[..mem.len()]);
+    ret
+}
+
 /// A [`Mem`] block of three floats, passed in `at`.
 pub(crate) fn vec3(at: Slot, v: [f32; 3]) -> Option<Mem> {
     Some(Mem::floats(at, &v))

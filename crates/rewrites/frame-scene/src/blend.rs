@@ -4,7 +4,8 @@
 //! Pure: no clock of its own, no guest, no GPU. [`plan`] decides from the
 //! two scenes' stamps whether a display frame draws the newer scene `B`
 //! itself or a blend toward it. [`blend`] computes the blended view
-//! cameras, node matrices, palette rows and light candidates, each array
+//! cameras, node matrices, palette rows, light candidates and views'
+//! auxiliary rows, each array
 //! parallel to `B`'s so the renderer substitutes values and keeps `B`'s
 //! lists, materials and carried ops. Nothing is extrapolated and nothing
 //! is blended at `alpha >= 1`: [`Plan::Newest`] is `B`'s own values.
@@ -18,7 +19,7 @@ use crate::camera::Camera;
 use crate::light::LightCandidate;
 use crate::node::NodeMatrix;
 use crate::layer::LayerOwner;
-use crate::scene::{FrameScene, Instance, InstanceKey, Row, View, ViewKey, ViewKind};
+use crate::scene::{AuxDepth, FrameScene, Instance, InstanceKey, Row, View, ViewKey, ViewKind};
 
 /// Scenes published further apart than this are never blended.
 pub const MAX_GAP: Duration = Duration::from_millis(45);
@@ -91,6 +92,10 @@ pub struct Blended {
     pub rows: Vec<Row>,
     /// Parallel to `B.lights`; `None` where the light did not blend.
     pub lights: Vec<Option<LightCandidate>>,
+    /// Parallel to `B.views`: the view's auxiliary rows re-based onto its
+    /// blended camera ([`rebase_aux`]); `None` where it has none or its
+    /// camera is `B`'s.
+    pub aux_depth: Vec<Option<AuxDepth>>,
     pub counts: BlendCounts,
 }
 
@@ -368,6 +373,7 @@ pub fn blend(a: &FrameScene, b: &FrameScene, alpha: f32) -> Blended {
         nodes: b.nodes.clone(),
         rows: b.rows.clone(),
         lights: vec![None; b.lights.len()],
+        aux_depth: vec![None; b.views.len()],
         counts: BlendCounts::default(),
     };
     for (vi, vb) in b.views.iter().enumerate() {
@@ -378,6 +384,7 @@ pub fn blend(a: &FrameScene, b: &FrameScene, alpha: f32) -> Blended {
         match blend_camera(&va.camera, &vb.camera, t) {
             Some(c) => {
                 out.cameras[vi] = c;
+                out.aux_depth[vi] = vb.aux_depth.as_ref().and_then(|aux| rebase_aux(aux, &vb.camera, &c));
                 out.counts.cameras_blended += 1;
             }
             None => out.counts.cameras_snapped += 1,
@@ -387,6 +394,29 @@ pub fn blend(a: &FrameScene, b: &FrameScene, alpha: f32) -> Blended {
         blend_lights(a, b, va, vb, &mut out);
     }
     out
+}
+
+/// `aux` (rows that take a world point to `B`'s clip space through `from`,
+/// `B`'s camera) re-based onto the camera `to` a display frame draws the
+/// view with: `rows · F_from · F_to⁻¹`, with `F` a camera's frame. A
+/// point placed relative to `to` (the first person, blended in its
+/// camera's space) lands where `B` draws it relative to `from`, and the
+/// world is seen from `to`, as the view's other draws see it. `None` when
+/// either camera has no frame.
+fn rebase_aux(aux: &AuxDepth, from: &Camera, to: &Camera) -> Option<AuxDepth> {
+    let shift = camera_frame(from)?.compose(&camera_frame(to)?.rigid_inverse());
+    let rebase = |rows: &[Row; 4]| -> [Row; 4] {
+        rows.map(|r| {
+            let c = shift.columns;
+            let mut out = [0.0; 4];
+            for (j, column) in c.iter().enumerate() {
+                out[j] = r[0] * column[0] + r[1] * column[1] + r[2] * column[2];
+            }
+            out[3] = r[0] * shift.t[0] + r[1] * shift.t[1] + r[2] * shift.t[2] + r[3];
+            out
+        })
+    };
+    Some(AuxDepth { rows: rebase(&aux.rows), rest_rows: rebase(&aux.rest_rows), ..*aux })
 }
 
 /// A frame to blend in: the identity for the world, the view's camera
@@ -589,6 +619,11 @@ impl Blended {
         for (light, blended) in s.lights.iter_mut().zip(&self.lights) {
             if let Some(c) = blended {
                 light.candidate = Some(c.clone());
+            }
+        }
+        for (view, aux) in s.views.iter_mut().zip(&self.aux_depth) {
+            if let Some(aux) = aux {
+                view.aux_depth = Some(*aux);
             }
         }
         s

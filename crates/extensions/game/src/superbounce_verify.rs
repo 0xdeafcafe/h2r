@@ -520,6 +520,7 @@ impl Job {
                             player,
                             pos: Some(to),
                             facing: Some(facing(yaw)),
+                            exact: false,
                         },
                     ),
                     (None, _) => Err("the agent-calls feature is off".into()),

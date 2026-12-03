@@ -26,6 +26,8 @@
 //!   guest reads.
 //! - `player.mark` / `player.recall`: a player's position and facing saved
 //!   under a slot, and put back through `sim.state.set`'s teleport.
+//! - `profile.view`: the local player overhead, looking down on a fight or
+//!   the whole map, with the cheats a watcher needs ([`overhead`]).
 //!
 //! They are game methods ([`crate::Agent::add_game_method`]): answered on
 //! the game's thread at a tick boundary while the game ticks, with guest
@@ -33,6 +35,7 @@
 //! with them but answered on the connection's thread, as is `host.quit`
 //! ([`quit`]).
 
+pub mod ai;
 pub mod bots;
 pub mod calls;
 mod edits;
@@ -44,6 +47,7 @@ pub mod events;
 pub mod hashes;
 pub mod ledger;
 pub mod objects;
+pub mod overhead;
 pub mod parity;
 pub mod pause;
 pub mod recording;
@@ -111,6 +115,8 @@ pub struct Sim {
     tags: Option<Box<dyn Tags>>,
     /// `player.mark`'s saved places, by slot.
     marks: BTreeMap<String, Mark>,
+    /// What `profile.view` changed, to undo.
+    overhead: Option<overhead::Held>,
 }
 
 /// A handle on the installed `sim.*` state.
@@ -219,6 +225,7 @@ pub fn install(agent: &Agent, bots: Box<dyn Bots>, probe: Option<SessionProbe>) 
         adopt_editor: None,
         tags: None,
         marks: BTreeMap::new(),
+        overhead: None,
     })));
     let add = |name: &str, access: Access, f: fn(&mut Sim, Value, &mut GameCtx<'_>) -> R| {
         let h = h.clone();
@@ -241,6 +248,9 @@ pub fn install(agent: &Agent, bots: Box<dyn Bots>, probe: Option<SessionProbe>) 
     add(method::EVENTS, Access::Read, Sim::events_method);
     add(method::PLAYER_MARK, Access::Act, Sim::player_mark);
     add(method::PLAYER_RECALL, Access::Act, Sim::player_recall);
+    add(method::PROFILE_VIEW, Access::Act, Sim::profile_view);
+    add(method::AI_SQUADS, Access::Read, Sim::ai_squads);
+    add(method::AI_PLACE, Access::Act, Sim::ai_place);
     ledger::install(agent);
     parity::install(agent);
     render_writes::install(agent);
@@ -472,6 +482,7 @@ impl Sim {
                 player: handle,
                 pos: p.pos.map(|v| v.map(|c| c as f32)),
                 facing: facing.map(|v| v.map(|c| c as f32)),
+                exact: p.exact,
             },
         )
         .map_err(unavailable)?;

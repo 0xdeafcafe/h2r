@@ -1,6 +1,10 @@
 //! `x::coll`: collision (`0x11b....`), as the AI calls it.
+//!
+//! The lookups in the level's structure (a point's leaf and cluster, a cluster's flags and planes,
+//! the cluster matrix) and the sphere and segment tests on their arguments read no actor, object or
+//! random word, so they go through [`super::call_level`]: no store moves around them.
 
-use super::{call, call_mem, vec3};
+use super::{call, call_level, call_mem, vec3};
 use crate::cx::AiCx;
 use crate::entry::{Mem, Reg, Slot};
 
@@ -21,7 +25,7 @@ pub async fn f11bed0(cx: &mut AiCx<'_>, point: [f32; 3]) -> Location {
     }
     let bits = point.map(f32::to_bits);
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Esi), &[0; 2])), Some(Mem::new(Slot::Reg(Reg::Edx), &bits))];
-    call_mem(cx, 0x11bed0, &[], &[], &mut mem).await;
+    call_level(cx, 0x11bed0, &[], &[], &mut mem).await;
     let out = mem[0].as_ref().expect("the block comes back");
     Location { leaf: out.words[0], cluster: out.words[1] as u16 as i16, bsp: (out.words[1] >> 16) as u16 as i16 }
 }
@@ -35,7 +39,7 @@ pub async fn f11e5e0(cx: &mut AiCx<'_>, centre: [f32; 3], origin: [f32; 3], dire
         vec3(Slot::Reg(Reg::Ecx), origin),
         vec3(Slot::Reg(Reg::Edx), direction),
     ];
-    call_mem(cx, 0x11e5e0, &[], &[radius.to_bits()], &mut mem).await.eax as u8 != 0
+    call_level(cx, 0x11e5e0, &[], &[radius.to_bits()], &mut mem).await.eax as u8 != 0
 }
 
 /// `11ea30` (`ecx` and `edx` the origin and the direction of the first segment, `edi` and `esi`
@@ -55,7 +59,7 @@ pub async fn f11ea30(
         vec3(Slot::Reg(Reg::Edi), second_origin),
         vec3(Slot::Reg(Reg::Esi), second_direction),
     ];
-    call_mem(cx, 0x11ea30, &[], &[radius.to_bits()], &mut mem).await.eax as u8 != 0
+    call_level(cx, 0x11ea30, &[], &[radius.to_bits()], &mut mem).await.eax as u8 != 0
 }
 
 /// `1697c0` (stack 0 the test flags, stack 1 and 2 pointers to the origin and the vector, stack 3
@@ -80,7 +84,7 @@ pub async fn f1697c0(cx: &mut AiCx<'_>, flags: u32, origin: [f32; 3], vector: [f
 pub async fn f11bf30(cx: &mut AiCx<'_>, location: Location) -> bool {
     let words = [location.leaf, u32::from(location.cluster as u16) | (u32::from(location.bsp as u16) << 16)];
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Eax), &words))];
-    call_mem(cx, 0x11bf30, &[], &[], &mut mem).await.eax as u8 != 0
+    call_level(cx, 0x11bf30, &[], &[], &mut mem).await.eax as u8 != 0
 }
 
 /// `11c120` (`ecx` a pointer to a location: the leaf word, then the cluster and bsp words, read;
@@ -89,7 +93,7 @@ pub async fn f11bf30(cx: &mut AiCx<'_>, location: Location) -> bool {
 pub async fn f11c120(cx: &mut AiCx<'_>, location: Location, point: [f32; 3], flag: u32) -> bool {
     let words = [location.leaf, u32::from(location.cluster as u16) | (u32::from(location.bsp as u16) << 16)];
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Ecx), &words)), vec3(Slot::Reg(Reg::Edi), point)];
-    call_mem(cx, 0x11c120, &[], &[flag], &mut mem).await.eax as u8 != 0
+    call_level(cx, 0x11c120, &[], &[flag], &mut mem).await.eax as u8 != 0
 }
 
 /// `1697c0` as [`f1697c0`], the whole result record (`0x5c` bytes, 23 words) in and out: `26d100` reads its `+8`
@@ -163,7 +167,7 @@ pub async fn f16a040(cx: &mut AiCx<'_>, start: [f32; 3], end: [f32; 3], flags: u
 /// `11c010` (`ecx` a cluster, stack 0 a second cluster): whether the cluster matrix of the structure bsp has the
 /// bit for the pair (`COLLISION_CLUSTER_MATRIX_BIT`; `al`).
 pub async fn f11c010(cx: &mut AiCx<'_>, column: i16, row: i16) -> bool {
-    super::call(cx, 0x11c010, &[(Reg::Ecx, column as u32)], &[row as u32]).await.eax as u8 != 0
+    call_level(cx, 0x11c010, &[(Reg::Ecx, column as u32)], &[row as u32], &mut []).await.eax as u8 != 0
 }
 
 /// `14a280` (`eax` the start node 0, `ecx` the collision tree `[0x4e0340]`, `edx` a pointer to a point of three
@@ -171,7 +175,7 @@ pub async fn f11c010(cx: &mut AiCx<'_>, column: i16, row: i16) -> bool {
 pub async fn f14a280(cx: &mut AiCx<'_>, point: [f32; 3]) -> u32 {
     let tree = cx.mem_u32(0x004e_0340);
     let mut mem = [vec3(Slot::Reg(Reg::Edx), point)];
-    super::call_mem(cx, 0x14a280, &[(Reg::Eax, 0), (Reg::Ecx, tree)], &[], &mut mem).await.eax
+    call_level(cx, 0x14a280, &[(Reg::Eax, 0), (Reg::Ecx, tree)], &[], &mut mem).await.eax
 }
 
 /// The cluster word of a leaf: the first word of the leaf's eight bytes in the table at `+0x30` of the structure
@@ -188,5 +192,5 @@ pub fn bsp_leaf_cluster(cx: &mut AiCx<'_>, leaf: u32) -> u16 {
 /// the node to the leaf the point falls in; the leaf's index, all ones when it is in none.
 pub async fn f14a280_in(cx: &mut AiCx<'_>, node: u32, table: u32, point: [f32; 3]) -> u32 {
     let mut mem = [Some(Mem::floats(Slot::Reg(Reg::Edx), &point))];
-    call_mem(cx, 0x14a280, &[(Reg::Eax, node), (Reg::Ecx, table)], &[], &mut mem).await.eax
+    call_level(cx, 0x14a280, &[(Reg::Eax, node), (Reg::Ecx, table)], &[], &mut mem).await.eax
 }

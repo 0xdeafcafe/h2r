@@ -105,6 +105,16 @@ h2 agent profile.entries '{"ranges":[["0x337000","0x388000"]]}'   # the network 
   computing; one well under it, with faults or preemptions, was paging or
   descheduled. The tick driver reads them at each tick's entry and exit
   (`engine::sim_tick::Ledger::host_usage`).
+- **Who held the memory lock?** `sim.lock_waits` lists the waits on the
+  guest memory lock that ended over those ticks, every thread's, each
+  named `<waiter> <- <holder>`: the thread that waited and the thread
+  that took the lock last when the wait began, by thread name (`thread
+  <n>` for an unnamed one). `calls` counts the waits and `ms` their time,
+  most time first. A spike whose `cpu_ms` is well under `tick_ms` with a
+  large `main <- <thread>` entry waited for that thread. The runtime keeps
+  them (`Runtime::memory_waits`, `crates/runtime/runtime/src/services.rs`);
+  the holder is a relaxed read, so a wait that began as the lock changed
+  hands may name the thread before.
 - **Native renderer counters.** `profile.counters` and `profile.capture`
   use the field names of `H2_FRAME_STATS_CSV`. Each response and capture
   CSV includes native columns with activity in its window; the streaming

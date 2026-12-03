@@ -295,6 +295,7 @@ fn a_mirror_is_its_births_alone_each_evaluated_at_its_own_age() {
     let mut s = GpuParticles::new(&ctx.device, &compute, &plain(), &[], 8).unwrap();
     s.emit(&[at([0.0; 3], 10.0, 1), at([0.0; 3], 10.0, 2)]);
     step(&ctx, &compute, &mut s);
+    assert_eq!(s.kernels(), 3, "an update: update, offsets, scatter");
     // A mirrored frame: the guest's particles as they are, older than
     // their lifetime or not; nothing of the last frame survives.
     s.emit(&[Spawn { age: 2.5, ..at([1.0; 3], 4.0, 3) }, Spawn { age: 9.0, ..at([2.0; 3], 4.0, 4) }]);
@@ -305,6 +306,13 @@ fn a_mirror_is_its_births_alone_each_evaluated_at_its_own_age() {
     assert_eq!(got.iter().map(|p| p.id).collect::<Vec<_>>(), [3, 4], "the births alone, in order");
     assert_eq!(got.iter().map(|p| p.age).collect::<Vec<_>>(), [2.5, 9.0], "each at its own age, not aged");
     assert_eq!(draw_args(&ctx, &s), [6, 2, 0, 0]);
+    // A mirror has no survivors to age or compact: one kernel.
+    assert_eq!(s.kernels(), 1);
+    // An update after a mirror ages the mirrored particles.
+    step(&ctx, &compute, &mut s);
+    let aged = particles(&ctx, &s, counts(&ctx, &s).count);
+    assert_eq!(aged.iter().map(|p| p.id).collect::<Vec<_>>(), [3], "the one past its lifetime dies");
+    assert_eq!(aged[0].age, 2.5 + DT);
 }
 
 #[test]
@@ -365,6 +373,7 @@ fn a_staged_mirror_is_the_queued_one_with_one_queue_write_a_submission() {
             let mut pass = uploads.encoder.begin_compute_pass(&Default::default());
             for s in staged.iter_mut() {
                 s.dispatch_in(&compute, &mut pass);
+                assert_eq!(s.kernels(), 1, "a mirror's one kernel");
             }
         }
         let front = arena.upload_commands(&ctx.queue);

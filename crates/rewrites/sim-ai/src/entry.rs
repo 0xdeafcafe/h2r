@@ -98,11 +98,15 @@ pub struct Args {
     pub mem: [Option<Mem>; MEMS],
     /// `xmm0`, as bits: the float a callee takes in the SSE unit.
     pub xmm0: u32,
+    /// The callee reads and writes none of the [`crate::x::Stores`]: it reads the level's and the
+    /// tags' data, or only its arguments ([`crate::x::call_level`]). The guest host then moves no
+    /// store around it.
+    pub storeless: bool,
 }
 
 impl Args {
     pub const fn none() -> Self {
-        Self { regs: [0; 7], stack: [0; STACK_WORDS], mem: [const { None }; MEMS], xmm0: 0 }
+        Self { regs: [0; 7], stack: [0; STACK_WORDS], mem: [const { None }; MEMS], xmm0: 0, storeless: false }
     }
     pub fn reg(&self, r: Reg) -> u32 {
         self.regs[r as usize]

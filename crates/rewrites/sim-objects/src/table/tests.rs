@@ -624,3 +624,36 @@ fn a_listing_that_does_not_cover_the_table_reads_whole() {
     assert!(t.resync_with(&p.ram, &all).unwrap());
     assert_eq!(t.encode(), ObjectTable::import(&p.ram).unwrap().unwrap().encode());
 }
+
+/// The HUD asks the sim many questions a frame, each through a new
+/// `PoolMem`: while the pool is unchanged they share one shape, and any
+/// change (an alloc, a moved body, a new flag, a delete) shows in the next.
+#[test]
+fn a_pool_view_reuses_the_shape_until_the_pool_changes() {
+    let mut t = small();
+    let a = t.alloc(rec(0, 0x200)).unwrap();
+    let shape = |t: &ObjectTable| PoolMem::new(t).shape.clone();
+    let first = shape(&t);
+    assert!(std::sync::Arc::ptr_eq(&first, &shape(&t)), "an unchanged pool built its shape again");
+    let header = |t: &ObjectTable, slot: u32| {
+        let mut h = [0u8; STRIDE as usize];
+        Mem::read_bytes(&PoolMem::new(t), VIRT_DATA + slot * STRIDE, &mut h).unwrap();
+        h
+    };
+    let body = |t: &ObjectTable, addr: u32| {
+        let mut b = [0u8; 4];
+        Mem::read_bytes(&PoolMem::new(t), addr, &mut b).map(|()| b)
+    };
+    let b = t.alloc(rec(0, 0x100)).unwrap();
+    assert!(!std::sync::Arc::ptr_eq(&first, &shape(&t)));
+    assert_eq!(header(&t, 1)[8..12], 0x100u32.to_le_bytes());
+    assert_eq!(body(&t, 0x100), Ok([1, 2, 3, 4]));
+    t.get_mut(b).unwrap().body_addr = 0x300;
+    assert!(body(&t, 0x100).is_err(), "the moved body still shows where it was");
+    assert_eq!(body(&t, 0x300), Ok([1, 2, 3, 4]));
+    assert!(t.set_flags(a, 5));
+    assert_eq!(header(&t, 0)[2], 5);
+    t.delete(a).unwrap();
+    assert!(body(&t, 0x200).is_err(), "the deleted body still shows");
+    assert_eq!(header(&t, 0), [0; STRIDE as usize]);
+}

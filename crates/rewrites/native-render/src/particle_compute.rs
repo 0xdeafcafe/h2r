@@ -35,14 +35,13 @@ pub(crate) fn draw_module(device: &wgpu::Device, label: &str) -> wgpu::ShaderMod
     module(device, label, include_str!("particle_draw.wgsl"))
 }
 
-/// The three update kernels, shared by every system on a device.
+/// The three update kernels and the mirror's one, shared by every system
+/// on a device.
 pub struct ParticleCompute {
     update: wgpu::ComputePipeline,
     offsets: wgpu::ComputePipeline,
     scatter: wgpu::ComputePipeline,
-    /// The scatter's births half alone, for a mirror whose counts the CPU
-    /// staged ([`GpuParticles::stage_mirror`]).
-    births: wgpu::ComputePipeline,
+    mirror: wgpu::ComputePipeline,
 }
 
 impl ParticleCompute {
@@ -62,7 +61,7 @@ impl ParticleCompute {
             update: pipeline("update"),
             offsets: pipeline("offsets"),
             scatter: pipeline("scatter"),
-            births: pipeline("births"),
+            mirror: pipeline("mirror"),
         }
     }
 }
@@ -90,13 +89,13 @@ pub struct GpuParticles {
     update: [wgpu::BindGroup; 2],
     offsets: wgpu::BindGroup,
     scatter: [wgpu::BindGroup; 2],
-    /// `[from]`: the births kernel writing `particles[1 - from]`.
-    births: [wgpu::BindGroup; 2],
-    /// The count of the last update, as the CPU knows it.
-    count: u32,
-    /// The births staged by [`Self::stage_mirror`]: the next dispatch is
-    /// the births kernel alone over this many.
-    direct: Option<u32>,
+    /// `[from]`: the mirror writing `particles[1 - from]`.
+    mirror: [wgpu::BindGroup; 2],
+    /// The births of a staged mirror step, for the next dispatch: a mirror
+    /// is one kernel sized for them, not the update's three.
+    mirroring: Option<u32>,
+    /// The kernels the last dispatch recorded.
+    kernels: u32,
     /// The buffer holding the current particles.
     current: usize,
     pending: Vec<Spawn>,
@@ -127,7 +126,7 @@ impl GpuParticles {
         let state = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("particle counts"),
             contents: bytemuck::bytes_of(&Counts::default()),
-            usage: storage | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
+            usage: storage | wgpu::BufferUsages::COPY_SRC,
         });
         // Nothing to update or draw until the first births.
         let mut initial = [0u32; 12];
@@ -137,7 +136,7 @@ impl GpuParticles {
         let args = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("particle indirect"),
             contents: bytemuck::cast_slice(&initial),
-            usage: storage | wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
+            usage: storage | wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_SRC,
         });
         let spawns = buffer(
             "particle spawns",
@@ -203,10 +202,18 @@ impl GpuParticles {
                 ],
             )
         });
-        let births = [0, 1].map(|from: usize| {
+        let mirror = [0, 1].map(|from: usize| {
             group(
-                &compute.births,
-                &[(1, &particles[1 - from]), (4, &state), (6, &spawns), (7, &definition_buffer), (8, &sprites)],
+                &compute.mirror,
+                &[
+                    (1, &particles[1 - from]),
+                    (4, &state),
+                    (5, &args),
+                    (6, &spawns),
+                    (7, &definition_buffer),
+                    (8, &sprites),
+                    (9, &step),
+                ],
             )
         });
         Ok(Self {
@@ -220,9 +227,9 @@ impl GpuParticles {
             update,
             offsets,
             scatter,
-            births,
-            count: 0,
-            direct: None,
+            mirror,
+            mirroring: None,
+            kernels: 0,
             current: 0,
             pending: Vec::new(),
         })
@@ -277,40 +284,30 @@ impl GpuParticles {
         self.dispatch(compute, uploads.encoder);
     }
 
-    /// The upload half of [`Self::mirror_staged`]: the births, the counters
-    /// and the indirect arguments are copied in encoder order, and no
-    /// kernel is recorded. A mirror has no survivor and the CPU knows its
-    /// count (the births that fit), so the counters and arguments are
-    /// written here, the bytes the offsets kernel writes, and the dispatch is
-    /// the births kernel alone over `ceil(count / 256)` workgroups: one
-    /// dispatch a system, not three. A frame with several systems stages every
-    /// one, then runs the kernels of all of them with [`Self::dispatch_all`]:
-    /// a copy between two systems' kernels ends the compute pass (a blit
-    /// encoder on Metal) and the next system begins another.
+    /// [`Self::mirror_staged`]'s copies alone: the step and births staged
+    /// in encoder order, and no kernel recorded; the next dispatch is the
+    /// mirror kernel alone, sized for the births. The frame graph stages
+    /// every system of a view first, then runs the kernels of all of them
+    /// in one pass with [`Self::dispatch_all`]: a copy between two systems'
+    /// kernels ends the compute pass (a blit encoder on Metal), and on a
+    /// tile GPU each compute pass has a fixed cost; a pass per system was
+    /// most of the particle stage's GPU time
+    /// (docs/rewrites/native-render/notes/2026-12-03-gpu-stage-times.md).
     pub fn stage_mirror(&mut self, uploads: &mut gfx::ring::EncoderUploads<'_>) {
-        let spawned = (self.pending.len() as u32).min(self.capacity);
-        // `old` is the count the last update started from, as the offsets
-        // kernel leaves it; the births kernel reads none.
-        let counts = Counts { count: spawned, old: self.count, alive: 0, spawned };
-        let groups = |n: u32| n.div_ceil(WORKGROUP);
-        let mut indirect = [0u32; 12];
-        indirect[..3].copy_from_slice(&[groups(spawned), 1, 1]);
-        indirect[4..7].copy_from_slice(&[groups(self.count.max(spawned)), 1, 1]);
-        indirect[8..10].copy_from_slice(&[6, spawned]);
-        uploads.write(&self.state, 0, bytemuck::bytes_of(&counts));
-        uploads.write(&self.args, 0, bytemuck::cast_slice(&indirect));
+        let step = self.step_for(0.0, 1);
+        self.mirroring = Some(step.spawns);
+        uploads.write(&self.step, 0, bytemuck::bytes_of(&step));
         if !self.pending.is_empty() {
             uploads.write(&self.spawns, 0, bytemuck::cast_slice(&self.pending));
             self.pending.clear();
         }
-        self.count = spawned;
-        self.direct = Some(spawned);
     }
 
     /// The kernels of every system, in one compute pass, in the order given:
-    /// each system's three dispatches are the ones [`Self::mirror_staged`]
-    /// records, and the systems share no buffer, so they need no barrier
-    /// between them. Returns what was recorded.
+    /// each system's dispatches are the ones [`Self::mirror_staged`]
+    /// records (a staged mirror's one kernel), and the systems share no
+    /// buffer, so they need no barrier between them. Returns what was
+    /// recorded.
     pub fn dispatch_all<'a>(
         systems: impl IntoIterator<Item = &'a mut GpuParticles>,
         compute: &ParticleCompute,
@@ -320,8 +317,7 @@ impl GpuParticles {
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("particle update"), timestamp_writes: gfx::timing::pass_stamps("particle update").compute() });
         recorded.passes = 1;
         for system in systems {
-            let dispatches = system.dispatch_in(compute, &mut pass);
-            recorded.dispatches += dispatches;
+            recorded.dispatches += system.dispatch_in(compute, &mut pass);
         }
         recorded
     }
@@ -332,9 +328,7 @@ impl GpuParticles {
 
     fn record(&mut self, compute: &ParticleCompute, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, dt: f32, mirror: u32) {
         let step = self.step_for(dt, mirror);
-        if mirror != 0 {
-            self.count = (self.pending.len() as u32).min(self.capacity);
-        }
+        self.mirroring = (mirror != 0).then_some(step.spawns);
         gfx::churn::queue_write();
         queue.write_buffer(&self.step, 0, bytemuck::bytes_of(&step));
         if !self.pending.is_empty() {
@@ -350,19 +344,29 @@ impl GpuParticles {
         self.dispatch_in(compute, &mut pass);
     }
 
-    /// The three kernels in `pass`. Each dispatch is its own usage scope,
-    /// so the scatter's indirect read follows the offsets kernel's write.
-    /// A staged mirror ([`Self::stage_mirror`]) records the births kernel
-    /// alone. Returns the dispatches recorded.
+    /// The step's kernels, recorded into `pass`: update, offsets, scatter;
+    /// or for a mirror step the mirror kernel alone, dispatched for its
+    /// births (at least one workgroup, which writes the count and the
+    /// draw's arguments). Each dispatch is its own usage scope and a pass
+    /// runs its dispatches in order, so the scatter's indirect read follows
+    /// the offsets kernel's write, and another system's kernels in the same
+    /// pass touch none of this one's buffers. On Metal a pass's dispatches
+    /// run one after another, so a mirror's one kernel in place of three
+    /// is most of a heavy frame's particle stage
+    /// (docs/rewrites/native-render/objects/native-particles.md, "The frame graph's particle stage").
+    /// Returns the kernels recorded, as [`Self::kernels`] then reports.
     pub fn dispatch_in(&mut self, compute: &ParticleCompute, pass: &mut wgpu::ComputePass<'_>) -> u32 {
         let from = self.current;
-        if let Some(spawned) = self.direct.take() {
-            pass.set_pipeline(&compute.births);
-            pass.set_bind_group(0, &self.births[from], &[]);
-            pass.dispatch_workgroups(spawned.div_ceil(WORKGROUP), 1, 1);
+        if let Some(births) = self.mirroring.take() {
+            let n = births.min(self.capacity);
+            pass.set_pipeline(&compute.mirror);
+            pass.set_bind_group(0, &self.mirror[from], &[]);
+            pass.dispatch_workgroups(n.div_ceil(WORKGROUP).max(1), 1, 1);
+            self.kernels = 1;
             self.current = 1 - from;
             return 1;
         }
+        self.kernels = 3;
         pass.set_pipeline(&compute.update);
         pass.set_bind_group(0, &self.update[from], &[]);
         pass.dispatch_workgroups_indirect(&self.args, args::UPDATE);
@@ -374,6 +378,12 @@ impl GpuParticles {
         pass.dispatch_workgroups_indirect(&self.args, args::SCATTER);
         self.current = 1 - from;
         3
+    }
+
+    /// The kernels the last dispatch recorded: 1 for a mirror, 3 for an
+    /// update.
+    pub fn kernels(&self) -> u32 {
+        self.kernels
     }
 
     /// The current particles, `capacity` records of which the first

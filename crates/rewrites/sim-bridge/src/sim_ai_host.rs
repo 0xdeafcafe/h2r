@@ -97,15 +97,16 @@ pub fn put_stores(cx: &Cx, st: &mut Stores<'_>, what: &str) {
     });
 }
 
-/// Reads back what the callee wrote: the AI's arrays and blocks, the objects and the stream. The
-/// objects are read in place over the entries' write watch ([`crate::object_writes::sync`]), the
-/// callee's allocations and frees included: a body on a page the callee left alone is kept when the
-/// table was read at the watch's last drain, and compared otherwise.
+/// Reads back what the callee wrote: the AI's arrays and blocks, the objects and the stream. Both
+/// are read in place over the entries' write watches, the callee's allocations and frees included:
+/// the objects through [`crate::object_writes::sync`], a body on a page the callee left alone kept;
+/// the AI through [`crate::ai_reads::refresh`], a pool the callee left alone kept with the records
+/// the port loaded, so the next actor the port touches is not read from the guest again.
 pub fn take_stores(cx: &Cx, st: &mut Stores<'_>, what: &str) {
     cx.write(|mem| {
         crate::object_writes::sync(&mut *mem, st.objects);
+        crate::ai_reads::refresh(&mut *mem, st.ai).unwrap_or_else(|e| panic!("{what}: refresh the AI: {e:?}"));
         let mem: &dyn guest_layout::memory::GuestMemory = &*mem;
-        st.ai.refresh(mem).unwrap_or_else(|e| panic!("{what}: refresh the AI: {e:?}"));
         *st.rng = engine::players_seam::read_seed(mem).unwrap_or_else(|e| panic!("{what}: read the stream: {e:?}"));
     });
 }
@@ -151,13 +152,15 @@ impl Host for GuestHost {
             if args.xmm0 != 0 {
                 g = g.xmm0(u128::from(args.xmm0));
             }
+            // A callee that reads and writes no store (`Args::storeless`: the level's structure,
+            // the tags, its arguments) is called with none moved.
             let stores = engine::seam_static!("sim-ai callout stores", "write", "");
-            {
+            if !args.storeless {
                 let _moving = stores.time();
                 put_stores(&self.cx, &mut st, &what);
             }
             let r = call(&self.cx, &what, scratch.below(g)).await;
-            {
+            if !args.storeless {
                 let _moving = stores.time();
                 take_stores(&self.cx, &mut st, &what);
             }
@@ -215,6 +218,43 @@ mod tests {
         o[..8].copy_from_slice(&mant.to_le_bytes());
         o[8..].copy_from_slice(&e.to_le_bytes());
         o
+    }
+
+    /// A callout reads the AI back over the entries' write watch: after a callee that wrote no AI
+    /// array, every pool is kept as held (with the records the port loaded), none read again.
+    #[test]
+    fn a_callout_keeps_the_ai_pools_the_callee_left_alone() {
+        use std::sync::atomic::Ordering::Relaxed;
+        use std::sync::{Arc, Mutex};
+
+        use guest_layout::FlatRam;
+        use guest_layout::entry::Regs;
+        use guest_layout::memory::GuestMemory;
+        use runtime::guest::{Guest, Permissions};
+        use sim_ai::guest::{POOLS_KEPT, POOLS_READ};
+
+        const BASE: u32 = 0x0040_0000;
+        const LEN: u32 = 0x0040_0000;
+        let laid = sim_ai::Ai::new();
+        let mut ram = FlatRam::new(BASE, LEN as usize);
+        let mut heap = 0x0060_0000;
+        laid.lay_out(&mut ram, &mut heap).expect("lay out");
+        laid.mark_all_dirty();
+        laid.scatter(&mut ram).expect("scatter");
+        // The shared random stream's word (`[[0x4e7408]]`), past the AI's arrays.
+        MemMut::write_bytes(&mut ram, 0x004e_7408, &0x007f_0000u32.to_le_bytes()).expect("the stream's pointer");
+        let mut g = Guest::new();
+        g.map(BASE, LEN, 0x10_0000, Permissions::RW).unwrap();
+        GuestMemory::write(&mut g, BASE, ram.bytes()).unwrap();
+        let cx = Cx::new(Arc::new(Mutex::new(g)), Regs::default());
+
+        let (mut ai, mut objects, mut rng) = (sim_ai::Ai::new(), sim_objects::ObjectTable::default(), sim_world::Rng::new(1));
+        let mut st = Stores { ai: &mut ai, objects: &mut objects, rng: &mut rng };
+        take_stores(&cx, &mut st, "first callout");
+        let (kept, read) = (POOLS_KEPT.load(Relaxed), POOLS_READ.load(Relaxed));
+        take_stores(&cx, &mut st, "second callout");
+        assert_eq!(POOLS_READ.load(Relaxed) - read, 0, "no pool read again");
+        assert_eq!(POOLS_KEPT.load(Relaxed) - kept, 15, "every pool kept");
     }
 
     #[test]

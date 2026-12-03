@@ -9,6 +9,7 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("bot_glue::retail_input::animation", crate::bot_glue::retail_input::animation::GUEST_CALLS),
     ("campaign_menu", crate::campaign_menu::GUEST_CALLS),
     ("campaign_menu::options", crate::campaign_menu::options::GUEST_CALLS),
+    ("cheats", crate::cheats::GUEST_CALLS),
     ("clanker_card", crate::clanker_card::GUEST_CALLS),
     ("clankermatch", crate::clankermatch::GUEST_CALLS),
     ("community_variants", crate::community_variants::GUEST_CALLS),

@@ -125,6 +125,10 @@ impl GuestRead for Ro<'_> {
     fn read_u32(&self, addr: u32) -> Option<u32> {
         self.0.u32(addr).ok()
     }
+
+    fn read_bytes(&self, addr: u32, buf: &mut [u8]) -> Option<()> {
+        self.0.read(addr, buf).ok()
+    }
 }
 
 fn f32_at(mem: &dyn GuestMemory, addr: u32) -> Result<f32, MemFault> {

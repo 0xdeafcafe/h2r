@@ -739,12 +739,23 @@ struct TickSims {
     seams: Vec<(&'static engine::store_stats::Seam, engine::store_stats::Counts)>,
     callouts: Vec<(&'static engine::store_stats::Seam, engine::store_stats::Counts)>,
     trips: u64,
+    /// The guest memory lock's waits by `<waiter> <- <holder>`: (waits, ns).
+    lock_waits: std::collections::BTreeMap<String, (u64, u64)>,
 }
 
 impl TickSims {
     fn new(rt: std::sync::Arc<runtime::Runtime>) -> Self {
-        Self { rt, ledger: engine::sim_tick::Ledger::new(), seams: Vec::new(), callouts: Vec::new(), trips: 0 }
+        let lock_waits = lock_waits(&rt);
+        Self { rt, ledger: engine::sim_tick::Ledger::new(), seams: Vec::new(), callouts: Vec::new(), trips: 0, lock_waits }
     }
+}
+
+/// [`runtime::Runtime::memory_waits`] keyed `<waiter> <- <holder>`.
+fn lock_waits(rt: &runtime::Runtime) -> std::collections::BTreeMap<String, (u64, u64)> {
+    rt.memory_waits()
+        .into_iter()
+        .map(|w| (format!("{} <- {}", w.waiter, w.holder), (w.waits, w.waited.as_nanos() as u64)))
+        .collect()
 }
 
 impl agent::TickSimSource for TickSims {
@@ -754,6 +765,7 @@ impl agent::TickSimSource for TickSims {
         // The trip kinds come first in the counts; `direct` and after are not trips.
         let kinds = runtime::trips::NAMES.iter().position(|n| *n == "direct").unwrap_or(runtime::trips::NAMES.len());
         let trips: u64 = self.rt.trips()[..kinds].iter().sum();
+        let waits = lock_waits(&self.rt);
         let parts = |d: Vec<(&'static str, engine::store_stats::Counts)>| -> Vec<agent::TickPart> {
             d.into_iter().map(|(n, c)| agent::TickPart { name: n.to_owned(), calls: c.calls, ns: c.ns, ..Default::default() }).collect()
         };
@@ -793,8 +805,20 @@ impl agent::TickSimSource for TickSims {
             faults: ledger.faults().minor.saturating_sub(before.faults().minor),
             major_faults: ledger.faults().major.saturating_sub(before.faults().major),
             preempted: ledger.faults().preempted.saturating_sub(before.faults().preempted),
+            lock_waits: waits
+                .iter()
+                .filter_map(|(name, &(n, ns))| {
+                    let (n0, ns0) = self.lock_waits.get(name).copied().unwrap_or_default();
+                    (n > n0).then(|| agent::TickPart {
+                        name: name.clone(),
+                        calls: n - n0,
+                        ns: ns.saturating_sub(ns0),
+                        ..Default::default()
+                    })
+                })
+                .collect(),
         };
-        (self.seams, self.callouts, self.trips) = (seams, callouts, trips);
+        (self.seams, self.callouts, self.trips, self.lock_waits) = (seams, callouts, trips, waits);
         Some(sim)
     }
 }

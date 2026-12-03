@@ -35,7 +35,7 @@ pub(super) fn frame(ops: Vec<FrameOp>) -> Frame {
     let mut b = SceneBuilder::default();
     b.begin(SceneId::default());
     let scene = b.seal(Stamp::default()).expect("a scene");
-    Frame { scene, ops, present: Present::Guest { image: None, reference: false }, readback: None, observe: None }
+    Frame { scene, ops, present: Present::Guest { image: None, reference: false }, readback: None, observe: None, projection_factor: None }
 }
 
 pub(super) fn clear(rgba: [f32; 4]) -> FrameOp {
@@ -68,6 +68,40 @@ fn a_frame_clears_and_runs_its_stages_at_the_capture_scale() {
     // The same frame draws again: its stages record each time.
     renderer.capture_frame(&mut f, (640, 480));
     assert_eq!(seen.lock().unwrap().last(), Some(&((640, 480), Lighting::Retail)));
+}
+
+/// Records the projection factor its walk answers.
+struct Lens(Arc<Mutex<Vec<Option<f32>>>>);
+
+impl Stage for Lens {
+    fn name(&self) -> &'static str {
+        "lens"
+    }
+    fn record(&mut self, _: &ExternalAttachments, _: &ViewInputs) -> StageWork {
+        self.0.lock().unwrap().push(native_render::stage::drawing_projection_factor());
+        StageWork::Encoded(ExternalEncoded { ranges: 1, draws: 0, passes: 0, commands: Box::new(|_| {}) })
+    }
+}
+
+#[test]
+fn every_draw_of_a_frame_records_by_the_factor_it_was_sealed_with() {
+    // The frame step sets the next frame's factor while a frame (and the
+    // display frames drawn from it) is drawn: its stages read the one it
+    // was sealed with, on each draw, and nothing outside a walk.
+    let Ok(ctx) = GfxContext::headless() else { return };
+    let mut renderer = Renderer::new(ctx, (640, 480));
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let at = SlotAt { slot: Slot::Outside, view: 0 };
+    let mut f = frame(vec![
+        FrameOp::Bind { colour: TargetRef::SceneColour, depth: TargetRef::SceneDepth },
+        FrameOp::Stage { slot: at, stage: Box::new(Lens(Arc::clone(&seen))) },
+    ]);
+    f.projection_factor = Some(0.75);
+    let before = Arc::clone(&f.scene);
+    renderer.draw(&mut f, None);
+    renderer.draw(&mut f, Some((&before, 0.5)));
+    assert_eq!(*seen.lock().unwrap(), [Some(0.75), Some(0.75)]);
+    assert_eq!(native_render::stage::drawing_projection_factor(), None);
 }
 
 #[test]
@@ -420,7 +454,7 @@ mod object_shadows {
                 },
             ];
             let present = Present::Guest { image: None, reference: false };
-            let mut f = Frame { scene: scene(epoch, casters), ops, present, readback: None, observe: None };
+            let mut f = Frame { scene: scene(epoch, casters), ops, present, readback: None, observe: None, projection_factor: None };
             renderer.capture_frame(&mut f, (640, 480)).report
         };
 
@@ -442,7 +476,7 @@ mod object_shadows {
             },
         ];
         let present = Present::Guest { image: None, reference: false };
-        let mut f = Frame { scene: scene(epoch, vec![caster()]), ops, present, readback: None, observe: None };
+        let mut f = Frame { scene: scene(epoch, vec![caster()]), ops, present, readback: None, observe: None, projection_factor: None };
         let off = native_render::RenderOptions { shadows: native_render::options::Shadows::Off, ..Default::default() };
         let report = renderer.capture_frame_with(&mut f, (640, 480), off).report;
         assert_eq!(report.stages, 1, "Shadows Off: no object-shadow stage");
@@ -913,6 +947,7 @@ fn lit_frame(stage_draws: usize) -> Frame {
         present: Present::Guest { image: None, reference: false },
         readback: None,
         observe: None,
+        projection_factor: None,
     }
 }
 
@@ -987,6 +1022,7 @@ fn cone_frame() -> Frame {
         present: Present::Guest { image: None, reference: false },
         readback: None,
         observe: None,
+        projection_factor: None,
     }
 }
 
@@ -1154,6 +1190,7 @@ mod reflections_full {
             present: Present::Guest { image: None, reference: false },
             readback: None,
             observe: None,
+            projection_factor: None,
         }
     }
 
@@ -1249,6 +1286,7 @@ fn a_guests_flashlight_is_shadowed_in_ultra_and_not_drawn_unshadowed() {
         present: Present::Guest { image: None, reference: false },
         readback: None,
         observe: None,
+        projection_factor: None,
     };
     let chosen = cone_shadows::choose(&scene, &native_render::light_choice::choose(&scene));
     let flashlight = chosen.cones.first().expect("the flashlight is chosen");

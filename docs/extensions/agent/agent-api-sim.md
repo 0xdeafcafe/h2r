@@ -333,6 +333,60 @@ h2 agent player.mark '{"slot":"ledge"}'
 h2 agent player.recall '{"slot":"ledge"}'
 ```
 
+### `profile.view`: the player overhead, for profiling
+
+`profile.view {over?, pos?, height?, yaw?, pitch?, radius?, player?}` puts
+the local player high above a whole fight or the whole map, looking down,
+so a profile (`profile.gpu`, `profile.capture`, `profile.sample.*`) sees
+everything at once, and nothing interrupts the run. Game method in
+`crates/extensions/agent/src/sim/overhead.rs`.
+
+It sets five cheats with `cheat.set` ([debug-menu.md](../debug-menu/debug-menu.md#cheats)):
+`noclip` (the unit held where it is put, through geometry, never falling),
+`fly`, `god`, `hidden` (the AI disregards the player and keeps fighting
+itself) and `hide_hud`. It hides the first-person arms and weapon with the
+renderer's `pass.first_person` toggle
+([`render.toggle`](agent-api-edit.md#pass-toggles)), where the renderer
+declares it (not headless). Then it places the player at the camera point with
+[`sim.state.set`'s teleport](#the-games-own-functions-teleport-give-spawn)
+with `exact: true` (the point is outside the level's rooms, where the
+game's placement refuses), facing `yaw` and `pitch`.
+
+- `over`: `fight` (default) looks down on the densest group of actors: the
+  actor with the most others within `radius` (default 30 world units; a
+  tie goes to the one nearest the player) and the centroid of that group.
+  `map` looks down on the middle of the active structure BSP's world bounds
+  (the sbsp's `+0x34`).
+- `pos`: the point looked down on, in place of `over`.
+- `height`: world units above that point. Default: 30 over a fight, or
+  twice the group's level spread if more; over the map, from the bottom of
+  the bounds to 2 under their top (inside the BSP's box).
+- `yaw` (default 0) and `pitch` (default -89, straight down as near as
+  `sim.state.set` takes).
+
+It answers after the next tick with `sim.state.set`'s teleport result plus
+`over`, `target` (the point looked down on), `height`, `camera`, `yaw`,
+`pitch`, `cheats` (each set: the cheats true, `pass.first_person`
+false), `was` (each one's value before),
+`fight` (`{centroid, actors, of, spread, radius}`) or `bounds` (`{min,
+max}`), and `repeat`: `{pos, height, yaw, pitch}`, the params that put a
+later run in the same pose. A second `profile.view` moves the player and
+keeps the first one's `was`. `{"off": true}` sets each cheat and the
+toggle back to its value before and teleports the player back to where it stood and faced.
+
+Refusals: no actors for `over: fight` is `GONE`, no active BSP with sane
+bounds for `over: map` is `UNAVAILABLE`, as is a game without the cheats
+feature; `pos` with `over`, a negative `height` or a non-positive `radius`
+is `INVALID_PARAMS`; `off` with nothing to undo is `GONE`. It is a host
+write: a co-op or client session refuses it as `sim.state.set` does.
+
+```sh
+h2 agent profile.view '{"over":"fight"}'
+h2 agent profile.view '{"over":"map"}'
+h2 agent profile.view '{"pos":[12.5,-40,3],"height":45,"yaw":0,"pitch":-89}'
+h2 agent profile.view '{"off":true}'
+```
+
 ## `sim`: simulated players and direct state
 
 `sim.*` lets an agent test co-op, multiplayer and Live flows from one
@@ -349,9 +403,11 @@ boundary while the game ticks. The wire types are `agent_proto::sim`.
 | `sim.player.remove` | act | `{id}` or `{all: true}` |
 | `sim.player.list` | read | `players` (simulated players and their game player `player.<i>`) and `clankers` (the host's brain-driven bots and their brain state) |
 | `sim.player.pad` | act | `{id, steps, append?}` sets or appends pad steps for a phantom with a script source, in `input.pad`'s step format |
-| `sim.state.set` | act | `{player, pos?, yaw?, pitch?, facing? (or forward?), team?, health?, shield?, grenades?, ammo?}`: host writes; `pos` and the facing go through the game's own teleport, answered after the next tick |
+| `sim.state.set` | act | `{player, pos?, exact?, yaw?, pitch?, facing? (or forward?), team?, health?, shield?, grenades?, ammo?}`: host writes; `pos` and the facing go through the game's own teleport, answered after the next tick |
 | `sim.give` | act | `{player, weapon, ammo?, keep?}`: the game makes a weapon from a `weap` tag (datum or name) and gives it to the player's unit; answered after the next tick |
 | `sim.spawn` | act | `{tag, pos, yaw?}`: the game makes an object from its tag at `pos`; answered after the next tick |
+| `sim.ai.squads` | read | the loaded scenario's AI squads: `index`, `name`, `team`, `character` (palette row, its `character_tag` and `character_name`), `starts`, live `actors` ([AI squads](#ai-squads-simaisquads-and-simaiplace)) |
+| `sim.ai.place` | act | `{squad, count, pos, spread?, team?}`: the game places `count` actors of a squad (index or name) over a disc around `pos`; answered after the next tick |
 | `sim.view` | read | `{roots?}`: the game as one JSON document |
 | `sim.expect` | read | `{checks}`: expectations judged against `sim.view`, at one tick |
 | `sim.session` | read | the session kind and whether writes are allowed |
@@ -669,7 +725,11 @@ calls are queued.
   the co-op placement `PLAYER_PLACE_NEAR` (`0x14e970`; EBX the player, ESI
   the point, anchor -1, as `0x2a01ec` calls it), which takes the unit out
   of a vehicle (`0xe68c0` action `0x1e`) and places it through `0x14e200` a
-  little above the point. The facing: the unit's desired facing, aiming and
+  little above the point. The placement searches for room near the point
+  and refuses one outside the level's rooms; `exact: true` instead puts
+  the unit at the point with `object_set_position` (`0xb75a0`; EAX the
+  point, no orientation, the unit), no search, the unit left in a vehicle
+  it rides and falling from there unless held (the `noclip` cheat). The facing: the unit's desired facing, aiming and
   looking vectors (`+0x150`, `+0x15c`, `+0x180`, as `0x2a019e..0x2a01d9`
   writes them), a local player's view (`0x1874b0`: yaw and pitch into the
   player controls, `[0x4ed284] + 0x14 + 0x94 * user`, `+0x10`, `+0x14`),
@@ -709,6 +769,42 @@ calls are queued.
 
 All three are host writes: refused in a co-op session or on a multiplayer
 client, and only at a tick boundary, as `sim.state.set`.
+
+### AI squads: `sim.ai.squads` and `sim.ai.place`
+
+`sim.ai.squads` lists the loaded scenario's squads (scenario `+0x160`, `0x74`
+each): `index`, `name`, `team` (`+0x24`), `character` (the palette row at
+`+0x36`, -1 for none, with its `char` tag's `character_tag` datum and
+`character_name` where the host names tags), `starts` (the starting
+locations, `+0x48`) and `actors` (its live AI units,
+`sim_state::visit_ai_units`). Code: `crates/extensions/agent/src/sim/ai.rs`.
+
+`sim.ai.place {squad, count, pos, spread?, team?}` places actors of one
+squad (its `index` or `name`) through the game's own squad placement, at
+the next tick, for stress tests and for fights to look down on with
+`profile.view`. `count` (1 to 64) points spread evenly over a disc of
+radius `spread` (default 8 world units) around `pos`, at `pos`'s height.
+For each point the squad's starting location `i % starts` is moved there,
+in the world frame (reference frame -1), and `AI_SQUAD_PLACE`
+(`0x201520`) places one actor at that location, forced past its
+availability check, spawn flag 1, as the counted `ai_place` passes. The
+starting locations are put back afterwards, so the level's own
+`ai_place` of the squad places as authored. The actor has the squad's
+character, zone and vehicle; a squad whose starting locations seat a
+vehicle brings it. `team` then goes through `AI_SET_TEAM` (`0x275b60`)
+for the whole squad. The answer: `squad`, `name`, `asked`, `placed`
+(the squad's actors gained), `actors` (its live actors now), `team`.
+
+A squad the scenario lacks is `GONE`; a count outside 1 to 64, a
+non-finite `pos` or a negative `spread` is `INVALID_PARAMS`, as is a
+squad with no starting location. A placement that adds no actor (the AI
+off, the actor or object pool full, the character not loaded) is
+`UNAVAILABLE`. It is a host write, as `sim.spawn`.
+
+```sh
+h2 agent sim.ai.squads
+h2 agent sim.ai.place '{"squad":"flood_ambush","count":16,"pos":[-120,0,-188],"spread":20}'
+```
 
 ```sh
 h2 agent sim set player.0 'pos=[36.7,-80.8,1.7]' yaw=90 pitch=-10

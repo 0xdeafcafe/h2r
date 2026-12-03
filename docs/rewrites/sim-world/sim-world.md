@@ -51,6 +51,18 @@ the first time it is touched, and `get_loaded` answers without reading.
 Its scatter writes the dirty slots it holds and skips the ones it never
 loaded ([ai-boundary.md](../sim-ai/ai-boundary.md), "Two copies, one state").
 
+### Stamps
+
+`Pool::stamp` names a pool in its present state. Every `&mut` access (an
+alloc, a free, a `get_mut`, a reset, a resync) takes a new one, beside the
+section hash's clear, from one counter shared by every pool, so no two
+pools and no two states of one pool share a stamp. Something built from a
+pool's slots keeps the stamp it was built at and is built again when the
+pool's differs: `ObjectTable` keeps the last `PoolMem` shape (the array
+header, the headers, the bitmap and the bodies sorted by address), which
+the HUD's seams, each reading the sim through a new `PoolMem`
+(`render-bridge/src/sim_view.rs`), share while the pool is unchanged.
+
 `ObjectTable::scatter_slots` writes only the given slots (header, bitmap
 word, body, allocation state), and `agrees_with` compares the table's
 allocation state with the arena's. The object writers (`b9890`, `bc300`,

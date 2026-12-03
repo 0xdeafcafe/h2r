@@ -606,13 +606,14 @@ pub async fn f1e51a0_block(cx: &mut AiCx<'_>, actor: Handle) -> u32 {
     call(cx, 0x1e51a0, &[(Reg::Eax, actor.raw())], &[]).await.eax
 }
 
-/// `1e51a0` and the float at `+at` of the block it finds, none when there is no block.
+/// `1e51a0` and the float at `+at` of the block it finds, none when there is no block: the port
+/// ([`crate::actor_tail::f1e51a0`]) over the character tags, no guest call. Perception asks it for
+/// every actor and every thing it notices, and a guest call costs a crossing out and in.
 pub async fn f1e51a0_at(cx: &mut AiCx<'_>, actor: Handle, at: u32) -> Option<f32> {
-    let block = f1e51a0_block(cx, actor).await;
-    if block == 0 {
-        return None;
-    }
-    Some(f32::from_bits(cx.mem_u32(block.wrapping_add(at))))
+    let block = crate::actor_tail::f1e51a0(cx, actor)?;
+    let at = at as usize;
+    let word = block.get(at..at + 4).unwrap_or_else(|| panic!("sim-ai: 1e51a0: +{at:#x} is past the {}-byte element", block.len()));
+    Some(f32::from_le_bytes([word[0], word[1], word[2], word[3]]))
 }
 
 /// `1caa10` (`esi` an object): the object the notice counts for: the parent `baf40` finds, else the
