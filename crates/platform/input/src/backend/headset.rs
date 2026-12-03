@@ -11,8 +11,13 @@
 //!   two samples. `edge` is the OR of presses since the last sample
 //!   actually sent; an edge bit is held on until the game has read the pad
 //!   once ([`HostBackend::state_read`], called after `XInputGetState`).
-//! * Grips are the two spare buttons: left grip White, right grip Black
-//!   (the bumpers, [`HostPadState::to_gamepad`]).
+//! * The right controller's buttons are for combat: A jumps, B is the
+//!   action button (Xbox X, so a tap reloads and a hold picks up), the
+//!   trigger fires and the grip fires the left weapon when dual wielding
+//!   (Xbox left trigger). Melee (Xbox B) and a reload tap (Xbox X) are
+//!   gestures ([`crate::gestures`]) held for [`PULSE`] on the pad.
+//!   Left X is Black (switch grenades); the left grip is a button for
+//!   nothing but Back (with Menu) and the grab gesture.
 //! * Haptics: [`HostBackend::set_rumble`] keeps the motors for the pose
 //!   server's answer (`x-h2-rumble`), which the headset applies.
 
@@ -23,7 +28,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::HostBackend;
 use crate::gamepad::Rumble;
-use crate::hands::HELD_FOR;
+use crate::gestures::{Fired, Gestures, PULSE};
+use crate::hands::{HELD_FOR, Hand};
 use crate::host::{HostButton, HostPad, HostPadId, HostPadState};
 
 /// The bit layout of `pad.b` and `pad.edge` (one bit per Touch button;
@@ -31,9 +37,9 @@ use crate::host::{HostButton, HostPad, HostPadId, HostPadState};
 pub mod bit {
     /// Right A: jump.
     pub const A: u16 = 1;
-    /// Right B: melee.
+    /// Right B: action, pick up (Xbox X).
     pub const B: u16 = 2;
-    /// Left X: action, reload.
+    /// Left X: switch grenades (Black).
     pub const X: u16 = 4;
     /// Left Y: switch weapon.
     pub const Y: u16 = 8;
@@ -45,9 +51,10 @@ pub mod bit {
     pub const START: u16 = 64;
     /// Left grip with Menu: Back.
     pub const BACK: u16 = 128;
-    /// Left grip, pressed at 0.6 and released at 0.4 by the headset: White.
+    /// Left grip, pressed at 0.6 and released at 0.4 by the headset: the
+    /// grab gesture (no button).
     pub const LEFT_GRIP: u16 = 16;
-    /// Right grip, the same hysteresis: Black.
+    /// Right grip, the same hysteresis: the left weapon's fire.
     pub const RIGHT_GRIP: u16 = 32;
 }
 
@@ -85,6 +92,10 @@ struct Inner {
     /// The part of `pending` the last poll reported; a read clears only it.
     reported: u16,
     rumble: Rumble,
+    gestures: Gestures,
+    /// Until when a fired gesture's button is held.
+    melee_until: Option<Instant>,
+    reload_until: Option<Instant>,
 }
 
 /// The shared half: the producer ([`Headset::push`]) and the backend
@@ -123,6 +134,20 @@ impl Headset {
         }
     }
 
+    /// One accepted pose sample's hands at `now`, with the left grip's
+    /// state: a gesture that fires holds its button for [`PULSE`].
+    pub fn gesture_step(&self, hands: &[Hand; 2], left_grip: bool, now: Instant) -> Fired {
+        let mut s = self.inner();
+        let fired = s.gestures.step(hands, left_grip, now);
+        if fired.melee {
+            s.melee_until = Some(now + PULSE);
+        }
+        if fired.reload {
+            s.reload_until = Some(now + PULSE);
+        }
+        fired
+    }
+
     /// Whether any sample has arrived.
     pub fn spoken(&self) -> bool {
         self.inner().sample.is_some()
@@ -150,7 +175,9 @@ impl Headset {
             return neutral();
         };
         s.reported = s.pending;
-        let state = state_of(&sample, s.pending);
+        let held = |until: Option<Instant>| until.is_some_and(|u| now < u);
+        let pulses = Pulses { melee: held(s.melee_until), reload: held(s.reload_until) };
+        let state = state_with(&sample, s.pending, pulses);
         adjusted(state, crate::hand_aim::pad_adjust(now))
     }
 
@@ -160,6 +187,9 @@ impl Headset {
         s.sample = None;
         s.pending = 0;
         s.reported = 0;
+        s.gestures.clear();
+        s.melee_until = None;
+        s.reload_until = None;
     }
 }
 
@@ -179,34 +209,57 @@ fn neutral() -> HostPadState {
     HostPadState { prefiltered: true, analog_buttons: Some([0.0; 6]), ..HostPadState::default() }
 }
 
-/// `sample` with the held `edge` presses as a normalised pad.
+/// The gestures whose buttons are held.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Pulses {
+    /// Melee: Xbox B.
+    pub melee: bool,
+    /// Reload tap: Xbox X.
+    pub reload: bool,
+}
+
+/// `sample` with the held `edge` presses as a normalised pad, no gesture.
 pub fn state_of(sample: &PadSample, edge: u16) -> HostPadState {
+    state_with(sample, edge, Pulses::default())
+}
+
+/// `sample` with the held `edge` presses and the held gesture `pulses`:
+/// the Touch buttons onto the Xbox pad (the table in
+/// docs/platform/input/input.md, "Headset controllers").
+pub fn state_with(sample: &PadSample, edge: u16, pulses: Pulses) -> HostPadState {
     let bits = sample.b | edge;
     let down = |b: u16| bits & b != 0;
     let mut state = neutral();
+    let a = down(bit::A);
+    let b = pulses.melee;
+    // Right B (action) and the reload gesture are both the retail X: a tap
+    // reloads, a hold picks up.
+    let x = down(bit::B) || pulses.reload;
+    let y = down(bit::Y);
+    // Retail default: Black switches grenades.
+    let black = down(bit::X);
     let pairs = [
-        (bit::A, HostButton::South),
-        (bit::B, HostButton::East),
-        (bit::X, HostButton::West),
-        (bit::Y, HostButton::North),
-        (bit::LEFT_STICK, HostButton::LeftStick),
-        (bit::RIGHT_STICK, HostButton::RightStick),
-        (bit::START, HostButton::Start),
-        (bit::BACK, HostButton::Back),
-        (bit::LEFT_GRIP, HostButton::LeftBumper),
-        (bit::RIGHT_GRIP, HostButton::RightBumper),
+        (a, HostButton::South),
+        (b, HostButton::East),
+        (x, HostButton::West),
+        (y, HostButton::North),
+        (down(bit::LEFT_STICK), HostButton::LeftStick),
+        (down(bit::RIGHT_STICK), HostButton::RightStick),
+        (down(bit::START), HostButton::Start),
+        (down(bit::BACK), HostButton::Back),
+        (black, HostButton::RightBumper),
     ];
-    for (b, host) in pairs {
-        state.buttons.set(host, down(b));
+    for (on, host) in pairs {
+        state.buttons.set(host, on);
     }
-    let on = |b: u16| if down(b) { 1.0 } else { 0.0 };
-    // `bAnalogButtons` order: A, B, X, Y, Black, White. Black is the right
-    // grip, White the left.
-    state.analog_buttons =
-        Some([on(bit::A), on(bit::B), on(bit::X), on(bit::Y), on(bit::RIGHT_GRIP), on(bit::LEFT_GRIP)]);
+    let on = |v: bool| if v { 1.0 } else { 0.0 };
+    // `bAnalogButtons` order: A, B, X, Y, Black, White.
+    state.analog_buttons = Some([on(a), on(b), on(x), on(y), on(black), 0.0]);
     state.left_stick = (sample.lx.clamp(-1.0, 1.0), sample.ly.clamp(-1.0, 1.0));
     state.right_stick = (sample.rx.clamp(-1.0, 1.0), sample.ry.clamp(-1.0, 1.0));
-    state.left_trigger = sample.lt.clamp(0.0, 1.0);
+    // The right grip fires the left weapon: the left trigger.
+    let left = if down(bit::RIGHT_GRIP) { 1.0 } else { sample.lt.clamp(0.0, 1.0) };
+    state.left_trigger = left;
     state.right_trigger = sample.rt.clamp(0.0, 1.0);
     state
 }
@@ -306,8 +359,8 @@ mod tests {
         assert_eq!(g.analog(AnalogButton::A), 255);
         assert_eq!(g.analog(AnalogButton::Y), 255);
         assert_eq!(g.analog(AnalogButton::B), 0);
-        assert_eq!(g.analog(AnalogButton::Black), 255, "right grip");
-        assert_eq!(g.analog(AnalogButton::White), 255, "left grip");
+        assert_eq!(g.analog(AnalogButton::Black), 0, "no grip is Black");
+        assert_eq!(g.analog(AnalogButton::White), 0, "no grip is White");
         assert_eq!(g.analog(AnalogButton::LeftTrigger), 255);
         assert_eq!(g.analog(AnalogButton::RightTrigger), 128);
         assert!(g.buttons.contains(Buttons::START) && g.buttons.contains(Buttons::RIGHT_THUMB));
@@ -344,7 +397,7 @@ mod tests {
         h.state_read(HostPadId(1));
         let g = pad(&mut h, t);
         assert_eq!(g.analog(AnalogButton::A), 0, "A was read");
-        assert_eq!(g.analog(AnalogButton::B), 255, "B not yet");
+        assert_eq!(g.analog(AnalogButton::X), 255, "right B (action) not yet");
     }
 
     #[test]
@@ -355,7 +408,7 @@ mod tests {
         shared.push(PadSample { lx: 1.0, ..PadSample::default() }, t, true);
         shared.push(PadSample { edge: bit::X, lx: -1.0, ..PadSample::default() }, t, false);
         let g = pad(&mut h, t);
-        assert_eq!(g.analog(AnalogButton::X), 255);
+        assert_eq!(g.analog(AnalogButton::Black), 255, "left X, switch grenades");
         assert_eq!(g.thumb_lx, 32767, "the newest sample's stick");
     }
 
@@ -397,5 +450,59 @@ mod tests {
         // Head 90 degrees left of the aim: forward is left of the aim.
         assert!((on.left_stick.0 + 1.0).abs() < 1e-5 && on.left_stick.1.abs() < 1e-5, "{:?}", on.left_stick);
         assert_eq!(on.buttons, plain.buttons, "buttons are untouched");
+    }
+
+    fn bits_of(b: u16, pulses: Pulses) -> crate::gamepad::Gamepad {
+        let sample = PadSample { b, ..PadSample::default() };
+        state_with(&sample, 0, pulses).to_gamepad(&ConvertConfig::default(), false)
+    }
+
+    #[test]
+    fn the_mapping_table() {
+        use AnalogButton::*;
+        let none = Pulses::default();
+        let lit = |g: &crate::gamepad::Gamepad| {
+            [A, B, X, Y, Black, White].into_iter().filter(|b| g.analog(*b) == 255).collect::<Vec<_>>()
+        };
+        assert_eq!(lit(&bits_of(bit::A, none)), [A], "right A: jump");
+        assert_eq!(lit(&bits_of(bit::B, none)), [X], "right B: action / pick up / reload tap");
+        assert_eq!(lit(&bits_of(bit::Y, none)), [Y], "left Y: swap weapon");
+        assert_eq!(lit(&bits_of(bit::X, none)), [Black], "left X: switch grenades");
+        assert_eq!(lit(&bits_of(bit::LEFT_GRIP, none)), [], "left grip: no button");
+        assert_eq!(lit(&bits_of(bit::RIGHT_GRIP, none)), [], "right grip: a trigger");
+        assert_eq!(bits_of(bit::RIGHT_GRIP, none).analog(LeftTrigger), 255, "right grip: left weapon fire");
+        let g = bits_of(bit::LEFT_STICK | bit::RIGHT_STICK | bit::START, none);
+        assert!(g.buttons.contains(Buttons::LEFT_THUMB), "left stick click: crouch");
+        assert!(g.buttons.contains(Buttons::RIGHT_THUMB), "right stick click: zoom");
+        assert!(g.buttons.contains(Buttons::START), "menu: start");
+        let trig = state_with(&PadSample { lt: 1.0, rt: 1.0, ..PadSample::default() }, 0, none)
+            .to_gamepad(&ConvertConfig::default(), false);
+        assert_eq!((trig.analog(LeftTrigger), trig.analog(RightTrigger)), (255, 255), "grenade, fire");
+        assert_eq!(lit(&bits_of(0, Pulses { melee: true, reload: false })), [B], "melee gesture");
+        assert_eq!(lit(&bits_of(0, Pulses { melee: false, reload: true })), [X], "reload gesture");
+    }
+
+    #[test]
+    fn a_fired_gesture_holds_its_button_for_two_ticks_then_lets_go() {
+        let shared = Headset::new();
+        let mut h = HeadsetPads::new(shared.clone());
+        let t = Instant::now();
+        shared.push(PadSample::default(), t, true);
+        let at = |p: [f32; 3], v: [f32; 3]| {
+            let pose = crate::hands::Pose { q: [0.0, 0.0, 0.0, 1.0], p };
+            Hand { grip: pose, aim: pose, v, w: [0.0; 3], ok: 3 }
+        };
+        let still = at([-0.3, -0.3, -0.3], [0.0; 3]);
+        let dt = Duration::from_millis(14);
+        let step = |i: u32| {
+            let z = -0.3 - 3.0 * 0.014 * i as f32;
+            shared.gesture_step(&[still, at([0.3, -0.3, z], [0.0, 0.0, -3.0])], false, t + dt * i);
+        };
+        (0..2).for_each(step);
+        assert_eq!(pad(&mut h, t + dt).analog(AnalogButton::B), 0, "not fired yet");
+        (2..8).for_each(step);
+        let fired = t + dt * 7;
+        assert_eq!(pad(&mut h, fired).analog(AnalogButton::B), 255);
+        assert_eq!(pad(&mut h, fired + PULSE + Duration::from_millis(1)).analog(AnalogButton::B), 0);
     }
 }

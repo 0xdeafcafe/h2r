@@ -237,6 +237,39 @@ primary first; that pad moves to the next port (`KeyboardFallback::poll`).
 No pad exists before the first sample. The pad is not physical (no host
 deadzone) and prefiltered; `supports_rumble` is true and `set_rumble` keeps
 the motors for the pose server's answer. Silent for 1 s it reads neutral.
+
+The right controller's buttons are for combat, so melee and reload are
+gestures (`gestures.rs`, stepped by the pose server on each accepted sample
+with the recentred hands, `Headset::gesture_step`). A fired gesture holds
+its retail button for `PULSE` (70 ms, two ticks at 30 Hz):
+
+| Gesture | Fires when | Button |
+|---|---|---|
+| Melee | either hand moves horizontally (forward or sideways, not up or down) faster than `MELEE_SPEED` (2.2 m/s) over `MELEE_DISTANCE` (0.12 m); `MELEE_REFRACTORY` (0.5 s) before the next | B |
+| Reload, grab | the left grip is pressed with the left grip pose within `GRAB_DISTANCE` (0.15 m) of the right's | X tap |
+| Reload, flick | the right aim points down past `FLICK_DOWN_DEG` (60) and comes back above `FLICK_UP_DEG` (30) below the horizon within `FLICK_WITHIN` (0.4 s) | X tap |
+
+The Touch buttons onto the Xbox pad (`headset::state_with`):
+
+| Touch | Xbox | Halo 2 default |
+|---|---|---|
+| right A | A | jump |
+| right B | X | action: tap reloads, hold picks up |
+| right trigger | right trigger | fire |
+| right grip | left trigger | fire the left weapon when dual wielding |
+| left trigger | left trigger | grenade |
+| left Y | Y | switch weapon |
+| left X | Black | switch grenades |
+| left stick click | left stick click | crouch |
+| right stick click | right stick click | zoom |
+| Menu tap | Start | |
+| left grip then Menu | Back | |
+| left grip | none | the grab gesture |
+| melee gesture | B | melee |
+| reload gestures | X | reload |
+
+Retail X is a tap for reload and a hold for action, so right B reloads when
+there is nothing to pick up with no extra code.
 A press that fits between two samples arrives in `edge`, and is held until
 the game has read the pad once (`state_read`). `hands.rs` is the controllers'
 grip and aim poses, a process-wide slot with `set`, `current`, `at` and `clear`.

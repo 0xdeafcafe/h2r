@@ -559,21 +559,23 @@ vanish in the newest-sample-only slot (`pose.c`, `pose_slot_put`).
 | Bit | Value | Button | Xbox |
 |---|---|---|---|
 | 0 | 1 | right A | A |
-| 1 | 2 | right B | B |
-| 2 | 4 | left X | X |
+| 1 | 2 | right B | X |
+| 2 | 4 | left X | Black |
 | 3 | 8 | left Y | Y |
-| 4 | 16 | left grip | White |
-| 5 | 32 | right grip | Black |
+| 4 | 16 | left grip | none (the grab gesture) |
+| 5 | 32 | right grip | left trigger |
 | 6 | 64 | Menu tap | Start |
 | 7 | 128 | left grip + Menu | Back |
 | 8 | 256 | left stick click | left click |
 | 9 | 512 | right stick click | right click |
 
+Melee and reload are gestures the Mac detects from the hands, not
+buttons (the full mapping and thresholds: [input.md](../../platform/input/input.md#headset-controllers-backendheadsetrs-handsrs)).
 The triggers ride `lt` and `rt` only (no bits). Grips press at 0.6 and
 release at 0.4 (`pad_hysteresis`). Start is sent when Menu is released
 after a tap: one sample with the bit set and in `edge`. Held 0.7 s,
 Menu recentres and sends no Start. Left grip then Menu is Back for as
-long as Menu is held, with the left grip's White bit silent until the
+long as Menu is held, with the left grip's bit silent until the
 grip is released; Menu pressed first is a plain Menu. The app
 (`platform/quest/app/src/main/cpp/pose.c`, `xr.c`) reads the
 controllers each frame after `xrSyncActions`; with no focus the sample
@@ -626,11 +628,11 @@ dead connection cannot freeze the head.
 | Mask | Button | Xbox |
 |---|---|---|
 | 1 | right A | A |
-| 2 | right B | B |
-| 4 | left X | X |
+| 2 | right B | X |
+| 4 | left X | Black |
 | 8 | left Y | Y |
-| 16 | left grip (press 0.6, release 0.4, on the headset) | White |
-| 32 | right grip (the same) | Black |
+| 16 | left grip (press 0.6, release 0.4, on the headset) | none (the grab gesture) |
+| 32 | right grip (the same) | left trigger |
 | 64 | Menu tap, one sample on release (in `b` and `edge`) | Start |
 | 128 | left grip held, then Menu | Back |
 | 256 | left stick click | left stick |

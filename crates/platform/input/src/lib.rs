@@ -34,6 +34,7 @@ pub mod device;
 pub mod dualsense;
 pub mod forge;
 pub mod gamepad;
+pub mod gestures;
 pub mod haptics;
 pub mod hand_aim;
 pub mod hand_snap;

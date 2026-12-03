@@ -218,7 +218,10 @@ pub fn apply_immersive(next: ImmersivePose) -> bool {
     if took {
         state.last_taken = Some(state.last_taken.map_or(now, |last| last.max(now)));
         if let Some(hands) = next.hands {
-            input::hands::set_at(recentred_hands(&next.origin, hands), now);
+            let hands = recentred_hands(&next.origin, hands);
+            input::hands::set_at(hands, now);
+            let left_grip = next.pad.is_some_and(|p| p.b & input::backend::headset::bit::LEFT_GRIP != 0);
+            input::backend::headset::Headset::global().gesture_step(&hands, left_grip, now);
         }
         #[cfg(feature = "gpu")]
         {
