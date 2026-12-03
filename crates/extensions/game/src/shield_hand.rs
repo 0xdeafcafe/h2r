@@ -11,10 +11,10 @@
 //! `input::hand_command::Owner::Shield`, which the grip and a lost hand do
 //! not end (a drop does).
 //!
-//! The tag's numbers (the section's vitality, the recharge times, the
-//! outline and which side blocks) are not read statically (`h2 tag` has no
-//! `coll`, `hlmt` or `bipd` reader): [`Values`] and [`Outline`] come from
-//! the scene, and a scene without them salvages nothing and names the gap
+//! The tag's numbers: the Jackal's `shield` damage section authors no
+//! vitality, delay or recharge ([`Section`]), and the outline and which side
+//! blocks are not in any tag. [`Values`] and [`Outline`] come from the
+//! scene, and a scene without them salvages nothing and names the gap
 //! ([`Out::gap`]).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -48,6 +48,50 @@ pub struct Values {
 impl Values {
     fn rate(&self) -> u32 {
         self.capacity.div_ceil(self.recharge_ticks.max(1)).max(1)
+    }
+}
+
+/// The bytes of one damage section in a model's damage info (`hlmt +0x60`,
+/// the section block at `+0xbc`, stride [`SECTION_BYTES`]; the engine's
+/// `info + 0xbc` count and `+0xc0` list).
+pub const SECTION_BYTES: usize = 0x38;
+/// The section's name on the Jackal's model.
+pub const SHIELD_SECTION: &str = "shield";
+
+/// What a damage section authors, read from its element bytes. Offsets
+/// (checked on the grunt and elite models too): `+0` name (string ID),
+/// `+4` flags, `+8` a word (not a float: the Jackal's sections read
+/// `0x100`, `0x180`, `1`), `+0xc` the vitality percentage (elite body 1.0,
+/// grunt head 0.1); `+0x10` on is the instant-response block, zero on the
+/// Jackal.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Section {
+    pub flags: u32,
+    pub word: u32,
+    pub vitality: f32,
+}
+
+impl Section {
+    /// Reads an element; `None` if it is shorter than a section.
+    pub fn parse(element: &[u8]) -> Option<Self> {
+        let at = |o: usize| element.get(o..o + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
+        Some(Self {
+            flags: at(4)?,
+            word: at(8)?,
+            vitality: f32::from_bits(at(0xc)?),
+        })
+    }
+
+    /// The full charge the tag authors, in milli-units of vitality, or why
+    /// there is none. The Jackal's shield section authors no vitality, so
+    /// the charge, the delays and the recharge time are the owner's to set
+    /// (docs/extensions/game/vr-head-look.md, "Jackal shield").
+    pub fn capacity(&self) -> Result<u32, &'static str> {
+        if self.vitality.is_finite() && self.vitality > 0.0 {
+            Ok((self.vitality * 1000.0).round() as u32)
+        } else {
+            Err("the jackal shield section authors no vitality (+0xc is 0)")
+        }
     }
 }
 
@@ -566,6 +610,38 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// The Jackal model's three sections as the tag stores them
+    /// (`objects\characters\jackal\jackal.hlmt`, 05a's repository copy).
+    const JACKAL_SECTIONS: [&str; 3] = [
+        "ffffffff0e000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "ffff00000c000000800100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "ffff000005000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    ];
+
+    fn bytes(hex: &str) -> Vec<u8> {
+        (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect()
+    }
+
+    #[test]
+    fn the_jackals_shield_section_is_read_and_authors_no_vitality() {
+        let shield = Section::parse(&bytes(JACKAL_SECTIONS[2])).unwrap();
+        assert_eq!((shield.flags, shield.word), (5, 1));
+        assert_eq!(shield.vitality, 0.0);
+        assert!(shield.capacity().is_err());
+        // The body's and the head's read the same way.
+        assert_eq!(Section::parse(&bytes(JACKAL_SECTIONS[0])).unwrap().flags, 0xe);
+        assert_eq!(Section::parse(&bytes(JACKAL_SECTIONS[1])).unwrap().word, 0x180);
+        assert_eq!(JACKAL_SECTIONS[0].len() / 2, SECTION_BYTES);
+    }
+
+    #[test]
+    fn an_authored_vitality_is_milli_units_and_a_short_element_is_refused() {
+        let mut e = vec![0u8; SECTION_BYTES];
+        e[0xc..0x10].copy_from_slice(&0.1f32.to_le_bytes());
+        assert_eq!(Section::parse(&e).unwrap().capacity(), Ok(100));
+        assert_eq!(Section::parse(&e[..0xc]), None);
+    }
+
     use input::hand_admit::Admission;
     use input::hand_admit::Sample;
     use input::hand_command::FREEZE_TICKS;

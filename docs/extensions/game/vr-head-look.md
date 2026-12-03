@@ -897,23 +897,41 @@ the shield is a region and damage section of the Jackal's model, not a weapon.
 | Drop | left Y (`Scene::drop`, the glue's edge): `Out::drop` gives the item and the hand's place; `Authority::expire` frees the hand |
 | Clear | death and a vehicle release the hold; a level clears the items and the salvage ledger; an item the sim no longer lists ends the hold; `State` is serde for the snapshot |
 
-Not read statically (`h2 tag` has no `coll`, `hlmt` or `bipd` reader), so the
-scene carries them and a scene without them salvages nothing and names the gap
-(`Out::gap`). Each is settled by one agent API probe:
+Static read of the Jackal model's damage info (`objects\characters\jackal\jackal.hlmt`,
+05a repository copy; `shield_hand::Section`). `hlmt +0x60` is one element
+(0xf8 bytes); its section block is at `+0xbc` (count) with 0x38-byte
+elements. The Jackal has three, in order `body`, `head`, `shield`:
 
-| Value | Probe |
+| Section | `+4` flags | `+8` word | `+0xc` vitality | `+0x10` on |
+|---|---|---|---|---|
+| body | 0xe | 0x100 | 0 | zero |
+| head | 0xc | 0x180 | 0 | zero |
+| shield | 0x5 | 1 | 0 | zero |
+
+The same offsets read sensibly on other models (elite body 1.0, grunt head
+0.1 at `+0xc`). So the shield section authors no vitality, no recharge delay
+and no recharge time: `Values` is not in the tag, and `Section::capacity`
+names that gap. The damage info's other floats (`+0x2c` 40.0, `+0x3c` 1.0,
+`+0xd4` 1000.0) are not shield numbers. The bipd's own shield (`+0xf0`)
+is the unit shield, which the Jackal's shield does not use.
+
+Open before the glue can make an item (each needs the owner or a probe):
+
+| Value | Status |
 |---|---|
-| `Values` (capacity, hit and depleted delays, recharge time) and the Jackal's charge at death | `world.raw` of a placed Jackal (`sim.ai.place`): `+0xec`, `+0xf0`, `+0x10a`, the section bytes, read before and after plasma hits and the recharge, by tick |
-| Whether the death swaps `shield` to `inactive` and whether a weapon appears | `render.object` before and after a kill; `sim.objects {kinds:["weapon"]}` |
-| `Outline` (centre, ellipse, rim, notch) and the front | Studio: the `target_shield` marker and the `shield` permutation, `model.render`, then `content/vr` |
-| `rear_blocks` and the response to a hit | shoot a placed Jackal from behind and from the front (`input.pad`, `world.raw` of its section) |
-| The overflow rule (does a hit that empties the shield reach the wearer) | the same stream: the wearer's health beside the shield's |
+| `Values` (capacity, delays, recharge) | not authored by the tag; the owner sets them, or the section is treated as unlimited |
+| The Jackal's charge at death | none to read, for the same reason |
+| Death swaps `shield` to `inactive`, and a weapon appears | no probe saw it: the death leaves the region bytes alone and drops only the pistol |
+| `Outline` (centre, ellipse, rim, notch) and the front | Studio: the `target_shield` marker and the `shield` permutation, `model.render` |
+| `rear_blocks` | probed: false (a rear hit reaches the body) |
+| The overflow rule | not reached by a probe: no series emptied the shield |
 
-Not done: the glue (reading deaths and the Jackal's charge, making the item,
-the left-slot equip, the left Y edge, the shot hook that calls `block`), the
-shield draw at the left hand from the Jackal model's shield permutation, the
-hit flash and controller pulse, and the feature switch. The glue waits on the
-probes above.
+Not done: the glue (reading deaths, making the item from
+`objects\weapons\melee\jackal_shield\jackal_shield`, the left-slot equip, the
+left Y edge, the shot hook that calls `block`, the `hand_authority::lend`
+registration), the shield draw at the left hand from the Jackal model's shield
+permutation, the hit flash and controller pulse, and the feature switch. The
+glue waits on the values above.
 
 Tests: `shield_hand::tests` (salvage once and with its charge, unread values,
 take and keep after the grip, the refusals by name, far and walled off,
