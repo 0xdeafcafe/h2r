@@ -67,6 +67,18 @@ pub fn ordinal(origin: [u32; 3]) -> (u32, bool) {
     }
 }
 
+/// The origin of light `n` (the frame's first three words, as floats), when
+/// a light has had that number.
+pub fn origin(n: u32) -> Option<[f32; 3]> {
+    let seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    seen.get(n as usize).map(|o| o.map(f32::from_bits))
+}
+
+/// How many lights have a number.
+pub fn count() -> u32 {
+    SEEN.lock().unwrap_or_else(|e| e.into_inner()).len() as u32
+}
+
 /// Skips (`on` false) or draws light `n`.
 pub fn set_light(n: u32, on: bool) {
     let mut guard = SKIPPED.lock().unwrap_or_else(|e| e.into_inner());

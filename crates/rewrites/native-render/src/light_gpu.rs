@@ -2300,4 +2300,145 @@ mod tests {
         assert!(LayeredImage::volume(2, 2, 3, vec![0; 47]).is_none());
         assert!(LayeredImage::volume(2, 2, 0, Vec::new()).is_none());
     }
+
+    /// Two lights over a quad: a probe at a texel names the light or lights
+    /// that left colour there, with the colour each left, and a mask of one
+    /// light is the pixels it touched (a straight edge: its scissor).
+    #[test]
+    fn a_probe_names_the_lights_that_lit_a_pixel_and_masks_one() {
+        use crate::light_probe::{Answer, Hub, Request};
+        use wgpu::{TextureFormat as F, TextureUsages as U};
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            return;
+        };
+        let (device, queue) = (&ctx.device, &ctx.queue);
+        const SIZE: u32 = 8;
+        let set = LightSet::new(device, queue, None, None);
+        let white = wgpu::Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 };
+        let red = additive_program([0.5, 0.0, 0.0, 1.0], white);
+        let blue = additive_program([0.0, 0.25, 0.5, 1.0], white);
+        let view = ViewInputs {
+            constants: [[0.; 4]; gfx::external::VIEW_CONSTANTS],
+            guest_size: (SIZE, SIZE),
+            size: (SIZE, SIZE),
+            z_scale: 1.,
+            w_clip: None,
+        };
+        let range = 0..3;
+        let (red_gpu, blue_gpu) = (prepared_gpu(device, queue, &set, &red), prepared_gpu(device, queue, &set, &blue));
+        let draw = |program, gpu| LightDraw {
+            device: Default::default(),
+            program,
+            gpu,
+            cull: None,
+            sample: None,
+            colours: [[0.; 3]; 2],
+            frame: &[0; FRAME_DWORDS],
+            projection: None,
+            gel: None,
+            gel_view: None,
+            target_view: None,
+            gel_scale: None,
+            shadow_map: None,
+            local: None,
+            ranges: std::slice::from_ref(&range),
+            placement: None,
+            model: None,
+        };
+        let draws = [draw(&red, &red_gpu), draw(&blue, &blue_gpu)];
+        // Light 0 covers columns 0..5 and light 1 columns 3..8.
+        let scissors = [[0, 0, 5, SIZE], [3, 0, 5, SIZE]];
+        let buffer = |usage, bytes: &[u8]| {
+            use wgpu::util::DeviceExt;
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: bytes, usage })
+        };
+        let vertices = buffer(wgpu::BufferUsages::VERTEX, &vec![0u8; 3 * std::mem::size_of::<WorldVertex>()]);
+        let index_bytes: Vec<u8> = [0u32, 1, 2].iter().flat_map(|i| i.to_le_bytes()).collect();
+        let indices = buffer(wgpu::BufferUsages::INDEX, &index_bytes);
+        let texture = |format| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: None,
+                size: wgpu::Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: U::RENDER_ATTACHMENT | U::COPY_SRC,
+                view_formats: &[],
+            })
+        };
+        let dv = texture(F::Depth32Float).create_view(&Default::default());
+        let pool = gfx::ring::UploadPool::default();
+        let mut hub = Hub::default();
+        let mut probe = |request: Request| {
+            let seq = hub.arm(request);
+            hub.frame_done();
+            let begun = hub.begin(device, (SIZE, SIZE), F::Rgba8Unorm).expect("a frame after the arming");
+            let mut commands = Vec::new();
+            // The lights' runs of one frame take distinct uniform slots of
+            // one submission.
+            let uploads = pool.begin();
+            for (light, scissor) in scissors.iter().enumerate() {
+                let target = LightTarget {
+                    device,
+                    queue,
+                    uploads: &uploads,
+                    color: &begun.scratch,
+                    color_format: F::Rgba8Unorm,
+                    depth: &dv,
+                    depth_format: F::Depth32Float,
+                    size: (SIZE, SIZE),
+                };
+                let packets = set
+                    .draws(&target, &vertices, &indices, &view, *scissor, std::slice::from_ref(&draws[light]))
+                    .unwrap();
+                let group = vec![(12u8, packets.packets)];
+                if let Some(pass) = hub.pass(light as u32, &dv, group) {
+                    commands.push(pass);
+                }
+            }
+            let front = uploads.upload_commands(queue);
+            let mut enc = device.create_command_encoder(&Default::default());
+            for pass in &commands {
+                pass.commands(&mut enc);
+            }
+            queue.submit(front.into_iter().chain([enc.finish()]));
+            // The frame's end seals it; two more walks and it maps.
+            for _ in 0..3 {
+                hub.frame_done();
+            }
+            loop {
+                device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+                if let Some(answer) = hub.take(seq) {
+                    return answer.unwrap();
+                }
+            }
+        };
+        let at = |x: u32| Request::Point { u: (x as f32 + 0.5) / SIZE as f32, v: 0.5 };
+        let lights = |answer: Answer| match answer {
+            Answer::Point { lit, skipped, .. } => {
+                assert_eq!(skipped, 0);
+                lit
+            }
+            Answer::Mask { .. } => panic!("a point asked"),
+        };
+        let only_red = lights(probe(at(1)));
+        assert_eq!(only_red.iter().map(|l| (l.light, l.layer)).collect::<Vec<_>>(), vec![(0, 12)]);
+        assert!((only_red[0].rgb[0] - 0.5).abs() < 0.01 && only_red[0].rgb[1] == 0.0, "{:?}", only_red[0]);
+        let both = lights(probe(at(4)));
+        assert_eq!(both.iter().map(|l| l.light).collect::<Vec<_>>(), vec![0, 1], "the overlap is lit by both");
+        assert!((both[1].rgb[2] - 0.5).abs() < 0.01 && both[1].luma() > 0.0);
+        let only_blue = lights(probe(at(7)));
+        assert_eq!(only_blue.iter().map(|l| l.light).collect::<Vec<_>>(), vec![1]);
+        // Outside every scissor of a lit row: nothing (a one-column light).
+        let mask = probe(Request::Mask { light: 1 });
+        let Answer::Mask { light, size, lit, .. } = mask else { panic!("a mask asked") };
+        assert_eq!((light, size), (1, (SIZE, SIZE)));
+        for y in 0..SIZE {
+            for x in 0..SIZE {
+                let want = if x >= 3 { 255 } else { 0 };
+                assert_eq!(lit[(y * SIZE + x) as usize], want, "pixel {x},{y}");
+            }
+        }
+    }
 }

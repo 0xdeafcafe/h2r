@@ -51,7 +51,8 @@ h2 agent render.parity '{"arm": true}'
 | `render.scene` | read | `{dump?}` | `{sealed, map_epoch, frame, tick, hash, cut, views, counters, stalled, entries?, carried?, carried_census?, carried_activation?, carried_checkpoint?, first_person_visibility_first_mismatch?, dump?, display_frame?, private_frame?}` |
 | `render.object` | read | `{id, view?}`: an id as `world.object` takes it, or a bare `0x` handle | `{id, handle, frame, tick, view, outcome, stopped_at?, reason?, stages}` |
 | `render.particles` | read | `{filter?, limit?}`: a case-insensitive substring of the `prt3` path; at most `limit` systems (default 50) | `{total, systems: [{index, prt3?, datum, template, blend, live, births, drawn, stage?, skipped?, invisible, size, alpha, colour, age, normalized_age, bbox, nearest?}]}` |
-| `render.pick` | read | `{x, y, unit?, view?, limit?}`: a window point, pixels or `0..1` fractions | `{frame, view, window, origin, direction, hits: [{kind, distance, point, cluster?, instance?, bsp?, material?, part?, triangle?, shader?, parts?, id?, handle?, definition?, tested}], notes?}` |
+| `render.pick` | read | `{x, y, unit?, view?, limit?, lights?}`: a window point, pixels or `0..1` fractions; `lights: true` also names the dynamic lights that lit it | `{frame, view, window, origin, direction, hits: [{kind, distance, point, cluster?, instance?, bsp?, material?, part?, triangle?, shader?, parts?, id?, handle?, definition?, tested}], lights?: [{n, position, layer, contribution, rgb}], notes?}` |
+| `render.lights.mask` | read | `{n}`: a light's number (`light.skip<N>`) | `{n, position, path, width, height, lit, skipped}`: a PNG, white where light `n` left colour in the next frame that walks |
 | `render.target` | read | `{target?, engine_texture?, stage?, nth?}`: exactly one of `target` and `engine_texture` | `{path, width, height, format}` |
 | `render.parity` | act | `{arm: true}` | `render.compare`'s fields plus `tick` |
 | `sim.hashes` | read | `{from_tick?, max?}` | `{rows: [{tick, gameplay, arena?}], dropped, resets, truncated?}` |
@@ -362,6 +363,42 @@ h2 agent render.parity '{"arm": true}'
   tested (no resident world yet, objects left out). A sphere is wider than
   its model, so an object hit nearer than a wall may be only the sphere in
   front of it.
+
+  **Which lights lit the point.** `lights: true` (and
+  `render.lights.mask`) arms the light probe
+  (`native_render::light_probe`, `agent::render::set_lights_source`, the
+  game's `render_lights.rs`). The next frame that walks draws each
+  light's own packets a second time into a scratch target of the view's
+  colour format, cleared to black, over the view's depth read-only
+  (`RunPass::probed` in `native_lights_glue.rs`): the same pipelines,
+  groups, scissors and discards, so what lands there is that light's
+  contribution alone. A pick reads the one texel under the point from
+  each light and layer; a mask reads the whole target for the one light.
+  Disarmed no stage asks for anything and nothing is made. The call
+  answers a few frames later, from the renderer thread (30 s limit).
+
+  `lights` is `[{n, position, layer, contribution, rgb}]`, brightest
+  first: `n` is the number `light.skip<N>` takes and the `native_lights`
+  log line gives, `position` its origin, `layer` 12 (diffuse) or 13
+  (specular), `rgb` the colour the light's draws left over black, as
+  the target stores it, and `contribution` that colour's Rec. 709
+  luminance. A light that left nothing at the point is not listed, so a
+  wall that is lit up to a straight line shows as the light whose
+  `render.lights.mask` has that edge.
+
+  A light's runs in the frame (the
+  receivers of a shadow sequence) add up on their layer. The point is
+  taken as a fraction of the display target, so the view must fill the
+  window (as for the ray). Draws that write depth or stencil are left out
+  and counted in `notes`; the target's format must be an 8-bit RGBA or
+  BGRA or `Rgba16Float`. A frame with no light stage answers `lights: []`.
+
+  ```sh
+  h2 agent render.pick '{"x": 640, "y": 300, "unit": "pixels", "lights": true}'
+  # lights: [{"n":3,"position":[4.2,-1.0,2.6],"layer":12,"contribution":0.31,
+  #   "rgb":[0.35,0.29,0.22]}, ...]
+  h2 agent render.lights.mask '{"n": 3}'    # {"path": ".../lights-<pid>-<seq>.png", "lit": 48210, ...}
+  ```
 
   ```sh
   h2 agent render.pick '{"x": 0.5, "y": 0.5, "limit": 3}'

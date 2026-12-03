@@ -1236,6 +1236,51 @@ pub struct RenderPickParams {
     /// Hits to answer, nearest first (default 8).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<usize>,
+    /// Also say which dynamic lights lit the point (the answer's `lights`).
+    /// Arms the light probe: the next frame that walks draws each light a
+    /// second time into a scratch target, so the call answers a frame or
+    /// two later.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lights: bool,
+}
+
+/// One light's contribution at a `render.pick` point, on one layer.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PickLight {
+    /// The light's number (`light.skip<N>`, the `native_lights` log line).
+    pub n: u32,
+    pub position: [f32; 3],
+    /// The light layer: 12 (diffuse) or 13 (specular).
+    pub layer: u8,
+    /// The luminance the light's draws left over black at the point, `0..1`.
+    pub contribution: f32,
+    /// The colour behind it.
+    pub rgb: [f32; 3],
+}
+
+/// `render.lights.mask`: the pixels one light touched in the next frame
+/// that walks (docs/extensions/agent/agent-api-render-checks.md,
+/// "render.lights.mask").
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RenderLightsMaskParams {
+    /// The light's number.
+    pub n: u32,
+}
+
+/// `render.lights.mask`'s answer.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RenderLightsMaskReply {
+    pub n: u32,
+    pub position: [f32; 3],
+    /// A PNG, white where the light left colour, black elsewhere.
+    pub path: String,
+    pub width: u32,
+    pub height: u32,
+    /// How many pixels are white.
+    pub lit: u64,
+    /// Draws of the light the probe left out (they write depth or stencil).
+    pub skipped: u32,
 }
 
 /// `render.pick`'s `kind`s.
@@ -1316,6 +1361,10 @@ pub struct RenderPick {
     pub direction: [f32; 3],
     /// Nearest first.
     pub hits: Vec<PickHit>,
+    /// Which dynamic lights lit the point, by number and layer, brightest
+    /// first (only when the call asked, `lights`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lights: Option<Vec<PickLight>>,
     /// Things the pick could not test, as sentences.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,

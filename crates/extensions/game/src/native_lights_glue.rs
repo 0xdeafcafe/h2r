@@ -1598,7 +1598,7 @@ impl Stage for RunPass {
 
     fn record(&mut self, t: &gfx::external::ExternalAttachments, view: &native_render::program::ViewInputs) -> StageWork {
         match self.draws(t, view) {
-            Ok(draws) => StageWork::Draws(draws),
+            Ok(draws) => self.probed(t, view, draws),
             Err(why) if gpu_pending(why) => StageWork::Draws(gfx::external::ExternalDraws {
                 ranges: 0,
                 packets: Vec::new(),
@@ -1628,6 +1628,20 @@ impl RunPass {
         t: &gfx::external::ExternalAttachments,
         request: &native_render::program::ViewInputs,
     ) -> Result<gfx::external::ExternalDraws, &'static str> {
+        self.draws_for(t, request, None).map(|(draws, _)| draws)
+    }
+
+    /// [`Self::draws`], or for the light probe's copy
+    /// (`native_render::light_probe`): `probe` is the scratch target the
+    /// pipelines are prepared for in place of the view's colour and the
+    /// layer to draw (`None`: every layer). A probe leaves out the draws
+    /// that write depth or stencil and counts them (the second answer).
+    fn draws_for(
+        &self,
+        t: &gfx::external::ExternalAttachments,
+        request: &native_render::program::ViewInputs,
+        probe: Option<(&wgpu::TextureView, Option<usize>)>,
+    ) -> Result<(gfx::external::ExternalDraws, u32), &'static str> {
         let (request, clip) = match self.light.caster_map {
             Some(map) => {
                 let map = host::shadow::Tile::map(self.light.tile, t, map);
@@ -1699,6 +1713,7 @@ impl RunPass {
             .draws
             .iter()
             .filter(|p| light_on && native_render::light_toggles::layer_drawn(p.layer))
+            .filter(|p| probe.is_none_or(|(_, layer)| layer.is_none_or(|l| l == p.layer)))
             .filter_map(|p| {
                 let (compiled, local) = match (receiving, p.compiled.local.as_ref()) {
                     (true, Some(program)) => match &published {
@@ -1719,27 +1734,123 @@ impl RunPass {
                 }
                 Some(Ok(draw))
             })
-            .collect::<Result<_, &'static str>>()?;
+            .collect::<Result<Vec<_>, &'static str>>()?;
+        let mut draws = draws;
+        let mut skipped = 0;
+        if probe.is_some() {
+            let before = draws.len();
+            draws.retain(|d| !d.program.state.depth_write && d.program.state.stencil.is_none());
+            skipped = (before - draws.len()) as u32;
+        }
         if draws.is_empty() && receiving {
-            return Ok(gfx::external::ExternalDraws {
-                ranges: 0,
-                packets: Vec::new(),
-                discards: false,
-                writes: Vec::new(),
-            });
+            return Ok((
+                gfx::external::ExternalDraws {
+                    ranges: 0,
+                    packets: Vec::new(),
+                    discards: false,
+                    writes: Vec::new(),
+                },
+                skipped,
+            ));
         }
         let target = LightTarget {
             device: &t.device,
             queue: &t.queue,
             uploads: &t.uploads,
-            color: &t.color,
+            color: probe.map_or(&t.color, |(scratch, _)| scratch),
             color_format: t.color_format,
             depth: &t.depth,
             depth_format: t.depth_format,
             size: t.size,
         };
         let mut gpu = self.light.ready.gpu();
-        gpu.as_mut().ok_or("world upload failed")?.prepare_lights(&target, scissor, &view, &draws)
+        let drawn = gpu.as_mut().ok_or("world upload failed")?.prepare_lights(&target, scissor, &view, &draws)?;
+        Ok((drawn, skipped))
+    }
+
+    /// This light's number, as `render.toggle light.skip<N>` and the light
+    /// probe name it.
+    fn number(&self) -> u32 {
+        let f = &self.light.constants.frame;
+        native_render::light_toggles::ordinal([f[0], f[1], f[2]]).0
+    }
+
+    /// `draws` as the stage's work: as it is, or while the light probe
+    /// (`render.pick` with `lights`, `render.lights.mask`) is armed for
+    /// this frame, the stage's own pass followed by the probe's copies of
+    /// this light's draws into a scratch target (native_render::light_probe).
+    fn probed(
+        &self,
+        t: &gfx::external::ExternalAttachments,
+        view: &native_render::program::ViewInputs,
+        draws: gfx::external::ExternalDraws,
+    ) -> StageWork {
+        use native_render::light_probe::{self, Request};
+        if !light_probe::armed() || self.light.caster_map.is_some() || !draws.writes.is_empty() {
+            return StageWork::Draws(draws);
+        }
+        let Some(begun) = light_probe::begin(&t.device, t.size, t.color_format) else {
+            return StageWork::Draws(draws);
+        };
+        let number = self.number();
+        if matches!(begun.request, Request::Mask { light } if light != number) {
+            return StageWork::Draws(draws);
+        }
+        let layers: &[Option<usize>] = match begun.request {
+            Request::Point { .. } => &[Some(native_render::light_toggles::LAYER_DIFFUSE), Some(native_render::light_toggles::LAYER_SPECULAR)],
+            Request::Mask { .. } => &[None],
+        };
+        let mut groups = Vec::new();
+        let mut skipped = 0;
+        for &layer in layers {
+            // A layer with no draws, or one the probe cannot prepare yet
+            // (a pipeline for the scratch is the view's own), is left out.
+            if let Ok((copy, n)) = self.draws_for(t, view, Some((&begun.scratch, layer))) {
+                skipped += n;
+                groups.push((layer.map_or(0, |l| l as u8), copy.packets));
+            }
+        }
+        light_probe::skipped(skipped);
+        let Some(probe) = light_probe::pass(number, &t.depth, groups) else {
+            return StageWork::Draws(draws);
+        };
+        let (color, depth) = (t.color.clone(), t.depth.clone());
+        let stencil = t.depth_format.has_stencil_aspect();
+        let (ranges, own, passes, issued) = (draws.ranges, draws.packets, 1 + probe.passes(), probe.draws());
+        let count = own.len() + issued;
+        StageWork::Encoded(gfx::external::ExternalEncoded {
+            ranges,
+            draws: count,
+            passes,
+            commands: Box::new(move |encoder| {
+                if !own.is_empty() {
+                    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("lights"),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view: &color,
+                            depth_slice: None,
+                            resolve_target: None,
+                            ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                        })],
+                        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                            view: &depth,
+                            depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
+                            stencil_ops: stencil.then_some(wgpu::Operations {
+                                load: wgpu::LoadOp::Load,
+                                store: wgpu::StoreOp::Store,
+                            }),
+                        }),
+                        timestamp_writes: None,
+                        occlusion_query_set: None,
+                        multiview_mask: None,
+                    });
+                    if let Err(e) = gfx::renderer::encode_in_pass(&mut pass, &own) {
+                        logging::error_once!(target: "native_lights", "light pass packets: {e}; the pass is dropped");
+                    }
+                }
+                probe.commands(encoder);
+            }),
+        })
     }
 }
 

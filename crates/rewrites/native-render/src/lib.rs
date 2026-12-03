@@ -112,6 +112,8 @@ pub mod light_scene;
 pub mod light_tiles;
 #[cfg(feature = "gpu")]
 pub mod light_tiles_gpu;
+#[cfg(feature = "gpu")]
+pub mod light_probe;
 pub mod light_toggles;
 pub mod lights;
 #[cfg(feature = "gpu")]

@@ -52,6 +52,7 @@ pub fn install() {
     crate::render_object::install();
     crate::render_particles::install();
     crate::render_pick::install();
+    crate::render_lights::install();
     crate::render_target::install();
 }
 

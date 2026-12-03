@@ -396,6 +396,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             self.tap(None);
         }
         crate::target_tap::walked();
+        crate::light_probe::frame_done();
         // The timestamps resolve on the last encoder and are read a few
         // frames on, without waiting (gfx::timing).
         let timing = self.timing.take();

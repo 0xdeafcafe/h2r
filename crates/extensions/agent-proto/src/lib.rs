@@ -73,7 +73,7 @@ pub use render::{
     ParityReply, PassRecord, RenderStats, SceneCarried, SceneCarriedCensus, SceneCensusActivation,
     SceneCensusCheckpoint, SceneEntries, SceneEntryRecord, SceneLateRecord, SceneOpCounts,
     RenderParticleSystem, RenderParticles, RenderParticlesParams, ParticleRange,
-    RenderObject, RenderObjectGpu, RenderObjectGpuDraw, RenderObjectParams, RenderObjectStage, PickHit, PickPart, RenderPick, RenderPickParams, RenderTargetParams, RenderTargetReply, pick_kind, SceneParams, object_stage, SceneAtmosphere, ScenePostFunction, ScenePostRecord, SceneReadUse, SceneReply, SceneSideTarget, SceneTargetUse,
+    RenderObject, RenderObjectGpu, RenderObjectGpuDraw, RenderObjectParams, RenderObjectStage, PickHit, PickLight, PickPart, RenderLightsMaskParams, RenderLightsMaskReply, RenderPick, RenderPickParams, RenderTargetParams, RenderTargetReply, pick_kind, SceneParams, object_stage, SceneAtmosphere, ScenePostFunction, ScenePostRecord, SceneReadUse, SceneReply, SceneSideTarget, SceneTargetUse,
     SceneUses, SceneViewRecord, SnapRecord, SpawnViewParams, UiStats, UploadStats, ViewParams, ViewRequest, WaterStats,
     frame_stage_counter, stalled_stages,
 };
@@ -381,6 +381,10 @@ pub mod method {
     /// along the camera's ray, nearest first ([`crate::RenderPickParams`],
     /// [`crate::RenderPick`]).
     pub const RENDER_PICK: &str = "render.pick";
+    /// The pixels one dynamic light touched in the next frame that walks,
+    /// as a PNG ([`crate::RenderLightsMaskParams`],
+    /// [`crate::RenderLightsMaskReply`]).
+    pub const RENDER_LIGHTS_MASK: &str = "render.lights.mask";
     /// One frame-graph target or engine texture of the next frame that
     /// walks, written to a PNG ([`crate::RenderTargetParams`],
     /// [`crate::RenderTargetReply`]).

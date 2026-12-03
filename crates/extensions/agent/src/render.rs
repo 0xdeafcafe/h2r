@@ -425,6 +425,38 @@ pub type PickSource =
 mod parity;
 pub use parity::{ParityRequest, ParitySource};
 
+/// What the light probe is asked
+/// (docs/extensions/agent/agent-api-render-checks.md, "render.pick" and
+/// "render.lights.mask").
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum LightsRequest {
+    /// The lights at a point, as fractions of the window.
+    Point { u: f32, v: f32 },
+    /// The pixels light `n` touched.
+    Mask { n: u32 },
+}
+
+/// The probe's answer.
+pub enum LightsAnswer {
+    Point { lights: Vec<agent_proto::PickLight>, skipped: u32 },
+    Mask { n: u32, position: [f32; 3], size: (u32, u32), lit: Vec<u8>, skipped: u32 },
+}
+
+/// Fills `pick`'s `lights` and `render.lights.mask`: the renderer arms its
+/// next walking frame for the request, answers the arming's number, and
+/// hands the answer over when that frame has walked and been read back
+/// (`None` until then).
+#[derive(Clone, Copy)]
+pub struct LightsSource {
+    pub arm: fn(&LightsRequest) -> Result<u64, String>,
+    pub take: fn(u64) -> Option<Result<LightsAnswer, String>>,
+}
+
+/// Registers the light probe's source (the game's renderer glue).
+pub fn set_lights_source(f: LightsSource) {
+    HOSTED.set_lights_source(f);
+}
+
 /// A render target's pixels, tightly packed RGBA8 rows.
 pub struct TargetImage {
     pub size: (u32, u32),
@@ -451,6 +483,46 @@ fn write_target(dir: &Path, seq: u64, image: TargetImage) -> Result<agent_proto:
     Ok(agent_proto::RenderTargetReply { path: path.display().to_string(), width, height, format: image.format })
 }
 
+/// The window fractions `(u, v)` of a pick's point, as the pick reads it.
+fn pick_fraction(p: &RenderPickParams, window: [u32; 2]) -> (f32, f32) {
+    let fraction = match p.unit.as_deref() {
+        Some("fraction") => true,
+        Some("pixels") => false,
+        _ => p.x <= 1.0 && p.y <= 1.0,
+    };
+    if fraction || window[0] == 0 || window[1] == 0 {
+        (p.x, p.y)
+    } else {
+        (p.x / window[0] as f32, p.y / window[1] as f32)
+    }
+}
+
+/// Writes a light's mask as `lights-<seq>.png` under `dir` and describes it.
+fn write_mask(
+    dir: &Path,
+    seq: u64,
+    n: u32,
+    position: [f32; 3],
+    size: (u32, u32),
+    lit: &[u8],
+    skipped: u32,
+) -> Result<agent_proto::RenderLightsMaskReply, RpcError> {
+    let path = dir.join(format!("lights-{}-{seq}.png", std::process::id()));
+    let (width, height) = size;
+    let pixels: Vec<u8> = lit.iter().flat_map(|&l| [l, l, l, 255]).collect();
+    crate::compare::write_png(&path, &crate::compare::Rgba { width, height, pixels })
+        .map_err(|e| RpcError::new(code::UNAVAILABLE, e.to_string()))?;
+    Ok(agent_proto::RenderLightsMaskReply {
+        n,
+        position,
+        path: path.display().to_string(),
+        width,
+        height,
+        lit: lit.iter().filter(|&&l| l != 0).count() as u64,
+        skipped,
+    })
+}
+
 /// The host's scene and parity sources, and the last tick that ended.
 pub struct Hosted {
     scene: Mutex<Option<SceneSource>>,
@@ -459,6 +531,7 @@ pub struct Hosted {
     particles: Mutex<Option<ParticlesSource>>,
     target: Mutex<Option<TargetSource>>,
     parity: Mutex<Option<ParitySource>>,
+    lights: Mutex<Option<LightsSource>>,
     /// The last tick that ended; `u64::MAX` before the first.
     last_tick: AtomicU64,
 }
@@ -481,6 +554,7 @@ impl Hosted {
             particles: Mutex::new(None),
             target: Mutex::new(None),
             parity: Mutex::new(None),
+            lights: Mutex::new(None),
             last_tick: AtomicU64::new(u64::MAX),
         }
     }
@@ -511,6 +585,14 @@ impl Hosted {
 
     pub fn set_target_source(&self, f: TargetSource) {
         *self.target.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+
+    pub fn set_lights_source(&self, f: LightsSource) {
+        *self.lights.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+
+    fn lights_source(&self) -> Option<LightsSource> {
+        *self.lights.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn target_source(&self) -> Option<TargetSource> {
@@ -1155,7 +1237,54 @@ pub fn add_frame_methods(agent: &Agent, capture: &'static FrameCapture, hosted: 
             )
         })?;
         let answer = ctx.with_guest(|m| source(m, &p).map_err(|e| RpcError::new(code::UNAVAILABLE, e)))?;
-        reply(serde_json::to_value(answer))
+        if !p.lights {
+            return reply(serde_json::to_value(answer));
+        }
+        let lights = hosted.lights_source().ok_or_else(|| {
+            RpcError::new(code::UNAVAILABLE, "render.pick lights reads the native renderer's light passes, and nothing registered a source")
+        })?;
+        let (u, v) = pick_fraction(&p, answer.window);
+        let seq = (lights.arm)(&LightsRequest::Point { u, v }).map_err(|e| RpcError::new(code::UNAVAILABLE, e))?;
+        // Wall time, as render.target: the answer is the render thread's.
+        let mut held = Some(answer);
+        ctx.defer_host_wall(std::time::Duration::from_secs(30), move || {
+            let taken = (lights.take)(seq)?;
+            let mut answer = held.take()?;
+            Some(match taken {
+                Ok(LightsAnswer::Point { lights, skipped }) => {
+                    if skipped > 0 {
+                        answer.notes.push(format!(
+                            "{skipped} light draw(s) write depth or stencil and are not in `lights`"
+                        ));
+                    }
+                    answer.lights = Some(lights);
+                    serde_json::to_value(answer).map_err(invalid)
+                }
+                Ok(LightsAnswer::Mask { .. }) => Err(RpcError::new(code::UNAVAILABLE, "the probe answered a mask")),
+                Err(e) => Err(RpcError::new(code::UNAVAILABLE, e)),
+            })
+        });
+        Ok(Value::Null)
+    });
+    agent.add_game_method(method::RENDER_LIGHTS_MASK, Access::Read, move |v, ctx| {
+        let p: agent_proto::RenderLightsMaskParams = serde_json::from_value(v).map_err(invalid)?;
+        let source = hosted.lights_source().ok_or_else(|| {
+            RpcError::new(code::UNAVAILABLE, "render.lights.mask reads the native renderer's light passes, and nothing registered a source")
+        })?;
+        let seq = (source.arm)(&LightsRequest::Mask { n: p.n }).map_err(|e| RpcError::new(code::INVALID_PARAMS, e))?;
+        ctx.defer_host_wall(std::time::Duration::from_secs(30), move || {
+            let taken = (source.take)(seq)?;
+            Some(match taken {
+                Ok(LightsAnswer::Mask { n, position, size, lit, skipped }) => {
+                    let dir = agent_proto::cache_dir().join("frames");
+                    write_mask(&dir, seq, n, position, size, &lit, skipped)
+                        .and_then(|r| serde_json::to_value(r).map_err(invalid))
+                }
+                Ok(LightsAnswer::Point { .. }) => Err(RpcError::new(code::UNAVAILABLE, "the probe answered a point")),
+                Err(e) => Err(RpcError::new(code::UNAVAILABLE, e)),
+            })
+        });
+        Ok(Value::Null)
     });
     agent.add_game_method(method::RENDER_PARITY, Access::Act, move |v, ctx| {
         let p: ParityParams = serde_json::from_value(v).map_err(invalid)?;
@@ -1840,6 +1969,56 @@ mod frame_scene_tests {
         TARGET_READY.store(true, Ordering::Relaxed);
         let e = r.tick(crate::exec::DEFER_TICKS_MAX + 102).expect("the frame walked");
         assert_eq!(e["error"]["code"], code::UNAVAILABLE, "{e}");
+    }
+
+    static LIGHTS_READY: AtomicBool = AtomicBool::new(false);
+
+    fn arm_lights(r: &LightsRequest) -> Result<u64, String> {
+        match r {
+            LightsRequest::Mask { n: 9 } => Err("no light 9".into()),
+            _ => Ok(5),
+        }
+    }
+
+    fn take_lights(_: u64) -> Option<Result<LightsAnswer, String>> {
+        LIGHTS_READY.load(Ordering::Relaxed).then(|| {
+            Ok(LightsAnswer::Point {
+                lights: vec![agent_proto::PickLight { n: 2, position: [1.0, 2.0, 3.0], layer: 12, contribution: 0.25, rgb: [0.25; 3] }],
+                skipped: 1,
+            })
+        })
+    }
+
+    #[test]
+    fn render_pick_lights_arms_the_probe_and_answers_with_the_pick_when_the_frame_walked() {
+        let r = Rig::new();
+        r.hosted.set_pick_source(picked);
+        r.send(method::RENDER_PICK, json!({"x": 400, "y": 300, "lights": true}));
+        r.agent.on_tick(&mut WithGuest(guest_layout::testing::FakeGuest::new()));
+        let e: Value = serde_json::from_str(&r.rx.recv_timeout(Duration::from_millis(200)).unwrap()).unwrap();
+        assert_eq!(e["error"]["code"], code::UNAVAILABLE, "no source: {e}");
+        r.hosted.set_lights_source(LightsSource { arm: arm_lights, take: take_lights });
+        r.send(method::RENDER_PICK, json!({"x": 400, "y": 300, "lights": true}));
+        r.agent.on_tick(&mut WithGuest(guest_layout::testing::FakeGuest::new()));
+        assert!(r.rx.recv_timeout(Duration::from_millis(50)).is_err(), "waits for the frame");
+        LIGHTS_READY.store(true, Ordering::Relaxed);
+        let e = r.tick(2).expect("the frame walked");
+        assert_eq!(e["result"]["hits"][0]["kind"], "structure", "{e}");
+        assert_eq!(e["result"]["lights"][0]["n"], 2, "{e}");
+        assert_eq!(e["result"]["lights"][0]["layer"], 12);
+        assert!(e["result"]["notes"][0].as_str().unwrap().contains("write depth or stencil"));
+        let e = r.call(method::RENDER_LIGHTS_MASK, json!({"n": 9}), 3);
+        assert_eq!(e["error"]["code"], code::INVALID_PARAMS, "{e}");
+    }
+
+    #[test]
+    fn a_light_mask_is_written_white_where_the_light_is() {
+        let dir = std::env::temp_dir().join(format!("h2-lights-mask-{}", std::process::id()));
+        let reply = write_mask(&dir, 4, 1, [1.0, 2.0, 3.0], (2, 1), &[255, 0], 0).unwrap();
+        assert_eq!((reply.width, reply.height, reply.lit), (2, 1, 1));
+        let back = crate::compare::read_png(Path::new(&reply.path)).unwrap();
+        assert_eq!(back.pixels, vec![255, 255, 255, 255, 0, 0, 0, 255]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
