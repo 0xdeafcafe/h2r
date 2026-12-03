@@ -33,6 +33,7 @@ h2 agent render.particles '{"filter": "ripple"}'       # particle systems held, 
 h2 agent render.pick '{"x": 0.5, "y": 0.5}'            # what is under the crosshair
 h2 agent render.pick '{"x": 640, "y": 300, "unit": "pixels"}'
 h2 agent render.flares '{"lens": "needle"}'            # lens flare entries, tests and reflections
+h2 agent render.effects '{"kind": "ribbon"}'           # contrails, light volumes, plates per view
 h2 agent render.target '{"engine_texture": 17}'        # the scene snapshot the hologram samples
 h2 agent render.target '{"target": "scene_colour", "stage": "layers", "nth": 3}'
 h2 agent sim.hashes '{"from_tick": 3000}'
@@ -51,6 +52,7 @@ h2 agent render.parity '{"arm": true}'
 | `render.particles` | read | `{filter?, limit?}`: a case-insensitive substring of the `prt3` path; at most `limit` systems (default 50) | `{total, systems: [{index, prt3?, datum, template, blend, live, births, drawn, stage?, skipped?, invisible, size, alpha, colour, age, normalized_age, bbox, nearest?}]}` |
 | `render.pick` | read | `{x, y, unit?, view?, limit?}`: a window point, pixels or `0..1` fractions | `{frame, view, window, origin, direction, hits: [{kind, distance, point, cluster?, instance?, bsp?, material?, part?, triangle?, shader?, parts?, id?, handle?, definition?, tested}], notes?}` |
 | `render.flares` | read | `{view?, lens?}`: a view `0..4`; a substring of the lens tag's name | `{on, frame, array_frame, current_view?, count, query_set, read_set, entries: [{index, view, class, owner, first_person, active, datum, lens?, lens_flags, position, byte, visibility, area, slots: [{set, ended, state, count?}], last_pass?: {frame, stopped?, visibility, own, brightness, reflections: [{index, brightness, radius, colour}], skipped, late_glow}}], passes: [{view, frame, lenses, reflections, late_glows}], dropped?}` |
+| `render.effects` | read | `{view?, kind?, limit?}`: a view's index in the sealed frame; `ribbon`, `quad`, `light_volume`, `reflection` or `weather_plate`; at most `limit` items (default 100) | `{frame?, total, items: [{view, index, kind, owner?, bitmap, bitmap_name?, image, blend, blend_name, flags, map_flags, depth_tested, vertices, position, colour?, bitmap_size?, bitmap_mean?, drawn, refused?}]}` |
 | `render.target` | read | `{target?, engine_texture?, stage?, nth?}`: exactly one of `target` and `engine_texture` | `{path, width, height, format}` |
 | `render.parity` | act | `{arm: true}` | `render.compare`'s fields plus `tick` |
 | `sim.hashes` | read | `{from_tick?, max?}` | `{rows: [{tick, gameplay, arena?}], dropped, resets, truncated?}` |
@@ -384,6 +386,29 @@ h2 agent render.parity '{"arm": true}'
 
   ```sh
   h2 agent render.flares '{"view": 0, "lens": "sentinel"}'
+  ```
+
+- **`render.effects`.** The contrail ribbons, effect quads, billboards
+  (light volume samples, lens flare reflections) and weather plates of
+  the last sealed frame's views, as the ribbon stage draws them. Types in
+  `crates/extensions/agent-proto/src/render_effects.rs`; the source is
+  `crates/extensions/game/src/render_effects.rs`
+  (`agent::render::set_effects_source`). Particles are
+  `render.particles`'.
+
+  Each item names its `view` (its index in the sealed frame, as
+  `render.scene`'s `views` list them), `kind`, `owner` (a ribbon's or
+  quad's effect datum index), the bitmap (`bitmap`, `bitmap_name`,
+  `image`, and `bitmap_size` and `bitmap_mean` once the game registered
+  it), the blend (`blend`, `blend_name`), the material's `flags` and
+  `map_flags`, `depth_tested`, the vertex count, the first vertex's
+  `position` and `colour`, and whether the stage draws it (`drawn`, with
+  the `refused` reason when not). An item in the wrong view draws under
+  that view's camera: a projectile's ribbon or glow belongs to the game
+  view, not the first person's.
+
+  ```sh
+  h2 agent render.effects '{"kind": "light_volume", "limit": 20}'
   ```
 
 - **`render.scene`.** Map activation or snapshot load clears the last
