@@ -316,6 +316,55 @@ fn the_first_person_stays_locked_to_the_blended_camera() {
     assert!((len(out.nodes[0].position) - 0.5f32.sqrt()).abs() < 1e-4);
 }
 
+/// A first-person value that does not blend (no match in `A`, or rows that
+/// do not decompose) keeps `B`'s place relative to `B`'s camera, in front
+/// of the blended camera. Left at `B`'s world pose, it drew ahead of and
+/// turned past the eye seeing it: above 30 fps, walking and turning, the
+/// weapon jumped huge to one side on some display frames.
+#[test]
+fn a_first_person_value_that_snaps_stays_with_the_blended_camera() {
+    let ahead = |yaw: f32| node([yaw.cos(), yaw.sin(), 0.0], yaw);
+    let quarter = std::f32::consts::FRAC_PI_2;
+    let make = |yaw: f32, tick| {
+        let mut s = scene(ViewKind::FirstPerson, looking(yaw, [0.0; 3]), ahead(yaw), tick);
+        s.views[0].camera.position = [0.0; 3];
+        s
+    };
+    let ahead_of = |out: &Blended| {
+        let cam = out.cameras[0];
+        let rows = Affine::from_rows(&out.rows[0..3]).unwrap();
+        (close(out.nodes[0].position, cam.forward), close(rows.t, cam.forward))
+    };
+
+    // No instance of the key in A: a weapon just drawn, a model swapped.
+    let mut a = make(0.0, 1);
+    a.instances[0].key = InstanceKey(8);
+    let b = make(quarter, 2);
+    let out = blend(&a, &b, 0.5);
+    assert_eq!((out.counts.instances_snapped, out.counts.parts_snapped), (1, 1));
+    assert_eq!(ahead_of(&out), (true, true), "unmatched: {:?}", out.nodes[0].position);
+
+    // Rows with a shear do not decompose, so they cannot blend.
+    let (mut a, mut b) = (make(0.0, 1), make(quarter, 2));
+    for s in [&mut a, &mut b] {
+        s.rows[0][1] += 0.25;
+    }
+    let out = blend(&a, &b, 0.5);
+    assert_eq!(out.counts.parts_snapped, 1);
+    let cam = out.cameras[0];
+    let rows = Affine::from_rows(&out.rows[0..3]).unwrap();
+    assert!(close(rows.t, cam.forward), "sheared rows: {:?}", rows.t);
+
+    // A world view's snap is B's own.
+    let (mut a, mut b) = (make(0.0, 1), make(quarter, 2));
+    for s in [&mut a, &mut b] {
+        s.views[0].key.kind = ViewKind::Game;
+    }
+    a.instances[0].key = InstanceKey(8);
+    let out = blend(&a, &b, 0.5);
+    assert_eq!((out.nodes.clone(), out.rows.clone()), (b.nodes.clone(), b.rows.clone()));
+}
+
 /// `s` with a layer-1 item of its object over the part's rows, as the
 /// first person's arms take one (`viewmodels::extract`).
 fn with_layer_item(mut s: FrameScene) -> FrameScene {
