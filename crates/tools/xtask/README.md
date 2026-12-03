@@ -15,6 +15,7 @@ cargo xtask test --all --web        # every package, and the web app
 cargo xtask test --disc             # and the disc tier
 cargo xtask check                   # cli checks, crate rules and table, changed docs
 cargo xtask affected --why          # the affected packages, one per line
+cargo xtask prune --dry-run [DIR]   # bytes the superseded workspace units of a target would free
 ```
 
 | Option | Meaning |
@@ -40,6 +41,8 @@ The modules:
 - `xml`: just enough XML for the JUnit report.
 - `prune`: after a run, deletes the test executables it made stale
   (other hashes of the executables nextest listed).
+- `superseded`: after a run, and for `cargo xtask prune`, deletes the
+  workspace-crate units a newer build superseded, under cargo's lock.
 - `git`, `proc`: the git questions it asks, and running commands.
 
 How the affected set, the ledger and the test run work is in

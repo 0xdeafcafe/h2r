@@ -27,7 +27,7 @@ const MIN_AGE: Duration = Duration::from_secs(3600);
 
 /// `name` split as `<stem>-<16 hex digits>`, the form cargo gives a unit's
 /// output in `deps`.
-fn stem_hash(name: &str) -> Option<(&str, &str)> {
+pub(crate) fn stem_hash(name: &str) -> Option<(&str, &str)> {
     let (stem, hash) = name.rsplit_once('-')?;
     (hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()) && !stem.is_empty()).then_some((stem, hash))
 }

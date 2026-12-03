@@ -36,8 +36,7 @@ pub struct Package {
 #[derive(Debug, Clone)]
 pub struct Workspace {
     pub root: PathBuf,
-    #[cfg(test)]
-    target_dir: PathBuf,
+    target: PathBuf,
     pub packages: BTreeMap<String, Package>,
     /// (directory, package), longest directory first, so a package nested
     /// in another's directory claims its own files.
@@ -72,8 +71,7 @@ impl Workspace {
     /// Reads `cargo metadata --no-deps --format-version 1` output.
     pub fn from_metadata(meta: &Value) -> Result<Self> {
         let root = PathBuf::from(meta["workspace_root"].as_str().ok_or_else(|| anyhow!("metadata has no workspace_root"))?);
-        #[cfg(test)]
-        let target_dir = meta["target_directory"].as_str().map(PathBuf::from).unwrap_or_else(|| root.join("target"));
+        let target = meta["target_directory"].as_str().map(PathBuf::from).unwrap_or_else(|| root.join("target"));
         let list = meta["packages"].as_array().ok_or_else(|| anyhow!("metadata has no packages"))?;
         let mut packages = BTreeMap::new();
         let mut by_dir = BTreeMap::new();
@@ -113,11 +111,16 @@ impl Workspace {
         dirs.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then(a.0.cmp(&b.0)));
         Ok(Workspace {
             root,
-            #[cfg(test)]
-            target_dir,
+            target,
             packages,
             dirs,
         })
+    }
+
+    /// Where cargo builds this workspace (the metadata's `target_directory`,
+    /// which follows `CARGO_TARGET_DIR`).
+    pub fn target_directory(&self) -> PathBuf {
+        self.target.clone()
     }
 
     /// The package whose directory holds `path` (relative to the root).
@@ -374,7 +377,7 @@ mod tests {
         assert_eq!(ws.packages["c"].deps, set(&["b"]));
         assert_eq!(ws.packages["d"].dev_deps, set(&["b"]));
         assert_eq!(ws.packages["a"].lib_name.as_deref(), Some("a"));
-        assert_eq!(ws.target_dir, PathBuf::from("/w/target"));
+        assert_eq!(ws.target, PathBuf::from("/w/target"));
     }
 
     #[test]

@@ -446,9 +446,64 @@ nextest's list names the current executables, and every other
 `.d` and `.dSYM`, goes when it is over an hour old. Dev builds carry no
 debug info, so every object file (`*.o`) and `.dSYM` bundle in those
 `deps` over an hour old is a leftover and goes too. Libraries are never
-touched; kache's unit clean-up drops unused ones after a day
-(`auto_clean_unused_units_days` in `~/.config/kache/config.toml`). The
-run's summary prints a `prune` line when anything went.
+touched here; superseded workspace-crate libraries go by the rule in
+"Older copies of workspace units" below, and kache's unit clean-up drops the rest of the
+unused ones after a day (`auto_clean_unused_units_days` in
+`~/.config/kache/config.toml`). The run's summary prints a `prune` line
+when anything went.
+
+#### Older copies of workspace units
+
+A merge, a feature change or a dependency bump gives a crate a new hash.
+Cargo leaves the old `deps/lib<crate>-<hash>.rlib`, `.rmeta`, `.d`,
+objects and test executables, and the unit's `.fingerprint/<package>-<hash>/`
+and `build/<package>-<hash>/`, in place. A lane target that has built for
+a few days holds a dozen copies of the big crates (`game`, `engine`,
+`render-bridge`), most of its `deps`.
+
+`cargo xtask test` (after its nextest run) and `cargo xtask prune
+[--dry-run] [TARGET]` delete the superseded workspace-crate units
+(`crates/tools/xtask/src/superseded.rs`). `TARGET` defaults to the
+workspace's target directory; every `debug`/`release` directory in it,
+and under a target triple, is a pass. `--dry-run` reads and prints, takes
+no lock and writes nothing: it reports the bytes that deleting would
+free (files hard-linked into kache's store free nothing and are left
+out of that figure).
+
+The rule is Cargo's own record of what is current. A unit is one
+`.fingerprint/<package>-<hash>/` directory; its fingerprint file
+(`lib-engine`, `test-integration-test-it`,
+`run-build-script-build-script-build`) and `.json` give the kind, the
+crate's features, profile, compile kind and rustflags, the fingerprints
+of the units it was built against (`deps`) and the build-script outputs it
+reads (`local`); `invoked.timestamp` is touched whenever cargo runs rustc
+for it.
+
+1. Units group by (package, kind and target, features, profile, compile
+   kind, rustflags, code or metadata only). The groups are the variants
+   that coexist: the game's lib built for its tests and for its bin are
+   two groups, so is each profile, and a `cargo check` unit is not a
+   variant of a build.
+2. The newest unit of each group is current. So is every unit built in
+   the last hour, every unit named by a test executable nextest listed,
+   and the running xtask.
+3. What a current unit links is current: the closure over its `deps` and
+   its `local` build-script outputs. This keeps the older dependency
+   variant a current test executable was built against, whichever
+   feature unification produced it.
+4. Every other unit of a workspace package is superseded. Its fingerprint
+   directory, its `build` directory and each `deps` file named
+   `<stem>-<hash>[.ext]` go; cargo rebuilds one it later needs, usually
+   as a kache hit.
+
+Registry crates are never touched. The pass runs only while holding
+cargo's build lock on the directory (`.cargo-lock`, and the target
+directory's when it exists): a held lock skips that directory and the
+command says so. It runs inside the xtask run after the build and tests
+finish, never by file age alone. A unit that was fresh in the last build
+keeps its old `invoked.timestamp`, so an old variant that no current
+test links can be dropped while it was in use; the next build recompiles
+it.
 
 **Prune policy.** Beyond that, what a cleanup of the pool should do:
 

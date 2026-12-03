@@ -7,6 +7,7 @@ mod ledger;
 mod proc;
 mod prune;
 mod report;
+mod superseded;
 mod workspace;
 mod xml;
 
@@ -28,6 +29,9 @@ Commands:
   check      the desktop and host cargo checks, the crate rules, the crate
              table, and the docs check on changed docs
   affected   print the packages a branch can have changed, one per line
+  prune      drop the workspace-crate units a newer build has superseded
+             from a target directory (`cargo xtask prune [--dry-run] [TARGET]`;
+             default: the workspace's target directory)
   tags-gen   write the typed tag structs `sim-tags` reads through
              (crates/rewrites/sim-tags/src/generated.rs) from the tag
              definitions; `--check` only says whether the file is stale
@@ -62,6 +66,8 @@ struct Opts {
     filter: Option<String>,
     failed: bool,
     check: bool,
+    /// `prune`'s target directory.
+    target: Option<PathBuf>,
 }
 
 fn parse_args(args: &[String]) -> Result<Opts> {
@@ -78,6 +84,7 @@ fn parse_args(args: &[String]) -> Result<Opts> {
         filter: None,
         failed: false,
         check: false,
+        target: None,
     };
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -108,6 +115,7 @@ fn parse_args(args: &[String]) -> Result<Opts> {
             "-h" | "--help" | "help" => o.command = "help".into(),
             f if f.starts_with('-') => bail!("unknown option {f}\n\n{USAGE}"),
             c if o.command.is_empty() => o.command = c.to_owned(),
+            c if o.command == "prune" && o.target.is_none() => o.target = Some(PathBuf::from(c)),
             c => bail!("unexpected argument {c}\n\n{USAGE}"),
         }
     }
@@ -141,6 +149,7 @@ fn run(o: &Opts) -> Result<bool> {
         "check" => cmd_check(&ws, o),
         "affected" => cmd_affected(&ws, o),
         "tags-gen" => cmd_tags_gen(&ws, o),
+        "prune" => cmd_prune(&ws, o),
         c => bail!("unknown command {c}\n\n{USAGE}"),
     }
 }
@@ -438,6 +447,8 @@ struct NextestRun {
     /// Stale test executables and debug-info leftovers deleted after the
     /// run, and the bytes freed.
     pruned: (usize, u64),
+    /// Superseded workspace-crate units deleted after the run.
+    superseded: superseded::Outcome,
 }
 
 fn run_nextest(
@@ -457,6 +468,7 @@ fn run_nextest(
     };
     let mut skipped = None;
     let mut pruned = (0, 0);
+    let mut dropped = superseded::Outcome::default();
     if cases.is_some() {
         let mut l = nextest_command(ws, packages, tier, true, filter);
         l.envs(env);
@@ -464,10 +476,58 @@ fn run_nextest(
             && let Ok(v) = serde_json::from_str::<serde_json::Value>(&out)
         {
             skipped = Some(report::skipped_from_list(&v));
-            pruned = prune::prune(&prune::binaries_from_list(&v));
+            let binaries = prune::binaries_from_list(&v);
+            pruned = prune::prune(&binaries);
+            dropped = prune_superseded(ws, &binaries);
         }
     }
-    Ok(NextestRun { ok, cases, skipped, pruned })
+    Ok(NextestRun { ok, cases, skipped, pruned, superseded: dropped })
+}
+
+/// Deletes the superseded workspace-crate units (`superseded.rs`) of the
+/// profile directories the run's executables are in, under cargo's lock.
+fn prune_superseded(ws: &Workspace, binaries: &[PathBuf]) -> superseded::Outcome {
+    let packages: BTreeSet<String> = ws.packages.keys().cloned().collect();
+    let keep = superseded::keep_hashes(binaries);
+    let profiles: BTreeSet<PathBuf> =
+        binaries.iter().filter_map(|b| Some(b.parent()?.parent()?.to_owned())).filter(|p| p.join(".fingerprint").is_dir()).collect();
+    let mut out = superseded::Outcome::default();
+    for p in profiles {
+        out.merge(superseded::prune_profile(&p, &packages, &keep, false));
+    }
+    out
+}
+
+/// `cargo xtask prune [--dry-run] [TARGET]`: the superseded workspace-crate
+/// units of every profile directory in the target directory.
+fn cmd_prune(ws: &Workspace, o: &Opts) -> Result<bool> {
+    let target = match &o.target {
+        Some(t) => t.clone(),
+        None => ws.target_directory(),
+    };
+    let profiles = superseded::profile_dirs(&target);
+    if profiles.is_empty() {
+        bail!("{} has no profile directory with a .fingerprint", target.display());
+    }
+    let packages: BTreeSet<String> = ws.packages.keys().cloned().collect();
+    let keep = superseded::keep_hashes(&[]);
+    let mut total = superseded::Outcome::default();
+    for p in &profiles {
+        let r = superseded::prune_profile(p, &packages, &keep, o.dry_run);
+        println!("{}: {} units, {} MiB freed ({} MiB of files)", p.display(), r.units, r.freed >> 20, r.bytes >> 20);
+        total.merge(r);
+    }
+    let mut top: Vec<(&String, &(usize, u64))> = total.by_package.iter().collect();
+    top.sort_by(|a, b| b.1.1.cmp(&a.1.1));
+    for (name, (n, b)) in top.into_iter().take(12) {
+        println!("  {name:<28} {n:>5} units {:>8} MiB", b >> 20);
+    }
+    for p in &total.busy {
+        println!("skipped {}: cargo holds its build lock", p.display());
+    }
+    let verb = if o.dry_run { "would free" } else { "freed" };
+    println!("{verb} {} MiB in {} superseded units ({} MiB of files; the rest is hard-linked elsewhere)", total.freed >> 20, total.units, total.bytes >> 20);
+    Ok(true)
 }
 
 /// Adds a `cargo test` run's blocks to `summary` under `package_of`.
@@ -634,6 +694,10 @@ fn cmd_test(ws: &Workspace, o: &Opts) -> Result<bool> {
         if r.pruned.0 > 0 {
             let (n, b) = r.pruned;
             steps.note("prune", "DONE", format!("{n} stale test executables and debug leftovers, {} MiB", b >> 20));
+        }
+        if r.superseded.units > 0 {
+            let s = &r.superseded;
+            steps.note("prune", "DONE", format!("{} superseded workspace units, {} MiB", s.units, s.freed >> 20));
         }
         match &r.cases {
             Some(cases) => {
@@ -862,6 +926,10 @@ mod tests {
         assert!(o.disc && o.dry_run && !o.web && !o.all);
         let o = parse_args(&args("affected --base=HEAD~3 --why")).unwrap();
         assert_eq!((o.command.as_str(), o.base.as_str(), o.why), ("affected", "HEAD~3", true));
+        let o = parse_args(&args("prune --dry-run /t/target")).unwrap();
+        assert_eq!((o.command.as_str(), o.dry_run, o.target), ("prune", true, Some(PathBuf::from("/t/target"))));
+        assert_eq!(parse_args(&args("prune")).unwrap().target, None);
+        assert!(parse_args(&args("prune /a /b")).is_err());
         assert_eq!(parse_args(&[]).unwrap().command, "help");
         assert!(parse_args(&args("test --frobnicate")).is_err());
         assert!(parse_args(&args("test --base")).is_err());
