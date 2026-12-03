@@ -530,6 +530,41 @@ hook's own check, that nothing has a file open, covers a removed
 worktree; it does not cover a slot between two cargo commands of one
 test run. The lock does.
 
+#### The Builds volume
+
+`/Volumes/Builds` has a 100 GB quota, and kache does not track the
+worktree targets on it, so its idle and orphan clean-up never reaches
+them. A target is 17 to 24 GB; its `<profile>/incremental.kache-auto`
+(kache's adaptive incremental state) reaches 9 GB; superseded units add
+0.4 to 4 GB.
+
+`cargo xtask prune --builds [--dry-run] [ROOT]`
+(`crates/tools/xtask/src/builds.rs`) sweeps every directory in `ROOT`
+(default `/Volumes/Builds/targets/h2recomp`):
+
+1. A directory no worktree owns is an orphan and is removed with
+   `scripts/clean-build-dir`, which skips one a process has open. A
+   worktree owns the directory its `target` link names, or, with no link,
+   the one named for its last path component; `main` is the main
+   checkout's and is never an orphan.
+2. Any other directory loses its superseded workspace units (the rule in
+   "Older copies of workspace units").
+3. In it, each `<profile>/incremental.kache-auto` and
+   `<profile>/incremental` is removed when nothing in it was modified in
+   the last six hours and `lsof +D` shows nothing open in it.
+
+The command prints what it freed (or, with `--dry-run`, would free) per
+directory and in total. A dry run deletes nothing and takes no lock.
+
+`scripts/prune-builds-auto` starts the sweep in the background, logging to
+`/Volumes/Builds/prune-builds.log`, when the volume has under 25 GB free
+and the stamp `/Volumes/Builds/.prune-builds.stamp` is over 30 minutes
+old. The machine-local `post-merge` and `post-checkout` hooks call it:
+
+```sh
+"$(git rev-parse --show-toplevel)/scripts/prune-builds-auto" >/dev/null 2>&1 &
+```
+
 ### 3. Test only what changed
 
 `cargo xtask affected` prints the packages a branch can have changed,

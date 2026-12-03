@@ -197,7 +197,7 @@ pub struct Doomed {
     pub freed: u64,
 }
 
-fn sizes(p: &Path) -> (u64, u64) {
+pub(crate) fn sizes(p: &Path) -> (u64, u64) {
     use std::os::unix::fs::MetadataExt;
     match std::fs::symlink_metadata(p) {
         Ok(m) if m.is_dir() => std::fs::read_dir(p)

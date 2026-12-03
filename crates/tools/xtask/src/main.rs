@@ -2,6 +2,7 @@
 //! (docs/dev/build-speed.md, "The gate"; docs/dev/crate-structure.md,
 //! "Gates"). See README.md beside this crate.
 
+mod builds;
 mod git;
 mod ledger;
 mod proc;
@@ -31,7 +32,10 @@ Commands:
   affected   print the packages a branch can have changed, one per line
   prune      drop the workspace-crate units a newer build has superseded
              from a target directory (`cargo xtask prune [--dry-run] [TARGET]`;
-             default: the workspace's target directory)
+             default: the workspace's target directory);
+             `prune --builds [--dry-run] [ROOT]` sweeps every target in
+             /Volumes/Builds/targets/h2recomp: orphans go, the rest lose
+             superseded units and idle incremental dirs
   tags-gen   write the typed tag structs `sim-tags` reads through
              (crates/rewrites/sim-tags/src/generated.rs) from the tag
              definitions; `--check` only says whether the file is stale
@@ -63,6 +67,8 @@ struct Opts {
     no_ledger: bool,
     why: bool,
     dry_run: bool,
+    /// `prune --builds`: sweep the whole Builds targets root.
+    builds: bool,
     filter: Option<String>,
     failed: bool,
     check: bool,
@@ -81,6 +87,7 @@ fn parse_args(args: &[String]) -> Result<Opts> {
         no_ledger: false,
         why: false,
         dry_run: false,
+        builds: false,
         filter: None,
         failed: false,
         check: false,
@@ -112,6 +119,7 @@ fn parse_args(args: &[String]) -> Result<Opts> {
             "--failed" => o.failed = true,
             "--check" => o.check = true,
             "--dry-run" | "-n" => o.dry_run = true,
+            "--builds" => o.builds = true,
             "-h" | "--help" | "help" => o.command = "help".into(),
             f if f.starts_with('-') => bail!("unknown option {f}\n\n{USAGE}"),
             c if o.command.is_empty() => o.command = c.to_owned(),
@@ -501,6 +509,9 @@ fn prune_superseded(ws: &Workspace, binaries: &[PathBuf]) -> superseded::Outcome
 /// `cargo xtask prune [--dry-run] [TARGET]`: the superseded workspace-crate
 /// units of every profile directory in the target directory.
 fn cmd_prune(ws: &Workspace, o: &Opts) -> Result<bool> {
+    if o.builds {
+        return builds::cmd(ws, o.target.as_deref(), o.dry_run);
+    }
     let target = match &o.target {
         Some(t) => t.clone(),
         None => ws.target_directory(),

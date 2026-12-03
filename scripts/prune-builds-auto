@@ -1,0 +1,24 @@
+#!/bin/sh
+# Start `cargo xtask prune --builds` in the background when the Builds volume
+# is low on space, at most once every 30 minutes. Called by the post-merge and
+# post-checkout hooks (docs/dev/build-speed.md, "The Builds volume"); never
+# fails or blocks the git command.
+#
+#   scripts/prune-builds-auto [--force]    --force skips the space and stamp checks
+B=/Volumes/Builds
+LOW_KB=26214400 # 25 GB
+[ -d "$B" ] && [ -w "$B" ] || exit 0
+stamp=$B/.prune-builds.stamp
+if [ "${1:-}" != --force ]; then
+	avail=$(df -k "$B" | awk 'NR==2 { print $4 }')
+	[ "${avail:-0}" -lt "$LOW_KB" ] || exit 0
+	[ -z "$(find "$stamp" -mmin -30 2>/dev/null)" ] || exit 0
+fi
+touch "$stamp"
+root=$(cd "$(dirname "$0")/.." && pwd -P) || exit 0
+(
+	cd "$root" || exit 0
+	echo "== $(date '+%F %T') prune --builds"
+	cargo xtask prune --builds
+) >>"$B/prune-builds.log" 2>&1 </dev/null &
+exit 0
