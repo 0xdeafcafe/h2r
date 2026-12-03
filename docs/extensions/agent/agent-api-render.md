@@ -15,7 +15,7 @@ Status: Built. Part of the [agent API](agent-api.md), which holds the wire, the 
 | `profile.faults` | `{top?}` | the fault census: every guest memory fault and whether execution went on from it |
 | `profile.trips` | `{top?, targets?}` | the runner's trip census: every count by kind and the busiest (trip, target) pairs |
 | `profile.stores` | `{top?, reset?}` | what each store seam cost: crossings and time, and a watched reader's vouched reads, pages written and items read and kept (below) |
-| `profile.sample.start`, `.stop`, `.status` | `{hz?}`, `{inline?, symbols?}`, none | the in-process sampler; `symbols` names the frames |
+| `profile.sample.start`, `.stop`, `.status` | `{hz?}`, `{inline?, symbols?, spikes?}`, none | the in-process sampler; `symbols` names the frames and tops them by function, `spikes` tops only the samples inside the given windows |
 
 ```sh
 h2 agent counters
@@ -71,6 +71,29 @@ h2 agent profile.entries '{"ranges":[["0x337000","0x388000"]]}'   # the network 
   callouts nest in rows, and some seams in callouts, so the lists overlap
   and do not sum to the frame. A frame no reporting tick ended in has no
   `sim` (`crates/extensions/agent/src/capture.rs`, `spike_sim`).
+- **The slowest callout.** A callout also has `max_ms`, its slowest single
+  call in the frame, and `slowest`, what that call was given, each a hex
+  word: `target`, the registers it set (`eax` to `edi`), its first four
+  stack arguments (`arg0` to `arg3`), and what the callee's kind names. An
+  AI callee (`ai_*`) names `actor` (its `eax`, the actor update's callees'
+  argument). `havok_pair_substep` names its `pair` (its `arg1`), the
+  pair's `agent` and the agent's table `agent_vt`, and for each body
+  `body_a`/`body_b` (the collidable), `entity_a`/`entity_b` and
+  `object_a`/`object_b` (the Halo object of the entity's component, left
+  out when it has none). `havok_agent_collide` and `havok_agent_process`
+  name the same from their `ecx` and first two arguments. A read that
+  faults leaves its field out (`engine::sim_tick::slow_args`; the
+  callee's counter keeps its slowest call between tick marks,
+  `engine::store_stats::Seam::is_slowest`).
+- **Was the thread running?** `sim` also has `cpu_ms`, the game thread's
+  CPU time in those ticks' bodies (`timeline::host::thread_cpu_ns`), and
+  `faults`, `major_faults` and `preempted`, the process's page faults
+  (minor, and read from disk) and involuntary context switches over them,
+  every thread's (`timeline::host::process_faults`, `getrusage`; zero on
+  Windows and the browser). A spike whose `cpu_ms` is near `tick_ms` was
+  computing; one well under it, with faults or preemptions, was paging or
+  descheduled. The tick driver reads them at each tick's entry and exit
+  (`engine::sim_tick::Ledger::host_usage`).
 - **Native renderer counters.** `profile.counters` and `profile.capture`
   use the field names of `H2_FRAME_STATS_CSV`. Each response and capture
   CSV includes native columns with activity in its window; the streaming
@@ -259,8 +282,14 @@ h2 agent profile.entries '{"ranges":[["0x337000","0x388000"]]}'   # the network 
   resolves) and its sample count. With `symbols: true` the stop also
   answers `symbols` (`module:offset` to `name (file:line)`, from `atos` on
   macOS with `dladdr` as the fallback) and `top` (`self` and `inclusive`, the
-  30 heaviest names with sample counts, a name counted once per stack), so
-  one call says where the frame goes. Only an h2 built with `--features perf`
+  30 heaviest functions with sample counts, a function counted once per
+  stack; each frame's name is cut to its function, so the lines of one
+  lifted `h2fn_<addr>` are one row: `perf::remote::function_of`), so one
+  call says where the frame goes. A capture's `sampling` also has `spikes`:
+  `windows` (the listed spikes' frames), their `ms`, the `samples` taken
+  inside them and `top` over only those, so a few slow frames are told
+  apart from the window around them (`profile.sample.stop`'s `spikes`
+  param, `[[from_ns, to_ns], ...]` on the timeline clock). Only an h2 built with `--features perf`
   on a host with a sampler has it; otherwise, or while a
   `profile.sample.start` run holds it, the capture still runs and
   `sampling.unavailable` says why ([xbox.md](../../apps/uwp-host/xbox.md), "Profiling on the

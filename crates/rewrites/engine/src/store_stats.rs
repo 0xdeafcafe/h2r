@@ -34,6 +34,18 @@ pub struct Seam {
     pages: AtomicU64,
     read: AtomicU64,
     kept: AtomicU64,
+    /// A callout's slowest call since the last [`Seam::take_slowest`].
+    max_ns: AtomicU64,
+    slowest: Mutex<Option<Slowest>>,
+}
+
+/// A callout's slowest call in a window: its time and what it was called
+/// with (the registers set, the first stack arguments and what the callee's
+/// kind names, `engine::sim_tick`'s `slow_args`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Slowest {
+    pub ns: u64,
+    pub args: Vec<(&'static str, u32)>,
 }
 
 /// A seam's counters at one moment.
@@ -82,6 +94,24 @@ impl Seam {
     pub fn items(&self, read: u64, kept: u64) {
         self.read.fetch_add(read, Relaxed);
         self.kept.fetch_add(kept, Relaxed);
+    }
+
+    /// Whether a call of `ns` is the slowest since the last
+    /// [`take_slowest`](Self::take_slowest): the caller then describes it
+    /// with [`set_slowest`](Self::set_slowest).
+    pub fn is_slowest(&self, ns: u64) -> bool {
+        self.max_ns.fetch_max(ns, Relaxed) < ns
+    }
+
+    /// The slowest call's description ([`is_slowest`](Self::is_slowest)).
+    pub fn set_slowest(&self, slow: Slowest) {
+        *self.slowest.lock().unwrap_or_else(|e| e.into_inner()) = Some(slow);
+    }
+
+    /// The slowest call since the last take, and the window starts again.
+    pub fn take_slowest(&self) -> Option<Slowest> {
+        self.max_ns.store(0, Relaxed);
+        self.slowest.lock().unwrap_or_else(|e| e.into_inner()).take()
     }
 
     pub fn counts(&self) -> Counts {
@@ -164,6 +194,13 @@ pub fn callout_snapshot() -> Vec<(&'static Seam, Counts)> {
     CALLOUTS.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|s| (*s, s.counts())).collect()
 }
 
+/// Each callee's slowest call since the last take, for the callees called
+/// since: the agent's capture takes them at every tick mark.
+pub fn callout_take_slowest() -> Vec<(&'static str, Slowest)> {
+    let all: Vec<&'static Seam> = CALLOUTS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    all.into_iter().filter_map(|s| s.take_slowest().map(|w| (s.name, w))).collect()
+}
+
 /// What changed from `before` to `now`, by name, leaving out what did
 /// nothing: a reader of the counters keeps its last snapshot and diffs.
 pub fn changes(now: &[(&'static Seam, Counts)], before: &[(&'static Seam, Counts)]) -> Vec<(&'static str, Counts)> {
@@ -209,4 +246,19 @@ mod tests {
         drop(c.time());
         assert!(!snapshot().iter().any(|(x, _)| x.name == "test callee"), "callouts are not seams");
         assert_eq!(callout_snapshot().iter().find(|(x, _)| x.name == "test callee").map(|(_, c)| c.calls), Some(1));
+    }
+
+    #[test]
+    fn a_callout_keeps_its_slowest_call_until_taken() {
+        let c = callout("test slowest callee");
+        assert!(c.is_slowest(5));
+        c.set_slowest(Slowest { ns: 5, args: vec![("eax", 1)] });
+        assert!(!c.is_slowest(3), "a faster call is not kept");
+        assert!(c.is_slowest(9));
+        c.set_slowest(Slowest { ns: 9, args: vec![("eax", 2)] });
+        let taken = callout_take_slowest();
+        let (_, w) = taken.iter().find(|(n, _)| *n == "test slowest callee").expect("taken");
+        assert_eq!(w, &Slowest { ns: 9, args: vec![("eax", 2)] });
+        assert!(!callout_take_slowest().iter().any(|(n, _)| *n == "test slowest callee"), "the take starts a new window");
+        assert!(c.is_slowest(1), "and the next call is the window's slowest");
     }}

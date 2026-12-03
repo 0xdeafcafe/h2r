@@ -382,9 +382,25 @@ pub struct TopRow {
     pub samples: u64,
 }
 
-/// The heaviest names by self samples (the leaf frame) and inclusive
-/// samples (a name counted once per stack). A frame with no entry in
-/// `names` is named by its key. Ties sort by name.
+/// The function a resolved frame name is in: `atos`'s `name (in image)
+/// (file:line)` or `name (in image) + 12`, and `dladdr`'s bare name, all
+/// cut to `name`, and a Rust symbol's `::h<hash>` left off. So every line
+/// of one lifted function (`h2fn_1f8a70`) or one Rust function counts as
+/// one row.
+pub fn function_of(name: &str) -> &str {
+    let name = name.split(" (in ").next().unwrap_or(name);
+    let name = name.split(" + ").next().unwrap_or(name);
+    let name = name.split(" (").next().unwrap_or(name).trim();
+    match name.rsplit_once("::h") {
+        Some((head, hash)) if hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()) => head,
+        _ => name,
+    }
+}
+
+/// The heaviest functions by self samples (the leaf frame) and inclusive
+/// samples (a function counted once per stack), each frame's name cut to
+/// its function ([`function_of`]). A frame with no entry in `names` is
+/// named by its key. Ties sort by name.
 pub fn top(d: &Dump, names: &HashMap<String, String>, n: usize) -> (Vec<TopRow>, Vec<TopRow>) {
     let mut selfs: HashMap<String, u64> = HashMap::new();
     let mut incl: HashMap<String, u64> = HashMap::new();
@@ -394,7 +410,7 @@ pub fn top(d: &Dump, names: &HashMap<String, String>, n: usize) -> (Vec<TopRow>,
             .iter()
             .map(|&pc| {
                 let k = frame_key(d, pc);
-                names.get(&k).cloned().unwrap_or(k)
+                names.get(&k).map_or(k, |n| function_of(n).to_owned())
             })
             .collect();
         if let Some(leaf) = named.first() {
@@ -935,6 +951,33 @@ mod tests {
         // `leaf` is twice in one stack but counts once.
         assert_eq!(i, vec![row("mid", 5), row("leaf", 3), row("*:9", 2)]);
         assert_eq!(top(&d, &names, 1).0.len(), 1);
+    }
+
+    #[test]
+    fn a_frame_name_is_cut_to_its_function() {
+        assert_eq!(function_of("h2fn_1f8a70 (in libh2game.dylib) (shard_12.c:345)"), "h2fn_1f8a70");
+        assert_eq!(function_of("h2fn_1f8a70 (in libh2game.dylib) + 1234"), "h2fn_1f8a70");
+        assert_eq!(function_of("engine::sim_tick::run_table::h0123456789abcdef (in h2) (sim_tick.rs:10)"), "engine::sim_tick::run_table");
+        assert_eq!(function_of("h2fn_271630"), "h2fn_271630");
+        assert_eq!(function_of("a::hash::hx"), "a::hash::hx", "not a Rust hash");
+        // Two lines of one function are one row.
+        let at = |offset| Pc::In { module: 0, offset };
+        let d = Dump {
+            modules: vec![Module { name: "g".into(), base: 0x1000, size: 0x1000 }],
+            stacks: vec![
+                DumpStack { count: 3, thread: 0, on_cpu: true, frames: vec![at(1), at(3)] },
+                DumpStack { count: 2, thread: 0, on_cpu: true, frames: vec![at(2), at(3)] },
+            ],
+            ..Dump::default()
+        };
+        let names: HashMap<String, String> =
+            [("g:1", "h2fn_271630 (in g) (a.c:1)"), ("g:2", "h2fn_271630 (in g) (a.c:9)"), ("g:3", "h2fn_1f8a70 (in g) + 4")]
+                .into_iter()
+                .map(|(k, v)| (k.to_owned(), v.to_owned()))
+                .collect();
+        let (s, i) = top(&d, &names, 30);
+        assert_eq!(s, vec![TopRow { name: "h2fn_271630".into(), samples: 5 }]);
+        assert_eq!(i[0], TopRow { name: "h2fn_1f8a70".into(), samples: 5 });
     }
 
     fn raw() -> RawProfile {

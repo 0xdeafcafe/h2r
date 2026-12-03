@@ -453,6 +453,20 @@ impl Evict {
 }
 
 /// `0x1c3f30`'s property search: the value of the key `0x2001` in the entity's list, 0 when it has none.
+/// The Halo object an entity belongs to: its component record's object
+/// (`0x1c3f30`'s read before `0xa7670`), or `None` when it has no component
+/// or a read faults. For diagnostics (`engine::sim_tick::slow_args`).
+pub fn entity_object(m: &dyn GuestMemory, entity: u32) -> Option<u32> {
+    let handle = component_handle(m, entity).ok()?;
+    if handle == 0 || handle == u32::MAX {
+        return None;
+    }
+    let pool = m.u32(COMPONENTS).ok()?;
+    let records = m.u32(pool.wrapping_add(POOL_DATA)).ok()?;
+    let record = records.wrapping_add((handle & 0xffff).wrapping_mul(RECORD_BYTES));
+    m.u32(record.wrapping_add(RECORD_OBJECT)).ok()
+}
+
 fn component_handle(m: &dyn GuestMemory, entity: u32) -> R<u32> {
     let count = m.i32(entity.wrapping_add(ENTITY_PROP_COUNT))?;
     let list = m.u32(entity.wrapping_add(ENTITY_PROPS))?;

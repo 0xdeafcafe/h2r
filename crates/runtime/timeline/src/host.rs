@@ -254,6 +254,36 @@ pub fn process_cpu_ns() -> Option<u64> {
     sys::process_cpu_ns()
 }
 
+/// The process's page faults and involuntary context switches since it
+/// started (`getrusage(RUSAGE_SELF)`): a span whose wall time is far above
+/// its thread's CPU time, with faults or switches in it, was paging or
+/// descheduled, not computing.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Faults {
+    /// Page faults served without I/O (`ru_minflt`).
+    pub minor: u64,
+    /// Page faults that read from disk (`ru_majflt`).
+    pub major: u64,
+    /// Times the scheduler took a CPU from a thread of the process (`ru_nivcsw`).
+    pub preempted: u64,
+}
+
+impl Faults {
+    /// What changed from `b` to `self`.
+    pub fn minus(self, b: Faults) -> Faults {
+        Faults {
+            minor: self.minor.saturating_sub(b.minor),
+            major: self.major.saturating_sub(b.major),
+            preempted: self.preempted.saturating_sub(b.preempted),
+        }
+    }
+}
+
+/// [`Faults`] now; `None` where the host has no `getrusage` (Windows, the browser).
+pub fn process_faults() -> Option<Faults> {
+    sys::process_faults()
+}
+
 #[cfg(windows)]
 #[allow(unsafe_code)]
 mod sys {
@@ -288,6 +318,10 @@ mod sys {
         let ok = unsafe { GetProcessTimes(GetCurrentProcess(), &mut c, &mut e, &mut k, &mut u) };
         (ok != 0).then(|| (k + u) * 100)
     }
+
+    pub fn process_faults() -> Option<super::Faults> {
+        None
+    }
 }
 
 #[cfg(unix)]
@@ -301,6 +335,25 @@ mod sys {
 
     unsafe extern "C" {
         fn clock_gettime(clock: i32, t: *mut Timespec) -> i32;
+        fn getrusage(who: i32, usage: *mut [i64; RUSAGE_WORDS]) -> i32;
+    }
+
+    /// `struct rusage` on a 64-bit host: two `timeval`s (four words), then
+    /// fourteen `long`s from `ru_maxrss` to `ru_nivcsw`.
+    const RUSAGE_WORDS: usize = 18;
+    const RUSAGE_SELF: i32 = 0;
+    const MINFLT: usize = 4 + 4;
+    const MAJFLT: usize = 4 + 5;
+    const NIVCSW: usize = 4 + 13;
+
+    pub fn process_faults() -> Option<super::Faults> {
+        let mut u = [0i64; RUSAGE_WORDS];
+        // SAFETY: a zeroed rusage-sized buffer for the call to fill.
+        (unsafe { getrusage(RUSAGE_SELF, &mut u) } == 0).then(|| super::Faults {
+            minor: u[MINFLT] as u64,
+            major: u[MAJFLT] as u64,
+            preempted: u[NIVCSW] as u64,
+        })
     }
 
     #[cfg(target_vendor = "apple")]
@@ -341,6 +394,9 @@ mod sys {
         None
     }
     pub fn thread_kernel_ns() -> Option<u64> {
+        None
+    }
+    pub fn process_faults() -> Option<super::Faults> {
         None
     }
 }
@@ -396,6 +452,21 @@ impl std::fmt::Display for TimerProbe {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn touching_new_pages_counts_minor_faults() {
+        let before = process_faults().expect("getrusage answers on unix");
+        // 16 MB of fresh pages, each written once.
+        let mut v = vec![0u8; 16 << 20];
+        for i in (0..v.len()).step_by(4096) {
+            v[i] = 1;
+        }
+        std::hint::black_box(&v);
+        let d = process_faults().unwrap().minus(before);
+        assert!(d.minor > 100, "{d:?}");
+        assert_eq!(Faults::default().minus(d), Faults::default(), "saturates");
+    }
 
     // One test touches the process-wide switch, so they cannot race.
     #[test]

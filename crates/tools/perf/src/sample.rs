@@ -76,6 +76,19 @@ pub struct RawProfile {
     pub mean_pause_ns: u64,
 }
 
+impl RawProfile {
+    /// The samples taken inside any of `windows` (each `[from, to)`, since
+    /// the sampler started), the rest of the profile as it is: the samples
+    /// of a few slow frames out of a longer run.
+    pub fn within(&self, windows: &[(Duration, Duration)]) -> RawProfile {
+        RawProfile {
+            samples: self.samples.iter().filter(|s| windows.iter().any(|(a, b)| s.at >= *a && s.at < *b)).cloned().collect(),
+            threads: self.threads.clone(),
+            ..*self
+        }
+    }
+}
+
 /// A running sampler. [`Sampler::finish`] stops it and returns the samples.
 pub struct Sampler {
     stop: Arc<AtomicBool>,
@@ -408,6 +421,17 @@ mod imp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_keeps_only_its_samples() {
+        let s = |ms| RawSample { thread: 0, at: Duration::from_millis(ms), on_cpu: true, frames: vec![ms], lr: 0 };
+        let raw = RawProfile { threads: vec!["game".into()], samples: (0..10).map(s).collect(), hz: 1000, ..RawProfile::default() };
+        let ms = Duration::from_millis;
+        let w = raw.within(&[(ms(2), ms(4)), (ms(8), ms(20))]);
+        assert_eq!(w.samples.iter().map(|s| s.frames[0]).collect::<Vec<_>>(), [2, 3, 8, 9]);
+        assert_eq!((w.hz, w.threads.len()), (1000, 1));
+        assert!(raw.within(&[]).samples.is_empty());
+    }
 
     #[test]
     fn a_walk_stops_at_the_stack_edges_and_on_loops() {

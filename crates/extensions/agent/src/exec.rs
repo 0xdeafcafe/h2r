@@ -2022,7 +2022,7 @@ impl State {
         let unavailable = |e: String| serde_json::json!({ "unavailable": e });
         let sampling = c.sampling.map(|s| match s {
             Err(e) => unavailable(e),
-            Ok(()) => match self.sampler.as_mut().map(|s| s.finish()) {
+            Ok(()) => match self.sampler.as_mut().map(|s| s.finish_spikes(&capture::spike_windows(&frames, c.budget_ms, c.spikes))) {
                 Some(Ok(v)) => v,
                 Some(Err(e)) => unavailable(e),
                 None => unavailable("the sampler went away".into()),

@@ -699,6 +699,11 @@ impl agent::Sampler for BootSampler {
     fn finish(&mut self) -> std::result::Result<Value, String> {
         crate::sampling::stop(Value::Null)
     }
+
+    fn finish_spikes(&mut self, spikes: &[(u64, u64)]) -> std::result::Result<Value, String> {
+        let spikes: Vec<[u64; 2]> = spikes.iter().map(|&(a, b)| [a, b]).collect();
+        crate::sampling::stop(serde_json::json!({ "spikes": spikes }))
+    }
 }
 
 /// Runtime fault counters and tick-boundary collision diagnostics.
@@ -750,7 +755,19 @@ impl agent::TickSimSource for TickSims {
         let kinds = runtime::trips::NAMES.iter().position(|n| *n == "direct").unwrap_or(runtime::trips::NAMES.len());
         let trips: u64 = self.rt.trips()[..kinds].iter().sum();
         let parts = |d: Vec<(&'static str, engine::store_stats::Counts)>| -> Vec<agent::TickPart> {
-            d.into_iter().map(|(n, c)| agent::TickPart { name: n.to_owned(), calls: c.calls, ns: c.ns }).collect()
+            d.into_iter().map(|(n, c)| agent::TickPart { name: n.to_owned(), calls: c.calls, ns: c.ns, ..Default::default() }).collect()
+        };
+        // Each callee's slowest call since the last mark, onto its part.
+        let mut slow = engine::store_stats::callout_take_slowest();
+        let mut slowest = |mut v: Vec<agent::TickPart>| -> Vec<agent::TickPart> {
+            for p in &mut v {
+                if let Some(i) = slow.iter().position(|(n, _)| *n == p.name) {
+                    let (_, w) = slow.swap_remove(i);
+                    p.max_ns = w.ns;
+                    p.slowest = w.args.into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
+                }
+            }
+            v
         };
         let before = std::mem::replace(&mut self.ledger, ledger);
         let ticks = ledger.ticks().saturating_sub(before.ticks());
@@ -761,6 +778,7 @@ impl agent::TickSimSource for TickSims {
                 name: row.name.to_owned(),
                 calls: ticks,
                 ns: ledger.phase_ns(i).saturating_sub(before.phase_ns(i)),
+                ..Default::default()
             })
             .filter(|p| p.ns > 0)
             .collect();
@@ -770,7 +788,11 @@ impl agent::TickSimSource for TickSims {
             trips: trips.saturating_sub(self.trips),
             rows,
             seams: parts(engine::store_stats::changes(&seams, &self.seams)),
-            callouts: parts(engine::store_stats::changes(&callouts, &self.callouts)),
+            callouts: slowest(parts(engine::store_stats::changes(&callouts, &self.callouts))),
+            cpu_ns: ledger.cpu_ns().saturating_sub(before.cpu_ns()),
+            faults: ledger.faults().minor.saturating_sub(before.faults().minor),
+            major_faults: ledger.faults().major.saturating_sub(before.faults().major),
+            preempted: ledger.faults().preempted.saturating_sub(before.faults().preempted),
         };
         (self.seams, self.callouts, self.trips) = (seams, callouts, trips);
         Some(sim)
@@ -1677,15 +1699,23 @@ mod tests {
         drop(seam.time());
         drop(callee.time());
         drop(callee.time());
+        assert!(callee.is_slowest(4_000_000));
+        callee.set_slowest(engine::store_stats::Slowest { ns: 4_000_000, args: vec![("actor", 0xe001_0002)] });
         let mut phase = [0u64; engine::sim_tick::SYSTEMS.len()];
         phase[2] = 5_000_000;
-        sim_bridge::tick::LEDGER.lock().unwrap().finish_tick(1, &phase, 6_000_000);
+        {
+            let mut l = sim_bridge::tick::LEDGER.lock().unwrap();
+            l.finish_tick(1, &phase, 6_000_000);
+            l.host_usage(2_000_000, timeline::host::Faults { minor: 7, major: 1, preempted: 2 });
+        }
         let s = sims.take().expect("a report");
         assert_eq!((s.ticks, s.tick_ns), (1, 6_000_000));
+        assert_eq!((s.cpu_ns, s.faults, s.major_faults, s.preempted), (2_000_000, 7, 1, 2));
         let row = engine::sim_tick::SYSTEMS[2].name;
         assert!(s.rows.iter().any(|p| p.name == row && p.ns == 5_000_000 && p.calls == 1), "{:?}", s.rows);
         assert!(s.seams.iter().any(|p| p.name == "test tick seam" && p.calls == 1), "{:?}", s.seams);
-        assert!(s.callouts.iter().any(|p| p.name == "test tick callee" && p.calls == 2), "{:?}", s.callouts);
+        let c = s.callouts.iter().find(|p| p.name == "test tick callee" && p.calls == 2).expect("the callee");
+        assert_eq!((c.max_ns, c.slowest.clone()), (4_000_000, vec![("actor".to_owned(), 0xe001_0002)]));
         // Nothing since: an empty report.
         let s = sims.take().expect("a report");
         assert_eq!((s.ticks, s.rows.len(), s.seams.len(), s.callouts.len()), (0, 0, 0, 0));

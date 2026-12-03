@@ -1309,6 +1309,18 @@ pub struct SpikeSim {
     pub rows: Vec<SimPart>,
     pub seams: Vec<SimPart>,
     pub callouts: Vec<SimPart>,
+    /// The game thread's CPU time in those ticks' bodies: well under
+    /// `tick_ms`, the thread waited or was descheduled rather than computed.
+    #[serde(default)]
+    pub cpu_ms: f64,
+    /// The process's page faults (minor, and major: read from disk) and
+    /// involuntary context switches over those ticks' bodies, all threads.
+    #[serde(default)]
+    pub faults: u64,
+    #[serde(default)]
+    pub major_faults: u64,
+    #[serde(default)]
+    pub preempted: u64,
 }
 
 /// One row, seam or callee in a [`SpikeSim`].
@@ -1317,6 +1329,20 @@ pub struct SimPart {
     pub name: String,
     pub calls: u64,
     pub ms: f64,
+    /// A callee's slowest single call in the frame (callouts only).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub max_ms: f64,
+    /// What that call was given: the target, the registers set
+    /// (`eax`..`edi`), the first stack arguments (`arg0`..`arg3`) and what
+    /// the callee's kind names (an AI callee's `actor`; a Havok pair's or
+    /// agent's `pair`, `agent`, `agent_vt`, and per body `body_*`,
+    /// `entity_*` and `object_*`), each a hex word.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub slowest: BTreeMap<String, String>,
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
 }
 
 /// What a capture's frames say.
