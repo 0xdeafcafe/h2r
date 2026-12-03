@@ -43,6 +43,8 @@ static volatile bool g_connected;
 // the newest immersive sample, overwritten in place (never queued)
 static struct pose_slot g_slot;
 static uint16_t g_rumble[2]; // the newest 204's x-h2-rumble, under g_queue_lock
+// The eyes reader publishes both fields together; the pose poster snapshots them.
+static struct eyes_ack g_eyes_ack;
 
 // the pose queue: many producers (the render thread), one consumer
 static struct motion g_queue[POSE_QUEUE];
@@ -286,13 +288,16 @@ static void *eyes_loop(void *unused) {
     size_t held_len = 0;
 
     while (g_running) {
+        pthread_mutex_lock(&g_queue_lock);
+        g_eyes_ack = (struct eyes_ack){0};
+        pthread_mutex_unlock(&g_queue_lock);
         int fd = connect_server();
         if (fd < 0) {
             g_connected = false;
             sleep(2);
             continue;
         }
-        static const char req[] = "GET /eyes?profile=immersive HTTP/1.1\r\nhost: localhost\r\n\r\n";
+        static const char req[] = "GET /eyes?profile=immersive&feedback=1 HTTP/1.1\r\nhost: localhost\r\n\r\n";
         if (!send_all(fd, req, sizeof(req) - 1)) {
             close(fd);
             g_connected = false;
@@ -303,12 +308,16 @@ static void *eyes_loop(void *unused) {
         // the status line and the headers, then chunks
         char line[256];
         bool chunked = false;
+        uint64_t ticket = 0;
+        bool have_ticket = false;
         while (read_line(fd, line, sizeof(line)) > 0) {
             if (line[0] == 0)
                 break;
             if (!strncasecmp(line, "transfer-encoding:", 18) &&
                 strstr(line, "chunked"))
                 chunked = true;
+            if (eyes_ticket_header(line, &ticket))
+                have_ticket = true;
         }
         if (!chunked) {
             LOGW("eyes: not a chunked answer: %.32s", line);
@@ -317,6 +326,9 @@ static void *eyes_loop(void *unused) {
             sleep(2);
             continue;
         }
+        pthread_mutex_lock(&g_queue_lock);
+        g_eyes_ack = (struct eyes_ack){.ticket = ticket, .seq = 0, .valid = have_ticket};
+        pthread_mutex_unlock(&g_queue_lock);
         g_connected = true;
         LOGI("eyes: streaming");
         held_len = 0;
@@ -328,17 +340,22 @@ static void *eyes_loop(void *unused) {
         struct reader r = {.fd = fd};
         bool open = true;
         while (open && g_running) {
-            char size_line[32];
+            char size_line[128];
             if (reader_line(&r, size_line, sizeof(size_line)) <= 0)
                 break;
-            unsigned long long sz = strtoull(size_line, NULL, 16);
+            uint64_t sz, seq;
+            bool has_seq;
+            if (!eyes_chunk_header(size_line, &sz, &seq, &has_seq)) {
+                g_why = "invalid chunk header";
+                break;
+            }
             if (sz == 0) {
                 g_why = "the server ended the stream";
                 break; // the end chunk
             }
             static uint8_t chunk[HELD_MAX];
             if (sz > sizeof(chunk)) {
-                LOGW("eyes: chunk %llu over the buffer", sz);
+                LOGW("eyes: chunk %llu over the buffer", (unsigned long long)sz);
                 g_why = "a chunk over the buffer";
                 break;
             }
@@ -350,10 +367,20 @@ static void *eyes_loop(void *unused) {
                 g_why = "invalid chunk terminator";
                 break;
             }
-            feed_units(held, &held_len, chunk, sz);
+            // The acknowledgement means the whole wire unit arrived, including
+            // its framing, even if the decoder subsequently drops it.
+            if (have_ticket && has_seq) {
+                pthread_mutex_lock(&g_queue_lock);
+                g_eyes_ack = (struct eyes_ack){.ticket = ticket, .seq = seq, .valid = true};
+                pthread_mutex_unlock(&g_queue_lock);
+            }
+            feed_units(held, &held_len, chunk, (size_t)sz);
             got_bytes += sz;
             got_chunks++;
         }
+        pthread_mutex_lock(&g_queue_lock);
+        g_eyes_ack = (struct eyes_ack){0};
+        pthread_mutex_unlock(&g_queue_lock);
         g_connected = false;
         struct timespec ended;
         clock_gettime(CLOCK_MONOTONIC, &ended);
@@ -400,9 +427,11 @@ static void *pose_loop(void *unused) {
 
         // The immersive sample first: only the newest is ever sent.
         struct h2_immersive imm;
+        struct eyes_ack ack;
         bool imm_got;
         pthread_mutex_lock(&g_queue_lock);
         imm_got = pose_slot_take(&g_slot, &imm);
+        ack = g_eyes_ack;
         pthread_mutex_unlock(&g_queue_lock);
         if (imm_got) {
             bool sent = false;
@@ -410,7 +439,7 @@ static void *pose_loop(void *unused) {
                 fd = connect_server();
             if (fd >= 0) {
                 char body[2048];
-                int n = pose_json(&imm, body, sizeof(body));
+                int n = pose_json_ack(&imm, &ack, body, sizeof(body));
                 // Head and body in one send: two small ones leave the
                 // second waiting on the first's ACK where Nagle is on.
                 char request[2304];
