@@ -308,12 +308,12 @@ pub(crate) fn last_stages(ops: &[FrameOp], keep: impl Fn(Slot) -> bool) -> Vec<(
 /// The graph's own stages, by the index of the op they follow, in the
 /// order they draw there.
 fn graph_stages(
-    ops: &[FrameOp],
+    frame: &Frame,
     cameras: &Cameras,
-    scene: &std::sync::Arc<FrameScene>,
     options: &RenderOptions,
     contact_pipes: Option<&std::sync::Arc<crate::contact_ao::Pipes>>,
 ) -> HashMap<usize, Vec<(SlotAt, Box<dyn Stage>)>> {
+    let Frame { ops, scene, .. } = frame;
     let mut after: HashMap<usize, Vec<(SlotAt, Box<dyn Stage>)>> = HashMap::new();
     let mut add = |stages: Vec<(usize, SlotAt, Box<dyn Stage>)>| {
         for (i, at, stage) in stages {
@@ -326,7 +326,7 @@ fn graph_stages(
     }
     add(reflections::plan(ops, cameras, *options, reflections::march()));
     add(shadows::plan(ops, cameras, scene, options.shadows));
-    add(particles::plan(ops, cameras));
+    add(particles::plan(frame, cameras));
     add(ribbons::plan(ops, cameras, scene));
     add(bodies::plan(ops, cameras));
     add(markers::plan(ops, cameras));
@@ -1243,9 +1243,9 @@ fn walk_with(
     // Every stage draws by the projection factor its frame was sealed
     // with, however long after the seal, and however often, it is drawn.
     let _drawing = crate::stage::Drawing::enter(frame);
-    let Frame { scene, ops, observe, .. } = frame;
-    let observer = observe.take().map(|make| make(scene.id, options));
-    let mut extra = graph_stages(ops, cameras, scene, &options, contact_pipes);
+    let observer = frame.observe.take().map(|make| make(frame.scene.id, options));
+    let mut extra = graph_stages(frame, cameras, &options, contact_pipes);
+    let Frame { scene, ops, .. } = frame;
     let view = |slot: SlotAt, size: (u32, u32)| view_inputs(cameras, slot, size);
     let mut walk = Walk::new(gpu, targets, options, scene.id, observer, source);
     // Vibey chooses its lights from every view's candidates, as the stages

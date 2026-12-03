@@ -109,6 +109,7 @@ fn host_frame(builder: &mut SceneBuilder, n: u64, overlay: Overlay, assets: Arc<
         readback: None,
         observe: None,
         projection_factor: None,
+        particles: None,
     })
 }
 

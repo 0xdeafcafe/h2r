@@ -35,7 +35,7 @@ pub(super) fn frame(ops: Vec<FrameOp>) -> Frame {
     let mut b = SceneBuilder::default();
     b.begin(SceneId::default());
     let scene = b.seal(Stamp::default()).expect("a scene");
-    Frame { scene, ops, present: Present::Guest { image: None, reference: false }, readback: None, observe: None, projection_factor: None }
+    Frame { scene, ops, present: Present::Guest { image: None, reference: false }, readback: None, observe: None, projection_factor: None, particles: None }
 }
 
 pub(super) fn clear(rgba: [f32; 4]) -> FrameOp {
@@ -454,7 +454,7 @@ mod object_shadows {
                 },
             ];
             let present = Present::Guest { image: None, reference: false };
-            let mut f = Frame { scene: scene(epoch, casters), ops, present, readback: None, observe: None, projection_factor: None };
+            let mut f = Frame { scene: scene(epoch, casters), ops, present, readback: None, observe: None, projection_factor: None, particles: None };
             renderer.capture_frame(&mut f, (640, 480)).report
         };
 
@@ -476,7 +476,7 @@ mod object_shadows {
             },
         ];
         let present = Present::Guest { image: None, reference: false };
-        let mut f = Frame { scene: scene(epoch, vec![caster()]), ops, present, readback: None, observe: None, projection_factor: None };
+        let mut f = Frame { scene: scene(epoch, vec![caster()]), ops, present, readback: None, observe: None, projection_factor: None, particles: None };
         let off = native_render::RenderOptions { shadows: native_render::options::Shadows::Off, ..Default::default() };
         let report = renderer.capture_frame_with(&mut f, (640, 480), off).report;
         assert_eq!(report.stages, 1, "Shadows Off: no object-shadow stage");
@@ -948,6 +948,7 @@ fn lit_frame(stage_draws: usize) -> Frame {
         readback: None,
         observe: None,
         projection_factor: None,
+        particles: None,
     }
 }
 
@@ -1023,6 +1024,7 @@ fn cone_frame() -> Frame {
         readback: None,
         observe: None,
         projection_factor: None,
+        particles: None,
     }
 }
 
@@ -1191,6 +1193,7 @@ mod reflections_full {
             readback: None,
             observe: None,
             projection_factor: None,
+            particles: None,
         }
     }
 
@@ -1287,6 +1290,7 @@ fn a_guests_flashlight_is_shadowed_in_ultra_and_not_drawn_unshadowed() {
         readback: None,
         observe: None,
         projection_factor: None,
+        particles: None,
     };
     let chosen = cone_shadows::choose(&scene, &native_render::light_choice::choose(&scene));
     let flashlight = chosen.cones.first().expect("the flashlight is chosen");

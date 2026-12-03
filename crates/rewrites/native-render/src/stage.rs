@@ -22,6 +22,8 @@ pub struct Frame {
     pub scene: Arc<FrameScene>,
     pub ops: Vec<FrameOp>,
     pub present: Present,
+    /// Sprite systems collected at this scene's seal and shared by every draw of it.
+    pub particles: Option<Arc<crate::particle_set::Set>>,
     /// Who wants this frame's pixels as presented (`render.capture`,
     /// `H2_BOOT_GFX`); `None` for nearly every frame.
     pub readback: Option<Readback>,
@@ -372,7 +374,7 @@ impl FrameBuilder {
     /// with `present`. The next push starts the next frame.
     pub fn seal(&self, scene: Arc<FrameScene>, present: Present) -> Frame {
         let ops = std::mem::take(&mut *self.lock());
-        Frame { scene, ops, present, readback: None, observe: None, projection_factor: None }
+        Frame { scene, ops, present, particles: None, readback: None, observe: None, projection_factor: None }
     }
 
     /// Drops the open frame's ops (a map load or a revert).
@@ -414,6 +416,7 @@ mod tests {
             readback: None,
             observe: None,
             projection_factor: f,
+            particles: None,
         };
         assert_eq!(drawing_projection_factor(), None);
         {

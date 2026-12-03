@@ -41,6 +41,14 @@ impl<T> Default for Definitions<T> {
 }
 
 impl<T> Definitions<T> {
+    /// Looks up a system accepted by the walk without changing the map cache.
+    pub(crate) fn cached(&self, generation: u64, key: &Key) -> Option<&T> {
+        if self.generation != Some(generation) {
+            return None;
+        }
+        self.built.get(&(key.definition, key.bitmap))?.as_ref().ok().map(Arc::as_ref)
+    }
+
     /// `key`'s system, built by `build` the first time this map.
     pub(crate) fn get(
         &mut self,

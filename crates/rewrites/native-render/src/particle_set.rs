@@ -98,16 +98,19 @@ impl Set {
 static PUBLISHED: Mutex<Option<Arc<Set>>> = Mutex::new(None);
 static HAS_PUBLISHED: AtomicBool = AtomicBool::new(false);
 
-/// The frame's systems, or none. A set with no birth is none.
-pub fn publish(set: Option<Set>) {
+/// Returns the seal's owned set and exposes the latest one to diagnostics.
+/// A set with no birth is none.
+pub fn publish(set: Option<Set>) -> Option<Arc<Set>> {
     let set = set.filter(Set::draws).map(Arc::new);
     if set.is_none() && !HAS_PUBLISHED.swap(false, Ordering::AcqRel) {
-        return;
+        return None;
     }
     HAS_PUBLISHED.store(set.is_some(), Ordering::Release);
-    *PUBLISHED.lock().unwrap_or_else(|e| e.into_inner()) = set;
+    *PUBLISHED.lock().unwrap_or_else(|e| e.into_inner()) = set.clone();
+    set
 }
 
+/// The most recent set for diagnostics. Drawing uses the frame's owned set.
 pub fn published() -> Option<Arc<Set>> {
     if !HAS_PUBLISHED.load(Ordering::Acquire) {
         return None;

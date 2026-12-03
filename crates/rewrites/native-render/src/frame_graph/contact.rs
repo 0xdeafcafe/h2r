@@ -375,6 +375,7 @@ mod tests {
             readback: None,
             observe: None,
             projection_factor: None,
+            particles: None,
         }
     }
 

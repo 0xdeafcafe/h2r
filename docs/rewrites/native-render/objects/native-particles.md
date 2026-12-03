@@ -873,12 +873,12 @@ Classes 3 and 4 (programs 10, 11) are refused `orientation_<class>`; no disc `pr
 #### The frame graph's particle stage
 
 The frame graph draws GPU particle systems in each game view's slot 9
-(`ViewSlot::Transparents`, the transparents and effects), as it draws the
-markers and the Forge bodies: the game publishes a set, the graph plans a
-stage per view (`native_render::particle_set`,
-`frame_graph/particles.rs`). The set is the frame's walks answered in
-Rust, published at the scene's seal (`native_particle_walk`,
-`native_particle_systems`); the stage takes it as input.
+(`ViewSlot::Transparents`, the transparents and effects). The seal carries
+the Rust walk's sprite batches to the game, which resolves them into the
+frame's set (`native_particle_walk`, `native_particle_systems`). Each eye,
+scope and repeat draw plans from that set
+(`native_render::Frame::particles`, `frame_graph/particles.rs`).
+The latest published set answers diagnostic queries.
 
 | Published (`particle_set::System`) | Holds |
 |---|---|
@@ -903,7 +903,7 @@ Three things cut it:
 3. **One compute pass** a set: every fresh system's kernel is recorded into it, after all the copies (`GpuParticles::dispatch_all`, which returns the passes and dispatches it recorded).
 
 So a frame of N systems and two eyes is 1 compute pass of N dispatches, not 2 passes of 3 N. Tests: `particles_compute_gpu::a_mirror_is_its_births_alone_each_evaluated_at_its_own_age` (one kernel for a mirror, three for an update, and an update after a mirror ages its particles), `a_staged_mirror_is_one_dispatch_sized_to_its_live_count_and_the_kernels_bytes` (live counts 0, 1, 3, 255, 256, 257, 600 and 1024 over a room of 1024: one dispatch, `args[0]` = `ceil(n / 256)`, the same counters, indirect arguments and particle bytes as the queued mirror's), `a_staged_mirror_is_the_queued_one_with_one_queue_write_a_submission` (three systems in one shared pass, byte for byte), `n_staged_systems_run_their_kernels_in_one_compute_pass` (1, 5 and 50 systems: one pass, `N` dispatches, the same bytes as the per-system path), `frame_graph::particles::tests::a_distortion_run_gets_its_own_pass_after_the_systems_it_bends` (the render passes).
-| skip | no published set or none with a birth, no D24 depth, a view with no op before its sorted transparents; a view whose camera has no viewport (counted `no_camera`); a system `GpuParticles::new` refuses (`Capacity`, `Sprites`) is a gap, `particle stage: the system of bitmap <tag> is not made: <cause>`, counted `capacity` or `sprites` (`render.stats`' `effects.particles.skipped`) |
+| skip | no sealed set or none with a birth, no D24 depth, a view with no op before its sorted transparents; a view whose camera has no viewport (counted `no_camera`); a system `GpuParticles::new` refuses (`Capacity`, `Sprites`) is a gap, `particle stage: the system of bitmap <tag> is not made: <cause>`, counted `capacity` or `sprites` (`render.stats`' `effects.particles.skipped`) |
 
 A first-person system's births are in the world of the camera the view was
 sealed with (the tick's render camera `0x4b9da0`), while the weapon is drawn

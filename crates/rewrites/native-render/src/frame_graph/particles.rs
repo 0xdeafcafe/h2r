@@ -1,6 +1,6 @@
 //! GPU particle systems in the frame graph (docs/rewrites/native-render/objects/native-particles.md,
-//! "The frame graph's particle stage"). The game publishes a [`Set`]
-//! ([`crate::particle_set::publish`]); each game view of the frame gets
+//! "The frame graph's particle stage"). The sealed frame carries a [`Set`].
+//! Each game view of the frame gets
 //! one stage in slot 9 (the transparents and effects), after the view's
 //! last stage before the sorted transparents `0x0001e370`: the last of its
 //! slots up to `AfterLights`, which spans slots 5 to 9. The
@@ -23,7 +23,7 @@ use crate::particle_set::{self, Set, SpriteBitmap};
 use crate::particle_system::{MAX_CAPACITY, early_depth};
 use crate::snapshot_gpu::{ColourCopies, ColourCopy, can_copy};
 use crate::program::ViewInputs;
-use crate::stage::{FrameOp, Stage, StageWork};
+use crate::stage::{Frame, FrameOp, Stage, StageWork};
 
 use super::{Cameras, GUEST, guest_rect, last_stages, nothing, texel_viewport};
 
@@ -195,12 +195,12 @@ fn before_transparents(slot: Slot) -> bool {
 }
 
 /// The particle stage of each game view, by the index of the op it
-/// follows, from the set the game last published. Empty when there is none.
-pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras) -> Vec<(usize, SlotAt, Box<dyn Stage>)> {
-    let Some(set) = particle_set::published() else {
+/// follows, from the set that sealed with this frame.
+pub(crate) fn plan(frame: &Frame, cameras: &Cameras) -> Vec<(usize, SlotAt, Box<dyn Stage>)> {
+    let Some(set) = &frame.particles else {
         return Vec::new();
     };
-    stages(&set, ops, cameras)
+    stages(set, &frame.ops, cameras)
         .into_iter()
         .map(|(i, view, stage)| (i, SlotAt { slot: Slot::AfterLights, view }, Box::new(stage) as Box<dyn Stage>))
         .collect()
@@ -663,6 +663,26 @@ mod tests {
         let set = Arc::new(Set { systems: vec![system(&bitmap(1), 1)] });
         let menu = vec![op(Slot::Outside, 0), op(Slot::Overlay, 0)];
         assert!(stages(&set, &menu, &cameras).is_empty(), "no game view");
+    }
+
+    #[test]
+    fn a_frame_keeps_its_particle_stages_when_a_newer_frame_is_empty() {
+        let frame = |particles| Frame {
+            scene: Arc::new(frame_scene::FrameScene::default()),
+            ops: ops(),
+            present: gfx::present_camera::Present::Guest { image: None, reference: false },
+            particles,
+            readback: None,
+            observe: None,
+            projection_factor: None,
+        };
+        let first = frame(particle_set::publish(Some(Set { systems: vec![system(&bitmap(1), 1)] })));
+        let second = frame(particle_set::publish(None));
+
+        let cameras = cameras();
+        assert!(plan(&second, &cameras).is_empty());
+        assert_eq!(plan(&first, &cameras).len(), 2);
+        assert_eq!(plan(&first, &cameras).len(), 2, "another draw uses the same set");
     }
 
     #[test]

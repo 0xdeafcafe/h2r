@@ -183,7 +183,7 @@ pub fn capture_with(size: (u32, u32), options: native_render::RenderOptions) -> 
 /// The frame step sealed `scene`: its frame, with the stages its glue
 /// pushed, goes to the owner.
 #[cfg(feature = "gpu")]
-fn sealed(_: u64, scene: Arc<frame_scene::FrameScene>) {
+fn sealed(_: u64, scene: Arc<frame_scene::FrameScene>, particles: Vec<render_bridge::particle_births::Batch>) {
     crate::loading_host::note_guest_frame();
     let image = crate::world_lines::take_mark_image().map(Arc::new);
     let present = gfx::present_camera::Present::Guest {
@@ -191,6 +191,7 @@ fn sealed(_: u64, scene: Arc<frame_scene::FrameScene>) {
         reference: false,
     };
     let mut frame = native_render::frame_builder().seal(scene, present);
+    frame.particles = crate::native_particle_systems::seal(particles, frame.scene.id.map_epoch);
     // The lens the frame's stages draw by, as this frame's views left it:
     // the next tick's views set it again while this frame is drawn.
     frame.projection_factor = Some(ui_state().projection_factor);
@@ -215,6 +216,7 @@ fn sealed(_: u64, scene: Arc<frame_scene::FrameScene>) {
 #[cfg(feature = "gpu")]
 fn reset() {
     native_render::frame_builder().discard();
+    let _ = native_render::particle_set::publish(None);
 }
 
 impl Installed {

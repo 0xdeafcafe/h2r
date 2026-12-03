@@ -12,7 +12,7 @@ use render_bridge::{native_map_work, scene_step};
 static PIN: Mutex<Option<SceneId>> = Mutex::new(None);
 static PARK: Mutex<Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>> = Mutex::new(None);
 
-fn observe(_: u64, scene: Arc<FrameScene>) {
+fn observe(_: u64, scene: Arc<FrameScene>, _: Vec<render_bridge::particle_births::Batch>) {
     *PIN.lock().unwrap() = Some(scene.id);
     let gate = PARK.lock().unwrap().take();
     if let Some((arrived, resume)) = gate {

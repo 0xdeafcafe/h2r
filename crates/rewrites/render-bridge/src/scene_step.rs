@@ -24,6 +24,8 @@ use scene_extract::extract;
 
 use hooks::{BuildError, Builder, Feature, Manifest};
 
+use crate::particle_births::Batch;
+
 pub const ID: &str = "frame-scene";
 
 /// The game-time record's tick count (`[GAME_TIME] + 8`).
@@ -912,7 +914,7 @@ pub fn with_overlay<R>(f: impl FnOnce(&mut frame_scene::Overlay) -> R) -> Option
 /// during the same begin/seal interval. Invoked without the builder lock.
 #[derive(Clone, Copy)]
 pub struct SealObserver {
-    pub sealed: fn(u64, Arc<FrameScene>),
+    pub sealed: fn(u64, Arc<FrameScene>, Vec<Batch>),
     pub reset: fn(),
 }
 
@@ -967,9 +969,7 @@ pub fn seal() {
     let _t = engine::frame_ledger::time(engine::frame_ledger::Step::Seal);
     // The guest's `Swap`, for the vblank record (`crate::frame_wait`).
     crate::frame_wait::swapped();
-    // The frame's GPU particle systems, published before the frame graph
-    // plans this scene's slot 9 (docs/rewrites/native-render/objects/native-particles.md).
-    crate::native_particle_walk::frame_end();
+    let particles = crate::native_particle_walk::frame_end();
     let sealed = with_step(|step| {
         let id = step.builder.scene()?.id;
         if id.map_epoch != crate::native_map_work::generation() {
@@ -1001,16 +1001,22 @@ pub fn seal() {
     let Some((sequence, scene, old, free)) = sealed else {
         return;
     };
-    announce(sequence, scene, old, free);
+    announce(sequence, scene, particles, old, free);
 }
 
 /// A sealed scene published: counted, told to the observer, and the one it
 /// replaces recycled.
-fn announce(sequence: u64, scene: Arc<FrameScene>, old: Option<Arc<FrameScene>>, free: frame_scene::FreeList) {
+fn announce(
+    sequence: u64,
+    scene: Arc<FrameScene>,
+    particles: Vec<Batch>,
+    old: Option<Arc<FrameScene>>,
+    free: frame_scene::FreeList,
+) {
     SEALED.fetch_add(1, Ordering::Relaxed);
     let observer = *OBSERVER.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(o) = observer {
-        (o.sealed)(sequence, scene);
+        (o.sealed)(sequence, scene, particles);
     }
     if let Some(old) = old {
         free.recycle(old);
@@ -1039,7 +1045,7 @@ pub fn publish_with(build: impl FnOnce(&mut SceneBuilder, SceneId) -> Option<Arc
     let Some((sequence, scene, old, free)) = published else {
         return false;
     };
-    announce(sequence, scene, old, free);
+    announce(sequence, scene, Vec::new(), old, free);
     true
 }
 

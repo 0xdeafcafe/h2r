@@ -55,9 +55,6 @@ pub trait Host: Send + Sync {
     /// `bitmap` (`[draw]`, `[draw + 4]`), if one was refused: one lookup,
     /// nothing built.
     fn refused(&self, definition: u32, bitmap: u32) -> Option<&'static str>;
-    /// The frame's taken batches, in the guest's order, at the scene's
-    /// seal: published as the frame's set (none when empty).
-    fn publish(&self, batches: Vec<Batch>);
     /// The frame's particle-model particles (`PRTM`, callback
     /// `0x00224fd0`), in the guest's order, at the scene's seal. The
     /// default is no stage: a gap, logged once, and the particles draw as
@@ -379,16 +376,16 @@ pub fn take(batches: Vec<Batch>) {
     with_frame(|f| f.extend(marked(batches, origin())));
 }
 
-/// The scene's seal (`scene_step::seal`): the frame's batches go to the
-/// host, which publishes them. With no host nothing was taken.
-pub fn frame_end() {
+/// Takes the sprite batches for the scene being sealed. Model instances
+/// still go to their own host.
+pub fn frame_end() -> Vec<Batch> {
     let batches = with_frame(std::mem::take);
     let models = with_models(std::mem::take);
     if let Some(h) = host() {
-        h.publish(batches);
         // Every frame: a frame with none replaces the last one's.
         h.publish_models(models);
     }
+    batches
 }
 
 /// A new scene with the last frame's batches never sealed (a frame with
@@ -453,7 +450,6 @@ mod tests {
         /// What `refused` answers for `(DEF, BITMAP)`.
         kept: Option<&'static str>,
         accepted: Mutex<usize>,
-        published: Mutex<Vec<Vec<Batch>>>,
     }
 
     impl Host for Recorder {
@@ -463,9 +459,6 @@ mod tests {
         }
         fn refused(&self, definition: u32, bitmap: u32) -> Option<&'static str> {
             self.kept.filter(|_| (definition, bitmap) == (DEF, BITMAP))
-        }
-        fn publish(&self, batches: Vec<Batch>) {
-            self.published.lock().unwrap().push(batches);
         }
     }
 
@@ -534,7 +527,6 @@ mod tests {
         fn refused(&self, _: u32, _: u32) -> Option<&'static str> {
             None
         }
-        fn publish(&self, _: Vec<Batch>) {}
         fn tag_name(&self, _: &dyn GuestMemory, definition: u32) -> Option<String> {
             (definition == DEF).then(|| "effects\\cinematics\\03\\slipspace_core".to_owned())
         }
@@ -614,7 +606,6 @@ mod tests {
             fn refused(&self, _: u32, _: u32) -> Option<&'static str> {
                 None
             }
-            fn publish(&self, _: Vec<Batch>) {}
             fn publish_models(&self, p: Vec<ModelParticle>) {
                 self.0.lock().unwrap().push(p.len());
             }
@@ -629,7 +620,7 @@ mod tests {
         assert_eq!(tested("refused"), 0);
         // With a particle in the frame the seal hands it to the model stage.
         with_models(|f| f.push(a_model_particle()));
-        frame_end();
+        assert!(frame_end().is_empty());
         assert_eq!(host.0.lock().unwrap().as_slice(), &[1]);
         assert!(with_models(|f| f.is_empty()));
     }
@@ -651,17 +642,22 @@ mod tests {
     }
 
     #[test]
-    fn a_taken_walk_writes_the_block_and_its_frame_goes_to_the_host_at_the_seal() {
-        let host = Arc::new(Recorder::default());
-        set_host(host.clone());
+    fn a_taken_walk_writes_the_block_and_the_seal_takes_its_frame() {
+        set_host(Arc::new(Recorder::default()));
         let mut m = world(pe::ENTRY, true);
         answer(&mut m, ESP, STATE, 0x1f80, 0x027f);
         // A new system and location take the block's records.
         assert_eq!(m.u32(STATE + 0x48).unwrap(), SYSTEM);
         assert_eq!(m.u32(STATE + 0x4c).unwrap(), LOCATION);
         assert_eq!((tested("taken"), tested("particles")), (1, 0));
-        frame_end();
-        assert_eq!(host.published.lock().unwrap().as_slice(), &[Vec::<Batch>::new()]);
+        with_frame(|f| f.push(Batch {
+            key: native_render::particle_mirror::Key { definition: 1, bitmap: 2, tint: [0; 4], size: 0 },
+            spawns: vec![],
+            first_person: None,
+        }));
+        let batches = frame_end();
+        assert_eq!(batches.len(), 1);
+        assert_eq!(batches[0].key.bitmap, 2);
         frame_begin();
         assert_eq!(tested("unpublished"), 0);
     }

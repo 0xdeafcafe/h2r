@@ -460,35 +460,40 @@ impl render_bridge::native_particle_walk::Host for Systems {
         }
         render_bridge::native_particle_models::publish(instances);
     }
-
-    fn publish(&self, batches: Vec<Batch>) {
-        let generation = render_bridge::native_map_work::generation();
-        let mut parts = self.parts.lock().unwrap_or_else(|e| e.into_inner());
-        let mut unbuilt = 0;
-        let mut systems = Vec::with_capacity(batches.len());
-        for b in batches {
-            // Accepted this map: built. A map change since lets them go.
-            let Ok(part) = parts.get(generation, &b.key, || Err("unbuilt")) else {
-                unbuilt += 1;
-                continue;
-            };
-            systems.push(System {
-                origin: part.origin.clone(),
-                bitmap: Arc::clone(&part.bitmap),
-                definition: nm::owned(&part.definition, &b.key),
-                sprites: part.sprites.clone(),
-                blend: part.blend,
-                births: b.spawns,
-                first_person: b.first_person,
-            });
-        }
-        drop(parts);
-        render_bridge::native_layers::count(15, "particle_walk_unbuilt", unbuilt);
-        particle_set::publish(Some(Set { systems }));
-    }
 }
 
 static SYSTEMS: OnceLock<Arc<Systems>> = OnceLock::new();
+
+/// Resolves the sprite batches from one seal into that frame's particle set.
+pub(crate) fn seal(batches: Vec<Batch>, generation: u64) -> Option<Arc<Set>> {
+    let Some(host) = SYSTEMS.get() else {
+        return particle_set::publish(None);
+    };
+    if batches.is_empty() {
+        return particle_set::publish(None);
+    }
+    let parts = host.parts.lock().unwrap_or_else(|e| e.into_inner());
+    let mut unbuilt = 0;
+    let mut systems = Vec::with_capacity(batches.len());
+    for batch in batches {
+        let Some(part) = parts.cached(generation, &batch.key) else {
+            unbuilt += 1;
+            continue;
+        };
+        systems.push(System {
+            origin: part.origin.clone(),
+            bitmap: Arc::clone(&part.bitmap),
+            definition: nm::owned(&part.definition, &batch.key),
+            sprites: part.sprites.clone(),
+            blend: part.blend,
+            births: batch.spawns,
+            first_person: batch.first_person,
+        });
+    }
+    drop(parts);
+    render_bridge::native_layers::count(15, "particle_walk_unbuilt", unbuilt);
+    particle_set::publish(Some(Set { systems }))
+}
 
 /// Whether the system of `key` builds, for the mirror's host
 /// (`mirror_host`): a particle it takes is one more birth of the frame's
