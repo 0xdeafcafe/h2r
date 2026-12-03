@@ -2089,14 +2089,17 @@ fn cooped() -> FakeGuest {
     g
 }
 
-/// The same lobby with no game loaded: the lobby bytes on, the session
-/// type a pregame one.
+/// The same session as a lobby: the lobby bytes on, the session type a
+/// pregame one, and the main menu loaded, which is a game of its own
+/// (options mode 3) with a game-time record that ticks, as a run showed
+/// (2026-12-03): a tick alone does not rule a lobby out.
 fn coop_lobby_world() -> FakeGuest {
     let mut g = cooped();
-    g.put_u32(points::GAME_TIME.base, 0)
+    g.put_u32(GAME + guest::OPTIONS, guest::MODE_MAIN_MENU)
         .put_u8(crate::lobby::LOBBY_ON, 1)
         .put_u8(crate::lobby::NETWORKING, 1)
         .put_u32(crate::lobby::SESSION_TYPE, 2);
+    assert_eq!(guest::game_tick(&g), Some(100), "the main menu ticks");
     g
 }
 
@@ -2129,8 +2132,11 @@ fn a_co_op_client_or_guest_does_not_take_phantoms() {
 #[test]
 fn the_co_op_lobby_is_seated_before_the_game_starts() {
     let g = coop_lobby_world();
+    // The main menu's tick is there, and the lobby is still a lobby:
+    // `bots.add` in a real one was refused for taking that tick for a
+    // game.
     assert_eq!(coop_lobby(&g), Ok(S));
-    assert_eq!(coop_session(&g), Err(NotNow::Wait), "no game runs");
+    assert_eq!(coop_session(&g), Err(NotNow::Wait), "not a campaign game");
     assert_eq!(owned_session(&g), Some(S));
     // A synchronous session that is nobody's co-op (an ended campaign
     // back at the menus) keeps nobody.
@@ -2138,6 +2144,11 @@ fn the_co_op_lobby_is_seated_before_the_game_starts() {
     menus.put_u8(crate::lobby::LOBBY_ON, 0);
     assert_eq!(coop_lobby(&menus), Err(NotNow::Wait));
     assert_eq!(owned_session(&menus), None);
+    // A campaign game running is what rules the lobby out.
+    let mut running = coop_lobby_world();
+    running.put_u32(GAME + guest::OPTIONS, guest::MODE_CAMPAIGN);
+    assert_eq!(coop_lobby(&running), Err(NotNow::Wait));
+    assert_eq!(coop_session(&running), Ok(S));
 }
 
 mod buttons;

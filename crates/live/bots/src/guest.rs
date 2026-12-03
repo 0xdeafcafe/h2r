@@ -81,6 +81,9 @@ pub const MODE_MULTIPLAYER: u32 = 2;
 /// The campaign mode (co-op's game starts with it; `0x6ec80` builds the
 /// campaign options when the session has no multiplayer variant).
 pub const MODE_CAMPAIGN: u32 = 1;
+/// The main menu's mode: `mainmenu.map` runs as a game of its own, with
+/// a game-time record that ticks, also under a lobby.
+pub const MODE_MAIN_MENU: u32 = 3;
 pub const VARIANT_FLAGS: u32 = 0x134 + 0x48;
 /// The game-time record's ticks per second (`[GAME_TIME] + 2`).
 pub(crate) const GAME_TIME_RATE: u32 = 2;
