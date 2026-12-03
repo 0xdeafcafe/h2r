@@ -817,6 +817,12 @@ pub fn set_walk_camera(camera: Option<RenderCamera>) {
     lock().walk_camera = camera;
 }
 
+/// Whether an eye walk is in progress ([`set_walk_camera`]): its game
+/// view's `c[0..3]` are the eye's own rows.
+pub fn walking_eye() -> bool {
+    lock().walk_camera.is_some()
+}
+
 /// `planned` for a decision a stage makes from a camera the scene
 /// carried (the retail camera the frame sealed with): while an eye walks,
 /// the eye's own camera instead, so a cull or an occlusion map follows

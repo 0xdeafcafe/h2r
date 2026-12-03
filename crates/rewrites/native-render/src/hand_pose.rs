@@ -202,6 +202,14 @@ pub fn current(camera: &Camera, weapon_root: Option<&NodeMatrix>) -> Option<Node
     x
 }
 
+/// Whether the newest first-person extract moved the gun to the hand:
+/// its rows are in the world at the hand, not in the retail camera's
+/// frame, so they draw under the eye's view
+/// (`object_program_gpu::aux_at_eye`).
+pub fn at_hand() -> bool {
+    lock().last.is_some()
+}
+
 /// The inverse of the transform the newest extract applied: what moves a
 /// first-person system's camera so its births ride with the gun.
 pub fn gun_inverse() -> Option<NodeMatrix> {

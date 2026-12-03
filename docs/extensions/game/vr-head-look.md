@@ -734,6 +734,25 @@ moves) does not move it off the hand, and the arms, rigid with it through
 the same `X`, keep their pose relative to it, so a reload's hand still
 reaches the gun.
 
+The moved rows draw under each eye's view. A first-person part toggles the
+auxiliary depth state (record bit 11), whose `c[0..3]` are the guest's
+view-projection: the retail camera's, which hand aim turns with the hand.
+Rows already placed at the hand, drawn under those, would turn by the hand's
+rotation a second time, inverted (aimed 30 degrees down, the gun swings up;
+aimed left, it shifts right).
+
+So the part takes the eye's own `c[0..3]` times the toggle's scale `k`, with
+the toggle's clip range `[k * near, far]` (`object_program_gpu::aux_at_eye`,
+used by `issued` and `light_gpu::model_part`). Scaling all four rows by `k`
+keeps the eye's screen position and shrinks only the W depth, so the gun
+still draws in front of the walls. The eye's rows carry the eye's lens, so
+the window's projection factor does not widen them.
+
+| Rows a toggled part draws with | When |
+|---|---|
+| the eye's `c[0..3]` x `k`, clip `[k * near, far]` | an eye walks (`immersive::walking_eye`) and the newest extract moved the gun (`hand_pose::at_hand`) |
+| the guest's `c[0..3]` x `k` (`aux_depth::read`), widened by the projection factor | otherwise: flat play, or no hand |
+
 The hand is per draw, not per tick. The tick's published hand says hand aim
 holds one; each extract asks the provider the game registers
 (`hand_pose::set_provider`, `hand_aim_glue::draw_hand`) for the newest hand
@@ -756,7 +775,11 @@ motion does not move it off the hand; the stand-in with no root),
 `hand_aim_glue::tests::a_known_controller_holds_the_guns_grip_and_aims_its_barrel`
 (a controller pose in LOCAL through `gun_hand_at` and `gun_transform`, read in
 the headset eye's space: the grip at the controller's metres from the eye, the
-barrel along its aim).
+barrel along its aim),
+`object_program_gpu::tests::the_gun_at_the_hand_moves_on_the_eyes_screen_with_the_hand`
+(hand poses ahead, 30 degrees down and 30 degrees left, the retail camera
+turned with the hand: under the eye's rows the barrel tip goes down, then
+left, on the eye's screen; under the guest's rows it goes up, then right).
 
 ### World scale
 
