@@ -19,6 +19,7 @@ use engine::view_records::{self as vr, Float};
 use guest_layout::entry::{Cx, EntryError, Ret};
 use guest_layout::points;
 use hooks::Builder;
+use engine::frame_ledger::{self as ledger, Step as Ft};
 use hooks::render_rows::{self, At, Records};
 use runtime::{CpuAbi, ExecCtx, GuestFault, TransferAbi};
 
@@ -128,6 +129,7 @@ async fn draw_record(
     cpu: &CpuAbi,
 ) -> Result<(), EntryError> {
     if cx.read(|m| m.u32(addr))? != 0 {
+        let _t = ledger::time(Ft::Alternate);
         return alternate::draw(cx, addr, fpu).await;
     }
     texture_camera(cx, addr, fpu, rows, rt, cpu).await?;
@@ -145,6 +147,7 @@ async fn texture_camera(
     cpu: &CpuAbi,
 ) -> Result<(), EntryError> {
     use game::texture_camera as camera;
+    let t = ledger::time(Ft::TextureCamera);
     let wanted = cx.write(camera::wanted)?;
     let frame = match wanted {
         Some(wanted) => camera::frame(cx, wanted).await?,
@@ -153,13 +156,16 @@ async fn texture_camera(
     if let Some(frame) = frame {
         let record = cx.write(|m| camera::build_record(m, addr, &frame))?;
         camera::set_drawing(true);
+        // The view's own steps are timed as the game's.
+        drop(t);
         let drawn = game_view(cx, record, fpu, rows, rt, cpu, true).await;
         camera::set_drawing(false);
         drawn?;
+        let _t = ledger::time(Ft::TextureCamera);
         cx.write(camera::copy_to_target)?;
-    } else {
-        camera::set_live(false);
+        return Ok(cx.write(camera::end)?);
     }
+    camera::set_live(false);
     Ok(cx.write(camera::end)?)
 }
 
@@ -174,17 +180,31 @@ async fn game_view(
     cpu: &CpuAbi,
     texture: bool,
 ) -> Result<(), EntryError> {
+    let t = ledger::time(Ft::Environment);
     game::environment(cx, addr).await?;
+    drop(t);
     if cx.read(|m| game::drawn(m, addr))? {
         let stack = cx.entry().esp;
+        let t = ledger::time(Ft::OpenView);
         let (key, camera) = cx.write(|m| game::open_view(m, addr, fpu, stack, texture))?;
-        if game::scene_setup(cx, addr, fpu).await? {
+        drop(t);
+        let t = ledger::time(Ft::SceneSetup);
+        let set_up = game::scene_setup(cx, addr, fpu).await?;
+        drop(t);
+        if set_up {
             // 0x2bd0f calls the loading draw before the world passes. Its AL
             // skips those passes; the HUD, fade and controller widgets follow.
             if !cx.write(|m| game::loading_view(m, key, camera))? {
                 let mut visible = None;
                 let mut first_person = 0;
                 for step in MAIN_STEPS {
+                    let _t = ledger::time(match step {
+                        Step::Reset => Ft::Reset,
+                        Step::PoseGather | Step::FirstPersonEffects => Ft::FirstPerson,
+                        Step::Gather => Ft::Gather,
+                        Step::MainEffects => Ft::MainEffects,
+                        Step::Attachments => Ft::Attachments,
+                    });
                     match step {
                         // The main view's list resets (0x40ec0..0x40ed8), which the
                         // first person's effects queue after in the original.
@@ -215,20 +235,29 @@ async fn game_view(
                 // Headless (no GPU world host): the view gathers and its
                 // effects update, but nothing is lit or drawn.
                 if crate::native_world::has_host() {
+                    let t = ledger::time(Ft::Lighting);
                     game::sample_lighting(rt, cpu, &visible.objects, stack);
+                    drop(t);
+                    let t = ledger::time(Ft::DrawView);
                     cx.write(|m| game::draw_view(m, key, camera, fpu, stack, &visible))?;
+                    drop(t);
+                    let _t = ledger::time(Ft::EffectsDraw);
                     // The sorted dispatch's particle entries (0x1e370 ->
                     // 0x173c90): each makes its particle walk (0x175610).
                     effects::draw(cx, key.view, first_person).await?;
                 }
             }
+            let t = ledger::time(Ft::Player);
             alternate::player(cx, addr, fpu, rows).await?;
+            drop(t);
         }
+        let _t = ledger::time(Ft::AfterRecord);
         cx.write(game::pop_context)?;
     }
     if texture {
         return Ok(());
     }
+    let _t = ledger::time(Ft::AfterRecord);
     Ok(cx.write(game::after_record)?)
 }
 
@@ -250,6 +279,7 @@ fn game_views(cpu: &mut CpuAbi, ctx: &mut ExecCtx, at: u32) -> Result<TransferAb
             // The sim's tables are the guest arena as the last tick left
             // it; a frame before the first tick (the menu) or after guest
             // writes outside one reads them fresh, as the tick does.
+            let t = ledger::time(Ft::Import);
             cx.read(|m| sim_bridge::world::import_objects(m, &sim_bridge::world::objects()));
             cx.read(|m| sim_bridge::world::reread_players(m));
             // A pose the guest dirtied since the tick's end comes in with
@@ -257,6 +287,8 @@ fn game_views(cpu: &mut CpuAbi, ctx: &mut ExecCtx, at: u32) -> Result<TransferAb
             // below the entry stack and before anything reads a pose
             // (docs/rewrites/sim-bridge/sim-render-split.md, "2. Node matrices").
             sim_bridge::tick::build_frame_poses(&cx, &sim_bridge::world::objects()).await?;
+            drop(t);
+            let t = ledger::time(Ft::ViewRecords);
             let call = cx.write(|m| {
                 let built = vr::build(m, float, sim_locals())
                     .unwrap_or_else(|why| panic!("one_frame: view records: {}", why.name()));
@@ -266,6 +298,8 @@ fn game_views(cpu: &mut CpuAbi, ctx: &mut ExecCtx, at: u32) -> Result<TransferAb
                     .expect("one_frame: unwritable view records");
                 built.call
             });
+            drop(t);
+            let t = ledger::time(Ft::Begin);
             let suspended = upkeep::suspend_pool(&cx).await?;
             let result = async {
                 upkeep::game_begin(&cx, &call).await?;
@@ -274,29 +308,36 @@ fn game_views(cpu: &mut CpuAbi, ctx: &mut ExecCtx, at: u32) -> Result<TransferAb
                     count: call.eax,
                 };
                 crate::frame_wait::begin_views();
-                render_rows::run(&rt, At::Start, &mut records);
+                drop(t);
+                let timed = |step, at, r: &mut Records| {
+                    let _t = ledger::time(step);
+                    render_rows::run(&rt, at, r);
+                };
+                timed(Ft::RowsStart, At::Start, &mut records);
                 let result = async {
                     for i in 0..records.count {
                         let mut view = Records {
                             base: records.base + i * vr::RECORD_SIZE,
                             count: 1,
                         };
-                        render_rows::run(&rt, At::View, &mut view);
+                        timed(Ft::RowsView, At::View, &mut view);
                         let rows = |at: At, r: &mut Records| render_rows::run(&rt, at, r);
                         let drawn = draw_record(&cx, view.base, fpu, &rows, &rt, &sample_cpu).await;
-                        render_rows::run(&rt, At::ViewEnd, &mut view);
+                        timed(Ft::RowsViewEnd, At::ViewEnd, &mut view);
                         drawn?;
                     }
+                    let _t = ledger::time(Ft::Tail);
                     cx.write(|m| tail::finish(m, &mut frame_cpu))?;
                     cx.write(upkeep::finish)?;
                     Ok::<_, EntryError>(())
                 }
                 .await;
-                render_rows::run(&rt, At::End, &mut records);
+                timed(Ft::RowsEnd, At::End, &mut records);
                 result
             }
             .await;
             if suspended {
+                let _t = ledger::time(Ft::Tail);
                 cx.write(upkeep::resume_pool)?;
             }
             cx.write(|m| m.set_u32(upkeep::VIEW_MODE, 0))?;

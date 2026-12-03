@@ -2224,6 +2224,7 @@ impl State {
             .map(|(i, label)| (label.to_owned(), round(s.count_mean[i])))
             .collect();
         counts.extend(tick_counts(&sim_bridge::tick::ledger()));
+        counts.extend(frame_counts(&engine::frame_ledger::rows()));
         Ok(Counters {
             at: self.at(),
             frames: s.frames,
@@ -2256,6 +2257,13 @@ fn tick_counts(l: &engine::sim_tick::Ledger) -> BTreeMap<String, f64> {
         out.insert("sim_loop_ms".to_owned(), round(l.loop_ns() as f64 / 1e6 / l.loops() as f64));
     }
     out
+}
+
+/// The sim thread's frame outside the tick (docs/extensions/agent/agent-api-sim.md,
+/// "Frame rows"): `sim_frame_ns`, `sim_frame_<step>_ns` and `sim_frame_other_ns`,
+/// mean ns per frame. Nothing before the first closed frame.
+fn frame_counts(r: &engine::frame_ledger::Rows) -> BTreeMap<String, f64> {
+    engine::frame_ledger::counts(r).into_iter().map(|(k, v)| (k, round(v))).collect()
 }
 
 fn round(v: f64) -> f64 {
@@ -2429,6 +2437,24 @@ mod tick_count_tests {
         assert_eq!(c["sim_tick_ns"], 5_000.0);
         assert!(c.contains_key(&format!("sim_tick_phase_{}_ns", SYSTEMS.len())), "one counter per row of the table");
         assert!(!c.contains_key(&format!("sim_tick_phase_{}_ns", SYSTEMS.len() + 1)) && !c.contains_key("sim_loop_ms"));
+    }
+
+    #[test]
+    fn counters_carry_the_frame_rows_and_they_sum() {
+        use engine::frame_ledger::{Ledger, Step};
+        assert!(super::frame_counts(&Ledger::new().rows()).is_empty());
+        let t0 = std::time::Instant::now();
+        let mut l = Ledger::new();
+        l.begin_frame(t0);
+        l.add(Step::Tick, 20_000_000);
+        l.add(Step::DrawView, 5_000_000);
+        l.begin_frame(t0 + std::time::Duration::from_millis(33));
+        let c = super::frame_counts(&l.rows());
+        assert_eq!(c["sim_frame_ns"], 33_000_000.0);
+        assert_eq!(c["sim_frame_draw_view_ns"], 5_000_000.0);
+        assert_eq!(c["sim_frame_other_ns"], 8_000_000.0);
+        let rest: f64 = c.iter().filter(|(k, _)| *k != "sim_frame_ns").map(|(_, v)| v).sum();
+        assert_eq!(rest, c["sim_frame_ns"]);
     }
 }
 

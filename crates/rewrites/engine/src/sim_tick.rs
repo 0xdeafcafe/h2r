@@ -1349,6 +1349,7 @@ pub async fn run_table(
     let tick_ns = ns_between(entered, Instant::now());
     let cpu_ns = cpu_in.zip(timeline::host::thread_cpu_ns()).map_or(0, |(a, b)| b.saturating_sub(a));
     let faults = faults_in.zip(timeline::host::process_faults()).map_or_else(Default::default, |(a, b)| b.minus(a));
+    crate::frame_ledger::add(crate::frame_ledger::Step::Tick, tick_ns);
     let mut l = ledger.lock().unwrap_or_else(|e| e.into_inner());
     l.finish_tick(tick, &phase_ns, tick_ns);
     l.host_usage(cpu_ns, faults);

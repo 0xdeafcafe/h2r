@@ -264,6 +264,10 @@ fn loop_present(me: &RenderFrame, cpu: &mut CpuAbi, ctx: &mut ExecCtx) -> Result
 }
 
 fn run(me: &RenderFrame, frame: Frame, step: Step, cpu: &mut CpuAbi, ctx: &mut ExecCtx) -> Result<TransferAbi, GuestFault> {
+    use engine::frame_ledger::{self as ledger, Step as Ft};
+    if step == Step::Start {
+        ledger::begin_frame();
+    }
     let rt = Arc::clone(ctx.runtime());
     let mut mem = rt.memory();
     let mut step = step;
@@ -278,7 +282,9 @@ fn run(me: &RenderFrame, frame: Frame, step: Step, cpu: &mut CpuAbi, ctx: &mut E
             Action::Present => {
                 // The guest's present returns the counter's high dword,
                 // which the frame leaves in EAX.
+                let t = ledger::time(Ft::Present);
                 cpu.eax = me.present(&mut *mem).map_err(fault)?.eax;
+                drop(t);
                 me.stats.presents.fetch_add(1, Ordering::Relaxed);
                 step = Step::Presented;
             }
@@ -297,7 +303,14 @@ fn run(me: &RenderFrame, frame: Frame, step: Step, cpu: &mut CpuAbi, ctx: &mut E
                 // stack arguments.
                 cpu.esp = frame.esp;
                 let me = me.clone();
+                let called = std::time::Instant::now();
                 return ctx.call_guest_named(cpu, &mut mem, target, "render: the frame step", move |cpu, ctx| {
+                    let ns = u64::try_from(called.elapsed().as_nanos()).unwrap_or(u64::MAX);
+                    match kind {
+                        Called::FrameWait => ledger::add(Ft::FrameWait, ns),
+                        Called::OutsideView => ledger::add(Ft::Alternate, ns),
+                        _ => {}
+                    }
                     run(&me, frame, after_call(kind, cpu.eax as u8, present), cpu, ctx)
                 });
             }

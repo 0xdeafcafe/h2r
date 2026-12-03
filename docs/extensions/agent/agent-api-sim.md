@@ -434,6 +434,31 @@ started), `sim_tick_ns` and `sim_loop_ms`, and the sim report's
 `tick_phases` block (`ticks`, `tick_ms_per_tick`, `loop_ms_per_tick`,
 `phases: [{name, ms_per_tick}]`) over the match.
 
+### Frame rows
+
+`profile.counters` also splits the sim thread's whole frame, the span from
+one `render_frame_and_present` entry to the next
+(`engine::frame_ledger`), into mean ns per frame:
+
+| Row | What it times |
+|---|---|
+| `sim_frame_ns` | the frame, entry to entry |
+| `sim_frame_tick_ns` | the tick body (the tick driver) |
+| `sim_frame_scene_begin_ns`, `_seal_ns` | the scene's begin (`scene_step::begin`) and seal and publish (`scene_step::seal`) |
+| `sim_frame_import_ns`, `_view_records_ns`, `_begin_ns` | the sim-table import and frame poses, the view records, the pool suspend and `game_begin` |
+| `sim_frame_rows_start_ns`, `_rows_view_ns`, `_rows_view_end_ns`, `_rows_end_ns` | the features' render rows at each `At` (head-look's publish row is `rows_view`) |
+| `sim_frame_texture_camera_ns`, `_environment_ns`, `_open_view_ns`, `_scene_setup_ns` | per record: the texture camera's own work, the environment, `game_record`, the scene setup |
+| `sim_frame_reset_ns`, `_first_person_ns`, `_gather_ns`, `_main_effects_ns`, `_attachments_ns` | the main view's world steps |
+| `sim_frame_lighting_ns`, `_draw_view_ns`, `_effects_draw_ns` | the object lighting, the view's draw, the sorted effects |
+| `sim_frame_player_ns`, `_after_record_ns`, `_alternate_ns`, `_tail_ns` | the HUD and player draw, the record's close, menus and loading frames, the frame's tail |
+| `sim_frame_frame_wait_ns`, `_present_ns` | the wait for the vblank (idle, not work) and the present |
+| `sim_frame_other_ns` | what no step claims |
+
+Steps never nest, so the step rows and `sim_frame_other_ns` sum to
+`sim_frame_ns`. The texture camera's view counts in the game's rows. Rows
+appear after the first closed frame. A step costs two clock reads and a
+short lock.
+
 **`sim.events`** reads the simulation's event buffer through `sim-state`
 (`sim_state::events`, [sim-rewrite-objects.md](../../rewrites/sim-objects/sim-rewrite-objects.md)
 section 8). The game answers at a tick boundary, so the events are the

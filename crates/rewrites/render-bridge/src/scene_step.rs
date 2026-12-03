@@ -318,6 +318,7 @@ fn begin_step(step: &mut Step, m: &Ro<'_>) {
 /// `render_views`' entry: a new scene. `present` samples the image the
 /// scene is drawn for; a scene-lifecycle test opens one with `None`.
 pub fn begin(mem: &dyn GuestMemory, present: Option<&Arc<dyn PresentObserver>>) {
+    let _t = engine::frame_ledger::time(engine::frame_ledger::Step::SceneBegin);
     let m = Ro(mem);
     let presentation = present.and_then(|observer| {
         let payload = observer.capture(mem)?;
@@ -957,6 +958,7 @@ fn published_now() -> Option<Instant> {
 
 /// After `render_frame_and_present`: seal and publish the scene.
 pub fn seal() {
+    let _t = engine::frame_ledger::time(engine::frame_ledger::Step::Seal);
     // The guest's `Swap`, for the vblank record (`crate::frame_wait`).
     crate::frame_wait::swapped();
     // The frame's GPU particle systems, published before the frame graph
