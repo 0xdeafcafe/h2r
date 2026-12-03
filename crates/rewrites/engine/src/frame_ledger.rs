@@ -47,6 +47,7 @@ steps! {
     Tick => "tick",
     SceneBegin => "scene_begin",
     Import => "import",
+    FrameCopy => "frame_copy",
     ViewRecords => "view_records",
     Begin => "begin",
     RowsStart => "rows_start",

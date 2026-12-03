@@ -284,9 +284,10 @@ fn game_views(cpu: &mut CpuAbi, ctx: &mut ExecCtx, at: u32) -> Result<TransferAb
             // before anything reads a pose (docs/rewrites/sim-bridge/sim-render-split.md,
             // "2. Node matrices", "The frame reads its own tables").
             let t = ledger::time(Ft::Import);
-            let world = sim_bridge::frame_world::FrameWorld::fill(&cx).await?;
-            let _world = world.install();
+            sim_bridge::frame_world::FrameWorld::import(&cx).await?;
             drop(t);
+            let world = sim_bridge::frame_world::FrameWorld::copy_timed();
+            let _world = world.install();
             let t = ledger::time(Ft::ViewRecords);
             let call = cx.write(|m| {
                 let built = vr::build(m, float, sim_locals())

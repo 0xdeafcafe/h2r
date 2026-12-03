@@ -2225,6 +2225,7 @@ impl State {
             .collect();
         counts.extend(tick_counts(&sim_bridge::tick::ledger()));
         counts.extend(frame_counts(&engine::frame_ledger::rows()));
+        counts.insert("sim_frame_world_live_reads".to_owned(), sim_bridge::frame_world::live_reads() as f64);
         Ok(Counters {
             at: self.at(),
             frames: s.frames,

@@ -56,18 +56,19 @@ impl Drop for Installed {
 }
 
 impl FrameWorld {
-    /// The frame's entry: the arena's objects and players come into the
-    /// sim's tables (a frame before the first tick, or after guest writes
-    /// outside one, reads them fresh, as the tick does), the poses the guest
+    /// The frame's entry, first half: the arena's objects and players come into
+    /// the sim's tables (a frame before the first tick, or after guest writes
+    /// outside one, reads them fresh, as the tick does) and the poses the guest
     /// dirtied since the tick's end are built
-    /// (`docs/rewrites/sim-bridge/sim-render-split.md`, "2. Node matrices"),
-    /// and the tables are copied.
-    pub async fn fill(cx: &Cx) -> Result<Arc<Self>, EntryError> {
+    /// (`docs/rewrites/sim-bridge/sim-render-split.md`, "2. Node matrices").
+    /// The second half is [`Self::copy_of_live`], which the frame ledger times
+    /// as `frame_copy`.
+    pub async fn import(cx: &Cx) -> Result<(), EntryError> {
         let objects = crate::world::objects();
         cx.read(|m| crate::world::import_objects(m, &objects));
         cx.read(|m| crate::world::reread_players(m));
         crate::tick::build_frame_poses(cx, &objects).await?;
-        Ok(Arc::new(Self::copy_of_live()))
+        Ok(())
     }
 
     /// The sim's tables as they stand, copied.
@@ -75,6 +76,13 @@ impl FrameWorld {
         let objects = crate::world::lock_objects(&crate::world::objects()).frame_copy();
         let players = crate::world::with_players(PlayersState::frame_copy);
         Self { objects, players }
+    }
+
+    /// [`Self::copy_of_live`] as the frame's `frame_copy` step
+    /// (`engine::frame_ledger`), so the copy's cost is a row of its own.
+    pub fn copy_timed() -> Arc<Self> {
+        let _t = engine::frame_ledger::time(engine::frame_ledger::Step::FrameCopy);
+        Arc::new(Self::copy_of_live())
     }
 
     /// Makes this the world the thread's frame readers see, until the
@@ -156,6 +164,18 @@ mod tests {
         assert_eq!(copy.encode(), table.encode());
         let players = PlayersState::default();
         assert_eq!(players.frame_copy().section_hash(), players.section_hash());
+    }
+
+    #[test]
+    fn the_copy_is_charged_to_the_frame_copy_row() {
+        use engine::frame_ledger::{Step, begin_frame, rows};
+        begin_frame(0);
+        let _ = FrameWorld::copy_timed();
+        begin_frame(0);
+        assert!(
+            rows().step(Step::FrameCopy) > 0,
+            "the closed frame holds the copy's time"
+        );
     }
 
     #[test]

@@ -502,6 +502,8 @@ one `render_frame_and_present` entry to the next
 | `sim_frame_tick_ns` | the tick body (the tick driver) |
 | `sim_frame_scene_begin_ns`, `_seal_ns` | the scene's begin (`scene_step::begin`) and seal and publish (`scene_step::seal`) |
 | `sim_frame_import_ns`, `_view_records_ns`, `_begin_ns` | the sim-table import and frame poses, the view records, the pool suspend and `game_begin` |
+| `sim_frame_frame_copy_ns` | the copy of the sim's objects and players the frame step reads (`frame_world::FrameWorld::copy_timed`), taken after the import |
+| `sim_frame_world_live_reads` | not a per-frame mean: a running count of frame readers that found no copy installed and read the sim's tables under their locks (`frame_world::live_reads`); steady while frames run is the goal |
 | `sim_frame_rows_start_ns`, `_rows_view_ns`, `_rows_view_end_ns`, `_rows_end_ns` | the features' render rows at each `At` (head-look's publish row is `rows_view`) |
 | `sim_frame_texture_camera_ns`, `_environment_ns`, `_open_view_ns`, `_scene_setup_ns` | per record: the texture camera's own work, the environment, `game_record`, the scene setup |
 | `sim_frame_reset_ns`, `_first_person_ns`, `_gather_ns`, `_main_effects_ns`, `_attachments_ns` | the main view's world steps |
