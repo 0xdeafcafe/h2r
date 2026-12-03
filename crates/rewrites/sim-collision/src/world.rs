@@ -282,7 +282,12 @@ enum Slot {
 #[derive(Default)]
 struct Inner {
     seen: u64,
+    /// Moves with every flush: a BSP, cluster or topology decode made
+    /// under an older one is not kept.
     generation: u64,
+    /// Moves only with a whole flush (a map or snapshot change): a MOPP
+    /// decode made under an older one is not kept.
+    mopp_generation: u64,
     memory: (u64, u64),
     bsps: Slots,
     built: u64,
@@ -303,10 +308,17 @@ struct Inner {
 }
 
 impl Inner {
+    /// Starts a new generation when the map epoch moved, and a new BSP
+    /// generation when the BSP sources' memory revision moved. The MOPP
+    /// programs keep their trees across a BSP one: each carries its own
+    /// revision and is compared with the guest's bytes when it moves.
     fn select(&mut self, epoch: u64, memory: (u64, u64)) {
-        if (self.seen, self.memory) != (epoch, memory) {
+        if self.seen != epoch {
             self.flush();
             self.seen = epoch;
+            self.memory = memory;
+        } else if self.memory != memory {
+            self.flush_bsps();
             self.memory = memory;
         }
     }
@@ -395,13 +407,21 @@ impl Inner {
     }
 
     fn flush(&mut self) {
+        if !self.mopps.is_empty() && self.bsps.is_empty() && self.structure.is_none() && self.topology.is_none() {
+            self.flushes += 1;
+        }
+        self.flush_bsps();
+        self.mopp_generation = self.mopp_generation.wrapping_add(1);
+        self.mopps.clear();
+        self.mopp_bytes = 0;
+    }
+
+    /// Drop what was decoded from the BSP sources: the BSPs, the cluster
+    /// table and the portal graph.
+    fn flush_bsps(&mut self) {
         self.generation = self.generation.wrapping_add(1);
         self.scalar_rings = false;
-        if !self.bsps.is_empty()
-            || self.structure.is_some()
-            || self.topology.is_some()
-            || !self.mopps.is_empty()
-        {
+        if !self.bsps.is_empty() || self.structure.is_some() || self.topology.is_some() {
             self.flushes += 1;
         }
         self.structure = None;
@@ -410,8 +430,6 @@ impl Inner {
         self.bsps.clear();
         self.built = 0;
         self.bytes = 0;
-        self.mopps.clear();
-        self.mopp_bytes = 0;
     }
 }
 
@@ -647,7 +665,7 @@ impl CollisionWorld {
                 }
                 _ => None,
             };
-            (inner.generation, held)
+            (inner.mopp_generation, held)
         };
         let (_, source) = mopp::Source::read(g, code)?;
         let (tree, decoded) = match held {
@@ -664,7 +682,7 @@ impl CollisionWorld {
                 inner.decode_failures += 1;
             }
         }
-        if epoch != self.epoch.get() || generation != inner.generation {
+        if epoch != self.epoch.get() || generation != inner.mopp_generation {
             return Err(Bail::Data);
         }
         let size = tree.footprint() as u64;

@@ -522,6 +522,35 @@ fn the_world_decodes_once_and_checks_moved_sources() {
     assert_eq!((world.stats().decodes, world.stats().mopps), (4, 1));
 }
 
+/// The BSP sources' revision moves whenever a page under the BSP is
+/// written (they share pages with the game's globals), which in play is
+/// every tick. That drops the BSPs; the MOPP trees have their own revision
+/// and stay, or every object shape decodes again (and its stored copy is
+/// opened and hashed again) each tick.
+#[test]
+fn a_moved_bsp_revision_keeps_the_mopp_trees() {
+    struct View<'a>(&'a Image, (u64, u64));
+    impl crate::GuestRead for View<'_> {
+        fn memory_revision(&self) -> (u64, u64) {
+            self.1
+        }
+        fn read(&self, addr: u32, dst: &mut [u8]) -> Result<(), crate::Fault> {
+            crate::GuestRead::read(self.0, addr, dst)
+        }
+    }
+    static EPOCH: Epoch = Epoch::new();
+    let world = CollisionWorld::new(&EPOCH);
+    let img = image_with(&prog(&[0x10, 10, 20, 1, 0x31, 0x32]));
+    let first = world.mopp(&View(&img, (1, 0)), CODE, 0).unwrap();
+    // Any BSP lookup under the moved revision starts a new BSP generation.
+    let _ = world.bsp(&View(&img, (1, 1)), 0, || Ok(synth::CONSTS));
+    let decodes = world.stats().decodes;
+    let again = world.mopp(&View(&img, (1, 1)), CODE, 0).unwrap();
+    assert!(std::sync::Arc::ptr_eq(&first, &again), "the BSP flush dropped the MOPP tree");
+    assert_eq!(world.stats().decodes, decodes);
+    assert_eq!(world.stats().mopps, 1);
+}
+
 #[test]
 fn the_world_refuses_bad_headers_and_counts_guest_only_programs() {
     static EPOCH: Epoch = Epoch::new();

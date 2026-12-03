@@ -1,9 +1,12 @@
 //! A generation for the bytes the BSP decoder reads. One physical page
 //! subscription covers all cached BSPs and the projection constants. It
-//! observes writes through any guest mapping of those bytes.
+//! observes writes through any guest mapping of those bytes, and a written
+//! page starts a new generation only when it changed a watched byte: the
+//! constants sit in `.data` pages the game writes every tick.
 use crate::bsp::abi::Read;
 use crate::bsp::{Bsp, HEADER_BYTES, block};
 use crate::{Bail, layout};
+use runtime::watch::CONTIGUOUS_BASE;
 use runtime::{Guest, WatchId};
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
@@ -17,6 +20,68 @@ struct Subscription {
     epoch: (u64, u64),
     id: WatchId,
     bsps: HashSet<u32>,
+    /// The watched bytes as they were when watched, by physical address.
+    /// The watch is a page's: the header, the constants and the blocks
+    /// share their pages with data the game writes every tick, so a dirty
+    /// page moves the generation only when one of these bytes changed.
+    copies: Vec<(u32, Box<[u8]>)>,
+}
+
+impl Subscription {
+    /// Watch `[start, start + len)` and keep a copy of its bytes.
+    fn watch(&mut self, g: &mut Guest, start: u32, len: u32) -> Result<(), Bail> {
+        // watch_virtual_read validates the whole non-wrapping virtual read
+        // and subscribes each backing physical span.
+        g.watch_virtual_read(self.id, start, len as usize)
+            .map_err(|_| Bail::Fault)?;
+        let ram = g.physical_ram();
+        for (pa, n) in physical_spans(g, start, len).ok_or(Bail::Fault)? {
+            let bytes = ram.get(pa as usize..(pa + n) as usize).ok_or(Bail::Fault)?;
+            self.copies.push((pa, bytes.into()));
+        }
+        Ok(())
+    }
+
+    /// Drain the watch: true when a byte of a copy changed in a page
+    /// written since the last drain.
+    fn changed(&self, g: &mut Guest) -> Result<bool, Bail> {
+        if !g.has_dirty(self.id) {
+            return Ok(false);
+        }        let dirty = g.take_dirty(self.id).map_err(|_| Bail::Fault)?;
+        let ram = g.physical_ram();
+        Ok(self.copies.iter().any(|(pa, bytes)| {
+            let (lo, hi) = (u64::from(*pa), u64::from(*pa) + bytes.len() as u64);
+            dirty.iter().any(|d| {
+                let start = u64::from(d.addr - CONTIGUOUS_BASE);
+                let (from, to) = (lo.max(start), hi.min(start + u64::from(d.len)));
+                from < to
+                    && ram.get(from as usize..to as usize)
+                        != bytes.get((from - lo) as usize..(to - lo) as usize)
+            })
+        }))
+    }
+}
+
+/// The physical spans behind virtual `[addr, addr + len)`, mapping by
+/// mapping; None when a byte is unmapped.
+fn physical_spans(g: &Guest, addr: u32, len: u32) -> Option<Vec<(u32, u32)>> {
+    let maps = g.mappings();
+    let mut i = maps.partition_point(|m| m.virtual_start <= addr).checked_sub(1)?;
+    let (mut at, end) = (u64::from(addr), u64::from(addr) + u64::from(len));
+    let mut out = Vec::new();
+    while at < end {
+        let m = maps.get(i)?;
+        let start = u64::from(m.virtual_start);
+        let stop = start + u64::from(m.len);
+        if at < start || at >= stop {
+            return None;
+        }
+        let n = end.min(stop) - at;
+        out.push(((u64::from(m.physical_start) + at - start) as u32, n as u32));
+        at += n;
+        i += 1;
+    }
+    Some(out)
 }
 
 #[derive(Default)]
@@ -28,11 +93,14 @@ struct Sources {
 impl Sources {
     fn revision(&mut self, g: &mut Guest, addr: u32) -> Result<(u64, u64), Bail> {
         let epoch = g.write_watch_epoch();
-        let reset = self.active.as_ref().is_none_or(|s| {
-            s.epoch != epoch
-                || g.has_dirty(s.id)
-                || (s.bsps.len() >= MAX_WATCHED_BSPS && !s.bsps.contains(&addr))
-        });
+        let reset = match &self.active {
+            None => true,
+            Some(s) => {
+                s.epoch != epoch
+                    || s.changed(g)?
+                    || (s.bsps.len() >= MAX_WATCHED_BSPS && !s.bsps.contains(&addr))
+            }
+        };
         if reset {
             // Watch IDs belong to this Guest. A previous Guest may still
             // exist; switching back retires its old subscription by owner.
@@ -46,6 +114,7 @@ impl Sources {
                 epoch,
                 id: g.subscribe_writes(OWNER),
                 bsps: HashSet::new(),
+                copies: Vec::new(),
             });
         }
         let s = self.active.as_mut().expect("source subscription installed");
@@ -65,10 +134,7 @@ impl Sources {
             ];
             for (start, len) in fixed.into_iter().chain(blocks) {
                 if len != 0 {
-                    // watch_virtual_read validates the whole non-wrapping
-                    // virtual read and subscribes each backing physical span.
-                    g.watch_virtual_read(s.id, start, len as usize)
-                        .map_err(|_| Bail::Fault)?;
+                    s.watch(g, start, len)?;
                 }
             }
             s.bsps.insert(addr);
@@ -217,6 +283,33 @@ mod tests {
         assert_eq!(sources.revision(&mut g, BSP), Err(Bail::Fault));
         g.set_u32(BSP, 0).unwrap();
         assert_ne!(sources.revision(&mut g, BSP).unwrap(), third);
+    }
+
+    /// The game writes the globals beside the decode constants every tick:
+    /// a write to a watched page that leaves the watched bytes alone keeps
+    /// the generation (and so the decoded BSPs), through any alias.
+    #[test]
+    fn a_write_beside_the_watched_bytes_keeps_the_generation() {
+        const BSP: u32 = 0x10_000;
+        const ALIAS: u32 = 0x20_000;
+        let mut g = Guest::new();
+        g.map(BSP, HEADER_BYTES, 0, Permissions::RW).unwrap();
+        // The constants' page, and a second view of all of it.
+        g.map(layout::PROJECTION, 36, 0x1000, Permissions::RW).unwrap();
+        g.map(layout::ZERO, 4, 0x1100, Permissions::RW).unwrap();
+        g.map(ALIAS, 0x1000, 0x1000, Permissions::RW).unwrap();
+        let mut sources = Sources::default();
+        let first = sources.revision(&mut g, BSP).unwrap();
+        g.set_u32(ALIAS + 0x80, 7).unwrap();
+        g.set_u32(layout::ZERO, 0).unwrap();
+        assert_eq!(first, sources.revision(&mut g, BSP).unwrap(), "unchanged bytes");
+        g.set_u32(ALIAS + 0x104, 7).unwrap();
+        assert_eq!(first, sources.revision(&mut g, BSP).unwrap(), "past ZERO");
+        g.set_u8(ALIAS + 0x23, 1).unwrap();
+        let second = sources.revision(&mut g, BSP).unwrap();
+        assert_ne!(first, second, "PROJECTION's last byte through the alias");
+        g.set_u8(ALIAS + 0x101, 1).unwrap();
+        assert_ne!(second, sources.revision(&mut g, BSP).unwrap(), "ZERO through the alias");
     }
 
     #[test]

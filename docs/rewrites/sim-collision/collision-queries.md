@@ -541,9 +541,16 @@ hook reads for the panic.
 `CollisionWorld` decodes each BSP on first use and keys it by address. It
 compares the 16 header words on every lookup. The runtime adapter watches
 the physical pages backing those words, the eight blocks, ZERO and the
-projection rows. Writes through a virtual alias, a changed layout or a
-replacement RAM image discard the previous generation. Expanding the
-source index beyond 1,024 distinct BSPs starts a fresh subscription. The cache also drops when
+projection rows, and keeps a copy of those bytes
+(`sim-collision/src/sources.rs`). The watch is a page's, and ZERO and the
+projection rows share `.data` pages the game writes every tick, so a
+written page discards the previous generation only when it changed one
+of the watched bytes; writes through a virtual alias count, and a changed
+layout or a replacement RAM image always discards it. A new BSP
+generation drops the BSPs, the cluster table and the portal graph, not
+the MOPP trees, which carry their own revision (below).
+
+Expanding the source index beyond 1,024 distinct BSPs starts a fresh subscription. The cache also drops when
 `EPOCH` advances (map load, structure switch, snapshot load). The index
 remembers invalid headers and BSPs too large for an empty world. A change
 in the header permits a fresh decode. The fixed-capacity charges are 96
