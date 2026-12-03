@@ -509,7 +509,9 @@ fn register_spawns(b: &mut hooks::Builder, shared: &Arc<Shared>) {
 /// player's team body becomes its model byte; after it, the player's own
 /// is put back. Both continue the chain. `sim_glue`'s `before` runs first
 /// (its own class), and `coop_players`' (campaign co-op, which runs no
-/// script) sits outside this one.
+/// script) sits outside this one. The co-op roster's window
+/// (`crate::coop_roster`) sits inside this one, its `after` before this
+/// one's: each puts back what it found, the inner first.
 fn register_bodies(b: &mut hooks::Builder, shared: &Arc<Shared>) {
     use hooks::Flow;
     let s = Arc::clone(shared);
@@ -552,7 +554,9 @@ fn register_bodies(b: &mut hooks::Builder, shared: &Arc<Shared>) {
             }
             Ok(())
         },
-    );
+    )
+    // Outside the co-op roster's window, which closes first.
+    .after_feature(crate::coop_roster::FEATURE);
 }
 
 /// Adds the feature. Says why when it is left out. `film`: this run plays

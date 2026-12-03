@@ -453,7 +453,10 @@ impl hooks::Feature for CoopRoster {
             )
             // Inside `coop_players`' spawn, which re-enters the spawn it
             // answers: both passes see the window, the second as open.
-            .after_feature(crate::coop_players::FEATURE);
+            // Inside the rules' `set_body` window too (each puts back
+            // what it found, this one first).
+            .after_feature(crate::coop_players::FEATURE)
+            .after_feature(crate::rules::feature::FEATURE);
         let open = Arc::clone(&swaps);
         b.raw().after(
             &points::PLAYER_SPAWN,
