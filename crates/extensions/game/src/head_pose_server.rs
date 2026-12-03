@@ -952,14 +952,13 @@ fn send_feedback_eyes(stream: &mut TcpStream, ticket: u64, opened_in: u64) -> &'
         }
         let ack = *EYES_ACK.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(ack) = ack.filter(|ack| ack.ticket == ticket) {
-            window.ack(ack.seq, now);
+            window.ack(ack.seq);
         }
         if window.stalled(now) {
             return "the headset stopped acknowledging eye units";
         }
-        if let Some(mbps) = window.rate_change(now) {
-            // A full, late window takes precedence over a pending rate increase.
-            restart_at = Some(restart_at.map_or(mbps, |pending: u32| pending.min(mbps)));
+        if let Some(mbps) = window.rate_after_lag(now) {
+            restart_at = Some(mbps);
         }
         if let Some(mbps) = restart_at {
             if window.idle() {
