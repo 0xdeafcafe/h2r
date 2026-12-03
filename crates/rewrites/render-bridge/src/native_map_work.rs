@@ -4,6 +4,7 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 
+use guest_layout::memory::GuestMemory;
 use guest_layout::points;
 
 use hooks::{BuildError, Builder, Feature, Manifest, SnapshotPolicy};
@@ -141,6 +142,7 @@ pub(crate) static BSP_LOAD_PENDING: AtomicBool = AtomicBool::new(true);
 pub fn reset() {
     MAP.reset();
     BSP_GENERATION.fetch_add(1, Ordering::Release);
+    bsp_load_started(None);
     crate::scene_step::map_changed();
     retire_bsp();
     crate::native_lights::retire_map();
@@ -173,11 +175,41 @@ fn activation_ends() {
     crate::load_progress::activation_ends();
 }
 
-/// A BSP switch or a revert returned: the active BSP's sets reload
-/// ([`reload_bsp`]), except inside an activation, whose start loads them.
-/// Whether they reload now.
-fn bsp_changed() -> bool {
+/// `[0x4e033c]`: the active BSP's index in the map.
+const BSP_INDEX: u32 = 0x004e_033c;
+
+/// The BSP a load was started for: the map load (its generation), the BSP
+/// tag data's address and its index. A revert into the same BSP matches it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct BspId {
+    pub map: u64,
+    pub address: u32,
+    pub index: u16,
+}
+
+static LOADING_BSP: Mutex<Option<BspId>> = Mutex::new(None);
+
+/// The active BSP as the guest holds it now.
+pub(crate) fn active_bsp(mem: &dyn GuestMemory) -> Option<BspId> {
+    let address = mem.u32(crate::native_world::ACTIVE_BSP).ok().filter(|a| *a != 0)?;
+    let index = mem.u16(BSP_INDEX).ok()?;
+    Some(BspId { map: generation(), address, index })
+}
+
+/// A BSP load started for `id` (`native_world::load_active_bsp`).
+pub(crate) fn bsp_load_started(id: Option<BspId>) {
+    *LOADING_BSP.lock().unwrap_or_else(|e| e.into_inner()) = id;
+}
+
+/// A BSP switch or a revert returned with `now` the active BSP. Whether
+/// the active BSP's sets reload ([`reload_bsp`]): not inside an activation,
+/// whose start loads them, and not when `now` is the BSP already loaded
+/// (a checkpoint revert into the same BSP keeps its world and pipelines).
+fn bsp_changed(now: Option<BspId>) -> bool {
     if activating() {
+        return false;
+    }
+    if now.is_some() && !bsp_load_pending() && *LOADING_BSP.lock().unwrap_or_else(|e| e.into_inner()) == now {
         return false;
     }
     reload_bsp();
@@ -203,6 +235,7 @@ pub fn bsp_load_pending() -> bool {
 /// (docs/apps/studio/realtime-edits.md, "The native refresh").
 pub fn reload_bsp() {
     BSP_GENERATION.fetch_add(1, Ordering::Release);
+    bsp_load_started(None);
     retire_bsp();
     request_bsp_load();
 }
@@ -267,7 +300,8 @@ impl Feature for NativeMapWork {
             for point in [&points::BSP_SWITCH, &points::GAME_STATE_REVERT] {
                 b.raw()
                     .observe_after(point, "native_bsp_reload", |o| {
-                        if bsp_changed() {
+                        let now = active_bsp(&*o.runtime.memory());
+                        if bsp_changed(now) {
                             crate::map_load::finish(o.runtime);
                         }
                     })
@@ -282,16 +316,56 @@ impl Feature for NativeMapWork {
 mod tests {
     use super::*;
 
+    /// The tests share the statics: one at a time.
+    static SERIAL: Mutex<()> = Mutex::new(());
+
+    const A: BspId = BspId { map: 1, address: 0x800e_6010, index: 0 };
+
+    #[test]
+    fn a_revert_to_the_loaded_bsp_does_not_reload() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        activation_ends();
+        bsp_load_started(Some(A));
+        BSP_LOAD_PENDING.store(false, Ordering::Release);
+        let before = bsp_generation();
+        assert!(!bsp_changed(Some(A)), "the same BSP keeps its world");
+        assert!(!bsp_changed(Some(A)), "and again on the next revert");
+        assert_eq!(bsp_generation(), before);
+        assert!(!bsp_load_pending());
+    }
+
+    #[test]
+    fn a_bsp_change_reloads_exactly_once() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        activation_ends();
+        bsp_load_started(Some(A));
+        BSP_LOAD_PENDING.store(false, Ordering::Release);
+        let before = bsp_generation();
+        let b = BspId { index: 1, ..A };
+        assert!(bsp_changed(Some(b)), "another BSP reloads");
+        assert_eq!(bsp_generation(), before + 1);
+        // The BSP switch and the revert both observe it: the load the first
+        // asked for has not started, the second finds it pending.
+        assert!(bsp_load_pending());
+        // The load starts for the new BSP; a second observer finds it loaded.
+        bsp_load_started(Some(b));
+        BSP_LOAD_PENDING.store(false, Ordering::Release);
+        assert!(!bsp_changed(Some(b)));
+        assert_eq!(bsp_generation(), before + 1, "one reload");
+    }
+
     #[test]
     fn an_activations_bsp_switch_leaves_the_load_to_the_start() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        bsp_load_started(None);
         activation_begins();
         let before = bsp_generation();
         BSP_LOAD_PENDING.store(false, Ordering::Release);
-        assert!(!bsp_changed(), "inside the activation the start loads the sets");
+        assert!(!bsp_changed(None), "inside the activation the start loads the sets");
         assert_eq!(bsp_generation(), before);
         assert!(!bsp_load_pending());
         activation_ends();
-        assert!(bsp_changed(), "a switch in a running game reloads");
+        assert!(bsp_changed(None), "a switch in a running game reloads");
         assert!(bsp_generation() > before);
         assert!(bsp_load_pending());
     }

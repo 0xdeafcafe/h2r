@@ -19,6 +19,8 @@ input = { path = "../../platform/input", default-features = false }
 audio = { path = "../../platform/audio" }
 xapi = { path = "../../platform/xapi" }
 timeline = { path = "../../runtime/timeline" }
+# The guest thread raises its QoS (src/worker.rs).
+background = { path = "../../runtime/background" }
 debug-menu = { path = "../../extensions/debug-menu" }
 # host.pause's hub: the window pause and host.step's gate (src/lifecycle.rs).
 agent-proto = { path = "../../extensions/agent-proto" }

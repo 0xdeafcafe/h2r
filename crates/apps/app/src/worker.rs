@@ -43,6 +43,8 @@ impl GuestWorker {
             // Generated code nests deeply; give it room.
             .stack_size(64 << 20)
             .spawn(move || {
+                // The simulation runs here: keep it on a performance core.
+                background::raise_current();
                 let exit = match std::panic::catch_unwind(AssertUnwindSafe(|| guest(host))) {
                     Ok(Ok(())) => GuestExit::Returned,
                     Ok(Err(e)) => GuestExit::Failed(format!("{e:#}")),

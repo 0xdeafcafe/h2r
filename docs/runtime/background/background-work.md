@@ -1,7 +1,7 @@
 # Background work
 
 Status: Built.
-Code: `crates/runtime/background/src/lib.rs` (`background::spawn`, `Job`, `serve`, `every`, `Flow`, `recv`, `run_queued`, `spawn_scoped`, `lower_current`, `workers`), `crates/runtime/web-runtime/src/machine.rs` (`WebMachine::step`). Tests: the crate's own (`cargo test -p background`).
+Code: `crates/runtime/background/src/lib.rs` (`background::spawn`, `Job`, `serve`, `every`, `Flow`, `recv`, `run_queued`, `spawn_scoped`, `lower_current`, `raise_current`, `workers`), `crates/runtime/web-runtime/src/machine.rs` (`WebMachine::step`). Tests: the crate's own (`cargo test -p background`).
 Switch: `H2_BACKGROUND_THREADS` (unset: a quarter of the cores), listed in [switches.md](../switches.md).
 
 Work in the game process that nothing on the frame waits for runs on
@@ -71,6 +71,11 @@ starts lowers itself.
   indexing uses), nice `background::NICE` (10) through `setpriority` on
   Linux, where a nice value is the thread's own. Elsewhere it does
   nothing. A failure is ignored and the thread runs at the default.
+- `raise_current` raises the calling thread to `QOS_CLASS_USER_INTERACTIVE`
+  on Apple systems (nothing elsewhere), so a loaded machine keeps the
+  thread on a performance core. The guest (simulation) thread
+  (`app::worker::GuestWorker::spawn`) and the render thread
+  (`native_render::frame_owner::FrameOwner::spawn`) call it first thing.
 - A QoS class set on one thread does not reliably carry to the threads it
   spawns, so each worker lowers itself. The nav build uses
   `bots::nav::ordered_build_chunks` for collision and tactical probes.
@@ -136,7 +141,8 @@ eight, for its parallel build phases.
 ## Evidence
 
 - **Test**: a spawned thread runs at utility QoS,
-  `a_spawned_thread_runs_at_utility_qos` (Apple systems).
+  `a_spawned_thread_runs_at_utility_qos`, and a raised one at user
+  interactive, `a_raised_thread_runs_at_user_interactive_qos` (Apple systems).
 - **Test**: the browser's queue, services and `recv`, run natively:
   `the_page_queue_runs_jobs_between_frames_or_at_a_join`,
   `a_page_service_takes_each_frames_messages_and_ends`,

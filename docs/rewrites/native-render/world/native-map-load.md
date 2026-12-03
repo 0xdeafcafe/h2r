@@ -23,8 +23,13 @@ first game tick, first game view
 ```
 
 `native_map_work`'s `native_map_reset` listener runs `finish` after the
-reset. A BSP switch or a revert (`BSP_SWITCH`, `GAME_STATE_REVERT`)
-reloads the BSP and runs it again. Each poll takes the guest's memory for
+reset. A BSP switch or a revert (`BSP_SWITCH`, `GAME_STATE_REVERT`) to
+another BSP reloads it (`native_map_work::reload_bsp`, once) and runs
+`finish` again. The BSP is identified by the map load's generation, the
+tag data's address (`0x4e0348`) and the index (`0x4e033c`), recorded when
+its load starts (`native_map_work::bsp_load_started`); a revert into the
+BSP already loaded matches it and keeps its world and pipelines, with no
+reload and no wait. Each poll takes the guest's memory for
 that poll only, so other threads read it in between.
 
 | Set (`map_load::Set`) | Resident when | Idle when |

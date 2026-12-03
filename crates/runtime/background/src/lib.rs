@@ -644,6 +644,15 @@ pub fn lower_current() {
     imp::lower();
 }
 
+/// Raises the calling thread to the top of the game's own: the guest
+/// (simulation) thread and the render thread call it first thing.
+/// `QOS_CLASS_USER_INTERACTIVE` on Apple systems, so a loaded machine keeps
+/// them on a performance core instead of descheduling a tick for 70-200 ms;
+/// elsewhere it does nothing. Failure is ignored.
+pub fn raise_current() {
+    imp::raise();
+}
+
 #[cfg(target_vendor = "apple")]
 mod imp {
     unsafe extern "C" {
@@ -652,16 +661,28 @@ mod imp {
     /// `QOS_CLASS_UTILITY` from `sys/qos.h`.
     const QOS_CLASS_UTILITY: u32 = 0x11;
 
+    /// `QOS_CLASS_USER_INTERACTIVE` from `sys/qos.h`.
+    const QOS_CLASS_USER_INTERACTIVE: u32 = 0x21;
+
     pub fn lower() {
         // SAFETY: sets the calling thread's own QoS class; no pointers.
         unsafe {
             pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
         }
     }
+
+    pub fn raise() {
+        // SAFETY: sets the calling thread's own QoS class; no pointers.
+        unsafe {
+            pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+        }
+    }
 }
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
 mod imp {
+    pub fn raise() {}
+
     pub fn lower() {
         // SAFETY: plain priority change; on Linux `who = 0` is the calling
         // thread, not the whole process.
@@ -674,6 +695,7 @@ mod imp {
 #[cfg(not(any(target_vendor = "apple", target_os = "linux", target_os = "android")))]
 mod imp {
     pub fn lower() {}
+    pub fn raise() {}
 }
 
 #[cfg(test)]
@@ -733,6 +755,22 @@ mod tests {
         .unwrap();
         let got: Vec<u32> = rx.iter().collect();
         assert_eq!(got, vec![1, 2, 3], "and its sender went with it");
+    }
+
+    #[cfg(target_vendor = "apple")]
+    #[test]
+    fn a_raised_thread_runs_at_user_interactive_qos() {
+        unsafe extern "C" {
+            fn qos_class_self() -> u32;
+        }
+        let class = std::thread::spawn(|| {
+            raise_current();
+            // SAFETY: reads the calling thread's own class.
+            unsafe { qos_class_self() }
+        })
+        .join()
+        .unwrap();
+        assert_eq!(class, 0x21);
     }
 
     #[cfg(target_vendor = "apple")]

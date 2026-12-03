@@ -100,7 +100,10 @@ impl FrameOwner {
     pub fn spawn(self) -> std::thread::JoinHandle<()> {
         std::thread::Builder::new()
             .name("render".into())
-            .spawn(move || self.run())
+            .spawn(move || {
+                background::raise_current();
+                self.run()
+            })
             .unwrap_or_else(|e| panic!("frame owner: render thread: {e}"))
     }
 

@@ -166,7 +166,9 @@ pub fn load_active_bsp(mem: &dyn GuestMemory) {
     }
     let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let _dispatch = timeline::setup::dispatch();
+    native_map_work::bsp_load_started(native_map_work::active_bsp(mem));
     if !host.is_some_and(|host| host.load_bsp(mem, bsp)) {
+        native_map_work::bsp_load_started(None);
         native_map_work::request_bsp_load();
     }
 }
