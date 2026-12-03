@@ -329,7 +329,11 @@ mod tests {
     }
     /// The count [`Continuations::atomic_live`] answers from, against the slots.
     fn counted_as_scanned(pool: &Continuations) {
-        let scanned = pool.slots.iter().filter(|s| s.atomic && s.continuation.is_some()).count();
+        let scanned = pool
+            .slots
+            .iter()
+            .filter(|s| s.atomic && s.continuation.is_some())
+            .count();
         assert_eq!(pool.atomic_live, scanned);
     }
     #[test]
@@ -383,7 +387,11 @@ mod tests {
         assert_eq!(live, 200_000);
         // A walk is some 1024 loads a question, over a second for these in a
         // debug build; the count is one.
-        assert!(start.elapsed() < std::time::Duration::from_millis(100), "{:?}", start.elapsed());
+        assert!(
+            start.elapsed() < std::time::Duration::from_millis(100),
+            "{:?}",
+            start.elapsed()
+        );
     }
     #[test]
     fn live_continuations_are_listed_with_their_origin() {
