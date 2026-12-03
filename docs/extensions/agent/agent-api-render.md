@@ -710,13 +710,18 @@ record. The per-frame counters are `lights_lit`, `lights_shadowed`,
 `tiles_refused`, `cones_shadowed`, `cones_flagged_off`, `flashlight_shadowed`,
 `shadows_over_cap`, `cones_refused`, `cones_drawn` and `cones_kept`. They
 count the Vibey renderer's selections and atlas work.
-The graph draws the guest's shadow maps as tiles
-([vibey-lighting.md](../../rewrites/native-render/lighting/vibey-lighting.md), "Shadows from local
-lights"): `vibey.tiles` counts the caster draws into them, `vibey.marks` the
-receivers compared with the Sharp edge, `lights_shadowed` the tiles (one
-per shadowed light of the guest's) and `tiles_refused` the shadow maps
-left at the guest's size. The display on the guest's live attachments
-draws no tiles. `lights_lit` and `lights_over_cap` are the renderer's
+
+The guest's shadow maps are drawn as tiles inside the light stages, which
+have no pass row of their own: `vibey.tiles`, `vibey.marks`,
+`lights_shadowed` and `tiles_refused` read 0. The object-shadow stage's
+sun tiles ([vibey-lighting-sun.md](../../rewrites/native-render/lighting/vibey-lighting-sun.md),
+"Counters") fill `vibey.sun_tiles` (caster draws into tiles), `vibey.sun`
+(receiver draws), `sun_tiles`, `sun_tiles_redrawn` and `atlas_halved` (the
+plan's) and `sun_tiles_offscreen`. A VR draw's report is the second eye's
+walk: the tiles are drawn on the first eye's, so its `vibey.sun_tiles`
+draws are 0 (vibey-lighting.md, "VR: two eyes").
+
+`lights_lit` and `lights_over_cap` are the renderer's
 own choice of lights from the scene's candidates (vibey-lighting.md,
 "Lights: which, and how many"): the lights it chose, and the candidates
 its cap of 16 left out. `lights_beyond_guest` counts the chosen game
@@ -730,8 +735,9 @@ out, and the lit lights whose frustum makes no projection. They and the
 next two are zero unless Shadows is Ultra. `cones_drawn` counts the chosen
 cones whose shadow sequence the frame carries (their draws join
 `vibey.lights`) and `cones_kept` the cones left unshadowed because the
-sequence could not be built. `sun_tiles_offscreen` counts offscreen casters for which the graph
-submits a receiver draw, summed across views. A cached tile can have
+sequence could not be built. `sun_tiles_offscreen` counts the tiled casters with receivers whose
+sphere is outside every frustum that draws the view (both eyes in VR),
+summed across views. A cached tile can have
 receiver draws with no redraw. The
 guest's light selections are in `render.scene.views`.
 Retail graph draws omit `vibey`.

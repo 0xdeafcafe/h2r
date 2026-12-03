@@ -33,7 +33,7 @@
 
 use std::collections::HashSet;
 
-use frame_scene::{FrameScene, Light, ViewKey, ViewKind};
+use frame_scene::{FrameScene, Light, RenderCamera, ViewKey, ViewKind};
 
 /// Lights lit in a frame, shared by the views of split screen.
 pub const LIT_CAP: usize = 16;
@@ -58,12 +58,39 @@ pub fn candidate(light: &Light) -> bool {
 /// either is missing or the product is negative or not finite. `None`
 /// for a light that is not a [`candidate`].
 pub fn score(light: &Light) -> Option<f32> {
+    score_seen(light, None)
+}
+
+/// [`score`] for a view whose headset `eyes` draw it (`View::eyes`): the
+/// priority is the light's sphere projected through the eye that sees it
+/// largest ([`eye_priority`]), not retail's, whose camera hand aim turns
+/// away from the head. Every light of the view is scored alike, so the
+/// order among them is the eyes'.
+pub fn score_seen(light: &Light, eyes: Option<&[RenderCamera; 2]>) -> Option<f32> {
     if !candidate(light) {
         return None;
     }
     let c = light.candidate.as_ref()?;
-    let s = c.priority.unwrap_or(0.0) * c.intensity;
+    let priority = match eyes {
+        Some(eyes) => eye_priority(eyes, c.bounds),
+        None => c.priority.unwrap_or(0.0),
+    };
+    let s = priority * c.intensity;
     Some(if s.is_finite() && s > 0.0 { s } else { 0.0 })
+}
+
+/// Retail's projected-size priority (`radius / |depth|`, the depth no
+/// nearer than the near plane) taken through each eye, its lens's
+/// vertical scale applied, the larger of the two.
+pub fn eye_priority(eyes: &[RenderCamera; 2], (centre, radius): ([f32; 3], f32)) -> f32 {
+    eyes.iter()
+        .map(|e| {
+            let ys = e.projection_xy.map_or_else(|| 1.0 / (0.5 * e.fov).tan(), |p| p[1]);
+            let depth = e.depth_of(centre).abs().max(e.near.max(1e-3));
+            ys * radius / depth
+        })
+        .filter(|p| p.is_finite())
+        .fold(0.0, f32::max)
 }
 
 /// Whether `light` is its view's own: placed ahead of every score.
@@ -173,13 +200,15 @@ pub fn share_of(keys: &[ViewKey], key: ViewKey) -> usize {
 }
 
 /// One view's choice from its lights, `lights` the view's own slice of
-/// `FrameScene::lights` starting at index `first`, with `cap` its share.
+/// `FrameScene::lights` starting at index `first`, with `cap` its share,
+/// scored through the view's headset `eyes` when it has them
+/// ([`score_seen`]).
 /// [`ViewChoice::view`] is left zero for the caller.
-pub fn choose_view(lights: &[Light], first: u32, cap: usize) -> ViewChoice {
+pub fn choose_view(lights: &[Light], first: u32, cap: usize, eyes: Option<&[RenderCamera; 2]>) -> ViewChoice {
     let mut ranked: Vec<Rank> = Vec::new();
     let mut handles = HashSet::new();
     for (k, light) in lights.iter().enumerate() {
-        let Some(s) = score(light) else { continue };
+        let Some(s) = score_seen(light, eyes) else { continue };
         if !handles.insert((light.handle, light.host)) {
             continue;
         }
@@ -235,7 +264,7 @@ pub fn choose(scene: &FrameScene) -> LightChoice {
             .lights
             .get(view.lights.start as usize..view.lights.end as usize)
             .unwrap_or(&[]);
-        let mut choice = choose_view(lights, view.lights.start, cap);
+        let mut choice = choose_view(lights, view.lights.start, cap, view.eyes.as_ref());
         choice.view = index as u32;
         out.first_of_key.push(seen_keys.insert(view.key));
         out.views.push(choice);
@@ -511,9 +540,47 @@ mod tests {
             &s.lights[v.lights.start as usize..v.lights.end as usize],
             v.lights.start,
             8,
+            None,
         );
         assert_eq!(alone.lit, got.views[1].lit);
         assert_eq!(alone.beyond_guest, got.views[1].beyond_guest);
+    }
+
+    /// A headset view scores its lights through the eyes: hand aim turns
+    /// the retail camera away from the head, and retail's priority, taken
+    /// along that camera, would rank the light the gun points at over the
+    /// one in front of the eyes.
+    #[test]
+    fn a_headset_view_ranks_its_lights_by_the_eyes_not_the_hand_aimed_camera() {
+        // The eyes look along +x; the hand-aimed retail camera along +y.
+        let eye = |dy: f32| RenderCamera { position: [0.0, dy, 0.0], ..camera() };
+        let eyes = [eye(0.03), eye(-0.03)];
+        let retail = RenderCamera { forward: [0.0, 1.0, 0.0], ..camera() };
+        let placed = |index, at: [f32; 3], retail_priority| {
+            let mut l = light(index, 0xe100, retail_priority, 1.0);
+            l.candidate.as_mut().unwrap().bounds = (at, 2.0);
+            l
+        };
+        // Ahead of the eyes, ten units; retail saw it small.
+        let ahead = placed(1, [10.0, 0.0, 0.0], 0.1);
+        // Twenty units behind the head, along the gun; retail saw it large.
+        let behind = placed(2, [-20.0, 5.0, 0.0], 5.0);
+        let build = |eyes: Option<[RenderCamera; 2]>| {
+            let mut b = SceneBuilder::default();
+            b.begin(SceneId::default());
+            b.open_view(view(0), retail).unwrap();
+            if let Some(eyes) = eyes {
+                b.set_view_eyes(eyes).unwrap();
+            }
+            b.add_light_candidates(vec![behind.clone(), ahead.clone()]).unwrap();
+            (*b.seal(Stamp::default()).unwrap()).clone()
+        };
+        let flat = build(None);
+        assert_eq!(handles(&flat, &choose(&flat).views[0].lit), [behind.handle, ahead.handle], "flat: retail's priority");
+        let headset = build(Some(eyes));
+        assert_eq!(handles(&headset, &choose(&headset).views[0].lit), [ahead.handle, behind.handle], "headset: the eyes'");
+        let one = choose_view(&headset.lights, 0, 1, headset.views[0].eyes.as_ref());
+        assert_eq!(handles(&headset, &one.lit), [ahead.handle], "a cap of one lights the light in front of the eyes");
     }
 
     /// A view's share is its place among the scene's keys; a key not seen

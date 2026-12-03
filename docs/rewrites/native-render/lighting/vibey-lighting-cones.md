@@ -55,10 +55,14 @@ A cone the sequence cannot draw (no constants or projection, a part loading, a p
 
 Tests: `a_no_shadow_cone_casts_and_a_sphere_does_not`, `four_slots_by_score`, `the_flashlight_holds_a_slot`, `the_guests_shadowed_lights_keep_their_tiles`, `split_screen_shares_the_slots`, `the_projection_spans_the_cone`, `the_owner_does_not_cast_in_its_own_light` and `a_views_shadows_from_its_slice_match_the_frames` (`cone_shadows.rs`); `a_no_shadow_cone_beyond_the_guest_casts_and_a_sphere_never_does` and `the_scene_keeps_its_lights_unshadowed` (`render-bridge/src/native_lights/chosen.rs`); `a_no_shadow_cone_shadows_the_ground_in_vibey_and_not_in_retail` and `a_guests_flashlight_is_shadowed_in_ultra_and_not_drawn_unshadowed` (`tests/world_layers_gpu/frame_graph.rs`: the walk's gates and counters with an invented sequence; the second for a guest-drawn flashlight in slot 0); `a_tiles_map_is_its_edge_of_target_9` and `tile_edges_follow_the_shadow_scale` (`cone_shadows.rs`); `render_scale::vibey_tiles_give_a_replayed_shadow_the_sharp_edge` and the plan's tests in `tiles.rs` for the guest's own tiles.
 
+### In VR
+
+Nothing here reads a view camera: the choice follows the lit order ([vibey-lighting-lights.md](vibey-lighting-lights.md), which a headset view scores through its eyes), each cone's map is its own projection (`host::shadow::projection`), and its casters and receivers are the sphere's. Both eyes draw the same sequence under their own rows ("VR: two eyes" in [vibey-lighting.md](vibey-lighting.md)).
+
 ## Not verified
 
 - On a tick with a shadowed light, the Vibey capture differs from retail's only within eight pixels of retail's shadow edges, `vibey.tiles` and `vibey.marks` have draws, `lights_shadowed` is one per shadowed light and `tiles_refused` is 0.
-- A lamp placement and the flashlight cast in the Vibey capture with Shadows Ultra, with `cones_shadowed` and `cones_drawn` above zero and `cones_kept` zero.
+- A lamp placement and the flashlight cast in the Vibey capture with Shadows Ultra, in both eyes in VR (the live check in [vibey-lighting.md](vibey-lighting.md), "VR: two eyes"), with `cones_shadowed` and `cones_drawn` above zero and `cones_kept` zero.
 - That a cone's sequence draws its shadow on the ground and the objects in a game frame: the walk test uses an invented sequence.
 - The flashlight's 2048 tile and the ordinary cones' 1024 tiles together in one target 9 at 1x: `render.capture` of the two shadows, and `render.frame` with the flashlight on showing `flashlight_shadowed` 1, `cones_drawn` above zero and `cones_kept` zero.
 - The flashlight frame at 4x with all of the mode's passes: the worst case the budget must hold.

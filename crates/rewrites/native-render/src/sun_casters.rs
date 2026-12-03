@@ -21,7 +21,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::{Arc, Mutex, Weak};
 
-use frame_scene::{FrameScene, InstanceKey, LayerOwner, NodeMatrix, View};
+use frame_scene::{FrameScene, InstanceKey, LayerOwner, NodeMatrix, RenderCamera, View};
 
 use crate::model::Model;
 use crate::sun_tiles::{SunCaster, floats_hash};
@@ -478,12 +478,42 @@ impl Gathered {
 /// A sphere's diameter in pixels of a view `height` pixels tall, under
 /// `view`'s perspective camera.
 pub fn view_diameter(view: &View, height: u32, centre: [f32; 3], radius: f32) -> f32 {
-    let c = &view.camera;
+    camera_diameter(&view.camera, height, centre, radius)
+}
+
+/// [`view_diameter`] under `c`, an eye's off-centre lens included: the
+/// half height is `1 / ys` of its `projection_xy`.
+pub fn camera_diameter(c: &RenderCamera, height: u32, centre: [f32; 3], radius: f32) -> f32 {
     // The ranked shadow rows use absolute depth. A caster behind the eye
     // still has a finite apparent size for choosing its tile.
     let depth = c.depth_of(centre).abs().max(c.near.max(1e-3));
-    let half = (0.5 * c.fov).tan().max(1e-6);
+    let half = match c.projection_xy {
+        Some([_, ys, ..]) if ys.is_finite() && ys > 0.0 => 1.0 / ys,
+        _ => (0.5 * c.fov).tan(),
+    }
+    .max(1e-6);
     radius * height as f32 / (depth * half)
+}
+
+/// A caster's diameter for its tile when `sights` all draw (both eyes of
+/// a two-eye draw, or the one camera of a flat one): the largest among
+/// the sights it stands in front of, so the eye that sees it nearest sets
+/// its texels; a caster behind every sight (an offscreen caster whose
+/// shadow reaches the view) takes the smallest, as the ground it shades
+/// is seen no nearer than that.
+pub fn sight_diameter(sights: &[RenderCamera], height: u32, centre: [f32; 3], radius: f32) -> f32 {
+    let ahead = sights
+        .iter()
+        .filter(|c| c.depth_of(centre) > c.near)
+        .map(|c| camera_diameter(c, height, centre, radius))
+        .fold(None, |m: Option<f32>, d| Some(m.map_or(d, |m| m.max(d))));
+    ahead.unwrap_or_else(|| {
+        sights
+            .iter()
+            .map(|c| camera_diameter(c, height, centre, radius))
+            .fold(f32::INFINITY, f32::min)
+            .min(f32::MAX)
+    })
 }
 
 /// `model` skinned by `nodes`: its opaque parts in world space. A

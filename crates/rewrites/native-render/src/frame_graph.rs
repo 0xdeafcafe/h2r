@@ -81,6 +81,20 @@ pub struct VibeyCounts {
     /// could not carry and draws unshadowed (`FrameOp::Cone`).
     pub cones_drawn: u32,
     pub cones_kept: u32,
+    /// The object-shadow stage's sun tiles (`frame_graph::shadows`,
+    /// docs/rewrites/native-render/lighting/vibey-lighting-sun.md): the tiles planned, the
+    /// offscreen casters among those drawn onto receivers, the tiles
+    /// redrawn, the atlas halvings, the casters refused a tile, the caster
+    /// draws into tiles and the receiver draws. A two-eye draw's plan is
+    /// shared: its tiles are drawn on the first eye's walk, which the
+    /// report (the second eye's) does not count.
+    pub sun_tiles: u32,
+    pub sun_tiles_offscreen: u32,
+    pub sun_tiles_redrawn: u32,
+    pub atlas_halved: u32,
+    pub sun_refused: u32,
+    pub sun_tile_draws: u32,
+    pub sun_receiver_draws: u32,
 }
 
 impl VibeyCounts {
@@ -94,6 +108,17 @@ impl VibeyCounts {
             light_draws: 0,
             ..Self::default()
         }
+    }
+
+    /// These counts plus what an object-shadow stage did.
+    pub fn add_sun(&mut self, work: crate::sun_tiles::SunWork) {
+        self.sun_tiles += work.sun_tiles;
+        self.sun_tiles_offscreen += work.sun_tiles_offscreen;
+        self.sun_tiles_redrawn += work.sun_tiles_redrawn;
+        self.atlas_halved += work.atlas_halved;
+        self.sun_refused += work.refused;
+        self.sun_tile_draws += work.tile_draws;
+        self.sun_receiver_draws += work.receiver_draws;
     }
 
     /// These counts with the choice of cones to shadow `work` records.
@@ -760,6 +785,9 @@ impl<'a, 'g> Walk<'a, 'g> {
         if let (true, Some(vibey)) = (vibey_only, self.report.vibey.as_mut()) {
             vibey.light_draws += (self.report.draws - draws_before) as u32;
         }
+        if let (Some(work), Some(vibey)) = (stage.sun_work(), self.report.vibey.as_mut()) {
+            vibey.add_sun(work);
+        }
     }
 
     /// The levels `stage` samples ([`Stage::samples`]), in its order.
@@ -937,6 +965,9 @@ pub(crate) fn walk_eyes(
         Some(pose) => crate::immersive::drawn_eyes(&crate::immersive::drawn_base_camera(&camera), pose),
         None => crate::stereo::eyes(&camera),
     };
+    // Both eyes' walks (and a scope's ring) share what is planned once per
+    // draw from the two eyes: the sun tiles, the cascades.
+    crate::immersive::begin_eye_draw(pair);
     // The HUD stands on a plane ahead of the head and the reticle at the
     // firing ray's hit, each eye placing them through its own pose
     // (`crate::immersive::hud_placement`, read by the overlay stage).
@@ -1023,6 +1054,7 @@ pub(crate) fn walk_eyes(
     crate::immersive::set_walk_camera(None);
     crate::immersive::set_walk_cover(None);
     crate::immersive::set_eye(None);
+    crate::immersive::end_eye_draw();
     crate::immersive::end_layered();
     report.unwrap()
 }

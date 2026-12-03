@@ -74,7 +74,7 @@ fn game_keys(scene: &FrameScene, previous: &[ViewKey]) -> Vec<ViewKey> {
 /// `SceneBuilder::previous_views`) that it has not reached.
 pub fn choice(scene: &FrameScene, view: &View, previous: &[ViewKey]) -> ViewChoice {
     let cap = light_choice::share_of(&game_keys(scene, previous), view.key);
-    light_choice::choose_view(scene.lights_of(view), view.lights.start, cap)
+    light_choice::choose_view(scene.lights_of(view), view.lights.start, cap, view.eyes.as_ref())
 }
 
 /// The shadow byte's bit in a light's flags (`Light::shadowed`).

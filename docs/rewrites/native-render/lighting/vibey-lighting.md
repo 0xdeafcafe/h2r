@@ -1,6 +1,6 @@
 # Vibey lighting: stencil shadows and dynamic lighting
 
-Status: Partly built. The native frame graph accepts the Lighting mode, draws the guest's shadow maps as tiles with the Sharp edge, plans and draws sun tiles from objects onto their receivers, chooses its own lights and draws those beyond the guest's. One atlas shared by the sun and the local lights is Design.
+Status: Partly built. The native frame graph accepts the Lighting mode, draws the guest's shadow maps as tiles with the Sharp edge, plans and draws sun tiles from objects onto their receivers, chooses its own lights and draws those beyond the guest's. In VR the two eyes share one plan made from both eyes ("VR: two eyes"). One atlas shared by the sun and the local lights is Design.
 Code: `crates/rewrites/native-render/src/frame_graph.rs` (display and private lighting), `crates/formats/shaders/src/psh/shadow.rs` (the shadow comparison), `crates/rewrites/engine/src/render.rs` (views of the light record), `crates/rewrites/native-render/src/light_look.rs` (retail's light passes, native). The sun, light-choice and cone files are named on the sub-pages. Tests: `crates/rewrites/native-render/tests/world_layers_gpu/frame_graph.rs`, `crates/formats/shaders/tests/shadow.rs`.
 Switch: `H2_LIGHTING` (`retail`), listed in [switches.md](../../../runtime/switches.md).
 
@@ -65,7 +65,7 @@ What retail does not have: volumes, the sun as a light, depth in object shadows.
 | Part | State |
 |---|---|
 | Frame graph, candidate extraction, the guest's shadowed lights as tiles | Built |
-| Sun tiles and receivers (marked shadows and nearby offscreen roots) | Built on invented scenes; live check pending |
+| Sun tiles and receivers (the scene's nearby roots, offscreen ones included) | Built on invented scenes; live check pending |
 | The renderer's choice of lights, counted | Built |
 | Chosen lights beyond the guest's, over the structure; cones the renderer shadows on their own tiles | Built |
 | First-person lights retail's pass did not record, over the first-person parts | Built |
@@ -83,12 +83,12 @@ One depth map per caster, in place of retail's object-shadow masks (**Design**).
 
 | Rule | Value |
 |---|---|
-| Casters | ordinary object-mask draws in the guest's shadow list, plus the view's roots from `scene_extract::layout::nearby_casters` (up to 32, in or near the frustum); creatures keep retail's ground shadow |
+| Casters | the view's roots from `scene_extract::layout::nearby_casters` (up to 32, in or near the frustum; in VR the eyes' cover) |
 | Direction and strength | the object's lighting sample (`0x0003dc90`), strength above retail's 0.09 |
 | Map | orthographic depth tile fitted to the caster's sphere, 128 to 2048 texels, in a 4096-square atlas |
-| Receivers | the caster, the instances and the structure parts the tile's box meets |
-| Where | at retail's object-shadow point, before layer 7 |
-| Refused | a creature, or a caster with no model, direction or world receiver, keeps retail's mask, its cause named |
+| Receivers | the structure parts of the view's clusters the tile's box meets; no object, the caster included |
+| Where | after the view's last opaque stage, in every Lighting value; Shadows Off plans no stage |
+| Skipped | a caster with no loaded model or unposed nodes draws no tile |
 
 ### Lights: which, and how many
 
@@ -97,7 +97,7 @@ The renderer chooses the lit lights from the scene's candidates. Detail and what
 | Rule | Value |
 |---|---|
 | Candidates | every active light reaching the view that passes its owner and camera tests |
-| Score | retail's projected radius times intensity, ties by lower datum index (**Design**) |
+| Score | retail's projected radius times intensity, ties by lower datum index (**Design**); in VR the radius is projected through the eyes |
 | Lit | the 16 highest scores a frame (`LIT_CAP`), shared between split-screen views; the view's own lights first |
 | Shading | the material's own layer-12 and 13 passes; no new shading maths |
 | Host lights | Forge monitors' lights rank after every game light, unshadowed |
@@ -252,10 +252,10 @@ Nothing is built on the tenant path or on `d3d::scaled`. Every picture check is 
 | L2 | `frame_scene::Light` holds each candidate and both constant sets; `scene_extract::lights` reads the view's visibility gather; `render.scene` reports the counts | Built | a synthetic guest with 20 lights gives 20 candidates with the guest's five marked; the scene hash and `sim.hashes` do not change with `H2_LIGHTING` | sim-thread extraction time, both modes |
 | L3 | The mode as a render-thread parameter; `render.capture {lighting}`; the pass rows and counters | Built | with no Vibey pass, a retail and a Vibey capture of one tick are identical (`max_channel == 0`) | none |
 | L4 | Local-light shadows: the guest's shadow maps as tiles at `shadow_scale`, the Sharp edge on layer 11 ([vibey-lighting-cones.md](vibey-lighting-cones.md)) | Built | `render_scale::vibey_tiles_give_a_replayed_shadow_the_sharp_edge`; the plan's tests in `tiles.rs`. Game: the Vibey capture differs from retail's only within eight pixels of retail's shadow edges, `vibey.tiles` and `vibey.marks` have draws, `lights_shadowed` is one per shadowed light, `tiles_refused` is 0 | frame and render-thread time of Vibey against retail at 1x and 4x; the first numbers for the budget |
-| L5 | Sun tiles: plan, cache, atlas, caster and receiver draws, the scene's marks, the models and world receivers, the frame graph's stage ([vibey-lighting-sun.md](vibey-lighting-sun.md)). The materials' layer-10 and layer-11 programs are not used yet | Built on invented scenes | `a_box_on_a_plane_casts_a_hard_shadow`, `a_box_shadows_the_structure_it_stands_on`, `an_l_shaped_caster_shadows_itself`, `nonpositive_normal_terms_keep_rgb_and_mixed_terms_interpolate`, `a_still_casters_tile_is_not_redrawn_and_a_moved_one_is` (`tests/world_layers_gpu/sun_tiles.rs`). Game, pending: an outdoor tick differs from retail around every caster, and no retail mask pass is drawn for a caster with a tile | GPU ms with 8, 16 and 32 casters (`sim.spawn`) at 1x and 4x; `sun_tiles_redrawn` at 60 fps |
-| L6 | The renderer's light choice and the first-person pass ([vibey-lighting-lights.md](vibey-lighting-lights.md)). Lights on third-person objects are drawn over the open view's object parts, and a part with subparts or auxiliary depth draws its spans and its view's rows and clip | Built; live check pending | `twenty_candidates_draw_the_sixteen_highest_in_score_order_every_run`, `the_first_person_set_the_guest_did_not_record_is_drawn_over_the_eye`, `a_no_shadow_cone_beyond_the_guest_casts_and_a_sphere_never_does`. Game, pending: `scene_vibey_lights_drawn` above zero, `vibey.lights` draws in the Vibey capture and none in retail; firing in a dark street (`input.pad`) lights the firer and the ground, and a Warthog's headlights light a biped in front of it | GPU ms of `vibey.lights` against `lights_lit` |
-| L7 | Shadows from cones the content flagged off, with Shadows Ultra: choice, four slots, the flashlight first, each chosen cone drawn as the guest's shadowed lights are (target 9, layers 10, 11, 14, 12, 13), the sequence taken in Vibey frames with Ultra alone, counters. A cone the guest draws unshadowed, the flashlight included, is shadowed in its place, the flashlight's tile 2048 | Built; live check pending | `a_no_shadow_cone_casts_and_a_sphere_does_not`, `a_no_shadow_cone_beyond_the_guest_casts_and_a_sphere_never_does`, `a_no_shadow_cone_shadows_the_ground_in_vibey_and_not_in_retail`, `a_guests_flashlight_is_shadowed_in_ultra_and_not_drawn_unshadowed`. Game, pending: a lamp placement and the flashlight cast in the Vibey capture; `cones_shadowed` and `cones_drawn` above zero, `cones_kept` zero | the flashlight frame: all of the mode's passes at 4x, the worst case the budget must hold |
-| L8 | Extract nearby offscreen casters and shadow visible ground | Built; live check pending | seeded pool and lifted lighting-sample differentials; GPU test `a_caster_behind_the_camera_shadows_the_ground_in_view`. Live: `render.stats` `private_frame.vibey.sun_tiles_offscreen > 0` and `vibey.sun` draws on an outdoor tick with the caster behind the camera | lab sim-thread frame-step increase under 0.1 ms |
+| L5 | Sun tiles: plan, cache, atlas, caster and receiver draws, the models and world receivers, the frame graph's object-shadow stage ([vibey-lighting-sun.md](vibey-lighting-sun.md)). The materials' layer-10 and layer-11 programs are not used yet | Built; live check pending | `a_box_on_a_plane_casts_a_hard_shadow`, `a_box_shadows_the_structure_it_stands_on`, `an_l_shaped_caster_shadows_itself`, `nonpositive_normal_terms_keep_rgb_and_mixed_terms_interpolate`, `a_still_casters_tile_is_not_redrawn_and_a_moved_one_is` (`tests/world_layers_gpu/sun_tiles.rs`); `a_caster_seen_only_by_the_right_eye_gets_a_tile_sized_by_that_eye`, `the_walks_of_a_two_eye_draw_share_one_plan` (`frame_graph/shadows.rs`). Game: "VR: two eyes", L5 | GPU ms with 8, 16 and 32 casters (`sim.spawn`) at 1x and 4x; `sun_tiles_redrawn` at 60 fps |
+| L6 | The renderer's light choice and the first-person pass ([vibey-lighting-lights.md](vibey-lighting-lights.md)). Lights on third-person objects are drawn over the open view's object parts, and a part with subparts or auxiliary depth draws its spans and its view's rows and clip. A headset view scores through its eyes | Built; live check pending | `twenty_candidates_draw_the_sixteen_highest_in_score_order_every_run`, `the_first_person_set_the_guest_did_not_record_is_drawn_over_the_eye`, `a_no_shadow_cone_beyond_the_guest_casts_and_a_sphere_never_does`, `a_headset_view_ranks_its_lights_by_the_eyes_not_the_hand_aimed_camera`. Game: "VR: two eyes", L6 | GPU ms of `vibey.lights` against `lights_lit` |
+| L7 | Shadows from cones the content flagged off, with Shadows Ultra: choice, four slots, the flashlight first, each chosen cone drawn as the guest's shadowed lights are (target 9, layers 10, 11, 14, 12, 13), the sequence taken in Vibey frames with Ultra alone, counters. A cone the guest draws unshadowed, the flashlight included, is shadowed in its place, the flashlight's tile 2048 | Built; live check pending | `a_no_shadow_cone_casts_and_a_sphere_does_not`, `a_no_shadow_cone_beyond_the_guest_casts_and_a_sphere_never_does`, `a_no_shadow_cone_shadows_the_ground_in_vibey_and_not_in_retail`, `a_guests_flashlight_is_shadowed_in_ultra_and_not_drawn_unshadowed`. Game: "VR: two eyes", L7 | the flashlight frame: all of the mode's passes at 4x, the worst case the budget must hold |
+| L8 | Extract nearby offscreen casters and shadow visible ground | Built; live check pending | seeded pool and lifted lighting-sample differentials; GPU test `a_caster_behind_the_camera_shadows_the_ground_in_view`. Game: "VR: two eyes", L8 (`sun_tiles_offscreen` counts the tiled casters outside every eye's frustum that have receivers) | lab sim-thread frame-step increase under 0.1 ms |
 | L9 | Tuning against the target look on captures at pstencil-history.md's footage times; then the D3D-path row's code goes with `scaled.rs` (FrameScene slice 10) | Design | a table in the notes: each target item, met or not, with the capture's tick | the laptop A/B below, three pairs |
 
 L8 extends the set of caster instances. The light-gather sequence uses its own L8 for submitting typed passes for lights the guest has already gathered ([native-light-gather.md](native-light-gather.md#l8-the-passes-typed-l)). Split screen and 120 fps are checked in L6 and L7 with the caps shared.
@@ -286,6 +286,93 @@ h2 agent render.stats                        # private_frame.vibey
 ```
 
 Each slice adds a dated entry to [notes/vibey-lighting.md](../notes/vibey-lighting.md) with its commit and these numbers.
+
+## VR: two eyes
+
+A headset frame walks the frame graph once per eye (`frame_graph::walk_eyes`), and hand aim turns the retail camera away from the head. So no Vibey decision reads the retail camera: each reads both eyes, and what does not depend on the eye is planned once per draw and shared by its walks (both eyes, and a scope's ring).
+
+```mermaid
+flowchart LR
+  P[pose latched] --> X[frame step: eyes on the view, cover for the gather and casters]
+  X --> E[walk_eyes: begin_eye_draw]
+  E --> S[sun tiles: one plan, sized by both eyes]
+  E --> C[Dynamic cascades: fitted to the cover, drawn once]
+  S --> L[left eye: receivers, lights, cones]
+  S --> R[right eye: receivers, lights, cones]
+  C --> L
+  C --> R
+```
+
+| Decision | Made from | Planned | Code |
+|---|---|---|---|
+| Which casters | the eyes' cover, swept along the light (L8's offscreen roots) | once, on the sim thread | `scene_step::caster_camera`, `nearby_casters::extract` |
+| Tile size | the eye that sees the caster largest; a caster behind both eyes takes the smaller | once a draw | `sun_casters::sight_diameter`, `frame_graph::shadows::sun_caster` |
+| Tile plan, skinning, uploads, tile draws | the shared slot of the draw (`immersive::WalkEyes::draw`) | once a draw, on the first eye's walk | `frame_graph::shadows::shared_prepared` |
+| Receivers | the view's clusters (the cover's gather) | once a draw | `receiver_parts` |
+| Receiver shading | the eye's own view-projection | per eye | `ShadowStage::encode_on` |
+| Light candidates | the cover's flood and clip | once, on the sim thread | `native_lights::view::draw_view` |
+| Light score | the light's sphere through each eye (`View::eyes`), the larger | once, on the sim thread; the render thread's counts agree | `light_choice::score_seen`, `eye_priority` |
+| Cone shadows | the light's own projection, the lit order | once | `cone_shadows::view_shadows` |
+| First-person light pass | the lit set's first eight, drawn under each eye's rows | per eye | `native_lights::chosen::first_person` |
+| Dynamic cascades | the cover of both eyes | fitted per walk, drawn once a draw | `GpuWorld::sun_frame` (`cascades_drawn_for`) |
+
+The light passes draw over the whole view (no scissor), so nothing of them is placed by the retail camera. `render.stats` `display_frame` is the second eye's walk: its `vibey.sun_tiles` pass draws are 0 (the first eye drew the tiles), while `sun_tiles`, `sun_tiles_redrawn`, `sun_tiles_offscreen` and `vibey.sun` are the second eye's own.
+
+Tests: `a_caster_seen_only_by_the_right_eye_gets_a_tile_sized_by_that_eye`, `the_walks_of_a_two_eye_draw_share_one_plan` (`frame_graph/shadows.rs`), `a_headset_view_ranks_its_lights_by_the_eyes_not_the_hand_aimed_camera` (`light_choice.rs`), `a_two_eye_draw_plans_from_both_eyes_under_one_number` (`immersive.rs`).
+
+### Live check
+
+On a VR game (a serve with a pose, `H2_BOOT_GFX`), on foot in daylight with objects near the player (03a, Old Mombasa streets), facing away from the sun with a Warthog parked behind the player, its shadow falling ahead. `settings.set` is `UNAVAILABLE` for a row the launch set (`H2_LIGHTING`, `H2_SHADOWS`): launch without them. Each pair is one paused tick drawn under both Lighting values, read per eye with `vr.capture` and compared with `render.compare`. A pose goes silent after a second, so `pose` posts before every step.
+
+```sh
+OUT=$RUSH_KEEP/vibey-vr; mkdir -p "$OUT"
+straight='[0,0,0,1]'; left45='[0,0.3827,0,0.9239]'; behind='[0,1,0,0]'
+pose() { # $1 the head's quaternion, $2 both hands' aim
+  h2 agent vr.pose.set "$(jq -nc --argjson h "$1" --argjson q "$2" \
+    '{head:{q:$h,p:[0,0,0]},hands:[{grip:{q:$q,p:[-0.2,-0.25,-0.35]},aim:{q:$q,p:[-0.2,-0.25,-0.35]}},{grip:{q:$q,p:[0.2,-0.25,-0.35]},aim:{q:$q,p:[0.2,-0.25,-0.35]}}]}')"
+}
+pair() { # $1 tag, $2 head, $3 hand: each eye under retail and Vibey, the counters, the compares
+  for mode in retail vibey; do
+    h2 agent settings.set "{\"key\":\"graphics.lighting\",\"value\":\"$mode\"}"
+    pose "$2" "$3"; h2 agent session.step '{"ticks":1}'
+    for eye in left right; do
+      h2 agent vr.capture "{\"view\":\"$eye\",\"out\":\"$OUT/$1-$mode-$eye.png\"}"
+    done
+    h2 agent render.stats | jq '.display_frame.vibey' > "$OUT/$1-$mode-stats.json"
+  done
+  for eye in left right; do
+    h2 agent render.compare "{\"a\":\"$OUT/$1-retail-$eye.png\",\"b\":\"$OUT/$1-vibey-$eye.png\",\"diff\":\"$OUT/$1-diff-$eye.png\"}"
+  done
+}
+h2 agent session.pause
+h2 agent settings.set '{"key":"graphics.shadows","value":"high"}'
+pose "$straight" "$straight"; h2 agent session.step '{"ticks":1}'; h2 agent vr.rig | jq '{gates, eyes}'
+pair straight "$straight" "$straight"                 # L5, L6
+pair turned "$straight" "$left45"                     # the hand alone, 45 degrees left
+h2 agent settings.set '{"key":"graphics.shadows","value":"ultra"}'
+h2 agent input.pad '{"steps":[{"buttons":["white"],"ticks":2}]}'   # the flashlight on
+pose "$straight" "$straight"; h2 agent session.step '{"ticks":4}'
+pair ultra "$straight" "$straight"                    # L7
+h2 agent render.toggle '{"name":"pass.shadows","on":false}'
+pose "$straight" "$straight"; h2 agent session.step '{"ticks":1}'
+for eye in left right; do h2 agent vr.capture "{\"view\":\"$eye\",\"out\":\"$OUT/noshadow-$eye.png\"}"; done
+h2 agent render.toggle '{"name":"pass.shadows","on":null}'
+for eye in left right; do
+  h2 agent render.compare "{\"a\":\"$OUT/noshadow-$eye.png\",\"b\":\"$OUT/ultra-vibey-$eye.png\",\"diff\":\"$OUT/shadow-diff-$eye.png\"}"
+done
+pair behind "$behind" "$behind"                       # L8 control: turned round, the Warthog in view
+h2 agent settings.set '{"key":"graphics.shadows","value":"retail"}'
+h2 agent session.resume
+```
+
+| Slice | Pass | Fail |
+|---|---|---|
+| Rig | `vr.rig` `gates.live` true; `eyes` two cameras | a gate shut: fix the pose, not the lighting |
+| L5 sun tiles | `straight-*-stats.json`: `sun_tiles` > 0, `vibey.sun` draws > 0 in both modes, `sun_tiles_redrawn` 0 (the tick is paused), `atlas_halved` 0; the `noshadow` against `ultra-vibey` compares differ in both eyes, around each caster, with the ground shadow continuous where the eyes overlap | `sun_tiles` 0 with casters in view; a tile redrawn every frame of a paused tick; a shadow in one eye only |
+| Hand aim | `turned-vibey-stats.json` has the same `sun_tiles`, `atlas_halved`, `lights_lit` and `lights_beyond_guest` as `straight-vibey-stats.json`; the turned and straight Vibey captures differ only around the gun | any of those counts moves with the hand alone; `atlas_halved` above 0 after turning (a caster sized for no depth along the turned camera) |
+| L6 lights | `lights_lit` > 0 and, where a lamp is beyond the guest's eight, `lights_beyond_guest` > 0 and `vibey.lights` draws > 0 in the Vibey stats, 0 in retail's; the retail/Vibey compares differ in both eyes at the same lamps | lights in one eye only; `lights_lit` 0 with lamps in view |
+| L7 cones | `ultra-vibey-stats.json`: `flashlight_shadowed` 1, `cones_shadowed` and `cones_drawn` > 0, `cones_kept` 0; the flashlight's cast differs from retail in both eyes | `cones_kept` > 0 (read the log's named gap); the cast in one eye only |
+| L8 offscreen | `straight-vibey-stats.json`: `sun_tiles_offscreen` > 0, and the Warthog's shadow in both eyes; `behind-vibey-stats.json` (the Warthog in view): `sun_tiles_offscreen` one less, the same `sun_tiles` | `sun_tiles_offscreen` 0 with the Warthog behind the head and its shadow ahead; the shadow in one eye only |
 
 ## The Lighting setting
 

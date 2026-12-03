@@ -1,6 +1,6 @@
 # Vibey lighting: sun shadows from objects
 
-Status: Partly built. The tile plan, cache, atlas, caster and receiver draws, the scene's marks, the models and world receivers, and the frame graph's stage are built and tested on invented scenes. The materials' layer-10 and layer-11 programs are not used yet, and the scaled display and the mixed-size private draw take no sun stage. Live captures and timing are pending.
+Status: Partly built. The tile plan, cache, atlas, caster and receiver draws, the models and world receivers, and the frame graph's object-shadow stage are built and tested on invented scenes, and in VR the plan is made once from both eyes. The materials' layer-10 and layer-11 programs are not used yet. Live captures and timing are pending.
 Code: `crates/rewrites/native-render/src/sun_tiles.rs` (plan and cache), `sun_tiles_gpu.rs` (atlas, tiles, receivers), `sun_casters.rs` (casters and receivers from the scene, world receivers), `frame_graph/shadows.rs` (the stage). Tests: `crates/rewrites/native-render/tests/world_layers_gpu/sun_tiles.rs`, `tests/world_layers_gpu/frame_graph.rs`, the unit tests in `sun_tiles.rs` and `sun_casters.rs`.
 Switch: `H2_LIGHTING` (`retail`), listed in [switches.md](../../../runtime/switches.md).
 
@@ -8,8 +8,8 @@ One depth map per caster replaces retail's object-shadow masks (**Design**). The
 
 | Stage | Where | Code |
 |---|---|---|
-| Mark each guest object shadow in the replay | scene sink | `SceneSink::with_object_shadows`, `render_bridge::scene_step::object_shadow_at` |
-| Admit casters, name refusals | render thread | `sun_casters::gather`, `CasterRefusal` |
+| Gather casters near the view (the eyes' cover in VR) | sim thread | `scene_extract::layout::nearby_casters`, `FrameScene::nearby_casters` |
+| Size each tile for the cameras that draw it | render thread | `sun_casters::sight_diameter`, `frame_graph::shadows::sun_caster` |
 | Place tiles in a 4096-square depth atlas | render thread | `SunTilePlanner::plan` |
 | Draw changed tiles, depth only | first stage of the frame | `SunShadows::draw_tiles` |
 | Multiply the scene by each tile after the view's opaque block | scene stage | `frame_graph::shadows` |
@@ -20,7 +20,7 @@ One depth map per caster replaces retail's object-shadow masks (**Design**). The
 
 - **Which objects.** **R**. With an active lightmap and the shadow mode enabled, `0x000335e0` calls `0x00033400`. The gather applies the view-mode bits and `0x0003d7f0`'s object, definition, distance and fade tests. It admits up to 32 objects, then ranks them with a history and a target of four.
 - **The draw.** The draw at `0x00032350` requires a root object and a valid visible hierarchy. Creature roots take a separate ground-shadow path at `0x00032ce0`, which Vibey keeps for creatures.
-- **The scene's casters.** Once per game view at its open, `scene_extract::layout::nearby_casters` walks live root objects in slot order. It keeps up to 32: spheres that meet the frustum, and outside-frustum spheres whose sweep away from the light meets the view within eight world units. It checks the definition's shadow policy and uses the default or owner-checked cache sample from `0x0003dc90`. Node matrices are copied only after the sweep passes.
+- **The scene's casters.** Once per game view at its open, `scene_extract::layout::nearby_casters` walks live root objects in slot order. It keeps up to 32: spheres that meet the frustum (in VR the eyes' cover, `scene_step::caster_camera`), and outside-frustum spheres whose sweep away from the light meets the view within eight world units. It checks the definition's shadow policy and uses the default or owner-checked cache sample from `0x0003dc90`. Node matrices are copied only after the sweep passes.
 - **Where they live.** The casters are in `FrameScene::nearby_casters`. The frame graph's object-shadow stage (`frame_graph::shadows`) draws each one's tile and its receivers (opaque parts of the view's clusters; no object, as retail projects object shadows on the environment only) after that view's last opaque stage, with the same atlas and W-depth test ([native-renderer.md](../native-renderer.md), "Object shadows"). Test: `the_shadow_stage_runs_for_a_view_with_casters`.
 
 ### Direction and strength
@@ -42,23 +42,11 @@ One depth map per caster replaces retail's object-shadow masks (**Design**). The
 - **Caster draw.** **Design**: select the material's layer-10 depth writer at the LOD drawn, with the blended palette rows and its alpha test, and keep the retail shadow for a caster with a part that has no supported depth writer. Built: depth only, the caster's world-space triangles (blended, skinned) through the tile's rows under a viewport and scissor on its rectangle. The material's writer and alpha test are not used yet.
 - **Receivers.** The caster itself, the instances whose spheres meet the tile's box swept along the direction, and the cluster parts that do. The frame graph's object-shadow stage takes the cluster parts only ([native-shadows.md](native-shadows.md), "The object shadows in the one frame"). **Design**: each is drawn with its material's layer-11 receiver pass, which samples a depth map and multiplies the frame (**R**: implementation 3 in [native-shadows.md](native-shadows.md)), at equal depth.
 - **Coverage of that pass.** **R**. Across 165 distinct template names, 72 have a layer-10 depth writer and 69 have it and the multiplying receiver in the same LOD. Only 15 have the pair in every LOD. At the selected LOD a missing receiver uses a Vibey receiver based on the material's depth vertex path, admitted only when it reproduces the same position, normal and coverage inputs ([counts per map](../notes/vibey-lighting.md)).
-- **Where.** At retail's object-shadow point, before layer 7, so self-illumination and environment maps are added over the shadow as in retail. Retail's mask chain is not drawn for a caster with a tile.
-- **Self-shadowing** is the caster receiving its own tile. **R**. Implementation 3 writes the vertex normal dotted with hardware `c[41]` to diffuse RGB. Its six populated vertex classifications use the normal in world space, transformed by the rigid or skinning rows where needed. The shadow setup at `0x00048f85` supplies the direction towards the light. The pixel combiner interpolates between unity and the depth comparison using that vertex colour. A triangle whose three vertex terms clamp to zero keeps destination RGB, and at a terminator the interpolated gate can be fractional. The alpha-only receivers have a different gate ([program evidence](../notes/vibey-lighting.md)).
+- **Where.** **Design**: at retail's object-shadow point, before layer 7, so self-illumination and environment maps are added over the shadow as in retail. Built: after the view's last opaque stage, in place of retail's masks, which the native frame does not draw.
+- **Self-shadowing** (**Design**; the built stage has no object receivers) is the caster receiving its own tile. **R**. Implementation 3 writes the vertex normal dotted with hardware `c[41]` to diffuse RGB. Its six populated vertex classifications use the normal in world space, transformed by the rigid or skinning rows where needed. The shadow setup at `0x00048f85` supplies the direction towards the light. The pixel combiner interpolates between unity and the depth comparison using that vertex colour. A triangle whose three vertex terms clamp to zero keeps destination RGB, and at a terminator the interpolated gate can be fractional. The alpha-only receivers have a different gate ([program evidence](../notes/vibey-lighting.md)).
 - **Not done.** The first-person model neither casts into tiles nor receives them; it has its own projection.
 
 ## Built
-
-### The replay's marks
-
-The scene sink writes `ReplayOp::ObjectShadow(Some(index))` before the first op the guest records inside an object shadow, and `ObjectShadow(None)` before the first op after it. A shadow runs from its `0x00032350` call to the end of its layer 11 (the `Site::Object` layer end), or to the next shadow, the next light's passes or the scene's seal. The index is the shadow's place in `object_shadows`.
-
-The marks are written in both modes, since a capture picks its lighting per frame. They draw nothing: every replay pass treats them as no-ops and they do not cut the frame graph's pass rows. Test: `object_shadow_marks_leave_the_retail_draw_and_its_passes_unchanged` (`tests/world_layers_gpu/frame_graph.rs`).
-
-### The scene's casters
-
-Each `0x00032350` call the hook matches is an `ObjectShadow` of its view. It carries the caster's handle and ranked fade (`identity`), its layers 10 and 11 as groups with the projection they read, whether the caster is a creature (object type 12, header `+3`), and the light weight read at layer 11. **R**. The mask branch stores the weight at `0x00032912` (`movss [0x00485a30], xmm0`, loaded from `[esp+0x14]` at `0x0003290a`; `h2 disasm 0x00032905 40`), the word the material inputs call the light's weight. `ObjectShadow::towards_light` is `c[41]` of layer 11's projection (**R**, `0x00048f85`).
-
-`sun_casters::gather` admits a shadow whose caster is an instance of the view with node matrices and a loaded model, with a direction and a weight above retail's 0.09. Its mesh is the model's opaque parts skinned on the CPU with the instance's nodes. The tile's strength is the weight and its rows hash is over the node matrices. A creature or a caster missing any of these is refused by name (`CasterRefusal`) and keeps retail's mask.
 
 ### The models and the world receivers
 
@@ -69,11 +57,11 @@ Each `0x00032350` call the hook matches is an `ObjectShadow` of its view. It car
 
 Retail never reads either. A BSP switch withdraws the world until the next one loads. A part's mesh is built at its first ask and kept; the frame graph uploads it once per device and drops the upload when its world is gone.
 
-`sun_casters::receivers` takes what the shadow's layer 11 draws on, each once: an object skinned like a caster, and a structure cluster's or placement's part from the world receivers. The layer must be in the scene whole. A structure part the world does not hold (a transparent part, another BSP's) or no world for the scene refuses the shadow (`CasterRefusal::WorldReceiver`) and it keeps retail's mask. Tests: `world_entries_receive_from_the_loaded_structure` and `world_receivers_serve_only_their_maps_current_bsp` (`sun_casters.rs`), `a_box_shadows_the_structure_it_stands_on` (`tests/world_layers_gpu/sun_tiles.rs`), `vibey_draws_a_shadow_on_the_structure_and_keeps_the_mask_without_its_world` (`tests/world_layers_gpu/frame_graph.rs`).
+`WorldReceivers::shadow_parts` gives the structure parts of the view's clusters that a tile's box meets; no object receives, the caster included (`only_the_structure_receives_an_object_shadow`, `frame_graph/shadows.rs`). A scene with no caster models or no world for its map plans no stage. Tests: `world_entries_receive_from_the_loaded_structure` and `world_receivers_serve_only_their_maps_current_bsp` (`sun_casters.rs`), `a_box_shadows_the_structure_it_stands_on` (`tests/world_layers_gpu/sun_tiles.rs`).
 
 ### The plan and the cache
 
-`SunTilePlanner::plan` takes each caster's sphere, screen diameter, direction towards the light, strength and a hash of its blended rows (`rows_hash`). It sorts the tiles largest first, then by caster, and places them along a Morton curve of 128-texel cells, so they never overlap and the same casters get the same rectangles each frame. While their area exceeds the atlas, every tile of the largest class halves (`atlas_halved`). A caster with no usable sphere, direction or strength, or with no room at 128, is refused, counted in `tiles_refused`, and keeps retail's shadow.
+`SunTilePlanner::plan` takes each caster's sphere, screen diameter (`sight_diameter`: the largest among the cameras it stands in front of, the smallest when it is behind them all), direction towards the light, strength and a hash of its blended rows (`rows_hash`). It sorts the tiles largest first, then by caster, and places them along a Morton curve of 128-texel cells, so they never overlap and the same casters get the same rectangles each frame. While their area exceeds the atlas, every tile of the largest class halves (`atlas_halved`). A caster with no usable sphere, direction or strength, or with no room at 128, is refused and counted (`SunWork::refused`); it draws no shadow.
 
 The atlas persists. A tile is cleared and redrawn only when its rows hash, direction, rectangle or bounding sphere changed (`sun_tiles_redrawn`). `SunShadows::draw_tiles` refuses a redraw whose caster mesh is missing and forgets the atlas's contents, so the next frame draws every tile.
 
@@ -85,25 +73,24 @@ The lookup is offset 1.5 texels along the normal with one texel of depth bias, s
 
 ### The frame graph's stage
 
-For a Vibey draw on the guest-draw pass (`draw_private`, `draw_display`, `draw_display_on`), `frame_graph::sun` takes each marked shadow with its caster admitted, its receivers drawn, a 24-bit scene depth, a viewport, ops that end on the scene's colour and depth, and nothing they write or sample read after them.
+`frame_graph::shadows::plan` gives each game view with a caster above retail's 0.09 one object-shadow stage after its last opaque stage, in every Lighting value; Shadows Off plans none.
 
-- The planner places the admitted casters' tiles, and the frame's first stage draws the tiles that changed.
-- For each shadow with a tile, its marked ops are not applied (binds, samples and flare queries excepted). A scene stage after its last op multiplies the scene's colour by its receivers against its tile.
-- Receivers write the guest's W-buffer depth for their view depth (full scale, `1 / far`, floored), less `RECEIVER_DEPTH_BIAS` (0.005 world units) towards the eye, and test it `LessEqual` against the guest's depth.
-- Each device keeps its atlas and planner. A draw that fails, or a plan no stage drew, invalidates the atlas.
-- Every other shadow keeps its ops and retail's mask, its cause named (`frame_graph::SunSkip`). The scaled display and the mixed-size private draw take no sun stage: their shadows keep retail's mask.
+- The view's first stage to record prepares the frame: skins each caster with a loaded model and posed nodes, sizes and places its tile, uploads the meshes, and draws the tiles that changed. Each view's stage then multiplies the scene's colour by its receivers against their tiles.
+- Receivers write the guest's W-buffer depth for their view depth (full scale, `1 / far`, floored), less `RECEIVER_DEPTH_BIAS` (0.005 world units) towards the eye, and test it `LessEqual` against the guest's depth, under the walk's own view-projection.
+- Each device keeps its atlas and planner (`shadows_for`), and each its structure uploads (`world_mesh`).
+- A two-eye draw ([vibey-lighting.md](vibey-lighting.md), "VR: two eyes") sizes the tiles for both eyes and keeps the prepared frame in one slot per draw (`shared_prepared`, keyed by `immersive::WalkEyes::draw` and the scene): the first eye's walk plans, skins, uploads and draws the tiles; the second eye and a scope's ring reuse them and draw only their receivers.
 
-Test: `vibey_skips_an_admitted_shadows_mask_and_retail_replays_it_unchanged` (`tests/world_layers_gpu/frame_graph.rs`).
+Tests: `a_view_with_casters_gets_the_shadow_stage_after_its_last_opaque_stage`, `a_caster_seen_only_by_the_right_eye_gets_a_tile_sized_by_that_eye`, `the_walks_of_a_two_eye_draw_share_one_plan` (`frame_graph/shadows.rs`), `the_shadow_stage_runs_for_a_view_with_casters` (`tests/world_layers_gpu/frame_graph.rs`).
 
 ### Counters
 
-`VibeyReport::add_sun`: caster draws are `vibey.sun_tiles`, receivers are `vibey.sun`, and `sun_tiles`, `sun_tiles_redrawn` and `atlas_halved` are the plan's.
+`Stage::sun_work` hands each record's work to the walk (`VibeyCounts::add_sun`), which `render.frame` and `render.stats` show under `vibey` in a Vibey frame: caster draws are the `vibey.sun_tiles` pass, receiver draws the `vibey.sun` pass; `sun_tiles`, `sun_tiles_redrawn` and `atlas_halved` are the plan's (once, on the first view); `sun_tiles_offscreen` counts the tiled casters with receivers whose sphere is outside every camera's frustum. In a two-eye draw the report is the second eye's walk, so its `vibey.sun_tiles` draws are 0.
 
 ## Not verified
 
-- An outdoor gameplay tick differs from retail around every caster, and no retail mask pass is drawn for a caster with a tile.
+- An outdoor gameplay tick shows a shadow around every caster, in both eyes in VR ("VR: two eyes" in [vibey-lighting.md](vibey-lighting.md), the live check).
 - GPU ms with 8, 16 and 32 casters (`sim.spawn`) at 1x and 4x, and `sun_tiles_redrawn` at 60 fps.
-- The L8 live check: with the caster behind the camera, compare 1x retail and Vibey captures, and read `render.stats` `private_frame.vibey.sun_tiles_offscreen` above 0 and `vibey.sun` draws. Lab sim-thread frame-step increase under 0.1 ms.
+- The L8 live check: with the caster behind the head, `render.stats` `display_frame.vibey.sun_tiles_offscreen` above 0 and `vibey.sun` draws. Lab sim-thread frame-step increase under 0.1 ms.
 - That retail's layer-11 receiver gives an acceptable terminator when a caster receives its own tile. Vibey's own receiver is checked on an invented L-shaped caster only (`an_l_shaped_caster_shadows_itself`).
 
 ## Related

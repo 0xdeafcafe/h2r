@@ -431,10 +431,11 @@ pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera,
         };
         // The eyes' two origins and frusta in one camera: the base is the
         // retail aim camera, or the levelled chase camera, times each tracked eye.
-        let cover = pose.filter(|_| player_view).map(|pose| {
+        let eyes = pose.filter(|_| player_view).map(|pose| {
             let base = native_render::immersive::base_camera(&camera);
-            native_render::immersive::cover(&native_render::immersive::pose_eyes(&base, &pose))
+            native_render::immersive::pose_eyes(&base, &pose)
         });
+        let cover = eyes.as_ref().map(native_render::immersive::cover);
         let gather_camera = match step.visibility_lens {
             _ if cover.is_some() => cover.unwrap_or(camera),
             VisibilityLens::Display(factor) => native_render::camera::display_camera(camera, factor),
@@ -468,6 +469,9 @@ pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera,
             rejected: visible.rejected.clone(),
         });
         step.builder.open_view(key, camera).expect("one_frame: open game view");
+        if let Some(eyes) = eyes {
+            step.builder.set_view_eyes(eyes).expect("one_frame: game view eyes");
+        }
         // The view setup's fog ramps (`0x00025a10`): the context's block,
         // which `environment` wrote for this view.
         let fog = scene_extract::layout::camera::view_fog(&m)

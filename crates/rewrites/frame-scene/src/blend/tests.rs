@@ -29,6 +29,7 @@ fn view(kind: ViewKind, camera: Camera, instances: Range<u32>, lights: Range<u32
         key: key(kind),
         cut: false,
         camera,
+        eyes: None,
         clusters: 0..0,
         instances,
         order: 0..0,

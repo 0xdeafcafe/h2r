@@ -211,6 +211,7 @@ impl SceneBuilder {
             key,
             cut,
             camera,
+            eyes: None,
             clusters: c..c,
             instances: i..i,
             order: o..o,
@@ -327,6 +328,13 @@ impl SceneBuilder {
 
     /// The open view's fog block words, which its `c[12..17]` are made
     /// from ([`crate::ViewFog`]).
+    /// The open view's headset eyes ([`View::eyes`]).
+    pub fn set_view_eyes(&mut self, eyes: [crate::Camera; 2]) -> Result<(), BuildError> {
+        let (scene, open) = self.open_mut()?;
+        scene.views[open].eyes = Some(eyes);
+        Ok(())
+    }
+
     pub fn set_view_fog(&mut self, fog: crate::ViewFog) -> Result<(), BuildError> {
         let (scene, open) = self.open_mut()?;
         scene.views[open].view_fog = Some(fog);

@@ -36,7 +36,7 @@ use crate::program::ViewInputs;
 use crate::stage::{FrameOp, Stage, StageWork};
 use crate::options::Shadows;
 use crate::sun_casters::{self, CasterMesh, DRAW_THRESHOLD, ReceiverMesh, SharedModels, SharedWorld, WorldReceivers};
-use crate::sun_tiles::{ATLAS_EDGE, SunCaster, SunPlan, floats_hash};
+use crate::sun_tiles::{ATLAS_EDGE, SunCaster, SunPlan, SunWork, floats_hash};
 use crate::sun_tiles_gpu::{ReceiverPass, SunFrame, SunMesh, SunReceiver, SunShadows, TilePass};
 
 /// How far towards the eye a receiver meets the scene's depth, in view
@@ -76,18 +76,23 @@ pub(crate) fn plan(
     if views.is_empty() {
         return Vec::new();
     }
+    // A two-eye draw plans its tiles once, from both eyes, and its walks
+    // (each eye, a scope's ring) share the plan; a flat draw plans from its
+    // own camera.
+    let eyes = crate::immersive::walk_eyes();
     let frame = Arc::new(Mutex::new(FrameShadows {
         scene: Arc::clone(scene),
         models,
         world,
+        sights: views.iter().map(|(_, v)| eyes.map_or_else(|| vec![v.camera], |w| w.eyes.to_vec())).collect(),
         views: views.iter().map(|(_, v)| *v).collect(),
-        prepared: None,
+        prepared: shared_prepared(eyes.map(|w| w.draw), scene),
     }));
     views
         .into_iter()
         .enumerate()
         .map(|(n, (at, v))| {
-            let stage = ShadowStage { frame: Arc::clone(&frame), view: n };
+            let stage = ShadowStage { frame: Arc::clone(&frame), view: n, work: SunWork::default() };
             (at, SlotAt { slot: Slot::Opaque, view: v.key }, Box::new(stage) as Box<dyn Stage>)
         })
         .collect()
@@ -114,8 +119,60 @@ struct FrameShadows {
     models: SharedModels,
     world: SharedWorld,
     views: Vec<ShadowView>,
-    /// Made by the first stage to record, on its device and target size.
-    prepared: Option<Prepared>,
+    /// Each view's cameras the tiles are sized for, by `views`' order:
+    /// both eyes of a two-eye draw, else the view's own camera.
+    sights: Vec<Vec<RenderCamera>>,
+    /// Made by the first stage to record, on its device and target size;
+    /// shared by every walk of a two-eye draw ([`shared_prepared`]).
+    prepared: SharedPrepared,
+}
+
+type SharedPrepared = Arc<Mutex<Option<Prepared>>>;
+
+/// The prepared tiles of the two-eye draw in progress, by its number and
+/// its scene.
+type EyeShare = Option<(u64, std::sync::Weak<FrameScene>, SharedPrepared)>;
+static EYE_SHARE: Mutex<EyeShare> = Mutex::new(None);
+
+/// Where a walk's tiles are prepared: for a walk of two-eye draw `draw`,
+/// the one slot every walk of that draw over `scene` shares, so the plan,
+/// the skinning, the uploads and the tile draws happen once for both eyes;
+/// for a flat walk (`None`), a slot of its own.
+fn shared_prepared(draw: Option<u64>, scene: &Arc<FrameScene>) -> SharedPrepared {
+    let Some(draw) = draw else { return Arc::new(Mutex::new(None)) };
+    let mut share = EYE_SHARE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((d, held, slot)) = share.as_ref()
+        && *d == draw
+        && held.upgrade().is_some_and(|held| Arc::ptr_eq(&held, scene))
+    {
+        return Arc::clone(slot);
+    }
+    let slot: SharedPrepared = Arc::new(Mutex::new(None));
+    *share = Some((draw, Arc::downgrade(scene), Arc::clone(&slot)));
+    slot
+}
+
+/// `c`'s tile caster in scene view `index`, sized for the largest view of
+/// it among `sights` ([`sun_casters::sight_diameter`]) on a view `height`
+/// pixels tall.
+fn sun_caster(index: u32, c: &frame_scene::NearbyCaster, sights: &[RenderCamera], height: u32) -> SunCaster {
+    let (centre, radius) = c.sphere;
+    SunCaster {
+        id: (u64::from(index) << 32) | u64::from(c.handle),
+        centre,
+        radius,
+        screen_diameter: sun_casters::sight_diameter(sights, height, centre, radius),
+        towards_light: c.towards_light,
+        strength: c.strength.min(1.0),
+        rows: floats_hash(bytemuck::cast_slice(&c.nodes)),
+    }
+}
+
+/// Whether a sphere is outside every one of `sights`' frusta: an
+/// offscreen caster, drawn for the shadow it throws into view.
+fn offscreen(sights: &[RenderCamera], centre: [f32; 3], radius: f32) -> bool {
+    let b = crate::world::Aabb { min: centre.map(|v| v - radius), max: centre.map(|v| v + radius) };
+    !sights.iter().any(|c| crate::cull::Frustum::sides(&c.view_projection()).may_see(&b))
 }
 
 /// The frame's tiles, planned and uploaded.
@@ -124,9 +181,9 @@ struct Prepared {
     plan: SunPlan,
     /// The tiles' pass, taken by the first stage to record.
     tiles: Option<TilePass>,
-    /// Each view's tiled casters, by `views`' order: the tile and its
-    /// receivers.
-    receivers: Vec<Vec<(u64, Vec<(SunMesh, [f32; 3], f32)>)>>,
+    /// Each view's tiled casters, by `views`' order: the tile, whether its
+    /// caster is offscreen ([`offscreen`]), and its receivers.
+    receivers: Vec<Vec<(u64, bool, Vec<(SunMesh, [f32; 3], f32)>)>>,
 }
 
 /// Each device's atlas and planner, kept across frames.
@@ -195,7 +252,6 @@ impl FrameShadows {
         let mut casters = Vec::new();
         let mut meshes = Vec::new();
         for (n, view) in self.views.iter().enumerate() {
-            let v = &scene.views[view.index as usize];
             let height = view.rect.3 * size.1 / GUEST.1;
             for (_, c) in scene.nearby_casters.iter().filter(|(i, c)| *i == view.index && casts(c.strength)) {
                 let Some(model) = models.model(c.definition) else { continue };
@@ -203,17 +259,9 @@ impl FrameShadows {
                     continue;
                 }
                 let Some(mesh) = upload(device, &sun_casters::skin(model, &c.nodes)) else { continue };
-                let (centre, radius) = c.sphere;
-                casters.push((n, SunCaster {
-                    id: (u64::from(view.index) << 32) | u64::from(c.handle),
-                    centre,
-                    radius,
-                    screen_diameter: sun_casters::view_diameter(v, height, centre, radius),
-                    towards_light: c.towards_light,
-                    strength: c.strength.min(1.0),
-                    rows: floats_hash(bytemuck::cast_slice(&c.nodes)),
-                }));
-                meshes.push(((u64::from(view.index) << 32) | u64::from(c.handle), mesh));
+                let caster = sun_caster(view.index, c, &self.sights[n], height);
+                meshes.push((caster.id, mesh));
+                casters.push((n, caster));
             }
         }
         let shadows = shadows_for(device);
@@ -239,7 +287,7 @@ impl FrameShadows {
                 }
             }
             if !on.is_empty() {
-                receivers[*n].push((caster.id, on));
+                receivers[*n].push((caster.id, offscreen(&self.sights[*n], caster.centre, caster.radius), on));
             }
         }
         Prepared { shadows, plan, tiles, receivers }
@@ -258,6 +306,8 @@ struct ShadowStage {
     frame: Arc<Mutex<FrameShadows>>,
     /// Into the frame's `views`.
     view: usize,
+    /// What its last record did ([`Stage::sun_work`]).
+    work: SunWork,
 }
 
 impl Stage for ShadowStage {
@@ -270,20 +320,40 @@ impl Stage for ShadowStage {
     }
 
     fn record(&mut self, t: &ExternalAttachments, _: &ViewInputs) -> StageWork {
-        StageWork::Encoded(self.encode_on(t))
+        let (encoded, work) = self.encode_on(t);
+        self.work = work;
+        StageWork::Encoded(encoded)
+    }
+
+    fn sun_work(&self) -> Option<SunWork> {
+        Some(self.work)
     }
 }
 
 impl ShadowStage {
-    fn encode_on(&self, target: &ExternalAttachments) -> ExternalEncoded {
-        let mut frame = self.frame.lock().unwrap_or_else(|e| e.into_inner());
-        if frame.prepared.is_none() {
-            let prepared = frame.prepare(&target.device, target.size);
-            frame.prepared = Some(prepared);
+    /// The stage's commands and what they did: the shared plan's counts on
+    /// the walk's first view (every walk of a two-eye draw reports them),
+    /// the tile draws on the walk that drew them, and this view's
+    /// receivers and offscreen casters.
+    fn encode_on(&self, target: &ExternalAttachments) -> (ExternalEncoded, SunWork) {
+        let frame = self.frame.lock().unwrap_or_else(|e| e.into_inner());
+        let mut slot = frame.prepared.lock().unwrap_or_else(|e| e.into_inner());
+        if slot.is_none() {
+            *slot = Some(frame.prepare(&target.device, target.size));
         }
         let view = frame.views[self.view];
-        let Some(prepared) = frame.prepared.as_mut() else { return nothing() };
-        let tiles = prepared.tiles.take();
+        let mut work = SunWork::default();
+        let Some(prepared) = slot.as_mut() else { return (nothing(), work) };
+        let Prepared { shadows, plan, tiles, receivers } = prepared;
+        let tiles = tiles.take();
+        if self.view == 0 {
+            let p = plan.work;
+            (work.sun_tiles, work.sun_tiles_redrawn, work.atlas_halved, work.refused) =
+                (p.sun_tiles, p.sun_tiles_redrawn, p.atlas_halved, p.refused);
+        }
+        work.tile_draws = tiles.as_ref().map_or(0, TilePass::draws) as u32;
+        let mine = receivers.get(self.view).map_or(&[][..], Vec::as_slice);
+        work.sun_tiles_offscreen = mine.iter().filter(|(_, off, _)| *off).count() as u32;
         let [x, y, width, height] = texel_viewport(view.rect, target.size);
         let sun = SunFrame {
             clip: clip_rows(&view.camera.view_projection()),
@@ -293,22 +363,23 @@ impl ShadowStage {
         let formats = (target.color_format, target.depth_format);
         let mut lit: Vec<ReceiverPass> = Vec::new();
         {
-            let mut shadows = prepared.shadows.lock().unwrap_or_else(|e| e.into_inner());
-            for (tile, on) in &prepared.receivers[self.view] {
+            let mut shadows = shadows.lock().unwrap_or_else(|e| e.into_inner());
+            for (tile, _, on) in mine {
                 let receivers: Vec<SunReceiver<'_>> = on
                     .iter()
                     .map(|(mesh, centre, radius)| SunReceiver { mesh, centre: *centre, radius: *radius })
                     .collect();
-                lit.extend(shadows.prepare_receivers(&target.device, formats, &sun, &mut prepared.plan, Some(*tile), &receivers));
+                lit.extend(shadows.prepare_receivers(&target.device, formats, &sun, plan, Some(*tile), &receivers));
             }
         }
+        work.receiver_draws = lit.iter().map(ReceiverPass::draws).sum::<usize>() as u32;
         if tiles.is_none() && lit.is_empty() {
-            return nothing();
+            return (nothing(), work);
         }
         let draws = tiles.as_ref().map_or(0, TilePass::draws) + lit.iter().map(ReceiverPass::draws).sum::<usize>();
         let passes = usize::from(tiles.is_some()) + lit.len();
         let (colour, depth) = (target.color.clone(), target.depth.clone());
-        ExternalEncoded {
+        let encoded = ExternalEncoded {
             ranges: lit.len().max(1),
             draws,
             passes,
@@ -320,7 +391,8 @@ impl ShadowStage {
                     r.record(encoder, &colour, &depth);
                 }
             }),
-        }
+        };
+        (encoded, work)
     }
 }
 
@@ -442,6 +514,63 @@ mod tests {
         let parts = receiver_parts(&Ground, &scene, v, &caster);
         let keys: Vec<_> = parts.iter().map(|p| p.key).collect();
         assert_eq!(keys, [ReceiverKey::World(Owner::Cluster(0), 0)], "the ground alone receives");
+    }
+
+    /// The eyes of a head turned 45 degrees right of the hand-aimed retail
+    /// camera, each with a 90-degree lens: a caster 45 degrees right of
+    /// +x is in the right eye's frustum only and at the retail camera's
+    /// side, where its depth along that camera is nothing.
+    fn turned_eyes() -> ([RenderCamera; 2], RenderCamera) {
+        let s = std::f32::consts::FRAC_1_SQRT_2;
+        let lens = |position, forward| RenderCamera { position, forward, fov: std::f32::consts::FRAC_PI_2, ..camera() };
+        let left = lens([0.0, 0.03, 0.0], [s, s, 0.0]);
+        let right = lens([0.0, -0.03, 0.0], [s, -s, 0.0]);
+        let retail = lens([0.0; 3], [s, s, 0.0]);
+        ([left, right], retail)
+    }
+
+    /// Under hand aim the retail camera is not the head: a caster only the
+    /// right eye sees gets a tile sized by that eye, where the retail
+    /// camera, which sees it edge-on at no depth, would take the largest
+    /// tile the atlas has.
+    #[test]
+    fn a_caster_seen_only_by_the_right_eye_gets_a_tile_sized_by_that_eye() {
+        use crate::sun_tiles::{MAX_EDGE, SunTilePlanner, tile_edge};
+        let ([left, right], retail) = turned_eyes();
+        let c = NearbyCaster { sphere: ([5.0, -5.0, 0.0], 1.0), ..caster(0.5) };
+        let (centre, radius) = c.sphere;
+        assert!(offscreen(&[left], centre, radius), "the left eye does not see it");
+        assert!(!offscreen(&[right], centre, radius), "the right eye does");
+        assert!(!offscreen(&[left, right], centre, radius), "so the eyes' union does");
+        let height = 640;
+        let edge = |sights: &[RenderCamera]| {
+            let plan = SunTilePlanner::new(ATLAS_EDGE).plan(&[sun_caster(0, &c, sights, height)]);
+            assert_eq!(plan.tiles.len(), 1, "it gets a tile");
+            plan.tiles[0].edge
+        };
+        let by_right = tile_edge(sun_casters::camera_diameter(&right, height, centre, radius));
+        assert_eq!(edge(&[left, right]), by_right, "both eyes: the right eye's size");
+        assert!(by_right < MAX_EDGE);
+        assert_eq!(edge(&[retail]), MAX_EDGE, "the retail camera alone sizes it for no depth");
+    }
+
+    /// The walks of one two-eye draw (both eyes, a scope's ring) share one
+    /// slot for the prepared tiles, so the plan, the skinning and the tile
+    /// draws happen once a draw; a flat walk, another draw or another
+    /// scene gets a slot of its own.
+    #[test]
+    fn the_walks_of_a_two_eye_draw_share_one_plan() {
+        let a = scene(0x5ad0_0002, &[(0, 0.5)]);
+        let b = scene(0x5ad0_0002, &[(0, 0.5)]);
+        // Draw numbers far above the ones `immersive::begin_eye_draw` gives.
+        let draw = u64::MAX - 7;
+        let left = shared_prepared(Some(draw), &a);
+        let right = shared_prepared(Some(draw), &a);
+        assert!(Arc::ptr_eq(&left, &right), "the second eye reuses the first eye's slot");
+        assert!(!Arc::ptr_eq(&left, &shared_prepared(None, &a)), "a flat walk plans its own");
+        assert!(!Arc::ptr_eq(&shared_prepared(Some(draw), &a), &shared_prepared(Some(draw), &b)), "another scene");
+        let next = shared_prepared(Some(draw + 1), &a);
+        assert!(!Arc::ptr_eq(&left, &next), "the next draw plans again");
     }
 
     fn stage(slot: Slot, view: u8) -> FrameOp {

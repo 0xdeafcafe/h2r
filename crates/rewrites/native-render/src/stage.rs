@@ -274,6 +274,14 @@ pub trait Stage: Send {
         None
     }
 
+    /// What the object-shadow stage's record did with the sun tiles
+    /// (`frame_graph::shadows`): the shared plan's counts on every walk,
+    /// the tile draws on the walk that drew them, this walk's receiver
+    /// draws and offscreen casters. `None` for every other stage.
+    fn sun_work(&self) -> Option<crate::sun_tiles::SunWork> {
+        None
+    }
+
     /// Whether the stage belongs to a cone's shadowed passes or to its
     /// unshadowed draw; `None` for a stage that is neither.
     fn cones(&self) -> Option<Cones> {

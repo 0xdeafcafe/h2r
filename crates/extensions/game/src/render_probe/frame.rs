@@ -42,17 +42,18 @@ pub fn names(options: &RenderOptions) -> CaptureOptions {
 }
 
 /// The Vibey section of a report: what the render thread chose and the draws
-/// of the lights beyond the guest's, and under Shadows Ultra the cones it
-/// shadowed. The passes this renderer has no
-/// separate stage for (the tiles, the sun, the marks) report no draws.
+/// of the lights beyond the guest's, the object-shadow stage's sun tiles
+/// (`vibey.sun_tiles` its caster draws, `vibey.sun` its receiver draws),
+/// and under Shadows Ultra the cones it shadowed. The guest's own tiles
+/// and the marks have no stage of their own and report no draws.
 fn vibey_report(report: &FrameReport) -> Option<VibeyReport> {
     let vibey = report.vibey?;
     let pass = |name, draws| VibeyPass { name, draws, gpu_ns: None };
     Some(VibeyReport {
         passes: [
             pass(VibeyPassName::Tiles, 0),
-            pass(VibeyPassName::SunTiles, 0),
-            pass(VibeyPassName::Sun, 0),
+            pass(VibeyPassName::SunTiles, vibey.sun_tile_draws),
+            pass(VibeyPassName::Sun, vibey.sun_receiver_draws),
             pass(VibeyPassName::Marks, 0),
             pass(VibeyPassName::Lights, vibey.light_draws),
         ],
@@ -60,10 +61,10 @@ fn vibey_report(report: &FrameReport) -> Option<VibeyReport> {
         lights_shadowed: 0,
         lights_over_cap: vibey.lights_over_cap,
         lights_beyond_guest: vibey.lights_beyond_guest,
-        sun_tiles: 0,
-        sun_tiles_offscreen: 0,
-        sun_tiles_redrawn: 0,
-        atlas_halved: 0,
+        sun_tiles: vibey.sun_tiles,
+        sun_tiles_offscreen: vibey.sun_tiles_offscreen,
+        sun_tiles_redrawn: vibey.sun_tiles_redrawn,
+        atlas_halved: vibey.atlas_halved,
         tiles_refused: 0,
         cones_shadowed: vibey.cones_shadowed,
         cones_flagged_off: vibey.cones_flagged_off,
@@ -303,6 +304,13 @@ mod tests {
             cones_refused: 0,
             cones_drawn: 3,
             cones_kept: 1,
+            sun_tiles: 4,
+            sun_tiles_offscreen: 1,
+            sun_tiles_redrawn: 2,
+            atlas_halved: 0,
+            sun_refused: 0,
+            sun_tile_draws: 2,
+            sun_receiver_draws: 6,
         };
         let report = FrameReport {
             id: SceneId::default(),
@@ -317,9 +325,11 @@ mod tests {
         assert_eq!((got.lights_lit, got.lights_over_cap, got.lights_beyond_guest), (16, 4, 3));
         assert_eq!((got.cones_shadowed, got.cones_drawn, got.cones_kept), (3, 3, 1));
         assert_eq!((got.cones_flagged_off, got.flashlight_shadowed, got.shadows_over_cap), (3, 1, 2));
-        let lights = got.passes.iter().find(|p| p.name == VibeyPassName::Lights).unwrap();
-        assert_eq!(lights.draws, 5);
-        assert_eq!(got.passes.iter().map(|p| p.draws).sum::<u32>(), 5, "the other passes draw nothing here");
+        assert_eq!((got.sun_tiles, got.sun_tiles_offscreen, got.sun_tiles_redrawn), (4, 1, 2));
+        let draws = |name| got.passes.iter().find(|p| p.name == name).unwrap().draws;
+        assert_eq!(draws(VibeyPassName::Lights), 5);
+        assert_eq!((draws(VibeyPassName::SunTiles), draws(VibeyPassName::Sun)), (2, 6));
+        assert_eq!(got.passes.iter().map(|p| p.draws).sum::<u32>(), 13, "the guest's tiles and the marks draw nothing here");
         assert_eq!(vibey_report(&FrameReport { vibey: None, ..report }), None);
     }
 

@@ -23,7 +23,7 @@ The lights are retail's: 428 scenario placements, 1,033 object attachments (head
 - **Score.** Retail stores projected size and fade weight separately ("The light render path" in [vibey-lighting.md](vibey-lighting.md)).
 - **Lit.** A light whose owner chain reaches the view's own unit (its flashlight, its weapon's flash) is placed first. The Xbox drew a handful and the MCC restoration reads dark for culling early (**C**, [pstencil.md](../post/pstencil.md)); 16 is set by the budget, not by taste.
 - **Shading.** The implementation is picked by retail's choosers (`engine::light_passes`) with the renderer's shadow decision in place of the guest's. Specular is drawn where retail would draw it. The bump map is whatever the material's pass binds, so there is no table of normal maps to build.
-- **Extent.** Receivers are the instances and cluster parts that meet the light's bounds, under a scissor from the sphere's screen rectangle.
+- **Extent.** Receivers are the instances and cluster parts that meet the light's bounds, drawn over the whole view (no scissor: `host::WHOLE`), so the same passes serve each eye of a headset view.
 - **Constants.** `engine::light_constants` and `engine::shadow_constants` are pure. Extraction runs them for every candidate, so the scene carries each light's constants for both shadow decisions.
 
 Retail mode draws the candidates the guest drew, in its order.
@@ -32,7 +32,7 @@ Retail mode draws the candidates the guest drew, in its order.
 
 `light_choice::choose`, for each view of the scene, takes the lights with a candidate record that the view test admitted (`view_eligible`) or that the guest drew.
 
-- A light's score is its candidate's projected-size priority times its intensity. A missing, negative or non-finite product scores zero.
+- A light's score is its candidate's projected-size priority times its intensity. A missing, negative or non-finite product scores zero. A headset view (`View::eyes`, set by the frame step from the latched pose) takes the priority through its eyes instead (`score_seen`, `eye_priority`: the sphere's radius over its absolute depth along each eye, times the eye's vertical lens scale, the larger), since hand aim turns the retail camera retail's priority is taken along. Test: `a_headset_view_ranks_its_lights_by_the_eyes_not_the_hand_aimed_camera`.
 - Order: the view's own lights first, then the highest scores, ties by lower datum index, then by handle, then the host lights by seat. The order is total, so a scene gives the same lights in the same order whatever the candidates' order.
 - The views of split screen share `LIT_CAP` equally, the remainder going one each to the first views (`view_caps`: three views take 6, 5 and 5). A second record of a view is chosen alike and counted once.
 - Under Vibey the frame graph reports `lights_lit`, `lights_over_cap` and `lights_beyond_guest` (the lit game lights the guest did not draw, `ViewChoice::beyond_guest`).

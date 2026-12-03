@@ -161,6 +161,13 @@ pub struct View {
     /// respawns and the distance backstop).
     pub cut: bool,
     pub camera: Camera,
+    /// The two eyes of a headset view, as the frame step placed them for
+    /// its gather (`immersive::pose_eyes`); `None` in flat play. Vibey's
+    /// light choice scores against them in place of `camera`, which hand
+    /// aim turns away from the head
+    /// (docs/rewrites/native-render/lighting/vibey-lighting.md, "VR: two eyes").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub eyes: Option<[Camera; 2]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub display_transparents: Option<std::sync::Arc<crate::transparent::DisplayTransparentQueue>>,
     /// Into [`FrameScene::clusters`].

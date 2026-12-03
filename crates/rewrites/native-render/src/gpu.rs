@@ -400,6 +400,9 @@ struct SunState {
     /// ([`GpuWorld::sun_frame`]).
     local: std::sync::Mutex<crate::local_shadows::LocalShadowMaps>,
     device: wgpu::Device,
+    /// The two-eye draw whose cascades were last drawn
+    /// ([`crate::immersive::WalkEyes::draw`]): its other walks reuse them.
+    cascades_drawn_for: std::sync::Mutex<Option<u64>>,
 }
 
 /// One view's sun: the writes to run ahead of the world's packets, and the
@@ -416,6 +419,9 @@ struct SunPass {
     casters: Vec<crate::sun_tiles_gpu::SunMesh>,
     /// The view's local-light faces and the device that draws them.
     local: Option<(crate::local_shadows::LocalPass, wgpu::Device)>,
+    /// The cascades are the two-eye draw's an earlier walk drew: only the
+    /// local faces are drawn.
+    cascades_drawn: bool,
 }
 
 /// The depth pass shared with [`GpuWorld`] so a recorded pass outlives the
@@ -426,7 +432,9 @@ impl SunFrame {
     /// Records the cascades: the static world, then the scene's casters.
     pub fn record(&self, encoder: &mut wgpu::CommandEncoder) {
         let p = &self.pass;
-        p.depth_draws.record(encoder, &p.shared, &p.geometry, &p.casters);
+        if !p.cascades_drawn {
+            p.depth_draws.record(encoder, &p.shared, &p.geometry, &p.casters);
+        }
         if let Some((local, device)) = &p.local {
             local.record(device, encoder, &p.depth_draws, &p.geometry, &p.casters);
         }
@@ -435,7 +443,8 @@ impl SunFrame {
     /// Cascade draws the pass makes (the casters count once a cascade).
     pub fn draws(&self) -> usize {
         let per = usize::from(!self.pass.geometry.ranges.is_empty()) + self.pass.casters.len();
-        (crate::sun_world::CASCADES + self.pass.local.as_ref().map_or(0, |(l, _)| l.faces())) * per
+        let cascades = if self.pass.cascades_drawn { 0 } else { crate::sun_world::CASCADES };
+        (cascades + self.pass.local.as_ref().map_or(0, |(l, _)| l.faces())) * per
     }
 }
 
@@ -702,6 +711,7 @@ impl GpuWorld {
             reach,
             local: std::sync::Mutex::new(crate::local_shadows::LocalShadowMaps::new(device)),
             device: device.clone(),
+            cascades_drawn_for: std::sync::Mutex::new(None),
         });
         true
     }
@@ -723,12 +733,25 @@ impl GpuWorld {
     /// [`crate::sun_tiles_gpu::SunMesh`] in world space) drawn into the
     /// cascades after the static world. `None` when the world has no sun
     /// bake or the view's clip rows cannot be inverted.
+    ///
+    /// In a two-eye draw ([`crate::immersive::walk_eyes`]) the cascades are
+    /// fitted to the cover of both eyes ([`crate::immersive::cover`]), not
+    /// to `camera` (the retail lens, which hand aim turns), and drawn once:
+    /// the draw's later walks reuse them, each with its own block.
     pub fn sun_frame(
         &self, view: &ViewInputs, camera: &RenderCamera, casters: &[crate::sun_tiles_gpu::SunMesh],
         lights: &[crate::local_shadows::Candidate],
     ) -> Option<SunFrame> {
         let sun = self.sun.as_ref()?;
         let to_sun = self.programs.as_ref()?.sun_direction()?;
+        let camera = &crate::immersive::walk_cover_or(*camera);
+        let cascades_drawn = {
+            let draw = crate::immersive::walk_eyes().map(|w| w.draw);
+            let mut last = sun.cascades_drawn_for.lock().unwrap_or_else(|e| e.into_inner());
+            let drawn = draw.is_some() && *last == draw;
+            *last = draw;
+            drawn
+        };
         let cascades = crate::sun_world::fit(camera, to_sun, sun.reach);
         let block = crate::sun_world::SunBlock::new(view, camera, &cascades, to_sun)?;
         let mut writes = sun.depth.writes(&cascades);
@@ -742,6 +765,7 @@ impl GpuWorld {
                 geometry: sun.geometry.clone(),
                 casters: casters.to_vec(),
                 local,
+                cascades_drawn,
             },
         })
     }
