@@ -93,7 +93,7 @@ material setups never run.
 
 | Guest | Rust | Item |
 |---|---|---|
-| `0x0004f7e0(ecx bitmap, samples, count, image, cos, sin, chain, option, depth)` (`ret 0x20`), from the light volume `0x0004f010` and the trail `0x000508d0` | `sprites`: one billboard a sample (stride `0x18`: position, two sizes, colour), the larger size its width, turned by words 3 and 4; with `chain` (the trail's), `chained`: see below | `Billboard`, `BillboardPass::LightVolume`, blend mode 3 |
+| `0x0004f7e0(ecx bitmap, samples, count, image, cos, sin, chain, option, depth)` (`ret 0x20`), from the light volume `0x0004f010` and the trail `0x000508d0` | `sprites`: one billboard a sample (stride `0x18`: position, two sizes, colour), the larger size its width, turned by words 3 and 4; with `chain` (the trail's), `chained`: see below; the bitmap and image by `material` (see below) | `Billboard`, `BillboardPass::LightVolume`, blend mode 3 |
 | `0x0002e9e0`'s reflection loop, from `0x0002f023` (`FLARE_REFLECTION_DRAW`) to the billboard call's return `0x0002f24c` | `reflection`: the bitmap the lens tag's (`+0x24`), the image the reflection's (`+4`), depth tested by its flag bit 3 | `Billboard`, `BillboardPass::Reflection { secondary }` |
 
 The one frame makes the reflection loop in Rust (`render_bridge::flare_pass`): at the end of a late game view's post it resets the late list (`0x004c19c0`, `0x004c1a04`), walks the view's active class 0 to 3 flares as the walker `0x00020bb0(view, 0xf, 0, 0, 0, 0x0002e9e0)` does, and ports the callback's culls and per-reflection set-up (visibility `0x00020d80`, the spin `0x0002f2d0`, the lens's functions through `engine::screen_effects::{property_at, function_at}`). Each reflection that survives is a `ReflectionFrame` turned into a billboard item of the open view by `native_billboards::reflection_billboard`, the code the hook at `0x0002f023` also uses. Tests: `flare_pass` `the_passs_reflections_and_glows_reach_the_frame`, `frame-scene` `a_flare_reflection_reaches_the_views_frame`.
@@ -117,6 +117,19 @@ alpha the vertex alpha, `s` register 8) is `StripDraw.mode.z` of
 `particle_draw.wgsl`'s strip draw. The bitmap is decoded from the
 running map by the effects' host (`Host::register_bitmap`).
 
+The leaf binds its bitmap at `0x0004f831`..`0x0004f857`
+(`native_billboards::material`). A layer's bitmap (ECX, the light volume
+layer's `+8`) binds through `0x00014560`. A layer with no bitmap (-1),
+such as the bolt bodies of the plasma pistol, needler, Covenant turrets
+and Sentinel Enforcer rockets, and the Pelican, Phantom, Spectre and
+Wraith thrusters and vents, binds the rasterizer data's glow
+(`[[0x00485a80] + 0x34]`, `rasterizer\glow`,
+`tags::material::RASTERIZER_GLOW`) through `0x00014480`. Both wrap the
+image (word 2) by the bitmap's image count (`bitm +0x44`, `idiv`, so the
+remainder keeps the image's sign). Tests: `native_billboards::tests`
+(`a_layer_with_no_bitmap_draws_the_rasterizers_glow`,
+`a_binding_the_leaf_cannot_make_is_named`).
+
 A chain (`0x0004f87b`..`0x0004f9e5`) is one sprite a pair of samples.
 For each pair, the leaf:
 
@@ -139,9 +152,21 @@ entry (`native_light_volume_sprites`) so it can make those calls. Tests:
 `a_chain_longer_than_the_frame_is_refused`).
 
 Gaps, logged once by name (`light volume sprites: <cause>`): the
-depth-faded sprite (`0x000484b0`), the default bitmap, a chain of more
-than 256 samples (`chain_count`, more than the leaf's frame holds), a
-bitmap that does not decode, no open view.
+depth-faded sprite (`0x000484b0`); a layer with no bitmap when the
+globals have no rasterizer data (`default_bitmap_no_rasterizer`, where
+retail's read faults) or its glow is unset (`default_bitmap_unset`,
+where retail draws with the texture the stage held); a bitmap with no
+images (`bitmap_no_images`) or an image that wraps below zero
+(`image_negative`), where `0x00137550` finds none and retail keeps the
+stage's texture; a chain of more than 256 samples (`chain_count`, more
+than the leaf's frame holds); a bitmap that does not decode; no open
+view.
+
+Counters (`render.scene`): `scene_effect_sprites_pushed` (billboards
+the leaf pushed to the open view), `scene_effect_sprites_glow` (of
+those, the ones drawn with the rasterizer's glow) and
+`scene_effect_sprites_refused_<cause>` (calls that drew nothing, by the
+cause's first word, such as `depth_faded` or `default_bitmap_unset`).
 
 ### Additional immediate effect leaves
 
@@ -512,7 +537,10 @@ at `0x0002c19a`):
 - A sorted beam row (`0x00156e10`) is a gap: no stage draws it.
 - Counters (`render.scene`): `scene_effect_contrails_queued`,
   `scene_effect_contrail_draws`, `scene_effect_light_volumes`,
-  `scene_effect_lightning`.
+  `scene_effect_lightning` (rows whose handler ran, counted before it
+  runs), and the sprite leaf's `scene_effect_sprites_pushed`,
+  `scene_effect_sprites_glow` and `scene_effect_sprites_refused_<cause>`
+  ([Billboards](#billboards)): what the rows drew.
 - Tests: `one_frame::effects::tests`
   (`the_contrail_walk_queues_the_masked_channels_of_two_points_or_more`,
   `contrail_light_volume_and_lightning_rows_are_drawn_by_their_handler`,

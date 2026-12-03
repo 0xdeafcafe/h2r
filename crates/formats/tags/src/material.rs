@@ -416,6 +416,11 @@ pub const RASTERIZER_ATTENUATION: u32 = 4;
 /// and 27 bind when their own source is absent (`0x000196d3`,
 /// `0x000198d8`, `0x00019b29`).
 pub const RASTERIZER_DEFAULT: u32 = 0x64;
+/// The element's glow bitmap (`+0x34`, the datum word of the tag
+/// reference at `+0x30`, `rasterizer\glow`): what the sprite leaf
+/// `0x0004f7e0` binds for a light volume layer with no bitmap
+/// (`0x0004f848`), and the flare pass's masked sample (`0x00047331`).
+pub const RASTERIZER_GLOW: u32 = 0x34;
 pub const RASTERIZER_NORMALIZATION: u32 = 0xc;
 /// The element's bitmap datum engine textures 14 and 15 bind (`+0x14`,
 /// the datum word of the tag reference at `+0x10`: `0x000197e6` and

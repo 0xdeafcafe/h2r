@@ -12,11 +12,16 @@
 //!
 //! A call this cannot make a billboard of is a gap, logged once by name
 //! (`light volume sprites: <cause>`, `flare reflection: <cause>`): the
-//! depth-faded sprite (`0x000484b0`), the default bitmap, a chain longer
-//! than the leaf's frame holds, a bitmap the host cannot register, no
-//! open view.
+//! depth-faded sprite (`0x000484b0`), a binding [`material`] cannot make
+//! (no rasterizer glow for a layer with no bitmap, a bitmap with no
+//! images), a chain longer than the leaf's frame holds, a bitmap the host
+//! cannot register, no open view. A layer with no bitmap draws the
+//! rasterizer data's glow, as the leaf binds it. `render.scene` counts
+//! the sprites pushed and the refusals by cause ([`counters`]).
 
-use std::sync::Arc;
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use frame_scene::effect::{Billboard, BillboardPass, EffectItem, EffectMaterial};
 use guest_layout::entry::{Cx, EntryError, EntryFuture, GuestCall, Ret};
@@ -101,19 +106,67 @@ pub fn sprites(mem: &dyn GuestMemory, call: &SpriteCall) -> Result<Vec<Billboard
     if call.chain {
         return Err("chain (0x000501e0, 0x00030830)");
     }
-    refused(call)?;
-    billboards(mem, call, call.samples, call.count, |_| call.turn)
+    let material = material(mem, call)?;
+    billboards(mem, &material, call.samples, call.count, |_| call.turn)
 }
 
-/// What no sprite of the call is made for.
-fn refused(call: &SpriteCall) -> Result<(), &'static str> {
+/// `[0x00485a80]`: the globals' first rasterizer data element (zero when
+/// the block is empty), whose glow bitmap
+/// ([`tags::material::RASTERIZER_GLOW`]) the leaf binds for a call with
+/// no bitmap.
+pub const RASTERIZER: u32 = 0x0048_5a80;
+
+/// The material the call's sprites draw with: the bitmap and image the
+/// leaf binds (`0x0004f831`..`0x0004f857`), blend mode 3.
+///
+/// A call's bitmap (ECX, the layer's `+8`, passed at `0x0004f787`) of -1
+/// binds the rasterizer data's glow (`mov ecx, [0x00485a80]`,
+/// `mov eax, [ecx + 0x34]`, then `0x00014480`); any other binds through
+/// `0x00014560`. Both wrap the image (word 2) by the bitmap's image count
+/// (`bitm +0x44`, `idiv`: the remainder takes the image's sign) before
+/// `0x00137550` finds it.
+///
+/// Refused by name: the depth-faded sprite (`0x000484b0`); a call with no
+/// bitmap when the globals have no rasterizer data
+/// (`default_bitmap_no_rasterizer`: `[0x00485a80]` zero, where retail's
+/// read faults) or its glow is unset (`default_bitmap_unset`:
+/// `0x00014480` binds nothing and the guest draws with the texture the
+/// stage held); a bitmap with no images (`bitmap_no_images`) or an image
+/// that wraps below zero (`image_negative`: `0x00137550` finds none and
+/// the stage keeps its texture).
+pub fn material(mem: &dyn GuestMemory, call: &SpriteCall) -> Result<EffectMaterial, &'static str> {
     if call.depth {
         return Err("depth_faded (0x000484b0)");
     }
-    if call.bitmap == u32::MAX {
-        return Err("default_bitmap");
+    let bitmap = if call.bitmap == u32::MAX {
+        let element = mem.u32(RASTERIZER).map_err(|_| "rasterizer_unread")?;
+        if element == 0 {
+            return Err("default_bitmap_no_rasterizer");
+        }
+        let glow = mem
+            .u32(element.wrapping_add(tags::material::RASTERIZER_GLOW))
+            .map_err(|_| "rasterizer_unread")?;
+        if glow == u32::MAX {
+            return Err("default_bitmap_unset");
+        }
+        glow
+    } else {
+        call.bitmap
+    };
+    // `mov ecx, [0x004e3b44]`; `mov eax, [(datum & 0xffff) * 16 + ecx + 8]`.
+    let instances = mem.u32(engine::particle_walk::TAGS).map_err(|_| "bitmap_unread")?;
+    let data = mem
+        .u32(instances.wrapping_add((bitmap & 0xffff) << 4).wrapping_add(8))
+        .map_err(|_| "bitmap_unread")?;
+    let count = mem.u32(data.wrapping_add(0x44)).map_err(|_| "bitmap_unread")? as i32;
+    if count <= 0 {
+        return Err("bitmap_no_images");
     }
-    Ok(())
+    let image = i32::from(call.image) % count;
+    if image < 0 {
+        return Err("image_negative");
+    }
+    Ok(EffectMaterial { bitmap, image: image as i16, blend: BLEND, flags: 0, map_flags: 0 })
 }
 
 /// The direction from the chain's sample at `sample` to the next
@@ -154,12 +207,13 @@ pub fn chain_turn(projected: Option<[f32; 2]>) -> [f32; 2] {
 /// projection are in the leaf's frame below the call's return address, as
 /// the guest's.
 pub async fn chained(cx: &Cx, call: &SpriteCall) -> Result<Result<Vec<Billboard>, &'static str>, EntryError> {
-    if let Err(cause) = refused(call) {
-        return Ok(Err(cause));
-    }
     if call.count > CHAIN_MAX {
         return Ok(Err("chain_count"));
     }
+    let material = match cx.read(|m| material(m, call)) {
+        Ok(material) => material,
+        Err(cause) => return Ok(Err(cause)),
+    };
     let pairs = call.count.saturating_sub(1).max(0);
     let frame = cx.entry().esp.wrapping_sub(CHAIN_FRAME);
     let (direction, projected, made) = (frame, frame + 0x10, frame + 0x100);
@@ -198,19 +252,19 @@ pub async fn chained(cx: &Cx, call: &SpriteCall) -> Result<Result<Vec<Billboard>
         };
         turns.push(chain_turn(result));
     }
-    Ok(cx.read(|m| billboards(m, call, made, pairs, |i| turns[i as usize])))
+    Ok(cx.read(|m| billboards(m, &material, made, pairs, |i| turns[i as usize])))
 }
 
-/// The billboards of `count` samples at `samples`, the sample `i`'s turn
-/// `turn(i)`.
+/// The billboards of `count` samples at `samples` drawn with `material`,
+/// the sample `i`'s turn `turn(i)`.
 fn billboards(
     mem: &dyn GuestMemory,
-    call: &SpriteCall,
+    material: &EffectMaterial,
     samples: u32,
     count: i32,
     turn: impl Fn(u32) -> [f32; 2],
 ) -> Result<Vec<Billboard>, &'static str> {
-    let material = EffectMaterial { bitmap: call.bitmap, image: call.image, blend: BLEND, flags: 0, map_flags: 0 };
+    let material = *material;
     let mut out = Vec::new();
     for i in 0..u32::try_from(count).unwrap_or(0) {
         let at = samples.wrapping_add(i * SAMPLE);
@@ -357,16 +411,58 @@ pub(crate) fn push(mem: &dyn GuestMemory, billboards: Vec<Billboard>) -> Result<
 fn sprites_entry(cx: Cx) -> EntryFuture {
     Box::pin(async move {
         let e = cx.entry();
-        let made = match cx.read(|m| sprite_call(m, e.esp, e.ecx)) {
+        let call = cx.read(|m| sprite_call(m, e.esp, e.ecx));
+        let made = match call {
             Ok(call) if call.chain => chained(&cx, &call).await?,
             Ok(call) => cx.read(|m| sprites(m, &call)),
             Err(cause) => Err(cause),
         };
-        if let Err(cause) = made.and_then(|b| cx.read(|m| push(m, b))) {
-            crate::gap::once(format_args!("light volume sprites: {cause}"));
+        let pushed = made.and_then(|b| {
+            let n = b.len() as u64;
+            cx.read(|m| push(m, b)).map(|()| n)
+        });
+        match pushed {
+            Ok(n) => {
+                SPRITES_PUSHED.fetch_add(n, Ordering::Relaxed);
+                if call.is_ok_and(|c| c.bitmap == u32::MAX) {
+                    SPRITES_GLOW.fetch_add(n, Ordering::Relaxed);
+                }
+            }
+            Err(cause) => {
+                refuse(cause);
+                crate::gap::once(format_args!("light volume sprites: {cause}"));
+            }
         }
         Ok(Ret::new((e.eax & !0xff) | 1, 0x20))
     })
+}
+
+/// Sprites the leaf pushed to the open view, and of those the ones that
+/// bound the rasterizer's glow (a call with no bitmap, [`material`]).
+static SPRITES_PUSHED: AtomicU64 = AtomicU64::new(0);
+static SPRITES_GLOW: AtomicU64 = AtomicU64::new(0);
+/// Leaf calls that drew nothing, by cause (its first word).
+static SPRITES_REFUSED: Mutex<BTreeMap<&'static str, u64>> = Mutex::new(BTreeMap::new());
+
+fn refuse(cause: &'static str) {
+    let name = cause.split(' ').next().unwrap_or(cause);
+    *SPRITES_REFUSED.lock().unwrap_or_else(|e| e.into_inner()).entry(name).or_default() += 1;
+}
+
+/// `render.scene`: the sprite leaf's billboards pushed to the open view
+/// (`scene_effect_sprites_pushed`), of those the ones drawn with the
+/// rasterizer's glow (`scene_effect_sprites_glow`), and its calls that
+/// drew nothing by cause (`scene_effect_sprites_refused_<cause>`, the
+/// cause's first word: `depth_faded`, `chain_count`,
+/// `default_bitmap_unset`, `bitmap_decode`, `no_view`, ...).
+pub fn counters() -> Vec<(String, u64)> {
+    let mut out = vec![
+        ("scene_effect_sprites_pushed".to_owned(), SPRITES_PUSHED.load(Ordering::Relaxed)),
+        ("scene_effect_sprites_glow".to_owned(), SPRITES_GLOW.load(Ordering::Relaxed)),
+    ];
+    let refused = SPRITES_REFUSED.lock().unwrap_or_else(|e| e.into_inner());
+    out.extend(refused.iter().map(|(cause, n)| (format!("scene_effect_sprites_refused_{cause}"), *n)));
+    out
 }
 
 pub(crate) fn build(b: &mut Builder) {
@@ -414,9 +510,31 @@ mod tests {
         }
     }
 
+    /// The tag instances (`[0x004e3b44]`) and the rasterizer data element
+    /// (`[0x00485a80]`) the leaf's binding reads.
+    const TABLE: u32 = BASE + 0x800;
+    const ELEMENT: u32 = BASE + 0xa00;
+    /// The layer's bitmap (index 2) and the rasterizer's glow (index 5).
+    const LAYER: u32 = 0xe001_0002;
+    const GLOW: u32 = 0xe005_0005;
+
+    /// Memory that reaches the two globals, the layer's bitmap holding
+    /// `layer` images and the glow `glow`.
+    fn memory(layer: u32, glow: u32) -> FlatMemory {
+        let mut m = FlatMemory::new(BASE, 0x0040_0000);
+        m.set_u32(engine::particle_walk::TAGS, TABLE).unwrap();
+        m.set_u32(RASTERIZER, ELEMENT).unwrap();
+        m.set_u32(ELEMENT + tags::material::RASTERIZER_GLOW, GLOW).unwrap();
+        for (index, data, count) in [(2, BASE + 0xb00, layer), (5, BASE + 0xc00, glow)] {
+            m.set_u32(TABLE + index * 16 + 8, data).unwrap();
+            m.set_u32(data + 0x44, count).unwrap();
+        }
+        m
+    }
+
     #[test]
     fn each_sample_is_a_billboard_of_its_larger_size_and_its_second() {
-        let mut m = FlatMemory::new(BASE, 0x1000);
+        let mut m = memory(1, 1);
         call_frame(&mut m, 3, 0, 0);
         for (i, (a, b)) in [(4.0, 2.0), (1.0, 3.0), (5.0, 0.0)].into_iter().enumerate() {
             let at = SAMPLES + i as u32 * SAMPLE;
@@ -441,8 +559,40 @@ mod tests {
         assert_eq!(sprites(&m, &sprite_call(&m, ESP, 1).unwrap()), Err("chain (0x000501e0, 0x00030830)"));
         call_frame(&mut m, 1, 0, 1);
         assert_eq!(sprites(&m, &sprite_call(&m, ESP, 1).unwrap()), Err("depth_faded (0x000484b0)"));
+    }
+
+    /// A layer with no bitmap (-1) draws with the rasterizer data's glow
+    /// (`[[0x00485a80] + 0x34]`, `0x0004f848`), its image wrapped by the
+    /// glow's image count as `0x00014480` does; a layer's own bitmap wraps
+    /// the same way (`0x00014560`).
+    #[test]
+    fn a_layer_with_no_bitmap_draws_the_rasterizers_glow() {
+        let mut m = memory(3, 4);
         call_frame(&mut m, 1, 0, 0);
-        assert_eq!(sprites(&m, &sprite_call(&m, ESP, u32::MAX).unwrap()), Err("default_bitmap"));
+        m.set_u32(SAMPLES + 0xc, 2f32.to_bits()).unwrap();
+        m.set_u32(SAMPLES + 0x10, 2f32.to_bits()).unwrap();
+        m.set_u32(ESP + 4 + 8, 6).unwrap();
+        let glow = sprites(&m, &sprite_call(&m, ESP, u32::MAX).unwrap()).unwrap();
+        assert_eq!(glow.len(), 1);
+        assert_eq!((glow[0].material.bitmap, glow[0].material.image, glow[0].material.blend), (GLOW, 2, BLEND));
+        let layer = sprites(&m, &sprite_call(&m, ESP, LAYER).unwrap()).unwrap();
+        assert_eq!((layer[0].material.bitmap, layer[0].material.image), (LAYER, 0), "6 wraps by 3 images");
+    }
+
+    /// What the binding cannot draw is named: no rasterizer data, an unset
+    /// glow, a bitmap with no images, an image that wraps below zero.
+    #[test]
+    fn a_binding_the_leaf_cannot_make_is_named() {
+        let mut m = memory(0, 4);
+        call_frame(&mut m, 1, 0, 0);
+        let call = |m: &FlatMemory, bitmap| material(m, &sprite_call(m, ESP, bitmap).unwrap());
+        assert_eq!(call(&m, LAYER), Err("bitmap_no_images"));
+        m.set_u32(ESP + 4 + 8, 0xffff).unwrap();
+        assert_eq!(call(&m, u32::MAX), Err("image_negative"), "-1 % 4 is -1");
+        m.set_u32(ELEMENT + tags::material::RASTERIZER_GLOW, u32::MAX).unwrap();
+        assert_eq!(call(&m, u32::MAX), Err("default_bitmap_unset"));
+        m.set_u32(RASTERIZER, 0).unwrap();
+        assert_eq!(call(&m, u32::MAX), Err("default_bitmap_no_rasterizer"));
     }
 
     #[test]
@@ -471,6 +621,9 @@ mod tests {
         let mut g = FakeGuest::new();
         g.map(STACK - 0x3000, 0x4000).map(BASE, 0x1000).map(0x0045_d000, 0x1000);
         g.put_f32(ONE, 1.0).put_f32(SHORTEST, 1e-4);
+        // The layer's bitmap, one image: the call's image 2 wraps to 0.
+        g.map(0x004e_3000, 0x1000).put_u32(engine::particle_walk::TAGS, TABLE);
+        g.put_u32(TABLE + 2 * 16 + 8, BASE + 0xb00).put_u32(BASE + 0xb00 + 0x44, 1);
         for (k, w) in [SAMPLES, 3, 2, 0, 0, 1, 1, 0].into_iter().enumerate() {
             g.put_u32(STACK + 4 + 4 * k as u32, w);
         }

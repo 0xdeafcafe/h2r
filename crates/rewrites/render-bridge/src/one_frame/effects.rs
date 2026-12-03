@@ -496,7 +496,9 @@ fn layer_items(m: &dyn GuestMemory) -> Result<u64, MemFault> {
 /// undrawn (`scene_effect_layer_items`), contrail channels queued
 /// (`scene_effect_contrails_queued`) and drawn
 /// (`scene_effect_contrail_draws`), and light volume and lightning rows
-/// drawn (`scene_effect_light_volumes`, `scene_effect_lightning`).
+/// whose handler ran (`scene_effect_light_volumes`,
+/// `scene_effect_lightning`), then the sprite leaf's own: sprites pushed
+/// and calls refused by cause (`crate::native_billboards::counters`).
 pub fn counters() -> Vec<(String, u64)> {
     [
         ("scene_effect_contrails_queued", &CONTRAILS_QUEUED),
@@ -513,6 +515,7 @@ pub fn counters() -> Vec<(String, u64)> {
     ]
     .into_iter()
     .map(|(name, n)| (name.to_owned(), n.load(Ordering::Relaxed)))
+    .chain(crate::native_billboards::counters())
     .collect()
 }
 

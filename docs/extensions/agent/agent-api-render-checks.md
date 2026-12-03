@@ -469,10 +469,16 @@ h2 agent render.parity '{"arm": true}'
   `scene_effect_unseen`, `scene_effect_system_updates`,
   `scene_effect_stopped`, `scene_effect_sorted_draws`,
   `scene_effect_layer_items`, `scene_effect_contrails_queued`,
-  `scene_effect_contrail_draws`, `scene_effect_light_volumes` and
-  `scene_effect_lightning` (the last four: contrail channels the view's
+  `scene_effect_contrail_draws`, `scene_effect_light_volumes`,
+  `scene_effect_lightning` (these four: contrail channels the view's
   walk queued and contrail rows drawn, light volume and lightning rows
-  drawn) (the main view's effects update: views run,
+  whose handler ran), `scene_effect_sprites_pushed`,
+  `scene_effect_sprites_glow` and `scene_effect_sprites_refused_<cause>`
+  (the sprite leaf `0x0004f7e0` those rows reach: billboards pushed to
+  the view, of those the ones drawn with the rasterizer's glow for a
+  layer with no bitmap, and calls that drew nothing by cause; a light
+  volume row that draws nothing shows here, not in
+  `scene_effect_light_volumes`) (the main view's effects update: views run,
   active particle systems walked, of those the ones outside the view's
   visible clusters, particle systems given their per-view update, views
   that stopped at a system they do not read, sorted particle locations
