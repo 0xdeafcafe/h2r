@@ -27,6 +27,10 @@ const RADIUS: usize = 0xec;
 /// pass stamp, the first cluster reference word.
 const STAMP: usize = 0x0c;
 const CLUSTER: usize = 0x48;
+/// The sphere the frame's light fields measure the camera's distance to
+/// (`0x000c12d0`): centre `+0x28`, radius `+0x34`, written by the link.
+const VIEW_CENTRE: usize = 0x28;
+const VIEW_RADIUS: usize = 0x34;
 /// Flag bits (`sim_objects::lights::flag`).
 const ACTIVE: u16 = 2;
 const LINKED: u16 = 8;
@@ -39,8 +43,10 @@ fn handle(v: u32) -> Value {
     if v == u32::MAX { Value::Null } else { json!(format!("{v:#010x}")) }
 }
 
-/// One guest light as JSON.
-fn light_json(h: u32, r: &LightRecord, in_store: Option<bool>) -> Value {
+/// One guest light as JSON. `listed` says whether the light reference
+/// list of its cluster (`+0x48`) names it, the list the visible-light
+/// gather walks (`None`: no cluster, or the lists did not read).
+fn light_json(h: u32, r: &LightRecord, listed: Option<bool>, in_store: Option<bool>) -> Value {
     let b = &r.raw[..];
     json!({
         "handle": format!("{h:#010x}"),
@@ -66,13 +72,16 @@ fn light_json(h: u32, r: &LightRecord, in_store: Option<bool>) -> Value {
         "visible_weight": r.visible_weight,
         "stamp": u32::from_le_bytes(b[STAMP..STAMP + 4].try_into().expect("four bytes")),
         "cluster": u16::from_le_bytes(b[CLUSTER..CLUSTER + 2].try_into().expect("two bytes")),
+        "listed": listed,
+        "view_centre": [f(b, VIEW_CENTRE), f(b, VIEW_CENTRE + 4), f(b, VIEW_CENTRE + 8)],
+        "view_radius": f(b, VIEW_RADIUS),
         "in_store": in_store,
     })
 }
 
-/// The guest's live lights, by slot: `(handle, record)`. `None` with no
-/// map (no array) or an array that is not the lights'.
-pub fn guest_lights(m: &dyn GuestMemory) -> Option<Vec<(u32, LightRecord)>> {
+/// The guest's live lights, by slot: `(handle, record, listed)`. `None`
+/// with no map (no array) or an array that is not the lights'.
+pub fn guest_lights(m: &dyn GuestMemory) -> Option<Vec<(u32, LightRecord, Option<bool>)>> {
     let ptr = m.u32(light::ARRAY_POINTER).ok().filter(|&p| p != 0)?;
     let array = DatumArray::at(ptr);
     let header = array.header(m).ok()?;
@@ -91,14 +100,20 @@ pub fn guest_lights(m: &dyn GuestMemory) -> Option<Vec<(u32, LightRecord)>> {
         if h.0 >> 16 == 0 {
             continue;
         }
-        out.push((h.0, LightRecord::parse(&bytes)));
+        let record = LightRecord::parse(&bytes);
+        let cluster = u16::from_le_bytes([bytes[CLUSTER], bytes[CLUSTER + 1]]);
+        let listed = (cluster != u16::MAX)
+            .then(|| scene_extract::lights::gather::read_world_why(m, &[cluster]).ok())
+            .flatten()
+            .and_then(|w| w.refs.get(&cluster).map(|refs| refs.contains(&h.0)));
+        out.push((h.0, record, listed));
     }
     Some(out)
 }
 
 /// `sim.lights`' answer from the guest's lights and the handles the sim's
 /// table holds (`None` when it was not read).
-pub fn answer(params: &Value, guest: Option<Vec<(u32, LightRecord)>>, store: Option<Vec<u32>>, tick: Option<u32>) -> Result<Value, RpcError> {
+pub fn answer(params: &Value, guest: Option<Vec<(u32, LightRecord, Option<bool>)>>, store: Option<Vec<u32>>, tick: Option<u32>) -> Result<Value, RpcError> {
     if !params.is_null() && !params.as_object().is_some_and(|p| p.is_empty()) {
         return Err(RpcError::new(code::INVALID_PARAMS, format!("{METHOD} takes no parameters")));
     }
@@ -107,10 +122,10 @@ pub fn answer(params: &Value, guest: Option<Vec<(u32, LightRecord)>>, store: Opt
     };
     let lights: Vec<Value> = guest
         .iter()
-        .map(|(h, r)| light_json(*h, r, store.as_ref().map(|s| s.contains(h))))
+        .map(|(h, r, listed)| light_json(*h, r, *listed, store.as_ref().map(|s| s.contains(h))))
         .collect();
     let store_only: Option<Vec<String>> = store.as_ref().map(|s| {
-        s.iter().filter(|h| !guest.iter().any(|(g, _)| g == *h)).map(|h| format!("{h:#010x}")).collect()
+        s.iter().filter(|h| !guest.iter().any(|(g, _, _)| g == *h)).map(|h| format!("{h:#010x}")).collect()
     });
     Ok(json!({
         "tick": tick,
@@ -146,7 +161,7 @@ mod tests {
 
     #[test]
     fn a_light_reads_its_fields_and_whether_the_sims_table_holds_it() {
-        let guest = vec![(0xe97d_0001, record(1 | ACTIVE | LINKED, 3.0)), (0xe97e_0002, record(1, 4.0))];
+        let guest = vec![(0xe97d_0001, record(1 | ACTIVE | LINKED, 3.0), Some(true)), (0xe97e_0002, record(1, 4.0), None)];
         let v = answer(&Value::Null, Some(guest), Some(vec![0xe97d_0001, 0xe980_0005]), Some(9)).unwrap();
         assert_eq!(v["count"], 2);
         assert_eq!(v["lights"][0]["handle"], "0xe97d0001");
@@ -157,6 +172,8 @@ mod tests {
         assert_eq!(v["lights"][0]["radius"], 2.5);
         assert_eq!(v["lights"][0]["in_store"], true);
         assert_eq!(v["lights"][0]["visible_weight"], 0.75);
+        assert_eq!(v["lights"][0]["listed"], true);
+        assert_eq!(v["lights"][1]["listed"], Value::Null);
         assert_eq!(v["lights"][1]["in_store"], false);
         assert_eq!(v["store_only"], json!(["0xe9800005"]));
         assert!(answer(&json!({"x": 1}), None, None, None).is_err());

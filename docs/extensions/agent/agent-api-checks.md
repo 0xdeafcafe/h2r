@@ -118,8 +118,12 @@ definition's lifetime), `definition` (the `ligh` datum), `created_tick`,
 `radius` (`+0xec`), `intensity` (`+0xc4`), `weight` (`+0xd0`), the two
 colours, `shadow` (`+0xf8`), `visible_weight` (`+0x100`), `stamp`
 (`+0x0c`, the gather pass that last listed it), `cluster` (`+0x48`, the
-first cluster reference word), and `in_store`: whether the sim's table
-holds the handle. Free slots are left out.
+first cluster reference word), `listed` (whether that cluster's light
+reference list, the list the gather walks, names the light),
+`view_centre` and `view_radius` (`+0x28`, `+0x34`: the sphere the
+frame's light fields `0x000c12d0` measure the camera's distance to), and
+`in_store`: whether the sim's table holds the handle. Free slots are
+left out.
 
 The names are the record
 update's (`sim_objects::lights::record::at`); the frame's light pass
