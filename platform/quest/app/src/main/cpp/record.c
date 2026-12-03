@@ -9,10 +9,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-// The record's UUID ends in a version byte: 1 (flags always 0) or 2
-// (flags carry bit 0, the HUD layer). The body's own first byte says the same.
+// The record's UUID ends in its version byte, 3; the body's own first byte
+// says the same. Another version is not read.
 static const uint8_t UUID[16] = {'h', '2', 'r', 'e', 'c', 'o', 'm', 'p',
-                                 '-', 'r', 'e', 'n', 'd', 'e', 'r', 1};
+                                 '-', 'r', 'e', 'n', 'd', 'e', 'r', 3};
 static const uint8_t HUD_UUID[16] = {'h', '2', 'r', 'e', 'c', 'o', 'm', 'p',
                                      '-', 'h', 'u', 'd', 0, 0, 0, 1};
 
@@ -41,10 +41,10 @@ static const uint8_t *rd_pose(const uint8_t *p, struct record_pose *out) {
 }
 
 static bool decode_body(const uint8_t *b, size_t n, struct render_record *out) {
-    if (n != RECORD_BODY_LEN || b[0] < 1 || b[0] > 2 || b[1] > 1)
+    if (n != RECORD_BODY_LEN || b[0] != 3 || b[1] > 1)
         return false;
     out->mode = b[1];
-    out->flags = b[0] >= 2 ? (uint16_t)(b[2] | b[3] << 8) : 0;
+    out->flags = (uint16_t)(b[2] | b[3] << 8);
     out->epoch = rd_u32(b + 4);
     out->frame_id = rd_u64(b + 8);
     out->pose_id = rd_u64(b + 16);
@@ -63,6 +63,10 @@ static bool decode_body(const uint8_t *b, size_t n, struct render_record *out) {
             out->rect[e][i] = (uint16_t)(p[2 * i] | p[2 * i + 1] << 8);
         p += 8;
     }
+    out->fov_scale[0] = rd_f32(p);
+    out->fov_scale[1] = rd_f32(p + 4);
+    out->fov_centre = rd_f32(p + 8);
+    out->fov_edge_ratio = rd_f32(p + 12);
     return true;
 }
 
@@ -136,15 +140,44 @@ static bool sei_find(const uint8_t *au, size_t len, const uint8_t *uuid, size_t 
 bool record_parse(const uint8_t *au, size_t len, struct render_record *out) {
     uint8_t rbsp[RECORD_BODY_LEN + 64];
     struct sei_hit hit;
-    // either version's UUID (the last byte); the body's own version decides
-    uint8_t uuid[16];
-    memcpy(uuid, UUID, 16);
-    for (uint8_t v = 1; v <= 2; v++) {
-        uuid[15] = v;
-        if (sei_find(au, len, uuid, RECORD_BODY_LEN, rbsp, sizeof rbsp, &hit))
-            return decode_body(rbsp + hit.payload, RECORD_BODY_LEN, out);
-    }
+    if (sei_find(au, len, UUID, RECORD_BODY_LEN, rbsp, sizeof rbsp, &hit))
+        return decode_body(rbsp + hit.payload, RECORD_BODY_LEN, out);
     return false;
+}
+
+// ---- foveation (crates/platform/gfx/src/foveation.rs, Axis) ----
+
+void record_fov_axis(float scale, float centre, float edge_ratio, struct fov_axis *out) {
+    static const struct fov_axis identity = {1.0f, 1.0f, 1.0f, 0.0f};
+    *out = identity;
+    if (!isfinite(scale) || !isfinite(centre) || !isfinite(edge_ratio) || scale <= 1.0f)
+        return;
+    if (centre <= 0.0f || centre >= 1.0f || scale * centre >= 1.0f || edge_ratio <= 1.0f)
+        return;
+    float edge = scale / edge_ratio;
+    // F(1) = 1 fixes the ramp's width
+    float ramp = 2.0f * (1.0f - scale * centre - (1.0f - centre) * edge) / (scale - edge);
+    if (!(ramp >= 0.0f && ramp <= 1.0f - centre))
+        return;
+    out->scale = scale;
+    out->centre = centre;
+    out->edge = edge;
+    out->ramp = ramp;
+}
+
+float record_fov_forward(const struct fov_axis *a, float x) {
+    float ax = fabsf(x), y;
+    if (ax <= a->centre) {
+        y = a->scale * ax;
+    } else if (ax <= a->centre + a->ramp) {
+        float d = ax - a->centre;
+        float k = (a->scale - a->edge) / a->ramp;
+        y = a->scale * a->centre + a->scale * d - 0.5f * k * d * d;
+    } else {
+        y = a->scale * a->centre + a->ramp * (a->scale + a->edge) * 0.5f +
+            a->edge * (ax - a->centre - a->ramp);
+    }
+    return copysignf(y, x);
 }
 
 uint8_t *record_hud_payload(const uint8_t *au, size_t len, size_t *out_len) {

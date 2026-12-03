@@ -9,7 +9,9 @@
 //! the encoder turns its rows into video. The immersive stream's rows
 //! arrive as NV12 from the renderer's compute pass
 //! (`native_render::EyeFormat::Nv12`); the preview's, and any frame the
-//! pass did not convert, arrive as RGBA. Encoded access units
+//! pass did not convert, arrive as RGBA. Each eye is drawn larger than the
+//! stream's eye and squeezed into it (foveated encoding, [`stream_pixels`],
+//! `gfx::foveation`); the render record names the warp. Encoded access units
 //! collect in a ring ([`drain`]) capped at [`CAP`], oldest dropped
 //! first, and [`crate::head_pose_server`] writes the ring out as HTTP
 //! chunks.
@@ -145,16 +147,9 @@ pub fn frame(result: ReadbackResult, nv12: bool) {
     let Ok((size, bytes)) = result else {
         return;
     };
-    // `head.testcard`: the known card goes through the encoder in place
-    // of the eyes, at the size the eyes were read at.
-    let pixels = if crate::head_testcard::on() {
-        Pixels::Rgba(crate::head_testcard::card(size))
-    } else if nv12 {
-        Pixels::Nv12(bytes)
-    } else {
-        Pixels::Rgba(bytes)
-    };
+    let (size, pixels, foveation) = stream_pixels(size, bytes, nv12);
     let (mut record, pose_at, drawn_at) = next_record(size);
+    record.foveation = foveation;
     // A layered frame's HUD rides beside the eyes (the readback hands both
     // over); the record says so and the encoder's output stage turns the
     // HUD into the unit's second SEI ([`stamp`]).
@@ -167,6 +162,44 @@ pub fn frame(result: ReadbackResult, nv12: bool) {
     }
     latency::fed(record.frame_id, record.pose.pose_id, pose_at, drawn_at, fed_at);
     encoder::encode(size, pixels, record);
+}
+
+/// The frame as the encoder takes it, its size, and the foveation it is
+/// squeezed with (docs/extensions/game/vr-head-look.md, "Foveated
+/// encoding"). The renderer's NV12 is already warped (the answered
+/// draw's `warped`). An immersive frame read as RGBA (a readback
+/// `vr.capture` also asked of) is the eyes as drawn: it is warped here by
+/// the pass's CPU reference (`gfx::nv12::reference_warped`), so the stream
+/// keeps its size. `head.testcard` sends the known card in place of the
+/// eyes at the encoded size, not warped.
+fn stream_pixels(size: (u32, u32), bytes: Vec<u8>, nv12: bool) -> ((u32, u32), Pixels, gfx::foveation::Foveation) {
+    use gfx::foveation::Foveation;
+    #[cfg(feature = "gpu")]
+    let draw = native_render::immersive::answered_draw();
+    #[cfg(feature = "gpu")]
+    let warp = draw
+        .filter(|_| !nv12 && profile() == Profile::Immersive)
+        .map(|d| native_render::immersive::stream_warp(&d.sample, (size.0 / 2, size.1)))
+        .filter(|w| !w.foveation.is_none() && w.src_size() == size);
+    #[cfg(not(feature = "gpu"))]
+    let warp: Option<gfx::foveation::Warp> = None;
+    if crate::head_testcard::on() {
+        let out = warp.map_or(size, |w| w.out_size());
+        return (out, Pixels::Rgba(crate::head_testcard::card(out)), Foveation::NONE);
+    }
+    if nv12 {
+        #[cfg(feature = "gpu")]
+        let warped = draw.and_then(|d| d.warped).unwrap_or(Foveation::NONE);
+        #[cfg(not(feature = "gpu"))]
+        let warped = Foveation::NONE;
+        return (size, Pixels::Nv12(bytes), warped);
+    }
+    match warp {
+        Some(w) if bytes.len() >= (size.0 * size.1 * 4) as usize => {
+            (w.out_size(), Pixels::Nv12(gfx::nv12::reference_warped(&w, &bytes)), w.foveation)
+        }
+        _ => (size, Pixels::Rgba(bytes), Foveation::NONE),
+    }
 }
 
 /// How the stream encodes.
@@ -279,6 +312,7 @@ fn next_record(
             Rect { x: half, y: 0, w: half, h: high },
         ],
         hud: false,
+        foveation: gfx::foveation::Foveation::NONE,
     };
     (record, pose_at, drawn_at)
 }
@@ -1682,6 +1716,20 @@ mod tests {
         assert_eq!((record.rects[0].x, record.rects[0].w), (0, 1920));
         assert_eq!((record.rects[1].x, record.rects[1].w, record.rects[1].h), (1920, 1920, 1920));
         assert_eq!(next_record((8, 8)).0.frame_id, record.frame_id + 1);
+    }
+
+    /// Off an answered draw nothing is warped: the rows go as read, and
+    /// the renderer's NV12 keeps its size with no foveation named.
+    #[test]
+    fn a_frame_without_a_draw_is_sent_as_read() {
+        let (size, pixels, foveation) = stream_pixels((8, 4), vec![0; 8 * 4 * 4], false);
+        assert_eq!(size, (8, 4));
+        assert!(matches!(pixels, Pixels::Rgba(_)));
+        assert!(foveation.is_none());
+        let (size, pixels, foveation) = stream_pixels((8, 4), vec![0; 48], true);
+        assert_eq!(size, (8, 4));
+        assert!(matches!(pixels, Pixels::Nv12(_)));
+        assert!(foveation.is_none());
     }
 
     #[test]

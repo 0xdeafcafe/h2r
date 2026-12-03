@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define RECORD_BODY_LEN 164
+#define RECORD_BODY_LEN 180
 /// `render_record.flags` bit 0: the unit also carries the HUD layer's SEI.
 #define RECORD_FLAG_HUD 1
 
@@ -25,7 +25,7 @@ struct record_eye {
 /// `eye[i].pose` and `eye[i].fov`, and discards one of another epoch.
 struct render_record {
     uint8_t mode; // 0 floating screen, 1 immersive
-    uint16_t flags; // record v2: RECORD_FLAG_*; 0 for v1
+    uint16_t flags; // RECORD_FLAG_*
     uint32_t epoch;
     uint64_t frame_id;
     uint64_t pose_id;
@@ -33,7 +33,29 @@ struct render_record {
     struct record_pose head;
     struct record_eye eye[2];
     uint16_t rect[2][4]; // each eye's x, y, w, h in the picture
+    // The foveation the picture was squeezed with (foveated encoding,
+    // crates/platform/gfx/src/foveation.rs): drawn over encoded pixels
+    // per axis, the linear centre's half-width and the edge ratio. A
+    // scale of 1 or less is a plain picture.
+    float fov_scale[2];
+    float fov_centre;
+    float fov_edge_ratio;
 };
+
+/// One axis of the foveation curve, in -1..1 coordinates across the eye
+/// (gfx::foveation::Axis): slope `scale` over the centre (abs x up to
+/// `centre`), falling linearly to `edge` over `ramp`, then `edge` to the
+/// border. The identity is {1, 1, 1, 0}.
+struct fov_axis {
+    float scale, centre, edge, ramp;
+};
+
+/// The axis for the record's parameters (Axis::new): the identity for a
+/// scale of 1 or less, or parameters that cannot close the curve at 1.
+void record_fov_axis(float scale, float centre, float edge_ratio, struct fov_axis *out);
+/// Drawn to encoded, y = F(x) (Axis::forward): where the headset samples
+/// the picture for a point of the eye as drawn.
+float record_fov_forward(const struct fov_axis *a, float x);
 
 /// Finds the record's SEI NAL in one Annex-B access unit and fills
 /// `out`. False when the unit carries none, or one of another version.

@@ -101,12 +101,11 @@ impl Codec {
 }
 
 /// The SEI payload's 16-byte UUID: "h2recomp-render" and a version byte
-/// ([`VERSION`]); a reader takes version 1 (flags always 0) as well.
-pub const UUID: [u8; 16] = *b"h2recomp-render\x02";
+/// ([`VERSION`]).
+pub const UUID: [u8; 16] = *b"h2recomp-render\x03";
 
-/// The body's version byte: 2 gives the flags word its meaning
-/// ([`FLAG_HUD`]); a reader accepts 1 (flags 0) too.
-pub const VERSION: u8 = 2;
+/// The body's version byte; a reader takes this version only.
+pub const VERSION: u8 = 3;
 
 /// The flags word's bit 0: the HUD is on its own layer in this frame, and
 /// its pixels are the unit's second SEI ([`crate::head_eyes::hud_tiles`]).
@@ -114,7 +113,7 @@ pub const VERSION: u8 = 2;
 pub const FLAG_HUD: u16 = 1;
 
 /// The fixed body's length in bytes.
-pub const BODY_LEN: usize = 164;
+pub const BODY_LEN: usize = 180;
 
 /// A rigid pose in the LOCAL space: metres and a unit quaternion (x, y,
 /// z, w).
@@ -178,6 +177,10 @@ pub struct RenderRecord {
     pub rects: [Rect; 2],
     /// [`FLAG_HUD`]: the HUD is on the layer.
     pub hud: bool,
+    /// The foveation the picture was squeezed with: the headset un-warps
+    /// each eye's rect with it ([`gfx::foveation`]; `NONE` is a plain
+    /// picture).
+    pub foveation: gfx::foveation::Foveation,
 }
 
 fn put_pose(out: &mut Vec<u8>, pose: &Pose) {
@@ -190,7 +193,7 @@ fn put_pose(out: &mut Vec<u8>, pose: &Pose) {
 ///
 /// | offset | field |
 /// |---|---|
-/// | 0 | version u8 (2), mode u8 (0 floating, 1 immersive), flags u16 (bit 0: HUD layer) |
+/// | 0 | version u8 (3), mode u8 (0 floating, 1 immersive), flags u16 (bit 0: HUD layer) |
 /// | 4 | epoch u32 |
 /// | 8 | frame id u64 |
 /// | 16 | pose id u64 |
@@ -198,6 +201,7 @@ fn put_pose(out: &mut Vec<u8>, pose: &Pose) {
 /// | 32 | head pose: pos 3 x f32, quat 4 x f32 (28) |
 /// | 60 | per eye, left then right: pose 7 x f32, fov left right up down 4 x f32 (44 each) |
 /// | 148 | per eye rect: x y w h, 4 x u16 (8 each) |
+/// | 164 | foveation: scale x, scale y, centre, edge ratio, 4 x f32 ([`gfx::foveation::Foveation`]) |
 pub fn encode_body(record: &RenderRecord) -> Vec<u8> {
     let mut out = Vec::with_capacity(BODY_LEN);
     out.push(VERSION);
@@ -218,6 +222,10 @@ pub fn encode_body(record: &RenderRecord) -> Vec<u8> {
         for v in [rect.x, rect.y, rect.w, rect.h] {
             out.extend_from_slice(&v.to_le_bytes());
         }
+    }
+    let f = &record.foveation;
+    for v in [f.scale[0], f.scale[1], f.centre, f.edge_ratio] {
+        out.extend_from_slice(&v.to_le_bytes());
     }
     debug_assert_eq!(out.len(), BODY_LEN);
     out
@@ -248,10 +256,10 @@ impl Reader<'_> {
 /// The record in a [`encode_body`] body; `None` for another version, a
 /// wrong length or an unknown mode.
 pub fn decode_body(body: &[u8]) -> Option<RenderRecord> {
-    if body.len() != BODY_LEN || !(1..=VERSION).contains(&body[0]) {
+    if body.len() != BODY_LEN || body[0] != VERSION {
         return None;
     }
-    let flags = if body[0] >= 2 { u16::from_le_bytes([body[2], body[3]]) } else { 0 };
+    let flags = u16::from_le_bytes([body[2], body[3]]);
     let mode = match body[1] {
         0 => Mode::Floating,
         1 => Mode::Immersive,
@@ -280,6 +288,7 @@ pub fn decode_body(body: &[u8]) -> Option<RenderRecord> {
             h: r.u16(),
         };
     }
+    let foveation = gfx::foveation::Foveation { scale: [r.f32(), r.f32()], centre: r.f32(), edge_ratio: r.f32() };
     Some(RenderRecord {
         frame_id,
         mode,
@@ -292,6 +301,7 @@ pub fn decode_body(body: &[u8]) -> Option<RenderRecord> {
         },
         rects,
         hud: flags & FLAG_HUD != 0,
+        foveation,
     })
 }
 
@@ -396,7 +406,7 @@ pub fn parse_sei(au: &[u8], codec: Codec) -> Option<RenderRecord> {
             if kind == 5
                 && payload.len() == UUID.len() + BODY_LEN
                 && payload[..15] == UUID[..15]
-                && (1..=VERSION).contains(&payload[15])
+                && payload[15] == VERSION
             {
                 return decode_body(&payload[16..]);
             }
@@ -433,6 +443,7 @@ pub(crate) mod tests {
                 Rect { x: 1920, y: 0, w: 1920, h: 1920 },
             ],
             hud: true,
+            foveation: gfx::foveation::Foveation { scale: [1.4, 1.39], centre: 0.4, edge_ratio: 4.0 },
         }
     }
 
@@ -468,7 +479,7 @@ pub(crate) mod tests {
         let record = sample();
         for codec in [Codec::H264, Codec::Hevc] {
             assert_eq!(parse_sei(&encode_sei(&record, codec), codec), Some(record));
-            // A default record is all zeros: every run of them is escaped,
+            // A default record is mostly zeros: every run of them is escaped,
             // so no start code forms inside the NAL.
             let zero = encode_sei(&RenderRecord::default(), codec);
             assert!(!zero[4 + codec.header_len()..].windows(3).any(|w| w == [0, 0, 0] || w == [0, 0, 1]));
@@ -502,24 +513,41 @@ pub(crate) mod tests {
         }
     }
 
-    /// The flags word is the HUD bit and nothing else, at body offset 2; a
-    /// version 1 body (flags always 0) still reads.
+    /// The flags word is the HUD bit and nothing else, at body offset 2.
+    /// The foveation rides at body offset 164, four f32s, and comes back
+    /// exactly, so the headset un-warps with the frame's own parameters.
+    #[test]
+    fn the_foveation_round_trips_through_the_sei() {
+        let render = gfx::foveation::render_extent([2064, 2142]);
+        for foveation in [gfx::foveation::Foveation::between(render, [2064, 2142]), gfx::foveation::Foveation::NONE] {
+            let record = RenderRecord { foveation, ..sample() };
+            let body = encode_body(&record);
+            let f32_at = |at: usize| f32::from_le_bytes(body[at..at + 4].try_into().unwrap());
+            assert_eq!(
+                [f32_at(164), f32_at(168), f32_at(172), f32_at(176)],
+                [foveation.scale[0], foveation.scale[1], foveation.centre, foveation.edge_ratio]
+            );
+            let back = parse_sei(&encode_sei(&record, Codec::Hevc), Codec::Hevc).expect("parses");
+            assert_eq!(back.foveation, foveation);
+            assert_eq!(back.foveation.axes(), foveation.axes());
+        }
+    }
+
     #[test]
     fn the_hud_flag_is_bit_zero_of_the_flags_word() {
         let mut record = sample();
         let body = encode_body(&record);
-        assert_eq!(body[0], 2);
+        assert_eq!(body[0], 3);
         assert_eq!(body[2..4], [1, 0]);
         record.hud = false;
         assert_eq!(encode_body(&record)[2..4], [0, 0]);
         let mut old = encode_body(&sample());
-        old[0] = 1;
-        old[2] = 1; // a v1 body's flags are not read
-        assert_eq!(decode_body(&old).map(|r| r.hud), Some(false));
+        old[0] = 2;
+        assert_eq!(decode_body(&old), None, "another version is not read");
         let mut sei = encode_sei(&sample(), Codec::Hevc);
-        assert_eq!(sei[6..9], [5, 0xb4, 0x68], "payload type 5, then its size and the UUID");
-        sei[8 + 15] = 1; // a version 1 UUID with a version 2 body: still ours
-        assert_eq!(parse_sei(&sei, Codec::Hevc), Some(sample()));
+        assert_eq!(sei[6..9], [5, 0xc4, 0x68], "payload type 5, then its size and the UUID");
+        sei[8 + 15] = 2; // another UUID version
+        assert_eq!(parse_sei(&sei, Codec::Hevc), None);
     }
 
     #[test]
@@ -531,7 +559,7 @@ pub(crate) mod tests {
         sei[8] ^= 0xff; // inside the UUID
         assert_eq!(parse_sei(&sei, Codec::Hevc), None);
         let mut body = encode_body(&sample());
-        body[0] = 3;
+        body[0] = 4;
         assert_eq!(decode_body(&body), None);
         assert_eq!(decode_body(&body[..10]), None);
     }

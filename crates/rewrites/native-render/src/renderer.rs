@@ -389,8 +389,20 @@ impl Renderer {
             answer(Err("the last draw was not the immersive one".into()), EyeFormat::Rgba);
             return;
         };
-        let format = if want == EyeFormat::Nv12 && gfx::nv12::Nv12Pass::supports(size) { EyeFormat::Nv12 } else { EyeFormat::Rgba };
-        let drawn = self.eye_draw;
+        // The NV12 pass also squeezes the drawn eyes to the stream's eye
+        // (foveated encoding, `gfx::foveation`); RGBA rows stay as drawn.
+        let eye = (size.0 / 2, size.1);
+        let warp = self.eye_draw.map_or_else(|| gfx::foveation::Warp::none(size), |d| crate::immersive::stream_warp(&d.sample, eye));
+        let format = if want == EyeFormat::Nv12 && gfx::nv12::Nv12Pass::supports(warp.out_size()) && warp.out_size().1 % 2 == 0 {
+            EyeFormat::Nv12
+        } else {
+            EyeFormat::Rgba
+        };
+        let mut drawn = self.eye_draw;
+        if let Some(d) = drawn.as_mut() {
+            d.warped = (format == EyeFormat::Nv12).then_some(warp.foveation);
+        }
+        let read_size = if format == EyeFormat::Nv12 { warp.out_size() } else { size };
         // A frame with the HUD on its layer reads the layer's target too,
         // and the answer carries both ([`Join`]).
         let want_hud = self.eye_hud;
@@ -410,11 +422,11 @@ impl Renderer {
             .get_or_insert_with(|| gfx::readback::PipelinedReader::new(self.ctx.device.clone()));
         let Some(stream) = self.stream.as_ref() else { return };
         let arrive = Box::new(move |rows: Result<Vec<u8>, String>| {
-            Join::arrive(&join, |j| j.eyes = Some(rows.map(|bytes| (size, bytes))));
+            Join::arrive(&join, |j| j.eyes = Some(rows.map(|bytes| (read_size, bytes))));
         });
         if format == EyeFormat::Nv12 {
             let pass = self.nv12.get_or_insert_with(|| gfx::nv12::Nv12Pass::new(&self.ctx.device));
-            match pass.convert(&self.ctx, stream, size) {
+            match pass.convert(&self.ctx, stream, &warp) {
                 Ok((buffer, bytes)) => reader.start_buffer(&self.ctx, buffer, bytes, arrive),
                 Err(e) => arrive(Err(e)),
             }
@@ -497,9 +509,10 @@ mod tests {
         };
         let now = std::time::Instant::now();
         let queued = Drawn {
-            sample: Sample { draw_pose: pose, local_pose: pose, extent: (1200, 1600), generation: 4, overscan_degrees: 9.0, received_at: now },
+            sample: Sample { draw_pose: pose, local_pose: pose, extent: (1200, 1600), encoded: (1200, 1600), generation: 4, overscan_degrees: 9.0, received_at: now },
             at: now,
             cinematic: true,
+            warped: None,
         };
         let (send, receive) = std::sync::mpsc::channel();
         let join = std::sync::Mutex::new(Join {

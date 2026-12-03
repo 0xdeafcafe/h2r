@@ -3,7 +3,7 @@
 // render_record_fixture.hex, is pasted below and pinned by a Rust
 // test) and checks every field.
 //
-// The v2 record and the HUD layer's SEI (record.h, "the HUD layer") are
+// The record (version 3) and the HUD layer's SEI (record.h, "the HUD layer") are
 // built by the helpers below; `record_test dump` prints the HUD key
 // unit's SEI as hex, the fixture the Mac side's tests can pin.
 //
@@ -17,7 +17,7 @@
 #include <string.h>
 
 static const char *FIXTURE =
-    "000000014e0105b468327265636f6d702d72656e646572010101000003030000030006050403020100004d00000300000300000300cb04fb711f010000030000803f0000c03f000080bf0000030000030000030000030000030000030000803f00000300400000204000000300c00000030000030000030000030000030000030000803f666666bfcdcc4c3f9a99593f333373bf0000404000006040000040c00000030000030000030000030000030000030000803fcdcc4cbf6666663f9a99593f333373bf000003000080078007800700008007800780";
+    "000000014e0105c468327265636f6d702d72656e6465720303010100030000030006050403020100004d00000300000300000300cb04fb711f010000030000803f0000c03f000080bf0000030000030000030000030000030000030000803f00000300400000204000000300c00000030000030000030000030000030000030000803f666666bfcdcc4c3f9a99593f333373bf0000404000006040000040c00000030000030000030000030000030000030000803fcdcc4cbf6666663f9a99593f333373bf00000300008007800780070000800780073333b33f85ebb13fcdcccc3e0000804080";
 
 static int fail(const char *what) {
     printf("FAIL: %s\n", what);
@@ -34,7 +34,7 @@ static size_t unhex(const char *s, uint8_t *out) {
     return n;
 }
 
-// ---- v2 record and HUD SEI builders ----
+// ---- record and HUD SEI builders ----
 
 /// One SEI NAL: long start code, header, payload type 5, size, the
 /// payload with emulation prevention, the stop bit.
@@ -59,12 +59,12 @@ static void u32le(uint8_t *p, uint32_t v) {
     for (int i = 0; i < 4; i++) p[i] = (uint8_t)(v >> (8 * i));
 }
 
-/// A v2 record SEI (UUID version 2, body version 2) with these flags.
-static size_t v2_record_nal(uint8_t *out, uint16_t flags, uint32_t frame_id) {
+/// A record SEI (UUID version 3, body version 3) with these flags.
+static size_t v3_record_nal(uint8_t *out, uint16_t flags, uint32_t frame_id) {
     uint8_t pl[16 + RECORD_BODY_LEN] = {'h', '2', 'r', 'e', 'c', 'o', 'm', 'p',
-                                        '-', 'r', 'e', 'n', 'd', 'e', 'r', 2};
+                                        '-', 'r', 'e', 'n', 'd', 'e', 'r', 3};
     uint8_t *b = pl + 16;
-    b[0] = 2, b[1] = 1, b[2] = (uint8_t)flags, b[3] = (uint8_t)(flags >> 8);
+    b[0] = 3, b[1] = 1, b[2] = (uint8_t)flags, b[3] = (uint8_t)(flags >> 8);
     u32le(b + 4, 3);
     u32le(b + 8, frame_id);
     return put_nal(out, pl, sizeof pl);
@@ -170,16 +170,16 @@ static int hud_tests(int dump) {
         return 0;
     }
 
-    // a v2 unit: AUD, SPS, the record with the hud flag, the HUD SEI, the slice
+    // a unit: AUD, SPS, the record with the hud flag, the HUD SEI, the slice
     memcpy(au, head, sizeof head), n += sizeof head;
-    n += v2_record_nal(au + n, RECORD_FLAG_HUD, 7);
+    n += v3_record_nal(au + n, RECORD_FLAG_HUD, 7);
     memcpy(au + n, key, kn), n += kn;
     memcpy(au + n, slice, sizeof slice), n += sizeof slice;
 
     struct render_record r;
-    if (!record_parse(au, n, &r)) return fail("v2 record parse");
+    if (!record_parse(au, n, &r)) return fail("record parse");
     if (r.flags != RECORD_FLAG_HUD || r.frame_id != 7 || r.mode != 1 || r.epoch != 3)
-        return fail("v2 record fields");
+        return fail("record fields");
     uint8_t *payload = record_hud_payload(au, n, &pn);
     if (!payload) return fail("hud payload found");
     if (payload[0] != 1 || payload[2] != 2) return fail("hud payload header");
@@ -203,7 +203,7 @@ static int hud_tests(int dump) {
     size_t dn = hud_nal(delta, 0, 1, &at[1], &tiles[1]);
     n = 0;
     memcpy(au, head, sizeof head), n += sizeof head;
-    n += v2_record_nal(au + n, RECORD_FLAG_HUD, 8);
+    n += v3_record_nal(au + n, RECORD_FLAG_HUD, 8);
     memcpy(au + n, delta, dn), n += dn;
     memcpy(au + n, slice, sizeof slice), n += sizeof slice;
     payload = record_hud_payload(au, n, &pn);
@@ -224,7 +224,7 @@ static int hud_tests(int dump) {
     // strip: the HUD NAL goes, the record and the slice stay; idempotent
     n = 0;
     memcpy(au, head, sizeof head), n += sizeof head;
-    n += v2_record_nal(au + n, RECORD_FLAG_HUD, 9);
+    n += v3_record_nal(au + n, RECORD_FLAG_HUD, 9);
     size_t hud_at = n;
     memcpy(au + n, key, kn), n += kn;
     memcpy(au + n, slice, sizeof slice), n += sizeof slice;
@@ -235,11 +235,18 @@ static int hud_tests(int dump) {
     if (record_hud_payload(au, stripped, &pn)) return fail("stripped unit has no hud");
     if (record_strip_hud(au, stripped) != stripped) return fail("strip is idempotent");
 
-    // a v1 record has no flags and a unit without the SEI no payload
+    // a unit without the HUD SEI has no payload
     uint8_t sei[512];
     size_t sn = unhex(FIXTURE, sei);
-    if (!record_parse(sei, sn, &r) || r.flags != 0) return fail("v1 record has no flags");
-    if (record_hud_payload(sei, sn, &pn)) return fail("v1 unit has no hud");
+    if (!record_parse(sei, sn, &r) || r.flags != RECORD_FLAG_HUD) return fail("fixture record has the hud flag");
+    if (record_hud_payload(sei, sn, &pn)) return fail("fixture unit has no hud");
+    // another version is not read
+    uint8_t old[1024];
+    n = 0;
+    memcpy(old, head, sizeof head), n += sizeof head;
+    size_t on = v3_record_nal(old + n, 0, 5);
+    old[n + 8 + 15] = 2; // the UUID's version byte
+    if (record_parse(old, n + on, &r)) return fail("a version 2 record is not read");
 
     // QOI ops: RGB, run, diff, luma
     static const uint8_t q[] = {'q', 'o', 'i', 'f', 0, 0, 0, 4, 0, 0, 0, 1, 3, 0,
@@ -257,6 +264,37 @@ static int hud_tests(int dump) {
     if (px4[12] != 10 || px4[13] != 20 || px4[14] != 30) return fail("qoi luma");
     if (qoi_decode(q, sizeof q, px4, 3, 64, &w, &h)) return fail("qoi wider than the tile max");
     if (qoi_decode(q, 20, px4, 64, 64, &w, &h)) return fail("qoi truncated");
+    return 0;
+}
+
+/// The foveation curve the headset un-warps with matches the Mac's
+/// (crates/platform/gfx/src/foveation.rs): the stock axis's knots, F(1) = 1,
+/// a value inside the ramp worked by hand, monotonic and continuous, and the
+/// identity for no warp or parameters that cannot close.
+static int fov_tests(void) {
+    struct fov_axis a;
+    record_fov_axis(1.4f, 0.4f, 4.0f, &a);
+    if (fabsf(a.edge - 0.35f) > 1e-6f || fabsf(a.ramp - 0.4380952f) > 1e-5f) return fail("stock axis knots");
+    if (fabsf(record_fov_forward(&a, 1.0f) - 1.0f) > 1e-5f) return fail("F(1) = 1");
+    if (fabsf(record_fov_forward(&a, -1.0f) + 1.0f) > 1e-5f) return fail("F(-1) = -1");
+    if (fabsf(record_fov_forward(&a, 0.2f) - 0.28f) > 1e-6f) return fail("the centre is linear at the scale");
+    if (fabsf(record_fov_forward(&a, 0.7f) - 0.872147f) > 1e-4f) return fail("inside the ramp");
+    float last = record_fov_forward(&a, -1.0f);
+    for (int i = 1; i <= 20000; i++) {
+        float x = -1.0f + (float)i * 1e-4f;
+        float y = record_fov_forward(&a, x);
+        if (!(y > last)) return fail("monotonic");
+        if (y - last > 1.4f * 1e-4f * 1.01f + 1e-6f) return fail("continuous");
+        last = y;
+    }
+    struct fov_axis id;
+    record_fov_axis(1.0f, 0.4f, 4.0f, &id);
+    if (id.scale != 1.0f || id.centre != 1.0f || id.ramp != 0.0f) return fail("scale 1 is the identity");
+    if (record_fov_forward(&id, 0.3f) != 0.3f || record_fov_forward(&id, -0.9f) != -0.9f) return fail("identity maps");
+    record_fov_axis(1.4f, 0.8f, 4.0f, &id);
+    if (id.scale != 1.0f) return fail("a centre too wide is the identity");
+    record_fov_axis(0.0f, 0.0f, 0.0f, &id);
+    if (id.scale != 1.0f) return fail("a zeroed record is the identity");
     return 0;
 }
 
@@ -289,6 +327,11 @@ int main(int argc, char **argv) {
         return fail("fovs");
     if (r.rect[0][2] != 1920 || r.rect[1][0] != 1920 || r.rect[1][3] != 1920)
         return fail("rects");
+    if (r.flags != RECORD_FLAG_HUD) return fail("flags");
+    if (r.fov_scale[0] != 1.4f || r.fov_scale[1] != 1.39f || r.fov_centre != 0.4f ||
+        r.fov_edge_ratio != 4.0f)
+        return fail("foveation");
+    if (fov_tests()) return 1;
 
     // no record: the unit without its SEI
     if (record_parse(slice, sizeof slice, &r)) return fail("slice only");

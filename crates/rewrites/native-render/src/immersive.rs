@@ -85,7 +85,12 @@ pub struct ImmersivePose {
 pub struct Sample {
     pub draw_pose: ImmersivePose,
     pub local_pose: ImmersivePose,
+    /// The eye targets' size, each eye drawn.
     pub extent: (u32, u32),
+    /// The stream's eye, the size each eye is encoded at; smaller than
+    /// `extent` when the stream is foveated ([`stream_warp`]). Zero is
+    /// `extent`.
+    pub encoded: (u32, u32),
     pub generation: u32,
     pub overscan_degrees: f32,
     pub received_at: std::time::Instant,
@@ -97,6 +102,9 @@ pub struct Drawn {
     pub sample: Sample,
     pub at: std::time::Instant,
     pub cinematic: bool,
+    /// The foveation the readback's NV12 was warped with (set by the
+    /// renderer for an NV12 answer; `None` for RGBA rows, drawn size).
+    pub warped: Option<gfx::foveation::Foveation>,
 }
 
 struct State {
@@ -111,6 +119,7 @@ struct State {
     /// The player's weapon is zoomed (the unit's retail zoom level is 0 or more).
     zoomed: bool,
     extent: (u32, u32),
+    encoded: (u32, u32),
     /// Where the shot will land ([`set_aim_point`]).
     aim: Option<AimPoint>,
     /// Where the left weapon's shot will land when dual wielding ([`set_aim_point_left`]).
@@ -163,7 +172,7 @@ pub fn has_aim_point() -> bool {
 }
 
 static STATE: Mutex<State> =
-    Mutex::new(State { sample: None, drawn_cinematic: false, chase: false, menu: false, cinematic: false, zoomed: false, extent: DEFAULT_EXTENT, aim: None, aim_left: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE, rig: None, retail_position: None, drawn_rig: None, walk_camera: None });
+    Mutex::new(State { sample: None, drawn_cinematic: false, chase: false, menu: false, cinematic: false, zoomed: false, extent: DEFAULT_EXTENT, encoded: DEFAULT_EXTENT, aim: None, aim_left: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE, rig: None, retail_position: None, drawn_rig: None, walk_camera: None });
 
 /// Which parts of an immersive frame are drawn on layers of their own
 /// instead of into the eyes (docs/extensions/game/vr-head-look.md, "HUD in
@@ -244,8 +253,10 @@ pub fn set_sample(sample: Option<Sample>) {
     state.sample = sample.map(|mut sample| {
         if sample.extent.0 > 0 && sample.extent.1 > 0 {
             state.extent = sample.extent;
+            state.encoded = if sample.encoded.0 > 0 && sample.encoded.1 > 0 { sample.encoded } else { sample.extent };
         }
         sample.extent = state.extent;
+        sample.encoded = state.encoded;
         sample
     });
     if sample.is_none() {
@@ -270,7 +281,16 @@ pub fn latch_for_draw() -> Option<Drawn> {
     // The main menu uses the cinematic camera and the floating screen.
     let cinematic = state.cinematic || state.menu;
     state.drawn_cinematic = cinematic;
-    state.sample.map(|sample| Drawn { sample, at: std::time::Instant::now(), cinematic })
+    state.sample.map(|sample| Drawn { sample, at: std::time::Instant::now(), cinematic, warped: None })
+}
+
+/// The stream's warp for eyes drawn at `render` (each eye) under `sample`:
+/// to the sample's encoded eye with the stock foveation
+/// (`gfx::foveation`, docs/extensions/game/vr-head-look.md "Foveated
+/// encoding"), no warp when the sizes match.
+pub fn stream_warp(sample: &Sample, render: (u32, u32)) -> gfx::foveation::Warp {
+    let encoded = if sample.encoded.0 > 0 && sample.encoded.1 > 0 { sample.encoded } else { render };
+    gfx::foveation::Warp::new(render, encoded)
 }
 
 /// The exact draw a readback is answering on this worker.
@@ -1472,6 +1492,7 @@ mod tests {
             draw_pose: pose(),
             local_pose: pose(),
             extent: DEFAULT_EXTENT,
+            encoded: DEFAULT_EXTENT,
             generation: 0,
             overscan_degrees: 12.0,
             received_at: std::time::Instant::now(),

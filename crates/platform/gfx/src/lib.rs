@@ -45,6 +45,7 @@ pub mod depth_bits;
 pub mod dxt;
 pub mod external;
 pub mod format;
+pub mod foveation;
 pub mod guest_program;
 pub mod guest_projection;
 pub mod nv12;

@@ -42,7 +42,8 @@ EGLContext gl_context(void);
 GLuint gl_texture(void);
 void gl_use_program(void);
 void gl_blit_eye(const int32_t viewport[4], const uint16_t rect[4],
-                 unsigned pic_w, unsigned pic_h, const float tex_matrix[16]);
+                 unsigned pic_w, unsigned pic_h, const float tex_matrix[16],
+                 const struct fov_axis fov[2]);
 void gl_draw_eye(const int32_t viewport[4], const float pos[3],
                  const float quat[4], const float fov[4], float near_z,
                  float far_z, const float screen_pos[3],
@@ -1022,7 +1023,13 @@ int xr_run(void) {
                                        0, (int32_t)g_swap_w / 2,
                                        (int32_t)g_swap_h};
                 if (immersive) {
-                    gl_blit_eye(viewport, rec.rect[e], pw, ph, tex_matrix);
+                    // the picture is squeezed (foveated encoding): un-warp
+                    // it with the record's own parameters
+                    struct fov_axis fov_axes[2];
+                    for (int a = 0; a < 2; a++)
+                        record_fov_axis(rec.fov_scale[a], rec.fov_centre,
+                                        rec.fov_edge_ratio, &fov_axes[a]);
+                    gl_blit_eye(viewport, rec.rect[e], pw, ph, tex_matrix, fov_axes);
                     continue;
                 }
                 float fov[4] = {views[e].fov.angleLeft, views[e].fov.angleRight,

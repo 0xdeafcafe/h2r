@@ -65,9 +65,11 @@ type Answer = Box<dyn FnOnce(ReadbackResult) + Send>;
 /// `Rgba` is tightly packed RGBA8 rows (what the window's frame is too,
 /// and what `vr.capture` and the preview stream need). `Nv12` is the
 /// same pixels converted on the GPU ([`gfx::nv12::Nv12Pass`]) to the
-/// planar-luma, interleaved-chroma frame the immersive sidecar encodes:
-/// 1.5 bytes a pixel for `(w, h & !1)`, the size in the answer still the
-/// stream texture's.
+/// planar-luma, interleaved-chroma frame the immersive sidecar encodes,
+/// 1.5 bytes a pixel, the eyes squeezed to the stream's eye on the way
+/// (foveated encoding, `crate::immersive::stream_warp`): the size in the
+/// answer is the encoded frame's, and the answered draw's `warped` names
+/// the warp.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum EyeFormat {
     #[default]

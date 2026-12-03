@@ -16,7 +16,7 @@ static EGLSurface g_surface;
 
 static GLuint g_program;
 static GLuint g_vao, g_vbo;
-static GLint g_mvp, g_model, g_tex, g_rect;
+static GLint g_mvp, g_model, g_tex, g_rect, g_fov_x, g_fov_y;
 
 GLuint g_external; // the decoder's texture (GL_TEXTURE_EXTERNAL_OES)
 
@@ -44,9 +44,26 @@ static const char *FS =
     "uniform samplerExternalOES uTex;\n"
     "uniform mat4 uTexMatrix;\n"
     "uniform vec4 uRect;\n" // u0 u1 v0 v1 of the sampled region
+    // The foveation per axis (record.h, struct fov_axis): scale, centre,
+    // edge, ramp; {1, 1, 1, 0} is none. record_fov_forward, in GLSL: the
+    // eye as drawn (t) to where the squeezed picture holds it.
+    "uniform vec4 uFovX;\n"
+    "uniform vec4 uFovY;\n"
     "out vec4 o;\n"
+    "float fovForward(float x, vec4 a) {\n"
+    "  float ax = abs(x);\n"
+    "  float y;\n"
+    "  if (ax <= a.y) y = a.x * ax;\n"
+    "  else if (ax <= a.y + a.w) {\n"
+    "    float d = ax - a.y;\n"
+    "    float k = (a.x - a.z) / a.w;\n"
+    "    y = a.x * a.y + a.x * d - 0.5 * k * d * d;\n"
+    "  } else y = a.x * a.y + a.w * (a.x + a.z) * 0.5 + a.z * (ax - a.y - a.w);\n"
+    "  return x < 0.0 ? -y : y;\n"
+    "}\n"
     "void main() {\n"
     "  vec2 t = (uTexMatrix * vec4(vUv, 0.0, 1.0)).xy;\n"
+    "  t = vec2(fovForward(2.0 * t.x - 1.0, uFovX), fovForward(2.0 * t.y - 1.0, uFovY)) * 0.5 + 0.5;\n"
     "  vec4 c = texture(uTex, vec2(mix(uRect.x, uRect.y, t.x), mix(uRect.z, uRect.w, t.y)));\n"
     // The picture is sRGB-encoded (the stream's VUI says transfer 13) and
     // the swapchain is GL_SRGB8_ALPHA8: the store encodes, so the shader
@@ -117,6 +134,8 @@ int gl_init(void) {
     g_model = glGetUniformLocation(g_program, "uModel");
     g_tex = glGetUniformLocation(g_program, "uTexMatrix");
     g_rect = glGetUniformLocation(g_program, "uRect");
+    g_fov_x = glGetUniformLocation(g_program, "uFovX");
+    g_fov_y = glGetUniformLocation(g_program, "uFovY");
 
     // the quad: corners and [0,1] uv
     static const float verts[] = {
@@ -176,15 +195,19 @@ void gl_draw_eye(const int32_t viewport[4], const float pos[3],
     glUniformMatrix4fv(g_model, 1, GL_FALSE, identity);
     glUniformMatrix4fv(g_tex, 1, GL_FALSE, tex_matrix);
     glUniform4f(g_rect, half, half + 0.5f, 0.0f, 1.0f);
+    glUniform4f(g_fov_x, 1.0f, 1.0f, 1.0f, 0.0f); // the floating screen: no foveation
+    glUniform4f(g_fov_y, 1.0f, 1.0f, 1.0f, 0.0f);
     glDrawArrays(GL_TRIANGLES, 0, 6);
 }
 
 /// An immersive eye: `rect` (x, y, w, h in pixels of the `pic_w` x `pic_h`
 /// picture, y from the top) filled into `viewport` of the bound
 /// framebuffer. No quad in the world: a full-viewport quad, the rect's
-/// texels one to one (scaled) into the eye's swapchain image.
+/// texels one to one (scaled) into the eye's swapchain image, un-warped
+/// by `fov` (x, y: the record's foveation, record_fov_axis).
 void gl_blit_eye(const int32_t viewport[4], const uint16_t rect[4],
-                 unsigned pic_w, unsigned pic_h, const float tex_matrix[16]) {
+                 unsigned pic_w, unsigned pic_h, const float tex_matrix[16],
+                 const struct fov_axis fov[2]) {
     glViewport(viewport[0], viewport[1], (GLsizei)viewport[2], (GLsizei)viewport[3]);
     mat4 mvp, model;
     mat_identity(mvp);
@@ -200,5 +223,7 @@ void gl_blit_eye(const int32_t viewport[4], const uint16_t rect[4],
     float w = (float)pic_w, h = (float)pic_h;
     glUniform4f(g_rect, rect[0] / w, (rect[0] + rect[2]) / w, rect[1] / h,
                 (rect[1] + rect[3]) / h);
+    glUniform4f(g_fov_x, fov[0].scale, fov[0].centre, fov[0].edge, fov[0].ramp);
+    glUniform4f(g_fov_y, fov[1].scale, fov[1].centre, fov[1].edge, fov[1].ramp);
     glDrawArrays(GL_TRIANGLES, 0, 6);
 }

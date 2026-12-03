@@ -3,26 +3,96 @@
 // mean of each 2x2 block. One invocation: a block 4 pixels wide and 2
 // high, writing two words of luma (one per row) and one word of
 // interleaved chroma (two U,V pairs). Mirrors `nv12.rs`'s `reference`.
-struct Size { w: u32, h: u32 };
+//
+// Each output pixel is read through the foveation warp (`foveation.rs`,
+// `Warp`): the encoded frame is two eyes of `eye` pixels side by side,
+// the source two eyes of `src` pixels, and the pixel's source position is
+// each axis's inverse curve, sampled bilinearly within its eye. The
+// identity warp at equal sizes reads every pixel where it is.
+struct Params {
+    out_w: u32,
+    out_h: u32,
+    eye_w: u32,
+    eye_h: u32,
+    src_w: u32,
+    src_h: u32,
+    pad0: u32,
+    pad1: u32,
+    // scale, centre, edge slope, ramp width
+    ax: vec4f,
+    ay: vec4f,
+};
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var<storage, read_write> out: array<u32>;
-@group(0) @binding(2) var<uniform> size: Size;
+@group(0) @binding(2) var<uniform> p: Params;
 
 const KR: f32 = 0.2126;
 const KB: f32 = 0.0722;
 
-fn luma(p: vec3f) -> f32 {
-    return KR * p.x + (1.0 - KR - KB) * p.y + KB * p.z;
+fn luma(c: vec3f) -> f32 {
+    return KR * c.x + (1.0 - KR - KB) * c.y + KB * c.z;
 }
 
 fn code(v: f32, lo: f32, hi: f32) -> u32 {
     return u32(clamp(floor(v + 0.5), lo, hi));
 }
 
+// Encoded coordinate (-1..1) to drawn: `Axis::inverse`.
+fn inverse(y: f32, a: vec4f) -> f32 {
+    let s = a.x;
+    let c = a.y;
+    let e = a.z;
+    let t = a.w;
+    let ay = abs(y);
+    let y0 = s * c;
+    let y1 = y0 + t * (s + e) * 0.5;
+    var x: f32;
+    if ay <= y0 {
+        x = ay / s;
+    } else if ay <= y1 {
+        let k = (s - e) / t;
+        let dy = ay - y0;
+        x = c + 2.0 * dy / (s + sqrt(max(s * s - 2.0 * k * dy, 0.0)));
+    } else {
+        x = c + t + (ay - y1) / e;
+    }
+    return select(x, -x, y < 0.0);
+}
+
+// `Axis::source`: the drawn texel position encoded texel `o` samples.
+fn source(o: u32, n_out: u32, n_src: u32, a: vec4f) -> f32 {
+    let y = 2.0 * (f32(o) + 0.5) / f32(n_out) - 1.0;
+    return (inverse(y, a) + 1.0) * 0.5 * f32(n_src) - 0.5;
+}
+
+// `Warp::sample`: output pixel (ox, oy), bilinear within its eye.
+fn fetch(ox: u32, oy: u32) -> vec3f {
+    let eye = ox / p.eye_w;
+    let lx = ox - eye * p.eye_w;
+    let fx = clamp(source(lx, p.eye_w, p.src_w, p.ax), 0.0, f32(p.src_w - 1u));
+    let fy = clamp(source(oy, p.eye_h, p.src_h, p.ay), 0.0, f32(p.src_h - 1u));
+    let x0f = floor(fx);
+    let y0f = floor(fy);
+    let wx = fx - x0f;
+    let wy = fy - y0f;
+    let x0 = u32(x0f);
+    let y0 = u32(y0f);
+    let x1 = min(x0 + 1u, p.src_w - 1u);
+    let y1 = min(y0 + 1u, p.src_h - 1u);
+    let base = eye * p.src_w;
+    let p00 = textureLoad(src, vec2u(base + x0, y0), 0).rgb;
+    let p10 = textureLoad(src, vec2u(base + x1, y0), 0).rgb;
+    let p01 = textureLoad(src, vec2u(base + x0, y1), 0).rgb;
+    let p11 = textureLoad(src, vec2u(base + x1, y1), 0).rgb;
+    let top = p00 * (1.0 - wx) + p10 * wx;
+    let bottom = p01 * (1.0 - wx) + p11 * wx;
+    return top * (1.0 - wy) + bottom * wy;
+}
+
 @compute @workgroup_size(16, 8)
 fn main(@builtin(global_invocation_id) id: vec3u) {
-    let words = size.w / 4u;
-    if id.x >= words || id.y >= size.h / 2u {
+    let words = p.out_w / 4u;
+    if id.x >= words || id.y >= p.out_h / 2u {
         return;
     }
     let x0 = id.x * 4u;
@@ -31,9 +101,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     for (var r = 0u; r < 2u; r++) {
         var packed = 0u;
         for (var c = 0u; c < 4u; c++) {
-            let p = textureLoad(src, vec2u(x0 + c, y0 + r), 0).rgb;
-            px[r * 4u + c] = p;
-            packed |= code(16.0 + 219.0 * luma(p), 16.0, 235.0) << (8u * c);
+            let rgb = fetch(x0 + c, y0 + r);
+            px[r * 4u + c] = rgb;
+            packed |= code(16.0 + 219.0 * luma(rgb), 16.0, 235.0) << (8u * c);
         }
         out[(y0 + r) * words + id.x] = packed;
     }
@@ -46,5 +116,5 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         let v = code(128.0 + 224.0 * (mean.x - y) / (2.0 * (1.0 - KR)), 16.0, 240.0);
         uv |= (u | (v << 8u)) << (16u * pair);
     }
-    out[size.h * words + id.y * words + id.x] = uv;
+    out[p.out_h * words + id.y * words + id.x] = uv;
 }

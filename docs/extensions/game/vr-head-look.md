@@ -200,7 +200,7 @@ instead of deriving them (`native-render/src/immersive.rs`, `stereo::active`,
 |---|---|
 | Eye camera | the base camera times the tracked eye: XR x, y, -z are the base's right, up, forward; position = base + metres / 3.048; orientation = the tracked quaternion's axes in that basis, so roll and lean are kept |
 | Lens | `projection_xy = [2/(r-l), 2/(u-d), (r+l)/(r-l), (u+d)/(u-d)]` over the four field-of-view tangents; the retail near, far and W-depth and the guest viewport are kept |
-| Targets | each eye its own size, the headset's per-eye extent (`set_sample`, default 1920x1920, capped by `EYE_CAP`), independent of the window; the window preview blits them into its halves |
+| Targets | each eye its own size, the headset's per-eye extent (`set_sample`, default 1920x1920): the stream's eye (capped by `EYE_CAP`) times `RENDER_SCALE`, squeezed back to the stream's eye on the way out ("Foveated encoding"), independent of the window; the window preview blits them into its halves |
 | One pose per present | `Renderer::draw` latches the sample once (`immersive::latch_for_draw`) for both eyes |
 | Head look | bypassed while a pose is held: the eyes carry the head (`game_record` turns nothing, `head_present::turned` is zero) |
 | Gather | `game_record` gathers once through `immersive::cover`, one camera whose frustum holds both eyes' frusta and origins (set back until both sit inside), widened by the head margin; the cover holds every corner ray of both eyes for any base pitch (a test pins it). Its portal flood runs with pools scaled to the cover's tangent window (`flood::Limits::for_window`: nodes, queue, vertices, regions up to the 512 clusters, windows), because retail's pools (256 nodes, 128 regions, 512 windows) are sized for the 70 degree camera and drop the deeper clusters of a view several times wider. The guest's visibility struct `V` keeps its own 128 regions and 512 windows, so what reads `V` (the particle selection) sees the first of them |
@@ -398,7 +398,7 @@ The reticle and the tracked markers stay in the eyes
 | Drawing | the overlay stage (`hud_overlay::OverlayPass::record`) draws the same list twice on the first eye's walk (`immersive::hud_layer_eye`): the eye's copy keeps the reticle and markers (`ui_fit::only_for(HudPass::Eye)`, the other HUD items given an empty clip), the layer's copy keeps the other HUD items at the canvas (`ui_fit::place_hud` with the identity fit, which also zeroes a full-canvas backdrop fill, then `HudPass::Layer`). The second eye's walk draws only its copy |
 | Alpha | the overlay's blends write the colour as before and the alpha as coverage (`OverlayGpu::set_coverage_alpha`: `coverage_blend` makes the alpha channel source-over, and every item writes alpha), so the target holds colour premultiplied by alpha over a transparent clear. Only the layer's own target takes it: an offscreen pass of the list (the motion sensor's blips, filter and mask, `prepare_offscreens`) keeps the blends and colour masks the game gave it, because the alpha written there would be read back as coverage by the sensor's composite and cover its whole 64 x 64 window with a black box. The composite's alpha is the offscreen's, zero, so its light lands with alpha 0 (colour above alpha) and the compositor adds it, as the flat HUD's `ONE, INVSRCALPHA` pass does |
 | Readback | `Renderer::read_eyes_async` reads the layer's target through a pipelined reader of its own, beside the eyes' read, and answers once with both (`Join`); the answer sees the rows as `immersive::take_answered_hud`. A failed HUD read answers with the eyes and no HUD (the record's flag is then clear) |
-| Record | `render_record` version 2: the flags word at body offset 2, bit 0 `FLAG_HUD`, is set when the frame has the layer. The UUID's last byte is 2; the headset accepts 1 or 2 |
+| Record | `render_record` version 3: the flags word at body offset 2, bit 0 `FLAG_HUD`, is set when the frame has the layer. The UUID's last byte is 3; the headset reads version 3 only |
 | Tiles | `head_eyes::hud_tiles`: 64 x 64 tiles (20 x 15), diffed against the last HUD sent. The diff runs where the units are stamped (`head_eyes::stamp`), in the order the headset gets them, so a frame the encoder replaced never leaves a hole. A unit carries the changed tiles (an emptied tile as a transparent one); a key unit, and the first unit after a frame with no layer, carries every non-empty tile with the full flag set, so a client that joins or skips to a key is whole. A unit with nothing changed has no HUD SEI. Each tile is a QOI file (`head_eyes::qoi`) of the target's own pixels, colour premultiplied by alpha in sRGB-encoded bytes (the flat HUD's blend space), unchanged: a pixel with alpha 0 and colour is added light and survives |
 | SEI | a second NAL of the unit, type 6, payload type 5, UUID `h2recomp-hud` 00 00 00 01, inserted ahead of the first slice and emulation-prevented. After the UUID: flags u8 (bit 0 full), reserved u8, tile count u16, then per tile x u16, y u16 (pixel origin in the canvas), length u32, the QOI file; little-endian. `quest/app/src/main/cpp/record.h` ("the HUD layer") is the reader |
 
@@ -422,7 +422,8 @@ stereo pair as the window composes it, whether or not `H2_HEAD_STEREO`
 is on. With a headset pose held (`native_render::immersive::present()`)
 the stream is the two eye targets side by side at their own size,
 `2 * eye_w` by `eye_h` (4128x2304 at most, `EYE_CAP`), left
-eye at x = 0 and right at x = `eye_w`, each 1:1 from its target; the
+eye at x = 0 and right at x = `eye_w`, each its target squeezed to the
+stream's eye ("Foveated encoding"); the
 window keeps showing what it shows. Without a pose it is the window's
 frame.
 
@@ -826,14 +827,18 @@ pipe, where RGBA is 2.7. The renderer converts on the GPU: a readback asks
 for `native_render::EyeFormat::Nv12`, and `Renderer::read_eyes_async` runs
 the side-by-side stream texture through the compute pass `gfx::nv12::Nv12Pass`
 (`crates/platform/gfx/src/nv12.rs`, `nv12.wgsl`: one invocation per 4x2
-pixels, luma bytes packed in words, chroma from each 2x2 block's mean
-colour), and reads its storage buffer through the same pipelined reader as
+encoded pixels, each read through the foveation warp, luma bytes packed in
+words, chroma from each 2x2 block's mean colour), and reads its storage buffer through the same pipelined reader as
 the RGBA read (`PipelinedReader::start_buffer`). The answer is told the
 format it got. The pass takes a width that is a multiple of four and crops an
 odd last row; any other size, a readback `vr.capture` also asks of, the
 test card and the window's frame all come as RGBA, and the encoder converts
 those on the CPU with `gfx::nv12::reference`, the version the pass is
 tested against (within one code value), so the sidecar's input stays NV12.
+
+An immersive frame read as RGBA (`vr.capture` asked the same frame) is the
+eyes as drawn; `head_eyes::stream_pixels` warps it with
+`gfx::nv12::reference_warped`, so the stream keeps its size.
 The preview stream stays RGBA.
 
 A feed gap past 250 ms ends the sidecar and the next frame
@@ -844,11 +849,11 @@ starts a new one, so the first unit after a gap is an IDR.
 Every access unit, keyframes included, carries the frame's render
 record as a UUID SEI NAL ahead of its first slice
 (`crates/extensions/game/src/render_record.rs`): the NAL is an HEVC prefix
-SEI (type 39, header `0x4e 0x01`), payload type 5, a 16-byte UUID (`h2recomp-render` and a version byte, 2)
-and a 164-byte little-endian body (version 2, mode, flags (bit 0: the HUD
+SEI (type 39, header `0x4e 0x01`), payload type 5, a 16-byte UUID (`h2recomp-render` and a version byte, 3)
+and a 180-byte little-endian body (version 3, mode, flags (bit 0: the HUD
 layer), epoch, frame id, pose
 id, XrTime in ns, the head pose, both eyes' poses and four fov angles,
-both eye rectangles; the offsets are on `render_record::encode_body`),
+both eye rectangles, the foveation's four parameters; the offsets are on `render_record::encode_body`),
 emulation-prevented like any NAL. The sidecar emits one unit per frame
 fed and no B-frames reorder them, so the units take the records of the
 frames fed, in order (`head_eyes::stamp`). The headset reads it with
@@ -869,7 +874,7 @@ by its mode:
 
 | Record | Submission |
 |---|---|
-| mode 1, epoch equal to the app's | `gl_blit_eye` (`gl.c`) draws each eye's record rect over that eye's half of the swapchain image: a full-viewport quad, no screen in the world. The two `XrCompositionLayerProjectionView`s carry that record's eye poses and fovs, in LOCAL space |
+| mode 1, epoch equal to the app's | `gl_blit_eye` (`gl.c`) draws each eye's record rect over that eye's half of the swapchain image: a full-viewport quad, no screen in the world. The fragment shader un-warps the rect with the record's foveation ("Foveated encoding"). The two `XrCompositionLayerProjectionView`s carry that record's eye poses and fovs, in LOCAL space |
 | mode 1, another epoch | the picture is dropped, once-logged; the frame ends with no layer: black |
 | mode 0, or no record | the floating screen: a world-locked quad per eye, with the located poses, placed 2.4 m ahead of the head each time it returns after immersive pictures (the first picture, a menu, a cutscene; `screen_ahead`) and on recentre |
 | mode 1 with the record's `hud` flag (flags bit 0, record v2) | the projection layer as above, then one `XrCompositionLayerQuad` after it: VIEW space (`g_view`), pose (0, 0, -`HUD_DISTANCE_M`) m (1.2 m, past arm's reach; 0.6 and 0.9 m felt too close; the one number to tune), `hud_width_m()` x `hud_height_m()` (`hud_layer.h`: the width that spans `HUD_FOV_DEG`, the game camera's 70 degrees horizontal, at that distance, 1.68 x 1.26 m, the canvas's 4:3; the headset's field is about 100 degrees, so the corners stay in view), both eyes, flags `HUD_LAYER_FLAGS` (`BLEND_TEXTURE_SOURCE_ALPHA`, not `UNPREMULTIPLIED_ALPHA`: the compositor makes `src + dst * (1 - alpha)`). It reads the HUD swapchain, a 1280x960 `GL_SRGB8_ALPHA8` image set. Without the flag, or in a floating or dropped frame, no quad is submitted |
@@ -1017,14 +1022,14 @@ The bitrate is 150 Mbps, a High tier rate under the decoder's 160. The game
 feeds 20 to 40 frames a second, below the 72 Hz the stream is sized for;
 the headset reprojects between pictures.
 
-Pixels per degree at the centre follow from the extent over the tangent
-span of the widened fov. For a 110 degree eye (tangent span 2.86) the
-headset's own recommended 2064 pixels are about 12.6 per degree at the
-centre; the 20 degree overscan under the old 1920 cap (span 7.5) left about
-4.5, and 12 degrees under the new cap (span 4.7) leaves about 7.6. The
-headset panel's quoted 25 per degree is its optical centre, which the
-recommended render does not reach either. Past the cap more pixels need a faster encode (10-bit Main10 is the other
-open step), not another decoder.
+Pixels per degree at the centre follow from the drawn extent over the
+tangent span of the widened fov. For a 110 degree eye (tangent span 2.86)
+the headset's own recommended 2064 pixels are about 12.6 per degree at the
+centre; widened by 12 degrees a side (span 4.71), 2064 pixels would leave
+about 7.6, and the foveated eye, drawn at 2890, keeps about 10.7 (below).
+The headset panel's quoted 25 per degree is its optical centre, which the
+recommended render does not reach either. Past the cap more pixels need a
+faster encode (10-bit Main10 is the other open step), not another decoder.
 
 The app logs each avc and hevc decoder's limits once at start
 (`platform/quest/app/src/main/cpp/limits.c`, `MediaCodecList` and
@@ -1033,6 +1038,65 @@ The app logs each avc and hevc decoder's limits once at start
 ceiling and the highest level constant. Read them with
 `adb logcat -s h2quest | grep decoder`; the size cap and the level are
 chosen against those lines.
+
+### Foveated encoding
+
+A rectilinear eye spends its pixels evenly in the tangent, so the wide
+overscanned edges get far more pixels per degree than the centre (about
+6.5 times as many at 67 degrees). The stream moves them to the centre, as
+ALVR and Virtual Desktop do: each eye is drawn larger than the stream's
+eye, squeezed into it before encoding, and un-warped by the headset as it
+draws. The encoded size (`EYE_CAP`) and the 150 Mbps stay as they are.
+
+```
+ drawn eye (2890 wide)          encoded eye (2064 wide)
+ |edge | ramp |  centre  | ramp | edge|      |e|ramp| centre |ramp|e|
+ |1 px per 4  |   1:1    |      |     |  ->  | |    |  1:1   |    | |
+```
+
+Each axis is a separable odd curve `y = F(x)` from the drawn eye to the
+encoded one, both -1 to 1 across the eye (`crates/platform/gfx/src/foveation.rs`,
+`Axis`):
+
+| Drawn `abs(x)` | Slope `dy/dx` | Drawn pixels per encoded pixel |
+|---|---|---|
+| 0 to `CENTRE` (0.4) | `scale` | 1 |
+| `CENTRE` to `CENTRE + ramp` | falls linearly from `scale` to `scale / EDGE_RATIO` | 1 to 4 |
+| past the ramp, to 1 | `scale / EDGE_RATIO` | `EDGE_RATIO` (4) |
+
+`scale` is drawn over encoded pixels on that axis (`RENDER_SCALE`, 1.4,
+rounded to even sides by `render_extent`), and the ramp's width is what
+makes `F(1) = 1` (0.438 for the stock numbers). The slope is continuous, so
+there is no seam, and the ramp's quadratic inverts in closed form.
+
+| Piece | Where |
+|---|---|
+| Sizes | `head_pose_server::draw_sample`: `encoded` is the stream's eye (`eye_extent` of `overscan_extent`), `extent`, the eye targets, is `render_extent(encoded)` |
+| Squeeze | `Renderer::read_eyes_async`: `immersive::stream_warp` builds the `Warp`; `nv12.wgsl` reads each encoded pixel at `F⁻¹` of its position, bilinear within its eye, in the NV12 pass itself (no extra pass); the answered draw's `warped` names it |
+| CPU version | `Warp::sample`, `gfx::nv12::reference_warped`: the GPU pass is tested against it, and it squeezes an immersive frame read as RGBA |
+| Carriage | the render record's last 16 bytes: scale x, scale y, centre, edge ratio (f32), so the headset always un-warps with the frame's own parameters; a scale of 1 or less is no warp |
+| Un-warp | `record_fov_axis` and `record_fov_forward` (`record.c`); `gl.c`'s fragment shader samples the rect at `F(t)` (`fovForward`, uniforms `uFovX`, `uFovY`); the floating screen passes the identity |
+
+At the centre of a 110 degree eye widened 12 degrees a side (tangent span
+4.71), pixels per degree are the drawn extent over the span:
+
+| | Drawn eye | Encoded eye | Centre px/degree | Edge (67 degrees) px/degree |
+|---|---|---|---|---|
+| no warp | 2064 | 2064 | 7.6 | 50 |
+| foveated | 2890 | 2064 | 10.7 | 17.5 |
+
+Along the whole span the density stays at or above the centre's 10.7. The
+cost is the draw: two eyes of 2890x3000 or so, about twice the pixels of
+the encoded pair. `vr.capture` reads the eyes as drawn, not squeezed; the
+test card goes out at the encoded size with no warp.
+
+Tests: `gfx` `foveation::tests` (round trip within half a pixel, monotonic
+and continuous with a continuous slope, the centre 1:1, bad parameters the
+identity), `nv12::tests` (`the_warped_reference_keeps_the_centre_one_to_one`,
+`the_gpu_warp_matches_the_warped_reference_within_one_code`), `game`
+`render_record::tests::the_foveation_round_trips_through_the_sei`, and
+`platform/quest/test/record_test.c` (`fov_tests`: the same knots, `F(1) = 1`,
+a ramp value, monotonic, the identity cases).
 
 ## Sound
 

@@ -13,6 +13,14 @@
 //! arrives as RGBA, and what the GPU pass is tested against);
 //! [`Nv12Pass`] is the compute pass, whose output is read back in place
 //! of the RGBA texture.
+//!
+//! The pass reads its source through a [`Warp`] (foveated encoding,
+//! [`crate::foveation`]): each output pixel is its warped source position,
+//! sampled bilinearly from the drawn eyes, so the eyes are squeezed to
+//! the encoded size in the same pass. [`reference_warped`] is its CPU
+//! version; [`Warp::none`] reads each pixel where it is.
+
+use crate::foveation::Warp;
 
 const KR: f32 = 0.2126;
 const KB: f32 = 0.0722;
@@ -36,23 +44,44 @@ fn code(v: f32, lo: f32, hi: f32) -> u8 {
 /// top-left part, `(w & !1, h & !1)`, which is what 4:2:0 needs.
 pub fn reference(size: (u32, u32), rgba: &[u8]) -> Vec<u8> {
     let (w, h) = (size.0 as usize, size.1 as usize);
-    let (ow, oh) = (w & !1, h & !1);
     assert!(rgba.len() >= w * h * 4, "nv12::reference: {} bytes for {w}x{h}", rgba.len());
-    let px = |x: usize, y: usize| {
-        let at = (y * w + x) * 4;
+    let px = |x: u32, y: u32| {
+        let at = (y as usize * w + x as usize) * 4;
         [rgba[at] as f32 / 255.0, rgba[at + 1] as f32 / 255.0, rgba[at + 2] as f32 / 255.0]
     };
+    convert((size.0 & !1, size.1 & !1), px)
+}
+
+/// `rgba`, the drawn side-by-side frame of [`Warp::src_size`], warped to
+/// the encoded frame ([`Warp::out_size`], foveated encoding) as NV12:
+/// what the compute pass makes of it, and the encoder's route for an
+/// immersive frame read as RGBA.
+pub fn reference_warped(warp: &Warp, rgba: &[u8]) -> Vec<u8> {
+    let (w, h) = warp.src_size();
+    assert!(rgba.len() >= (w * h * 4) as usize, "nv12::reference_warped: {} bytes for {w}x{h}", rgba.len());
+    let out = warp.out_size();
+    convert((out.0 & !1, out.1 & !1), |x, y| warp.sample(rgba, x, y))
+}
+
+/// NV12 of an `(ow, oh)` frame (both even) whose pixel `(x, y)` is
+/// `px(x, y)`, 0..1 per channel.
+fn convert(size: (u32, u32), px: impl Fn(u32, u32) -> [f32; 3]) -> Vec<u8> {
+    let (ow, oh) = (size.0 as usize, size.1 as usize);
     let mut out = vec![0u8; ow * oh * 3 / 2];
-    for y in 0..oh {
-        for x in 0..ow {
-            out[y * ow + x] = code(16.0 + 219.0 * luma(px(x, y)), 16.0, 235.0);
-        }
-    }
+    let mut rows = vec![[0.0f32; 3]; ow * 2];
     for by in 0..oh / 2 {
+        for dy in 0..2 {
+            let y = by * 2 + dy;
+            for x in 0..ow {
+                let p = px(x as u32, y as u32);
+                rows[dy * ow + x] = p;
+                out[y * ow + x] = code(16.0 + 219.0 * luma(p), 16.0, 235.0);
+            }
+        }
         for bx in 0..ow / 2 {
             let mut mean = [0.0f32; 3];
             for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                let p = px(bx * 2 + dx, by * 2 + dy);
+                let p = rows[dy * ow + bx * 2 + dx];
                 for c in 0..3 {
                     mean[c] += p[c];
                 }
@@ -71,7 +100,7 @@ pub fn reference(size: (u32, u32), rgba: &[u8]) -> Vec<u8> {
 #[cfg(feature = "gpu")]
 pub struct Nv12Pass {
     pipeline: wgpu::ComputePipeline,
-    params: Option<((u32, u32), wgpu::Buffer)>,
+    params: Option<([u8; 64], wgpu::Buffer)>,
     out: Option<(u64, wgpu::Buffer)>,
 }
 
@@ -100,34 +129,37 @@ impl Nv12Pass {
         size.0 > 0 && size.0 % 4 == 0 && size.1 >= 2
     }
 
-    /// Converts `src` (`Rgba8Unorm`, `size` pixels) and submits the pass.
-    /// The buffer holds [`nv12_len`] of `(w, h & !1)` bytes once the queue
-    /// reaches it; the next call overwrites it, which queue order makes
-    /// safe after a copy submitted in between.
+    /// Converts `src` (`Rgba8Unorm`, at least the warp's
+    /// [`Warp::src_size`]) to NV12 of the warp's [`Warp::out_size`] and
+    /// submits the pass. The buffer holds [`nv12_len`] of the output's
+    /// bytes once the queue reaches it; the next call overwrites it, which
+    /// queue order makes safe after a copy submitted in between.
     pub fn convert(
         &mut self,
         ctx: &crate::GfxContext,
         src: &wgpu::Texture,
-        size: (u32, u32),
+        warp: &Warp,
     ) -> Result<(&wgpu::Buffer, u64), String> {
-        if !Self::supports(size) {
-            return Err(format!("{}x{} is not an NV12 size the pass writes", size.0, size.1));
+        let even = warp.out_size();
+        if !Self::supports(even) || even.1 % 2 != 0 {
+            return Err(format!("{}x{} is not an NV12 size the pass writes", even.0, even.1));
+        }
+        let (have, need) = ((src.width(), src.height()), warp.src_size());
+        if warp.render.0 == 0 || warp.render.1 == 0 || have.0 < need.0 || have.1 < need.1 {
+            return Err(format!("the warp reads {}x{} of a {}x{} texture", need.0, need.1, have.0, have.1));
         }
         let device = &ctx.device;
-        let even = (size.0, size.1 & !1);
         let bytes = nv12_len(even) as u64;
-        if self.params.as_ref().is_none_or(|(s, _)| *s != even) {
+        let uniform = warp.uniform();
+        if self.params.as_ref().is_none_or(|(u, _)| *u != uniform) {
             let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("eye NV12 size"),
-                size: 8,
+                label: Some("eye NV12 warp"),
+                size: uniform.len() as u64,
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
-            let mut raw = [0u8; 8];
-            raw[..4].copy_from_slice(&even.0.to_le_bytes());
-            raw[4..].copy_from_slice(&even.1.to_le_bytes());
-            ctx.queue.write_buffer(&buffer, 0, &raw);
-            self.params = Some((even, buffer));
+            ctx.queue.write_buffer(&buffer, 0, &uniform);
+            self.params = Some((uniform, buffer));
         }
         if self.out.as_ref().is_none_or(|(b, _)| *b != bytes) {
             self.out = Some((
@@ -207,23 +239,50 @@ mod tests {
         assert_eq!(out.len(), nv12_len((4, 2)));
     }
 
-    /// Needs a GPU adapter (`GfxContext::headless`); without one the test
-    /// returns early, as the readback tests do.
-    #[cfg(feature = "gpu")]
-    #[test]
-    fn the_gpu_pass_matches_the_reference_within_one_code() {
-        let Ok(ctx) = crate::GfxContext::headless() else { return };
-        // A frame with ramps and noise, an odd height to crop.
-        let size = (68u32, 37u32);
+    /// A frame of `size` with ramps and noise: hard edges where the warp's
+    /// bilinear weights matter.
+    fn noisy(size: (u32, u32)) -> Vec<u8> {
         let mut seed = 12345u32;
-        let rgba: Vec<u8> = (0..size.0 * size.1)
+        (0..size.0 * size.1)
             .flat_map(|i| {
                 seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
                 let (x, y) = (i % size.0, i / size.0);
                 let n = (seed >> 24) as u8;
-                [(x * 255 / size.0) as u8, (y * 255 / size.1) as u8, if x < 20 { n } else { 255 - n }, 255]
+                [(x * 255 / size.0) as u8, (y * 255 / size.1) as u8, if x % 34 < 20 { n } else { 255 - n }, 255]
             })
-            .collect();
+            .collect()
+    }
+
+    /// The stock warp's centre copies the drawn pixels: the encoded eye's
+    /// middle luma is the drawn eye's, offset by half the size difference.
+    #[test]
+    fn the_warped_reference_keeps_the_centre_one_to_one() {
+        let encoded = (64u32, 48u32);
+        let [rw, rh] = crate::foveation::render_extent([encoded.0, encoded.1]);
+        let warp = Warp::new((rw, rh), encoded);
+        assert!(!warp.foveation.is_none());
+        let rgba = noisy(warp.src_size());
+        let out = reference_warped(&warp, &rgba);
+        assert_eq!(out.len(), nv12_len(warp.out_size()));
+        let flat = reference(warp.src_size(), &rgba);
+        let (ow, sw) = (warp.out_size().0 as usize, warp.src_size().0 as usize);
+        let (dx, dy) = (((rw - encoded.0) / 2) as usize, ((rh - encoded.1) / 2) as usize);
+        for eye in 0..2 {
+            for y in encoded.1 as usize / 2 - 4..encoded.1 as usize / 2 + 4 {
+                for x in encoded.0 as usize / 2 - 4..encoded.0 as usize / 2 + 4 {
+                    let got = out[y * ow + eye * encoded.0 as usize + x];
+                    let want = flat[(y + dy) * sw + eye * rw as usize + x + dx];
+                    assert!(got.abs_diff(want) <= 1, "eye {eye} ({x},{y}): {got} vs {want}");
+                }
+            }
+        }
+    }
+
+    /// The pass's NV12 of `rgba` (a `size` texture) through `warp`. The
+    /// GPU tests need an adapter (`GfxContext::headless`); without one they
+    /// return early, as the readback tests do.
+    #[cfg(feature = "gpu")]
+    fn gpu_pass(ctx: &crate::GfxContext, size: (u32, u32), rgba: &[u8], warp: &Warp) -> Vec<u8> {
         let texture = ctx.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("nv12 test"),
             size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
@@ -236,12 +295,12 @@ mod tests {
         });
         ctx.queue.write_texture(
             texture.as_image_copy(),
-            &rgba,
+            rgba,
             wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size.0 * 4), rows_per_image: Some(size.1) },
             wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
         );
         let mut pass = Nv12Pass::new(&ctx.device);
-        let (buffer, bytes) = pass.convert(&ctx, &texture, size).expect("converts");
+        let (buffer, bytes) = pass.convert(ctx, &texture, warp).expect("converts");
         let staging = ctx.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("nv12 test read"),
             size: bytes,
@@ -253,10 +312,37 @@ mod tests {
         ctx.queue.submit([enc.finish()]);
         staging.slice(..).map_async(wgpu::MapMode::Read, |_| {});
         ctx.device.poll(wgpu::PollType::wait_indefinitely()).expect("poll");
-        let got = staging.slice(..).get_mapped_range().expect("mapped").to_vec();
+        staging.slice(..).get_mapped_range().expect("mapped").to_vec()
+    }
+
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn the_gpu_pass_matches_the_reference_within_one_code() {
+        let Ok(ctx) = crate::GfxContext::headless() else { return };
+        // An odd height to crop.
+        let size = (68u32, 37u32);
+        let rgba = noisy(size);
+        let got = gpu_pass(&ctx, size, &rgba, &Warp::none(size));
         let want = reference(size, &rgba);
         assert_eq!(got.len(), want.len());
         let worst = got.iter().zip(&want).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
         assert!(worst <= 1, "the GPU's NV12 is {worst} codes from the reference");
     }
+
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn the_gpu_warp_matches_the_warped_reference_within_one_code() {
+        let Ok(ctx) = crate::GfxContext::headless() else { return };
+        let encoded = (100u32, 72u32);
+        let [rw, rh] = crate::foveation::render_extent([encoded.0, encoded.1]);
+        let warp = Warp::new((rw, rh), encoded);
+        assert!(!warp.foveation.is_none());
+        let rgba = noisy(warp.src_size());
+        let got = gpu_pass(&ctx, warp.src_size(), &rgba, &warp);
+        let want = reference_warped(&warp, &rgba);
+        assert_eq!(got.len(), want.len());
+        let worst = got.iter().zip(&want).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+        assert!(worst <= 1, "the GPU's warped NV12 is {worst} codes from the reference");
+    }
 }
+

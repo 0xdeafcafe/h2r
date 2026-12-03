@@ -119,13 +119,16 @@ static unsigned char *read_all(const char *path, size_t *n) {
 
 /// xr.c's gl_blit_eye on the CPU: the record's rect of the picture over
 /// the whole eye image, scaled (the shader's linear filter is a nearest
-/// here). Rect y runs from the picture's top.
+/// here). Rect y runs from the picture's top. The picture is un-warped with
+/// the record's foveation, as the shader does.
 static void blit_eye(unsigned char *out, int stride, int x0, const unsigned char *frame,
-                     int fw, int fh, const uint16_t rect[4]) {
+                     int fw, int fh, const uint16_t rect[4], const struct fov_axis fov[2]) {
     for (int y = 0; y < EYE_H; y++)
         for (int x = 0; x < EYE_W; x++) {
-            int fx = rect[0] + (int)((x + 0.5f) / EYE_W * rect[2]);
-            int fy = rect[1] + (int)((y + 0.5f) / EYE_H * rect[3]);
+            float u = record_fov_forward(&fov[0], 2.0f * (x + 0.5f) / EYE_W - 1.0f) * 0.5f + 0.5f;
+            float v = record_fov_forward(&fov[1], 2.0f * (y + 0.5f) / EYE_H - 1.0f) * 0.5f + 0.5f;
+            int fx = rect[0] + (int)(u * rect[2]);
+            int fy = rect[1] + (int)(v * rect[3]);
             if (fx >= fw) fx = fw - 1;
             if (fy >= fh) fy = fh - 1;
             memcpy(out + ((size_t)y * stride + x0 + x) * 3, frame + ((size_t)fy * fw + fx) * 3, 3);
@@ -168,7 +171,7 @@ int main(int argc, char **argv) {
     float screen_pos[3] = {0, 1.6f, -SCREEN_DISTANCE}, screen_quat[4] = {0, 0, 0, 1};
     float screen_h = SCREEN_WIDTH * (float)fh / (float)fw; // xr.c: the frame's aspect
 
-    struct render_record rec;
+    struct render_record rec = {0};
     bool have_rec = false;
     unsigned char *stream_bytes = NULL;
     size_t stream_len = 0;
@@ -190,8 +193,11 @@ int main(int argc, char **argv) {
     memset(out, 60, (size_t)W * EYE_H * 3);
     float head[4];
     quat_yaw_pitch(yaw, pitch, head);
+    struct fov_axis fov[2];
+    for (int a = 0; a < 2; a++)
+        record_fov_axis(rec.fov_scale[a], rec.fov_centre, rec.fov_edge_ratio, &fov[a]);
     for (int e = 0; e < 2 && immersive; e++) {
-        blit_eye(out, W, e * EYE_W, frame, fw, fh, rec.rect[e]);
+        blit_eye(out, W, e * EYE_W, frame, fw, fh, rec.rect[e], fov);
         fprintf(stderr, "eye %d: rect %u,%u %ux%u  pos %.3f %.3f %.3f  fov %.3f %.3f %.3f %.3f\n", e,
                 rec.rect[e][0], rec.rect[e][1], rec.rect[e][2], rec.rect[e][3], rec.eye[e].pose.pos[0],
                 rec.eye[e].pose.pos[1], rec.eye[e].pose.pos[2], rec.eye[e].fov[0], rec.eye[e].fov[1],
