@@ -1,0 +1,338 @@
+//! Hand aim's game side (docs/extensions/game/vr-head-look.md, "Hand
+//! aim"; the pure part is `input::hand_aim`): on foot, with the headset's
+//! controllers posted, the right hand's aim ray sets the player's look.
+//!
+//! One tick row, after the touch turn and the head-look overtake:
+//!
+//! 1. the hand ray is cast read-only from the hand ([`crate::aim_hit`],
+//!    the planner and flags the shot's own obstruction ray uses);
+//! 2. `input::hand_aim` turns the hit into the yaw and pitch from the
+//!    unit's eye (the shot's origin) through that point, and the player
+//!    control's `E+0x10/+0x14` are written ([`crate::touch_glue::face`],
+//!    the write touch look and the overtake make), so retail's own muzzle
+//!    turn lands the shot where the hand points;
+//! 3. the rig heading goes to the renderer (`immersive::set_rig`: the eyes
+//!    ride the retail camera's position at that heading, level, and the
+//!    head supplies pitch and roll) and the left stick's rotation to the
+//!    headset pad (`hand_aim::set_pad`).
+//!
+//! Off, with the rig and the pad adjustment released: no hands posted (or
+//! the right hand's pose unusable), no headset pose, a vehicle seat, a
+//! chase camera, a cinematic, or look locked (scripted control). The next
+//! tick on reseeds the rig from the game's own yaw. The game's input is the
+//! pad (centred right stick) and the yaw/pitch write, both in the action;
+//! the hand ray's cast is read-only. Hand aim is host input outside the
+//! pad record, so a snapshot is refused while it is live.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use hooks::{Builder, Feature, Manifest, Registry};
+use input::hand_aim::{Frame, HandAim};
+use input::hands::{OK_ORIENTATION, OK_POSITION};
+
+use crate::layout_glue::Gm;
+
+/// The feature's name (`H2_FEATURES=-hand-aim` leaves the look to the
+/// controller's stick, whatever the hands do).
+pub const FEATURE: &str = "hand-aim";
+
+/// The fallback tick length, seconds.
+const TICK: f32 = 1.0 / 30.0;
+
+/// Whether the right hand is posted with a usable pose.
+pub fn right_hand_usable(hands: Option<[input::hands::Hand; 2]>) -> Option<input::hands::Hand> {
+    hands.map(|h| h[1]).filter(|h| h.ok & OK_ORIENTATION != 0 && h.ok & OK_POSITION != 0)
+}
+
+/// What the tick needs to know before it aims.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Gates {
+    /// A headset pose is held and the renderer has a retail camera.
+    pub headset: bool,
+    pub hand: bool,
+    pub on_foot: bool,
+    pub chase: bool,
+    pub cinematic: bool,
+    pub look_locked: bool,
+}
+
+impl Gates {
+    /// Whether hand aim drives the look.
+    pub fn live(&self) -> bool {
+        self.headset && self.hand && self.on_foot && !self.chase && !self.cinematic && !self.look_locked
+    }
+}
+
+/// The game's yaw in player control record `pc`.
+fn read_yaw<M: Gm>(m: &M, pc: u32) -> Option<f32> {
+    m.u32(pc.wrapping_add(crate::touch_glue::PC_YAW)).map(f32::from_bits).filter(|v| v.is_finite())
+}
+
+/// One live tick against player control record `pc`: reads the game's yaw,
+/// steps `aim`, writes the facing. `None` (and nothing written) when the
+/// record does not read or the write fails.
+#[cfg(test)]
+fn apply<M: Gm>(
+    m: &mut M,
+    aim: &mut HandAim,
+    pc: u32,
+    frame: Frame,
+    trace: impl FnOnce([f32; 3], [f32; 3]) -> Option<f32>,
+) -> Option<input::hand_aim::Output> {
+    let yaw = read_yaw(m, pc)?;
+    let out = aim.step(&Frame { game_yaw: yaw, ..frame }, trace);
+    crate::touch_glue::face(m, pc, out.yaw, out.pitch).then_some(out)
+}
+
+/// Shared between the tick and the snapshot gate.
+#[derive(Default)]
+struct State {
+    aim: HandAim,
+    last: Option<Instant>,
+}
+
+fn release(st: &mut State, live: &AtomicBool) {
+    st.aim.stop();
+    st.last = None;
+    live.store(false, Ordering::Relaxed);
+    #[cfg(feature = "gpu")]
+    native_render::immersive::set_rig(None);
+    input::hand_aim::set_pad(None, Instant::now());
+}
+
+/// The tick hook.
+pub struct HandAimGlue;
+
+impl Feature for HandAimGlue {
+    fn manifest(&self) -> Manifest {
+        Manifest::new(FEATURE, "Aim with the right hand in the headset")
+            .doc("docs/extensions/game/vr-head-look.md")
+    }
+
+    fn build(&self, b: &mut Builder) -> Result<(), hooks::BuildError> {
+        let st = Arc::new(Mutex::new(State::default()));
+        let live = Arc::new(AtomicBool::new(false));
+        let (tick_st, tick_live) = (Arc::clone(&st), Arc::clone(&live));
+        b.tick()
+            .after("aim from the right hand", move |c| {
+                #[cfg(feature = "gpu")]
+                {
+                    let mut st = tick_st.lock().unwrap_or_else(|e| e.into_inner());
+                    tick(&c.ctx, &mut st, &tick_live);
+                }
+                #[cfg(not(feature = "gpu"))]
+                {
+                    let _ = (&c, &tick_st, &tick_live);
+                }
+                Ok(())
+            })
+            // The facing is written last: after the touch turn and the
+            // head-look overtake, which it overrides while live.
+            .after_feature(crate::touch_glue::FEATURE)
+            .after_feature(crate::head_look_glue::FEATURE)
+            .after_feature(crate::skulls_custom::FEATURE)
+            .after_feature(crate::h1_hud_text::FEATURE)
+            .after_feature(crate::cheats::FEATURE)
+            .after_feature(crate::forge_glue::FEATURE)
+            .after_feature(crate::hud_kit::FEATURE);
+        b.snapshot(hooks::SnapshotPolicy::forbid_while(move || {
+            live.load(Ordering::Relaxed).then(|| "hand aim is live (host input outside the pad record)".to_string())
+        }));
+        Ok(())
+    }
+}
+
+#[cfg(feature = "gpu")]
+fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
+    use native_render::immersive;
+
+    let now = Instant::now();
+    let hand = right_hand_usable(input::hands::at(now));
+    let pose = immersive::latch();
+    let camera = immersive::retail_position();
+    let mut m = c.memory();
+    let pc = crate::touch_glue::record(&*m, 0);
+    let gates = Gates {
+        headset: pose.is_some() && camera.is_some(),
+        hand: hand.is_some(),
+        on_foot: pc.is_some() && crate::touch_glue::context(&*m, 0).seat == input::touch_layout::Seat::OnFoot,
+        chase: immersive::chase(),
+        cinematic: crate::aim_hit::cinematic(&*m).unwrap_or(false),
+        look_locked: !matches!(m.u8(crate::touch_glue::LOOK_LOCKED), Ok(0)),
+    };
+    let (Some(pose), Some(camera), Some(hand), Some(pc), true) = (pose, camera, hand, pc, gates.live()) else {
+        if st.last.is_some() {
+            release(st, live);
+        }
+        return;
+    };
+    let unit = guest_layout::DatumHandle(m.u32(pc + crate::touch_glue::PC_UNIT).unwrap_or(u32::MAX));
+    let Ok(Some(eye)) = crate::h1_hud_text::weapon::origin::eye(&*m, unit) else {
+        release(st, live);
+        return;
+    };
+    let dt = st.last.map_or(TICK, |t| now.saturating_duration_since(t).as_secs_f32());
+    let rx = input::backend::headset::Headset::global()
+        .newest(now)
+        .filter(|(_, age)| *age <= input::hands::HELD_FOR)
+        .map_or(0.0, |(s, _)| s.rx);
+    let reach = m.f32(crate::aim_hit::RAY_SCALE).ok().filter(|r| r.is_finite() && *r > 0.0).unwrap_or(50.0);
+    let frame = Frame {
+        dt,
+        game_yaw: 0.0,
+        aim_q: hand.aim.q,
+        aim_p: hand.aim.p,
+        head_q: pose.head.0,
+        camera,
+        eye,
+        reach,
+        rx,
+    };
+    let yaw = read_yaw(&*m, pc);
+    let trace = |origin: [f32; 3], dir: [f32; 3]| {
+        let ray = crate::aim_hit::ray_from(&*m, 0, origin, dir).ok().flatten()?;
+        crate::aim_hit::cast(&mut m, &ray).filter(|d| d.is_finite())
+    };
+    let out = yaw.map(|yaw| st.aim.step(&Frame { game_yaw: yaw, ..frame }, trace));
+    let out = out.filter(|out| crate::touch_glue::face(&mut *m, pc, out.yaw, out.pitch));
+    match out {
+        Some(out) => {
+            st.last = Some(now);
+            live.store(true, Ordering::Relaxed);
+            immersive::set_rig(Some(out.rig));
+            input::hand_aim::set_pad(Some(input::hand_aim::PadAdjust { rotate: out.rotate }), now);
+        }
+        None => release(st, live),
+    }
+}
+
+/// Adds hand aim to `registry`: from then, with the controllers posted, the
+/// right hand aims.
+pub fn install(registry: &mut Registry) -> anyhow::Result<bool> {
+    let added = registry.add(&HandAimGlue).map_err(|e| anyhow::anyhow!("hand aim: {e}"))?;
+    if !added {
+        logging::info!(target: "hand_aim", "off (H2_FEATURES); the right stick aims in the headset");
+    }
+    Ok(added)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use input::hands::{Hand, Pose};
+    use std::collections::BTreeMap;
+
+    #[derive(Default)]
+    struct Fake(BTreeMap<u32, u8>);
+    impl Gm for Fake {
+        fn rd(&self, addr: u32, out: &mut [u8]) -> bool {
+            out.iter_mut().enumerate().all(|(i, b)| self.0.get(&(addr + i as u32)).map(|v| *b = *v).is_some())
+        }
+        fn wr(&mut self, addr: u32, data: &[u8]) -> bool {
+            data.iter().enumerate().for_each(|(i, b)| {
+                self.0.insert(addr + i as u32, *b);
+            });
+            true
+        }
+    }
+
+    const PC: u32 = 0x1000;
+
+    fn record(yaw: f32, pitch: f32) -> Fake {
+        let mut f = Fake::default();
+        for (o, v) in [
+            (crate::touch_glue::PC_YAW, yaw),
+            (crate::touch_glue::PC_PITCH, pitch),
+            (crate::touch_glue::PC_PITCH_MIN, -1.0),
+            (crate::touch_glue::PC_PITCH_MAX, 1.0),
+        ] {
+            f.set_u32(PC + o, v.to_bits());
+        }
+        f
+    }
+
+    fn frame() -> Frame {
+        Frame {
+            dt: TICK,
+            game_yaw: 0.0,
+            aim_q: [0.0, 0.0, 0.0, 1.0],
+            aim_p: [0.0; 3],
+            head_q: [0.0, 0.0, 0.0, 1.0],
+            camera: [0.0; 3],
+            eye: [0.0; 3],
+            reach: 50.0,
+            rx: 0.0,
+        }
+    }
+
+    fn f32_at(f: &Fake, o: u32) -> f32 {
+        f32::from_bits(f.u32(PC + o).unwrap())
+    }
+
+    fn hand(ok: u8) -> Hand {
+        let pose = Pose { q: [0.0, 0.0, 0.0, 1.0], p: [0.0; 3] };
+        Hand { grip: pose, aim: pose, ok, ..Hand::default() }
+    }
+
+    #[test]
+    fn a_live_tick_writes_the_hands_yaw_and_clamped_pitch() {
+        let mut f = record(1.0, 0.0);
+        let mut aim = HandAim::new();
+        // A hand raised 80 degrees: past the record's +-1 rad limit.
+        let a = 80f32.to_radians() / 2.0;
+        let fr = Frame { aim_q: [a.sin(), 0.0, 0.0, a.cos()], ..frame() };
+        let out = apply(&mut f, &mut aim, PC, fr, |_, _| None).unwrap();
+        assert!((f32_at(&f, crate::touch_glue::PC_YAW) - 1.0).abs() < 1e-3, "seeded from the game's yaw: straight ahead");
+        assert_eq!(f32_at(&f, crate::touch_glue::PC_PITCH), 1.0, "clamped to the unit's limit");
+        assert!(out.pitch > 1.2, "the raw direction is what the hand asked");
+    }
+
+    #[test]
+    fn nothing_is_written_when_the_record_does_not_read() {
+        let mut f = Fake::default();
+        let mut aim = HandAim::new();
+        assert!(apply(&mut f, &mut aim, PC, frame(), |_, _| None).is_none());
+        assert!(f.0.is_empty());
+        assert!(aim.rig().is_none(), "and the rig was not seeded");
+    }
+
+    #[test]
+    fn hand_aim_is_live_only_with_every_gate_open() {
+        let open = Gates { headset: true, hand: true, on_foot: true, ..Gates::default() };
+        assert!(open.live());
+        assert!(!Gates::default().live(), "no hands, no headset: retail untouched");
+        for off in [
+            Gates { headset: false, ..open },
+            Gates { hand: false, ..open },
+            Gates { on_foot: false, ..open },
+            Gates { chase: true, ..open },
+            Gates { cinematic: true, ..open },
+            Gates { look_locked: true, ..open },
+        ] {
+            assert!(!off.live(), "{off:?}");
+        }
+    }
+
+    #[test]
+    fn the_right_hand_needs_both_pose_bits() {
+        assert!(right_hand_usable(None).is_none(), "no hands posted");
+        assert!(right_hand_usable(Some([hand(3), hand(3)])).is_some());
+        assert!(right_hand_usable(Some([hand(3), hand(OK_POSITION)])).is_none());
+        assert!(right_hand_usable(Some([hand(3), hand(OK_ORIENTATION)])).is_none());
+        assert!(right_hand_usable(Some([hand(0), hand(3)])).is_some(), "the left hand is not asked");
+    }
+
+    #[test]
+    fn the_snapshot_gate_follows_the_live_flag() {
+        let live = AtomicBool::new(false);
+        let mut st = State::default();
+        let mut f = record(0.0, 0.0);
+        apply(&mut f, &mut st.aim, PC, frame(), |_, _| None).unwrap();
+        live.store(true, Ordering::Relaxed);
+        release(&mut st, &live);
+        assert!(!live.load(Ordering::Relaxed));
+        assert!(st.aim.rig().is_none(), "released: reseeds next time");
+    }
+}

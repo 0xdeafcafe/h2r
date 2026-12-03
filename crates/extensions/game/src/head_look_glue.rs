@@ -376,6 +376,9 @@ pub fn install(registry: &mut Registry, agent: Option<&agent::Agent>) -> anyhow:
         if let Some(agent) = agent {
             install_methods(agent);
         }
+        // Hand aim rides the headset's pose post; it is its own feature
+        // (`H2_FEATURES=-hand-aim`), on by default.
+        crate::hand_aim_glue::install(registry)?;
     }
     Ok(added)
 }

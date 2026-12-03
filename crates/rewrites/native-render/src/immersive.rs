@@ -102,10 +102,14 @@ struct State {
     layered: Layered,
     /// The layers the newest draw used, for its readback ([`last_layered`]).
     drawn_layered: Layered,
+    /// Hand aim's rig heading ([`set_rig`]): radians, +yaw turns left.
+    rig: Option<f32>,
+    /// The retail camera's position the newest [`base_camera`] was given.
+    retail_position: Option<[f32; 3]>,
 }
 
 static STATE: Mutex<State> =
-    Mutex::new(State { pose: None, drawn: None, drawn_cinematic: false, chase: false, menu: false, cinematic: false, zoomed: false, extent: DEFAULT_EXTENT, aim: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE });
+    Mutex::new(State { pose: None, drawn: None, drawn_cinematic: false, chase: false, menu: false, cinematic: false, zoomed: false, extent: DEFAULT_EXTENT, aim: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE, rig: None, retail_position: None });
 
 /// Which parts of an immersive frame are drawn on layers of their own
 /// instead of into the eyes (docs/extensions/game/vr-head-look.md, "HUD in
@@ -459,28 +463,80 @@ pub fn cover(eyes: &[RenderCamera; 2]) -> RenderCamera {
     }
 }
 
-/// The base camera for this present: `retail`, or while the director is a
-/// chase camera its levelled heading ([`chase_base`]).
+/// The base camera for this present: `retail`, the rig heading while hand
+/// aim holds one, or while the director is a chase camera its levelled
+/// heading ([`chase_base`]).
 pub fn base_camera(retail: &RenderCamera) -> RenderCamera {
-    let s = lock();
-    base_camera_in(retail, s.cinematic, s.chase)
+    let mut s = lock();
+    s.retail_position = Some(retail.position);
+    base_camera_in(retail, s.cinematic, s.chase, s.rig)
 }
 
-/// [`base_camera`] for a given cinematic and chase state: the retail camera
-/// as is in a cinematic (never the levelled chase base).
-pub fn base_camera_in(retail: &RenderCamera, cinematic: bool, chase: bool) -> RenderCamera {
-    if chase && !cinematic { chase_base(retail) } else { *retail }
+/// [`base_camera`] for a given cinematic, chase and rig state: the retail
+/// camera as is in a cinematic (never the levelled chase base or the rig).
+pub fn base_camera_in(retail: &RenderCamera, cinematic: bool, chase: bool, rig: Option<f32>) -> RenderCamera {
+    match rig {
+        _ if cinematic => *retail,
+        Some(rig) if !chase => rig_base(retail, rig),
+        _ if chase => chase_base(retail),
+        _ => *retail,
+    }
 }
 
 /// [`base_camera`] for the draw in progress ([`drawn_cinematic`]).
 pub fn drawn_base_camera(retail: &RenderCamera) -> RenderCamera {
-    let s = lock();
-    base_camera_in(retail, s.drawn_cinematic, s.chase)
+    let mut s = lock();
+    s.retail_position = Some(retail.position);
+    base_camera_in(retail, s.drawn_cinematic, s.chase, s.rig)
 }
 
 /// [`eyes_in`] for the draw in progress ([`drawn_cinematic`]).
 pub fn drawn_eyes(base: &RenderCamera, pose: &ImmersivePose) -> [RenderCamera; 2] {
     eyes_in(base, pose, drawn_cinematic())
+}
+
+/// The camera aim marks are seen along, for the draw in progress: the
+/// retail camera, which the controller (or hand aim) aims, except in a
+/// chase camera, where the levelled [`chase_base`] stands in.
+pub fn sight_camera(retail: &RenderCamera) -> RenderCamera {
+    let s = lock();
+    if s.rig.is_some() && !s.chase && !s.drawn_cinematic {
+        *retail
+    } else {
+        base_camera_in(retail, s.drawn_cinematic, s.chase, None)
+    }
+}
+
+/// `retail` at its own position, levelled and turned to the rig heading
+/// `rig` (radians, +yaw turns left): the head supplies pitch and roll.
+pub fn rig_base(retail: &RenderCamera, rig: f32) -> RenderCamera {
+    if !rig.is_finite() {
+        return *retail;
+    }
+    RenderCamera { forward: [rig.cos(), rig.sin(), 0.0], up: [0.0, 0.0, 1.0], ..*retail }
+}
+
+/// Sets hand aim's rig heading (`None`: the eyes ride the retail camera,
+/// as without hand aim). The heading is the game's own sense of yaw.
+pub fn set_rig(rig: Option<f32>) {
+    lock().rig = rig.filter(|r| r.is_finite());
+}
+
+/// The rig heading, if hand aim holds one.
+pub fn rig() -> Option<f32> {
+    lock().rig
+}
+
+/// Whether the eyes ride the rig now (hand aim on, no chase camera, no cinematic).
+pub fn rig_active() -> bool {
+    let s = lock();
+    s.rig.is_some() && !s.chase && !s.cinematic
+}
+
+/// The retail camera's position the newest draw's base was taken from, in
+/// world units; what hand aim places the hands from.
+pub fn retail_position() -> Option<[f32; 3]> {
+    lock().retail_position
 }
 
 /// The chase camera `retail` at its own position, levelled: its heading
@@ -889,6 +945,12 @@ mod tests {
         }
     }
 
+    /// The base tests share the chase, cinematic and rig statics.
+    fn base_lock() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: Mutex<()> = Mutex::new(());
+        LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     fn chase_at(yaw: f32) -> RenderCamera {
         RenderCamera { forward: [yaw.cos(), yaw.sin(), 0.0], ..retail() }
     }
@@ -910,12 +972,38 @@ mod tests {
 
     #[test]
     fn only_a_chase_camera_changes_the_base() {
+        let _g = base_lock();
         set_pose(None);
         set_chase(false);
         assert_eq!(base_camera(&retail()), retail());
         set_chase(true);
         assert_eq!(base_camera(&chase_at(1.0)), chase_base(&chase_at(1.0)));
         set_chase(false);
+    }
+
+    #[test]
+    fn hand_aims_rig_turns_the_base_but_not_in_a_chase_camera_or_a_cinematic() {
+        let _g = base_lock();
+        set_pose(None);
+        set_chase(false);
+        set_cinematic(false);
+        let tilted = RenderCamera { forward: [0.0, 0.6, 0.8], ..retail() };
+        set_rig(Some(0.5));
+        let b = base_camera(&tilted);
+        assert_eq!((b.position, b.up), (tilted.position, [0.0, 0.0, 1.0]), "the retail position, level");
+        assert!((b.forward[1].atan2(b.forward[0]) - 0.5).abs() < 1e-5 && b.forward[2] == 0.0, "the rig's heading");
+        assert_eq!(retail_position(), Some(tilted.position));
+        assert_eq!(sight_camera(&tilted), tilted, "marks are seen along the retail camera");
+        set_chase(true);
+        assert_eq!(base_camera(&chase_at(1.0)), chase_base(&chase_at(1.0)));
+        set_chase(false);
+        set_cinematic(true);
+        assert_eq!(base_camera(&tilted), tilted);
+        set_cinematic(false);
+        set_rig(Some(f32::NAN));
+        assert_eq!(rig(), None, "a heading that is not a number is no rig");
+        assert_eq!(base_camera(&tilted), tilted);
+        set_rig(None);
     }
 
     #[cfg(feature = "gpu")]

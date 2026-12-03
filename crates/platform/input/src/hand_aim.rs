@@ -1,0 +1,534 @@
+//! Hand aim's pure part (docs/extensions/game/vr-head-look.md, "Hand aim";
+//! design `hand-aim-design.md` section 6): the right hand's aim ray becomes
+//! the player's yaw and pitch, the right stick turns a rig heading, and the
+//! left stick moves along the head.
+//!
+//! Frames. Poses are OpenXR LOCAL (x right, y up, -z forward, metres). The
+//! **rig** is a heading `rig` (radians, the game's own sense: +yaw turns
+//! left, `atan2(forward.y, forward.x)`); the world sees LOCAL through a
+//! levelled camera at the retail camera's position facing `rig`:
+//! `world = camera + (right * x + up * y - forward * z) / 3.048`
+//! (`native_render::immersive::eye_camera`'s map).
+//!
+//! One tick ([`HandAim::step`]):
+//!
+//! 1. changes of the game's yaw that this module did not write (a teleport,
+//!    a lunge, a biped reseed, a mouse) turn the rig by the same amount;
+//! 2. the right stick turns the rig (snap or smooth);
+//! 3. the hand's aim direction is smoothed (One Euro) and cast from the
+//!    hand by the caller; the hit distance is low-passed in 1/d and floored
+//!    at [`MIN_DISTANCE`] so a gun poked at a wall does not cross the eyes;
+//! 4. the yaw and pitch are the direction from the shot's origin (the
+//!    unit's eye) to that point, so retail's own muzzle turn lands the shot
+//!    where the hand points.
+//!
+//! The left stick's rotation (head heading minus aim heading) and the
+//! zeroed right stick reach the headset pad through [`set_pad`] and
+//! [`pad_adjust`].
+
+use std::f32::consts::{PI, TAU};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+/// World units per metre's reciprocal: one world unit is 3.048 m.
+pub const WORLD_UNIT_M: f32 = 3.048;
+
+/// The nearest the convergence point stands, world units.
+pub const MIN_DISTANCE: f32 = 0.5;
+
+/// Low-pass time of the convergence's 1/d, seconds.
+const CONVERGE_TAU: f32 = 0.08;
+
+/// A game yaw change this large that we did not write is a reseed.
+const ABSORB_EPS: f32 = 2e-3;
+
+/// Stick past this turns a snap; back under [`SNAP_REARM`] arms the next.
+const SNAP_PRESS: f32 = 0.7;
+const SNAP_REARM: f32 = 0.3;
+/// Smooth turn: dead zone and full-deflection rate (radians a second).
+const SMOOTH_DEAD: f32 = 0.15;
+const SMOOTH_RATE: f32 = 2.1;
+
+/// How the right stick turns the rig.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Turn {
+    /// A fixed step per push, in degrees (30 by default).
+    Snap(f32),
+    /// A rate with the stick.
+    Smooth,
+}
+
+impl Default for Turn {
+    fn default() -> Self {
+        Turn::Snap(30.0)
+    }
+}
+
+/// One Euro filter on one number (Casiez et al.): a low cutoff when slow,
+/// rising with speed so a quick flick is not lagged.
+#[derive(Clone, Copy, Debug, Default)]
+struct OneEuro {
+    x: Option<f32>,
+    dx: f32,
+}
+
+impl OneEuro {
+    const MIN_CUTOFF: f32 = 2.0;
+    const BETA: f32 = 0.6;
+    const D_CUTOFF: f32 = 1.0;
+
+    fn alpha(cutoff: f32, dt: f32) -> f32 {
+        let tau = 1.0 / (TAU * cutoff);
+        1.0 / (1.0 + tau / dt)
+    }
+
+    fn apply(&mut self, v: f32, dt: f32) -> f32 {
+        let Some(prev) = self.x else {
+            self.x = Some(v);
+            self.dx = 0.0;
+            return v;
+        };
+        let dt = dt.max(1e-4);
+        let raw = (v - prev) / dt;
+        self.dx += Self::alpha(Self::D_CUTOFF, dt) * (raw - self.dx);
+        let cutoff = Self::MIN_CUTOFF + Self::BETA * self.dx.abs();
+        let out = prev + Self::alpha(cutoff, dt) * (v - prev);
+        self.x = Some(out);
+        out
+    }
+}
+
+/// What a tick reads.
+#[derive(Clone, Copy, Debug)]
+pub struct Frame {
+    /// Seconds since the last tick.
+    pub dt: f32,
+    /// The game's yaw now (`E+0x10`).
+    pub game_yaw: f32,
+    /// The right hand's aim pose in LOCAL: orientation `[x, y, z, w]`, metres.
+    pub aim_q: [f32; 4],
+    pub aim_p: [f32; 3],
+    /// The head's orientation in LOCAL.
+    pub head_q: [f32; 4],
+    /// The retail camera's position and the shot's origin (the unit's eye),
+    /// world units.
+    pub camera: [f32; 3],
+    pub eye: [f32; 3],
+    /// How far the hand's ray reaches, world units.
+    pub reach: f32,
+    /// The right stick's x, +1 right.
+    pub rx: f32,
+}
+
+/// What a tick decides.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Output {
+    /// The game's yaw and pitch to write (yaw not yet wrapped; pitch not
+    /// yet clamped to the unit's limits).
+    pub yaw: f32,
+    pub pitch: f32,
+    /// The rig heading after the tick.
+    pub rig: f32,
+    /// The left stick's rotation: head heading minus aim heading.
+    pub rotate: f32,
+    /// The convergence distance used, world units.
+    pub distance: f32,
+}
+
+/// Hand aim's state while it is live.
+#[derive(Clone, Debug, Default)]
+pub struct HandAim {
+    rig: Option<f32>,
+    written: f32,
+    inv: Option<f32>,
+    dir: [OneEuro; 3],
+    armed: bool,
+    pub turn: Turn,
+}
+
+impl HandAim {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The rig heading, or `None` while not live.
+    pub fn rig(&self) -> Option<f32> {
+        self.rig
+    }
+
+    /// Hand aim ends (vehicle, chase camera, cinematic, hands gone): the
+    /// next [`step`](Self::step) reseeds the rig from the game's yaw.
+    pub fn stop(&mut self) {
+        *self = Self { turn: self.turn, ..Self::default() };
+    }
+
+    /// One tick. `trace` casts the hand's ray `(origin, direction)` in the
+    /// world and gives the first hit's distance (`None` for a miss).
+    pub fn step(&mut self, f: &Frame, trace: impl FnOnce([f32; 3], [f32; 3]) -> Option<f32>) -> Output {
+        let dt = f.dt.clamp(1e-3, 0.25);
+        let seeded = self.rig.is_some();
+        let mut rig = self.rig.unwrap_or(f.game_yaw);
+        if seeded {
+            let change = wrap(f.game_yaw - self.written);
+            if change.abs() > ABSORB_EPS {
+                rig += change;
+            }
+        } else {
+            self.armed = true;
+        }
+        rig += self.stick_turn(f.rx, dt);
+        rig = rig.rem_euclid(TAU);
+        self.rig = Some(rig);
+
+        let fwd = rotate(f.aim_q, [0.0, 0.0, -1.0]);
+        let local = [
+            self.dir[0].apply(fwd[0], dt),
+            self.dir[1].apply(fwd[1], dt),
+            self.dir[2].apply(fwd[2], dt),
+        ];
+        let dir = norm(to_world(rig, local)).unwrap_or_else(|| norm(to_world(rig, fwd)).unwrap_or([1.0, 0.0, 0.0]));
+        let origin = add(f.camera, scale(to_world(rig, f.aim_p), 1.0 / WORLD_UNIT_M));
+
+        let hit = trace(origin, dir).filter(|d| d.is_finite() && *d > 0.0);
+        let want = 1.0 / hit.unwrap_or(f.reach).clamp(MIN_DISTANCE, f.reach.max(MIN_DISTANCE));
+        let inv = match self.inv {
+            None => want,
+            Some(prev) => prev + (1.0 - (-dt / CONVERGE_TAU).exp()) * (want - prev),
+        };
+        self.inv = Some(inv);
+        let distance = 1.0 / inv.max(1e-6);
+
+        let point = add(origin, scale(dir, distance));
+        let (yaw, pitch) = angles(f.eye, point);
+        self.written = yaw.rem_euclid(TAU);
+
+        let rotate = head_heading(f.head_q).map_or(0.0, |h| wrap(rig + h - self.written));
+        Output { yaw, pitch, rig, rotate, distance }
+    }
+
+    /// The rig's turn this tick from the right stick.
+    fn stick_turn(&mut self, rx: f32, dt: f32) -> f32 {
+        let rx = if rx.is_finite() { rx.clamp(-1.0, 1.0) } else { 0.0 };
+        match self.turn {
+            Turn::Snap(deg) => {
+                if rx.abs() < SNAP_REARM {
+                    self.armed = true;
+                } else if rx.abs() > SNAP_PRESS && self.armed {
+                    self.armed = false;
+                    // Stick right turns right: the game's yaw falls.
+                    return -rx.signum() * deg.to_radians();
+                }
+                0.0
+            }
+            Turn::Smooth => {
+                let m = (rx.abs() - SMOOTH_DEAD).max(0.0) / (1.0 - SMOOTH_DEAD);
+                -rx.signum() * m * SMOOTH_RATE * dt
+            }
+        }
+    }
+}
+
+/// `a` wrapped to `[-pi, pi)`.
+pub fn wrap(a: f32) -> f32 {
+    (a + PI).rem_euclid(TAU) - PI
+}
+
+/// The yaw (+left, from +x) and pitch (+up) of the direction from `eye` to
+/// `point`; a point on the eye keeps straight ahead.
+pub fn angles(eye: [f32; 3], point: [f32; 3]) -> (f32, f32) {
+    let Some(d) = norm(sub(point, eye)) else { return (0.0, 0.0) };
+    (d[1].atan2(d[0]), d[2].clamp(-1.0, 1.0).asin())
+}
+
+/// The head's heading relative to the rig (+left, 0 along the rig's
+/// forward): from its forward, or from its up when it looks straight up or
+/// down. `None` for an unusable orientation.
+pub fn head_heading(q: [f32; 4]) -> Option<f32> {
+    let f = rotate(q, [0.0, 0.0, -1.0]);
+    let (x, z) = if f[0].hypot(f[2]) > 0.2 {
+        (f[0], f[2])
+    } else {
+        // Looking up: the head's up points back; down: forward.
+        let u = rotate(q, [0.0, 1.0, 0.0]);
+        let s = if f[1] > 0.0 { -1.0 } else { 1.0 };
+        (u[0] * s, u[2] * s)
+    };
+    let h = (-x).atan2(-z);
+    h.is_finite().then_some(h)
+}
+
+/// The stick `(x right, y forward)` turned by `delta` (+left): the same
+/// push, seen from a heading `delta` to the left.
+pub fn rotate_stick(x: f32, y: f32, delta: f32) -> (f32, f32) {
+    let (s, c) = delta.sin_cos();
+    let (fwd, left) = (y, -x);
+    let (f2, l2) = (fwd * c - left * s, fwd * s + left * c);
+    (-l2, f2)
+}
+
+/// LOCAL vector `v` in the world through a rig heading.
+pub fn to_world(rig: f32, v: [f32; 3]) -> [f32; 3] {
+    let (s, c) = rig.sin_cos();
+    let (f, r) = ([c, s, 0.0], [s, -c, 0.0]);
+    [r[0] * v[0] - f[0] * v[2], r[1] * v[0] - f[1] * v[2], v[1]]
+}
+
+fn rotate(q: [f32; 4], v: [f32; 3]) -> [f32; 3] {
+    let n = q.iter().map(|x| x * x).sum::<f32>().sqrt();
+    let q = if n > 1e-6 { q.map(|x| x / n) } else { [0.0, 0.0, 0.0, 1.0] };
+    let u = [q[0], q[1], q[2]];
+    let cross = |a: [f32; 3], b: [f32; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    let t = cross(u, v).map(|x| 2.0 * x);
+    let c = cross(u, t);
+    [v[0] + q[3] * t[0] + c[0], v[1] + q[3] * t[1] + c[1], v[2] + q[3] * t[2] + c[2]]
+}
+
+fn add(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+fn scale(a: [f32; 3], s: f32) -> [f32; 3] {
+    a.map(|v| v * s)
+}
+fn norm(a: [f32; 3]) -> Option<[f32; 3]> {
+    let l = a.iter().map(|v| v * v).sum::<f32>().sqrt();
+    (l.is_finite() && l > 1e-9).then(|| a.map(|v| v / l))
+}
+
+/// What the headset pad does while hand aim is live.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PadAdjust {
+    /// Rotation of the left stick (head heading minus aim heading).
+    pub rotate: f32,
+}
+
+/// How long a [`set_pad`] holds: a glue that stops leaves the pad plain.
+pub const PAD_HELD_FOR: Duration = Duration::from_millis(250);
+
+static PAD: Mutex<Option<(PadAdjust, Instant)>> = Mutex::new(None);
+
+/// Hand aim is live: the pad's left stick turns by `adjust.rotate` and its
+/// right stick reads centred, until [`PAD_HELD_FOR`] passes. `None` ends it.
+pub fn set_pad(adjust: Option<PadAdjust>, now: Instant) {
+    *PAD.lock().unwrap_or_else(|e| e.into_inner()) = adjust.map(|a| (a, now));
+}
+
+/// The live adjustment at `now`.
+pub fn pad_adjust(now: Instant) -> Option<PadAdjust> {
+    fresh(*PAD.lock().unwrap_or_else(|e| e.into_inner()), now)
+}
+
+fn fresh(entry: Option<(PadAdjust, Instant)>, now: Instant) -> Option<PadAdjust> {
+    entry.filter(|(_, at)| now.saturating_duration_since(*at) <= PAD_HELD_FOR).map(|(a, _)| a)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ID: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
+
+    fn frame() -> Frame {
+        Frame {
+            dt: 1.0 / 30.0,
+            game_yaw: 0.0,
+            aim_q: ID,
+            aim_p: [0.2, -0.3, -0.3],
+            head_q: ID,
+            camera: [10.0, 20.0, 1.5],
+            eye: [10.0, 20.0, 1.5],
+            reach: 50.0,
+            rx: 0.0,
+        }
+    }
+
+    /// A step whose yaw the game then holds, as it does after our write.
+    fn go(h: &mut HandAim, f: &mut Frame, trace: impl FnOnce([f32; 3], [f32; 3]) -> Option<f32>) -> Output {
+        let out = h.step(f, trace);
+        f.game_yaw = out.yaw.rem_euclid(TAU);
+        out
+    }
+
+    fn close(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-3
+    }
+
+    #[test]
+    fn the_games_eye_ray_passes_through_the_hands_hit() {
+        let mut h = HandAim::new();
+        let mut f = frame();
+        let mut hit = None;
+        let mut out = None;
+        // Settle the 1/d low-pass on a wall 4 units away.
+        for _ in 0..60 {
+            out = Some(go(&mut h, &mut f, |o, d| {
+                hit = Some(add(o, scale(d, 4.0)));
+                Some(4.0)
+            }));
+        }
+        let (out, hit) = (out.unwrap(), hit.unwrap());
+        assert!(close(out.distance, 4.0));
+        // The eye ray along (yaw, pitch) reaches the hit's direction.
+        let d = [out.pitch.cos() * out.yaw.cos(), out.pitch.cos() * out.yaw.sin(), out.pitch.sin()];
+        let want = norm(sub(hit, f.eye)).unwrap();
+        assert!((0..3).all(|i| close(d[i], want[i])), "{d:?} vs {want:?}");
+    }
+
+    #[test]
+    fn a_hand_pointing_forward_with_no_offset_aims_along_the_rig() {
+        let mut h = HandAim::new();
+        let mut f = frame();
+        f.aim_p = [0.0; 3];
+        f.game_yaw = 1.0;
+        let out = h.step(&f, |_, _| None);
+        assert!(close(out.rig, 1.0), "seeded from the game's yaw");
+        assert!(close(out.yaw.rem_euclid(TAU), 1.0) && close(out.pitch, 0.0), "{out:?}");
+    }
+
+    #[test]
+    fn a_hand_raised_aims_up_and_a_hand_left_aims_left() {
+        let mut h = HandAim::new();
+        let mut f = frame();
+        f.aim_p = [0.0; 3];
+        // Pitch up 30 degrees about x.
+        let a = 30f32.to_radians() / 2.0;
+        f.aim_q = [a.sin(), 0.0, 0.0, a.cos()];
+        let out = h.step(&f, |_, _| None);
+        assert!(close(out.pitch, 30f32.to_radians()), "{}", out.pitch);
+        // Turn left 40 degrees about y (XR +y rotation turns -z toward -x).
+        let mut h = HandAim::new();
+        let a = 40f32.to_radians() / 2.0;
+        f.aim_q = [0.0, a.sin(), 0.0, a.cos()];
+        let out = h.step(&f, |_, _| None);
+        assert!(close(wrap(out.yaw), 40f32.to_radians()), "{}", out.yaw);
+    }
+
+    #[test]
+    fn a_change_of_yaw_we_did_not_write_turns_the_rig_by_it() {
+        let mut h = HandAim::new();
+        let mut f = frame();
+        f.game_yaw = 0.5;
+        let a = h.step(&f, |_, _| None);
+        // We wrote a.yaw; the game then reseeds 0.7 further.
+        f.game_yaw = a.yaw.rem_euclid(TAU) + 0.7;
+        let b = h.step(&f, |_, _| None);
+        assert!(close(wrap(b.rig - a.rig), 0.7), "{} -> {}", a.rig, b.rig);
+        // And our own write is not a reseed.
+        f.game_yaw = b.yaw.rem_euclid(TAU);
+        let c = h.step(&f, |_, _| None);
+        assert!(close(c.rig, b.rig));
+    }
+
+    #[test]
+    fn a_snap_turns_once_per_push_and_right_is_clockwise() {
+        let mut h = HandAim::new();
+        let mut f = frame();
+        let base = go(&mut h, &mut f, |_, _| None).rig;
+        f.rx = 1.0;
+        let a = go(&mut h, &mut f, |_, _| None);
+        assert!(close(wrap(a.rig - base), -30f32.to_radians()), "right turns right");
+        let b = go(&mut h, &mut f, |_, _| None);
+        assert!(close(b.rig, a.rig), "held: no second snap");
+        f.rx = 0.0;
+        go(&mut h, &mut f, |_, _| None);
+        f.rx = -1.0;
+        let c = go(&mut h, &mut f, |_, _| None);
+        assert!(close(wrap(c.rig - a.rig), 30f32.to_radians()), "left turns left");
+    }
+
+    #[test]
+    fn a_smooth_turn_goes_with_the_stick() {
+        let mut h = HandAim { turn: Turn::Smooth, ..HandAim::new() };
+        let mut f = frame();
+        let base = go(&mut h, &mut f, |_, _| None).rig;
+        f.rx = 1.0;
+        f.dt = 0.1;
+        let a = go(&mut h, &mut f, |_, _| None);
+        assert!(close(wrap(a.rig - base), -SMOOTH_RATE * 0.1), "{}", a.rig - base);
+        f.rx = 0.1;
+        let b = go(&mut h, &mut f, |_, _| None);
+        assert!(close(wrap(b.rig - a.rig), 0.0), "inside the dead zone");
+    }
+
+    #[test]
+    fn the_convergence_is_floored_and_low_passed_in_inverse_distance() {
+        let mut h = HandAim::new();
+        let f = frame();
+        let near = h.step(&f, |_, _| Some(0.01));
+        assert!(close(near.distance, MIN_DISTANCE), "floored: {}", near.distance);
+        let mut h = HandAim::new();
+        let mut f = f;
+        go(&mut h, &mut f, |_, _| Some(10.0));
+        let one = go(&mut h, &mut f, |_, _| Some(1.0));
+        assert!(one.distance > 1.0 && one.distance < 10.0, "eases in: {}", one.distance);
+        let miss = HandAim::new().step(&f, |_, _| None);
+        assert!(close(miss.distance, f.reach), "a miss converges at the reach");
+    }
+
+    #[test]
+    fn pitch_is_the_raw_direction_for_the_caller_to_clamp() {
+        let mut h = HandAim::new();
+        let mut f = frame();
+        f.aim_p = [0.0; 3];
+        let a = 80f32.to_radians() / 2.0;
+        f.aim_q = [a.sin(), 0.0, 0.0, a.cos()];
+        let out = h.step(&f, |_, _| None);
+        assert!(close(out.pitch, 80f32.to_radians()));
+    }
+
+    #[test]
+    fn the_left_stick_turns_with_the_head_heading() {
+        // Head looking where the aim does: no change.
+        assert_eq!(rotate_stick(0.0, 1.0, 0.0), (0.0, 1.0));
+        // Head 90 degrees left of the aim: pushing forward moves left of the aim.
+        let (x, y) = rotate_stick(0.0, 1.0, PI / 2.0);
+        assert!(close(x, -1.0) && close(y, 0.0), "{x} {y}");
+        // Head 90 left, push right: moves forward of the aim.
+        let (x, y) = rotate_stick(1.0, 0.0, PI / 2.0);
+        assert!(close(x, 0.0) && close(y, 1.0), "{x} {y}");
+        // Length is kept.
+        let (x, y) = rotate_stick(0.6, 0.8, 1.234);
+        assert!(close(x.hypot(y), 1.0));
+    }
+
+    #[test]
+    fn the_head_heading_is_its_yaw_and_survives_looking_down() {
+        assert!(close(head_heading(ID).unwrap(), 0.0));
+        let a = 50f32.to_radians() / 2.0;
+        assert!(close(head_heading([0.0, a.sin(), 0.0, a.cos()]).unwrap(), 50f32.to_radians()));
+        // Looking straight down with the head's top toward forward.
+        let a = -PI / 4.0;
+        let down = [a.sin(), 0.0, 0.0, a.cos()];
+        assert!(close(head_heading(down).unwrap(), 0.0), "{:?}", head_heading(down));
+    }
+
+    #[test]
+    fn the_output_rotation_is_head_minus_aim() {
+        let mut h = HandAim::new();
+        let mut f = frame();
+        f.aim_p = [0.0; 3];
+        let a = 25f32.to_radians() / 2.0;
+        f.head_q = [0.0, a.sin(), 0.0, a.cos()];
+        let out = h.step(&f, |_, _| None);
+        // The hand points along the rig, the head 25 degrees left of it.
+        assert!(close(out.rotate, 25f32.to_radians()), "{}", out.rotate);
+    }
+
+    #[test]
+    fn stopping_reseeds_and_the_pad_adjust_expires() {
+        let mut h = HandAim::new();
+        let mut f = frame();
+        h.step(&f, |_, _| None);
+        assert!(h.rig().is_some());
+        h.stop();
+        assert!(h.rig().is_none());
+        f.game_yaw = 2.0;
+        assert!(close(h.step(&f, |_, _| None).rig, 2.0));
+        let t = Instant::now();
+        let held = Some((PadAdjust { rotate: 0.5 }, t));
+        assert!(fresh(held, t + Duration::from_millis(100)).is_some());
+        assert!(fresh(held, t + Duration::from_millis(400)).is_none(), "a stopped glue leaves the pad plain");
+    }
+}

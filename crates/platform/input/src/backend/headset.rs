@@ -150,7 +150,8 @@ impl Headset {
             return neutral();
         };
         s.reported = s.pending;
-        state_of(&sample, s.pending)
+        let state = state_of(&sample, s.pending);
+        adjusted(state, crate::hand_aim::pad_adjust(now))
     }
 
     /// Forgets the samples and held presses (the headset is gone).
@@ -160,6 +161,18 @@ impl Headset {
         s.pending = 0;
         s.reported = 0;
     }
+}
+
+/// `state` with hand aim's adjustment: while it is live the right stick
+/// reads centred (the glue turns the rig with it) and the left stick moves
+/// along the head, not the aim.
+pub fn adjusted(mut state: HostPadState, adjust: Option<crate::hand_aim::PadAdjust>) -> HostPadState {
+    if let Some(a) = adjust {
+        let (x, y) = crate::hand_aim::rotate_stick(state.left_stick.0, state.left_stick.1, a.rotate);
+        state.left_stick = (x.clamp(-1.0, 1.0), y.clamp(-1.0, 1.0));
+        state.right_stick = (0.0, 0.0);
+    }
+    state
 }
 
 fn neutral() -> HostPadState {
@@ -371,5 +384,18 @@ mod tests {
         assert!(!shared.spoken());
         h.set_rumble(HostPadId(1), Rumble { left_motor: 7, right_motor: 9 });
         assert_eq!(shared.rumble(), Rumble { left_motor: 7, right_motor: 9 });
+    }
+
+    #[test]
+    fn hand_aim_centres_the_right_stick_and_moves_the_left_along_the_head() {
+        use crate::hand_aim::PadAdjust;
+        let sample = PadSample { lx: 0.0, ly: 1.0, rx: 0.9, ry: -0.4, ..PadSample::default() };
+        let plain = state_of(&sample, 0);
+        assert_eq!(adjusted(plain, None).right_stick, (0.9, -0.4), "off: the pad as posted");
+        let on = adjusted(plain, Some(PadAdjust { rotate: std::f32::consts::FRAC_PI_2 }));
+        assert_eq!(on.right_stick, (0.0, 0.0), "the game sees a centred right stick");
+        // Head 90 degrees left of the aim: forward is left of the aim.
+        assert!((on.left_stick.0 + 1.0).abs() < 1e-5 && on.left_stick.1.abs() < 1e-5, "{:?}", on.left_stick);
+        assert_eq!(on.buttons, plain.buttons, "buttons are untouched");
     }
 }

@@ -242,6 +242,34 @@ pub fn on_target<M: Gm>(m: &M, pc: u32) -> bool {
     s(PC_CONE).max(s(PC_PULL)) > 0.0
 }
 
+/// The record's live pitch limits, the engine's own bound when unreadable.
+fn pitch_limits<M: Gm>(m: &M, pc: u32) -> (f32, f32) {
+    let limit = |o: u32, d: f32| {
+        f32_at(m, pc.wrapping_add(o))
+            .filter(|v| v.is_finite() && v.abs() <= PITCH_LIMIT + 1e-3)
+            .unwrap_or(d)
+    };
+    let (lo, hi) = (limit(PC_PITCH_MIN, -PITCH_LIMIT), limit(PC_PITCH_MAX, PITCH_LIMIT));
+    if lo <= hi { (lo, hi) } else { (-PITCH_LIMIT, PITCH_LIMIT) }
+}
+
+/// Sets player-control record `pc`'s facing outright (radians, +yaw
+/// turns left, +pitch up): yaw kept in `[0, 2pi)`, pitch inside the same
+/// limits [`turn`] keeps. False when a number is not finite or nothing
+/// could be written. Hand aim's write (docs/extensions/game/vr-head-look.md,
+/// "Hand aim").
+pub fn face<M: Gm>(m: &mut M, pc: u32, yaw: f32, pitch: f32) -> bool {
+    if !(yaw.is_finite() && pitch.is_finite()) {
+        return false;
+    }
+    let tau = std::f32::consts::TAU;
+    let y = yaw.rem_euclid(tau);
+    let y = if y >= tau { 0.0 } else { y };
+    let (lo, hi) = pitch_limits(m, pc);
+    let p = pitch.clamp(lo, hi);
+    m.wr(pc.wrapping_add(PC_YAW), &y.to_le_bytes()) && m.wr(pc.wrapping_add(PC_PITCH), &p.to_le_bytes())
+}
+
 /// Adds `turn` (radians, +x right, +y up) to player-control record `pc`'s
 /// facing: yaw kept in `[0, 2pi)`, pitch inside the record's live limits
 /// (the engine's own bound when they are unreadable). False when nothing
@@ -260,20 +288,7 @@ pub fn turn<M: Gm>(m: &mut M, pc: u32, turn: (f64, f64)) -> bool {
     // Halo's yaw grows turning left (counter-clockwise, Z up).
     let y = (f64::from(yaw) - turn.0).rem_euclid(tau);
     let y = if y >= tau { 0.0 } else { y };
-    let limit = |o: u32, d: f32| {
-        f32_at(m, pc.wrapping_add(o))
-            .filter(|v| v.is_finite() && v.abs() <= PITCH_LIMIT + 1e-3)
-            .unwrap_or(d)
-    };
-    let (lo, hi) = (
-        limit(PC_PITCH_MIN, -PITCH_LIMIT),
-        limit(PC_PITCH_MAX, PITCH_LIMIT),
-    );
-    let (lo, hi) = if lo <= hi {
-        (lo, hi)
-    } else {
-        (-PITCH_LIMIT, PITCH_LIMIT)
-    };
+    let (lo, hi) = pitch_limits(m, pc);
     let p = (f64::from(pitch) + turn.1).clamp(f64::from(lo), f64::from(hi));
     m.wr(pc.wrapping_add(PC_YAW), &(y as f32).to_le_bytes())
         && m.wr(pc.wrapping_add(PC_PITCH), &(p as f32).to_le_bytes())

@@ -102,6 +102,23 @@ pub fn ray(mem: &dyn GuestMemory, user: u32) -> Result<Option<Ray>, MemFault> {
     Ok(Ray::new(start, aim, mem.f32(RAY_SCALE)?, mem.u32(RAY_MASK)?, root.0))
 }
 
+/// A cast from `start` along `dir` (any length) with the firing ray's
+/// reach, flags and ignore for local `user`'s unit: the hand ray hand aim
+/// casts. `None` with no unit or a direction that is not a length.
+pub fn ray_from(mem: &dyn GuestMemory, user: u32, start: [f32; 3], dir: [f32; 3]) -> Result<Option<Ray>, MemFault> {
+    let base = mem.u32(crate::touch_glue::PLAYER_CONTROL)?;
+    if base == 0 {
+        return Ok(None);
+    }
+    let pc = base.wrapping_add(crate::touch_glue::PC_HEADER + crate::touch_glue::PC_STRIDE * user);
+    let unit = DatumHandle(mem.u32(pc + crate::touch_glue::PC_UNIT)?);
+    if objects::get(mem, unit)?.is_none() {
+        return Ok(None);
+    }
+    let root = root(mem, unit)?;
+    Ok(Ray::new(start, dir, mem.f32(RAY_SCALE)?, mem.u32(RAY_MASK)?, root.0))
+}
+
 /// The unit body's zoom level byte: `0xff` when the weapon is not zoomed,
 /// 0 for the first zoom (`0xc6e51` writes the level the control asks for;
 /// docs/game/notes/2026-11-26-bots-detail.md).
@@ -137,6 +154,17 @@ pub fn cinematic(mem: &dyn GuestMemory) -> Result<bool, MemFault> {
 /// miss, `None` when there is no ray or the planner declines it.
 #[cfg(feature = "gpu")]
 pub fn distance(mem: &mut runtime::ffi::MemoryGuard<'_>, user: u32) -> Option<f32> {
+    if mem.has_trap() {
+        return None;
+    }
+    let ray = ray(&**mem, user).ok().flatten()?;
+    cast(mem, &ray)
+}
+
+/// The hit distance of `ray` (infinity for a miss), cast read-only through
+/// the firing ray's collision entry; `None` when the planner declines it.
+#[cfg(feature = "gpu")]
+pub fn cast(mem: &mut runtime::ffi::MemoryGuard<'_>, ray: &Ray) -> Option<f32> {
     use std::sync::OnceLock;
 
     use sim_collision::queries::abi::query;
@@ -148,12 +176,11 @@ pub fn distance(mem: &mut runtime::ffi::MemoryGuard<'_>, user: u32) -> Option<f3
     if mem.has_trap() {
         return None;
     }
-    let ray = ray(&**mem, user).ok().flatten()?;
     let world = WORLD.get_or_init(|| CollisionWorld::new(&EPOCH));
     match query::trace(&mut **mem, world, ray.start.map(f32::to_bits), ray.delta.map(f32::to_bits), ray.flags, ray.ignore) {
         Ok(hit) => Some(reach(hit.hit_type, f32::from_bits(hit.fraction), ray.length())),
         Err(why) => {
-            logging::error_once!(target: "aim_hit", "the firing ray's cast was declined ({}); the reticle stands at its stub distance", why.name());
+            logging::error_once!(target: "aim_hit", "a cast was declined ({}); the reticle stands at its stub distance", why.name());
             None
         }
     }

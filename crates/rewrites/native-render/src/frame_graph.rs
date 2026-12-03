@@ -920,7 +920,8 @@ pub(crate) fn walk_eyes(
     // (`crate::immersive::hud_placement`, read by the overlay stage).
     let mut scopes = [None; 2];
     if let Some(pose) = immersive {
-        let base = crate::immersive::drawn_base_camera(&camera);
+        // Reticle, markers and scope are seen along the retail camera.
+        let base = crate::immersive::sight_camera(&camera);
         crate::immersive::set_hud(crate::immersive::hud_placements(pose, &base, &pair, crate::immersive::aim_distance()));
         // A zoomed view keeps each eye unzoomed outside the scope's ring;
         // the ring's zoomed image is a second walk composed below.

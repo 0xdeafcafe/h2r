@@ -601,8 +601,40 @@ of presses since the last sample actually sent, and the Mac holds an edge
 press on until the game has read the pad once (`state_read`). A stale
 sample's `edge` is still kept even when its state is dropped. Silent for a
 second, the pad reads neutral. Read and inject through `vr.hands` and
-`vr.hands.set` ([agent-api-input.md](../agent/agent-api-input.md)). Nothing here
-changes the aim: hand aim is a later stage.
+`vr.hands.set` ([agent-api-input.md](../agent/agent-api-input.md)). What the
+hands and sticks do to the aim is [Hand aim](#hand-aim).
+
+### Hand aim
+
+On foot, with the right controller posted and a headset pose held, the right
+hand's aim ray sets the game's look (`hand_aim_glue.rs`; the arithmetic is
+`input::hand_aim`). The right controller aims like a finger gun: its aim pose
+is the barrel. The feature is `hand-aim`, on by default; it acts only while
+hands are posted.
+
+```
+tick row (after touch_glue and the head-look overtake):
+  H = hand aim ray in the world: camera + rig * hand_p / 3.048, along rig * hand_forward
+  P = first hit of H (aim_hit::cast: the firing ray's planner and flags), or the ray's end
+  d = normalise(P - eye)         eye = the unit's eye, the shot's own origin
+  write E yaw = atan2(d.y, d.x), E pitch = asin(d.z), clamped to E+0x80/+0x84 (touch_glue::face)
+```
+
+| Topic | Rule |
+|---|---|
+| Convergence | the hit distance is low-passed in 1/d (80 ms) and floored at 0.5 world units, so a gun poked at a wall does not cross the eyes; a miss converges at the shot's reach |
+| Hand filter | One Euro on the aim direction at tick rate (2 Hz cutoff, beta 0.6) |
+| Rig heading | the heading the eyes face. Seeded from the game's yaw when hand aim turns on; the right stick turns it; a change of the game's yaw that hand aim did not write (teleport, lunge, biped reseed, a mouse) turns it by the same amount (`HandAim::step`) |
+| Eyes | `immersive::base_camera` takes the retail camera's position at the rig heading, level; the head supplies pitch and roll. The retail camera is then the gun's line, so the reticle, markers and scope are seen along it (`immersive::sight_camera`) |
+| Right stick | snap turn of 30 degrees per push (armed again under 0.3), x only; the game reads a centred right stick (`headset::adjusted`) |
+| Left stick | moves along the head: rotated by (head heading minus aim heading) before the game reads it (decision: head-relative movement) |
+| Off | no hands or an unusable right hand, no headset pose, a vehicle seat, a chase camera, a cinematic, or look locked: the rig and the pad adjustment are released and today's behaviour returns; turning on again reseeds |
+| Arms | rigid with the gun in the retail camera frame, as today |
+| Determinism | the game's input is the pad (centred right stick) and the yaw/pitch write, both ahead of the action; the hand ray's cast is read-only (its own `CollisionWorld`); with no hands posted nothing is written. A snapshot is refused while hand aim is live (host input outside the pad record) |
+
+Not built here (later stages of the design): the gun drawn at the hand, the
+reticle at the assisted hit point, a VR aim-assist level, smooth turn and
+move-by-hand settings (`input::hand_aim::Turn::Smooth` exists, with no row).
 
 ### The immersive profile
 

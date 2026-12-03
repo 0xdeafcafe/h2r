@@ -245,6 +245,18 @@ fn pitch_stays_inside_the_live_limits() {
 }
 
 #[test]
+fn facing_sets_yaw_and_pitch_outright_inside_the_same_limits() {
+    let (mut f, _) = world();
+    assert!(face(&mut f, PC0, 2.5, 0.4));
+    assert_eq!((f.get_f(PC0 + PC_YAW), f.get_f(PC0 + PC_PITCH)), (2.5, 0.4));
+    assert!(face(&mut f, PC0, -0.5, 5.0));
+    assert!((f.get_f(PC0 + PC_YAW) - (TAU - 0.5)).abs() < 1e-5, "wrapped into [0, 2pi)");
+    assert_eq!(f.get_f(PC0 + PC_PITCH), 1.0, "the live limit");
+    assert!(!face(&mut f, PC0, f32::NAN, 0.0));
+    assert_eq!(f.get_f(PC0 + PC_PITCH), 1.0, "a bad number writes nothing");
+}
+
+#[test]
 fn the_tick_applies_the_turn_with_zoom_and_slowdown() {
     let (mut f, _) = world();
     tick(&mut f, (0.2, 0.0), 1.0);
