@@ -343,7 +343,7 @@ impl TileGrid {
     pub fn encode(&self, encoder: &mut wgpu::CommandEncoder) {
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("light tiles bin"),
-            timestamp_writes: None,
+            timestamp_writes: gfx::timing::pass_stamps("light tiles bin").compute(),
         });
         pass.set_pipeline(&self.bin);
         pass.set_bind_group(0, &self.group, &[]);
@@ -1103,7 +1103,7 @@ impl Diff {
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("light tiles compare"),
-                timestamp_writes: None,
+                timestamp_writes: gfx::timing::pass_stamps("light tiles compare").compute(),
             });
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.group, &[]);

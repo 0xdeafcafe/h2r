@@ -647,7 +647,7 @@ impl Showcase {
                 }),
                 stencil_ops: None,
             }),
-            timestamp_writes: None,
+            timestamp_writes: gfx::timing::pass_stamps("showcase").render(),
             occlusion_query_set: None,
             multiview_mask: None,
         });
@@ -790,7 +790,7 @@ impl Showcase {
                 },
             })],
             depth_stencil_attachment: None,
-            timestamp_writes: None,
+            timestamp_writes: gfx::timing::pass_stamps("showcase composite").render(),
             occlusion_query_set: None,
             multiview_mask: None,
         });

@@ -200,7 +200,7 @@ impl Blitter {
                 },
             })],
             depth_stencil_attachment: None,
-            timestamp_writes: None,
+            timestamp_writes: crate::timing::pass_stamps("blit").render(),
             occlusion_query_set: None,
             multiview_mask: None,
         });

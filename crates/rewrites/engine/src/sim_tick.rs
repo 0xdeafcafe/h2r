@@ -100,6 +100,83 @@ impl Callee {
     }
 }
 
+/// What a callout was called with, kept until its time is known: the target,
+/// the registers it set and its first four stack arguments.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CallArgs {
+    pub target: u32,
+    pub regs: [Option<u32>; 6],
+    pub stack: [Option<u32>; 4],
+}
+
+impl CallArgs {
+    pub fn of(c: &GuestCall) -> Self {
+        let mut stack = [None; 4];
+        for (s, a) in stack.iter_mut().zip(&c.args) {
+            *s = Some(*a);
+        }
+        CallArgs { target: c.target, regs: [c.eax, c.ecx, c.edx, c.ebx, c.esi, c.edi], stack }
+    }
+}
+
+/// A slow callout's description for `profile.capture`'s spikes
+/// (docs/extensions/agent/agent-api-render.md, "`profile`: where a frame goes"):
+/// the target, the registers set and the first stack arguments, then what the
+/// callee's kind names. An AI callee (`ai_*`) names its actor (`eax`, the
+/// actor update's callees' argument). A Havok pair's substep
+/// (`havok_pair_substep`, the pair its second stack argument) and an agent's
+/// collide or process (`havok_agent_*`, the bodies its first two) name the
+/// agent and its table, and each body's collidable, entity and Halo object
+/// (the entity's component record's object, as `0x1c3f30` reads it).
+/// A read that faults leaves its field out.
+pub fn slow_args(name: &str, c: &CallArgs, m: &dyn GuestMemory) -> Vec<(&'static str, u32)> {
+    const REGS: [&str; 6] = ["eax", "ecx", "edx", "ebx", "esi", "edi"];
+    const STACK: [&str; 4] = ["arg0", "arg1", "arg2", "arg3"];
+    const A: [&str; 3] = ["body_a", "entity_a", "object_a"];
+    const B: [&str; 3] = ["body_b", "entity_b", "object_b"];
+    let mut v = vec![("target", c.target)];
+    v.extend(REGS.iter().zip(c.regs).filter_map(|(n, r)| r.map(|r| (*n, r))));
+    v.extend(STACK.iter().zip(c.stack).filter_map(|(n, r)| r.map(|r| (*n, r))));
+    let body = |v: &mut Vec<(&'static str, u32)>, coll: u32, names: [&'static str; 3]| {
+        // A pair's or an agent's body is a collidable, `+0xc` into its entity
+        // (`engine::havok_passes`, the broadphase's entity walk).
+        let entity = coll.wrapping_sub(0xc);
+        v.push((names[0], coll));
+        v.push((names[1], entity));
+        if let Some(object) = crate::havok_evict::entity_object(m, entity) {
+            v.push((names[2], object));
+        }
+    };
+    let agent = |v: &mut Vec<(&'static str, u32)>, agent: u32| {
+        v.push(("agent", agent));
+        if let Ok(vt) = m.u32(agent) {
+            v.push(("agent_vt", vt));
+        }
+    };
+    if name.starts_with("ai_") {
+        if let Some(actor) = c.regs[0] {
+            v.push(("actor", actor));
+        }
+    } else if name == "havok_pair_substep" {
+        // The pair: the two bodies' broadphase handles (`+0x10` into each collidable), then its agent.
+        let Some(pair) = c.stack[1] else { return v };
+        v.push(("pair", pair));
+        let (Ok(a), Ok(b), Ok(at)) = (m.u32(pair), m.u32(pair.wrapping_add(4)), m.u32(pair.wrapping_add(8))) else { return v };
+        agent(&mut v, at);
+        body(&mut v, a.wrapping_sub(0x10), A);
+        body(&mut v, b.wrapping_sub(0x10), B);
+    } else if name.starts_with("havok_agent_") {
+        if let Some(at) = c.regs[1] {
+            agent(&mut v, at);
+        }
+        if let (Some(a), Some(b)) = (c.stack[0], c.stack[1]) {
+            body(&mut v, a, A);
+            body(&mut v, b, B);
+        }
+    }
+    v
+}
+
 /// What a `World` row's body calls the guest through. Each [`call`](Self::call)
 /// scatters the callee's dirty slots, makes the call, imports the callee's
 /// writes and counts it in the [`Ledger`] under the row.
@@ -191,13 +268,27 @@ impl Callouts<'_> {
     /// across it: the guest may change any slot of the stores in the callee's
     /// `writes`, so the body resolves its handles again.
     pub async fn call(&self, a: &mut Access<'_>, callee: &Callee, call: GuestCall) -> Result<Regs, EntryError> {
-        let _t = crate::store_stats::callout(callee.name).time();
+        let counter = crate::store_stats::callout(callee.name);
+        let _t = counter.time();
+        let (start, args) = (Instant::now(), CallArgs::of(&call));
         let seam_row = self.declared(callee);
         self.cx.write(|m| self.seam.call_before(&seam_row, a.lend(), m))?;
         self.ledger.lock().unwrap_or_else(|e| e.into_inner()).record_callout(self.index);
         let regs = self.cx.call_as(callee.name, call).await?;
         self.cx.write(|m| self.seam.call_after(&seam_row, a.lend(), m))?;
+        self.slowest(counter, callee.name, start, &args);
         Ok(regs)
+    }
+
+    /// Keeps the call that started at `start` as its callee's slowest
+    /// ([`crate::store_stats::Seam::is_slowest`]) when it is, with its arguments
+    /// described ([`slow_args`]).
+    fn slowest(&self, counter: &crate::store_stats::Seam, name: &str, start: Instant, args: &CallArgs) {
+        let ns = ns_between(start, Instant::now());
+        if counter.is_slowest(ns) {
+            let args = self.cx.read(|m| slow_args(name, args, m));
+            counter.set_slowest(crate::store_stats::Slowest { ns, args });
+        }
     }
 
     /// [`call`](Self::call) for a row whose stores are shared handles
@@ -207,12 +298,15 @@ impl Callouts<'_> {
     /// (the players) is [`call`](Self::call)'s, and the seam panics by name if
     /// it is asked for one here.
     pub async fn call_shared(&self, callee: &Callee, call: GuestCall) -> Result<Regs, EntryError> {
-        let _t = crate::store_stats::callout(callee.name).time();
+        let counter = crate::store_stats::callout(callee.name);
+        let _t = counter.time();
+        let (start, args) = (Instant::now(), CallArgs::of(&call));
         let seam_row = self.declared(callee);
         self.cx.write(|m| self.seam.call_before(&seam_row, &mut World::new(1), m))?;
         self.ledger.lock().unwrap_or_else(|e| e.into_inner()).record_callout(self.index);
         let regs = self.cx.call_as(callee.name, call).await?;
         self.cx.write(|m| self.seam.call_after(&seam_row, &mut World::new(1), m))?;
+        self.slowest(counter, callee.name, start, &args);
         Ok(regs)
     }
 
@@ -622,6 +716,8 @@ pub struct Ledger {
     loop_last_ns: u64,
     loops: u64,
     last_entry: Option<Instant>,
+    cpu_ns: u64,
+    faults: timeline::host::Faults,
 }
 
 impl Default for Ledger {
@@ -645,6 +741,8 @@ impl Ledger {
             loop_last_ns: 0,
             loops: 0,
             last_entry: None,
+            cpu_ns: 0,
+            faults: timeline::host::Faults { minor: 0, major: 0, preempted: 0 },
         }
     }
     /// A guest call to phase `phase` (an index into [`SYSTEMS`]).
@@ -687,6 +785,24 @@ impl Ledger {
         for (total, ns) in self.phase_ns.iter_mut().zip(phase_ns) {
             *total = total.saturating_add(*ns);
         }
+    }
+    /// What the host says of a tick's body: the game thread's CPU time in
+    /// it and the process's page faults and preemptions over it
+    /// ([`timeline::host::Faults`]). Against [`Ledger::tick_ns`], a tick
+    /// whose CPU time is well under its wall time waited or was descheduled.
+    pub fn host_usage(&mut self, cpu_ns: u64, faults: timeline::host::Faults) {
+        self.cpu_ns = self.cpu_ns.saturating_add(cpu_ns);
+        self.faults.minor = self.faults.minor.saturating_add(faults.minor);
+        self.faults.major = self.faults.major.saturating_add(faults.major);
+        self.faults.preempted = self.faults.preempted.saturating_add(faults.preempted);
+    }
+    /// The game thread's CPU time in tick bodies over every tick ([`Ledger::host_usage`]).
+    pub fn cpu_ns(&self) -> u64 {
+        self.cpu_ns
+    }
+    /// The process's page faults and preemptions in tick bodies over every tick.
+    pub fn faults(&self) -> timeline::host::Faults {
+        self.faults
     }
     /// Guest calls to phase `phase` since the start.
     pub fn calls(&self, phase: usize) -> u32 {
@@ -1104,6 +1220,7 @@ pub async fn run_table(
 ) -> EntryResult {
     assert!(table.len() <= SYSTEMS.len(), "the ledger holds {} rows", SYSTEMS.len());
     let entered = Instant::now();
+    let (cpu_in, faults_in) = (timeline::host::thread_cpu_ns(), timeline::host::process_faults());
     // Counts made until the tick returns are tick-time (render_census).
     let _scope = crate::render_census::TickScope::enter();
     ledger.lock().unwrap_or_else(|e| e.into_inner()).begin_tick(entered);
@@ -1230,13 +1347,59 @@ pub async fn run_table(
         crate::render_census::record_scan(scan);
     }
     let tick_ns = ns_between(entered, Instant::now());
-    ledger.lock().unwrap_or_else(|e| e.into_inner()).finish_tick(tick, &phase_ns, tick_ns);
+    let cpu_ns = cpu_in.zip(timeline::host::thread_cpu_ns()).map_or(0, |(a, b)| b.saturating_sub(a));
+    let faults = faults_in.zip(timeline::host::process_faults()).map_or_else(Default::default, |(a, b)| b.minus(a));
+    let mut l = ledger.lock().unwrap_or_else(|e| e.into_inner());
+    l.finish_tick(tick, &phase_ns, tick_ns);
+    l.host_usage(cpu_ns, faults);
     Ok(Ret::new(0, 0))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A slow callout is described by what it was given: an AI callee's
+    /// actor, a Havok pair's agent and both bodies with their objects.
+    #[test]
+    fn a_slow_callout_names_its_actor_or_its_pair_and_bodies() {
+        use guest_layout::testing::FakeGuest;
+        let mut g = FakeGuest::new();
+        g.map(0x0051_e000, 0x1000).map(0x0070_0000, 0x10000);
+        let (pair, agent, vt, entity_a, entity_b) = (0x0070_0000, 0x0070_0100, 0x0070_0200, 0x0070_1000, 0x0070_2000);
+        // The pair holds each body's broadphase handle (`+0x10` into its collidable, `+0xc` into its entity).
+        g.put_u32(pair, entity_a + 0x1c).put_u32(pair + 4, entity_b + 0x1c).put_u32(pair + 8, agent).put_u32(agent, vt);
+        // Entity A's component property `0x2001` is component 3, whose record holds the object.
+        let (props, pool, records) = (0x0070_3000, 0x0070_4000, 0x0070_5000);
+        g.put_u32(entity_a + 0x30, props).put_u32(entity_a + 0x34, 1).put_u32(props, 0x2001).put_u32(props + 4, 0x0005_0003);
+        g.put_u32(0x0051_e9b8, pool).put_u32(pool + 0x44, records).put_u32(records + 3 * 160 + 8, 0xe00a_0007);
+        let call = GuestCall::new(0x0031_6460).ecx(0x77).args([1, pair, 2, 3]);
+        let v = slow_args("havok_pair_substep", &CallArgs::of(&call), &g);
+        let get = |v: &[(&str, u32)], k: &str| v.iter().find(|(n, _)| *n == k).map(|(_, w)| *w);
+        assert_eq!((get(&v, "target"), get(&v, "ecx"), get(&v, "arg1"), get(&v, "eax")), (Some(0x0031_6460), Some(0x77), Some(pair), None));
+        assert_eq!((get(&v, "pair"), get(&v, "agent"), get(&v, "agent_vt")), (Some(pair), Some(agent), Some(vt)));
+        assert_eq!((get(&v, "body_a"), get(&v, "entity_a"), get(&v, "object_a")), (Some(entity_a + 0xc), Some(entity_a), Some(0xe00a_0007)));
+        assert_eq!((get(&v, "entity_b"), get(&v, "object_b")), (Some(entity_b), None), "no component, no object");
+        // An agent's collide: the agent in `ecx`, the bodies its first two arguments.
+        let call = GuestCall::new(0x0040_0000).ecx(agent).args([entity_a + 0xc, entity_b + 0xc, 0, 0]);
+        let v = slow_args("havok_agent_collide", &CallArgs::of(&call), &g);
+        assert_eq!((get(&v, "agent_vt"), get(&v, "object_a")), (Some(vt), Some(0xe00a_0007)));
+        // An AI callee: its actor.
+        let v = slow_args("ai_1f3190", &CallArgs::of(&GuestCall::new(0x001f_3190).eax(0xe001_0004)), &g);
+        assert_eq!(get(&v, "actor"), Some(0xe001_0004));
+        // A pair that does not read: only what the call was given.
+        let v = slow_args("havok_pair_substep", &CallArgs::of(&GuestCall::new(1).args([0, 0x0900_0000])), &g);
+        assert_eq!((get(&v, "pair"), get(&v, "agent")), (Some(0x0900_0000), None));
+    }
+
+    /// A tick's host usage adds up in the ledger.
+    #[test]
+    fn the_ledger_sums_the_ticks_cpu_time_and_faults() {
+        let mut l = Ledger::new();
+        l.host_usage(5, timeline::host::Faults { minor: 1, major: 2, preempted: 3 });
+        l.host_usage(7, timeline::host::Faults { minor: 10, major: 0, preempted: 1 });
+        assert_eq!((l.cpu_ns(), l.faults()), (12, timeline::host::Faults { minor: 11, major: 2, preempted: 4 }));
+    }
 
     /// The row order is retail's (docs/reviews/2026-11-20-sim.md, section
     /// 2.1): the names, in order, are pinned.

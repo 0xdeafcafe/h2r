@@ -76,6 +76,7 @@ pub mod compare;
 pub mod debug_views;
 pub mod editor;
 mod exec;
+pub mod gpu;
 pub mod firefight;
 pub mod forge;
 pub mod rules;

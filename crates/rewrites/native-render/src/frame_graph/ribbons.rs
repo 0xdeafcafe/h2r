@@ -394,7 +394,7 @@ impl RibbonStage {
                         depth_ops: Some(kept()),
                         stencil_ops: stencil.then(kept::<u32>),
                     }),
-                    timestamp_writes: None,
+                    timestamp_writes: gfx::timing::pass_stamps("ribbons").render(),
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });

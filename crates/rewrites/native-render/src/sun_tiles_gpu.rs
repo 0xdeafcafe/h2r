@@ -641,7 +641,7 @@ impl SunShadows {
                     store: wgpu::StoreOp::Store,
                 }),
             }),
-            timestamp_writes: None,
+            timestamp_writes: gfx::timing::pass_stamps("sun shadow receiver depth").render(),
             occlusion_query_set: None,
             multiview_mask: None,
         });
@@ -780,7 +780,7 @@ impl TilePass {
                 }),
                 stencil_ops: None,
             }),
-            timestamp_writes: None,
+            timestamp_writes: gfx::timing::pass_stamps("sun tiles").render(),
             occlusion_query_set: None,
             multiview_mask: None,
         });
@@ -842,7 +842,7 @@ impl ReceiverPass {
                 depth_ops: Some(kept()),
                 stencil_ops: self.stencil.then(kept),
             }),
-            timestamp_writes: None,
+            timestamp_writes: gfx::timing::pass_stamps("sun shadow receivers").render(),
             occlusion_query_set: None,
             multiview_mask: None,
         });

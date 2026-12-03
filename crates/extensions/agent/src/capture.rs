@@ -40,6 +40,22 @@ pub trait Sampler: Send {
     /// Stops and writes the profile; answers what `profile.sample.stop`
     /// would (where the dump went, how many samples).
     fn finish(&mut self) -> Result<serde_json::Value, String>;
+    /// [`finish`](Self::finish), with the top functions of only the
+    /// samples inside `spikes` (each `(from_ns, to_ns)` on the timeline
+    /// clock) as `spikes`, where the sampler can tell.
+    fn finish_spikes(&mut self, spikes: &[(u64, u64)]) -> Result<serde_json::Value, String> {
+        let _ = spikes;
+        self.finish()
+    }
+}
+
+/// The frames a capture lists as spikes, as `(start_ns, end_ns)` windows:
+/// the `max_spikes` slowest over `budget_ms`, as [`summarise`] picks them.
+pub fn spike_windows(frames: &[FrameSample], budget_ms: f64, max_spikes: usize) -> Vec<(u64, u64)> {
+    let budget_ns = (budget_ms * 1e6) as u64;
+    let mut over: Vec<&FrameSample> = frames.iter().filter(|f| f.total_ns > budget_ns).collect();
+    over.sort_by(|a, b| b.total_ns.cmp(&a.total_ns).then(a.index.cmp(&b.index)));
+    over.into_iter().take(max_spikes).map(|f| (f.end_ns.saturating_sub(f.total_ns), f.end_ns)).collect()
 }
 
 /// One game tick seen during the capture: when it ended, and where.
@@ -63,14 +79,23 @@ pub struct TickSim {
     pub rows: Vec<TickPart>,
     pub seams: Vec<TickPart>,
     pub callouts: Vec<TickPart>,
+    /// The game thread's CPU time in the tick bodies, and the process's page
+    /// faults (minor, major) and preemptions over them.
+    pub cpu_ns: u64,
+    pub faults: u64,
+    pub major_faults: u64,
+    pub preempted: u64,
 }
 
 /// One row, seam or callee's calls and time in a [`TickSim`].
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct TickPart {
     pub name: String,
     pub calls: u64,
     pub ns: u64,
+    /// A callee's slowest call, and what it was given (name, word).
+    pub max_ns: u64,
+    pub slowest: Vec<(String, u32)>,
 }
 
 /// Where the simulation's side of each tick mark comes from: the game's
@@ -93,18 +118,31 @@ fn spike_sim(marks: &[TickMark], f: &FrameSample) -> Option<SpikeSim> {
     if sims.is_empty() {
         return None;
     }
+    // Calls and time summed by name; the slowest call is the slowest of any tick's.
     let sum = |pick: fn(&TickSim) -> &Vec<TickPart>| -> Vec<SimPart> {
-        let mut by: BTreeMap<&str, (u64, u64)> = BTreeMap::new();
+        let mut by: BTreeMap<&str, (u64, u64, &TickPart)> = BTreeMap::new();
         for s in &sims {
             for p in pick(s) {
-                let e = by.entry(&p.name).or_default();
+                let e = by.entry(&p.name).or_insert((0, 0, p));
                 e.0 += p.calls;
                 e.1 += p.ns;
+                if p.max_ns > e.2.max_ns {
+                    e.2 = p;
+                }
             }
         }
-        let mut v: Vec<(&str, (u64, u64))> = by.into_iter().filter(|(_, (_, ns))| *ns > 0).collect();
+        let mut v: Vec<(&str, (u64, u64, &TickPart))> = by.into_iter().filter(|(_, (_, ns, _))| *ns > 0).collect();
         v.sort_by(|a, b| b.1.1.cmp(&a.1.1).then(a.0.cmp(b.0)));
-        v.into_iter().take(SIM_PARTS).map(|(n, (calls, ns))| SimPart { name: n.to_owned(), calls, ms: round(ns as f64 / 1e6) }).collect()
+        v.into_iter()
+            .take(SIM_PARTS)
+            .map(|(n, (calls, ns, slow))| SimPart {
+                name: n.to_owned(),
+                calls,
+                ms: round(ns as f64 / 1e6),
+                max_ms: round(slow.max_ns as f64 / 1e6),
+                slowest: slow.slowest.iter().map(|(k, w)| (k.clone(), format!("{w:#x}"))).collect(),
+            })
+            .collect()
     };
     Some(SpikeSim {
         ticks: sims.iter().map(|s| s.ticks).sum(),
@@ -113,6 +151,10 @@ fn spike_sim(marks: &[TickMark], f: &FrameSample) -> Option<SpikeSim> {
         rows: sum(|s| &s.rows),
         seams: sum(|s| &s.seams),
         callouts: sum(|s| &s.callouts),
+        cpu_ms: ms(sims.iter().map(|s| s.cpu_ns).sum()),
+        faults: sims.iter().map(|s| s.faults).sum(),
+        major_faults: sims.iter().map(|s| s.major_faults).sum(),
+        preempted: sims.iter().map(|s| s.preempted).sum(),
     })
 }
 
@@ -437,13 +479,21 @@ mod tests {
         assert_eq!((s.spikes.len(), s.over_budget), (1, 2));
         let s = summarise(&frames, &marks(), 100.0, 10);
         assert!(s.spikes.is_empty());
+        // The sampler's windows are the listed spikes' frames, worst first.
+        let w = spike_windows(&frames, 33.3, 10);
+        let listed = summarise(&frames, &marks(), 33.3, 10).spikes;
+        assert_eq!(w.len(), listed.len());
+        for ((a, b), f) in w.iter().zip(&listed) {
+            assert!((((b - a) as f64 / 1e6) - f.ms).abs() < 0.01, "{a}..{b} is the {} ms frame", f.ms);
+        }
+        assert_eq!(spike_windows(&frames, 33.3, 1).len(), 1);
     }
 
     /// A spike sums the sims of the ticks that ended inside it, and only
     /// those: its rows, seams and callouts by name, most time first.
     #[test]
     fn a_spike_carries_the_sim_of_the_ticks_inside_it() {
-        let part = |name: &str, calls, ms: u64| TickPart { name: name.into(), calls, ns: ms * 1_000_000 };
+        let part = |name: &str, calls, ms: u64| TickPart { name: name.into(), calls, ns: ms * 1_000_000, ..Default::default() };
         let sim = |row_ms, callout_ms| TickSim {
             ticks: 1,
             tick_ns: (row_ms + 1) * 1_000_000,
@@ -451,6 +501,10 @@ mod tests {
             rows: vec![part("ai", 1, row_ms), part("objects", 1, 1)],
             seams: vec![part("sim-world ai", 4, 2)],
             callouts: vec![part("actor_update_guest", 3, callout_ms)],
+            cpu_ns: row_ms * 500_000,
+            faults: 3,
+            major_faults: 0,
+            preempted: 1,
         };
         let mark = |ms: u64, s: Option<TickSim>| TickMark { ns: ms * 1_000_000, sim: s, ..Default::default() };
         // A 50 ms frame from 100 to 150 ms with two ticks inside; one tick before it, one after.
@@ -464,10 +518,12 @@ mod tests {
         f.total_ns = 50_000_000;
         let s = spike_sim(&marks, &f).expect("two ticks ended in the frame");
         assert_eq!((s.ticks, s.tick_ms, s.trips), (2, 32.0, 200));
-        assert_eq!(s.rows[0], SimPart { name: "ai".into(), calls: 2, ms: 30.0 });
+        assert_eq!(s.rows[0], SimPart { name: "ai".into(), calls: 2, ms: 30.0, max_ms: 0.0, slowest: BTreeMap::new() });
         assert_eq!(s.rows[1].name, "objects");
-        assert_eq!(s.seams[0], SimPart { name: "sim-world ai".into(), calls: 8, ms: 4.0 });
-        assert_eq!(s.callouts[0], SimPart { name: "actor_update_guest".into(), calls: 6, ms: 12.0 });
+        assert_eq!(s.seams[0], SimPart { name: "sim-world ai".into(), calls: 8, ms: 4.0, max_ms: 0.0, slowest: BTreeMap::new() });
+        assert_eq!(s.callouts[0], SimPart { name: "actor_update_guest".into(), calls: 6, ms: 12.0, max_ms: 0.0, slowest: BTreeMap::new() });
+        // The thread's CPU time and the faults are summed over the ticks.
+        assert_eq!((s.cpu_ms, s.faults, s.major_faults, s.preempted), (15.0, 6, 0, 2));
         // A frame with no reporting tick inside has none.
         let mut quiet = frame(1, 100, 5, 0, 0);
         quiet.total_ns = 5_000_000;
@@ -475,6 +531,36 @@ mod tests {
         // Wired into the summary: the 50 ms frame is a spike and carries it.
         let stats = summarise(&[f], &marks, 33.3, 5);
         assert_eq!(stats.spikes[0].sim.as_ref().map(|s| s.ticks), Some(2));
+    }
+
+    /// A callee's slowest call in a spike is the slowest of its ticks', with
+    /// what that call was given, in hex.
+    #[test]
+    fn a_spike_names_each_callees_slowest_call() {
+        let callout = |max_ms: u64, actor: u32| TickPart {
+            name: "ai_1f3190".into(),
+            calls: 4,
+            ns: (max_ms + 1) * 1_000_000,
+            max_ns: max_ms * 1_000_000,
+            slowest: vec![("eax".into(), actor), ("actor".into(), actor)],
+        };
+        let sim = |c: TickPart| TickSim { ticks: 1, tick_ns: 1, callouts: vec![c], ..Default::default() };
+        let mark = |ms: u64, s: TickSim| TickMark { ns: ms * 1_000_000, sim: Some(s), ..Default::default() };
+        let marks = vec![mark(110, sim(callout(9, 0xe001_0004))), mark(140, sim(callout(70, 0xe002_0007)))];
+        let mut f = frame(0, 150, 50, 0, 0);
+        f.total_ns = 50_000_000;
+        let s = spike_sim(&marks, &f).expect("two ticks");
+        let c = &s.callouts[0];
+        assert_eq!((c.calls, c.ms, c.max_ms), (8, 81.0, 70.0));
+        assert_eq!(c.slowest["actor"], "0xe0020007");
+        assert_eq!(c.slowest.len(), 2);
+        // A part with no slowest call says none.
+        let quiet = TickPart { name: "x".into(), calls: 1, ns: 1_000_000, ..Default::default() };
+        let marks = vec![mark(110, sim(quiet))];
+        let s = spike_sim(&marks, &f).expect("one tick");
+        assert_eq!((s.callouts[0].max_ms, s.callouts[0].slowest.is_empty()), (0.0, true));
+        let json = serde_json::to_value(&s.callouts[0]).unwrap();
+        assert!(json.get("max_ms").is_none() && json.get("slowest").is_none(), "{json}");
     }
 
     #[test]

@@ -318,9 +318,10 @@ struct Walk<'a, 'g> {
     bound: (TargetRef, TargetRef),
     report: FrameReport,
     watch: Watch,
-    /// This draw's slot in the timestamp ring; `None` where the adapter has
-    /// no timestamps or the ring is full.
-    timing: Option<gfx::timing::ActiveFrame<'g>>,
+    /// This draw's slot in the timestamp ring; `None` where timing is not
+    /// armed, the adapter has no timestamps or the ring is full.
+    timing: Option<gfx::timing::ActiveFrame>,
+    source: gfx::timing::Source,
 }
 
 /// The frame's observer and where it is in the frame's passes.
@@ -336,7 +337,14 @@ struct Watch {
 }
 
 impl<'a, 'g> Walk<'a, 'g> {
-    fn new(gpu: &'a Gpu<'g>, targets: &'a mut Targets, options: RenderOptions, id: SceneId, observer: Option<Box<dyn WalkObserver>>) -> Self {
+    fn new(
+        gpu: &'a Gpu<'g>,
+        targets: &'a mut Targets,
+        options: RenderOptions,
+        id: SceneId,
+        observer: Option<Box<dyn WalkObserver>>,
+        source: gfx::timing::Source,
+    ) -> Self {
         let recording = observer.as_ref().is_some_and(|o| o.recording());
         Self {
             gpu,
@@ -348,8 +356,15 @@ impl<'a, 'g> Walk<'a, 'g> {
             bound: (TargetRef::SceneColour, TargetRef::SceneDepth),
             report: FrameReport { id, options, stages: 0, draws: 0, render_passes: 0, submits: 0, vibey: None },
             watch: Watch { observer, recording, run: None, passes: 0, stage: None },
-            timing: gpu.timer.begin(gpu.device),
+            timing: gpu.timer.begin(gpu.device, source),
+            source,
         }
+    }
+
+    /// Opens `key`'s timing scope: the passes begun until it closes take
+    /// its stamps (`gfx::timing::pass_stamps`).
+    fn open(&self, key: gfx::timing::StageKey) -> Option<gfx::timing::StageScope> {
+        self.timing.as_ref().map(|t| t.open(key))
     }
 
     /// Work goes to these attachments: a new pass for the observer unless
@@ -389,27 +404,33 @@ impl<'a, 'g> Walk<'a, 'g> {
         if self.watch.recording { self.watch.observer.as_mut() } else { None }
     }
 
-    /// Ends the last run, submits and tells the observer the report.
-    fn finish(mut self, scene: &FrameScene) -> FrameReport {
+    /// Ends the last run, submits and tells the observer the report. A
+    /// display walk's timestamps are handed back unresolved, for the present
+    /// to stamp its blit and resolve them (`Renderer::present`); a private
+    /// one's resolve on its last encoder. Either is read a few frames on,
+    /// without waiting (gfx::timing).
+    fn finish(mut self, scene: &FrameScene) -> (FrameReport, Option<gfx::timing::ActiveFrame>) {
         self.end_run();
         if crate::target_tap::waiting() {
             self.tap(None);
         }
         crate::target_tap::walked();
         crate::light_probe::frame_done();
-        // The timestamps resolve on the last encoder and are read a few
-        // frames on, without waiting (gfx::timing).
-        let timing = self.timing.take();
-        let resolved = timing.as_ref().is_some_and(|t| t.resolve(&mut self.encoder));
-        self.submit();
-        if let Some(t) = timing.filter(|_| resolved) {
-            t.submitted();
+        let mut timing = self.timing.take();
+        if self.source == gfx::timing::Source::Private {
+            let resolved = timing.as_ref().is_some_and(|t| t.resolve(&mut self.encoder));
+            self.submit();
+            if let Some(t) = timing.take().filter(|_| resolved) {
+                t.submitted();
+            }
+        } else {
+            self.submit();
         }
         if let Some(mut observer) = self.watch.observer.take() {
             observer.gpu_times(&self.gpu.timer.latest(), self.gpu.timer.skipped());
             observer.complete(&self.report, summary_hash(scene));
         }
-        self.report
+        (self.report, timing)
     }
 
     fn target(&mut self, r: TargetRef) -> Option<Target> {
@@ -490,6 +511,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             store: wgpu::StoreOp::Store,
         };
         let wants_pass = load_colour.is_some() || clear.depth.is_some() || clear.stencil.is_some() || masked.is_none();
+        let scope = self.open(gfx::timing::StageKey::frame("clear"));
         if wants_pass {
         let _ = self.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("frame clear"),
@@ -504,7 +526,7 @@ impl<'a, 'g> Walk<'a, 'g> {
                 depth_ops: Some(depth_ops),
                 stencil_ops: d.format.has_stencil_aspect().then_some(stencil_ops),
             }),
-            timestamp_writes: None,
+            timestamp_writes: gfx::timing::pass_stamps("frame clear").render(),
             occlusion_query_set: None,
             multiview_mask: None,
         });
@@ -515,12 +537,19 @@ impl<'a, 'g> Walk<'a, 'g> {
             self.report.render_passes += 1;
             self.report.draws += 1;
         }
+        if let Some(scope) = scope {
+            scope.close(None);
+        }
     }
 
     /// Anti-Aliasing: Edge ([`crate::smaa`]) on the scene's colour.
     fn anti_alias(&mut self) {
         let Some(scene) = self.target(TargetRef::SceneColour) else { return };
+        let scope = self.open(gfx::timing::StageKey::frame("smaa"));
         let passes = self.targets.smaa(self.gpu.device, self.gpu.queue).apply(self.gpu.device, &mut self.encoder, &scene);
+        if let Some(scope) = scope {
+            scope.close(None);
+        }
         self.report.stages += 1;
         self.report.draws += passes;
         self.report.render_passes += passes;
@@ -535,7 +564,22 @@ impl<'a, 'g> Walk<'a, 'g> {
             height: from.size.1.min(to.size.1),
             depth_or_array_layers: 1,
         };
+        // A copy is no pass: only timestamps between commands bound it.
+        let key = gfx::timing::StageKey::frame("copy");
+        let scope = self.timing.as_ref().filter(|t| t.in_encoders()).map(|t| t.open(key));
+        let queries = scope.as_ref().and_then(|s| s.encoder_queries());
+        if let Some(q) = &queries {
+            self.encoder.write_timestamp(&q.set, q.pair.begin);
+        }
         self.encoder.copy_texture_to_texture(from.image_copy(), to.image_copy(), size);
+        if let Some(q) = &queries {
+            self.encoder.write_timestamp(&q.set, q.pair.end);
+        }
+        match (scope, &self.timing) {
+            (Some(scope), _) => scope.close(None),
+            (None, Some(t)) => t.untimed(key, "a texture copy is no pass: only TIMESTAMP_QUERY_INSIDE_ENCODERS times it"),
+            (None, None) => {}
+        }
         if let Some(o) = self.watching() {
             o.copy(from_ref, to_ref);
         }
@@ -647,7 +691,7 @@ impl<'a, 'g> Walk<'a, 'g> {
         // The layer-8 stage that marches the copies is timed apart from the
         // layers that do not (`reflections`).
         let timed = if stage.marches() && attachments.reflections.is_some() { "reflection_march" } else { stage.name() };
-        let key = gfx::timing::StageKey { stage: timed, view: slot.view, slot: slot.slot.name() };
+        let key = gfx::timing::StageKey { stage: timed, view: slot.view, slot: slot.slot.name(), mirrored: mirrored.is_some() };
         let inputs = match mirrored {
             Some((words, height)) => mirror::inputs(&inputs, words, height),
             None => inputs,
@@ -671,15 +715,23 @@ impl<'a, 'g> Walk<'a, 'g> {
         match work {
             StageWork::Draws(draws) => self.draws(&c, &d, draws, key),
             StageWork::Encoded(encoded) => {
-                // The commands are the stage's own passes: timestamps
-                // between commands bound them.
-                let queries = self.timing.as_ref().and_then(|t| t.stage(key, true));
+                // The commands are the stage's own passes: each takes its
+                // stamps from the open scope, and timestamps between
+                // commands bound the whole where the adapter has them.
+                let scope = self.open(key);
+                let queries = scope.as_ref().and_then(|s| s.encoder_queries());
                 if let Some(q) = &queries {
                     self.encoder.write_timestamp(&q.set, q.pair.begin);
                 }
                 (encoded.commands)(&mut self.encoder);
                 if let Some(q) = &queries {
                     self.encoder.write_timestamp(&q.set, q.pair.end);
+                }
+                if let Some(scope) = scope {
+                    let drew = encoded.passes > 0 || encoded.draws > 0;
+                    scope.close(drew.then(|| {
+                        format!("it began {} passes and none took gfx::timing::pass_stamps", encoded.passes)
+                    }));
                 }
                 self.report.draws += encoded.draws as u64;
                 self.report.render_passes += encoded.passes as u64;
@@ -747,7 +799,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             self.written.insert((buffer, offset), bytes);
         }
         // The stage's one pass writes its own first and last timestamp.
-        let queries = self.timing.as_ref().and_then(|t| t.stage(key, false));
+        let scope = self.open(key);
         let mut pass = self.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some(name),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -764,11 +816,7 @@ impl<'a, 'g> Walk<'a, 'g> {
                     store: wgpu::StoreOp::Store,
                 }),
             }),
-            timestamp_writes: queries.as_ref().map(|q| wgpu::RenderPassTimestampWrites {
-                query_set: &q.set,
-                beginning_of_pass_write_index: Some(q.pair.begin),
-                end_of_pass_write_index: Some(q.pair.end),
-            }),
+            timestamp_writes: gfx::timing::pass_stamps(name).render(),
             occlusion_query_set: None,
             multiview_mask: None,
         });
@@ -776,6 +824,9 @@ impl<'a, 'g> Walk<'a, 'g> {
             logging::error_once!(target: "native_render", "frame graph: stage {name} packets: {e}; the pass is dropped");
         }
         drop(pass);
+        if let Some(scope) = scope {
+            scope.close(None);
+        }
         self.report.draws += draws.packets.len() as u64;
         self.report.render_passes += 1;
     }
@@ -813,14 +864,16 @@ pub const FRAME_CLEAR: Clear = Clear { color: Some([0.0, 0.0, 0.0, 1.0]), depth:
 
 /// Draws `frame` on `targets` with `cameras` and submits it: the frame's
 /// targets cleared ([`FRAME_TARGETS`], [`FRAME_CLEAR`]), then its ops.
+/// A display walk hands back its timestamps unresolved ([`Walk::finish`]).
 pub(crate) fn walk(
     gpu: &Gpu<'_>,
     targets: &mut Targets,
     frame: &mut Frame,
     cameras: &Cameras,
     options: RenderOptions,
-) -> FrameReport {
-    walk_with(gpu, targets, frame, cameras, options)
+    source: gfx::timing::Source,
+) -> (FrameReport, Option<gfx::timing::ActiveFrame>) {
+    walk_with(gpu, targets, frame, cameras, options, source)
 }
 
 /// Draws `frame` once per eye (the stereo draw, [`crate::stereo`]): the
@@ -832,7 +885,8 @@ pub(crate) fn walk(
 /// too (the HUD, the UI, the movies, the fade) at no disparity: they sit
 /// on the screen's plane. A frame with no game view (a movie, a menu
 /// without a scene) draws whole on both eyes, so neither half keeps an
-/// older frame. The report is the second eye's walk; the cameras the
+/// older frame. The report and the timing are the second eye's walk (the
+/// first is timed on its own, `Source::Private`); the cameras the
 /// caller holds stay the whole frame's own. `immersive` is the headset's
 /// pose, latched once for the present: its pair
 /// ([`crate::immersive::eyes`] on the retail or chase base) replaces
@@ -848,12 +902,13 @@ pub(crate) fn walk_eyes(
     cameras: &Cameras,
     options: RenderOptions,
     immersive: Option<&crate::immersive::ImmersivePose>,
-) -> FrameReport {
+    source: gfx::timing::Source,
+) -> (FrameReport, Option<gfx::timing::ActiveFrame>) {
     crate::immersive::set_layered(crate::immersive::Layered::NONE);
     let Some((view, camera)) = cameras.views.first().copied() else {
         let [left, right] = eyes;
-        walk_with(gpu, left, frame, cameras, options);
-        return walk_with(gpu, right, frame, cameras, options);
+        walk_with(gpu, left, frame, cameras, options, gfx::timing::Source::Private);
+        return walk_with(gpu, right, frame, cameras, options, source);
     };
     let mut report = None;
     let pair = match immersive {
@@ -905,7 +960,10 @@ pub(crate) fn walk_eyes(
             fog: cameras.fog.clone(),
             counts: cameras.counts,
         };
-        report = Some(walk_with(gpu, targets, frame, &table_of(eye), options));
+        // The first eye is timed on its own submission; the second carries
+        // the caller's source, so the frame's timing is the last eye's.
+        let eye_source = if n == 0 { gfx::timing::Source::Private } else { source };
+        report = Some(walk_with(gpu, targets, frame, &table_of(eye), options, eye_source));
         if let Some(ring) = scopes[n] {
             draw_scope(gpu, targets, scope, frame, &table_of(ring.camera(&eye)), options, &ring);
         }
@@ -964,7 +1022,7 @@ fn draw_scope(
     let scale = eye.scale();
     let scratch = gear.targets.get_or_insert_with(|| Targets::new(scale));
     scratch.set_scale(scale);
-    walk_with(gpu, scratch, frame, cameras, options);
+    walk_with(gpu, scratch, frame, cameras, options, gfx::timing::Source::Private);
     let (Some(src), Some(dst)) = (scratch.get(gpu.device, TargetRef::SceneColour), eye.get(gpu.device, TargetRef::SceneColour)) else {
         return;
     };
@@ -989,7 +1047,8 @@ fn walk_with(
     frame: &mut Frame,
     cameras: &Cameras,
     options: RenderOptions,
-) -> FrameReport {
+    source: gfx::timing::Source,
+) -> (FrameReport, Option<gfx::timing::ActiveFrame>) {
     // A value whose stage is not built is named, never drawn as retail.
     if let Some(what) = options.unbuilt() {
         logging::error_once!(target: "native_render", "frame graph: {what}");
@@ -1004,7 +1063,7 @@ fn walk_with(
     let observer = observe.take().map(|make| make(scene.id, options));
     let mut extra = graph_stages(ops, cameras, scene, &options);
     let view = |slot: SlotAt, size: (u32, u32)| view_inputs(cameras, slot, size);
-    let mut walk = Walk::new(gpu, targets, options, scene.id, observer);
+    let mut walk = Walk::new(gpu, targets, options, scene.id, observer, source);
     // Vibey chooses its lights from every view's candidates, as the stages
     // beyond the guest's were chosen when the frame was built.
     walk.report.vibey = (options.lighting == crate::lighting::Lighting::Vibey)
@@ -1063,7 +1122,7 @@ pub(crate) fn capture(
     options: RenderOptions,
 ) -> CapturedFrame {
     let cameras = Cameras::of(&frame.scene, None);
-    let report = walk(gpu, &mut targets, frame, &cameras, options);
+    let (report, _) = walk(gpu, &mut targets, frame, &cameras, options, gfx::timing::Source::Private);
     let colour = targets.get(gpu.device, TargetRef::SceneColour).expect("scene colour");
     let rgba = gfx::readback::read_texture(ctx, &colour.texture, wgpu::TextureAspect::All, 4, colour.size);
     CapturedFrame {

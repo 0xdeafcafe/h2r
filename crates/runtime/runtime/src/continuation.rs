@@ -92,6 +92,11 @@ struct Slot {
 pub(crate) struct Continuations {
     slots: Vec<Slot>,
     reusable: VecDeque<usize>,
+    /// The live atomic continuations: [`Self::atomic_live`] is asked at
+    /// every safe point while the slice is held for one, and the pool
+    /// grows to [`MAX_SLOTS`] before it reuses a slot, so it is counted,
+    /// not looked for.
+    atomic_live: usize,
 }
 
 pub(crate) fn is_token_address(pc: u32) -> bool {
@@ -134,12 +139,13 @@ impl Continuations {
     ) -> Option<u32> {
         let token = self.insert(continuation, origin, target, None)?;
         self.slots[((token - BASE) & SLOT_MASK) as usize].atomic = true;
+        self.atomic_live += 1;
         Some(token)
     }
 
     /// An atomic continuation is waiting for its guest call to return.
     pub(crate) fn atomic_live(&self) -> bool {
-        self.slots.iter().any(|s| s.atomic && s.continuation.is_some())
+        self.atomic_live > 0
     }
 
     pub(crate) fn live(&self, token: u32) -> bool {
@@ -168,6 +174,9 @@ impl Continuations {
             return None;
         }
         let continuation = slot.continuation.take()?;
+        if std::mem::take(&mut slot.atomic) {
+            self.atomic_live -= 1;
+        }
         if generation < MAX_GENERATION {
             self.reusable.push_back(index);
         }
@@ -272,12 +281,15 @@ impl Continuations {
         }
         self.slots = slots;
         self.reusable = layout.reusable.iter().map(|&i| i as usize).collect();
+        // A rebuilt continuation is never atomic: an atomic one has no state to rebuild from.
+        self.atomic_live = 0;
         Ok(())
     }
 
     pub(crate) fn clear(&mut self) -> usize {
         let mut count = 0;
         for (index, slot) in self.slots.iter_mut().enumerate() {
+            slot.atomic = false;
             if slot.continuation.take().is_some() {
                 count += 1;
                 if slot.generation < MAX_GENERATION {
@@ -285,6 +297,7 @@ impl Continuations {
                 }
             }
         }
+        self.atomic_live = 0;
         count
     }
 }
@@ -313,6 +326,72 @@ mod tests {
         pool.clear();
         assert!(!pool.atomic_live());
         let _ = (plain, again, nested);
+    }
+    /// The count [`Continuations::atomic_live`] answers from, against the slots.
+    fn counted_as_scanned(pool: &Continuations) {
+        let scanned = pool
+            .slots
+            .iter()
+            .filter(|s| s.atomic && s.continuation.is_some())
+            .count();
+        assert_eq!(pool.atomic_live, scanned);
+    }
+    #[test]
+    fn the_atomic_count_follows_a_full_pool_through_reuse_and_clear() {
+        let mut pool = Continuations::default();
+        // Fill every slot, half of them atomic, then free and reuse each.
+        let mut tokens = Vec::new();
+        for i in 0..MAX_SLOTS {
+            let t = if i % 2 == 0 {
+                pool.insert_atomic(callback(), "held", i as u32)
+            } else {
+                pool.insert(callback(), "plain", i as u32, None)
+            };
+            tokens.push(t.unwrap());
+        }
+        counted_as_scanned(&pool);
+        assert_eq!(pool.atomic_live, MAX_SLOTS / 2);
+        for t in tokens.drain(..) {
+            assert!(pool.take(t).is_some());
+            assert!(pool.take(t).is_none(), "a token is taken once");
+            counted_as_scanned(&pool);
+        }
+        assert!(!pool.atomic_live());
+        // A reused slot that held an atomic continuation holds an ordinary one now.
+        let plain = pool.insert(callback(), "plain", 0, None).unwrap();
+        assert!(!pool.atomic_live());
+        let held = pool.insert_atomic(callback(), "held", 0).unwrap();
+        assert!(pool.atomic_live());
+        counted_as_scanned(&pool);
+        assert_eq!(pool.clear(), 2);
+        counted_as_scanned(&pool);
+        assert!(!pool.atomic_live());
+        assert!(pool.take(held).is_none() && pool.take(plain).is_none());
+    }
+    /// The runner asks at every safe point while a slice is held for an
+    /// atomic continuation (`ExecCtx::preempt_decide`): a full pool must not
+    /// make that a walk of its 1024 slots. 06b's path request asked it some
+    /// 200000 times in one tick (docs/runtime/notes/2026-12-03-atomic-continuation-scan.md).
+    #[test]
+    fn asking_for_a_live_atomic_continuation_does_not_walk_a_full_pool() {
+        let mut pool = Continuations::default();
+        for i in 0..MAX_SLOTS - 1 {
+            pool.insert(callback(), "plain", i as u32, None).unwrap();
+        }
+        pool.insert_atomic(callback(), "held", 0).unwrap();
+        let start = std::time::Instant::now();
+        let mut live = 0;
+        for _ in 0..200_000 {
+            live += usize::from(std::hint::black_box(&pool).atomic_live());
+        }
+        assert_eq!(live, 200_000);
+        // A walk is some 1024 loads a question, over a second for these in a
+        // debug build; the count is one.
+        assert!(
+            start.elapsed() < std::time::Duration::from_millis(100),
+            "{:?}",
+            start.elapsed()
+        );
     }
     #[test]
     fn live_continuations_are_listed_with_their_origin() {

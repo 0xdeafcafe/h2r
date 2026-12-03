@@ -56,10 +56,17 @@ pub struct StopParams {
     #[serde(default)]
     pub inline: bool,
     /// Name the frames on this host and answer `symbols` (`module:offset`
-    /// to `name (file:line)`) and `top` (the 30 heaviest names by self and
-    /// inclusive samples).
+    /// to `name (file:line)`) and `top` (the 30 heaviest functions by self
+    /// and inclusive samples, each frame cut to its function:
+    /// `perf::remote::function_of`).
     #[serde(default)]
     pub symbols: bool,
+    /// Windows of the run, each `[from_ns, to_ns]` on the timeline clock
+    /// (`timeline::now_ns`, the frame stats' clock): the answer's `spikes`
+    /// is `top` over only the samples taken inside them. `profile.capture`
+    /// passes its spikes' frames.
+    #[serde(default)]
+    pub spikes: Vec<[u64; 2]>,
 }
 
 #[cfg(feature = "perf")]
@@ -76,6 +83,8 @@ mod imp {
     struct Running {
         sampler: Sampler,
         since: Instant,
+        /// When it started on the timeline clock, for [`StopParams::spikes`].
+        since_ns: u64,
         hz: u32,
         until: Option<Instant>,
     }
@@ -122,6 +131,7 @@ mod imp {
             }
             let names: Vec<String> = targets.iter().map(|t| t.name.clone()).collect();
             let hz = p.hz.unwrap_or(super::DEFAULT_HZ).clamp(1, 10_000);
+            let since_ns = timeline::now_ns();
             let sampler = Sampler::start(targets, hz).map_err(|e| e.to_string())?;
             let since = Instant::now();
             let until = p
@@ -131,6 +141,7 @@ mod imp {
             s.running = Some(Running {
                 sampler,
                 since,
+                since_ns,
                 hz,
                 until,
             });
@@ -178,16 +189,29 @@ mod imp {
                 .map_or(String::new(), |e| format!(" FAILED: {e}"))
         );
         with(|s| s.last = Some(v.clone()));
+        let rows = |r: Vec<perf::remote::TopRow>| {
+            r.into_iter()
+                .map(|t| json!({ "name": t.name, "samples": t.samples }))
+                .collect::<Vec<_>>()
+        };
         if p.symbols {
             let names = perf::remote::resolve_here(&dump);
             let (selfs, incl) = perf::remote::top(&dump, &names, 30);
-            let rows = |r: Vec<perf::remote::TopRow>| {
-                r.into_iter()
-                    .map(|t| json!({ "name": t.name, "samples": t.samples }))
-                    .collect::<Vec<_>>()
-            };
             v["symbols"] = json!(names);
             v["top"] = json!({ "self": rows(selfs), "inclusive": rows(incl) });
+        }
+        if !p.spikes.is_empty() {
+            let at = |ns: u64| std::time::Duration::from_nanos(ns.saturating_sub(run.since_ns));
+            let windows: Vec<_> = p.spikes.iter().map(|[a, b]| (at(*a), at(*b))).collect();
+            let inside = perf::remote::Dump::from_raw(&raw.within(&windows), perf::remote::locate);
+            let names = perf::remote::resolve_here(&inside);
+            let (selfs, incl) = perf::remote::top(&inside, &names, 30);
+            v["spikes"] = json!({
+                "windows": windows.len(),
+                "ms": windows.iter().map(|(a, b)| b.saturating_sub(*a).as_secs_f64() * 1e3).sum::<f64>(),
+                "samples": inside.samples(),
+                "top": { "self": rows(selfs), "inclusive": rows(incl) },
+            });
         }
         if p.inline {
             v["dump"] = Value::from(text);
@@ -299,6 +323,8 @@ mod tests {
                 .unwrap()
                 .inline
         );
+        let p = serde_json::from_value::<StopParams>(json!({"spikes": [[5, 9]]})).unwrap();
+        assert_eq!(p.spikes, vec![[5, 9]]);
         assert!(stop(json!({"bogus": 1})).is_err());
     }
 

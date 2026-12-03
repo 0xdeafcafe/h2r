@@ -860,7 +860,7 @@ impl QuadCommand {
                     store: wgpu::StoreOp::Store,
                 }),
             }),
-            timestamp_writes: None,
+            timestamp_writes: gfx::timing::pass_stamps("native glow").render(),
             occlusion_query_set: None,
             multiview_mask: None,
         });

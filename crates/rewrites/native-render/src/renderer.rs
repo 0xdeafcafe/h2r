@@ -38,6 +38,9 @@ pub struct Renderer {
     uploads: gfx::ring::UploadPool,
     blitter: gfx::blit::Blitter,
     timer: gfx::timing::StageTimer,
+    /// The last display walk's timestamps, resolved with the present's
+    /// blit (`gfx::timing`); `None` when timing is not armed.
+    timing: Option<gfx::timing::ActiveFrame>,
     /// The menu pointer's cursor; only the display's renderer has one.
     cursor: Option<crate::cursor::Cursor>,
 }
@@ -100,6 +103,7 @@ impl Renderer {
     pub fn with_options(ctx: gfx::GfxContext, output: (u32, u32), options: RenderOptions) -> Self {
         let blitter = gfx::blit::Blitter::new(&ctx);
         let timer = gfx::timing::StageTimer::new(&ctx.device, &ctx.queue);
+        timer.set_adapter(&ctx.adapter.get_info());
         Self {
             ctx,
             output,
@@ -114,6 +118,7 @@ impl Renderer {
             uploads: gfx::ring::UploadPool::default(),
             blitter,
             timer,
+            timing: None,
             cursor: None,
         }
     }
@@ -173,6 +178,8 @@ impl Renderer {
     /// from `from`'s scene by its fraction when given. Returns the cameras
     /// it drew with.
     pub fn draw(&mut self, f: &mut Frame, from: Option<(&FrameScene, f32)>) -> (FrameReport, Cameras) {
+        // A frame drawn and never presented resolves its timestamps alone.
+        self.resolve_timing(None);
         self.targets.begin_scene(&f.scene);
         // One pose per present, for both eyes (`crate::immersive`).
         let pose = crate::immersive::latch_for_draw();
@@ -202,7 +209,7 @@ impl Renderer {
         // per eye on the eye targets, in place of the whole frame's
         // single walk; the present composes the two into the halves.
         self.eyes_immersive = pose.is_some();
-        let report = if pose.is_some() || crate::stereo::on() {
+        let (report, timing) = if pose.is_some() || crate::stereo::on() {
             // A headset pose (`crate::immersive`) sizes the eye targets
             // by the headset's extent, not the window's, and places the
             // eyes: the retail aim camera (or the levelled chase camera) times the
@@ -215,15 +222,33 @@ impl Renderer {
                 eye.set_scale(scale);
             }
             let mut scope = frame_graph::ScopeGear { targets: &mut self.scope, blitter: &mut self.blitter };
-            frame_graph::walk_eyes(&gpu, eyes, &mut scope, f, &cameras, self.options, pose.as_ref())
+            frame_graph::walk_eyes(&gpu, eyes, &mut scope, f, &cameras, self.options, pose.as_ref(), gfx::timing::Source::Display)
         } else {
-            frame_graph::walk(&gpu, &mut self.targets, f, &cameras, self.options)
+            frame_graph::walk(&gpu, &mut self.targets, f, &cameras, self.options, gfx::timing::Source::Display)
         };
+        self.timing = timing;
         f.ops.truncate(kept);
         if let Some(own) = own {
             f.scene = own;
         }
         (report, cameras)
+    }
+
+    /// Resolves the last display walk's timestamps on `encoder` (the
+    /// present's, after its blit) or, with none, on one of its own.
+    fn resolve_timing(&mut self, encoder: Option<&mut wgpu::CommandEncoder>) -> Option<gfx::timing::ActiveFrame> {
+        let timing = self.timing.take()?;
+        match encoder {
+            Some(encoder) => timing.resolve(encoder).then_some(timing),
+            None => {
+                let mut encoder = self.ctx.device.create_command_encoder(&Default::default());
+                if timing.resolve(&mut encoder) {
+                    self.ctx.queue.submit([encoder.finish()]);
+                    timing.submitted();
+                }
+                None
+            }
+        }
     }
 
     /// Shows the last drawn frame on `presenter`'s surface; `made` when it
@@ -232,10 +257,13 @@ impl Renderer {
     pub fn present(&mut self, presenter: &mut gfx::Presenter, made: bool) -> bool {
         let acquired = presenter.acquire(&self.ctx).unwrap_or_else(|e| panic!("renderer: present: {e}"));
         let gfx::Acquired::Frame(frame) = acquired else {
+            self.resolve_timing(None);
             return false;
         };
         let mut encoder = self.ctx.device.create_command_encoder(&Default::default());
         {
+            // The blit is the frame's last GPU work: it ends the frame's span.
+            let scope = self.timing.as_ref().map(|t| t.open(gfx::timing::StageKey::frame("present")));
             let target = presenter.target(&frame);
             let opts = gfx::blit::BlitOptions { linear: true, force_opaque: true, ..Default::default() };
             if let Some(eyes) = self.eyes.as_mut()
@@ -258,8 +286,15 @@ impl Renderer {
                 let colour = self.targets.get(&self.ctx.device, TargetRef::SceneColour).expect("scene colour");
                 self.blitter.blit(&self.ctx, &mut encoder, &colour.view, target.color, target.color_format, opts);
             }
+            if let Some(scope) = scope {
+                scope.close(None);
+            }
         }
+        let timing = self.resolve_timing(Some(&mut encoder));
         self.ctx.queue.submit([encoder.finish()]);
+        if let Some(t) = timing {
+            t.submitted();
+        }
         presenter.present(&self.ctx, frame, made);
         true
     }

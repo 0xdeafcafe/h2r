@@ -343,6 +343,10 @@ struct State {
     input: Arc<Mutex<Input>>,
     /// The `profile.capture` running.
     capture: Option<Capturing>,
+    /// The renderer's timestamp queries, for `profile.gpu`.
+    gpu: Option<Box<dyn crate::gpu::GpuSource>>,
+    /// The `profile.gpu` running.
+    gpu_capture: Option<GpuCapturing>,
     /// Frame stats (`timeline::phase` unless a test sets one).
     frames: Option<Box<dyn FrameSource>>,
     /// A sampling profiler, when the game was built with one.
@@ -397,6 +401,21 @@ struct Capturing {
     stem: String,
     /// `None`: not asked for; `Err`: why not.
     sampling: Option<Result<(), String>>,
+}
+
+/// A `profile.gpu` waiting for its window to pass, holding the frames
+/// read back so far.
+struct GpuCapturing {
+    conn: ConnId,
+    id: Value,
+    from_ticks: u64,
+    tick_limit: Option<u64>,
+    deadline: Instant,
+    summary: crate::gpu::Summary,
+    adapter: agent_proto::GpuAdapter,
+    frames: Vec<crate::gpu::GpuFrame>,
+    dropped: u64,
+    skipped: u64,
 }
 
 enum Output {
@@ -854,6 +873,12 @@ impl Agent {
                 Response::err(c.id, RpcError::new(code::SHUTDOWN, "the game is exiting")),
             );
         }
+        if let Some(c) = s.cancel_gpu_capture() {
+            s.send(
+                c.conn,
+                Response::err(c.id, RpcError::new(code::SHUTDOWN, "the game is exiting")),
+            );
+        }
         drop(s);
         self.shared.wake.notify_all();
     }
@@ -901,6 +926,11 @@ impl Agent {
     /// Where running frame totals for `load.timeline` come from (tests).
     pub fn set_totals_source(&self, totals: Box<dyn TotalsSource>) {
         self.lock().totals = Some(totals);
+    }
+
+    /// The renderer's timestamp queries `profile.gpu` arms and reads.
+    pub fn set_gpu_source(&self, source: Box<dyn crate::gpu::GpuSource>) {
+        self.lock().gpu = Some(source);
     }
 
     /// The sampling profiler `profile.capture {"sample": true}` runs.
@@ -978,6 +1008,7 @@ impl Agent {
         s.settle_deferred(reader);
         s.settle_waits();
         s.settle_capture();
+        s.settle_gpu_capture();
         let mut snap = s.arm_snapshots();
         while let Some(until) = s.paused {
             if s.shutdown || snap {
@@ -998,6 +1029,7 @@ impl Agent {
             s.settle_deferred(reader);
             s.settle_waits();
             s.settle_capture();
+            s.settle_gpu_capture();
             snap = s.arm_snapshots();
         }
         if s.holding {
@@ -1026,6 +1058,7 @@ impl Agent {
         }
         // A capture by time ends here too (the game may not be ticking).
         s.settle_capture();
+        s.settle_gpu_capture();
         // While ticking, the tick boundary does the reading; between
         // slices only queued requests that don't need a tick, and wall
         // clock timeouts. Once ticks stop (loading), read here, at most
@@ -1325,6 +1358,13 @@ impl State {
             .is_some_and(|c| !self.conns.contains_key(&c.conn))
         {
             self.cancel_capture();
+        }
+        if self
+            .gpu_capture
+            .as_ref()
+            .is_some_and(|c| !self.conns.contains_key(&c.conn))
+        {
+            self.cancel_gpu_capture();
         }
         // Control never outlives its connection.
         if self
@@ -1784,6 +1824,16 @@ impl State {
                     Err(e) => Some(Err(e)),
                 };
             }
+            method::PROFILE_GPU => {
+                let gp = match params::<agent_proto::GpuProfileParams>(p) {
+                    Ok(gp) => gp,
+                    Err(e) => return Some(Err(e)),
+                };
+                return match self.start_gpu_capture(conn, req.id?, gp) {
+                    Ok(()) => None,
+                    Err(e) => Some(Err(e)),
+                };
+            }
             other => Err(RpcError::new(
                 code::METHOD_NOT_FOUND,
                 format!("no method {other}; session.methods lists them"),
@@ -1968,6 +2018,112 @@ impl State {
         Ok(())
     }
 
+    fn start_gpu_capture(
+        &mut self,
+        conn: ConnId,
+        id: Value,
+        p: agent_proto::GpuProfileParams,
+    ) -> Result<(), RpcError> {
+        use agent_proto::GpuProfileParams as P;
+        let bad = |m: String| Err(RpcError::new(code::INVALID_PARAMS, m));
+        let (tick_limit, window) = match (p.ticks, p.ms) {
+            (Some(t), None) if (1..=P::MAX_TICKS).contains(&t) => (Some(t), WAIT_MAX),
+            (None, Some(ms)) if (1..=P::MAX_MS).contains(&ms) => (None, Duration::from_millis(ms)),
+            (Some(_), None) => return bad(format!("ticks must be 1 to {}", P::MAX_TICKS)),
+            (None, Some(_)) => return bad(format!("ms must be 1 to {}", P::MAX_MS)),
+            _ => return bad("give ticks or ms (one of them)".into()),
+        };
+        let budget_ms = p.budget_ms.unwrap_or(P::DEFAULT_BUDGET_MS);
+        if !(budget_ms.is_finite() && budget_ms > 0.0) {
+            return bad("budget_ms must be more than 0".into());
+        }
+        let spikes = p.spikes.unwrap_or(P::DEFAULT_SPIKES);
+        if spikes > P::MAX_SPIKES {
+            return bad(format!("spikes must be at most {}", P::MAX_SPIKES));
+        }
+        if self.gpu_capture.is_some() {
+            return Err(RpcError::new(code::UNAVAILABLE, "a profile.gpu is already running; one at a time"));
+        }
+        let source = self.gpu.as_mut().ok_or_else(|| {
+            RpcError::new(code::UNAVAILABLE, "no native renderer: GPU timing needs one (h2 play, not a headless run)")
+        })?;
+        let adapter = source.adapter().map_err(|e| RpcError::new(code::UNAVAILABLE, e))?;
+        if !adapter.pass_timestamps {
+            return Err(RpcError::new(
+                code::UNAVAILABLE,
+                format!("the adapter {} lacks TIMESTAMP_QUERY: nothing can be timed", adapter.name),
+            ));
+        }
+        source.arm();
+        self.gpu_capture = Some(GpuCapturing {
+            conn,
+            id,
+            from_ticks: self.ticks,
+            tick_limit,
+            deadline: Instant::now() + window,
+            summary: crate::gpu::Summary { budget_ms, spikes, passes: p.passes, source: p.source.unwrap_or_default() },
+            adapter,
+            frames: Vec::new(),
+            dropped: 0,
+            skipped: 0,
+        });
+        Ok(())
+    }
+
+    /// Takes what the renderer read back into the running `profile.gpu`.
+    fn drain_gpu(&mut self) {
+        let (Some(c), Some(g)) = (self.gpu_capture.as_mut(), self.gpu.as_mut()) else { return };
+        let d = g.drain();
+        c.frames.extend(d.frames);
+        c.dropped += d.dropped;
+        c.skipped += d.skipped;
+    }
+
+    /// Stops a `profile.gpu` without answering it; returns it so the caller can.
+    fn cancel_gpu_capture(&mut self) -> Option<GpuCapturing> {
+        let c = self.gpu_capture.take()?;
+        if let Some(g) = self.gpu.as_mut() {
+            g.disarm();
+        }
+        Some(c)
+    }
+
+    /// Reads what the renderer has, and answers the `profile.gpu` once its
+    /// window has passed.
+    fn settle_gpu_capture(&mut self) {
+        self.drain_gpu();
+        let Some(c) = &self.gpu_capture else { return };
+        let by_ticks = c.tick_limit.is_some_and(|n| self.ticks - c.from_ticks >= n);
+        if !by_ticks && Instant::now() < c.deadline {
+            return;
+        }
+        let c = self.cancel_gpu_capture().expect("checked above");
+        let stats = crate::gpu::summarise(&c.frames, &c.summary);
+        let stem = format!(
+            "gpu-{}",
+            timeline::host_clock::system_now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis())
+        );
+        let csv = self.dir().join("captures").join(format!("{stem}.csv"));
+        let reply = match crate::gpu::write_csv(&csv, &c.frames) {
+            Ok(()) => Ok(to_value(agent_proto::GpuProfile {
+                at: self.at(),
+                ticks: self.ticks - c.from_ticks,
+                complete: c.tick_limit.is_none() || by_ticks,
+                adapter: c.adapter,
+                dropped: c.dropped,
+                skipped: c.skipped,
+                stats,
+                csv: csv.display().to_string(),
+            })),
+            Err(e) => Err(RpcError::new(code::UNAVAILABLE, format!("writing {}: {e}", csv.display()))),
+        };
+        let r = match reply {
+            Ok(v) => Response::ok(c.id, v),
+            Err(e) => Response::err(c.id, e),
+        };
+        self.send(c.conn, r);
+    }
+
     /// This tick's rows for a trace or the flight recorder.
     fn record_tick(&mut self, reader: &mut dyn Reader) {
         if !self.recorders.active() {
@@ -2022,7 +2178,7 @@ impl State {
         let unavailable = |e: String| serde_json::json!({ "unavailable": e });
         let sampling = c.sampling.map(|s| match s {
             Err(e) => unavailable(e),
-            Ok(()) => match self.sampler.as_mut().map(|s| s.finish()) {
+            Ok(()) => match self.sampler.as_mut().map(|s| s.finish_spikes(&capture::spike_windows(&frames, c.budget_ms, c.spikes))) {
                 Some(Ok(v)) => v,
                 Some(Err(e)) => unavailable(e),
                 None => unavailable("the sampler went away".into()),

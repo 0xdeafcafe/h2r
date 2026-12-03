@@ -317,7 +317,7 @@ impl GpuParticles {
         encoder: &mut wgpu::CommandEncoder,
     ) -> Recorded {
         let mut recorded = Recorded::default();
-        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("particle update"), timestamp_writes: None });
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("particle update"), timestamp_writes: gfx::timing::pass_stamps("particle update").compute() });
         recorded.passes = 1;
         for system in systems {
             let dispatches = system.dispatch_in(compute, &mut pass);
@@ -346,7 +346,7 @@ impl GpuParticles {
     }
 
     fn dispatch(&mut self, compute: &ParticleCompute, encoder: &mut wgpu::CommandEncoder) {
-        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("particle update"), timestamp_writes: None });
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("particle update"), timestamp_writes: gfx::timing::pass_stamps("particle update").compute() });
         self.dispatch_in(compute, &mut pass);
     }
 
@@ -354,7 +354,7 @@ impl GpuParticles {
     /// so the scatter's indirect read follows the offsets kernel's write.
     /// A staged mirror ([`Self::stage_mirror`]) records the births kernel
     /// alone. Returns the dispatches recorded.
-    fn dispatch_in(&mut self, compute: &ParticleCompute, pass: &mut wgpu::ComputePass<'_>) -> u32 {
+    pub fn dispatch_in(&mut self, compute: &ParticleCompute, pass: &mut wgpu::ComputePass<'_>) -> u32 {
         let from = self.current;
         if let Some(spawned) = self.direct.take() {
             pass.set_pipeline(&compute.births);

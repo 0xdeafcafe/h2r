@@ -1227,7 +1227,7 @@ impl OverlayGpu {
                                 ops: wgpu::Operations { load: off.clear.map_or(wgpu::LoadOp::Load, wgpu::LoadOp::Clear), store: wgpu::StoreOp::Store },
                             })],
                             depth_stencil_attachment: None,
-                            timestamp_writes: None,
+                            timestamp_writes: gfx::timing::pass_stamps("native overlay offscreen").render(),
                             occlusion_query_set: None,
                             multiview_mask: None,
                         });
@@ -1253,7 +1253,7 @@ impl OverlayGpu {
                                 ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
                             })],
                             depth_stencil_attachment: None,
-                            timestamp_writes: None,
+                            timestamp_writes: gfx::timing::pass_stamps(label).render(),
                             occlusion_query_set: None,
                             multiview_mask: None,
                         }).forget_lifetime()
@@ -1302,7 +1302,7 @@ impl OverlayGpu {
                                 depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }),
                                 stencil_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0), store: wgpu::StoreOp::Discard }),
                             }),
-                            timestamp_writes: None,
+                            timestamp_writes: gfx::timing::pass_stamps("native overlay model view").render(),
                             occlusion_query_set: None,
                             multiview_mask: None,
                         });

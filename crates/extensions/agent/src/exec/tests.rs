@@ -1505,6 +1505,88 @@ fn a_capture_by_ticks_reports_percentiles_spikes_with_their_tick_and_a_csv() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A renderer's timestamp queries in a jar: the test hands frames over as
+/// they are "read back", and sees the arming.
+#[derive(Clone, Default)]
+struct Gpu {
+    calls: Arc<Mutex<Vec<&'static str>>>,
+    frames: Arc<Mutex<Vec<crate::gpu::GpuFrame>>>,
+    no_renderer: bool,
+}
+
+impl Gpu {
+    fn read_back(&self, frame: u64, span_us: u64) {
+        let stage = crate::gpu::GpuStage {
+            view: 0,
+            slot: "opaque",
+            stage: "world",
+            mirrored: false,
+            nanos: Ok(span_us * 800),
+            own_ns: Some(span_us * 800),
+            passes: vec![crate::gpu::GpuPass { label: "world", nanos: span_us * 800, own_ns: span_us * 800 }],
+        };
+        let f = crate::gpu::GpuFrame { frame, private: false, span_ns: Some(span_us * 1000), covered_ns: span_us * 800, stages: vec![stage] };
+        self.frames.lock().unwrap().push(f);
+    }
+}
+
+impl crate::gpu::GpuSource for Gpu {
+    fn adapter(&self) -> Result<agent_proto::GpuAdapter, String> {
+        if self.no_renderer {
+            return Err("no renderer has started".into());
+        }
+        Ok(agent_proto::GpuAdapter { name: "test gpu".into(), backend: "Metal".into(), pass_timestamps: true, ..Default::default() })
+    }
+    fn arm(&mut self) {
+        self.calls.lock().unwrap().push("arm");
+    }
+    fn drain(&mut self) -> crate::gpu::GpuDrain {
+        crate::gpu::GpuDrain { frames: std::mem::take(&mut *self.frames.lock().unwrap()), dropped: 0, skipped: 1 }
+    }
+    fn disarm(&mut self) {
+        self.calls.lock().unwrap().push("disarm");
+    }
+}
+
+#[test]
+fn profile_gpu_arms_for_its_ticks_and_answers_stage_times_and_a_csv() {
+    let dir = scratch("gpu");
+    let a = Agent::new();
+    a.set_dir(dir.clone());
+    let (c, rx) = client(&a);
+    let mut g = level();
+    ask(&a, c, 1, method::PROFILE_GPU, json!({"ticks": 2}));
+    a.on_tick(&mut g);
+    let refused = next(&rx);
+    assert_eq!(refused["error"]["code"], code::UNAVAILABLE, "no renderer: {refused}");
+    let gpu = Gpu::default();
+    a.set_gpu_source(Box::new(gpu.clone()));
+    ask(&a, c, 2, method::PROFILE_GPU, json!({"ticks": 2, "passes": true, "budget_ms": 10.0}));
+    a.on_tick(&mut g);
+    assert_eq!(*gpu.calls.lock().unwrap(), ["arm"]);
+    gpu.read_back(1, 8000);
+    a.on_tick(&mut g);
+    none(&rx);
+    gpu.read_back(2, 12000);
+    a.on_tick(&mut g);
+    let v = next(&rx);
+    let r = &v["result"];
+    assert_eq!(*gpu.calls.lock().unwrap(), ["arm", "disarm"]);
+    assert_eq!((r["frames"].clone(), r["ticks"].clone(), r["skipped"].clone()), (json!(2), json!(2), json!(3)), "{v}");
+    assert_eq!(r["adapter"]["name"], "test gpu");
+    assert_eq!(r["frame_gpu_us"]["max"], 12000.0);
+    assert_eq!(r["stages"][0]["stage"], "world");
+    assert_eq!(r["stages"][0]["passes"][0]["label"], "world");
+    assert_eq!(r["over_budget"], 1);
+    assert_eq!(r["spikes"][0]["frame"], 2);
+    let csv = std::fs::read_to_string(r["csv"].as_str().unwrap()).unwrap();
+    assert!(csv.lines().any(|l| l == "2,display,,frame,span,,,12000,,"), "{csv}");
+    ask(&a, c, 3, method::PROFILE_GPU, json!({"ticks": 0}));
+    a.on_tick(&mut g);
+    assert_eq!(next(&rx)["error"]["code"], code::INVALID_PARAMS);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_capture_by_time_settles_between_slices_and_samples_when_it_can() {
     let dir = scratch("capture-ms");

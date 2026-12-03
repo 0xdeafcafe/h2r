@@ -400,7 +400,7 @@ pub fn encode_pass(
                 },
             })],
             depth_stencil_attachment: depth_ops(depth_clear.take(), stencil_clear.take()),
-            timestamp_writes: None,
+            timestamp_writes: crate::timing::pass_stamps("gfx pass").render(),
             occlusion_query_set: None,
             multiview_mask: None,
         });

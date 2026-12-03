@@ -108,8 +108,29 @@ fn reg(e: &guest_layout::entry::Regs, r: Reg) -> u32 {
     }
 }
 
+/// The counter of the entry at `addr`: `sim_ai_<addr>` in the capture's callouts
+/// (docs/extensions/agent/agent-api-render.md, "The slowest callout"), its imports and write-backs included.
+fn entry_counter(addr: u32) -> &'static engine::store_stats::Seam {
+    engine::store_stats::callout_at("sim_ai_", addr)
+}
+
+/// Keeps the call of `counter` that began at `start` when it is the slowest since the last take,
+/// described by the entry's address, its registers and its first stack arguments.
+fn note_slowest(counter: &'static engine::store_stats::Seam, start: timeline::host_clock::Instant, addr: u32, e: &guest_layout::entry::Regs, args: &Args) {
+    let ns = u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX);
+    if counter.is_slowest(ns) {
+        const STACK: [&str; 4] = ["arg0", "arg1", "arg2", "arg3"];
+        let mut v = vec![("target", addr), ("eax", e.eax), ("ecx", e.ecx), ("edx", e.edx), ("ebx", e.ebx), ("esi", e.esi), ("edi", e.edi)];
+        v.extend(STACK.iter().zip(args.stack).map(|(n, w)| (*n, w)));
+        counter.set_slowest(engine::store_stats::Slowest { ns, args: v });
+    }
+}
+
 /// One call of an entry: the typed port over the guest's stores.
-pub async fn run_entry(cx: Cx, sig: Sig, thunk: Thunk, needs_tags: bool) -> EntryResult {
+pub async fn run_entry(cx: Cx, addr: u32, sig: Sig, thunk: Thunk, needs_tags: bool) -> EntryResult {
+    let counter = entry_counter(addr);
+    let _timed = counter.time();
+    let start = timeline::host_clock::Instant::now();
     let entry = cx.entry();
     let mut args = Args::none();
     for &r in sig.regs {
@@ -182,6 +203,7 @@ pub async fn run_entry(cx: Cx, sig: Sig, thunk: Thunk, needs_tags: bool) -> Entr
     crate::object_writes::put(objects);
     crate::player_reads::put(players);
     *sim_ai::guest::lock(&sim_ai::guest::AI) = ai;
+    note_slowest(counter, start, addr, &entry, &args);
     let pop = u16::from(sig.stack) * 4;
     Ok(match sig.ret {
         RetKind::None => Ret::new(0, pop),
@@ -193,7 +215,10 @@ pub async fn run_entry(cx: Cx, sig: Sig, thunk: Thunk, needs_tags: bool) -> Entr
 /// One call of an entry that reads the tags and its arguments only ([`sim_ai::entry::Entry::tags_only`]):
 /// no store is imported or written back, as `run_entry` does around every other entry. The AI's
 /// sound lookups are 200 calls a frame in a fight, and the stores cost 25 us a call.
-async fn run_tags_only(cx: Cx, sig: Sig, body: sim_ai::entry::TagsThunk) -> EntryResult {
+async fn run_tags_only(cx: Cx, addr: u32, sig: Sig, body: sim_ai::entry::TagsThunk) -> EntryResult {
+    let counter = entry_counter(addr);
+    let _timed = counter.time();
+    let start = timeline::host_clock::Instant::now();
     let entry = cx.entry();
     let mut args = Args::none();
     for &r in sig.regs {
@@ -204,6 +229,7 @@ async fn run_tags_only(cx: Cx, sig: Sig, body: sim_ai::entry::TagsThunk) -> Entr
     }
     let tags = cx.read(|m| sim_ai::guest::tags(m));
     let ret = body(&tags, &args);
+    note_slowest(counter, start, addr, &entry, &args);
     let pop = u16::from(sig.stack) * 4;
     Ok(match sig.ret {
         RetKind::None => Ret::new(0, pop),
@@ -222,20 +248,52 @@ pub(crate) fn install(b: &mut Builder) {
             if NOT_INSTALLED.contains(&e.addr) {
                 continue;
             }
-            let (sig, thunk) = (e.sig, e.call);
+            let (addr, sig, thunk) = (e.addr, e.sig, e.call);
             let needs_tags = !sim_ai::lifecycle::PORTS.iter().any(|(at, _)| *at == e.addr);
             let label: &'static str = Box::leak(format!("sim-ai: {:#x}", e.addr).into_boxed_str());
             let hook = match e.tags_only() {
                 Some(body) => {
-                    b.raw().implement_async(point_of(e.addr), label, move |cx| -> EntryFuture { Box::pin(run_tags_only(cx, sig, body)) })
+                    b.raw().implement_async(point_of(e.addr), label, move |cx| -> EntryFuture { Box::pin(run_tags_only(cx, addr, sig, body)) })
                 }
                 None => b
                     .raw()
-                    .implement_async(point_of(e.addr), label, move |cx| -> EntryFuture { Box::pin(run_entry(cx, sig, thunk, needs_tags)) }),
+                    .implement_async(point_of(e.addr), label, move |cx| -> EntryFuture { Box::pin(run_entry(cx, addr, sig, thunk, needs_tags)) }),
             };
             if e.is_replaces_guest() {
                 hook.replaces_guest();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_entrys_slowest_call_names_its_address_registers_and_arguments() {
+        let counter = entry_counter(0x7f_0930);
+        assert_eq!(counter.name, "sim_ai_7f0930");
+        let e = guest_layout::entry::Regs { eax: 1, ecx: 2, edx: 3, ebx: 4, esi: 5, edi: 6, ..Default::default() };
+        let mut args = Args::none();
+        args.stack[0] = 0x10;
+        args.stack[1] = 0x20;
+        note_slowest(counter, timeline::host_clock::Instant::now(), 0x7f_0930, &e, &args);
+        let taken = engine::store_stats::callout_take_slowest();
+        let (_, w) = taken.iter().find(|(n, _)| *n == "sim_ai_7f0930").expect("the entry's slowest call is kept");
+        let want = [
+            ("target", 0x7f_0930),
+            ("eax", 1),
+            ("ecx", 2),
+            ("edx", 3),
+            ("ebx", 4),
+            ("esi", 5),
+            ("edi", 6),
+            ("arg0", 0x10),
+            ("arg1", 0x20),
+            ("arg2", 0),
+            ("arg3", 0),
+        ];
+        assert_eq!(w.args, want);
     }
 }

@@ -390,7 +390,7 @@ struct FO { @location(0) c: vec4<f32>, @builtin(frag_depth) d: f32 };
                     depth_ops: Some(kept()),
                     stencil_ops: self.stencil.then(kept::<u32>),
                 }),
-                timestamp_writes: None,
+                timestamp_writes: gfx::timing::pass_stamps("markers").render(),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });

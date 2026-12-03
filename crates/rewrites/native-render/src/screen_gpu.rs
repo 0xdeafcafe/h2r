@@ -1228,6 +1228,7 @@ impl ScreenCommands {
                         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                             view, resolve_target: None, depth_slice: None, ops: load,
                         })],
+                        timestamp_writes: gfx::timing::pass_stamps("native screen X8 alpha").render(),
                         ..Default::default()
                     });
                     pass.set_pipeline(pipeline);
@@ -1243,7 +1244,7 @@ impl ScreenCommands {
                             ops: load,
                         })],
                         depth_stencil_attachment: None,
-                        timestamp_writes: None,
+                        timestamp_writes: gfx::timing::pass_stamps("native screen effect").render(),
                         occlusion_query_set: None,
                         multiview_mask: None,
                     });

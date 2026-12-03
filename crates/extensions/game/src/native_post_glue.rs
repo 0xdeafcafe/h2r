@@ -1082,7 +1082,7 @@ impl EntryCopy {
                 },
             })],
             depth_stencil_attachment: None,
-            timestamp_writes: None,
+            timestamp_writes: gfx::timing::pass_stamps("native glow X8 entry").render(),
             occlusion_query_set: None,
             multiview_mask: None,
         });

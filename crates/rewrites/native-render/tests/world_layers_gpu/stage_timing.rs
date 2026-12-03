@@ -1,46 +1,102 @@
-//! `gfx::timing` through the frame graph (docs/rewrites/native-render/post/graphics-options.md,
-//! "Slices" 2): per-stage GPU times, read a few frames late.
+//! `gfx::timing` through the frame graph (docs/extensions/agent/agent-api-render.md,
+//! "GPU time per stage"): per-stage and per-pass GPU times of an armed
+//! renderer, read a few frames late, with only pass-boundary timestamps.
 
 use frame_types::{Slot, SlotAt, TargetRef};
 use gfx::GfxContext;
 use gfx::external::{ExternalAttachments, ExternalEncoded};
-use gfx::timing::{RING, Support, Timing};
+use gfx::timing::{RING, Source, StageTimes, Support, Timing};
 use native_render::program::ViewInputs;
 use native_render::{FrameOp, Renderer, Stage, StageWork};
 
 use super::frame_graph::{clear, frame};
 
-/// A stage that encodes its own commands: it copies `bytes` of buffer
-/// eight times, so its GPU time is above the timestamp's resolution.
-struct Copies {
+const SPIN: &str = "
+@group(0) @binding(0) var<storage, read_write> out: array<u32>;
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+    var x = id.x;
+    for (var i = 0u; i < 2048u; i++) { x = x * 1664525u + 1013904223u; }
+    out[id.x] = x;
+}";
+
+/// A stage that encodes its own commands, as the post, water and HUD
+/// stages do: one compute pass that spins long enough to be above the
+/// timestamp's resolution. Its pass asks for stamps like every stage pass.
+struct Spin {
     name: &'static str,
-    bytes: u64,
 }
 
-impl Stage for Copies {
+impl Stage for Spin {
     fn name(&self) -> &'static str {
         self.name
     }
     fn record(&mut self, t: &ExternalAttachments, _: &ViewInputs) -> StageWork {
-        let make = |usage| {
-            t.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("timing probe"),
-                size: self.bytes,
-                usage,
-                mapped_at_creation: false,
-            })
-        };
-        let from = make(wgpu::BufferUsages::COPY_SRC);
-        let to = make(wgpu::BufferUsages::COPY_DST);
-        let bytes = self.bytes;
+        let groups = 1024u32;
+        let buffer = t.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("timing spin"),
+            size: u64::from(groups) * 64 * 4,
+            usage: wgpu::BufferUsages::STORAGE,
+            mapped_at_creation: false,
+        });
+        let module = t.device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("timing spin"),
+            source: wgpu::ShaderSource::Wgsl(SPIN.into()),
+        });
+        let pipeline = t.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("timing spin"),
+            layout: None,
+            module: &module,
+            entry_point: Some("main"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        let group = t.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() }],
+        });
+        StageWork::Encoded(ExternalEncoded {
+            ranges: 0,
+            draws: 1,
+            passes: 1,
+            commands: Box::new(move |encoder| {
+                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("spin"),
+                    timestamp_writes: gfx::timing::pass_stamps("spin").compute(),
+                });
+                pass.set_pipeline(&pipeline);
+                pass.set_bind_group(0, &group, &[]);
+                pass.dispatch_workgroups(groups, 1, 1);
+            }),
+        })
+    }
+}
+
+/// A stage whose commands begin a pass that takes no stamps: it says so.
+struct Unstamped;
+
+impl Stage for Unstamped {
+    fn name(&self) -> &'static str {
+        "unstamped"
+    }
+    fn record(&mut self, t: &ExternalAttachments, _: &ViewInputs) -> StageWork {
+        let colour = t.color.clone();
         StageWork::Encoded(ExternalEncoded {
             ranges: 0,
             draws: 0,
-            passes: 0,
+            passes: 1,
             commands: Box::new(move |encoder| {
-                for _ in 0..8 {
-                    encoder.copy_buffer_to_buffer(&from, 0, &to, 0, bytes);
-                }
+                let _ = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("unstamped"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &colour,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                    })],
+                    ..Default::default()
+                });
             }),
         })
     }
@@ -51,51 +107,94 @@ fn two_stages() -> native_render::Frame {
     frame(vec![
         FrameOp::Bind { colour: TargetRef::SceneColour, depth: TargetRef::SceneDepth },
         clear([0.0, 0.0, 0.0, 1.0]),
-        FrameOp::Stage { slot: at, stage: Box::new(Copies { name: "first", bytes: 32 << 20 }) },
-        FrameOp::Stage { slot: at, stage: Box::new(Copies { name: "second", bytes: 32 << 20 }) },
+        FrameOp::Stage { slot: at, stage: Box::new(Spin { name: "first" }) },
+        FrameOp::Stage { slot: at, stage: Box::new(Unstamped) },
+        FrameOp::Stage { slot: at, stage: Box::new(Spin { name: "second" }) },
     ])
 }
 
-/// Two stages of one frame give two nonzero times, in the order the walk
-/// ran them, read a few frames late. An adapter without encoder timestamps
-/// names the missing feature for each stage, or says it has no timestamps;
-/// it never reports a zero.
+/// Draws until a timed frame is read back; the device is drained between
+/// draws so the readback maps complete.
+fn timed(renderer: &mut Renderer, device: &wgpu::Device) -> StageTimes {
+    for _ in 0..(RING + 4) {
+        renderer.draw(&mut two_stages(), None);
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        if let Timing::Measured(t) = renderer.gpu_timing() {
+            return t;
+        }
+    }
+    panic!("a timed frame is read back within a few frames");
+}
+
+/// Unarmed, a renderer takes no timestamps. Armed, two stages that encode
+/// their own passes get nonzero times in the order the walk ran them, with
+/// pass-boundary timestamps alone (`TIMESTAMP_QUERY`, all Apple silicon
+/// has): each pass takes its stamps from the stage's scope. A pass with no
+/// stamps is named, never a zero; the frame's clear is timed in slot
+/// `frame`; the frame's span holds every stage.
 #[test]
-fn two_stages_give_two_ordered_nonzero_gpu_times() {
+fn encoded_stages_get_ordered_nonzero_times_from_their_passes() {
     let Ok(ctx) = GfxContext::headless() else { return };
     let device = ctx.device.clone();
     let support = Support::from_features(device.features());
     let mut renderer = Renderer::new(ctx, (64, 48));
-    if !support.in_encoders {
-        for _ in 0..(RING + 2) {
-            renderer.draw(&mut two_stages(), None);
-            let _ = device.poll(wgpu::PollType::wait_indefinitely());
-        }
+    if !gfx::timing::armed() {
+        renderer.draw(&mut two_stages(), None);
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        let t = renderer.gpu_timing();
+        assert!(matches!(t, Timing::Unarmed | Timing::NoTimestamps(_)), "unarmed takes none: {t:?}");
+    }
+    gfx::timing::arm();
+    if !support.in_passes_bounds {
+        renderer.draw(&mut two_stages(), None);
         match renderer.gpu_timing() {
             Timing::NoTimestamps(why) => assert!(why.contains("TIMESTAMP_QUERY"), "{why}"),
-            Timing::Pending => assert!(support.in_passes_bounds, "pending only where there are timestamps"),
-            Timing::Measured(t) => assert!(t.stages.iter().all(|s| s.nanos.is_err()), "never a zero"),
+            other => panic!("no timestamps: {other:?}"),
         }
         return;
     }
-    // Each draw collects what the draws before it timed; the device is
-    // drained between draws so the readback maps are complete.
-    let mut timed = None;
-    for _ in 0..8 {
-        renderer.draw(&mut two_stages(), None);
-        let _ = device.poll(wgpu::PollType::wait_indefinitely());
-        if let Timing::Measured(t) = renderer.gpu_timing() {
-            timed = Some(t);
-            break;
+    let t = timed(&mut renderer, &device);
+    assert_eq!(t.source, Source::Display);
+    let names: Vec<_> = t.stages.iter().map(|s| (s.key.slot, s.key.stage)).collect();
+    assert_eq!(
+        names,
+        [("frame", "clear"), ("frame", "clear"), ("outside", "first"), ("outside", "unstamped"), ("outside", "second")],
+        "the frame's opening clear, the guest's, then the stages in the order the walk ran them"
+    );
+    // A clear is a pass with no draws: Metal samples a render pass at its
+    // vertex and fragment stages' boundaries, and it runs neither, so it is
+    // timed where the adapter writes them and named where it does not.
+    for clear in &t.stages[..2] {
+        match &clear.nanos {
+            Ok(_) => assert_eq!(clear.passes.len(), 1),
+            Err(why) => assert!(why.contains("no timestamps"), "{why}"),
         }
     }
-    let t = timed.expect("a timed frame is read back within a few frames");
-    let names: Vec<_> = t.stages.iter().map(|s| s.key.stage).collect();
-    assert_eq!(names, ["first", "second"], "in the order the walk ran them");
-    for s in &t.stages {
+    let stage = |name| t.stages.iter().find(|s| s.key.stage == name).unwrap();
+    let (first, second) = (stage("first"), stage("second"));
+    for s in [first, second] {
         let ns = s.nanos.as_ref().unwrap_or_else(|e| panic!("{}: {e}", s.key.stage));
         assert!(*ns > 0, "{} has a nonzero time", s.key.stage);
+        assert_eq!(s.passes.len(), 1);
+        assert_eq!(s.passes[0].label, "spin");
     }
+    assert!(first.start_ns.unwrap() <= second.start_ns.unwrap(), "first starts before second");
+    let why = stage("unstamped").nanos.as_ref().unwrap_err();
+    assert!(why.contains("pass_stamps"), "{why}");
+    let span = t.span_ns.expect("a span");
+    assert!(span >= second.start_ns.unwrap() + second.nanos.clone().unwrap(), "the span holds every stage");
+    assert!(t.covered_nanos() <= span);
+    // Own times never overlap: each spin adds its own work, and together
+    // they fit in the span.
+    for s in [first, second] {
+        let own = s.own_ns.expect("a timed stage has an own time");
+        assert!(own > 0 && own <= *s.nanos.as_ref().unwrap(), "{}: own {own}", s.key.stage);
+    }
+    assert_eq!(stage("unstamped").own_ns, None);
+    assert!(t.own_nanos() <= span, "own {} span {span}", t.own_nanos());
     assert!(t.late <= RING as u64 + 1, "read a few frames late: {}", t.late);
-    assert_eq!(renderer.gpu_timing_skipped(), 0);
+    // The process's history has the frames too, for profile.gpu.
+    let drained = gfx::timing::drain();
+    assert!(drained.frames.iter().any(|f| f.stages.iter().any(|s| s.key.stage == "first")));
+    assert!(gfx::timing::adapter().is_some_and(|a| a.support.in_passes_bounds));
 }

@@ -114,6 +114,9 @@ impl Host for GuestHost {
     fn callout<'a>(&'a mut self, addr: u32, args: &'a mut Args, mut st: Stores<'a>) -> HostFuture<'a> {
         Box::pin(async move {
             assert_eq!(args.regs[6], 0, "sim-ai: callout {addr:#x} needs ebp, which a guest call does not set");
+            // Each guest function a port calls is a counter of its own (`sim_ai_callout_<addr>`), the
+            // stores put and taken around it included; the moves alone are the `sim-ai callout stores` seam.
+            let _timed = engine::store_stats::callout_at("sim_ai_callout_", addr).time();
             let what = format!("sim-ai callout {addr:#x}");
             let total: u32 = args.mem.iter().flatten().map(|m| block_bytes(m.words.len() as u16)).sum();
             let scratch = Scratch::new(&self.cx, total);
@@ -148,9 +151,16 @@ impl Host for GuestHost {
             if args.xmm0 != 0 {
                 g = g.xmm0(u128::from(args.xmm0));
             }
-            put_stores(&self.cx, &mut st, &what);
+            let stores = engine::seam_static!("sim-ai callout stores", "write", "");
+            {
+                let _moving = stores.time();
+                put_stores(&self.cx, &mut st, &what);
+            }
             let r = call(&self.cx, &what, scratch.below(g)).await;
-            take_stores(&self.cx, &mut st, &what);
+            {
+                let _moving = stores.time();
+                take_stores(&self.cx, &mut st, &what);
+            }
             self.cx.read(|mem| {
                 for (i, m) in args.mem.iter_mut().enumerate() {
                     let Some(m) = m else { continue };
