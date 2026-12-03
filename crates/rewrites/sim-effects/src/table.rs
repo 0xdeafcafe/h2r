@@ -183,6 +183,9 @@ struct ReadBufs {
     words: Vec<u8>,
     /// Per slot below the high water: its element was read this time.
     read: Vec<bool>,
+    /// The last [`EffectTable::resync_with`] ran to its end: `words` is the
+    /// guest's bitmap as it left the table agreeing with it.
+    synced: bool,
 }
 
 impl Default for EffectTable {
@@ -402,6 +405,7 @@ impl EffectTable {
     /// the time since the table last agreed with the guest; [`AnyWritten`]
     /// reads every element.
     pub fn resync_with<M: Mem + ?Sized>(&mut self, m: &M, unwritten: &dyn Unwritten) -> Result<bool, Fault> {
+        self.bufs.synced = false;
         let Some(addr) = pointer(m)? else {
             return Ok(false);
         };
@@ -437,7 +441,54 @@ impl EffectTable {
         self.released.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.graves.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.pool.clear_dirty();
+        self.bufs.synced = true;
         Ok(true)
+    }
+
+    /// Whether [`Self::resync_with`] would leave the table as it is, which
+    /// is known without the walk over its slots: the table has no write of
+    /// its own, it was last read to its end, the guest's header is the
+    /// array and the allocation state the table holds, the bitmap's bytes
+    /// are the ones that read left (the bitmap is read, a few words), and
+    /// `unwritten` vouches for every element below the high water. Then no
+    /// slot's bit or element differs from what the table holds, and the
+    /// resync would change nothing. `false` is no claim: read it.
+    pub fn is_current<M: Mem + ?Sized>(&self, m: &M, unwritten: &dyn Unwritten) -> Result<bool, Fault> {
+        if !self.bufs.synced
+            || self.pool.is_dirty()
+            || !self.graves.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
+            || !self.released.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
+        {
+            return Ok(false);
+        }
+        let Some(addr) = pointer(m)? else {
+            return Ok(false);
+        };
+        let head = guest_layout::Span::<M, { DatumArray::SIZE as usize }>::read(m, addr);
+        let high = head.get(DatumArray::HIGH_WATER)?.max(0) as u32;
+        let (data, bitmap) = (head.get(DatumArray::DATA)?, head.get(DatumArray::BITMAP)?);
+        if addr != self.header
+            || data != self.data
+            || head.get(Off::<u16>::new(0))? != self.name
+            || head.get(DatumArray::MAXIMUM_COUNT)?.max(0) as u32 != self.capacity()
+            || head.get(DatumArray::ELEMENT_SIZE)? as u32 != STRIDE
+            || high != self.pool.high_water()
+            || head.get(Off::<i32>::new(0x34))?.max(0) as u32 != self.pool.free_scan_start()
+            || head.get(Off::<u16>::new(0x40))? != self.pool.next_salt()
+            || self.bufs.words.len() != (high.div_ceil(32) * 4) as usize
+        {
+            return Ok(false);
+        }
+        if high == 0 {
+            return Ok(true);
+        }
+        // The bitmap of a pool this size fits the buffer; a larger one is read.
+        let mut words = [0u8; 256];
+        let Some(now) = words.get_mut(..self.bufs.words.len()) else {
+            return Ok(false);
+        };
+        m.read_bytes(bitmap, now)?;
+        Ok(now == &self.bufs.words[..] && unwritten.unwritten(data, high * STRIDE))
     }
 
     /// The slots of [`Self::resync_with`]: slot `n` is live when its salt
@@ -643,6 +694,13 @@ pub fn import(m: &(impl Mem + ?Sized), effects: &Mutex<EffectTable>) {
 /// replaced by a whole import (another array, none, or the first read).
 /// A debug build checks an in-place result against a whole import.
 pub fn import_with(m: &(impl Mem + ?Sized), held: &mut EffectTable, unwritten: &dyn Unwritten) -> bool {
+    if held.is_current(m, unwritten).unwrap_or(false) {
+        if cfg!(debug_assertions) {
+            let full = EffectTable::import(m).ok().flatten().expect("effects: the arena imports after a kept read");
+            assert!(held.encode() == full.encode(), "effects: a kept table differs from a whole import");
+        }
+        return false;
+    }
     if matches!(held.resync_with(m, unwritten), Ok(true)) {
         if cfg!(debug_assertions) {
             let full = EffectTable::import(m).ok().flatten().expect("effects: the arena imports after an in-place read");

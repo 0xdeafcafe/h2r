@@ -235,7 +235,7 @@ mod tests {
 
         const BASE: u32 = 0x0040_0000;
         const LEN: u32 = 0x0040_0000;
-        let laid = sim_ai::Ai::new();
+        let mut laid = sim_ai::Ai::new();
         let mut ram = FlatRam::new(BASE, LEN as usize);
         let mut heap = 0x0060_0000;
         laid.lay_out(&mut ram, &mut heap).expect("lay out");

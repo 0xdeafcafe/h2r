@@ -474,6 +474,110 @@ fn the_watched_import_reads_only_written_slots_and_is_a_whole_import() {
     assert!(skipped > 0, "the watch vouched for no element");
 }
 
+/// The callout seam's import (`import_with`, which skips the read when
+/// `is_current` proves it a no-op) against the per-call path (`resync_with`
+/// every time), through the same runs as the test above. Two tables take
+/// every Rust write, scatter and revert alike; after every import the two
+/// are byte-identical and equal to a whole import, and the imports the
+/// current table skipped are counted.
+#[test]
+fn a_current_table_is_not_read_and_stays_identical_to_the_per_call_import() {
+    let mut current = 0u64;
+    let mut skipped = 0u64;
+    for seed in 1..=24u64 {
+        let mut r = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        let mut ram = Watched { ram: guest(), written: Default::default(), element_reads: Default::default() };
+        let mut held = EffectTable::import(&ram).unwrap().unwrap();
+        let mut per_call = EffectTable::import(&ram).unwrap().unwrap();
+        let mut drain = 0u64;
+        held.set_read_at(Some(drain));
+        per_call.set_read_at(Some(drain));
+        let mut saved: Option<(Vec<u8>, FlatRam)> = None;
+        let mut imports = 0;
+        for step in 0..600 {
+            let slot = r.below(u64::from(held.high_water()) + 2).min(31) as u32;
+            let byte = |r: &mut Rng| DATA + slot * STRIDE + 2 + r.below(STRIDE as u64 - 2) as u32;
+            match r.below(13) {
+                0 | 1 => {
+                    if let Some(h) = held.handle_at(slot as u16) {
+                        let at = 2 + r.below(STRIDE as u64 - 2) as usize;
+                        let v = r.below(3) as u8;
+                        held.get_mut(h).unwrap().bytes[at] = v;
+                        per_call.get_mut(h).unwrap().bytes[at] = v;
+                    }
+                }
+                2 => {
+                    if let Some(h) = held.handle_at(slot as u16) {
+                        held.delete(h).unwrap();
+                        per_call.delete(h).unwrap();
+                    }
+                }
+                3 => {
+                    held.scatter(&mut ram).unwrap();
+                    held.clear_dirty();
+                    per_call.scatter(&mut ram).unwrap();
+                    per_call.clear_dirty();
+                }
+                4 | 5 => {
+                    let at = byte(&mut r);
+                    ram.write_bytes(at, &[r.below(3) as u8]).unwrap();
+                }
+                6 => guest_alloc(&mut ram),
+                7 => guest_free(&mut ram, slot),
+                // The bitmap and the header alone, the elements untouched: a
+                // slot freed with its salt left, or one taken over the salt
+                // it was left with.
+                8 => guest_free_with(&mut ram, slot, false),
+                9 => {
+                    if r.below(2) == 0 {
+                        guest_alloc_with(&mut ram, false);
+                    } else {
+                        // A salt alone, the bitmap untouched.
+                        let salt = [0u16, 0x8001, 0xe566][r.below(3) as usize];
+                        ram.write_bytes(DATA + slot * STRIDE, &salt.to_le_bytes()).unwrap();
+                    }
+                }
+                10 => saved = Some((held.encode(), ram.ram.clone())),
+                11 => {
+                    if let Some((enc, back)) = &saved {
+                        held = held.decode(EffectTable::VERSION, enc).unwrap();
+                        per_call = per_call.decode(EffectTable::VERSION, enc).unwrap();
+                        ram.ram = back.clone();
+                    }
+                }
+                _ => {
+                    let Ok(Some(full)) = EffectTable::import(&ram.ram) else {
+                        // The steps above can leave an array that is not well
+                        // formed (a bit alone below the scan start): no import
+                        // until later steps mend it.
+                        continue;
+                    };
+                    imports += 1;
+                    let vouched = held.read_at() == Some(drain);
+                    let written = std::mem::take(&mut *ram.written.borrow_mut());
+                    ram.element_reads.set(0);
+                    let unwritten: &dyn Unwritten = if vouched { &Pages(&written) } else { &AnyWritten };
+                    current += u64::from(held.is_current(&ram, unwritten).unwrap());
+                    if !matches!(per_call.resync_with(&ram, unwritten), Ok(true)) {
+                        per_call = EffectTable::import(&ram.ram).unwrap().unwrap();
+                    }
+                    import_with(&ram, &mut held, unwritten);
+                    skipped += u64::from(full.high_water() * STRIDE) - ram.element_reads.get().min(u64::from(full.high_water() * STRIDE));
+                    drain += 1;
+                    held.set_read_at(Some(drain));
+                    per_call.set_read_at(Some(drain));
+                    assert!(held.encode() == full.encode(), "seed {seed}, step {step}: the held table is not the arena's");
+                    assert!(held.encode() == per_call.encode(), "seed {seed}, step {step}: the batched table differs from the per-call one");
+                    assert!(!held.is_dirty(), "seed {seed}, step {step}: the import leaves the table clean");
+                }
+            }
+        }
+        assert!(imports > 10, "seed {seed}: {imports} imports");
+    }
+    assert!(current > 0, "no import was found current");
+    let _ = skipped;
+}
+
 /// A scatter of a table that agrees with the guest stores nothing, and one
 /// changed slot stores that slot's element alone.
 #[test]

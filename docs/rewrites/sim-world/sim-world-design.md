@@ -264,8 +264,18 @@ read over the runtime's write watch (`sim-bridge/src/effect_writes.rs`,
 `EffectReads`), as the objects are (docs/rewrites/sim-objects/sim-rewrite-objects.md,
 "Reading the guest again"). One subscription covers the elements' span
 (`[data, data + capacity * 0x190)`, `EffectTable::elements_span`) and is
-drained at each read. The array header and the bitmap are read every time.
-An element is kept without a read when all of these hold:
+drained at each read. The array header and the bitmap are read every time,
+and when the table is current none of the slots are walked: `EffectTable::is_current`
+holds when the table is clean, its last read ran to its end, the header
+names the array and the allocation state (high water, scan start, next
+salt) the table holds, the bitmap's bytes are the ones that read left, and
+the watch vouches for every element below the high water. Then the read
+would change nothing, and `sim_effects::table::import_with` makes none (a
+debug build checks the kept table against a whole import). The test
+`a_current_table_is_not_read_and_stays_identical_to_the_per_call_import`
+runs a skipping table beside a per-call one through seeded Rust writes,
+scatters, guest stores and reverts, and the two are equal after every
+import. Otherwise an element is kept without a read when all of these hold:
 
 - the table was read at or after this watch's previous drain, by any
   watch (`EffectTable::read_at`, a drain in the process-wide sequence; a
