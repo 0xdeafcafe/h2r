@@ -63,6 +63,8 @@ pub enum Purpose {
     Grip(u64),
     /// One call of the VR section (`play::vr`): status, poll, enable, disable, pose or capture.
     Vr(&'static str),
+    /// The Render Passes panel's calls (`play::render_passes`).
+    RenderPasses,
     /// A call the user asked for by hand.
     Other,
 }

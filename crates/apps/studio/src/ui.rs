@@ -36,6 +36,7 @@ mod play;
 mod playlists;
 pub mod cinematics;
 pub mod playtest;
+pub mod render_passes;
 pub mod problems;
 pub mod review;
 pub mod chat;
@@ -554,6 +555,10 @@ impl Studio {
                 {
                     let _t = span("ui.playtest");
                     ui.window(&self.keys.playtest).build(|| playtest::draw(ui, app, &mut actions));
+                }
+                {
+                    let _t = span("ui.render_passes");
+                    ui.window(&self.keys.render_passes).build(|| render_passes::draw(ui, app, &mut self.play.play));
                 }
                 {
                     let _t = span("ui.cinematics");

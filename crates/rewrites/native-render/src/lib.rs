@@ -172,6 +172,8 @@ pub mod particle_system;
 pub mod particles;
 // Live pass switches (`render.toggle`'s `pass.*`): pure, read by render-bridge too.
 pub mod passes;
+// The executed frame graph as a tree and its private overrides (`render.passes`).
+pub mod pass_tree;
 // Live structure switches (`render.toggle`'s `structure.*`), and the ray
 // `render.pick` casts at the drawn world.
 pub mod structure_toggles;

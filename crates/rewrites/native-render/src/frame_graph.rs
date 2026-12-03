@@ -361,6 +361,9 @@ struct Walk<'a, 'g> {
     bound: (TargetRef, TargetRef),
     report: FrameReport,
     watch: Watch,
+    /// The ops this walk reached and the overrides it draws under, while
+    /// `render.passes` is read or an override is set ([`crate::pass_tree`]).
+    tree: Option<(crate::pass_tree::Recorder, crate::pass_tree::Overrides)>,
     /// This draw's slot in the timestamp ring; `None` where timing is not
     /// armed, the adapter has no timestamps or the ring is full.
     timing: Option<gfx::timing::ActiveFrame>,
@@ -399,6 +402,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             bound: (TargetRef::SceneColour, TargetRef::SceneDepth),
             report: FrameReport { id, options, stages: 0, draws: 0, render_passes: 0, submits: 0, vibey: None },
             watch: Watch { observer, recording, run: None, passes: 0, stage: None },
+            tree: crate::pass_tree::tracking().then(|| (crate::pass_tree::Recorder::new(), crate::pass_tree::overrides())),
             timing: gpu.timer.begin(gpu.device, source),
             source,
         }
@@ -454,6 +458,9 @@ impl<'a, 'g> Walk<'a, 'g> {
     /// without waiting (gfx::timing).
     fn finish(mut self, scene: &FrameScene) -> (FrameReport, Option<gfx::timing::ActiveFrame>) {
         self.end_run();
+        if let Some((rec, _)) = self.tree.take() {
+            crate::pass_tree::publish(self.report.id.frame as u64, self.report.id.tick as u64, rec);
+        }
         if crate::target_tap::waiting() {
             self.tap(None);
         }
@@ -531,6 +538,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             return;
         }
         self.enter(colour, depth);
+        self.note_command("clear", Vec::new(), [colour, depth].into_iter().filter(|r| *r != TargetRef::None).map(|r| format!("{r:?}")).collect());
         if let Some(o) = self.watching() {
             o.clear();
         }
@@ -607,6 +615,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             height: from.size.1.min(to.size.1),
             depth_or_array_layers: 1,
         };
+        self.note_command("copy", vec![format!("{from_ref:?}")], vec![format!("{to_ref:?}")]);
         // A copy is no pass: only timestamps between commands bound it.
         let key = gfx::timing::StageKey::frame("copy");
         let scope = self.timing.as_ref().filter(|t| t.in_encoders()).map(|t| t.open(key));
@@ -666,6 +675,53 @@ impl<'a, 'g> Walk<'a, 'g> {
         crate::target_tap::answer(seq, result);
     }
 
+    /// Whether `stage` in `slot` draws: the live toggle and the overrides
+    /// decide, and a walk that records the tree notes the stage either way.
+    /// The ocean's mirrored draw of a stage is its own op, in the slot
+    /// `<slot>~mirror`.
+    fn admit(&mut self, slot: SlotAt, stage: &dyn Stage, mirrored: bool) -> bool {
+        let pass = stage.pass();
+        let Some((rec, overrides)) = &mut self.tree else { return crate::passes::stage_drawn(pass) };
+        let name = stage.name();
+        let slot_name: &'static str = if mirrored { mirror_slot(slot.slot.name()) } else { slot.slot.name() };
+        let id = rec.next_stage_id(slot.view, slot_name, name);
+        let bypassed = overrides.decide(&id, pass, crate::passes::stage_drawn(pass));
+        let (colour, depth) = self.bound;
+        rec.push(crate::pass_tree::Walked {
+            id,
+            kind: crate::pass_tree::Kind::Stage,
+            order: 0,
+            view: Some(slot.view),
+            eye: None,
+            slot: Some(slot_name),
+            name,
+            pass,
+            reads: stage.samples().into_iter().filter(|r| *r != TargetRef::None).map(|r| format!("{r:?}")).collect(),
+            writes: [colour, depth].into_iter().filter(|r| *r != TargetRef::None).map(|r| format!("{r:?}")).collect(),
+            bypassed: bypassed.clone(),
+        });
+        bypassed.is_none()
+    }
+
+    /// Notes a clear or copy in the tree: graph commands are mandatory.
+    fn note_command(&mut self, what: &'static str, reads: Vec<String>, writes: Vec<String>) {
+        let Some((rec, _)) = &mut self.tree else { return };
+        let id = rec.next_command_id(what);
+        rec.push(crate::pass_tree::Walked {
+            id,
+            kind: if what == "clear" { crate::pass_tree::Kind::Clear } else { crate::pass_tree::Kind::Copy },
+            order: 0,
+            view: None,
+            eye: None,
+            slot: None,
+            name: what,
+            pass: None,
+            reads,
+            writes,
+            bypassed: None,
+        });
+    }
+
     /// [`Self::stage`], or with `mirrored` (the words and the water's height)
     /// the stage's [`Stage::record_mirrored`] under the mirrored view
     /// ([`mirror::inputs`]).
@@ -679,11 +735,13 @@ impl<'a, 'g> Walk<'a, 'g> {
         if stage.lighting_only().is_some_and(|m| m != self.options.lighting) {
             return;
         }
-        // A pass switched off live (`render.toggle pass.*`).
-        if !crate::passes::stage_drawn(stage.pass()) {
+        if stage.cones().is_some_and(|c| (c == Cones::Shadowed) != self.options.cones_shadowed()) {
             return;
         }
-        if stage.cones().is_some_and(|c| (c == Cones::Shadowed) != self.options.cones_shadowed()) {
+        // A pass switched off live (`render.toggle pass.*`) or bypassed by
+        // an override (`render.pass.set`): the stage records nothing and the
+        // attachments keep what they hold.
+        if !self.admit(slot, stage, mirrored.is_some()) {
             return;
         }
         let (colour, depth) = self.bound;
@@ -878,6 +936,15 @@ impl<'a, 'g> Walk<'a, 'g> {
     }
 }
 
+/// The slot name a stage's mirrored draw is listed under.
+fn mirror_slot(slot: &'static str) -> &'static str {
+    match slot {
+        "opaque" => "opaque~mirror",
+        "transparents" => "transparents~mirror",
+        _ => "other~mirror",
+    }
+}
+
 /// The inputs a stage in `slot` gets on a target of `size`: its game
 /// view's camera and fog ramps (`program::GAME_VIEW_GIVEN`), or none
 /// outside a game view.
@@ -1043,6 +1110,7 @@ pub(crate) fn walk_eyes(
     });
     for (n, (eye, targets)) in pair.into_iter().zip(eyes.iter_mut()).enumerate() {
         crate::immersive::set_eye(immersive.map(|_| n));
+        crate::pass_tree::set_eye(Some(n));
         let table_of = |camera: RenderCamera| Cameras {
             eye_view: true,
             views: vec![(view, camera)],
@@ -1067,6 +1135,7 @@ pub(crate) fn walk_eyes(
     }
     crate::immersive::set_walk_camera(None);
     crate::immersive::set_eye(None);
+    crate::pass_tree::set_eye(None);
     crate::immersive::end_eye_draw();
     crate::immersive::end_layered();
     report.unwrap()

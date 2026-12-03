@@ -10,7 +10,7 @@ checks on the drawn frame fail the test on an overlap, a cut-off widget or
 an action out of reach.
 
 ```
-Panel (31) x Scenario (4)          Workspace (tool + scope)
+Panel (32) x Scenario (4)          Workspace (tool + scope)
   fixtures(panel)  ->  Kind (ready, empty, loading, error, stale)
         |                                   |
         v                                   v

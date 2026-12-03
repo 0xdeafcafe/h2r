@@ -147,6 +147,7 @@ pub(crate) const PANELS: &[Panel] = &[
     Panel::new("outliner", "Scene outliner", Editor(Surface::Scene)),
     Panel::new("scripts", "Level scripts", Editor(Surface::Scripts)),
     Panel::new("playtest", "Playtest", Location::Scope(Scope::Level)),
+    Panel::new("render-passes", "Render passes", Location::Scope(Scope::Level)),
     Panel::new("cinematics", "Cinematics", Location::Scope(Scope::Level)),
     Panel::new("tags", "Tags", Location::Scope(Scope::Disc)),
     Panel::new("tag-bytes", "Data and bytes", Location::Scope(Scope::Disc)),

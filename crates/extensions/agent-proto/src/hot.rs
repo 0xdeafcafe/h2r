@@ -76,6 +76,19 @@ pub mod method {
     /// Toggles: none → the list; `{"name", "on": false}` sets it;
     /// `{"name", "on": null}` resets it.
     pub const RENDER_TOGGLE: &str = "render.toggle";
+    /// The executed frame graph as a tree: views, slots and ops with
+    /// stable ids, order, eye, attachments read and written, requested and
+    /// effective state, bypass reason and whether the op is mandatory; the
+    /// pass groups, the passes the last frame did not schedule and the
+    /// overrides. The first call asks the renderer to record (`tree` is
+    /// `null`); call again.
+    pub const RENDER_PASSES: &str = "render.passes";
+    /// `{"id", "mode": "off" | "solo" | "on"}`: a private override on one op
+    /// or pass group (`pass.*`); `on` releases it. A mandatory op refuses by
+    /// name. Never edits a package or the sim.
+    pub const RENDER_PASS_SET: &str = "render.pass.set";
+    /// Releases every `render.pass.set` override.
+    pub const RENDER_PASS_RESET: &str = "render.pass.reset";
 
     /// Every hot method.
     pub const ALL: &[&str] = &[
@@ -99,6 +112,9 @@ pub mod method {
         RENDER_DUMP,
         RENDER_PARAM,
         RENDER_TOGGLE,
+        RENDER_PASSES,
+        RENDER_PASS_SET,
+        RENDER_PASS_RESET,
     ];
 }
 

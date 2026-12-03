@@ -41,6 +41,7 @@ mod feedback;
 mod forge;
 pub mod grip;
 pub mod vr;
+pub mod render_passes;
 pub mod stage;
 mod subject;
 pub use edits::Apply;
@@ -331,6 +332,8 @@ pub struct Play {
     pub grip: grip::State,
     /// The VR section's state (`play::vr`).
     pub vr: vr::State,
+    /// The Render Passes panel's tree and switches (`play::render_passes`).
+    pub render_passes: render_passes::State,
 }
 
 impl Default for Play {
@@ -395,6 +398,7 @@ impl Play {
             subject: Default::default(),
             grip: Default::default(),
             vr: Default::default(),
+            render_passes: Default::default(),
         }
     }
 
@@ -1451,6 +1455,7 @@ impl Play {
             (Purpose::Subject(ticket), result) => self.subject_answer(app, ticket, result),
             (Purpose::Grip(id), result) => self.grip_answer(app, id, result),
             (Purpose::Vr(what), result) => self.vr_answer(app, what, result),
+            (Purpose::RenderPasses, result) => self.render_passes_answer(app, &method, result),
             (Purpose::Forge, result) => self.forge_propose_answer(app, result),
             (Purpose::ForgeThings, result) => self.forge_things_answer(app, result),
             (Purpose::Other, _) if method == agent_proto::editor::method::MARKS => {}

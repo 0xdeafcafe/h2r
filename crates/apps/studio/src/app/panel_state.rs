@@ -285,6 +285,7 @@ pub enum Panel {
     Viewport,
     Inspector,
     Game,
+    RenderPasses,
     Pending,
     Log,
     Problems,
@@ -311,7 +312,7 @@ pub enum Panel {
 }
 
 impl Panel {
-    pub const ALL: [Panel; 31] = [
+    pub const ALL: [Panel; 32] = [
         Panel::Browser,
         Panel::Levels,
         Panel::Scene,
@@ -320,6 +321,7 @@ impl Panel {
         Panel::Viewport,
         Panel::Inspector,
         Panel::Game,
+        Panel::RenderPasses,
         Panel::Pending,
         Panel::Log,
         Panel::Problems,
@@ -357,6 +359,7 @@ impl Panel {
             Panel::Viewport => "viewport",
             Panel::Inspector => "inspector",
             Panel::Game => "game",
+            Panel::RenderPasses => "render-passes",
             Panel::Pending => "pending_edits",
             Panel::Log => "log",
             Panel::Problems => "problems",
@@ -399,6 +402,7 @@ impl Panel {
             | Panel::HudInspector
             | Panel::TextureInspector => "Inspector",
             Panel::Game => "Game",
+            Panel::RenderPasses => "Render passes",
             Panel::Pending => "Pending",
             Panel::Log => "Log",
             Panel::Problems => "Problems",
@@ -470,6 +474,7 @@ impl Panel {
         !matches!(
             self,
             Panel::Game
+                | Panel::RenderPasses
                 | Panel::Pending
                 | Panel::Log
                 | Panel::Problems
@@ -494,7 +499,7 @@ impl App {
                 } else {
                     vec![P::Browser, P::Scripts, P::Scene, P::Viewport, P::Inspector]
                 };
-                v.extend([P::Playtest, P::Cinematics, P::Pending, P::Game]);
+                v.extend([P::Playtest, P::Cinematics, P::Pending, P::Game, P::RenderPasses]);
                 v
             }
             Scope::Engine => {
@@ -613,6 +618,9 @@ impl App {
                 _ if self.session.is_open() => State::stale_with("No game paired", Fix::StartGame),
                 _ => State::stale("No game paired: open a map, then start or pair a game"),
             },
+            // The running game's frame graph: the Game panel's link; the
+            // panel's own lines cover a game with no tree yet.
+            P::RenderPasses => self.panel_state(P::Game),
             P::Pending => {
                 if !self.pairing.pending.is_empty() || !self.pairing.journal.is_empty() {
                     State::Ready

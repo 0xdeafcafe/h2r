@@ -60,6 +60,7 @@ workspace_library(
         "//crates/runtime/timeline:timeline",
         "//third-party/rust:bytemuck",
         "//third-party/rust:pollster",
+        "//third-party/rust:serde_json",
         "//third-party/rust:wgpu",
     ],
 )
@@ -100,6 +101,7 @@ workspace_test(
         "//crates/runtime/timeline:timeline",
         "//third-party/rust:bytemuck",
         "//third-party/rust:pollster",
+        "//third-party/rust:serde_json",
         "//third-party/rust:wgpu",
     ],
 )
@@ -140,6 +142,7 @@ workspace_test(
         "//crates/runtime/timeline:timeline",
         "//third-party/rust:bytemuck",
         "//third-party/rust:pollster",
+        "//third-party/rust:serde_json",
         "//third-party/rust:wgpu",
         ":native-render",
     ],

@@ -98,6 +98,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [web-input.md](runtime/web-runtime/web-input.md): input in the browser: pads, keyboard, mouse, focus and button icons from the page
 - [wasm32-port.md](runtime/web-runtime/wasm32-port.md): the game crates on `wasm32-unknown-unknown`: per crate, what stops the build and what fails at run time, and the wasm32 check that keeps the clean ones clean
 - [agent-api-render-checks.md](extensions/agent/agent-api-render-checks.md): the agent API, FrameScene checks and residual D3D work
+- [agent-api-render-passes.md](extensions/agent/agent-api-render-passes.md): the agent API, the executed frame graph as a tree (`render.passes`) and its private Off/Solo switches
 - [agent-api-host.md](extensions/agent/agent-api-host.md): the agent API, load timeline, `host.*`, lobby and `ui.*`
 - [agent-api-input.md](extensions/agent/agent-api-input.md): the agent API, audio, HaloScript, input and `state.*`
 - [agent-api-edit.md](extensions/agent/agent-api-edit.md): the agent API, `edit.*`, menu methods and the paired editor

@@ -317,6 +317,25 @@ picture's presses through the viewport's own code.
 In Player, and for a connected game, Studio sends no pose, so the
 picture is only shown and its toolbar is off.
 
+### Render passes
+
+The Render Passes panel (`ui::render_passes`, tab beside Game in a level's
+bottom dock) answers "which pass made this change?" for the paired game. It
+reads `render.passes` once a second while it is drawn and lists the pass
+groups, then each view with its slots and ops in the frame's order, then the
+graph's own commands ([render pass tree](../../extensions/agent/agent-api-render-passes.md)).
+Each pass and each op has Off and Solo (a button of the mode in force
+releases it); Reset all sends `render.pass.reset`. A mandatory op has no
+buttons and says "mandatory"; a skipped op is drawn in the warning colour
+with its reason in the tooltip; an op run for an eye says which. A refused
+switch shows the game's words under the buttons.
+
+The switches are the game's private view overrides (`play::render_passes`):
+they skip passes of the drawn frame and edit no package, tag or sim state.
+The panel's state is the Game panel's (stale without a paired game) and it
+declares the four UI quality-gate fixtures like every panel
+([ui-quality-gate.md](ui-quality-gate.md)).
+
 ## Interfaces
 
 The game ([agent-api.md](../../extensions/agent/agent-api.md)):
@@ -325,6 +344,7 @@ The game ([agent-api.md](../../extensions/agent/agent-api.md)):
 |---|---|---|---|
 | `render.picture.open` | read | `{width?, fps?, transport?}` | `{id, transport, path?, size, format, fps}`; then `picture` events |
 | `render.picture.close` | read | `{id}` | `{closed}` |
+| `render.passes`, `render.pass.set`, `render.pass.reset` | read, act, act | none, `{id, mode}`, none | the pass tree and its overrides ([agent-api-render-passes.md](../../extensions/agent/agent-api-render-passes.md)) |
 
 Studio ([agent-api.md](agent-api/agent-api.md)):
 

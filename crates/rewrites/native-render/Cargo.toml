@@ -36,6 +36,7 @@ pollster = { version = "1", optional = true }
 bytemuck = { version = "1", features = ["derive"] }
 # Reads the map's font tags into text::FontFace (text.rs).
 logging.workspace = true
+serde_json.workspace = true
 font = { path = "../../formats/font" }
 frame-scene = { path = "../frame-scene" }
 frame-types = { path = "../../platform/frame-types" }

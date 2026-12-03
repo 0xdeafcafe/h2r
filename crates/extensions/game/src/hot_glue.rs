@@ -76,6 +76,7 @@ fn install_overrides(agent: &agent::Agent, watch: bool) {
         );
     }
     agent::hot::add_render_methods(agent, hub);
+    add_pass_methods(agent);
     if !watch {
         hub.set_dir(Some(agent_proto::hot::default_override_dir()));
         return;
@@ -106,6 +107,26 @@ fn declare_pass_toggles(hub: &hot_render::Hub) {
     for pass in Pass::ALL {
         hub.declare_toggle_with(pass.toggle(), true, pass.about(), move |on| passes::set_drawn(pass, on));
     }
+}
+
+/// `render.passes`, `render.pass.set` and `render.pass.reset` over
+/// `native_render::pass_tree` (docs/extensions/agent/agent-api-render-passes.md).
+/// The switches are private to the renderer's walk: they skip stages the
+/// frame would have drawn and write nothing the sim reads.
+#[cfg(feature = "gpu")]
+fn add_pass_methods(agent: &agent::Agent) {
+    use agent::Access;
+    use agent_proto::RpcError;
+    use agent_proto::hot::method;
+    use native_render::pass_tree;
+    agent.add_method(method::RENDER_PASSES, Access::Read, |_| {
+        pass_tree::want();
+        Ok(pass_tree::passes_json(pass_tree::latest().as_ref(), &pass_tree::overrides()))
+    });
+    agent.add_method(method::RENDER_PASS_SET, Access::Act, |p| {
+        pass_tree::pass_set(&p).map_err(|m| RpcError::new(agent_proto::code::INVALID_PARAMS, m))
+    });
+    agent.add_method(method::RENDER_PASS_RESET, Access::Act, |_| Ok(pass_tree::pass_reset()));
 }
 
 /// The layers whose structure parts the native stages draw, each a listed

@@ -85,6 +85,7 @@ pub(super) struct Keys {
     pub scripts: WindowKey,
     pub outliner: WindowKey,
     pub playtest: WindowKey,
+    pub render_passes: WindowKey,
     pub cinematics: WindowKey,
     pub bytes: WindowKey,
     /// The game type script editor, beside the Variants tool's settings.
@@ -118,6 +119,7 @@ impl Keys {
             scripts: key("scripts", icon::FILE, "Scripts"),
             outliner: key("outliner", icon::TREE, "Scene"),
             playtest: key("playtest", icon::CROSSHAIR, "Playtest"),
+            render_passes: key("render-passes", icon::EYE, "Render passes"),
             cinematics: key("cinematics", icon::RUN, "Cinematics"),
             bytes: key("tag-bytes", icon::INFO, "Data and bytes"),
             rules: key("rules-script", icon::FILE, "Game type script"),
@@ -181,7 +183,7 @@ impl Keys {
             Scope::Level => (
                 vec![&self.textures.list, &p.browser, &self.scripts, &self.outliner],
                 vec![&self.forge_variant, &self.textures.center, &p.viewport],
-                vec![&self.playtest, &self.cinematics, &p.pending_edits, &p.game],
+                vec![&self.playtest, &self.cinematics, &p.pending_edits, &p.game, &self.render_passes],
                 vec![&self.textures.inspector, &p.inspector],
             ),
             Scope::Engine => (
@@ -232,6 +234,7 @@ impl Keys {
         match scope {
             Scope::Level => {
                 seed(&self.playtest, [&p.game, &self.cinematics, &p.pending_edits]);
+                seed(&self.render_passes, [&p.game, &self.playtest]);
             }
             Scope::Engine | Scope::Disc => seed(&p.game, [&p.pending_edits]),
             Scope::Project | Scope::Package => {}
@@ -399,6 +402,7 @@ mod tests {
             &keys.scripts,
             &keys.outliner,
             &keys.playtest,
+            &keys.render_passes,
             &keys.cinematics,
             &keys.bytes,
             &keys.rules,
