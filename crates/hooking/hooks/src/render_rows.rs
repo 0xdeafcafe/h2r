@@ -7,6 +7,12 @@ use runtime::Runtime;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum At {
+    /// The frame step's entry (`RENDER_FRAME`'s body, before the views),
+    /// where the frame-private stores enter. [`Records`] are empty.
+    FrameStart,
+    /// The frame step's exit, once the present is made and before the
+    /// frame returns: where the stores leave. [`Records`] are empty.
+    FrameEnd,
     Start,
     View,
     ViewEnd,

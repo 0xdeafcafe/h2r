@@ -19,7 +19,8 @@
 use std::sync::{Arc, Mutex, OnceLock};
 
 use guest_layout::{GuestMemory, points};
-use hooks::{Builder, Feature, Flow, Manifest};
+use hooks::render_rows::At;
+use hooks::{Builder, Feature, Manifest};
 
 pub const ID: &str = "render-rng";
 /// Theater's camera feature (`theater::camera::FEATURE`), which enters the
@@ -128,26 +129,22 @@ impl Feature for RenderRng {
         let counters = Arc::new(crate::render_counters::Counters::default());
         let reading = counters.clone();
         let addrs = sim_bridge::sim_frame::Addrs::HALO2;
-        b.raw()
-            .before(&points::RENDER_FRAME, "enter the render's random stream", move |call| {
-                let mut guest = call.ctx.memory();
-                reading.enter(&addrs, &*guest);
-                if private_frame(&*guest) {
-                    entering.lock().unwrap_or_else(|e| e.into_inner()).enter(&mut *guest);
-                }
-                Ok(Flow::Continue)
-            })
-            .after_feature(crate::bot_glue::ID)
-            .after_feature(THEATER_CAMERA);
-        b.raw()
-            .after(&points::RENDER_FRAME, "restore the simulation's random stream", move |call| {
-                let mut guest = call.ctx.memory();
-                seeds.lock().unwrap_or_else(|e| e.into_inner()).leave(&mut *guest);
-                counters.leave(&addrs, &mut *guest);
-                Ok(())
-            })
-            .after_feature(crate::bot_glue::ID)
-            .after_feature(THEATER_CAMERA);
+        // The frame step enters and leaves them (`At::FrameStart`,
+        // `At::FrameEnd`), Theater's camera before this one.
+        b.render_row(At::FrameStart, hooks::Kind::Before, "enter the render's random stream", move |rt, _| {
+            let mut guest = rt.memory();
+            reading.enter(&addrs, &*guest);
+            if private_frame(&*guest) {
+                entering.lock().unwrap_or_else(|e| e.into_inner()).enter(&mut *guest);
+            }
+        })
+        .after_feature(THEATER_CAMERA);
+        b.render_row(At::FrameEnd, hooks::Kind::After, "restore the simulation's random stream", move |rt, _| {
+            let mut guest = rt.memory();
+            seeds.lock().unwrap_or_else(|e| e.into_inner()).leave(&mut *guest);
+            counters.leave(&addrs, &mut *guest);
+        })
+        .after_feature(THEATER_CAMERA);
         Ok(())
     }
 }
@@ -192,6 +189,21 @@ mod tests {
         assert_eq!(seed(&mem), [7; 8]);
         seeds.leave(&mut mem);
         assert_eq!(seed(&mem), [2; 8]);
+    }
+
+    #[test]
+    fn a_second_guest_continues_the_private_stream() {
+        let mut first = guest([1; 8]);
+        let mut seeds = Seeds::default();
+        seeds.enter(&mut first);
+        first.put(SEED, &[7; 8]);
+        seeds.leave(&mut first);
+
+        let mut second = guest([5; 8]);
+        seeds.enter(&mut second);
+        assert_eq!(seed(&second), [7; 8]);
+        seeds.leave(&mut second);
+        assert_eq!(seed(&second), [5; 8], "the second guest's simulation seed is back");
     }
 
     #[test]

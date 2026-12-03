@@ -29,6 +29,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use guest_layout::{GuestMemory, points};
+use hooks::render_rows::At;
 use hooks::{Builder, Feature, Manifest};
 
 pub const ID: &str = "flare-store";
@@ -237,22 +238,17 @@ impl Feature for FlareStore {
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         let store = shared();
         let entering = store.clone();
-        b.raw()
-            .before(&points::RENDER_FRAME, "enter the render's flare state", move |call| {
-                entering.lock().unwrap_or_else(|e| e.into_inner()).enter(&mut *call.ctx.memory());
-                Ok(hooks::Flow::Continue)
-            })
-            .after_feature(crate::bot_glue::ID)
-            .after_feature(THEATER_CAMERA)
-            .after_feature(crate::render_rng::ID);
-        b.raw()
-            .after(&points::RENDER_FRAME, "restore the simulation's flare state", move |call| {
-                store.lock().unwrap_or_else(|e| e.into_inner()).leave(&mut *call.ctx.memory());
-                Ok(())
-            })
-            .after_feature(crate::bot_glue::ID)
-            .after_feature(THEATER_CAMERA)
-            .after_feature(crate::render_rng::ID);
+        // The frame step enters and leaves it (`At::FrameStart`, `At::FrameEnd`).
+        b.render_row(At::FrameStart, hooks::Kind::Before, "enter the render's flare state", move |rt, _| {
+            entering.lock().unwrap_or_else(|e| e.into_inner()).enter(&mut *rt.memory());
+        })
+        .after_feature(THEATER_CAMERA)
+        .after_feature(crate::render_rng::ID);
+        b.render_row(At::FrameEnd, hooks::Kind::After, "restore the simulation's flare state", move |rt, _| {
+            store.lock().unwrap_or_else(|e| e.into_inner()).leave(&mut *rt.memory());
+        })
+        .after_feature(THEATER_CAMERA)
+        .after_feature(crate::render_rng::ID);
         Ok(())
     }
 }
@@ -323,6 +319,23 @@ mod tests {
             store.leave(&mut m);
             assert_eq!(region(&m), before);
         }
+    }
+
+    /// A second guest enters the render's flare state the first left.
+    #[test]
+    fn a_second_guest_enters_the_flare_state_the_first_left() {
+        let mut first = guest();
+        let mut store = Store::default();
+        store.enter(&mut first);
+        draw(&mut first, 3, 255);
+        store.leave(&mut first);
+
+        let mut second = guest();
+        let before = region(&second);
+        store.enter(&mut second);
+        assert_eq!(second.u32(COUNT).unwrap(), 1, "the render's entry is back");
+        store.leave(&mut second);
+        assert_eq!(region(&second), before);
     }
 
     /// A new map starts from the state its load left, even when the

@@ -171,10 +171,12 @@ While the local player
 flies a Forge body, the host supplies the parked biped's unit HUD
 definition for record word zero. See [the monitor HUD](../../../extensions/forge/forge-firefight-ui-session.md#the-monitor-hud).
 
-Render rows (`hooks::render_rows::At`), run by `one_frame` as its other rows are:
+Render rows (`hooks::render_rows::At`), run by `one_frame` as its other rows are (`FrameStart` and `FrameEnd` by `render_frame`, which wraps it):
 
 | Row | When | `Records` | Who |
 |---|---|---|---|
+| `FrameStart` | the frame step's entry, before the views | empty | the render-private stores enter (`render_rng`, `render_scratch`, `flare_store`, Theater's camera) |
+| `FrameEnd` | the frame step's exit, after the present | empty | the same stores leave |
 | `Hud` | before the HUD | the view record, the user | `render_aspect` sets the HUD's fit; the Theater hides the HUD |
 | `HudSensor` | after the sensor's anchor | the anchor's two floats, the anchor id (2) | `render_aspect` holds the sensor at its anchor |
 | `HudSensorEnd` | after the sensor | as `HudSensor` | `render_aspect` restores the HUD's fit |

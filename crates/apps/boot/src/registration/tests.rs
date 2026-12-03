@@ -1332,6 +1332,25 @@ fn hooked_at(registry: hooks::Registry, point: &str) -> Vec<&'static str> {
     ids
 }
 
+/// The features whose render rows the frame step runs at its entry and
+/// its exit (`At::FrameStart`, `At::FrameEnd`): the render-private stores
+/// that enter and leave there. Both ends, or the feature is left out.
+fn framed_by(registry: hooks::Registry) -> Vec<&'static str> {
+    use hooks::render_rows::At;
+    let plan = registry.build(&hooks::Base).unwrap();
+    let on = |id: &str| plan.features.iter().any(|f| f.id == id && f.off.is_none());
+    let at = |at: At, id: &str| plan.render_rows.iter().any(|r| r.at == at && r.feature == id);
+    let mut ids: Vec<_> = plan
+        .render_rows
+        .iter()
+        .map(|r| r.feature)
+        .filter(|id| on(id) && at(At::FrameStart, id) && at(At::FrameEnd, id))
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
 /// A default play (autorecorded, signed in to Live, in a window) fits the
 /// guest camera to the window and renders on the private random stream:
 /// neither the film nor the Live HLE turns either off. Lockstep keeps the
@@ -1348,15 +1367,15 @@ fn a_default_play_fits_the_guest_camera_and_renders_on_its_own_stream() {
     let auto = recording(&dir, "auto.h2film", true);
     let registry = || registry_with_film(&play, profile, Some(Arc::clone(&auto)));
     assert_eq!(hooked_at(registry(), "VIEW_PROJECTION_TERMS"), ["render-aspect"]);
-    assert!(hooked_at(registry(), "RENDER_FRAME").contains(&crate::render_rng::ID));
+    assert!(framed_by(registry()).contains(&crate::render_rng::ID));
 
     let lockstep = Case { lockstep: true, ..play.clone() };
     assert!(hooked_at(registry_for_profile(&lockstep, profile), "VIEW_PROJECTION_TERMS").is_empty());
-    assert!(hooked_at(registry_for_profile(&lockstep, profile), "RENDER_FRAME").contains(&crate::render_rng::ID));
+    assert!(framed_by(registry_for_profile(&lockstep, profile)).contains(&crate::render_rng::ID));
     // The render's arena scratch is its own copy in every rendering
     // session too (docs/rewrites/sim-bridge/sim-render-split.md, slice 8).
     for case in [&play, &lockstep] {
-        assert!(hooked_at(registry_for_profile(case, profile), "RENDER_FRAME").contains(&crate::render_scratch::ID));
+        assert!(framed_by(registry_for_profile(case, profile)).contains(&crate::render_scratch::ID));
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -1371,7 +1390,7 @@ fn every_rendering_session_keeps_the_flare_state_out_of_the_arena() {
     let lockstep = Case { lockstep: true, ..play.clone() };
     let replay = Case { replaying: true, ..play.clone() };
     for case in [&play, &lockstep, &replay] {
-        assert!(hooked_at(registry_for_profile(case, profile), "RENDER_FRAME").contains(&crate::flare_store::ID));
+        assert!(framed_by(registry_for_profile(case, profile)).contains(&crate::flare_store::ID));
     }
 }
 
@@ -1395,7 +1414,7 @@ fn a_replay_renders_on_the_stream_its_recording_did() {
     let play = Case { coop_live: true, ..Case::full("") };
     let replay = Case { replaying: true, ..play.clone() };
     for case in [&play, &replay] {
-        assert!(hooked_at(registry_for_profile(case, profile), "RENDER_FRAME").contains(&crate::render_rng::ID));
+        assert!(framed_by(registry_for_profile(case, profile)).contains(&crate::render_rng::ID));
     }
 }
 

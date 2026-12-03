@@ -189,3 +189,51 @@ fn a_deleted_objects_field_is_dropped_and_a_games_end_drops_all() {
     store.clear();
     assert!(store.is_empty());
 }
+
+/// A second guest (a scene executor's view of the same arena) enters the
+/// copies the first left: the store is host state, keyed by address and the
+/// tick's bytes, not by the guest it last ran on.
+#[test]
+fn a_second_guest_enters_the_copies_the_first_left() {
+    let mut first = guest();
+    let mut store = Store::default();
+    store.enter(&mut first);
+    render(&mut first, 7);
+    store.leave(&mut first);
+
+    let mut second = guest();
+    let before = snapshot(&second);
+    store.enter(&mut second);
+    assert_eq!(second.u32(BODY + OBJECT_RENDER_STATE).unwrap(), 0xe000_0001);
+    assert_eq!(second.u8(LIGHT_DATA + 0xf8).unwrap(), 7);
+    store.leave(&mut second);
+    assert_eq!(snapshot(&second), before, "the second guest's tick bytes are back");
+
+    // A guest whose tick wrote a field starts that field from its own bytes.
+    let mut third = guest();
+    third.put_u32(BODY + OBJECT_RENDER_STATE, 0x1234);
+    store.enter(&mut third);
+    assert_eq!(third.u32(BODY + OBJECT_RENDER_STATE).unwrap(), 0x1234);
+    store.leave(&mut third);
+}
+
+/// The stores hang no hook on the frame's entry: the frame step runs their
+/// rows at both ends (`At::FrameStart`, `At::FrameEnd`), so the entry's chain
+/// has nothing of theirs for the render thread to refuse.
+#[test]
+fn the_frame_private_stores_ride_the_frame_steps_rows_not_its_chain() {
+    use hooks::render_rows::At;
+    let mut registry = hooks::Registry::new(hooks::Switches::defaults());
+    crate::render_rng::install(&mut registry).unwrap();
+    install(&mut registry).unwrap();
+    crate::flare_store::install(&mut registry).unwrap();
+    let plan = registry.build(&hooks::Base).unwrap();
+    for id in [crate::render_rng::ID, ID, crate::flare_store::ID] {
+        for end in [At::FrameStart, At::FrameEnd] {
+            assert!(plan.render_rows.iter().any(|r| r.feature == id && r.at == end), "{id} at {end:?}");
+        }
+    }
+    let chain = plan.chains.values().find(|c| c.point.name == "RENDER_FRAME");
+    assert!(chain.is_none_or(|c| c.hooks().next().is_none()), "no store hooks RENDER_FRAME");
+    assert!(chain.is_none_or(|c| c.render_thread().is_ok()));
+}

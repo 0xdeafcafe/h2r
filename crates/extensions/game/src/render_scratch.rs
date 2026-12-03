@@ -27,7 +27,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use guest_layout::datum::layout;
-use guest_layout::{GuestMemory, points};
+use guest_layout::GuestMemory;
+use hooks::render_rows::At;
 use hooks::{Builder, Feature, Flow, Manifest};
 
 pub const ID: &str = "render-scratch";
@@ -200,22 +201,20 @@ impl Feature for RenderScratch {
         // ever reach drawing, and a field the tick changed starts over.
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         let store = Arc::clone(&self.0);
-        b.raw()
-            .before(&points::RENDER_FRAME, "enter the render's scratch", move |call| {
-                let mut guest = call.ctx.memory();
-                if crate::render_rng::private_frame(&*guest) {
-                    store.lock().unwrap_or_else(|e| e.into_inner()).enter(&mut *guest);
-                }
-                Ok(Flow::Continue)
-            })
-            .first();
+        // The frame step enters and leaves it (`At::FrameStart`,
+        // `At::FrameEnd`): the first row in, the last out.
+        b.render_row(At::FrameStart, hooks::Kind::Before, "enter the render's scratch", move |rt, _| {
+            let mut guest = rt.memory();
+            if crate::render_rng::private_frame(&*guest) {
+                store.lock().unwrap_or_else(|e| e.into_inner()).enter(&mut *guest);
+            }
+        })
+        .first();
         let store = Arc::clone(&self.0);
-        b.raw()
-            .after(&points::RENDER_FRAME, "put the tick's scratch back", move |call| {
-                store.lock().unwrap_or_else(|e| e.into_inner()).leave(&mut *call.ctx.memory());
-                Ok(())
-            })
-            .last();
+        b.render_row(At::FrameEnd, hooks::Kind::After, "put the tick's scratch back", move |rt, _| {
+            store.lock().unwrap_or_else(|e| e.into_inner()).leave(&mut *rt.memory());
+        })
+        .last();
         let store = Arc::clone(&self.0);
         b.game()
             .on_end("render scratch: drop the copies", move |_| {

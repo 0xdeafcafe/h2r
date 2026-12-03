@@ -35,6 +35,7 @@ use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points;
 use runtime::{CpuAbi, ExecCtx, GuestFault, TransferAbi};
 
+use hooks::render_rows::{At, Records};
 use hooks::{BuildError, Builder, Feature, Manifest, SnapshotPolicy};
 
 pub mod blit;
@@ -263,12 +264,23 @@ fn loop_present(me: &RenderFrame, cpu: &mut CpuAbi, ctx: &mut ExecCtx) -> Result
     ctx.memory().ret(cpu, 8)
 }
 
+/// The rows at the frame step's entry or exit (`At::FrameStart`,
+/// `At::FrameEnd`): the render-private stores' `enter` and `leave`.
+fn frame_rows(rt: &runtime::Runtime, at: At) {
+    hooks::render_rows::run(rt, at, &mut Records { base: 0, count: 0 });
+}
+
 fn run(me: &RenderFrame, frame: Frame, step: Step, cpu: &mut CpuAbi, ctx: &mut ExecCtx) -> Result<TransferAbi, GuestFault> {
     use engine::frame_ledger::{self as ledger, Step as Ft};
     if step == Step::Start {
         ledger::begin_frame(ctx.thread_id);
     }
     let rt = Arc::clone(ctx.runtime());
+    if step == Step::Start {
+        // The frame-private stores enter here, taking the memory
+        // themselves (docs/rewrites/sim-bridge/sim-render-split.md, "The render-private store").
+        frame_rows(&rt, At::FrameStart);
+    }
     let mut mem = rt.memory();
     let mut step = step;
     loop {
@@ -289,6 +301,8 @@ fn run(me: &RenderFrame, frame: Frame, step: Step, cpu: &mut CpuAbi, ctx: &mut E
                 step = Step::Presented;
             }
             Action::Return => {
+                drop(mem);
+                frame_rows(&rt, At::FrameEnd);
                 cpu.esp = frame.esp.wrapping_add(4);
                 return Ok(TransferAbi::ret(frame.ret));
             }

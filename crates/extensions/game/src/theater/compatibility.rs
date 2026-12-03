@@ -678,7 +678,10 @@ mod tests {
         let (player, playback) = plan(true);
         assert_eq!(recording.allocs, player.allocs.iter().copied()
             .filter(|alloc| !alloc.presentation_only).collect::<Vec<_>>());
-        assert!(player.chains[&points::RENDER_FRAME.base].shadow.is_some());
+        // The camera's stream rows ride the frame step (`At::FrameStart`/`FrameEnd`), so
+        // the entry's chain gains no hook and no shadow from it.
+        assert!(player.chains[&points::RENDER_FRAME.base].shadow.is_none());
+        assert!(player.render_rows.iter().any(|row| row.at == hooks::render_rows::At::FrameEnd));
         assert_eq!(hook_digest(&recording, &recorded), hook_digest(&player, &playback));
     }
 

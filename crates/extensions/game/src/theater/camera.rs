@@ -2,9 +2,9 @@
 use std::sync::{Arc, Mutex};
 
 use agent_proto::theater::{self as api, CameraMode};
-use guest_layout::{GuestMemory, points};
+use guest_layout::GuestMemory;
 use engine::render_loop::views::VIEW_STRIDE;
-use hooks::{Builder, Flow};
+use hooks::Builder;
 
 use super::{Mode, Presentation, Session, forge_film, rig::ReplayCamera};
 use crate::spectator_view::{Pose, draw_world_view, put_fov, retail_view, vertical_fov};
@@ -448,41 +448,28 @@ impl hooks::Feature for RenderHooks {
         let seeds = crate::render_rng::shared();
         let frame_seeds = seeds.clone();
         let camera = self.0.clone();
-        b.raw()
-            .before(
-                &points::RENDER_FRAME,
-                "enter Theater render RNG",
-                move |call| {
-                    let mut guest = call.ctx.memory();
-                    if camera.alters_render()
-                        && sim_bridge::sim_frame::frame_kind(
-                            &sim_bridge::sim_frame::Addrs::HALO2,
-                            &*guest,
-                        ) == sim_bridge::sim_frame::FrameKind::World
-                    {
-                        frame_seeds
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner())
-                            .enter(&mut *guest);
-                    }
-                    Ok(Flow::Continue)
-                },
-            )
-            .after_feature(crate::bot_glue::ID);
-        b.raw()
-            .after(
-                &points::RENDER_FRAME,
-                "restore Theater sim RNG",
-                move |call| {
-                    let mut guest = call.ctx.memory();
-                    seeds
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .leave(&mut *guest);
-                    Ok(())
-                },
-            )
-            .after_feature(crate::bot_glue::ID);
+        b.render_row(
+            hooks::render_rows::At::FrameStart,
+            hooks::Kind::Before,
+            "enter Theater render RNG",
+            move |rt, _| {
+                let mut guest = rt.memory();
+                if camera.alters_render()
+                    && sim_bridge::sim_frame::frame_kind(&sim_bridge::sim_frame::Addrs::HALO2, &*guest)
+                        == sim_bridge::sim_frame::FrameKind::World
+                {
+                    frame_seeds.lock().unwrap_or_else(|e| e.into_inner()).enter(&mut *guest);
+                }
+            },
+        );
+        b.render_row(
+            hooks::render_rows::At::FrameEnd,
+            hooks::Kind::After,
+            "restore Theater sim RNG",
+            move |rt, _| {
+                seeds.lock().unwrap_or_else(|e| e.into_inner()).leave(&mut *rt.memory());
+            },
+        );
         Ok(())
     }
 }
