@@ -406,6 +406,8 @@ boundary while the game ticks. The wire types are `agent_proto::sim`.
 | `sim.state.set` | act | `{player, pos?, exact?, yaw?, pitch?, facing? (or forward?), team?, health?, shield?, grenades?, ammo?}`: host writes; `pos` and the facing go through the game's own teleport, answered after the next tick |
 | `sim.give` | act | `{player, weapon, ammo?, keep?}`: the game makes a weapon from a `weap` tag (datum or name) and gives it to the player's unit; answered after the next tick |
 | `sim.spawn` | act | `{tag, pos, yaw?}`: the game makes an object from its tag at `pos`; answered after the next tick |
+| `sim.ai.squads` | read | the loaded scenario's AI squads: `index`, `name`, `team`, `character` (palette row, its `character_tag` and `character_name`), `starts`, live `actors` ([AI squads](#ai-squads-simaisquads-and-simaiplace)) |
+| `sim.ai.place` | act | `{squad, count, pos, spread?, team?}`: the game places `count` actors of a squad (index or name) over a disc around `pos`; answered after the next tick |
 | `sim.view` | read | `{roots?}`: the game as one JSON document |
 | `sim.expect` | read | `{checks}`: expectations judged against `sim.view`, at one tick |
 | `sim.session` | read | the session kind and whether writes are allowed |
@@ -742,6 +744,42 @@ calls are queued.
 
 All three are host writes: refused in a co-op session or on a multiplayer
 client, and only at a tick boundary, as `sim.state.set`.
+
+### AI squads: `sim.ai.squads` and `sim.ai.place`
+
+`sim.ai.squads` lists the loaded scenario's squads (scenario `+0x160`, `0x74`
+each): `index`, `name`, `team` (`+0x24`), `character` (the palette row at
+`+0x36`, -1 for none, with its `char` tag's `character_tag` datum and
+`character_name` where the host names tags), `starts` (the starting
+locations, `+0x48`) and `actors` (its live AI units,
+`sim_state::visit_ai_units`). Code: `crates/extensions/agent/src/sim/ai.rs`.
+
+`sim.ai.place {squad, count, pos, spread?, team?}` places actors of one
+squad (its `index` or `name`) through the game's own squad placement, at
+the next tick, for stress tests and for fights to look down on with
+`profile.view`. `count` (1 to 64) points spread evenly over a disc of
+radius `spread` (default 8 world units) around `pos`, at `pos`'s height.
+For each point the squad's starting location `i % starts` is moved there,
+in the world frame (reference frame -1), and `AI_SQUAD_PLACE`
+(`0x201520`) places one actor at that location, forced past its
+availability check, spawn flag 1, as the counted `ai_place` passes. The
+starting locations are put back afterwards, so the level's own
+`ai_place` of the squad places as authored. The actor has the squad's
+character, zone and vehicle; a squad whose starting locations seat a
+vehicle brings it. `team` then goes through `AI_SET_TEAM` (`0x275b60`)
+for the whole squad. The answer: `squad`, `name`, `asked`, `placed`
+(the squad's actors gained), `actors` (its live actors now), `team`.
+
+A squad the scenario lacks is `GONE`; a count outside 1 to 64, a
+non-finite `pos` or a negative `spread` is `INVALID_PARAMS`, as is a
+squad with no starting location. A placement that adds no actor (the AI
+off, the actor or object pool full, the character not loaded) is
+`UNAVAILABLE`. It is a host write, as `sim.spawn`.
+
+```sh
+h2 agent sim.ai.squads
+h2 agent sim.ai.place '{"squad":"flood_ambush","count":16,"pos":[-120,0,-188],"spread":20}'
+```
 
 ```sh
 h2 agent sim set player.0 'pos=[36.7,-80.8,1.7]' yaw=90 pitch=-10

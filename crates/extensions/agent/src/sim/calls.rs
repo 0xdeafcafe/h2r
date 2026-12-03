@@ -97,7 +97,7 @@ use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 
 use super::edits::{PreparedMapReload, ReservedMapReload, active_options, refused, replay_options};
 use agent_proto::{ObjectId, RpcError, code};
-use guest_layout::GuestMemory;
+use guest_layout::{GuestMemory, MemFault};
 use guest_layout::entry::{Cx, EntryError, EntryFuture, GuestCall, Ret};
 use guest_layout::handle::DatumHandle;
 use guest_layout::view::{objects, players};
@@ -163,6 +163,8 @@ pub const GUEST_CALLS: &[u32] = &[
     guest_layout::points::STRUCTURE_BSP_ACTIVATE.base,
     guest_layout::points::BARREL_PROJECTILE.base,
     guest_layout::points::GAME_TICK.base,
+    guest_layout::points::AI_SQUAD_PLACE.base,
+    guest_layout::points::AI_SET_TEAM.base,
     // GameStep::Call targets supplied by the game transition producers.
     guest_layout::points::OPTIONS_NEW.base,
     guest_layout::points::OPTIONS_QUEUE.base,
@@ -379,6 +381,9 @@ pub enum Call {
     /// Make a weapon from `weapon` (a `weap` tag datum) and add it to
     /// `unit` with `unit_add_weapon`'s `mode`.
     Give { unit: u32, weapon: u32, mode: u32 },
+    /// Place one actor of scenario squad `squad` at each point, then set
+    /// the squad's team (`sim.ai.place`, `super::ai`).
+    AiPlace { squad: u16, points: Vec<[f32; 3]>, team: Option<u16> },
     /// Ask the retail animation selector for this biped and path of string IDs.
     Animation {
         unit: u32,
@@ -1701,6 +1706,68 @@ async fn run_call(
             }
             out.insert("unit".into(), json!(hex(unit)));
             Ok(Ok(Value::Object(out)))
+        }
+        Call::AiPlace { squad, ref points, team } => {
+            use super::ai::{block, scenario};
+            let before = cx.read(|m| super::ai::actors_by_squad(m).get(&squad).copied().unwrap_or(0));
+            // The squad's starting locations as they are, to put back.
+            let starts = cx.read(|m| -> Result<Vec<(u32, [f32; 3], u16)>, MemFault> {
+                let scnr = m.u32(guest_layout::points::SCENARIO.base)?;
+                let at = *block(m, scnr, scenario::SQUADS)?
+                    .get(usize::from(squad))
+                    .ok_or(MemFault { addr: scnr + scenario::SQUADS.0, len: 4, write: false })?;
+                block(m, at, scenario::SQUAD_STARTS)?
+                    .into_iter()
+                    .map(|s| Ok((s, m.vec3(s + scenario::START_POSITION)?, m.u16(s + scenario::START_REFERENCE_FRAME)?)))
+                    .collect()
+            })?;
+            if starts.is_empty() {
+                return Ok(Err(unavailable("the squad has no starting location")));
+            }
+            for (i, p) in points.iter().enumerate() {
+                let (start, ..) = starts[i % starts.len()];
+                cx.write(|m| {
+                    put_vec(m, start + scenario::START_POSITION, *p)?;
+                    m.set_u16(start + scenario::START_REFERENCE_FRAME, u16::MAX)
+                })?;
+                // One actor at that location, forced past its availability
+                // check, spawn flag 1 (the counted ai_place's).
+                cx.call(
+                    GuestCall::new(guest_layout::points::AI_SQUAD_PLACE.base)
+                        .eax(1)
+                        .args([u32::from(squad), (i % starts.len()) as u32, 1, 1]),
+                )
+                .await?;
+            }
+            cx.write(|m| {
+                for &(start, pos, frame) in &starts {
+                    put_vec(m, start + scenario::START_POSITION, pos)?;
+                    m.set_u16(start + scenario::START_REFERENCE_FRAME, frame)?;
+                }
+                Ok::<_, MemFault>(())
+            })?;
+            if let Some(team) = team {
+                cx.call(
+                    GuestCall::new(guest_layout::points::AI_SET_TEAM.base)
+                        .eax(u32::from(squad))
+                        .ebx(u32::from(team)),
+                )
+                .await?;
+            }
+            let after = cx.read(|m| super::ai::actors_by_squad(m).get(&squad).copied().unwrap_or(0));
+            if after <= before {
+                return Ok(Err(unavailable(
+                    "the game's squad placement (AI_SQUAD_PLACE 0x201520) placed no actor: the AI off, \
+                     the actor or object pool full, or the character unloaded",
+                )));
+            }
+            Ok(Ok(json!({
+                "squad": squad,
+                "asked": points.len(),
+                "placed": after - before,
+                "actors": after,
+                "team": team,
+            })))
         }
         Call::Sound { unit, sound } => {
             if cx.read(|m| body_of(m, unit)).is_none() {

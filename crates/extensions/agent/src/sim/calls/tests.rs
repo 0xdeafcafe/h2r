@@ -2030,3 +2030,138 @@ fn a_forge_handoff_must_change_the_players_unit() {
     assert_eq!(player_unit(&g, player).unwrap().unwrap().0, made);
     assert_eq!(calls.iter().map(|c| c.target).collect::<Vec<_>>(), [addr::PLAYER_SET_UNIT]);
 }
+
+mod ai_place {
+    use super::*;
+    use guest_layout::view::fake;
+    use guest_layout::{Datum, Object, Unit, actor::Actor, view::objects::Header};
+
+    const SCNR: u32 = 0x9000_0000;
+    const SQUADS: u32 = 0x9001_0000;
+    const STARTS: u32 = 0x9002_0000;
+    const ACTOR_POOL: u32 = 0x9003_0000;
+    const OBJECT_POOL: u32 = 0x9004_0000;
+    const BODY: u32 = 0x9005_0000;
+
+    /// A scenario of two squads, squad 1 (`flood`) with two starting
+    /// locations at (1,1,1) and (2,2,2) in reference frame 3, and an actor
+    /// pool holding `idle` AI units in no squad yet.
+    fn scenario(idle: usize) -> (World, Vec<Actor>) {
+        let mut g = FakeGuest::new();
+        g.map(SCNR, 0x200);
+        g.put_u32(guest_layout::points::SCENARIO.base, SCNR);
+        g.put_u32(SCNR + 0x160, 2).put_u32(SCNR + 0x164, SQUADS);
+        g.map(SQUADS, 2 * 0x74);
+        g.put(SQUADS + 0x74, b"flood\0");
+        g.put_u32(SQUADS + 0x74 + 0x48, 2).put_u32(SQUADS + 0x74 + 0x4c, STARTS);
+        g.map(STARTS, 2 * 0x64);
+        for i in 0..2u32 {
+            let v = (i + 1) as f32;
+            for k in 0..3 {
+                g.put_f32(STARTS + 0x64 * i + 4 + 4 * k, v);
+            }
+            g.put_u16(STARTS + 0x64 * i + 0x10, 3);
+        }
+        let actors = fake::datums::<Actor>(&mut g, ACTOR_POOL, 8);
+        let objects = fake::datums::<Header>(&mut g, OBJECT_POOL, 8);
+        g.put_u32(guest_layout::global::ACTORS.base, actors.array.addr)
+            .put_u32(guest_layout::global::OBJECTS.base, objects.array.addr);
+        let mut idle_actors = Vec::new();
+        for i in 0..idle as u32 {
+            let (id, actor) = fake::push(&mut g, &actors);
+            let (handle, header) = fake::push(&mut g, &objects);
+            let body = Object::at(BODY + 0x1000 * i);
+            let unit = body.as_unit();
+            g.map(body.addr, Unit::SIZE);
+            actor.set_unit(&mut g, Some(handle)).unwrap();
+            actor.set_squad(&mut g, 0xffff).unwrap();
+            header.set_body(&mut g, body.addr).unwrap();
+            unit.set(&mut g, Unit::ACTOR, Datum(id.raw())).unwrap();
+            unit.set(&mut g, Unit::PLAYER, Datum::NONE).unwrap();
+            body.set(&mut g, Object::ENTITY, u32::MAX).unwrap();
+            body.set(&mut g, Object::PARENT, Datum::NONE).unwrap();
+            body.set(&mut g, Object::POSITION, [0.0; 3]).unwrap();
+            idle_actors.push(actor);
+        }
+        g.map(SCRATCH, SCRATCH_SIZE);
+        (World { g, player: 0, unit: 0 }, idle_actors)
+    }
+
+    /// Each placement moves a starting location to the next point, in the
+    /// world frame, and places one actor there, forced; then the team, and
+    /// the starting locations as they were.
+    #[test]
+    fn each_point_moves_a_start_and_places_one_actor_there_then_the_starts_go_back() {
+        let (w, idle) = scenario(3);
+        let points = vec![[10.0, 0.0, 5.0], [20.0, 0.0, 5.0], [30.0, 0.0, 5.0]];
+        let mut seen = Vec::new();
+        let mut next = idle.into_iter();
+        let (out, calls, g) = one(
+            w,
+            Call::AiPlace { squad: 1, points: points.clone(), team: Some(4) },
+            |c, m| {
+                if c.target == guest_layout::points::AI_SQUAD_PLACE.base {
+                    let start = STARTS + 0x64 * c.args[1];
+                    seen.push((m.vec3(start + 4).unwrap(), m.u16(start + 0x10).unwrap()));
+                    next.next().unwrap().set_squad(m, 1).unwrap();
+                }
+                Regs::default()
+            },
+        );
+        let out = out.unwrap();
+        let place = |loc: u32| GuestCall::new(guest_layout::points::AI_SQUAD_PLACE.base).eax(1).args([1, loc, 1, 1]);
+        assert_eq!(
+            calls,
+            [place(0), place(1), place(0), GuestCall::new(guest_layout::points::AI_SET_TEAM.base).eax(1).ebx(4)]
+        );
+        // Each start held its point, world frame, when the game placed there.
+        assert_eq!(seen, points.iter().map(|p| (*p, 0xffff)).collect::<Vec<_>>());
+        // The starts are as the level authored them again.
+        for i in 0..2u32 {
+            let v = (i + 1) as f32;
+            assert_eq!(g.vec3(STARTS + 0x64 * i + 4).unwrap(), [v; 3]);
+            assert_eq!(g.u16(STARTS + 0x64 * i + 0x10).unwrap(), 3);
+        }
+        assert_eq!((out["asked"].clone(), out["placed"].clone(), out["actors"].clone()), (json!(3), json!(3), json!(3)));
+    }
+
+    /// A placement that adds no actor (the AI off, a full pool) is an error,
+    /// and the starts still go back.
+    #[test]
+    fn a_placement_that_adds_no_actor_is_an_error() {
+        let (w, _) = scenario(0);
+        let (out, calls, g) = one(w, Call::AiPlace { squad: 1, points: vec![[9.0; 3]], team: None }, |_, _| Regs::default());
+        assert!(out.unwrap_err().message.contains("0x201520"));
+        assert_eq!(calls.len(), 1, "no team call without a team");
+        assert_eq!(g.vec3(STARTS + 4).unwrap(), [1.0; 3]);
+    }
+
+    #[test]
+    fn the_squads_are_read_with_their_starts_and_actors() {
+        let (w, idle) = scenario(2);
+        let mut g = w.g;
+        idle[0].set_squad(&mut g, 1).unwrap();
+        let rows = crate::sim::ai::squads(&g).unwrap();
+        assert_eq!(rows.len(), 2);
+        let (flood, _) = &rows[1];
+        assert_eq!((flood.index, flood.name.as_str(), flood.starts, flood.actors), (1, "flood", 2, 1));
+        assert_eq!(rows[0].0.actors, 0);
+    }
+
+    #[test]
+    fn the_points_fill_the_disc_once_each() {
+        let pts = crate::sim::ai::spread_points([100.0, 50.0, 7.0], 10.0, 40);
+        assert_eq!(pts.len(), 40);
+        for p in &pts {
+            let r = ((p[0] - 100.0).powi(2) + (p[1] - 50.0).powi(2)).sqrt();
+            assert!(r <= 10.0 + 1e-3, "{p:?} outside the disc");
+            assert_eq!(p[2], 7.0);
+        }
+        // No two points on top of each other.
+        for (i, a) in pts.iter().enumerate() {
+            for b in &pts[i + 1..] {
+                assert!(((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt() > 0.5, "{a:?} {b:?}");
+            }
+        }
+    }
+}

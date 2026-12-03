@@ -35,6 +35,7 @@
 //! with them but answered on the connection's thread, as is `host.quit`
 //! ([`quit`]).
 
+pub mod ai;
 pub mod bots;
 pub mod calls;
 mod edits;
@@ -248,6 +249,8 @@ pub fn install(agent: &Agent, bots: Box<dyn Bots>, probe: Option<SessionProbe>) 
     add(method::PLAYER_MARK, Access::Act, Sim::player_mark);
     add(method::PLAYER_RECALL, Access::Act, Sim::player_recall);
     add(method::PROFILE_VIEW, Access::Act, Sim::profile_view);
+    add(method::AI_SQUADS, Access::Read, Sim::ai_squads);
+    add(method::AI_PLACE, Access::Act, Sim::ai_place);
     ledger::install(agent);
     parity::install(agent);
     render_writes::install(agent);

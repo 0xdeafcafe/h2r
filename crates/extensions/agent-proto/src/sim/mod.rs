@@ -95,6 +95,13 @@ pub mod method {
     /// Put the local player overhead, looking down on a fight or the map,
     /// with the cheats a watcher needs (`agent::sim::overhead`).
     pub const PROFILE_VIEW: &str = "profile.view";
+    /// The loaded scenario's AI squads and character palette
+    /// ([`super::AiSquad`]).
+    pub const AI_SQUADS: &str = "sim.ai.squads";
+    /// Place actors of a scenario squad around a point through the game's
+    /// own squad placement ([`super::AiPlaceParams`]): host only, never in a
+    /// co-op session.
+    pub const AI_PLACE: &str = "sim.ai.place";
 
     /// The running game's `state_hashes_v1` rows ([`super::hashes`]). Not
     /// in [`ALL`]: boot's agent glue registers it, not `agent::sim::install`.
@@ -143,6 +150,8 @@ pub mod method {
         PLAYER_MARK,
         PLAYER_RECALL,
         PROFILE_VIEW,
+        AI_SQUADS,
+        AI_PLACE,
         OBJECT_SET,
         OBJECT_DELETE,
         OBJECT_RESPAWN,
@@ -403,6 +412,56 @@ impl SetParams {
         facing_vector(self.yaw, self.pitch, self.facing)
     }
 }
+
+/// One squad of the loaded scenario (`sim.ai.squads`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AiSquad {
+    pub index: u16,
+    pub name: String,
+    /// The squad's team (`+0x24`).
+    pub team: u16,
+    /// Its character palette row (`+0x36`, -1 for none), and that row's
+    /// `char` tag datum and name where the host names tags.
+    pub character: i16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub character_tag: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub character_name: Option<String>,
+    /// Its starting locations.
+    pub starts: u16,
+    /// Its live actors now.
+    pub actors: u32,
+}
+
+/// A squad by its index or its name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum SquadRef {
+    Index(u16),
+    Name(String),
+}
+
+/// `sim.ai.place`: `count` actors of `squad`, one at each of `count` points
+/// spread over a disc of radius `spread` around `pos`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AiPlaceParams {
+    pub squad: SquadRef,
+    /// 1 to [`AI_PLACE_MAX`].
+    pub count: u16,
+    pub pos: [f64; 3],
+    /// World units (default [`AI_PLACE_SPREAD`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spread: Option<f64>,
+    /// Put the squad on this team after placing (the game's `ai_set_team`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team: Option<u16>,
+}
+
+/// The most actors one `sim.ai.place` asks for.
+pub const AI_PLACE_MAX: u16 = 64;
+/// `sim.ai.place`'s default disc radius.
+pub const AI_PLACE_SPREAD: f64 = 8.0;
 
 /// The slot `player.mark` and `player.recall` use when none is given.
 pub const DEFAULT_MARK_SLOT: &str = "quick";
