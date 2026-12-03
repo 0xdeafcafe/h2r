@@ -18,7 +18,7 @@ use crate::tests::{base, target};
 const PIC: &str = "invented\\ui\\pics";
 const RECORD: usize = 0x74;
 
-fn png_bytes(w: u32, h: u32, seed: u8) -> Vec<u8> {
+pub(crate) fn png_bytes(w: u32, h: u32, seed: u8) -> Vec<u8> {
     let rgba = pixels(w, h, seed);
     let mut out = Vec::new();
     {
@@ -40,7 +40,7 @@ fn pixels(w: u32, h: u32, seed: u8) -> Vec<u8> {
 
 /// A bitmap of `sizes.len()` images (ARGB8888, linear), each with its own
 /// pixels as a raw resource and its runtime id, as a retail one has them.
-fn retail(set: &mut TagSet, name: &str, sizes: &[(u16, u16)]) -> TagId {
+pub(crate) fn retail(set: &mut TagSet, name: &str, sizes: &[(u16, u16)]) -> TagId {
     let (w0, h0) = sizes[0];
     let id = install(
         set,

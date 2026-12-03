@@ -49,7 +49,7 @@ use crate::fit::{Alpha, fit, writable};
 const BITM: FourCC = FourCC(*b"bitm");
 /// The images block of the header, and an image record's size.
 const IMAGES: u32 = 0x44;
-const IMAGE_LEN: usize = 0x74;
+pub(crate) const IMAGE_LEN: usize = 0x74;
 /// Offsets in an image record: the three LOD pointers and sizes.
 const LOD_POINTERS: usize = 0x1c;
 const LOD_SIZES: usize = 0x34;
@@ -256,7 +256,7 @@ fn find_bitmap(cx: &Cx<'_>, path: &str) -> Result<(TagKey, TagId), String> {
 }
 
 /// The image `record` describes, as the encoder reads it.
-fn image_of(record: &[u8]) -> Result<(Image, [u32; LODS]), String> {
+pub(crate) fn image_of(record: &[u8]) -> Result<(Image, [u32; LODS]), String> {
     let wire = BitmapImage::decode(record).map_err(|e| e.to_string())?;
     let sizes = wire.lod_sizes;
     let image = Image {
@@ -381,4 +381,4 @@ fn append(
 
 #[cfg(test)]
 #[path = "bitmap_images_tests.rs"]
-mod tests;
+pub(crate) mod tests;

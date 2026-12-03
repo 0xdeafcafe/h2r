@@ -240,6 +240,10 @@ pub mod method {
     pub const IMPORT_MODEL: &str = "import.model";
     // A PNG imported into a package as a `bitmap` item (api/import.rs).
     pub const IMPORT_BITMAP: &str = "import.bitmap";
+    // A PNG put into one existing material slot as two package items, and
+    // its before and after (api/slot_art.rs).
+    pub const IMPORT_SLOT: &str = "import.slot";
+    pub const SLOT_PREVIEW: &str = "slot.preview";
 
     // The Announcer: lines said by a voice (api/voice.rs).
     pub const VOICE_SAY: &str = "voice.say";

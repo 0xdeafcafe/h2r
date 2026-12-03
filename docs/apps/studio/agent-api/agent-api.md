@@ -379,6 +379,10 @@ Moved to [agent-api-workspace.md](agent-api-workspace.md#sounds-into-a-package).
 
 Moved to [agent-api-workspace.md](agent-api-workspace.md#models-into-a-package).
 
+### Art into a material slot
+
+Moved to [agent-api-workspace.md](agent-api-workspace.md#art-into-a-material-slot).
+
 ### Sound edits
 
 Moved to [agent-api-workspace.md](agent-api-workspace.md#sound-edits).

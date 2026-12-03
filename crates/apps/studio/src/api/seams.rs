@@ -200,6 +200,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::sound_measure::SoundMeasure));
     // import.sound: a WAV added to a package as a `sound` item.
     api.register(Box::new(super::import::Import));
+    // import.slot and slot.preview: one PNG into one material slot.
+    api.register(Box::new(super::slot_art::SlotArt));
     // sound.edit, sound.render and sound.permutation: a package sound's
     // waveform edits and permutation files.
     api.register(Box::new(super::sound_edit::SoundEdit));

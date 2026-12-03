@@ -18,6 +18,7 @@ use crate::builders::Job;
 const BITM: FourCC = FourCC(*b"bitm");
 
 /// A PNG as 8-bit RGBA.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Picture {
     pub width: u16,
     pub height: u16,

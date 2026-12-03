@@ -53,6 +53,7 @@ mod geometry;
 mod hud;
 mod image_gen;
 mod import;
+mod slot_art;
 mod markers;
 mod tool_options;
 mod markers_check;

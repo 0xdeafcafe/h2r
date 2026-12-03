@@ -1595,6 +1595,12 @@ fn every_method_in_methods_has_a_test() {
             // model section that is not open (the refusal of any other
             // target is `use_for_lower_lods_is_for_model_sections`).
             (None, Err(e)) if d.name == m::GEOMETRY_LOWER_LODS && e.code == code::NO_DOCUMENT => {}
+            // The invented map has no shader to name a slot of: the
+            // picker's refusals and the package are `workspace::slot_art`'s
+            // own tests.
+            (None, Err(e))
+                if matches!(d.name, m::IMPORT_SLOT | m::SLOT_PREVIEW)
+                    && matches!(e.code, code::NO_DOCUMENT | code::INVALID_PARAMS | code::REFUSED) => {}
             // Retail tag edits need the disc's screens: ours are refused.
             (None, Err(e))
                 if matches!(

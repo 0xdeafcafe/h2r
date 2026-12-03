@@ -25,7 +25,7 @@ pub(super) fn refusal(e: importer::ImportRefusal) -> CopyRefusal {
 
 /// The directory of the local package `package`; a package that is built
 /// in has none to write to.
-pub(super) fn package_dir(data_root: &Path, package: &str) -> Result<std::path::PathBuf, CopyRefusal> {
+pub(crate) fn package_dir(data_root: &Path, package: &str) -> Result<std::path::PathBuf, CopyRefusal> {
     use CopyRefusal::{Params, Refused};
     let set = read_set(data_root);
     set.listed

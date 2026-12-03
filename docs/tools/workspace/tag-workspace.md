@@ -388,6 +388,26 @@ lines; nothing is published, so no saved package is carried over.
   The Tags tool's viewers (model, bitmap, sound, shader) are the suite's
   asset viewers ([rich-editors.md](../../apps/studio/rich-editors.md)).
 
+### Art into a material slot
+
+One owned PNG goes into one existing bitmap slot of a shader as a package
+of two items built from the pieces above (`workspace::slot_art`):
+
+| Step | Item | Does |
+|---|---|---|
+| picker | | `pick` takes a slot's facts (`facts_from_set` reads a `TagSet`, Studio reads the open map) and gives a `SlotTarget` or a `SlotRefusal` that names what is wrong |
+| art | `bitmap-images` | appends the PNG to the slot's bitmap as image N (the retail count), shaped like the image the slot draws, every mip |
+| slot | `edits` | `postprocess[0].bitmaps[i].image: N`, with `from` the image it drew |
+| preview | | `preview` draws the slot before and after at a mip with the build's `fit` |
+
+The package holds the PNG (`art/<id>.png`), the edit (`edits/<id>.yaml`),
+`package.toml` and `package.lock`; its export is those files. Built onto the
+same retail map it writes the same bytes on any install
+(`slot_art::tests::import_package_and_a_clean_rebuild_are_byte_equal`).
+The index counts from the retail images, so a package adds images to a
+bitmap once. Studio's methods are `import.slot` and `slot.preview`
+([agent-api-workspace.md](../../apps/studio/agent-api/agent-api-workspace.md#art-into-a-material-slot)).
+
 ### Build speed
 
 A save builds, so the build is incremental (`workspace::cache`, under

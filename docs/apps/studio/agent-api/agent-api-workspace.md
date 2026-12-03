@@ -596,6 +596,55 @@ h2 studio import.bitmap '{"file":"/tmp/icon.png","package":"my-pack","tag":"ui\\
 
 The tests are in `api/tests/import_tests.rs`, over an invented PNG.
 
+## Art into a material slot
+
+`import.slot {file, tag, slot, package?, id?}` and `slot.preview {file, tag,
+slot, on_screen?, mip?, out?}` (`api/slot_art.rs`, `app/slot_art.rs`,
+`workspace::slot_art`) put one owned PNG into one bitmap slot of a shader
+(`tag` and `slot` as `shader.read` lists them), and show it first. A slot
+is supported when its bitmap is a retail one the shader already names and
+the image it draws is 2D, in a format Studio writes, with its pixels in this
+map. The picker refuses any other by name:
+
+| Refusal | Says |
+|---|---|
+| a slot the shader lacks | `<shader> has N bitmap slots: there is no slot K` |
+| a slot that names no bitmap | `names no bitmap, so there is no image to shape the art like` |
+| a cube or volume image | `image I of <bitmap> is a Cube image: art goes into a 2D one` |
+| a format Studio does not write | `image I of <bitmap> is P8, not a picture format Studio writes` |
+| a lower mip only | `stores only a lower mip in this map` |
+| images added in Studio, not saved | `save the map first` |
+| a bitmap the package adds images to already | `adds images to <bitmap> already` |
+
+`import.slot` writes two items to the package (default the edit target):
+a `bitmap-images` item that appends the PNG to the slot's bitmap, shaped
+like the image the slot draws now (`like`), and an `edits` item that sets
+`postprocess[0].bitmaps[slot].image` to the new image's index, with `from`
+the index it had. The PNG is copied to `art/<id>.png` and the edit to
+`edits/<id>.yaml`. Another shader that draws the bitmap's retail images
+draws them still. The answer names the `target`: the bitmap, `like`,
+`index`, the size, the format and the mips.
+
+`slot.preview` writes `before.png` (the image the slot draws now) and
+`after.png` (the PNG fitted as the build fits it, `workspace::fit`) to
+`out` (a directory outside Git, default `<cache>/studio/slot`), both at one
+mip. For a material, `on_screen` is the width in pixels the material draws
+the bitmap at and picks the mip, or `mip` asks for one. For a HUD or
+interface bitmap, `{file, bitmap, image}` draws both at native size. It
+writes nothing to a map or package.
+
+```sh
+h2 studio slot.preview '{"file":"/tmp/floor.png","tag":"shad:levels\\test\\shaders\\floor","slot":0,"on_screen":64}'
+h2 studio import.slot '{"file":"/tmp/floor.png","tag":"shad:levels\\test\\shaders\\floor","slot":0,"package":"my-pack"}'
+h2 studio package.check '{"id":"my-pack"}'
+h2 studio package.export '{"id":"my-pack","out":"/tmp/my-pack"}'
+```
+
+The tests are `workspace/src/slot_art_tests.rs`, over an invented map and
+a generated PNG: import, package, export and a rebuild from the exported
+copy equal byte for byte; the picker's refusals by name; both preview
+images at native size and at a lower mip.
+
 ## Errors
 
 The JSON-RPC codes (`-32700` parse, `-32601` no such method, `-32602`
