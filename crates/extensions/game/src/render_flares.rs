@@ -1,6 +1,8 @@
 //! `render.flares`' source (docs/extensions/agent/agent-api-render-checks.md,
-//! "render.flares"): the lens flare array's in-use entries read from the
-//! guest (`scene_extract::flares`), each one's test slots as the native
+//! "render.flares"): the lens flare array's in-use entries
+//! (`scene_extract::flares`), read from the render's copy of the region
+//! that the last frame left (`crate::flare_store`; between frames the
+//! guest's region holds the simulation's bytes), each one's test slots as the native
 //! query holds them (`render_bridge::native_flare_query::readings`) and
 //! what its view's last flare pass made of it
 //! (`render_bridge::flare_pass::last_walk`).
@@ -19,18 +21,34 @@ pub fn install() {
     agent::render::set_flares_source(source);
 }
 
-struct Ro<'a>(&'a dyn GuestMemory);
+/// The guest's memory with the flare region read from the render's copy.
+struct Ro<'a> {
+    mem: &'a dyn GuestMemory,
+    flares: Option<&'a [u8]>,
+}
 
 impl GuestRead for Ro<'_> {
     fn read_u32(&self, addr: u32) -> Option<u32> {
-        self.0.u32(addr).ok()
+        if let Some(bytes) = self.flares
+            && (crate::flare_store::BASE..crate::flare_store::END).contains(&addr)
+        {
+            let i = (addr - crate::flare_store::BASE) as usize;
+            return bytes.get(i..i + 4).map(|b| u32::from_le_bytes(b.try_into().expect("four bytes")));
+        }
+        self.mem.u32(addr).ok()
     }
+}
+
+fn byte(ro: &Ro, addr: u32) -> Option<u8> {
+    ro.read_u32(addr & !3).map(|w| (w >> (8 * (addr & 3))) as u8)
 }
 
 fn source(m: &mut dyn GuestMemory, p: &RenderFlaresParams) -> Result<RenderFlares, String> {
     let names = crate::health::loaded_map_name(m).ok().map(|map| tag_names(&map)).unwrap_or_default();
     let walks: Vec<Option<LastWalk>> = (0..4).map(render_bridge::flare_pass::last_walk).collect();
-    let mut flares = collect(&*m, p, &query::readings, &walks, &|datum| names.get(&(datum & 0xffff)).cloned())?;
+    let copy = crate::flare_store::render_copy();
+    let ro = Ro { mem: &*m, flares: copy.as_deref() };
+    let mut flares = collect(&ro, p, &query::readings, &walks, &|datum| names.get(&(datum & 0xffff)).cloned())?;
     flares.dropped = query::counters().into_iter().collect();
     Ok(flares)
 }
@@ -45,20 +63,19 @@ fn tag_names(map: &str) -> HashMap<u32, String> {
 /// The answer from the guest's array, the query's slots and the passes'
 /// walks.
 fn collect(
-    m: &dyn GuestMemory,
+    ro: &Ro,
     p: &RenderFlaresParams,
     readings: &dyn Fn(u32) -> [SlotReading; 3],
     walks: &[Option<LastWalk>],
     name: &dyn Fn(u32) -> Option<String>,
 ) -> Result<RenderFlares, String> {
-    let ro = Ro(m);
     let unread = |what: &str| format!("the flare array's {what} does not read");
-    let count = fl::count(&ro).ok_or_else(|| unread("count"))?;
+    let count = fl::count(ro).ok_or_else(|| unread("count"))?;
     let frame = ro.read_u32(fl::FRAME).ok_or_else(|| unread("frame"))?;
     let current = ro.read_u32(fl::CURRENT_VIEW).ok_or_else(|| unread("view"))?;
     let scale = ro.read_f32(VISIBILITY_SCALE).ok_or_else(|| unread("visibility scale"))?;
     let mut out = RenderFlares {
-        on: m.u8(fl::ON).map_err(|_| unread("enable byte"))? != 0,
+        on: byte(ro, fl::ON).ok_or_else(|| unread("enable byte"))? != 0,
         frame,
         array_frame: ro.read_u32(fl::ARRAY_FRAME).ok_or_else(|| unread("frame"))?,
         current_view: (current != u32::MAX).then_some(current),
@@ -77,7 +94,7 @@ fn collect(
         });
     }
     for index in 0..count {
-        let e = Entry::read(&ro, index).ok_or_else(|| unread("entry"))?;
+        let e = Entry::read(ro, index).ok_or_else(|| unread("entry"))?;
         if e.flags & 1 == 0 || p.view.is_some_and(|v| v != e.view()) {
             continue;
         }
@@ -94,7 +111,7 @@ fn collect(
         } else {
             ro.read_u32(fl::TAGS)
                 .and_then(|t| ro.read_u32(t.wrapping_add((e.datum & 0xffff) * 16).wrapping_add(8)))
-                .and_then(|tag| m.u8(tag.wrapping_add(0x28)).ok())
+                .and_then(|tag| byte(ro, tag.wrapping_add(0x28)))
                 .map_or(0, u32::from)
         };
         let slots = readings(index)
@@ -225,7 +242,7 @@ mod tests {
     #[test]
     fn the_in_use_entries_with_their_slots_and_last_pass() {
         let m = guest();
-        let r = collect(&m, &RenderFlaresParams::default(), &readings, &walks(), &name).unwrap();
+        let r = collect(&Ro { mem: &m, flares: None }, &RenderFlaresParams::default(), &readings, &walks(), &name).unwrap();
         assert!(r.on);
         assert_eq!((r.frame, r.array_frame, r.current_view, r.count), (10, 10, Some(0), 3));
         assert_eq!(r.entries.len(), 2, "the free entry is left out");
@@ -246,11 +263,28 @@ mod tests {
         assert_eq!((other.view, other.lens.as_deref(), other.active, other.last_pass.is_none()), (1, None, false, true));
     }
 
+    /// Between frames the guest's region holds the simulation's bytes (no
+    /// entries): the answer reads the render's copy of it.
+    #[test]
+    fn the_region_is_read_from_the_renders_copy() {
+        let rendered = guest();
+        let mut copy = vec![0u8; crate::flare_store::LEN];
+        rendered.read(crate::flare_store::BASE, &mut copy).unwrap();
+        let mut sim = guest();
+        sim.write(crate::flare_store::BASE, &vec![0u8; crate::flare_store::LEN]).unwrap();
+        let empty = collect(&Ro { mem: &sim, flares: None }, &RenderFlaresParams::default(), &readings, &walks(), &name).unwrap();
+        assert!(!empty.on && empty.entries.is_empty());
+        let r = collect(&Ro { mem: &sim, flares: Some(&copy) }, &RenderFlaresParams::default(), &readings, &walks(), &name).unwrap();
+        assert!(r.on);
+        assert_eq!(r.entries.iter().map(|e| e.index).collect::<Vec<_>>(), [0, 2]);
+        assert_eq!(r.entries[0].byte, 128);
+    }
+
     #[test]
     fn the_view_and_lens_filters_keep_their_entries() {
         let m = guest();
         let only = |p: RenderFlaresParams| {
-            collect(&m, &p, &readings, &walks(), &name).unwrap().entries.iter().map(|e| e.index).collect::<Vec<_>>()
+            collect(&Ro { mem: &m, flares: None }, &p, &readings, &walks(), &name).unwrap().entries.iter().map(|e| e.index).collect::<Vec<_>>()
         };
         assert_eq!(only(RenderFlaresParams { view: Some(1), lens: None }), [2]);
         assert_eq!(only(RenderFlaresParams { view: None, lens: Some("needle".into()) }), [0]);

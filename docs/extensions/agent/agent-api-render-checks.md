@@ -348,8 +348,10 @@ h2 agent render.parity '{"arm": true}'
   entry, with its occlusion test and what its view's last flare pass made
   of it. Types in `crates/extensions/agent-proto/src/render_flares.rs`;
   the source is `crates/extensions/game/src/render_flares.rs`
-  (`agent::render::set_flares_source`), over the guest's array
-  (`scene_extract::flares`), the native query's slots
+  (`agent::render::set_flares_source`), over the array as the last frame
+  left it (`scene_extract::flares` on `game::flare_store`'s render copy:
+  between frames the guest's region holds the simulation's bytes, which
+  have no entries), the native query's slots
   (`render_bridge::native_flare_query::readings`) and the pass's record
   (`render_bridge::flare_pass::last_walk`).
 

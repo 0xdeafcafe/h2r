@@ -210,6 +210,12 @@ impl Store {
     }
 }
 
+/// The render's copy of the region as the last frame left it
+/// (`render.flares`); `None` before a frame has rendered.
+pub fn render_copy() -> Option<Box<[u8]>> {
+    shared().lock().unwrap_or_else(|e| e.into_inner()).render().map(Box::from)
+}
+
 fn shared() -> Arc<Mutex<Store>> {
     static SHARED: OnceLock<Arc<Mutex<Store>>> = OnceLock::new();
     SHARED.get_or_init(Default::default).clone()
