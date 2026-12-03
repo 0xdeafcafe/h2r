@@ -550,8 +550,13 @@ clock with the head (`hand-aim-design.md` section 5):
 
 Both are optional (an older headset posts neither). `hands[0]` is the left
 hand; poses are LOCAL at `predictedDisplayTime`; `v` is m/s and `w` rad/s in
-LOCAL; `ok` bit 0 is position valid, bit 1 orientation valid. A zero or
-non-finite quaternion or any non-finite number is a 400, as for the head.
+LOCAL; `ok` bit 0 is position valid, bit 1 orientation valid. A hand with a
+zero quaternion or any non-finite number (a controller asleep or out of
+tracking) is taken as untracked (`ok` 0, identity pose), so the head and pad
+still land (`parse_immersive`). A non-finite head, eye or pad number is a
+400. The app reads each answer's status and `content-length` body, logs a
+refusal, and reconnects when an answer never comes (`pose_loop`), so one
+dead connection cannot freeze the head.
 
 | Server step | Code |
 |---|---|

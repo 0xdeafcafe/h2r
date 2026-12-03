@@ -395,7 +395,13 @@ static void *pose_loop(void *unused) {
                     // now (an answer without it is none).
                     char line[256];
                     uint16_t rumble[2] = {0, 0};
+                    int status = 0;
+                    long body_len = 0;
+                    if (read_line(fd, line, sizeof(line)) > 0)
+                        sscanf(line, "HTTP/%*s %d", &status);
                     while (read_line(fd, line, sizeof(line)) > 0 && line[0] != 0) {
+                        if (strncasecmp(line, "content-length:", 15) == 0)
+                            body_len = strtol(line + 15, NULL, 10);
                         if (strncasecmp(line, "x-h2-rumble:", 12) == 0) {
                             unsigned l = 0, r = 0;
                             if (sscanf(line + 12, " %u , %u", &l, &r) == 2) {
@@ -404,11 +410,30 @@ static void *pose_loop(void *unused) {
                             }
                         }
                     }
+                    // The body too, or it is read as the next answer's head.
+                    char why[256] = {0};
+                    long left = body_len;
+                    while (left > 0) {
+                        char c;
+                        if (recv_live(fd, &c, 1) <= 0)
+                            break;
+                        if (body_len - left < (long)sizeof(why) - 1)
+                            why[body_len - left] = c;
+                        left--;
+                    }
+                    static int refused;
+                    if (status != 204 && status != 200 && refused++ % 300 == 0)
+                        LOGW("pose: the game answered %d (%d so far): %s", status, refused, why);
+                    if (status == 0 || left > 0) { // the connection is gone
+                        LOGW("pose: no answer from the game (%s); reconnecting", g_why);
+                        close(fd);
+                        fd = -1;
+                    }
                     pthread_mutex_lock(&g_queue_lock);
                     g_rumble[0] = rumble[0];
                     g_rumble[1] = rumble[1];
                     pthread_mutex_unlock(&g_queue_lock);
-                    sent = true;
+                    sent = status != 0; // no answer: its presses ride the next
                 } else {
                     close(fd);
                     fd = -1;

@@ -141,8 +141,17 @@ impl ImmersivePose {
 
 /// Parses an immersive POST body. `None` when it is not one (no
 /// `"mode":"immersive"`, or fields missing or unusable).
+/// A hand with an unusable number (a controller asleep or out of
+/// tracking reports zero quaternions) is taken as untracked, `ok` 0 at
+/// the identity: the head and pad still land.
 pub fn parse_immersive(body: &[u8]) -> Option<ImmersivePose> {
-    let parsed = serde_json::from_slice::<ImmersiveBody>(body).ok()?;
+    let mut parsed = serde_json::from_slice::<ImmersiveBody>(body).ok()?;
+    if let Some(hands) = parsed.pose.hands.as_mut() {
+        for h in hands.iter_mut().filter(|h| !h.valid()) {
+            let still = input::hands::Pose { q: [0.0, 0.0, 0.0, 1.0], p: [0.0; 3] };
+            *h = input::hands::Hand { grip: still, aim: still, ..Default::default() };
+        }
+    }
     (parsed.mode == "immersive" && parsed.pose.valid()).then_some(parsed.pose)
 }
 
@@ -840,7 +849,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn hands_and_pad_ride_the_post_and_bad_numbers_are_refused() {
+    fn hands_and_pad_ride_the_post_and_a_lost_hand_never_refuses_it() {
         let body = body_with_hands();
         let pose = parse_immersive(body.as_bytes()).expect("parses with hands");
         let hands = pose.hands.expect("hands");
@@ -852,13 +861,19 @@ pub(crate) mod tests {
         // Old headsets post neither.
         let plain = parse_immersive(BODY.as_bytes()).unwrap();
         assert_eq!((plain.hands, plain.pad), (None, None));
-        // A zero quaternion or a number out of range in a hand: refused (400).
+        // A zero quaternion (a controller asleep): that hand is untracked,
+        // the head still lands.
         let zero = body.replacen(r#""aim":{"q":[0,0,0,1]"#, r#""aim":{"q":[0,0,0,0]"#, 1);
-        assert_eq!(parse_immersive(zero.as_bytes()), None);
+        let asleep = parse_immersive(zero.as_bytes()).expect("the head lands");
+        let hands = asleep.hands.unwrap();
+        assert_eq!((hands[0].ok, hands[0].aim.q), (0, [0.0, 0.0, 0.0, 1.0]));
+        assert_eq!(hands[1].ok, 3);
+        // A velocity past f32 is an untracked hand too.
+        let inf = body.replace(r#""v":[0,0,-1]"#, r#""v":[0,0,1e99]"#);
+        assert_eq!(parse_immersive(inf.as_bytes()).unwrap().hands.unwrap()[0].ok, 0);
+        // A malformed body or a bad pad: refused (400).
         let one = body.replace(r#""hands":["#, r#""hands":[null,"#);
         assert_eq!(parse_immersive(one.as_bytes()), None, "two hands or none");
-        let inf = body.replace(r#""v":[0,0,-1]"#, r#""v":[0,0,1e99]"#);
-        assert_eq!(parse_immersive(inf.as_bytes()), None, "a velocity past f32");
         let bad_pad = body.replace(r#""lx":0.5"#, r#""lx":1e99"#);
         assert_eq!(parse_immersive(bad_pad.as_bytes()), None, "a stick past f32");
     }
