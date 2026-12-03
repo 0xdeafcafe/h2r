@@ -121,9 +121,25 @@ colours, `shadow` (`+0xf8`), `visible_weight` (`+0x100`), `stamp`
 first cluster reference word), `listed` (whether that cluster's light
 reference list, the list the gather walks, names the light),
 `view_centre` and `view_radius` (`+0x28`, `+0x34`: the sphere the
-frame's light fields `0x000c12d0` measure the camera's distance to), and
-`in_store`: whether the sim's table holds the handle. Free slots are
-left out.
+frame's light fields `0x000c12d0` measure the camera's distance to),
+`in_store`: whether the sim's table holds the handle, `candidate` and
+`ranked`. Free slots are left out.
+
+`candidate` is the visible-light candidate test `0x00031590`'s verdict
+on the light now (`light_gather::visible::candidate_verdict`):
+`candidate`, `inactive` (not lit, or its intensity, visible weight or
+colours below their thresholds), or the first test that drops it:
+`owner` (definition bit `0x20` and not the local first-person owner, or
+bit `0x40` and that owner), `render_mode`, `unclustered`, `lights_off`,
+`engine`, `shape`. `ranked` is the light's row of the main view's light
+history (`0x005234e8`, as the last frame's ranking `0x0004ac30` left
+it; `null` when the history holds none): `row` (the draw order),
+`weight` (the faded weight), `priority`, `root_owner`, `keep`
+(definition bit 20, which the one-light-per-owner cut spares) and
+`drawn` (the weight is above the draw threshold `[0x0045dc58]`). The
+ranking keeps three lights, the local owner's first, and of the rest one
+light per root owner, so a light that is a candidate but ranked out
+shows `ranked.drawn` false.
 
 The names are the record
 update's (`sim_objects::lights::record::at`); the frame's light pass

@@ -12,6 +12,8 @@
 
 use agent_proto::{RpcError, code};
 use engine::render::light::{self, LightRecord, RECORD_SIZE};
+use engine::render::light_gather::history::{self, HistoryRow};
+use engine::render::light_gather::visible;
 use guest_layout::datum::DatumArray;
 use guest_layout::GuestMemory;
 use serde_json::{Value, json};
@@ -43,10 +45,40 @@ fn handle(v: u32) -> Value {
     if v == u32::MAX { Value::Null } else { json!(format!("{v:#010x}")) }
 }
 
-/// One guest light as JSON. `listed` says whether the light reference
-/// list of its cluster (`+0x48`) names it, the list the visible-light
-/// gather walks (`None`: no cluster, or the lists did not read).
-fn light_json(h: u32, r: &LightRecord, listed: Option<bool>, in_store: Option<bool>) -> Value {
+/// The main view's light ranking as it last left a light: its row of the
+/// view's history (`0x005234e8`, `0x0004ac30`'s order, the draw order),
+/// the faded weight, and whether that weight is above the draw threshold
+/// (`[0x0045dc58]`, `native_lights::view`'s filter).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ranked {
+    pub row: usize,
+    pub weight: f32,
+    pub priority: f32,
+    pub root_owner: u32,
+    /// Definition bit 20: a row the one-per-owner cut keeps.
+    pub keep: bool,
+    pub drawn: bool,
+}
+
+/// One guest light and what the gather made of it.
+#[derive(Clone, Debug)]
+pub struct GuestLight {
+    pub handle: u32,
+    pub record: LightRecord,
+    /// Whether the light reference list of its cluster (`+0x48`) names it,
+    /// the list the visible-light gather walks (`None`: no cluster, or the
+    /// lists did not read).
+    pub listed: Option<bool>,
+    /// `0x00031590`'s verdict (`visible::candidate_verdict`): `candidate`,
+    /// `inactive`, or the test that drops it; `None` when it did not read.
+    pub candidate: Option<&'static str>,
+    /// Its row of the main view's history, `None` when it holds none.
+    pub ranked: Option<Ranked>,
+}
+
+/// One guest light as JSON.
+fn light_json(l: &GuestLight, in_store: Option<bool>) -> Value {
+    let (h, r, listed) = (l.handle, &l.record, l.listed);
     let b = &r.raw[..];
     json!({
         "handle": format!("{h:#010x}"),
@@ -76,12 +108,44 @@ fn light_json(h: u32, r: &LightRecord, listed: Option<bool>, in_store: Option<bo
         "view_centre": [f(b, VIEW_CENTRE), f(b, VIEW_CENTRE + 4), f(b, VIEW_CENTRE + 8)],
         "view_radius": f(b, VIEW_RADIUS),
         "in_store": in_store,
+        "candidate": l.candidate,
+        "ranked": l.ranked.map(|k| json!({
+            "row": k.row,
+            "weight": k.weight,
+            "priority": k.priority,
+            "root_owner": handle(k.root_owner),
+            "keep": k.keep,
+            "drawn": k.drawn,
+        })),
     })
 }
 
-/// The guest's live lights, by slot: `(handle, record, listed)`. `None`
-/// with no map (no array) or an array that is not the lights'.
-pub fn guest_lights(m: &dyn GuestMemory) -> Option<Vec<(u32, LightRecord, Option<bool>)>> {
+/// The draw threshold the ranked weights are compared with (`[0x0045dc58]`).
+const DRAW_THRESHOLD: u32 = 0x0045_dc58;
+
+/// The main view's history rows (view 0), and the draw threshold.
+fn ranking(m: &dyn GuestMemory) -> Option<(Vec<HistoryRow>, f32)> {
+    let history = history::History::decode(m, history::LIGHTS).ok()?;
+    Some((history.rows().to_vec(), m.f32(DRAW_THRESHOLD).ok()?))
+}
+
+fn ranked(rows: &[HistoryRow], threshold: f32, handle: u32) -> Option<Ranked> {
+    let (row, r) = rows.iter().enumerate().find(|(_, r)| r.visible.light == handle)?;
+    let weight = f32::from_bits(r.weight);
+    Some(Ranked {
+        row,
+        weight,
+        priority: f32::from_bits(r.visible.priority),
+        root_owner: r.visible.root_owner,
+        keep: r.visible.keep != 0,
+        drawn: weight > threshold,
+    })
+}
+
+/// The guest's live lights, by slot. `None` with no map (no array) or an
+/// array that is not the lights'.
+pub fn guest_lights(m: &dyn GuestMemory) -> Option<Vec<GuestLight>> {
+    let ranking = ranking(m);
     let ptr = m.u32(light::ARRAY_POINTER).ok().filter(|&p| p != 0)?;
     let array = DatumArray::at(ptr);
     let header = array.header(m).ok()?;
@@ -106,14 +170,16 @@ pub fn guest_lights(m: &dyn GuestMemory) -> Option<Vec<(u32, LightRecord, Option
             .then(|| scene_extract::lights::gather::read_world_why(m, &[cluster]).ok())
             .flatten()
             .and_then(|w| w.refs.get(&cluster).map(|refs| refs.contains(&h.0)));
-        out.push((h.0, record, listed));
+        let candidate = visible::candidate_verdict(m, addr).ok();
+        let ranked = ranking.as_ref().and_then(|(rows, threshold)| ranked(rows, *threshold, h.0));
+        out.push(GuestLight { handle: h.0, record, listed, candidate, ranked });
     }
     Some(out)
 }
 
 /// `sim.lights`' answer from the guest's lights and the handles the sim's
 /// table holds (`None` when it was not read).
-pub fn answer(params: &Value, guest: Option<Vec<(u32, LightRecord, Option<bool>)>>, store: Option<Vec<u32>>, tick: Option<u32>) -> Result<Value, RpcError> {
+pub fn answer(params: &Value, guest: Option<Vec<GuestLight>>, store: Option<Vec<u32>>, tick: Option<u32>) -> Result<Value, RpcError> {
     if !params.is_null() && !params.as_object().is_some_and(|p| p.is_empty()) {
         return Err(RpcError::new(code::INVALID_PARAMS, format!("{METHOD} takes no parameters")));
     }
@@ -122,10 +188,10 @@ pub fn answer(params: &Value, guest: Option<Vec<(u32, LightRecord, Option<bool>)
     };
     let lights: Vec<Value> = guest
         .iter()
-        .map(|(h, r, listed)| light_json(*h, r, *listed, store.as_ref().map(|s| s.contains(h))))
+        .map(|l| light_json(l, store.as_ref().map(|s| s.contains(&l.handle))))
         .collect();
     let store_only: Option<Vec<String>> = store.as_ref().map(|s| {
-        s.iter().filter(|h| !guest.iter().any(|(g, _, _)| g == *h)).map(|h| format!("{h:#010x}")).collect()
+        s.iter().filter(|h| !guest.iter().any(|l| l.handle == **h)).map(|h| format!("{h:#010x}")).collect()
     });
     Ok(json!({
         "tick": tick,
@@ -161,7 +227,11 @@ mod tests {
 
     #[test]
     fn a_light_reads_its_fields_and_whether_the_sims_table_holds_it() {
-        let guest = vec![(0xe97d_0001, record(1 | ACTIVE | LINKED, 3.0), Some(true)), (0xe97e_0002, record(1, 4.0), None)];
+        let ranked = Ranked { row: 1, weight: 0.0, priority: 2.0, root_owner: 0xe100_0003, keep: false, drawn: false };
+        let guest = vec![
+            GuestLight { handle: 0xe97d_0001, record: record(1 | ACTIVE | LINKED, 3.0), listed: Some(true), candidate: Some("candidate"), ranked: Some(ranked) },
+            GuestLight { handle: 0xe97e_0002, record: record(1, 4.0), listed: None, candidate: Some("owner"), ranked: None },
+        ];
         let v = answer(&Value::Null, Some(guest), Some(vec![0xe97d_0001, 0xe980_0005]), Some(9)).unwrap();
         assert_eq!(v["count"], 2);
         assert_eq!(v["lights"][0]["handle"], "0xe97d0001");
@@ -176,6 +246,12 @@ mod tests {
         assert_eq!(v["lights"][1]["listed"], Value::Null);
         assert_eq!(v["lights"][1]["in_store"], false);
         assert_eq!(v["store_only"], json!(["0xe9800005"]));
+        assert_eq!((v["lights"][0]["candidate"].as_str(), v["lights"][1]["candidate"].as_str()), (Some("candidate"), Some("owner")));
+        assert_eq!(
+            v["lights"][0]["ranked"],
+            json!({"row": 1, "weight": 0.0, "priority": 2.0, "root_owner": "0xe1000003", "keep": false, "drawn": false})
+        );
+        assert_eq!(v["lights"][1]["ranked"], Value::Null);
         assert!(answer(&json!({"x": 1}), None, None, None).is_err());
         assert!(answer(&Value::Null, None, None, None).is_err());
     }

@@ -184,18 +184,46 @@ pub fn candidate_eligible(m: &dyn GuestMemory, light: u32, definition: u32, flag
 
 /// The candidate tests of `0x00031590` after `active`.
 pub fn visible_candidate(m: &dyn GuestMemory, light: u32, definition: u32, flags: u32) -> Result<bool> {
+    Ok(candidate_refusal(m, light, definition, flags)?.is_none())
+}
+
+/// The candidate verdict of the light record at `light`: `inactive` when
+/// [`active`] fails, else [`candidate_refusal`]'s name, else `candidate`.
+/// Its definition and flags are its `+4` datum's tag data and first word,
+/// as [`candidate_rows`] reads them.
+pub fn candidate_verdict(m: &dyn GuestMemory, light: u32) -> Result<&'static str> {
+    if !active(m, light)? {
+        return Ok("inactive");
+    }
+    let definition = tag(m, ptr(m, TAGS)?, m.u32(at(light, 4)?)?)?;
+    let flags = m.u32(definition)?;
+    Ok(candidate_refusal(m, light, definition, flags)?.unwrap_or("candidate"))
+}
+
+/// Which of `0x00031590`'s tests after `active` drops the light, by name,
+/// in the guest's order; `None` when it is a candidate:
+///
+/// | Name | Test |
+/// |---|---|
+/// | `owner` | definition bit 5 (`0x20`) and not the local first-person owner, or bit 6 (`0x40`) and that owner |
+/// | `render_mode` | bit 10 (`0x400`) and the render mode (`0x00485602`) is not 2 |
+/// | `unclustered` | no cluster (`+0x48` is -1) without both bits `0x40020` |
+/// | `lights_off` | the light options' byte 8 (`[0x005107e8] + 8`) is zero |
+/// | `engine` | without bit 8 (`0x100`), a multiplayer engine whose flags byte has bit 1 |
+/// | `shape` | the scaled shape is no larger than the epsilon |
+pub fn candidate_refusal(m: &dyn GuestMemory, light: u32, definition: u32, flags: u32) -> Result<Option<&'static str>> {
     let owner = m.u32(at(light, 0x4c)?)?;
     if !visible_from_owner(m, light, flags, owner)? {
-        return Ok(false);
+        return Ok(Some("owner"));
     }
     if flags & 0x400 != 0 && m.u16(RENDER_MODE)? != 2 {
-        return Ok(false);
+        return Ok(Some("render_mode"));
     }
     if m.u16(at(light, 0x48)?)? == u16::MAX && flags & 0x40020 != 0x40020 {
-        return Ok(false);
+        return Ok(Some("unclustered"));
     }
     if m.u8(at(ptr(m, LIGHT_OPTIONS)?, 8)?)? == 0 {
-        return Ok(false);
+        return Ok(Some("lights_off"));
     }
     if flags & 0x100 == 0 {
         let engine = ptr(m, GAME_ENGINE)?;
@@ -204,10 +232,10 @@ pub fn visible_candidate(m: &dyn GuestMemory, light: u32, definition: u32, flags
             return Err(Refusal::Layout);
         }
         if m.u32(at(ENGINE_TABLE, index * 4)?)? != 0 && m.u8(engine)? & 2 != 0 {
-            return Ok(false);
+            return Ok(Some("engine"));
         }
     }
-    shape_visible(m, light, definition)
+    Ok((!shape_visible(m, light, definition)?).then_some("shape"))
 }
 
 // 0x000c19f0 and 0x000c1a80 build a scratch light shape. The visible-list
