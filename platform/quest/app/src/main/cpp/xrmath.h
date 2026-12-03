@@ -14,6 +14,10 @@ void xm_proj(float left, float right, float up, float down, float near_z,
 void xm_pose_model(const float pos[3], const float quat[4], mat4 out);
 /// The view matrix of a camera pose: the inverse of its model.
 void xm_pose_view(const float pos[3], const float quat[4], mat4 out);
+/// Place a level screen at `distance` along the view's horizontal forward
+/// direction (OpenXR -Z), with its front and local right facing the viewer.
+void xm_screen_ahead(const float view_pos[3], const float view_quat[4],
+                     float distance, float screen_pos[3], float screen_quat[4]);
 /// The screen quad's model-view-projection for one eye: the unit quad
 /// (corners at +-0.5) scaled to `width` x `height` metres at the screen's
 /// pose, seen through the eye's pose and field of view.

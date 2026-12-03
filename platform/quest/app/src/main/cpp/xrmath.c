@@ -68,6 +68,25 @@ void xm_pose_view(const float pos[3], const float quat[4], mat4 out) {
     out[12] = t[0]; out[13] = t[1]; out[14] = t[2]; out[15] = 1;
 }
 
+void xm_screen_ahead(const float view_pos[3], const float view_quat[4],
+                     float distance, float screen_pos[3], float screen_quat[4]) {
+    mat4 view_model;
+    xm_pose_model(view_pos, view_quat, view_model);
+    // The negative third column is the view's -Z forward. If looking
+    // straight up or down, use the horizontal right axis for heading.
+    float fx = -view_model[8], fz = -view_model[10];
+    float yaw = hypotf(fx, fz) > 1e-5f
+        ? atan2f(-fx, -fz)
+        : atan2f(-view_model[2], view_model[0]);
+    screen_pos[0] = view_pos[0] - sinf(yaw) * distance;
+    screen_pos[1] = view_pos[1];
+    screen_pos[2] = view_pos[2] - cosf(yaw) * distance;
+    screen_quat[0] = 0;
+    screen_quat[1] = sinf(yaw * 0.5f);
+    screen_quat[2] = 0;
+    screen_quat[3] = cosf(yaw * 0.5f);
+}
+
 void xm_screen_mvp(const float eye_pos[3], const float eye_quat[4],
                    const float fov[4], float near_z, float far_z,
                    const float screen_pos[3], const float screen_quat[4],

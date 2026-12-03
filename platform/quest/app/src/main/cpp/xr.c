@@ -6,6 +6,7 @@
 // runtime's service. The GL binding is the ES extension; the swapchain
 // images come back as EGLImages wrapped into textures.
 #include "h2quest.h"
+#include "xrmath.h"
 
 // The platform header declares the Android loader binding and the ES
 // graphics types only under these; the OES image-target entry point
@@ -667,18 +668,10 @@ static float wrap_pi(float a) {
 
 /// Puts the screen `distance` ahead of the view's yaw, level.
 static void screen_ahead(const XrPosef *view, float distance) {
-    float yaw, pitch;
-    head_angles(view, &yaw, &pitch);
-    (void)pitch;
-    float eyaw = -yaw; // back to the space's frame
-    float fz = cosf(eyaw), fx = -sinf(eyaw); // forward in LOCAL
-    g_screen_pos[0] = view->position.x + fx * distance;
-    g_screen_pos[1] = view->position.y;
-    g_screen_pos[2] = view->position.z + fz * distance;
-    g_screen_quat[0] = 0;
-    g_screen_quat[1] = sinf(eyaw / 2);
-    g_screen_quat[2] = 0;
-    g_screen_quat[3] = cosf(eyaw / 2);
+    const float pos[3] = {view->position.x, view->position.y, view->position.z};
+    const float quat[4] = {view->orientation.x, view->orientation.y,
+                           view->orientation.z, view->orientation.w};
+    xm_screen_ahead(pos, quat, distance, g_screen_pos, g_screen_quat);
 }
 
 /// Destroys the instance (its session, spaces, swapchain, actions and
