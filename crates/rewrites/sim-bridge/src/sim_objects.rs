@@ -160,7 +160,7 @@ fn continued_body(table: &Table, site: u32) -> Option<&'static objects::Body> {
 }
 
 /// Every body of `table`, each entry and site answered by the Rust
-/// ([`segment`]). The per-object updates are also marked
+/// ([`segment`]). The per-object updates and complete leaf bodies are marked
 /// [`hooks::HookRef::replaces_guest`] (`native_walk::REPLACES_GUEST`).
 fn install_bodies(b: &mut Builder, table: &'static Table) {
     for &body in table.bodies() {

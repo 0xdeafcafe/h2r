@@ -554,6 +554,31 @@ fn the_lifecycle_driver_bodies_are_dropped_from_the_shared_image() {
     }
 }
 
+#[test]
+fn the_object_getter_bodies_are_dropped_from_the_shared_image() {
+    let Some(c) = ctx() else { return };
+    use guest_layout::points;
+    for point in [
+        &points::OBJECT_NODE_MATRIX,
+        &points::OBJECT_HAS_ANIMATION,
+        &points::OBJECT_ATTACHED,
+        &points::NODE_MASK_EMPTY,
+        &points::NODE_MASK_INVERT,
+        &points::NODE_MASK_TRIM,
+        &points::NODE_MASK_SET,
+        &points::ANIMATION_VALID,
+        &points::OBJECT_GET_TYPED,
+    ] {
+        assert!(
+            c.replaced.entries.contains_key(&point.base) && c.keep.dropped.contains_key(&point.base),
+            "{} ({:#010x}) is still in the lift: {}",
+            point.name,
+            point.base,
+            analyze::prune::why(&c.graph, &c.keep, point.base),
+        );
+    }
+}
+
 /// What the plans declare Rust calls or resumes at: `calls_guest` points
 /// and every hook's continuation sites.
 fn declared_targets(plans: &[hooks::Plan]) -> Vec<Target> {

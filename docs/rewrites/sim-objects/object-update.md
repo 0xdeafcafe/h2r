@@ -39,6 +39,8 @@ The tag-function curve evaluator `13b390` is answered by the idiomatic kernel `s
 
 The walk table installs with every body (`engine::sim_objects::native_walk::TABLE`, installer `sim_bridge::sim_objects::install_walk`), but the three walks and the type update `108c60`, which are typed entries ([Typed guest callouts](#typed-guest-callouts); `sim_bridge::sim_walks`). No switch runs the guest's walks: a call outside the float environment (`bd090` or a type callback) is counted as `float_env` and the Rust still answers. The differential tests (`walk_table_roots`, `walk_table_types`) call the lifted walks directly as the reference.
 
+The node-matrix lookup, four node-mask operations, animation and attachment checks, and typed object lookup return directly from their Rust entries (`sim_objects::getters`). The installer marks these entries as complete replacements, so the shared image leaves out their lifted bodies.
+
 | In Rust | The guest's |
 |---|---|
 | walks (`native_walk::POINTS`): the per-object updates `bc470` and `bc820`, the node matrices `bd090`, the type dispatchers but `108c60`, the wake leaves, the early-mover wake `109580`, the eight leaves `bd090` calls (below), the walks' callouts ("Walk callouts") | change colours `be8e0`, the rest of the post-update shell (`bc5e0`, `bdef0`, `bef30`, `be1d0`), functions, lights; finalize's `fd910`, `b83b0` and `b8460` |

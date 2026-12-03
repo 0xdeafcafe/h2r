@@ -680,6 +680,8 @@ const DEFAULT_PALETTE: u32 = 0x0048_4dbc;
 /// `0x1c290` (`xmm0` in, EAX out) and `D3DDevice_SetStipple`.
 const STIPPLE_ROW: u32 = 0x0001_c290;
 const STIPPLE_SET: u32 = 0x003f_8cc0;
+/// Guest callouts from the layer-end port, rooted when its entry is replaced.
+pub const LAYER_END_CALLS: &[u32] = &[STIPPLE_ROW, STIPPLE_SET, 0x0004_96a0, 0x0004_9740];
 /// The state resets `[0x467130] - 3` picks (`0x44678`): 0 clears palette stage 0,
 /// 1 is `0x496a0`, 2 is `0x49740`, 3 and 4 nothing.
 const LAYER_RESETS: [u8; 15] = [0, 4, 4, 4, 4, 4, 4, 1, 2, 4, 4, 4, 4, 3, 3];

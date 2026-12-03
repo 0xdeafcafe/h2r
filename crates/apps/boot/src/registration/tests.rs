@@ -1594,15 +1594,17 @@ fn the_retail_image_leaves_out_most_of_what_rust_replaces() {
     let a = analyze::analyze(&x).unwrap();
     let mut replaced = super::lift_replaced();
     replaced.entries.retain(|addr, _| a.functions.contains_key(addr));
-    let keep = replaced.keep(&x, &a);
+    replaced.declared.retain(|addr, _| a.functions.contains_key(addr));
+    let cut = replaced.keep_audited(&x, &a);
+    let keep = cut.keep;
     let bytes: u32 = keep.dropped.values().map(|d| d.bytes).sum();
     eprintln!(
-        "lift pruning: {} replaced, {} functions of {} ({:.1} KB) left out",
+        "lift pruning: {} replaced, {} functions of {} ({bytes} guest code bytes) left out",
         replaced.entries.len(),
         keep.dropped.len(),
         a.functions.len(),
-        f64::from(bytes) / 1e3
     );
+    eprint!("{}", analyze::prune::report_libraries(&cut.audit));
     assert!(replaced.entries.len() >= MIN_REPLACED, "{} replaced", replaced.entries.len());
     assert!(bytes >= MIN_DROPPED_BYTES, "{bytes} bytes left out");
 }
@@ -1714,6 +1716,56 @@ fn the_replacing_features_are_replaced_in_every_profile() {
     for call in [0x0019_6390, 0x0020_9850] {
         assert!(!replaced.contains_key(&call), "{call:#x}");
     }
+}
+
+/// The cache layer end is a whole Rust entry in all three image profiles;
+/// its guest callouts remain roots and its retail return PCs are not roots.
+#[test]
+fn layer_end_is_replaced_with_runner_continuations_in_every_profile() {
+    let entry = guest_layout::points::LAYER_END.base;
+    let replaced = super::lift_replaced();
+    assert!(replaced.entries.contains_key(&entry));
+    for &target in engine::native_cache_flush::LAYER_END_CALLS {
+        assert!(replaced.calls.contains(&target), "missing callout {target:#x}");
+    }
+    for site in [0x445f7, 0x445fd, 0x44647, 0x4464e] {
+        assert!(!replaced.calls.contains(&site), "image resume {site:#x}");
+    }
+    for plan in super::profiles::profile_plans() {
+        let hook = plan.chains[&entry].implement.as_ref().unwrap();
+        assert!(hook.replaces_guest());
+        assert_eq!(hook.continuation_sites(), (&[][..], &[][..]));
+    }
+}
+
+/// A separate path into the old body must keep it lifted. Check all decoded
+/// external references and aligned data words, not just its four return PCs.
+#[test]
+#[ignore = "needs the retail default.xbe in $H2_XBE"]
+fn layer_end_has_no_external_interior_entries() {
+    let data = std::fs::read(std::env::var_os("H2_XBE").expect("set H2_XBE")).unwrap();
+    let x = xbe::Xbe::parse(&data).unwrap();
+    let a = analyze::analyze(&x).unwrap();
+    let graph = analyze::prune::Graph::build(&x, &a);
+    let interior = 0x0004_45d1..0x0004_4663;
+    let mut found = Vec::new();
+    for (&owner, node) in &graph.functions {
+        if owner == 0x0004_45d0 { continue; }
+        for &target in node.targets.iter().chain(&node.refs) {
+            if interior.contains(&target) {
+                found.push(format!("{owner:#x} -> {target:#x}"));
+            }
+        }
+    }
+    for section in x.sections.iter().filter(|s| !analyze::is_code_section(s)) {
+        for (i, bytes) in x.section_bytes(section).unwrap().as_chunks::<4>().0.iter().enumerate() {
+            let target = u32::from_le_bytes(*bytes);
+            if interior.contains(&target) {
+                found.push(format!("data {:#x} -> {target:#x}", section.va + 4 * i as u32));
+            }
+        }
+    }
+    assert!(found.is_empty(), "layer-end interior references: {found:?}");
 }
 
 /// The render front-end entries the GPU stages replace are replaced in the

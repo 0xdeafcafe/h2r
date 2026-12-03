@@ -154,15 +154,24 @@ pub const FLOAT_FREE: &[u32] = &[
     points::OBJECT_REPLICATED_TRANSFORM.base,
 ];
 
-/// The entries whose hooks never transfer to their own guest body: the
-/// three walks and the per-object updates (`HookRef::replaces_guest`).
-/// Each has resume sites, so `hooks::Plan::replaced` keeps its body lifted.
+/// Entries whose hooks answer the entire guest body (`HookRef::replaces_guest`).
+/// The object getters and node-mask leaves return directly. The walks and
+/// per-object updates still need their guest resume sites.
 pub const REPLACES_GUEST: &[u32] = &[
     points::OBJECTS_PRE_PHYSICS.base,
     points::OBJECTS_POST_PHYSICS.base,
     points::OBJECTS_FINALIZE.base,
     points::OBJECT_PRE_UPDATE.base,
     points::OBJECT_POST_UPDATE.base,
+    points::OBJECT_NODE_MATRIX.base,
+    points::OBJECT_HAS_ANIMATION.base,
+    points::OBJECT_ATTACHED.base,
+    points::NODE_MASK_EMPTY.base,
+    points::NODE_MASK_INVERT.base,
+    points::NODE_MASK_TRIM.base,
+    points::NODE_MASK_SET.base,
+    points::ANIMATION_VALID.base,
+    points::OBJECT_GET_TYPED.base,
 ];
 
 /// [`POINTS`]' and [`TYPES`]' bodies, indexed, with [`FLOAT_FREE`]
