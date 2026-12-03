@@ -307,23 +307,24 @@ Backdrop. A fill in the HUD slot that covers 90 percent or more of the
 canvas on both axes is a backdrop of the flat screen, not HUD art;
 `ui_fit::place_hud` sets its alpha to 0 so the plane shows only the art.
 
-Cinematics. While the cinematic byte is set (`immersive::cinematic`) the
-eyes are `cinematic_eyes` on the game camera (`pose_eyes` picks): the
-retail camera's position and orientation, each eye offset only by the
-head-frame IPD along the eye axis and drawn through the headset's field
-of view. The head's position and rotation are ignored, so the director's
-shot is what the headset shows; `base_camera` is the retail camera as is
-(no chase base), and no scope draws.
+Cinematics and the main menu. While the cinematic byte is set
+(`immersive::cinematic`) or retail's game mode is the main menu
+(`immersive::set_menu`, from `level_boot::active_mode` in
+`head_look_glue::view_state`) the eyes are `cinematic_eyes` on the game
+camera: the retail camera's position and orientation, each eye offset only
+by the head-frame IPD and drawn through the headset's field of view. The
+head is ignored, `base_camera` is the retail camera as is, and no scope
+draws.
 
-The cinematic state is latched once per draw (`latch_for_draw`,
-`drawn_cinematic`): both eyes, the sealed pair, the scope and the render
-record read that one value, so a tick flipping the byte mid-draw cannot put
-the eyes in different states. The record's flags word carries bit 1
-(`FLAG_HEAD_LOCKED`) for a cinematic's picture. The picture holds no head
-rotation, so the headset submits it at its display-time eye poses
-(`record_submit_pose`, record.c) instead of the poses it was drawn from;
-submitted at the drawn pose the compositor would hold the shot fixed in the
-room, slide it as the head turned, and snap it back with each new picture.
+| Step | Code |
+|---|---|
+| Latch once per draw, for both eyes, the scope and the record | `latch_for_draw`, `drawn_cinematic` |
+| Record mode 0 (floating), so the headset shows the stereo pair on its world-locked screen, not fixed to the face | `head_eyes::next_record` |
+
+Held fixed to the face, a full-view picture that ignores the head reads as
+a screen taped to the eyes; held at the drawn head pose, the compositor
+slides it as the head turns and snaps it back each picture. The floating
+screen avoids both.
 A shot cut (a camera that moves further than `MAX_MOVE` or turns past 120
 degrees between two scenes) is drawn at the new camera, never blended
 (`frame_scene::blend::camera_jumped`).

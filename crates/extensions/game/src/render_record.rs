@@ -25,13 +25,6 @@ pub const VERSION: u8 = 2;
 /// The eyes then carry the reticle and tracked markers only.
 pub const FLAG_HUD: u16 = 1;
 
-/// The flags word's bit 1: the picture is head-locked (a cinematic: the eyes
-/// carry the director's shot and no head rotation). The headset submits it
-/// with its display-time eye poses, not the poses it was drawn from, so
-/// the compositor's timewarp does not turn it with the head and each new
-/// picture does not snap it back.
-pub const FLAG_HEAD_LOCKED: u16 = 2;
-
 /// The fixed body's length in bytes.
 pub const BODY_LEN: usize = 164;
 
@@ -97,8 +90,6 @@ pub struct RenderRecord {
     pub rects: [Rect; 2],
     /// [`FLAG_HUD`]: the HUD is on the layer.
     pub hud: bool,
-    /// [`FLAG_HEAD_LOCKED`]: a cinematic's picture.
-    pub head_locked: bool,
 }
 
 fn put_pose(out: &mut Vec<u8>, pose: &Pose) {
@@ -111,7 +102,7 @@ fn put_pose(out: &mut Vec<u8>, pose: &Pose) {
 ///
 /// | offset | field |
 /// |---|---|
-/// | 0 | version u8 (2), mode u8 (0 floating, 1 immersive), flags u16 (bit 0: HUD layer, bit 1: head-locked) |
+/// | 0 | version u8 (2), mode u8 (0 floating, 1 immersive), flags u16 (bit 0: HUD layer) |
 /// | 4 | epoch u32 |
 /// | 8 | frame id u64 |
 /// | 16 | pose id u64 |
@@ -123,8 +114,7 @@ pub fn encode_body(record: &RenderRecord) -> Vec<u8> {
     let mut out = Vec::with_capacity(BODY_LEN);
     out.push(VERSION);
     out.push(record.mode as u8);
-    let flags = u16::from(record.hud) * FLAG_HUD | u16::from(record.head_locked) * FLAG_HEAD_LOCKED;
-    out.extend_from_slice(&flags.to_le_bytes());
+    out.extend_from_slice(&(if record.hud { FLAG_HUD } else { 0 }).to_le_bytes());
     out.extend_from_slice(&record.pose.epoch.to_le_bytes());
     out.extend_from_slice(&record.frame_id.to_le_bytes());
     out.extend_from_slice(&record.pose.pose_id.to_le_bytes());
@@ -214,7 +204,6 @@ pub fn decode_body(body: &[u8]) -> Option<RenderRecord> {
         },
         rects,
         hud: flags & FLAG_HUD != 0,
-        head_locked: flags & FLAG_HEAD_LOCKED != 0,
     })
 }
 
@@ -354,7 +343,6 @@ mod tests {
                 Rect { x: 1920, y: 0, w: 1920, h: 1920 },
             ],
             hud: true,
-            head_locked: false,
         }
     }
 
@@ -415,18 +403,6 @@ mod tests {
         assert_eq!(sei[5..8], [5, 0xb4, 0x68], "payload type 5, then its size and the UUID");
         sei[7 + 15] = 1; // a version 1 UUID with a version 2 body: still ours
         assert_eq!(parse_sei(&sei), Some(sample()));
-    }
-
-    /// A cinematic's picture is head-locked: bit 1 of the flags word, apart
-    /// from the HUD's bit 0, and it survives the SEI.
-    #[test]
-    fn the_head_locked_flag_is_bit_one_of_the_flags_word() {
-        let mut record = RenderRecord { head_locked: true, ..Default::default() };
-        assert_eq!(encode_body(&record)[2..4], [2, 0]);
-        record.hud = true;
-        assert_eq!(encode_body(&record)[2..4], [3, 0]);
-        assert_eq!(parse_sei(&encode_sei(&record)), Some(record));
-        assert!(!decode_body(&encode_body(&sample())).unwrap().head_locked);
     }
 
     #[test]

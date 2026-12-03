@@ -979,19 +979,11 @@ int xr_run(void) {
                 layer_views[e].next = NULL;
                 if (immersive) {
                     const struct record_eye *re = &rec.eye[e];
-                    // A cinematic's picture holds the director's shot and
-                    // no head rotation: submitted at the display pose it
-                    // rides the head (no timewarp, no snap per picture).
-                    struct record_pose now = {
-                        {views[e].pose.position.x, views[e].pose.position.y,
-                         views[e].pose.position.z},
-                        {views[e].pose.orientation.x, views[e].pose.orientation.y,
-                         views[e].pose.orientation.z, views[e].pose.orientation.w}};
-                    struct record_pose at = record_submit_pose(&rec, (int)e, &now);
                     layer_views[e].pose.orientation = (XrQuaternionf){
-                        at.quat[0], at.quat[1], at.quat[2], at.quat[3]};
+                        re->pose.quat[0], re->pose.quat[1],
+                        re->pose.quat[2], re->pose.quat[3]};
                     layer_views[e].pose.position = (XrVector3f){
-                        at.pos[0], at.pos[1], at.pos[2]};
+                        re->pose.pos[0], re->pose.pos[1], re->pose.pos[2]};
                     layer_views[e].fov = (XrFovf){re->fov[0], re->fov[1],
                                                   re->fov[2], re->fov[3]};
                 } else {

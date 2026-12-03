@@ -196,6 +196,9 @@ fn view_state(c: &hooks::TickCtx) {
     }
     let m = c.memory();
     native_render::immersive::set_cinematic(crate::aim_hit::cinematic(&*m).unwrap_or(false));
+    native_render::immersive::set_menu(
+        crate::level_boot::active_mode(&crate::layout_glue::ReadGm(&*m)) == Some(crate::level_boot::MODE_MAINMENU),
+    );
     native_render::immersive::set_zoomed(crate::aim_hit::zoomed(&*m, 0).unwrap_or(false));
 }
 

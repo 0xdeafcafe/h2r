@@ -305,19 +305,6 @@ int main(int argc, char **argv) {
     if (hud_tests(0)) return 1;
     if (layer_tests()) return 1;
 
-    // a head-locked picture is submitted at the display pose
-    {
-        struct render_record hl = r;
-        struct record_pose disp = {{0.1f, 0.2f, 0.3f}, {0, 0.7071f, 0, 0.7071f}};
-        struct record_pose p;
-        hl.flags = 0;
-        p = record_submit_pose(&hl, 1, &disp);
-        if (memcmp(&p, &hl.eye[1].pose, sizeof p)) return fail("drawn pose");
-        hl.flags = RECORD_FLAG_HEAD_LOCKED | RECORD_FLAG_HUD;
-        p = record_submit_pose(&hl, 1, &disp);
-        if (memcmp(&p, &disp, sizeof p)) return fail("head-locked pose");
-    }
-
     printf("record_test: ok\n");
     return 0;
 }

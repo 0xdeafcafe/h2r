@@ -234,7 +234,13 @@ fn next_record(
     let high = size.1 as u16;
     let record = RenderRecord {
         frame_id: FRAME_ID.fetch_add(1, Ordering::Relaxed),
-        mode: if held.is_some() && profile() == Profile::Immersive {
+        // A cinematic or the main menu (drawn flat, the game's camera)
+        // goes on the floating screen: a world-locked stereo screen, not
+        // a picture fixed to the face.
+        mode: if held.is_some()
+            && profile() == Profile::Immersive
+            && !drawn.is_some_and(|(_, _, _, flat)| flat)
+        {
             Mode::Immersive
         } else {
             Mode::Floating
@@ -245,7 +251,6 @@ fn next_record(
             Rect { x: half, y: 0, w: half, h: high },
         ],
         hud: false,
-        head_locked: drawn.is_some_and(|(_, _, _, cinematic)| cinematic),
     };
     (record, held.map(|(_, at)| at), drawn.map(|(_, _, at, _)| at))
 }

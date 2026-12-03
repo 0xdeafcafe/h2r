@@ -86,6 +86,8 @@ struct State {
     /// and whether that draw was a cinematic (head-locked).
     drawn: Option<(u32, u64, std::time::Instant, bool)>,
     chase: bool,
+    /// The main menu is up: drawn like a cinematic, on the floating screen.
+    menu: bool,
     /// A cinematic is playing (retail's cinematic byte).
     cinematic: bool,
     /// The player's weapon is zoomed (the unit's retail zoom level is 0 or more).
@@ -103,7 +105,7 @@ struct State {
 }
 
 static STATE: Mutex<State> =
-    Mutex::new(State { pose: None, drawn: None, drawn_cinematic: false, chase: false, cinematic: false, zoomed: false, extent: DEFAULT_EXTENT, aim: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE });
+    Mutex::new(State { pose: None, drawn: None, drawn_cinematic: false, chase: false, menu: false, cinematic: false, zoomed: false, extent: DEFAULT_EXTENT, aim: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE });
 
 /// Which parts of an immersive frame are drawn on layers of their own
 /// instead of into the eyes (docs/extensions/game/vr-head-look.md, "HUD in
@@ -196,7 +198,9 @@ pub fn latch() -> Option<ImmersivePose> {
 /// being drawn uses ([`last_drawn`]).
 pub fn latch_for_draw() -> Option<ImmersivePose> {
     let mut s = lock();
-    let cinematic = s.cinematic;
+    // The main menu draws as a cinematic does: the game's camera, the eyes
+    // apart by the IPD only, shown on the floating screen.
+    let cinematic = s.cinematic || s.menu;
     s.drawn_cinematic = cinematic;
     s.drawn = s.pose.map(|p| (p.epoch, p.id, std::time::Instant::now(), cinematic));
     s.pose
@@ -290,6 +294,12 @@ pub fn chase() -> bool {
 /// ([`cinematic_eyes`]) and no scope is drawn.
 pub fn set_cinematic(cinematic: bool) {
     lock().cinematic = cinematic;
+}
+
+/// Records whether the main menu is up (the game side reads retail's game
+/// mode each tick): it draws as a cinematic ([`latch_for_draw`]).
+pub fn set_menu(menu: bool) {
+    lock().menu = menu;
 }
 
 /// Whether a cinematic is playing.
@@ -1166,6 +1176,20 @@ mod tests {
         assert_eq!(p.marker_shift(canvas, [320.0, 4.0]), None);
         assert!(p.marker_shift(canvas, [330.0, 250.0]).is_some());
         assert_eq!(HudPlacement { markers: None, ..p }.marker_shift(canvas, [330.0, 250.0]), None);
+    }
+
+    #[test]
+    fn the_main_menu_draws_as_a_cinematic_for_the_floating_screen() {
+        set_cinematic(false);
+        set_pose(Some(pose()));
+        set_menu(true);
+        latch_for_draw();
+        assert!(drawn_cinematic());
+        assert!(last_drawn().is_some_and(|(_, _, _, flat)| flat), "the record goes floating");
+        set_menu(false);
+        latch_for_draw();
+        assert!(!drawn_cinematic());
+        set_pose(None);
     }
 
     #[test]
