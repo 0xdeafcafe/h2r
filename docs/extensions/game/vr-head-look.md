@@ -134,7 +134,7 @@ immersive session and the drawing in one (`GET /eyes` over WebCodecs,
 one eye per lens; the Video button is the flat preview of the same
 stream).
 
-The native Quest app (`quest/`, the OpenXR + MediaCodec player) is the
+The native Quest app (`platform/quest/`, the OpenXR + MediaCodec player) is the
 headset's player in place of the page: same `/eyes`, same `/pose`
 motions, the pair on a floating screen in passthrough. On USB,
 `adb reverse tcp:<port> tcp:<port>` on the headset puts the page at
@@ -440,7 +440,7 @@ the same with tracking on or off
 
 After `xrWaitFrame` the app locates the VIEW space and both eyes in
 LOCAL at `predictedDisplayTime` and posts, newest sample only, on one
-persistent connection (`quest/app/src/main/cpp/xr.c`, `stream.c`):
+persistent connection (`platform/quest/app/src/main/cpp/xr.c`, `stream.c`):
 
 ```json
 {"mode":"immersive",
@@ -491,7 +491,7 @@ both eye rectangles; the offsets are on `render_record::encode_body`),
 emulation-prevented like any NAL. The sidecar emits one unit per frame
 fed and no B-frames reorder them, so the units take the records of the
 frames fed, in order (`head_eyes::stamp`). The headset reads it with
-`record_parse` (`quest/app/src/main/cpp/record.c`); `codec.c` sets each
+`record_parse` (`platform/quest/app/src/main/cpp/record.c`); `codec.c` sets each
 unit's PTS from its frame id and, after each `updateTexImage`, finds
 the picture's record by the SurfaceTexture timestamp
 (`codec_latched_record`).
@@ -499,7 +499,7 @@ the picture's record by the SurfaceTexture timestamp
 ### The app's submission
 
 The Quest app asks for `GET /eyes?profile=immersive`
-(`quest/app/src/main/cpp/stream.c`) and configures the decoder for
+(`platform/quest/app/src/main/cpp/stream.c`) and configures the decoder for
 3840x1920 (`codec.c`). Each frame, after `updateTexImage`, `xr.c` reads
 the latched picture's render record (`codec_latched_record`) and submits
 by its mode:
@@ -522,7 +522,7 @@ screen keeps passthrough and the alpha blend.
 
 The quad holds the HUD of the picture shown. The unit's HUD SEI (UUID
 `h2recomp-hud` 00 00 00 01, a second SEI NAL beside the record; payload
-layout in `quest/app/src/main/cpp/record.h`) is read in `codec_feed`
+layout in `platform/quest/app/src/main/cpp/record.h`) is read in `codec_feed`
 (`record_hud_payload`), kept by frame id and cut out of the bytes the
 decoder gets (`record_strip_hud`). `codec_update_texture` latches the
 picture and applies every payload up to its frame id, in order, to a
@@ -532,8 +532,8 @@ in linear light), so a unit the decoder dropped still lands its tiles.
 `xr.c` uploads the canvas to the HUD swapchain image it acquires,
 whole, when that image is behind the canvas's generation (the swapchain
 rotates its images), rows flipped for GL. A held picture is resubmitted
-with the same canvas. `quest/test/record_test.c` pins the SEI,
-QOI and canvas; `quest/sim/questsim.c` writes the canvas as
+with the same canvas. `platform/quest/test/record_test.c` pins the SEI,
+QOI and canvas; `platform/quest/sim/questsim.c` writes the canvas as
 `<out>-hud.pam`.
 
 ### Overscan
@@ -566,7 +566,7 @@ The swapchain is the runtime's recommended per-eye extent, twice as
 wide for the pair, and the app reports that extent in the immersive
 post.
 
-`quest/sim/run.sh` reads the same record from the stream
+`platform/quest/sim/run.sh` reads the same record from the stream
 (`record.c`) and, for an immersive picture, writes what each eye's
 swapchain image gets (the rect blit) and prints the record's poses;
 a floating picture is drawn as the screen.
@@ -603,7 +603,7 @@ mixer -> dsound output thread -> tap_samples -> head_audio::feed -> ring
   The newest client takes the stream and ends an older one; a change of
   the mixer's rate ends the connection and the client reconnects. 503
   when no audio output is mixing (a clock-only run).
-- **The player.** `quest/app/src/main/cpp/audio.c`, started from
+- **The player.** `platform/quest/app/src/main/cpp/audio.c`, started from
   `main.c`'s render thread beside the eye stream, connects to the same
   loopback port as `stream.c` (adb reverse), reconnects the same way,
   and plays through an AAudio output (`LOW_LATENCY`, shared, `PCM_I16`,

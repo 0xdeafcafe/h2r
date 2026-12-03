@@ -5,8 +5,8 @@
 # on a machine that has ever built an Android app (keytool generates one
 # in a pinch, once).
 #
-#   quest/build.sh          -> app/build/manual/h2quest.apk
-#   adb install -r quest/app/build/manual/h2quest.apk
+#   platform/quest/build.sh          -> app/build/manual/h2quest.apk
+#   adb install -r platform/quest/app/build/manual/h2quest.apk
 set -e
 
 SDK="${ANDROID_HOME:-$HOME/Library/Android/sdk}"

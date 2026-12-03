@@ -1,5 +1,5 @@
 // The floating screen's matrices, free of GL and OpenXR so the laptop
-// simulator (quest/sim) runs the very same code the headset does.
+// simulator (platform/quest/sim) runs the very same code the headset does.
 #pragma once
 
 typedef float mat4[16]; // column-major, OpenGL's layout

@@ -2,7 +2,7 @@
 // the immersive eye stream (crates/extensions/game/src/render_record.rs
 // writes it; the layout is documented there), and the HUD layer's SEI
 // beside it (record.h, "the HUD layer"). Plain C with no Android
-// dependency, so quest/test/record_test.c builds it on the host.
+// dependency, so platform/quest/test/record_test.c builds it on the host.
 #include "record.h"
 
 #include <math.h>

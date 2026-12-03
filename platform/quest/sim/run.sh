@@ -1,5 +1,5 @@
 #!/bin/zsh
-# quest/sim/run.sh <outdir> [yaw...]: one frame of the running game's immersive
+# platform/quest/sim/run.sh <outdir> [yaw...]: one frame of the running game's immersive
 # eye stream (H2_HEAD_POSE=8771, /eyes?profile=immersive, as the app asks)
 # through the Quest app's submission: an immersive picture shows each eye's
 # rect blit, a floating one the screen's geometry, per head yaw.

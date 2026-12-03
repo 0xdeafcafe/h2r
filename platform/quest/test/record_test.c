@@ -7,7 +7,7 @@
 // built by the helpers below; `record_test dump` prints the HUD key
 // unit's SEI as hex, the fixture the Mac side's tests can pin.
 //
-//   cc -Wall -Wextra -I quest/app/src/main/cpp quest/app/src/main/cpp/record.c quest/test/record_test.c -lm -o /tmp/record_test && /tmp/record_test
+//   cc -Wall -Wextra -I platform/quest/app/src/main/cpp platform/quest/app/src/main/cpp/record.c platform/quest/test/record_test.c -lm -o /tmp/record_test && /tmp/record_test
 #include "record.h"
 
 #include <stdio.h>

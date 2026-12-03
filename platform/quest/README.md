@@ -33,8 +33,8 @@ and apksigner - no Gradle, no JVM (the one Java-shaped thing is the
 debug keystore at `~/.android/debug.keystore`):
 
 ```sh
-ANDROID_HOME=~/Library/Android/sdk quest/build.sh
-adb install -r quest/app/build/manual/h2quest.apk
+ANDROID_HOME=~/Library/Android/sdk platform/quest/build.sh
+adb install -r platform/quest/app/build/manual/h2quest.apk
 ```
 
 Gradle works too (`gradle -p quest :app:assembleDebug`), for those who
