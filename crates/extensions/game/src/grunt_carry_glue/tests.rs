@@ -32,6 +32,7 @@ fn sample(id: u64, left: [f32; 3], grip: bool) -> Sample {
         head: Some(([0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0])),
         hands: Some([hand(left), hand([0.3, -0.3, -0.3])]),
         left_grip: grip,
+        right_grip: false,
         rx: Some(0.0),
     }
 }
