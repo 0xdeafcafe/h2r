@@ -189,6 +189,22 @@ pub fn callout(name: &'static str) -> &'static Seam {
     s
 }
 
+/// The callout counter named `<prefix><addr in hex>` (`sim_ai_270930`), made
+/// on first use: a port's entries and its guest calls are counted by address,
+/// a name per address leaked once and found again through a map.
+pub fn callout_at(prefix: &'static str, addr: u32) -> &'static Seam {
+    static NAMED: Mutex<Option<std::collections::HashMap<(&'static str, u32), &'static Seam>>> = Mutex::new(None);
+    let mut named = NAMED.lock().unwrap_or_else(|e| e.into_inner());
+    let map = named.get_or_insert_with(Default::default);
+    if let Some(s) = map.get(&(prefix, addr)) {
+        return s;
+    }
+    let name: &'static str = Box::leak(format!("{prefix}{addr:x}").into_boxed_str());
+    let s = callout(name);
+    map.insert((prefix, addr), s);
+    s
+}
+
 /// Every callee's counters since the process started.
 pub fn callout_snapshot() -> Vec<(&'static Seam, Counts)> {
     CALLOUTS.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|s| (*s, s.counts())).collect()
@@ -261,4 +277,14 @@ mod tests {
         assert_eq!(w, &Slowest { ns: 9, args: vec![("eax", 2)] });
         assert!(!callout_take_slowest().iter().any(|(n, _)| *n == "test slowest callee"), "the take starts a new window");
         assert!(c.is_slowest(1), "and the next call is the window's slowest");
-    }}
+    }
+
+    #[test]
+    fn a_callout_by_address_is_named_by_its_prefix_and_hex() {
+        let c = callout_at("test_at_", 0x27_0930);
+        assert_eq!(c.name, "test_at_270930");
+        assert!(std::ptr::eq(c, callout_at("test_at_", 0x27_0930)), "one counter per address");
+        assert!(std::ptr::eq(c, callout("test_at_270930")), "the same counter as by its name");
+        assert!(!std::ptr::eq(c, callout_at("test_other_", 0x27_0930)), "a prefix of its own");
+    }
+}

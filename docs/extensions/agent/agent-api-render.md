@@ -85,6 +85,15 @@ h2 agent profile.entries '{"ranges":[["0x337000","0x388000"]]}'   # the network 
   faults leaves its field out (`engine::sim_tick::slow_args`; the
   callee's counter keeps its slowest call between tick marks,
   `engine::store_stats::Seam::is_slowest`).
+- **The AI's Rust entries.** The callouts also list each `sim-ai` port
+  the guest calls (`sim_ai_<addr>`, `sim_ai_270930` the path request),
+  its stores' import and write-back included, whose `slowest` names
+  `target`, `eax` to `edi` at the entry and `arg0` to `arg3`
+  (`sim_bridge::sim_ai_entries`, `note_slowest`), and each guest
+  function such a port calls (`sim_ai_callout_<addr>`), the stores put
+  before it and read back after included; those moves alone are the
+  seam `sim-ai callout stores` (`sim_bridge::sim_ai_host`). An entry
+  called from a lifted callee nests in that callee's time.
 - **Was the thread running?** `sim` also has `cpu_ms`, the game thread's
   CPU time in those ticks' bodies (`timeline::host::thread_cpu_ns`), and
   `faults`, `major_faults` and `preempted`, the process's page faults
