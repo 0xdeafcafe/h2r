@@ -482,6 +482,34 @@ impl<T> Pool<T> {
     }
 }
 
+impl<T: Clone> Pool<T> {
+    /// An independent pool with the same canonical slots and allocation
+    /// state. Like `decode`, a frame copy starts with fresh derived state
+    /// and every slot below high water marked dirty.
+    pub fn frame_copy(&self) -> Self {
+        let slots = self
+            .slots
+            .iter()
+            .enumerate()
+            .map(|(i, slot)| Slot::new(slot.salt, (slot.salt != 0).then(|| self.value(i).clone())))
+            .collect();
+        let copy = Self {
+            capacity: self.capacity,
+            slots,
+            free_scan_start: self.free_scan_start,
+            next_salt: self.next_salt,
+            active: self.active,
+            valid: true,
+            hash: std::sync::OnceLock::new(),
+            stamp: next_stamp(),
+            dirty: std::sync::Mutex::new(Vec::new()),
+            source: None,
+        };
+        copy.mark_all_dirty();
+        copy
+    }
+}
+
 impl<T: Record> Pool<T> {
     /// Section version. One record layout per build, so a constant.
     pub fn version(&self) -> u16 {
@@ -578,7 +606,7 @@ mod tests {
 
     use super::*;
 
-    #[derive(Debug, PartialEq, Eq)]
+    #[derive(Clone, Debug, PartialEq, Eq)]
     struct V(u32);
 
     impl Record for V {
@@ -652,5 +680,27 @@ mod tests {
         assert!(Pool::in_place(8, 0x8001, 0, vec![0x8000, 0], src.clone()).is_err());
         assert!(Pool::in_place(8, 0x8001, 2, vec![0x8000, 0, 0x8001], src.clone()).is_err());
         assert!(Pool::in_place(2, 0x8001, 0, vec![0x8000; 3], src).is_err());
+    }
+
+    #[test]
+    fn frame_copy_preserves_slots_and_starts_independent_and_dirty() {
+        let mut original =
+            Pool::from_parts(4, 0x8003, 1, vec![(0x8000, Some(V(10))), (0, None), (0x8002, Some(V(30)))])
+                .unwrap();
+        original.clear_dirty();
+        original.set_valid(false);
+        let original_stamp = original.stamp();
+
+        let mut copy = original.frame_copy();
+        assert_eq!(copy.encode(), original.encode());
+        assert_eq!(copy.dirty_slots(), vec![0, 1, 2]);
+        assert!(copy.is_valid(), "decode starts with a valid pool");
+        assert_ne!(copy.stamp(), original_stamp);
+        assert_eq!(copy.handle_at(1), None);
+        assert_eq!(copy.handle_at(2).unwrap().raw(), 0x8002_0002);
+        assert_eq!(copy.alloc(V(40)).unwrap().raw(), original.alloc(V(40)).unwrap().raw());
+
+        copy.get_mut(Handle::new(0x8000, 0)).unwrap().0 = 99;
+        assert_eq!(original.get(Handle::new(0x8000, 0)), Some(&V(10)));
     }
 }

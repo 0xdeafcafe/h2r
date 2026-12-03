@@ -453,10 +453,27 @@ impl ObjectTable {
 
     /// A table of its own holding this table's state: what a frame reads
     /// while the tick goes on changing this one (`sim_bridge::frame_world`).
-    /// The save's encoding round trip, so it holds exactly what a restore
-    /// would; the copy's dirty marks, baselines and read buffers are fresh.
+    /// A typed copy of saved state, with fresh dirty marks, baselines and
+    /// read buffers, so the frame reads independently of the ticking table.
     pub fn frame_copy(&self) -> Self {
-        self.decode(Self::VERSION, &self.encode()).expect("a table's own encoding decodes")
+        let pool = self.pool.frame_copy();
+        let mut imported = Baseline::default();
+        for (h, record) in pool.iter() {
+            imported.set(h.index(), &record.body);
+        }
+        Self {
+            pool,
+            name: self.name,
+            heap: self.heap.frame_copy(),
+            data_addr: self.data_addr,
+            imported,
+            bufs: ReadBufs::default(),
+            bodies: BodyIndex::default(),
+            read_at: None,
+            graves: Mutex::default(),
+            body_buf: Mutex::default(),
+            shape: Mutex::default(),
+        }
     }
 
     pub fn section_hash(&self) -> u64 {
@@ -1615,3 +1632,45 @@ mod skip_tests;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod frame_copy_tests {
+    use super::*;
+
+    #[test]
+    fn frame_copy_keeps_canonical_slots_and_resets_transient_state() {
+        let mut table = ObjectTable::new(4, OBJECT_NAME);
+        let first = table.alloc(ObjectRecord { body: vec![1, 2, 3], body_size: 3, ..Default::default() }).unwrap();
+        let removed = table.alloc(ObjectRecord::default()).unwrap();
+        let last = table.alloc(ObjectRecord { body: vec![4, 5], body_size: 2, ..Default::default() }).unwrap();
+        table.delete(removed).unwrap();
+        table.clear_dirty();
+        assert_eq!(table.dirty_slots(), Vec::<u16>::new());
+        assert_eq!(table.graves.lock().unwrap().len(), 1);
+
+        let mut copy = table.frame_copy();
+        assert_eq!(copy.encode(), table.encode());
+        assert_eq!(copy.dirty_slots(), vec![0, 1, 2]);
+        assert!(copy.imported.has(first.index()));
+        assert!(!copy.imported.has(removed.index()));
+        assert!(copy.imported.has(last.index()));
+        assert!(copy.graves.lock().unwrap().is_empty());
+        assert!(copy.bufs.headers.is_empty());
+        assert!(copy.bufs.words.is_empty());
+        assert!(copy.bufs.body.is_empty());
+        assert!(copy.bufs.visit.is_empty());
+        assert!(copy.bodies.array.is_none());
+        assert!(copy.bodies.stale.is_none());
+        assert!(copy.bodies.at.is_empty());
+        assert!(copy.bodies.by_page.is_empty());
+        assert!(copy.bodies.extent.is_none());
+        assert!(copy.read_at.is_none());
+        assert!(copy.body_buf.lock().unwrap().is_empty());
+        assert!(copy.shape.lock().unwrap().is_none());
+        assert_eq!(copy.handle_at(1), None);
+
+        copy.get_mut(first).unwrap().body[0] = 9;
+        assert_eq!(table.get(first).unwrap().body, vec![1, 2, 3]);
+        assert_eq!(copy.alloc(ObjectRecord::default()).unwrap(), table.alloc(ObjectRecord::default()).unwrap());
+    }
+}

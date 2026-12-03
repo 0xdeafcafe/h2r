@@ -197,7 +197,7 @@ The sim owns the object pool and the players in Rust. The frame step reads them 
 
 | Step | Where |
 |---|---|
-| Fill, at the `RENDER_FRAME` entry (`render_bridge::one_frame::game_views`) | `FrameWorld::import` (the `import` ledger row): the arena is imported into the sim's tables and the frame's poses are built (`tick.rs::build_frame_poses`, above); then `FrameWorld::copy_timed` (the `frame_copy` row) copies both tables (`ObjectTable::frame_copy`, `PlayersState::frame_copy`: the save's encode and decode) |
+| Fill, at the `RENDER_FRAME` entry (`render_bridge::one_frame::game_views`) | `FrameWorld::import` (the `import` ledger row): the arena is imported into the sim's tables and the frame's poses are built (`tick.rs::build_frame_poses`, above); then `FrameWorld::copy_timed` (the `frame_copy` row) copies both tables (`ObjectTable::frame_copy`, `PlayersState::frame_copy`) directly from typed state, preserving canonical slots and saved bytes while rebuilding dirty marks and transient scratch; the players' entry `env` is carried over |
 | Install | `FrameWorld::install` makes it the thread's world until the guard drops, which is the end of the frame step |
 | Read | `render_bridge::sim_view` (`with_sim_owned`, `with_objects_of`, `with_players_of`) and `one_frame::sim_locals` read through `frame_world::{with_tables, with_objects, with_players}` |
 | Outside a frame step (a menu frame, a test) | no world is installed, and the same calls read the sim's tables under their locks; `frame_world::live_reads` counts them |

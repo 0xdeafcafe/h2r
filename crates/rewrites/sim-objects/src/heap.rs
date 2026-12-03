@@ -110,6 +110,24 @@ fn block_words<M: Mem + ?Sized>(m: &M, at: u32) -> Result<[u32; 4], Fault> {
 }
 
 impl BlockPool {
+    /// An independent pool with the same saved state. As with `decode`,
+    /// derived dirty marks start fresh and cover the whole pool.
+    pub(crate) fn frame_copy(&self) -> Self {
+        let copy = Self {
+            addr: self.addr,
+            base: self.base,
+            region: self.region,
+            free: self.free,
+            fixed: self.fixed,
+            fill_gaps: self.fill_gaps,
+            stamped: self.stamped,
+            blocks: self.blocks.clone(),
+            dirty: Mutex::default(),
+        };
+        copy.mark_all_dirty();
+        copy
+    }
+
     /// Whether a pool is loaded (the global names a header).
     pub fn is_loaded(&self) -> bool {
         self.addr != 0

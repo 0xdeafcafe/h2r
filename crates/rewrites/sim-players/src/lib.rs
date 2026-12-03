@@ -181,11 +181,15 @@ impl PlayersState {
 
     /// A state of its own holding this one's: what a frame reads while the
     /// tick goes on changing this one (`sim_bridge::frame_world`). The save's
-    /// round trip, with [`Self::env`] carried over.
+    /// state, with [`Self::env`] carried over and transient grave data fresh.
     pub fn frame_copy(&self) -> Self {
-        let mut copy = Self::decode(Self::VERSION, &self.encode()).expect("a state's own encoding decodes");
-        copy.env = self.env.clone();
-        copy
+        Self {
+            players: self.players.frame_copy(),
+            globals: self.globals.clone(),
+            first_person: self.first_person.clone(),
+            env: self.env.clone(),
+            graves: Default::default(),
+        }
     }
 
     pub fn section_hash(&self) -> u64 {
@@ -496,3 +500,41 @@ fn store_changed<M: MemMut + ?Sized>(m: &mut M, at: u32, bytes: &[u8]) -> Result
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod frame_copy_tests {
+    use super::*;
+
+    #[test]
+    fn frame_copy_preserves_saved_state_and_resets_graves_independently() {
+        let mut state = PlayersState::default();
+        let live = state.alloc(Player::default()).unwrap();
+        let removed = state.alloc(Player::default()).unwrap();
+        let last = state.alloc(Player::default()).unwrap();
+        state.players.get_mut(live).unwrap().bytes[8] = 0x31;
+        state.delete(removed).unwrap();
+        state.players.clear_dirty();
+        state.globals.addr = 0x1234;
+        state.globals.record.bytes[0] = 0x42;
+        state.first_person.addr = 0x5678;
+        state.first_person.bytes[0] = 0x53;
+        state.env.tick = 17;
+        assert_eq!(state.graves.lock().unwrap().len(), 1);
+
+        let mut copy = state.frame_copy();
+        assert_eq!(copy.encode(), state.encode());
+        assert_eq!(copy.players.dirty_slots(), vec![0, 1, 2]);
+        assert!(copy.graves.lock().unwrap().is_empty());
+        assert_eq!(copy.env.tick, 17);
+        assert_eq!(copy.players.handle_at(1), None);
+        assert_eq!(copy.players.handle_at(2), Some(last));
+
+        copy.players.get_mut(live).unwrap().bytes[8] = 0x64;
+        copy.globals.record.bytes[0] = 0x75;
+        copy.first_person.bytes[0] = 0x86;
+        assert_eq!(state.players.get(live).unwrap().bytes[8], 0x31);
+        assert_eq!(state.globals.record.bytes[0], 0x42);
+        assert_eq!(state.first_person.bytes[0], 0x53);
+        assert_eq!(copy.alloc(Player::default()).unwrap(), state.alloc(Player::default()).unwrap());
+    }
+}
