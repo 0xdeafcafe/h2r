@@ -79,13 +79,11 @@ pub fn with_sim_owned<R>(guest: &dyn GuestMemory, f: impl FnOnce(&dyn GuestMemor
     if guest.sim_objects().is_some() {
         return f(guest);
     }
-    // The world first, then the table: the order a tick's seams take them in.
-    let world = sim_bridge::world::lock(&sim_bridge::world::WORLD);
-    let shared = sim_bridge::world::objects();
-    let objects = sim_bridge::world::lock_objects(&shared);
-    let pool = sim_objects::PoolMem::new(&objects);
-    let seats = sim_players::PlayersMem::new(world.get::<sim_players::PlayersState>());
-    f(&SimOwned::over(guest, &pool, &seats))
+    sim_bridge::frame_world::with_tables(|objects, players| {
+        let pool = sim_objects::PoolMem::new(objects);
+        let seats = sim_players::PlayersMem::new(players);
+        f(&SimOwned::over(guest, &pool, &seats))
+    })
 }
 
 /// Runs `f` over the sim's object pool: the view `guest` shows, else one
@@ -96,9 +94,7 @@ pub fn with_objects_of(guest: &dyn GuestMemory, f: &mut dyn FnMut(&dyn Mem)) -> 
         f(pool);
         return true;
     }
-    let shared = sim_bridge::world::objects();
-    let table = sim_bridge::world::lock_objects(&shared);
-    f(&sim_objects::PoolMem::new(&table));
+    sim_bridge::frame_world::with_objects(|table| f(&sim_objects::PoolMem::new(table)));
     true
 }
 
@@ -108,7 +104,7 @@ pub fn with_players_of(guest: &dyn GuestMemory, f: &mut dyn FnMut(&dyn Mem)) -> 
         f(players);
         return true;
     }
-    sim_bridge::world::with_players(|state| f(&sim_players::PlayersMem::new(state)));
+    sim_bridge::frame_world::with_players(|state| f(&sim_players::PlayersMem::new(state)));
     true
 }
 
@@ -220,5 +216,31 @@ mod tests {
         assert_eq!(sim.u32(0x4000).unwrap(), 7, "the guest's word");
         let mut sim = sim;
         assert!(sim.set_u32(0x4000, 1).is_err(), "read only");
+    }
+
+    use sim_bridge::frame_world::put_live_for_test as put_live;
+
+    #[test]
+    fn the_frame_reads_its_own_tables_while_the_ticks_change() {
+        let (table, handle) = one_object(0x1234);
+        put_live(table, one_player(|bytes| bytes[0x88 - 2] = 3));
+        let frame = std::sync::Arc::new(sim_bridge::frame_world::FrameWorld::copy_of_live());
+        let installed = frame.install();
+        let guest = stale_players();
+        let seen = || {
+            with_sim_owned(&guest, |m| (scene_extract::layout::objects::body(&Reads(m), handle), hud::user_state(m, 0)))
+        };
+        assert_eq!(seen(), (Some(0x1234), Some(true)), "the frame's entry");
+        let reads = sim_bridge::frame_world::live_reads();
+
+        // The tick goes on: the object moves its body, the player leaves state 3.
+        let (moved, moved_handle) = one_object(0x5678);
+        assert_eq!(moved_handle, handle, "the same slot, so only the table tells them apart");
+        put_live(moved, one_player(|_| {}));
+
+        assert_eq!(seen(), (Some(0x1234), Some(true)), "the frame still reads its own tables");
+        assert_eq!(sim_bridge::frame_world::live_reads(), reads, "and none of it was a read of the sim's");
+        drop(installed);
+        assert_eq!(seen(), (Some(0x5678), Some(false)), "outside a frame the sim's tables answer");
     }
 }

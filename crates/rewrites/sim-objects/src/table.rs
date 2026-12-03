@@ -451,6 +451,14 @@ impl ObjectTable {
         out
     }
 
+    /// A table of its own holding this table's state: what a frame reads
+    /// while the tick goes on changing this one (`sim_bridge::frame_world`).
+    /// The save's encoding round trip, so it holds exactly what a restore
+    /// would; the copy's dirty marks, baselines and read buffers are fresh.
+    pub fn frame_copy(&self) -> Self {
+        self.decode(Self::VERSION, &self.encode()).expect("a table's own encoding decodes")
+    }
+
     pub fn section_hash(&self) -> u64 {
         let mut h = Fnv64::new();
         h.bytes(&self.prefix());

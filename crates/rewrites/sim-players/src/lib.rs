@@ -179,6 +179,15 @@ impl PlayersState {
         w.finish()
     }
 
+    /// A state of its own holding this one's: what a frame reads while the
+    /// tick goes on changing this one (`sim_bridge::frame_world`). The save's
+    /// round trip, with [`Self::env`] carried over.
+    pub fn frame_copy(&self) -> Self {
+        let mut copy = Self::decode(Self::VERSION, &self.encode()).expect("a state's own encoding decodes");
+        copy.env = self.env.clone();
+        copy
+    }
+
     pub fn section_hash(&self) -> u64 {
         Fnv64::of(&self.encode())
     }

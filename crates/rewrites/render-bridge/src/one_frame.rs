@@ -104,7 +104,7 @@ pub(crate) fn set_texture_view_for_test(on: bool) {
 /// is not kept once the sim owns the players.
 fn sim_locals() -> vr::Locals {
     use guest_layout::Off;
-    sim_bridge::world::with_players(|state| {
+    sim_bridge::frame_world::with_players(|state| {
         let m = sim_players::PlayersMem::new(state);
         let globals = guest_layout::global::PLAYER_GLOBALS
             .pointer(&m)
@@ -276,17 +276,16 @@ fn game_views(cpu: &mut CpuAbi, ctx: &mut ExecCtx, at: u32) -> Result<TransferAb
     };
     hooks::entry::start_with(cpu, ctx, at, |cx| {
         Box::pin(async move {
-            // The sim's tables are the guest arena as the last tick left
-            // it; a frame before the first tick (the menu) or after guest
-            // writes outside one reads them fresh, as the tick does.
+            // The frame reads its own copy of the sim's tables: the guest
+            // arena as the last tick left it (a frame before the first tick,
+            // or after guest writes outside one, reads it fresh, as the tick
+            // does), with the poses the guest dirtied since the tick's end
+            // built before the view records go below the entry stack and
+            // before anything reads a pose (docs/rewrites/sim-bridge/sim-render-split.md,
+            // "2. Node matrices", "The frame reads its own tables").
             let t = ledger::time(Ft::Import);
-            cx.read(|m| sim_bridge::world::import_objects(m, &sim_bridge::world::objects()));
-            cx.read(|m| sim_bridge::world::reread_players(m));
-            // A pose the guest dirtied since the tick's end comes in with
-            // that import; it is built now, before the view records go
-            // below the entry stack and before anything reads a pose
-            // (docs/rewrites/sim-bridge/sim-render-split.md, "2. Node matrices").
-            sim_bridge::tick::build_frame_poses(&cx, &sim_bridge::world::objects()).await?;
+            let world = sim_bridge::frame_world::FrameWorld::fill(&cx).await?;
+            let _world = world.install();
             drop(t);
             let t = ledger::time(Ft::ViewRecords);
             let call = cx.write(|m| {

@@ -1,0 +1,149 @@
+//! The frame step reads the sim's Rust tables only through its own copy
+//! (`sim_bridge::frame_world`; docs/rewrites/sim-bridge/sim-render-split.md,
+//! "The frame reads its own tables").
+//!
+//! A frame that names the sim's process tables (`sim_bridge::world::objects`,
+//! `WORLD`, `with_players`, the locks) shares them with the tick, so it cannot
+//! run on a thread of its own. This test finds the names in the frame's
+//! crates and the game crate; [`ALLOWED`] is the whole of what may stay, and
+//! it only shrinks.
+
+use std::path::{Path, PathBuf};
+
+/// What a frame reader may not take from `sim_bridge::world`.
+const FORBIDDEN: &[&str] = &[
+    "objects",
+    "lights",
+    "effects",
+    "WORLD",
+    "with_players",
+    "lock",
+    "lock_objects",
+    "lock_lights",
+    "import_objects",
+    "reread_players",
+    "OBJECT_TABLE",
+    "EFFECT_TABLE",
+];
+
+/// Files that name them and are not the frame (paths from `crates/`, and
+/// how many lines each). A line gone lowers its count here; a new line is
+/// a failure.
+const ALLOWED: &[(&str, usize)] = &[
+    // The agent's `sim.lights` answer, between ticks, on the connection's thread.
+    ("extensions/game/src/lights_agent.rs", 2),
+    // The film recorder, on the game thread after the tick.
+    ("extensions/game/src/theater/record.rs", 2),
+];
+
+/// The crates a frame step runs in.
+const ROOTS: &[&str] = &[
+    "rewrites/render-bridge/src",
+    "rewrites/scene-extract/src",
+    "rewrites/native-render/src",
+    "extensions/game/src",
+];
+
+fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())) {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            sources(&path, out);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+/// The lines of `text` that name a forbidden item, outside comments.
+fn offending(text: &str) -> Vec<usize> {
+    let mut lines = Vec::new();
+    for (n, line) in text.lines().enumerate() {
+        if line.trim_start().starts_with("//") {
+            continue;
+        }
+        let mut rest = line;
+        while let Some(at) = rest.find("sim_bridge::world") {
+            rest = &rest[at + "sim_bridge::world".len()..];
+            let Some(after) = rest.strip_prefix("::") else {
+                // `use sim_bridge::world;` brings every name in.
+                if rest.starts_with(';') {
+                    lines.push(n + 1);
+                    break;
+                }
+                continue;
+            };
+            let ident: String = after
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            if after.starts_with('{') || FORBIDDEN.contains(&ident.as_str()) {
+                lines.push(n + 1);
+                break;
+            }
+        }
+    }
+    lines
+}
+
+#[test]
+fn the_frame_names_no_table_the_tick_writes() {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut files = Vec::new();
+    for root in ROOTS {
+        sources(&crates.join(root), &mut files);
+    }
+    let mut found = Vec::new();
+    for file in files {
+        // This file's own scan test names them.
+        if file.ends_with("frame_world_ratchet.rs") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&file).unwrap();
+        let lines = offending(&text);
+        if lines.is_empty() {
+            continue;
+        }
+        let rel = file
+            .strip_prefix(&crates)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        found.push((rel, lines));
+    }
+    let mut problems = Vec::new();
+    for (file, lines) in &found {
+        let allowed = ALLOWED
+            .iter()
+            .find(|(f, _)| f == file)
+            .map_or(0, |(_, n)| *n);
+        if lines.len() > allowed {
+            problems.push(format!(
+                "{file}: {} lines name the sim's tables (allowed {allowed}), at {lines:?}",
+                lines.len()
+            ));
+        }
+    }
+    for (file, allowed) in ALLOWED {
+        let have = found
+            .iter()
+            .find(|(f, _)| f == file)
+            .map_or(0, |(_, l)| l.len());
+        if have < *allowed {
+            problems.push(format!(
+                "{file}: down to {have} lines, lower its allowance from {allowed}"
+            ));
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "the frame's reads go through sim_bridge::frame_world:\n{}",
+        problems.join("\n")
+    );
+}
+
+#[test]
+fn the_scan_finds_a_name_and_skips_a_comment() {
+    let text = "let t = sim_bridge::world::objects();\n// sim_bridge::world::WORLD\nsim_bridge::world::SimWorld::process()\nuse sim_bridge::world::{a, b};";
+    assert_eq!(offending(text), vec![1, 4]);
+}

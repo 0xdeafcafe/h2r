@@ -62,6 +62,7 @@ pub mod present;
 pub mod tick;
 pub mod unit_mouth;
 pub mod net_world;
+pub mod frame_world;
 pub mod world;
 #[cfg(test)]
 mod untyped;

@@ -189,6 +189,21 @@ Proof: the unit tests in `tick_writes.rs` and `render_counters.rs` (a drawn fram
 
 It is host memory, outside guest RAM: no checkpoint, film, keyframe or hash holds it. A revert or a film seek drops it, and the next frame rebuilds it. **Design.**
 
+## The frame reads its own tables
+
+The sim owns the object pool and the players in Rust. The frame step reads them through a `FrameWorld` (`sim-bridge/src/frame_world.rs`): an object table and a players state of its own, so that nothing the tick does changes what the frame sees, and the frame can run on a thread of its own.
+
+| Step | Where |
+|---|---|
+| Fill, at the `RENDER_FRAME` entry (`render_bridge::one_frame::game_views`) | `FrameWorld::fill`: the arena is imported into the sim's tables, the frame's poses are built (`tick.rs::build_frame_poses`, above), then both tables are copied (`ObjectTable::frame_copy`, `PlayersState::frame_copy`: the save's encode and decode) |
+| Install | `FrameWorld::install` makes it the thread's world until the guard drops, which is the end of the frame step |
+| Read | `render_bridge::sim_view` (`with_sim_owned`, `with_objects_of`, `with_players_of`) and `one_frame::sim_locals` read through `frame_world::{with_tables, with_objects, with_players}` |
+| Outside a frame step (a menu frame, a test) | no world is installed, and the same calls read the sim's tables under their locks; `frame_world::live_reads` counts them |
+
+The fill's import and pose build still write the sim's tables, on the game thread at the frame's entry, as the serial frame always did; they move into the frame's own table when the frame step leaves the game thread. Lights and effect parts have no frame reader that names them yet, so `FrameWorld` holds neither.
+
+Proof: `frame_world_ratchet::the_frame_names_no_table_the_tick_writes` (`render-bridge`) fails when a file in `render-bridge`, `scene-extract`, `native-render` or the game crate names `sim_bridge::world::{objects, lights, effects, WORLD, with_players, lock*}` and so on, beyond the two allowed non-frame files it lists, whose counts only fall; `sim_view::tests::the_frame_reads_its_own_tables_while_the_ticks_change` changes the sim's tables under an installed world and reads the entry's.
+
 ## The proof
 
 | Check | What runs | Pass |
