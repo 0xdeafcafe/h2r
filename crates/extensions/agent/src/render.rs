@@ -27,6 +27,9 @@
 //!   host's [`ParticlesSource`] ([`set_particles_source`]); CPU only.
 //! - `render.pick`: what is under a point of the main view, the host's
 //!   [`PickSource`] ([`set_pick_source`]) over the guest's memory.
+//! - `render.flares`: the lens flare array's entries, their tests and the
+//!   last flare pass, the host's [`FlaresSource`] ([`set_flares_source`])
+//!   over the guest's memory.
 //! - `render.parity`: compares one presented reference frame to a private
 //!   rendering of its sealed scene, through the host's [`ParitySource`].
 //!
@@ -422,6 +425,11 @@ pub type ParticlesSource = fn(&agent_proto::RenderParticlesParams) -> Result<age
 pub type PickSource =
     fn(&mut dyn guest_layout::GuestMemory, &agent_proto::RenderPickParams) -> Result<agent_proto::RenderPick, String>;
 
+/// Fills `render.flares`: the flare array's entries as the params ask, read
+/// with the guest's memory.
+pub type FlaresSource =
+    fn(&mut dyn guest_layout::GuestMemory, &agent_proto::RenderFlaresParams) -> Result<agent_proto::RenderFlares, String>;
+
 mod parity;
 pub use parity::{ParityRequest, ParitySource};
 
@@ -456,6 +464,7 @@ pub struct Hosted {
     scene: Mutex<Option<SceneSource>>,
     object: Mutex<Option<ObjectSource>>,
     pick: Mutex<Option<PickSource>>,
+    flares: Mutex<Option<FlaresSource>>,
     particles: Mutex<Option<ParticlesSource>>,
     target: Mutex<Option<TargetSource>>,
     parity: Mutex<Option<ParitySource>>,
@@ -478,6 +487,7 @@ impl Hosted {
             scene: Mutex::new(None),
             object: Mutex::new(None),
             pick: Mutex::new(None),
+            flares: Mutex::new(None),
             particles: Mutex::new(None),
             target: Mutex::new(None),
             parity: Mutex::new(None),
@@ -519,6 +529,14 @@ impl Hosted {
 
     fn pick_source(&self) -> Option<PickSource> {
         *self.pick.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn set_flares_source(&self, f: FlaresSource) {
+        *self.flares.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+
+    fn flares_source(&self) -> Option<FlaresSource> {
+        *self.flares.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn object_source(&self) -> Option<ObjectSource> {
@@ -582,6 +600,11 @@ pub fn set_target_source(f: TargetSource) {
 /// Registers `render.pick`'s source (boot's scene glue).
 pub fn set_pick_source(f: PickSource) {
     HOSTED.set_pick_source(f);
+}
+
+/// Registers `render.flares`' source (boot's scene glue).
+pub fn set_flares_source(f: FlaresSource) {
+    HOSTED.set_flares_source(f);
 }
 
 /// Registers `render.scene`'s source (boot's scene glue).
@@ -1157,6 +1180,24 @@ pub fn add_frame_methods(agent: &Agent, capture: &'static FrameCapture, hosted: 
         let answer = ctx.with_guest(|m| source(m, &p).map_err(|e| RpcError::new(code::UNAVAILABLE, e)))?;
         reply(serde_json::to_value(answer))
     });
+    agent.add_game_method(method::RENDER_FLARES, Access::Read, move |v, ctx| {
+        let p: agent_proto::RenderFlaresParams = if v.is_null() {
+            Default::default()
+        } else {
+            serde_json::from_value(v).map_err(invalid)?
+        };
+        if p.view.is_some_and(|v| v >= 4) {
+            return Err(RpcError::new(code::INVALID_PARAMS, "view is 0 to 3"));
+        }
+        let source = hosted.flares_source().ok_or_else(|| {
+            RpcError::new(
+                code::UNAVAILABLE,
+                "render.flares reads the native flare query and pass, and nothing registered a source",
+            )
+        })?;
+        let answer = ctx.with_guest(|m| source(m, &p).map_err(|e| RpcError::new(code::UNAVAILABLE, e)))?;
+        reply(serde_json::to_value(answer))
+    });
     agent.add_game_method(method::RENDER_PARITY, Access::Act, move |v, ctx| {
         let p: ParityParams = serde_json::from_value(v).map_err(invalid)?;
         if !p.arm {
@@ -1724,6 +1765,32 @@ mod frame_scene_tests {
             }],
             ..Default::default()
         })
+    }
+
+    fn one_flare(_: &mut dyn guest_layout::GuestMemory, p: &agent_proto::RenderFlaresParams) -> Result<agent_proto::RenderFlares, String> {
+        let entry = agent_proto::FlareEntry { view: p.view.unwrap_or(0), lens: Some("needle".into()), byte: 200, ..Default::default() };
+        let keep = p.lens.as_deref().is_none_or(|l| "needle".contains(l));
+        Ok(agent_proto::RenderFlares { on: true, entries: if keep { vec![entry] } else { Vec::new() }, ..Default::default() })
+    }
+
+    #[test]
+    fn render_flares_needs_a_source_and_passes_the_view_and_lens() {
+        let r = Rig::new();
+        let ask = |p: Value| {
+            r.send(method::RENDER_FLARES, p);
+            r.agent.on_tick(&mut WithGuest(guest_layout::testing::FakeGuest::new()));
+            serde_json::from_str::<Value>(&r.rx.recv_timeout(Duration::from_millis(200)).unwrap()).unwrap()
+        };
+        let e = ask(json!(null));
+        assert_eq!(e["error"]["code"], code::UNAVAILABLE, "{e}");
+        assert!(e["error"]["message"].as_str().unwrap().contains("nothing registered"));
+        r.hosted.set_flares_source(one_flare);
+        let all = ask(json!(null));
+        assert_eq!(all["result"]["entries"][0]["byte"], 200, "{all}");
+        assert_eq!(ask(json!({"view": 2}))["result"]["entries"][0]["view"], 2);
+        assert!(ask(json!({"lens": "rocket"}))["result"]["entries"].as_array().unwrap().is_empty());
+        assert_eq!(ask(json!({"view": 4}))["error"]["code"], code::INVALID_PARAMS);
+        assert_eq!(ask(json!({"object": 1}))["error"]["code"], code::INVALID_PARAMS);
     }
 
     #[test]

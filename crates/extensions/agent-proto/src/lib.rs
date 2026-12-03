@@ -53,6 +53,7 @@ pub mod route;
 pub mod rules;
 pub mod raw;
 mod render;
+mod render_flares;
 pub mod sim_arms;
 pub mod sim;
 pub mod state;
@@ -65,6 +66,7 @@ pub use client::{CallError, Client, ConnectionShutdown};
 pub use endpoint::Endpoint;
 pub use load::{LoadParams, LoadRecord, LoadSegment, Loads};
 pub use pad::{AtTick, Now, PAD_BUTTONS, PadParams, PadStep};
+pub use render_flares::{FlareEntry, FlarePass, FlarePassEntry, FlareReflection, FlareSlot, RenderFlares, RenderFlaresParams};
 pub use render::{
     CaptureCamera, CaptureLighting, CaptureOptions, CaptureReply, CaptureSource, CompareParams, CompareReply,
     CurrentView, CurrentViewParams, DisplayRateStats, DrawRecord, EffectFlareStats, EffectParticleStats, EffectStats,
@@ -376,6 +378,10 @@ pub mod method {
     /// along the camera's ray, nearest first ([`crate::RenderPickParams`],
     /// [`crate::RenderPick`]).
     pub const RENDER_PICK: &str = "render.pick";
+    /// The lens flare array: each entry's lens, view, visibility byte, test
+    /// counts and what the view's last flare pass made of it
+    /// ([`crate::RenderFlaresParams`], [`crate::RenderFlares`]).
+    pub const RENDER_FLARES: &str = "render.flares";
     /// One frame-graph target or engine texture of the next frame that
     /// walks, written to a PNG ([`crate::RenderTargetParams`],
     /// [`crate::RenderTargetReply`]).

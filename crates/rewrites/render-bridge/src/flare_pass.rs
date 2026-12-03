@@ -51,7 +51,7 @@ const CAMERA: u32 = 0x004b_9da0;
 /// reflection's spin is measured on (`0x0002f2d0`).
 const BASIS: u32 = 0x004b_9e4c;
 /// The scale of a visibility byte.
-const VISIBILITY_SCALE: u32 = 0x0052_34c8;
+pub const VISIBILITY_SCALE: u32 = 0x0052_34c8;
 /// A pointer to the colour a lens without a tint uses (three floats at
 /// `+4`).
 const DEFAULT_TINT: u32 = 0x0046_86cc;
@@ -159,6 +159,59 @@ pub struct Walked {
     pub overflow: bool,
     /// The view's active entries the callback was given.
     pub lenses: u32,
+    /// What the callback made of each entry, in walk order (`render.flares`).
+    pub entries: Vec<EntryWalk>,
+}
+
+/// One reflection the callback made: its index in the lens's list and what
+/// it drew with.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ReflectionMade {
+    pub index: u32,
+    pub brightness: f32,
+    pub radius: f32,
+    pub colour: [f32; 3],
+}
+
+/// What the callback made of one entry (`render.flares`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EntryWalk {
+    pub index: u32,
+    pub datum: u32,
+    pub point: [f32; 3],
+    /// Where the callback returned with nothing drawn: `no_lens` (no
+    /// datum), `no_reflections` (the lens lists none), `hidden` (its
+    /// visibility, with its linked entry's, is 0). `None`: it reached the
+    /// reflections.
+    pub stopped: Option<&'static str>,
+    /// `0x00020d80`'s visibility, its linked entry's folded in (1 for a
+    /// lens flagged `2` or an untracked entry).
+    pub visibility: f32,
+    /// The entry's own visibility.
+    pub own: f32,
+    /// The brightness the reflections scale: the payload's alpha, the
+    /// angle and distance fades, the visibility and the lens's function.
+    pub brightness: f32,
+    pub reflections: Vec<ReflectionMade>,
+    /// Reflections the loop passed over (no brightness or no size).
+    pub skipped: u32,
+    /// The entry went on the late list (a glowing lens).
+    pub late: bool,
+}
+
+/// The last pass of a view: its frame and what each entry made.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LastWalk {
+    pub view: u32,
+    pub frame: u32,
+    pub entries: Vec<EntryWalk>,
+}
+
+static LAST: std::sync::Mutex<[Option<LastWalk>; 4]> = std::sync::Mutex::new([None, None, None, None]);
+
+/// The last pass that walked `view` (`render.flares`).
+pub fn last_walk(view: u32) -> Option<LastWalk> {
+    LAST.lock().unwrap_or_else(|e| e.into_inner()).get(view as usize).cloned().flatten()
 }
 
 /// The passes' counts since the start, for `render.stats`'
@@ -280,14 +333,24 @@ fn tint_function(m: &Rd, env: &Env, reference: u32, t: f32) -> Result<[f32; 3], 
 /// `0x0002e9e0(entry, payload)`: the entry's reflections and late glow.
 /// `Ok` with nothing added where the callback returns without drawing.
 fn callback(m: &Rd, env: &Env, entry: &Entry, out: &mut Walked) -> Result<(), Cause> {
+    let mut made = EntryWalk { index: entry.index, ..EntryWalk::default() };
+    let r = made_by(m, env, entry, &mut made, out);
+    out.entries.push(made);
+    r
+}
+
+fn made_by(m: &Rd, env: &Env, entry: &Entry, made: &mut EntryWalk, out: &mut Walked) -> Result<(), Cause> {
     let payload = entry.payload();
     // `0x0002e3f0`: the datum, the point, the direction and the colours.
     let datum = m.u32(payload)?;
+    made.datum = datum;
     if datum == u32::MAX {
+        made.stopped = Some("no_lens");
         return Ok(());
     }
     let tag = m.u32(m.u32(fl::TAGS)?.wrapping_add((datum & 0xffff) * 16).wrapping_add(8))?;
     let point = m.three(payload.wrapping_add(4))?;
+    made.point = point;
     let mut direction = [0.0; 3];
     for (i, d) in direction.iter_mut().enumerate() {
         *d = f32::from(m.u8(payload.wrapping_add(0x10 + i as u32))?) * env.direction - env.one;
@@ -313,20 +376,25 @@ fn callback(m: &Rd, env: &Env, entry: &Entry, out: &mut Walked) -> Result<(), Ca
     };
 
     let count = m.u32(tag.wrapping_add(0x40))? as i32;
+    let mut own = env.one;
+    if entry.flags & 3 == 3 {
+        own = clamp01(f32::from(entry.byte()) * env.visibility);
+    }
+    made.own = own;
     if count <= 0 {
+        made.stopped = Some("no_reflections");
         return Ok(());
     }
     let mut visibility = env.one;
     if tag_flags & 2 == 0 {
         visibility = linked_visibility(m, env, entry)?;
+        made.visibility = visibility;
         if !(visibility > 0.0) {
+            made.stopped = Some("hidden");
             return Ok(());
         }
     }
-    let mut own = env.one;
-    if entry.flags & 3 == 3 {
-        own = clamp01(f32::from(entry.byte()) * env.visibility);
-    }
+    made.visibility = visibility;
 
     // The flare against the camera.
     let d = [point[0] - env.camera[0], point[1] - env.camera[1], point[2] - env.camera[2]];
@@ -368,6 +436,7 @@ fn callback(m: &Rd, env: &Env, entry: &Entry, out: &mut Walked) -> Result<(), Ca
         let v = property_at(m.0, env.fp.mxcsr, env.fp.x87_control, r, t).map_err(|_| "function")?;
         bright = v * bright;
     }
+    made.brightness = bright;
 
     if bright > 0.0 {
         let mode = i32::from(m.u16(tag.wrapping_add(0x2c))? as i16);
@@ -396,6 +465,7 @@ fn callback(m: &Rd, env: &Env, entry: &Entry, out: &mut Walked) -> Result<(), Ca
             let flags = m.u16(at)?;
             let brightness = shade * if flags & 0x20 == 0 { bright } else { own_bright };
             if !(brightness > 0.0) || !(size > 0.0) {
+                made.skipped += 1;
                 continue;
             }
             let mut angle = g(0xc)? * env.degrees;
@@ -420,6 +490,7 @@ fn callback(m: &Rd, env: &Env, entry: &Entry, out: &mut Walked) -> Result<(), Ca
             }
             let frame = ReflectionFrame { angle, radius, tint: colour, scales, brightness, axis, point };
             out.reflections.push(reflection_billboard(m.0, &frame, tag, at)?);
+            made.reflections.push(ReflectionMade { index: i, brightness, radius, colour });
         }
     }
 
@@ -427,6 +498,7 @@ fn callback(m: &Rd, env: &Env, entry: &Entry, out: &mut Walked) -> Result<(), Ca
     if tag_flags & 1 != 0 {
         if out.late.len() < fl::LATE_MAX as usize {
             out.late.push((datum, point));
+            made.late = true;
         } else {
             out.overflow = true;
         }
@@ -469,12 +541,16 @@ pub fn pass(
     let unwritable = |_| "unwritable";
     mem.set_u8(LATE_FLAG, 0).map_err(unwritable)?;
     mem.set_u32(fl::LATE_COUNT, 0).map_err(unwritable)?;
-    let Some(walked) = walk(&*mem, view, fp)? else { return Ok(()) };
+    let Some(mut walked) = walk(&*mem, view, fp)? else { return Ok(()) };
     {
         let mut s = STATS.lock().unwrap_or_else(|e| e.into_inner());
         s.passes += 1;
         s.lenses += u64::from(walked.lenses);
         s.reflections += walked.reflections.len() as u64;
+    }
+    let frame = mem.u32(fl::FRAME).map_err(|_| "unread")?;
+    if let Some(last) = LAST.lock().unwrap_or_else(|e| e.into_inner()).get_mut(view as usize) {
+        *last = Some(LastWalk { view, frame, entries: std::mem::take(&mut walked.entries) });
     }
     for (i, (datum, at)) in walked.late.iter().enumerate() {
         let slot = fl::LATE + 16 * i as u32;
@@ -600,6 +676,27 @@ mod tests {
         assert_eq!((b.material.bitmap, b.material.image), (0xe001_0002, 2));
         assert_eq!(b.colour >> 24, 0xff, "seen fully");
         assert_eq!(walked.late, vec![(7, [0.0, 0.0, 10.0])]);
+    }
+
+    /// `render.flares`' record: each entry's visibility, brightness and
+    /// reflections, or where the callback stopped; the pass keeps the
+    /// view's last.
+    #[test]
+    fn the_walk_records_what_each_entry_made() {
+        let mut m = mem();
+        entry(&mut m, 0, 0, 0, [0.0, 0.0, 10.0]);
+        entry(&mut m, 1, 0, 0, [0.0, 0.0, 20.0]);
+        m.set_u32(fl::entry_addr(1), 0).unwrap();
+        let walked = walk(&m, 0, FP).unwrap().unwrap();
+        let [seen, hidden] = &walked.entries[..] else { panic!("{:?}", walked.entries) };
+        assert_eq!((seen.index, seen.datum, seen.stopped, seen.late), (0, 7, None, true));
+        assert_eq!((seen.visibility, seen.own, seen.brightness), (1.0, 1.0, 1.0));
+        assert_eq!(seen.reflections, [ReflectionMade { index: 0, brightness: 1.0, radius: 1.0, colour: [1.0; 3] }]);
+        assert_eq!((hidden.index, hidden.stopped, hidden.visibility, hidden.late), (1, Some("hidden"), 0.0, false));
+        assert!(hidden.reflections.is_empty());
+        pass(&mut m, 0, FP, &mut |_, _| Ok(()), &mut |_, _, _| {}).unwrap();
+        let last = last_walk(0).expect("the pass keeps its walk");
+        assert_eq!((last.view, last.frame, last.entries.len()), (0, 5, 2));
     }
 
     #[test]
