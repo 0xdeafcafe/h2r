@@ -875,6 +875,52 @@ ask nothing, determinism and a snapshot round trip, clears),
 `input::hand_command::tests` (`claim_swap`, `expire`, the right command),
 `headset::tests` (the pickup hold leaves the button alone).
 
+### Jackal shield
+
+A dead Jackal's shield becomes a salvage item the left hand wears beside a
+one-handed gun. The pure part is `crates/extensions/game/src/shield_hand.rs`
+(a function of the admitted inputs and a `Scene` the glue reads from the sim);
+the hold is `Owner::Shield` in `input::hand_command`. The retail facts are in
+[the retail facts note](notes/2026-12-03-vr-hands-retail-facts.md), section 4:
+the shield is a region and damage section of the Jackal's model, not a weapon.
+
+| Step | Rule |
+|---|---|
+| Salvage | a `Death` with `had_shield` (the `shield` region present, not the `shieldless` variant) asks one `Spawn` with the section's `Charge`; the Jackal's datum handle is kept, so a Jackal is salvaged once however often the death is reported. The glue makes one item of the shield weapon, and calls `State::spawned(jackal, item)` |
+| Take | the nearest item within `FOCUS_M` (0.30 m) of the left grip is offered; a left grip press within `GRAB_M` (0.15 m), unobstructed, takes it (`Authority::resolve`, `Owner::Shield`); `Out::equip` puts it in the left weapon slot |
+| Refusals | `Left hand occupied` (the left slot holds a weapon, or the hand holds something), then `Sidearm needed` (the right gun is two-handed or absent); the prompt is `Out::prompt`, the authority logs `Rejected(Illegal)` |
+| Worn | the grip, a fresh press and a lost hand do not end the hold: `hand_command` ignores the edges for `Owner::Shield` and `lost_ticks` counts the lost ticks. The wrist is the left grip's last valid pose |
+| Field | up while worn, tracked within `FREEZE_TICKS` (3) and charged (`Out::field_up`, `State::field_up`); lost longer it is suspended (lowered), regained it stands again from the next valid pose |
+| Block | `State::block(scene, shot)`: the shot (rig metres, unit direction) meets the plane at the accepted wrist pose (`zone_of`); the zone is `Centre`, `Rim` (inside the edge by `rim`), `Notch` (the cut-out), `Miss` (off the ellipse) or `Rear` (from behind, when the rear does not block). Centre and rim block and spend the charge; the others pass whole. `Block::at` is the distance along the shot, for the glue to compare with the world's own hit (first intersection wins) |
+| Energy | integers (milli-units, ticks): `Charge::absorb` holds up to the energy and returns the overflow to the wearer; a hit waits `hit_delay`, a depletion `depleted_delay`, then `capacity / recharge_ticks` a tick; a depleted field holds nothing until full. Every item's charge advances each tick, so the depletion and the wait persist across a drop and a pickup |
+| Drop | left Y (`Scene::drop`, the glue's edge): `Out::drop` gives the item and the hand's place; `Authority::expire` frees the hand |
+| Clear | death and a vehicle release the hold; a level clears the items and the salvage ledger; an item the sim no longer lists ends the hold; `State` is serde for the snapshot |
+
+Not read statically (`h2 tag` has no `coll`, `hlmt` or `bipd` reader), so the
+scene carries them and a scene without them salvages nothing and names the gap
+(`Out::gap`). Each is settled by one agent API probe:
+
+| Value | Probe |
+|---|---|
+| `Values` (capacity, hit and depleted delays, recharge time) and the Jackal's charge at death | `world.raw` of a placed Jackal (`sim.ai.place`): `+0xec`, `+0xf0`, `+0x10a`, the section bytes, read before and after plasma hits and the recharge, by tick |
+| Whether the death swaps `shield` to `inactive` and whether a weapon appears | `render.object` before and after a kill; `sim.objects {kinds:["weapon"]}` |
+| `Outline` (centre, ellipse, rim, notch) and the front | Studio: the `target_shield` marker and the `shield` permutation, `model.render`, then `content/vr` |
+| `rear_blocks` and the response to a hit | shoot a placed Jackal from behind and from the front (`input.pad`, `world.raw` of its section) |
+| The overflow rule (does a hit that empties the shield reach the wearer) | the same stream: the wearer's health beside the shield's |
+
+Not done: the glue (reading deaths and the Jackal's charge, making the item,
+the left-slot equip, the left Y edge, the shot hook that calls `block`), the
+shield draw at the left hand from the Jackal model's shield permutation, the
+hit flash and controller pulse, and the feature switch. The glue waits on the
+probes above.
+
+Tests: `shield_hand::tests` (salvage once and with its charge, unread values,
+take and keep after the grip, the refusals by name, far and walled off,
+block and pass by zone and by wrist turn, depletion with overflow and the
+recharge delays, drop and pickup keeping the depletion, tracking loss,
+a vanished item and death, determinism and the snapshot),
+`input::hand_command::tests` (`a_worn_shield_outlives_the_grip_and_a_lost_hand_until_it_is_dropped`).
+
 ### Soft snap
 
 Near an enemy the aim the game uses leans toward it, as a spring, and lets

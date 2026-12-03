@@ -383,6 +383,14 @@ impl Authority {
         })
     }
 
+    /// Consecutive ticks `side` of `seat` has had no valid pose (0 while
+    /// tracked): a worn shield is suspended once it passes [`FREEZE_TICKS`].
+    pub fn lost_ticks(&self, seat: u8, side: Side) -> u8 {
+        self.hands
+            .get(seat as usize)
+            .map_or(0, |h| h[side.index()].lost)
+    }
+
     /// The recorded results, oldest first.
     pub fn log(&self) -> &VecDeque<Record> {
         &self.log
@@ -597,6 +605,11 @@ impl Authority {
 
         if !c.valid {
             hand.lost = hand.lost.saturating_add(1);
+            if hand.owner == Owner::Shield {
+                // A worn shield is not held by the grip: a lost hand only
+                // suspends it (`Authority::lost_ticks`); it stays on the wrist.
+                return (hand.lost <= FREEZE_TICKS).then_some(Outcome::Frozen);
+            }
             if hand.owner != Owner::Free {
                 if hand.lost > FREEZE_TICKS {
                     let (target, _) = self.release_hold(c.seat, c.hand);
@@ -617,6 +630,11 @@ impl Authority {
             hand.history.clear();
         }
 
+        if hand.owner == Owner::Shield {
+            // Worn on the wrist: the grip edges neither release nor refuse
+            // it; only a drop ([`Authority::expire`]) or a clear ends it.
+            return None;
+        }
         if hand.owner != Owner::Free {
             hand.history.push((c.tick, c.pose.p));
             if hand.history.len() > HISTORY {
@@ -1111,6 +1129,46 @@ mod tests {
             Outcome::Released { target: None, .. }
         ));
         assert_eq!(auth.owner(0, Side::Left), Owner::Free);
+    }
+
+    #[test]
+    fn a_worn_shield_outlives_the_grip_and_a_lost_hand_until_it_is_dropped() {
+        let mut auth = Authority::default();
+        let mut cmds = Commands::default();
+        let mut scene = Scene::new();
+        scene.owner = Owner::Shield;
+        let mut tick = 0;
+        let mut step = |auth: &mut Authority, s: Sample, cmds: &mut Commands| {
+            tick += 1;
+            let c = cmds.make(0, tick, &admit(tick, s), Some(BOX));
+            auth.resolve(&[c], &scene)
+        };
+        let took = step(&mut auth, sample(0, 1, AT, true), &mut cmds);
+        assert!(matches!(
+            took[0].outcome,
+            Outcome::Accepted { owner: Owner::Shield, .. }
+        ));
+        assert_eq!(auth.owned(0), [true, false], "a worn shield silences the gestures");
+        // The grip lets go: the shield stays.
+        step(&mut auth, sample(0, 2, AT, false), &mut cmds);
+        assert_eq!(auth.owner(0, Side::Left), Owner::Shield);
+        // A fresh press is not refused and not a second take.
+        assert!(step(&mut auth, sample(0, 3, AT, true), &mut cmds).is_empty());
+        // The hand is lost for longer than the freeze: suspended, never released.
+        let mut lost = sample(0, 4, AT, false);
+        lost.hands = None;
+        for id in 4..12 {
+            lost.id = id;
+            step(&mut auth, lost.clone(), &mut cmds);
+        }
+        assert_eq!(auth.owner(0, Side::Left), Owner::Shield);
+        assert!(auth.lost_ticks(0, Side::Left) > FREEZE_TICKS);
+        step(&mut auth, sample(0, 13, AT, false), &mut cmds);
+        assert_eq!(auth.lost_ticks(0, Side::Left), 0, "tracked again");
+        // Only a drop ends it.
+        assert!(auth.expire(20, 0, Side::Left).is_some());
+        assert_eq!(auth.owner(0, Side::Left), Owner::Free);
+        assert_eq!(auth.target(0, Side::Left), None);
     }
 
     /// The right hand thrusting forward fast, the left at rest.
