@@ -2707,14 +2707,18 @@ impl native_render::stage::Stage for ObjectsPass {
 
     /// Both eyes in one multiview pass (docs/rewrites/native-render/stereo-single-pass.md)
     /// when every draw reads its eye through the eye block
-    /// (`LitObjects::stereo_ready`) and Dynamic lighting's sun block (one
-    /// view's) is not read, and each draw's multiview pipeline is made:
-    /// until then the eyes are walked apart.
+    /// (`LitObjects::stereo_ready`) and, under Dynamic lighting, the world
+    /// stage of the run writes the sun's block for both eyes
+    /// ([`native_render::stereo::single_pass::sun_block_stereo`]), and each
+    /// draw's multiview pipeline is made: until then the eyes are walked
+    /// apart.
     fn stereo(
         &mut self, device: &wgpu::Device, (color, depth): (wgpu::TextureFormat, wgpu::TextureFormat),
         lighting: native_render::lighting::Lighting,
     ) -> bool {
-        if lighting == native_render::lighting::Lighting::Dynamic || self.texaccum.is_some() || self.draws.is_empty() {
+        let sun_unshared = lighting == native_render::lighting::Lighting::Dynamic
+            && !native_render::stereo::single_pass::sun_block_stereo();
+        if sun_unshared || self.texaccum.is_some() || self.draws.is_empty() {
             return false;
         }
         let mut lit = self.models.lit.lock().unwrap_or_else(|e| e.into_inner());

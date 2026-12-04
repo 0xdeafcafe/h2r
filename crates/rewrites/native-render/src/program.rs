@@ -1267,7 +1267,7 @@ fn translate_program(
             "vertex program reads registers we do not supply ({unsupplied:#06x})"
         ));
     }
-    let vs = vsh::translate(
+    let mut vs = vsh::translate(
         &program,
         &VertexOptions {
             provided_inputs: p.provided_inputs,
@@ -1330,7 +1330,18 @@ fn translate_program(
             _ => {}
         }
     }
-    let wgsl = shaders::link(&vs, &ps).map_err(|e| e.to_string())?;
+    let mut wgsl = shaders::link(&vs, &ps).map_err(|e| e.to_string())?;
+    // A stereo program's fragment too reads its eye (the sun's block):
+    // `fs_stereo` beside the vertex entry, or no stereo program at all.
+    if let Some(entry) = vs.stereo_entry.as_mut() {
+        match stereo_fragment(&wgsl) {
+            Some((mono, stereo)) => {
+                wgsl = mono;
+                entry.push_str(&stereo);
+            }
+            None => vs.stereo_entry = None,
+        }
+    }
     let mut vertex = VertexUniforms::default();
     vertex.constants[TEXCOORD_DECOMPRESSION] = [1.0, 1.0, 0.0, 0.0];
     vertex.constants[POSITION_DECOMPRESSION] = [1.0; 4];
@@ -1378,6 +1389,27 @@ fn translate_program(
         def,
         pixel_options: options,
     })
+}
+
+/// A linked stereo program's fragment as two entry points
+/// (docs/rewrites/native-render/stereo-single-pass.md): the module with
+/// `fs_main` a thin entry over `xps_fragment`, and the text of `fs_stereo`
+/// (appended where the device draws multiview) which sets `xps_eye` from
+/// `@builtin(view_index)` first, for the sun's block to read its eye's
+/// rows. `None` when the module has no `fs_main` of the translator's.
+fn stereo_fragment(wgsl: &str) -> Option<(String, String)> {
+    const HEAD: &str = "@fragment\nfn fs_main(v: XboxVaryings, @builtin(front_facing) front: bool) -> ";
+    // The entry's return type, and the helper's (a plain function's
+    // result carries no `@location`).
+    let (ret, plain) = [("XpsOut", "XpsOut"), ("@location(0) vec4f", "vec4f")]
+        .into_iter()
+        .find(|(ret, _)| wgsl.contains(&format!("{HEAD}{ret} {{")))?;
+    let mono = wgsl.replacen(&format!("{HEAD}{ret} {{"), &format!("fn xps_fragment(v: XboxVaryings, front: bool) -> {plain} {{"), 1);
+    let entry = |name: &str, view: &str, set: &str| {
+        format!("\n@fragment\nfn {name}(v: XboxVaryings, @builtin(front_facing) front: bool{view}) -> {ret} {{\n{set}    return xps_fragment(v, front);\n}}\n")
+    };
+    let set = if wgsl.contains("var<private> xps_eye") { "    xps_eye = view;\n" } else { "" };
+    Some((format!("{mono}{}", entry("fs_main", "", "")), entry("fs_stereo", ", @builtin(view_index) view: u32", set)))
 }
 
 /// The layer-1 vertex program can forward an unstreamed immediate register

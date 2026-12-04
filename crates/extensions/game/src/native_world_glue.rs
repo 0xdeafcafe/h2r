@@ -1093,27 +1093,7 @@ impl native_render::stage::Stage for WorldPass {
         let occlusion = Some((t.depth.texture(), &lens, PassViewport { x, y, width, height }, self.token));
         let culled = gpu.culled_selection_draws(&t.uploads, &t.device, &t.queue, t.color_format, t.depth_format, t.size,
             selection, &view, &cull_camera, t.lighting, accumulation, occlusion);
-        // The Lighting row's Dynamic value: this view's cascades and block,
-        // from the lens the view shows. A level with no sun bake draws
-        // retail's lightmaps, said once.
-        let sun = if t.lighting == gfx::external::Lighting::Dynamic {
-            let casters = native_render::sun_world::caster_meshes(&t.device, self.map_epoch, &self.casters);
-            // The view's local lights (the light stages' offer) are planned
-            // with it and published for the light passes after this stage;
-            // a view with no sun withdraws the last frame's.
-            let lights = native_render::local_shadows::take_offer(self.view);
-            // The cascades are fitted to the depth slices the view's pixels
-            // pick them by: an eye's own camera while one walks.
-            let sun_camera = native_render::immersive::walking_camera().unwrap_or(self.cull_camera);
-            let frame = gpu.sun_frame(&view, &sun_camera, &casters, &lights);
-            if frame.is_none() {
-                native_render::local_shadows::withdraw(&t.device);
-                note_no_sun(&self.ready, gpu.has_sun());
-            }
-            frame
-        } else {
-            None
-        };
+        let sun = self.sun_frame(gpu, t, &view);
         let encoded = culled.map(|mut culled| {
             if let Some(sun) = &sun {
                 culled.draws.writes.extend(sun.writes.iter().cloned());
@@ -1128,23 +1108,28 @@ impl native_render::stage::Stage for WorldPass {
     }
 
     /// Both eyes in one multiview pass (docs/rewrites/native-render/stereo-single-pass.md)
-    /// unless the view reads something per eye the eye block does not
-    /// carry: Dynamic lighting's sun block (one view's rows and cascades)
-    /// or the texture accumulation target (the eye's own). Every program
-    /// of the selection needs its multiview pipeline made: until it is, the
-    /// eyes are walked apart.
+    /// unless the view reads the texture accumulation target (the eye's
+    /// own). Dynamic lighting's sun block holds both eyes' rows
+    /// ([`Self::sun_frame`]), so the stages after this one read it
+    /// ([`native_render::stereo::single_pass::sun_block_stereo`]). Every
+    /// program of the selection needs its multiview pipeline made: until it
+    /// is, the eyes are walked apart.
     fn stereo(
         &mut self, device: &wgpu::Device, (color, depth): (wgpu::TextureFormat, wgpu::TextureFormat),
         lighting: native_render::lighting::Lighting,
     ) -> bool {
-        if lighting == native_render::lighting::Lighting::Dynamic || self.selection.texaccum.is_some() {
+        if self.selection.texaccum.is_some() {
             return false;
         }
         let mut guard = self.ready.gpu();
         let Some(gpu) = guard.as_mut().filter(|gpu| gpu.has_programs()) else { return false };
         configure_world(gpu, depth, self.cull, &self.stencil);
         let _multiview = native_render::program::multiview_scope();
-        gpu.prewarm_world(device, color, depth, &self.selection)
+        let ready = gpu.prewarm_world(device, color, depth, &self.selection);
+        if ready && lighting == native_render::lighting::Lighting::Dynamic {
+            native_render::stereo::single_pass::set_sun_block_stereo(true);
+        }
+        ready
     }
 
     /// [`Self::record`] for both eyes: the selection culled once against
@@ -1169,15 +1154,47 @@ impl native_render::stage::Stage for WorldPass {
         let [x, y, width, height] = stage_viewport(request, t.size);
         let culled = gpu.culled_selection_draws(&t.uploads, &t.device, &t.queue, t.color_format, t.depth_format, t.size,
             selection, &view, &cull_camera, t.lighting, None, None);
-        let encoded = culled.map(|culled| {
+        let sun = self.sun_frame(gpu, t, &view);
+        let encoded = culled.map(|mut culled| {
+            if let Some(sun) = &sun {
+                culled.draws.writes.extend(sun.writes.iter().cloned());
+            }
             encoded_world(t, culled.draws, culled.late, culled.dispatch,
-                gfx::ScissorRect { x: x as u32, y: y as u32, width: width as u32, height: height as u32 }, None,
+                gfx::ScissorRect { x: x as u32, y: y as u32, width: width as u32, height: height as u32 }, sun,
                 Some(native_render::stereo::single_pass::MULTIVIEW_MASK))
         });
         match encoded {
             Ok(e) => native_render::stage::StageWork::Encoded(e),
             Err(why) => unimplemented!("world stereo: {why}"),
         }
+    }
+}
+
+impl WorldPass {
+    /// The Lighting row's Dynamic value: this view's cascades and block,
+    /// from the lens the view shows. A level with no sun bake draws
+    /// retail's lightmaps, said once. In a stereo run
+    /// ([`Self::record_stereo`]) the block holds both eyes' rows.
+    fn sun_frame(
+        &self, gpu: &GpuWorld, t: &gfx::external::ExternalAttachments, view: &ViewInputs,
+    ) -> Option<native_render::gpu::SunFrame> {
+        if t.lighting != gfx::external::Lighting::Dynamic {
+            return None;
+        }
+        let casters = native_render::sun_world::caster_meshes(&t.device, self.map_epoch, &self.casters);
+        // The view's local lights (the light stages' offer) are planned
+        // with it and published for the light passes after this stage;
+        // a view with no sun withdraws the last frame's.
+        let lights = native_render::local_shadows::take_offer(self.view);
+        // The cascades are fitted to the depth slices the view's pixels
+        // pick them by: an eye's own camera while one walks.
+        let sun_camera = native_render::immersive::walking_camera().unwrap_or(self.cull_camera);
+        let frame = gpu.sun_frame(view, &sun_camera, &casters, &lights);
+        if frame.is_none() {
+            native_render::local_shadows::withdraw(&t.device);
+            note_no_sun(&self.ready, gpu.has_sun());
+        }
+        frame
     }
 }
 
