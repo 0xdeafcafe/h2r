@@ -43,6 +43,58 @@ pub fn register_screens() {
     crate::forge_screens::register_screens();
 }
 
+/// The future of Firefight's game end, as core asks for it
+/// (`crate::mode_hooks::Firefight::end_game`).
+fn firefight_end_game(cx: &guest_layout::entry::Cx) -> crate::mode_hooks::EndGame<'_> {
+    Box::pin(crate::firefight::guest::end_game(cx))
+}
+
+/// Puts each mode's functions where core asks for them, so core names no
+/// mode (`crate::mode_hooks`, `crate::forge_view`). Each block is beside
+/// where the mode installs: Firefight at `install_with`, the Superbounce
+/// mode at its `install`, the Forge at `forge_glue::install` (the plan's)
+/// and Theater's film with Local Forge. [`register_core_film`] calls it
+/// before any feature runs.
+pub fn register_mode_hooks() {
+    use crate::mode_hooks as mh;
+    // Firefight (`crate::firefight::feature::install_with`).
+    mh::set_firefight(mh::Firefight {
+        set_options: |source| match crate::firefight::feature::AgentSource::installed().0 {
+            Some(shared) => {
+                shared.lock().set_options(source);
+                true
+            }
+            None => false,
+        },
+        players: |m| {
+            crate::firefight::runtime::read_players(m)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|(p, _)| (p.slot, p.team))
+                .collect()
+        },
+        end_game: firefight_end_game,
+    });
+    // The Superbounce mode and its verifier (`crate::superbounce_mode::install`).
+    mh::set_superbounce(mh::Superbounce {
+        collect_awards: crate::superbounce_mode::collect_awards,
+        take_awards: crate::superbounce_mode::take_awards,
+        keep_waypoint_inset: |mem| {
+            let on = crate::superbounce_mode::hud_state().is_some();
+            crate::superbounce_readout::keep_waypoint_inset(mem, on);
+        },
+        verify_calls: || crate::superbounce_verify::calls().cloned(),
+    });
+    // Local Forge (`crate::forge_glue::install`) and Theater's film of its
+    // monitors (`crate::theater::forge_film`).
+    mh::set_forge(mh::Forge { staged_nav: crate::forge_glue::nav::staged });
+    crate::forge_view::set_monitor(crate::forge_controls::monitor);
+    crate::forge_view::set_film(crate::forge_view::Film {
+        active: crate::theater::forge_film::active,
+        draws: |bodies, rgb| crate::theater::forge_film::draws(bodies, rgb),
+    });
+}
+
 /// The light host's switch defaults.
 pub fn profile_switches(mut switches: hooks::Switches, light: bool) -> hooks::Switches {
     if light {
@@ -207,6 +259,7 @@ pub fn register_core_film(
         Arc::new(crate::loaded_map::EditorSources::new(vfs, handle))
     });
     register_screens();
+    register_mode_hooks();
     let rt: &Runtime = i.rt;
     // These runtime overrides are installed outside the hook plan, but
     // their guest callees must be visible to the image lift.
@@ -519,7 +572,9 @@ pub fn register_core_film(
     // telemetry, and the result to a sim run's report (`sim_glue`).
     let firefight_telemetry = telemetry.clone();
     let firefight_reports = Some(Box::new(move |report: crate::firefight::runtime::Report| {
-        crate::sim_glue::note_firefight(&report);
+        if let crate::firefight::runtime::Report::Ended(ended) = &report {
+            crate::sim_glue::note_firefight_ended(ended);
+        }
         let Some(t) = &firefight_telemetry else {
             return;
         };

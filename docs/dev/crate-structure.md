@@ -73,6 +73,14 @@ Each refused reference belongs to one open break (B1 to B18 in
 break. `--check` exits 1 on a refused reference that no break explains, and
 on an allowlisted edge that is gone: a landed break loses its entry.
 
+Core reaches the modes through two tables their installs fill, both put in
+by `registration::register_mode_hooks`: `crates/extensions/game/src/mode_hooks.rs`
+holds what core calls on Firefight, the Superbounce mode and its verifier,
+and the Forge's staged nav (a hook not put in is a `logging::gap!` and the
+call does nothing); `forge_view.rs` holds whether the local player flies
+the Forge monitor, the monitor's HUD user and the bodies a film's monitor
+records give (none put in means no Forge or no film).
+
 ### W3. The Halo 1 merge
 
 `crates/tools/h1map` reads Halo 1 maps. `crates/tools/h1-assets`,

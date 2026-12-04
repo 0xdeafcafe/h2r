@@ -150,7 +150,7 @@ pub fn can_draw() -> forge::look::session::CanDraw {
 /// poses drawn by the code the live session uses, from this machine's
 /// catalogue. Empty outside a film that recorded monitors.
 pub fn playback_bodies(m: &dyn guest_layout::GuestMemory) -> Vec<forge::look::body::Draw> {
-    if !crate::theater::forge_film::active() {
+    if !crate::forge_view::film_active() {
         return Vec::new();
     }
     let catalogue = current()
@@ -160,7 +160,7 @@ pub fn playback_bodies(m: &dyn guest_layout::GuestMemory) -> Vec<forge::look::bo
         })
         .unwrap_or_default();
     let bodies = forge::look::body::Bodies::new(&catalogue);
-    crate::theater::forge_film::draws(&bodies, |index| {
+    crate::forge_view::film_draws(&bodies, &|index| {
         crate::pad_lightbar::palette_rgb(m, index).unwrap_or([0; 3])
     })
 }

@@ -64,16 +64,8 @@ use crate::superbounce_targets::Marks;
 
 /// The feature's name.
 pub const FEATURE: &str = "superbounce";
-/// The pair word of a primed player, as a signed number.
-pub const PRIMED_WORD: i32 = -3;
 /// Metres in a world unit (10 feet).
 pub const METRES_PER_UNIT: f32 = 3.048;
-/// Where an object's origin is in its body (`+0x64`): the point a
-/// teleport places and the frame every spot's `stand` and `edge` heights
-/// are in (the floor plus 0.01). Not the bounding sphere's centre at
-/// `+0x30`, which a biped's bounds update keeps about 0.4 units over the
-/// origin and which moves with its pose and facing.
-pub const OBJECT_POSITION: u32 = guest_layout::Object::POSITION.offset;
 /// Where the bounding sphere's centre is in an object's body (`+0x30`):
 /// the frame the approach guide's depth rule was measured in
 /// (`superbounce_guide::depth`). The mode reads it only for the lift.
@@ -91,10 +83,9 @@ pub const FADE_FAR: f32 = 45.0;
 
 // ---- pure rules ----
 
-/// Whether a level pair word is the primed one (-3).
-pub fn primed(word: u32) -> bool {
-    word as i32 == PRIMED_WORD
-}
+// `primed`, `PRIMED_WORD` and `OBJECT_POSITION` live in the pure landing
+// rules, which core reads (`crate::bounce_model::landing`).
+pub use crate::bounce_model::landing::{OBJECT_POSITION, PRIMED_WORD, primed};
 
 // ---- the published state ----
 

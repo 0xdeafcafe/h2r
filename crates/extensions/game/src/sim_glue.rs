@@ -711,13 +711,11 @@ impl Sim {
             // reads the match file's choices as it reads Game Setup's page,
             // from a store of their own; the bots sit on the player teams
             // the match file resolved.
-            let shared = crate::firefight::feature::AgentSource::installed()
-                .0
-                .context("sim: a Firefight match needs the firefight feature, which is off")?;
             let store = Arc::new(firefight_store(f)?);
-            shared
-                .lock()
-                .set_options(crate::firefight_options::source(&store));
+            anyhow::ensure!(
+                crate::mode_hooks::firefight_set_options(crate::firefight_options::source(&store)),
+                "sim: a Firefight match needs the firefight feature, which is off"
+            );
             *lock_ended() = None;
         }
         // The match's script (docs/live/sim-bench/sim.md, "Rules scripts"): the
@@ -732,7 +730,7 @@ impl Sim {
             // game plays the Superbounce script, which turns the mode on;
             // the bots' route reads its pair word, and the tally counts
             // the bounces.
-            crate::superbounce_mode::collect_awards(true);
+            crate::mode_hooks::collect_awards(true);
             crate::sim_bots::install_pair_reader();
             self.0.lock().tally.track_bounces();
             // The bounce drill (docs/live/sim-bench/sim.md, "The bounce drill"):
@@ -846,8 +844,8 @@ impl Sim {
             .map_err(|e| anyhow::anyhow!("sim metrics: {e}"))?;
         if self.0.matched.config.bounces.is_some() {
             // The search's teleports go the drops' way.
-            match crate::superbounce_verify::calls() {
-                Some(q) => crate::sim_bounces::set_calls(q.clone()),
+            match crate::mode_hooks::verify_calls() {
+                Some(q) => crate::sim_bounces::set_calls(q),
                 None => {
                     let q = agent::sim::calls::shared();
                     match features.add(&agent::sim::calls::CallsFeature(q.clone())) {
@@ -863,8 +861,8 @@ impl Sim {
         if self.0.matched.config.drops.is_some() {
             // The drops teleport through the agent's guest calls: its
             // queue when the agent is on, else one of our own.
-            match crate::superbounce_verify::calls() {
-                Some(q) => crate::sim_drops::set_calls(q.clone()),
+            match crate::mode_hooks::verify_calls() {
+                Some(q) => crate::sim_drops::set_calls(q),
                 None => {
                     let q = agent::sim::calls::shared();
                     match features.add(&agent::sim::calls::CallsFeature(q.clone())) {
@@ -1333,7 +1331,7 @@ fn round_scores(bots: &[BotInfo]) -> Vec<sim_bench::metrics::RoundScores> {
 
 // ---- Firefight (docs/live/sim-bench/sim.md, "Firefight") ----
 
-/// The result the Firefight runtime reported this run ([`note_firefight`]).
+/// The result the Firefight runtime reported this run ([`note_firefight_ended`]).
 static FIREFIGHT_ENDED: Mutex<Option<live_proto::firefight::FirefightEnded>> = Mutex::new(None);
 
 fn lock_ended() -> MutexGuard<'static, Option<live_proto::firefight::FirefightEnded>> {
@@ -1341,12 +1339,10 @@ fn lock_ended() -> MutexGuard<'static, Option<live_proto::firefight::FirefightEn
 }
 
 /// Keeps the Firefight runtime's result for a sim report's `firefight`
-/// section. Boot's report sink passes every report here as well as to Live
+/// section. Boot's report sink passes every result here as well as to Live
 /// telemetry; only the result is kept, the last one.
-pub fn note_firefight(report: &crate::firefight::runtime::Report) {
-    if let crate::firefight::runtime::Report::Ended(ended) = report {
-        *lock_ended() = Some(ended.clone());
-    }
+pub fn note_firefight_ended(ended: &live_proto::firefight::FirefightEnded) {
+    *lock_ended() = Some(ended.clone());
 }
 
 /// The Firefight page's choices for a match file's `[firefight]`, in a
@@ -1824,7 +1820,7 @@ impl hooks::Feature for SimMetrics {
                         for (index, z) in heights(&snap) {
                             s.tally.bounce_height(index, tick, z);
                         }
-                        for a in crate::superbounce_mode::take_awards() {
+                        for a in crate::mode_hooks::take_awards() {
                             let (player, at, e) = award_event(&a);
                             s.tally.bounce_event(player, at, e);
                             if a.monster() {

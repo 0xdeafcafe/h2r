@@ -34,10 +34,9 @@ use superbounce::{Spot, Vec3};
 pub mod landing;
 
 use landing::{
-    LAUNCH_TICKS, LandingResult, Pending, TOUCHDOWN_VZ, Through, judge, strips_near, through,
-    touchdown,
+    LAUNCH_TICKS, LandingResult, OBJECT_POSITION, Pending, TOUCHDOWN_VZ, Through, judge, primed,
+    strips_near, through, touchdown,
 };
-use crate::superbounce_mode::primed;
 
 /// Player slots the game has.
 pub const SLOTS: usize = 16;
@@ -790,9 +789,9 @@ pub fn read_players(m: &dyn GuestMemory) -> Vec<Seen> {
                     .filter(|v| v.is_finite())
             };
             let position = [
-                f(crate::superbounce_mode::OBJECT_POSITION)?,
-                f(crate::superbounce_mode::OBJECT_POSITION + 4)?,
-                f(crate::superbounce_mode::OBJECT_POSITION + 8)?,
+                f(OBJECT_POSITION)?,
+                f(OBJECT_POSITION + 4)?,
+                f(OBJECT_POSITION + 8)?,
             ];
             let velocity = [
                 f(BODY_VELOCITY)?,

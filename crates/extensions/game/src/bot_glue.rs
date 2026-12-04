@@ -415,7 +415,7 @@ fn load_map_data(
     // A Forge session's generated nav for this map, while the document is
     // still the one it was made from (docs/tools/forge-nav/forge-nav.md, "The bots").
     let staged = (usage == MapUse::Build)
-        .then(|| crate::forge_glue::nav::staged(&name))
+        .then(|| crate::mode_hooks::staged_nav(&name))
         .flatten();
     let auto = autonav::handle().filter(|_| usage == MapUse::Build && staged.is_none());
     if let Some(h) = &auto && editor.is_none() {

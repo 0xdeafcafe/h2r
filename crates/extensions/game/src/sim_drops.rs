@@ -212,8 +212,21 @@ fn contacts(m: &dyn GuestMemory, unit: u32) -> Vec<ContactPoint> {
         .collect()
 }
 
+/// A world walk (X and Y, length 0..1) as the left stick `[x (right),
+/// y (forward)]` for a body facing `yaw`: the bots' `movement_stick`.
+pub fn stick_for(walk: [f32; 2], yaw: f32) -> [f32; 2] {
+    if !walk.iter().chain(&[yaw]).all(|v| v.is_finite()) {
+        return [0.0; 2];
+    }
+    let (s, c) = yaw.sin_cos();
+    let x = walk[0] * s - walk[1] * c;
+    let y = walk[0] * c + walk[1] * s;
+    let n = x.hypot(y);
+    if n > 1.0 { [x / n, y / n] } else { [x, y] }
+}
+
 pub(crate) fn pad(walk: [f32; 2], yaw: Option<f32>) -> input::host::HostPadState {
-    let stick = crate::superbounce_verify::stick_for(walk, yaw.unwrap_or(0.0));
+    let stick = stick_for(walk, yaw.unwrap_or(0.0));
     let mut h = input::host::HostPadState::default();
     h.left_stick = (stick[0], stick[1]);
     h
@@ -399,7 +412,6 @@ mod tests {
         assert_eq!(d::TOUCHDOWN_VZ, crate::bounce_model::landing::TOUCHDOWN_VZ);
         assert_eq!(d::LANDED_VZ, crate::bounce_model::landing::LANDED_VZ);
         assert_eq!(d::GRAVITY, superbounce::speed::GRAVITY);
-        assert_eq!(d::PRIMED, crate::superbounce_verify::trial::PRIMED);
         // Settled well before a body sleeps and its pair is rebuilt.
         assert!(d::SETTLE_STILL < crate::bounce_model::landing::SLEEP_TICKS);
         assert!(d::STILL_SPEED > crate::bounce_model::landing::STILL_SPEED);

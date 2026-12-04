@@ -251,7 +251,7 @@ team = 0
   the director ended the match and with what `outcome` (`won`, `lost`,
   `team_won` with its `team`, or `draw`), `rounds_cleared`, each player
   team's `scores` and `lives_used`, from the runtime's result
-  (`sim_glue::note_firefight`). A match a limit stopped first has
+  (`sim_glue::note_firefight_ended`). A match a limit stopped first has
   `ended: false`, no outcome, and the player teams' scores as the game
   last showed them.
 

@@ -8,7 +8,20 @@
 
 use superbounce::{Kind, Spot, Vec3};
 
-use crate::superbounce_mode::primed;
+/// The pair word of a primed player, as a signed number.
+pub const PRIMED_WORD: i32 = -3;
+
+/// Where an object's origin is in its body (`+0x64`): the point a
+/// teleport places and the frame every spot's `stand` and `edge` heights
+/// are in (the floor plus 0.01). Not the bounding sphere's centre at
+/// `+0x30`, which a biped's bounds update keeps about 0.4 units over the
+/// origin and which moves with its pose and facing.
+pub const OBJECT_POSITION: u32 = guest_layout::Object::POSITION.offset;
+
+/// Whether a level pair word is the primed one (-3).
+pub fn primed(word: u32) -> bool {
+    word as i32 == PRIMED_WORD
+}
 
 /// A primed body moving slower than this (units/s) counts a still tick.
 pub const STILL_SPEED: f32 = 0.03;

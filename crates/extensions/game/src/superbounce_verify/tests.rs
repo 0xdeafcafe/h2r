@@ -668,3 +668,10 @@ fn a_drop_s_entry_is_where_it_landed_and_the_height_it_fell() {
     }];
     assert!(summary::entries(TrialKind::Drop, &points, &r, &outcomes).is_empty());
 }
+
+/// The drops' primed word (`sim_bench::drops::PRIMED`, which the sim's
+/// core side holds) is the verifier's.
+#[test]
+fn the_drops_primed_word_is_the_verifiers() {
+    assert_eq!(sim_bench::drops::PRIMED, PRIMED);
+}

@@ -77,8 +77,17 @@ use hud_kit_core::records::{self, Compiled, WidgetKind};
 use hud_kit_core::walk::Sprite;
 use hud_kit_core::world::{Pose, Shape};
 
-use crate::h1_particle_physics::fault;
 use crate::ui_kit::ids::{Family, family};
+
+/// A guest memory fault as the entry reports it.
+fn fault(f: MemFault) -> runtime::GuestFault {
+    runtime::GuestFault {
+        addr: f.addr,
+        len: f.len as usize,
+        access: if f.write { runtime::guest::Access::Write } else { runtime::guest::Access::Read },
+        reason: runtime::guest::FaultReason::Unmapped,
+    }
+}
 
 pub const GUEST_CALLS: &[u32] = &[
     NOTIFY,
@@ -1742,8 +1751,7 @@ fn tick(mem: &mut dyn GuestMemory, points_region: (u32, u32)) -> Result<(), MemF
         }
     }
     // The superbounce target arrows clear the tracker and the readout.
-    let on = crate::superbounce_mode::hud_state().is_some();
-    crate::superbounce_readout::keep_waypoint_inset(mem, on);
+    crate::mode_hooks::keep_waypoint_inset(mem);
     for (k, at) in navpoints_now().into_iter().enumerate() {
         write_navpoint_n(mem, points_region, 0, k as u32, at)?;
     }

@@ -621,7 +621,7 @@ pub async fn commit(cx: &Cx, visit: &Visit) {
     };
     let name = p.name.clone();
     *lock(&PENDING) = Some(p);
-    match crate::firefight::guest::end_game(cx).await {
+    match crate::mode_hooks::firefight_end_game(cx).await {
         Ok(()) => {
             visit.with(|s| s.draft = Draft::default());
             logging::info!(

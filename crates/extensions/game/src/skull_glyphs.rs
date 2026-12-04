@@ -12,9 +12,6 @@ mod tests {
     use super::*;
     use crate::skulls::ABOUT;
 
-    /// Iron's name in [`ABOUT`], the skull of the HUD's seventh slot.
-    const ABOUT_NAME_OF_IRON: &str = "Iron";
-
     /// The masks' size in these tests.
     const SIZE: u32 = 64;
 
@@ -138,57 +135,5 @@ mod tests {
     fn the_strokes_index_the_skull_list() {
         assert_eq!(font::strokes::TOTAL, crate::skulls::TOTAL);
         assert_eq!(GLYPHS.len(), crate::skulls::TOTAL);
-    }
-
-    /// The Firefight HUD's skull pictures are the skulls' own strokes
-    /// rasterised (`font::skulls`): each slot shows the skull the layout's
-    /// slot names (Iron, which has no session skull of ours yet, by its
-    /// name in the skull list), off faint and on lit, at the picture size
-    /// the kit's gauge claims, and the served font gets them.
-    #[test]
-    fn skull_pictures_come_from_our_strokes() {
-        use crate::firefight::hud::layout::SKULL_SLOTS;
-        use hud_kit_core::views::firefight::{SKULL_PICTURE, skull_glyphs};
-        assert_eq!(font::skulls::SLOTS, SKULL_SLOTS.len());
-        for (slot, skull) in SKULL_SLOTS.iter().enumerate() {
-            let index = font::skulls::SLOT_SKULLS[slot];
-            match skull {
-                Some(s) => assert_eq!(*s as usize, index, "slot {slot}"),
-                None => assert_eq!(ABOUT_NAME_OF_IRON, ABOUT[index].name, "slot {slot} is Iron"),
-            }
-            let strokes = glyph(index).expect("a glyph");
-            let mask = rasterise(strokes, SKULL_PICTURE as u32);
-            let g = skull_glyphs(slot);
-            let on = g.picture(1.0).expect("the lit picture");
-            let off = g.picture(0.0).expect("the off picture");
-            assert_eq!((on.width, on.height), (SKULL_PICTURE as u16, SKULL_PICTURE as u16));
-            assert_eq!((g.size.0, g.size.1), (SKULL_PICTURE, SKULL_PICTURE));
-            for (i, c) in mask.iter().enumerate() {
-                let lit = (f32::from(*c) / 255.0 * 15.0).round() as u16;
-                assert_eq!(on.pixels[i] >> 12, lit, "slot {slot} texel {i}");
-                assert!(off.pixels[i] >> 12 <= lit.min(4), "slot {slot} texel {i}");
-            }
-        }
-        // A font without them is served them, each once, in every file.
-        let blank = {
-            let mut data = vec![0; font::RECORDS_OFFSET + font::RECORD_LEN];
-            let put = |data: &mut Vec<u8>, at: usize, n: u32| {
-                data[at..at + 4].copy_from_slice(&n.to_le_bytes())
-            };
-            put(&mut data, font::HEADER_OFFSET, font::MAGIC);
-            put(&mut data, font::HEADER_OFFSET + 4, 18);
-            put(&mut data, font::HEADER_OFFSET + 0xc, 1);
-            data
-        };
-        let served = crate::bot_mark::patch("maps\\fonts\\blank", &blank).unwrap();
-        let f = font::Font::parse(&served).unwrap();
-        for slot in 0..font::skulls::SLOTS {
-            for on in [false, true] {
-                let unit = font::skulls::unit(slot, on);
-                assert!(font::ring::has_glyph(&f, unit), "U+{unit:04X}");
-                let g = f.glyph(unit).unwrap();
-                assert_eq!((g.record.width, g.record.height), (14, 14), "U+{unit:04X}");
-            }
-        }
     }
 }

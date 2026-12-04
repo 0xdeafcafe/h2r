@@ -37,6 +37,7 @@ pub mod forge_glue;
 // The markers Forge and the rules runtime draw, below both.
 pub mod markers_world;
 pub mod forge_hud;
+pub mod forge_view;
 pub mod forge_readout;
 pub mod forge_screens;
 pub mod forge_place_at_start;
@@ -321,15 +322,18 @@ pub mod run_plan;
 // and the browser's whole plan over it (plan.rs).
 pub mod registration;
 /// What a unit test of the kit calls where boot would have registered the leaves' screens
-/// (`ui_kit::screen_registry`): the root names the façade's registration, so no core module does.
+/// (`ui_kit::screen_registry`) and the modes' hooks (`mode_hooks`, `forge_view`): the root names
+/// the façade's registration, so no core module does.
 #[cfg(test)]
 pub(crate) fn register_leaf_screens() {
     registration::register_screens();
+    registration::register_mode_hooks();
 }
 pub mod plan;
 pub mod sampling;
 pub mod bot_accuracy;
 pub mod bot_glue;
+pub mod mode_hooks;
 pub mod bot_mark;
 pub mod bots_nav_auto;
 pub mod clanker_card;

@@ -316,14 +316,8 @@ SPLIT_BREAKS = {
         "superbounce_mode>rules game_variants>rules variant_page>rules live_glue>rules loaded_map>rules "
         "sim_rounds>rules layout_glue>theater_ui lobby_mode>theater_ui",
     "B10 firefight options": "clankers>firefight",
-    "B11 mode hooks": "bounce_model>superbounce_mode sim_glue>firefight pause_change_map>firefight skull_glyphs>firefight "
-        "sim_rounds>firefight sim_glue>superbounce_mode sim_glue>superbounce_verify "
-        "sim_drops>superbounce_verify hud_kit>superbounce_mode hud_kit>superbounce_readout "
-        "hud_kit>h1_particle_physics bot_glue>forge_glue ",
     "B12 screen registry": "pause_menu>forge_screens pause_change_map>forge_screens",
     "B15 markers_world": "markers_world>forge_glue markers_world>rules",
-    "B16 forge film flag": "forge_glue>theater",
-    "B17 firefight forge state": "firefight>forge_controls firefight>forge_hud",
 }
 
 
@@ -341,6 +335,8 @@ def split_crate(mod):
         return "superbounce"
     if mod in ("theater", "theater_ui"):
         return "theater"
+    if mod == "forge_view":
+        return "core"
     if mod == "monitor_model" or mod.startswith("forge_"):
         return "forge"
     if mod in ("native_map", "render_counters", "render_rng", "render_aspect"):
