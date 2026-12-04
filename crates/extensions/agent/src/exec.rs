@@ -779,6 +779,7 @@ impl Agent {
         let mut s = self.lock();
         s.advance_live_epoch();
         s.map_epoch = s.live_epoch;
+        crate::hot::instances::at_epoch(s.map_epoch);
         input::lock(&s.input).clear_routes("checkpoint_restored");
     }
 
@@ -821,6 +822,7 @@ impl Agent {
         s.activation = 0;
         s.advance_live_epoch();
         s.map_epoch = s.live_epoch;
+        crate::hot::instances::at_epoch(s.map_epoch);
         input::lock(&s.input).clear_routes("snapshot_loaded");
         Ok(())
     }
@@ -1244,6 +1246,7 @@ impl State {
             self.advance_live_epoch();
             if map_changed || rewound {
                 self.map_epoch = self.live_epoch;
+                crate::hot::instances::at_epoch(self.map_epoch);
             }
         }
         if map_changed {

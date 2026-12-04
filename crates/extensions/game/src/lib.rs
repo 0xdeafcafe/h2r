@@ -56,6 +56,8 @@ pub mod hud_native;
 pub mod hud_overlay;
 #[cfg(feature = "gpu")]
 pub mod loading_host;
+#[cfg(feature = "gpu")]
+pub mod instance_draw;
 pub mod h1_hud_text;
 pub mod lights_agent;
 pub mod monitor_model;

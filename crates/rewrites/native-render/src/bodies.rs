@@ -133,6 +133,49 @@ mod published {
         }
         PUBLISHED.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
+
+    /// One light model's live instances (`instance_models`): one model of
+    /// every instance of the light model, its one body at the origin,
+    /// lit as `lighting` says. `rev` is the instances' change count; a
+    /// device holds the group's model until it changes.
+    #[derive(Clone)]
+    pub struct InstanceGroup {
+        pub rev: u64,
+        /// The model-local materials' names, by index
+        /// ([`crate::instance_models::Built::materials`]).
+        pub materials: Vec<String>,
+        pub set: Set,
+        pub lighting: crate::model_gpu::Lighting,
+    }
+
+    static INSTANCES: Mutex<Vec<Arc<InstanceGroup>>> = Mutex::new(Vec::new());
+    static HAS_INSTANCES: AtomicBool = AtomicBool::new(false);
+    static INSTANCE_CONSUMER: AtomicBool = AtomicBool::new(false);
+
+    /// The frame's live instances. The frame graph draws them from the
+    /// first publish on ([`instances_registered`]).
+    pub fn publish_instances(groups: Vec<InstanceGroup>) {
+        INSTANCE_CONSUMER.store(true, Ordering::Release);
+        let groups: Vec<_> = groups.into_iter().filter(|g| !g.set.bodies.is_empty()).map(Arc::new).collect();
+        if groups.is_empty() && !HAS_INSTANCES.swap(false, Ordering::AcqRel) {
+            return;
+        }
+        HAS_INSTANCES.store(!groups.is_empty(), Ordering::Release);
+        *INSTANCES.lock().unwrap_or_else(|e| e.into_inner()) = groups;
+    }
+
+    pub fn published_instances() -> Vec<Arc<InstanceGroup>> {
+        if !HAS_INSTANCES.load(Ordering::Acquire) {
+            return Vec::new();
+        }
+        INSTANCES.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Whether the game has published instances at all: the renderer's
+    /// stage exists and reads them.
+    pub fn instances_registered() -> bool {
+        INSTANCE_CONSUMER.load(Ordering::Acquire)
+    }
 }
 
 #[cfg(test)]

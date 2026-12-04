@@ -549,6 +549,10 @@ fn collision_neutral(entry: Entry, cpu: &mut CpuAbi, g: &mut Guest) -> Result<Tr
 }
 
 fn install_collision(b: &mut Builder) {
+    // The whole query (entry J, installed below) consults the live
+    // instances' hulls (`sim_collision::hulls`); `world.instance.set` says
+    // `collides: true` from here on.
+    sim_collision::hulls::register();
     // The MOPP ray's body runs its callbacks in Rust; no arm runs the guest.
     b.raw().implement(&points::COLLISION_MOPP_RAY, COLLISION, mopp_ray).optional().replaces_guest();
     // The MOPP box walk's low-side calls and the array's grow run through
