@@ -1181,7 +1181,7 @@ mod tests {
             }
         }
 
-        let glue = AgentGlue::local();
+        let glue = local();
         let mut count = 0;
         glue.agent.add_method("test.count", Access::Act, move |_| {
             count += 1;
