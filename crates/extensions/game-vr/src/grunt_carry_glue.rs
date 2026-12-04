@@ -399,7 +399,7 @@ fn dead(m: &dyn GuestMemory, body: u32) -> bool {
 
 /// The tag path of definition `def` on the loaded map.
 #[cfg(feature = "gpu")]
-fn tag_name<'a>(
+pub(crate) fn tag_name<'a>(
     names: &'a mut Option<(String, HashMap<u32, String>)>,
     m: &dyn GuestMemory,
     def: u32,
