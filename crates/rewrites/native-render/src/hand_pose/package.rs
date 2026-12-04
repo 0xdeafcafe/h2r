@@ -116,6 +116,9 @@ mod tests {
 
     fn manifest_text(old: &str) -> String {
         let mut out: String = old.split("[[item]]").next().unwrap().to_owned();
+        // The package's tuning item comes first; the grips follow, one per
+        // measured weapon.
+        out.push_str("[[item]]\nkind = \"vr-tuning\"\nsource = \"tuning.vr.yaml\"\nmaps = \"all\"\n\n");
         for w in MEASURED_WEAPONS {
             out.push_str(&format!(
                 "[[item]]\nkind = \"vr-grip\"\nsource = \"grips/{}.grip.yaml\"\nmaps = \"all\"\n\n",
