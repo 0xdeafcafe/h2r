@@ -171,6 +171,23 @@ pub fn lighting_params(choice: Lighting) -> Value {
     json!({"key": "graphics.lighting", "value": choice.name()})
 }
 
+/// The `render.sun` params of the Sun strip
+/// (docs/extensions/agent/agent-api-render-passes.md, "The live sun"): each
+/// given value, in degrees for yaw and pitch, and `reset` (the tag's sun
+/// first). A missing one is left out, so the game keeps its own.
+pub fn sun_params(yaw: Option<f32>, pitch: Option<f32>, scale: Option<f32>, reset: bool) -> Value {
+    let mut p = serde_json::Map::new();
+    if reset {
+        p.insert("reset".into(), json!(true));
+    }
+    for (key, v) in [("yaw", yaw), ("pitch", pitch), ("scale", scale)] {
+        if let Some(v) = v {
+            p.insert(key.into(), json!(v));
+        }
+    }
+    Value::Object(p)
+}
+
 /// The World's projections of the game's picture and each one's fold of
 /// modes, base mode first (docs/apps/studio/inspect.md, "Views"). `Full`
 /// has one mode and so no fold.
@@ -205,6 +222,8 @@ pub struct Engine {
     pub lighting: Option<Lighting>,
     /// The launch the chosen live lighting was last sent for.
     pub lighting_sent: u32,
+    /// The Sun strip's state (docs/apps/studio/game-view.md, "Sun").
+    pub sun: super::sun::Sun,
     /// Set by a read of the bench (the window drawing it, `bench.engine`)
     /// and taken by the next pump: the game is asked only for a bench
     /// someone looks at.
@@ -273,6 +292,7 @@ impl Play {
         if !self.engine_offered() {
             // A lighting choice is Studio's, kept for the next game.
             app.pairing.engine.asks.clear();
+            app.pairing.engine.sun.discard();
             return;
         }
         for ask in std::mem::take(&mut app.pairing.engine.asks) {
@@ -290,6 +310,7 @@ impl Play {
         {
             self.send_lighting(app, choice);
         }
+        self.sun_pump(app, now);
         let e = &mut app.pairing.engine;
         let wanted = std::mem::take(&mut e.wanted);
         if !wanted || e.in_flight || e.last.is_some_and(|t| now.duration_since(t) < EVERY) {
@@ -299,6 +320,26 @@ impl Play {
         e.in_flight = true;
         self.call(method::RENDER_PASSES, Value::Null, Purpose::Engine);
         self.call("profile.capture", json!({"ticks": WINDOW_TICKS}), Purpose::Engine);
+    }
+
+    /// Once a frame under Dynamic lighting: read the tag's sun from each
+    /// new game (and give it back what was set here), step a sweep, and send
+    /// what changed as one `render.sun`.
+    fn sun_pump(&mut self, app: &mut App, now: Instant) {
+        let e = &mut app.pairing.engine;
+        if e.lighting != Some(Lighting::Dynamic) {
+            e.sun.discard();
+            return;
+        }
+        if e.sun.read_for != Some(self.launches) {
+            e.sun.read_for = Some(self.launches);
+            e.sun.resend();
+            self.call(method::RENDER_SUN, json!({}), Purpose::Engine);
+        }
+        e.sun.advance(now);
+        if let Some(params) = e.sun.take() {
+            self.call(method::RENDER_SUN, params, Purpose::Engine);
+        }
     }
 
     fn send_lighting(&mut self, app: &mut App, choice: Lighting) {
@@ -326,6 +367,11 @@ impl Play {
                 e.mode = v["mode"].as_str().filter(|m| *m != "lit").map(str::to_owned);
             }
             (method::RENDER_MODE, Err(why)) => e.note = Some(why.message),
+            (method::RENDER_SUN, Ok(v)) => {
+                e.note = None;
+                e.sun.answered(&v);
+            }
+            (method::RENDER_SUN, Err(why)) => e.note = Some(why.message),
             (_, Err(why)) => {
                 e.in_flight = false;
                 e.note = Some(why.message);
@@ -388,6 +434,17 @@ mod tests {
             assert_eq!(lighting_params(l), json!({"key": "graphics.lighting", "value": l.name()}));
         }
         assert_eq!(lighting_params(Lighting::Dynamic), json!({"key": "graphics.lighting", "value": "dynamic"}));
+    }
+
+    #[test]
+    fn sun_params_carry_only_what_is_given() {
+        assert_eq!(sun_params(None, None, None, false), json!({}));
+        assert_eq!(
+            sun_params(Some(45.0), Some(30.0), Some(1.5), false),
+            json!({"yaw": 45.0, "pitch": 30.0, "scale": 1.5})
+        );
+        assert_eq!(sun_params(None, None, None, true), json!({"reset": true}));
+        assert_eq!(sun_params(None, Some(-10.0), None, true), json!({"reset": true, "pitch": -10.0}));
     }
 
     #[test]

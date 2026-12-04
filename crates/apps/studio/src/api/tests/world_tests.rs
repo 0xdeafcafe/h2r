@@ -161,6 +161,42 @@ fn inspect_mode_forwards_the_view_mode_to_the_game_and_reads_it_back() {
 }
 
 #[test]
+fn world_sun_keeps_the_values_and_leaves_them_for_the_game() {
+    use crate::play::engine::Lighting;
+    let t = Temp::new("world-sun");
+    let (mut app, mut api) = ready(&t);
+
+    let v = call(&mut api, &mut app, m::WORLD_SUN, json!({}));
+    assert_eq!((v["shown"].as_bool(), v["scale"].as_f64(), v["sweeping"].as_bool()), (Some(false), Some(1.0), Some(false)));
+    assert!(v["tag"].is_null(), "no game has said the tag yet: {v}");
+
+    // The strip shows under Dynamic only.
+    call(&mut api, &mut app, m::WORLD_LIGHTING, json!({"mode": "dynamic"}));
+    assert_eq!(app.pairing.engine.lighting, Some(Lighting::Dynamic));
+    let v = call(&mut api, &mut app, m::WORLD_SUN, json!({"yaw": 45, "pitch": 30, "scale": 1.5}));
+    assert_eq!(v["shown"], true);
+    assert_eq!((v["yaw"].as_f64(), v["pitch"].as_f64(), v["scale"].as_f64()), (Some(45.0), Some(30.0), Some(1.5)));
+
+    // A sweep says how long a day takes and a yaw stops it.
+    let v = call(&mut api, &mut app, m::WORLD_SUN, json!({"sweep": 30}));
+    assert_eq!((v["sweeping"].as_bool(), v["seconds"].as_f64()), (Some(true), Some(30.0)));
+    let v = call(&mut api, &mut app, m::WORLD_SUN, json!({"yaw": 10}));
+    assert_eq!(v["sweeping"], false);
+    let v = call(&mut api, &mut app, m::WORLD_SUN, json!({"sweep": true}));
+    assert_eq!(v["sweeping"], true);
+    let v = call(&mut api, &mut app, m::WORLD_SUN, json!({"sweep": false}));
+    assert_eq!(v["sweeping"], false);
+
+    // Reset puts the strip back to the tag's sun at strength 1.
+    let v = call(&mut api, &mut app, m::WORLD_SUN, json!({"reset": true}));
+    assert_eq!((v["scale"].as_f64(), v["sweeping"].as_bool()), (Some(1.0), Some(false)));
+
+    assert_eq!(code_of(api.call(&mut app, m::WORLD_SUN, json!({"scale": -1}))), code::INVALID_PARAMS);
+    assert_eq!(code_of(api.call(&mut app, m::WORLD_SUN, json!({"sweep": 0}))), code::INVALID_PARAMS);
+    assert_eq!(code_of(api.call(&mut app, m::WORLD_SUN, json!({"yaw": "east"}))), code::INVALID_PARAMS);
+}
+
+#[test]
 fn world_lighting_keeps_the_choice_and_leaves_it_for_the_game() {
     use crate::play::engine::Lighting;
     let t = Temp::new("world-lighting");

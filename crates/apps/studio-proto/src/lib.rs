@@ -186,6 +186,8 @@ pub mod method {
     pub const WORLD_MOVE: &str = "world.move";
     // The lighting of Studio's own game (api/world.rs; docs/apps/studio/game-view.md, "Lighting").
     pub const WORLD_LIGHTING: &str = "world.lighting";
+    // The live sun of Studio's own game under Dynamic lighting (api/world.rs; game-view.md, "Sun").
+    pub const WORLD_SUN: &str = "world.sun";
     pub const BENCH_ENGINE: &str = "bench.engine";
     // The World's projection of the game's picture (api/world.rs;
     // docs/apps/studio/inspect.md, "Views"): `render.mode` on the paired game.
