@@ -422,7 +422,7 @@ mod tests {
 
     #[test]
     fn playback_overlay_samples_include_the_transport() {
-        let spec = screens::sample(crate::theater_ui::OVERLAY).unwrap();
+        let spec = screens::sample(crate::ui_kit::screen_ids::OVERLAY).unwrap();
         let mut animated = From::Synthetic.animated_view(&spec, "playing").unwrap();
         let opacity = |view: &View| view.widget("transport.time").unwrap().alpha;
         let opening = opacity(animated.seek(Phase::In(6)));

@@ -42,7 +42,7 @@ use crate::pause_menu::{self, NativeList};
 use crate::setting_defs::{FOV, PAD_LIGHTBAR, PAD_SPEAKER};
 use crate::skulls_menu;
 use crate::speaker_row;
-use crate::theater_ui::menu as theater_menu;
+use crate::ui_kit::main_menu as theater_menu;
 use crate::ui::{List, Model, RowKind};
 use crate::video_screen;
 
@@ -1549,7 +1549,7 @@ pub fn install(
                 let mut mem = rt.memory();
                 let row = chosen_row(&*mem, cpu.esp);
                 if let Some(shown) = row.filter(|&row| menu_rows.is_theater(row)) {
-                    let screen = crate::theater_ui::FILMS;
+                    let screen = crate::ui_kit::screen_ids::FILMS;
                     let Some((mask, loader)) = video_screen::player_mask(&*mem, cpu.esp)
                         .zip(crate::list_class::loader_of(screen))
                     else {

@@ -12,6 +12,12 @@
         other top-level modules it names through `crate::`. With --closed,
         list every reference that leaves the given set and exit 1 if there
         is one: the readiness check before that set moves to its own crate.
+    scripts/crate-graph.py game-split [--check]
+        The `game` crate's split (target crates by module name, scanning
+        crates/extensions/game*/src): every reference between target crates
+        the layering refuses, minus the allowlist of open breaks B1-B18,
+        printed per break. --check exits 1 on a refused reference no break
+        explains, or on a break whose edges are gone (remove its entry).
     scripts/crate-graph.py layers [--check]
         Each domain's crates, and every dependency the domain rules in
         scripts/crate-domains.toml refuse. A crate's domain is its
@@ -316,10 +322,9 @@ SPLIT_BREAKS = {
         "sim_rounds>firefight sim_glue>superbounce_mode sim_glue>superbounce_verify "
         "sim_drops>superbounce_verify hud_kit>superbounce_mode hud_kit>superbounce_readout "
         "hud_kit>h1_particle_physics bot_glue>forge_glue ",
-    "B12 screen registry": "ui_kit>theater_ui ui_kit>forge_screens layout_glue>theater_ui "
-        "lobby_mode>theater_ui lobby_mode>forge_screens pause_menu>forge_screens "
-        "pause_change_map>forge_screens",
-    "B13 theater api": "run_opts>theater run_opts>theater_ui run_plan>theater bot_glue>theater",
+    "B12 screen registry": "pause_menu>forge_screens pause_change_map>forge_screens",
+    "B13 theater api": "run_opts>theater run_opts>theater_ui run_plan>theater bot_glue>theater "
+        "layout_glue>theater_ui lobby_mode>theater_ui",
     "B15 markers_world": "markers_world>forge_glue markers_world>rules",
     "B16 forge film flag": "forge_glue>theater",
     "B17 firefight forge state": "firefight>forge_controls firefight>forge_hud",

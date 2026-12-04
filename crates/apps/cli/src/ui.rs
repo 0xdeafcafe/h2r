@@ -595,6 +595,8 @@ const EXPORT_USAGE: &str = "usage: h2 ui export-yaml [--out DIR]\n\nWrites every
 /// `h2 ui export-yaml`: the screens' presentation, from their Rust, as the
 /// files in `content/ui/` (`boot::ui_kit::data::export`).
 fn export_yaml(args: &[String]) -> Result<()> {
+    // The leaf features' screens, in the kit's registry.
+    boot::registration::register_screens();
     let mut out = PathBuf::from("content/ui");
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -615,6 +617,8 @@ fn export_yaml(args: &[String]) -> Result<()> {
 /// `h2 ui preview`: a screen of ours drawn offline in its states
 /// (docs/extensions/game/ui-builder.md).
 fn preview(args: Vec<String>) -> Result<()> {
+    // The leaf features' screens, in the kit's registry.
+    boot::registration::register_screens();
     use boot::ui_kit::{preview, screens};
     let Some(a) = draw_args(args, PREVIEW_USAGE)? else {
         return Ok(());
@@ -753,6 +757,8 @@ fn record_findings(
 
 /// `h2 ui sheet`: every screen of ours in every state, and one page of all.
 fn sheet(args: Vec<String>) -> Result<()> {
+    // The leaf features' screens, in the kit's registry.
+    boot::registration::register_screens();
     use boot::ui_kit::preview;
     let Some(a) = draw_args(args, SHEET_USAGE)? else {
         return Ok(());

@@ -103,7 +103,7 @@ impl Opener {
             "Xbox Live",
             "Split Screen",
             "System Link",
-            crate::theater_ui::menu::LABEL,
+            crate::ui_kit::screen_ids::THEATER_MENU_LABEL,
             "Settings",
         ],
         focus: 1,

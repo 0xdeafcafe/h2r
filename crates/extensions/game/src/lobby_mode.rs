@@ -269,7 +269,7 @@ pub fn map_variant_list(data: &Path, map: Option<u32>) -> Result<Vec<VariantEntr
             let detail = match &l.sentence {
                 Some(_) => String::new(),
                 None => ::forge::files::variants::load(data, &base, &l.file, installed.as_ref())
-                    .map(|doc| crate::forge_screens::variants::detail(&doc))
+                    .map(|doc| crate::ui_kit::screen_registry::variant_detail(&doc))
                     .unwrap_or_default(),
             };
             VariantEntry {
@@ -860,7 +860,7 @@ fn row_chosen(c: &mut Call, me: &LobbyMode, request_at: u32) -> Result<Flow, Gue
             theater.open(player, profile);
         }
         return h1row::open_from_setup(c, request_at, h1row::SetupPress { action, player, stack },
-            crate::theater_ui::FILMS, "theater");
+            crate::ui_kit::screen_ids::FILMS, "theater");
     }
     if action != Some(MAP_VARIANT_ACTION) {
         return Ok(Flow::Continue);

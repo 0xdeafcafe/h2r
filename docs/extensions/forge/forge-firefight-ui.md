@@ -143,13 +143,13 @@ table's fits follow from the text box alone.
   ([party-lobby.md](../game/party-lobby.md), "The modes").
 - Six rows is what the retail pane's item widgets plus the one added
   widget hold (`layout_glue.rs:1151`), so nothing scrolls.
-  `theater_ui::menu` keeps its text and press hooks (`ROW_TEXT`,
+  `ui_kit::main_menu` (re-exported as `theater_ui::menu`) keeps its text and press hooks (`ROW_TEXT`,
   `ROW_CHOSEN`) with the one entry, placed after System Link;
   `Rows::count` returns 6 with Theater on and 5 with it off.
 - The rows are re-pitched as the Xbox Live menu's are, so six never
   pass -211: the list layout hook (`custom_games::repitch`, matched on
-  the handler's vtable `theater_ui::menu::VTABLE`) with
-  `theater_ui::menu::pitch(rows)`, 29 for six rows.
+  the handler's vtable `ui_kit::main_menu::VTABLE`) with
+  `ui_kit::main_menu::pitch(rows)`, 29 for six rows.
 - The label takes the case the retail rows have (the disc preview
   decides: see the audit).
 

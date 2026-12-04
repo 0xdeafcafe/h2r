@@ -493,6 +493,10 @@ The glue (`list_class` events, `TEXT_SET`, tints) keeps its runner tests
   `h2 ui preview --press`. `screens::live(name)` is every native screen's
   page, and `screens::states` and `sample` come from it, so the sheet
   draws exactly the states the tables start from.
+  Theater's and the Forge screens' pages come from the registry the
+  leaf features fill at install (`ui_kit::screens::register`,
+  `ui_kit/screen_registry.rs`); the names the checks need are in
+  `ui_kit::screen_ids`.
 - **`ListPage`**: every list screen (the skulls pages, the Halo 1
   options, the three co-op screens, the kit's example) is its real
   `ListClass` stepped offline. An event goes through the class's own

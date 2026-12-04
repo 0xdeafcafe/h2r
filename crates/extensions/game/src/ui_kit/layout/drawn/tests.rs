@@ -156,7 +156,7 @@ fn a_pickers_text_over_the_screens_picture_is_found_unless_allowed() {
         r.issues
     );
     let allowed = check(
-        &picker_over_lobby(crate::theater_ui::PAUSE_MENU, true),
+        &picker_over_lobby(crate::ui_kit::screen_ids::PAUSE_MENU, true),
         &SyntheticSource,
         &Rules::default(),
     );

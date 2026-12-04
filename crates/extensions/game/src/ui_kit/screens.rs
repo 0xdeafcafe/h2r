@@ -14,6 +14,8 @@ use crate::list_class::Rows;
 use crate::skulls::{self, SKULLS, State};
 use crate::skulls_menu::{self, Mode, SkullsScreen};
 use crate::ui_kit::input::{Glyph, Input, Prompt};
+pub use crate::ui_kit::screen_registry::{Hooks, register, register_variant_detail};
+use crate::ui_kit::screen_registry;
 use crate::ui_kit::page::{AccountPage, Driven, ListPage, Live, described};
 use crate::ui_kit::spec::{Describe, ListPlace, Press, RowSpec, ScreenSpec, ValueStyle};
 
@@ -303,10 +305,10 @@ pub const NAMES: [&str; 91] = [
     "mods",
     "mods.pack",
     "mods.detail",
-    crate::theater_ui::FILMS,
-    crate::theater_ui::DETAIL,
-    crate::theater_ui::OVERLAY,
-    crate::theater_ui::PAUSE_MENU,
+    crate::ui_kit::screen_ids::FILMS,
+    crate::ui_kit::screen_ids::DETAIL,
+    crate::ui_kit::screen_ids::OVERLAY,
+    crate::ui_kit::screen_ids::PAUSE_MENU,
     "kit.picker",
     "kit.picker.game",
     MAP_VARIANT_PICKER,
@@ -357,7 +359,7 @@ pub const NAMES: [&str; 91] = [
     "kit.cards",
     crate::firefight_options::WAVE_SETS_SCREEN,
     "siege.variants",
-    crate::forge_screens::OBJECT_ACTIONS_SCREEN,
+    crate::ui_kit::screen_ids::OBJECT_ACTIONS,
 ];
 
 /// The value picker as the Map Variant row opens it, with two usable map
@@ -415,24 +417,16 @@ pub fn live(name: &str) -> Option<Box<dyn Live>> {
     if let Some(page) = crate::ui_kit::card::live(name).or_else(|| crate::ui_kit::floating::live(name)) {
         return Some(page);
     }
+    // The screens leaf features register (Forge's, Theater's).
+    if let Some(live) = screen_registry::hooks(name).and_then(|h| h.live) {
+        return live(name);
+    }
     match name {
-        // The game's screens (`crate::forge_screens`).
-        "forge.objects" | "forge.properties" | "forge.tools" | "forge.settings" | "forge.link"
-        | "forge.question" | "forge.menu" | "forge.controls" | "forge.games"
-        | "forge.variants" | "forge.variant" | "forge.map-limits" | "forge.waves"
-        | "forge.rounds" | "forge.round" | "forge.wave" | "forge.squads" | "forge.squad"
-        | "forge.wave-problems" | "forge.enemy-types" => {
-            crate::forge_screens::pages::live(name)
-        }
         "signin-code" => Some(Box::new(Driven::new(crate::signin_screen::SigninPage))),
         "account" => Some(Box::new(Driven::new(AccountPage))),
         "mods" | "mods.pack" | "mods.detail" => {
             use crate::mods_screen::spec::{Sample, preview::Preview};
             Some(Box::new(Preview::new(Sample::named(name)?)))
-        }
-        crate::theater_ui::FILMS | crate::theater_ui::DETAIL | crate::theater_ui::OVERLAY
-        | crate::theater_ui::PAUSE_MENU => {
-            crate::theater_ui::preview::live(name)
         }
         _ if name.starts_with("design.") || name.starts_with("layout.") => {
             crate::ui_kit::components::live(name)
@@ -1231,14 +1225,14 @@ mod tests {
                 | "browser.filters" | "clanker_player_options" | "theater.pause-menu"
                 | "forge.objects" | "forge.tools" | "forge.link" | "forge.question" | "forge.games"
                 | "forge.variant" | "forge.rounds" | "forge.squads" | "forge.wave-problems"
-                | crate::forge_screens::OBJECT_ACTIONS_SCREEN,
+                | crate::ui_kit::screen_ids::OBJECT_ACTIONS,
                 Issue::Contrast { id, .. }
             )
                 if id.starts_with("row.")
         ) || matches!(
             (screen, issue),
             // A page over the live picture: its header has no band under it.
-            ("theater.pause-menu" | crate::forge_screens::OBJECT_ACTIONS_SCREEN, Issue::Contrast { id, .. })
+            ("theater.pause-menu" | crate::ui_kit::screen_ids::OBJECT_ACTIONS, Issue::Contrast { id, .. })
                 if id == "title" || id == "legend"
         ) || (
             // The specimens and layouts on a dialog's rows: kit.dialog's.

@@ -319,6 +319,12 @@ pub mod run_plan;
 // The feature registration boot and the browser share (registration.rs),
 // and the browser's whole plan over it (plan.rs).
 pub mod registration;
+/// What a unit test of the kit calls where boot would have registered the leaves' screens
+/// (`ui_kit::screen_registry`): the root names the façade's registration, so no core module does.
+#[cfg(test)]
+pub(crate) fn register_leaf_screens() {
+    registration::register_screens();
+}
 pub mod plan;
 pub mod sampling;
 pub mod bot_accuracy;

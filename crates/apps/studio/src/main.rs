@@ -309,6 +309,8 @@ fn main() -> Result<()> {
     }
     #[cfg(not(debug_assertions))]
     let release_notice = release_notice::Watcher::from_current_exe();
+    // The leaf features' screens, in the UI kit's registry (the Screens page and its checks).
+    boot::registration::register_screens();
     let args = args()?;
     let data = args
         .data

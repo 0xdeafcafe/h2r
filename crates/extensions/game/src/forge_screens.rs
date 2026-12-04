@@ -57,7 +57,30 @@ use screen::ForgeScreen;
 use sheet::{Ask, Choice, Kind, Look, NumberField, Sheet, TypeSpec};
 
 /// The object actions menu's screen ([`Kind::ObjectActions`]).
-pub const OBJECT_ACTIONS_SCREEN: &str = "forge.object-actions";
+pub use crate::ui_kit::screen_ids::OBJECT_ACTIONS as OBJECT_ACTIONS_SCREEN;
+
+/// The Forge screens with a page of their own in `h2 ui preview`
+/// ([`pages::live`]); the rest of [`Kind::ALL`] are only named by `Open` rows.
+const PREVIEWED: [&str; 20] = [
+    "forge.objects", "forge.properties", "forge.tools", "forge.settings", "forge.link",
+    "forge.question", "forge.menu", "forge.controls", "forge.games", "forge.variants",
+    "forge.variant", "forge.map-limits", "forge.waves", "forge.rounds", "forge.round",
+    "forge.wave", "forge.squads", "forge.squad", "forge.wave-problems", "forge.enemy-types",
+];
+
+/// Registers the Forge screens with the kit (`crate::ui_kit::screens::register`):
+/// every [`Kind`]'s name for the sheets' `open:` rows, the previewed ones with
+/// their pages, and the variants' detail line.
+pub fn register_screens() {
+    use crate::ui_kit::screens::{Hooks, register, register_variant_detail};
+    for kind in Kind::ALL {
+        let name = kind.screen();
+        let live: Option<fn(&str) -> Option<Box<dyn crate::ui_kit::page::Live>>> =
+            PREVIEWED.contains(&name).then_some(pages::live);
+        register(name, Hooks { live, sheet: true });
+    }
+    register_variant_detail(variants::detail);
+}
 
 /// What the session tells the screens it does not build each tick.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
