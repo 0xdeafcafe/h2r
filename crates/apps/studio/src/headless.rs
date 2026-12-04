@@ -1918,12 +1918,20 @@ mod tests {
         h.frames(&mut app, 3).unwrap();
         // The maps are Here's menu (docs/apps/studio/frame.md): Levels ▾
         // beside Here, then the map by its stem.
-        for target in ["###chain-here-menu", "###here-02_pier"] {
+        for target in ["###chain-here-menu", "###here-h2-02_pier"] {
             h.step(&mut app, &Step::Click(target.into(), Button::Left)).unwrap();
         }
         h.frames(&mut app, 2).unwrap();
         assert_eq!(app.loaded_map(), Some("02_pier"));
         assert!(app.session.is_open());
+        // The pick selects the level's scenario in the tree, the root of the level.
+        let scenario = app.scenario_key().expect("the level's scenario");
+        h.frames(&mut app, 2).unwrap();
+        assert_eq!(
+            h.studio.library.selected(),
+            Some(crate::app::graph::Address::tag(&scenario).to_string().as_str()),
+            "the picked level's scenario is the tree's selection"
+        );
     }
 
     /// P8: a click on a trigger volume in the viewport selects it in
@@ -2395,13 +2403,13 @@ mod tests {
         v
     }
 
-    /// The Library lists the invented tree's rows on the Repository (one
-    /// for a shared tag, one row for a tag the maps hold differently), the
-    /// search narrows them, and a double-click on a row is a hop to it:
-    /// the chain gains its link and the Bench shows it. Skipped without a
-    /// wgpu adapter.
+    /// The tag tree holds the invented tree's tags on the Repository (one
+    /// for a shared tag, one for a tag the maps hold differently), the
+    /// search narrows it and opens the folders of its hit, and a click on
+    /// the hit is a hop to it: the chain gains its link and the Bench shows
+    /// it. Skipped without a wgpu adapter.
     #[test]
-    fn the_library_lists_the_tree_and_a_double_click_hops_to_a_row() {
+    fn the_library_lists_the_tree_and_a_click_hops_to_a_row() {
         use crate::script::{Button, Step};
         let Some((_turn, mut h)) = headless_sized([1280.0, 1100.0]) else { return };
         let t = crate::app::map_cards_tests::Temp::new("library-panel");
@@ -2422,17 +2430,19 @@ mod tests {
                 "tag:weap:objects\\weapons\\rifle",
             ]
         );
-        // The search narrows the list.
+        // The folders start closed; the search narrows the tree and opens the
+        // folders of its hit, so the hit is a row.
+        let row = "##lib-here-tag:weap:objects\\weapons\\rifle";
+        assert!(!h.studio.library.is_open("objects"));
+        assert!(!h.scene.items.iter().any(|i| i.label.contains(row)));
         h.step(&mut app, &Step::Click("##library-text-here".into(), Button::Left)).unwrap();
         h.step(&mut app, &Step::Type("rifle".into())).unwrap();
-        h.frames(&mut app, 2).unwrap();
+        h.frames(&mut app, 3).unwrap();
         assert_eq!(shown(&h), ["tag:weap:objects\\weapons\\rifle"]);
-        // A double-click hops to the row from Here.
-        h.step(
-            &mut app,
-            &Step::Click("##lib-here-tag:weap:objects\\weapons\\rifle".into(), Button::Double),
-        )
-        .unwrap();
+        assert!(h.studio.library.is_open("objects") && h.studio.library.is_open("objects\\weapons"));
+        assert!(h.scene.items.iter().any(|i| i.label.contains(row)), "the hit's row is drawn");
+        // A click shows the tag in the columns: a hop to it from Here.
+        h.step(&mut app, &Step::Click(row.into(), Button::Left)).unwrap();
         h.frames(&mut app, 2).unwrap();
         let link = app.frame.chain.current().expect("a link in front");
         assert_eq!(link.address.to_string(), "tag:weap:objects\\weapons\\rifle");

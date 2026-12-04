@@ -24,7 +24,7 @@ const COLUMN: MethodDef = def(
 
 const LIBRARY: MethodDef = def(
     m::LIBRARY_LIST,
-    "The Library (docs/apps/studio/frame.md, \"Library\"): every tag as one row by path (not one per map), in key order, each with its chip, the maps holding it (`maps`, `in_maps` as the row writes it), its `variants` (how many contents the maps hold: the catalogue's assets, else files) and `copies` (each variant with its `label`, `hash`, the `count` of maps sharing it and their names), its origin (`disc`, `map pack` or both), who changes it (`changed_by`, none until scoped patches) and, with a level open, whether that level holds it (`here`) and the actions (`open`, `peek`, `place` for a placeable group the level holds, `bring` for a tag it lacks). `text` is a case-insensitive part of the path; `type` is a mark letter (`B`) or a tag group (`bitm`); `map` keeps the tags a map holds; `origin` is `disc` or `map pack`; `changed` is `none` or `any`. `total` counts the matches, `rows` the page. Needs the Index (NOT_YET while it builds)",
+    "The Library (docs/apps/studio/frame.md, \"Content\"): every tag as one row by path (not one per map), in key order, each with its chip, the maps holding it (`maps`, `in_maps` as the row writes it), its `variants` (how many contents the maps hold: the catalogue's assets, else files) and `copies` (each variant with its `label`, `hash`, the `count` of maps sharing it and their names), its origin (`disc`, `map pack` or both), who changes it (`changed_by`, none until scoped patches) and, with a level open, whether that level holds it (`here`) and the actions (`open`, `peek`, `place` for a placeable group the level holds, `bring` for a tag it lacks). `text` is a case-insensitive part of the path; `type` is a mark letter (`B`) or a tag group (`bitm`); `map` keeps the tags a map holds; `origin` is `disc` or `map pack`; `changed` is `none` or `any`. `total` counts the matches, `rows` the page. Needs the Index (NOT_YET while it builds)",
     r#"{"text?":"string","type?":"string","map?":"string","origin?":"string","changed?":"string","limit?":"integer (default 100)","offset?":"integer"}"#,
     r#"{"total":"integer","all":"integer","maps":"integer","offset":"integer","here":"string|null","rows":"[{address,mark,type,name,group,path,opens_in,maps,variants,copies,in_maps,origin,changed_by,here,actions,chip}]"}"#,
     r#"{"text":"rifle","limit":10}"#,
@@ -134,7 +134,12 @@ fn index_groups(ix: &Index, a: &Address, limit: usize, g: &mut Groups) {
 /// The Links column of a node as the Bench draws it (`node.column`'s
 /// answer); `None` while the Index builds or for a node it refuses.
 pub(crate) fn links(app: &mut App, a: &Address) -> Option<serde_json::Value> {
-    let params = serde_json::json!({"address": a.to_string(), "limit": 6});
+    links_up_to(app, a, 6)
+}
+
+/// The Links column with up to `limit` items of each edge.
+pub(crate) fn links_up_to(app: &mut App, a: &Address, limit: usize) -> Option<serde_json::Value> {
+    let params = serde_json::json!({"address": a.to_string(), "limit": limit});
     column(app, &P(&params)).ok()
 }
 
@@ -262,6 +267,56 @@ pub(crate) fn live_json(app: &mut App, a: &Address) -> Result<Value, String> {
     live(app, &P(&json!({"address": a.to_string()}))).map_err(|e| e.message)
 }
 
+/// One tag of the Library, for the tree: its path, group and address.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TagRow {
+    pub path: String,
+    pub group: String,
+    pub address: String,
+}
+
+/// Whether a Library row passes the text (lower case), type and origin
+/// filters, as `library.list` and the tree read them.
+fn row_matches(r: &crate::app::graph::LibRow, text: Option<&str>, ty: Option<&str>, origin: Option<&str>) -> bool {
+    let group = ::tags::defs::fourcc_text(r.key.group);
+    text.is_none_or(|t| r.key.path.to_lowercase().contains(t))
+        && ty.is_none_or(|t| {
+            if t.chars().count() == 1 {
+                let mark = NodeType::of_group(&group).mark;
+                t.chars().next().is_some_and(|c| c.eq_ignore_ascii_case(&mark))
+            } else {
+                t == group
+            }
+        })
+        && match origin {
+            Some("disc") => r.disc,
+            Some(_) => r.pack,
+            None => true,
+        }
+}
+
+/// Every tag the filters pass, in key order, without `library.list`'s
+/// per-row chips: the rows of the Repository's tree.
+pub(crate) fn library_tags(
+    app: &mut App,
+    text: Option<&str>,
+    ty: Option<&str>,
+    origin: Option<&str>,
+) -> Result<Vec<TagRow>, String> {
+    let ix = index_of(app).map_err(|e| e.message)?;
+    let text = text.map(str::to_lowercase);
+    Ok(ix
+        .library()
+        .iter()
+        .filter(|r| row_matches(r, text.as_deref(), ty, origin))
+        .map(|r| TagRow {
+            path: r.key.path.clone(),
+            group: ::tags::defs::fourcc_text(r.key.group),
+            address: Address::tag(&r.key).to_string(),
+        })
+        .collect())
+}
+
 fn library(app: &mut App, p: &P) -> Reply {
     let ix = index_of(app)?;
     let text = p.opt_str("text")?.map(str::to_lowercase);
@@ -292,22 +347,8 @@ fn library(app: &mut App, p: &P) -> Reply {
     let matches: Vec<_> = all
         .iter()
         .filter(|r| {
-            let group = ::tags::defs::fourcc_text(r.key.group);
-            text.as_ref().is_none_or(|t| r.key.path.to_lowercase().contains(t))
-                && ty.is_none_or(|t| {
-                    if t.chars().count() == 1 {
-                        let mark = NodeType::of_group(&group).mark;
-                        t.chars().next().is_some_and(|c| c.eq_ignore_ascii_case(&mark))
-                    } else {
-                        t == group
-                    }
-                })
+            row_matches(r, text.as_deref(), ty, origin)
                 && map.is_none_or(|m| r.maps.contains(m))
-                && match origin {
-                    Some("disc") => r.disc,
-                    Some(_) => r.pack,
-                    None => true,
-                }
                 // Nothing changes a tag until scoped patches exist.
                 && changed != Some("any")
         })

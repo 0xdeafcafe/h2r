@@ -1,5 +1,6 @@
-//! The chain row of the bar (docs/apps/studio/frame.md, "Chain"): Here and
-//! its Levels menu, then one tab per hop, the one whose bench shows filled
+//! The chain row of the bar (docs/apps/studio/frame.md, "Chain"): one chip,
+//! the open scenario's name (Content when none is open), which is the level
+//! picker, then one tab per hop after it, the one whose bench shows filled
 //! and underlined in its type's colour. A click on a link restores it
 //! (nothing closes); hovering a link is the peek. The row is navigation
 //! only ("Controls"): no actions and no read-outs; the edit strip is the
@@ -20,22 +21,15 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
     let index = app.index().ok();
     let ix = index.as_deref();
     let here = app.loaded_map().map(str::to_owned);
-    let at_here = app.frame.chain.cursor.is_none();
     // What Space peeks is the chip the mouse is over, as this frame draws it.
     app.frame.hovered = None;
 
-    // Here: the open level, or the repository when none is open. Its menu
-    // changes level or picks the Repository.
-    let label = format!("Here: {}", here.as_deref().unwrap_or("Repository"));
-    if controls::tab(ui, &label, "chain-here", at_here) {
-        app.frame.chain.restore(None);
-    }
-    ui.set_item_tooltip("Here: the level you stand in, or the repository when none is open");
-    ui.same_line_with_spacing(0.0, 2.0);
-    // The showing level chip opens the same picker (a popup of this row).
-    let mut open_levels = false;
+    // The one chip: the open scenario's name, or Content when none is open.
+    // It is the level picker (docs/apps/studio/frame.md, "Chain"); the links
+    // opened after it follow.
+    let label = here.clone().unwrap_or_else(|| "Content".to_owned());
     size_picker(ui);
-    if let Some(_p) = controls::menu(ui, "Levels", "chain-here-menu", "Change level, or stand in the Repository") {
+    if let Some(_p) = controls::menu(ui, &label, "chain-here-menu", "Change level, or stand in Content") {
         here_menu(ui, app, here.as_deref());
     }
 
@@ -50,6 +44,10 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
     // A link that follows keeps at least a short stub of room.
     let stub = ui.calc_text_size(format!("[M] {}", controls::ELLIPSIS))[0] + pad + separator;
     for (i, link) in links.iter().enumerate() {
+        // The open level's scenario is the chip itself.
+        if i == 0 && here.is_some() && is_level_scenario(link) {
+            continue;
+        }
         ui.same_line();
         ui.text_disabled(">");
         ui.same_line();
@@ -61,9 +59,6 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
         // The link whose bench shows keeps its colour; those behind it
         // (and those ahead, after a back) are drawn in grey.
         if controls::tab_coloured(ui, &text, &format!("chain-link-{i}"), cursor == Some(i), t.colour()) {
-            if t == NodeType::LEVEL && cursor == Some(i) {
-                open_levels = true;
-            }
             app.frame.chain.restore(Some(i));
         }
         if ui.is_item_hovered() {
@@ -73,9 +68,12 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
             ui.set_item_tooltip(if text == full { peek } else { format!("{full} · {peek}") });
         }
     }
-    if open_levels {
-        ui.open_popup("##chain-here-menu-list");
-    }
+}
+
+/// The chain's first link when it is the open level's scenario.
+fn is_level_scenario(link: &frame::Link) -> bool {
+    matches!(&link.address, crate::app::graph::Address::Tag { key, .. } if key.group.0 == *b"scnr")
+        && matches!(link.scope, frame::Scope::Level(_))
 }
 
 /// The Levels picker's sections, in order: the games' campaigns in play
@@ -148,16 +146,17 @@ fn size_picker(ui: &Ui) {
     controls::next_popup_size([PICKER_WIDTH, 0.0], [PICKER_WIDTH, h.max(200.0)]);
 }
 
-/// The Here menu: the Repository, then every level of the source under its
+/// The chip's menu: Content, then every level of the source under its
 /// section, the title as the text and the file name dimmed.
 fn here_menu(ui: &Ui, app: &mut App, here: Option<&str>) {
-    if ui.menu_item_enabled_selected_no_shortcut("Repository###here-repository", here.is_none(), true)
+    if ui.menu_item_enabled_selected_no_shortcut("Content###here-repository", here.is_none(), true)
         && here.is_some()
     {
         app.dispatch(crate::app::Action::CloseDoc(crate::app::Doc::Map));
         app.frame.chain.restore(None);
     }
     let mut pick = None;
+    let mut back = false;
     {
         let rows = level_rows(app);
         if rows.is_empty() {
@@ -194,8 +193,15 @@ fn here_menu(ui: &Ui, app: &mut App, here: Option<&str>) {
             ui.get_window_draw_list().add_text([max[0] - w - style.frame_padding()[0], y], theme::DIM, &file);
             if clicked && !on {
                 pick = Some((m.stem.to_owned(), m.halo1));
+            } else if clicked {
+                // The open level again: back to its scenario.
+                back = true;
             }
         }
+    }
+    if back {
+        let first = app.scenario_link();
+        app.frame.chain.restore(first);
     }
     if let Some((stem, halo1)) = pick {
         app.frame.chain.restore(None);

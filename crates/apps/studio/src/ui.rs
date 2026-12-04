@@ -17,6 +17,7 @@ mod frame;
 mod inspect;
 mod layout;
 pub mod library;
+pub mod tag_tree;
 mod source_view;
 mod toolbar;
 mod blockout;

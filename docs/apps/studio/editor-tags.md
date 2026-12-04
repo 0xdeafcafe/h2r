@@ -269,7 +269,7 @@ step (`TagDoc::squash`) and saves with the map like any edit.
 Bench's Bytes lens (`tags::hex`), which follows the selected row. `ui/disc.rs`
 draws **About this tag** (map, path, size, **Uses** and **Used by**). There is
 no panel of tags by type: browsing by type is the Library's Type filter
-([frame.md](frame.md), "Library").
+([frame.md](frame.md), "Content").
 A click on a row's label (or any of its widgets)
 selects it (`fields::PanelState::selected`). The window has three folding
 headers. **Field details** gives the label, description, type and unit,
