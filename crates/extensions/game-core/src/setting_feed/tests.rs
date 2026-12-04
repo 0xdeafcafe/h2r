@@ -7,7 +7,10 @@ use variants::record::{GameType, GameVariant};
 use super::*;
 use crate::ui_kit::inject::{fixture::menu_with_goof, settings as inject};
 
-const MORE_OPTIONS: &str = include_str!("../../../../../content/ui/settings/more-options.yaml");
+#[allow(non_snake_case)]
+fn MORE_OPTIONS() -> &'static str {
+    crate::ui_kit::data::docs::page("more-options")
+}
 
 const STORE_PAGE: &str = "
 page: video
@@ -32,7 +35,7 @@ settings:
 ";
 
 fn feed() -> Feed {
-    Feed::from_files([("more-options", MORE_OPTIONS), ("video", STORE_PAGE)]).unwrap()
+    Feed::from_files([("more-options", MORE_OPTIONS()), ("video", STORE_PAGE)]).unwrap()
 }
 
 fn record() -> [u8; RECORD_SIZE] {
@@ -121,7 +124,7 @@ fn a_value_the_row_does_not_offer_changes_nothing() {
 /// read back.
 #[test]
 fn the_shipped_more_options_page_feeds_the_record() {
-    let feed = Feed::from_files([("more-options", MORE_OPTIONS)]).unwrap();
+    let feed = Feed::from_files([("more-options", MORE_OPTIONS())]).unwrap();
     let store = store();
     let (lists, rows): (Vec<_>, Vec<_>) = feed
         .rows()
@@ -154,7 +157,7 @@ fn the_shipped_more_options_page_feeds_the_record() {
 /// invented one lists every row, in order, with the options the feed offers.
 #[test]
 fn the_pages_rows_come_from_the_goof() {
-    let doc = inject::SettingsDoc::parse("more-options", MORE_OPTIONS).unwrap();
+    let doc = inject::SettingsDoc::parse("more-options", MORE_OPTIONS()).unwrap();
     let built = inject::add_settings(&menu_with_goof(), std::slice::from_ref(&doc)).unwrap();
     let mut built_map = map::Map::from_reader(std::io::Cursor::new(built)).unwrap();
     let names: Vec<String> = built_map
@@ -235,7 +238,10 @@ fn a_list_slot_is_a_row_of_the_scripts_options() {
     assert!(feed.list_rows("script_options", &record()).is_empty());
 }
 
-const GRAPHICS: &str = include_str!("../../../../../content/ui/settings/graphics.yaml");
+#[allow(non_snake_case)]
+fn GRAPHICS() -> &'static str {
+    crate::ui_kit::data::docs::page("graphics")
+}
 
 fn graphics_store() -> Arc<Store> {
     let s = Arc::new(Store::defaults(&crate::setting_defs::defs()));
@@ -250,10 +256,10 @@ fn graphics_store() -> Arc<Store> {
 #[test]
 fn the_graphics_page_and_the_store_agree_for_every_row() {
     use crate::graphics_options::{DEFS, PRESET};
-    let guest_pages = Feed::from_files(guest::PAGES.iter().copied()).unwrap();
-    let feed = Feed::from_files([("graphics", GRAPHICS)]).unwrap();
+    let guest_pages = Feed::from_files(guest::pages()).unwrap();
+    let feed = Feed::from_files([("graphics", GRAPHICS())]).unwrap();
     let store = graphics_store();
-    let doc = inject::SettingsDoc::parse("graphics", GRAPHICS).unwrap();
+    let doc = inject::SettingsDoc::parse("graphics", GRAPHICS()).unwrap();
     assert_eq!(doc.page_id, crate::video_screen::GRAPHICS_PAGE);
     assert_eq!(doc.settings[0].feed, format!("store.{}", PRESET.key), "the preset is first");
     assert_eq!(doc.settings.len(), DEFS.len());
@@ -280,7 +286,7 @@ fn the_graphics_page_and_the_store_agree_for_every_row() {
 #[test]
 fn the_preset_follows_the_rows_through_the_feed() {
     use crate::graphics_options::{ENHANCED, PRESET, ROWS, SHADOWS};
-    let feed = Feed::from_files([("graphics", GRAPHICS)]).unwrap();
+    let feed = Feed::from_files([("graphics", GRAPHICS())]).unwrap();
     let store = graphics_store();
     let preset = number(&feed, "preset");
     let shadows = number(&feed, "shadows");
