@@ -268,10 +268,10 @@ answers.
 | Answers | Refuses |
 |---|---|
 | `session.status`, `methods`, `claim`, `release`, `resume`, `wait`, `when`, `subscribe` | `session.pause`, `session.step`: the page's step loop can't hold the game inside a tick; read at ticks with `session.wait` |
-| `world.count`, `query`, `object`, `breakable` | `render.*`, `frame.*`: captures and frame records are files or GPU readbacks; no screenshot yet |
-| `input.pad`, `release`, `state`, `route`, `route.status`, `route.stop` | `input.record`, `replay`, `stop`, `list`, `log.read`, `trace.*`, `flight.*`, and `profile.*` but `profile.trips`, `profile.faults` and `profile.stores`: files |
+| `world.count`, `query`, `object`, `breakable` | `render.*` but `render.stats`, and `frame.*`: captures and frame records are files or GPU readbacks; no screenshot yet |
+| `input.pad`, `release`, `state`, `route`, `route.status`, `route.stop` | `input.record`, `replay`, `stop`, `list`, `log.read`, `trace.*`, `flight.*`, and `profile.*` but `profile.trips`, `faults`, `stores`, `counters`, `capture` and `gpu`: files or the native sampler |
 | `sim.*`, `hs.*`, `ui.*`, `ai.*`, `pools.*`, `havok.*`, `collision.*`, `anim.*`, `actors.*`, `net.*`, `firefight.*`, `cheat.*`, `player.*` | `state.*`: machine snapshots are boot's |
-| `features.list`, `load.timeline`, `log.read` (empty: the page installs no log subscriber), `rules.state`, `variants.quick`, `superbounce.state`, `superbounce.assist`, `game.menu`, `profile.trips`, `profile.faults`, `profile.stores` (the runtime's and the stores' counters, `add_runtime_methods`) | `host.*`, `live.*` and the rest: the native host's |
+| `features.list`, `load.timeline`, `log.read` (empty: the page installs no log subscriber), `rules.state`, `variants.quick`, `superbounce.state`, `superbounce.assist`, `game.menu`, `profile.trips`, `profile.faults`, `profile.stores` (the runtime's and the stores' counters, `add_runtime_methods`), `profile.counters`, `profile.capture`, `profile.gpu` (the frame-stats window and GPU timing, read in memory), `render.stats` (the renderer's counters: the display-rate loop, effects, uploads) | `host.*`, `live.*` and the rest: the native host's |
 
 ## Wire
 
