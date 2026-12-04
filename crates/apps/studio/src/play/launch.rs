@@ -634,6 +634,7 @@ mod tests {
             forge: false,
             map_variant_file: None,
             size: None,
+            hold: false,
             lighting: Some("dynamic".into()),
         };
         let (_, _, env) = l.command();
@@ -728,6 +729,7 @@ mod tests {
             map_variant_file: None,
             size: Some([1280, 720]),
             hold: true,
+            lighting: None,
         };
         assert!(l.command().1.ends_with(&["--editor-size".into(), "1280x720".into(), "--editor-hold".into()]));
         assert!(l.shell_line().ends_with(" --editor-hold"));
