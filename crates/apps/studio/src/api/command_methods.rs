@@ -39,6 +39,7 @@ pub(crate) fn is_action(method: &MethodDef) -> bool {
             | m::GAME_LIST | m::GAME_STATUS | m::GAME_RESULT | m::GAME_STATUS
             | m::MIRROR_STATUS | m::MIRROR_PENDING | m::MIRROR_PICK | m::MIRROR_OBJECTS
             | m::VIEW_STATS | m::MARKERS_LIST | m::BLOCKOUT_DESCRIBE
+            | m::BLOCKOUT_GAUGES | m::BLOCKOUT_MEASURE | m::BLOCKOUT_GET
             | m::GEOMETRY_LIST | m::GEOMETRY_READ | m::MESH_UV_GET | m::MESH_OPS
             | m::BITMAP_LIST | m::IMAGE_RESULT | m::RECORDING_LIST | m::RECORDING_READ
             | m::CINEMATIC_LIST | m::CINEMATIC_READ | m::SCRIPT_LIST | m::SCRIPT_USES

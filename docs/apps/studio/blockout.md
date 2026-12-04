@@ -1,7 +1,7 @@
 # Block-out and sketch to terrain: a new map in an afternoon
 
-Status: Design. Nothing on this page is built. What it stands on is built and is named with **Code**: the block-out pieces, the fresh structure build, File > New map, the collision compiler, the static checks.
-Code: none yet. Planned: `crates/tools/blockout-build` (new), `crates/tools/plan-gen` (new), `crates/apps/studio/src/api/blockout.rs` (grows), `crates/apps/studio/src/api/plan.rs` (new), `.claude/skills/h2-blockout/SKILL.md` (new). Tests: named per slice.
+Status: Slices 1 and 2 are written and not yet compiled or run; slices 3 to 8 are design. What the page stands on is built and is named with **Code**: the block-out pieces, the fresh structure build, File > New map, the collision compiler, the static checks.
+Code: `crates/tools/blockout-build` (document, solids and cuts, build, gauges), `crates/tools/content-kit/src/stage/brushed.rs` (the brushed structure the stage installs), `crates/tools/starter-map` (`structure`), `crates/apps/studio/src/api/blockout_doc.rs` (`blockout.gauges`, `blockout.measure`, `blockout.get`, `blockout.build`), `content/blockout/materials.yaml`. Planned: `crates/tools/plan-gen` (new), `crates/apps/studio/src/api/plan.rs` (new), `.claude/skills/h2-blockout/SKILL.md` (new). Tests: named per slice.
 Switch: none.
 
 Two ways to get a level off the ground. **Block-out** is a mode of the
@@ -480,8 +480,8 @@ A new map is a package, and the package is all that is shared.
 
 | # | Slice | Ships | Proof |
 |---|---|---|---|
-| 1 | Gauges and grid | `blockout.gauges`, `blockout.measure`, the figures, rings and grid in the World, read-only | on the stage in a running game: the Chief figure against the player (`mirror`), a recorded jump's apex and reach within 2 u of the gauge, a Warthog between two walls set to its width |
-| 2 | The document and the build | `blockout.yaml`, `blockout_build::build` to `sbsp` and collision, `map.new {template}`, `blockout.build` | invented-map tests: `verify::check` passes, random segments agree with `collision_build::query`, two builds are byte-equal; the courtyard rebuilt as structure boots (`maps.load`) and a pad script walks the ramp |
+| 1 | Gauges and grid (gauges and verdicts as data in `blockout.gauges {at}`; the World drawing and its toolbar mode are not wired; gravity, step and vehicle size stay `needs` until measured) | `blockout.gauges`, `blockout.measure`, the figures, rings and grid in the World, read-only | on the stage in a running game: the Chief figure against the player (`mirror`), a recorded jump's apex and reach within 2 u of the gauge, a Warthog between two walls set to its width |
+| 2 | The document and the build (built; the starter picks in `content/blockout/materials.yaml` are unmade until a disc is read) | `blockout.yaml`, `blockout_build::build` to `sbsp` and collision, `map.new {template}`, `blockout.build` | invented-map tests: `verify::check` passes, random segments agree with `collision_build::query`, two builds are byte-equal; the courtyard rebuilt as structure boots (`maps.load`) and a pad script walks the ramp |
 | 3 | The tools | Block-out mode: every brush tool, snaps, face handles, groups, undo, the brush bench, `blockout.add`, `set`, `remove` | frame shots through the UI quality gate; the courtyard built by socket calls equals the template's bytes |
 | 4 | Live | edits into the running game, Draft light, Play here | `blockout.add` then a player standing on the brush with no `map.reload`; the edit-to-standing time in a dated note |
 | 5 | Terrain and materials | the height grid, the strokes, adaptive triangles, the starter set, materials by rule | a budget test at the largest size; `view.snapshot` top and eye views; a Warthog driven up a slope at the drive limit |

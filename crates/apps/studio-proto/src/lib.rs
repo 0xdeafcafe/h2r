@@ -471,6 +471,11 @@ pub mod method {
     // Forge block-out pieces (docs/extensions/forge/forge-blockout.md, "Interfaces").
     pub const BLOCKOUT_RENDER: &str = "blockout.render";
     pub const BLOCKOUT_DESCRIBE: &str = "blockout.describe";
+    // Block-out and sketch to terrain (docs/apps/studio/blockout.md, "Interfaces").
+    pub const BLOCKOUT_GAUGES: &str = "blockout.gauges";
+    pub const BLOCKOUT_MEASURE: &str = "blockout.measure";
+    pub const BLOCKOUT_GET: &str = "blockout.get";
+    pub const BLOCKOUT_BUILD: &str = "blockout.build";
     // Picking a BSP area (docs/tools/mesh-edit/modeling.md, "Picking an area").
     pub const AREA_LIST: &str = "area.list";
     pub const AREA_SELECT: &str = "area.select";

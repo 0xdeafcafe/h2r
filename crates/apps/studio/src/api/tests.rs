@@ -15,6 +15,7 @@ use crate::app::{Action, PlaylistEdit, Selection};
 mod anim_save_tests;
 mod bitmaps_tests;
 mod tool_options_tests;
+mod blockout_doc_tests;
 mod blockout_tests;
 mod game_tests;
 mod stage_tests;
@@ -1677,6 +1678,14 @@ fn every_method_in_methods_has_a_test() {
             // `map_new_names_why_it_cannot_start`).
             (None, Err(e))
                 if d.name == m::MAP_NEW && e.code == code::REFUSED && e.message.contains("coagulation") => {}
+            // The gauges are read from the disc's base map, and a build
+            // needs a package of the block-out kind (api/blockout_doc.rs;
+            // `blockout_doc_tests` runs what needs neither).
+            (None, Err(e))
+                if matches!(
+                    d.name,
+                    m::BLOCKOUT_GAUGES | m::BLOCKOUT_MEASURE | m::BLOCKOUT_GET | m::BLOCKOUT_BUILD
+                ) && matches!(e.code, code::REFUSED | code::NO_DOCUMENT) => {}
             (None, Err(e)) => panic!("{} {params}: {e}", d.name),
             (None, Ok(v)) => {
                 assert!(
