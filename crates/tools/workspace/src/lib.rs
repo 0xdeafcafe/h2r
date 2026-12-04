@@ -109,6 +109,7 @@ pub mod pogo_kit;
 mod primitives;
 pub mod vr_grip;
 pub mod vr_tuning;
+pub mod sky_clouds;
 pub mod project;
 pub mod project_build;
 mod recipe;

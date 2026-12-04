@@ -8,7 +8,7 @@ Glamour is a post layer over the scene's colour that makes the game read brighte
 
 ## Where it runs
 
-Beside Edge anti-aliasing: after the last game view's last op and its graph stages, before the HUD and the UI (`walk_with`, `grade_after`). Edge runs first when both are on, so the bloom reads smoothed edges. A stereo draw walks the frame once per eye ([`immersive::walk_eyes`](../../../extensions/game/vr-head-look.md)); each eye has its own `Targets` and so its own copy and bloom textures, and its own camera for the sun's place on screen.
+Beside Edge anti-aliasing: after the last game view's last op and its graph stages, before the HUD and the UI (`walk_with`, `grade_after`). Edge runs first when both are on, so the bloom reads smoothed edges; the cloud layer ([clouds.md](clouds.md)) runs before both, so its bright tops bloom. A stereo draw walks the frame once per eye ([`immersive::walk_eyes`](../../../extensions/game/vr-head-look.md)); each eye has its own `Targets` and so its own copy and bloom textures, and its own camera for the sun's place on screen.
 
 ## What it draws
 

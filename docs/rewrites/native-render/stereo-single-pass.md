@@ -42,7 +42,7 @@ A stage can join a multiview pass when everything it reads per eye comes from `E
 | `world` (`native_world_glue::WorldPass`) | view rows staged per draw (`program::view_bytes`); GPU cull and two-phase occlusion against the eye's own depth pyramid | the pyramid and the late cull per layer, or a union cull |
 | `objects` (`ObjectsPass`, `object_program_gpu::issued`) | `c[0..18]` written into every draw's 3 KB vertex block; first-person aux rows per eye (`aux_at_eye`) | the vertex translation (`shaders::vsh::wgsl`) reading view registers through `eye_row`; aux rows per eye |
 | `layers`, `lights`, `decals`, `fog`, `water` | as `objects`; several take `t.depth.texture()` and make their own views or copies | each texture peek made layer-aware |
-| `contact occlusion`, `smaa`, `glamour`, reflections' march | screen space over the eye's own colour and depth | stay per eye, on `Layered::layers[n]` |
+| `contact occlusion`, `clouds`, `smaa`, `glamour`, reflections' march | screen space over the eye's own colour and depth | stay per eye, on `Layered::layers[n]` |
 | HUD overlay | each eye's HUD placement | already drawn once into the HUD layer when the HUD is its own layer |
 
 Two frame-graph pieces are needed before the first stage moves: the eye targets' scene colour and depth as `Layered` (each eye's `Targets` on its layer, `Target::image_copy` at the layer), and a walk that draws a run of stereo stages once between the eyes' per-eye runs, submitting each eye's run so a stage's queue writes stay in eye order.

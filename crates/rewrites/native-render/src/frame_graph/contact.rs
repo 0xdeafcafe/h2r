@@ -536,6 +536,7 @@ mod tests {
             texture_filtering: TextureFiltering::X16,
             ambient_occlusion: AmbientOcclusion::Contact,
             glamour: crate::options::Glamour::Off,
+            clouds: crate::options::Clouds::Off,
         };
         let c = camera();
         let pixel = |p: [f32; 3]| {

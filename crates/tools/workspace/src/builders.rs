@@ -182,6 +182,12 @@ static REGISTRY: [Builder; 25] = [
         apply: crate::vr_tuning::apply,
         check: crate::vr_tuning::check,
     },
+    Builder {
+        kind: Kind::SkyClouds,
+        name: "sky-clouds",
+        apply: crate::sky_clouds::apply,
+        check: crate::sky_clouds::check,
+    },
 ];
 
 /// Every builder this build has. The other kinds of "Contents" are named
@@ -230,6 +236,7 @@ pub fn changes_map(item: &Item) -> bool {
         | Kind::Primitives
         | Kind::VrGrip
         | Kind::VrTuning
+        | Kind::SkyClouds
         | Kind::Kit => false,
         Kind::Sound => item.tag.as_deref().is_some_and(|t| !t.is_empty()),
         _ => true,

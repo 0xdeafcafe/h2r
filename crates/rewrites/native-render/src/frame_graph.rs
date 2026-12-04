@@ -30,7 +30,7 @@ use gfx::Clear;
 use gfx::external::{ExternalAttachments, ExternalDraws, TargetCopy};
 
 use crate::masked_clear;
-use crate::options::{AmbientOcclusion, AntiAliasing, Glamour, Reflections, RenderOptions};
+use crate::options::{AmbientOcclusion, AntiAliasing, Clouds, Glamour, Reflections, RenderOptions};
 use crate::program::ViewInputs;
 use crate::stage::{ConeMark, Cones, Frame, FrameOp, Stage, StageWork};
 pub use observe::{DrawNote, Observe, Snapshot, WalkObserver};
@@ -610,6 +610,41 @@ impl<'a, 'g> Walk<'a, 'g> {
         self.report.stages += 1;
         self.report.draws += passes;
         self.report.render_passes += passes;
+    }
+
+    /// Clouds ([`crate::clouds`]) over the scene's colour for game view
+    /// `view`'s `camera`, the layer `look`; the sun is the Dynamic
+    /// lighting's when it noted one, else the layer's own.
+    fn clouds(&mut self, view: u8, camera: &RenderCamera, look: &frame_types::sky_clouds::SkyClouds) {
+        let Some(rect) = guest_rect(camera) else { return };
+        let (Some(scene), Some(depth)) = (self.target(TargetRef::SceneColour), self.target(TargetRef::SceneDepth)) else {
+            return;
+        };
+        let rect = texel_viewport(rect, scene.size);
+        let to_sun = crate::glamour::sun().unwrap_or_else(|| look.fallback_sun());
+        let clock = crate::clouds::clock(crate::immersive::walk_eyes().map(|w| w.draw));
+        let scope = self.open(gfx::timing::StageKey::frame("clouds"));
+        let passes = self.targets.clouds(self.gpu.device).apply(
+            self.gpu.device,
+            &mut self.encoder,
+            &scene.view,
+            scene.size,
+            &depth.texture,
+            view,
+            rect,
+            camera,
+            look,
+            to_sun,
+            clock,
+        );
+        if let Some(scope) = scope {
+            scope.close(None);
+        }
+        if passes > 0 {
+            self.report.stages += 1;
+            self.report.draws += passes;
+            self.report.render_passes += passes;
+        }
     }
 
     /// Glamour ([`crate::glamour`]) on the scene's colour: bloom, the sun's
@@ -1360,6 +1395,10 @@ fn walk_with(
     let smooth_after = (options.anti_aliasing == AntiAliasing::Edge)
         .then(|| last_stages(ops, Slot::in_game_view).into_iter().map(|(i, _)| i).max())
         .flatten();
+    // Clouds draw over each game view after its last op, before Edge and
+    // Glamour take them in, on a map whose content names a layer.
+    let clouds = (options.clouds == Clouds::On).then(frame_types::sky_clouds::get).flatten();
+    let cloud_views = if clouds.is_some() { last_stages(ops, Slot::in_game_view) } else { Vec::new() };
     // Glamour grades the scene after that, at the same place.
     let grade_after = (options.glamour == Glamour::On)
         .then(|| last_stages(ops, Slot::in_game_view).into_iter().map(|(i, _)| i).max())
@@ -1379,6 +1418,13 @@ fn walk_with(
         }
         for (slot, mut stage) in extra.remove(&i).unwrap_or_default() {
             walk.stage(slot, &mut *stage, &view);
+        }
+        if let Some(look) = &clouds {
+            for &(_, game_view) in cloud_views.iter().filter(|(at, _)| *at == i) {
+                if let Some(camera) = cameras.get(game_view) {
+                    walk.clouds(game_view, &camera, look);
+                }
+            }
         }
         if smooth_after == Some(i) {
             walk.anti_alias();

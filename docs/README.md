@@ -193,6 +193,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [live-gi.md](rewrites/native-render/lighting/live-gi.md): design for the `dynamic` mode's indirect light computed every sim tick: the technique choice with costs on an M3 at 4x, wgpu's Metal ray queries as built, transport traced offline and relit live, the fit to the retail lightmap and the fill, objects, leaks and caches, the engine shared with Vibey lighting, the slices and the go or stop checkpoint
 - [graphics-options.md](rewrites/native-render/post/graphics-options.md): design for the Graphics page's rows (Lighting, Shadows, Reflections, Anti-Aliasing, Texture Filtering, Ambient Occlusion, a preset): techniques, stages, costs on an M3 at 4x, slices
 - [glamour.md](rewrites/native-render/post/glamour.md): the Glamour row: a post layer of bloom, sun glare, a highlight shoulder and a mild grade, per eye, on by default
+- [clouds.md](rewrites/native-render/post/clouds.md): the Clouds row (an experiment): a raymarched volumetric cloud layer over open skies, per map from a `sky-clouds` content item, the same in both eyes, with its cost at 4K per eye
 
 ## Audio and movies (`audio/`)
 
