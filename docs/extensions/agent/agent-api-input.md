@@ -808,7 +808,7 @@ growth: `clients`, `ring_units`/`ring_bytes`/`ring_cap_bytes`,
 `pending_records`/`pending_cap`, `latency_stages`/`latency_stages_cap`,
 `hud_held`/`hud_held_cap`, `sidecars` and `sessions` (live ffmpeg sidecars
 and VideoToolbox sessions: at most one in all while a client is on, none
-once the last has left), `encoder_slot_replaced`. `timing` is where a frame's
+once the last has left), `encoder_slot_replaced`, `inbox_bytes`, and what each bounded queue dropped at its cap (`dropped_ring`, `dropped_pending`, `dropped_hud`, `dropped_landed`; the memory watchdog reads the same queues as `vr.eyes_*`). `timing` is where a frame's
 time goes over the last completed once-a-second window, in milliseconds
 (`p50`/`p95` each), the gaps between one frame's stamps: `draw` (pose receipt
 to the stereo draw submitted), `gpu` (to the GPU finishing the draw and the

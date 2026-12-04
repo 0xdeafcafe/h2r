@@ -24,6 +24,7 @@ input = { path = "../../platform/input", default-features = false }
 live-proto.workspace = true
 live-telemetry = { path = "../../live/live-telemetry" }
 logging.workspace = true
+mem-watch.workspace = true
 map.workspace = true
 native-render = { path = "../../rewrites/native-render", optional = true }
 png = { workspace = true }

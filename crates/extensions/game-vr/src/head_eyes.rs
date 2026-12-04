@@ -86,6 +86,12 @@ fn lend(lender: std::sync::Arc<vt::Lender>) {
     *LENDER.lock().unwrap_or_else(|e| e.into_inner()) = Some(lender);
 }
 
+/// No session is live: nothing is lent, so the next read is a plain one.
+#[cfg(all(feature = "head-eyes", target_os = "macos"))]
+fn unlend() {
+    *LENDER.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
 /// A session going away takes back its pool, unless a newer one already
 /// lent its own.
 #[cfg(all(feature = "head-eyes", target_os = "macos"))]
@@ -276,8 +282,32 @@ pub fn key_pending() -> bool {
 
 /// Counts one `/eyes` connection in; [`wants`] turns true.
 pub fn attach() {
+    register_probes();
     KEY.request();
     CLIENTS.fetch_add(1, Ordering::Relaxed);
+}
+
+/// Registers the memory watchdog's reads of the eye stream's queues, once:
+/// the ring, the render records, the HUD layers and the encoder's inbox
+/// frame are the places a fed frame waits, and none of them showed in
+/// the watchdog's native or gfx probes.
+fn register_probes() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        mem_watch::register_probe("vr.eyes_ring_bytes", || RING.lock().unwrap_or_else(|e| e.into_inner()).bytes as u64);
+        mem_watch::register_probe("vr.eyes_hud_bytes", || {
+            HUD.lock().unwrap_or_else(|e| e.into_inner()).held.iter().map(|(_, hud)| hud.len() as u64).sum()
+        });
+        mem_watch::register_probe("vr.eyes_inbox_bytes", || INBOX_BYTES.load(Ordering::Relaxed) as u64);
+        #[cfg(feature = "head-eyes")]
+        mem_watch::register_probe("vr.eyes_pending_records", || encoder::live().pending as u64);
+        mem_watch::register_probe("vr.eyes_dropped", || {
+            [&DROPPED_RING, &DROPPED_PENDING, &DROPPED_HUD, &DROPPED_LANDED, &REPLACED]
+                .iter()
+                .map(|n| n.load(Ordering::Relaxed))
+                .sum()
+        });
+    });
 }
 
 /// Counts one `/eyes` connection out; stops at zero, so an extra
@@ -330,6 +360,11 @@ pub fn sizes() -> agent_proto::VrStreamSizes {
         hud_held: HUD.lock().unwrap_or_else(|e| e.into_inner()).held.len(),
         hud_held_cap: HUD_HELD,
         encoder_slot_replaced: REPLACED.load(Ordering::Relaxed),
+        inbox_bytes: INBOX_BYTES.load(Ordering::Relaxed),
+        dropped_ring: DROPPED_RING.load(Ordering::Relaxed),
+        dropped_pending: DROPPED_PENDING.load(Ordering::Relaxed),
+        dropped_hud: DROPPED_HUD.load(Ordering::Relaxed),
+        dropped_landed: DROPPED_LANDED.load(Ordering::Relaxed),
     }
 }
 
@@ -602,6 +637,7 @@ impl HudStream {
     fn keep(&mut self, frame_id: u64, hud: Vec<u8>) {
         if self.held.len() >= HUD_HELD {
             self.held.pop_front();
+            DROPPED_HUD.fetch_add(1, Ordering::Relaxed);
         }
         self.held.push_back((frame_id, hud));
     }
@@ -692,6 +728,16 @@ fn tell() {
 /// ring skipped to reach a key ([`BACKLOG`]).
 static REPLACED: AtomicU64 = AtomicU64::new(0);
 static SKIPPED: AtomicU64 = AtomicU64::new(0);
+/// Entries each bounded queue between the feed and the socket dropped
+/// at its cap (oldest first), and the pictures the encoder thread
+/// dropped because their session was gone or stale. Shown in
+/// `vr.stream.status`.
+static DROPPED_RING: AtomicU64 = AtomicU64::new(0);
+static DROPPED_PENDING: AtomicU64 = AtomicU64::new(0);
+static DROPPED_HUD: AtomicU64 = AtomicU64::new(0);
+static DROPPED_LANDED: AtomicU64 = AtomicU64::new(0);
+/// Bytes of the frame waiting in the encoder's inbox slot.
+static INBOX_BYTES: AtomicUsize = AtomicUsize::new(0);
 
 /// A unit the writer has put on the client's socket: the last stage of
 /// the latency line ([`latency`]).
@@ -1174,6 +1220,7 @@ fn push_as(bytes: Vec<u8>, codec: Codec, encoder_epoch: u64) {
         && let Some(front) = ring.queue.pop_front()
     {
         ring.bytes -= front.bytes.len();
+        DROPPED_RING.fetch_add(1, Ordering::Relaxed);
     }
     drop(ring);
     RING_ADDED.notify_one();
@@ -1314,7 +1361,8 @@ mod encoder {
     /// Queues `record` for the next unit out of the encoder.
     fn keep_pending(record: RenderRecord) {
         let mut pending = PENDING.lock().unwrap_or_else(|e| e.into_inner());
-        super::push_capped(&mut pending, record, PENDING_CAP);
+        let dropped = super::push_capped(&mut pending, record, PENDING_CAP);
+        super::DROPPED_PENDING.fetch_add(dropped as u64, Ordering::Relaxed);
     }
 
     /// Live sidecar processes (an ffmpeg and its reader thread).
@@ -1388,6 +1436,7 @@ mod encoder {
             let mut slot = self.slot.lock().unwrap_or_else(|e| e.into_inner());
             loop {
                 if let Some(job) = slot.take() {
+                    super::INBOX_BYTES.store(0, Ordering::Relaxed);
                     return Some(job);
                 }
                 if self.reap.swap(false, Ordering::AcqRel) && !super::wants() {
@@ -1408,7 +1457,9 @@ mod encoder {
 
         /// Puts a frame in the slot; the frame it replaces is dropped.
         fn put(&self, job: Job) {
+            let bytes = job.pixels.len();
             let replaced = self.slot.lock().unwrap_or_else(|e| e.into_inner()).replace(job);
+            super::INBOX_BYTES.store(bytes, Ordering::Relaxed);
             if replaced.is_some() {
                 super::REPLACED.fetch_add(1, Ordering::Relaxed);
             }
@@ -1902,9 +1953,24 @@ mod encoder {
         // borrowed from: one since replaced (a new size) loses the frame
         // and keeps its successor.
         if let Some(landed) = landed {
-            let Some(live) = direct.as_mut().filter(|live| live.size == size && live.mbps == settings.mbps && live.epoch == settings.epoch) else {
+            let fits = direct
+                .as_ref()
+                .is_some_and(|live| landed_fits((live.size, live.mbps, live.epoch), (size, settings.mbps, settings.epoch)));
+            if !fits {
+                // A new client or rate bumped the epoch (or the session is
+                // gone) while the readback went on writing into the old
+                // session's pool: the old session is dropped, which takes
+                // its pool back, so the next frame is read into a plain
+                // buffer and builds the session for this epoch, a key
+                // picture first. Keeping the stale session, as this once
+                // did, dropped every landed frame for the rest of the
+                // stream.
+                *direct = None;
+                super::unlend();
+                super::DROPPED_LANDED.fetch_add(1, Ordering::Relaxed);
                 return Ok(());
-            };
+            }
+            let live = direct.as_mut().expect("fits");
             keep_pending(record);
             super::latency::submitted(record.frame_id);
             return live.encode_picture(landed.0, gap > GAP);
@@ -1941,6 +2007,13 @@ mod encoder {
         keep_pending(record);
         super::latency::submitted(record.frame_id);
         live.encode(pixels, force_key)
+    }
+
+    /// Whether a picture written into a live session's pool is for the
+    /// session wanted: its size, bitrate and epoch the same.
+    #[cfg(any(target_os = "macos", test))]
+    pub fn landed_fits(live: ((u32, u32), u32, u64), want: ((u32, u32), u32, u64)) -> bool {
+        live == want
     }
 
     /// The browser preview uses an elementary H.264 stream and splits it
@@ -2058,6 +2131,51 @@ mod encoder {
             INBOX.put(job(6));
             assert_eq!(INBOX.take().expect("a frame waits").size, (6, 6), "the older frames were replaced");
             assert_eq!(super::super::REPLACED.load(Ordering::Relaxed), 2);
+        }
+
+        #[test]
+        fn a_replaced_client_gets_a_session_for_its_epoch_and_a_key_at_once() {
+            // The old client's session: epoch 7. A new client joins and
+            // the encoder restarts: the epoch moves, so a picture written
+            // into the old session's pool does not fit it, and the next
+            // frame is a key.
+            let old = ((4128, 2208), 100, 7);
+            assert!(landed_fits(old, old));
+            super::super::KEY.take();
+            super::super::attach();
+            let epoch = super::super::restart_immersive(100);
+            assert!(!landed_fits(old, ((4128, 2208), 100, epoch)), "the stale session is replaced, not kept");
+            assert!(super::super::key_pending(), "the new client's first frame is a key");
+            super::super::KEY.take();
+            super::super::detach();
+        }
+
+        #[test]
+        fn feeding_a_thousand_frames_with_no_session_keeps_memory_bounded() {
+            // Nothing drains the inbox, the pending records or the ring:
+            // each holds to its cap and counts what it dropped.
+            let replaced = super::super::REPLACED.load(Ordering::Relaxed);
+            let dropped_pending = super::super::DROPPED_PENDING.load(Ordering::Relaxed);
+            let _ = crate::head_eyes::drain(Duration::ZERO);
+            for n in 0..1000u64 {
+                INBOX.put(Job {
+                    size: (2, 2),
+                    profile: Profile::Immersive,
+                    record: Default::default(),
+                    pixels: vec![0; 6],
+                    landed: None,
+                    gap: Duration::ZERO,
+                });
+                keep_pending(Default::default());
+                super::super::push_as(vec![0, 0, 0, 1, 0x40, n as u8], Codec::Hevc, 1);
+            }
+            assert!(super::super::INBOX_BYTES.load(Ordering::Relaxed) <= 6, "one frame waits");
+            assert!(super::super::REPLACED.load(Ordering::Relaxed) >= replaced, "the inbox replaced the older frames");
+            assert!(live().pending <= PENDING_CAP);
+            assert!(super::super::DROPPED_PENDING.load(Ordering::Relaxed) > dropped_pending, "the pending records dropped their oldest");
+            let sizes = crate::head_eyes::sizes();
+            assert!(sizes.ring_bytes <= sizes.ring_cap_bytes && sizes.ring_units <= 1000);
+            let _ = INBOX.take();
         }
 
     }

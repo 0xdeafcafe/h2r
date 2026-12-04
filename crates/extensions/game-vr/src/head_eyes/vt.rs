@@ -390,8 +390,12 @@ impl Session {
             let force_key = dictionary(&[(kVTEncodeFrameOptionKey_ForceKeyFrame, kCFBooleanTrue)]);
             LIVE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let mut session = Session { raw, ctx, force_key, size, mbps, epoch: 0, frame: 0, lent: None };
+            let mut delay_status = None;
             for (key, value, essential) in hevc_units::properties(mbps) {
                 let status = session.set(key, value);
+                if key == Key::MaxFrameDelayCount {
+                    delay_status = Some(status);
+                }
                 if status != 0 {
                     if essential {
                         return Err(format!("setting {key:?}: OSStatus {status}"));
@@ -403,6 +407,18 @@ impl Session {
                         logged.push(key);
                         eprintln!("head eyes: VideoToolbox refused {key:?} (OSStatus {status}); carrying on without it");
                     }
+                }
+            }
+            // Which of the two ways to get a frame out applied, said once:
+            // the encoder's zero frame delay (some Macs refuse it, -12900),
+            // or the CompleteFrames after each submit, which flushes the
+            // frame whatever the delay ([`Session::submit`]).
+            static DELAY_SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            if !DELAY_SAID.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                match delay_status {
+                    Some(0) => eprintln!("head eyes: frames come out by MaxFrameDelayCount 0 (applied), with CompleteFrames after each submit as well"),
+                    Some(status) => eprintln!("head eyes: frames come out by CompleteFrames after each submit (MaxFrameDelayCount refused, OSStatus {status})"),
+                    None => eprintln!("head eyes: frames come out by CompleteFrames after each submit (no MaxFrameDelayCount set)"),
                 }
             }
             let status = VTCompressionSessionPrepareToEncodeFrames(raw);
@@ -559,7 +575,13 @@ impl Session {
             // the encoder's delay setting, this frame's output is out
             // (the callback has run) when the call returns. A failure only
             // means the frame may come later.
-            let _ = VTCompressionSessionCompleteFrames(self.raw, pts);
+            let status = VTCompressionSessionCompleteFrames(self.raw, pts);
+            if status != 0 {
+                static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+                if !SAID.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                    eprintln!("head eyes: CompleteFrames failed (OSStatus {status}); frames may leave the encoder late");
+                }
+            }
             Ok(())
         }
     }
