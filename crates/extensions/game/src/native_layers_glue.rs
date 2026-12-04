@@ -352,8 +352,10 @@ impl Stage for LayerViewPass {
     }
 
     /// Both eyes in one multiview pass (docs/rewrites/native-render/stereo-single-pass.md)
-    /// when nothing the layer draws reads the eye's own: no render target,
-    /// no accumulation target, no copy of the view or the scene, no
+    /// when nothing the layer draws reads the eye's own but the structure's
+    /// render targets, which are layered peeks (the frame graph copies both
+    /// eyes' into two layers, [`native_render::fog_gpu::peeked_stages`]): no
+    /// accumulation target, no copy of the view or the scene, no
     /// snapshot, no march of the reflections' copies. The structure's
     /// passes read their view registers from the eye block
     /// (`FogProgram::compile`) and the object draws as the objects stage's
@@ -370,7 +372,6 @@ impl Stage for LayerViewPass {
             || self.copy_at.is_some()
             || self.marches()
             || self.samples_view()
-            || !self.samples().is_empty()
         {
             return false;
         }
@@ -561,7 +562,9 @@ impl LayerViewPass {
     ) -> Result<HashMap<u8, wgpu::TextureView>, &'static str> {
         let mut views: HashMap<u8, wgpu::TextureView> = self.engines.iter().map(|&(id, at)| {
             let level = t.sampled.get(at).and_then(Option::as_ref).ok_or("an engine texture's target is not sampled in place")?;
-            Ok((id, level.view.clone()))
+            // The target as the array its stage's layout declares
+            // (`FogProgram::compile_structure`): both eyes' in a stereo run.
+            Ok((id, level.layers.clone()))
         }).collect::<Result<_, &'static str>>()?;
         if self.world_view {
             let colour = colour.ok_or("the structure's view copy was not made")?;

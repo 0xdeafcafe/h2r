@@ -772,6 +772,10 @@ impl FogProgram {
         // from the eye block in `vs_stereo`, as the world's sections do;
         // `vs_main` draws as it did.
         let _stereo = crate::program::stereo_scope();
+        // A stage on a render target the frame graph hands over samples it
+        // as an array at the eye's layer ([`crate::program::layered_scope`]):
+        // two layers in a stereo run, the target's one layer otherwise.
+        let _layered = crate::program::layered_scope(peeked_stages(&pass.look.textures));
         let structure_reads = crate::program::world_constants_read_structure(&pass.look, microcode, structure)?;
         let mut program = crate::program::compile_pass_dims(&pass.look, microcode, pass.state.alpha_test, dims)?;
         // The pass's polygon offset is its fragments' (`frame_pixel` keeps
@@ -929,6 +933,26 @@ pub fn sampled_constants(draw: &crate::layer_pass::LayerDraw) -> Option<Vec<Opti
     }).collect())
 }
 
+/// The stages (bit `n` for stage `n`) of a pass that sample a render
+/// target the frame graph hands over (`Stage::samples`): the engine
+/// textures `screen_look::bound` resolves to a target or to a slot word
+/// that names one, and 18 and 27, which
+/// the frame's words send to a target or the default texture. Such a stage
+/// is a layered peek (`shaders::psh::PixelOptions::layered`,
+/// docs/rewrites/native-render/stereo-single-pass.md): the view the draw
+/// supplies is the target's `D2Array` one ([`FogSet::supply`]). The view's
+/// own colour (5) is a copy the pass makes, not one of these.
+pub fn peeked_stages(textures: &[Stage; 4]) -> u8 {
+    use crate::screen_look::{Bound, EngineWords, bound};
+    textures
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| {
+            matches!(s, Stage::Engine(id) if matches!(id, 18 | 27) || matches!(bound(*id, &EngineWords::LAYER), Bound::Target(_) | Bound::Slot(_)))
+        })
+        .fold(0, |mask, (n, _)| mask | 1 << n)
+}
+
 /// The engine texture id each stage of `g` samples that a view supplies
 /// ([`FogSet::supply`]); `None` for the others.
 pub(crate) fn engine_stages(program: &MaterialProgram) -> [Option<u8>; 4] {
@@ -1080,6 +1104,10 @@ pub struct FogSet {
     /// the frame's words choose it ([`crate::screen_look::bound`]): the
     /// draw gives no view for the id then ([`FogSet::supply`]).
     default_view: Option<wgpu::TextureView>,
+    /// [`FogSet::default_view`] as a one-layer `D2Array` view, for a stage
+    /// 18 or 27 that peeks a target when it has one
+    /// ([`peeked_stages`]).
+    default_layers: Option<wgpu::TextureView>,
     /// Each offered part the set does not draw, with why
     /// ([`FogSet::refusal`]).
     refusals: HashMap<(Owner, u8), &'static str>,
@@ -1122,6 +1150,10 @@ impl FogSet {
     /// frame's words choose the default texture: the bitmap bound as a
     /// tag bitmap, not a frame-graph target.
     pub fn set_default_texture(&mut self, view: wgpu::TextureView) {
+        self.default_layers = Some(view.texture().create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        }));
         self.default_view = Some(view);
     }
 
@@ -1322,7 +1354,7 @@ impl FogSet {
             kept
         });
         let pages = crate::gpu::page_textures_of(&pages);
-        Self { ready_formats: HashSet::new(), materials, parts: out.into_iter().collect(), pages, default_view: None, refusals, filtering }
+        Self { ready_formats: HashSet::new(), materials, parts: out.into_iter().collect(), pages, default_view: None, default_layers: None, refusals, filtering }
     }
 
     /// How many materials draw natively.
@@ -1351,7 +1383,8 @@ impl FogSet {
     /// frame graph's for the texture's target (`views`, by engine texture
     /// id), for the draws that follow: a group names the view being
     /// drawn, so this runs before each view's [`FogSet::draws_stencil`].
-    /// An id with no view binds the default texture
+    /// A stage that peeks a target ([`peeked_stages`]) takes the target's
+    /// `D2Array` view (`gfx::external::SampledLevel::layers`). An id with no view binds the default texture
     /// ([`FogSet::set_default_texture`]) when it is 16, 18 or 27, the ids the
     /// frame's words may send to it (`screen_look::bound`; the glue gives
     /// no view then). Refused when another stage's id has no view or a
@@ -1359,7 +1392,7 @@ impl FogSet {
     pub fn supply(
         &mut self, device: &wgpu::Device, views: &HashMap<u8, wgpu::TextureView>, selected: &[(Owner, u8)],
     ) -> Result<(), &'static str> {
-        let Self { materials, parts, pages, default_view, .. } = self;
+        let Self { materials, parts, pages, default_view, default_layers, .. } = self;
         let wanted: std::collections::BTreeSet<u16> =
             selected.iter().filter_map(|k| parts.get(k).map(|&(_, _, _, m)| m)).collect();
         for material in wanted {
@@ -1371,11 +1404,17 @@ impl FogSet {
                     continue;
                 }
                 let mut supplied = HashMap::new();
+                let layered = m.passes[n].0.program.pixel_options.layered;
                 for (stage, id) in stages.iter().enumerate() {
                     let Some(id) = id else { continue };
                     let view = match views.get(id) {
                         Some(view) => view,
-                        None if matches!(id, 16 | 18 | 27) => default_view.as_ref().ok_or("the default texture is not uploaded")?,
+                        // The default texture in the array the stage's
+                        // layout declares, when it peeks a target.
+                        None if matches!(id, 16 | 18 | 27) => {
+                            let default = if layered & (1 << stage) != 0 { default_layers } else { default_view };
+                            default.as_ref().ok_or("the default texture is not uploaded")?
+                        }
                         None => return Err("an engine texture has no frame-graph view"),
                     };
                     supplied.insert(stage, view.clone());
@@ -2704,7 +2743,10 @@ mod selection_tests {
             usage: wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
-        let views = HashMap::from([(20u8, target.create_view(&wgpu::TextureViewDescriptor::default()))]);
+        // Engine texture 20 is a target: a layered peek, bound as the array
+        // its stage's layout declares ([`peeked_stages`]).
+        let layers = wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() };
+        let views = HashMap::from([(20u8, target.create_view(&layers))]);
         set.supply(&ctx.device, &views, &selected).unwrap();
         let m = &set.materials[&0];
         assert!(m.supplied.contains_key(&(None, 0, [None; 4])));
@@ -2935,7 +2977,10 @@ mod selection_tests {
             usage: wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
-        let views = HashMap::from([(20u8, target.create_view(&wgpu::TextureViewDescriptor::default()))]);
+        // Engine texture 20 is a target: a layered peek, bound as the array
+        // its stage's layout declares ([`peeked_stages`]).
+        let layers = wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() };
+        let views = HashMap::from([(20u8, target.create_view(&layers))]);
         set.supply(&ctx.device, &views, &selected).unwrap();
         let m = &set.materials[&0];
         assert_eq!(m.supplied.len(), 3, "a group per frame image");
