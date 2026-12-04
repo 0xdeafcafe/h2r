@@ -126,7 +126,7 @@ for at most `max_ticks` ticks (`agent_proto::state::DEFAULT_TICKS`, 90;
 at most `MAX_TICKS`), then answers `BUSY` naming every blocker.
 
 How the tick boundary becomes a slice boundary: the agent's tick observer
-(`boot/src/agent_glue.rs`, which observes `GAME_TICK` last) calls
+(`crates/extensions/game/src/agent_methods.rs`, which observes `GAME_TICK` last) calls
 `Runtime::request_preempt` when a save is pending. The game thread then
 stops at its next runner safe point, a few transfers later, at a point
 fixed by the guest's own execution, so it is the same point on every

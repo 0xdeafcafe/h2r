@@ -1294,7 +1294,7 @@ pub fn install_feature(registry: &mut hooks::Registry) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Registers the methods with the agent (`agent_glue`).
+/// Registers the methods with the agent (`agent_methods`).
 pub fn install(agent: &agent::Agent) {
     use agent::Access;
     use agent_proto::{RpcError, code, superbounce as wire};

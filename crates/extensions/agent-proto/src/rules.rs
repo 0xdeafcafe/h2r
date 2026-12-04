@@ -1,7 +1,7 @@
 //! `rules.*`: the rules script of the game running now
 //! (docs/extensions/agent/agent-api.md, "Rules scripts"; docs/formats/rules/rules-engine.md,
 //! "The host runtime"). Wire types only. Game methods: `session.methods`
-//! lists them where the game registered them (`game::agent_glue`).
+//! lists them where the game registered them (`game::agent_methods`).
 
 use serde::{Deserialize, Serialize};
 

@@ -4,7 +4,7 @@
 //! 9.3).
 //!
 //! A read-only tick observer, `agent-frames`, added with the agent's
-//! socket ([`crate::agent_glue`]). After each game tick it:
+//! socket ([`crate::agent_methods`]). After each game tick it:
 //!
 //! - tells `render.capture` which tick ended (the game's own count, as
 //!   `at.tick`), one relaxed load more when nothing is asked;

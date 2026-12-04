@@ -12,6 +12,12 @@
         other top-level modules it names through `crate::`. With --closed,
         list every reference that leaves the given set and exit 1 if there
         is one: the readiness check before that set moves to its own crate.
+    scripts/crate-graph.py game-split [--check]
+        The `game` crate's split (target crates by module name, scanning
+        crates/extensions/game*/src): every reference between target crates
+        the layering refuses, minus the allowlist of open breaks B1-B18,
+        printed per break. --check exits 1 on a refused reference no break
+        explains, or on a break whose edges are gone (remove its entry).
     scripts/crate-graph.py layers [--check]
         Each domain's crates, and every dependency the domain rules in
         scripts/crate-domains.toml refuse. A crate's domain is its
@@ -277,7 +283,7 @@ def layers(args):
 # --- game-split -----------------------------------------------------------
 # Target crate of each top-level module of the `game` crate, by name, so the
 # table holds while modules move into crates/extensions/game*/src.
-SPLIT_TOP = "registration plan agent_glue agent_methods agent_route guest_calls snapshot_probe mixer_meter"
+SPLIT_TOP = "registration plan agent_methods agent_route guest_calls snapshot_probe mixer_meter"
 SPLIT_VR = ("head_eyes head_pose_server head_pose_adb head_look_glue head_audio head_testcard "
             "hand_aim_glue hand_authority hand_interact shield_hand xr_projection vr_rig vr_grip "
             "vr_capture frame_writer aim_hit pickup_cue grunt_carry_glue render_record")
@@ -295,8 +301,6 @@ SPLIT_BREAKS = {
         "skulls_custom>h1_hud_text touch_glue>h1_hud_text firefight>h1_hud_text forge_glue>h1_hud_text "
         "cheats>forge_glue grunt_carry_glue>forge_glue hand_aim_glue>forge_glue head_look_glue>forge_glue "
         "variant_weapons>pogo_mode",
-    "B2 AgentGlue handle": "vr_grip>agent_glue theater>agent_glue forge_glue>agent_glue "
-        "hot_glue>agent_glue lab_takeover>agent_glue lobby_start>agent_glue",
     "B3 world-read types": "skulls_model>native_world_glue monitor_model>native_world_glue "
         "superbounce_mode>native_world_glue theater>native_world_glue "
         "pogo_skeleton>native_world_glue",
@@ -483,11 +487,12 @@ def game_split(args):
 
 
 def main(argv):
-    if len(argv) < 2 or argv[1] not in ("sizes", "closure", "modules", "layers"):
+    if len(argv) < 2 or argv[1] not in ("sizes", "closure", "modules", "layers", "game-split"):
         sys.exit(__doc__)
     cmd, rest = argv[1], argv[2:]
     return {"sizes": lambda: sizes(), "closure": lambda: closure(rest),
-            "modules": lambda: modules(rest), "layers": lambda: layers(rest)}[cmd]()
+            "modules": lambda: modules(rest), "layers": lambda: layers(rest),
+            "game-split": lambda: game_split(rest)}[cmd]()
 
 
 if __name__ == "__main__":

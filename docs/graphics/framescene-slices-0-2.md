@@ -11,7 +11,7 @@ Code: `crates/extensions/agent/src/render.rs`, `crates/rewrites/frame-scene`, `c
 
 ## Slice 0: baseline and the three agent methods
 
-- **Code.** Types in `crates/extensions/agent-proto/src/render.rs` and `sim/`, logic in `crates/extensions/agent/src/render.rs` (PNG compare as a pure function), host glue in `crates/extensions/game/src/agent_glue.rs`, the `h2 agent frame compare` verb in the CLI, docs in [agent-api.md](../extensions/agent/agent-api.md).
+- **Code.** Types in `crates/extensions/agent-proto/src/render.rs` and `sim/`, logic in `crates/extensions/agent/src/render.rs` (PNG compare as a pure function), host glue in `crates/extensions/game/src/agent_methods.rs`, the `h2 agent frame compare` verb in the CLI, docs in [agent-api.md](../extensions/agent/agent-api.md).
 - **Tests.** Compare: synthetic images (equal, one pixel, size mismatch, the bar's edges). Capture: the frame recorder's rig, by tick. `sim.hashes`: against the sim report writer on a synthetic state. `cargo xtask test -p agent -p agent-proto`.
 - **Gate.** The baseline of [framescene-measure.md](framescene-measure.md), the hash series for `native=on` against `off`, and the census counters.
 
