@@ -32,9 +32,10 @@ const LABELS: [&str; 3] = ["Draft", "Game", "Diff"];
 
 /// The strip: Draft, Game, Diff, Draft by default. `key` names the preview
 /// the capture is of (a change of it drops the capture).
-fn strip(ui: &Ui, app: &mut App, key: &str) -> StageView {
+fn strip(ui: &Ui, app: &mut App, key: &str, paired: bool) -> StageView {
     let on = VIEWS.iter().position(|v| *v == app.bench_stage.view).unwrap_or(0);
-    if let Some(i) = controls::segmented(ui, &LABELS, "stage-view", on) {
+    let none = (!paired).then_some("Needs a paired game: Draft is Studio's own render.");
+    if let Some(i) = controls::segmented_off(ui, &LABELS, &[None, none, none], "stage-view", on) {
         // Game and Diff need a job of the game (`bench.stage` starts it).
         let _ = app.bench_stage.select(VIEWS[i], key);
     }
@@ -180,13 +181,14 @@ impl Studio {
         let width = (r.size[0] * 0.32).clamp(220.0, 360.0);
         let (stage, rail) = r.split_x(r.size[0] - width);
 
+        let paired = self.play.play.is_paired();
         let fonts = &self.fonts;
         let dialogs = self.dialogs;
         let image = &mut self.stage_image;
         let window = pinned(ui.window("Stage###bench-stage"), stage, WindowFlags::HORIZONTAL_SCROLLBAR);
         let hud_ui = &mut self.hud;
         let screens_ui = &mut self.ui_screens;
-        window.build(|| match strip(ui, app, &key) {
+        window.build(|| match strip(ui, app, &key, paired) {
             StageView::Draft => {
                 if kit {
                     kit_draft(ui, app, gpu, image, &frame::short_name(address));

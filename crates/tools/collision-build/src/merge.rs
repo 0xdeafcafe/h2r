@@ -13,8 +13,8 @@
 //!   piece's tree goes in place of each open leaf of the level that the
 //!   piece's solid reaches: inside that leaf's cell the piece decides,
 //!   everywhere else the level does.
-//! - One copy of the piece's tree serves every such leaf. Each reaches it
-//!   through six nodes testing the piece's bounding box (grown by
+//! - Each such leaf gets its own copy of the piece's tree. It reaches the
+//!   copy through six nodes testing the piece's bounding box (grown by
 //!   [`BOX_MARGIN`]) whose outside keeps the level leaf, so a piece whose
 //!   tree calls unbounded space solid cannot reach past its box.
 //! - An open leaf of the copy stands in part of the level, so it carries,
@@ -32,10 +32,10 @@
 //!
 //! Cells are clipped convex polyhedra in `f64`.
 //!
-//! A copy that serves several level leaves carries every one's references,
-//! so a reference can sit off one of the copy leaf's paths. The engine's
-//! matcher only costs a lookup for it; [`crate::verify::check`]'s path
-//! rule names it, and holds for a solid inside one level leaf.
+//! Each level leaf the piece reaches gets its own copy of the piece's
+//! tree, so a copy leaf carries the references of the one leaf it stands
+//! in and each lies on the path to it: [`crate::verify::check`]'s path
+//! rule holds on a merged level.
 
 use tags::collision::{Bsp, Bsp2dRef, Child, Child2d, Leaf, Node2d, Node3d, Plane};
 
@@ -315,8 +315,8 @@ fn shift_ref(r: &Bsp2dRef, b: Base) -> Bsp2dRef {
     }
 }
 
-/// What the one copy of a piece's tree must hold for every level leaf it
-/// stands in: per piece leaf, the level references its cells touch and
+/// What a copy of a piece's tree must hold for the level leaf it stands
+/// in: per piece leaf, the level references its cells touch and
 /// the level leaves it stands in, in the order first reached.
 struct Gather<'a> {
     level: &'a Bsp,
@@ -469,124 +469,134 @@ pub fn merge_with(level: &mut Bsp, piece: &Bsp, limits: &Limits) -> Result<Merge
         out.planes.push(Plane([n[0], n[1], n[2], -lo[a] as f32]));
     }
 
-    // The level leaves the piece's solid reaches, and what its copy's
-    // leaves carry from them.
-    let mut gather = Gather {
-        level: &*level,
-        piece,
-        carried: vec![Vec::new(); piece.leaves.len()],
-        hosts: vec![Vec::new(); piece.leaves.len()],
-    };
-    let mut kept: Vec<Slot> = Vec::new();
+    // The level leaves the piece's solid reaches, and what each one's copy
+    // carries from it.
+    struct Kept {
+        slot: Slot,
+        carried: Vec<Vec<Bsp2dRef>>,
+        hosts: Vec<Vec<usize>>,
+    }
+    let mut kept: Vec<Kept> = Vec::new();
     for slot in slots(level, lo, hi)? {
         let mut cell = Cell::cube(lo, hi);
         for (n, d, front) in &slot.path {
             cell = cell.clip(*n, *d, *front);
         }
+        if cell.is_empty() {
+            continue;
+        }
+        let mut gather = Gather {
+            level: &*level,
+            piece,
+            carried: vec![Vec::new(); piece.leaves.len()],
+            hosts: vec![Vec::new(); piece.leaves.len()],
+        };
         // A leaf behind an earlier merge's shared copy is reached once per
-        // gate in front of it: gathered on every path, gated once.
-        if !cell.is_empty()
-            && gather.walk(Child::Node(0), &cell, slot.leaf, 0)?
-            && !kept.iter().any(|k| (k.node, k.front) == (slot.node, slot.front))
+        // gate in front of it: gated once.
+        if gather.walk(Child::Node(0), &cell, slot.leaf, 0)?
+            && !kept.iter().any(|k| (k.slot.node, k.slot.front) == (slot.node, slot.front))
         {
-            kept.push(slot);
+            let (carried, hosts) = (gather.carried, gather.hosts);
+            kept.push(Kept { slot, carried, hosts });
         }
     }
-    let Some(first_host) = kept.first().map(|s| s.leaf) else {
+    if kept.is_empty() {
         return Ok(Merged::default());
-    };
-
-    // The copy: the piece's nodes and leaves, once.
-    let (n0, l0) = (out.nodes.len(), out.leaves.len());
-    limits.check("3D node", n0 + piece.nodes.len() + 6 * kept.len())?;
-    limits.check("leaf", l0 + piece.leaves.len())?;
-    let kid = |c: Child| -> Result<Child> {
-        Ok(match c {
-            Child::None => Child::None,
-            Child::Node(k) if (k as usize) < piece.nodes.len() => Child::Node(k + n0 as u32),
-            Child::Leaf(j) if (j as usize) < piece.leaves.len() => Child::Leaf(j + l0 as u32),
-            _ => return Err(Error::Invalid("a 3D child of the solid is out of range".into())),
-        })
-    };
-    for n in &piece.nodes {
-        out.nodes.push(Node3d {
-            plane: (usize::from(n.plane) + base.planes) as u16,
-            back: kid(n.back)?,
-            front: kid(n.front)?,
-        });
     }
+
+    // One copy of the piece's nodes and leaves per level leaf, so each
+    // copy leaf carries only the references of the one leaf it stands in
+    // and every one of them lies on the path to it.
+    limits.check("3D node", out.nodes.len() + (piece.nodes.len() + 6) * kept.len())?;
+    limits.check("leaf", out.leaves.len() + piece.leaves.len() * kept.len())?;
     let mut merged = Merged {
-        first_leaf: l0,
+        first_leaf: out.leaves.len(),
         first_surface: base.surfaces,
         ..Merged::default()
     };
-    for (j, src) in piece.leaves.iter().enumerate() {
-        let carried = &gather.carried[j];
-        let leaf = if carried.is_empty() {
-            Leaf {
-                flags: src.flags,
-                ref_count: src.ref_count,
-                first_ref: if src.ref_count == 0 {
-                    u16::MAX
-                } else {
-                    shift(src.first_ref, base.refs)
-                },
-            }
-        } else {
-            let first = usize::from(src.first_ref);
-            let own = if src.ref_count == 0 {
-                &[][..]
-            } else {
-                piece
-                    .refs
-                    .get(first..first + usize::from(src.ref_count))
-                    .ok_or_else(|| Error::Invalid("a leaf of the solid has references past the block".into()))?
-            };
-            let count = carried.len() + own.len();
-            limits.check("leaf 2D reference", count)?;
-            let at = out.refs.len();
-            limits.check("2D reference", at + count)?;
-            out.refs.extend_from_slice(carried);
-            out.refs.extend(own.iter().map(|r| shift_ref(r, base)));
-            // The compiler's rule: bit 0 where a reference reaches a
-            // two-sided surface.
-            let two_sided = out.refs[at..at + count].iter().any(|r| {
-                verify::reached(&out, r.target())
-                    .into_iter()
-                    .any(|s| out.surfaces.get(s).is_some_and(|s| s.flags & TWO_SIDED != 0))
-            });
-            Leaf {
-                flags: (src.flags & !1) | u8::from(two_sided),
-                ref_count: count as u8,
-                first_ref: at as u16,
-            }
+    for mut k in kept {
+        let (n0, l0) = (out.nodes.len(), out.leaves.len());
+        let kid = |c: Child| -> Result<Child> {
+            Ok(match c {
+                Child::None => Child::None,
+                Child::Node(i) if (i as usize) < piece.nodes.len() => Child::Node(i + n0 as u32),
+                Child::Leaf(j) if (j as usize) < piece.leaves.len() => Child::Leaf(j + l0 as u32),
+                _ => return Err(Error::Invalid("a 3D child of the solid is out of range".into())),
+            })
         };
-        out.leaves.push(leaf);
-        let hosts = std::mem::take(&mut gather.hosts[j]);
-        merged.stand_ins.push(hosts.first().copied().unwrap_or(first_host));
-        merged.hosts.push(if hosts.is_empty() { vec![first_host] } else { hosts });
-    }
-
-    // Each kept level leaf behind the gate box.
-    for slot in &kept {
-        let first = out.nodes.len();
-        for k in 0..6 {
+        for n in &piece.nodes {
             out.nodes.push(Node3d {
-                plane: (gate + k) as u16,
-                back: Child::Node((first + k + 1) as u32),
-                front: Child::Leaf(slot.leaf as u32),
+                plane: (usize::from(n.plane) + base.planes) as u16,
+                back: kid(n.back)?,
+                front: kid(n.front)?,
+            });
+        }
+        for (j, src) in piece.leaves.iter().enumerate() {
+            let carried = &k.carried[j];
+            let leaf = if carried.is_empty() {
+                Leaf {
+                    flags: src.flags,
+                    ref_count: src.ref_count,
+                    first_ref: if src.ref_count == 0 {
+                        u16::MAX
+                    } else {
+                        shift(src.first_ref, base.refs)
+                    },
+                }
+            } else {
+                let first = usize::from(src.first_ref);
+                let own = if src.ref_count == 0 {
+                    &[][..]
+                } else {
+                    piece
+                        .refs
+                        .get(first..first + usize::from(src.ref_count))
+                        .ok_or_else(|| Error::Invalid("a leaf of the solid has references past the block".into()))?
+                };
+                let count = carried.len() + own.len();
+                limits.check("leaf 2D reference", count)?;
+                let at = out.refs.len();
+                limits.check("2D reference", at + count)?;
+                out.refs.extend_from_slice(carried);
+                out.refs.extend(own.iter().map(|r| shift_ref(r, base)));
+                // The compiler's rule: bit 0 where a reference reaches a
+                // two-sided surface.
+                let two_sided = out.refs[at..at + count].iter().any(|r| {
+                    verify::reached(&out, r.target())
+                        .into_iter()
+                        .any(|s| out.surfaces.get(s).is_some_and(|s| s.flags & TWO_SIDED != 0))
+                });
+                Leaf {
+                    flags: (src.flags & !1) | u8::from(two_sided),
+                    ref_count: count as u8,
+                    first_ref: at as u16,
+                }
+            };
+            out.leaves.push(leaf);
+            let hosts = std::mem::take(&mut k.hosts[j]);
+            merged.stand_ins.push(hosts.first().copied().unwrap_or(k.slot.leaf));
+            merged.hosts.push(if hosts.is_empty() { vec![k.slot.leaf] } else { hosts });
+        }
+
+        // The level leaf behind the gate box.
+        let first = out.nodes.len();
+        for g in 0..6 {
+            out.nodes.push(Node3d {
+                plane: (gate + g) as u16,
+                back: Child::Node((first + g + 1) as u32),
+                front: Child::Leaf(k.slot.leaf as u32),
             });
         }
         out.nodes[first + 5].back = Child::Node(n0 as u32);
-        let parent = &mut out.nodes[slot.node];
+        let parent = &mut out.nodes[k.slot.node];
         let gated = Child::Node(first as u32);
-        if slot.front {
+        if k.slot.front {
             parent.front = gated;
         } else {
             parent.back = gated;
         }
+        merged.slots += 1;
     }
-    merged.slots = kept.len();
     *level = out;
     Ok(merged)
 }

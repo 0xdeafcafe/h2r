@@ -526,7 +526,7 @@ one BSP's eight blocks by name (`BLOCK_NAMES`, the fields of
 by modeling-targets.md's method ("Structure collision", step 2), the
 method of `h1convert::scenery_collision::merge` on this crate's types
 and `Limits`: the piece's planes, 2D nodes, surfaces, edges, vertices and
-references go after the level's, one copy of its 3D tree serves every
+references go after the level's, one copy of its 3D tree per
 open level leaf its solid reaches, each through six nodes testing its box
 grown by `BOX_MARGIN` (0.05), and the copy's open leaves carry the
 references of the level leaves they stand in whose planes their cells
@@ -534,10 +534,9 @@ touch. Every existing index holds; only the parent of a gated leaf
 changes a child. The piece's surfaces keep material and flags but get no
 breakable surface (bit 3 cleared, byte `0xff`). `Merged` names, per added
 leaf, its stand-in (the first level leaf it stands in) and every host.
-A copy that serves several level leaves carries all their references, so
-`verify::check`'s path rule names a reference off one of its paths; the
-engine's matcher only spends a lookup on it, and the rule holds for a
-solid inside one level leaf.
+A copy stands in one level leaf, so its leaves carry that leaf's
+references only, each on the path to the copy; `verify::check`'s path
+rule holds on a merged level.
 
 `level::Level` is a structure's level collision as plain data: the BSP,
 the per-leaf block (`sbsp+0x2c`, `LEAF_SIZE` 8 bytes a leaf, the cluster

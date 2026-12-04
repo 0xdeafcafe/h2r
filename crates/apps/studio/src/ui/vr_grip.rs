@@ -117,14 +117,9 @@ fn stage(ui: &Ui, app: &mut App, play: &Play, view: &GripView) {
     let paired = play.is_paired();
     const VIEWS: [StageView; 3] = [StageView::Draft, StageView::Game, StageView::Diff];
     let on = VIEWS.iter().position(|v| *v == app.bench_stage.view).unwrap_or(0);
-    if let Some(i) = controls::segmented(ui, &["Draft", "Game", "Diff"], "grip-stage", on) {
-        // Game and Diff are for a paired game; Draft is always there.
-        if paired || VIEWS[i] == StageView::Draft {
-            app.bench_stage.view = VIEWS[i];
-        }
-    }
-    if !paired {
-        ui.text_disabled("Game and Diff need a paired game: Draft is Studio's own render.");
+    let none = (!paired).then_some("Needs a paired game: Draft is Studio's own render.");
+    if let Some(i) = controls::segmented_off(ui, &["Draft", "Game", "Diff"], &[None, none, none], "grip-stage", on) {
+        app.bench_stage.view = VIEWS[i];
     }
     if let Some(why) = &view.note {
         ui.text_disabled(why);

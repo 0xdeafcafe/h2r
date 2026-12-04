@@ -173,16 +173,49 @@ fn tab_in(ui: &Ui, text: &str, id: &str, selected: bool, colour: [f32; 4]) -> bo
 
 /// Tabs side by side as one segmented control; the index clicked.
 pub fn segmented(ui: &Ui, options: &[&str], id: &str, selected: usize) -> Option<usize> {
+    segmented_off(ui, options, &[], id, selected)
+}
+
+/// [`segmented`] with options that are off: `off[i]` is `Some(reason)` when
+/// option `i` cannot be picked, the reason one line. An off option is
+/// greyed, its reason is its tooltip, and a click on it picks nothing.
+pub fn segmented_off(
+    ui: &Ui,
+    options: &[&str],
+    off: &[Option<&str>],
+    id: &str,
+    selected: usize,
+) -> Option<usize> {
     let mut picked = None;
     for (i, o) in options.iter().enumerate() {
         if i > 0 {
             ui.same_line_with_spacing(0.0, 0.0);
         }
-        if tab(ui, o, &format!("{id}-{i}"), i == selected) {
+        let why = reason(off, i);
+        let clicked = {
+            let _grey = ui.begin_disabled_with_cond(why.is_some());
+            tab(ui, o, &format!("{id}-{i}"), i == selected)
+        };
+        if let Some(why) = why {
+            if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+                ui.set_item_tooltip(why);
+            }
+        }
+        if pickable(clicked, why) {
             picked = Some(i);
         }
     }
     picked
+}
+
+/// Why option `i` is off, if it is.
+fn reason<'a>(off: &[Option<&'a str>], i: usize) -> Option<&'a str> {
+    off.get(i).copied().flatten()
+}
+
+/// Whether a click on an option picks it: not when it is off.
+fn pickable(clicked: bool, why: Option<&str>) -> bool {
+    clicked && why.is_none()
 }
 
 /// An action: a verb on a framed button. Never a ▾ or a …
@@ -383,6 +416,19 @@ mod tests {
 
     fn item(label: &str, window: &str) -> crate::probe::Item {
         crate::probe::Item { label: label.into(), window: window.into(), rect: [0.0; 4] }
+    }
+
+    #[test]
+    fn an_off_option_has_its_reason_and_picks_nothing() {
+        let off = [None, Some("needs a paired game"), None];
+        assert_eq!(reason(&off, 0), None);
+        assert_eq!(reason(&off, 1), Some("needs a paired game"));
+        // Past the list, and with no list at all, every option is on.
+        assert_eq!(reason(&off, 5), None);
+        assert_eq!(reason(&[], 1), None);
+        assert!(pickable(true, reason(&off, 0)));
+        assert!(!pickable(true, reason(&off, 1)));
+        assert!(!pickable(false, reason(&off, 0)));
     }
 
     #[test]

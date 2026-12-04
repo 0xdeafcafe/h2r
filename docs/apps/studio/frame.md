@@ -81,6 +81,7 @@ and one meaning; nothing else on those rows is clickable.
 
 | Rule | |
 |---|---|
+| Off options | a segmented option that cannot be picked is greyed and says why in a one-line tooltip (`segmented_off`, `Some(reason)` per option); a click on it picks nothing. The stage strips (Draft, Game, Diff) turn Game and Diff off while no game is paired |
 | Names | no two controls on screen share a name (the text without its mark or count, any case): the drawer's **All patches** is not the Bench's **Patches** lens |
 | Actions | never in the middle of a navigation row: a row of tabs holds tabs only |
 | Global bar | left: **Go to…**, **Writes to ▾**, then the reload read-out and **Reload map**; right: the game pill (a menu: pair, the Engine bench, the patches that wait), the transport actions and the **Aim** and **Edit** switches |

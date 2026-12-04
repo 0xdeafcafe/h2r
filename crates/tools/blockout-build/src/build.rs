@@ -63,8 +63,7 @@ pub struct Report {
     pub collision_surfaces: usize,
     /// The materials, in index order: `dev`, or the shader's tag path.
     pub materials: Vec<String>,
-    /// What `collision_build::verify::check` says of the merged level, bar the path rule a
-    /// merge leaves off by design; empty when it passes.
+    /// What `collision_build::verify::check` says of the merged level; empty when it passes.
     pub problems: Vec<String>,
 }
 
@@ -276,14 +275,8 @@ pub fn build(doc: &Document, starter: &Starter) -> Result<Built> {
         }
     }
     let level = level.ok_or_else(|| Error::Build("no collision".into()))?;
-    // A merged copy serves every level leaf its solid reaches and carries
-    // each one's references, so a reference off one of its paths is how a
-    // merge is made (collision-build's merge.rs); each solid passed the
-    // whole check above, so the merged level is held to the rest.
-    let problems: Vec<String> = verify::check(&level, count)
-        .into_iter()
-        .filter(|p| !p.contains("is not on its path's side"))
-        .collect();
+    // Each merge leaves path-clean references, so the full check holds.
+    let problems = verify::check(&level, count);
 
     let triangles = faces.iter().map(|f| f.points.len().saturating_sub(2)).sum();
     let report = Report {

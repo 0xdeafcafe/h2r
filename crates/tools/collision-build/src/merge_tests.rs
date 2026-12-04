@@ -129,7 +129,7 @@ fn a_solid_in_a_box_room_validates_and_keeps_every_old_index() {
     assert_eq!(c.added.slots, 1);
     assert_eq!(c.added.first_leaf, c.level.bsp.leaves.len());
     assert_eq!(c.added.first_surface, c.level.bsp.surfaces.len());
-    assert_eq!(c.added.stand_ins.len(), c.piece.bsp.leaves.len());
+    assert_eq!(c.added.stand_ins.len(), c.piece.bsp.leaves.len() * c.added.slots);
     let open = locate(&c.level.bsp, [3.0, 3.0, 2.0]).expect("the room is open");
     assert!(c.added.stand_ins.iter().all(|&l| l == open));
     // Inside the solid is solid now; beside it is an added leaf.
@@ -426,4 +426,19 @@ fn a_second_solid_merges_after_the_first() {
     assert_eq!(locate(&two.level.bsp, [1.5; 3]), None);
     assert_eq!(locate(&two.level.bsp, [4.5, 4.5, 1.5]), None);
     assert!(locate(&two.level.bsp, [3.0, 3.0, 3.0]).is_some());
+}
+
+#[test]
+fn two_crossing_solids_merge_into_a_level_that_passes_the_full_check() {
+    let level = level_of(&box_room([0.0; 3], [6.0, 6.0, 4.0]), Vec::new());
+    let opts = Options::default();
+    let one = level.add_solid(&cube([1.0, 1.0, 1.0], [4.0, 2.0, 2.0]), &opts).unwrap();
+    let two = one.level.add_solid(&cube([2.0, 0.5, 1.5], [3.0, 3.0, 3.0]), &opts).unwrap();
+    assert!(two.level.bsp.validate(MATERIALS).is_empty());
+    let problems = verify::check(&two.level.bsp, MATERIALS);
+    assert!(problems.is_empty(), "{problems:#?}");
+    // And one across leaves of the L room.
+    let c = l_case();
+    let problems = verify::check(&c.merged, MATERIALS);
+    assert!(problems.is_empty(), "{problems:#?}");
 }
