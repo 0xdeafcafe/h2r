@@ -48,6 +48,18 @@ pub fn wanted(line: &str) -> bool {
         && KEEP.iter().any(|k| line.contains(k))
 }
 
+/// A game's line as the steps, the driver and the docs write it. The game
+/// logs its co-op lines under its log target, `coop_live: ...`
+/// (`logging::info!(target: "coop_live", ..)`), and prints a few by hand
+/// as `coop-live: ...`; every step waits for the latter spelling, so the
+/// harness writes each game line this way as it reads it.
+pub fn as_step_spelled(line: &str) -> String {
+    match line.strip_prefix("coop_live: ") {
+        Some(rest) => format!("coop-live: {rest}"),
+        None => line.to_owned(),
+    }
+}
+
 /// One merged line.
 pub fn format_line(seconds: f64, tag: &str, text: &str) -> String {
     format!("[+{seconds:.3}] {tag} | {text}")
@@ -754,6 +766,16 @@ fn why(
             "{host} picked Co-op Campaign but the lobby did not open in co-op mode \
              (did the game make its Live session? look in {host}.log)"
         )),
+        6 if let Some((_, why)) = lines
+            .iter()
+            .rev()
+            .find(|(t, x)| *t == host && x.contains("is not advertised: ")) =>
+        {
+            Some(format!(
+                "{host}'s lobby did not advertise its level: {}",
+                why.split_once("is not advertised: ").map_or("", |(_, r)| r)
+            ))
+        }
         6 => Some(format!(
             "{host}'s lobby never said which level it holds, so there was nothing to invite to"
         )),
@@ -1133,6 +1155,54 @@ mod tests {
                 .render()
                 .contains("  Alpha picked Co-op Campaign")
         );
+    }
+
+    #[test]
+    fn a_line_under_the_log_target_is_written_as_the_steps_name_it() {
+        assert_eq!(
+            as_step_spelled("coop_live: 15 campaign levels (15 named)"),
+            "coop-live: 15 campaign levels (15 named)"
+        );
+        let by_hand =
+            "coop-live: lobby start state 7 (co-op wants one console) answered 9 for 2 consoles";
+        assert_eq!(as_step_spelled(by_hand), by_hand);
+        assert_eq!(
+            as_step_spelled("feature plan: coop_live: 12 hooks"),
+            "feature plan: coop_live: 12 hooks",
+            "only a line under the target"
+        );
+        assert!(wanted(&as_step_spelled(
+            "coop_live: the lobby holds Outskirts on Heroic; advertised"
+        )));
+    }
+
+    #[test]
+    fn step_6_says_why_the_lobby_has_no_level_to_advertise() {
+        // Hosting, but the game made no session yet.
+        let mut l = in_lobby();
+        l.pop();
+        l.push((
+            "Alpha",
+            "coop-live: the lobby's level is not advertised: no squad session",
+        ));
+        assert_eq!(
+            stopped(&l, true).1,
+            "Alpha's lobby did not advertise its level: no squad session"
+        );
+        l.push((
+            "Alpha",
+            "coop-live: the lobby's level is not advertised: this console does not host the session",
+        ));
+        assert_eq!(
+            stopped(&l, true).1,
+            "Alpha's lobby did not advertise its level: this console does not host the session"
+        );
+        // Said, then advertised: the line is spent.
+        l.push((
+            "Alpha",
+            "coop-live: the lobby holds Outskirts on Heroic; advertised",
+        ));
+        assert_eq!(stopped(&l, true).0, 7);
     }
 
     fn in_lobby() -> Vec<(&'static str, &'static str)> {

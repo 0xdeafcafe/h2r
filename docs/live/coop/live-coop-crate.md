@@ -257,7 +257,21 @@ screens stay behind `H2_COOP_LIST_UI=1`.
   session start that follows is the probe's synchronous path (section 9).
 - The pinger thread's tick (`Lobby::sync_retail`): the host advertises
   the level and difficulty the lobby holds, so the guest's join reads
-  them.
+  them. A host with no level to advertise says why, once per reason:
+  `coop-live: the lobby's level is not advertised: no squad session`,
+  `... the session holds no campaign` or `... this console does not host
+  the session`.
+- Which lobby is the run's (`coop_live::lobby`, `coop_live::take_lobby`):
+  the one `coop_live::install` built with the disc. `install` runs once per
+  registration that carries Live, and the first to run is not always the
+  hosted run's: on the fast tier a play process builds boot's profile
+  plans before the hosted run (`boot::registration::profiles`, for the
+  lift's own plan), and the windowed profile registers co-op over Live
+  with no disc path. A lobby built without the disc has no levels, so it
+  fills the slot only while the slot is empty, and only the run's lobby
+  starts the pinger and the guest watcher. The Co-op Campaign row and the
+  lobby tabs host from the run's lobby, so they arm the arm its hooks
+  answer ([notes/2026-12-04-coop-lobby-registration.md](notes/2026-12-04-coop-lobby-registration.md)).
 
 Ping: the lobby has no natural spot for it (the `active_protocol` block,
 `0x0f001818`, is the nearest, and it says what the session is, not how

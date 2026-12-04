@@ -1244,6 +1244,73 @@ fn the_retail_host_advertises_what_the_lobby_holds() {
     assert_eq!(live.coop.lock().unwrap().len(), 2);
 }
 
+/// A host with nothing to advertise says why, once per reason, and says
+/// nothing more once it advertised: the checklist waits for the advertised
+/// line, and this is what stands in its way.
+#[test]
+fn a_retail_host_with_no_level_says_why_once_per_reason() {
+    let live = Arc::new(FakeLive::default());
+    let (lobby, _arm) = lobby_with(Arc::clone(&live));
+    lobby.host_retail();
+    // No session: the reason is said, then held.
+    lobby.sync_retail();
+    assert_eq!(lobby.lock().unsaid, Some("no squad session"));
+    assert!(
+        !lobby.unsaid_line("no squad session"),
+        "the same reason again"
+    );
+    let mut s = session(1, 1);
+    lobby.observe(Some(s));
+    lobby.sync_retail();
+    assert_eq!(
+        lobby.lock().unsaid,
+        Some("the session holds no campaign"),
+        "another reason is said"
+    );
+    assert_eq!(live.coop.lock().unwrap().len(), 0, "nothing to advertise");
+    let level = lobby.levels()[1].clone();
+    s.campaign = level.campaign;
+    s.map = level.map;
+    s.difficulty = 1;
+    lobby.observe(Some(s));
+    lobby.sync_retail();
+    assert_eq!(live.coop.lock().unwrap().len(), 1, "advertised");
+    assert_eq!(lobby.lock().unsaid, None, "advertised: the reason is spent");
+    assert!(
+        lobby.unsaid_line("no squad session"),
+        "so the next one is said"
+    );
+}
+
+/// The run's lobby is the registration's that knows the disc, not the
+/// first to register: the lift's profile plans register co-op over Live in
+/// a play process before the hosted run does, with no disc path.
+#[test]
+fn the_registration_that_knows_the_disc_owns_the_lobby() {
+    let early = Arc::new(Lobby::new(Vec::new(), None, None, Box::new(|_| Vec::new())));
+    let played = Arc::new(Lobby::new(Vec::new(), None, None, Box::new(|_| Vec::new())));
+    let later = Arc::new(Lobby::new(Vec::new(), None, None, Box::new(|_| Vec::new())));
+    let mut slot = None;
+    assert!(take_lobby(&mut slot, Arc::clone(&early), false));
+    assert!(
+        Arc::ptr_eq(slot.as_ref().unwrap(), &early),
+        "an empty slot is anyone's"
+    );
+    assert!(take_lobby(&mut slot, Arc::clone(&played), true));
+    assert!(
+        Arc::ptr_eq(slot.as_ref().unwrap(), &played),
+        "the disc takes it over"
+    );
+    // A profile plan built later (the lift cut again) changes nothing.
+    assert!(!take_lobby(&mut slot, Arc::clone(&later), false));
+    assert!(Arc::ptr_eq(slot.as_ref().unwrap(), &played));
+    assert!(
+        take_lobby(&mut slot, Arc::clone(&later), true),
+        "a second run is the run's"
+    );
+    assert!(Arc::ptr_eq(slot.as_ref().unwrap(), &later));
+}
+
 /// The game's own co-op lobby on Live, drawn from the disc (pane 1 of the
 /// pregame lobby is its co-op pane): the host with a Live guest, and the
 /// guest's view, plus the lobby's level and difficulty screens. The game's

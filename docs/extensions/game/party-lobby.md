@@ -97,7 +97,9 @@ is not available." It lifts with slice F5
 
 CO-OP on Xbox Live needs co-op over Live (`coop_live`, installed with
 Live and off with `H2_NO_COOP_ROW=1`; `Facts::live_co_op` reads
-`coop_live::lobby`). Split Screen's co-op lobby is retail's alone, so
+`coop_live::lobby`, the lobby of the registration that knows the disc,
+[the crate's 11.2](../../live/coop/live-coop-crate.md#112-what-the-hooks-do)).
+Split Screen's co-op lobby is retail's alone, so
 CO-OP is on there with or without Live.
 
 A Firefight variant remains selectable when its maps are missing. Change Map
