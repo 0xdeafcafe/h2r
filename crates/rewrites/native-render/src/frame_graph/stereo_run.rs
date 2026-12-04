@@ -60,6 +60,9 @@ impl Eyes {
 /// `None` when no stage can.
 pub(super) fn run(frame: &mut Frame, view: u8, device: &wgpu::Device, options: &RenderOptions) -> Option<Range<usize>> {
     let formats = (targets::COLOUR_FORMAT, targets::DEPTH_FORMAT);
+    // The world stage that writes the Dynamic sun's block for both eyes
+    // says so as it joins ([`Stage::stereo`]); the stages after it read it.
+    crate::stereo::single_pass::set_sun_block_stereo(false);
     let mut bound = FRAME_TARGETS;
     let mut start = None;
     for (i, op) in frame.ops.iter_mut().enumerate() {
@@ -128,9 +131,10 @@ pub(super) fn walk(
     let fresh = frame.ops[..run.start].iter().all(|op| matches!(op, FrameOp::Bind { .. } | FrameOp::Cone(_)));
     let clear = Clear { color: frame.scene.clear_colour.or(FRAME_CLEAR.color), ..FRAME_CLEAR };
     let FrameOp::Stage { slot, .. } = &frame.ops[run.start] else { unreachable!("a run starts at a stage") };
+    let slot = *slot;
     let eye_views = EyeViews::of([
-        &view_inputs(&drawn.cameras[0], *slot, size),
-        &view_inputs(&drawn.cameras[1], *slot, size),
+        &view_inputs(&drawn.cameras[0], slot, size),
+        &view_inputs(&drawn.cameras[1], slot, size),
     ]);
 
     drawn.enter(0);
@@ -139,9 +143,12 @@ pub(super) fn walk(
     drawn.enter(1);
     second.ops(frame, &drawn.cameras[1], 0..run.start);
     write_eyes(gpu.device, gpu.queue, &eye_views);
+    // The sun's block takes the right eye's rows from here.
+    crate::stereo::single_pass::set_second_eye(Some(view_inputs(&drawn.cameras[1], slot, size)));
     second.stereo(frame, &drawn.cameras[0], run.clone(), &layers, &targets, fresh.then_some(clear));
     // The left eye's rest reads what the run left in its targets.
     second.walk.submit();
+    crate::stereo::single_pass::set_second_eye(None);
 
     let len = frame.ops.len();
     let last = run.end - 1;
@@ -153,6 +160,10 @@ pub(super) fn walk(
         crate::immersive::set_walk_camera(Some(ring.camera(&drawn.pair[0])));
         draw_scope(gpu, left, scope, frame, zoomed, options, ring, contact_pipes);
     }
+    // The stages that walk the right eye read the sun's block with that
+    // eye's rows first: written after the left eye's submits, before the
+    // right's.
+    crate::stereo::single_pass::write_right_sun(gpu.queue);
     drawn.enter(1);
     second.after_op(frame, &drawn.cameras[1], last);
     second.ops(frame, &drawn.cameras[1], run.end..len);

@@ -263,15 +263,29 @@ struct XpsSun {
     info: array<vec4f, 3>,
     // Per cascade, four rows: world to (x, y, depth, 1).
     cascade: array<vec4f, 12>,
+    // The second eye's (view 1 of a multiview pass) inv, off and pix; the
+    // cascades, splits and light are the two eyes'.
+    inv_r: array<vec4f, 3>,
+    off_r: vec4f,
+    pix_r: vec4f,
 }
+// The eye the fragment is drawn for: `fs_stereo` sets it from
+// `@builtin(view_index)`, every other entry leaves the first eye's rows.
+var<private> xps_eye: u32 = 0u;
 @group(1) @binding(9) var<uniform> xps_sun: XpsSun;
 @group(1) @binding(10) var xps_sun_map: texture_depth_2d_array;
 @group(1) @binding(11) var xps_sun_cmp: sampler_comparison;
 
 fn xps_sun_world(p: vec4f, w: f32) -> vec3f {
-    let ndc = p.xy * xps_sun.pix.xy + xps_sun.pix.zw;
-    let r = vec3f(ndc.x * w - xps_sun.off.x, ndc.y * w - xps_sun.off.y, w - xps_sun.off.z);
-    return vec3f(dot(xps_sun.inv[0].xyz, r), dot(xps_sun.inv[1].xyz, r), dot(xps_sun.inv[2].xyz, r));
+    let right = xps_eye == 1u;
+    let pix = select(xps_sun.pix, xps_sun.pix_r, right);
+    let off = select(xps_sun.off, xps_sun.off_r, right);
+    let ndc = p.xy * pix.xy + pix.zw;
+    let r = vec3f(ndc.x * w - off.x, ndc.y * w - off.y, w - off.z);
+    return vec3f(
+        dot(select(xps_sun.inv[0], xps_sun.inv_r[0], right).xyz, r),
+        dot(select(xps_sun.inv[1], xps_sun.inv_r[1], right).xyz, r),
+        dot(select(xps_sun.inv[2], xps_sun.inv_r[2], right).xyz, r));
 }
 
 // The direct page under the Glamour boost `g` (`light.w`): stronger and

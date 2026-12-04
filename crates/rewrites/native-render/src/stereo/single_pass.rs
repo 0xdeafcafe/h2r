@@ -115,6 +115,58 @@ pub fn program_source<'a>(device: &wgpu::Device, wgsl: &'a str, stereo_entry: Op
     }
 }
 
+thread_local! {
+    /// The right eye's view while the stereo run records
+    /// ([`set_second_eye`]).
+    static SECOND_EYE: std::cell::RefCell<Option<ViewInputs>> = const { std::cell::RefCell::new(None) };
+    /// Whether the run's world stage will write the sun's block for both
+    /// eyes ([`set_sun_block_stereo`]).
+    static SUN_BLOCK_STEREO: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The sun block with the right eye first, for the stages after the run
+    /// that walk the right eye ([`stash_right_sun`]).
+    static RIGHT_SUN: std::cell::RefCell<Option<(wgpu::Buffer, Vec<u8>)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The right eye's view while a stage records both eyes
+/// (`Stage::record_stereo` gets the left's): the sun's block reads each
+/// eye's rows from it.
+pub fn set_second_eye(view: Option<ViewInputs>) {
+    SECOND_EYE.with_borrow_mut(|v| *v = view);
+}
+
+/// The view [`set_second_eye`] set.
+pub fn second_eye() -> Option<ViewInputs> {
+    SECOND_EYE.with_borrow(|v| *v)
+}
+
+/// Says the stage that writes the Dynamic sun's block for both eyes (the
+/// world's) is in the run being chosen: a stage that reads the block
+/// ([`sun_block_stereo`]) can then draw both eyes. Cleared as a run is
+/// chosen.
+pub fn set_sun_block_stereo(ready: bool) {
+    SUN_BLOCK_STEREO.set(ready);
+}
+
+/// Whether the world stage of the run being chosen writes the sun's block
+/// for both eyes.
+pub fn sun_block_stereo() -> bool {
+    SUN_BLOCK_STEREO.get()
+}
+
+/// The block's bytes with the right eye's rows first, to be written into
+/// `buffer` after the run for the stages that walk the right eye.
+pub fn stash_right_sun(block: Option<(wgpu::Buffer, Vec<u8>)>) {
+    RIGHT_SUN.with_borrow_mut(|v| *v = block);
+}
+
+/// Writes the stashed block ([`stash_right_sun`]) into its buffer: the
+/// queue orders it after the submits already made and before the next.
+pub fn write_right_sun(queue: &wgpu::Queue) {
+    if let Some((buffer, bytes)) = RIGHT_SUN.with_borrow_mut(Option::take) {
+        queue.write_buffer(&buffer, 0, &bytes);
+    }
+}
+
 /// One two-layer target of a stereo draw.
 #[derive(Clone, Debug)]
 pub struct Layered {

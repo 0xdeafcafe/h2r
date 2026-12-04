@@ -42,6 +42,11 @@ pub struct PipelineKey {
 /// (`shaders::vsh::VertexOptions::stereo_rows`).
 pub const STEREO_VS_ENTRY: &str = "vs_stereo";
 
+/// The fragment entry point a [`PipelineKey::multiview`] pipeline draws
+/// with when the program's is `fs_main`: it reads its eye by
+/// `@builtin(view_index)` for the programs that need it (the sun's block).
+pub const STEREO_FS_ENTRY: &str = "fs_stereo";
+
 /// A multiview pipeline's and pass's views: layer 0 the left eye, layer 1
 /// the right.
 pub const MULTIVIEW_MASK: std::num::NonZeroU32 = std::num::NonZeroU32::new(0b11).unwrap();
@@ -90,7 +95,7 @@ pub fn create_render_pipeline(
         multisample: wgpu::MultisampleState { count: key.samples, mask: !0, alpha_to_coverage_enabled: false },
         fragment: Some(wgpu::FragmentState {
             module: &program.module,
-            entry_point: Some(&program.fs_entry),
+            entry_point: Some(if key.multiview && program.fs_entry == "fs_main" { STEREO_FS_ENTRY } else { &program.fs_entry }),
             compilation_options: Default::default(),
             targets: &targets,
         }),
