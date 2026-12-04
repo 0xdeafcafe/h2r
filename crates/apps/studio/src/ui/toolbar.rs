@@ -7,6 +7,7 @@
 use dear_imgui_rs::{SliderFlags, StyleColor, StyleVar, Ui};
 
 use super::layers;
+use crate::app::blockout_tools;
 use crate::app::bsp_areas::{AreaAction, AreaMode};
 use crate::app::{Action, App};
 use crate::camera::{MAX_SPEED, MIN_SPEED};
@@ -26,6 +27,8 @@ enum Tool {
     Blockout,
     /// New block-out brushes subtract: form cut (`Blockout::new_cut`).
     BlockoutCut,
+    /// The block-out brush tool the next gesture draws with: a list.
+    BlockoutBrush,
     Move,
     Rotate,
     Scale,
@@ -55,11 +58,12 @@ enum Group {
 }
 
 impl Tool {
-    const ALL: [Tool; 21] = [
+    const ALL: [Tool; 22] = [
         Tool::Objects,
         Tool::Geometry,
         Tool::Blockout,
         Tool::BlockoutCut,
+        Tool::BlockoutBrush,
         Tool::Move,
         Tool::Rotate,
         Tool::Scale,
@@ -81,11 +85,11 @@ impl Tool {
 
     /// How many of [`Self::ALL`], from its start, edit the level: the ones
     /// the Game panel's picture has too.
-    const EDITING: usize = 15;
+    const EDITING: usize = 16;
 
     fn group(self) -> Group {
         match self {
-            Tool::Objects | Tool::Geometry | Tool::Blockout | Tool::BlockoutCut => Group::Mode,
+            Tool::Objects | Tool::Geometry | Tool::Blockout | Tool::BlockoutCut | Tool::BlockoutBrush => Group::Mode,
             Tool::Move | Tool::Rotate | Tool::Scale | Tool::Axes => Group::Transform,
             Tool::Snap | Tool::Options => Group::Snap,
             Tool::Place | Tool::Volume | Tool::Delete | Tool::Duplicate => Group::Place,
@@ -106,6 +110,7 @@ impl Tool {
             Tool::Geometry => "Edit area geometry",
             Tool::Blockout => "Block-out: lay brushes on a grid",
             Tool::BlockoutCut => "Block-out: new brushes cut",
+            Tool::BlockoutBrush => "Block-out: brush tool",
             Tool::Move => "Move",
             Tool::Rotate => "Rotate",
             Tool::Scale => "Scale",
@@ -263,6 +268,21 @@ fn draw_tool(
                 app.blockout.new_cut = !app.blockout.new_cut;
             }
             drop(off);
+        }
+        Tool::BlockoutBrush => {
+            let off = ui.begin_disabled_with_cond(!app.blockout.on);
+            let tip = format!("Block-out brush: {} (a list of the tools)", app.blockout.tool);
+            if list_button(ui, hint, icon::PLUS, "##blockout-brush", &tip, false) {
+                ui.open_popup("##toolbar-blockout-brush");
+            }
+            drop(off);
+            if let Some(_popup) = ui.begin_popup("##toolbar-blockout-brush") {
+                for name in blockout_tools::TOOLS {
+                    if ui.selectable_config(name).selected(app.blockout.tool == name).build() {
+                        app.blockout.tool = name.to_owned();
+                    }
+                }
+            }
         }
         Tool::Move => gizmo(ui, viewport, hint, GizmoOp::Translate, icon::MOVE, "Move (W)"),
         Tool::Rotate => gizmo(ui, viewport, hint, GizmoOp::Rotate, icon::ROTATE, "Rotate (E)"),
