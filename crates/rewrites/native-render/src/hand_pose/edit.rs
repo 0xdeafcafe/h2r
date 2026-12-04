@@ -297,7 +297,7 @@ pub(crate) static SERIAL: Mutex<()> = Mutex::new(());
 
 #[cfg(test)]
 mod tests {
-    use super::super::{measured_grip, set_packaged_grips};
+    use super::super::{measured_grip, set_packaged_grips, stock_grip};
     use super::*;
 
     const SHOTGUN: &str = r"objects\weapons\rifle\shotgun\shotgun";
