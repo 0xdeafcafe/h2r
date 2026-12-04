@@ -15,7 +15,7 @@ use crate::theme::{self, Fonts, TransportIcon};
 use crate::update::Restart;
 
 /// The window's padding at its left and right edges.
-const EDGE: f32 = 10.0;
+pub(super) const EDGE: f32 = 10.0;
 /// The picker that opens the command bar (Cmd+K).
 const GO_TO: &str = "Go to";
 

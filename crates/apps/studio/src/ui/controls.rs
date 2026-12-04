@@ -141,6 +141,26 @@ fn draw_chevron(ui: &Ui, inset: f32) {
         .build();
 }
 
+/// `text` cut to fit `max` points of button label (its text width), ending
+/// in an ellipsis when it had to be cut. Whole when it already fits.
+pub fn fit_text(ui: &Ui, text: &str, max: f32) -> String {
+    if ui.calc_text_size(text)[0] <= max {
+        return text.to_owned();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let (mut lo, mut hi) = (0, chars.len());
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        let cut: String = chars[..mid].iter().collect::<String>() + ELLIPSIS;
+        if ui.calc_text_size(&cut)[0] <= max {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    chars[..lo].iter().collect::<String>().trim_end().to_owned() + ELLIPSIS
+}
+
 /// A navigation tab, or one part of a segmented control: no frame, the
 /// selected one filled and underlined. `id` is its stable id.
 pub fn tab(ui: &Ui, text: &str, id: &str, selected: bool) -> bool {
