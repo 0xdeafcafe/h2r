@@ -102,6 +102,7 @@ mod variants;
 mod view;
 mod voice;
 mod voice_clone;
+mod nodes;
 mod workspace;
 
 #[cfg(test)]
@@ -436,7 +437,7 @@ pub const METHODS: &[MethodDef] = &[
         m::WORKSPACE_STATUS,
         "The tag workspace: the tree (root, maps, lossy counts), the plan's stale parts, an extraction in progress, the last one's outcome, the sizes of everything it holds, and whether the start page shows",
         "{}",
-        r#"{"root":"path","has_tree":"boolean","tree":"{maps,mappack_maps,tags,lossy,refused,variants,extractor,format}|null","disc":"path|null","mappack":"path|null","stale":"{reset,maps:[{map,set,why,groups}]}|null","extracting":"{disc,mappack,root,maps_total,maps_done,last}|null","last":"object|{error}|null","sizes":"{tree,layers,projects,outputs,total}","start_page":"boolean"}"#,
+        r#"{"root":"path","has_tree":"boolean","tree":"{maps,mappack_maps,tags,lossy,refused,variants,extractor,format}|null","disc":"path|null","mappack":"path|null","stale":"{reset,maps:[{map,set,why,groups}]}|null","extracting":"{disc,mappack,root,maps_total,maps_done,last}|null","last":"object|{error}|null","sizes":"{tree,layers,projects,outputs,total}","index":"{state:none|building|ready|failed,maps_done?,maps_total?,maps?,tags?,files?,problems?,error?}","start_page":"boolean"}"#,
         "null",
     ),
     def(
@@ -452,6 +453,27 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"dry_run?":"boolean"}"#,
         r#"{"dry_run":"boolean","raw_removed":"integer","raw":"[hash]","generated_removed":"[string]","generated_kept":"[string]","generated_why":"string|null","caches_removed":"[{name,unused_days}]","outputs_removed":"[string]","bytes":"integer"}"#,
         r#"{"dry_run": true}"#,
+    ),
+    def(
+        m::NODE_RESOLVE,
+        "The graph's node at an address (docs/apps/studio/agent-api/agent-api-workspace.md, \"The graph\"): `map:<stem>`, `tag:<group>:<path>`, `tag:<group>:<path>@<map>` (one map's copy), `tag:<group>:<path>#<part>`, `raw:<sha256>`. Read from the Index over the tags tree, which is built on a thread on first use (NOT_YET with its progress until it is ready; workspace.status has it under `index`). An address that is well formed and not in the tree answers `exists: false`; text that is no address is INVALID_PARAMS. `address` is the canonical text. A tag answers its `variants` (each copy, as the file name or null, with the maps reading it); `place:`, `cine:`, `script:`, `rules:`, `pkg:`, `patch:` and `game:` parse, answer `indexed: false` and are not held yet",
+        r#"{"address":"string"}"#,
+        r#"{"address":"string","kind":"map|tag|resource|raw|place|cine|script|rules|pkg|patch|game","exists":"boolean","indexed":"boolean","group?":"string","path?":"string","map?":"string","part?":"string","part_checked?":"boolean","in_map?":"boolean","variants?":"[{variant,maps}]","reach?":"integer","tags?":"integer","scenario?":"string|null","set?":"string","held_by?":"integer","note?":"string"}"#,
+        r#"{"address":"map:alpha"}"#,
+    ),
+    def(
+        m::NODE_LINKS,
+        "A node's edges, both ways (docs/apps/studio/agent-api/agent-api-workspace.md, \"The graph\"): `uses` is what it points at, `used_by` what points at it, each grouped by edge (`uses` tag to tag, `holds` tag to raw resource, `in` tag to map) then by the type of the other end (a tag's group, `raw`, `map`), as `{count, items}` with the first `limit` addresses of each. A tag address with `@<map>` is that map's copy: its own file's edges, and the referrers that map holds. A map's `used_by.in` is its tags; a raw's `used_by.holds` is the tags holding it",
+        r#"{"address":"string","direction?":"uses|used_by|both","edge?":"uses|holds|in","limit?":"integer (per group; default 50)"}"#,
+        r#"{"address":"string","uses?":"{edge:{type:{count,items:[address]}}}","used_by?":"{edge:{type:{count,items:[address]}}}"}"#,
+        r#"{"address":"map:alpha","limit":5}"#,
+    ),
+    def(
+        m::NODE_REACH,
+        "Which maps hold a node (docs/apps/studio/agent-api/agent-api-workspace.md, \"The graph\"): a tag's maps, with its copies (`variants`: the file as its name or null for the main file, and the maps reading it); a map is its own reach; a raw resource's maps are those of the tags holding it. `count` of `total` maps in the tree. A node not in the tree is `exists: false` with no maps",
+        r#"{"address":"string"}"#,
+        r#"{"address":"string","exists":"boolean","maps":"[string]","count":"integer","total":"integer","variants?":"[{variant,maps}]"}"#,
+        r#"{"address":"tag:weap:objects\\weapons\\rifle"}"#,
     ),
     def(
         m::DOC_LIST,
@@ -1156,6 +1178,7 @@ impl Api {
             }
             "ui" => ui_screens::call(app, method, &p),
             "workspace" => workspace::call(app, method, &p),
+            "node" => nodes::call(app, method, &p),
             "view" => self.view(app, method, &p),
             _ => Err(err(code::METHOD_NOT_FOUND, format!("no method {method}"))),
         }

@@ -670,6 +670,7 @@ impl App {
     /// Pick up a finished extraction (each frame, and between a served
     /// editor's requests): log what it did, or why it wrote nothing.
     pub fn poll_workspace(&mut self) {
+        self.poll_index();
         if !self.workspace.job.as_ref().is_some_and(|j| j.done()) {
             return;
         }
@@ -696,8 +697,14 @@ impl App {
             Ok(_) => Plan::default(),
             Err(_) => plan.unwrap_or_default(),
         });
+        // The tree changed: the Index is read again.
+        let extracted = outcome.is_ok();
         self.workspace.last = Some(outcome);
         self.workspace.sizes = None;
+        self.invalidate_index();
+        if extracted {
+            self.start_index();
+        }
     }
 
     /// Wait for the running extraction (tests and headless runs), then
@@ -716,6 +723,10 @@ impl App {
     pub fn workspace_status(&mut self) -> Value {
         let root = self.tags_root();
         let has_tree = root.join("repo.txt").exists();
+        if has_tree {
+            self.start_index();
+            self.poll_index();
+        }
         let tree = has_tree.then(|| {
             tree_stats(&root).map(|t| {
                 json!({
@@ -768,6 +779,7 @@ impl App {
             }
             None => (None, self.workspace.stale.as_ref().map(plan_of)),
         };
+        let index = self.index_status();
         let (ws, maps_dir) = (
             self.data_root().join("workspace"),
             self.data_root().join("maps"),
@@ -789,6 +801,7 @@ impl App {
                 Err(e) => json!({"error": e}),
             }),
             "sizes": sizes.json(),
+            "index": index,
             "start_page": self.workspace_start_page(),
         })
     }

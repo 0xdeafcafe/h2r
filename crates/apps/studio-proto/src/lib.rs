@@ -148,6 +148,10 @@ pub mod method {
     pub const WORKSPACE_EXTRACT: &str = "workspace.extract";
     pub const WORKSPACE_IMPORT: &str = "workspace.import";
     pub const WORKSPACE_PRUNE: &str = "workspace.prune";
+    // The graph: node addresses and the Index over the tree (api/nodes.rs).
+    pub const NODE_RESOLVE: &str = "node.resolve";
+    pub const NODE_LINKS: &str = "node.links";
+    pub const NODE_REACH: &str = "node.reach";
     // The workspace's projects and edit files (docs/tools/workspace/tag-workspace.md,
     // "Projects", "Edits are data"; api/projects.rs).
     pub const PROJECT_LIST: &str = "project.list";
