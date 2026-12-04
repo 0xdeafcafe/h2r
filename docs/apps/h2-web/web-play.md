@@ -206,7 +206,7 @@ route opens; the Live app's first bundle holds none of it.
 | Address | What it shows (`roomOf`) |
 |---|---|
 | `/couch`, `/sofa` | the room |
-| `/couch/halo2`, `/sofa/halo2` | Halo 2 coming up and playing on the TV; a reload lands at the TV with the remembered disc on its CD player, asking for the browser's permission again if it needs it, or falls back to the room without one, or when its last boot broke ("A disc that broke") |
+| `/couch/halo2`, `/sofa/halo2` | Halo 2 coming up and playing on the TV; a reload, or the browser's Forward back to it, lands at the TV with the remembered disc on its CD player, asking for the browser's permission again if it needs it, or falls back to the room at the room's address without one, or when its last boot broke ("A disc that broke"; `atGamePath` in `Home.tsx`) |
 | `/couch/halo2/edit` | Studio, a page of its own (`STUDIO_PAGE`); `/sofa/halo2/edit` goes there |
 | `/halo2`, `/halo2/editor` | old links: the room, or Studio (`movedPlayPath`) |
 
