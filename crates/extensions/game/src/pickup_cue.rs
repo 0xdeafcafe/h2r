@@ -205,9 +205,11 @@ pub fn string_id_of(strings: &[Option<String>], text: &str) -> Option<u32> {
 }
 
 /// The loaded map's strings, kept for the map named.
+#[cfg(feature = "gpu")]
 static STRINGS: std::sync::Mutex<Option<(String, std::sync::Arc<Vec<Option<String>>>)>> =
     std::sync::Mutex::new(None);
 
+#[cfg(feature = "gpu")]
 fn loaded_strings(mem: &dyn GuestMemory) -> Option<std::sync::Arc<Vec<Option<String>>>> {
     let name = crate::health::loaded_map_name(mem).ok()?;
     let mut cached = STRINGS.lock().unwrap_or_else(|e| e.into_inner());
@@ -221,6 +223,7 @@ fn loaded_strings(mem: &dyn GuestMemory) -> Option<std::sync::Arc<Vec<Option<Str
 }
 
 /// A weapon object's name for the label: its tag's name string.
+#[cfg(feature = "gpu")]
 pub fn weapon_name(mem: &dyn GuestMemory, object: DatumHandle) -> Option<String> {
     let (_, body) = objects::get(mem, object).ok().flatten()?;
     let def = crate::h1_hud_text::weapon::origin::tag(mem, body.addr, *b"weap").ok().flatten()?;
@@ -231,6 +234,7 @@ pub fn weapon_name(mem: &dyn GuestMemory, object: DatumHandle) -> Option<String>
 
 /// Where a weapon object's grip marker stands, world units: `None` when
 /// its model has no such marker (the caller reaches for the origin).
+#[cfg(feature = "gpu")]
 pub fn grip_world(mem: &dyn GuestMemory, object: DatumHandle) -> Option<[f32; 3]> {
     let (_, body) = objects::get(mem, object).ok().flatten()?;
     let def = crate::h1_hud_text::weapon::origin::tag(mem, body.addr, *b"weap").ok().flatten()?;

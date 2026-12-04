@@ -385,6 +385,7 @@ fn dead(m: &dyn GuestMemory, body: u32) -> bool {
 }
 
 /// The tag path of definition `def` on the loaded map.
+#[cfg(feature = "gpu")]
 fn tag_name<'a>(
     names: &'a mut Option<(String, HashMap<u32, String>)>,
     m: &dyn GuestMemory,
@@ -406,6 +407,7 @@ fn tag_name<'a>(
 }
 
 /// The bipeds near `around` (within two metres) as candidates.
+#[cfg(feature = "gpu")]
 fn candidates(
     m: &dyn GuestMemory,
     names: &mut Option<(String, HashMap<u32, String>)>,
