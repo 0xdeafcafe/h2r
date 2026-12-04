@@ -230,6 +230,9 @@ scenario over that level only, through `patches.add`, in the write target
 placement of another level is refused. The Draft and the Game source take
 the same gizmo, so both write this patch.
 
+Block-out, the World's toolbar mode for grey-boxing a level with brushes
+and terrain, is a design: [blockout.md](blockout.md).
+
 ## The game (Engine bench)
 
 `play/engine.rs` holds what the paired game answered and
