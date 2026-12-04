@@ -42,6 +42,38 @@ fn vs_main(
     return out;
 }
 
+// An object part's palette (`h1::objects`): three rows `(m0, m1, m2,
+// shift)` per node. Only the object vertex stage reads it.
+@group(2) @binding(0) var<storage, read> object_palette: array<vec4<f32>>;
+
+fn h1_object_row(node: u32, k: u32) -> vec4<f32> {
+    let at = 3u * node + k;
+    return select(vec4<f32>(0.0), object_palette[at], at < arrayLength(&object_palette));
+}
+
+// The object layout (`h1::object::ObjectVertex`), skinned by the two-node
+// blend as the plasma's vertex stage does; no lightmap, so the fragment
+// draws it unlit.
+@vertex
+fn vs_object(
+    @location(0) position: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+    @location(3) nodes: vec2<u32>,
+    @location(4) weight: f32,
+) -> V {
+    var world = vec3<f32>(0.0);
+    for (var k = 0u; k < 3u; k = k + 1u) {
+        let m = weight * h1_object_row(nodes.x, k) + (1.0 - weight) * h1_object_row(nodes.y, k);
+        world[k] = dot(m.xyz, position) + m.w;
+    }
+    var out: V;
+    out.position = h1_position(world);
+    out.uv = uv;
+    out.lightmap_uv = vec2<f32>(0.0);
+    out.world = world;
+    return out;
+}
+
 @fragment
 fn fs_main(v: V) -> Out {
     let depth = h1_w_depth(v.position);

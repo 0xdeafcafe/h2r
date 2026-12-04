@@ -8,6 +8,7 @@
 pub mod blend;
 pub mod look;
 pub mod object;
+pub mod objects;
 pub mod pipeline;
 pub mod plasma;
 pub mod reference;

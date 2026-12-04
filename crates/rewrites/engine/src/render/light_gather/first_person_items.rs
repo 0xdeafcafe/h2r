@@ -124,6 +124,25 @@ pub struct SortedKey {
     pub centre: [f32; 3],
 }
 
+/// A part whose material is a native family's ([`ModelPart::native`]),
+/// as the walk hands it over: where it is and what its sorted key is made
+/// from, read from the record and the model, never from the shader.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Native {
+    pub record: u16,
+    pub part: u32,
+    /// The material's shader datum (`mode` material `+0xc`), unread.
+    pub shader: u32,
+    /// The part's centre (its node's translation) and the record's depth
+    /// bias, as a sorted entry's key takes them (`0x00041390`).
+    pub centre: [f32; 3],
+    pub bias: f32,
+    /// The view depth a sorted entry of the part would take: the centre
+    /// along the view's forward, negated, less the bias (the same sum as
+    /// [`SortedKey::depth`]).
+    pub depth: f32,
+}
+
 /// A record (`part` none) or a part the record loop left out, and why.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Skipped {
@@ -139,6 +158,9 @@ pub struct Items {
     pub made: Vec<Made>,
     /// The records and parts the loop left out, each with its cause.
     pub skipped: Vec<Skipped>,
+    /// The parts of a native family's material ([`ModelPart::native`]):
+    /// no item, no sorted entry, no shader read; the family draws them.
+    pub native: Vec<Native>,
     /// List 0's layers after the loop: the layers the call can draw.
     pub layers: u32,
 }
@@ -159,6 +181,13 @@ pub struct ModelPart {
     pub subpart_count: i16,
     /// Float bits at +0x2c, before the non-positive size rule.
     pub size: u32,
+    /// The part's material names a shader of a native family (a Halo 1
+    /// group, `tags::material::Drawn::Halo1`), as the loader that mounted
+    /// it decided by the tag's group: the walk never reads that shader as
+    /// a `shad` (its levels, layers or flags) and hands the part to the
+    /// family instead ([`Items::native`];
+    /// docs/rewrites/native-render/h1-shaders.md, "Objects in the frame").
+    pub native: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -221,6 +250,13 @@ impl Part {
             Self::Resident(at) => m.u16(at)?,
             Self::Mounted(p) => p.kind,
         })
+    }
+
+    /// Whether the family draws the part ([`ModelPart::native`]). A part
+    /// of the guest's geometry cache never is: one_frame never fills that
+    /// cache, so no model the native loader mounted is read from it.
+    fn native(self) -> bool {
+        matches!(self, Self::Mounted(p) if p.native)
     }
 
     fn visible(self, m: &dyn GuestMemory, mask: u32) -> Result<bool> {
@@ -645,6 +681,29 @@ fn record_loop(
                 out.skipped.push(Skipped { record: index, part: Some(j), why: "no subpart of the part is visible under the record's mask".to_owned() });
                 continue;
             }
+            // A native family's part leaves the walk here, before any read
+            // of a shader (`Lod::read`, the flags `+0x16`) and before an
+            // override is taken: its shader is not a `shad`.
+            if part.native() {
+                if matches!(part.kind(m)?, 0 | 5) {
+                    out.skipped.push(Skipped { record: index, part: Some(j), why: "the part's kind is 0 or 5".to_owned() });
+                } else {
+                    // The depth a sorted entry of this record takes
+                    // (`0x00041390`), so the family's transparents sort
+                    // with Halo 2's object entries by one key.
+                    let d = [0, 1, 2].map(|k| scratch.centre[k] - view[k]);
+                    let along = d[2] * forward[2] + d[1] * forward[1] + d[0] * forward[0];
+                    out.native.push(Native {
+                        record: index,
+                        part: j,
+                        shader: scratch.shader,
+                        centre: scratch.centre,
+                        bias: scratch.bias,
+                        depth: (0.0 - along) - scratch.bias,
+                    });
+                }
+                continue;
+            }
             // 0x00044c90's shader argument: the record's override only for
             // a record with bit 15, else none (-1) and the material's own.
             let (shader, given) = match walk {
@@ -871,7 +930,7 @@ mod tests {
 
     fn part() -> Vec<SectionParts> {
         vec![SectionParts {
-            parts: vec![ModelPart { kind: 2, flags: 0, material: 0, first_subpart: 0, subpart_count: 0, size: 0 }],
+            parts: vec![ModelPart { kind: 2, flags: 0, material: 0, first_subpart: 0, subpart_count: 0, size: 0, native: false }],
             ..SectionParts::default()
         }]
     }
@@ -966,6 +1025,40 @@ mod tests {
         m.put_u32(record_at(0), 0x41);
         let none = mounted_records_by(&m, 2, &of).unwrap();
         assert!(none.made.is_empty() && none.skipped[0].why.contains("hold none"));
+    }
+
+    /// A part whose material is a native family's (a Halo 1 shader tag)
+    /// leaves the walk before any shader read: its shader's data and an
+    /// override's both lie on unmapped pages here, so a read of either
+    /// (`Lod::read`, the flags `+0x16`) would fault the walk. The part
+    /// takes no item and no sorted entry, and comes back as a native part
+    /// with its centre and bias, in every walk.
+    #[test]
+    fn a_native_familys_part_is_handed_over_without_reading_its_shader() {
+        const UNMAPPED: u32 = 0x0f00_0000;
+        let mut sections = part();
+        sections[0].parts[0].native = true;
+        let of = |_: u32| Some(sections.as_slice());
+        for (group, cookie) in [(MAIN_GROUP, 0), (2, 1), (2, 3)] {
+            let mut m = world_record(group, cookie, 0xff, 0x8008);
+            let table = m.u32(TAGS).unwrap();
+            // The material's shader (0x11) and an override (0x14), unreadable.
+            m.put_u32(table + 0x11 * 16 + 8, UNMAPPED).put_u32(table + 0x14 * 16 + 8, UNMAPPED);
+            m.put_u8(ATTACHMENT_BYTES, 0).put_u32(OVERRIDES, 0x14);
+            m.put_u32(record_at(0) + 8, 0).put_u8(record_at(0) + 0x1b, 7).put_f32(BIAS_SCALE, 0.5);
+            let items = mounted_records_by(&m, 0, &of).unwrap_or_else(|e| panic!("group {group}: {e:?}"));
+            assert!(items.made.is_empty(), "group {group}: {:?}", items.made);
+            assert_eq!(items.native.len(), 1, "group {group}");
+            let n = items.native[0];
+            assert_eq!((n.record, n.part, n.shader, n.bias), (0, 0, 0x11, 1.0), "group {group}");
+            assert!(items.writes.is_empty(), "group {group}: no list or sorted write");
+        }
+        // The same part not marked native is read as a `shad`, and faults.
+        let mut m = world_record(MAIN_GROUP, 0, 0xff, 0x8008);
+        let table = m.u32(TAGS).unwrap();
+        m.put_u32(table + 0x11 * 16 + 8, UNMAPPED);
+        let plain = part();
+        assert!(mounted_records_by(&m, 0, &|_: u32| Some(plain.as_slice())).is_err());
     }
 
     /// `0x00042760`: one entry per group of cookie 3, however their
