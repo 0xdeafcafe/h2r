@@ -33,6 +33,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use agent::sim::calls::{Arg, GameStep};
 use anyhow::{Context, Result, bail};
+use runtime::exec::OriginalHandler;
 use runtime::guest::Permissions;
 use runtime::{CpuAbi, ExecCtx, GuestFault, TransferAbi};
 
@@ -879,15 +880,43 @@ pub fn install(
         logging::warn!(target: "level_boot", "no generated entry at {REQUEST_MAINMENU:#x}; hook skipped");
         return Ok(());
     };
-    rt.edit_dispatch(|d| {
-        d.register_override(REQUEST_MAINMENU, "level-boot:menu", move |cpu, ctx, _| {
-            if !take_level_request(&mut ctx.runtime().memory())? {
-                return Ok(menu.invoke(cpu, ctx, REQUEST_MAINMENU));
-            }
-            request_level(cpu, ctx, Arc::clone(&req))
-        });
-    });
+    registry
+        .add(&MenuRequest { request: req, original: menu })
+        .map_err(|e| anyhow::anyhow!("level boot menu: {e}"))?;
     Ok(())
+}
+
+/// Replaces the first main-menu request in the feature plan. Sharing the
+/// registry chain lets `frame-items` observe both sides of this call.
+struct MenuRequest {
+    request: Arc<Request>,
+    original: Arc<OriginalHandler>,
+}
+
+impl hooks::Feature for MenuRequest {
+    fn manifest(&self) -> hooks::Manifest {
+        hooks::Manifest::new("level-boot-menu", "Start the requested level at the menu transition")
+            .always_on()
+            .doc("docs/apps/app/level-boot.md")
+    }
+
+    fn build(&self, b: &mut hooks::Builder) -> std::result::Result<(), hooks::BuildError> {
+        b.calls_guest_slice(GUEST_CALLS);
+        b.snapshot(hooks::SnapshotPolicy::Stateless);
+        let request = Arc::clone(&self.request);
+        let original = Arc::clone(&self.original);
+        b.raw().implement(
+            &guest_layout::points::LOOP_TRANSITION_MAP,
+            "start the requested level",
+            move |cpu, ctx, _| {
+                if !take_level_request(&mut ctx.runtime().memory())? {
+                    return Ok(original.invoke(cpu, ctx, REQUEST_MAINMENU));
+                }
+                request_level(cpu, ctx, Arc::clone(&request))
+            },
+        );
+        Ok(())
+    }
 }
 
 /// The activation mark (`level-boot`), a listener on the `game` bridge's
@@ -1045,6 +1074,38 @@ fn run_from(
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn level_menu_replacement_chains_with_frame_item_observers() {
+        let mut dispatch = runtime::Dispatch::default();
+        let entries = crate::frame_items::ITEMS.iter().map(|(point, _)| point.base);
+        for addr in entries.chain([guest_layout::points::GAME_ACTIVATE.base]) {
+            dispatch
+                .register_generated_rust(addr, |_, _, _| Ok(TransferAbi::stop(0)))
+                .unwrap();
+        }
+        let rt = runtime::Runtime::new(runtime::Guest::new(), dispatch);
+        let request = Request {
+            name: "Ascension".into(),
+            scenario: "scenarios\\multi\\ascension\\ascension".into(),
+            campaign: u32::MAX,
+            map: u32::MAX,
+            difficulty: Difficulty::Normal,
+            kind: Kind::Multiplayer,
+            variant: None,
+            options: None,
+        };
+        let mut registry = hooks::Registry::new(hooks::Switches::defaults());
+        crate::frame_items::install(&mut registry).unwrap();
+        install(&rt, &mut registry, Some(request), false, false, false).unwrap();
+        let plan = registry.build(&hooks::Base).unwrap();
+        let chain = &plan.chains[&REQUEST_MAINMENU];
+        assert_eq!(chain.observe_before.len(), 1, "frame item starts before the menu handler");
+        assert_eq!(chain.observe_after.len(), 1, "frame item closes after the menu handler");
+        assert_eq!(chain.implement.as_ref().unwrap().feature, "level-boot-menu");
+        let installed = plan.install(&rt).unwrap();
+        assert!(installed.off.is_empty(), "{:?}", installed.off);
+    }
 
     #[test]
     fn a_menu_in_place_of_the_level_names_failed_writes() {

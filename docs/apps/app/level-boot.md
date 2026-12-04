@@ -96,6 +96,10 @@ The widget logs each step on target `level_boot`, all prefixed `widget:`: `armed
 
 A launch without a renderer, a sim, lockstep run, recorded options block, multiplayer map or campaign outside the retail selector queues its options at the first `request_mainmenu` call. New options in this path use a default local player. Subsequent menu requests use the regular shell. Both paths use the engine's cache slots, new-map callbacks and BSP activation.
 
+`level-boot-menu` installs the first-request handler through the hook plan.
+Frame timing observes the same map transition entry and measures both the
+direct launch and regular menu requests.
+
 ### Multiplayer
 
 A multiplayer game starts from the network session: `0x6ec80` (the only
