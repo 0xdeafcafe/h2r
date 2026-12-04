@@ -133,7 +133,7 @@ after this lands is a full rebuild.
 
 ### Loose content
 
-Only a release build bakes `content/<id>/` into `h2`. A `dev` or `play` build reads the checkout's `content/` folder at start, so a content edit rebuilds no Rust (`crates/apps/boot/build.rs`; [studio-redesign.md](../apps/studio/studio-redesign.md), "How the game consumes packages").
+A native `dev` or `play` cargo build reads the checkout's `content/` folder at start, so a content edit rebuilds no Rust. Every other build bakes `content/<id>/` into `h2`: `release`, a cross build for a device or the Linux host, and a Buck build (`crates/apps/boot/build.rs`; [studio-redesign.md](../apps/studio/studio-redesign.md), "How the game consumes packages").
 
 ### Build scripts
 
@@ -151,7 +151,7 @@ The other build scripts were read and left alone:
 - `crates/runtime/recomp/build.rs` names every file it hashes. It also hashes
   `Cargo.lock`, so any dependency change in any crate recompiles `recomp`.
   `crates/extensions/game/build.rs` hashes the campaign cards' sources and
-  `Cargo.lock`, so a dependency change recompiles `game` too. `boot`'s build script bakes `content/` in a release build only (next section).
+  `Cargo.lock`, so a dependency change recompiles `game` too. `boot`'s build script bakes `content/` in every build but a native `dev` or `play` one (next section).
 - `crates/apps/app/build.rs` bakes the commit and build time and reruns when
   `HEAD` moves. That is correct, and costs a rebuild of `app` and `cli`
   on every commit or checkout (see follow-up 5).

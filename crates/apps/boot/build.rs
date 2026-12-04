@@ -3,14 +3,16 @@
 //! package, so the game carries our packages with no file read
 //! (`boot::packages`, docs/apps/studio/studio-redesign.md, "The model").
 //!
-//! Only a release build bakes. Any other profile (`dev`, `play`, ...) writes
-//! an empty `BAKED` and `LOOSE`, the checkout's `content/` path, which the
+//! Every build bakes except a native cargo `dev` or `play` build, the edit
+//! loop on this machine. That writes an empty `BAKED` and `LOOSE`, the checkout's `content/` path, which the
 //! game reads at start through the same loader, and emits no
 //! `rerun-if-changed` for content, so a content edit rebuilds no Rust
 //! (docs/dev/build-speed.md, "Loose content"). The profile is the name of
 //! the folder under `target/` that holds `$OUT_DIR` (`PROFILE` says only
-//! `release` or `debug`, and `play` inherits `release`); `H2_BAKE_CONTENT=1`
-//! bakes in any profile.
+//! `release` or `debug`, and `play` inherits `release`). A cross build
+//! (`TARGET` != `HOST`: Apple devices, the Linux host), a Buck build (no
+//! cargo `OUT_DIR` shape) and `release` all bake, since the device has no
+//! checkout; `H2_BAKE_CONTENT=1` bakes in any profile.
 
 use std::path::{Path, PathBuf};
 
@@ -42,19 +44,22 @@ fn files(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) {
     }
 }
 
-/// Whether this build bakes: the profile folder of `OUT_DIR`
-/// (`target/<profile>/build/<crate>/out`) is `release`, or `H2_BAKE_CONTENT`
-/// is set to something but `0`.
+/// Whether this build bakes: anything but a native build whose `OUT_DIR`
+/// profile folder (`target/<profile>/build/<crate>/out`) is `debug` or
+/// `play`, or any build with `H2_BAKE_CONTENT` set to something but `0`.
 fn bakes(out_dir: &Path) -> bool {
     println!("cargo:rerun-if-env-changed=H2_BAKE_CONTENT");
     if std::env::var("H2_BAKE_CONTENT").is_ok_and(|v| !v.is_empty() && v != "0") {
+        return true;
+    }
+    if std::env::var("TARGET").ok() != std::env::var("HOST").ok() {
         return true;
     }
     let comps: Vec<_> = out_dir.components().collect();
     let Some(at) = comps.iter().rposition(|c| c.as_os_str() == "build") else {
         return true;
     };
-    at > 0 && comps[at - 1].as_os_str() == "release"
+    !(at > 0 && matches!(comps[at - 1].as_os_str().to_str(), Some("debug" | "play")))
 }
 
 fn main() {

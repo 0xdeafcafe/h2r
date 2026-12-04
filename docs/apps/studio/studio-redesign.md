@@ -842,12 +842,14 @@ changed and overridden, and the cache key.
 ### How the game consumes packages
 
 Our packages (`content/<id>/`) reach the game one of two ways, through
-the same loader (`workspace::baked`, `workspace::loose`). A release build
-embeds every file (`crates/apps/boot/build.rs`, `include_bytes!`). A `dev`
-or `play` build embeds nothing but the checkout's `content/` path and reads
-the packages from it at start, so a content edit needs a restart and no
-rebuild; the build script tells the profile from the folder under `target/`
-that holds `OUT_DIR`, and `H2_BAKE_CONTENT=1` embeds in any profile
+the same loader (`workspace::baked`, `workspace::loose`). A native `dev`
+or `play` cargo build embeds nothing but the checkout's `content/` path and
+reads the packages from it at start, so a content edit needs a restart and
+no rebuild. Every other build embeds every file
+(`crates/apps/boot/build.rs`, `include_bytes!`): `release`, a cross build
+(`TARGET` != `HOST`) and a Buck build, since a device has no checkout. The
+build script tells the profile from the folder under `target/` that holds
+`OUT_DIR`, and `H2_BAKE_CONTENT=1` embeds in any profile
 (docs/runtime/switches.md). A `content/` folder that is gone at start is a
 panic that names it. Below, "baked" means our packages by either route.
 
