@@ -541,7 +541,7 @@ impl Studio {
                     app.sync_cinematics();
                     let window = pinned(ui.window(&self.keys.cinematics), r, WindowFlags::empty());
                     let request = window.build(|| super::cinematics::draw(ui, app, actions)).flatten();
-                    self.cinematic_request(app, request);
+                    self.cinematic_request(request);
                 }
                 "Scripts" => self.scripts_bench(ui, app, r, actions),
                 _ => {
@@ -601,7 +601,7 @@ impl Studio {
                 app.sync_cinematics();
                 let window = pinned(ui.window(&self.keys.cinematics), r, WindowFlags::empty());
                 let request = window.build(|| super::cinematics::draw(ui, app, actions)).flatten();
-                self.cinematic_request(app, request);
+                self.cinematic_request(request);
             }
             (Address::Tag { .. }, "primary") if t == NodeType::SOUND => {
                 next(r);
@@ -643,7 +643,7 @@ impl Studio {
                 app.sync_cinematics();
                 let window = pinned(ui.window(&self.keys.cinematics), r, WindowFlags::empty());
                 let request = window.build(|| super::cinematics::draw(ui, app, actions)).flatten();
-                self.cinematic_request(app, request);
+                self.cinematic_request(request);
             }
             (Address::Other { kind, .. }, _) if kind == "pkg" || kind == "patch" => {
                 let dialogs = self.dialogs;

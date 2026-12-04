@@ -588,7 +588,7 @@ impl PlayUi {
         ui.set_item_tooltip("Where Play starts the player");
     }
 
-    fn advanced(&mut self, ui: &Ui, app: &mut App) {
+    fn advanced(&mut self, ui: &Ui, _app: &mut App) {
         let p = &mut self.play;
         let found = launch::find_h2(Some(PathBuf::from(p.h2_path.trim())).as_deref());
         ui.set_next_item_width(-1.0);
