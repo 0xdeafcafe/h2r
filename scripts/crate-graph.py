@@ -327,7 +327,6 @@ SPLIT_BREAKS = {
     "B12 screen registry": "ui_kit>theater_ui ui_kit>forge_screens layout_glue>theater_ui "
         "lobby_mode>theater_ui lobby_mode>forge_screens pause_menu>forge_screens "
         "pause_change_map>forge_screens",
-    "B13 theater api": "run_opts>theater run_opts>theater_ui run_plan>theater bot_glue>theater",
     "B14 bounce consts": "sim_drops>superbounce_charge superbounce_chain>superbounce_charge "
         "superbounce_chain>superbounce_mode",
     "B15 markers_world": "rules>forge_glue",

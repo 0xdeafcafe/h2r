@@ -210,3 +210,13 @@ impl ClipCapture {
         s.sink.finish()
     }
 }
+
+impl crate::theater_api::ClipAudio for ClipCapture {
+    fn audio(&self, pcm: &[f32]) {
+        ClipCapture::audio(self, pcm)
+    }
+
+    fn into_any(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn std::any::Any + Send + Sync> {
+        self
+    }
+}

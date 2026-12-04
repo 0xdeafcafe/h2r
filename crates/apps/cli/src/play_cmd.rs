@@ -1011,7 +1011,7 @@ pub(crate) fn run_with_theater(
                 input.add_gate(Box::new(self::editor::NoStart));
             }
         }
-        host.theater = theater;
+        host.theater = theater.map(|(controller, open)| boot::theater_api::LibraryHost::new(controller, open));
         host.debug_menu = debug_menu;
         // Default to the agent socket where editors and the lab find games
         // (docs/extensions/agent/agent-api.md, "Finding a game").

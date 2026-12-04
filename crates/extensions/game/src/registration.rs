@@ -237,7 +237,8 @@ pub fn register_core_film(
         eprintln!("live telemetry transport disabled: {error}");
         telemetry::TelemetryConfig::default()
     });
-    let telemetry = register_telemetry(features, &config, film.as_ref())?;
+    let film_session = film.clone().map(|f| f as Arc<dyn crate::theater_api::FilmSession>);
+    let telemetry = register_telemetry(features, &config, film_session.as_ref())?;
     let link = Arc::new(crate::actor_net_link::HostLink::default());
     let reset = Arc::clone(&link);
     let live = i.live.clone();
@@ -722,7 +723,9 @@ pub fn register_core_film(
     if i.bots {
         crate::clanker_card::install(features, i.live.clone())
             .context("installing Clanker player options")?;
-        let recorded = film.filter(|f| f.has_engine_track());
+        let recorded = film
+            .filter(|f| f.has_engine_track())
+            .map(|f| f as Arc<dyn crate::theater_api::FilmSession>);
         bots_on = bot_glue::install_for_maps(features, i.data_root, recorded, sources.as_deref())
             .context("installing the bots")?;
         // The Clankers page and its Game Setup row (stage 7).

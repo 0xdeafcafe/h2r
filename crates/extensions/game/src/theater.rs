@@ -1332,3 +1332,21 @@ impl hooks::Feature for Observer {
 
 #[cfg(test)]
 mod tests;
+
+impl crate::theater_api::FilmSession for Session {
+    fn player_features(&self) -> bool {
+        Session::player_features(self)
+    }
+
+    fn uses_replication_admission(&self) -> bool {
+        Session::uses_replication_admission(self)
+    }
+
+    fn telemetry_plan(&self) -> live_proto::film::TelemetryHooks {
+        Session::telemetry_plan(self)
+    }
+
+    fn film_observer(self: Arc<Self>) -> Option<Box<dyn crate::telemetry::FilmObserver>> {
+        Session::film_observer(&self)
+    }
+}
