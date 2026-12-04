@@ -185,3 +185,11 @@ menu:
   dot_m: 0.025
   trigger_press: 0.6
   trigger_release: 0.4
+
+# The eye stream's draw size: each eye is drawn render_scale times the encoded
+# eye on each axis (1 to 2). 1 draws what is encoded and sends it unwarped,
+# the size the GPU holds 72 Hz at; above 1 draws larger and squeezes the
+# edges into the encoded eye (foveated encoding), sharper in the centre, at
+# the square of the number in GPU time (1.4 is about twice the pixels).
+stream:
+  render_scale: 1.0

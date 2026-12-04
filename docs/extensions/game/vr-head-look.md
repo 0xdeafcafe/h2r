@@ -268,7 +268,7 @@ instead of deriving them (`native-render/src/immersive.rs`, `stereo::active`,
 |---|---|
 | Eye camera | the base camera times the tracked eye: XR x, y, -z are the base's right, up, forward; position = base + metres / 3.048; orientation = the tracked quaternion's axes in that basis, so roll and lean are kept |
 | Lens | `projection_xy = [2/(r-l), 2/(u-d), (r+l)/(r-l), (u+d)/(u-d)]` over the four field-of-view tangents; the retail near, far and W-depth and the guest viewport are kept |
-| Targets | each eye its own size, the headset's per-eye extent (`set_sample`, default 2064x2208, a Quest 3's recommended extent, `frame_types::vr_resolution::RECOMMENDED_EYE`): the stream's eye (capped by `EYE_CAP`) times `RENDER_SCALE`, squeezed back to the stream's eye on the way out ("Foveated encoding"), independent of the window; the window preview blits them into its halves |
+| Targets | each eye its own size, the headset's per-eye extent (`set_sample`, default 2064x2208, a Quest 3's recommended extent, `frame_types::vr_resolution::RECOMMENDED_EYE`): the stream's eye (capped by `EYE_CAP`) times the tuning's `stream.render_scale` (1 by default, so the encoded size; "Frame budget"), squeezed back to the stream's eye on the way out ("Foveated encoding"), independent of the window; the window preview blits them into its halves |
 | One pose per present | `Renderer::draw` latches the sample once (`immersive::latch_for_draw`) for both eyes |
 | Head look | bypassed while a pose is held: the eyes carry the head (`game_record` turns nothing, `head_present::turned` is zero) |
 | Gather | `game_record` gathers once through `immersive::cover`, one camera whose frustum holds both eyes' frusta and origins (set back until both sit inside), widened by the head margin; the cover holds every corner ray of both eyes for any base pitch (a test pins it). Its portal flood runs with pools scaled to the cover's tangent window (`flood::Limits::for_window`: nodes, queue, vertices, regions up to the 512 clusters, windows), because retail's pools (256 nodes, 128 regions, 512 windows) are sized for the 70 degree camera and drop the deeper clusters of a view several times wider. The guest's visibility struct `V` keeps its own 128 regions and 512 windows, so what reads `V` (the particle selection) sees the first of them |
@@ -755,6 +755,7 @@ game's rate (50 ms at 20 fps), so the design keeps none in a queue.
 | Pose to the next draw | the renderer latches the pose at the start of each draw (`native_render::immersive::latch_for_draw`); a post that lands mid-draw waits for the next | up to one draw, average half |
 | Readback | `Renderer::read_eyes_async` queues the copy behind the draw and tags it with the draw's pose id. An NV12 read given a `RowSink` (the in-process encoder's pool buffer, [the in-process encoder](#the-in-process-encoder)) has the worker write the mapped rows into it with no `Vec`; otherwise the worker copies them unpadded into one. A `gfx-readback` worker (`gfx::readback::PipelinedReader`, 3 staging buffers, bookkeeping in `gfx::inflight::Ring`) watches every read in flight: a read whose mapping is ready is handed over without waiting for an older one, and a read with an older pose id than one already handed over is answered with an error (dropped as stale). Answers run on a `gfx-readback-answer` thread, so the pack and encoder hand-off never delay the next mapping. When all staging buffers are busy, the renderer drops the read before composing the eyes or converting to NV12 | 0 (the render thread does not stall) |
 | Encoder inbox | one slot (`head_eyes::encoder::Inbox`): a frame the encoder thread has not taken yet is replaced by the newer one, never queued behind it | 0 (the newest wins) |
+| In-process encoder | at most `hevc_units::MAX_IN_FLIGHT` (2) frames are inside the VideoToolbox session; the submit of a third waits for one to leave (`hevc_units::InFlight`), and each frame is flushed by `VTCompressionSessionCompleteFrames` on its own thread (`vt-complete`), not on the encoder thread, so the next submit does not wait for the last encode | 0 (the encoder thread submits while the previous frame encodes) |
 | ffmpeg and VideoToolbox | `-flags +low_delay` and `-max_ref_frames 1`; without low delay the sidecar holds about 4 frames between stdin and stdout | 0 (4 without the flag) |
 | Unit end | the immersive FFmpeg sidecar sends each encoded packet's length on a control pipe, then the Annex-B bytes on stdout. The reader sends the picture as soon as all of its bytes arrive (`head_eyes::packet_pipe`) | 0 |
 | Ring and socket | `TCP_NODELAY` on the served sockets; a client more than six units behind jumps to the newest key unit | 0 |
@@ -1416,6 +1417,7 @@ runs unchanged.
 | `hand_pose` | the grip's place with no weapon root, the fist of a weapon with no grip | `native_render::hand_pose` |
 | `arm_ik` | the arms' IK: the shoulders, the elbow pole and its bias, reach and stretch, the two-handed span and fore-grip reach, the free wrist, the retail layers' weights, settle time and travel ([Arms from the hands](#arms-from-the-hands)) | `native_render::hand_pose::arms` |
 | `menu` | the menu panel's distance, width, drop, the laser's hand, thickness and dot, the trigger's click levels, whether the main menu is a panel | `game_vr::menu_panel`, `native_render::immersive::latch_for_draw` ([vr-menu-panel.md](vr-menu-panel.md#tuning)) |
+| `stream` | `render_scale`: the eye's drawn size over its encoded size ("Frame budget") | `game_vr::head_pose_server::draw_sample` |
 | `grunt_throw` | a thrown Grunt's speed cap and gain, its spin, the throw assist's cone, share, maximum and range, the hand's pulses | `game::grunt_carry_glue` ([vr-grunt-carry.md](vr-grunt-carry.md#throw)) |
 
 Each reader calls `vr_tuning::get()` where it uses a value, so a change reaches
@@ -1511,7 +1513,8 @@ replaced by a new size is dropped, not encoded.
 |---|---|
 | Codec, profile | HEVC, Main, level chosen by the encoder |
 | Encoder specification | hardware encoder enabled, low-latency rate control |
-| Real time, reordering, delay | RealTime true, AllowFrameReordering false, MaxFrameDelayCount 0 (best effort), and `VTCompressionSessionCompleteFrames` after each submit, so a frame is out when its encode is done and not when the next one arrives |
+| Real time, reordering, delay | RealTime true, AllowFrameReordering false, MaxFrameDelayCount 0 (best effort), and `VTCompressionSessionCompleteFrames` for each submitted frame, called from the session's `vt-complete` thread, so a frame is out when its encode is done and not when the next one arrives, and the encoder thread is free to submit the next one meanwhile |
+| Frames inside | `hevc_units::MAX_IN_FLIGHT` (2), counted from the submit to the output callback (`hevc_units::InFlight`; the callback runs for a dropped frame too). A third submit waits for one to leave, up to `hevc_units::STALL` (250 ms), after which the count is reset |
 | Rate | AverageBitRate = the stream's Mbps (60 by default, the adaptive rate when the app asks), ExpectedFrameRate 72 |
 | Key picture | every 72 frames (MaxKeyFrameInterval), the first frame, and the first after a feed gap of 250 ms (ForceKeyFrame) |
 | Speed | PrioritizeEncodingSpeedOverQuality true where the OS has it (the sidecar's `-prio_speed 1`) |
@@ -1827,14 +1830,16 @@ encoded one, both -1 to 1 across the eye (`crates/platform/gfx/src/foveation.rs`
 | `CENTRE` to `CENTRE + ramp` | falls linearly from `scale` to `scale / EDGE_RATIO` | 1 to 4 |
 | past the ramp, to 1 | `scale / EDGE_RATIO` | `EDGE_RATIO` (4) |
 
-`scale` is drawn over encoded pixels on that axis (`RENDER_SCALE`, 1.4,
-rounded to even sides by `render_extent`), and the ramp's width is what
+`scale` is drawn over encoded pixels on that axis (the VR tuning's
+`stream.render_scale`, rounded to even sides by `render_extent_at`; the
+tables below are worked at `gfx::foveation::RENDER_SCALE`, 1.4. At 1 or less
+the eye is drawn at the encoded size and sent unwarped), and the ramp's width is what
 makes `F(1) = 1` (0.438 for the stock numbers). The slope is continuous, so
 there is no seam, and the ramp's quadratic inverts in closed form.
 
 | Piece | Where |
 |---|---|
-| Sizes | `head_pose_server::draw_sample`: `encoded` is the stream's eye (`eye_extent` of `overscan_extent`), `extent`, the eye targets, is `render_extent(encoded)` |
+| Sizes | `head_pose_server::draw_sample`: `encoded` is the stream's eye (`eye_extent` of `overscan_extent`), `extent`, the eye targets, is `render_extent_at(encoded, vr_tuning::get().stream.render_scale)` |
 | Squeeze | `Renderer::read_eyes_async`: `immersive::stream_warp` builds the `Warp`; `nv12.wgsl` reads each encoded pixel at `F⁻¹` of its position, bilinear within its eye, in the NV12 pass itself (no extra pass); the answered draw's `warped` names it |
 | CPU version | `Warp::sample`, `gfx::nv12::reference_warped`: the GPU pass is tested against it, and it squeezes an immersive frame read as RGBA |
 | Carriage | the render record's last 16 bytes: scale x, scale y, centre, edge ratio (f32), so the headset always un-warps with the frame's own parameters; a scale of 1 or less is no warp |
@@ -1860,6 +1865,25 @@ identity), `nv12::tests` (`the_warped_reference_keeps_the_centre_one_to_one`,
 `render_record::tests::the_foveation_round_trips_through_the_sei`, and
 `platform/quest/test/record_test.c` (`fov_tests`: the same knots, `F(1) = 1`,
 a ramp value, monotonic, the identity cases).
+
+### Frame budget
+
+The stream's rate is the slowest of three stages that now overlap across
+frames: the GPU draw, the readback, and the encoder.
+
+| Stage | Where | Per frame at VR Resolution 125 | Overlaps the next frame |
+|---|---|---|---|
+| Draw, compose, NV12 | one GPU queue; `Renderer::read_eyes_async_into` queues the readback behind it and returns | `gfx::foveation::gpu_ms_at`: 2 ms plus 1.07 ms per drawn megapixel (the player's 31 ms for 27 million at scale 1.4), so about 17 ms at scale 1, 31 ms at 1.4 | yes, the render thread never waits; the readback ring (`PipelinedReader::RING`, 3) drops a read, not a frame, when full |
+| Readback | `gfx-readback` and `gfx-readback-answer` threads | the map and the row copy, 1 to 2 ms | yes, 3 reads in flight |
+| Encode | `vt::Session` | the hardware's latency for a 2580x2688 eye pair, about 30 ms | 2 frames inside (`MAX_IN_FLIGHT`), so the rate bound is half the latency |
+
+`stream.render_scale` (`frame_types::vr_tuning::Stream`, default 1) sets the
+GPU row. `gfx::foveation::scale_for_budget` is the model's pick for a frame
+budget; at 72 Hz (13.9 ms) it is 1 at VR Resolution 125 (the encoded size
+alone is about 17 ms) and about 1.1 at 100. A raised scale buys centre
+sharpness (10.7 pixels a degree at 1.4 against 7.6 at 1) at the square of the
+scale in GPU time. The expected times at 72 Hz are in
+[the frame budget note](notes/2026-12-04-vr-frame-budget.md).
 
 ## Sound
 
