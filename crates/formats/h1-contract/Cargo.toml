@@ -13,5 +13,11 @@ doc = ["halo1/text.md", "halo1/script-builtins.md", "dev/crate-structure.md"]
 # `FourCC` for the HUD text tag's group.
 map.workspace = true
 
+[dev-dependencies]
+# The disc test reads every shader tag of the Halo 1 disc and of Custom
+# Edition maps (tests/disc.rs).
+h1map = { path = "../../tools/h1map" }
+xiso.workspace = true
+
 [lints]
 workspace = true

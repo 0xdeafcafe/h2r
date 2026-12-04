@@ -11,6 +11,7 @@
 //! | `ustr`, `hmt ` | `h1_assets::text::store` | `.unic` |
 //! | `lens` | [`crate::lens::to_store`] | `.lens` |
 //! | shaders ([`crate::shad::H1_GROUPS`]) | [`crate::shad::to_store`], or [`crate::sky_shaders::to_store`] for a sky's | `.shad` |
+//! | shaders in [`crate::h1_shaders::NATIVE_GROUPS`] | [`crate::h1_shaders::to_store`] | `.<h1 group>` (Halo 1's tag as it is) |
 //!
 //! [`to_store`] is the one call a driver makes per tag. A group nothing
 //! handles, and any conversion error, is recorded for the key
@@ -24,6 +25,9 @@ use h1store::key;
 use map::FourCC;
 use tags::repo::TagKey;
 
+use h1_contract::shaders::Group as ShaderGroup;
+
+use crate::h1_shaders;
 use crate::shad::{self, StoreTemplates};
 
 /// What a map's tags are converted against: the Halo 2 templates, and
@@ -33,6 +37,9 @@ pub struct Env {
     pub templates: StoreTemplates,
     /// The map's sky models and shaders.
     pub sky: SkyUse,
+    /// The shader groups stored as they are
+    /// ([`h1_shaders::NATIVE_GROUPS`]).
+    pub native: Vec<ShaderGroup>,
 }
 
 impl Env {
@@ -41,6 +48,7 @@ impl Env {
         Ok(Self {
             templates,
             sky: used_by_skies(ctx)?,
+            native: h1_shaders::NATIVE_GROUPS.to_vec(),
         })
     }
 }
@@ -48,6 +56,12 @@ impl Env {
 /// The Halo 2 group a Halo 1 tag of group `g` converts to, `None` for a
 /// group no converter of this slice handles.
 pub fn h2_group(g: Group) -> Option<[u8; 4]> {
+    h2_group_in(g, h1_shaders::NATIVE_GROUPS)
+}
+
+/// [`h2_group`] with `native` the shader groups stored as they are: such a
+/// shader keeps its own group, the others are `shad`.
+pub fn h2_group_in(g: Group, native: &[ShaderGroup]) -> Option<[u8; 4]> {
     let name = g.to_string();
     Some(match name.as_str() {
         "bitm" => *b"bitm",
@@ -62,7 +76,14 @@ pub fn h2_group(g: Group) -> Option<[u8; 4]> {
         "sky " => *b"sky ",
         "ustr" | "hmt " => *b"unic",
         "lens" => *b"lens",
-        n if shad::H1_GROUPS.contains(&n) => *b"shad",
+        n if shad::H1_GROUPS.contains(&n) => {
+            let code = g.0.to_be_bytes();
+            if h1_shaders::is_native_in(native, &code) {
+                code
+            } else {
+                *b"shad"
+            }
+        }
         _ => return None,
     })
 }
@@ -85,6 +106,7 @@ fn convert(ctx: &mut Ctx<'_>, tag: &Tag, env: &Env) -> Result<Vec<Stored>> {
             ctx,
             tag,
             env.sky.models.contains(&tag.id),
+            &h1_shaders::codes(&env.native),
         )?],
         "antr" => {
             // A graph with no nodes of its own takes its skeleton (and a
@@ -106,7 +128,9 @@ fn convert(ctx: &mut Ctx<'_>, tag: &Tag, env: &Env) -> Result<Vec<Stored>> {
         "hmt " => vec![text::store::hmt_to_store(ctx, tag)?],
         "lens" => vec![crate::lens::to_store(ctx, tag)?],
         n if shad::H1_GROUPS.contains(&n) => {
-            if sky_shader(tag.group) && env.sky.shaders.contains(&tag.id) {
+            if h1_shaders::is_native_in(&env.native, &tag.group.0.to_be_bytes()) {
+                h1_shaders::to_store(ctx, tag)?
+            } else if sky_shader(tag.group) && env.sky.shaders.contains(&tag.id) {
                 crate::sky_shaders::to_store(ctx, tag, &env.templates)?
             } else {
                 shad::to_store(ctx, tag, &env.templates)?
@@ -126,7 +150,7 @@ pub fn to_store(ctx: &mut Ctx<'_>, tag: &Tag, env: &Env) -> Result<Vec<Stored>> 
         Err(e) => {
             // The key the tag would have: its converted group, or its own
             // when nothing converts it.
-            let group = h2_group(tag.group).unwrap_or(tag.group.0.to_be_bytes());
+            let group = h2_group_in(tag.group, &env.native).unwrap_or(tag.group.0.to_be_bytes());
             if let Ok(k) = key::key(FourCC(group), &tag.name.to_ascii_lowercase()) {
                 record(ctx, &k, &e)?;
             }

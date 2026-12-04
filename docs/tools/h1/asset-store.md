@@ -381,6 +381,13 @@ stand-ins from `h1store::Refs`; `h1store::Built::new` lays it out as a
 | `ustr`, `hmt ` | `h1_assets::text::store` | `.unic` | nothing |
 | `lens` | `h1convert::lens::to_store` | `.lens` | its `.bitm` |
 | shaders | `h1convert::shad::to_store`, `sky_shaders::to_store` | `.shad` | its `.bitm`s; Halo 2 `stem` and default `bitm` templates |
+| shaders of a group in `h1convert::h1_shaders::NATIVE_GROUPS` (none yet) | `h1convert::h1_shaders::to_store` | `.<h1 group>` (`.senv`, `.soso`, ...) | its `.bitm`s, `.lens` and its extra layers' shaders; no Halo 2 key |
+
+A shader of a native group is Halo 1's tag as it is, with the "multipurpose
+map uses Xbox channel order" flag set on an Xbox `soso` and the type word
+zeroed. A model's materials, a structure's and a script's references name it
+by that key ([h1-shaders.md](../../rewrites/native-render/h1-shaders.md),
+"Halo 1 shader tags in the store").
 
 Halo 2 templates are the only Halo 2 keys a stored tag names: a shader's
 stem (`stem` group, at the retail path of its layout), its default bitmaps

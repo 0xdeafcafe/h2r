@@ -40,6 +40,7 @@ workspace_library(
     version = "0.1.0",
     deps = [
         "//crates/formats/content:content",
+        "//crates/formats/h1-contract:h1-contract",
         "//crates/formats/map:map",
         "//crates/formats/tags:tags",
         "//crates/formats/variants:variants",
@@ -66,6 +67,7 @@ workspace_test(
     version = "0.1.0",
     deps = [
         "//crates/formats/content:content",
+        "//crates/formats/h1-contract:h1-contract",
         "//crates/formats/map:map",
         "//crates/formats/tags:tags",
         "//crates/formats/variants:variants",

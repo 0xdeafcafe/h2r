@@ -2349,6 +2349,7 @@ dependencies = [
  "anyhow",
  "content",
  "h1-assets",
+ "h1-contract",
  "h1map",
  "map",
  "serde",
@@ -3666,7 +3667,9 @@ dependencies = [
 name = "h1-contract"
 version = "0.1.0"
 dependencies = [
+ "h1map",
  "map",
+ "xiso",
 ]
 
 [[package]]
