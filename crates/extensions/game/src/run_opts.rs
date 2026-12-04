@@ -87,10 +87,10 @@ pub struct Host {
     pub film_out: Option<PathBuf>,
     /// A player session with no `film_out` records into the film library
     /// (`theater::autorecord`). `h2 play` sets it; other hosts leave it off.
-    pub film_auto: crate::theater::autorecord::Request,
+    pub film_auto: crate::theater_api::Request,
     /// Local media controls and the offline clip sink belong to separate players.
-    pub film_media: Option<crate::theater::Media>,
-    pub film_capture: Option<Arc<crate::theater::ClipCapture>>,
+    pub film_media: Option<crate::theater_api::Handle>,
+    pub film_capture: Option<Arc<dyn crate::theater_api::ClipAudio>>,
     /// Dedicated System Link profile, with no screen or speakers.
     pub host_light: bool,
     /// Opt in to bot support on a light host.
@@ -104,7 +104,7 @@ pub struct Host {
     pub presenter: Option<gfx::Presenter>,
     /// Independent desktop observer for re-simulated playerless films.
     #[cfg(feature = "gpu")]
-    pub film_view: Option<crate::theater::HostView>,
+    pub film_view: Option<crate::theater_api::Handle>,
     #[cfg(feature = "gpu")]
     /// The display backend and the current physical size for Native resolution.
     /// The first backend keeps the guest's render target dimensions.
@@ -167,9 +167,9 @@ pub struct Host {
     /// the menu's host methods (`settings.*`, `perf.overlay`, `cheat.*`).
     pub debug_menu: Option<debug_menu::Shared>,
     /// Desktop Theater controller and the film library opener supplied by the host.
-    pub theater: Option<(crate::theater_ui::Theater, crate::theater_ui::adapter::OpenLibrary)>,
+    pub theater: Option<crate::theater_api::LibraryHost>,
     /// The isolated player's host-rendered pages and input model.
-    pub theater_playback: Option<crate::theater_ui::Theater>,
+    pub theater_playback: Option<crate::theater_api::Handle>,
     /// Open the agent socket in the agents directory when `H2_AGENT` is
     /// unset, so editors and agents find the game
     /// ([`crate::agent_glue::discoverable_socket`]; `H2_AGENT=off` keeps

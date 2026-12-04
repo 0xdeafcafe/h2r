@@ -323,8 +323,6 @@ SPLIT_BREAKS = {
         "sim_drops>superbounce_verify hud_kit>superbounce_mode hud_kit>superbounce_readout "
         "hud_kit>h1_particle_physics bot_glue>forge_glue ",
     "B12 screen registry": "pause_menu>forge_screens pause_change_map>forge_screens",
-    "B13 theater api": "run_opts>theater run_opts>theater_ui run_plan>theater bot_glue>theater "
-        "layout_glue>theater_ui lobby_mode>theater_ui",
     "B15 markers_world": "markers_world>forge_glue markers_world>rules",
     "B16 forge film flag": "forge_glue>theater",
     "B17 firefight forge state": "firefight>forge_controls firefight>forge_hud",

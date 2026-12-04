@@ -24,7 +24,7 @@ pub fn compiled_render_hooks() -> film::RenderHooks {
 pub fn register_telemetry(
     features: &mut hooks::Registry,
     config: &telemetry::TelemetryConfig,
-    film: Option<&Arc<crate::theater::Session>>,
+    film: Option<&Arc<dyn crate::theater_api::FilmSession>>,
 ) -> anyhow::Result<Option<Arc<telemetry::Telemetry>>> {
     let Some(film) = film else {
         return Ok(
@@ -37,7 +37,7 @@ pub fn register_telemetry(
     // Guest transfers depend on the installed hook addresses. The recorder
     // and player consume the same header plan even when their sinks differ.
     let hooks = film.telemetry_plan();
-    let installed = telemetry::install_film(features, config, film.film_observer(), hooks)
+    let installed = telemetry::install_film(features, config, film.clone().film_observer(), hooks)
         .map_err(anyhow::Error::msg)?;
     anyhow::ensure!(
         installed.is_some() == hooks.enabled(),
