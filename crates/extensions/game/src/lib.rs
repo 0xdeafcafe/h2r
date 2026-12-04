@@ -69,6 +69,7 @@ pub mod coop_players;
 pub mod coop_probe;
 pub mod custom_games;
 pub mod debug_menu_glue;
+pub mod png_out;
 pub mod presents;
 pub mod render_glue;
 #[cfg(feature = "gpu")]

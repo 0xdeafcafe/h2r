@@ -404,17 +404,7 @@ pub fn write_png(path: &std::path::Path, px: &[u8], w: u32, h: u32) -> anyhow::R
     encode_png(f, px, w, h)
 }
 
-/// RGBA pixels as a PNG.
-pub(crate) fn encode_png(mut output: impl std::io::Write, px: &[u8], w: u32, h: u32) -> anyhow::Result<()> {
-    let mut enc = png::Encoder::new(&mut output, w, h);
-    enc.set_color(png::ColorType::Rgba);
-    enc.set_depth(png::BitDepth::Eight);
-    let mut writer = enc.write_header()?;
-    writer.write_image_data(px)?;
-    writer.finish()?;
-    output.flush()?;
-    Ok(())
-}
+pub(crate) use crate::png_out::encode_png;
 
 #[cfg(all(test, feature = "gpu"))]
 mod tests {
