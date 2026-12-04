@@ -570,6 +570,11 @@ fn every_undo_button_runs_undo_doc() {
             if label.ends_with("##grip") {
                 continue;
             }
+            // The Pixels bench's document is its own (`app::pixels`, layers
+            // and strokes), with its own history: no tag's undo stack.
+            if label.ends_with("##px-undo") || label.ends_with("##px-redo") {
+                continue;
+            }
             *buttons += 1;
             // What the `if` that draws it does, to the line that closes it.
             let line = source[..at].rfind('\n').map_or(0, |n| n + 1);
