@@ -303,7 +303,6 @@ SPLIT_BREAKS = {
         "sim_rounds>rules layout_glue>theater_ui lobby_mode>theater_ui",
     "B10 firefight options": "clankers>firefight",
     "B12 screen registry": "pause_menu>forge_screens pause_change_map>forge_screens",
-    "B15 markers_world": "markers_world>forge_glue markers_world>rules",
 }
 
 

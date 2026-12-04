@@ -59,9 +59,19 @@ pub struct Forge {
     pub staged_nav: fn(&str) -> Option<Arc<bots::cache::MapData>>,
 }
 
+/// What core asks of the rules runtime (`crate::rules`).
+#[cfg(feature = "rules")]
+#[derive(Clone, Copy)]
+pub struct Rules {
+    /// The labelled things of the loaded game with no layout.
+    pub census_things: fn(&dyn GuestMemory) -> Result<Vec<forge_doc::LabelledThing>, String>,
+}
+
 static FIREFIGHT: OnceLock<Firefight> = OnceLock::new();
 static SUPERBOUNCE: OnceLock<Superbounce> = OnceLock::new();
 static FORGE: OnceLock<Forge> = OnceLock::new();
+#[cfg(feature = "rules")]
+static RULES: OnceLock<Rules> = OnceLock::new();
 
 /// Puts in the Firefight runtime's functions.
 pub fn set_firefight(h: Firefight) {
@@ -71,6 +81,12 @@ pub fn set_firefight(h: Firefight) {
 /// Puts in the Superbounce mode's functions.
 pub fn set_superbounce(h: Superbounce) {
     let _ = SUPERBOUNCE.set(h);
+}
+
+/// Puts in the rules runtime's functions.
+#[cfg(feature = "rules")]
+pub fn set_rules(h: Rules) {
+    let _ = RULES.set(h);
 }
 
 /// Puts in the Forge's functions.
@@ -159,5 +175,20 @@ pub fn staged_nav(name: &str) -> Option<Arc<bots::cache::MapData>> {
     match FORGE.get() {
         Some(h) => (h.staged_nav)(name),
         None => logging::gap!(None, "no Forge hooks registered (the Forge install)"),
+    }
+}
+
+/// The labelled things of the loaded game with no layout, by the rules
+/// runtime's census.
+#[cfg(feature = "rules")]
+pub fn census_things(m: &dyn GuestMemory) -> Result<Vec<forge_doc::LabelledThing>, String> {
+    #[cfg(test)]
+    installed();
+    match RULES.get() {
+        Some(h) => (h.census_things)(m),
+        None => logging::gap!(
+            Err("no rules hooks registered".to_string()),
+            "no rules hooks registered (the rules install)"
+        ),
     }
 }

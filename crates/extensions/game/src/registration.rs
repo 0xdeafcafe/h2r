@@ -105,7 +105,14 @@ pub fn register_mode_hooks() {
     // Local Forge (`crate::forge_glue::install`) and Theater's film of its
     // monitors (`crate::theater::forge_film`).
     mh::set_forge(mh::Forge { staged_nav: crate::forge_glue::nav::staged });
+    // The rules runtime's census (`crate::rules::census`).
+    #[cfg(feature = "rules")]
+    mh::set_rules(mh::Rules { census_things: crate::rules::census::things });
     crate::forge_view::set_monitor(crate::forge_controls::monitor);
+    crate::forge_view::set_pieces(crate::forge_view::Pieces {
+        active: crate::forge_glue::pieces_world::active,
+        published: crate::forge_glue::pieces_world::published,
+    });
     #[cfg(feature = "gpu")]
     crate::forge_view::set_render(crate::forge_view::Render {
         hud_biped: crate::forge_controls::hud_biped,

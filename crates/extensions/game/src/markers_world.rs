@@ -506,7 +506,7 @@ pub fn publish_play(entries: Vec<Entry>) {
 }
 
 /// Reads the play forms of the loaded map when a map was activated since
-/// the last read: its census (`rules::census::things`, with the areas
+/// the last read: its census (`mode_hooks::census_things`, with the areas
 /// record the map carries) and its flags' places. A scenario that is not
 /// loaded yet leaves them to the next frame. True when it read them.
 #[cfg(feature = "rules")]
@@ -517,7 +517,7 @@ pub fn refresh_play(m: &dyn guest_layout::GuestMemory) -> bool {
     if m.u32(guest_layout::points::SCENARIO.base).unwrap_or(0) == 0 {
         return false;
     }
-    let Ok(things) = crate::rules::census::things(m) else {
+    let Ok(things) = crate::mode_hooks::census_things(m) else {
         return false;
     };
     let facings = engine::objectives::netgame_flag_facings(m).unwrap_or_default();
@@ -1013,7 +1013,6 @@ mod gpu {
 
     pub fn register(host: &mut crate::Host) {
         host.add_world_line_source(Arc::new(Source));
-        crate::forge_glue::nav_world::register(host);
     }
 
     /// The first world view's eye in the last frame's scene.
@@ -1043,7 +1042,7 @@ mod gpu {
                 || WALLS_ACTIVE.load(Ordering::Acquire)
                 || PLAY_ACTIVE.load(Ordering::Acquire)
                 || PLAY_STALE.load(Ordering::Acquire)
-                || crate::forge_glue::pieces_world::active();
+                || crate::forge_view::pieces_active();
             if !on {
                 // Nothing to draw: the frame graph's batch goes too.
                 native_render::markers::publish(None);
@@ -1063,7 +1062,7 @@ mod gpu {
             report.markers.extend(shown);
             groups.extend(walls);
             // The pending pieces, the ghost and the Block-out overlay.
-            groups.extend(crate::forge_glue::pieces_world::published());
+            groups.extend(crate::forge_view::pieces_published());
             *LAST.lock().unwrap_or_else(|e| e.into_inner()) = report;
             // With the native renderer on, the frame graph draws the faces
             // and the lines (with their X-ray look); the window then draws

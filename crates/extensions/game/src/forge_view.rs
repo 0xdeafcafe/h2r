@@ -57,13 +57,27 @@ pub struct Render {
 #[cfg(feature = "gpu")]
 static RENDER: OnceLock<Render> = OnceLock::new();
 
+/// What the markers' world-line source draws of the Forge's Block-out
+/// pieces (`crate::forge_glue::pieces_world::{active, published}`).
+#[derive(Clone, Copy)]
+pub struct Pieces {
+    pub active: fn() -> bool,
+    pub published: fn() -> Vec<crate::markers_world::Group>,
+}
+
 static MONITOR: OnceLock<fn() -> bool> = OnceLock::new();
+static PIECES: OnceLock<Pieces> = OnceLock::new();
 static FILM: OnceLock<Film> = OnceLock::new();
 
 /// Puts in whether the local player flies their Forge body
 /// (`crate::forge_controls::monitor`).
 pub fn set_monitor(f: fn() -> bool) {
     let _ = MONITOR.set(f);
+}
+
+/// Puts in the Forge's Block-out pieces.
+pub fn set_pieces(p: Pieces) {
+    let _ = PIECES.set(p);
 }
 
 /// Puts in what Theater gives of its film.
@@ -83,6 +97,20 @@ pub fn monitor() -> bool {
     #[cfg(test)]
     installed();
     MONITOR.get().is_some_and(|f| f())
+}
+
+/// Whether any Block-out piece is drawn: false with no Forge.
+pub fn pieces_active() -> bool {
+    #[cfg(test)]
+    installed();
+    PIECES.get().is_some_and(|p| (p.active)())
+}
+
+/// The groups of the Forge's Block-out pieces; none with no Forge.
+pub fn pieces_published() -> Vec<crate::markers_world::Group> {
+    #[cfg(test)]
+    installed();
+    PIECES.get().map_or_else(Vec::new, |p| (p.published)())
 }
 
 /// Whether a film's monitor records give bodies to draw: false with no
