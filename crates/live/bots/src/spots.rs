@@ -110,7 +110,7 @@ pub struct Site {
 pub const MONSTER_SCORE: f32 = 0.85;
 /// A launch over this (world units a second) is a Monster Bounce
 /// (docs/live/superbounce/superbounce.md, "The rule"; the game's
-/// `superbounce_chain::MONSTER_VZ`).
+/// `bounce_model::MONSTER_VZ`).
 pub const MONSTER_VZ: f32 = 16.0;
 
 impl Site {

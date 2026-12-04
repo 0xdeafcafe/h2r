@@ -32,7 +32,7 @@ import os
 import re
 import sys
 
-COORDINATOR_WORKTREES = {"d3d-frame-tail", "coord-integ"}
+COORDINATOR_WORKTREES = {"d3d-frame-tail", "coord-integ", "6e6d380b"}
 
 BUILD = re.compile(
     r"(?:^|[;&|(\n]|\$\()\s*(?:\w+=\S*\s+)*(?:rtk\s+(?:proxy\s+)?)?"

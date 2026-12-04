@@ -14,7 +14,7 @@ appears. Splitscreen reports each active human slot. The method returns
 `UNAVAILABLE` if the game listener state is uninitialized or unreadable.
 
 `h2 agent audio.voices` takes no parameters and is registered with
-DirectSound (`crates/extensions/game/src/dsound_glue.rs`). The result has
+DirectSound (`crates/extensions/game-core/src/dsound_glue.rs`). The result has
 `distance_reverb` (host enhancement enabled), `reverb_active` (audible
 environment configured), `objects` and `voices`. `objects` has one entry
 per spatial-object slot, the mix-in `id` on it or null; it is empty on a
@@ -455,7 +455,7 @@ h2 agent pointer.click '{"button":"primary"}'
 h2 agent pointer.state '{"pos":[0.9,0.9]}'
 ```
 
-Source: [`pointer_agent.rs`](../../../crates/extensions/game/src/pointer_agent.rs).
+Source: [`pointer_agent.rs`](../../../crates/extensions/game-core/src/pointer_agent.rs).
 
 ## `input`: act like a player
 
@@ -606,7 +606,7 @@ controllers the host's input layer has, before the game sees anything.
 Use it when a pad, a button or the touchpad does not do what it should. It
 answers from the last input sync (`syncs` counts them), which runs
 whenever the game reads its pads. Boot adds it wherever the game has XAPI
-input (`crates/extensions/game/src/debug_menu_glue.rs`, `crates/extensions/agent/src/hostpads.rs`).
+input (`crates/extensions/game-core/src/debug_menu_glue.rs`, `crates/extensions/agent/src/hostpads.rs`).
 
 - `devices`: each controller as its own backend reads it, before any
   merging (`input::HostBackend::devices`). From Apple GameController:
@@ -777,7 +777,7 @@ h2 agent vr.cull_snapshot '{"frames":20}'               # after the glitch
 Types `VrCullSnapshotParams`, `VrCullSnapshotReply`, `VrCullFrame` in
 `crates/extensions/agent-proto/src/vr.rs`; the method in
 `crates/extensions/game/src/head_look_glue.rs`, the wire assembly in
-`crates/extensions/game/src/vr_cull_snapshot.rs`.
+`crates/extensions/game-core/src/vr_cull_snapshot.rs`.
 
 #### `vr.scale` and `vr.scale.set`: the VR world scale
 
@@ -909,7 +909,7 @@ for the guest palettes and macOS lightbar backend. The methods live in
 `state.save`, `load`, `list`, `drop` and `fork` (types in
 `crates/extensions/agent-proto/src/state.rs`, the executor's part in
 `crates/extensions/agent/src/exec/snap.rs`, the machine in
-`crates/extensions/game/src/snapshot_glue.rs`). A snapshot is the whole machine at one
+`crates/extensions/game-core/src/snapshot_glue.rs`). A snapshot is the whole machine at one
 tick boundary, named. What is in it, how a load works and where files live:
 [snapshots.md](../../runtime/snapshot/snapshots.md). Snapshots stay in the cache directory, one
 directory per build, and never enter the repository: they contain game

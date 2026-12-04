@@ -1,13 +1,13 @@
 # Screens of ours: the UI kit
 
 Status: Built. The kit and its static checks and offline preview are tested; the in-game checks are listed under "Not verified".
-Code: `crates/extensions/game/src/ui_kit/`, `crates/formats/ui-raster/` (the preview's canvas and dialog blur), `crates/extensions/game/src/list_class.rs`. Tests: `ui_kit::screens::tests`, `ui_kit::page::tests`, `string_ids.rs`.
+Code: `crates/extensions/game-core/src/ui_kit/`, `crates/formats/ui-raster/` (the preview's canvas and dialog blur), `crates/extensions/game-core/src/list_class.rs`. Tests: `ui_kit::screens::tests`, `ui_kit::page::tests`, `string_ids.rs`.
 Switch: none (a kit screen's texts are the feature `ui-kit-texts.<name>`).
 
 Every screen we add to Halo 2's menus is a list screen of our own class
-(`crates/extensions/game/src/list_class.rs`, [ui.md](../../formats/tags/ui.md) "Screen and list
+(`crates/extensions/game-core/src/list_class.rs`, [ui.md](../../formats/tags/ui.md) "Screen and list
 classes"). Each one we built by hand failed in the same few ways first. The
-kit (`crates/extensions/game/src/ui_kit/`) is there so those mistakes can't be made
+kit (`crates/extensions/game-core/src/ui_kit/`) is there so those mistakes can't be made
 again, and so a screen can be seen and checked before anyone runs the game.
 
 | Module | What it gives a screen |
@@ -287,7 +287,7 @@ states:
 | Screen | Cards | Opened by |
 |---|---|---|
 | `kit.cards` | six sample cards on a row | the preview only |
-| `firefight.wavesets` | the lobby map's wave sets (`firefight::options::wave_cards`): name, map picture, `3 rounds, 15 waves, 12 lives`, help | A on the Firefight page's Wave set row (`open: firefight.wavesets` on the value row; left and right still step it) |
+| `firefight.wavesets` | the lobby map's wave sets (`firefight_options::wave_cards`): name, map picture, `3 rounds, 15 waves, 12 lives`, help | A on the Firefight page's Wave set row (`open: firefight.wavesets` on the value row; left and right still step it) |
 | `siege.variants` | the map and its map variants | the preview only |
 
 **In the game** (`card_screen::screen`, `card_screen::class`) a carousel is
@@ -434,7 +434,7 @@ logs"); the sign-in prompt logs `signin prompt: ...` lines ([live.md](../../live
 ## Pointer
 
 A mouse or a VR hand drives the retail menus through the pad. The pointer
-tap (`crates/extensions/game/src/pointer_tap.rs`) sits on controller 0's
+tap (`crates/extensions/game-core/src/pointer_tap.rs`) sits on controller 0's
 `XInputGetState`, hit-tests the guest's widget tree and adds d-pad, A and B
 bits, so each screen's own handlers run unchanged. It reads the pointer
 (`input::pointer`: a frame position, a moved flag, button edges, wheel

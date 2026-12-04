@@ -58,7 +58,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// The game's own calls queue, for the trials' teleports (agent_glue).
+/// The game's own calls queue, for the trials' teleports (agent_methods).
 pub fn set_calls(q: Shared) {
     let _ = CALLS.set(q);
 }
@@ -71,7 +71,7 @@ fn unavailable(msg: impl Into<String>) -> RpcError {
     RpcError::new(code::UNAVAILABLE, msg)
 }
 
-/// The game's calls queue, once agent_glue has set it (`player.goto`'s
+/// The game's calls queue, once agent_methods has set it (`player.goto`'s
 /// turn uses it too).
 pub(crate) fn calls() -> Option<&'static Shared> {
     CALLS.get()
@@ -171,18 +171,8 @@ impl Seat {
     }
 }
 
-/// A world walk (X and Y, length 0..1) as the left stick `[x (right),
-/// y (forward)]` for a body facing `yaw`: the bots' `movement_stick`.
-pub fn stick_for(walk: [f32; 2], yaw: f32) -> [f32; 2] {
-    if !walk.iter().chain(&[yaw]).all(|v| v.is_finite()) {
-        return [0.0; 2];
-    }
-    let (s, c) = yaw.sin_cos();
-    let x = walk[0] * s - walk[1] * c;
-    let y = walk[0] * c + walk[1] * s;
-    let n = x.hypot(y);
-    if n > 1.0 { [x / n, y / n] } else { [x, y] }
-}
+// `stick_for` is the drops' too, so core holds it (`crate::sim_drops`).
+pub use crate::sim_drops::stick_for;
 
 // ---- reading and writing the game ----
 

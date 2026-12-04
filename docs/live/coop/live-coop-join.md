@@ -73,7 +73,7 @@ So the engine runs 16 players already. What holds at two is the data
   "up to N";
 - a guest takes the limit as 16: the host's lobby already held the start.
 
-**Stage 1b** (feature `coop-players`, `crates/extensions/game/src/coop_players.rs`,
+**Stage 1b** (feature `coop-players`, `crates/extensions/game-core/src/coop_players.rs`,
 on the co-op arm, so off outside a co-op session; `H2_FEATURES=-coop-players`).
 It acts only while a player of index 2 or more is in a campaign; with two
 players every hook falls through to retail, but a newcomer's spawn
@@ -507,7 +507,7 @@ to 10000).
 Found while tracing phantom peers (docs/live/bots/bots.md §5.1);
 an earlier note here guessed they stayed zero.
 
-**14.9.4 What is wired** (`crates/extensions/game/src/coop_jip.rs`, feature
+**14.9.4 What is wired** (`crates/extensions/game-core/src/coop_jip.rs`, feature
 `coop-jip`, on the co-op over Live arm):
 
 - **The lift.** On the host of a co-op campaign with
@@ -556,7 +556,7 @@ Then play a minute: a desync shows as the out-of-sync latch (1.3) and
 the existing `coop-live`/`coop-probe` lines. If the retail path stops at
 2 to 4, the fallback is 14.7's protocol.
 
-**14.9.5 The newcomer's spawn** (`crates/extensions/game/src/coop_players.rs`; the grid of 13.2).
+**14.9.5 The newcomer's spawn** (`crates/extensions/game-core/src/coop_players.rs`; the grid of 13.2).
 The player-set change gives the newcomer a first spawn pending, and
 retail's pick (`0x14ef00`) puts it on a free level-start location, far
 from everyone. A first spawn at game tick 150 or later

@@ -185,7 +185,7 @@ pub enum Input {
     /// before and its vertical speed now, `fixed` world units a second.
     Touchdown { player: u8, down: i32, up: i32 },
     /// A landing the host judged a superbounce, when its launch window
-    /// closed: the strip (`superbounce_chain::spot_id`, `None` off every
+    /// closed: the strip (`bounce_model::spot_id`, `None` off every
     /// marked strip) and the launch, a `fixed` raw value in world units a
     /// second, rounded up so a `>` against a constant is the host's own
     /// comparison.

@@ -204,7 +204,7 @@ fn sealed(_: u64, scene: Arc<frame_scene::FrameScene>, particles: Vec<render_bri
     );
     // A whole-frame `render.capture` or an `H2_BOOT_GFX` PNG of this present.
     let present = crate::presents::presents();
-    frame.readback = crate::frame_writer::readback(present);
+    frame.readback = crate::frame_sink::readback(present);
     // `render.frame` and `render.stats`: the render thread's walk of this frame.
     frame.observe = Some(crate::render_probe::frame::observe(present));
     if let Some(frames) = FRAMES.get() {
@@ -404,17 +404,7 @@ pub fn write_png(path: &std::path::Path, px: &[u8], w: u32, h: u32) -> anyhow::R
     encode_png(f, px, w, h)
 }
 
-/// RGBA pixels as a PNG.
-pub(crate) fn encode_png(mut output: impl std::io::Write, px: &[u8], w: u32, h: u32) -> anyhow::Result<()> {
-    let mut enc = png::Encoder::new(&mut output, w, h);
-    enc.set_color(png::ColorType::Rgba);
-    enc.set_depth(png::BitDepth::Eight);
-    let mut writer = enc.write_header()?;
-    writer.write_image_data(px)?;
-    writer.finish()?;
-    output.flush()?;
-    Ok(())
-}
+pub(crate) use crate::png_out::encode_png;
 
 #[cfg(all(test, feature = "gpu"))]
 mod tests {

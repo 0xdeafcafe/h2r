@@ -506,7 +506,7 @@ pub enum Event {
     /// seconds (`firefight::director::Kill::assist`).
     ActorAssist,
     /// A fall out of the map during a bounce: the superbounce medal chain's
-    /// Bounced (`superbounce_chain::Event::Bounced`).
+    /// Bounced (`bounce_model::Event::Bounced`).
     Bounced,
     /// A mover reached the end of its `move_to` (`on arrive(o)`): the VM's
     /// own event, fired on the tick the mover ends.

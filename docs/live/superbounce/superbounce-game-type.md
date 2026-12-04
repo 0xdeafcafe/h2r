@@ -11,7 +11,7 @@ and lines over the map. It is listed under **Party Games**, one of our rows at
 the bottom of the game type list (after Territories), and not under Slayer; underneath
 it is a Slayer variant ([community-gametypes.md](../../formats/variants/community-gametypes.md#tweakers)).
 Its entry is built from its script, one of `rules::builtin::LISTED`
-(`crates/extensions/game/src/community_variants.rs`,
+(`crates/extensions/game-core/src/community_variants.rs`,
 [rules-variants.md](../../formats/variants/rules-variants.md#built-in-list-entries)): the
 script's record names it (mode 2, the script's hash prefix and default
 options), and `community_variants::write_blocks` writes that block into
@@ -27,7 +27,7 @@ its strip and its launch) and each end of a run (`on grounded`). A
 launch while the run is live adds one to the count, any other starts it
 at 1, and a launch over 16 world units a second (`MONSTER_VZ`) is a
 Monster, so the script's counts are the medals' (checked tick for tick
-on every chain scenario, `superbounce_chain_twin.rs`). Every bounce
+on every chain scenario, `bounce_model_twin.rs`). Every bounce
 scores, a bounce off a seam no marked strip accounts for too. A kill
 scores nothing:
 
@@ -66,7 +66,7 @@ running rules script first: `on touchdown(p, down, up)` for a landing,
 grounded(p)` when a run ends ([rules-world-api.md](../../formats/rules/rules-world-api-reference.md#physics)).
 Then each bounce the chain files off a marked strip goes as
 `on bounce(p, spot, chain, monster)`, `spot` the strip's id
-(`superbounce_chain::spot_id`), `chain` its count and `monster` whether
+(`bounce_model::spot_id`), `chain` its count and `monster` whether
 it is a Monster Bounce; each Bounced goes as `on bounced(p)`.
 
 **State.** On or off is decided when a game starts and again every 30
@@ -199,7 +199,7 @@ while falling the [lock-on](superbounce-landings.md#lock-on), the slot's outline
 - The marker does not fade with distance: it shows from across the map,
   under the HUD's navpoint.
 - Lines are in the user's HUD colour and labels in the HUD's font
-  (`crates/extensions/game/src/superbounce_font.rs`, below). The lock is
+  (`crates/extensions/game-core/src/superbounce_font.rs`, below). The lock is
   the one exception: red, as the game's reticle is over an enemy in
   range.
 - The marks are rebuilt each guest tick (30 Hz); what moves between

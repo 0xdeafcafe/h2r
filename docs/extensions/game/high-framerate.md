@@ -1,7 +1,7 @@
 # 60 and 120 fps
 
 Status: Partly built. The native display loop blends cameras, objects, first-person viewmodels and lights between scenes. Particles and effect geometry placed by blended positions, 120 measured in game and variable refresh are design.
-Code: `crates/extensions/lockstep`, `crates/platform/xapi/src/tap.rs`, `crates/apps/app/src/fps.rs`, `crates/rewrites/frame-scene/src/display.rs`, `crates/rewrites/native-render/src/frame_graph/display_rate.rs`, `crates/extensions/game/src/render_glue.rs`, `crates/extensions/game/src/lockstep_glue.rs`. Tests: sections 6, 7 and 9.
+Code: `crates/extensions/lockstep`, `crates/platform/xapi/src/tap.rs`, `crates/apps/app/src/fps.rs`, `crates/rewrites/frame-scene/src/display.rs`, `crates/rewrites/native-render/src/frame_graph/display_rate.rs`, `crates/extensions/game/src/render_glue.rs`, `crates/extensions/game-core/src/lockstep_glue.rs`. Tests: sections 6, 7 and 9.
 Switch: `H2_FPS`, `H2_LOCKSTEP*`, `H2_INPUT_RECORD`, `H2_INPUT_REPLAY`, listed in [switches.md](../../runtime/switches.md).
 
 The rule: **the guest tick stays 30 Hz at every display rate.** Super bounces are a physics and collision quirk of the 30 Hz tick, so the simulation stays bit-identical to 30 Hz play and only what is drawn runs faster. Every community attempt that raised the tick lost super bounces; the ones that kept a 30 Hz tick and interpolated the picture kept them ([notes/high-framerate.md](notes/high-framerate.md) has the record). The native renderer draws at 60 and 120 from sealed scenes. See [FrameScene](../../rewrites/frame-scene/frame-scene.md).
@@ -458,7 +458,7 @@ phase is gated on the per-tick hash test from phase 1.
 
 ## 6. Phase 1: the harness and the setting
 
-Status: Built. Code: `crates/extensions/lockstep`, `crates/platform/xapi/src/tap.rs`, `crates/apps/app/src/fps.rs`, `crates/extensions/game/src/lockstep_glue.rs`.
+Status: Built. Code: `crates/extensions/lockstep`, `crates/platform/xapi/src/tap.rs`, `crates/apps/app/src/fps.rs`, `crates/extensions/game-core/src/lockstep_glue.rs`.
 
 ### The harness
 
@@ -475,7 +475,7 @@ H2_INPUT_REPLAY=$TMPDIR/in.log H2_LOCKSTEP=$TMPDIR/b.trace h2 run <disc> ...
 h2 lockstep $TMPDIR/a.trace $TMPDIR/b.trace   # exit 0 identical, 1 differ
 ```
 
-`H2_LOCKSTEP_TICKS=0` keeps only the present records. Record and replay are exclusive. The wiring is `crates/extensions/game/src/lockstep_glue.rs`; the report prints one `lockstep:` line (records written, reads replayed, reads past the end, handle mismatches). `h2 play` takes the same variables.
+`H2_LOCKSTEP_TICKS=0` keeps only the present records. Record and replay are exclusive. The wiring is `crates/extensions/game-core/src/lockstep_glue.rs`; the report prints one `lockstep:` line (records written, reads replayed, reads past the end, handle mismatches). `h2 play` takes the same variables.
 
 ### The setting
 

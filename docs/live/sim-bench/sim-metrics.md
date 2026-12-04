@@ -107,7 +107,7 @@ the same block:
 | `phantom_pages_written_per_seat` | pages a seat wrote, a mean over the seats that were reverted (a tick's last seat is not); absent when none were |
 | `phantom_minor_faults_per_tick` | minor page faults inside `Builder::sample`, the process's `getrusage` `ru_minflt` delta, so faults on other threads in that window count too |
 
-The `guest_census` block (`crates/extensions/game/src/sim_census.rs`)
+The `guest_census` block (`crates/extensions/game-core/src/sim_census.rs`)
 counts the presentation-side state a headless match still holds. The
 tick observer reads it once a tick, from the tick the match begins:
 
@@ -163,7 +163,7 @@ target at fire is close (under 3 world units), mid (3 to under 12), long
 (12 and above) or unknown. A delayed projectile keeps its firing range.
 Pellets and splash from one registered shot can earn one hit.
 
-`crates/extensions/game/src/bot_accuracy.rs` observes `WEAPON_STAT_BUCKET`.
+`crates/extensions/game-core/src/bot_accuracy.rs` observes `WEAPON_STAT_BUCKET`.
 The shot registration at `0x15cca0` stores a 16-bit shot ID, reporting code
 and tick in one of eight entries per shooter. It looks up the weapon bucket
 at `0x15cd65` before incrementing weapon statistic 4. The hit path at

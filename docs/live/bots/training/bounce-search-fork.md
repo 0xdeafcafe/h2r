@@ -1,7 +1,7 @@
 # The forked bounce search
 
 Status: Partly built. The search, the fork and the command run on a real machine: a smoke run forked and restored with every RAM check equal. Costs and trial outcomes are not yet measured ([Not verified](#not-verified)).
-Code: `crates/live/sim-bench/src/bounces.rs` (`Job`), `crates/extensions/game/src/sim_bounces.rs` (`tick`, `between_slices`), `crates/apps/cli/src/sim_cmd.rs` (`bounces`). Tests: `crates/live/sim-bench/src/bounces/tests.rs`.
+Code: `crates/live/sim-bench/src/bounces.rs` (`Job`), `crates/extensions/game-core/src/sim_bounces.rs` (`tick`, `between_slices`), `crates/apps/cli/src/sim_cmd.rs` (`bounces`). Tests: `crates/live/sim-bench/src/bounces/tests.rs`.
 Switch: none.
 
 `h2 sim bounces <file>` runs superbounce trials on a map's candidate seams
@@ -86,14 +86,14 @@ the tolerance.
 
 A fork saves the whole machine in memory and puts it back. Guest RAM goes
 through the search's page pool over the write watch
-(`crates/extensions/game/src/sim_bounces/ring.rs`, `Ring::capture` and
+(`crates/extensions/game-core/src/sim_bounces/ring.rs`, `Ring::capture` and
 `Ring::restore_ram`): a capture copies the pages written since the last
 one, a restore copies back only the pages that differ. Every other part
 (the kernel and its threads, the CPU contexts, the devices, audio, the
 features) is saved and loaded by its snapshot section
 (`BootMachine::save_ring_sections`,
 `BootMachine::load_ring_sections` in
-`crates/extensions/game/src/snapshot_glue.rs`). A ring entry is one Havok
+`crates/extensions/game-core/src/snapshot_glue.rs`). A ring entry is one Havok
 variant's base state; its key is the variant's index.
 
 The fork runs between two slices, at the point `state.save` uses
@@ -392,7 +392,7 @@ wrote and loads every section; its time is the open number.
 - [sim.md](../../sim-bench/sim.md): sim mode, and [Seam drops](../../sim-bench/sim.md#seam-drops), whose
   drop, targets and verdict the search uses.
 - [snapshots.md](../../../runtime/snapshot/snapshots.md): the sections and the quiescence rule.
-- `crates/extensions/game/src/sim_bounces/ring.rs`: the page pool the
+- `crates/extensions/game-core/src/sim_bounces/ring.rs`: the page pool the
   fork's RAM goes through.
 - [superbounce.md](../../superbounce/superbounce.md): the pair word, the touchdown
   tick and the verified file.

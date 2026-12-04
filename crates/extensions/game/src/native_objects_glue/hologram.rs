@@ -147,7 +147,7 @@ fn transform(place: Place) -> NodeMatrix {
 }
 
 fn biped(mem: &dyn GuestMemory, player: u8) -> Option<(u32, u32)> {
-    let handle = crate::forge_controls::parked().or_else(|| {
+    let handle = crate::forge_view::parked().or_else(|| {
         crate::skulls_custom::local_units(mem)
             .ok()?
             .into_iter()
@@ -317,8 +317,8 @@ pub(super) fn prepare(
         return None;
     }
     let key = view.key;
-    let spawns = crate::forge_glue::markers_world::spawn_holograms(view.camera.position);
-    let ghost = crate::forge_glue::placement_ghost();
+    let spawns = crate::markers_world::spawn_holograms(view.camera.position);
+    let ghost = crate::forge_view::placement_ghost();
     if spawns.is_empty() && ghost.is_none() {
         return None;
     }

@@ -195,7 +195,7 @@ pub fn medal(s: &State) -> Option<(Medal, u32)> {
         .iter()
         .rev()
         .filter(|a| a.user.is_some())
-        .find_map(|a| Some((crate::superbounce_chain::highest(&a.medals)?, a.tick)))
+        .find_map(|a| Some((crate::bounce_model::highest(&a.medals)?, a.tick)))
 }
 
 /// The HUD's name for a loss's reason.
@@ -219,7 +219,7 @@ pub struct Sent {
     seen: bool,
     primed: bool,
     lost: Option<u32>,
-    /// The last medal award sent (`superbounce_chain::Award::seq`).
+    /// The last medal award sent (`bounce_model::Award::seq`).
     medal: u64,
 }
 
@@ -260,7 +260,7 @@ impl Sent {
                 .filter(|a| medals && a.seq > self.medal)
             {
                 if let (Some(user), Some(m)) =
-                    (a.user, crate::superbounce_chain::highest(&a.medals))
+                    (a.user, crate::bounce_model::highest(&a.medals))
                 {
                     out.push((u32::from(user), m.line()));
                 }

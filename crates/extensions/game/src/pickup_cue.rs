@@ -80,7 +80,7 @@ pub fn candidate(mem: &dyn GuestMemory, user: u32) -> Result<Option<Candidate>, 
     if object_kind != objects::WEAPON {
         return Ok(None);
     }
-    let Some(world) = crate::h1_hud_text::weapon::origin::position(mem, body)? else {
+    let Some(world) = crate::weapon_origin::position(mem, body)? else {
         return Ok(None);
     };
     Ok(Some(Candidate {
@@ -226,7 +226,7 @@ fn loaded_strings(mem: &dyn GuestMemory) -> Option<std::sync::Arc<Vec<Option<Str
 #[cfg(feature = "gpu")]
 pub fn weapon_name(mem: &dyn GuestMemory, object: DatumHandle) -> Option<String> {
     let (_, body) = objects::get(mem, object).ok().flatten()?;
-    let def = crate::h1_hud_text::weapon::origin::tag(mem, body.addr, *b"weap").ok().flatten()?;
+    let def = crate::weapon_origin::tag(mem, body.addr, *b"weap").ok().flatten()?;
     let id = mem.u32(def + WEAPON_NAME).ok()?;
     let strings = loaded_strings(mem)?;
     string_text(&strings, id).map(display_name)
@@ -237,10 +237,10 @@ pub fn weapon_name(mem: &dyn GuestMemory, object: DatumHandle) -> Option<String>
 #[cfg(feature = "gpu")]
 pub fn grip_world(mem: &dyn GuestMemory, object: DatumHandle) -> Option<[f32; 3]> {
     let (_, body) = objects::get(mem, object).ok().flatten()?;
-    let def = crate::h1_hud_text::weapon::origin::tag(mem, body.addr, *b"weap").ok().flatten()?;
+    let def = crate::weapon_origin::tag(mem, body.addr, *b"weap").ok().flatten()?;
     let strings = loaded_strings(mem)?;
     let name = string_id_of(&strings, GRIP_MARKER)?;
-    crate::h1_hud_text::weapon::origin::named_marker(mem, body, def, name).ok().flatten()
+    crate::weapon_origin::named_marker(mem, body, def, name).ok().flatten()
 }
 
 /// The bracket's own focus (the hand's is in `hand_interact::State`; both

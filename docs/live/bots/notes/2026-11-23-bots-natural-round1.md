@@ -11,7 +11,7 @@ seed 11, 9000 ticks), before branch `worktree-agent-abc8be8054d2ed029`
 (its base is `75b0c2b4d`). Midship, eight phantoms on Legendary, all arm
 `base`. Each run's `report.json` holds `players[].doing` (ticks per
 activity), `weapon_accuracy` (shots and hits by range: close under 3
-units, mid 3 to 12, long beyond, `crates/extensions/game/src/bot_accuracy.rs`),
+units, mid 3 to 12, long beyond, `crates/extensions/game-core/src/bot_accuracy.rs`),
 `combat`, `stuck_ticks` and `repaths`.
 
 To reproduce: a `match.toml` with `map = "midship"`, `game_type` slayer or

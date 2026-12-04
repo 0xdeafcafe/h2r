@@ -7,7 +7,7 @@
 //! - **the bots' practice** (`bots::mind::PracticeEvent`, drained by the
 //!   sim's `Metered` brain wrapper): a route to a site started, its word
 //!   reached -3, the try ended (bounced as the route saw it, or why not);
-//! - **the game's medal chain** (`superbounce_chain::Award`, the same
+//! - **the game's medal chain** (`bounce_model::Award`, the same
 //!   awards the HUD and Live get): a bounce, with its count in the chain,
 //!   and a Bounced death;
 //!

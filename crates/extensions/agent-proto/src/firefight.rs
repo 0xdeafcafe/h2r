@@ -1,7 +1,7 @@
 //! `firefight.*`: the Firefight runtime of the loaded map
 //! (docs/extensions/agent/agent-api.md, "firefight"; docs/formats/firefight/firefight.md,
 //! "Interfaces"). Wire types only. Game methods: `session.methods` lists
-//! them where the game registered them (`game::agent_glue`).
+//! them where the game registered them (`game::agent_methods`).
 //!
 //! [`Command`] has the shape of the director's own command
 //! (`firefight::Command`, externally tagged, snake_case), so a call names a

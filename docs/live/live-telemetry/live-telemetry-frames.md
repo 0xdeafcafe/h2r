@@ -136,7 +136,7 @@ machines"):
 
 For a retail-based mod, the game start reports the retail base in
 `map` and the installed package in `map_id`. Both come from the VFS
-entry named by the active cache slot (`crates/extensions/game/src/map_slots.rs`).
+entry named by the active cache slot (`crates/extensions/game-core/src/map_slots.rs`).
 A DVD override reports its own content ID even when an installed package
 shares its name.
 

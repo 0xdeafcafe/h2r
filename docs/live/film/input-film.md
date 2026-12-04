@@ -60,7 +60,7 @@ it in a film:
 |---|---|---|
 | Controller reads, ports, keyboard | `XInputGetState` and the input pump | not recorded. The update's actions are what the pads became; playback gives the guest neutral pads on the options' ports |
 | Remote players | packets through the socket and session code | not recorded. A remote seat's action is in the update when it is applied (`capture` in `actions.rs`) |
-| Phantom seats | each phantom's action builder (`crates/extensions/game/src/bot_glue/retail_input.rs`) | not recorded. The built action is in the update |
+| Phantom seats | each phantom's action builder (`crates/extensions/game-core/src/bot_glue/retail_input.rs`) | not recorded. The built action is in the update |
 | Players joining and leaving, property changes | the session's player array | the update's tail: the player-set change and the player entries |
 | Queued simulation events, checkpoint saves | the engine's own queues | the update's tail: the event list and the save flag |
 | The start state | menus, the lobby, the profile, saved games | the game options block; a start point for a resumed mission |

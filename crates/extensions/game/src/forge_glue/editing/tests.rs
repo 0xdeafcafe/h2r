@@ -1142,7 +1142,7 @@ mod ground {
         let entries = e.marker_entries();
         let problems = entries
             .iter()
-            .filter(|m| m.tone == crate::forge_glue::markers_world::Tone::Problem)
+            .filter(|m| m.tone == crate::markers_world::Tone::Problem)
             .count();
         assert_eq!(problems, 1);
         // An edit the build covers makes them stale: no sectors.
@@ -1282,7 +1282,7 @@ mod ground {
 
     #[test]
     fn the_markers_are_the_ground_labels_and_the_problems_the_last_build_made() {
-        use crate::forge_glue::markers_world::Tone;
+        use crate::markers_world::Tone;
         let _one_at_a_time = TEST_GUARD.lock().unwrap_or_else(|e| e.into_inner());
         installed::install(Box::new(Kit { refuse: false }));
         let mut e = ground_editor();

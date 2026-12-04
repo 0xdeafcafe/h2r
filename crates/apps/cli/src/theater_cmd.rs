@@ -374,9 +374,9 @@ fn child_with_start(
             let life = window.lifecycle();
             run(
                 boot::Host {
-                    film_view: Some(film_view),
-                    film_media: Some(film_media),
-                    theater_playback: Some(theater),
+                    film_view: Some(boot::theater_api::Handle::new(film_view)),
+                    film_media: Some(boot::theater_api::Handle::new(film_media)),
+                    theater_playback: Some(boot::theater_api::Handle::new(theater)),
                     between_slices: Some(Box::new(move |_| !window.should_stop())),
                     host_light: true,
                     host_bots,

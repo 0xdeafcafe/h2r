@@ -433,9 +433,9 @@ FA1). FA7 follows FA5, FA8 follows FA4.
 - **Test** Map Waves: its listed record, its resolution from the running
   pick, its refusals and the session's set
   (`crates/extensions/game/src/firefight/runtime/tests.rs`,
-  `crates/extensions/game/src/community_variants/tests.rs`,
-  `crates/extensions/game/src/map_variant/tests.rs`,
-  `crates/extensions/game/src/lobby_mode/tests.rs`,
+  `crates/extensions/game-core/src/community_variants/tests.rs`,
+  `crates/extensions/game-core/src/map_variant/tests.rs`,
+  `crates/extensions/game-core/src/lobby_mode/tests.rs`,
   `crates/live/live-server/src/admin.rs`).
 - **Test** The Waves screens: each page's presses, each value one
   `set_waves`, the validator's refusal, the pickers' values, Start from's

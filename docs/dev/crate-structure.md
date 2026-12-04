@@ -52,6 +52,56 @@ The check reads manifests through `scripts/cratemeta.py`. It reports an
 unclaimed package, a package in the wrong directory, a refused
 dependency or an unused exception.
 
+### The `game` split
+
+```sh
+python3 scripts/crate-graph.py game-split
+python3 scripts/crate-graph.py game-split --check
+```
+
+`game-split` reads the top-level modules of every
+`crates/extensions/game*/src` and the `crate::` and `super::` references
+between them. A table keyed by module name assigns each module to its
+target crate (core, render, vr, h1, rules, superbounce, forge, theater or
+top), so it gives the same answer before and after a module moves into a
+new crate. Core uses no leaf, a leaf uses core and, among leaves, only
+`h1`→`render`, `forge`→`rules`, `theater`→`rules` and `theater`→`forge`;
+the top crate uses anything.
+
+Each refused reference belongs to one open break (B1 to B18 in
+`SPLIT_BREAKS` in the script), and the report counts the module edges per
+break. `--check` exits 1 on a refused reference that no break explains, and
+on an allowlisted edge that is gone: a landed break loses its entry.
+
+Core reaches the modes through two tables their installs fill, both put in
+by `registration::register_mode_hooks`: `crates/extensions/game-core/src/mode_hooks.rs`
+holds what core calls on Firefight, the Superbounce mode and its verifier,
+the Forge's staged nav and the rules runtime (its census, install state,
+local script blobs, the bounce feed, map tags and scores; the compiled-in
+scripts and the start gate's layouts are core's, `rules_builtins.rs` and
+`rules_gate.rs`) and the Films opener the Theater rows hold (a hook not put in is a `logging::gap!` and the
+call does nothing); `forge_view.rs` holds whether the local player flies
+the Forge monitor, the monitor's HUD user, the bodies a film's monitor
+records give, the Block-out pieces the markers' source draws and, under `gpu`, what the native HUD and object stages read of
+the Forge (the HUD biped, the parked biped, the profile page's monitor
+picture, a block-out's dev twin and the placement ghost); none put in means
+no Forge or no film.
+
+`world_read.rs` holds the world reads the models and Theater's host view
+share with the render glue (`Raw`, `ReadMemory`, `decode_image`,
+`active_bsp_index`) and `preview_targets.rs` the frame stage push the model
+previews use (`push`, `encoded`); `native_world_glue` and
+`native_targets_glue` re-export them.
+
+`feature_ids.rs` holds the ids of the features others order their hooks
+around (`h1-hud-text`, `forge`, `pogo`); the owners' `FEATURE` consts are
+defined from them. `png_out.rs` holds `encode_png` (`render_glue` re-exports
+it) and `weapon_origin.rs` the weapon and eye origins (`h1_hud_text::weapon`
+re-exports it as `origin`). `frame_sink.rs` is where the render glue reads a
+frame's readback and the presents begin a capture check: the frame writer
+puts itself in at `registration::register_frame_sink`, and with none in there
+is no consumer.
+
 ### W3. The Halo 1 merge
 
 `crates/tools/h1map` reads Halo 1 maps. `crates/tools/h1-assets`,

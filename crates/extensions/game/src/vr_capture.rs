@@ -118,7 +118,7 @@ impl Ask {
             let ((w, h), pixels) = crop(self.view, *size, rgba)
                 .ok_or_else(|| format!("the frame ({}x{}) is not two eyes side by side", size.0, size.1))?;
             let mut png = Vec::new();
-            crate::render_glue::encode_png(&mut png, &pixels, w, h).map_err(|e| format!("encoding the PNG: {e}"))?;
+            crate::png_out::encode_png(&mut png, &pixels, w, h).map_err(|e| format!("encoding the PNG: {e}"))?;
             if let Some(dir) = self.path.parent() {
                 std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
             }

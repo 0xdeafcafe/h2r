@@ -259,16 +259,16 @@ fn a_suicide_costs_a_point_with_the_option_on() {
 
 /// One tick's medal award for player `slot`: a bounce off `spot` at
 /// chain count `chain`, or a Bounced with none.
-fn award(slot: u8, spot: Option<u32>, chain: u32) -> crate::superbounce_chain::Award {
+fn award(slot: u8, spot: Option<u32>, chain: u32) -> crate::bounce_model::Award {
     use hud_kit_core::views::superbounce::Medal;
-    crate::superbounce_chain::Award {
+    crate::bounce_model::Award {
         seq: 1,
         slot,
         user: None,
         tick: TICK,
         chain,
         medals: match spot {
-            Some(_) => crate::superbounce_chain::bounce_medals(chain).to_vec(),
+            Some(_) => crate::bounce_model::bounce_medals(chain).to_vec(),
             None => vec![Medal::Bounced],
         },
         spot,
@@ -278,8 +278,8 @@ fn award(slot: u8, spot: Option<u32>, chain: u32) -> crate::superbounce_chain::A
 
 /// A landing the chain judged a bounce, for player `slot`, off `spot`,
 /// launching at `speed` units/s.
-fn launch(slot: u8, spot: Option<u32>, speed: f32) -> (u8, crate::superbounce_chain::Physics) {
-    (slot, crate::superbounce_chain::Physics::Launch { spot, speed })
+fn launch(slot: u8, spot: Option<u32>, speed: f32) -> (u8, crate::bounce_model::Physics) {
+    (slot, crate::bounce_model::Physics::Launch { spot, speed })
 }
 
 #[test]
@@ -311,7 +311,7 @@ fn a_launch_reaches_on_launch_and_scores_at_the_next_tick_boundary() {
     s.lock().physics(
         &m,
         &[
-            (0, crate::superbounce_chain::Physics::Touchdown { down: 6.0, up: 0.0 }),
+            (0, crate::bounce_model::Physics::Touchdown { down: 6.0, up: 0.0 }),
             launch(1, Some(77), 12.0),
         ],
     );
@@ -353,7 +353,7 @@ fn a_launch_reaches_on_launch_and_scores_at_the_next_tick_boundary() {
 /// handler of this script.
 #[test]
 fn the_script_chains_the_hosts_launches_and_a_bounced_reaches_on_bounced() {
-    use crate::superbounce_chain::Physics::Grounded;
+    use crate::bounce_model::Physics::Grounded;
     let ir = ::rules::compile(::rules::builtin::SUPERBOUNCE).unwrap();
     let id = ir.id();
     let store = Local::default();
@@ -640,7 +640,7 @@ fn the_game_reads_the_roster_the_statborg_and_the_record() {
 
 #[test]
 fn the_game_answers_airborne_and_primed_from_the_chains_bodies() {
-    use crate::superbounce_chain::Body;
+    use crate::bounce_model::Body;
     let (m, _) = guest([0; LEN], SLAYER);
     let mut calls = Vec::new();
     let bodies = [

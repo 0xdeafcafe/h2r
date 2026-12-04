@@ -2,7 +2,7 @@
 //! "superbounce"; docs/live/superbounce/superbounce.md, "The superbounce game type"
 //! and "Spots in the geometry").
 //! Wire types only. A game method: `session.methods` lists it where the game
-//! registered it (`game::agent_glue`).
+//! registered it (`game::agent_methods`).
 
 use std::collections::BTreeMap;
 

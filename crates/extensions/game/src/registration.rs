@@ -29,11 +29,118 @@ use runtime::Runtime;
 use crate::run_plan::{compiled_render_hooks, register_telemetry};
 
 use crate::{
-    agent_glue, aim_assist, bot_glue, campaign_menu, cheats, clankers, coop_probe, custom_games,
+    agent_glue, agent_methods, aim_assist, bot_glue, campaign_menu, cheats, clankers, coop_probe, custom_games,
     game_setup_help, h1_options, h1_options_row, head_look_glue, health, hud, hud_swap, layout_glue, level_boot, lockstep_glue,
     map_copy, map_select, map_slots, precision, signin_screen, skulls, skulls_custom, skulls_menu,
     skulls_mp, snapshot_probe, telemetry, touch_glue, ui, ui_back, ui_watch, variant_ext, variant_page, variant_weapons, xapi_glue,
 };
+
+/// Registers the leaf features' screens with the kit's registry
+/// (`crate::ui_kit::screens::register`), so the kit names none of them.
+/// [`register_core_film`] calls it before any screen is looked up.
+pub fn register_screens() {
+    crate::theater_ui::register_screens();
+    crate::forge_screens::register_screens();
+}
+
+/// The future of Firefight's game end, as core asks for it
+/// (`crate::mode_hooks::Firefight::end_game`).
+fn firefight_end_game(cx: &guest_layout::entry::Cx) -> crate::mode_hooks::EndGame<'_> {
+    Box::pin(crate::firefight::guest::end_game(cx))
+}
+
+/// Puts the frame writer where the render glue and the presents ask for it
+/// (`crate::frame_sink`). [`register_core_film`] calls it before the first
+/// present.
+#[cfg(feature = "gpu")]
+pub fn register_frame_sink() {
+    struct Writer;
+    impl crate::frame_sink::FrameSink for Writer {
+        fn readback(&self, n: u64) -> Option<native_render::Readback> {
+            crate::frame_writer::readback(n)
+        }
+        fn present(&self, n: u64) {
+            crate::frame_writer::present(n);
+        }
+    }
+    crate::frame_sink::set_sink(&Writer);
+}
+
+/// Puts each mode's functions where core asks for them, so core names no
+/// mode (`crate::mode_hooks`, `crate::forge_view`). Each block is beside
+/// where the mode installs: Firefight at `install_with`, the Superbounce
+/// mode at its `install`, the Forge at `forge_glue::install` (the plan's)
+/// and Theater's film with Local Forge. [`register_core_film`] calls it
+/// before any feature runs.
+pub fn register_mode_hooks() {
+    use crate::mode_hooks as mh;
+    // Firefight (`crate::firefight::feature::install_with`).
+    mh::set_firefight(mh::Firefight {
+        set_options: |source| match crate::firefight::feature::AgentSource::installed().0 {
+            Some(shared) => {
+                shared.lock().set_options(source);
+                true
+            }
+            None => false,
+        },
+        players: |m| {
+            crate::firefight::runtime::read_players(m)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|(p, _)| (p.slot, p.team))
+                .collect()
+        },
+        end_game: firefight_end_game,
+    });
+    // The Superbounce mode and its verifier (`crate::superbounce_mode::install`).
+    mh::set_superbounce(mh::Superbounce {
+        collect_awards: crate::superbounce_mode::collect_awards,
+        take_awards: crate::superbounce_mode::take_awards,
+        keep_waypoint_inset: |mem| {
+            let on = crate::superbounce_mode::hud_state().is_some();
+            crate::superbounce_readout::keep_waypoint_inset(mem, on);
+        },
+        verify_calls: || crate::superbounce_verify::calls().cloned(),
+    });
+    // Local Forge (`crate::forge_glue::install`) and Theater's film of its
+    // monitors (`crate::theater::forge_film`).
+    mh::set_forge(mh::Forge { staged_nav: crate::forge_glue::nav::staged });
+    // The rules runtime's census (`crate::rules::census`).
+    #[cfg(feature = "rules")]
+    mh::set_rules(mh::Rules {
+        census_things: crate::rules::census::things,
+        installed: crate::rules::feature::installed,
+        blocked: crate::rules::feature::blocked,
+        local_blob: crate::rules::feature::local_blob,
+        enabled: crate::rules::feature::enabled,
+        bounces: crate::rules::feature::bounces,
+        map_tags: crate::rules::world::map_tags::activate,
+        player_score: |m, slot| crate::rules::guest::player_score(m, slot).ok(),
+        team_score: |m, team| crate::rules::guest::team_score(m, team).ok(),
+    });
+    crate::forge_view::set_monitor(crate::forge_controls::monitor);
+    crate::forge_view::set_pieces(crate::forge_view::Pieces {
+        active: crate::forge_glue::pieces_world::active,
+        published: crate::forge_glue::pieces_world::published,
+    });
+    #[cfg(feature = "gpu")]
+    crate::forge_view::set_render(crate::forge_view::Render {
+        hud_biped: crate::forge_controls::hud_biped,
+        parked: crate::forge_controls::parked,
+        appearance_view: crate::monitor_model::gpu::appearance_view,
+        dev_model_path: crate::forge_glue::dev_view::dev_model_path,
+        placement_ghost: crate::forge_glue::placement_ghost,
+    });
+    crate::forge_view::set_film(crate::forge_view::Film {
+        active: crate::theater::forge_film::active,
+        draws: |bodies, rgb| crate::theater::forge_film::draws(bodies, rgb),
+    });
+}
+
+/// What the rows that open Theater's Films page call: core names no Theater.
+fn films_opener(theater: Option<&crate::theater_ui::Theater>) -> Option<crate::mode_hooks::OpenFilms> {
+    theater.cloned().map(|t| -> crate::mode_hooks::OpenFilms { Arc::new(move |controller, player| t.open(controller, player)) })
+}
 
 /// The light host's switch defaults.
 pub fn profile_switches(mut switches: hooks::Switches, light: bool) -> hooks::Switches {
@@ -198,6 +305,10 @@ pub fn register_core_film(
     let sources = editor.zip(i.vfs.as_ref()).map(|(handle, vfs)| {
         Arc::new(crate::loaded_map::EditorSources::new(vfs, handle))
     });
+    register_screens();
+    register_mode_hooks();
+    #[cfg(feature = "gpu")]
+    register_frame_sink();
     let rt: &Runtime = i.rt;
     // These runtime overrides are installed outside the hook plan, but
     // their guest callees must be visible to the image lift.
@@ -237,7 +348,8 @@ pub fn register_core_film(
         eprintln!("live telemetry transport disabled: {error}");
         telemetry::TelemetryConfig::default()
     });
-    let telemetry = register_telemetry(features, &config, film.as_ref())?;
+    let film_session = film.clone().map(|f| f as Arc<dyn crate::theater_api::FilmSession>);
+    let telemetry = register_telemetry(features, &config, film_session.as_ref())?;
     let link = Arc::new(crate::actor_net_link::HostLink::default());
     let reset = Arc::clone(&link);
     let live = i.live.clone();
@@ -308,7 +420,7 @@ pub fn register_core_film(
     features
         .add(&crate::h1_recordings::Playback)
         .map_err(|e| anyhow::anyhow!("recorded animation playback: {e}"))?;
-    layout_glue::install(rt, features, i.model, i.theater.clone()).context("installing the button layouts")?;
+    layout_glue::install(rt, features, i.model, films_opener(i.theater.as_ref())).context("installing the button layouts")?;
     campaign_menu::install(rt, features, i.campaigns).context("installing the campaigns")?;
     let ui_navigation = Arc::new(ui_back::Navigation::default());
     features
@@ -504,12 +616,14 @@ pub fn register_core_film(
     // entries; a default recording and its replay run the director.
     // Its Game Setup row and options page come with it, where there is a
     // settings store to keep the choices.
-    let firefight_options = i.settings.as_ref().map(crate::firefight::options::source);
+    let firefight_options = i.settings.as_ref().map(crate::firefight_options::source);
     // The host's scores and result go to Live and the film through
     // telemetry, and the result to a sim run's report (`sim_glue`).
     let firefight_telemetry = telemetry.clone();
     let firefight_reports = Some(Box::new(move |report: crate::firefight::runtime::Report| {
-        crate::sim_glue::note_firefight(&report);
+        if let crate::firefight::runtime::Report::Ended(ended) = &report {
+            crate::sim_glue::note_firefight_ended(ended);
+        }
         let Some(t) = &firefight_telemetry else {
             return;
         };
@@ -540,7 +654,7 @@ pub fn register_core_film(
     )
         .context("installing Firefight")?;
     if firefight_on && let Some(store) = i.settings.as_ref() {
-        crate::firefight::options::install(features, store)
+        crate::firefight_options::install(features, store)
             .context("installing the Firefight options page")?;
     }
     // The party lobby: its GAME MODE picker and Multiplayer, Forge and
@@ -563,7 +677,7 @@ pub fn register_core_film(
         crate::lobby_mode::install(
             features,
             crate::lobby_mode::LobbyMode {
-                theater: i.theater,
+                theater: films_opener(i.theater.as_ref()),
                 offer,
                 store: Some(Arc::clone(store)),
                 data: i.data_root.to_path_buf(),
@@ -722,7 +836,9 @@ pub fn register_core_film(
     if i.bots {
         crate::clanker_card::install(features, i.live.clone())
             .context("installing Clanker player options")?;
-        let recorded = film.filter(|f| f.has_engine_track());
+        let recorded = film
+            .filter(|f| f.has_engine_track())
+            .map(|f| f as Arc<dyn crate::theater_api::FilmSession>);
         bots_on = bot_glue::install_for_maps(features, i.data_root, recorded, sources.as_deref())
             .context("installing the bots")?;
         // The Clankers page and its Game Setup row (stage 7).
@@ -861,12 +977,12 @@ pub fn register_late_for_profile(
     #[cfg(not(feature = "gpu"))]
     let pointer_output = None;
     crate::pointer_tap::install_tap(xa, Box::new(crate::pointer_tap::InputPointer::new(pointer_output)));
-    // H2_AGENT=<socket>: the agent API (agent_glue.rs, docs/extensions/agent/agent-api.md).
+    // H2_AGENT=<socket>: the agent API (agent_methods.rs, docs/extensions/agent/agent-api.md).
     let agent = match i.agent {
         // Over TCP (the Xbox app) a refused port must not stop the game:
         // it runs on, undriven, and says why.
         AgentSource::Socket(path) if matches!(agent_proto::Endpoint::from(path.clone()), agent_proto::Endpoint::Tcp(_)) => {
-            match agent_glue::AgentGlue::install(features, path, xa, input_replay, i.allow_bot_add, i.data_root) {
+            match agent_methods::install(features, path, xa, input_replay, i.allow_bot_add, i.data_root) {
                 Ok(a) => Some(a),
                 Err(e) => {
                     eprintln!("agent: not listening: {e:#}");
@@ -874,16 +990,16 @@ pub fn register_late_for_profile(
                 }
             }
         }
-        AgentSource::Socket(path) => Some(agent_glue::AgentGlue::install(
+        AgentSource::Socket(path) => Some(agent_methods::install(
             features, path, xa, input_replay, i.allow_bot_add, i.data_root,
         )?),
         // A recording's observers, or a host that relays its own
         // connections: the full agent, nothing listening.
-        AgentSource::Recording | AgentSource::Relayed => Some(agent_glue::AgentGlue::with_endpoint(
+        AgentSource::Recording | AgentSource::Relayed => Some(agent_methods::with_endpoint(
             features, None, xa, input_replay, i.allow_bot_add, i.data_root,
         )?),
         // The debug menu talks to an agent: a local one, with no socket.
-        AgentSource::Local => Some(agent_glue::AgentGlue::local()),
+        AgentSource::Local => Some(agent_methods::local()),
         AgentSource::None => None,
     };
     if i.plan_agent_routes
@@ -891,12 +1007,12 @@ pub fn register_late_for_profile(
         && features.switches().feature("agent", true)
         && let Some(a) = &agent
     {
-        a.install_routes_for_plan(features, i.data_root)?;
+        agent_methods::install_routes_for_plan(a, features, i.data_root)?;
     }
     // Our cheats (cheats.rs): refused in co-op and lockstep runs, and on
     // Live but for the allowed gamertags.
     if let Some(a) = &agent {
-        a.install_matchmaking_trace(features)?;
+        agent_methods::install_matchmaking_trace(a, features)?;
         cheats::install(features, &a.agent, i.rt, lockstep_on, i.live.clone())?;
     }
     // The VR head-look offset's render side (head_look_glue.rs,
@@ -1232,3 +1348,6 @@ pub fn register_late_for_profile(
     let snapshot_probe = snapshot_probe::Probe::from_env(features)?;
     Ok(Late { harness, agent, snapshot_probe })
 }
+
+#[cfg(test)]
+mod tests;

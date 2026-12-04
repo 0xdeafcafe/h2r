@@ -825,7 +825,7 @@ for tuning these rules against a real map.
 
 at 1, and a launch over 16 world units a second (`MONSTER_VZ`) is a
 Monster, so the script's counts are the medals' (checked tick for tick
-on every chain scenario, `superbounce_chain_twin.rs`). Every bounce
+on every chain scenario, `bounce_model_twin.rs`). Every bounce
 scores, a bounce off a seam no marked strip accounts for too. A kill
 scores nothing:
 
@@ -957,7 +957,7 @@ game's own takes the box while it shows. Closing the last step sets the
 - The marker does not fade with distance: it shows from across the map,
   under the HUD's navpoint.
 - Lines are in the user's HUD colour and labels in the HUD's font
-  (`crates/extensions/game/src/superbounce_font.rs`, below). The lock is
+  (`crates/extensions/game-core/src/superbounce_font.rs`, below). The lock is
   the one exception: red, as the game's reticle is over an enemy in
   range.
 - The marks are rebuilt each guest tick (30 Hz); what moves between
@@ -2100,7 +2100,7 @@ read `playing` until `done`; the figure itself needs a windowed run.
   it), and the test keeps an explosion or a lift from counting. It
   counts wherever it happened: off a marked strip or not. A bounce by a
   strip names it, the nearest within 0.5
-  (`superbounce_charge::landing_spot`), by `superbounce_chain::spot_id`,
+  (`superbounce_charge::landing_spot`), by `bounce_model::spot_id`,
   and a running rules script hears it as `on bounce`
   ([the game type](../../live/superbounce/superbounce.md#the-superbounce-game-type)). A bounce off every
   strip earns its medals and is recorded with no strip (`Award::spot`
@@ -2162,7 +2162,7 @@ The table is one function, `bounce_medals(chain)`. Its canonical home is
 `crates/live/live-proto/src/film/events/medals.rs`, used by the film and
 Live; the site has a copy in `web/src/state/derive.ts`, as it has of the
 kill medals. The game, which does not depend on Live, has its own copy
-in `superbounce_chain::bounce_medals`, kept to the same ids
+in `bounce_model::bounce_medals`, kept to the same ids
 (`medals_by_id`), for the HUD and the agent API. Monster Bounce is not
 in the count: `bounce_medals_with(chain, monster)` adds it last, so it is
 the line a Monster shows, and the bounce's event carries the flag. The
@@ -2188,7 +2188,7 @@ The second is a fall through a strip's floor: the `through` of
 [Landings](../../live/superbounce/superbounce-landings.md#landings) (`superbounce_charge::through`: the origin crosses
 0.3 under the edge within 0.3 of it, moving down, primed or in a live
 chain) arms a Bounced, and the unit going within 300 game ticks
-(`superbounce_chain::BOUNCED_TICKS`, 10 s) earns it, whatever the
+(`bounce_model::BOUNCED_TICKS`, 10 s) earns it, whatever the
 airborne bit, the word or the vertical speed read by then. A body that
 goes through a seam ends up under the world: the level pair is gone or
 rebuilt, the body slides or rests on something there with no fall
@@ -2270,10 +2270,10 @@ another console's players' are recorded and not shown. The glyphs, the
   `crates/live/live-telemetry/src/hooks.rs`, which read the game tick and
   queue `Session::superbounce` and `Session::bounced`), on the console
   that records the game: the host, or the one console of a local game.
-  `superbounce_chain::record` makes the calls for each tick's awards,
+  `bounce_model::record` makes the calls for each tick's awards,
   from `superbounce_mode`'s tick with the `Telemetry` the boot passes to
   `superbounce_mode::install`; it skips a console whose simulation
-  world is a synchronous or distributed client (`superbounce_chain::records`),
+  world is a synchronous or distributed client (`bounce_model::records`),
   where the game's own damage code, and so its kills, do not run.
   `superbounce.medal_test`'s awards are not recorded.
   Like a kill, neither is sent in a cinematic, after the end, or for a
@@ -2482,7 +2482,7 @@ Single lines whose names or values the page no longer carries.
 - `variant_ext::Decision::superbounce`, with or without the `rules`
 - running rules script first: `on touchdown(p, down, up)` for a landing,
 - `on launch(p, spot, speed)` for a landing judged a bounce, `on
-- (`superbounce_chain::spot_id`), `chain` its count and `monster` whether
+- (`bounce_model::spot_id`), `chain` its count and `monster` whether
 | targets | the scan is ready and the map has a spot | the kinds of seam the [targets](../../live/superbounce/superbounce.md#targets) are on, how many of them, and the flashlight's glyph twice, the double tap that switches them: `Targets: Likely (4)  (W)(W)`; it flashes for two seconds after a switch |
 | speed | moving | an arrow for the way of travel against the aim and the horizontal speed in metres a second, `(arrow) 7.2 m/s`; while falling, the fall speed after it |
 | fall | airborne and falling toward a strip (the state's `landing`) | a bar, the touchdown speed the fall gives over the speed the strip needs, full when fast enough; beside it `On seam` when the landing with the stick held as it is ([the flight model](../../live/superbounce/superbounce-guide.md#the-flight-model)) is caught and drifting the seam's way, `(arrow) Drift` when it is caught and is not, `Out of reach` (no arrow, the bar kept) when it is off the seam and the stick cannot bring it in (the prediction's `Course::Miss`), else an arrow for the way to push and how far the landing is from the seam's [landing point](../../live/superbounce/superbounce-spots.md#the-landing-point), `(arrow) 0.40 m`; no percentage follows |
@@ -2504,8 +2504,8 @@ Single lines whose names or values the page no longer carries.
 | `pogo` | bool, on | no Pogo Stick: the secondary weapon is the variant's own ([pogo-stick.md](../../live/superbounce/pogo-stick.md)) |
 | `pogo_style` | `unsc`, `covenant` or `forerunner`; `unsc` | picks the stick's look; it has no off |
 - (`superbounce.fall_assist`, off by default, a row at the end of the
-- Controls list that a press turns on or off; `crates/extensions/game/src/setting_defs.rs`,
-- `crates/extensions/game/src/video_screen.rs`), holding X in the air
+- Controls list that a press turns on or off; `crates/extensions/game-core/src/setting_defs.rs`,
+- `crates/extensions/game-core/src/video_screen.rs`), holding X in the air
 - asks for X. The setting is read live (`follow_setting`); the
 - `superbounce-assist` feature in `H2_FEATURES` stays the kill switch, which
 - is `crates/extensions/game/src/superbounce_assist.rs`; `superbounce.assist`

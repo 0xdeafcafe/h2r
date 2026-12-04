@@ -157,7 +157,7 @@ impl Runtime {
     /// The walls the running script shows in play (`show_area`), in the
     /// order it showed them; none when no script runs
     /// (`crate::rules::world::walls`).
-    pub fn walls(&self) -> Vec<crate::forge_glue::markers_world::Wall> {
+    pub fn walls(&self) -> Vec<crate::markers_world::Wall> {
         match self.running() {
             Some(r) => crate::rules::world::walls::of(r.vm.shown_areas(), &r.zones),
             None => Vec::new(),
@@ -178,7 +178,7 @@ impl Runtime {
         let walls = self.walls();
         if !walls.is_empty() || self.walled {
             self.walled = !walls.is_empty();
-            crate::forge_glue::markers_world::publish_walls(walls);
+            crate::markers_world::publish_walls(walls);
         }
     }
 }

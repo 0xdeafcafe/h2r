@@ -504,7 +504,7 @@ A game variant is a self-contained bundle: a `.h2variant` version 2 file
 record with its `hx` block, and the script it names: its name, full hash
 and IR). The
 game keeps a store of them, `<data>/game-variants`
-(`crates/extensions/game/src/game_variants/`, **Code**, tests only):
+(`crates/extensions/game-core/src/game_variants/`, **Code**, tests only):
 
 | Path | What |
 |---|---|
@@ -566,7 +566,7 @@ The full hash for a prefix comes from the store's bundles, built-ins
 first; the host puts the running blob's full hash on its session
 (`Hle::set_session_rules`) as for any script.
 
-The tests (`crates/extensions/game/src/game_variants/tests.rs`) cover the
+The tests (`crates/extensions/game-core/src/game_variants/tests.rs`) cover the
 bundle's checks, the store's folders and prefix index, porting a fake
 save directory once (and again after an edit) without touching it, the
 merged block of retail, community and store entries with their ids and

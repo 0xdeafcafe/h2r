@@ -129,7 +129,7 @@ and writes enough on each machine to say how far it got and where the two
 parted. It is off unless `H2_COOP_PROBE=1`.
 
 Code:
-`crates/extensions/game/src/coop_probe.rs`, `crates/extensions/lockstep/src/pools.rs`,
+`crates/extensions/game-core/src/coop_probe.rs`, `crates/extensions/lockstep/src/pools.rs`,
 `h2 coop-probe diff` (`crates/apps/cli/src/coop_probe_cmd.rs`).
 
 ### 9.1 What it changes
@@ -285,7 +285,7 @@ this path.
 ### 11.4 Previews
 
 `the_retail_co_op_lobby_on_live_drawn_from_the_disc` (in
-`crates/extensions/game/src/coop_live/tests.rs`) draws the lobby as host and as
+`crates/extensions/game-core/src/coop_live/tests.rs`) draws the lobby as host and as
 guest, plus the level and difficulty screens, with
 `ui_kit::preview::Disc::render_retail`. It needs `H2_DISC` and writes to
 `H2_UI_PREVIEW_DIR`; never into git. The texts the game fills at run time

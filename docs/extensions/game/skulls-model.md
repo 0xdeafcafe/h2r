@@ -150,7 +150,7 @@ and the fine-tune angles survive a round trip
 (`native_render::showcase::tests`).
 
 **Preview from a disc**, without the game
-(`crates/extensions/game/src/skulls_model/gpu/preview.rs`, ignored by
+(`crates/extensions/game-core/src/skulls_model/gpu/preview.rs`, ignored by
 default): `H2_DISC=<iso> H2_SKULLS_PREVIEW_DIR=<dir> cargo test -p boot
 --lib skulls_model::gpu::preview -- --ignored --nocapture` loads the skull
 as the game does and writes to that directory only: a locked Iron, a

@@ -42,7 +42,7 @@ engine contracts across several subsystems.
    Studio's own game can be relaunched, `playtest.rs:244-246`).
 2. **Native copies never read tag metadata through the overlay.**
    `native_map::open_resolved` reads the `Map` from the plain file
-   (`crates/extensions/game/src/native_map.rs:181-190`) and puts the raw
+   (`crates/extensions/game-core/src/native_map.rs:181-190`) and puts the raw
    overlay only on the `ResourceFiles` (`:191-199`). Every native loader
    reads shaders through `tags::material::ShaderLibrary::read(map)`
    (world `native_world_glue.rs:1300`, materials
@@ -93,11 +93,11 @@ engine contracts across several subsystems.
    - `sim_objects::DefTable` (`crates/rewrites/sim-objects/src/defs.rs:1-10`):
      built from guest memory, epoch-scoped, no production reader yet.
    - The HUD kit copies each player `nhdt`'s widget blocks into kit memory
-     at activation and repoints the root (`crates/extensions/game/src/hud_kit.rs:797`);
+     at activation and repoints the root (`crates/extensions/game-core/src/hud_kit.rs:797`);
      edits to the original blocks no longer draw until the next activation.
    - Aim assist writes scaled `weap` and `matg` aim fields at each
      activation and remembers what it wrote
-     (`crates/extensions/game/src/aim_assist.rs:186`); a hot edit to those
+     (`crates/extensions/game-core/src/aim_assist.rs:186`); a hot edit to those
      fields is overwritten at the next activation when the setting is not
      Default.
    - Bot data (nav mesh, `los::Walls`, visibility, spots) is built from
@@ -105,7 +105,7 @@ engine contracts across several subsystems.
      (`crates/live/bots/src/cache.rs:1-15`); collision edits are never
      seen.
    - The controller-speaker index fingerprints `snd!` permutations from the
-     file (`crates/extensions/game/src/pad_speaker.rs`); it only routes a
+     file (`crates/extensions/game-core/src/pad_speaker.rs`); it only routes a
      voice and is harmless when stale.
    - DirectSound buffers re-read guest sample memory at `Unlock` and `Play`
      (`crates/platform/dsound/src/state.rs:1529,1596`); no tag copy.

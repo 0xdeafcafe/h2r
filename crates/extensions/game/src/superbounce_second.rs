@@ -22,7 +22,7 @@ use superbounce::{Spot, Vec3};
 
 pub use crate::superbounce_assist::apex;
 use crate::superbounce_assist::{Body, Ground, across, aim_at, covered, drift_unit, stand_near};
-use crate::superbounce_chain as chain;
+use crate::bounce_model as chain;
 use crate::superbounce_charge::{need_of, slot_miss};
 use crate::superbounce_flight as flight;
 use crate::superbounce_targets::{Mark, Marks, NEAREST, Target, faces};

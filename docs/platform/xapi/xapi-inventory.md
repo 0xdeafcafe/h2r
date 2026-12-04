@@ -84,7 +84,7 @@ held.
 
 ### Boot integration
 
-`crates/extensions/game/src/xapi_glue.rs` is this integration, in place. The kernel is
+`crates/extensions/game-core/src/xapi_glue.rs` is this integration, in place. The kernel is
 attached with its VFS first (`k.set_vfs(v)`, which also mounts the raw
 disk), then:
 

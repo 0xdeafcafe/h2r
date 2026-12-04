@@ -313,7 +313,7 @@ in a scene of the state's own. A mark shows only in the screen modes its
 place has, like a channel: `Element::channel` gives it `Place::GAME`,
 fullscreen only.
 
-`crates/extensions/game/src/hud_kit_world.rs` is the game's side: a
+`crates/extensions/game-core/src/hud_kit_world.rs` is the game's side: a
 world-line source (`hud_kit_world::register`, windowed hosts) that each
 present takes the marks to draw now (`hud_kit::world_marks_now(mode)`:
 the world mark elements of the registered HUDs whose value is shown,
@@ -323,7 +323,7 @@ a glow, the label 0.25 under the point). One label a seam: of the marks within 0
 atomic load (`hud_kit::any_world_marks`). Nothing is written to guest
 memory.
 
-### The runtime (`crates/extensions/game/src/hud_kit.rs`)
+### The runtime (`crates/extensions/game-core/src/hud_kit.rs`)
 
 A feature registers its `Describe` once (`hud_kit::register`, which
 returns a `Handle`), then publishes a `Values` whenever its state changes

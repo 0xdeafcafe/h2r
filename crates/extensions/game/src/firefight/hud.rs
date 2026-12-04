@@ -819,12 +819,12 @@ pub fn tick_all(
 }
 
 /// Each local user's scope now: in a wave test, the Forge monitor's user
-/// (`crate::forge_hud::USER`) sees it from the monitor while the monitor
+/// (`crate::forge_view::USER`) sees it from the monitor while the monitor
 /// is up, every other user from the biped.
 pub fn scopes_now() -> [Scope; USERS] {
     let testing = testing();
-    let monitor = crate::forge_controls::monitor();
-    std::array::from_fn(|u| Scope::of(testing, monitor && u as u32 == crate::forge_hud::USER))
+    let monitor = crate::forge_view::monitor();
+    std::array::from_fn(|u| Scope::of(testing, monitor && u as u32 == crate::forge_view::USER))
 }
 
 /// The feed on the plan: each tick, [`current`] once, and for each local

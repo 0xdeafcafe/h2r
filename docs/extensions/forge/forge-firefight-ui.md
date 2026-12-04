@@ -30,7 +30,7 @@ Evidence labels are those of [docs-style.md](../../meta/docs-style.md), plus
   message, prompt, training and navpoint channels) into records of the
   game's own HUD format; the game's HUD code draws them with the map's
   bitmaps, shaders and fonts. Its model is `crates/rewrites/hud-kit-core`,
-  its runtime `crates/extensions/game/src/hud_kit.rs`, its preview
+  its runtime `crates/extensions/game-core/src/hud_kit.rs`, its preview
   `h2 hud preview`, and its page `docs/tools/hud-kit/hud-kit.md`. All four are on
   the branch `sb4-integ` and not on `master`; every HUD slice below needs
   that branch landed first.
@@ -48,7 +48,7 @@ Paths without a crate are under `crates/extensions/game/src/`.
 |---|---|---|
 | Main menu row Theater | the retail main menu list, grown from 5 rows to 6 with one added item widget | `theater_ui.rs` (`menu::Rows::count`), `layout_glue.rs` |
 | Forge and Firefight lobbies | the retail pregame lobby and its Game Setup, in the mode the lobby is in | `lobby_mode.rs`, `lobby_start.rs` (`Mode`), [party-lobby.md](../game/party-lobby.md) |
-| Firefight Options | the shared settings dialog on Quick Options over Game Setup, drawn by the game | `firefight/options.rs`, `content/ui/screens/firefight.yaml` |
+| Firefight Options | the shared settings dialog on Quick Options over Game Setup, drawn by the game | `firefight_options.rs`, `content/ui/screens/firefight.yaml` |
 | Forge HUD | the game's HUD: the HUD kit's `forge` HUD, fed from the session each tick ("The monitor HUD"); no reticle until `forge.reticle` is built | `hud_kit_core::views::forge`, `forge_hud.rs` |
 | Forge screens (object menu, Properties, Tools, Tool settings, Link, questions, the Forge menu, Controls) | the game's own widgets on retail tags ("The Forge screens") | `forge_screens.rs`, `forge_screens/` |
 | Gizmo | the HUD kit's `forge.gizmo` world marks | `forge_glue/gizmo.rs` |
@@ -143,13 +143,13 @@ table's fits follow from the text box alone.
   ([party-lobby.md](../game/party-lobby.md), "The modes").
 - Six rows is what the retail pane's item widgets plus the one added
   widget hold (`layout_glue.rs:1151`), so nothing scrolls.
-  `theater_ui::menu` keeps its text and press hooks (`ROW_TEXT`,
+  `ui_kit::main_menu` (re-exported as `theater_ui::menu`) keeps its text and press hooks (`ROW_TEXT`,
   `ROW_CHOSEN`) with the one entry, placed after System Link;
   `Rows::count` returns 6 with Theater on and 5 with it off.
 - The rows are re-pitched as the Xbox Live menu's are, so six never
   pass -211: the list layout hook (`custom_games::repitch`, matched on
-  the handler's vtable `theater_ui::menu::VTABLE`) with
-  `theater_ui::menu::pitch(rows)`, 29 for six rows.
+  the handler's vtable `ui_kit::main_menu::VTABLE`) with
+  `ui_kit::main_menu::pitch(rows)`, 29 for six rows.
 - The label takes the case the retail rows have (the disc preview
   decides: see the audit).
 

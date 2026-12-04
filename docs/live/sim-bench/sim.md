@@ -8,8 +8,8 @@ Switch: `H2_SIM`, `sim.render_every` and the `impl.sim.*` switches, listed in
 
 Code: `crates/live/sim-bench` (the match, batch and tuning files, pacing, the
 tally and report, the comparison, the spatial trace), `crates/live/bots/src/tuning.rs`,
-`crates/rewrites/sim-bridge/src/sim_frame.rs`, `crates/extensions/game/src/sim_glue.rs` and its
-System Link lobby, `crates/extensions/game/src/sim_census.rs`, `crates/apps/cli/src/sim_cmd.rs`, and the examples in
+`crates/rewrites/sim-bridge/src/sim_frame.rs`, `crates/extensions/game-core/src/sim_glue.rs` and its
+System Link lobby, `crates/extensions/game-core/src/sim_census.rs`, `crates/apps/cli/src/sim_cmd.rs`, and the examples in
 [sim-examples/](../../runtime/sim-examples/).
 
 The goal: train and test the bots offline. Run the retail game's own
@@ -40,7 +40,7 @@ choice to check before building on it.
 ## 1. What a headless run does today
 
 `h2 run` and `h2 serve` are headless: `boot::run_hosted` with
-`Host::default()` (crates/extensions/game/src/run_opts.rs). Per frame of gameplay, this is
+`Host::default()` (crates/extensions/game-core/src/run_opts.rs). Per frame of gameplay, this is
 what runs on the one host thread that drives every guest thread
 (**Code**, numbers **Doc** from [gameplay-budget.md](notes/gameplay-budget.md),
 Old Mombasa, "Render front-end versus simulation"):
@@ -186,7 +186,7 @@ process (boot and load included).
 ## 4. Sim mode
 
 `H2_SIM=<match file>` on the boot path, or `h2 sim run <match file>`.
-What it changes (**Code**, `crates/extensions/game/src/sim_glue.rs`,
+What it changes (**Code**, `crates/extensions/game-core/src/sim_glue.rs`,
 `crates/rewrites/sim-bridge/src/sim_frame.rs`):
 
 1. **The light host can skip the render front-end** in world frames. The `sim-frame`
@@ -299,7 +299,7 @@ What a sim run's result depends on, and what breaks reproducibility:
 | Audio | logical pacing into a `NullSink` |
 | Input | Each phantom observes guest state on the game thread during the simulation tick’s input gather |
 | Bot thinking threads (`H2_BOT_THREADS`, `H2_BOT_PIPELINE`) | the guest is read on the game thread only and the thinks are independent, so pads do not depend on the thread count. Batched equals serial. Pipelining is reproducible with pads delivered a tick later, crediting that tick toward any configured wire delay ([bots.md §5.5](../bots/bots.md)) |
-| Spawn locations | `0x14ef00` mixes the player index and spawn count with two game-options words that the session fills anew for each game, not the shared seed. Sim writes them from the match seed ahead of the first spawn (`crates/extensions/game/src/sim_glue.rs`); without that, two runs start their players in different places |
+| Spawn locations | `0x14ef00` mixes the player index and spawn count with two game-options words that the session fills anew for each game, not the shared seed. Sim writes them from the match seed ahead of the first spawn (`crates/extensions/game-core/src/sim_glue.rs`); without that, two runs start their players in different places |
 | The bots' randomness | SplitMix64 of the match seed and logical seat drives individual choices (`sim::config::bot_seed`). The gamertag fixes the profile |
 | `HashMap` iteration in the bots (`mind.rs` tracks, `los`, `nav`) | lookups and `retain` only, as read (**S**: worth a check in review) |
 | The nav mesh | built in the background on a thread at the wall clock's mercy (`bots_nav_auto`): **off in sim mode** (`H2_BOTS_NAV_AUTO=0`). So a run with bots makes its map's nav mesh and visibility grid in its own `--data` before it starts (`cli::bots_nav::ensure`, the worker `h2 bots nav` runs, in the foreground): a current file there is kept, a finished build in the shared cache (`bots::autonav::shared_cache_dir`, keyed by map file and generator version) is copied, anything else is built; a `firefight-<base>` map uses its base map's. A build that fails stops the run with an error naming the map. A map whose mesh still did not load is reported (`"nav": "missing"`). A built mesh is read on the game thread in sim mode (`H2_BOTS_MAP_INLINE=1`): read on a worker, the bots of a loaded host acted without it for their first ticks, and two runs split soon after the opening hold |

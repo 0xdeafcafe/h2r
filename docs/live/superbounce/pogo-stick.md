@@ -4,7 +4,7 @@ Status: Partly built. Everything below is written and tested on synthetic
 data; none of it has run in a game, and the Elite has no pose set of its
 own.
 Code: `crates/tools/content-kit` (the kit and the map rewrite),
-`crates/extensions/game/src/pogo_loadout.rs` (the secondary weapon),
+`crates/extensions/game-core/src/pogo_loadout.rs` (the secondary weapon),
 `pogo.rs` (the rider), `pogo_ride.rs`, `pogo_camera.rs`, `pogo_pose.rs`,
 `pogo_pose_glue.rs`, `pogo_sound.rs`, `pogo_agent.rs`, `pogo_mode.rs` (the
 features). Tests: `crates/tools/content-kit/src/tests.rs` and

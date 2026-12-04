@@ -36,16 +36,8 @@ pub const GUEST_CALLS: &[u32] = &[points::OBJECT_SET_TRANSFORM.base];
 /// How far up an attachment chain a read looks for the root.
 const MAX_DEPTH: usize = 8;
 
-/// A 16.16 value for a world coordinate; a coordinate that is not finite
-/// reads 0, and one outside the range saturates.
-pub fn to_fixed(v: f32) -> i32 {
-    if !v.is_finite() {
-        return 0;
-    }
-    (f64::from(v) * 65536.0)
-        .round()
-        .clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32
-}
+// `to_fixed` lives beside the medal chain's inputs (`bounce_model::vm_input`).
+pub use crate::bounce_model::vm_input::to_fixed;
 
 /// The world coordinate of a 16.16 value.
 pub fn from_fixed(v: i32) -> f32 {

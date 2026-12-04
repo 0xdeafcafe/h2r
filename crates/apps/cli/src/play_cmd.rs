@@ -1011,7 +1011,7 @@ pub(crate) fn run_with_theater(
                 input.add_gate(Box::new(self::editor::NoStart));
             }
         }
-        host.theater = theater;
+        host.theater = theater.map(|(controller, open)| boot::theater_api::LibraryHost::new(controller, open));
         host.debug_menu = debug_menu;
         // Default to the agent socket where editors and the lab find games
         // (docs/extensions/agent/agent-api.md, "Finding a game").
@@ -1024,6 +1024,7 @@ pub(crate) fn run_with_theater(
         host.editor_link = Some(editor_link);
         boot::debug_views::register(&mut host);
         boot::forge_glue::markers_world::register(&mut host);
+        boot::forge_glue::nav_world::register(&mut host);
         boot::superbounce_mode::register(&mut host);
         let r = boot::run_hosted_with_live(&xbe, &lib, &opts, host, &live_config);
         // As `h2 run` does: the kernel's storage may outlive the run (or never
