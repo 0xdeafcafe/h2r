@@ -1333,3 +1333,6 @@ pub fn register_late_for_profile(
     let snapshot_probe = snapshot_probe::Probe::from_env(features)?;
     Ok(Late { harness, agent, snapshot_probe })
 }
+
+#[cfg(test)]
+mod tests;
