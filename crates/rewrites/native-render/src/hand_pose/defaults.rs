@@ -16,7 +16,7 @@ static PACKAGED: Mutex<Option<HashMap<String, Grip>>> = Mutex::new(None);
 pub fn set_packaged_grips(grips: impl IntoIterator<Item = (String, Grip)>) {
     let grips = grips
         .into_iter()
-        .map(|(path, grip)| (path.to_ascii_lowercase(), grip))
+        .map(|(path, grip)| (key(&path), grip))
         .collect();
     *PACKAGED.lock().unwrap_or_else(|e| e.into_inner()) = Some(grips);
 }
@@ -28,7 +28,7 @@ pub fn stock_grip(weapon: &str) -> Option<Grip> {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .as_ref()
-        .and_then(|g| g.get(&weapon.to_ascii_lowercase()).copied());
+        .and_then(|g| g.get(&key(weapon)).copied());
     packaged.or_else(|| measured_grip(weapon))
 }
 
@@ -108,6 +108,31 @@ fn key(weapon: &str) -> String {
     weapon.trim().replace('/', "\\").to_ascii_lowercase()
 }
 
+// A load without loose content still has the shipped supports. Parse once.
+fn shipped_support(weapon: &str) -> Option<agent_proto::vr_grip::VrGripSupport> {
+    use std::sync::OnceLock;
+    static SUPPORTS: OnceLock<HashMap<String, agent_proto::vr_grip::VrGripSupport>> = OnceLock::new();
+    SUPPORTS.get_or_init(|| {
+        [
+            include_str!("../../../../../content/vr/grips/battle_rifle.grip.yaml"),
+            include_str!("../../../../../content/vr/grips/shotgun.grip.yaml"),
+            include_str!("../../../../../content/vr/grips/covenant_carbine.grip.yaml"),
+            include_str!("../../../../../content/vr/grips/sniper_rifle.grip.yaml"),
+            include_str!("../../../../../content/vr/grips/beam_rifle.grip.yaml"),
+            include_str!("../../../../../content/vr/grips/rocket_launcher.grip.yaml"),
+            include_str!("../../../../../content/vr/grips/flak_cannon.grip.yaml"),
+            include_str!("../../../../../content/vr/grips/brute_shot.grip.yaml"),
+            include_str!("../../../../../content/vr/grips/sentinel_aggressor_beam.grip.yaml"),
+        ].into_iter().filter_map(|text| match super::package::parse_item(text) {
+            Ok((weapon, grip)) => grip.support.map(|support| (key(&weapon), support)),
+            Err(why) => {
+                logging::error_once!(target: "native_render", "shipped VR grip refused: {why}");
+                None
+            }
+        }).collect()
+    }).get(weapon).copied()
+}
+
 pub fn measured_grip(weapon: &str) -> Option<Grip> {
     let weapon = key(weapon);
     let weapon = ALIASED_WEAPONS
@@ -150,6 +175,7 @@ pub fn measured_grip(weapon: &str) -> Option<Grip> {
     Some(Grip {
         point: world_cm(fist_cm),
         tip: muzzle_cm.map(world_cm),
+        support: shipped_support(weapon),
         ..Grip::default()
     })
 }

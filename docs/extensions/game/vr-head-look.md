@@ -992,18 +992,18 @@ move-by-hand settings.
 
 #### Aiming from the gun
 
-The gun is drawn with its fist on the controller's grip and its barrel along
-the controller's aim ([The gun at the hand](#the-gun-at-the-hand)). Its bore
-is a point of the weapon's grip data, a little off the barrel's axis, so a ray
-from the controller runs beside it. The shot's ray starts at that point.
+The trigger controller steers the weapon. A free off hand can steady a gun
+that has a support palm. Both hands follow the weapon's posed grip. The
+convergence ray starts at the physical muzzle.
 
 | Topic | Rule |
 |---|---|
 | Muzzle | `input::gun_aim::Gun::from_grip` turns the weapon's `barrel.tip` (relative to `grip.p`, in the barrel's axis and roll) into metres in the controller's frame. The tick reads the held weapon's tag name (`hand_aim_glue::held_gun`) and its stock grip (`hand_pose::stock_or_typical`), and the ray starts at `grip.p + R * muzzle` (`gun_aim::muzzle`) with the fist's orientation `R`. A weapon with no muzzle point (the unmeasured ones, [Editing the grip live](#editing-the-grip-live)) keeps the controller's aim pose as the origin. A live `vr.grip.set` moves the drawn fist, not this offset |
-| Two hands | a gun whose muzzle is at least `hand_aim.two_hand_min_barrel_m` (0.35 m) ahead of the fist, with nothing in the left slot, is steadied by the left hand: with the left grip near the barrel the aim is along the line from the right fist to the left grip (`gun_aim::aim_q`). The weight is a product of smoothsteps, so there is no switch: 1 within `fore_grip_in_m` (0.08 m) of the barrel's line and 0 beyond `fore_grip_out_m` (0.16 m); rising over `fore_fade_m` (0.08 m) from `fore_min_ahead_m` (0.12 m) ahead of the fist, and falling over `fore_fade_m` past the muzzle. The orientation turns by the shortest arc toward the blended direction, so the gun's roll is kept. One hand otherwise, a pistol, or a weapon in the left slot |
-| Draw | `hand_aim_glue::gun_hand_at` and the tick's `set_gun_hand` take the same orientation (`gun_aim::set_gun` carries the tick's gun to the draw), so the gun is drawn along the line it is aimed along |
+| Two hands | A free, tracked left grip within `hand_aim.fore_grip_in_m` (8 cm) of the authored palm gives full right-to-left aim. Its influence eases to zero at `fore_grip_out_m` (16 cm). Acquisition tests the trigger controller's frame and the held frame. The BR, carbine, shotgun, sniper, beam rifle, brute shot and sentinel beam settle over 45 ms. A weapon in the left slot or a hand claimed by a world interaction prevents support. |
+| Shoulder | The rocket launcher and fuel rod have a stock contact. It sits at the right `arm_ik.shoulder_in_head` offset in the head's level yaw frame. The orientation sets the trigger palm and muzzle about that pivot. Their supported orientation has a 120 ms time constant. |
+| Draw | The tick filters the supported orientation once. Both eyes use it with the latest grip and head position. A free trigger hand takes its latest controller orientation. The draw applies its head-relative rotation limits before placing a shoulder contact. |
 | Reticle and assist | unchanged: the assist boost stays on in VR, and the reticle is the cast of the shot the facing makes (`aim_hit::point`), so it stands at the assisted hit point |
-| Determinism | a function of the admitted poses, the sim's held weapon and the tuning, per tick; `gun_aim` keeps no state |
+| Determinism | `gun_aim::HeldAim` steps from admitted poses and elapsed game ticks. Losing support or changing grips clears its orientation history. The render path only reads it. |
 
 Tests: `gun_aim.rs` `the_barrel_ray_starts_at_the_muzzle_and_runs_beside_the_controllers`,
 `the_barrel_axis_and_roll_turn_the_muzzle_offset`,
@@ -1275,12 +1275,12 @@ entering and leaving, a steadier zoomed aim), `input::hand_snap::tests`
 
 ```text
 posed weapon root R + local grip G  ->  rigid source frame S
-controller grip + aim orientation   ->  target frame W
+trigger grip or shoulder pivot + aim ->  target frame W
 X = W * inverse(S)                  ->  posed nodes and draw rows
 physical muzzle                     ->  X * posed muzzle
 ```
 
-`native_render::hand_pose::place` pins the measured fist to the controller
+`native_render::hand_pose::place` places the measured fist at the trigger grip or shoulder-derived grip
 and aligns the barrel direction with aim. The physical bore keeps its
 offset from the fist. The guest supplies the locked animation each frame.
 The transform moves the skinned palette before layer 1 and layer 3 copy it.
@@ -1330,10 +1330,10 @@ space, so the placement's X still takes them to the hand
 |---|---|
 | Shoulders | `arm_ik.shoulder_in_head` (forward, out, up) in the head's levelled frame, then pushed back along the head's forward until `shoulder_behind_eye` behind the eye plane: at any pitch a shoulder is behind both eyes, never in view (`arms::shoulder`). |
 | Bone lengths | The posed distances shoulder to elbow and elbow to wrist of the arms model's own nodes this frame. |
-| Solve | `arms::solve_two_bone`: a target past `max_reach` of the arm's length stretches the bones by up to `stretch_max`; past that the wrist stops on the shoulder-target line (the hand stops short of the gun). One inside the shortest fold stops there. |
+| Solve | `arms::solve_two_bone`: a target past `max_reach` of the arm's length stretches the bones by up to `stretch_max`; past that the free wrist stops on the shoulder-target line. On an authored supported gun, a pinned wrist translates the solved arm by the remaining distance so fingers keep contact. The same rule applies inside the shortest fold. |
 | Pole | `elbow_pole` (forward, out, up) in the body frame, turned by `pole_bias` toward the hand's own down: down, out and a little back, and a rolled wrist turns the elbow with it. |
 | Gun hand | The right hand, and a dual-wielded left hand, stay where the retail animation holds them on their gun, which the placement puts at the controller. Each arm follows its own gun. |
-| Off hand, two-handed | The retail left hand within `two_hand_span` of the right is a two-handed hold. The fore-grip is where the retail animation holds the left hand on the gun, so a reload or a pump still moves it. An untracked left hand takes it; a tracked one takes it within `fore_grip_reach` (at the wrist), and farther follows its controller. |
+| Off hand, two-handed | An authored support palm qualifies at any wrist span. The left wrist and fingers snap to their retail animated grip when support aim engages, when the wrist comes within `fore_grip_reach`, or when the free left hand is untracked. A rifle grip edit offsets the animated wrist. For a shoulder weapon the target is the authored contact minus the actual skeleton’s wrist-to-palm vector, measured from its left finger roots. This seats a hanging Elite hand on the same launcher contact as the Chief’s. The wrist follows its controller after release. Guns without a support palm keep the close-wrist presentation snap within `two_hand_span`. |
 | Off hand, free | At the left controller: the wrist `wrist_from_grip` from the grip, the retail hand's turn in the camera carried by the controller (`arms::free_hand`). An untracked off hand on a one-handed gun is not posed. |
 | Arm override | A `Hide` arm (or `HideUntracked` with the left untracked) is not posed and stays collapsed. |
 
@@ -1358,8 +1358,12 @@ shoulders, the fore-grip, dual wield, the layers) and
 
 The stock grip is a `vr-grip` item of the `content/vr` package, one YAML a
 weapon (`agent_proto::VrGripDoc`, `workspace::vr_grip`): the contact (`grip.p`),
-the muzzle (`barrel.tip`), the barrel axis and roll, and the arm policies, in
-root-local world units. The package holds the 20 weapons of the measured table
+the muzzle (`barrel.tip`), the barrel axis and roll, and the arm policies.
+Optional `grip.support` holds the measured left `retail_palm`, its artist-adjustable `offset`, the aim filter time constant
+`settle_s` in seconds and an optional `shoulder` contact. Points are root-local
+world units. Studio edits the contacts in centimetres.
+
+The package holds the 20 weapons of the measured table
 (`hand_pose::MEASURED_WEAPONS`, `defaults.rs`), generated from it, and each
 item converts to `hand_pose::measured_grip` bit for bit
 (`game::vr_grip_package` test `the_packaged_items_are_the_measured_table_bit_for_bit`;
@@ -1384,7 +1388,7 @@ the game runs, with no rebuild, restart or map change. The table lives in
 | Pin | A first-person extract reads the table once (`hand_pose::pin_grip`), before both eyes walk its rows. The edit draws only for its map, its load and its datum; another load or weapon draws the stock grip. |
 | Generation | Each accepted set or reset takes the next generation; 0 is stock. A call's `base` must be the generation in force, or it is `stale_generation` and the last good grip stands. A new load drops the edit and takes a generation. The extract notes the generation it drew (`vr.grip` `applied`, `vr.rig` `gun.grip_generation`). |
 | Lease | The session must be a solo game (`SessionKind::Local`) that no Live rule refuses. The weapon must already be in the right hand: the call never equips. |
-| Shot | The grip is presentation. The shot's ray is the controller's aim through hand aim and reads nothing from the table (`game::vr_grip` test). |
+| Shot | The live pin moves the drawn trigger contact. The convergence ray reads the stock support and muzzle (`game::vr_grip` test). |
 
 Studio drags the contact through the one game session
 ([the grip edit](../../apps/studio/game-view.md#the-grip-edit)).

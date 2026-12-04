@@ -31,6 +31,26 @@ pub(super) fn draw(ui: &Ui, app: &mut App, doc: Doc, actions: &mut Vec<Action>, 
         ui.text("Right hand");
         active |= centimetres(ui, "Contact (cm)", &mut draft.grip.p);
 
+        let mut supported = draft.grip.support.is_some();
+        if ui.checkbox("Support hand", &mut supported) {
+            draft.grip.support = supported.then_some(agent_proto::vr_grip::VrGripSupport {
+                retail_palm: draft.grip.p, offset: [0.0; 3], settle_s: 0.0, shoulder: None,
+            });
+        }
+        if let Some(support) = &mut draft.grip.support {
+            active |= centimetres(ui, "Idle support palm (cm)", &mut support.retail_palm);
+            active |= centimetres(ui, "Foregrip adjustment (cm)", &mut support.offset);
+            ui.input_float("Aim settling time (s)", &mut support.settle_s);
+            active |= ui.is_item_active();
+            let mut shouldered = support.shoulder.is_some();
+            if ui.checkbox("Shoulder contact", &mut shouldered) {
+                support.shoulder = shouldered.then_some([0.0; 3]);
+            }
+            if let Some(contact) = &mut support.shoulder {
+                active |= centimetres(ui, "Stock (cm)", contact);
+            }
+        }
+
         ui.separator();
         ui.text("Barrel");
         ui.set_next_item_width(270.0);
@@ -130,7 +150,7 @@ fn stage(ui: &Ui, app: &mut App, play: &Play, view: &GripView) {
     if let Some((_, _, id, size)) = &view.shown {
         let width = ui.content_region_avail()[0].clamp(160.0, size[0] as f32);
         ui.image(id.texture_id(), [width, width * size[1] as f32 / size[0] as f32]);
-        ui.text_disabled("Side (left) and top (right). Axis, muzzle, hand box and thumb, contact.");
+        ui.text_disabled("Side (left) and top (right). Trigger hand in blue, support palm in green, shoulder in purple.");
     }
 }
 

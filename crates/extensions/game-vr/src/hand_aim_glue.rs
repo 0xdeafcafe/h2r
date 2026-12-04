@@ -182,6 +182,7 @@ struct State {
     /// The gun in the right hand this tick, from its grip data: the shot
     /// starts at its muzzle (`input::gun_aim`).
     gun: Option<input::gun_aim::Gun>,
+    held: input::gun_aim::HeldAim,
     /// The left hand's grip position in LOCAL when it may steady the gun.
     support: Option<[f32; 3]>,
     /// Whether the right hand is at rest (`input::hand_rest`): while it is,
@@ -207,6 +208,7 @@ pub struct Inputs {
     pub tick: u64,
     /// The admitted head's orientation and the right hand.
     pub head_q: [f32; 4],
+    pub head_p: [f32; 3],
     pub hand: input::hands::Hand,
     pub rx: f32,
     /// The retail view's position and the shot's origin, world units.
@@ -231,10 +233,13 @@ fn aim_step(
     // The gun points along the controller, or along the line between the
     // hands when the left one is on its barrel, and the shot starts at its
     // muzzle; with no grip data the controller's own ray stands.
-    let held = input::gun_aim::aim_q(st.gun.as_ref(), i.hand.grip.p, i.hand.aim.q, st.support);
+    let held = st.held.step(st.gun, Some((i.head_q, i.head_p)), i.hand.grip.p, i.hand.aim.q, st.support, dt);
     // The shot's ray stays the hand's unless it points behind the head.
     let aim_q = input::hand_limits::limit_ray(i.head_q, held);
-    let aim_p = st.gun.as_ref().map_or(i.hand.aim.p, |g| input::gun_aim::muzzle(g, i.hand.grip.p, aim_q));
+    let aim_p = st.gun.as_ref().map_or(i.hand.aim.p, |g| {
+        let grip = g.grip_position(Some((i.head_q, i.head_p)), i.hand.grip.p, aim_q);
+        input::gun_aim::muzzle(g, grip, aim_q)
+    });
     let frame = Frame {
         dt,
         game_yaw: i.yaw,
@@ -281,7 +286,8 @@ fn release_with(st: &mut State, live: &AtomicBool, pose: bool) {
     sim_bridge::sim_weapon_fire::set_offhand_aim(None);
     st.gun = None;
     st.support = None;
-    input::gun_aim::set_gun(None);
+    st.held = Default::default();
+    input::gun_aim::publish(st.held);
     st.aim.stop();
     st.snap.reset();
     st.last = None;
@@ -353,15 +359,20 @@ pub fn gun_hand_at(
     head: Option<([f32; 4], [f32; 3])>,
     hands: Option<[input::hands::Hand; 2]>,
 ) -> Option<([f32; 3], [f32; 3], [f32; 3])> {
-    let hand = right_hand_usable(hands)?;
-    // The drawn gun takes the orientation the shot is aimed along.
-    let q = input::gun_aim::aim_q(
-        input::gun_aim::gun().as_ref(),
-        hand.grip.p,
-        hand.aim.q,
-        left_hand_usable(hands).map(|h| h.grip.p),
-    );
-    Some(input::hand_limits::gun_frame(rig, head, hand.grip.p, q))
+    Some(right_frame(input::gun_aim::held(), rig, head, right_hand_usable(hands)?))
+}
+
+fn right_frame(
+    held: input::gun_aim::HeldAim,
+    rig: f32,
+    head: Option<([f32; 4], [f32; 3])>,
+    hand: input::hands::Hand,
+) -> ([f32; 3], [f32; 3], [f32; 3]) {
+    let q = held.orientation.unwrap_or(hand.aim.q);
+    match held.gun {
+        Some(gun) => gun.draw_frame(rig, head, hand.grip.p, q),
+        None => input::hand_limits::gun_frame(rig, head, hand.grip.p, q),
+    }
 }
 
 /// [`gun_hand_at`] for the left controller: the frame a dual-wielded left
@@ -411,7 +422,8 @@ fn held_gun(
     let def = mem.u32(weapon.addr + Object::DEFINITION.offset).ok()?;
     let name = crate::grunt_carry_glue::tag_name(names, mem, def)?;
     let grip = native_render::hand_pose::stock_or_typical(name);
-    input::gun_aim::Gun::from_grip(grip.point, grip.tip, grip.axis, grip.roll_deg, frame_types::world_scale::unit_m(), left_free)
+    input::gun_aim::Gun::from_grip(grip.point, grip.tip, grip.axis, grip.roll_deg, frame_types::world_scale::unit_m(), left_free,
+        grip.support.map(|s| input::gun_aim::Support { palm: s.palm(), shoulder: s.shoulder, settle_s: s.settle_s }))
 }
 
 fn offhand_weapon(mem: &dyn guest_layout::GuestMemory, pc: u32) -> Option<(u32, u32)> {
@@ -435,8 +447,11 @@ fn draw_hand() -> Option<native_render::hand_pose::DrawHands> {
     let head = native_render::immersive::latch().map(|p| p.head);
     let hands = input::hands::at(Instant::now());
     let gun = |(offset, forward, up)| GunHand { offset, forward, up };
+    let held = input::gun_aim::held();
     Some(DrawHands {
-        right: gun_hand_at(rig, head, hands).map(gun),
+        support_engaged: held.orientation.is_some(),
+        support_blocked: held.gun.is_some_and(|g| !g.left_free) || crate::hand_authority::owned()[0],
+        right: right_hand_usable(hands).map(|h| right_frame(held, rig, head, h)).map(gun),
         left: left_gun_hand_at(rig, head, hands).map(gun),
         // The headset in the hands' frame: the arms hang their shoulders from it.
         head: head.map(|(q, p)| gun(input::hand_aim::gun_frame(rig, p, q))),
@@ -586,13 +601,14 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
     // weapon in the left slot and a usable left hand.
     let left_free = offhand_weapon(&*m, pc).is_none();
     st.gun = held_gun(&*m, pc, &mut st.names, left_free);
-    st.support = left_hand_usable(adm.hands).map(|h| h.grip.p).filter(|_| left_free);
-    input::gun_aim::set_gun(st.gun);
+    st.support = left_hand_usable(adm.hands).map(|h| h.grip.p)
+        .filter(|_| left_free && !crate::hand_authority::owned()[0]);
     let reach = m.f32(crate::aim_hit::RAY_SCALE).ok().filter(|r| r.is_finite() && *r > 0.0).unwrap_or(50.0);
     let yaw = read_yaw(&*m, pc);
     let inputs = Inputs {
         tick,
         head_q: head.0,
+        head_p: head.1,
         hand,
         rx: adm.rx,
         camera,
@@ -655,8 +671,8 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
             immersive::set_aim_point(crate::aim_hit::point(&mut m, 0));
             immersive::set_aim_point_left(crate::aim_hit::left_point(&mut m, 0));
             note(Last { shot: crate::aim_hit::shot(&*m, 0).ok().flatten(), ..record });
-            let held = input::gun_aim::aim_q(st.gun.as_ref(), hand.grip.p, hand.aim.q, st.support);
-            let (offset, forward, up) = input::hand_limits::gun_frame(out.rig, Some(head), hand.grip.p, held);
+            input::gun_aim::publish(st.held);
+            let (offset, forward, up) = right_frame(st.held, out.rig, Some(head), hand);
             let pose = native_render::hand_pose::GunHand { offset, forward, up };
             st.held_pose = Some(pose);
             native_render::hand_pose::set_gun_hand(Some(pose));
@@ -1016,6 +1032,7 @@ mod tests {
             let inputs = Inputs {
                 tick,
                 head_q: head.0,
+                head_p: head.1,
                 hand,
                 rx: adm.rx,
                 camera: [10.0, 4.0, 1.0],
@@ -1087,6 +1104,7 @@ mod tests {
                 let inputs = Inputs {
                     tick,
                     head_q: head.0,
+                    head_p: head.1,
                     hand,
                     rx: adm.rx,
                     camera: [10.0, 4.0, 1.0],
@@ -1116,6 +1134,7 @@ mod tests {
         let inputs = Inputs {
             tick: 10,
             head_q: [0.0, 0.0, 0.0, 1.0],
+            head_p: [0.0; 3],
             hand: Hand { grip: pose, aim: pose, ok: 3, ..Hand::default() },
             rx: 0.0,
             camera: [10.0, 4.0, 1.0],
@@ -1134,7 +1153,8 @@ mod tests {
             seen.get().unwrap()
         };
         let (plain_origin, plain_dir) = cast(&mut State::default());
-        let gun = input::gun_aim::Gun { muzzle: [-0.04, 0.12, -0.58], left_free: true };
+        let gun = input::gun_aim::Gun { muzzle: [-0.04, 0.12, -0.58], left_free: true,
+            support: Some(input::gun_aim::Support { palm: [0.0, 0.0, -0.35], shoulder: None, settle_s: 0.045 }) };
         let mut st = State { gun: Some(gun), ..State::default() };
         let (origin, dir) = cast(&mut st);
         // Rig 0: forward is +x, left is +y; the muzzle is 58 cm ahead, 4 cm
@@ -1170,6 +1190,7 @@ mod tests {
         let i = |tick| Inputs {
             tick,
             head_q: [0.0, 0.0, 0.0, 1.0],
+            head_p: [0.0; 3],
             hand: hand(3),
             rx: 0.0,
             camera: [0.0; 3],

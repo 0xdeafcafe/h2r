@@ -279,6 +279,10 @@ pub struct Scene {
     pub right_up: Option<V>,
     /// The left nodes already stand at the dual-wielded left gun.
     pub dual: bool,
+    pub support_engaged: bool,
+    pub support_blocked: bool,
+    /// Artist's displacement of the animated support palm, in world axes.
+    pub support_offset: Option<V>,
     /// The free left hand's retail rest and motion ([`Layer::step`] on
     /// `l_hand` in the retail camera's frame).
     pub left_rest: NodeMatrix,
@@ -319,21 +323,39 @@ fn bend(s: V, e: V, w: V, fallback: V) -> V {
     if length(n) > 1e-4 * length(a) * length(b) { n } else { fallback }
 }
 
+/// The placed idle or animated palm on the actual first-person skeleton.
+pub(super) fn palm_centre(nodes: &[NodeMatrix], sides: &[Option<Side>], x: &NodeMatrix) -> Option<V> {
+    let mut sum = [0.0; 3];
+    let mut count = 0;
+    for (node, side) in nodes.iter().zip(sides) {
+        if *side == Some(Side::LeftFingerRoot) {
+            sum = add(sum, node.position);
+            count += 1;
+        }
+    }
+    (count > 0).then(|| x.point(scale(sum, 1.0 / count as f32)))
+}
+
 /// The left hand's target for a single gun: the retail hand on the gun
 /// (`on_gun`), or the free hand at the controller.
 fn left_hold(scene: &Scene, t: &ArmIk, on_gun: &NodeMatrix, right_hand: Option<V>) -> (Hold, Option<NodeMatrix>) {
-    let two_handed = right_hand.is_some_and(|r| length(sub(on_gun.position, r)) < t.two_hand_span);
+    let mut target = *on_gun;
+    if let Some(delta) = scene.support_offset {
+        target.position = add(target.position, delta);
+    }
+    let two_handed = scene.support_offset.is_some() || right_hand.is_some_and(|r| length(sub(on_gun.position, r)) < t.two_hand_span);
     match scene.left_controller {
         Some(c) => {
             let free = free_hand(&c, &scene.left_rest, &scene.left_layer, true, on_gun.scale, t);
             let at_wrist = rigid(&c).point(sided(t.wrist_from_grip, true));
-            if two_handed && length(sub(at_wrist, on_gun.position)) <= t.fore_grip_reach {
-                (Hold::ForeGrip, Some(*on_gun))
+            if !scene.support_blocked && two_handed &&
+                (scene.support_engaged || length(sub(at_wrist, target.position)) <= t.fore_grip_reach) {
+                (Hold::ForeGrip, Some(target))
             } else {
                 (Hold::Free, Some(free))
             }
         }
-        None if two_handed => (Hold::ForeGrip, Some(*on_gun)),
+        None if two_handed && !scene.support_blocked => (Hold::ForeGrip, Some(target)),
         None => (Hold::Retail, None),
     }
 }
@@ -374,13 +396,19 @@ pub fn pose_with(scene: &Scene, t: &ArmIk, nodes: &mut [NodeMatrix], sides: &[Op
         let Some(s) = shoulder(&scene.head, left, t) else { continue };
         let (s0, e0, w0) = (upper.position, fore.position, hand.position);
         let Some(arm) = solve_two_bone(s, target.position, length(sub(e0, s0)), length(sub(w0, e0)), pole(&body, left, up, t), t.max_reach, t.stretch_max) else { continue };
+        // A locked gun contact owns the wrist. If the stock puts that
+        // contact beyond the arm's stretch, let the shoulder reach forward
+        // by the residual, keeping the solved bones and fingers together.
+        let pin = scene.support_offset.is_some() && !scene.dual && matches!(hold, Hold::Gun | Hold::ForeGrip);
+        let residual = if pin { sub(target.position, arm.wrist) } else { [0.0; 3] };
+        let (s, elbow, wrist) = (add(s, residual), add(arm.elbow, residual), add(arm.wrist, residual));
         let old_normal = bend(s0, e0, w0, upper.up);
         let frames = (
-            frame(sub(e0, s0), old_normal, s0).zip(frame(sub(arm.elbow, s), arm.normal, s)),
-            frame(sub(w0, e0), old_normal, e0).zip(frame(sub(arm.wrist, arm.elbow), arm.normal, arm.elbow)),
+            frame(sub(e0, s0), old_normal, s0).zip(frame(sub(elbow, s), arm.normal, s)),
+            frame(sub(w0, e0), old_normal, e0).zip(frame(sub(wrist, elbow), arm.normal, elbow)),
         );
         let ((Some((u0, u1)), Some((f0, f1))), true) = (frames, hand.is_finite()) else { continue };
-        let hand_to = NodeMatrix { position: arm.wrist, ..rigid(&target) };
+        let hand_to = NodeMatrix { position: wrist, ..rigid(&target) };
         let moves = [
             u1.compose(&inverse(&u0)),
             f1.compose(&inverse(&f0)),
@@ -529,6 +557,9 @@ mod tests {
             left_controller: None,
             right_up: Some([0.0, 0.0, 1.0]),
             dual: false,
+            support_engaged: false,
+            support_blocked: false,
+            support_offset: None,
             left_rest: NodeMatrix::IDENTITY,
             left_layer: NodeMatrix::IDENTITY,
             left_drawn: true,
@@ -590,6 +621,48 @@ mod tests {
         assert_eq!(pose_with(&s, &t(), &mut nodes, &sides).left_hold, Hold::Free);
         assert!(near(x.compose(&nodes[7]).position, away.point(wrist_back), 1e-5));
         assert!(near(x.compose(&nodes[8]).position, add(away.point(wrist_back), [0.02, 0.0, 0.0]), 1e-5), "the finger rides the hand");
+    }
+
+    #[test]
+    fn an_authored_foregrip_keeps_the_animated_wrist_even_outside_the_old_span() {
+        let mut s = scene(x());
+        s.left_controller = Some(NodeMatrix::IDENTITY);
+        let wrist = NodeMatrix { position: [0.22, -0.02, -0.04], ..NodeMatrix::IDENTITY };
+        let shift = [0.01, 0.02, -0.01];
+        s.support_offset = Some(shift);
+        s.support_engaged = true;
+        let (hold, target) = left_hold(&s, &t(), &wrist, None);
+        assert_eq!(hold, Hold::ForeGrip);
+        assert_eq!(target.unwrap().position, add(wrist.position, shift));
+        s.support_blocked = true;
+        assert_eq!(left_hold(&s, &t(), &wrist, None).0, Hold::Free);
+    }
+
+    #[test]
+    fn a_launcher_seats_its_actual_fingers_even_when_the_retail_palm_hangs_below_it() {
+        let x = x();
+        let (mut nodes, sides) = arms(&x);
+        let finger_index = sides.iter().position(|s| *s == Some(Side::LeftFingerRoot)).unwrap();
+        let dangling = palm_centre(&nodes, &sides, &x).unwrap();
+        let grip = add(dangling, [0.0, -0.10, 0.18]);
+        let s = Scene { support_offset: Some(sub(grip, dangling)), ..scene(x) };
+        let posed = pose_with(&s, &t(), &mut nodes, &sides);
+        assert_eq!(posed.left_hold, Hold::ForeGrip);
+        assert!(near(x.compose(&nodes[finger_index]).position, grip, 1e-5));
+    }
+
+    #[test]
+    fn a_launcher_beyond_normal_reach_keeps_the_hand_and_fingers_on_its_grip() {
+        let x = x();
+        let (mut nodes, sides) = arms(&x);
+        let before = nodes.clone();
+        let delta = [0.2, 0.0, 0.0];
+        let s = Scene { support_offset: Some(delta), ..scene(x) };
+        let posed = pose_with(&s, &t(), &mut nodes, &sides);
+        assert!(posed.clamped && posed.left_hold == Hold::ForeGrip);
+        for i in [7, 8] {
+            assert!(near(x.compose(&nodes[i]).position, add(x.compose(&before[i]).position, delta), 1e-5));
+        }
     }
 
     #[test]
