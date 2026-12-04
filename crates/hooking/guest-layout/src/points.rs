@@ -2139,6 +2139,11 @@ points! { ALL;
     /// Clear and default a game-options block (ESI). The session start
     /// calls it right after its peer and player checks.
     OPTIONS_NEW @ 0x0013_8110: [fn(options: esi) ret 0]; "docs/apps/app/level-boot.md";
+    /// Whether a game-options block is valid (AL): stdcall `(options)`. The
+    /// session start gives up on a game it answers false to. A campaign's
+    /// wants exactly the players its "more than one player" byte promises:
+    /// one without the byte, two with it.
+    OPTIONS_CHECK @ 0x0013_8180: [fn(options: stack 0) -> al ret 4]; "docs/apps/app/level-boot.md";
     /// Whether the squad session is joinable (Live presence, AL); false
     /// for a campaign session (`0x63e7a`).
     SESSION_JOINABLE @ 0x0006_3e00: [fn() -> al ret 0]; "docs/live/coop/live-coop.md";
