@@ -283,7 +283,7 @@ def layers(args):
 # --- game-split -----------------------------------------------------------
 # Target crate of each top-level module of the `game` crate, by name, so the
 # table holds while modules move into crates/extensions/game*/src.
-SPLIT_TOP = "registration plan agent_methods agent_route guest_calls snapshot_probe mixer_meter"
+SPLIT_TOP = "registration plan agent_methods agent_route guest_calls snapshot_probe mixer_meter medal_announcer_tests"
 SPLIT_VR = ("head_eyes head_pose_server head_pose_adb head_look_glue head_audio head_testcard "
             "hand_aim_glue hand_authority hand_interact shield_hand xr_projection vr_rig vr_grip "
             "vr_capture frame_writer aim_hit pickup_cue grunt_carry_glue render_record")
