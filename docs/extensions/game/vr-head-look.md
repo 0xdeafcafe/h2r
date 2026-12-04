@@ -656,6 +656,10 @@ pose's age when its unit arrived (against its `XrTime` on
 `CLOCK_MONOTONIC`). `xr.c`'s `pose age` line adds the wait for display.
 The [Quest texture counters](../../../platform/quest/README.md) report
 the fresh-picture rate and gaps between texture updates.
+The host's completed windows are also available through the read-only
+`vr.stream.metrics` Agent API; its bounded history exposes only host stages
+through socket-write completion and does not measure Quest decode or XR
+presentation ([Agent API](../agent/agent-api-input.md)).
 `stream.c` logs why each `/eyes` connection ended and how long it
 lived; the game logs `head pose: /eyes ended: <reason>`. A silent
 stream is waited out (up to 15 s) rather than treated as closed.
@@ -1093,7 +1097,7 @@ The transform moves the skinned palette before layer 1 and layer 3 copy it.
 |---|---|
 | Two-handed weapon | Both arms keep their retail pose relative to the gun, including the support arm with left tracking lost. |
 | Arm override | `Hide` and `HideUntracked` collapse the selected arm nodes to one point. The left set is `l_*` (graph flag `0x20`). The Chief’s left region also contains right fingers. The private pose feeds the inverse bind, blends and section remaps. |
-| Dual wield | The right gun (slot 0) follows the right controller. The left gun (slot 1, the weapon object `hand_pose::Kind::LeftWeapon` names, so crossed hands keep each gun with its own hand) follows the left controller while that hand is tracked: `hand_pose::current_left_grip` places its own root with its own measured grip mirrored across the gun's left axis (`Grip::mirrored`: contact point and barrel axis Y negated, roll negated, the physical muzzle unchanged), from `DrawHands::left`. With the left hand untracked, or `Grip::left_gun` = `LeftGun::WithRight`, the left gun takes the right gun's transform. The arms stay rigid on the right gun. Render only: shot rays, the reticle points and the sim do not read the left placement. The left gun keeps its own retail dual animation and the left reticle uses its own ray. |
+| Dual wield | Each gun follows its controller by weapon identity, so crossing hands preserves ownership. The left gun uses its own mirrored grip. Its transform moves the authored left-arm nodes before inverse bind and blending. With left tracking lost or `LeftGun::WithRight` set, the left gun and arms use the right placement. The local player's left shot and reticle take their direction from the admitted left controller ([Dual wield](#dual-wield)). |
 | Look-down body | Hidden during placement. Releasing the right hand restores the retail body and rows together. |
 | Muzzle flash | `particle_set::first_person_camera` moves births through the inverse of the extract’s transform. Tracers start at the simulated muzzle. |
 | Hand samples | The tick enables hand aim. The draw samples both hands together (`hand_aim_glue::draw_hand`: `right` and `left` each `None` unless both pose bits are valid). A sample with an unusable right hand releases placement. An absent left hand beside a tracked right one is `ok` 0 in the sample and leaves the right gun alone. |

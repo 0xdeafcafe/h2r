@@ -97,6 +97,11 @@ fn from_hand_aim(r: &mut VrRigReply, l: &Last) {
 fn from_renderer(r: &mut VrRigReply, assisted: bool) {
     use native_render::{hand_pose, immersive};
 
+    if let Some(left) = immersive::aim_point_left() {
+        r.left_shot_origin = Some(left.origin);
+        r.left_shot_dir = Some(left.dir);
+    }
+
     if let Some(d) = immersive::drawn_rig() {
         r.eyes = d
             .eyes

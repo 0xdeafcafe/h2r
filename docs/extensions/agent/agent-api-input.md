@@ -710,6 +710,7 @@ how the frame was drawn. World units unless named `_m`.
 | `hit_distance`, `converged_distance` | the hand ray's first hit (null for a miss); the convergence distance hand aim aimed at |
 | `aim_point {origin, dir, distance, source}` | where the reticle stands; `source` is `hit`, `assist` (the shot assist bent the direction), `reach` (a miss) or `stub` (no sim point: a fixed distance on the camera's ray) |
 | `shot_origin`, `shot_dir`, `shot_assisted` | the shot the unit fires next |
+| `left_shot_origin`, `left_shot_dir` | the latest predicted left aim point's origin and direction, or null when unavailable |
 | `gun {camera, x, grip_in_camera, from_weapon, retail_grip_world, placed_grip_world}` | the retail camera frame the first person was composed in, the transform `X` the extract applied, the retail grip `R` in that camera frame, whether the grip comes from the right weapon’s posed root and contact offset (false uses `GRIP_IN_CAMERA`), and where the retail grip stood and where `X` put it (the second is `grip_world` when the gun lands on the hand) |
 | `eyes [{position, forward, up, fov, near, far, reticle_ndc}]` | the cameras of the newest immersive draw, left first, and the reticle in each eye's clip space |
 | `pickup {object, kind, world, prompt, occluded, hidden, bracket_ndc, label}` | the item the retail interaction names while its prompt shows ([the pickup cue](../game/vr-head-look.md#the-pickup-cue)): its datum, the record's kind (1 or 7), its world point, the prompt's text, whether a cast from the unit's eye hits a wall first, why the newest walk drew no bracket (`ui`, `fade`, `zoom`, `occluded`, `behind`; null: drawn), where each eye stood it in clip space and the label under it while a hand is near (`Take X`, `Swap Y for X`; null: the prompt is the label). Null with no candidate |
@@ -756,6 +757,22 @@ or a port held by another process, is refused by name
 Types `VrStreamStartParams`, `VrStreamStatus` in
 `crates/extensions/agent-proto/src/vr.rs`; the methods in
 `crates/extensions/game/src/head_look_glue.rs`.
+
+`vr.stream.metrics {limit?}` is read-only; it returns up to 120 once-per-second
+completed pose-to-picture windows (30 by default), oldest first. Each row has
+its monotonic game-relative time, completed-frame count, newest frame and pose
+ids, and per-stage sample count plus p50/p95/latest milliseconds from pose
+receipt to `drawn`, `fed`, `encoded` and `sent`, plus encoder-slot replacement
+and ring-skip counts. A stage's times are null when no frame in that window
+has that timestamp; `count` is the number of frames that did. The
+reply's `active` says whether an `/eyes` client is attached; an empty
+`windows` array means no pose-backed access unit has completed. Increasing
+`last_window_age_ms` means no new timing window has completed; it does not
+invent a zero-rate sample. The values end at the host's socket write. The Quest measures decode and
+texture updates separately. `limit: 0` is treated as
+one; values above 120 are capped. Types `VrStreamMetricsParams`,
+`VrStreamMetricsReply`, and `VrStreamMetricsWindow` are in
+`crates/extensions/agent-proto/src/vr.rs`.
 
 #### `vr.grip`, `vr.grip.set` and `vr.grip.reset`: the grip contact, live
 

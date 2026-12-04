@@ -481,6 +481,7 @@ mod latency {
     use std::sync::Mutex;
     use std::sync::atomic::Ordering;
     use std::time::Instant;
+    use agent_proto::{VrStreamDelayStats, VrStreamMetricsReply, VrStreamMetricsWindow};
 
     struct Stage {
         frame: u64,
@@ -494,13 +495,16 @@ mod latency {
     /// Frames kept while their units are in flight.
     const IN_FLIGHT: usize = 256;
 
-    type Columns = [f32; 4];
+    type Columns = [Option<f32>; 4];
 
     static STAGES: Mutex<VecDeque<Stage>> = Mutex::new(VecDeque::new());
     /// Finished frames' columns (`drawn`, `fed`, `encoded`, `sent`, ms)
     /// since the last line, and the newest frame's.
     static DONE: Mutex<(Vec<Columns>, Option<(u64, u64, Columns)>)> =
         Mutex::new((Vec::new(), None));
+    /// Once-per-second completed windows exposed to the read-only agent API.
+    const HISTORY: usize = 120;
+    static WINDOWS: Mutex<VecDeque<VrStreamMetricsWindow>> = Mutex::new(VecDeque::new());
 
     /// A frame the readback handed over, with the pose it was drawn from.
     /// A frame with no pose (floating) is not measured.
@@ -537,12 +541,11 @@ mod latency {
         };
         let stage = stages.remove(at).expect("found");
         drop(stages);
-        let ms = |t: Instant| t.saturating_duration_since(stage.pose).as_secs_f32() * 1e3;
         let columns = [
-            stage.drawn.map_or(0.0, ms),
-            ms(stage.fed),
-            stage.encoded.map_or(0.0, ms),
-            ms(now),
+            stage.drawn.map(|at| elapsed_ms(stage.pose, at)),
+            Some(elapsed_ms(stage.pose, stage.fed)),
+            stage.encoded.map(|at| elapsed_ms(stage.pose, at)),
+            Some(elapsed_ms(stage.pose, now)),
         ];
         let mut done = DONE.lock().unwrap_or_else(|e| e.into_inner());
         done.0.push(columns);
@@ -553,6 +556,21 @@ mod latency {
         sorted[((sorted.len() as f32 * q).ceil() as usize).clamp(1, sorted.len()) - 1]
     }
 
+    fn elapsed_ms(start: Instant, end: Instant) -> f32 {
+        end.saturating_duration_since(start).as_secs_f32() * 1e3
+    }
+
+    fn stage(samples: &[Columns], latest: Columns, index: usize) -> VrStreamDelayStats {
+        let mut values: Vec<f32> = samples.iter().filter_map(|sample| sample[index]).collect();
+        values.sort_by(f32::total_cmp);
+        VrStreamDelayStats {
+            count: values.len(),
+            p50_ms: (!values.is_empty()).then(|| quantile(&values, 0.5)),
+            p95_ms: (!values.is_empty()).then(|| quantile(&values, 0.95)),
+            latest_ms: latest[index],
+        }
+    }
+
     /// The line for the frames finished since the last one, and the
     /// counts the slot and the ring dropped; `None` when nothing was.
     pub fn line() -> Option<String> {
@@ -561,30 +579,115 @@ mod latency {
             (std::mem::take(&mut done.0), done.1.take())
         };
         let (last_frame, last_pose, last) = last?;
+        let at_ms = super::START.elapsed().as_millis().min(u64::MAX as u128) as u64;
+        let window = VrStreamMetricsWindow {
+            at_ms,
+            count: samples.len(),
+            frame_id: last_frame,
+            pose_id: last_pose,
+            drawn: stage(&samples, last, 0),
+            fed: stage(&samples, last, 1),
+            encoded: stage(&samples, last, 2),
+            sent: stage(&samples, last, 3),
+            encoder_slot_replaced: super::REPLACED.swap(0, Ordering::Relaxed),
+            ring_skipped: super::SKIPPED.swap(0, Ordering::Relaxed),
+        };
+        {
+            let mut windows = WINDOWS.lock().unwrap_or_else(|e| e.into_inner());
+            push_history(&mut windows, window);
+        }
         let mut out = format!(
             "head eyes: latency, pose received to (ms, median/p95 over {} frames):",
-            samples.len()
+            window.count
         );
-        for (i, name) in ["drawn", "fed", "encoded", "sent"].into_iter().enumerate() {
-            let mut values: Vec<f32> = samples.iter().map(|sample| sample[i]).collect();
-            values.sort_by(f32::total_cmp);
+        for (name, stats) in [
+            ("drawn", window.drawn),
+            ("fed", window.fed),
+            ("encoded", window.encoded),
+            ("sent", window.sent),
+        ]
+        .into_iter()
+        {
             out.push_str(&format!(
                 " {name} {:.0}/{:.0}",
-                quantile(&values, 0.5),
-                quantile(&values, 0.95)
+                stats.p50_ms.unwrap_or(0.0),
+                stats.p95_ms.unwrap_or(0.0),
             ));
         }
         out.push_str(&format!(
             "; frame {last_frame} (pose {last_pose}): {:.0}/{:.0}/{:.0}/{:.0}; encoder slot replaced {} frames, ring skipped {} units",
-            last[0],
-            last[1],
-            last[2],
-            last[3],
-            super::REPLACED.swap(0, Ordering::Relaxed),
-            super::SKIPPED.swap(0, Ordering::Relaxed),
+            window.drawn.latest_ms.unwrap_or(0.0),
+            window.fed.latest_ms.unwrap_or(0.0),
+            window.encoded.latest_ms.unwrap_or(0.0),
+            window.sent.latest_ms.unwrap_or(0.0),
+            window.encoder_slot_replaced,
+            window.ring_skipped,
         ));
         Some(out)
     }
+
+    pub fn metrics(limit: Option<usize>) -> VrStreamMetricsReply {
+        let limit = limit.unwrap_or(30).clamp(1, HISTORY);
+        let now_ms = super::START.elapsed().as_millis().min(u64::MAX as u128) as u64;
+        let windows = WINDOWS.lock().unwrap_or_else(|e| e.into_inner());
+        let selected = select(&windows, limit);
+        let last_window_age_ms = windows.back().map(|window| now_ms.saturating_sub(window.at_ms));
+        VrStreamMetricsReply {
+            active: super::wants(),
+            last_window_age_ms,
+            windows: selected,
+        }
+    }
+
+    fn select(windows: &VecDeque<VrStreamMetricsWindow>, limit: usize) -> Vec<VrStreamMetricsWindow> {
+        windows.iter().skip(windows.len().saturating_sub(limit)).copied().collect()
+    }
+
+    fn push_history(windows: &mut VecDeque<VrStreamMetricsWindow>, window: VrStreamMetricsWindow) {
+        if windows.len() == HISTORY {
+            windows.pop_front();
+        }
+        windows.push_back(window);
+    }
+
+
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn stream_metrics_history_returns_the_newest_bounded_windows() {
+            use agent_proto::VrStreamMetricsWindow;
+            let mut windows = VecDeque::new();
+            for at_ms in 0..125 {
+                push_history(&mut windows, VrStreamMetricsWindow { at_ms, ..Default::default() });
+            }
+            assert_eq!(windows.len(), 120);
+            assert_eq!((windows.front().unwrap().at_ms, windows.back().unwrap().at_ms), (5, 124));
+            let all = select(&windows, HISTORY);
+            assert_eq!(all.len(), 120);
+            assert_eq!((all[0].at_ms, all[119].at_ms), (5, 124));
+            let last = select(&windows, 2);
+            assert_eq!(last.iter().map(|window| window.at_ms).collect::<Vec<_>>(), [123, 124]);
+        }
+
+        #[test]
+        fn stream_metrics_keep_missing_stages_null() {
+            let rows = [[None, Some(12.0), None, Some(20.0)]];
+            let missing = stage(&rows, rows[0], 0);
+            assert_eq!(missing.count, 0);
+            assert_eq!((missing.p50_ms, missing.p95_ms, missing.latest_ms), (None, None, None));
+        }
+
+    }
+}
+
+/// Recent completed eye-stream timing windows for `vr.stream.metrics`.
+/// Empty `windows` means no pose-backed access unit has completed; an increasing
+/// `last_window_age_ms` exposes an ongoing stall without inventing samples.
+pub fn metrics(limit: Option<usize>) -> agent_proto::VrStreamMetricsReply {
+    latency::metrics(limit)
 }
 
 /// Three synthetic frames through the sidecar, for `GET
@@ -1623,18 +1726,27 @@ mod tests {
 
     #[test]
     fn the_latency_line_counts_from_the_pose_to_the_socket() {
+        let frame = 0xfeed;
+        let pose_id = 0xbeef;
         let pose_at = Instant::now();
-        latency::fed(7, 70, Some(pose_at), Some(pose_at), Instant::now());
-        latency::encoded(7);
-        latency::sent(7);
+        latency::fed(frame, pose_id, Some(pose_at), Some(pose_at), Instant::now());
+        latency::encoded(frame);
+        latency::sent(frame);
         // A floating frame (no pose) is not measured.
         latency::fed(8, 0, None, None, Instant::now());
         latency::sent(8);
         let line = latency::line().expect("one frame finished");
         assert!(line.contains("over 1 frames"), "{line}");
-        assert!(line.contains("frame 7 (pose 70)"), "{line}");
+        assert!(line.contains("frame 65261 (pose 48879)"), "{line}");
+        let snapshot = latency::metrics(Some(1));
+        let window = snapshot.windows.iter().find(|window| window.frame_id == frame).unwrap();
+        assert_eq!((window.count, window.pose_id), (1, pose_id));
+        assert!(window.drawn.p50_ms.unwrap() <= window.fed.p50_ms.unwrap());
+        assert!(window.fed.p50_ms.unwrap() <= window.encoded.p50_ms.unwrap());
+        assert!(window.encoded.p50_ms.unwrap() <= window.sent.p50_ms.unwrap());
         assert!(latency::line().is_none(), "the second's frames are taken");
     }
+
 
     #[test]
     fn the_eye_rects_are_the_frames_halves() {

@@ -378,6 +378,11 @@ pub struct VrRigReply {
     pub shot_origin: Option<[f32; 3]>,
     pub shot_dir: Option<[f32; 3]>,
     pub shot_assisted: Option<bool>,
+    /// Latched predicted left aim point's origin and direction, when available.
+    #[serde(default)]
+    pub left_shot_origin: Option<[f32; 3]>,
+    #[serde(default)]
+    pub left_shot_dir: Option<[f32; 3]>,
     pub gun: Option<VrGun>,
     /// The eyes of the newest immersive draw, left first.
     pub eyes: Vec<VrEyeCamera>,
@@ -541,6 +546,57 @@ pub struct VrStreamStatus {
     pub pid: u32,
 }
 
+/// `vr.stream.metrics`: how many completed pose-to-picture windows to return.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct VrStreamMetricsParams {
+    /// Oldest windows are dropped from the reply first; defaults to 30 and
+    /// is capped at the service's 120-window history.
+    pub limit: Option<usize>,
+}
+
+/// One completed once-per-second eye-stream timing window.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct VrStreamDelayStats {
+    /// Milliseconds from pose receipt to this stage, over completed frames.
+    pub count: usize,
+    pub p50_ms: Option<f32>,
+    pub p95_ms: Option<f32>,
+    /// Milliseconds for the newest completed frame in this window.
+    pub latest_ms: Option<f32>,
+}
+
+/// One completed once-per-second eye-stream timing window.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct VrStreamMetricsWindow {
+    /// Milliseconds since this game's eye metrics clock started.
+    pub at_ms: u64,
+    /// Frames that reached socket-write completion in this window.
+    pub count: usize,
+    pub frame_id: u64,
+    pub pose_id: u64,
+    pub drawn: VrStreamDelayStats,
+    pub fed: VrStreamDelayStats,
+    pub encoded: VrStreamDelayStats,
+    pub sent: VrStreamDelayStats,
+    /// Frames replaced in the encoder's one-slot inbox during this window.
+    pub encoder_slot_replaced: u64,
+    /// Access units skipped in the bounded stream ring during this window.
+    pub ring_skipped: u64,
+}
+
+/// `vr.stream.metrics` reply. An empty history means no completed timing
+/// window has been recorded; a stale last window makes a stream stall visible.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct VrStreamMetricsReply {
+    /// An `/eyes` client is attached to the encoder tap.
+    pub active: bool,
+    /// Milliseconds since the latest completed window, null before one exists.
+    pub last_window_age_ms: Option<u64>,
+    /// Oldest to newest; bounded to at most 120 windows.
+    pub windows: Vec<VrStreamMetricsWindow>,
+}
+
 #[cfg(test)]
 mod stream_tests {
     use super::*;
@@ -552,5 +608,18 @@ mod stream_tests {
         let p: VrStreamStartParams = serde_json::from_value(serde_json::json!({"port": 9000, "lan": true})).unwrap();
         assert_eq!((p.port, p.lan), (Some(9000), true));
         assert!(serde_json::from_value::<VrStreamStartParams>(serde_json::json!({"host": "x"})).is_err());
+    }
+
+    #[test]
+    fn stream_metrics_defaults_and_refuses_unknown_fields() {
+        assert_eq!(
+            serde_json::from_value::<VrStreamMetricsParams>(serde_json::json!({})).unwrap(),
+            VrStreamMetricsParams { limit: None }
+        );
+        assert_eq!(
+            serde_json::from_value::<VrStreamMetricsParams>(serde_json::json!({"limit": 8})).unwrap().limit,
+            Some(8)
+        );
+        assert!(serde_json::from_value::<VrStreamMetricsParams>(serde_json::json!({"reset": true})).is_err());
     }
 }

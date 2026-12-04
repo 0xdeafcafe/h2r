@@ -120,6 +120,35 @@ fn private_owner(written: &[WrittenRecord], record: u16) -> Option<(u32, u32)> {
     written.iter().find(|w| w.record == record).map(|w| (w.owner, w.lighting))
 }
 
+/// The palette applies the right gun's placement after blending. This delta
+/// puts the left nodes in the right gun's frame before inverse bind and blend.
+fn move_left_arm(nodes: &mut [frame_scene::NodeMatrix], sides: &[Option<hand_pose::Side>],
+                 delta: &frame_scene::NodeMatrix) {
+    for (node, side) in nodes.iter_mut().zip(sides) {
+        if *side == Some(hand_pose::Side::Left) {
+            *node = delta.compose(node);
+        }
+    }
+}
+
+fn split_arm_pose(scratch: &mut Staged<'_>, pose: u32, sides: &[Option<hand_pose::Side>],
+                  delta: &frame_scene::NodeMatrix) -> Result<()> {
+    if sides.len() > 64 { return Err(Refusal::Layout) }
+    const MATRIX_SIZE: u32 = frame_scene::NODE_MATRIX_SIZE as u32;
+    for (i, &side) in sides.iter().enumerate() {
+        if side != Some(hand_pose::Side::Left) { continue }
+        let address = at(pose, i as u32 * MATRIX_SIZE)?;
+        let node = delta.compose(&palette::matrix(scratch, address, i as u32, false)?);
+        let mut bytes = [0; frame_scene::NODE_MATRIX_SIZE];
+        let values = [node.scale].into_iter().chain(node.forward).chain(node.left).chain(node.up).chain(node.position);
+        for (dst, value) in bytes.chunks_exact_mut(4).zip(values) {
+            dst.copy_from_slice(&value.to_le_bytes());
+        }
+        scratch.write(address, &bytes)?;
+    }
+    Ok(())
+}
+
 /// Collapse hidden nodes before inverse bind, weighted blends and section remaps.
 fn mask_arm_pose(scratch: &mut Staged<'_>, pose: u32, sides: &[Option<hand_pose::Side>], placement: &hand_pose::Placement) -> Result<()> {
     if sides.len() > 64 { return Err(Refusal::Layout) }
@@ -190,6 +219,8 @@ fn extract(
         let grip = measured(Some(row.owner)).unwrap_or_default();
         hand_pose::current_left_grip(&camera, Some(&row.root), &grip)
     });
+    let left_arm_delta = gun.as_ref().zip(left_gun.as_ref())
+        .map(|(right, left)| hand_pose::inverse(&right.x).compose(&left.x));
     let placement_of = |kind: Kind| match kind {
         Kind::LeftWeapon => left_gun.as_ref().or(gun.as_ref()),
         _ => gun.as_ref(),
@@ -201,6 +232,9 @@ fn extract(
     if let (Some(placement), Some(set)) = (&gun, set) {
         for arms in roots.iter().filter(|row| row.moved && row.owner == owner) {
             if let Some(sides) = set.arm_sides.get(&arms.model) {
+                if let Some(delta) = &left_arm_delta {
+                    split_arm_pose(&mut scratch, arms.pose, sides, delta)?;
+                }
                 mask_arm_pose(&mut scratch, arms.pose, sides, placement)?;
             }
         }
@@ -293,6 +327,13 @@ fn extract(
                         if n > 64 { return Err(Refusal::Layout) }
                         object.nodes = (0..n as u32).map(|i| palette::matrix(m, at(row.pose, i * 0x34)?, i, false))
                             .collect::<Result<_>>()?;
+                    }
+                    if kind == Kind::Arms && let Some(delta) = &left_arm_delta {
+                        move_left_arm(&mut object.nodes, sides, delta);
+                        let a = object.sphere.0;
+                        let b = delta.point(a);
+                        let distance = (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f32>().sqrt();
+                        object.sphere.1 += distance;
                     }
                     placement.move_nodes(kind, &mut object.nodes, sides);
                     object.sphere.0 = placement.x.point(object.sphere.0);
@@ -435,6 +476,28 @@ mod tests {
             fov: 1., projection_xy: None, near: 0.1, far: 100., viewport: [0, 0, 480, 640] };
         const UNIT: u32 = 0xe001_0001;
         (camera, row(UNIT, true, [0., 0., 0.9]), row(0xe002_0002, true, [0.15, -0.06, 0.92]), row(0xe003_0003, true, [0.15, 0.06, 0.92]))
+    }
+
+    #[test]
+    fn crossed_hands_split_only_left_arm() {
+        use hand_pose::{Anchors, Grip, GunHand, Side};
+        let (camera, _, right, left) = dual_setup();
+        let at = |y| GunHand { offset: [0.3, y, -0.2], forward: [1., 0., 0.], up: [0., 0., 1.] };
+        let grip = Grip::default();
+        let r = hand_pose::place(&camera, Anchors::root(Some(&right.root)), Some(&at(0.25)), true, &grip).unwrap();
+        let angled = GunHand { forward: [0., 1., 0.], ..at(-0.25) };
+        let l = hand_pose::place(&camera, Anchors::root(Some(&left.root)), Some(&angled), true, &grip.mirrored()).unwrap();
+        let original = [frame_scene::NodeMatrix::IDENTITY; 3];
+        let sides = [Some(Side::Right), Some(Side::Left), None];
+        let mut nodes = original;
+        let delta = hand_pose::inverse(&r.x).compose(&l.x);
+        move_left_arm(&mut nodes, &sides, &delta);
+        hand_pose::apply_nodes(&r.x, &mut nodes);
+        assert_eq!(nodes[0], r.x.compose(&original[0]));
+        assert_eq!(nodes[2], r.x.compose(&original[2]));
+        let expected = l.x.compose(&original[1]);
+        assert!(nodes[1].position.iter().zip(expected.position).all(|(a, b)| (a - b).abs() < 1e-5));
+        assert!(nodes[1].forward.iter().zip(expected.forward).all(|(a, b)| (a - b).abs() < 1e-5));
     }
 
     #[test]

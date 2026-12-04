@@ -73,7 +73,8 @@ pub use vr::{
     VrAimPoint, VrAngles, VrCaptureParams, VrCaptureReply, VrEye, VrEyeCamera, VrFrame, VrGates, VrGun, VrHand,
     VrHandsReply, VrHandsSetParams, VrInstance, VrPad, VrPose, VrPoseSetParams, VrPoseSetReply, VrRigHand,
     VrInteract, VrPickup, VrProjectionGeneration, VrProjectionReply, VrProjectionSetParams,
-    VrRigParams, VrRigReply, VrScaleReply, VrScaleSetParams, VR_STREAM_PORT, VrStreamStartParams, VrStreamStatus,
+    VrRigParams, VrRigReply, VrScaleReply, VrScaleSetParams, VR_STREAM_PORT, VrStreamDelayStats,
+    VrStreamMetricsParams, VrStreamMetricsReply, VrStreamMetricsWindow, VrStreamStartParams, VrStreamStatus,
 };
 pub use vr_grip::{VrGripDoc, VrGripReply, VrGripResetParams, VrGripSetParams, VrGripState};
 pub use render_effects::{RenderEffect, RenderEffects, RenderEffectsParams};
@@ -411,6 +412,8 @@ pub mod method {
     pub const VR_STREAM_START: &str = "vr.stream.start";
     /// The headset service's state ([`crate::VrStreamStatus`]).
     pub const VR_STREAM_STATUS: &str = "vr.stream.status";
+    /// Recent completed pose-to-picture timing windows ([`crate::VrStreamMetricsParams`], [`crate::VrStreamMetricsReply`]).
+    pub const VR_STREAM_METRICS: &str = "vr.stream.metrics";
     /// Close the headset service, release the headset's input and end its streams.
     pub const VR_STREAM_STOP: &str = "vr.stream.stop";
     pub const VR_PROJECTION: &str = "vr.projection";

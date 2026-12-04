@@ -23,7 +23,8 @@
 use agent_proto::{
     HeadAppliedView, HeadCurrent, HeadParams, HeadRequest, HeadTestcardParams, HeadTestcardReply, RpcError, VrHand,
     VrCaptureParams, VrHandsReply, VrHandsSetParams, VrPad, VrPose, VrPoseSetParams, VrPoseSetReply, VrRigParams,
-    VrScaleReply, VrScaleSetParams, VrStreamStartParams, VrStreamStatus, VR_STREAM_PORT, code, method,
+    VrScaleReply, VrScaleSetParams, VrStreamMetricsParams, VrStreamStartParams, VrStreamStatus, VR_STREAM_PORT, code,
+    method,
 };
 use hooks::{Builder, Feature, Manifest, Registry};
 
@@ -586,6 +587,15 @@ fn install_methods(agent: &agent::Agent) {
         encode(vr_stream_start(params).map_err(|why| RpcError::new(code::UNAVAILABLE, why))?)
     });
     agent.add_game_method(method::VR_STREAM_STATUS, agent::Access::Read, move |_, _| encode(vr_stream_status()));
+    agent.add_game_method(method::VR_STREAM_METRICS, agent::Access::Read, |params, _| {
+        let params = if params.is_null() {
+            VrStreamMetricsParams::default()
+        } else {
+            serde_json::from_value::<VrStreamMetricsParams>(params).map_err(|err| invalid(err.to_string()))?
+        };
+        serde_json::to_value(crate::head_eyes::metrics(params.limit))
+            .map_err(|err| RpcError::new(code::UNAVAILABLE, err.to_string()))
+    });
     agent.add_game_method(method::VR_STREAM_STOP, agent::Access::Act, move |_, _| encode(vr_stream_stop()));
     agent.add_game_method(method::VR_SCALE, agent::Access::Read, |_, _| {
         serde_json::to_value(vr_scale(None).map_err(invalid)?)
