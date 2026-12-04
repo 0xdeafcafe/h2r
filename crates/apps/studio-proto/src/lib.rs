@@ -622,6 +622,7 @@ pub mod method {
     pub const MODEL_PHYSICS_SET: &str = "model.physics.set";
     pub const MODEL_COLLISION_FROM_RENDER: &str = "model.collision_from_render";
     pub const MODEL_RENDER: &str = "model.render";
+    pub const MODEL_GRIP_DRAFT: &str = "model.grip_draft";
     pub const MODEL_CHECK: &str = "model.check";
     pub const MODEL_COLORS: &str = "model.colors";
     pub const MODEL_EMBLEM: &str = "model.emblem";

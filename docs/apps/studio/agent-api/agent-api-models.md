@@ -81,6 +81,16 @@ several tags is `INVALID_PARAMS` with the candidates.
   `doc.undo` and `doc.redo` with `"doc": "tags"` to undo or redo it in
   one step. The result's `warning` flags stale rigid-body bounds and
   mass properties on a change and is null if the value matches.
+- `model.grip_draft {tag, grip, scene?, variant?, character?, biped?,
+  hands?, size?, out?}`: the VR grip tool's Draft. The weapon's model as
+  `model.render` draws it (`scene` `first_person`, the default, or
+  `third_person`), from a side camera and a top camera side by side in one
+  PNG (`size` is each view's), with the `grip` document's marks over both:
+  the barrel axis, the muzzle on the model, the hand box and its thumb,
+  the contact and a chip for each arm. `grip` is drawn as given, saved or
+  not. The answer has `path`, `width`, `height`, `model_pixels` (pixels off
+  the background before the marks), `pieces`, `cameras` and `notes`.
+  `bench.stage {tool: "vr_grip"}` calls it for the open grip.
 - `model.render {tag, view?, variant?, character?, biped?, hands?,
   size?, camera?, out?}`: the model drawn offscreen through the
   viewport's native object renderer

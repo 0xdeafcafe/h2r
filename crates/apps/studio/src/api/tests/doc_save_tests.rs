@@ -130,34 +130,16 @@ fn the_baked_smg_pose_opens_offline_and_saves_as_a_package_item() {
 }
 
 #[test]
-fn the_grip_tools_draft_is_a_png_with_no_game_and_an_edit_changes_it() {
-    let t = Temp::new("vr-grip-draft");
+fn the_grip_tools_draft_says_what_it_lacks_before_it_draws() {
+    let t = Temp::new("vr-grip-draft-lacks");
     let mut app = App::new();
     app.set_data_root(t.path("data"));
     let mut api = Api::new();
-    let id = "item:vr:7";
-    // No grip open: the Draft says so.
-    assert_eq!(
-        code_of(api.call(&mut app, m::BENCH_STAGE, json!({"view": "draft", "tool": "vr_grip"}))),
-        code::NO_DOCUMENT
-    );
-    app.dispatch(Action::OpenAsset { asset: id.into(), map: None });
-    let doc = app.front_doc().unwrap();
-
-    let draw = |api: &mut Api, app: &mut App, name: &str| -> Vec<u8> {
-        let out = t.path(name);
-        let r = call(api, app, m::BENCH_STAGE, json!({"view": "draft", "tool": "vr_grip", "out": out}));
-        assert_eq!(r["view"], "draft");
-        assert_eq!(r["started"], false);
-        assert!(r["draft"]["covered"].as_u64().unwrap() > 500);
-        std::fs::read(r["draft"]["path"].as_str().unwrap()).unwrap()
-    };
-    let before = draw(&mut api, &mut app, "before.png");
-    assert_eq!(&before[1..4], b"PNG");
-    assert_eq!(draw(&mut api, &mut app, "again.png"), before);
-
-    let mut draft = app.vr_grip(doc).unwrap().draft.clone();
-    draft.grip.p[0] += 0.03;
-    app.vr_grip_mut(doc).unwrap().edit(draft, false);
-    assert_ne!(draw(&mut api, &mut app, "after.png"), before);
+    let ask = json!({"view": "draft", "tool": "vr_grip"});
+    // No grip open.
+    assert_eq!(code_of(api.call(&mut app, m::BENCH_STAGE, ask.clone())), code::NO_DOCUMENT);
+    // A grip, and no map to draw its weapon from: the weapon's model needs one.
+    app.dispatch(Action::OpenAsset { asset: "item:vr:7".into(), map: None });
+    assert_eq!(code_of(api.call(&mut app, m::BENCH_STAGE, ask)), code::NO_DOCUMENT);
+    assert_eq!(code_of(api.call(&mut app, m::BENCH_STAGE, json!({"view": "draft", "tool": "grip"}))), code::INVALID_PARAMS);
 }

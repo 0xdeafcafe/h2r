@@ -173,6 +173,8 @@ pub struct Studio {
     modeling: modeling::ModelingPanel,
     /// Play and pair (the Game panel; `crate::play`).
     pub play: play::PlayUi,
+    /// The VR grip tool's stage picture (`vr_grip::GripView`).
+    grip_view: vr_grip::GripView,
     /// The Tags tab's UI state, including its field panel.
     pub tags: tags::TagsUi,
     /// The Scripts tab's searches.
@@ -336,6 +338,7 @@ impl Studio {
             inspector: inspector::InspectorState::default(),
             modeling: modeling::ModelingPanel::default(),
             play: play::PlayUi::default(),
+            grip_view: Default::default(),
             tags: tags::TagsUi::default(),
             scripts: scripts::ScriptsUi::default(),
             library: library::LibraryUi::default(),
@@ -405,6 +408,8 @@ impl Studio {
         // game link sends the reload they queue.
         game_script::poll(app);
         self.play.update(app);
+        let paired = self.play.play.is_paired();
+        self.grip_view.service(app, api, gpu, paired);
         // What the agent API opened or closed since the last frame. The
         // scope names the editor a document with no address opens in; the
         // frame itself never changes shape with it.

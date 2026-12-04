@@ -1262,7 +1262,7 @@ impl Api {
                 format!("no method {method} (session.methods lists them)"),
             ));
         };
-        let params = match params {
+        let mut params = match params {
             Value::Null => Value::Object(Default::default()),
             Value::Object(o) => Value::Object(o),
             other => {
@@ -1283,6 +1283,23 @@ impl Api {
             return Err(e);
         }
         check_params(d, &params)?;
+        // A tool's own Draft (`bench.stage {tool}`) is another provider's
+        // picture: drawn here, then handed to the stage as `_made`. Diff
+        // compares it unless the call names a `draft` of its own.
+        if method == m::BENCH_STAGE
+            && let Some(tool) = params.get("tool").and_then(Value::as_str).map(str::to_owned)
+        {
+            bench_draft::check_tool(&tool)?;
+            let view = params.get("view").and_then(Value::as_str).unwrap_or("");
+            let wants = view == "draft" || (view == "diff" && params.get("draft").is_none());
+            if wants {
+                let made = bench_draft::make(self, app, &tool, &P(&params))?;
+                if view == "diff" {
+                    params["draft"] = made["path"].clone();
+                }
+                params["_made"] = made;
+            }
+        }
         if agent_proto::memory_serve::supports(method) {
             return agent_proto::memory_serve::call(method, params);
         }

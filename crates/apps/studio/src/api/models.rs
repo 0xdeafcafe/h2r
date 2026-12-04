@@ -151,6 +151,13 @@ fn methods() -> Vec<MethodDef> {
                     r#"{"tag":"pogo_unsc","map":"court","view":"ground","size":[64,48],"out":"$OUT/model.png"}"#,
                 ),
                 def(
+                    m::MODEL_GRIP_DRAFT,
+                    "The VR grip tool's Draft: the weapon's model drawn as model.render draws it (the first-person model and the player's hands, or `scene: third_person` on a biped's hand), from a side camera and a top camera side by side in one PNG, with the grip's marks over each: the barrel axis, the muzzle on the model, the hand box and its thumb (the roll), the contact, and a chip for each arm. `grip` is the document drawn, saved or not. Needs a map with the weapon (model.render's rules) and a GPU (NO_GPU). `bench.stage {tool: \"vr_grip\"}` calls it for the open grip",
+                    with_map(r#""tag":"string (the weapon)","grip":"object (the VrGripDoc)","scene?":"first_person|third_person","variant?":"string","character?":"integer","biped?":"string","hands?":"boolean","size?":"[w,h] (each view, default [480,360])","out?":"string""#),
+                    r#"{"path":"string","width":"integer (both views)","height":"integer","views":"[side,top]","scene":"string","model_pixels":"integer (pixels off the background, before the marks)","pieces":"[object]","cameras":"[object]","notes":"[string]"}"#,
+                    r#"{"tag":"pogo_unsc","map":"court","grip":{"format":1,"weapon":"pogo_unsc","character":"all","grip":{"from":"root","p":[0.02,0,-0.01]},"barrel":{"from":"root","axis":[1,0,0],"roll_deg":0},"arms":{"right":"rigid","left":"hide"},"animation":"locked"},"out":"$OUT/grip.png"}"#,
+                ),
+                def(
                     m::MODEL_CHECK,
                     "Check an object or weapon as content: a missing or empty first-person block, links that do not resolve, markers the game reads that the model lacks, variant permutations without sections, untextured materials, and the map's tag memory left. Each finding: {code, severity (error|warning|note), message, tag, path (its tag.set path, or null)}",
                     with_map(r#""tag":"string","variant?":"string""#),
@@ -170,7 +177,7 @@ impl Provider for Models {
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
         if !matches!(
             method,
-            m::MODEL_LIST | m::MODEL_READ | m::MODEL_RENDER | m::MODEL_CHECK
+            m::MODEL_LIST | m::MODEL_READ | m::MODEL_RENDER | m::MODEL_GRIP_DRAFT | m::MODEL_CHECK
         ) {
             return None;
         }
@@ -197,6 +204,7 @@ impl Models {
             m::MODEL_LIST => self.list(p),
             m::MODEL_READ => self.read(p),
             m::MODEL_RENDER => self.render(p),
+            m::MODEL_GRIP_DRAFT => self.grip_draft(p),
             m::MODEL_CHECK => self.check(p),
             _ => Err(err(code::METHOD_NOT_FOUND, format!("no method {method}"))),
         }
@@ -1594,5 +1602,6 @@ mod checks {
     }
 }
 
+mod grip;
 #[cfg(test)]
 pub(crate) mod tests;
