@@ -164,7 +164,7 @@ pub fn load_with(open: &Open<'_>) -> Result<Skull, String> {
             continue;
         };
         let ctx = tags::object::Context::read(&mut map).map_err(|e| format!("{name}: {e}"))?;
-        let mut raw = crate::native_world_glue::Raw(files);
+        let mut raw = crate::world_read::Raw(files);
         let loaded = native_render::model_load::load_object_model(&mut map, &ctx, &mut raw, id)
             .map_err(|e| format!("{name} {tag}: {e}"))?;
         let rest = ShowcaseMesh::from_model(&loaded.model)

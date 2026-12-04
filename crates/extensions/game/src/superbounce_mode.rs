@@ -674,7 +674,7 @@ fn scan(key: &ScanKey) -> Result<Scanned, String> {
     if map.header().checksum != key.checksum {
         return Err("the mounted map file is not the loaded one".into());
     }
-    let mut raw = crate::native_world_glue::Raw(files);
+    let mut raw = crate::world_read::Raw(files);
     scan_one(&mut map, &mut raw, key.bsp)
 }
 

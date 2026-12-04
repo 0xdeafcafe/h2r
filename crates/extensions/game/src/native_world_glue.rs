@@ -40,7 +40,8 @@ use native_render::light_gpu::TextureDim;
 use native_render::load::{self, LoadedWorld};
 /// The decodes and the draw filter live in the renderer, where the editor
 /// and Theater's host view share them.
-pub use native_render::load::{decode_first, decode_image, decode_lightmap};
+pub use native_render::load::{decode_first, decode_lightmap};
+pub use crate::world_read::decode_image;
 pub use native_render::world::keep_draws;
 // The stage decoder moved to native-render, so the editor decodes stage
 // images the same way (docs/apps/studio/editor.md).
@@ -1283,23 +1284,9 @@ pub fn palettes_hold(used: &StagePalettes, bound: &dyn Fn(usize) -> Option<Vec<u
     used.iter().enumerate().all(|(s, p)| p.is_none() || bound(s) == *p)
 }
 
-/// The hook's guest memory, read-only.
-pub struct ReadMemory<'a>(pub &'a dyn GuestMemory);
-
-impl native_render::camera::GuestRead for ReadMemory<'_> {
-    fn read_u32(&self, addr: u32) -> Option<u32> { self.0.u32(addr).ok() }
-}
-
-/// Raw resource reads over the map and its shared maps.
-pub struct Raw(pub assets::ResourceFiles);
-
-impl tags::geometry::RawSource for Raw {
-    fn read_raw(&mut self, pointer: map::RawPointer, size: u32) -> tags::Result<Vec<u8>> {
-        self.0
-            .read(pointer.file, pointer.offset, size)
-            .map_err(|_| tags::Error::MissingResource(pointer.file))
-    }
-}
+// `Raw` and `ReadMemory` live in `crate::world_read`, where the models that
+// are not render glue read them too.
+pub use crate::world_read::{Raw, ReadMemory};
 
 /// Loads the world of map `name`'s BSP whose tag data sits at `bsp`.
 /// The active structure BSP's index in the scenario's BSP block: the

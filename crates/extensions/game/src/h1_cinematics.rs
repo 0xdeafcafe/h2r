@@ -237,7 +237,7 @@ pub(crate) fn video_offset(tick: u32) -> [f32; 2] {
 /// The video effect's mask and noise bitmaps from map `name`.
 #[cfg(feature = "gpu")]
 pub fn video_images(name: &str) -> Option<[native_render::gpu::Image; 2]> {
-    use crate::native_world_glue::decode_image;
+    use crate::world_read::decode_image;
     let (mut map, mut files) = crate::native_map::open(name).ok()?;
     let [mask, noise] = h1_contract::cinematics::VIDEO_BITMAPS.map(|tag| {
         let id = map

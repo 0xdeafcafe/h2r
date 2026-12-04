@@ -4,7 +4,8 @@
 use super::{FilmCamera, Mode, Picture, Session, camera::ObserverEye};
 use crate::spectator_view::horizontal_fov;
 use crate::native_map::{self, NativeMap};
-use crate::native_world_glue::{self as world_glue, Raw, ReadMemory};
+use crate::native_world_glue::{self as world_glue};
+use crate::world_read::{Raw, ReadMemory};
 use crate::telemetry::layout;
 use guest_layout::view::{Tags, objects, players};
 use guest_layout::{DatumHandle, GuestMemory};
