@@ -114,7 +114,7 @@ static float lin(uint8_t c) {
 
 static int layer_tests(void) {
     // the canvas spans the game's 70 degrees at the quad's distance, 4:3
-    const float fov = 70.0f, dist = 1.2f; // the record's shipped values
+    const float fov = 70.0f, dist = 0.6f; // the record's shipped values
     float half = atanf(0.5f * hud_width_m(fov, dist) / dist) * 180.0f / 3.14159265f;
     if (fabsf(2 * half - fov) > 0.01f) return fail("quad spans the game's field of view");
     if (fabsf(hud_height_m(fov, dist) * 4.0f - hud_width_m(fov, dist) * 3.0f) > 1e-4f) return fail("quad keeps 4:3");
@@ -334,7 +334,7 @@ int main(int argc, char **argv) {
     if (r.rect[0][2] != 1920 || r.rect[1][0] != 1920 || r.rect[1][3] != 1920)
         return fail("rects");
     if (r.flags != RECORD_FLAG_HUD) return fail("flags");
-    if (r.hud_fov_deg != 70.0f || r.hud_distance_m != 1.2f) return fail("hud layer quad");
+    if (r.hud_fov_deg != 70.0f || r.hud_distance_m != 0.6f) return fail("hud layer quad");
     if (r.fov_scale[0] != 1.4f || r.fov_scale[1] != 1.39f || r.fov_centre != 0.4f ||
         r.fov_edge_ratio != 4.0f)
         return fail("foveation");

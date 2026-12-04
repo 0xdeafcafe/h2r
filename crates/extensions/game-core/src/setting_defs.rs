@@ -1235,6 +1235,7 @@ mod tests {
                 ("H2_AO", "off"),
                 ("H2_GLAMOUR", "off"),
                 ("H2_CLOUDS", "off"),
+                ("H2_VR_RESOLUTION", "75"),
                 ("H2_PAD_SPEAKER", "0"),
                 ("H2_PAD_MUTE", "0"),
                 ("H2_LIVE_VISIBILITY", "friends"),

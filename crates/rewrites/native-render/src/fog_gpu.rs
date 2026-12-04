@@ -1917,6 +1917,9 @@ pub(crate) mod tests {
         if stage0 != Stage::Empty {
             program.dims[0] = Some(TextureDim::D2);
             program.stages[0] = stage0;
+            // A stage on a target is a layered peek, its layout the array
+            // (the compile sets this only for a stage with its dims then).
+            program.pixel_options.layered |= peeked_stages(&look.textures) & 1;
         }
         let rigid = compile_pass_rigid(&look, None, &rigid_code()).expect("rigid compiles");
         let state = state();
@@ -2953,6 +2956,9 @@ mod selection_tests {
         program.program.dims[0] = Some(shaders::psh::TextureDim::D2);
         program.program.dims[1] = Some(shaders::psh::TextureDim::D2);
         program.program.stages[1] = Stage::Engine(20);
+        // Engine 20 is a target, so the compile would have made stage 1 a
+        // layered peek (`peeked_stages`): its layout declares the array view.
+        program.program.pixel_options.layered |= 1 << 1;
         assert_eq!(engine_stages(&program.program), [None, Some(20), None, None]);
         let Ok(ctx) = gfx::GfxContext::headless() else { return };
         let world = super::tests::world();

@@ -807,7 +807,7 @@ mod tests {
         // Every bit the host knows is on the wire.
         assert_eq!(seen, 1023);
         // The wire fields the host reads.
-        assert!(pose_c.contains("\"pad\":{\"b\":%u,\"edge\":%u"), "pose.c posts b and edge");
+        assert!(pose_c.contains(r#"\"pad\":{\"b\":%u,\"edge\":%u"#), "pose.c posts b and edge");
         for w in WIRE {
             assert!(BINDINGS.iter().any(|r| r.bit == w.bit), "{} has no binding row", w.touch);
         }
