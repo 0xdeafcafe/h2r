@@ -390,6 +390,7 @@ pub mod superbounce_verify;
 pub mod superbounce_view;
 pub mod teabag;
 pub mod theater;
+pub mod theater_api;
 pub mod theater_ui;
 pub mod touch_glue;
 pub mod trace;

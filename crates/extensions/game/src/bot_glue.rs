@@ -30,7 +30,7 @@ pub const ID: &str = "bots";
 
 /// The feature over the process's phantom bots.
 pub struct Bots {
-    film: Option<Arc<crate::theater::Session>>,
+    film: Option<Arc<dyn crate::theater_api::FilmSession>>,
     phantoms: bots::phantom::Phantoms,
     /// Where each map's data is written (`h2 bots nav`, `bots_nav_auto`).
     dir: std::path::PathBuf,
@@ -525,7 +525,7 @@ pub fn install(
 pub fn install_film(
     registry: &mut hooks::Registry,
     data_root: &std::path::Path,
-    film: Option<Arc<crate::theater::Session>>,
+    film: Option<Arc<dyn crate::theater_api::FilmSession>>,
 ) -> anyhow::Result<bool> {
     install_for_maps(registry, data_root, film, None)
 }
@@ -533,7 +533,7 @@ pub fn install_film(
 pub fn install_for_maps(
     registry: &mut hooks::Registry,
     data_root: &std::path::Path,
-    film: Option<Arc<crate::theater::Session>>,
+    film: Option<Arc<dyn crate::theater_api::FilmSession>>,
     sources: Option<&crate::loaded_map::EditorSources>,
 ) -> anyhow::Result<bool> {
     let mut bots = Bots::new(bots::phantom::global().clone(), data_root);
