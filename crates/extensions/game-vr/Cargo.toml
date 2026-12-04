@@ -44,7 +44,8 @@ gpu = ["game-core/gpu", "desktop-runtime", "gfx/gpu", "dep:native-render", "head
 # The eye stream's H.264 encode of the presented frame (head_eyes.rs,
 # docs/extensions/game/vr-head-look.md "The eye stream"): a sidecar ffmpeg.
 # The feature only gates the module; the binary is the user's own.
-head-eyes = []
+# Its in-process encoder reads the frame through `gfx::readback`.
+head-eyes = ["gfx/gpu"]
 
 [dev-dependencies]
 # Core's shared test helpers for the VR modules' tests.
