@@ -59,6 +59,9 @@ pub struct ContactView {
     pub far: f32,
     /// View-space centre and radius of each masked sphere, nearest first.
     pub spheres: Vec<[f32; 4]>,
+    /// How strongly the taps' shade darkens: [`STRENGTH`], or Glamour's
+    /// (`glamour::contact_strength`).
+    pub strength: f32,
 }
 
 impl ContactView {
@@ -79,14 +82,19 @@ impl ContactView {
             .collect();
         kept.sort_by(|a, b| a[2].partial_cmp(&b[2]).unwrap_or(std::cmp::Ordering::Equal).reverse());
         kept.truncate(MAX_SPHERES);
-        Self { proj: [projection[0][0], projection[1][1], projection[2][0], projection[2][1]], far: camera.far, spheres: kept }
+        Self {
+            proj: [projection[0][0], projection[1][1], projection[2][0], projection[2][1]],
+            far: camera.far,
+            spheres: kept,
+            strength: STRENGTH,
+        }
     }
 
     /// The uniform block, as `Params` in the shader.
     fn words(&self, rect: [f32; 4], half: (u32, u32)) -> Vec<f32> {
         let mut w = Vec::with_capacity(FLOATS);
         w.extend_from_slice(&self.proj);
-        w.extend_from_slice(&[self.far, STRENGTH, REACH, 0.0]);
+        w.extend_from_slice(&[self.far, self.strength, REACH, 0.0]);
         w.extend_from_slice(&rect);
         w.extend_from_slice(&[self.spheres.len() as f32, half.0 as f32, half.1 as f32, 0.0]);
         for s in &self.spheres {
