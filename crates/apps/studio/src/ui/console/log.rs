@@ -108,7 +108,7 @@ impl Stream {
                 .filter_map(|row| row["text"].as_str())
                 .collect::<Vec<_>>()
                 .join("\n");
-            if let Ok(text) = CString::new(text.replace('\0', "�")) {
+            if let Ok(text) = CString::new(text.replace('\0', " ")) {
                 // SAFETY: the UI context is active and the call copies the C string.
                 unsafe { dear_imgui_rs::sys::igSetClipboardText(text.as_ptr()) };
             }

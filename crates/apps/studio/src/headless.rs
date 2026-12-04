@@ -773,6 +773,76 @@ mod tests {
         assert!(h.studio.level_shows_game());
     }
 
+    /// Every character a string literal or const of `src` draws is in Inter
+    /// or the icon font: a missing one shows as "?" (U+2025 did). Test code
+    /// is skipped, and so are the console's terminal (its own symbols
+    /// font), the AppKit menu and the game-screen arrow rule, whose chars
+    /// are not drawn by Inter; `CHEVRON` is drawn as a shape.
+    #[cfg(feature = "native")]
+    #[test]
+    fn ui_text_uses_only_glyphs_the_fonts_have() {
+        fn literal_chars(code: &str) -> String {
+            let mut out = String::new();
+            let mut rest = code;
+            while let Some(at) = rest.find("\\u{") {
+                out.push_str(&rest[..at]);
+                let tail = &rest[at + 3..];
+                let end = tail.find('}').unwrap_or(0);
+                if let Some(c) = u32::from_str_radix(&tail[..end], 16).ok().and_then(char::from_u32) {
+                    out.push(c);
+                }
+                rest = &tail[end..];
+            }
+            out.push_str(rest);
+            out
+        }
+        fn check(file: &Path, found: &mut Vec<String>) {
+            let name = file.to_string_lossy().replace('\\', "/");
+            if file.is_dir() {
+                for entry in file.read_dir().unwrap() {
+                    check(&entry.unwrap().path(), found);
+                }
+                return;
+            }
+            if file.extension().and_then(|e| e.to_str()) != Some("rs")
+                || name.ends_with("/tests.rs")
+                || name.contains("/tests/")
+                || name.contains("/ui/console/terminal/")
+                || name.ends_with("/ui/native_menu.rs")
+                || name.ends_with("/api/ui_rules.rs")
+            {
+                return;
+            }
+            let source = std::fs::read_to_string(file).unwrap();
+            let source = source.split("#[cfg(test)]").next().unwrap();
+            for (n, line) in source.lines().enumerate() {
+                if line.contains("pub const CHEVRON") {
+                    continue;
+                }
+                // Cut a `//` comment that is not inside a string.
+                let (mut quoted, mut end, mut prev) = (false, line.len(), ' ');
+                for (i, c) in line.char_indices() {
+                    if c == '"' && prev != '\\' {
+                        quoted = !quoted;
+                    }
+                    if c == '/' && prev == '/' && !quoted {
+                        end = i - 1;
+                        break;
+                    }
+                    prev = c;
+                }
+                let missing = crate::theme::missing_glyphs(&literal_chars(&line[..end]));
+                if !missing.is_empty() {
+                    found.push(format!("{}:{}: {missing:?}", name, n + 1));
+                }
+            }
+        }
+
+        let mut found = Vec::new();
+        check(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut found);
+        assert!(found.is_empty(), "characters neither Inter nor the icon font has:\n{}", found.join("\n"));
+    }
+
     #[test]
     fn ui_colours_come_from_the_theme() {
         fn check(file: &Path) {
