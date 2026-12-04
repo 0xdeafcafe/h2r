@@ -3,17 +3,24 @@ use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 
-use crate::head_eyes::DEFAULT_IMMERSIVE_MBPS;
+use crate::head_eyes::default_mbps;
 
 const MIN_MBPS: u32 = 20;
 const WINDOW: usize = 3;
 const LATE: Duration = Duration::from_millis(180);
 const STALLED: Duration = Duration::from_secs(2);
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
 pub struct Ack {
     pub ticket: u64,
     pub seq: u64,
+    /// Milliseconds the headset's decoder took for unit `seq`, and from
+    /// its arrival to its display, when the app reports them
+    /// (`vr.stream.status` `stream.timing.client`).
+    #[serde(default)]
+    pub decode_ms: Option<f32>,
+    #[serde(default)]
+    pub display_ms: Option<f32>,
 }
 
 /// One receive window. Count the units this connection actually wrote;
@@ -29,7 +36,7 @@ impl Window {
         Self {
             outstanding: VecDeque::with_capacity(WINDOW),
             last_written: 0,
-            mbps: DEFAULT_IMMERSIVE_MBPS,
+            mbps: default_mbps(),
         }
     }
 
@@ -104,10 +111,10 @@ mod tests {
             window.sent(seq, now);
         }
         assert_eq!(window.rate_after_lag(now + LATE - Duration::from_millis(1)), None);
-        assert_eq!(window.rate_after_lag(now + LATE), Some(45));
+        assert_eq!(window.rate_after_lag(now + LATE), Some(75));
         assert!(window.stalled(now + STALLED));
         window.ack(3);
-        window.restarted(45);
+        window.restarted(75);
         assert!(window.idle());
         assert_eq!(window.rate_after_lag(now + STALLED), None);
     }
@@ -122,7 +129,7 @@ mod tests {
             window.ack(i + 1);
             assert_eq!(window.rate_after_lag(time), None);
         }
-        assert_eq!(window.mbps, DEFAULT_IMMERSIVE_MBPS);
+        assert_eq!(window.mbps, default_mbps());
     }
 
     #[test]

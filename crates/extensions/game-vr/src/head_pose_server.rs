@@ -357,17 +357,31 @@ fn local_pose(pose: &ImmersivePose, fovs: ::xr_projection::EyeFovs) -> native_re
 /// width cap admits whole.
 pub const EYE_CAP: [u32; 2] = [2064, 2304];
 
-/// The headset's per-eye extent scaled down, aspect kept, so it fits
-/// [`EYE_CAP`] and both sides are even; zero stays zero (not sent).
-pub fn eye_extent([w, h]: [u32; 2]) -> [u32; 2] {
-    if w <= EYE_CAP[0] && h <= EYE_CAP[1] {
+/// The cap at a VR Resolution of `percent` (`frame_types::vr_resolution`):
+/// [`EYE_CAP`] scaled, both sides even.
+pub fn eye_cap(percent: u32) -> [u32; 2] {
+    ::frame_types::vr_resolution::scaled(EYE_CAP, percent)
+}
+
+/// The headset's per-eye extent, scaled by the VR Resolution row and then
+/// down to fit its cap ([`eye_cap`]), aspect kept and both sides even; zero
+/// stays zero (not sent).
+pub fn eye_extent(extent: [u32; 2]) -> [u32; 2] {
+    fit_extent(extent, ::frame_types::vr_resolution::get())
+}
+
+/// [`eye_extent`] at `percent`.
+pub fn fit_extent(extent: [u32; 2], percent: u32) -> [u32; 2] {
+    let cap = eye_cap(percent);
+    let [w, h] = ::frame_types::vr_resolution::scaled(extent, percent);
+    if w <= cap[0] && h <= cap[1] {
         return [w, h];
     }
     // The tighter of the two ratios, so both sides fit.
-    let (num, den) = if u64::from(EYE_CAP[0]) * u64::from(h) <= u64::from(EYE_CAP[1]) * u64::from(w) {
-        (u64::from(EYE_CAP[0]), u64::from(w))
+    let (num, den) = if u64::from(cap[0]) * u64::from(h) <= u64::from(cap[1]) * u64::from(w) {
+        (u64::from(cap[0]), u64::from(w))
     } else {
-        (u64::from(EYE_CAP[1]), u64::from(h))
+        (u64::from(cap[1]), u64::from(h))
     };
     // Even sides: the encoder's 4:2:0 chroma halves them.
     let fit = |v: u32| ((u64::from(v) * num / den) as u32) & !1;
@@ -904,6 +918,7 @@ static EYES_ACK: std::sync::Mutex<Option<Ack>> = std::sync::Mutex::new(None);
 static EYES_ACKED: std::sync::Condvar = std::sync::Condvar::new();
 
 fn acknowledge_eyes(ack: Ack) {
+    crate::head_eyes::note_client(ack.decode_ms, ack.display_ms);
     let mut latest = EYES_ACK.lock().unwrap_or_else(|e| e.into_inner());
     if ack.ticket == EYES_TICKET.load(std::sync::atomic::Ordering::SeqCst)
         && latest.is_none_or(|old| old.ticket != ack.ticket || old.seq < ack.seq)
@@ -1325,7 +1340,7 @@ pub mod tests {
 
     #[test]
     fn eye_receipts_use_the_chunk_sequence_and_can_ride_without_a_pose() {
-        let expected = Ack { ticket: 5, seq: 23 };
+        let expected = Ack { ticket: 5, seq: 23, ..Default::default() };
         let receipt = r#""eyes_ack":{"ticket":5,"seq":23}"#;
         let body = format!("{{{receipt}}}");
         let params: PoseParams = serde_json::from_str(&body).unwrap();
@@ -1567,6 +1582,10 @@ pub mod tests {
         assert_eq!(eye_extent([3096, 3312]), [2064, 2208]);
         assert_eq!(eye_extent([4000, 2000]), [2064, 1032]);
         assert_eq!(eye_extent([1000, 4000]), [576, 2304]);
+        // The VR Resolution row scales the eye and its cap.
+        assert_eq!(fit_extent([2064, 2208], 50), [1032, 1104]);
+        assert_eq!(fit_extent([3096, 3312], 75), [1548, 1656]);
+        assert_eq!(fit_extent([2064, 2208], 125), [2580, 2760]);
     }
 
     #[test]

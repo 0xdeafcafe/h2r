@@ -225,7 +225,7 @@ instead of deriving them (`native-render/src/immersive.rs`, `stereo::active`,
 |---|---|
 | Eye camera | the base camera times the tracked eye: XR x, y, -z are the base's right, up, forward; position = base + metres / 3.048; orientation = the tracked quaternion's axes in that basis, so roll and lean are kept |
 | Lens | `projection_xy = [2/(r-l), 2/(u-d), (r+l)/(r-l), (u+d)/(u-d)]` over the four field-of-view tangents; the retail near, far and W-depth and the guest viewport are kept |
-| Targets | each eye its own size, the headset's per-eye extent (`set_sample`, default 1920x1920): the stream's eye (capped by `EYE_CAP`) times `RENDER_SCALE`, squeezed back to the stream's eye on the way out ("Foveated encoding"), independent of the window; the window preview blits them into its halves |
+| Targets | each eye its own size, the headset's per-eye extent (`set_sample`, default 2064x2208, a Quest 3's recommended extent, `frame_types::vr_resolution::RECOMMENDED_EYE`): the stream's eye (capped by `EYE_CAP`) times `RENDER_SCALE`, squeezed back to the stream's eye on the way out ("Foveated encoding"), independent of the window; the window preview blits them into its halves |
 | One pose per present | `Renderer::draw` latches the sample once (`immersive::latch_for_draw`) for both eyes |
 | Head look | bypassed while a pose is held: the eyes carry the head (`game_record` turns nothing, `head_present::turned` is zero) |
 | Gather | `game_record` gathers once through `immersive::cover`, one camera whose frustum holds both eyes' frusta and origins (set back until both sit inside), widened by the head margin; the cover holds every corner ray of both eyes for any base pitch (a test pins it). Its portal flood runs with pools scaled to the cover's tangent window (`flood::Limits::for_window`: nodes, queue, vertices, regions up to the 512 clusters, windows), because retail's pools (256 nodes, 128 regions, 512 windows) are sized for the 70 degree camera and drop the deeper clusters of a view several times wider. The guest's visibility struct `V` keeps its own 128 regions and 512 windows, so what reads `V` (the particle selection) sees the first of them |
@@ -676,7 +676,7 @@ otherwise carry a stale epoch and be dropped. The wait for the first key
 (`EYES_KEY_TIMEOUT`, 5 s) does not end the stream while that request is
 still pending (`head_pose_server::key_wait_over`).
 
-The immersive encoder starts at 60 Mbit/s. When all three slots have
+The immersive encoder starts at `head_eyes::default_mbps` (100 Mbit/s at a VR Resolution of 100, scaled by the pixels, 40 to 150). When all three slots have
 been outstanding and the oldest has waited 180 ms, the Mac waits for
 receipt, discards pending encoded pictures and restarts the encoder at
 three quarters of the old rate, down to 20 Mbit/s. At the floor the
@@ -684,7 +684,7 @@ writer waits for receipts when the window is full and keeps the encoder running.
 A healthy link keeps its bitrate for the rest of the connection. With no receipt
 for an outstanding unit for two seconds, the stream ends and the app reconnects.
 
-A client without feedback uses 60 Mbit/s.
+A client without feedback uses the same default.
 
 The Quest keeps the pose connection open between samples. It reads each
 response through one buffer and carries button presses forward until the host
@@ -1462,8 +1462,7 @@ run on the headset checks the stream's VUI.
 #### The sidecar
 
 The immersive sidecar encodes with VideoToolbox HEVC (`hevc_videotoolbox`,
-Main profile, 60 Mbps, the rate an `adb reverse`
-tunnel carries without queueing; the encoder picks the level and tier):
+Main profile, `head_eyes::default_mbps` (100 Mbps at the recommended eye, backed off by the feedback window when the link queues); the encoder picks the level and tier):
 `-realtime 0 -bf 0 -flags +low_delay -max_ref_frames 1`, no lookahead, a
 key every 72 frames, an access-unit delimiter (HEVC type 35) ahead of every
 frame from `hevc_metadata=aud=insert`, `-fps_mode passthrough`, `-f hevc`.
@@ -1702,6 +1701,15 @@ The app logs each avc and hevc decoder's limits once at start
 ceiling and the highest level constant. Read them with
 `adb logcat -s h2quest | grep decoder`; the size cap and the level are
 chosen against those lines.
+
+The VR Resolution row (Settings > Video > Graphics, `graphics.vr_resolution`,
+`H2_VR_RESOLUTION`, 50, 75, 100 or 125 percent, default 100) scales the
+headset's recommended per-eye extent (2064x2208 on a Quest 3) and `EYE_CAP`
+by the same percentage (`head_pose_server::eye_extent`, `eye_cap`), and the
+default bitrate by its square. It is live; the rate follows at the next
+encoder restart. Above 100 is past what the encoder bench held.
+`vr.stream.status` `timing` breaks a frame's time into stages
+([agent-api-input.md](../agent/agent-api-input.md)).
 
 ### Foveated encoding
 
