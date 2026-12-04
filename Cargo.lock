@@ -2930,6 +2930,7 @@ dependencies = [
  "frame-scene",
  "frame-types",
  "game-core",
+ "game-h1",
  "game-markers",
  "game-vr",
  "gfx",
@@ -3084,6 +3085,30 @@ dependencies = [
  "xapi",
  "xbe",
  "xiso",
+]
+
+[[package]]
+name = "game-h1"
+version = "0.1.0"
+dependencies = [
+ "bots",
+ "coop",
+ "engine",
+ "game-core",
+ "guest-layout",
+ "h1-contract",
+ "hooks",
+ "hs",
+ "hud-kit-core",
+ "input",
+ "live-telemetry",
+ "logging",
+ "map",
+ "render-bridge",
+ "runtime",
+ "sim-bridge",
+ "sim-world",
+ "tags",
 ]
 
 [[package]]

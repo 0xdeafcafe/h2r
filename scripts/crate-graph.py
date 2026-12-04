@@ -421,7 +421,9 @@ def game_edges():
 
 # Crates that exist so far and the module-table crate each one holds. A module
 # declared in another crate's lib.rs than its table crate is misplaced.
-SPLIT_HOMES = {"game-core": "core", "game-vr": "vr"}
+# Modules that wait in `game` for a crate that does not exist yet.
+SPLIT_WAITING = {"h1_script_builtins": "calls h1_cinematics, which goes to game-render"}
+SPLIT_HOMES = {"game-core": "core", "game-vr": "vr", "game-h1": "h1"}
 
 
 def split_misplaced():
@@ -436,6 +438,8 @@ def split_misplaced():
         for m in dict.fromkeys(re.findall(
                 r"^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*[;{]", text, re.M)):
             want = split_crate(m)
+            if m in SPLIT_WAITING and crate == "game":
+                continue
             if crate in SPLIT_HOMES and want != SPLIT_HOMES[crate]:
                 out.append((m, crate))
             elif crate not in SPLIT_HOMES and want in SPLIT_HOMES.values():

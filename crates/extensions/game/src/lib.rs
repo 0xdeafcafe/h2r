@@ -8,6 +8,8 @@
 pub use game_core::*;
 // The VR modules answer to `game::x` too.
 pub use game_vr::*;
+// The Halo 1 modules (docs/dev/crate-structure.md); they answer to `game::x` through `pub use game_h1::*`.
+pub use game_h1::*;
 
 pub mod actor_net;
 pub mod agent_methods;
@@ -36,26 +38,14 @@ pub mod render_scratch;
 pub mod flare_store;
 mod guest_calls;
 pub use guest_calls::GUEST_CALL_LISTS;
-pub mod h1_recordings;
-pub mod h1_conversation;
-pub mod h1_particle_physics;
-pub mod h1_flag;
-pub mod h1_glow;
-pub mod h1_lightning;
-pub mod h1_sound_promotion;
 pub mod h1_cinematics;
 pub mod h1_script_builtins;
-pub mod h1_squad_storage;
-pub mod hs_runtime;
-pub mod h1_ai_control;
-pub mod h1_command_atoms;
 #[cfg(feature = "gpu")]
 pub mod hud_native;
 #[cfg(feature = "gpu")]
 pub mod hud_overlay;
 #[cfg(feature = "gpu")]
 pub mod loading_host;
-pub mod h1_hud_text;
 pub mod lights_agent;
 pub mod monitor_model;
 #[cfg(all(feature = "gpu", feature = "movie-player"))]

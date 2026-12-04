@@ -68,6 +68,14 @@ new crate. Core uses no leaf, a leaf uses core and, among leaves, only
 `h1`→`render`, `forge`→`rules`, `theater`→`rules` and `theater`→`forge`;
 the top crate uses anything.
 
+Leaf crates so far, each a pure move of the modules the table gives it, with a
+private `use game_core::*;` at its root and a `pub use` in the `game` façade:
+
+| Crate | Holds |
+|---|---|
+| `game-vr` | the headset: head pose and eye stream, hand aim, grip and interact hooks, VR capture |
+| `game-h1` | Halo 1: command atoms, conversations, flags, glow, lightning, particle physics, recordings, squads, HUD text (`h1_script_builtins` waits in `game` for `game-render`) |
+
 Each refused reference belongs to one open break (B1 to B18 in
 `SPLIT_BREAKS` in the script), and the report counts the module edges per
 break. `--check` exits 1 on a refused reference that no break explains, and
