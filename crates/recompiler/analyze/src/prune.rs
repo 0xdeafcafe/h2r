@@ -178,7 +178,10 @@ impl Keep {
 /// data words of a table are roots of their own (`Graph::stored`). Retail:
 /// eleven instructions of the actor-record code held offsets that equal
 /// instruction starts inside the present `0x13f10`.
-pub const BASE_DISP_RULE: &str = "a base-register displacement with no index is not a held code address";
+/// The XBE section [`BASE_DISP_RULE`] applies to: the game's own code.
+pub const OWN_CODE_SECTION: &str = ".text";
+
+pub const BASE_DISP_RULE: &str = "in the game's own .text, a base-register displacement with no index is not a held code address";
 
 fn base_only_memory(insn: &Instruction) -> bool {
     insn.memory_base() != Register::None && insn.memory_index() == Register::None
@@ -226,6 +229,17 @@ impl Graph {
             data_ranges: xbe.sections.iter().filter(|s| !is_code_section(s)).map(|s| (s.va, s.va.wrapping_add(s.vsize))).collect(),
             ..Graph::default()
         };
+        // The rule reads the game's own code only: the sections named
+        // `.text`. The statically linked libraries (D3D, DSOUND, XPP, ...)
+        // are hand-written or link-time-generated code, where a base plus a
+        // displacement that is a code address may be a real pointer.
+        let own_code: Vec<(u32, u32)> = xbe
+            .sections
+            .iter()
+            .filter(|s| is_code_section(s) && s.name == OWN_CODE_SECTION)
+            .map(|s| (s.va, s.va.wrapping_add(s.vsize)))
+            .collect();
+        let in_own_code = |pc: u32| own_code.iter().any(|&(a, b)| (a..b).contains(&pc));
         let mut base_disps: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
         for (&entry, f) in &analysis.functions {
             let mut node = Node { source: f.source, targets: BTreeSet::new(), refs: BTreeSet::new(), data_refs: BTreeSet::new(), data_addrs: BTreeSet::new(), bytes: 0 };
@@ -240,7 +254,7 @@ impl Graph {
                 for &pc in &block.insns {
                     if let Some(insn) = builder.code().decode(pc) {
                         for (v, is_disp) in operands(&insn).into_iter().filter(|&(v, _)| !not_code.contains(&(pc, v))) {
-                            if is_disp && base_disp {
+                            if is_disp && base_disp && in_own_code(pc) {
                                 disp.insert(v);
                             } else {
                                 node.refs.insert(v);
@@ -1382,6 +1396,20 @@ mod tests {
         put(0x11080, &[0x40; 8]);
         put(0x11088, &[0xC3]);
         crate::tests::xbe_with(&code)
+    }
+
+    /// The same image with its code section named as a library's: the rule
+    /// does not apply there, so every form stays a held address.
+    #[test]
+    fn the_rule_leaves_a_library_section_alone() {
+        let mut data = operand_forms_image();
+        // The section's name is at file offset 0x280 in the test image.
+        data[0x280..0x286].copy_from_slice(b"D3D\0\0\0");
+        let xbe = Xbe::parse(&data).unwrap();
+        let a = crate::analyze(&xbe).unwrap();
+        let g = Graph::build_with(&xbe, &a, &[], true);
+        assert_eq!(g.functions[&0x11010].refs, set(&[0x11081, 0x11082, 0x11083, 0x11084, 0x11085, 0x11086]));
+        assert!(g.base_disp_dropped.is_empty());
     }
 
     #[test]

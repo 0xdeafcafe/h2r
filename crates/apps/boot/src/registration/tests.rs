@@ -1844,6 +1844,11 @@ fn the_base_displacement_rule_drops_only_the_named_functions() {
     const EXPECTED: &[(u32, &str)] = &[
         (0x0001_3f10, "RENDER_PRESENT: replaced in every profile; held only by actor-record offsets"),
         (0x0001_3d80, "RENDER_PRESENT_BLIT: called only by the present"),
+        // Functions whose only hold was a field offset that equals an
+        // instruction start inside them. No call, stored word or immediate
+        // names them, so nothing runs them.
+        (0x0001_dd20, "held only by `mov [esi+0x1dd44], ebx` (89 9e 44 dd 01 00 at 0x816a5), one of a run of field initialisers `[esi+0x1dd4c]`.. in the routine at 0x8166e"),
+        (0x0002_e540, "held only by `mov byte [esi+0x2e85c], 1` (c6 86 5c e8 02 00 01 at 0x230cde), beside `mov byte [esi+0x6c], 1`, in the routine at 0x230c8d"),
     ];
     let data = std::fs::read(std::env::var_os("H2_XBE").expect("set H2_XBE")).unwrap();
     let x = xbe::Xbe::parse(&data).unwrap();
@@ -1899,6 +1904,11 @@ fn the_base_displacement_rule_drops_only_the_named_functions() {
         assert!(left.contains(entry), "{entry:#x} ({why}) is still kept");
     }
     assert!(after.kept.difference(&before.kept).next().is_none(), "the rule only removes");
+    // The D3D library is outside the rule (`OWN_CODE_SECTION`): 0x3ff240's
+    // `[ecx+0x401a88]` and `[ecx+0x40186c]` still hold 0x401690.
+    for f in [0x0040_1690, 0x0040_1230, 0x0040_11e0, 0x003f_9f00] {
+        assert!(after.kept.contains(&f), "{f:#x} left the kept set: the rule reached a library section");
+    }
 }
 
 /// The render front-end entries the GPU stages replace are replaced in the

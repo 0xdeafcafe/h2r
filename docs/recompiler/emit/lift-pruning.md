@@ -181,7 +181,8 @@ instruction start (`dispatch::references`, filtered by `Graph::build`):
 | `imm32` (`push`, `mov r, imm`, `add`) | yes |
 | `[disp32]`, no base register | yes |
 | `[idx*s+disp32]`, `[base+idx*s+disp32]`: an index register | yes |
-| `[base+disp32]`, `lea r,[base+disp32]`: a base register, no index (ModRM mod 01 or 10) | **no**: a structure offset (`analyze::prune::BASE_DISP_RULE`) |
+| `[base+disp32]`, `lea r,[base+disp32]`: a base register, no index (ModRM mod 01 or 10), in the game's own `.text` (`OWN_CODE_SECTION`) | **no**: a structure offset (`analyze::prune::BASE_DISP_RULE`) |
+| the same form in any other code section (D3D, DSOUND, XPP and the rest, by the XBE section header) | yes: library code, where the offset may be a real pointer (D3D `0x3ff240` reads `[ecx+0x401a88]` and `[ecx+0x40186c]`, which would be fields of a 4 MB object; `0x401690` stays kept) |
 
 A code address reaches code as an immediate, an absolute word or an indexed
 table; the table's words are roots of their own (`Graph::stored`), and the
@@ -193,7 +194,7 @@ starts inside the present `0x13f10`, which kept the present and, through it,
 the blit `0x13d80`. The ignored registration test
 `the_base_displacement_rule_drops_only_the_named_functions` cuts the default
 profile's replaced list with the rule off and on and fails on any function
-that leaves other than the present, the blit and what only they reach.
+that leaves other than the present, the blit, `0x1dd20`, `0x2e540` (each held only by a field store in the game's code) and what only they reach, and when `0x401690`, `0x401230`, `0x4011e0` or `0x3f9f00` leaves.
 
 An immediate that equals a code address by coincidence is listed in
 `NOT_CODE_REFS` by instruction address and value (`Graph::build_with` takes
