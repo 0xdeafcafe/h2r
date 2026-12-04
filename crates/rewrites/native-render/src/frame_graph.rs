@@ -1223,17 +1223,19 @@ pub(crate) fn walk_eyes(
     // eye through the eye block is drawn once for both eyes
     // (docs/rewrites/native-render/stereo-single-pass.md); the rest of
     // each eye is walked as below.
-    let run = crate::stereo::single_pass::multiview(gpu.device)
-        .then(|| stereo_run::run(frame, view, gpu.device, &options))
-        .flatten();
-    if let Some(run) = run {
+    let runs = if crate::stereo::single_pass::multiview(gpu.device) {
+        stereo_run::run(frame, view, gpu.device, &options)
+    } else {
+        Vec::new()
+    };
+    if !runs.is_empty() {
         let eyes_drawn = stereo_run::Eyes {
             cameras: [table_of(0, pair[0]), table_of(1, pair[1])],
             pair,
             scopes: std::array::from_fn(|n| scopes[n].map(|ring| (ring, table_of(n, ring.camera(&pair[n]))))),
             immersive: immersive.is_some(),
         };
-        report = Some(stereo_run::walk(gpu, eyes, scope, frame, &eyes_drawn, options, source, contact_pipes, run));
+        report = Some(stereo_run::walk(gpu, eyes, scope, frame, &eyes_drawn, options, source, contact_pipes, runs));
     }
     let walked_apart = report.is_none();
     for (n, (eye, targets)) in pair.into_iter().zip(eyes.iter_mut()).enumerate().filter(|_| walked_apart) {

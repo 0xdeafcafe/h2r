@@ -122,9 +122,9 @@ thread_local! {
     /// Whether the run's world stage will write the sun's block for both
     /// eyes ([`set_sun_block_stereo`]).
     static SUN_BLOCK_STEREO: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// The sun block with the right eye first, for the stages after the run
-    /// that walk the right eye ([`stash_right_sun`]).
-    static RIGHT_SUN: std::cell::RefCell<Option<(wgpu::Buffer, Vec<u8>)>> = const { std::cell::RefCell::new(None) };
+    /// The sun's block in both orders, for the stages between and after
+    /// the runs ([`stash_sun`]).
+    static SUN: std::cell::RefCell<Option<SunStash>> = const { std::cell::RefCell::new(None) };
 }
 
 /// The right eye's view while a stage records both eyes
@@ -153,18 +153,44 @@ pub fn sun_block_stereo() -> bool {
     SUN_BLOCK_STEREO.get()
 }
 
-/// The block's bytes with the right eye's rows first, to be written into
-/// `buffer` after the run for the stages that walk the right eye.
-pub fn stash_right_sun(block: Option<(wgpu::Buffer, Vec<u8>)>) {
-    RIGHT_SUN.with_borrow_mut(|v| *v = block);
+/// The sun's block ([`crate::sun_world::SunBlock`]) as the run's draws and
+/// the walks between them read it.
+struct SunStash {
+    buffer: wgpu::Buffer,
+    /// Both eyes' rows, the left's first: what a multiview pass reads.
+    both: Vec<u8>,
+    /// The same with the right eye's rows first: what a walk of the right
+    /// eye alone reads.
+    right_first: Vec<u8>,
 }
 
-/// Writes the stashed block ([`stash_right_sun`]) into its buffer: the
-/// queue orders it after the submits already made and before the next.
+/// The sun block's bytes in `buffer` for the stages that walk between and
+/// after the runs: `both` (each eye's rows, the left's first, as the run
+/// draws with them) and `right_first` (the right eye's rows first, for the
+/// stages that walk the right eye). `None` when the draw has no sun block.
+pub fn stash_sun(block: Option<(wgpu::Buffer, Vec<u8>, Vec<u8>)>) {
+    SUN.with_borrow_mut(|v| *v = block.map(|(buffer, both, right_first)| SunStash { buffer, both, right_first }));
+}
+
+/// Writes the stashed block with the right eye's rows first
+/// ([`stash_sun`]): the queue orders it after the submits already made and
+/// before the next.
 pub fn write_right_sun(queue: &wgpu::Queue) {
-    if let Some((buffer, bytes)) = RIGHT_SUN.with_borrow_mut(Option::take) {
-        queue.write_buffer(&buffer, 0, &bytes);
-    }
+    SUN.with_borrow(|v| {
+        if let Some(sun) = v {
+            queue.write_buffer(&sun.buffer, 0, &sun.right_first);
+        }
+    });
+}
+
+/// Writes the stashed block with both eyes' rows, the left's first, as a
+/// multiview pass reads it ([`stash_sun`]).
+pub fn write_both_sun(queue: &wgpu::Queue) {
+    SUN.with_borrow(|v| {
+        if let Some(sun) = v {
+            queue.write_buffer(&sun.buffer, 0, &sun.both);
+        }
+    });
 }
 
 /// One two-layer target of a stereo draw.

@@ -777,15 +777,21 @@ impl GpuWorld {
         // A multiview pass (docs/rewrites/native-render/stereo-single-pass.md):
         // the block holds both eyes' rows, the left's first. The stages
         // after the run that walk the right eye read the block with that
-        // eye first ([`crate::stereo::single_pass::write_right_sun`]).
-        crate::stereo::single_pass::stash_right_sun(None);
+        // eye first ([`crate::stereo::single_pass::write_right_sun`]), and
+        // the runs after the first take it back with both
+        // ([`crate::stereo::single_pass::write_both_sun`]); the run's walk
+        // clears the stash.
         if crate::program::drawing_multiview() {
             let second = crate::stereo::single_pass::second_eye()?;
             let right_view = ViewInputs { constants: second.constants, ..*view };
             let right = crate::sun_world::SunBlock::new(&right_view, camera, &cascades, to_sun)?.boosted(boost);
             let swapped = right.with_right(&block);
             block = block.with_right(&right);
-            crate::stereo::single_pass::stash_right_sun(Some((sun.shared.block.clone(), bytemuck::bytes_of(&swapped).to_vec())));
+            crate::stereo::single_pass::stash_sun(Some((
+                sun.shared.block.clone(),
+                bytemuck::bytes_of(&block).to_vec(),
+                bytemuck::bytes_of(&swapped).to_vec(),
+            )));
         }
         let mut writes = sun.depth.writes(&cascades);
         writes.push((sun.shared.block.clone(), 0, bytemuck::bytes_of(&block).to_vec()));
