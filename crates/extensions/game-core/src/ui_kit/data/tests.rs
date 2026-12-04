@@ -34,7 +34,7 @@ fn every_screen_has_its_doc_and_every_doc_a_screen() {
 /// A load and a save with no edit is the file, byte for byte.
 #[test]
 fn every_doc_saves_as_it_loaded() {
-    for (name, text) in baked::SCREENS {
+    for (name, text) in &docs::installed().screens {
         let d = ScreenDoc::parse(name, text, design()).unwrap_or_else(|e| panic!("{e}"));
         let saved = to_yaml(&d);
         assert_eq!(saved, *text, "{name}: a load and a save changed the file");
@@ -52,7 +52,7 @@ fn the_baked_docs_are_parsed_once() {
     }
     assert_eq!(baked_parses(), 1);
     let from = From::Synthetic;
-    for (name, text) in baked::SCREENS.iter().take(8) {
+    for (name, text) in docs::installed().screens.iter().take(8) {
         let fresh = ScreenDoc::parse(name, text, design()).unwrap();
         let cached = screen(name).unwrap();
         assert_eq!(*cached, fresh, "{name}");
@@ -108,7 +108,7 @@ fn no_screen_is_a_hud_and_the_forge_compositor_pages_are_gone() {
         assert!(screen(name).is_none(), "{name} still has a doc");
         assert!(screens::live(name).is_none(), "{name} still has a page");
     }
-    for (name, text) in baked::SCREENS {
+    for (name, text) in &docs::installed().screens {
         let d = ScreenDoc::parse(name, text, design()).unwrap_or_else(|e| panic!("{e}"));
         assert_ne!(d.kind, "hud", "{name}");
     }

@@ -74,38 +74,17 @@ fn start_clips() {
     }
 }
 
-/// Bake the screen docs for live presentation and the sample states for
-/// previews. The map builders read their inputs from the package manifest.
+/// Bake the retail screens' sample states for previews. Our screens,
+/// `design.yaml` and the settings pages are not baked: they come from the
+/// `ui` package (`src/ui_kit/data/docs.rs`).
 fn ui_docs() {
-    let root = Path::new("../../../content/ui");
-    let screens = root.join("screens");
-    println!("cargo:rerun-if-changed={}", root.display());
-    println!("cargo:rerun-if-changed={}", screens.display());
     let abs = |p: &Path| {
         std::fs::canonicalize(p)
             .unwrap_or_else(|e| panic!("{}: {e}", p.display()))
             .display()
             .to_string()
     };
-    let mut names: Vec<String> = std::fs::read_dir(&screens)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x == "yaml"))
-        .filter_map(|p| p.file_stem().and_then(|s| s.to_str()).map(String::from))
-        .collect();
-    names.sort();
-    let design = abs(&root.join("design.yaml"));
-    println!("cargo:rerun-if-changed={design}");
-    let mut out = format!("pub const DESIGN: &str = include_str!({design:?});\n");
-    out.push_str("pub const SCREENS: &[(&str, &str)] = &[\n");
-    for n in &names {
-        let p = abs(&screens.join(format!("{n}.yaml")));
-        println!("cargo:rerun-if-changed={p}");
-        out.push_str(&format!("    ({n:?}, include_str!({p:?})),\n"));
-    }
-    out.push_str("];\n");
+    let mut out = String::new();
     let samples = Path::new("../../../assets/ui/retail-samples");
     println!("cargo:rerun-if-changed={}", samples.display());
     out.push_str("pub const RETAIL_SAMPLES: &[(&str, &str)] = &[\n");

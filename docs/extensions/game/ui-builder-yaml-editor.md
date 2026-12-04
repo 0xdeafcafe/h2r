@@ -34,12 +34,28 @@ A screen's presentation is data in `content/ui/`; its Rust is behaviour
   anchor's point), and then has no rows of its own
   ([ui-screens.md](ui-screens.md#cards-and-the-card-row)).
 
-Both are baked into the game at compile time (`build.rs` writes
-`ui_baked.rs`, `ui_kit::data::baked`) and parsed once a process, the first
-time a doc is asked for (`data::baked_parses`). The game never reads them
-from disk. The editor shows an edited or reloaded doc over the baked one
-through the explicit `data::reload` (validated first) until
-`data::forget_reloads`.
+Both are files of the `ui` content package (`content/ui/package.toml`,
+the `screens` item for `design.yaml` and each screen, the `settings` items
+for the settings pages), and the game reads them from the package it
+loaded, not from a copy built into the crate. Boot installs them
+(`packages::read_set`, `ui_kit::data::docs::install`) before anything
+parses a screen; a doc asked for earlier is a panic naming the missing
+install (`docs::installed`).
+
+A tool or test that runs without boot
+installs the checkout's `content/ui` through the same reader
+(`docs::install_checkout`, which `h2 ui preview`, `h2 ui sheet`,
+`h2 ui export-yaml` and `h2-editor` call through
+`boot::packages::install_ui_docs_for_tool`, and which game-core's own tests
+and a crate's with game-core's `testing` feature run on the first ask).
+
+The
+files are parsed once a process, the first time a doc is asked for
+(`data::baked_parses`). The editor shows an edited or reloaded doc over the
+installed one through the explicit `data::reload` (validated first) until
+`data::forget_reloads`. Only the retail screens' sample states
+(`assets/ui/retail-samples`) are still built into the crate
+(`ui_kit::data::baked`).
 
 A doc that names what doesn't exist (a component, a glyph, a layout for
 its kind, an opener, a slot that isn't closed, a value row's current value
@@ -234,7 +250,7 @@ pick:
   widget's `at` (its top-left, `[left, top]`) and `size` (`[width,
   height]`). A text sets `text`, or `rows.<row id>.text` for a row's
   label (`row.N.label`). The view is made with the edited docs standing
-  in for the baked ones (`data::with_screens`), so the preview, the checks,
+  in for the installed ones (`data::with_screens`), so the preview, the checks,
   `ui.widgets`, `ui.render` and `ui.animate` show the edit at once.
 - **Retail screens** (`edit::retail`). A retail screen is a `wgit` tag of
   the user's `mainmenu.map`. Its edits are tag field writes through the

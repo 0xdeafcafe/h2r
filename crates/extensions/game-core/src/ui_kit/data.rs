@@ -2,12 +2,13 @@
 //! YAML"): the design system's tokens in `content/ui/design.yaml`
 //! ([`DesignDoc`]) and each screen's widgets, texts, places and components
 //! in `content/ui/screens/<name>.yaml` ([`ScreenDoc`]). Rust keeps
-//! behaviour; it reads these, baked in at compile time ([`baked`]), and
-//! the editor swaps a doc it has edited in ([`reload`]).
+//! behaviour; it reads these from the `ui` content package, installed at
+//! boot ([`docs`]), and the editor swaps a doc it has edited in
+//! ([`reload`]).
 //!
 //! A doc that names a component, token, glyph, layout or slot that doesn't
 //! exist is an error ([`DataError`]), never a quiet fallback: the tests
-//! load and validate every baked file.
+//! load and validate every installed file.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -20,6 +21,7 @@ use serde::Deserialize;
 use crate::ui_kit::input::{Glyph, Prompt};
 
 pub mod baked;
+pub mod docs;
 mod emit;
 pub mod export;
 mod present;
@@ -1143,9 +1145,9 @@ pub fn design_path() -> PathBuf {
 }
 
 static DESIGN: LazyLock<Arc<DesignDoc>> =
-    LazyLock::new(|| Arc::new(DesignDoc::parse(baked::DESIGN).unwrap_or_else(|e| panic!("{e}"))));
+    LazyLock::new(|| Arc::new(DesignDoc::parse(&docs::installed().design).unwrap_or_else(|e| panic!("{e}"))));
 
-/// The baked design system. Panics with the named error when the baked
+/// The installed design system. Panics with the named error when the
 /// file is wrong (the tests load it first).
 pub fn design() -> &'static DesignDoc {
     &DESIGN
@@ -1184,11 +1186,12 @@ pub fn baked_parses() -> usize {
 
 static BAKED: LazyLock<HashMap<&'static str, Arc<ScreenDoc>>> = LazyLock::new(|| {
     BAKED_PARSES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    baked::SCREENS
+    docs::installed()
+        .screens
         .iter()
         .map(|(name, text)| {
             let doc = ScreenDoc::parse(name, text, design()).unwrap_or_else(|e| panic!("{e}"));
-            (*name, Arc::new(doc))
+            (name.as_str(), Arc::new(doc))
         })
         .collect()
 });
@@ -1218,7 +1221,7 @@ pub fn require(name: &str) -> Result<Arc<ScreenDoc>, DataError> {
         DataError::new(
             &format!("screens/{name}.yaml"),
             "",
-            "the screen has no doc (add it and list it in ui_kit::data::baked)",
+            "the screen has no doc (add it to content/ui/screens and list it in the ui package's screens item)",
         )
     })
 }
@@ -1276,7 +1279,7 @@ pub fn forget_reloads() {
 
 /// Every baked screen doc's name.
 pub fn names() -> Vec<&'static str> {
-    baked::SCREENS.iter().map(|(n, _)| *n).collect()
+    docs::installed().screens.iter().map(|(n, _)| n.as_str()).collect()
 }
 
 #[cfg(test)]

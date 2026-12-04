@@ -24,18 +24,11 @@ use variants::record::RECORD_SIZE;
 
 use super::Feed;
 
-/// The page files that ship with the game (`content/ui/settings/`, the
-/// `settings` item of the `ui` package), as file name and text.
-pub const PAGES: &[(&str, &str)] = &[
-    (
-        "more-options",
-        include_str!("../../../../../content/ui/settings/more-options.yaml"),
-    ),
-    (
-        "graphics",
-        include_str!("../../../../../content/ui/settings/graphics.yaml"),
-    ),
-];
+/// The page files that ship with the game (`settings/` of the `ui`
+/// package, the `settings` items), as file name and text.
+pub fn pages() -> Vec<(&'static str, &'static str)> {
+    crate::ui_kit::data::docs::pages()
+}
 
 /// The feature name (`features.setting-feed`).
 pub const FEATURE: &str = "setting-feed";
@@ -50,7 +43,7 @@ impl SettingHooks {
     /// The hooks over the shipped pages and `store` (the run's settings,
     /// else their defaults).
     pub fn new(store: Option<Arc<Store>>) -> Result<Self, String> {
-        let feed = Feed::from_files(PAGES.iter().copied())?;
+        let feed = Feed::from_files(pages())?;
         let store =
             store.unwrap_or_else(|| Arc::new(Store::defaults(&crate::setting_defs::defs())));
         Ok(Self {
