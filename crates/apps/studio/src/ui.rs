@@ -1718,9 +1718,18 @@ impl Studio {
                 // and the preview switch (docs/apps/studio/studio-redesign.md,
                 // "The shell").
                 let source = app.front_doc().filter(|&doc| app.source_asset(doc).is_some());
+                if self.scope == Scope::Disc && source.is_none() {
+                    if browser::selection(ui, app, &mut self.browser, gpu, &mut self.map_list, actions) {
+                        return;
+                    }
+                    if !matches!(app.front_doc(), Some(Doc::Tag(_))) {
+                        theme::empty_card(ui, &self.fonts, "Choose an asset in Content", || {});
+                        return;
+                    }
+                }
                 if source.is_none() {
-                    play.level_view_switch(ui, app);
                     if self.scope == Scope::Level {
+                        play.level_view_switch(ui, app);
                         ui.same_line();
                         ui.set_next_item_width(140.0);
                         if let Some(_tools) = ui.begin_combo("##level-workspaces", "Level tools") {
@@ -1736,7 +1745,7 @@ impl Studio {
                             }
                         }
                     }
-                    if play.level_game_visible() {
+                    if self.scope == Scope::Level && play.level_game_visible() {
                         play.level_game(ui, app, gpu, viewport, &mut self.hint);
                         return;
                     }

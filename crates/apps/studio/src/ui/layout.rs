@@ -52,7 +52,11 @@ impl Panels {
         let id = |name: &str| panel_id(scope, name);
         Self {
             browser: key(&id("browser"), icon::TREE, "Content"),
-            viewport: key(&id("viewport"), icon::EYE, "Viewport"),
+            viewport: key(
+                &id("viewport"),
+                icon::EYE,
+                if scope == Scope::Disc { "Asset preview" } else { "Viewport" },
+            ),
             inspector: key(&id("inspector"), icon::SLIDERS, "Inspector"),
             game: key(&id("game"), icon::ZAP, "Game"),
             pending_edits: key(&id("pending_edits"), icon::SLIDERS, "Pending"),

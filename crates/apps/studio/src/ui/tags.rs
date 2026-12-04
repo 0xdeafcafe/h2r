@@ -382,7 +382,16 @@ pub fn fields(
     st.browser.about(ui, app, id, actions);
     ui.label_text("Payload", format!("{} bytes", t.size));
     if let Some(map) = app.shown_map_name().or_else(|| app.session.map_name()) {
-        ui.label_text("Map", map);
+        ui.label_text("Reading from", map);
+        if app.browsing().is_none() {
+            if let Some((project, _)) = app.edit_project() {
+                ui.text_wrapped(format!("Edits go to {project}."));
+            } else if let Some(package) = app.edit_target() {
+                ui.text_wrapped(format!("Field edits go to {package} for {map} only."));
+            } else {
+                ui.text_wrapped("Choose a local package when you make your first field edit.");
+            }
+        }
     }
     if let Some(_history) = ui.tree_node("History") {
         let set = crate::app::assets::read_set(&app.data_root());

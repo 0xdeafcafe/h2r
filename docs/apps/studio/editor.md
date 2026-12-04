@@ -114,7 +114,11 @@ Scene, viewport, inspector, Log and status bar.*
   Playtest, Pending changes or Render passes. The Scene contains
   placements specific to the level. The Content library groups reusable
   tags by kind and path, with **Open on map** and **Where used** on each tag.
-  The tag inspector shows Overview, History, Tag data and Resources.
+  Point at a result for its details and available thumbnail. Click once to keep
+  that preview in view. **Open** names the editor and map it will use.
+- **Tag inspector** shows Overview, History, Tag data and Resources.
+  The overview names the current map and save destination. Field edits saved
+  to a package apply only to that map (`app/edit_target.rs`).
 - **Scene** (`ui/outliner.rs`): the placement blocks as
   a tree, a filter (every word must match the block, the tag name or
   `#<index>`; blocks with no match hide, the rest open, with "x of y"

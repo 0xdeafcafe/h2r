@@ -83,6 +83,8 @@ pub struct BrowserUi {
     package: Option<String>,
     /// The row last clicked.
     selected: Option<String>,
+    /// The row being previewed without opening a document.
+    hovered: Option<String>,
     refresh: u32,
     cache: Option<(Key, Listing)>,
     /// An explicit set from the document link menu.
@@ -126,6 +128,7 @@ impl Default for BrowserUi {
             map: None,
             package: None,
             selected: None,
+            hovered: None,
             refresh: 0,
             cache: None,
             linked: None,
@@ -256,6 +259,7 @@ impl BrowserUi {
         self.map = None;
         self.query.clear();
         self.linked = None;
+        self.selected = None;
     }
     /// Show an asset's row in the Browser.
     pub fn locate(&mut self, asset: &str) {
@@ -359,6 +363,7 @@ pub fn draw(
     actions: &mut Vec<Action>,
 ) {
     st.shown.clear();
+    st.hovered = None;
     st.decodes = DECODES;
     let thumb_key = (
         app.shown_map_name().map(str::to_owned),
@@ -745,7 +750,8 @@ fn body(
             groups.entry(group).or_default().push(i);
         }
         for (group, indices) in groups {
-            if let Some(_group) = ui.tree_node(format!("{group} ({})##browser-group-{group}", indices.len())) {
+            if let Some(_group) = ui.tree_node_config(format!("{group} ({})##browser-group-{group}", indices.len()))
+                .default_open(groups_open(st, list)).push() {
                 let mut folders: BTreeMap<String, Vec<usize>> = BTreeMap::new();
                 for i in indices {
                     let entry = &list.rows[i];
@@ -754,7 +760,8 @@ fn body(
                     folders.entry(folder.to_owned()).or_default().push(i);
                 }
                 for (folder, indices) in folders {
-                    if let Some(_folder) = ui.tree_node(format!("{folder} ({})##browser-folder-{group}-{folder}", indices.len())) {
+                    if let Some(_folder) = ui.tree_node_config(format!("{folder} ({})##browser-folder-{group}-{folder}", indices.len()))
+                        .default_open(groups_open(st, list)).push() {
                         for (page, chunk) in indices.chunks(100).enumerate() {
                             let mut draw_rows = || {
                                 for &i in chunk {
@@ -777,6 +784,95 @@ fn body(
     });
 }
 
+fn groups_open(st: &BrowserUi, list: &Listing) -> bool {
+    st.kind.is_some() || !st.query.trim().is_empty() || list.rows.len() <= 30
+}
+
+/// Inspect a catalog result without opening a map or changing its edit target.
+pub(super) fn selection(
+    ui: &Ui,
+    app: &App,
+    st: &mut BrowserUi,
+    gpu: &mut Gpu<'_>,
+    pictures: &mut MapListUi,
+    actions: &mut Vec<Action>,
+) -> bool {
+    let Some(asset) = st.hovered.as_ref().or(st.selected.as_ref()).cloned() else {
+        return false;
+    };
+    let Some(row) = st.cache.as_ref().and_then(|(_, list)| {
+        list.rows.iter().find(|row| row["asset"].as_str() == Some(asset.as_str()))
+    }).cloned() else {
+        return false;
+    };
+    let _pad = ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding([20.0, 16.0]));
+    theme::panel_body_with(
+        ui,
+        "##content-selection",
+        dear_imgui_rs::ChildFlags::ALWAYS_USE_WINDOW_PADDING,
+        || {
+            ui.text_disabled(row["kind"].as_str().unwrap_or("Asset"));
+            ui.text_wrapped(row["name"].as_str().unwrap_or(&asset));
+            if let Some(path) = row["path"].as_str().or_else(|| row["source"].as_str()) {
+                ui.text_wrapped(path);
+            }
+            if let Some((texture, w, h)) = thumb_of(app, st, gpu, pictures, &row, &asset) {
+                ui.spacing();
+                let scale = (ui.content_region_avail()[0] / w as f32).min(2.0);
+                ui.image(texture, [w as f32 * scale, h as f32 * scale]);
+            }
+            ui.separator();
+            if row["root"] == "tags" {
+                let kind = row["group"].as_str()
+                    .and_then(tags::defs::parse_fourcc)
+                    .map(crate::app::kinds::kind);
+                use crate::app::kinds::Editor;
+                let editor = match kind.map(|kind| kind.editor) {
+                    Some(Editor::Scenario) => "Level",
+                    Some(Editor::Modeling) => "Model editor",
+                    Some(Editor::Textures) => "Bitmap editor",
+                    Some(Editor::Audition) => "Sound editor",
+                    Some(Editor::Hud) => "HUD editor",
+                    Some(Editor::UiScreens) => "Screen editor",
+                    Some(Editor::Scripts) => "Script editor",
+                    Some(Editor::Animation) => "Animation editor",
+                    _ => "Tag inspector",
+                };
+                let map = if row["new"] == true { None } else { open_map(app, &row) };
+                let label = match &map {
+                    Some(map) => format!("Open {editor} · {}", map_words(map)),
+                    None => format!("Open {editor}"),
+                };
+                if ui.button(label) {
+                    open(actions, &asset, map);
+                }
+                if let Some(maps) = row["maps"].as_array().filter(|maps| maps.len() > 1) {
+                    if ui.button("Choose map…") {
+                        ui.open_popup("##content-map");
+                    }
+                    if let Some(_picker) = ui.begin_popup("##content-map") {
+                        for stem in maps.iter().filter_map(Value::as_str) {
+                            if ui.menu_item(format!("{}##{stem}", map_words(stem))) {
+                                open(actions, &asset, Some(stem.to_owned()));
+                            }
+                        }
+                    }
+                }
+            } else {
+                let label = if row["root"] == "voices" { "Open voice workspace" } else { "Open asset" };
+                if ui.button(label) {
+                    open(actions, &asset, item_map(app, &row));
+                }
+            }
+        },
+    );
+    if matches!(actions.last(), Some(Action::OpenAsset { .. })) {
+        st.selected = None;
+        st.hovered = None;
+    }
+    true
+}
+
 fn package_row(ui: &Ui, st: &mut BrowserUi, entry: &Value, asset: &str, actions: &mut Vec<Action>) {
     st.shown.push(asset.to_owned());
     if ui.selectable_config(format!("{}##browser-{asset}", label(entry)))
@@ -785,6 +881,7 @@ fn package_row(ui: &Ui, st: &mut BrowserUi, entry: &Value, asset: &str, actions:
         st.selected = Some(asset.to_owned());
     }
     if ui.is_item_hovered() {
+        st.hovered = Some(asset.to_owned());
         tooltip(ui, entry);
         if ui.is_mouse_double_clicked(MouseButton::Left) {
             open(actions, asset, None);
@@ -880,6 +977,7 @@ fn row(
         });
     }
     if ui.is_item_hovered() {
+        st.hovered = Some(asset.to_owned());
         if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::DELAY_NORMAL) {
             if let Some((tex, w, h)) = thumb {
                 ui.tooltip(|| ui.image(tex, [w as f32, h as f32]));
