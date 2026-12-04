@@ -21,11 +21,12 @@ settings:
     number: 4608
     feed: store.graphics.lighting
     title: Lighting
-    help: Retail is the game's own lights, at no extra cost. Vibey is retail lighting plus a live sun and its shadows, in the spirit of the 2003 E3 demo. About 1 ms more.
+    help: Retail is the game's own lights, at no extra cost. Vibey is retail lighting plus a live sun and its shadows, in the spirit of the 2003 E3 demo. About 1 ms more. Dynamic takes the sun out of the level's baked light and lights it live, with moving shadows, on levels that have a sun bake.
     default: 0
     options:
       - { value: 0, label: "Retail" }
       - { value: 1, label: "Vibey" }
+      - { value: 2, label: "Dynamic" }
   - key: shadows
     number: 4609
     feed: store.graphics.shadows
