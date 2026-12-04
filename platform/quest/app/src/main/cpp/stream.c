@@ -8,6 +8,7 @@
 // render thread's motions and recovers queue out through a small lock:
 // one /pose connection, reused until it breaks.
 #include "h2quest.h"
+#include "pose_http.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -125,25 +126,6 @@ static ssize_t recv_stream(int fd, void *buf, size_t n, bool wait_out_timeout) {
     }
 }
 
-/// Reads a line (through CRLF) off the socket. A blank line is 0, EOF is -1.
-static ssize_t read_line(int fd, char *out, size_t cap, bool wait_out_timeout) {
-    size_t n = 0;
-    while (n + 1 < cap) {
-        char c;
-        ssize_t r = recv_stream(fd, &c, 1, wait_out_timeout);
-        if (r <= 0)
-            return -1;
-        if (c == '\n') {
-            out[n] = 0;
-            return (ssize_t)n;
-        }
-        if (c != '\r')
-            out[n++] = c;
-    }
-    out[cap - 1] = 0;
-    return (ssize_t)cap - 1;
-}
-
 static bool send_all(int fd, const void *buf, size_t len) {
     const char *p = buf;
     while (len > 0) {
@@ -160,6 +142,7 @@ static bool send_all(int fd, const void *buf, size_t len) {
 /// large reads.
 struct reader {
     int fd;
+    bool wait_out_timeout;
     uint8_t buf[64 * 1024];
     size_t len, pos;
 };
@@ -167,7 +150,7 @@ struct reader {
 static ssize_t reader_fill(struct reader *r) {
     if (r->pos < r->len)
         return (ssize_t)(r->len - r->pos);
-    ssize_t got = recv_stream(r->fd, r->buf, sizeof(r->buf), true);
+    ssize_t got = recv_stream(r->fd, r->buf, sizeof(r->buf), r->wait_out_timeout);
     if (got <= 0)
         return 0;
     r->len = (size_t)got;
@@ -189,14 +172,14 @@ static ssize_t reader_take(struct reader *r, uint8_t *out, size_t n) {
     return (ssize_t)done;
 }
 
-/// Read chunk framing from the same buffer as chunk bodies. A socket read
-/// for a body can already contain the next chunk's header.
+/// Read a CRLF-delimited line from the same buffer as following data. A
+/// socket read for headers can already contain the next chunk's header.
 static ssize_t reader_line(struct reader *r, char *out, size_t cap) {
     size_t n = 0;
     while (n + 1 < cap) {
         uint8_t c;
         if (reader_take(r, &c, 1) != 1)
-            return 0;
+            return -1;
         if (c == '\n') {
             out[n] = 0;
             return (ssize_t)n;
@@ -204,8 +187,8 @@ static ssize_t reader_line(struct reader *r, char *out, size_t cap) {
         if (c != '\r')
             out[n++] = (char)c;
     }
-    g_why = "chunk header too long";
-    return 0;
+    g_why = "HTTP line too long";
+    return -1;
 }
 
 /// The most a unit still arriving may hold: a 3840x1920 key unit at the
@@ -314,21 +297,22 @@ static void *eyes_loop(void *unused) {
             continue;
         }
 
-        // the status line and the headers, then chunks
+        // A single buffered reader owns both headers and chunks: recv can
+        // include the first chunk header in the same read as the response.
+        struct reader r = {.fd = fd, .wait_out_timeout = true};
         char line[256];
         bool chunked = false;
         uint64_t ticket = 0;
         bool have_ticket = false;
-        while (read_line(fd, line, sizeof(line), true) > 0) {
-            if (line[0] == 0)
-                break;
+        ssize_t header_line;
+        while ((header_line = reader_line(&r, line, sizeof(line))) > 0) {
             if (!strncasecmp(line, "transfer-encoding:", 18) &&
                 strstr(line, "chunked"))
                 chunked = true;
             if (eyes_ticket_header(line, &ticket))
                 have_ticket = true;
         }
-        if (!chunked) {
+        if (header_line < 0 || !chunked) {
             LOGW("eyes: not a chunked answer: %.32s", line);
             close(fd);
             g_connected = false;
@@ -346,7 +330,6 @@ static void *eyes_loop(void *unused) {
         clock_gettime(CLOCK_MONOTONIC, &began);
         unsigned long long got_bytes = 0, got_chunks = 0;
 
-        struct reader r = {.fd = fd};
         bool open = true;
         while (open && g_running) {
             char size_line[128];
@@ -405,6 +388,20 @@ static void *eyes_loop(void *unused) {
     return NULL;
 }
 
+static ssize_t pose_reader_line(void *ctx, char *out, size_t cap) {
+    return reader_line(ctx, out, cap);
+}
+
+static ssize_t pose_reader_bytes(void *ctx, uint8_t *out, size_t n) {
+    return reader_take(ctx, out, n);
+}
+
+static int connect_pose(struct reader *r) {
+    r->pos = r->len = 0;
+    r->fd = connect_server(true);
+    return r->fd;
+}
+
 /// The /pose poster: one connection, one request per queued motion.
 /// Motion deltas are cumulative between posts, so nothing is lost when
 /// the connection is down.
@@ -414,6 +411,7 @@ static void *pose_loop(void *unused) {
     float dyaw = 0, dpitch = 0;
     bool have = false, recenter = false;
     struct eyes_ack sent_ack = {0};
+    struct reader response_reader = {.fd = -1};
 
     while (g_running) {
         struct motion m;
@@ -450,7 +448,7 @@ static void *pose_loop(void *unused) {
             if (fd < 0 && imm_got) imm.motion_count = 0;
             bool sent = false;
             if (fd < 0)
-                fd = connect_server(true);
+                fd = connect_pose(&response_reader);
             if (fd >= 0) {
                 char body[12288];
                 int n = pose_json_ack(imm_got ? &imm : NULL, &ack, body, sizeof(body));
@@ -463,52 +461,29 @@ static void *pose_loop(void *unused) {
                                   "content-length: %d\r\n\r\n%.*s", n, n, body) : 0;
                 if (n > 0 && rn > 0 && rn < (int)sizeof(request) &&
                     send_all(fd, request, (size_t)rn)) {
-                    // The answer's head: x-h2-rumble is the game's rumble
-                    // now (an answer without it is none).
-                    char line[256];
-                    uint16_t rumble[2] = {0, 0};
-                    int status = 0;
-                    long body_len = 0;
-                    if (read_line(fd, line, sizeof(line), false) > 0)
-                        sscanf(line, "HTTP/%*s %d", &status);
-                    ssize_t header = -1;
-                    while (status && (header = read_line(fd, line, sizeof(line), false)) > 0) {
-                        if (strncasecmp(line, "content-length:", 15) == 0)
-                            body_len = strtol(line + 15, NULL, 10);
-                        if (strncasecmp(line, "x-h2-rumble:", 12) == 0) {
-                            unsigned l = 0, r = 0;
-                            if (sscanf(line + 12, " %u , %u", &l, &r) == 2) {
-                                rumble[0] = l > 65535 ? 65535 : (uint16_t)l;
-                                rumble[1] = r > 65535 ? 65535 : (uint16_t)r;
-                            }
-                        }
-                    }
-                    // The body too, or it is read as the next answer's head.
-                    char why[256] = {0};
-                    long left = body_len;
-                    while (header == 0 && left > 0) {
-                        char c;
-                        if (recv_stream(fd, &c, 1, false) <= 0)
-                            break;
-                        if (body_len - left < (long)sizeof(why) - 1)
-                            why[body_len - left] = c;
-                        left--;
-                    }
+                    // Consume the complete response so the persistent pose
+                    // connection begins at the next HTTP status line.
+                    struct pose_http_response response = {0};
+                    bool complete = pose_http_read_response(pose_reader_line,
+                                                            pose_reader_bytes,
+                                                            &response_reader, &response);
+                    bool accepted = complete && pose_http_accepted(&response);
                     static int refused;
-                    if (status != 204 && status != 200 && refused++ % 300 == 0)
-                        LOGW("pose: the game answered %d (%d so far): %s", status, refused, why);
-                    if (header != 0 || left > 0) { // the connection is gone
+                    if (complete && !accepted && refused++ % 300 == 0)
+                        LOGW("pose: the game answered %d (%d so far): %s",
+                             response.status, refused, response.error);
+                    if (!complete) { // timeout, EOF, or malformed response
                         LOGW("pose: no answer from the game (%s); reconnecting", g_why);
                         close(fd);
                         fd = -1;
                     }
                     pthread_mutex_lock(&g_queue_lock);
-                    g_rumble[0] = rumble[0];
-                    g_rumble[1] = rumble[1];
+                    g_rumble[0] = accepted ? response.rumble[0] : 0;
+                    g_rumble[1] = accepted ? response.rumble[1] : 0;
                     pthread_mutex_unlock(&g_queue_lock);
-                    if (header == 0 && left == 0 && (status == 204 || status == 200))
+                    if (accepted)
                         sent_ack = ack;
-                    sent = header == 0 && left == 0; // unanswered presses ride the next
+                    sent = accepted; // rejected requests keep their edges for retry
                 } else {
                     close(fd);
                     fd = -1;
@@ -524,7 +499,7 @@ static void *pose_loop(void *unused) {
         bool posted = false;
         if (have || recenter) {
             if (fd < 0)
-                fd = connect_server(true);
+                fd = connect_pose(&response_reader);
             if (fd >= 0) {
                 char body[96];
                 int n;
@@ -539,17 +514,17 @@ static void *pose_loop(void *unused) {
                                   "content-type: application/json\r\n"
                                   "content-length: %d\r\n\r\n", n);
                 if (send_all(fd, head, (size_t)hn) && send_all(fd, body, (size_t)n)) {
-                    // drain the answer's head so the connection stays reusable
-                    char sink[256];
-                    ssize_t header;
-                    do {
-                        header = read_line(fd, sink, sizeof(sink), false);
-                    } while (header > 0);
-                    if (header < 0) {
+                    // Share the status/header/body drain with immersive
+                    // posts; only a successful HTTP response consumes deltas.
+                    struct pose_http_response response = {0};
+                    bool complete = pose_http_read_response(pose_reader_line,
+                                                            pose_reader_bytes,
+                                                            &response_reader, &response);
+                    posted = complete && pose_http_accepted(&response);
+                    if (!complete) {
                         close(fd);
                         fd = -1;
                     }
-                    posted = header == 0;
                 }
             }
         }

@@ -605,9 +605,10 @@ for an outstanding unit for two seconds, the stream ends and the app reconnects.
 
 A client without feedback uses 60 Mbit/s.
 
-The Quest keeps the pose connection open between samples and reconnects
-if a pose response stalls. A quiet video connection can wait through
-loading without interrupting the pose sender.
+The Quest keeps the pose connection open between samples. It reads each
+response through one buffer and carries button presses forward until the host
+accepts the request. A stalled pose response reconnects the pose socket.
+A quiet video connection can wait through loading.
 
 ### Latency
 

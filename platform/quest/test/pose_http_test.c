@@ -1,0 +1,80 @@
+#include "pose_http.h"
+
+#include <assert.h>
+#include <string.h>
+
+typedef struct {
+    const char *data;
+    size_t len, pos;
+    size_t fragment;
+} fixture_reader;
+
+// Model a buffered socket read whose recv calls return only small fragments.
+static ssize_t bytes(void *ctx, uint8_t *out, size_t n) {
+    fixture_reader *r = ctx;
+    size_t done = 0;
+    while (done < n && r->pos < r->len) {
+        size_t take = n - done;
+        if (take > r->fragment)
+            take = r->fragment;
+        if (take > r->len - r->pos)
+            take = r->len - r->pos;
+        memcpy(out + done, r->data + r->pos, take);
+        r->pos += take;
+        done += take;
+    }
+    return (ssize_t)done;
+}
+
+static ssize_t line(void *ctx, char *out, size_t cap) {
+    size_t n = 0;
+    while (n + 1 < cap) {
+        uint8_t c;
+        if (bytes(ctx, &c, 1) != 1)
+            return -1;
+        if (c == '\n') {
+            out[n] = 0;
+            return (ssize_t)n;
+        }
+        if (c != '\r')
+            out[n++] = (char)c;
+    }
+    return -1;
+}
+
+
+
+int main(void) {
+    const char wire[] =
+        "HTTP/1.1 400 Bad Request\r\n"
+        "Content-Length: 9\r\n"
+        "X-H2-Rumble: 99, 123\r\n\r\n"
+        "rejected!"
+        "HTTP/1.1 204 No Content\r\n"
+        "Content-Length: 0\r\n\r\n";
+    fixture_reader input = {wire, sizeof(wire) - 1, 0, 2};
+    struct pose_http_response response = {0};
+
+    assert(pose_http_read_response(line, bytes, &input, &response));
+    assert(response.status == 400);
+    assert(!pose_http_accepted(&response)); // rejected request must retain its edges
+    assert(strcmp(response.error, "rejected!") == 0);
+    assert(response.rumble[0] == 99 && response.rumble[1] == 123);
+
+    memset(&response, 0, sizeof(response));
+    assert(pose_http_read_response(line, bytes, &input, &response));
+    assert(response.status == 204 && pose_http_accepted(&response));
+    assert(input.pos == input.len); // first body was drained before next status
+
+    const char eof[] = "HTTP/1.1 204 No Content\r\n";
+    fixture_reader truncated = {eof, sizeof(eof) - 1, 0, 1};
+    memset(&response, 0, sizeof(response));
+    assert(!pose_http_read_response(line, bytes, &truncated, &response));
+
+    const char blank[] = "HTTP/1.1 204 No Content\r\n\r\n";
+    fixture_reader no_body = {blank, sizeof(blank) - 1, 0, 1};
+    memset(&response, 0, sizeof(response));
+    assert(pose_http_read_response(line, bytes, &no_body, &response));
+    assert(pose_http_accepted(&response) && response.error[0] == 0);
+    return 0;
+}
