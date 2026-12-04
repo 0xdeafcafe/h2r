@@ -94,10 +94,9 @@ no menu bar of its own: the menus are the system's
   HUD or Textures editor), gizmo mode (move, rotate, scale) and local or
   world axes, grid and angle snapping), and Game (Play, Stop, Pair,
   Unpair, Pause, Step, Resume and Edit).
-- **The workspace bar** (`ui/bar.rs`) opens the project-wide **Content** library,
-  **Packages**, **VR poses** and the **Game** view. The document row below it
-  has **Home** for opening levels and packages, followed by open documents.
-  Each document brings forward its own editor.
+- **The global bar and the chain row** (`ui/bar.rs`, `ui/chain_row.rs`):
+  **Go to…**, **Writes to ▾** and the game, then Here and the chain of
+  links. Their controls follow [frame.md](frame.md#controls).
 - **Command bar** (Cmd/Ctrl+K, `ui/palette.rs`) searches tags across mounted
   maps and the extracted tree. Narrow tags with `group:weap in:lockout`
   or type part of their name or path. It also finds packages, items, voices, maps,

@@ -197,11 +197,9 @@ fn row(
     if shown > 0 {
         gap(ui, true);
     }
-    if ui.button_with_size("...##toolbar-more", [theme::TOOL_BUTTON, ui.frame_height()]) {
-        ui.open_popup("##toolbar-more");
-    }
+    let more = super::controls::menu(ui, "", "toolbar-more", "");
     describe(ui, hint, "More tools");
-    if let Some(_popup) = ui.begin_popup("##toolbar-more") {
+    if let Some(_popup) = more {
         for &tool in &tools[shown..] {
             draw_tool(ui, app, viewport, actions, hint, tool);
             ui.same_line();
@@ -356,7 +354,7 @@ fn snap(ui: &Ui, viewport: &mut ViewportView, hint: &mut Option<String>) {
         snap.angle.then_some(snap.angle_step),
     );
     // The space keeps the glyph out of Dear ImGui's `###`.
-    if button(ui, hint, "# ", "Snap", &tip, snap.grid || snap.angle) {
+    if list_button(ui, hint, "# ", "Snap", &tip, snap.grid || snap.angle) {
         ui.open_popup("##toolbar-snap");
     }
     if let Some(_popup) = ui.begin_popup("##toolbar-snap") {
@@ -385,7 +383,7 @@ fn place(ui: &Ui, app: &App, viewport: &mut ViewportView, hint: &mut Option<Stri
             || "Place at the next click on the level".to_owned(),
             |(_, name)| format!("Placing {name}: click on the level"),
         );
-    if button(ui, hint, icon::PLUS, "Place", &tip, armed.is_some()) {
+    if list_button(ui, hint, icon::PLUS, "Place", &tip, armed.is_some()) {
         ui.open_popup("##toolbar-place");
     }
     if let Some(_popup) = ui.begin_popup("##toolbar-place") {
@@ -406,7 +404,7 @@ fn place(ui: &Ui, app: &App, viewport: &mut ViewportView, hint: &mut Option<Stri
 fn speed(ui: &Ui, app: &App, actions: &mut Vec<Action>, hint: &mut Option<String>) {
     let mut speed = app.fly_speed();
     let tip = format!("Camera speed: {speed:.1} u/s (wheel while flying)");
-    if button(ui, hint, icon::RUN, "Camera speed", &tip, false) {
+    if list_button(ui, hint, icon::RUN, "Camera speed", &tip, false) {
         ui.open_popup("##toolbar-speed");
     }
     if let Some(_popup) = ui.begin_popup("##toolbar-speed") {
@@ -427,7 +425,7 @@ fn speed(ui: &Ui, app: &App, actions: &mut Vec<Action>, hint: &mut Option<String
 fn camera(ui: &Ui, app: &mut App, hint: &mut Option<String>) {
     let mode = app.pairing.camera.mode;
     let tip = format!("Camera: {}", mode.label());
-    if button(ui, hint, icon::EYE, "Camera mode", &tip, false) {
+    if list_button(ui, hint, icon::EYE, "Camera mode", &tip, false) {
         ui.open_popup("##toolbar-camera");
     }
     if let Some(_popup) = ui.begin_popup("##toolbar-camera") {
@@ -446,7 +444,7 @@ fn camera(ui: &Ui, app: &mut App, hint: &mut Option<String>) {
 
 fn shading(ui: &Ui, app: &App, actions: &mut Vec<Action>, hint: &mut Option<String>) {
     let tip = format!("Shading: {}", app.lighting.name());
-    if button(ui, hint, icon::ZAP, "Shading", &tip, false) {
+    if list_button(ui, hint, icon::ZAP, "Shading", &tip, false) {
         ui.open_popup("##toolbar-shading");
     }
     if let Some(_popup) = ui.begin_popup("##toolbar-shading") {
@@ -464,20 +462,26 @@ fn shading(ui: &Ui, app: &App, actions: &mut Vec<Action>, hint: &mut Option<Stri
 
 /// An icon button. `id` is its stable script target, `tip` its one-line
 /// tooltip and the status bar's hint.
-fn button(
+fn button(ui: &Ui, hint: &mut Option<String>, glyph: &str, id: &str, tip: &str, active: bool) -> bool {
+    tool_button(ui, hint, glyph, id, tip, active, false)
+}
+
+/// A [`button`] that opens a list: its corner is marked
+/// (docs/apps/studio/frame.md, "Controls").
+fn list_button(ui: &Ui, hint: &mut Option<String>, glyph: &str, id: &str, tip: &str, active: bool) -> bool {
+    tool_button(ui, hint, glyph, id, tip, active, true)
+}
+
+fn tool_button(
     ui: &Ui,
     hint: &mut Option<String>,
     glyph: &str,
     id: &str,
     tip: &str,
     active: bool,
+    opens: bool,
 ) -> bool {
-    let tone = active.then(|| ui.push_style_color(StyleColor::Button, theme::ACCENT));
-    let clicked = ui.button_with_size(
-        format!("{glyph}##{id}"),
-        [theme::TOOL_BUTTON, ui.frame_height()],
-    );
-    drop(tone);
+    let clicked = super::controls::tool(ui, glyph, id, active, opens);
     describe(ui, hint, tip);
     clicked
 }

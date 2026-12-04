@@ -47,6 +47,10 @@ fn shot(h: &mut Headless, app: &mut App, dir: &Path, name: &str) {
     for id in ["studio-bar", "studio-chain", "drawer-row"] {
         assert!(rect(h, id).is_some(), "{name}: no {id}");
     }
+    // Every control is one of the kinds and looks like it ("Controls").
+    let mut found = crate::ui::controls::check(&h.scene.items, &h.controls);
+    found.extend(crate::ui::controls::check_chips(&h.chips));
+    assert!(found.is_empty(), "{name}: {found:#?}");
 }
 
 #[test]
@@ -77,16 +81,40 @@ fn the_frame_screens_render_with_one_shape() {
     app.wait_index();
     assert_eq!(app.loaded_map(), Some("example"));
 
-    // Placing, Here at 75 %: a placement picked in Here is the chain's link.
+    // Opened a level (frame.md, "Opening a level"): Here is the whole
+    // map, the Bench its scenario, the chain's first link.
+    shot(&mut h, &mut app, &dir, "0-opened-a-level");
+    let link = app.frame.chain.current().expect("the scenario's link");
+    assert!(
+        matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"scnr"),
+        "{}",
+        link.address
+    );
+    assert_eq!(app.scenario_link(), Some(0));
+    assert!(rect(&h, "bench-scenario").is_some(), "the scenario's own lens");
+    assert!(rect(&h, "viewport").is_some(), "Here is the map");
+
+    // Placing, Here at 75 %: a placement picked in Here is a hop from the
+    // scenario.
     app.frame.split = Split::Wide;
     let first = {
         let s = app.session.scenario().expect("the map's scenario");
         crate::app::places::places("example", s).into_iter().next().expect("a placement")
     };
     app.dispatch(Action::Select(Some((first.kind, first.index))));
+    // The Outline searched for the weapon: one tag placed twice is one
+    // row, "blaster ×2", and no row repeats its block's type as a chip.
+    app.filter = "blaster".into();
     shot(&mut h, &mut app, &dir, "2-placing-here-75");
+    assert!(
+        h.scene.items.iter().any(|i| i.label.contains("blaster \u{d7}2")),
+        "the two blasters fold: {:?}",
+        h.scene.items.iter().filter(|i| i.window.contains("outliner")).map(|i| &i.label).collect::<Vec<_>>()
+    );
+    app.filter.clear();
     let link = app.frame.chain.current().expect("the placement's link");
     assert_eq!(link.address, first.address());
+    assert_eq!(app.frame.chain.cursor, Some(1), "after the scenario");
     let share = here_share(&h, "viewport", "bench-head");
     assert!(share > 0.6, "Here at 75 %: World is wide, {share}");
 
@@ -94,7 +122,7 @@ fn the_frame_screens_render_with_one_shape() {
     app.frame.split = Split::Narrow;
     hop(&mut app, tag(b"weap", "objects\\test\\blaster"), "primary", Scope::Level("example".into()));
     shot(&mut h, &mut app, &dir, "3-tag-data-here-20");
-    assert_eq!(app.frame.chain.links.len(), 2);
+    assert_eq!(app.frame.chain.links.len(), 3);
     let share = here_share(&h, "viewport", "bench-head");
     assert!(share < 0.3, "Here at 20 %: {share}");
 
@@ -102,13 +130,13 @@ fn the_frame_screens_render_with_one_shape() {
     app.frame.split = Split::Half;
     hop(&mut app, tag(b"bitm", "objects\\pixels"), "primary", Scope::Level("example".into()));
     shot(&mut h, &mut app, &dir, "4-bitmap");
-    assert_eq!(app.frame.chain.links.len(), 3);
+    assert_eq!(app.frame.chain.links.len(), 4);
 
     // Back along the chain: the weapon's bench again, nothing closed.
     app.frame.chain.back(None).unwrap();
     shot(&mut h, &mut app, &dir, "5-back-to-tag");
-    assert_eq!(app.frame.chain.links.len(), 3);
-    assert_eq!(app.frame.chain.cursor, Some(1));
+    assert_eq!(app.frame.chain.links.len(), 4);
+    assert_eq!(app.frame.chain.cursor, Some(2));
 
     // Library in the drawer.
     app.frame.drawer = Some(Drawer::Library);

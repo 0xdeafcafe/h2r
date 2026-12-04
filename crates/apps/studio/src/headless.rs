@@ -31,6 +31,11 @@ pub struct Headless {
     target: wgpu::Texture,
     /// What the last frame drew, to aim scripted input at.
     pub scene: Scene,
+    /// The controls the last frame drew, with their kinds
+    /// (docs/apps/studio/frame.md, "Controls").
+    pub controls: Vec<crate::ui::controls::Drawn>,
+    /// The row chips the last frame drew, with their groups' types.
+    pub chips: Vec<crate::ui::controls::Chip>,
     /// Numbered boxes drawn over the frame: (target, badge text).
     pub callouts: Vec<(String, String)>,
     /// Where the scripted mouse is, in points.
@@ -94,6 +99,8 @@ impl Headless {
             scale,
             target,
             scene: Scene::default(),
+            controls: Vec::new(),
+            chips: Vec::new(),
             callouts: Vec::new(),
             mouse: [-1.0e4, -1.0e4],
             ctx,
@@ -137,6 +144,7 @@ impl Headless {
         self.ctx.io_mut().set_display_size(self.size);
         let ui = self.ctx.frame();
         probe::begin();
+        crate::ui::controls::begin();
         let mut gpu = Gpu {
             device: &self.device,
             queue: &self.queue,
@@ -152,6 +160,8 @@ impl Headless {
             items: probe::items(),
             windows: probe::windows(),
         };
+        self.controls = crate::ui::controls::drawn();
+        self.chips = crate::ui::controls::chips();
         draw_callouts(ui, &self.scene, &self.callouts);
         let view = self.target.create_view(&Default::default());
         let mut enc = self.device.create_command_encoder(&Default::default());
@@ -1801,9 +1811,9 @@ mod tests {
         app.dispatch(Action::OpenSource(maps));
         app.wait_cards();
         h.frames(&mut app, 3).unwrap();
-        // The maps are Here's menu (docs/apps/studio/frame.md): the arrow
-        // beside HERE, then the map by its stem.
-        for target in ["##chain-here-menu", "###here-02_pier"] {
+        // The maps are Here's menu (docs/apps/studio/frame.md): Levels ▾
+        // beside Here, then the map by its stem.
+        for target in ["###chain-here-menu", "###here-02_pier"] {
             h.step(&mut app, &Step::Click(target.into(), Button::Left)).unwrap();
         }
         h.frames(&mut app, 2).unwrap();

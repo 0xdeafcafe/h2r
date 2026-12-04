@@ -1,9 +1,10 @@
 //! The chain and the app kept in step (docs/apps/studio/frame.md, "The
-//! frame"): a placement picked in Here is a hop to it from Here; a link
-//! reached on the chain brings the app to it (a tag shown in the field
-//! panel, a placement selected in the level). A document with no address
-//! (a variant, a playlist, a screen) brings the chain back to Here, so the
-//! Bench shows it.
+//! frame"): a level newly open starts the chain at its scenario, with the
+//! camera over the whole map ("Opening a level"); a placement picked in
+//! Here is a hop to it from the scenario; a link reached on the chain
+//! brings the app to it (a tag shown in the field panel, a placement
+//! selected in the level). A document with no address (a variant, a
+//! playlist, a screen) brings the chain back to Here, so the Bench shows it.
 use scenario_edit::BlockKind;
 use scenario_edit::layout::BLOCKS;
 use tags::defs::fourcc_text;
@@ -28,8 +29,50 @@ pub fn off_chain(doc: Doc) -> bool {
 }
 
 impl App {
+    /// The open level's scenario tag.
+    pub fn scenario_key(&mut self) -> Option<TagKey> {
+        if !self.session.is_open() {
+            return None;
+        }
+        self.sync_tags();
+        let t = self.tags.tags().iter().find(|t| t.group.0 == *b"scnr")?;
+        Some(TagKey::new(t.group, &t.name))
+    }
+
+    /// The chain's link of the open level's scenario: where a pick in
+    /// Here hops from, and where clearing it comes back to.
+    pub fn scenario_link(&self) -> Option<usize> {
+        self.frame
+            .chain
+            .links
+            .iter()
+            .position(|l| matches!(&l.address, Address::Tag { key, .. } if key.group.0 == *b"scnr"))
+    }
+
+    /// A level newly open: the chain starts at its scenario and the World
+    /// frames the whole map from above at an angle.
+    fn open_level(&mut self) {
+        let level = self.loaded_map().map(str::to_owned);
+        if level == self.frame.level_seen {
+            return;
+        }
+        self.frame.level_seen = level.clone();
+        let (Some(map), Some(key)) = (level, self.scenario_key()) else {
+            return;
+        };
+        self.frame.chain.restore(None);
+        self.frame.chain.hop(Link {
+            address: Address::tag(&key),
+            lens: "primary".into(),
+            selection: None,
+            scope: Scope::Level(map),
+        });
+        self.session.frame_all();
+    }
+
     /// Run once a frame before the frame draws.
     pub fn sync_bench(&mut self) {
+        self.open_level();
         // A document with no address came to the front: back to Here.
         let front = self.front_doc();
         if front != self.frame.front_seen {
@@ -51,7 +94,8 @@ impl App {
                     if let Some(address) = place_address(&map, kind, index) {
                         let showing = self.frame.chain.current().map(|l| &l.address);
                         if showing != Some(&address) {
-                            self.frame.chain.restore(None);
+                            let from = self.scenario_link();
+                            self.frame.chain.restore(from);
                             self.frame.chain.hop(Link {
                                 address: address.clone(),
                                 lens: "primary".into(),
@@ -64,14 +108,15 @@ impl App {
                 }
                 (None, _) => {
                     // The selection cleared in Here: a placement's bench
-                    // closes back to Here.
+                    // goes back to the scenario (to Here without one).
                     let place = self
                         .frame
                         .chain
                         .current()
                         .is_some_and(|l| matches!(&l.address, Address::Other { kind, .. } if kind == "place"));
                     if place {
-                        self.frame.chain.restore(None);
+                        let to = self.scenario_link();
+                        self.frame.chain.restore(to);
                     }
                 }
                 _ => {}

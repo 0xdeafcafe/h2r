@@ -465,7 +465,7 @@ pub fn reload_colour(tone: crate::app::rules_edit::Tone) -> [f32; 4] {
     }
 }
 
-const PILL_PADDING: [f32; 2] = [17.0, 5.0];
+pub const PILL_PADDING: [f32; 2] = [17.0, 5.0];
 
 pub fn pill_width(ui: &Ui, icon: &str, text: &str) -> f32 {
     ui.calc_text_size(format!("{text}  {icon}"))[0] + 2.0 * PILL_PADDING[0]
@@ -475,14 +475,15 @@ fn pill_fill(colour: [f32; 4], tint: f32) -> [f32; 4] {
     std::array::from_fn(|i| BAR_BG[i] + (colour[i] - BAR_BG[i]) * tint)
 }
 
-/// A rounded status button with a coloured dot, a label and an icon.
-pub fn pill(ui: &Ui, colour: [f32; 4], icon: &str, text: &str) -> bool {
+/// A rounded status button with a coloured dot before its whole Dear
+/// ImGui label (text, mark and id). `ui::controls::menu_pill` draws it.
+pub fn pill_labelled(ui: &Ui, colour: [f32; 4], label: &str) -> bool {
     let _rounding = ui.push_style_var(StyleVar::FrameRounding(16.0));
     let _padding = ui.push_style_var(StyleVar::FramePadding(PILL_PADDING));
     let _bg = ui.push_style_color(StyleColor::Button, pill_fill(colour, 0.16));
     let _hover = ui.push_style_color(StyleColor::ButtonHovered, pill_fill(colour, 0.26));
     let _active = ui.push_style_color(StyleColor::ButtonActive, pill_fill(colour, 0.32));
-    let clicked = ui.button(format!("{text}  {icon}###link-pill"));
+    let clicked = ui.button(label);
     let [x, y] = ui.item_rect_min();
     let height = ui.item_rect_max()[1] - y;
     ui.get_window_draw_list()
@@ -524,33 +525,6 @@ pub fn link_badge(ui: &Ui, tone: LinkTone, text: &str) {
         .build();
     dl.add_text([x + 9.0, y + 2.0], colour, text);
     ui.dummy(size);
-}
-
-pub fn edit_switch_width(ui: &Ui) -> f32 {
-    40.0 + ui.calc_text_size("Edit")[0]
-}
-
-pub fn edit_switch(ui: &Ui, on: bool) -> bool {
-    let _align = ui.push_style_var(StyleVar::ButtonTextAlign([1.0, 0.5]));
-    let clicked = ui.button_with_size(
-        "Edit###edit-switch",
-        [edit_switch_width(ui), ui.frame_height()],
-    );
-    let [x, y0] = ui.item_rect_min();
-    let y = (y0 + ui.item_rect_max()[1]) * 0.5;
-    let dl = ui.get_window_draw_list();
-    dl.add_rect(
-        [x + 8.0, y - 6.0],
-        [x + 28.0, y + 6.0],
-        if on { OK } else { DIM },
-    )
-    .rounding(6.0)
-    .filled(true)
-    .build();
-    dl.add_circle([x + if on { 22.0 } else { 14.0 }, y], 4.0, BAR_BG)
-        .filled(true)
-        .build();
-    clicked
 }
 
 pub enum TransportIcon {
