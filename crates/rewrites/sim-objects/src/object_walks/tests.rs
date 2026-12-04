@@ -1,5 +1,6 @@
 use super::*;
 use crate::lights::block_on;
+use std::cell::Cell;
 use std::collections::HashMap;
 
 const ARRAY: u32 = 0x0060_0000;
@@ -14,6 +15,7 @@ const BODIES: u32 = 0x0065_0000;
 struct Fake {
     mem: HashMap<u32, u8>,
     log: Vec<String>,
+    read_batches: Cell<usize>,
     /// What a callout of this name does to a header's flags (address, value).
     after: HashMap<&'static str, (u32, u8)>,
 }
@@ -64,19 +66,30 @@ impl Fake {
     }
 }
 
+impl GuestMemory for Fake {
+    fn read(&self, at: u32, buf: &mut [u8]) -> Result<(), MemFault> {
+        for (i, byte) in buf.iter_mut().enumerate() {
+            *byte = *self.mem.get(&(at + i as u32)).unwrap_or(&0);
+        }
+        Ok(())
+    }
+
+    fn write(&mut self, at: u32, bytes: &[u8]) -> Result<(), MemFault> {
+        self.put(at, bytes);
+        Ok(())
+    }
+}
+
 impl WalkHost for Fake {
-    fn u8(&self, at: u32) -> u8 {
-        *self.mem.get(&at).unwrap_or(&0)
+    fn read<T>(&self, visit: impl FnOnce(&dyn GuestMemory) -> T) -> T {
+        self.read_batches.set(self.read_batches.get() + 1);
+        visit(self)
     }
-    fn u16(&self, at: u32) -> u16 {
-        u16::from_le_bytes([0, 1].map(|i| self.u8(at + i)))
-    }
-    fn u32(&self, at: u32) -> u32 {
-        u32::from_le_bytes([0, 1, 2, 3].map(|i| self.u8(at + i)))
-    }
+
     fn set_u8(&mut self, at: u32, v: u8) {
-        self.mem.insert(at, v);
+        self.put(at, &[v]);
     }
+
     async fn pre_object(&mut self, handle: u32) {
         self.note("pre", format!("pre {handle:#x}"));
     }
@@ -129,7 +142,18 @@ fn the_pre_walk_runs_the_list_then_the_awake_headers_and_skips_the_flagged() {
         [format!("pre {one:#x}"), format!("mover {one:#x}"), format!("pre {one:#x}"), format!("pre {forty:#x}")]
     );
     assert_eq!(eax, 41);
-    assert_eq!(h.u8(STATE + 3), 0);
+    assert_eq!(h.u8(STATE + 3).unwrap(), 0);
+}
+
+#[test]
+fn the_next_visit_reads_the_high_water_mark_after_a_callback() {
+    // Slot 33 becomes visible to the scan only after slot 1's update.
+    let mut h = Fake::pool(&[(1, ACTIVE), (33, ACTIVE)], &[], 2);
+    h.after.insert("pre", (ARRAY + layout::HIGH_WATER, 34));
+
+    assert_eq!(block_on(pre_physics(&mut h)), 34);
+    assert_eq!(h.log, [format!("pre {:#x}", Fake::handle(1)), format!("pre {:#x}", Fake::handle(33))]);
+    assert!(h.read_batches.get() <= 6, "each visit reads its scan and header in one borrow");
 }
 
 #[test]
@@ -169,8 +193,8 @@ fn finalize_clears_defer_runs_the_new_objects_and_deletes_the_flagged() {
     );
     assert_eq!(eax, 9);
     // DEFER is gone from every header, NEW from the one that ran.
-    assert_eq!(h.u8(Fake::header(0) + 2), ACTIVE);
-    assert_eq!(h.u8(Fake::header(1) + 2), header::DELETE);
+    assert_eq!(h.u8(Fake::header(0) + 2).unwrap(), ACTIVE);
+    assert_eq!(h.u8(Fake::header(1) + 2).unwrap(), header::DELETE);
 }
 
 #[test]

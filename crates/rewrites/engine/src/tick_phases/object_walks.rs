@@ -73,22 +73,13 @@ pub(super) async fn run(cx: &Cx, reserve: u32, record: u32, entry: u32) {
     WalkCalls { cx, tick: Some(TickFrame { record, reserve }) }.run(entry).await;
 }
 
-fn fault<T>(what: &str, at: u32, r: Result<T, guest_layout::memory::MemFault>) -> T {
-    r.unwrap_or_else(|e| panic!("object walks: {what} at {at:#x}: {e:?}"))
-}
-
 impl WalkHost for WalkCalls<'_> {
-    fn u8(&self, at: u32) -> u8 {
-        fault("read", at, self.cx.read(|m| m.u8(at)))
+    fn read<T>(&self, visit: impl FnOnce(&dyn guest_layout::memory::GuestMemory) -> T) -> T {
+        self.cx.read(visit)
     }
-    fn u16(&self, at: u32) -> u16 {
-        fault("read", at, self.cx.read(|m| m.u16(at)))
-    }
-    fn u32(&self, at: u32) -> u32 {
-        fault("read", at, self.cx.read(|m| m.u32(at)))
-    }
+
     fn set_u8(&mut self, at: u32, v: u8) {
-        fault("write", at, self.cx.write(|m| m.write(at, &[v])));
+        self.cx.write(|m| m.write(at, &[v])).unwrap_or_else(|e| panic!("object walks: write at {at:#x}: {e:?}"));
     }
 
     async fn pre_object(&mut self, handle: u32) {
@@ -126,14 +117,11 @@ impl WalkHost for WalkCalls<'_> {
     fn deleted(&mut self, handle: u32, header: u32) {
         // These reads enrich the deletion event. An unreadable field is
         // recorded as unknown.
-        let kind = self.cx.read(|m| m.u8(header.wrapping_add(3))).unwrap_or(u8::MAX);
-        let definition = self
-            .cx
-            .read(|m| -> Result<u32, guest_layout::memory::MemFault> {
-                let body = m.u32(header.wrapping_add(8))?;
-                m.u32(body)
-            })
-            .unwrap_or(u32::MAX);
+        let (kind, definition) = self.cx.read(|m| {
+            let kind = m.u8(header.wrapping_add(3)).unwrap_or(u8::MAX);
+            let definition = m.u32(header.wrapping_add(8)).and_then(|body| m.u32(body)).unwrap_or(u32::MAX);
+            (kind, definition)
+        });
         events::push(SimEvent::ObjectDeleted {
             id: guest_layout::Datum(handle),
             kind,
