@@ -125,7 +125,7 @@ fn private_owner(written: &[WrittenRecord], record: u16) -> Option<(u32, u32)> {
 fn move_left_arm(nodes: &mut [frame_scene::NodeMatrix], sides: &[Option<hand_pose::Side>],
                  delta: &frame_scene::NodeMatrix) {
     for (node, side) in nodes.iter_mut().zip(sides) {
-        if *side == Some(hand_pose::Side::Left) {
+        if side.is_some_and(hand_pose::Side::is_left) {
             *node = delta.compose(node);
         }
     }
@@ -136,7 +136,7 @@ fn split_arm_pose(scratch: &mut Staged<'_>, pose: u32, sides: &[Option<hand_pose
     if sides.len() > 64 { return Err(Refusal::Layout) }
     const MATRIX_SIZE: u32 = frame_scene::NODE_MATRIX_SIZE as u32;
     for (i, &side) in sides.iter().enumerate() {
-        if side != Some(hand_pose::Side::Left) { continue }
+        if !side.is_some_and(hand_pose::Side::is_left) { continue }
         let address = at(pose, i as u32 * MATRIX_SIZE)?;
         let node = delta.compose(&palette::matrix(scratch, address, i as u32, false)?);
         let mut bytes = [0; frame_scene::NODE_MATRIX_SIZE];
