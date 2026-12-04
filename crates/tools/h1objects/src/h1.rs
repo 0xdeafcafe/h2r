@@ -1319,6 +1319,10 @@ pub struct Function {
     /// `+0x1c` step count, `+0x20` sawtooth count (0 or 1: none).
     pub step_count: i16,
     pub sawtooth_count: i16,
+    /// `+0x140`, what the step count's floor is scaled by (H1 `0x8bef6`):
+    /// 1.0 on the one retail function with steps (V, a30's holo control
+    /// indicator, two steps).
+    pub step_scale: f32,
     /// `+0x26`: 0 clip, 1 clip and normalize, 2 scale to fit, to
     /// `bounds` (`+0x28`).
     pub bounds_mode: u16,
@@ -1343,6 +1347,7 @@ pub fn functions(map: &H1Map, b: &[u8]) -> Result<Vec<Function>> {
             step_count: i16_at(f, 0x1c),
             map_to: u16_at(f, 0x1e),
             sawtooth_count: i16_at(f, 0x20),
+            step_scale: f32_at(f, 0x140),
             add: u16_at(f, 0x22),
             scale_result_by: u16_at(f, 0x24),
             bounds_mode: u16_at(f, 0x26),

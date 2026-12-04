@@ -202,6 +202,12 @@ pub fn input_import(inputs: &h1::FunctionInputs, slot: usize) -> Option<&'static
         ("unit", n) => unit_import(n),
         ("weapon", n) => weapon_import(n),
         ("device", n) => device_import(n),
+        // No evaluator writes a source-0 input: Halo 1 skips it (object
+        // `0x0008b680`, weapon `0x000bec8a`), and the slot (`obje +0xd4`
+        // plus four per input) is zero from the datum's creation
+        // (`0x0008b8df`), so it reads 0 for the object's life. Halo 2's
+        // `zero` is 0 (`0x000babb5`).
+        ("object", 0) => Some("zero"),
         (_, n) => object_import(n),
     }
 }
@@ -282,7 +288,7 @@ pub fn convert(
 
 /// Halo 1's function as a Halo 2 one, its export still empty.
 fn one(f: &h1::Function, inputs: &h1::FunctionInputs) -> Result<FunctionSpec, String> {
-    if f.add != 0 || f.scale_result_by != 0 || f.step_count > 1 || f.sawtooth_count > 1 {
+    if f.add != 0 || f.scale_result_by != 0 || f.step_count > 2 || f.sawtooth_count > 1 {
         return Err("a shape past a wave scaled by an input".into());
     }
     let import = match f.scale_function_by {
@@ -296,6 +302,9 @@ fn one(f: &h1::Function, inputs: &h1::FunctionInputs) -> Result<FunctionSpec, St
         }
         k => return Err(format!("scaled by output {}", k - 4)),
     };
+    if f.step_count > 1 && !(2..=11).contains(&f.function) {
+        return Err(format!("{} steps on function {}: only a wave's two steps are converted", f.step_count, f.function));
+    }
     let data = match (f.function, f.map_to) {
         (0, 0) => bounded(f)?,
         // The Sentinel's shield glow source: H1 0x8bf9e selects table
@@ -390,6 +399,7 @@ fn periodic(f: &h1::Function, scaled: bool) -> Result<Vec<u8>, String> {
         2 => (0.0, 1.0, [lo, lo + (hi - lo) * gain]),
         m => return Err(format!("bounds mode {m}")),
     };
+    let (min, max) = if f.step_count > 1 { two_steps(f, scaled)? } else { (min, max) };
     let set = [f.period.recip(), 0.0, min, max];
     Ok(Function {
         kind: FunctionType::Periodic,
@@ -400,6 +410,41 @@ fn periodic(f: &h1::Function, scaled: bool) -> Result<Vec<u8>, String> {
         payload: set.into_iter().chain(set).flat_map(f32::to_le_bytes).collect(),
     }
     .to_bytes())
+}
+
+/// The wave set (`min`, `max`) of a periodic blob whose result is Halo
+/// 1's two-step wave: the output is `floor(2 * wave) * step_scale`, then
+/// scaled and bounded (H1 `0x8bed2..0x8beff`; `0x00019e7b` is a floor,
+/// its x87 control word `0x173f` rounding down). With the retail
+/// function's step scale of 1 and bounds 0 to 1 (mode 0, no result
+/// scale), that is 0 below a wave value of one half and 1 from one half
+/// up (the peak's 2 clips to 1). Halo 2's periodic maps the wave `w`
+/// to `(max - min) * w + min` and clamps to 0 to 1, a ramp; this one
+/// rises by 2 over one ulp of `w` below 0.5 (`2^-25`), so it reads 0
+/// there, and is 1 from 0.5 up. `min` and `max` are exact in f32; their
+/// difference, 2^26 + 2, rounds to 2^26.
+///
+/// Two steps scaled by an input (the threshold would move with it), any
+/// other step scale, or other bounds are named refusals.
+fn two_steps(f: &h1::Function, scaled: bool) -> Result<(f32, f32), String> {
+    let gain = if f.result_scale > 0.0 { f.result_scale } else { 1.0 };
+    if f.step_count != 2 {
+        return Err(format!("{} steps on a wave: only two are converted", f.step_count));
+    }
+    if scaled {
+        return Err("two steps on a wave scaled by an input: the threshold moves with the input (H1 0x8bdf3)".into());
+    }
+    if f.step_scale != 1.0 {
+        return Err(format!("two steps with step scale {}", f.step_scale));
+    }
+    if f.bounds_mode != 0 || f.bounds != [0.0, 1.0] || gain != 1.0 {
+        return Err(format!(
+            "two steps with bounds mode {} {:?} and scale {gain}: only clip to 0 to 1 is converted",
+            f.bounds_mode, f.bounds
+        ));
+    }
+    const TWO_POW_25: f32 = 33_554_432.0;
+    Ok((-TWO_POW_25 + 2.0, TWO_POW_25 + 4.0))
 }
 
 /// Halo 1's bounds as a function blob whose result, mapped onto its

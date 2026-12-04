@@ -196,11 +196,37 @@ Weapon source 9 (overheated) has no proven Halo 2 name and stays an error.
 **Object source 0.** An input whose sources are all 0 is not read by Halo 1's
 evaluators: the object's (`0x0008b630`, `0x0008b686`) and the weapon's
 (`0x000bec8a`) skip the slot and leave the value in the object's input array
-(`+0xd4`, four floats) as it was. A function scaled by such an input
-(`input 1 (object source 0)`) therefore has no Halo 2 import: no source
-exists to name, and the converter refuses it. Its value would be the array's
-initial contents, which no evaluator writes; that they are 0 for every object
-is not established, so no `zero` import is written.
+(`+0xd4`, four floats) as it was. That array starts at 0: an object is a datum
+from `0x0008b880`, which zero-fills the whole datum (`rep stosd`,
+`0x0008b8df`) before the object's creation (`0x0008fd04`) writes any of it,
+and Halo 1's Xbox executable has no script call that sets a function
+variable (no such string). So a function scaled by such an input reads 0 for
+the object's life, which Halo 2's `zero` (`0x000babb5`) is
+(`functions::input_import`; a device colour's unset input already does the
+same, `h1::ChangeColour`). The hunter's two lights and the Monitor's and
+Sentinel's looping sounds, scaled by inputs of source 0, import `zero` and so
+stay at 0 as in Halo 1. Test:
+`a_source_0_input_imports_zero`.
+
+**A wave of two steps.** Halo 1's function stepper (`0x0008bed2..0x0008beff`)
+turns the value `v` into `floor(steps * v) * step_scale` (`0x00019e7b` is a
+floor: its x87 control word, `0x173f`, rounds down; the step scale at
+`+0x140` is 1 on every retail two-step function) before the scale, the add
+and the bounds. A Halo 2 periodic blob maps its wave `w` to
+`(max - min) * w + min` and clamps to 0 to 1. With the retail bounds (clip,
+0 to 1, no result scale), two steps is 0 below `w = 0.5` and 1 from there up
+(the peak's 2 clips to 1), so the blob's set rises by 2 over one ulp of `w`
+below 0.5 (`min = -2^25 + 2`, `max = 2^25 + 4`, whose difference rounds to
+`2^26`): it reads 0 on the last representable wave value below 0.5 and 1 at
+0.5, exactly. It carries a30's holo control indicator (a cosine) and c10's
+eight jitter point lights. Three or more steps, a step scale other than 1,
+other bounds, a step on a non-wave and a stepped wave scaled by an input
+(the threshold moves with the input) stay named refusals
+(`functions::two_steps`). So do a sawtooth count (the small doors) and an
+add (`0x0008bf29`); a10's command display (11 steps), the sniper rifle
+(9) and a50's holo control sphere (6) have more than two steps. Tests:
+`a_wave_of_two_steps_is_a_square_wave_on_the_same_wave`,
+`other_steps_stay_named_refusals`.
 
 **Periodic functions.** Halo 1's function kinds 2 to 11 are waves:
 cosine, diagonal wave and slide, each with a variable-period form, then
