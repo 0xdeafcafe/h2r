@@ -351,7 +351,7 @@ lifepod variants have no engine attachment in the source.
 520 MiB and calls `0x214ed0` to look up the lower per-type limit. Campaign
 slots 4 and 5 have a 280 MiB capacity in the row at `0x448fc8`. The allocator
 at `0x2139d4` and selector at `0x214bd0` both read that row. At boot,
-`crates/extensions/game/src/campaign_cache.rs` takes the largest converted campaign map installed
+`crates/extensions/game-core/src/campaign_cache.rs` takes the largest converted campaign map installed
 across both asset variants and loose overrides. For a level over 280 MiB
 it sizes both slots to the next whole MiB, up to 520 MiB, and supplies that
 capacity to the validator for Halo 1 campaign headers. The utility volume

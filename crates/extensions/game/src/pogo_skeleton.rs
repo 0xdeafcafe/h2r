@@ -145,7 +145,7 @@ fn read(key: &Key) -> Result<Skeleton, String> {
     let keys = crate::pogo_pose::keys()?;
     let (mut file, files) = crate::native_map::open(&key.map).map_err(|e| e.to_string())?;
     let ctx = tags::object::Context::read(&mut file).map_err(|e| e.to_string())?;
-    let mut raw = crate::native_world_glue::Raw(files);
+    let mut raw = crate::world_read::Raw(files);
     let geo =
         RenderModelGeometry::read_in(&mut file, ::map::TagId(key.mode), &mut raw, Some(&ctx.meta))
             .map_err(|e| e.to_string())?;

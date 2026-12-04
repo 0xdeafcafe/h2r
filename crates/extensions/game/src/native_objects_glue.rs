@@ -1844,7 +1844,7 @@ fn load_objects(
                 index.insert(definition.0 as u16, mode.0);
                 let twin = opened.map.tag(definition).ok()
                     .and_then(|tag| tag.name.as_deref())
-                    .and_then(crate::forge_glue::dev_view::dev_model_path)
+                    .and_then(crate::forge_view::dev_model_path)
                     .and_then(|path| blockout_modes.get(&path).copied())
                     .filter(|twin| *twin != mode);
                 if let Some(twin) = twin {

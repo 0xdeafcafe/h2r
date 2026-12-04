@@ -34,17 +34,7 @@ pub const ABANDONED_AFTER: Duration = Duration::from_secs(60 * 60);
 
 const PREFIX: &str = "auto-";
 
-/// What the host asked for before boot (`Host::film_auto`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Request {
-    /// Not a player session (`h2 run`, `h2 serve`, hosts, sims, Theater).
-    #[default]
-    Off,
-    /// A player session with no explicit destination.
-    On,
-    /// A player session that must not record; the reason is logged once.
-    Skip(&'static str),
-}
+pub use crate::theater_api::Request;
 
 /// The boot facts that decide whether this session records.
 #[derive(Clone, Copy, Debug)]

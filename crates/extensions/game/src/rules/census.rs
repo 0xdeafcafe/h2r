@@ -26,6 +26,9 @@ use ::rules::vm::Placed;
 use agent_proto::rules as wire;
 use engine::objectives::{self as objs, check_span};
 use guest_layout::{GuestMemory, MemFault, points};
+// Moved down to `crate::rules_gate`; the path stays for the rules modules.
+pub use crate::rules_gate::{layout_doc, layout_script};
+use crate::rules_gate::retain_present;
 use forge_doc::{BlockKind, CENSUS_ENTRY_LIMIT, CENSUS_FLAG_LIMIT, FlagRow, LabelledThing, MapRows};
 
 /// The bit every labelled thing's handle carries.
@@ -104,47 +107,6 @@ pub fn things_for(m: &dyn GuestMemory, script: Option<&str>) -> Result<Vec<Label
         crate::map_areas::attach(&mut things, &flags, &saved);
     }
     Ok(things)
-}
-
-/// The layout `ir`'s script reads, by the name `rules::builtin::layout`
-/// keys it: Siege, found by the label it declares for its sites.
-pub fn layout_script(ir: &Ir) -> Option<&'static str> {
-    ir.labels.iter().any(|l| l.text == "siege_site").then_some("siege")
-}
-
-/// The built-in layout of `script` on the map `map` (its short name) as a
-/// document over a map whose block counts are `counts`: its label ops on
-/// entries the map has. An op on an entry the map lacks is skipped, which
-/// is what a placeholder index (a place not yet read off the map) is, so a
-/// layout never blocks a map. None for a script or map with no layout.
-pub fn layout_doc(
-    script: Option<&str>,
-    map: &str,
-    counts: &std::collections::BTreeMap<BlockKind, u32>,
-) -> Option<forge_doc::ForgeDoc> {
-    let json = ::rules::builtin::layout(script?, &map.to_ascii_lowercase())?;
-    let mut doc = match forge_doc::ForgeDoc::from_bytes(json.as_bytes(), &forge_doc::Limits::default()) {
-        Ok(doc) => doc,
-        Err(e) => {
-            logging::warn!(target: "rules", "the built-in layout of {map} does not read, the map keeps its own labels: {e}");
-            return None;
-        }
-    };
-    retain_present(&mut doc, counts);
-    Some(doc)
-}
-
-/// Drops `doc`'s label ops on base entries a map of block counts `counts`
-/// lacks, and sets the format the rest need.
-fn retain_present(doc: &mut forge_doc::ForgeDoc, counts: &std::collections::BTreeMap<BlockKind, u32>) {
-    use forge_doc::{Edit, Endpoint, Forge};
-    doc.ops.retain(|op| match &op.edit {
-        Edit::Forge(Forge::Label { target: Endpoint::Base { block, index, .. }, .. }) => {
-            counts.get(block).is_some_and(|n| index < n)
-        }
-        _ => true,
-    });
-    doc.format = doc.required_format();
 }
 
 /// The census of `things`, with no tags (the game holds no tag paths).

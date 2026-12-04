@@ -45,7 +45,7 @@ pub const TEACH_TICKS: u32 = 210;
 /// read (one second).
 pub const TEACH_MIN: u32 = 30;
 /// The local user the monitor's HUD and notices are for.
-pub const USER: u32 = 0;
+pub const USER: u32 = crate::forge_view::USER;
 
 /// What the editor publishes each tick.
 #[derive(Clone, Debug, Default, PartialEq)]

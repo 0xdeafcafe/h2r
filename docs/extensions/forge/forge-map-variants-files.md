@@ -53,7 +53,7 @@ A map variant is a Forge document, in the form a game is played from.
   system; the name of record is the `title` inside. `live/<id>` under
   the same directory holds the ones fetched from Live, as the
   game-variant store keeps its Live copies
-  (`crates/extensions/game/src/game_variants/store.rs`).
+  (`crates/extensions/game-core/src/game_variants/store.rs`).
   `forge::files::variants` owns the store (`crates/extensions/forge/src/files.rs`):
   `list(data, map, installed)`, `save(data, doc, replace)`,
   `load(data, map, file, installed)`, `rename`, `duplicate`, `delete`,

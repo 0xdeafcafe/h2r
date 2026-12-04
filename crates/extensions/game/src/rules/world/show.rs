@@ -164,7 +164,7 @@ pub fn take_records() -> Vec<::actor_net::Record> {
 /// match or a snapshot restore starts it empty.
 pub fn clear_cues() {
     *lock(&WALLS_SEEN) = None;
-    crate::forge_glue::markers_world::publish_walls(Vec::new());
+    crate::markers_world::publish_walls(Vec::new());
     *lock(&CHANNEL) = Channel {
         cues: Vec::new(),
         tick: None,
@@ -577,7 +577,7 @@ fn present_walls(cx: &Cx, cue: &ReceivedCue) -> Result<(), String> {
         *seen = Some((key, shown.clone()));
     }
     let walls = cx.read(|m| super::walls::client(m, &shown));
-    crate::forge_glue::markers_world::publish_walls(walls);
+    crate::markers_world::publish_walls(walls);
     Ok(())
 }
 

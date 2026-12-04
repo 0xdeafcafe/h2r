@@ -87,7 +87,7 @@ host has no registered shots to report for that seat.
 ## Seating bots
 
 `bots.add` and `bots.remove` seat Clankers in the game this console hosts
-and take them off (`crates/extensions/game/src/editor_bots.rs`, wire types
+and take them off (`crates/extensions/game-core/src/editor_bots.rs`, wire types
 in `agent_proto::bot_seats`). Every bot is a phantom peer
 ([bots.md](../../live/bots/bots.md#1-decision)): it is on the books at once and
 joins on the game thread, so `bots.stats` shows its `player` a few frames
@@ -168,7 +168,7 @@ learned file's keys (`how`, `fx` `fy` `fz`, `ax` `ay`, `yaw`, `back`,
 learned line's, or a training try's; `null` for the route's own. The
 types are `crates/extensions/agent-proto/src/bot_bounce.rs`
 (`LearnedKnobs`, `PracticeTrain`), filled in
-`crates/extensions/game/src/sim_bots.rs`.
+`crates/extensions/game-core/src/sim_bots.rs`.
 
 `superbounce.spots {map?, kind?}` lists the spots the bots know for a map
 (default the loaded one): `map`, `scanned` (the nav worker has made or

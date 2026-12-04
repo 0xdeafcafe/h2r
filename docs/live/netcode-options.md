@@ -138,7 +138,7 @@ a campaign level.
 | AI replication | A distributed client skips AI (`0x1c83c0`); bodies are unit entities, firing and melee are events. Live adds the actor channel (`crates/live/actor-net`) | Bodies and events through the layer; actor-net beside it |
 | Scripts, cutscenes, checkpoints, devices | No replication; every machine runs them | A replication design of their own. The largest gap |
 | Host migration | A client promotes its replica world in place (`0x6aee0`, `0x89a20`) | AI and script state must restart from replicated bodies or be replicated whole |
-| Late join | Refused once a game starts (`0x62fe0`, `0x63e00`) | Creations for every live entity plus script and checkpoint state (`crates/extensions/game/src/coop_jip.rs` does it for lockstep) |
+| Late join | Refused once a game starts (`0x62fe0`, `0x63e00`) | Creations for every live entity plus script and checkpoint state (`crates/extensions/game-core/src/coop_jip.rs` does it for lockstep) |
 
 ## Switching modes
 

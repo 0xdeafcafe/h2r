@@ -313,7 +313,7 @@ pub(super) fn host(capture: Arc<ClipCapture>, host_bots: bool) -> Result<boot::H
         },
     );
     Ok(boot::Host {
-        film_view: Some(view),
+        film_view: Some(boot::theater_api::Handle::new(view)),
         host_bots,
         host_light: true,
         film_capture: Some(capture),

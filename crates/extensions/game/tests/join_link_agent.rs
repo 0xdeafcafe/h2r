@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 #[test]
 fn website_join_reports_its_request_and_terminal_outcome() {
-    let glue = game::agent_glue::AgentGlue::local();
+    let glue = game::agent_methods::local();
     let (tx, rx) = std::sync::mpsc::sync_channel(8);
     let connection = glue.agent.connect(tx);
     let rt = runtime::Runtime::new(runtime::Guest::new(), runtime::Dispatch::default());

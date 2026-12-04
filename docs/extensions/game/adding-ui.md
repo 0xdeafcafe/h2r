@@ -1,7 +1,7 @@
 # Adding UI: screens, lists and setting rows as tag data
 
 Status: Design. The `ui` package, retail tag edits, injected `wgit` tags, the Studio and agent API methods named below, and the first screen on the UI primitives (the loading screen, `content/ui/primitives/loading.yaml`, [ui-primitives.md](../../rewrites/ui-prim/ui-primitives.md)) are built; screens that read their rows and values from retail data points, the `primitives` package item, and the migration in the second half, are not.
-Code: `content/ui/` (the package), `crates/formats/content/src/package/` (manifest, load order), `crates/apps/boot/src/packages.rs`, `crates/tools/workspace/src/screens.rs` and `skins.rs` (package build), `crates/extensions/game/src/ui_kit/inject/`, `ui_kit/retail_edits/` and `ui_kit/skin.rs` (tags), `crates/apps/studio/src/api/` (`ui_check.rs`, `ui_export.rs`, `preview/`). Tests: `workspace::screen_tests`, `workspace::skin_tests`, `ui_kit::inject::tests`, `ui_kit::retail_edits::tests`, `ui_kit::skin::tests`, `api::ui_check::tests`.
+Code: `content/ui/` (the package), `crates/formats/content/src/package/` (manifest, load order), `crates/apps/boot/src/packages.rs`, `crates/tools/workspace/src/screens.rs` and `skins.rs` (package build), `crates/extensions/game-core/src/ui_kit/inject/`, `ui_kit/retail_edits/` and `ui_kit/skin.rs` (tags), `crates/apps/studio/src/api/` (`ui_check.rs`, `ui_export.rs`, `preview/`). Tests: `workspace::screen_tests`, `workspace::skin_tests`, `ui_kit::inject::tests`, `ui_kit::retail_edits::tests`, `ui_kit::skin::tests`, `api::ui_check::tests`.
 Switch: none.
 
 Custom UI is a content package. A screen, a list or a setting row is tag
@@ -302,7 +302,7 @@ draws and rows added to retail lists by hooks. About 92 files use
 
 | # | Piece | File | What it does |
 |---|---|---|---|
-| 1 | `ListClass`, `LAYOUTS`, `LOADERS` | `crates/extensions/game/src/list_class.rs`, `list_class/game_list.rs` | copies the Controls vtables, adopts screens, fills rows |
+| 1 | `ListClass`, `LAYOUTS`, `LOADERS` | `crates/extensions/game-core/src/list_class.rs`, `list_class/game_list.rs` | copies the Controls vtables, adopts screens, fills rows |
 | 2 | screen-tag served copy | `list_class.rs` (`copy_tag`, `served_tag`, `0x22f871`) | gives a class a tag copy where no injected tag exists |
 | 3 | row datum count | `layout_glue.rs` (`0x1a480d` hook, `array_count`) | sizes a class's rows |
 | 4 | Video, Voice screens | `layout_glue.rs:640-670`, `video_screen.rs`, `fov_row.rs`, `voice_settings.rs` | profile settings on Controls (39) or screen 200 |
@@ -330,7 +330,7 @@ draws and rows added to retail lists by hooks. About 92 files use
 | 26 | Theater | `theater_ui/pages.rs`, `theater_ui/pause_screen.rs` | films, film detail, Theater pause menu |
 | 27 | More Options | `variant_page.rs` | row on screen 178 and the extension-block page |
 | 28 | Quick Options | `variant_quick/` | the lobby's Quick Options page |
-| 29 | Firefight options | `firefight/options.rs` | wave set, teams, lives |
+| 29 | Firefight options | `firefight_options.rs` | wave set, teams, lives |
 | 30 | Halo 1 options row | `h1_options_row.rs`, `h1_options.rs` | row on Game Setup and its page |
 | 31 | Clanker screens | `clankers.rs`, `clanker_card.rs` | Clanker options, player card |
 | 32 | browser filters | `custom_games/browser_filters/` | the custom games browser's filter page |

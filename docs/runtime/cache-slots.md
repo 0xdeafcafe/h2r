@@ -1,7 +1,7 @@
 # Campaign cache integration gate
 
 Status: Built.
-Code: `crates/extensions/game/src/map_slots.rs`, `crates/extensions/game/src/map_copy.rs`, `crates/runtime/vfs/src/campaign_maps.rs`, `crates/rewrites/engine/src/map_status.rs`, `crates/rewrites/sim-bridge/src/sim_status_poll.rs`, `crates/apps/cli/src/sim_cmd/cache_template.rs`, `crates/runtime/vfs/src/host.rs` (`seed`), `crates/platform/xapi/src/vfs_storage.rs` (`mount_cache`). Tests: `crates/runtime/kernel/tests/cache_slots.rs` (ignored; needs the disc), `crates/rewrites/engine/tests/map_status_differential.rs` (needs `H2_XBE`), `sim_cmd::cache_template::tests`, `map_copy::tests`, `crates/platform/xapi/tests/cache_seed.rs`.
+Code: `crates/extensions/game-core/src/map_slots.rs`, `crates/extensions/game-core/src/map_copy.rs`, `crates/runtime/vfs/src/campaign_maps.rs`, `crates/rewrites/engine/src/map_status.rs`, `crates/rewrites/sim-bridge/src/sim_status_poll.rs`, `crates/apps/cli/src/sim_cmd/cache_template.rs`, `crates/runtime/vfs/src/host.rs` (`seed`), `crates/platform/xapi/src/vfs_storage.rs` (`mount_cache`). Tests: `crates/runtime/kernel/tests/cache_slots.rs` (ignored; needs the disc), `crates/rewrites/engine/tests/map_status_differential.rs` (needs `H2_XBE`), `sim_cmd::cache_template::tests`, `map_copy::tests`, `crates/platform/xapi/tests/cache_seed.rs`.
 Switches: `map-copy.lobby` ([Copy speed on the loading screen](#copy-speed-on-the-loading-screen), on for light hosts), `H2_SIM_CACHE_TEMPLATE` ([Sim batches: a warm Z:](#sim-batches-a-warm-z), on by default).
 
 `crates/runtime/kernel/tests/cache_slots.rs` is an opt-in retail integration test.
@@ -146,7 +146,7 @@ of the header outside guest memory during a session, so the on-disk
 slot header does not matter. The record's resident header is the only
 thing checked.
 
-**The fix: the `map-slots` feature** (`crates/extensions/game/src/map_slots.rs`).
+**The fix: the `map-slots` feature** (`crates/extensions/game-core/src/map_slots.rs`).
 
 - **When it runs.** After `RENDER_FRAME`, on the main thread, where the
   copy machine `0x2141f0` also runs, at most every 500 ms.
@@ -267,7 +267,7 @@ time barely moves and the pacer never sleeps. The load costs 1,744 times
 whatever one loading frame costs the host: 3.2 to 5.7 s headless, far more
 in a window where each present is dearer.
 
-**The fix: the `map-copy` feature** (`crates/extensions/game/src/map_copy.rs`, on by
+**The fix: the `map-copy` feature** (`crates/extensions/game-core/src/map_copy.rs`, on by
 default, `H2_FEATURES=-map-copy` turns it off). When the copy machine is
 called from the loading-screen loop (return address `0x1639c2`), a
 `before` hook answers with an async body that runs the step the loop
@@ -424,7 +424,7 @@ its preferences file, passes both.
 finds slots 0-1 valid skips their copy, so the loading screen draws
 fewer frames before the main menu. The sim writes the shared random seed
 (`RANDOM_SEED_PTR`) and the spawn words at the match's first tick
-(`crates/extensions/game/src/sim_glue.rs`), and its tick 0 is the match
+(`crates/extensions/game-core/src/sim_glue.rs`), and its tick 0 is the match
 start. Lobby length and frame counts can already differ between cold
 runs (a copy job still running is left to the next frame, `map-copy`),
 and repeated runs give identical `state_hashes_v1`

@@ -165,7 +165,7 @@ fn readback_for(
     let window = native_render::Readback::new(move |result| {
         let png = result.and_then(|((w, h), rgba)| {
             let mut png = Vec::new();
-            crate::render_glue::encode_png(&mut png, &rgba, w, h)
+            crate::png_out::encode_png(&mut png, &rgba, w, h)
                 .map_err(|e| format!("encoding the PNG: {e}"))?;
             Ok(png)
         });

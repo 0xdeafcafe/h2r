@@ -43,7 +43,7 @@ use superbounce::ghost::{self as file, Button, Frame, Ghost, MAX_FRAMES, Source,
 use superbounce::verified::Entry;
 use superbounce::{Kind, Spot, Status, Vec3};
 
-use crate::superbounce_chain::{Award, CLEAR_FROM, SLOTS, Seen, TELEPORT};
+use crate::bounce_model::{Award, CLEAR_FROM, SLOTS, Seen, TELEPORT};
 use crate::superbounce_charge::LAUNCH_TICKS;
 use crate::superbounce_font::Look;
 
@@ -1294,7 +1294,7 @@ pub fn install_feature(registry: &mut hooks::Registry) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Registers the methods with the agent (`agent_glue`).
+/// Registers the methods with the agent (`agent_methods`).
 pub fn install(agent: &agent::Agent) {
     use agent::Access;
     use agent_proto::{RpcError, code, superbounce as wire};

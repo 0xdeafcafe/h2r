@@ -24,7 +24,7 @@ use map::{RawPointer, ResourceFile};
 
 /// The file view the guest's page-ins and the native loaders read, and the
 /// overlay over it (`vfs::RawOverlay` in the game, through
-/// `crates/extensions/game/src/hot_glue.rs`). Offsets are file offsets.
+/// `crates/extensions/game-core/src/hot_glue.rs`). Offsets are file offsets.
 pub trait RawFiles: Send {
     /// Why both readers can't serve the overlay now (`Ok` when they can).
     fn ready(&mut self, g: &Guest) -> std::result::Result<(), String>;

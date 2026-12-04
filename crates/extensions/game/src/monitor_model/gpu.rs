@@ -99,7 +99,7 @@ pub fn load_with(entry: &Entry, open: &crate::skulls_model::gpu::Open<'_>) -> Re
         .map(|(_, id)| *id)
         .expect("the tag came from this list");
     let ctx = tags::object::Context::read(&mut map).map_err(|e| format!("{name}: {e}"))?;
-    let mut raw = crate::native_world_glue::Raw(files);
+    let mut raw = crate::world_read::Raw(files);
     let loaded = native_render::model_load::load_object_model(&mut map, &ctx, &mut raw, id)
         .map_err(|e| format!("{name} {tag}: {e}"))?;
     let mesh = ShowcaseMesh::from_model(&loaded.model)
@@ -229,7 +229,7 @@ impl native_render::Stage for Pass {
         };
         let (device, color, color_format) = (t.device.clone(), t.color.clone(), t.color_format);
         drop(guard);
-        crate::native_targets_glue::encoded(move |encoder| {
+        crate::preview_targets::encoded(move |encoder| {
             let mut r = renderer.lock().unwrap_or_else(|e| e.into_inner());
             let Some((_, showcase)) = r.showcase.as_mut() else { return };
             if showcase.draw(&device, encoder, fit.width, fit.height, &look) {
@@ -288,7 +288,7 @@ pub fn appearance_view(
     };
     // The widget as the page's camera sees it, with the first object's
     // sphere for the biped's: `forge::look::appearance::Widget`.
-    let read = crate::native_world_glue::ReadMemory(&*mem);
+    let read = crate::world_read::ReadMemory(&*mem);
     let Some(frame) = view
         .objects
         .first()
@@ -318,7 +318,7 @@ pub fn appearance_view(
         seconds: f64::from(seconds),
         renderer: Arc::clone(&RENDERER),
     };
-    crate::native_targets_glue::push(&*mem, frame_types::Slot::Overlay, pass);
+    crate::preview_targets::push(&*mem, frame_types::Slot::Overlay, pass);
 }
 
 #[cfg(test)]

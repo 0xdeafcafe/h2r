@@ -159,7 +159,7 @@ signature; the launch is the island solve's
 normal is not decoded, so it can miss or over-report until it is checked in play.
 
 **Code**, tests only. The detector is the superbounce mode's medal chain
-(`superbounce_chain`, [superbounce.md](../../live/superbounce/superbounce.md#medals)): each
+(`bounce_model`, [superbounce.md](../../live/superbounce/superbounce.md#medals)): each
 tick its observer after `GAME_TICK` steps every player's chain. What
 each step saw of the player's physics goes to the running script first,
 as `on touchdown`, `on launch` and `on grounded` (`Runtime::physics`);
@@ -171,7 +171,7 @@ their calls made at the next tick boundary as `on kill`'s are. A
 slot; `chain` is the award's chain count, 1 for a single bounce, 2 for a
 double; `monster` is whether the award holds Monster Bounce
 ([superbounce.md](../../live/superbounce/superbounce.md#the-rule)); `spot` is the strip's id,
-`superbounce_chain::spot_id`: FNV-1a over the bits of the strip's edge,
+`bounce_model::spot_id`: FNV-1a over the bits of the strip's edge,
 in 31 bits so it is never `none`. The scan is a function of the map's
 geometry, so a strip has one id in every game on its map, on every
 machine and in a film, and a script keeps per-strip state in object

@@ -394,7 +394,7 @@ A failed initial sign-in allows binding as soon as the worker finishes,
 even before the game polls the failure. The embedded service continues
 to allow local play copies.
 See `crates/live/live-hle/src/state.rs` and
-`crates/extensions/game/src/live_notice.rs`.
+`crates/extensions/game-core/src/live_notice.rs`.
 
 One `h2-live-http` worker owns a blocking `ureq` client. Guest calls only enqueue
 owned host data and poll completions. HTTP, signing, response parsing and waits

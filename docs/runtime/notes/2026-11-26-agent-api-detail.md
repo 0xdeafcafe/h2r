@@ -877,7 +877,7 @@ marks stay on the world at 60 fps, turn at a steady rate with a mark in
 view and read twice: an anchor's `x` steps by a similar amount on every
 present, genuine and synthetic alike
 (`crates/platform/gfx/src/world_lines/probe.rs`,
-`crates/apps/app/src/shell.rs`, `crates/extensions/game/src/world_lines.rs`).
+`crates/apps/app/src/shell.rs`, `crates/extensions/game-core/src/world_lines.rs`).
 
 ### render.markers: field explanations
 
@@ -939,7 +939,7 @@ additional display-rate replays reuse the guest frame.
 
 ### render.view.current: spectator caveat
 
-  `crates/extensions/game/src/agent_spawn_view.rs`. The private camera is a spectator view: a pose replayed from the player's eye also draws that player's own body, which can cover part of the picture.
+  `crates/extensions/game-core/src/agent_spawn_view.rs`. The private camera is a spectator view: a pose replayed from the player's eye also draws that player's own body, which can cover part of the picture.
 
 ### render.capture: private draw resolution and retention
 
@@ -1601,7 +1601,7 @@ distinct statuses. The list's `item_count` includes off-screen items.
 Rows describe the materialized viewport. Moving focus exposes the other
 rows of a scrolling list. The Y menu exposes its materialized tabs and
 marks the selected pane. Source and widget layout are in
-[`ui_audit.rs`](../../../crates/extensions/game/src/ui_audit.rs) and
+[`ui_audit.rs`](../../../crates/extensions/game-core/src/ui_audit.rs) and
 [User-interface tags](../../formats/tags/ui.md).
 
 `issues` identifies affected surfaces, panes and rows. It includes
@@ -1616,7 +1616,7 @@ produce `stuck_transition`. `stuck_fade` means audits sampled the same
 unfinished main-menu startup fade and clock reading at least 150 game ticks
 apart. Unknown backdrop accessors give `requests_backdrop: null`.
 These diagnostics describe compositor inputs. The final image still
-requires a rendering check. [Transition reader](../../../crates/extensions/game/src/ui_transition.rs)
+requires a rendering check. [Transition reader](../../../crates/extensions/game-core/src/ui_transition.rs)
 
 ### Crawling the menus: crawl behaviour and verdict
 
@@ -1992,7 +1992,7 @@ inactive, there is no capture, guest read for the overlay, or sample
 allocation. The inline collection holds two additional samples
 before growing. Active sources read only the supplied guest view
 and shared host data
-(`crates/extensions/game/src/world_lines.rs`,
+(`crates/extensions/game-core/src/world_lines.rs`,
 `crates/rewrites/render-bridge/src/scene_step.rs`).
 
 ### Bot combat: write counters, facing_releases, profile weights
@@ -2060,7 +2060,7 @@ learned file's keys (`how`, `fx` `fy` `fz`, `ax` `ay`, `yaw`, `back`,
 learned line's, or a training try's; `null` for the route's own. The
 types are `crates/extensions/agent-proto/src/bot_bounce.rs`
 (`LearnedKnobs`, `PracticeTrain`), filled in
-`crates/extensions/game/src/sim_bots.rs`.
+`crates/extensions/game-core/src/sim_bots.rs`.
 
 ### Bounce routes: example commands
 
@@ -3376,7 +3376,7 @@ Single lines whose names or values the page no longer carries.
 - with `INVALID_PARAMS`) answers from the state the
 - (`crates/extensions/game/src/superbounce_mode.rs`; wire types in
 - `crates/extensions/agent-proto/src/superbounce.rs`; registered in
-- `crates/extensions/game/src/agent_glue.rs`). The mode is described in
+- `crates/extensions/game-core/src/agent_glue.rs`). The mode is described in
 | `active` | the mode is on: the game's script requires `hud.superbounce` (Superbounce, Bounce Practice) and `superbounce.set` has not forced it off. Everything below is empty or `idle` while it is off |
 | `primed` | the local player's level pair word is -3 |
 | `word`, `word_signed` | the pair word as eight hex digits and as a signed number; absent without a level pair (between lives) |
@@ -3404,7 +3404,7 @@ Single lines whose names or values the page no longer carries.
 - The tick's on/off check runs every 30 ticks, so `superbounce.state` shows
 - `superbounce.medal_test {"chain": N}` or `{"bounced": true}` (access: act)
 - files a bounce at chain count `N` (1 and up), or a Bounced, for the first
-- (`superbounce_chain::bounce_medals_with`); `"monster": true` with `chain`
+- (`bounce_model::bounce_medals_with`); `"monster": true` with `chain`
 - files it as a Monster Bounce. The chain is left at `N` and live,
 - medal line and notification) and `superbounce.state`'s `medals` as a real
 - one does. The answer is `{"player", "chain", "medals", "line"}`: the slot,
@@ -3629,7 +3629,7 @@ Single lines whose names or values the page no longer carries.
 - The walls a running rules script shows in play (`show_area`) are rows
 - too: `kind` is `wall`, `thing` is `zone:<hex of the zone object>` and
 - `team` the colour of its wall; they count in `shown`, are not held to
-- The method is the host's (`crates/extensions/game/src/forge_glue/markers_world.rs`,
+- The method is the host's (`crates/extensions/game-core/src/markers_world.rs`,
 - `add_method`; the name is `agent_proto::method::RENDER_MARKERS`).
 - `render.particles.refusals` says why the native particle path left draws to
 - log also carries (`Particle/Geometry/primitive=428`). The answer keeps, per
@@ -3649,7 +3649,7 @@ Single lines whose names or values the page no longer carries.
 - `Dynamic`, `Immediate`).
 - The method is the host's (`crates/extensions/game/src/native_particles_admission.rs`,
 - `add_refusals_method`; the name is `agent_proto::method::RENDER_PARTICLES_REFUSALS`).
-- feature (`crates/extensions/game/src/coop_look.rs`). With no parameters it returns
+- feature (`crates/extensions/game-core/src/coop_look.rs`). With no parameters it returns
 - the most recent 256 rendered local views, oldest first; `{"after":123}`
 - returns samples newer than that cursor. `latest` is the most recent
 - Each entry in `frames` has a monotonic `sample`, the guest render `frame`,
@@ -3756,7 +3756,7 @@ Single lines whose names or values the page no longer carries.
 - `game.code` (read, no params) says which game code this start of `h2 play`
 - full-speed module, or the Cranelift fast tier (`--tier fast`, or
 - `bridge` while clang builds the full-speed one in the background). Host method,
-- `crates/extensions/game/src/game_code.rs`; `h2 play` supplies it, other
+- `crates/extensions/game-core/src/game_code.rs`; `h2 play` supplies it, other
 - `background.state` is `building`, `ready`, `failed` (from the log: its
 - `clang (…): N compiled` summary line, or an `Error:` line), or `none` when
 - `--tier` forced one). `elapsed_s` is the log's age; `typical_s` is the
@@ -3766,7 +3766,7 @@ Single lines whose names or values the page no longer carries.
 - (`UNAVAILABLE`, with `restart.why`'s text) unless this start runs the fast
 - `game.menu` (act, no params) leaves the running campaign or multiplayer
 - (`LEAVE_SESSIONS`) and call `request_mainmenu(0)`, so the return-to-menu
-- `crates/extensions/game/src/game_menu.rs`; it needs the `agent-calls`
+- `crates/extensions/game-core/src/game_menu.rs`; it needs the `agent-calls`
 - `session.wait`, then measure it:
 - `game.load {scenario, difficulty?, variant?}` (act) queues any campaign
 - menu or a running game. `scenario` is a map file's stem
@@ -3779,7 +3779,7 @@ Single lines whose names or values the page no longer carries.
 - `VARIANT_DEFAULTS` as the level boot builds Slayer's
 - agent's guest calls at the next tick (`Call::QueueGame`), as
 - `maps.test.load` queues a test map. Host method,
-- `crates/extensions/game/src/game_load.rs`; it needs the `agent-calls`
+- `crates/extensions/game-core/src/game_load.rs`; it needs the `agent-calls`
 - `check` the game's options check and `queued` whether the options went to
 - the next transition. Wait for the level with `session.wait` on its `map`
 - and `phase: "gameplay"`.
@@ -3805,7 +3805,7 @@ Single lines whose names or values the page no longer carries.
 - 5 s). `h2 agent hostperf`.
 - `h2 agent hostmetrics`; no parameters. It reports the latest complete
 - window of 30 intervals between returns from `GAME_TICK` (`0x00137fe0`).
-- answers `UNAVAILABLE` ([`crates/extensions/game/src/host_metrics.rs`](../../../crates/extensions/game/src/host_metrics.rs)).
+- answers `UNAVAILABLE` ([`crates/extensions/game-core/src/host_metrics.rs`](../../../crates/extensions/game-core/src/host_metrics.rs)).
 | `ticks` | Tick intervals in the sample (30) |
 | `game_cpu_ms_per_tick` | CPU time on the game thread per tick interval, including work between ticks |
 | `process_cpu_ms_per_tick` | CPU time on all process threads per tick interval |
@@ -3852,10 +3852,10 @@ Single lines whose names or values the page no longer carries.
 - `category` is `tag`, `stack`, `gpu` or `probe`; `unit` is `bytes` or
 - `count`. Growers are ranked by `delta` within each unit, bytes first.
 - Set `H2_HOST_AUDIT=/path/to/audit.json` before boot to register this
-- method (`crates/extensions/game/src/host_audit.rs`). `h2 agent hostaudit` takes no
+- method (`crates/extensions/game-core/src/host_audit.rs`). `h2 agent hostaudit` takes no
 - changes dispatch and memory-watch costs, so use `host.metrics` for sizing.
 - A System Link light host started with `H2_HOST_LOBBY=1` registers these
-- four game methods (`crates/extensions/game/src/host_lobby.rs`, types
+- four game methods (`crates/extensions/game-core/src/host_lobby.rs`, types
 - `crates/extensions/agent-proto/src/host_lobby.rs`). Each result also carries `at`.
 | `host.lobby.open` | `{"map":"<short name>","variant":"<name>","max_players":8,"live":false}` | System Link: an empty object. Live: the advertised `session_id` |
 | `host.lobby.state` | `{}` | `{"phase":"lobby","players":[{"slot":3,"peer":1,"name":"<name>"}],"ready":true}` |
@@ -3886,7 +3886,7 @@ Single lines whose names or values the page no longer carries.
 - value picker's `close` target identifies the settled screen underneath it.
 - `ui.stack` is available without UI watch.
 - `ui.campaign`** (`h2 agent ui.campaign`, no parameters): a tick-boundary
-- watch (`crates/extensions/game/src/campaign_menu.rs`). With no installed Halo 1
+- watch (`crates/extensions/game-core/src/campaign_menu.rs`). With no installed Halo 1
 - campaign it returns `{"installed":false}`. With one it reports `page`
 - (`picker`, `options`, `levels`, `difficulty`, `dialog` or `other`),
 - `game` (the selected campaign key on the three game-specific pages),
@@ -3900,17 +3900,17 @@ Single lines whose names or values the page no longer carries.
 - `{"filters":{}}`. After opening Game Filters with Y and choosing a row
 - `ui.lobby_options`** (`h2 agent ui.lobby_options`, no parameters):
 - `{"lines":[...]}` with the active custom game panel's visible Quick
-- widgets at a game boundary (`crates/extensions/game/src/lobby_options.rs`).
+- widgets at a game boundary (`crates/extensions/game-core/src/lobby_options.rs`).
 - `host.peer_rtts`** (`h2 agent host.peer_rtts '{}'`) reads the active simulation
 - `players` with the same slot, peer, name, bars and nullable RTT as
 - `ui.lobby.players`. Local players, phantoms and unsampled routes have
 - Compare a remote client's `rtt_ms` to its matchmaking assignment's regional
 - `ui.lobby.players`** (`h2 agent ui.lobby.players`, no parameters):
-- (`crates/extensions/game/src/lobby_quality.rs`). Each entry has its
+- (`crates/extensions/game-core/src/lobby_quality.rs`). Each entry has its
 - membership `slot`, console `peer`, `name`, `bars` (1 to 6) and `rtt_ms`
 - For example, `{"players":[{"slot":1,"peer":1,"name":"Clanker","bars":6,"rtt_ms":null}]}`.
 - `ui.lobby.tabs`** (`h2 agent ui.lobby.tabs`, no parameters): the
-- read on a game boundary (`crates/extensions/game/src/lobby_tabs/header.rs`).
+- read on a game boundary (`crates/extensions/game-core/src/lobby_tabs/header.rs`).
 - The result is `{place, leader, selected, header, tabs, clanker, notice}`:
 - `place` is `split_screen`, `system_link` or `xbox_live`; `leader` is
 - its X is retail's); `selected` is the mode the lobby is in, and
@@ -3922,7 +3922,7 @@ Single lines whose names or values the page no longer carries.
 - (else null). `clanker` is, in MULTIPLAYER, whether the lobby's
 - another mode). `notice` is the reason the status line shows after a
 - `{"tab":"multiplayer","label":"MULTIPLAYER","state":"off","reason":"Matchmaking needs Xbox Live."}`.
-- share one list-screen implementation (`crates/extensions/game/src/list_class.rs`).
+- share one list-screen implementation (`crates/extensions/game-core/src/list_class.rs`).
 - `ui.audit {}` inspects the instantiated widgets at one game boundary.
 - `screen` is the underlying menu. `dialogs` contains the active dialog
 - controller. `active` is the surface that accepts player one's input.
@@ -3950,7 +3950,7 @@ Single lines whose names or values the page no longer carries.
 - slot), whether the mapped player is a `phantom` (null without a resolved
 - player), and the listener's world-space `position` as `[x, y, z]`.
 - `h2 agent audio.voices` takes no parameters and is registered with
-- DirectSound (`crates/extensions/game/src/dsound_glue.rs`). The result has
+- DirectSound (`crates/extensions/game-core/src/dsound_glue.rs`). The result has
 - `distance_reverb` (host enhancement enabled), `reverb_active` (audible
 - environment configured), and `voices`. Each playing buffer, queued
 - unpaused stream and playing mix-in has a mixer `id`, `kind`, `volume_mb`
@@ -4059,7 +4059,7 @@ Single lines whose names or values the page no longer carries.
 - status stays available until a new route starts on that port. The `route`
 - `input.host` (`h2 agent hostpads`, read-only, no params) shows the
 - answers from the last input sync (`syncs` counts them), which runs
-- input (`crates/extensions/game/src/debug_menu_glue.rs`, `crates/extensions/agent/src/hostpads.rs`).
+- input (`crates/extensions/game-core/src/debug_menu_glue.rs`, `crates/extensions/agent/src/hostpads.rs`).
 - work without a controller connected. `input.lightbar` is read-only and
 - takes no params. It returns `enabled` and four `ports`, each with a
 - zero-based `port`, the last sampled `game_rgb`, the temporary
@@ -4071,7 +4071,7 @@ Single lines whose names or values the page no longer carries.
 - `state.save`, `load`, `list`, `drop` and `fork` (types in
 - `crates/extensions/agent-proto/src/state.rs`, the executor's part in
 - `crates/extensions/agent/src/exec/snap.rs`, the machine in
-- `crates/extensions/game/src/snapshot_glue.rs`). A snapshot is the whole machine at one
+- `crates/extensions/game-core/src/snapshot_glue.rs`). A snapshot is the whole machine at one
 | `state.save` | `{name, replace?, cow?, max_ticks?}` | guest RAM, the kernel and its threads, D3D, audio, XAPI with the input cursor, every feature's section, and a RAM hash, at the first quiescent slice boundary after a tick. `cow: true` also writes a sparse raw RAM image `<name>.ram` beside it |
 | `state.load` | `{name, cow?, max_ticks?}` | back to exactly that tick; the RAM hash (`lockstep::hash_guest`) is checked against the saved one, naming the MiBs that differ. `cow: true` maps that RAM image private copy-on-write in place of decoding RAM in; it is refused, naming the file, when the save wrote no image |
 | `state.list`, `state.drop {name}` | | this build's snapshots, answered at once |
@@ -4109,7 +4109,7 @@ Single lines whose names or values the page no longer carries.
 - are in `crates/extensions/agent/src/hot.rs`, the editor half in
 - `crates/extensions/hot-tags/src/raw.rs`, the overlay in
 - `crates/runtime/vfs/src/map_override/overlay.rs` and the game's glue in
-- `crates/extensions/game/src/hot_glue.rs`.
+- `crates/extensions/game-core/src/hot_glue.rs`.
 | `edit.batch` | act | adds `raw: [{owner, offset, bytes, was?}]` and `evict: [owner]`; `writes` may be left out when either is given | adds `raw: [{owner, offset, resident, refresh}]` and `evicted: [owner]` |
 | `edit.raw.append` | act | `{file?, bytes, align?, epoch?, confirm_peers?}` | `{id, pointer, len}` |
 | `edit.stage.put` | act | `{stage?, bytes}` | `{stage, len}` |
@@ -4138,7 +4138,7 @@ Single lines whose names or values the page no longer carries.
 - allocator is `crates/extensions/hot-tags/src/arena.rs`, the batch half
 - `crates/extensions/hot-tags/src/batch.rs`, the methods
 - `crates/extensions/agent/src/hot.rs` and the pages
-- `crates/extensions/game/src/hot_glue.rs`.
+- `crates/extensions/game-core/src/hot_glue.rs`.
 | `edit.batch` | act | adds `moves: [{root, stride, count, capacity?, bytes, was}]`; `writes` may be left out when it is given | adds `moves: [{root, tag, path, count, address, capacity}]` |
 | `edit.arena` | read | none | `{base, len, mapped, used, largest_free, physical_free, physical_floor, moves: [{tag, name, root, address, capacity, stride, len}]}` |
 - `root` names the pair: `{tag, group?, path}` with a path that ends at a
@@ -4191,7 +4191,7 @@ Single lines whose names or values the page no longer carries.
 | `settings.list` | read | `{prefix?}` | settings (`settings.toml`) and how each applies (`crates/extensions/agent/src/menu.rs`) |
 | `settings.set` | act | `{key, value}` | saves the value and applies it as the setting applies; `UNAVAILABLE` when something else set it for this run |
 | `perf.overlay` | act | `{}` reads, `{on}` sets | the perf overlay (the watermark) |
-| `cheat.list` | read | `{}` | `{refused, pending, cheats}`: each cheat's `name`, `label`, `about`, `kind` (`bool`, or `choice` with `choices`), `value`, `refused` (why the session refuses it) and `pending` (why it does nothing yet: on while no campaign or multiplayer game runs; it takes hold when one starts); the top-level `pending` says the same with no game running (`crates/extensions/game/src/cheats.rs`) |
+| `cheat.list` | read | `{}` | `{refused, pending, cheats}`: each cheat's `name`, `label`, `about`, `kind` (`bool`, or `choice` with `choices`), `value`, `refused` (why the session refuses it) and `pending` (why it does nothing yet: on while no campaign or multiplayer game runs; it takes hold when one starts); the top-level `pending` says the same with no game running (`crates/extensions/game-core/src/cheats.rs`) |
 | `cheat.set` | act | `{name, value}` | sets one, for example `{"name":"hide_hud","value":true}` or `{"name":"game_speed","value":0.1}`; answers with `cheat.list`'s answer. Cheats: `god`, `infinite_ammo`, `bottomless_clip`, `game_speed` (0.1, 0.25, 0.5, 1, 1.5, 2, 4), `fly`, `noclip`, `hide_hud`, `ai_off` ([debug-menu.md](../../extensions/debug-menu/debug-menu.md#cheats)) |
 | `debug.views` | read | none or `{}` | `{views, range, trace_ticks}` |
 | `debug.view` | act | one of `{name, on}`, `{range}` or `{trace_ticks}` | the updated listing |
@@ -4259,7 +4259,7 @@ Single lines whose names or values the page no longer carries.
 - (`ir_b64`, the IR's bytes in base64, as Studio sends it) or the
 - `crates/extensions/agent/src/variants.rs` checks the params, holds the
 - (`game::variant_quick::AgentSource`, over
-- `crates/extensions/game/src/variant_quick.rs` and
+- `crates/extensions/game-core/src/variant_quick.rs` and
 - `variant_quick/page.rs`).
 | `variants.quick` (read) | `{}` or omitted | `{variant, engine, script?: {name, hash}, shown, rows: [{slot, kind: setting \| option, name, label, value, text, line, help?, values: [{value, text}]}]}` |
 | `variants.quick.set` (act) | `{slot, value}` | `variants.quick`'s result, read after the change |
@@ -4289,7 +4289,7 @@ Single lines whose names or values the page no longer carries.
 | `shadow.enable` | act | `{ports, every?, step_limit?}`: checks on for those ports, their counts and mismatches reset. `every` checks one call in that many (default 1); `step_limit` caps the original's instructions per check (default 5,000,000). The first call builds the lifted original from the image's cached analysis (a few seconds on the game thread). → `{enabled, not_installed, every, step_limit}`. Unknown names: invalid params; no image in the process: unavailable |
 | `shadow.disable` | act | `{ports?}`: checks off (no ports: all). → `{disabled}`. Counts and mismatches stay |
 | `shadow.status` | read | `{on, ready, every, step_limit, calls, checked, matched, mismatched, skipped, ports, mismatches, mismatches_dropped}`. Each port: `name`, `group`, `point`, `function`, `installed`, `on`, `calls`, `checked`, `matched`, `mismatched`, `skipped`, `skip_reasons`. Each mismatch (at most 64 kept): `port`, `group`, `point`, `function`, `pc` (entry or resume), `tick`, `call` (which call since `enable`), `kind` (`transfer`, `registers`, `memory`, `returned`, `nondeterministic`), `summary`, `transfer` (`port`, `original`), `registers` (`name`, `port`, `original`), `memory` (runs of bytes: `address` folded physical, `virtual_addresses`, `before`, `port`, `original`), `memory_bytes`, `steps`, `entry` (every register at entry, hex) |
-- `crates/extensions/game/src/test_maps.rs` (the `test-maps` cargo feature of
+- `crates/extensions/game-core/src/test_maps.rs` (the `test-maps` cargo feature of
 - `boot`, which supplies the recipes in `crates/apps/boot/src/test_maps_recipes.rs`); wire types `agent_proto::test_maps`.
 - `h2 agent maps` (`crates/apps/cli/src/agent_maps.rs`) reads a recipe file
 - (`.toml` or `.json`) on the client and sends it as the recipe object; its

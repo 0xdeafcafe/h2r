@@ -61,7 +61,7 @@ crouches and bodies in flight are forgotten.
   (`live_proto::game`, with its validation: two players of the game, not
   the same one). `teabag::record` calls `Telemetry::teabag` for each one
   on the console that records the game, the host or the one console of a
-  local game (`superbounce_chain::records`: not a synchronous or
+  local game (`bounce_model::records`: not a synchronous or
   distributed client of the simulation). `Session::teabag` sends it at the
   match clock, as the superbounce events
   ([superbounce.md](../../live/superbounce/superbounce.md#recording)): not in a cinematic, after

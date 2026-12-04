@@ -1,7 +1,7 @@
 # Host typing in the virtual keyboard
 
 Status: Built. On a Steam Machine in Game Mode, X11 typing reached the profile name field, and Steam's keyboard opened after pad input and closed with the screen. Typing on Steam's keyboard itself is not yet confirmed.
-Code: `crates/extensions/game/src/keyboard_glue.rs`, `crates/apps/app/src/keymap.rs`, `crates/apps/app/src/steam_keyboard.rs`. Tests: the same files.
+Code: `crates/extensions/game-core/src/keyboard_glue.rs`, `crates/apps/app/src/keymap.rs`, `crates/apps/app/src/steam_keyboard.rs`. Tests: the same files.
 Switch: `H2_STEAM_KEYBOARD=0` turns off Steam's on-screen keyboard.
 
 When the game's virtual keyboard is focused, host typing edits it directly.

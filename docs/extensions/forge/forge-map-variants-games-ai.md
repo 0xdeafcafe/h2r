@@ -169,7 +169,7 @@ collision and each machine builds its own.
   placed marker as its game type marker (a drop green, a cover yellow, a
   base its team's colour, the siege labels violet) and each label the
   last build could not honour in orange in place of its marker
-  (`Editor::marker_entries`, `forge_glue::markers_world`;
+  (`Editor::marker_entries`, `markers_world`;
   [gametype-markers.md](../../formats/game-markers/gametype-markers.md), "The game"). The sectors
   are not drawn: the report holds their count, not their places.
 - **What is left.** The sectors' places need

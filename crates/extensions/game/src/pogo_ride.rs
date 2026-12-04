@@ -25,7 +25,7 @@ use pogo::Style;
 use pogo::placed::Placed;
 
 use crate::pogo::{Bounce, Cue, RiderTick, Riders, Sample, Trick};
-use crate::superbounce_chain::{Award, Seen};
+use crate::bounce_model::{Award, Seen};
 
 /// One player holding a stick, as of the last tick.
 #[derive(Clone, Copy, Debug, PartialEq)]

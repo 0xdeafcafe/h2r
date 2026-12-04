@@ -4,7 +4,7 @@
 //! The stick is carried on the ground and ridden in the air. A [`Rider`]
 //! is one player's: stepped once a tick with whether the player holds a
 //! stick, the airborne bit, the vertical speed and the bounce the medal
-//! chain filed on that tick ([`crate::superbounce_chain`]), it gives the
+//! chain filed on that tick ([`crate::bounce_model`]), it gives the
 //! [`Sample`] the pose is drawn from and the [`Cue`] the sounds play on.
 //! [`Riders`] keeps one per player slot. Everything here is pure, so the
 //! tests are lists of ticks (`pogo_tests.rs`); [`crate::pogo_ride`] reads
@@ -31,7 +31,7 @@
 use pogo::Style;
 
 use crate::superbounce_assist::GRAVITY;
-use crate::superbounce_chain::SLOTS;
+use crate::bounce_model::SLOTS;
 use crate::superbounce_charge::{LAUNCH_TICKS, touchdown};
 
 /// Ticks a second.

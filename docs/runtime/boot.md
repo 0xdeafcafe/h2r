@@ -70,7 +70,7 @@ calls come from memory and are complete.
 
 `run` is `run_hosted(xbe, dylib, opts, Host::default())`. A host (`h2 play`,
 [app.md](../apps/app/app.md) "Playing"; the agent and dedicated-host paths) fills in
-`boot::Host` (`crates/extensions/game/src/run_opts.rs`). The fields a plain host sets:
+`boot::Host` (`crates/extensions/game-core/src/run_opts.rs`). The fields a plain host sets:
 
 | Field | Instead of | Goes to |
 | --- | --- | --- |
@@ -85,6 +85,13 @@ calls come from memory and are complete.
 `level`, `debug_menu`, `theater`, `on_vfs` and others); each is documented on
 the struct. Everything else (stopgaps, fallback, vblanks, report) is the
 same in both modes.
+
+The Theater fields (`film_media`, `film_view`, `theater`, `theater_playback`)
+hold `theater_api::Handle`s and `film_capture` an `Arc<dyn ClipAudio>`: the
+host wraps its `Media`, `HostView` and `Theater`, and boot unwraps them where
+it attaches them to the film session. `run_plan` and `bot_glue` see a film
+only as `theater_api::FilmSession`
+(`crates/extensions/game-core/src/theater_api.rs`).
 
 The ignored `tests/hosted.rs` runs with `$H2_DISC` and
 `$H2_BOOT_DYLIB`. It reads the XBE from the disc unless `$H2_XBE` supplies it.
@@ -189,7 +196,7 @@ numbers are in [menu-budget.md](../live/sim-bench/notes/menu-budget.md).
 ## Boot stopgaps in force
 
 A stopgap replaces a kernel export the kernel stops on; the table in
-`crates/extensions/game/src/stopgaps.rs` installs an entry only if its ordinal is in
+`crates/extensions/game-core/src/stopgaps.rs` installs an entry only if its ordinal is in
 `Kernel::stopped_ordinals()`, and only with stopgaps on (`--no-stopgaps`
 turns them off). The other stopgaps:
 

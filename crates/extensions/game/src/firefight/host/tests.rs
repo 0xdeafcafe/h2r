@@ -1109,6 +1109,19 @@ fn the_actors_take_a_third_team_with_two_player_teams() {
     assert_eq!(actor_team(2, 0, &BTreeSet::new()), Ok(2));
 }
 
+/// The actors' team is clear of every player team, even when the kit names
+/// team 0 or a held one (Clankers all sit on team 0: `clankers::tests`,
+/// `clankers_never_take_the_ai_team`).
+#[test]
+fn the_actors_team_is_clear_of_every_player_team() {
+    let players: BTreeSet<u8> = [0].into_iter().collect();
+    for (teams, kit) in [(1, 0), (1, 3), (2, 0), (2, 1), (2, 5)] {
+        let ai = actor_team(teams, kit, &players).unwrap();
+        assert!(ai >= teams, "{teams} teams, kit {kit}: the actors on {ai}");
+        assert!(!players.contains(&ai));
+    }
+}
+
 /// One tick of [`scripted_match`]'s game, with what the runtime does
 /// around the host: the entries the pre-tick applied, as a film records
 /// them, and the step's mode blob into the log (`runtime::post_tick`).

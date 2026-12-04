@@ -206,7 +206,8 @@ fn sealed_film_reinstalls_the_recorders_telemetry_and_impact_hook_chains() {
 
     let plan = |session: &Arc<Session>, transport: TelemetryConfig| {
         let mut features = hooks::Registry::new(hooks::Switches::defaults());
-        crate::run_plan::register_telemetry(&mut features, &transport, Some(session))
+        let film: Arc<dyn crate::theater_api::FilmSession> = session.clone();
+        crate::run_plan::register_telemetry(&mut features, &transport, Some(&film))
             .unwrap()
             .expect("telemetry hook plan");
         features.build(&hooks::Base).unwrap().text()

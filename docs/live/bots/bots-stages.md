@@ -9,7 +9,7 @@ The checks for live play are in §11 and §13. Clankers use phantom peers
 
 | Stage | What it is | Code | Status | Sections |
 |---|---|---|---|---|
-| 1 Player slots | A phantom registers with the session and the host feeds it actions | `crates/extensions/game/src/bot_glue.rs` | Built | §5, §6 |
+| 1 Player slots | A phantom registers with the session and the host feeds it actions | `crates/extensions/game-core/src/bot_glue.rs` | Built | §5, §6 |
 | 2 Navigation | Nav mesh, paths, walls, visibility grid, and the worker that builds them | `bots::nav`, `bots::los`, `bots::cache`, `bots::autonav` | Built | §3.2 |
 | 3 Combat | Seeing, deciding and aiming by skill | `bots::mind` | Built | §3.3, §3.4 |
 | 4 Emotes | The taunt burst after a dumb death | `bots::emote` | Built | §3.5 |
@@ -25,7 +25,7 @@ follow-ups, under their own headings below.
 ### Stage 1: Player slots
 
 The game registers a phantom with the session,
-then the host feeds it actions through `crates/extensions/game/src/bot_glue.rs`.
+then the host feeds it actions through `crates/extensions/game-core/src/bot_glue.rs`.
 Sections 5 and 6 describe the join and action path.
 
 ### Stage 2: Navigation

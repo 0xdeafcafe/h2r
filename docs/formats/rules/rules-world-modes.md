@@ -1,7 +1,7 @@
 # Rules world API: Firefight and Superbounce as scripts
 
 Status: Firefight's director and Superbounce's medal chain are scripts. The generic world entries for Firefight's host and the script that judges landings against the Superbounce strips are designs.
-Code: `content/modes/rules/firefight.rules` and `content/modes/rules/superbounce.rules`. Tests: `crates/formats/firefight/tests`, `crates/formats/rules/tests/firefight.rs` and `crates/extensions/game/src/superbounce_chain_tests.rs`.
+Code: `content/modes/rules/firefight.rules` and `content/modes/rules/superbounce.rules`. Tests: `crates/formats/firefight/tests`, `crates/formats/rules/tests/firefight.rs` and `crates/extensions/game-core/src/bounce_model_tests.rs`.
 Switch: none of its own; see the `rules` and `firefight` features in [switches.md](../../runtime/switches.md).
 
 The [world API](rules-world-api.md) supplies the entries scripts use to
@@ -15,7 +15,7 @@ rules onto generic entries within the [world limits](rules-world-limits.md).
 | Mode | Engine-specific code | Entries only it uses |
 |---|---|---|
 | Firefight | the script loader (`crates/formats/firefight/src/script.rs`) and the command adapter on the rules runtime (`crates/extensions/game/src/rules/firefight.rs`, `FirefightHost`); the interface types (`src/director.rs`) and the kill-point math its tests check against (`src/scoring.rs`); the host and its log (`crates/extensions/game/src/firefight/host.rs`); the mode blob and HUD view (`firefight/hud.rs`); the sight pass | `ff_set`, `ff_round`, `ff_wave`, `ff_skull`, `ff_lives`, `ff_score`, `ff_respawn`, `ff_finish`, `ff_target`, `ff_ally`, `ff_team_lives`, `ff_player_score`, `ff_team_finish`, `ff_bonus`, `zone_seen`, `zone_distance`, `zone_has_role`, `zone_team_distance`, `place_squad_at`; capability `firefight.director` |
-| Superbounce | the landing judge, the fall through a strip's floor and the Bounced test of the medal chain, and the medals the HUD and the records show (`crates/extensions/game/src/superbounce_chain.rs`); the mode's HUD states and navpoint choice (`superbounce_mode.rs`, `superbounce_hud.rs`); the mode switch behind `hud.superbounce`, a capability that gates no entry | `on launch`, `on grounded`, `on bounced` (and `on bounce`, which Bounce Hunt and Bounce Practice use) |
+| Superbounce | the landing judge, the fall through a strip's floor and the Bounced test of the medal chain, and the medals the HUD and the records show (`crates/extensions/game-core/src/bounce_model.rs`); the mode's HUD states and navpoint choice (`superbounce_mode.rs`, `superbounce_hud.rs`); the mode switch behind `hud.superbounce`, a capability that gates no entry | `on launch`, `on grounded`, `on bounced` (and `on bounce`, which Bounce Hunt and Bounce Practice use) |
 
 ## Firefight
 
@@ -62,7 +62,7 @@ chain on the host's verdicts: `on launch` adds one to the player's
 `chain` while `flying` and starts it at 1 otherwise, `on grounded` clears
 `flying`, and a launch over 16 world units a second is a Monster. Its
 counts and scores equal the Rust chain's on every tick of
-`superbounce_chain_tests.rs` (`superbounce_chain_twin.rs`). The sketch
+`bounce_model_tests.rs` (`bounce_model_twin.rs`). The sketch
 below is the step after it, which judges a landing in the script from
 `on touchdown`, `p.primed` and the strips as a label; it waits on the
 `sb_strip` label source.

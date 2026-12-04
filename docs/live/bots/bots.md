@@ -245,7 +245,7 @@ it occupies row 4, after System Link, and Settings moves to row 5.
   (each retail row 2's press, the lobby in its mode), Custom Game
   Browser 7, Mods 8 (retail's Content Download). Rows close up by one
   without co-op. Seven show at once; the list scrolls.
-- `crates/extensions/game/src/custom_games.rs` adds our rows: row text `0x230f36`, row
+- `crates/extensions/game-core/src/custom_games.rs` adds our rows: row text `0x230f36`, row
   chosen `0x230f92`, last row `0x510a18`.
 
 **Matchmaking** ([live-matchmaking.md](../live-hle/live-matchmaking.md)).
@@ -262,7 +262,7 @@ it occupies row 4, after System Link, and Settings moves to row 5.
 `0x2bb801`, jump table `0x2bb884`) already carries our **Halo 1 Options**
 row. That row opens the shared settings dialog `h1-options` (Sandbox and
 HUD; docs/extensions/game/ui-builder.md "The settings dialog"), whose values are
-kept in the settings store (`crates/extensions/game/src/h1_options.rs`).
+kept in the settings store (`crates/extensions/game-core/src/h1_options.rs`).
 
 ## 3. The brain
 

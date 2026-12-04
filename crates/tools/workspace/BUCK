@@ -41,8 +41,8 @@ workspace_library(
     tree = ":lib-tree",
     version = "0.1.0",
     deps = [
+        "//crates/extensions/agent-proto:agent-proto",
         "//crates/extensions/forge:forge",
-        "//crates/extensions/game:game",
         "//crates/formats/content:content",
         "//crates/formats/firefight:firefight",
         "//crates/formats/forge-doc:forge-doc",
@@ -70,6 +70,9 @@ workspace_library(
         "//third-party/rust:thiserror",
         "//third-party/rust:toml",
     ],
+    named_deps = {
+        "game": "//crates/extensions/game-core:game-core",
+    },
 )
 
 workspace_test(
@@ -83,8 +86,8 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//crates/extensions/agent-proto:agent-proto",
         "//crates/extensions/forge:forge",
-        "//crates/extensions/game:game",
         "//crates/formats/content:content",
         "//crates/formats/firefight:firefight",
         "//crates/formats/font:font",
@@ -113,6 +116,9 @@ workspace_test(
         "//third-party/rust:thiserror",
         "//third-party/rust:toml",
     ],
+    named_deps = {
+        "game": "//crates/extensions/game-core:game-core",
+    },
 )
 
 workspace_test(
@@ -126,8 +132,8 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//crates/extensions/agent-proto:agent-proto",
         "//crates/extensions/forge:forge",
-        "//crates/extensions/game:game",
         "//crates/formats/content:content",
         "//crates/formats/firefight:firefight",
         "//crates/formats/font:font",
@@ -157,4 +163,7 @@ workspace_test(
         "//third-party/rust:toml",
         ":workspace",
     ],
+    named_deps = {
+        "game": "//crates/extensions/game-core:game-core",
+    },
 )

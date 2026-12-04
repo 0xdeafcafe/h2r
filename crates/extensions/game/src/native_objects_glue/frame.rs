@@ -182,7 +182,7 @@ impl Glue {
             .filter(|&handle| {
                 if handle == owner {
                     note(handle, DrawNote::Excluded("the first-person owner: its body draws as the first-person model"));
-                } else if crate::forge_controls::parked() == Some(handle) {
+                } else if crate::forge_view::parked() == Some(handle) {
                     note(handle, DrawNote::Excluded("parked by Forge's controls"));
                 } else {
                     return true;

@@ -4,8 +4,12 @@
 use guest_layout::memory::{FlatMemory, GuestMemory};
 use hud_kit_core::views::superbounce::{MEDALS, Medal};
 
-use super::*;
-use crate::superbounce_chain::{Award, bounce_medals_with};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use guest_layout::points::announcer_queue;
+
+use crate::medal_announcer::*;
+use crate::bounce_model::{Award, bounce_medals_with};
 use crate::superbounce_hud::Sent;
 use crate::superbounce_mode::{ScanState, State};
 
@@ -391,4 +395,8 @@ fn a_stuck_line_releases_the_hold() {
     }
     a.queue.step(&mut s, true);
     assert!(!a.queue.holds(), "released though still sounding");
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
 }

@@ -1361,7 +1361,7 @@ this path.
 
 ### 11.4 Previews: stand-in detail
 
-`crates/extensions/game/src/coop_live/tests.rs`) draws the lobby as host and as
+`crates/extensions/game-core/src/coop_live/tests.rs`) draws the lobby as host and as
 guest, plus the level and difficulty screens, with
 `ui_kit::preview::Disc::render_retail`. It needs `H2_DISC` and writes to
 `H2_UI_PREVIEW_DIR`; never into git. The texts the game fills at run time
@@ -1460,7 +1460,7 @@ frame: the 023244 run's sixty `find session` lines a second, all `0 of 0`.
 The title passes zero slot counts to `XOnlineMatchSessionCreate` for its
 co-op lobby. Its join uses the host's QoS reply for admission. For a web
 [join link](../live-custom-games.md#join-in-halo-2), the host's lobby pinger
-in `crates/extensions/game/src/coop_live.rs` publishes the observed player
+in `crates/extensions/game-core/src/coop_live.rs` publishes the observed player
 count and available seats on the current Live advertisement. A new console
 needs both a free peer and a free player slot, within `coop.max_players`.
 Explicit title slot counts, including reserved seats, take precedence.
@@ -2384,7 +2384,7 @@ Single lines whose names or values the page no longer carries.
 - Stage 1a** (`coop.max_players`, `H2_COOP_MAX_PLAYERS`, 2 to 16, default
 - 2, the host's value counts; `coop_probe`, `coop_live`):
 - players, two players until `OPTIONS_NEW`, then puts both back (the
-- Stage 1b** (feature `coop-players`, `crates/extensions/game/src/coop_players.rs`,
+- Stage 1b** (feature `coop-players`, `crates/extensions/game-core/src/coop_players.rs`,
 - on the co-op arm, so off outside a co-op session; `H2_FEATURES=-coop-players`):
 - spot `index % count`; the spawn is then followed by `0x14e970` next to
 - New points: `PLAYER_UPDATE` `0x14d3a0`, `PLAYER_SPAWN` `0x14f2e0`,

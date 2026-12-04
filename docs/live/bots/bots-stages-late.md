@@ -225,8 +225,8 @@ The server code is `live_server::bots`, on the shared router and read model.
   both read like the dialog's other "...Options..." rows.
 - **Seats.** Clanker Options configures the requested phantom roster.
   The match host creates the peers as the hosted game starts
-  (`crates/extensions/game/src/clankers.rs`,
-  `crates/extensions/game/src/bot_glue.rs`). See §5 for peer admission
+  (`crates/extensions/game-core/src/clankers.rs`,
+  `crates/extensions/game-core/src/bot_glue.rs`). See §5 for peer admission
   and §9.1 for the Live roster. The page's bots sit only in a custom
   game's lobby (retail mode 2: the party lobby's CUSTOM GAMES, FORGE
   and FIREFIGHT modes, `clankers::admits_page`). In the co-op and the

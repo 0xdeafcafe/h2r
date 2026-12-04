@@ -526,7 +526,7 @@ two-column table (each row a white name, left, and a pale-blue value,
 right, 22 units apart from `[177 118 157 276]`). Matchmaking (pane 3)
 shows the same details block, so it is the game's own "game details"
 look. A mod's page is built on it
-(`crates/extensions/game/src/mods_screen/page_layout.rs`; each rectangle, font,
+(`crates/extensions/game-core/src/mods_screen/page_layout.rs`; each rectangle, font,
 colour, animation and depth bias is the lobby tag's own unless noted):
 
 | Part | Lobby original | On a mod's page |

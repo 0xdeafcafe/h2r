@@ -382,7 +382,7 @@ with `INVALID_PARAMS`) answers from the state the
 `superbounce` feature publishes each tick
 (`crates/extensions/game/src/superbounce_mode.rs`; wire types in
 `crates/extensions/agent-proto/src/superbounce.rs`; registered in
-`crates/extensions/game/src/agent_glue.rs`). The mode is described in
+`crates/extensions/game/src/agent_methods.rs`). The mode is described in
 [superbounce.md](../../live/superbounce/superbounce.md#the-superbounce-game-type).
 
 | Field | Meaning |
@@ -430,7 +430,7 @@ h2 agent superbounce.set '{"on":false}'
 `superbounce.medal_test {"chain": N}` or `{"bounced": true}` (access: act)
 files a bounce at chain count `N` (1 and up), or a Bounced, for the first
 local player with a unit, by the chain's rule
-(`superbounce_chain::bounce_medals_with`); `"monster": true` with `chain`
+(`bounce_model::bounce_medals_with`); `"monster": true` with `chain`
 files it as a Monster Bounce. The chain is left at `N` and live,
 as after a real bounce; a Bounced ends it. The award reaches the HUD (its
 medal line and notification) and `superbounce.state`'s `medals` as a real

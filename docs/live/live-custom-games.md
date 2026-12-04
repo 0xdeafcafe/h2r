@@ -78,7 +78,7 @@ The filter page is the shared settings dialog, `browser.filters`
 (`content/ui/screens/browser.filters.yaml`; [ui-builder.md](../extensions/game/ui-builder.md)
 "The settings dialog"): its rows' labels, helps and the X button are
 the doc's, each row's values a binding in
-`crates/extensions/game/src/custom_games/browser_filters.rs`. The
+`crates/extensions/game-core/src/custom_games/browser_filters.rs`. The
 browser's own text lives in its `guest` module. The Live HLE sends the choices with its custom browser
 search.
 
@@ -259,7 +259,7 @@ Rejected alternatives:
 - A press calls `0x19a148` with the item id in EAX. That stores the privacy
   into the squad session at `+0x498c` (`0x64230` → `0x5bde0`).
 
-Boot ([`crates/extensions/game/src/custom_games.rs`](../../crates/extensions/game/src/custom_games.rs))
+Boot ([`crates/extensions/game-core/src/custom_games.rs`](../../crates/extensions/game-core/src/custom_games.rs))
 does two things with it:
 
 - It follows that press into the `live.visibility` setting (`H2_LIVE_VISIBILITY`,
@@ -481,10 +481,10 @@ label is not shortened.
 | `Visibility`, `Endpoint::listable`, `Session::listed_for`, update | `crates/live/live-proto/src/session.rs` | unit: defaults and wire omission, the visibility matrix, declared addresses |
 | Create rule, reader-filtered list, `?visibility=` | `crates/live/live-server/src/sessions.rs`, `Live::read_caller` | `crates/live/live-server/tests/session_visibility.rs`: anonymous/stranger/friend/host lists, update, observed vs declared, loopback |
 | HLE: advertisement and change-only update carry it; `Hle::set_session_visibility`; `Hle::set_visibility_probe` | `crates/live/live-hle/src/sessions.rs` | `crates/live/live-hle/tests/server.rs`: `browser_search_rows_follow_the_hosts_visibility_setting` (procedure 1, 50 rows, seven columns, as the browser asks; friend sees it, stranger not; live switch; FindFromID still works), `the_titles_privacy_probe_decides_a_new_advertisement` |
-| `live.visibility` setting, HLE binding | `crates/extensions/game/src/setting_defs.rs`, `live_glue::bind_visibility` | setting env and steps reach the HLE |
-| Live menu rows, added item widgets, tag, Map Pack dialog, back from the Live browser, privacy hook and probe | `crates/extensions/game/src/custom_games.rs`, `layout_glue::install` | count grows only the Live list; row order with and without co-op, texts, help and panes; each mode row's mode; Mods as Content Download's press; seven shown and the rest scrolled; the fifth child item; the tag's panes on a synthetic tag (and what is left alone); the dialog entry; row/mask argument reads; only a Live-mode browser is redirected, only a back request is rewritten, our press stores a row the cursor restore takes; privacy mapping and squad gates; install without a game |
+| `live.visibility` setting, HLE binding | `crates/extensions/game-core/src/setting_defs.rs`, `live_glue::bind_visibility` | setting env and steps reach the HLE |
+| Live menu rows, added item widgets, tag, Map Pack dialog, back from the Live browser, privacy hook and probe | `crates/extensions/game-core/src/custom_games.rs`, `layout_glue::install` | count grows only the Live list; row order with and without co-op, texts, help and panes; each mode row's mode; Mods as Content Download's press; seven shown and the rest scrolled; the fifth child item; the tag's panes on a synthetic tag (and what is left alone); the dialog entry; row/mask argument reads; only a Live-mode browser is redirected, only a back request is rewritten, our press stores a row the cursor restore takes; privacy mapping and squad gates; install without a game |
 | Server-side browser queries and variant choices | `crates/live/live-proto/src/session/browser.rs`, `crates/live/live-server/src/sessions.rs` | Shared route scenarios on native SQLite and the Worker's SQL adapter |
-| Filter page, pickers and saved choices | `crates/extensions/game/src/custom_games/browser_filters.rs` | Page model, picker, preferences and text fit |
+| Filter page, pickers and saved choices | `crates/extensions/game-core/src/custom_games/browser_filters.rs` | Page model, picker, preferences and text fit |
 | Web Open Games and its filters | `web/src/stats/Home.tsx`, `web/src/stats/OpenGameFilters.tsx` | `web/test/sessions.test.ts`, `web/test/http.test.ts`, `web/test/stats-home-render.test.ts` |
 
 With Live on, the **Co-op Campaign** row sits directly above Custom Games,

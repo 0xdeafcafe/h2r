@@ -38,11 +38,11 @@ impl Host for Glue {
             view::objects,
         };
 
-        if user != crate::forge_hud::USER {
+        if user != crate::forge_view::USER {
             return None;
         }
         let unit = sim_state::local_player(mem, user).ok()??.unit(mem).ok()?.get()?;
-        let biped = DatumHandle::from_raw(crate::forge_controls::hud_biped(unit)?)?;
+        let biped = DatumHandle::from_raw(crate::forge_view::hud_biped(unit)?)?;
         let (_, object) = objects::get(mem, biped).ok()??;
         let definition = tags::tag_get_checked(
             mem,
@@ -91,7 +91,7 @@ impl Host for Glue {
     }
 
     fn model_view(&self, mem: &mut dyn GuestMemory, bounds: [u16; 4], view: &frame_scene::OverlayModelView) {
-        crate::monitor_model::gpu::appearance_view(mem, bounds, view);
+        crate::forge_view::appearance_view(mem, bounds, view);
     }
 
     fn ui_overlay(&self, _: &mut dyn GuestMemory) -> Option<bool> {

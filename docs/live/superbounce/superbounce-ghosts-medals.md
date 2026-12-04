@@ -133,9 +133,9 @@ AI-generated placeholders (`art/announcer`); how they queue with the
 game's own announcer is in [audio.md](../../platform/audio/audio.md#our-medals-announcer-lines),
 and `H2_FEATURES=-medal-announcer` turns them off.
 
-Code: the game's `crates/extensions/game/src/superbounce_chain.rs` (the chain, the
+Code: the game's `crates/extensions/game-core/src/bounce_model.rs` (the chain, the
 table, the reads), stepped from `superbounce_mode`'s tick; tests in
-`superbounce_chain_tests.rs`.
+`bounce_model_tests.rs`.
 The record and the counts: `live_proto::film::events::medals`, the
 `Superbounce` and `Bounced` events in `live_proto::game`, `live-server`,
 and the site (`web/src/state/derive.ts`), in [Recording](#recording).
@@ -145,7 +145,7 @@ and the site (`web/src/state/derive.ts`), in [Recording](#recording).
 The mode watches every player that has a biped, each tick: the unit, its
 position and velocity, the airborne bit and the level pair's word, the
 fields `superbounce_charge::Tick` reads for the first local player
-([the state](superbounce.md#the-superbounce-game-type)); `superbounce_chain::read_players`.
+([the state](superbounce.md#the-superbounce-game-type)); `bounce_model::read_players`.
 Sixteen pair reads a tick at most, only while the mode is on.
 
 - **A touchdown** is the one [Landings](superbounce-landings.md#landings) uses
@@ -164,14 +164,14 @@ Sixteen pair reads a tick at most, only while the mode is on.
   it), and the test keeps an explosion or a lift from counting. It
   counts wherever it happened: off a marked strip or not. A bounce by a
   strip names it, the nearest within 0.5
-  (`superbounce_charge::landing_spot`), by `superbounce_chain::spot_id`,
+  (`superbounce_charge::landing_spot`), by `bounce_model::spot_id`,
   and a running rules script hears it as `on bounce`
   ([the game type](superbounce.md#the-superbounce-game-type)). A bounce off every
   strip earns its medals and is recorded with no strip (`Award::spot`
   `None`); `on bounce` does not hear it, as it has no strip id to give,
   and `on launch` hears it with the strip `none`.
 - **A Monster Bounce** is a bounce whose launch comes out over
-  16 units/s (`superbounce_chain::MONSTER_VZ`), the launch the landing
+  16 units/s (`bounce_model::MONSTER_VZ`), the launch the landing
   classifier reads (`Pending::launch`). Every measured launch was
   under it: 7.97 to 13.22 over the six traced bounces
   ([Traces](superbounce.md#traces-trace)) and 12.31 to 12.45 with the word set
@@ -233,7 +233,7 @@ The table is one function, `bounce_medals(chain)`. Its canonical home is
 `crates/live/live-proto/src/film/events/medals.rs`, used by the film and
 Live; the site has a copy in `web/src/state/derive.ts`, as it has of the
 kill medals. The game, which does not depend on Live, has its own copy
-in `superbounce_chain::bounce_medals`, kept to the same ids
+in `bounce_model::bounce_medals`, kept to the same ids
 (`medals_by_id`), for the HUD and the agent API. Monster Bounce is not
 in the count: `bounce_medals_with(chain, monster)` adds it last, so it is
 the line a Monster shows, and the bounce's event carries the flag. The
@@ -257,7 +257,7 @@ The second is a fall through a strip's floor: the `through` of
 [Landings](superbounce-landings.md#landings) (`superbounce_charge::through`: the origin crosses
 0.3 under the edge within 0.3 of it, moving down, primed or in a live
 chain) arms a Bounced, and the unit going within 300 game ticks
-(`superbounce_chain::BOUNCED_TICKS`, 10 s) earns it, whatever the
+(`bounce_model::BOUNCED_TICKS`, 10 s) earns it, whatever the
 airborne bit, the word or the vertical speed read by then. A body that
 goes through a seam ends up under the world: the level pair is gone or
 rebuilt, the body slides or rests on something there with no fall
@@ -345,10 +345,10 @@ they are shown, as kill medals are worked out from kills.
   `crates/live/live-telemetry/src/hooks.rs`, which read the game tick and
   queue `Session::superbounce` and `Session::bounced`), on the console
   that records the game: the host, or the one console of a local game.
-  `superbounce_chain::record` makes the calls for each tick's awards,
+  `bounce_model::record` makes the calls for each tick's awards,
   from `superbounce_mode`'s tick with the `Telemetry` the boot passes to
   `superbounce_mode::install`; it skips a console whose simulation
-  world is a synchronous or distributed client (`superbounce_chain::records`),
+  world is a synchronous or distributed client (`bounce_model::records`),
   where the game's own damage code, and so its kills, do not run.
   `superbounce.medal_test`'s awards are not recorded.
   Like a kill, neither is sent in a cinematic, after the end, or for a

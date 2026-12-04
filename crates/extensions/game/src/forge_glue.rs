@@ -9,7 +9,8 @@ mod editing;
 pub mod gizmo;
 pub mod ground;
 mod link;
-pub mod markers_world;
+// Moved down to `crate::markers_world`; the path stays for the Forge modules.
+pub use crate::markers_world;
 pub mod nav;
 pub mod nav_world;
 pub mod net;
@@ -86,7 +87,7 @@ fn take_draft() -> Option<Draft> {
 }
 
 /// The feature's switch: `H2_FEATURES=-forge` turns Forge off.
-pub const FEATURE: &str = "forge";
+pub const FEATURE: &str = crate::feature_ids::FORGE;
 
 pub fn requested() -> Result<bool, String> {
     Ok(hooks::Switches::from_env()?.feature(FEATURE, true))
@@ -96,15 +97,8 @@ fn current() -> Option<Shared> {
     CURRENT.lock().unwrap_or_else(|e| e.into_inner()).upgrade()
 }
 
-/// A palette object's proposed pose. A carried object names its live body
-/// so the object stage can replace that draw with the preview.
 #[cfg(any(feature = "gpu", test))]
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct PlacementGhost {
-    pub(crate) definition: u32,
-    pub(crate) place: game_markers::Place,
-    pub(crate) handle: Option<u32>,
-}
+pub(crate) use crate::forge_view::PlacementGhost;
 
 #[cfg(feature = "gpu")]
 pub(crate) fn placement_ghost() -> Option<PlacementGhost> {
@@ -149,7 +143,7 @@ pub fn can_draw() -> forge::look::session::CanDraw {
 /// poses drawn by the code the live session uses, from this machine's
 /// catalogue. Empty outside a film that recorded monitors.
 pub fn playback_bodies(m: &dyn guest_layout::GuestMemory) -> Vec<forge::look::body::Draw> {
-    if !crate::theater::forge_film::active() {
+    if !crate::forge_view::film_active() {
         return Vec::new();
     }
     let catalogue = current()
@@ -159,7 +153,7 @@ pub fn playback_bodies(m: &dyn guest_layout::GuestMemory) -> Vec<forge::look::bo
         })
         .unwrap_or_default();
     let bodies = forge::look::body::Bodies::new(&catalogue);
-    crate::theater::forge_film::draws(&bodies, |index| {
+    crate::forge_view::film_draws(&bodies, &|index| {
         crate::pad_lightbar::palette_rgb(m, index).unwrap_or([0; 3])
     })
 }
@@ -694,7 +688,7 @@ impl Feature for Hooks {
         })
         // Forge's input sits after every other tick-after hook.
         .after_feature(crate::cheats::FEATURE)
-        .after_feature(crate::h1_hud_text::FEATURE)
+        .after_feature(crate::feature_ids::H1_HUD_TEXT)
         .after_feature(crate::hud_kit::FEATURE)
         .after_feature(crate::skulls_custom::FEATURE)
         .after_feature(crate::touch_glue::FEATURE);

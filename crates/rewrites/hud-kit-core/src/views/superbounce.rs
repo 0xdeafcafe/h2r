@@ -133,7 +133,7 @@ pub const MESSAGE_LONGEST: &str = MESSAGE_LOST_STOOD_STILL;
 
 /// A superbounce medal (docs/live/superbounce/superbounce.md, "Medals"): the chain's
 /// tiers, then Bounced, then Monster Bounce. Which bounce earns which is the chain's rule
-/// (`game::superbounce_chain::bounce_medals`); this is how each shows.
+/// (`game::bounce_model::bounce_medals`); this is how each shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Medal {
     /// Every bounce.

@@ -33,7 +33,7 @@ The tally takes three things (`sim::bounce`, pure, tested):
   `Metered` each tick): a route started, its word reached −3 (read or
   assumed; at a crouch spot or already primed), the try ended (bounced as
   the route saw it, or why not);
-- the medal chain's awards (`superbounce_chain::Award`, the ones the HUD
+- the medal chain's awards (`bounce_model::Award`, the ones the HUD
   and Live get): a bounce with its count in the chain, and a Bounced
   death, ending a chain;
 - every player's height each tick, for the launch: from the lowest of the

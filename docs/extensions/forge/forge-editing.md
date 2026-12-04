@@ -147,7 +147,7 @@ log or the sim (`forge::tool::Overlay`, `Tool::overlays`).
 
 | Overlay | Draws | Off |
 |---|---|---|
-| Markers | the game type markers: a spawn, flag, hill, teleporter, item spawner and ground label each (`forge_glue::markers_world`) | `Editor::marker_entries` is empty |
+| Markers | the game type markers: a spawn, flag, hill, teleporter, item spawner and ground label each (`markers_world`) | `Editor::marker_entries` is empty |
 | Other monitors | a ring at each other seat's monitor (`Editor::monitor_markers`) | no rings; the seats' bodies stay |
 | Axes | the axes and outline at the held or aimed object (`forge_glue::gizmo`) | no gizmo |
 | Nav problems | a mark at each problem the last **Generate nav** found (`markers_world::nav_problems`, [forge-nav.md](../../tools/forge-nav/forge-nav.md)) | no marks |
@@ -179,7 +179,7 @@ carries `overlays`, a map of each overlay's name to whether it is on;
 On multiplayer maps without a layer 21 material, the object stage reads
 `regret_holo` and its textures from the mounted `00a_introduction` map.
 Marker dimensions, colours and opacities live in `game-markers/src/look.rs`.
-The session's marker budget and selection order are in `forge_glue::markers_world`.
+The session's marker budget and selection order are in `markers_world`.
 See [game type markers](../../formats/game-markers/gametype-markers-drawing.md).
 
 ## Precision

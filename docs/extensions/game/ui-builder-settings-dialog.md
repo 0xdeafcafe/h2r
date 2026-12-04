@@ -440,7 +440,7 @@ The next widget sits below the Quick Options box and is excluded from
 the summary. `ui.screen` checks both the five rows and the spare widget
 against the Quick Options box when they are visible.
 
-`crates/extensions/game/src/lobby_options.rs` adds the enabled options in
+`crates/extensions/game-core/src/lobby_options.rs` adds the enabled options in
 this order: Clankers with the configured count and difficulty on the
 hosting console, Halo 1 Options when either multiplayer choice uses
 Halo 1 on a converted map, and the multiplayer skull count. Hosted games
@@ -493,6 +493,10 @@ The glue (`list_class` events, `TEXT_SET`, tints) keeps its runner tests
   `h2 ui preview --press`. `screens::live(name)` is every native screen's
   page, and `screens::states` and `sample` come from it, so the sheet
   draws exactly the states the tables start from.
+  Theater's and the Forge screens' pages come from the registry the
+  leaf features fill at install (`ui_kit::screens::register`,
+  `ui_kit/screen_registry.rs`); the names the checks need are in
+  `ui_kit::screen_ids`.
 - **`ListPage`**: every list screen (the skulls pages, the Halo 1
   options, the three co-op screens, the kit's example) is its real
   `ListClass` stepped offline. An event goes through the class's own

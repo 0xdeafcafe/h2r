@@ -62,10 +62,8 @@ pub const ASSIST_TICKS: u32 = 5 * 30;
 pub const ERRORS_KEPT: usize = 16;
 /// The options mode of a multiplayer game (`[GAME_GLOBALS] + 8`).
 pub const MODE_MULTIPLAYER: u32 = 2;
-/// Simulation world modes (docs/live/coop/live-coop.md): the synchronous
-/// client and the distributed client.
-pub const WORLD_SYNC_CLIENT: u32 = 3;
-pub const WORLD_DIST_CLIENT: u32 = 5;
+// The simulation world modes the coop view reads (`coop_look::view::mode`).
+pub use crate::coop_look::view::{WORLD_DIST_CLIENT, WORLD_SYNC_CLIENT};
 /// The player body's depleted bit in its damage flags.
 const BODY_DEPLETED: u16 = 1 << 2;
 

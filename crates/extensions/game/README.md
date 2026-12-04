@@ -1,6 +1,6 @@
 # game
 
-Our additions to the game: menus and settings screens, skulls, variants, the campaign picker, the glue between the game and the platform and rewrite crates, and the gameplay hooks. It is the largest crate and the place a new game feature goes.
+The façade over `game-core` and the leaf crates: `pub use game_core::*`, plus registration, the plan and the agent's methods, which name every feature. Its modules are the ones not in `game-core`; a new feature that no leaf crate shares goes here until it has a leaf.
 
 ## Where it sits
 

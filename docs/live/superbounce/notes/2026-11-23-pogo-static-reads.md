@@ -77,7 +77,7 @@ whether readying or swapping to it faults is for a run.
 ### The camera route (Code)
 
 - `spectator_view::draw_world_view`
-  (`crates/extensions/game/src/spectator_view.rs`) hands the world
+  (`crates/extensions/game-core/src/spectator_view.rs`) hands the world
   renderer a private copy of a view with the player index forced to `-1`.
   Forge (`forge_controls/render.rs`), Theater (`theater/camera.rs`) and
   the agent's spawn view (`agent_spawn_view.rs`) use it.

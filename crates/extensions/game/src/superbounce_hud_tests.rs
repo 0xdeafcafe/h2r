@@ -9,7 +9,7 @@ use hud_kit_core::views::superbounce::{
 use hud_kit_core::motion::Motion;
 
 use super::*;
-use crate::superbounce_chain::Award;
+use crate::bounce_model::Award;
 use crate::superbounce_charge::{SLEEP_TICKS, WARN_STILL_TICKS};
 use crate::superbounce_mode::{
     Charge, ChargePhase, Landing, LandingResult, LostReason, NavKind, NavTarget, Near, PRIMED_WORD,

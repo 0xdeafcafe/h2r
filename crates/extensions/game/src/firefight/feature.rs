@@ -237,7 +237,7 @@ impl hooks::Feature for Firefight {
             .after_feature(crate::aim_assist::FEATURE)
             .after_feature(crate::precision::FEATURE)
             .after_feature(crate::hud_swap::FEATURE)
-            .after_feature(crate::h1_hud_text::FEATURE)
+            .after_feature(crate::feature_ids::H1_HUD_TEXT)
             .after_feature(crate::hud_kit::FEATURE);
         let s = Arc::clone(&self.0);
         b.game().on_start("start Firefight on a kit map", move |o| {

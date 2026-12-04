@@ -41,7 +41,7 @@ pub struct GuestGame<'a> {
     pub tags: Option<&'a TagIndex>,
     /// The players' bodies at the last superbounce chain step, for
     /// `airborne`, `crouching` and `primed` (`crate::rules::world::physics`); none reads false.
-    pub bodies: &'a [crate::superbounce_chain::Body],
+    pub bodies: &'a [crate::bounce_model::Body],
     /// The roster (slot, alive, team), read once ([`GuestGame::roster`]).
     roster: OnceCell<Vec<(u8, bool, u8)>>,
     /// The objectives' datums, read once.
@@ -66,7 +66,7 @@ impl<'a> GuestGame<'a> {
     }
 
     /// The same game whose players' bodies are `bodies`.
-    pub fn with_bodies(mut self, bodies: &'a [crate::superbounce_chain::Body]) -> Self {
+    pub fn with_bodies(mut self, bodies: &'a [crate::bounce_model::Body]) -> Self {
         self.bodies = bodies;
         self
     }

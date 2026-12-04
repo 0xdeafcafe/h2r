@@ -82,8 +82,6 @@ use sim_state::SimEvent;
 use crate::firefight::runtime::read_players;
 use forge_doc::LabelledThing;
 
-/// The compiled-in scripts.
-mod builtins;
 /// The game the VM reads and changes at one moment.
 mod guest_game;
 /// What the authority's script publishes after each tick.
@@ -91,7 +89,8 @@ mod publish;
 /// The tick boundary's async body.
 pub(crate) mod work;
 
-pub use self::builtins::{Builtin, builtins, compiled_in, examples, listed, matchmaking};
+// Moved down to `crate::rules_builtins`; the path stays for the rules modules.
+pub use crate::rules_builtins::{Builtin, builtins, compiled_in, examples, listed, matchmaking};
 pub use guest_game::GuestGame;
 use publish::ShowCue;
 pub use work::{Refused, make_calls, run_work};
@@ -786,7 +785,7 @@ pub struct Runtime {
     show_cue: ShowCue,
     /// The players' bodies at the superbounce chain's last step: what
     /// `airborne` and `primed` read (`super::world::physics`).
-    bodies: Vec<crate::superbounce_chain::Body>,
+    bodies: Vec<crate::bounce_model::Body>,
 }
 
 fn describe(e: &ScriptError) -> String {
@@ -1568,7 +1567,7 @@ impl Runtime {
     }
 
     /// A superbounce by player `player` off the strip `spot`
-    /// (`superbounce_chain::spot_id`), the `chain`th of its chain, a
+    /// (`bounce_model::spot_id`), the `chain`th of its chain, a
     /// Monster with `monster`: `on bounce`, with its calls kept for the
     /// next tick boundary.
     pub fn bounce(&mut self, m: &dyn GuestMemory, player: u8, spot: u32, chain: u32, monster: bool) {
@@ -1595,16 +1594,16 @@ impl Runtime {
 
     /// The players' bodies at the medal chain's step, replacing the last
     /// set for a script's biped reads.
-    pub fn bodies(&mut self, bodies: &[crate::superbounce_chain::Body]) {
+    pub fn bodies(&mut self, bodies: &[crate::bounce_model::Body]) {
         self.bodies.clear();
         self.bodies.extend_from_slice(bodies);
     }
 
     /// What one tick's medal chain saw of the players' physics
-    /// (`superbounce_chain::Medals::physics`), in order: `on touchdown`,
+    /// (`bounce_model::Medals::physics`), in order: `on touchdown`,
     /// `on launch` and `on grounded` (`super::world::physics::inputs`),
     /// with their calls kept for the next tick boundary.
-    pub fn physics(&mut self, m: &dyn GuestMemory, physics: &[(u8, crate::superbounce_chain::Physics)]) {
+    pub fn physics(&mut self, m: &dyn GuestMemory, physics: &[(u8, crate::bounce_model::Physics)]) {
         let wants = |r: &Running| {
             r.vm.ir()
                 .handlers
@@ -1622,7 +1621,7 @@ impl Runtime {
         });
     }
 
-    /// One tick's medal awards (`superbounce_chain::Medals::step`), in
+    /// One tick's medal awards (`bounce_model::Medals::step`), in
     /// order: each bounce as [`Runtime::bounce`] with its chain's count
     /// and whether it was a Monster, each Bounced as [`Runtime::bounced`].
     /// A medal test's awards never come here (`superbounce_mode` steps
@@ -1630,7 +1629,7 @@ impl Runtime {
     pub fn bounces(
         &mut self,
         m: &dyn GuestMemory,
-        awards: &[crate::superbounce_chain::Award],
+        awards: &[crate::bounce_model::Award],
     ) {
         use hud_kit_core::views::superbounce::Medal;
         for a in awards {

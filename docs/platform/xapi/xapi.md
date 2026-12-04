@@ -258,7 +258,7 @@ See [XAPI: runtime registration and inventory](xapi-inventory.md).
 
 ### Boot integration
 
-`crates/extensions/game/src/xapi_glue.rs` is this integration, in place. Detail: [XAPI: runtime registration and inventory](xapi-inventory.md).
+`crates/extensions/game-core/src/xapi_glue.rs` is this integration, in place. Detail: [XAPI: runtime registration and inventory](xapi-inventory.md).
 
 ## Validation
 

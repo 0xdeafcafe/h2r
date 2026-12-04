@@ -278,7 +278,7 @@ fn stage(
 }
 
 /// The feature's id, for the features that order their hooks around it.
-pub const FEATURE: &str = "h1-hud-text";
+pub const FEATURE: &str = crate::feature_ids::H1_HUD_TEXT;
 
 pub fn install(registry: &mut hooks::Registry) -> Result<(), BuildError> {
     let feature = hooks::FnFeature {

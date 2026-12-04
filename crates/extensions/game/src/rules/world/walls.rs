@@ -6,10 +6,10 @@
 //! from the zone's shape (`super::zones::Zones`), and the runtime
 //! publishes them after every tick (`Runtime::walls`);
 //! the world-line source of Forge's markers draws each alone
-//! (`crate::forge_glue::markers_world::draw_walls`), with no pip and no
+//! (`crate::markers_world::draw_walls`), with no pip and no
 //! label, whatever the tool is doing.
 
-use crate::forge_glue::markers_world::Wall;
+use crate::markers_world::Wall;
 
 use guest_layout::GuestMemory;
 

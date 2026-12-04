@@ -6,7 +6,7 @@
 //! **When it is on.** Only when the rules script the active variant's
 //! extension block names requires `hud.superbounce` (through
 //! [`crate::variant_ext::Decision::superbounce`] and
-//! [`crate::rules::header::script_asks_superbounce`]); nothing else turns
+//! [`crate::rules_header::script_asks_superbounce`]); nothing else turns
 //! it on, and `superbounce.set` can only force it off. The built-in "Superbounce" variant's
 //! record names the Superbounce script from the list's load
 //! (`crate::community_variants::write_blocks`), so a game on it, or on a
@@ -34,7 +34,7 @@
 //! scan reads.
 //!
 //! **The medals** (docs/live/superbounce/superbounce.md, "Medals") are on it too:
-//! every player's chain of bounces ([`crate::superbounce_chain`]), stepped
+//! every player's chain of bounces ([`crate::bounce_model`]), stepped
 //! each tick for every listed player, bots included, published as
 //! [`State::medals`]. What they see of each player's physics goes to the
 //! running rules script as `on touchdown`, `on launch` and `on grounded`,
@@ -53,7 +53,7 @@ use guest_layout::GuestMemory;
 use superbounce::{Kind, Spot, Vec3};
 
 use crate::superbounce_capsule::Room;
-use crate::superbounce_chain::{self as chain, Medals};
+use crate::bounce_model::{self as chain, Medals};
 pub use crate::superbounce_charge::{
     Charge, ChargePhase, Course, Landing, LandingResult, Lost, LostReason, NavKind, NavTarget,
     OffSpot, Predicted, Verb,
@@ -64,16 +64,8 @@ use crate::superbounce_targets::Marks;
 
 /// The feature's name.
 pub const FEATURE: &str = "superbounce";
-/// The pair word of a primed player, as a signed number.
-pub const PRIMED_WORD: i32 = -3;
 /// Metres in a world unit (10 feet).
 pub const METRES_PER_UNIT: f32 = 3.048;
-/// Where an object's origin is in its body (`+0x64`): the point a
-/// teleport places and the frame every spot's `stand` and `edge` heights
-/// are in (the floor plus 0.01). Not the bounding sphere's centre at
-/// `+0x30`, which a biped's bounds update keeps about 0.4 units over the
-/// origin and which moves with its pose and facing.
-pub const OBJECT_POSITION: u32 = guest_layout::Object::POSITION.offset;
 /// Where the bounding sphere's centre is in an object's body (`+0x30`):
 /// the frame the approach guide's depth rule was measured in
 /// (`superbounce_guide::depth`). The mode reads it only for the lift.
@@ -91,10 +83,9 @@ pub const FADE_FAR: f32 = 45.0;
 
 // ---- pure rules ----
 
-/// Whether a level pair word is the primed one (-3).
-pub fn primed(word: u32) -> bool {
-    word as i32 == PRIMED_WORD
-}
+// `primed`, `PRIMED_WORD` and `OBJECT_POSITION` live in the pure landing
+// rules, which core reads (`crate::bounce_model::landing`).
+pub use crate::bounce_model::landing::{OBJECT_POSITION, PRIMED_WORD, primed};
 
 // ---- the published state ----
 
@@ -207,7 +198,7 @@ pub struct State {
     /// ([`crate::superbounce_capsule`]); `None` before the scan is ready.
     pub standing_fits: Option<bool>,
     /// Every player's medals this game: the records and the last awards
-    /// ([`crate::superbounce_chain`]).
+    /// ([`crate::bounce_model`]).
     pub medals: chain::View,
 }
 
@@ -683,7 +674,7 @@ fn scan(key: &ScanKey) -> Result<Scanned, String> {
     if map.header().checksum != key.checksum {
         return Err("the mounted map file is not the loaded one".into());
     }
-    let mut raw = crate::native_world_glue::Raw(files);
+    let mut raw = crate::world_read::Raw(files);
     scan_one(&mut map, &mut raw, key.bsp)
 }
 
@@ -1594,7 +1585,7 @@ fn on_tick(o: &hooks::Obs) {
         crate::superbounce_ghost::tick(m, tick, &players, &awards, map.as_deref(), &spots, chosen);
         // A rules script hears the tick's touchdowns, launches and ends
         // of runs, then each bounce on the tick it is filed.
-        crate::rules::feature::bounces(m, &bodies, &physics, &awards);
+        crate::mode_hooks::rules_bounces(m, &bodies, &physics, &awards);
         // The Pogo Stick's riders, on the chain's verdicts
         // (docs/live/superbounce/pogo-stick.md, "Phases and tricks").
         // The local players' pistons are heard (pogo_sound.rs).
@@ -1690,7 +1681,7 @@ impl hooks::Feature for SuperbounceMode {
 }
 
 /// Live telemetry, which records the medals' events
-/// (`superbounce_chain::record`); `None` without Live.
+/// (`bounce_model::record`); `None` without Live.
 static TELEMETRY: Mutex<Option<Arc<live_telemetry::Telemetry>>> = Mutex::new(None);
 
 /// Adds the feature to `registry`, recording the bounces to `telemetry`.

@@ -948,7 +948,9 @@ fn run_configured(
             .into_iter().map(|(_, stamp)| stamp).collect(),
         opts.data_root.clone(),
     );
-    let theater = if let Some((theater, open)) = host.theater.take() {
+    let theater = if let Some(library) = host.theater.take() {
+        let (theater, open) =
+            library.into_parts::<theater_ui::Theater, theater_ui::adapter::OpenLibrary>();
         theater.install(
             &mut features,
             &film_dir(),
@@ -1050,14 +1052,16 @@ fn run_configured(
     let observer_window = false;
     if let Some(f) = &film {
         if let Some(capture) = &host.film_capture {
-            f.attach_capture(capture.clone())?;
+            let capture = Arc::downcast::<theater::ClipCapture>(capture.clone().into_any())
+                .map_err(|_| anyhow::anyhow!("the host's clip capture is not Theater's"))?;
+            f.attach_capture(capture)?;
         }
         if let Some(media) = host.film_media.take() {
-            f.attach_media(media, &loaded.runtime)?;
+            f.attach_media(media.into_inner::<theater::Media>(), &loaded.runtime)?;
         }
         #[cfg(feature = "gpu")]
         if let Some(view) = host.film_view.take() {
-            f.attach_host_view(view, k.vfs().context("Theater observer requires a mounted map")?)?;
+            f.attach_host_view(view.into_inner::<theater::HostView>(), k.vfs().context("Theater observer requires a mounted map")?)?;
         }
         f.set_match_sources(k.vfs(), _live.clone(), sim_mode.as_ref().map(|s| s.matched()));
     }
@@ -1342,7 +1346,7 @@ fn run_configured(
     #[cfg(feature = "desktop-runtime")]
     let script = xapi_glue::InputScript::from_env();
     // H2_LOCKSTEP / H2_INPUT_RECORD / H2_INPUT_REPLAY (lockstep_glue.rs).
-    // H2_AGENT=<socket>: the agent API (agent_glue.rs, docs/extensions/agent/agent-api.md);
+    // H2_AGENT=<socket>: the agent API (agent_methods.rs, docs/extensions/agent/agent-api.md);
     // the debug menu talks to a local one with no socket.
     // With none set, a game that asks for it opens `<pid>.sock` in the agents
     // directory for editors to find (`H2_AGENT=off` keeps it closed).
@@ -1561,15 +1565,15 @@ fn run_configured(
             replaying,
         );
         ui_stack::install(&a.agent, core.ui_navigation);
-        // profile.faults: the fault census (agent_glue.rs).
-        agent_glue::add_runtime_methods(&a.agent, &loaded.runtime);
+        // profile.faults: the fault census (agent_methods.rs).
+        agent_methods::add_runtime_methods(&a.agent, &loaded.runtime);
         // render.marks: where the window drew the world marks (world_lines.rs).
         #[cfg(feature = "gpu")]
         world_lines::add_marks_method(&a.agent);
         // render.markers: the Forge game type markers the last present drew
-        // (forge_glue/markers_world.rs).
+        // (markers_world.rs).
         forge_glue::markers_world::add_method(&a.agent);
-        // sim.give and sim.spawn find tags as edit.* does (agent_glue.rs).
+        // sim.give and sim.spawn find tags as edit.* does (agent_methods.rs).
         if let Some(sim) = &a.sim {
             sim.set_tags(Box::new(hot_glue::map_tags(&loaded.runtime, maps())));
             // world.placement.edit grows blocks into edit.batch's arena.
@@ -1729,7 +1733,7 @@ fn run_configured(
         }
     }
     if let (Some(theater), Some(a)) = (&host.theater_playback, &agent) {
-        theater.add_playback_methods(&a.agent);
+        theater.get::<theater_ui::Theater>().add_playback_methods(&a.agent);
     }
     // A film player queues the film's game again for a seek behind the
     // tick shown (`theater::Session::requeue`).

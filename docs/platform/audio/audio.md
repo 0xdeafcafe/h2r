@@ -465,7 +465,7 @@ not connected and the method answers `UNAVAILABLE`.
 
 ## Our medals' announcer lines
 
-Code: `crates/extensions/game/src/medal_announcer.rs`. Tests:
+Code: `crates/extensions/game-core/src/medal_announcer.rs`. Tests:
 `medal_announcer_tests.rs`. Switch: the `medal-announcer` feature (on;
 `H2_FEATURES=-medal-announcer` keeps the medals silent).
 

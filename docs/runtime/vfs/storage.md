@@ -257,7 +257,7 @@ directory holds a file of that name. Boot mounts the startup override
 layer when `H2_MAP_DIR` names a directory. A writable full host can also
 attach an editor override to its mounted DVD on the first file reload.
 Both use the existing drive links and open-file table.
-See `crates/extensions/game/src/map_override.rs`.
+See `crates/extensions/game-core/src/map_override.rs`.
 
 - Only names exactly one level under `maps` ending in `.map` are
   overridden, and only ones the disc has: a new name stays missing,
@@ -282,7 +282,7 @@ See `crates/extensions/game/src/map_override.rs`.
   file stays available to native readers that hold its generation across
   another save. The live renderer waits for the guest to activate a
   published file before it opens that generation for the world
-  (`crates/extensions/game/src/native_map.rs`). Publishing a replacement
+  (`crates/extensions/game-core/src/native_map.rs`). Publishing a replacement
   or shutting down the host releases the mount's reference. The last
   reader releases the private copy.
   Each rebind logs one line.
@@ -331,7 +331,7 @@ scan on the next main-menu tick. An open file keeps its resolved bytes
 until the last handle closes. The normal boot mounts the disc, campaign
 additions, any explicit `H2_MAP_DIR` override and the font rewrite
 independently of the generated offers. [Live refresh](../../extensions/game/map-select.md#changes-during-a-session) ·
-[Boot mounts](../../../crates/extensions/game/src/map_override.rs)
+[Boot mounts](../../../crates/extensions/game-core/src/map_override.rs)
 
 `Vfs::with_disc_backend(config, backend)` is `with_disc` for a disc
 backend built by the caller. Tests: `crates/runtime/vfs/src/map_override.rs` and

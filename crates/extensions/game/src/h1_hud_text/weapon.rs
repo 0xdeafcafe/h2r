@@ -1,6 +1,6 @@
 //! Source weapon states absent from the native HUD input switch. Time is
 //! sampled on simulation ticks. The render fork only reads the saved ticks.
-pub(crate) mod origin;
+pub(crate) use crate::weapon_origin as origin;
 
 use guest_layout::DatumHandle;
 use guest_layout::memory::{GuestMemory, MemFault};
