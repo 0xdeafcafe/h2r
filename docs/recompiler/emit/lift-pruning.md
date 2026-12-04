@@ -175,13 +175,13 @@ case.
 An operand that holds a code address by coincidence is listed in
 `analyze::prune::NOT_CODE_REFS` by instruction address and value, and
 `Graph::build` does not read it as a held address (`Graph::build_without`
-takes the list). One entry: `mov ecx, [ecx+0x140bc]` at `0x2724f4` in the AI
-routine `0x272020`, where `0x140bc` is an actor movement field
-(`sim-ai/src/path/region.rs`) that happens to be an instruction start inside
-the present `0x13f10`. Add an entry only after reading the instruction and
-what its operand indexes; the registration test
-`the_present_and_its_blit_have_no_other_holders` lists what still enters the
-present and its blit.
+takes the list). The five entries are `[reg+disp32]` field accesses in the AI
+routine `0x272020` (displacements `0x140b8` to `0x140c4`, bytes in the
+constant's table) that happen to be instruction starts inside the present
+`0x13f10`. Add an entry only after reading the instruction and what its
+operand indexes; the ignored registration test
+`the_present_and_its_blit_have_no_other_holders` lists every function that
+still holds the present or its blit.
 
 A direct call or branch to an interior entry still reaches the body
 and keeps the whole owner. The XBE entry is never cut, so its words still
