@@ -359,13 +359,13 @@ fn scoped_patch_diff_resolves_the_tag_on_each_map_and_in_an_earlier_package() {
         &mut api,
         &mut app,
         m::PACKAGE_SET,
-        json!({"id":"patch","path":"after","value":["kit-test"]}),
+        json!({"id":"patch","path":"requires","value":[]}),
     );
     call(
         &mut api,
         &mut app,
         m::PACKAGE_SET,
-        json!({"id":"patch","path":"requires","value":[]}),
+        json!({"id":"patch","path":"after","value":["kit-test"]}),
     );
     let v = call(&mut api, &mut app, m::PACKAGE_DIFF, json!({"id":"patch"}));
     assert_eq!(v["levels"], json!(["alpha"]), "{v}");
