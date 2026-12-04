@@ -692,7 +692,7 @@ fn import_store(a: &ImportArgs, data: &Path) -> Result<()> {
         "{} level(s) listed, {} not listed; store {}",
         sum.entered(),
         sum.refused(),
-        boot::store_status::root(data).display()
+        content::store::tags_root(data).display()
     );
     if sum.refused() > 0 {
         bail!(

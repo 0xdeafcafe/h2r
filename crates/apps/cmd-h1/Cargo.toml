@@ -55,6 +55,7 @@ default = ["desktop"]
 desktop = ["dep:h1store", "dep:tags", "dep:hs", "dep:assets", "dep:map", "dep:xiso", "dep:h1map", "dep:h1convert", "dep:h1campaign", "dep:h1-assets", "dep:h1objects", "dep:sha2", "dep:sha2", "dep:cli-common", "cmd/desktop"]
 
 [dev-dependencies]
+tempfile = "3"
 # The game's map store and campaigns, for the tests that read what an import installed.
 boot = { path = "../boot", default-features = false, features = ["gpu", "rules"] }
 

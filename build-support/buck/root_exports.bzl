@@ -528,6 +528,7 @@ def root_exports():
             "platform/quest/app/src/main/cpp/record.h",
             "platform/quest/app/src/main/cpp/stream.c",
             "platform/quest/app/src/main/cpp/texture_stats.h",
+            "platform/quest/app/src/main/cpp/view.h",
             "platform/quest/app/src/main/cpp/xr.c",
             "platform/quest/app/src/main/cpp/xrmath.c",
             "platform/quest/app/src/main/cpp/xrmath.h",
