@@ -1,0 +1,151 @@
+//! World, the one picture of the level (docs/apps/studio/frame.md, "One
+//! World"): the game's own frames when a game is on this level, Studio's
+//! Draft render when none is. Both carry the same gizmos, and a place or a
+//! move through either writes the same level-scoped patch.
+//!
+//! The source is what is asked for (`Source`); what is shown follows from
+//! where the game is ([`shown`]). A game on another level, or none, shows
+//! the Draft and says why; **Bring the game here** is offered only for a game
+//! Studio started (the game's `rights.stop`).
+use serde_json::{Value, json};
+
+use super::App;
+use super::places::{self, Place};
+
+/// What the World is asked to draw.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Source {
+    /// The paired game's frames, when it is on this level.
+    #[default]
+    Game,
+    /// Studio's own render of the level.
+    Draft,
+}
+
+impl Source {
+    pub fn name(self) -> &'static str {
+        match self {
+            Source::Game => "game",
+            Source::Draft => "draft",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Source> {
+        match text {
+            "game" => Some(Source::Game),
+            "draft" => Some(Source::Draft),
+            _ => None,
+        }
+    }
+}
+
+/// Where the paired game is, against the level Here.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GameAt {
+    /// No game is paired.
+    Nowhere,
+    /// A game on the level shown as Here.
+    Here,
+    /// A game on another level (or with Here undecided), by its map.
+    Elsewhere(String),
+}
+
+/// What the World draws, and why.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Shown {
+    pub source: Source,
+    /// Why the Draft is shown when the Game was asked for.
+    pub why: Option<String>,
+    /// Whether **Bring the game here** is offered.
+    pub bring: bool,
+}
+
+/// What the World shows for `asked` with the game at `at`. `own` is whether
+/// Studio started the game, which is what may bring it to this level.
+pub fn shown(asked: Source, at: &GameAt, own: bool) -> Shown {
+    let draft = |why: Option<String>, bring: bool| Shown { source: Source::Draft, why, bring };
+    match (asked, at) {
+        (Source::Draft, _) => draft(None, false),
+        (Source::Game, GameAt::Here) => Shown { source: Source::Game, why: None, bring: false },
+        (Source::Game, GameAt::Nowhere) => draft(Some("No game is paired".into()), false),
+        (Source::Game, GameAt::Elsewhere(map)) => draft(Some(format!("Game is on {map}")), own),
+    }
+}
+
+/// The World's state in the frame.
+#[derive(Debug, Default)]
+pub struct World {
+    pub asked: Source,
+}
+
+impl super::App {
+    /// Where the paired game is against the level Here.
+    pub fn game_at(&self) -> GameAt {
+        let Some(map) = self.pairing.published.as_ref().and_then(|p| p["map"].as_str()) else {
+            return GameAt::Nowhere;
+        };
+        match places::here_map(self) {
+            Some(here) if here == map => GameAt::Here,
+            _ => GameAt::Elsewhere(map.to_owned()),
+        }
+    }
+
+    /// What the World draws now.
+    pub fn world_shown(&self) -> Shown {
+        shown(self.frame.world.asked, &self.game_at(), self.pairing.resolver.may_stop().is_ok())
+    }
+
+    /// The World's state as `world.get` answers it.
+    pub fn world_json(&self) -> Value {
+        let s = self.world_shown();
+        json!({
+            "asked": self.frame.world.asked.name(),
+            "source": s.source.name(),
+            "why": s.why,
+            "bring": s.bring,
+            "here": places::here_map(self),
+            "game": match self.game_at() {
+                GameAt::Nowhere => Value::Null,
+                GameAt::Here => json!({"map": places::here_map(self), "on_here": true}),
+                GameAt::Elsewhere(m) => json!({"map": m, "on_here": false}),
+            },
+        })
+    }
+}
+
+/// The field path a gizmo move of `place` writes: the placement's element in
+/// the scenario's list.
+pub fn position_path(place: &Place) -> String {
+    format!("{}[{}].position", place.kind.name(), place.index)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_game_shows_only_on_its_level() {
+        let g = shown(Source::Game, &GameAt::Here, true);
+        assert_eq!((g.source, g.why, g.bring), (Source::Game, None, false));
+        let none = shown(Source::Game, &GameAt::Nowhere, false);
+        assert_eq!((none.source, none.bring), (Source::Draft, false));
+        assert!(none.why.is_some());
+    }
+
+    #[test]
+    fn a_game_elsewhere_shows_the_draft_and_is_brought_only_when_studios() {
+        let there = GameAt::Elsewhere("ascension".into());
+        let own = shown(Source::Game, &there, true);
+        assert_eq!((own.source, own.bring), (Source::Draft, true));
+        assert_eq!(own.why.as_deref(), Some("Game is on ascension"));
+        assert!(!shown(Source::Game, &there, false).bring, "a game Studio did not start is not moved");
+    }
+
+    #[test]
+    fn the_draft_asked_for_is_the_draft_with_nothing_to_say() {
+        let d = shown(Source::Draft, &GameAt::Here, true);
+        assert_eq!((d.source, d.why, d.bring), (Source::Draft, None, false));
+        assert_eq!(Source::parse("draft"), Some(Source::Draft));
+        assert_eq!(Source::parse("x"), None);
+    }
+}

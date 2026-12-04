@@ -29,7 +29,7 @@ fn key(g: &[u8; 4], path: &str) -> TagKey {
 
 /// `example` holds the blaster, its pixels and the level's scenario;
 /// `other` holds the blaster and the pixels.
-fn tree(root: &Path) {
+pub(super) fn tree(root: &Path) {
     let mut repo = TagRepo::create(root).unwrap();
     let pixels = key(b"bitm", "objects\\test\\pixels");
     let blaster = key(b"weap", "objects\\test\\blaster");
@@ -68,7 +68,7 @@ fn event(tick: u32, track: Track, call: &str, args: &[&str]) -> Event {
 /// The invented map open as `example`, the tree's Index built and a
 /// cutscene `c_intro` whose recording call names the placements' object
 /// name.
-fn ready(t: &Temp) -> (App, Api) {
+pub(super) fn ready(t: &Temp) -> (App, Api) {
     let mut app = app(t);
     tree(&app.tags_root());
     app.start_index();

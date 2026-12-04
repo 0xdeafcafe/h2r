@@ -1,8 +1,8 @@
 # The frame: Here, Chain, Bench
 
-Status: partly built. Built: the chain model, the chip, the peek, the edit strip's scope, the chain row of the bar, `chain.*`, `node.peek`, the Links column, the Library, the Live lens and the Timeline as reads (`node.column`, `library.list`, `bench.live`, `bench.timeline`), and the chain keys, and scoped patches (the edit strip writes them; the Patches window lists, rescopes and reverts them). Not built: Here and the Bench as the two halves of the window, the drawer, and the removal of the document tabs, per-surface dock layouts and inspectors (the panels are still where they were).
-Code: `crates/apps/studio/src/app/frame.rs`, `app/places.rs`, `api/chain.rs`, `api/nodes.rs` (`node.peek`), `api/bench.rs`, `ui/chain_row.rs`, `ui/bar.rs`, `app/shortcuts.rs`.
-Tests: `app::frame::tests`, `api::tests::chain_tests`, `api::tests::bench_tests`.
+Status: partly built. Built: the chain model, the chip, the peek, the edit strip's scope, the chain row of the bar, `chain.*`, `node.peek`, the Links column, the Library, the Live lens and the Timeline as reads (`node.column`, `library.list`, `bench.live`, `bench.timeline`), and the chain keys, scoped patches (the edit strip writes them; the Patches window lists, rescopes and reverts them), the World's Game or Draft source with the gizmo move as a level patch, and the Engine bench's rows. Not built: the World as Here's own picture (the Game panel still draws the game's picture, with the source choice at its head; Forge variant documents remain), Here and the Bench as the two halves of the window, the drawer, and the removal of the document tabs, per-surface dock layouts and inspectors (the panels are still where they were).
+Code: `crates/apps/studio/src/app/frame.rs`, `app/places.rs`, `api/chain.rs`, `api/nodes.rs` (`node.peek`), `api/bench.rs`, `app/world.rs`, `api/world.rs`, `play/engine.rs`, `ui/engine.rs`, `ui/chain_row.rs`, `ui/bar.rs`, `app/shortcuts.rs`.
+Tests: `app::frame::tests`, `api::tests::chain_tests`, `api::tests::bench_tests`, `api::tests::world_tests`, `app::world::tests`, `play::engine::tests`.
 Switch: none.
 
 One window shape for every asset: a global bar, **Here** (the level you
@@ -146,3 +146,45 @@ A toggle rebuilds only the maps the package's patches reach
 see [agent-api-workspace.md](agent-api/agent-api-workspace.md#packages).
 The state is `app/package_stack.rs`; a patch toggle made in the Patches
 window waits the same way (`App::patches_write`).
+
+## One World
+
+World draws the level Here from one of two sources (`app::world::Source`):
+the paired game's own frames, or Studio's Draft render. The choice is
+`asked` and defaults to Game; what is drawn follows from where the game is
+(`shown`).
+
+| Asked | Game | Drawn | Says |
+|---|---|---|---|
+| Game | on the level Here | Game | |
+| Game | none paired | Draft | `No game is paired` |
+| Game | on another level | Draft | `Game is on <map>`; **Bring the game here** is offered only when Studio started the game (`rights.stop`) |
+| Draft | any | Draft | |
+
+The radio at the head of the Game panel (`ui/game_view.rs`) and
+`world.source` set it; `world.get` reads it with `why`, `bring` and the
+game's map.
+
+A gizmo move of a placement writes the same patch the edit strip does:
+`world.move {address, to}` sets `<list>[<index>].position` of the level's
+scenario over that level only, through `patches.add`, in the write target
+(else `scratch`). The same placement moved again updates its patch; a
+placement of another level is refused. The Draft and the Game source take
+the same gizmo, so both write this patch.
+
+## The game (Engine bench)
+
+`play/engine.rs` holds what the paired game answered and
+`ui/engine.rs` shows it at the head of the Render Passes window:
+
+| Rows | Read from the game | Shown |
+|---|---|---|
+| Pass groups | `render.passes` (`passes`: id, requested, scheduled) | a box each; a change is `render.pass.set` (`on` releases it), the game's private view override |
+| Perf | `profile.capture {ticks: 30}` | `frame`, `busy`, then each phase (`cpu`, `submit`, `gpu-wait`, `render`, ...) as mean, p95 and max ms |
+
+The rows are the game's answers, not Studio's measures, so they are the
+numbers `h2 agent render.passes` and `h2 agent profile.capture` print. They
+are read about every two seconds while the bench is drawn or `bench.engine`
+is read, and the agent API's switches wait for the link's next frame.
+Memory, sim and gpu rows of the concept's table need game methods whose
+shape is not fixed yet; the bench shows the phases the capture names.

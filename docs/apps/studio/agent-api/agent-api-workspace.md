@@ -159,6 +159,20 @@ with `exists: false`; the Index-backed ones answer `NOT_YET` while it builds.
 | `bench.live {address, limit?}` | the Live lens: `paired`, `tick`, `epoch`, `stale`, `count`, `objects` |
 | `bench.timeline {address, place?}` | one cutscene by `tracks` of calls with ticks, `camera_points`, `titles`, `places` it names, and with `place` the calls that name it in `lit` |
 
+One World and the Engine bench ([frame.md](../frame.md), "One World"):
+
+| Method | Does |
+|---|---|
+| `world.get {}` | `asked` and `source` (`game` or `draft`), `why` the Draft shows, `bring`, `here`, the game's `map` and `on_here` |
+| `world.source {source}` | choose `game` or `draft` |
+| `world.move {address, to, package?}` | a gizmo move of the placement `address` to `[x, y, z]`: a `set` patch of `<list>[<index>].position` over the level Here only, via `patches.add`; the answer is its `patch` and `receipt` with `scope`. REFUSED for another level's placement |
+| `bench.engine {pass?, reset?}` | the paired game's `passes` (id, label, on, scheduled), `overrides` and `perf.rows` (frame, busy, each phase: `mean_ms`, `p95_ms`, `max_ms`), the game's `render.passes` and `profile.capture` answers. `pass {id, mode: off\|solo\|on}` and `reset` are `render.pass.set` and `render.pass.reset`; REFUSED with no game paired |
+
+```sh
+h2 studio world.move '{"address":"place:lockout/weapons/0","to":[12.4,-3.1,0.85]}'
+h2 studio bench.engine '{"pass":{"id":"pass.post","mode":"off"}}'
+```
+
 What the Links column holds by node:
 
 | Node | Edges |

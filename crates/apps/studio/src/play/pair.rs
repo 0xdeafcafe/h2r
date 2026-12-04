@@ -369,6 +369,8 @@ pub struct Bridge {
     /// Left by `tag.open`: the tag to stand (and, for a sound, play) in
     /// the own game, taken once a frame.
     pub opened: Option<map::TagId>,
+    /// The Engine bench's passes and timing (`play::engine`).
+    pub engine: super::engine::Engine,
 }
 
 impl Default for Bridge {
@@ -410,6 +412,7 @@ impl Default for Bridge {
             scene: crate::app::subject::Scene::Nowhere,
             subject: Value::Null,
             opened: None,
+            engine: Default::default(),
         }
     }
 }

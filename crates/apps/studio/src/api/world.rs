@@ -1,0 +1,148 @@
+//! `world.*` and `bench.engine` (docs/apps/studio/frame.md, "One World" and
+//! "The game"): what the World draws and a gizmo move written as a
+//! level-scoped patch, and the Engine bench's pass switches and timing rows
+//! from the paired game.
+//!
+//! A move goes through `patches.add` (the edit strip's write), so the
+//! World's gizmo, the strip and the API make the same patch. The Engine
+//! rows are the game's own answers (`render.passes`, `profile.capture`),
+//! read by `play::engine`, never measured here.
+use serde_json::{Value, json};
+use studio_proto::{code, method as m};
+
+use super::nodes::index_of;
+use super::{MethodDef, P, Provider, Reply, def, err};
+use crate::App;
+use crate::app::graph::Address;
+use crate::app::places;
+use crate::app::world::{self, Source};
+use crate::play::engine::Ask;
+
+const GET: MethodDef = def(
+    m::WORLD_GET,
+    "The World's source (docs/apps/studio/frame.md, \"One World\"): `asked` is what was chosen (`game` or `draft`), `source` what is drawn. The Game shows only while a game is on the level Here; with none, or on another level, the Draft shows and `why` says (`Game is on ascension`). `bring` is true when the game is Studio's own and on another level (Bring the game here)",
+    "{}",
+    r#"{"asked":"game|draft","source":"game|draft","why":"string|null","bring":"boolean","here":"string|null","game":"{map,on_here}|null"}"#,
+    "null",
+);
+
+const SOURCE: MethodDef = def(
+    m::WORLD_SOURCE,
+    "Choose what the World draws: the `game`'s own frames, or Studio's `draft`. The choice is kept; `world.get` says what is drawn when the game is not on this level",
+    r#"{"source":"game|draft"}"#,
+    r#"{"asked":"game|draft","source":"game|draft","why":"string|null","bring":"boolean","here":"string|null","game":"{map,on_here}|null"}"#,
+    r#"{"source":"draft"}"#,
+);
+
+const MOVE: MethodDef = def(
+    m::WORLD_MOVE,
+    "A gizmo move of a placement of the level Here: writes `<list>[<index>].position` of the level's scenario as a `set` patch over that level only, in the write target (else `scratch`), through the edit strip's `patches.add`. Moving the same placement again updates its patch. REFUSED for a placement of another level or one the level lacks. Needs the Index (NOT_YET while it builds)",
+    r#"{"address":"string (a place: address)","to":"[x, y, z]","package?":"string"}"#,
+    r#"{"address":"string","tag":"string","path":"string","scope":"{kind:level,map}","package":"string","patch":"{id,tag,op,maps,on,effect,resolution}|null","receipt":"{maps,applies,skips,off}"}"#,
+    r#"{"address":"place:alpha/weapons/0","to":[12.4,-3.1,0.85]}"#,
+);
+
+const ENGINE: MethodDef = def(
+    m::BENCH_ENGINE,
+    "The Engine bench (docs/apps/studio/frame.md, \"The game\"): the paired game's render pass groups (`passes`: id, label, on, scheduled) with the overrides it holds, and its frame timing (`perf.rows`: frame, busy, then each phase, in ms as mean, p95 and max over `perf.frames`), the same numbers `h2 agent render.passes` and `h2 agent profile.capture '{\"ticks\":30}'` answer, read about every two seconds while the bench is read. `pass` sets one group or op to `off`, `solo` or `on` and `reset` releases every override (the game's private view overrides: no package, tag or sim state changes); the next read shows them. With no game paired the rows are empty and `paired` is false",
+    r#"{"pass?":"{id:string, mode:off|solo|on}","reset?":"boolean"}"#,
+    r#"{"paired":"boolean","offered":"boolean","passes":"[{id,label,on,scheduled}]","overrides":"[{id,mode}]","perf":"{frames,fps,rows:[{label,mean_ms,p95_ms,max_ms}]}|null","note":"string|null"}"#,
+    "{}",
+);
+
+pub struct WorldApi;
+
+impl Provider for WorldApi {
+    fn methods(&self) -> Vec<MethodDef> {
+        vec![GET, SOURCE, MOVE, ENGINE]
+    }
+
+    fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
+        let p = P(params);
+        match method {
+            m::WORLD_GET => Some(Ok(app.world_json())),
+            m::WORLD_SOURCE => Some(source(app, &p)),
+            m::WORLD_MOVE => Some(place_move(app, &p)),
+            m::BENCH_ENGINE => Some(engine(app, &p)),
+            _ => None,
+        }
+    }
+}
+
+fn source(app: &mut App, p: &P) -> Reply {
+    let text = p.str("source")?;
+    let s = Source::parse(text)
+        .ok_or_else(|| err(code::INVALID_PARAMS, format!("source is game or draft, not {text:?}")))?;
+    app.frame.world.asked = s;
+    Ok(app.world_json())
+}
+
+fn place_move(app: &mut App, p: &P) -> Reply {
+    let text = p.str("address")?;
+    let a = Address::parse(text).map_err(|e| err(code::INVALID_PARAMS, e))?;
+    let rest = match &a {
+        Address::Other { kind, rest } if kind == "place" => rest.clone(),
+        _ => return Err(err(code::INVALID_PARAMS, "address is a place: address")),
+    };
+    let to = p.vec3("to")?;
+    let place = places::find(app, &rest)
+        .map_err(|e| err(code::INVALID_PARAMS, e))?
+        .ok_or_else(|| err(code::REFUSED, format!("the level has no placement {text}")))?;
+    if places::here_map(app).as_deref() != Some(place.map.as_str()) {
+        return Err(err(
+            code::REFUSED,
+            format!("{text} is not on the level Here: a gizmo moves a placement of the level shown"),
+        ));
+    }
+    let ix = index_of(app)?;
+    let scenario = ix
+        .maps
+        .get(&place.map)
+        .and_then(|m| m.scenario.as_ref())
+        .ok_or_else(|| err(code::REFUSED, format!("the Index has no scenario for {}", place.map)))?;
+    let tag = ::workspace::edits::key_text(scenario);
+    let path = world::position_path(&place);
+    let mut write = json!({
+        "tag": tag,
+        "path": path,
+        "value": to,
+        "maps": [place.map],
+        "label": format!("Move {} #{}", place.list, place.index),
+    });
+    if let Some(package) = p.opt_str("package")? {
+        write["package"] = json!(package);
+    }
+    let mut answer = super::patches::call(app, m::PATCHES_ADD, &P(&write))?;
+    let o = answer
+        .as_object_mut()
+        .ok_or_else(|| err(code::FAILED, "patches.add answered no object"))?;
+    o.insert("address".into(), json!(a.to_string()));
+    o.insert("tag".into(), json!(tag));
+    o.insert("path".into(), json!(path));
+    o.insert("scope".into(), json!({"kind": "level", "map": place.map}));
+    Ok(answer)
+}
+
+fn engine(app: &mut App, p: &P) -> Reply {
+    let paired = app.pairing.published.is_some();
+    let pass = p.get("pass");
+    let reset = p.bool("reset")?;
+    if (pass.is_some() || reset) && !paired {
+        return Err(err(code::REFUSED, "no game is paired (game.status says why)"));
+    }
+    if let Some(pass) = pass {
+        let pass = P(pass);
+        let id = pass.str("id")?.to_owned();
+        let mode = pass.str("mode")?;
+        if !matches!(mode, "off" | "solo" | "on") {
+            return Err(err(code::INVALID_PARAMS, format!("mode is off, solo or on, not {mode:?}")));
+        }
+        app.pairing.engine.asks.push(Ask::Set { id, mode: mode.to_owned() });
+    }
+    if reset {
+        app.pairing.engine.asks.push(Ask::Reset);
+    }
+    app.pairing.engine.wanted = true;
+    let offered = app.pairing.engine.passes.is_some();
+    Ok(app.pairing.engine.json(paired, offered))
+}

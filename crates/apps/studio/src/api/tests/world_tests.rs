@@ -1,0 +1,117 @@
+//! One World and the Engine bench as socket calls (docs/apps/studio/frame.md,
+//! "One World", "The game") over the invented tree of `bench_tests`, with a
+//! stubbed game session: what the link published and the passes and capture
+//! the game answered.
+
+use super::bench_tests::ready;
+use super::*;
+use crate::play::engine::{Ask, tests_stub};
+
+const PLACE: &str = "place:example/weapons/0";
+
+fn game_on(app: &mut App, map: &str) {
+    app.pairing.published = Some(json!({"map": map}));
+}
+
+#[test]
+fn the_world_source_follows_where_the_game_is() {
+    let t = Temp::new("world-source");
+    let (mut app, mut api) = ready(&t);
+
+    let v = call(&mut api, &mut app, m::WORLD_GET, json!({}));
+    assert_eq!((v["asked"].as_str(), v["source"].as_str()), (Some("game"), Some("draft")));
+    assert!(v["why"].as_str().unwrap().contains("No game"), "{v}");
+    assert!(v["game"].is_null());
+
+    game_on(&mut app, "example");
+    let v = call(&mut api, &mut app, m::WORLD_GET, json!({}));
+    assert_eq!((v["source"].as_str(), v["why"].is_null()), (Some("game"), true), "{v}");
+    assert_eq!(v["game"]["on_here"], true);
+
+    game_on(&mut app, "other");
+    let v = call(&mut api, &mut app, m::WORLD_GET, json!({}));
+    assert_eq!(v["source"], "draft");
+    assert_eq!(v["why"], "Game is on other");
+    // The game here was not started by this editor, so it is not brought.
+    assert_eq!(v["bring"], false);
+
+    // Draft asked for: the Draft, with nothing to explain, on any level.
+    game_on(&mut app, "example");
+    let v = call(&mut api, &mut app, m::WORLD_SOURCE, json!({"source": "draft"}));
+    assert_eq!((v["asked"].as_str(), v["source"].as_str()), (Some("draft"), Some("draft")));
+    assert!(v["why"].is_null());
+    let v = call(&mut api, &mut app, m::WORLD_SOURCE, json!({"source": "game"}));
+    assert_eq!(v["source"], "game");
+    assert_eq!(code_of(api.call(&mut app, m::WORLD_SOURCE, json!({"source": "both"}))), code::INVALID_PARAMS);
+}
+
+#[test]
+fn a_gizmo_move_is_a_level_scoped_patch() {
+    let t = Temp::new("world-move");
+    let (mut app, mut api) = ready(&t);
+
+    let v = call(&mut api, &mut app, m::WORLD_MOVE, json!({"address": PLACE, "to": [12.4, -3.1, 0.85]}));
+    assert_eq!(v["scope"], json!({"kind": "level", "map": "example"}));
+    assert_eq!(v["path"], "weapons[0].position");
+    assert!(v["tag"].as_str().unwrap().starts_with("scnr:"), "{v}");
+    assert_eq!(v["patch"]["maps"], json!(["example"]), "the patch reaches this level only: {v}");
+    let id = v["patch"]["id"].as_str().unwrap().to_owned();
+
+    // The same placement moved again updates its patch.
+    let again = call(&mut api, &mut app, m::WORLD_MOVE, json!({"address": PLACE, "to": [1.0, 2.0, 3.0]}));
+    assert_eq!(again["patch"]["id"], id.as_str());
+    let list = call(&mut api, &mut app, m::PATCHES_LIST, json!({}));
+    let own: Vec<&Value> = list["patches"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["tag"] == v["tag"])
+        .collect();
+    assert_eq!(own.len(), 1, "{list}");
+
+    // A placement of another level is not moved from this one.
+    let other = api.call(&mut app, m::WORLD_MOVE, json!({"address": "place:other/weapons/0", "to": [0, 0, 0]}));
+    assert!(other.is_err());
+    let not_place = api.call(&mut app, m::WORLD_MOVE, json!({"address": "map:example", "to": [0, 0, 0]}));
+    assert_eq!(code_of(not_place), code::INVALID_PARAMS);
+}
+
+#[test]
+fn the_engine_bench_reads_the_games_rows_and_leaves_switches_for_the_game() {
+    let t = Temp::new("world-engine");
+    let (mut app, mut api) = ready(&t);
+
+    let v = call(&mut api, &mut app, m::BENCH_ENGINE, json!({}));
+    assert_eq!((v["paired"].as_bool(), v["offered"].as_bool()), (Some(false), Some(false)));
+    assert!(v["perf"].is_null() && v["passes"].as_array().unwrap().is_empty());
+    assert_eq!(code_of(api.call(&mut app, m::BENCH_ENGINE, json!({"reset": true}))), code::REFUSED);
+
+    game_on(&mut app, "example");
+    app.pairing.engine.passes = Some(tests_stub::passes());
+    app.pairing.engine.capture = Some(tests_stub::capture());
+    let v = call(&mut api, &mut app, m::BENCH_ENGINE, json!({}));
+    assert_eq!(v["offered"], true);
+    let passes: Vec<(&str, bool)> = v["passes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (p["label"].as_str().unwrap(), p["on"].as_bool().unwrap()))
+        .collect();
+    assert_eq!(passes, [("post", true), ("fog", false)]);
+    assert_eq!(v["overrides"][0]["id"], "pass.fog");
+    let rows: Vec<&str> = v["perf"]["rows"].as_array().unwrap().iter().map(|r| r["label"].as_str().unwrap()).collect();
+    assert_eq!(rows, ["frame", "busy", "cpu", "render"]);
+    assert_eq!(v["perf"]["rows"][0]["mean_ms"], 6.1);
+    assert_eq!(v["perf"]["frames"], 30);
+    assert!(app.pairing.engine.wanted, "a read asks the game for fresh rows");
+
+    // A switch is left for the game, which the link sends once a frame.
+    call(&mut api, &mut app, m::BENCH_ENGINE, json!({"pass": {"id": "pass.post", "mode": "off"}}));
+    call(&mut api, &mut app, m::BENCH_ENGINE, json!({"reset": true}));
+    assert_eq!(
+        app.pairing.engine.asks,
+        [Ask::Set { id: "pass.post".into(), mode: "off".into() }, Ask::Reset]
+    );
+    let bad = api.call(&mut app, m::BENCH_ENGINE, json!({"pass": {"id": "pass.post", "mode": "dim"}}));
+    assert_eq!(code_of(bad), code::INVALID_PARAMS);
+}

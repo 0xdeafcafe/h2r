@@ -30,6 +30,7 @@ mod nodes_tests;
 mod chain_tests;
 mod patches_tests;
 mod bench_tests;
+mod world_tests;
 mod disc_tests;
 mod links_tests;
 mod tag_form_tests;
@@ -289,7 +290,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 );
             }
         }
-        m::NODE_RESOLVE | m::NODE_LINKS | m::NODE_REACH | m::NODE_PEEK | m::NODE_COLUMN | m::LIBRARY_LIST | m::BENCH_LIVE | m::BENCH_TIMELINE | m::CHAIN_GET | m::CHAIN_OPEN | m::CHAIN_BACK | m::CHAIN_FORWARD => {
+        m::NODE_RESOLVE | m::NODE_LINKS | m::NODE_REACH | m::NODE_PEEK | m::NODE_COLUMN | m::LIBRARY_LIST | m::BENCH_LIVE | m::BENCH_TIMELINE | m::WORLD_MOVE | m::CHAIN_GET | m::CHAIN_OPEN | m::CHAIN_BACK | m::CHAIN_FORWARD => {
             // The invented tree of two maps, its Index built.
             assets_tests::tree(&app.tags_root());
             app.start_index();
@@ -1625,6 +1626,8 @@ fn every_method_in_methods_has_a_test() {
                         // ahead (api/tests/chain_tests.rs walks it).
                         | m::CHAIN_BACK
                         | m::CHAIN_FORWARD
+                        // The invented map has no placement to move (api/tests/world_tests.rs).
+                        | m::WORLD_MOVE
                         // No sim runner is wired to Studio's own API.
                         | m::PLAYTEST_RUN
                 ) && e.code == code::REFUSED => {}

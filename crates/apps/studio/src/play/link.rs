@@ -65,6 +65,8 @@ pub enum Purpose {
     Vr(&'static str),
     /// The Render Passes panel's calls (`play::render_passes`).
     RenderPasses,
+    /// The Engine bench's reads (`play::engine`).
+    Engine,
     /// A call the user asked for by hand.
     Other,
 }
