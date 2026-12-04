@@ -120,6 +120,9 @@ fn the_view_uniform_is_the_size_the_shader_declares() {
     assert_eq!([f(12), f(13), f(14), f(15)], [1.0, 1.0, 16.0, 0.05]);
     assert_eq!([f(20), f(21)], [32.0, 4.0], "steps and bisections");
     assert_eq!(f(24), March::default().distance);
+    assert_eq!(f(26), 0.0, "glass is off in the default march (retail)");
+    let glass = View { march: March { glass: 1.5, ..March::default() }, ..view }.to_bytes();
+    assert_eq!(f32::from_le_bytes(glass[104..108].try_into().unwrap()), 1.5, "reach.z");
 }
 
 // --- The GPU run ---

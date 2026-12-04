@@ -208,6 +208,14 @@ impl SunBlock {
         Some(b)
     }
 
+    /// The block with Glamour's sun boost `boost` (`light.w`; 0 is retail's
+    /// block): the programs scale and warm the direct light by it
+    /// (`shaders::psh::SUN_WGSL`, `xps_sun_boost`).
+    pub fn boosted(mut self, boost: f32) -> Self {
+        self.light[3] = boost.max(0.0);
+        self
+    }
+
     /// The block with the sun term off: a view drawn without it.
     pub fn off() -> Self {
         Self::default()
@@ -711,6 +719,15 @@ mod tests {
     }
 
     const SUN: [f32; 3] = [0.3, -0.2, 0.93];
+
+    #[test]
+    fn the_boost_rides_the_light_vectors_spare_word_and_zero_is_retails_block() {
+        let b = SunBlock { light: [0.0, 0.0, 1.0, 0.0], ..Default::default() };
+        assert_eq!(b.boosted(0.0), b, "no boost changes nothing");
+        let on = b.boosted(0.35);
+        assert_eq!((on.light[..3].to_vec(), on.light[3]), (vec![0.0, 0.0, 1.0], 0.35));
+        assert_eq!(b.boosted(-1.0).light[3], 0.0, "never a dimmer sun");
+    }
 
     #[test]
     fn the_splits_rise_and_stop_at_the_shadow_distance() {

@@ -789,10 +789,15 @@ impl<'a, 'g> Walk<'a, 'g> {
         let sampled = self.sampled(&*stage, (colour, depth));
         // Reflections: Full's copies are the scene's: a stage on another
         // target of another size has none.
-        let reflections = (self.options.reflections == Reflections::Full
-            && colour == TargetRef::SceneColour
-            && c.size == self.targets.size())
-        .then(|| self.targets.reflection(self.gpu.device));
+        let scene_view = colour == TargetRef::SceneColour && c.size == self.targets.size();
+        let reflections = if !scene_view {
+            None
+        } else if self.options.reflections == Reflections::Full {
+            Some(self.targets.reflection(self.gpu.device))
+        } else {
+            // Glamour's glass boost reads the view uniform alone.
+            (self.options.glamour == Glamour::On).then(|| self.targets.glass_view(self.gpu.device))
+        };
         let attachments = ExternalAttachments {
             uploads: self.arena.clone(),
             device: self.gpu.device.clone(),
@@ -1305,6 +1310,7 @@ fn walk_with(
     // The Dynamic lighting's world stage notes the sun again in this walk,
     // so a walk with none draws no glare.
     crate::glamour::note_sun(None);
+    crate::glamour::note_enabled(options.glamour == Glamour::On);
     // The guest's shadow maps are tiles at `shadow_scale` of the guest's
     // size ("Shadows"): the map target is made at least that big.
     // A frame that shadows cones makes it at least the flashlight's tile.

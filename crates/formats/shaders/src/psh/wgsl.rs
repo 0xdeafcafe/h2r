@@ -226,7 +226,9 @@ fn xps_sun_receive(p: vec4f, share: f32) -> f32 {
     if share <= 0.0 {
         return 1.0;
     }
-    return 1.0 - clamp(share, 0.0, 1.0) * (1.0 - xps_sun_lit(p, n));
+    let lit = xps_sun_lit(p, n);
+    let s = clamp(share, 0.0, 1.0);
+    return (1.0 - s * (1.0 - lit)) * (1.0 + xps_sun.light.w * s * lit);
 }
 "#,
     );
@@ -255,7 +257,7 @@ struct XpsSun {
     pix: vec4f,
     // The clip w at which cascades 0, 1 and 2 end.
     split: vec4f,
-    // xyz: unit vector towards the sun.
+    // xyz: unit vector towards the sun; w: the Glamour boost (0 is retail).
     light: vec4f,
     // Per cascade: x the world size of a texel, y the depth bias.
     info: array<vec4f, 3>,
@@ -270,6 +272,14 @@ fn xps_sun_world(p: vec4f, w: f32) -> vec3f {
     let ndc = p.xy * xps_sun.pix.xy + xps_sun.pix.zw;
     let r = vec3f(ndc.x * w - xps_sun.off.x, ndc.y * w - xps_sun.off.y, w - xps_sun.off.z);
     return vec3f(dot(xps_sun.inv[0].xyz, r), dot(xps_sun.inv[1].xyz, r), dot(xps_sun.inv[2].xyz, r));
+}
+
+// The direct page under the Glamour boost `g` (`light.w`): stronger and
+// warmer, so a sun-lit surface reads sharper against its shade. 0 is the
+// page itself, bit for bit.
+fn xps_sun_boost(direct: vec4f) -> vec4f {
+    let g = xps_sun.light.w;
+    return vec4f(direct.rgb * (1.0 + g) * vec3f(1.0, 1.0 - 0.10 * g, 1.0 - 0.30 * g), direct.a);
 }
 
 // The lit fraction of the sun at the fragment `p` (`@builtin(position)`),
@@ -1070,7 +1080,7 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                             "cross(dpdx(wpos), dpdy(wpos))"
                         };
                         format!(
-                            "{{\n        let suv = ({tc}.xy / {tc}.w) * xps.tex_scale[{i}].xy;\n        let indirect = {};\n        let direct = {func}(xps_sun_d, xps_samp{i}, suv{lod});\n        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let lit = xps_sun_lit(xps_frag, {normal});\n        t{i} = vec4f(indirect.rgb + direct.rgb * lit, indirect.a);\n    }}",
+                            "{{\n        let suv = ({tc}.xy / {tc}.w) * xps.tex_scale[{i}].xy;\n        let indirect = {};\n        let direct = xps_sun_boost({func}(xps_sun_d, xps_samp{i}, suv{lod}));\n        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let lit = xps_sun_lit(xps_frag, {normal});\n        t{i} = vec4f(indirect.rgb + direct.rgb * lit, indirect.a);\n    }}",
                             sample2(&format!("{tc}.xy / {tc}.w"))
                         )
                     }
