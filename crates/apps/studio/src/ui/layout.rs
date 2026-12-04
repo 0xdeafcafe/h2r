@@ -224,7 +224,10 @@ impl Keys {
         };
         DockLayout::split(
             DockSplit::Down,
-            if scope == Scope::Level { 0.27 } else { 0.11 },
+            // The drawer holds the Console's four-line minimum under its
+            // tab bar at the compact window size, below the bar's three
+            // rows; every scope splits alike.
+            0.27,
             DockLayout::tabs(std::iter::once(super::console::key(scope)).chain(bottom)),
             workbench,
         )

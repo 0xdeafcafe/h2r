@@ -271,7 +271,8 @@ fn comparison_camera(app: &App, tick: Option<u64>, size: [u32; 2]) -> Result<Cam
     }
     // The guest raster is 640 × 480 (native-render frame_graph::targets::GUEST).
     // Require its whole rect and the same aspect in the captured picture.
-    if view.viewport != [0, 0, 480, 640] || u64::from(size[0]) * 3 != u64::from(size[1]) * 4 {
+    let [x0, y0, x1, y1] = view.viewport;
+    if (x0, y0, x1, y1) != (0, 0, 480, 640) || u64::from(size[0]) * 3 != u64::from(size[1]) * 4 {
         return Err("Compare needs a full-frame game view");
     }
     let mut camera = *app.session.camera();

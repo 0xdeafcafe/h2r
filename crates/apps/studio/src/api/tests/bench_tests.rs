@@ -172,7 +172,10 @@ fn a_tag_column_has_uses_used_by_maps_placements_and_live_objects() {
 
     // A level lists its tags; a node not there is not an error.
     let v = call(&mut api, &mut app, m::NODE_COLUMN, json!({"address": "map:other"}));
-    assert_eq!(group(&v, "holds")["count"], 2);
+    // A group is one edge to one type of tag: the blaster and the pixels
+    // are two groups of one each.
+    let holds: Vec<&Value> = v["groups"].as_array().unwrap().iter().filter(|g| g["edge"] == "holds").collect();
+    assert_eq!(holds.iter().map(|g| g["count"].as_u64().unwrap()).sum::<u64>(), 2, "{v}");
     let v = call(&mut api, &mut app, m::NODE_COLUMN, json!({"address": "tag:weap:nowhere"}));
     assert_eq!((v["exists"].clone(), v["groups"].clone()), (json!(false), json!([])));
 }

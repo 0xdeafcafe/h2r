@@ -177,7 +177,7 @@ mod tests {
         let _turn = crate::headless::ONE_CONTEXT
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let Ok(mut h) = Headless::new([1280.0, 800.0], 2.0) else {
+        let Ok(mut h) = Headless::new([1280.0, 1400.0], 2.0) else {
             return;
         };
         let t = crate::app::map_cards_tests::Temp::new("ws-start");
@@ -190,6 +190,14 @@ mod tests {
             "{:?}",
             h.scene.windows
         );
+        // The page opens folded on Home: unfold it to reach the step.
+        assert!(h.scene.find("Extract every map").is_err());
+        h.step(
+            &mut app,
+            &crate::script::Step::Click("Build the Content library".into(), crate::script::Button::Left),
+        )
+        .unwrap();
+        h.capture(&mut app, 2).unwrap();
         assert!(h.scene.find("Extract every map").is_ok());
         // A source opened: the page goes.
         std::fs::write(t.0.join("loose.map"), scenario_edit::fixture::fixture()).unwrap();

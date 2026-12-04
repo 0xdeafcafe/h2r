@@ -181,7 +181,6 @@ fn node_methods_say_when_there_is_no_tree_and_status_carries_the_index() {
     assert_eq!(e.data.unwrap()["index"]["state"], "none");
     // With a tree, status starts the Index and reports it.
     tree(&app.tags_root());
-    std::fs::write(app.tags_root().join("repo.txt"), "h2 tag repo\n").unwrap();
     let s = call(&mut api, &mut app, m::WORKSPACE_STATUS, json!({}));
     assert!(
         matches!(s["index"]["state"].as_str(), Some("building" | "ready")),
@@ -190,6 +189,6 @@ fn node_methods_say_when_there_is_no_tree_and_status_carries_the_index() {
     );
     app.wait_index();
     let s = call(&mut api, &mut app, m::WORKSPACE_STATUS, json!({}));
-    assert_eq!(s["index"]["state"], "ready");
+    assert_eq!(s["index"]["state"], "ready", "{}", s["index"]);
     assert_eq!(s["index"]["maps"], 3);
 }

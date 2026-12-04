@@ -251,6 +251,13 @@ impl Studio {
         self.fonts
     }
 
+    /// Bring the Tags tab in front of the Content browser, as a tag in
+    /// front does (tests reach the disc's tag list through it).
+    #[cfg(test)]
+    pub(crate) fn bring_tags_forward(&mut self) {
+        self.want_tab = Some((MapTab::Tags, MapTab::TRIES));
+    }
+
     /// The step of the notice on show, while a slow command is held.
     pub(crate) fn held_step(&self) -> Option<&str> {
         self.held.as_ref().map(|h| h.step.as_str())

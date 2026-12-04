@@ -1572,6 +1572,7 @@ fn every_method_in_methods_has_a_test() {
                     m::GAME_STOP
                         | m::GAME_EDIT
                         | m::GAME_CONTROL
+                        | m::GAME_VR
                         | m::MIRROR_APPLY
                         | m::MIRROR_PLAYER
                         | m::MIRROR_CONTROL
@@ -1595,6 +1596,10 @@ fn every_method_in_methods_has_a_test() {
                         | m::CINEMATIC_PLAY
                         | m::CINEMATIC_STOP
                         | m::SCRIPT_EVAL
+                        // The chain starts at Here: nothing behind it or
+                        // ahead (api/tests/chain_tests.rs walks it).
+                        | m::CHAIN_BACK
+                        | m::CHAIN_FORWARD
                         // No sim runner is wired to Studio's own API.
                         | m::PLAYTEST_RUN
                 ) && e.code == code::REFUSED => {}

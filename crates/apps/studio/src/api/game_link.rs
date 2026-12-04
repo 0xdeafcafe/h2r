@@ -87,14 +87,14 @@ const METHODS: &[MethodDef] = &[
         m::GAME_GRIP,
         "The grip inspector: open a `vr-grip` file, drag its contact through the one game session (vr.grip.set; only in Edit, never equips, never flushes Pending), undo (vr.grip.reset at the stock contact), save the package file. `status` answers the inspector's state: contact, generation and what the game last answered",
         r#"{"op":"open|begin|drag|end|undo|save|status","path?":"string","contact_cm?":"[number, number, number]"}"#,
-        r#"{"requested":"boolean"} or the inspector's state for status"#,
+        r#"{"requested":"boolean","state?":"object, the inspector's state for status"}"#,
         r#"{"op":"status"}"#,
     ),
     def(
         m::GAME_VR,
         "Enable or disable VR on the session's one game (vr.stream.start/stop: the headset service and stereo eyes open in the running process, no restart; the first USB pairing runs adb reverse, refused by name without adb). `pose` posts a synthetic rig (vr.pose.set, optional hands), `capture` shows the eyes in the Game panel (vr.capture), `status` answers the section's state",
         r#"{"op":"enable|disable|status|pose|capture","lan?":"boolean","yaw_deg?":"number","pitch_deg?":"number","head?":"[x, y, z] metres","hands?":"boolean","view?":"eyes|left|right"}"#,
-        r#"{"requested":"boolean"} or the section's state for status"#,
+        r#"{"requested":"boolean","state?":"object, the section's state for status"}"#,
         r#"{"op":"enable"}"#,
     ),
     def(

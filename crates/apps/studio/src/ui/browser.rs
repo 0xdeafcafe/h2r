@@ -764,6 +764,7 @@ fn body(
         }
         for (group, indices) in groups {
             if let Some(_group) = ui.tree_node_config(format!("{group} ({})##browser-group-{group}", indices.len()))
+                .span_avail_width(true)
                 .default_open(groups_open(st, list)).push() {
                 let mut folders: BTreeMap<String, Vec<usize>> = BTreeMap::new();
                 for i in indices {
@@ -900,8 +901,13 @@ pub(super) fn selection(
 
 fn package_row(ui: &Ui, st: &mut BrowserUi, entry: &Value, asset: &str, actions: &mut Vec<Action>) {
     st.shown.push(asset.to_owned());
+    // The row's hover band reaches half a gap past its size: the list's
+    // width less that keeps it inside the list.
+    let width = ui.content_region_avail()[0] - ui.clone_style().item_spacing()[0] * 0.5;
     if ui.selectable_config(format!("{}##browser-{asset}", label(entry)))
-        .selected(st.selected.as_deref() == Some(asset)).build()
+        .selected(st.selected.as_deref() == Some(asset))
+        .size([width, 0.0])
+        .build()
     {
         st.selected = Some(asset.to_owned());
     }
