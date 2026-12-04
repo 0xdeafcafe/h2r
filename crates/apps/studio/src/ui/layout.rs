@@ -37,7 +37,6 @@ pub(super) struct Panels {
     pub browser: WindowKey,
     pub viewport: WindowKey,
     pub inspector: WindowKey,
-    pub game: WindowKey,
     pub pending_edits: WindowKey,
     pub log: WindowKey,
     pub problems: WindowKey,
@@ -58,7 +57,6 @@ impl Panels {
                 if scope == Scope::Disc { "Asset preview" } else { "Viewport" },
             ),
             inspector: key(&id("inspector"), icon::SLIDERS, "Inspector"),
-            game: key(&id("game"), icon::ZAP, "Game"),
             pending_edits: key(&id("pending_edits"), icon::SLIDERS, "Pending"),
             log: key(&id("log"), icon::LOG, "Log"),
             problems: key(&id("problems"), icon::ALERT, "Problems"),
@@ -318,22 +316,6 @@ pub(super) fn dock_id(key: &WindowKey) -> Option<u32> {
         .or_else(|| saved_dock(&name).filter(|d| *d != 0))
 }
 
-/// Dock `window` as a tab of the node `anchor` is in. False while
-/// `anchor` has no live node to join.
-pub(super) fn dock_beside(window: &WindowKey, anchor: &WindowKey) -> bool {
-    let Some(dock) = dock_id(anchor).filter(|d| has_dock_node(*d)) else {
-        return false;
-    };
-    if dock_id(window) == Some(dock) {
-        return true;
-    }
-    let name = window_name(window);
-    // SAFETY: the destination is a live dock node, and the name is a
-    // NUL-terminated string valid for the duration of the call.
-    unsafe { sys::igDockBuilderDockWindow(name.as_ptr(), dock) };
-    true
-}
-
 /// Brings the Game panel into the central area, a tab beside the
 /// viewport, when the game this editor started appears
 /// (docs/apps/studio/game-view.md, "Editing in the panel"). Dear ImGui's
@@ -382,7 +364,6 @@ mod tests {
                 &p.browser,
                 &p.viewport,
                 &p.inspector,
-                &p.game,
                 &p.pending_edits,
                 &p.log,
                 &p.problems,
@@ -421,9 +402,7 @@ mod tests {
     fn a_shared_panel_is_bare_in_its_home_scope_and_named_for_its_scope_elsewhere() {
         let keys = Keys::new();
         assert_eq!(keys.panels(Scope::Level).viewport.stable_id(), "viewport");
-        assert_eq!(keys.panels(Scope::Level).game.stable_id(), "game");
         assert_eq!(keys.panels(Scope::Disc).viewport.stable_id(), "disc-viewport");
-        assert_eq!(keys.panels(Scope::Engine).game.stable_id(), "engine-game");
         assert_eq!(keys.panels(Scope::Project).browser.stable_id(), "browser");
         assert_eq!(keys.panels(Scope::Level).browser.stable_id(), "level-browser");
         assert_eq!(keys.panels(Scope::Project).log.stable_id(), "project-log");

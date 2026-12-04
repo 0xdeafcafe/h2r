@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use dear_imgui_rs::{ChildFlags, StyleVar, TextureId, Ui};
+use dear_imgui_rs::{TextureId, Ui};
 use dear_imgui_wgpu::ExternalTextureId;
 use editor_core::MapSource;
 use editor_core::halo1::H1Source;
@@ -16,7 +16,7 @@ use editor_core::map_groups::MapGroup;
 use crate::app::map_cards::{MapEntry, halo1_note, halo2_note};
 use crate::app::map_pack::Picture;
 use crate::app::{Action, App};
-use crate::theme::{self, Fonts, icon};
+use crate::theme::{self, icon};
 use crate::viewport::Gpu;
 
 /// The thumbnail's height in points.
@@ -225,50 +225,8 @@ pub fn section(ui: &Ui, last: &mut Option<MapGroup>, group: MapGroup) {
     }
 }
 
-pub(super) fn source_grid(
-    ui: &Ui,
-    app: &App,
-    st: &mut MapListUi,
-    gpu: &mut Gpu<'_>,
-    fonts: &Fonts,
-    actions: &mut Vec<Action>,
-) {
-    let mut entries = app.halo2_map_entries();
-    entries.extend(app.halo1_map_entries());
-    entries.retain(|e| e.group != MapGroup::SharedAndMenu);
-    if entries.is_empty() {
-        theme::empty_card(ui, fonts, "Pick a map in the Browser", || {});
-        return;
-    }
-
-    let _padding = ui.push_style_var(StyleVar::WindowPadding([16.0, 12.0]));
-    theme::panel_body_with(
-        ui,
-        "##map-grid",
-        ChildFlags::ALWAYS_USE_WINDOW_PADDING,
-        || {
-            {
-                let _title = ui.push_font(fonts.title);
-                ui.text("Choose a map");
-            }
-            ui.text_disabled("Pick a level to open it, or open a disc or a map (Cmd+O)");
-            let columns = (ui.content_region_avail()[0] / 208.0).floor().clamp(1.0, 5.0);
-            for (i, group) in entries.chunk_by(|a, b| a.group == b.group && a.halo1 == b.halo1).enumerate() {
-                let name = group[0].group.label();
-                if group[0].halo1 {
-                    theme::section(ui, format!("Halo 1 · {name}"));
-                } else {
-                    theme::section(ui, name);
-                }
-                if let Some(_table) = ui.begin_table(format!("##map-grid-{i}"), columns as usize) {
-                    draw_source_rows(ui, app, st, gpu, group, actions);
-                }
-            }
-        },
-    );
-}
-
-fn draw_source_rows(
+/// Draw the level cards in one section of Home.
+pub(super) fn draw_source_rows(
     ui: &Ui,
     app: &App,
     st: &mut MapListUi,

@@ -442,6 +442,9 @@ impl Studio {
         self.scope = app.scope();
         let scope = self.scope;
         let scope_changed = self.previous_scope != Some(scope);
+        if scope_changed && self.previous_scope == Some(Scope::Level) {
+            app.pairing.input.request_release();
+        }
         let mut actions = Vec::new();
         self.service_window_menu(app, &mut actions);
         // A copy's text goes to the system clipboard; the drag and focus
@@ -476,7 +479,7 @@ impl Studio {
         let link = self.play.play.displayed_link(app);
         let own = link.own.is_some();
         if self.game_dock.update(own || link.paired)
-            && matches!(scope, Scope::Level | Scope::Disc)
+            && scope == Scope::Level
         {
             self.game_dock.done();
             self.play.focus_level_game();
@@ -523,7 +526,7 @@ impl Studio {
         match scope {
             Scope::Project => {
                 let _t = span("ui.home");
-                self.home_window(ui, app, &mut actions);
+                self.home_window(ui, app, gpu, &mut actions);
             }
             Scope::Level => {
                 if surface == Surface::Textures {
@@ -750,10 +753,14 @@ impl Studio {
         &mut self,
         ui: &Ui,
         app: &mut App,
+        gpu: &mut Gpu<'_>,
         actions: &mut Vec<Action>,
     ) {
         ui.window(&self.keys.home).build(|| {
-            home::draw(ui, app, &mut self.home, &mut self.workspace, &self.fonts, self.dialogs, actions);
+            home::draw(
+                ui, app, &mut self.home, &mut self.workspace, &mut self.map_list, gpu,
+                &self.fonts, self.dialogs, actions,
+            );
         });
     }
 

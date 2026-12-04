@@ -35,11 +35,6 @@ struct Texture {
     rev: u64,
 }
 
-pub(super) enum PictureLayout<'a> {
-    Scroll,
-    Fit(Option<&'a mut f32>),
-}
-
 /// The picture's UI-only state.
 #[derive(Default)]
 pub struct GameViewUi {
@@ -65,7 +60,7 @@ impl GameViewUi {
         gpu: &mut Gpu<'_>,
         viewport: &mut ViewportView,
         hint: &mut Option<String>,
-        layout: PictureLayout<'_>,
+        wipe: Option<&mut f32>,
     ) {
         let now = Instant::now();
         let Some(picture) = app.pairing.picture.as_mut() else {
@@ -92,15 +87,8 @@ impl GameViewUi {
         let texture = self.upload(picture, gpu);
         if let Some(texture) = texture {
             let frame = picture.frame().expect("uploaded frame");
-            let fitted = matches!(layout, PictureLayout::Fit(_));
             let (w, h) = (frame.width, frame.height);
-            let comparison = match layout {
-                PictureLayout::Fit(Some(wipe)) => Some((
-                    wipe,
-                    comparison_camera(app, stats.tick, [w, h]),
-                )),
-                _ => None,
-            };
+            let comparison = wipe.map(|wipe| (wipe, comparison_camera(app, stats.tick, [w, h])));
             let aligned = comparison.and_then(|(wipe, camera)| match camera {
                 Ok(camera) => Some((wipe, camera)),
                 Err(why) => {
@@ -115,18 +103,12 @@ impl GameViewUi {
             }
             let avail = ui.content_region_avail();
             let aspect = w as f32 / h as f32;
-            let wide = if fitted {
-                let info_height = ui.text_line_height_with_spacing();
-                avail[0].min((avail[1] - info_height) * aspect).max(1.0)
-            } else {
-                avail[0].max(64.0)
-            };
+            let info_height = ui.text_line_height_with_spacing();
+            let wide = avail[0].min((avail[1] - info_height) * aspect).max(1.0);
             let size = [wide, wide / aspect];
             let mut origin = ui.cursor_screen_pos();
-            if fitted {
-                origin[0] += (avail[0] - wide).max(0.0) * 0.5;
-                ui.set_cursor_screen_pos(origin);
-            }
+            origin[0] += (avail[0] - wide).max(0.0) * 0.5;
+            ui.set_cursor_screen_pos(origin);
             if let Some((wipe, camera)) = aligned {
                 // Both textures have the frame's aspect; use one rectangle
                 // for both even when the dock area letterboxes the picture.

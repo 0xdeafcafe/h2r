@@ -55,9 +55,6 @@ fn bar(n: u32, max: u32) -> String {
 
 /// The panel's lines for the result on show.
 pub fn rows(shown: &Shown) -> Vec<Row> {
-    if !shown.is_shown() {
-        return vec![row(Tone::Dim, "Bot matches require a connected simulation runner.")];
-    }
     let mut o = vec![row(
         Tone::Plain,
         format!(
@@ -448,11 +445,4 @@ mod tests {
         assert_eq!(find("Stuck").tone, Tone::Plain);
     }
 
-    #[test]
-    fn with_no_result_the_panel_says_how_to_start_one() {
-        let rows = rows(&Shown::default());
-        assert_eq!(rows.len(), 3);
-        assert!(rows[1].text.contains("playtest.static"));
-        assert!(rows[2].text.contains("playtest.run"));
-    }
 }

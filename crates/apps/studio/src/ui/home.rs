@@ -5,6 +5,7 @@ use editor_core::map_groups::MapGroup;
 
 use crate::app::{Action, App};
 use crate::theme::{self, Fonts, icon};
+use crate::viewport::Gpu;
 
 #[derive(Default)]
 pub struct HomeUi {
@@ -16,6 +17,8 @@ pub fn draw(
     app: &mut App,
     st: &mut HomeUi,
     extraction: &mut super::workspace::WorkspaceUi,
+    map_list: &mut super::map_list::MapListUi,
+    gpu: &mut Gpu<'_>,
     fonts: &Fonts,
     dialogs: bool,
     actions: &mut Vec<Action>,
@@ -98,17 +101,7 @@ pub fn draw(
                         format!("##home-levels-{halo1}-{}", group.key()),
                         columns as usize,
                     ) {
-                        for entry in entries {
-                            ui.table_next_column();
-                            if ui.selectable(format!("{}##home-level-{}", entry.label, entry.stem)) {
-                                actions.push(if halo1 {
-                                    Action::SelectHalo1Map(entry.stem.to_owned())
-                                } else {
-                                    Action::SelectMap(entry.stem.to_owned())
-                                });
-                            }
-                            ui.set_item_tooltip(entry.stem);
-                        }
+                        super::map_list::draw_source_rows(ui, app, map_list, gpu, entries, actions);
                     }
                 }
             }

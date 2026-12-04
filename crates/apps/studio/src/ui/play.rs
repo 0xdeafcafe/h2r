@@ -18,13 +18,12 @@ use crate::ui::states;
 use crate::theme::{self, icon};
 use crate::viewport::{Gpu, ViewportView};
 
-use super::game_view::{GameViewUi, PictureLayout};
+use super::game_view::GameViewUi;
 
 const LINK_POPUP: &str = "##game-link-popup";
 const MODE_POPUP: &str = "Start mode";
 const LEVEL_CONTROLS: &str = "##level-game-controls";
 const VR_POSES: &str = "VR poses";
-const TAB_MENU: &str = "##game-tab-menu";
 
 /// Why **Pop out** is off: one OS window a panel is Dear ImGui's
 /// multi-viewport mode, and `lib.rs` turns on docking only.
@@ -355,59 +354,10 @@ impl PlayUi {
             let header = self.picture_header(&view);
             let wipe = (self.compare && !app.pairing.input.captured() && !vr)
                 .then_some(&mut self.wipe);
-            self.game_view.draw(ui, app, &header, gpu, viewport, hint, PictureLayout::Fit(wipe));
+            self.game_view.draw(ui, app, &header, gpu, viewport, hint, wipe);
         } else {
             states::panel(ui, app, Panel::Game);
         }
-    }
-
-    /// `viewport` lends the picture its tools and gizmo
-    /// (docs/apps/studio/game-view.md, "Editing in the panel"); `hint` is the
-    /// status bar's.
-    pub fn window(
-        &mut self,
-        ui: &Ui,
-        app: &mut App,
-        key: &WindowKey,
-        gpu: &mut Gpu<'_>,
-        viewport: &mut ViewportView,
-        hint: &mut Option<String>,
-    ) {
-        ui.window(key).build(|| {
-            // The tab's menu: a right click in the panel.
-            if ui.is_window_hovered() && ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Right) {
-                ui.open_popup(TAB_MENU);
-            }
-            if let Some(_menu) = ui.begin_popup(TAB_MENU) {
-                pop_out_item(ui);
-            }
-            let view = self.play.displayed_link(app);
-            self.pill(ui, app, &view, false);
-            // No game, one connecting, or edits it is not taking.
-            states::panel(ui, app, Panel::Game);
-            self.start_bar(ui, app, &view);
-            if let Some(own) = &view.own {
-                let off = ui.begin_disabled_with_cond(app.pairing.input.captured());
-                camera_picker(ui, app);
-                drop(off);
-                ui.same_line();
-                capture_toggle(ui, app);
-                if own.editor {
-                    ui.same_line();
-                    overlay_menu(ui, app);
-                }
-            }
-            if view.paired {
-                theme::section(ui, "Picture");
-                let header = self.picture_header(&view);
-                self.game_view.draw(ui, app, &header, gpu, viewport, hint, PictureLayout::Scroll);
-            }
-            if view.paired {
-                theme::section(ui, "VR");
-                self.vr(ui, gpu);
-            }
-            self.details(ui, app, &view);
-        });
     }
 
     fn details(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
