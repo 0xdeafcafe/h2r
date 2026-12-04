@@ -560,9 +560,9 @@ impl Play {
             why,
             unavailable,
             can_play: app.loaded_map().is_some()
-                && matches!(self.waiting, Waiting::Idle | Waiting::Pick)
+                && self.waiting == Waiting::Idle
                 && !matches!(self.conn, Conn::Connecting | Conn::Reconnecting { .. }),
-            playtest_busy: !matches!(self.waiting, Waiting::Idle | Waiting::Pick),
+            playtest_busy: self.waiting != Waiting::Idle,
             can_stop: self.child.is_some(),
             own: self.own_view(),
             paired,
@@ -669,11 +669,7 @@ impl Play {
             app.error(format!("Game: {why}"));
             return;
         }
-        let play_after_pair = self.waiting == Waiting::Pick;
         self.start(app, endpoint, Options::default());
-        if play_after_pair {
-            self.waiting = Waiting::Pair;
-        }
         self.edits.own_start = own && self.package_preview.is_none();
         self.baseline = None;
         app.info(format!(

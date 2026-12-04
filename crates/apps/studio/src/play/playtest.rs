@@ -215,7 +215,6 @@ pub struct Prompt {
 pub(super) enum Waiting {
     #[default]
     Idle,
-    Pick,
     Pair,
     Launch,
     Batch,
@@ -231,12 +230,6 @@ pub(super) enum Destination {
 }
 
 impl Play {
-    pub fn cancel_picker(&mut self) {
-        if self.waiting == Waiting::Pick {
-            self.waiting = Waiting::Idle;
-        }
-    }
-
     pub(super) fn own_game(&self) -> bool {
         self.child_endpoint.is_some() && self.child_endpoint.as_ref() == self.endpoint()
     }
@@ -355,7 +348,7 @@ impl Play {
         app: &mut App,
         answer: Option<(Prompt, String)>,
     ) -> Result<(), String> {
-        if !matches!(self.waiting, Waiting::Idle | Waiting::Pick) {
+        if self.waiting != Waiting::Idle {
             return Err("a playtest is already in progress".into());
         }
         self.refresh_pending(app, false);
@@ -400,7 +393,8 @@ impl Play {
                     self.pair(app, Endpoint::Unix(path));
                     self.waiting = Waiting::Pair;
                 } else {
-                    self.waiting = Waiting::Pick;
+                    // No picker for a running game: Studio launches its own.
+                    self.launch_copy(app)?;
                 }
             }
             Step::Resume => {

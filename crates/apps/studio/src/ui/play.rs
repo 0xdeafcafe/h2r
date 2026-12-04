@@ -85,8 +85,6 @@ impl PlayUi {
     }
 
     pub fn bar_pill(&mut self, ui: &Ui, app: &mut App, view: &LinkView, clicked: bool) {
-        // Studio launches its own game only: no picker for a running one.
-        self.play.cancel_picker();
         self.link_popup(ui, app, view, clicked);
         const ASK: &str = "Playtest";
         if app.pairing.prompt.is_some() && !ui.is_popup_open(ASK) {
