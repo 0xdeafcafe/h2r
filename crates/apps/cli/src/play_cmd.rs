@@ -37,8 +37,8 @@ const USAGE: &str = "usage:
   h2 play --watch [--repo PATH] [--quiet MS] [--profile PROFILE] [--fresh-data] [--cache DIR] <the arguments above>
 
 Opens a window and runs the recompiled game live (builds the dylib first when
---out has none, or one built from another image or generator). --out and
---data default to $TMPDIR/h2boot and `data` in the app data directory
+--out has none, or one built from another image or generator). --out defaults
+to $H2_IMAGE, then $TMPDIR/h2boot. --data defaults to `data` in the app data directory
 (docs/runtime/vfs/storage.md; $H2_DATA if set; saves live there), as for `h2 run`.
 --tier (or H2_TIER) as for `h2 run`: by default clang's module, built first
 when it is not current; `bridge` starts on the Cranelift fast tier (built in
@@ -576,7 +576,9 @@ pub(crate) fn run_with_theater(
     // setting is read.
     boot::voice_settings::use_host_devices(&audio::voice::HostDevices);
     let tmp = std::env::temp_dir();
-    let mut out = tmp.join("h2boot");
+    let mut out = std::env::var_os("H2_IMAGE")
+        .filter(|value| !value.is_empty())
+        .map_or_else(|| tmp.join("h2boot"), PathBuf::from);
     let mut data = content::store::default_data_root();
     let mut slices = u64::MAX;
     let mut transfers = 50_000_000u64;

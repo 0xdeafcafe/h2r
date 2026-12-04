@@ -378,8 +378,9 @@ Studio ([agent-api.md](agent-api/agent-api.md)):
 - Studio's tools and agents load maps only into a launched game. The
   shared `h2 serve` a user started is never taken over, stopped or given
   a new map.
-- Studio never builds a game image. With none current, `game.start`
-  refuses with the command that builds one.
+- Studio passes its environment to the game it launches. Set `H2_IMAGE`
+  when launching Studio to reuse a built game image for Playtest. Otherwise
+  the game uses its default image directory.
 - The ring's file holds frames of the user's game and lives under the
   cache directory, never in a Git checkout.
 - Editor mode is a start-up flag. A game not started with it is never
