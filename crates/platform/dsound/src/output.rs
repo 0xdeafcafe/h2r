@@ -53,6 +53,7 @@
 //! gets stereo: the wide frames folded down (`audio::objects::downmix`).
 use crate::register::{Hle, StopRecord};
 use crate::state::{Consumer, Lease, Stop};
+use crate::timing::{AudioTimes, AudioTiming};
 #[cfg(feature = "playback")]
 use audio::{
     mix_thread::{self, MixThread, Work},
@@ -367,6 +368,9 @@ pub struct OutputHealth {
     pub last_playout_starve_us: Option<u64>,
     pub dropped_frames: u64,
     pub last_drop_us: Option<u64>,
+    /// Where the output thread's host calls spend their time over the last
+    /// [`crate::timing::WINDOW`] calls.
+    pub timing: AudioTiming,
 }
 
 /// Read-only output telemetry. Holding it does not keep the output thread
@@ -374,6 +378,7 @@ pub struct OutputHealth {
 #[derive(Clone)]
 pub struct OutputHealthProbe {
     shared: Arc<Shared>,
+    times: Arc<AudioTimes>,
     clock_only: bool,
 }
 
@@ -395,6 +400,7 @@ impl OutputHealthProbe {
             last_playout_starve_us: playout.last_increase_us,
             dropped_frames: dropped.stats,
             last_drop_us: dropped.last_increase_us,
+            timing: self.times.read(),
         }
     }
 }
@@ -690,6 +696,7 @@ impl Output {
     pub fn health_probe(&self) -> OutputHealthProbe {
         OutputHealthProbe {
             shared: Arc::clone(&self.shared),
+            times: self.hle.audio_times(),
             clock_only: self.clock_only,
         }
     }
@@ -1110,6 +1117,7 @@ impl Hle {
             std::thread::Builder::new()
                 .name("dsound-output".into())
                 .spawn(move || {
+                    crate::timing::mark_output_thread();
                     let sink = open();
                     let playout = match mode {
                         Mode::Logical(_, p) => p,
