@@ -18,7 +18,7 @@ pub mod guest;
 pub mod host;
 pub mod hud;
 // Moved down to `crate::firefight_options`; the path stays for the Firefight modules.
-pub use crate::firefight_options as options;
+pub use game_core::firefight_options as options;
 pub mod pods;
 pub mod runtime;
 pub mod ship;

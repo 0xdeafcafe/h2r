@@ -23,9 +23,9 @@ pub mod engine_object;
 pub mod feature;
 pub mod firefight;
 // Moved down to `crate::rules_gate`; the path stays for the rules modules.
-pub use crate::rules_gate as gate;
+pub use game_core::rules_gate as gate;
 pub mod guest;
-pub use crate::rules_header as header;
+pub use game_core::rules_header as header;
 pub mod objectives;
 pub mod record;
 pub mod reload;

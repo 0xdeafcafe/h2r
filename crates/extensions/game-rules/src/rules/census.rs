@@ -27,7 +27,7 @@ use agent_proto::rules as wire;
 use engine::objectives::{self as objs, check_span};
 use guest_layout::{GuestMemory, MemFault, points};
 // Moved down to `crate::rules_gate`; the path stays for the rules modules.
-pub use crate::rules_gate::{layout_doc, layout_script};
+pub use game_core::rules_gate::{layout_doc, layout_script};
 use crate::rules_gate::retain_present;
 use forge_doc::{BlockKind, CENSUS_ENTRY_LIMIT, CENSUS_FLAG_LIMIT, FlagRow, LabelledThing, MapRows};
 
