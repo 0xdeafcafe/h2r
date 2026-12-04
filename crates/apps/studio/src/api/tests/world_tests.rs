@@ -52,7 +52,7 @@ fn a_gizmo_move_is_a_level_scoped_patch() {
 
     let v = call(&mut api, &mut app, m::WORLD_MOVE, json!({"address": PLACE, "to": [12.4, -3.1, 0.85]}));
     assert_eq!(v["scope"], json!({"kind": "level", "map": "example"}));
-    assert_eq!(v["path"], "weapons[0].position");
+    assert_eq!(v["path"], "weapons[0].placement.position");
     assert!(v["tag"].as_str().unwrap().starts_with("scnr:"), "{v}");
     assert_eq!(v["patch"]["maps"], json!(["example"]), "the patch reaches this level only: {v}");
     let id = v["patch"]["id"].as_str().unwrap().to_owned();

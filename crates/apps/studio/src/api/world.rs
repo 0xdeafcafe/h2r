@@ -101,7 +101,8 @@ fn place_move(app: &mut App, p: &P) -> Reply {
         .and_then(|m| m.scenario.as_ref())
         .ok_or_else(|| err(code::REFUSED, format!("the Index has no scenario for {}", place.map)))?;
     let tag = ::workspace::edits::key_text(scenario);
-    let path = world::position_path(&place);
+    let path = world::position_path(&place)
+        .ok_or_else(|| err(code::REFUSED, format!("{text} has no position to move")))?;
     let mut write = json!({
         "tag": tag,
         "path": path,

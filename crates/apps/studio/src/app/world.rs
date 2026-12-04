@@ -9,6 +9,8 @@
 //! Studio started (the game's `rights.stop`).
 use serde_json::{Value, json};
 
+use scenario_edit::layout::{self, Role};
+
 use super::App;
 use super::places::{self, Place};
 
@@ -113,10 +115,14 @@ impl super::App {
     }
 }
 
-/// The field path a gizmo move of `place` writes: the placement's element in
-/// the scenario's list.
-pub fn position_path(place: &Place) -> String {
-    format!("{}[{}].position", place.kind.name(), place.index)
+/// The tag field path a gizmo move of `place` writes: the placement's element
+/// in the scenario's list, and the position field its block defines (through
+/// the `placement` struct for object placements). `None` when the block has
+/// no position.
+pub fn position_path(place: &Place) -> Option<String> {
+    let field = layout::block(place.kind).role(Role::Position)?;
+    let head = if layout::is_object_placement(place.kind) { "placement." } else { "" };
+    Some(format!("{}[{}].{head}{}", place.kind.name(), place.index, field.name))
 }
 
 #[cfg(test)]
