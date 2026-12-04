@@ -83,6 +83,10 @@ pub(crate) fn next(r: Rect) {
 
 /// A window pinned to the rectangle [`next`] set, with `extra` flags.
 pub(crate) fn pane<'ui>(w: Window<'ui>, extra: WindowFlags) -> Window<'ui> {
+    // A pane scrolls sideways only when it asks to: a row wider than it
+    // (a selectable that fills the line, then another beside it) would
+    // otherwise pull it left under its neighbour.
+    let w = if extra.contains(WindowFlags::HORIZONTAL_SCROLLBAR) { w } else { w.scroll([0.0, -1.0]) };
     let w = w.flags(PANE | extra);
     match NEXT.with(|n| n.take()) {
         Some(r) => w.position(r.pos, Condition::Always).size(r.size, Condition::Always),
@@ -377,7 +381,7 @@ impl Studio {
                         ui.same_line();
                     }
                     let on = self.level_lens == i;
-                    if ui.selectable_config(format!("{name}##level-lens-{i}")).selected(on).build() {
+                    if ui.selectable_config(format!("{name}##level-lens-{i}")).selected(on).size([ui.calc_text_size(name)[0], 0.0]).build() {
                         self.level_lens = i;
                     }
                 }
@@ -418,7 +422,7 @@ impl Studio {
                         ui.same_line();
                     }
                     let on = l.lens == id;
-                    if ui.selectable_config(format!("{label}##lens-{id}")).selected(on).build()
+                    if ui.selectable_config(format!("{label}##lens-{id}")).selected(on).size([ui.calc_text_size(label)[0], 0.0]).build()
                         && let Some(c) = cursor
                         && let Some(link) = app.frame.chain.links.get_mut(c)
                     {
