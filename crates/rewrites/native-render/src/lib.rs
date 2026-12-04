@@ -35,6 +35,9 @@
 #[cfg(feature = "gpu")]
 pub mod base_look;
 pub mod bodies;
+/// Halo 1's shader family (docs/rewrites/native-render/h1-shaders.md).
+#[cfg(feature = "gpu")]
+pub mod h1;
 pub mod camera;
 pub mod cone_shadows;
 pub mod contrail_material;

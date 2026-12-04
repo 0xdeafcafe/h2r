@@ -1,6 +1,6 @@
 # Halo 1's shaders, native
 
-Status: Design. Nothing here is built; "Slices" is the build order.
+Status: Slice 1 (foundation) is built: the group switch, `H1Look`, the blend table, the pipeline cache and the placeholder look. No family is built and the placeholder is not yet bound to the world pass; the guest keeps those parts. "Slices" is the build order.
 Code: `crates/rewrites/native-render/src/h1/` (the family), `crates/formats/h1-contract/src/shaders/` (the tag layouts), `crates/tools/h1convert/src/h1_shaders.rs` (the store entry). Tests: `crates/rewrites/native-render/tests/h1_*.rs`, `crates/formats/h1-contract/src/shaders/tests.rs`.
 Switch: none.
 
@@ -52,24 +52,24 @@ a Halo 1 shader tag reaches the renderer as Halo 1 wrote it, and no Halo 2
 
 ```text
  mesh part ─► material ─► shader tag
-                             │ tags::material::ShaderLibrary::drawn_shader
+                             │ tags::material::ShaderLibrary::drawn
               ┌──────────────┴───────────────┐
-        DrawnShader::Shad/Prtm/Prt3     DrawnShader::Halo1 { group, tag }
+  Drawn::Translated(DrawnShader)       Drawn::Halo1 { group, tag }
               │                               │ h1_contract::shaders::<Group>::read
-        look::implementation_look             │ h1::look(&shader, origin) -> H1Look
-        program::compile (NV2A -> WGSL)       │ h1::pipeline(H1Look.key) -> wgpu pipeline (cached)
+        look::implementation_look             │ h1::look::look(group, tag, origin) -> H1Look
+        program::compile (NV2A -> WGSL)       │ h1::pipeline::build(H1Look.key), PipelineCache
               └──────────────┬───────────────┘
                  one batch list per slot, one sort, one frame graph
 ```
 
 | Piece | Where | What it is |
 |---|---|---|
-| Group switch | `crates/formats/tags/src/material.rs`, `drawn_shader` | a fourth arm for the nine groups; the only place a group is tested |
+| Group switch | `crates/formats/tags/src/material.rs`, `ShaderLibrary::drawn` | `Drawn::Halo1 { group: H1Group, tag }` for a tag of one of the nine groups, else `Drawn::Translated(DrawnShader)` from `drawn_shader`, which refuses a Halo 1 group; the only place a group is tested |
 | Layouts | `crates/formats/h1-contract/src/shaders/` | one typed reader per group over Halo 1's bytes: fields, enums, blocks. No GPU, no workspace dependency. The converter, the renderer and Studio share it |
-| Look | `crates/rewrites/native-render/src/h1/look.rs` | `H1Look`: the family variant, its `PassState` (blend, cull, alpha test, depth write, depth bias), the slot, the sort class, the bitmaps by role, the uniform block |
+| Look | `crates/rewrites/native-render/src/h1/look.rs`, `blend.rs`, `pipeline.rs` | `H1Look`: the family variant (`Family::Placeholder` for every group), its `PassState` (blend, cull, alpha test, depth write, depth bias), the slot, the sort class, the bitmaps by role, the uniform block |
 | Reference maths | `crates/rewrites/native-render/src/h1/reference/<family>.rs` | each family's pixel maths as plain Rust over `[f32; 4]`, the thing tests and the WGSL are checked against |
 | WGSL | `crates/rewrites/native-render/src/h1/<family>.wgsl`, `h1/common.wgsl` | one fragment and vertex pair per family; `common.wgsl` holds fog, the detail functions, the fade and the vertex unpack |
-| World glue | `crates/extensions/game-core/src/native_world_glue.rs`, `material_programs` | builds an `H1Look` where it builds a `MaterialProgram`, same batch keys |
+| World glue | `crates/extensions/game/src/native_world_glue.rs`, `material_programs` | builds an `H1Look` (`Programs.h1_looks`) where it would build a `MaterialProgram`; the parts stay on the guest, refused by name, until the look is bound to the world pass |
 | Objects | `crates/rewrites/native-render/src/object_program.rs`, `object_streams.rs` | the object path asks the same switch; an H1 look takes the section's streams through the game's declaration as a translated program does |
 
 The translated path has no family enum: a Halo 2 material is its template's
@@ -158,11 +158,13 @@ in its own program. The level that reaches the renderer carries Halo 2 fog
 converted from Halo 1's ([sky.md](../../tools/h1/assets/sky.md)), so the
 family applies that:
 
-- Atmospheric fog: `common.wgsl` computes the same factor the translated
-  programs compute from the fog registers (`frame_graph.rs`,
-  `fog_registers`) and mixes it last. Blend functions that are not alpha
-  blends fade the colour by the factor as Halo 1 does (towards black for
-  add, white for multiply, grey for double multiply).
+- Atmospheric fog: `common.wgsl` reads the view's ramps from the fog
+  registers (`frame_graph.rs`, `fog_registers`: `c[12]` near, `c[16]` far)
+  with `h1_ramp` and mixes the factor last with `h1_fog`. Blend functions
+  that are not alpha blends fade the colour by the factor as Halo 1 does
+  (towards black for add, white for multiply, grey for double multiply).
+  **S** how the near and far ramps combine: the placeholder takes the
+  larger; the first family slice that draws fog confirms it.
 - Planar fog: Halo 2's layer 16 and fog quads draw over the family's
   output unchanged ([native-water-fog.md](world/native-water-fog.md)).
 
@@ -175,7 +177,11 @@ family applies that:
 | water | the structure's vertices | the ripple UVs are computed in the vertex stage from position UV, angle, scale and velocity |
 
 The H1 vertex stages are WGSL written for these two layouts. They read the
-packed words `program::INPUTS` names, through one unpack in `common.wgsl`.
+packed words `program::INPUTS` names, through one unpack in `common.wgsl`
+(`h1_unpack_normpacked3`). The placeholder's vertex stage reads the
+structure layout only (`h1::pipeline::vertex_attributes`: position, UV,
+lightmap UV, the packed normal word); the object layout arrives with the
+first family that draws objects.
 
 ## Halo 1 shader tags in the store
 
@@ -573,13 +579,27 @@ code and its row of losses in the Halo 1 docs, and attaches Studio renders.
 - **Files:** `crates/formats/tags/src/material.rs` (`DrawnShader::Halo1`),
   `crates/rewrites/native-render/src/h1/{mod,look,blend,pipeline}.rs`,
   `h1/common.wgsl`, `h1/placeholder.wgsl`,
-  `crates/extensions/game-core/src/native_world_glue.rs`
+  `crates/extensions/game/src/native_world_glue.rs`
   (`material_programs`), `crates/rewrites/native-render/src/object_program.rs`,
   Studio's `shader.preview` and `view.stats` for the nine groups, `check.run`
   area `shaders`.
 - **Does:** the group switch, `H1Look` and its pipeline cache, the eight
   blend states and the fade, fog and vertex unpack in `common.wgsl`, the
   transparent list entry, the placeholder look with its once-per-group log.
+- **Built:** `Drawn` and `H1Group` in `tags::material` (`drawn_shader` is
+  unchanged and refuses a Halo 1 group); `h1/{mod,look,blend,pipeline}.rs`
+  with `common.wgsl` (unpack, fog ramp and mix, fade) and
+  `placeholder.wgsl`; `material_programs` records an `H1Look` per H1
+  material and refuses its parts by name (`halo 1 <group>: family look ...
+  not yet bound to the world pass`), so the guest draws them as before;
+  the placeholder logs once per group. Tests: `tags` `h1_foundation_*`
+  (group switch), `native-render` `tests/h1_foundation.rs` (looks, slot,
+  sort class, blend table, fade, WGSL validation, pipeline cache and a
+  pipeline build on a headless device).
+- **Not built:** binding a look to `ProgramSet`'s batches (so the
+  placeholder draws), the object path in `object_program.rs`, the
+  transparent-list entry, Studio's `shader.preview` and `view.stats`
+  families, and `check.run` area `shaders`.
 - **Accept:** `cargo xtask test -p tags -p native-render h1_foundation` on
   an invented map whose materials name each of the nine groups: every part
   gets a look, the slot and blend match the table, a Halo 2 material is

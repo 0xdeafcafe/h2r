@@ -1397,3 +1397,31 @@ fn the_globals_rasterizer_data_names_its_bitmaps() {
     let lib = ShaderLibrary::new(a.meta(), []);
     assert_eq!(lib.rasterizer_datum(RASTERIZER_NORMALIZATION), None, "no globals");
 }
+
+/// A map whose materials name each of the nine Halo 1 groups: each is
+/// `Drawn::Halo1` by its tag group alone, and a Halo 2 shader, particle or
+/// non-shader tag never takes that arm.
+#[test]
+fn h1_foundation_group_switch() {
+    let mut f = fixture();
+    let ids: Vec<(TagId, H1Group)> = H1Group::ALL
+        .iter()
+        .enumerate()
+        .map(|(i, &g)| (TagId(0xe100_0000 + i as u32), g))
+        .collect();
+    // The addresses name no data: the Halo 1 arm reads no bytes here.
+    f.tags.extend(ids.iter().map(|&(id, g)| (id, g.fourcc(), 0)));
+    let lib = library(&f);
+    for &(id, group) in &ids {
+        assert_eq!(lib.drawn(id).unwrap(), Drawn::Halo1 { group, tag: id });
+        assert_eq!(lib.h1_group(id), Some(group));
+        assert!(lib.drawn_shader(id).is_err(), "the translated switch refuses a Halo 1 group");
+    }
+    // Halo 2's own shader is the same value the translated switch gives.
+    assert_eq!(lib.drawn(SHAD_ID).unwrap(), Drawn::Translated(lib.drawn_shader(SHAD_ID).unwrap()));
+    assert_eq!(lib.h1_group(SHAD_ID), None);
+    assert!(lib.drawn(BITM_ID).is_err());
+    assert!(lib.drawn(TagId(0xe0ff_00ff)).is_err());
+    assert_eq!(H1Group::ALL.iter().filter(|g| g.transparent()).count(), 7);
+    assert_eq!(H1Group::from_fourcc(FourCC(*b"shad")), None);
+}
