@@ -55,7 +55,7 @@ pub enum Address {
 
 /// The kinds of address the concept names, beside `map`, `tag` and `raw`.
 const OTHER_KINDS: &[&str] = &[
-    "place", "cine", "script", "rules", "pkg", "patch", "game",
+    "place", "cine", "script", "rules", "pkg", "patch", "game", "hud", "screen",
 ];
 
 impl Address {
@@ -104,7 +104,7 @@ impl Address {
                 rest: rest.to_owned(),
             }),
             _ => Err(format!(
-                "{text:?}: {kind:?} is not an address kind (map, tag, raw, place, cine, script, rules, pkg, patch, game)"
+                "{text:?}: {kind:?} is not an address kind (map, tag, raw, place, cine, script, rules, pkg, patch, game, hud, screen)"
             )),
         }
     }

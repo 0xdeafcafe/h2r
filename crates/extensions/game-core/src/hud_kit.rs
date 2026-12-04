@@ -892,6 +892,8 @@ pub fn retail_shown(user: u32) -> bool {
 /// Our region's bounds, so a retail widget costs two loads.
 static REGION_START: AtomicU32 = AtomicU32::new(0);
 static REGION_END: AtomicU32 = AtomicU32::new(0);
+/// The navpoint region's start, for [`reload`].
+static POINTS_START: AtomicU32 = AtomicU32::new(0);
 
 fn in_region(address: u32) -> bool {
     let (s, e) = (
@@ -1734,6 +1736,39 @@ fn activate(mem: &mut dyn GuestMemory, region: (u32, u32), points_region: (u32, 
     }
 }
 
+/// Installs the kit again over the loaded map, as the match start did
+/// ([`activate`] puts back the last install first, so one copy stands):
+/// `hud.kit.reload` (docs/apps/studio/benches.md, B2). Answers the widgets
+/// and HUDs joined; refused while the kit is not built into the game or no
+/// map is loaded.
+pub fn reload(mem: &mut dyn GuestMemory) -> Result<serde_json::Value, String> {
+    let (start, points) = (REGION_START.load(Ordering::Relaxed), POINTS_START.load(Ordering::Relaxed));
+    if start == 0 || points == 0 {
+        return Err("the HUD kit is not installed in this game".into());
+    }
+    let name = crate::health::loaded_map_name(&*mem).map_err(|e| format!("no map is loaded ({e:?})"))?;
+    if name.trim().is_empty() {
+        return Err("no map is loaded".into());
+    }
+    activate(mem, (start, REGION_LEN), (points, POINTS_LEN));
+    let t = read(&TABLE);
+    let huds: std::collections::BTreeSet<usize> = t.widgets.iter().map(|w| w.hud).collect();
+    Ok(serde_json::json!({"map": name.trim(), "widgets": t.widgets.len(), "huds": huds.len()}))
+}
+
+/// Registers `hud.kit.reload` on `agent`.
+pub fn install_methods(agent: &agent::Agent) {
+    use agent_proto::{RpcError, code, method};
+    agent.add_game_method(method::HUD_KIT_RELOAD, agent::Access::Act, |params, ctx| {
+        if !params.is_null() && !params.as_object().is_some_and(|p| p.is_empty()) {
+            return Err(RpcError::new(code::INVALID_PARAMS, "hud.kit.reload takes no parameters"));
+        }
+        let mut out = Err("no guest memory here (the game isn't running)".to_owned());
+        ctx.reader.with_guest(&mut |m| out = reload(m));
+        out.map_err(|why| RpcError::new(code::UNAVAILABLE, why))
+    });
+}
+
 fn tick(mem: &mut dyn GuestMemory, points_region: (u32, u32)) -> Result<(), MemFault> {
     let training = channel(|k| matches!(k, Kind::Training { .. }));
     if let Some(t) = &training {
@@ -1777,6 +1812,7 @@ impl hooks::Feature for HudKit {
         let notes_region = (notes, NOTES_LEN);
         REGION_START.store(start, Ordering::Relaxed);
         REGION_END.store(start + REGION_LEN, Ordering::Relaxed);
+        POINTS_START.store(points, Ordering::Relaxed);
         // What the roots held lives in guest memory; the draw table is
         // rebuilt at each install.
         b.snapshot(hooks::SnapshotPolicy::Stateless);

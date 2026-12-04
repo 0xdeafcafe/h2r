@@ -174,6 +174,10 @@ pub mod method {
     pub const LIBRARY_LIST: &str = "library.list";
     pub const BENCH_LIVE: &str = "bench.live";
     pub const BENCH_TIMELINE: &str = "bench.timeline";
+    // The stage's Draft, Game and Diff switch over one preview job, and the
+    // diff (api/preview.rs, api/bench_compare.rs; docs/apps/studio/benches.md).
+    pub const BENCH_STAGE: &str = "bench.stage";
+    pub const BENCH_COMPARE: &str = "bench.compare";
     // One World and the Engine bench: the World's source, a gizmo move
     // written as a level-scoped patch, and the game's pass switches and
     // timing (api/world.rs; docs/apps/studio/frame.md).

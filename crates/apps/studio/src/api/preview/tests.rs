@@ -442,6 +442,87 @@ fn a_ui_preview_reads_the_screen_shown_and_says_when_it_is_not_the_one_asked() {
     }
 }
 
+/// The stage's switch (docs/apps/studio/benches.md, B1): Draft asks nothing
+/// of the game, Game and Diff share one capture, one job for each preview
+/// asked, and two known pictures give the known diff by part. The invented
+/// game's frame is grey 128 all over; the draft's right half is grey 200.
+#[test]
+fn the_stage_switch_is_one_job_a_press_and_the_diff_is_by_part() {
+    use crate::api::stage_checks::Picture;
+    let game = Game::start("stage");
+    let mut app = game.app();
+    let mut api = Api::new();
+    let draft = game.dir.join("draft.png");
+    let mut picture = Picture::filled(8, 4, [128, 128, 128, 255]);
+    picture.paint(4, 0, 8, 4, [200, 200, 200, 255]);
+    picture.write(&draft).unwrap();
+    let ask = |view: &str, target: &str| {
+        json!({
+            "view": view,
+            "preview": {"what": "ui", "target": target},
+            "draft": draft.display().to_string(),
+            "compare": {"parts": [
+                {"id": "left", "rect": [0, 0, 4, 4]},
+                {"id": "right", "rect": [4, 0, 4, 4]},
+            ]},
+        })
+    };
+
+    // Draft is Studio's own picture: no job, no capture.
+    let r = api.call(&mut app, m::BENCH_STAGE, json!({"view": "draft"})).unwrap();
+    assert_eq!((r["started"].clone(), r["capture"].clone()), (json!(false), Value::Null));
+    assert_eq!(app.bench_stage.asked, 0);
+    assert!(game.calls("render.capture").is_empty());
+    // Game needs the preview's params.
+    assert_eq!(
+        api.call(&mut app, m::BENCH_STAGE, json!({"view": "game"})).unwrap_err().code,
+        code::INVALID_PARAMS
+    );
+
+    // The first press is one job; pressing again while it runs is none.
+    let r = api.call(&mut app, m::BENCH_STAGE, ask("game", "settings")).unwrap();
+    assert_eq!(r["started"], true, "{r}");
+    let job = r["job"].as_u64().unwrap();
+    let end = Instant::now() + Duration::from_secs(25);
+    let r = loop {
+        let r = api.call(&mut app, m::BENCH_STAGE, ask("game", "settings")).unwrap();
+        assert_eq!(r["started"], false, "{r}");
+        if r["state"] == "done" || r["state"] == "failed" {
+            break r;
+        }
+        assert!(Instant::now() < end, "the job never finished: {r}");
+        thread::sleep(Duration::from_millis(5));
+    };
+    assert_eq!((r["state"].clone(), r["job"].clone()), (json!("done"), json!(job)), "{r}");
+    let capture = r["capture"].as_str().unwrap().to_owned();
+
+    // Diff and Game again use the capture: no second job, the known diff.
+    let r = api.call(&mut app, m::BENCH_STAGE, ask("diff", "settings")).unwrap();
+    assert_eq!((r["started"].clone(), r["capture"].clone()), (json!(false), json!(capture)));
+    let diff = &r["diff"];
+    assert_eq!(diff["size"], json!([8, 4]));
+    assert_eq!((diff["differing"].clone(), diff["max_channel"].clone()), (json!(16), json!(72)));
+    let part = |id: &str| diff["parts"].as_array().unwrap().iter().find(|p| p["id"] == id).unwrap().clone();
+    assert_eq!((part("left")["differing"].clone(), part("left")["differs"].clone()), (json!(0), json!(false)));
+    assert_eq!((part("right")["differing"].clone(), part("right")["share"].clone()), (json!(16), json!(1.0)));
+    let r = api.call(&mut app, m::BENCH_STAGE, ask("game", "settings")).unwrap();
+    assert_eq!(r["started"], false);
+    assert_eq!(game.calls("render.capture").len(), 1, "one job, one frame");
+    assert_eq!(app.bench_stage.asked, 1);
+
+    // Another preview is one more job, and no other press starts one.
+    let r = api.call(&mut app, m::BENCH_STAGE, ask("game", "theater")).unwrap();
+    assert_eq!(r["started"], true, "{r}");
+    let end = Instant::now() + Duration::from_secs(25);
+    while app.bench_stage.capture.is_none() {
+        api.call(&mut app, m::BENCH_STAGE, ask("diff", "theater")).unwrap();
+        assert!(Instant::now() < end, "the second job never finished");
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(game.calls("render.capture").len(), 2);
+    assert_eq!(app.bench_stage.asked, 2);
+}
+
 #[test]
 fn pair_audio_makes_the_call_and_reports_the_loudest_voice() {
     let game = Game::start("audio");

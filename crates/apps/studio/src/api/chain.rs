@@ -108,7 +108,10 @@ fn open(app: &mut App, p: &P) -> Reply {
     if !frame::lens_ok(&address, lens) {
         return Err(err(
             code::INVALID_PARAMS,
-            format!("lens: {lens:?} is not primary, or fields, bytes, live, patches on a tag"),
+            format!(
+                "lens: {lens:?} is not primary, or fields, bytes, live, patches on a tag, or one of the type's own ({})",
+                frame::own_lenses(&address).join(", ")
+            ),
         ));
     }
     let ask = p.opt_str("scope")?;

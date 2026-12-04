@@ -1399,8 +1399,18 @@ mod fan_out_tests {
     /// The invented game with `render.reload` counted, and the editor
     /// paired with it over the tag fixture; `own` makes it Studio's own.
     fn paired(name: &str, own: bool) -> (Temp, Game, App, Play, Arc<AtomicU32>) {
+        paired_with(name, own, |_| {})
+    }
+
+    /// [`paired`], with `extra` given the game before the pairing reads its methods.
+    fn paired_with(
+        name: &str,
+        own: bool,
+        extra: impl FnOnce(&Game),
+    ) -> (Temp, Game, App, Play, Arc<AtomicU32>) {
         let t = Temp::new(name);
         let game = Game::start(name, "example", SessionKind::Local);
+        extra(&game);
         let reloads = Arc::new(AtomicU32::new(0));
         let counted = Arc::clone(&reloads);
         game.agent.add_method(
@@ -1560,11 +1570,38 @@ mod fan_out_tests {
     #[test]
     fn a_host_source_without_a_reload_waits_in_pending() {
         let (_t, _game, mut app, mut play, reloads) = paired("fan-host-none", true);
-        app.live.emit(Change::host(Host::HudKit, json!({}), "HUD kit"));
+        app.live.emit(Change::host(Host::Sound, json!({}), "host sound"));
         frames(&mut play, &mut app, 20);
         let row = app.pairing.pending.iter().find(|r| r["doc"] == "host").unwrap();
         assert_eq!(row["why"], Host::NO_RELOAD);
         assert_eq!(reloads.load(Ordering::SeqCst), 0);
+    }
+
+    /// A Ui change and a HUD kit change are each one call of their reload
+    /// on the own game, with the change's params, and no Pending row.
+    #[test]
+    fn a_ui_or_hud_kit_change_is_one_reload_call() {
+        use agent_proto::method::{HUD_KIT_RELOAD, UI_RELOAD};
+        let seen = Arc::new(std::sync::Mutex::new(Vec::<(&str, Value)>::new()));
+        let record = Arc::clone(&seen);
+        let (_t, _game, mut app, mut play, _) = paired_with("fan-host-ui", true, move |game| {
+            for name in [UI_RELOAD, HUD_KIT_RELOAD] {
+                let seen = Arc::clone(&record);
+                game.agent.add_method(name, Access::Act, move |p| {
+                    seen.lock().unwrap().push((name, p));
+                    Ok(json!({}))
+                });
+            }
+        });
+        let screens = json!({"screens": {"coop": "screen: coop\n"}});
+        app.live.emit(Change::host(Host::Ui, screens.clone(), "a screen"));
+        app.live.emit(Change::host(Host::HudKit, json!({}), "HUD kit"));
+        until(&mut play, &mut app, "both reloads", |_, _| seen.lock().unwrap().len() == 2);
+        frames(&mut play, &mut app, 20);
+        let mut got = seen.lock().unwrap().clone();
+        got.sort_by_key(|(n, _)| *n);
+        assert_eq!(got, [(HUD_KIT_RELOAD, json!({})), (UI_RELOAD, screens)]);
+        assert!(app.pairing.pending.iter().all(|r| r["doc"] != "host"));
     }
 
     /// An element added to a block is one batch with one move, alone, not

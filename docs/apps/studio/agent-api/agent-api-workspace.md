@@ -163,6 +163,8 @@ with `exists: false`; the Index-backed ones answer `NOT_YET` while it builds.
 | `library.list {text?, type?, map?, origin?, changed?, limit?, offset?}` | every tag of every map, a row each in key order: `address, mark, type, name, group, path, opens_in, maps, variants, in_maps, origin, changed_by, here, actions, chip`; `total` counts the matches. `type` is a mark letter or a group, `origin` is `disc` or `map pack`, `changed` is `none` or `any` |
 | `bench.live {address, limit?}` | the Live lens: `paired`, `tick`, `epoch`, `stale`, `count`, `objects` |
 | `bench.timeline {address, place?}` | one cutscene by `tracks` of calls with ticks, `camera_points`, `titles`, `places` it names, and with `place` the calls that name it in `lit` |
+| `bench.stage {view, preview?, draft?, compare?}` | the stage's Draft, Game and Diff switch ([benches.md](../benches.md), "One shape"). `view` is `draft`, `game` or `diff`; Game and Diff need `preview`, the `game.preview` params, and share one capture of it: the first press for a preview starts one `game.preview` job (`started`, `job`), later presses start none, other `preview` params start one again. `diff` with `draft` (a PNG) also answers `diff`, `bench.compare`'s result for `compare` (`out`, `noise`, `parts`). REFUSED with no game paired |
+| `bench.compare {draft, game, out?, noise?, parts?}` | two PNGs of one size compared pixel by pixel: `differing`, `share`, `max_channel`, `mean` and `differs` for the whole picture and for each of `parts` (`[{id, rect: [x, y, width, height]}]`); `noise` (default 8) is the largest channel difference that does not count. With `out`, the difference picture is written |
 
 One World and the Engine bench ([frame.md](../frame.md), "One World"):
 

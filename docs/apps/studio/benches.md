@@ -1,7 +1,7 @@
 # Benches: HUD, screens, cutscenes, motion, lip sync, effects and light
 
-Status: Design. Seven Bench bodies for the frame of [frame.md](frame.md). Each re-homes a tool that is built; the **Have** rows name it and the slices name what is not built.
-Code: `crates/apps/studio/src/ui/` (`hud.rs`, `ui_screens/`, `cinematics.rs`, `anim/`, `sound.rs`, `voices/`, `sky.rs`, `layers.rs`, `modeling/`, `image_gen/`, `vr_grip.rs`), `app/frame.rs` (`NodeType::of_group`), `app/live.rs` (`Fanout`), `api/preview.rs` (`game.preview`). Tests: each slice names its proof.
+Status: B0, B1 and B2 are built (the shared registry, the stage switch and the diff, the host reloads); the seven bench bodies and the slices of each are design. Seven Bench bodies for the frame of [frame.md](frame.md). Each re-homes a tool that is built; the **Have** rows name it and the slices name what is not built.
+Code: `crates/apps/studio/src/ui/` (`hud.rs`, `ui_screens/`, `cinematics.rs`, `anim/`, `sound.rs`, `voices/`, `sky.rs`, `layers.rs`, `modeling/`, `image_gen/`, `vr_grip.rs`), `app/frame.rs` (`NodeType::of_group`), `app/live.rs` (`Fanout`), `app/bench_stage.rs`, `api/preview.rs` (`game.preview`, `bench.stage`), `api/bench_compare.rs` (`bench.compare`), `game-core/src/ui_reload.rs` and `hud_kit.rs` (the reloads). Tests: each slice names its proof.
 Switch: none.
 
 | # | Bench | Mark and lens | Opens for | Body it re-homes | Here shows |
@@ -61,9 +61,9 @@ The preview method is `game.preview` with `game.result` (`studio_proto::GAME_PRE
 
 | Slice | Shared work | Proof |
 |---|---|---|
-| B0 | The bench registry. `NodeType::of_group` takes the groups of the table above (it lists `part` and `decs`, which the definitions do not have, so a `prt3` and a `deca` open as Fields). `U` has two destinations, HUD and Screen. `hud:<package>/<name>` and `screen:<package>/<name>` are addresses, so host content has a chain link. `lens_ok` takes a type's own lenses (`mouth`, `rig`, `light`) | `app::frame::tests`: every group resolves to its destination; `chain.open` on each address kind |
-| B1 | The stage's Draft, Game and Diff switch over one preview job; `bench.compare {out}` answers the diff per part | fake game: one job a press; two known PNGs give the known diff |
-| B2 | Host reloads in the game: `ui.reload`, `hud.kit.reload`. `app::live::Host::NO_RELOAD` has no row left for the two | the game's tests; a Host change is one reload call on the fake game |
+| B0 | Built. The bench registry. `NodeType::of_group` takes the groups of the table above, in either form `fourcc_text` writes (`sky ` also arrives as its hex). `U` has two destinations, HUD and Screen, and `L` two types, Level and Light. `hud:<package>/<name>` and `screen:<package>/<name>` are addresses, so host content has a chain link. `lens_ok` takes a type's own lenses (`mouth`, `rig`, `light`, `own_lenses`) | `app::frame::tests`: every group resolves to its destination, a type takes its own lenses and no others; `api::tests::chain_tests`: `chain.open` on each address kind |
+| B1 | Built. The stage's Draft, Game and Diff switch over one preview job (`bench.stage`, `app::bench_stage`): Game and Diff share one capture, one `game.preview` job a preview asked. `bench.compare {draft, game, out?, parts?}` answers the diff per part and writes the difference picture. The stage's own control, in the bench body, is the benches' to draw | `app::bench_stage::tests`; `api::bench_compare::tests`: two known PNGs give the known diff by part; `api::preview::tests`: one job a press on the fake game, then the diff |
+| B2 | Built. Host reloads in the game: `ui.reload {screens}` (screen docs swapped in whole or not at all) and `hud.kit.reload` (the kit installed again over the loaded map). `app::live::Host::method` names them, and `Host::NO_RELOAD` is left for host sounds | `game_core::ui_reload::tests`; `play::tag_sync::tests`: a Ui change and a HUD kit change are one reload call each on the fake game. Not run on a game: `hud.kit.reload` over a loaded map, and an open screen taking a reloaded doc |
 
 ## 1. HUD
 
