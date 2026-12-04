@@ -1,6 +1,6 @@
 # Halo 1 in the tag store: assets once, levels built on load
 
-Status: Design. Nothing here is built; "What it replaces" names the code that does the job today, and "Slices" is the build order.
+Status: Design; slice 2 (the sandbox table) is built. The rest is not; "What it replaces" names the code that does the job today, and "Slices" is the build order.
 Code: none yet. It stands on `crates/formats/tags/src/repo/` (`TagRepo`, `closure`, `build::to_tag_set`), `crates/tools/workspace/src/level.rs` (`assemble`, images by `LevelId`) and `crates/tools/h1map` (`H1Map`, Xbox and Custom Edition).
 Switch: none. One setting, `game.sandbox` ("Settings").
 
@@ -36,7 +36,7 @@ globals reach and nothing else.
 | a Halo 2 tag | its retail path, no prefix |
 
 The path is Halo 1's own, lower case, read from the source map at import.
-No path is written in this repository. A later game takes its own prefix
+No tag is in this repository; the sandbox files name tags by path. A later game takes its own prefix
 (`halo3\`) by the same rule. A reference inside a converted tag is a
 `Ref(key)` to another `halo1\` key, or to a Halo 2 key where the engine
 needs a Halo 2 tag (a shader template, a HUD definition): written by the
@@ -110,7 +110,8 @@ whose closure reaches the key has no entry in `levels/` and is listed in
 ## The sandbox table
 
 A sandbox is a content item (kind `sandbox`), one YAML file per game. It
-is data: no Rust names a weapon.
+is data: no Rust names a weapon, a vehicle or a character. Every row names
+a full tag path of the store (`crates/tools/workspace/src/sandbox.rs`).
 
 | File | Sandbox |
 |---|---|
@@ -118,54 +119,91 @@ is data: no Rust names a weapon.
 | `content/halo1/sandboxes/halo1.sandbox.yaml` | Halo 1's (offered when the store has `halo1\` tags) |
 
 ```yaml
-sandbox: halo1
+sandbox: halo1                # the file's name without .sandbox.yaml
 name: Halo 1
-prefix: 'halo1\'          # where this sandbox's tags are in the store; '' for Halo 2
-health: halo1             # halo1 | halo2 (docs/extensions/h1-runtime/health.md)
-hud: halo1
+prefix: 'halo1\'              # every path below starts with it; '' for Halo 2
+health: halo1                 # halo1 | halo2 (docs/extensions/h1-runtime/health.md)
+hud: halo1                    # halo1 | halo2: the HUD of a build for this sandbox
 player:
-  multiplayer: { group: bipd, words: [<words>] }
-  campaign:    { group: bipd, words: [<words>] }
+  multiplayer: { group: bipd, path: 'halo1\characters\cyborg_mp\cyborg_mp' }
+  campaign:    { group: bipd, path: 'halo1\characters\cyborg\cyborg' }
 roles:
-  weapon.rifle.automatic:  { group: weap, words: [<words>] }
-  weapon.rifle.precision:  { group: weap, words: [<words>], when: precision }
-  vehicle.light.wheeled:   { group: vehi, words: [<words>] }
-  equipment.grenade.frag:  { group: eqip, words: [<words>] }
-  equipment.health:        none            # this sandbox has no such item: the spawn is dropped
+  weapon.rifle.automatic: { group: weap, path: 'halo1\weapons\assault rifle\assault rifle' }
+  vehicle.warthog:        { group: vehi, path: 'halo1\vehicles\warthog\warthog', also: ['halo1\vehicles\warthog\mp_warthog'] }
+  equipment.health:       { group: eqip, path: 'halo1\powerups\health pack\health pack' }
+characters:                   # campaign casts: the biped, and the char where the game has one
+  elite:   { biped: 'halo1\characters\elite\elite' }
+  bugger:  none               # this sandbox has no such cast: the spawn is dropped
 aliases:
-  weapon.rifle.burst: weapon.rifle.precision   # a role this game lacks, filled by another of its roles
-starting: [weapon.rifle.automatic, weapon.sidearm]
+  weapon.rifle.battle: weapon.rifle.automatic   # a role this game lacks, filled by one of its own
+  brute: elite
+starting: [weapon.rifle.automatic, weapon.pistol]
 keep:
-  - scripted               # objects a script names stay the level's own
-  - placed-bipeds          # cutscene casts stay the level's own
+  - scripted                  # objects a script names stay the level's own
+```
+
+Halo 2's file differs in its paths and in two optional row fields:
+
+```yaml
+roles:
+  weapon.rifle.automatic: { group: weap, path: 'objects\weapons\rifle\smg\smg', precision: 'objects\weapons\rifle\battle_rifle\battle_rifle' }
+  vehicle.warthog.rocket: { group: vehi, path: 'objects\vehicles\warthog\warthog', variant: gauss }
+characters:
+  elite: { biped: 'objects\characters\elite\elite', char: 'objects\characters\elite\ai\elite' }
 ```
 
 | Field | Meaning |
 |---|---|
-| `roles` | role name to the one tag of this sandbox that fills it. `words` match the last part of a tag path under `prefix`, as `h1convert::sandbox` matches today, so no tag list from either game is in git |
-| `none` | the role is known and has no item here; its spawns are dropped |
-| `aliases` | a role this game has no item for, sent to one of its own roles |
-| `when: precision` | the row used when the game variant starts players with a precision weapon (`boot::precision` applies it at game start) |
-| `player`, `starting` | the globals' player unit and the multiplayer item list |
-| `keep` | placement kinds the swap leaves alone |
+| `roles` | role name to the one tag that fills it in this sandbox: `group` and the full `path`, lower case, with backslashes and no extension. A path outside `prefix` refuses the file |
+| `precision` | the tag placed instead when the game variant starts players with a precision weapon (`boot::precision` applies it at game start) |
+| `variant` | the variant the placed object takes (a vehicle's `gauss` or `multiplayer`) |
+| `also` | other tags of this game that are this role when met as a source; never a replacement |
+| `characters` | role name to the cast's `biped` path and, where the game has one, its `char` path. A game with no `char` leaves the level's own, so the AI's behaviour stays Halo 2's in every sandbox and only the model, and the biped the scripts animate, change |
+| `none` | the role is known and has no item or cast here; its spawns are dropped |
+| `aliases` | a role this game has no row for, sent to one of its own rows, in `roles` or `characters` |
+| `player`, `starting` | the globals' player units and the multiplayer item list (roles of `roles`) |
+| `health`, `hud` | the health model and the HUD of a build for this sandbox; no setting of the player's decides either |
+| `keep` | what the swap leaves alone: `scripted`, the objects a script names. A level's placed casts are not kept: `characters` swaps them |
 
-**Resolution (`workspace::sandbox::resolve`).** Every sandbox file in the
-set is resolved against the store: each row must match exactly one tag, or
-the sandbox is refused with the row's name. A placed object's role is the
-role whose resolved tag it is, in whichever sandbox file holds it. The
-target sandbox's row for that role (or its alias) gives the replacement.
+Rows are in file order. When two rows of one table name one tag (Halo 2's
+`weapon.plasma.cannon` and `weapon.fuel.rod` are both the flak cannon), the
+first is that tag's role. A Halo 1 object kept as the level's own (a
+Pelican, a cinematic prop, the hunter's fuel rod cannon) has no row in any
+file, so it fills no role and is itself.
+
+**Resolution (`workspace::sandbox::resolve`).** The sandboxes of the set
+are checked against the store. One whose `prefix` has no tag in the store
+is not offered. Every path a row names (`player`, `roles`, `precision`,
+`characters`) must be a tag of the store, or the set is refused with the
+file and the row, as in `halo1.sandbox.yaml: roles.weapon.sniper: <key> is
+not in the store`.
+
+A placed object's role is the role whose tag it is, in whichever file
+holds it. The target sandbox's row for that role (or its alias) gives the
+replacement.
 
 | Placed object | In the build |
 |---|---|
-| has a role, target has a row | the target's tag |
+| has a role, target has a row | the target's tag (its `precision` tag in a precision variant) |
 | has a role, target says `none` | dropped |
 | has a role, target has neither row, alias nor `none` | a build error naming the role and the sandbox file |
 | has no role in any file (scenery, devices, most of a level) | itself |
-| sandbox is the level's native one | itself, the table is not consulted |
+| sandbox is the object's own game | itself, the table is not consulted |
 
-The role names are ours. The first table carries the rows of
-`h1convert::sandbox::TABLE`, `PRECISION` and the weapon list, and
-`h1campaign::h2assets::SWAPS`, as words.
+A placed biped or a palette `char` takes the same path through
+`characters`: either path names the cast, and the target gives its biped
+and `char`. `Resolved::complete` is the build's check of the whole set:
+each role and cast of one file has a row, an alias or `none` in every
+other, or the same error names it.
+
+The role names are ours. The two files hold the rows of
+`h1convert::sandbox::TABLE`, `PRECISION` and the weapon list (its first
+choice, as an alias), `h1campaign::h2assets::SWAPS` and
+`h1campaign::ai::convert::character_for`, as paths. A path no repo test,
+doc or census confirmed carries `# unconfirmed` in its file; the store
+check above is what confirms it. A role has one Halo 2 tag, so the plasma
+cannon is the flak cannon in multiplayer too, where the old table used the
+rocket launcher.
 
 ## Build on load
 
@@ -212,7 +250,6 @@ same image: the `LevelId` travels as a retail level's identity does
 | Setting | Values | Applies |
 |---|---|---|
 | `game.sandbox` | `native` (default: the level's own game), or a sandbox id in the set (`halo1`, `halo2`) | the level's next load |
-| `halo1.hud` | unchanged | the next game start |
 
 One row, "Sandbox", on the pregame screens (`game_core::h1_options`
 becomes that row, shown for every map, opening a picker of the sandboxes in
@@ -226,8 +263,12 @@ sandbox the loaded image was built for, in place of `model_for_map`'s
 reading of the map name. `H2_HEALTH_MODEL` stays the debug override
 ([health.md](../../extensions/h1-runtime/health.md), "The switch").
 
-The engine is Halo 2's in every sandbox. `health` is the one behaviour a
-sandbox changes.
+The HUD follows the sandbox the same way: the build writes the sandbox id
+in the image's entry, and `boot::hud` takes the `hud` field of that
+sandbox. No `halo1.hud` setting remains.
+
+The engine is Halo 2's in every sandbox. `health` and `hud` are the two
+things a sandbox changes beside its tags.
 
 ## Import CLI
 
@@ -279,9 +320,9 @@ editing a base map's set.
 
 - No silent fallback to a Halo 2 tag: an unhandled Halo 1 tag is a named
   error, a sandbox row that matches nothing or two tags is a named error,
-  a role with no row is a named error.
+  a role with no row, alias or `none` is a named error naming role and file.
 - Halo 2's engine everywhere; Halo 1's health model is the one exception.
-- No game data in git: the sandbox files hold role names and match words,
+- No game data in git: the sandbox files hold role names and tag paths,
   the store is under the data root.
 - A per-asset conversion is a function of its inputs hash. A converter that
   needs the level is converting a per-level tag and belongs in the scenario
@@ -294,7 +335,7 @@ editing a base map's set.
 | What | Where | Data |
 |---|---|---|
 | key scheme, source order, dedup rows, inputs hash | `crates/tools/h1store/tests/` | invented maps |
-| sandbox parse, resolve, each "Placed object" row, both shipped files parse | `crates/tools/workspace/tests/sandbox.rs` | invented store |
+| sandbox parse, resolve, each "Placed object" row, both shipped files parse | `crates/tools/workspace/src/sandbox_tests.rs` | invented store |
 | build for (level, sandbox): closure holds no key outside what the scenario and globals reach; the key moves with each input in "Build on load" | `crates/tools/workspace/tests/level_sandbox.rs` | invented store |
 | a retail level with the native sandbox is still the disc's bytes | the existing `level` tests | invented store |
 | import of the disc and of CE maps: every level has an entry or named errors; a second import converts nothing | `#[ignore]` tests in `crates/apps/cli/src/h1_import_tests.rs` | owner's disc and maps |
@@ -353,14 +394,20 @@ two at a time.
 ### 2. Sandbox table
 
 - **Files:** `crates/tools/workspace/src/sandbox.rs` (parse, `resolve`,
-  `SandboxSource: TagSource`), the `sandbox` item kind where package items
-  are parsed, `content/core/sandboxes/halo2.sandbox.yaml`,
-  `content/halo1/sandboxes/halo1.sandbox.yaml` with the rows of
-  `h1convert::sandbox` and `h2assets::SWAPS`.
-- **Accept:** `cargo xtask test -p workspace sandbox`: each "Placed
-  object" row; a row matching none or two tags is refused by name; both
-  shipped files parse and hold the same role set or an alias or `none`
-  for each missing role; `h2 package check content/` is clean.
+  `Resolved::object`, `character`, `complete`; the `sandbox` item's
+  builder), `Kind::Sandbox` in `crates/formats/content/src/package/manifest.rs`,
+  `content/core/sandboxes/halo2.sandbox.yaml` and
+  `content/halo1/sandboxes/halo1.sandbox.yaml` with the full paths of
+  `h1convert::sandbox` and `h2assets::SWAPS` and the characters of
+  `h1campaign::ai::convert::character_for`. `SandboxSource: TagSource`
+  (the edited `matg` and `scnr`) is slice 6's.
+- **Accept:** `cargo xtask test -p workspace -E 'test(sandbox)'`
+  (`sandbox_tests.rs`): each "Placed object" row, path rows (a path
+  missing from the store refuses the set naming file and row) and
+  character rows (biped and `char`, alias, `none`, no row); a role with no
+  row, alias or `none` is the named error; both shipped files parse and
+  hold the same role set or an alias or `none` for each missing role;
+  `h2 package check content/` is clean.
 
 ### 3. Assets into the store
 
@@ -401,7 +448,7 @@ two at a time.
 ### 6. Build on load
 
 - **Files:** `crates/tools/workspace/src/level.rs` (`assemble` with a
-  sandbox, `warm`, the key's new inputs in `content::LevelInputs`, image
+  sandbox, `SandboxSource` over the `TagRepo`, `warm`, the key's new inputs in `content::LevelInputs`, image
   sweep), `crates/formats/tags/src/repo/build.rs` (build from a
   `TagSource` and explicit `BuildOptions`, no retail manifest), a vfs level
   backend in `crates/runtime/vfs` serving by (level, sandbox), `h2 tags

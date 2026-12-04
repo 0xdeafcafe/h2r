@@ -170,6 +170,10 @@ pub enum Kind {
     /// maps it names (docs/rewrites/native-render/post/clouds.md, "The
     /// content item"). Changes no map; the game reads the doc.
     SkyClouds,
+    /// A game's sandbox table: a `sandbox` YAML of roles and the full tag
+    /// paths that fill them (docs/tools/h1/asset-store.md, "The sandbox
+    /// table"). Changes no map; the level build reads the set's tables.
+    Sandbox,
 }
 
 /// Who needs an item: the builder's choice, not the author's.
@@ -190,7 +194,7 @@ impl Kind {
         use Kind::*;
         match self {
             Tag | Edits | Model | Animation | Rules | Variant | MapVariant | Map | MapPatch
-            | Convert | TagDelta => ItemScope::Sim,
+            | Convert | TagDelta | Sandbox => ItemScope::Sim,
             Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings | Primitives | VrGrip | VrTuning | SkyClouds => ItemScope::Client,
             Playlist => ItemScope::Live,
             Data | Kit => ItemScope::PerFeature,

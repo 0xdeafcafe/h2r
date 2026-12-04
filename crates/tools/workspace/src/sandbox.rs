@@ -1,0 +1,625 @@
+//! The `sandbox` builder and the sandbox table
+//! (docs/tools/h1/asset-store.md, "The sandbox table").
+//!
+//! A sandbox is one YAML file per game (`<id>.sandbox.yaml`). It is data:
+//! its rows name full tag paths of the store, so no Rust names an item.
+//! A `sandbox` item adds no tag and changes no map; the build of a level
+//! reads the set's sandboxes ([`resolve`]) and swaps placed objects and
+//! characters by role ([`Resolved::object`], [`Resolved::character`]).
+//!
+//! | Part | What it holds |
+//! |---|---|
+//! | `roles` | role name to the one tag that fills it (`group`, `path`; optionally `precision`, `variant`, `also`), or `none` |
+//! | `characters` | role name to a biped path and the matching `char` path, or `none` |
+//! | `aliases` | a role this game has no row for, sent to one of its own |
+//! | `player`, `starting`, `keep`, `health`, `hud` | the globals' player units, the multiplayer item list, what the swap leaves alone, and the health model and HUD of a build for this sandbox |
+//!
+//! Rows are in file order. When two rows of one table name one tag, the
+//! first is that tag's role.
+use std::collections::{BTreeMap, BTreeSet};
+
+use indexmap::IndexMap;
+use map::FourCC;
+use serde::Deserialize;
+use tags::repo::TagKey;
+
+use crate::build::{Cx, Failure};
+use crate::builders::Job;
+
+/// The suffix of a sandbox file's name.
+pub const SUFFIX: &str = ".sandbox.yaml";
+
+/// What a `keep` entry may be: placement kinds the swap leaves alone.
+pub const KEEP: &[&str] = &["scripted"];
+
+/// A game, for the health model and the HUD of a build.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Game {
+    Halo1,
+    Halo2,
+}
+
+/// A refusal, naming the file and the row.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum Error {
+    #[error("{file}: {why}")]
+    Parse { file: String, why: String },
+    #[error("{file}: {row}: {why}")]
+    Row {
+        file: String,
+        row: String,
+        why: String,
+    },
+    /// A row's tag is not in the store.
+    #[error("{file}: {row}: {key} is not in the store")]
+    Missing {
+        file: String,
+        row: String,
+        key: TagKey,
+    },
+    /// A role of another sandbox has no row, alias or `none` here.
+    #[error("role {role}: {file} has no row, alias or none for it")]
+    NoRow { role: String, file: String },
+    #[error("sandbox {id:?} is in both {a} and {b}")]
+    Duplicate { id: String, a: String, b: String },
+}
+
+// ---- the file ----
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Doc {
+    sandbox: String,
+    name: String,
+    prefix: String,
+    health: Game,
+    hud: Game,
+    player: PlayerDoc,
+    #[serde(default)]
+    roles: IndexMap<String, RowDoc>,
+    #[serde(default)]
+    characters: IndexMap<String, CharDoc>,
+    #[serde(default)]
+    aliases: BTreeMap<String, String>,
+    #[serde(default)]
+    starting: Vec<String>,
+    #[serde(default)]
+    keep: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PlayerDoc {
+    multiplayer: PickDoc,
+    campaign: PickDoc,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PickDoc {
+    group: String,
+    path: String,
+    #[serde(default)]
+    precision: Option<String>,
+    #[serde(default)]
+    variant: Option<String>,
+    #[serde(default)]
+    also: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum RowDoc {
+    Word(String),
+    Pick(PickDoc),
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum CharDoc {
+    Word(String),
+    Pair(PairDoc),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PairDoc {
+    biped: String,
+    #[serde(default)]
+    char: Option<String>,
+}
+
+// ---- the parsed sandbox ----
+
+/// The tag that fills a role.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pick {
+    pub key: TagKey,
+    /// The tag a precision variant uses instead (same group).
+    pub precision: Option<TagKey>,
+    /// The variant name the placed object takes.
+    pub variant: Option<String>,
+    /// Other tags of this game that are this role when met as a source.
+    pub also: Vec<TagKey>,
+}
+
+/// A role's row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Row {
+    Tag(Pick),
+    /// This game has no such item; its spawns are dropped.
+    None,
+}
+
+/// A character role's row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CharRow {
+    Pair {
+        biped: TagKey,
+        /// The matching `char`, where the game has one.
+        char: Option<TagKey>,
+    },
+    None,
+}
+
+/// One sandbox file, parsed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sandbox {
+    /// The file it came from, for messages.
+    pub file: String,
+    pub id: String,
+    pub name: String,
+    /// Where this sandbox's tags are in the store; empty for Halo 2.
+    pub prefix: String,
+    pub health: Game,
+    pub hud: Game,
+    pub player_multiplayer: TagKey,
+    pub player_campaign: TagKey,
+    pub roles: IndexMap<String, Row>,
+    pub characters: IndexMap<String, CharRow>,
+    pub aliases: BTreeMap<String, String>,
+    pub starting: Vec<String>,
+    pub keep: Vec<String>,
+}
+
+fn path_of(raw: &str) -> String {
+    raw.to_ascii_lowercase()
+}
+
+fn key(file: &str, row: &str, group: &str, path: &str) -> Result<TagKey, Error> {
+    let bad = |why: String| Error::Row {
+        file: file.into(),
+        row: row.into(),
+        why,
+    };
+    let group: FourCC = group
+        .parse()
+        .map_err(|_| bad(format!("group {group:?} is not four characters")))?;
+    if path.is_empty() || path.contains('/') || path.ends_with(&format!(".{group}")) {
+        return Err(bad(format!(
+            "path {path:?}: a full tag path with backslashes and no extension"
+        )));
+    }
+    Ok(TagKey::new(group, path_of(path)))
+}
+
+impl Sandbox {
+    /// Reads one file's text. Every field is known by name, every row names
+    /// a full path under `prefix`, an alias goes to a row, and `starting`
+    /// and `keep` name what exists.
+    pub fn parse(file: &str, text: &str) -> Result<Self, Error> {
+        let parse = |why: String| Error::Parse {
+            file: file.into(),
+            why,
+        };
+        let doc: Doc = serde_yaml_ng::from_str(text).map_err(|e| parse(e.to_string()))?;
+        let prefix = path_of(&doc.prefix);
+        let row_err = |row: &str, why: String| Error::Row {
+            file: file.into(),
+            row: row.into(),
+            why,
+        };
+        let under = |row: &str, k: &TagKey| -> Result<(), Error> {
+            if k.path.starts_with(&prefix) {
+                Ok(())
+            } else {
+                Err(row_err(row, format!("path {:?} is not under prefix {:?}", k.path, doc.prefix)))
+            }
+        };
+        let plain = |row: &str, p: &PickDoc| -> Result<Pick, Error> {
+            let k = key(file, row, &p.group, &p.path)?;
+            under(row, &k)?;
+            let precision = match &p.precision {
+                Some(path) => {
+                    let pk = key(file, &format!("{row}.precision"), &p.group, path)?;
+                    under(&format!("{row}.precision"), &pk)?;
+                    Some(pk)
+                }
+                None => None,
+            };
+            let mut also = Vec::new();
+            for path in &p.also {
+                let ak = key(file, &format!("{row}.also"), &p.group, path)?;
+                under(&format!("{row}.also"), &ak)?;
+                also.push(ak);
+            }
+            Ok(Pick {
+                key: k,
+                precision,
+                variant: p.variant.clone(),
+                also,
+            })
+        };
+        let player_mp = plain("player.multiplayer", &doc.player.multiplayer)?;
+        let player_camp = plain("player.campaign", &doc.player.campaign)?;
+        let mut roles = IndexMap::new();
+        for (name, r) in &doc.roles {
+            let row = format!("roles.{name}");
+            let value = match r {
+                RowDoc::Word(w) if w == "none" => Row::None,
+                RowDoc::Word(w) => {
+                    return Err(row_err(&row, format!("{w:?}: a row is a tag or `none`")));
+                }
+                RowDoc::Pick(p) => Row::Tag(plain(&row, p)?),
+            };
+            roles.insert(name.clone(), value);
+        }
+        let mut characters = IndexMap::new();
+        for (name, c) in &doc.characters {
+            let row = format!("characters.{name}");
+            let value = match c {
+                CharDoc::Word(w) if w == "none" => CharRow::None,
+                CharDoc::Word(w) => {
+                    return Err(row_err(&row, format!("{w:?}: a row is a biped and char, or `none`")));
+                }
+                CharDoc::Pair(p) => {
+                    let biped = key(file, &format!("{row}.biped"), "bipd", &p.biped)?;
+                    under(&format!("{row}.biped"), &biped)?;
+                    let char = match &p.char {
+                        Some(path) => {
+                            let k = key(file, &format!("{row}.char"), "char", path)?;
+                            under(&format!("{row}.char"), &k)?;
+                            Some(k)
+                        }
+                        None => None,
+                    };
+                    CharRow::Pair { biped, char }
+                }
+            };
+            characters.insert(name.clone(), value);
+        }
+        for (from, to) in &doc.aliases {
+            let row = format!("aliases.{from}");
+            if roles.contains_key(from) || characters.contains_key(from) {
+                return Err(row_err(&row, "this game has a row for it: drop the alias".into()));
+            }
+            if !roles.contains_key(to) && !characters.contains_key(to) {
+                return Err(row_err(&row, format!("{to:?} is not a role of this file")));
+            }
+        }
+        for s in &doc.starting {
+            if !matches!(roles.get(s), Some(Row::Tag(_))) {
+                return Err(row_err("starting", format!("{s:?} is not a role with a tag")));
+            }
+        }
+        for k in &doc.keep {
+            if !KEEP.contains(&k.as_str()) {
+                return Err(row_err("keep", format!("{k:?} is not one of {}", KEEP.join(", "))));
+            }
+        }
+        Ok(Sandbox {
+            file: file.into(),
+            id: doc.sandbox,
+            name: doc.name,
+            prefix,
+            health: doc.health,
+            hud: doc.hud,
+            player_multiplayer: player_mp.key,
+            player_campaign: player_camp.key,
+            roles,
+            characters,
+            aliases: doc.aliases,
+            starting: doc.starting,
+            keep: doc.keep,
+        })
+    }
+
+    /// Every tag the file names, with the row that names it.
+    pub fn named(&self) -> Vec<(String, TagKey)> {
+        let mut out = vec![
+            ("player.multiplayer".into(), self.player_multiplayer.clone()),
+            ("player.campaign".into(), self.player_campaign.clone()),
+        ];
+        for (name, row) in &self.roles {
+            if let Row::Tag(p) = row {
+                out.push((format!("roles.{name}"), p.key.clone()));
+                if let Some(k) = &p.precision {
+                    out.push((format!("roles.{name}.precision"), k.clone()));
+                }
+            }
+        }
+        for (name, row) in &self.characters {
+            if let CharRow::Pair { biped, char } = row {
+                out.push((format!("characters.{name}.biped"), biped.clone()));
+                if let Some(k) = char {
+                    out.push((format!("characters.{name}.char"), k.clone()));
+                }
+            }
+        }
+        out
+    }
+
+    /// The row a role has here: its own, else its alias's.
+    fn role_row(&self, role: &str) -> Option<&Row> {
+        self.roles
+            .get(role)
+            .or_else(|| self.aliases.get(role).and_then(|a| self.roles.get(a)))
+    }
+
+    fn char_row(&self, role: &str) -> Option<&CharRow> {
+        self.characters
+            .get(role)
+            .or_else(|| self.aliases.get(role).and_then(|a| self.characters.get(a)))
+    }
+}
+
+// ---- the store ----
+
+/// What resolution asks of the store.
+pub trait Store {
+    fn has(&self, key: &TagKey) -> bool;
+    /// Whether any tag's path starts with `prefix` (lower case).
+    fn any_under(&self, prefix: &str) -> bool;
+}
+
+impl Store for BTreeSet<TagKey> {
+    fn has(&self, key: &TagKey) -> bool {
+        self.contains(key)
+    }
+    fn any_under(&self, prefix: &str) -> bool {
+        self.iter().any(|k| k.path.starts_with(prefix))
+    }
+}
+
+// ---- resolution and the swap ----
+
+/// What a placed object becomes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Swap {
+    Itself,
+    Replace {
+        key: TagKey,
+        variant: Option<String>,
+    },
+    Drop,
+}
+
+/// What a placed character, or the biped or `char` of one, becomes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CharSwap {
+    Itself,
+    /// The target's biped, and its `char` where it has one (else the
+    /// `char` is the level's own).
+    Replace {
+        biped: TagKey,
+        char: Option<TagKey>,
+    },
+    Drop,
+}
+
+/// Which role a tag fills, in which sandbox.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RoleOf<'a> {
+    pub sandbox: &'a str,
+    pub role: &'a str,
+}
+
+/// The sandboxes of a set, each checked against the store.
+#[derive(Debug, Clone)]
+pub struct Resolved {
+    /// Offered sandboxes, in the set's order.
+    pub sandboxes: Vec<Sandbox>,
+    /// Ids of sandboxes the store has no tags for.
+    pub unoffered: Vec<String>,
+    items: BTreeMap<TagKey, (usize, String)>,
+    chars: BTreeMap<TagKey, (usize, String)>,
+}
+
+/// Resolves every sandbox of the set against the store. A sandbox whose
+/// prefix has no tag in the store is not offered; every row of one that
+/// is must name a tag the store holds, or the whole call is refused with
+/// the file and row.
+pub fn resolve(set: Vec<Sandbox>, store: &dyn Store) -> Result<Resolved, Error> {
+    let mut seen: BTreeMap<String, String> = BTreeMap::new();
+    for s in &set {
+        if let Some(a) = seen.insert(s.id.clone(), s.file.clone()) {
+            return Err(Error::Duplicate {
+                id: s.id.clone(),
+                a,
+                b: s.file.clone(),
+            });
+        }
+    }
+    let mut out = Resolved {
+        sandboxes: Vec::new(),
+        unoffered: Vec::new(),
+        items: BTreeMap::new(),
+        chars: BTreeMap::new(),
+    };
+    for s in set {
+        if !s.prefix.is_empty() && !store.any_under(&s.prefix) {
+            out.unoffered.push(s.id);
+            continue;
+        }
+        for (row, k) in s.named() {
+            if !store.has(&k) {
+                return Err(Error::Missing {
+                    file: s.file.clone(),
+                    row,
+                    key: k,
+                });
+            }
+        }
+        let n = out.sandboxes.len();
+        for (name, row) in &s.roles {
+            if let Row::Tag(p) = row {
+                for k in std::iter::once(&p.key).chain(&p.also) {
+                    out.items.entry(k.clone()).or_insert((n, name.clone()));
+                }
+            }
+        }
+        for (name, row) in &s.characters {
+            if let CharRow::Pair { biped, char } = row {
+                for k in std::iter::once(biped).chain(char) {
+                    out.chars.entry(k.clone()).or_insert((n, name.clone()));
+                }
+            }
+        }
+        out.sandboxes.push(s);
+    }
+    Ok(out)
+}
+
+impl Resolved {
+    pub fn get(&self, id: &str) -> Option<&Sandbox> {
+        self.sandboxes.iter().find(|s| s.id == id)
+    }
+
+    /// The role of a placed object's tag, in whichever file holds it.
+    pub fn role_of(&self, key: &TagKey) -> Option<RoleOf<'_>> {
+        self.items.get(key).map(|(n, role)| RoleOf {
+            sandbox: &self.sandboxes[*n].id,
+            role,
+        })
+    }
+
+    /// The character role of a biped's or `char`'s tag.
+    pub fn character_role_of(&self, key: &TagKey) -> Option<RoleOf<'_>> {
+        self.chars.get(key).map(|(n, role)| RoleOf {
+            sandbox: &self.sandboxes[*n].id,
+            role,
+        })
+    }
+
+    fn target(&self, id: &str) -> Result<&Sandbox, Error> {
+        self.get(id).ok_or_else(|| Error::Parse {
+            file: id.into(),
+            why: "not a sandbox of the set".into(),
+        })
+    }
+
+    /// What a placed object becomes in the build for sandbox `target`.
+    /// `precision` is whether the game variant starts players with a
+    /// precision weapon.
+    pub fn object(&self, target: &str, key: &TagKey, precision: bool) -> Result<Swap, Error> {
+        let target = self.target(target)?;
+        let Some((n, role)) = self.items.get(key) else {
+            return Ok(Swap::Itself);
+        };
+        if self.sandboxes[*n].id == target.id {
+            return Ok(Swap::Itself);
+        }
+        match target.role_row(role) {
+            Some(Row::Tag(p)) => Ok(Swap::Replace {
+                key: match (&p.precision, precision) {
+                    (Some(k), true) => k.clone(),
+                    _ => p.key.clone(),
+                },
+                variant: p.variant.clone(),
+            }),
+            Some(Row::None) => Ok(Swap::Drop),
+            None => Err(Error::NoRow {
+                role: role.clone(),
+                file: target.file.clone(),
+            }),
+        }
+    }
+
+    /// What a placed biped or character `key` becomes in sandbox `target`.
+    pub fn character(&self, target: &str, key: &TagKey) -> Result<CharSwap, Error> {
+        let target = self.target(target)?;
+        let Some((n, role)) = self.chars.get(key) else {
+            return Ok(CharSwap::Itself);
+        };
+        if self.sandboxes[*n].id == target.id {
+            return Ok(CharSwap::Itself);
+        }
+        match target.char_row(role) {
+            Some(CharRow::Pair { biped, char }) => Ok(CharSwap::Replace {
+                biped: biped.clone(),
+                char: char.clone(),
+            }),
+            Some(CharRow::None) => Ok(CharSwap::Drop),
+            None => Err(Error::NoRow {
+                role: role.clone(),
+                file: target.file.clone(),
+            }),
+        }
+    }
+
+    /// The build error of the set: a role of any sandbox that another has
+    /// no row, alias or `none` for, naming the role and the file.
+    pub fn complete(&self) -> Result<(), Error> {
+        for s in &self.sandboxes {
+            for other in &self.sandboxes {
+                if other.id == s.id {
+                    continue;
+                }
+                for (role, row) in &s.roles {
+                    if matches!(row, Row::Tag(_)) && other.role_row(role).is_none() {
+                        return Err(Error::NoRow {
+                            role: role.clone(),
+                            file: other.file.clone(),
+                        });
+                    }
+                }
+                for (role, row) in &s.characters {
+                    if matches!(row, CharRow::Pair { .. }) && other.char_row(role).is_none() {
+                        return Err(Error::NoRow {
+                            role: role.clone(),
+                            file: other.file.clone(),
+                        });
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+// ---- the item ----
+
+fn read(job: &Job<'_>) -> Result<Sandbox, Failure> {
+    if job.item.kind != content::package::Kind::Sandbox {
+        return Err("not a sandbox item".into());
+    }
+    if job.item.tag.is_some() {
+        return Err("a sandbox item adds no tag: drop `tag`".into());
+    }
+    let source = job.item.source.as_deref().unwrap_or("");
+    let file = source.rsplit('/').next().unwrap_or(source);
+    let id = file
+        .strip_suffix(SUFFIX)
+        .ok_or_else(|| format!("{source}: a sandbox file ends in {SUFFIX}"))?;
+    let text = std::str::from_utf8(job.source).map_err(|e| format!("not text: {e}"))?;
+    let s = Sandbox::parse(source, text).map_err(|e| {
+        let why = e.to_string();
+        let line = None;
+        Failure { why, line }
+    })?;
+    if s.id != id {
+        return Err(format!("{source}: `sandbox: {}` must be {id:?}, the file's name", s.id).into());
+    }
+    Ok(s)
+}
+
+pub fn check(job: &Job<'_>) -> Result<(), Failure> {
+    read(job).map(drop)
+}
+
+/// Changes nothing in the map: the level build reads the set's sandboxes.
+/// The item is read again so a build stops on a bad one.
+pub fn apply(_cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
+    read(job).map(drop)
+}
