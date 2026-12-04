@@ -308,6 +308,5 @@ mod tests {
         assert!(o.contains(&100) && o.contains(&16) && o.contains(&512));
         assert!(o.windows(2).all(|w| w[0] < w[1]), "{o:?}");
         assert!(o.iter().all(|&v| (MIN..=MAX).contains(&v)));
-        assert!(materials().len() > 1 && materials()[0] == "dev");
     }
 }

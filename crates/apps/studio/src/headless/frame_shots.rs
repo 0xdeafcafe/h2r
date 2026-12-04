@@ -221,7 +221,8 @@ fn the_frame_screens_render_with_one_shape() {
             shot(&mut h, &mut app, &dir, "0f-block-out-textured");
             let shown = h.studio.viewport.blockout_textured.shown.clone().expect("the textured preview was drawn");
             assert_eq!(shown.textured, shown.shaders, "{shown:?}");
-            assert!(shown.shaders >= 3, "{shown:?}");
+            // Floor and wall faces only: the courtyard has no trim.
+            assert!(shown.shaders >= 2, "{shown:?}");
             assert!(shown.quick.is_some(), "Quick light: {:?}", shown.quick_error);
             let rendered = h.viewport(&mut app, 2).expect("the World");
             let mean = ViewportShot::mean(&rendered.rendered);

@@ -245,7 +245,10 @@ impl Convex {
             }
             match rest.clip(n, d, false, cutter_owner) {
                 Some(inside) => rest = inside,
-                None => return out,
+                // Nothing of the solid is inside the cutter: it takes nothing,
+                // and the solid stays whole rather than in the pieces the
+                // earlier planes split off.
+                None => return vec![self.clone()],
             }
         }
         out
