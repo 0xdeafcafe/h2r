@@ -37,7 +37,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x0002b400, EAX, EAX, EAX), // sim-native
     (0x0002e1e0, EAX, EAX, EAX), // sim-native
     (0x00030710, EAX | ECX | EDX | EDI, EAX | ECX | EDX | EDI, EAX | ECX | EDX | EDI), // render-frame
-    (0x00030830, EAX | ECX | EDX | EBX | ESI, EAX | ECX | EDX | EBX | ESI, EAX | ECX | EDX | EBX | ESI), // native-particles
+    (0x00030830, ECX | EDX | EBX | ESI, ECX | EDX | EBX | ESI, ECX | EDX | EBX | ESI), // native-particles
     (0x00030bf0, EAX, EAX, EAX), // native-simulation-physics, sim-native
     (0x00030e30, EBX | ESI | EDI, EBX | ESI | EDI, EBX | ESI | EDI), // hs-runtime
     (0x0003b8a0, 0, 0, ECX | EDX), // render-front-end
@@ -51,7 +51,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x00042cf0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // render-frame
     (0x00043740, EBX | ESI | EDI, EBX | ESI | EDI, EBX | ESI | EDI), // render-frame
     (0x0004f010, 0, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // render-frame
-    (0x000501e0, EAX | ECX | EDX | ESI, EAX | ECX | EDX | ESI, EAX | ECX | EDX | ESI), // native-particles
+    (0x000501e0, ECX | EDX | ESI, ECX | EDX | ESI, ECX | EDX | ESI), // native-particles
     (0x000508d0, EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // render-frame
     (0x00053750, ESI, EAX | ESI, EAX | EBX | ESI), // sim-tick
     (0x00059360, 0, EBX | ESI | EDI, EBX | ESI | EDI), // campaign-loading

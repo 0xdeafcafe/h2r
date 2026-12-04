@@ -54,6 +54,16 @@ pub(super) const NOT_NEEDED: &[NotNeeded] = &[
         "edi: push edi at 0x1e113 saves it; mov edi,[468758h] at 0x1e174 writes it before 0x13e1a0 (0x1e1a7), the only callee that reads edi. 0x3312cc (0x1e128/0x1e14b) has live in []; pop edi at 0x1e1ac",
     ),
     n(
+        0x00030830,
+        EAX,
+        "eax: 0x30830 reads it only as ah or al after a write: lahf at 0x30892, 0x3094b, 0x30a42, 0x30b64, 0x30b6d, 0x30bb5 and 0x30bc7 write ah before each test ah,44h; mov al,[esp+38h] at 0x30984 and mov al,[esp+3Ch] at 0x30b73 write al before test al,al; mov eax,1 at 0x30bcd and xor eax,eax at 0x30be2 are full writes; no call in the function. Retail's caller 0x4f969 sets ecx, edx, ebx and esi and pushes three words, not eax",
+    ),
+    n(
+        0x000501e0,
+        EAX,
+        "eax: 0x501e0 reads it only through ah: lahf at 0x50243 and 0x5030b write ah before each test ah,44h (0x50244, 0x5030c); the later mov eax,[ecx+14h] at 0x50507 is a full write; no other eax/al/ax use, no call in the function. Retail's caller 0x4f8c3 sets only al (mov al,[esp+20E4h] at 0x4f8b0)",
+    ),
+    n(
         0x00059890,
         EBX | ESI | EDI,
         "ebx: push ebx at 0x5989e saves it; only bl is used (xor bl,bl 0x5989f, mov bl,1 0x598d6, mov al,bl 0x598de), pop 0x598e0; callees 0x59bd0 (push 0x59bd7, xor ebx 0x59bdd) and 0x65770 (push 0x65771, mov ebx,[edi+7650h] 0x65772) write it before reading; esi: 0x59890 never touches esi; its callees save it and write it before reading: 0x59bd0 (push 0x59be1, writes at 0x59c32 or 0x59c98 on every path) and 0x65770 (push 0x65778, mov esi,[edi+10h] 0x65779); edi: push edi at 0x598a3 saves it; mov edi,eax at 0x598a4 writes it before any read",

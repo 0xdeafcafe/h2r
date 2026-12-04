@@ -218,8 +218,8 @@ async fn draw_rows(cx: &Cx, first: u32, end: u32) -> Result<u64, EntryError> {
         return Ok(0);
     };
     let mut drawn = 0;
-    for row in order {
-        drawn += u64::from(draw_row(cx, u32::from(row)).await?);
+    for (position, row) in order.into_iter().enumerate() {
+        drawn += u64::from(draw_row(cx, position as u32, u32::from(row)).await?);
     }
     Ok(drawn)
 }
@@ -227,12 +227,11 @@ async fn draw_rows(cx: &Cx, first: u32, end: u32) -> Result<u64, EntryError> {
 /// Row `row` as the dispatch calls its handler (`0x0001e3e3`, `call ecx`
 /// with the entry's `+0x24`, the payload): whether it drew a particle
 /// location.
-async fn draw_row(cx: &Cx, row: u32) -> Result<bool, EntryError> {
-    let (handler, data) = cx.read(|m| -> Result<_, MemFault> {
-        let entry = m
-            .u32(lists::SORTED_ENTRIES)?
-            .wrapping_add(row * lists::SORTED_ENTRY);
-        Ok((m.u32(entry.wrapping_add(0x20))?, entry.wrapping_add(0x24)))
+async fn draw_row(cx: &Cx, position: u32, row: u32) -> Result<bool, EntryError> {
+    let (entries, handler, data) = cx.read(|m| -> Result<_, MemFault> {
+        let entries = m.u32(lists::SORTED_ENTRIES)?;
+        let entry = entries.wrapping_add(row * lists::SORTED_ENTRY);
+        Ok((entries, m.u32(entry.wrapping_add(0x20))?, entry.wrapping_add(0x24)))
     })?;
     match handler {
         SORTED_PARTICLES => {
@@ -249,7 +248,11 @@ async fn draw_row(cx: &Cx, row: u32) -> Result<bool, EntryError> {
             // (`native_billboards`), which makes them billboards.
             let counter = if handler == LIGHT_VOLUME_ROWS { &LIGHT_VOLUMES } else { &LIGHTNING };
             counter.fetch_add(1, Ordering::Relaxed);
-            cx.call(GuestCall::new(handler).args([data]).reserve(fx::RESERVE)).await?;
+            // The dispatch's registers at `call ecx` (0x0001e3f1): EBX the
+            // entries (`mov ebx,[4B6288h]` 0x1e3da), ESI the loop position,
+            // EDI 0 (`xor edi,edi` 0x1e3c2).
+            cx.call(GuestCall::new(handler).ebx(entries).esi(position).edi(0).args([data]).reserve(fx::RESERVE))
+                .await?;
             Ok(false)
         }
         BEAM_ROWS => {
@@ -276,6 +279,9 @@ pub(super) async fn queue_contrails(cx: &Cx) -> Result<u32, EntryError> {
                 let call = GuestCall::new(CONTRAIL_QUEUE)
                     .esi(record)
                     .ebx(definition)
+                    // The walk's channel counter (`xor edi,edi` 0x42b9d,
+                    // `push edi` 0x42bbf, `inc edi` 0x42bc9).
+                    .edi(channel)
                     .args([channel])
                     .reserve(fx::RESERVE);
                 cx.call(call).await?;
