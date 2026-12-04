@@ -48,6 +48,7 @@ narrower under it.
 | the link's editor | the chain has a link in front (`bench_of`) |
 | an editor with no address yet (variants, playlists, screens, HUD, textures, voice, Forge, a source asset, a package) | it is the document in front; the chain goes back to Here (`sync::off_chain`) |
 | the level's lenses (Playtest, Cinematics, Scripts, Live) | at Here on a level |
+| a bench of [benches.md](benches.md) (design) | its destination's link is in front |
 | how to fill it | nothing open |
 
 With no store, no source and no map, the first start (`workspace::first_start`)
@@ -94,6 +95,10 @@ A node has one type and one destination, whatever address names it
 
 A tag also has the lenses `fields`, `bytes`, `live` and `patches` after its
 `primary` lens (`lens_ok`).
+
+The bodies of the HUD, Screen, Timeline, Motion and Effect destinations, a
+sound's Mouth lens and a level's Light lens are designed in
+[benches.md](benches.md), with the groups each takes.
 
 ## The chip
 
