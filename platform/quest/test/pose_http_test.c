@@ -76,5 +76,23 @@ int main(void) {
     memset(&response, 0, sizeof(response));
     assert(pose_http_read_response(line, bytes, &no_body, &response));
     assert(pose_http_accepted(&response) && response.error[0] == 0);
+    assert(!response.panel_valid); // no header, no panel
+
+    const char panel[] =
+        "HTTP/1.1 204 No Content\r\n"
+        "x-h2-panel: 0.00000,1.60000,-2.00000,0.00000,0.00000,0.00000,1.00000,"
+        "1.60000,0.90000,0.00400,0.02500,1.00000\r\n\r\n";
+    fixture_reader with_panel = {panel, sizeof(panel) - 1, 0, 1};
+    memset(&response, 0, sizeof(response));
+    assert(pose_http_read_response(line, bytes, &with_panel, &response));
+    assert(response.panel_valid);
+    assert(response.panel[1] == 1.6f && response.panel[2] == -2.0f && response.panel[6] == 1.0f);
+    assert(response.panel[7] == 1.6f && response.panel[8] == 0.9f && response.panel[11] == 1.0f);
+
+    const char short_panel[] = "HTTP/1.1 204 No Content\r\nx-h2-panel: 1,2,3\r\n\r\n";
+    fixture_reader bad_panel = {short_panel, sizeof(short_panel) - 1, 0, 1};
+    memset(&response, 0, sizeof(response));
+    assert(pose_http_read_response(line, bytes, &bad_panel, &response));
+    assert(!response.panel_valid); // a header that names fewer than twelve is none
     return 0;
 }

@@ -42,6 +42,7 @@ pub struct VrTuning {
     pub arm_ik: ArmIk,
     pub cull: Cull,
     pub grunt_throw: GruntThrow,
+    pub menu: Menu,
 }
 
 impl Default for VrTuning {
@@ -61,6 +62,7 @@ impl Default for VrTuning {
             arm_ik: ArmIk::default(),
             cull: Cull::default(),
             grunt_throw: GruntThrow::default(),
+            menu: Menu::default(),
         }
     }
 }
@@ -118,6 +120,11 @@ impl VrTuning {
             ("cull.ceiling_deg", self.cull.ceiling_deg),
             ("grunt_throw.cap_mps", self.grunt_throw.cap_mps),
             ("grunt_throw.gain", self.grunt_throw.gain),
+            ("menu.distance_m", self.menu.distance_m),
+            ("menu.width_m", self.menu.width_m),
+            ("menu.ray_width_m", self.menu.ray_width_m),
+            ("menu.dot_m", self.menu.dot_m),
+            ("menu.trigger_press", self.menu.trigger_press),
         ];
         for (name, v) in positive {
             if !(v.is_finite() && v > 0.0) {
@@ -182,7 +189,61 @@ impl VrTuning {
         if g.assist_cone_deg >= 90.0 {
             return Err(format!("grunt_throw.assist_cone_deg must be under 90, not {}", g.assist_cone_deg));
         }
+        if !self.menu.drop_m.is_finite() {
+            return Err(format!("menu.drop_m must be a number, not {}", self.menu.drop_m));
+        }
+        if self.menu.trigger_release <= 0.0
+            || !self.menu.trigger_release.is_finite()
+            || self.menu.trigger_release >= self.menu.trigger_press
+            || self.menu.trigger_press > 1.0
+        {
+            return Err("menu.trigger_release must be above 0 and below trigger_press, which is at most 1".into());
+        }
         self.arm_ik.check()
+    }
+}
+
+/// The menu panel: in VR a menu (the main menu, Pause, a dialog) is a flat
+/// panel standing in the world where the head looked when the menu opened,
+/// showing the menu frame, with a laser pointer from a controller
+/// (`game_vr::menu_panel`, docs/extensions/game/vr-menu-panel.md).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Menu {
+    /// The main menu is a panel like Pause. Off, the main menu draws in the
+    /// tracked eyes, head-locked.
+    pub panel: bool,
+    /// Metres ahead of the head, along its level heading, the panel stands.
+    pub distance_m: f32,
+    /// The panel's width, metres; its height follows the frame's aspect.
+    pub width_m: f32,
+    /// Metres the panel's centre stands below the head's eye height.
+    pub drop_m: f32,
+    /// The laser comes from the left controller (a left-handed player); the
+    /// right otherwise.
+    pub dominant_left: bool,
+    /// The laser's thickness, metres.
+    pub ray_width_m: f32,
+    /// The dot at the laser's hit, its diameter in metres.
+    pub dot_m: f32,
+    /// The trigger value that clicks, and the one it releases at.
+    pub trigger_press: f32,
+    pub trigger_release: f32,
+}
+
+impl Default for Menu {
+    fn default() -> Self {
+        Self {
+            panel: true,
+            distance_m: 2.0,
+            width_m: 1.6,
+            drop_m: 0.0,
+            dominant_left: false,
+            ray_width_m: 0.004,
+            dot_m: 0.025,
+            trigger_press: 0.6,
+            trigger_release: 0.4,
+        }
     }
 }
 

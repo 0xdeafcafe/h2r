@@ -156,3 +156,19 @@ grunt_throw:
   pulse_grab: 0.4
   pulse_release: 0.9
   pulse_ticks: 3
+
+# The menu panel (panel: false puts the main menu back in the tracked eyes): a menu stands this far ahead of the head (distance_m), this
+# wide (width_m), drop_m below eye height; the laser comes from the right
+# controller, or the left with dominant_left, drawn ray_width_m thick with a
+# dot_m dot; the trigger clicks at trigger_press and lets go at
+# trigger_release.
+menu:
+  panel: true
+  distance_m: 2.0
+  width_m: 1.6
+  drop_m: 0.0
+  dominant_left: false
+  ray_width_m: 0.004
+  dot_m: 0.025
+  trigger_press: 0.6
+  trigger_release: 0.4

@@ -472,7 +472,9 @@ pub fn latch() -> Option<ImmersivePose> {
 /// Copy one sample, extent and draw mode for both eyes and their readback.
 pub(crate) fn latch_for_draw(menu_up: bool, main_menu_scene: bool) -> Option<Drawn> {
     let mut state = lock();
-    let main_menu = state.sample.is_some() && main_menu_scene;
+    // The main menu is a panel like Pause unless the tuning turns that off
+    // (`frame_types::vr_tuning::Menu::panel`).
+    let main_menu = state.sample.is_some() && main_menu_scene && !frame_types::vr_tuning::get().menu.panel;
     // The retail menu runs its director with the cinematic bit set. Its
     // world view owns immersion, while UI-only menu scenes stay floating.
     let cinematic = !main_menu && (state.cinematic || state.menu || menu_up);
@@ -2269,7 +2271,13 @@ mod tests {
         set_menu(true);
         set_cinematic(true);
         assert!(main_menu(), "the world scene must carry the menu stamp");
+        let panel = latch_for_draw(true, true).unwrap();
+        assert!(!panel.main_menu && panel.cinematic, "the main menu is a panel, drawn flat, by default");
+        let mut tuning = frame_types::vr_tuning::VrTuning::default();
+        tuning.menu.panel = false;
+        frame_types::vr_tuning::set(tuning);
         let drawn = latch_for_draw(true, true).unwrap();
+        frame_types::vr_tuning::reset();
         assert!(drawn.main_menu, "the menu owns the pointer and draws immersive");
         assert!(!drawn.cinematic);
         let camera = RenderCamera { forward: [0.8, 0.0, 0.6], up: [-0.6, 0.0, 0.8], ..retail() };

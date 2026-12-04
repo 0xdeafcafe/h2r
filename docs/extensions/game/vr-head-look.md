@@ -553,10 +553,12 @@ more than `MAX_MOVE` or turns past 120 degrees between scenes also cuts
 Each draw latches both tracked eyes on the smoothed director camera, with
 their translations, rotations and asymmetric headset lenses. Hand aim's
 body heading, the vehicle chase anchor and the gameplay HUD are bypassed.
-The record uses mode 1 with `FLAG_MAIN_MENU` so the headset submits a
-projection layer and keeps the controller pointer active.
+The main menu is a panel like Pause ([vr-menu-panel.md](vr-menu-panel.md)):
+the draw is floating and the laser drives the pointer. With `menu.panel` off
+the record uses mode 1 with `FLAG_MAIN_MENU` so the headset submits a
+projection layer, and no pointer is active.
 
-While Pause owns the pointer or the cinematic byte is set, both eyes ride
+While a menu owns the pointer or the cinematic byte is set, both eyes ride
 the retail camera with the head-frame IPD. UI-only scenes in the main-menu
 mode, such as loading, use the same floating presentation. The draw
 latches this mode once for both eyes and the stream record. Mode 0 displays
@@ -827,13 +829,11 @@ grip is released; Menu pressed first is a plain Menu. The app
 controllers each frame after `xrSyncActions`; with no focus the sample
 is not sent and the Mac sees silence.
 
-On the floating screen, each controller's aim ray hits the same panel
-the Quest draws (`pose.c::pointer_step`). Its per-eye coordinates start
-at the top left. Either trigger clicks, and B goes back. Trigger presses
-survive a replaced or failed pose send while that ray stays on the panel.
-
-The host only applies the rays on an accepted pose while a menu owns the
-pad. Leaving the panel or disconnecting clears the ray.
+On the menu panel the dominant controller's aim ray is the pointer and its
+trigger the click; the host does the hit test against the panel it placed
+(`menu_panel::drive`, [vr-menu-panel.md](vr-menu-panel.md)), only on an
+accepted pose while a menu owns the pad. B goes back. Leaving the panel or
+disconnecting clears the ray. The post's `pointers` field is not read.
 
 The answer to each post may carry `x-h2-rumble: <left u16>,<right u16>`;
 the app applies it to the controllers' motors every frame it lasts
@@ -876,7 +876,7 @@ dead connection cannot freeze the head.
 | Store (drawing) | `input::hands::set_at`; `input::hands::current()` as posted, `at(instant)` carried on by `p + v dt` and `exp(w dt/2) * q` for at most 50 ms; silent for `HELD_FOR` (1 s) reads `None`. The gun's per-draw placement and `vr.hands` read it; nothing in the sim does |
 | Admit (sim) | `input::hand_admit::submit(0, Sample)`: head, hands, grips and right stick as one sample keyed `(epoch, id)`, read only by the tick ([Admitted inputs](#admitted-inputs)) |
 | Pad | `input::backend::headset::Headset::push`; the backend `HeadsetPads` is the game's port 0 pad |
-| Answer | the 204 carries `x-h2-rumble: <left u16>,<right u16>`, the motors the game last set, on every immersive answer |
+| Answer | the 204 carries `x-h2-rumble: <left u16>,<right u16>`, the motors the game last set, on every immersive answer, and with a menu up `x-h2-panel` ([vr-menu-panel.md](vr-menu-panel.md)) |
 
 `pad.b` and `pad.edge` use one mask per Touch button (`input::backend::headset::bit`, matching `pose.h` on the headset):
 
@@ -1338,6 +1338,7 @@ runs unchanged.
 | `cull` | the reprojection latency and the floor and ceiling of the cull margin | `native_render::immersive` (`reprojection_margin`) |
 | `hand_pose` | the grip's place with no weapon root, the fist of a weapon with no grip | `native_render::hand_pose` |
 | `arm_ik` | the arms' IK: the shoulders, the elbow pole and its bias, reach and stretch, the two-handed span and fore-grip reach, the free wrist, the retail layers' weights, settle time and travel ([Arms from the hands](#arms-from-the-hands)) | `native_render::hand_pose::arms` |
+| `menu` | the menu panel's distance, width, drop, the laser's hand, thickness and dot, the trigger's click levels, whether the main menu is a panel | `game_vr::menu_panel`, `native_render::immersive::latch_for_draw` ([vr-menu-panel.md](vr-menu-panel.md#tuning)) |
 | `grunt_throw` | a thrown Grunt's speed cap and gain, its spin, the throw assist's cone, share, maximum and range, the hand's pulses | `game::grunt_carry_glue` ([vr-grunt-carry.md](vr-grunt-carry.md#throw)) |
 
 Each reader calls `vr_tuning::get()` where it uses a value, so a change reaches
