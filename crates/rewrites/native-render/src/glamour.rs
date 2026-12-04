@@ -10,10 +10,18 @@
 //! the scene is written), so the walk's hashes do not move with it, and it
 //! runs per eye on the eye's own targets and camera ([`Glamour::apply`]).
 //!
+//! It also gives the frame shape and contact where retail's reads flat
+//! (glamour.md, "Depth and contact"): a cavity term from the scene's
+//! depth (creases darkened, ridges lifted, worked out at 1/4 size in the
+//! bright pass and carried in the bloom level's alpha), deeper object
+//! shadows ([`shadow_strength`], `frame_graph::shadows`) and a stronger
+//! Contact occlusion ([`contact_strength`], `frame_graph::contact`).
+//!
 //! Cost (estimates, about 0.5 ms a frame at 4x, per eye in stereo): bloom
 //! works at 1/4 and 1/16 of the scene's size, so its six passes touch a
 //! small share of the pixels; the full-size work is the scene copy and one
-//! composite pass.
+//! composite pass. The cavity adds nine depth loads per 1/4 texel (about
+//! half a load per pixel) and one alpha read in the composite.
 
 use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
@@ -50,6 +58,21 @@ pub struct Look {
     /// The glass boost (`shaders::psh::ssr::March::glass`): a cube
     /// reflection in the env-map layer is scaled by `1 + glass * F`.
     pub glass: f32,
+    /// The cavity term ([`cavity`]): how much a full crease darkens and a
+    /// full ridge lifts the scene's colour.
+    pub crease: f32,
+    pub ridge: f32,
+    /// The cavity's tap radius in world units, and how far (in radii) a
+    /// tap's depth may step before the pair is a silhouette and dropped.
+    pub cavity_radius: f32,
+    pub cavity_reach: f32,
+    /// Object shadows ([`shadow_strength`]): the caster's strength `s`
+    /// becomes `1 - (1 - s)^(1 + shadow)`, never past `shadow_cap` and
+    /// never under `s`.
+    pub shadow: f32,
+    pub shadow_cap: f32,
+    /// The Contact row's strength is scaled by this ([`contact_strength`]).
+    pub contact: f32,
 }
 
 impl Look {
@@ -67,10 +90,101 @@ impl Look {
         glare_radius: 0.22,
         sun: 0.35,
         glass: 1.2,
+        crease: 0.45,
+        ridge: 0.12,
+        cavity_radius: 0.12,
+        cavity_reach: 3.0,
+        shadow: 0.8,
+        shadow_cap: 0.85,
+        contact: 1.5,
     };
 }
 
-/// The block the shader reads (`glamour.wgsl`, `Params`): four vectors.
+/// What the cavity needs of the view drawn last: its far plane and how many
+/// target pixels one world unit spans at view depth 1.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lens {
+    pub far: f32,
+    pub pixels_per_unit: f32,
+}
+
+impl Lens {
+    /// `camera`'s lens on a view of `rect` (`x, y, width, height` in
+    /// target texels); `None` for an unusable camera or an empty view.
+    pub fn of(camera: &frame_scene::RenderCamera, rect: [f32; 4]) -> Option<Self> {
+        let ys = camera.projection()[1][1];
+        let lens = Self { far: camera.far, pixels_per_unit: ys * rect[3] * 0.5 };
+        (camera.is_usable() && lens.pixels_per_unit.is_finite() && lens.pixels_per_unit > 0.0).then_some(lens)
+    }
+}
+
+/// Below this many target pixels a cavity tap is noise: the term fades in
+/// between it and twice it.
+pub const CAVITY_MIN_PIXELS: f32 = 1.5;
+/// The longest tap, in target pixels (the near first-person parts).
+pub const CAVITY_MAX_PIXELS: f32 = 64.0;
+/// A pair's gap, in tap radii, that counts as flat.
+pub const CAVITY_DEAD: f32 = 0.05;
+
+/// The tap's length in target pixels for a surface at view depth `w`, and
+/// how much of the term shows there (0 where the tap is under
+/// [`CAVITY_MIN_PIXELS`]). The WGSL `cavity` reads the same.
+pub fn cavity_tap(look: &Look, lens: &Lens, w: f32) -> (f32, f32) {
+    let px = look.cavity_radius * lens.pixels_per_unit / w.max(1e-4);
+    let t = ((px - CAVITY_MIN_PIXELS) / CAVITY_MIN_PIXELS).clamp(0.0, 1.0);
+    (px.min(CAVITY_MAX_PIXELS), t * t * (3.0 - 2.0 * t))
+}
+
+/// The cavity at a surface of view depth `w` whose taps at `world` units
+/// across the screen read the depths `pairs` (each tap and its opposite):
+/// `(concave, convex)`, each the mean over the pairs kept, in `[0, 1]`.
+///
+/// A plane's `1/w` is linear across the screen, so the plane through a
+/// pair is at the harmonic mean of its depths, and the surface's gap from
+/// it (in tap radii) is the bend: nearer than the plane is convex (a
+/// ridge), farther is concave (a crease, a foot on the floor, a body
+/// against a wall). A pair that steps more than `reach` world units in
+/// depth crosses a silhouette and is dropped, so nothing darkens around
+/// an object standing far in front of what is behind it.
+pub fn cavity(w: f32, pairs: &[(f32, f32)], world: f32, reach: f32) -> (f32, f32) {
+    let (mut concave, mut convex, mut kept) = (0.0, 0.0, 0.0);
+    for &(a, b) in pairs {
+        if !((a - w).abs() <= reach && (b - w).abs() <= reach && a > 0.0 && b > 0.0) {
+            continue;
+        }
+        let plane = 2.0 / (1.0 / a + 1.0 / b);
+        let gap = (w - plane) / world;
+        concave += (gap - CAVITY_DEAD).clamp(0.0, 1.0);
+        convex += (-gap - CAVITY_DEAD).clamp(0.0, 1.0);
+        kept += 1.0;
+    }
+    if kept == 0.0 { (0.0, 0.0) } else { (concave / kept, convex / kept) }
+}
+
+/// What the cavity multiplies the colour by.
+pub fn cavity_shade(look: &Look, (concave, convex): (f32, f32), shown: f32) -> f32 {
+    1.0 - look.crease * shown * concave + look.ridge * shown * convex
+}
+
+/// A caster's object-shadow strength under the Glamour row `on`: retail's
+/// `strength` off; on, deepened towards 1 by [`Look::shadow`], capped at
+/// [`Look::shadow_cap`] and never lighter than retail's.
+pub fn shadow_strength(strength: f32, on: bool) -> f32 {
+    let l = Look::GLAMOUR;
+    if !on || !strength.is_finite() {
+        return strength;
+    }
+    let s = strength.clamp(0.0, 1.0);
+    let deep = 1.0 - (1.0 - s).powf(1.0 + l.shadow);
+    deep.min(l.shadow_cap).max(s)
+}
+
+/// The Contact row's strength under the Glamour row `on`.
+pub fn contact_strength(on: bool) -> f32 {
+    crate::contact_ao::STRENGTH * if on { Look::GLAMOUR.contact } else { 1.0 }
+}
+
+/// The block the shader reads (`glamour.wgsl`, `Params`): six vectors.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct Params {
@@ -82,19 +196,29 @@ pub struct Params {
     pub sun: [f32; 4],
     /// The glare's tint and radius.
     pub glare: [f32; 4],
+    /// Crease, ridge, tap radius (world units), reach (radii).
+    pub cavity: [f32; 4],
+    /// Far plane, pixels per world unit at depth 1, 1 when the cavity
+    /// draws, unused.
+    pub lens: [f32; 4],
 }
 
 impl Params {
     /// The block for `look` on a target of `size`, the sun at `sun` (its uv
-    /// on the target) when it is in front of the eye.
-    pub fn new(look: &Look, size: (u32, u32), sun: Option<[f32; 2]>) -> Self {
+    /// on the target) when it is in front of the eye, and the cavity drawn
+    /// through `lens` when there is one.
+    pub fn new(look: &Look, size: (u32, u32), sun: Option<[f32; 2]>, lens: Option<Lens>) -> Self {
         let [r, g, b] = look.glare_tint;
         let (u, v, ahead) = sun.map_or((0.5, 0.5, 0.0), |[u, v]| (u, v, 1.0));
+        let shows = look.crease > 0.0 || look.ridge > 0.0;
+        let lens = lens.filter(|_| shows).map_or([0.0; 4], |l| [l.far, l.pixels_per_unit, 1.0, 0.0]);
         Self {
             bloom: [look.threshold, look.knee, look.near_gain, look.far_gain],
             grade: [look.shoulder, look.contrast, look.saturation, look.glare],
             sun: [u, v, ahead, size.0.max(1) as f32 / size.1.max(1) as f32],
             glare: [r, g, b, look.glare_radius],
+            cavity: [look.crease, look.ridge, look.cavity_radius, look.cavity_reach],
+            lens,
         }
     }
 }
@@ -179,6 +303,8 @@ struct Sized {
     copy_view: wgpu::TextureView,
     /// Per level: the level's texture and the scratch of its blur.
     levels: [[wgpu::TextureView; 2]; 2],
+    /// What the depth slot binds when the scene has no depth: one texel.
+    no_depth: wgpu::TextureView,
 }
 
 fn texture_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
@@ -235,6 +361,16 @@ impl Glamour {
                 texture_entry(2),
                 texture_entry(3),
                 texture_entry(4),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 5,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -300,20 +436,33 @@ impl Glamour {
                     view(&texture(device, "Glamour bloom scratch", at, BLOOM_FORMAT, attachment)),
                 ]
             };
-            self.sized = Some(Sized { size, copy_view: view(&copy), copy, levels: [level(0), level(1)] });
+            let no_depth = view(&texture(
+                device,
+                "Glamour no depth",
+                (1, 1),
+                wgpu::TextureFormat::Depth32Float,
+                wgpu::TextureUsages::TEXTURE_BINDING,
+            ));
+            self.sized = Some(Sized { size, copy_view: view(&copy), copy, levels: [level(0), level(1)], no_depth });
         }
         self.sized.as_ref().expect("sized above")
     }
 
     /// Records the passes on `encoder`: `scene`'s colour grown, glared and
-    /// graded in place from a copy of it. Returns the passes recorded.
+    /// graded in place from a copy of it, and shaped by the cavity of
+    /// `depth` (the scene's W-buffer) seen through `lens`. With no depth of
+    /// the scene's size or no lens the cavity is not drawn. Returns the
+    /// passes recorded.
+    #[allow(clippy::too_many_arguments)]
     pub fn apply(
         &mut self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         scene: &Target,
+        depth: Option<&Target>,
         look: &Look,
         sun: Option<[f32; 2]>,
+        lens: Option<Lens>,
     ) -> u64 {
         assert_eq!(scene.format, COLOUR_FORMAT, "glamour: the scene's colour is {:?}", scene.format);
         assert_eq!(scene.level, 0, "glamour: the scene's colour is mip level {}", scene.level);
@@ -324,9 +473,19 @@ impl Glamour {
             sized.copy.as_image_copy(),
             wgpu::Extent3d { width: scene.size.0, height: scene.size.1, depth_or_array_layers: 1 },
         );
+        let depth_view = depth.filter(|d| d.format.has_depth_aspect() && d.size == scene.size && d.level == 0).map(|d| {
+            d.texture.create_view(&wgpu::TextureViewDescriptor {
+                label: Some("Glamour depth"),
+                aspect: wgpu::TextureAspect::DepthOnly,
+                mip_level_count: Some(1),
+                ..Default::default()
+            })
+        });
+        let lens = lens.filter(|_| depth_view.is_some());
+        let depth_view = depth_view.as_ref().unwrap_or(&sized.no_depth);
         let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Glamour params"),
-            contents: bytemuck::bytes_of(&Params::new(look, scene.size, sun)),
+            contents: bytemuck::bytes_of(&Params::new(look, scene.size, sun, lens)),
             usage: wgpu::BufferUsages::UNIFORM,
         });
         let group = |a: &wgpu::TextureView, b: &wgpu::TextureView, c: &wgpu::TextureView| {
@@ -339,6 +498,7 @@ impl Glamour {
                     wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(a) },
                     wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(b) },
                     wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(c) },
+                    wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(depth_view) },
                 ],
             })
         };
@@ -389,14 +549,106 @@ mod tests {
     }
 
     #[test]
-    fn the_block_is_four_vectors_the_shader_reads() {
-        assert_eq!(std::mem::size_of::<Params>(), 64);
-        let p = Params::new(&Look::GLAMOUR, (1920, 1080), Some([0.25, 0.1]));
+    fn the_block_is_six_vectors_the_shader_reads() {
+        assert_eq!(std::mem::size_of::<Params>(), 96);
+        let p = Params::new(&Look::GLAMOUR, (1920, 1080), Some([0.25, 0.1]), None);
         assert_eq!(p.bloom, [0.72, 0.2, 0.35, 0.45]);
         assert_eq!(p.sun[..3], [0.25, 0.1, 1.0]);
         assert!((p.sun[3] - 16.0 / 9.0).abs() < 1e-6);
-        assert_eq!(Params::new(&Look::GLAMOUR, (1, 1), None).sun[2], 0.0, "no sun, no glare");
-        assert_eq!(Params::new(&Look::GLAMOUR, (0, 0), None).sun[3], 1.0, "an empty target does not divide by zero");
+        assert_eq!(Params::new(&Look::GLAMOUR, (1, 1), None, None).sun[2], 0.0, "no sun, no glare");
+        assert_eq!(Params::new(&Look::GLAMOUR, (0, 0), None, None).sun[3], 1.0, "an empty target does not divide by zero");
+        assert_eq!(p.lens[2], 0.0, "no lens, no cavity");
+        let lens = Lens { far: 1024.0, pixels_per_unit: 800.0 };
+        let p = Params::new(&Look::GLAMOUR, (1920, 1080), None, Some(lens));
+        assert_eq!(p.lens, [1024.0, 800.0, 1.0, 0.0]);
+        let l = Look::GLAMOUR;
+        assert_eq!(p.cavity, [l.crease, l.ridge, l.cavity_radius, l.cavity_reach]);
+        let flat = Look { crease: 0.0, ridge: 0.0, ..l };
+        assert_eq!(Params::new(&flat, (8, 8), None, Some(lens)).lens[2], 0.0, "a look with no cavity draws none");
+    }
+
+    #[test]
+    fn a_lens_is_the_projections_vertical_scale_over_half_the_view() {
+        let c = crate::contact_ao::tests::camera();
+        let ys = c.projection()[1][1];
+        let lens = Lens::of(&c, [0.0, 60.0, 1280.0, 720.0]).unwrap();
+        assert!((lens.pixels_per_unit - ys * 360.0).abs() < 1e-3);
+        assert_eq!(lens.far, c.far);
+        assert_eq!(Lens::of(&c, [0.0, 0.0, 0.0, 0.0]), None, "an empty view");
+        assert_eq!(Lens::of(&frame_scene::RenderCamera { far: 0.0, ..c }, [0.0, 0.0, 8.0, 8.0]), None, "an unusable camera");
+    }
+
+    /// Depths along a screen line of a plane: `1/w` linear in the pixel.
+    fn plane(a: f32, b: f32, x: f32) -> f32 {
+        1.0 / (a + b * x)
+    }
+
+    #[test]
+    fn a_plane_has_no_cavity_however_steep() {
+        for (a, b) in [(0.1, 0.0), (0.1, 0.002), (0.1, -0.004), (0.02, 0.0009)] {
+            let w = plane(a, b, 0.0);
+            let pairs: Vec<(f32, f32)> = [4.0, 9.0, 16.0, 30.0].iter().map(|&r| (plane(a, b, r), plane(a, b, -r))).collect();
+            assert_eq!(cavity(w, &pairs, 0.1, 1e6), (0.0, 0.0), "plane {a} {b}");
+        }
+    }
+
+    #[test]
+    fn a_crease_darkens_a_ridge_lifts_and_a_silhouette_is_dropped() {
+        let l = Look::GLAMOUR;
+        // A floor meeting a wall: one tap nearer on the floor, the other on the wall.
+        let crease = cavity(10.0, &[(9.8, 10.0)], 0.2, 0.6);
+        assert!(crease.0 > 0.3 && crease.1 == 0.0, "{crease:?}");
+        let shade = cavity_shade(&l, crease, 1.0);
+        assert!(shade < 1.0 && shade > 1.0 - l.crease, "{shade}");
+        // A box's edge: the tap over its top is farther.
+        let ridge = cavity(10.0, &[(10.2, 10.0)], 0.2, 0.6);
+        assert!(ridge.1 > 0.3 && ridge.0 == 0.0, "{ridge:?}");
+        assert!(cavity_shade(&l, ridge, 1.0) > 1.0 && cavity_shade(&l, ridge, 1.0) <= 1.0 + l.ridge);
+        // A body far in front of a wall: the pair crosses its silhouette.
+        assert_eq!(cavity(10.0, &[(30.0, 10.0)], 0.2, 0.6), (0.0, 0.0));
+        // The kept pairs are averaged; the dropped ones do not dilute them.
+        assert_eq!(cavity(10.0, &[(9.8, 10.0), (30.0, 10.0)], 0.2, 0.6), crease);
+        // A bend under the dead band is flat.
+        assert_eq!(cavity(10.0, &[(9.999, 10.0)], 0.2, 0.6), (0.0, 0.0));
+        assert_eq!(cavity_shade(&l, (0.0, 0.0), 1.0), 1.0);
+        assert_eq!(cavity_shade(&l, crease, 0.0), 1.0, "nothing where the tap is too short to see");
+    }
+
+    #[test]
+    fn the_tap_fades_out_with_distance_and_is_capped_near() {
+        let l = Look::GLAMOUR;
+        let lens = Lens { far: 1024.0, pixels_per_unit: 1000.0 };
+        let (px, shown) = cavity_tap(&l, &lens, 10.0);
+        assert!((px - 12.0).abs() < 1e-4 && shown == 1.0, "{px} {shown}");
+        assert_eq!(cavity_tap(&l, &lens, 0.01).0, CAVITY_MAX_PIXELS, "the first person's parts");
+        assert_eq!(cavity_tap(&l, &lens, 200.0).1, 0.0, "under 1.5 pixels: nothing");
+        let mid = cavity_tap(&l, &lens, l.cavity_radius * 1000.0 / 2.25).1;
+        assert!((mid - 0.5).abs() < 1e-4, "half way through the fade: {mid}");
+    }
+
+    #[test]
+    fn glamour_deepens_object_shadows_within_the_cap_and_off_is_retail() {
+        let cap = Look::GLAMOUR.shadow_cap;
+        for s in [0.0, 0.1, 0.3, 0.5, 0.84, 0.9, 1.0] {
+            assert_eq!(shadow_strength(s, false), s, "off is retail's");
+            let on = shadow_strength(s, true);
+            assert!(on >= s && on <= cap.max(s), "{s} -> {on}");
+        }
+        assert_eq!(shadow_strength(0.0, true), 0.0, "no shadow stays none");
+        assert!(shadow_strength(0.3, true) > 0.45, "a retail shadow reads darker: {}", shadow_strength(0.3, true));
+        let mut last = 0.0;
+        for i in 0..=100 {
+            let on = shadow_strength(i as f32 / 100.0, true);
+            assert!(on >= last, "monotone at {i}");
+            last = on;
+        }
+        assert!(shadow_strength(f32::NAN, true).is_nan(), "a NaN is retail's to refuse");
+    }
+
+    #[test]
+    fn glamour_strengthens_contact_occlusion() {
+        assert_eq!(contact_strength(false), crate::contact_ao::STRENGTH);
+        assert_eq!(contact_strength(true), crate::contact_ao::STRENGTH * Look::GLAMOUR.contact);
     }
 
     #[test]
@@ -405,6 +657,8 @@ mod tests {
         assert!(0.0 < l.threshold && l.threshold < 1.0 && l.shoulder < 1.0 && l.shoulder > l.threshold - l.knee);
         assert!((0.0..=0.5).contains(&l.contrast) && (1.0..=1.3).contains(&l.saturation));
         assert!(l.near_gain + l.far_gain < 1.0 && l.glare <= 1.0);
+        assert!((0.0..=0.6).contains(&l.crease) && (0.0..=0.25).contains(&l.ridge), "shape, not ink");
+        assert!(l.shadow_cap < 1.0 && (1.0..=2.0).contains(&l.contact));
     }
 
     #[test]

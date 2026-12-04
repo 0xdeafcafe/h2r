@@ -4765,7 +4765,7 @@ mod tests {
         let stencil = wgpu::StencilState::default();
         // A pending compile must refuse the whole reservation without running
         // the compiler on the frame thread. This pending value has no worker.
-        let key = (format, depth, stencil.clone(), None);
+        let key = (format, depth, stencil.clone(), None, false);
         let pending = PendingPipeline::new(|| panic!("admission tried to compile a pipeline"));
         set.materials
             .get_mut(&1)

@@ -54,12 +54,14 @@ pub(crate) fn anchors(ops: &[FrameOp]) -> Vec<(usize, u8)> {
 }
 
 /// The occlusion stage of each game view that has a base layer and an
-/// object, by the index of the op it follows.
+/// object, by the index of the op it follows, darkening at `strength`
+/// (`glamour::contact_strength`).
 pub(crate) fn plan(
     ops: &[FrameOp],
     cameras: &Cameras,
     scene: &Arc<FrameScene>,
     pipes: Option<&Arc<Pipes>>,
+    strength: f32,
 ) -> Vec<(usize, SlotAt, Box<dyn Stage>)> {
     let mut out: Vec<(usize, SlotAt, Box<dyn Stage>)> = Vec::new();
     for (index, view) in anchors(ops) {
@@ -68,7 +70,7 @@ pub(crate) fn plan(
         };
         let Some(camera) = cameras.get(view) else { continue };
         let Some(rect) = guest_rect(&camera) else { continue };
-        let contact = ContactView::new(&camera, scene.instances_of(v).iter().map(|i| i.sphere));
+        let contact = ContactView { strength, ..ContactView::new(&camera, scene.instances_of(v).iter().map(|i| i.sphere)) };
         if contact.spheres.is_empty() {
             continue;
         }

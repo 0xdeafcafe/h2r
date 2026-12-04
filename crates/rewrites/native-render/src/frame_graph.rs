@@ -328,11 +328,13 @@ fn graph_stages(
         }
     };
     // Contact occlusion follows the base layers, before the additive ones.
+    // Glamour deepens both (`glamour::contact_strength`, `shadow_strength`).
+    let glamour = options.glamour == Glamour::On;
     if options.ambient_occlusion == AmbientOcclusion::Contact {
-        add(contact::plan(ops, cameras, scene, contact_pipes));
+        add(contact::plan(ops, cameras, scene, contact_pipes, crate::glamour::contact_strength(glamour)));
     }
     add(reflections::plan(ops, cameras, *options, reflections::march()));
-    add(shadows::plan(ops, cameras, scene, options.shadows));
+    add(shadows::plan(ops, cameras, scene, options.shadows, glamour));
     add(particles::plan(frame, cameras));
     add(ribbons::plan(ops, cameras, scene));
     add(bodies::plan(ops, cameras));
@@ -619,15 +621,32 @@ impl<'a, 'g> Walk<'a, 'g> {
     }
 
     /// Glamour ([`crate::glamour`]) on the scene's colour: bloom, the sun's
-    /// glare where `slot`'s view shows the sun, the shoulder and the grade.
-    fn glamour(&mut self, slot: Option<SlotAt>, view: &dyn Fn(SlotAt, (u32, u32)) -> ViewInputs) {
+    /// glare where `slot`'s view shows the sun, the cavity of the scene's
+    /// depth through `camera`'s lens (`slot`'s view), the shoulder and the
+    /// grade.
+    fn glamour(
+        &mut self,
+        slot: Option<SlotAt>,
+        camera: Option<RenderCamera>,
+        view: &dyn Fn(SlotAt, (u32, u32)) -> ViewInputs,
+    ) {
         let Some(scene) = self.target(TargetRef::SceneColour) else { return };
+        let depth = self.target(TargetRef::SceneDepth);
         let sun = slot
             .zip(crate::glamour::sun())
             .and_then(|(slot, to_sun)| crate::glamour::sun_uv(&view(slot, scene.size).constants, to_sun));
+        let lens = camera.and_then(|c| crate::glamour::Lens::of(&c, texel_viewport(guest_rect(&c)?, scene.size)));
         let scope = self.open(gfx::timing::StageKey::frame("glamour"));
         let look = crate::glamour::Look::GLAMOUR;
-        let passes = self.targets.glamour(self.gpu.device).apply(self.gpu.device, &mut self.encoder, &scene, &look, sun);
+        let passes = self.targets.glamour(self.gpu.device).apply(
+            self.gpu.device,
+            &mut self.encoder,
+            &scene,
+            depth.as_ref(),
+            &look,
+            sun,
+            lens,
+        );
         if let Some(scope) = scope {
             scope.close(None);
         }
@@ -1447,13 +1466,13 @@ impl<'a, 'g> Stepped<'a, 'g> {
                 }
                 self.walk.op(&mut ops[i], &view);
             }
-            self.after(i, ops, &view);
+            self.after(i, ops, cameras, &view);
         }
     }
 
     /// What the graph draws after op `i`: its own stages there, then the
     /// edge pass and the grade where they follow it.
-    fn after(&mut self, i: usize, ops: &[FrameOp], view: &dyn Fn(SlotAt, (u32, u32)) -> ViewInputs) {
+    fn after(&mut self, i: usize, ops: &[FrameOp], cameras: &Cameras, view: &dyn Fn(SlotAt, (u32, u32)) -> ViewInputs) {
         for (slot, mut stage) in self.extra.remove(&i).unwrap_or_default() {
             self.walk.stage(slot, &mut *stage, view);
         }
@@ -1465,7 +1484,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
                 FrameOp::Stage { slot, .. } => Some(*slot),
                 _ => None,
             };
-            self.walk.glamour(slot, view);
+            self.walk.glamour(slot, slot.and_then(|s| cameras.get(s.view)), view);
         }
     }
 
