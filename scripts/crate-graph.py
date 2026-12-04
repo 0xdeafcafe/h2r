@@ -286,7 +286,7 @@ def layers(args):
 SPLIT_TOP = "registration plan agent_methods agent_route guest_calls snapshot_probe mixer_meter medal_announcer_tests core_whole_game_tests"
 SPLIT_VR = ("head_eyes head_pose_server head_pose_adb head_look_glue head_audio head_testcard "
             "hand_aim_glue hand_authority hand_interact shield_hand xr_projection vr_rig vr_grip "
-            "vr_capture frame_writer aim_hit pickup_cue grunt_carry_glue render_record vr_tuning")
+            "vr_capture frame_writer aim_hit pickup_cue grunt_carry_glue render_record vr_tuning menu_panel")
 SPLIT_RENDER = ("scene_glue relight hud_native hud_overlay modal_blur_glue movie_display_glue "
                 "loading_host flare_store lights_agent h1_cinematics vr_grip_package vr_tuning_package sky_clouds_package debug_views")
 SPLIT_RULES = "rules firefight actor_net actor_net_link objective_hud"
