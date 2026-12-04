@@ -155,6 +155,7 @@ impl Run {
             &Floor { life: Life::Alive },
             [0.0; 3],
             self.on_foot,
+            &GruntThrow::default(),
         )
     }
 }
@@ -262,17 +263,71 @@ fn grab_carry_and_throw_suspend_the_actor_until_it_lands_and_settles() {
     );
     assert!(fx.contains(&Effect::Resume { biped: GRUNT }));
     assert!(plans.last().unwrap().suspended.is_empty());
-    // A fast swing (0.1 wu a tick, 9 m/s) leaves at the 4 m/s cap.
-    // The release tick's place is the flight's first.
+    // A fast swing (0.1 wu a tick, 9 m/s at its peak) leaves at the fit of
+    // the last five poses (the raise before it and the pause at the release
+    // count): between 5 m/s and the cap. The release tick's place is the
+    // flight's first.
     let flight = plans[15].effects.iter().find_map(|e| match e {
         Effect::Place { velocity, .. } => Some(*velocity),
         _ => None,
     });
     let v = flight.expect("a throw");
-    assert!(
-        (v[0] - carry::THROW_CAP / carry::METRES_PER_UNIT).abs() < 0.02,
-        "{v:?}"
-    );
+    let mps = v[0] * carry::METRES_PER_UNIT;
+    assert!(mps > 5.0 && mps <= carry::THROW_CAP, "{v:?}");
+}
+
+fn hostile(at: V) -> Candidate {
+    Candidate {
+        datum: 0xe123_0099,
+        generation: 1,
+        at,
+        anchor: None,
+        team: 5,
+        alive: true,
+        parented: false,
+        actor: true,
+    }
+}
+
+fn first_flight(plans: &[Plan]) -> V {
+    plans[15]
+        .effects
+        .iter()
+        .find_map(|e| match e {
+            Effect::Place { velocity, .. } => Some(*velocity),
+            _ => None,
+        })
+        .expect("a throw")
+}
+
+#[test]
+fn a_hostile_near_the_throw_line_bends_it_a_few_degrees_toward_it_and_no_more() {
+    let swing = 0.1;
+    let plain = first_flight(&session(&mut Run::new(vec![grunt([0.3, 0.0, 0.0])]), swing));
+    let mut r = Run::new(vec![grunt([0.3, 0.0, 0.0]), hostile([6.0, 0.4, -0.2])]);
+    let bent = first_flight(&session(&mut r, swing));
+    assert!(plain[1].abs() < 1e-3, "{plain:?}");
+    assert!(bent[1] > 0.0, "toward the hostile: {bent:?}");
+    let angle = (bent[1] / (bent[0] * bent[0] + bent[1] * bent[1]).sqrt()).asin().to_degrees();
+    assert!(angle <= 6.0 + 1e-3, "the maximum holds: {angle}");
+    // A hostile far off the line, or a friend, bends nothing.
+    let mut r = Run::new(vec![grunt([0.3, 0.0, 0.0]), hostile([4.0, 3.0, 0.0])]);
+    assert!(first_flight(&session(&mut r, swing))[1].abs() < 1e-3);
+    let friend = Candidate { team: 1, ..hostile([6.0, 0.4, -0.2]) };
+    let mut r = Run::new(vec![grunt([0.3, 0.0, 0.0]), friend]);
+    assert!(first_flight(&session(&mut r, swing))[1].abs() < 1e-3);
+}
+
+#[test]
+fn the_hand_pulses_at_the_grab_and_at_the_release() {
+    let mut r = Run::new(vec![grunt([0.3, 0.0, 0.0])]);
+    let plans = session(&mut r, 0.1);
+    let t = GruntThrow::default();
+    assert_eq!(plans[0].pulse, None);
+    assert_eq!(plans[1].pulse, Some((t.pulse_grab, t.pulse_ticks)));
+    assert_eq!(plans[2].pulse, None);
+    assert_eq!(plans[15].pulse, Some((t.pulse_release, t.pulse_ticks)));
+    assert_eq!(plans.iter().filter(|p| p.pulse.is_some()).count(), 2);
 }
 
 #[test]

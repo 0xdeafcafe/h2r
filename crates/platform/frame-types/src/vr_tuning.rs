@@ -6,7 +6,9 @@
 //! nothing. Every field shapes one player's input or what that player sees
 //! (the hand-aim feel shapes the aim the player's own input carries; the rest
 //! is rendering and the headset), and none is read by the simulation, so the
-//! item has client scope and peers may differ. The loader
+//! item has client scope and peers may differ. The one exception is
+//! [`GruntThrow`]: its throw numbers decide where a thrown body goes, are read
+//! by the carrying player's glue alone, and want one package across a match. The loader
 //! (`game::vr_tuning_package`) installs a read with [`set`] at a map load and
 //! on a live edit; readers call [`get`] where they use a value, so a changed
 //! value reaches them at their next read.
@@ -39,6 +41,7 @@ pub struct VrTuning {
     pub hand_pose: HandPose,
     pub arm_ik: ArmIk,
     pub cull: Cull,
+    pub grunt_throw: GruntThrow,
 }
 
 impl Default for VrTuning {
@@ -57,6 +60,7 @@ impl Default for VrTuning {
             hand_pose: HandPose::default(),
             arm_ik: ArmIk::default(),
             cull: Cull::default(),
+            grunt_throw: GruntThrow::default(),
         }
     }
 }
@@ -112,6 +116,8 @@ impl VrTuning {
             ("cull.latency_ms", self.cull.latency_ms),
             ("cull.floor_deg", self.cull.floor_deg),
             ("cull.ceiling_deg", self.cull.ceiling_deg),
+            ("grunt_throw.cap_mps", self.grunt_throw.cap_mps),
+            ("grunt_throw.gain", self.grunt_throw.gain),
         ];
         for (name, v) in positive {
             if !(v.is_finite() && v > 0.0) {
@@ -150,6 +156,31 @@ impl VrTuning {
         }
         if self.haptics.min_freq > self.haptics.max_freq {
             return Err("haptics.min_freq is above max_freq".into());
+        }
+        let g = &self.grunt_throw;
+        let non_negative = [
+            ("grunt_throw.spin_gain", g.spin_gain),
+            ("grunt_throw.spin_cap", g.spin_cap),
+            ("grunt_throw.assist_cone_deg", g.assist_cone_deg),
+            ("grunt_throw.assist_max_deg", g.assist_max_deg),
+            ("grunt_throw.assist_range_m", g.assist_range_m),
+        ];
+        for (name, v) in non_negative {
+            if !(v.is_finite() && v >= 0.0) {
+                return Err(format!("{name} must be 0 or more, not {v}"));
+            }
+        }
+        for (name, v) in [
+            ("grunt_throw.assist_strength", g.assist_strength),
+            ("grunt_throw.pulse_grab", g.pulse_grab),
+            ("grunt_throw.pulse_release", g.pulse_release),
+        ] {
+            if !(0.0..=1.0).contains(&v) {
+                return Err(format!("{name} must be in 0..1, not {v}"));
+            }
+        }
+        if g.assist_cone_deg >= 90.0 {
+            return Err(format!("grunt_throw.assist_cone_deg must be under 90, not {}", g.assist_cone_deg));
         }
         self.arm_ik.check()
     }
@@ -456,6 +487,56 @@ impl Default for Limits {
     }
 }
 
+/// Throwing a carried Grunt (`game::grunt_carry_glue`,
+/// docs/extensions/game/vr-grunt-carry.md, "Throw"). Unlike the rest of this
+/// item, the throw's numbers (everything but the pulses) change where the
+/// body goes in the simulation: the carrier's own tuning decides its throw,
+/// so peers in one match share one package.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GruntThrow {
+    /// The fastest a throw leaves the hand, m/s (an overarm throw is 8 to
+    /// 12 for a person; the fit already caps the hand at 12).
+    pub cap_mps: f32,
+    /// A multiplier on the hand's speed before the cap.
+    pub gain: f32,
+    /// A multiplier on the hand's turning before the cap, and the cap, rad/s.
+    pub spin_gain: f32,
+    pub spin_cap: f32,
+    /// The assist's cone around the throw line, degrees: a hostile inside it
+    /// within `assist_range_m` pulls the throw toward it. 0 turns it off.
+    pub assist_cone_deg: f32,
+    /// The share of the angle to the target the throw bends by (0 to 1), and
+    /// the most it ever bends, degrees.
+    pub assist_strength: f32,
+    pub assist_max_deg: f32,
+    /// How far from the hand a hostile counts, metres.
+    pub assist_range_m: f32,
+    /// The hand's pulse at a grab and at the release (0 to 1), and how long
+    /// it lasts, game ticks.
+    pub pulse_grab: f32,
+    pub pulse_release: f32,
+    pub pulse_ticks: u32,
+}
+
+impl Default for GruntThrow {
+    fn default() -> Self {
+        Self {
+            cap_mps: 10.0,
+            gain: 1.0,
+            spin_gain: 1.0,
+            spin_cap: 14.0,
+            assist_cone_deg: 12.0,
+            assist_strength: 0.5,
+            assist_max_deg: 6.0,
+            assist_range_m: 25.0,
+            pulse_grab: 0.4,
+            pulse_release: 0.9,
+            pulse_ticks: 3,
+        }
+    }
+}
+
 /// The controller's haptics (`input::haptics`).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -610,6 +691,10 @@ mod tests {
         assert_eq!((k.pole_bias, k.max_reach, k.stretch_max), (0.3, 0.995, 1.1));
         assert_eq!((k.two_hand_span, k.fore_grip_reach, k.wrist_from_grip), (0.18, 0.06, [-0.025, 0.0, 0.0]));
         assert_eq!((k.gun_layer, k.hand_layer, k.layer_settle_s, k.layer_max), (0.6, 1.0, 0.6, 0.08));
+        let g = t.grunt_throw;
+        assert_eq!((g.cap_mps, g.gain, g.spin_gain, g.spin_cap), (10.0, 1.0, 1.0, 14.0));
+        assert_eq!((g.assist_cone_deg, g.assist_strength, g.assist_max_deg, g.assist_range_m), (12.0, 0.5, 6.0, 25.0));
+        assert_eq!((g.pulse_grab, g.pulse_release, g.pulse_ticks), (0.4, 0.9, 3));
     }
 
     #[test]
@@ -633,6 +718,9 @@ mod tests {
         assert!(VrTuning::parse("arm_ik:\n  gun_layer: 2\n").is_err());
         assert!(VrTuning::parse("sight:\n  align_full_deg: 30.0\n").is_err());
         assert!(VrTuning::parse("sight:\n  lens_scale: 1.5\n").is_err());
+        assert!(VrTuning::parse("grunt_throw:\n  cap_mps: 0\n").unwrap_err().contains("grunt_throw.cap_mps"));
+        assert!(VrTuning::parse("grunt_throw:\n  assist_strength: 1.5\n").is_err());
+        assert!(VrTuning::parse("grunt_throw:\n  assist_cone_deg: 90\n").is_err());
     }
 
     /// A value `set` puts in force is the one `get` reads, and `reset` undoes it.

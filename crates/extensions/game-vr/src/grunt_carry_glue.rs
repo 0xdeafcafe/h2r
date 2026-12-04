@@ -36,7 +36,8 @@ use guest_layout::{DatumHandle, GuestMemory, MemFault};
 use hooks::{Builder, Feature, Manifest, Registry};
 use input::hand_admit::Admitted;
 use input::hand_command::{Authority, Cause, Commands, Outcome, Owner, Reach, Side, Target, World};
-use sim_objects::biped::carry::{self, Carries, Contact, Effect, Life, Space, V};
+use frame_types::vr_tuning::GruntThrow;
+use sim_objects::biped::carry::{self, Carries, Contact, Effect, Life, Space, Throw, V};
 
 /// The feature's name (`H2_FEATURES=-grunt-carry` turns it off).
 pub const FEATURE: &str = "grunt-carry";
@@ -54,6 +55,24 @@ pub const SWEEP_HEIGHTS: [f32; 2] = [0.03, 0.3];
 /// docs/extensions/game/vr-grunt-carry.md ("Live checks") reads the
 /// model's back marker.
 pub const ANCHORS: &[(&str, V)] = &[("objects\\characters\\grunt\\grunt", [-0.06, 0.0, 0.32])];
+
+/// A hostile's aim point above its origin, world units (about 0.6 m): the
+/// chest the throw assist leans toward.
+pub const CHEST: V = [0.0, 0.0, 0.2];
+
+/// The carry machine's [`Throw`] from the tuning item's numbers.
+pub fn throw_of(t: &GruntThrow) -> Throw {
+    Throw {
+        cap_mps: t.cap_mps,
+        gain: t.gain,
+        spin_gain: t.spin_gain,
+        spin_cap: t.spin_cap,
+        assist_cone_deg: t.assist_cone_deg,
+        assist_strength: t.assist_strength,
+        assist_max_deg: t.assist_max_deg,
+        assist_range_m: t.assist_range_m,
+    }
+}
 
 /// The unit part's fields the suspension writes (body offsets).
 const UNIT_TEAM: u32 = 0x12c + 0x0c;
@@ -226,6 +245,14 @@ pub struct Plan {
     pub places: Vec<(u32, V, V)>,
     pub suspended: BTreeSet<u32>,
     pub effects: Vec<Effect>,
+    /// Turns to make to a thrown body's facing, a rotation vector (radians,
+    /// world frame), after the tick's places.
+    pub tumbles: Vec<(u32, V)>,
+    /// Bodies to stand upright (a tumble's landing).
+    pub uprights: Vec<u32>,
+    /// A haptic pulse on the right hand: the level (0 to 1) and its game
+    /// ticks.
+    pub pulse: Option<(f32, u32)>,
     grunt_grip: bool,
     grunt_held: bool,
 }
@@ -241,8 +268,10 @@ fn tick_once(
     space: &dyn Space,
     carrier: V,
     alive_on_foot: bool,
+    tune: &GruntThrow,
 ) -> Plan {
     let mut effects = Vec::new();
+    let mut pulse = None;
     if s.authority.expire_for(&[Owner::Biped], admit.tick, 0, Side::Left).is_some() {
         s.carries.drop_seat(0);
     }
@@ -269,6 +298,7 @@ fn tick_once(
                 if let Some(c) = world.candidates.iter().find(|c| c.datum == t.datum)
                     && let Some(anchor) = c.anchor
                 {
+                    pulse = Some((tune.pulse_grab, tune.pulse_ticks));
                     effects.extend(s.carries.grab(
                         admit.tick,
                         0,
@@ -280,10 +310,37 @@ fn tick_once(
                 }
             }
             Outcome::Released {
-                velocity, gentle, ..
+                velocity,
+                spin,
+                gentle,
+                target,
             } => {
                 let hand = input::hand_aim::to_world(world.rig, velocity);
-                s.carries.release(0, hand, carrier, gentle);
+                let spin = input::hand_aim::to_world(world.rig, spin);
+                let held = target.map(|t| t.datum);
+                // Hostile bodies the assist may lean toward, in datum order.
+                let mut aims: Vec<(u32, V)> = world
+                    .candidates
+                    .iter()
+                    .filter(|c| {
+                        c.alive
+                            && c.actor
+                            && !c.parented
+                            && c.team >= 0
+                            && c.team != world.team
+                            && Some(c.datum) != held
+                    })
+                    .map(|c| (c.datum, [0, 1, 2].map(|i| c.at[i] + CHEST[i])))
+                    .collect();
+                aims.sort_by_key(|(d, _)| *d);
+                let aims: Vec<V> = aims.into_iter().map(|(_, p)| p).collect();
+                if s.carries
+                    .release_with(0, hand, spin, carrier, gentle, &throw_of(tune), &aims)
+                    .is_some()
+                    && !gentle
+                {
+                    pulse = Some((tune.pulse_release, tune.pulse_ticks));
+                }
             }
             Outcome::Frozen => frozen = true,
             Outcome::Cleared(_) => {
@@ -317,6 +374,8 @@ fn tick_once(
             } => {
                 plan.places.push((biped, at, velocity));
             }
+            Effect::Tumble { biped, turn } => plan.tumbles.push((biped, turn)),
+            Effect::Upright { biped } => plan.uprights.push(biped),
             Effect::Resume { biped } | Effect::Corpse { biped } | Effect::Gone { biped } => {
                 s.suspended.remove(&biped);
             }
@@ -324,6 +383,7 @@ fn tick_once(
     }
     plan.suspended = s.suspended.clone();
     plan.effects = effects;
+    plan.pulse = pulse;
     let owner = s.authority.owner(0, Side::Right);
     plan.grunt_held = s.carries.held_by(0).is_some();
     plan.grunt_grip = owner == Owner::Free
@@ -419,12 +479,14 @@ pub(crate) fn tag_name<'a>(
     names.as_ref()?.1.get(&(def & 0xffff)).map(String::as_str)
 }
 
-/// The bipeds near `around` (within two metres) as candidates.
+/// The bipeds near `around` (within `radius_m`) as candidates: the grab
+/// reads the ones in reach, the throw assist the hostile ones farther out.
 #[cfg(feature = "gpu")]
 fn candidates(
     m: &dyn GuestMemory,
     names: &mut Option<(String, HashMap<u32, String>)>,
     around: V,
+    radius_m: f32,
     keep: &BTreeSet<u32>,
 ) -> Vec<Candidate> {
     let Ok(Some(objects)) = guest_layout::view::objects::array(m) else {
@@ -445,7 +507,7 @@ fn candidates(
         let Ok(at) = vec3(m, body + guest_layout::object::Object::POSITION.offset) else {
             continue;
         };
-        if distance(at, around) > 2.0 / carry::METRES_PER_UNIT && !keep.contains(&handle.0) {
+        if distance(at, around) > radius_m / carry::METRES_PER_UNIT && !keep.contains(&handle.0) {
             continue;
         }
         let def = m
@@ -645,7 +707,9 @@ fn before_tick(m: &mut runtime::ffi::MemoryGuard<'_>) -> Option<Plan> {
     });
     let (rig, camera) = (admit.rig.unwrap_or(0.0), admit.camera.unwrap_or([0.0; 3]));
     let keep: BTreeSet<u32> = s.carries.iter().map(|c| c.biped).collect();
-    let cands = candidates(&**m, &mut s.names, camera, &keep);
+    let tune = frame_types::vr_tuning::get().grunt_throw;
+    let radius = tune.assist_range_m.max(2.0);
+    let cands = candidates(&**m, &mut s.names, camera, radius, &keep);
     let space = SimSpace {
         m: std::cell::RefCell::new(m),
         gravity,
@@ -670,9 +734,12 @@ fn before_tick(m: &mut runtime::ffi::MemoryGuard<'_>) -> Option<Plan> {
     };
     let admit = Admit { tick, ..admit };
     let plan = crate::hand_authority::lend(s, |s| (&mut s.commands, &mut s.authority), |s| {
-        tick_once(s, &admit, &world, &space, carrier, on_foot)
+        tick_once(s, &admit, &world, &space, carrier, on_foot, &tune)
     });
     pad.set_grunt_hand(plan.grunt_grip, plan.grunt_held);
+    if let Some((level, ticks)) = plan.pulse {
+        pad.pulse_right(level, ticks, std::time::Instant::now());
+    }
     Some(plan)
 }
 
@@ -681,6 +748,8 @@ fn before_tick(m: &mut runtime::ffi::MemoryGuard<'_>) -> Option<Plan> {
 async fn place_and_tick(
     cx: guest_layout::entry::Cx,
     places: Vec<(u32, V, V)>,
+    tumbles: Vec<(u32, V)>,
+    uprights: Vec<u32>,
     scratch: u32,
     reentry: Arc<std::sync::atomic::AtomicBool>,
 ) -> Result<guest_layout::entry::Ret, guest_layout::entry::EntryError> {
@@ -711,6 +780,19 @@ async fn place_and_tick(
             Ok::<_, MemFault>(())
         })?;
     }
+    cx.write(|m| {
+        for &(biped, turn) in &tumbles {
+            if let Some((_, _, body)) = object(m, biped) {
+                tumble(m, body, turn)?;
+            }
+        }
+        for &biped in &uprights {
+            if let Some((_, _, body)) = object(m, biped) {
+                upright(m, body)?;
+            }
+        }
+        Ok::<_, MemFault>(())
+    })?;
     reentry.store(true, Ordering::SeqCst);
     let r = cx
         .call(GuestCall::new(guest_layout::points::GAME_TICK.base))
@@ -718,6 +800,50 @@ async fn place_and_tick(
     reentry.store(false, Ordering::SeqCst);
     r?;
     Ok(Ret::new(0, 0))
+}
+
+/// Turns the body's facing (forward and up vectors) by `turn`, a rotation
+/// vector in the world frame, and keeps both unit length.
+fn tumble(m: &mut dyn GuestMemory, body: u32, turn: V) -> Result<(), MemFault> {
+    let at = |field: u32| body + field;
+    let (f, u) = (
+        guest_layout::object::Object::FORWARD.offset,
+        guest_layout::object::Object::UP.offset,
+    );
+    let forward = renormalised(carry::rotate(vec3(m, at(f))?, turn));
+    let up = renormalised(carry::rotate(vec3(m, at(u))?, turn));
+    write_vec3(m, at(f), forward)?;
+    write_vec3(m, at(u), up)
+}
+
+/// Stands the body up: up is world up, forward its old heading flattened
+/// (a body upside down keeps the heading it last had along the floor).
+fn upright(m: &mut dyn GuestMemory, body: u32) -> Result<(), MemFault> {
+    let (f, u) = (
+        guest_layout::object::Object::FORWARD.offset,
+        guest_layout::object::Object::UP.offset,
+    );
+    let forward = vec3(m, body + f)?;
+    let flat = [forward[0], forward[1], 0.0];
+    let flat = if flat[0] * flat[0] + flat[1] * flat[1] > 1e-6 {
+        renormalised(flat)
+    } else {
+        [1.0, 0.0, 0.0]
+    };
+    write_vec3(m, body + f, flat)?;
+    write_vec3(m, body + u, [0.0, 0.0, 1.0])
+}
+
+fn renormalised(v: V) -> V {
+    let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    if l > 1e-9 { v.map(|c| c / l) } else { [0.0, 0.0, 1.0] }
+}
+
+fn write_vec3(m: &mut dyn GuestMemory, at: u32, v: V) -> Result<(), MemFault> {
+    for (i, c) in v.iter().enumerate() {
+        m.set_f32(at + 4 * i as u32, *c)?;
+    }
+    Ok(())
 }
 
 /// After the AI update: the suspended units walk nowhere and request no
@@ -777,7 +903,7 @@ impl Feature for GruntCarryGlue {
                     };
                     let reentry = Arc::clone(&reentry);
                     call.answer_async(move |cx| -> guest_layout::entry::EntryFuture {
-                        Box::pin(place_and_tick(cx, plan.places, scratch, reentry))
+                        Box::pin(place_and_tick(cx, plan.places, plan.tumbles, plan.uprights, scratch, reentry))
                     })
                 }
                 #[cfg(not(feature = "gpu"))]

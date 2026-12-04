@@ -351,6 +351,7 @@ impl State {
                         target: Some(t),
                         velocity,
                         gentle,
+                        ..
                     },
                 ) => {
                     let at = match (&self.toss, right.valid) {

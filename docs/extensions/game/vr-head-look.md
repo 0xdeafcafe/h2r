@@ -1329,6 +1329,7 @@ runs unchanged.
 | `cull` | the reprojection latency and the floor and ceiling of the cull margin | `native_render::immersive` (`reprojection_margin`) |
 | `hand_pose` | the grip's place with no weapon root, the fist of a weapon with no grip | `native_render::hand_pose` |
 | `arm_ik` | the arms' IK: the shoulders, the elbow pole and its bias, reach and stretch, the two-handed span and fore-grip reach, the free wrist, the retail layers' weights, settle time and travel ([Arms from the hands](#arms-from-the-hands)) | `native_render::hand_pose::arms` |
+| `grunt_throw` | a thrown Grunt's speed cap and gain, its spin, the throw assist's cone, share, maximum and range, the hand's pulses | `game::grunt_carry_glue` ([vr-grunt-carry.md](vr-grunt-carry.md#throw)) |
 
 Each reader calls `vr_tuning::get()` where it uses a value, so a change reaches
 it at its next tick or frame. The map loader installs the package's item with
@@ -1348,6 +1349,9 @@ Determinism: the item has client scope. Every field shapes one player's input
 (the aim the player's own controller writes) or what that player sees and
 feels, and the simulation reads none of them, so peers may differ. A value the
 simulation reads does not belong here; it belongs in an item of sim scope.
+The one exception is `grunt_throw`: the carrying player's glue reads it at a
+release to set the thrown body's velocity and spin, so a match whose players
+carry Grunts shares one package.
 
 The headset's HUD layer takes its size and distance from the render record, not
 a constant of the app: `hud.layer_fov_deg` and `hud.layer_distance_m` are the
