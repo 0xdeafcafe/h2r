@@ -24,10 +24,15 @@ pub(super) enum Command {
     Game,
 }
 
-/// One row for workspace destinations and one for the open documents.
+/// One row for workspace destinations, one for the open documents and one
+/// for the chain.
 pub(super) const fn height() -> f32 {
-    2.0 * theme::BAR
+    3.0 * theme::BAR
 }
+
+/// The rows of the bar's own window: destinations and documents. The
+/// chain row under them is a window of its own ([`chain`]).
+const ROWS: f32 = 2.0 * theme::BAR;
 
 /// Draw the bar. A click on a tab is an [`Action`], run with the frame's.
 pub(super) fn draw(
@@ -41,7 +46,7 @@ pub(super) fn draw(
     let vp = ui.main_viewport();
     let pos = vp.work_pos();
     let width = vp.work_size()[0];
-    let bar_height = height();
+    let bar_height = ROWS;
     ui.set_next_window_viewport(vp.id());
     let flags = WindowFlags::NO_DECORATION
         | WindowFlags::NO_DOCKING
@@ -147,6 +152,36 @@ pub(super) fn draw(
             link(ui, app, play, &view, row);
         });
     command
+}
+
+/// The chain row, under the bar's two rows (docs/apps/studio/frame.md).
+pub(super) fn chain(ui: &Ui, app: &mut App, fonts: &Fonts) {
+    let vp = ui.main_viewport();
+    let pos = vp.work_pos();
+    let width = vp.work_size()[0];
+    ui.set_next_window_viewport(vp.id());
+    let flags = WindowFlags::NO_DECORATION
+        | WindowFlags::NO_DOCKING
+        | WindowFlags::NO_MOVE
+        | WindowFlags::NO_SAVED_SETTINGS
+        | WindowFlags::NO_SCROLLBAR
+        | WindowFlags::NO_SCROLL_WITH_MOUSE
+        | WindowFlags::NO_FOCUS_ON_APPEARING
+        | WindowFlags::NO_NAV_FOCUS;
+    let _rounding = ui.push_style_var(StyleVar::WindowRounding(0.0));
+    let _border = ui.push_style_var(StyleVar::WindowBorderSize(0.0));
+    let _padding = ui.push_style_var(StyleVar::WindowPadding([EDGE, 0.0]));
+    let _bg = ui.push_style_color(StyleColor::WindowBg, theme::BAR_BG);
+    ui.window("##studio-chain")
+        .flags(flags)
+        .position([pos[0], pos[1] + ROWS], Condition::Always)
+        .size([width, theme::BAR], Condition::Always)
+        .build(|| {
+            let _font = ui.push_font(fonts.regular);
+            let row = (theme::BAR - ui.frame_height()) * 0.5;
+            ui.set_cursor_pos([EDGE, row]);
+            super::chain_row::draw(ui, app, (width - 2.0 * EDGE).max(0.0));
+        });
 }
 
 fn destination(ui: &Ui, label: &str, active: bool) -> bool {

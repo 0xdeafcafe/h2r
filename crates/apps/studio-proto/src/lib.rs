@@ -152,6 +152,13 @@ pub mod method {
     pub const NODE_RESOLVE: &str = "node.resolve";
     pub const NODE_LINKS: &str = "node.links";
     pub const NODE_REACH: &str = "node.reach";
+    // The frame: the chain of hops, and what a click would open (api/chain.rs,
+    // api/nodes.rs; docs/apps/studio/frame.md).
+    pub const NODE_PEEK: &str = "node.peek";
+    pub const CHAIN_GET: &str = "chain.get";
+    pub const CHAIN_OPEN: &str = "chain.open";
+    pub const CHAIN_BACK: &str = "chain.back";
+    pub const CHAIN_FORWARD: &str = "chain.forward";
     // The workspace's projects and edit files (docs/tools/workspace/tag-workspace.md,
     // "Projects", "Edits are data"; api/projects.rs).
     pub const PROJECT_LIST: &str = "project.list";

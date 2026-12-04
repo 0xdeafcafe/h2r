@@ -1,0 +1,452 @@
+//! The frame (docs/apps/studio/frame.md): the chain of hops from Here
+//! outward, the chip every reference shows, and the peek and edit strip read
+//! before a click or an edit. `chain.*` and `node.peek` (`api/chain.rs`,
+//! `api/nodes.rs`) read and move it.
+//!
+//! Everything here is derived from an [`Address`], the [`Index`] (when it is
+//! built) and the chain; nothing reads a tag. A chip built while the Index is
+//! still building has no reach, and says so.
+use serde_json::{Value, json};
+use tags::defs::fourcc_text;
+
+use super::graph::{Address, Index};
+
+/// What a node is, for the chip's mark and colour and the bench it opens in
+/// (the concept's "Types and destinations").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NodeType {
+    /// The letter in the chip's brackets.
+    pub mark: char,
+    pub name: &'static str,
+    /// The bench's primary lens.
+    pub destination: &'static str,
+}
+
+const fn nt(mark: char, name: &'static str, destination: &'static str) -> NodeType {
+    NodeType { mark, name, destination }
+}
+
+impl NodeType {
+    pub const LEVEL: NodeType = nt('L', "Level", "World");
+    pub const PLACEMENT: NodeType = nt('P', "Placement", "World");
+    pub const TAG: NodeType = nt('T', "Tag data", "Fields");
+    pub const MODEL: NodeType = nt('M', "Model", "Model");
+    pub const MATERIAL: NodeType = nt('H', "Material", "Material");
+    pub const BITMAP: NodeType = nt('B', "Bitmap", "Pixels");
+    pub const SOUND: NodeType = nt('S', "Sound", "Wave");
+    pub const ANIMATION: NodeType = nt('A', "Animation", "Motion");
+    pub const EFFECT: NodeType = nt('F', "Effect", "Effect");
+    pub const CINEMATIC: NodeType = nt('C', "Cinematic", "Timeline");
+    pub const SCREEN: NodeType = nt('U', "Screen, HUD", "Screen");
+    pub const SCRIPT: NodeType = nt('R', "Script, rules", "Script");
+    pub const PACKAGE: NodeType = nt('K', "Package, patch", "Packages");
+    pub const GAME: NodeType = nt('G', "Game, live object", "Engine");
+    /// A raw resource has no row in the concept's table; it opens in Bytes.
+    pub const RAW: NodeType = nt('X', "Raw resource", "Bytes");
+
+    /// The type of a tag group; a group the table does not list is Tag data.
+    pub fn of_group(group: &str) -> NodeType {
+        match group {
+            "scnr" | "sbsp" | "ltmp" => Self::LEVEL,
+            "hlmt" | "mode" | "coll" | "phmo" => Self::MODEL,
+            "shad" | "stem" | "spas" => Self::MATERIAL,
+            "bitm" => Self::BITMAP,
+            "snd!" | "lsnd" => Self::SOUND,
+            "jmad" => Self::ANIMATION,
+            "effe" | "part" | "decs" => Self::EFFECT,
+            "wgit" | "nhdt" | "unic" => Self::SCREEN,
+            _ => Self::TAG,
+        }
+    }
+
+    /// The type of an address. A part of a tag opens in the tag's bench.
+    pub fn of(a: &Address) -> NodeType {
+        match a {
+            Address::Map(_) => Self::LEVEL,
+            Address::Tag { key, .. } => Self::of_group(&fourcc_text(key.group)),
+            Address::Raw(_) => Self::RAW,
+            Address::Other { kind, .. } => match kind.as_str() {
+                "place" => Self::PLACEMENT,
+                "cine" => Self::CINEMATIC,
+                "script" | "rules" => Self::SCRIPT,
+                "pkg" | "patch" => Self::PACKAGE,
+                _ => Self::GAME,
+            },
+        }
+    }
+
+    /// The type's colour, on the mark, the chain link and the bench header.
+    pub fn colour(self) -> [f32; 4] {
+        match self.mark {
+            'L' => [0.36, 0.62, 0.95, 1.0],
+            'P' => [0.45, 0.78, 0.95, 1.0],
+            'T' => [0.70, 0.70, 0.74, 1.0],
+            'M' => [0.95, 0.62, 0.30, 1.0],
+            'H' => [0.85, 0.45, 0.80, 1.0],
+            'B' => [0.35, 0.80, 0.55, 1.0],
+            'S' => [0.95, 0.80, 0.35, 1.0],
+            'A' => [0.75, 0.55, 0.95, 1.0],
+            'F' => [0.95, 0.45, 0.40, 1.0],
+            'C' => [0.55, 0.85, 0.85, 1.0],
+            'U' => [0.60, 0.75, 0.40, 1.0],
+            'R' => [0.90, 0.90, 0.50, 1.0],
+            'K' => [0.55, 0.60, 0.95, 1.0],
+            'G' => [0.95, 0.35, 0.55, 1.0],
+            _ => [0.55, 0.55, 0.55, 1.0],
+        }
+    }
+}
+
+/// The lenses after a tag's primary lens, in order.
+pub const TAG_LENSES: [&str; 4] = ["fields", "bytes", "live", "patches"];
+
+/// The lens names a bench takes: `primary` and, on a tag, the four after it.
+pub fn lens_ok(a: &Address, lens: &str) -> bool {
+    lens == "primary" || (matches!(a, Address::Tag { .. }) && TAG_LENSES.contains(&lens))
+}
+
+/// The groups a placement can be made of (the peek's **P place**).
+const PLACEABLE: [&str; 10] = [
+    "weap", "vehi", "bipd", "bloc", "eqip", "scen", "mach", "ctrl", "ssce", "lifi",
+];
+
+/// The name a chip shows: a tag's last path segment, a map's stem.
+pub fn short_name(a: &Address) -> String {
+    match a {
+        Address::Map(m) => m.clone(),
+        Address::Tag { key, .. } => key.path.rsplit('\\').next().unwrap_or(&key.path).to_owned(),
+        Address::Raw(h) => h.chars().take(8).collect(),
+        Address::Other { rest, .. } => rest.clone(),
+    }
+}
+
+fn plural(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// Where a link's edits land: opened from a level, that level only; opened
+/// from the repository, every map that has the tag (concept decision 1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Scope {
+    /// The map the link was reached from.
+    Level(String),
+    Everywhere,
+}
+
+impl Scope {
+    pub fn json(&self) -> Value {
+        match self {
+            Scope::Level(m) => json!({"kind": "level", "map": m}),
+            Scope::Everywhere => json!({"kind": "everywhere"}),
+        }
+    }
+}
+
+/// One hop of the chain, with the bench's state when it was left.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Link {
+    pub address: Address,
+    /// `primary`, or `fields`, `bytes`, `live`, `patches` on a tag.
+    pub lens: String,
+    pub selection: Option<String>,
+    pub scope: Scope,
+}
+
+/// The path walked from Here outward. `cursor` is the link whose bench is
+/// shown; `None` is Here alone. Links past the cursor stay for `forward`
+/// until a hop drops them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Chain {
+    pub links: Vec<Link>,
+    pub cursor: Option<usize>,
+}
+
+impl Chain {
+    pub fn current(&self) -> Option<&Link> {
+        self.cursor.and_then(|i| self.links.get(i))
+    }
+
+    /// Hop to `link`: the same address as the bench shows updates it in
+    /// place, any other drops what lay past the cursor and adds a link.
+    /// Returns whether the chain grew.
+    pub fn hop(&mut self, link: Link) -> bool {
+        if let Some(i) = self.cursor
+            && self.links[i].address == link.address
+        {
+            self.links[i] = link;
+            return false;
+        }
+        self.links.truncate(self.cursor.map_or(0, |i| i + 1));
+        self.links.push(link);
+        self.cursor = Some(self.links.len() - 1);
+        true
+    }
+
+    pub fn can_back(&self) -> bool {
+        self.cursor.is_some()
+    }
+
+    pub fn can_forward(&self) -> bool {
+        self.links.len() > self.cursor.map_or(0, |i| i + 1)
+    }
+
+    /// One link back, or to link `to` (`Some(None)` is Here). Nothing
+    /// closes: the links stay for `forward`. `Err` says why it did not move.
+    pub fn back(&mut self, to: Option<Option<usize>>) -> Result<(), String> {
+        let Some(at) = self.cursor else {
+            return Err("the chain is at Here: there is nothing behind it".into());
+        };
+        let target = match to {
+            None => at.checked_sub(1),
+            Some(t) => t,
+        };
+        if let Some(t) = target
+            && t >= at
+        {
+            return Err(format!("link {t} is not behind link {at}"));
+        }
+        self.cursor = target;
+        Ok(())
+    }
+
+    pub fn forward(&mut self) -> Result<(), String> {
+        if !self.can_forward() {
+            return Err("there is no link ahead".into());
+        }
+        self.cursor = Some(self.cursor.map_or(0, |i| i + 1));
+        Ok(())
+    }
+
+    /// Go to link `i` (a click on a chain link), keeping the others.
+    pub fn restore(&mut self, i: Option<usize>) {
+        self.cursor = i.filter(|i| *i < self.links.len());
+    }
+}
+
+/// The frame's state in the App.
+#[derive(Default)]
+pub struct Frame {
+    pub chain: Chain,
+}
+
+/// The default scope of a hop: an explicit ask wins, then the scope the
+/// bench in front already has (a texture reached from a rifle clicked on a
+/// level stays that level's), then the open level when the hop starts at
+/// Here, else everywhere.
+pub fn scope_for(chain: &Chain, level: Option<&str>, ask: Option<&str>) -> Scope {
+    let from_level = || level.map_or(Scope::Everywhere, |m| Scope::Level(m.to_owned()));
+    match ask {
+        Some("repository") => Scope::Everywhere,
+        Some("level") => from_level(),
+        _ => match chain.current() {
+            Some(l) => l.scope.clone(),
+            None => from_level(),
+        },
+    }
+}
+
+/// The chip of a node: type, destination, reach, origin, who changes it.
+pub fn chip(a: &Address, ix: Option<&Index>) -> Value {
+    let t = NodeType::of(a);
+    let name = short_name(a);
+    let reach = ix.and_then(|ix| ix.reach(a).map(|m| (m.len(), ix.maps.len())));
+    let reach_text = match (reach, ix) {
+        (Some(_), _) if matches!(a, Address::Map(_)) => "this level".to_owned(),
+        (Some((n, _)), _) => plural(n, "map", "maps"),
+        (None, Some(_)) => "not in the tree".to_owned(),
+        (None, None) => "reach not read yet".to_owned(),
+    };
+    let origin = origin(a, ix);
+    // Packages arrive with scoped patches: nothing changes a node yet.
+    let changed_by: Vec<String> = Vec::new();
+    let changed = if changed_by.is_empty() { "none".to_owned() } else { changed_by.join(", ") };
+    let text = format!(
+        "[{}] {name} > {}  {reach_text}  {origin}  changed by: {changed}",
+        t.mark, t.destination
+    );
+    json!({
+        "address": a.to_string(),
+        "mark": t.mark.to_string(),
+        "type": t.name,
+        "name": name,
+        "destination": t.destination,
+        "reach": reach.map(|(n, total)| json!({"maps": n, "total": total})),
+        "reach_text": reach_text,
+        "origin": origin,
+        "changed_by": changed_by,
+        "text": text,
+    })
+}
+
+/// `disc` for a node only the disc's maps hold, `map pack` for the Map
+/// Pack's, both when mixed, `unknown` when the Index cannot say.
+fn origin(a: &Address, ix: Option<&Index>) -> String {
+    let Some(ix) = ix else { return "unknown".into() };
+    let Some(maps) = ix.reach(a) else { return "unknown".into() };
+    let (mut disc, mut pack) = (false, false);
+    for m in &maps {
+        match ix.maps.get(m).map(|e| e.set.as_str()) {
+            Some("mappack") => pack = true,
+            Some(_) => disc = true,
+            None => {}
+        }
+    }
+    match (disc, pack) {
+        (true, true) => "disc, map pack",
+        (false, true) => "map pack",
+        (true, false) => "disc",
+        (false, false) => "unknown",
+    }
+    .into()
+}
+
+/// The edit strip of a tag: the package written, the maps it applies to, and
+/// the count, computed before anything is written. `None` for a node that is
+/// no tag.
+pub fn edit_strip(
+    a: &Address,
+    ix: Option<&Index>,
+    scope: &Scope,
+    package: Option<&str>,
+) -> Option<Value> {
+    let Address::Tag { key, .. } = a else { return None };
+    let total = ix
+        .and_then(|ix| ix.reach(&Address::tag(key)))
+        .map(|m| m.len());
+    // No package chosen: edits go to the local `scratch` package, never refused.
+    let package = package.unwrap_or("scratch");
+    let (maps, applies, level_scoped) = match scope {
+        Scope::Level(m) => (format!("This level: {m}"), Some(1usize), true),
+        Scope::Everywhere => ("Every map that has it".to_owned(), total, false),
+    };
+    let text = match (applies, total) {
+        (Some(n), Some(t)) => {
+            format!("EDITS GO TO  package [{package}]  maps [{maps}]  {n} of {t}")
+        }
+        _ => format!("EDITS GO TO  package [{package}]  maps [{maps}]"),
+    };
+    Some(json!({
+        "package": package,
+        "maps": maps,
+        "scope": scope.json(),
+        "level_scoped": level_scoped,
+        "applies": applies,
+        "of": total,
+        "text": text,
+    }))
+}
+
+/// `node.peek`: what a click would open, read without moving the chain.
+pub fn peek(
+    a: &Address,
+    ix: Option<&Index>,
+    scope: &Scope,
+    package: Option<&str>,
+    level: Option<&str>,
+) -> Value {
+    let t = NodeType::of(a);
+    let c = chip(a, ix);
+    let group = match a {
+        Address::Tag { key, .. } => Some(fourcc_text(key.group)),
+        _ => None,
+    };
+    let variants = match (a, ix) {
+        (Address::Tag { key, .. }, Some(ix)) => Some(ix.variants(key).len()),
+        _ => None,
+    };
+    let in_text = match &c["reach"] {
+        Value::Object(r) => {
+            let mut s = plural(r["maps"].as_u64().unwrap_or(0) as usize, "map", "maps");
+            if let Some(v) = variants.filter(|v| *v > 1) {
+                s.push_str(&format!(", {}", plural(v, "variant", "variants")));
+            }
+            s
+        }
+        _ => c["reach_text"].as_str().unwrap_or("").to_owned(),
+    };
+    // Here: whether the open level holds the node.
+    let here = level.map(|m| {
+        let holds = ix.map(|ix| match a {
+            Address::Tag { key, part, .. } => ix.exists(&Address::Tag {
+                key: key.clone(),
+                map: Some(m.to_owned()),
+                part: part.clone(),
+            }),
+            Address::Map(x) => x == m,
+            _ => false,
+        });
+        json!({"map": m, "holds": holds})
+    });
+    let mut actions = vec!["open", "pin", "where_used"];
+    if group.as_deref().is_some_and(|g| PLACEABLE.contains(&g)) {
+        actions.push("place");
+    }
+    let strip = edit_strip(a, ix, scope, package);
+    let edit = strip.as_ref().map(|s| {
+        let p = s["package"].as_str().unwrap_or("");
+        match scope {
+            Scope::Level(m) => format!("{p}, {m} only"),
+            Scope::Everywhere => format!("{p}, every map that has it"),
+        }
+    });
+    json!({
+        "address": a.to_string(),
+        "mark": t.mark.to_string(),
+        "type": t.name.to_uppercase(),
+        "name": c["name"],
+        "path": match a { Address::Tag { key, .. } => json!(key.path), _ => Value::Null },
+        "group": group,
+        "opens_in": t.destination,
+        "in": in_text,
+        "here": here,
+        "origin": c["origin"],
+        "changed_by": c["changed_by"],
+        "edit": edit,
+        "edit_strip": strip,
+        "chip": c,
+        "actions": actions,
+        // The UI draws a bitmap's thumbnail from the bitmap's own render.
+        "thumb": t.mark == 'B',
+    })
+}
+
+/// The peek as the window shows it: the lines of the concept's card.
+pub fn peek_text(p: &Value) -> String {
+    let s = |k: &str| p[k].as_str().unwrap_or("").to_owned();
+    let mut lines = vec![format!("[{}] {}  {}", s("mark"), s("type"), s("name"))];
+    if let Some(path) = p["path"].as_str() {
+        lines.push(path.to_owned());
+    }
+    lines.push(format!("Opens in    {}", s("opens_in")));
+    lines.push(format!("In          {}", s("in")));
+    if let Some(h) = p["here"].as_object() {
+        let holds = match h["holds"].as_bool() {
+            Some(true) => "holds it",
+            Some(false) => "does not hold it",
+            None => "not read yet",
+        };
+        lines.push(format!("Here        {}: {holds}", h["map"].as_str().unwrap_or("")));
+    }
+    let changed = p["changed_by"].as_array().map_or(Vec::new(), |a| {
+        a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()
+    });
+    lines.push(format!(
+        "Changed by  {}",
+        if changed.is_empty() { "nothing".to_owned() } else { changed.join(", ") }
+    ));
+    if let Some(e) = p["edit"].as_str() {
+        lines.push(format!("An edit     goes to {e}"));
+    }
+    lines.join("\n")
+}
+
+#[cfg(test)]
+impl super::App {
+    /// A level shown as Here, without loading a map.
+    pub(crate) fn show_level_for_test(&mut self, map: &str) {
+        self.loaded = Some(map.to_owned());
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -79,6 +79,7 @@ pub mod voices;
 pub mod forge_palette;
 pub mod forge_variants;
 pub mod graph;
+pub mod frame;
 pub mod workspace;
 pub use commands::{PlaylistEdit, Refused};
 pub use edit_target::{EditChoice, EditState, Picker};
@@ -857,6 +858,8 @@ pub struct App {
     pub workspace: workspace::Workspace,
     /// The Index over the tags tree (`app::graph`).
     pub graph: graph::GraphState,
+    /// The frame: the chain of hops (`app::frame`).
+    pub frame: frame::Frame,
     /// The package set the window reads each frame, read once per change
     /// (`app::package_set`).
     pub(crate) package_sets: package_set::Cache,
@@ -969,6 +972,7 @@ impl App {
             command_panel: None,
             workspace: Default::default(),
             graph: Default::default(),
+            frame: Default::default(),
             package_sets: Default::default(),
         }
     }

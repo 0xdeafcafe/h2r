@@ -117,9 +117,30 @@ h2 studio node.links '{"address":"map:lockout","limit":5}'
 h2 studio node.reach '{"address":"tag:bitm:objects\\pixels"}'
 ```
 
+`node.peek {address, from?}` reads what a click would open
+([frame.md](../frame.md)): the chip, `opens_in`, `in` (maps and variants),
+`here` (`{map, holds}` for the open level, else null), `changed_by`, `edit`,
+`edit_strip` (`{package, maps, scope, level_scoped, applies, of, text}`),
+`actions`. `from` is `level` or `repository`; without it the chain's scope
+(else the open level's) applies. It does not move the chain.
+
+`chain.get` answers `{here, links, cursor, bench, can_back, can_forward,
+global}`: each link has its `chip`, `lens`, `selection` and `scope`; chips
+have no reach while the Index builds. `chain.open {address, lens?,
+selection?, scope?}` is one hop (`REFUSED` for an address not in the tree,
+`INVALID_PARAMS` for a lens the node lacks); `chain.back {to?}` moves back
+one link or to link `to` (`-1`: Here) and closes nothing, `REFUSED` at
+Here; `chain.forward` returns along the links a hop has not dropped.
+
+```sh
+h2 studio chain.open '{"address":"tag:bitm:objects\\pixels","lens":"bytes"}'
+h2 studio chain.back '{}'
+h2 studio node.peek '{"address":"tag:weap:objects\\weapons\\rifle","from":"repository"}'
+```
+
 Tests: `app::graph::tests` (addresses, resolve, links both ways, reach, the
 Index kept and read again, an unreadable tag) and
-`api::tests::nodes_tests` over an invented tree of three maps; each
+`api::tests::nodes_tests` and `chain_tests` over an invented tree of three maps; each
 method's example runs in `every_method_in_methods_has_a_test`.
 
 ## Projects and edit files

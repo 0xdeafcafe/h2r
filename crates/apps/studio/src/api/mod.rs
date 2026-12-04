@@ -103,6 +103,7 @@ mod view;
 mod voice;
 mod voice_clone;
 mod nodes;
+mod chain;
 mod workspace;
 
 #[cfg(test)]
@@ -474,6 +475,41 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"address":"string"}"#,
         r#"{"address":"string","exists":"boolean","maps":"[string]","count":"integer","total":"integer","variants?":"[{variant,maps}]"}"#,
         r#"{"address":"tag:weap:objects\\weapons\\rifle"}"#,
+    ),
+    def(
+        m::NODE_PEEK,
+        "What a click on a node would open, read without moving the chain (docs/apps/studio/frame.md, \"Peek\"): its chip, the bench it opens in, where it is (`in`: maps and variants), whether the open level holds it (`here`), who changes it, and the edit strip an edit would use. `from` is `level` or `repository` (the chain's own scope when omitted). Needs the Index like node.resolve (NOT_YET while it builds); a node that is well formed and not in the tree peeks with `reach: null`",
+        r#"{"address":"string","from?":"level|repository"}"#,
+        r#"{"address":"string","mark":"string","type":"string","name":"string","path":"string|null","group":"string|null","opens_in":"string","in":"string","here":"{map,holds}|null","origin":"string","changed_by":"[string]","edit":"string|null","edit_strip":"{package,maps,scope,level_scoped,applies,of,text}|null","chip":"Chip","actions":"[string]","thumb":"boolean"}"#,
+        r#"{"address":"tag:bitm:objects\\pixels"}"#,
+    ),
+    def(
+        m::CHAIN_GET,
+        "The chain (docs/apps/studio/frame.md, \"Chain\"): Here (the open level, or none) then each hop with its chip, bench lens, selection and edit scope; `cursor` is the link whose bench shows (null: Here alone). Chips carry no reach until the Index is ready; the global bar's parts are under `global`",
+        "{}",
+        r#"{"here":"{map|null}","links":"[{index,address,chip,lens,selection,scope}]","cursor":"integer|null","bench":"{index,address,chip,lens,selection,scope,edit_strip}|null","can_back":"boolean","can_forward":"boolean","global":"{edit_target,package_default,game}"}"#,
+        "{}",
+    ),
+    def(
+        m::CHAIN_OPEN,
+        "One hop: add a link for `address` and show its bench (the same address as the bench shows only updates its `lens` and `selection`). `lens` is `primary` or, on a tag, fields, bytes, live, patches. The scope of the link's edits is `scope` (`level`: the open level only, `repository`: every map), else the bench in front's, else the open level's when the hop starts at Here. REFUSED for an address not in the tree (an address of a kind the Index does not hold yet is taken as is); needs the Index (NOT_YET while it builds)",
+        r#"{"address":"string","lens?":"string","selection?":"string","scope?":"level|repository"}"#,
+        r#"{"hopped":"boolean","cursor":"integer","link":"{index,address,chip,lens,selection,scope}"}"#,
+        r#"{"address":"tag:weap:objects\\weapons\\rifle"}"#,
+    ),
+    def(
+        m::CHAIN_BACK,
+        "Back along the chain: one link, or to link `to` (-1 for Here). Nothing closes: the links stay and chain.forward returns; the bench of the link reached shows with the lens and selection it was left in. REFUSED at Here",
+        r#"{"to?":"integer (a link index behind the cursor, or -1 for Here)"}"#,
+        r#"{"cursor":"integer|null","bench":"link|null"}"#,
+        "{}",
+    ),
+    def(
+        m::CHAIN_FORWARD,
+        "One link forward after a back (Cmd+]). REFUSED with none ahead",
+        "{}",
+        r#"{"cursor":"integer","bench":"link"}"#,
+        "{}",
     ),
     def(
         m::DOC_LIST,
@@ -1179,6 +1215,7 @@ impl Api {
             "ui" => ui_screens::call(app, method, &p),
             "workspace" => workspace::call(app, method, &p),
             "node" => nodes::call(app, method, &p),
+            "chain" => chain::call(app, method, &p),
             "view" => self.view(app, method, &p),
             _ => Err(err(code::METHOD_NOT_FOUND, format!("no method {method}"))),
         }
