@@ -16,11 +16,11 @@ use super::{Group, Sources, V3, World, add, mul, scale};
 const TOLERANCE: f32 = 1e-5;
 const MAX_PASSES: usize = 200;
 /// The bounce colour's ceiling, so a fitted gain cannot make it diverge.
-pub(super) const MAX_REFLECTANCE: f32 = 0.95;
+pub const MAX_REFLECTANCE: f32 = 0.95;
 
 /// What one source group lights at unit strength, before any bounce.
 #[derive(Clone, Debug, Default)]
-pub(super) struct Direct {
+pub struct Direct {
     /// Direct light arriving at each surfel (white).
     pub surfel: Vec<f32>,
     /// Emission of each surfel.
@@ -102,7 +102,7 @@ impl Direct {
 
 /// A group's converged result at unit strength.
 #[derive(Clone, Debug, Default)]
-pub(super) struct Solved {
+pub struct Solved {
     /// Radiance out of each surfel.
     pub surfel: Vec<V3>,
     /// Each receiver's direct light and its gathered light.
@@ -119,7 +119,7 @@ impl Solved {
 }
 
 /// Each surfel's bounce colour under the albedo gain `gain`.
-pub(super) fn reflectance(t: &Transport, gain: f32) -> Vec<V3> {
+pub fn reflectance(t: &Transport, gain: f32) -> Vec<V3> {
     t.surfels
         .iter()
         .map(|s| s.albedo.map(|a| (a * gain).clamp(0.0, MAX_REFLECTANCE)))
@@ -128,7 +128,7 @@ pub(super) fn reflectance(t: &Transport, gain: f32) -> Vec<V3> {
 
 /// Converges the bounce for one set of direct light and emission, then
 /// receives it and projects the probes.
-pub(super) fn solve(
+pub fn solve(
     t: &Transport,
     rho: &[V3],
     direct: &[V3],
@@ -172,7 +172,7 @@ pub(super) fn solve(
 }
 
 /// One source group at unit strength.
-pub(super) fn group(t: &Transport, rho: &[V3], d: &Direct) -> Solved {
+pub fn group(t: &Transport, rho: &[V3], d: &Direct) -> Solved {
     let white = |v: &Vec<f32>| v.iter().map(|&x| [x; 3]).collect::<Vec<V3>>();
     solve(
         t,
@@ -232,7 +232,7 @@ fn converge(
 }
 
 /// The nine real SH basis functions at `d`.
-pub(super) fn sh9(d: V3) -> [f32; 9] {
+pub fn sh9(d: V3) -> [f32; 9] {
     let [x, y, z] = d;
     [
         0.282_095,

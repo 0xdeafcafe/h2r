@@ -1,0 +1,181 @@
+//! The light bake's core (docs/rewrites/native-render/lighting/gpu-lightmaps.md,
+//! live-gi.md): the closest-hit BVH and its flattened form for the GPU, the
+//! compute tracer with alpha tests, live GI's transport cache of one BSP
+//! traced on the CPU, the converged solve per source group, the fit of the
+//! groups' strengths to the retail lightmap and the fill.
+//!
+//! Nothing here knows the disc: it takes triangles, materials, coverage
+//! masks and receivers, so its tests build invented rooms (`rooms`). The
+//! CLI reads a BSP into those inputs (`h2 lighting bake`) and times the
+//! tracer (`h2 lighting rays`). Nothing here draws or runs at play time.
+pub mod bvh;
+pub mod cache;
+pub mod fit;
+pub mod flat;
+pub mod gpu;
+pub mod mask;
+pub mod rays;
+pub mod rooms;
+pub mod solve;
+pub mod transport;
+
+#[cfg(test)]
+mod tests;
+
+pub type V3 = [f32; 3];
+
+pub fn sub(a: V3, b: V3) -> V3 {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+pub fn add(a: V3, b: V3) -> V3 {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+pub fn scale(a: V3, s: f32) -> V3 {
+    [a[0] * s, a[1] * s, a[2] * s]
+}
+pub fn dot(a: V3, b: V3) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+pub fn cross(a: V3, b: V3) -> V3 {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+pub fn length(a: V3) -> f32 {
+    dot(a, a).sqrt()
+}
+pub fn unit(a: V3) -> Option<V3> {
+    let l = length(a);
+    (l.is_finite() && l > 0.0).then(|| scale(a, 1.0 / l))
+}
+pub fn mul(a: V3, b: V3) -> V3 {
+    [a[0] * b[0], a[1] * b[1], a[2] * b[2]]
+}
+/// Rec. 709 luminance, the report's measure.
+pub fn luminance(c: V3) -> f32 {
+    0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+}
+
+/// A static surface's look in the transport: its bounce colour, what it
+/// emits at unit strength, and the emission group (one per glowing
+/// material) that the fit scales.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Material {
+    pub albedo: V3,
+    pub emission: V3,
+    pub glow: Option<u32>,
+}
+
+/// One render triangle of the level: positions, the material's own UV
+/// (for its cutout) and the cluster it is drawn in.
+#[derive(Clone, Copy, Debug)]
+pub struct Tri {
+    pub p: [V3; 3],
+    pub uv: [[f32; 2]; 3],
+    pub material: u32,
+    pub cluster: u32,
+}
+
+impl Tri {
+    pub fn normal(&self) -> Option<V3> {
+        unit(cross(sub(self.p[1], self.p[0]), sub(self.p[2], self.p[0])))
+    }
+    pub fn area(&self) -> f32 {
+        0.5 * length(cross(sub(self.p[1], self.p[0]), sub(self.p[2], self.p[0])))
+    }
+}
+
+/// A material's alpha test at a hit: rays pass where it does not cover.
+pub trait Cutout: Sync {
+    fn covers(&self, material: u32, uv: [f32; 2]) -> bool;
+}
+
+/// Every material covers everywhere.
+pub struct Solid;
+impl Cutout for Solid {
+    fn covers(&self, _: u32, _: [f32; 2]) -> bool {
+        true
+    }
+}
+
+/// A sky light: the sun's direction towards the sky and the sky (index
+/// into the level's skies) whose clusters it lights.
+#[derive(Clone, Copy, Debug)]
+pub struct SunLight {
+    pub direction: V3,
+    pub sky: u32,
+}
+
+/// A placed light that may have been in the bake: a sphere with linear
+/// radial falloff (the split's hypothesis, `solver::lamp`), grouped by its
+/// definition.
+#[derive(Clone, Copy, Debug)]
+pub struct PointLight {
+    pub position: V3,
+    pub radius: f32,
+    pub definition: u32,
+}
+
+/// What the level is lit by, before the fit gives each group a strength.
+#[derive(Clone, Debug, Default)]
+pub struct Sources {
+    pub suns: Vec<SunLight>,
+    /// Sky of each cluster (`None`: its rays that leave are dark).
+    pub cluster_sky: Vec<Option<u32>>,
+    pub skies: u32,
+    pub lights: Vec<PointLight>,
+    /// Glow groups (`Material::glow` indexes these).
+    pub glows: u32,
+    /// Light definitions (`PointLight::definition` indexes these).
+    pub definitions: u32,
+}
+
+/// The static level the bake traces.
+pub struct World<'a> {
+    pub tris: Vec<Tri>,
+    pub materials: Vec<Material>,
+    pub cutout: &'a dyn Cutout,
+    pub bvh: bvh::Bvh,
+}
+
+impl<'a> World<'a> {
+    pub fn new(tris: Vec<Tri>, materials: Vec<Material>, cutout: &'a dyn Cutout) -> Self {
+        let bvh = bvh::Bvh::new(&tris);
+        Self {
+            tris,
+            materials,
+            cutout,
+            bvh,
+        }
+    }
+
+    pub fn closest(&self, origin: V3, dir: V3, limit: f32) -> Option<bvh::Hit> {
+        self.bvh
+            .closest(&self.tris, self.cutout, origin, dir, limit)
+    }
+
+    pub fn blocked(&self, origin: V3, dir: V3, limit: f32) -> bool {
+        self.closest(origin, dir, limit).is_some()
+    }
+}
+
+/// One source group the fit scales: the solve is linear in each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize)]
+pub enum Group {
+    Sun(u32),
+    Sky(u32),
+    Glow(u32),
+    Light(u32),
+}
+
+impl Group {
+    pub fn all(s: &Sources) -> Vec<Group> {
+        let mut g: Vec<Group> = (0..s.suns.len() as u32).map(Group::Sun).collect();
+        g.extend((0..s.skies).map(Group::Sky));
+        g.extend((0..s.glows).map(Group::Glow));
+        g.extend((0..s.definitions).map(Group::Light));
+        g
+    }
+}

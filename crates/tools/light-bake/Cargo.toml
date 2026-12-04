@@ -1,0 +1,19 @@
+[package]
+name = "light-bake"
+description = "The light bake's core: the BVH, the GPU ray tracer with alpha tests, live GI's transport, solve, fit and cache (docs/rewrites/native-render/lighting/gpu-lightmaps.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["rewrites/native-render/lighting/gpu-lightmaps.md", "rewrites/native-render/lighting/live-gi.md"]
+status = "in progress"
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+bytemuck = { version = "1", features = ["derive"] }
+wgpu = "30"
+# The headless device the tracer's test and `h2 lighting rays` run on.
+gfx = { path = "../../platform/gfx" }
