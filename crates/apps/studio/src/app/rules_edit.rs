@@ -1097,14 +1097,9 @@ pub fn extension_installed(
     list_dir: impl Fn(&Path) -> Vec<String>,
 ) -> bool {
     match editor {
-        "code" | "cursor" => {
+        "code" => {
             let prefix = format!("{VSCODE_EXTENSION}-");
-            let dir = if editor == "cursor" {
-                ".cursor/extensions"
-            } else {
-                ".vscode/extensions"
-            };
-            list_dir(&home.join(dir))
+            list_dir(&home.join(".vscode/extensions"))
                 .iter()
                 .any(|name| name.to_ascii_lowercase().starts_with(&prefix))
         }
@@ -1137,7 +1132,7 @@ pub fn editor_launches(
 /// file alone.
 pub fn goto_args(editor: &str, file: &str, at: Option<At>) -> Vec<String> {
     match (editor, at) {
-        ("code" | "cursor", Some((l, c))) => vec!["-g".into(), format!("{file}:{l}:{c}")],
+        ("code", Some((l, c))) => vec!["-g".into(), format!("{file}:{l}:{c}")],
         ("zed", Some((l, c))) => vec![format!("{file}:{l}:{c}")],
         _ => vec![file.to_owned()],
     }
@@ -1148,10 +1143,9 @@ pub fn goto_args(editor: &str, file: &str, at: Option<At>) -> Vec<String> {
 pub fn editor_param(word: &str) -> Result<Option<&'static str>, String> {
     match word {
         "code" | "vscode" => Ok(Some("code")),
-        "cursor" => Ok(Some("cursor")),
         "zed" => Ok(Some("zed")),
         "auto" => Ok(None),
-        other => Err(format!("editor: expected code, cursor, zed or auto, not {other}")),
+        other => Err(format!("editor: expected code, zed or auto, not {other}")),
     }
 }
 
@@ -1159,9 +1153,8 @@ pub fn editor_param(word: &str) -> Result<Option<&'static str>, String> {
 pub fn no_editor(only: Option<&str>) -> String {
     match only {
         Some("code") => "VS Code was not found: install it, or put its code command on PATH (VS Code's \"Shell Command: Install 'code' command in PATH\")".into(),
-        Some("cursor") => "Cursor was not found: install it, or put its cursor command on PATH".into(),
         Some("zed") => "Zed was not found: install it, or put its zed command on PATH (Zed's \"cli: install\")".into(),
-        _ => "no editor was found: install VS Code, Cursor or Zed with the extension (h2 rules editors install), or set $VISUAL or $EDITOR to a GUI editor".into(),
+        _ => "no editor was found: install VS Code or Zed with the extension (h2 rules editors install), or set $VISUAL or $EDITOR to a GUI editor".into(),
     }
 }
 
@@ -1193,7 +1186,7 @@ pub fn editor_launches_at(
             .collect();
     }
     let mut out: Vec<Launch> = Vec::new();
-    for name in ["code", "cursor", "zed"] {
+    for name in ["code", "zed"] {
         if has_extension(name)
             && let Some(program) = find(name)
         {
@@ -1221,7 +1214,7 @@ pub fn editor_launches_at(
             args,
         });
     }
-    for name in ["code", "cursor", "zed"] {
+    for name in ["code", "zed"] {
         if let Some(program) = find(name) {
             out.push(Launch {
                 program,
@@ -1277,7 +1270,6 @@ pub fn bundled_programs(name: &str, home: Option<&Path>, macos: bool) -> Vec<Pat
     }
     let inside = match name {
         "code" => "Visual Studio Code.app/Contents/Resources/app/bin/code",
-        "cursor" => "Cursor.app/Contents/Resources/app/bin/cursor",
         "zed" => "Zed.app/Contents/MacOS/cli",
         _ => return Vec::new(),
     };
@@ -1383,7 +1375,7 @@ fn run_launches(launches: &[Launch], out: &Launched) {
         }
     }
     answer(Err(
-        "no editor opened the script: install VS Code, Cursor or Zed with the rules extension (h2 rules editors install), or set $VISUAL or $EDITOR to a GUI editor"
+        "no editor opened the script: install VS Code or Zed with the rules extension (h2 rules editors install), or set $VISUAL or $EDITOR to a GUI editor"
             .into(),
     ));
 }

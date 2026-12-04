@@ -85,9 +85,9 @@ Notes on some:
   documentation listing, read from that path now and not stored
   (`null` drops it); its `doc` says how many entries read, agreed with
   the map's names, disagreed and named. `script.external` writes the
-  working copy VS Code, Cursor and Zed edit (`<data>/scripts/<map>/<map>.hsc`,
+  working copy VS Code and Zed edit (`<data>/scripts/<map>/<map>.hsc`,
   with `h2hs.json`, the context `h2 hs lsp` reads, beside it; a copy
-  holding edits is kept) and opens it in `editor` (`code`, `cursor`, `zed`, or
+  holding edits is kept) and opens it in `editor` (`code`, `zed`, or
   `auto`, the default) at the definition `name` (default: the one
   shown). Its answer has the `path`, the `context` file, the 1-based
   `line`, the `commands` that open it (`{program, args, line}`) and
@@ -180,7 +180,7 @@ Notes on some:
   opened and watched, `UNSAVED` over unsaved edits without `discard`.
   `rules.external {editor?, line?, launch?}` saves the script to its
   file (or a new one under `<data>/scripts/`), watches it both ways and
-  opens it in `editor` (`code`, `cursor`, `zed`, `auto`) at `line` (default: the
+  opens it in `editor` (`code`, `zed`, `auto`) at `line` (default: the
   cursor's); it answers `path`, `line`, `col`, `editor`, `commands` and
   `launched`, as `script.external` does. `rules.run {scenario, source?,
   path?, label?, trace?}` runs a script over a
@@ -189,7 +189,7 @@ Notes on some:
   and the script is `source`, else the file at `path`, else the open
   one. It answers `ok` (no script error), `result` (how the run ended),
   `text` (the printout), `ticks`, `calls` and `label`; a script that
-  does not build is `REFUSED`. The VS Code, Cursor and Zed commands call these
+  does not build is `REFUSED`. The VS Code and Zed commands call these
   ([rules-editors.md, "Commands that talk to Studio"](../../../formats/rules/rules-editors.md#commands-that-talk-to-studio)).
 - **Tags.** A `tag` param is an id (`"0xe1230045"` or a number), a full
   name, `name.group`, or a group alone when the map has one tag of it

@@ -95,7 +95,7 @@ Tooling:
     asks for completions only after `is`, `on`, `type`, `requires`,
     `each`, `palette`, `uses`, `quick`, a `:` or a `,`
     (`SPACE_TRIGGER_WORDS`).
-  - `h2 rules editors [status|install [vscode|cursor|zed] [--build]]` installs
+  - `h2 rules editors [status|install [vscode|zed] [--build]]` installs
     the VS Code extension and prints the Zed steps, or says what is
     installed and whether `h2 rules lsp` starts
     (`crates/apps/h2-tools/src/rules_editors.rs`;

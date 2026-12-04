@@ -327,10 +327,6 @@ fn external_row(ui: &Ui, app: &App, l: &Loaded, actions: &mut Vec<Action>) {
          writes what it changed into the map.",
     );
     ui.same_line();
-    if ui.button("Open in Cursor##scripts-cursor") {
-        actions.push(Action::Script(ScriptAction::OpenInEditor(Some("cursor"))));
-    }
-    ui.same_line();
     if ui.button("Open in Zed##scripts-zed") {
         actions.push(Action::Script(ScriptAction::OpenInEditor(Some("zed"))));
     }

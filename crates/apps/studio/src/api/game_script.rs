@@ -90,9 +90,9 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::RULES_EXTERNAL,
-        "Open the script in VS Code (editor code), Cursor (cursor), Zed (zed) or any editor (auto, the default), at line (default: the cursor's): saved to its file, or a new one under the data root, which is watched both ways. launch false only answers the file and the commands that would open it. REFUSED when launching and no such editor is found",
-        r#"{"editor?":"code|cursor|zed|auto","line?":"integer","launch?":"boolean"}"#,
-        r#"{"path":"string","line":"integer","col":"integer","editor":"code|cursor|zed|auto","commands":"[{program,args,line}]","launched":"boolean"}"#,
+        "Open the script in VS Code (editor code), Zed (zed) or any editor (auto, the default), at line (default: the cursor's): saved to its file, or a new one under the data root, which is watched both ways. launch false only answers the file and the commands that would open it. REFUSED when launching and no such editor is found",
+        r#"{"editor?":"code|zed|auto","line?":"integer","launch?":"boolean"}"#,
+        r#"{"path":"string","line":"integer","col":"integer","editor":"code|zed|auto","commands":"[{program,args,line}]","launched":"boolean"}"#,
         r#"{"editor":"auto","launch":false}"#,
     ),
     def(
