@@ -182,6 +182,16 @@ pub fn short_name(a: &Address) -> String {
     }
 }
 
+/// What a node is called to the user: [`short_name`], except that the
+/// open level's scenario is the level, named as Here names it (the map's
+/// name), so one level has one name everywhere.
+pub fn display_name(a: &Address, level: Option<&str>) -> String {
+    match (a, level) {
+        (Address::Tag { key, .. }, Some(map)) if key.group.0 == *b"scnr" => map.to_owned(),
+        _ => short_name(a),
+    }
+}
+
 pub fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }

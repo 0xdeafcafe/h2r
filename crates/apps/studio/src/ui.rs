@@ -186,6 +186,8 @@ pub struct Studio {
     pub library: library::LibraryUi,
     /// The level's lens at Here (`frame::LEVEL_LENSES`).
     level_lens: usize,
+    /// The Outline lists kinds with no placement too.
+    outline_empty: bool,
     /// The Links column, read once per link shown.
     links: Option<(crate::app::graph::Address, Option<serde_json::Value>)>,
     package: package::PackageUi,
@@ -347,6 +349,7 @@ impl Studio {
             scripts: scripts::ScriptsUi::default(),
             library: library::LibraryUi::default(),
             level_lens: 0,
+            outline_empty: false,
             links: None,
             package: package::PackageUi::default(),
             history: history::HistoryUi::default(),
@@ -1147,6 +1150,8 @@ impl Studio {
             }
             ui.separator();
             areas::picker(ui, app, "outliner", actions);
+            controls::toggle(ui, "Show empty kinds", "outline-show-empty", &mut self.outline_empty);
+            let show_empty = self.outline_empty;
             let filter = app.filter.trim().to_owned();
             let ground_state = app.ground_state();
             let session = &app.session;
@@ -1164,6 +1169,10 @@ impl Studio {
                         .filter(|&i| outliner::placement_matches(&filter, scenario, kind, i))
                         .collect();
                     if !filter.is_empty() && shown.is_empty() {
+                        continue;
+                    }
+                    // A kind with nothing placed is listed only on ask.
+                    if b.len() == 0 && !show_empty {
                         continue;
                     }
                     let count = if filter.is_empty() {

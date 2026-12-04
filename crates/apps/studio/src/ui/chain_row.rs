@@ -42,7 +42,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
         ui.text_disabled(">");
         ui.same_line();
         let t = NodeType::of(&link.address);
-        let text = format!("[{}] {}", t.mark, frame::short_name(&link.address));
+        let text = format!("[{}] {}", t.mark, frame::display_name(&link.address, here.as_deref()));
         // The link whose bench shows keeps its colour; those behind it
         // (and those ahead, after a back) are drawn in grey.
         if controls::tab_coloured(ui, &text, &format!("chain-link-{i}"), cursor == Some(i), t.colour()) {

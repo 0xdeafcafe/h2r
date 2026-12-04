@@ -85,7 +85,7 @@ and one meaning; nothing else on those rows is clickable.
 | Actions | never in the middle of a navigation row: a row of tabs holds tabs only |
 | Global bar | left: **Go to…**, **Writes to ▾**, then the reload read-out and **Reload map**; right: the game pill (a menu: pair, the Engine bench, the patches that wait), the transport actions and the **Aim** and **Edit** switches |
 | Chain row | navigation only: **Here** (a tab), **Levels ▾**, the links (tabs). The edit strip is the Bench header's |
-| Bench header | line 1 and 2 read-outs (type, name, reach, origin; where edits go), then the actions (**New from this**, **Bring into**), then the lenses as one segmented control on a line of their own |
+| Bench header | line 1 and 2 read-outs (type, name, reach and origin when the Index knows them; where edits go; the level is `LEVEL <map>`, named as Here names it), then, for a tag (never a level's scenario), the actions (**New from this**, **Bring into**), then the lenses as one segmented control on a line of their own |
 | Drawer row | its tabs, then the status read-out at the right |
 | Chips | a chip in a list says only what the row's place does not: inside a group of one type there is no type chip (`controls::row_chip`, `check_chips`). The Outline, the Library with a Type chosen and command-bar results of one kind leave it out |
 | Folded rows | one tag placed many times is one Outline row, `frag_grenade ×8` (`outliner::folds`); it opens to the numbered placements, and a click on it selects them all |
@@ -103,8 +103,10 @@ Opening a level is the way in to editing it (`App::open_level`,
 `app/frame/sync.rs`): Here is the whole map, the camera framed on the
 level's bounds from above at an angle (`Session::frame_all`), and the
 chain's first link is the level's scenario (`scnr`) on the Bench. Its
-**Scenario** lens lists the placements by kind (the Outline's groups,
-spawns and objectives among them); **Scripts** and **Cinematics** are its
+**Scenario** lens says what the Outline does not: spawns and objectives
+in a line, the scripts and cinematics counts, the level's size and its
+BSPs, each row opening its thing (the Outline lists every placement by
+kind, and hides the kinds with none behind **Show empty kinds**); **Scripts** and **Cinematics** are its
 next lenses, then the tag's own. A click on anything in the picture or the
 Outline is a hop from the scenario; clearing the pick, or Back, returns to
 it.
