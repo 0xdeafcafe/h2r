@@ -125,7 +125,7 @@ to = "simd"
 until = "simd's exact SSE lanes move to a guest-free crate sim-anim may use (manager_channels.rs's masked scalar ops)"
 
 [[exception]]
-from = "game"
+from = "game-render"
 to = "hud-edit"
 until = "hud-edit's render module (Art, Fonts, sprite_at: the map's bitmaps and the disc's fonts) moves to a crate extensions may use; hud_overlay.rs and hud_overlay/menu_text.rs read them behind the `gpu` feature"
 
@@ -253,3 +253,43 @@ until = "timeline, which has no dependencies of its own, moves to a domain conte
 from = "emit"
 to = "timeline"
 until = "timeline, which has no dependencies of its own, moves to a domain emit may use (compile.rs's and usage.rs's trace spans)"
+
+[[exception]]
+from = "game-render"
+to = "blockout-build"
+until = "blockout-build's starter materials (Starter, materials::Resolved) move to a format crate; instance_draw.rs reads the live instances' base maps from them"
+
+[[exception]]
+from = "native-render"
+to = "agent-proto"
+until = "the VR grip document (agent_proto::vr_grip::VrGripSupport) moves to a format crate; hand_pose/defaults.rs and placement.rs read the shipped supports"
+
+[[exception]]
+from = "web-runtime"
+to = "agent"
+until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
+
+[[exception]]
+from = "web-runtime"
+to = "live-hle"
+until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
+
+[[exception]]
+from = "web-runtime"
+to = "live-net"
+until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
+
+[[exception]]
+from = "web-runtime"
+to = "workspace"
+until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
+
+[[exception]]
+from = "workspace"
+to = "agent-proto"
+until = "the VR grip document (agent_proto::VrGripDoc) moves to a format crate; vr_grip.rs builds it"
+
+[[exception]]
+from = "workspace"
+to = "forge"
+until = "forge's packaged variants (forge::files::variants) move to a format crate; serve.rs installs the packages' variants"

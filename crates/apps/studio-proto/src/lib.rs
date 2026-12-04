@@ -197,7 +197,7 @@ pub mod method {
     pub const INSPECT_TIME: &str = "inspect.time";
     // Scoped patches: the write target's list, the maps picker's counts,
     // rescope, revert, toggle and the build receipt (api/patches.rs;
-    // docs/apps/studio/tag-workspace.md, "Patches").
+    // docs/tools/workspace/notes/tag-workspace.md, "Patches").
     pub const PATCHES_LIST: &str = "patches.list";
     pub const PATCHES_PICKER: &str = "patches.picker";
     pub const PATCHES_ADD: &str = "patches.add";
