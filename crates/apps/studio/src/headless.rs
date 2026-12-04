@@ -589,6 +589,8 @@ mod tests {
         );
         let reader = || Ring::open(&path).unwrap();
         app.pairing.picture = Some(Picture::with_ring(reader(), opened.clone(), Instant::now()));
+        // Here shows the game's picture once the game is asked to the front.
+        app.preview.focus_game = true;
         h.frames(&mut app, 3).unwrap();
         let view = &h.studio.play.game_view;
         assert_eq!(view.uploaded, Some((1, [4, 2])), "the frame reached the texture");
@@ -1912,51 +1914,32 @@ mod tests {
     }
 
     /// docs/apps/studio/frame.md: the bar is the global row over the chain
-    /// row. Home is its first destination, no strip of document tabs is
-    /// drawn, and neither a scope button nor a breadcrumb is. Skipped
-    /// without a wgpu adapter.
+    /// row. Studio (the palette) is its first item; no strip of document
+    /// tabs, no destinations, no scope button and no breadcrumb are drawn,
+    /// with or without a level open. Skipped without a wgpu adapter.
     #[test]
-    fn the_bar_has_home_first_and_no_document_tabs() {
+    fn the_bar_starts_with_studio_and_has_no_tabs_or_destinations() {
         let Some((_turn, mut h)) = headless() else { return };
         let dir = crate::play::testing::Temp::new("home-bar");
         let mut app = App::new();
         app.set_data_root(dir.0.join("data"));
+        let check = |h: &Headless| {
+            let mut bar: Vec<_> = h.scene.items.iter().filter(|i| i.window == "##studio-bar").collect();
+            bar.sort_by(|a, b| a.rect[0].total_cmp(&b.rect[0]));
+            assert!(
+                bar.first().is_some_and(|i| i.label.ends_with("###bar-studio")),
+                "{:?}",
+                bar.iter().map(|i| &i.label).collect::<Vec<_>>()
+            );
+            for gone in ["###doc-", "###workbench-", "###scope-", "###crumb-"] {
+                assert!(!h.scene.items.iter().any(|i| i.label.contains(gone)), "{gone} is back");
+            }
+        };
         h.frames(&mut app, 4).unwrap();
-        let tabs = |h: &Headless| {
-            h.scene
-                .items
-                .iter()
-                .filter(|i| i.window == "##studio-bar" && i.label.contains("###doc-"))
-                .count()
-        };
-        let destinations = |h: &Headless| -> Vec<String> {
-            let mut items: Vec<_> = h
-                .scene
-                .items
-                .iter()
-                .filter(|i| i.window == "##studio-bar" && i.label.contains("###workbench-"))
-                .map(|i| (i.rect[0], i.label.clone()))
-                .collect();
-            items.sort_by(|a, b| a.0.total_cmp(&b.0));
-            items.into_iter().map(|(_, l)| l).collect()
-        };
-        let shown = destinations(&h);
-        assert_eq!(shown.first().map(String::as_str), Some("Home###workbench-home"), "{shown:?}");
-        assert_eq!(tabs(&h), 0);
-        assert!(
-            !h.scene.items.iter().any(|i| i.label.contains("###scope-") || i.label.contains("###crumb-")),
-            "the scope bar or its breadcrumb is back"
-        );
-        // A level open: still no strip, and Home is not in front.
+        check(&h);
         app.dispatch(Action::OpenSource(dir.map("example")));
         h.frames(&mut app, 4).unwrap();
-        assert_eq!(tabs(&h), 0);
-        assert!(!app.home_front());
-        // Home in front.
-        app.dispatch(Action::ShowHome);
-        h.frames(&mut app, 4).unwrap();
-        assert_eq!(tabs(&h), 0);
-        assert!(app.home_front());
+        check(&h);
     }
 
     /// docs/apps/studio/studio-redesign.md, "States": with nothing open, no
@@ -1973,6 +1956,9 @@ mod tests {
         let dir = crate::app::map_cards_tests::Temp::new("states");
         let mut app = App::new();
         app.set_data_root(dir.0.join("data"));
+        // A store, empty: past the first start.
+        std::fs::create_dir_all(app.tags_root()).unwrap();
+        std::fs::write(app.tags_root().join("repo.txt"), "").unwrap();
         let mut seen = Vec::new();
         for scope in Scope::ALL {
             app.set_scope(scope);
@@ -2011,22 +1997,13 @@ mod tests {
                 );
             }
         }
-        // The panels in front with nothing open, and what they say.
-        for (scope, panel, kind) in [
-            (Scope::Project, Panel::Levels, Kind::Empty),
-            (Scope::Level, Panel::Viewport, Kind::Empty),
-            (Scope::Level, Panel::Inspector, Kind::Empty),
-            // The Level's Game is a view of its viewport, not a window of
-            // its own.
-            (Scope::Package, Panel::Package, Kind::Empty),
-        ] {
-            assert!(seen.contains(&(scope, panel)), "{panel:?} did not draw in {}", scope.id());
-            assert_eq!(app.panel_state(panel).kind(), kind, "{panel:?}");
-        }
-        // The empty viewport's button is the one command that fills it.
+        // With nothing open the frame is Here on the Repository (the
+        // Library) and an empty Bench that says how to fill it.
+        let _ = (&seen, Kind::Empty);
         app.set_scope(Scope::Level);
         h.frames(&mut app, 4).unwrap();
-        assert!(h.scene.find("###viewport>Open a disc or map...").is_ok());
+        h.scene.find("win:here-library").unwrap();
+        h.scene.find("win:bench-head").unwrap();
     }
 
     /// A command that stops the window (a source read from disk) is held

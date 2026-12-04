@@ -244,8 +244,11 @@ impl Studio {
     }
 
     /// The first start shows until the store is filled or a source opens.
+    /// The first start fills Here and the Bench until there is a store, a
+    /// source, or something asked for the Bench (a tool, a link).
     fn first_start(&self, app: &App) -> bool {
-        app.workspace_start_page()
+        bench_of(app) == Bench::Empty
+            && app.workspace_start_page()
             && !self.workspace.dismissed()
             && !app.session.is_open()
             && app.loaded_halo1().is_none()
