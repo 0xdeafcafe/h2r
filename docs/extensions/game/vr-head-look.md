@@ -1135,13 +1135,13 @@ The transform moves the skinned palette before layer 1 and layer 3 copy it.
 
 | Part or state | Draw |
 |---|---|
-| Two-handed weapon | Both arms keep their retail pose relative to the gun, including the support arm with left tracking lost. |
-| Body parts | With the rig at the hand, the arms model's `base` and `*_upperarm` nodes (`Side::is_body`) are always collapsed, whatever the arm override or arm pose: the shoulders and sleeves never show, the forearms, hands and fingers do. The elbow ring of a blended vertex is pulled toward the grip point, so the forearm ends a little short. A fp arms model whose nodes are not named `base`, `l_/r_*upperarm` is not covered. |
+| Two-handed weapon | The off hand takes the fore-grip: where the retail animation holds it on the gun ([Arms from the hands](#arms-from-the-hands)). |
+| Body parts | `base` is always collapsed. An arm the IK poses draws whole, shoulder to fingers; the `*_upperarm` of an arm it does not pose (`Side::is_body`, IK off, no three named bones, an untracked off hand on a one-handed gun) is collapsed, and that forearm ends a little short at the elbow. A fp arms model whose nodes are not named `base`, `l_/r_` `upperarm`, `forearm`, `hand` is not posed. |
 | Arm override | `Hide` and `HideUntracked` collapse the selected arm nodes to one point. The left set is `l_*` (graph flag `0x20`). The Chief’s left region also contains right fingers. The private pose feeds the inverse bind, blends and section remaps. |
 | Dual wield | Each gun follows its controller by weapon identity, so crossing hands preserves ownership. The left gun uses its own mirrored grip. Its transform moves the authored left-arm nodes before inverse bind and blending. With left tracking lost or `LeftGun::WithRight` set, the left gun and arms use the right placement. The local player's left shot and reticle take their direction from the admitted left controller ([Dual wield](#dual-wield)). |
 | Look-down body | Hidden during placement. Releasing the right hand restores the retail body and rows together. |
 | Muzzle flash | `particle_set::first_person_camera` moves births through the inverse of the extract’s transform. Tracers start at the simulated muzzle. |
-| Hand samples | The tick enables hand aim. The draw samples both hands together (`hand_aim_glue::draw_hand`: `right` and `left` each `None` unless both pose bits are valid). A sample with an unusable right hand releases placement. An absent left hand beside a tracked right one is `ok` 0 in the sample and leaves the right gun alone. |
+| Hand samples | The tick enables hand aim. The draw samples both hands and the head together (`hand_aim_glue::draw_hand`: `right` and `left` each `None` unless both pose bits are valid; `head` the headset in the same frame, for the arms' shoulders). A sample with an unusable right hand releases placement. An absent left hand beside a tracked right one is `ok` 0 in the sample and leaves the right gun alone. |
 
 | Projection of a part with auxiliary depth | Rows |
 |---|---|
@@ -1155,6 +1155,52 @@ model lights read both flags from the draw.
 The contact measurements, marker directions, arm weights and dual-slot
 evidence come from the [retail XBE and disc tags](notes/2026-12-03-first-person-rig-facts.md).
 The retail facts the hand interactions rest on (a plasma stuck to a biped, the AI grenade throw, moving a living biped, the Jackal shield) are in the [VR hands note](notes/2026-12-03-vr-hands-retail-facts.md).
+
+### Arms from the hands
+
+Each arm of the first-person arms model is a two-bone chain
+(`*_upperarm`, `*_forearm`, `*_hand`; `Side::from_node_name`) solved from a
+shoulder the head sets to its hand (`native_render::hand_pose::arms`). It is
+render only, in the first-person extract
+(`render-bridge` `native_scene_lists/setup/viewmodels.rs`, `pose_arms`): the sim never sees it.
+
+```text
+head (DrawHands::head, else the retail camera)
+  -> levelled body (yaw only)  -> shoulders (arm_ik.shoulder_in_head),
+                                  kept arm_ik.shoulder_behind_eye behind the eye plane
+hand target (below)            -> two-bone solve: bone lengths from the posed nodes,
+                                  elbow on the pole's side
+upper arm, forearm, hand+fingers each move rigidly; nodes go back to retail
+space, so the placement's X still takes them to the hand
+```
+
+| Piece | Rule |
+|---|---|
+| Shoulders | `arm_ik.shoulder_in_head` (forward, out, up) in the head's levelled frame, then pushed back along the head's forward until `shoulder_behind_eye` behind the eye plane: at any pitch a shoulder is behind both eyes, never in view (`arms::shoulder`). |
+| Bone lengths | The posed distances shoulder to elbow and elbow to wrist of the arms model's own nodes this frame. |
+| Solve | `arms::solve_two_bone`: a target past `max_reach` of the arm's length stretches the bones by up to `stretch_max`; past that the wrist stops on the shoulder-target line (the hand stops short of the gun). One inside the shortest fold stops there. |
+| Pole | `elbow_pole` (forward, out, up) in the body frame, turned by `pole_bias` toward the hand's own down: down, out and a little back, and a rolled wrist turns the elbow with it. |
+| Gun hand | The right hand, and a dual-wielded left hand, stay where the retail animation holds them on their gun, which the placement puts at the controller. Each arm follows its own gun. |
+| Off hand, two-handed | The retail left hand within `two_hand_span` of the right is a two-handed hold. The fore-grip is where the retail animation holds the left hand on the gun, so a reload or a pump still moves it. An untracked left hand takes it; a tracked one takes it within `fore_grip_reach` (at the wrist), and farther follows its controller. |
+| Off hand, free | At the left controller: the wrist `wrist_from_grip` from the grip, the retail hand's turn in the camera carried by the controller (`arms::free_hand`). An untracked off hand on a one-handed gun is not posed. |
+| Arm override | A `Hide` arm (or `HideUntracked` with the left untracked) is not posed and stays collapsed. |
+
+The retail animation plays on top as layers (`arms::Layer`). Each is the
+retail frame in the retail camera's frame against its rest, a follower that
+settles over `layer_settle_s`: a quick motion (fire recoil, melee, grenade
+throw, weapon switch) shows; a held pose becomes the rest and fades out. The
+motion is weighted and capped at `layer_max` of travel.
+
+| Layer | Retail frame | Laid on | Weight |
+|---|---|---|---|
+| Gun | each gun's grip frame (`Placement::retail_grip`) | the placed gun about its tracked grip (`arms::layer_gun`); the arms, muzzle and `last_gun` move with it | `gun_layer` |
+| Off hand | the `l_hand` node | the free hand at its controller | `hand_layer` |
+
+Reload, pump and fore-grip motions need no layer: the hands ride the gun.
+`arm_ik.enabled: false` turns the IK and the layers off. The tests are
+`hand_pose::arms::tests` (reach, the over-reach clamp, the pole, the
+shoulders, the fore-grip, dual wield, the layers) and
+`hand_pose::tests::an_arm_the_ik_poses_draws_its_upper_arm_and_the_base_stays_hidden`.
 
 ### Editing the grip live
 
@@ -1210,6 +1256,7 @@ runs unchanged.
 | `bench` | the desktop test headset's eye separation and field of view | `game_vr::head_pose_server` |
 | `chase_look` | a chase camera's deadzone and swing | `game_vr::head_pose_server` |
 | `hand_pose` | the grip's place with no weapon root, the fist of a weapon with no grip | `native_render::hand_pose` |
+| `arm_ik` | the arms' IK: the shoulders, the elbow pole and its bias, reach and stretch, the two-handed span and fore-grip reach, the free wrist, the retail layers' weights, settle time and travel ([Arms from the hands](#arms-from-the-hands)) | `native_render::hand_pose::arms` |
 
 Each reader calls `vr_tuning::get()` where it uses a value, so a change reaches
 it at its next tick or frame. The map loader installs the package's item with

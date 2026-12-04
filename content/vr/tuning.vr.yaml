@@ -97,3 +97,22 @@ chase_look:
 hand_pose:
   grip_in_camera: [0.13, -0.05, -0.06]
   typical_fist_cm: [-1, -4, -3]
+
+# The first-person arms posed from the tracked hands: two-bone IK from a
+# shoulder the head sets (world units; frames are forward, out, up), and the
+# share of the retail animation laid on the tracked gun and the free hand.
+arm_ik:
+  enabled: true
+  shoulder_in_head: [-0.03, 0.065, -0.085]
+  shoulder_behind_eye: 0.02
+  elbow_pole: [-0.2, 0.6, -1.0]
+  pole_bias: 0.3
+  max_reach: 0.995
+  stretch_max: 1.1
+  two_hand_span: 0.18
+  fore_grip_reach: 0.06
+  wrist_from_grip: [-0.025, 0.0, 0.0]
+  gun_layer: 0.6
+  hand_layer: 1.0
+  layer_settle_s: 0.6
+  layer_max: 0.08

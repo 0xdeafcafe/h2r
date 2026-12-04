@@ -420,6 +420,8 @@ fn draw_hand() -> Option<native_render::hand_pose::DrawHands> {
     Some(DrawHands {
         right: gun_hand_at(rig, head, hands).map(gun),
         left: left_gun_hand_at(rig, head, hands).map(gun),
+        // The headset in the hands' frame: the arms hang their shoulders from it.
+        head: head.map(|(q, p)| gun(input::hand_aim::gun_frame(rig, p, q))),
     })
 }
 
