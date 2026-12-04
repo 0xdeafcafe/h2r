@@ -105,10 +105,8 @@ Scene, viewport, inspector, Log and status bar.*
 - **Document tabs** (`ui/doc_tabs.rs`, `app/shell.rs`) identify open
   documents. Each tab has a close button. A `*` marks an unsaved
   document, and tabs that do not fit are under **More**.
-- **The game link** sits at the right of the workspace bar. Its pill shows the pairing and whether tag and placement edits can reach
-  the game.
-  The controls beside it provide Play or Stop, Pause or Resume, Step and
-  the Edit switch as they become available.
+- **The game link** shows the paired session and whether it accepts edits.
+  Use the adjacent controls for Play, Stop, Pause, Resume, Step and Edit.
 - **Level workspace** opens the **Scene** outliner and a shared
   **Viewport / Game** surface. **Level tools** opens Cinematics,
   Playtest, Pending changes or Render passes. In **Playtest**, **Check level
