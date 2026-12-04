@@ -426,6 +426,9 @@ impl Cx<'_> {
         let mut counts = Counts::default();
         let mut variants: BTreeMap<TagKey, String> = BTreeMap::new();
         let mut errors = 0;
+        // This source's errors are found again: one an earlier import
+        // recorded, since fixed or no longer reached, refuses nothing.
+        self.store.clear_level_errors(&self.source.stem);
         errors += self.assets(&mut counts, &mut variants);
         errors += self.objects(&mut counts, &mut variants);
         let result = self.level(&mut counts, &mut variants);
@@ -713,13 +716,19 @@ impl Cx<'_> {
 }
 
 /// Whether a tag the level conversion built is put with the level: the
-/// bitmaps and text only this level has, and the shaders the asset stage
-/// leaves to the structure they are drawn on (a layout whose stem the build
-/// generates: the glass's clear stem, the terrain's detail program), with
-/// the generated stems and passes they name. `held`: the store has the key
-/// (or its error) already, so an asset converter made it.
+/// bitmaps and text only this level has, the item and vehicle collections
+/// its netgame equipment and vehicle spawns name (no Halo 1 asset gives
+/// them), and the shaders the asset stage leaves to the structure they are
+/// drawn on (a layout whose stem the build generates: the glass's clear
+/// stem, the terrain's detail program), with the generated stems and passes
+/// they name. `held`: the store has the key (or its error) already, so an
+/// asset converter made it.
 fn level_made(k: &TagKey, held: bool) -> bool {
-    !held && matches!(&k.group.0, b"bitm" | b"unic" | b"shad" | b"stem" | b"spas")
+    !held
+        && matches!(
+            &k.group.0,
+            b"bitm" | b"unic" | b"shad" | b"stem" | b"spas" | b"itmc" | b"vehc"
+        )
 }
 
 fn note_variant(variants: &mut BTreeMap<TagKey, String>, k: &TagKey, out: &Outcome) {

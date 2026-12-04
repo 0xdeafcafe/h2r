@@ -523,6 +523,15 @@ impl Store {
         Ok(a)
     }
 
+    /// Drops the conversion errors recorded for keys found in `level`, as
+    /// its import starts again: what it still fails on is recorded anew,
+    /// so a fixed error (or one under a key no longer made, such as a
+    /// shader stored now in its own group) refuses no level.
+    pub fn clear_level_errors(&mut self, level: &str) {
+        self.errors
+            .retain(|e| !matches!(e, ErrLine::Error { level: l, .. } if l == level));
+    }
+
     /// A key that is in the store has no recorded error: one from an earlier
     /// import, since fixed, no longer refuses the levels that reach it.
     fn clear_errors(&mut self, key: &TagKey) {

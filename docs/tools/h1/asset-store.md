@@ -111,6 +111,9 @@ weapon on a Halo 2 map is the disc's.
 level, the group and the path. It is recorded for the key, and every level
 whose closure reaches the key has no entry in `levels/` and is listed in
 `errors.txt`. Other levels import. No Halo 2 tag is put in its place.
+A source imported again drops the errors recorded for it
+(`Store::clear_level_errors`) and records what still fails, so a fixed
+error, or one under a key no converter gives any more, refuses nothing.
 
 ## The sandbox table
 
