@@ -124,6 +124,7 @@ pub fn item_kind(item: &Item) -> &'static str {
         ItemKind::Rules | ItemKind::Variant => "Game types",
         ItemKind::Playlist => "Playlists",
         ItemKind::VrGrip => "VR poses",
+        ItemKind::VrTuning => "VR tuning",
         ItemKind::MapVariant => super::forge_variants::VARIANTS_KIND,
         _ => "Other",
     }

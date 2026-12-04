@@ -17,7 +17,7 @@
 //! 2. the right stick turns the rig at a rate ([`StickTurn`]);
 //! 3. the hand's aim direction is smoothed (One Euro) and cast from the
 //!    hand by the caller; the hit distance is low-passed in 1/d and floored
-//!    at [`MIN_DISTANCE`] so a gun poked at a wall does not cross the eyes;
+//!    at `min_distance` so a gun poked at a wall does not cross the eyes;
 //! 4. the yaw and pitch are the direction from the shot's origin (the
 //!    unit's eye) to that point, so retail's own muzzle turn lands the shot
 //!    where the hand points.
@@ -34,33 +34,16 @@ use std::time::{Duration, Instant};
 /// `frame_types::world_scale`.
 pub const WORLD_UNIT_M: f32 = frame_types::world_scale::BASE_UNIT_M;
 
-/// The nearest the convergence point stands, world units.
-pub const MIN_DISTANCE: f32 = 0.5;
-
-/// Low-pass time of the convergence's 1/d, seconds.
-const CONVERGE_TAU: f32 = 0.08;
-
-/// A game yaw change this large that we did not write is a reseed (a
-/// teleport, a respawn, a scripted turn); smaller ones (aim assist's pull,
-/// the unit's turn limits) are the game nudging the aim and are overwritten
-/// by the next write, never turned into the rig, or the view would drift.
-pub const ABSORB_EPS: f32 = 0.35;
-
-/// The right stick's dead zone (the rest is rescaled to 0..1) and the turn
-/// rate at full deflection, radians a second.
-const TURN_DEAD: f32 = 0.15;
-const TURN_RATE: f32 = 2.1;
-/// After a deflection ends (the stick centred or crossed past centre), a
-/// push the other way turns nothing until this long (seconds) has passed,
-/// so the flick of a release never turns the view back.
-pub const TURN_GRACE: f32 = 0.125;
-/// A deflection that falls by less than this between two ticks is steady.
-const TURN_EPS: f32 = 1e-3;
+/// The hand-aim feel in force (`content/vr`, docs/extensions/game/vr-head-look.md,
+/// "Tuning is content"): the defaults are the values this file held as constants.
+fn tune() -> frame_types::vr_tuning::HandAim {
+    frame_types::vr_tuning::get().hand_aim
+}
 
 /// The right stick as a turn rate. The rate follows the deflection now, with
 /// no momentum; while the deflection falls it is cut in proportion to how
 /// far it has fallen from where the fall began; a push the other way turns
-/// nothing until [`TURN_GRACE`] has passed since the stick last pushed the
+/// nothing until `turn_grace` has passed since the stick last pushed the
 /// first way. Time is the tick's `dt`, so the turn does not depend on the
 /// tick rate.
 #[derive(Clone, Copy, Debug, Default)]
@@ -79,13 +62,13 @@ impl StickTurn {
     /// The rig's turn this tick (radians, +left) from stick x `rx`.
     fn step(&mut self, rx: f32, dt: f32) -> f32 {
         let rx = if rx.is_finite() { rx.clamp(-1.0, 1.0) } else { 0.0 };
-        let mag = (rx.abs() - TURN_DEAD).max(0.0) / (1.0 - TURN_DEAD);
+        let mag = (rx.abs() - tune().turn_dead).max(0.0) / (1.0 - tune().turn_dead);
         let side = if mag > 0.0 { rx.signum() } else { 0.0 };
         let m = side * mag;
         let prev = std::mem::replace(&mut self.prev, m);
         if side == 0.0 || (self.dir != 0.0 && side != self.dir) {
             self.quiet = (self.quiet + dt).min(10.0);
-            if side == 0.0 || self.quiet < TURN_GRACE {
+            if side == 0.0 || self.quiet < tune().turn_grace {
                 // Centred, or held: the other way is not turned yet.
                 if side != 0.0 {
                     self.prev = 0.0;
@@ -95,7 +78,7 @@ impl StickTurn {
         }
         self.dir = side;
         self.quiet = 0.0;
-        let falling = prev != 0.0 && prev.signum() == side && mag < prev.abs() - TURN_EPS;
+        let falling = prev != 0.0 && prev.signum() == side && mag < prev.abs() - tune().turn_eps;
         let factor = if falling {
             mag / self.peak.max(mag)
         } else {
@@ -103,7 +86,7 @@ impl StickTurn {
             1.0
         };
         // Stick right turns right: the game's yaw falls.
-        -m * TURN_RATE * factor * dt
+        -m * tune().turn_rate * factor * dt
     }
 }
 
@@ -116,9 +99,6 @@ struct OneEuro {
 }
 
 impl OneEuro {
-    pub const MIN_CUTOFF: f32 = 2.0;
-    const BETA: f32 = 0.6;
-    const D_CUTOFF: f32 = 1.0;
 
     fn alpha(cutoff: f32, dt: f32) -> f32 {
         let tau = 1.0 / (TAU * cutoff);
@@ -134,27 +114,13 @@ impl OneEuro {
         };
         let dt = dt.max(1e-4);
         let raw = (v - prev) / dt;
-        self.dx += Self::alpha(Self::D_CUTOFF, dt) * (raw - self.dx);
-        let cutoff = min_cutoff + Self::BETA * self.dx.abs();
+        self.dx += Self::alpha(tune().d_cutoff, dt) * (raw - self.dx);
+        let cutoff = min_cutoff + tune().beta * self.dx.abs();
         let out = prev + Self::alpha(cutoff, dt) * (v - prev);
         self.x = Some(out);
         out
     }
 }
-
-/// While the weapon is zoomed the hand's angular gain is the reciprocal of
-/// the zoom magnification, held between these (docs/extensions/game/
-/// vr-head-look.md, "Zoomed aim"): 4x moves the aim a quarter as far as the
-/// hand, never more than half and never less than a sixth.
-pub const ZOOM_GAIN_MAX: f32 = 0.5;
-pub const ZOOM_GAIN_MIN: f32 = 1.0 / 6.0;
-/// The One Euro slow cutoff while zoomed, as a fraction of its unzoomed
-/// value: a steadier aim for the narrower view.
-pub const ZOOM_CUTOFF_SCALE: f32 = 0.4;
-/// Seconds the aim's offset from the hand (the gain's leftovers) takes to
-/// fall by 1/e once the weapon is unzoomed: the aim returns to the hand
-/// without a jump.
-pub const ZOOM_RELEASE_TAU: f32 = 0.4;
 
 /// The hand's angular gain at zoom magnification `zoom`: 1 unzoomed (a
 /// magnification of 1 or less, or not a number), else `1 / zoom` held to
@@ -163,7 +129,7 @@ pub fn zoom_gain(zoom: f32) -> f32 {
     if !zoom.is_finite() || zoom <= 1.0 {
         return 1.0;
     }
-    (1.0 / zoom).clamp(ZOOM_GAIN_MIN, ZOOM_GAIN_MAX)
+    (1.0 / zoom).clamp(tune().zoom_gain_min, tune().zoom_gain_max)
 }
 
 /// What a tick reads.
@@ -219,14 +185,9 @@ pub struct HandAim {
     offset: (f32, f32),
     stick: StickTurn,
     /// The heading the left stick walks along, relative to the rig: the
-    /// head's, held inside [`WALK_DEADBAND_DEG`].
+    /// head's, held inside `walk_deadband_deg`.
     walk: Option<f32>,
 }
-
-/// The walk heading follows the head only once the head has turned more
-/// than this from it, and then trails it by this much: small head motions
-/// never swing the walking direction (less sway, less nausea).
-pub const WALK_DEADBAND_DEG: f32 = 5.0;
 
 /// `walk` dragged by `head` with a dead band of `band` radians either side.
 pub fn walk_heading(walk: Option<f32>, head: f32, band: f32) -> f32 {
@@ -259,7 +220,7 @@ impl HandAim {
         let mut rig = self.rig.unwrap_or(f.game_yaw);
         if seeded {
             let change = wrap(f.game_yaw - self.written);
-            if change.abs() > ABSORB_EPS {
+            if change.abs() > tune().absorb_eps {
                 rig += change;
             }
         }
@@ -269,7 +230,7 @@ impl HandAim {
 
         let fwd = rotate(f.aim_q, [0.0, 0.0, -1.0]);
         let gain = zoom_gain(f.zoom);
-        let cutoff = OneEuro::MIN_CUTOFF * if gain < 1.0 { ZOOM_CUTOFF_SCALE } else { 1.0 };
+        let cutoff = tune().min_cutoff * if gain < 1.0 { tune().zoom_cutoff_scale } else { 1.0 };
         let hand = [
             self.dir[0].apply_with(fwd[0], dt, cutoff),
             self.dir[1].apply_with(fwd[1], dt, cutoff),
@@ -280,10 +241,10 @@ impl HandAim {
         let origin = add(f.camera, scale(to_world(rig, f.aim_p), 1.0 / frame_types::world_scale::unit_m()));
 
         let hit = trace(origin, dir).filter(|d| d.is_finite() && *d > 0.0);
-        let want = 1.0 / hit.unwrap_or(f.reach).clamp(MIN_DISTANCE, f.reach.max(MIN_DISTANCE));
+        let want = 1.0 / hit.unwrap_or(f.reach).clamp(tune().min_distance, f.reach.max(tune().min_distance));
         let inv = match self.inv {
             None => want,
-            Some(prev) => prev + (1.0 - (-dt / CONVERGE_TAU).exp()) * (want - prev),
+            Some(prev) => prev + (1.0 - (-dt / tune().converge_tau).exp()) * (want - prev),
         };
         self.inv = Some(inv);
         let distance = 1.0 / inv.max(1e-6);
@@ -292,7 +253,7 @@ impl HandAim {
         let (yaw, pitch) = angles(f.eye, point);
         self.written = yaw.rem_euclid(TAU);
 
-        let walk = head_heading(f.head_q).map(|h| walk_heading(self.walk, h, WALK_DEADBAND_DEG.to_radians()));
+        let walk = head_heading(f.head_q).map(|h| walk_heading(self.walk, h, tune().walk_deadband_deg.to_radians()));
         if walk.is_some() {
             self.walk = walk;
         }
@@ -312,7 +273,7 @@ impl HandAim {
                 self.offset.0 -= (1.0 - gain) * da;
                 self.offset.1 -= (1.0 - gain) * de;
             } else {
-                let k = (-dt / ZOOM_RELEASE_TAU).exp();
+                let k = (-dt / tune().zoom_release_tau).exp();
                 self.offset = (self.offset.0 * k, self.offset.1 * k);
             }
         }
@@ -527,12 +488,12 @@ mod tests {
         assert_eq!(zoom_gain(1.0), 1.0);
         assert_eq!(zoom_gain(0.5), 1.0);
         assert_eq!(zoom_gain(f32::NAN), 1.0);
-        assert_eq!(zoom_gain(1.5), ZOOM_GAIN_MAX, "a mild zoom still holds at a half");
+        assert_eq!(zoom_gain(1.5), tune().zoom_gain_max, "a mild zoom still holds at a half");
         assert_eq!(zoom_gain(2.0), 0.5);
         assert!(close(zoom_gain(3.0), 1.0 / 3.0));
         assert!(close(zoom_gain(4.0), 0.25));
         assert!(close(zoom_gain(6.0), 1.0 / 6.0));
-        assert_eq!(zoom_gain(10.0), ZOOM_GAIN_MIN, "never under a sixth");
+        assert_eq!(zoom_gain(10.0), tune().zoom_gain_min, "never under a sixth");
     }
 
     /// Entering zoom keeps the aim where it was; turning the hand then
@@ -711,9 +672,9 @@ mod tests {
         let base = go(&mut h, &mut f, |_, _| None).rig;
         f.rx = 1.0;
         let a = go(&mut h, &mut f, |_, _| None);
-        assert!(close(wrap(a.rig - base), -TURN_RATE * DT), "{}", a.rig - base);
+        assert!(close(wrap(a.rig - base), -tune().turn_rate * DT), "{}", a.rig - base);
         let b = go(&mut h, &mut f, |_, _| None);
-        assert!(close(wrap(b.rig - a.rig), -TURN_RATE * DT), "held: the same rate, no momentum");
+        assert!(close(wrap(b.rig - a.rig), -tune().turn_rate * DT), "held: the same rate, no momentum");
         f.rx = 0.1;
         let c = go(&mut h, &mut f, |_, _| None);
         assert!(close(c.rig, b.rig), "inside the dead zone");
@@ -723,14 +684,14 @@ mod tests {
     fn a_steady_push_turns_at_the_rate_of_the_deflection() {
         let mut t = StickTurn::default();
         let full = turns(&mut t, &[1.0; 30], DT);
-        assert!(full.iter().all(|d| close(*d, -TURN_RATE * DT)), "{full:?}");
+        assert!(full.iter().all(|d| close(*d, -tune().turn_rate * DT)), "{full:?}");
         let mut t = StickTurn::default();
         // 0.575 is half deflection once the dead zone is gone.
         let half = turns(&mut t, &[0.575; 10], DT);
-        assert!(half.iter().all(|d| close(*d, -0.5 * TURN_RATE * DT)), "{half:?}");
+        assert!(half.iter().all(|d| close(*d, -0.5 * tune().turn_rate * DT)), "{half:?}");
         let mut t = StickTurn::default();
         let left = turns(&mut t, &[-1.0; 3], DT);
-        assert!(left.iter().all(|d| close(*d, TURN_RATE * DT)), "{left:?}");
+        assert!(left.iter().all(|d| close(*d, tune().turn_rate * DT)), "{left:?}");
     }
 
     #[test]
@@ -740,16 +701,16 @@ mod tests {
         // Pulled back to half: the first falling tick is already half of the
         // stick's own rate.
         let a = t.step(0.575, DT);
-        assert!(close(a, -0.5 * 0.5 * TURN_RATE * DT), "{a}");
+        assert!(close(a, -0.5 * 0.5 * tune().turn_rate * DT), "{a}");
         // Still falling, to a quarter of the peak.
         let b = t.step(0.3625, DT);
-        assert!(close(b, -0.25 * 0.25 * TURN_RATE * DT), "{b}");
+        assert!(close(b, -0.25 * 0.25 * tune().turn_rate * DT), "{b}");
         // Held there the stick's own rate returns.
         let c = t.step(0.3625, DT);
-        assert!(close(c, -0.25 * TURN_RATE * DT), "{c}");
+        assert!(close(c, -0.25 * tune().turn_rate * DT), "{c}");
         // Pushed out again: back to the stick.
         let d = t.step(1.0, DT);
-        assert!(close(d, -TURN_RATE * DT), "{d}");
+        assert!(close(d, -tune().turn_rate * DT), "{d}");
         // No tick of an easing back ever turns the other way.
         let mut t = StickTurn::default();
         let all = turns(&mut t, &[1.0, 0.9, 0.7, 0.5, 0.3, 0.2, 0.1, 0.0], DT);
@@ -765,14 +726,14 @@ mod tests {
         let across = turns(&mut t, &[-1.0; 8], DT);
         let held = across.iter().take_while(|d| **d == 0.0).count();
         assert!((3..=4).contains(&held), "{across:?}");
-        assert!(held as f32 * DT > 0.09 && held as f32 * DT <= TURN_GRACE + DT, "{held}");
-        assert!(across[held..].iter().all(|d| close(*d, TURN_RATE * DT)), "{across:?}");
+        assert!(held as f32 * DT > 0.09 && held as f32 * DT <= tune().turn_grace + DT, "{held}");
+        assert!(across[held..].iter().all(|d| close(*d, tune().turn_rate * DT)), "{across:?}");
         // The same the other way round.
         let mut t = StickTurn::default();
         turns(&mut t, &[-1.0; 5], DT);
         let back = turns(&mut t, &[1.0; 8], DT);
         assert_eq!(back.iter().take_while(|d| **d == 0.0).count(), held);
-        assert!(back[held..].iter().all(|d| close(*d, -TURN_RATE * DT)));
+        assert!(back[held..].iter().all(|d| close(*d, -tune().turn_rate * DT)));
     }
 
     #[test]
@@ -792,12 +753,12 @@ mod tests {
         let mut t = StickTurn::default();
         turns(&mut t, &[1.0; 10], DT);
         turns(&mut t, &[0.0; 6], DT);
-        assert!(close(t.step(-1.0, DT), TURN_RATE * DT));
+        assert!(close(t.step(-1.0, DT), tune().turn_rate * DT));
         // Pushing the same way again is never held.
         let mut t = StickTurn::default();
         turns(&mut t, &[1.0; 3], DT);
         turns(&mut t, &[0.0], DT);
-        assert!(close(t.step(1.0, DT), -TURN_RATE * DT), "same side, straight after centre");
+        assert!(close(t.step(1.0, DT), -tune().turn_rate * DT), "same side, straight after centre");
     }
 
     #[test]
@@ -839,7 +800,7 @@ mod tests {
         let mut h = HandAim::new();
         let f = frame();
         let near = h.step(&f, |_, _| Some(0.01));
-        assert!(close(near.distance, MIN_DISTANCE), "floored: {}", near.distance);
+        assert!(close(near.distance, tune().min_distance), "floored: {}", near.distance);
         let mut h = HandAim::new();
         let mut f = f;
         go(&mut h, &mut f, |_, _| Some(10.0));
@@ -916,7 +877,7 @@ mod tests {
 
     #[test]
     fn the_walk_heading_holds_inside_five_degrees_and_trails_past_it() {
-        let band = WALK_DEADBAND_DEG.to_radians();
+        let band = tune().walk_deadband_deg.to_radians();
         let d = |x: f32| x.to_radians();
         assert!(close(walk_heading(None, d(20.0), band), d(20.0)), "seeded from the head");
         assert!(close(walk_heading(Some(0.0), d(4.0), band), 0.0), "inside the band: held");

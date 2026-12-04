@@ -1,0 +1,93 @@
+# How VR feels and where its HUD stands: the values the engine shipped with as
+# constants. Change one and the next map load takes it; in a solo game
+# `vr.tuning.set` takes it at once. Nothing here is read by the simulation.
+# Leave a field out to keep its default.
+format: 1
+
+# The HUD plane in front of the head (metres), the world units along the aim
+# ray the reticle stands at until the shot's landing point is known, and the
+# field of view and distance the headset's HUD layer is sized for.
+hud:
+  distance_m: 2.0
+  width_m: 1.6
+  height_m: 1.2
+  aim_stub: 30.0
+  layer_fov_deg: 70.0
+  layer_distance_m: 1.2
+
+# The zoomed scope: the lens, the dimming outside it, the art and the label.
+scope:
+  ring_deg: 9.0
+  dim: 0.35
+  art_scale: 1.25
+  feather: 0.35
+  label_font: 6
+  label_right: 0.55
+  label_bottom: 0.82
+  label_height: 0.2
+
+# Hand-aim feel: convergence, the right stick's turn, the One Euro filter and
+# the zoomed aim.
+hand_aim:
+  min_distance: 0.5
+  converge_tau: 0.08
+  absorb_eps: 0.35
+  turn_dead: 0.15
+  turn_rate: 2.1
+  turn_grace: 0.125
+  turn_eps: 0.001
+  min_cutoff: 2.0
+  beta: 0.6
+  d_cutoff: 1.0
+  zoom_gain_max: 0.5
+  zoom_gain_min: 0.16666667
+  zoom_cutoff_scale: 0.4
+  zoom_release_tau: 0.4
+  walk_deadband_deg: 5.0
+
+# The soft snap toward a target.
+snap:
+  cone_deg: 6.0
+  pull_gain: 1.15
+  friction_gain: 0.55
+  friction_relax: 0.3
+  time_constant: 0.08
+  zoom_cone_scale: 1.5
+  zoom_pull_scale: 1.5
+
+# How far the hand may go from the head.
+limits:
+  roll_max_deg: 70.0
+  roll_knee_deg: 15.0
+  aim_max_deg: 110.0
+  aim_knee_deg: 15.0
+  ray_max_deg: 90.0
+  ray_knee_deg: 10.0
+  eye_radius_m: 0.18
+  eye_knee_m: 0.04
+  grip_above_eye_m: 0.1
+  ceiling_knee_m: 0.04
+
+# The controller's haptics.
+haptics:
+  min_freq: 60.0
+  max_freq: 1000.0
+  gate: 0.01
+  heavy_freq: 35.0
+  light_freq: 90.0
+  rumble_floor: 0.02
+
+# The desktop test headset `vr.pose.set` stands in with.
+bench:
+  ipd_m: 0.064
+  fov: [-0.92, 0.92, 0.85, -0.85]
+
+# A chase camera's look from the head's yaw.
+chase_look:
+  deadzone_deg: 15.0
+  k: 0.3
+
+# The first-person rig's fallbacks.
+hand_pose:
+  grip_in_camera: [0.13, -0.05, -0.06]
+  typical_fist_cm: [-1, -4, -3]

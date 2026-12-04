@@ -1285,7 +1285,7 @@ fn draw_scope(
     let shade = gfx::blit::BlitOptions {
         dst_rect: Some([0, 0, dst.size.0, dst.size.1]),
         ring: Some(ellipse),
-        shade: Some((1.0 - crate::immersive::SCOPE_DIM, crate::immersive::SCOPE_FEATHER)),
+        shade: Some((1.0 - frame_types::vr_tuning::get().scope.dim, frame_types::vr_tuning::get().scope.feather)),
         ..Default::default()
     };
     gear.blitter.blit_on(gpu.device, &mut encoder, &src.view, &dst.view, dst.format, shade);

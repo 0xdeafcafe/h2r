@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define RECORD_BODY_LEN 180
+#define RECORD_BODY_LEN 188
 /// `render_record.flags` bit 0: the unit also carries the HUD layer's SEI.
 #define RECORD_FLAG_HUD 1
 /// Immersive frame presents the interactive main-menu scene.
@@ -42,6 +42,10 @@ struct render_record {
     float fov_scale[2];
     float fov_centre;
     float fov_edge_ratio;
+    // The HUD layer's quad: its field of view across (degrees) and its distance
+    // ahead of the head (metres), the game's VR tuning.
+    float hud_fov_deg;
+    float hud_distance_m;
 };
 
 /// One axis of the foveation curve, in -1..1 coordinates across the eye

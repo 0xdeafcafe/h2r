@@ -1,0 +1,433 @@
+//! The VR session's tuning: the numbers that shape how VR feels and where its
+//! HUD stands, as data the `content/vr` package's `vr-tuning` item sets
+//! (docs/extensions/game/vr-head-look.md, "Tuning is content").
+//!
+//! The defaults are the shipped values; a package that names none changes
+//! nothing. Every field shapes one player's input or what that player sees
+//! (the hand-aim feel shapes the aim the player's own input carries; the rest
+//! is rendering and the headset), and none is read by the simulation, so the
+//! item has client scope and peers may differ. The loader
+//! (`game::vr_tuning_package`) installs a read with [`set`] at a map load and
+//! on a live edit; readers call [`get`] where they use a value, so a changed
+//! value reaches them at their next read.
+//!
+//! Plain data, here so the renderer, the input crate and the VR extension share
+//! one type without depending on each other.
+
+use std::sync::RwLock;
+
+use serde::{Deserialize, Serialize};
+
+/// The first and only `vr-tuning` format.
+pub const FORMAT: u32 = 1;
+
+/// Every tunable of the VR session.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct VrTuning {
+    /// [`FORMAT`].
+    pub format: u32,
+    pub hud: Hud,
+    pub scope: Scope,
+    pub hand_aim: HandAim,
+    pub snap: Snap,
+    pub limits: Limits,
+    pub haptics: Haptics,
+    pub bench: Bench,
+    pub chase_look: ChaseLook,
+    pub hand_pose: HandPose,
+}
+
+impl Default for VrTuning {
+    fn default() -> Self {
+        Self {
+            format: FORMAT,
+            hud: Hud::default(),
+            scope: Scope::default(),
+            hand_aim: HandAim::default(),
+            snap: Snap::default(),
+            limits: Limits::default(),
+            haptics: Haptics::default(),
+            bench: Bench::default(),
+            chase_look: ChaseLook::default(),
+            hand_pose: HandPose::default(),
+        }
+    }
+}
+
+impl VrTuning {
+    /// Reads one `vr-tuning` item's text: every field known by YAML path, a
+    /// field left out keeps its default, and the numbers are finite and
+    /// positive where a zero or a negative would divide or invert a reader.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let t: Self = serde_yaml_ng::from_str(text).map_err(|e| e.to_string())?;
+        t.check()?;
+        Ok(t)
+    }
+
+    /// Whether the values are ones the readers can run on.
+    pub fn check(&self) -> Result<(), String> {
+        if self.format != FORMAT {
+            return Err(format!("format {} is not {FORMAT}", self.format));
+        }
+        let a = &self.hand_aim;
+        let s = &self.snap;
+        let positive = [
+            ("hud.distance_m", self.hud.distance_m),
+            ("hud.width_m", self.hud.width_m),
+            ("hud.height_m", self.hud.height_m),
+            ("hud.layer_fov_deg", self.hud.layer_fov_deg),
+            ("hud.layer_distance_m", self.hud.layer_distance_m),
+            ("scope.ring_deg", self.scope.ring_deg),
+            ("scope.feather", self.scope.feather),
+            ("hand_aim.converge_tau", a.converge_tau),
+            ("hand_aim.zoom_release_tau", a.zoom_release_tau),
+            ("hand_aim.min_cutoff", a.min_cutoff),
+            ("hand_aim.d_cutoff", a.d_cutoff),
+            ("hand_aim.zoom_gain_min", a.zoom_gain_min),
+            ("hand_aim.zoom_gain_max", a.zoom_gain_max),
+            ("snap.cone_deg", s.cone_deg),
+            ("snap.friction_relax", s.friction_relax),
+            ("snap.time_constant", s.time_constant),
+            ("haptics.min_freq", self.haptics.min_freq),
+            ("haptics.max_freq", self.haptics.max_freq),
+            ("bench.ipd_m", self.bench.ipd_m),
+        ];
+        for (name, v) in positive {
+            if !(v.is_finite() && v > 0.0) {
+                return Err(format!("{name} must be a number above 0, not {v}"));
+            }
+        }
+        if self.hud.layer_fov_deg >= 180.0 {
+            return Err(format!("hud.layer_fov_deg must be under 180, not {}", self.hud.layer_fov_deg));
+        }
+        if !(0.0..1.0).contains(&a.turn_dead) {
+            return Err(format!("hand_aim.turn_dead must be in 0..1, not {}", a.turn_dead));
+        }
+        if a.zoom_gain_min > a.zoom_gain_max {
+            return Err("hand_aim.zoom_gain_min is above zoom_gain_max".into());
+        }
+        if self.haptics.min_freq > self.haptics.max_freq {
+            return Err("haptics.min_freq is above max_freq".into());
+        }
+        Ok(())
+    }
+}
+
+/// Where the HUD plane stands in front of the head (`native_render::immersive`),
+/// and the field of view the headset's own HUD layer is sent with.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Hud {
+    /// Metres from the head to the plane.
+    pub distance_m: f32,
+    pub width_m: f32,
+    pub height_m: f32,
+    /// World units along the aim ray at which the reticle stands until the
+    /// sim gives the shot's landing point.
+    pub aim_stub: f32,
+    /// The horizontal field of view, degrees, the headset's HUD layer is
+    /// sized for (`platform/quest` `hud_layer.h`).
+    pub layer_fov_deg: f32,
+    /// Metres ahead of the head the headset's HUD layer stands, sent to the
+    /// headset with every picture (the render record).
+    pub layer_distance_m: f32,
+}
+
+impl Default for Hud {
+    fn default() -> Self {
+        Self { distance_m: 2.0, width_m: 1.6, height_m: 1.2, aim_stub: 30.0, layer_fov_deg: 70.0, layer_distance_m: 1.2 }
+    }
+}
+
+/// The zoomed-scope look.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Scope {
+    /// The lens's angular radius, degrees.
+    pub ring_deg: f32,
+    /// The brightness the world keeps outside the lens.
+    pub dim: f32,
+    /// The art is drawn no larger than the lens times this.
+    pub art_scale: f32,
+    /// Lens radii past the edge over which the dimming eases in.
+    pub feather: f32,
+    /// The zoom label's engine font.
+    pub label_font: i16,
+    /// The label box's bottom-right corner, as fractions of the lens's half
+    /// width and half height from its centre, and its height as a fraction
+    /// of the half height.
+    pub label_right: f32,
+    pub label_bottom: f32,
+    pub label_height: f32,
+}
+
+impl Default for Scope {
+    fn default() -> Self {
+        Self { ring_deg: 9.0, dim: 0.35, art_scale: 1.25, feather: 0.35, label_font: 6, label_right: 0.55, label_bottom: 0.82, label_height: 0.2 }
+    }
+}
+
+/// The hand-aim feel (`input::hand_aim`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct HandAim {
+    /// The nearest the convergence point stands, world units.
+    pub min_distance: f32,
+    /// Low-pass time of the convergence's 1/d, seconds.
+    pub converge_tau: f32,
+    /// A game yaw change this large that was not written is a reseed.
+    pub absorb_eps: f32,
+    /// The right stick's dead zone.
+    pub turn_dead: f32,
+    /// Turn rate at full deflection, radians a second.
+    pub turn_rate: f32,
+    /// Seconds a push the other way turns nothing after a deflection ends.
+    pub turn_grace: f32,
+    /// A fall of less than this between two ticks is steady.
+    pub turn_eps: f32,
+    /// The One Euro filter's slow cutoff (Hz), speed coefficient and
+    /// derivative cutoff.
+    pub min_cutoff: f32,
+    pub beta: f32,
+    pub d_cutoff: f32,
+    /// The zoomed hand gain is `1 / zoom` held between these.
+    pub zoom_gain_max: f32,
+    pub zoom_gain_min: f32,
+    /// The slow cutoff while zoomed, as a fraction of the unzoomed one.
+    pub zoom_cutoff_scale: f32,
+    /// Seconds the aim's offset from the hand takes to fall by 1/e once unzoomed.
+    pub zoom_release_tau: f32,
+    /// The walk heading's dead band around the head's, degrees.
+    pub walk_deadband_deg: f32,
+}
+
+impl Default for HandAim {
+    fn default() -> Self {
+        Self {
+            min_distance: 0.5,
+            converge_tau: 0.08,
+            absorb_eps: 0.35,
+            turn_dead: 0.15,
+            turn_rate: 2.1,
+            turn_grace: 0.125,
+            turn_eps: 1e-3,
+            min_cutoff: 2.0,
+            beta: 0.6,
+            d_cutoff: 1.0,
+            zoom_gain_max: 0.5,
+            zoom_gain_min: 1.0 / 6.0,
+            zoom_cutoff_scale: 0.4,
+            zoom_release_tau: 0.4,
+            walk_deadband_deg: 5.0,
+        }
+    }
+}
+
+/// The soft snap toward a target (`input::hand_snap`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Snap {
+    /// Half-angle of the cone the pull and friction act in, degrees.
+    pub cone_deg: f32,
+    pub pull_gain: f32,
+    pub friction_gain: f32,
+    pub friction_relax: f32,
+    pub time_constant: f32,
+    /// While zoomed the cone and the pull scale by these.
+    pub zoom_cone_scale: f32,
+    pub zoom_pull_scale: f32,
+}
+
+impl Default for Snap {
+    fn default() -> Self {
+        Self { cone_deg: 6.0, pull_gain: 1.15, friction_gain: 0.55, friction_relax: 0.3, time_constant: 0.08, zoom_cone_scale: 1.5, zoom_pull_scale: 1.5 }
+    }
+}
+
+/// How far the hand may go from the head (`input::hand_limits`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Limits {
+    pub roll_max_deg: f32,
+    pub roll_knee_deg: f32,
+    pub aim_max_deg: f32,
+    pub aim_knee_deg: f32,
+    pub ray_max_deg: f32,
+    pub ray_knee_deg: f32,
+    pub eye_radius_m: f32,
+    pub eye_knee_m: f32,
+    pub grip_above_eye_m: f32,
+    pub ceiling_knee_m: f32,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            roll_max_deg: 70.0,
+            roll_knee_deg: 15.0,
+            aim_max_deg: 110.0,
+            aim_knee_deg: 15.0,
+            ray_max_deg: 90.0,
+            ray_knee_deg: 10.0,
+            eye_radius_m: 0.18,
+            eye_knee_m: 0.04,
+            grip_above_eye_m: 0.10,
+            ceiling_knee_m: 0.04,
+        }
+    }
+}
+
+/// The controller's haptics (`input::haptics`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Haptics {
+    /// The band the routed sound's pitch is held to, Hz.
+    pub min_freq: f32,
+    pub max_freq: f32,
+    /// The loudness below which the routed sound is silence.
+    pub gate: f32,
+    /// The rumble's tones, Hz, and the level under which it is off.
+    pub heavy_freq: f32,
+    pub light_freq: f32,
+    pub rumble_floor: f32,
+}
+
+impl Default for Haptics {
+    fn default() -> Self {
+        Self { min_freq: 60.0, max_freq: 1000.0, gate: 0.01, heavy_freq: 35.0, light_freq: 90.0, rumble_floor: 0.02 }
+    }
+}
+
+/// The desktop test headset an agent's `vr.pose.set` stands in with.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Bench {
+    /// Eye separation, metres.
+    pub ipd_m: f32,
+    /// `[left, right, up, down]`, radians.
+    pub fov: [f32; 4],
+}
+
+impl Default for Bench {
+    fn default() -> Self {
+        Self { ipd_m: 0.064, fov: [-0.92, 0.92, 0.85, -0.85] }
+    }
+}
+
+/// A chase camera's look from the head's yaw.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ChaseLook {
+    /// The head yaw beyond which the camera starts to swing, degrees.
+    pub deadzone_deg: f32,
+    /// The swing per radian of head yaw past the deadzone.
+    pub k: f32,
+}
+
+impl Default for ChaseLook {
+    fn default() -> Self {
+        Self { deadzone_deg: 15.0, k: 0.3 }
+    }
+}
+
+/// The first-person rig's fallbacks (`native_render::hand_pose`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct HandPose {
+    /// Where the grip sits in the retail camera frame when the first person
+    /// holds no weapon root: forward, left, up, world units.
+    pub grip_in_camera: [f32; 3],
+    /// The fist, in node 0's frame (cm), of a weapon with no measured grip.
+    pub typical_fist_cm: [i16; 3],
+}
+
+impl Default for HandPose {
+    fn default() -> Self {
+        Self { grip_in_camera: [0.13, -0.05, -0.06], typical_fist_cm: [-1, -4, -3] }
+    }
+}
+
+/// The tuning in force; `None` is the defaults, so the static needs no
+/// literal copy of them.
+static CURRENT: RwLock<Option<VrTuning>> = RwLock::new(None);
+
+/// The tuning in force.
+pub fn get() -> VrTuning {
+    CURRENT.read().unwrap_or_else(|e| e.into_inner()).unwrap_or_default()
+}
+
+/// Makes `tuning` the one in force; readers see it at their next [`get`].
+pub fn set(tuning: VrTuning) {
+    *CURRENT.write().unwrap_or_else(|e| e.into_inner()) = Some(tuning);
+}
+
+/// Puts the shipped defaults back in force.
+pub fn reset() {
+    *CURRENT.write().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The shipped values, as the constants they replaced held them.
+    #[test]
+    fn the_defaults_are_the_constants_they_replaced() {
+        let t = VrTuning::default();
+        assert_eq!((t.hud.distance_m, t.hud.width_m, t.hud.height_m, t.hud.aim_stub), (2.0, 1.6, 1.2, 30.0));
+        assert_eq!((t.hud.layer_fov_deg, t.hud.layer_distance_m), (70.0, 1.2));
+        assert_eq!(t.scope.ring_deg * std::f32::consts::PI / 180.0, 9.0 * std::f32::consts::PI / 180.0);
+        assert_eq!((t.scope.dim, t.scope.art_scale, t.scope.feather, t.scope.label_font), (0.35, 1.25, 0.35, 6));
+        assert_eq!((t.scope.label_right, t.scope.label_bottom, t.scope.label_height), (0.55, 0.82, 0.2));
+        let a = t.hand_aim;
+        assert_eq!((a.min_distance, a.converge_tau, a.absorb_eps), (0.5, 0.08, 0.35));
+        assert_eq!((a.turn_dead, a.turn_rate, a.turn_grace, a.turn_eps), (0.15, 2.1, 0.125, 1e-3));
+        assert_eq!((a.min_cutoff, a.beta, a.d_cutoff), (2.0, 0.6, 1.0));
+        assert_eq!((a.zoom_gain_max, a.zoom_gain_min, a.zoom_cutoff_scale, a.zoom_release_tau), (0.5, 1.0 / 6.0, 0.4, 0.4));
+        assert_eq!(a.walk_deadband_deg, 5.0);
+        let s = t.snap;
+        assert_eq!((s.cone_deg, s.pull_gain, s.friction_gain, s.friction_relax), (6.0, 1.15, 0.55, 0.3));
+        assert_eq!((s.time_constant, s.zoom_cone_scale, s.zoom_pull_scale), (0.08, 1.5, 1.5));
+        let l = t.limits;
+        assert_eq!((l.roll_max_deg, l.roll_knee_deg, l.aim_max_deg, l.aim_knee_deg), (70.0, 15.0, 110.0, 15.0));
+        assert_eq!((l.ray_max_deg, l.ray_knee_deg, l.eye_radius_m, l.eye_knee_m), (90.0, 10.0, 0.18, 0.04));
+        assert_eq!((l.grip_above_eye_m, l.ceiling_knee_m), (0.10, 0.04));
+        let h = t.haptics;
+        assert_eq!((h.min_freq, h.max_freq, h.gate), (60.0, 1000.0, 0.01));
+        assert_eq!((h.heavy_freq, h.light_freq, h.rumble_floor), (35.0, 90.0, 0.02));
+        assert_eq!((t.bench.ipd_m, t.bench.fov), (0.064, [-0.92, 0.92, 0.85, -0.85]));
+        assert_eq!((t.chase_look.deadzone_deg, t.chase_look.k), (15.0, 0.3));
+        assert_eq!(t.hand_pose.grip_in_camera, [0.13, -0.05, -0.06]);
+        assert_eq!(t.hand_pose.typical_fist_cm, [-1, -4, -3]);
+    }
+
+    #[test]
+    fn a_text_names_what_it_changes_and_keeps_the_rest() {
+        let t = VrTuning::parse("format: 1\nhand_aim:\n  turn_rate: 3.0\n").unwrap();
+        assert_eq!(t.hand_aim.turn_rate, 3.0);
+        assert_eq!(t.hand_aim.turn_dead, HandAim::default().turn_dead);
+        assert_eq!(t.hud, Hud::default());
+        assert_eq!(VrTuning::parse("").unwrap_or_default(), VrTuning::default());
+    }
+
+    #[test]
+    fn a_text_with_an_unknown_field_or_an_unusable_value_is_refused() {
+        assert!(VrTuning::parse("hand_aim:\n  turn_rte: 3.0\n").is_err());
+        assert!(VrTuning::parse("format: 2\n").is_err());
+        assert!(VrTuning::parse("hud:\n  distance_m: 0\n").unwrap_err().contains("hud.distance_m"));
+        assert!(VrTuning::parse("hand_aim:\n  turn_dead: 1.0\n").is_err());
+        assert!(VrTuning::parse("snap:\n  cone_deg: .nan\n").is_err());
+    }
+
+    /// A value `set` puts in force is the one `get` reads, and `reset` undoes it.
+    #[test]
+    fn a_set_value_reaches_the_reader_and_reset_restores_the_default() {
+        let mut t = VrTuning::default();
+        t.hand_aim.turn_rate = 3.5;
+        set(t);
+        assert_eq!(get().hand_aim.turn_rate, 3.5);
+        reset();
+        assert_eq!(get(), VrTuning::default());
+    }
+}

@@ -71,6 +71,9 @@ firefight = { path = "../../formats/firefight" }
 # keeps naming it `game` (the façade `game` re-exports all of it).
 game = { package = "game-core", path = "../../extensions/game-core", default-features = false, features = ["rules"] }
 
+# The `vr-tuning` builder's document (`frame_types::vr_tuning`).
+frame-types = { path = "../../platform/frame-types" }
+
 # The `vr-grip` builder's document (`agent_proto::VrGripDoc`).
 agent-proto = { path = "../../extensions/agent-proto" }
 

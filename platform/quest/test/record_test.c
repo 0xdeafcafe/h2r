@@ -3,7 +3,7 @@
 // render_record_fixture.hex, is pasted below and pinned by a Rust
 // test) and checks every field.
 //
-// The record (version 3) and the HUD layer's SEI (record.h, "the HUD layer") are
+// The record (version 4) and the HUD layer's SEI (record.h, "the HUD layer") are
 // built by the helpers below; `record_test dump` prints the HUD key
 // unit's SEI as hex, the fixture the Mac side's tests can pin.
 //
@@ -17,7 +17,7 @@
 #include <string.h>
 
 static const char *FIXTURE =
-    "000000014e0105c468327265636f6d702d72656e6465720303010100030000030006050403020100004d00000300000300000300cb04fb711f010000030000803f0000c03f000080bf0000030000030000030000030000030000030000803f00000300400000204000000300c00000030000030000030000030000030000030000803f666666bfcdcc4c3f9a99593f333373bf0000404000006040000040c00000030000030000030000030000030000030000803fcdcc4cbf6666663f9a99593f333373bf00000300008007800780070000800780073333b33f85ebb13fcdcccc3e0000804080";
+    "000000014e0105cc68327265636f6d702d72656e6465720404010100030000030006050403020100004d00000300000300000300cb04fb711f010000030000803f0000c03f000080bf0000030000030000030000030000030000030000803f00000300400000204000000300c00000030000030000030000030000030000030000803f666666bfcdcc4c3f9a99593f333373bf0000404000006040000040c00000030000030000030000030000030000030000803fcdcc4cbf6666663f9a99593f333373bf00000300008007800780070000800780073333b33f85ebb13fcdcccc3e0000804000008c429a99993f80";
 
 static int fail(const char *what) {
     printf("FAIL: %s\n", what);
@@ -59,12 +59,12 @@ static void u32le(uint8_t *p, uint32_t v) {
     for (int i = 0; i < 4; i++) p[i] = (uint8_t)(v >> (8 * i));
 }
 
-/// A record SEI (UUID version 3, body version 3) with these flags.
+/// A record SEI (UUID version 4, body version 4) with these flags.
 static size_t v3_record_nal(uint8_t *out, uint16_t flags, uint32_t frame_id) {
     uint8_t pl[16 + RECORD_BODY_LEN] = {'h', '2', 'r', 'e', 'c', 'o', 'm', 'p',
-                                        '-', 'r', 'e', 'n', 'd', 'e', 'r', 3};
+                                        '-', 'r', 'e', 'n', 'd', 'e', 'r', 4};
     uint8_t *b = pl + 16;
-    b[0] = 3, b[1] = 1, b[2] = (uint8_t)flags, b[3] = (uint8_t)(flags >> 8);
+    b[0] = 4, b[1] = 1, b[2] = (uint8_t)flags, b[3] = (uint8_t)(flags >> 8);
     u32le(b + 4, 3);
     u32le(b + 8, frame_id);
     return put_nal(out, pl, sizeof pl);
@@ -114,9 +114,15 @@ static float lin(uint8_t c) {
 
 static int layer_tests(void) {
     // the canvas spans the game's 70 degrees at the quad's distance, 4:3
-    float half = atanf(0.5f * hud_width_m() / HUD_DISTANCE_M) * 180.0f / 3.14159265f;
-    if (fabsf(2 * half - HUD_FOV_DEG) > 0.01f) return fail("quad spans the game's field of view");
-    if (fabsf(hud_height_m() * 4.0f - hud_width_m() * 3.0f) > 1e-4f) return fail("quad keeps 4:3");
+    const float fov = 70.0f, dist = 1.2f; // the record's shipped values
+    float half = atanf(0.5f * hud_width_m(fov, dist) / dist) * 180.0f / 3.14159265f;
+    if (fabsf(2 * half - fov) > 0.01f) return fail("quad spans the game's field of view");
+    if (fabsf(hud_height_m(fov, dist) * 4.0f - hud_width_m(fov, dist) * 3.0f) > 1e-4f) return fail("quad keeps 4:3");
+    // a record that the game tuned: the quad follows its numbers
+    if (fabsf(hud_width_m(90.0f, 2.0f) - 4.0f) > 1e-3f) return fail("a 90 degree quad at 2 m is 4 m wide");
+    if (!hud_quad_valid(fov, dist) || hud_quad_valid(0.0f, dist) || hud_quad_valid(fov, 0.0f) ||
+        hud_quad_valid(180.0f, dist) || hud_quad_valid(NAN, dist))
+        return fail("only a finite fov under 180 and a distance above 0 size a quad");
     // premultiplied source alpha: the blend bit set, the unpremultiplied bit not
     if (!(HUD_LAYER_FLAGS & HUD_LAYER_BLEND_SOURCE_ALPHA) || (HUD_LAYER_FLAGS & HUD_LAYER_UNPREMULTIPLIED))
         return fail("layer flags are premultiplied source alpha");
@@ -328,6 +334,7 @@ int main(int argc, char **argv) {
     if (r.rect[0][2] != 1920 || r.rect[1][0] != 1920 || r.rect[1][3] != 1920)
         return fail("rects");
     if (r.flags != RECORD_FLAG_HUD) return fail("flags");
+    if (r.hud_fov_deg != 70.0f || r.hud_distance_m != 1.2f) return fail("hud layer quad");
     if (r.fov_scale[0] != 1.4f || r.fov_scale[1] != 1.39f || r.fov_centre != 0.4f ||
         r.fov_edge_ratio != 4.0f)
         return fail("foveation");

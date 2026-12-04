@@ -723,7 +723,7 @@ const PLAYER_ACT_METHODS: &[&str] = &[
     "ui.lobby_options", "live.close", "live.join.open", "profile.sample.start", "profile.sample.stop",
     agent_proto::method::VR_PROJECTION_SET, agent_proto::method::VR_PROJECTION_RELOAD,
     agent_proto::method::VR_PROJECTION_REVERT, agent_proto::method::VR_GRIP_SET,
-    agent_proto::method::VR_GRIP_RESET,
+    agent_proto::method::VR_GRIP_RESET, agent_proto::method::VR_TUNING_SET,
     "profile.view",
 ];
 
