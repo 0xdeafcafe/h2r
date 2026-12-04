@@ -1,5 +1,5 @@
 //! The Grunt carry's game side (docs/extensions/game/vr-grunt-carry.md):
-//! the left hand catches a living hostile Grunt by its harness, carries it
+//! the right hand catches a living hostile Grunt by its harness, carries it
 //! and throws it. The pure parts are `input::hand_command` (who holds
 //! what, from the admitted inputs) and `sim_objects::biped::carry` (where
 //! the body goes); this module asks the sim and applies the answers.
@@ -197,7 +197,7 @@ impl World for SimWorld<'_> {
     }
     fn legal(&self, _: u8, side: Side, target: Target) -> Option<Owner> {
         let c = self.candidates.iter().find(|c| c.datum == target.datum)?;
-        (self.campaign && side == Side::Left && c.eligible(self.team)).then_some(Owner::Biped)
+        (self.campaign && side == Side::Right && c.eligible(self.team)).then_some(Owner::Biped)
     }
     fn reach(&self, _: u8, hand: [f32; 3], target: Target) -> Reach {
         let Some(h) = self
@@ -226,6 +226,8 @@ pub struct Plan {
     pub places: Vec<(u32, V, V)>,
     pub suspended: BTreeSet<u32>,
     pub effects: Vec<Effect>,
+    grunt_grip: bool,
+    grunt_held: bool,
 }
 
 /// One tick of the authority and the carries for seat 0: `admit` is what
@@ -241,8 +243,11 @@ fn tick_once(
     alive_on_foot: bool,
 ) -> Plan {
     let mut effects = Vec::new();
-    let hand_pos = admit.adm.hands.map(|h| h[0].grip.p);
-    let proposed = hand_pos.and_then(|p| {
+    if s.authority.expire_for(&[Owner::Biped], admit.tick, 0, Side::Left).is_some() {
+        s.carries.drop_seat(0);
+    }
+    let hand_pos = crate::hand_aim_glue::right_hand_usable(admit.adm.hands).map(|h| h.grip.p);
+    let proposed = hand_pos.filter(|_| alive_on_foot).and_then(|p| {
         propose(
             world.candidates,
             world.team,
@@ -253,7 +258,7 @@ fn tick_once(
         s.authority.clear_seat(admit.tick, 0, Cause::Death);
         s.carries.drop_seat(0);
     }
-    let cmd = s.commands.make(0, admit.tick, &admit.adm, proposed);
+    let cmd = s.commands.make_side(Side::Right, 0, admit.tick, &admit.adm, proposed);
     let mut frozen = !cmd.valid;
     for rec in s.authority.resolve_for(&[Owner::Biped], &[cmd], world) {
         match rec.outcome {
@@ -319,6 +324,14 @@ fn tick_once(
     }
     plan.suspended = s.suspended.clone();
     plan.effects = effects;
+    let owner = s.authority.owner(0, Side::Right);
+    plan.grunt_held = s.carries.held_by(0).is_some();
+    plan.grunt_grip = owner == Owner::Free
+        && cmd.valid
+        && proposed.is_some_and(|target| {
+            world.legal(0, Side::Right, target) == Some(Owner::Biped)
+                && world.reach(0, cmd.pose.metres(), target) == Reach::Clear
+        });
     plan
 }
 
@@ -567,7 +580,9 @@ const GUEST_CALLS: &[u32] = &[OBJECT_SET_POSITION, guest_layout::points::GAME_TI
 fn before_tick(m: &mut runtime::ffi::MemoryGuard<'_>) -> Option<Plan> {
     let mut g = STATE.lock().unwrap_or_else(|e| e.into_inner());
     let s = g.get_or_insert_with(State::default);
+    let pad = input::backend::headset::Headset::global();
     let Some(tick) = crate::coop_players::game_tick(&**m).map(u64::from) else {
+        pad.set_grunt_hand(false, false);
         if !s.carries.is_empty() || s.ran.is_some() {
             let names = s.names.take();
             *s = State {
@@ -595,6 +610,7 @@ fn before_tick(m: &mut runtime::ffi::MemoryGuard<'_>) -> Option<Plan> {
         .take()
         .filter(|a| a.rig.is_some() && a.camera.is_some());
     if admit.is_none() && s.carries.is_empty() {
+        pad.set_grunt_hand(false, false);
         return None;
     }
     let pc = crate::touch_glue::record(&**m, 0);
@@ -656,6 +672,7 @@ fn before_tick(m: &mut runtime::ffi::MemoryGuard<'_>) -> Option<Plan> {
     let plan = crate::hand_authority::lend(s, |s| (&mut s.commands, &mut s.authority), |s| {
         tick_once(s, &admit, &world, &space, carrier, on_foot)
     });
+    pad.set_grunt_hand(plan.grunt_grip, plan.grunt_held);
     Some(plan)
 }
 
@@ -734,7 +751,7 @@ impl Feature for GruntCarryGlue {
     fn manifest(&self) -> Manifest {
         Manifest::new(
             FEATURE,
-            "Catch and throw a living Grunt with the left hand in the headset",
+            "Catch and throw a living Grunt with the right hand in the headset",
         )
         .doc("docs/extensions/game/vr-grunt-carry.md")
     }

@@ -126,7 +126,7 @@ void pose_slot_put(struct pose_slot *slot, const struct h2_immersive *s) {
         }
         history[count++] = (struct h2_motion){.id = slot->s.id, .time = slot->s.time,
             .hands = {slot->s.hands[0], slot->s.hands[1]},
-            .left_grip = (slot->s.pad.b & PAD_WHITE) != 0};
+            .left_grip = (slot->s.pad.b & PAD_LEFT_GRIP) != 0};
     }
     slot->s = *s;
     slot->s.motion_count = count;
@@ -179,10 +179,10 @@ bool pad_step(struct pad_state *st, const struct pad_in *in, int64_t now,
     if (in->y) b |= PAD_Y;
     if (in->lclick) b |= PAD_LCLICK;
     if (in->rclick) b |= PAD_RCLICK;
-    if (st->rgrip) b |= PAD_BLACK;
+    if (st->rgrip) b |= PAD_RIGHT_GRIP;
     if (!st->lgrip)
-        st->white_spent = false;
-    if (st->lgrip) b |= PAD_WHITE;
+        st->left_grip_spent = false;
+    if (st->lgrip) b |= PAD_LEFT_GRIP;
 
     bool recentre = false;
     if (in->menu && !st->menu) { // pressed
@@ -191,7 +191,7 @@ bool pad_step(struct pad_state *st, const struct pad_in *in, int64_t now,
         st->recentred = false;
         st->chord = st->lgrip; // left grip held first: Back, not Start
         if (st->chord)
-            st->white_spent = true;
+            st->left_grip_spent = true;
     }
     if (st->menu) {
         if (in->menu) {
@@ -211,8 +211,8 @@ bool pad_step(struct pad_state *st, const struct pad_in *in, int64_t now,
         }
     }
 
-    if (st->white_spent)
-        b &= ~PAD_WHITE;
+    if (st->left_grip_spent)
+        b &= ~PAD_LEFT_GRIP;
     out->b = b;
     out->edge = ((b & ~st->prev) | pulse);
     st->prev = b & ~PAD_START;

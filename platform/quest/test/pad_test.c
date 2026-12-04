@@ -39,13 +39,13 @@ static void grip_hysteresis(void) {
     unsigned presses = 0;
     for (unsigned i = 0; i < sizeof path / sizeof *path; i++) {
         step(&st, (struct pad_in){.rg = path[i]}, i, &p);
-        if (p.edge & PAD_BLACK)
+        if (p.edge & PAD_RIGHT_GRIP)
             presses++;
     }
     CHECK(presses == 1);
     // grips are Black (right) and White (left)
     step(&st, (struct pad_in){.rg = 1, .lg = 1}, 100, &p);
-    CHECK((p.b & (PAD_BLACK | PAD_WHITE)) == (PAD_BLACK | PAD_WHITE));
+    CHECK((p.b & (PAD_RIGHT_GRIP | PAD_LEFT_GRIP)) == (PAD_RIGHT_GRIP | PAD_LEFT_GRIP));
     CHECK(p.rg == 1 && p.lg == 1);
 }
 
@@ -96,16 +96,16 @@ static void menu_tap_hold_chord(void) {
     // until the grip is let go
     st = (struct pad_state){0};
     step(&st, (struct pad_in){.lg = 1}, 5000, &p);
-    CHECK(p.b == PAD_WHITE && p.edge == PAD_WHITE);
+    CHECK(p.b == PAD_LEFT_GRIP && p.edge == PAD_LEFT_GRIP);
     CHECK(!step(&st, (struct pad_in){.lg = 1, .menu = true}, 5100, &p));
-    CHECK((p.b & PAD_BACK) && (p.edge & PAD_BACK) && !(p.b & PAD_WHITE));
+    CHECK((p.b & PAD_BACK) && (p.edge & PAD_BACK) && !(p.b & PAD_LEFT_GRIP));
     CHECK(!step(&st, (struct pad_in){.lg = 1, .menu = true}, 6000, &p));
     CHECK((p.b & PAD_BACK) && !(p.edge & PAD_BACK));
     CHECK(!step(&st, (struct pad_in){.lg = 1}, 6016, &p));
     CHECK(p.b == 0 && p.edge == 0); // no Start, no White edge
     step(&st, (struct pad_in){0}, 6032, &p);
     step(&st, (struct pad_in){.lg = 1}, 6048, &p);
-    CHECK(p.b == PAD_WHITE); // the grip works again
+    CHECK(p.b == PAD_LEFT_GRIP); // the grip works again
 
     // Menu pressed first, grip after: a plain tap, not the chord
     st = (struct pad_state){0};

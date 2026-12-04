@@ -19,9 +19,7 @@
 //!   extrapolation (the renderer carries the hands forward for drawing
 //!   only, `hands::at`).
 //! * The gesture detector runs on every admitted sample at the tick's own
-//!   time ([`tick_time`]), and the tick reports what fired on it; the pad
-//!   holds the button for [`PULSE_TICKS`](crate::gestures::PULSE_TICKS)
-//!   ticks (`backend::headset::Headset::hold_pulses`).
+//!   time ([`tick_time`]), and the tick reports what fired on it.
 
 use std::sync::Mutex;
 use std::time::Duration;

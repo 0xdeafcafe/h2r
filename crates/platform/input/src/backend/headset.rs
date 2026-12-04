@@ -11,14 +11,9 @@
 //!   two samples. `edge` is the OR of presses since the last sample
 //!   actually sent; an edge bit is held on until the game has read the pad
 //!   once ([`HostBackend::state_read`], called after `XInputGetState`).
-//! * The right controller's buttons are for combat: A jumps, B is the
-//!   action button (Xbox X, so a tap reloads and a hold picks up) and the
-//!   trigger fires. The left trigger is the Xbox left trigger: a grenade,
-//!   or the left weapon when dual wielding, as retail. Melee (Xbox B) and a reload tap (Xbox X) are
-//!   gestures ([`crate::gestures`], run on the admitted samples of
-//!   [`crate::hand_admit`]) held for [`PULSE_TICKS`] game ticks on the pad.
-//!   Left X is Black (switch grenades); the left grip is a button for
-//!   nothing but Back (with Menu) and the grab gesture.
+//! * Face buttons and grips follow the headset controller layout documented
+//!   in docs/platform/input/input.md. The simulator can reserve the right
+//!   grip for a Grunt carry before that grip reads as an action button.
 //! * Haptics: [`HostBackend::set_rumble`] keeps the motors for the pose
 //!   server's answer (`x-h2-rumble`), which the headset applies.
 
@@ -29,7 +24,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::HostBackend;
 use crate::gamepad::Rumble;
-use crate::gestures::{Fired, PULSE_TICKS};
+use crate::gestures::Fired;
 use crate::hands::HELD_FOR;
 use crate::host::{HostButton, HostPad, HostPadId, HostPadState};
 
@@ -38,11 +33,11 @@ use crate::host::{HostButton, HostPad, HostPadId, HostPadState};
 pub mod bit {
     /// Right A: jump.
     pub const A: u16 = 1;
-    /// Right B: action, pick up (Xbox X).
+    /// Right B: melee (Xbox B).
     pub const B: u16 = 2;
-    /// Left X: switch grenades (Black).
+    /// Left X: flashlight or camo (White).
     pub const X: u16 = 4;
-    /// Left Y: switch weapon.
+    /// Left Y: switch grenade type (Black).
     pub const Y: u16 = 8;
     /// Left stick click: crouch.
     pub const LEFT_STICK: u16 = 256;
@@ -52,10 +47,9 @@ pub mod bit {
     pub const START: u16 = 64;
     /// Left grip with Menu: Back.
     pub const BACK: u16 = 128;
-    /// Left grip, pressed at 0.6 and released at 0.4 by the headset: the
-    /// grab gesture (no button).
+    /// Left grip: switch weapons or pick up the offhand weapon (Xbox Y).
     pub const LEFT_GRIP: u16 = 16;
-    /// Right grip, the same hysteresis: free (no button).
+    /// Right grip: reload, use, pick up (Xbox X), or grab a Grunt.
     pub const RIGHT_GRIP: u16 = 32;
 }
 
@@ -95,12 +89,12 @@ struct Inner {
     /// The part of `pending` the last poll reported; a read clears only it.
     reported: u16,
     rumble: Rumble,
-    /// The game tick the sim last admitted inputs on ([`Headset::hold_pulses`]).
+    /// The game tick the sim last admitted inputs on.
     tick: u64,
-    /// Before which tick a fired gesture's button is held.
-    melee_until: u64,
-    reload_until: u64,
     gesture_counts: [u64; 2],
+    grunt_grip: bool,
+    grunt_claimed: bool,
+    grunt_held: bool,
     /// Before which tick the sim holds the pickup (Xbox X held), for a
     /// hand grab the retail action takes ([`Headset::hold_pickup`]).
     pickup_until: u64,
@@ -142,23 +136,39 @@ impl Headset {
         s.pending |= sample.edge;
         if latest {
             s.sample = Some((sample, now));
+            if sample.b & bit::RIGHT_GRIP == 0 {
+                s.grunt_claimed = false;
+            } else if s.grunt_grip {
+                s.grunt_claimed = true;
+            }
+        }
+        if s.grunt_grip || s.grunt_claimed {
+            s.pending &= !bit::RIGHT_GRIP;
         }
     }
 
-    /// The sim's tick `tick` admitted its inputs, and the gestures in
-    /// `fired` fired on it: a fired gesture's button is held for the next
-    /// [`PULSE_TICKS`] ticks. Counted in game ticks, not time, so the same
-    /// admitted inputs hold the same pad however fast the host runs.
-    pub fn hold_pulses(&self, tick: u64, fired: Fired) {
+    /// Records motion detections for diagnostics. Combat buttons come
+    /// from the controller mapping.
+    pub fn note_gestures(&self, tick: u64, fired: Fired) {
         let mut s = self.inner();
         s.tick = tick;
         if fired.melee {
             s.gesture_counts[0] = s.gesture_counts[0].saturating_add(1);
-            s.melee_until = tick + PULSE_TICKS;
         }
         if fired.reload {
             s.gesture_counts[1] = s.gesture_counts[1].saturating_add(1);
-            s.reload_until = tick + PULSE_TICKS;
+        }
+    }
+
+    /// Reserves the right grip for a reachable or held Grunt. While
+    /// carrying it, the trigger also reads released.
+    pub fn set_grunt_hand(&self, reserved: bool, held: bool) {
+        let mut s = self.inner();
+        s.grunt_grip = reserved || held;
+        s.grunt_held = held;
+        if s.grunt_grip {
+            s.grunt_claimed |= s.sample.is_some_and(|(pad, _)| pad.b & bit::RIGHT_GRIP != 0);
+            s.pending &= !bit::RIGHT_GRIP;
         }
     }
 
@@ -222,10 +232,9 @@ impl Headset {
         };
         s.reported = s.pending;
         let pulses = Pulses {
-            melee: s.tick < s.melee_until,
-            reload: s.tick < s.reload_until,
+            grunt_grip: s.grunt_grip || s.grunt_claimed,
             pickup: s.tick < s.pickup_until,
-            no_fire: s.tick < s.fire_off_until,
+            no_fire: s.grunt_held || s.tick < s.fire_off_until,
         };
         let state = state_with(&sample, s.pending, pulses);
         adjusted(state, crate::hand_aim::pad_adjust(now))
@@ -238,8 +247,9 @@ impl Headset {
         s.read_at = None;
         s.pending = 0;
         s.reported = 0;
-        s.melee_until = 0;
-        s.reload_until = 0;
+        s.grunt_grip = false;
+        s.grunt_claimed = false;
+        s.grunt_held = false;
         s.gesture_counts = [0; 2];
         s.pickup_until = 0;
         s.fire_off_until = 0;
@@ -262,25 +272,23 @@ fn neutral() -> HostPadState {
     HostPadState { prefiltered: true, analog_buttons: Some([0.0; 6]), ..HostPadState::default() }
 }
 
-/// The gestures whose buttons are held.
+/// The sim’s contextual button overrides.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Pulses {
-    /// Melee: Xbox B.
-    pub melee: bool,
-    /// Reload tap: Xbox X.
-    pub reload: bool,
+    /// The nearby or held Grunt takes the right grip instead of X.
+    pub grunt_grip: bool,
     /// A hand grab's pickup: Xbox X, held.
     pub pickup: bool,
     /// The right trigger reads released.
     pub no_fire: bool,
 }
 
-/// `sample` with the held `edge` presses as a normalised pad, no gesture.
+/// `sample` with the held `edge` presses as a normalised pad.
 pub fn state_of(sample: &PadSample, edge: u16) -> HostPadState {
     state_with(sample, edge, Pulses::default())
 }
 
-/// `sample` with the held `edge` presses and the held gesture `pulses`:
+/// `sample` with the held `edge` presses and the sim’s button overrides:
 /// the Touch buttons onto the Xbox pad (the table in
 /// docs/platform/input/input.md, "Headset controllers").
 pub fn state_with(sample: &PadSample, edge: u16, pulses: Pulses) -> HostPadState {
@@ -288,13 +296,11 @@ pub fn state_with(sample: &PadSample, edge: u16, pulses: Pulses) -> HostPadState
     let down = |b: u16| bits & b != 0;
     let mut state = neutral();
     let a = down(bit::A);
-    let b = pulses.melee;
-    // Right B (action) and the reload gesture are both the retail X: a tap
-    // reloads, a hold picks up.
-    let x = down(bit::B) || pulses.reload || pulses.pickup;
-    let y = down(bit::Y);
-    // Retail default: Black switches grenades.
-    let black = down(bit::X);
+    let b = down(bit::B);
+    let x = (down(bit::RIGHT_GRIP) && !pulses.grunt_grip) || pulses.pickup;
+    let y = down(bit::LEFT_GRIP);
+    let black = down(bit::Y);
+    let white = down(bit::X);
     let pairs = [
         (a, HostButton::South),
         (b, HostButton::East),
@@ -305,13 +311,14 @@ pub fn state_with(sample: &PadSample, edge: u16, pulses: Pulses) -> HostPadState
         (down(bit::START), HostButton::Start),
         (down(bit::BACK), HostButton::Back),
         (black, HostButton::RightBumper),
+        (white, HostButton::LeftBumper),
     ];
     for (on, host) in pairs {
         state.buttons.set(host, on);
     }
     let on = |v: bool| if v { 1.0 } else { 0.0 };
     // `bAnalogButtons` order: A, B, X, Y, Black, White.
-    state.analog_buttons = Some([on(a), on(b), on(x), on(y), on(black), 0.0]);
+    state.analog_buttons = Some([on(a), on(b), on(x), on(y), on(black), on(white)]);
     state.left_stick = (sample.lx.clamp(-1.0, 1.0), sample.ly.clamp(-1.0, 1.0));
     state.right_stick = (sample.rx.clamp(-1.0, 1.0), sample.ry.clamp(-1.0, 1.0));
     // The left trigger: a grenade, or the left weapon when dual wielding.
@@ -439,7 +446,8 @@ mod tests {
         assert_eq!(g.analog(AnalogButton::A), 255);
         assert_eq!(g.analog(AnalogButton::Y), 255);
         assert_eq!(g.analog(AnalogButton::B), 0);
-        assert_eq!(g.analog(AnalogButton::Black), 0, "no grip is Black");
+        assert_eq!(g.analog(AnalogButton::Black), 255, "left Y switches grenades");
+        assert_eq!(g.analog(AnalogButton::X), 255, "right grip is action");
         assert_eq!(g.analog(AnalogButton::White), 0, "no grip is White");
         assert_eq!(g.analog(AnalogButton::LeftTrigger), 255);
         assert_eq!(g.analog(AnalogButton::RightTrigger), 128);
@@ -477,7 +485,7 @@ mod tests {
         h.state_read(HostPadId(1));
         let g = pad(&mut h, t);
         assert_eq!(g.analog(AnalogButton::A), 0, "A was read");
-        assert_eq!(g.analog(AnalogButton::X), 255, "right B (action) not yet");
+        assert_eq!(g.analog(AnalogButton::B), 255, "B was not yet read");
     }
 
     #[test]
@@ -488,7 +496,7 @@ mod tests {
         shared.push(PadSample { lx: 1.0, ..PadSample::default() }, t, true);
         shared.push(PadSample { edge: bit::X, lx: -1.0, ..PadSample::default() }, t, false);
         let g = pad(&mut h, t);
-        assert_eq!(g.analog(AnalogButton::Black), 255, "left X, switch grenades");
+        assert_eq!(g.analog(AnalogButton::White), 255, "left X uses the campaign ability");
         assert_eq!(g.thumb_lx, 32767, "the newest sample's stick");
     }
 
@@ -545,11 +553,11 @@ mod tests {
             [A, B, X, Y, Black, White].into_iter().filter(|b| g.analog(*b) == 255).collect::<Vec<_>>()
         };
         assert_eq!(lit(&bits_of(bit::A, none)), [A], "right A: jump");
-        assert_eq!(lit(&bits_of(bit::B, none)), [X], "right B: action / pick up / reload tap");
-        assert_eq!(lit(&bits_of(bit::Y, none)), [Y], "left Y: swap weapon");
-        assert_eq!(lit(&bits_of(bit::X, none)), [Black], "left X: switch grenades");
-        assert_eq!(lit(&bits_of(bit::LEFT_GRIP, none)), [], "left grip: no button");
-        assert_eq!(lit(&bits_of(bit::RIGHT_GRIP, none)), [], "right grip: no button");
+        assert_eq!(lit(&bits_of(bit::B, none)), [B], "right B: melee");
+        assert_eq!(lit(&bits_of(bit::Y, none)), [Black], "left Y: switch grenades");
+        assert_eq!(lit(&bits_of(bit::X, none)), [White], "left X: flashlight or camo");
+        assert_eq!(lit(&bits_of(bit::LEFT_GRIP, none)), [Y], "left grip: swap or pick up a second weapon");
+        assert_eq!(lit(&bits_of(bit::RIGHT_GRIP, none)), [X], "right grip: action or reload");
         assert_eq!(bits_of(bit::RIGHT_GRIP, none).analog(LeftTrigger), 0, "right grip: not the left trigger");
         let g = bits_of(bit::LEFT_STICK | bit::RIGHT_STICK | bit::START, none);
         assert!(g.buttons.contains(Buttons::LEFT_THUMB), "left stick click: crouch");
@@ -558,8 +566,6 @@ mod tests {
         let trig = state_with(&PadSample { lt: 1.0, rt: 1.0, ..PadSample::default() }, 0, none)
             .to_gamepad(&ConvertConfig::default(), false);
         assert_eq!((trig.analog(LeftTrigger), trig.analog(RightTrigger)), (255, 255), "grenade, fire");
-        assert_eq!(lit(&bits_of(0, Pulses { melee: true, ..Pulses::default() })), [B], "melee gesture");
-        assert_eq!(lit(&bits_of(0, Pulses { reload: true, ..Pulses::default() })), [X], "reload gesture");
     }
 
     /// A hand grab holds the retail X while the sim asks, and no longer; the
@@ -578,8 +584,8 @@ mod tests {
         assert_eq!(pad(&mut h, t).analog(X), 255, "still held");
         shared.hold_pickup(12, false);
         assert_eq!(pad(&mut h, t).analog(X), 0, "let go at once");
-        shared.push(PadSample { b: bit::B, ..PadSample::default() }, t, true);
-        assert_eq!(pad(&mut h, t).analog(X), 255, "right B is still X");
+        shared.push(PadSample { b: bit::RIGHT_GRIP, ..PadSample::default() }, t, true);
+        assert_eq!(pad(&mut h, t).analog(X), 255, "right grip is still X");
     }
 
     /// The fire gate reads the right trigger released while the sim asks
@@ -590,7 +596,7 @@ mod tests {
         let shared = Headset::new();
         let mut h = HeadsetPads::new(shared.clone());
         let t = Instant::now();
-        let held = PadSample { rt: 1.0, lt: 1.0, b: bit::B, ..PadSample::default() };
+        let held = PadSample { rt: 1.0, lt: 1.0, b: bit::RIGHT_GRIP, ..PadSample::default() };
         shared.push(held, t, true);
         let read = |h: &mut HeadsetPads| {
             let p = pad(h, t);
@@ -606,30 +612,44 @@ mod tests {
     }
 
     #[test]
-    fn a_fired_gesture_holds_its_button_for_two_ticks_then_lets_go() {
+    fn detected_gestures_update_diagnostics_without_pressing_combat_buttons() {
         let shared = Headset::new();
         let mut h = HeadsetPads::new(shared.clone());
         let t = Instant::now();
         shared.push(PadSample::default(), t, true);
-        let melee = Fired { melee: true, reload: false };
-        shared.hold_pulses(9, Fired::default());
-        assert_eq!(pad(&mut h, t).analog(AnalogButton::B), 0, "not fired yet");
-        // Fired on tick 10: the pad reads before ticks 11 and 12 see it.
-        shared.hold_pulses(10, melee);
-        assert_eq!(shared.gesture_counts(), [1, 0]);
-        assert_eq!(pad(&mut h, t).analog(AnalogButton::B), 255, "the read after tick 10");
-        shared.hold_pulses(11, Fired::default());
-        assert_eq!(shared.gesture_counts(), [1, 0]);
-        assert_eq!(pad(&mut h, t).analog(AnalogButton::B), 255, "the read after tick 11");
-        shared.hold_pulses(12, Fired::default());
-        assert_eq!(pad(&mut h, t).analog(AnalogButton::B), 0, "let go");
-        // Wall time changes nothing: the same ticks hold it however late the read is.
-        shared.hold_pulses(20, melee);
-        let late = t + Duration::from_millis(500);
-        assert_eq!(pad(&mut h, late).analog(AnalogButton::B), 255);
-        shared.hold_pulses(21, Fired { melee: false, reload: true });
-        assert_eq!(shared.gesture_counts(), [2, 1]);
+        shared.note_gestures(10, Fired { melee: true, reload: true });
+        assert_eq!(shared.gesture_counts(), [1, 1]);
+        assert_eq!(pad(&mut h, t), crate::gamepad::Gamepad::default());
         shared.clear();
         assert_eq!(shared.gesture_counts(), [0, 0]);
+    }
+
+    #[test]
+    fn grunt_grip_consumes_the_press_until_release() {
+        use AnalogButton::{LeftTrigger, RightTrigger, X};
+
+        let shared = Headset::new();
+        let mut h = HeadsetPads::new(shared.clone());
+        let t = Instant::now();
+        let squeeze = PadSample {
+            b: bit::RIGHT_GRIP, edge: bit::RIGHT_GRIP, rt: 1.0, lt: 1.0,
+            ..PadSample::default()
+        };
+        let buttons = |h: &mut HeadsetPads| {
+            let g = pad(h, t);
+            (g.analog(X), g.analog(RightTrigger), g.analog(LeftTrigger))
+        };
+
+        shared.set_grunt_hand(true, false);
+        shared.push(squeeze, t, true);
+        assert_eq!(buttons(&mut h), (0, 255, 255));
+        shared.set_grunt_hand(false, true);
+        assert_eq!(buttons(&mut h), (0, 0, 255));
+        shared.set_grunt_hand(false, false);
+        assert_eq!(buttons(&mut h), (0, 255, 255));
+        shared.push(PadSample::default(), t, true);
+        assert_eq!(buttons(&mut h), (0, 0, 0));
+        shared.push(squeeze, t, true);
+        assert_eq!(buttons(&mut h), (255, 255, 255));
     }
 }

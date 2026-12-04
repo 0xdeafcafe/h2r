@@ -4,12 +4,15 @@ Status: Partly built. The machine, the authority wiring and the guest writes are
 Code: `crates/rewrites/sim-objects/src/biped/carry.rs` (`Carries`), `crates/extensions/game/src/grunt_carry_glue.rs` (`GruntCarryGlue`). Tests: `sim-objects` `biped::carry::tests`, `game` `grunt_carry_glue::tests`.
 Switch: feature `grunt-carry` (on), listed in [switches.md](../../runtime/switches.md).
 
-In campaign and co-op the free left hand catches a living hostile Grunt by
+In campaign and co-op the free right hand catches a living hostile Grunt by
 its harness, carries it and throws it. The Grunt stays one live biped
 throughout: its health, scripts, damage and any plasma stuck to it are
 retail's, and a stuck plasma goes off on its own fuse in the hand or in
 the air. Who holds what comes only from the admitted hand commands
-([Hand interactions](vr-head-look.md#hand-interactions)).
+([Hand interactions](vr-head-look.md#hand-interactions)). The game
+reserves the right grip while the harness is in reach. A grip squeeze
+claimed by the Grunt stays consumed until release. While carrying it,
+the right trigger reads released.
 
 ## How it works
 
@@ -18,8 +21,8 @@ tick N end   hand_aim_glue: admit seat 0 (gestures masked for an owned hand)
              └─ grunt_carry_glue::admit {tick, Admitted, rig, camera}
 tick N+1     before row "carry a grunt: the hand's moves"
              ├─ candidates: bipeds within 2 m of the camera (plus the carried)
-             ├─ propose: nearest eligible harness within 18 cm of the left grip
-             ├─ Commands::make → Authority::resolve_for(&[Biped], &SimWorld)
+             ├─ propose: nearest eligible harness within 18 cm of the right grip
+             ├─ Commands::make_side(Right, …) → Authority::resolve_for(&[Biped], &SimWorld)
              │    Accepted(Biped) → Carries::grab     Released → Carries::release
              │    Frozen → the hand holds              Cleared → Carries::drop_seat
              ├─ Carries::step(&SimSpace, hand) → effects
@@ -49,7 +52,7 @@ and the corpse path owns the body.
 | Model | its definition's tag path has an anchor in `ANCHORS`; no anchor, no grab |
 | Life | alive, not parented (seated), driven by an actor |
 | Side | a team other than the player's, 0 or more |
-| Session | campaign (`coop_players::is_campaign`), left hand only (`SimWorld::legal`) |
+| Session | campaign (`coop_players::is_campaign`), right hand only (`SimWorld::legal`) |
 | Reach | grip within `GRAB_RADIUS` (18 cm) of the harness, and the eye-to-harness ray clear |
 
 ## Interfaces

@@ -379,12 +379,11 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
         _ => {}
     }
     st.ran = Some((in_game, tick));
-    // The tick's admitted inputs; the gestures that fired hold their pad
-    // button for the next ticks, live aim or not.
+    // Admit the tick's poses and count motion detections for diagnostics.
     // A hand holding a world interaction (a weapon pickup or toss, the Grunt
     // carry, the shield) fires no gesture: the one hand authority's owned().
     let adm: Admitted = st.admit.step_masked(tick, input::hand_admit::drain(0), crate::hand_authority::owned());
-    input::backend::headset::Headset::global().hold_pulses(tick, adm.fired);
+    input::backend::headset::Headset::global().note_gestures(tick, adm.fired);
     let hand = right_hand_usable(adm.hands);
     let head = adm.head;
     let rig = immersive::rig();
@@ -485,7 +484,7 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
     let stepped = yaw.map(|_| aim_step(st, &inputs, trace));
     let frame = stepped.map(|(f, _)| f);
     let out = stepped.map(|(_, o)| o);
-    // The Grunt carry's next tick places the left hand through this rig.
+    // The Grunt carry's next tick places the right hand through this rig.
     crate::grunt_carry_glue::admit(crate::grunt_carry_glue::Admit { tick, adm, rig: out.map(|o| o.rig), camera: Some(camera) });
     let limits = crate::touch_glue::pitch_limits(&*m, pc);
     let out = out.filter(|out| crate::touch_glue::face(&mut *m, pc, out.yaw, out.pitch));

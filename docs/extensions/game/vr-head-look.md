@@ -713,18 +713,18 @@ extensions. Each profile binds the same sticks, buttons and hand poses.
 | Bit | Value | Button | Xbox |
 |---|---|---|---|
 | 0 | 1 | right A | A |
-| 1 | 2 | right B | X |
-| 2 | 4 | left X | Black |
-| 3 | 8 | left Y | Y |
-| 4 | 16 | left grip | none (the grab gesture) |
-| 5 | 32 | right grip | none (free) |
+| 1 | 2 | right B | B |
+| 2 | 4 | left X | White |
+| 3 | 8 | left Y | Black |
+| 4 | 16 | left grip | Y |
+| 5 | 32 | right grip | X (or Grunt grab) |
 | 6 | 64 | Menu tap | Start |
 | 7 | 128 | left grip + Menu | Back |
 | 8 | 256 | left stick click | left click |
 | 9 | 512 | right stick click | right click |
 
-Melee and reload are gestures the Mac detects from the hands, not
-buttons (the full mapping and thresholds: [input.md](../../platform/input/input.md#headset-controllers-backendheadsetrs-handsrs)).
+B is melee. The right grip uses the normal reload and interaction button
+or takes a reachable Grunt. See the [control mapping](../../platform/input/input.md#headset-controllers-backendheadsetrs-handsrs).
 The triggers ride `lt` and `rt` only (no bits). Grips press at 0.6 and
 release at 0.4 (`pad_hysteresis`). Start is sent when Menu is released
 after a tap: one sample with the bit set and in `edge`. Held 0.7 s,
@@ -782,7 +782,7 @@ dead connection cannot freeze the head.
 | Latch | with the head's: a sample the latch drops (older id, earlier epoch) stores no hands and no pad state |
 | Recentre | `head_pose_server::recentred_hands`: the head's `unorigin` on grip and aim, the yaw also on `v` and `w` |
 | Store (drawing) | `input::hands::set_at`; `input::hands::current()` as posted, `at(instant)` carried on by `p + v dt` and `exp(w dt/2) * q` for at most 50 ms; silent for `HELD_FOR` (1 s) reads `None`. The gun's per-draw placement and `vr.hands` read it; nothing in the sim does |
-| Admit (sim) | `input::hand_admit::submit(0, Sample)`: head, hands, left grip and right stick as one sample keyed `(epoch, id)`, read only by the tick ([Admitted inputs](#admitted-inputs)) |
+| Admit (sim) | `input::hand_admit::submit(0, Sample)`: head, hands, grips and right stick as one sample keyed `(epoch, id)`, read only by the tick ([Admitted inputs](#admitted-inputs)) |
 | Pad | `input::backend::headset::Headset::push`; the backend `HeadsetPads` is the game's port 0 pad |
 | Answer | the 204 carries `x-h2-rumble: <left u16>,<right u16>`, the motors the game last set, on every immersive answer |
 
@@ -791,11 +791,11 @@ dead connection cannot freeze the head.
 | Mask | Button | Xbox |
 |---|---|---|
 | 1 | right A | A |
-| 2 | right B | X |
-| 4 | left X | Black |
-| 8 | left Y | Y |
-| 16 | left grip (press 0.6, release 0.4, on the headset) | none (the grab gesture) |
-| 32 | right grip (the same) | none (free) |
+| 2 | right B | B |
+| 4 | left X | White |
+| 8 | left Y | Black |
+| 16 | left grip (press 0.6, release 0.4, on the headset) | Y |
+| 32 | right grip (the same) | X (or Grunt grab) |
 | 64 | Menu tap, one sample on release (in `b` and `edge`) | Start |
 | 128 | left grip held, then Menu | Back |
 | 256 | left stick click | left stick |
@@ -864,10 +864,10 @@ own state (`input::hand_admit`, `hand_aim_glue::tick`):
 
 | Input | Source |
 |---|---|
-| Head, hands, left grip, right stick | `hand_admit::Sample`s posted by the pose server (`apply_immersive`, one per latched post) and `vr.hands.set` (`submit_next`, after everything posted); `Admission::step(tick, drain(0))` per seat |
+| Head, hands, grips, right stick | `hand_admit::Sample`s posted by the pose server (`apply_immersive`, one per latched post) and `vr.hands.set` (`submit_next`, after everything posted); `Admission::step(tick, drain(0))` per seat |
 | Order | samples sort by `(epoch, id)`; a key at or below the newest admitted (a duplicate, or a late arrival) is dropped; the rest are admitted in key order. Silent for `HELD_TICKS` (30 ticks) the producer has gone: the held head and hands read `None` and the next sample is admitted whatever its key |
 | Hands and head | the newest admitted, as posted: no extrapolation (`hands::at` is for drawing only) |
-| Gestures | `Gestures::step` on every admitted sample at the tick's own time (`hand_admit::tick_time`, 30 ticks a second); the pad holds a fired button for `PULSE_TICKS` (2) game ticks (`Headset::hold_pulses`) |
+| Gestures | `Gestures::step` on every admitted sample at the tick's own time (`hand_admit::tick_time`, 30 ticks a second); `Headset::note_gestures` records detections for diagnostics |
 | Recentre | a new origin clears an in-progress melee swing or reload flick. Held grips and the melee cooldown carry across the origin change |
 | Time | the game tick (`[GAME_TIME]+8`); `dt` is the ticks since the last live step over 30. A tick that goes back (undo, restore) or a change between in-game and menu forgets the latched admission and releases the aim; a second run on one tick does nothing. Outside a game the row counts its own runs |
 | Camera position | seat 0's current observer and camera override in guest memory, selected using the sim's local-user map (`view_records::seat_camera_origin`). The same source, split lens and override readiness rules build the render camera; a missing seat, unreadable or invalid camera releases aim. No render record is read |
@@ -881,7 +881,7 @@ hand aim's pad adjustment expires on a wall-clock guard (`PAD_HELD_FOR`);
 both only neutralise a producer that has gone. Pinned by
 `crates/platform/input/tests/hand_aim_stock.rs` (the stock facing and
 gesture ticks for one trace) and `hand_aim_glue::tests` (equal facing,
-gestures and pulses for reordered, duplicated and thinned posts, with the
+gestures for reordered, duplicated and thinned posts, with the
 renderer's scope state changed).
 
 ### Hand interactions
@@ -896,7 +896,7 @@ no gesture.
 
 | Part | Contract |
 |---|---|
-| Command | `Commands::make(seat, tick, &Admitted, target)` (left) and `make_side(side, ..)` (either hand; the right grip is `Admitted::right_grip`, posted with the sample): hand, the sim's proposed `Target` (datum and generation), the grip edge (the admitted left grip against the previous tick's: a press and release inside one tick make no edge), the grip pose quantised (`QPose`: 1 cm and a smallest-three `u32` quaternion), validity (position tracked and finite), and the admitted sample's `(epoch, id)` |
+| Command | `Commands::make(seat, tick, &Admitted, target)` (left) and `make_side(side, ..)` (either hand; the right grip is `Admitted::right_grip`, posted with the sample): hand, the sim's proposed `Target` (datum and generation), the grip edge (each hand's admitted grip against the previous tick's: a press and release inside one tick make no edge), the grip pose quantised (`QPose`: 1 cm and a smallest-three `u32` quaternion), validity (position tracked and finite), and the admitted sample's `(epoch, id)` |
 | Authority | `Authority::resolve(&[Command], &dyn World)` once a tick, before the tick's collision queries, in `(seat, hand, sequence)` order (the stable tie-break: the lower seat takes a contested target). It checks, in order: the tick (the same tick again is ignored, an older one is `Late`), the hand is free, a target, a pose within `MAX_LOCAL_REACH` (1.5 m) of the origin, the generation is current (`Stale`), nobody else holds the target (`Claimed`), `World::legal` and `World::reach` (`TooFar`, `Obstructed`: the sim's sweep from the player at canonical scale). Every result is a `Record` in a ring of `LOG_CAP` |
 | Ownership | a hand is `Free`, `Reload`, `Biped`, `Shield` or `Swap`. A held hand refuses a second grab (`Owned`); `claim_reload` takes a free hand for the gun grip, which wins over a world grab; `claim_swap` takes a free hand for a weapon retail has already detached (the checks of a grab less reach and sweep); `expire` ends a hold with no velocity (a timeout, a cancel). `Authority::owned(seat)` is the hands holding a world interaction |
 | Gestures | `Admission::step_masked(tick, batch, owned)` feeds an owned hand's samples to no gesture: no melee run, no right-hand flick, no left grab, and the hand's history clears so it rearms from neutral at release. The other hand keeps its gestures. A reload owner keeps its own |
@@ -914,7 +914,7 @@ loss, clears, gesture suppression).
 Code: `crates/extensions/game/src/hand_interact.rs` (the state, the scene,
 the glue), `input::hand_command` (commands and authority),
 `input::backend::headset::Headset::hold_pickup` and `hold_fire_off`. Agent API: `interact` in
-[`vr.rig`](../agent/agent-api-input.md). Switch: `hand-interact`
+[`vr.rig`](../agent/agent-api-input.md). Switch: `hand-interact` (opt-in)
 ([switches](../../runtime/switches.md)).
 
 The left grip within `GRAB_M` (15 cm) of the weapon the [pickup cue](#the-pickup-cue)
@@ -928,7 +928,7 @@ aim set, the retail camera), on foot, outside a cinematic.
 | Step | Rule |
 |---|---|
 | Offer | the marked weapon (`pickup_cue::candidate` through the [focus hold](#the-pickup-cue): the interaction record's item while its prompt shows). The command proposes it; `Scene` answers the authority: the datum's generation is the handle's salt, `legal` is true only for a left hand and the very target retail marked (any other target is `Illegal`: a mismatch is refused, another item is never taken), `reach` is the grip's world place (`camera + hand_aim::gun_frame_at_scale`) within `GRAB_M` of the item's origin (`TooFar`) and the sim's own cast from the unit's eye meeting no wall first (`pickup_cue::occluded`, `Obstructed`). The grab-reload (a left press at the right hand, `fired.reload`) wins: no offer |
-| Take | an accepted grab holds the retail pickup, Xbox X held (`Headset::hold_pickup`, re-asked every tick), so the take or swap, dual legality, ammunition and drop are retail's own for exactly its candidate. The hold ends when the target is in a weapon slot, the left grip is released, tracking is lost for over 3 ticks, the candidate stops naming the target (another item is marked: nothing else is taken) or after `PICK_TICKS` (24). The right B / X button pickup is not touched |
+| Take | an accepted grab holds the retail pickup, Xbox X held (`Headset::hold_pickup`, re-asked every tick), so the take or swap, dual legality, ammunition and drop are retail's own for exactly its candidate. The hold ends when the target is in a weapon slot, the left grip is released, tracking is lost for over 3 ticks, the candidate stops naming the target (another item is marked: nothing else is taken) or after `PICK_TICKS` (24). The right grip also supplies the normal Xbox X action |
 | Toss | a right grip held at the accepted grab arms a toss. If the swap detached exactly one weapon (in the unit's slots before, not after), the right hand claims it (`Owner::Swap`, `claim_swap`) for up to `TOSS_TICKS` (8): each tick the weapon is placed at the right grip's place (`Call::ObjectSet` through the agent calls queue) with zero velocity, so it rides the hand. A release leaves it with the velocity of the last 3 accepted poses, rig space to world, capped at `MAX_RELEASE_SPEED` (12 m/s), written to the object and its Havok motions; a timeout or a tracking loss sets it down at the hand with none; a weapon that is no longer live is dropped from the hold. A free-slot pickup, or a swap with the right grip open, arms nothing: retail drops the old gun as it does for the button |
 | State | `State` (the grab and the toss; the commands and authority are the shared pair, above) is a snapshot section (JSON). Death, a vehicle and a level (the tick running backwards) clear it |
 

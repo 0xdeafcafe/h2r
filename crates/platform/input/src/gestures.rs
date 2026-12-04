@@ -1,12 +1,10 @@
-//! The headset's gestures: melee and reload from the hands' poses and
-//! velocities, so the right controller's buttons stay free for combat
+//! The headset's melee and reload motion diagnostics
 //! (docs/platform/input/input.md, "Headset controllers").
 //!
 //! Poses are in the recentred frame (`y` up, yaw undone), as
 //! [`hands::Hand`](crate::hands::Hand) carries them. [`Gestures::step`] is
 //! fed each admitted pose sample ([`crate::hand_admit`]) and says which gesture
-//! just fired; the pad backend holds the matching retail button for
-//! [`PULSE_TICKS`] game ticks.
+//! just fired.
 //!
 //! * Melee (Xbox B): either hand moves horizontally (a swing or thrust,
 //!   forward or sideways) faster than [`MELEE_SPEED`] and covers
@@ -36,9 +34,6 @@ pub const FLICK_DOWN_DEG: f32 = 60.0;
 pub const FLICK_UP_DEG: f32 = 30.0;
 /// The longest down-and-up of a flick.
 pub const FLICK_WITHIN: Duration = Duration::from_millis(400);
-/// How many game ticks the button is held for a fired gesture: the two
-/// pad reads after the tick it fired on.
-pub const PULSE_TICKS: u64 = 2;
 
 /// What fired on one step.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

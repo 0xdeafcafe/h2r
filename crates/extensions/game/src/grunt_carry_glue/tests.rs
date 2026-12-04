@@ -25,14 +25,14 @@ fn hand(p: [f32; 3]) -> Hand {
     }
 }
 
-fn sample(id: u64, left: [f32; 3], grip: bool) -> Sample {
+fn sample(id: u64, right: [f32; 3], grip: bool) -> Sample {
     Sample {
         epoch: 1,
         id,
         head: Some(([0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0])),
-        hands: Some([hand(left), hand([0.3, -0.3, -0.3])]),
-        left_grip: grip,
-        right_grip: false,
+        hands: Some([hand([0.3, -0.3, -0.3]), hand(right)]),
+        left_grip: false,
+        right_grip: grip,
         rx: Some(0.0),
     }
 }
@@ -90,7 +90,7 @@ impl Space for Floor {
     }
 }
 
-/// One scripted session: each tick's left grip and world point; returns
+/// One scripted session: each tick's right grip and world point; returns
 /// the plans. `campaign` false is multiplayer.
 struct Run {
     admission: Admission,
@@ -239,7 +239,10 @@ fn grab_carry_and_throw_suspend_the_actor_until_it_lands_and_settles() {
     let plans = session(&mut r, 0.1);
     let fx = effects(&plans);
     assert_eq!(fx[0], Effect::Suspend { biped: GRUNT });
+    assert!(plans[0].grunt_grip);
     assert!(plans[1].suspended.contains(&GRUNT));
+    assert!(plans[1].grunt_held);
+    assert!(!plans[15].grunt_held);
     assert_eq!(r.state.authority.owned(0), [false, false], "released");
     assert_eq!(
         fx.iter()

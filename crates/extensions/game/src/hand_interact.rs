@@ -46,8 +46,7 @@ use input::hand_command::{
 };
 use serde::{Deserialize, Serialize};
 
-/// The feature's name (`H2_FEATURES=-hand-interact` leaves the pickup to
-/// the buttons).
+/// The opt-in proximity pickup and toss feature.
 pub const FEATURE: &str = "hand-interact";
 
 /// How near the grip is to the marked item to take it, metres.
@@ -559,6 +558,7 @@ pub struct HandInteract;
 impl hooks::Feature for HandInteract {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new(FEATURE, "Pick up the marked weapon with the left hand in the headset")
+            .off_by_default()
             .doc("docs/extensions/game/vr-head-look.md")
     }
 

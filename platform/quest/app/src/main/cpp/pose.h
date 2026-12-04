@@ -13,14 +13,14 @@
 #include "eyes_feedback.h"
 
 /// Pad button bits, `pad.b` and `pad.edge`. Face buttons and sticks' clicks
-/// are Xbox buttons; the grips are the spare two (Black, White).
+/// name physical Touch controls.
 enum {
     PAD_A = 1u << 0,         // right A: jump
     PAD_B = 1u << 1,         // right B: melee
-    PAD_X = 1u << 2,         // left X: action, reload
-    PAD_Y = 1u << 3,         // left Y: switch weapon
-    PAD_WHITE = 1u << 4,     // left grip: flashlight
-    PAD_BLACK = 1u << 5,     // right grip: switch grenade
+    PAD_X = 1u << 2,         // left X: flashlight or camo
+    PAD_Y = 1u << 3,         // left Y: change grenade type
+    PAD_LEFT_GRIP = 1u << 4,     // left grip: change weapon or pick up a secondary
+    PAD_RIGHT_GRIP = 1u << 5,     // right grip: interact or reload
     PAD_START = 1u << 6,     // Menu tap (on release)
     PAD_BACK = 1u << 7,      // left grip + Menu
     PAD_LCLICK = 1u << 8,    // left stick click: crouch
@@ -127,7 +127,7 @@ struct pad_in {
 struct pad_state {
     bool lgrip, rgrip;
     bool menu, chord, recentred;
-    bool white_spent; // the left grip joined a chord: no flashlight until released
+    bool left_grip_spent; // the left grip joined a chord: suppressed until released
     int64_t menu_since;
     uint32_t prev; // last frame's held bits, for the edge
 };
