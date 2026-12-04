@@ -12,6 +12,9 @@ struct Frame {
     ambient: vec4<f32>,
     // xyz towards the light (world, unit), w the diffuse strength.
     light: vec4<f32>,
+    // x: the depth offset's units, y its slope's scale, in world units
+    // (view distance); negative draws nearer.
+    offset: vec4<f32>,
 };
 
 struct Instance {
@@ -118,7 +121,10 @@ struct Out {
 
 fn w_depth(position: vec4<f32>) -> f32 {
     let w = 1.0 / position.w;
-    let z = w * frame.depth.x * frame.depth.y;
+    // The polygon offset, as the structure's programs add theirs: units
+    // plus slope times the fragment's slope, to the W depth.
+    let slope = max(abs(dpdx(w)), abs(dpdy(w)));
+    let z = (w + frame.offset.x + frame.offset.y * slope) * frame.depth.x * frame.depth.y;
     let q = select(z, floor(z), frame.depth.z != 0.0);
     return clamp(q / frame.depth.x, 0.0, 1.0);
 }

@@ -86,6 +86,8 @@ wgpu = { version = "30", optional = true }
 # New maps' list previews from mainmenu.map's level pictures (new_maps).
 assets = { path = "../../platform/assets" }
 native-render = { path = "../../rewrites/native-render", optional = true }
+# The starter materials' tag paths (content/blockout/materials.yaml), for the live instances' base maps (instance_draw.rs).
+blockout-build = { path = "../../tools/blockout-build" }
 # The frame step's scene (docs/rewrites/frame-scene/frame-scene.md); pure, no GPU.
 frame-scene = { path = "../../rewrites/frame-scene" }
 # Widget rectangles as the UI draw reads them (the pointer's hit test, pointer_tap.rs).

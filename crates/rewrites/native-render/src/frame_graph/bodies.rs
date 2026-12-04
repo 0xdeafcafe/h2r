@@ -64,6 +64,9 @@ impl Uploaded {
         let index = self.gpu.add_model(&self.device, queue, model.model.clone(), &mut |material| {
             bases.iter().find(|(m, _)| *m == material).map(|(_, image)| image.clone())
         });
+        if !model.parts.is_empty() {
+            self.gpu.set_part_boxes(index, model.parts.clone());
+        }
         self.models.push((Arc::clone(model), index));
         index
     }
@@ -138,6 +141,7 @@ impl BodyStage {
                     held.rev = group.rev;
                 }
                 held.gpu.lighting = group.lighting;
+                held.gpu.depth_offset = group.depth_offset;
             }
             for body in &self.set.bodies {
                 let Some(model) = self.set.models.get(body.model) else {

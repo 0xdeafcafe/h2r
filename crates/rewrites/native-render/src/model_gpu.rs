@@ -23,6 +23,8 @@ struct FrameUniform {
     depth: [f32; 4],
     ambient: [f32; 4],
     light: [f32; 4],
+    /// The depth offset in world units: x its units, y its slope's scale.
+    offset: [f32; 4],
 }
 
 /// The fixed lighting of the first cut (docs: "Shading"): ambient and one
@@ -110,6 +112,11 @@ fn render_pipeline(
     })
 }
 
+/// The frame uniform's offset row for `offset`.
+fn frame_offset(offset: Option<crate::pass_state::DepthOffset>) -> [f32; 4] {
+    offset.map_or([0.0; 4], |o| [o.units, o.slope, 0.0, 0.0])
+}
+
 /// Every model uploaded so far and the current view's objects.
 pub struct GpuModels {
     models: Vec<GpuModel>,
@@ -126,6 +133,13 @@ pub struct GpuModels {
     pipelines: HashMap<(wgpu::TextureFormat, wgpu::TextureFormat), wgpu::RenderPipeline>,
     current: FrameObjects,
     pub lighting: Lighting,
+    /// A polygon offset every draw takes, in world units
+    /// (`pass_state::DepthOffset`, as the structure's passes take theirs):
+    /// units plus slope times the fragment's slope in view distance, added
+    /// to the stored W depth. Negative draws nearer. `None` is none.
+    pub depth_offset: Option<crate::pass_state::DepthOffset>,
+    /// Per model, the boxes its draws are culled by (`set_part_boxes`).
+    part_boxes: HashMap<u32, Vec<crate::instances::PartBox>>,
 }
 
 fn texture(device: &wgpu::Device, queue: &wgpu::Queue, image: &Image) -> wgpu::TextureView {
@@ -261,6 +275,8 @@ impl GpuModels {
             pipelines: HashMap::new(),
             current: FrameObjects::default(),
             lighting: Lighting::DEFAULT,
+            depth_offset: None,
+            part_boxes: HashMap::new(),
         }
     }
 
@@ -303,6 +319,13 @@ impl GpuModels {
         let uploaded = self.upload(device, queue, model, base_map);
         self.models.push(uploaded);
         self.models.len() as u32 - 1
+    }
+
+    /// The boxes `index`'s draws are culled by, each frame in `prepare`,
+    /// beside the object's sphere: for a model whose vertices are in world
+    /// space under one identity node (`instances::part_boxes`).
+    pub fn set_part_boxes(&mut self, index: u32, boxes: Vec<crate::instances::PartBox>) {
+        self.part_boxes.insert(index, boxes);
     }
 
     /// Uploads `model` in place of model `index`, which keeps its index: a
@@ -420,6 +443,10 @@ impl GpuModels {
         let frustum = Frustum::from_view_projection(&crate::immersive::cull_camera_for(*camera).view_projection());
         let models = &self.models;
         self.current = pack(&|i: u32| models.get(i as usize).map(|m| &m.model), objects, Some(&frustum));
+        if !self.part_boxes.is_empty() {
+            let boxes = &self.part_boxes;
+            crate::instances::cull_parts(&mut self.current, &|i| boxes.get(&i).map(Vec::as_slice), &frustum);
+        }
         if crate::immersive::headset_draw() {
             crate::vr_cull::note_objects(objects.len(), self.current.culled as usize);
         }
@@ -429,6 +456,7 @@ impl GpuModels {
             depth: [depth.full_scale, 1.0 / camera.far, f32::from(u8::from(depth.floor)), 0.0],
             ambient: [l.ambient[0], l.ambient[1], l.ambient[2], 1.0],
             light: [l.direction[0], l.direction[1], l.direction[2], l.diffuse],
+            offset: frame_offset(self.depth_offset),
         };
         uploads.write(&self.frame, 0, bytemuck::bytes_of(&u));
         let node_bytes: &[u8] = bytemuck::cast_slice(&self.current.nodes);
@@ -532,3 +560,17 @@ impl GpuModels {
 
 /// The record layout the shader reads (checked against `models.wgsl`).
 pub const INSTANCE_RECORD_SIZE: usize = std::mem::size_of::<InstanceRecord>();
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pass_state::DepthOffset;
+
+    #[test]
+    fn a_depth_offset_is_the_frame_uniforms_offset_row_and_none_is_zero() {
+        assert_eq!(frame_offset(None), [0.0; 4]);
+        assert_eq!(frame_offset(Some(DepthOffset { units: -0.01, slope: -1.0 })), [-0.01, -1.0, 0.0, 0.0]);
+        // The uniform stays a whole number of vec4 rows.
+        assert_eq!(std::mem::size_of::<FrameUniform>() % 16, 0);
+    }
+}

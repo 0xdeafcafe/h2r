@@ -12,8 +12,18 @@
 
 use crate::model::{Model, ModelInput, ModelPartInput, ModelSectionInput, NodeMatrix};
 
-/// World units per texture repeat; faces map by their dominant axis.
-pub const UNITS_PER_REPEAT: f32 = 1.0;
+/// World units per texture tile, the build's
+/// (`blockout_build::build::texture_coordinates`): faces map by their
+/// dominant axis, world position over the tile, the second axis flipped,
+/// so an instance reads the same texel as the structure a build makes of it.
+pub const UNITS_PER_REPEAT: f32 = 2.56;
+
+/// The polygon offset the instances' draws take, in world units: a face
+/// coplanar with the structure (a brush not yet baked, over the structure
+/// it was built into) draws in front of it. Units pull a hair nearer; the
+/// slope term keeps a face seen at a graze in front too.
+#[cfg(feature = "gpu")]
+pub const DEPTH_OFFSET: crate::pass_state::DepthOffset = crate::pass_state::DepthOffset { units: -0.01, slope: -1.0 };
 
 /// One face to draw.
 #[derive(Clone, Debug, PartialEq)]
@@ -38,6 +48,32 @@ pub struct Built {
     pub sphere: ([f32; 3], f32),
 }
 
+/// The ambient the level's objects are lit by, as the frame's last lit
+/// object's lighting record has it (`+0x10`, words 4 to 6; none until one
+/// is read): what the live instances take in place of the model path's
+/// default (`game::instance_draw::lighting`).
+static AMBIENT: std::sync::Mutex<Option<[f32; 3]>> = std::sync::Mutex::new(None);
+
+/// The ambient colour of an object's lighting record: its words 4 to 6, when
+/// finite and not all black (a black record is an object retail does not
+/// light, not a dark level).
+pub fn ambient_of(lighting: &frame_scene::Lighting) -> Option<[f32; 3]> {
+    let c: [f32; 3] = std::array::from_fn(|k| f32::from_bits(lighting.words[4 + k]));
+    (c.iter().all(|v| v.is_finite() && *v >= 0.0) && c.iter().any(|v| *v > 0.0)).then_some(c)
+}
+
+/// Notes the ambient the frame's objects are lit by; `None` keeps the last.
+pub fn note_ambient(ambient: Option<[f32; 3]>) {
+    if ambient.is_some() {
+        *AMBIENT.lock().unwrap_or_else(|e| e.into_inner()) = ambient;
+    }
+}
+
+/// The ambient noted last.
+pub fn ambient() -> Option<[f32; 3]> {
+    *AMBIENT.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// A ring's unit normal by Newell's method (counter-clockwise from outside
 /// points outward); zero for a degenerate ring.
 pub fn ring_normal(ring: &[[f32; 3]]) -> [f32; 3] {
@@ -53,14 +89,14 @@ pub fn ring_normal(ring: &[[f32; 3]]) -> [f32; 3] {
 }
 
 fn uv(p: [f32; 3], n: [f32; 3]) -> [f32; 2] {
-    let s = 1.0 / UNITS_PER_REPEAT;
+    let t = UNITS_PER_REPEAT;
     let (ax, ay, az) = (n[0].abs(), n[1].abs(), n[2].abs());
     if az >= ax && az >= ay {
-        [p[0] * s, p[1] * s]
+        [p[0] / t, -p[1] / t]
     } else if ax >= ay {
-        [p[1] * s, p[2] * s]
+        [p[1] / t, -p[2] / t]
     } else {
-        [p[0] * s, p[2] * s]
+        [p[0] / t, -p[2] / t]
     }
 }
 
@@ -174,5 +210,39 @@ mod tests {
         let (c, r) = built.sphere;
         assert_eq!(c, [0.5, 0.5, 0.5]);
         assert!((r - 0.75f32.sqrt()).abs() < 1e-6);
+    }
+
+    #[test]
+    fn faces_map_as_the_build_maps_them_over_a_2_56_tile() {
+        // blockout_build::build::texture_coordinates: the dominant axis
+        // picks the plane, position over the tile, the second axis flipped.
+        let t = 2.56;
+        assert_eq!(uv([5.12, 2.56, 1.0], [0.0, 0.0, 1.0]), [2.0, -1.0 + 0.0]);
+        assert_eq!(uv([1.0, 5.12, 2.56], [1.0, 0.0, 0.0]), [5.12 / t, -1.0]);
+        assert_eq!(uv([2.56, 1.0, 5.12], [0.0, 1.0, 0.0]), [1.0, -2.0]);
+    }
+
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn the_instances_take_a_depth_offset_that_draws_nearer() {
+        assert!(DEPTH_OFFSET.units < 0.0 && DEPTH_OFFSET.slope < 0.0);
+        assert!(DEPTH_OFFSET.units.abs() < 0.1, "a hair, not a step through a wall");
+    }
+
+    #[test]
+    fn the_level_ambient_is_the_objects_lighting_records_and_a_black_record_is_not_one() {
+        let lighting = |c: [f32; 3]| {
+            let mut words = [0u32; frame_scene::LIGHTING_WORDS];
+            for k in 0..3 {
+                words[4 + k] = c[k].to_bits();
+            }
+            frame_scene::Lighting { words, root: None, functions: Default::default() }
+        };
+        assert_eq!(ambient_of(&lighting([0.2, 0.3, 0.4])), Some([0.2, 0.3, 0.4]));
+        assert_eq!(ambient_of(&lighting([0.0; 3])), None);
+        assert_eq!(ambient_of(&lighting([f32::NAN, 0.1, 0.1])), None);
+        note_ambient(Some([0.2, 0.3, 0.4]));
+        note_ambient(None);
+        assert_eq!(ambient(), Some([0.2, 0.3, 0.4]), "a frame with no lit object keeps the last");
     }
 }

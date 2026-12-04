@@ -343,11 +343,10 @@ instead.
 | The renderer | `instances::latest` once a frame (`game::instance_draw::frame`, from the native world's `begin_frame`): one model per light model, drawn by the bodies' stage over the world's colour and depth ([native-objects.md](../../rewrites/native-render/objects/native-objects.md), "Live instances") | `drawn: true` from the first frame the native renderer runs |
 | The collision world | the hulls `instances.rs` publishes after every change (`sim_collision::hulls`), read by the whole query, entry J, after the structure and the objects ([collision-queries.md](../../rewrites/sim-collision/collision-queries.md), "Extra hulls") | `collides: true` once the native collision query is installed |
 
-An instance is drawn with no depth bias: a face coplanar with structure
-fights it, so an edit that moves a brush to a structure face shows the
-built one until the bake. A face draws white until its material's base
-map is bound (the group names its materials,
-`bodies::InstanceGroup::materials`). Where no consumer runs (a headless
+An instance is drawn with a small polygon offset toward the camera, so a
+face coplanar with structure wins its depth test, and with its material's
+base map (the structure's shader of that name; `dev` and a shader no map
+holds draw white). Where no consumer runs (a headless
 host with no renderer, a game with no native collision), the switch
 stays `false`.
 

@@ -7,30 +7,52 @@
 //! lit by the level's sun. The first frame says `drawn: true` in every
 //! `world.instance.*` answer.
 //!
-//! Faces draw white where their material's base map is not read yet: the
-//! model's materials are named (`InstanceGroup::materials`) and the bodies'
-//! stage binds a base map per material when the group carries one.
+//! Each material's shader is the one the structure draws it with: the tag
+//! path `content/blockout/materials.yaml` picks (`blockout_build::Starter`),
+//! its base map read from the running level's map, else the disc map the set
+//! was picked from, and bound per material by the bodies' stage, on the
+//! build's world-aligned texture coordinates. A face draws white until its
+//! base map has read (a thread per material), and where the material is
+//! `dev` or names no shader.
 
-use std::sync::{Arc, Mutex};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use agent::hot::instances::{self, Instance};
+use blockout_build::Starter;
+use blockout_build::materials::Resolved;
 use native_render::bodies::{self, Body, BodyModel, InstanceGroup, Set};
+use native_render::gpu::Image;
 use native_render::instance_models::{self, Face, Solid};
 use native_render::model_gpu::Lighting;
 
-/// What `quick` lights with: the sun's direction when the world has one,
-/// the model path's ambient and diffuse (`Lighting::DEFAULT`); `draft` is
-/// flat.
-pub fn lighting(light: &str, to_sun: Option<[f32; 3]>) -> Lighting {
+/// What `quick` lights with: the sun's direction when the world has one, the
+/// ambient the level's objects are lit by (`instance_models::ambient`, from
+/// their lighting records) else the model path's default
+/// (`Lighting::DEFAULT`), and its diffuse; `draft` is flat.
+pub fn lighting(light: &str, to_sun: Option<[f32; 3]>, ambient: Option<[f32; 3]>) -> Lighting {
     match light {
         "draft" => Lighting { ambient: [1.0; 3], direction: Lighting::DEFAULT.direction, diffuse: 0.0 },
-        _ => Lighting { direction: to_sun.unwrap_or(Lighting::DEFAULT.direction), ..Lighting::DEFAULT },
+        _ => Lighting {
+            direction: to_sun.unwrap_or(Lighting::DEFAULT.direction),
+            ambient: ambient.unwrap_or(Lighting::DEFAULT.ambient),
+            ..Lighting::DEFAULT
+        },
     }
 }
 
 /// The groups to draw for `all` (change count `rev`): one model of every
-/// instance of each light model, its body at the origin.
-pub fn groups(rev: u64, all: &[Instance], to_sun: Option<[f32; 3]>) -> Vec<(&'static str, InstanceGroup)> {
+/// instance of each light model, its body at the origin, each material's
+/// base map as `image_of` has it (a material it has none for draws white),
+/// the draws culled by their own boxes.
+pub fn groups(
+    rev: u64,
+    all: &[Instance],
+    to_sun: Option<[f32; 3]>,
+    ambient: Option<[f32; 3]>,
+    image_of: &dyn Fn(&str) -> Option<Image>,
+) -> Vec<(&'static str, InstanceGroup)> {
     instances::LIGHTS
         .iter()
         .filter_map(|light| {
@@ -51,7 +73,14 @@ pub fn groups(rev: u64, all: &[Instance], to_sun: Option<[f32; 3]>) -> Vec<(&'st
             }
             let built = instance_models::build(&solids);
             built.model.bounds?;
-            let model = Arc::new(BodyModel { model: built.model, bases: Vec::new() });
+            let bases = built
+                .materials
+                .iter()
+                .enumerate()
+                .filter_map(|(m, name)| Some((m as u16, image_of(name)?)))
+                .collect();
+            let parts = native_render::instances::part_boxes(&built.model);
+            let model = Arc::new(BodyModel { model: built.model, bases, parts });
             Some((*light, InstanceGroup {
                 rev,
                 materials: built.materials,
@@ -66,31 +95,152 @@ pub fn groups(rev: u64, all: &[Instance], to_sun: Option<[f32; 3]>) -> Vec<(&'st
                         sphere: built.sphere,
                     }],
                 },
-                lighting: lighting(light, to_sun),
+                lighting: lighting(light, to_sun, ambient),
+                depth_offset: Some(instance_models::DEPTH_OFFSET),
             }))
         })
         .collect()
 }
 
-/// The models of the set as of change count `rev`, built once per change.
-static BUILT: Mutex<Option<(u64, Vec<(&'static str, InstanceGroup)>)>> = Mutex::new(None);
+/// Where a material's shader is read from: its tag path, and the maps to
+/// look in, the running level's first (a build holds the shaders it used),
+/// then the disc map the starter set was picked from. `dev` and a name the
+/// starter set does not resolve have none (they draw white).
+pub fn shader_sources(starter: &Starter, material: &str, running: Option<&str>) -> Option<(String, Vec<String>)> {
+    let Resolved::Base(path) = starter.resolve(material).ok()? else { return None };
+    let mut maps: Vec<String> = running.map(str::to_owned).into_iter().collect();
+    if let Some(picked) = starter.map_of_path(&path)
+        && !maps.iter().any(|m| m.eq_ignore_ascii_case(picked))
+    {
+        maps.push(picked.to_owned());
+    }
+    Some((path, maps))
+}
+
+/// The starter set, read once.
+fn starter() -> Option<&'static Starter> {
+    static STARTER: OnceLock<Option<Starter>> = OnceLock::new();
+    STARTER
+        .get_or_init(|| {
+            Starter::builtin()
+                .inspect_err(|e| logging::warn!(target: "instance_draw", "no starter materials: {e}"))
+                .ok()
+        })
+        .as_ref()
+}
+
+/// A material's base map as the loads left it, by running map and material.
+enum Slot {
+    Loading,
+    Ready(Option<Image>),
+}
+
+type Images = HashMap<(String, String), Slot>;
+
+static IMAGES: Mutex<Option<Images>> = Mutex::new(None);
+/// How many loads have finished: the models are built again when it moves.
+static IMAGE_VERSION: AtomicU64 = AtomicU64::new(0);
+
+/// Reads the base map of `path`'s shader (`shad`) from the first of `maps`
+/// that holds it, as the objects' models read theirs
+/// (`native_render::load::base_map`, `decode_first`).
+pub fn read_base_map(path: &str, maps: &[String]) -> Option<Image> {
+    for name in maps {
+        let Ok((mut map, mut files)) = crate::native_map::open(name) else { continue };
+        let Some(shader) = map.tag(map::TagQuery::NameInGroup(path, map::FourCC(*b"shad"))).ok().map(|t| t.id) else {
+            continue;
+        };
+        let Some(bitmap) = native_render::load::base_map(&mut map, shader) else { continue };
+        if let Some(image) = native_render::load::decode_first(&mut map, &mut files, bitmap) {
+            return Some(image);
+        }
+    }
+    None
+}
+
+/// Starts the base map of each of `names` not yet asked for, on a thread
+/// each: the map's file is read away from the frame.
+fn request(names: &[String], running: Option<&str>) {
+    let Some(starter) = starter() else { return };
+    let key = running.unwrap_or_default().to_owned();
+    let mut held = IMAGES.lock().unwrap_or_else(|e| e.into_inner());
+    let all = held.get_or_insert_with(HashMap::new);
+    for name in names {
+        let slot = (key.clone(), name.clone());
+        if all.contains_key(&slot) {
+            continue;
+        }
+        let Some((path, maps)) = shader_sources(starter, name, running) else {
+            all.insert(slot, Slot::Ready(None));
+            continue;
+        };
+        all.insert(slot.clone(), Slot::Loading);
+        let done = slot.clone();
+        let spawned = std::thread::Builder::new().name("instance-material".into()).spawn(move || {
+            let image = read_base_map(&path, &maps);
+            if image.is_none() {
+                logging::warn!(target: "instance_draw", "{}: no base map for {path} in {}", done.1, maps.join(", "));
+            }
+            if let Some(all) = IMAGES.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+                all.insert(done, Slot::Ready(image));
+            }
+            IMAGE_VERSION.fetch_add(1, Ordering::AcqRel);
+        });
+        if spawned.is_err() {
+            all.insert(slot, Slot::Ready(None));
+        }
+    }
+}
+
+fn image_of(material: &str, running: Option<&str>) -> Option<Image> {
+    let held = IMAGES.lock().unwrap_or_else(|e| e.into_inner());
+    match held.as_ref()?.get(&(running.unwrap_or_default().to_owned(), material.to_owned()))? {
+        Slot::Ready(image) => image.clone(),
+        Slot::Loading => None,
+    }
+}
+
+/// The materials the instances name, once each.
+fn materials_of(all: &[Instance]) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for face in all.iter().flat_map(|i| i.hulls.iter()).flat_map(|h| h.faces.iter()) {
+        if !names.contains(&face.material) {
+            names.push(face.material.clone());
+        }
+    }
+    names
+}
+
+/// A group's change count for the GPU: the instances' count and the base
+/// map loads' together, so either moving uploads the models again.
+pub fn group_rev(rev: u64, loads: u64) -> u64 {
+    rev.wrapping_shl(20) | (loads & 0xf_ffff)
+}
+
+/// The models of the set as of the instances' change count and the loads'
+/// count, built once per change.
+static BUILT: Mutex<Option<((u64, u64), Vec<(&'static str, InstanceGroup)>)>> = Mutex::new(None);
 
 /// Once a frame: publishes the live instances to the frame graph, and says
 /// the renderer draws them. The sun is the world's, as the frame's sun pass
-/// last noted it.
+/// last noted it; the ambient the level's objects'.
 pub fn frame() {
     instances::consumers().set_drawn(true);
     let (rev, all) = instances::latest();
     let to_sun = native_render::glamour::sun();
+    let ambient = instance_models::ambient();
+    let running = crate::native_map::running_name();
+    let loads = IMAGE_VERSION.load(Ordering::Acquire);
     let mut held = BUILT.lock().unwrap_or_else(|e| e.into_inner());
-    if held.as_ref().is_none_or(|(r, _)| *r != rev) {
-        *held = Some((rev, groups(rev, &all, to_sun)));
+    if held.as_ref().is_none_or(|(at, _)| *at != (rev, loads)) {
+        request(&materials_of(&all), running.as_deref());
+        *held = Some(((rev, loads), groups(group_rev(rev, loads), &all, to_sun, ambient, &|m| image_of(m, running.as_deref()))));
     }
     let out = held
         .as_ref()
         .map(|(_, g)| {
             g.iter()
-                .map(|(light, group)| InstanceGroup { lighting: lighting(light, to_sun), ..group.clone() })
+                .map(|(light, group)| InstanceGroup { lighting: lighting(light, to_sun, ambient), ..group.clone() })
                 .collect()
         })
         .unwrap_or_default();
@@ -102,6 +252,7 @@ pub fn frame() {
 mod tests {
     use super::*;
     use agent::hot::instances::{Face as F, Hull};
+    use native_render::gpu::Image;
 
     fn one_box(material: &str, light: &str) -> Instance {
         let q = |a: [f32; 3], b: [f32; 3], c: [f32; 3], d: [f32; 3]| F { ring: vec![a, b, c, d], material: material.into() };
@@ -124,7 +275,7 @@ mod tests {
 
     #[test]
     fn a_snapshot_with_one_box_draws_its_material() {
-        let g: Vec<_> = groups(7, &[one_box("starter/human_floor", "quick")], Some([0.0, 0.0, 1.0])).into_iter().map(|(_, g)| g).collect();
+        let g: Vec<_> = groups(7, &[one_box("starter/human_floor", "quick")], Some([0.0, 0.0, 1.0]), None, &|_| None).into_iter().map(|(_, g)| g).collect();
         assert_eq!(g.len(), 1);
         assert_eq!((g[0].rev, g[0].materials.as_slice()), (7, ["starter/human_floor".to_owned()].as_slice()));
         let model = &g[0].set.models[0].model;
@@ -137,11 +288,78 @@ mod tests {
     fn each_light_model_is_a_group_and_draft_is_flat() {
         let mut flat = one_box("dev", "draft");
         flat.id = "flat".into();
-        let g: Vec<_> = groups(1, &[one_box("dev", "quick"), flat], None).into_iter().map(|(_, g)| g).collect();
+        let g: Vec<_> = groups(1, &[one_box("dev", "quick"), flat], None, None, &|_| None).into_iter().map(|(_, g)| g).collect();
         assert_eq!(g.len(), 2);
         assert_eq!(g[0].lighting, Lighting::DEFAULT);
         assert_eq!(g[1].lighting.diffuse, 0.0);
-        assert!(groups(1, &[], None).is_empty());
+        assert!(groups(1, &[], None, None, &|_| None).is_empty());
+    }
+
+    fn moved(mut i: Instance, by: [f32; 3]) -> Instance {
+        for f in i.hulls.iter_mut().flat_map(|h| h.faces.iter_mut()) {
+            for p in &mut f.ring {
+                *p = [p[0] + by[0], p[1] + by[1], p[2] + by[2]];
+            }
+        }
+        i
+    }
+
+    #[test]
+    fn a_material_binds_the_base_map_of_its_starter_shader() {
+        let starter = Starter::builtin().unwrap();
+        let (path, maps) = shader_sources(&starter, "starter/human_floor", Some("bay")).unwrap();
+        assert_eq!(path, r"scenarios\shaders\solo\spacestation\panel_floor_rubber");
+        assert_eq!(maps, ["bay", "03a_oldmombasa"], "the level's map first, then the set's disc map");
+        assert_eq!(shader_sources(&starter, "starter/human_floor", Some("03A_OldMombasa")).unwrap().1.len(), 1);
+        let (path, _) = shader_sources(&starter, r"shad:scenarios\shaders\x\y", None).unwrap();
+        assert_eq!(path, r"scenarios\shaders\x\y");
+        assert!(shader_sources(&starter, "dev", None).is_none(), "dev is the ruler, not a shader");
+        // The model's material carries the image it was loaded with, and a
+        // material with none draws white.
+        let image = Image::solid([10, 20, 30, 255]);
+        let g = groups(1, &[one_box("starter/human_floor", "quick")], None, None, &|m| {
+            (m == "starter/human_floor").then(|| image.clone())
+        });
+        assert_eq!(g[0].1.set.models[0].bases.len(), 1);
+        assert_eq!(g[0].1.set.models[0].bases[0].0, 0);
+        let none = groups(1, &[one_box("dev", "quick")], None, None, &|_| None);
+        assert!(none[0].1.set.models[0].bases.is_empty());
+        assert_ne!(group_rev(3, 0), group_rev(3, 1), "a load uploads the models again");
+        assert_ne!(group_rev(3, 1), group_rev(4, 1));
+    }
+
+    #[test]
+    fn quick_takes_the_levels_ambient_and_falls_back_to_the_model_default() {
+        let lit = lighting("quick", Some([0.0, 0.0, 1.0]), Some([0.2, 0.3, 0.4]));
+        assert_eq!(lit.ambient, [0.2, 0.3, 0.4]);
+        assert_eq!((lit.direction, lit.diffuse), ([0.0, 0.0, 1.0], Lighting::DEFAULT.diffuse));
+        assert_eq!(lighting("quick", None, None), Lighting::DEFAULT);
+        assert_eq!(lighting("draft", None, Some([0.2; 3])).ambient, [1.0; 3], "draft stays flat");
+        let g = groups(1, &[one_box("dev", "quick")], None, Some([0.2, 0.3, 0.4]), &|_| None);
+        assert_eq!(g[0].1.lighting.ambient, [0.2, 0.3, 0.4]);
+    }
+
+    #[test]
+    fn every_group_draws_with_the_depth_offset_that_beats_coplanar_structure() {
+        let g = groups(1, &[one_box("dev", "quick"), one_box("dev", "draft")], None, None, &|_| None);
+        assert_eq!(g.len(), 2);
+        for (_, group) in g {
+            assert_eq!(group.depth_offset, Some(instance_models::DEPTH_OFFSET));
+        }
+    }
+
+    #[test]
+    fn each_part_has_its_own_box_not_the_groups_sphere() {
+        let near = one_box("dev", "quick");
+        let far = moved(one_box("dev", "quick"), [100.0, 0.0, 0.0]);
+        let g = groups(1, &[near, far], None, None, &|_| None);
+        let parts = &g[0].1.set.models[0].parts;
+        assert_eq!(parts.len(), 2, "a part per instance");
+        let mut boxes: Vec<_> = parts.iter().map(|p| (p.min, p.max)).collect();
+        boxes.sort_by(|a, b| a.0[0].total_cmp(&b.0[0]));
+        assert_eq!(boxes[0], ([0.0; 3], [1.0; 3]));
+        assert_eq!(boxes[1], ([100.0, 0.0, 0.0], [101.0, 1.0, 1.0]));
+        assert!(g[0].1.set.bodies[0].sphere.1 > 50.0, "the group's one sphere spans both");
     }
 
     #[test]
