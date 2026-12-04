@@ -229,7 +229,7 @@ struct DiscSource {
     disc: Disc,
 }
 
-fn open_source(disc: Option<&mut DiscSource>, s: &Source) -> Result<Opened> {
+fn open_source(disc: Option<&mut DiscSource>, s: &Source, ce_dirs: &[PathBuf]) -> Result<Opened> {
     match s.kind {
         SourceKind::Disc => {
             let d = disc.ok_or_else(|| anyhow!("{}: no Halo 1 disc", s.stem))?;
@@ -251,7 +251,8 @@ fn open_source(disc: Option<&mut DiscSource>, s: &Source) -> Result<Opened> {
             let file = s.file.as_ref().context("a Custom Edition map has a file")?;
             let dir = file.parent().unwrap_or(Path::new("."));
             let bytes = std::fs::read(file).with_context(|| file.display().to_string())?;
-            let h1 = H1Map::open_ce(file, dir).with_context(|| file.display().to_string())?;
+            let res = ce_resource_dir(file, dir, ce_dirs)?;
+            let h1 = H1Map::open_ce(file, res).with_context(|| file.display().to_string())?;
             Ok(Opened {
                 sha: Sha256::digest(&bytes).into(),
                 name: format!("{}.map", s.stem),
@@ -260,6 +261,21 @@ fn open_source(disc: Option<&mut DiscSource>, s: &Source) -> Result<Opened> {
             })
         }
     }
+}
+
+/// Where a Custom Edition map reads its resource maps: its own folder when
+/// that has them, else another folder given in the same run (the community
+/// maps read the PC maps' `bitmaps.map`, `sounds.map` and `loc.map`). A map
+/// with no such folder is a named error.
+pub fn ce_resource_dir(file: &Path, own: &Path, ce_dirs: &[PathBuf]) -> Result<PathBuf> {
+    h1store::sources::resource_dir(own, ce_dirs).ok_or_else(|| {
+        let looked: Vec<String> = std::iter::once(own)
+            .chain(ce_dirs.iter().map(PathBuf::as_path))
+            .map(|d| d.display().to_string())
+            .collect();
+        let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        anyhow!(h1store::Error::NoResourceMaps { file: name, dirs: looked.join(", ") })
+    })
 }
 
 /// The folder a Custom Edition path holds its maps in: the folder, or its
@@ -297,9 +313,10 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         Some(d) => disc_sources(&d.disc)?,
         None => Vec::new(),
     };
+    let ce_dirs: Vec<PathBuf> = r.ce.iter().map(|d| ce_dir(d)).collect();
     let mut ce_list = Vec::new();
-    for d in r.ce {
-        ce_list.extend(ce_sources(&ce_dir(d))?);
+    for d in &ce_dirs {
+        ce_list.extend(ce_sources(d)?);
     }
     let plan = plan(disc_list, ce_list);
     if plan.sources.is_empty() {
@@ -340,7 +357,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
     let mut donors: Option<Result<h1campaign::donor::Donors, String>> = None;
     let mut glyphs = WeaponGlyphs::start(r.data, r.force);
     for s in wanted {
-        let opened = match open_source(disc.as_mut(), s) {
+        let opened = match open_source(disc.as_mut(), s, &ce_dirs) {
             Ok(o) => o,
             Err(e) => {
                 let why = format!("{e:#}");

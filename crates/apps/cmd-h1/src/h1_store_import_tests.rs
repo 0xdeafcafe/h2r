@@ -107,7 +107,52 @@ fn ce_folder(stem: &str) -> tempfile::TempDir {
     .file;
     file[0x60] = 1;
     std::fs::write(d.path().join(format!("{stem}.map")), file).unwrap();
+    for r in h1store::sources::CE_RESOURCE_MAPS {
+        std::fs::write(d.path().join(format!("{r}.map")), b"x").unwrap();
+    }
     d
+}
+
+#[test]
+fn the_default_ce_folders_are_h1pc_then_h1pcce_beside_the_halo_2_disc() {
+    let d = tempfile::tempdir().unwrap();
+    let iso = d.path().join("halo2.iso");
+    assert!(h1_cmd::default_ce_dirs(&iso).is_empty());
+    std::fs::create_dir(d.path().join("halo1-ce")).unwrap();
+    assert!(h1_cmd::default_ce_dirs(&iso).is_empty(), "halo1-ce is no longer read");
+    std::fs::create_dir(d.path().join("h1pcce")).unwrap();
+    assert_eq!(h1_cmd::default_ce_dirs(&iso), [d.path().join("h1pcce")]);
+    std::fs::create_dir(d.path().join("h1pc")).unwrap();
+    assert_eq!(
+        h1_cmd::default_ce_dirs(&iso),
+        [d.path().join("h1pc"), d.path().join("h1pcce")]
+    );
+}
+
+/// A community folder holds a map and no resource maps: it reads h1pc's, and
+/// the map's stem is plain. With no folder holding them it is a named error.
+#[test]
+fn a_community_map_reads_the_resource_maps_of_another_folder() {
+    let pc = ce_folder("alpha");
+    let community = ce_folder("Yoyorast Island V2");
+    for r in h1store::sources::CE_RESOURCE_MAPS {
+        std::fs::remove_file(community.path().join(format!("{r}.map"))).unwrap();
+    }
+    let data = tempfile::tempdir().unwrap();
+    let none = data.path().join("no-halo2.iso");
+    let dirs = [pc.path().to_owned(), community.path().to_owned()];
+    let sum = import(&request(data.path(), &dirs, &none), &mut |_| {}).unwrap();
+    let stems: Vec<&str> = sum.sources.iter().map(|s| s.stem.as_str()).collect();
+    assert_eq!(stems, ["alpha", "yoyorast_island_v2"]);
+    for s in &sum.sources {
+        let LevelResult::Refused(why) = &s.result else { panic!("{:?}", s.result) };
+        assert!(!why[0].contains("no folder has"), "{}: {why:?}", s.stem);
+    }
+
+    let alone = [community.path().to_owned()];
+    let sum = import(&request(data.path(), &alone, &none), &mut |_| {}).unwrap();
+    let LevelResult::Refused(why) = &sum.sources[0].result else { panic!() };
+    assert!(why[0].contains("Yoyorast Island V2.map") && why[0].contains("bitmaps.map"), "{why:?}");
 }
 
 fn request<'a>(data: &'a Path, ce: &'a [PathBuf], h2: &'a Path) -> Request<'a> {

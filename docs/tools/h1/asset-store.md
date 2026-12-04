@@ -318,7 +318,7 @@ h2 tags build <store> <scenario> --sandbox <id> [--sandboxes DIR] --out <map>   
 | Part | Behaviour |
 |---|---|
 | `[iso]` | default `disc/halo1.iso`; absent is allowed when `--ce` is given |
-| `--ce DIR` | a folder of the user's CE maps with their resource maps, or its `maps/` folder. Default: `halo1-ce/` beside the Halo 2 disc, when present |
+| `--ce DIR` | a folder of the user's CE maps, or its `maps/` folder; repeatable. A folder holding `bitmaps.map`, `sounds.map` and `loc.map` supplies them to a folder without (community maps), else a map without resource maps is a named error. Default: `h1pc/` (PC-exclusive maps with their resource maps) then `h1pcce/` (community maps), those beside the Halo 2 disc. `ui.map` and the resource maps are not levels. A CE map's stem is its file name in lower case with spaces and other marks as `_` (`Yoyorast Island V2.map` is `yoyorast_island_v2`); two files with one stem are a named error |
 | needs | Halo 2 extracted to the store first (`extract.toml`; templates are read by key); the import says so and stops otherwise. `--no-halo2-check` imports without it, and no level is listed |
 | `--disc` | the Halo 2 disc, whose maps are the bases the conversions read: `$H2_DISC`, else `halo2.iso` beside the Halo 1 disc, else `disc/halo2.iso` |
 | rerun | a source whose SHA-256 is in `sources.txt` under the current converters' version (`halo1/converter`, recorded by a run without `--only`) is skipped; `--force` converts all |

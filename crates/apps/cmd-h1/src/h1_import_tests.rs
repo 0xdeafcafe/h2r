@@ -891,7 +891,7 @@ mod store_import {
     /// PC-only maps' `mod2` models and bitmaps read, and a second import
     /// converts nothing.
     ///
-    /// `H1_CE_DIR=.../halo1-ce/maps H2_DISC=disc/halo2.iso cargo xtask test
+    /// `H1_CE_DIR=.../h1pc H2_DISC=disc/halo2.iso cargo xtask test
     /// -p cli --disc -E 'test(store_import::ce)'`
     #[test]
     #[ignore = "reads Custom Edition maps ($H1_CE_DIR) and the Halo 2 disc ($H2_DISC)"]

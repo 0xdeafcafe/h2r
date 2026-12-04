@@ -423,7 +423,7 @@ maps.
 ## Verifying on the disc
 
 ```
-H1_CE_DIR=/path/to/halo1-ce/maps cargo xtask test -p h1map --disc -E 'test(/ce_tests/)'
+H1_CE_DIR=/path/to/h1pc cargo xtask test -p h1map --disc -E 'test(/ce_tests/)'
 ```
 
 `H1_CE_DIR` holds the Custom Edition maps; the three ignored `ce_tests`

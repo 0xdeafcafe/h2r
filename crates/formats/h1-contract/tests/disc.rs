@@ -5,7 +5,7 @@
 //!
 //! ```text
 //! cargo xtask test -p h1-contract --disc -E 'test(every_shader)'
-//! H1_CE_DIR=.../halo1-ce/maps cargo xtask test -p h1-contract --disc -E 'test(ce_shader)'
+//! H1_CE_DIR=.../h1pc cargo xtask test -p h1-contract --disc -E 'test(ce_shader)'
 //! ```
 //!
 //! For every tag of the nine groups: the layout reads with no refusal; the

@@ -149,7 +149,42 @@ pub fn disc_sources(d: &disc::Disc) -> Result<Vec<Source>> {
 }
 
 /// The shared resource maps a Custom Edition map reads: not levels.
-const CE_RESOURCE_MAPS: [&str; 3] = ["bitmaps", "sounds", "loc"];
+pub const CE_RESOURCE_MAPS: [&str; 3] = ["bitmaps", "sounds", "loc"];
+
+/// Maps in a Custom Edition folder that are not levels: the resource maps
+/// and the UI map.
+fn is_ce_support_map(stem: &str) -> bool {
+    CE_RESOURCE_MAPS.contains(&stem) || stem == "ui"
+}
+
+/// The store's stem of a Custom Edition map file: the file name without
+/// `.map`, lower case, every character other than a letter, digit or `_`
+/// as `_` (`Yoyorast Island V2.map` is `yoyorast_island_v2`). The stem is a
+/// file name in the store (`levels/<stem>.toml`) and a word on the command
+/// line (`--only`), so it has no spaces or capitals.
+pub fn ce_stem(file_stem: &str) -> String {
+    file_stem
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' {
+                c.to_ascii_lowercase()
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+/// The folder holding `bitmaps.map`, `sounds.map` and `loc.map` for a map in
+/// `own`: `own` when it has all three, else the first of `others` that has.
+/// `None` when no folder has them.
+pub fn resource_dir(own: &Path, others: &[PathBuf]) -> Option<PathBuf> {
+    let has = |d: &Path| CE_RESOURCE_MAPS.iter().all(|r| d.join(format!("{r}.map")).is_file());
+    std::iter::once(own)
+        .chain(others.iter().map(PathBuf::as_path))
+        .find(|d| has(d))
+        .map(Path::to_path_buf)
+}
 
 /// The Custom Edition levels in `dir`: every `.map` that is not a resource
 /// map or the UI map. A file that is not a Custom Edition map is a named
@@ -162,12 +197,13 @@ pub fn ce_sources(dir: &Path) -> Result<Vec<Source>> {
             continue;
         };
         let lower = name.to_ascii_lowercase();
-        let Some(stem) = lower.strip_suffix(".map") else {
+        let Some(file_stem) = lower.strip_suffix(".map") else {
             continue;
         };
-        if CE_RESOURCE_MAPS.contains(&stem) {
+        if is_ce_support_map(file_stem) {
             continue;
         }
+        let stem = ce_stem(file_stem);
         let mut head = vec![0u8; HEADER_LEN];
         std::fs::File::open(&path)?.read_exact(&mut head)?;
         let header = parse_header(&head)?;
@@ -184,11 +220,26 @@ pub fn ce_sources(dir: &Path) -> Result<Vec<Source>> {
         };
         out.push(Source {
             kind: SourceKind::CustomEdition,
-            stem: stem.into(),
+            stem,
             level,
             file: Some(path),
         });
     }
     out.sort_by(|a, b| a.stem.cmp(&b.stem));
+    if let Some(w) = out.windows(2).find(|w| w[0].stem == w[1].stem) {
+        return Err(Error::DuplicateStem {
+            stem: w[0].stem.clone(),
+            a: file_name(&w[0]),
+            b: file_name(&w[1]),
+        });
+    }
     Ok(out)
+}
+
+fn file_name(s: &Source) -> String {
+    s.file
+        .as_ref()
+        .and_then(|f| f.file_name())
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
