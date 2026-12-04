@@ -144,3 +144,25 @@ fn the_tutorials_exterior_window_panel_is_culled_from_the_armour_room() {
     let (kept_room, all_room) = room.iter().fold((0, 0), |(k, a), d| (k + kept(d).len(), a + d.index_count as usize / 3));
     assert!(kept_room * 2 > all_room, "the room faces the camera: {kept_room} of {all_room}");
 }
+
+/// 01a's structure refuses nothing offline: the BSP half of
+/// `h2 render-census 01a_tutorial` has its one BSP's opaque parts all
+/// native but the two whose material has no layer-3 pass (retail draws
+/// none either), no failed section and no fog refusal. A part missing from
+/// the Armory in a run is then a run-time refusal (a palette, a stage
+/// image, the frame's admission), not the load's.
+#[test]
+#[ignore = "needs the disc (H2_DISC)"]
+fn the_tutorials_bsp_census_refuses_nothing() {
+    let (mut map, _) = open("01a_tutorial");
+    assert_eq!(bsp_count(&mut map), 1);
+    let (mut map, files) = open("01a_tutorial");
+    let c = bsp(&mut map, files, 0).unwrap();
+    let refused: Vec<_> = c.refused.iter().map(|r| {
+        let tag = r.shader.and_then(|id| map.tag(id).ok().and_then(|t| t.name.clone())).unwrap_or_default();
+        format!("{} {} {}: {}", r.class, r.owner, tag, r.reason)
+    }).collect();
+    assert!(refused.is_empty(), "{refused:#?}");
+    assert_eq!(c.failed_sections, 0);
+    assert_eq!((c.native_parts, c.parts), (1957, 1959), "native of all opaque parts");
+}
