@@ -811,6 +811,7 @@ dependencies = [
  "forge-nav",
  "frame-scene",
  "game",
+ "game-core",
  "gfx",
  "guest-layout",
  "h1-contract",
