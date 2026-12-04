@@ -14,7 +14,7 @@
 //! The body, cell row and status line are ours, laid out inside the
 //! panel between the header and the footer; [`DialogGeometry::fallback`]
 //! is the disc's tags as `h2 ui` reads them, held to the disc by
-//! `ui_kit::screens::tests::preview_and_check_against_the_disc`.
+//! `game::core_whole_game_tests::ui_kit_screens::preview_and_check_against_the_disc`.
 
 use serde::Serialize;
 use tags::ui::Rect;
@@ -306,7 +306,7 @@ pub const QUICK_HELP: Rect = rect(143, -224, 123, 270);
 /// A settings dialog of ours says what its window is for in it, the same
 /// in every state ([`DialogBase::about`], `design.yaml`
 /// `components.settings.about`);
-/// `ui_kit::screens::tests::preview_and_check_against_the_disc` holds it
+/// `game::core_whole_game_tests::ui_kit_screens::preview_and_check_against_the_disc` holds it
 /// to the disc's block.
 pub const QUICK_HELP_TEXT: crate::list_class::TextBlock = crate::list_class::TextBlock {
     rect: [
@@ -353,7 +353,7 @@ pub const QUICK_LIST_ROWS: usize = 11;
 /// ([`crate::list_class::ListClass::picture`]) and its image set once as
 /// the screen opens ([`crate::list_class::Rows::picture_image`]). The
 /// block's own image field is 0, as `PictureSpec::image` checks.
-/// `ui_kit::screens::tests::preview_and_check_against_the_disc` holds it
+/// `game::core_whole_game_tests::ui_kit_screens::preview_and_check_against_the_disc` holds it
 /// to the disc's block.
 pub const QUICK_PICTURE: crate::list_class::PictureSpec = crate::list_class::PictureSpec {
     screen_id: QUICK_OPTIONS_SCREEN_ID as u32,

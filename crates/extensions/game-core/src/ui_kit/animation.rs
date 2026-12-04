@@ -421,17 +421,6 @@ mod tests {
     }
 
     #[test]
-    fn playback_overlay_samples_include_the_transport() {
-        let spec = screens::sample(crate::ui_kit::screen_ids::OVERLAY).unwrap();
-        let mut animated = From::Synthetic.animated_view(&spec, "playing").unwrap();
-        let opacity = |view: &View| view.widget("transport.time").unwrap().alpha;
-        let opening = opacity(animated.seek(Phase::In(6)));
-        let rest = opacity(animated.seek(Phase::Rest));
-        assert!(opening > 0 && opening < rest);
-        assert_eq!(opacity(animated.seek(Phase::Out(14))), 0);
-    }
-
-    #[test]
     fn a_transition_spans_until_every_part_settles() {
         assert_eq!(Transition::named("in"), Some(Transition::Open));
         assert_eq!(Transition::named("Close"), Some(Transition::Close));

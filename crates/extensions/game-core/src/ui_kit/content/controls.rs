@@ -74,7 +74,7 @@ fn input_target(s: &ScreenSpec, input: Input) -> String {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 fn active_confirm(s: &ScreenSpec) -> bool {
     rows(s)
         .get(s.focus)
@@ -83,7 +83,7 @@ fn active_confirm(s: &ScreenSpec) -> bool {
 
 /// Whether the model owes a response to an input in this state. Directional
 /// list navigation is checked separately so list endpoints may stop.
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 pub fn promises_input(s: &ScreenSpec, input: Input) -> bool {
     (input == Input::A && active_confirm(s))
         || prompts(s)
@@ -93,7 +93,7 @@ pub fn promises_input(s: &ScreenSpec, input: Input) -> bool {
 
 /// Checks the actions exercised on a fresh model in the same state.
 /// A multi-button prompt can work in only one direction at an endpoint.
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 pub fn check_prompt_effects(s: &ScreenSpec, results: &[(Input, bool)]) -> Vec<Finding> {
     let mut out = Vec::new();
     let handled = |input| {
@@ -136,7 +136,7 @@ pub fn check_prompt_effects(s: &ScreenSpec, results: &[(Input, bool)]) -> Vec<Fi
 
 /// A reachability probe supplies one bit for each row that Up or Down can
 /// reach from the model's initial focus.
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 pub fn check_reachability(s: &ScreenSpec, reached: &[bool]) -> Vec<Finding> {
     rows(s)
         .iter()

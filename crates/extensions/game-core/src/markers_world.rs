@@ -440,9 +440,9 @@ fn walls() -> Vec<Wall> {
 /// a form shows"): the flags the document shows, read from the loaded
 /// map's census when the map was activated ([`refresh_play`]).
 static PLAY: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
-static PLAY_ACTIVE: AtomicBool = AtomicBool::new(false);
+pub static PLAY_ACTIVE: AtomicBool = AtomicBool::new(false);
 /// A map was activated and its play forms are not read yet.
-static PLAY_STALE: AtomicBool = AtomicBool::new(false);
+pub static PLAY_STALE: AtomicBool = AtomicBool::new(false);
 
 /// The play entry of each netgame flag of `things` that is shown in play
 /// (`LabelledThing::show`): the flag's marker in its play form, at
@@ -533,8 +533,8 @@ pub fn refresh_play(m: &dyn guest_layout::GuestMemory) -> bool {
 
 /// What a frame draws: the session's markers, or with none (no session, or
 /// the monitor off) the play forms of the map.
-#[cfg(any(feature = "gpu", test))]
-fn frame_entries(session: Arc<Vec<Entry>>) -> Arc<Vec<Entry>> {
+#[cfg(any(feature = "gpu", feature = "testing", test))]
+pub fn frame_entries(session: Arc<Vec<Entry>>) -> Arc<Vec<Entry>> {
     if !session.is_empty() {
         return session;
     }

@@ -220,3 +220,7 @@ pub mod actor_net_link;
 #[cfg(test)]
 #[path = "medal_announcer_tests.rs"]
 mod medal_announcer_tests;
+
+// Core tests that need the leaves' screens and mode hooks.
+#[cfg(test)]
+mod core_whole_game_tests;
