@@ -39,6 +39,19 @@ recording names. A lab agent call can return up to 64 MiB of output.
 For larger files, fetch them or call
 [`trace.read`](../../extensions/agent/agent-api.md#tick-traces-and-the-flight-recorder) or
 [`input.log.read`](../../extensions/agent/agent-api.md#input-act-like-a-player) one page at a time.
+A result whose `path` (or `result.path`) is a file or folder under the
+lab's data root, the run's scratch directory or the run's own directory,
+such as `host.screenshot`, `theater.screenshot` or `render.capture_clip`, is
+copied by the host into `runs/<id>/shots/` under its own name (at most
+512 MiB), and the result gains `"lab_path": "shots/<name>"`. A path outside
+those directories is left as it is. `h2 lab fetch` brings `shots/` with the
+run.
+
+```sh
+h2 lab agent --host laptop 0007 host.screenshot '{}'   # ... "lab_path": "shots/h2-123.png"
+h2 lab fetch --host laptop 0007 --to ./lab              # ./lab/0007/shots/h2-123.png
+```
+
 The game and lab host must both support artifact readback. The host
 reserves `--socket` and `--xbox` for routing. Use `raw-diff` locally on
 fetched files.
