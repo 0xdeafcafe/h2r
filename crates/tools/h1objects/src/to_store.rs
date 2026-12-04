@@ -1,0 +1,673 @@
+//! Halo 1 objects into the tag store (docs/tools/h1/asset-store.md, "Tag
+//! paths", "Per asset, per level, per build", slice 4).
+//!
+//! [`to_store`] runs the [`Converter`] over the objects asked for and puts
+//! what it built into a [`Store`] as `LooseTag`s under `halo1\`:
+//!
+//! | Converter output | In the store |
+//! |---|---|
+//! | a tree tag of an object group (`weap`, `proj`, `eqip`, `bipd`, `vehi`, `hlmt`, `coll`, `phmo`, `effe`, `jpt!`, particles, HUD, ...) | `halo1\<Halo 1 path>.<group>`, one file per key |
+//! | a tree tag of an asset group (`bitm`, `mode`, `jmad`, `snd!`, `lsnd`, the shaders) | not stored here: the tags naming it hold its `halo1\` key and [`Report::assets`] lists it |
+//! | a reference to a tree tag | `Ref(halo1\<path>.<group>)` |
+//! | a reference to a Halo 2 tag of the base | `Ref(<retail path>.<group>)`, listed in [`Report::templates`] |
+//!
+//! A reference is never nulled or pointed at another tag to make a tag
+//! convert: an object group nothing handles, a converter failure, a path
+//! that is not a key, a fixup or a raw resource a loose tag cannot hold are
+//! named errors ([`Error::Convert`], [`h1store::Error::Unhandled`]),
+//! recorded in the store's `errors.txt` for the map.
+//!
+//! Each stored key has its own inputs hash ([`h1store::Inputs`]): the
+//! converter version, the Halo 1 tags the key's source name finds (and every
+//! tag they reference, by name, with addresses taken out), the Halo 2
+//! templates the key names or was built on ([`Templates`]) and the base's
+//! global tables. Two maps that hold the same object give the same hash,
+//! so the second adds nothing.
+//!
+//! The old per-map entry points ([`crate::sandbox::Objects`],
+//! [`Tree::install`]) are untouched; slice 7 deletes them.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use h1map::{H1Map, Tag};
+use h1store::{Action, Inputs, InputsHash, Outcome, Source, Store, key};
+use map::build::{Block, FixupKind, RawRef};
+use map::{FourCC, TagId};
+use tags::repo::{Body, LooseTag, Node, TagKey, TagRepo, TagSource, Tree as LooseTree, Value};
+
+use crate::base::Base;
+use crate::convert::{Converter, Tree, local_index};
+use crate::{Error, Result};
+
+/// The converter version, in every inputs hash. Raise it when a conversion
+/// changes what it writes.
+pub const CONVERTER: u32 = 1;
+
+/// Groups of the tree whose tags are the asset converters' (slice 3): a
+/// stored tag names them by key and does not hold them.
+pub fn is_asset_group(g: FourCC) -> bool {
+    matches!(&g.0, b"bitm" | b"mode" | b"jmad" | b"snd!" | b"lsnd" | b"unic" | b"ustr")
+        || (g.0[0] == b'r' && g.0[1] == b'm')
+        || matches!(&g.0, b"shad" | b"sky " | b"scnr" | b"sbsp" | b"ltmp")
+}
+
+/// Where the Halo 2 templates a conversion names come from. The key is
+/// looked up and its content is counted in the inputs hash of every key
+/// that names it.
+pub trait Templates {
+    /// A hash of the template's content, `None` when it is not there.
+    fn hash(&mut self, key: &TagKey) -> Result<Option<[u8; 32]>>;
+}
+
+/// Templates read from a tag repository (the store's Halo 2 tags).
+pub struct RepoTemplates<'a>(pub &'a mut TagRepo);
+
+impl Templates for RepoTemplates<'_> {
+    fn hash(&mut self, key: &TagKey) -> Result<Option<[u8; 32]>> {
+        let Some(tag) = TagSource::read(self.0, key).map_err(|e| Error::Invalid(e.to_string()))?
+        else {
+            return Ok(None);
+        };
+        Ok(Some(tags::repo::sha256(
+            tags::repo::canonical(&tag).join("\n").as_bytes(),
+        )))
+    }
+}
+
+/// Templates read from the Halo 2 map the converter's [`Base`] is made from:
+/// the bytes the converter copies from them.
+pub struct BaseTemplates<'a>(pub &'a Base);
+
+impl Templates for BaseTemplates<'_> {
+    fn hash(&mut self, key: &TagKey) -> Result<Option<[u8; 32]>> {
+        let Some(id) = self.0.find(&key.group.0, &key.path) else {
+            return Ok(None);
+        };
+        let bytes = self.0.root(id)?;
+        Ok(Some(tags::repo::sha256(&bytes)))
+    }
+}
+
+/// What [`to_store`] did.
+#[derive(Clone, Debug, Default)]
+pub struct Report {
+    /// Each object asked for and the key it was stored as.
+    pub roots: Vec<(String, TagKey)>,
+    /// Every key the objects reached that this call put through the store,
+    /// and what the store did.
+    pub tags: Vec<(TagKey, Outcome)>,
+    /// The variant file a level must name, per key (from [`Outcome`]).
+    pub variants: BTreeMap<TagKey, String>,
+    /// Keys the store already held from these inputs.
+    pub reused: usize,
+    /// Keys the disc holds, met in a Custom Edition map.
+    pub disc_wins: usize,
+    /// `halo1\` keys of asset groups the stored tags name. The asset
+    /// converters ([`is_asset_group`]) store them from the same Halo 1 path.
+    pub assets: BTreeSet<TagKey>,
+    /// Halo 2 tags the stored tags name (and were built on).
+    pub templates: BTreeSet<TagKey>,
+    /// The HUD pairs an owner switches between at game start.
+    pub hud_swaps: Vec<[TagKey; 3]>,
+    /// Body and shield damage scales the damage effects name: the build
+    /// adds the matching rows to the globals.
+    pub player_damage_scales: Vec<[u32; 2]>,
+}
+
+fn named(map: &str, tag: impl std::fmt::Display, why: impl std::fmt::Display) -> Error {
+    Error::Convert {
+        map: map.into(),
+        tag: tag.to_string(),
+        why: why.to_string(),
+    }
+}
+
+/// Converts the objects `(group, name)` of `h1` and puts them, and every
+/// tag they need that is not an asset, into `store` as `source` (the map
+/// the objects were read from).
+///
+/// `base` is the Halo 2 map the templates' bytes come from; `templates`
+/// gives their content for the inputs hashes. An object group no converter
+/// handles, or any failure, is recorded for the map and returned.
+pub fn to_store(
+    h1: &H1Map,
+    base: &Base,
+    templates: &mut dyn Templates,
+    store: &mut Store,
+    source: &Source,
+    objects: &[([u8; 4], String)],
+) -> Result<Report> {
+    let stem = source.stem.as_str();
+    let mut conv = Converter::new(h1, base);
+    let mut asked = Vec::new();
+    for (group, name) in objects {
+        let k = key::key(FourCC(*group), name)?;
+        if !crate::h1::OBJECT_TYPES.contains(&group) {
+            return Err(store.record_unhandled(stem, &k)?.into());
+        }
+        let tag = h1
+            .find(h1map::Group::new(group), name)
+            .ok_or_else(|| named(stem, &k, "no such Halo 1 tag in the map"))?;
+        let id = match conv.object(tag) {
+            Ok(id) => id,
+            Err(e) => {
+                store.record_error(stem, &k, &e.to_string())?;
+                return Err(named(stem, &k, e));
+            }
+        };
+        let at = local_index(id)
+            .ok_or_else(|| named(stem, &k, "the converter built no tag of its own"))?;
+        asked.push((name.clone(), at));
+    }
+    let tree = std::mem::take(&mut conv.tree);
+    put_tree(h1, base, templates, store, source, objects, &asked, tree)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn put_tree(
+    h1: &H1Map,
+    base: &Base,
+    templates: &mut dyn Templates,
+    store: &mut Store,
+    source: &Source,
+    objects: &[([u8; 4], String)],
+    asked: &[(String, usize)],
+    tree: Tree,
+) -> Result<Report> {
+    let stem = source.stem.as_str();
+    let mut report = Report::default();
+    let keys = tree_keys(&tree).map_err(|e| {
+        let _ = store.record_error(stem, &TagKey::new(FourCC(*b"obje"), "objects"), &e.to_string());
+        named(stem, "objects", e)
+    })?;
+    for ((group, name), (_, at)) in objects.iter().zip(asked) {
+        report.roots.push((
+            format!("{} {name}", String::from_utf8_lossy(group)),
+            keys[*at].clone(),
+        ));
+    }
+    let resolver = Resolver {
+        tree: &tree,
+        keys: &keys,
+        base,
+    };
+    let sources = Sources::new(h1);
+    let tables = tables_hash(base);
+    let built_on = built_on(base, &tree);
+    let mut closure_cache = HashMap::new();
+    for (k, (name, conv)) in tree.tags.iter().enumerate() {
+        let me = &keys[k];
+        if is_asset_group(conv.group) {
+            report.assets.insert(me.clone());
+            continue;
+        }
+        let fail = |store: &mut Store, why: String| -> Error {
+            let _ = store.record_error(stem, me, &why);
+            named(stem, me, why)
+        };
+        let mut refs = Refs::default();
+        let loose = match to_loose(me, &conv.root, &conv.raw, &resolver, &mut refs) {
+            Ok(t) => t,
+            Err(e) => return Err(fail(store, e.to_string())),
+        };
+        let root = asked
+            .first()
+            .and_then(|(_, at)| tree.tags.get(*at))
+            .map(|t| t.0.as_str());
+        let inputs = match inputs_for(
+            h1,
+            &sources,
+            &mut closure_cache,
+            name,
+            root,
+            &refs.templates,
+            built_on.get(name.as_str()),
+            &keys[k],
+            templates,
+            tables,
+        ) {
+            Ok(i) => i,
+            Err(e) => return Err(fail(store, e.to_string())),
+        };
+        let outcome = match store.decide(me, source, inputs)? {
+            Action::Convert => store.put(source, CONVERTER, &loose, inputs)?,
+            Action::Reuse { variant } => Outcome::Reused { variant },
+            Action::DiscWins => Outcome::DiscWins,
+        };
+        match &outcome {
+            Outcome::Reused { variant } => {
+                report.reused += 1;
+                if let Some(v) = variant {
+                    report.variants.insert(me.clone(), v.clone());
+                }
+            }
+            Outcome::Variant(v) => {
+                report.variants.insert(me.clone(), v.clone());
+            }
+            Outcome::DiscWins => report.disc_wins += 1,
+            Outcome::New => {}
+        }
+        report.assets.extend(refs.assets);
+        report.templates.extend(refs.templates);
+        report.tags.push((me.clone(), outcome));
+    }
+    for s in &tree.hud_swaps {
+        let one = |id| resolver.key(id, None).map(|k| k.expect("a HUD swap names tags"));
+        report
+            .hud_swaps
+            .push([one(s.owner)?, one(s.halo1)?, one(s.halo2)?]);
+    }
+    report.player_damage_scales = tree.player_damage_scales.iter().copied().collect();
+    Ok(report)
+}
+
+/// The `halo1\` key of each tree tag.
+fn tree_keys(tree: &Tree) -> Result<Vec<TagKey>> {
+    tree.tags
+        .iter()
+        .map(|(name, t)| Ok(key::key(t.group, name)?))
+        .collect()
+}
+
+/// What a tag's references pointed at.
+#[derive(Default)]
+struct Refs {
+    templates: BTreeSet<TagKey>,
+    assets: BTreeSet<TagKey>,
+}
+
+/// Turns the converter's placeholders and the base's datums into keys.
+struct Resolver<'a> {
+    tree: &'a Tree,
+    keys: &'a [TagKey],
+    base: &'a Base,
+}
+
+impl Resolver<'_> {
+    /// The key `id` names: `own` for the tag's own datum, `None` for null.
+    fn key(&self, id: TagId, own: Option<&TagKey>) -> Result<Option<TagKey>> {
+        if id == TagId::NULL {
+            return Ok(None);
+        }
+        if id == h1_assets::models::SELF_ID {
+            return own
+                .cloned()
+                .map(Some)
+                .ok_or_else(|| Error::Invalid("a tag's own datum outside a tag".into()));
+        }
+        if let Some(k) = local_index(id) {
+            return self
+                .keys
+                .get(k)
+                .cloned()
+                .map(Some)
+                .ok_or_else(|| Error::Invalid(format!("unresolved tree datum {id:?}")));
+        }
+        const SOUND: u32 = 0xfffc_0000;
+        const LOOP: u32 = 0xfffb_0000;
+        match id.0 & 0xffff_0000 {
+            SOUND => {
+                let name = self
+                    .tree
+                    .sounds
+                    .get(id.index())
+                    .map(|s| s.0.as_str())
+                    .ok_or_else(|| Error::Invalid(format!("unresolved sound datum {id:?}")))?;
+                return Ok(Some(key::key(FourCC(*b"snd!"), name)?));
+            }
+            LOOP => {
+                let name = self
+                    .tree
+                    .loops
+                    .get(id.index())
+                    .map(|l| l.name.as_str())
+                    .ok_or_else(|| Error::Invalid(format!("unresolved looping datum {id:?}")))?;
+                return Ok(Some(key::key(FourCC(*b"lsnd"), name)?));
+            }
+            _ => {}
+        }
+        let (group, name) = self
+            .base
+            .name(id)
+            .ok_or_else(|| Error::Invalid(format!("datum {id:?} is no tag of the tree or the base")))?;
+        Ok(Some(TagKey::new(group, name)))
+    }
+}
+
+/// `root` as a loose tag: a [`LooseTree`] whose layout-dependent fields are
+/// [`Value`]s, bytes zero where the field is.
+fn to_loose(
+    me: &TagKey,
+    root: &Block,
+    raw: &[(Vec<u8>, u32)],
+    r: &Resolver<'_>,
+    refs: &mut Refs,
+) -> Result<LooseTag> {
+    if !raw.is_empty() {
+        return Err(Error::Invalid(format!(
+            "{} raw resource(s): a stored object tag holds none, the asset converters' groups do",
+            raw.len()
+        )));
+    }
+    let mut lay = Lay {
+        me,
+        r,
+        refs,
+        nodes: Vec::new(),
+    };
+    lay.node(root, 1, root.bytes.len() as u32, false)?;
+    Ok(LooseTag {
+        key: me.clone(),
+        body: Body::Tree(LooseTree {
+            nodes: lay.nodes,
+            ..LooseTree::default()
+        }),
+    })
+}
+
+struct Lay<'a, 'r> {
+    me: &'a TagKey,
+    r: &'a Resolver<'r>,
+    refs: &'a mut Refs,
+    nodes: Vec<Node>,
+}
+
+impl Lay<'_, '_> {
+    fn bad(&self, at: u32, what: &str) -> Error {
+        Error::Invalid(format!("{} +{at:#x}: {what}", self.me))
+    }
+
+    fn node(&mut self, b: &Block, count: u32, size: u32, data: bool) -> Result<u32> {
+        let index = self.nodes.len() as u32;
+        self.nodes.push(Node::default());
+        let mut bytes = b.bytes.clone();
+        let mut fields: Vec<(u32, Value)> = Vec::new();
+        for f in &b.fixups {
+            let o = f.offset;
+            let at = o as usize;
+            let put = |bytes: &mut Vec<u8>, at: usize, w: &[u8]| {
+                if bytes.len() < at + w.len() {
+                    return false;
+                }
+                bytes[at..at + w.len()].copy_from_slice(w);
+                true
+            };
+            let fit = match &f.kind {
+                FixupKind::Block { .. } | FixupKind::Data(_) | FixupKind::TagRef(_) => 8,
+                _ => 4,
+            };
+            if at + fit > bytes.len() {
+                return Err(self.bad(o, "a field past the end of its block"));
+            }
+            match &f.kind {
+                FixupKind::Block { count: n, child } => {
+                    put(&mut bytes, at, &n.to_le_bytes());
+                    put(&mut bytes, at + 4, &[0; 4]);
+                    if *n == 0 {
+                        continue;
+                    }
+                    if child.bytes.len() % *n as usize != 0 {
+                        return Err(self.bad(o, "a block whose bytes are not a whole number of elements"));
+                    }
+                    let size = (child.bytes.len() / *n as usize) as u32;
+                    let sub = self.node(child, *n, size, false)?;
+                    fields.push((o, Value::Block(sub)));
+                }
+                FixupKind::Data(child) => {
+                    put(&mut bytes, at, &(child.bytes.len() as u32).to_le_bytes());
+                    put(&mut bytes, at + 4, &[0; 4]);
+                    if child.bytes.is_empty() {
+                        continue;
+                    }
+                    let n = child.bytes.len() as u32;
+                    let sub = self.node(child, n, 1, true)?;
+                    fields.push((o, Value::Data(sub)));
+                }
+                FixupKind::TagRef(id) | FixupKind::TagId(id) => {
+                    let word = if matches!(f.kind, FixupKind::TagRef(_)) { 4 } else { 0 };
+                    match self.r.key(*id, Some(self.me))? {
+                        None => {
+                            put(&mut bytes, at, &[0xff; 4]);
+                            if word == 4 {
+                                put(&mut bytes, at + 4, &[0xff; 4]);
+                            }
+                        }
+                        Some(k) => {
+                            if word == 4 {
+                                put(&mut bytes, at, &k.group.as_u32().to_le_bytes());
+                            }
+                            put(&mut bytes, at + word, &[0; 4]);
+                            self.note(&k);
+                            fields.push((o + word as u32, Value::Ref(k)));
+                        }
+                    }
+                }
+                FixupKind::StringId(s) => {
+                    put(&mut bytes, at, &[0; 4]);
+                    if !s.is_empty() {
+                        fields.push((o, Value::String(s.clone())));
+                    }
+                }
+                FixupKind::Raw(RawRef::Null) => {
+                    put(&mut bytes, at, &[0xff; 4]);
+                }
+                FixupKind::Raw(_) => return Err(self.bad(o, "a raw resource")),
+                FixupKind::Pointer(_) => return Err(self.bad(o, "a bare pointer")),
+                FixupKind::Bsp { .. } => return Err(self.bad(o, "a BSP descriptor")),
+                FixupKind::TagOffset { .. } => return Err(self.bad(o, "an offset into another tag")),
+            }
+        }
+        fields.sort_by_key(|f| f.0);
+        self.nodes[index as usize] = Node {
+            bytes,
+            count: if data { b.bytes.len() as u32 } else { count },
+            size,
+            align: b.align.max(1),
+            fields,
+        };
+        Ok(index)
+    }
+
+    fn note(&mut self, k: &TagKey) {
+        if key::is_halo1(k) {
+            if is_asset_group(k.group) {
+                self.refs.assets.insert(k.clone());
+            }
+        } else {
+            self.refs.templates.insert(k.clone());
+        }
+    }
+}
+
+/// The Halo 1 tags by name, to find a converted key's sources.
+struct Sources<'a> {
+    by_name: HashMap<&'a str, Vec<&'a Tag>>,
+}
+
+impl<'a> Sources<'a> {
+    fn new(h1: &'a H1Map) -> Self {
+        let mut by_name: HashMap<&str, Vec<&Tag>> = HashMap::new();
+        for t in h1.tags() {
+            by_name.entry(t.name.as_str()).or_default().push(t);
+        }
+        Self { by_name }
+    }
+
+    /// The tags of the longest prefix of `name` (cut at a `\` or `_`) that
+    /// names any: a converter's variant (`<path>_meter`, `<path>\upper`)
+    /// has its source's inputs.
+    fn of(&self, name: &str) -> Vec<&'a Tag> {
+        let mut n = name;
+        loop {
+            if let Some(v) = self.by_name.get(n) {
+                return v.clone();
+            }
+            match n.rfind(['\\', '_']) {
+                Some(i) if i > 0 => n = &n[..i],
+                _ => return Vec::new(),
+            }
+        }
+    }
+}
+
+/// A hash of a tag's bytes with addresses taken out: a word inside the
+/// tag's own data becomes its offset, a reference field becomes its group
+/// and the referenced tag's path. A tag in a Custom Edition resource map
+/// is hashed as it is (its addresses are offsets already).
+fn address_free(h1: &H1Map, tag: &Tag) -> Result<[u8; 32]> {
+    let data = h1.tag_data(tag)?;
+    let mut bytes = data.to_vec();
+    let mut names: Vec<u8> = Vec::new();
+    if tag.resource.is_none() {
+        let found = crate::refs::scan(h1, data);
+        for f in &found {
+            let at = f.offset;
+            bytes[at + 4..at + 16].fill(0);
+            names.extend_from_slice(&(at as u32).to_le_bytes());
+            match f.tag.and_then(|id| h1.tag(id).ok()) {
+                Some(t) => names.extend_from_slice(t.name.as_bytes()),
+                None => names.push(0),
+            }
+            names.push(0xff);
+        }
+        let (lo, hi) = (tag.data_address, tag.data_address.wrapping_add(data.len() as u32));
+        for w in bytes.chunks_exact_mut(4) {
+            let v = u32::from_le_bytes(w.try_into().expect("four bytes"));
+            if v >= lo && v < hi {
+                w.copy_from_slice(&(v - lo).to_le_bytes());
+            }
+        }
+    }
+    bytes.extend_from_slice(&names);
+    Ok(tags::repo::sha256(&bytes))
+}
+
+/// The base's own tables the converters read by value.
+fn tables_hash(base: &Base) -> [u8; 32] {
+    let mut t = String::new();
+    for m in &base.materials {
+        t.push_str(m);
+        t.push('\n');
+    }
+    t.push('\u{1}');
+    for d in &base.dialogue_names {
+        t.push_str(d);
+        t.push('\n');
+    }
+    tags::repo::sha256(t.as_bytes())
+}
+
+/// The closure of `roots` through references: (group, name) and the
+/// address-free hash of each, sorted.
+fn closure(
+    h1: &H1Map,
+    cache: &mut HashMap<u32, [u8; 32]>,
+    roots: &[&Tag],
+) -> Result<BTreeMap<(String, String), [u8; 32]>> {
+    let mut out = BTreeMap::new();
+    let mut seen = BTreeSet::new();
+    let mut stack: Vec<&Tag> = roots.to_vec();
+    while let Some(t) = stack.pop() {
+        if !seen.insert(t.id.0) {
+            continue;
+        }
+        let h = match cache.get(&t.id.0) {
+            Some(h) => *h,
+            None => {
+                let h = address_free(h1, t)?;
+                cache.insert(t.id.0, h);
+                h
+            }
+        };
+        out.insert((t.group.to_string(), t.name.clone()), h);
+        if t.resource.is_none() {
+            let data = h1.tag_data(t)?;
+            for f in crate::refs::scan(h1, data) {
+                if let Some(id) = f.tag
+                    && let Ok(r) = h1.tag(id)
+                {
+                    stack.push(r);
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn inputs_for(
+    h1: &H1Map,
+    sources: &Sources<'_>,
+    cache: &mut HashMap<u32, [u8; 32]>,
+    name: &str,
+    fallback: Option<&str>,
+    halo2: &BTreeSet<TagKey>,
+    built_on: Option<&Vec<TagKey>>,
+    me: &TagKey,
+    templates: &mut dyn Templates,
+    tables: [u8; 32],
+) -> Result<InputsHash> {
+    let mut roots = sources.of(name);
+    if roots.is_empty() {
+        // Built from no tag of this name (a converter's own product): it
+        // follows the object it was built for.
+        if let Some(f) = fallback {
+            roots = sources.of(f);
+        }
+    }
+    if roots.is_empty() {
+        return Err(Error::Invalid(format!(
+            "{}: no Halo 1 tag of the name {name:?} to take inputs from",
+            me
+        )));
+    }
+    let all = closure(h1, cache, &roots)?;
+    let mut inputs = Inputs::new(CONVERTER);
+    let mut root_hashes: Vec<u8> = Vec::new();
+    for t in &roots {
+        root_hashes.extend_from_slice(&cache[&t.id.0]);
+    }
+    inputs = inputs.source(&root_hashes);
+    for ((g, n), h) in &all {
+        inputs = inputs.inlined(&format!("{g} {n}"), h);
+    }
+    // Templates: the Halo 2 tags it names, and the one it was built on.
+    let mut wanted: BTreeSet<TagKey> = halo2.clone();
+    wanted.extend(built_on.into_iter().flatten().cloned());
+    for k in wanted {
+        match templates.hash(&k)? {
+            Some(h) => inputs = inputs.template(&k, &h),
+            None => {
+                return Err(Error::Invalid(format!(
+                    "{}: the Halo 2 template {k} is not in the template source",
+                    me
+                )));
+            }
+        }
+    }
+    inputs = inputs.template(&TagKey::new(FourCC(*b"matg"), "<base tables>"), &tables);
+    Ok(inputs.finish())
+}
+
+/// Per tree tag name, the Halo 2 tags its object report says it was built
+/// on (a retail path of the base; a report's note, "none: ...", names none).
+fn built_on(base: &Base, tree: &Tree) -> HashMap<String, Vec<TagKey>> {
+    let mut out: HashMap<String, Vec<TagKey>> = HashMap::new();
+    for r in &tree.reports {
+        let Ok(g) = <[u8; 4]>::try_from(r.group.as_bytes()) else {
+            continue;
+        };
+        if let Some(id) = base.find(&g, &r.template)
+            && let Some((group, name)) = base.name(id)
+        {
+            out.entry(r.source.clone())
+                .or_default()
+                .push(TagKey::new(group, name));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+#[path = "to_store_tests.rs"]
+mod tests;
