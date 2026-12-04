@@ -337,12 +337,17 @@ impl WorldSelection {
         self.stipple.as_deref()
     }
 
-    fn push(&mut self, slot: usize, draw: &WorldDraw) {
+    /// `h1`: the draw is a Halo 1 look's, which keeps no program state to
+    /// write (its view block is written whole): only its span is kept.
+    fn push(&mut self, slot: usize, draw: &WorldDraw, h1: bool) {
         let batch = draw.batch as usize;
         if let Some((last, _, end)) = self.spans.last_mut() && *last == batch && *end == slot {
             *end += 1;
         } else {
             self.spans.push((batch, slot, slot + 1));
+        }
+        if h1 {
+            return;
         }
         let instance = match draw.owner {
             Owner::Cluster(_) => None,
@@ -1884,7 +1889,8 @@ impl GpuWorld {
             if draw.index_count == 0 {
                 return None;
             }
-            selection.push(slot, draw);
+            let h1 = self.programs.as_ref().is_some_and(|p| p.has_h1(draw.material));
+            selection.push(slot, draw, h1);
         }
         Some(selection)
     }
@@ -1981,7 +1987,10 @@ impl GpuWorld {
         if !p.selected_pipelines(device, color, depth, state, &selection.materials, usage) {
             return Some("a material's pipeline");
         }
-        if !selection.spans.iter().all(|&(batch, _, _)| p.lit_batch_binding(batch, crate::lighting::Lighting::Retail).is_some()) {
+        if !p.h1_pipelines(device, color, depth, state) {
+            return Some("the halo 1 pipelines");
+        }
+        if !selection.spans.iter().all(|&(batch, _, _)| p.has_h1_batch(batch) || p.lit_batch_binding(batch, crate::lighting::Lighting::Retail).is_some()) {
             return Some("a lightmap batch's binding");
         }
         if selection.texaccum.is_none() && selection.materials.keys().any(|&m| p.program(m).is_some_and(|p| p.needs_texaccum())) {
@@ -2349,6 +2358,9 @@ impl GpuWorld {
         };
         for &(i, first, last) in &selection.spans {
             let batch = &world.batches[i];
+            if p.has_h1_batch(i) {
+                return Err("halo 1 parts draw on the direct pass");
+            }
             let textures: &wgpu::BindGroup = match p.lit_batch_binding(i, lighting).ok_or("world batch textures unavailable")? {
                 BatchTextures::Resident(group) => group,
                 BatchTextures::Accumulation { page } => {
@@ -2523,6 +2535,45 @@ impl GpuWorld {
         for &(i, first, last) in spans {
             let b = &self.world.batches[i];
             if let Some(p) = self.programs.as_ref().filter(|_| !mode.replaces_programs()) {
+                if p.has_h1_batch(i) {
+                    // A Halo 1 batch: the look's pipeline, the view block and
+                    // its own group. Placements of it stay on the guest.
+                    let Some((pipeline, frame, group)) = p.h1_batch(i, b.material, color_format, depth_format, &self.stencil.state) else {
+                        unbound += 1;
+                        continue;
+                    };
+                    if own != Some(true) {
+                        pass.set_viewport(0.0, 0.0, target_size.0 as f32, target_size.1 as f32, 0.0, 1.0);
+                        pass.set_vertex_buffer(0, self.program_vertices.slice(..));
+                    }
+                    own = Some(true);
+                    if let Some(previous) = pending_indices.take() {
+                        pass.draw_indexed(previous, 0, 0..1);
+                    }
+                    bound_program = None;
+                    pass.set_pipeline(pipeline);
+                    pass.set_bind_group(0, frame, &[]);
+                    pass.set_bind_group(1, group, &[]);
+                    let draws = &self.world.draws[first..last];
+                    let mut k = 0;
+                    while k < draws.len() {
+                        let reference = self.stencil.reference_of(draws[k].owner);
+                        let end = k + draws[k..].iter().take_while(|d| matches!(d.owner, Owner::Cluster(_))
+                            && self.stencil.reference_of(d.owner) == reference).count();
+                        if end == k {
+                            unbound += 1;
+                            k += 1;
+                            continue;
+                        }
+                        if has_stencil {
+                            pass.set_stencil_reference(reference);
+                        }
+                        issue(&mut pass, &mut pending_indices, first + k, first + end);
+                        recorded += end - k;
+                        k = end;
+                    }
+                    continue;
+                }
                 let Some(textures) = p.lit_batch_textures(i, lighting) else {
                     unbound += 1;
                     continue;
@@ -2788,7 +2839,7 @@ mod tests {
         let other = WorldDraw { batch: 1, material: 9, ..placement };
         let mut selection = WorldSelection::default();
         for (slot, draw) in [(7, &cluster), (8, &placement), (2, &other), (8, &placement), (8, &placement)] {
-            selection.push(slot, draw);
+            selection.push(slot, draw, false);
         }
         assert_eq!(selection.spans, [(4, 7, 9), (1, 2, 3), (4, 8, 9), (4, 8, 9)]);
         assert_eq!(selection.materials[&2], MaterialUse { cluster: true, rigid: true, stippled: false });

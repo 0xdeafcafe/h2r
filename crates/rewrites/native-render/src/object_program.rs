@@ -89,6 +89,20 @@ fn check_inputs(imp: &ResolvedImplementation, has_layer_inputs: bool) -> Result<
     Ok(())
 }
 
+/// The Halo 1 look of an object material whose shader tag names one of the
+/// nine groups, `None` for any other tag (a Halo 2 material resolves through
+/// [`tags::material::ShaderLibrary::material`], unchanged). `before_water` is
+/// the tag's flag to draw before the water. Logs once per group that the look
+/// is the placeholder ([`crate::h1::look::placeholder`]); never panics.
+pub fn h1_look(
+    lib: &tags::material::ShaderLibrary,
+    shader: map::TagId,
+    before_water: bool,
+) -> Option<crate::h1::look::H1Look> {
+    let Ok(tags::material::Drawn::Halo1 { group, tag }) = lib.drawn(shader) else { return None };
+    Some(crate::h1::look::placeholder(group, tag, crate::h1::look::Origin::Object, before_water))
+}
+
 /// The one layer-3 pass (first level of detail) of an object material, or
 /// why not.
 pub fn object_layer3(

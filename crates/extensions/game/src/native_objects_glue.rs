@@ -2202,6 +2202,14 @@ fn load_model_tinted(
             s.compiled()
                 .is_ok_and(crate::h1_cinematics::is_model_reflection)
         });
+        // A Halo 1 shader tag by its group alone: the object path gives it
+        // the family's look and its transparent-list entry. Until the object
+        // pass draws that look the model stays on the guest, said by name.
+        if let Some(look) = native_render::object_program::h1_look(&o.lib, m.shader.id, false) {
+            let entry = look.transparent_entry().map_or("opaque".to_owned(), |e| format!("transparent {:?}, sort {:?}", e.slot, e.class));
+            material_errors.push(format!("material {index}: halo 1 {} look ({entry}) is not drawn by the object pass yet", look.group.name()));
+            continue;
+        }
         let result = o
             .lib
             .material_with(m.shader.id, None, |sp| {

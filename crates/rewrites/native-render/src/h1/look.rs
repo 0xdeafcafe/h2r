@@ -77,6 +77,24 @@ pub struct H1Look {
     pub key: PipelineKey,
 }
 
+/// What a transparent look adds to the transparent list
+/// (`render_bridge::native_scene_lists::transparents`): the slot its draws
+/// land in and the class of its sort key, so Halo 1 and Halo 2 transparents
+/// sort as one list by depth.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TransparentEntry {
+    pub slot: frame_types::Slot,
+    pub class: SortClass,
+}
+
+impl H1Look {
+    /// The transparent-list entry of this look, `None` for an opaque one
+    /// (`senv`, `soso`), which draws in its own slot unsorted.
+    pub fn transparent_entry(&self) -> Option<TransparentEntry> {
+        self.sort.map(|class| TransparentEntry { slot: self.slot, class })
+    }
+}
+
 /// The look of a shader tag of `group`. `before_water` is the tag's flag to
 /// draw before the water (the `AfterLights` slot).
 pub fn look(group: H1Group, tag: TagId, origin: Origin, before_water: bool) -> H1Look {
