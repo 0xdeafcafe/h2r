@@ -66,6 +66,16 @@ impl LoadRecord {
     pub const SETTLE_TICKS: u64 = 30;
 }
 
+/// Per native set, the ms from the start of the map load's sets wait to
+/// the set turning resident (`null` until it has, or with no work).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SetsMs {
+    pub world: Option<u64>,
+    pub objects: Option<u64>,
+    pub lights: Option<u64>,
+    pub post: Option<u64>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct LoadSegment {
     pub name: String,
@@ -79,4 +89,10 @@ pub struct LoadSegment {
     /// `pipelines`, …).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub counts: BTreeMap<String, u64>,
+    /// The `stall` segment: when each native set turned resident in the
+    /// last map load, and the ms `map_load::finish` waited in all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sets_ms: Option<SetsMs>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finish_wait_ms: Option<u64>,
 }
