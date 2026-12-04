@@ -182,6 +182,7 @@ pub(super) fn chain(ui: &Ui, app: &mut App, fonts: &Fonts) {
             ui.set_cursor_pos([EDGE, row]);
             super::chain_row::draw(ui, app, (width - 2.0 * EDGE).max(0.0));
         });
+    super::chain_row::peek_card(ui, app);
 }
 
 fn destination(ui: &Ui, label: &str, active: bool) -> bool {

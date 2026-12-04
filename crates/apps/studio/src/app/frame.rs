@@ -106,7 +106,7 @@ pub fn lens_ok(a: &Address, lens: &str) -> bool {
 }
 
 /// The groups a placement can be made of (the peek's **P place**).
-const PLACEABLE: [&str; 10] = [
+pub const PLACEABLE: [&str; 10] = [
     "weap", "vehi", "bipd", "bloc", "eqip", "scen", "mach", "ctrl", "ssce", "lifi",
 ];
 
@@ -116,11 +116,23 @@ pub fn short_name(a: &Address) -> String {
         Address::Map(m) => m.clone(),
         Address::Tag { key, .. } => key.path.rsplit('\\').next().unwrap_or(&key.path).to_owned(),
         Address::Raw(h) => h.chars().take(8).collect(),
-        Address::Other { rest, .. } => rest.clone(),
+        Address::Other { kind, rest } => match kind.as_str() {
+            // `place:lockout/crates/7` is `crates #7`.
+            "place" => {
+                let mut parts = rest.rsplitn(3, '/');
+                let index = parts.next().unwrap_or("");
+                match parts.next() {
+                    Some(list) => format!("{list} #{index}"),
+                    None => rest.clone(),
+                }
+            }
+            "cine" => rest.rsplit('/').next().unwrap_or(rest).to_owned(),
+            _ => rest.clone(),
+        },
     }
 }
 
-fn plural(n: usize, one: &str, many: &str) -> String {
+pub fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
@@ -227,6 +239,12 @@ impl Chain {
 #[derive(Default)]
 pub struct Frame {
     pub chain: Chain,
+    /// The node a click would open, shown as a card (Space on a chip);
+    /// the chain does not move.
+    pub peek: Option<Address>,
+    /// The chip the mouse is over, as the last frame drew it (what Space
+    /// peeks).
+    pub hovered: Option<Address>,
 }
 
 /// The default scope of a hop: an explicit ask wins, then the scope the
@@ -251,6 +269,8 @@ pub fn chip(a: &Address, ix: Option<&Index>) -> Value {
     let name = short_name(a);
     let reach = ix.and_then(|ix| ix.reach(a).map(|m| (m.len(), ix.maps.len())));
     let reach_text = match (reach, ix) {
+        _ if is_level_local(a) => "this level".to_owned(),
+        _ if is_live(a) => "live".to_owned(),
         (Some(_), _) if matches!(a, Address::Map(_)) => "this level".to_owned(),
         (Some((n, _)), _) => plural(n, "map", "maps"),
         (None, Some(_)) => "not in the tree".to_owned(),
@@ -278,9 +298,25 @@ pub fn chip(a: &Address, ix: Option<&Index>) -> Value {
     })
 }
 
+/// A placement or a cutscene: in the level it names, not in the Index.
+fn is_level_local(a: &Address) -> bool {
+    matches!(a, Address::Other { kind, .. } if kind == "place" || kind == "cine")
+}
+
+/// A live object of the running game.
+fn is_live(a: &Address) -> bool {
+    matches!(a, Address::Other { kind, .. } if kind == "game")
+}
+
 /// `disc` for a node only the disc's maps hold, `map pack` for the Map
 /// Pack's, both when mixed, `unknown` when the Index cannot say.
 fn origin(a: &Address, ix: Option<&Index>) -> String {
+    if is_level_local(a) {
+        return "level".into();
+    }
+    if is_live(a) {
+        return "game".into();
+    }
     let Some(ix) = ix else { return "unknown".into() };
     let Some(maps) = ix.reach(a) else { return "unknown".into() };
     let (mut disc, mut pack) = (false, false);

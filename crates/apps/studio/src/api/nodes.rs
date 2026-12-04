@@ -9,6 +9,7 @@ use std::sync::Arc;
 use super::{P, Reply, RpcError, err};
 use crate::app::App;
 use crate::app::frame;
+use crate::app::places;
 use crate::app::graph::{Address, DEFAULT_LIMIT, Index};
 
 /// The Index, or the NOT_YET that says how far its build is.
@@ -34,7 +35,7 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
     let address = Address::parse(p.str("address")?).map_err(|e| err(code::INVALID_PARAMS, e))?;
     let index = index_of(app)?;
     match method {
-        m::NODE_RESOLVE => Ok(resolve(&index, &address)),
+        m::NODE_RESOLVE => Ok(resolve(app, &index, &address)),
         m::NODE_LINKS => links(&index, &address, p),
         m::NODE_REACH => Ok(reach(&index, &address)),
         m::NODE_PEEK => peek(app, &index, &address, p),
@@ -42,11 +43,14 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
     }
 }
 
-fn resolve(ix: &Index, a: &Address) -> Value {
+fn resolve(app: &mut App, ix: &Index, a: &Address) -> Value {
+    // A placement, a cutscene or a live object is read from the open level
+    // and the paired game (`app::places`), not from the Index.
+    let held = places::exists(app, a);
     let mut v = json!({
         "address": a.to_string(),
         "kind": a.kind(),
-        "exists": ix.exists(a),
+        "exists": held.unwrap_or_else(|| ix.exists(a)),
         "indexed": !matches!(a, Address::Other { .. }),
     });
     let o = v.as_object_mut().expect("an object");
@@ -91,6 +95,12 @@ fn resolve(ix: &Index, a: &Address) -> Value {
                     .unwrap_or(0);
                 o.insert("held_by".into(), json!(n));
             }
+        }
+        Address::Other { .. } if held.is_some() => {
+            o.insert(
+                "note".into(),
+                json!("read from the open level and the paired game, not the Index"),
+            );
         }
         Address::Other { .. } => {
             o.insert(

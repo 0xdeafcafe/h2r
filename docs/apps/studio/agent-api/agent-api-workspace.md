@@ -73,7 +73,10 @@ Everything that can be clicked is a node with one address
 | `tag:weap:<path>@lockout` | one map's copy of the tag |
 | `tag:bitm:<path>#image/0` | a part of a tag; named, not looked up (`part_checked: false`) |
 | `raw:<sha256>` | a raw resource, once a tag holds it |
-| `place:`, `cine:`, `script:`, `rules:`, `pkg:`, `patch:`, `game:` | parse; not in the Index yet (`indexed: false`) |
+| `place:lockout/weapons/7` | a placement of the open level: its map, its list (the list's label as a word) and its index; read from the open map, not the Index (`indexed: false`) |
+| `cine:lockout/c03_outro` | a cutscene of the open level (the Cinematics tool's rows) |
+| `game:object/<handle>` | an object of the paired game's stream, as `mirror.objects` writes the handle |
+| `script:`, `rules:`, `pkg:`, `patch:` | parse; not held yet (`indexed: false`) |
 
 The Index is derived from the tags tree alone: each map's manifest says
 which tag files the map reads, and each distinct tag file is read once for
@@ -138,10 +141,60 @@ h2 studio chain.back '{}'
 h2 studio node.peek '{"address":"tag:weap:objects\\weapons\\rifle","from":"repository"}'
 ```
 
+`node.resolve` and `chain.open` read a `place:`, `cine:` or `game:` address
+from the open level and the paired game (`app/places.rs`): well formed and
+absent (another level, an index past the list, no game) answers
+`exists: false`, and `chain.open` refuses it.
+
+## The test, read-only
+
+Four reads over the nodes above, none of which writes
+([frame.md](../frame.md), "The test"). Each answers a node that is not there
+with `exists: false`; the Index-backed ones answer `NOT_YET` while it builds.
+
+| Method | Answers |
+|---|---|
+| `node.column {address, limit?}` | the Links column: `groups: [{edge, type?, count, items}]`, `items` being chips. Edges: `is a`, `uses`, `holds`, `used by`, `held by`, `in maps`, `placed as`, `live`, `seen in`, `names` |
+| `library.list {text?, type?, map?, origin?, changed?, limit?, offset?}` | every tag of every map, a row each in key order: `address, mark, type, name, group, path, opens_in, maps, variants, in_maps, origin, changed_by, here, actions, chip`; `total` counts the matches. `type` is a mark letter or a group, `origin` is `disc` or `map pack`, `changed` is `none` or `any` |
+| `bench.live {address, limit?}` | the Live lens: `paired`, `tick`, `epoch`, `stale`, `count`, `objects` |
+| `bench.timeline {address, place?}` | one cutscene by `tracks` of calls with ticks, `camera_points`, `titles`, `places` it names, and with `place` the calls that name it in `lit` |
+
+What the Links column holds by node:
+
+| Node | Edges |
+|---|---|
+| tag | the Index's `uses`, `holds`, `used by`, `in maps`; `placed as` (the open level's placements made of it); `live` (the paired game's objects of it) |
+| map | `holds`: its tags, by group |
+| placement | `is a` (its palette tag); `live` (its object in the stream); `seen in` (cutscenes whose calls name it by a scenario object name) |
+| cutscene | `names`: the placements its calls name |
+| live object | `is a`, `placed as`, `held by` (its parent) |
+
+`bench.live` reads the sample the paired session's stream shows (the one
+`mirror.objects` serves), never game memory. A placement answers its object
+(`position`, `forward`, `up`, `velocity`, `speed`, `health: {body, shield}`,
+`parent`, `held_by` the players holding it, `flags`); a tag, every live
+object made from it; a level, `summary: {players, by_type}`; a cutscene,
+whether Studio sent it (`playing`, `playhead`). With no game paired, or one
+on another level (`on_other_level`), `objects` is empty and `note` says why.
+The stream carries no AI state: each object has `ai: null` and
+`missing: ["ai"]`. A node whose live side needs a game method the API lacks (a
+bitmap or material's binding, a sound's instances, an animation's frame, a
+package's patches) answers `supported: false` and `needs` names it. There are
+no acts yet: the lens is read-only.
+
+```sh
+h2 studio node.column '{"address":"place:lockout/weapons/0"}'
+h2 studio library.list '{"type":"B","map":"lockout","limit":20}'
+h2 studio bench.live '{"address":"tag:weap:objects\\weapons\\rifle"}'
+h2 studio bench.timeline '{"address":"cine:lockout/c_intro","place":"place:lockout/weapons/0"}'
+```
+
 Tests: `app::graph::tests` (addresses, resolve, links both ways, reach, the
-Index kept and read again, an unreadable tag) and
-`api::tests::nodes_tests` and `chain_tests` over an invented tree of three maps; each
-method's example runs in `every_method_in_methods_has_a_test`.
+Index kept and read again, an unreadable tag),
+`api::tests::nodes_tests`, `chain_tests` and `bench_tests` over an invented
+tree of three maps and of two maps with the invented map open (J1's hops as
+calls, the Live lens over a stubbed stream and cutscene); each method's
+example runs in `every_method_in_methods_has_a_test`.
 
 ## Projects and edit files
 

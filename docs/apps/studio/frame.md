@@ -1,8 +1,8 @@
 # The frame: Here, Chain, Bench
 
-Status: partly built. Built: the chain model, the chip, the peek, the edit strip's scope, the chain row of the bar and `chain.*`, `node.peek`. Not built: Here and the Bench as the two halves of the window, the drawer, and the removal of the document tabs, per-surface dock layouts and inspectors (the panels are still where they were).
-Code: `crates/apps/studio/src/app/frame.rs`, `api/chain.rs`, `api/nodes.rs` (`node.peek`), `ui/chain_row.rs`, `ui/bar.rs`.
-Tests: `app::frame::tests`, `api::tests::chain_tests`.
+Status: partly built. Built: the chain model, the chip, the peek, the edit strip's scope, the chain row of the bar, `chain.*`, `node.peek`, the Links column, the Library, the Live lens and the Timeline as reads (`node.column`, `library.list`, `bench.live`, `bench.timeline`), and the chain keys. Not built: Here and the Bench as the two halves of the window, the drawer, and the removal of the document tabs, per-surface dock layouts and inspectors (the panels are still where they were).
+Code: `crates/apps/studio/src/app/frame.rs`, `app/places.rs`, `api/chain.rs`, `api/nodes.rs` (`node.peek`), `api/bench.rs`, `ui/chain_row.rs`, `ui/bar.rs`, `app/shortcuts.rs`.
+Tests: `app::frame::tests`, `api::tests::chain_tests`, `api::tests::bench_tests`.
 Switch: none.
 
 One window shape for every asset: a global bar, **Here** (the level you
@@ -77,3 +77,42 @@ draws it in the warning colour; a tag reached from the repository edits
 every map that has it. A hop from a level-scoped bench stays level-scoped;
 `scope: repository` on `chain.open` overrides. With no package chosen the
 strip names `scratch`.
+
+## Keys
+
+| Key | Does (`shortcuts::TABLE`, everywhere) |
+|---|---|
+| Space | peek: the card of the chip the mouse is over (the bench in front's when none is); Space again or Esc closes it. The chain does not move |
+| Cmd+[ , Cmd+] | back and forward along the chain (`Chain::back`, `Chain::forward`); nothing closes |
+
+The chain row's links are the chips Space reaches today (`Frame::hovered`).
+
+## The test, read-only
+
+Placements, cutscenes and live objects are nodes beside tags
+(`app/places.rs`): `place:<map>/<list>/<index>` and `cine:<map>/<name>` from
+the open level (its palettes, object names and the Cinematics tool's rows),
+`game:object/<handle>` from the paired game's stream. Their chips read
+`this level` or `live` for reach, and `level` or `game` for origin.
+
+| Part | Reads | Method |
+|---|---|---|
+| Links column | the Index's edges, the open level's placements, the stream's objects, the cutscenes' calls | `node.column` |
+| Library | every tag of every map, with reach (maps, variants) and origin | `library.list` |
+| Live lens | the paired game's object of a placement, a tag's objects, a level's counts | `bench.live` |
+| Timeline | one cutscene's calls by track, a placement's calls lit | `bench.timeline` |
+
+The Links column's edges are the table in the agent API's "The test,
+read-only" ([agent-api-workspace.md](agent-api/agent-api-workspace.md#the-test-read-only)).
+`library.list` offers `place` on a row the open level holds and `bring` on one
+it lacks; neither acts yet (scoped patches and `take` come later). The Live
+lens has no acts either, and names what the stream lacks (an AI state, a
+bitmap's binding, a sound's instances) as a method the game's agent API would
+need.
+
+J1 (one object to everything about it, and back) runs as socket calls in
+`api::tests::bench_tests`: a placement's column, its tag, the tag's bitmap,
+back along the chain, the cutscene with the placement's call lit, the Live
+lens on the placement, the live object's own column, then Here. A hop from a
+bench drops the links ahead of it (`Chain::hop`), so the walked branch is in
+Back and Forward only until the next hop.

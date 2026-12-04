@@ -941,6 +941,24 @@ impl Studio {
                 C::Redo => actions.push(Action::Redo),
                 C::Home => actions.push(Action::ShowHome),
                 C::PreviewInGame => actions.push(Action::PreviewInGame(None)),
+                C::Peek => {
+                    app.frame.peek = match app.frame.peek {
+                        Some(_) => None,
+                        None => app
+                            .frame
+                            .hovered
+                            .clone()
+                            .or_else(|| app.frame.chain.current().map(|l| l.address.clone())),
+                    };
+                }
+                // The chain's own hops; a refusal (nothing behind, nothing
+                // ahead) leaves it where it is.
+                C::ChainBack => {
+                    let _ = app.frame.chain.back(None);
+                }
+                C::ChainForward => {
+                    let _ = app.frame.chain.forward();
+                }
                 C::NavBack | C::NavForward => {
                     if app.session.is_open() {
                         actions.push(Action::Navigate(if command == C::NavBack {
@@ -969,6 +987,10 @@ impl Studio {
                     });
                 }
                 C::StepOut => {
+                    // A peek is the innermost thing: Esc closes it first.
+                    if app.frame.peek.take().is_some() {
+                        continue;
+                    }
                     if context == Context::Fields && app.surface() == Surface::Tags {
                         if app.session.is_open() {
                             actions.push(Action::Navigate(NavAction::Back));

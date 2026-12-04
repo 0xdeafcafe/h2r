@@ -159,6 +159,12 @@ pub mod method {
     pub const CHAIN_OPEN: &str = "chain.open";
     pub const CHAIN_BACK: &str = "chain.back";
     pub const CHAIN_FORWARD: &str = "chain.forward";
+    // The test, read-only: a node's Links column, the Library, the Live lens
+    // and the Timeline (api/bench.rs; docs/apps/studio/frame.md).
+    pub const NODE_COLUMN: &str = "node.column";
+    pub const LIBRARY_LIST: &str = "library.list";
+    pub const BENCH_LIVE: &str = "bench.live";
+    pub const BENCH_TIMELINE: &str = "bench.timeline";
     // The workspace's projects and edit files (docs/tools/workspace/tag-workspace.md,
     // "Projects", "Edits are data"; api/projects.rs).
     pub const PROJECT_LIST: &str = "project.list";

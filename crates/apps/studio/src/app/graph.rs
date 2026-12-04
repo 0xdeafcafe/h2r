@@ -188,6 +188,19 @@ pub struct Index {
     pub problems: Vec<String>,
 }
 
+/// One row of the Library: a tag, over every map and variant.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LibRow {
+    pub key: TagKey,
+    /// The maps holding any copy of it.
+    pub maps: BTreeSet<String>,
+    /// How many files it has in the tree (1: every map reads the same).
+    pub variants: usize,
+    /// Held by a disc map, by a map pack map.
+    pub disc: bool,
+    pub pack: bool,
+}
+
 /// How many nodes a list names before it counts the rest.
 pub const DEFAULT_LIMIT: usize = 50;
 
@@ -229,6 +242,35 @@ impl Index {
             .take_while(|((k, _), _)| k == key)
             .map(|((_, v), maps)| (v.clone(), maps.iter().cloned().collect()))
             .collect()
+    }
+
+    /// Every tag of every map, one row each, in key order: the maps that
+    /// hold it, how many files (variants) it has and where it comes from
+    /// (the Library, `library.list`).
+    pub fn library(&self) -> Vec<LibRow> {
+        let mut rows: Vec<LibRow> = Vec::new();
+        for ((k, _), maps) in &self.reach {
+            if rows.last().is_none_or(|r| &r.key != k) {
+                rows.push(LibRow {
+                    key: k.clone(),
+                    maps: BTreeSet::new(),
+                    variants: 0,
+                    disc: false,
+                    pack: false,
+                });
+            }
+            let row = rows.last_mut().expect("a row");
+            row.variants += 1;
+            for m in maps {
+                row.maps.insert(m.clone());
+                match self.maps.get(m).map(|e| e.set.as_str()) {
+                    Some("mappack") => row.pack = true,
+                    Some(_) => row.disc = true,
+                    None => {}
+                }
+            }
+        }
+        rows
     }
 
     /// The maps holding a tag (any copy, or the copy of one map), a map
