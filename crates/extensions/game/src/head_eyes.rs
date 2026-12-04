@@ -18,8 +18,9 @@
 //!
 //! The encoder is a sidecar `ffmpeg` (`crates/formats/movies`, the
 //! movie transcode's own precedent for a user-owned encoder): the
-//! frames go in as raw NV12 (the preview's as RGBA) on its stdin and Annex-B comes back on its
-//! stdout, split into access units by their delimiters
+//! frames go in as raw NV12 (the preview's as RGBA) on its stdin. The
+//! immersive stream reads one complete Annex-B packet at a time using
+//! FFmpeg's packet lengths. The preview splits on its delimiters
 //! ([`split_units`]). An in-process VideoToolbox session was tried
 //! first and every session in the game's process encodes exactly its
 //! first frame and then answers kVTVideoEncoderMalfunctionErr, on a
@@ -29,6 +30,8 @@
 //! sidecar is the stream's answer until that poisoning is understood.
 
 pub mod hud_tiles;
+#[cfg(feature = "head-eyes")]
+mod packet_pipe;
 pub mod qoi;
 
 use crate::render_record::Codec;
@@ -381,13 +384,12 @@ impl HudStream {
         while self.held.front().is_some_and(|(id, _)| *id < record.frame_id) {
             self.held.pop_front();
         }
-        let (id, hud) = self.held.front()?;
+        let (id, _) = self.held.front()?;
         if *id != record.frame_id {
             return None;
         }
-        let payload = self.tiles.payload(hud, key);
-        self.held.pop_front();
-        payload
+        let (_, hud) = self.held.pop_front().expect("the matching HUD is at the front");
+        self.tiles.payload(hud, key)
     }
 }
 
@@ -396,10 +398,24 @@ static HUD: Mutex<HudStream> = Mutex::new(HudStream {
     tiles: hud_tiles::Tiles::new(),
 });
 
-/// Stamps the access units a sidecar produced with the records of the
-/// frames it was fed, in order (no B-frames: output order is input
-/// order), and with the HUD layer's tiles where the frame has them. A
-/// unit with no record left goes out as it is.
+/// Attach the record of the input frame. With reordering disabled, the
+/// sidecar's video packets come back in the order they were fed.
+#[cfg(any(feature = "head-eyes", test))]
+fn stamp_packet(
+    unit: Vec<u8>,
+    record: Option<crate::render_record::RenderRecord>,
+    hud: &mut HudStream,
+    codec: Codec,
+) -> Vec<u8> {
+    let Some(record) = record else { return unit };
+    let unit = match hud.payload(&record, hud_tiles::is_key(&unit, codec)) {
+        Some(payload) => hud_tiles::insert_sei(&unit, &payload, codec),
+        None => unit,
+    };
+    crate::render_record::insert_sei(&unit, &record, codec)
+}
+
+#[cfg(test)]
 fn stamp(
     units: Vec<Vec<u8>>,
     pending: &mut VecDeque<crate::render_record::RenderRecord>,
@@ -408,25 +424,14 @@ fn stamp(
     stamp_with(units, pending, &mut HUD.lock().unwrap_or_else(|e| e.into_inner()), codec)
 }
 
+#[cfg(test)]
 fn stamp_with(
     units: Vec<Vec<u8>>,
     pending: &mut VecDeque<crate::render_record::RenderRecord>,
     hud: &mut HudStream,
     codec: Codec,
 ) -> Vec<Vec<u8>> {
-    units
-        .into_iter()
-        .map(|unit| match pending.pop_front() {
-            Some(record) => {
-                let unit = match hud.payload(&record, hud_tiles::is_key(&unit, codec)) {
-                    Some(payload) => hud_tiles::insert_sei(&unit, &payload, codec),
-                    None => unit,
-                };
-                crate::render_record::insert_sei(&unit, &record, codec)
-            }
-            None => unit,
-        })
-        .collect()
+    units.into_iter().map(|unit| stamp_packet(unit, pending.pop_front(), hud, codec)).collect()
 }
 
 /// The frames the readback has handed over, for the once-a-second
@@ -643,6 +648,7 @@ fn carries_key(bytes: &[u8], codec: Codec) -> bool {
     })
 }
 
+#[cfg(test)]
 /// Whether Annex-B bytes carry a slice NAL ([`Codec::is_slice`]) behind a
 /// start code of either length: the picture's own data, which a unit
 /// still arriving has not reached while it holds only its delimiter,
@@ -738,39 +744,24 @@ fn split_units(bytes: &[u8], codec: Codec) -> (Vec<Vec<u8>>, &[u8]) {
 /// The sidecar encoder behind [`frame`] and [`available`].
 #[cfg(feature = "head-eyes")]
 mod encoder {
-    use std::io::{Read, Write};
+    use std::io::{self, BufReader, Read, Write};
     use std::process::{Child, ChildStdin, Command, Stdio};
-    use std::sync::OnceLock;
+    use std::sync::{Arc, OnceLock};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::thread;
     use std::time::Duration;
 
     use super::{
-        BROKEN, Codec, GAP, IMMERSIVE_SETTINGS, ImmersiveSettings, Profile, START_CODE, has_slice,
-        push_as, split_units, stamp,
+        BROKEN, Codec, GAP, HUD, IMMERSIVE_SETTINGS, ImmersiveSettings, Profile, packet_pipe,
+        push_as, split_units, stamp_packet,
     };
     use crate::render_record::RenderRecord;
     use std::collections::VecDeque;
     use std::sync::Mutex;
     use std::time::Instant;
 
-    /// A unit was cut mid-frame ([`read_units`]'s quiet-pipe release
-    /// guessed wrong): the next frame starts a fresh sidecar, whose
-    /// first unit is a key, so the client recovers at once.
-    static RESPAWN: AtomicBool = AtomicBool::new(false);
-
-    /// How long the sidecar's stdout must stay quiet, with a slice in
-    /// what it has sent, for the frame to count as complete.
-    /// ffmpeg writes a packet's bytes back to back and flushes at its
-    /// end (`-flush_packets 1`), and the next packet is a frame
-    /// interval away at the earliest. 1 ms cut frames about every 10 s
-    /// with the game loading every core (128 sidecar restarts, each a
-    /// stall and a key, in a 20-minute session); 6 ms of a 33 ms frame
-    /// interval does not.
-    const QUIET: Duration = Duration::from_millis(6);
-
     /// The records of the frames the live sidecar was fed and has not
-    /// yet answered, oldest first ([`stamp`] takes them in order).
+    /// yet answered, oldest first.
     static PENDING: Mutex<VecDeque<RenderRecord>> = Mutex::new(VecDeque::new());
 
     /// The encoder thread's inbox: one slot. The encode is handed off
@@ -838,6 +829,7 @@ mod encoder {
         child: Child,
         stdin: ChildStdin,
         reader: thread::JoinHandle<()>,
+        stopped: Arc<AtomicBool>,
         size: (u32, u32),
         profile: Profile,
         settings: ImmersiveSettings,
@@ -861,31 +853,45 @@ mod encoder {
         found()
     }
 
-    /// Spawns the sidecar for frames of `size`: raw NV12 (the preview's
-    /// RGBA) in on stdin,
-    /// Annex-B out on stdout (HEVC, or x264's H.264 for the preview), the
-    /// parameter sets repeated ahead of every key frame and an
-    /// access-unit delimiter ahead of every
-    /// frame (what [`super::split_units`] cuts on).
+    /// Spawn the sidecar with raw frames in and Annex-B bytes out. The
+    /// immersive encoder also writes one packet length row before each
+    /// complete picture so the reader can frame it without a timing guess.
     fn spawn(size: (u32, u32), profile: Profile, settings: ImmersiveSettings) -> Option<Sidecar> {
-        let args = match profile {
-            Profile::Preview => preview_args(size),
-            Profile::Immersive => immersive_args(size, settings.mbps),
+        let (args, stderr) = match profile {
+            Profile::Preview => (preview_args(size), Stdio::null()),
+            Profile::Immersive => (immersive_args(size, settings.mbps), Stdio::piped()),
         };
         let mut child = Command::new("ffmpeg")
             .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(stderr)
             .spawn()
             .ok()?;
         let stdin = child.stdin.take()?;
         let stdout = child.stdout.take()?;
+        let rows = child.stderr.take();
         PENDING.lock().unwrap_or_else(|e| e.into_inner()).clear();
-        let reader = match thread::Builder::new()
-            .name("head-eyes-read".to_owned())
-            .spawn(move || read_units(stdout, profile, settings.epoch))
-        {
+        let stopped = Arc::new(AtomicBool::new(false));
+        let reader_stopped = Arc::clone(&stopped);
+        let reader = match thread::Builder::new().name("head-eyes-read".to_owned()).spawn(move || {
+            let result = if let Some(rows) = rows {
+                packet_pipe::read_packets(BufReader::new(rows), stdout, |packet| {
+                    let record = PENDING.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
+                    let packet = stamp_packet(packet, record, &mut HUD.lock().unwrap_or_else(|e| e.into_inner()), Codec::Hevc);
+                    push_as(packet, Codec::Hevc, settings.epoch);
+                })
+            } else {
+                read_preview(stdout, settings.epoch)
+            };
+            if !reader_stopped.load(Ordering::Acquire) {
+                match result {
+                    Ok(()) => eprintln!("head eyes: the encoder output closed"),
+                    Err(why) => eprintln!("head eyes: the encoded stream broke: {why}"),
+                }
+                BROKEN.store(true, Ordering::Relaxed);
+            }
+        }) {
             Ok(reader) => reader,
             Err(_) => {
                 let _ = child.kill();
@@ -893,14 +899,14 @@ mod encoder {
                 return None;
             }
         };
-        Some(Sidecar { child, stdin, reader, size, profile, settings })
+        Some(Sidecar { child, stdin, reader, stopped, size, profile, settings })
     }
 
     /// The bitstream filter that inserts the access-unit delimiter and
     /// writes the VUI's colour description, whatever the encoder wrote:
     /// primaries 1 (BT.709), transfer 13 (sRGB, IEC 61966-2-1), matrix 1
     /// (BT.709), limited range.
-    pub(super) const IMMERSIVE_BSF: &str = "hevc_metadata=aud=insert:video_full_range_flag=0:colour_primaries=1:transfer_characteristics=13:matrix_coefficients=1";
+    pub(super) const IMMERSIVE_BSF: &str = "hevc_mp4toannexb,hevc_metadata=aud=insert:video_full_range_flag=0:colour_primaries=1:transfer_characteristics=13:matrix_coefficients=1";
 
     /// The immersive sidecar's arguments: the NV12 frame in as it is (the
     /// renderer's compute pass made it from the full-range, sRGB-encoded
@@ -967,11 +973,11 @@ mod encoder {
             IMMERSIVE_BSF,
             "-fps_mode",
             "passthrough",
-            "-flush_packets",
-            "1",
+            "-map",
+            "0:v:0",
             "-f",
-            "hevc",
-            "pipe:1",
+            "tee",
+            packet_pipe::TEE_OUTPUT,
         ]
         .map(str::to_owned)
         .to_vec()
@@ -1133,7 +1139,7 @@ mod encoder {
     /// The encoder thread: every frame the render thread hands over,
     /// written to the sidecar's stdin until the process ends. The
     /// sidecar's own reading happens on the thread its stdout feeds
-    /// ([`read_units`]); a sidecar that dies sets [`super::BROKEN`],
+    /// ([`packet_pipe`]); a sidecar that dies sets [`super::BROKEN`],
     /// the stream's end.
     fn run() {
         let mut sidecar = None;
@@ -1146,19 +1152,17 @@ mod encoder {
             // time since the last write: a fresh sidecar's first write
             // blocks while the encoder starts, and timing that respawned
             // the sidecar every frame, so nothing was ever encoded.
-            let respawn = RESPAWN.swap(false, Ordering::Relaxed);
             let stale = |live: &Sidecar| {
                 live.size != size
                     || live.profile != profile
                     || (profile == Profile::Immersive && (gap > GAP || live.settings != settings))
-                    || respawn
             };
             if sidecar.as_ref().is_none_or(stale) {
                 if let Some(mut dead) = sidecar.take() {
+                    dead.stopped.store(true, Ordering::Release);
                     let _ = dead.child.kill();
                     let _ = dead.child.wait();
                     let _ = dead.reader.join();
-                    RESPAWN.store(false, Ordering::Relaxed);
                 }
                 match spawn(size, profile, settings) {
                     Some(live) => sidecar = Some(live),
@@ -1186,89 +1190,22 @@ mod encoder {
         }
     }
 
-    /// Reads the sidecar's stdout until it ends, splitting what arrives
-    /// into access units for the ring. An encoder with nothing to read
-    /// from is the stream's end; a read error sets [`super::BROKEN`].
-    ///
-    /// A unit ends where the next one's delimiter begins, which is a
-    /// frame interval after its own last byte (50 ms at the game's 20
-    /// fps) and one more again at the client, which cuts the same way.
-    /// The immersive stream does not wait for it: when the bytes held
-    /// carry a slice and nothing more arrives for [`QUIET`], the frame
-    /// is whole and goes out then. Should the next bytes then not begin
-    /// a unit (the guess cut a frame), the sidecar is respawned
-    /// ([`RESPAWN`]).
-    fn read_units(mut stdout: std::process::ChildStdout, profile: Profile, encoder_epoch: u64) {
-        let codec = super::codec_of(profile);
-        let immersive = profile == Profile::Immersive;
-        let mut held: Vec<u8> = Vec::new();
+    /// The browser preview uses an elementary H.264 stream and splits it
+    /// at the encoder's delimiters.
+    fn read_preview(mut stdout: impl Read, encoder_epoch: u64) -> io::Result<()> {
+        let mut held = Vec::new();
         let mut chunk = [0u8; 64 * 1024];
-        let mut released_early = false;
         loop {
-            match stdout.read(&mut chunk) {
-                Ok(0) => {
-                    // The sidecar ended: a whole frame still held goes
-                    // out (the hang-up polled as more to come).
-                    if immersive && has_slice(&held, codec) {
-                        let pending = &mut PENDING.lock().unwrap_or_else(|e| e.into_inner());
-                        for unit in stamp(vec![held], pending, codec) {
-                            push_as(unit, codec, encoder_epoch);
-                        }
-                    }
-                    return;
-                }
-                Ok(read) => {
-                    if released_early && !chunk[..read].starts_with(&START_CODE) {
-                        eprintln!("head eyes: a unit was released mid-frame; restarting the encoder");
-                        RESPAWN.store(true, Ordering::Relaxed);
-                    }
-                    released_early = false;
-                    held.extend_from_slice(&chunk[..read]);
-                    let (mut units, rest) = split_units(&held, codec);
-                    let mut rest = rest.to_vec();
-                    if immersive && has_slice(&rest, codec) && !more_within(&stdout, QUIET) {
-                        units.push(std::mem::take(&mut rest));
-                        released_early = true;
-                    }
-                    let units = if immersive {
-                        stamp(units, &mut PENDING.lock().unwrap_or_else(|e| e.into_inner()), codec)
-                    } else {
-                        units
-                    };
-                    for unit in units {
-                        push_as(unit, codec, encoder_epoch);
-                    }
-                    held = rest;
-                }
-                Err(why) => {
-                    eprintln!("head eyes: the encoded stream broke: {why}");
-                    BROKEN.store(true, Ordering::Relaxed);
-                    return;
-                }
+            let read = stdout.read(&mut chunk)?;
+            if read == 0 {
+                return Ok(());
             }
-        }
-    }
-
-    /// Whether the sidecar writes more within `wait`. Without a poll
-    /// (not unix) it always does: a unit then ends at the next delimiter.
-    fn more_within(stdout: &std::process::ChildStdout, wait: Duration) -> bool {
-        #[cfg(unix)]
-        {
-            use std::os::fd::AsRawFd;
-            let mut fd = libc::pollfd {
-                fd: stdout.as_raw_fd(),
-                events: libc::POLLIN,
-                revents: 0,
-            };
-            // A closed pipe polls readable too (POLLHUP): the next read
-            // sees the end.
-            let ready = unsafe { libc::poll(&mut fd, 1, wait.as_millis() as libc::c_int) };
-            ready != 0
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = (stdout, wait);
-            true
+            held.extend_from_slice(&chunk[..read]);
+            let (units, rest) = split_units(&held, Codec::H264);
+            held = rest.to_vec();
+            for unit in units {
+                push_as(unit, Codec::H264, encoder_epoch);
+            }
         }
     }
 
@@ -1308,8 +1245,8 @@ mod encoder {
             assert_eq!(arg_after(&args, "-c:v"), "hevc_videotoolbox");
             assert_eq!(arg_after(&args, "-profile:v"), "main");
             assert_eq!(arg_after(&args, "-f"), "rawvideo", "the first -f is the input's");
-            assert_eq!(args[args.len() - 3..], ["-f", "hevc", "pipe:1"], "Annex-B HEVC out");
-            assert!(bsf.starts_with("hevc_metadata="), "{bsf}");
+            assert_eq!(args[args.len() - 3..], ["-f", "tee", packet_pipe::TEE_OUTPUT]);
+            assert!(bsf.starts_with("hevc_mp4toannexb,hevc_metadata="), "{bsf}");
             assert_eq!(arg_after(&args, "-realtime"), "0");
             assert_eq!(arg_after(&args, "-bf"), "0");
             assert_eq!(arg_after(&args, "-max_ref_frames"), "1");
@@ -1357,48 +1294,6 @@ mod encoder {
             assert_eq!(super::super::REPLACED.load(Ordering::Relaxed), 2);
         }
 
-        /// A child that writes `first`, waits, then writes `second`
-        /// (printf escapes), read by [`read_units`] on a thread.
-        fn pipe(first: &str, second: &str) -> thread::JoinHandle<()> {
-            super::super::set_profile(Profile::Immersive);
-            let _ = super::super::drain(Duration::ZERO);
-            let mut child = Command::new("sh")
-                .arg("-c")
-                .arg(format!("printf '{first}'; sleep 0.6; printf '{second}'"))
-                .stdout(Stdio::piped())
-                .spawn()
-                .expect("sh");
-            let stdout = child.stdout.take().expect("piped");
-            thread::spawn(move || {
-                read_units(stdout, Profile::Immersive, 0);
-                let _ = child.wait();
-            })
-        }
-
-        #[test]
-        fn a_frame_goes_out_when_the_pipe_goes_quiet_not_at_the_next_delimiter() {
-            // An HEVC AUD and a delta slice, then 600 ms of nothing: the unit is
-            // out in well under that, before the next frame's delimiter.
-            let reader = pipe(
-                r"\000\000\000\001\106\001\000\000\001\002\001\007",
-                r"\000\000\000\001\106\001\000\000\001\002\001\010",
-            );
-            let first = super::super::drain(Duration::from_millis(400));
-            assert_eq!(first.len(), 1, "released before the next delimiter");
-            assert!(first[0].bytes.ends_with(&[0, 0, 1, 2, 1, 7]), "{:?}", first[0].bytes);
-            reader.join().expect("reader");
-            assert_eq!(super::super::drain(Duration::ZERO).len(), 1, "the second frame too");
-            assert!(!RESPAWN.load(Ordering::Relaxed), "both cuts were frame ends");
-        }
-
-        #[test]
-        fn bytes_that_continue_a_released_unit_restart_the_encoder() {
-            // A slice, quiet, then bytes with no start code: the quiet
-            // was a stall inside the frame, not its end.
-            let reader = pipe(r"\000\000\000\001\106\001\000\000\001\002\001\007", r"\011\012\013");
-            reader.join().expect("reader");
-            assert!(RESPAWN.load(Ordering::Relaxed), "the next sidecar starts on a key");
-        }
     }
 
     /// [`super::selftest`]: three grey frames through the sidecar and

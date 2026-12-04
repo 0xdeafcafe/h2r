@@ -64,7 +64,7 @@ impl Tiles {
     /// The payload of a unit whose frame drew `hud` (the target as read
     /// back: premultiplied RGBA8 rows, [`WIDTH`] x [`HEIGHT`]); `key` for a
     /// key unit. `None` when nothing changed since the last unit.
-    pub fn payload(&mut self, hud: &[u8], key: bool) -> Option<Vec<u8>> {
+    pub fn payload(&mut self, hud: Vec<u8>, key: bool) -> Option<Vec<u8>> {
         if hud.len() != WIDTH * HEIGHT * 4 {
             return None;
         }
@@ -72,21 +72,21 @@ impl Tiles {
         let mut tiles = Vec::new();
         for ty in 0..HEIGHT / TILE {
             for tx in 0..WIDTH / TILE {
-                let tile = read_tile(hud, tx, ty);
                 let send = match (&self.sent, full) {
-                    (_, true) => tile.iter().any(|&b| b != 0),
-                    (Some(sent), false) => read_tile(sent, tx, ty) != tile,
+                    (_, true) => !tile_is_empty(&hud, tx, ty),
+                    (Some(sent), false) => !tile_matches(&hud, sent, tx, ty),
                     (None, false) => unreachable!("no HUD sent is a full one"),
                 };
                 if send {
+                    let tile = read_tile(&hud, tx, ty);
                     tiles.push(((tx * TILE) as u16, (ty * TILE) as u16, qoi::encode(TILE as u32, TILE as u32, &tile)));
                 }
             }
         }
-        let had = self.sent.replace(hud.to_vec());
-        if tiles.is_empty() && !full && had.is_some() {
+        if tiles.is_empty() && !full {
             return None;
         }
+        self.sent = Some(hud);
         Some(build(full, &tiles))
     }
 }
@@ -99,6 +99,22 @@ fn read_tile(rows: &[u8], tx: usize, ty: usize) -> Vec<u8> {
         tile.extend_from_slice(&rows[at..at + TILE * 4]);
     }
     tile
+}
+
+/// Compare corresponding tile rows without copying either tile.
+fn tile_matches(a: &[u8], b: &[u8], tx: usize, ty: usize) -> bool {
+    (ty * TILE..(ty + 1) * TILE).all(|y| {
+        let at = (y * WIDTH + tx * TILE) * 4;
+        a[at..at + TILE * 4] == b[at..at + TILE * 4]
+    })
+}
+
+/// Whether every byte in a tile is transparent black, without collecting it.
+fn tile_is_empty(rows: &[u8], tx: usize, ty: usize) -> bool {
+    (ty * TILE..(ty + 1) * TILE).all(|y| {
+        let at = (y * WIDTH + tx * TILE) * 4;
+        rows[at..at + TILE * 4].iter().all(|&b| b == 0)
+    })
 }
 
 /// The SEI payload after the UUID for `tiles` (origin x, origin y, QOI file).
@@ -240,14 +256,17 @@ mod tests {
     fn a_delta_carries_only_the_tiles_that_changed() {
         let mut tiles = Tiles::default();
         let first = hud(&[(70, 130, [255, 0, 0, 255]), (1279, 959, [0, 128, 0, 255])]);
-        let full = tiles.payload(&first, false).expect("the first is whole");
+        let identical = first.clone();
+        let first_pixels = first.as_ptr();
+        let full = tiles.payload(first, false).expect("the first is whole");
         assert!(parse(&full).unwrap().0, "the first unit is a full one");
         assert_eq!(origins(&full), [(64, 128), (1216, 896)]);
         // Nothing changed: nothing to send.
-        assert_eq!(tiles.payload(&first, false), None);
+        assert_eq!(tiles.payload(identical, false), None);
+        assert_eq!(tiles.sent.as_ref().unwrap().as_ptr(), first_pixels);
         // One tile changed, one went empty.
         let second = hud(&[(70, 130, [255, 0, 0, 255]), (70, 131, [9, 9, 9, 9])]);
-        let delta = tiles.payload(&second, false).expect("a change");
+        let delta = tiles.payload(second, false).expect("a change");
         let (is_full, sent) = parse(&delta).unwrap();
         assert!(!is_full);
         assert_eq!(sent.iter().map(|&(x, y, _)| (x, y)).collect::<Vec<_>>(), [(64, 128), (1216, 896)]);
@@ -260,14 +279,14 @@ mod tests {
     fn a_key_unit_carries_every_tile_that_is_not_empty() {
         let mut tiles = Tiles::default();
         let screen = hud(&[(0, 0, [1, 2, 3, 255]), (640, 480, [0, 0, 0, 40])]);
-        tiles.payload(&screen, false).unwrap();
+        tiles.payload(screen.clone(), false).unwrap();
         // Unchanged, but a key unit repeats the whole HUD.
-        let key = tiles.payload(&screen, true).expect("a key is whole");
+        let key = tiles.payload(screen, true).expect("a key is whole");
         let (full, sent) = parse(&key).unwrap();
         assert!(full);
         assert_eq!(sent.iter().map(|&(x, y, _)| (x, y)).collect::<Vec<_>>(), [(0, 0), (640, 448)]);
         // A key over an empty HUD is a clear: full, no tiles.
-        let blank = tiles.payload(&hud(&[]), true).unwrap();
+        let blank = tiles.payload(hud(&[]), true).unwrap();
         assert_eq!(parse(&blank), Some((true, vec![])));
     }
 
@@ -275,9 +294,9 @@ mod tests {
     fn a_frame_with_no_layer_makes_the_next_unit_whole() {
         let mut tiles = Tiles::default();
         let screen = hud(&[(5, 5, [200, 200, 200, 255])]);
-        tiles.payload(&screen, false).unwrap();
+        tiles.payload(screen.clone(), false).unwrap();
         tiles.forget();
-        let again = tiles.payload(&screen, false).expect("whole again");
+        let again = tiles.payload(screen, false).expect("whole again");
         assert!(parse(&again).unwrap().0);
     }
 
@@ -286,7 +305,7 @@ mod tests {
         let mut tiles = Tiles::default();
         // Half-alpha white (premultiplied) and added light (colour, no alpha)
         // go through as drawn: the headset's compositor adds the second.
-        let payload = tiles.payload(&hud(&[(2, 3, [128, 128, 128, 128]), (4, 3, [0, 90, 200, 0])]), true).unwrap();
+        let payload = tiles.payload(hud(&[(2, 3, [128, 128, 128, 128]), (4, 3, [0, 90, 200, 0])]), true).unwrap();
         let (_, sent) = parse(&payload).unwrap();
         let ((w, h), rows) = qoi::decode(sent[0].2).unwrap();
         assert_eq!((w, h), (64, 64));
@@ -299,7 +318,7 @@ mod tests {
     #[test]
     fn the_sei_round_trips_and_goes_ahead_of_the_slice() {
         let mut tiles = Tiles::default();
-        let payload = tiles.payload(&hud(&[(1, 1, [0, 0, 0, 7]), (900, 700, [1, 2, 3, 255])]), true).unwrap();
+        let payload = tiles.payload(hud(&[(1, 1, [0, 0, 0, 7]), (900, 700, [1, 2, 3, 255])]), true).unwrap();
         // The NAL's own bytes never form a start code.
         for codec in [Codec::H264, Codec::Hevc] {
             let nal = encode_sei(&payload, codec);

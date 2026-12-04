@@ -568,6 +568,10 @@ same session in a bare process encodes on (`GET /eyes-selftest` holds
 that check; the note under `docs/rewrites/native-render/notes/` records
 the bisect).
 
+The immersive sidecar sends Annex-B HEVC through FFmpeg's packet tee.
+A flushed frame-length row arrives before the corresponding bytes.
+The reader publishes a picture after reading exactly that length, so a pause within a picture never exposes a partial chunk to the headset.
+
 Encoded frames collect in a ring capped at 8 MiB that
 drops its oldest entries first. A ring holding more than six units
 (`head_eyes::BACKLOG`) jumps to its newest key unit, dropping the
@@ -615,7 +619,7 @@ game's rate (50 ms at 20 fps), so the design keeps none in a queue.
 | Readback | `Renderer::read_eyes_async` queues the copy behind the draw and returns; a `gfx-readback` worker (`gfx::readback::PipelinedReader`, a ring of 3 staging buffers) waits for that one submission and answers, so the render thread never waits for the GPU. A full ring answers an error and the frame is dropped | 0 (the render thread does not stall) |
 | Encoder inbox | one slot (`head_eyes::encoder::Inbox`): a frame the encoder thread has not taken yet is replaced by the newer one, never queued behind it | 0 (the newest wins) |
 | ffmpeg and VideoToolbox | `-flags +low_delay` and `-max_ref_frames 1`; without low delay the sidecar holds about 4 frames between stdin and stdout | 0 (4 without the flag) |
-| Unit end | a unit is released when its slice is in and the pipe has been quiet for 6 ms (`read_units`, `QUIET`; 1 ms cut a frame every 10 s or so under load), not at the next frame's delimiter; a guess that cut a frame restarts the sidecar on a key | 0 (1 without the release) |
+| Unit end | the immersive FFmpeg sidecar sends each encoded packet's length on a control pipe, then the Annex-B bytes on stdout. The reader sends the picture as soon as all of its bytes arrive (`head_eyes::packet_pipe`) | 0 |
 | Ring and socket | `TCP_NODELAY` on the served sockets; a client more than six units behind jumps to the newest key unit | 0 |
 | App splitter | a chunk is a whole unit and goes to the decoder at its end, not at the next unit's delimiter (`stream.c`) | 0 (1 without) |
 | MediaCodec | `low-latency`, realtime priority, the Qualcomm low-latency and decode-order keys; an SPS with `max_dec_frame_buffering` 1 | 0 to 1 |
