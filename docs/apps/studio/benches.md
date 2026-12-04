@@ -485,7 +485,7 @@ refused `prt3` walk by name ([native-particles.md](../../rewrites/native-render/
 
 A lens of the level, because a level's light is level-local: its sun, fog, placed
 lights, lightmap and clouds. The lightmap's bake is the GPU lightmap design
-(`docs/rewrites/native-render/lighting/gpu-lightmaps.md`, written in a parallel branch);
+([gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-lightmaps.md));
 this bench starts it, shows before and after, and files the result. A `sky `, `fog `,
 `fpch`, `ligh` or `ltmp` opened from the repository shows that one source on the same
 body, with no level's rows.

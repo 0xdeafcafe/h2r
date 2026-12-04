@@ -1127,9 +1127,9 @@ fn a_take_brings_a_campaign_only_tag_and_what_it_reaches_into_a_multiplayer_map(
     .unwrap();
 
     // Without the take: the closure of the multiplayer map alone.
-    local_project(&d, "p", "");
+    local_project(&d, "p", "kits = [\"adds\"]\n");
     let f = load(&d.roots, "p").unwrap();
-    let before = build(&d.roots, &f, &tools(&[])).unwrap();
+    let before = build(&d.roots, &f, &tools(&[&Adds])).unwrap();
     assert!(before.receipt.layers.iter().all(|l| l.kind != "taken"));
 
     // The patch, lowered over the world of the two maps.
@@ -1167,12 +1167,12 @@ fn a_take_brings_a_campaign_only_tag_and_what_it_reaches_into_a_multiplayer_map(
     package(
         &dir,
         "p",
-        Some(&spec_text("p", "")),
+        Some(&spec_text("p", "kits = [\"adds\"]\n")),
         &tag_item(source, "invented\\camp\\only", "p"),
         &[(source, std::str::from_utf8(&lowered.files[source]).unwrap())],
     );
     let f = load(&d.roots, "p").unwrap();
-    let after = build(&d.roots, &f, &tools(&[])).unwrap();
+    let after = build(&d.roots, &f, &tools(&[&Adds])).unwrap();
     assert_eq!(after.receipt.closure, before.receipt.closure + 2, "{:?}", after.receipt);
     assert_eq!(after.receipt.authored, vec!["scen:invented\\camp\\only".to_owned()]);
     assert!(after.receipt.layers.iter().any(|l| l.kind == "taken" && l.name.contains("from camp")));
@@ -1181,7 +1181,7 @@ fn a_take_brings_a_campaign_only_tag_and_what_it_reaches_into_a_multiplayer_map(
 
     // A tag the tree does not hold is a named error, not a quiet gap.
     let bad = tag_item(source, "invented\\camp\\nowhere", "p");
-    package(&dir, "p", Some(&spec_text("p", "")), &bad, &[(source, "take: 'camp'\n")]);
+    package(&dir, "p", Some(&spec_text("p", "kits = [\"adds\"]\n")), &bad, &[(source, "take: 'camp'\n")]);
     let f = load(&d.roots, "p").unwrap();
     let e = open_stack(&d.roots, &f, false).err().unwrap().to_string();
     assert!(e.contains("the tree holds no such tag"), "{e}");
