@@ -309,7 +309,8 @@ fn camera_frame(c: &Camera) -> Option<Affine> {
     Some(Affine { columns: [f, l, u], t: c.position })
 }
 
-fn blend_camera(a: &Camera, b: &Camera, t: f32) -> Option<Camera> {
+/// Interpolate position, orientation and projection between two usable cameras.
+pub fn blend_camera(a: &Camera, b: &Camera, t: f32) -> Option<Camera> {
     let frame = camera_frame(a)?.blend(&camera_frame(b)?, t)?;
     let [forward, _, up] = frame.columns;
     let projection_xy = match (a.projection_xy, b.projection_xy) {
@@ -344,7 +345,7 @@ fn blend_light(a: &LightCandidate, b: &LightCandidate, t: f32) -> LightCandidate
 /// a scripted cut (a cutscene's next shot), a respawn or a teleport. A
 /// blend across it would swoop through the space between the shots, and in a
 /// headset that is the view jumping.
-fn camera_jumped(a: &Camera, b: &Camera) -> bool {
+pub fn camera_jumped(a: &Camera, b: &Camera) -> bool {
     let (Some(fa), Some(fb)) = (normalize(a.forward), normalize(b.forward)) else { return false };
     dist(a.position, b.position) > MAX_MOVE || dot(fa, fb) < MAX_TURN_COS
 }

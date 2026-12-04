@@ -459,14 +459,15 @@ canvas on both axes is a backdrop of the flat screen, not HUD art;
 The main menu's 3D backdrop uses the retail director's position and
 orientation. The view hook in `head_look_glue` reads the active game mode,
 and `scene_step::game_record` stamps the VR main-menu world scene for
-display interpolation while simulation ticks are stopped. The same sealed
-camera blend as gameplay carries the director's motion between presents.
+display interpolation while simulation ticks are stopped. The immersive
+menu smooths the director camera at the draw timestamp with a 50 ms time
+constant, including at the default 30 Hz stream rate.
 
 Map, BSP, load and view changes cut at the new scene. A camera that moves
 more than `MAX_MOVE` or turns past 120 degrees between scenes also cuts
 (`frame_scene::blend::camera_jumped`).
 
-Each draw latches both tracked eyes on the blended director camera, with
+Each draw latches both tracked eyes on the smoothed director camera, with
 their translations, rotations and asymmetric headset lenses. Hand aim's
 body heading, the vehicle chase anchor and the gameplay HUD are bypassed.
 The record uses mode 1 with `FLAG_MAIN_MENU` so the headset submits a

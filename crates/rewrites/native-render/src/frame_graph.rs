@@ -248,6 +248,12 @@ impl Cameras {
         self.views.iter().find(|(v, _)| *v == view).map(|(_, c)| *c)
     }
 
+    pub(crate) fn set(&mut self, view: u8, camera: RenderCamera) {
+        if let Some((_, current)) = self.views.iter_mut().find(|(v, _)| *v == view) {
+            *current = camera;
+        }
+    }
+
     /// Turns `view`'s camera on the spot by (`yaw`, `pitch`), as
     /// [`RenderCamera::turned`] does (`head_present`'s present-rate
     /// refresh). `false` when the table holds no such view, or the turn

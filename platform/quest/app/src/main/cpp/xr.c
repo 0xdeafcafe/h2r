@@ -931,15 +931,6 @@ int xr_run(void) {
                 stream_clear_pointers();
             pointer_was_main_menu = main_menu;
             pointer_live = pointer_active;
-            if (immersive && rec.epoch != g_epoch) {
-                static uint32_t last_dropped = UINT32_MAX;
-                if (last_dropped != rec.epoch) {
-                    LOGW("xr: dropping a picture of epoch %u (now %u)",
-                         rec.epoch, g_epoch);
-                    last_dropped = rec.epoch;
-                }
-                goto empty_frame;
-            }
             // The immersive sample, newest only. The head-look deltas
             // are not sent: an immersive pose is view-only, and the
             // game never turns the player's facing from it.
@@ -984,6 +975,17 @@ int xr_run(void) {
                                      g_screen_pos, g_screen_quat, g_screen_width, height);
                 }
                 stream_send_immersive(&s);
+            }
+            // The host needs the new pose epoch even while the decoder is
+            // still displaying a picture from before a recentre.
+            if (immersive && rec.epoch != g_epoch) {
+                static uint32_t last_dropped = UINT32_MAX;
+                if (last_dropped != rec.epoch) {
+                    LOGW("xr: dropping a picture of epoch %u (now %u)",
+                         rec.epoch, g_epoch);
+                    last_dropped = rec.epoch;
+                }
+                goto empty_frame;
             }
             unsigned pw = cw ? cw : 3840, ph = ch ? ch : 1920;
             // Once a second: how old the shown picture's pose is at

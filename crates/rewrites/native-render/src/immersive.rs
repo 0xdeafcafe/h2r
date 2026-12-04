@@ -97,6 +97,44 @@ pub type Placed = ([f32; 4], [f32; 3]);
 /// down are negative for a symmetric view).
 pub type EyePose = ([f32; 4], [f32; 3], [f32; 4]);
 
+/// Smooth the authored path independently of headset motion and present rate.
+#[derive(Default)]
+pub(crate) struct MenuCamera(Option<MenuCameraSample>);
+
+struct MenuCameraSample {
+    at: std::time::Instant,
+    map_epoch: u64,
+    target: RenderCamera,
+    drawn: RenderCamera,
+}
+
+impl MenuCamera {
+    pub(crate) fn sample(
+        &mut self,
+        target: Option<(std::time::Instant, RenderCamera)>,
+        map_epoch: u64,
+        cut: bool,
+    ) -> Option<RenderCamera> {
+        let previous = self.0.take();
+        let (at, target) = target?;
+        let drawn = previous
+            .filter(|last| {
+                !cut && last.map_epoch == map_epoch
+                    && !frame_scene::blend::camera_jumped(&last.target, &target)
+            })
+            .and_then(|last| {
+                let elapsed = at.saturating_duration_since(last.at).as_secs_f32();
+                // A 50 ms time constant also smooths the 30 Hz stream,
+                // where the display planner draws only the newest scene.
+                let weight = -(-elapsed / 0.050).exp_m1();
+                frame_scene::blend::blend_camera(&last.drawn, &target, weight)
+            })
+            .unwrap_or(target);
+        self.0 = Some(MenuCameraSample { at, map_epoch, target, drawn });
+        Some(drawn)
+    }
+}
+
 /// A stereo pose. Its position and orientation use the coordinate space
 /// of the field that carries it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -2053,6 +2091,21 @@ mod tests {
         assert_eq!(p.marker_shift(canvas, [320.0, 4.0]), None);
         assert!(p.marker_shift(canvas, [330.0, 250.0]).is_some());
         assert_eq!(HudPlacement { markers: None, ..p }.marker_shift(canvas, [330.0, 250.0]), None);
+    }
+
+    #[test]
+    fn the_menu_camera_smooths_a_30_hz_sample_and_snaps_at_cuts() {
+        let mut smoothing = MenuCamera::default();
+        let start = std::time::Instant::now();
+        let first = retail();
+        let next = RenderCamera { position: [2.0, 2.0, 3.0], ..first };
+        assert_eq!(smoothing.sample(Some((start, first)), 5, false), Some(first));
+        let next_at = start + std::time::Duration::from_millis(33);
+        let drawn = smoothing.sample(Some((next_at, next)), 5, false).unwrap();
+        assert!((1.45..1.55).contains(&drawn.position[0]));
+        assert_eq!(smoothing.sample(Some((next_at, next)), 6, true), Some(next));
+        assert_eq!(smoothing.sample(None, 6, false), None);
+        assert_eq!(smoothing.sample(Some((next_at, first)), 6, false), Some(first));
     }
 
     #[test]

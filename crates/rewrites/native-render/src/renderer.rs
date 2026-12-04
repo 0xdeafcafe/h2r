@@ -26,6 +26,7 @@ pub struct Renderer {
     /// This renderer's own last draw and HUD layer for their asynchronous reads.
     eye_draw: Option<crate::immersive::Drawn>,
     eye_hud: bool,
+    menu_camera: crate::immersive::MenuCamera,
     /// The side-by-side texture the eye stream reads, made at the eye
     /// targets' size twice wide.
     stream: Option<wgpu::Texture>,
@@ -118,6 +119,7 @@ impl Renderer {
             eyes_immersive: false,
             eye_draw: None,
             eye_hud: false,
+            menu_camera: crate::immersive::MenuCamera::default(),
             stream: None,
             eyes_reader: None,
             nv12: None,
@@ -192,13 +194,20 @@ impl Renderer {
         self.targets.begin_scene(&f.scene);
         // Both eyes and the stream record use the same pose and menu mode.
         let menu_up = self.cursor.as_ref().is_some_and(crate::cursor::Cursor::menu_up);
-        let main_menu_scene = f.scene.stamp.menu
-            && f.scene.views.iter().find(|view| view.key.kind == frame_scene::ViewKind::Game)
-                .is_some_and(|view| view.view_fog.is_some());
-        let draw = crate::immersive::latch_for_draw(menu_up, main_menu_scene);
+        let main_menu_view = f.scene.views.iter().find(|view| {
+            f.scene.stamp.menu && view.key.kind == frame_scene::ViewKind::Game
+                && view.key.view == 0 && view.view_fog.is_some()
+        });
+        let draw = crate::immersive::latch_for_draw(menu_up, main_menu_view.is_some());
         let pose = draw.map(|draw| draw.sample.draw_pose);
         let blended = from.map(|(a, alpha)| frame_scene::blend::blend(a, &f.scene, alpha));
         let mut cameras = Cameras::blended(&f.scene, blended.as_ref());
+        let director = draw.filter(|draw| draw.main_menu).zip(main_menu_view)
+            .map(|(draw, view)| (draw.at, view.camera));
+        let cut = !f.scene.cut.is_empty() || main_menu_view.is_some_and(|view| view.cut);
+        if let Some(camera) = self.menu_camera.sample(director, f.scene.id.map_epoch, cut) {
+            cameras.set(0, camera);
+        }
         // The head's motion since the scene sealed (`head_present`): the
         // genuine frame and the made frames both draw the freshest pose,
         // within the margin the gather widened by. Zero with no producer.
