@@ -585,8 +585,7 @@ pub fn set_menu(menu: bool) {
 
 /// Whether the current world view is on the retail main-menu track.
 pub fn main_menu() -> bool {
-    let s = lock();
-    s.menu && !s.cinematic
+    lock().menu
 }
 
 /// Whether the draw in progress uses the immersive main-menu camera.
@@ -2130,6 +2129,7 @@ mod tests {
         }));
         set_menu(true);
         set_cinematic(true);
+        assert!(main_menu(), "the world scene must carry the menu stamp");
         let drawn = latch_for_draw(true, true).unwrap();
         assert!(drawn.main_menu, "the menu owns the pointer and draws immersive");
         assert!(!drawn.cinematic);
