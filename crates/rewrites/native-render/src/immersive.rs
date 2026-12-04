@@ -714,9 +714,14 @@ pub fn drawn_cinematic() -> bool {
     lock().drawn_cinematic
 }
 
-/// [`eyes_in`] for the cinematic state now ([`set_cinematic`]).
+/// [`eyes_in`] for the game view's gather. The main-menu world view
+/// follows the headset even while its director sets the cinematic bit.
 pub fn pose_eyes(base: &RenderCamera, pose: &ImmersivePose) -> [RenderCamera; 2] {
-    eyes_in(base, pose, cinematic())
+    let flat = {
+        let state = lock();
+        state.cinematic && !state.menu
+    };
+    eyes_in(base, pose, flat)
 }
 
 /// The least near distance [`cover`] gives, world units: the near plane
@@ -2132,6 +2137,7 @@ mod tests {
         assert_eq!(base_camera(&camera), camera, "the gather uses the director");
         let base = drawn_base_camera(&camera);
         assert_eq!(base, camera, "the draw uses the director");
+        assert_eq!(pose_eyes(&base, &pose()), eyes(&camera, &pose()));
         assert_eq!(drawn_eyes(&base, &pose()), eyes(&camera, &pose()));
         assert!(latch_for_draw(false, false).unwrap().cinematic, "loading stays floating");
         set_menu(false);
