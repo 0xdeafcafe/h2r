@@ -75,7 +75,8 @@ use crate::app::commands::menu_bar::WindowItem;
 use crate::app::panel_state::{Fix, Panel};
 use crate::app::shell::Scope;
 use crate::app::shortcuts::{self, Context};
-use crate::app::{Action, Answer, App, EditChoice, NavAction, SaveTarget, Surface};
+use crate::app::{Action, Answer, App, Doc, EditChoice, NavAction, SaveTarget, Surface};
+use crate::play::pair::Request;
 use crate::theme::{self, Fonts, icon};
 use crate::viewport::{GizmoOp, Gpu, ViewportView};
 use layout::Keys;
@@ -668,7 +669,7 @@ impl Studio {
         // After the Map tab: Game in the same frame would take its focus.
         if focus_game && self.want_tab.is_none() {
             self.focus_game = false;
-            if matches!(scope, Scope::Level | Scope::Disc) {
+            if scope == Scope::Level {
                 self.play.focus_level_game();
                 ui.set_window_focus(Some(layout::focus_name(&self.keys.panels(scope).viewport).as_str()));
             } else {

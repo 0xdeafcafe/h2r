@@ -569,7 +569,6 @@ mod tests {
         app.dispatch(Action::OpenSource(temp.map("example")));
         let game = fake::Game::start("game-panel", "example", SessionKind::Local);
         fake::pair_for_view(&mut h.studio.play.play, &mut app, &game);
-        h.studio.play.focus_level_game();
 
         let path = temp.0.join("picture.ring");
         let writer = Ring::create(&path, (8, 8)).unwrap();
@@ -636,12 +635,9 @@ mod tests {
                     .any(|i| { i.window == "##studio-bar" && i.label.starts_with("No game") }),
                 "game link missing in {tool:?}",
             );
-            // Each scope has its own Game window (`game`, `engine-game`,
-            // `disc-game`); it shares the bottom tabs with the Console and
-            // Pending, so it need not be the front tab.
             assert!(
-                h.scene.items.iter().any(|i| i.window.contains("###") && i.window.ends_with("game")),
-                "Game tab missing in {tool:?}",
+                h.scene.items.iter().any(|i| i.window == "##studio-bar" && i.label == "Game"),
+                "Game destination missing in {tool:?}",
             );
             // No map is open, so F5 reaches Play and reports the missing map.
             let log_len = app.log().len();

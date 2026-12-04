@@ -99,7 +99,7 @@ impl Studio {
         }
     }
 
-    fn run_window_item(&mut self, item: WindowItem, app: &mut App, actions: &mut Vec<Action>) {
+    pub(super) fn run_window_item(&mut self, item: WindowItem, app: &mut App, actions: &mut Vec<Action>) {
         match item {
             NewMap => {
                 self.new_map = Some((String::new(), starter_map::Kind::Multiplayer));
