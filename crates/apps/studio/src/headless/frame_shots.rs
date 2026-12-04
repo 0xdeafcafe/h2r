@@ -33,6 +33,27 @@ fn here_share(h: &Headless, here: &str, bench: &str) -> f32 {
     left / (left + right)
 }
 
+/// Example gauges for block-out mode's shot: the figures of the doc's mockup, not read from a disc.
+fn example_gauges() -> blockout_build::Gauges {
+    use blockout_build::gauges::{Measured, Vehicle, VehicleMeasure};
+    blockout_build::Gauges {
+        biped: "example".into(),
+        stand: 0.72,
+        crouch: 0.50,
+        radius: 0.14,
+        jump_velocity: 1.2,
+        slope_degrees: 45.0,
+        run_speed: 1.9,
+        vehicles: vec![Vehicle {
+            name: "warthog".into(),
+            tag: "example".into(),
+            bound_radius: 1.0,
+            measure: VehicleMeasure { width: Some(1.8), height: Some(1.5), turn: Some(5.6) },
+        }],
+        measured: Measured { gravity: Some(1.2), ..Measured::default() },
+    }
+}
+
 fn hop(app: &mut App, a: Address, lens: &str, scope: Scope) {
     app.frame.chain.hop(Link { address: a, lens: lens.into(), selection: None, scope });
 }
@@ -93,6 +114,39 @@ fn the_frame_screens_render_with_one_shape() {
     assert_eq!(app.scenario_link(), Some(0));
     assert!(rect(&h, "bench-scenario").is_some(), "the scenario's own lens");
     assert!(rect(&h, "viewport").is_some(), "Here is the map");
+
+    // Block-out mode (blockout.md, "The block-out tools"): the courtyard's
+    // brushes with the ramp picked, over the grid, with the gauges stood at
+    // the origin and the Draft preview built. Example gauges: no disc here.
+    {
+        let doc = starter_map::Template::named("courtyard")
+            .expect("the courtyard template")
+            .structure
+            .expect("a structure");
+        app.blockout.open_in_memory("yard", doc, Some(example_gauges()));
+        app.blockout.selected = Some("ramp".into());
+        *app.session.camera_mut() = scenario_edit::geometry::Camera {
+            target: [0.0, 0.0, 0.0],
+            distance: 26.0,
+            ..Default::default()
+        };
+        shot(&mut h, &mut app, &dir, "0b-block-out");
+        assert!(
+            app.blockout.preview.built.is_some(),
+            "the courtyard builds for the Draft preview: {:?}",
+            app.blockout.preview.error
+        );
+        for id in ["blockout-mode", "blockout-grid", "blockout-cut"] {
+            assert!(
+                h.scene.items.iter().any(|i| i.label.contains(id)),
+                "block-out mode draws {id}: {:?}",
+                h.scene.items.iter().filter(|i| i.label.contains("blockout")).map(|i| &i.label).collect::<Vec<_>>()
+            );
+        }
+        assert!(rect(&h, "viewport").is_some(), "the World is still drawn");
+        app.blockout.on = false;
+        app.blockout.selected = None;
+    }
 
     // Placing, Here at 75 %: a placement picked in Here is a hop from the
     // scenario.

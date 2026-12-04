@@ -22,6 +22,8 @@ enum Tool {
     /// geometry (`app::bsp_areas`). The active one is the accent button.
     Objects,
     Geometry,
+    /// Block-out mode: the level's brushes on a grid (`app::blockout`).
+    Blockout,
     Move,
     Rotate,
     Scale,
@@ -51,9 +53,10 @@ enum Group {
 }
 
 impl Tool {
-    const ALL: [Tool; 19] = [
+    const ALL: [Tool; 20] = [
         Tool::Objects,
         Tool::Geometry,
+        Tool::Blockout,
         Tool::Move,
         Tool::Rotate,
         Tool::Scale,
@@ -75,11 +78,11 @@ impl Tool {
 
     /// How many of [`Self::ALL`], from its start, edit the level: the ones
     /// the Game panel's picture has too.
-    const EDITING: usize = 13;
+    const EDITING: usize = 14;
 
     fn group(self) -> Group {
         match self {
-            Tool::Objects | Tool::Geometry => Group::Mode,
+            Tool::Objects | Tool::Geometry | Tool::Blockout => Group::Mode,
             Tool::Move | Tool::Rotate | Tool::Scale | Tool::Axes => Group::Transform,
             Tool::Snap | Tool::Options => Group::Snap,
             Tool::Place | Tool::Volume | Tool::Delete | Tool::Duplicate => Group::Place,
@@ -98,6 +101,7 @@ impl Tool {
         match self {
             Tool::Objects => "Move objects",
             Tool::Geometry => "Edit area geometry",
+            Tool::Blockout => "Block-out: lay brushes on a grid",
             Tool::Move => "Move",
             Tool::Rotate => "Rotate",
             Tool::Scale => "Scale",
@@ -237,6 +241,15 @@ fn draw_tool(
             let id = if tool == Tool::Objects { "##area-objects" } else { "##area-geometry" };
             if button(ui, hint, glyph, id, mode.hint(), on) && !on {
                 actions.push(Action::Area(AreaAction::Mode(mode)));
+            }
+        }
+        Tool::Blockout => {
+            let on = app.blockout.on;
+            let tip = "Block-out: drag on the grid to place a box, click a brush to pick it";
+            if button(ui, hint, icon::MAP, "##blockout-mode", tip, on) {
+                if let Err(e) = app.blockout_set_mode(!on, None) {
+                    app.info(format!("block-out: {}", e.message));
+                }
             }
         }
         Tool::Move => gizmo(ui, viewport, hint, GizmoOp::Translate, icon::MOVE, "Move (W)"),

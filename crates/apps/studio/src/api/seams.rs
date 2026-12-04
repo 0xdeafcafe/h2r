@@ -233,6 +233,9 @@ pub fn register(api: &mut Api) {
     // blockout.gauges, .measure, .get and .build: a level's brushes judged
     // against the base's gauges and built into its map.
     api.register(Box::new(super::blockout_doc::BlockoutDoc));
+    // blockout.mode, .add, .set and .remove: the brushes edited as block-out
+    // mode edits them, one undo step an edit, the Draft preview rebuilt.
+    api.register(Box::new(super::blockout_edit::BlockoutEdit));
     // anim.*: a jmad's animations listed and one posed on the model that
     // uses it (app::anim), the Animation window's own path.
     api.register(Box::new(super::anim::Anim::default()));

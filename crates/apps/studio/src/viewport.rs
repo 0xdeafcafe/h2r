@@ -8,6 +8,7 @@
 //! a new entry where the cursor meets the level.
 pub(crate) mod area;
 pub(crate) mod cinematics;
+pub(crate) mod blockout;
 pub(crate) mod bsp_area;
 pub(crate) mod mirror;
 pub(crate) mod nav;
@@ -602,6 +603,8 @@ impl ViewportView {
         self.mesh_overlay(ui, app, GizmoSurface::Viewport, &drawn_by, origin, size);
         // The hovered and the selected BSP area, in the geometry mode.
         self.area_overlay(ui, app, &drawn_by, origin, size);
+        // Block-out mode: the grid, the gauges and the Draft preview.
+        blockout::overlay(ui, app, &drawn_by, origin, size);
         let (over_gizmo, using_gizmo) = (
             over_gizmo || over_area || over_brush,
             using_gizmo || using_area || using_brush,
@@ -702,6 +705,11 @@ impl ViewportView {
             cancel: !app.pairing.input.captured() && ui.is_key_pressed(Key::Escape),
             double: false,
         };
+        // Block-out mode takes the pointer: its tools place, pick and resize
+        // brushes (viewport/blockout.rs).
+        if blockout::input(ui, app, &pointer, press, hovered && !over_gizmo, size) {
+            return;
+        }
         let double =
             hovered && !alt && !over_gizmo && ui.is_mouse_double_clicked(MouseButton::Left);
         let editing_mesh = mesh_tool::mesh_target(app).is_some();

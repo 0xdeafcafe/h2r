@@ -18,6 +18,7 @@ mod layout;
 pub mod library;
 mod source_view;
 mod toolbar;
+mod blockout;
 pub(crate) mod tool_options;
 pub(crate) mod inspector;
 mod areas;
@@ -1339,6 +1340,7 @@ impl Studio {
                     viewport.draw(ui, app, gpu, actions);
                     play.overlay(ui, app, viewport.shown().map(|(r, _)| r));
                     tool_options::footer(ui, app, viewport.shown().map(|(r, _)| r));
+                    blockout::strip(ui, app, viewport.shown().map(|(r, _)| r));
                     if viewport.hovered() || viewport.looking() {
                         self.hint = Some(viewport.tool_hint().unwrap_or_else(|| {
                             "RMB look and fly · Alt+LMB orbit · MMB pan · Wheel dolly".into()
