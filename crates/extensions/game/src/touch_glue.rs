@@ -349,7 +349,7 @@ impl hooks::Feature for TouchGlue {
             // writes, so any fixed order will do. The Halo 1 weapon HUD's
             // sample runs outside, after every tick-end write.
             .after_feature(crate::skulls_custom::FEATURE)
-            .after_feature(crate::h1_hud_text::FEATURE);
+            .after_feature(crate::feature_ids::H1_HUD_TEXT);
         b.snapshot(hooks::SnapshotPolicy::forbid_while(touch_live));
         Ok(())
     }

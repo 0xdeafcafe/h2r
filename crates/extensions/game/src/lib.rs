@@ -37,6 +37,7 @@ pub mod forge_glue;
 // The markers Forge and the rules runtime draw, below both.
 pub mod markers_world;
 pub mod forge_hud;
+pub mod feature_ids;
 pub mod forge_view;
 pub mod forge_readout;
 pub mod forge_screens;

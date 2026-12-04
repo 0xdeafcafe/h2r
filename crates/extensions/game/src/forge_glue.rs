@@ -87,7 +87,7 @@ fn take_draft() -> Option<Draft> {
 }
 
 /// The feature's switch: `H2_FEATURES=-forge` turns Forge off.
-pub const FEATURE: &str = "forge";
+pub const FEATURE: &str = crate::feature_ids::FORGE;
 
 pub fn requested() -> Result<bool, String> {
     Ok(hooks::Switches::from_env()?.feature(FEATURE, true))
@@ -688,7 +688,7 @@ impl Feature for Hooks {
         })
         // Forge's input sits after every other tick-after hook.
         .after_feature(crate::cheats::FEATURE)
-        .after_feature(crate::h1_hud_text::FEATURE)
+        .after_feature(crate::feature_ids::H1_HUD_TEXT)
         .after_feature(crate::hud_kit::FEATURE)
         .after_feature(crate::skulls_custom::FEATURE)
         .after_feature(crate::touch_glue::FEATURE);

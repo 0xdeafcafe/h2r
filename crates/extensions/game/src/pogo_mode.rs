@@ -20,7 +20,7 @@
 //! themselves ([`crate::pogo_ride`]) are stepped by the superbounce mode.
 
 /// The feature's name.
-pub const FEATURE: &str = "pogo";
+pub const FEATURE: &str = crate::feature_ids::POGO;
 
 /// The feature.
 pub struct Pogo;

@@ -157,7 +157,7 @@ impl hooks::Feature for MatchCountdown {
                     Ok(hooks::Flow::Continue)
                 },
             )
-            .after_feature(crate::h1_hud_text::FEATURE)
+            .after_feature(crate::feature_ids::H1_HUD_TEXT)
             .context_only();
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         Ok(())

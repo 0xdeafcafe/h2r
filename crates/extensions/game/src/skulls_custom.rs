@@ -1297,7 +1297,7 @@ impl hooks::Feature for SkullsCustom {
                 Ok(())
             })
             // The Halo 1 weapon HUD samples after our skulls' writes.
-            .after_feature(crate::h1_hud_text::FEATURE);
+            .after_feature(crate::feature_ids::H1_HUD_TEXT);
         let (live, save, load) = (
             Arc::clone(&self.0),
             Arc::clone(&self.0),

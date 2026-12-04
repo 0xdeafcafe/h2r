@@ -219,7 +219,7 @@ impl hooks::Feature for Weapons {
             },
         )
         // A Superbounce game's stick answers the secondary pick first.
-        .after_feature(crate::pogo_mode::FEATURE);
+        .after_feature(crate::feature_ids::POGO);
         // The table is read again from the map's file when the map or
         // scenario differs; nothing here a snapshot would miss.
         b.snapshot(hooks::SnapshotPolicy::Stateless);

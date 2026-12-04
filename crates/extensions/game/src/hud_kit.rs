@@ -1794,7 +1794,7 @@ impl hooks::Feature for HudKit {
             .after_feature(crate::variant_ext::FEATURE)
             .after_feature(crate::aim_assist::FEATURE)
             .after_feature(crate::precision::FEATURE)
-            .after_feature(crate::h1_hud_text::FEATURE);
+            .after_feature(crate::feature_ids::H1_HUD_TEXT);
         // At the tick's end, after the features that change the tick's
         // state there; the kit writes only HUD state (the training slot,
         // the navpoint list), which none of them reads.
@@ -1803,7 +1803,7 @@ impl hooks::Feature for HudKit {
                 tick(&mut *c.ctx.memory(), points_region).map_err(fault)
             })
             .after_feature(crate::cheats::FEATURE)
-            .after_feature(crate::h1_hud_text::FEATURE)
+            .after_feature(crate::feature_ids::H1_HUD_TEXT)
             .after_feature(crate::skulls_custom::FEATURE)
             .after_feature(crate::touch_glue::FEATURE);
         // Notifications at the top of the tick, as our skulls' messages
@@ -1864,7 +1864,7 @@ impl hooks::Feature for HudKit {
                 },
             )
             .context_only()
-            .after_feature(crate::h1_hud_text::FEATURE);
+            .after_feature(crate::feature_ids::H1_HUD_TEXT);
         Ok(())
     }
 }

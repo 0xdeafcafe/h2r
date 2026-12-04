@@ -860,7 +860,7 @@ impl hooks::Feature for CheatsFeature {
             // and the held unit is never the parked one.
             .last()
             .after_feature(crate::editor_bots::host::FEATURE)
-            .after_feature(crate::forge_glue::FEATURE);
+            .after_feature(crate::feature_ids::FORGE);
         let c = Arc::clone(&self.0);
         let policy = Arc::clone(&self.1);
         b.tick()
@@ -886,7 +886,7 @@ impl hooks::Feature for CheatsFeature {
             // so it shows the state a cheat left (a bottomless-clip refill).
             .after_feature(crate::touch_glue::FEATURE)
             .after_feature(crate::skulls_custom::FEATURE)
-            .after_feature(crate::h1_hud_text::FEATURE);
+            .after_feature(crate::feature_ids::H1_HUD_TEXT);
         let live = Arc::clone(&self.0);
         b.snapshot(hooks::SnapshotPolicy::forbid_while(move || {
             snapshot_live(&live)

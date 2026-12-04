@@ -272,9 +272,9 @@ impl Feature for HandAimGlue {
             .after_feature(crate::touch_glue::FEATURE)
             .after_feature(crate::head_look_glue::FEATURE)
             .after_feature(crate::skulls_custom::FEATURE)
-            .after_feature(crate::h1_hud_text::FEATURE)
+            .after_feature(crate::feature_ids::H1_HUD_TEXT)
             .after_feature(crate::cheats::FEATURE)
-            .after_feature(crate::forge_glue::FEATURE)
+            .after_feature(crate::feature_ids::FORGE)
             .after_feature(crate::hud_kit::FEATURE);
         b.snapshot(hooks::SnapshotPolicy::forbid_while(move || {
             live.load(Ordering::Relaxed).then(|| "hand aim is live (host input outside the pad record)".to_string())

@@ -791,7 +791,7 @@ impl Feature for GruntCarryGlue {
             // place is what the tick starts from.
             .last()
             .after_feature(crate::cheats::FEATURE)
-            .after_feature(crate::forge_glue::FEATURE)
+            .after_feature(crate::feature_ids::FORGE)
             .after_feature(crate::editor_bots::host::FEATURE);
         b.tick()
             .after("carry a grunt: hold the carried actors", move |call| {
