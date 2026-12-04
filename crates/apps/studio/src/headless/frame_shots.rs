@@ -1,4 +1,4 @@
-//! The frame's screens (docs/apps/studio/frame.md, "Screens"), drawn
+//! The frame's screens (docs/apps/studio/frame.md, "The window"), drawn
 //! headless over an invented tree and map, one PNG each, in
 //! `<temp>/studio-frame-shots/`. Each screen is also checked for its shape:
 //! the global bar and chain rows, Here and the Bench either side of the one

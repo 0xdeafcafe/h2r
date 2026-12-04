@@ -70,29 +70,10 @@ away" says. A tab's editor is always in the centre.
 
 ### The document header
 
-Every document draws the same one-row strip above its editor
-(`ui/doc_header.rs`, one function every surface calls;
-[studio-redesign.md](studio-redesign.md), "The shell", has the row over
-the viewport, with its tools):
-
-```
-+------------------------------------------------------------------------------------+
-| (o pogo . new *)                                               [Studio | In game]  |
-+------------------------------------------------------------------------------------+
-| (o Disc . not in a project) [Add to project]                   [Studio | In game]  |
-+------------------------------------------------------------------------------------+
-```
-
-| Part | What it is |
-|---|---|
-| Chip | where the document lives: on the disc and in no package, **edited** by a package, **new** in one, or a package's own item. A `*` marks unsaved edits. Its tooltip is the trail (package, kind, path); a click lists the kind and origin badge the Browser shows, the edit target the next edit goes to, **Show in Browser**, **New from this...** and **Add to package** |
-| **Add to project** | drawn while the document is in no package: it picks the edit target when there is none, else adds the document to it |
-| **In game** | previews the document in the one game session ("Shared patterns") |
-
-The Edit menu holds the rest for the document in front
-(`doc_header::edit_menu`): **Undo**, **Redo**, **Revert**, **Check**,
-**Links**, **Open with**, **Show in Browser** and **New from this...**.
-**Save** is File's (Cmd+S).
+The Bench's header is the strip over every editor ([frame.md](frame.md),
+"The window"): type and name, reach and origin, the edit strip and the
+lenses. **Undo**, **Redo** and **Check** are Edit's; **Save** is File's
+(Cmd+S).
 
 Back and forward are Alt+Left and Alt+Right and the mouse's side buttons
 (the history of `app/navigation.rs`: the tag history keeps the selection
@@ -100,7 +81,7 @@ inside tags, and `DocTrail` keeps the documents of every kind brought to
 the front, so Back from a tag returns to the variant that led to it). A
 script, a variant and a playlist file are the `item:` of the package
 that carries them (`App::doc_asset`), and a HUD opened from a package is
-that package. The breadcrumb is the bar's.
+that package. The chain row is the breadcrumb.
 
 ### Package one changed field
 
