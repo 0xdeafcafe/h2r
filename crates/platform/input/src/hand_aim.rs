@@ -916,7 +916,8 @@ mod tests {
             let mut h = HandAim::new();
             let mut f = Frame { aim_p: [0.3, -0.4, -0.35], ..frame() };
             let plane = f.camera[0] + wall;
-            go(&mut h, &mut f, |o, d| Some((f.camera[0] + 3.0 - o[0]) / d[0]));
+            let near = f.camera[0] + 3.0;
+            go(&mut h, &mut f, |o, d| Some((near - o[0]) / d[0]));
             let mut seen = None;
             let out = go(&mut h, &mut f, |o, d| {
                 let t = (plane - o[0]) / d[0];

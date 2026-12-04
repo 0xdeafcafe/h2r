@@ -37,13 +37,19 @@ pub struct TapImage {
     pub rgba: Vec<u8>,
 }
 
+/// The texture a request holds: the GPU's, or nothing without the `gpu` feature.
+#[cfg(feature = "gpu")]
+type Held = wgpu::Texture;
+#[cfg(not(feature = "gpu"))]
+type Held = ();
+
 struct Armed {
     seq: u64,
     request: TapRequest,
     /// Runs of the named stage seen so far.
     seen: usize,
     /// The snapshot the frame took last, for an engine texture.
-    held: Option<wgpu::Texture>,
+    held: Option<Held>,
     /// When it was armed, and how many frames had walked by then.
     at: Instant,
     walks: u64,
@@ -167,6 +173,7 @@ pub(crate) fn waiting() -> bool {
     lock().armed.is_some()
 }
 
+#[cfg(feature = "gpu")]
 /// The snapshot texture a frame took ([`crate::snapshot_gpu::Snapshots::take`]).
 pub(crate) fn note_snapshot(view: &wgpu::TextureView) {
     if let Some(a) = lock().armed.as_mut().filter(|a| a.request.source == TapSource::EngineTexture(17)) {
@@ -176,7 +183,7 @@ pub(crate) fn note_snapshot(view: &wgpu::TextureView) {
 
 /// What the walk should read now: after `stage` ran (`Some(name)`), or at
 /// the frame's end (`None`). The request stays armed until [`answer`].
-pub(crate) fn pending(stage: Option<&str>) -> Option<(u64, TapRequest, Option<wgpu::Texture>)> {
+pub(crate) fn pending(stage: Option<&str>) -> Option<(u64, TapRequest, Option<Held>)> {
     let mut s = lock();
     let a = s.armed.as_mut()?;
     match (stage, &a.request.after_stage) {
@@ -209,6 +216,7 @@ pub(crate) fn answer(seq: u64, result: Result<TapImage, String>) {
 }
 
 /// Texels of an RGBA8 or BGRA8 texture as RGBA rows.
+#[cfg(feature = "gpu")]
 pub(crate) fn rgba(format: wgpu::TextureFormat, mut bytes: Vec<u8>) -> Result<Vec<u8>, String> {
     use wgpu::TextureFormat as F;
     match format {
@@ -295,6 +303,7 @@ mod tests {
         assert!(parse_target("depth").is_err());
     }
 
+    #[cfg(feature = "gpu")]
     #[test]
     fn bgra_is_swapped_and_other_formats_are_refused() {
         assert_eq!(rgba(wgpu::TextureFormat::Bgra8Unorm, vec![1, 2, 3, 4]).unwrap(), vec![3, 2, 1, 4]);
