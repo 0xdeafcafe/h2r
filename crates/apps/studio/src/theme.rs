@@ -67,6 +67,9 @@ pub const TERMINAL_SYMBOLS: &[(u32, u32)] = &[
 ];
 
 /// The 16-bit codepoints outside [`TERMINAL_SYMBOLS`], as inclusive ranges.
+/// Every window's padding; popups take it back from a bar that pushed its own.
+pub const WINDOW_PADDING: [f32; 2] = [10.0, 8.0];
+
 pub fn terminal_symbol_excludes() -> Vec<(u32, u32)> {
     let mut out = Vec::new();
     let mut next = 1u32;
@@ -610,7 +613,7 @@ pub fn apply(style: &mut Style) {
     style.set_frame_border_size(0.0);
     style.set_popup_border_size(1.0);
     style.set_tab_border_size(0.0);
-    style.set_window_padding([10.0, 8.0]);
+    style.set_window_padding(WINDOW_PADDING);
     style.set_frame_padding([8.0, 5.0]);
     style.set_item_spacing([8.0, 6.0]);
     style.set_item_inner_spacing([6.0, 4.0]);

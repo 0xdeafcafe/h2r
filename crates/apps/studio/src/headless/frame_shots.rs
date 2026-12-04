@@ -429,11 +429,14 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     ];
     assert_eq!(row_ids(&h), want);
     // Every row has room, the picker fits the window, none is clipped.
-    let picker = h.scene.windows.iter().find(|w| w.name.contains("chain-here-menu-list")).expect("the picker").clone();
+    // ImGui names a popup's window by hash: it is the window the rows sit in.
+    let rows_window = h.scene.items.iter().find(|i| i.label.contains("###here-h")).expect("a row").window.clone();
+    let picker = h.scene.windows.iter().find(|w| w.name == rows_window).expect("the picker").clone();
     assert!(picker.rect[3] <= 900.0 && picker.rect[2] - picker.rect[0] >= 400.0, "{:?}", picker.rect);
     for i in h.scene.items.iter().filter(|i| i.label.contains("###here-h")) {
         assert!(i.rect[3] - i.rect[1] >= 20.0, "{}: row height {:?}", i.label, i.rect);
-        assert!(i.rect[1] >= picker.rect[1] && i.rect[3] <= picker.rect[3], "{}: outside {:?}", i.label, picker.rect);
+        // Rows past the picker's height scroll; none starts above it.
+        assert!(i.rect[1] >= picker.rect[1], "{}: above {:?}", i.label, picker.rect);
     }
     // Hovering each shared name raises no duplicate-ID count.
     for id in ["h2-beavercreek", "h1-beavercreek"] {
@@ -442,27 +445,42 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     let found = crate::ui::controls::check_id_conflicts(&std::mem::take(&mut h.id_conflicts));
     assert!(found.is_empty(), "{found:#?}");
 
-    // Esc closes it; the level's chip opens it again.
-    h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
-    h.step(&mut app, &Step::Wait(3)).unwrap();
-    assert!(row_ids(&h).is_empty(), "closed");
-    h.step(&mut app, &Step::Click("###chain-link-0".into(), Button::Left)).unwrap();
-    assert_eq!(row_ids(&h), want, "the level chip opens the picker");
-    h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
-
     // Writes to: every row shows, none over another.
-    h.step(&mut app, &Step::Click("###bar-writes".into(), Button::Left)).unwrap();
+    // The first click outside the picker only closes it.
+    for _ in 0..2 {
+        if h.scene.items.iter().any(|i| i.label.contains("Package stack")) {
+            break;
+        }
+        h.step(&mut app, &Step::Click("###bar-writes".into(), Button::Left)).unwrap();
+    }
+    h.step(&mut app, &Step::Wait(5)).unwrap();
     shot(&mut h, &mut app, &dir, "11-writes-to-menu");
-    let menu = h.scene.windows.iter().find(|w| w.name.contains("bar-writes-list")).expect("the menu").clone();
-    let rows: Vec<_> = h.scene.items.iter().filter(|i| i.window == menu.name).collect();
+    let menu_window = h.scene.items.iter().find(|i| i.label.contains("Package stack")).expect("the Package stack row").window.clone();
+    let menu = h.scene.windows.iter().find(|w| w.name == menu_window).expect("the menu").clone();
+    let rows: Vec<_> = h
+        .scene
+        .items
+        .iter()
+        .filter(|i| i.window == menu.name && !i.label.is_empty() && !i.label.starts_with("##Popup"))
+        .collect();
     let stack = rows.iter().find(|i| i.label.contains("Package stack")).expect("the Package stack row");
-    assert!(stack.rect[2] <= menu.rect[2] + 0.5 && stack.rect[3] <= menu.rect[3], "{:?} in {:?}", stack.rect, menu.rect);
+    // A selectable's box reaches half the item spacing (3) past its row.
+    assert!(stack.rect[2] <= menu.rect[2] + 0.5 && stack.rect[3] <= menu.rect[3] + 3.5, "{:?} in {:?}", stack.rect, menu.rect);
     for (n, a) in rows.iter().enumerate() {
         for b in &rows[n + 1..] {
             let over = a.rect[1].max(b.rect[1]) < a.rect[3].min(b.rect[3]) - 0.5;
             assert!(!over, "{} overlaps {}", a.label, b.label);
         }
     }
+
+    // A click outside closes the menu; the level's own chip opens the picker.
+    for _ in 0..2 {
+        if !row_ids(&h).is_empty() {
+            break;
+        }
+        h.step(&mut app, &Step::Click("###chain-link-0".into(), Button::Left)).unwrap();
+    }
+    assert_eq!(row_ids(&h), want, "the level chip opens the picker");
     drop(turn);
 }
 

@@ -395,7 +395,21 @@ pub fn menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> Option<PopupTo
     }
     let shown = if text.is_empty() { CHEVRON.to_owned() } else { format!("{text} {CHEVRON}") };
     record_shown(Kind::Menu, &label, &shown);
-    ui.begin_popup(format!("##{id}-list"))
+    // A bar draws with no vertical window padding; its menus keep the
+    // theme's, or the list's first and last rows are cut at its edges.
+    let [x, y] = crate::theme::WINDOW_PADDING;
+    // SAFETY: on the UI thread's context; pushed for the popup's Begin and
+    // popped right after it, inside the same frame.
+    unsafe {
+        dear_imgui_rs::sys::igPushStyleVar_Vec2(
+            dear_imgui_rs::sys::ImGuiStyleVar_WindowPadding as i32,
+            dear_imgui_rs::sys::ImVec2_c { x, y },
+        );
+    }
+    let popup = ui.begin_popup(format!("##{id}-list"));
+    // SAFETY: pops the one var pushed above.
+    unsafe { dear_imgui_rs::sys::igPopStyleVar(1) };
+    popup
 }
 
 /// Bound the size of the next popup (the one a [`menu`] opens next): at
