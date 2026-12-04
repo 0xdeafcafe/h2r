@@ -1485,13 +1485,14 @@ pub mod tests {
         clear_immersive();
         let headset = input::backend::headset::Headset::global();
         let mut pose = sample(1, 0);
-        pose.origin = Origin { yaw: std::f32::consts::FRAC_PI_2, p: [1.0, 0.0, 0.0] };
+        // Recentred at the head's height, so the eye-height clamp lifts nothing.
+        pose.origin = Origin { yaw: std::f32::consts::FRAC_PI_2, p: [1.0, 1.6, 0.0] };
         let hand = |p: [f32; 3], v: [f32; 3]| {
             let at = input::hands::Pose { q: [0.0, 0.0, 0.0, 1.0], p };
             input::hands::Hand { grip: at, aim: at, v, w: [0.0; 3], ok: 3 }
         };
         // A hand at the origin's position, moving along LOCAL -Z.
-        pose.hands = Some([hand([1.0, 0.0, 0.0], [0.0, 0.0, -1.0]); 2]);
+        pose.hands = Some([hand([1.0, 1.6, 0.0], [0.0, 0.0, -1.0]); 2]);
         pose.pad = Some(input::backend::headset::PadSample { b: 1, edge: 2, rt: 1.0, ..Default::default() });
         assert!(apply_immersive(pose));
         let stored = input::hands::current().expect("hands stored");

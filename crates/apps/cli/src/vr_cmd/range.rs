@@ -121,7 +121,9 @@ pub struct Slot {
 /// compare equal.
 pub fn handle(id: &str) -> String {
     let tail = id.rsplit('.').next().unwrap_or(id);
-    tail.trim_start_matches("0x").to_ascii_lowercase()
+    let hex = tail.trim_start_matches("0x").trim_start_matches("0X");
+    // One spelling whatever the padding: a handle is a 32-bit word.
+    u32::from_str_radix(hex, 16).map_or_else(|_| hex.to_ascii_lowercase(), |v| format!("{v:08x}"))
 }
 
 /// A weapon `world.query` lists as lying in the world: a weapon a unit
