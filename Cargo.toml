@@ -170,6 +170,9 @@ opt-level = 2
 opt-level = 2
 [profile.dev.package.lifted]
 opt-level = 2
+# The oracle rig steps the interpreter over its own memory (sim-h1 tests).
+[profile.dev.package.sim-h1]
+opt-level = 2
 
 # The UI preview's canvas and blur: the tests that render every screen state
 # spend their time here, minutes unoptimised.
