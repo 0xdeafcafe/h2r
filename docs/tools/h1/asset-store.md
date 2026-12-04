@@ -1,0 +1,428 @@
+# Halo 1 in the tag store: assets once, levels built on load
+
+Status: Design. Nothing here is built; "What it replaces" names the code that does the job today, and "Slices" is the build order.
+Code: none yet. It stands on `crates/formats/tags/src/repo/` (`TagRepo`, `closure`, `build::to_tag_set`), `crates/tools/workspace/src/level.rs` (`assemble`, images by `LevelId`) and `crates/tools/h1map` (`H1Map`, Xbox and Custom Edition).
+Switch: none. One setting, `game.sandbox` ("Settings").
+
+```text
+ halo1.iso (Xbox, v5) ─┐                       ┌─ halo1\... assets, once per key
+ CE maps (0x261) ──────┴─ h2 import halo1 ───► │  halo1\levels\... scenario + BSP per level
+                                               └─ <store>/halo1/ index, levels, errors
+ halo2.iso ───────────── h2 tags extract ────► Halo 2's tags, same store
+
+ load (level, sandbox) ─► image hit? ─ yes ─► serve
+                             │ no
+                             ▼
+       closure(scenario, globals) through the sandbox table ─► to_tag_set ─► build ─► keep image
+```
+
+Every Halo 1 asset is converted once into the tag store
+([tag-repo.md](../../formats/tags/tag-repo.md)) under the `halo1\` path
+prefix, beside Halo 2's tags. A level is its scenario, its BSPs and its
+placements, all naming those shared assets by key. The map the game opens
+is built when it loads, for one (level, sandbox) pair, and kept. The
+sandbox is a data table that applies to any level of the store, Halo 1's
+or Halo 2's. No Halo 2 map is a base: a build holds what its scenario and
+globals reach and nothing else.
+
+## Tag paths
+
+| Halo 1 source | Key in the store |
+|---|---|
+| tag `<path>`, converted to Halo 2 group `<g>` | `halo1\<path>.<g>` |
+| one tag giving several Halo 2 tags of different groups (a model and its render model) | the same path, one file per group |
+| one tag giving two tags of one group | `halo1\<path>\<part>.<g>`, `<part>` named by the converter |
+| a scenario, its BSPs, its lightmaps | `halo1\<scenario path>.scnr`, `halo1\<bsp path>.sbsp`, `.ltmp`: the same rule, no special folder |
+| a Halo 2 tag | its retail path, no prefix |
+
+The path is Halo 1's own, lower case, read from the source map at import.
+No path is written in this repository. A later game takes its own prefix
+(`halo3\`) by the same rule. A reference inside a converted tag is a
+`Ref(key)` to another `halo1\` key, or to a Halo 2 key where the engine
+needs a Halo 2 tag (a shader template, a HUD definition): written by the
+converter on purpose, never as a substitute for a Halo 1 tag it could not
+convert.
+
+## Per asset, per level, per build
+
+| Stored once per key (`halo1\`) | Stored once per level | Made at build, never stored as tags |
+|---|---|---|
+| bitmaps | scenario (`scnr`): placements, palettes, scripts, AI squads and zones, cutscene data, recordings | the globals (`matg`) with the sandbox's player, item list and health fields |
+| shaders | structure BSP (`sbsp`): geometry, collision, MOPP, clusters, portals | the scenario with the sandbox's swaps applied |
+| models, collision models, physics, animation graphs | lightmap (`ltmp`) and its bitmap pages | the sound gestalt (`ugh!`) over the closure's sounds |
+| effects, particles, decals, lens flares, lights | level text | the simulation table, string table, datums |
+| sounds (shield, weapon, ambience, dialogue), looping sounds | the level's entry in `<store>/halo1/levels/` | |
+| skies | | |
+| weapons, projectiles, damage effects, vehicles, bipeds, equipment, scenery, devices | | |
+| text lists, HUD definitions | | |
+
+A per-asset conversion reads the source tag, the source tags it inlines
+(a model's collision and physics), and Halo 2 template tags from the store
+by key. It never reads the level it was found in or a sandbox. That is the
+rule that lets one conversion serve every map.
+
+## Sources and dedup
+
+| Source | Read by | Gives |
+|---|---|---|
+| Xbox disc (`halo1.iso`, cache version 5) | `h1map::disc::Disc`, `H1Map` | the campaign and the disc's multiplayer maps |
+| Custom Edition maps (`0x261`), with `bitmaps.map`, `sounds.map`, `loc.map` beside them | `H1Map::open_ce` ([map-format.md](assets/map-format.md), "Custom Edition") | the six PC-only multiplayer maps |
+
+The user supplies Custom Edition maps from their own legal copy. No code,
+doc or message names or downloads an archive.
+
+**Order.** Sources are imported in a fixed order: the Xbox disc's maps
+(campaign in level order, then multiplayer by name), then Custom Edition
+maps by name.
+
+| Case | Result |
+|---|---|
+| a level on both the disc and a CE map | the disc's; the CE map is skipped and the report says so |
+| a key seen before with the same inputs hash | not converted again; the level names the stored tag |
+| a key seen before in the same kind of source with other inputs | a variant file (`tags/<path>.<g>~<h>`), named in that level's entry, read only by that level |
+| a key the disc holds, met again in a CE map | the disc's tag. The CE content is not converted; the report counts the keys |
+| a key only CE holds | converted and stored as the key's main file |
+
+The **inputs hash** of a key is the SHA-256 of the converter version, the
+source tag's bytes with addresses taken out (block addresses as offsets,
+raw data by its own hash) and the same for each tag the conversion inlines
+and each Halo 2 template it reads. Xbox and CE bytes of one tag differ by
+build (vertex and resource layout), so their hashes never match: the
+"disc wins by key" row is what dedups across the two, not the hash.
+
+Sandbox lookups ("The sandbox table") read main files only, so a Halo 1
+weapon on a Halo 2 map is the disc's.
+
+```text
+<store>/tags/halo1/<path>.<g>      a converted tag (main file), variants beside it
+<store>/halo1/sources.txt          each source file: kind, SHA-256, the levels it gave
+<store>/halo1/index                per key: inputs hash, source, converter version
+<store>/halo1/levels/<stem>.toml   scenario key, kind (campaign | multiplayer), native sandbox, variants by key
+<store>/halo1/errors.txt           per level: its named conversion errors
+<store>/halo1/revision             SHA-256 over the index and the level entries
+```
+
+**Errors.** A Halo 1 tag no converter handles is an error naming the
+level, the group and the path. It is recorded for the key, and every level
+whose closure reaches the key has no entry in `levels/` and is listed in
+`errors.txt`. Other levels import. No Halo 2 tag is put in its place.
+
+## The sandbox table
+
+A sandbox is a content item (kind `sandbox`), one YAML file per game. It
+is data: no Rust names a weapon.
+
+| File | Sandbox |
+|---|---|
+| `content/core/sandboxes/halo2.sandbox.yaml` | Halo 2's |
+| `content/halo1/sandboxes/halo1.sandbox.yaml` | Halo 1's (offered when the store has `halo1\` tags) |
+
+```yaml
+sandbox: halo1
+name: Halo 1
+prefix: 'halo1\'          # where this sandbox's tags are in the store; '' for Halo 2
+health: halo1             # halo1 | halo2 (docs/extensions/h1-runtime/health.md)
+hud: halo1
+player:
+  multiplayer: { group: bipd, words: [<words>] }
+  campaign:    { group: bipd, words: [<words>] }
+roles:
+  weapon.rifle.automatic:  { group: weap, words: [<words>] }
+  weapon.rifle.precision:  { group: weap, words: [<words>], when: precision }
+  vehicle.light.wheeled:   { group: vehi, words: [<words>] }
+  equipment.grenade.frag:  { group: eqip, words: [<words>] }
+  equipment.health:        none            # this sandbox has no such item: the spawn is dropped
+aliases:
+  weapon.rifle.burst: weapon.rifle.precision   # a role this game lacks, filled by another of its roles
+starting: [weapon.rifle.automatic, weapon.sidearm]
+keep:
+  - scripted               # objects a script names stay the level's own
+  - placed-bipeds          # cutscene casts stay the level's own
+```
+
+| Field | Meaning |
+|---|---|
+| `roles` | role name to the one tag of this sandbox that fills it. `words` match the last part of a tag path under `prefix`, as `h1convert::sandbox` matches today, so no tag list from either game is in git |
+| `none` | the role is known and has no item here; its spawns are dropped |
+| `aliases` | a role this game has no item for, sent to one of its own roles |
+| `when: precision` | the row used when the game variant starts players with a precision weapon (`boot::precision` applies it at game start) |
+| `player`, `starting` | the globals' player unit and the multiplayer item list |
+| `keep` | placement kinds the swap leaves alone |
+
+**Resolution (`workspace::sandbox::resolve`).** Every sandbox file in the
+set is resolved against the store: each row must match exactly one tag, or
+the sandbox is refused with the row's name. A placed object's role is the
+role whose resolved tag it is, in whichever sandbox file holds it. The
+target sandbox's row for that role (or its alias) gives the replacement.
+
+| Placed object | In the build |
+|---|---|
+| has a role, target has a row | the target's tag |
+| has a role, target says `none` | dropped |
+| has a role, target has neither row, alias nor `none` | a build error naming the role and the sandbox file |
+| has no role in any file (scenery, devices, most of a level) | itself |
+| sandbox is the level's native one | itself, the table is not consulted |
+
+The role names are ours. The first table carries the rows of
+`h1convert::sandbox::TABLE`, `PRECISION` and the weapon list, and
+`h1campaign::h2assets::SWAPS`, as words.
+
+## Build on load
+
+```mermaid
+flowchart TD
+  A[guest opens a level's map] --> B[vfs level backend: level + sandbox in force]
+  B --> C{image for the key?}
+  C -- yes --> S[serve through StoreFile]
+  C -- no --> D[SandboxSource over TagRepo: edited matg and scnr, all else passes through]
+  D --> E[closure from globals and scenario]
+  E --> F[to_tag_set, gestalt, simulation table]
+  F --> G[TagSet::build, split into image + extents]
+  G --> S
+```
+
+`workspace::level::assemble` gains the sandbox. With the native sandbox
+and no package over a retail level, the level is still the disc's bytes
+with no image. Every other case is an image under `<data>/store/images/`,
+kept by its `LevelId`.
+
+| In the key (`content::LevelInputs`) | Changes when |
+|---|---|
+| scenario key | another level |
+| sandbox id and the SHA-256 of its resolved rows (each row's key and content hash) | another sandbox, an edited table, a changed sandbox tag |
+| `<store>/halo1/revision` (Halo 1 levels and Halo 1 sandbox) | any import that changed a tag or a level entry |
+| `extract.toml` identity and versions | Halo 2 extracted again |
+| the package set, as today | a package over the level |
+| builder version | the layout code |
+
+A changed input is a new id, so a stale image is never served; nothing is
+compared at load beyond the key. `h2 import halo1` and `h2 tags extract`
+delete images whose recorded store revision is not the current one.
+
+The build runs on the opening thread, behind the loading screen. The lobby
+starts it when the map or the sandbox is chosen
+(`workspace::level::warm`), so the open is usually a hit. `closure.missing`
+that is not empty fails the build with the keys; the open fails with that
+text and the game returns to the menu. A network game's peers build the
+same image: the `LevelId` travels as a retail level's identity does
+([asset-store.md](../workspace/asset-store.md), "Identity on the network and in films").
+
+## Settings
+
+| Setting | Values | Applies |
+|---|---|---|
+| `game.sandbox` | `native` (default: the level's own game), or a sandbox id in the set (`halo1`, `halo2`) | the level's next load |
+| `halo1.hud` | unchanged | the next game start |
+
+One row, "Sandbox", on the pregame screens (`game_core::h1_options`
+becomes that row, shown for every map, opening a picker of the sandboxes in
+the set). `game_core::sandbox::set` stores the id; the vfs level backend
+reads it at each open, and `Backend::map_changed` reports a level whose
+key moved so `boot::map_slots` drops the cached copy.
+
+The health model follows the sandbox: the build writes the sandbox id in
+the image's entry, and `health::set_mode` takes the `health` field of the
+sandbox the loaded image was built for, in place of `model_for_map`'s
+reading of the map name. `H2_HEALTH_MODEL` stays the debug override
+([health.md](../../extensions/h1-runtime/health.md), "The switch").
+
+The engine is Halo 2's in every sandbox. `health` is the one behaviour a
+sandbox changes.
+
+## Import CLI
+
+```sh
+h2 import halo1 [iso] [--ce DIR]... [--data DIR] [--disc H2ISO] [--force] [--only <level>]...
+h2 h1 store status [--data DIR]      # sources, levels, keys per group, variants, CE keys skipped
+h2 h1 store errors [--data DIR]      # errors.txt, by level
+h2 tags build <store> <scenario> --sandbox <id> --out <map>   # the load path's build, to a file
+```
+
+| Part | Behaviour |
+|---|---|
+| `[iso]` | default `disc/halo1.iso`; absent is allowed when `--ce` is given |
+| `--ce DIR` | a folder of the user's CE maps with their resource maps. Default: `halo1-ce/` beside the Halo 2 disc, when present |
+| needs | Halo 2 extracted to the store first (templates are read by key); the import says so and stops otherwise |
+| rerun | a source whose SHA-256 is in `sources.txt` under the current converter version is skipped; `--force` converts all |
+| output | per source: levels imported, keys new, reused, variant, skipped for the disc's; then the error count |
+| exit | non-zero when any level has errors |
+
+`h2 play`, `run` and `serve` run it before boot through the `halo1`
+package's `convert` item, as today. `content/halo1/convert/halo1.convert.toml`
+loses `halo2_assets` and `sandboxes`.
+
+## What it replaces
+
+| Deleted | Its job goes to |
+|---|---|
+| `crates/tools/h1convert/src/fresh.rs`, `scratch.rs`, `compact.rs` pruning of a base | the store build: closure from the level's own scenario |
+| `crates/tools/h1campaign/src/scratch.rs` | the same |
+| `crates/tools/h1campaign/src/h2assets.rs` | `halo2.sandbox.yaml` rows on a Halo 1 level |
+| `crates/tools/h1campaign/src/donor.rs` | closure: a Halo 2 `char` is read from the store by key, whichever retail map held it |
+| `crates/tools/h1convert/src/sandbox.rs` (`TABLE`, `PRECISION`, the weapon list) | the two sandbox files |
+| `crates/tools/h1convert/src/apply.rs` `precision_swaps` and the manifest's `precision` | `when: precision` rows |
+| `crates/runtime/vfs/src/variants.rs` (`ContentVariants`, `VariantFiles`, `SandboxChoice`) | the vfs level backend keyed by (level, sandbox) |
+| the assets half of `crates/runtime/vfs/src/campaign_maps.rs` (`with_assets`) | the same |
+| `crates/extensions/game-core/src/h1_variants.rs` | `game_core::sandbox` |
+| settings `multiplayer.halo1_sandbox`, `campaign.halo1_assets`; `H2_HALO1_SANDBOX`, `H2_HALO1_ASSETS` | `game.sandbox` |
+| `tags::repo::converted::halo1_mp_stem`, `halo1_campaign_stem`, `halo1_metadata` | `<store>/halo1/levels/` |
+| `crates/apps/cli/src/h1_import.rs` `Job`, `SANDBOXES`, the per-variant stamp | the per-source import and `sources.txt` |
+| the two-variant registration in `boot::new_maps` | one level per map |
+
+`workspace::converted::store_converted` and the `.converted` markers stay
+for the Map Pack install. The per-tag converters stay (`h1-assets`,
+`h1objects`, `h1convert::structure`, `shad`, `sky`, `h1campaign::scenario`,
+`ai`, `scripts`): each writes loose tags into the store in place of
+editing a base map's set.
+
+## Rules and limits
+
+- No silent fallback to a Halo 2 tag: an unhandled Halo 1 tag is a named
+  error, a sandbox row that matches nothing or two tags is a named error,
+  a role with no row is a named error.
+- Halo 2's engine everywhere; Halo 1's health model is the one exception.
+- No game data in git: the sandbox files hold role names and match words,
+  the store is under the data root.
+- A per-asset conversion is a function of its inputs hash. A converter that
+  needs the level is converting a per-level tag and belongs in the scenario
+  or BSP step.
+- A level entry is written last, after every tag its closure reaches is in
+  the store.
+
+## Tests
+
+| What | Where | Data |
+|---|---|---|
+| key scheme, source order, dedup rows, inputs hash | `crates/tools/h1store/tests/` | invented maps |
+| sandbox parse, resolve, each "Placed object" row, both shipped files parse | `crates/tools/workspace/tests/sandbox.rs` | invented store |
+| build for (level, sandbox): closure holds no key outside what the scenario and globals reach; the key moves with each input in "Build on load" | `crates/tools/workspace/tests/level_sandbox.rs` | invented store |
+| a retail level with the native sandbox is still the disc's bytes | the existing `level` tests | invented store |
+| import of the disc and of CE maps: every level has an entry or named errors; a second import converts nothing | `#[ignore]` tests in `crates/apps/cli/src/h1_import_tests.rs` | owner's disc and maps |
+| behaviour parity | `h2 parity`, `scripts/h1-parity.sh` ([parity.md](../../extensions/h1-runtime/parity.md)) | owner's disc |
+
+The parity suite is kept whole. Its runner opens a level by stem with
+`game.sandbox` set to `halo1`, where it opens a per-sandbox stem today; its
+cases, measurements and tolerances do not change. It passes on the same
+cases before the old path is deleted (slice 7).
+
+## Not verified
+
+- **S** Tags of one key differ between two Xbox maps often enough to
+  matter. Verify: the variant count in `h2 h1 store status` after the
+  first disc import.
+- **S** A disc tag serves a CE level that names the same key (the CE
+  build of a shared tag has no behaviour the PC-only maps rely on).
+  Verify: the six maps load and the parity cases that apply pass.
+- **S** A loose `snd!` in the store carries what the per-build gestalt
+  needs. Verify: a round trip of one converted sound through
+  `to_tag_set` in slice 3.
+- **S** Build time on a miss is short enough to sit behind the loading
+  screen. Verify: time the first load of the largest campaign level, as a
+  note under `notes/`.
+- The CE text readers (`ustr`, `font`, `hmt `) do not read resource-map
+  tags ([map-format.md](assets/map-format.md), "Custom Edition").
+- Halo 1 AI characters stay retail Halo 2 `char` tags in every sandbox;
+  roles for characters are not designed here.
+
+## Slices
+
+Each slice is one lane. Slices on one row of "Runs with" may run together,
+two at a time.
+
+| # | Slice | Needs | Runs with |
+|---|---|---|---|
+| 1 | Store layout and sources | - | 2 |
+| 2 | Sandbox table | - | 1 |
+| 3 | Assets into the store | 1 | 4 |
+| 4 | Objects into the store | 1 | 3 |
+| 5 | Levels into the store, the import command | 3, 4 | 6 |
+| 6 | Build on load | 1, 2 | 5 |
+| 7 | Settings, health, deletions, parity | 5, 6 | - |
+
+### 1. Store layout and sources
+
+- **Files:** new crate `crates/tools/h1store` (`key.rs` path scheme,
+  `sources.rs` discovery and order over `h1map`, `index.rs` the
+  `<store>/halo1/` files, `inputs.rs` the inputs hash, `put.rs` storing a
+  `LooseTag` as main, reused or variant).
+- **Accept:** `cargo xtask test -p h1store`: one test per row of "Sources
+  and dedup" on invented maps; a level entry is refused while a key of
+  its closure is missing or errored; `revision` moves when a tag or an
+  entry changes and not otherwise.
+
+### 2. Sandbox table
+
+- **Files:** `crates/tools/workspace/src/sandbox.rs` (parse, `resolve`,
+  `SandboxSource: TagSource`), the `sandbox` item kind where package items
+  are parsed, `content/core/sandboxes/halo2.sandbox.yaml`,
+  `content/halo1/sandboxes/halo1.sandbox.yaml` with the rows of
+  `h1convert::sandbox` and `h2assets::SWAPS`.
+- **Accept:** `cargo xtask test -p workspace sandbox`: each "Placed
+  object" row; a row matching none or two tags is refused by name; both
+  shipped files parse and hold the same role set or an alias or `none`
+  for each missing role; `h2 package check content/` is clean.
+
+### 3. Assets into the store
+
+- **Files:** `crates/tools/h1-assets` (`bitmaps`, `sounds`, `models`,
+  `sky`, `text`), `crates/tools/h1convert/src/shad.rs`, `sky_shaders.rs`,
+  `textures.rs`, `lens.rs`: each gains a `to_store` entry returning
+  `LooseTag`s with `halo1\` refs, written through `h1store::put`.
+- **Accept:** synthetic tests per kind: output keys follow "Tag paths",
+  every `Ref` is a `halo1\` key or a listed Halo 2 template, an unhandled
+  group is the named error. `#[ignore]`: one disc map's assets convert,
+  and a second map adds only its new keys.
+
+### 4. Objects into the store
+
+- **Files:** `crates/tools/h1objects` (`convert*.rs`, `rebuild.rs`,
+  `particles.rs`, `physics.rs`, `coll.rs`, `h1hud`), the effect and
+  particle converters: the same `to_store` shape, templates read from the
+  store by key and counted in the inputs hash.
+- **Accept:** synthetic tests as slice 3; the existing `h1objects` tests
+  and `verify.rs` checks pass on the stored tags; `#[ignore]`: the disc's
+  weapons, vehicles, bipeds and equipment are in the store once each.
+
+### 5. Levels into the store, the import command
+
+- **Files:** `crates/tools/h1convert/src/structure.rs`, `collision.rs`,
+  `clusters.rs`, `placements.rs`, `ambience.rs`,
+  `crates/tools/h1campaign/src/scenario.rs`, `ai/`, `scripts/`,
+  `cutscenes.rs`, `recordings.rs` (scenario and BSP as loose tags naming
+  `halo1\` keys), `crates/apps/cli/src/h1_import.rs` (per source, the CLI
+  of "Import CLI", `h2 h1 store status|errors`),
+  `content/halo1/convert/halo1.convert.toml`.
+- **Accept:** synthetic: a level's closure from its scenario holds no key
+  outside `halo1\` and the listed Halo 2 templates. `#[ignore]` in
+  `h1_import_tests.rs`: the disc imports with an entry or named errors per
+  level; CE maps add the PC-only levels and skip the rest; a second import
+  converts nothing.
+
+### 6. Build on load
+
+- **Files:** `crates/tools/workspace/src/level.rs` (`assemble` with a
+  sandbox, `warm`, the key's new inputs in `content::LevelInputs`, image
+  sweep), `crates/formats/tags/src/repo/build.rs` (build from a
+  `TagSource` and explicit `BuildOptions`, no retail manifest), a vfs level
+  backend in `crates/runtime/vfs` serving by (level, sandbox), `h2 tags
+  build --sandbox`.
+- **Accept:** `cargo xtask test -p workspace level_sandbox` and
+  `-p vfs`: hit and miss, each key input moves the id, a missing key fails
+  with its name, a native retail level is the disc's bytes, an open file
+  keeps its image when the sandbox changes and `map_changed` reports it.
+  All on an invented store, so the slice does not wait for slice 5.
+
+### 7. Settings, health, deletions, parity
+
+- **Files:** `crates/extensions/game-core/src/sandbox.rs` (new),
+  `h1_options.rs`, `setting_defs`, `health.rs`, `boot::new_maps`,
+  `boot::precision`, `scripts/h1-parity.sh` and the parity runner's level
+  open, every file in "What it replaces", and the docs that describe them
+  ([multiplayer.md](multiplayer/multiplayer.md),
+  [campaign.md](campaign/campaign.md),
+  [switches.md](../../runtime/switches.md), [README.md](README.md)).
+- **Accept:** `cargo xtask test -p game-core -p boot --features` as the
+  boot tests need; `git grep` finds no `ContentVariants`, `SandboxChoice`,
+  `halo1_mp_stem` or `h2assets`; a windowed boot loads one Halo 1
+  multiplayer map in both sandboxes and one Halo 2 map in Halo 1's; the
+  parity suite passes on the cases it passes today.
