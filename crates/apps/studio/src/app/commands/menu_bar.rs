@@ -43,7 +43,6 @@ menu_items! {
     Local => ("local-axes", "View", "Gizmo in local axes", "X"),
     SnapGrid => ("snap-grid", "View", "Snap to grid", ""),
     SnapAngles => ("snap-angles", "View", "Snap angles", ""),
-    ResetLayout => ("reset-layout", "View", "Reset layout", ""),
     Play => ("play", "View / Game", "Play", "F5"),
     Stop => ("stop", "View / Game", "Stop", "Shift+F5"),
     Pair => ("pair", "View / Game", "Pair with the running game", ""),

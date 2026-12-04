@@ -58,7 +58,7 @@ mod slot_art;
 mod markers;
 mod tool_options;
 mod markers_check;
-mod bench;
+pub(crate) mod bench;
 mod world;
 pub(crate) use world::move_place as world_move;
 mod mirror;
@@ -594,6 +594,13 @@ pub const METHODS: &[MethodDef] = &[
         "{}",
     ),
     def(
+        m::CHAIN_LAYOUT,
+        "The frame's one divider and its drawer: `here` sets Here's share of the window against the Bench (75, 50 or 20, as ` steps them), `drawer` opens a drawer tab (library, patches, problems, generate, console) or closes it with \"\". Answers the layout; chain.get carries it as `layout`",
+        r#"{"here?":"75|50|20","drawer?":"string"}"#,
+        r#"{"here":"integer","drawer":"string|null"}"#,
+        r#"{"here":20,"drawer":"library"}"#,
+    ),
+    def(
         m::DOC_LIST,
         "Every document: each tool's, then each open tag tab's (its own undo stack); open, its name, dirty, undo and redo",
         "{}",
@@ -997,7 +1004,7 @@ pub const METHODS: &[MethodDef] = &[
         "Ask the Studio window to perform a menu item.",
         r#"{"item":"string"}"#,
         r#"{"queued":"string"}"#,
-        r#"{"item":"reset-layout"}"#,
+        r#"{"item":"snap-grid"}"#,
     ),
     planned(m::AI_ASK, "Ask the Studio chat panel", r#"{"prompt":"string"}"#, "Studio chat"),
     def(

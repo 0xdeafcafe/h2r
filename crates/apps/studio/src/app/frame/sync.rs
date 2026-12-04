@@ -1,0 +1,134 @@
+//! The chain and the app kept in step (docs/apps/studio/frame.md, "The
+//! frame"): a placement picked in Here is a hop to it from Here; a link
+//! reached on the chain brings the app to it (a tag shown in the field
+//! panel, a placement selected in the level). A document with no address
+//! (a variant, a playlist, a screen) brings the chain back to Here, so the
+//! Bench shows it.
+use scenario_edit::BlockKind;
+use scenario_edit::layout::BLOCKS;
+use tags::defs::fourcc_text;
+use ::tags::repo::TagKey;
+
+use super::{Link, Scope};
+use crate::app::graph::Address;
+use crate::app::{App, Doc, NavAction, places, tag_api};
+
+/// The address of a placement of the open level.
+pub fn place_address(map: &str, kind: BlockKind, index: usize) -> Option<Address> {
+    let def = BLOCKS.iter().find(|d| d.kind == kind && d.object_type.is_some())?;
+    Some(Address::Other {
+        kind: "place".into(),
+        rest: format!("{map}/{}/{index}", places::slug(def.label)),
+    })
+}
+
+/// A document the chain has no address for: the Bench shows it at Here.
+pub fn off_chain(doc: Doc) -> bool {
+    !matches!(doc, Doc::Map | Doc::Tag(_))
+}
+
+impl App {
+    /// Run once a frame before the frame draws.
+    pub fn sync_bench(&mut self) {
+        // A document with no address came to the front: back to Here.
+        let front = self.front_doc();
+        if front != self.frame.front_seen {
+            self.frame.front_seen = front;
+            if front.is_some_and(off_chain) {
+                self.frame.chain.restore(None);
+            }
+        }
+        // A placement picked in Here: a hop to it from Here.
+        let selected = match self.session.selection().as_slice() {
+            [one] => Some(*one),
+            _ => None,
+        };
+        if selected != self.frame.selection_seen {
+            self.frame.selection_seen = selected;
+            let map = places::here_map(self);
+            match (selected, map) {
+                (Some((kind, index)), Some(map)) => {
+                    if let Some(address) = place_address(&map, kind, index) {
+                        let showing = self.frame.chain.current().map(|l| &l.address);
+                        if showing != Some(&address) {
+                            self.frame.chain.restore(None);
+                            self.frame.chain.hop(Link {
+                                address: address.clone(),
+                                lens: "primary".into(),
+                                selection: None,
+                                scope: Scope::Level(map),
+                            });
+                        }
+                        self.frame.synced = Some(address);
+                    }
+                }
+                (None, _) => {
+                    // The selection cleared in Here: a placement's bench
+                    // closes back to Here.
+                    let place = self
+                        .frame
+                        .chain
+                        .current()
+                        .is_some_and(|l| matches!(&l.address, Address::Other { kind, .. } if kind == "place"));
+                    if place {
+                        self.frame.chain.restore(None);
+                    }
+                }
+                _ => {}
+            }
+        }
+        // The link in front brought the app to it, once per arrival.
+        let current = self.frame.chain.current().map(|l| l.address.clone());
+        if current == self.frame.synced {
+            return;
+        }
+        self.frame.synced = current.clone();
+        match current {
+            Some(Address::Tag { key, .. }) => self.show_tag(&key),
+            Some(Address::Other { kind, rest }) if kind == "place" => {
+                if let Ok(Some(p)) = places::find(self, &rest) {
+                    let at = (p.kind, p.index);
+                    self.frame.selection_seen = Some(at);
+                    if self.session.selection().as_slice() != [at] {
+                        self.dispatch(crate::app::Action::Select(Some(at)));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Show a tag in the field panel: the open level's own copy when it
+    /// holds one, else the first map's that does, read only.
+    pub(crate) fn show_tag(&mut self, key: &TagKey) {
+        let text = format!("{}:{}", fourcc_text(key.group), key.path);
+        if self.session.is_open() {
+            self.sync_tags();
+            if let Some(id) = tag_api::find_tag(&self.tags, &text) {
+                self.tag_browse = None;
+                if let Err(e) = self.navigate(NavAction::Open(vec![id])) {
+                    return self.error(e);
+                }
+                self.frame.front_seen = Some(Doc::Tag(id));
+                self.open_doc(Doc::Tag(id));
+                self.frame.front_seen = self.front_doc();
+                return;
+            }
+        }
+        let map = self
+            .index()
+            .ok()
+            .and_then(|ix| ix.reach(&Address::tag(key)))
+            .and_then(|maps| maps.into_iter().next());
+        let Some(map) = map else {
+            return self.error(format!("{text}: no map holds it (or the Index is still building)"));
+        };
+        match self.open_browse(&map) {
+            Ok(mut b) => {
+                b.doc.selected = tag_api::find_tag(&b.doc, &text);
+                self.tag_browse = Some(b);
+            }
+            Err(e) => self.error(format!("tags: {e}")),
+        }
+    }
+}

@@ -773,7 +773,7 @@ mod tests {
         app.dispatch(Action::OpenSource(path));
         h.frames(&mut app, 12).unwrap();
         assert!(!h.studio.level_shows_game());
-        h.studio.request_game_dock();
+        app.preview.focus_game = true;
         h.frames(&mut app, 12).unwrap();
         assert!(h.studio.level_shows_game());
     }
@@ -992,57 +992,6 @@ mod tests {
     }
 
     /// An invented weapon in a fake tags repository: the Edit menu's
-    /// Links, drawn, lists the model the weapon names, and the path names
-    /// the tag. Skipped without a wgpu adapter.
-    #[test]
-    fn the_header_menu_lists_the_links_of_a_weapon_in_a_fake_repository() {
-        use crate::app::{Doc, shell_tests, tag_tests};
-        use ::tags::repo::{Body, LooseTag, Node, Region, TagKey, TagRepo, Tree, Value as Field};
-        let Some((_turn, mut h)) = tags_headless() else {
-            return;
-        };
-        let dir = shell_tests::Temp::new("header-links");
-        let mut app = shell_tests::app(&dir.0);
-        let key = |g: &[u8; 4], p: &str| TagKey::new(map::FourCC(*g), p);
-        let weapon = key(b"weap", "objects\\test\\blaster");
-        let model = key(b"hlmt", "objects\\test\\blaster_model");
-        let tag = |k: &TagKey, refs: Vec<(u32, TagKey)>| LooseTag {
-            key: k.clone(),
-            body: Body::Tree(Tree {
-                region: Region::Metadata,
-                nodes: vec![Node {
-                    bytes: vec![0; 32],
-                    count: 1,
-                    size: 32,
-                    align: 4,
-                    fields: refs.into_iter().map(|(at, r)| (at, Field::Ref(r))).collect(),
-                }],
-                raws: Vec::new(),
-                losses: Vec::new(),
-            }),
-        };
-        let mut repo = TagRepo::create(app.tags_root()).unwrap();
-        repo.put(&tag(&weapon, vec![(0, model.clone())])).unwrap();
-        repo.put(&tag(&model, Vec::new())).unwrap();
-        app.dispatch(Action::OpenDoc(Doc::Tag(tag_tests::weap_id())));
-        assert_eq!(
-            app.doc_asset(Doc::Tag(tag_tests::weap_id())).as_deref(),
-            Some("tag:weap:objects\\test\\blaster")
-        );
-        let c = crate::ui::doc_header_crumbs(&app, "tag:weap:objects\\test\\blaster").unwrap();
-        assert_eq!((c.origin.as_str(), c.kind.as_str()), ("Disc", "Objects"));
-        h.frames(&mut app, 4).unwrap();
-        h.step(&mut app, &Step::Click("Edit".into(), Button::Left)).unwrap();
-        h.frames(&mut app, 3).unwrap();
-        h.step(&mut app, &Step::Click("Links".into(), Button::Left)).unwrap();
-        h.frames(&mut app, 3).unwrap();
-        assert!(
-            h.scene.find("tag:hlmt:objects\\test\\blaster_model").is_ok(),
-            "the Links menu lists the weapon's model"
-        );
-        assert!(h.scene.find("Show all in the Browser").is_ok());
-    }
-
     /// A double-click in the Tags tree and the same `shell.*` calls leave
     /// the same tabs: the documents open, front and close without a strip.
     /// Skipped without a wgpu adapter.
@@ -1406,19 +1355,17 @@ mod tests {
     }
 
     fn pick_disc_blaster(h: &mut Headless, app: &mut App, button: Button) {
-        // The Content browser is the front tab of the left node; the disc's
-        // tag list is the Tags tab behind it.
-        h.studio.bring_tags_forward();
-        h.frames(app, 3).unwrap();
-        for dir in ["objects  (", "test  ("] {
-            h.step(app, &Step::Click(dir.into(), Button::Left)).unwrap();
-            h.frames(app, 2).unwrap();
-        }
-        let row = app.disc_index.borrow_mut().index(app)
-            .row_for("example", crate::app::tag_tests::weap_id().0).unwrap();
-        h.step(app, &Step::Click(format!("###disc-tag-{row}"), button)).unwrap();
-        // The Inspector and the bytes show for a tag in front: a double
-        // click opens it, and a single click only picks it.
+        // A hop to the weapon from Here: the Bench shows its fields.
+        let _ = button;
+        let key = ::tags::repo::TagKey::new(map::FourCC(*b"weap"), "objects\\test\\blaster");
+        app.frame.chain.restore(None);
+        app.frame.chain.hop(crate::app::frame::Link {
+            address: crate::app::graph::Address::tag(&key),
+            lens: "primary".into(),
+            selection: None,
+            scope: crate::app::frame::Scope::Everywhere,
+        });
+        h.frames(app, 2).unwrap();
         let weapon = crate::app::Doc::Tag(crate::app::tag_tests::weap_id());
         if app.front_doc() != Some(weapon) {
             app.dispatch(Action::OpenDoc(weapon));
@@ -2375,36 +2322,30 @@ mod tests {
     /// The rows shown, bar the baked packages' own tags (the Pogo Stick's
     /// weapons are in every tree), sorted.
     fn shown(h: &Headless) -> Vec<String> {
-        let mut v = h.studio.browser.shown.clone();
+        let mut v = h.studio.library.shown();
         v.retain(|row| !row.contains("\\multiplayer\\pogo\\"));
         v.sort();
         v
     }
 
-    /// The browser lists the invented tree's rows (one for a shared tag,
-    /// one with its variants for a tag the maps hold differently), the
-    /// Kind picker and the search narrow them, a double-click on a map's
-    /// scenario row opens the map's editor, and the Packages root lists
-    /// the set. Skipped without a wgpu adapter.
+    /// The Library lists the invented tree's rows on the Repository (one
+    /// for a shared tag, one row for a tag the maps hold differently), the
+    /// search narrows them, and a double-click on a row is a hop to it:
+    /// the chain gains its link and the Bench shows it. Skipped without a
+    /// wgpu adapter.
     #[test]
-    fn the_browser_lists_the_tree_and_a_double_click_opens_its_editor() {
-        use crate::app::Doc;
+    fn the_library_lists_the_tree_and_a_double_click_hops_to_a_row() {
         use crate::script::{Button, Step};
-        // Tall enough that the list's last row shows above the drawer.
         let Some((_turn, mut h)) = headless_sized([1280.0, 1100.0]) else { return };
-        let t = crate::app::map_cards_tests::Temp::new("browser-panel");
+        let t = crate::app::map_cards_tests::Temp::new("library-panel");
         let data = t.0.join("data");
         browser_tree(&data);
-        let map = t.0.join("example.map");
-        std::fs::write(&map, fixture::fixture()).unwrap();
         let mut app = App::new();
         app.set_data_root(data);
-        app.dispatch(Action::OpenSource(map));
-        app.dispatch(Action::CloseDoc(Doc::Map));
-        assert_eq!(app.front_doc(), None);
-        app.set_scope(crate::app::shell::Scope::Disc);
+        app.start_index();
+        app.wait_index();
         h.frames(&mut app, 4).unwrap();
-        h.scene.find("win:disc-browser").unwrap();
+        h.scene.find("win:here-library").unwrap();
         assert_eq!(
             shown(&h),
             [
@@ -2414,43 +2355,22 @@ mod tests {
                 "tag:weap:objects\\weapons\\rifle",
             ]
         );
-        // A tag which differs between maps still occupies one row.
-        assert!(h.scene.find("##browser-tag:bitm:objects\\pixels-v-1").is_err());
-        // The rifle's package edit is its badge.
-        h.scene.find("[edited by kit-test]").unwrap();
-
-        // The Kind picker and the search narrow the list.
-        h.studio.browser.kind = Some("Maps".into());
-        h.frames(&mut app, 2).unwrap();
-        assert_eq!(
-            shown(&h),
-            ["tag:scnr:scenarios\\example", "tag:scnr:scenarios\\other"]
-        );
-        h.studio.browser.kind = None;
-        h.step(&mut app, &Step::Click("##browser-search".into(), Button::Left))
-            .unwrap();
-        h.step(&mut app, &Step::Type("weapons rifle".into())).unwrap();
+        // The search narrows the list.
+        h.step(&mut app, &Step::Click("##library-text-here".into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Type("rifle".into())).unwrap();
         h.frames(&mut app, 2).unwrap();
         assert_eq!(shown(&h), ["tag:weap:objects\\weapons\\rifle"]);
-        // Packages have a workspace outside the tag catalogue.
-        app.set_scope(crate::app::shell::Scope::Package);
-        h.frames(&mut app, 2).unwrap();
-        assert!(h.studio.browser.shown.contains(&"package:kit-test".to_owned()));
-        app.set_scope(crate::app::shell::Scope::Disc);
-        h.studio.browser.kind = Some("Maps".into());
-        h.frames(&mut app, 2).unwrap();
-
-
-        // A double-click on the map's scenario opens the map's editor.
+        // A double-click hops to the row from Here.
         h.step(
             &mut app,
-            &Step::Click("##browser-tag:scnr:scenarios\\example".into(), Button::Double),
+            &Step::Click("##lib-here-tag:weap:objects\\weapons\\rifle".into(), Button::Double),
         )
         .unwrap();
         h.frames(&mut app, 2).unwrap();
-        assert_eq!(app.loaded_map(), Some("example"));
-        assert_eq!(app.front_doc(), Some(Doc::Map));
-        assert_eq!(app.tool, crate::ToolKind::Scenario);
+        let link = app.frame.chain.current().expect("a link in front");
+        assert_eq!(link.address.to_string(), "tag:weap:objects\\weapons\\rifle");
+        assert_eq!(link.scope, crate::app::frame::Scope::Everywhere);
+        h.scene.find("win:bench-head").unwrap();
     }
 
     /// The Problems panel lists the rows it was given, and a double-click
@@ -2497,6 +2417,7 @@ mod tests {
             },
             &SOURCES,
         );
+        app.frame.drawer = Some(crate::app::frame::Drawer::Problems);
         h.studio.problems.focus = 4;
         h.frames(&mut app, 6).unwrap();
         assert_eq!(h.studio.problems.shown, [0, 1]);
@@ -2510,11 +2431,9 @@ mod tests {
         h.step(&mut app, &Step::Click("##problem-1".into(), Button::Double))
             .unwrap();
         h.frames(&mut app, 3).unwrap();
-        assert!(
-            h.studio.browser.shown.iter().any(|a| a.starts_with("item:pogo:")),
-            "{:?}",
-            h.studio.browser.shown
-        );
+        // A package finding names its item: the Library holds tags only.
+        assert!(app.problems.reveal.is_none());
+        assert!(app.log().iter().any(|l| l.status.text().contains("item:pogo:0")));
     }
 
     /// New from this uses the edit target picker and opens the copy.

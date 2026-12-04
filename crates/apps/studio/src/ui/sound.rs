@@ -32,7 +32,7 @@
 //! have heights of their own; they never take the leftover height.
 use std::sync::Arc;
 
-use dear_imgui_rs::{Condition, MouseButton, Ui};
+use dear_imgui_rs::{MouseButton, Ui};
 use map::TagId;
 use tags::sound::MOUTH_HZ;
 
@@ -159,8 +159,7 @@ pub fn window(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi) {
         return;
     };
     let key: Key = (app.shown_map_name().map(str::to_owned), id);
-    ui.window("Sound###sound")
-        .size([440.0, 380.0], Condition::FirstUseEver)
+    super::frame::pane(ui.window("Sound###sound"), dear_imgui_rs::WindowFlags::empty())
         .build(|| {
             ui.text(format!("{} {name}", icon::SOUND));
             body(ui, app, gpu, st, id, key);

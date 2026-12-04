@@ -8,7 +8,7 @@ mod terminal;
 
 use std::sync::LazyLock;
 
-use dear_imgui_rs::{Condition, Key, Ui, WindowFlags, WindowKey};
+use dear_imgui_rs::{Key, Ui, WindowFlags, WindowKey};
 
 use super::layout;
 use crate::app::{App, shell::Scope};
@@ -73,19 +73,12 @@ impl ConsoleUi {
             self.reveal = Some(seq);
             self.focus = 3;
         }
-        // For an ini predating the Console, give its new window a home in
-        // this scope's existing layout, beside Log.
-        if let Some(dock) = layout::dock_id(anchor) {
-            ui.set_next_window_dock_id_with_cond(dock.into(), Condition::FirstUseEver);
-        }
+        let _ = anchor;
         self.shell_focused = false;
         let key = key(scope);
         let focus = self.focus > 0;
         self.focus = self.focus.saturating_sub(1);
-        ui.window(key).focused(focus).build(|| {
-            if !layout::shows(key) {
-                return;
-            }
+        super::frame::pane(ui.window(key), dear_imgui_rs::WindowFlags::empty()).focused(focus).build(|| {
             self.focus = 0;
             self.draw(ui, app, fonts);
         });

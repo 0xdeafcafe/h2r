@@ -247,6 +247,103 @@ pub struct Frame {
     pub hovered: Option<Address>,
     /// What the World is asked to draw (`app::world`).
     pub world: super::world::World,
+    /// Here's share of the window against the Bench: the one divider.
+    pub split: Split,
+    /// The drawer's open tab; `None` shows only its tab row.
+    pub drawer: Option<Drawer>,
+    /// The link the app was last brought to (`App::sync_bench`): a tag
+    /// shown in the field panel, a placement selected.
+    pub synced: Option<Address>,
+    /// The level's selection as `sync_bench` last saw it.
+    pub selection_seen: Option<(scenario_edit::BlockKind, usize)>,
+    /// The front document as `sync_bench` last saw it.
+    pub front_seen: Option<super::Doc>,
+}
+
+/// Here's share of the window: the divider's three stops (` cycles them).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Split {
+    /// Here at 75 %: placing in the level.
+    Wide,
+    #[default]
+    Half,
+    /// Here at 20 %: the bench has the room.
+    Narrow,
+}
+
+impl Split {
+    pub const ALL: [Split; 3] = [Split::Wide, Split::Half, Split::Narrow];
+
+    pub fn percent(self) -> u32 {
+        match self {
+            Split::Wide => 75,
+            Split::Half => 50,
+            Split::Narrow => 20,
+        }
+    }
+
+    pub fn from_percent(p: u64) -> Option<Split> {
+        Self::ALL.into_iter().find(|s| u64::from(s.percent()) == p)
+    }
+
+    /// The next stop, as ` steps: 75, 50, 20, 75.
+    pub fn next(self) -> Split {
+        match self {
+            Split::Wide => Split::Half,
+            Split::Half => Split::Narrow,
+            Split::Narrow => Split::Wide,
+        }
+    }
+
+    /// The stop nearest a share of the width (a drag of the divider).
+    pub fn nearest(share: f32) -> Split {
+        Self::ALL
+            .into_iter()
+            .min_by(|a, b| {
+                let d = |s: Split| (s.percent() as f32 / 100.0 - share).abs();
+                d(*a).total_cmp(&d(*b))
+            })
+            .unwrap_or_default()
+    }
+}
+
+/// A tab of the drawer under Here and the Bench.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Drawer {
+    Library,
+    Patches,
+    Problems,
+    Generate,
+    Console,
+}
+
+impl Drawer {
+    pub const ALL: [Drawer; 5] =
+        [Drawer::Library, Drawer::Patches, Drawer::Problems, Drawer::Generate, Drawer::Console];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Drawer::Library => "library",
+            Drawer::Patches => "patches",
+            Drawer::Problems => "problems",
+            Drawer::Generate => "generate",
+            Drawer::Console => "console",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Drawer::Library => "Library",
+            Drawer::Patches => "Patches",
+            Drawer::Problems => "Problems",
+            Drawer::Generate => "Generate",
+            Drawer::Console => "Console",
+        }
+    }
+
+    pub fn parse(id: &str) -> Option<Drawer> {
+        Self::ALL.into_iter().find(|d| d.id() == id)
+    }
 }
 
 /// The default scope of a hop: an explicit ask wins, then the scope the
@@ -573,6 +670,8 @@ impl super::App {
         self.loaded = Some(map.to_owned());
     }
 }
+
+pub mod sync;
 
 #[cfg(test)]
 mod tests;

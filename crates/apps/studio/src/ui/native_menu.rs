@@ -181,7 +181,7 @@ fn title(app: &App, entry: Entry) -> String {
         Entry::Clip(K::Cut) => "Cut".to_owned(),
         Entry::Clip(K::Copy) => "Copy".to_owned(),
         Entry::Clip(_) => "Paste".to_owned(),
-        Entry::Home => "Home".to_owned(),
+        Entry::Home => "Here".to_owned(),
         Entry::Review => "Review".to_owned(),
         Entry::Chat => "Chat".to_owned(),
         Entry::CheatSheet => "Keyboard shortcuts".to_owned(),
@@ -281,8 +281,6 @@ pub(super) fn menus(app: &App) -> Vec<Menu> {
                 item(Entry::Home),
                 item(Entry::Review),
                 item(Entry::Chat),
-                sep(),
-                win(W::ResetLayout),
             ],
         },
         Menu {
@@ -351,7 +349,7 @@ impl Studio {
                 };
                 (c.item(app).action.is_some(), checked)
             }
-            Entry::Home => (true, app.home_front()),
+            Entry::Home => (true, app.frame.chain.cursor.is_none()),
             Entry::Review => (true, self.show_review),
             Entry::Chat => (true, self.show_chat),
             Entry::Clip(_) | Entry::CheatSheet | Entry::Std(_) => (true, false),
@@ -385,11 +383,8 @@ impl Studio {
                 let context = interact::context();
                 actions.extend(self.clip_command(ui, app, command, context));
             }
-            Entry::Home => {
-                if !app.home_front() {
-                    actions.push(Action::ShowHome);
-                }
-            }
+            // Here: the chain back to its first link; nothing closes.
+            Entry::Home => app.frame.chain.restore(None),
             Entry::Review => self.show_review = !self.show_review,
             Entry::Chat => self.show_chat = !self.show_chat,
             Entry::CheatSheet => interact::toggle_sheet(),

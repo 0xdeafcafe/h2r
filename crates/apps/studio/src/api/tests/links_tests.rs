@@ -308,12 +308,6 @@ fn a_script_document_is_the_item_of_the_package_that_carries_it() {
     assert_eq!(item_id(&set, Kind::Playlist, "hill"), None);
     assert_eq!(app.doc_asset(Doc::Variant), None);
     assert_eq!(app.doc_asset(Doc::Playlists), None);
-    // The header's path for an item names its package, its kind and its source.
-    let c = crate::ui::doc_header_crumbs(&app, "item:modes-test:1").unwrap();
-    assert_eq!(
-        (c.origin.as_str(), c.kind.as_str(), c.leaf.as_str()),
-        ("modes-test", "variant", "scripts/hill.variant.rules")
-    );
 }
 
 #[test]

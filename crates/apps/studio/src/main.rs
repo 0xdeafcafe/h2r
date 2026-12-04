@@ -875,13 +875,15 @@ impl ApplicationHandler for Runner {
             WindowEvent::HoveredFile(_) => studio::ui::interact::files_hover(true),
             WindowEvent::HoveredFileCancelled => studio::ui::interact::files_hover(false),
             // A source file (a WAV, a PNG, a model YAML) goes into the
-            // package the Browser shows or has selected, else the edit
-            // target; a variant file opens as a variant; a map, a disc
+            // package the Packages bench shows, else the edit target; a variant file opens as a variant; a map, a disc
             // image or a folder opens as the source; any other file is
             // refused with the reason (`app::interact`, `drop.apply`).
             WindowEvent::DroppedFile(path) => {
                 studio::ui::interact::files_hover(false);
-                let package = win.studio.browser.drop_package();
+                let package = match self.app.frame.chain.current().map(|l| &l.address) {
+                    Some(studio::app::graph::Address::Other { kind, rest }) if kind == "pkg" => Some(rest.clone()),
+                    _ => None,
+                };
                 self.app.dispatch(Action::Drop {
                     payload: studio::app::interact::Payload::Files(vec![path]),
                     target: studio::app::interact::Target::Window { package },

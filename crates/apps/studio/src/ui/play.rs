@@ -880,8 +880,10 @@ impl PlayUi {
         use crate::play::Apply;
         let p = &mut self.play;
         let mut action = None;
-        let focus = std::mem::take(&mut app.pairing.open_pending);
-        ui.window(key).focused(focus).build(|| {
+        if std::mem::take(&mut app.pairing.open_pending) {
+            app.frame.drawer = Some(crate::app::frame::Drawer::Patches);
+        }
+        super::frame::pane(ui.window(key), dear_imgui_rs::WindowFlags::empty()).build(|| {
             super::patches::section(ui, app);
             if !app.pairing.journal.is_empty() {
                 ui.separator_with_text("Already in the game");

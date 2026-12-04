@@ -2,7 +2,7 @@
 //! `anim.*`. The timeline, Curves tab, and viewport key the same channels.
 
 use anim_edit::{AnimDoc, Gesture};
-use dear_imgui_rs::{Condition, MouseButton, Ui};
+use dear_imgui_rs::{MouseButton, Ui};
 use dear_imgui_wgpu::ExternalTextureId;
 use dear_imguizmo::{GuizmoExt, Mode, Operation};
 use map::TagId;
@@ -152,8 +152,7 @@ pub fn window(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi) {
         st.edit.end_pointer_edit();
         return;
     };
-    ui.window("Animation###animation")
-        .size([560.0, 730.0], Condition::FirstUseEver)
+    super::frame::pane(ui.window("Animation###animation"), dear_imgui_rs::WindowFlags::empty())
         .build(|| {
             ui.text(format!("{} {name}", icon::RUN));
             body(ui, app, gpu, st, id);

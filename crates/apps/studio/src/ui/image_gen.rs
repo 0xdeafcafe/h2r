@@ -54,7 +54,7 @@ pub fn window(
     }
 }
 
-fn body(
+pub(super) fn body(
     ui: &Ui,
     app: &mut App,
     dialogs: bool,
