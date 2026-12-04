@@ -99,6 +99,24 @@ pub enum Error {
         /// Its cache version.
         version: u32,
     },
+    /// Two Custom Edition files have the same stem.
+    #[error("{a} and {b} are both level {stem}: rename one")]
+    DuplicateStem {
+        /// The shared stem.
+        stem: String,
+        /// One file.
+        a: String,
+        /// The other.
+        b: String,
+    },
+    /// A Custom Edition map's resource maps are in no folder given.
+    #[error("{file}: no folder has bitmaps.map, sounds.map and loc.map (looked in {dirs})")]
+    NoResourceMaps {
+        /// The map's file name.
+        file: String,
+        /// The folders looked in.
+        dirs: String,
+    },
 }
 
 /// Result alias for this crate.

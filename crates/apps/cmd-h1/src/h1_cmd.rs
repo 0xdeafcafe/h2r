@@ -73,8 +73,10 @@ import. A Custom Edition map whose level the disc has is skipped. The exit
 status is non-zero when a level is not listed.
 
 --ce DIR is a folder of your Custom Edition maps with bitmaps.map, sounds.map
-and loc.map beside them (or in its maps/ folder); default halo1-ce/ beside
-the Halo 2 disc when it is there. The disc defaults to disc/halo1.iso and may
+and loc.map beside them (or in its maps/ folder); it may be given more than
+once, and a folder without those three reads them from another --ce folder.
+Default: h1pc/ then h1pcce/ beside the Halo 2 disc, those that are there.
+A map's stem is its file name in lower case with spaces and other marks as _. The disc defaults to disc/halo1.iso and may
 be absent when --ce is given. Halo 2 must be extracted into the store first
 (`h2 tags extract`); --no-halo2-check imports without it, and no level is then
 listed. --disc is the Halo 2 disc (the bases): $H2_DISC, else halo2.iso beside
@@ -661,6 +663,21 @@ fn import(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// The Custom Edition folders `h2 import halo1` reads without `--ce`, those
+/// that exist beside the Halo 2 disc: `h1pc` (the PC-exclusive maps with
+/// their resource maps) then `h1pcce` (community maps, which read h1pc's
+/// resource maps).
+pub fn default_ce_dirs(h2_disc: &Path) -> Vec<PathBuf> {
+    let Some(beside) = h2_disc.parent() else {
+        return Vec::new();
+    };
+    ["h1pc", "h1pcce"]
+        .iter()
+        .map(|d| beside.join(d))
+        .filter(|d| d.is_dir())
+        .collect()
+}
+
 /// `h2 import halo1` into the tag store ([`crate::h1_store_import`]).
 fn import_store(a: &ImportArgs, data: &Path) -> Result<()> {
     let h2 = import_h2_disc(
@@ -668,13 +685,7 @@ fn import_store(a: &ImportArgs, data: &Path) -> Result<()> {
         std::env::var_os("H2_DISC").map(PathBuf::from),
         crate::repo_root().join("disc").join("halo2.iso"),
     );
-    let mut ce = a.ce.clone();
-    if ce.is_empty()
-        && let Some(beside) = h2.parent().map(|p| p.join("halo1-ce"))
-        && beside.is_dir()
-    {
-        ce.push(beside);
-    }
+    let ce = if a.ce.is_empty() { default_ce_dirs(&h2) } else { a.ce.clone() };
     let sum = crate::h1_store_import::import(
         &crate::h1_store_import::Request {
             iso: Some(&a.iso),

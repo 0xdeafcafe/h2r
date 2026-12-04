@@ -386,7 +386,7 @@ otherwise unchanged. **CE-V:** every `ustr` and `hmt ` of `dangercanyon` and
 reader; the test checks only that each resolves.
 
 ```
-H1_CE_DIR=/path/to/halo1-ce/maps cargo xtask test -p h1-assets --disc -E 'test(custom_edition_text)'
+H1_CE_DIR=/path/to/h1pc cargo xtask test -p h1-assets --disc -E 'test(custom_edition_text)'
 ```
 
 ## Verifying on the disc
