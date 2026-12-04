@@ -1352,7 +1352,7 @@ mod tests {
     /// The Tags tool through its widgets: open the weapon folder in the
     /// tree, pick the weapon, tick a flag and pick an enum value in the
     /// field panel. The edits land in the document, as undo steps, and
-    /// a click on a row selects it for Data and bytes, which keeps it while
+    /// a click on a row selects it for the Bytes lens, which keeps it while
     /// the mouse moves. Skipped without a wgpu adapter.
     #[test]
     fn the_tags_tool_edits_a_field_through_its_widgets() {
@@ -1386,7 +1386,7 @@ mod tests {
         assert_eq!((flags.label.as_str(), flags.edited), ("Flags", true));
         let parts = drawn.iter().find(|d| d.path == "parts").unwrap();
         assert_eq!(parts.summary.as_deref(), Some("2 items"));
-        // A click on a label selects the row; Data and bytes follows the
+        // A click on a label selects the row; the Bytes lens follows the
         // selection, not the mouse.
         h.step(&mut app, &click("Speed##label")).unwrap();
         let selected = |h: &Headless, app: &App| {

@@ -280,7 +280,6 @@ pub enum Panel {
     Browser,
     Levels,
     Scene,
-    Tags,
     Scripts,
     Viewport,
     Inspector,
@@ -292,7 +291,6 @@ pub enum Panel {
     Problems,
     Playtest,
     Cinematics,
-    Bytes,
     GameScript,
     Package,
     VariantList,
@@ -313,11 +311,10 @@ pub enum Panel {
 }
 
 impl Panel {
-    pub const ALL: [Panel; 33] = [
+    pub const ALL: [Panel; 31] = [
         Panel::Browser,
         Panel::Levels,
         Panel::Scene,
-        Panel::Tags,
         Panel::Scripts,
         Panel::Viewport,
         Panel::Inspector,
@@ -329,7 +326,6 @@ impl Panel {
         Panel::Problems,
         Panel::Playtest,
         Panel::Cinematics,
-        Panel::Bytes,
         Panel::GameScript,
         Panel::Package,
         Panel::VariantList,
@@ -356,7 +352,6 @@ impl Panel {
             Panel::Browser => "browser",
             Panel::Levels => "project-home",
             Panel::Scene => "outliner",
-            Panel::Tags => "tags",
             Panel::Scripts => "scripts",
             Panel::Viewport => "viewport",
             Panel::Inspector => "inspector",
@@ -368,7 +363,6 @@ impl Panel {
             Panel::Problems => "problems",
             Panel::Playtest => "playtest",
             Panel::Cinematics => "cinematics",
-            Panel::Bytes => "tag-bytes",
             Panel::GameScript => "rules-script",
             Panel::Package => "package",
             Panel::VariantList => "variants-list",
@@ -395,7 +389,6 @@ impl Panel {
             Panel::Browser => "Browser",
             Panel::Levels => "Levels",
             Panel::Scene => "Scene",
-            Panel::Tags => "Tags",
             Panel::Scripts => "Scripts",
             Panel::Viewport => "Viewport",
             Panel::Inspector
@@ -412,7 +405,6 @@ impl Panel {
             Panel::Problems => "Problems",
             Panel::Playtest => "Playtest",
             Panel::Cinematics => "Cinematics",
-            Panel::Bytes => "Data and bytes",
             Panel::GameScript => "Game type script",
             Panel::Package => "Package",
             Panel::VariantList => "Variants",
@@ -485,7 +477,6 @@ impl Panel {
                 | Panel::Problems
                 | Panel::Playtest
                 | Panel::Cinematics
-                | Panel::Bytes
         )
     }
 }
@@ -529,10 +520,8 @@ impl App {
             }
             Scope::Disc => vec![
                 P::Browser,
-                P::Tags,
                 P::Viewport,
                 P::Inspector,
-                P::Bytes,
                 P::Patches,
                 P::Game,
             ],
@@ -586,10 +575,6 @@ impl App {
                     no_level("see its scene")
                 }
             }
-            P::Tags => match &self.shown_tags().error {
-                Some(e) => State::Error(Failure::new("The map's tags could not be read", e)),
-                None => State::Ready,
-            },
             P::Scripts => {
                 if !self.session.is_open() {
                     return no_level("see its scripts");
@@ -668,13 +653,6 @@ impl App {
                 Some(Err(why)) => State::Error(Failure::new("The cutscenes could not be read", why)),
                 Some(Ok(_)) => State::Ready,
             },
-            P::Bytes => {
-                if self.shown_tags().selected.is_some() {
-                    State::Ready
-                } else {
-                    State::empty("Select a tag to see its bytes")
-                }
-            }
             P::GameScript => State::Ready,
             P::Package => {
                 if self.package_document.read.is_some() {
@@ -883,7 +861,6 @@ mod tests {
         // Ready with nothing open: a list, a tree or an editor of its own.
         let ready = [
             Panel::Browser,
-            Panel::Tags,
             Panel::GameScript,
             Panel::ScreenList,
             Panel::HudList,

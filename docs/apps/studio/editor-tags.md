@@ -265,9 +265,11 @@ step (`TagDoc::squash`) and saves with the map like any edit.
 
 ### The windows and the panel
 
-`ui/disc.rs` draws the source catalogue. `ui/tags.rs` draws the scenario
-hierarchy, the selected tag's fields, Export and Import, and **Data and
-bytes** (`tags::hex`). Data and bytes follows the selected row.
+`ui/tags.rs` draws the selected tag's fields, Export and Import, and the
+Bench's Bytes lens (`tags::hex`), which follows the selected row. `ui/disc.rs`
+draws **About this tag** (map, path, size, **Uses** and **Used by**). There is
+no panel of tags by type: browsing by type is the Library's Type filter
+([frame.md](frame.md), "Library").
 A click on a row's label (or any of its widgets)
 selects it (`fields::PanelState::selected`). The window has three folding
 headers. **Field details** gives the label, description, type and unit,
@@ -399,7 +401,7 @@ to bottom on one scroll.
 | **Delete** | removes the one shown; the element that moved down is shown, else the last | `BlockOp::Remove` |
 | **Delete all** | removes every element | `BlockOp::Clear` |
 | **Open alone** | the drill-down: the element as the whole panel under breadcrumbs (below). On the open map only | `NavAction::Go` |
-| **Show bytes** | the element's bytes in Data and bytes | `PanelState::bytes` |
+| **Show bytes** | the element's bytes in the Bytes lens | `PanelState::bytes` |
 | Section note | a section whose embedded struct has `doc="..."` shows that text in a box under the section's rule | `Layout::section_notes`, `form::note` |
 | **Expand all**, **Collapse all** | open every list of the element shown; fold them and the lists inside them | `Cx::form_head` |
 | **In project** chip | the tag differs from the disc's (below) | `form::project_chip` |

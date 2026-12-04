@@ -107,10 +107,10 @@ What goes through actions, from both sides:
 | Open a source, map, package, Halo 1 map | `OpenSource`, `SelectMap`, `OpenPackageEntry` | menus, Browser, map grid | `source.open`, `doc.open` |
 | A placement's field | `EditSelection {field, edit, merge}` (every selected placement), `SetField {block, index, field, value, merge}` (one), `SealEdit` | the inspector dispatches `EditSelection` (a drag merges under one key, sealed when it ends) | `scenario.set`, `tag.set` |
 | Any tag's field or block | `Tag(TagAction)` built by `app::tag_api::{set_field, block}`; named field writes can be packaged from the document with `package.patch.add` or journaled into the edit target | the Tags tool | `tag.set`, `tag.block.*`, `tag.reference {clear}` |
-| Inspect tag fields | read the registry layout | Tags panel and inspector | `tag.fields {tag, path?, unnamed?}` |
+| Inspect tag fields | read the registry layout | the Bench's Fields lens and the inspector | `tag.fields {tag, path?, unnamed?}` |
 | Show unnamed fields, Show as, focus a field, the filter row | `App::tag_fields` (`fields::Settings`), `Navigate(Go)`, `fields::find` | the Tags tool's **Show unnamed fields**, **Show as**, **Search fields** and **Changed only** | `tag.view`, `tag.find` |
 | What a field's pick dialog lists | `fields::picker::{values, bits, kinds, tags, views}` | the field panel's pick dialog | `tag.choices {tag, path, query?, kind?, limit?}` |
-| An element's or field's bytes; put a field back to the file's value | `tag_api::{bytes_of, reset}` | Data and bytes: **Bytes**, **Reset to file value** | `tag.bytes {tag, path?}`, `tag.reset {tag, path}` |
+| An element's or field's bytes; put a field back to the file's value | `tag_api::{bytes_of, reset}` | the Bytes lens: **Bytes**, **Reset to file value** | `tag.bytes {tag, path?}`, `tag.reset {tag, path}` |
 | Move and turn a placement | `MovePlacement` (one step); `GestureSet {position, ypr}`, `GestureScale`, `EndGesture` (a drag: one step, a multi-selection riding along) | the viewport gizmo dispatches the gesture actions every frame of a drag | `scenario.move` |
 | Add, duplicate, delete | `Add`, `DuplicateEntry`, `DeleteEntry` | outliner, toolbar, keys | `scenario.add`, `.duplicate`, `.delete`, `tag.block.*` |
 | Select, frame | `Select`, `FocusSelected`, `FrameAll` | Scene, viewport, keys | `scenario.select`, `view.camera` |
@@ -173,7 +173,7 @@ by `shell.tabs`; the window draws no strip of them (the chain row names the
 node in front, and the bar's **Home** is the Home tab). A tool's document (`map`, `variant`, `playlists`,
 `ui`, `hud`) gets its tab when its tool opens it and loses it when the
 tool closes it. A tag of the open map gets a tab from `shell.open` or a
-double-click in the Tags tree; its id is its `group:path`, as `tag.*`
+double-click on a Library row; its id is its `group:path`, as `tag.*`
 takes it, and its editor is the one its group's row of the kind registry
 names (`tag.kinds`): bitmaps open in the Textures tool, the scenario tag
 is the map's own tab, the rest open in the Tags tool's field panel. A

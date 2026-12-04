@@ -330,7 +330,7 @@ packages, or a converted Halo 1 map), then select the **Tags** tab beside **Scen
 - **Structure BSPs and lightmaps** open in the field inspector. Their
   rows identify the BSP. Field and block edits save to that BSP's
   region, and blocks use their original capacity.
-- **Data and bytes** (beside Log) shows the field you last clicked in the
+- The **Bytes** lens of the Bench shows the field you last clicked in the
   fields list; moving the mouse does not change it. **Field details**
   explains the field: what it is, its unit, its value in the map file
   when you changed it, with **Reset to file value**, and when the game

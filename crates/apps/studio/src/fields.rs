@@ -196,7 +196,7 @@ pub fn show_as_key(group: FourCC, prefix: &str, offset: u32) -> String {
     format!("{}:{shape}+{offset:#x}", group_text(group))
 }
 
-/// The selected row, which the Data and bytes window details: its field
+/// The selected row, which the Bytes lens details: its field
 /// and the element it is in. A click on a row selects it; the mouse
 /// moving does not change it.
 #[derive(Clone, Debug)]
@@ -211,7 +211,7 @@ pub struct Selected {
     pub prefix: String,
 }
 
-/// An element whose bytes the Data and bytes window shows.
+/// An element whose bytes the Bytes lens shows.
 #[derive(Clone, Debug)]
 pub struct Element {
     pub tag: TagId,
@@ -822,7 +822,7 @@ impl Cx<'_, '_> {
         }
     }
 
-    /// Select the row: the Data and bytes window details it and shows its
+    /// Select the row: the Bytes lens details it and shows its
     /// element's bytes.
     fn select(&mut self, at: u32, layout: &Arc<Layout>, r: &Row) {
         // What Cmd+C, Cmd+X, Cmd+V and Cmd+D act on in a field panel.
@@ -1288,7 +1288,7 @@ impl Cx<'_, '_> {
             self.st.open_bytes.set(true);
         }
         if ui.is_item_hovered() {
-            ui.set_item_tooltip("Show this element's bytes in Data and bytes");
+            ui.set_item_tooltip("Show this element's bytes in the Bytes lens");
         }
     }
 

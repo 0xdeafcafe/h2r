@@ -317,7 +317,7 @@ impl Cx<'_, '_> {
         }
         let bytes = format!("Show bytes##show-bytes{shown}");
         flow.place(ui, &bytes);
-        if command(ui, &bytes, None, "Show this element's bytes in Data and bytes") {
+        if command(ui, &bytes, None, "Show this element's bytes in the Bytes lens") {
             self.st.bytes = Some(Element {
                 tag: self.tag,
                 at: list.address + shown * child.size,

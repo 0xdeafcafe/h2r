@@ -69,7 +69,7 @@ The named rows are shortcuts with labels. Under them, every tag has
 **All references** (`tag.refs`), so nothing is unreachable because the
 table lacks a row. A reference to a tag with no data in this map (it
 lives in a shared cache) is a node marked "in shared", opened read-only
-through the browse path, as the Tags tree does.
+through the browse path.
 
 A live object with no placement (a projectile, a dropped weapon, a body)
 selects by its definition tag, which the `objects` layer carries, so
@@ -159,9 +159,9 @@ keeps the viewport visible while you work with tags.
 | Scene, Tags and Maps | Tabs in the left column |
 | Viewport | Centre |
 | Inspector | Right, with placement or tag fields |
-| Log, Game and Data and bytes | Tabs in the bottom dock |
+| Log and Game | Tabs in the bottom dock |
 
-Selecting a tag in **Tags** shows it in the Inspector, including tags
+Opening a tag from the Library shows it in the Bench, including tags
 with no placement, such as globals, HUD, UI, sounds and shared caches.
 The Map workspace keeps the original three window IDs so a saved layout
 loads. `ToolKind::Tags` is the Tags tab's editing context. The `tag.*`,

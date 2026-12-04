@@ -494,7 +494,7 @@ pub const METHODS: &[MethodDef] = &[
         m::NODE_RESOLVE,
         "The graph's node at an address (docs/apps/studio/agent-api/agent-api-workspace.md, \"The graph\"): `map:<stem>`, `tag:<group>:<path>`, `tag:<group>:<path>@<map>` (one map's copy), `tag:<group>:<path>#<part>`, `raw:<sha256>`. Read from the Index over the tags tree, which is built on a thread on first use (NOT_YET with its progress until it is ready; workspace.status has it under `index`). An address that is well formed and not in the tree answers `exists: false`; text that is no address is INVALID_PARAMS. `address` is the canonical text. A tag answers its `variants` (each copy, as the file name or null, with the maps reading it); `place:`, `cine:`, `script:`, `rules:`, `pkg:`, `patch:` and `game:` parse, answer `indexed: false` and are not held yet",
         r#"{"address":"string"}"#,
-        r#"{"address":"string","kind":"map|tag|resource|raw|place|cine|script|rules|pkg|patch|game","exists":"boolean","indexed":"boolean","group?":"string","path?":"string","map?":"string","part?":"string","part_checked?":"boolean","in_map?":"boolean","variants?":"[{variant,maps}]","reach?":"integer","tags?":"integer","scenario?":"string|null","set?":"string","held_by?":"integer","note?":"string"}"#,
+        r#"{"address":"string","kind":"map|tag|resource|raw|place|cine|script|rules|pkg|patch|game","exists":"boolean","indexed":"boolean","group?":"string","path?":"string","map?":"string","part?":"string","part_checked?":"boolean","in_map?":"boolean","variants?":"[{variant,hash,count,maps}]","reach?":"integer","tags?":"integer","scenario?":"string|null","set?":"string","held_by?":"integer","note?":"string"}"#,
         r#"{"address":"map:alpha"}"#,
     ),
     def(
@@ -506,9 +506,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::NODE_REACH,
-        "Which maps hold a node (docs/apps/studio/agent-api/agent-api-workspace.md, \"The graph\"): a tag's maps, with its copies (`variants`: the file as its name or null for the main file, and the maps reading it); a map is its own reach; a raw resource's maps are those of the tags holding it. `count` of `total` maps in the tree. A node not in the tree is `exists: false` with no maps",
+        "Which maps hold a node (docs/apps/studio/agent-api/agent-api-workspace.md, \"The graph\"): a tag's maps, by path, one row for every map that holds it, with its variants (`variants`: one per content the maps read, the catalogue's asset when there is a current one, else the file; `variant` is the first file as its name or null for the main file, `hash` the asset, `count` the maps sharing it, and `maps` them); a map is its own reach; a raw resource's maps are those of the tags holding it. `count` of `total` maps in the tree. A node not in the tree is `exists: false` with no maps",
         r#"{"address":"string"}"#,
-        r#"{"address":"string","exists":"boolean","maps":"[string]","count":"integer","total":"integer","variants?":"[{variant,maps}]"}"#,
+        r#"{"address":"string","exists":"boolean","maps":"[string]","count":"integer","total":"integer","variants?":"[{variant,hash,count,maps}]"}"#,
         r#"{"address":"tag:weap:objects\\weapons\\rifle"}"#,
     ),
     def(

@@ -97,8 +97,10 @@ The edges the Index holds, each walked both ways:
 
 `node.resolve {address}` answers `{address, kind, exists, indexed}` with
 the canonical address, and by kind: a map's `tags`, `set` and `scenario`; a
-tag's `group`, `path`, `reach` and `variants` (`[{variant, maps}]`, the
-variant the file's name or null for the main file); `map` and `in_map` for
+tag's `group`, `path`, `reach` and `variants` (`[{variant, hash, count, maps}]`: one per content, so
+`count` maps share each; `variant` is the first file's name or null for the
+main file and `hash` the asset of the store's catalogue when it is current,
+else each file is a variant); `map` and `in_map` for
 `@map`; a raw's `held_by`. A well formed address that is not in the tree
 answers `exists: false`; text that is no address is `INVALID_PARAMS`.
 
@@ -111,7 +113,8 @@ the map holds. A map's `used_by.in` is its tags; a raw's `used_by.holds` is
 the tags holding it. A node not in the tree is `REFUSED`.
 
 `node.reach {address}` answers `{exists, maps, count, total}` and, for a
-tag, `variants`: which maps hold it. A map reaches itself; a raw reaches
+tag, `variants`: which maps hold it, by variant with the `count` of maps
+sharing each. A map reaches itself; a raw reaches
 the maps of the tags holding it.
 
 ```sh
@@ -160,7 +163,7 @@ with `exists: false`; the Index-backed ones answer `NOT_YET` while it builds.
 | Method | Answers |
 |---|---|
 | `node.column {address, limit?}` | the Links column: `groups: [{edge, type?, count, items}]`, `items` being chips. Edges: `is a`, `uses`, `holds`, `used by`, `held by`, `in maps`, `placed as`, `live`, `seen in`, `names` |
-| `library.list {text?, type?, map?, origin?, changed?, limit?, offset?}` | every tag of every map, a row each in key order: `address, mark, type, name, group, path, opens_in, maps, variants, in_maps, origin, changed_by, here, actions, chip`; `total` counts the matches. `type` is a mark letter or a group, `origin` is `disc` or `map pack`, `changed` is `none` or `any` |
+| `library.list {text?, type?, map?, origin?, changed?, limit?, offset?}` | every tag path once (not a row per map), in key order: `address, mark, type, name, group, path, opens_in, maps, variants, copies, in_maps, origin, changed_by, here, actions, chip`; `total` counts the matches. `copies` is `[{label, variant, hash, count, maps}]`, each variant A, B, ... with the maps that share it; `type` is a mark letter or a group, `origin` is `disc` or `map pack`, `changed` is `none` or `any` |
 | `bench.live {address, limit?}` | the Live lens: `paired`, `tick`, `epoch`, `stale`, `count`, `objects` |
 | `bench.timeline {address, place?}` | one cutscene by `tracks` of calls with ticks, `camera_points`, `titles`, `places` it names, and with `place` the calls that name it in `lit` |
 | `bench.stage {view, preview?, draft?, compare?}` | the stage's Draft, Game and Diff switch ([benches.md](../benches.md), "One shape"). `view` is `draft`, `game` or `diff`; Game and Diff need `preview`, the `game.preview` params, and share one capture of it: the first press for a preview starts one `game.preview` job (`started`, `job`), later presses start none, other `preview` params start one again. `diff` with `draft` (a PNG) also answers `diff`, `bench.compare`'s result for `compare` (`out`, `noise`, `parts`). REFUSED with no game paired |

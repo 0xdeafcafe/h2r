@@ -336,7 +336,11 @@ fn shell_state_lists_each_panel_of_the_scope_with_its_state() {
     let got = call(&mut api, &mut app, m::SHELL_STATE, Value::Null);
     assert_eq!(got["scope"], "disc");
     assert_eq!(panel(&got, "disc-viewport")["state"], "ready");
-    assert_eq!(panel(&got, "tag-bytes")["title"], "Data and bytes");
+    // The by-type tag tree and the bytes window are not panels: browsing by type
+    // is the Library's Type filter, the bytes a lens of the Bench.
+    for gone in ["tags", "tag-bytes"] {
+        assert!(got["panels"].as_array().unwrap().iter().all(|p| p["panel"] != gone), "{gone}");
+    }
 }
 
 /// `shell.capture` draws the open state at a size and scale, writes the
