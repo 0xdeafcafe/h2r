@@ -45,15 +45,18 @@ pub struct Pose {
 }
 
 /// Every `weap` tag, once by name, in name order. A tag the map names but
-/// does not define cannot be made, so it is left out.
+/// does not define cannot be made, so it is left out. A map built with no
+/// tag names (the range map) gives every row an empty name: those are
+/// told apart by datum and listed in datum order, never folded into one.
 pub fn weapon_list(rows: &[TagRow]) -> Vec<Weapon> {
     let mut weapons: Vec<Weapon> = rows
         .iter()
         .filter(|r| r.group == "weap" && r.defined)
         .map(|r| Weapon { tag: r.tag.clone(), name: r.name.clone() })
         .collect();
-    weapons.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.tag.cmp(&b.tag)));
-    weapons.dedup_by(|a, b| a.name == b.name);
+    let datum = |t: &str| u32::from_str_radix(t.trim_start_matches("0x"), 16).unwrap_or(u32::MAX);
+    weapons.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| datum(&a.tag).cmp(&datum(&b.tag))));
+    weapons.dedup_by(|a, b| !a.name.is_empty() && a.name == b.name);
     weapons
 }
 
@@ -240,6 +243,33 @@ mod tests {
                 ("0x2".to_string(), "objects\\weapons\\rifle\\plasma_rifle".to_string()),
             ]
         );
+    }
+
+    #[test]
+    fn a_map_with_no_tag_names_still_lists_every_weapon_by_datum() {
+        // The range map carries datums only: names are all empty.
+        let rows: Vec<_> = (0..14u32)
+            .rev()
+            .map(|i| row(&format!("{:#x}", 0xe123_0000u32 + i), "weap", "", true))
+            .collect();
+        let got = weapon_list(&rows);
+        assert_eq!(got.len(), 14);
+        assert_eq!(got[0].tag, "0xe1230000");
+        assert_eq!(got[13].tag, "0xe123000d");
+        // Datum order is numeric, not textual.
+        let mixed = weapon_list(&[row("0x10", "weap", "", true), row("0x9", "weap", "", true)]);
+        assert_eq!(mixed[0].tag, "0x9");
+    }
+
+    #[test]
+    fn every_weapon_of_the_range_map_gets_its_own_bench_slot() {
+        let rows: Vec<_> = (0..14u32).map(|i| row(&format!("{:#x}", 0x100 + i), "weap", "", true)).collect();
+        let weapons = weapon_list(&rows);
+        let places = bench_places(weapons.len());
+        assert_eq!(places.len(), 14);
+        let mut seen: Vec<_> = places.iter().map(|p| (p[1] * 1e6).round() as i64).collect();
+        seen.dedup();
+        assert_eq!(seen.len(), 14, "no two weapons share a place");
     }
 
     #[test]
