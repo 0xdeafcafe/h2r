@@ -29,6 +29,13 @@ data from `0x22ab800`); no two spans overlap (sounds that share samples
 share the span), and none reaches the tag data. Xbox Halo 1 has no
 `sounds.map`; every sample is in the map that plays it.
 
+**CE-V:** a Custom Edition permutation's samples data reference has flags
+bit 0 set and `+8` is a file offset in `sounds.map`; its pitch ranges,
+permutations and mouth data are in that file too
+([Custom Edition](map-format.md#custom-edition)). `Sound::read` and
+`samples` read both builds; `convert_sound` and the decoders take the
+`H1Map` (or an Xbox map's bytes) as the sample source.
+
 The mouth data reference at permutation `+0x54` holds the byte count.
 Its virtual address at `+0x60` resolves in the Xbox tag data. The
 separate resource-file offset at `+0x5c` is unused on Xbox. Across the

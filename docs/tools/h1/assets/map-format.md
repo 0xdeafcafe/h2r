@@ -1,9 +1,13 @@
-# Halo 1 Xbox cache files (version 5)
+# Halo 1 cache files: Xbox (version 5) and Custom Edition (`0x261`)
 
 This describes the reader in `crates/tools/h1map`, step 1 of the campaigns work
 ([campaign.md](../campaign/campaign.md)): Halo: Combat Evolved's Xbox maps,
 read so they can later be converted into Halo 2 v8 maps
-([map-format.md](../../../formats/map/map-format.md)). It is not an on-disk Rust struct ABI.
+([map-format.md](../../../formats/map/map-format.md)). It is not an on-disk
+Rust struct ABI.
+
+It reads Halo Custom Edition (PC) maps too; where they differ the page says
+so, and [Custom Edition](#custom-edition) collects the differences.
 All integers are little-endian. Offsets are hexadecimal. Unless a section
 says otherwise, they are offsets into the **decompressed** file: the
 `0x800`-byte header followed by the inflated body.
@@ -17,6 +21,9 @@ Evidence labels, as in map-format.md:
 - **S - unverified:** the reader relies on this, but it is not
   checked on the disc.
 - **Design:** an implementation choice, not a format fact.
+- **CE-V:** checked against the owner's Custom Edition maps (`bloodgulch`,
+  `dangercanyon`, version `0x261`) and their `bitmaps.map`, `sounds.map` and
+  `loc.map`, by the ignored tests in `ce_tests.rs` (`$H1_CE_DIR`).
 
 **Status:** Built. The multiplayer parts and the collision BSP are checked
 on two retail maps (`beavercreek`, `carousel`, by
@@ -39,20 +46,21 @@ Bitmap tags (`bitm`) and where their pixels are in the file are in
 
 **S:** the header is `0x800` bytes and is stored uncompressed. `head`
 (bytes `daeh`) at `0`, `foot` (bytes `toof`) at `0x7fc`. For cache version 5
-(Xbox) everything after the header is one zlib stream. PC maps (version 7)
-and Custom Edition (`0x261`) are not compressed and are refused by this
-reader (`Error::Unsupported`).
+(Xbox) everything after the header is one zlib stream. **CE-V:** a Custom
+Edition map (version `0x261`) has no zlib stream: the file is the header
+and the body, `file_length` bytes in all. PC retail maps (version 7) are
+refused (`Error::Unsupported`).
 
 | Offset | Type | Meaning | Evidence |
 |---|---|---|---|
 | `000` | FourCC | `head` | V |
-| `004` | u32 | Cache version, 5 | V |
+| `004` | u32 | Cache version: 5 (Xbox), `0x261` (Custom Edition, `Version::CustomEdition`) | V, CE-V |
 | `008` | u32 | Decompressed file length, header included | V: both maps inflate to exactly this less `0x800` |
 | `00c` | u32 | "Padding length", Xbox only; kept as `field_0c` | S, meaning unverified: small values (`0x12d`, `0x336`) unrelated to the stored or inflated size |
-| `010` | u32 | Tag data offset in the decompressed file (the tag index header) | V |
-| `014` | u32 | Tag data size | V |
+| `010` | u32 | Tag data offset in the decompressed file (the tag index header) | V, CE-V |
+| `014` | u32 | Tag data size | V, CE-V |
 | `020` | char[32] | Scenario (map) name, NUL-terminated | V: equals the file name |
-| `040` | char[32] | Build, `01.10.12.2276` on Xbox | V |
+| `040` | char[32] | Build, `01.10.12.2276` on Xbox, `01.00.00.0609` on Custom Edition | V, CE-V |
 | `060` | u16 | Cache type: 0 campaign, 1 multiplayer, 2 UI | V for 1 (multiplayer); 0 and 2 S |
 | `064` | u32 | CRC32 over BSPs, model data and tag data | S |
 | `7fc` | FourCC | `foot` | V |
@@ -85,9 +93,12 @@ At the header's tag data offset.
 | `20` | FourCC | `tags` | V (never at `24` on Xbox) |
 
 **S:** on Xbox the model data is inside the tag data, so `14` and `1c` are
-addresses; on PC they are file offsets, and a model data size pushes `tags`
-to `24`. The reader accepts `tags` at `20` or `24` and keeps the fields
-before it as `model_fields` (Design: the PC shape is tolerated, not needed).
+addresses. **CE-V:** on Custom Edition they are file offsets of the model
+vertex and index data, which sit in the file before the tag data (vertices
+from `14`, indices from `1c`, up to the tag data offset), `20` is the
+model data size in bytes (`index data end - vertex data start`), and `tags`
+is at `24`. The reader accepts `tags` at `20` or `24` and keeps the fields
+before it as `model_fields`.
 
 ## Addresses
 
@@ -101,7 +112,9 @@ the 22 MiB tag space.
 follows the index header, so it derives
 `base = tag_array_address - index_header_len` from each file
 (`H1Map::metadata_base`). The disc check asserts that this equals
-`0x803a6000` for every map. **V** on both maps.
+`0x803a6000` for every map. **V** on both maps. **CE-V:** a Custom Edition
+map loads its tag data at `0x40440000` (`CE_METADATA_BASE`), the same
+derivation.
 
 ## Tag array
 
@@ -115,7 +128,7 @@ follows the index header, so it derives
 | `0c` | u32 | Tag ID: array index in the low 16 bits, salt above | V |
 | `10` | u32 | Address of the tag path (NUL-terminated, no extension) | V |
 | `14` | u32 | Address of the tag's data | V |
-| `18` | u32 | External flag; padding on Xbox (no resource maps) | S |
+| `18` | u32 | External (indexed) flag; padding on Xbox (no resource maps). **CE-V:** set on every `bitm`, `snd!`, `font`, `ustr` and `hmt ` tag that is in a resource map, see [Custom Edition](#custom-edition) | S, CE-V |
 | `1c` | u32 | Unused | S |
 
 Group codes shorter than four characters are space-padded (`hmt `).
@@ -334,10 +347,52 @@ respawn seconds at `0c`. V.
 | `default.xbe`'s certificate title ID is `4D530004` | S |
 | Maps are files directly under `\maps\`, named `<scenario>.map` | S |
 | Campaign levels: a10, a30, a50, b30, b40, c10, c20, c40, d20, d40 | S |
-| `ui.map` holds the menus; Xbox has no `bitmaps.map`/`sounds.map` | S |
+| `ui.map` holds the menus; Xbox has no `bitmaps.map`/`sounds.map` (Custom Edition has, see [Custom Edition](#custom-edition)) | S |
 
 `h1map::disc` checks the title ID and lists the maps. `campaign_maps()`
 needs every level and adds `ui`, `bitmaps` and `sounds` when present.
+
+## Custom Edition
+
+`H1Map` reads both builds through one type: `H1Map::version()` is
+`Version::Xbox` or `Version::CustomEdition`. `H1Map::open(path)` reads a map
+and looks for its resource maps beside it; `H1Map::open_ce(path, dir)` names
+the directory, and `from_bytes(..).with_resources(ResourceMaps::..)` takes
+them in memory. A resource map is read the first time something needs it
+(`bitmaps.map` is 118 MB). Without one, a read that needs it fails with
+the file's name. Each fact below is **CE-V**.
+
+| Part | Custom Edition |
+|---|---|
+| Body | Not compressed (Header and compression) |
+| Layout | Header, structure BSPs, model vertex and index data, tag data (index header at the tag data offset) |
+| Tag data base | `0x40440000`; the index header is `0x28` bytes (`tags` at `24`) |
+| Tag array `18` | Non-zero for `bitm`, `snd!`, `font`, `ustr`, `hmt ` tags that are indexed |
+| `bitm`, `font`, `ustr`, `hmt ` | Entirely external: `14` is the table index of the resource (`Tag::resource`), in `bitmaps.map` for `bitm` and `loc.map` for the rest; the resource's name is the tag's name. The bytes are the tag's data with block addresses as offsets from the start of the resource (`H1Map::tag_view`, `tag_data`) |
+| `snd!` | The header (`0xa4` bytes) is in the tag data with a block address of 0; the pitch ranges, permutations and mouth data are in the resource of `sounds.map` named like the tag, after a copy of the header, and block addresses are offsets from the end of that copy (`H1Map::sound_blocks`) |
+| Bitmap pixels | An image with flag `0x100` (`FLAG_EXTERNAL`) has `+0x18` as an offset in `bitmaps.map` (`H1Map::image_pixels`) |
+| Sound samples | A data reference with flags bit 0 has `+8` as an offset in `sounds.map` |
+
+A resource map has a `0x10`-byte header (type, name block offset,
+resource table offset, resource count) and a table of `0xc`-byte entries
+(name offset in the name block, size, file offset). The type is 1
+(`bitmaps.map`), 2 (`sounds.map`) or 3 (`loc.map`). Every resource's bytes
+are inside the file.
+
+`bitmaps.map` and `sounds.map` hold two resources per tag: first the data
+(`<name>__pixels` or `<name>__permutations`), then the tag's structure
+(`<name>`). A `bitm` resource is the `0x6c`-byte header, the sequences, then
+the image elements, `0xdc` bytes for a one-image bitmap.
+
+Read on `bloodgulch` and `dangercanyon`: every tag is read (the structure
+BSPs through the scenario), 448 and 461 `bitm` tags whose every image is
+external, 333 and 340 `snd!` tags with 951 and 981 permutations (all
+flagged external, none with subtitles, 59 with mouth data) and 104 text
+tags each. The resource name of every indexed tag equals its tag name.
+
+**Not read:** the `ustr`, `font` and `hmt ` readers in `h1-assets` resolve
+block addresses in the tag data, so they do not yet read a Custom Edition
+map's text tags; `tag_data` returns the resource's bytes.
 
 ## Commands
 
@@ -359,6 +414,15 @@ needs every level and adds `ui`, `bitmaps` and `sounds` when present.
   defaults to `~/Library/Application Support/h2recomp/data` and the disc to `disc/halo1.iso`.
 
 ## Verifying on the disc
+
+```
+H1_CE_DIR=/path/to/halo1-ce/maps cargo xtask test -p h1map --disc -E 'test(/ce_tests/)'
+```
+
+`H1_CE_DIR` holds the Custom Edition maps; the three ignored `ce_tests`
+open `bloodgulch.map` and `dangercanyon.map` with their resource maps, walk
+every tag, read every `bitm` image's pixels and every `snd!` permutation's
+samples and mouth data, and assert the counts are non-zero. The Xbox checks:
 
 ```
 H1_MAP_DIR=/path/to/maps cargo test -p h1map --release -- --ignored real_maps --nocapture
