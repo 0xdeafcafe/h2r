@@ -292,6 +292,12 @@ fn key_of(key: Key) -> CFStringRef {
             Key::TransferFunction => kVTCompressionPropertyKey_TransferFunction,
             Key::YCbCrMatrix => kVTCompressionPropertyKey_YCbCrMatrix,
             // Not in every SDK's headers: made from its documented name.
+            Key::PrioritizeSpeed => {
+                static NAME: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+                *NAME.get_or_init(|| {
+                    CFStringCreateWithCString(ptr::null(), c"PrioritizeEncodingSpeedOverQuality".as_ptr().cast(), 0x0800_0100) as usize
+                }) as CFStringRef
+            }
             Key::ReferenceBufferCount => {
                 static NAME: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
                 // 0x08000100: kCFStringEncodingUTF8.

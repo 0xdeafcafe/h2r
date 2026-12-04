@@ -1464,6 +1464,7 @@ replaced by a new size is dropped, not encoded.
 | Real time, reordering, delay | RealTime true, AllowFrameReordering false, MaxFrameDelayCount 1 (best effort) |
 | Rate | AverageBitRate = the stream's Mbps (60 by default, the adaptive rate when the app asks), ExpectedFrameRate 72 |
 | Key picture | every 72 frames (MaxKeyFrameInterval), the first frame, and the first after a feed gap of 250 ms (ForceKeyFrame) |
+| Speed | PrioritizeEncodingSpeedOverQuality true where the OS has it (the sidecar's `-prio_speed 1`) |
 | References | ReferenceBufferCount 1 where the OS has it |
 | Refused properties | only the essential ones fail the session; a refused optional property (MaxFrameDelayCount, which some encoders answer with OSStatus -12900, the frame rate, the colour tags, the reference count) is logged once and the session carries on |
 | Colour | BT.709 primaries and matrix, sRGB transfer, on the session and on each buffer |
@@ -1491,7 +1492,7 @@ run on the headset checks the stream's VUI.
 
 The immersive sidecar encodes with VideoToolbox HEVC (`hevc_videotoolbox`,
 Main profile, `head_eyes::default_mbps` (100 Mbps at the recommended eye, backed off by the feedback window when the link queues); the encoder picks the level and tier):
-`-realtime 0 -bf 0 -flags +low_delay -max_ref_frames 1`, no lookahead, a
+`-realtime 0 -prio_speed 1 -bf 0 -flags +low_delay -max_ref_frames 1`, no lookahead, a
 key every 72 frames, an access-unit delimiter (HEVC type 35) ahead of every
 frame from `hevc_metadata=aud=insert`, `-fps_mode passthrough`, `-f hevc`.
 `-thread_queue_size 1` goes ahead of `-i`: ffmpeg's demuxer thread otherwise
@@ -1709,6 +1710,19 @@ M1 Max encodes about 9.5 million pixels a frame at the rates in the
 Mbit/s"), and the sidecar's pipe, which carries NV12 (1.0 GB/s at 72 fps, where
 RGBA's 2.7 GB/s was past the 2.4 GB/s the pipe moved) and no longer runs
 swscale, is not a limit ahead of it.
+One session encodes both eyes as one picture, and that is the stream's
+limit on an M1 Max: encode p50 33 ms at 2 x 2064x2208 (a live session,
+about 20 fps). The M1 Max has two media engines; a session per eye (each
+2064x2208, one per engine) would use both, but it is a wire change, not
+a setting. It needs a second ring and unit stream per eye with the render
+record and HUD SEI on each, a second `MediaCodec` and GL texture per eye
+in the app (`codec.c` and `stream.c` hold one decoder, one ring and one
+texture as globals), and a pairing rule so the headset shows a left and a
+right of the same game frame. The Quest 3 runs two hardware HEVC decoders
+at this size only if its decoder limits report two instances, which the
+app's decoder log line does not yet say. Not built; one decoder per eye is
+the design to take (stitching one picture back from two would put a copy
+on the headset's GPU for nothing), and the owner needs a new APK for it.
 The Quest stream stays within the decoder's 160 Mbit/s ceiling. The game
 feeds 20 to 40 frames a second, below the 72 Hz the stream is sized for;
 the headset reprojects between pictures.

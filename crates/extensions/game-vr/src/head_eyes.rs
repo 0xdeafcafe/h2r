@@ -1524,6 +1524,12 @@ mod encoder {
             "hevc_videotoolbox",
             "-realtime",
             "0",
+            // The encoder's speed hint over quality (VideoToolbox's
+            // PrioritizeEncodingSpeedOverQuality), as the in-process
+            // session sets it. `-realtime` stays 0: at the stream's size
+            // 1 is the slower setting (the encoder bench note).
+            "-prio_speed",
+            "1",
             // ffmpeg's low-delay mode: without it the sidecar holds
             // about four frames between its stdin and its stdout (210 ms
             // at the game's 20 fps, 150 at 40), with it the first byte
@@ -1952,6 +1958,7 @@ mod encoder {
             assert_eq!(args[args.len() - 3..], ["-f", "tee", packet_pipe::TEE_OUTPUT]);
             assert!(bsf.starts_with("hevc_mp4toannexb,hevc_metadata="), "{bsf}");
             assert_eq!(arg_after(&args, "-realtime"), "0");
+            assert_eq!(arg_after(&args, "-prio_speed"), "1");
             assert_eq!(arg_after(&args, "-bf"), "0");
             assert_eq!(arg_after(&args, "-max_ref_frames"), "1");
             assert_eq!(arg_after(&args, "-g"), "72");
