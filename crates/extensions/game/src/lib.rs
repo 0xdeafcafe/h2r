@@ -264,6 +264,7 @@ pub mod render_particles;
 pub mod render_flares;
 #[cfg(feature = "gpu")]
 pub mod render_effects;
+#[cfg(feature = "gpu")]
 pub mod render_pick;
 #[cfg(feature = "gpu")]
 pub mod render_target;
