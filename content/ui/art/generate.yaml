@@ -7,6 +7,7 @@
 #   id          unique; the review title is "<id>: <title>"
 #   uses        where our screens borrow a retail picture now (screen: element -> bitmap image)
 #   bitmap      the target bitmap; image: new adds the slot (like: the image it is shaped like)
+#   size        optional [width, height] for a new review slot at master resolution
 #   references  the retail neighbours of the slot, for style only
 #   prompt      Halo 2 menu look, described; never a game's logo or asset by name
 #   style       a name in `styles:` whose words follow the prompt in place of `style:`
@@ -22,6 +23,10 @@ style: >-
   text, no logo, no border, centred with a margin, transparent background.
 
 styles:
+  vr-control: >-
+    Original Xbox HUD pictogram on a square 128 px transparent master. Use
+    flat white and alpha, broad cutouts and crisp edges at 32 and 64 px.
+    Match the visual weight of mp_games2. No branding, glow or shading.
   mode-silhouette: >-
     Use a 256 by 128 landscape canvas with transparent margins. Match the
     reference icons' flat powder-blue fill, translucency and lightly
@@ -59,6 +64,15 @@ styles:
     the subject, lettering, branding and logos. Deliver straight-alpha RGBA
     with zero alpha in the empty areas. Navy in the references represents
     the menu backdrop and must remain transparent in the exported picture.
+
+# Shared settings for each independently reviewable VR icon.
+vr-control-job: &vr-control-job
+  bitmap: mp_games2
+  image: new
+  size: [128, 128]
+  style: vr-control
+  references: [{bitmap: mp_games2, image: 0}]
+  review: {note: "Check at 32 and 64 pixels alongside the other prompts."}
 
 jobs:
   # Icons: 40 by 40 images added to mp_games2, shaped like its image 0.
@@ -295,6 +309,273 @@ jobs:
     references: []
     prompt: "A card of a stack of three glowing data cartridges on a dark steel plate, cool cyan light, empty lower third."
     review: {note: "Mod Downloader picture."}
+
+  # VR HUD and menu prompts, exported at master resolution.
+  - <<: *vr-control-job
+    id: vr-controls/controller-right
+    title: "Right controller"
+    prompt: "Outline of a generic right-hand VR controller, thumbstick on the left of its face, two face buttons on the right, a short index trigger and a long grip paddle."
+  - <<: *vr-control-job
+    id: vr-controls/controller-left
+    title: "Left controller"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/controller-right.png]
+    prompt: "Outline of a generic left-hand VR controller, thumbstick on the right of its face, two face buttons on the left, a short index trigger and a long grip paddle. Include the small menu key below the thumbstick."
+  - <<: *vr-control-job
+    id: vr-controls/button-a
+    title: "A / prompt"
+    prompt: "One standalone button prompt: round face cap with the centred capital A. Use a white rim and white glyph with a transparent interior."
+  - <<: *vr-control-job
+    id: vr-controls/button-a-pressed
+    title: "A / pressed"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/button-a.png]
+    prompt: "One standalone button prompt: round face cap with the centred capital A. Fill the cap white and knock the glyph out to show it depressed."
+  - <<: *vr-control-job
+    id: vr-controls/controller-right-button-a
+    title: "Right controller / A / prompt"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/controller-right.png]
+    prompt: "The right-hand controller with its lower face button highlighted in opaque white. Keep all other features translucent. Mark the location with a short inward pointer. Outline the target and use a single pointer."
+  - <<: *vr-control-job
+    id: vr-controls/controller-right-button-a-pressed
+    title: "Right controller / A / pressed"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/controller-right-button-a.png]
+    prompt: "The right-hand controller with its lower face button highlighted in opaque white. Keep all other features translucent. Mark the location with a short inward pointer. Fill the target and add a short bar behind the inward pointer for the held state."
+  - <<: *vr-control-job
+    id: vr-controls/button-b
+    title: "B / prompt"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/button-a.png]
+    prompt: "One standalone button prompt: round face cap with the centred capital B. Use a white rim and white glyph with a transparent interior."
+  - <<: *vr-control-job
+    id: vr-controls/button-b-pressed
+    title: "B / pressed"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/button-b.png]
+    prompt: "One standalone button prompt: round face cap with the centred capital B. Fill the cap white and knock the glyph out to show it depressed."
+  - <<: *vr-control-job
+    id: vr-controls/controller-right-button-b
+    title: "Right controller / B / prompt"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/controller-right.png]
+    prompt: "The right-hand controller with its upper face button highlighted in opaque white. Keep all other features translucent. Mark the location with a short inward pointer. Outline the target and use a single pointer."
+  - <<: *vr-control-job
+    id: vr-controls/controller-right-button-b-pressed
+    title: "Right controller / B / pressed"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/controller-right-button-b.png]
+    prompt: "The right-hand controller with its upper face button highlighted in opaque white. Keep all other features translucent. Mark the location with a short inward pointer. Fill the target and add a short bar behind the inward pointer for the held state."
+  - <<: *vr-control-job
+    id: vr-controls/button-x
+    title: "X / prompt"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/button-a.png]
+    prompt: "One standalone button prompt: round face cap with the centred capital X. Use a white rim and white glyph with a transparent interior."
+  - <<: *vr-control-job
+    id: vr-controls/button-x-pressed
+    title: "X / pressed"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/button-x.png]
+    prompt: "One standalone button prompt: round face cap with the centred capital X. Fill the cap white and knock the glyph out to show it depressed."
+  - <<: *vr-control-job
+    id: vr-controls/controller-left-button-x
+    title: "Left controller / X / prompt"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/controller-left.png]
+    prompt: "The left-hand controller with its lower face button highlighted in opaque white. Keep all other features translucent. Mark the location with a short inward pointer. Outline the target and use a single pointer."
+  - <<: *vr-control-job
+    id: vr-controls/controller-left-button-x-pressed
+    title: "Left controller / X / pressed"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/controller-left-button-x.png]
+    prompt: "The left-hand controller with its lower face button highlighted in opaque white. Keep all other features translucent. Mark the location with a short inward pointer. Fill the target and add a short bar behind the inward pointer for the held state."
+  - <<: *vr-control-job
+    id: vr-controls/button-y
+    title: "Y / prompt"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/button-a.png]
+    prompt: "One standalone button prompt: round face cap with the centred capital Y. Use a white rim and white glyph with a transparent interior."
+  - <<: *vr-control-job
+    id: vr-controls/button-y-pressed
+    title: "Y / pressed"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/button-y.png]
+    prompt: "One standalone button prompt: round face cap with the centred capital Y. Fill the cap white and knock the glyph out to show it depressed."
+  - <<: *vr-control-job
+    id: vr-controls/controller-left-button-y
+    title: "Left controller / Y / prompt"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/controller-left.png]
+    prompt: "The left-hand controller with its upper face button highlighted in opaque white. Keep all other features translucent. Mark the location with a short inward pointer. Outline the target and use a single pointer."
+  - <<: *vr-control-job
+    id: vr-controls/controller-left-button-y-pressed
+    title: "Left controller / Y / pressed"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/controller-left-button-y.png]
+    prompt: "The left-hand controller with its upper face button highlighted in opaque white. Keep all other features translucent. Mark the location with a short inward pointer. Fill the target and add a short bar behind the inward pointer for the held state."
+  - <<: *vr-control-job
+    id: vr-controls/left-trigger
+    title: "Left trigger / prompt"
+    prompt: "One standalone button prompt: curved index trigger silhouette bearing a capital L for the left hand. Use a white rim and white glyph with a transparent interior."
+  - <<: *vr-control-job
+    id: vr-controls/left-trigger-pressed
+    title: "Left trigger / pressed"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/left-trigger.png]
+    prompt: "One standalone button prompt: curved index trigger silhouette bearing a capital L for the left hand. Fill the cap white and knock the glyph out to show it depressed."
+  - <<: *vr-control-job
+    id: vr-controls/controller-left-trigger
+    title: "Left controller / Left trigger / prompt"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/controller-left.png]
+    prompt: "The left-hand controller with its index trigger just below the face highlighted in opaque white. Keep all other features translucent. Mark the location with a short inward pointer. Outline the target and use a single pointer."
+  - <<: *vr-control-job
+    id: vr-controls/controller-left-trigger-pressed
+    title: "Left controller / Left trigger / pressed"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/controller-left-trigger.png]
+    prompt: "The left-hand controller with its index trigger just below the face highlighted in opaque white. Keep all other features translucent. Mark the location with a short inward pointer. Fill the target and add a short bar behind the inward pointer for the held state."
+  - <<: *vr-control-job
+    id: vr-controls/right-trigger
+    title: "Right trigger / prompt"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/left-trigger.png]
+    prompt: "One standalone button prompt: curved index trigger silhouette bearing a capital R for the right hand. Use a white rim and white glyph with a transparent interior."
+  - <<: *vr-control-job
+    id: vr-controls/right-trigger-pressed
+    title: "Right trigger / pressed"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/right-trigger.png]
+    prompt: "One standalone button prompt: curved index trigger silhouette bearing a capital R for the right hand. Fill the cap white and knock the glyph out to show it depressed."
+  - <<: *vr-control-job
+    id: vr-controls/controller-right-trigger
+    title: "Right controller / Right trigger / prompt"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/controller-right.png]
+    prompt: "The right-hand controller with its index trigger just below the face highlighted in opaque white. Keep all other features translucent. Mark the location with a short inward pointer. Outline the target and use a single pointer."
+  - <<: *vr-control-job
+    id: vr-controls/controller-right-trigger-pressed
+    title: "Right controller / Right trigger / pressed"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/controller-right-trigger.png]
+    prompt: "The right-hand controller with its index trigger just below the face highlighted in opaque white. Keep all other features translucent. Mark the location with a short inward pointer. Fill the target and add a short bar behind the inward pointer for the held state."
+  - <<: *vr-control-job
+    id: vr-controls/left-grip
+    title: "Left grip / prompt"
+    prompt: "One standalone button prompt: long side paddle silhouette bearing a capital L for the left hand. Use a white rim and white glyph with a transparent interior."
+  - <<: *vr-control-job
+    id: vr-controls/left-grip-pressed
+    title: "Left grip / pressed"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/left-grip.png]
+    prompt: "One standalone button prompt: long side paddle silhouette bearing a capital L for the left hand. Fill the cap white and knock the glyph out to show it depressed."
+  - <<: *vr-control-job
+    id: vr-controls/controller-left-grip
+    title: "Left controller / Left grip / prompt"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/controller-left.png]
+    prompt: "The left-hand controller with its long narrow squeeze paddle on the handle highlighted in opaque white. Keep all other features translucent. Mark the location with a short inward pointer. Outline the target and use a single pointer."
+  - <<: *vr-control-job
+    id: vr-controls/controller-left-grip-pressed
+    title: "Left controller / Left grip / pressed"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/controller-left-grip.png]
+    prompt: "The left-hand controller with its long narrow squeeze paddle on the handle highlighted in opaque white. Keep all other features translucent. Mark the location with a short inward pointer. Fill the target and add a short bar behind the inward pointer for the held state."
+  - <<: *vr-control-job
+    id: vr-controls/right-grip
+    title: "Right grip / prompt"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/left-grip.png]
+    prompt: "One standalone button prompt: long side paddle silhouette bearing a capital R for the right hand. Use a white rim and white glyph with a transparent interior."
+  - <<: *vr-control-job
+    id: vr-controls/right-grip-pressed
+    title: "Right grip / pressed"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/right-grip.png]
+    prompt: "One standalone button prompt: long side paddle silhouette bearing a capital R for the right hand. Fill the cap white and knock the glyph out to show it depressed."
+  - <<: *vr-control-job
+    id: vr-controls/controller-right-grip
+    title: "Right controller / Right grip / prompt"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/controller-right.png]
+    prompt: "The right-hand controller with its long narrow squeeze paddle on the handle highlighted in opaque white. Keep all other features translucent. Mark the location with a short inward pointer. Outline the target and use a single pointer."
+  - <<: *vr-control-job
+    id: vr-controls/controller-right-grip-pressed
+    title: "Right controller / Right grip / pressed"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/controller-right-grip.png]
+    prompt: "The right-hand controller with its long narrow squeeze paddle on the handle highlighted in opaque white. Keep all other features translucent. Mark the location with a short inward pointer. Fill the target and add a short bar behind the inward pointer for the held state."
+  - <<: *vr-control-job
+    id: vr-controls/left-stick-move
+    title: "Move / prompt"
+    prompt: "One standalone button prompt: left thumbstick marked L, with four outward movement arrows. Use a white rim and white glyph with a transparent interior."
+  - <<: *vr-control-job
+    id: vr-controls/left-stick-move-pressed
+    title: "Move / pressed"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/left-stick-move.png]
+    prompt: "One standalone button prompt: left thumbstick marked L, with four outward movement arrows. Fill the cap white and knock the glyph out to show it depressed."
+  - <<: *vr-control-job
+    id: vr-controls/controller-left-stick-move
+    title: "Left controller / Move / prompt"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/controller-left.png]
+    prompt: "The left-hand controller with its thumbstick, showing four-way movement highlighted in opaque white. Keep all other features translucent. Mark the location with a short inward pointer. Outline the target and use a single pointer."
+  - <<: *vr-control-job
+    id: vr-controls/controller-left-stick-move-pressed
+    title: "Left controller / Move / pressed"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/controller-left-stick-move.png]
+    prompt: "The left-hand controller with its thumbstick, showing four-way movement highlighted in opaque white. Keep all other features translucent. Mark the location with a short inward pointer. Fill the target and add a short bar behind the inward pointer for the held state."
+  - <<: *vr-control-job
+    id: vr-controls/left-stick-click
+    title: "Left stick click / prompt"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/left-stick-move.png]
+    prompt: "One standalone button prompt: left thumbstick cap marked L with a downward click arrow. Use a white rim and white glyph with a transparent interior."
+  - <<: *vr-control-job
+    id: vr-controls/left-stick-click-pressed
+    title: "Left stick click / pressed"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/left-stick-click.png]
+    prompt: "One standalone button prompt: left thumbstick cap marked L with a downward click arrow. Fill the cap white and knock the glyph out to show it depressed."
+  - <<: *vr-control-job
+    id: vr-controls/controller-left-stick-click
+    title: "Left controller / Left stick click / prompt"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/controller-left.png]
+    prompt: "The left-hand controller with its thumbstick, showing a downward press highlighted in opaque white. Keep all other features translucent. Mark the location with a short inward pointer. Outline the target and use a single pointer."
+  - <<: *vr-control-job
+    id: vr-controls/controller-left-stick-click-pressed
+    title: "Left controller / Left stick click / pressed"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/controller-left-stick-click.png]
+    prompt: "The left-hand controller with its thumbstick, showing a downward press highlighted in opaque white. Keep all other features translucent. Mark the location with a short inward pointer. Fill the target and add a short bar behind the inward pointer for the held state."
+  - <<: *vr-control-job
+    id: vr-controls/right-stick-turn
+    title: "Turn / prompt"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/left-stick-move.png]
+    prompt: "One standalone button prompt: right thumbstick marked R, with two lateral turning arrows. Use a white rim and white glyph with a transparent interior."
+  - <<: *vr-control-job
+    id: vr-controls/right-stick-turn-pressed
+    title: "Turn / pressed"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/right-stick-turn.png]
+    prompt: "One standalone button prompt: right thumbstick marked R, with two lateral turning arrows. Fill the cap white and knock the glyph out to show it depressed."
+  - <<: *vr-control-job
+    id: vr-controls/controller-right-stick-turn
+    title: "Right controller / Turn / prompt"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/controller-right.png]
+    prompt: "The right-hand controller with its thumbstick, showing left and right turning highlighted in opaque white. Keep all other features translucent. Mark the location with a short inward pointer. Outline the target and use a single pointer."
+  - <<: *vr-control-job
+    id: vr-controls/controller-right-stick-turn-pressed
+    title: "Right controller / Turn / pressed"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/controller-right-stick-turn.png]
+    prompt: "The right-hand controller with its thumbstick, showing left and right turning highlighted in opaque white. Keep all other features translucent. Mark the location with a short inward pointer. Fill the target and add a short bar behind the inward pointer for the held state."
+  - <<: *vr-control-job
+    id: vr-controls/right-stick-click
+    title: "Right stick click / prompt"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/left-stick-move.png]
+    prompt: "One standalone button prompt: right thumbstick cap marked R with a downward click arrow. Use a white rim and white glyph with a transparent interior."
+  - <<: *vr-control-job
+    id: vr-controls/right-stick-click-pressed
+    title: "Right stick click / pressed"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/right-stick-click.png]
+    prompt: "One standalone button prompt: right thumbstick cap marked R with a downward click arrow. Fill the cap white and knock the glyph out to show it depressed."
+  - <<: *vr-control-job
+    id: vr-controls/controller-right-stick-click
+    title: "Right controller / Right stick click / prompt"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/controller-right.png]
+    prompt: "The right-hand controller with its thumbstick, showing a downward press highlighted in opaque white. Keep all other features translucent. Mark the location with a short inward pointer. Outline the target and use a single pointer."
+  - <<: *vr-control-job
+    id: vr-controls/controller-right-stick-click-pressed
+    title: "Right controller / Right stick click / pressed"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/controller-right-stick-click.png]
+    prompt: "The right-hand controller with its thumbstick, showing a downward press highlighted in opaque white. Keep all other features translucent. Mark the location with a short inward pointer. Fill the target and add a short bar behind the inward pointer for the held state."
+  - <<: *vr-control-job
+    id: vr-controls/menu
+    title: "Menu / prompt"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/button-a.png]
+    prompt: "One standalone button prompt: rounded menu cap enclosing three stacked horizontal bars. Use a white rim and white glyph with a transparent interior."
+  - <<: *vr-control-job
+    id: vr-controls/menu-pressed
+    title: "Menu / pressed"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/menu.png]
+    prompt: "One standalone button prompt: rounded menu cap enclosing three stacked horizontal bars. Fill the cap white and knock the glyph out to show it depressed."
+  - <<: *vr-control-job
+    id: vr-controls/controller-left-menu
+    title: "Left controller / Menu / prompt"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/controller-left.png]
+    prompt: "The left-hand controller with its small menu key below the thumbstick highlighted in opaque white. Keep all other features translucent. Mark the location with a short inward pointer. Outline the target and use a single pointer."
+  - <<: *vr-control-job
+    id: vr-controls/controller-left-menu-pressed
+    title: "Left controller / Menu / pressed"
+    references: [{bitmap: mp_games2, image: 0}, content/ui/art/vr-controls/controller-left-menu.png]
+    prompt: "The left-hand controller with its small menu key below the thumbstick highlighted in opaque white. Keep all other features translucent. Mark the location with a short inward pointer. Fill the target and add a short bar behind the inward pointer for the held state."
 
 # Skulls: one composite per skull on its tier's base. Studio has no call
 # that composites two images (image.edit is generative: a mask and

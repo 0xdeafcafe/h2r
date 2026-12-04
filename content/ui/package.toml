@@ -187,6 +187,75 @@ inputs = [
     "art/icon-party-games.png",
 ]
 
+# VR prompts share a 128 px bitmap in the menu and gameplay maps.
+# The neutral right controller supplies image 0 and the shape for the rest.
+[[item]]
+kind = "bitmap"
+tag = 'ui\vr_controls'
+source = "art/vr-controls/controller-right.png"
+maps = "all"
+
+[[item]]
+kind = "bitmap-images"
+tag = 'ui\vr_controls'
+like = 0
+maps = "all"
+inputs = [
+    "art/vr-controls/controller-left.png",
+    "art/vr-controls/button-a.png",
+    "art/vr-controls/button-a-pressed.png",
+    "art/vr-controls/controller-right-button-a.png",
+    "art/vr-controls/controller-right-button-a-pressed.png",
+    "art/vr-controls/button-b.png",
+    "art/vr-controls/button-b-pressed.png",
+    "art/vr-controls/controller-right-button-b.png",
+    "art/vr-controls/controller-right-button-b-pressed.png",
+    "art/vr-controls/button-x.png",
+    "art/vr-controls/button-x-pressed.png",
+    "art/vr-controls/controller-left-button-x.png",
+    "art/vr-controls/controller-left-button-x-pressed.png",
+    "art/vr-controls/button-y.png",
+    "art/vr-controls/button-y-pressed.png",
+    "art/vr-controls/controller-left-button-y.png",
+    "art/vr-controls/controller-left-button-y-pressed.png",
+    "art/vr-controls/left-trigger.png",
+    "art/vr-controls/left-trigger-pressed.png",
+    "art/vr-controls/controller-left-trigger.png",
+    "art/vr-controls/controller-left-trigger-pressed.png",
+    "art/vr-controls/right-trigger.png",
+    "art/vr-controls/right-trigger-pressed.png",
+    "art/vr-controls/controller-right-trigger.png",
+    "art/vr-controls/controller-right-trigger-pressed.png",
+    "art/vr-controls/left-grip.png",
+    "art/vr-controls/left-grip-pressed.png",
+    "art/vr-controls/controller-left-grip.png",
+    "art/vr-controls/controller-left-grip-pressed.png",
+    "art/vr-controls/right-grip.png",
+    "art/vr-controls/right-grip-pressed.png",
+    "art/vr-controls/controller-right-grip.png",
+    "art/vr-controls/controller-right-grip-pressed.png",
+    "art/vr-controls/left-stick-move.png",
+    "art/vr-controls/left-stick-move-pressed.png",
+    "art/vr-controls/controller-left-stick-move.png",
+    "art/vr-controls/controller-left-stick-move-pressed.png",
+    "art/vr-controls/left-stick-click.png",
+    "art/vr-controls/left-stick-click-pressed.png",
+    "art/vr-controls/controller-left-stick-click.png",
+    "art/vr-controls/controller-left-stick-click-pressed.png",
+    "art/vr-controls/right-stick-turn.png",
+    "art/vr-controls/right-stick-turn-pressed.png",
+    "art/vr-controls/controller-right-stick-turn.png",
+    "art/vr-controls/controller-right-stick-turn-pressed.png",
+    "art/vr-controls/right-stick-click.png",
+    "art/vr-controls/right-stick-click-pressed.png",
+    "art/vr-controls/controller-right-stick-click.png",
+    "art/vr-controls/controller-right-stick-click-pressed.png",
+    "art/vr-controls/menu.png",
+    "art/vr-controls/menu-pressed.png",
+    "art/vr-controls/controller-left-menu.png",
+    "art/vr-controls/controller-left-menu-pressed.png",
+]
+
 # The skull pictures' bases, shaped like image 3 (the Legendary skull, 256 by 256).
 [[item]]
 kind = "bitmap-images"
