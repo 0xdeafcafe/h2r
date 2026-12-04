@@ -458,6 +458,15 @@ impl Studio {
                     theme::empty_card(ui, &self.fonts, "The Bench edits the chain's last link", || {});
                 });
             }
+            // A volume, a surface or a nav pick has no chain link: the
+            // level's inspector shows it in the Bench over the lenses.
+            Bench::Level
+                if app.session.selected_volume().is_some()
+                    || app.session.selected_surface().is_some()
+                    || app.session.selected_nav().is_some() =>
+            {
+                self.place_window(ui, app, gpu, r, actions)
+            }
             Bench::Level => match LEVEL_LENSES[self.level_lens.min(LEVEL_LENSES.len() - 1)] {
                 "Playtest" => {
                     let window = pinned(ui.window(&self.keys.playtest), r, WindowFlags::empty());
