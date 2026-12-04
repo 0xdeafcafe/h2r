@@ -304,7 +304,7 @@ SPLIT_BREAKS = {
     "B2 AgentGlue handle": "vr_grip>agent_glue theater>agent_glue forge_glue>agent_glue "
         "hot_glue>agent_glue lab_takeover>agent_glue lobby_start>agent_glue",
     "B3 world-read types": "skulls_model>native_world_glue monitor_model>native_world_glue "
-        "superbounce_mode>native_world_glue theater>native_world_glue h1_cinematics>native_world_glue "
+        "superbounce_mode>native_world_glue theater>native_world_glue "
         "pogo_skeleton>native_world_glue",
     "B4 encode_png": "frame_writer>render_glue vr_capture>render_glue theater>render_glue",
     "B5 frame sink": "presents>frame_writer render_glue>frame_writer",
