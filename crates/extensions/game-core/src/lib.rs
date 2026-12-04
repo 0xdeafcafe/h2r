@@ -245,7 +245,17 @@ pub mod xapi_glue;
 pub mod string_ids;
 pub mod run_opts;
 
-/// What a unit test of a core module calls where the façade would have registered the leaves' screens
-/// and the modes' hooks: core names no leaf, so a core test sees no leaf registered.
-#[cfg(test)]
-pub fn register_leaf_screens() {}
+/// What a test calls where boot would have registered the leaves' screens and
+/// the modes' hooks. Core names no leaf: `game`'s test binary sets
+/// [`LEAF_INSTALL`] when it starts, and a core test binary has none, so it
+/// sees no leaf registered.
+#[cfg(any(test, feature = "testing"))]
+pub fn register_leaf_screens() {
+    if let Some(install) = LEAF_INSTALL.get() {
+        install();
+    }
+}
+
+/// The leaves' install for tests, set by `game`'s test binary at start-up.
+#[cfg(any(test, feature = "testing"))]
+pub static LEAF_INSTALL: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();

@@ -48,7 +48,7 @@ pub fn register_variant_detail(f: VariantDetail) {
 }
 
 /// A unit test has no install: it registers the features' screens as boot does.
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 fn installed() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(crate::register_leaf_screens);
@@ -56,20 +56,20 @@ fn installed() {
 
 /// What `name`'s feature registered for it.
 pub fn hooks(name: &str) -> Option<Hooks> {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     installed();
     screens().iter().find(|(n, _)| *n == name).map(|(_, h)| *h)
 }
 
 /// Whether a Forge sheet's `open:` row may name `name`.
 pub fn is_sheet_screen(name: &str) -> bool {
-    hooks(name).is_some_and(|h| h.sheet)
+    crate::ui_kit::screen_ids::FORGE_SHEETS.contains(&name) || hooks(name).is_some_and(|h| h.sheet)
 }
 
 /// What a map variant's line in the picker says: its author and what it
 /// adds. Empty, with a named gap, before the Forge screens register it.
 pub fn variant_detail(doc: &forge_doc::ForgeDoc) -> String {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     installed();
     match VARIANT_DETAIL.get() {
         Some(f) => f(doc),

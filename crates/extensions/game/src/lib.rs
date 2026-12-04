@@ -162,6 +162,21 @@ pub(crate) fn register_leaf_screens() {
     registration::register_screens();
     registration::register_mode_hooks();
 }
+
+/// Hands [`register_leaf_screens`] to `game-core` (`game_core::LEAF_INSTALL`)
+/// when this crate's test binary starts, before any test: core's lazy test
+/// installs then register the leaves as boot does. A start-up entry, as
+/// the `ctor` crate makes, without the dependency.
+#[cfg(test)]
+#[used]
+#[cfg_attr(target_vendor = "apple", unsafe(link_section = "__DATA,__mod_init_func"))]
+#[cfg_attr(target_os = "linux", unsafe(link_section = ".init_array"))]
+static INSTALL_LEAVES_FOR_TESTS: extern "C" fn() = {
+    extern "C" fn install() {
+        let _ = game_core::LEAF_INSTALL.set(register_leaf_screens);
+    }
+    install
+};
 pub mod plan;
 pub mod player_bot;
 pub mod player_goto;
