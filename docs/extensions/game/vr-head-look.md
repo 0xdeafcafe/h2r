@@ -209,7 +209,7 @@ map it holds, so for the run the game's `coagulation` is the range. An `H2_MAP_D
 
 Once gameplay starts, `h2 vr` places the weapons through the agent API in
 the same process (`vr_cmd::keep_bench`): `edit.tags {group: weap}`, then one
-`sim.spawn` per `weap` tag the map holds, by name in name order, on the
+`sim.spawn` per `weap` tag the map holds, in name order (the range map has no tag names, so by datum), on the
 bench (`range::bench_places`: x 2.3, top at z 0.34, 0.6 u apart along y
 centred on the lane, the first at the player's left, closer together only
 when the list would not fit the 9.6 u of bench). A watcher thread then asks
