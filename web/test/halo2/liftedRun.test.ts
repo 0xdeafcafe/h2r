@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { devicePixels, discImage, functionImports, functionTable, liftStage, hasWebGpu, outcomeName, parseStep, quitOf, runnable, runtimeWasmUrl, sizeOf, ticksText } from "../../src/halo2/liftedRun";
+import { devicePixels, discImage, functionImports, functionTable, liftStage, hasWebGpu, outcomeName, parseStep, quitOf, runnable, runtimeWasmUrl, sizeOf, ticksText, trapReason } from "../../src/halo2/liftedRun";
 import type { DiscReport, MapReport } from "../../src/halo2/report";
 
 const map = (name: string): MapReport => ({ path: `/maps/${name}`, bytes: 1, name, kind: "", scenario: "", tags: 1, groups: [] });
@@ -93,4 +93,13 @@ test("a download's size is its Content-Length, unknown when missing or compresse
   expect(sizeOf(h({ "content-length": "12", "content-encoding": "br" }))).toBe(0);
   expect(sizeOf(h({ "content-length": "12", "content-encoding": "identity" }))).toBe(12);
   expect(sizeOf(h({ "content-length": "nope" }))).toBe(0);
+});
+
+test("a trap's reason is the panic logged before it, its message then where", () => {
+  const panic = "runtime: panic: panicked at /rustc/48a2/library/std/src/sys/time/unsupported.rs:13:9:\ntime not implemented on this platform";
+  expect(trapReason("unreachable", panic)).toBe("time not implemented on this platform (time/unsupported.rs:13)");
+  expect(trapReason("Step 3 trapped: unreachable", null)).toBe("Step 3 trapped: unreachable");
+  const job = "runtime: panic in background job lightmaps: panicked at crates/a/src/b.rs:7:1:\nindex out of bounds\nmore";
+  expect(trapReason("unreachable", job)).toBe("index out of bounds (src/b.rs:7, in lightmaps)");
+  expect(trapReason("unreachable", "runtime: panic: something odd")).toBe("panic: something odd");
 });

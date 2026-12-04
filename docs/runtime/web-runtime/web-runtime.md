@@ -272,7 +272,7 @@ A panic traps the worker with only "unreachable". Its message goes to the
 log first, as `panic: …` (`host::log_panics`, `src/host.rs`): the page's
 first entry sets the hook, `h2rt_gpu` with WebGPU and `h2rt_init` in every
 worker, so a run with no device logs it too. The worker then logs the
-trap's wasm frames as `where:` (`frames` in `gameWorker.ts`).
+trap's wasm frames as `where:` (`frames` in `gameWorker.ts`) and sends the page the panic's message and place, not "unreachable" (`trapReason`, `liftedRun.ts`).
 
 The runtime installs no `tracing` subscriber (`logging::init` is boot's
 and the CLI's), so a `logging::warn!` in the browser reaches no log. The
