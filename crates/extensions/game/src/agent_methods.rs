@@ -1,5 +1,7 @@
 //! `H2_AGENT=<socket>` or `H2_AGENT=tcp://HOST:PORT`: the agent API
-//! (crates/extensions/agent, docs/extensions/agent/agent-api.md).
+//! (crates/extensions/agent, docs/extensions/agent/agent-api.md). This module
+//! installs the methods; the handle they are installed on, the socket choice
+//! and the probes are [`crate::agent_glue`].
 //!
 //! Listens, adds the `agent` feature (a tick observer that answers
 //! requests at tick boundaries), and answers between slices when the game
@@ -22,7 +24,7 @@
 //! ([`crate::agent_frames`]): the tick marks `render.capture` needs and
 //! the rows `sim.hashes` answers.
 //! `sim.*` ([`install_sim`]) gets its session kind from `coop_probe`'s
-//! readers ([`session_view`]); its teleports, `sim.give` and `sim.spawn`
+//! readers ([`crate::agent_glue::session_view`]); its teleports, `sim.give` and `sim.spawn`
 //! call the game's own functions through the `agent-calls` feature
 //! (`agent::sim::calls`), and find tags as `edit.*` does
 //! (`hot_glue::map_tags`, set once the runtime is up).
@@ -30,6 +32,7 @@
 //! `state.*` (machine snapshots) is the boot loop's: it installs the store
 //! on the agent and runs due saves and loads between slices
 //! ([`crate::snapshot_glue`]).
+
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -39,73 +42,415 @@ use agent_proto::{Endpoint, RpcError, code, method};
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 
+use crate::agent_glue::{AgentGlue, HOST_TCP_ENV, listen, session_view};
+
 mod matchmaking;
 
-/// Optional second listener, supplied by the dedicated-host supervisor
-/// as a TCP address (without the tcp:// prefix).
-pub const HOST_TCP_ENV: &str = "H2_HOST_AGENT_TCP";
-
-/// The agent attached to one run.
-pub struct AgentGlue {
-    pub agent: agent::Agent,
-    /// `sim.*`'s state; `None` for [`AgentGlue::local`].
-    pub sim: Option<agent::sim::SimHandle>,
-    /// Empty for [`AgentGlue::local`], which has only in-process clients.
-    _listeners: Vec<agent::Server>,
+/// The controller routes' feature alone, as `with_endpoint` adds it when
+/// XAPI pads are in, for the plan tests and the sim rig, which have no
+/// pads (docs/apps/boot/sim-rig.md).
+pub fn install_routes_for_plan(glue: &AgentGlue, registry: &mut hooks::Registry, data_root: &Path) -> Result<()> {
+    crate::agent_route::install(registry, &glue.agent, glue.agent.input_tap(None).route_ports(), data_root)
 }
 
-/// The socket path from `H2_AGENT`, when set, not empty and not one of the
-/// switching-off values (`off`, `0`, ...; [`agent_proto::discover::is_off`]).
-pub fn socket_from_env() -> Option<PathBuf> {
-    std::env::var_os(agent_proto::ENV)
-        .filter(|v| !v.is_empty())
-        .filter(|v| !v.to_str().is_some_and(agent_proto::discover::is_off))
-        .map(PathBuf::from)
+/// Listens at `path`, adds the feature to `registry`, and puts the input
+/// tap on `xapi`. `replaying`: the tap already there is a replay, which
+/// stands in for the live pad (agent steps go on top of it); otherwise
+/// it is a recording, which sees agent steps too.
+pub fn install<S: xapi::Storage>(
+    registry: &mut hooks::Registry,
+    path: PathBuf,
+    xapi: Option<&Mutex<xapi::Xapi<S>>>,
+    replaying: bool,
+    allow_bot_add: bool,
+    data_root: &Path,
+) -> Result<AgentGlue> {
+    with_endpoint(registry, Some(Endpoint::from(path)), xapi, replaying, allow_bot_add, data_root)
 }
 
-/// The socket a game opens when `H2_AGENT` is unset: `<pid>.sock` in the
-/// agents directory, where editors and `h2 agent --list` find it
-/// ([`agent_proto::discover`]). `None` when `H2_AGENT` switches it off, or
-/// where there are no Unix sockets.
-pub fn discoverable_socket() -> Option<PathBuf> {
-    if !cfg!(any(unix, windows)) || agent_proto::discover::off_from_env() {
-        return None;
+/// A recording uses the player's observation and input hooks even when no
+/// external controller is attached, so guest scheduling and snapshot feature
+/// identities agree when Theater attaches its transport socket later.
+pub fn with_endpoint<S: xapi::Storage>(
+    registry: &mut hooks::Registry,
+    endpoint: Option<Endpoint>,
+    xapi: Option<&Mutex<xapi::Xapi<S>>>,
+    replaying: bool,
+    allow_bot_add: bool,
+    data_root: &Path,
+) -> Result<AgentGlue> {
+    if let Some(Endpoint::Unix(p)) = &endpoint
+        && let Some(dir) = p.parent()
+    {
+        // The agents directory is for this user alone.
+        let made = if dir == agent_proto::discover::dir() {
+            agent_proto::discover::create_private_dir(dir)
+        } else {
+            std::fs::create_dir_all(dir)
+        };
+        made.with_context(|| format!("creating {}", dir.display()))?;
     }
-    let path = agent_proto::discover::process_socket();
-    // A Unix socket path must fit `sun_path` (104 bytes on macOS), and the
-    // directory must be ours to make: a game that only wanted to be found
-    // must not fail to start over it.
-    let dir = path.parent()?;
-    if path.as_os_str().len() > MAX_SOCKET_PATH {
-        logging::warn!(target: "agent", "{} is too long for a socket; not listening by default", path.display());
-        return None;
+    let agent = agent::Agent::new();
+    add_host_methods(&agent);
+    // render.scene: the frame step's FrameScene (docs/rewrites/frame-scene/frame-scene.md),
+    // and the live mirror's camera layer from the same sealed scene.
+    #[cfg(feature = "gpu")]
+    {
+        crate::scene_glue::install();
+        crate::scene_glue::install_cameras(&agent);
     }
-    if let Err(e) = agent_proto::discover::create_private_dir(dir) {
-        logging::info!(target: "agent", "{}: {e}; not listening by default", dir.display());
-        return None;
+    let sim = install_sim(&agent, allow_bot_add);
+    // The game's own functions for sim (teleports, give, spawn): a
+    // `before` on the tick that makes the calls queued for it.
+    let calls = agent::sim::calls::shared();
+    agent::sim::calls::lock(&calls)
+        .set_spawn_enrollment(crate::actor_net::creature::spawn_enrollment);
+    match registry.add(&agent::sim::calls::CallsFeature(calls.clone())) {
+        Ok(true) => {
+            // The superbounce verifier's trials teleport through it too.
+            crate::superbounce_verify::set_calls(calls.clone());
+            crate::hand_interact::set_calls(calls.clone());
+            sim.set_calls(calls)
+        }
+        Ok(false) => logging::info!(
+            target: "agent", "agent-calls switched off by H2_FEATURES; sim teleports, give and spawn are off"
+        ),
+        Err(e) => anyhow::bail!("agent-calls: {e}"),
     }
-    Some(path)
+    agent::forge::install(&agent, sim.clone(), &agent::sim::hashes::HASHES);
+    // firefight.*: the Firefight runtime, or why there is none
+    // (docs/formats/firefight/firefight.md, "Agent API").
+    agent::firefight::install(
+        &agent,
+        std::sync::Arc::new(crate::firefight::feature::AgentSource::installed()),
+    );
+    // rules.state and rules.reload: the game's rules script, or why
+    // there is none, and putting a new one in (docs/formats/rules/rules-engine.md,
+    // "The host runtime", "Reloading a running script"). A restart
+    // queues the game through the agent's guest calls; a film's
+    // playback takes no reload.
+    #[cfg(feature = "rules")]
+    agent::rules::install(
+        &agent,
+        std::sync::Arc::new(
+            crate::rules::feature::AgentSource::installed().playback(replaying),
+        ),
+        sim.calls(),
+    );
+    // variants.quick: the lobby variant's Quick Options rows as its
+    // script marks them (docs/formats/variants/rules-variants.md, "Quick Options
+    // in the lobby").
+    agent::variants::install(&agent, std::sync::Arc::new(crate::variant_quick::AgentSource));
+    let probes = agent::probe::Probes::default();
+    if registry.add(&probes).map_err(|e| anyhow::anyhow!("agent-probes: {e}"))? {
+        probes.install(&agent, &sim);
+    }
+    agent::ai::install(&agent);
+    agent::pools::install(&agent);
+    // net.replication: the event counter is an observer of its own, so
+    // H2_FEATURES can drop it and leave the method's other readings.
+    match registry.add(&agent::net::NetFeature) {
+        Ok(true) => {}
+        Ok(false) => logging::info!(
+            target: "agent", "agent-net switched off by H2_FEATURES; net.replication counts no events"
+        ),
+        Err(e) => anyhow::bail!("agent-net: {e}"),
+    }
+    // actors.net: the actor channel's report of the last tick
+    // (docs/live/actor-net/ai-networking.md, "Interfaces").
+    agent::actors::install(&agent, crate::actor_net::report::get);
+    agent::net::install(
+        &agent,
+        || {
+            let t = live_hle::traffic::snapshot();
+            Some(agent::net::Traffic {
+                sent: t.sent,
+                sent_bytes: t.sent_bytes,
+                received: t.received,
+                received_bytes: t.received_bytes,
+                largest: t.largest,
+            })
+        },
+        |m| {
+            use crate::actor_net::creature;
+            if !creature::registered(m) {
+                return agent::net::CreatureReplication::default();
+            }
+            agent::net::CreatureReplication {
+                slot: Some(creature::SLOT),
+                entities: creature::snapshot(m)
+                    .into_iter()
+                    .map(|row| agent::net::CreatureEntity {
+                        entity: row.entity,
+                        object: row.object,
+                        updates: row.updates,
+                    })
+                    .collect(),
+            }
+        },
+    );
+    agent::havok::install(&agent);
+    // The native collision world's counters (impl.sim.native.collision).
+    agent::collision::install(&agent);
+    // The animation graph walk's arm and body (impl.sim.native.anim).
+    agent::anim::install(&agent);
+    // `log.read`: recent log lines (docs/runtime/logging/logging.md).
+    agent::logs::install(&agent);
+    // Every native-sim arm in one read (`sim.arms`, the phase gate).
+    agent::sim_arms::install(&agent);
+    agent::raw::install(&agent, &sim);
+    agent::havok::install_writes(&agent, &sim);
+    // `world.*`'s `physics.standing_fits`: the superbounce mode's
+    // capsule test, while it is on (docs/live/superbounce/superbounce.md, "Charge").
+    agent.set_standing_fits(Box::new(crate::superbounce_mode::StandingFitsNow));
+    // The superbounce game type's state, published each tick by
+    // `superbounce_mode` (docs/live/superbounce/superbounce.md).
+    agent.add_game_method(
+        agent_proto::superbounce::method::STATE,
+        Access::Read,
+        |params, _ctx| {
+            crate::superbounce_mode::no_params(&params)
+                .map_err(|why| RpcError::new(code::INVALID_PARAMS, why))?;
+            Ok(serde_json::to_value(crate::superbounce_mode::state_reply())
+                .expect("superbounce.state serialises"))
+        },
+    );
+    // Forces the superbounce mode off over the game type (it can't
+    // force it on: only a script that requires `hud.superbounce` does).
+    agent.add_game_method(
+        agent_proto::superbounce::method::SET,
+        Access::Act,
+        |params, _ctx| {
+            let p: agent_proto::superbounce::SetParams = if params.is_null() {
+                Default::default()
+            } else {
+                serde_json::from_value(params)
+                    .map_err(|e| RpcError::new(code::INVALID_PARAMS, e.to_string()))?
+            };
+            let mode = crate::superbounce_mode::set_override(p.on)
+                .map_err(|why| RpcError::new(code::INVALID_PARAMS, why))?
+                .to_string();
+            Ok(serde_json::to_value(agent_proto::superbounce::Set { mode })
+                .expect("superbounce.set serialises"))
+        },
+    );
+    // Re-reads a map's spot files into the running game, and sets
+    // live overrides of the speed model (superbounce_reload.rs).
+    agent.add_game_method(
+        agent_proto::superbounce::method::RELOAD,
+        Access::Act,
+        |params, _ctx| {
+            let p: agent_proto::superbounce::ReloadParams = if params.is_null() {
+                Default::default()
+            } else {
+                serde_json::from_value(params)
+                    .map_err(|e| RpcError::new(code::INVALID_PARAMS, e.to_string()))?
+            };
+            let r = crate::superbounce_reload::reload(&p)
+                .map_err(|why| RpcError::new(code::INVALID_PARAMS, why))?;
+            Ok(serde_json::to_value(r).expect("superbounce.reload serialises"))
+        },
+    );
+    agent.add_game_method(
+        agent_proto::superbounce::method::TUNE,
+        Access::Act,
+        |params, _ctx| {
+            let p: agent_proto::superbounce::TuneParams = if params.is_null() {
+                Default::default()
+            } else {
+                serde_json::from_value(params)
+                    .map_err(|e| RpcError::new(code::INVALID_PARAMS, e.to_string()))?
+            };
+            let r = crate::superbounce_reload::tune(&p)
+                .map_err(|why| RpcError::new(code::INVALID_PARAMS, why))?;
+            Ok(serde_json::to_value(r).expect("superbounce.tune serialises"))
+        },
+    );
+    // The superbounce fall assist (superbounce_assist.rs,
+    // docs/live/superbounce/superbounce.md, "Hold X: the fall assist").
+    agent.add_game_method(
+        agent_proto::superbounce::ASSIST,
+        Access::Read,
+        |params, _ctx| {
+            crate::superbounce_assist::no_params(&params)
+                .map_err(|why| RpcError::new(code::INVALID_PARAMS, why))?;
+            Ok(serde_json::to_value(crate::superbounce_assist::assist_reply())
+                .expect("superbounce.assist serialises"))
+        },
+    );
+    // Holds the assist's button for an agent with no pad.
+    agent.add_game_method(
+        agent_proto::superbounce::ASSIST_TEST,
+        Access::Act,
+        |params, _ctx| {
+            let p: agent_proto::superbounce::AssistTestParams =
+                serde_json::from_value(params)
+                    .map_err(|e| RpcError::new(code::INVALID_PARAMS, e.to_string()))?;
+            let hold = crate::superbounce_assist::set_test_hold(p.hold);
+            Ok(serde_json::to_value(agent_proto::superbounce::AssistTest { hold })
+                .expect("superbounce.assist_test serialises"))
+        },
+    );
+    // A bounce at a chain count for the first local player, as a real
+    // one shows (superbounce_chain.rs, docs/live/superbounce/superbounce.md,
+    // "Medals").
+    agent.add_game_method(
+        agent_proto::superbounce::MEDAL_TEST,
+        Access::Act,
+        |params, _ctx| {
+            let p: agent_proto::superbounce::MedalTestParams =
+                serde_json::from_value(params)
+                    .map_err(|e| RpcError::new(code::INVALID_PARAMS, e.to_string()))?;
+            let r = crate::superbounce_mode::medal_test(&p)
+                .map_err(|why| RpcError::new(code::INVALID_PARAMS, why))?;
+            Ok(serde_json::to_value(r).expect("superbounce.medal_test serialises"))
+        },
+    );
+    // The live dynamic lights, guest array and sim table side by side
+    // (lights_agent.rs; docs/extensions/agent/agent-api-checks.md, "sim.lights").
+    agent.add_game_method(crate::lights_agent::METHOD, Access::Read, |params, ctx| {
+        let (guest, tick) = ctx.read_guest(|m| {
+            let tick = m
+                .u32(guest_layout::points::GAME_TIME.base)
+                .and_then(|t| m.u32(t.wrapping_add(8)))
+                .ok();
+            (crate::lights_agent::guest_lights(m), tick)
+        })?;
+        let store = Some(crate::lights_agent::store_handles());
+        crate::lights_agent::answer(&params, guest, store, tick)
+    });
+    // A structure BSP's breakable glass: which pieces are broken
+    // (bots::guest::breakable; docs/live/bots/bots.md, "Breaking the
+    // glass"), to check the bots' break step in a game.
+    agent.add_game_method(method::WORLD_BREAKABLE, Access::Read, |params, ctx| {
+        let p: agent_proto::BreakableParams = if params.is_null() {
+            Default::default()
+        } else {
+            serde_json::from_value(params)
+                .map_err(|e| RpcError::new(code::INVALID_PARAMS, e.to_string()))?
+        };
+        let bsp = p.bsp.unwrap_or(0);
+        let read = ctx
+            .read_guest(|m| bots::guest::breakable(m, bsp))?
+            .map_err(|e| RpcError::new(code::UNAVAILABLE, format!("{e:?}")))?
+            .ok_or_else(|| RpcError::new(code::UNAVAILABLE, "no map loaded"))?;
+        Ok(serde_json::to_value(agent_proto::Breakable {
+            bsp,
+            enabled: read.enabled,
+            broken: read.broken(),
+            mask: read.mask_hex(),
+        })
+        .expect("world.breakable serialises"))
+    });
+    // Trials of the spots in the game (superbounce_verify.rs,
+    // docs/live/superbounce/superbounce.md, "Verifying spots").
+    crate::superbounce_verify::install(&agent);
+    // The bounce view on the flashlight and the tracker
+    // (superbounce_view.rs, docs/live/superbounce/superbounce.md, "The bounce view").
+    crate::superbounce_view::install(&agent);
+    // The Pogo Stick's riders, camera and trick test (pogo_agent.rs,
+    // docs/live/superbounce/pogo-stick.md, "Interfaces").
+    crate::pogo_agent::install(&agent);
+    // Ghost runs of the spots (superbounce_ghost.rs,
+    // docs/live/superbounce/superbounce.md, "Ghost runs").
+    crate::superbounce_ghost::install(&agent);
+    // Drive player.0 somewhere with the bots' route brain
+    // (player_goto.rs, docs/extensions/agent/agent-api.md, "player.goto").
+    crate::player_goto::install(&agent);
+    // Hand player.0 to a Clanker brain and back (player_bot.rs,
+    // docs/extensions/agent/agent-api-sim.md, "player.bot").
+    crate::player_bot::install(&agent);
+    // HaloScript state: the threads and globals of the running scenario.
+    agent::hs_state::install(&agent);
+    // On the game thread: the sampler's main target.
+    crate::sampling::set_game_thread();
+    let mut listeners = Vec::new();
+    if endpoint.is_some()
+        && let Some(addr) = std::env::var_os(HOST_TCP_ENV).filter(|addr| !addr.is_empty()) {
+        let addr = addr
+            .into_string()
+            .map_err(|_| anyhow::anyhow!("{HOST_TCP_ENV} is not UTF-8"))?;
+        listeners.push(listen(&Endpoint::Tcp(addr), &agent)?);
+    }
+    if let Some(endpoint) = endpoint {
+        listeners.push(listen(&endpoint, &agent)?);
+    }
+    let ticks = match registry.add(&agent::AgentFeature(agent.clone())) {
+        Ok(true) => true,
+        Ok(false) => {
+            agent.set_no_tick_hook();
+            logging::info!(
+                target: "agent", "switched off by H2_FEATURES; answering between slices only, no pausing"
+            );
+            false
+        }
+        Err(e) => anyhow::bail!("agent: {e}"),
+    };
+    if ticks {
+        watch_cinematic(&agent);
+    }
+    // render.capture's tick marks and sim.hashes' rows.
+    let frames = crate::agent_frames::AgentFrames::default();
+    match registry.add(&frames) {
+        Ok(true) => frames.views.install_method(&agent),
+        Ok(false) => logging::info!(
+            target: "agent", "agent-frames switched off by H2_FEATURES; render.capture and sim.hashes see no ticks"
+        ),
+        Err(e) => anyhow::bail!("agent-frames: {e}"),
+    }
+    agent::sim::hashes::install(&agent, &agent::sim::hashes::HASHES);
+    // theater.start_point.capture and .load: slice 15's experiments.
+    crate::theater::start_point_agent::install(&agent);
+    match xapi {
+        Some(x) => {
+            let mut x = x.lock().unwrap_or_else(|e| e.into_inner());
+            let chain = if replaying {
+                agent::Chain::Before
+            } else {
+                agent::Chain::After
+            };
+            let inner = x.take_input_tap().map(|t| (t, chain));
+            let tap = agent.input_tap(inner);
+            crate::ui_press::install(&agent, tap.menu_pad());
+            crate::pointer_agent::install(&agent);
+            if ticks {
+                crate::agent_route::install(registry, &agent, tap.route_ports(), data_root)?;
+            }
+            x.set_input_tap(Some(Box::new(tap)));
+        }
+        None => logging::info!(target: "agent", "no XAPI input; the input methods are off"),
+    }
+    // H2_FRAME_STATS and `h2 play` start their own collection; only
+    // start a quiet one when neither will.
+    if !timeline::phase::enabled() && timeline::phase::Config::from_env().is_none() {
+        let window = timeline::phase::Config::DEFAULT_WINDOW_NS;
+        if let Err(e) = timeline::phase::start(timeline::phase::Config::live(window)) {
+            logging::info!(target: "agent", "frame stats: {e}");
+        }
+    }
+    for listener in &listeners {
+        logging::info!(
+            target: "agent", "listening on {} (docs/extensions/agent/agent-api.md)",
+            listener.endpoint()
+        );
+    }
+    Ok(AgentGlue::from_parts(agent, Some(sim), listeners))
 }
 
-/// The longest Unix socket path that binds on every platform we run on.
-const MAX_SOCKET_PATH: usize = 100;
+/// An agent with no socket, for in-process clients (the debug menu,
+/// docs/extensions/debug-menu/debug-menu.md) when `H2_AGENT` is unset: the host
+/// methods, answered between slices. No tick observer (the tick plan
+/// is what it would be without it), no input tap, nothing listening.
+pub fn local() -> AgentGlue {
+    let agent = agent::Agent::new();
+    add_host_methods(&agent);
+    agent.set_no_tick_hook();
+    AgentGlue::from_parts(agent, None, Vec::new())
+}
 
-/// Recording/playback hosts retain the ordinary dispatch and report why a
-/// live editor cannot queue a different set of options or map bytes.
-pub fn reload_recording_refusal(
-    theater_playback: bool,
-    film: bool,
-    lockstep: &crate::lockstep_glue::Config,
-) -> Option<&'static str> {
-    if theater_playback || lockstep.replay.is_some() {
-        Some("map reload is disabled during playback")
-    } else if lockstep.record.is_some() {
-        Some("map reload is disabled while recording input")
-    } else if film {
-        Some("map reload is disabled while recording a film")
-    } else {
-        None
-    }
+/// Observe matchmaking and target-session cleanup for the Live trace.
+pub fn install_matchmaking_trace(glue: &AgentGlue, registry: &mut hooks::Registry) -> Result<()> {
+    matchmaking::install(registry, &glue.agent)
 }
 
 /// The `cinematic` phase follows HaloScript's `cinematic_start` and
@@ -115,572 +460,6 @@ pub fn reload_recording_refusal(
 fn watch_cinematic(agent: &agent::Agent) {
     let agent = agent.clone();
     engine::hs_runtime::on_cinematic("agent", std::sync::Arc::new(move |on| agent.set_cinematic(on)));
-}
-
-fn editor_points() -> impl Iterator<Item = &'static hooks::points::Point> {
-    use hooks::points::{GAME_ACTIVATE, GAME_STATE_REVERT, GAME_TICK};
-    [&GAME_TICK, &GAME_ACTIVATE, &GAME_STATE_REVERT]
-        .into_iter()
-        .chain(agent::sim::calls::reload_hook_points())
-}
-
-impl AgentGlue {
-    /// The controller routes' feature alone, as `with_endpoint` adds it when
-    /// XAPI pads are in, for the plan tests and the sim rig, which have no
-    /// pads (docs/apps/boot/sim-rig.md).
-    pub fn install_routes_for_plan(&self, registry: &mut hooks::Registry, data_root: &Path) -> Result<()> {
-        crate::agent_route::install(registry, &self.agent, self.agent.input_tap(None).route_ports(), data_root)
-    }
-
-    /// Listens at `path`, adds the feature to `registry`, and puts the input
-    /// tap on `xapi`. `replaying`: the tap already there is a replay, which
-    /// stands in for the live pad (agent steps go on top of it); otherwise
-    /// it is a recording, which sees agent steps too.
-    pub fn install<S: xapi::Storage>(
-        registry: &mut hooks::Registry,
-        path: PathBuf,
-        xapi: Option<&Mutex<xapi::Xapi<S>>>,
-        replaying: bool,
-        allow_bot_add: bool,
-        data_root: &Path,
-    ) -> Result<AgentGlue> {
-        Self::with_endpoint(registry, Some(Endpoint::from(path)), xapi, replaying, allow_bot_add, data_root)
-    }
-
-    /// A recording uses the player's observation and input hooks even when no
-    /// external controller is attached, so guest scheduling and snapshot feature
-    /// identities agree when Theater attaches its transport socket later.
-    pub fn with_endpoint<S: xapi::Storage>(
-        registry: &mut hooks::Registry,
-        endpoint: Option<Endpoint>,
-        xapi: Option<&Mutex<xapi::Xapi<S>>>,
-        replaying: bool,
-        allow_bot_add: bool,
-        data_root: &Path,
-    ) -> Result<AgentGlue> {
-        if let Some(Endpoint::Unix(p)) = &endpoint
-            && let Some(dir) = p.parent()
-        {
-            // The agents directory is for this user alone.
-            let made = if dir == agent_proto::discover::dir() {
-                agent_proto::discover::create_private_dir(dir)
-            } else {
-                std::fs::create_dir_all(dir)
-            };
-            made.with_context(|| format!("creating {}", dir.display()))?;
-        }
-        let agent = agent::Agent::new();
-        add_host_methods(&agent);
-        // render.scene: the frame step's FrameScene (docs/rewrites/frame-scene/frame-scene.md),
-        // and the live mirror's camera layer from the same sealed scene.
-        #[cfg(feature = "gpu")]
-        {
-            crate::scene_glue::install();
-            crate::scene_glue::install_cameras(&agent);
-        }
-        let sim = install_sim(&agent, allow_bot_add);
-        // The game's own functions for sim (teleports, give, spawn): a
-        // `before` on the tick that makes the calls queued for it.
-        let calls = agent::sim::calls::shared();
-        agent::sim::calls::lock(&calls)
-            .set_spawn_enrollment(crate::actor_net::creature::spawn_enrollment);
-        match registry.add(&agent::sim::calls::CallsFeature(calls.clone())) {
-            Ok(true) => {
-                // The superbounce verifier's trials teleport through it too.
-                crate::superbounce_verify::set_calls(calls.clone());
-                crate::hand_interact::set_calls(calls.clone());
-                sim.set_calls(calls)
-            }
-            Ok(false) => logging::info!(
-                target: "agent", "agent-calls switched off by H2_FEATURES; sim teleports, give and spawn are off"
-            ),
-            Err(e) => anyhow::bail!("agent-calls: {e}"),
-        }
-        agent::forge::install(&agent, sim.clone(), &agent::sim::hashes::HASHES);
-        // firefight.*: the Firefight runtime, or why there is none
-        // (docs/formats/firefight/firefight.md, "Agent API").
-        agent::firefight::install(
-            &agent,
-            std::sync::Arc::new(crate::firefight::feature::AgentSource::installed()),
-        );
-        // rules.state and rules.reload: the game's rules script, or why
-        // there is none, and putting a new one in (docs/formats/rules/rules-engine.md,
-        // "The host runtime", "Reloading a running script"). A restart
-        // queues the game through the agent's guest calls; a film's
-        // playback takes no reload.
-        #[cfg(feature = "rules")]
-        agent::rules::install(
-            &agent,
-            std::sync::Arc::new(
-                crate::rules::feature::AgentSource::installed().playback(replaying),
-            ),
-            sim.calls(),
-        );
-        // variants.quick: the lobby variant's Quick Options rows as its
-        // script marks them (docs/formats/variants/rules-variants.md, "Quick Options
-        // in the lobby").
-        agent::variants::install(&agent, std::sync::Arc::new(crate::variant_quick::AgentSource));
-        let probes = agent::probe::Probes::default();
-        if registry.add(&probes).map_err(|e| anyhow::anyhow!("agent-probes: {e}"))? {
-            probes.install(&agent, &sim);
-        }
-        agent::ai::install(&agent);
-        agent::pools::install(&agent);
-        // net.replication: the event counter is an observer of its own, so
-        // H2_FEATURES can drop it and leave the method's other readings.
-        match registry.add(&agent::net::NetFeature) {
-            Ok(true) => {}
-            Ok(false) => logging::info!(
-                target: "agent", "agent-net switched off by H2_FEATURES; net.replication counts no events"
-            ),
-            Err(e) => anyhow::bail!("agent-net: {e}"),
-        }
-        // actors.net: the actor channel's report of the last tick
-        // (docs/live/actor-net/ai-networking.md, "Interfaces").
-        agent::actors::install(&agent, crate::actor_net::report::get);
-        agent::net::install(
-            &agent,
-            || {
-                let t = live_hle::traffic::snapshot();
-                Some(agent::net::Traffic {
-                    sent: t.sent,
-                    sent_bytes: t.sent_bytes,
-                    received: t.received,
-                    received_bytes: t.received_bytes,
-                    largest: t.largest,
-                })
-            },
-            |m| {
-                use crate::actor_net::creature;
-                if !creature::registered(m) {
-                    return agent::net::CreatureReplication::default();
-                }
-                agent::net::CreatureReplication {
-                    slot: Some(creature::SLOT),
-                    entities: creature::snapshot(m)
-                        .into_iter()
-                        .map(|row| agent::net::CreatureEntity {
-                            entity: row.entity,
-                            object: row.object,
-                            updates: row.updates,
-                        })
-                        .collect(),
-                }
-            },
-        );
-        agent::havok::install(&agent);
-        // The native collision world's counters (impl.sim.native.collision).
-        agent::collision::install(&agent);
-        // The animation graph walk's arm and body (impl.sim.native.anim).
-        agent::anim::install(&agent);
-        // `log.read`: recent log lines (docs/runtime/logging/logging.md).
-        agent::logs::install(&agent);
-        // Every native-sim arm in one read (`sim.arms`, the phase gate).
-        agent::sim_arms::install(&agent);
-        agent::raw::install(&agent, &sim);
-        agent::havok::install_writes(&agent, &sim);
-        // `world.*`'s `physics.standing_fits`: the superbounce mode's
-        // capsule test, while it is on (docs/live/superbounce/superbounce.md, "Charge").
-        agent.set_standing_fits(Box::new(crate::superbounce_mode::StandingFitsNow));
-        // The superbounce game type's state, published each tick by
-        // `superbounce_mode` (docs/live/superbounce/superbounce.md).
-        agent.add_game_method(
-            agent_proto::superbounce::method::STATE,
-            Access::Read,
-            |params, _ctx| {
-                crate::superbounce_mode::no_params(&params)
-                    .map_err(|why| RpcError::new(code::INVALID_PARAMS, why))?;
-                Ok(serde_json::to_value(crate::superbounce_mode::state_reply())
-                    .expect("superbounce.state serialises"))
-            },
-        );
-        // Forces the superbounce mode off over the game type (it can't
-        // force it on: only a script that requires `hud.superbounce` does).
-        agent.add_game_method(
-            agent_proto::superbounce::method::SET,
-            Access::Act,
-            |params, _ctx| {
-                let p: agent_proto::superbounce::SetParams = if params.is_null() {
-                    Default::default()
-                } else {
-                    serde_json::from_value(params)
-                        .map_err(|e| RpcError::new(code::INVALID_PARAMS, e.to_string()))?
-                };
-                let mode = crate::superbounce_mode::set_override(p.on)
-                    .map_err(|why| RpcError::new(code::INVALID_PARAMS, why))?
-                    .to_string();
-                Ok(serde_json::to_value(agent_proto::superbounce::Set { mode })
-                    .expect("superbounce.set serialises"))
-            },
-        );
-        // Re-reads a map's spot files into the running game, and sets
-        // live overrides of the speed model (superbounce_reload.rs).
-        agent.add_game_method(
-            agent_proto::superbounce::method::RELOAD,
-            Access::Act,
-            |params, _ctx| {
-                let p: agent_proto::superbounce::ReloadParams = if params.is_null() {
-                    Default::default()
-                } else {
-                    serde_json::from_value(params)
-                        .map_err(|e| RpcError::new(code::INVALID_PARAMS, e.to_string()))?
-                };
-                let r = crate::superbounce_reload::reload(&p)
-                    .map_err(|why| RpcError::new(code::INVALID_PARAMS, why))?;
-                Ok(serde_json::to_value(r).expect("superbounce.reload serialises"))
-            },
-        );
-        agent.add_game_method(
-            agent_proto::superbounce::method::TUNE,
-            Access::Act,
-            |params, _ctx| {
-                let p: agent_proto::superbounce::TuneParams = if params.is_null() {
-                    Default::default()
-                } else {
-                    serde_json::from_value(params)
-                        .map_err(|e| RpcError::new(code::INVALID_PARAMS, e.to_string()))?
-                };
-                let r = crate::superbounce_reload::tune(&p)
-                    .map_err(|why| RpcError::new(code::INVALID_PARAMS, why))?;
-                Ok(serde_json::to_value(r).expect("superbounce.tune serialises"))
-            },
-        );
-        // The superbounce fall assist (superbounce_assist.rs,
-        // docs/live/superbounce/superbounce.md, "Hold X: the fall assist").
-        agent.add_game_method(
-            agent_proto::superbounce::ASSIST,
-            Access::Read,
-            |params, _ctx| {
-                crate::superbounce_assist::no_params(&params)
-                    .map_err(|why| RpcError::new(code::INVALID_PARAMS, why))?;
-                Ok(serde_json::to_value(crate::superbounce_assist::assist_reply())
-                    .expect("superbounce.assist serialises"))
-            },
-        );
-        // Holds the assist's button for an agent with no pad.
-        agent.add_game_method(
-            agent_proto::superbounce::ASSIST_TEST,
-            Access::Act,
-            |params, _ctx| {
-                let p: agent_proto::superbounce::AssistTestParams =
-                    serde_json::from_value(params)
-                        .map_err(|e| RpcError::new(code::INVALID_PARAMS, e.to_string()))?;
-                let hold = crate::superbounce_assist::set_test_hold(p.hold);
-                Ok(serde_json::to_value(agent_proto::superbounce::AssistTest { hold })
-                    .expect("superbounce.assist_test serialises"))
-            },
-        );
-        // A bounce at a chain count for the first local player, as a real
-        // one shows (superbounce_chain.rs, docs/live/superbounce/superbounce.md,
-        // "Medals").
-        agent.add_game_method(
-            agent_proto::superbounce::MEDAL_TEST,
-            Access::Act,
-            |params, _ctx| {
-                let p: agent_proto::superbounce::MedalTestParams =
-                    serde_json::from_value(params)
-                        .map_err(|e| RpcError::new(code::INVALID_PARAMS, e.to_string()))?;
-                let r = crate::superbounce_mode::medal_test(&p)
-                    .map_err(|why| RpcError::new(code::INVALID_PARAMS, why))?;
-                Ok(serde_json::to_value(r).expect("superbounce.medal_test serialises"))
-            },
-        );
-        // The live dynamic lights, guest array and sim table side by side
-        // (lights_agent.rs; docs/extensions/agent/agent-api-checks.md, "sim.lights").
-        agent.add_game_method(crate::lights_agent::METHOD, Access::Read, |params, ctx| {
-            let (guest, tick) = ctx.read_guest(|m| {
-                let tick = m
-                    .u32(guest_layout::points::GAME_TIME.base)
-                    .and_then(|t| m.u32(t.wrapping_add(8)))
-                    .ok();
-                (crate::lights_agent::guest_lights(m), tick)
-            })?;
-            let store = Some(crate::lights_agent::store_handles());
-            crate::lights_agent::answer(&params, guest, store, tick)
-        });
-        // A structure BSP's breakable glass: which pieces are broken
-        // (bots::guest::breakable; docs/live/bots/bots.md, "Breaking the
-        // glass"), to check the bots' break step in a game.
-        agent.add_game_method(method::WORLD_BREAKABLE, Access::Read, |params, ctx| {
-            let p: agent_proto::BreakableParams = if params.is_null() {
-                Default::default()
-            } else {
-                serde_json::from_value(params)
-                    .map_err(|e| RpcError::new(code::INVALID_PARAMS, e.to_string()))?
-            };
-            let bsp = p.bsp.unwrap_or(0);
-            let read = ctx
-                .read_guest(|m| bots::guest::breakable(m, bsp))?
-                .map_err(|e| RpcError::new(code::UNAVAILABLE, format!("{e:?}")))?
-                .ok_or_else(|| RpcError::new(code::UNAVAILABLE, "no map loaded"))?;
-            Ok(serde_json::to_value(agent_proto::Breakable {
-                bsp,
-                enabled: read.enabled,
-                broken: read.broken(),
-                mask: read.mask_hex(),
-            })
-            .expect("world.breakable serialises"))
-        });
-        // Trials of the spots in the game (superbounce_verify.rs,
-        // docs/live/superbounce/superbounce.md, "Verifying spots").
-        crate::superbounce_verify::install(&agent);
-        // The bounce view on the flashlight and the tracker
-        // (superbounce_view.rs, docs/live/superbounce/superbounce.md, "The bounce view").
-        crate::superbounce_view::install(&agent);
-        // The Pogo Stick's riders, camera and trick test (pogo_agent.rs,
-        // docs/live/superbounce/pogo-stick.md, "Interfaces").
-        crate::pogo_agent::install(&agent);
-        // Ghost runs of the spots (superbounce_ghost.rs,
-        // docs/live/superbounce/superbounce.md, "Ghost runs").
-        crate::superbounce_ghost::install(&agent);
-        // Drive player.0 somewhere with the bots' route brain
-        // (player_goto.rs, docs/extensions/agent/agent-api.md, "player.goto").
-        crate::player_goto::install(&agent);
-        // Hand player.0 to a Clanker brain and back (player_bot.rs,
-        // docs/extensions/agent/agent-api-sim.md, "player.bot").
-        crate::player_bot::install(&agent);
-        // HaloScript state: the threads and globals of the running scenario.
-        agent::hs_state::install(&agent);
-        // On the game thread: the sampler's main target.
-        crate::sampling::set_game_thread();
-        let mut listeners = Vec::new();
-        if endpoint.is_some()
-            && let Some(addr) = std::env::var_os(HOST_TCP_ENV).filter(|addr| !addr.is_empty()) {
-            let addr = addr
-                .into_string()
-                .map_err(|_| anyhow::anyhow!("{HOST_TCP_ENV} is not UTF-8"))?;
-            listeners.push(listen(&Endpoint::Tcp(addr), &agent)?);
-        }
-        if let Some(endpoint) = endpoint {
-            listeners.push(listen(&endpoint, &agent)?);
-        }
-        let ticks = match registry.add(&agent::AgentFeature(agent.clone())) {
-            Ok(true) => true,
-            Ok(false) => {
-                agent.set_no_tick_hook();
-                logging::info!(
-                    target: "agent", "switched off by H2_FEATURES; answering between slices only, no pausing"
-                );
-                false
-            }
-            Err(e) => anyhow::bail!("agent: {e}"),
-        };
-        if ticks {
-            watch_cinematic(&agent);
-        }
-        // render.capture's tick marks and sim.hashes' rows.
-        let frames = crate::agent_frames::AgentFrames::default();
-        match registry.add(&frames) {
-            Ok(true) => frames.views.install_method(&agent),
-            Ok(false) => logging::info!(
-                target: "agent", "agent-frames switched off by H2_FEATURES; render.capture and sim.hashes see no ticks"
-            ),
-            Err(e) => anyhow::bail!("agent-frames: {e}"),
-        }
-        agent::sim::hashes::install(&agent, &agent::sim::hashes::HASHES);
-        // theater.start_point.capture and .load: slice 15's experiments.
-        crate::theater::start_point_agent::install(&agent);
-        match xapi {
-            Some(x) => {
-                let mut x = x.lock().unwrap_or_else(|e| e.into_inner());
-                let chain = if replaying {
-                    agent::Chain::Before
-                } else {
-                    agent::Chain::After
-                };
-                let inner = x.take_input_tap().map(|t| (t, chain));
-                let tap = agent.input_tap(inner);
-                crate::ui_press::install(&agent, tap.menu_pad());
-                crate::pointer_agent::install(&agent);
-                if ticks {
-                    crate::agent_route::install(registry, &agent, tap.route_ports(), data_root)?;
-                }
-                x.set_input_tap(Some(Box::new(tap)));
-            }
-            None => logging::info!(target: "agent", "no XAPI input; the input methods are off"),
-        }
-        // H2_FRAME_STATS and `h2 play` start their own collection; only
-        // start a quiet one when neither will.
-        if !timeline::phase::enabled() && timeline::phase::Config::from_env().is_none() {
-            let window = timeline::phase::Config::DEFAULT_WINDOW_NS;
-            if let Err(e) = timeline::phase::start(timeline::phase::Config::live(window)) {
-                logging::info!(target: "agent", "frame stats: {e}");
-            }
-        }
-        for listener in &listeners {
-            logging::info!(
-                target: "agent", "listening on {} (docs/extensions/agent/agent-api.md)",
-                listener.endpoint()
-            );
-        }
-        Ok(AgentGlue {
-            agent,
-            sim: Some(sim),
-            _listeners: listeners,
-        })
-    }
-
-    /// An agent with no socket, for in-process clients (the debug menu,
-    /// docs/extensions/debug-menu/debug-menu.md) when `H2_AGENT` is unset: the host
-    /// methods, answered between slices. No tick observer (the tick plan
-    /// is what it would be without it), no input tap, nothing listening.
-    pub fn local() -> AgentGlue {
-        let agent = agent::Agent::new();
-        add_host_methods(&agent);
-        agent.set_no_tick_hook();
-        AgentGlue {
-            agent,
-            sim: None,
-            _listeners: Vec::new(),
-        }
-    }
-
-    /// Observe matchmaking and target-session cleanup for the Live trace.
-    pub fn install_matchmaking_trace(&self, registry: &mut hooks::Registry) -> Result<()> {
-        matchmaking::install(registry, &self.agent)
-    }
-
-    /// The installed plan, for `features.list`. The feature lines are
-    /// written from the plan's features in `agent_proto::FeatureState`'s
-    /// own form, so the answer's `features` array reads them back exactly
-    /// (no client parses the text); the chains and notes follow.
-    pub fn set_plan(&self, plan: &hooks::Plan, installed: &hooks::Installed) {
-        let mut lines: Vec<String> = plan
-            .features
-            .iter()
-            .map(|f| {
-                agent_proto::FeatureState {
-                    id: f.id.to_owned(),
-                    on: f.off.is_none(),
-                    reason: f.off.clone(),
-                }
-                .plan_line()
-            })
-            .collect();
-        lines.extend(
-            plan.text()
-                .lines()
-                .filter(|l| !l.starts_with("feature "))
-                .map(str::to_owned),
-        );
-        lines.extend(installed.notes.iter().cloned());
-        self.agent.set_plan(lines);
-    }
-
-    /// Windowed macOS games advertise an enabled agent to the lab even when
-    /// the player uses a custom endpoint. `plan` registers the consent
-    /// dialog's hooks; `accept` also takes the lab's requests (boot's
-    /// `registration::lab_takeover`: a film's recording and its replay
-    /// plan the same hooks, and only the player's game accepts).
-    pub fn configure_takeover(
-        &mut self,
-        features: &mut hooks::Registry,
-        window: bool,
-        plan: bool,
-        accept: bool,
-    ) -> Result<()> {
-        crate::lab_takeover::add_info(&self.agent, window);
-        if plan {
-            crate::lab_takeover::install(features, &self.agent, accept)?;
-        }
-        if cfg!(target_os = "macos")
-            && window
-            && !self._listeners.is_empty()
-            && let Some(endpoint) = discoverable_socket().map(Endpoint::Unix)
-            && !self._listeners.iter().any(|s| s.endpoint() == endpoint)
-        {
-            match listen(&endpoint, &self.agent) {
-                Ok(listener) => self._listeners.push(listener),
-                Err(e) => logging::info!(target: "agent", "lab discovery: {e:#}"),
-            }
-        }
-        Ok(())
-    }
-
-    /// Publish capabilities once the ordinary tick hooks are installed. Hook
-    /// the reload and placement lifecycle only on the first authorized write.
-    pub fn install_editor_methods(
-        &self,
-        plan: &hooks::Plan,
-        installed: &hooks::Installed,
-        rt: &std::sync::Arc<runtime::Runtime>,
-        enabled: bool,
-        recording_or_playback: Option<&'static str>,
-        skulls: Option<std::sync::Arc<crate::skulls::Tracker>>,
-        sources: Option<std::sync::Arc<crate::loaded_map::EditorSources>>,
-        rebind: agent::sim::MapRebind,
-        before_edit: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
-    ) {
-        let Some(sim) = &self.sim else { return };
-        let active = |feature: &str| plan.is_on(feature) && installed.off_reason(feature).is_none();
-        if !active("agent") || !active(agent::sim::calls::FEATURE) {
-            return;
-        }
-        if let Some(reason) = recording_or_playback {
-            sim.install_reload_refusal(&self.agent, reason);
-            return;
-        }
-        if !enabled {
-            return;
-        }
-        let Some(queue) = sim.calls() else { return };
-        let Some(scratch) = plan.allocs.iter().find(|a| a.feature == agent::sim::calls::FEATURE)
-            .map(|a| a.addr)
-        else { return };
-        // The late plan's chains take free slots on a boot return shadow
-        // page; the tick has none of its own (its hooks are tick rows,
-        // `hooks::tick`), so any editor point's will do.
-        let Some(shadow) = editor_points()
-            .filter_map(|p| plan.chains.get(&p.base).and_then(|c| c.shadow))
-            .find(|s| installed.placed.contains(s))
-        else { return };
-        // A late wrapper can invoke the active handler at entry. A native
-        // implementation with separate resume PCs owns additional dispatch
-        // state, so leave those chains intact.
-        if editor_points().any(|p| {
-            rt.resolve_original(p.base).is_none() || plan.chains.get(&p.base)
-                .and_then(|chain| chain.implement.as_ref())
-                .is_some_and(|hook| active(hook.feature) && !hook.continuation_sites().0.is_empty())
-        }) {
-            return;
-        }
-        if active(crate::map_slots::FEATURE) {
-            sim.set_map_rebind(rebind);
-        }
-        let runtime = std::sync::Arc::downgrade(rt);
-        sim.on_first_edit(&self.agent, move |agent| {
-            // A default film recording cannot replay an outside write.
-            if let Some(before) = &before_edit {
-                before();
-            }
-            let rt = runtime.upgrade().ok_or("the game has shut down")?;
-            let mut registry = hooks::Registry::new(hooks::Switches::default());
-            let sources = sources.clone().map(|sources| -> agent::EditorActivation {
-                std::sync::Arc::new(move |guest| sources.activated(guest))
-            });
-            registry.add(&agent::EditLifecycleFeature(queue.clone(), agent.clone(), sources))
-                .map_err(|e| format!("editor lifecycle: {e}"))?;
-            let observers = registry.build(&hooks::Base)
-                .map_err(|conflicts| format!("editor lifecycle: {conflicts:?}"))?;
-            observers.attach_observers(&rt, shadow)?;
-            if let Some(tracker) = &skulls {
-                tracker.set_editor_queue(scratch, &queue);
-            }
-            Ok(())
-        });
-        sim.install_world_edits(&self.agent);
-    }
-
-    /// Between slices: answer what's queued.
-    pub fn after_slice(&self, rt: &runtime::Runtime, presents: u64) {
-        let mut reader = agent::GuestReader::new(|| rt.memory());
-        self.agent.between_slices(&mut reader, presents);
-    }
-}
-
-fn listen(endpoint: &Endpoint, agent: &agent::Agent) -> Result<agent::Server> {
-    agent::Server::listen_on(endpoint, agent.clone())
-        .with_context(|| format!("agent: listening on {endpoint}"))
 }
 
 fn rpc(code: i64) -> impl Fn(String) -> RpcError {
@@ -1248,101 +1027,10 @@ fn install_sim(agent: &agent::Agent, allow_bot_add: bool) -> agent::sim::SimHand
     )
 }
 
-/// [`crate::layout_glue::Gm`] over the agent's guest memory.
-struct Mem<'a>(&'a dyn guest_layout::GuestMemory);
-
-impl crate::layout_glue::Gm for Mem<'_> {
-    fn rd(&self, addr: u32, out: &mut [u8]) -> bool {
-        self.0.read(addr, out).is_ok()
-    }
-    fn wr(&mut self, _: u32, _: &[u8]) -> bool {
-        false
-    }
-}
-
-/// Called on an external Live service, at gameplay boundaries. Matchmaking plays
-/// in its target session, custom games in the squad. Refuse an unreadable
-/// session until the next probe can positively identify its network class.
-pub fn remote_live_game(m: &dyn guest_layout::GuestMemory) -> bool {
-    use bots::lobby;
-    use crate::variant_ext::{SESSION_NETWORK_CLASS, SYSTEM_LINK};
-
-    let local = || -> Option<bool> {
-        if m.u8(lobby::NETWORKING).ok()? == 0 {
-            return Some(true);
-        }
-        let cycle = m.u32(lobby::SESSION_TYPE).ok()?;
-        let session = m.u32(lobby::game_session_at(cycle)).ok()?;
-        if session == 0 || m.u32(session.checked_add(lobby::STATE)?).ok()? == 0 {
-            return Some(true);
-        }
-        let class = m.u32(session.checked_add(SESSION_NETWORK_CLASS)?).ok()?;
-        Some(matches!(class, 0 | SYSTEM_LINK))
-    };
-    local() != Some(true)
-}
-
-/// Whether edits are refused on an external Live game ([`remote_live_game`]
-/// refuses the live stream on every one). A Live custom game this console
-/// hosts takes edits as a System Link host does: other machines behind
-/// `confirm_peers`, a placement count change only with no other people.
-/// Matchmaking (life-cycle types 6 to 9, whoever hosts), a client and a
-/// session that cannot be read refuse.
-pub fn live_edit_refusal(m: &dyn guest_layout::GuestMemory) -> Option<&'static str> {
-    use bots::lobby;
-
-    if !remote_live_game(m) {
-        return None;
-    }
-    let Ok(ty) = m.u32(lobby::SESSION_TYPE) else {
-        return Some("the Live session cannot be read");
-    };
-    if (6..=9).contains(&ty) {
-        return Some("a matchmaking game");
-    }
-    if !(1..=4).contains(&ty) {
-        return Some("the Live session cannot be identified as a custom game");
-    }
-    let host = m.u32(lobby::SESSION).ok().filter(|&s| s != 0).and_then(|s| {
-        Some(m.u32(s.checked_add(lobby::HOST_PEER)?).ok()? == m.u32(s.checked_add(lobby::PEER)?).ok()?)
-    });
-    match host {
-        Some(true) => None,
-        Some(false) => Some("a Live game another console hosts"),
-        None => Some("the Live session cannot be read"),
-    }
-}
-
-/// The session kind from the simulation mode, and the squad session
-/// (`coop_probe::read_sim`, `read_session`).
-pub fn session_view(m: &dyn guest_layout::GuestMemory) -> agent_proto::sim::SessionView {
-    use crate::coop_probe::{protocol_name, read_session, read_sim};
-    let m = Mem(m);
-    let sim = read_sim(&m);
-    let s = read_session(&m);
-    agent_proto::sim::SessionView {
-        kind: sim.map_or(agent_proto::sim::SessionKind::Unknown, |s| {
-            agent_proto::sim::SessionKind::from_sim_mode(s.mode)
-        }),
-        sim_mode: sim.map(|s| s.mode),
-        host: s.map(|s| s.is_host()),
-        peers: s.map(|s| s.peers),
-        players: s.map(|s| s.players),
-        protocol: s.map(|s| protocol_name(s.protocol).into()),
-        campaign: s.map(|s| s.is_campaign()),
-        ..Default::default()
-    }
-}
-
-impl Drop for AgentGlue {
-    fn drop(&mut self) {
-        self.agent.shutdown();
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent_glue::{editor_points, reload_recording_refusal};
     use std::time::Duration;
 
     /// Build the real tick features, supply their final install result, and
@@ -1371,11 +1059,7 @@ mod tests {
             .unwrap();
         registry.add(&agent::AgentFeature(agent.clone())).unwrap();
         sim.set_calls(calls);
-        let glue = AgentGlue {
-            agent,
-            sim: Some(sim),
-            _listeners: Vec::new(),
-        };
+        let glue = AgentGlue::from_parts(agent, Some(sim), Vec::new());
         let plan = registry.build(&Image(missing)).unwrap();
         assert!(plan.is_on("agent"), "the ordinary tick agent stays available");
         let mut d = runtime::Dispatch::default();
@@ -1525,95 +1209,6 @@ mod tests {
             std::thread::sleep(Duration::from_millis(2));
         }
         assert_eq!(clients.join().unwrap(), [json!(1), json!(2)]);
-    }
-
-    #[test]
-    fn remote_live_probe_uses_the_active_session_and_refuses_unreadable_state() {
-        use bots::lobby;
-        use crate::variant_ext::{SESSION_NETWORK_CLASS, SYSTEM_LINK};
-        let mut g = guest_layout::testing::FakeGuest::new();
-        assert!(remote_live_game(&g));
-        let squad = 0x4000;
-        let target = 0x14000;
-        g.map(lobby::NETWORKING, 0x80)
-            .put_u8(lobby::NETWORKING, 1)
-            .put_u32(lobby::SESSION, squad)
-            .put_u32(lobby::TARGET_SESSION, target);
-        for (addr, class) in [(squad, SYSTEM_LINK), (target, 2)] {
-            g.map(addr, 0x8000)
-                .put_u32(addr + lobby::STATE, 5)
-                .put_u32(addr + SESSION_NETWORK_CLASS, class);
-        }
-        g.put_u32(lobby::SESSION_TYPE, 3);
-        assert!(!remote_live_game(&g));
-        g.put_u32(lobby::SESSION_TYPE, 8);
-        assert!(remote_live_game(&g));
-        g.put_u8(lobby::NETWORKING, 0);
-        assert!(!remote_live_game(&g));
-    }
-
-    #[test]
-    fn live_edits_are_open_to_a_custom_game_host_only() {
-        use bots::lobby;
-        use crate::variant_ext::{SESSION_NETWORK_CLASS, SYSTEM_LINK};
-        let squad = 0x4000;
-        let target = 0x14000;
-        let scene = |ty: u32, class: u32, squad_host: bool, target_host: bool| {
-            let mut g = guest_layout::testing::FakeGuest::new();
-            g.map(lobby::NETWORKING, 0x80)
-                .put_u8(lobby::NETWORKING, 1)
-                .put_u32(lobby::SESSION, squad)
-                .put_u32(lobby::TARGET_SESSION, target)
-                .put_u32(lobby::SESSION_TYPE, ty);
-            for (addr, host) in [(squad, squad_host), (target, target_host)] {
-                g.map(addr, 0x8000)
-                    .put_u32(addr + lobby::STATE, 5)
-                    .put_u32(addr + SESSION_NETWORK_CLASS, class)
-                    .put_u32(addr + lobby::PEER, 1)
-                    .put_u32(addr + lobby::HOST_PEER, if host { 1 } else { 0 });
-            }
-            g
-        };
-        // Live custom game: its host is admitted, a client is not.
-        assert_eq!(live_edit_refusal(&scene(3, 2, true, false)), None);
-        assert_eq!(live_edit_refusal(&scene(1, 2, true, false)), None);
-        assert!(live_edit_refusal(&scene(3, 2, false, true)).unwrap().contains("another console"));
-        // Matchmaking is refused, hosted here or not.
-        for host in [true, false] {
-            assert_eq!(live_edit_refusal(&scene(8, 2, false, host)), Some("a matchmaking game"));
-            assert_eq!(live_edit_refusal(&scene(6, 2, false, host)), Some("a matchmaking game"));
-        }
-        // System Link and a local game are not Live at all.
-        assert_eq!(live_edit_refusal(&scene(3, SYSTEM_LINK, false, false)), None);
-        let mut g = scene(3, 2, true, false);
-        g.put_u8(lobby::NETWORKING, 0);
-        assert_eq!(live_edit_refusal(&g), None);
-        // An unreadable game is refused.
-        assert!(live_edit_refusal(&guest_layout::testing::FakeGuest::new()).is_some());
-        assert!(live_edit_refusal(&scene(5, 2, true, true)).unwrap().contains("custom game"));
-    }
-
-    #[test]
-    fn the_sim_session_kind_comes_from_the_simulation_mode() {
-        use agent_proto::sim::SessionKind;
-        let mut g = guest_layout::testing::FakeGuest::new();
-        assert_eq!(session_view(&g).kind, SessionKind::Unknown);
-        let globals = 0x9000_0000;
-        g.map(guest_layout::points::SIM_GLOBALS.base, 4);
-        g.put_u32(guest_layout::points::SIM_GLOBALS.base, globals);
-        g.map(globals, 0x40);
-        for (mode, kind) in [
-            (2, SessionKind::CoopHost),
-            (3, SessionKind::CoopGuest),
-            (4, SessionKind::MpHost),
-            (5, SessionKind::MpClient),
-            (1, SessionKind::Local),
-        ] {
-            g.put_u32(globals + 8, mode);
-            let v = session_view(&g);
-            assert_eq!((v.kind, v.sim_mode), (kind, Some(mode)));
-            assert_eq!(v.host, None, "no squad session");
-        }
     }
 
     #[test]

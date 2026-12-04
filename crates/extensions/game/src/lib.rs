@@ -31,6 +31,7 @@ mod agent_spawn_view;
 pub mod spectator_view;
 pub mod tag_arena;
 pub mod agent_glue;
+pub mod agent_methods;
 pub mod forge_controls;
 pub mod forge_glue;
 pub mod forge_hud;

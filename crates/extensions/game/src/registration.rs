@@ -29,7 +29,7 @@ use runtime::Runtime;
 use crate::run_plan::{compiled_render_hooks, register_telemetry};
 
 use crate::{
-    agent_glue, aim_assist, bot_glue, campaign_menu, cheats, clankers, coop_probe, custom_games,
+    agent_glue, agent_methods, aim_assist, bot_glue, campaign_menu, cheats, clankers, coop_probe, custom_games,
     game_setup_help, h1_options, h1_options_row, head_look_glue, health, hud, hud_swap, layout_glue, level_boot, lockstep_glue,
     map_copy, map_select, map_slots, precision, signin_screen, skulls, skulls_custom, skulls_menu,
     skulls_mp, snapshot_probe, telemetry, touch_glue, ui, ui_back, ui_watch, variant_ext, variant_page, variant_weapons, xapi_glue,
@@ -861,12 +861,12 @@ pub fn register_late_for_profile(
     #[cfg(not(feature = "gpu"))]
     let pointer_output = None;
     crate::pointer_tap::install_tap(xa, Box::new(crate::pointer_tap::InputPointer::new(pointer_output)));
-    // H2_AGENT=<socket>: the agent API (agent_glue.rs, docs/extensions/agent/agent-api.md).
+    // H2_AGENT=<socket>: the agent API (agent_methods.rs, docs/extensions/agent/agent-api.md).
     let agent = match i.agent {
         // Over TCP (the Xbox app) a refused port must not stop the game:
         // it runs on, undriven, and says why.
         AgentSource::Socket(path) if matches!(agent_proto::Endpoint::from(path.clone()), agent_proto::Endpoint::Tcp(_)) => {
-            match agent_glue::AgentGlue::install(features, path, xa, input_replay, i.allow_bot_add, i.data_root) {
+            match agent_methods::install(features, path, xa, input_replay, i.allow_bot_add, i.data_root) {
                 Ok(a) => Some(a),
                 Err(e) => {
                     eprintln!("agent: not listening: {e:#}");
@@ -874,16 +874,16 @@ pub fn register_late_for_profile(
                 }
             }
         }
-        AgentSource::Socket(path) => Some(agent_glue::AgentGlue::install(
+        AgentSource::Socket(path) => Some(agent_methods::install(
             features, path, xa, input_replay, i.allow_bot_add, i.data_root,
         )?),
         // A recording's observers, or a host that relays its own
         // connections: the full agent, nothing listening.
-        AgentSource::Recording | AgentSource::Relayed => Some(agent_glue::AgentGlue::with_endpoint(
+        AgentSource::Recording | AgentSource::Relayed => Some(agent_methods::with_endpoint(
             features, None, xa, input_replay, i.allow_bot_add, i.data_root,
         )?),
         // The debug menu talks to an agent: a local one, with no socket.
-        AgentSource::Local => Some(agent_glue::AgentGlue::local()),
+        AgentSource::Local => Some(agent_methods::local()),
         AgentSource::None => None,
     };
     if i.plan_agent_routes
@@ -891,12 +891,12 @@ pub fn register_late_for_profile(
         && features.switches().feature("agent", true)
         && let Some(a) = &agent
     {
-        a.install_routes_for_plan(features, i.data_root)?;
+        agent_methods::install_routes_for_plan(a, features, i.data_root)?;
     }
     // Our cheats (cheats.rs): refused in co-op and lockstep runs, and on
     // Live but for the allowed gamertags.
     if let Some(a) = &agent {
-        a.install_matchmaking_trace(features)?;
+        agent_methods::install_matchmaking_trace(a, features)?;
         cheats::install(features, &a.agent, i.rt, lockstep_on, i.live.clone())?;
     }
     // The VR head-look offset's render side (head_look_glue.rs,
