@@ -53,6 +53,31 @@ timeline = { path = "../../runtime/timeline" }
 # The agent API (H2_AGENT; docs/extensions/agent/agent-api.md).
 agent = { path = "../agent", default-features = false }
 agent-proto = { path = "../agent-proto" }
+mem-watch.workspace = true
+xiso.workspace = true
+serde_json.workspace = true
+runtime.workspace = true
+kernel.workspace = true
+vfs.workspace = true
+# Map packages under <data>/maps (docs/formats/content/maps.md).
+content.workspace = true
+# The controller-speaker sound index reads the player's map files (pad_speaker).
+tags.workspace = true
+hs.workspace = true
+sim-state.workspace = true
+map.workspace = true
+# What the Halo 1 converters write and the Halo 1 hooks read (h1_*.rs);
+# no converter crate.
+h1-contract.workspace = true
+anyhow.workspace = true
+# The HUD kit's model, templates and record compiler (hud_kit,
+# superbounce_hud; docs/tools/hud-kit/hud-kit.md).
+hud-kit-core.workspace = true
+# Threads below the game's priority for background work
+# (docs/runtime/background/background-work.md).
+background.workspace = true
+# Structured logging (docs/runtime/logging/logging.md).
+logging.workspace = true
 
 [features]
 # Each feature turns on the same feature of the core, and this crate's own deps.
