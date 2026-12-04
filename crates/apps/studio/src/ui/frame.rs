@@ -714,7 +714,7 @@ impl Studio {
             }
             (Some(doc @ Doc::SourceAsset(_)), _) => {
                 let window = pinned(ui.window("Source###bench-source"), r, WindowFlags::empty());
-                window.build(|| super::source_view::draw(ui, app, doc, actions, &mut self.play.play));
+                window.build(|| super::source_view::draw(ui, app, doc, actions, &mut self.play.play, &self.grip_view));
             }
             (Some(Doc::Package), _) | (_, Surface::Package) => {
                 next(r);

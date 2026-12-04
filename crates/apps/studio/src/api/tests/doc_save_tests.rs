@@ -128,3 +128,18 @@ fn the_baked_smg_pose_opens_offline_and_saves_as_a_package_item() {
     assert!(app.doc_dirty(doc));
     assert_eq!(std::fs::read_to_string(&file).unwrap(), external);
 }
+
+#[test]
+fn the_grip_tools_draft_says_what_it_lacks_before_it_draws() {
+    let t = Temp::new("vr-grip-draft-lacks");
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    let mut api = Api::new();
+    let ask = json!({"view": "draft", "tool": "vr_grip"});
+    // No grip open.
+    assert_eq!(code_of(api.call(&mut app, m::BENCH_STAGE, ask.clone())), code::NO_DOCUMENT);
+    // A grip, and no map to draw its weapon from: the weapon's model needs one.
+    app.dispatch(Action::OpenAsset { asset: "item:vr:7".into(), map: None });
+    assert_eq!(code_of(api.call(&mut app, m::BENCH_STAGE, ask)), code::NO_DOCUMENT);
+    assert_eq!(code_of(api.call(&mut app, m::BENCH_STAGE, json!({"view": "draft", "tool": "grip"}))), code::INVALID_PARAMS);
+}
