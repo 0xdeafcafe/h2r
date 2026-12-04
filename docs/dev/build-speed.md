@@ -470,7 +470,7 @@ a few days holds a dozen copies of the big crates (`game`, `engine`,
 `render-bridge`), most of its `deps`.
 
 `cargo xtask test` (after its nextest run) and `cargo xtask prune
-[--dry-run] [TARGET]` delete the superseded workspace-crate units
+[--dry-run] [--target DIR | DIR]` delete the superseded workspace-crate units
 (`crates/tools/xtask/src/superseded.rs`). `TARGET` defaults to the
 workspace's target directory; every `debug`/`release` directory in it,
 and under a target triple, is a pass. `--dry-run` reads and prints, takes
@@ -572,6 +572,51 @@ old. The machine-local `post-merge` and `post-checkout` hooks call it:
 ```sh
 "$(git rev-parse --show-toplevel)/scripts/prune-builds-auto" >/dev/null 2>&1 &
 ```
+
+#### After every build
+
+`cargo xtask prune --target <dir>` (`crates/tools/xtask/src/sweep.rs`) is
+the fast sweep of one target. Per `debug`/`release` directory (under a
+target triple too) it takes cargo's build lock without waiting, and
+deletes:
+
+| What | Rule |
+|---|---|
+| Superseded workspace units | "Older copies of workspace units" |
+| Test executables a newer build replaced | a `deps/<stem>-<hash>` executable (not a `lib` file) whose hash has no `.fingerprint/<package>-<hash>`, with its `.d` and `.dSYM` |
+| `.dSYM` bundles with no executable | in `deps` and in the profile directory |
+| Idle incremental directories | `incremental.kache-auto` and `incremental` untouched for six hours with nothing open (`lsof +D`) |
+
+A profile whose lock is held, because a build is running in it, is
+skipped and reported. The newest build's executables each have a
+fingerprint, so they stay; the running xtask's hash is kept by name.
+`--dry-run` takes no lock and writes nothing.
+
+`scripts/prune-target-after [WORKTREE]` starts that sweep in the
+background (one at a time per target, through a `.prune-after.lock`
+directory; output in `<target>/prune-after.log`) and returns at once.
+It runs the target's own `debug/xtask` when it exists.
+
+- **Agents:** the PostToolUse hook in `.claude/settings.json` runs
+  `scripts/prune-after-build.py` after each Bash command that ran `cargo`
+  or `h2 build`/`h2 emit` (not `cargo xtask prune` itself), and it starts
+  `prune-target-after` for the worktree the command ran in.
+- **Plain `cargo build` in the main checkout:** `scripts/cargo-after
+  <cargo args>` runs cargo, then the same background sweep, and exits with
+  cargo's status. Alias it (`alias cb="$PWD/scripts/cargo-after"`).
+  Aliasing `cargo` itself covers every build but also starts a sweep check
+  after `cargo metadata` and the like; a shell function, a cargo wrapper
+  on `PATH` or a build-script hook were heavier and see only part of the
+  runs, so the explicit command is the lightest.
+- **Image dirs:** `h2 build`'s image directory is swept by the build.
+  Shard sources not regenerated and pins of earlier objects go as before
+  (`emit::write_module_with_hot`, `compile::build_tiered`); with no
+  `H2_OBJ_CACHE`, the output's own `obj/` keeps only the objects this
+  build links (`prune_obj_cache` with a cap of 0 and the build's objects
+  as `keep`); the fast tier's `obj/` drops every `*.o` its link did not
+  read (`clif::drop_unlinked_objects`). A shared `H2_OBJ_CACHE` keeps its
+  LRU cap (`H2_OBJ_CACHE_MAX`), because other outputs and worktrees read
+  it; that is why a build never empties it.
 
 ### 3. Test only what changed
 

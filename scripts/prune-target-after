@@ -1,0 +1,27 @@
+#!/bin/sh
+# Sweep one worktree's target in the background after a build:
+# `cargo xtask prune --target <target>` (docs/dev/build-speed.md, "After
+# every build"). Never blocks, never fails the caller.
+#
+#   scripts/prune-target-after [WORKTREE]    default: the current checkout
+#
+# One sweep per target at a time (a `.prune-after.lock` directory in it,
+# stale after 10 minutes). The sweep itself takes cargo's build lock per
+# profile, non-blocking, and skips a profile a running build holds.
+root=${1:-$(git rev-parse --show-toplevel 2>/dev/null)}
+[ -n "$root" ] && [ -f "$root/Cargo.toml" ] || exit 0
+target=$(cd -P "$root/target" 2>/dev/null && pwd -P) || exit 0
+lock=$target/.prune-after.lock
+[ -z "$(find "$lock" -maxdepth 0 -mmin +10 2>/dev/null)" ] || rmdir "$lock" 2>/dev/null
+mkdir "$lock" 2>/dev/null || exit 0
+(
+	cd "$root" || exit 0
+	trap 'rmdir "$lock" 2>/dev/null' EXIT
+	echo "== $(date '+%F %T') prune --target"
+	if [ -x "$target/debug/xtask" ]; then
+		"$target/debug/xtask" prune --target "$target"
+	else
+		cargo xtask prune --target "$target"
+	fi
+) >>"$target/prune-after.log" 2>&1 </dev/null &
+exit 0

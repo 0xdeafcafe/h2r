@@ -1,0 +1,14 @@
+#!/bin/sh
+# Run cargo, then sweep the target in the background
+# (scripts/prune-target-after). For plain builds in the main checkout:
+#
+#   alias cb="$PWD/scripts/cargo-after"     # then: cb build -p cli
+#
+# Exits with cargo's status. Aliasing `cargo` itself works the same way
+# (`alias cargo=.../scripts/cargo-after`), but then every `cargo` call,
+# even `cargo metadata`, starts a sweep check.
+here=$(cd "$(dirname "$0")" && pwd -P)
+cargo "$@"
+status=$?
+"$here/prune-target-after" >/dev/null 2>&1 </dev/null
+exit $status

@@ -62,6 +62,23 @@ fn live_names(worktrees: &[PathBuf], root: &Path, read_link: impl Fn(&Path) -> O
     live
 }
 
+/// Removes (or, with `dry_run`, counts) the stale, idle incremental
+/// directories of one profile directory. Returns the bytes freed.
+pub(crate) fn prune_incremental(profile: &Path, now: SystemTime, dry_run: bool) -> u64 {
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scripts/clean-build-dir");
+    let mut inc = 0;
+    for n in INCREMENTAL {
+        let i = profile.join(n);
+        if i.is_dir() && stale_and_idle(&i, now, INCREMENTAL_MIN_AGE, is_open) {
+            let (_, freed) = superseded::sizes(&i);
+            if dry_run || clean(&script, &i) {
+                inc += freed;
+            }
+        }
+    }
+    inc
+}
+
 /// Whether `name` is a directory being deleted by `clean-build-dir`.
 fn deleting(name: &str) -> bool {
     name.contains(".deleting.")
@@ -197,15 +214,7 @@ pub(crate) fn cmd(ws: &Workspace, root: Option<&Path>, dry_run: bool) -> Result<
             busy += r.busy.len();
         }
         for p in incremental_parents(&d) {
-            for n in INCREMENTAL {
-                let i = p.join(n);
-                if i.is_dir() && stale_and_idle(&i, now, INCREMENTAL_MIN_AGE, is_open) {
-                    let (_, freed) = superseded::sizes(&i);
-                    if dry_run || clean(&script, &i) {
-                        inc += freed;
-                    }
-                }
-            }
+            inc += prune_incremental(&p, now, dry_run);
         }
         total += sup + inc;
         let note = if busy > 0 { format!(" ({busy} profiles locked by cargo, skipped)") } else { String::new() };
