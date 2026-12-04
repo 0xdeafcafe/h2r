@@ -28,7 +28,8 @@ struct XpsUniforms {
     tex_scale: array<vec4f, 4>,
     // Eye vector for DOT_RFLCT_SPEC_CONST.
     eye: vec4f,
-    // x: alpha reference, 0..255.
+    // x: alpha reference, 0..255. y: 1 where the lightmap fetch is bicubic
+    // (PixelOptions::bicubic).
     alpha_ref: vec4f,
     // The texture unit's border value per stage (PixelOptions::border).
     border: array<vec4f, 4>,
@@ -216,7 +217,8 @@ struct XpsUniforms {
     tex_scale: array<vec4f, 4>,
     // Eye vector for DOT_RFLCT_SPEC_CONST.
     eye: vec4f,
-    // x: alpha reference, 0..255.
+    // x: alpha reference, 0..255. y: 1 where the lightmap fetch is bicubic
+    // (PixelOptions::bicubic).
     alpha_ref: vec4f,
     // The texture unit's border value per stage (PixelOptions::border).
     border: array<vec4f, 4>,
@@ -396,7 +398,8 @@ struct XpsUniforms {
     tex_scale: array<vec4f, 4>,
     // Eye vector for DOT_RFLCT_SPEC_CONST.
     eye: vec4f,
-    // x: alpha reference, 0..255.
+    // x: alpha reference, 0..255. y: 1 where the lightmap fetch is bicubic
+    // (PixelOptions::bicubic).
     alpha_ref: vec4f,
     // The texture unit's border value per stage (PixelOptions::border).
     border: array<vec4f, 4>,
