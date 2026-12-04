@@ -427,5 +427,5 @@ fn running(app: &App) -> Vec<Value> {
 }
 
 fn list(app: &App) -> Value {
-    json!({ "open_map": app.loaded_map(), "games": games(app), "dir": discover::dir().display().to_string() })
+    json!({ "open_map": app.loaded_map(), "games": games(app), "dir": crate::play::pair::agents_dir().display().to_string() })
 }

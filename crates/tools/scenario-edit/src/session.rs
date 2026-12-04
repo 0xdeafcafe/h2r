@@ -792,7 +792,7 @@ impl Session {
     /// Frame the whole map (world and placements).
     pub fn frame_all(&mut self) {
         let world = self.world().0;
-        self.camera = Camera::frame(&frame_bounds(world, &self.markers));
+        self.camera = Camera::frame_fill(&frame_bounds(world, &self.markers), FRAME_ASPECT, FRAME_FILL);
     }
     /// Point the camera at the selected placement.
     pub fn focus_selected(&mut self) {
@@ -1415,6 +1415,13 @@ fn frame_bounds(world: &[Tri], markers: &[Marker]) -> Bounds {
         if !bounds.is_empty() {
             bounds.add(geometry::sub(bounds.min, [FRAME_PAD; 3]));
             bounds.add(geometry::add(bounds.max, [FRAME_PAD; 3]));
+            for k in 0..2 {
+                let short = FRAME_MIN - (bounds.max[k] - bounds.min[k]);
+                if short > 0.0 {
+                    bounds.min[k] -= short * 0.5;
+                    bounds.max[k] += short * 0.5;
+                }
+            }
         }
     }
     bounds
@@ -1443,3 +1450,9 @@ const FRAME_TRIM: f32 = 0.04;
 
 /// Units around the placements that framing keeps in view.
 const FRAME_PAD: f32 = 4.0;
+/// The aspect [`Session::frame_all`] fits for (the picture's shape is not
+/// known to the session), and the share of the picture the level fills.
+const FRAME_ASPECT: f32 = 1.4;
+const FRAME_FILL: f32 = 0.8;
+/// The least a level with no structure is framed at, per ground axis.
+const FRAME_MIN: f32 = 12.0;

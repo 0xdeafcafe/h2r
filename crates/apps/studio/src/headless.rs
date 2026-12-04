@@ -50,6 +50,10 @@ impl Headless {
     /// A studio of `size` points at `scale` pixels per point. Errors when
     /// the machine has no wgpu adapter.
     pub fn new(size: [f32; 2], scale: f32) -> Result<Self> {
+        // The tests never find the user's running game (its socket in the
+        // agents directory): discovery looks in an empty directory of its own.
+        #[cfg(test)]
+        crate::play::pair::isolate_discovery();
         // The process's one headless instance, as `view.*`'s renders use
         // (`api::view::Gpu`): devices of separate instances can compare
         // equal, and the viewport's per-device caches would mix them.

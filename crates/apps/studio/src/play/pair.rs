@@ -23,6 +23,31 @@ use super::{LinkState, LinkView, launch};
 /// How often the finder looks again.
 pub const SCAN_EVERY: Duration = Duration::from_secs(1);
 
+/// The directory game discovery is pointed at instead of the user's agents
+/// directory, once [`isolate_discovery`] has run.
+static ISOLATED: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Point game discovery at an empty directory of this process's own, for
+/// the rest of the process: headless runs (the tests, `--screenshot`) must
+/// never find, probe or connect to a game the user has running. Idempotent.
+pub fn isolate_discovery() {
+    ISOLATED.get_or_init(|| {
+        let dir = std::env::temp_dir().join(format!("h2-studio-no-games-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        dir
+    });
+}
+
+/// The isolated discovery directory, when discovery is isolated.
+pub fn isolated() -> Option<&'static std::path::Path> {
+    ISOLATED.get().map(PathBuf::as_path)
+}
+
+/// Where games publish their sockets as far as this process looks.
+pub fn agents_dir() -> PathBuf {
+    isolated().map_or_else(discover::dir, PathBuf::from)
+}
+
 /// What a scan does: the games it found.
 pub type ScanFn = Arc<dyn Fn() -> Vec<Found> + Send + Sync>;
 
@@ -31,8 +56,11 @@ pub type ScanFn = Arc<dyn Fn() -> Vec<Found> + Send + Sync>;
 /// own, `$H2_AGENT`, the default `h2 serve` socket), which are never
 /// removed.
 pub fn default_scan() -> Vec<Found> {
-    let dir = discover::dir();
+    let dir = agents_dir();
     let mut found = discover::scan(&dir, discover::PROBE_TIMEOUT);
+    if isolated().is_some() {
+        return found;
+    }
     let others: Vec<PathBuf> = launch::discover()
         .into_iter()
         .filter(|p| discover::is_socket(p) && p.parent() != Some(dir.as_path()))
@@ -518,5 +546,28 @@ impl Bridge {
             let object = shown.objects.iter().find(|object| object.id == unit)?;
             Some((player, object))
         }).min_by_key(|(player, _)| (player.local_user.unwrap_or(u16::MAX), player.index))
+    }
+}
+
+#[cfg(test)]
+mod isolation_tests {
+    use super::*;
+
+    #[test]
+    fn isolated_discovery_never_looks_at_the_users_agents_directory() {
+        isolate_discovery();
+        let dir = isolated().expect("isolated");
+        assert_ne!(dir, discover::dir().as_path());
+        assert_eq!(agents_dir(), dir);
+        // A real game's socket lives in the user's agents directory or at
+        // `$H2_AGENT`; none of that is offered, and nothing is found.
+        assert!(launch::discover().iter().all(|p| p.starts_with(dir)), "{:?}", launch::discover());
+        assert!(default_scan().is_empty(), "{:?}", default_scan());
+    }
+
+    #[test]
+    fn a_headless_studio_isolates_discovery() {
+        let Ok(_h) = crate::headless::Headless::new([400.0, 300.0], 1.0) else { return };
+        assert!(isolated().is_some(), "Headless::new points discovery at its own directory in tests");
     }
 }

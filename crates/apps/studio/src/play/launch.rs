@@ -353,6 +353,10 @@ pub fn socket_for_launch(n: u32) -> PathBuf {
 /// first and without repeats.
 pub fn discover() -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = Vec::new();
+    // Headless runs look only in their own empty directory.
+    if let Some(dir) = super::pair::isolated() {
+        return sockets_in(dir);
+    }
     let mut add = |p: PathBuf| {
         if !out.contains(&p) {
             out.push(p);

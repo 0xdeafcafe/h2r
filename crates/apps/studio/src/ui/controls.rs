@@ -23,9 +23,10 @@ use crate::theme;
 pub const CHEVRON: &str = "\u{25be}";
 /// The mark that ends a picker's label.
 pub const ELLIPSIS: &str = "\u{2026}";
-/// The mark that ends a label cut to fit ([`fit_text`]): two dots, so a cut
-/// name never reads as a picker's ellipsis.
-pub const CUT: &str = "\u{2025}";
+/// The mark that ends a label cut to fit ([`fit_text`]): two plain dots, so
+/// a cut name never reads as a picker's ellipsis and the font has every
+/// glyph (U+2025 is not in Inter and drew as "?").
+pub const CUT: &str = "..";
 
 /// What a control is, which fixes how it looks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,6 +75,20 @@ pub struct OverlayText {
     pub rect: [f32; 4],
 }
 
+/// Record a thing drawn over the World's picture that text must keep off (a
+/// face handle) for the gate ([`check_overlay`]): it takes part in the
+/// overlap check, not the off-picture or glyph checks.
+pub fn record_overlay_block(what: &str, at: [f32; 2], size: [f32; 2]) {
+    OVERLAY.with(|d| {
+        if let Some(v) = d.borrow_mut().as_mut() {
+            v.push(OverlayText { text: format!("{BLOCK}{what}"), rect: [at[0], at[1], at[0] + size[0], at[1] + size[1]] });
+        }
+    });
+}
+
+/// Marks an [`OverlayText`] that is a drawn thing, not text.
+const BLOCK: &str = "\u{1}";
+
 /// Record a line of World overlay text for the gate ([`check_overlay`]).
 pub fn record_overlay(text: &str, at: [f32; 2], size: [f32; 2]) {
     OVERLAY.with(|d| {
@@ -94,13 +109,25 @@ pub fn overlay_texts() -> Vec<OverlayText> {
 pub fn check_overlay(texts: &[OverlayText], bounds: Option<[f32; 4]>) -> Vec<String> {
     let mut out = Vec::new();
     for (i, a) in texts.iter().enumerate() {
+        let a_block = a.text.starts_with(BLOCK);
+        #[cfg(feature = "native")]
+        if !a_block {
+            let missing = crate::theme::missing_glyphs(&a.text);
+            if !missing.is_empty() {
+                out.push(format!("World text {:?} has glyphs the font lacks: {missing:?}", a.text));
+            }
+        }
         for b in &texts[i + 1..] {
+            if a_block && b.text.starts_with(BLOCK) {
+                continue;
+            }
             let (x, y) = (a.rect[0].max(b.rect[0]) < a.rect[2].min(b.rect[2]), a.rect[1].max(b.rect[1]) < a.rect[3].min(b.rect[3]));
             if x && y {
-                out.push(format!("World text {:?} overlaps {:?}", a.text, b.text));
+                out.push(format!("World text {:?} overlaps {:?}", a.text.trim_start_matches(BLOCK), b.text.trim_start_matches(BLOCK)));
             }
         }
         if let Some(w) = bounds
+            && !a_block
             && (a.rect[0] < w[0] - 0.5 || a.rect[2] > w[2] + 0.5 || a.rect[1] < w[1] - 0.5 || a.rect[3] > w[3] + 0.5)
         {
             out.push(format!("World text {:?} runs off the picture", a.text));
@@ -540,6 +567,24 @@ mod tests {
         assert!(pickable(true, reason(&off, 0)));
         assert!(!pickable(true, reason(&off, 1)));
         assert!(!pickable(false, reason(&off, 0)));
+    }
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn text_with_a_glyph_the_font_lacks_is_found() {
+        let t = |text: &str| OverlayText { text: text.into(), rect: [0.0, 0.0, 10.0, 10.0] };
+        assert!(check_overlay(&[t("Grid 1 u")], None).is_empty());
+        assert!(check_overlay(&[t(&format!("name{CUT}"))], None).is_empty(), "the cut mark is in the font");
+        assert_eq!(check_overlay(&[t("cut\u{2025}")], None).len(), 1);
+    }
+
+    #[test]
+    fn a_handle_under_a_label_is_found_but_two_handles_are_not() {
+        let r = |x: f32, y: f32| [x, y, x + 8.0, y + 8.0];
+        let handle = |rect| OverlayText { text: format!("{BLOCK}face handle"), rect };
+        let label = OverlayText { text: "stand 72 u".into(), rect: [0.0, 0.0, 60.0, 14.0] };
+        assert_eq!(check_overlay(&[label.clone(), handle(r(20.0, 4.0))], None).len(), 1);
+        assert!(check_overlay(&[handle(r(0.0, 0.0)), handle(r(2.0, 2.0))], None).is_empty());
     }
 
     #[test]

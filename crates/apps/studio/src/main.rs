@@ -495,6 +495,8 @@ fn main() -> Result<()> {
     if let Some(out) = &args.screenshot {
         // The map grid's names and pictures, so a shot shows them.
         app.wait_cards();
+        // A shot is of the editor alone: it never finds a running game.
+        studio::play::pair::isolate_discovery();
         let mut h = studio::headless::Headless::new(args.size, args.scale)?;
         studio::probe::want(studio::script::labels(
             studio::script::targets(&args.steps)

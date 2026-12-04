@@ -118,6 +118,21 @@ fn icons(size: f32) -> FontSource<'static> {
     )
 }
 
+/// The characters of `text` that neither Inter nor the icon font has, so
+/// Dear ImGui would draw its "?" for them. Control characters do not count.
+#[cfg(feature = "native")]
+pub fn missing_glyphs(text: &str) -> Vec<char> {
+    use ab_glyph::{Font, FontRef};
+    let inter = FontRef::try_from_slice(INTER_REGULAR).expect("bundled Inter font");
+    let icons = FontRef::try_from_slice(LUCIDE).expect("bundled icon font");
+    let mut out: Vec<char> = text
+        .chars()
+        .filter(|c| !c.is_control() && inter.glyph_id(*c).0 == 0 && icons.glyph_id(*c).0 == 0)
+        .collect();
+    out.dedup();
+    out
+}
+
 /// Add the fonts to the context's atlas. The first is the default.
 pub fn load_fonts(ctx: &mut Context) -> Fonts {
     let atlas = ctx.font_atlas();

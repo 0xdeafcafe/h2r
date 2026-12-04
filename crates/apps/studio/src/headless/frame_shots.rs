@@ -121,6 +121,30 @@ fn the_frame_screens_render_with_one_shape() {
     // Opened, the World is framed on the level (`Session::frame_all`: the
     // angled view from above), not left on the default camera.
     assert_eq!(app.session.camera().pitch, 0.85, "opening a level frames all of it");
+    // ... and fits it: the placements' screen bounds cover most of the
+    // picture's width or height, not a few specks in the middle.
+    {
+        let view = rect(&h, "viewport").expect("the World");
+        let (w, ht) = (view[2] - view[0], view[3] - view[1]);
+        let points: Vec<[f32; 2]> = app
+            .session
+            .markers()
+            .iter()
+            .filter_map(|m| app.session.camera().project(m.position, w / ht.max(1.0)))
+            .collect();
+        assert!(!points.is_empty(), "the level has placements to frame");
+        let span = |k: usize| {
+            let lo = points.iter().map(|p| p[k]).fold(f32::INFINITY, f32::min);
+            let hi = points.iter().map(|p| p[k]).fold(f32::NEG_INFINITY, f32::max);
+            hi - lo
+        };
+        assert!(
+            span(0) > 0.4 || span(1) > 0.4,
+            "the placements cover {:.0}% by {:.0}% of the picture",
+            span(0) * 100.0,
+            span(1) * 100.0
+        );
+    }
 
     // Block-out mode (blockout.md, "The block-out tools"): the courtyard's
     // brushes over the grid, with the gauges stood at the origin and the
