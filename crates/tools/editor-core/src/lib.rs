@@ -17,6 +17,7 @@
 //! Nothing here contains game data: map names and everything else come
 //! from the user's own disc at run time.
 
+pub mod h2x;
 pub mod halo1;
 pub mod halo1_art;
 pub mod map_groups;

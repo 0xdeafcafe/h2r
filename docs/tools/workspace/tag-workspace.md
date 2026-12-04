@@ -91,6 +91,11 @@ beside the disc, then the copy installed under the data root. Opening a
 pack in a window with a tree plans its maps at once. `workspace.status`
 reports `mappack`, `tree.mappack_maps` and each planned map's `set`.
 
+**The h2x maps.** The Xbox-format maps in `h2x/` beside the disc image (or
+`$H2_H2X_DIR`; `H2_H2X=0` leaves them out) are extracted with the disc's,
+each marked `h2x` ([tag-repo.md](../../formats/tags/tag-repo.md), "h2x
+maps"). `workspace.status` reports `tree.h2x_maps`.
+
 **Size and cleanup.** The whole disc is about 2.7 GB of tag files and
 raw resources. The generated and imported layers, build caches and
 outputs add to it under `<data>/workspace/`. The builds volume has a
@@ -318,8 +323,8 @@ patches are lowered again over them.
 A project is a package ([studio-redesign.md](../../apps/studio/studio-redesign.md),
 "Packages"); each `map` item is a level, whose `map.toml`
 (`workspace::MapSpec`) names one map. A level's `base` is any map the tree
-holds, the Map Pack's as the disc's (`project::base_maps` lists them, the
-disc's first), so one package can hold levels over both; a base the tree
+holds, the Map Pack's and the h2x maps as the disc's (`project::base_maps`
+lists them, the disc's first, then the Map Pack's, then h2x's), so one package can hold levels over both; a base the tree
 lacks is an error that lists the maps it holds. The tree build reads these fields; the game's boot
 builds the same item from the disc (`workspace::prepare`).
 

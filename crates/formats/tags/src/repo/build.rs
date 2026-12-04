@@ -154,18 +154,36 @@ pub fn to_tag_set_reusing(
     };
     let mut payloads = Vec::new();
     let mut fresh = Vec::new();
+    // An alias whose owner is itself an alias reads the last owner's bytes:
+    // the chain is followed and the offsets added.
+    let alias_of: HashMap<&TagKey, (&TagKey, u32)> = tags
+        .iter()
+        .filter_map(|t| match &t.body {
+            Body::Alias { owner, offset } => Some((&t.key, (owner, *offset))),
+            Body::Tree(_) => None,
+        })
+        .collect();
     for t in tags {
         let id = ids[&t.key];
         let payload = match &t.body {
             Body::Alias { owner, offset } => {
                 cx.report.aliases += 1;
+                let (mut owner, mut offset) = (owner, *offset);
+                let mut hops = 0;
+                while let Some(&(next, more)) = alias_of.get(owner) {
+                    hops += 1;
+                    if hops > alias_of.len() {
+                        return Err(Error::Invalid(format!("{}: an alias cycle", t.key)));
+                    }
+                    owner = next;
+                    offset = offset.checked_add(more).ok_or_else(|| {
+                        Error::Invalid(format!("{}: alias offsets overflow", t.key))
+                    })?;
+                }
                 let tag = *ids.get(owner).ok_or_else(|| {
                     Error::Invalid(format!("{}: alias of {owner}, not in the set", t.key))
                 })?;
-                TagPayload::Alias {
-                    tag,
-                    offset: *offset,
-                }
+                TagPayload::Alias { tag, offset }
             }
             Body::Tree(tree) => match laid.get(&t.key) {
                 Some(l) => {
@@ -206,6 +224,10 @@ pub fn to_tag_set_reusing(
     // An alias needs an owner with metadata of its own.
     for t in tags {
         if let Body::Alias { owner, .. } = &t.body {
+            let mut owner = owner;
+            while let Some(&(next, _)) = alias_of.get(owner) {
+                owner = next;
+            }
             let ok = matches!(
                 set.tag(ids[owner]).map(|e| &e.payload),
                 Some(TagPayload::Built(_))

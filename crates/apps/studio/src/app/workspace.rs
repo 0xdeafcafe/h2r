@@ -212,6 +212,8 @@ pub struct TreeStats {
     pub maps: usize,
     /// Of those, the Map Pack's.
     pub mappack_maps: usize,
+    /// Of those, the `h2x/` folder's.
+    pub h2x_maps: usize,
     pub tags: u32,
     pub lossy: u32,
     pub refused: u32,
@@ -232,6 +234,7 @@ fn tree_stats(root: &Path) -> Option<TreeStats> {
     };
     for m in record.maps.values() {
         stats.mappack_maps += usize::from(m.set == MapSet::MapPack);
+        stats.h2x_maps += usize::from(m.set == MapSet::H2x);
         for g in m.groups.values() {
             stats.tags += g.tags;
             stats.lossy += g.lossy;
@@ -547,7 +550,20 @@ impl App {
             )
         })?;
         let mut all = sources(&disc).map_err(ExtractRefusal::Params)?;
-        let (pack_path, installed, pack) = self.pack_sources(&disc);
+        let (pack_path, installed, mut pack) = self.pack_sources(&disc);
+        // The Xbox-format maps beside the disc (`h2x/`) join the pack's.
+        if let Some(dir) = editor_core::h2x::near(&disc) {
+            let maps = editor_core::h2x::disc_maps(&dir).map_err(|e| {
+                ExtractRefusal::Params(format!("{}: {e:#}", dir.display()))
+            })?;
+            pack.extend(maps.into_iter().map(|m| Source {
+                stem: m.stem,
+                path: m.path,
+                base: m.base,
+                len: m.len,
+                set: m.set,
+            }));
+        }
         // One name is one map: a Map Pack map called like a disc map would
         // take its manifest.
         if let Some(m) = pack.iter().find(|m| all.iter().any(|s| s.stem == m.stem)) {
@@ -732,6 +748,7 @@ impl App {
                 json!({
                     "maps": t.maps,
                     "mappack_maps": t.mappack_maps,
+                    "h2x_maps": t.h2x_maps,
                     "tags": t.tags,
                     "lossy": t.lossy,
                     "refused": t.refused,

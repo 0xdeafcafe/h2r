@@ -334,7 +334,10 @@ impl SoundGestalt {
                 None => Ok(None),
                 Some(f) => match &f.kind {
                     FixupKind::Block { count, child } => Ok(Some((*count, child.clone()))),
-                    _ => Err(bad("a header field is not a block")),
+                    // A field the store's tag read back as a data reference
+                    // (a block of 1-byte elements): its length is its count.
+                    FixupKind::Data(child) => Ok(Some((child.bytes.len() as u32, child.clone()))),
+                    _ => Err(bad("a header field is neither a block nor data")),
                 },
             }
         };
@@ -357,7 +360,18 @@ impl SoundGestalt {
                         None => ChunkPointer::Stored(u32_at(&b.bytes, at)),
                         Some(f) => match f.kind {
                             FixupKind::Raw(RawRef::Local(r)) => ChunkPointer::Local(r),
-                            _ => return Err(bad("a chunk pointer")),
+                            // A retail chunk read back from the store: the
+                            // word the map holds (selector in the top two bits).
+                            FixupKind::Raw(RawRef::External { file, offset }) if offset < 1 << 30 => {
+                                let selector: u32 = match file {
+                                    map::ResourceFile::Local => 0,
+                                    map::ResourceFile::MainMenu => 1,
+                                    map::ResourceFile::Shared => 2,
+                                    map::ResourceFile::SinglePlayerShared => 3,
+                                };
+                                ChunkPointer::Stored(selector << 30 | offset)
+                            }
+                            ref k => return Err(bad(&format!("a chunk pointer is {k:?}"))),
                         },
                     };
                     g.chunks.push(Chunk {

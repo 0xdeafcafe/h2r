@@ -494,7 +494,7 @@ pub const METHODS: &[MethodDef] = &[
         m::WORKSPACE_STATUS,
         "The tag workspace: the tree (root, maps, lossy counts), the plan's stale parts, an extraction in progress, the last one's outcome, the sizes of everything it holds, and whether the start page shows",
         "{}",
-        r#"{"root":"path","has_tree":"boolean","tree":"{maps,mappack_maps,tags,lossy,refused,variants,extractor,format}|null","disc":"path|null","mappack":"path|null","stale":"{reset,maps:[{map,set,why,groups}]}|null","extracting":"{disc,mappack,root,maps_total,maps_done,last}|null","last":"object|{error}|null","sizes":"{tree,layers,projects,outputs,total}","index":"{state:none|building|ready|failed,maps_done?,maps_total?,maps?,tags?,files?,problems?,error?}","start_page":"boolean"}"#,
+        r#"{"root":"path","has_tree":"boolean","tree":"{maps,mappack_maps,h2x_maps,tags,lossy,refused,variants,extractor,format}|null","disc":"path|null","mappack":"path|null","stale":"{reset,maps:[{map,set,why,groups}]}|null","extracting":"{disc,mappack,root,maps_total,maps_done,last}|null","last":"object|{error}|null","sizes":"{tree,layers,projects,outputs,total}","index":"{state:none|building|ready|failed,maps_done?,maps_total?,maps?,tags?,files?,problems?,error?}","start_page":"boolean"}"#,
         "null",
     ),
     def(
