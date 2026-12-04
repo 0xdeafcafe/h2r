@@ -545,7 +545,7 @@ mod tests {
     #[test]
     fn overlapping_world_text_and_empty_kinds_are_found() {
         let t = |text: &str, rect: [f32; 4]| OverlayText { text: text.into(), rect };
-        let texts = [t("warthog 150 u", [10.0, 10.0, 90.0, 24.0]), t("crouch 50 u", [10.0, 18.0, 80.0, 32.0]), t("far", [10.0, 100.0, 40.0, 114.0])];
+        let texts = [t("warthog 150 u", [10.0, 10.0, 90.0, 10.0 + 14.0]), t("crouch 50 u", [10.0, 18.0, 80.0, 32.0]), t("far", [10.0, 100.0, 40.0, 114.0])];
         let found = check_overlay(&texts, Some([0.0, 0.0, 200.0, 200.0]));
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(check_overlay(&[t("wide", [0.0, 0.0, 300.0, 10.0])], Some([0.0, 0.0, 200.0, 200.0])).len(), 1);
