@@ -1,7 +1,7 @@
 //! The record clean-up `0x19d650` and the lobby protocol map `0x161c90`
 //! against the lifted original, for the native answers of the script
 //! index (`variants::record::clean_up`, `variants::record::protocol`; the
-//! hooks in `crates/extensions/game/src/rules/record.rs`; the design in
+//! hooks in `crates/extensions/game-rules/src/rules/record.rs`; the design in
 //! docs/formats/rules/game-types-without-carriers.md, "No retail engine object").
 //!
 //! - On invented records of every retail index the original keeps a

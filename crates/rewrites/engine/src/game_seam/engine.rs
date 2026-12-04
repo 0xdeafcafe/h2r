@@ -31,7 +31,7 @@ use sim_game::engine::{Env, State};
 /// The row's guest entry: the engine's update (row 6).
 pub const ENTRY: u32 = 0x0015_c150;
 /// The engine index every multiplayer game plays on (`rules::SCRIPT_INDEX`,
-/// which `crates/extensions/game/src/rules/engine_object.rs` checks this
+/// which `crates/extensions/game-rules/src/rules/engine_object.rs` checks this
 /// against): its engine object holds none of a retail engine's rules, so
 /// row 6 runs no mode.
 pub const SCRIPT_INDEX: u32 = 6;

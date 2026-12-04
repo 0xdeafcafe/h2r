@@ -222,7 +222,7 @@ The [Firefight](../../formats/firefight/firefight.md) runtime of the loaded map,
 driven at a tick boundary. `crates/extensions/agent/src/firefight.rs`
 checks the params and calls the game's runtime
 (`game::firefight::feature::AgentSource`, over
-`crates/extensions/game/src/firefight/runtime.rs`); the wire types are in
+`crates/extensions/game-rules/src/firefight/runtime.rs`); the wire types are in
 `crates/extensions/agent-proto/src/firefight.rs`. The methods are always
 registered; with the `firefight` feature off
 ([switches.md](../../runtime/switches.md)) `firefight.state` says so and
@@ -319,7 +319,7 @@ The [rules script](../../formats/rules/rules-engine.md#the-host-runtime) of the 
 running now, read at a tick boundary. `crates/extensions/agent/src/rules.rs`
 checks the params and calls the game's runtime
 (`game::rules::feature::AgentSource`, over
-`crates/extensions/game/src/rules/runtime.rs`); the wire types are in
+`crates/extensions/game-rules/src/rules/runtime.rs`); the wire types are in
 `crates/extensions/agent-proto/src/rules.rs`. The methods are registered in
 builds with the `rules` cargo feature; with the `rules` switch off
 ([switches.md](../../runtime/switches.md)) it says so.
@@ -385,11 +385,11 @@ above}`, a path in offsets from `at` on the world's axes, a box turned
 `reports` (this zone reports its enters and leaves; a hill's other
 corners name the same zone and report none)
 ([gametype-markers.md](../../formats/game-markers/gametype-markers.md), "In a script";
-`Runtime::zones` in `crates/extensions/game/src/rules/runtime.rs`).
+`Runtime::zones` in `crates/extensions/game-rules/src/rules/runtime.rs`).
 
 `rules.reload` puts a new script into the running game
 ([rules-engine.md](../../formats/rules/rules-engine.md#reloading-a-running-script);
-`crates/extensions/game/src/rules/reload.rs`). Give the blob
+`crates/extensions/game-rules/src/rules/reload.rs`). Give the blob
 (`ir_b64`, the IR's bytes in base64, as Studio sends it) or the
 `source` to compile; exactly one. With `mode` `auto` (the default) a
 script that keeps the running one's state shape goes in place between

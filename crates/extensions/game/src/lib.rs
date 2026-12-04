@@ -8,8 +8,10 @@
 pub use game_core::*;
 // The VR modules answer to `game::x` too.
 pub use game_vr::*;
+// The rules runtime, the Firefight host and the actors' net modules answer to `game::x` too.
+#[cfg(feature = "rules")]
+pub use game_rules::*;
 
-pub mod actor_net;
 pub mod agent_methods;
 pub mod forge_controls;
 pub mod forge_glue;
@@ -27,10 +29,6 @@ pub mod render_glue;
 pub mod vr_grip_package;
 pub mod vr_tuning_package;
 pub mod debug_views;
-pub mod firefight;
-// Rules scripts on the authoritative machine (docs/formats/rules/rules-engine.md).
-#[cfg(feature = "rules")]
-pub mod rules;
 pub mod render_scratch;
 // The flare state held by the render between frames (docs/rewrites/sim-bridge/sim-render-split.md, slice 6).
 pub mod flare_store;
@@ -199,7 +197,6 @@ pub mod superbounce_charge;
 pub mod superbounce_flight;
 pub mod superbounce_ghost;
 pub mod superbounce_guide;
-pub mod objective_hud;
 pub mod superbounce_hud;
 pub mod superbounce_prompts;
 pub mod superbounce_readout;
@@ -214,8 +211,6 @@ pub mod superbounce_view;
 pub mod teabag;
 pub mod theater;
 pub mod theater_ui;
-#[path = "actor_net/link.rs"]
-pub mod actor_net_link;
 
 // The announcer against the superbounce HUD: both crates, so the test lives here.
 #[cfg(test)]

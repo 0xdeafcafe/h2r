@@ -421,7 +421,7 @@ def game_edges():
 
 # Crates that exist so far and the module-table crate each one holds. A module
 # declared in another crate's lib.rs than its table crate is misplaced.
-SPLIT_HOMES = {"game-core": "core", "game-vr": "vr"}
+SPLIT_HOMES = {"game-core": "core", "game-vr": "vr", "game-rules": "rules"}
 
 
 def split_misplaced():

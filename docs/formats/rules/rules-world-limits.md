@@ -1,7 +1,7 @@
 # Rules world API: security, limits and performance
 
 Status: Design. Nothing here is built; it is the contract every slice of [rules-world-api.md](rules-world-api.md#implementation-plan) is held to.
-Code: none yet. The plan names `crates/formats/rules/src/verify.rs` (the refusals and the write estimate), `crates/formats/rules/src/caps.rs` (`Entry::cost`), `crates/formats/rules/tests/world_props.rs` (new) and `crates/extensions/game/src/rules/guest.rs` (handle checks).
+Code: none yet. The plan names `crates/formats/rules/src/verify.rs` (the refusals and the write estimate), `crates/formats/rules/src/caps.rs` (`Entry::cost`), `crates/formats/rules/tests/world_props.rs` (new) and `crates/extensions/game-rules/src/rules/guest.rs` (handle checks).
 Switch: none of its own; the `rules` feature of `H2_FEATURES` ([switches.md](../../runtime/switches.md)).
 
 The world API lets a script from any Live account move, push, order,

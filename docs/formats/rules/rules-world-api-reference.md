@@ -13,7 +13,7 @@ program order, returning nothing.
 **Code layout.** One module per capability group, on both sides: the
 entries, signatures and fake of a group in
 `crates/formats/rules/src/world/<group>.rs`, and its guest half in
-`crates/extensions/game/src/rules/world/<group>.rs`, for `objects`,
+`crates/extensions/game-rules/src/rules/world/<group>.rs`, for `objects`,
 `vehicles`, `squads`, `bots`, `audio`, `hud`, `physics`, `data` and
 `show`. The host's zone test (`world/zones.rs`, the labelled flags as
 cylinders and hill polygons, behind `inside`, `ticks_held`, `on enter`
@@ -26,7 +26,7 @@ host implements a group whole or not at all. The traits take typed
 handles (`ObjectRef`, `PlayerSlot`, `SquadSlot`, `VehicleRef`,
 `WidgetId`, `WaypointId`, `TagRef`, `Vec3Fixed`), never a `u32`; a
 handle becomes a salted datum in one place,
-`crates/extensions/game/src/rules/guest.rs`, which checks it is live
+`crates/extensions/game-rules/src/rules/guest.rs`, which checks it is live
 first. Each engine routine an entry reaches is one named point in
 `crates/hooking/guest-layout/src/points.rs` with its signature; a
 `world/` module holds no address, and an entry is **named**, and so
@@ -80,7 +80,7 @@ Capability `vehicles.drive` ("flies and loads vehicles").
 | Script | Entry | Engine | Status | Synced by |
 |---|---|---|---|---|
 | `vehicle_riders(v)` (`int`), `vehicle_driver(v)` (`player?`) | reads | the unit's seat iterator (`UNIT_SEATS_BEGIN` and `UNIT_SEATS_NEXT`) | host reads pending | a read |
-| `fly(v, path, t)` | `fly` | the host flies the ship along the path's points with `Flights` and puts it at each tick's pose through `OBJECT_SET_TRANSFORM` with notify; a notified transform reaches eligible Havok bodies, which retain velocity | **Code** in Firefight (`Game::fly`, `crates/extensions/game/src/firefight/ship.rs`); not built in the rules runtime | the vehicle entity (type 12) |
+| `fly(v, path, t)` | `fly` | the host flies the ship along the path's points with `Flights` and puts it at each tick's pose through `OBJECT_SET_TRANSFORM` with notify; a notified transform reaches eligible Havok bodies, which retain velocity | **Code** in Firefight (`Game::fly`, `crates/extensions/game-rules/src/firefight/ship.rs`); not built in the rules runtime | the vehicle entity (type 12) |
 | `hover(v, on)` | `hover` | `VEHICLE_HOVER` (`0xf0fd0`) toggles the hold bit and refreshes the physics component on a change | named | vehicle replication unverified |
 | `seat(p, v)`, `eject(p)` | `seat`, `eject` | the vehicle entry routine `0x11ade0` behind `unit_enter_vehicle` and the biped exit action at `0xe68c0` | traced | events 24 and 11 |
 | `place_squad_in(s, class, n, v)` | `place_squad_in` | places `min(n, free seats)` actors at the ship and seats them through `VEHICLE_LOAD` (`0x11b0c0`); `AI_SQUAD_PLACE` alone selects by the scenario's vehicle palette and can leave actors unseated | **Code** in Firefight (`Game::drop_squad`, `ship::place_squad_in`); not built in the rules runtime | unit entities with the parent-vehicle flag |
@@ -186,7 +186,7 @@ as a `rules::runtime::Call::BotOrder`, whose async body only the machine
 through `bots::phantom::order`; an order to a seat no joined phantom
 holds is a refused call, recorded. A run playing a film back makes none
 (`GuestGame`'s `film`), as "Films and Theater" says. The game side is
-`crates/extensions/game/src/rules/world/bots.rs`: it resolves `bot_go`'s
+`crates/extensions/game-rules/src/rules/world/bots.rs`: it resolves `bot_go`'s
 and `bot_hold`'s zone through the census's labelled things and the
 scenario's netgame flags: the centre is the mean of the zone's members'
 positions, the reach the farthest member's distance from it and at
@@ -303,7 +303,7 @@ transport says picks travel upstream (`actor_net/link.rs::pick_upstream`,
 read once a tick into `client_ready`).
 
 A press goes back as the pick message
-(`game/src/actor_net/pick.rs`: the roster slot, the picker and the row,
+(`game-rules/src/actor_net/pick.rs`: the roster slot, the picker and the row,
 three bytes, bounds-checked on both ends). On the Live tunnel it rides the
 client-to-host `ActorPick` frame (`live_proto::tunnel::Kind::ActorPick`,
 kind 5, port 0, peer 0), whose payload is this machine's id and then the
@@ -369,7 +369,7 @@ Capability `audio.play` ("plays sounds, dialogue and music").
 
 | Script | Entry | Engine | Status | Synced by |
 |---|---|---|---|---|
-| `sound_to(s, p)`, `sound_to_team(s, t)`, `sound_to_all(s)`: a sound in the ears of a player, a team or everyone | `sound_to`, `sound_to_team`, `sound_to_all` | the game's own sound start at each audience player's living unit, at its head marker: `SOUND_START_AT_MARKER` (`0x1891d0`), the call a replicated dialogue line and `audio.play` make (**Code**, `crates/extensions/game/src/rules/world/audio.rs`, `crates/extensions/game/src/actor_net/client/guest.rs`). The one-shot allocator (`SOUND_IMPULSE_ALLOCATE`, `0x126000`) is the game's own behind it; `sound_impulse_start`'s body (`0x2a9e00`) is not used | named | a sound cue (`rules::show::SoundCue`, kind 2) with the audience mask and the sound's index in the blob's tag table, which a `Viewer` checks is a sound-group entry before it plays it at its own players |
+| `sound_to(s, p)`, `sound_to_team(s, t)`, `sound_to_all(s)`: a sound in the ears of a player, a team or everyone | `sound_to`, `sound_to_team`, `sound_to_all` | the game's own sound start at each audience player's living unit, at its head marker: `SOUND_START_AT_MARKER` (`0x1891d0`), the call a replicated dialogue line and `audio.play` make (**Code**, `crates/extensions/game-rules/src/rules/world/audio.rs`, `crates/extensions/game-rules/src/actor_net/client/guest.rs`). The one-shot allocator (`SOUND_IMPULSE_ALLOCATE`, `0x126000`) is the game's own behind it; `sound_impulse_start`'s body (`0x2a9e00`) is not used | named | a sound cue (`rules::show::SoundCue`, kind 2) with the audience mask and the sound's index in the blob's tag table, which a `Viewer` checks is a sound-group entry before it plays it at its own players |
 | `say(u, line)`: a unit speaks a line of its own voice | `say` | the unit's voice bank resolves the vocalisation (`0x1144a0`), `SOUND_START_AT_MARKER`, `BIPED_DIALOGUE_LIP_SYNC` (`0x109220`): the path a client plays a replicated line with (**Code**, `actor_net/client.rs`) | not built: no table of a map's dialogue names gives the `line` type its checked index | the actor channel's `Line` record, which exists |
 | `sound_at(s, o)`: a sound at an object or a point | `sound_at` | `SOUND_IMPULSE_ALLOCATE` admits a one-shot; the scripts' `sound_impulse_start` evaluator is `0x2a9e00`; its body is not read (R4) | traced | a `Cue` with the object's entity or the point |
 | `music(s)`, `music_stop()` | `music`, `music_stop` | a looping sound's start and stop: not traced (R5) | untraced | the show state's music slot, so a late machine starts it at the right offset |
@@ -454,8 +454,8 @@ widget or waypoint the script does not declare stops the script
 
 | Script | Entry | Engine | Status | Synced by |
 |---|---|---|---|---|
-| `message(to, "…{n}")` | exist | the notification insert (`hud_kit::NOTIFY`, E `0x24cbee`), per local user (**Code**, `crates/extensions/game/src/rules/world/show.rs`); the timed centred text (`0x24cc73`) is not used | named | a `Cue` (**Code**) |
-| `hud_text(w, "…")`, `hud_value(w, n)`, `hud_fill(w, f)`, `hud_style(w, style)`, `hud_show(w, on)` | `hud_text`, `hud_value`, `hud_fill`, `hud_style`, `hud_show` | the VM's show state; `hud_kit::Handle::publish` draws it (**Code**, `crates/extensions/game/src/rules/world/hud.rs`). The text is a literal: message holes and an audience (`to`) are not built | named | `Show` (**Code**) |
+| `message(to, "…{n}")` | exist | the notification insert (`hud_kit::NOTIFY`, E `0x24cbee`), per local user (**Code**, `crates/extensions/game-rules/src/rules/world/show.rs`); the timed centred text (`0x24cc73`) is not used | named | a `Cue` (**Code**) |
+| `hud_text(w, "…")`, `hud_value(w, n)`, `hud_fill(w, f)`, `hud_style(w, style)`, `hud_show(w, on)` | `hud_text`, `hud_value`, `hud_fill`, `hud_style`, `hud_show` | the VM's show state; `hud_kit::Handle::publish` draws it (**Code**, `crates/extensions/game-rules/src/rules/world/hud.rs`). The text is a literal: message holes and an audience (`to`) are not built | named | `Show` (**Code**) |
 | `hud_value_for(w, p, n)` | `hud_value_for` | the widget's value for the player in roster slot `p` (0 to 255), kept in the state's per-viewer table (`rules::show::PerViewer`: the widget's number and 16 bytes). `rules::show::view` gives each viewer the entry of its own slot in place of the widget's `value`; the fill, style and text stay shared. One widget at a time reads per viewer, and a second is a script error (`ErrorKind::Hud`); a `none` player sets nothing | named | `Show` (**Code**) |
 | `side_of(p)`, `slot_of(p)` | `side_of`, `slot_of` | the roster: the team's index in a game with teams, 16 and the slot in one without; the slot | named | none: a read |
 | `countdown(w, t)` | `hud_countdown` | the state holds the end tick; each machine counts its own ticks | not built | `Show` |
@@ -472,7 +472,7 @@ The first word of a slot names a HUD of the kit's: `ctf`, `assault`,
 `oddball`, `koth`, `territories` or `siege`
 (`hud_kit_core::views::objective`, `content/modes/huds/`). The rules
 feature registers them hidden when it installs
-(`crates/extensions/game/src/rules/world/hud.rs`, `register`), and after
+(`crates/extensions/game-rules/src/rules/world/hud.rs`, `register`), and after
 each tick, for each local user, the game makes the user's view of the
 state, turns it into the objective views' `Fed` (`hud::fed`) and
 publishes `objective::feed`'s values for each HUD the script's slots
@@ -580,9 +580,9 @@ Reads and one event, no capability. Slice W9.
 
 | Script | Entry | From | Status |
 |---|---|---|---|
-| `o.health`, `o.shield` (`fixed`, 0 to 1) | `object_health`, `object_shield`, reads | the object's vitality fields (`guest-layout` `object.rs`), through `world::data::vitality` (**Code**, `crates/extensions/game/src/rules/world/data.rs`); an overshield reads 1, an object that is gone reads 0 | named |
+| `o.health`, `o.shield` (`fixed`, 0 to 1) | `object_health`, `object_shield`, reads | the object's vitality fields (`guest-layout` `object.rs`), through `world::data::vitality` (**Code**, `crates/extensions/game-rules/src/rules/world/data.rs`); an overshield reads 1, an object that is gone reads 0 | named |
 | `o.tag`, `p.weapon` (`weapon?`) | none | a tag value is a table index of the script's own blob, and a map's tag is not in it; the held weapon needs the same lookup. No entry names either, so a script that writes them is a compile error | not built |
-| `tag_int(t, "field")`, `tag_fixed(t, "field")` | `tag_int`, `tag_fixed`, reads | both arguments are constants written in the call (the verifier's `field_reads` holds each to the two `Const` ops before it). The field is a path of our own names (`vitals.maximum_shield`), resolved at load against the typed tag definitions (`tags::defs`) to an offset and a type by `world::data::DefsSchema`, and refused by name by `rules::fields::check` when they lack it. The game holds no tag paths, so `world::map_tags::activate` reads the loaded map's tag index through the VFS at `GAME_ACTIVATE` (**Code**, `crates/extensions/game/src/rules/world/map_tags.rs`; with `map_areas::activate`, from `EditorSources::activated`): each tag's path, group and datum. `Runtime::start` calls `rules::fields::check` after the label check, with `DefsSchema` over that index, and blocks the game on each problem (a tag the map lacks, a group or field the definitions lack, a float read by `tag_int`; one problem when the index could not be read). `Runtime::swap` and a film follow the label check's rules. The VM's read (`map_tags::read`) finds the tag's entry by its datum (`engine::tags::tag_entry_checked`, group and salt must match), reads the field's bytes at its defs offset from the entry's data address, and answers 0 for a tag the guest has not loaded | built; the rules half is also tested on `FakeGame` |
+| `tag_int(t, "field")`, `tag_fixed(t, "field")` | `tag_int`, `tag_fixed`, reads | both arguments are constants written in the call (the verifier's `field_reads` holds each to the two `Const` ops before it). The field is a path of our own names (`vitals.maximum_shield`), resolved at load against the typed tag definitions (`tags::defs`) to an offset and a type by `world::data::DefsSchema`, and refused by name by `rules::fields::check` when they lack it. The game holds no tag paths, so `world::map_tags::activate` reads the loaded map's tag index through the VFS at `GAME_ACTIVATE` (**Code**, `crates/extensions/game-rules/src/rules/world/map_tags.rs`; with `map_areas::activate`, from `EditorSources::activated`): each tag's path, group and datum. `Runtime::start` calls `rules::fields::check` after the label check, with `DefsSchema` over that index, and blocks the game on each problem (a tag the map lacks, a group or field the definitions lack, a float read by `tag_int`; one problem when the index could not be read). `Runtime::swap` and a film follow the label check's rules. The VM's read (`map_tags::read`) finds the tag's entry by its datum (`engine::tags::tag_entry_checked`, group and salt must match), reads the field's bytes at its defs offset from the entry's data address, and answers 0 for a tag the guest has not loaded | built; the rules half is also tested on `FakeGame` |
 | `squad_alive(s)` | exists | `actor_net::squads::count_by_squad` | named |
 | `squad_fighting(s)`, `squad_strength(s)` (`fixed`, 0 to 1) | reads | actor state beyond what the agent API's `world.ai` snapshot reads (`crates/extensions/agent/src/ai.rs`); no engine field is traced | untraced: the fake answers, a host refuses a script that reads either |
 | `on actor_kill`, `on actor_assist`, `on squad_dead` | exist | `SimEvent::ActorKilled` (`crates/rewrites/sim-objects/src/events.rs`) | named |

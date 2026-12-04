@@ -2931,6 +2931,7 @@ dependencies = [
  "frame-types",
  "game-core",
  "game-markers",
+ "game-rules",
  "game-vr",
  "gfx",
  "guest-layout",
@@ -3089,6 +3090,49 @@ dependencies = [
 [[package]]
 name = "game-markers"
 version = "0.1.0"
+
+[[package]]
+name = "game-rules"
+version = "0.1.0"
+dependencies = [
+ "actor-net",
+ "agent",
+ "agent-proto",
+ "anyhow",
+ "audio",
+ "bots",
+ "content",
+ "engine",
+ "film",
+ "firefight",
+ "font",
+ "forge",
+ "forge-doc",
+ "game-core",
+ "game-markers",
+ "guest-layout",
+ "hooks",
+ "host-log",
+ "hud-kit-core",
+ "live-hle",
+ "live-proto",
+ "live-telemetry",
+ "lockstep",
+ "logging",
+ "map",
+ "recomp",
+ "rules",
+ "runtime",
+ "serde_json",
+ "settings",
+ "sim-state",
+ "sim-world",
+ "superbounce",
+ "tags",
+ "timeline",
+ "variants",
+ "vfs",
+]
 
 [[package]]
 name = "game-vr"

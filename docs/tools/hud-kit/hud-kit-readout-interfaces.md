@@ -285,7 +285,7 @@ sets with the `hud.objective` capability (`objective(to, text)`,
 `countdown(to, ticks)`; [rules-engine.md](../../formats/rules/rules-engine.md#the-engine-api))
 of the viewer's team. The VM keeps the state per team
 (`rules::vm::Objective`, `RulesExt::objectives`); the game's
-`crates/extensions/game/src/objective_hud.rs` makes a `View` of it for each
+`crates/extensions/game-rules/src/objective_hud.rs` makes a `View` of it for each
 local user each tick and publishes its values. A script that does not
 require `hud.objective` draws nothing: the HUD is registered hidden and
 hidden again once a script stops feeding it. It is multiplayer only.

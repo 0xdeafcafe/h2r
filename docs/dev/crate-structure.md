@@ -68,6 +68,14 @@ new crate. Core uses no leaf, a leaf uses core and, among leaves, only
 `h1`→`render`, `forge`→`rules`, `theater`→`rules` and `theater`→`forge`;
 the top crate uses anything.
 
+The crates cut so far are `game-core`, `game-vr` and `game-rules` (the rules
+runtime, the Firefight host, `actor_net` and `objective_hud`; `game` takes it
+behind its `rules` feature), listed in `SPLIT_HOMES` in the script. Each sits
+at `crates/extensions/<name>/src`, reads the core through a private
+`use game_core::*;` at its root, and is re-exported by `game` with
+`pub use <crate>::*`, so `game::x` paths do not change. `game-split --check`
+also refuses a module declared in the lib.rs of a crate other than its own.
+
 Each refused reference belongs to one open break (B1 to B18 in
 `SPLIT_BREAKS` in the script), and the report counts the module edges per
 break. `--check` exits 1 on a refused reference that no break explains, and

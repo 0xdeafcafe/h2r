@@ -1,0 +1,66 @@
+[package]
+name = "game-rules"
+description = "The rules half of our additions to the game: the rules script runtime, the Firefight host, the actors' net replication and the objective HUD, above game-core and below game (docs/formats/rules/rules-engine.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+# The core every rules module reads (docs/dev/crate-structure.md); its modules answer to `crate::x` here through a private glob.
+game-core = { path = "../game-core", default-features = false }
+forge.workspace = true
+forge-doc.workspace = true
+game-markers = { path = "../../formats/game-markers" }
+firefight = { path = "../../formats/firefight" }
+host-log.workspace = true
+rules = { workspace = true, optional = true }
+sim-world.workspace = true
+guest-layout = { path = "../../hooking/guest-layout" }
+actor-net = { path = "../../live/actor-net" }
+recomp = { path = "../../runtime/recomp" }
+film = { path = "../../live/film" }
+runtime.workspace = true
+vfs.workspace = true
+content.workspace = true
+tags.workspace = true
+sim-state.workspace = true
+map.workspace = true
+settings = { path = "../../formats/settings" }
+hooks = { path = "../../hooking/hooks", default-features = false }
+engine = { path = "../../rewrites/engine", features = ["runtime-glue"] }
+font = { path = "../../formats/font" }
+variants = { path = "../../formats/variants" }
+anyhow.workspace = true
+audio = { path = "../../platform/audio", default-features = false }
+live-hle = { path = "../../live/live-hle" }
+live-telemetry = { path = "../../live/live-telemetry" }
+superbounce = { path = "../../live/superbounce" }
+hud-kit-core.workspace = true
+live-proto.workspace = true
+bots = { path = "../../live/bots" }
+timeline = { path = "../../runtime/timeline" }
+logging.workspace = true
+lockstep = { path = "../lockstep" }
+agent = { path = "../agent", default-features = false }
+agent-proto = { path = "../agent-proto" }
+serde_json.workspace = true
+
+[features]
+# Each feature turns on the same feature of the core, and this crate's own deps.
+# `rules` and `gpu` by default, as `game`'s defaults have them, so `-p game-rules`
+# alone builds and tests what the game runs; `game` takes this crate with
+# default-features = false and passes its own.
+default = ["rules", "gpu"]
+desktop-runtime = ["game-core/desktop-runtime"]
+gpu = ["game-core/gpu", "desktop-runtime"]
+# The rules host runtime (rules/, docs/formats/rules/rules-engine.md): compiled
+# in; the `rules` entry of H2_FEATURES turns it on. Every mode runs on the
+# rules engine, and game-core does not build without it.
+rules = ["game-core/rules", "dep:rules"]
+
+[dev-dependencies]
+# Core's shared test helpers for the rules modules' tests.
+game-core = { path = "../game-core", default-features = false, features = ["testing"] }
+
+[lints]
+workspace = true
