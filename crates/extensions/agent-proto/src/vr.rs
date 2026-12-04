@@ -85,6 +85,9 @@ pub struct VrHandsReply {
     /// Age of the last guest-read acknowledgement, null before a read or after clear.
     #[serde(default)]
     pub pad_read_age_ms: Option<f64>,
+    /// Admitted ticks detecting melee and reload, respectively, since clear.
+    #[serde(default)]
+    pub gesture_counts: [u64; 2],
     /// The motors the game last set, `[left, right]`.
     pub rumble: [u16; 2],
 }

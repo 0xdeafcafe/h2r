@@ -649,6 +649,10 @@ after a clear. The next input sync acknowledges the read. Pair this age
 with `pad_age_ms` to see whether the game is reading the headset pad and
 whether fresh samples are arriving.
 
+`gesture_counts` holds the number of admitted ticks detecting melee and reload,
+in that order, since clear. It counts detector output, not guest actions or
+reads of the resulting button pulse; multiple detections in one tick count once.
+
 `vr.hands.set` injects `{hands, pad}` as if the headset had posted them, in the
 recentred frame, arriving now: either or both. `{clear: true}` forgets both and
 takes nothing else. A hand with `ok` 0 is untracked whatever numbers it carries (`input::hands::untracked_if_absent`), so one tracked and one absent hand inject together. A hand claiming a valid part with a non-finite number or a zero quaternion, a

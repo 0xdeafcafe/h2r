@@ -100,6 +100,7 @@ struct Inner {
     /// Before which tick a fired gesture's button is held.
     melee_until: u64,
     reload_until: u64,
+    gesture_counts: [u64; 2],
     /// Before which tick the sim holds the pickup (Xbox X held), for a
     /// hand grab the retail action takes ([`Headset::hold_pickup`]).
     pickup_until: u64,
@@ -152,9 +153,11 @@ impl Headset {
         let mut s = self.inner();
         s.tick = tick;
         if fired.melee {
+            s.gesture_counts[0] = s.gesture_counts[0].saturating_add(1);
             s.melee_until = tick + PULSE_TICKS;
         }
         if fired.reload {
+            s.gesture_counts[1] = s.gesture_counts[1].saturating_add(1);
             s.reload_until = tick + PULSE_TICKS;
         }
     }
@@ -196,6 +199,11 @@ impl Headset {
         self.inner().read_at.map(|at| now.saturating_duration_since(at))
     }
 
+    /// Detected melee and reload ticks since the last clear.
+    pub fn gesture_counts(&self) -> [u64; 2] {
+        self.inner().gesture_counts
+    }
+
     /// The motors the game last set.
     pub fn rumble(&self) -> Rumble {
         self.inner().rumble
@@ -232,6 +240,7 @@ impl Headset {
         s.reported = 0;
         s.melee_until = 0;
         s.reload_until = 0;
+        s.gesture_counts = [0; 2];
         s.pickup_until = 0;
         s.fire_off_until = 0;
     }
@@ -607,8 +616,10 @@ mod tests {
         assert_eq!(pad(&mut h, t).analog(AnalogButton::B), 0, "not fired yet");
         // Fired on tick 10: the pad reads before ticks 11 and 12 see it.
         shared.hold_pulses(10, melee);
+        assert_eq!(shared.gesture_counts(), [1, 0]);
         assert_eq!(pad(&mut h, t).analog(AnalogButton::B), 255, "the read after tick 10");
         shared.hold_pulses(11, Fired::default());
+        assert_eq!(shared.gesture_counts(), [1, 0]);
         assert_eq!(pad(&mut h, t).analog(AnalogButton::B), 255, "the read after tick 11");
         shared.hold_pulses(12, Fired::default());
         assert_eq!(pad(&mut h, t).analog(AnalogButton::B), 0, "let go");
@@ -616,5 +627,9 @@ mod tests {
         shared.hold_pulses(20, melee);
         let late = t + Duration::from_millis(500);
         assert_eq!(pad(&mut h, late).analog(AnalogButton::B), 255);
+        shared.hold_pulses(21, Fired { melee: false, reload: true });
+        assert_eq!(shared.gesture_counts(), [2, 1]);
+        shared.clear();
+        assert_eq!(shared.gesture_counts(), [0, 0]);
     }
 }

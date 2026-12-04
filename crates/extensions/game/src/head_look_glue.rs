@@ -309,6 +309,7 @@ fn vr_hands(now: std::time::Instant) -> VrHandsReply {
         pad: pad.map(|(p, _)| pad_to_wire(p)),
         pad_live: pad.is_some_and(|(_, age)| age <= input::hands::HELD_FOR),
         pad_read_age_ms: headset.read_age(now).map(|a| a.as_secs_f64() * 1000.0),
+        gesture_counts: headset.gesture_counts(),
         rumble: [rumble.left_motor, rumble.right_motor],
     }
 }
