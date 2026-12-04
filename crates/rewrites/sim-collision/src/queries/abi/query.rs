@@ -204,6 +204,34 @@ impl Record {
     }
 }
 
+/// The extra convex hulls ([`crate::hulls`], the live instances), consulted
+/// after the structure and the objects: a hull the segment enters before
+/// what it has hit so far is the hit, as a structure hit with no surface
+/// (`+0x4c`, `+0x50`, `+0x54` as a miss leaves them, the default material).
+/// Whether it was taken.
+fn hulls_hit(g: &impl GuestRead, ray: &Ray, record: &mut Record) -> Result<bool, Bail> {
+    let Some(hulls) = crate::hulls::current() else {
+        return Ok(false);
+    };
+    let f = |w: u32| f32::from_bits(w);
+    let limit = f(record.word(4));
+    let Some(hit) = crate::hulls::segment(&hulls, ray.start.map(f), ray.delta.map(f), limit) else {
+        return Ok(false);
+    };
+    record.put(0, 1);
+    record.put(4, hit.fraction.to_bits());
+    record.store(0x24, &g.u16(DEFAULT_MATERIAL)?.to_le_bytes());
+    for (i, x) in hit.plane.into_iter().enumerate() {
+        record.put(0x28 + 4 * i as u32, x.to_bits());
+    }
+    record.put(0x4c, NONE);
+    record.put(0x50, NONE);
+    record.put(0x54, 0);
+    record.store(0x58, &[0, 0]);
+    record.store(0x5a, &0xffffu16.to_le_bytes());
+    Ok(true)
+}
+
 fn plane_at(g: &impl GuestRead, at: u32) -> Result<[u32; 4], Bail> {
     let bytes = g.bytes(at, 16)?;
     Ok(std::array::from_fn(|i| {
@@ -335,8 +363,9 @@ fn plan(
             )?;
         }
     }
+    let hull_hit = ray.flags & 1 != 0 && hulls_hit(&Read(&*g, (0, 0)), &ray, &mut record)?;
     record.set_position(ray.position(&mut env, record.word(4))?);
-    if ray.flags & RELOCATE != 0 && record.word(0) != 0 {
+    if ray.flags & RELOCATE != 0 && record.word(0) != 0 && !hull_hit {
         relocate::nudge(&mut env, g, world, ray, structure, index, hit_bsp, &mut record)?;
     }
     Ok(Plan {

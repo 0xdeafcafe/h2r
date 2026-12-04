@@ -460,6 +460,10 @@ Opaque parts are drawn with the game's own vertex program and pixel shader; the 
 
 A material that reads the object's lighting is drawn only with the game's own inputs, ported in `native_render::object_lighting` and checked bit for bit against the lifted original (`tests/object_lighting_differential.rs`). The constants, the implementation choice, the root value inputs and the frame copy are in [native-objects-programs.md](native-objects-programs.md).
 
+### Live instances
+
+The convex solids an editor puts in the level without a map build (`world.instance.set`, [agent-api-edit.md](../../../extensions/agent/agent-api-edit.md), "Live instances") draw through the bodies' stage, not the object programs. `game::instance_draw::frame` runs once a frame from the native world's `begin_frame`: it builds one model per light model (`native_render::instance_models::build`: each face a fan of its ring, one part per material, vertices in world space, one identity node) when the instances' change count moves, and publishes the groups (`bodies::publish_instances`). `frame_graph::bodies` draws each group after the monitors' bodies over the world's colour and depth with `GpuModels`, keeping a group's upload per device until its change count moves. `quick` lights with the world's sun (`glamour::sun`) and the model path's ambient and diffuse (`Lighting::DEFAULT`); `draft` is flat. A group is culled whole by one sphere. Faces draw white until a material's base map is bound; the group names its materials. Tests: `instance_models::tests`, `game::instance_draw::tests`.
+
 ### Object programs
 
 The map worker compiles each material's base and scene-layer passes. A planned item reserves on every copy before the skip is kept. The program, the state field by field, the streams, the node rows, the decompression, the lightmap stage and the draw are in [native-objects-programs.md](native-objects-programs.md).

@@ -130,6 +130,7 @@ pub mod load;
 #[cfg(feature = "gpu")]
 pub mod look;
 pub mod markers;
+pub mod instance_models;
 pub mod model;
 #[cfg(feature = "gpu")]
 pub mod model_gpu;

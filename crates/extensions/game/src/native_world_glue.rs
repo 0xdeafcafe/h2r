@@ -412,6 +412,8 @@ impl Host for Glue {
     }
 
     fn begin_frame(&self) {
+        // The live instances of `world.instance.set`, to the bodies' stage.
+        crate::instance_draw::frame();
         let retired = {
             let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let retired = state.take_stale();

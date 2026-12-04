@@ -336,11 +336,20 @@ drops it. Sessions are those of the other edit writes.
 `drawn` and `collides` say whether the renderer and the collision world
 read the set. They are the truth, not a promise: an editor that sees
 `false` has not shown the player anything and builds and reloads
-instead. An instance is drawn over coplanar structure faces (a depth
-bias), so a brush whose material changed shows the new one. Until a
-consumer reads `instances::snapshot`
-(`crates/extensions/agent/src/hot/instances.rs`) and sets its
-`Consumers` switch, both are `false`.
+instead.
+
+| Consumer | Reads | Says so |
+|---|---|---|
+| The renderer | `instances::latest` once a frame (`game::instance_draw::frame`, from the native world's `begin_frame`): one model per light model, drawn by the bodies' stage over the world's colour and depth ([native-objects.md](../../rewrites/native-render/objects/native-objects.md), "Live instances") | `drawn: true` from the first frame the native renderer runs |
+| The collision world | the hulls `instances.rs` publishes after every change (`sim_collision::hulls`), read by the whole query, entry J, after the structure and the objects ([collision-queries.md](../../rewrites/sim-collision/collision-queries.md), "Extra hulls") | `collides: true` once the native collision query is installed |
+
+An instance is drawn with no depth bias: a face coplanar with structure
+fights it, so an edit that moves a brush to a structure face shows the
+built one until the bake. A face draws white until its material's base
+map is bound (the group names its materials,
+`bodies::InstanceGroup::materials`). Where no consumer runs (a headless
+host with no renderer, a game with no native collision), the switch
+stays `false`.
 
 ```sh
 h2 agent world.instances

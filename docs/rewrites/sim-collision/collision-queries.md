@@ -230,6 +230,25 @@ for a negative limit, the guest's one (`0x45dbc0`) for a limit above it,
 and otherwise the limit. Entry D walks from the given node with the context
 it is passed.
 
+## Extra hulls
+
+The whole query (entry J) consults a set of extra convex hulls after the
+structure's walk and the objects' marks, before the position and the
+relocation: the live instances ([agent-api-edit.md](../../extensions/agent/agent-api-edit.md),
+"Live instances"). `agent::hot::instances` publishes each hull's outward
+planes after every change (`sim_collision::hulls::publish`); with none
+published the query is untouched. `queries::abi::query::hulls_hit` clips
+the segment (`flags & 1`, start to `min(limit, 1)`) against each hull in
+`f32` and, when a hull is entered before the fraction the structure or an
+object gave, writes a structure hit: type 1, that fraction, the entering
+plane facing the start, the default material, no leaf, surface or breakable
+word. A hull hit skips the relocation nudge. A segment that starts inside a
+hull does not hit it, so a hull appearing around a body does not trap it.
+This arm is not retail and not bit-exact. `sim_native::install_collision`
+calls `sim_collision::hulls::register`, which is what `world.instance.*`
+answers `collides: true` from. Tests: `hulls::tests`,
+`agent::hot::instances::tests`.
+
 ## Order of operations
 
 The kernel follows retail's order in every float operation and every

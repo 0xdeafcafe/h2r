@@ -23,6 +23,7 @@ pub mod bsp;
 pub mod clusters;
 #[cfg(feature = "runtime-glue")]
 pub mod glue;
+pub mod hulls;
 pub mod layout;
 pub mod mem;
 pub mod mopp;

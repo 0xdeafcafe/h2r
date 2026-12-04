@@ -8,10 +8,13 @@
 //! This module is the set and its methods: it validates what comes in,
 //! keeps it for the map it was made for (a map change drops it) and says,
 //! in every answer, whether anything draws it and whether anything
-//! collides with it. The renderer and the collision world read
-//! [`snapshot`] and say so with [`Consumers`]; until they do, the answers
-//! say `drawn: false` and `collides: false` and the editor treats the edit
-//! as one it has to build and reload for.
+//! collides with it. The renderer reads [`latest`] and says so with
+//! [`Consumers::set_drawn`] (`game::instance_draw`); the collision world
+//! reads the hulls this module publishes after every change
+//! (`sim_collision::hulls`) and says so by registering with its query, which
+//! [`flags`] reads. Where neither runs, the answers say `drawn: false` and
+//! `collides: false` and the editor treats the edit as one it has to build
+//! and reload for.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -179,8 +182,45 @@ pub fn consumers() -> &'static Consumers {
 /// The change count and the instances of map epoch `epoch`.
 pub fn snapshot(epoch: u64) -> (u64, Vec<Instance>) {
     let mut set = lock();
-    set.at_epoch(epoch);
+    at_epoch_locked(&mut set, epoch);
     (set.rev(), set.iter().cloned().collect())
+}
+
+/// The change count and the instances now, for a reader that does not know
+/// the map epoch (the renderer, once a frame): the agent's executor drops
+/// the set when the map changes ([`at_epoch`]).
+pub fn latest() -> (u64, Vec<Instance>) {
+    let set = lock();
+    (set.rev(), set.iter().cloned().collect())
+}
+
+/// The map is now epoch `epoch`: the instances of another map go, from the
+/// renderer's and the collision world's reads as well.
+pub fn at_epoch(epoch: u64) {
+    at_epoch_locked(&mut lock(), epoch);
+}
+
+fn at_epoch_locked(set: &mut Set, epoch: u64) {
+    let before = set.rev();
+    set.at_epoch(epoch);
+    if set.rev() != before {
+        publish_collision(set);
+    }
+}
+
+/// The set's collision planes, as the collision world's hulls.
+pub fn collision_hulls(set: &Set) -> Vec<sim_collision::hulls::Hull> {
+    set.iter()
+        .flat_map(|i| i.hulls.iter())
+        .filter(|h| !h.planes.is_empty())
+        .map(|h| sim_collision::hulls::Hull { planes: h.planes.clone() })
+        .collect()
+}
+
+/// Hands the set's hulls to the collision world: every change of the set
+/// ends here, so the query reads what the answers say.
+fn publish_collision(set: &Set) {
+    sim_collision::hulls::publish(collision_hulls(set));
 }
 
 fn number(v: &Value, at: &str) -> Result<f32, String> {
@@ -269,6 +309,8 @@ fn json_of(i: &Instance) -> Value {
 }
 
 fn flags() -> Value {
+    // The collision world says it reads the set when its query is installed.
+    consumers().set_collides(sim_collision::hulls::registered());
     json!({"drawn": consumers().drawn(), "collides": consumers().collides()})
 }
 
@@ -285,11 +327,11 @@ where
             .map_err(invalid)?;
         with(&g, |g| permit(probe(g, ctx), &p, ctx.epoch))?;
         let mut set = lock();
-        set.at_epoch(ctx.map_epoch);
+        at_epoch_locked(&mut set, ctx.map_epoch);
         let n = parsed.len();
-        for i in parsed {
-            set.put(i).map_err(|e| RpcError::new(code::UNAVAILABLE, e))?;
-        }
+        let put = parsed.into_iter().try_for_each(|i| set.put(i));
+        publish_collision(&set);
+        put.map_err(|e| RpcError::new(code::UNAVAILABLE, e))?;
         let mut reply = flags();
         reply["set"] = json!(n);
         reply["live"] = json!(set.len());
@@ -305,8 +347,9 @@ where
             .ok_or_else(|| invalid("ids: a list of instance ids"))?;
         with(&g, |g| permit(probe(g, ctx), &p, ctx.epoch))?;
         let mut set = lock();
-        set.at_epoch(ctx.map_epoch);
+        at_epoch_locked(&mut set, ctx.map_epoch);
         let removed = ids.iter().filter_map(Value::as_str).filter(|id| set.remove(id)).count();
+        publish_collision(&set);
         let mut reply = flags();
         reply["removed"] = json!(removed);
         reply["live"] = json!(set.len());
@@ -317,16 +360,18 @@ where
     agent.add_game_method(method::WORLD_INSTANCE_CLEAR, Access::Act, move |p, ctx| {
         with(&g, |g| permit(probe(g, ctx), &p, ctx.epoch))?;
         let mut set = lock();
-        set.at_epoch(ctx.map_epoch);
+        at_epoch_locked(&mut set, ctx.map_epoch);
+        let cleared = set.clear();
+        publish_collision(&set);
         let mut reply = flags();
-        reply["cleared"] = json!(set.clear());
+        reply["cleared"] = json!(cleared);
         reply["live"] = json!(0);
         Ok(reply)
     });
 
     agent.add_game_method(method::WORLD_INSTANCES, Access::Read, move |_, ctx| {
         let mut set = lock();
-        set.at_epoch(ctx.map_epoch);
+        at_epoch_locked(&mut set, ctx.map_epoch);
         let mut reply = flags();
         reply["rev"] = json!(set.rev());
         reply["instances"] = json!(set.iter().map(json_of).collect::<Vec<_>>());
@@ -401,6 +446,40 @@ mod tests {
         assert_eq!(set.len(), 1);
         set.at_epoch(2);
         assert!(set.is_empty());
+    }
+
+    fn box_json(id: &str, z: f64) -> Value {
+        json!({
+            "id": id,
+            "hulls": [{
+                "faces": [{"ring": [[0, 0, z + 2.0], [2, 0, z + 2.0], [2, 2, z + 2.0], [0, 2, z + 2.0]], "material": "dev"}],
+                "planes": [[1, 0, 0, 2], [-1, 0, 0, 0], [0, 1, 0, 2], [0, -1, 0, 0], [0, 0, 1, z + 2.0], [0, 0, -1, -z]],
+            }],
+        })
+    }
+
+    #[test]
+    fn a_box_collides_until_it_is_removed_and_the_switch_follows_the_registration() {
+        // The one test that owns the global hull set and the registration.
+        let mut set = Set::default();
+        set.put(parse(&box_json("box", 0.0), "i").unwrap()).unwrap();
+        publish_collision(&set);
+        let hulls = sim_collision::hulls::current().expect("the box is published");
+        let hit = sim_collision::hulls::segment(&hulls, [1.0, 1.0, 5.0], [0.0, 0.0, -10.0], 1.0).expect("a ray hits it");
+        assert_eq!(hit.plane, [0.0, 0.0, 1.0, 2.0], "its top face");
+        assert!((hit.fraction - 0.3).abs() < 1e-6);
+        assert!(sim_collision::hulls::contains(&hulls, [1.0, 1.0, 1.0]));
+
+        assert!(set.remove("box"));
+        publish_collision(&set);
+        assert!(sim_collision::hulls::current().is_none(), "a removed instance no longer collides");
+
+        assert_eq!(flags()["collides"], json!(sim_collision::hulls::registered()));
+        sim_collision::hulls::register();
+        assert_eq!(flags()["collides"], json!(true), "on once the collision world registers");
+        consumers().set_drawn(true);
+        assert_eq!(flags()["drawn"], json!(true));
+        consumers().set_drawn(false);
     }
 
     #[test]
