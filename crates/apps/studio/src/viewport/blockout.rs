@@ -289,11 +289,14 @@ pub(crate) fn draft_vertices(built: &blockout_build::Built) -> (Vec<Vertex>, Vec
 
 /// Uploads the preview as the Block-out layer: the built faces and their
 /// edges, or nothing while the mode is off or the document does not build.
-pub(crate) fn upload(vp: &mut scenario_edit::render::Viewport, device: &wgpu::Device, b: &bo::Blockout) {
+/// `faces` false leaves out the Draft's faces (the textured preview draws
+/// them), keeping the edges.
+pub(crate) fn upload(vp: &mut scenario_edit::render::Viewport, device: &wgpu::Device, b: &bo::Blockout, faces: bool) {
     let (tris, lines) = match &b.preview.built {
         Some(built) if b.on => draft_vertices(built),
         _ => (Vec::new(), Vec::new()),
     };
+    let tris = if faces { tris } else { Vec::new() };
     vp.set_layer_overlay(device, scenario_edit::layers::LayerId::Blockout, &tris, &lines);
 }
 

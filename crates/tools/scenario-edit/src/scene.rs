@@ -52,6 +52,38 @@ pub(crate) fn streamed_models(source: &MapSource, objects: Vec<TagId>) -> crate:
     Ok(builder.finish())
 }
 
+/// The looks of `shaders` (full `shad` tag paths) in the map of `source`,
+/// as the viewport draws a retail level's structure with them: the base
+/// map, its scale and its detail maps. The scene holds their textures and
+/// nothing else; a path the map has no shader of (or whose bitmap does not
+/// read) is `None`. The block-out's textured preview
+/// (docs/apps/studio/blockout.md, "Base textures") pushes its own faces
+/// under these looks.
+pub fn shader_looks(
+    source: &MapSource,
+    shaders: &[String],
+) -> crate::Result<(Scene, Vec<Option<(Look, Blend)>>)> {
+    let mut base = source.open()?;
+    let mut raw = geometry::RawFiles::open(source)?;
+    let ids: Vec<Option<TagId>> = shaders
+        .iter()
+        .map(|p| {
+            base.tag(map::TagQuery::NameInGroup(p, FourCC(*b"shad")))
+                .ok()
+                .map(|t| t.id)
+        })
+        .collect();
+    let mut builder = SceneBuilder::new(&mut base, &mut raw, resource_files(source));
+    let looks = ids
+        .into_iter()
+        .map(|id| {
+            id.map(|id| builder.look(id))
+                .filter(|(look, _)| look.texture.is_some())
+        })
+        .collect();
+    Ok((builder.finish(), looks))
+}
+
 /// The largest side of an uploaded texture.
 pub const MAX_TEXTURE: u32 = 512;
 /// The mean linear brightness [`Image::lift_factor`] raises dark textures to.

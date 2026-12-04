@@ -813,6 +813,9 @@ pub struct Viewport {
     world: Option<(wgpu::Buffer, u32)>,
     markers: Option<(wgpu::Buffer, u32)>,
     overlays: BTreeMap<LayerId, OverlayGeometry>,
+    /// The block-out's built structure drawn with real surfaces
+    /// ([`Self::set_brushed`]), through the scene's batch pipelines.
+    brushed: Option<GpuMesh>,
     layers: Layers,
     scene: Option<GpuScene>,
     /// Each BSP of the open map on the native renderer
@@ -1244,6 +1247,7 @@ impl Viewport {
             world: None,
             markers: None,
             overlays: BTreeMap::new(),
+            brushed: None,
             layers: Layers::default(),
             scene: None,
             native: Vec::new(),
@@ -1496,6 +1500,16 @@ impl Viewport {
             live_ranges: Vec::new(),
             instances: None,
             ranges: Vec::new(),
+        });
+    }
+
+    /// Draw `scene`'s world as the block-out's structure (the
+    /// [`LayerId::Blockout`] layer), over whatever else is drawn; `None`
+    /// takes it away. Its batches draw as a retail level's do, so a
+    /// textured, detailed or lightmapped look is the same pipeline.
+    pub fn set_brushed(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: Option<&Scene>) {
+        self.brushed = scene.and_then(|scene| {
+            self.with_textures(device, queue, scene, |ctx| ctx.mesh(&scene.world))
         });
     }
 
@@ -2024,9 +2038,6 @@ impl Viewport {
     /// The world's are left out when the native renderer draws the level
     /// (`native`).
     fn draw_scene(&self, pass: &mut wgpu::RenderPass<'_>, translucent: bool, native: bool) {
-        let Some(scene) = &self.scene else {
-            return;
-        };
         let mut draw = |mesh: &GpuMesh, instances: &wgpu::Buffer, range: Range<u32>| {
             pass.set_vertex_buffer(0, mesh.vertices.slice(..));
             pass.set_vertex_buffer(1, instances.slice(..));
@@ -2047,6 +2058,12 @@ impl Viewport {
                 pass.set_bind_group(1, bind, &[]);
                 pass.draw_indexed(indices.clone(), 0, range.clone());
             }
+        };
+        if let Some(brushed) = self.brushed.as_ref().filter(|_| self.layers.visible(LayerId::Blockout)) {
+            draw(brushed, &self.identity, 0..1);
+        }
+        let Some(scene) = &self.scene else {
+            return;
         };
         if let Some(world) = scene
             .world

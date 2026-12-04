@@ -30,6 +30,11 @@ pub struct Starter {
     /// Each material's shader as a `shad` tag path of the base; `null`
     /// until it is picked from a disc.
     pub picks: BTreeMap<String, Option<String>>,
+    /// A line for what each material is for.
+    pub roles: BTreeMap<String, String>,
+    /// Per set, the disc map its picks were made from: the textured
+    /// preview reads a shader the document's base lacks from there.
+    pub maps: BTreeMap<String, String>,
 }
 
 /// What a material name comes to.
@@ -64,7 +69,20 @@ impl Starter {
                 }
             }
         }
+        for set in self.sets.keys() {
+            if !self.maps.contains_key(set) {
+                return Err(Error::Material(format!("set {set}: no entry under maps")));
+            }
+        }
+        for name in self.roles.keys() {
+            if !self.picks.contains_key(name) {
+                return Err(Error::Material(format!("roles: {name} has no entry under picks")));
+            }
+        }
         for (name, path) in &self.picks {
+            if !self.roles.contains_key(name) {
+                return Err(Error::Material(format!("{name} has no role")));
+            }
             if !self.sets.values().any(|m| m.contains(name)) {
                 return Err(Error::Material(format!("{name} is in no set")));
             }
@@ -85,6 +103,37 @@ impl Starter {
             .iter()
             .find(|(_, m)| m.iter().any(|n| n == name))
             .map(|(s, _)| s.as_str())
+    }
+
+    /// A set's name as the picker shows it (`human` is Human).
+    pub fn set_label(set: &str) -> String {
+        let mut c = set.chars();
+        c.next()
+            .map(|f| f.to_uppercase().chain(c).collect())
+            .unwrap_or_default()
+    }
+
+    /// A material's name as the picker shows it: `human_floor` is
+    /// `Human floor`.
+    pub fn label(&self, name: &str) -> String {
+        match self.set_of(name) {
+            Some(set) => {
+                let rest = name.strip_prefix(set).unwrap_or(name).trim_start_matches('_');
+                format!("{} {}", Self::set_label(set), rest.replace('_', " "))
+            }
+            None => name.to_owned(),
+        }
+    }
+
+    /// The disc map the set of the material whose shader is `path` was
+    /// picked from.
+    pub fn map_of_path(&self, path: &str) -> Option<&str> {
+        let name = self
+            .picks
+            .iter()
+            .find(|(_, p)| p.as_deref() == Some(path))
+            .map(|(n, _)| n)?;
+        self.maps.get(self.set_of(name)?).map(String::as_str)
     }
 
     /// What `name` comes to, or why it comes to nothing.

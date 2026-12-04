@@ -21,6 +21,8 @@ const AXES: [&str; 3] = ["Length", "Width", "Height"];
 enum Edit {
     Form(Form),
     Material(String),
+    /// One face role (`floor`, `wall`, `ceiling`, `trim`) takes a material of its own.
+    FaceMaterial(String, String),
     Size(usize, u16),
     /// The brush joins a group (named) or leaves its group (`None`).
     Group(Option<String>),
@@ -46,6 +48,7 @@ pub(super) fn window(ui: &Ui, app: &mut App, r: Rect, rest: &str) {
         match body(ui, &s) {
             Some(Edit::Form(f)) => app.blockout_set_form(id, f),
             Some(Edit::Material(m)) => app.blockout_set_material(id, &m),
+            Some(Edit::FaceMaterial(role, m)) => app.blockout_set_face_material(id, &role, &m),
             Some(Edit::Size(axis, units)) => app.blockout_set_size(id, axis, units),
             Some(Edit::Group(g)) => app.blockout_set_group(id, g.as_deref()),
             Some(Edit::NewGroup) => app.blockout_new_group(id),
@@ -66,6 +69,31 @@ fn section_title(id: &str, kind: &str) -> String {
     }
 }
 
+/// `floor` as `Floor`.
+fn capital(word: &str) -> String {
+    let mut c = word.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+}
+
+/// The material picker's rows: the measured grid, then the three sets
+/// (Human, Covenant, Forerunner) under their names. The one clicked.
+fn material_rows(ui: &Ui, current: &str) -> Option<String> {
+    let mut picked = None;
+    for (set, rows) in blockout_bench::material_sets() {
+        ui.separator_with_text(set);
+        for (value, name, role) in rows {
+            let clicked = ui.selectable_config(name).selected(value == current).build();
+            if ui.is_item_hovered() && !role.is_empty() {
+                ui.tooltip_text(role);
+            }
+            if clicked {
+                picked = Some(value);
+            }
+        }
+    }
+    picked
+}
+
 /// The rows, and the edit asked for.
 fn body(ui: &Ui, s: &Settings) -> Option<Edit> {
     let mut edit = None;
@@ -76,13 +104,24 @@ fn body(ui: &Ui, s: &Settings) -> Option<Edit> {
     }
     if let Some(_list) = controls::menu(
         ui,
-        &format!("Material {}", s.material),
+        &format!("Material {}", blockout_bench::material_name(&s.material)),
         "brush-material",
         "Every face of this brush takes it",
     ) {
-        for m in blockout_bench::materials() {
-            if ui.selectable_config(m.clone()).selected(m == s.material).build() {
-                edit = Some(Edit::Material(m));
+        if let Some(m) = material_rows(ui, &s.material) {
+            edit = Some(Edit::Material(m));
+        }
+    }
+    // A face of its own: one role takes a material the others do not.
+    for (role, current) in &s.faces {
+        if let Some(_list) = controls::menu(
+            ui,
+            &format!("{} {}", capital(role), blockout_bench::material_name(current)),
+            &format!("brush-face-{role}"),
+            "Only this face of the brush takes it",
+        ) {
+            if let Some(m) = material_rows(ui, current) {
+                edit = Some(Edit::FaceMaterial(role.clone(), m));
             }
         }
     }

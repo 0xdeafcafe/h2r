@@ -1,21 +1,76 @@
 # blockout-materials: the starter materials of a block-out map
 # (docs/apps/studio/blockout.md, "Base textures"). The disc's own shaders in
-# three sets; this file holds the picks by tag path (a `shad` of the base
-# map the block-out is built over, backslashes, no group) and no pixels.
+# three sets; this file holds the picks by tag path (a `shad`, backslashes,
+# no group) and a line for the role each plays, and no pixels.
 #
 # A brush names a material `starter/<name>`; `dev` is the stage's measured
 # grid and `shad:<tag path>` any shader of the base. A name with `null` is
-# not picked yet: the build stops naming it. Picks are made from a disc
-# (Studio's tag list over the base), one set at a time, and checked by
-# building a block-out map over that base.
+# not picked yet: the build stops naming it.
+#
+# Each set was picked from the campaign maps whose look fits it, and every
+# path below is a `shad` of that set's `maps` entry (checked against the
+# disc by the `--disc` test of `viewport/blockout.rs`):
+#   human       03a_oldmombasa (also 03b, 01b): New Mombasa streets, the station
+#   covenant    07a_highcharity: Covenant metals, floors, glass and lights
+#   forerunner  08a_deltacliffs (also 06a, 07a): Forerunner plate and panels
+#
+# The textured preview draws a shader the doc's base holds, else the one
+# its set's map holds, else the measured grid.
+maps:
+  human: 03a_oldmombasa
+  covenant: 07a_highcharity
+  forerunner: 08a_deltacliffs
 sets:
-  human: [metal, metal_trim]
-  covenant: [covenant, covenant_trim]
-  forerunner: [forerunner, forerunner_trim]
+  human: [human_floor, human_wall, human_trim, human_metal, human_concrete, human_ground, human_glass, human_light]
+  covenant: [covenant_floor, covenant_wall, covenant_trim, covenant_metal, covenant_panel, covenant_rock, covenant_glass, covenant_light]
+  forerunner: [forerunner_floor, forerunner_wall, forerunner_trim, forerunner_metal, forerunner_panel, forerunner_tech, forerunner_glass, forerunner_light]
 picks:
-  metal: null
-  metal_trim: null
-  covenant: null
-  covenant_trim: null
-  forerunner: null
-  forerunner_trim: null
+  human_floor: 'scenarios\shaders\solo\spacestation\panel_floor_rubber'
+  human_wall: 'scenarios\shaders\solo\earthcity\new_mombassa\nm_panel_bluegrey'
+  human_trim: 'scenarios\shaders\solo\earthcity\new_mombassa\nm_metal_grey_trim'
+  human_metal: 'scenarios\shaders\human\urban\metals\matte_grey'
+  human_concrete: 'scenarios\shaders\human\urban\concrete\concrete_stained_a'
+  human_ground: 'scenarios\shaders\human\urban\pavers\paver_concrete'
+  human_glass: 'scenarios\shaders\human\military\glass\glass_basic'
+  human_light: 'scenarios\shaders\human\urban\lights\light_flourescent_a'
+  covenant_floor: 'scenarios\shaders\covenant\military\floors\rubber_mat_a_flat'
+  covenant_wall: 'scenarios\shaders\covenant\military\metals\panel_f_purple'
+  covenant_trim: 'scenarios\shaders\covenant\military\metals\strip_a_purple'
+  covenant_metal: 'scenarios\shaders\covenant\military\metals\cov_dark_blue'
+  covenant_panel: 'scenarios\shaders\covenant\military\metals\panel_g_blue'
+  covenant_rock: 'scenarios\shaders\solo\highcharity\high_cliffa'
+  covenant_glass: 'scenarios\shaders\covenant\military\glass\glass_etched_a'
+  covenant_light: 'scenarios\shaders\covenant\military\lights\c_light_white'
+  forerunner_floor: 'scenarios\shaders\forerunner\industrial\floors\plate'
+  forerunner_wall: 'scenarios\shaders\forerunner\industrial\metals\flat_generic_graytech'
+  forerunner_trim: 'scenarios\shaders\forerunner\industrial\metals\panels_thin_strips'
+  forerunner_metal: 'scenarios\shaders\forerunner\industrial\metals\flat_dark_scratchy'
+  forerunner_panel: 'scenarios\shaders\forerunner\industrial\metals\panel_wide'
+  forerunner_tech: 'scenarios\shaders\forerunner\industrial\tech\panels_generator'
+  forerunner_glass: 'scenarios\shaders\solo\sentinelhq\shq_glass_a'
+  forerunner_light: 'scenarios\shaders\forerunner\industrial\lights\light_50_cool'
+roles:
+  human_floor: rubber floor panel of a station deck
+  human_wall: blue-grey panel wall of New Mombasa
+  human_trim: grey metal trim for edges and frames
+  human_metal: plain matte grey metal
+  human_concrete: stained concrete for walls and slabs
+  human_ground: concrete pavers for ground and paths
+  human_glass: basic military glass
+  human_light: fluorescent light panel
+  covenant_floor: flat rubber floor mat
+  covenant_wall: purple metal wall panel
+  covenant_trim: purple strip for trim and edges
+  covenant_metal: dark blue hull metal
+  covenant_panel: blue metal wall panel
+  covenant_rock: High Charity cliff rock
+  covenant_glass: etched Covenant glass
+  covenant_light: white Covenant light
+  forerunner_floor: Forerunner floor plate
+  forerunner_wall: grey tech wall
+  forerunner_trim: thin-strip panels for trim
+  forerunner_metal: dark scratched metal
+  forerunner_panel: wide Forerunner wall panel
+  forerunner_tech: generator tech panel
+  forerunner_glass: Sentinel glass
+  forerunner_light: cool Forerunner light

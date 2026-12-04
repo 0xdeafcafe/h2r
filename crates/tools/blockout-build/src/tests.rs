@@ -70,7 +70,7 @@ fn a_document_round_trips_and_names_what_it_refuses() {
 fn the_shipped_starter_set_has_three_sets_and_no_unpicked_name_resolves() {
     let s = Starter::builtin().expect("the shipped picks parse");
     assert_eq!(s.sets.keys().map(String::as_str).collect::<Vec<_>>(), ["covenant", "forerunner", "human"]);
-    assert_eq!(s.set_of("metal_trim"), Some("human"));
+    assert_eq!(s.set_of("human_trim"), Some("human"));
     assert_eq!(s.resolve("dev").unwrap(), Resolved::Dev);
     assert_eq!(
         s.resolve("shad:levels\\test\\floor").unwrap(),
@@ -90,13 +90,13 @@ fn the_shipped_starter_set_has_three_sets_and_no_unpicked_name_resolves() {
 #[test]
 fn a_picked_name_resolves_to_its_shader_and_two_names_are_one_material() {
     let mut s = Starter::builtin().unwrap();
-    s.picks.insert("metal".into(), Some("levels\\a\\metal".into()));
+    s.picks.insert("human_metal".into(), Some("levels\\a\\metal".into()));
     assert_eq!(
-        s.resolve("starter/metal").unwrap(),
+        s.resolve("starter/human_metal").unwrap(),
         Resolved::Base("levels\\a\\metal".into())
     );
     let mut d = yard();
-    d.materials.insert("floor".into(), "starter/metal".into());
+    d.materials.insert("floor".into(), "starter/human_metal".into());
     d.brushes[1].faces.insert("floor".into(), "shad:levels\\a\\metal".into());
     let built = build(&d, &s).expect("builds");
     let n = built.report.materials.iter().filter(|m| *m == "levels\\a\\metal").count();
@@ -108,9 +108,11 @@ fn a_picked_name_resolves_to_its_shader_and_two_names_are_one_material() {
 #[test]
 fn an_unpicked_starter_material_stops_the_build_naming_it() {
     let mut d = yard();
-    d.materials.insert("wall".into(), "starter/forerunner".into());
-    match build(&d, &Starter::builtin().unwrap()) {
-        Err(Error::Material(m)) => assert!(m.contains("starter/forerunner"), "{m}"),
+    d.materials.insert("wall".into(), "starter/forerunner_light".into());
+    let mut s = Starter::builtin().unwrap();
+    s.picks.insert("forerunner_light".into(), None);
+    match build(&d, &s) {
+        Err(Error::Material(m)) => assert!(m.contains("starter/forerunner_light"), "{m}"),
         other => panic!("{:?}", other.map(|b| b.report)),
     }
 }
@@ -403,4 +405,57 @@ fn verdicts_judge_a_brush_against_the_gauges() {
     assert_eq!(o.figures.len(), 3, "stand, crouch and the measured Warthog");
     assert_eq!(o.figures[0].size, [0.2, 0.2, 0.7]);
     assert_eq!(o.rings.len(), 1);
+}
+
+// ---- the picks, and surfaces that run on across brushes ----
+
+#[test]
+fn the_shipped_picks_are_eight_a_set_each_with_a_role_and_no_path_twice() {
+    let s = Starter::builtin().unwrap();
+    let mut paths = std::collections::BTreeSet::new();
+    for (set, members) in &s.sets {
+        assert_eq!(members.len(), 8, "{set}");
+        assert!(s.maps.contains_key(set), "{set} names the map it was picked from");
+        for m in members {
+            let path = s.picks[m].as_deref().unwrap_or_else(|| panic!("{m} is picked"));
+            assert!(paths.insert(path.to_owned()), "{path} twice");
+            assert!(path.starts_with("scenarios\\shaders\\"), "{m}: {path}");
+            assert!(!s.roles[m].is_empty(), "{m}");
+            assert_eq!(s.map_of_path(path), s.maps.get(set).map(String::as_str));
+        }
+    }
+    assert_eq!(s.label("human_floor"), "Human floor");
+    assert_eq!(s.label("forerunner_tech"), "Forerunner tech");
+}
+
+#[test]
+fn texture_coordinates_are_the_world_position_so_touching_brushes_have_no_seam() {
+    // Two blocks side by side, the second a step higher: their walls and
+    // floors meet along an edge.
+    let mut y = String::from("brushes:\n");
+    y += &brush("a", "block", [128, 128, 128], [0.0, 0.0, 0.0], "");
+    y += &brush("b", "block", [128, 128, 192], [1.28, 0.0, 0.0], "");
+    let built = build(&Document::parse(&y).unwrap(), &Starter::builtin().unwrap()).unwrap();
+    let tile = 2.56f32;
+    let mut on_the_join: Vec<([f32; 3], [f32; 2])> = Vec::new();
+    for f in &built.brushed.mesh.faces {
+        for (p, uv) in f.points.iter().zip(&f.uvs) {
+            let n = f.normal.map(f32::abs);
+            let want = if n[2] >= n[0] && n[2] >= n[1] {
+                [p[0] / tile, -p[1] / tile]
+            } else if n[0] >= n[1] {
+                [p[1] / tile, -p[2] / tile]
+            } else {
+                [p[0] / tile, -p[2] / tile]
+            };
+            assert!((uv[0] - want[0]).abs() < 1e-5 && (uv[1] - want[1]).abs() < 1e-5, "{p:?} {uv:?} {want:?}");
+            if f.normal[2] > 0.9 && (p[0] - 1.28).abs() < 1e-4 && p[1].abs() < 1e-4 {
+                on_the_join.push((*p, *uv));
+            }
+        }
+    }
+    // The tops look the same way and share the corner at the join (one at
+    // z 1.28, the other at z 1.92): the same x and y read the same texel.
+    assert!(on_the_join.len() >= 2, "a corner of each top on the join: {on_the_join:?}");
+    assert!(on_the_join.windows(2).all(|w| w[0].1 == w[1].1), "{on_the_join:?}");
 }

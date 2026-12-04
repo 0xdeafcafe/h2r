@@ -42,6 +42,9 @@ pub struct Settings {
     /// Solid (structure) or cut; a piece or a clip brush is neither.
     pub form: Form,
     pub material: String,
+    /// The material of each face role (`floor`, `wall`, `ceiling`, `trim`):
+    /// a brush's own, else the level's, else `dev`.
+    pub faces: Vec<(String, String)>,
     pub size: [u16; 3],
     pub grid: u16,
     pub verdicts: Vec<Verdict>,
@@ -63,15 +66,50 @@ pub fn material_of(doc: &Document, id: &str) -> Option<String> {
     )
 }
 
-/// Every material a brush can be given: `dev`, then the starter set.
-pub fn materials() -> Vec<String> {
-    let mut all = vec!["dev".to_owned()];
+/// The material of face role `role` of brush `id`: the brush's own, else the
+/// level's, the ceiling then following the wall (the build's rule), else `dev`.
+pub fn role_material(doc: &Document, id: &str, role: &str) -> Option<String> {
+    let b = doc.brush(id)?;
+    let by = |r: &str| b.faces.get(r).or_else(|| doc.materials.get(r)).cloned();
+    Some(
+        by(role)
+            .or_else(|| (role == "ceiling").then(|| by("wall")).flatten())
+            .unwrap_or_else(|| "dev".to_owned()),
+    )
+}
+
+/// One row of the picker: what a brush names, what the picker shows, and a
+/// line of what the shader is for.
+pub type MaterialRow = (String, String, String);
+
+/// The picker's rows: `dev`, then the three sets, each under the name the
+/// picker shows.
+pub fn material_sets() -> Vec<(String, Vec<MaterialRow>)> {
+    let mut out = vec![(
+        "Measured".to_owned(),
+        vec![("dev".to_owned(), "Dev grid".to_owned(), "the stage's measured grid".to_owned())],
+    )];
     if let Ok(s) = Starter::builtin() {
-        for members in s.sets.values() {
-            all.extend(members.iter().map(|m| format!("starter/{m}")));
+        for (set, members) in &s.sets {
+            out.push((
+                Starter::set_label(set),
+                members
+                    .iter()
+                    .map(|m| (format!("starter/{m}"), s.label(m), s.roles.get(m).cloned().unwrap_or_default()))
+                    .collect(),
+            ));
         }
     }
-    all
+    out
+}
+
+/// A material's name for a menu or a row: `starter/human_floor` is `Human floor`.
+pub fn material_name(value: &str) -> String {
+    match value.strip_prefix("starter/") {
+        Some(name) => Starter::builtin().map_or_else(|_| value.to_owned(), |s| s.label(name)),
+        None if value == "dev" => "Dev grid".to_owned(),
+        None => value.to_owned(),
+    }
 }
 
 /// The sizes an axis offers: steps of the grid, and the one it has.
@@ -96,6 +134,10 @@ impl Blockout {
             kind: b.kind.clone().unwrap_or_else(|| b.shape.name().to_owned()),
             form: b.form,
             material: material_of(doc, id)?,
+            faces: ROLES
+                .iter()
+                .map(|r| Some(((*r).to_owned(), role_material(doc, id, r)?)))
+                .collect::<Option<_>>()?,
             size: b.size,
             grid: doc.grid,
             verdicts: self.verdicts(b.shape, b.size),
@@ -124,6 +166,20 @@ impl App {
         let faces = ROLES.iter().map(|r| ((*r).to_owned(), material.to_owned())).collect();
         let (name, change) = (id.to_owned(), Change { faces: Some(faces), ..Change::default() });
         let what = format!("material of {id}");
+        if let Err(e) = self.blockout_edit(|d| set(d, &name, change).map(|(n, b)| (n, what, b))) {
+            self.error(e);
+        }
+    }
+
+    /// Gives face role `role` of brush `id` its own material, the others
+    /// keeping theirs: one undo step.
+    pub fn blockout_set_face_material(&mut self, id: &str, role: &str, material: &str) {
+        let Some(mut faces) = self.blockout.doc().and_then(|d| d.brush(id)).map(|b| b.faces.clone()) else {
+            return;
+        };
+        faces.insert(role.to_owned(), material.to_owned());
+        let (name, change) = (id.to_owned(), Change { faces: Some(faces), ..Change::default() });
+        let what = format!("{role} material of {id}");
         if let Err(e) = self.blockout_edit(|d| set(d, &name, change).map(|(n, b)| (n, what, b))) {
             self.error(e);
         }
@@ -163,7 +219,7 @@ mod tests {
 
     fn doc() -> Document {
         Document::parse(
-            "map: yard\nbase: coagulation\ngrid: 16\nmaterials: {wall: dev}\nbrushes:\n  - {id: ramp, kind: ramp, shape: ramp, size: [512, 256, 128], at: [0, 0, 0]}\n  - {id: hole, shape: block, size: [128, 128, 128], at: [4, 4, 0], form: cut, faces: {wall: starter/concrete}}\n",
+            "map: yard\nbase: coagulation\ngrid: 16\nmaterials: {wall: dev}\nbrushes:\n  - {id: ramp, kind: ramp, shape: ramp, size: [512, 256, 128], at: [0, 0, 0]}\n  - {id: hole, shape: block, size: [128, 128, 128], at: [4, 4, 0], form: cut, faces: {wall: starter/human_concrete}}\n",
         )
         .unwrap()
     }
@@ -196,9 +252,30 @@ mod tests {
             ("ramp", Form::Structure, "dev", [512, 256, 128], 16)
         );
         let hole = app.blockout.settings("hole").unwrap();
-        assert_eq!((hole.kind.as_str(), hole.form, hole.material.as_str()), ("block", Form::Cut, "starter/concrete"));
+        assert_eq!((hole.kind.as_str(), hole.form, hole.material.as_str()), ("block", Form::Cut, "starter/human_concrete"));
         assert!(app.blockout.settings("nope").is_none());
         assert!(app.blockout.has("yard", "ramp") && !app.blockout.has("yard", "nope") && !app.blockout.has("other", "ramp"));
+    }
+
+    #[test]
+    fn the_picker_lists_dev_and_the_three_sets_by_name_and_a_face_can_have_its_own() {
+        let sets = material_sets();
+        let names: Vec<&str> = sets.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, ["Measured", "Covenant", "Forerunner", "Human"]);
+        assert!(sets.iter().skip(1).all(|(_, rows)| rows.len() == 8));
+        assert_eq!(material_name("starter/human_floor"), "Human floor");
+        assert_eq!(material_name("dev"), "Dev grid");
+        let mut app = App::new();
+        open(&mut app);
+        app.blockout_set_material("ramp", "starter/human_concrete");
+        app.blockout_set_face_material("ramp", "floor", "starter/forerunner_floor");
+        let s = app.blockout.settings("ramp").unwrap();
+        let of = |role: &str| s.faces.iter().find(|(r, _)| r == role).map(|(_, m)| m.as_str());
+        assert_eq!(of("floor"), Some("starter/forerunner_floor"));
+        assert_eq!(of("wall"), Some("starter/human_concrete"), "the other faces keep theirs");
+        assert_eq!(of("ceiling"), Some("starter/human_concrete"));
+        assert!(app.blockout.step(true).unwrap().is_some());
+        assert_eq!(app.blockout.settings("ramp").unwrap().faces[0].1, "starter/human_concrete", "one undo step");
     }
 
     #[test]
@@ -207,8 +284,8 @@ mod tests {
         open(&mut app);
         app.blockout_set_size("ramp", 2, 160);
         assert_eq!(app.blockout.settings("ramp").unwrap().size, [512, 256, 160]);
-        app.blockout_set_material("ramp", "starter/concrete");
-        assert_eq!(app.blockout.settings("ramp").unwrap().material, "starter/concrete");
+        app.blockout_set_material("ramp", "starter/human_concrete");
+        assert_eq!(app.blockout.settings("ramp").unwrap().material, "starter/human_concrete");
         assert!(app.blockout.step(true).unwrap().is_some());
         assert_eq!(app.blockout.settings("ramp").unwrap().material, "dev");
         assert!(app.blockout.step(true).unwrap().is_some());

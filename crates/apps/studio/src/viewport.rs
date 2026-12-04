@@ -9,6 +9,7 @@
 pub(crate) mod area;
 pub(crate) mod cinematics;
 pub(crate) mod blockout;
+pub(crate) mod blockout_textured;
 pub(crate) mod bsp_area;
 pub(crate) mod mirror;
 pub(crate) mod nav;
@@ -267,6 +268,9 @@ pub struct ViewportView {
     overlay_rev: Option<u64>,
     /// The block-out preview last uploaded: its revision and whether the mode shows it.
     blockout_rev: Option<(u64, bool)>,
+    /// The block-out's textured, Quick-lit preview, made off the frame; the
+    /// Draft stands until it is ready (docs/apps/studio/blockout.md, "Lighting").
+    pub(crate) blockout_textured: blockout_textured::Preview,
     /// The playtest result and whether the bots' mesh was there when the
     /// playtest layers last uploaded.
     playtest_rev: Option<(u64, bool)>,
@@ -334,6 +338,7 @@ impl ViewportView {
             linked: BTreeSet::new(),
             overlay_rev: None,
             blockout_rev: None,
+            blockout_textured: Default::default(),
             playtest_rev: None,
             layers: None,
             labels: Vec::new(),
@@ -507,11 +512,34 @@ impl ViewportView {
             upload_overlays(vp, gpu.device, app);
             self.overlay_rev = Some(app.overlay_rev());
         }
-        // Block-out mode's Draft: the built brushes, drawn by this renderer.
+        // Block-out mode's Draft: the built brushes, drawn by this renderer
+        // at once; the textured preview with Quick light is made off the
+        // frame and takes the Draft's faces when it is ready.
         let blockout_rev = (app.blockout.preview_rev(), app.blockout.on);
         if self.blockout_rev != Some(blockout_rev) {
-            blockout::upload(vp, gpu.device, &app.blockout);
+            blockout::upload(vp, gpu.device, &app.blockout, true);
+            vp.set_brushed(gpu.device, gpu.queue, None);
+            self.blockout_textured.clear();
+            if let Some(built) = app.blockout.preview.built.clone().filter(|_| blockout_rev.1) {
+                let base = app
+                    .blockout
+                    .doc()
+                    .map(|d| d.base.clone())
+                    .filter(|b| !b.is_empty())
+                    .or_else(|| starter_map::Template::builtin().ok().map(|t| t.multiplayer.base))
+                    .unwrap_or_default();
+                let looks = blockout_textured::Looks::Disc(blockout_textured::Sources::of(app, &base));
+                self.blockout_textured.start(blockout_rev.0, built, looks);
+            }
             self.blockout_rev = Some(blockout_rev);
+        }
+        self.blockout_textured.poll();
+        if let Some((rev, done)) = self.blockout_textured.take()
+            && rev == app.blockout.preview_rev()
+        {
+            vp.set_brushed(gpu.device, gpu.queue, Some(&done.scene));
+            blockout::upload(vp, gpu.device, &app.blockout, false);
+            self.blockout_textured.shown = Some(done.report);
         }
         let resized = vp.render(gpu.device, gpu.queue, camera, size_px);
         let view = vp.ui_view()?;
