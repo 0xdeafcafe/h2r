@@ -17,6 +17,9 @@
 //!   animation, collision and physics tags used by each object.
 //! - [`rebuild`] writes the objects from typed definitions ([`tags::defs`]).
 //!
+//! - [`to_store`] puts the converted objects into the Halo 1 tag store as loose
+//!   tags under `halo1\` (`docs/tools/h1/asset-store.md`, slice 4).
+//!
 //! [`convert::Tree`] installs the resulting [`h1_assets::models::Converted`] tags
 //! together into the destination [`map::build::TagSet`].
 //!
@@ -46,6 +49,7 @@ pub mod rebuild;
 pub mod refs;
 pub mod sandbox;
 pub mod scripted_props;
+pub mod to_store;
 pub mod verify;
 
 pub use convert::Options;
@@ -72,6 +76,12 @@ pub enum Error {
     NoTemplate(String),
     #[error("invalid: {0}")]
     Invalid(String),
+    #[error("tag store: {0}")]
+    Store(#[from] h1store::Error),
+    /// A Halo 1 tag the store conversion could not convert, named by map,
+    /// tag and reason (recorded in the store's `errors.txt`).
+    #[error("map {map}: {tag}: {why}")]
+    Convert { map: String, tag: String, why: String },
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

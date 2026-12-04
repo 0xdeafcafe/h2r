@@ -1,7 +1,7 @@
 # Halo 1 in the tag store: assets once, levels built on load
 
-Status: Design, slices 1, 2 and 3 built. The store layout, source order, dedup rules, inputs hash, level entries and revision are `crates/tools/h1store`; the sandbox table is `crates/tools/workspace/src/sandbox.rs`; the per-asset converters of "Assets into the store" are the `store` modules of `h1-assets` and `h1convert`. The objects, levels, build on load and settings are not built. "What it replaces" names the code that does the job today, and "Slices" is the build order.
-Code: `crates/tools/h1store`, `crates/tools/workspace/src/sandbox.rs`, `crates/tools/h1-assets/src/**/store.rs`, `crates/tools/h1convert/src/store.rs`. It stands on `crates/formats/tags/src/repo/` (`TagRepo`, `closure`, `build::to_tag_set`), `crates/tools/workspace/src/level.rs` (`assemble`, images by `LevelId`) and `crates/tools/h1map` (`H1Map`, Xbox and Custom Edition).
+Status: Design, slices 1 to 4 built. The store layout, source order, dedup rules, inputs hash, level entries and revision are `crates/tools/h1store`; the sandbox table is `crates/tools/workspace/src/sandbox.rs`; the per-asset converters of "Assets into the store" are the `store` modules of `h1-assets` and `h1convert`; objects reach the store through `crates/tools/h1objects/src/to_store.rs`. The levels, build on load and settings are not built. "What it replaces" names the code that does the job today, and "Slices" is the build order.
+Code: `crates/tools/h1store`, `crates/tools/workspace/src/sandbox.rs`, `crates/tools/h1-assets/src/**/store.rs`, `crates/tools/h1convert/src/store.rs`, `crates/tools/h1objects/src/to_store.rs`. It stands on `crates/formats/tags/src/repo/` (`TagRepo`, `closure`, `build::to_tag_set`), `crates/tools/workspace/src/level.rs` (`assemble`, images by `LevelId`) and `crates/tools/h1map` (`H1Map`, Xbox and Custom Edition).
 Switch: none. One setting, `game.sandbox` ("Settings").
 
 ```text
@@ -501,13 +501,40 @@ two at a time.
 
 ### 4. Objects into the store
 
-- **Files:** `crates/tools/h1objects` (`convert*.rs`, `rebuild.rs`,
-  `particles.rs`, `physics.rs`, `coll.rs`, `h1hud`), the effect and
-  particle converters: the same `to_store` shape, templates read from the
-  store by key and counted in the inputs hash.
-- **Accept:** synthetic tests as slice 3; the existing `h1objects` tests
-  and `verify.rs` checks pass on the stored tags; `#[ignore]`: the disc's
-  weapons, vehicles, bipeds and equipment are in the store once each.
+- **Files:** `crates/tools/h1objects/src/to_store.rs`. `to_store(h1, base,
+  templates, store, source, objects)` runs the object `Converter` over
+  weapons, projectiles, equipment, vehicles, bipeds, scenery and devices
+  and puts everything they reach into the store: the `hlmt`, `coll` and
+  `phmo`, effects, damage effects, particles, flares, HUD definitions and
+  the objects themselves, each as `halo1\<path>.<group>`. The tree's
+  placeholders become `Ref` keys: a tree tag is its `halo1\` key, a sound
+  or looping sound `halo1\<path>.snd!` / `.lsnd`, a tag of the base its
+  retail key. Tags of the asset groups (`is_asset_group`: `bitm`, `mode`,
+  `jmad`, `snd!`, `lsnd`, the shader groups) are not stored here; the
+  report's `assets` lists the keys stored tags name, for slice 3.
+  The old per-map entry points (`sandbox::Objects`, `Tree::install`) are
+  unchanged until slice 7.
+- **Inputs:** each key has its own hash: the converter version, the Halo 1
+  tags its source name finds with every tag they reference (by name,
+  addresses taken out), each Halo 2 template it names or was built on
+  (`Templates`: `RepoTemplates` reads the store's Halo 2 tags,
+  `BaseTemplates` the base map the converter copies bytes from) and the
+  base's global tables. A template that is not there is a named error.
+- **Errors:** an object group no converter handles, a converter failure, a
+  name that is no key, a raw resource, a bare pointer or a BSP descriptor
+  in a stored tag are `Error::Convert` or `h1store::Error::Unhandled`, with
+  map and tag, recorded in `errors.txt`. References to Halo 2 tags are the
+  base's retail keys and are listed in the report's `templates`.
+- **Accept:** `cargo xtask test -p h1objects -E 'test(to_store)'`
+  (`to_store_tests.rs`): keys follow "Tag paths", every `Ref` is a `halo1\`
+  key or a listed Halo 2 template, an unhandled group and a missing tag
+  are the named error with nothing stored, a second map with the same
+  inputs adds nothing and a Custom Edition map adds nothing the disc
+  holds. `#[ignore]` (`tests/to_store_disc.rs`): the disc's weapons,
+  vehicles, bipeds and equipment of two maps are in the store once each;
+  a Custom Edition map (`H1_CE_DIR`) converts `vehicles\rwarthog\rwarthog`.
+  A Custom Edition model is a `mod2`, which `h1_assets::models` does not
+  read, so that object is the named error until slice 3 reads it.
 
 ### 5. Levels into the store, the import command
 

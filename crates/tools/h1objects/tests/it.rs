@@ -51,6 +51,8 @@ mod scenery_collision_disc;
 mod unit_rebuild_disc;
 #[path = "vehicle_animation_disc.rs"]
 mod vehicle_animation_disc;
+#[path = "to_store_disc.rs"]
+mod to_store_disc;
 #[path = "vehicle_camera_disc.rs"]
 mod vehicle_camera_disc;
 #[path = "vehicle_ground_disc.rs"]
