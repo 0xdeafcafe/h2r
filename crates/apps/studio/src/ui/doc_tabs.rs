@@ -27,7 +27,7 @@ fn label(app: &App, doc: Doc) -> String {
 pub(super) fn draw(ui: &Ui, app: &App, actions: &mut Vec<Action>, avail: f32) {
     let row = ui.cursor_pos()[1];
     let home = app.home_front();
-    let front = app.front_doc().filter(|_| !home);
+    let front = app.front_doc().filter(|&doc| app.doc_scope(doc) == app.scope());
     let docs: Vec<Doc> = app.tabs().iter().map(|t| t.doc).collect();
     let style = ui.clone_style();
     let spacing = style.item_spacing()[0];
