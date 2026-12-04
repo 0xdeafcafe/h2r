@@ -16,22 +16,27 @@
 //! first, and [`crate::head_pose_server`] writes the ring out as HTTP
 //! chunks.
 //!
-//! The encoder is a sidecar `ffmpeg` (`crates/formats/movies`, the
-//! movie transcode's own precedent for a user-owned encoder): the
-//! frames go in as raw NV12 (the preview's as RGBA) on its stdin. The
-//! immersive stream reads one complete Annex-B packet at a time using
-//! FFmpeg's packet lengths. The preview splits on its delimiters
-//! ([`split_units`]). An in-process VideoToolbox session was tried
-//! first and every session in the game's process encodes exactly its
-//! first frame and then answers kVTVideoEncoderMalfunctionErr, on a
-//! dedicated thread, with the software encoder, on synthetic frames
-//! and at any cadence, while the same session in a bare process
-//! encodes on (the `/eyes-selftest` route held that bisect); the
-//! sidecar is the stream's answer until that poisoning is understood.
+//! On macOS the immersive stream is encoded in process by a
+//! VideoToolbox HEVC session (`vt`, framing in `hevc_units`): the NV12
+//! picture is written into a `CVPixelBuffer` from the session's pool
+//! and the output callback hands each Annex-B access unit to [`push_as`].
+//! The preview's H.264, and the immersive stream where the session
+//! cannot be made or fails a frame (an earlier build saw every session
+//! in the game's process answer kVTVideoEncoderMalfunctionErr after its
+//! first frame), go through a sidecar `ffmpeg` (`crates/formats/movies`,
+//! the movie transcode's own precedent for a user-owned encoder): raw
+//! NV12 (the preview's RGBA) on its stdin, one complete Annex-B packet
+//! at a time out using FFmpeg's packet lengths (the preview splits on
+//! its delimiters, [`split_units`]). The switch to the sidecar is one
+//! logged line, `head eyes: direct VideoToolbox unavailable`.
 
 pub mod hud_tiles;
+#[cfg(any(feature = "head-eyes", test))]
+mod hevc_units;
 #[cfg(feature = "head-eyes")]
 mod packet_pipe;
+#[cfg(all(feature = "head-eyes", target_os = "macos"))]
+mod vt;
 pub mod qoi;
 
 use crate::render_record::Codec;
@@ -1022,7 +1027,7 @@ mod encoder {
 
     /// This build encodes when the sidecar can be run.
     pub(super) fn available() -> bool {
-        found()
+        found() || cfg!(target_os = "macos")
     }
 
     /// Spawn the sidecar with raw frames in and Annex-B bytes out. The
@@ -1327,9 +1332,29 @@ mod encoder {
     /// the stream's end.
     fn run() {
         let mut sidecar = None;
+        #[cfg(target_os = "macos")]
+        let mut direct: Option<super::vt::Session> = None;
         loop {
             let Job { size, profile, record, pixels, gap } = INBOX.take();
             let settings = *IMMERSIVE_SETTINGS.lock().unwrap_or_else(|e| e.into_inner());
+            #[cfg(target_os = "macos")]
+            {
+                if profile != Profile::Immersive {
+                    direct = None;
+                } else if !DIRECT_OFF.load(Ordering::Relaxed) {
+                    match feed_direct(&mut direct, size, settings, gap, &pixels, record) {
+                        Ok(()) => continue,
+                        Err(why) => {
+                            // The one named fallback: the sidecar takes this
+                            // frame and every one after it.
+                            eprintln!("head eyes: direct VideoToolbox unavailable ({why}); falling back to the ffmpeg sidecar");
+                            DIRECT_OFF.store(true, Ordering::Relaxed);
+                            direct = None;
+                            PENDING.lock().unwrap_or_else(|e| e.into_inner()).clear();
+                        }
+                    }
+                }
+            }
             // A new size or profile, or (immersive) a feed that went
             // quiet for [`GAP`], ends the sidecar: the next one's first
             // unit is an IDR. The gap is the render thread's, not the
@@ -1372,6 +1397,51 @@ mod encoder {
                 return;
             }
         }
+    }
+
+    /// Set when the in-process VideoToolbox session failed: the immersive
+    /// stream then runs through the sidecar for the rest of the process.
+    #[cfg(target_os = "macos")]
+    static DIRECT_OFF: AtomicBool = AtomicBool::new(false);
+
+    /// One immersive frame through the in-process session, made (or
+    /// remade, for a new size or bitrate) as needed. A feed that went
+    /// quiet for [`GAP`] gets a key picture, as a fresh sidecar's first
+    /// unit was. The session's units are stamped with the records of the
+    /// frames fed, in order (no reordering), as the sidecar's were.
+    #[cfg(target_os = "macos")]
+    fn feed_direct(
+        direct: &mut Option<super::vt::Session>,
+        size: (u32, u32),
+        settings: ImmersiveSettings,
+        gap: Duration,
+        pixels: &[u8],
+        record: RenderRecord,
+    ) -> Result<(), String> {
+        let mut force_key = gap > GAP;
+        let stale = direct
+            .as_ref()
+            .is_some_and(|live| live.size != size || live.mbps != settings.mbps);
+        if stale {
+            *direct = None;
+        }
+        if direct.is_none() {
+            let epoch = settings.epoch;
+            PENDING.lock().unwrap_or_else(|e| e.into_inner()).clear();
+            *direct = Some(super::vt::Session::new(
+                size,
+                settings.mbps,
+                Box::new(move |unit| {
+                    let record = PENDING.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
+                    let unit = stamp_packet(unit, record, &mut HUD.lock().unwrap_or_else(|e| e.into_inner()), Codec::Hevc);
+                    push_as(unit, Codec::Hevc, epoch);
+                }),
+            )?);
+            force_key = false;
+        }
+        let live = direct.as_mut().expect("just made");
+        PENDING.lock().unwrap_or_else(|e| e.into_inner()).push_back(record);
+        live.encode(pixels, force_key)
     }
 
     /// The browser preview uses an elementary H.264 stream and splits it
