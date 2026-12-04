@@ -641,7 +641,8 @@ fn model_records(
     // runs the function overlay's pass (group kind 3, alpha from bab40),
     // each variant overlay's (the shield impact and overshield, the hlmt
     // row's shader on records with bit 15, `0x0004bf8f`..`0x0004c032`) and
-    // then the base record, as retail does. First person and camouflage,
+    // then the base record (none under a function overlay: the hologram
+    // replaces it). First person and camouflage,
     // and any overlay in the display views (no visit), stay named
     // refusals.
     if prepared.first_person || prepared.overlay.is_some()
@@ -789,20 +790,21 @@ impl Walk<'_> {
             }
             if let Some(overlay) = &prepared.function_overlay {
                 self.overlaid.borrow_mut().push(handle);
-                // The cookie-3 group belongs to the overlay pass alone: the
-                // base record below keeps the object's own group (31, no
-                // cookie) and so draws its own materials in the opaque and
-                // lighting layers (`0x0004c03a`..`0x0004c090` sets the
-                // overlay's state on the pass's copy; the base records of
-                // `0x0002cbf0` / `0x00041040` are written separately).
+                // The function overlay is the hologram's (hlmt `+0xf0`, the
+                // shader the object's own model has none of: regret_holo
+                // names the solid prophet's render model, and Elites, whose
+                // `+0xf0` is none, take no function overlay). Its parts take
+                // the cookie-3 group's handler (`0x000423c0`), which draws
+                // every part with the overlay's shader (`0x00044c90`'s last
+                // argument 1), so only that shader's layers (21) draw. The
+                // overlay replaces the base records, as camouflage does; a
+                // base record kept in group 31 draws the solid model.
                 let mut overlay_state = state;
                 overlay_state.group_depth = self.depth(m, state.centre)?;
                 self.allocate_group(m, &mut overlay_state, 3)?;
                 group_set = true;
-                if prepared.overlay.is_some() {
-                    // Camouflage replaces the base and shares the group.
-                    state = overlay_state;
-                }
+                state = overlay_state;
+                emit = false;
                 let pass = ObjectState {
                     flags: overlay_state.mode,
                     mode: 0,
@@ -1377,13 +1379,13 @@ mod setup_tests {
         assert!(!with.is_empty(), "the overlay walk draws");
     }
 
-    /// A model whose hlmt names a function overlay draws its base parts in
-    /// the object's own group (31, no cookie), so they keep their base
-    /// layers, and the overlay's cookie-3 group adds its own parts
-    /// (`0x0004c03a`..`0x0004c090`; the hologram filter is the group's, not
-    /// the base record's).
+    /// A model whose hlmt names a function overlay (`+0xf0`, the hologram's
+    /// `regret_holo`) draws only the overlay: its parts are in the cookie-3
+    /// group, whose handler (`0x000423c0`) draws each with the overlay's
+    /// shader, so none keeps its own material and layer (a base record in
+    /// group 31 draws the solid model beside the hologram).
     #[test]
-    fn a_function_overlay_keeps_the_base_parts_in_their_own_layers() {
+    fn a_hologram_overlay_replaces_the_base_parts_with_its_own_shader() {
         let (mut m, _) = fixture();
         m.map(MAIN_VIS + 0x2a68, 16).map(0x0045_db00, 0x100).map(0x0044_09d4, 8).map(0x0044_aed4, 8).map(0x0050_9410, 8).put_f32(0x0045_dbc0, 1.0); let shield = shield_hit(&mut m, 0x88); m.put_f32(ROOT + 0xf4, 0.0);
         m.put_u32(HLMT + 0xf4, shield).put_u32(HLMT + 0xf8, 0x0300_05a6);
@@ -1393,9 +1395,9 @@ mod setup_tests {
             .flat_map(|(_, _, sections)| sections.iter().flat_map(|s| s.parts.iter()))
             .collect();
         let entries = frames.iter().filter(|(f, _, _)| f.handle == ROOT_HANDLE).count();
-        assert_eq!(entries, 1, "the overlay pass and the base records are one entry per object and model");
-        assert!(root.iter().any(|p| p.shader == 0x4141_0004 && p.layers == 1 << 3), "base part in its own layer: {root:?}");
-        assert!(root.iter().any(|p| p.shader == shield), "the overlay's part: {root:?}");
+        assert_eq!(entries, 1, "the overlay pass is one entry per object and model");
+        assert!(!root.iter().any(|p| p.shader == 0x4141_0004), "no base part keeps its own material: {root:?}");
+        assert!(root.iter().all(|p| p.shader == shield), "every part draws the overlay's shader: {root:?}");
     }
 
     /// The built-in names 0, `one` and `zero` are answered; other names and
