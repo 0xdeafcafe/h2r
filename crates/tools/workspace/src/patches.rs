@@ -1,0 +1,756 @@
+//! Scoped patches (docs/apps/studio/tag-workspace.md, "Patches"): every edit
+//! a package holds is one record in `patches.yaml`, each with its own `maps`,
+//! `id`, `label` and `on`. This module is the pure side: the record, the
+//! file, the scope resolved against the maps of a tree, what a patch does
+//! on each map (applies, is skipped by its guard, or lacks the tag), the
+//! lowering of the patches that apply to the package items the build
+//! already reads, and the receipt that lists them per map.
+//!
+//! ```yaml
+//! - id: p-0001
+//!   label: BR fires faster
+//!   tag: 'weap:objects\weapons\rifle\battle_rifle\battle_rifle'
+//!   maps: multiplayer            # all | multiplayer | campaign | [lockout, midship]
+//!   on: true
+//!   set:
+//!     - {path: "barrels[0].rounds_per_second.upper", from: 8.0, value: 10.0}
+//! ```
+//!
+//! # Ops
+//!
+//! | Op | Lowers to | Guard |
+//! |---|---|---|
+//! | `set` | an `edits` item of one entry, `maps` the maps that apply | each line's `from`, read from the variant the map holds |
+//! | `block` | an `edits` item of one entry | none |
+//! | `raw` | the `bitmap`, `sound` or `model` item of the tag's group, `replaces` = `was` | the builder's own `replaces` check |
+//! | `new` | a `tag` item | none |
+//! | `take` | nothing: every chosen map is skipped, named | not built |
+//!
+//! A `raw` patch scoped to some maps replaces the tag in those maps only:
+//! each map is built from its own file, so a resource the other maps share
+//! stays the shared pointer there, and the chosen maps hold their own copy
+//! (`onto_retail`'s local raws; `Report::added` and `changed` per map).
+//!
+//! # Scope
+//!
+//! `maps` is a class word or a list of map names ([`Maps`]). `all` is every
+//! map that holds the tag. `multiplayer`, `campaign`, `mainmenu` and
+//! `shared` are the maps of that class, and a map of the class that lacks the
+//! tag is counted as lacking, never given the tag quietly. A list names its
+//! maps, and one that lacks the tag is counted the same way.
+use std::collections::{BTreeMap, BTreeSet};
+
+use content::package::{Item, Kind, MapScope, Maps};
+use serde::{Deserialize, Serialize};
+use tags::repo::TagKey;
+
+use crate::edit::{BlockLine, SetLine, TagEdit, edits_text};
+use crate::edits::{parse_group_ref, parse_key};
+
+/// The patch list's file in a package.
+pub const FILE: &str = "patches.yaml";
+/// The folder of the files the lowering writes (`patches/<id>.yaml`): an
+/// item whose source is under it is derived, and rebuilt from the list.
+pub const DIR: &str = "patches";
+
+/// Why every map of a `take` is skipped.
+pub const TAKE_WHY: &str = "take is not built: bringing a tag into maps that lack it lands with the Bring in slice";
+
+fn yes() -> bool {
+    true
+}
+
+/// `raw`: replace pixels, samples or vertices from a file of the package.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RawOp {
+    /// The image of a bitmap the source replaces.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<u32>,
+    /// The source, in the package.
+    pub source: String,
+    /// The asset hash of what it replaces.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub was: Option<String>,
+}
+
+/// `new`: a tag no map has, built from a source or `like` another tag.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewOp {
+    pub source: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub like: Option<String>,
+}
+
+/// `take`: a tag and what it reaches, from a map that has it. The package
+/// holds the key and the variant's hash, never the disc's bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TakeOp {
+    pub from: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hash: Option<String>,
+}
+
+/// One patch.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Patch {
+    /// `p-0001`: stable; the Patches list and the receipt name it.
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// `<group>:<path>`.
+    pub tag: String,
+    #[serde(default)]
+    pub maps: Maps,
+    #[serde(default = "yes")]
+    pub on: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub block: Vec<BlockLine>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub set: Vec<SetLine>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw: Option<RawOp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new: Option<NewOp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub take: Option<TakeOp>,
+}
+
+/// What a patch does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OpKind {
+    Set,
+    Block,
+    Raw,
+    New,
+    Take,
+}
+
+impl OpKind {
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Set => "set",
+            Self::Block => "block",
+            Self::Raw => "raw",
+            Self::New => "new",
+            Self::Take => "take",
+        }
+    }
+}
+
+impl Patch {
+    /// A `set` patch of one line.
+    pub fn set(id: &str, tag: &str, maps: Maps, line: SetLine) -> Self {
+        Self {
+            id: id.to_owned(),
+            label: None,
+            tag: tag.to_owned(),
+            maps,
+            on: true,
+            block: Vec::new(),
+            set: vec![line],
+            raw: None,
+            new: None,
+            take: None,
+        }
+    }
+
+    /// The op the patch holds: exactly one kind of line.
+    pub fn op(&self) -> Result<OpKind, String> {
+        let held: Vec<OpKind> = [
+            (!self.set.is_empty(), OpKind::Set),
+            (!self.block.is_empty(), OpKind::Block),
+            (self.raw.is_some(), OpKind::Raw),
+            (self.new.is_some(), OpKind::New),
+            (self.take.is_some(), OpKind::Take),
+        ]
+        .into_iter()
+        .filter_map(|(h, k)| h.then_some(k))
+        .collect();
+        match held[..] {
+            [one] => Ok(one),
+            [] => Err(format!("patch {}: it holds no op (set, block, raw, new or take)", self.id)),
+            _ => Err(format!(
+                "patch {}: it holds {}: one patch is one op",
+                self.id,
+                held.iter().map(|k| k.word()).collect::<Vec<_>>().join(" and ")
+            )),
+        }
+    }
+
+    /// The tag it changes.
+    pub fn key(&self) -> Result<TagKey, String> {
+        parse_key(&self.tag).map_err(|e| format!("patch {}: {e}", self.id))
+    }
+
+    /// Whether the change can reach a running game at once (`live`) or
+    /// needs the map reloaded (`reload`). A field write is live; a list
+    /// change on a scenario (a placement) is live; the rest reload
+    /// (docs/apps/studio/realtime-edits.md, "What is live and what is not").
+    pub fn effect(&self) -> &'static str {
+        match self.op() {
+            Ok(OpKind::Set) => "live",
+            Ok(OpKind::Block) if self.tag.starts_with("scnr:") => "live",
+            _ => "reload",
+        }
+    }
+
+    /// `maps` in words: the class, or the names.
+    pub fn maps_word(&self) -> String {
+        maps_word(&self.maps)
+    }
+
+    /// Whether the patch reaches `map`, of class `class` when known.
+    pub fn reaches(&self, map: &str, class: Option<MapScope>) -> bool {
+        match &self.maps {
+            Maps::Scope(MapScope::All) => true,
+            Maps::Scope(s) => class.is_none_or(|c| c == *s),
+            Maps::Names(n) => n.iter().any(|n| n.eq_ignore_ascii_case(map)),
+        }
+    }
+
+    /// The patch's own checks: an id, a tag, one op, the lines whole.
+    pub fn check(&self) -> Result<(), String> {
+        if !plain_id(&self.id) {
+            return Err(format!(
+                "patch id {:?} is not letters, digits and '-' (like p-0001)",
+                self.id
+            ));
+        }
+        let (group, _) = parse_group_ref(&self.tag).map_err(|e| format!("patch {}: {e}", self.id))?;
+        let op = self.op()?;
+        if let Maps::Names(n) = &self.maps
+            && n.is_empty()
+        {
+            return Err(format!("patch {}: maps lists no map", self.id));
+        }
+        if op == OpKind::Raw {
+            let ok = [b"bitm", b"snd!", b"mode"].iter().any(|g| **g == group.0);
+            if !ok {
+                return Err(format!(
+                    "patch {}: raw replaces pixels, samples or vertices: {} is not a bitm, snd! or mode",
+                    self.id, self.tag
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A `maps` value in words.
+pub fn maps_word(maps: &Maps) -> String {
+    match maps {
+        Maps::Scope(s) => s.word().to_owned(),
+        Maps::Names(n) => n.join(", "),
+    }
+}
+
+fn plain_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 40
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// The next unused id: `p-0001`, `p-0002`, ... after the largest in `list`.
+pub fn next_id(list: &[Patch]) -> String {
+    let top = list
+        .iter()
+        .filter_map(|p| p.id.strip_prefix("p-")?.parse::<u32>().ok())
+        .max()
+        .unwrap_or(0);
+    format!("p-{:04}", top + 1)
+}
+
+/// A package's `patches.yaml`, checked: each patch whole, ids unique.
+pub fn parse(text: &str) -> Result<Vec<Patch>, String> {
+    if text.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let list: Vec<Patch> = serde_yaml_ng::from_str(text).map_err(|e| format!("{FILE}: {e}"))?;
+    let mut seen = BTreeSet::new();
+    for p in &list {
+        p.check()?;
+        if !seen.insert(p.id.as_str()) {
+            return Err(format!("{FILE}: the id {} is used twice", p.id));
+        }
+    }
+    Ok(list)
+}
+
+/// The list as `patches.yaml`'s text; no patches is the empty text.
+pub fn text(list: &[Patch]) -> Result<String, String> {
+    if list.is_empty() {
+        return Ok(String::new());
+    }
+    serde_yaml_ng::to_string(list).map_err(|e| e.to_string())
+}
+
+// ---- scope -----------------------------------------------------------------
+
+/// A map as scope resolution sees it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MapInfo {
+    pub class: MapScope,
+    /// Each tag the map holds and the variant (file) it reads: `None` is the
+    /// main file.
+    pub tags: BTreeMap<TagKey, Option<String>>,
+}
+
+/// Every map of the tree, by name.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct World {
+    pub maps: BTreeMap<String, MapInfo>,
+}
+
+impl World {
+    fn find(&self, name: &str) -> Option<(&String, &MapInfo)> {
+        self.maps
+            .get_key_value(name)
+            .or_else(|| self.maps.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)))
+    }
+
+    /// The maps `maps` names, whether or not they hold a tag.
+    pub fn in_scope(&self, maps: &Maps) -> Vec<String> {
+        match maps {
+            Maps::Scope(MapScope::All) => self.maps.keys().cloned().collect(),
+            Maps::Scope(s) => self
+                .maps
+                .iter()
+                .filter(|(_, m)| m.class == *s)
+                .map(|(k, _)| k.clone())
+                .collect(),
+            Maps::Names(n) => {
+                let mut out: Vec<String> = Vec::new();
+                for name in n {
+                    let at = self.find(name).map_or_else(|| name.clone(), |(k, _)| k.clone());
+                    if !out.contains(&at) {
+                        out.push(at);
+                    }
+                }
+                out
+            }
+        }
+    }
+}
+
+/// What a patch does on one map.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "result", content = "why", rename_all = "lowercase")]
+pub enum Outcome {
+    Applies,
+    /// The guard failed, or the op is not built: the map keeps its value.
+    Skipped(String),
+    /// The map does not hold the tag.
+    Lacks,
+}
+
+/// A patch's maps, each with its outcome, computed before anything is
+/// written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Resolution {
+    pub maps: BTreeMap<String, Outcome>,
+    /// Retail variants of the tag among the maps that hold it.
+    pub variants: usize,
+}
+
+/// What the guard says of a `set` line on a variant: `Ok(None)` when its
+/// `from` holds, `Ok(Some(text))` with the field's own value when not.
+pub type Guard<'a> =
+    dyn FnMut(&TagKey, Option<&str>, &SetLine) -> Result<Option<String>, String> + 'a;
+
+impl Resolution {
+    pub fn applying(&self) -> Vec<String> {
+        self.pick(|o| matches!(o, Outcome::Applies))
+    }
+
+    pub fn skipped(&self) -> Vec<(String, String)> {
+        self.maps
+            .iter()
+            .filter_map(|(m, o)| match o {
+                Outcome::Skipped(why) => Some((m.clone(), why.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    pub fn lacking(&self) -> Vec<String> {
+        self.pick(|o| matches!(o, Outcome::Lacks))
+    }
+
+    fn pick(&self, f: impl Fn(&Outcome) -> bool) -> Vec<String> {
+        self.maps
+            .iter()
+            .filter(|(_, o)| f(o))
+            .map(|(m, _)| m.clone())
+            .collect()
+    }
+
+    /// The maps that hold the tag and are chosen: those that apply and those
+    /// the guard skips.
+    pub fn total(&self) -> usize {
+        self.maps
+            .values()
+            .filter(|o| !matches!(o, Outcome::Lacks))
+            .count()
+    }
+
+    /// The count line of the picker and the patch row: `21 of 23, skipped
+    /// 05a, 05b: was 6.0, not in 3 maps`.
+    pub fn summary(&self) -> String {
+        let applies = self.applying().len();
+        let mut s = format!("{applies} of {}", self.total());
+        if self.variants > 1 {
+            s.push_str(&format!(", {} variants", self.variants));
+        }
+        let skipped = self.skipped();
+        if let Some((_, why)) = skipped.first() {
+            let names: Vec<&str> = skipped.iter().map(|(m, _)| m.as_str()).collect();
+            s.push_str(&format!(", skipped {}: {why}", names.join(", ")));
+        }
+        let lacks = self.lacking().len();
+        if lacks > 0 {
+            s.push_str(&format!(
+                ", not in {lacks} {}",
+                if lacks == 1 { "map" } else { "maps" }
+            ));
+        }
+        s
+    }
+}
+
+/// `patch` over `world`: the outcome on each map the scope names. Reads
+/// each variant's guard once.
+pub fn resolve(patch: &Patch, world: &World, guard: &mut Guard<'_>) -> Result<Resolution, String> {
+    let op = patch.op()?;
+    let key = patch.key()?;
+    let mut out = BTreeMap::new();
+    let mut variants: BTreeSet<Option<String>> = BTreeSet::new();
+    let chosen = world.in_scope(&patch.maps);
+    match op {
+        OpKind::New => {
+            // A tag no map has: every chosen map that exists gets it.
+            for m in &chosen {
+                let o = if world.maps.contains_key(m) {
+                    Outcome::Applies
+                } else {
+                    Outcome::Lacks
+                };
+                out.insert(m.clone(), o);
+            }
+        }
+        OpKind::Take => {
+            for m in &chosen {
+                out.insert(m.clone(), Outcome::Skipped(TAKE_WHY.to_owned()));
+            }
+        }
+        OpKind::Set | OpKind::Block | OpKind::Raw => {
+            let all = matches!(patch.maps, Maps::Scope(MapScope::All));
+            let mut verdicts: BTreeMap<Option<String>, Option<String>> = BTreeMap::new();
+            for m in &chosen {
+                let held = world.maps.get(m).and_then(|i| i.tags.get(&key));
+                let Some(variant) = held else {
+                    // `all` is every map that has it: a map without it is not counted.
+                    if !all {
+                        out.insert(m.clone(), Outcome::Lacks);
+                    }
+                    continue;
+                };
+                variants.insert(variant.clone());
+                if !verdicts.contains_key(variant) {
+                    let mut skip = None;
+                    if op == OpKind::Set {
+                        for line in &patch.set {
+                            match guard(&key, variant.as_deref(), line) {
+                                Ok(None) => {}
+                                Ok(Some(text)) => {
+                                    skip = Some(format!("was {text}"));
+                                    break;
+                                }
+                                Err(e) => {
+                                    skip = Some(e);
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    verdicts.insert(variant.clone(), skip);
+                }
+                let o = match &verdicts[variant] {
+                    None => Outcome::Applies,
+                    Some(why) => Outcome::Skipped(why.clone()),
+                };
+                out.insert(m.clone(), o);
+            }
+        }
+    }
+    Ok(Resolution {
+        maps: out,
+        variants: variants.len(),
+    })
+}
+
+// ---- lowering and the receipt -------------------------------------------------
+
+/// The files and items the patches that apply lower to.
+#[derive(Debug, Clone, Default)]
+pub struct Lowered {
+    /// `patches/<id>.yaml`, by path in the package.
+    pub files: BTreeMap<String, Vec<u8>>,
+    /// The derived items, in patch order.
+    pub items: Vec<Item>,
+}
+
+/// One patch skipped on a map.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Skip {
+    pub patch: String,
+    pub why: String,
+}
+
+/// What the build gets for one map.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct MapReceipt {
+    /// Patch ids that apply, in order.
+    pub applies: Vec<String>,
+    pub skips: Vec<Skip>,
+    /// Patch ids whose tag the map lacks.
+    pub lacks: Vec<String>,
+}
+
+/// A build receipt: per map, the patches that apply and those skipped, and
+/// the patches that are off.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Receipt {
+    pub maps: BTreeMap<String, MapReceipt>,
+    pub off: Vec<String>,
+}
+
+/// The package source a patch lowers to.
+pub fn derived_source(id: &str) -> String {
+    format!("{DIR}/{id}.yaml")
+}
+
+/// Whether an item is one the lowering made.
+pub fn is_derived(item: &Item) -> bool {
+    item.source
+        .as_deref()
+        .is_some_and(|s| s.strip_prefix(DIR).is_some_and(|r| r.starts_with('/')))
+}
+
+/// Whether `item` is one the lowering of `list` makes: a derived file's
+/// item, or the item of a `raw` or `new` patch's source.
+pub fn is_lowered(list: &[Patch], item: &Item) -> bool {
+    is_derived(item)
+        || list.iter().any(|p| {
+            let source = p
+                .raw
+                .as_ref()
+                .map(|r| &r.source)
+                .or(p.new.as_ref().map(|n| &n.source));
+            source.is_some() && item.source.as_ref() == source
+        })
+}
+
+fn raw_kind(tag: &str) -> Result<Kind, String> {
+    let (group, _) = parse_group_ref(tag)?;
+    match &group.0 {
+        b"bitm" => Ok(Kind::Bitmap),
+        b"snd!" => Ok(Kind::Sound),
+        b"mode" => Ok(Kind::Model),
+        _ => Err(format!("{tag}: raw is for bitm, snd! and mode")),
+    }
+}
+
+/// The tag path of `group:path`.
+fn path_of(tag: &str) -> Result<String, String> {
+    Ok(parse_group_ref(tag)?.1)
+}
+
+/// Resolve every patch that is on and lower what applies; the receipt says
+/// what each map gets. One refusal names the patch.
+pub fn lower(
+    list: &[Patch],
+    world: &World,
+    guard: &mut Guard<'_>,
+) -> Result<(Lowered, Receipt), String> {
+    let mut out = Lowered::default();
+    let mut receipt = Receipt::default();
+    for p in list {
+        if !p.on {
+            receipt.off.push(p.id.clone());
+            continue;
+        }
+        let res = resolve(p, world, guard)?;
+        for (m, o) in &res.maps {
+            let r = receipt.maps.entry(m.clone()).or_default();
+            match o {
+                Outcome::Applies => r.applies.push(p.id.clone()),
+                Outcome::Skipped(why) => r.skips.push(Skip {
+                    patch: p.id.clone(),
+                    why: why.clone(),
+                }),
+                Outcome::Lacks => r.lacks.push(p.id.clone()),
+            }
+        }
+        let names = res.applying();
+        if names.is_empty() {
+            continue;
+        }
+        let maps = Maps::Names(names);
+        let item = |kind: Kind, source: String, tag: Option<String>, replaces: Option<String>| Item {
+            kind,
+            source: Some(source),
+            inputs: Vec::new(),
+            tag,
+            maps: maps.clone(),
+            replaces,
+            was: None,
+            like: None,
+        };
+        match p.op()? {
+            OpKind::Set | OpKind::Block => {
+                let source = derived_source(&p.id);
+                let entry = TagEdit {
+                    tag: p.tag.clone(),
+                    was: None,
+                    block: p.block.clone(),
+                    set: p.set.clone(),
+                };
+                let body = edits_text(&[entry])?;
+                out.files.insert(source.clone(), body.into_bytes());
+                out.items
+                    .push(item(Kind::Edits, source, Some(p.tag.clone()), None));
+            }
+            OpKind::Raw => {
+                let raw = p.raw.as_ref().expect("op is raw");
+                out.items.push(item(
+                    raw_kind(&p.tag)?,
+                    raw.source.clone(),
+                    Some(path_of(&p.tag)?),
+                    raw.was.clone(),
+                ));
+            }
+            OpKind::New => {
+                let new = p.new.as_ref().expect("op is new");
+                out.items.push(item(
+                    Kind::Tag,
+                    new.source.clone(),
+                    Some(path_of(&p.tag)?),
+                    None,
+                ));
+            }
+            OpKind::Take => {}
+        }
+    }
+    Ok((out, receipt))
+}
+
+// ---- the window's journal -------------------------------------------------
+
+/// The window's edit lines for the tags it changed this session
+/// (`touched`) said over `list`: a line the document now holds updates or
+/// makes a `set` patch; a line it no longer holds (an undo to the file's
+/// bytes) takes its patch out. Only patches that reach `open_map` are the
+/// document's; other patches stay as they are. `maps_for` is the scope a new
+/// patch takes (the strip's), and `reaches` whether a patch's `maps` reaches
+/// the open map. Answers whether anything changed.
+pub fn journal(
+    list: &mut Vec<Patch>,
+    touched: &BTreeSet<String>,
+    now: &[TagEdit],
+    reaches: &dyn Fn(&Maps) -> bool,
+    maps_for: &dyn Fn(&str) -> Maps,
+) -> bool {
+    let before = text(list).unwrap_or_default();
+    let lines_of = |tag: &str, path: &str| -> Option<SetLine> {
+        now.iter()
+            .filter(|e| e.tag == tag)
+            .flat_map(|e| e.set.iter())
+            .find(|l| l.path == path)
+            .cloned()
+    };
+    for p in list.iter_mut() {
+        let plain = p.block.is_empty() && p.raw.is_none() && p.new.is_none() && p.take.is_none();
+        if !plain || p.set.is_empty() || !touched.contains(&p.tag) || !reaches(&p.maps) {
+            continue;
+        }
+        let tag = p.tag.clone();
+        p.set.retain(|l| lines_of(&tag, &l.path).is_some());
+        for l in &mut p.set {
+            if let Some(n) = lines_of(&tag, &l.path) {
+                l.value = n.value;
+                if l.from.is_none() {
+                    l.from = n.from;
+                }
+            }
+        }
+    }
+    list.retain(|p| {
+        let plain = p.block.is_empty() && p.raw.is_none() && p.new.is_none() && p.take.is_none();
+        !(plain && p.set.is_empty() && touched.contains(&p.tag) && reaches(&p.maps))
+    });
+    for e in now {
+        for l in &e.set {
+            let held = list.iter().any(|p| {
+                p.tag == e.tag
+                    && p.block.is_empty()
+                    && reaches(&p.maps)
+                    && p.set.iter().any(|x| x.path == l.path)
+            });
+            if !held {
+                let id = next_id(list);
+                list.push(Patch::set(&id, &e.tag, maps_for(&e.tag), l.clone()));
+            }
+        }
+    }
+    text(list).unwrap_or_default() != before
+}
+
+/// Rewrite the `maps` of patch `id`; the edit is not redone.
+pub fn rescope(list: &mut [Patch], id: &str, maps: Maps) -> Result<(), String> {
+    if let Maps::Names(n) = &maps
+        && n.is_empty()
+    {
+        return Err("maps lists no map".into());
+    }
+    let p = list
+        .iter_mut()
+        .find(|p| p.id == id)
+        .ok_or_else(|| format!("no patch {id:?}"))?;
+    p.maps = maps;
+    Ok(())
+}
+
+/// Take patch `id` out of the list and answer it: the maps return to what
+/// the layers below give.
+pub fn revert(list: &mut Vec<Patch>, id: &str) -> Result<Patch, String> {
+    let at = list
+        .iter()
+        .position(|p| p.id == id)
+        .ok_or_else(|| format!("no patch {id:?}"))?;
+    Ok(list.remove(at))
+}
+
+/// Turn patch `id` on or off.
+pub fn toggle(list: &mut [Patch], id: &str, on: bool) -> Result<(), String> {
+    list.iter_mut()
+        .find(|p| p.id == id)
+        .map(|p| p.on = on)
+        .ok_or_else(|| format!("no patch {id:?}"))
+}
+
+/// A `maps` value from the API's words: a class word or a list of names.
+pub fn maps_from_json(v: &serde_json::Value) -> Result<Maps, String> {
+    serde_json::from_value::<Maps>(v.clone())
+        .map_err(|e| e.to_string())
+        .and_then(|m| match &m {
+            Maps::Names(n) if n.is_empty() => Err("maps lists no map".to_owned()),
+            _ => Ok(m),
+        })
+}

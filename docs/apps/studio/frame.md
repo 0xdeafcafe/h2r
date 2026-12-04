@@ -1,6 +1,6 @@
 # The frame: Here, Chain, Bench
 
-Status: partly built. Built: the chain model, the chip, the peek, the edit strip's scope, the chain row of the bar, `chain.*`, `node.peek`, the Links column, the Library, the Live lens and the Timeline as reads (`node.column`, `library.list`, `bench.live`, `bench.timeline`), and the chain keys. Not built: Here and the Bench as the two halves of the window, the drawer, and the removal of the document tabs, per-surface dock layouts and inspectors (the panels are still where they were).
+Status: partly built. Built: the chain model, the chip, the peek, the edit strip's scope, the chain row of the bar, `chain.*`, `node.peek`, the Links column, the Library, the Live lens and the Timeline as reads (`node.column`, `library.list`, `bench.live`, `bench.timeline`), and the chain keys, and scoped patches (the edit strip writes them; the Patches window lists, rescopes and reverts them). Not built: Here and the Bench as the two halves of the window, the drawer, and the removal of the document tabs, per-surface dock layouts and inspectors (the panels are still where they were).
 Code: `crates/apps/studio/src/app/frame.rs`, `app/places.rs`, `api/chain.rs`, `api/nodes.rs` (`node.peek`), `api/bench.rs`, `ui/chain_row.rs`, `ui/bar.rs`, `app/shortcuts.rs`.
 Tests: `app::frame::tests`, `api::tests::chain_tests`, `api::tests::bench_tests`.
 Switch: none.
@@ -116,3 +116,15 @@ back along the chain, the cutscene with the placement's call lit, the Live
 lens on the placement, the live object's own column, then Here. A hop from a
 bench drops the links ahead of it (`Chain::hop`), so the walked branch is in
 Back and Forward only until the next hop.
+
+## Scoped patches
+
+The edit strip reads `EDITED IN  package [x]  maps [..]  <summary>` and
+`N changes  a live, b needs reload`; the chip's `changed by` reads
+`pkg (maps)` (`frame::Edited`). A change made from the repository applies to
+every map that has the tag; one made from a level, to that level, drawn in
+the warning colour. The Patches window (`ui/patches.rs`) lists the write
+target's patches with an on box, the op, the effect, the count over the
+maps, a maps picker that shows the counts of each scope before one is
+chosen, and Revert. The patch model is in
+[tag-workspace.md](../../tools/workspace/tag-workspace.md#patches).

@@ -1,0 +1,409 @@
+//! Scoped patches in Studio (docs/apps/studio/tag-workspace.md, "Patches"):
+//! the write target's `patches.yaml`, the world the scope is resolved
+//! against, and the writes every bench makes through one path. The record,
+//! the resolution and the lowering are `workspace::patches`; this file
+//! reads the tree and the Index for them and writes the package.
+//!
+//! The world is the Index's maps with each map's class from its manifest.
+//! A tree that is not there (a map opened from a file) gives a world of the
+//! open map and the maps its patches name, each holding what its patches
+//! name, and no guard is read: the build's own `from` check stays.
+use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
+
+use ::tags::repo::{LooseTag, TagKey, TagRepo, format};
+use ::workspace::SetLine;
+use ::workspace::patches::{self, MapInfo, Patch, Receipt, Resolution, World};
+use content::package::{MapScope, Maps};
+use serde_json::{Value, json};
+
+use super::frame::{Edited, PatchBrief, Scope};
+use super::graph::Address;
+use super::package_doc;
+use crate::App;
+
+/// The package edits go to when none is chosen.
+pub const SCRATCH: &str = "scratch";
+
+/// What the app keeps of the patch layer.
+#[derive(Default)]
+pub struct PatchState {
+    /// The class of each map of the tree, read once per tree.
+    classes: Option<(PathBuf, BTreeMap<String, MapScope>)>,
+    /// The Patches window's rows, read again when a package was written.
+    rows: Option<(u64, PatchView)>,
+    /// How many patches the window showed last: the panel is empty at none.
+    pub shown: usize,
+    /// The maps picker while it is open.
+    pub picker: Option<PickerOpen>,
+}
+
+impl PatchState {
+    /// The tree changed: the classes are read again.
+    pub fn forget(&mut self) {
+        self.classes = None;
+        self.rows = None;
+    }
+}
+
+/// One patch as the Patches window draws it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PatchRow {
+    pub id: String,
+    pub label: Option<String>,
+    pub tag: String,
+    pub op: &'static str,
+    /// `maps` in words.
+    pub maps: String,
+    pub on: bool,
+    pub effect: &'static str,
+    /// The count line: `21 of 23, skipped 05a, 05b: was 6.0`.
+    pub summary: String,
+    /// The patch is for one level only: drawn in the warning colour.
+    pub level_only: bool,
+}
+
+/// The write target's patches, for the window.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PatchView {
+    pub package: String,
+    pub rows: Vec<PatchRow>,
+    /// What the build gets: `12 maps: 22 apply, 2 skipped`.
+    pub receipt: String,
+    pub error: Option<String>,
+}
+
+/// One scope of the maps picker with its counts.
+#[derive(Clone, Debug)]
+pub struct PickerRow {
+    pub key: String,
+    pub label: String,
+    pub maps: Maps,
+    pub resolution: Resolution,
+}
+
+/// The picker of one patch, opened.
+#[derive(Clone, Debug)]
+pub struct PickerOpen {
+    pub package: String,
+    pub id: String,
+    pub rows: Vec<PickerRow>,
+}
+
+/// A guard over the tree's files: each variant is read once.
+pub fn tree_guard(
+    root: PathBuf,
+) -> impl FnMut(&TagKey, Option<&str>, &SetLine) -> Result<Option<String>, String> {
+    let mut read: HashMap<(TagKey, Option<String>), Result<LooseTag, String>> = HashMap::new();
+    move |key, variant, line| {
+        // A line that names no `from` holds nothing to read for.
+        if line.from.is_none() {
+            return Ok(None);
+        }
+        let tag = read
+            .entry((key.clone(), variant.map(str::to_owned)))
+            .or_insert_with(|| -> Result<LooseTag, String> {
+                let repo = TagRepo::open(&root).map_err(|e| e.to_string())?;
+                let bytes = std::fs::read(repo.path_of(key, variant)).map_err(|e| e.to_string())?;
+                format::decode(&bytes).map_err(|e| e.to_string())
+            });
+        match tag {
+            Ok(t) => ::workspace::edits::guard(t, line),
+            Err(e) => Err(e.clone()),
+        }
+    }
+}
+
+/// Where a patch stands for the Patches list and the picker.
+pub fn resolution_json(patch: &Patch, r: &Resolution) -> Value {
+    json!({
+        "applies": r.applying().len(),
+        "of": r.total(),
+        "variants": r.variants,
+        "skipped": r.skipped().iter().map(|(m, why)| json!({"map": m, "why": why})).collect::<Vec<_>>(),
+        "lacks": r.lacking(),
+        "summary": r.summary(),
+        "effect": patch.effect(),
+    })
+}
+
+impl App {
+    /// The class of each map of the tree, from its manifest.
+    pub fn map_classes(&mut self) -> Result<BTreeMap<String, MapScope>, String> {
+        let root = self.tags_root();
+        if let Some((r, c)) = &self.patch_state.classes
+            && *r == root
+        {
+            return Ok(c.clone());
+        }
+        let repo = TagRepo::open(&root).map_err(|e| e.to_string())?;
+        let mut out = BTreeMap::new();
+        for stem in repo.maps().map_err(|e| e.to_string())? {
+            let m = repo.manifest(&stem).map_err(|e| e.to_string())?;
+            out.insert(stem, ::workspace::scope_of(m.cache_type()));
+        }
+        self.patch_state.classes = Some((root, out.clone()));
+        Ok(out)
+    }
+
+    /// The tree as a world; `None` when there is no Index (no tree, or it
+    /// is not built).
+    fn tree_world(&mut self) -> Option<World> {
+        let ix = self.index().ok()?;
+        let classes = self.map_classes().ok()?;
+        let maps = ix
+            .maps
+            .iter()
+            .map(|(name, e)| {
+                let class = classes.get(name).copied().unwrap_or(MapScope::Shared);
+                (name.clone(), MapInfo { class, tags: e.tags.clone() })
+            })
+            .collect();
+        Some(World { maps })
+    }
+
+    /// The world patches `list` are resolved over, and whether it is the
+    /// tree's (with a guard) or the open map's alone.
+    pub fn patch_world(&mut self, list: &[Patch]) -> (World, bool) {
+        if let Some(w) = self.tree_world() {
+            return (w, true);
+        }
+        let mut names: Vec<String> = self.loaded_map().map(str::to_owned).into_iter().collect();
+        for p in list {
+            if let Maps::Names(n) = &p.maps {
+                names.extend(n.iter().cloned());
+            }
+        }
+        let keys: Vec<TagKey> = list.iter().filter_map(|p| p.key().ok()).collect();
+        let maps = names
+            .into_iter()
+            .map(|n| {
+                let tags = keys.iter().map(|k| (k.clone(), None)).collect();
+                (n, MapInfo { class: MapScope::Shared, tags })
+            })
+            .collect();
+        (World { maps }, false)
+    }
+
+    /// Resolve `list` over the world with the tree's guard (or none).
+    pub fn patch_resolutions(
+        &mut self,
+        list: &[Patch],
+    ) -> Result<Vec<(String, Resolution)>, String> {
+        let (world, tree) = self.patch_world(list);
+        let mut guard = self.guard_for(tree);
+        list.iter()
+            .map(|p| patches::resolve(p, &world, &mut *guard).map(|r| (p.id.clone(), r)))
+            .collect()
+    }
+
+    fn guard_for(
+        &self,
+        tree: bool,
+    ) -> Box<dyn FnMut(&TagKey, Option<&str>, &SetLine) -> Result<Option<String>, String>> {
+        if tree {
+            Box::new(tree_guard(self.tags_root()))
+        } else {
+            Box::new(|_, _, _| Ok(None))
+        }
+    }
+
+    /// The maps a new patch of `tag` (`<group>:<path>`) takes: the scope of
+    /// the bench in front when it shows that tag (a level-scoped link is
+    /// that level only, a repository one every map that has the tag), else
+    /// the open level only, else every map that has it.
+    pub fn default_maps(&self, tag: &str) -> Maps {
+        let chain = self.frame.chain.current().and_then(|l| match &l.address {
+            Address::Tag { key, .. } if ::workspace::edits::key_text(key) == tag => {
+                Some(l.scope.clone())
+            }
+            _ => None,
+        });
+        match (chain, self.loaded_map()) {
+            (Some(Scope::Everywhere), _) => Maps::Scope(MapScope::All),
+            (Some(Scope::Level(m)), _) => Maps::Names(vec![m]),
+            (None, Some(m)) => Maps::Names(vec![m.to_owned()]),
+            (None, None) => Maps::Scope(MapScope::All),
+        }
+    }
+
+    /// The package edits go to: the one named, else the write target, else
+    /// `scratch`.
+    pub fn patch_package(&self, id: Option<&str>) -> String {
+        id.map(str::to_owned)
+            .or_else(|| self.edit_target())
+            .unwrap_or_else(|| SCRATCH.to_owned())
+    }
+
+    /// The patches of package `pkg`.
+    pub fn patches_read(&self, pkg: &str) -> Result<Vec<Patch>, String> {
+        package_doc::read_patches(&self.data_root(), pkg).map_err(|e| e.to_string())
+    }
+
+    /// Write `list` to package `pkg` with what it lowers to (`scratch` is
+    /// made when it is not there), and answer the build receipt.
+    pub fn patches_write(&mut self, pkg: &str, list: &[Patch]) -> Result<Receipt, String> {
+        let (world, tree) = self.patch_world(list);
+        let mut guard = self.guard_for(tree);
+        let (lowered, receipt) = patches::lower(list, &world, &mut *guard)?;
+        drop(guard);
+        let data = self.data_root();
+        if pkg == SCRATCH && package_doc::read(&data, pkg).is_err() {
+            package_doc::new(&data, SCRATCH, "Scratch").map_err(|e| e.to_string())?;
+        }
+        package_doc::put_patches(&data, pkg, list, &lowered).map_err(|e| e.to_string())?;
+        self.packages_changed();
+        Ok(receipt)
+    }
+
+    /// Change package `pkg`'s patches with `f` and write them: one path for
+    /// rescope, revert, toggle and the benches' writes.
+    pub fn patches_edit(
+        &mut self,
+        pkg: &str,
+        f: impl FnOnce(&mut Vec<Patch>) -> Result<(), String>,
+    ) -> Result<(Vec<Patch>, Receipt), String> {
+        let mut list = self.patches_read(pkg)?;
+        f(&mut list)?;
+        let receipt = self.patches_write(pkg, &list)?;
+        Ok((list, receipt))
+    }
+
+    /// The build receipt of package `pkg`: what each map gets.
+    pub fn patch_receipt(&mut self, pkg: &str) -> Result<Receipt, String> {
+        let list = self.patches_read(pkg)?;
+        let (world, tree) = self.patch_world(&list);
+        let mut guard = self.guard_for(tree);
+        patches::lower(&list, &world, &mut *guard).map(|(_, r)| r)
+    }
+
+    /// The scopes the maps picker offers for `base` (this level when one is
+    /// open, every map that has the tag, multiplayer, campaign, and the
+    /// list `choose` when given), each resolved before anything is written.
+    pub fn picker_rows(
+        &mut self,
+        base: &Patch,
+        choose: Option<Maps>,
+    ) -> Result<Vec<PickerRow>, String> {
+        let mut scopes: Vec<(String, String, Maps)> = Vec::new();
+        if let Some(m) = self.loaded_map().map(str::to_owned) {
+            scopes.push(("level".into(), format!("This level: {m}"), Maps::Names(vec![m])));
+        }
+        scopes.push(("all".into(), "Every map that has it".into(), Maps::Scope(MapScope::All)));
+        scopes.push(("multiplayer".into(), "Multiplayer".into(), Maps::Scope(MapScope::Multiplayer)));
+        scopes.push(("campaign".into(), "Campaign".into(), Maps::Scope(MapScope::Campaign)));
+        if let Some(c @ Maps::Names(_)) = choose {
+            scopes.push(("choose".into(), "Choose maps".into(), c));
+        }
+        let probes: Vec<Patch> = scopes
+            .iter()
+            .map(|(k, _, m)| Patch {
+                id: k.clone(),
+                maps: m.clone(),
+                ..base.clone()
+            })
+            .collect();
+        let resolved = self.patch_resolutions(&probes)?;
+        Ok(scopes
+            .into_iter()
+            .zip(resolved)
+            .map(|((key, label, maps), (_, resolution))| PickerRow { key, label, maps, resolution })
+            .collect())
+    }
+
+    /// Open the maps picker of patch `id` of package `pkg`.
+    pub fn open_picker_for(&mut self, pkg: &str, id: &str) -> Result<(), String> {
+        let base = self
+            .patches_read(pkg)?
+            .into_iter()
+            .find(|p| p.id == id)
+            .ok_or_else(|| format!("no patch {id:?} in {pkg}"))?;
+        let rows = self.picker_rows(&base, None)?;
+        self.patch_state.picker = Some(PickerOpen {
+            package: pkg.to_owned(),
+            id: id.to_owned(),
+            rows,
+        });
+        Ok(())
+    }
+
+    /// The write target's patches as the window draws them, read again only
+    /// when a package was written since.
+    pub fn patch_view(&mut self) -> PatchView {
+        let pkg = self.patch_package(None);
+        let rev = self.package_sets.rev();
+        if let Some((r, v)) = &self.patch_state.rows
+            && *r == rev
+            && v.package == pkg
+        {
+            return v.clone();
+        }
+        let mut view = PatchView { package: pkg.clone(), ..Default::default() };
+        match self.patches_read(&pkg) {
+            Err(e) => view.error = Some(e),
+            Ok(list) => {
+                let resolved = self.patch_resolutions(&list).unwrap_or_default();
+                for p in &list {
+                    let summary = resolved
+                        .iter()
+                        .find(|(id, _)| *id == p.id)
+                        .map_or_else(String::new, |(_, r)| r.summary());
+                    view.rows.push(PatchRow {
+                        id: p.id.clone(),
+                        label: p.label.clone(),
+                        tag: p.tag.clone(),
+                        op: p.op().map_or("?", |o| o.word()),
+                        maps: p.maps_word(),
+                        on: p.on,
+                        effect: p.effect(),
+                        summary,
+                        level_only: matches!(&p.maps, Maps::Names(n) if n.len() == 1),
+                    });
+                }
+                if let Ok(r) = self.patch_receipt(&pkg) {
+                    let applies: usize = r.maps.values().map(|m| m.applies.len()).sum();
+                    let skips: usize = r.maps.values().map(|m| m.skips.len()).sum();
+                    view.receipt = format!(
+                        "{}: {applies} apply, {skips} skipped",
+                        super::frame::plural(r.maps.len(), "map", "maps")
+                    );
+                }
+            }
+        }
+        self.patch_state.shown = view.rows.len();
+        self.patch_state.rows = Some((rev, view.clone()));
+        view
+    }
+
+    /// What every local package's patches say of `tag`, and who else
+    /// changes it, for the strip and the chip.
+    pub fn edited_for(&mut self, tag: &str, pkg: &str) -> Edited {
+        let mut out = Edited::default();
+        let Ok(list) = self.patches_read(pkg) else {
+            return out;
+        };
+        let mine: Vec<Patch> = list.into_iter().filter(|p| p.tag == tag).collect();
+        if mine.is_empty() {
+            return out;
+        }
+        let rows = self.patch_resolutions(&mine).unwrap_or_default();
+        for p in &mine {
+            let summary = rows
+                .iter()
+                .find(|(id, _)| *id == p.id)
+                .map_or_else(String::new, |(_, r)| r.summary());
+            out.patches.push(PatchBrief {
+                id: p.id.clone(),
+                op: p.op().map_or("?", |o| o.word()),
+                maps: p.maps_word(),
+                on: p.on,
+                effect: p.effect(),
+                summary,
+            });
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests;

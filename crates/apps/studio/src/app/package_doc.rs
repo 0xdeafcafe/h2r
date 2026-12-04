@@ -903,6 +903,96 @@ pub fn put_edits_at(
     Ok(true)
 }
 
+/// The patches of local package `id` (`patches.yaml`); none when it has no
+/// list yet, and none for `scratch` before it exists.
+pub fn read_patches(data: &Path, id: &str) -> Res<Vec<::workspace::patches::Patch>> {
+    let k = known(data);
+    let dir = match k.local(id) {
+        Ok((_, dir)) => dir,
+        Err(Params(_)) if id == "scratch" => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    let file = dir.join(::workspace::patches::FILE);
+    match std::fs::read_to_string(&file) {
+        Ok(text) => ::workspace::patches::parse(&text).map_err(Refused),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(Failed(format!("{}: {e}", file.display()))),
+    }
+}
+
+/// Write `list` as local package `id`'s `patches.yaml` and what it lowers
+/// to ([`::workspace::patches::lower`]): the files under `patches/` and the
+/// items that name them, in place of the items the list made before. The
+/// package's other items stay. Answers whether anything changed on disc.
+pub fn put_patches(
+    data: &Path,
+    id: &str,
+    list: &[::workspace::patches::Patch],
+    lowered: &::workspace::patches::Lowered,
+) -> Res<bool> {
+    use ::workspace::patches as pt;
+    let old_list = read_patches(data, id)?;
+    let k = known(data);
+    let (loaded, dir) = k.local(id)?;
+    let text = pt::text(list).map_err(Refused)?;
+    let file = dir.join(pt::FILE);
+    let old_text = std::fs::read_to_string(&file).unwrap_or_default();
+    let mut manifest = loaded.package.manifest.clone();
+    manifest
+        .items
+        .retain(|i| !(pt::is_lowered(&old_list, i) || pt::is_lowered(list, i)));
+    manifest.items.extend(lowered.items.iter().cloned());
+    let mut changed = manifest != loaded.package.manifest || old_text != text;
+    for rel in lowered.files.keys() {
+        if !safe_path(rel) {
+            return Err(Refused(format!("{rel:?} is not a path inside the package")));
+        }
+    }
+    let fail = |p: &Path, e: std::io::Error| Failed(format!("{}: {e}", p.display()));
+    let folder = dir.join(pt::DIR);
+    if let Ok(read) = std::fs::read_dir(&folder) {
+        for e in read.flatten() {
+            let rel = format!("{}/{}", pt::DIR, e.file_name().to_string_lossy());
+            if e.path().is_file() && !lowered.files.contains_key(&rel) {
+                std::fs::remove_file(e.path()).map_err(|x| fail(&e.path(), x))?;
+                changed = true;
+            }
+        }
+    }
+    for (rel, bytes) in &lowered.files {
+        let path = dir.join(rel);
+        if std::fs::read(&path).is_ok_and(|b| &b == bytes) {
+            continue;
+        }
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|x| fail(parent, x))?;
+        }
+        content::store::write_atomic(&path, bytes).map_err(|x| fail(&path, x))?;
+        changed = true;
+    }
+    if !changed {
+        return Ok(false);
+    }
+    if text.is_empty() {
+        match std::fs::remove_file(&file) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(fail(&file, e)),
+        }
+    } else {
+        content::store::write_atomic(&file, text.as_bytes()).map_err(|x| fail(&file, x))?;
+    }
+    if let Err(why) = commit(data, &dir, &manifest) {
+        let _ = if old_text.is_empty() {
+            std::fs::remove_file(&file)
+        } else {
+            std::fs::write(&file, &old_text)
+        };
+        return Err(why);
+    }
+    Ok(true)
+}
+
 /// The files of a ground map in its package: its `map.toml` (the `map`
 /// item's source) and the ground file it names.
 pub fn ground_files(name: &str) -> (String, String) {

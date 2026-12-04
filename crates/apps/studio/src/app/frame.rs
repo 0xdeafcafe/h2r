@@ -265,6 +265,12 @@ pub fn scope_for(chain: &Chain, level: Option<&str>, ask: Option<&str>) -> Scope
 
 /// The chip of a node: type, destination, reach, origin, who changes it.
 pub fn chip(a: &Address, ix: Option<&Index>) -> Value {
+    chip_with(a, ix, Vec::new())
+}
+
+/// [`chip`] with the packages that change the node, each with the maps its
+/// patches reach (`br-tuning (lockout)`).
+pub fn chip_with(a: &Address, ix: Option<&Index>, changed_by: Vec<String>) -> Value {
     let t = NodeType::of(a);
     let name = short_name(a);
     let reach = ix.and_then(|ix| ix.reach(a).map(|m| (m.len(), ix.maps.len())));
@@ -277,8 +283,6 @@ pub fn chip(a: &Address, ix: Option<&Index>) -> Value {
         (None, None) => "reach not read yet".to_owned(),
     };
     let origin = origin(a, ix);
-    // Packages arrive with scoped patches: nothing changes a node yet.
-    let changed_by: Vec<String> = Vec::new();
     let changed = if changed_by.is_empty() { "none".to_owned() } else { changed_by.join(", ") };
     let text = format!(
         "[{}] {name} > {}  {reach_text}  {origin}  changed by: {changed}",
@@ -336,6 +340,43 @@ fn origin(a: &Address, ix: Option<&Index>) -> String {
     .into()
 }
 
+/// One patch of a tag as the strip and the chip say it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PatchBrief {
+    pub id: String,
+    /// `set`, `block`, `raw`, `new` or `take`.
+    pub op: &'static str,
+    /// The patch's `maps`, in words.
+    pub maps: String,
+    pub on: bool,
+    /// `live` or `reload`.
+    pub effect: &'static str,
+    /// The count line: `21 of 23, skipped 05a, 05b: was 6.0`.
+    pub summary: String,
+}
+
+/// The patches the write target holds for a tag.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Edited {
+    pub patches: Vec<PatchBrief>,
+}
+
+impl Edited {
+    /// The chip's `changed by`: the package with the maps its patches reach.
+    pub fn changed_by(&self, package: &str) -> Vec<String> {
+        let mut maps: Vec<&str> = Vec::new();
+        for p in self.patches.iter().filter(|p| p.on) {
+            if !maps.contains(&p.maps.as_str()) {
+                maps.push(&p.maps);
+            }
+        }
+        if maps.is_empty() {
+            return Vec::new();
+        }
+        vec![format!("{package} ({})", maps.join("; "))]
+    }
+}
+
 /// The edit strip of a tag: the package written, the maps it applies to, and
 /// the count, computed before anything is written. `None` for a node that is
 /// no tag.
@@ -344,6 +385,18 @@ pub fn edit_strip(
     ix: Option<&Index>,
     scope: &Scope,
     package: Option<&str>,
+) -> Option<Value> {
+    edit_strip_with(a, ix, scope, package, &Edited::default())
+}
+
+/// [`edit_strip`] once the tag has patches in the write target: the second
+/// line reads `EDITED IN`, with the maps of the patches and what they do.
+pub fn edit_strip_with(
+    a: &Address,
+    ix: Option<&Index>,
+    scope: &Scope,
+    package: Option<&str>,
+    edited: &Edited,
 ) -> Option<Value> {
     let Address::Tag { key, .. } = a else { return None };
     let total = ix
@@ -355,12 +408,32 @@ pub fn edit_strip(
         Scope::Level(m) => (format!("This level: {m}"), Some(1usize), true),
         Scope::Everywhere => ("Every map that has it".to_owned(), total, false),
     };
-    let text = match (applies, total) {
+    let mut text = match (applies, total) {
         (Some(n), Some(t)) => {
             format!("EDITS GO TO  package [{package}]  maps [{maps}]  {n} of {t}")
         }
         _ => format!("EDITS GO TO  package [{package}]  maps [{maps}]"),
     };
+    let live = edited.patches.iter().filter(|p| p.on && p.effect == "live").count();
+    let reload = edited.patches.iter().filter(|p| p.on && p.effect == "reload").count();
+    if let Some(first) = edited.patches.iter().find(|p| p.on) {
+        text = format!(
+            "EDITED IN    package [{package}]  maps [{}]  {}\n             {}  {live} live, {reload} needs reload",
+            first.maps,
+            first.summary,
+            plural(edited.patches.len(), "change", "changes"),
+        );
+    }
+    let rows: Vec<Value> = edited
+        .patches
+        .iter()
+        .map(|p| {
+            json!({
+                "id": p.id, "op": p.op, "maps": p.maps, "on": p.on,
+                "effect": p.effect, "summary": p.summary,
+            })
+        })
+        .collect();
     Some(json!({
         "package": package,
         "maps": maps,
@@ -368,6 +441,9 @@ pub fn edit_strip(
         "level_scoped": level_scoped,
         "applies": applies,
         "of": total,
+        "edited": rows,
+        "live": live,
+        "reload": reload,
         "text": text,
     }))
 }
@@ -380,8 +456,20 @@ pub fn peek(
     package: Option<&str>,
     level: Option<&str>,
 ) -> Value {
+    peek_with(a, ix, scope, package, level, &Edited::default())
+}
+
+/// [`peek`] with the patches the write target holds for the node.
+pub fn peek_with(
+    a: &Address,
+    ix: Option<&Index>,
+    scope: &Scope,
+    package: Option<&str>,
+    level: Option<&str>,
+    edited: &Edited,
+) -> Value {
     let t = NodeType::of(a);
-    let c = chip(a, ix);
+    let c = chip_with(a, ix, edited.changed_by(package.unwrap_or("scratch")));
     let group = match a {
         Address::Tag { key, .. } => Some(fourcc_text(key.group)),
         _ => None,
@@ -417,7 +505,7 @@ pub fn peek(
     if group.as_deref().is_some_and(|g| PLACEABLE.contains(&g)) {
         actions.push("place");
     }
-    let strip = edit_strip(a, ix, scope, package);
+    let strip = edit_strip_with(a, ix, scope, package, edited);
     let edit = strip.as_ref().map(|s| {
         let p = s["package"].as_str().unwrap_or("");
         match scope {

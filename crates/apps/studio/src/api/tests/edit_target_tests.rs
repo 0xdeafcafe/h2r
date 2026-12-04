@@ -1,6 +1,7 @@
 //! Edits go to the edit target (docs/apps/studio/studio-redesign.md, "Editing a
-//! disc asset"): the window's field row and `tag.set` write the same edit
-//! line, an undo takes it out after a save, and a field can be packaged from a draft. Over the Tags tool's
+//! disc asset"): the window's field row and `tag.set` write the same patch
+//! (`patches.yaml`, scoped to the open level), an undo takes it out after a
+//! save, and a field can be packaged from a draft. Over the Tags tool's
 //! invented weapon, no game data.
 
 use std::path::{Path, PathBuf};
@@ -29,7 +30,7 @@ fn open(t: &Temp, with_target: bool) -> App {
 }
 
 fn edits_path(app: &App) -> PathBuf {
-    app.data_root().join("packages/mine/edits/example.yaml")
+    app.data_root().join("packages/mine/patches.yaml")
 }
 
 /// The window's field row writing a float: bytes at the field's address.
@@ -58,7 +59,7 @@ fn read(path: &Path) -> String {
 }
 
 #[test]
-fn a_field_set_in_the_window_and_by_tag_set_write_the_same_line() {
+fn a_field_set_in_the_window_and_by_tag_set_write_the_same_patch() {
     let (ta, tb) = (Temp::new("edit-window"), Temp::new("edit-api"));
     let mut window = open(&ta, true);
     let mut apiapp = open(&tb, true);
@@ -66,24 +67,28 @@ fn a_field_set_in_the_window_and_by_tag_set_write_the_same_line() {
     api_set_speed(&mut apiapp, 4.0).unwrap();
 
     let (a, b) = (read(&edits_path(&window)), read(&edits_path(&apiapp)));
-    assert!(!a.is_empty(), "the window's edit wrote a line");
+    assert!(!a.is_empty(), "the window's edit wrote a patch");
     assert_eq!(a, b);
-    let lines = ::workspace::parse_edits(&a).unwrap();
-    assert_eq!(lines.len(), 1);
-    let (edit, _) = &lines[0];
-    assert_eq!(edit.tag, weap_ref(&window));
-    assert_eq!(edit.set.len(), 1);
-    assert_eq!(edit.set[0].path, "speed");
-    assert_eq!(edit.set[0].value.as_f64(), Some(4.0));
+    let list = ::workspace::patches::parse(&a).unwrap();
+    assert_eq!(list.len(), 1);
+    let patch = &list[0];
+    assert_eq!(patch.id, "p-0001");
+    assert_eq!(patch.tag, weap_ref(&window));
+    // An edit made in an open level is that level's: the scope is on the patch.
+    assert_eq!(patch.maps, content::package::Maps::Names(vec!["example".into()]));
+    assert!(patch.on);
+    assert_eq!(patch.set.len(), 1);
+    assert_eq!(patch.set[0].path, "speed");
+    assert_eq!(patch.set[0].value.as_f64(), Some(4.0));
 
     // The package holds it as an `edits` item for the map, locked.
     let pkg = package_doc::read(&window.data_root(), "mine").unwrap();
     assert_eq!(pkg["items"][0]["kind"], "edits");
-    assert_eq!(pkg["items"][0]["source"], "edits/example.yaml");
+    assert_eq!(pkg["items"][0]["source"], "patches/p-0001.yaml");
 }
 
 #[test]
-fn an_undo_after_a_save_takes_the_line_out() {
+fn an_undo_after_a_save_takes_the_patch_out() {
     let t = Temp::new("edit-undo");
     let mut app = open(&t, true);
     api_set_speed(&mut app, 9.0).unwrap();
@@ -91,7 +96,8 @@ fn an_undo_after_a_save_takes_the_line_out() {
     assert!(read(&edits_path(&app)).contains("speed"));
 
     app.dispatch(Action::Undo);
-    assert!(!edits_path(&app).exists(), "the file goes with its last line");
+    assert!(!edits_path(&app).exists(), "the file goes with its last patch");
+    assert!(!app.data_root().join("packages/mine/patches/p-0001.yaml").exists());
     let pkg = package_doc::read(&app.data_root(), "mine").unwrap();
     assert_eq!(pkg["items"].as_array().unwrap().len(), 0);
 
@@ -168,17 +174,24 @@ fn structural_edits_still_ask_for_a_target() {
 }
 
 #[test]
-fn lines_of_tags_this_session_has_not_changed_stay() {
+fn patches_of_tags_this_session_has_not_changed_stay() {
+    use ::workspace::patches::Patch;
     let t = Temp::new("edit-keep");
     let mut app = open(&t, true);
-    let data = app.data_root();
-    let other = "- tag: 'weap:invented\\other'\n  set:\n  - path: speed\n    value: 1.0\n";
-    package_doc::put_edits(&data, "mine", "example", other).unwrap();
+    let line = ::workspace::SetLine::from_json("speed", &json!(1.0)).unwrap();
+    let other = Patch::set(
+        "p-0001",
+        "weap:invented\\other",
+        content::package::Maps::Names(vec!["example".into()]),
+        line,
+    );
+    app.patches_write("mine", &[other]).unwrap();
     api_set_speed(&mut app, 4.0).unwrap();
     let text = read(&edits_path(&app));
-    let lines = ::workspace::parse_edits(&text).unwrap();
-    let tags: Vec<&str> = lines.iter().map(|(e, _)| e.tag.as_str()).collect();
+    let list = ::workspace::patches::parse(&text).unwrap();
+    let tags: Vec<&str> = list.iter().map(|p| p.tag.as_str()).collect();
     assert_eq!(tags.len(), 2, "{text}");
     assert!(tags.contains(&"weap:invented\\other"));
     assert!(tags.contains(&weap_ref(&app).as_str()));
+    assert_eq!(list[1].id, "p-0002");
 }

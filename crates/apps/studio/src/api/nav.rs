@@ -36,7 +36,7 @@ impl Provider for Navigation {
             ),
             def(
                 m::NAV_GO,
-                "Show a tag or field, select a placement in the inspector, or open Pending. `element` (a list element, `parts[1]`) shows that element alone in the Tags tool, as its Open alone does",
+                "Show a tag or field, select a placement in the inspector, or open Patches. `element` (a list element, `parts[1]`) shows that element alone in the Tags tool, as its Open alone does",
                 r#"{"tag?":"string|integer","path?":"string","element?":"string","block?":"string","index?":"integer","panel?":"pending"}"#,
                 STATUS,
                 r#"{"tag":"itmc"}"#,

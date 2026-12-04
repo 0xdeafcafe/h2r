@@ -37,7 +37,7 @@ pub(super) struct Panels {
     pub browser: WindowKey,
     pub viewport: WindowKey,
     pub inspector: WindowKey,
-    pub pending_edits: WindowKey,
+    pub patches: WindowKey,
     pub log: WindowKey,
     pub problems: WindowKey,
     /// The Review panel (`ui/review.rs`).
@@ -61,7 +61,7 @@ impl Panels {
                 if scope == Scope::Disc { "Asset preview" } else { "Viewport" },
             ),
             inspector: key(&id("inspector"), icon::SLIDERS, "Inspector"),
-            pending_edits: key(&id("pending_edits"), icon::SLIDERS, "Pending"),
+            patches: key(&id("patches"), icon::SLIDERS, "Patches"),
             log: key(&id("log"), icon::LOG, "Log"),
             problems: key(&id("problems"), icon::ALERT, "Problems"),
             review: key(&id("review"), icon::CHECK, "Review"),
@@ -207,7 +207,7 @@ impl Keys {
             Scope::Package => (vec![&p.browser], vec![&self.package], vec![]),
         };
         match scope {
-            Scope::Level => bottom.extend([&self.playtest, &self.cinematics, &p.pending_edits, &self.render_passes]),
+            Scope::Level => bottom.extend([&self.playtest, &self.cinematics, &p.patches, &self.render_passes]),
             Scope::Disc => bottom.push(&self.bytes),
             Scope::Project | Scope::Engine | Scope::Package => {}
         }
@@ -240,7 +240,7 @@ impl Keys {
         let p = self.panels(scope);
         match scope {
             Scope::Level => {
-                seed(&self.playtest, [&p.problems, &self.cinematics, &p.pending_edits]);
+                seed(&self.playtest, [&p.problems, &self.cinematics, &p.patches]);
                 seed(&self.render_passes, [&p.problems, &self.playtest]);
             }
             Scope::Project | Scope::Engine | Scope::Disc | Scope::Package => {}
@@ -371,7 +371,7 @@ mod tests {
                 &p.browser,
                 &p.viewport,
                 &p.inspector,
-                &p.pending_edits,
+                &p.patches,
                 &p.log,
                 &p.problems,
                 &p.review,

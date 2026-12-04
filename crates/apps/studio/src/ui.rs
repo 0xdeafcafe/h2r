@@ -33,6 +33,7 @@ mod palette;
 mod menu_commands;
 mod history;
 mod package;
+mod patches;
 mod perf_overlay;
 mod play;
 mod playlists;
@@ -533,7 +534,7 @@ impl Studio {
         // hidden, so "shows" is the window's own Hidden flag, not whether
         // its contents ran.
         let want = self.want_tab.map(|(tab, _)| tab);
-        let pending = (scope == Scope::Level).then(|| panels.pending_edits.clone());
+        let pending = (scope == Scope::Level).then(|| panels.patches.clone());
         match scope {
             Scope::Project => {
                 let _t = span("ui.home");
@@ -653,7 +654,7 @@ impl Studio {
             self.want_tab = (!done && tries > 1).then_some((tab, tries - 1));
         }
         if let Some(pending) = &pending {
-            self.play.pending_window(ui, app, pending);
+            self.play.patches_window(ui, app, pending);
         }
         self.previous_surface = Some(surface);
         self.previous_scope = Some(scope);
@@ -1108,7 +1109,6 @@ impl Studio {
             ) {
                 actions.extend(save);
             }
-            self.window_menu_item(ui, app, ExportMap, actions);
             self.window_menu_item(ui, app, OpenPackage, actions);
             ui.separator();
             menu_action(ui, app, MenuCommand::Quit, None, false, actions);
@@ -1361,7 +1361,7 @@ impl Studio {
     fn tool_file_menu(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         use WindowItem::*;
         let items: &[WindowItem] = match app.surface() {
-            Surface::Hud => &[ExportHud],
+            Surface::Hud => &[],
             Surface::Textures => &[ImportPng, ExportPng],
             Surface::Variants => &[ImportVariant],
             Surface::Playlists => {
@@ -1786,7 +1786,7 @@ impl Studio {
                             for (label, panel) in [
                                 ("Cinematics", "cinematics"),
                                 ("Playtest", "playtest"),
-                                ("Pending changes", "pending_edits"),
+                                ("Patches", "patches"),
                                 ("Render passes", "render-passes"),
                             ] {
                                 if ui.menu_item(label) {
@@ -2116,7 +2116,7 @@ impl Studio {
             match tool {
                 Surface::Scene => {
                     ui.same_line();
-                    if matches!(app.save_target(), SaveTarget::File(_) | SaveTarget::Package(_) | SaveTarget::EditTarget(Some(_)) | SaveTarget::Project { .. }) {
+                    if matches!(app.save_target(), SaveTarget::File(_) | SaveTarget::Package(_) | SaveTarget::EditTarget(Some(_))) {
                         if ui.button(format!("{} Save", icon::SAVE)) {
                             answer = Some(Answer::Save);
                         }

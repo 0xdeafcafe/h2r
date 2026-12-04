@@ -378,6 +378,28 @@ pub(crate) fn from_mismatch(
     )))
 }
 
+/// A line's `from` against `base`, for a guard that says what the field
+/// holds: `Ok(None)` when it holds the `from` value (or the line names
+/// none), `Ok(Some(text))` with the field's own value when it does not,
+/// `Err` when the path does not resolve.
+pub(crate) fn guard_value(
+    def: &StructDef,
+    base: &Record,
+    s: &SetLine,
+) -> Result<Option<String>, String> {
+    let Some(from) = &s.from else {
+        return Ok(None);
+    };
+    let field = field_of(def, &s.path).map_err(|why| format!("set {:?}: {why}", s.path))?;
+    let cur = base
+        .at(&s.path)
+        .ok_or_else(|| format!("set {:?}: no such element", s.path))?;
+    match to_val(&field.kind, cur, from) {
+        Ok(want) if same(&want, cur) => Ok(None),
+        _ => Ok(Some(shown(cur))),
+    }
+}
+
 /// Whether `want` (a `from` as the field's kind) is the value `cur` holds:
 /// floats by their bits.
 fn same(want: &Val, cur: &Val) -> bool {

@@ -1031,15 +1031,6 @@ fn row(
             if ui.menu_item(format!("{} Open", icon::FILE)) {
                 open(actions, asset, if row["new"] == true { None } else { open_map(app, row) });
             }
-            if let Some(maps) = row["maps"].as_array().filter(|m| m.len() > 1) {
-                if let Some(_maps) = ui.begin_menu("Open on map") {
-                    for map in maps.iter().filter_map(Value::as_str) {
-                        if ui.menu_item(format!("{}##open-map-{map}", map_words(map))) {
-                            open(actions, asset, Some(map.to_owned()));
-                        }
-                    }
-                }
-            }
             if row["new"] != true && ui.menu_item("Open as fields") {
                 actions.push(Action::OpenFields {
                     asset: asset.to_owned(),
