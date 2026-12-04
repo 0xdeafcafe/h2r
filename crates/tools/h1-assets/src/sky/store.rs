@@ -36,8 +36,7 @@ pub fn used_by_skies(ctx: &Ctx<'_>) -> Result<SkyUse> {
             continue;
         }
         let model = ctx.map.tag(sky.model.id).map_err(|e| ctx.fail(t, e))?;
-        if model.group != Group::new(b"mode") {
-            // A Custom Edition `mod2`: not converted, so nothing to classify.
+        if model.group != Group::new(b"mode") && model.group != Group::new(b"mod2") {
             continue;
         }
         let at = crate::models::tag_address(ctx.map, model, b"mode").map_err(|e| ctx.fail(model, e))?;

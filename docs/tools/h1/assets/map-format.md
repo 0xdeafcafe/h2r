@@ -93,12 +93,14 @@ At the header's tag data offset.
 | `20` | FourCC | `tags` | V (never at `24` on Xbox) |
 
 **S:** on Xbox the model data is inside the tag data, so `14` and `1c` are
-addresses. **CE-V:** on Custom Edition they are file offsets of the model
-vertex and index data, which sit in the file before the tag data (vertices
-from `14`, indices from `1c`, up to the tag data offset), `20` is the
-model data size in bytes (`index data end - vertex data start`), and `tags`
-is at `24`. The reader accepts `tags` at `20` or `24` and keeps the fields
-before it as `model_fields`.
+addresses. **CE-V:** on Custom Edition `14` is the file offset of the model
+data (before the tag data), `1c` the size in bytes of its vertex data, and
+`20` the size of the whole model data, so `14 + 20` is the tag index
+header's offset (checked on infinity, timberland and dangercanyon). Each
+part's vertices are at its offset in the vertex data (from `14`) and its
+strip at its offset in the index data (from `14 + 1c`). `tags` is at `24`.
+The reader accepts `tags` at `20` or `24` and keeps the fields before it as
+`model_fields` (`IndexHeader::pc_model_data`, `H1Map::pc_model_data`).
 
 ## Addresses
 

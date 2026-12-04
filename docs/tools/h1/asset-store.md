@@ -422,8 +422,7 @@ every level reaching it is refused, and none replaced by a Halo 2 tag:
 
 | Error | Where it comes from |
 |---|---|
-| no converter handles `<group> <path>` | any group not in the table, and CE `mod2` (its layout has no reader) |
-| a CE `bitm` image with neither the swizzled nor the linear flag | the PC raster layout, which the decoder refuses |
+| no converter handles `<group> <path>` | any group not in the table |
 | a `snd!` whose uncompressed samples are not whole blocks | a few CE dialogue sounds |
 
 **Not errors**, where a tag gives no tag of its own:
@@ -589,8 +588,9 @@ two at a time.
   holds. `#[ignore]` (`tests/to_store_disc.rs`): the disc's weapons,
   vehicles, bipeds and equipment of two maps are in the store once each;
   a Custom Edition map (`H1_CE_DIR`) converts `vehicles\rwarthog\rwarthog`.
-  A Custom Edition model is a `mod2`, which `h1_assets::models` does not
-  read, so that object is the named error until slice 3 reads it.
+  A Custom Edition model is a `mod2`, read by `h1_assets::models` as a
+  `mode` of the same key (PC parts, vertices and strips from the map's model
+  data: [models.md](objects/models.md#custom-edition-mod2)).
 
 ### 5. Levels into the store, the import command
 

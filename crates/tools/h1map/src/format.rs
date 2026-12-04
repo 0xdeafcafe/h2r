@@ -178,9 +178,22 @@ impl IndexHeader {
     pub fn vertex_data(&self) -> u32 {
         self.model_fields.get(1).copied().unwrap_or(0)
     }
-    /// Model index data (`0x1c`).
+    /// Model index data (`0x1c`) on Xbox: an address. On Custom Edition the
+    /// same word is the size of the vertex data (see
+    /// [`IndexHeader::pc_model_data`]).
     pub fn index_data(&self) -> u32 {
         self.model_fields.get(3).copied().unwrap_or(0)
+    }
+    /// Custom Edition's model data as `(file offset, vertex bytes, total
+    /// bytes)`: the vertices from the offset (`0x14`), the indices right
+    /// after them (`0x1c` is the vertex size), the whole ending at the
+    /// tag index header (`0x20`). `None` for Xbox, whose header has no
+    /// word there.
+    pub fn pc_model_data(&self) -> Option<(u32, u32, u32)> {
+        match self.model_fields[..] {
+            [_, at, _, vertices, total] => Some((at, vertices, total)),
+            _ => None,
+        }
     }
 }
 

@@ -46,7 +46,7 @@ pub const CONVERTER: u32 = 1;
 /// Groups of the tree whose tags are the asset converters' (slice 3): a
 /// stored tag names them by key and does not hold them.
 pub fn is_asset_group(g: FourCC) -> bool {
-    matches!(&g.0, b"bitm" | b"mode" | b"jmad" | b"snd!" | b"lsnd" | b"unic" | b"ustr")
+    matches!(&g.0, b"bitm" | b"mode" | b"mod2" | b"jmad" | b"snd!" | b"lsnd" | b"unic" | b"ustr")
         || (g.0[0] == b'r' && g.0[1] == b'm')
         || matches!(&g.0, b"shad" | b"sky " | b"scnr" | b"sbsp" | b"ltmp")
 }

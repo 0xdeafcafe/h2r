@@ -2655,4 +2655,125 @@ fn a_graph_inherits_its_parents_actions_that_it_lacks() {
     assert_eq!(find(turn), (-1, 1));
 }
 
+/// A Custom Edition `mod2`: parts are `PC_PART_LEN` bytes, the vertices are
+/// 68-byte uncompressed ones at `+0x64` in the map's vertex data, the strip
+/// is at `+0x4c` in the index data, and a part with a local node list names
+/// its vertices' nodes through it.
+#[test]
+fn a_pc_model_reads_its_vertices_and_strip_from_the_model_data() {
+    struct Pc {
+        img: Image,
+        vertices: Vec<u8>,
+        indices: Vec<u8>,
+    }
+    impl Memory for Pc {
+        fn read(&self, address: u32, len: usize) -> Result<&[u8]> {
+            self.img.read(address, len)
+        }
+        fn pc_model_data(&self) -> Option<(&[u8], &[u8])> {
+            Some((&self.vertices, &self.indices))
+        }
+    }
+    let mut img = Image::default();
+    let mut nodes = vec![0u8; 3 * 0x9c];
+    for i in 0..3 {
+        put16(&mut nodes, i * 0x9c + 0x20, -1);
+        put16(&mut nodes, i * 0x9c + 0x22, -1);
+        put16(&mut nodes, i * 0x9c + 0x24, -1);
+        putf(&mut nodes, i * 0x9c + 0x34, &[0.0, 0.0, 0.0, 1.0]);
+    }
+    let nodes = img.alloc(&nodes);
+    let vertex = |x: f32, n: [i16; 2], w: [f32; 2]| {
+        let mut v = vec![0u8; 0x44];
+        putf(&mut v, 0, &[x, 0.0, 0.0]);
+        putf(&mut v, 0xc, &[0.0, 0.0, 1.0]);
+        put16(&mut v, 0x38, n[0]);
+        put16(&mut v, 0x3a, n[1]);
+        putf(&mut v, 0x3c, &w);
+        v
+    };
+    // Other parts' bytes come first, so the offsets matter.
+    let mut vertices = vec![0xeeu8; 8];
+    for v in [
+        vertex(1.0, [0, -1], [1.0, 0.0]),
+        vertex(2.0, [0, 1], [0.5, 0.5]),
+        vertex(3.0, [1, -1], [1.0, 0.0]),
+    ] {
+        vertices.extend(v);
+    }
+    let mut indices = vec![0xeeu8; 4];
+    indices.extend([0u16, 1, 2].iter().flat_map(|i| i.to_le_bytes()));
+    let mut part = vec![0u8; h1::PC_PART_LEN];
+    put16(&mut part, 4, -1);
+    put(&mut part, 0x48, 1);
+    put(&mut part, 0x4c, 4);
+    put(&mut part, 0x54, 4);
+    put(&mut part, 0x58, 3);
+    put(&mut part, 0x64, 8);
+    // Local nodes: local 0 is model node 2, local 1 is model node 1.
+    part[0x6b] = 2;
+    part[0x6c] = 2;
+    part[0x6d] = 1;
+    let parts = img.alloc(&part);
+    let mut geo = vec![0u8; 0x30];
+    block(&mut geo, 0x24, 1, parts);
+    let geos = img.alloc(&geo);
+    let mut h = vec![0u8; h1::MODE_HEADER];
+    block(&mut h, 0xb8, 3, nodes);
+    block(&mut h, 0xd0, 1, geos);
+    let at = img.alloc(&h);
+    let m = h1::Model::read(&Pc { img, vertices, indices }, at).unwrap();
+    let p = &m.geometries[0].parts[0];
+    assert_eq!(p.strip, [0, 1, 2]);
+    let xs: Vec<f32> = p.vertices.iter().map(|v| v.position[0]).collect();
+    assert_eq!(xs, [1.0, 2.0, 3.0]);
+    let ns: Vec<[i16; 2]> = p.vertices.iter().map(|v| v.nodes).collect();
+    assert_eq!(ns, [[2, -1], [2, 1], [1, -1]]);
+    assert_eq!(p.vertices[1].weights, [0.5, 0.5]);
+}
+
+/// Every `mod2` of the Custom Edition maps in `$H1_CE_DIR` reads (and
+/// converts), and every uncompressed bitmap image's pixel size is its tight
+/// chain's.
+#[test]
+#[ignore = "reads Custom Edition maps ($H1_CE_DIR)"]
+fn ce_models_read_and_ce_bitmaps_are_tight_chains() {
+    use crate::bitmaps::decode::{BitmapExt, layout_len, packed};
+    let dir = std::path::PathBuf::from(std::env::var("H1_CE_DIR").expect("set H1_CE_DIR"));
+    for name in ["dangercanyon", "deathisland", "gephyrophobia", "icefields", "infinity", "timberland"] {
+        let map = h1map::H1Map::open_ce(dir.join(format!("{name}.map")), &dir).unwrap();
+        let (mut models, mut images) = (0, 0);
+        for t in map.tags() {
+            match &t.group.to_string()[..] {
+                "mod2" => {
+                    let (m, _) = crate::models::model_from_map(&map, t, &ModelOptions::default())
+                        .unwrap_or_else(|e| panic!("{name}: {}: {e}", t.name));
+                    assert!(m.geometries.iter().any(|g| !g.parts.is_empty()), "{name}: {}", t.name);
+                    models += 1;
+                }
+                "bitm" => {
+                    let bm = h1map::bitmap::Bitmap::read(&map, t).unwrap();
+                    for (i, img) in bm.images.iter().enumerate() {
+                        if packed(img) {
+                            let need = layout_len(img).unwrap();
+                            assert!(
+                                img.pixel_size as usize >= need && (img.pixel_size as usize) < need + 128,
+                                "{name}: {} image {i}: {} bytes for a {need} byte chain",
+                                t.name,
+                                img.pixel_size
+                            );
+                        }
+                        bm.decode_levels(&map, i)
+                            .unwrap_or_else(|e| panic!("{name}: {} image {i}: {e}", t.name));
+                        images += 1;
+                    }
+                }
+                _ => {}
+            }
+        }
+        println!("{name}: {models} models, {images} images");
+        assert!(models > 0 && images > 0);
+    }
+}
+
 mod campaign_bipeds;

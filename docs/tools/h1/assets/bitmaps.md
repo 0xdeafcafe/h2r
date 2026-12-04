@@ -37,6 +37,16 @@ the size. Every image on `bloodgulch` and `dangercanyon` is external, and
 every `bitm` tag is itself a resource of `bitmaps.map`. `Bitmap::read`,
 `Bitmap::pixels` and `H1Map::image_pixels` read both builds the same way.
 
+**CE-V (layout):** a Custom Edition uncompressed image has neither the
+swizzled nor the linear flag (flags `0x1`, plus `0x100` when external). Its
+chain is tight row-major: each mip level's rows at their own width, one level
+after the other, each cube face's whole chain after the one before, with no
+64-byte row pad and no 128-byte face alignment. DXT images are as on Xbox.
+`h1_assets::bitmaps::decode::packed` tells the layout and `decode_image`
+decodes each level as a linear image of its size. The `#[ignore]` test
+`ce_models_read_and_ce_bitmaps_are_tight_chains` checks every image's pixel
+size against the chain.
+
 ## `bitm` header (`0x6c` bytes)
 
 | Offset | Type | Field | Evidence |

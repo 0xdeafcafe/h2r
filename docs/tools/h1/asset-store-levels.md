@@ -50,6 +50,5 @@ refuses a closure that names a key the store lacks (a Halo 2 template when
 Halo 2 is not extracted). No Halo 2 tag stands in for any of them.
 
 A Custom Edition map is converted by the multiplayer path with the Halo 1
-sandbox. Its `mod2` models are the named error of "Assets into the store"
-until a reader exists, so the PC-only levels are not listed yet; a Custom
-Edition campaign map is a named error.
+sandbox. Its `mod2` models and its bitmaps convert like the disc's `mode` and
+`bitm`; a Custom Edition campaign map is a named error.

@@ -13,7 +13,7 @@
 use assets::Level;
 use gfx::texture::TextureDesc;
 use h1map::H1Map;
-use h1map::bitmap::{Bitmap, Image, ImageKind};
+use h1map::bitmap::{Bitmap, FLAG_LINEAR, FLAG_SWIZZLED, Image, ImageKind};
 use tags::records::BitmapImage;
 use tags::wire::{BinaryRecord, Flags16};
 
@@ -36,6 +36,9 @@ pub struct Rgba8Image {
 /// takes: format, type, size, mip count and flags. Its LODs are empty: the
 /// pixels come from the Halo 1 map.
 pub fn h2_image(img: &Image) -> Result<tags::Image> {
+    // A packed image (see [`packed`]) is sized as a swizzled one: both store
+    // each level tightly, one after the other.
+    let flags = if packed(img) { img.flags | FLAG_SWIZZLED } else { img.flags };
     let kind = match img.kind {
         ImageKind::D2 => tags::TextureKind::D2,
         ImageKind::D3 => tags::TextureKind::D3,
@@ -45,7 +48,7 @@ pub fn h2_image(img: &Image) -> Result<tags::Image> {
     let depth =
         u8::try_from(img.depth).map_err(|_| Error::Unsupported(format!("depth {}", img.depth)))?;
     let mut wire = BitmapImage::decode(&[0u8; BitmapImage::SIZE]).expect("zeroed record");
-    wire.flags = Flags16(img.flags);
+    wire.flags = Flags16(flags);
     Ok(tags::Image {
         format: tags::PixelFormat::from(img.format.raw()),
         kind,
@@ -62,15 +65,31 @@ pub fn texture_desc(img: &Image) -> Result<TextureDesc> {
     Ok(assets::texture_desc(&h2_image(img)?, 0)?)
 }
 
-/// Bytes the descriptor's layout covers.
+/// Whether this is a Custom Edition (PC) uncompressed image: neither
+/// swizzled, linear nor block-compressed. The PC build stores each mip level
+/// as tight row-major rows, one level after the other, each cube face after
+/// the one before with no alignment. Xbox images are always one of the three.
+pub fn packed(img: &Image) -> bool {
+    !img.format.is_dxt() && !img.swizzled() && !img.linear()
+}
+
+/// Bytes the descriptor's layout covers (for a [packed] image, its tight
+/// chain of every face).
 pub fn layout_len(img: &Image) -> Result<usize> {
-    Ok(texture_desc(img)?.layout()?.total_size)
+    let layout = texture_desc(img)?.layout()?;
+    if packed(img) {
+        return Ok(layout.levels.iter().map(|l| l.size).sum::<usize>() * layout.faces as usize);
+    }
+    Ok(layout.total_size)
 }
 
 /// Decodes an image's stored chain from its pixel bytes: every face, then
 /// every level, as Halo 2's [`assets::bitmap::decode_bytes`] returns them.
 /// The pixel bytes must cover the layout.
 pub fn decode_image(img: &Image, pixels: &[u8]) -> Result<Vec<Level>> {
+    if packed(img) {
+        return decode_packed(img, pixels);
+    }
     let desc = texture_desc(img)?;
     let need = desc.layout()?.total_size;
     if pixels.len() < need {
@@ -80,6 +99,51 @@ pub fn decode_image(img: &Image, pixels: &[u8]) -> Result<Vec<Level>> {
         )));
     }
     Ok(assets::bitmap::decode_bytes(&desc, &pixels[..need])?)
+}
+
+/// Decodes a [packed] image: each level is a linear image of its own size,
+/// read from the tight chain, face by face.
+fn decode_packed(img: &Image, pixels: &[u8]) -> Result<Vec<Level>> {
+    let layout = texture_desc(img)?.layout()?;
+    let chain: usize = layout.levels.iter().map(|l| l.size).sum();
+    let need = chain * layout.faces as usize;
+    if pixels.len() < need {
+        return Err(Error::Invalid(format!(
+            "{} pixel bytes, the layout needs {need}",
+            pixels.len()
+        )));
+    }
+    let mut out = Vec::new();
+    for face in 0..layout.faces {
+        let base = face as usize * chain;
+        for lv in &layout.levels {
+            // A level is one linear image `depth` slices tall.
+            let rows = (lv.height * lv.depth) as usize;
+            let mut level_img = img.clone();
+            level_img.flags = (img.flags & !FLAG_SWIZZLED) | FLAG_LINEAR;
+            level_img.kind = ImageKind::D2;
+            level_img.width = lv.width as u16;
+            level_img.height = rows as u16;
+            level_img.depth = 1;
+            level_img.mip_count = 0;
+            let pitch = texture_desc(&level_img)?.pitch as usize;
+            // Linear rows pad to 64 bytes; the level is tight, so repad.
+            let row = lv.size / rows;
+            let src = &pixels[base + lv.offset..base + lv.offset + lv.size];
+            let mut padded = vec![0u8; pitch * rows];
+            for y in 0..rows {
+                padded[y * pitch..y * pitch + row].copy_from_slice(&src[y * row..(y + 1) * row]);
+            }
+            for mut l in decode_image(&level_img, &padded)? {
+                l.face = face;
+                l.level = lv.level;
+                l.height = lv.height;
+                l.depth = lv.depth;
+                out.push(l);
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// Stacks one mip level's faces (or a volume's slices, already stacked by

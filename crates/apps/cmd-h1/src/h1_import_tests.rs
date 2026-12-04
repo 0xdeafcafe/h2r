@@ -888,7 +888,7 @@ mod store_import {
 
     /// Custom Edition maps (`$H1_CE_DIR`, with `bitmaps.map`, `sounds.map`
     /// and `loc.map` beside them): each level is entered or named, the
-    /// PC-only maps' `mod2` models are named errors, and a second import
+    /// PC-only maps' `mod2` models and bitmaps read, and a second import
     /// converts nothing.
     ///
     /// `H1_CE_DIR=.../halo1-ce/maps H2_DISC=disc/halo2.iso cargo xtask test
@@ -913,12 +913,13 @@ mod store_import {
         let sum = import(&req, &mut |s| println!("{s}")).unwrap();
         assert!(!sum.sources.is_empty());
         every_level_is_entered_or_named(&data, &sum);
-        // The PC-only maps' models are `mod2` tags no converter reads yet:
-        // named, never replaced.
+        // The PC-only maps' `mod2` models and uncompressed bitmaps are read:
+        // neither is a named error.
         let store = h1store::Store::open(boot::store_status::root(&data)).unwrap();
         let text = errors_text(&store);
         println!("{text}");
-        assert!(text.contains("mod2"), "the mod2 gap is named: {text}");
+        assert!(!text.contains("no converter handles mod2"), "mod2 is read: {text}");
+        assert!(!text.contains("neither swizzled nor linear"), "CE bitmaps are read: {text}");
         drop(store);
         let again = import(&req, &mut |_| {}).unwrap();
         for s in &again.sources {
