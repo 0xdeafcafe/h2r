@@ -831,13 +831,13 @@ cameras ([agent-api-input.md](../agent/agent-api-input.md#vrposeset-vrcapture-an
 
 On foot, with the right controller posted and a headset pose held, the right
 hand's aim ray sets the game's look (`hand_aim_glue.rs`; the arithmetic is
-`input::hand_aim`). The right controller aims like a finger gun: its aim pose
-is the barrel. The feature is `hand-aim`, on by default; it acts only while
+`input::hand_aim`). The shot goes where the held gun is seen to point
+([Aiming from the gun](#aiming-from-the-gun)). The feature is `hand-aim`, on by default; it acts only while
 hands are posted.
 
 ```
 tick row (after touch_glue and the head-look overtake):
-  H = hand aim ray in the world: camera + rig * hand_p / 3.048, along rig * hand_forward
+  H = gun's ray in the world: camera + rig * muzzle_p / 3.048, along rig * gun_forward
   P = first hit of H (aim_hit::cast: the firing ray's planner and flags), or the ray's end
   d = normalise(P - eye)         eye = the unit's eye, the shot's own origin
   write E yaw = atan2(d.y, d.x), E pitch = asin(d.z), clamped to E+0x80/+0x84 (touch_glue::face)
@@ -846,7 +846,7 @@ tick row (after touch_glue and the head-look overtake):
 | Topic | Rule |
 |---|---|
 | Convergence | the hit distance is low-passed in 1/d (80 ms) and floored at 0.5 world units, so a gun poked at a wall does not cross the eyes; a miss converges at the shot's reach |
-| Hand filter | One Euro on the aim direction at tick rate (2 Hz cutoff, beta 0.6; 40 percent of the cutoff while zoomed, [Zoomed aim](#zoomed-aim)) |
+| Hand filter | `hand_aim::DirFilter`, a One Euro filter on the aim direction, one cutoff for all three components: 2 Hz at rest (`min_cutoff`; 40 percent of it while zoomed, [Zoomed aim](#zoomed-aim)) rising by `beta` (3) Hz for each radian a second the hand turns, from the larger of this tick's angular speed and its smoothing (`d_cutoff`, 1 Hz), so a turn that starts is not lagged and a tremor is smoothed. Each tick moves the output the fraction `1 - exp(-2 pi cutoff dt)` toward the hand: the exact step of a first-order low-pass, so the output never passes the hand (no overshoot, no spring back), nothing moves the aim but the hand, and the same motion at another tick rate gives the same curve. Tests: `hand_aim.rs` `the_filter_follows_a_step_without_overshoot`, `a_steady_turn_is_not_lagged_and_stops_on_the_hand`, `the_filter_does_not_depend_on_the_tick_rate` |
 | Rig heading | the heading the eyes face. Seeded from the game's yaw when hand aim turns on; the right stick turns it (the head never does); a change of the game's yaw that hand aim did not write and that is larger than `hand_aim.absorb_eps` (20 degrees: a teleport, a respawn, a scripted turn) turns it by the same amount (`HandAim::step`); smaller ones (aim assist's pull, turn limits) are overwritten by the next write and never turn the view |
 | Body facing | the sim does not clamp the control's yaw, but the unit's aim is: retail's aim clamp (`cba50`, `unit_update::clamp`, limits record flag bit 5) turns the aim into the body's frame and limits its yaw, and the facing update (`e01d0`) turns the body toward the control's facing at its own rate. A head or hand 90 degrees or more from the rig would show as a lagging body or a clamped shot. After writing the facing, the row sets the unit body's forward to that yaw at once (`hand_aim_glue::face_body`, level, perpendicular to the body's up), so the aim stays inside the body's frame and the arms and the third-person model face the shot. Test: `the_yaw_and_body_follow_a_head_at_any_offset_from_the_rig` (0, 90, 170 and -170 degrees) |
 | Eyes | `immersive::base_camera` takes the retail camera's position at the rig heading, level; the head supplies pitch and roll. The retail camera is then the gun's line, so the reticle, markers and scope are seen along it (`immersive::sight_camera`) |
@@ -859,6 +859,28 @@ tick row (after touch_glue and the head-look overtake):
 
 Not built here (later stages of the design): a VR aim-assist level and
 move-by-hand settings.
+
+#### Aiming from the gun
+
+The gun is drawn with its fist on the controller's grip and its barrel along
+the controller's aim ([The gun at the hand](#the-gun-at-the-hand)). Its bore
+is a point of the weapon's grip data, a little off the barrel's axis, so a ray
+from the controller runs beside it. The shot's ray starts at that point.
+
+| Topic | Rule |
+|---|---|
+| Muzzle | `input::gun_aim::Gun::from_grip` turns the weapon's `barrel.tip` (relative to `grip.p`, in the barrel's axis and roll) into metres in the controller's frame. The tick reads the held weapon's tag name (`hand_aim_glue::held_gun`) and its stock grip (`hand_pose::stock_or_typical`), and the ray starts at `grip.p + R * muzzle` (`gun_aim::muzzle`) with the fist's orientation `R`. A weapon with no muzzle point (the unmeasured ones, [Editing the grip live](#editing-the-grip-live)) keeps the controller's aim pose as the origin. A live `vr.grip.set` moves the drawn fist, not this offset |
+| Two hands | a gun whose muzzle is at least `hand_aim.two_hand_min_barrel_m` (0.35 m) ahead of the fist, with nothing in the left slot, is steadied by the left hand: with the left grip near the barrel the aim is along the line from the right fist to the left grip (`gun_aim::aim_q`). The weight is a product of smoothsteps, so there is no switch: 1 within `fore_grip_in_m` (0.08 m) of the barrel's line and 0 beyond `fore_grip_out_m` (0.16 m); rising over `fore_fade_m` (0.08 m) from `fore_min_ahead_m` (0.12 m) ahead of the fist, and falling over `fore_fade_m` past the muzzle. The orientation turns by the shortest arc toward the blended direction, so the gun's roll is kept. One hand otherwise, a pistol, or a weapon in the left slot |
+| Draw | `hand_aim_glue::gun_hand_at` and the tick's `set_gun_hand` take the same orientation (`gun_aim::set_gun` carries the tick's gun to the draw), so the gun is drawn along the line it is aimed along |
+| Reticle and assist | unchanged: the assist boost stays on in VR, and the reticle is the cast of the shot the facing makes (`aim_hit::point`), so it stands at the assisted hit point |
+| Determinism | a function of the admitted poses, the sim's held weapon and the tuning, per tick; `gun_aim` keeps no state |
+
+Tests: `gun_aim.rs` `the_barrel_ray_starts_at_the_muzzle_and_runs_beside_the_controllers`,
+`the_barrel_axis_and_roll_turn_the_muzzle_offset`,
+`a_hand_on_the_barrel_aims_along_the_line_between_the_hands`,
+`the_line_is_not_used_without_a_long_gun_a_free_hand_or_a_hand_on_the_barrel`,
+`the_hand_leaving_the_barrel_eases_the_aim_back_a_little_at_a_time`;
+`hand_aim_glue.rs` `the_shot_starts_at_the_muzzle_and_runs_along_the_two_hand_line`.
 
 Why the reticle, the bullet and the gun agree. The bullet leaves the unit's
 eye along the facing hand aim writes, bent by the assist; the reticle is the
@@ -1181,7 +1203,7 @@ runs unchanged.
 |---|---|---|
 | `hud` | the HUD plane's distance and size, the reticle's stand-in distance, and the headset's HUD layer quad (`layer_fov_deg`, `layer_distance_m`) | `native_render::immersive`; the layer's pair rides in the render record (below) |
 | `scope` | the zoomed lens: ring, dimming, feather, art scale, label font and box | `native_render::immersive`, `frame_graph`, `game::hud_overlay` |
-| `hand_aim` | convergence, the right stick's dead zone, rate, grace, the One Euro filter, the zoomed gain, the walk heading's dead band | `input::hand_aim` |
+| `hand_aim` | convergence, the right stick's dead zone, rate, grace, the aim filter, the zoomed gain, the walk heading's dead band, the left hand's hold on a long gun's barrel | `input::hand_aim`, `input::gun_aim` |
 | `snap` | the soft snap's cone, pull, friction, spring and zoom scales | `input::hand_snap` |
 | `limits` | how far the gun and grip may go from the head | `input::hand_limits` |
 | `haptics` | the pitch band, gate, rumble tones and floor | `input::haptics` |

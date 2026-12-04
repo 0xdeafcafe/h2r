@@ -90,34 +90,49 @@ impl StickTurn {
     }
 }
 
-/// One Euro filter on one number (Casiez et al.): a low cutoff when slow,
-/// rising with speed so a quick flick is not lagged.
+/// The aim direction's filter: a One Euro filter (Casiez et al.) on the unit
+/// vector, with one cutoff for all three components, so the smoothing does not
+/// depend on which way the hand points. The cutoff is `min_cutoff` while the
+/// hand is still and rises with its angular speed, so a deliberate turn passes
+/// almost whole and only a tremor is smoothed. The speed is the larger of the
+/// hand's own this tick and its smoothed value: a turn that starts is not
+/// lagged by the smoothing, and one that stops lets the cutoff fall at the
+/// speed's own rate.
+///
+/// Each tick moves the output a fraction `1 - exp(-2 pi cutoff dt)` toward the
+/// input, the exact step of a first-order low-pass, so the output never passes
+/// the input (no overshoot, no spring back) and the same motion sampled at a
+/// different tick rate gives the same curve.
 #[derive(Clone, Copy, Debug, Default)]
-struct OneEuro {
-    x: Option<f32>,
-    dx: f32,
+struct DirFilter {
+    out: Option<[f32; 3]>,
+    /// The last input, for its speed.
+    raw: [f32; 3],
+    /// The smoothed angular speed, radians a second.
+    speed: f32,
 }
 
-impl OneEuro {
-
+impl DirFilter {
     fn alpha(cutoff: f32, dt: f32) -> f32 {
-        let tau = 1.0 / (TAU * cutoff);
-        1.0 / (1.0 + tau / dt)
+        1.0 - (-TAU * cutoff * dt).exp()
     }
 
-    /// One sample through the filter with the slow cutoff `min_cutoff` (Hz).
-    fn apply_with(&mut self, v: f32, dt: f32, min_cutoff: f32) -> f32 {
-        let Some(prev) = self.x else {
-            self.x = Some(v);
-            self.dx = 0.0;
+    /// One unit direction through the filter with the slow cutoff `min_cutoff` (Hz).
+    fn apply_with(&mut self, v: [f32; 3], dt: f32, min_cutoff: f32) -> [f32; 3] {
+        let Some(prev) = self.out else {
+            *self = Self { out: Some(v), raw: v, speed: 0.0 };
             return v;
         };
         let dt = dt.max(1e-4);
-        let raw = (v - prev) / dt;
-        self.dx += Self::alpha(tune().d_cutoff, dt) * (raw - self.dx);
-        let cutoff = min_cutoff + tune().beta * self.dx.abs();
-        let out = prev + Self::alpha(cutoff, dt) * (v - prev);
-        self.x = Some(out);
+        let d = sub(v, self.raw);
+        // The chord of unit vectors is the turn, to second order.
+        let raw_speed = d.iter().map(|x| x * x).sum::<f32>().sqrt() / dt;
+        self.raw = v;
+        self.speed += Self::alpha(tune().d_cutoff, dt) * (raw_speed - self.speed);
+        let cutoff = min_cutoff + tune().beta * self.speed.max(raw_speed);
+        let a = Self::alpha(cutoff, dt);
+        let out = [0, 1, 2].map(|i| prev[i] + a * (v[i] - prev[i]));
+        self.out = Some(out);
         out
     }
 }
@@ -177,7 +192,7 @@ pub struct HandAim {
     rig: Option<f32>,
     written: f32,
     inv: Option<f32>,
-    dir: [OneEuro; 3],
+    dir: DirFilter,
     /// The hand's last (azimuth, elevation) in LOCAL, for the zoom's gain.
     last: Option<(f32, f32)>,
     /// The aim minus the hand (azimuth, elevation): what a zoomed gain
@@ -231,11 +246,7 @@ impl HandAim {
         let fwd = rotate(f.aim_q, [0.0, 0.0, -1.0]);
         let gain = zoom_gain(f.zoom);
         let cutoff = tune().min_cutoff * if gain < 1.0 { tune().zoom_cutoff_scale } else { 1.0 };
-        let hand = [
-            self.dir[0].apply_with(fwd[0], dt, cutoff),
-            self.dir[1].apply_with(fwd[1], dt, cutoff),
-            self.dir[2].apply_with(fwd[2], dt, cutoff),
-        ];
+        let hand = self.dir.apply_with(fwd, dt, cutoff);
         let local = self.zoomed_aim(hand, gain, dt);
         let dir = norm(to_world(rig, local)).unwrap_or_else(|| norm(to_world(rig, fwd)).unwrap_or([1.0, 0.0, 0.0]));
         let origin = add(f.camera, scale(to_world(rig, f.aim_p), 1.0 / frame_types::world_scale::unit_m()));
@@ -566,6 +577,75 @@ mod tests {
             hi - lo
         };
         assert!(jitter(4.0) < jitter(1.0) * 0.5 * 0.99, "{} vs {}", jitter(4.0), jitter(1.0));
+    }
+
+    /// The yaw (degrees) the aim writes at each tick of `hz` while the hand's
+    /// angle (degrees left) follows `angle(seconds)`, over `secs`. The first
+    /// entry is the seeding tick.
+    fn drive(hz: f32, secs: f32, angle: impl Fn(f32) -> f32) -> Vec<f32> {
+        let mut h = HandAim::new();
+        let mut f = Frame { dt: 1.0 / hz, aim_p: [0.0; 3], ..frame() };
+        (0..=(secs * hz).round() as usize)
+            .map(|k| {
+                f.aim_q = turned(angle(k as f32 / hz));
+                wrap(go(&mut h, &mut f, |_, _| None).yaw).to_degrees()
+            })
+            .collect()
+    }
+
+    /// A step of the hand is followed at once and never passed: the aim rises
+    /// to it without overshoot or a spring back, and a tremor-sized step is
+    /// only part followed in a tick.
+    #[test]
+    fn the_filter_follows_a_step_without_overshoot() {
+        for deg in [20.0f32, -20.0, 0.3, -0.3] {
+            let yaw = drive(30.0, 3.0, |t| if t < 0.5 { 0.0 } else { deg });
+            assert!(yaw[..15].iter().all(|y| y.abs() < 1e-3), "still before the step");
+            let after = &yaw[15..];
+            let sign = deg.signum();
+            assert!(after.iter().all(|y| y * sign <= deg.abs() + 1e-3), "{deg}: never past the hand: {after:?}");
+            assert!(after.windows(2).all(|w| (w[1] - w[0]) * sign >= -1e-4), "{deg}: no spring back: {after:?}");
+            assert!((after.last().unwrap() - deg).abs() < 1e-2, "{deg}: ends on the hand");
+        }
+        let flick = drive(30.0, 1.0, |t| if t < 0.5 { 0.0 } else { 20.0 });
+        assert!(flick[15] > 18.0, "a flick is not lagged: {}", flick[15]);
+        let tremor = drive(30.0, 1.0, |t| if t < 0.5 { 0.0 } else { 0.3 });
+        assert!(tremor[15] < 0.15, "a tremor is smoothed: {}", tremor[15]);
+    }
+
+    /// A steady deliberate turn runs close behind the hand, and when it stops
+    /// the aim stops on the hand's angle: no overshoot.
+    #[test]
+    fn a_steady_turn_is_not_lagged_and_stops_on_the_hand() {
+        let hand = |t: f32| 90.0 * t.min(1.0);
+        let yaw = drive(30.0, 3.0, hand);
+        for k in [12usize, 18, 24, 30] {
+            let lag = hand(k as f32 / 30.0) - yaw[k];
+            assert!((0.0..2.0).contains(&lag), "tick {k}: {lag} degrees behind");
+        }
+        assert!(yaw.iter().all(|y| *y <= 90.0 + 1e-3), "never past where the hand stopped");
+        assert!((yaw.last().unwrap() - 90.0).abs() < 1e-2);
+    }
+
+    /// The same slow motion sampled at 30, 60 and 120 Hz gives the same aim,
+    /// and the filter's step is a true first-order step: two half ticks are
+    /// one whole one.
+    #[test]
+    fn the_filter_does_not_depend_on_the_tick_rate() {
+        for cutoff in [0.8f32, 2.0, 9.0] {
+            let whole = DirFilter::alpha(cutoff, 1.0 / 30.0);
+            let halves = 1.0 - (1.0 - DirFilter::alpha(cutoff, 1.0 / 60.0)).powi(2);
+            assert!((whole - halves).abs() < 1e-6, "{cutoff} Hz: {whole} vs {halves}");
+        }
+        let wobble = |t: f32| 0.2 * (TAU * t).sin();
+        let at_three_seconds = |hz: f32| *drive(hz, 3.0, wobble).last().unwrap();
+        let base = at_three_seconds(120.0);
+        for hz in [30.0, 60.0] {
+            let y = at_three_seconds(hz);
+            assert!((y - base).abs() < 0.04, "{hz} Hz: {y} vs {base}");
+        }
+        let swing = |hz: f32| drive(hz, 3.0, wobble).iter().fold(0.0f32, |m, y| m.max(y.abs()));
+        assert!((swing(30.0) - swing(120.0)).abs() < 0.04, "{} vs {}", swing(30.0), swing(120.0));
     }
 
     /// The ray's origin is the camera plus the hand's offset in metres over

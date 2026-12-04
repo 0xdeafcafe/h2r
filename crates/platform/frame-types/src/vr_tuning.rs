@@ -86,6 +86,11 @@ impl VrTuning {
             ("hand_aim.d_cutoff", a.d_cutoff),
             ("hand_aim.zoom_gain_min", a.zoom_gain_min),
             ("hand_aim.zoom_gain_max", a.zoom_gain_max),
+            ("hand_aim.two_hand_min_barrel_m", a.two_hand_min_barrel_m),
+            ("hand_aim.fore_grip_in_m", a.fore_grip_in_m),
+            ("hand_aim.fore_grip_out_m", a.fore_grip_out_m),
+            ("hand_aim.fore_min_ahead_m", a.fore_min_ahead_m),
+            ("hand_aim.fore_fade_m", a.fore_fade_m),
             ("snap.cone_deg", s.cone_deg),
             ("snap.friction_relax", s.friction_relax),
             ("snap.time_constant", s.time_constant),
@@ -106,6 +111,12 @@ impl VrTuning {
         }
         if a.zoom_gain_min > a.zoom_gain_max {
             return Err("hand_aim.zoom_gain_min is above zoom_gain_max".into());
+        }
+        if a.fore_grip_in_m >= a.fore_grip_out_m {
+            return Err("hand_aim.fore_grip_in_m is not below fore_grip_out_m".into());
+        }
+        if !(a.beta.is_finite() && a.beta >= 0.0) {
+            return Err(format!("hand_aim.beta must be 0 or more, not {}", a.beta));
         }
         if self.haptics.min_freq > self.haptics.max_freq {
             return Err("haptics.min_freq is above max_freq".into());
@@ -186,8 +197,9 @@ pub struct HandAim {
     pub turn_grace: f32,
     /// A fall of less than this between two ticks is steady.
     pub turn_eps: f32,
-    /// The One Euro filter's slow cutoff (Hz), speed coefficient and
-    /// derivative cutoff.
+    /// The aim filter's slow cutoff (Hz), the cutoff's rise for each radian a
+    /// second the hand turns, and the cutoff (Hz) of the speed's own smoothing
+    /// (`input::hand_aim`, a One Euro filter on the direction).
     pub min_cutoff: f32,
     pub beta: f32,
     pub d_cutoff: f32,
@@ -200,6 +212,18 @@ pub struct HandAim {
     pub zoom_release_tau: f32,
     /// The walk heading's dead band around the head's, degrees.
     pub walk_deadband_deg: f32,
+    /// A gun whose muzzle is at least this far ahead of the fist (metres) is
+    /// steadied by the left hand (`input::gun_aim`).
+    pub two_hand_min_barrel_m: f32,
+    /// The left hand's distance from the barrel (metres) under which it
+    /// holds the gun fully, and over which it holds it not at all.
+    pub fore_grip_in_m: f32,
+    pub fore_grip_out_m: f32,
+    /// How far ahead of the right fist (metres) the left hand begins to
+    /// count, and how far the weight takes to rise there and fall past the
+    /// muzzle.
+    pub fore_min_ahead_m: f32,
+    pub fore_fade_m: f32,
 }
 
 impl Default for HandAim {
@@ -213,13 +237,18 @@ impl Default for HandAim {
             turn_grace: 0.125,
             turn_eps: 1e-3,
             min_cutoff: 2.0,
-            beta: 0.6,
+            beta: 3.0,
             d_cutoff: 1.0,
             zoom_gain_max: 0.5,
             zoom_gain_min: 1.0 / 6.0,
             zoom_cutoff_scale: 0.4,
             zoom_release_tau: 0.4,
             walk_deadband_deg: 5.0,
+            two_hand_min_barrel_m: 0.35,
+            fore_grip_in_m: 0.08,
+            fore_grip_out_m: 0.16,
+            fore_min_ahead_m: 0.12,
+            fore_fade_m: 0.08,
         }
     }
 }
@@ -383,9 +412,11 @@ mod tests {
         let a = t.hand_aim;
         assert_eq!((a.min_distance, a.converge_tau, a.absorb_eps), (0.5, 0.08, 0.35));
         assert_eq!((a.turn_dead, a.turn_rate, a.turn_grace, a.turn_eps), (0.15, 2.1, 0.125, 1e-3));
-        assert_eq!((a.min_cutoff, a.beta, a.d_cutoff), (2.0, 0.6, 1.0));
+        assert_eq!((a.min_cutoff, a.beta, a.d_cutoff), (2.0, 3.0, 1.0));
         assert_eq!((a.zoom_gain_max, a.zoom_gain_min, a.zoom_cutoff_scale, a.zoom_release_tau), (0.5, 1.0 / 6.0, 0.4, 0.4));
         assert_eq!(a.walk_deadband_deg, 5.0);
+        assert_eq!((a.two_hand_min_barrel_m, a.fore_grip_in_m, a.fore_grip_out_m), (0.35, 0.08, 0.16));
+        assert_eq!((a.fore_min_ahead_m, a.fore_fade_m), (0.12, 0.08));
         let s = t.snap;
         assert_eq!((s.cone_deg, s.pull_gain, s.friction_gain, s.friction_relax), (6.0, 1.15, 0.55, 0.3));
         assert_eq!((s.time_constant, s.zoom_cone_scale, s.zoom_pull_scale), (0.08, 1.5, 1.5));
