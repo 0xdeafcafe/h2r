@@ -718,6 +718,15 @@ pub struct VrStreamSizes {
     /// Frames the encoder's one-slot inbox replaced since the last
     /// latency line.
     pub encoder_slot_replaced: u64,
+    /// Bytes of the frame waiting in the encoder's inbox slot.
+    pub inbox_bytes: usize,
+    /// Entries each bounded queue dropped at its cap (the oldest goes):
+    /// the ring, the render records, the HUD layers; and the pictures
+    /// dropped because their session was gone or stale.
+    pub dropped_ring: u64,
+    pub dropped_pending: u64,
+    pub dropped_hud: u64,
+    pub dropped_landed: u64,
 }
 
 /// `vr.stream.metrics`: how many completed pose-to-picture windows to return.

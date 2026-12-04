@@ -3127,6 +3127,7 @@ dependencies = [
  "live-telemetry",
  "logging",
  "map",
+ "mem-watch",
  "native-render",
  "png",
  "render-bridge",
