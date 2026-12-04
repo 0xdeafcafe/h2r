@@ -82,6 +82,9 @@ pub struct VrHandsReply {
     /// The pad is live: a sample arrived within the last second (silent,
     /// the game's pad reads neutral).
     pub pad_live: bool,
+    /// Age of the last guest-read acknowledgement, null before a read or after clear.
+    #[serde(default)]
+    pub pad_read_age_ms: Option<f64>,
     /// The motors the game last set, `[left, right]`.
     pub rumble: [u16; 2],
 }

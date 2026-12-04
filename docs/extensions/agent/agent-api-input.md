@@ -643,6 +643,12 @@ by `v` and `w` (age capped at 50 ms); `pad` (the newest posted pad: `b`, `edge`,
 `lx ly rx ry`, `lt rt`, `lg rg`), `pad_age_ms`, `pad_live`; and `rumble`, the
 motors `[left, right]` the game last set.
 
+`pad_read_age_ms` is the time since the input manager acknowledged a guest
+read on the headset pad. It is null before the first acknowledgement or
+after a clear. The next input sync acknowledges the read. Pair this age
+with `pad_age_ms` to see whether the game is reading the headset pad and
+whether fresh samples are arriving.
+
 `vr.hands.set` injects `{hands, pad}` as if the headset had posted them, in the
 recentred frame, arriving now: either or both. `{clear: true}` forgets both and
 takes nothing else. A hand with `ok` 0 is untracked whatever numbers it carries (`input::hands::untracked_if_absent`), so one tracked and one absent hand inject together. A hand claiming a valid part with a non-finite number or a zero quaternion, a

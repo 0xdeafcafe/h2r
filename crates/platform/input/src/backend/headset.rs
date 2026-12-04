@@ -88,6 +88,8 @@ impl PadSample {
 #[derive(Default)]
 struct Inner {
     sample: Option<(PadSample, Instant)>,
+    /// When a guest read was acknowledged by the input manager.
+    read_at: Option<Instant>,
     /// Edge presses not yet seen by a read of the pad.
     pending: u16,
     /// The part of `pending` the last poll reported; a read clears only it.
@@ -189,6 +191,11 @@ impl Headset {
         self.inner().sample.map(|(s, at)| (s, now.saturating_duration_since(at)))
     }
 
+    /// Age of the last guest-read acknowledgement, or none since clear.
+    pub fn read_age(&self, now: Instant) -> Option<std::time::Duration> {
+        self.inner().read_at.map(|at| now.saturating_duration_since(at))
+    }
+
     /// The motors the game last set.
     pub fn rumble(&self) -> Rumble {
         self.inner().rumble
@@ -220,6 +227,7 @@ impl Headset {
     pub fn clear(&self) {
         let mut s = self.inner();
         s.sample = None;
+        s.read_at = None;
         s.pending = 0;
         s.reported = 0;
         s.melee_until = 0;
@@ -347,6 +355,9 @@ impl HostBackend for HeadsetPads {
 
     fn state_read(&mut self, _id: HostPadId) {
         let mut s = self.shared.inner();
+        if s.sample.is_some() {
+            s.read_at = Some(Instant::now());
+        }
         s.pending &= !s.reported;
         s.reported = 0;
     }
@@ -367,6 +378,27 @@ mod tests {
         let pads = h.poll_at(now);
         assert_eq!(pads.len(), 1);
         pads[0].state.to_gamepad(&ConvertConfig::default(), pads[0].physical)
+    }
+
+    #[test]
+    fn read_age_tracks_guest_acknowledgements_not_polls_and_clears() {
+        let shared = Headset::new();
+        let mut backend = HeadsetPads::new(shared.clone());
+        let start = Instant::now();
+        shared.push(PadSample::default(), start, true);
+        backend.poll_at(start);
+        assert_eq!(shared.read_age(Instant::now()), None);
+        backend.state_read(HostPadId(1));
+        let after_read = Instant::now();
+        let age = shared.read_age(after_read).unwrap();
+        backend.poll_at(after_read);
+        assert_eq!(shared.read_age(after_read), Some(age));
+        let later = after_read + Duration::from_secs(2);
+        assert!(shared.read_age(later).unwrap() >= Duration::from_secs(2));
+        shared.clear();
+        assert_eq!(shared.read_age(Instant::now()), None);
+        backend.state_read(HostPadId(1));
+        assert_eq!(shared.read_age(Instant::now()), None);
     }
 
     #[test]
