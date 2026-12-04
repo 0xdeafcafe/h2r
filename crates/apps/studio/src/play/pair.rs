@@ -283,6 +283,8 @@ pub enum Request {
     Step(u64),
     MovePlayer(super::presence::PlayerMove),
     PlayerMoveRefused(super::feedback::MoveContext, String),
+    /// Block-out's Play here: the player to the World camera's ground point.
+    PlayHere,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

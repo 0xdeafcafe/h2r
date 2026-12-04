@@ -1,7 +1,7 @@
 # Block-out and sketch to terrain: a new map in an afternoon
 
-Status: Slices 1 to 3 (the gauges, the document and its build, and the tools: block-out mode, every brush tool, face and gauge snaps, groups, face handles, `blockout.mode`, `.add`, `.set`, `.remove`, `.place`, `.group`, `.move`, the Draft preview, and the textured, Quick-lit World with the material picker) are written and not yet compiled or run; slices 4 to 8 are design. What the page stands on is built and is named with **Code**: the block-out pieces, the fresh structure build, File > New map, the collision compiler, the static checks.
-Code: `crates/tools/blockout-build` (document, solids and cuts, build, gauges), `crates/tools/content-kit/src/stage/brushed.rs` (the brushed structure the stage installs), `crates/tools/starter-map` (`structure`), `crates/apps/studio/src/api/blockout_doc.rs` (`blockout.gauges`, `blockout.measure`, `blockout.get`, `blockout.build`), `crates/apps/studio/src/api/blockout_edit.rs` (`blockout.mode`, `.add`, `.set`, `.remove`, `.place`, `.group`, `.move`), `crates/apps/studio/src/app/blockout.rs` (the mode's state, undo, the edits and the face handles' geometry), `crates/apps/studio/src/app/blockout_tools.rs` (the brush tools' gestures, the gauge and face snaps, groups), `crates/apps/studio/src/viewport/blockout.rs` (grid, gauges, handles, the pointer, and the built faces as the Draft renderer's vertices), `crates/apps/studio/src/viewport/blockout_textured.rs` (the built faces as a textured, Quick-lit scene), `crates/tools/scenario-edit/src/scene.rs` (`shader_looks`) and `render.rs` (`Viewport::set_brushed`), `crates/apps/studio/src/app/blockout_bench.rs` (the `brush:` node: its settings and edits), `crates/apps/studio/src/ui/blockout.rs` (the Outline's Block-out kind), `crates/apps/studio/src/ui/frame/brush_lens.rs` (the brush's bench), `content/blockout/materials.yaml`. Planned: `crates/tools/plan-gen` (new), `crates/apps/studio/src/api/plan.rs` (new), `.claude/skills/h2-blockout/SKILL.md` (new). Tests: named per slice.
+Status: Slice 4 (the live path: a brush edited in Studio is a live instance in the paired game, `app::blockout_live`; the structure's collision is committed again for brushes the edit leaves behind; the fallback is a Problems row; Play here is a button of the brush's bench) is written and not yet compiled or run, and the game does not yet draw or collide with instances (`world.instance.*` is built and keeps them; no renderer or collision world reads them, so it answers `drawn: false` and every edit falls back, named, until one does). Slices 1 to 3 (the gauges, the document and its build, and the tools: block-out mode, every brush tool, face and gauge snaps, groups, face handles, `blockout.mode`, `.add`, `.set`, `.remove`, `.place`, `.group`, `.move`, the Draft preview, and the textured, Quick-lit World with the material picker) are written and not yet compiled or run; slices 4 to 8 are design. What the page stands on is built and is named with **Code**: the block-out pieces, the fresh structure build, File > New map, the collision compiler, the static checks.
+Code: `crates/tools/blockout-build` (document, solids and cuts, build, gauges), `crates/tools/content-kit/src/stage/brushed.rs` (the brushed structure the stage installs), `crates/tools/starter-map` (`structure`), `crates/apps/studio/src/api/blockout_doc.rs` (`blockout.gauges`, `blockout.measure`, `blockout.get`, `blockout.build`), `crates/apps/studio/src/api/blockout_edit.rs` (`blockout.mode`, `.add`, `.set`, `.remove`, `.place`, `.group`, `.move`), `crates/apps/studio/src/app/blockout.rs` (the mode's state, undo, the edits and the face handles' geometry), `crates/apps/studio/src/app/blockout_tools.rs` (the brush tools' gestures, the gauge and face snaps, groups), `crates/apps/studio/src/viewport/blockout.rs` (grid, gauges, handles, the pointer, and the built faces as the Draft renderer's vertices), `crates/apps/studio/src/viewport/blockout_textured.rs` (the built faces as a textured, Quick-lit scene), `crates/tools/scenario-edit/src/scene.rs` (`shader_looks`) and `render.rs` (`Viewport::set_brushed`), `crates/apps/studio/src/app/blockout_bench.rs` (the `brush:` node: its settings and edits, `play_here_off`), `crates/apps/studio/src/app/blockout_live.rs` (the live edit: `plan`, `run`, `run_bake`, the fallback's Problems row), `crates/apps/studio/src/play/blockout_live.rs` (the socket it goes over, once a frame), `crates/tools/blockout-build/src/build.rs` (`instance`), `crates/extensions/agent/src/hot/instances.rs` (`world.instance.*`) and `edit.collision.pairs` (`crates/extensions/agent/src/hot/collision.rs`), `crates/apps/studio/src/ui/blockout.rs` (the Outline's Block-out kind), `crates/apps/studio/src/ui/frame/brush_lens.rs` (the brush's bench), `content/blockout/materials.yaml`. Planned: `crates/tools/plan-gen` (new), `crates/apps/studio/src/api/plan.rs` (new), `.claude/skills/h2-blockout/SKILL.md` (new). Tests: named per slice.
 Switch: none.
 
 Two ways to get a level off the ground. **Block-out** is a mode of the
@@ -276,19 +276,61 @@ the brushes is named in the global bar beside the reload count.
 The loop has two speeds. The game is the one game of the global bar;
 Studio never reloads a game it did not start.
 
-| Edit | Path ([realtime-edits.md](realtime-edits.md)) | Shows |
+An edit shows at once as a **live instance** (**Code**, slice 4): the
+brush's convex hulls as faces with their materials and planes to collide
+with, which the game draws and collides with beside its structure
+(`world.instance.set`, [agent-api-edit.md](../../extensions/agent/agent-api-edit.md),
+"Live instances"). Nothing is built: the structure is built again on an
+explicit reload, and the instances go with it (the bake).
+
+| Edit since the structure was built | The game | Shows |
 |---|---|---|
-| Move or resize a structure brush, a terrain stroke | the cluster's mesh as `raw`; level collision stage and commit `rebuild` | the next frames; bodies after one structure activation |
-| Add or remove a structure brush | section topology (append, writes, evict); collision commit | a few frames |
-| Pick another starter material | none needed: every starter slot is in the structure from the first build | with the mesh |
+| A brush added | an instance of it | next frame |
+| A brush moved, resized, turned or given a material | an instance of its new shape; `edit.collision.pairs`, `.stage` and `.commit` `rebuild` take its old shape out of the structure's collision | next frame; bodies after one structure activation; the built shape stays drawn until the bake |
+| A brush removed | the same collision commit | its faces stay drawn until the bake |
+| A brush as it was built again | its instance is removed | next frame |
+| A group or a kind | nothing | |
 | A `piece` brush whose definition is loaded | `world.placement.edit` | next tick |
 | A `piece` brush of a new size | the Forge pending ghost until a rebuild | at the rebuild |
-| A zone, a door, a material outside the starter set, Quick or Bake light | `workspace::build` of the map item, then `map.reload` | seconds (**S**, slice 4 measures) |
+| A zone, a door, a clip or a cut, another base, Quick or Bake light | `workspace::build` of the map item, then `map.reload` | seconds (**S**, the laptop measures) |
 | Spawns, flags, items | `world.placement.edit` | next spawn or next game |
 
-Draft light exists so that the live rows hold: a section drawn from a
-lightmap bucket needs a reload when its topology changes, and a draft
-section is not one (**S**).
+`app::blockout_live::plan` reads the document the structure was built from
+(`Live::baked`, the document of the first edit since the map was loaded or
+the last bake) and the document now: a structure brush whose instance
+(`blockout_build::instance`) differs from the built one is wanted, one
+that is as built is not, and the game is sent the difference to what it
+holds (`set`, `remove`, at most 32 instances a call). Edits made before the
+game is next driven are one. The calls are `play::blockout_live`'s, over a
+socket of its own, once a frame.
+
+A game that answers `drawn: false` or `collides: false` has not shown
+the player anything: the edit falls back. So does an edit the table sends
+to `workspace::build`, a game in View mode, and a socket that does not
+open. The reason is a Problems row (source `build`, code
+`blockout.live.reload`: "the paired game does not show this edit: ... The
+map needs workspace::build and map.reload"), and stays until an edit goes
+live again. Studio does not build or reload for the user: the game is not
+always its own.
+
+The bench says what is live: "2 brushes live as instances; reload to bake",
+with "(1 built shape is still drawn as it was)" while a built brush's old
+faces stand. The bake is a reload that binds (`play/edits.rs`,
+`Blockout::baked`): the document is then the structure's, the instances
+are dropped (`world.instance.clear`, and the game drops them with the
+map), and the line goes. A bake of Studio's own accord when it has been
+idle for a few seconds is not built: it would build and reload a game
+without being asked.
+
+**Play here** is a button of the brush's bench (`PLAY`, `controls::action_off`):
+the player stands at the World camera's ground point in the paired game
+(`Request::PlayHere`, `Play::teleport_to_camera`, the move `mirror.player`
+makes). With no game paired it is greyed with the reason in its tooltip.
+F6 is not bound.
+
+A draft section is not one drawn from a lightmap bucket, so an instance
+needs no lightmap: Draft light and Quick light (the sun and sky fill) are
+the two it takes. Bake light waits for a build (**S**).
 
 ## Sketch to terrain
 
@@ -488,7 +530,7 @@ Studio's socket API. Every method is planned; `blockout.render` and
 | `blockout.get` | read | `{map?}` | the document: grid, materials, brushes, zones, terrain header, the build's counts |
 | `blockout.mode` | act | `{on?, map?, select?, tool?, cut?, snap?}` | the mode, the package, the picked brush, the grid, the tool, the snaps, the groups, whether the gauges are read, the Draft preview |
 | `blockout.add` | act | `{kind \| shape, size?, at, yaw?, form?, faces?, group?, param?, id?}` | `{id, name, brush, verdicts, preview, waits}` |
-| `blockout.set`, `blockout.remove` | act | `{id, ...}`, `{id \| group}` | the brush, or the ids removed, with `preview` and `waits` (`blockout.build`: the map is rebuilt by it, not by an edit; slice 4 makes an edit live) |
+| `blockout.set`, `blockout.remove` | act | `{id, ...}`, `{id \| group}` | the brush, or the ids removed, with `preview` and `waits` (`blockout.build`: the map is rebuilt by it, not by an edit; a paired game shows the edit as a live instance) |
 | `blockout.place` | act | `{tool, from, to?}` | the ids and brushes the tool's gesture made, and `notes`: what the sizes stopped on |
 | `blockout.group` | act | `{ids, group?}` | the group (null leaves), its members and every group |
 | `blockout.move` | act | `{id \| group, by, whole?}` | the ids moved; a brush of a group moves the group unless `whole` is false |
@@ -539,7 +581,7 @@ A new map is a package, and the package is all that is shared.
 | 1 | Gauges and grid (gauges and verdicts as data in `blockout.gauges {at}`; the World drawing and its toolbar mode are not wired; gravity, step and vehicle size stay `needs` until measured) | `blockout.gauges`, `blockout.measure`, the figures, rings and grid in the World, read-only | on the stage in a running game: the Chief figure against the player (`mirror`), a recorded jump's apex and reach within 2 u of the gauge, a Warthog between two walls set to its width |
 | 2 | The document and the build (built; the starter picks in `content/blockout/materials.yaml` are made and checked against the disc) | `blockout.yaml`, `blockout_build::build` to `sbsp` and collision, `map.new {template}`, `blockout.build` | invented-map tests: `verify::check` passes, random segments agree with `collision_build::query`, two builds are byte-equal; the courtyard rebuilt as structure boots (`maps.load`) and a pad script walks the ramp |
 | 3 | The tools (first part built: block-out mode as a tool mode of the World, the grid and gauges drawn from `blockout.gauges`, the box brush with grid snap, face handles, one undo step an edit; the Draft preview is the built faces as the `Block-out` layer of the viewport's Draft renderer, rebuilt after each edit; no strip over the World: the grid size is in the Show popover, new brushes cut by the Cut tool, the brush tool is a list on the toolbar, and the picked brush's form, material, size, group, snaps and verdicts are the `brush:<package>/<id>` Bench node (`controls::*` only); the Outline lists the brushes under one Block-out kind, groups as nodes, picked in step with the World; the brush tools (Box, Floor, Wall, Ramp, Wedge, Stairs, Platform, Cover, Pillar, Arch, Rock, Bridge), gauge and face snaps, groups. Left: the brush bench's Fields and Patches lenses, duplicate, array and mirror; Terrain, Zone and Plan are slices 5, 6 and 8) | Block-out mode: every brush tool, snaps, face handles, groups, undo, the brush bench, `blockout.mode`, `add`, `set`, `remove` | frame shots through the UI quality gate (`0b-block-out`, `0c-block-out-brush` with its bench, `0d-block-out-off`); `app::blockout_bench` (the node, its settings and edits), `ui::blockout` (the Outline's kind), `viewport::blockout` (the Draft's vertices); the courtyard built by socket calls equals the template's build, each tool's brush by `blockout.place`, a group's pick, move and remove as one undo step (`api::tests::blockout_edit_tests`); the snaps' maths and the tools' gestures (`app::blockout_tools`); the Outline's group nodes (`ui::blockout`); one frame shot a tool (`0e-block-out-<tool>`); the textured World: `0f-block-out-textured` (fixture pictures, no disc) and, with the disc (`--ignored`), `0f-block-out-textured-<set>` with each set's real shaders; `blockout-build` (the picks, UVs world-aligned across touching brushes), `viewport::blockout_textured` (looks, batches, the Quick page; every pick resolves on the disc), `app::blockout_bench` (the picker's sets, a face's own material) |
-| 4 | Live | edits into the running game, Draft light, Play here | `blockout.add` then a player standing on the brush with no `map.reload`; the edit-to-standing time in a dated note |
+| 4 | Live (written, not compiled: live instances for every structure edit, the structure's collision committed again for what an edit leaves behind, the fallback named in Problems, the bench's line, Play here, the bake on a bound reload; the game keeps instances (`world.instance.*`, `edit.collision.pairs`) and does not yet draw or collide with them) | edits into the running game, Draft light, Play here | `blockout.add` then a player standing on the brush with no `map.reload`; the edit-to-standing time in a dated note (the laptop measures it). Tests: `app::blockout_live::tests` (the calls of each edit kind against an invented game, the bake, the fallback rows, Play here off with no game), `agent::hot::instances::tests`, `agent::hot::collision::tests::pairs_read_what_a_commit_names_in_was` |
 | 5 | Terrain and materials | the height grid, the strokes, adaptive triangles, materials by rule (the starter set and the textured World are in slice 3) | a budget test at the largest size; `view.snapshot` top and eye views; a Warthog driven up a slope at the drive limit |
 | 6 | Plan and generator | `plan.yaml`, the Plan tool, `plan_gen`, `plan.*`, the prefabs | three fixture plans: byte-equal on a second run, every tip's check clean, the generated regions against the plan's outlines as an overlap figure |
 | 7 | Checks and the skill | `blockout.check`, `h2-blockout`, the proposal in the Generate drawer | the skill from a committed sketch of ours to a map that loads with every claimed mode ready and no problem left; the report's renders |

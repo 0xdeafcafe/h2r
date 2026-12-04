@@ -376,6 +376,7 @@ pub fn gather(app: &mut App, source: Option<&str>, checks: &[ContentCheck]) -> P
         }
         if wanted("build") {
             out.rows.extend(app.job_problem_rows());
+            out.rows.extend(app.blockout.live.problem_rows(app.blockout.map().unwrap_or_default()));
             out.ran.push(json!({
                 "source": "build", "check": "packages.load", "findings": set.problems.len()
             }));

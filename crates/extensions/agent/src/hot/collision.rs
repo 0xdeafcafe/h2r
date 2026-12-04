@@ -665,6 +665,22 @@ pub(super) fn add_methods<S>(
         Ok(reply)
     });
 
+    let (ed, g) = (Arc::clone(editor), Arc::clone(guest));
+    agent.add_game_method(method::EDIT_COLLISION_PAIRS, Access::Read, move |p, _| {
+        let o = object(&p)?;
+        let target = target(o.get("target"))?;
+        let mut ed = lock(&ed);
+        with(&g, |g| -> Result<Value, RpcError> {
+            let place = resolve(&mut ed, g, &target)?;
+            let mut pairs = serde_json::Map::new();
+            for s in &place.slots {
+                let (count, address) = pair_at(g, s.root)?;
+                pairs.insert(s.name.to_owned(), json!({"count": count, "address": address}));
+            }
+            Ok(json!({"pairs": pairs}))
+        })
+    });
+
     let (ed, g, probe, state_c, act, ed_edits, listeners_c) = (
         Arc::clone(editor),
         Arc::clone(guest),

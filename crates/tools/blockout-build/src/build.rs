@@ -192,6 +192,74 @@ fn narrow(p: [f64; 3]) -> [f32; 3] {
     [p[0] as f32, p[1] as f32, p[2] as f32]
 }
 
+/// One face of a live instance: its ring, wound counter-clockwise seen
+/// from outside, and the material it takes.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct InstanceFace {
+    pub ring: Vec<[f32; 3]>,
+    pub normal: [f32; 3],
+    pub material: String,
+}
+
+/// One convex piece of a live instance: its faces and its planes
+/// (`[nx, ny, nz, d]`, `n . p = d` on the plane, outward), which are its
+/// collision.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct InstanceHull {
+    pub faces: Vec<InstanceFace>,
+    pub planes: Vec<[f32; 4]>,
+}
+
+/// One structure brush as the paired game draws and collides with it
+/// before the structure is built again (docs/apps/studio/blockout.md, "Into
+/// the running game"): its convex hulls placed in the world, no cut
+/// applied. The same brush gives the same instance.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Instance {
+    pub id: String,
+    pub hulls: Vec<InstanceHull>,
+}
+
+/// The instance of structure brush `id` of `doc`.
+pub fn instance(doc: &Document, id: &str) -> Result<Instance> {
+    let b = doc
+        .brush(id)
+        .ok_or_else(|| Error::Build(format!("brush {id}: not in the document")))?;
+    if b.form != Form::Structure {
+        return Err(Error::Build(format!(
+            "brush {id}: only a structure brush is an instance, this one is a {}",
+            b.form.name()
+        )));
+    }
+    let shape = b
+        .def()
+        .generate()
+        .map_err(|e| Error::Build(format!("brush {id}: {e}")))?;
+    let size = b.size.map(|u| f32::from(u) / 100.0);
+    let place = Placement::new(b.at, size, b.yaw);
+    let mut hulls = Vec::new();
+    for h in &shape.hulls {
+        let convex = Convex::from_hull(h, 0, &place);
+        let mut faces = Vec::new();
+        for f in &convex.faces {
+            let Some(n) = f.normal() else { continue };
+            let normal = [n[0] as f32, n[1] as f32, n[2] as f32];
+            faces.push(InstanceFace {
+                ring: f.ring.iter().map(|p| narrow(*p)).collect(),
+                normal,
+                material: material_name(doc, b, role_name(normal)),
+            });
+        }
+        let planes = convex
+            .planes()
+            .into_iter()
+            .map(|(n, d)| [n[0] as f32, n[1] as f32, n[2] as f32, d as f32])
+            .collect();
+        hulls.push(InstanceHull { faces, planes });
+    }
+    Ok(Instance { id: b.id.clone(), hulls })
+}
+
 /// Builds `doc` (module docs). A document with no structure or clip brush
 /// builds nothing and is refused.
 pub fn build(doc: &Document, starter: &Starter) -> Result<Built> {

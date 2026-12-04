@@ -1,0 +1,413 @@
+//! Live instances (`world.instance.set`, `.remove`, `.clear`, `world.instances`;
+//! docs/extensions/agent/agent-api-edit.md, "Live instances"; docs/apps/studio/blockout.md,
+//! "Into the running game"): convex solids an editor puts in the running
+//! level without building the map again. An instance is a name, a light
+//! model and convex hulls; each hull has faces (a ring and a material) to
+//! draw and planes to collide with.
+//!
+//! This module is the set and its methods: it validates what comes in,
+//! keeps it for the map it was made for (a map change drops it) and says,
+//! in every answer, whether anything draws it and whether anything
+//! collides with it. The renderer and the collision world read
+//! [`snapshot`] and say so with [`Consumers`]; until they do, the answers
+//! say `drawn: false` and `collides: false` and the editor treats the edit
+//! as one it has to build and reload for.
+
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+
+use agent_proto::hot::method;
+use agent_proto::sim::SessionView;
+use agent_proto::{RpcError, code};
+use runtime::Guest;
+use serde_json::{Value, json};
+
+use super::{WithGuest, invalid, object, permit, with};
+use crate::{Access, Agent};
+
+/// Instances at once.
+pub const MAX_INSTANCES: usize = 1024;
+/// Characters of an id.
+pub const MAX_ID: usize = 64;
+/// Hulls of an instance.
+pub const MAX_HULLS: usize = 16;
+/// Faces of a hull.
+pub const MAX_FACES: usize = 64;
+/// Corners of a face.
+pub const MAX_RING: usize = 32;
+/// Planes of a hull.
+pub const MAX_PLANES: usize = 64;
+/// Characters of a material name.
+pub const MAX_MATERIAL: usize = 128;
+/// A coordinate's magnitude, world units.
+const LIMIT: f64 = 1.0e5;
+/// The light models: Quick (the sun and sky fill) and Draft (flat).
+pub const LIGHTS: [&str; 2] = ["quick", "draft"];
+
+/// One face to draw.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Face {
+    /// Counter-clockwise seen from outside.
+    pub ring: Vec<[f32; 3]>,
+    /// A starter material (`starter/<name>`), `dev`, or a shader's tag path.
+    pub material: String,
+}
+
+/// One convex piece.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Hull {
+    pub faces: Vec<Face>,
+    /// `[nx, ny, nz, d]`, outward, `n . p = d` on the plane.
+    pub planes: Vec<[f32; 4]>,
+}
+
+/// One live instance.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Instance {
+    pub id: String,
+    pub light: String,
+    pub hulls: Vec<Hull>,
+}
+
+/// The set of one map.
+#[derive(Debug, Default)]
+pub struct Set {
+    /// The map epoch the instances were made for.
+    epoch: u64,
+    map: BTreeMap<String, Instance>,
+    /// Counts every change, for a consumer to see that it has one to read.
+    rev: u64,
+}
+
+impl Set {
+    /// Drops the instances of another map.
+    pub fn at_epoch(&mut self, epoch: u64) {
+        if self.epoch != epoch {
+            self.epoch = epoch;
+            if !self.map.is_empty() {
+                self.map.clear();
+                self.rev += 1;
+            }
+        }
+    }
+
+    /// Adds or replaces `i`.
+    pub fn put(&mut self, i: Instance) -> Result<(), String> {
+        if !self.map.contains_key(&i.id) && self.map.len() >= MAX_INSTANCES {
+            return Err(format!("{} instances are live: remove some before adding {}", self.map.len(), i.id));
+        }
+        self.map.insert(i.id.clone(), i);
+        self.rev += 1;
+        Ok(())
+    }
+
+    /// Whether `id` was there.
+    pub fn remove(&mut self, id: &str) -> bool {
+        let had = self.map.remove(id).is_some();
+        if had {
+            self.rev += 1;
+        }
+        had
+    }
+
+    /// How many were there.
+    pub fn clear(&mut self) -> usize {
+        let n = self.map.len();
+        if n > 0 {
+            self.map.clear();
+            self.rev += 1;
+        }
+        n
+    }
+
+    pub fn len(&self) -> usize {
+        self.map.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.map.is_empty()
+    }
+
+    pub fn rev(&self) -> u64 {
+        self.rev
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &Instance> {
+        self.map.values()
+    }
+}
+
+/// What reads the set: set by the renderer and the collision world once
+/// they do.
+#[derive(Debug, Default)]
+pub struct Consumers {
+    drawn: AtomicBool,
+    collides: AtomicBool,
+}
+
+impl Consumers {
+    pub fn set_drawn(&self, on: bool) {
+        self.drawn.store(on, Ordering::Relaxed);
+    }
+
+    pub fn set_collides(&self, on: bool) {
+        self.collides.store(on, Ordering::Relaxed);
+    }
+
+    pub fn drawn(&self) -> bool {
+        self.drawn.load(Ordering::Relaxed)
+    }
+
+    pub fn collides(&self) -> bool {
+        self.collides.load(Ordering::Relaxed)
+    }
+}
+
+static SET: OnceLock<Mutex<Set>> = OnceLock::new();
+static CONSUMERS: OnceLock<Consumers> = OnceLock::new();
+
+fn lock() -> MutexGuard<'static, Set> {
+    SET.get_or_init(Mutex::default).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The consumers' switches.
+pub fn consumers() -> &'static Consumers {
+    CONSUMERS.get_or_init(Consumers::default)
+}
+
+/// The change count and the instances of map epoch `epoch`.
+pub fn snapshot(epoch: u64) -> (u64, Vec<Instance>) {
+    let mut set = lock();
+    set.at_epoch(epoch);
+    (set.rev(), set.iter().cloned().collect())
+}
+
+fn number(v: &Value, at: &str) -> Result<f32, String> {
+    let n = v.as_f64().ok_or_else(|| format!("{at}: not a number"))?;
+    if !n.is_finite() || n.abs() > LIMIT {
+        return Err(format!("{at}: {n} is not within {LIMIT} world units"));
+    }
+    Ok(n as f32)
+}
+
+fn point(v: &Value, at: &str) -> Result<[f32; 3], String> {
+    let a = v.as_array().filter(|a| a.len() == 3).ok_or_else(|| format!("{at}: [x, y, z]"))?;
+    Ok([number(&a[0], at)?, number(&a[1], at)?, number(&a[2], at)?])
+}
+
+fn list<'a>(v: &'a Value, at: &str, max: usize) -> Result<&'a Vec<Value>, String> {
+    let a = v.as_array().ok_or_else(|| format!("{at}: a list"))?;
+    if a.is_empty() || a.len() > max {
+        return Err(format!("{at}: 1 to {max} entries, not {}", a.len()));
+    }
+    Ok(a)
+}
+
+/// One instance of a request, checked.
+pub fn parse(v: &Value, at: &str) -> Result<Instance, String> {
+    let id = v["id"].as_str().ok_or_else(|| format!("{at}.id: a string"))?;
+    if id.is_empty() || id.len() > MAX_ID || !id.chars().all(|c| c.is_ascii_graphic()) {
+        return Err(format!("{at}.id: 1 to {MAX_ID} printable ASCII characters"));
+    }
+    let light = v["light"].as_str().unwrap_or("quick");
+    if !LIGHTS.contains(&light) {
+        return Err(format!("{at}.light: one of {}", LIGHTS.join(", ")));
+    }
+    let mut hulls = Vec::new();
+    for (h, hull) in list(&v["hulls"], &format!("{at}.hulls"), MAX_HULLS)?.iter().enumerate() {
+        let at_h = format!("{at}.hulls[{h}]");
+        let mut faces = Vec::new();
+        for (f, face) in list(&hull["faces"], &format!("{at_h}.faces"), MAX_FACES)?.iter().enumerate() {
+            let at_f = format!("{at_h}.faces[{f}]");
+            let ring = list(&face["ring"], &format!("{at_f}.ring"), MAX_RING)?;
+            if ring.len() < 3 {
+                return Err(format!("{at_f}.ring: a face has 3 corners at least"));
+            }
+            let ring = ring
+                .iter()
+                .enumerate()
+                .map(|(p, c)| point(c, &format!("{at_f}.ring[{p}]")))
+                .collect::<Result<Vec<_>, _>>()?;
+            let material = face["material"].as_str().unwrap_or_default();
+            if material.is_empty() || material.len() > MAX_MATERIAL {
+                return Err(format!("{at_f}.material: 1 to {MAX_MATERIAL} characters"));
+            }
+            faces.push(Face { ring, material: material.to_owned() });
+        }
+        let mut planes = Vec::new();
+        if !hull["planes"].is_null() {
+            for (p, plane) in list(&hull["planes"], &format!("{at_h}.planes"), MAX_PLANES)?.iter().enumerate() {
+                let at_p = format!("{at_h}.planes[{p}]");
+                let a = plane.as_array().filter(|a| a.len() == 4).ok_or_else(|| format!("{at_p}: [nx, ny, nz, d]"))?;
+                let plane = [
+                    number(&a[0], &at_p)?,
+                    number(&a[1], &at_p)?,
+                    number(&a[2], &at_p)?,
+                    number(&a[3], &at_p)?,
+                ];
+                let len = (plane[0] * plane[0] + plane[1] * plane[1] + plane[2] * plane[2]).sqrt();
+                if !(0.99..=1.01).contains(&len) {
+                    return Err(format!("{at_p}: the normal has length {len}, not 1"));
+                }
+                planes.push(plane);
+            }
+        }
+        hulls.push(Hull { faces, planes });
+    }
+    Ok(Instance { id: id.to_owned(), light: light.to_owned(), hulls })
+}
+
+fn json_of(i: &Instance) -> Value {
+    json!({
+        "id": i.id,
+        "light": i.light,
+        "hulls": i.hulls.len(),
+        "faces": i.hulls.iter().map(|h| h.faces.len()).sum::<usize>(),
+        "planes": i.hulls.iter().map(|h| h.planes.len()).sum::<usize>(),
+    })
+}
+
+fn flags() -> Value {
+    json!({"drawn": consumers().drawn(), "collides": consumers().collides()})
+}
+
+pub(super) fn add_methods<S>(agent: &Agent, guest: &WithGuest, session: &Arc<S>)
+where
+    S: Fn(&Guest, &crate::GameCtx<'_>) -> SessionView + Send + Sync + 'static,
+{
+    let (g, probe) = (Arc::clone(guest), Arc::clone(session));
+    agent.add_game_method(method::WORLD_INSTANCE_SET, Access::Act, move |p, ctx| {
+        let o = object(&p)?;
+        let listed = o.get("instances").ok_or_else(|| invalid("instances: a list of instances"))?;
+        let parsed = list(listed, "instances", MAX_INSTANCES)
+            .and_then(|a| a.iter().enumerate().map(|(i, v)| parse(v, &format!("instances[{i}]"))).collect::<Result<Vec<_>, _>>())
+            .map_err(invalid)?;
+        with(&g, |g| permit(probe(g, ctx), &p, ctx.epoch))?;
+        let mut set = lock();
+        set.at_epoch(ctx.map_epoch);
+        let n = parsed.len();
+        for i in parsed {
+            set.put(i).map_err(|e| RpcError::new(code::UNAVAILABLE, e))?;
+        }
+        let mut reply = flags();
+        reply["set"] = json!(n);
+        reply["live"] = json!(set.len());
+        Ok(reply)
+    });
+
+    let (g, probe) = (Arc::clone(guest), Arc::clone(session));
+    agent.add_game_method(method::WORLD_INSTANCE_REMOVE, Access::Act, move |p, ctx| {
+        let o = object(&p)?;
+        let ids = o
+            .get("ids")
+            .and_then(Value::as_array)
+            .ok_or_else(|| invalid("ids: a list of instance ids"))?;
+        with(&g, |g| permit(probe(g, ctx), &p, ctx.epoch))?;
+        let mut set = lock();
+        set.at_epoch(ctx.map_epoch);
+        let removed = ids.iter().filter_map(Value::as_str).filter(|id| set.remove(id)).count();
+        let mut reply = flags();
+        reply["removed"] = json!(removed);
+        reply["live"] = json!(set.len());
+        Ok(reply)
+    });
+
+    let (g, probe) = (Arc::clone(guest), Arc::clone(session));
+    agent.add_game_method(method::WORLD_INSTANCE_CLEAR, Access::Act, move |p, ctx| {
+        with(&g, |g| permit(probe(g, ctx), &p, ctx.epoch))?;
+        let mut set = lock();
+        set.at_epoch(ctx.map_epoch);
+        let mut reply = flags();
+        reply["cleared"] = json!(set.clear());
+        reply["live"] = json!(0);
+        Ok(reply)
+    });
+
+    agent.add_game_method(method::WORLD_INSTANCES, Access::Read, move |_, ctx| {
+        let mut set = lock();
+        set.at_epoch(ctx.map_epoch);
+        let mut reply = flags();
+        reply["rev"] = json!(set.rev());
+        reply["instances"] = json!(set.iter().map(json_of).collect::<Vec<_>>());
+        Ok(reply)
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn square(id: &str) -> Value {
+        json!({
+            "id": id,
+            "hulls": [{
+                "faces": [{"ring": [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], "material": "dev"}],
+                "planes": [[0, 0, -1, 0]],
+            }],
+        })
+    }
+
+    #[test]
+    fn a_request_is_checked_and_named_by_where_it_fails() {
+        let i = parse(&square("blockout:ramp"), "instances[0]").unwrap();
+        assert_eq!((i.id.as_str(), i.light.as_str(), i.hulls.len()), ("blockout:ramp", "quick", 1));
+        assert_eq!(i.hulls[0].faces[0].ring.len(), 4);
+
+        let mut bad = square("b");
+        bad["hulls"][0]["faces"][0]["ring"] = json!([[0, 0, 0], [1, 0, 0]]);
+        assert!(parse(&bad, "instances[3]").unwrap_err().starts_with("instances[3].hulls[0].faces[0].ring"));
+        let mut bad = square("b");
+        bad["hulls"][0]["faces"][0]["ring"][1] = json!([1.0e9, 0, 0]);
+        assert!(parse(&bad, "i").unwrap_err().contains("ring[1]"));
+        let mut bad = square("b");
+        bad["hulls"][0]["planes"] = json!([[0, 0, -2, 0]]);
+        assert!(parse(&bad, "i").unwrap_err().contains("not 1"));
+        let mut bad = square("b");
+        bad["hulls"][0]["faces"][0]["material"] = json!("");
+        assert!(parse(&bad, "i").unwrap_err().contains("material"));
+        let mut bad = square("b");
+        bad["light"] = json!("bake");
+        assert!(parse(&bad, "i").unwrap_err().contains("light"));
+        assert!(parse(&square(""), "i").unwrap_err().contains("id"));
+        assert!(parse(&json!({"id": "x", "hulls": []}), "i").unwrap_err().contains("hulls"));
+    }
+
+    #[test]
+    fn the_set_puts_replaces_removes_and_clears_and_has_a_ceiling() {
+        let mut set = Set::default();
+        let a = parse(&square("a"), "i").unwrap();
+        set.put(a.clone()).unwrap();
+        set.put(a).unwrap();
+        assert_eq!(set.len(), 1, "the same id replaces");
+        let rev = set.rev();
+        assert!(!set.remove("zzz"));
+        assert_eq!(set.rev(), rev, "removing what is not there changes nothing");
+        assert!(set.remove("a"));
+        for n in 0..MAX_INSTANCES {
+            set.put(parse(&square(&format!("b{n}")), "i").unwrap()).unwrap();
+        }
+        assert!(set.put(parse(&square("one-too-many"), "i").unwrap()).is_err());
+        assert_eq!(set.clear(), MAX_INSTANCES);
+        assert!(set.is_empty());
+    }
+
+    #[test]
+    fn a_new_map_drops_the_instances_of_the_old() {
+        let mut set = Set::default();
+        set.at_epoch(1);
+        set.put(parse(&square("a"), "i").unwrap()).unwrap();
+        set.at_epoch(1);
+        assert_eq!(set.len(), 1);
+        set.at_epoch(2);
+        assert!(set.is_empty());
+    }
+
+    #[test]
+    fn the_consumers_say_what_reads_the_set() {
+        let c = Consumers::default();
+        assert!(!c.drawn() && !c.collides());
+        c.set_drawn(true);
+        assert!(c.drawn() && !c.collides());
+    }
+}

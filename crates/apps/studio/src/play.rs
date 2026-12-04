@@ -14,6 +14,7 @@
 //! calls its methods; tests drive it against the agent crate's server.
 
 pub mod auto;
+mod blockout_live;
 pub mod camera;
 pub(crate) mod display;
 pub mod input;
@@ -1032,6 +1033,7 @@ impl Play {
         self.send_script_preview(app, now);
         self.send_shader_overrides(app);
         self.drive_camera(app);
+        self.drive_blockout(app);
         self.drive_overlays(app);
         self.drive_input(app);
         self.engine_pump(app, now);
@@ -1149,6 +1151,7 @@ impl Play {
                         self.game_refusal(app, why);
                     }
                 }
+                Request::PlayHere => self.teleport_to_camera(app),
                 Request::PlayerMoveRefused(scope, why) => {
                     if scope == self.move_context(app) {
                         self.game_refusal(app, why);
