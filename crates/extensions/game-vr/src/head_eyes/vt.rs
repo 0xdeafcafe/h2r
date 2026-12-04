@@ -163,8 +163,6 @@ unsafe extern "C" {
 struct Ctx {
     sink: Box<dyn Fn(Vec<u8>) + Send + Sync>,
     failed: Mutex<Option<String>>,
-    /// Frames submitted and not yet answered ([`hevc_units::InFlight`]).
-    gate: Arc<hevc_units::InFlight>,
 }
 
 impl Ctx {
@@ -179,9 +177,6 @@ extern "C" fn output(refcon: *mut c_void, _frame: *mut c_void, status: OSStatus,
     // SAFETY: `refcon` is the `Ctx` `Session::new` leaked and frees only
     // after the session is invalidated, which waits out this callback.
     let ctx = unsafe { &*(refcon as *const Ctx) };
-    // Every submitted frame answers once, a dropped or failed one too: its
-    // place is free for the next submit.
-    ctx.gate.end();
     if status != 0 || sample.is_null() {
         // A dropped frame has a null sample and no error; a failed one has a status.
         if status != 0 {
@@ -345,21 +340,7 @@ pub struct Session {
     frame: i64,
     /// The pool handle given out to the readback, withdrawn on drop.
     lent: Option<Arc<Lender>>,
-    /// Frames inside the session; shared with the output callback.
-    gate: Arc<hevc_units::InFlight>,
-    /// Flushes each submitted frame on its own thread, so the encoder
-    /// thread is free to submit the next one ([`Session::submit`]).
-    completer: Option<(std::sync::mpsc::Sender<CMTime>, std::thread::JoinHandle<()>)>,
 }
-
-static STALL_SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// A session handle moved to the completer thread.
-struct RawSession(CFTypeRef);
-
-// SAFETY: VideoToolbox sessions take calls from any thread; the completer
-// is joined before the session is invalidated.
-unsafe impl Send for RawSession {}
 
 impl Session {
     /// A session for even `size` NV12 pictures at `mbps`; each encoded
@@ -369,8 +350,7 @@ impl Session {
         mbps: u32,
         sink: Box<dyn Fn(Vec<u8>) + Send + Sync>,
     ) -> Result<Session, String> {
-        let gate = Arc::new(hevc_units::InFlight::new(hevc_units::MAX_IN_FLIGHT));
-        let ctx = Box::into_raw(Box::new(Ctx { sink, failed: Mutex::new(None), gate: gate.clone() }));
+        let ctx = Box::into_raw(Box::new(Ctx { sink, failed: Mutex::new(None) }));
         // SAFETY: plain framework calls; every object made here is
         // released on both the error and the success paths.
         unsafe {
@@ -409,7 +389,7 @@ impl Session {
             }
             let force_key = dictionary(&[(kVTEncodeFrameOptionKey_ForceKeyFrame, kCFBooleanTrue)]);
             LIVE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let mut session = Session { raw, ctx, force_key, size, mbps, epoch: 0, frame: 0, lent: None, gate, completer: None };
+            let mut session = Session { raw, ctx, force_key, size, mbps, epoch: 0, frame: 0, lent: None };
             let mut delay_status = None;
             for (key, value, essential) in hevc_units::properties(mbps) {
                 let status = session.set(key, value);
@@ -445,7 +425,6 @@ impl Session {
             if status != 0 {
                 return Err(format!("VTCompressionSessionPrepareToEncodeFrames: OSStatus {status}"));
             }
-            session.completer = Some(session.start_completer());
             Ok(session)
         }
     }
@@ -579,13 +558,6 @@ impl Session {
             }
             let pts = CMTime { value: self.frame, timescale: hevc_units::FRAME_RATE, flags: VALID, epoch: 0 };
             self.frame += 1;
-            // At most [`hevc_units::MAX_IN_FLIGHT`] frames inside: a third
-            // waits here for the oldest to leave, so the inbox, not the
-            // encoder's queue, holds the newest frame meanwhile.
-            self.gate.begin(hevc_units::STALL);
-            if self.gate.stalls() == 1 && !STALL_SAID.swap(true, std::sync::atomic::Ordering::Relaxed) {
-                eprintln!("head eyes: the encoder gave no frame back for {:?}; its in-flight count was reset", hevc_units::STALL);
-            }
             let mut flags = 0u32;
             let status = VTCompressionSessionEncodeFrame(
                 self.raw,
@@ -597,54 +569,27 @@ impl Session {
                 &mut flags,
             );
             if status != 0 {
-                self.gate.end();
                 return Err(format!("VTCompressionSessionEncodeFrame: OSStatus {status}"));
             }
-            // Emit the frame now, not when the next one arrives, whatever
-            // the encoder's delay setting: the completer thread flushes up
-            // to this frame, and this thread goes on to submit the next.
-            if let Some((frames, _)) = &self.completer {
-                let _ = frames.send(pts);
+            // Emit the frame now, not when the next one arrives: whatever
+            // the encoder's delay setting, this frame's output is out
+            // (the callback has run) when the call returns. A failure only
+            // means the frame may come later.
+            let status = VTCompressionSessionCompleteFrames(self.raw, pts);
+            if status != 0 {
+                static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+                if !SAID.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                    eprintln!("head eyes: CompleteFrames failed (OSStatus {status}); frames may leave the encoder late");
+                }
             }
             Ok(())
         }
-    }
-
-    /// The thread that calls `VTCompressionSessionCompleteFrames` for each
-    /// submitted frame in order. The call blocks until the frame's encode
-    /// is done; made on the submitting thread it kept one frame inside the
-    /// encoder and held the next submit back by a whole encode.
-    fn start_completer(&self) -> (std::sync::mpsc::Sender<CMTime>, std::thread::JoinHandle<()>) {
-        let (send, receive) = std::sync::mpsc::channel::<CMTime>();
-        let raw = RawSession(self.raw);
-        let handle = std::thread::Builder::new()
-            .name("vt-complete".to_owned())
-            .spawn(move || {
-                let raw = raw;
-                for pts in receive {
-                    // SAFETY: the session outlives this thread (`Drop` joins it first).
-                    let status = unsafe { VTCompressionSessionCompleteFrames(raw.0, pts) };
-                    if status != 0 {
-                        static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-                        if !SAID.swap(true, std::sync::atomic::Ordering::Relaxed) {
-                            eprintln!("head eyes: CompleteFrames failed (OSStatus {status}); frames may leave the encoder late");
-                        }
-                    }
-                }
-            })
-            .expect("spawning the vt-complete thread");
-        (send, handle)
     }
 }
 
 impl Drop for Session {
     fn drop(&mut self) {
         LIVE.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
-        // The completer first: it calls into the session.
-        if let Some((frames, thread)) = self.completer.take() {
-            drop(frames);
-            let _ = thread.join();
-        }
         // SAFETY: invalidating waits out the output callback, so the
         // context is free to go after it.
         unsafe {
