@@ -69,6 +69,7 @@ pub mod package_doc;
 pub mod package_set;
 pub mod panel_state;
 pub mod bench_stage;
+pub mod grip_draft;
 pub mod preview_switch;
 pub mod problems;
 pub mod review;

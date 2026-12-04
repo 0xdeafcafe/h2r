@@ -60,6 +60,7 @@ mod tool_options;
 mod markers_check;
 pub(crate) mod bench;
 mod bench_compare;
+mod bench_draft;
 mod world;
 pub(crate) use world::move_place as world_move;
 mod mirror;

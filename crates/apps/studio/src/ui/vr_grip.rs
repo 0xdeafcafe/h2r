@@ -81,6 +81,8 @@ pub(super) fn draw(ui: &Ui, app: &mut App, doc: Doc, actions: &mut Vec<Action>, 
         if let Some(why) = &invalid {
             ui.text_wrapped(why);
         }
+        ui.separator();
+        draft_picture(ui, &draft);
         let preview_blocked = play.grip_preview_blocked(app);
         {
             let _disabled =
@@ -100,6 +102,47 @@ pub(super) fn draw(ui: &Ui, app: &mut App, doc: Doc, actions: &mut Vec<Action>, 
             }
         }
     });
+}
+
+/// The Draft: the weapon, the hand and the contact drawn from `doc`, no game
+/// needed, redrawn from the document each frame (`app::grip_draft`).
+/// **Preview contact in game** below is the Game view of the same grip.
+fn draft_picture(ui: &Ui, doc: &agent_proto::VrGripDoc) {
+    use crate::app::grip_draft::{BACKGROUND, Draft, Prim, SIZE, imgui_colour};
+    ui.text("Draft");
+    ui.text_disabled("Side (left) and top (right). Barrel, hand box and thumb, contact.");
+    let origin = ui.cursor_screen_pos();
+    let width = ui.content_region_avail()[0].clamp(160.0, SIZE[0] as f32);
+    let k = width / SIZE[0] as f32;
+    ui.dummy([width, SIZE[1] as f32 * k]);
+    let dl = ui.get_window_draw_list();
+    let at = |p: [f32; 2]| [origin[0] + p[0] * k, origin[1] + p[1] * k];
+    dl.add_rect(origin, at([SIZE[0] as f32, SIZE[1] as f32]), imgui_colour(BACKGROUND))
+        .filled(true)
+        .build();
+    let Some(draft) = Draft::of(doc) else {
+        ui.text_disabled("No draft: fix the grip's problem above.");
+        return;
+    };
+    for prim in &draft.prims {
+        match *prim {
+            Prim::Line { a, b, width, colour } => {
+                dl.add_line(at(a), at(b), imgui_colour(colour)).thickness(width * k).build();
+            }
+            Prim::Disc { c, r, colour } => {
+                dl.add_circle(at(c), r * k, imgui_colour(colour)).filled(true).build();
+            }
+            Prim::Square { c, half, colour } => {
+                dl.add_rect(
+                    at([c[0] - half, c[1] - half]),
+                    at([c[0] + half, c[1] + half]),
+                    imgui_colour(colour),
+                )
+                .filled(true)
+                .build();
+            }
+        }
+    }
 }
 
 fn centimetres(ui: &Ui, label: &str, position: &mut [f32; 3]) -> bool {
