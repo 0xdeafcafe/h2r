@@ -792,7 +792,7 @@ pub struct Spots {
 
 // ---- superbounce.assist, superbounce.assist_test (the fall assist) ----
 //
-// The hold-X assist (crates/extensions/game/src/superbounce_assist.rs;
+// The hold-X assist (crates/extensions/game-superbounce/src/superbounce_assist.rs;
 // docs/live/superbounce/superbounce.md, "Hold X: the fall assist").
 
 /// `superbounce.assist`: whether the fall assist is steering the player,
@@ -921,7 +921,7 @@ pub struct AssistTest {
 
 // ---- superbounce.verify (trials of the spots in the game) ----
 //
-// The verifier (crates/extensions/game/src/superbounce_verify.rs;
+// The verifier (crates/extensions/game-superbounce/src/superbounce_verify.rs;
 // docs/live/superbounce/superbounce.md, "Verifying spots").
 
 /// `superbounce.verify`: starts a batch of trials of the loaded map's spots,
@@ -1285,7 +1285,7 @@ pub struct VerifyReport {
 // ---- superbounce.ghosts, superbounce.ghost_show (ghost runs) ----
 //
 // Recorded runs that bounced off a spot, shown on request
-// (crates/extensions/game/src/superbounce_ghost.rs; docs/live/superbounce/superbounce.md,
+// (crates/extensions/game-superbounce/src/superbounce_ghost.rs; docs/live/superbounce/superbounce.md,
 // "Ghost runs").
 
 /// `superbounce.ghosts`: the loaded map's ghost runs, the one the player

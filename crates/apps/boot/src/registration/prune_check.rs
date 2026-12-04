@@ -579,6 +579,26 @@ fn the_object_getter_bodies_are_dropped_from_the_shared_image() {
     }
 }
 
+/// The present `0x13f10` (replaced in every profile) and the disc-error
+/// picture blit `0x13d80` it alone calls are both left out of the image.
+/// Needs the graph to ignore `analyze::prune::NOT_CODE_REFS` (the AI
+/// routine's `[ecx+0x140bc]` at `0x2724f4`), the one hold that kept the
+/// present.
+#[test]
+fn the_present_and_its_blit_are_dropped_from_the_shared_image() {
+    let Some(c) = ctx() else { return };
+    use guest_layout::points;
+    for point in [&points::RENDER_PRESENT, &points::RENDER_PRESENT_BLIT] {
+        assert!(
+            c.replaced.entries.contains_key(&point.base) && c.keep.dropped.contains_key(&point.base),
+            "{} ({:#010x}) is still in the lift: {}",
+            point.name,
+            point.base,
+            analyze::prune::why(&c.graph, &c.keep, point.base),
+        );
+    }
+}
+
 /// What the plans declare Rust calls or resumes at: `calls_guest` points
 /// and every hook's continuation sites.
 fn declared_targets(plans: &[hooks::Plan]) -> Vec<Target> {

@@ -10,6 +10,16 @@ license.workspace = true
 game-core = { path = "../game-core", default-features = false }
 # The headset's modules (docs/dev/crate-structure.md); they answer to `game::x` through `pub use game_vr::*`.
 game-vr = { path = "../game-vr", default-features = false }
+# The Superbounce and Pogo Stick modules (docs/dev/crate-structure.md); they answer to `game::x` through `pub use game_superbounce::*`.
+game-superbounce = { path = "../game-superbounce", default-features = false }
+# The Halo 1 modules (docs/dev/crate-structure.md); they answer to `game::x` through `pub use game_h1::*`.
+game-h1 = { path = "../game-h1", default-features = false }
+# The rules runtime, the Firefight host and the actors' net modules (docs/dev/crate-structure.md); they answer to `game::x` through `pub use game_rules::*`.
+game-rules = { path = "../game-rules", default-features = false, optional = true }
+# The Forge's modules (docs/dev/crate-structure.md); they answer to `game::x` through `pub use game_forge::*`.
+game-forge = { path = "../game-forge", default-features = false }
+# Theater's modules (docs/dev/crate-structure.md); they answer to `game::x` through `pub use game_theater::*`.
+game-theater = { path = "../game-theater", default-features = false }
 mem-watch.workspace = true
 forge.workspace = true
 forge-doc.workspace = true
@@ -156,8 +166,8 @@ perf = { path = "../../tools/perf", optional = true }
 # Invented UI map templates for the package parity tests.
 ui-fixture = ["game-core/ui-fixture"]
 default = ["gpu", "movie-playback", "local-io", "test-maps", "rules"]
-desktop-runtime = ["game-core/desktop-runtime", "game-vr/desktop-runtime", "render-bridge/native-render", "recomp/desktop-runtime"]
-gpu = ["game-core/gpu", "game-vr/gpu", "desktop-runtime", "gfx/gpu", "agent/render-overrides", "dep:wgpu", "dep:native-render", "dep:shaders", "dep:hot-render", "dep:hud-edit", "head-eyes"]
+desktop-runtime = ["game-core/desktop-runtime", "game-superbounce/desktop-runtime", "game-h1/desktop-runtime", "game-vr/desktop-runtime", "render-bridge/native-render", "recomp/desktop-runtime", "game-rules?/desktop-runtime", "game-forge/desktop-runtime", "game-theater/desktop-runtime"]
+gpu = ["game-core/gpu", "game-superbounce/gpu", "game-h1/gpu", "game-vr/gpu", "desktop-runtime", "gfx/gpu", "agent/render-overrides", "dep:wgpu", "dep:native-render", "dep:shaders", "dep:hot-render", "dep:hud-edit", "head-eyes", "game-rules?/gpu", "game-forge/gpu", "game-theater/gpu"]
 # The disc's movies played (movies_glue.rs, docs/platform/bink-hle/bink-hle.md): the
 # Bink HLE's player and its .bik decoder, which build for wasm32 too. The
 # decoder is GPL-3.0-or-later (crates/platform/bink-hle/Cargo.toml).
@@ -173,7 +183,7 @@ perf = ["game-core/perf", "dep:perf"]
 test-maps = ["game-core/test-maps"]
 # The rules host runtime (rules/, docs/formats/rules/rules-engine.md): compiled
 # in; the `rules` entry of H2_FEATURES turns it on.
-rules = ["game-core/rules", "dep:rules"]
+rules = ["game-core/rules", "dep:rules", "dep:game-rules", "game-rules/rules"]
 # The eye stream's H.264 encode of the presented frame (head_eyes.rs,
 # docs/extensions/game/vr-head-look.md "The eye stream"): a sidecar
 # ffmpeg, raw RGBA in on its stdin and Annex-B out on its stdout (the

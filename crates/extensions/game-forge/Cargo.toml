@@ -1,0 +1,69 @@
+[package]
+name = "game-forge"
+description = "The Forge's side of our additions to the game: the monitor's controls, glue, HUD and readout, the Forge map and screens, and the monitor's model, above game-rules and below game (docs/extensions/forge/forge-map-variants.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+# Firefight's wave sets, which the Forge's waves screen edits.
+firefight = { path = "../../formats/firefight" }
+# The core every Forge module reads (docs/dev/crate-structure.md); its modules answer to `crate::x` here through a private glob.
+# `rules`: every mode runs on the rules engine, and game-core does not
+# build without it, so `-p game-forge` alone asks for it too.
+game-core = { path = "../game-core", default-features = false, features = ["rules"] }
+# The Forge reads the rules runtime, Firefight and the actors' net modules (`crate::rules::x`, `crate::firefight::x`).
+game-rules = { path = "../game-rules", default-features = false, features = ["rules"] }
+forge.workspace = true
+forge-doc.workspace = true
+forge-shapes = { path = "../../formats/forge-shapes" }
+game-markers = { path = "../../formats/game-markers" }
+guest-layout = { path = "../../hooking/guest-layout" }
+render-bridge = { path = "../../rewrites/render-bridge", default-features = false }
+film = { path = "../../live/film" }
+runtime.workspace = true
+vfs.workspace = true
+content.workspace = true
+tags.workspace = true
+sim-state.workspace = true
+coop = { path = "../../live/coop" }
+map.workspace = true
+settings = { path = "../../formats/settings" }
+hooks = { path = "../../hooking/hooks", default-features = false }
+engine = { path = "../../rewrites/engine", features = ["runtime-glue"] }
+variants = { path = "../../formats/variants" }
+anyhow.workspace = true
+gfx = { path = "../../platform/gfx", default-features = false }
+frame-types = { path = "../../platform/frame-types" }
+wgpu = { version = "30", optional = true }
+native-render = { path = "../../rewrites/native-render", optional = true }
+frame-scene = { path = "../../rewrites/frame-scene" }
+live-hle = { path = "../../live/live-hle" }
+live-telemetry = { path = "../../live/live-telemetry" }
+hud-kit-core.workspace = true
+live-proto.workspace = true
+input = { path = "../../platform/input", default-features = false }
+bots = { path = "../../live/bots" }
+background.workspace = true
+timeline = { path = "../../runtime/timeline" }
+logging.workspace = true
+agent = { path = "../agent", default-features = false }
+agent-proto = { path = "../agent-proto" }
+hot-tags = { path = "../hot-tags" }
+serde_json.workspace = true
+
+[features]
+# Each feature turns on the same feature of the core and the rules crate, and this crate's own deps.
+# `gpu` by default, as `game`'s defaults have it, so `-p game-forge` alone
+# builds and tests what the game runs; `game` takes this crate with
+# default-features = false and passes its own.
+default = ["gpu"]
+desktop-runtime = ["game-core/desktop-runtime", "game-rules/desktop-runtime", "render-bridge/native-render"]
+gpu = ["game-core/gpu", "game-rules/gpu", "desktop-runtime", "gfx/gpu", "dep:wgpu", "dep:native-render"]
+
+[dev-dependencies]
+# Core's shared test helpers for the Forge modules' tests.
+game-core = { path = "../game-core", default-features = false, features = ["testing"] }
+
+[lints]
+workspace = true

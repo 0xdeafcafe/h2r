@@ -1,7 +1,7 @@
 # Theater: watching a film in the game
 
 Status: Partly built. The film library, the film page, the controls, the playback bar, the pause menu, the recording of every game and the Live film routes are built. The full-fidelity state track and the state playback that draws from it are design, being built; until they land, Watch plays a film by exact replay.
-Code: `crates/extensions/game/src/theater.rs` (`Session`), `crates/extensions/game/src/theater_ui/` (the library, film page, bar and pause menu), `crates/extensions/game/src/theater/camera.rs` (the camera rig), `crates/rewrites/hud-kit-core/src/views/theater.rs` (the bar's HUD). Tests: `crates/extensions/game/src/theater/tests.rs`, `crates/extensions/game/src/theater_ui/`.
+Code: `crates/extensions/game-theater/src/theater.rs` (`Session`), `crates/extensions/game-theater/src/theater_ui/` (the library, film page, bar and pause menu), `crates/extensions/game-theater/src/theater/camera.rs` (the camera rig), `crates/rewrites/hud-kit-core/src/views/theater.rs` (the bar's HUD). Tests: `crates/extensions/game-theater/src/theater/tests.rs`, `crates/extensions/game-theater/src/theater_ui/`.
 Switch: [`H2_THEATER_*` and `film-autorecord`](../../runtime/switches.md).
 
 There are two products. Both read a game that was recorded once, and they share one game clock, one event model and keyframe-then-forward seeking.
@@ -50,7 +50,7 @@ Objects and events stay exact across builds. Cosmetics stay exact until the part
 
 ## Playing the state track
 
-`theater_state::Playback` steps the track's frames at 30 Hz and the particles from each start's seed; `extensions/game/src/theater/state_watch.rs` turns each display frame into the scene the renderer draws.
+`theater_state::Playback` steps the track's frames at 30 Hz and the particles from each start's seed; `extensions/game-theater/src/theater/state_watch.rs` turns each display frame into the scene the renderer draws.
 
 ```
 display frame -> Playback::advance -> sample -> Rig::camera -> set_view
@@ -91,7 +91,7 @@ Select **THEATER** between **System Link** and **Settings** on the main menu. Th
 | List | 13 rows. Up and Down stop at Sort and at the last film (no wrap). The library opens before its films are read; `list_class::bind_rows` gives new rows to item widgets, and `Rows::wraps` clears the list's wrap flag (`+0x7c`). |
 | Row | the level's name as the game shows it and the game type, or the clip's title |
 | Details | map picture, date, running time and match information for the highlighted row; an empty library explains how to record, save or mark a clip |
-| Geometry | `crates/extensions/game/src/theater_ui/pages.rs`; preview samples include an empty library and a scrolled 25-film list |
+| Geometry | `crates/extensions/game-theater/src/theater_ui/pages.rs`; preview samples include an empty library and a scrolled 25-film list |
 
 | Tab | Holds |
 |---|---|

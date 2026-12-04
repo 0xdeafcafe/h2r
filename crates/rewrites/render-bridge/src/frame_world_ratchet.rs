@@ -33,7 +33,7 @@ const ALLOWED: &[(&str, usize)] = &[
     // The agent's `sim.lights` answer, between ticks, on the connection's thread.
     ("extensions/game/src/lights_agent.rs", 2),
     // The film recorder, on the game thread after the tick.
-    ("extensions/game/src/theater/record.rs", 2),
+    ("extensions/game-theater/src/theater/record.rs", 2),
     // VR hand aim reads the active seat on the simulation tick.
     ("extensions/game-vr/src/hand_aim_glue.rs", 1),
 ];
@@ -46,6 +46,11 @@ const ROOTS: &[&str] = &[
     "extensions/game/src",
     "extensions/game-core/src",
     "extensions/game-vr/src",
+    "extensions/game-h1/src",
+    "extensions/game-superbounce/src",
+    "extensions/game-rules/src",
+    "extensions/game-forge/src",
+    "extensions/game-theater/src",
 ];
 
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {

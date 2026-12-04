@@ -4,7 +4,7 @@ The actor presentation channel for host-replicated sessions: versioned records f
 
 ## Where it sits
 
-`live` domain. The host runtime (`crates/extensions/game/src/actor_net`) captures and applies the records; this crate holds the data structures and rules.
+`live` domain. The host runtime (`crates/extensions/game-rules/src/actor_net`) captures and applies the records; this crate holds the data structures and rules.
 
 ## Layout
 

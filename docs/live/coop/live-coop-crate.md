@@ -88,7 +88,7 @@ It forwards bytes and never reads or stores them.
 
 - Wiring into `boot` and `app`: the game's Forge co-op link runs a `Peer`
   per other machine of a synchronous network game
-  (`game/src/forge_glue/link.rs`, pumping it each tick and offering its
+  (`game-forge/src/forge_glue/link.rs`, pumping it each tick and offering its
   Forge lane to a shared Forge session,
   [forge-design.md](../../extensions/forge/forge-design.md) "F5 in detail"), over the
   direct channel or the relay (`Fallback`), but no

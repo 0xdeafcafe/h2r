@@ -68,6 +68,22 @@ new crate. Core uses no leaf, a leaf uses core and, among leaves, only
 `h1`→`render`, `forge`→`rules`, `theater`→`rules` and `theater`→`forge`;
 the top crate uses anything.
 
+Leaf crates so far, each a pure move of the modules the table gives it, with a
+private `use game_core::*;` at its root and a `pub use` in the `game` façade:
+
+| Crate | Holds |
+|---|---|
+| `game-vr` | the headset: head pose and eye stream, hand aim, grip and interact hooks, VR capture |
+| `game-h1` | Halo 1: command atoms, conversations, flags, glow, lightning, particle physics, recordings, squads, HUD text (`h1_script_builtins` waits in `game` for `game-render`) |
+| `game-superbounce` | the Superbounce mode, the Pogo Stick, the practice bot and teabag |
+| `game-rules` | the rules script runtime, the Firefight host, `actor_net` and `objective_hud`; `game` takes it behind its `rules` feature |
+| `game-forge` | the `forge_*` modules and `monitor_model`; it reads `game-rules` through a second private glob |
+| `game-theater` | `theater` and `theater_ui`, which read `game-rules` and `game-forge` |
+
+They are listed in `SPLIT_HOMES` in the script, so `game::x` paths do not
+change, and `game-split --check` also refuses a module declared in the lib.rs
+of a crate other than its own.
+
 Each refused reference belongs to one open break (B1 to B18 in
 `SPLIT_BREAKS` in the script), and the report counts the module edges per
 break. `--check` exits 1 on a refused reference that no break explains, and

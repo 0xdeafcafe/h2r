@@ -382,7 +382,7 @@ takes S4 when it is there. S7 needs S5, S6 and W4.
   and keeps the cost check).
 - The Pogo's sounds are host clips outside the game's sound tags and
   are dropped with no audio device (**Code**,
-  `crates/extensions/game/src/pogo_sound.rs`).
+  `crates/extensions/game-superbounce/src/pogo_sound.rs`).
 - `render.spawn_view` gives a private world view from a starting
   location and `render.capture` a PNG of a sealed scene at a tick
   (**Code**, `crates/extensions/game-core/src/agent_spawn_view.rs`).

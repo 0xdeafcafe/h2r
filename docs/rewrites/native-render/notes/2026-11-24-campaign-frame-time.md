@@ -71,5 +71,5 @@ error is the tape codec's argument or output-count check. At tick
 subsequent samples. The failed batch remains queued and can make the
 final tape cut fail again. The recording and codec files relevant to
 this failure were unchanged across the two commits. See
-`game/src/theater.rs`, `game/src/theater/record.rs`, and
+`game-theater/src/theater.rs`, `game-theater/src/theater/record.rs`, and
 `film/src/tape/codec.rs`.

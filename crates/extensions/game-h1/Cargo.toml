@@ -1,0 +1,45 @@
+[package]
+name = "game-h1"
+description = "Halo 1 in our additions to the game: the converted maps' command atoms, conversations, flags, glow, lightning, particle physics, recordings, squads, sound promotion and HUD text, above game-core and below game (docs/tools/h1/README.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+# The core every module here reads (docs/dev/crate-structure.md); its modules answer to `crate::x` here through a private glob.
+# `rules`: every mode runs on the rules engine, and game-core does not
+# build without it, so `-p game-h1` alone asks for it too.
+game-core = { path = "../game-core", default-features = false, features = ["rules"] }
+bots = { path = "../../live/bots" }
+coop = { path = "../../live/coop" }
+engine = { path = "../../rewrites/engine", features = ["runtime-glue"] }
+guest-layout = { path = "../../hooking/guest-layout" }
+h1-contract.workspace = true
+hooks = { path = "../../hooking/hooks", default-features = false }
+hs.workspace = true
+hud-kit-core.workspace = true
+input = { path = "../../platform/input", default-features = false }
+live-telemetry = { path = "../../live/live-telemetry" }
+logging.workspace = true
+map.workspace = true
+render-bridge = { path = "../../rewrites/render-bridge", default-features = false }
+runtime.workspace = true
+sim-bridge = { path = "../../rewrites/sim-bridge" }
+sim-world.workspace = true
+tags.workspace = true
+
+[features]
+# Each feature turns on the same feature of the core, and this crate's own deps.
+# `gpu` by default, as `game`'s defaults have it, so `-p game-h1` alone
+# builds and tests what the game runs; `game` takes this crate with
+# default-features = false and passes its own.
+default = ["gpu"]
+desktop-runtime = ["game-core/desktop-runtime", "render-bridge/native-render"]
+gpu = ["game-core/gpu", "desktop-runtime"]
+
+[dev-dependencies]
+# Core's shared test helpers for the Halo 1 modules' tests.
+game-core = { path = "../game-core", default-features = false, features = ["testing"] }
+
+[lints]
+workspace = true
