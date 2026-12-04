@@ -818,10 +818,15 @@ fn views_switch(ui: &Ui, app: &mut App) {
     let shown = projection_of(&mode);
     let labels: Vec<&str> = PROJECTIONS.iter().map(|(label, _)| *label).collect();
     let mut pick: Option<String> = None;
-    if let Some(i) = super::controls::segmented(ui, &labels, "world-projection", shown)
-        && i != shown
-    {
-        pick = Some(PROJECTIONS[i].1[0].to_owned());
+    if let Some(i) = super::controls::segmented(ui, &labels, "world-projection", shown) {
+        // Full runs the level the game booted held on, whether or not it
+        // was the projection shown.
+        if PROJECTIONS[i].0 == "Full" {
+            app.world_release();
+        }
+        if i != shown {
+            pick = Some(PROJECTIONS[i].1[0].to_owned());
+        }
     }
     let fold = PROJECTIONS[shown].1;
     if fold.len() > 1 {

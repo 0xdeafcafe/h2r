@@ -253,6 +253,10 @@ pub struct Launch {
     /// `--editor-size WxH`: the size of the World view the picture fills,
     /// in points (only with `editor`).
     pub size: Option<[u32; 2]>,
+    /// `--editor-hold`: the game pauses as its level loads, before the World
+    /// is told it runs (docs/apps/studio/game-view.md, "Own mode"). Only
+    /// with `editor`.
+    pub hold: bool,
 }
 
 impl Launch {
@@ -276,6 +280,9 @@ impl Launch {
             args.push("--no-audio".to_owned());
             if let Some([w, h]) = self.size {
                 args.extend(["--editor-size".to_owned(), format!("{w}x{h}")]);
+            }
+            if self.hold {
+                args.push("--editor-hold".to_owned());
             }
         }
         if let Some(path) = &self.variant_file {
@@ -545,6 +552,7 @@ mod tests {
             forge: false,
             map_variant_file: None,
             size: None,
+            hold: false,
         };
         let (prog, args, env) = l.command();
         assert_eq!(prog, PathBuf::from("/home/u/.cargo/bin/h2"));
@@ -588,6 +596,7 @@ mod tests {
             forge: false,
             map_variant_file: None,
             size: None,
+            hold: false,
         };
         let (_, args, env) = l.command();
         assert_eq!(args.last().map(String::as_str), Some("--no-audio"));
@@ -616,6 +625,7 @@ mod tests {
             forge: false,
             map_variant_file: None,
             size: Some([1280, 720]),
+            hold: false,
         };
         let args = l.command().1;
         // No audio device, the World view's size, straight to the level.
@@ -648,6 +658,7 @@ mod tests {
             forge: false,
             map_variant_file: None,
             size: None,
+            hold: false,
         };
         let (_, args, _) = l.command();
         assert!(args.ends_with(&[
@@ -667,6 +678,32 @@ mod tests {
     }
 
     #[test]
+    fn a_held_launch_carries_the_hold_and_a_plain_one_does_not() {
+        let l = Launch {
+            h2: "/h2".into(),
+            disc: "/d.iso".into(),
+            data: "/data".into(),
+            level: "ascension".into(),
+            socket: "/c/editor-1-3.sock".into(),
+            map_dir: None,
+            editor: true,
+            variant_file: None,
+            bots: None,
+            forge: false,
+            map_variant_file: None,
+            size: Some([1280, 720]),
+            hold: true,
+        };
+        assert!(l.command().1.ends_with(&["--editor-size".into(), "1280x720".into(), "--editor-hold".into()]));
+        assert!(l.shell_line().ends_with(" --editor-hold"));
+        // Not an editor game: h2 play refuses the flag, so it is not passed.
+        let plain = Launch { editor: false, ..l.clone() };
+        assert!(!plain.command().1.iter().any(|a| a == "--editor-hold"));
+        let running = Launch { hold: false, ..l };
+        assert!(!running.command().1.iter().any(|a| a == "--editor-hold"));
+    }
+
+    #[test]
     fn a_forge_launch_adds_forge_and_its_map_variant_after_editor() {
         let l = Launch {
             h2: "/h2".into(),
@@ -681,6 +718,7 @@ mod tests {
             forge: true,
             map_variant_file: None,
             size: None,
+            hold: false,
         };
         let args = l.command().1;
         assert!(args.ends_with(&["--no-audio".into(), "--forge".into()]), "{args:?}");

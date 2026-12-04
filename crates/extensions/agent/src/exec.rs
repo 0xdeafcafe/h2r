@@ -963,6 +963,20 @@ impl Agent {
         Arc::clone(&self.lock().input)
     }
 
+    /// Pauses the game at its next tick, with no client and no time limit
+    /// but a day's: the hold of an editor-mode game that boots frozen
+    /// (`level_boot::set_editor`). A client resumes it (`session.resume`).
+    pub fn hold(&self) {
+        let mut s = self.lock();
+        if s.paused.is_none() {
+            let len = Duration::from_secs(24 * 60 * 60);
+            s.paused = Some(Instant::now() + len);
+            s.pause_len = len;
+            let at = s.at();
+            s.emit(Event::Paused { at });
+        }
+    }
+
     pub fn is_paused(&self) -> bool {
         self.lock().paused.is_some()
     }

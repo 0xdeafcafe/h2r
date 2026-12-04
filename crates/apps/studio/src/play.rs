@@ -851,6 +851,7 @@ impl Play {
             forge: false,
             map_variant_file: None,
             size: self.world_size.filter(|_| editor),
+            hold: editor && std::mem::take(&mut app.pairing.hold_next),
         })
     }
 
@@ -886,6 +887,7 @@ impl Play {
                 self.child_endpoint = Some(endpoint.clone());
                 self.launched_h2 = crate::update::Watch::new(l.h2.clone());
                 self.own_game = Some((l.level.clone(), l.editor));
+                app.pairing.held = l.hold;
                 self.own_forge = l.forge;
                 self.package_preview = package;
                 app.forge_variants.live = Default::default();

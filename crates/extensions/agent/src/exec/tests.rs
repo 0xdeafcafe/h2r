@@ -544,6 +544,16 @@ fn a_forgotten_pause_resumes_by_itself() {
 }
 
 #[test]
+fn a_held_game_pauses_with_no_client() {
+    let a = Agent::new();
+    assert!(!a.is_paused());
+    a.hold();
+    assert!(a.is_paused());
+    a.hold();
+    assert!(a.is_paused());
+}
+
+#[test]
 fn the_controller_leaving_releases_a_pause() {
     let a = Agent::new();
     let (c, rx) = client(&a);

@@ -113,8 +113,18 @@ impl super::App {
             return;
         }
         self.pairing.auto_live = Some(map);
+        self.pairing.hold_next = true;
         self.pairing.start_failure = None;
         self.pairing.requests.push(crate::play::pair::Request::StartOwn);
+    }
+
+    /// The World's **Full** projection runs the level: the game that booted
+    /// held (the open level drawn frozen, no scripts, AI or sim ticks) is
+    /// resumed, once (docs/apps/studio/game-view.md, "Held until Full").
+    pub fn world_release(&mut self) {
+        if std::mem::take(&mut self.pairing.held) {
+            self.pairing.requests.push(crate::play::pair::Request::Resume);
+        }
     }
 
     /// What the World draws now.

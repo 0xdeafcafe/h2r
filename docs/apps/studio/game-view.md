@@ -137,9 +137,23 @@ sealed scene at a tick, not whatever was last presented.
 | Edits | the pairing starts in Edit, as a game Studio launches does |
 | Socket | the private socket Studio names (`H2_AGENT=<cache>/editor-<pid>-<n>.sock`), which other clients do not discover as the shared game |
 | Light | an editor launch passes `--no-audio` (no output device; the meters still read) and `--editor-size WxH`, the World view's size in points, so the hidden window and the picture are that size and no larger (`Launch::command`, `Play::world_size`) |
-| Pause | paused when Studio says so; never by a focus change of its own |
+| Loading screen | none: `level_boot::set_editor` turns off the campaign loading widget (`loading_widget::eligible`), so the level request goes through the plain main-menu replacement (`MenuRequest`) and no screen is drawn over the load |
+| Hold | `--editor-hold` (editor only): the level's load pauses the game through the agent's pause (`Agent::hold`, set by `boot` as `level_boot::set_holder`), with no client and no time limit but a day's. The pause lands at the next game tick, so the level is drawn and its camera is Studio's, with the sim stopped after that one tick. `session.resume` runs it ([Held until Full](#held-until-full)) |
+| Pause | paused when Studio says so (or held, above); never by a focus change of its own |
 | Menus | the in-game pause menu is suppressed: `editor::NoStart`, a pad gate added after the debug menu's, clears Start on every pad (the window's Escape and `input.pad` too), so the guest never sees it; Start goes to Studio |
 | Code | the fast tier ([cranelift-tier.md](../../recompiler/clif/cranelift-tier.md)), or clang's module when it is current. It never builds one |
+
+#### Held until Full
+
+The World on Live starts the game held (`Launch::hold` adds `--editor-hold`;
+`App::world_live_wanted` sets `pairing.hold_next`, the launch takes it and
+records `pairing.held`). Until released, **Game** and the `Preview` and
+`Lighting & art` projections show the open level drawn by the engine's
+renderer with no scripts, AI or sim ticking, no menus and no loading screen.
+Choosing **Full** on the projection switch runs it: `App::world_release`
+queues one `Request::Resume` and clears `held`, so later clicks on Full do
+nothing. F5, `game.start` and the Forge start are not held: they run as
+they load. Held games are the ones `world_live_wanted` starts.
 
 `play::launch::Launch::editor` adds `--editor`; `game.start` sets it, and so does F5 (`Play::launch_copy` is `start_own`). The header's **In game** on a variant uses the same launch with its current record. On a script it reloads the own game, starting it if needed. The map is the open project's last
 build ([tag-workspace.md](../../tools/workspace/tag-workspace.md), "Projects"): a package by its

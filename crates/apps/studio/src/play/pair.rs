@@ -348,6 +348,13 @@ pub struct Bridge {
     /// was on Live with no game (`App::world_live_wanted`): asked for once
     /// per level, not every frame.
     pub auto_live: Option<String>,
+    /// The next editor-mode launch boots held (`--editor-hold`): set by
+    /// `App::world_live_wanted` for the game it starts, taken by the launch.
+    pub hold_next: bool,
+    /// The own game booted held and has not been released: it shows the open
+    /// level frozen until the World's Full projection runs it
+    /// (`App::world_release`).
+    pub held: bool,
     /// Why the own game did not start, or stopped before it paired; the
     /// World shows it in place of the picture. Cleared by the next start.
     pub start_failure: Option<String>,
@@ -416,6 +423,8 @@ impl Default for Bridge {
             published: None,
             link: None,
             auto_live: None,
+            hold_next: false,
+            held: false,
             start_failure: None,
             pending: Default::default(),
             journal: Vec::new(),
