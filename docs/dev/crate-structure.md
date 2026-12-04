@@ -52,6 +52,27 @@ The check reads manifests through `scripts/cratemeta.py`. It reports an
 unclaimed package, a package in the wrong directory, a refused
 dependency or an unused exception.
 
+### The `game` split
+
+```sh
+python3 scripts/crate-graph.py game-split
+python3 scripts/crate-graph.py game-split --check
+```
+
+`game-split` reads the top-level modules of every
+`crates/extensions/game*/src` and the `crate::` and `super::` references
+between them. A table keyed by module name assigns each module to its
+target crate (core, render, vr, h1, rules, superbounce, forge, theater or
+top), so it gives the same answer before and after a module moves into a
+new crate. Core uses no leaf, a leaf uses core and, among leaves, only
+`h1`→`render`, `forge`→`rules`, `theater`→`rules` and `theater`→`forge`;
+the top crate uses anything.
+
+Each refused reference belongs to one open break (B1 to B18 in
+`SPLIT_BREAKS` in the script), and the report counts the module edges per
+break. `--check` exits 1 on a refused reference that no break explains, and
+on an allowlisted edge that is gone: a landed break loses its entry.
+
 ### W3. The Halo 1 merge
 
 `crates/tools/h1map` reads Halo 1 maps. `crates/tools/h1-assets`,
