@@ -44,6 +44,7 @@ const ROOTS: &[&str] = &[
     "rewrites/scene-extract/src",
     "rewrites/native-render/src",
     "extensions/game/src",
+    "extensions/game-core/src",
     "extensions/game-vr/src",
 ];
 
