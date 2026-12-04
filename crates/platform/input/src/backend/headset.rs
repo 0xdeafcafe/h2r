@@ -652,4 +652,35 @@ mod tests {
         shared.push(squeeze, t, true);
         assert_eq!(buttons(&mut h), (255, 255, 255));
     }
+
+    /// A squeeze already held when the hand enters reach is claimed and
+    /// stays claimed if reach is lost mid-hold; only a release frees the
+    /// grip, and a fresh squeeze in reach is claimed again.
+    #[test]
+    fn grunt_grip_claims_a_held_squeeze_and_frees_it_only_on_release() {
+        use AnalogButton::X;
+
+        let shared = Headset::new();
+        let mut h = HeadsetPads::new(shared.clone());
+        let t = Instant::now();
+        let squeeze = PadSample { b: bit::RIGHT_GRIP, edge: bit::RIGHT_GRIP, ..PadSample::default() };
+        let held = PadSample { b: bit::RIGHT_GRIP, ..PadSample::default() };
+        let x = |h: &mut HeadsetPads| pad(h, t).analog(X);
+
+        shared.push(squeeze, t, true);
+        assert_eq!(x(&mut h), 255, "out of reach: the grip is X");
+        shared.set_grunt_hand(true, false);
+        assert_eq!(x(&mut h), 0, "hand enters reach mid-squeeze: claimed");
+        shared.set_grunt_hand(false, false);
+        shared.push(held, t, true);
+        assert_eq!(x(&mut h), 0, "reach lost, still held: stays claimed");
+        shared.push(PadSample::default(), t, true);
+        assert_eq!(x(&mut h), 0, "released");
+        shared.push(squeeze, t, true);
+        assert_eq!(x(&mut h), 255, "fresh squeeze out of reach: X again");
+        shared.push(PadSample::default(), t, true);
+        shared.set_grunt_hand(true, false);
+        shared.push(squeeze, t, true);
+        assert_eq!(x(&mut h), 0, "reacquired: a squeeze in reach is claimed");
+    }
 }
