@@ -29,7 +29,8 @@
 //! immediately and the worker skips its queue slot.
 //!
 //! On wasm32 there are no workers ([`Compiler::with_worker_setup`]): every
-//! value is built inline by its first user, so [`Pending::get`] never waits
+//! value is built inline, by a draw's submit or by its first user, so
+//! [`Pending::get`] never waits and nothing is queued
 //! (docs/runtime/web-runtime/wasm32-port.md, `gfx`).
 
 use std::collections::VecDeque;
@@ -231,6 +232,9 @@ impl Queues {
 pub struct Compiler {
     queues: Mutex<Queues>,
     ready: Condvar,
+    /// No worker will ever take a job: a draw's submit builds it at once
+    /// and a prewarm queues nothing ([`Compiler::submit`]).
+    inline: bool,
 }
 
 impl Compiler {
@@ -256,6 +260,7 @@ impl Compiler {
         let c = Arc::new(Self {
             queues: Mutex::default(),
             ready: Condvar::new(),
+            inline: threads == 0,
         });
         for n in 0..threads {
             let c = c.clone();
@@ -268,6 +273,13 @@ impl Compiler {
                 .expect("spawn a pipeline compile thread");
         }
         c
+    }
+
+    /// A compiler with no workers that still queues: the tests drain it by
+    /// hand, as a worker would.
+    #[cfg(test)]
+    fn manual() -> Arc<Self> {
+        Arc::new(Self { queues: Mutex::default(), ready: Condvar::new(), inline: false })
     }
 
     fn work(&self) {
@@ -292,6 +304,13 @@ impl Compiler {
     /// `priority` or above: a draw's [`Priority::Draw`] moves a queued
     /// prewarm ahead, and the same draw every frame queues it once.
     /// The caller keeps the value alive while its work is needed.
+    ///
+    /// A compiler with no workers (wasm32, or 0 threads) queues nothing:
+    /// a [`Priority::Draw`] submit builds the value here, and a prewarm
+    /// leaves it to its first user. A caller that only polls
+    /// [`Pending::previous_frame`] (the objects', lights' and decorators'
+    /// admissions) then sees it from the next frame; queued, nobody would
+    /// ever build it.
     /// Background work queued here has no owner: use
     /// [`prewarm`](Self::prewarm) for work that may be dropped.
     pub fn submit<T: Send + Sync + 'static>(
@@ -317,6 +336,12 @@ impl Compiler {
         owner: u64,
     ) -> bool {
         if pending.is_started() {
+            return false;
+        }
+        if self.inline {
+            if priority == Priority::Draw {
+                pending.get();
+            }
             return false;
         }
         let level = match priority {
@@ -414,15 +439,37 @@ mod tests {
     }
 
     #[test]
-    fn no_workers_builds_on_first_use() {
+    fn no_workers_builds_a_prewarm_on_first_use() {
         let c = Compiler::new(0);
         let p = Pending::new(|| 7);
-        c.submit(&p, Priority::Background);
+        assert!(!c.submit(&p, Priority::Background), "nothing is queued");
         assert!(!p.is_ready());
         assert_eq!(*p.get(), 7);
         assert_eq!(p.built_on(), Some(std::thread::current().id()));
-        assert_eq!(c.queued(), 1);
+        assert_eq!(c.queued(), 0);
         assert_eq!(*Pending::ready(3).try_get().unwrap(), 3);
+    }
+
+    /// The browser's case: no worker ever takes a job, and the objects',
+    /// lights' and decorators' admissions only poll `previous_frame`. A
+    /// draw's submit builds it then, so the next frame sees it; queued, it
+    /// would wait for good and the pass would never draw.
+    #[test]
+    fn no_workers_builds_a_draws_submit_at_once() {
+        let c = Compiler::new(0);
+        let p = Pending::new(|| 7);
+        assert!(!c.submit(&p, Priority::Draw));
+        assert_eq!(p.try_get(), Some(&7));
+        assert_eq!(p.built_on(), Some(std::thread::current().id()));
+        assert_eq!(c.queued(), 0);
+        let completed = *p.completed_frame.get().unwrap();
+        assert_eq!(p.visible_at_frame(completed + 1), Some(&7));
+        // A prewarm promoted by a draw builds too.
+        let q = Pending::new(|| 8);
+        c.prewarm(&q, Compiler::owner());
+        assert!(!q.is_started());
+        c.submit(&q, Priority::Draw);
+        assert_eq!(q.try_get(), Some(&8));
     }
 
     #[test]
@@ -438,7 +485,7 @@ mod tests {
 
     #[test]
     fn draw_jobs_run_before_background() {
-        let c = Compiler::new(0);
+        let c = Compiler::manual();
         let order = Arc::new(Mutex::new(Vec::new()));
         let mk = |n: u32| {
             let order = order.clone();
@@ -465,7 +512,7 @@ mod tests {
 
     #[test]
     fn a_draw_moves_a_queued_prewarm_ahead_once() {
-        let c = Compiler::new(0);
+        let c = Compiler::manual();
         let order = Arc::new(Mutex::new(Vec::new()));
         let mk = |n: u32| {
             let order = order.clone();
@@ -491,7 +538,7 @@ mod tests {
 
     #[test]
     fn dropped_prewarms_are_only_the_owner_s_and_can_be_queued_again() {
-        let c = Compiler::new(0);
+        let c = Compiler::manual();
         let runs = Arc::new(Mutex::new(Vec::new()));
         let mk = |n: u32| {
             let runs = runs.clone();
@@ -523,7 +570,7 @@ mod tests {
     #[test]
     fn pending_work_does_not_pin_its_inputs_after_the_last_owner_drops_it() {
         for priority in [Priority::Draw, Priority::Background] {
-            let compiler = Compiler::new(0);
+            let compiler = Compiler::manual();
             let input = Arc::new(vec![1; 16]);
             let weak_input = Arc::downgrade(&input);
             let pending = Pending::new(move || input.len());
@@ -540,7 +587,7 @@ mod tests {
 
     #[test]
     fn a_queue_without_workers_reclaims_expired_slots() {
-        let compiler = Compiler::new(0);
+        let compiler = Compiler::manual();
         for _ in 0..QUEUE_PRUNE_INTERVAL * 2 {
             compiler.submit(&Pending::new(|| ()), Priority::Draw);
         }

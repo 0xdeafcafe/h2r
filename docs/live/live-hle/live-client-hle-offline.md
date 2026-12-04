@@ -257,14 +257,15 @@ Every step logs a `live:` or `signin prompt:` line on stderr.
 
 The app builds (iOS, tvOS) run the same HLE and boot glue, so an entry
 marked `needs_code` in `live/accounts.json` asks in game the same way, and
-they offer a new account in game (next).
+they offer a new account in game (next). So does the browser, whose
+accounts are held in memory (below).
 
 #### A new account in game
 
-On the app builds there is no terminal, so the account list itself offers
-the way in. `live_hle::platform::config` sets
-`LiveConfig::offer_new_account`, which does two things
-(`live_hle::config`):
+On the app builds and in the browser there is no terminal, so the account
+list itself offers the way in. `live_hle::platform::config` and the web
+runtime (`services::install_live`) set `LiveConfig::offer_new_account`,
+which does two things (`live_hle::config`):
 
 - A missing `live/accounts.json` is no accounts rather than an error (the
   first start), and
@@ -286,7 +287,8 @@ A gamertag that isn't one is refused without a request. Otherwise
 `account_setup::create` runs on its own thread, with the invite when one
 was typed:
 
-- **Free:** the account is made and saved to the accounts files, the
+- **Free:** the account is made and saved (`signin::Store`) to the
+  accounts files, or in the browser to the accounts held in memory, the
   recovery secret is shown once (Created), and the logon goes on as the new
   account, as above.
 - **Taken:** the gamertag is saved as waiting for its code
@@ -299,6 +301,17 @@ was typed:
   no error), and a bad one says so and asks again.
 - **Anything else** (unreachable, busy, server error) is said on the
   gamertag page.
+
+**In the browser** the accounts are a file held in memory
+(`live_hle::AccountsJson`, `LiveConfig::accounts_json`): the page's
+signed-in account as it came in with the options, or none. Clones share
+it, so a made or recovered entry (`account_setup::save_in`) is in the next
+read of the accounts, and a taken gamertag waits there
+(`account_setup::save_waiting_in`) as it does in the file. Each keyed entry
+saved is also noted for the host (`AccountsJson::take_saved`, once): the
+web runtime hands it to the page, which keeps it as its signed-in account
+([web-play.md](../../apps/h2-web/web-play.md), "Xbox Live"). A waiting
+identity has no key and is not handed over; it lasts for the run.
 
 **The keyboard** (`crates/extensions/game-core/src/signin_keyboard.rs`). A on either page
 opens the game's own on-screen keyboard. On the app builds the host's

@@ -46,6 +46,8 @@ pub mod lifted;
 #[cfg(feature = "machine")]
 pub mod machine;
 #[cfg(feature = "services")]
+pub mod page_accounts;
+#[cfg(feature = "services")]
 pub mod page_settings;
 #[cfg(feature = "machine")]
 pub mod services;

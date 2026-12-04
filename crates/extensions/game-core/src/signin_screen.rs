@@ -25,7 +25,7 @@
 //! a sign-in waits, opens this screen for that controller with
 //! `0x149f1e(1 << controller, loader)`.
 //!
-//! **A new account** (the app builds' "New Account" identity,
+//! **A new account** (the app builds' and the browser's "New Account" identity,
 //! [`live_hle::LiveConfig::offer_new_account`]): the page asks for a
 //! gamertag, then an invite when the server wants one; A opens the game's
 //! own keyboard for it ([`crate::signin_keyboard`]) and the typed text

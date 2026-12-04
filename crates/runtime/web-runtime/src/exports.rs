@@ -359,6 +359,25 @@ pub extern "C" fn h2rt_settings() -> u32 {
     }
 }
 
+/// Between steps, after the step's result is read: the Live accounts made
+/// or recovered in game since the last call (`crate::page_accounts::take`),
+/// as an accounts file (a JSON array of entries, each with its private
+/// key) into the result buffer, for the page to keep as its signed-in
+/// account; returns its length, or 0 (the buffer untouched) when there are
+/// none.
+#[cfg(feature = "services")]
+#[unsafe(no_mangle)]
+pub extern "C" fn h2rt_live_account() -> u32 {
+    match crate::page_accounts::take() {
+        Some(text) => {
+            let len = text.len() as u32;
+            set_result(text.into_bytes());
+            len
+        }
+        None => 0,
+    }
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn h2rt_result_ptr() -> *const u8 {
     RESULT.with(|r| r.borrow().as_ptr())

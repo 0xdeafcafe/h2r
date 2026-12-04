@@ -808,9 +808,10 @@ fn register_strings(
         let status = matchmaking_status_text(cpu.edi, || {
             live.as_ref().and_then(|hle| hle.matchmaking_status())
         });
-        // The title's prompt on the keyboard (title_prompt.rs).
+        // The title's prompt on the keyboard (title_prompt.rs): the id in
+        // edi, the screen's `unic` datum in eax.
         let title = (cpu.edi == crate::title_prompt::START_SCREEN_PROMPT)
-            .then(|| crate::title_prompt::text(cpu.edi, &*ctx.runtime().memory()))
+            .then(|| crate::title_prompt::text(cpu.edi, cpu.eax, &*ctx.runtime().memory()))
             .flatten();
         if let Some(t) = status
             .or(title)

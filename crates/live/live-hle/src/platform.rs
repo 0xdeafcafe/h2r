@@ -21,7 +21,7 @@ use live_proto::ServerOverride;
 use serde::{Deserialize, Serialize};
 
 use crate::LiveConfig;
-use crate::account_setup::{self, LocalEntry};
+use crate::account_setup::LocalEntry;
 
 /// The switch's file name, in the data root.
 pub const FILE: &str = "live.toml";
@@ -152,7 +152,8 @@ pub fn account(config: &LiveConfig) -> Option<LocalEntry> {
         return None;
     }
     let server = config.server_url.as_deref()?.trim_end_matches('/');
-    account_setup::load(config.accounts_path.as_deref()?)
+    config
+        .local_entries()
         .ok()?
         .into_iter()
         .find(|e| e.server.trim_end_matches('/').eq_ignore_ascii_case(server))

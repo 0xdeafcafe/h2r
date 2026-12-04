@@ -5,8 +5,10 @@
 //! Each call is blocking HTTP; run it off the game thread ([`Job`]). New
 //! entries go into the same accounts JSON the CLI keeps (`{xuid, gamertag,
 //! id, server, server_id, kid, key}`, the key a private JWK), written mode
-//! 0600 through a temporary file and a rename; other entries keep every
-//! field they have. [`crate::Hle::reload_accounts`] then makes a saved entry
+//! 0600 through a temporary file and a rename ([`save`]), or, on a host
+//! with no files, into the file held in memory ([`save_in`]), which the
+//! host then takes the entry from to keep; other entries keep every field
+//! they have. [`crate::Hle::reload_accounts`] then makes a saved entry
 //! usable for sign-in without a restart.
 //!
 //! Nothing here formats a key, a server reply body or a typed code into an
@@ -430,17 +432,49 @@ fn path_segment(s: &str) -> String {
     out
 }
 
-/// Adds `entry` to the accounts file at `path`, replacing an entry with
-/// the same xuid and a stale one with the same gamertag on the same server.
-/// Other entries are written back as they were, unknown fields included.
-/// Writes mode 0600 via a temporary file and a rename.
+/// The accounts file at `path`'s bytes; `None` when there is none yet.
+fn read_file(path: &Path) -> Result<Option<Vec<u8>>, SetupError> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(SetupError::Save),
+    }
+}
+
+/// An accounts file's entries as they are, unknown fields included; none
+/// for no file.
+fn entries_of(file: Option<&[u8]>) -> Result<Vec<Map<String, Value>>, SetupError> {
+    file.map_or(Ok(Vec::new()), |bytes| {
+        serde_json::from_slice(bytes).map_err(|_| SetupError::Save)
+    })
+}
+
+fn file_text(entries: &[Map<String, Value>]) -> Result<Vec<u8>, SetupError> {
+    let text = serde_json::to_string_pretty(entries).map_err(|_| SetupError::Save)?;
+    Ok(format!("{text}\n").into_bytes())
+}
+
+/// Adds `entry` to the accounts file at `path` ([`with_entry`]). Writes
+/// mode 0600 via a temporary file and a rename.
 pub fn save(path: &Path, entry: &LocalEntry) -> Result<(), SetupError> {
-    let mut entries = match std::fs::read(path) {
-        Ok(bytes) => serde_json::from_slice::<Vec<Map<String, Value>>>(&bytes)
-            .map_err(|_| SetupError::Save)?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-        Err(_) => return Err(SetupError::Save),
-    };
+    let text = with_entry(read_file(path)?.as_deref(), entry)?;
+    write_private(path, &text).map_err(|_| SetupError::Save)
+}
+
+/// Adds `entry` to an accounts file held in memory (the browser's,
+/// [`crate::AccountsJson`]), as [`save`] does to a file, and notes it for
+/// the host to keep ([`crate::AccountsJson::take_saved`]).
+pub fn save_in(file: &crate::AccountsJson, entry: &LocalEntry) -> Result<(), SetupError> {
+    let saved = entry.to_json().to_string();
+    file.edit(Some(saved), |bytes| with_entry(bytes, entry).map(Some))
+}
+
+/// The accounts file `file` (`None`: none yet) with `entry` added,
+/// replacing an entry with the same xuid and a stale one with the same
+/// gamertag on the same server. Other entries are kept as they were,
+/// unknown fields included.
+pub fn with_entry(file: Option<&[u8]>, entry: &LocalEntry) -> Result<Vec<u8>, SetupError> {
+    let mut entries = entries_of(file)?;
     let tag = entry.gamertag.to_ascii_lowercase();
     entries.retain(|e| {
         let s = |k: &str| e.get(k).and_then(Value::as_str);
@@ -455,8 +489,7 @@ pub fn save(path: &Path, entry: &LocalEntry) -> Result<(), SetupError> {
         unreachable!("an entry is an object")
     };
     entries.push(new);
-    let text = serde_json::to_string_pretty(&entries).map_err(|_| SetupError::Save)?;
-    write_private(path, format!("{text}\n").as_bytes()).map_err(|_| SetupError::Save)
+    file_text(&entries)
 }
 
 /// A stable nonzero xuid for a gamertag the server gave none for: the game
@@ -474,14 +507,33 @@ pub fn stand_in_xuid(gamertag: &str) -> Xuid {
 /// identity waiting for its recovery code (`needs_code`, no key): it is
 /// listed for sign-in, which asks for the code in game
 /// ([`crate::signin`]). Nothing changes when the file already lists that
-/// gamertag waiting. Other entries are kept as they were.
+/// gamertag waiting ([`with_waiting`]).
 pub fn save_waiting(path: &Path, gamertag: &str, server: &str) -> Result<(), SetupError> {
-    let mut entries = match std::fs::read(path) {
-        Ok(bytes) => serde_json::from_slice::<Vec<Map<String, Value>>>(&bytes)
-            .map_err(|_| SetupError::Save)?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-        Err(_) => return Err(SetupError::Save),
-    };
+    match with_waiting(read_file(path)?.as_deref(), gamertag, server)? {
+        Some(text) => write_private(path, &text).map_err(|_| SetupError::Save),
+        None => Ok(()),
+    }
+}
+
+/// [`save_waiting`] for an accounts file held in memory. The host is not
+/// told: a waiting identity has no key to keep.
+pub fn save_waiting_in(
+    file: &crate::AccountsJson,
+    gamertag: &str,
+    server: &str,
+) -> Result<(), SetupError> {
+    file.edit(None, |bytes| with_waiting(bytes, gamertag, server))
+}
+
+/// The accounts file `file` (`None`: none yet) with `gamertag` on `server`
+/// added as waiting for its code; `None` when it already lists that
+/// gamertag waiting. Other entries are kept as they were.
+pub fn with_waiting(
+    file: Option<&[u8]>,
+    gamertag: &str,
+    server: &str,
+) -> Result<Option<Vec<u8>>, SetupError> {
+    let mut entries = entries_of(file)?;
     let tag = gamertag.trim();
     let listed = entries.iter().any(|e| {
         e.get("needs_code").and_then(Value::as_bool) == Some(true)
@@ -490,7 +542,7 @@ pub fn save_waiting(path: &Path, gamertag: &str, server: &str) -> Result<(), Set
                 .is_some_and(|g| g.eq_ignore_ascii_case(tag))
     });
     if listed {
-        return Ok(());
+        return Ok(None);
     }
     let Value::Object(new) = json!({
         "xuid": stand_in_xuid(tag),
@@ -501,22 +553,26 @@ pub fn save_waiting(path: &Path, gamertag: &str, server: &str) -> Result<(), Set
         unreachable!("an entry is an object")
     };
     entries.push(new);
-    let text = serde_json::to_string_pretty(&entries).map_err(|_| SetupError::Save)?;
-    write_private(path, format!("{text}\n").as_bytes()).map_err(|_| SetupError::Save)
+    file_text(&entries).map(Some)
 }
 
-/// Every usable entry in the accounts file at `path` (see
-/// [`LocalEntry::from_json`]); a missing file has none.
+/// Every usable entry in the accounts file at `path` ([`parse`]); a
+/// missing file has none.
 pub fn load(path: &Path) -> Result<Vec<LocalEntry>, SetupError> {
-    match std::fs::read(path) {
-        Ok(bytes) => Ok(serde_json::from_slice::<Vec<Value>>(&bytes)
-            .map_err(|_| SetupError::Save)?
-            .iter()
-            .filter_map(LocalEntry::from_json)
-            .collect()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
-        Err(_) => Err(SetupError::Save),
+    read_file(path)?.map_or(Ok(Vec::new()), |bytes| parse(&bytes))
+}
+
+/// Every usable entry in an accounts file's bytes (see
+/// [`LocalEntry::from_json`]); empty bytes are an empty file.
+pub fn parse(file: &[u8]) -> Result<Vec<LocalEntry>, SetupError> {
+    if file.trim_ascii().is_empty() {
+        return Ok(Vec::new());
     }
+    Ok(serde_json::from_slice::<Vec<Value>>(file)
+        .map_err(|_| SetupError::Save)?
+        .iter()
+        .filter_map(LocalEntry::from_json)
+        .collect())
 }
 
 fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -728,5 +784,68 @@ mod tests {
         let mut v = e.to_json();
         v["kid"] = "other".into();
         assert!(LocalEntry::from_json(&v).is_none());
+    }
+
+    /// The browser's accounts, held in memory: an account made in game goes
+    /// into the file every clone reads (so sign-in lists it, beside "New
+    /// Account"), and out once to the host; a waiting identity goes in but
+    /// not out (it has no key), and listing it again changes nothing.
+    #[test]
+    fn an_account_saved_in_memory_is_listed_and_handed_to_the_host_once() {
+        let file = crate::AccountsJson::new(Vec::new());
+        let config = crate::LiveConfig {
+            enabled: true,
+            accounts_path: None,
+            accounts_json: Some(file.clone()),
+            server_url: Some("https://live.example".into()),
+            offer_new_account: true,
+        };
+        let tags = |c: &crate::LiveConfig| -> Vec<String> {
+            c.accounts()
+                .unwrap()
+                .into_iter()
+                .map(|a| a.gamertag)
+                .collect()
+        };
+        assert_eq!(tags(&config), [crate::NEW_ACCOUNT_TAG]);
+        assert!(config.local_entries().unwrap().is_empty());
+
+        let key = KeyPair::generate();
+        let secret = key.secret_b64();
+        let e = LocalEntry {
+            xuid: Xuid(0x9000000000042),
+            gamertag: "Visitor".into(),
+            id: author_id(Xuid(0x9000000000042), "live.test"),
+            server: "https://live.example".into(),
+            server_id: "live.test".into(),
+            key: Arc::new(key),
+        };
+        save_in(&file, &e).unwrap();
+        assert_eq!(tags(&config), ["Visitor", crate::NEW_ACCOUNT_TAG]);
+        let entries = config.local_entries().unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].key.kid(), e.key.kid());
+        assert!(!format!("{file:?}").contains(&secret), "Debug shows no key");
+
+        let saved = file.take_saved();
+        assert_eq!(saved.len(), 1);
+        let back = LocalEntry::from_json(&serde_json::from_str(&saved[0]).unwrap()).unwrap();
+        assert_eq!((back.xuid, back.key.kid()), (e.xuid, e.key.kid()));
+        assert!(file.take_saved().is_empty(), "taken once");
+
+        save_waiting_in(&file, "Taken", "https://live.example").unwrap();
+        let before = file.bytes();
+        save_waiting_in(&file, "taken", "https://live.example").unwrap();
+        assert_eq!(file.bytes(), before, "already waiting: unchanged");
+        assert!(
+            file.take_saved().is_empty(),
+            "a waiting identity has no key to keep"
+        );
+        assert_eq!(tags(&config), ["Visitor", "Taken", crate::NEW_ACCOUNT_TAG]);
+
+        // Saving the same xuid again replaces it rather than adding one.
+        save_in(&file, &e).unwrap();
+        assert_eq!(config.local_entries().unwrap().len(), 1);
+        assert_eq!(file.take_saved().len(), 1);
     }
 }

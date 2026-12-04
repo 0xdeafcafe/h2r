@@ -1,6 +1,6 @@
 use live_proto::sign::{KeyPair, PrivateJwk};
 use serde::Deserialize;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::{
     collections::BTreeSet,
     net::{Ipv4Addr, SocketAddrV4, UdpSocket},
@@ -13,26 +13,92 @@ use std::{
 pub struct LiveConfig {
     pub enabled: bool,
     pub accounts_path: Option<PathBuf>,
-    /// The accounts file's bytes, for a host with no files (the browser,
+    /// The accounts file in memory, for a host with no files (the browser,
     /// docs/runtime/web-runtime/web-runtime.md "The network"): read in place
-    /// of `accounts_path` when set.
+    /// of `accounts_path` when set, and where an account made or recovered
+    /// in game is saved ([`crate::signin`]).
     pub accounts_json: Option<AccountsJson>,
     /// Base URL for all Live service calls. None selects local sign-in only.
     pub server_url: Option<String>,
     /// List [`NEW_ACCOUNT_TAG`] for sign-in beside the accounts, and read a
     /// missing accounts file as none: picking it makes or adds an account
-    /// in game ([`crate::signin`]). The app builds set it
-    /// ([`crate::platform::config`]); they have no terminal to ask in.
+    /// in game ([`crate::signin`]). The app builds
+    /// ([`crate::platform::config`]) and the browser set it; they have no
+    /// terminal to ask in.
     pub offer_new_account: bool,
 }
 
-/// An accounts file held in memory. It holds private keys, so its Debug
-/// shows only its length.
-#[derive(Clone, Default, PartialEq, Eq)]
-pub struct AccountsJson(pub Vec<u8>);
+/// An accounts file held in memory, for a host with no files (the
+/// browser). Clones share one file: an account made or recovered in game
+/// ([`crate::signin`]) is added to it ([`crate::account_setup::save_in`]),
+/// so the next read of the accounts lists it, and the host takes each such
+/// entry ([`AccountsJson::take_saved`]) to keep it its own way. It holds
+/// private keys, so its Debug shows only its length.
+#[derive(Clone, Default)]
+pub struct AccountsJson(Arc<Mutex<MemoryFile>>);
+
+#[derive(Default)]
+struct MemoryFile {
+    bytes: Vec<u8>,
+    /// Keyed entries saved since the host last took them, as JSON text.
+    saved: Vec<String>,
+}
+
+impl AccountsJson {
+    /// The file's bytes; empty is an empty file (no accounts).
+    pub fn new(bytes: Vec<u8>) -> Self {
+        AccountsJson(Arc::new(Mutex::new(MemoryFile {
+            bytes,
+            saved: Vec::new(),
+        })))
+    }
+
+    fn file(&self) -> std::sync::MutexGuard<'_, MemoryFile> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The file's bytes now.
+    pub fn bytes(&self) -> Vec<u8> {
+        self.file().bytes.clone()
+    }
+
+    /// Rewrites the file with `edit` (given its bytes, `None` when empty;
+    /// answering the new bytes, or `None` to keep them as they are) and,
+    /// when it changed, notes `saved` for the host.
+    pub(crate) fn edit<E>(
+        &self,
+        saved: Option<String>,
+        edit: impl FnOnce(Option<&[u8]>) -> Result<Option<Vec<u8>>, E>,
+    ) -> Result<(), E> {
+        let mut file = self.file();
+        let current = (!file.bytes.trim_ascii().is_empty()).then_some(&file.bytes[..]);
+        if let Some(bytes) = edit(current)? {
+            file.bytes = bytes;
+            file.saved.extend(saved);
+        }
+        Ok(())
+    }
+
+    /// The keyed entries saved in game since the last call, oldest first:
+    /// each an accounts-file entry (`{xuid, gamertag, id, server,
+    /// server_id, kid, key}`, the key a private JWK) as JSON text, for the
+    /// host to keep as it keeps accounts (the browser's page:
+    /// `web/src/state/account.ts`). Never log them: they hold private keys.
+    pub fn take_saved(&self) -> Vec<String> {
+        std::mem::take(&mut self.file().saved)
+    }
+}
+
+impl PartialEq for AccountsJson {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0) || self.bytes() == other.bytes()
+    }
+}
+impl Eq for AccountsJson {}
+
 impl std::fmt::Debug for AccountsJson {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "AccountsJson({} bytes)", self.0.len())
+        write!(f, "AccountsJson({} bytes)", self.file().bytes.len())
     }
 }
 
@@ -90,7 +156,10 @@ impl LiveConfig {
             return Ok(Vec::new());
         }
         let mut accounts = match (&self.accounts_json, &self.accounts_path, self.offer_new_account) {
-            (Some(json), _, _) => parse_accounts(&json.0)?,
+            (Some(json), _, _) => match json.bytes() {
+                b if b.trim_ascii().is_empty() => Vec::new(),
+                b => parse_accounts(&b)?,
+            },
             (None, None, _) => Vec::new(),
             (None, Some(path), offer) => match std::fs::read(path) {
                 Ok(json) => parse_accounts(&json)?,
@@ -112,6 +181,20 @@ impl LiveConfig {
             });
         }
         Ok(accounts)
+    }
+
+    /// Every usable keyed entry the accounts hold
+    /// ([`crate::account_setup::LocalEntry::from_json`]): the in-memory
+    /// file's when there is one, else the file's at `accounts_path`; none
+    /// with neither or a missing file.
+    pub fn local_entries(
+        &self,
+    ) -> Result<Vec<crate::account_setup::LocalEntry>, crate::account_setup::SetupError> {
+        match (&self.accounts_json, &self.accounts_path) {
+            (Some(json), _) => crate::account_setup::parse(&json.bytes()),
+            (None, Some(path)) => crate::account_setup::load(path),
+            (None, None) => Ok(Vec::new()),
+        }
     }
 }
 
@@ -232,7 +315,7 @@ mod tests {
         let config = LiveConfig {
             enabled: true,
             accounts_path: Some("/nonexistent/live-hle-accounts.json".into()),
-            accounts_json: Some(AccountsJson(serde_json::to_vec(&data).unwrap())),
+            accounts_json: Some(AccountsJson::new(serde_json::to_vec(&data).unwrap())),
             server_url: Some("https://live.example".into()),
             offer_new_account: false,
         };

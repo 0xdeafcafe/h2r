@@ -15,7 +15,8 @@ import { createEffect, on, onCleanup, onMount } from "solid-js";
 import { followVisibility } from "./workerFrames";
 import type { Opened } from "./disc";
 import { LIFTER_MODULE, devicePixels, hasWebGpu, RUNTIME_GLUE, RUNTIME_MODULE, discImage, liftCacheWanted, outcomeName, parseStep, ticksText, type GameReply, type GameRequest } from "./liftedRun";
-import { gameLiveOptions } from "./gameLive";
+import { accountsFromFile, gameLiveOptions } from "./gameLive";
+import { identity } from "../state/identity";
 import { padPorts } from "./padPorts";
 import { Held, VIEW_KEYS, gameFocused, portNames, portReports } from "./pageInput";
 import { rtcPage, type PeerLike } from "./rtcPage";
@@ -185,6 +186,13 @@ export function LiftedGame(props: {
         // Not a quit: the machine stopped under the game.
         const detail = parseStep(r.report)?.detail;
         fail(`The machine ${outcomeName(r.code)}${detail ? `: ${detail}` : ""}`);
+      } else if (r.kind === "account") {
+        // Made or recovered in the game's own sign-in: kept and signed in
+        // as the site's sign-up does, newest last (./gameLive.ts).
+        for (const a of accountsFromFile(r.file)) {
+          add(`Live: keeping ${a.gamertag}, made in game, as this page's account`);
+          void identity.add(a);
+        }
       } else if (r.kind === "quit") {
         add("The game quit to the dashboard");
         props.onQuit?.();
