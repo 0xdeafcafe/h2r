@@ -1,6 +1,6 @@
 # Live GI: the bounce computed every frame
 
-Status: Partly built. G0's census and G1 (the offline transport, CPU solve, fit, fill and report) have implementations and unit tests on invented rooms, not yet run; `gilab` and G0's M3 numbers are not built, and no runtime slice (G2 on) is. The checkpoint has not been run.
+Status: Partly built. G0's census and G1 (the offline transport, CPU solve, fit, fill and report) have implementations and unit tests on invented rooms, and its first disc run (03a BSP 0) explains 61.8% with a 41.9% median held-out error ([note](../notes/2026-12-05-gi-checkpoint-03a.md)); `gilab` and G0's M3 numbers are not built, and no runtime slice (G2 on) is. The checkpoint is met on explained share and not on error.
 Code: `crates/tools/light-bake/src/` (`transport.rs` the trace and products, `bvh.rs`, `solve.rs` the CPU solve, `fit.rs` calibration and fill, `cache.rs` the file), `crates/apps/cmd-live/src/lighting/gi/` (`disc.rs` the BSP's inputs, `bake.rs` the verb), `crates/apps/cmd-live/src/lighting/solver/gi_inputs.rs` (receivers), `solver/scene.rs` (`gi_geometry`), `solver/lamp.rs` (`baked`), the census in `crates/apps/cmd-live/src/lighting/census.rs`. Tests: `light-bake/src/tests.rs`, and the unit tests in `light-bake/src/bvh.rs`, `light-bake/src/transport.rs`, `gi/disc.rs` and `census.rs`.
 Switch: none. It is what the `dynamic` value of the Lighting row (`H2_LIGHTING`, listed in [switches.md](../../../runtime/switches.md)) computes for indirect light.
 
@@ -123,7 +123,7 @@ level is sky.
 
 | Product | What it is | Size (**Design** caps; G0 counts the levels) |
 |---|---|---|
-| **Surfels** | Senders: one sample per occupied cell of a 0.3 world unit grid, per facing and cluster, over all static surfaces. Position, normal, area, albedo, emission group, cluster | 20,000 to 150,000 a BSP (**S**) |
+| **Surfels** | Senders: one sample per occupied cell of a 0.3 world unit grid (coarser where a BSP would be over 150,000; the transport keeps the size, `transport.rs` `surfels`), per facing and cluster, over all static surfaces. Position, normal, area, albedo, emission group, cluster | at most 150,000 a BSP; 03a BSP 0 needs a 0.42 unit grid |
 | **Receivers** | Where the result is read: the retail lightmap pages' covered texels (level 1 of a page when the BSP is over the cap), and the vertices lit per vertex (streams `2e`, `2f`). Position and normal from rasterising each lit triangle in lightmap space, as the split's step 1 does | at most 500,000 |
 | **Probes** | For objects: a 1 world unit grid inside each cluster's bounds, less those in solid ([collision.md](../../../formats/tags/collision.md)) or seeing mostly back faces. Nine SH coefficients per channel, the basis the retail probes use ([lighting.md](../../../formats/tags/lighting.md)), and a small map of mean hit distance | at most 8,000 |
 | **Links** | For each surfel, receiver and probe: 256 cosine-weighted rays, their hits merged by the surfel hit, the weakest dropped. A link is a sender index, a weight and a gate in 32 bits; probe links add a direction | 32 to 48 a receiver; 64 MB a BSP resident |
@@ -149,7 +149,7 @@ does not do yet:
 | Sky senders | 32 per sky at unit radiance; the fit gives each sky one colour | the sky model's map |
 | Sun at points | a shadow ray per surfel and receiver, standing in for the level sun map | |
 | Probes | 1 unit grid of cell centres in each cluster's bounds, kept where the collision BSP names that cluster and under half the rays meet a back face; the grid widens until under 8,000 | |
-| Receivers | every covered texel of each bound page's level 0, and every vertex lit per vertex, each in the cluster the collision BSP names a hundredth of a unit off its surface | page level 1 when over the cap (the bake refuses by name instead) |
+| Receivers | every covered texel of each bound page's level 0, and every vertex lit per vertex, each in the cluster the collision BSP names a hundredth of a unit off its surface | page level 1 when over the cap, made by halving level 0 (a 2 by 2 mean) where the map holds none (`gi_inputs.rs`, `halve`) |
 | Fit | per channel, projected coordinate descent on the normal equations inside 8 reweighted passes; gains 0.5, 0.7, 0.85, 1.0 and 1.15; the held-out median picks gain and transfer; texels with a neighbour of another chart are left out | the split's `k` in the report |
 | Fill | the gap less the fill's own bounce at receivers, the mean of a surfel's receivers emitted by it, low-passed over its 26 neighbour cells; 4 passes | the sun's edge bands |
 | Baseline | per receiver the fitted light less the sun's direct term, plus the fill; surfels and probes the same | |
