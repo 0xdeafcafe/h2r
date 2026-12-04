@@ -651,6 +651,8 @@ the unit complete off the socket, queued into MediaCodec, its picture
 dequeued by the GL thread, and latched into the texture, with the
 pose's age when its unit arrived (against its `XrTime` on
 `CLOCK_MONOTONIC`). `xr.c`'s `pose age` line adds the wait for display.
+The [Quest texture counters](../../../platform/quest/README.md) report
+the fresh-picture rate and gaps between texture updates.
 `stream.c` logs why each `/eyes` connection ended and how long it
 lived; the game logs `head pose: /eyes ended: <reason>`. A silent
 stream is waited out (up to 15 s) rather than treated as closed.

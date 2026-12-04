@@ -25,6 +25,14 @@ into a two-eye-wide swapchain, each eye sampling its half of the
 side-by-side frame onto a world-space quad; an `XR_FB_passthrough` layer
 under it puts the screen in the room rather than in a void.
 
+The periodic `codec:` log reports received units, decoder outputs and
+texture updates. `shown` counts every XR-loop observation of a record and
+can include repeats of the retained image. `fresh texture PTS` counts
+new SurfaceTexture timestamps per elapsed second. Its `last` and
+`max complete` gaps measure completed intervals between fresh textures.
+`current` measures the time since the latest one. These timings end
+when the texture updates, before the XR frame submission.
+
 ## Building
 
 `build.sh` compiles with the NDK's clang through CMake and Ninja. The

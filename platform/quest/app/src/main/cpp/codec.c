@@ -9,12 +9,14 @@
 // release-with-render dance) and pulls the newest image with
 // updateTexImage. Every MediaCodec complaint lands in logcat.
 #include "h2quest.h"
+#include "texture_stats.h"
 
 #include <android/native_window.h>
 #include <android/native_window_jni.h>
 #include <media/NdkMediaCodec.h>
 #include <media/NdkMediaFormat.h>
 #include <pthread.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -73,12 +75,26 @@ static uint64_t now_ns(void) {
 /// thread (rx, fed, dropped, age) and the GL thread (the rest) under no
 /// lock: a line off by a unit now and then is still the right size.
 static struct {
-    unsigned rx, fed, dropped, decoded, skipped, shown;
+    unsigned rx, fed, dropped, decoded, skipped, shown, fresh_textures;
     uint64_t n;
     double recv_queued, queued_out, out_shown, total, age;
     double max_queued_out, max_total, max_age;
     uint64_t since;
 } g_stage;
+
+/// Distinct access-unit timestamps observed on the SurfaceTexture. These
+/// describe texture updates, not successful xrEndFrame submissions: the
+/// XR loop may sample the same texture many times between decoder outputs.
+/// Gaps are measured between fresh texture observations. `current` in the
+/// report is the ongoing gap since the last fresh texture; it may exceed
+/// `longest` until another fresh texture arrives and completes that gap.
+static struct texture_stats g_texture_stats;
+
+static void reset_texture_stats(void) {
+    texture_stats_reset(&g_texture_stats);
+    memset(&g_stage, 0, sizeof g_stage);
+    g_stage.since = 0;
+}
 
 static void stage_report(uint64_t now) {
     if (!g_stage.since) {
@@ -88,14 +104,35 @@ static void stage_report(uint64_t now) {
     if (now - g_stage.since < 1000000000ull)
         return;
     double n = g_stage.n ? (double)g_stage.n : 1.0;
+    double elapsed_s = (double)(now - g_stage.since) / 1e9;
+    double fresh_rate = elapsed_s > 0.0 ? g_stage.fresh_textures / elapsed_s : 0.0;
+    uint64_t current_texture_gap_ns = texture_stats_current_gap(&g_texture_stats, now);
+    char fresh_textures[160];
+    if (g_texture_stats.last_ns) {
+        if (g_texture_stats.gap_count) {
+            snprintf(fresh_textures, sizeof fresh_textures,
+                     "fresh texture PTS %.1f/s, gap ms last/max complete/current %.0f/%.0f/%.0f",
+                     fresh_rate, g_texture_stats.last_gap_ns / 1e6,
+                     g_texture_stats.longest_gap_ns / 1e6, current_texture_gap_ns / 1e6);
+        } else {
+            snprintf(fresh_textures, sizeof fresh_textures,
+                     "fresh texture PTS %.1f/s, gap ms last/max complete n/a, current %.0f",
+                     fresh_rate, current_texture_gap_ns / 1e6);
+        }
+    } else {
+        snprintf(fresh_textures, sizeof fresh_textures,
+                 "fresh texture PTS %.1f/s, gap ms last/max complete/current n/a (no fresh PTS)",
+                 fresh_rate);
+    }
     LOGI("codec: 1 s rx %u fed %u dropped %u | out %u skipped %u shown %u | "
          "recv->queued %.1f, queued->out %.1f (max %.0f), out->shown %.1f, "
-         "recv->shown %.1f (max %.0f) ms | unit age at recv %.0f (max %.0f) ms",
+         "recv->shown %.1f (max %.0f) ms | unit age at recv %.0f (max %.0f) ms | %s",
          g_stage.rx, g_stage.fed, g_stage.dropped, g_stage.decoded,
          g_stage.skipped, g_stage.shown, g_stage.recv_queued / n / 1e6,
          g_stage.queued_out / n / 1e6, g_stage.max_queued_out / 1e6,
          g_stage.out_shown / n / 1e6, g_stage.total / n / 1e6,
-         g_stage.max_total / 1e6, g_stage.age / n / 1e6, g_stage.max_age / 1e6);
+         g_stage.max_total / 1e6, g_stage.age / n / 1e6, g_stage.max_age / 1e6,
+         fresh_textures);
     memset(&g_stage, 0, sizeof g_stage);
     g_stage.since = now;
 }
@@ -132,6 +169,7 @@ static size_t idr_offset(const uint8_t *p, size_t n) {
 }
 
 int codec_start(JNIEnv *env, GLuint tex) {
+    reset_texture_stats();
     g_jni = env;
     codec_log_limits(env);
 
@@ -415,6 +453,7 @@ void codec_update_texture(float *matrix16) {
     (*g_jni)->CallVoidMethod(g_jni, g_st, g_update);
     if ((*g_jni)->ExceptionCheck(g_jni)) {
         (*g_jni)->ExceptionClear(g_jni);
+        stage_report(now_ns());
         return; // no frame yet: keep the last texture
     }
     // The picture now in the texture: its SurfaceTexture timestamp is
@@ -427,6 +466,9 @@ void codec_update_texture(float *matrix16) {
     g_have_latched = false;
     if (ts_ns > 0) {
         uint64_t pts_us = (uint64_t)ts_ns / 1000;
+        uint64_t observed_at = now_ns();
+        if (texture_stats_observe(&g_texture_stats, pts_us, observed_at))
+            g_stage.fresh_textures++;
         unsigned slot = (unsigned)((pts_us / FRAME_US - 1) % RECORDS);
         if (g_records[slot].used && g_records[slot].pts_us == pts_us) {
             g_latched = g_records[slot].rec;
@@ -491,6 +533,7 @@ void codec_stop(void) {
     g_started = false;
     memset(g_records, 0, sizeof g_records);
     g_have_latched = false;
+    reset_texture_stats();
     pthread_mutex_lock(&g_hud_lock);
     for (int i = 0; i < RECORDS; i++) {
         free(g_hud_pending[i].data);
