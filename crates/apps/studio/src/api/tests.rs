@@ -47,6 +47,7 @@ mod problems_tests;
 mod jobs_tests;
 mod import_tests;
 mod sound_edit_tests;
+mod pixels_tests;
 mod shell_tests;
 mod command_tests;
 mod ui_export_tests;
@@ -359,6 +360,10 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             import_tests::package(&t.path("data/packages/mine"), "mine");
             std::fs::create_dir_all(t.path("out")).unwrap();
             std::fs::write(t.path("out/clip.wav"), import_tests::tone(1, 22_050, 640)).unwrap();
+        }
+        m::PIXELS_IMPORT | m::PIXELS_STROKE | m::PIXELS_MIPS | m::PIXELS_SAVE => {
+            // A package `mine`, the invented ramp, and the document open on it.
+            pixels_tests::setup(api, app, t, name);
         }
         m::SOUND_EDIT | m::SOUND_RENDER | m::SOUND_PERMUTATION => {
             // A package `mine` with the invented tone imported as a sound.

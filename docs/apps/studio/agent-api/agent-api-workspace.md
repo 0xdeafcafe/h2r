@@ -787,6 +787,25 @@ ramp, the source's bytes unchanged, undo and reorder, the refusals),
 `workspace/src/import_tests.rs` (the build renders the list) and the
 `sound-edit` crate's own.
 
+## Pixels
+
+`pixels.import`, `pixels.stroke`, `pixels.mips` and `pixels.save`
+(`api/pixels.rs`, `app/pixels.rs`, `workspace::pixels`; the bench is
+[pixels.md](../pixels.md)) are the Pixels bench's document. One bitmap tag is
+open at a time, named `bitm:<path>`.
+
+| Method | Does |
+|---|---|
+| `pixels.import {tag, file?, layer?, package?}` | opens the tag (the package's saved layers, else the open map's image 0), or puts the PNG `file` in as the image or, with `layer`, a new paint layer; answers the shape (`width`, `height`, `format`, `layers`, `history`, `live`); NO_DOCUMENT when there is nothing to open and no `file` |
+| `pixels.stroke {op, tag?, layer?, points?, at?, color?, size?, hardness?, tolerance?, name?, read?}` | `op` brush, erase, fill, pick, undo, redo, layer.add, layer.remove, layer.show or layer.hide; answers `changed`, the history, `live` and `read` as the composite's texels (`#rrggbbaa`) |
+| `pixels.mips {size?, format?, level?}` | resizes or gives the format first, then regenerates the chain of the composite and answers each level (`first` texel, and with `level` all its texels up to 16,384); `effect` is `reload` when the size or format changed |
+| `pixels.save {package?, maps?}` | writes the PNG, the layers and the `raw` patch (see [pixels.md](../pixels.md)); answers the `patch` id, `source`, `effect` and the `sha` of the PNG |
+
+`live` is true when a stroke goes to the paired game on the next frame:
+the tag is in the open map at the document's size (`app::pixels::pixels_send`).
+Errors: INVALID_PARAMS for a bad op, colour, point or format; NO_DOCUMENT
+with no document; REFUSED when the package cannot take the save.
+
 ## Pictures into a package
 
 `import.bitmap {file, package, tag}` (`api/import.rs`,

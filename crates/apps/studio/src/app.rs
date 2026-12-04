@@ -63,6 +63,7 @@ mod doc_save;
 pub mod edit_target;
 pub mod package_stack;
 pub mod patch_store;
+pub mod pixels;
 pub mod mods;
 pub mod package_doc;
 pub mod package_set;
@@ -813,6 +814,8 @@ pub struct App {
     pub areas: bsp_areas::BspAreas,
     /// The Textures tool: the open map's bitmaps and their edits.
     pub textures: textures::Textures,
+    /// The Pixels bench's document (`app::pixels`).
+    pub pixels: pixels::Pixels,
     /// Image generation's jobs and source (`crate::imagegen`).
     pub imagegen: crate::imagegen::ImageGen,
     /// The shared AI layer: providers, jobs, cache and budget (`crate::ai`).
@@ -958,6 +961,7 @@ impl App {
             modeling: Default::default(),
             areas: Default::default(),
             textures: Default::default(),
+            pixels: Default::default(),
             imagegen: Default::default(),
             ai: Default::default(),
             image_panel: Default::default(),

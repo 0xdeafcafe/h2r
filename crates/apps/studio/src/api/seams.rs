@@ -211,6 +211,7 @@ pub fn register(api: &mut Api) {
     // sound.edit, sound.render and sound.permutation: a package sound's
     // waveform edits and permutation files.
     api.register(Box::new(super::sound_edit::SoundEdit));
+    api.register(Box::new(super::pixels::Pixels));
     api.register(Box::new(super::ui_check::UiCheck));
     api.register(Box::new(super::checks::Checks));
     // model.*: objects' models read, rendered (ground, third and first

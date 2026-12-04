@@ -1,0 +1,232 @@
+//! `pixels.*` over an invented 4 x 4 ramp and an empty local package (no
+//! game data): a stroke changes the texels the arithmetic says, undo puts
+//! them back, the mips are the means of four, and a save writes a `raw`
+//! patch whose source PNG comes back bit for bit.
+
+use super::*;
+
+const TAG: &str = "bitm:ui\\test\\pixels";
+
+/// An opaque 4 x 4 ramp: texel (x, y) is (x * 60, y * 60, 7).
+fn ramp() -> Vec<u8> {
+    let mut v = Vec::new();
+    for y in 0..4u32 {
+        for x in 0..4u32 {
+            v.extend([(x * 60) as u8, (y * 60) as u8, 7, 255]);
+        }
+    }
+    v
+}
+
+fn hex(c: [u8; 4]) -> String {
+    format!("#{:02x}{:02x}{:02x}{:02x}", c[0], c[1], c[2], c[3])
+}
+
+/// The package `mine` and the ramp as `out/pixels.png`.
+pub(super) fn files(t: &Temp) {
+    import_tests::package(&t.path("data/packages/mine"), "mine");
+    std::fs::create_dir_all(t.path("out")).unwrap();
+    let png = ::workspace::pixels::Doc::new(4, 4, ramp()).unwrap().png().unwrap();
+    std::fs::write(t.path("out/pixels.png"), png).unwrap();
+}
+
+/// What a method's example needs: the package, the PNG, and for all but
+/// the import the document opened from it.
+pub(super) fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
+    files(t);
+    if name != m::PIXELS_IMPORT {
+        call(api, app, m::PIXELS_IMPORT, json!({"tag": TAG, "file": t.path("out/pixels.png").display().to_string()}));
+    }
+}
+
+fn opened(name: &str) -> (Temp, App, Api) {
+    let t = Temp::new(name);
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    let mut api = Api::new();
+    setup(&mut api, &mut app, &t, "start");
+    (t, app, api)
+}
+
+fn brush(api: &mut Api, app: &mut App, p: Value) -> Value {
+    let mut p = p;
+    p["op"] = json!("brush");
+    p["size"] = json!(1);
+    p["hardness"] = json!(1);
+    call(api, app, m::PIXELS_STROKE, p)
+}
+
+#[test]
+fn import_opens_the_png_as_the_image() {
+    let t = Temp::new("pixels-import");
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    let mut api = Api::new();
+    files(&t);
+    let v = call(
+        &mut api,
+        &mut app,
+        m::PIXELS_IMPORT,
+        json!({"tag": TAG, "file": t.path("out/pixels.png").display().to_string()}),
+    );
+    assert_eq!((v["width"].as_u64(), v["height"].as_u64()), (Some(4), Some(4)));
+    assert_eq!(v["layers"].as_array().unwrap().len(), 1);
+    assert_eq!(v["live"], false, "no map is open: the edits reload");
+    // A second PNG as a layer.
+    let l = call(
+        &mut api,
+        &mut app,
+        m::PIXELS_IMPORT,
+        json!({"tag": TAG, "file": t.path("out/pixels.png").display().to_string(), "layer": "art"}),
+    );
+    assert_eq!(l["layers"].as_array().unwrap().len(), 2);
+    assert_eq!(l["layer"], 1);
+    assert_eq!(
+        code_of(api.call(&mut app, m::PIXELS_IMPORT, json!({"tag": TAG, "file": t.path("nope.png").display().to_string()}))),
+        code::INVALID_PARAMS
+    );
+}
+
+#[test]
+fn a_stroke_changes_the_expected_texels_and_undo_puts_them_back() {
+    let (_t, mut app, mut api) = opened("pixels-stroke");
+    let v = brush(
+        &mut api,
+        &mut app,
+        json!({"points": [[1.5, 1.5], [2.5, 1.5]], "color": "#ff0000", "read": [[0, 0], [1, 1], [2, 1], [3, 1], [1, 2]]}),
+    );
+    assert_eq!(v["changed"], 2);
+    let at = |i: usize| v["texels"][i]["rgba"].as_str().unwrap().to_owned();
+    let base = ramp();
+    let was = |x: usize, y: usize| {
+        let i = (y * 4 + x) * 4;
+        hex([base[i], base[i + 1], base[i + 2], base[i + 3]])
+    };
+    assert_eq!(at(0), was(0, 0));
+    assert_eq!(at(1), "#ff0000ff");
+    assert_eq!(at(2), "#ff0000ff");
+    assert_eq!(at(3), was(3, 1));
+    assert_eq!(at(4), was(1, 2));
+    assert_eq!(v["history"]["undo"], 1);
+
+    let u = call(&mut api, &mut app, m::PIXELS_STROKE, json!({"op": "undo", "read": [[1, 1], [2, 1]]}));
+    assert_eq!(u["texels"][0]["rgba"], json!(was(1, 1)));
+    assert_eq!(u["texels"][1]["rgba"], json!(was(2, 1)));
+    let r = call(&mut api, &mut app, m::PIXELS_STROKE, json!({"op": "redo", "read": [[1, 1]]}));
+    assert_eq!(r["texels"][0]["rgba"], "#ff0000ff");
+
+    // A layer takes paint without touching the image; hiding it shows the image.
+    call(&mut api, &mut app, m::PIXELS_STROKE, json!({"op": "layer.add", "name": "paint"}));
+    let p = brush(&mut api, &mut app, json!({"points": [[0.5, 0.5]], "color": [0, 255, 0], "read": [[0, 0]]}));
+    assert_eq!(p["layer"], 1);
+    assert_eq!(p["texels"][0]["rgba"], "#00ff00ff");
+    let h = call(&mut api, &mut app, m::PIXELS_STROKE, json!({"op": "layer.hide", "layer": 1, "read": [[0, 0]]}));
+    assert_eq!(h["texels"][0]["rgba"], json!(was(0, 0)));
+
+    // A fill and the picker.
+    let f = call(
+        &mut api,
+        &mut app,
+        m::PIXELS_STROKE,
+        json!({"op": "fill", "layer": 1, "at": [3, 3], "color": "#0000ff", "read": [[3, 3]]}),
+    );
+    // The 15 clear texels of the layer: its one painted texel stops the flood.
+    assert_eq!(f["changed"], 15);
+    let k = call(&mut api, &mut app, m::PIXELS_STROKE, json!({"op": "pick", "layer": 0, "at": [1, 1]}));
+    assert_eq!(k["color"], json!([255, 0, 0, 255]));
+}
+
+#[test]
+fn refusals_name_what_is_wrong() {
+    let t = Temp::new("pixels-refuse");
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    let mut api = Api::new();
+    assert_eq!(code_of(api.call(&mut app, m::PIXELS_STROKE, json!({"op": "undo"}))), code::NO_DOCUMENT);
+    assert_eq!(code_of(api.call(&mut app, m::PIXELS_MIPS, json!({}))), code::NO_DOCUMENT);
+    let (_t, mut app, mut api) = opened("pixels-refuse-open");
+    for p in [
+        json!({"op": "brush", "points": [[1, 1]], "color": "red"}),
+        json!({"op": "brush", "points": []}),
+        json!({"op": "fill", "at": [9, 9], "color": "#ffffff"}),
+        json!({"op": "spin"}),
+        json!({"op": "layer.remove", "layer": 0}),
+    ] {
+        assert_eq!(code_of(api.call(&mut app, m::PIXELS_STROKE, p.clone())), code::INVALID_PARAMS, "{p}");
+    }
+}
+
+#[test]
+fn mips_are_the_means_of_four_and_a_resize_reloads() {
+    let (_t, mut app, mut api) = opened("pixels-mips");
+    let v = call(&mut api, &mut app, m::PIXELS_MIPS, json!({"level": 1}));
+    assert_eq!(v["levels"].as_array().unwrap().len(), 3);
+    assert_eq!(v["effect"], "live");
+    let base = ramp();
+    let mean = |x0: usize, y0: usize, k: usize| {
+        let s: u32 = [(0, 0), (1, 0), (0, 1), (1, 1)]
+            .iter()
+            .map(|(dx, dy)| u32::from(base[((y0 + dy) * 4 + x0 + dx) * 4 + k]))
+            .sum();
+        ((s + 2) / 4) as u8
+    };
+    let want = hex([mean(0, 0, 0), mean(0, 0, 1), mean(0, 0, 2), 255]);
+    assert_eq!(v["levels"][1]["first"], json!(want));
+    assert!(v["rgba"].as_str().unwrap().starts_with(&want));
+    assert_eq!(v["rgba"].as_str().unwrap().len(), 4 * 9);
+
+    let r = call(&mut api, &mut app, m::PIXELS_MIPS, json!({"size": [8, 8], "format": "dxt1"}));
+    assert_eq!((r["width"].as_u64(), r["format"].as_str()), (Some(8), Some("dxt1")));
+    assert_eq!(r["effect"], "reload");
+    assert_eq!(r["levels"].as_array().unwrap().len(), 4);
+    assert_eq!(code_of(api.call(&mut app, m::PIXELS_MIPS, json!({"format": "p8"}))), code::INVALID_PARAMS);
+}
+
+#[test]
+fn a_saved_raw_patch_and_its_png_round_trip_bit_for_bit() {
+    let (t, mut app, mut api) = opened("pixels-save");
+    call(&mut api, &mut app, m::PIXELS_STROKE, json!({"op": "layer.add", "name": "paint"}));
+    brush(
+        &mut api,
+        &mut app,
+        json!({"points": [[0.5, 0.5], [3.5, 3.5]], "color": [10, 200, 90, 180], "size": 2, "hardness": 0.5}),
+    );
+    let composite = {
+        let d = app.pixels_doc().unwrap();
+        d.composite()
+    };
+    let s = call(&mut api, &mut app, m::PIXELS_SAVE, json!({"package": "mine"}));
+    assert_eq!(s["package"], "mine");
+    assert_eq!(s["patch"], "p-0001");
+    assert_eq!(s["source"], "sources/pixels.png");
+
+    // The source is the composite, texel for texel, and its hash is the one answered.
+    let png = std::fs::read(t.path("data/packages/mine/sources/pixels.png")).unwrap();
+    let doc = ::workspace::pixels::Doc::from_png(&png).unwrap();
+    assert_eq!(doc.layers()[0].rgba, composite);
+    assert_eq!(png, app.pixels_doc().unwrap().png().unwrap());
+
+    // The patch is in the package's list with the source the PNG is at.
+    let list = ::workspace::patches::parse(
+        &std::fs::read_to_string(t.path("data/packages/mine/patches.yaml")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].tag, TAG);
+    assert_eq!(list[0].op().unwrap(), ::workspace::patches::OpKind::Raw);
+    assert_eq!(list[0].raw.as_ref().unwrap().source, "sources/pixels.png");
+
+    // Saving again updates the patch rather than adding another.
+    let again = call(&mut api, &mut app, m::PIXELS_SAVE, json!({"package": "mine"}));
+    assert_eq!(again["patch"], "p-0001");
+    assert_eq!(again["sha"], s["sha"]);
+
+    // A fresh Studio opens the saved layers: the same composite, two layers.
+    let mut app2 = App::new();
+    app2.set_data_root(t.path("data"));
+    let mut api2 = Api::new();
+    let v = call(&mut api2, &mut app2, m::PIXELS_IMPORT, json!({"tag": TAG, "package": "mine"}));
+    assert_eq!(v["layers"].as_array().unwrap().len(), 2);
+    assert_eq!(app2.pixels_doc().unwrap().composite(), composite);
+    assert_eq!(app2.pixels_doc().unwrap().png().unwrap(), png);
+}
