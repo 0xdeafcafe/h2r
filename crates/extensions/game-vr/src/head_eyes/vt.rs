@@ -313,12 +313,12 @@ fn colour_of(colour: Colour) -> CFStringRef {
 }
 
 /// One live compression session for one picture size and bitrate.
-pub(super) struct Session {
+pub struct Session {
     raw: CFTypeRef,
     ctx: *mut Ctx,
     force_key: CFTypeRef,
-    pub(super) size: (u32, u32),
-    pub(super) mbps: u32,
+    pub size: (u32, u32),
+    pub mbps: u32,
     frame: i64,
     /// The pool handle given out to the readback, withdrawn on drop.
     lent: Option<Arc<Lender>>,
@@ -327,7 +327,7 @@ pub(super) struct Session {
 impl Session {
     /// A session for even `size` NV12 pictures at `mbps`; each encoded
     /// access unit goes to `sink`.
-    pub(super) fn new(
+    pub fn new(
         size: (u32, u32),
         mbps: u32,
         sink: Box<dyn Fn(Vec<u8>) + Send + Sync>,
@@ -403,7 +403,7 @@ impl Session {
     }
 
     /// The first failure the output callback or an encode call saw.
-    pub(super) fn failure(&self) -> Option<String> {
+    pub fn failure(&self) -> Option<String> {
         // SAFETY: `ctx` lives until `drop`.
         unsafe { (*self.ctx).failed.lock().unwrap_or_else(|e| e.into_inner()).clone() }
     }
@@ -411,7 +411,7 @@ impl Session {
     /// Encodes one NV12 picture (`size` tightly packed: luma, then
     /// interleaved chroma) from a pool buffer the rows are written into.
     /// `force_key` makes it a key picture.
-    pub(super) fn encode(&mut self, nv12: &[u8], force_key: bool) -> Result<(), String> {
+    pub fn encode(&mut self, nv12: &[u8], force_key: bool) -> Result<(), String> {
         if let Some(why) = self.failure() {
             return Err(why);
         }
@@ -473,7 +473,7 @@ impl Session {
 
     /// Encodes a pool buffer the readback already wrote ([`Picture`]):
     /// no copy. An error when it is not of this session's size.
-    pub(super) fn encode_picture(&mut self, picture: Picture, force_key: bool) -> Result<(), String> {
+    pub fn encode_picture(&mut self, picture: Picture, force_key: bool) -> Result<(), String> {
         if let Some(why) = self.failure() {
             return Err(why);
         }
@@ -487,7 +487,7 @@ impl Session {
 
     /// The pool buffer `lend` gave out, for the readback to write rows
     /// into on its own thread. Made once per session.
-    pub(super) fn lend(&mut self) -> Result<Arc<Lender>, String> {
+    pub fn lend(&mut self) -> Result<Arc<Lender>, String> {
         if let Some(lent) = &self.lent {
             return Ok(lent.clone());
         }
@@ -551,9 +551,9 @@ impl Drop for Session {
 /// A session's pixel buffer pool, lent to the readback worker: each
 /// [`Self::borrow`] is a buffer the rows are written into, then encoded
 /// ([`Session::encode_picture`]). `CVPixelBufferPool` is thread-safe.
-pub(super) struct Lender {
+pub struct Lender {
     pool: CFTypeRef,
-    pub(super) size: (u32, u32),
+    pub size: (u32, u32),
 }
 
 // SAFETY: a retained CVPixelBufferPool, whose calls are thread-safe.
@@ -562,7 +562,7 @@ unsafe impl Sync for Lender {}
 
 impl Lender {
     /// A free buffer from the pool; an error when the pool has none.
-    pub(super) fn borrow(&self) -> Result<Picture, String> {
+    pub fn borrow(&self) -> Result<Picture, String> {
         let mut buffer: CFTypeRef = ptr::null();
         // SAFETY: the pool is retained for the lender's life.
         let status = unsafe { CVPixelBufferPoolCreatePixelBuffer(ptr::null(), self.pool, &mut buffer) };
@@ -581,9 +581,9 @@ impl Drop for Lender {
 }
 
 /// One pool buffer, owned until it is encoded or dropped.
-pub(super) struct Picture {
+pub struct Picture {
     buffer: CFTypeRef,
-    pub(super) size: (u32, u32),
+    pub size: (u32, u32),
 }
 
 // SAFETY: a retained CVPixelBuffer, used by one thread at a time.
@@ -592,7 +592,7 @@ unsafe impl Send for Picture {}
 impl Picture {
     /// Writes a tightly packed NV12 picture of the buffer's size into its
     /// two planes, at their own strides ([`gfx::readback::copy_nv12`]).
-    pub(super) fn fill(&self, mapped: &[u8]) -> Result<(), String> {
+    pub fn fill(&self, mapped: &[u8]) -> Result<(), String> {
         // SAFETY: the buffer is locked while its planes are written; each
         // plane is `stride * rows` bytes.
         unsafe {
