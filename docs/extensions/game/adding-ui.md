@@ -253,6 +253,7 @@ images no pane shows.
 | Settings pane pictures | `ui\screens\game_shell\settings_screen\settings` | 3 | 1 | `picture-video`, `picture-voice` |
 | Select Game pane pictures | `ui\screens\game_shell\mp_game_select\mp_games` | 9 | 0 | `picture-party-games`, `picture-firefight`, `picture-siege` |
 | Menu icons | `mp_games2` | 11 | 0 | `icon-firefight`, `icon-clankers`, `icon-clankermatch`, `icon-halo1`, `icon-filters`, `icon-quick-options`, `icon-video`, `icon-voice`, `icon-siege`, `icon-forge`, `icon-party-games` |
+| VR control prompts and controller outlines | `ui\hud\bitmaps\hud_sweeper` | 1 | 0 | `ui_art::VR_CONTROLS` lists the file stems in package order. The 128 px masters live in `content/ui/art/vr-controls/`. The menu and both shared maps take the 64 px images. |
 | Skull bases | `difficulty_options` | 4 | 3 | `skull-base-silver`, `skull-base-gold` |
 
 A bare `tag` name finds the one bitmap of the map that ends so; two that
