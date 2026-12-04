@@ -101,6 +101,7 @@ fn render_frame_and_stats_through_the_socket() {
                 w.refused.insert("ocean_occluded".into(), 2);
                 Some(w)
             }),
+            vr_cull: Box::new(|| Some(agent_proto::VrCullStats { clusters_dropped: 3, ..Default::default() })),
             uploads: Box::new(|| Some(agent_proto::UploadStats { writes: 12, bytes: 4096 })),
             targets: Box::new(|| {
                 Some([("game".to_string(), agent_proto::TargetKindStats { count: 3, bytes: 1 << 20 })].into())

@@ -95,6 +95,15 @@ pub(super) fn publish(m: &mut dyn GuestMemory, visible: &GameSections) -> Result
         m.set_u32(word, bits)?;
         m.set_u8(MAIN_VIS + vis::VISITED + u32::from(cluster), region as u8)?;
     }
+    // What the struct's caps left out (`native_render::vr_cull`): the
+    // clusters past its regions and the windows of the reached clusters
+    // past its slots.
+    let wanted = windows.iter().filter(|(c, _)| reached.contains(c)).count();
+    native_render::vr_cull::note_gather(
+        visible.clusters.len(),
+        visible.clusters.len() - reached.len(),
+        wanted.saturating_sub(usize::from(slots)),
+    );
     m.set_u16(buffer + regions::COUNT, reached.len() as u16)?;
     m.set_u16(buffer + regions::WINDOW_COUNT, slots)?;
     Ok(())

@@ -118,7 +118,7 @@ bench:
 # of both eyes grows by head turn speed x latency_ms, within floor_deg and
 # ceiling_deg.
 cull:
-  latency_ms: 100.0
+  latency_ms: 133.0 # the headset's 100 ms and one 33 ms sim tick
   floor_deg: 2.0
   ceiling_deg: 25.0
 
