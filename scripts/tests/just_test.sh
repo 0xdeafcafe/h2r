@@ -120,6 +120,10 @@ pack=$(cd "$work/elsewhere" && pwd -P)/pack.iso
 expect "mac-play imports a map pack kept elsewhere with the same profile" \
   "$play_cargo -- import-mappack $pack --disc $disc/halo2.iso"$'\n'"$play_cargo -- play $disc/halo2.iso" \
   -- mac-play mappack="$pack"
+dev_cargo="cargo run --profile dev -p cli --bin h2 -q"
+expect "mac-play uses the dev profile for import and play" \
+  "$dev_cargo -- import-mappack $pack --disc $disc/halo2.iso"$'\n'"$dev_cargo -- play $disc/halo2.iso" \
+  -- mac-play profile=dev mappack="$pack"
 : >"$disc/other.iso"
 expect "mac-play passes the chosen profile, perf, timings, disc and image output" \
   "cargo run --profile release -p cli --bin h2 --features perf --timings -- play $disc/other.iso --out $work/image" \

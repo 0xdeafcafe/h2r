@@ -448,6 +448,7 @@ fn args_split_between_watcher_and_child() {
     .unwrap();
     assert_eq!(w.repo, Some(PathBuf::from("/r")));
     assert_eq!(w.quiet, Duration::from_millis(800));
+    assert_eq!(w.profile, WatchProfile::Release);
     assert!(w.fresh_data);
     assert_eq!(w.play, args("disc.iso --out /o --live-local"));
     assert_eq!(
@@ -456,6 +457,23 @@ fn args_split_between_watcher_and_child() {
     );
     assert!(parse_args(args("--watch --follow disc.iso")).is_err());
     assert!(parse_args(args("--watch --follow-status x")).is_err());
+}
+
+#[test]
+fn watch_profiles_select_the_cargo_binary() {
+    let target = Path::new("target");
+    for (name, binary) in [
+        ("release", "release/h2"),
+        ("play", "play/h2"),
+        ("dev", "debug/h2"),
+    ] {
+        let w = parse_args(vec!["--profile".into(), name.into(), "disc.iso".into()]).unwrap();
+        assert_eq!(w.profile.name(), name);
+        assert_eq!(w.profile.binary(target), target.join(binary));
+        assert_eq!(w.play, ["disc.iso"]);
+    }
+    assert!(parse_args(vec!["--profile".into(), "unknown".into()]).is_err());
+    assert!(parse_args(vec!["--profile".into()]).is_err());
 }
 
 // ---- drive, over fakes. ----

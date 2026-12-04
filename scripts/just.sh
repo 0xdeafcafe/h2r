@@ -72,8 +72,8 @@ h2_mappack() {
 # Selects one Cargo unit set for both map import and play.
 h2_mac_play_args() {
   case "${profile:-play}" in
-    play | release) ;;
-    *) h2_die "profile must be play or release, not '$profile'" ;;
+    dev | play | release) ;;
+    *) h2_die "profile must be dev, play or release, not '$profile'" ;;
   esac
   play_cargo=(cargo run --profile "${profile:-play}" -p cli --bin h2)
   case "${perf:-off}" in

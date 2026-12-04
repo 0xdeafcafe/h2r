@@ -10,7 +10,7 @@
 //! - rules scripts go into the running game with `rules.reload`, and the
 //!   live web app is rebuilt in place (hot, no restart);
 //! - host Rust and baked data rebuild `h2` in the checkout
-//!   (`cargo build --release -p cli`), the generator's inputs as well, and
+//!   (`cargo build --profile <profile> -p cli --bin h2`), the generator's inputs as well, and
 //!   the new `h2`'s `h2 build --check` says whether the game code must be
 //!   generated again; either then offers the restart banner `--follow`
 //!   uses ([`follow::RESTART_EXIT`]);
@@ -38,7 +38,7 @@ use crate::follow::{
 };
 
 const USAGE: &str = "usage:
-  h2 play --watch [--repo PATH] [--quiet MS] [--fresh-data] [--cache DIR] <h2 play arguments>
+  h2 play --watch [--repo PATH] [--quiet MS] [--profile PROFILE] [--fresh-data] [--cache DIR] <h2 play arguments>
 
 Runs `h2 play` as a child and watches your checkout (default: the one
 containing the current directory). Once the files have been quiet for
@@ -46,9 +46,11 @@ containing the current directory). Once the files have been quiet for
 merge, rebase or cherry-pick), it looks at what changed:
   rules scripts      reloaded into the running game (rules.reload)
   web/               the live web app rebuilt (with --live-local)
-  crates/, assets/, content/   h2 rebuilt in the checkout (cargo build --release -p cli),
+  crates/, assets/, content/   h2 rebuilt in the checkout with the chosen Cargo profile,
                      and the game code generated again when the new h2 says so
   docs, tests        nothing
+--profile accepts release (default), play (incremental and optimised), or
+dev (for quick behaviour checks).
 A rebuild shows \"Update ready\" in the game window: F5 restarts into it,
 F6 hides the banner. A failed build shows its first error and the game keeps
 running. Logs and builds live in the cache dir (default `watch/<checkout>`
@@ -714,9 +716,35 @@ struct WatchArgs {
     repo: Option<PathBuf>,
     cache: Option<PathBuf>,
     quiet: Duration,
+    profile: WatchProfile,
     fresh_data: bool,
     /// The rest: the child's `h2 play` arguments.
     play: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WatchProfile {
+    Release,
+    Play,
+    Dev,
+}
+
+impl WatchProfile {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Release => "release",
+            Self::Play => "play",
+            Self::Dev => "dev",
+        }
+    }
+
+    fn binary(self, target: &Path) -> PathBuf {
+        let dir = match self {
+            Self::Dev => "debug",
+            profile => profile.name(),
+        };
+        target.join(dir).join("h2")
+    }
 }
 
 fn parse_args(args: Vec<String>) -> Result<WatchArgs> {
@@ -724,6 +752,7 @@ fn parse_args(args: Vec<String>) -> Result<WatchArgs> {
         repo: None,
         cache: None,
         quiet: QUIET,
+        profile: WatchProfile::Release,
         fresh_data: false,
         play: Vec::new(),
     };
@@ -735,6 +764,16 @@ fn parse_args(args: Vec<String>) -> Result<WatchArgs> {
             "--repo" => w.repo = Some(PathBuf::from(val()?)),
             "--cache" => w.cache = Some(PathBuf::from(val()?)),
             "--quiet" => w.quiet = Duration::from_millis(val()?.parse::<u64>()?.max(200)),
+            "--profile" => {
+                w.profile = match val()?.as_str() {
+                    "release" => WatchProfile::Release,
+                    "play" => WatchProfile::Play,
+                    "dev" => WatchProfile::Dev,
+                    value => {
+                        bail!("unknown watch profile {value:?}; expected release, play, or dev")
+                    }
+                };
+            }
             "--fresh-data" => w.fresh_data = true,
             "--follow" => bail!("--watch and --follow are separate supervisors; give one"),
             "--follow-status" => bail!("--follow-status is for the supervisor's child"),
@@ -910,6 +949,7 @@ struct LocalBuilder {
     repo: PathBuf,
     cache: PathBuf,
     disc: PathBuf,
+    profile: WatchProfile,
     log: Log,
     tx: Sender<Event>,
     /// The newest generated game's `--out` (the first child's to begin with).
@@ -924,6 +964,7 @@ struct BuildCtx<'a> {
     repo: &'a Path,
     cache: &'a Path,
     disc: &'a Path,
+    profile: WatchProfile,
     last_gen: &'a Mutex<PathBuf>,
     last_h2: &'a Mutex<Option<SystemTime>>,
     step: &'a Step<'a>,
@@ -934,21 +975,30 @@ impl LocalBuilder {
     fn build(c: &BuildCtx, id: u64, plan: &Plan) -> Result<Option<Build>, String> {
         let log = c.log;
         log.line(&format!(
-            "build {id} ({}): cargo build --release -p cli in {}",
+            "build {id} ({}): cargo build --profile {} -p cli --bin h2 in {}",
             describe(plan),
+            c.profile.name(),
             c.repo.display()
         ));
         let target = cargo_target(c.repo);
         let mut cargo = follow::niced("cargo");
         cargo
-            .args(["build", "--release", "-p", "cli"])
+            .args([
+                "build",
+                "--profile",
+                c.profile.name(),
+                "-p",
+                "cli",
+                "--bin",
+                "h2",
+            ])
             .current_dir(c.repo);
         if std::env::var_os("CARGO_BUILD_JOBS").is_none() {
             let half = std::thread::available_parallelism().map_or(2, |n| (n.get() / 2).max(1));
             cargo.env("CARGO_BUILD_JOBS", half.to_string());
         }
         c.step.run("cargo", &mut cargo)?;
-        let built = target.join("release/h2");
+        let built = c.profile.binary(&target);
         let built_at = mtime(&built).ok_or_else(|| format!("{} is missing", built.display()))?;
 
         // The new h2 says whether the last generated game is still its own.
@@ -1032,6 +1082,7 @@ impl Builder for LocalBuilder {
             Arc::clone(&self.owned),
         );
         let plan = plan.clone();
+        let profile = self.profile;
         self.thread = Some(
             std::thread::Builder::new()
                 .name("watch-build".into())
@@ -1048,6 +1099,7 @@ impl Builder for LocalBuilder {
                         repo: &repo,
                         cache: &cache,
                         disc: &disc,
+                        profile,
                         last_gen: &last_gen,
                         last_h2: &last_h2,
                         step: &step,
@@ -1317,13 +1369,14 @@ pub fn run(args: Vec<String>) -> Result<()> {
     let exe = std::env::current_exe().context("finding this h2")?;
     // Started from the checkout's own h2: a build that leaves it as it is
     // is nothing new.
-    let built = cargo_target(&repo).join("release/h2");
+    let built = w.profile.binary(&cargo_target(&repo));
     let same = fs::canonicalize(&exe).ok() == fs::canonicalize(&built).ok();
     let last_h2 = if same { mtime(&built) } else { None };
     log.line(&format!(
-        "watching {} (quiet {} ms); cache {}",
+        "watching {} (quiet {} ms, profile {}); cache {}",
         repo.display(),
         w.quiet.as_millis(),
+        w.profile.name(),
         cache.display()
     ));
     let running = Build {
@@ -1345,6 +1398,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
         repo: repo.clone(),
         cache: cache.clone(),
         disc,
+        profile: w.profile,
         log: log.clone(),
         tx: tx.clone(),
         last_gen: Arc::new(Mutex::new(out)),

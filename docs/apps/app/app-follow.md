@@ -171,6 +171,7 @@ watch flags is passed to `h2 play` as is.
 | --- | --- | --- |
 | `--repo PATH` | the checkout containing the current directory | Checkout to watch. |
 | `--quiet MS` | 1500 (minimum 200) | How long the files must be quiet before a change set is taken. |
+| `--profile PROFILE` | `release` | Cargo profile for rebuilding the host. Choose `play` for optimised incremental builds or `dev` for behaviour checks. |
 | `--fresh-data` | off | Each launch gets an empty data dir under the cache (otherwise the user's `--data`). |
 | `--cache DIR` | `watch/<hash of the checkout's path>` in the cache directory | Where logs, builds and generated games live. |
 
@@ -238,9 +239,9 @@ How it works (crates/apps/cli `watch.rs`):
 - **Building.** One build at a time. Changes that arrive during a build
   are merged into one queued plan, built when it finishes, and a failed
   build's plan is carried into the next one. A build runs `nice -n 15 cargo
-  build --release -p cli` in the checkout, with its own target dir
-  (`CARGO_TARGET_DIR`, else `target`), so it is incremental and uses the
-  machine's rustc wrapper (kache); `CARGO_BUILD_JOBS` is half the cores
+  build --profile <profile> -p cli --bin h2` in the checkout. It reuses the
+  selected profile's artifacts in `CARGO_TARGET_DIR` (or `target`) and uses the
+  machine's rustc wrapper (kache). `CARGO_BUILD_JOBS` is half the cores
   unless you have set it. The new `h2 build <disc> --out <current game>
   --check` then says whether the current game code is still its own. If
   not, it runs `nice h2 build <disc> --out <cache>/gen/<n>`: a new dir,

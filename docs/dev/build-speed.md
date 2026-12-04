@@ -29,6 +29,11 @@ further down.
 
 `cargo run --profile play -p cli -- play <iso>` builds an optimised `h2` that is incremental and split into 256 codegen units (`[profile.play]` in `Cargo.toml`). A one-line change in a large crate such as `game` recompiles only the units it touches. Frame-time numbers still come from release builds on the lab.
 
+Use `just mac-play profile=dev` for quick behaviour checks. To keep rebuilding
+in the same Cargo profile as you edit, run the matching binary with
+[`h2 play --watch --profile dev`](../apps/app/app-follow.md#watching-the-checkout-h2-play---watch).
+Reuse the same clang image directory across both commands.
+
 The [build iteration plan](build-iteration-plan.md) covers matched edit timings,
 crate dependency changes and live reload.
 
