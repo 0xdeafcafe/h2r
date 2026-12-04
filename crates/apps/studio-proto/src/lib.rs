@@ -224,6 +224,8 @@ pub mod method {
     pub const STAGE_LISTEN: &str = "stage.listen";
     pub const STAGE_RUN: &str = "stage.run";
     pub const STAGE_GOLDEN: &str = "stage.golden";
+    pub const STAGE_ACT: &str = "stage.act";
+    pub const STAGE_CAMERA: &str = "stage.camera";
 
     pub const TAG_LIST: &str = "tag.list";
     pub const TAG_FIELDS: &str = "tag.fields";

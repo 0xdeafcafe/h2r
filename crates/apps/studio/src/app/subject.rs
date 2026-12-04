@@ -59,6 +59,36 @@ impl Scene {
     }
 }
 
+impl Scene {
+    /// Pad `pad` of `bay` (0 is the subject pad, 1 to 8 the numbered row),
+    /// the subject facing `yaw` degrees from +x, else towards the player's
+    /// spawn.
+    pub fn stage_at(bay: &str, pad: u32, yaw: Option<f32>) -> Result<Self, String> {
+        let layout = content_kit::stage::Layout::builtin(content_kit::stage::Player {
+            height: 0.7,
+            radius: 0.2,
+        })
+        .map_err(|e| e.to_string())?;
+        let b = layout.bays.iter().find(|b| b.name == bay).ok_or_else(|| {
+            let have: Vec<&str> = layout.bays.iter().map(|b| b.name.as_str()).collect();
+            format!("bay: one of {} (not {bay:?})", have.join(", "))
+        })?;
+        let at = layout.subject_place(bay).map_err(|e| e.to_string())?;
+        let point = if pad == 0 {
+            b.subject.point
+        } else {
+            b.pads.iter().find(|p| p.number == pad).map(|p| p.point).ok_or_else(|| {
+                format!("pad: 0 (the subject pad) or 1 to {} in bay {bay}", b.pads.len())
+            })?
+        };
+        Ok(Self::Stage {
+            bay: at.bay,
+            pad: point,
+            yaw: yaw.unwrap_or(at.facing.to_degrees()),
+        })
+    }
+}
+
 /// What shows the subject in the game.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Show {
