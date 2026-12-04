@@ -138,6 +138,14 @@ pub fn check_overlay(texts: &[OverlayText], bounds: Option<[f32; 4]>) -> Vec<Str
     out
 }
 
+/// Duplicate IDs Dear ImGui counted (`Headless::id_conflicts`): two visible
+/// items hashing to one ID act as one, so each is a failure. Players run
+/// with `ConfigDebugHighlightIdConflicts` off; this gate stands in for it.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn check_id_conflicts(notes: &[String]) -> Vec<String> {
+    notes.iter().map(|n| format!("conflicting ID: {n}")).collect()
+}
+
 /// Kinds listed with nothing in them (`...  (0)`) while **Show empty
 /// kinds** is off.
 #[cfg_attr(not(test), allow(dead_code))]
@@ -388,6 +396,20 @@ pub fn menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> Option<PopupTo
     let shown = if text.is_empty() { CHEVRON.to_owned() } else { format!("{text} {CHEVRON}") };
     record_shown(Kind::Menu, &label, &shown);
     ui.begin_popup(format!("##{id}-list"))
+}
+
+/// Bound the size of the next popup (the one a [`menu`] opens next): at
+/// least `min` and at most `max` wide and tall, scrolling past `max`.
+pub fn next_popup_size(min: [f32; 2], max: [f32; 2]) {
+    // SAFETY: sets the next window's constraint on the UI thread's context.
+    unsafe {
+        dear_imgui_rs::sys::igSetNextWindowSizeConstraints(
+            dear_imgui_rs::sys::ImVec2_c { x: min[0], y: min[1] },
+            dear_imgui_rs::sys::ImVec2_c { x: max[0], y: max[1] },
+            None,
+            std::ptr::null_mut(),
+        );
+    }
 }
 
 /// The width of a [`menu`] labelled `text`, with the spacing after it.

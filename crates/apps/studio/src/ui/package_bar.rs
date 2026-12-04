@@ -62,6 +62,18 @@ pub(super) fn draw(
     let mut ask: Option<Ask> = None;
     ui.same_line();
     let tip = "The package edits are written to, and the package stack";
+    // The popup is as wide as its longest row and the check column, so the
+    // Package stack row (its count changes) is never fitted too narrow and
+    // clipped.
+    {
+        let listed = &app.package_set().listed;
+        let on = listed.iter().filter(|l| l.on).count();
+        let mut rows = vec![format!("Package stack: {on} of {} on", listed.len()), "scratch (default)".to_owned()];
+        rows.extend(app.local_packages().into_iter().map(|(_, name)| name));
+        let widest = rows.iter().map(|r| ui.calc_text_size(r)[0]).fold(0.0, f32::max);
+        let min = widest + 2.0 * ui.clone_style().window_padding()[0] + 2.0 * ui.frame_height();
+        super::controls::next_popup_size([min, 0.0], [f32::MAX, f32::MAX]);
+    }
     if let Some(_popup) = super::controls::menu(ui, &writes_label(app), "bar-writes", tip) {
         ui.text_disabled("Edits go to");
         let target = app.edit_target();

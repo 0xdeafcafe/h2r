@@ -117,6 +117,9 @@ pub fn context(ini: Option<std::path::PathBuf>) -> (Context, theme::Fonts) {
     flags.insert(ConfigFlags::DOCKING_ENABLE);
     io.set_config_flags(flags);
     io.set_config_windows_move_from_title_bar_only(true);
+    // Off for players: the headless frames' gate (`Headless::id_conflicts`,
+    // `ui::controls::check_id_conflicts`) fails a duplicate ID instead.
+    io.set_config_debug_highlight_id_conflicts(false);
     let fonts = theme::load_fonts(&mut ctx);
     theme::apply(ctx.style_mut());
     (ctx, fonts)

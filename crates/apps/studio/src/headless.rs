@@ -38,6 +38,9 @@ pub struct Headless {
     pub chips: Vec<crate::ui::controls::Chip>,
     /// The text the World overlay drew, with its rectangles.
     pub overlay: Vec<crate::ui::controls::OverlayText>,
+    /// Duplicate IDs Dear ImGui counted under the mouse in any frame since
+    /// the last [`controls::check_id_conflicts`] gate took them.
+    pub id_conflicts: Vec<String>,
     /// Numbered boxes drawn over the frame: (target, badge text).
     pub callouts: Vec<(String, String)>,
     /// Where the scripted mouse is, in points.
@@ -108,6 +111,7 @@ impl Headless {
             controls: Vec::new(),
             chips: Vec::new(),
             overlay: Vec::new(),
+            id_conflicts: Vec::new(),
             callouts: Vec::new(),
             mouse: [-1.0e4, -1.0e4],
             ctx,
@@ -119,6 +123,28 @@ impl Headless {
             (size[0] * scale).round().max(1.0) as u32,
             (size[1] * scale).round().max(1.0) as u32,
         ]
+    }
+
+    /// Dear ImGui's own duplicate-ID count for the hovered item (the item
+    /// under the mouse shares its ID with others), noted for the gate.
+    fn note_id_conflict(found: &mut Vec<String>, scene: &Scene, at: [f32; 2]) {
+        // SAFETY: the UI thread's context is only read.
+        let n = unsafe {
+            let ctx = dear_imgui_rs::sys::igGetCurrentContext();
+            if ctx.is_null() { 0 } else { (*ctx).HoveredIdPreviousFrameItemCount }
+        };
+        if n > 1 {
+            let under: Vec<_> = scene
+                .items
+                .iter()
+                .filter(|i| at[0] >= i.rect[0] && at[0] < i.rect[2] && at[1] >= i.rect[1] && at[1] < i.rect[3])
+                .map(|i| i.label.clone())
+                .collect();
+            let note = format!("{n} visible items share an ID under the mouse at {at:?}: {under:?}");
+            if !found.contains(&note) {
+                found.push(note);
+            }
+        }
     }
 
     /// Build and render one frame (`dt` seconds after the last).
@@ -170,6 +196,7 @@ impl Headless {
         self.controls = crate::ui::controls::drawn();
         self.chips = crate::ui::controls::chips();
         self.overlay = crate::ui::controls::overlay_texts();
+        Self::note_id_conflict(&mut self.id_conflicts, &self.scene, self.mouse);
         draw_callouts(ui, &self.scene, &self.callouts);
         let view = self.target.create_view(&Default::default());
         let mut enc = self.device.create_command_encoder(&Default::default());
