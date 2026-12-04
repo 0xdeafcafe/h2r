@@ -272,6 +272,7 @@ Where near-instant does not hold:
 | The state hash | the recipe resolved over the stack; the BSP's sky lights, fixtures and their `ligh` fields after patches; the glow inputs of its materials; map and structure checksums; the bake's version |
 | The cache | the bundle under its hash. A `.h2pkg` refuses it (`package_doc::exportable`): the receiver's machine bakes from its own disc |
 | Who bakes | Studio (`lighting.bake`), the CLI (`h2 lighting lightmaps <map> [--bsp N \| --all] [--tier T]`), and the game: a queue that runs in menus and loads, the map being loaded first |
+| The verb's state | `h2 lighting lightmaps <map> [--bsp N]` reads the BSP into the receivers' mesh and the suns (`gi/receivers_mesh.rs`: triangles on the retail pages, `1f` coordinates and charts, page sizes, each sky light's direction, colour times power and cutoff angle) and prints a census. It bakes nothing yet; the verb above is its target |
 
 At BSP load the game takes the first that holds:
 

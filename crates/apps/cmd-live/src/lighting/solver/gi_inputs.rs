@@ -183,3 +183,78 @@ fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
 fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
+
+/// One triangle of a page, as the receivers' mesh reads it: world
+/// positions, `1f` lightmap coordinates in `[0, 1]` and the chart.
+pub(in crate::lighting) struct GiMeshTri {
+    pub position: [[f32; 3]; 3],
+    pub uv: [[f32; 2]; 3],
+    pub chart: u32,
+}
+
+/// A lightmap page the structure draw binds, with the triangles on it.
+/// `image` and `palette` are the retail render info's indices (the
+/// page's `LightmapKey`).
+pub(in crate::lighting) struct GiMeshPage {
+    pub image: u32,
+    pub palette: u32,
+    pub width: u32,
+    pub height: u32,
+    pub triangles: Vec<GiMeshTri>,
+}
+
+pub(in crate::lighting) struct GiMeshInput {
+    pub pages: Vec<GiMeshPage>,
+    /// Each run of vertices lit per vertex: its label and the vertices
+    /// that are receivers. They stay per vertex.
+    pub per_vertex: Vec<(String, usize)>,
+    pub warnings: Vec<String>,
+}
+
+/// The BSP's lightmapped triangles by page (the pages `gi_receivers`
+/// numbers, so a page index means the same in both) and the runs of
+/// geometry lit per vertex.
+pub(in crate::lighting) fn gi_mesh_input<R: Read + Seek>(
+    map: &mut Map<R>,
+    files: &mut ResourceFiles,
+    bsp: &StructureRender,
+    ltmp: TagId,
+) -> Result<GiMeshInput> {
+    let inputs = input::load(map, files, bsp, ltmp, &vec![true; bsp.clusters.len()], &[])?;
+    let pages = inputs
+        .pages
+        .iter()
+        .filter(|p| p.group == 0)
+        .filter_map(|page| {
+            let mip = page.mips.iter().find(|m| m.level == 0)?;
+            Some(GiMeshPage {
+                image: page.image as u32,
+                palette: page.palette as u32,
+                width: mip.width,
+                height: mip.height,
+                triangles: page
+                    .triangles
+                    .iter()
+                    .map(|t| GiMeshTri {
+                        position: t.position,
+                        uv: t.uv,
+                        chart: t.chart,
+                    })
+                    .collect(),
+            })
+        })
+        .collect();
+    let per_vertex = inputs
+        .vertices
+        .iter()
+        .map(|run| {
+            let n = run.vertices.iter().filter(|v| v.normal != [0.0; 3]).count();
+            (run.label.clone(), n)
+        })
+        .collect();
+    Ok(GiMeshInput {
+        pages,
+        per_vertex,
+        warnings: inputs.warnings,
+    })
+}
