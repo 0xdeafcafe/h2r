@@ -14,6 +14,7 @@ use boot::new_maps::{Disc, IsoDisc};
 use scenario_edit::MapSource;
 use starter_map::build::SHARED;
 use starter_map::{Kind, Request, Template};
+use variants::{GameType, GameVariant, SettingId};
 
 /// The map's title (its map name is `weapon_range`).
 pub const TITLE: &str = "Weapon range";
@@ -21,6 +22,10 @@ pub const TITLE: &str = "Weapon range";
 pub const TEMPLATE: &str = "range";
 /// The stamp's file name, beside the map.
 const STAMP: &str = "range.stamp";
+/// The range's game variant, beside the map.
+const VARIANT_FILE: &str = "range.h2variant";
+/// The game variant setting for the time limit in seconds, 0 for none.
+const TIME_LIMIT: u32 = 10;
 
 /// A built range map: the directory to serve (`H2_MAP_DIR`) and the level
 /// to boot (the disc level the map stands in for).
@@ -65,6 +70,28 @@ pub fn stamp(template: &str, disc: &Path) -> String {
 pub fn is_current(dir: &Path, level: &str, want: &str) -> bool {
     dir.join(format!("{level}.map")).is_file()
         && std::fs::read_to_string(dir.join(STAMP)).is_ok_and(|have| have == want)
+}
+
+/// The range's game variant: Slayer with no time limit (setting 10) and no
+/// score to win (setting 2), so the round never ends and the game never
+/// drops to the main menu.
+pub fn variant() -> Result<GameVariant> {
+    let mut v = GameVariant::stock(GameType::Slayer).context("the editor offers no Slayer record")?;
+    let score = GameType::Slayer.score_setting().context("Slayer has a score to win")?;
+    for (id, name) in [(SettingId(TIME_LIMIT), "time limit"), (score, "score to win")] {
+        v.set(id, 0).map_err(|e| anyhow!("the range variant's {name}: {e}"))?;
+    }
+    Ok(v)
+}
+
+/// Writes the range's variant ([`variant`]) as a portable `.h2variant` file
+/// in `dir` and returns its path.
+pub fn write_variant(dir: &Path) -> Result<PathBuf> {
+    std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    let file = dir.join(VARIANT_FILE);
+    std::fs::write(&file, variants::portable::export(&variant()?))
+        .with_context(|| format!("writing {}", file.display()))?;
+    Ok(file)
 }
 
 /// The maps the build reads by file stem: the base and the shared caches it
@@ -148,6 +175,21 @@ mod tests {
         assert!(is_current(&dir, "coagulation", &want));
         std::fs::write(dir.join(STAMP), "starter-map 0 old\n").unwrap();
         assert!(!is_current(&dir, "coagulation", &want), "a stale stamp");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_variant_is_slayer_with_no_time_limit_and_no_score_to_win() {
+        let dir = scratch("variant");
+        let file = write_variant(&dir).unwrap();
+        let (v, problems) = variants::portable::import(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(v.game_type(), GameType::Slayer);
+        assert_eq!(v.get(SettingId(TIME_LIMIT)), Some(0), "no time limit");
+        assert_eq!(v.get(GameType::Slayer.score_setting().unwrap()), Some(0), "no score to win");
+        // The stock Slayer record ends on a time limit.
+        let stock = GameVariant::stock(GameType::Slayer).unwrap();
+        assert_ne!(stock.get(SettingId(TIME_LIMIT)), Some(0));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

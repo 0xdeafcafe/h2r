@@ -30,8 +30,8 @@ const USAGE: &str = "usage:
           [--live-listen ADDR] [--live-tunnel [--live-tunnel-name NAME
            [--live-tunnel-url https://HOST]] [--no-tunnel-setup]]
           [--icons auto|xbox|xbox360|playstation|keyboard|remote]
-          [--level MAP [--difficulty easy|normal|heroic|legendary]] [--set KEY=VALUE]...
-          [--editor [--window] [--editor-size WxH] [--editor-hold] [--game-variant FILE] [--bots N [--bot-difficulty easy|normal|heroic|legendary|mixed]] [--forge [--map-variant FILE]]]
+          [--level MAP [--difficulty easy|normal|heroic|legendary] [--game-variant FILE]] [--set KEY=VALUE]...
+          [--editor [--window] [--editor-size WxH] [--editor-hold] [--bots N [--bot-difficulty easy|normal|heroic|legendary|mixed]] [--forge [--map-variant FILE]]]
   h2 play --follow [--repo PATH] [--branch B] [--remote R] [--no-fetch] [--poll SECS]
           [--fresh-data] [--cache DIR] <the arguments above>
   h2 play --watch [--repo PATH] [--quiet MS] [--profile PROFILE] [--fresh-data] [--cache DIR] <the arguments above>
@@ -98,7 +98,7 @@ H2_LEVEL) starts that level instead of the main menu. A retail campaign level
 or a new Player profile, and starts at --difficulty (or H2_DIFFICULTY; normal
 by default). A multiplayer map (ascension) starts a local Slayer game with
 the default variant and player. --game-variant FILE supplies a portable .h2variant
-for an --editor multiplayer level. A name the disc lacks lists them (docs/apps/app/level-boot.md).
+for a multiplayer level (--level, with or without --editor). A name the disc lacks lists them (docs/apps/app/level-boot.md).
 --bots N (1 to 15) seats that many Clankers in an --editor multiplayer level at
 --bot-difficulty (normal by default; mixed is Normal, Heroic and Easy in turn).
 Each is a phantom peer: the level is hosted as a System Link lobby on loopback
@@ -835,9 +835,6 @@ pub(crate) fn run_with_theater(
         },
         gamepads: config.gamepads,
     };
-    if game_variant.is_some() && editor.is_none() {
-        bail!("--game-variant needs --editor");
-    }
     // The packages' convert items (the Map Pack and Halo 1 discs beside
     // the game disc), before the level is resolved so `--level a30` finds
     // a level this converts.
