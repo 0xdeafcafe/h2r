@@ -33,7 +33,7 @@ use h1map::{H1Map, Tag};
 use h1store::{Action, Inputs, InputsHash, Outcome, Source, Store, key};
 use map::build::{Block, FixupKind, RawRef};
 use map::{FourCC, TagId};
-use tags::repo::{Body, LooseTag, Node, TagKey, TagRepo, TagSource, Tree as LooseTree, Value};
+use tags::repo::{Body, LooseTag, Node, Origin, RawRes, TagKey, TagRepo, TagSource, Tree as LooseTree, Value};
 
 use crate::base::Base;
 use crate::convert::{Converter, Tree, local_index};
@@ -217,7 +217,7 @@ fn put_tree(
             named(stem, me, why)
         };
         let mut refs = Refs::default();
-        let loose = match to_loose(me, &conv.root, &conv.raw, &resolver, &mut refs) {
+        let (loose, raw_bytes) = match to_loose(me, &conv.root, &conv.raw, &resolver, &mut refs) {
             Ok(t) => t,
             Err(e) => return Err(fail(store, e.to_string())),
         };
@@ -241,7 +241,15 @@ fn put_tree(
             Err(e) => return Err(fail(store, e.to_string())),
         };
         let outcome = match store.decide(me, source, inputs)? {
-            Action::Convert => store.put(source, CONVERTER, &loose, inputs)?,
+            Action::Convert => {
+                for r in &raw_bytes {
+                    store
+                        .repo()
+                        .put_raw(r)
+                        .map_err(|e| fail(store, format!("writing a raw resource: {e}")))?;
+                }
+                store.put(source, CONVERTER, &loose, inputs)?
+            }
             Action::Reuse { variant } => Outcome::Reused { variant },
             Action::DiscWins => Outcome::DiscWins,
         };
@@ -346,34 +354,38 @@ impl Resolver<'_> {
 }
 
 /// `root` as a loose tag: a [`LooseTree`] whose layout-dependent fields are
-/// [`Value`]s, bytes zero where the field is.
+/// [`Value`]s, bytes zero where the field is. A graph the object stage
+/// converts (its model's skeleton known) carries its animation data as raw
+/// resources; their bytes come back beside the tag, for the store to write.
 fn to_loose(
     me: &TagKey,
     root: &Block,
     raw: &[(Vec<u8>, u32)],
     r: &Resolver<'_>,
     refs: &mut Refs,
-) -> Result<LooseTag> {
-    if !raw.is_empty() {
-        return Err(Error::Invalid(format!(
-            "{} raw resource(s): a stored object tag holds none, the asset converters' groups do",
-            raw.len()
-        )));
-    }
+) -> Result<(LooseTag, Vec<Vec<u8>>)> {
     let mut lay = Lay {
         me,
         r,
         refs,
         nodes: Vec::new(),
+        raw_in: raw,
+        raws: Vec::new(),
+        bytes: Vec::new(),
+        by_hash: HashMap::new(),
     };
     lay.node(root, 1, root.bytes.len() as u32, false)?;
-    Ok(LooseTag {
-        key: me.clone(),
-        body: Body::Tree(LooseTree {
-            nodes: lay.nodes,
-            ..LooseTree::default()
-        }),
-    })
+    Ok((
+        LooseTag {
+            key: me.clone(),
+            body: Body::Tree(LooseTree {
+                nodes: lay.nodes,
+                raws: lay.raws,
+                ..LooseTree::default()
+            }),
+        },
+        lay.bytes,
+    ))
 }
 
 struct Lay<'a, 'r> {
@@ -381,9 +393,31 @@ struct Lay<'a, 'r> {
     r: &'a Resolver<'r>,
     refs: &'a mut Refs,
     nodes: Vec<Node>,
+    raw_in: &'a [(Vec<u8>, u32)],
+    raws: Vec<RawRes>,
+    bytes: Vec<Vec<u8>>,
+    by_hash: HashMap<[u8; 32], u32>,
 }
 
 impl Lay<'_, '_> {
+    /// The index of `data` among the tag's raw resources, shared when two
+    /// fields name the same bytes.
+    fn raw(&mut self, data: &[u8]) -> u32 {
+        let hash = tags::repo::sha256(data);
+        if let Some(&i) = self.by_hash.get(&hash) {
+            return i;
+        }
+        let i = self.raws.len() as u32;
+        self.raws.push(RawRes {
+            origin: Origin::Local,
+            len: data.len() as u32,
+            hash,
+        });
+        self.bytes.push(data.to_vec());
+        self.by_hash.insert(hash, i);
+        i
+    }
+
     fn bad(&self, at: u32, what: &str) -> Error {
         Error::Invalid(format!("{} +{at:#x}: {what}", self.me))
     }
@@ -462,7 +496,17 @@ impl Lay<'_, '_> {
                 FixupKind::Raw(RawRef::Null) => {
                     put(&mut bytes, at, &[0xff; 4]);
                 }
-                FixupKind::Raw(_) => return Err(self.bad(o, "a raw resource")),
+                FixupKind::Raw(RawRef::Local(id)) => {
+                    put(&mut bytes, at, &[0; 4]);
+                    let Some((data, _)) = self.raw_in.get(id.0) else {
+                        return Err(self.bad(o, &format!("raw resource {} not given", id.0)));
+                    };
+                    let i = self.raw(data);
+                    fields.push((o, Value::Raw(i)));
+                }
+                FixupKind::Raw(RawRef::External { .. }) => {
+                    return Err(self.bad(o, "a raw resource in a shared cache"))
+                }
                 FixupKind::Pointer(_) => return Err(self.bad(o, "a bare pointer")),
                 FixupKind::Bsp { .. } => return Err(self.bad(o, "a BSP descriptor")),
                 FixupKind::TagOffset { .. } => return Err(self.bad(o, "an offset into another tag")),

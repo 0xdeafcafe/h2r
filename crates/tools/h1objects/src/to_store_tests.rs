@@ -112,7 +112,7 @@ fn loose_of(base: &Base, tree: &Tree, i: usize) -> (LooseTag, Refs) {
     let r = Resolver { tree, keys: &keys, base };
     let mut refs = Refs::default();
     let c = &tree.tags[i].1;
-    let t = to_loose(&keys[i], &c.root, &c.raw, &r, &mut refs).unwrap();
+    let (t, _) = to_loose(&keys[i], &c.root, &c.raw, &r, &mut refs).unwrap();
     (t, refs)
 }
 
@@ -216,9 +216,17 @@ fn what_a_loose_tag_cannot_hold_is_a_named_error() {
             .unwrap_err()
             .to_string()
     };
-    let mut c = converted(b"hlmt", |_| {});
-    c.raw.push((vec![1], 4));
-    assert!(err(&c).contains("raw resource"));
+    // A local raw resource (a graph's animation data) is stored beside
+    // the tag; one in a shared cache is refused.
+    let mut c = converted(b"hlmt", |r| {
+        r.raw(0, RawRef::Local(map::build::RawId(0)));
+    });
+    c.raw.push((vec![1, 2, 3], 4));
+    let (t1, bytes) = to_loose(&keys[1], &c.root, &c.raw, &r, &mut Refs::default()).unwrap();
+    assert_eq!(bytes, vec![vec![1, 2, 3]]);
+    let Body::Tree(tr) = &t1.body else { panic!("tree") };
+    assert_eq!(tr.raws.len(), 1);
+    assert!(tr.nodes[0].fields.iter().any(|(o, v)| *o == 0 && matches!(v, Value::Raw(0))));
     let c = converted(b"hlmt", |r| {
         r.raw(
             0,
