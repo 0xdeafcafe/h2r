@@ -445,7 +445,11 @@ impl Host for Glue {
             // The part is not among `section_parts`: it draws nothing.
             logging::gap!((), "one_frame: visible BSP {owner:?} part {part} has no opaque material program; it draws nothing");
         }
+        let resident: usize = owners.clone().map(|o| ready.section_parts.get(&o).map_or(0, Vec::len)).sum();
         let mut parts = display_section_parts(owners, &ready.section_parts, &bounds, &frustum);
+        if select.is_some() {
+            native_render::vr_cull::note_parts(resident, resident.saturating_sub(parts.len()));
+        }
         drop(bounds);
         // `render.toggle structure.layer3` and `structure.cluster<C>.part<P>`.
         native_render::structure_toggles::retain_drawn(3, &mut parts);

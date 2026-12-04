@@ -163,6 +163,21 @@ The three values the guest's code reads from its data are read from the running 
 
 The object spheres, object types, the view's player unit and the split-screen player count are read through `sim-state` views (`object`, `local_player`, `local_player_count`) over the sim's object and player tables (`GuestRead::with_sim_objects`, `with_sim_players`), one way from sim to render; the same views serve `layout::objects` (kind, definition, sphere, nodes, render-state handle), `nearby_casters`, the lighting root walk and the HUD's player reads. The camera kind test, the render-state cache and the cluster reference lists are still guest words. In mode 0 an object is listed when its sphere reaches a frustum of the cluster it is referenced from (`0x00165010` over `0x00181800`): it is out when wholly past a side of the box, or when `((nz·cz + ny·cy) + nx·cx) − d > r` for a plane. NaN does not reject. `guest::window_inputs` reads the image's values each frame.
 
+### Past the region cap
+
+`main_vis::publish` writes at most 128 regions and 512 windows because the struct the guest reads is laid out for them (`scene_extract::visibility::guest::regions`, `engine::visibility_setup::vis`). `render.stats`' `vr_cull.clusters_dropped` and `windows_dropped` count what that leaves out in a headset game, whose flood reaches up to 512 clusters (`flood::Limits::for_window`). The layout, read from those constants and the consumers named in [native-particles.md](../objects/native-particles.md#the-per-view-update):
+
+| Part | Where | Size | Read by |
+|---|---|---|---|
+| frusta | `[V]+4..+0xa6c` | up to six frusta of `0x1bc` bytes; the view's window at `+0x94` | `0x00174785` |
+| region count, rows | `+0xa6c`, `+0xa6e` | rows `0x1a` bytes, 128 of them, to `+0x176e` | `0x00165010` (from `0x00174776`) |
+| sorted region order | `+0x1770` | `0x200` bytes, to `+0x1970` | none left to the native views |
+| window count, windows | `+0x1970`, `+0x1974` | `0x108` bytes, 512 of them, to `+0x22974` | `0x00165010`, `0x00181800` |
+| cluster bits | `V+0x21c` | 64 bytes: 512 clusters | `0x001742a9`, `0x0017471e` |
+| cluster to region | `V+0x1c` | 512 `u8`, `0xff` for none | `0x00174759` |
+
+Every field after the rows is reached by a fixed displacement, and the region index is a byte with `0xff` for none. A larger count therefore needs, in the guest image: (1) a bigger `[V]` allocation, with the allocation site found (not yet read: the size the guest asks for `[V]` is not in the repo's notes); (2) every displacement past `+0xa6e` in `0x00165010`, `0x00181800`, and the flood's writers `0x00172ee0` and `0x001730a0` and `0x0013de30`'s sorted order moved with it, since the windows would no longer sit at `+0x1974`; (3) the region index widened past 255 (`V+0x1c` is `u8`, `0xff` is the sentinel), which also moves `V+0x21c`; (4) the light struct `0x00547fxx` shares the layout, so it grows too. All of that is a patch of retail's consumers, which this port does not rewrite. Setting a cluster's bit with no region is not safe: `0x00174759` reads `V+0x1c[cluster]` as a row index once the bit is set, and `0xff` would index past the rows. The other route is to rewrite the particle selection `0x00174420` and the light gather's use of the bits in Rust over the full cluster list, which removes the struct from the headset's path; that is a port, not a cap change.
+
 ### The sphere mode
 
 Mode 1 is `0x00132d60`. A start cluster of `0xffff` lists none. A radius (`+0x2a74`) not above `[0x0045dbd8]` lists the start cluster alone. Otherwise `visibility::sphere::sphere_clusters` is the cluster flood `0x0014a5b0` from the start, capacity `0x200`: depth first, through each portal of a cluster to a cluster not yet reached, in the tag's order.

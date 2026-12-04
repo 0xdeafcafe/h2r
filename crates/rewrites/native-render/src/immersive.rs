@@ -1288,6 +1288,9 @@ pub fn begin_eye_draw(eyes: [RenderCamera; 2], immersive: bool) -> u64 {
     let cover = cover(&eyes);
     let margin = current_margin();
     let cull = immersive.then(|| crate::camera::margin_camera_clamped(cover, margin));
+    if immersive {
+        crate::vr_cull::note_draw(crate::vr_cull::over_ceiling(head_angular_speed(), &frame_types::vr_tuning::get().cull));
+    }
     let mut s = lock();
     s.eye_draws += 1;
     let draw = s.eye_draws;
@@ -1298,6 +1301,11 @@ pub fn begin_eye_draw(eyes: [RenderCamera; 2], immersive: bool) -> u64 {
 /// Ends the two-eye draw [`begin_eye_draw`] began.
 pub fn end_eye_draw() {
     lock().walk_eyes = None;
+}
+
+/// Whether a headset (immersive) two-eye draw is in progress.
+pub fn headset_draw() -> bool {
+    lock().walk_eyes.is_some_and(|w| w.cull.is_some())
 }
 
 /// The two-eye draw in progress; `None` in a flat draw.

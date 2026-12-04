@@ -266,7 +266,8 @@ newer than the one it was drawn from (timewarp, 60 to 100 ms on the
 Quest), which reveals the area just past the drawn frustum. The margin
 is the head's angular speed times `cull.latency_ms`, within
 `cull.floor_deg` and `cull.ceiling_deg` (`vr_tuning::Cull`;
-`content/vr/tuning.vr.yaml`; 100 ms, 2 and 25 degrees):
+`content/vr/tuning.vr.yaml`; 133 ms, 2 and 25 degrees: the headset's
+100 ms and one 33 ms sim tick, the age a sealed scene reaches):
 `immersive::reprojection_margin`. The speed is the turn between the
 last two published poses (`immersive::HeadSpeed`, read at `set_sample`
 from `Sample::received_at`), held at its peak and let go over 150 ms, so

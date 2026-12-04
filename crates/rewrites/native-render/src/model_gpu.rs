@@ -420,6 +420,9 @@ impl GpuModels {
         let frustum = Frustum::from_view_projection(&crate::immersive::cull_camera_for(*camera).view_projection());
         let models = &self.models;
         self.current = pack(&|i: u32| models.get(i as usize).map(|m| &m.model), objects, Some(&frustum));
+        if crate::immersive::headset_draw() {
+            crate::vr_cull::note_objects(objects.len(), self.current.culled as usize);
+        }
         let l = self.lighting;
         let u = FrameUniform {
             view_proj,

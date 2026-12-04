@@ -581,7 +581,8 @@ impl Default for Bench {
 #[serde(default, deny_unknown_fields)]
 pub struct Cull {
     /// Milliseconds between the pose a picture is drawn from and the one the
-    /// headset's timewarp shows it at.
+    /// headset's timewarp shows it at, plus the sim's tick gap: the
+    /// headset's 100 and one 33 ms sim tick.
     pub latency_ms: f32,
     /// The least margin, degrees, on every side: the box tests' rounding.
     pub floor_deg: f32,
@@ -591,7 +592,7 @@ pub struct Cull {
 
 impl Default for Cull {
     fn default() -> Self {
-        Self { latency_ms: 100.0, floor_deg: 2.0, ceiling_deg: 25.0 }
+        Self { latency_ms: 133.0, floor_deg: 2.0, ceiling_deg: 25.0 }
     }
 }
 
@@ -682,7 +683,7 @@ mod tests {
         assert_eq!((h.heavy_freq, h.light_freq, h.rumble_floor), (35.0, 90.0, 0.02));
         assert_eq!((t.bench.ipd_m, t.bench.fov), (0.064, [-0.92, 0.92, 0.85, -0.85]));
         assert_eq!((t.chase_look.deadzone_deg, t.chase_look.k), (15.0, 0.3));
-        assert_eq!((t.cull.latency_ms, t.cull.floor_deg, t.cull.ceiling_deg), (100.0, 2.0, 25.0));
+        assert_eq!((t.cull.latency_ms, t.cull.floor_deg, t.cull.ceiling_deg), (133.0, 2.0, 25.0));
         assert_eq!(t.hand_pose.grip_in_camera, [0.13, -0.05, -0.06]);
         assert_eq!(t.hand_pose.typical_fist_cm, [-1, -4, -3]);
         let k = t.arm_ik;

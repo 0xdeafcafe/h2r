@@ -596,6 +596,22 @@ draw (`native-render/src/renderer.rs`, `frame_graph/targets.rs`). Read it
 twice around a headset stop to see them go: `h2 agent render.stats | jq .targets`.
 Absent without the native renderer.
 
+`vr_cull` counts what the headset's culls reject, since the game started
+(`native_render::vr_cull`; the culls are in
+[vr-head-look.md](../game/vr-head-look.md), "Culling"). `draws` is the
+two-eye headset draws and `head_over_ceiling` those whose head speed times
+`cull.latency_ms` passed `cull.ceiling_deg`: the margin was too small for
+the head. `gathers`, `clusters_found`, `clusters_dropped` and
+`windows_dropped` come from `main_vis::publish`: clusters the flood found
+and the ones left out at the guest struct's 128 regions, and windows left
+out at its 512 slots (the particle, light and effect selection cannot see
+those clusters). `parts_seen` and `parts_rejected` are the CPU selection of
+resident world parts against the gather's cover; `objects_seen` and
+`objects_culled` are the model stage's pack per eye or run. The GPU culls
+(world, layers, decorators) are not counted here; `GpuWorld::read_cull_stats`
+reads them for tests. Absent without the native renderer. Read it around a
+turn: `h2 agent render.stats | jq .vr_cull`.
+
 `effects` counts effects, particle systems and lens flares since the game
 started; it is absent without the native renderer
 ([native-particles.md](../../rewrites/native-render/objects/native-particles.md)).
