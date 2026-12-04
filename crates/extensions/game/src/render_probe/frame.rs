@@ -39,6 +39,7 @@ pub fn names(options: &RenderOptions) -> CaptureOptions {
         texture_filtering: name("texture_filtering"),
         ambient_occlusion: name("ambient_occlusion"),
         glamour: name("glamour"),
+        clouds: name("clouds"),
     }
 }
 

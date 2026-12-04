@@ -67,7 +67,7 @@ A stage can join a multiview pass when everything it reads per eye comes from `E
 | `objects` (`ObjectsPass`, `object_program_gpu::issued`) | `c[0..18]` read from the eye block by `vs_stereo`; the sun's rows by `fs_stereo` | single-pass (`LitObjects::stereo_ready`), under Dynamic lighting when the run's world stage wrote the sun's block (`single_pass::sun_block_stereo`). Per eye with a first-person aux depth, texaccum, a scene copy, a camera draw, or Dynamic lighting with no world stage in the run |
 | `lights` (Vibey's local lights, Dynamic's receivers and their shadow lookups) | the eye's depth and colour, `xps_sun`'s rows by `xps_eye` 0 | per eye: the passes sample the scene depth as a 2D texture and compile outside a stereo scope |
 | `layers`, `lights`, `decals`, `fog`, `water` | as `objects`; several take `t.depth.texture()` and make their own views or copies | each texture peek made layer-aware |
-| `contact occlusion`, `smaa`, `glamour`, reflections' march | screen space over the eye's own colour and depth | stay per eye, on `Layered::layers[n]` |
+| `contact occlusion`, `clouds`, `smaa`, `glamour`, reflections' march | screen space over the eye's own colour and depth | stay per eye, on `Layered::layers[n]` |
 | HUD overlay | each eye's HUD placement | already drawn once into the HUD layer when the HUD is its own layer |
 
 ### The frame graph's run

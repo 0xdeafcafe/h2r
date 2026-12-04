@@ -194,6 +194,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [gpu-lightmaps.md](rewrites/native-render/lighting/gpu-lightmaps.md): design for a GPU bake of our own lightmaps (path tracing by wgpu compute, seconds per BSP on an M1 Max), the layered bundle on the retail charts that every Lighting mode draws, the `lightmap` package item, the sun and lights edited as patches in Studio with a live progressive re-bake, the agent API, and the slices
 - [graphics-options.md](rewrites/native-render/post/graphics-options.md): design for the Graphics page's rows (Lighting, Shadows, Reflections, Anti-Aliasing, Texture Filtering, Ambient Occlusion, a preset): techniques, stages, costs on an M3 at 4x, slices
 - [glamour.md](rewrites/native-render/post/glamour.md): the Glamour row: a post layer of bloom, sun glare, a highlight shoulder and a mild grade, per eye, on by default
+- [clouds.md](rewrites/native-render/post/clouds.md): the Clouds row (an experiment): a raymarched volumetric cloud layer over open skies, per map from a `sky-clouds` content item, the same in both eyes, with its cost at 4K per eye
 
 ## Audio and movies (`audio/`)
 

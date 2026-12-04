@@ -7,6 +7,8 @@
 //! `[[test]]` of its own in Cargo.toml when it must have a process to
 //! itself (the last test here fails until it has one or the other).
 
+#[path = "clouds_gpu.rs"]
+mod clouds_gpu;
 #[path = "cull_gpu.rs"]
 mod cull_gpu;
 #[path = "decals_gpu.rs"]

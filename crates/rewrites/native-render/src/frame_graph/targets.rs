@@ -245,6 +245,9 @@ pub struct Targets {
     smaa: Option<crate::smaa::Smaa>,
     /// The Glamour post layer, made at its first use.
     glamour: Option<crate::glamour::Glamour>,
+    /// The cloud layer's noise, pipelines and this target set's history,
+    /// made at its first use (docs/rewrites/native-render/post/clouds.md).
+    clouds: Option<crate::clouds::Clouds>,
     /// Reflections: Full's colour and depth copies at the scene's size,
     /// made at its first use.
     reflection: Option<((u32, u32), gfx::external::ReflectionCopies)>,
@@ -258,7 +261,7 @@ pub struct Targets {
 
 impl Targets {
     pub fn new(scale: RenderScale) -> Self {
-        Self { scale, shadow_floor: 1, colour: None, previous_colour: None, scene: Default::default(), depth: None, game: Default::default(), unbound_depth: Default::default(), smaa: None, glamour: None, reflection: None, glass_view: None, stereo: None }
+        Self { scale, shadow_floor: 1, colour: None, previous_colour: None, scene: Default::default(), depth: None, game: Default::default(), unbound_depth: Default::default(), smaa: None, glamour: None, clouds: None, reflection: None, glass_view: None, stereo: None }
     }
 
     /// The two display buffers at 0x00509354 alternate on a game present.
@@ -464,6 +467,11 @@ impl Targets {
     /// The Glamour post layer, made at its first use.
     pub(crate) fn glamour(&mut self, device: &wgpu::Device) -> &mut crate::glamour::Glamour {
         self.glamour.get_or_insert_with(|| crate::glamour::Glamour::new(device))
+    }
+
+    /// The cloud layer, made at its first use.
+    pub(crate) fn clouds(&mut self, device: &wgpu::Device) -> &mut crate::clouds::Clouds {
+        self.clouds.get_or_insert_with(|| crate::clouds::Clouds::new(device))
     }
 
     /// The Edge anti-aliasing stage, made at its first use.
