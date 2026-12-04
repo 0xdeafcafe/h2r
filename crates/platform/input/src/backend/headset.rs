@@ -33,15 +33,15 @@ use crate::host::{HostButton, HostPad, HostPadId, HostPadState};
 pub mod bit {
     /// Right A: jump.
     pub const A: u16 = 1;
-    /// Right B: melee (Xbox B).
+    /// Right B: crouch (Xbox left stick click).
     pub const B: u16 = 2;
     /// Left X: flashlight or camo (White).
     pub const X: u16 = 4;
     /// Left Y: switch grenade type (Black).
     pub const Y: u16 = 8;
-    /// Left stick click: crouch.
+    /// Left stick click: crouch too (Xbox left stick click).
     pub const LEFT_STICK: u16 = 256;
-    /// Right stick click: zoom.
+    /// Right stick click: melee (Xbox B).
     pub const RIGHT_STICK: u16 = 512;
     /// Menu tap: Start.
     pub const START: u16 = 64;
@@ -51,6 +51,65 @@ pub mod bit {
     pub const LEFT_GRIP: u16 = 16;
     /// Right grip: reload, use, pick up (Xbox X), or grab a Grunt.
     pub const RIGHT_GRIP: u16 = 32;
+}
+
+/// What a Touch input drives on the Xbox pad.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    A,
+    B,
+    X,
+    Y,
+    Black,
+    White,
+    LeftStick,
+    RightStick,
+    Start,
+    Back,
+    LeftTrigger,
+    RightTrigger,
+}
+
+/// One row of the headset's control map: the single list the pad state, the
+/// tests and the table in docs/platform/input/input.md ("Headset
+/// controllers") are all made from. `bit` is 0 for the triggers (they ride
+/// `lt` and `rt`, not bits).
+pub struct Binding {
+    pub bit: u16,
+    pub touch: &'static str,
+    pub target: Target,
+    pub xbox: &'static str,
+    pub game: &'static str,
+}
+
+const fn row(bit: u16, touch: &'static str, target: Target, xbox: &'static str, game: &'static str) -> Binding {
+    Binding { bit, touch, target, xbox, game }
+}
+
+/// The control map, in the order the doc table lists it. A grip is never the
+/// flashlight: the grips are the hands' (grab, reload, shield, weapon swap).
+pub const BINDINGS: &[Binding] = &[
+    row(bit::A, "A", Target::A, "A", "jump"),
+    row(bit::B, "B", Target::LeftStick, "left stick click", "crouch"),
+    row(0, "Right trigger", Target::RightTrigger, "right trigger", "fire"),
+    row(bit::RIGHT_GRIP, "Right grip", Target::X, "X", "reload, use, pick up or grab a Grunt"),
+    row(bit::RIGHT_STICK, "Right stick click", Target::B, "B", "melee"),
+    row(0, "Left trigger", Target::LeftTrigger, "left trigger", "throw grenade or fire the left weapon while dual wielding"),
+    row(bit::LEFT_GRIP, "Left grip", Target::Y, "Y", "switch weapons, hold to pick up a second weapon or take a shield"),
+    row(bit::X, "X", Target::White, "White", "flashlight or active camo in campaign"),
+    row(bit::Y, "Y", Target::Black, "Black", "change grenade type"),
+    row(bit::LEFT_STICK, "Left stick click", Target::LeftStick, "left stick click", "crouch"),
+    row(bit::START, "Menu tap", Target::Start, "Start", "pause"),
+    row(bit::BACK, "Left grip then Menu", Target::Back, "Back", "Back"),
+];
+
+/// The markdown table of [`BINDINGS`] that docs/platform/input/input.md holds.
+pub fn bindings_table() -> String {
+    let mut t = String::from("| Touch | Xbox | Halo 2 default |\n|---|---|---|\n");
+    for b in BINDINGS {
+        t.push_str(&format!("| {} | {} | {} |\n", b.touch, b.xbox, b.game));
+    }
+    t
 }
 
 /// The `pad` object: button bits, the presses since the last sample sent,
@@ -323,21 +382,22 @@ pub fn state_with(sample: &PadSample, edge: u16, pulses: Pulses) -> HostPadState
     let bits = sample.b | edge;
     let down = |b: u16| bits & b != 0;
     let mut state = neutral();
-    let a = down(bit::A);
-    let b = down(bit::B);
-    let x = (down(bit::RIGHT_GRIP) && !pulses.grunt_grip) || pulses.pickup;
-    let y = down(bit::LEFT_GRIP);
-    let black = down(bit::Y);
-    let white = down(bit::X);
+    let mapped = |t: Target| BINDINGS.iter().any(|r| r.target == t && r.bit != 0 && down(r.bit));
+    let a = mapped(Target::A);
+    let b = mapped(Target::B);
+    let x = (mapped(Target::X) && !pulses.grunt_grip) || pulses.pickup;
+    let y = mapped(Target::Y);
+    let black = mapped(Target::Black);
+    let white = mapped(Target::White);
     let pairs = [
         (a, HostButton::South),
         (b, HostButton::East),
         (x, HostButton::West),
         (y, HostButton::North),
-        (down(bit::LEFT_STICK), HostButton::LeftStick),
-        (down(bit::RIGHT_STICK), HostButton::RightStick),
-        (down(bit::START), HostButton::Start),
-        (down(bit::BACK), HostButton::Back),
+        (mapped(Target::LeftStick), HostButton::LeftStick),
+        (mapped(Target::RightStick), HostButton::RightStick),
+        (mapped(Target::Start), HostButton::Start),
+        (mapped(Target::Back), HostButton::Back),
         (black, HostButton::RightBumper),
         (white, HostButton::LeftBumper),
     ];
@@ -473,13 +533,13 @@ mod tests {
         let g = pad(&mut h, t);
         assert_eq!(g.analog(AnalogButton::A), 255);
         assert_eq!(g.analog(AnalogButton::Y), 255);
-        assert_eq!(g.analog(AnalogButton::B), 0);
+        assert_eq!(g.analog(AnalogButton::B), 255, "right stick click is melee");
         assert_eq!(g.analog(AnalogButton::Black), 255, "left Y switches grenades");
         assert_eq!(g.analog(AnalogButton::X), 255, "right grip is action");
         assert_eq!(g.analog(AnalogButton::White), 0, "no grip is White");
         assert_eq!(g.analog(AnalogButton::LeftTrigger), 255);
         assert_eq!(g.analog(AnalogButton::RightTrigger), 128);
-        assert!(g.buttons.contains(Buttons::START) && g.buttons.contains(Buttons::RIGHT_THUMB));
+        assert!(g.buttons.contains(Buttons::START) && !g.buttons.contains(Buttons::RIGHT_THUMB));
         assert!(!g.buttons.contains(Buttons::BACK) && !g.buttons.contains(Buttons::LEFT_THUMB));
         assert_eq!((g.thumb_lx, g.thumb_ly), (32767, -32768));
         assert_eq!(g.thumb_rx, 16384);
@@ -508,12 +568,12 @@ mod tests {
         let t = Instant::now();
         shared.push(PadSample { edge: bit::A, ..PadSample::default() }, t, true);
         let _ = pad(&mut h, t);
-        // B arrives between that poll and the read of the state it made.
-        shared.push(PadSample { edge: bit::B, ..PadSample::default() }, t, true);
+        // Melee arrives between that poll and the read of the state it made.
+        shared.push(PadSample { edge: bit::RIGHT_STICK, ..PadSample::default() }, t, true);
         h.state_read(HostPadId(1));
         let g = pad(&mut h, t);
         assert_eq!(g.analog(AnalogButton::A), 0, "A was read");
-        assert_eq!(g.analog(AnalogButton::B), 255, "B was not yet read");
+        assert_eq!(g.analog(AnalogButton::B), 255, "melee was not yet read");
     }
 
     #[test]
@@ -534,7 +594,7 @@ mod tests {
         let mut h = HeadsetPads::new(shared.clone());
         let t = Instant::now();
         shared.push(
-            PadSample { b: bit::A, edge: bit::B, rt: 1.0, lx: 1.0, ..PadSample::default() },
+            PadSample { b: bit::A, edge: bit::RIGHT_STICK, rt: 1.0, lx: 1.0, ..PadSample::default() },
             t,
             true,
         );
@@ -592,6 +652,32 @@ mod tests {
     }
 
     #[test]
+    fn a_is_jump_and_no_grip_is_the_flashlight() {
+        let row = |touch: &str| BINDINGS.iter().find(|r| r.touch == touch).unwrap();
+        assert_eq!((row("A").target, row("A").game), (Target::A, "jump"));
+        let flash = |r: &&Binding| r.game.contains("flashlight") || r.target == Target::White;
+        assert!(BINDINGS.iter().any(|r| flash(&r)), "the flashlight has a button");
+        for r in BINDINGS.iter().filter(flash) {
+            assert!(r.bit != bit::LEFT_GRIP && r.bit != bit::RIGHT_GRIP, "{} is a grip", r.touch);
+        }
+        for r in BINDINGS.iter().filter(|r| r.touch.contains("grip")) {
+            assert_ne!(r.target, Target::White, "{}", r.touch);
+        }
+        let mut seen = 0u16;
+        for r in BINDINGS.iter().filter(|r| r.bit != 0) {
+            assert_eq!(seen & r.bit, 0, "{} bit used twice", r.touch);
+            seen |= r.bit;
+        }
+    }
+
+    #[test]
+    fn the_doc_table_is_the_binding_list() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../docs/platform/input/input.md");
+        let doc = std::fs::read_to_string(path).unwrap();
+        assert!(doc.contains(&bindings_table()), "docs/platform/input/input.md: the Headset controllers table must equal headset::bindings_table()");
+    }
+
+    #[test]
     fn the_mapping_table() {
         use AnalogButton::*;
         let none = Pulses::default();
@@ -599,15 +685,17 @@ mod tests {
             [A, B, X, Y, Black, White].into_iter().filter(|b| g.analog(*b) == 255).collect::<Vec<_>>()
         };
         assert_eq!(lit(&bits_of(bit::A, none)), [A], "right A: jump");
-        assert_eq!(lit(&bits_of(bit::B, none)), [B], "right B: melee");
+        assert!(lit(&bits_of(bit::B, none)).is_empty(), "right B: no face button");
+        assert!(bits_of(bit::B, none).buttons.contains(Buttons::LEFT_THUMB), "right B: crouch");
         assert_eq!(lit(&bits_of(bit::Y, none)), [Black], "left Y: switch grenades");
         assert_eq!(lit(&bits_of(bit::X, none)), [White], "left X: flashlight or camo");
         assert_eq!(lit(&bits_of(bit::LEFT_GRIP, none)), [Y], "left grip: swap or pick up a second weapon");
         assert_eq!(lit(&bits_of(bit::RIGHT_GRIP, none)), [X], "right grip: action or reload");
         assert_eq!(bits_of(bit::RIGHT_GRIP, none).analog(LeftTrigger), 0, "right grip: not the left trigger");
-        let g = bits_of(bit::LEFT_STICK | bit::RIGHT_STICK | bit::START, none);
+        let g = bits_of(bit::LEFT_STICK | bit::START, none);
         assert!(g.buttons.contains(Buttons::LEFT_THUMB), "left stick click: crouch");
-        assert!(g.buttons.contains(Buttons::RIGHT_THUMB), "right stick click: zoom");
+        assert_eq!(lit(&bits_of(bit::RIGHT_STICK, none)), [B], "right stick click: melee");
+        assert!(!bits_of(bit::RIGHT_STICK, none).buttons.contains(Buttons::RIGHT_THUMB), "right stick click: no zoom click");
         assert!(g.buttons.contains(Buttons::START), "menu: start");
         let trig = state_with(&PadSample { lt: 1.0, rt: 1.0, ..PadSample::default() }, 0, none)
             .to_gamepad(&ConvertConfig::default(), false);

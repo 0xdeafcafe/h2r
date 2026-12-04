@@ -247,20 +247,20 @@ on the host frame rate
 ([vr-head-look.md](../../extensions/game/vr-head-look.md#hand-aim)); the
 game itself reads a centred right stick.
 
-The Touch buttons map onto the Xbox pad through `headset::state_with`.
+The Touch buttons map onto the Xbox pad through `headset::state_with`, from the one list `headset::BINDINGS`. This table is `headset::bindings_table()`, and a unit test fails if they differ. A grip is never the flashlight, and right stick click is melee (Halo 2's zoom click is not sent; VR sights engage by the weapon's geometry).
 
 | Touch | Xbox | Halo 2 default |
 |---|---|---|
 | A | A | jump |
-| B | B | melee |
+| B | left stick click | crouch |
 | Right trigger | right trigger | fire |
-| Right grip | X | reload, use or pick up |
+| Right grip | X | reload, use, pick up or grab a Grunt |
+| Right stick click | B | melee |
 | Left trigger | left trigger | throw grenade or fire the left weapon while dual wielding |
-| Left grip | Y | switch weapons or hold to pick up a second weapon |
+| Left grip | Y | switch weapons, hold to pick up a second weapon or take a shield |
 | X | White | flashlight or active camo in campaign |
 | Y | Black | change grenade type |
 | Left stick click | left stick click | crouch |
-| Right stick click | right stick click | zoom |
 | Menu tap | Start | pause |
 | Left grip then Menu | Back | Back |
 
