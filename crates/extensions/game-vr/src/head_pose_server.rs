@@ -276,8 +276,9 @@ fn apply_immersive_sample(next: ImmersivePose, motion: &[MotionEvidence]) -> boo
         // (`input::hand_admit`); the hands latch below is the renderer's
         // (the gun's drawn prediction) and the agent's read, nothing aims
         // from it.
-        let head = unorigin(&next.origin, next.head.q, next.head.p);
-        let hands = next.hands.map(|h| recentred_hands(&next.origin, h));
+        let lift = rig_lift(&next.origin, next.head.p);
+        let head = lifted(unorigin(&next.origin, next.head.q, next.head.p), lift);
+        let hands = next.hands.map(|h| lift_hands(recentred_hands(&next.origin, h), lift));
         if let Some(hands) = hands {
             input::hands::set_at(hands, now);
         }
@@ -296,7 +297,7 @@ fn apply_immersive_sample(next: ImmersivePose, motion: &[MotionEvidence]) -> boo
                     epoch: next.epoch,
                     id: m.id,
                     head: None,
-                    hands: Some(recentred_hands(&next.origin, m.hands)),
+                    hands: Some(lift_hands(recentred_hands(&next.origin, m.hands), lift)),
                     left_grip: m.left_grip,
                     right_grip: false,
                     rx: None,
@@ -325,9 +326,10 @@ fn draw_sample(
 ) -> native_render_pose::Sample {
     let [w, h] = eye_extent(overscan_extent(next.extent, next.eyes[0].fov));
     let mut draw_pose = local_pose(next, fovs);
-    draw_pose.head = unorigin(&next.origin, next.head.q, next.head.p);
+    let lift = rig_lift(&next.origin, next.head.p);
+    draw_pose.head = lifted(unorigin(&next.origin, next.head.q, next.head.p), lift);
     for (q, p, _) in &mut draw_pose.eyes {
-        (*q, *p) = unorigin(&next.origin, *q, *p);
+        (*q, *p) = lifted(unorigin(&next.origin, *q, *p), lift);
     }
     native_render_pose::Sample {
         draw_pose,
@@ -620,6 +622,36 @@ fn unorigin(o: &Origin, q: [f32; 4], p: [f32; 3]) -> ([f32; 4], [f32; 3]) {
     let d = [p[0] - o.p[0], p[1] - o.p[1], p[2] - o.p[2]];
     let p = [d[0] * c + d[2] * s, d[1], -d[0] * s + d[2] * c];
     (quat_mul(yaw_quat(-o.yaw), q), p)
+}
+
+/// What to add to a recentred height `y` (metres over the camera) so the
+/// eye stays within `limits`: no lower than `below_m` under the camera (a
+/// crouched unit's eye height) and no higher than `above_m` over it.
+pub fn eye_lift_for(y: f32, limits: &frame_types::vr_tuning::EyeHeight) -> f32 {
+    if !y.is_finite() {
+        return 0.0;
+    }
+    y.clamp(-limits.below_m, limits.above_m) - y
+}
+
+/// The lift ([`eye_lift_for`], the tuning's `eye_height`) for a head at
+/// `head_p` under the recentre origin `o`: the whole rig, head, eyes and
+/// hands, moves by it, so what the hands do against the head is unchanged.
+fn rig_lift(o: &Origin, head_p: [f32; 3]) -> f32 {
+    eye_lift_for(head_p[1] - o.p[1], &frame_types::vr_tuning::get().eye_height)
+}
+
+fn lifted((q, mut p): ([f32; 4], [f32; 3]), lift: f32) -> ([f32; 4], [f32; 3]) {
+    p[1] += lift;
+    (q, p)
+}
+
+fn lift_hands(mut hands: [input::hands::Hand; 2], lift: f32) -> [input::hands::Hand; 2] {
+    for h in &mut hands {
+        h.grip.p[1] += lift;
+        h.aim.p[1] += lift;
+    }
+    hands
 }
 
 /// Both hands in the recentred frame: positions and orientations through
@@ -1453,13 +1485,14 @@ pub mod tests {
         clear_immersive();
         let headset = input::backend::headset::Headset::global();
         let mut pose = sample(1, 0);
-        pose.origin = Origin { yaw: std::f32::consts::FRAC_PI_2, p: [1.0, 0.0, 0.0] };
+        // Recentred at the head's height, so the eye-height clamp lifts nothing.
+        pose.origin = Origin { yaw: std::f32::consts::FRAC_PI_2, p: [1.0, 1.6, 0.0] };
         let hand = |p: [f32; 3], v: [f32; 3]| {
             let at = input::hands::Pose { q: [0.0, 0.0, 0.0, 1.0], p };
             input::hands::Hand { grip: at, aim: at, v, w: [0.0; 3], ok: 3 }
         };
         // A hand at the origin's position, moving along LOCAL -Z.
-        pose.hands = Some([hand([1.0, 0.0, 0.0], [0.0, 0.0, -1.0]); 2]);
+        pose.hands = Some([hand([1.0, 1.6, 0.0], [0.0, 0.0, -1.0]); 2]);
         pose.pad = Some(input::backend::headset::PadSample { b: 1, edge: 2, rt: 1.0, ..Default::default() });
         assert!(apply_immersive(pose));
         let stored = input::hands::current().expect("hands stored");
@@ -1614,6 +1647,44 @@ pub mod tests {
         assert!(near(&r.head.1, &[0.0, 0.0, 0.0]), "{:?}", r.head.1);
         assert!(near(&r.eyes[0].1, &[0.0, 0.0, -1.0]), "{:?}", r.eyes[0].1);
         assert_eq!(r.eyes[0].2, overscan_fov(pose.eyes[0].fov));
+    }
+
+    #[test]
+    fn the_eye_stays_between_the_crouch_and_half_a_metre_over_the_camera() {
+        let limits = frame_types::vr_tuning::EyeHeight { below_m: 0.67, above_m: 0.5 };
+        let height = |y: f32| y + eye_lift_for(y, &limits);
+        assert_eq!(height(0.0), 0.0, "the camera stays the camera");
+        assert_eq!(height(0.3), 0.3);
+        assert_eq!(height(-0.4), -0.4);
+        assert_eq!(height(1.6), 0.5, "a head 1.6 m over the origin rises no more than the limit");
+        assert_eq!(height(-1.6), -0.67, "and sinks no lower than a crouched eye");
+        assert_eq!(eye_lift_for(f32::NAN, &limits), 0.0);
+    }
+
+    #[test]
+    fn a_recentre_taken_high_then_a_lowered_head_keeps_the_eye_at_or_above_crouch() {
+        let limits = frame_types::vr_tuning::EyeHeight::default();
+        // Recentred with the head 1.6 m up: the origin is up there.
+        let high = Origin { yaw: 0.0, p: [0.0, 1.6, 0.0] };
+        for head_y in [1.6, 1.2, 0.6, 0.0, -0.5] {
+            let rel = head_y - high.p[1];
+            let lift = eye_lift_for(rel, &limits);
+            assert!(rel + lift >= -limits.below_m - 1e-6, "head {head_y}: the eye is {} under the camera", rel + lift);
+            assert!(rel + lift <= limits.above_m + 1e-6);
+        }
+        // The head lowered to the floor puts the unclamped eye 1.6 m down.
+        assert!(eye_lift_for(0.0 - high.p[1], &limits) > 0.0);
+        // The drawn lift reads the head and the origin the same way.
+        let lift = rig_lift(&high, [0.0, 0.0, 0.0]);
+        assert!((-1.6 + lift + limits.below_m).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_lift_moves_the_hands_with_the_head() {
+        let hand = input::hands::Hand::default();
+        let moved = lift_hands([hand, hand], 0.25);
+        assert_eq!(moved[0].grip.p[1], hand.grip.p[1] + 0.25);
+        assert_eq!(moved[1].aim.p[1], hand.aim.p[1] + 0.25);
     }
 
     #[test]
