@@ -264,18 +264,19 @@ fn ui_gate_draws_every_workspace_in_every_fixture_without_geometry_findings() {
                     app.set_scope(scope);
                     h.frames(&mut app, 6).unwrap();
                     drawn += 1;
-                    // The probe must have seen the frame: panels with a
+                    // The probe must have seen the frame: the frame's panes
+                    // (the bars, Here, the Bench, the drawer row) with a
                     // content rectangle and widgets in them. A silent
                     // probe would pass every check.
-                    let docked = h
+                    let panes = h
                         .scene
                         .windows
                         .iter()
-                        .filter(|w| w.docked && w.inner[2] > w.inner[0])
+                        .filter(|w| !w.name.contains('/') && w.inner[2] > w.inner[0])
                         .count();
                     assert!(
-                        docked >= 2 && h.scene.items.len() >= 10,
-                        "{scenario:?}/{name}/{size_name}@{scale}x: probe saw {docked} docked windows and {} widgets",
+                        panes >= 3 && h.scene.items.len() >= 10,
+                        "{scenario:?}/{name}/{size_name}@{scale}x: probe saw {panes} panes and {} widgets",
                         h.scene.items.len()
                     );
                     let at = format!("{scenario:?}/{name}/{size_name}@{scale}x");

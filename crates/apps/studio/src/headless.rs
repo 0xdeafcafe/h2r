@@ -640,10 +640,6 @@ mod tests {
                     .any(|i| { i.window == "##studio-bar" && i.label.starts_with("No game") }),
                 "game link missing in {tool:?}",
             );
-            assert!(
-                h.scene.items.iter().any(|i| i.window == "##studio-bar" && i.label == "Game###workbench-game"),
-                "Game destination missing in {tool:?}",
-            );
             // No map is open, so F5 reaches Play and reports the missing map.
             let log_len = app.log().len();
             h.step(&mut app, &Step::Key(dear_imgui_rs::Key::F5, 1))
@@ -684,6 +680,10 @@ mod tests {
         assert!(h.studio.play.play.live_edits);
     }
 
+    /// docs/apps/studio/frame.md: nothing docks. A tool with an editor of
+    /// its own (variants, playlists, screens, HUD, textures) draws its three
+    /// panels in the Bench, left to right, in the same three regions
+    /// whichever tool it is.
     #[test]
     fn the_default_layout_places_every_window() {
         use crate::ToolKind;
@@ -692,46 +692,18 @@ mod tests {
         let mut app = App::new();
         app.set_data_root(source.0.join("data"));
         let workspaces = [
-            (ToolKind::Scenario, ["scripts", "viewport", "inspector"]),
-            // The Disc's Tags and Inspector tabs show behind the Content
-            // browser and with a tag in front: the tag tests draw them.
-            (ToolKind::Tags, ["disc-browser", "disc-viewport", "disc-viewport"]),
-            (ToolKind::Scripts, ["scripts", "viewport", "inspector"]),
             (ToolKind::Variants, ["variants-list", "variants-settings", "variants-inspector"]),
             (ToolKind::Playlists, ["playlists-list", "playlists-entries", "playlists-inspector"]),
             (ToolKind::UiScreens, ["screens-list", "screens-preview", "screens-inspector"]),
             (ToolKind::Hud, ["hud-list", "hud-preview", "hud-inspector"]),
             (ToolKind::Textures, ["textures-list", "textures-canvas", "textures-inspector"]),
         ];
-        // Each workspace's own IDs use the same dock geometry, in Level,
-        // Engine and Disc alike: the three scopes' layouts split alike.
-        // Scenario and Scripts are tabs of Level, so they share its centre
-        // and right; the tags are Disc's, with its own viewport.
-        // The window starts in Project. Its first frame also settles the
-        // work area under the menu bar, which every scope's layout is
-        // then split against.
         h.frames(&mut app, 1).unwrap();
         let mut regions = None;
         let mut workspace_keys = std::collections::HashSet::new();
         for (tool, keys) in workspaces {
-            if tool == ToolKind::Tags {
-                // Two windows: the Inspector comes with a tag in front.
-                app.dispatch(Action::SetTool(tool));
-                h.frames(&mut app, 4).unwrap();
-                let browser = h.scene.find("win:###disc-browser").unwrap().0;
-                let viewport = h.scene.find("win:###disc-viewport").unwrap().0;
-                assert!(browser[2] < viewport[0]);
-                continue;
-            }
-            if tool != ToolKind::Scripts {
-                assert!(keys.iter().all(|key| workspace_keys.insert(*key)));
-            }
+            assert!(keys.iter().all(|key| workspace_keys.insert(*key)));
             app.dispatch(Action::SetTool(tool));
-            // With nothing open the window starts in Project: the
-            // scenario tool's panels are Level's.
-            if tool == ToolKind::Scenario {
-                app.set_scope(crate::app::shell::Scope::Level);
-            }
             h.frames(&mut app, 4).unwrap();
             let actual = keys.map(|key| h.scene.find(&format!("win:###{key}")).unwrap().0);
             assert!(actual[0][2] < actual[1][0] && actual[1][2] < actual[2][0]);
@@ -909,7 +881,7 @@ mod tests {
         app.dispatch(Action::OpenSource(map));
         // The ids of `theme::panel_body` and `theme::bounded_list` callers
         // (and the empty card).
-        const ALLOWED: [&str; 15] = [
+        const ALLOWED: [&str; 16] = [
             "##outliner-body",
             // The script editor's text scrolls on its own, as an editor does.
             "##rules-body",
@@ -924,6 +896,8 @@ mod tests {
             "##empty-card",
             "##bsp-bytes",
             "##browser-rows",
+            // The Playtest lens's readiness report (`ui/playtest.rs`).
+            "##playtest-readiness",
             // The Console's panes, each its own scroll (`theme::panel_pane`).
             "##console-jobs",
             "##console-view",
@@ -965,10 +939,6 @@ mod tests {
             h.frames(&mut app, 4).unwrap();
             assert_eq!(app.front_doc(), Some(doc));
             assert!(h.scene.find("##studio-bar>###doc-tab-").is_err(), "no tab strip");
-            // The strip: the state chip and the one-session In game button.
-            for label in ["###doc-chip", "###doc-in-game"] {
-                assert!(h.scene.find(label).is_ok(), "{} missing {label}", app.doc_id(doc));
-            }
             check(&h, &app.doc_id(doc));
         }
         drop(turn);
@@ -1122,9 +1092,9 @@ mod tests {
     fn the_ui_screens_tool_steps_a_page_through_its_widgets() {
         use crate::app::{Pick, ToolKind};
         use crate::script::{Button, Step};
-        // Tall enough that the picture is on screen above the Game panel
-        // under Engine's centre.
-        let Some((_turn, mut h)) = headless_sized([1280.0, 1200.0]) else {
+        // Wide and tall enough that the whole 640 x 480 picture is on screen
+        // in the Bench, with Here at 20 %.
+        let Some((_turn, mut h)) = headless_sized([1600.0, 1200.0]) else {
             return;
         };
         // A tag tree under a data root of its own: with none, the first
@@ -1134,6 +1104,7 @@ mod tests {
         let mut app = App::new();
         app.set_data_root(t.0.join("data"));
         tags::repo::TagRepo::create(app.tags_root()).unwrap();
+        app.frame.split = crate::app::frame::Split::Narrow;
         app.dispatch(Action::SetTool(ToolKind::UiScreens));
         h.frames(&mut app, 3).unwrap();
         let click = |t: &str| Step::Click(t.into(), Button::Left);
@@ -1830,11 +1801,11 @@ mod tests {
         app.dispatch(Action::OpenSource(maps));
         app.wait_cards();
         h.frames(&mut app, 3).unwrap();
-        h.step(
-            &mut app,
-            &Step::Click("The Pier##map-02_pier".into(), Button::Left),
-        )
-        .unwrap();
+        // The maps are Here's menu (docs/apps/studio/frame.md): the arrow
+        // beside HERE, then the map by its stem.
+        for target in ["##chain-here-menu", "###here-02_pier"] {
+            h.step(&mut app, &Step::Click(target.into(), Button::Left)).unwrap();
+        }
         h.frames(&mut app, 2).unwrap();
         assert_eq!(app.loaded_map(), Some("02_pier"));
         assert!(app.session.is_open());
@@ -1924,7 +1895,8 @@ mod tests {
         let mut app = App::new();
         app.set_data_root(dir.0.join("data"));
         let check = |h: &Headless| {
-            let mut bar: Vec<_> = h.scene.items.iter().filter(|i| i.window == "##studio-bar").collect();
+            let mut bar: Vec<_> =
+                h.scene.items.iter().filter(|i| i.window == "##studio-bar" && !i.label.starts_with("##")).collect();
             bar.sort_by(|a, b| a.rect[0].total_cmp(&b.rect[0]));
             assert!(
                 bar.first().is_some_and(|i| i.label.ends_with("###bar-studio")),
