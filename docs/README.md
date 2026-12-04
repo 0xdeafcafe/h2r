@@ -533,6 +533,7 @@ Reading and converting Halo 1 data:
 - [co-op roster census](live/coop/notes/2026-12-02-coop-roster-census.md): every campaign map's player representations and bipeds
 - [co-op Game Setup rows](live/coop/notes/2026-12-03-coop-game-setup-rows.md): the Cooperative Setup traced, Clanker Options in it for one player, and the skulls line under the level description
 - [the run's co-op lobby](live/coop/notes/2026-12-04-coop-lobby-registration.md): why a fast-tier co-op lobby hosted nobody (the disc-less profile plan took the lobby's slot), the checklist blind to `coop_live:` lines, and the fix
+- [the first co-op campaign start](live/coop/notes/2026-12-04-coop-campaign-start.md): retail's options check refused a co-op campaign's options (it wants one or two listed players), the hooks that show it two, the first start on the retail synchronous path, and the restart at the opening cinematic's end
 - [live-voice.md](platform/voice/live-voice.md): voice chat, voice messages and the mute list: how the title does voice, and the host design (design only, not built)
 - [live-voice-host.md](platform/voice/live-voice-host.md): voice host design
 - [live-gamestate.md](retail/live-gamestate.md): retail game-state addresses and layouts for the scoreboard and map

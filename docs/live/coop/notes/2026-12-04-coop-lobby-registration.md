@@ -112,6 +112,28 @@ the checklist's step 6 quotes it.
 `a_retail_host_with_no_level_says_why_once_per_reason`
 (`crates/extensions/game/src/coop_live/tests.rs`).
 
+## The fix in a game
+
+**Run.** The same harness on the branch with the fix (2026-12-04, run 4:
+`h2 coop test --players 2 --auto`, the host's menus driven through the agent
+API). At the Co-op Campaign row, in the host's log:
+
+```
+coop-live: hosting a co-op campaign in the game's own lobby
+coop-live: Live menu row 3 opens the custom game lobby (row 2) in co-op mode
+live: session 89cd45d4510419a8 advertised for 10.2.0.2:31000
+coop-probe: session 0x52e0f8: state 5, peers 1 (max 16), players 1 (max 16), host (host peer 0, local 0/0), protocol 1 (synchronous), difficulty 1, campaign 1 map 105, privacy 0, class 1
+coop-probe: joinable: true (retail false; players 1 of 16, difficulty 0x1)
+coop-live: lobby start state 7 (co-op wants one console) answered 9 for 1 console (alone; friends join in progress)
+coop-live: the lobby holds Cairo Station on Normal; advertised
+```
+
+The lobby's panel reads `Cairo Station on Normal` with its description
+(`render.capture`), and `bots.add` for two seated two Clankers as peers 1
+and 2. The checklist read steps 1 to 6 from the merged log, spelled as the
+harness writes them now. The run stopped at the campaign start, which is
+[the next note's](2026-12-04-coop-campaign-start.md).
+
 ## To reproduce
 
 Walk the host to the co-op lobby on the fast tier and read its log:

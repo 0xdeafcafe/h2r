@@ -149,7 +149,8 @@ for a co-op session (`coop_probe::Arm`): the host arms with its level, a
 guest with none. Disarmed, every hook lets the game run as retail and
 nothing is logged or hashed. Armed, they are exactly the probe's: the
 peer-count window on the session start `0x6ec80` / `OPTIONS_NEW`
-`0x138110`, the peer limit back to 2 after `0x6e720`, the joinable
+`0x138110`, the options check `0x138180` shown the two players its
+campaign rule wants, the peer limit back to 2 after `0x6e720`, the joinable
 predicate `0x63e00`, the campaign setters `0x19a6f2` and `0x19a76d` on the
 host's lobby once a second console is in (three attempts, reset when the
 host changes level or difficulty), and all of 9.2's logging, with the hash

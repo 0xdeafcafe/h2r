@@ -378,6 +378,200 @@ pub fn fake_line(real: u32) -> String {
     }
 }
 
+// ---- the options check ----
+
+/// The game-options block's players, as the options check reads them for
+/// a campaign (`0x1382b1`): 16 entries of 0xe4 bytes from `+0x2d4`, an
+/// entry listed when its first byte is not 0. The mode and the "more than
+/// one player" byte are `crate::level_boot`'s (`OPT_MODE`, `OPT_SPLIT`).
+pub mod options {
+    pub const PLAYERS: u32 = 0x2d4;
+    pub const PLAYER: u32 = 0xe4;
+}
+
+/// What the options check's window changed in a campaign's options, to
+/// put back once it has answered.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OptionsPatch {
+    /// The options block.
+    options: u32,
+    /// The listed player entries hidden from the check (the third on), and
+    /// their first bytes.
+    hidden: Vec<(u32, u8)>,
+    /// The "more than one player" byte's real value, when the check saw it
+    /// clear.
+    co_op: Option<u8>,
+}
+
+/// What a campaign's options need to pass retail's options check. The
+/// check wants exactly the listed players the "more than one player" byte
+/// promises: one without the byte, two with it (`0x1383fb`), and the
+/// session start gives up on a game it answers false to (`0x6f00c`). So
+/// a squad of three or more is shown its first two listed players, and a
+/// console alone, shown two players at the start for the co-op byte
+/// ([`start_bypass`]), is shown that byte clear. Everything else the check
+/// reads is left for it to judge. The lines say what the options hold and
+/// what was hidden; `None` for options that cannot be read, and no patch
+/// for ones that need none.
+pub fn hide_players<M: Gm + ?Sized>(
+    m: &mut M,
+    options: u32,
+) -> Option<(Option<OptionsPatch>, Vec<String>)> {
+    use crate::level_boot::{
+        MODE_CAMPAIGN, OPT_CAMPAIGN, OPT_MAP, OPT_MODE, OPT_PATH, OPT_PATH_LEN, OPT_SPLIT,
+    };
+    let mode = m.u32(options.wrapping_add(OPT_MODE))?;
+    let co_op = m.u8(options.wrapping_add(OPT_SPLIT))?;
+    let mut listed = Vec::new();
+    for index in 0..CEILING {
+        let at = options.wrapping_add(options::PLAYERS + index * options::PLAYER);
+        if m.u8(at)? != 0 {
+            listed.push(at);
+        }
+    }
+    let shown = |offset: u32| {
+        m.u32(options.wrapping_add(offset))
+            .map_or_else(|| "?".to_owned(), |v| v.to_string())
+    };
+    // The scenario path, to its end.
+    let mut bytes = vec![0u8; OPT_PATH_LEN as usize];
+    let read = m.rd(options.wrapping_add(OPT_PATH), &mut bytes);
+    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+    let path = if read {
+        String::from_utf8_lossy(&bytes[..end]).into_owned()
+    } else {
+        "?".to_owned()
+    };
+    let mut log = vec![format!(
+        "options check: mode {mode}, campaign {}, map {}, {} listed, co-op byte {co_op}: {path}",
+        shown(OPT_CAMPAIGN),
+        shown(OPT_MAP),
+        listed.len()
+    )];
+    // Multiplayer options, none listed, two listed, one alone without the
+    // byte: the check takes them.
+    let passes = mode != MODE_CAMPAIGN
+        || listed.is_empty()
+        || listed.len() == 2
+        || (listed.len() == 1 && co_op == 0);
+    if passes {
+        return Some((None, log));
+    }
+    let mut patch = OptionsPatch {
+        options,
+        ..OptionsPatch::default()
+    };
+    if listed.len() > 2 {
+        for at in &listed[2..] {
+            patch.hidden.push((*at, m.u8(*at)?));
+        }
+        log.push(format!(
+            "options check: {} players: showing the first two until it answers",
+            listed.len()
+        ));
+    } else {
+        patch.co_op = Some(co_op);
+        log.push(
+            "options check: 1 player with the co-op byte: showing the byte clear until it answers"
+                .to_owned(),
+        );
+    }
+    Some((Some(patch), log))
+}
+
+/// The engine's revert flags. A set `0x547f6f` asks for the revert now: a
+/// script's `game_revert` (`0x2a9a10`) sets it with both kind bytes, a lost
+/// game (`0x138e40`) sets it alone once its countdown has run, and the main
+/// loop's pending check (`0x12bad0`) sets it with the first kind byte. The
+/// kind bytes are `0x547f74` and `0x547f75`; `0x547f72` asks for that
+/// pending check. All are cleared once `GAME_STATE_REVERT` has run.
+const REVERT_NOW: u32 = 0x0054_7f6f;
+const REVERT_KINDS: [u32; 2] = [0x0054_7f74, 0x0054_7f75];
+const REVERT_PENDING: u32 = 0x0054_7f72;
+/// The game globals' lost byte (`+0x1121`) and the ticks left on its
+/// countdown (`+0x1124`), which the lost game's revert waits for.
+const LOST: (u32, u32) = (0x1121, 0x1124);
+/// `players_globals`: `+4` every player dead, `+5` some player dead.
+const PLAYERS_GLOBALS: u32 = 0x004e_8c20;
+
+/// Who asked for the checkpoint revert, as `GAME_STATE_REVERT` is entered:
+/// the engine's revert flags, the lost countdown and the players' dead
+/// bytes, each a question mark when it cannot be read.
+pub fn revert_line<M: Gm + ?Sized>(m: &M) -> String {
+    let byte = |at: u32| m.u8(at).map_or_else(|| "?".to_owned(), |v| v.to_string());
+    let globals = m.u32(points::GAME_GLOBALS.base);
+    let players = m.u32(PLAYERS_GLOBALS);
+    let countdown = globals
+        .and_then(|g| m.u32(g.wrapping_add(LOST.1)))
+        .map_or_else(|| "?".to_owned(), |v| (v as i32).to_string());
+    format!(
+        "checkpoint revert: flags now {}, kinds {}{}, pending {}; lost {}, its countdown {}; \
+         players dead: all {}, some {}",
+        byte(REVERT_NOW),
+        byte(REVERT_KINDS[0]),
+        byte(REVERT_KINDS[1]),
+        byte(REVERT_PENDING),
+        globals.map_or_else(|| "?".to_owned(), |g| byte(g.wrapping_add(LOST.0))),
+        countdown,
+        players.map_or_else(|| "?".to_owned(), |p| byte(p.wrapping_add(4))),
+        players.map_or_else(|| "?".to_owned(), |p| byte(p.wrapping_add(5))),
+    )
+}
+
+/// The queued-options byte `OPTIONS_QUEUE` sets (`0x18e790`). The start's
+/// cache acquisition sets it too, when the scenario is the one loaded or
+/// is not resident yet (`0x18eb1d`): a start that sets it and answers
+/// false leaves the game to the pending transition.
+const OPTIONS_PENDING: u32 = 0x004e_d39d;
+/// The game state (`level-boot.md`'s `0x4ed294`): 0 with no game, 5 while
+/// a map loads.
+const GAME_STATE: u32 = 0x004e_d294;
+
+/// Why a refused session start left no game, for the log: the queued
+/// options and the game state, and the game that is active.
+pub fn no_game_line<M: Gm + ?Sized>(m: &M) -> String {
+    use crate::level_boot::{OPT_CAMPAIGN, OPT_MAP, OPT_MODE};
+    let shown = |v: Option<u32>| v.map_or_else(|| "?".to_owned(), |v| v.to_string());
+    let globals = m.u32(points::GAME_GLOBALS.base);
+    let active = globals.and_then(|g| m.u32(g.wrapping_add(guest_layout::game::OPTIONS)));
+    format!(
+        "session start: no game: options pending byte {}, game state {}, the active game mode {}, \
+         campaign {}, map {}",
+        shown(m.u8(OPTIONS_PENDING).map(u32::from)),
+        shown(m.u32(GAME_STATE)),
+        shown(active.and_then(|o| m.u32(o.wrapping_add(OPT_MODE)))),
+        shown(active.and_then(|o| m.u32(o.wrapping_add(OPT_CAMPAIGN)))),
+        shown(active.and_then(|o| m.u32(o.wrapping_add(OPT_MAP)))),
+    )
+}
+
+/// Hides what [`hide_players`] said to: the entries' first bytes and the
+/// "more than one player" byte go to 0. Whether every write took.
+pub fn apply_options_patch<M: Gm + ?Sized>(m: &mut M, patch: &OptionsPatch) -> bool {
+    use crate::level_boot::OPT_SPLIT;
+    let mut ok = true;
+    for (at, _) in &patch.hidden {
+        ok &= m.wr(*at, &[0]);
+    }
+    if patch.co_op.is_some() {
+        ok &= m.wr(patch.options.wrapping_add(OPT_SPLIT), &[0]);
+    }
+    ok
+}
+
+/// Puts back what [`apply_options_patch`] hid; whether every write took.
+pub fn restore_options<M: Gm + ?Sized>(m: &mut M, patch: &OptionsPatch) -> bool {
+    use crate::level_boot::OPT_SPLIT;
+    let mut ok = true;
+    for (at, byte) in &patch.hidden {
+        ok &= m.wr(*at, &[*byte]);
+    }
+    if let Some(byte) = patch.co_op {
+        ok &= m.wr(patch.options.wrapping_add(OPT_SPLIT), &[byte]);
+    }
+    ok
+}
+
 /// What `0x63e00` reads.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct JoinInputs {
@@ -713,6 +907,11 @@ struct Pending {
 struct State {
     /// The counts the session start must get back.
     pending: Option<Pending>,
+    /// The session start is under way with the hooks armed, so the options
+    /// check inside it is a co-op campaign's.
+    starting: bool,
+    /// What the options check's window hid, until the check has answered.
+    options: Option<OptionsPatch>,
     last_session: Option<String>,
     last_sim: Option<Sim>,
     last_join: Option<bool>,
@@ -871,6 +1070,9 @@ fn probe_live(arm: &Arm, st: &Mutex<State>) -> Option<String> {
     if s.pending.is_some() {
         return Some("a session start's peer count is shown changed".into());
     }
+    if s.options.is_some() {
+        return Some("a campaign's options are shown the check's two players".into());
+    }
     s.log
         .as_ref()
         .map(|log| format!("the co-op hash log {} is open", log.path.display()))
@@ -912,6 +1114,7 @@ impl Probe {
 pub static HOOKED: &[&Point] = &[
     &points::SESSION_GAME_START,
     &points::OPTIONS_NEW,
+    &points::OPTIONS_CHECK,
     &points::SESSION_JOINABLE,
     &points::SESSION_GAME_LIMITS,
     &points::GAME_ACTIVATE,
@@ -966,6 +1169,7 @@ impl hooks::Feature for Probe {
         let st = Arc::clone(&self.state);
         let arm = Arc::clone(&self.arm);
         b.raw().before(&points::SESSION_GAME_START, "one peer for the campaign check", move |c| {
+            lock(&st).starting = arm.active();
             if !arm.active() {
                 return Ok(Flow::Continue);
             }
@@ -1009,13 +1213,64 @@ impl hooks::Feature for Probe {
                 restore(&st, c, "before OPTIONS_NEW");
                 Ok(Flow::Continue)
             });
+        // The options check inside an armed session start: a campaign's
+        // options are shown the players its rule wants ([`hide_players`]),
+        // and get theirs back once it has answered.
+        let st = Arc::clone(&self.state);
+        b.raw()
+            .before(&points::OPTIONS_CHECK, "two players for the check", move |c| {
+                if !lock(&st).starting {
+                    return Ok(Flow::Continue);
+                }
+                let rt = Arc::clone(c.ctx.runtime());
+                let mut mem = rt.memory();
+                let Some(options) = Gm::u32(&*mem, c.cpu.esp.wrapping_add(4)) else {
+                    return Ok(Flow::Continue);
+                };
+                let Some((patch, lines)) = hide_players(&mut *mem, options) else {
+                    return Ok(Flow::Continue);
+                };
+                for line in &lines {
+                    say(line);
+                }
+                if let Some(patch) = patch
+                    && apply_options_patch(&mut *mem, &patch)
+                {
+                    lock(&st).options = Some(patch);
+                }
+                Ok(Flow::Continue)
+            });
+        let st = Arc::clone(&self.state);
+        b.raw()
+            .after(&points::OPTIONS_CHECK, "the players back", move |c| {
+                if let Some(patch) = lock(&st).options.take() {
+                    let rt = Arc::clone(c.ctx.runtime());
+                    let mut mem = rt.memory();
+                    if !restore_options(&mut *mem, &patch) {
+                        say(
+                            "options check: a hidden player's byte was not put back (WRITE FAILED)",
+                        );
+                    }
+                }
+                if lock(&st).starting {
+                    say(&format!(
+                        "options check: answered {}",
+                        u8::from(c.cpu.eax & 0xff != 0)
+                    ));
+                }
+                Ok(())
+            });
         let st = Arc::clone(&self.state);
         let arm2 = Arc::clone(&self.arm);
         b.raw().after(
             &points::SESSION_GAME_START,
             "restore the peer count, report",
             move |c| {
-                let pending = lock(&st).pending.is_some();
+                let pending = {
+                    let mut s = lock(&st);
+                    s.starting = false;
+                    s.pending.is_some()
+                };
                 restore(&st, c, "after a refused start");
                 if !pending && !arm2.active() {
                     return Ok(());
@@ -1029,6 +1284,10 @@ impl hooks::Feature for Probe {
                         "0 (refused)"
                     }
                 ));
+                if !started {
+                    let rt = Arc::clone(c.ctx.runtime());
+                    say(&no_game_line(&*rt.memory()));
+                }
                 Ok(())
             },
         );
@@ -1165,8 +1424,12 @@ impl hooks::Feature for Probe {
             let arm = Arc::clone(&self.arm);
             b.raw()
                 .observe_before(point, what, move |o| {
-                    if arm.active() {
-                        event(&st, &o.guest(), what)
+                    if !arm.active() {
+                        return;
+                    }
+                    event(&st, &o.guest(), what);
+                    if point == &points::GAME_STATE_REVERT {
+                        say(&revert_line(&*o.guest()));
                     }
                 })
                 .optional();

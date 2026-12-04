@@ -25,6 +25,7 @@ The session and lobby:
 | max-players setter | `0x5c490`: writes only in states 5 to 8, so a lobby keeps 16 | | [local] |
 | the host's game-start limits | `0x6e720`: a campaign gets player limit 2 (`0x6e8aa`) and peer limit 1 (`0x6e8eb`) | 2 | [local] |
 | session start | `0x6ec80`: player count read once at `0x6ee69`; more than two refuses (`0x6ee9b`), more than one peer refuses (`0x6eea5`); the options' co-op byte is `count > 1` (`0x6ef61`); 16 session players copied into 16 options players (`0x6ee12`, `0x6efc8`) | 2 | [local] |
+| options check | `0x138180`, which the session start asks next (`0x6f007`) and gives up on a game when it answers false (`0x6f00c`): for a campaign (`0x1383fb`) the co-op byte promises exactly the listed players (options players at `+0x2d4`, `0xe4` each, listed when the entry's first byte is not 0), one without it and two with it | 2 | [local]; [run] 2026-12-04, three consoles and one alone |
 | lobby start check | `0x19a2ce`: the co-op check `0x19a3ed`..`0x19a41c` loops 16 slots, present (`0x19a951`) and local (`0x19ab77`), and wants exactly 2, both local | 2 on one console | [local] |
 | lobby text | `coop_takes_two` (`0x0e0001ec`) for start state 7 in co-op mode (`0x2500ab`) | | [local] |
 | lobby player table | 16 cells (11.1) | 16 | [local] |
@@ -67,6 +68,11 @@ So the engine runs 16 players already. What holds at two is the data
 - the session start's window shows one peer and, for more than two
   players, two players until `OPTIONS_NEW`, then puts both back (the
   co-op byte `count > 1` comes out the same);
+- inside an armed session start, the options check that follows is shown
+  the two listed players its rule wants (the third on hidden), and a
+  console alone, shown two at the start for the co-op byte, is shown that
+  byte clear; everything goes back once the check has answered
+  (`coop_probe::hide_players`, hooks on `OPTIONS_CHECK`);
 - after `0x6e720`, a campaign's peer and player limits go to N;
 - the joinable answer, the host setup and the lobby's co-op check take 2
   to N consoles with one player each; the blocker and the lobby line say
@@ -198,6 +204,7 @@ console is in. Built on tests only.
 | lobby start check `0x19a2ce` | one present, local player: the co-op check (`0x19a3ed`, two wanted) fails, start state 7, `coop_takes_two` | `coop_live::lift_solo_start`: a networked campaign session, this console its host, 1 peer, 1 player; the state is the retail tail's (9 when ready) |
 | lobby line | `coop_takes_two` | `Start Game to play now; friends join in progress.` (`coop_live::SOLO_LINE`) |
 | session start `0x6ec80` | one peer passes; the co-op byte (`0x6ef61`, `count > 1`) is 0, a solo game | `coop_probe::start_bypass`: shows 2 players until `OPTIONS_NEW`, so the byte is 1: co-op respawn and the co-op loss rule. 1 player goes back before `OPTIONS_NEW` |
+| options check `0x138180` | one listed player with the co-op byte set is refused, and the start gives up | the check is shown the byte clear until it has answered, then it is 1 again (`coop_probe::hide_players`) |
 | game-start limits `0x6e720` | campaign peer limit 1, player limit 2 | `limits_fix` raises both to `coop.max_players`, as for N |
 | join check `0x62fe0` | refuses (3) once the game runs | the lift (14.9.4) |
 | Live record | stays `open`; `sync_squad_slots` advertises `coop.max_players` minus the players | unchanged |
