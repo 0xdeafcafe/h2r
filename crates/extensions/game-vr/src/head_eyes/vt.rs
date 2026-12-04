@@ -319,6 +319,9 @@ pub struct Session {
     force_key: CFTypeRef,
     pub size: (u32, u32),
     pub mbps: u32,
+    /// The encoder epoch whose units this session's output is stamped
+    /// with (set by the maker; a session of an older epoch is replaced).
+    pub epoch: u64,
     frame: i64,
     /// The pool handle given out to the readback, withdrawn on drop.
     lent: Option<Arc<Lender>>,
@@ -370,11 +373,20 @@ impl Session {
                 return Err(format!("VTCompressionSessionCreate: OSStatus {status}"));
             }
             let force_key = dictionary(&[(kVTEncodeFrameOptionKey_ForceKeyFrame, kCFBooleanTrue)]);
-            let mut session = Session { raw, ctx, force_key, size, mbps, frame: 0, lent: None };
+            let mut session = Session { raw, ctx, force_key, size, mbps, epoch: 0, frame: 0, lent: None };
             for (key, value, essential) in hevc_units::properties(mbps) {
                 let status = session.set(key, value);
-                if status != 0 && essential {
-                    return Err(format!("setting {key:?}: OSStatus {status}"));
+                if status != 0 {
+                    if essential {
+                        return Err(format!("setting {key:?}: OSStatus {status}"));
+                    }
+                    // Best effort: once per property, then carry on.
+                    static LOGGED: Mutex<Vec<Key>> = Mutex::new(Vec::new());
+                    let mut logged = LOGGED.lock().unwrap_or_else(|e| e.into_inner());
+                    if !logged.contains(&key) {
+                        logged.push(key);
+                        eprintln!("head eyes: VideoToolbox refused {key:?} (OSStatus {status}); carrying on without it");
+                    }
                 }
             }
             let status = VTCompressionSessionPrepareToEncodeFrames(raw);

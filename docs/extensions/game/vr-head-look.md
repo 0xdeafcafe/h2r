@@ -588,7 +588,13 @@ When tracking is unavailable, the receipt goes in a post of its own.
 
 The Mac writes at most three units ahead of the acknowledged one. It
 starts each connection with a fresh key picture and restarts the encoder
-if ring eviction drops a picture the next delta needs.
+if ring eviction drops a picture the next delta needs. A client joining
+or an encoder restart (`head_eyes::KeyRequest`) makes the next immersive
+frame a key picture (ForceKeyFrame; a sidecar is restarted) and, for the
+direct session, replaces a session of an older epoch, whose units would
+otherwise carry a stale epoch and be dropped. The wait for the first key
+(`EYES_KEY_TIMEOUT`, 5 s) does not end the stream while that request is
+still pending (`head_pose_server::key_wait_over`).
 
 The immersive encoder starts at 60 Mbit/s. When all three slots have
 been outstanding and the oldest has waited 180 ms, the Mac waits for
@@ -1220,10 +1226,11 @@ replaced by a new size is dropped, not encoded.
 |---|---|
 | Codec, profile | HEVC, Main, level chosen by the encoder |
 | Encoder specification | hardware encoder enabled, low-latency rate control |
-| Real time, reordering, delay | RealTime true, AllowFrameReordering false, MaxFrameDelayCount 1 |
+| Real time, reordering, delay | RealTime true, AllowFrameReordering false, MaxFrameDelayCount 1 (best effort) |
 | Rate | AverageBitRate = the stream's Mbps (60 by default, the adaptive rate when the app asks), ExpectedFrameRate 72 |
 | Key picture | every 72 frames (MaxKeyFrameInterval), the first frame, and the first after a feed gap of 250 ms (ForceKeyFrame) |
 | References | ReferenceBufferCount 1 where the OS has it |
+| Refused properties | only the essential ones fail the session; a refused optional property (MaxFrameDelayCount, which some encoders answer with OSStatus -12900, the frame rate, the colour tags, the reference count) is logged once and the session carries on |
 | Colour | BT.709 primaries and matrix, sRGB transfer, on the session and on each buffer |
 
 The output callback frames each sample as the headset already reads it

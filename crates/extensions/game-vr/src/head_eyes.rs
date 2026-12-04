@@ -209,6 +209,7 @@ static IMMERSIVE_SETTINGS: Mutex<ImmersiveSettings> = Mutex::new(ImmersiveSettin
 /// Starts a new encoder epoch. A late unit from the preceding encoder
 /// cannot be used to restart a client's decoder.
 pub fn restart_immersive(mbps: u32) -> u64 {
+    KEY.request();
     let mut settings = IMMERSIVE_SETTINGS.lock().unwrap_or_else(|e| e.into_inner());
     settings.epoch += 1;
     settings.mbps = mbps;
@@ -218,13 +219,44 @@ pub fn restart_immersive(mbps: u32) -> u64 {
 pub fn restore_immersive_rate() {
     let mut settings = IMMERSIVE_SETTINGS.lock().unwrap_or_else(|e| e.into_inner());
     if settings.mbps != DEFAULT_IMMERSIVE_MBPS {
+        KEY.request();
         settings.epoch += 1;
         settings.mbps = DEFAULT_IMMERSIVE_MBPS;
     }
 }
 
+/// Whether the next immersive frame must be a key picture: a client
+/// joined, or the encoder epoch changed, and its decoder can start only
+/// at a key. One flag; the encoder thread takes it with the next frame.
+pub struct KeyRequest(AtomicBool);
+
+impl KeyRequest {
+    pub const fn new() -> Self {
+        Self(AtomicBool::new(false))
+    }
+    pub fn request(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+    /// True once per request: the frame being offered is the key.
+    pub fn take(&self) -> bool {
+        self.0.swap(false, Ordering::SeqCst)
+    }
+    pub fn pending(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+static KEY: KeyRequest = KeyRequest::new();
+
+/// The next frame will be a key picture, so a wait for one is not yet
+/// overdue ([`KeyRequest::pending`]).
+pub fn key_pending() -> bool {
+    KEY.pending()
+}
+
 /// Counts one `/eyes` connection in; [`wants`] turns true.
 pub fn attach() {
+    KEY.request();
     CLIENTS.fetch_add(1, Ordering::Relaxed);
 }
 
@@ -1356,6 +1388,9 @@ mod encoder {
             .unwrap_or_else(|e| e.into_inner())
             .replace(now)
             .map_or(Duration::ZERO, |was| now - was);
+        // A new client or epoch: past the gap, so the session forces a
+        // key picture (a sidecar is restarted, its first unit a key).
+        let gap = if super::profile() == Profile::Immersive && super::KEY.take() { GAP * 2 } else { gap };
         let Some(job) = job_for(super::profile(), size, pixels, record, gap) else { return };
         INBOX.put(job);
     }
@@ -1527,7 +1562,7 @@ mod encoder {
         // borrowed from: one since replaced (a new size) loses the frame
         // and keeps its successor.
         if let Some(landed) = landed {
-            let Some(live) = direct.as_mut().filter(|live| live.size == size && live.mbps == settings.mbps) else {
+            let Some(live) = direct.as_mut().filter(|live| live.size == size && live.mbps == settings.mbps && live.epoch == settings.epoch) else {
                 return Ok(());
             };
             PENDING.lock().unwrap_or_else(|e| e.into_inner()).push_back(record);
@@ -1536,14 +1571,16 @@ mod encoder {
         let mut force_key = gap > GAP;
         let stale = direct
             .as_ref()
-            .is_some_and(|live| live.size != size || live.mbps != settings.mbps);
+            .is_some_and(|live| live.size != size || live.mbps != settings.mbps || live.epoch != settings.epoch);
         if stale {
             *direct = None;
         }
         if direct.is_none() {
             let epoch = settings.epoch;
             PENDING.lock().unwrap_or_else(|e| e.into_inner()).clear();
-            *direct = Some(super::vt::Session::new(
+            // Its units carry this epoch, so a later epoch (a new client)
+            // gets a session of its own, whose first picture is a key.
+            let mut made = super::vt::Session::new(
                 size,
                 settings.mbps,
                 Box::new(move |unit| {
@@ -1551,7 +1588,9 @@ mod encoder {
                     let unit = stamp_packet(unit, record, &mut HUD.lock().unwrap_or_else(|e| e.into_inner()), Codec::Hevc);
                     push_as(unit, Codec::Hevc, epoch);
                 }),
-            )?);
+            )?;
+            made.epoch = epoch;
+            *direct = Some(made);
             force_key = false;
         }
         let live = direct.as_mut().expect("just made");
@@ -1730,6 +1769,27 @@ mod tests {
 
     fn push_h264(bytes: Vec<u8>) {
         push_as(bytes, Codec::H264, 0);
+    }
+
+    #[test]
+    fn a_new_client_or_epoch_makes_the_next_frame_a_key_once() {
+        let key = KeyRequest::new();
+        assert!(!key.pending() && !key.take(), "no request, no key");
+        key.request();
+        key.request();
+        assert!(key.pending());
+        assert!(key.take(), "the next frame is the key");
+        assert!(!key.pending() && !key.take(), "and only that one");
+        // The process-wide request is raised by a client joining and by
+        // an encoder restart.
+        KEY.take();
+        attach();
+        assert!(key_pending());
+        KEY.take();
+        restart_immersive(DEFAULT_IMMERSIVE_MBPS);
+        assert!(key_pending());
+        KEY.take();
+        detach();
     }
 
     #[test]

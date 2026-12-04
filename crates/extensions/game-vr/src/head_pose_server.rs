@@ -1001,8 +1001,12 @@ fn send_feedback_eyes(stream: &mut TcpStream, ticket: u64, opened_in: u64) -> &'
             return reason;
         }
         let now = Instant::now();
-        if last_sent.is_none() && now >= key_deadline {
+        if key_wait_over(last_sent.is_none(), now, key_deadline, head_eyes::key_pending()) {
             return "the encoder did not produce a fresh key picture";
+        }
+        if last_sent.is_none() && now >= key_deadline {
+            // The next frame is the key: the wait starts afresh.
+            key_deadline = now + EYES_KEY_TIMEOUT;
         }
         let ack = *EYES_ACK.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(ack) = ack.filter(|ack| ack.ticket == ticket) {
@@ -1053,6 +1057,13 @@ fn send_feedback_eyes(stream: &mut TcpStream, ticket: u64, opened_in: u64) -> &'
         last_sent = Some(entry.seq);
         head_eyes::sent(&entry);
     }
+}
+
+/// The wait for a stream's first key picture is overdue only when the
+/// encoder has had its time and no key is still to be made: while the
+/// next frame will be the key, the stream waits for it.
+fn key_wait_over(no_unit_sent: bool, now: Instant, deadline: Instant, key_pending: bool) -> bool {
+    no_unit_sent && now >= deadline && !key_pending
 }
 
 fn wait_for_eye_ack(ticket: u64, previous: Option<Ack>) {
@@ -1235,6 +1246,16 @@ pub fn close() -> bool {
 #[cfg(test)]
 pub mod tests {
     use super::*;
+
+    #[test]
+    fn the_key_wait_does_not_end_while_the_next_frame_is_the_key() {
+        let now = Instant::now();
+        let past = now - Duration::from_secs(1);
+        assert!(key_wait_over(true, now, past, false), "overdue, no key coming");
+        assert!(!key_wait_over(true, now, past, true), "a key is still to be made");
+        assert!(!key_wait_over(true, now, now + Duration::from_secs(1), false), "not yet due");
+        assert!(!key_wait_over(false, now, past, false), "a unit was sent");
+    }
 
     /// The tests share the process-wide latch; one at a time.
     pub static IMMERSIVE_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());

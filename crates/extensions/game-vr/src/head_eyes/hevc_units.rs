@@ -50,14 +50,16 @@ pub const KEY_INTERVAL: i64 = 72;
 /// The session's settings for a stream of `mbps`: real-time, no frame
 /// reordering, one frame of encoder delay, the sidecar's bitrate and key
 /// interval, Main profile and the stream's colour. The third field is
-/// whether the session cannot run without the property. The encoder
+/// whether the session cannot run without the property; a refused
+/// optional one (the encoder answers -12900 for a property it does not
+/// have, as for the frame delay) is logged once and the session carries on. The encoder
 /// specification (hardware, low-latency rate control) is fixed where the
 /// session is made (`vt`).
 pub fn properties(mbps: u32) -> Vec<(Key, Value, bool)> {
     vec![
         (Key::RealTime, Value::Bool(true), true),
         (Key::AllowFrameReordering, Value::Bool(false), true),
-        (Key::MaxFrameDelayCount, Value::Int(1), true),
+        (Key::MaxFrameDelayCount, Value::Int(1), false),
         (Key::AverageBitRate, Value::Int(i64::from(mbps) * 1_000_000), true),
         (Key::ExpectedFrameRate, Value::Int(i64::from(FRAME_RATE)), false),
         (Key::MaxKeyFrameInterval, Value::Int(KEY_INTERVAL), true),
@@ -137,6 +139,7 @@ mod tests {
             let optional = matches!(
                 key,
                 Key::ExpectedFrameRate
+                    | Key::MaxFrameDelayCount
                     | Key::ColorPrimaries
                     | Key::TransferFunction
                     | Key::YCbCrMatrix
