@@ -241,7 +241,7 @@ the motors for the pose server's answer. Silent for 1 s it reads neutral.
 While hand aim is live the right stick is a turn rate, not a game input:
 `input::hand_aim::StickTurn` turns the rig with the deflection (no momentum),
 slows in proportion the moment the deflection falls, and holds a 125 ms grace
-(`TURN_GRACE`) before a push the other way turns, so a release flick never
+(`hand_aim.turn_grace`) before a push the other way turns, so a release flick never
 turns the view back. It runs on the game tick's `dt`, so it does not depend
 on the host frame rate
 ([vr-head-look.md](../../extensions/game/vr-head-look.md#hand-aim)); the

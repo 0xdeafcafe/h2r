@@ -77,17 +77,21 @@ pub const UNMEASURED_WEAPONS: [&str; 2] = [
 /// median of the guns measured (x -1, y -4, z -3; the right hand's fist
 /// sits 3 to 5 cm off node 0 on all but the brute shot and the ball). Node 0
 /// itself is the fist on only half the models.
-pub const TYPICAL_FIST_CM: [i16; 3] = [-1, -4, -3];
+/// Set by `hand_pose.typical_fist_cm` of `frame_types::vr_tuning`; its default is
+/// the median of the measured guns, which `a_weapon_with_no_entry_takes_the_typical_grip_not_node_zero` checks.
+fn typical_fist_cm() -> [i16; 3] {
+    frame_types::vr_tuning::get().hand_pose.typical_fist_cm
+}
 
 fn world_cm(v: [i16; 3]) -> [f32; 3] {
     v.map(|c| f32::from(c) / 304.8)
 }
 
-/// The grip of a weapon no table names: [`TYPICAL_FIST_CM`], the barrel
+/// The grip of a weapon no table names: `typical_fist_cm()`, the barrel
 /// along node 0's +x, no muzzle point.
 pub fn typical_grip() -> Grip {
     Grip {
-        point: world_cm(TYPICAL_FIST_CM),
+        point: world_cm(typical_fist_cm()),
         ..Grip::default()
     }
 }
@@ -202,7 +206,7 @@ mod tests {
                 }
             }
         }
-        for (axis, want) in axes.iter_mut().zip(TYPICAL_FIST_CM) {
+        for (axis, want) in axes.iter_mut().zip(frame_types::vr_tuning::HandPose::default().typical_fist_cm) {
             axis.sort_unstable();
             let (lo, hi) = (axis[(axis.len() - 1) / 2], axis[axis.len() / 2]);
             assert!((lo..=hi).contains(&want), "{axis:?} vs {want}");

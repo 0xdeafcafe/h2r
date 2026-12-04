@@ -102,10 +102,10 @@ impl Codec {
 
 /// The SEI payload's 16-byte UUID: "h2recomp-render" and a version byte
 /// ([`VERSION`]).
-pub const UUID: [u8; 16] = *b"h2recomp-render\x03";
+pub const UUID: [u8; 16] = *b"h2recomp-render\x04";
 
 /// The body's version byte; a reader takes this version only.
-pub const VERSION: u8 = 3;
+pub const VERSION: u8 = 4;
 
 /// The flags word's bit 0: the HUD is on its own layer in this frame, and
 /// its pixels are the unit's second SEI ([`crate::head_eyes::hud_tiles`]).
@@ -115,7 +115,7 @@ pub const FLAG_HUD: u16 = 1;
 pub const FLAG_MAIN_MENU: u16 = 1 << 1;
 
 /// The fixed body's length in bytes.
-pub const BODY_LEN: usize = 180;
+pub const BODY_LEN: usize = 188;
 
 /// A rigid pose in the LOCAL space: metres and a unit quaternion (x, y,
 /// z, w).
@@ -197,7 +197,7 @@ fn put_pose(out: &mut Vec<u8>, pose: &Pose) {
 ///
 /// | offset | field |
 /// |---|---|
-/// | 0 | version u8 (3), mode u8 (0 floating, 1 immersive), flags u16 (bit 0: HUD layer, bit 1: immersive main menu) |
+/// | 0 | version u8 (4), mode u8 (0 floating, 1 immersive), flags u16 (bit 0: HUD layer, bit 1: immersive main menu) |
 /// | 4 | epoch u32 |
 /// | 8 | frame id u64 |
 /// | 16 | pose id u64 |
@@ -206,6 +206,7 @@ fn put_pose(out: &mut Vec<u8>, pose: &Pose) {
 /// | 60 | per eye, left then right: pose 7 x f32, fov left right up down 4 x f32 (44 each) |
 /// | 148 | per eye rect: x y w h, 4 x u16 (8 each) |
 /// | 164 | foveation: scale x, scale y, centre, edge ratio, 4 x f32 ([`gfx::foveation::Foveation`]) |
+/// | 180 | HUD layer quad: field of view across (degrees) and distance ahead of the head (metres), 2 x f32 (`hud.layer_fov_deg`, `hud.layer_distance_m` of [`frame_types::vr_tuning`]); the encoder reads the tuning in force |
 pub fn encode_body(record: &RenderRecord) -> Vec<u8> {
     let mut out = Vec::with_capacity(BODY_LEN);
     out.push(VERSION);
@@ -231,6 +232,10 @@ pub fn encode_body(record: &RenderRecord) -> Vec<u8> {
     }
     let f = &record.foveation;
     for v in [f.scale[0], f.scale[1], f.centre, f.edge_ratio] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    let hud = frame_types::vr_tuning::get().hud;
+    for v in [hud.layer_fov_deg, hud.layer_distance_m] {
         out.extend_from_slice(&v.to_le_bytes());
     }
     debug_assert_eq!(out.len(), BODY_LEN);
@@ -544,7 +549,7 @@ pub mod tests {
     fn the_hud_flag_is_bit_zero_of_the_flags_word() {
         let mut record = sample();
         let body = encode_body(&record);
-        assert_eq!(body[0], 3);
+        assert_eq!(body[0], 4);
         assert_eq!(body[2..4], [1, 0]);
         record.hud = false;
         assert_eq!(encode_body(&record)[2..4], [0, 0]);
@@ -552,7 +557,7 @@ pub mod tests {
         old[0] = 2;
         assert_eq!(decode_body(&old), None, "another version is not read");
         let mut sei = encode_sei(&sample(), Codec::Hevc);
-        assert_eq!(sei[6..9], [5, 0xc4, 0x68], "payload type 5, then its size and the UUID");
+        assert_eq!(sei[6..9], [5, 0xcc, 0x68], "payload type 5, then its size and the UUID");
         sei[8 + 15] = 2; // another UUID version
         assert_eq!(parse_sei(&sei, Codec::Hevc), None);
     }
@@ -575,7 +580,7 @@ pub mod tests {
         sei[8] ^= 0xff; // inside the UUID
         assert_eq!(parse_sei(&sei, Codec::Hevc), None);
         let mut body = encode_body(&sample());
-        body[0] = 4;
+        body[0] = 5;
         assert_eq!(decode_body(&body), None);
         assert_eq!(decode_body(&body[..10]), None);
     }

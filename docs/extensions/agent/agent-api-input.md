@@ -859,6 +859,31 @@ h2 agent vr.grip.set '{"map":"a30","weapon":"objects\\weapons\\rifle\\shotgun\\s
 h2 agent vr.grip.reset '{"map":"a30","weapon":"objects\\weapons\\rifle\\shotgun\\shotgun"}'
 ```
 
+#### `vr.tuning` and `vr.tuning.set`: the VR tuning, live
+
+| Method | Access | Params |
+|---|---|---|
+| `vr.tuning` | Read | none |
+| `vr.tuning.set` | Act | `{tuning: {...}}` or `{reset: true}` |
+
+`vr.tuning` answers `{tuning, defaults}`: the `frame_types::vr_tuning::VrTuning`
+in force as JSON, and whether it equals the shipped defaults. `vr.tuning.set`
+takes a whole tuning (a section or field left out takes its default, as in the
+item's file) or `{reset: true}`, puts it in force at once and answers the same
+shape. It is for a solo game that no Live rule refuses (the lease of
+`vr.grip.set`); another session is `REFUSED` with `data.reason` `lease`. An
+unknown field, a value a reader cannot run on (`VrTuning::check`), or both
+`tuning` and `reset` is `INVALID_PARAMS`, and a refused call changes nothing.
+The edit is not saved: the `vr-tuning` item of `content/vr` is what the next map
+load installs ([vr-head-look.md, "Tuning is content"](../game/vr-head-look.md#tuning-is-content)).
+The methods are in `crates/extensions/game-vr/src/vr_tuning.rs`.
+
+```sh
+h2 agent vr.tuning
+h2 agent vr.tuning.set '{"tuning":{"hand_aim":{"turn_rate":3.0}}}'
+h2 agent vr.tuning.set '{"reset":true}'
+```
+
 #### `vr.projection` live headset projection
 
 | Method | Access | Params |

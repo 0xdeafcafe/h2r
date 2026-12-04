@@ -10,27 +10,11 @@
 
 use crate::hand_aim::rotate;
 
-/// The gun's roll about its own forward, relative to the head's up, stays within this, degrees.
-pub const ROLL_MAX_DEG: f32 = 70.0;
-/// The width of the roll's easing below its limit, degrees.
-pub const ROLL_KNEE_DEG: f32 = 15.0;
-/// The gun's aim stays within this angle of the head's forward, degrees.
-pub const AIM_MAX_DEG: f32 = 110.0;
-/// The width of the gun aim's easing below its limit, degrees.
-pub const AIM_KNEE_DEG: f32 = 15.0;
-/// The shot's ray (not the gun) is bent back only past this angle from the
-/// head's forward, degrees: behind the head.
-pub const RAY_MAX_DEG: f32 = 90.0;
-/// The width of the ray's easing below its limit, degrees.
-pub const RAY_KNEE_DEG: f32 = 10.0;
-/// The grip stays outside a sphere of this radius around the eyes, metres.
-pub const EYE_RADIUS_M: f32 = 0.18;
-/// The width of the sphere's easing, metres.
-pub const EYE_KNEE_M: f32 = 0.04;
-/// The grip stays below eye height plus this, metres.
-pub const GRIP_ABOVE_EYE_M: f32 = 0.10;
-/// The width of the ceiling's easing, metres.
-pub const CEILING_KNEE_M: f32 = 0.04;
+/// The limits in force (`frame_types::vr_tuning`; the defaults are the values
+/// this file held as constants).
+fn tune() -> frame_types::vr_tuning::Limits {
+    frame_types::vr_tuning::get().limits
+}
 
 /// `x` clamped from above at `limit` with an easing knee: `x` for
 /// `x <= limit - knee`, `limit` for `x >= limit + knee`, and between them a
@@ -118,12 +102,12 @@ pub struct Gun {
 /// The hand's frame (grip position, aim forward and up, LOCAL) with the
 /// limits applied, for the head at `head_p` with orientation `head_q`:
 ///
-/// 1. the aim stays within [`AIM_MAX_DEG`] of the head's forward (past that
+/// 1. the aim stays within `aim_max_deg` of the head's forward (past that
 ///    it is turned back toward it, the up turning with it);
 /// 2. the roll about the aim, measured from the head's up, stays within
-///    [`ROLL_MAX_DEG`];
+///    `roll_max_deg`;
 /// 3. the grip stays below `eye + GRIP_ABOVE_EYE_M` and outside
-///    [`EYE_RADIUS_M`] of the eyes (pushed out sideways, so it never lifts
+///    `eye_radius_m` of the eyes (pushed out sideways, so it never lifts
 ///    over the ceiling).
 ///
 /// A frame within every limit (past the knees) comes back unchanged. A frame
@@ -137,7 +121,7 @@ pub fn limit_gun(head_p: V, head_q: [f32; 4], grip_p: V, forward: V, up: V) -> G
     let (hf, hu, _) = head_axes(head_q);
     let (mut f, mut u) = (f, u);
 
-    if let Some((axis, angle)) = aim_turn(f, hf, AIM_MAX_DEG.to_radians(), AIM_KNEE_DEG.to_radians()) {
+    if let Some((axis, angle)) = aim_turn(f, hf, tune().aim_max_deg.to_radians(), tune().aim_knee_deg.to_radians()) {
         f = turn(f, axis, angle);
         u = turn(u, axis, angle);
     }
@@ -147,18 +131,18 @@ pub fn limit_gun(head_p: V, head_q: [f32; 4], grip_p: V, forward: V, up: V) -> G
     let reference = norm(mad(hu, -dot(hu, f), f)).or_else(|| norm(mad(hf.map(|v| -v), dot(hf, f), f)));
     if let Some(r) = reference {
         let roll = dot(cross(r, u), f).atan2(dot(r, u));
-        let eased = roll.signum() * soft_limit(roll.abs(), ROLL_MAX_DEG.to_radians(), ROLL_KNEE_DEG.to_radians());
+        let eased = roll.signum() * soft_limit(roll.abs(), tune().roll_max_deg.to_radians(), tune().roll_knee_deg.to_radians());
         if eased != roll {
             u = turn(u, f, eased - roll);
         }
     }
 
     // The grip.
-    let dy = soft_limit(grip_p[1] - head_p[1], GRIP_ABOVE_EYE_M, CEILING_KNEE_M);
+    let dy = soft_limit(grip_p[1] - head_p[1], tune().grip_above_eye_m, tune().ceiling_knee_m);
     let (hx, hz) = (grip_p[0] - head_p[0], grip_p[2] - head_p[2]);
     let rho = hx.hypot(hz);
-    let min = (EYE_RADIUS_M * EYE_RADIUS_M - dy * dy).max(0.0).sqrt();
-    let rho2 = soft_floor(rho, min, EYE_KNEE_M.min(min));
+    let min = (tune().eye_radius_m * tune().eye_radius_m - dy * dy).max(0.0).sqrt();
+    let rho2 = soft_floor(rho, min, tune().eye_knee_m.min(min));
     let dir = if rho > 1e-4 {
         [hx / rho, hz / rho]
     } else {
@@ -179,7 +163,7 @@ fn quat_mul(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
 }
 
 /// The aim pose the shot is cast along: the hand's own, unless it points
-/// behind the head: then turned back (eased) so it is within [`RAY_MAX_DEG`]
+/// behind the head: then turned back (eased) so it is within `ray_max_deg`
 /// of the head's forward.
 pub fn limit_ray(head_q: [f32; 4], aim_q: [f32; 4]) -> [f32; 4] {
     if !head_q.iter().chain(&aim_q).all(|v| v.is_finite()) {
@@ -187,7 +171,7 @@ pub fn limit_ray(head_q: [f32; 4], aim_q: [f32; 4]) -> [f32; 4] {
     }
     let f = rotate(aim_q, [0.0, 0.0, -1.0]);
     let (hf, _, _) = head_axes(head_q);
-    let Some((axis, angle)) = aim_turn(f, hf, RAY_MAX_DEG.to_radians(), RAY_KNEE_DEG.to_radians()) else {
+    let Some((axis, angle)) = aim_turn(f, hf, tune().ray_max_deg.to_radians(), tune().ray_knee_deg.to_radians()) else {
         return aim_q;
     };
     let (s, c) = (angle / 2.0).sin_cos();
@@ -350,19 +334,19 @@ mod tests {
         // On the eyes' level, 5 cm in front.
         let g = limit_gun(EYE, ID, [0.0, 1.6, -0.05], FWD, UP);
         let d = sub(g.grip_p, EYE);
-        assert!(dot(d, d).sqrt() >= EYE_RADIUS_M - 1e-4, "{d:?}");
+        assert!(dot(d, d).sqrt() >= tune().eye_radius_m - 1e-4, "{d:?}");
         assert!(g.grip_p[2] < -0.05, "pushed out forward");
         // Dead on the eyes: out along the gaze.
         let g = limit_gun(EYE, ID, EYE, FWD, UP);
-        assert!(dot(sub(g.grip_p, EYE), sub(g.grip_p, EYE)).sqrt() >= EYE_RADIUS_M - 1e-4);
+        assert!(dot(sub(g.grip_p, EYE), sub(g.grip_p, EYE)).sqrt() >= tune().eye_radius_m - 1e-4);
         // Above: lowered to eye + 0.10, outside the sphere.
         let g = limit_gun(EYE, ID, [0.0, 2.4, -0.5], FWD, UP);
-        assert!((g.grip_p[1] - (EYE[1] + GRIP_ABOVE_EYE_M)).abs() < 1e-4);
+        assert!((g.grip_p[1] - (EYE[1] + tune().grip_above_eye_m)).abs() < 1e-4);
         // Above and inside: lowered and still outside the sphere.
         let g = limit_gun(EYE, ID, [0.02, 1.9, 0.0], FWD, UP);
         let d = sub(g.grip_p, EYE);
-        assert!(d[1] <= GRIP_ABOVE_EYE_M + 1e-4);
-        assert!(dot(d, d).sqrt() >= EYE_RADIUS_M - 1e-4, "{d:?}");
+        assert!(d[1] <= tune().grip_above_eye_m + 1e-4);
+        assert!(dot(d, d).sqrt() >= tune().eye_radius_m - 1e-4, "{d:?}");
         // A grip clear of both is unchanged.
         assert_eq!(limit_gun(EYE, ID, grip_ok(), FWD, UP).grip_p, grip_ok());
     }
@@ -375,7 +359,7 @@ mod tests {
             let z = -0.5 + i as f32 * 0.005;
             let p = limit_gun(EYE, ID, [0.0, 1.6, z], FWD, UP).grip_p;
             let d = sub(p, EYE);
-            assert!(dot(d, d).sqrt() >= EYE_RADIUS_M - 1e-4);
+            assert!(dot(d, d).sqrt() >= tune().eye_radius_m - 1e-4);
             assert!(dot(sub(p, prev), sub(p, prev)).sqrt() <= 0.0051, "{prev:?} -> {p:?}");
             prev = p;
         }
@@ -384,7 +368,7 @@ mod tests {
         for i in 1..=100 {
             let y = 1.5 + i as f32 * 0.005;
             let p = limit_gun(EYE, ID, [0.3, y, -0.3], FWD, UP).grip_p;
-            assert!(p[1] <= EYE[1] + GRIP_ABOVE_EYE_M + 1e-5);
+            assert!(p[1] <= EYE[1] + tune().grip_above_eye_m + 1e-5);
             assert!(dot(sub(p, prev), sub(p, prev)).sqrt() <= 0.0051, "{prev:?} -> {p:?}");
             prev = p;
         }

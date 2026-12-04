@@ -2784,6 +2784,7 @@ name = "frame-types"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_yaml_ng",
 ]
 
 [[package]]
@@ -10605,6 +10606,7 @@ dependencies = [
  "font",
  "forge",
  "forge-doc",
+ "frame-types",
  "game-core",
  "gfx",
  "h1-assets",

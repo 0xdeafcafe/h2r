@@ -26,17 +26,18 @@ pub const FRAME: Duration = Duration::from_millis(40);
 /// A pulse train lasts this much past its frame, so the next frame's
 /// replaces it before it stops (no gap between frames of one note).
 pub const OVERLAP: Duration = Duration::from_millis(15);
-/// The pitch range searched and played.
-pub const MIN_FREQ: f32 = 60.0;
-pub const MAX_FREQ: f32 = 1000.0;
-/// Below this RMS level a frame is silence.
-pub const GATE: f32 = 0.01;
 /// The rate the pitch search runs at (the mix is averaged down to it).
 const ANALYSIS_RATE: u32 = 12_000;
 /// YIN's threshold on the cumulative mean normalised difference.
 const YIN_THRESHOLD: f32 = 0.15;
 /// Beyond this, a frame has no clear pitch (noise, a clunk).
 const YIN_ACCEPT: f32 = 0.45;
+
+/// The haptics in force (`frame_types::vr_tuning`; the defaults are the values
+/// this file held as constants).
+fn tune() -> frame_types::vr_tuning::Haptics {
+    frame_types::vr_tuning::get().haptics
+}
 
 /// One frame of the routed sound.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -56,7 +57,7 @@ pub fn analyse(mono: &[f32], rate: u32) -> Option<Tone> {
         return None;
     }
     let rms = (mono.iter().map(|v| v * v).sum::<f32>() / mono.len() as f32).sqrt();
-    if !rms.is_finite() || rms < GATE {
+    if !rms.is_finite() || rms < tune().gate {
         return None;
     }
     let amp = (rms * std::f32::consts::SQRT_2).min(1.0);
@@ -75,14 +76,14 @@ pub fn analyse(mono: &[f32], rate: u32) -> Option<Tone> {
         .count();
     let freq = crossings as f32 / 2.0 / (mono.len() as f32 / rate as f32);
     Some(Tone {
-        freq: freq.clamp(MIN_FREQ, MAX_FREQ),
+        freq: freq.clamp(tune().min_freq, tune().max_freq),
         amp: amp * 0.7,
     })
 }
 
 fn yin(x: &[f32], rate: f32) -> Option<f32> {
-    let tau_min = (rate / MAX_FREQ).floor().max(2.0) as usize;
-    let tau_max = (rate / MIN_FREQ).ceil() as usize;
+    let tau_min = (rate / tune().max_freq).floor().max(2.0) as usize;
+    let tau_max = (rate / tune().min_freq).ceil() as usize;
     if x.len() < tau_max + tau_min * 2 {
         return None;
     }
@@ -136,7 +137,7 @@ fn yin(x: &[f32], rate: f32) -> Option<f32> {
         0.0
     };
     let freq = rate / (tau as f32 + shift);
-    (MIN_FREQ..=MAX_FREQ).contains(&freq).then_some(freq)
+    (tune().min_freq..=tune().max_freq).contains(&freq).then_some(freq)
 }
 
 /// Cuts interleaved stereo into [`FRAME`]s and analyses each.
@@ -176,7 +177,7 @@ impl ToneTracker {
 }
 
 fn train(freq: f32, duty: f32, dur: Duration) -> PulseTrain {
-    let period = (1e6 / freq.clamp(MIN_FREQ / 2.0, MAX_FREQ))
+    let period = (1e6 / freq.clamp(tune().min_freq / 2.0, tune().max_freq))
         .round()
         .clamp(2.0, 65_535.0);
     let on = (period * duty.clamp(0.02, 0.5)).round().max(1.0);
@@ -200,19 +201,12 @@ pub fn tone_train(t: Tone, dur: Duration) -> Option<PulseTrain> {
     Some(train(t.freq, 0.1 + 0.4 * t.amp.min(1.0), dur))
 }
 
-/// The heavy (left) motor buzzes low and the light one higher, as on an
-/// Xbox pad.
-pub const HEAVY_FREQ: f32 = 35.0;
-pub const LIGHT_FREQ: f32 = 90.0;
-/// Motor levels below this (of 1) are off.
-pub const RUMBLE_FLOOR: f32 = 0.02;
-
 /// A rumble motor level (0..=1) as a pulse train lasting `dur`.
 pub fn rumble_train(level: f32, heavy: bool, dur: Duration) -> Option<PulseTrain> {
-    if level.is_nan() || level < RUMBLE_FLOOR {
+    if level.is_nan() || level < tune().rumble_floor {
         return None;
     }
-    let freq = if heavy { HEAVY_FREQ } else { LIGHT_FREQ };
+    let freq = if heavy { tune().heavy_freq } else { tune().light_freq };
     Some(train(freq, 0.15 + 0.35 * level.min(1.0), dur))
 }
 
@@ -246,7 +240,7 @@ impl HapticMixer {
         match self.model {
             Model::Original => {
                 let pick = |motor: f32, heavy: bool| match tone {
-                    Some(t) if t.amp >= motor || motor < RUMBLE_FLOOR => tone_train(t, dur),
+                    Some(t) if t.amp >= motor || motor < tune().rumble_floor => tone_train(t, dur),
                     _ => rumble_train(motor, heavy, dur),
                 };
                 let left = pick(level(rumble.left_motor), true);
@@ -262,8 +256,8 @@ impl HapticMixer {
                 }
             }
             Model::Triton => {
-                let running = level(rumble.left_motor) >= RUMBLE_FLOOR
-                    || level(rumble.right_motor) >= RUMBLE_FLOOR;
+                let running = level(rumble.left_motor) >= tune().rumble_floor
+                    || level(rumble.right_motor) >= tune().rumble_floor;
                 if running || self.triton_rumbling {
                     self.triton_rumbling = running;
                     let (l, r) = if running {
@@ -345,7 +339,7 @@ mod tests {
             })
             .collect();
         let t = analyse(&noise, RATE).unwrap();
-        assert!((MIN_FREQ..=MAX_FREQ).contains(&t.freq), "{}", t.freq);
+        assert!((tune().min_freq..=tune().max_freq).contains(&t.freq), "{}", t.freq);
         assert!(t.amp > 0.0 && t.amp < 1.0);
     }
 

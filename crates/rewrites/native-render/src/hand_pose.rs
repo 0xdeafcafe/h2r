@@ -4,7 +4,7 @@ mod defaults;
 mod edit;
 pub mod package;
 mod placement;
-pub use defaults::{ALIASED_WEAPONS, MEASURED_WEAPONS, TYPICAL_FIST_CM, UNMEASURED_WEAPONS, measured_grip, set_packaged_grips, stock_grip, stock_or_typical, typical_grip};
+pub use defaults::{ALIASED_WEAPONS, MEASURED_WEAPONS, UNMEASURED_WEAPONS, measured_grip, set_packaged_grips, stock_grip, stock_or_typical, typical_grip};
 pub use edit::{Applied, Refusal, Request, Status, applied as grip_applied, pin as pin_grip, publish_map as publish_weapons, reset as reset_grip, set as set_grip, status as grip_status};
 pub use placement::{place, Anchors, ArmPolicy, Grip, Kind, LeftGun, Placement, Side};
 
@@ -14,8 +14,11 @@ use frame_scene::{Camera, NodeMatrix, Row};
 
 /// Where the grip is taken to sit in the retail camera frame when the
 /// first person holds no weapon root ([`retail_grip`]'s fallback): forward,
-/// left and up, world units (10 ft), with the camera's own axes.
-pub const GRIP_IN_CAMERA: [f32; 3] = [0.13, -0.05, -0.06];
+/// left and up, world units (10 ft), with the camera's own axes
+/// (`hand_pose.grip_in_camera` of `frame_types::vr_tuning`).
+fn grip_in_camera() -> [f32; 3] {
+    frame_types::vr_tuning::get().hand_pose.grip_in_camera
+}
 
 /// The right hand as the gun sees it: its grip's offset from the retail
 /// camera (world units, the rig's heading applied) and the aim pose's
@@ -68,7 +71,7 @@ pub struct LastGun {
     pub x: NodeMatrix,
     /// The retail grip `R` in the camera frame (forward, left, up).
     pub grip_in_camera: [f32; 3],
-    /// The frame came from the weapon root and its measured grip; `false`: [`GRIP_IN_CAMERA`].
+    /// The frame came from the weapon root and its measured grip; `false`: `grip_in_camera`.
     pub from_weapon: bool,
     pub retail_grip_world: [f32; 3],
     pub placed_grip_world: [f32; 3],
@@ -161,13 +164,13 @@ pub fn inverse(m: &NodeMatrix) -> NodeMatrix {
 
 /// The retail grip frame `R` the hand takes the place of: the weapon's
 /// root node `weapon_root` (world, as the guest posed it this draw; its
-/// scale dropped), or with none the camera's axes at [`GRIP_IN_CAMERA`].
+/// scale dropped), or with none the camera's axes at `grip_in_camera()`.
 pub fn retail_grip(camera: &Camera, weapon_root: Option<&NodeMatrix>) -> Option<NodeMatrix> {
     if let Some(root) = weapon_root.filter(|r| r.is_finite()).and_then(|r| frame(r.forward, r.up, r.position)) {
         return Some(root);
     }
     let c = camera_frame(camera)?;
-    Some(NodeMatrix { position: c.point(GRIP_IN_CAMERA), ..c })
+    Some(NodeMatrix { position: c.point(grip_in_camera()), ..c })
 }
 
 /// The hand's frame `W` in the world for the retail camera `camera`.
@@ -281,7 +284,7 @@ mod tests {
 
     /// The retail grip point of `camera`, in the world.
     fn grip(camera: &Camera) -> [f32; 3] {
-        camera_frame(camera).unwrap().point(GRIP_IN_CAMERA)
+        camera_frame(camera).unwrap().point(grip_in_camera())
     }
 
     /// The tests share the published hand.

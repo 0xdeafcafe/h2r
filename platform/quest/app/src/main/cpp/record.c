@@ -9,10 +9,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-// The record's UUID ends in its version byte, 3; the body's own first byte
+// The record's UUID ends in its version byte, 4; the body's own first byte
 // says the same. Another version is not read.
 static const uint8_t UUID[16] = {'h', '2', 'r', 'e', 'c', 'o', 'm', 'p',
-                                 '-', 'r', 'e', 'n', 'd', 'e', 'r', 3};
+                                 '-', 'r', 'e', 'n', 'd', 'e', 'r', 4};
 static const uint8_t HUD_UUID[16] = {'h', '2', 'r', 'e', 'c', 'o', 'm', 'p',
                                      '-', 'h', 'u', 'd', 0, 0, 0, 1};
 
@@ -41,7 +41,7 @@ static const uint8_t *rd_pose(const uint8_t *p, struct record_pose *out) {
 }
 
 static bool decode_body(const uint8_t *b, size_t n, struct render_record *out) {
-    if (n != RECORD_BODY_LEN || b[0] != 3 || b[1] > 1)
+    if (n != RECORD_BODY_LEN || b[0] != 4 || b[1] > 1)
         return false;
     out->mode = b[1];
     out->flags = (uint16_t)(b[2] | b[3] << 8);
@@ -67,6 +67,8 @@ static bool decode_body(const uint8_t *b, size_t n, struct render_record *out) {
     out->fov_scale[1] = rd_f32(p + 4);
     out->fov_centre = rd_f32(p + 8);
     out->fov_edge_ratio = rd_f32(p + 12);
+    out->hud_fov_deg = rd_f32(p + 16);
+    out->hud_distance_m = rd_f32(p + 20);
     return true;
 }
 

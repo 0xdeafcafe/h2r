@@ -161,6 +161,11 @@ pub enum Kind {
     /// weapon per item (docs/extensions/game/vr-head-look.md, "Editing the
     /// grip live"). Changes no map; the game reads the doc.
     VrGrip,
+    /// The numbers that tune the VR session: a `vr-tuning` YAML, one per
+    /// package (docs/extensions/game/vr-head-look.md, "Tuning is content").
+    /// Changes no map; the game reads the doc, and nothing the simulation
+    /// reads is in it.
+    VrTuning,
 }
 
 /// Who needs an item: the builder's choice, not the author's.
@@ -182,7 +187,7 @@ impl Kind {
         match self {
             Tag | Edits | Model | Animation | Rules | Variant | MapVariant | Map | MapPatch
             | Convert | TagDelta => ItemScope::Sim,
-            Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings | Primitives | VrGrip => ItemScope::Client,
+            Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings | Primitives | VrGrip | VrTuning => ItemScope::Client,
             Playlist => ItemScope::Live,
             Data | Kit => ItemScope::PerFeature,
         }

@@ -176,6 +176,12 @@ static REGISTRY: [Builder; 24] = [
         apply: crate::vr_grip::apply,
         check: crate::vr_grip::check,
     },
+    Builder {
+        kind: Kind::VrTuning,
+        name: "vr-tuning",
+        apply: crate::vr_tuning::apply,
+        check: crate::vr_tuning::check,
+    },
 ];
 
 /// Every builder this build has. The other kinds of "Contents" are named
@@ -223,6 +229,7 @@ pub fn changes_map(item: &Item) -> bool {
         | Kind::Convert
         | Kind::Primitives
         | Kind::VrGrip
+        | Kind::VrTuning
         | Kind::Kit => false,
         Kind::Sound => item.tag.as_deref().is_some_and(|t| !t.is_empty()),
         _ => true,

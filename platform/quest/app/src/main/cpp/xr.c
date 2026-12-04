@@ -1120,10 +1120,14 @@ int xr_run(void) {
                 (XrCompositionLayerBaseHeader *)&projection;
             // The HUD layer, after the projection and only when the
             // record's hud flag is set: a quad fixed in the head's space,
-            // 2 m ahead, so a head turn never moves it against the face.
+            // ahead by the record's distance, so a head turn never moves it against the face.
             // The canvas is the one of the picture shown (codec.c).
             XrCompositionLayerQuad hud_quad;
             const struct hud_canvas *hud = immersive ? codec_latched_hud() : NULL;
+            // The quad's size and distance are the record's (the game's VR
+            // tuning); a record whose pair cannot size a quad shows no HUD.
+            if (hud && !hud_quad_valid(rec.hud_fov_deg, rec.hud_distance_m))
+                hud = NULL;
             if (hud) {
                 if (hud->dirty)
                     g_hud_gen++;
@@ -1138,8 +1142,9 @@ int xr_run(void) {
                         .subImage = {.swapchain = g_hud_swapchain,
                                      .imageRect = {{0, 0}, {HUD_W, HUD_H}},
                                      .imageArrayIndex = 0},
-                        .pose = {{0, 0, 0, 1}, {0, 0, -HUD_DISTANCE_M}},
-                        .size = {hud_width_m(), hud_height_m()},
+                        .pose = {{0, 0, 0, 1}, {0, 0, -rec.hud_distance_m}},
+                        .size = {hud_width_m(rec.hud_fov_deg, rec.hud_distance_m),
+                                 hud_height_m(rec.hud_fov_deg, rec.hud_distance_m)},
                     };
                     layers[nlayers++] = (XrCompositionLayerBaseHeader *)&hud_quad;
                 }

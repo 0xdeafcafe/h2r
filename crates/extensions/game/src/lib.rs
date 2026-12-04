@@ -25,6 +25,7 @@ mod agent_route;
 pub mod render_glue;
 #[cfg(feature = "gpu")]
 pub mod vr_grip_package;
+pub mod vr_tuning_package;
 pub mod debug_views;
 pub mod firefight;
 // Rules scripts on the authoritative machine (docs/formats/rules/rules-engine.md).

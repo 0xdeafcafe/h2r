@@ -627,6 +627,8 @@ fn install_methods(agent: &agent::Agent) {
     install_projection_methods(agent);
     #[cfg(feature = "gpu")]
     crate::vr_grip::install(agent);
+    #[cfg(feature = "gpu")]
+    crate::vr_tuning::install(agent);
     agent.add_game_method(method::RENDER_HEAD_CURRENT, agent::Access::Read, |_, _| {
         serde_json::to_value(current())
             .map_err(|err| RpcError::new(code::UNAVAILABLE, err.to_string()))
@@ -790,15 +792,16 @@ mod tests {
     }
 
     /// In a chase camera the recentred head yaw past the deadzone asks for
-    /// a swing of `K * (yaw - dead)` signed, which the ticks spend as aim
+    /// a swing of `k * (yaw - dead)` signed, which the ticks spend as aim
     /// turns; inside it nothing; leaving the chase camera turns it back.
     /// The flat head-look request stays empty throughout.
     #[cfg(feature = "gpu")]
     #[test]
     fn immersive_tracking_in_a_chase_camera_swings_the_aim() {
         use crate::head_pose_server::{
-            CHASE_LOOK_DEADZONE as DEAD, CHASE_LOOK_K as K, chase_swing, chase_swing_step,
+            chase_look_deadzone, chase_look_k, chase_swing, chase_swing_step,
         };
+        let (dead, k) = (chase_look_deadzone(), chase_look_k());
         let _g = lock();
         let _i = crate::head_pose_server::tests::IMMERSIVE_TEST
             .lock()
@@ -819,10 +822,10 @@ mod tests {
             assert!(crate::head_pose_server::apply_immersive(pose));
         };
         native_render::immersive::set_chase(true);
-        post(1, DEAD * 0.9);
+        post(1, dead * 0.9);
         assert_eq!(chase_swing(), 0.0, "inside the deadzone");
         assert_eq!(chase_swing_step(), 0.0);
-        let want = |yaw: f32| yaw.signum() * K * (yaw.abs() - DEAD);
+        let want = |yaw: f32| yaw.signum() * k * (yaw.abs() - dead);
         post(2, 0.8);
         assert!((chase_swing() - want(0.8)).abs() < 1e-5);
         assert!((chase_swing_step() - want(0.8)).abs() < 1e-5, "the tick takes the change");
@@ -840,12 +843,13 @@ mod tests {
 
     #[test]
     fn the_chase_look_is_an_offset_past_the_deadzone() {
-        use crate::head_pose_server::{CHASE_LOOK_DEADZONE as DEAD, CHASE_LOOK_K as K, chase_look};
+        use crate::head_pose_server::{chase_look, chase_look_deadzone, chase_look_k};
+        let (dead, k) = (chase_look_deadzone(), chase_look_k());
         assert_eq!(chase_look(0.0), None);
-        assert_eq!(chase_look(DEAD), None);
+        assert_eq!(chase_look(dead), None);
         assert_eq!(chase_look(f32::NAN), None);
-        assert!((chase_look(DEAD + 0.5).unwrap() - 0.5 * K).abs() < 1e-6);
-        assert!((chase_look(-DEAD - 0.5).unwrap() + 0.5 * K).abs() < 1e-6);
+        assert!((chase_look(dead + 0.5).unwrap() - 0.5 * k).abs() < 1e-6);
+        assert!((chase_look(-dead - 0.5).unwrap() + 0.5 * k).abs() < 1e-6);
     }
 
     #[test]

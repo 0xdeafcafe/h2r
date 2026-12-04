@@ -267,7 +267,7 @@ those). The view is the chase camera's heading plus the head's.
 
 Head swing. While a pose is held and the view is the chase camera, the
 recentred head yaw (`head_pose_server::head_yaw` of `recentred`) past a
-15 degree deadzone (`CHASE_LOOK_DEADZONE`), times `CHASE_LOOK_K` (0.3),
+15 degree deadzone (`chase_look.deadzone_deg`), times `chase_look.k` (0.3),
 is the swing (`head_pose_server::chase_swing`). Each tick
 `head_look_glue::chase_swing` turns player 0's aim by the swing's change
 (`chase_swing_step`), the same player-control write a controller turn
@@ -303,7 +303,7 @@ zooms only inside its ring while the weapon is zoomed (`native-render/src/immers
 
 | Piece | Rule |
 |---|---|
-| Plane | `HUD_WIDTH_M` x `HUD_HEIGHT_M` (1.6 x 1.2 m), `HUD_DISTANCE_M` (2 m) ahead of the head and facing it. `hud_plane` puts its four corners through each eye's pose and field of view into that eye's clip rectangle, so the two eyes see the disparity of a surface at 2 m (64 mm IPD: 0.032 clip units at 45 degrees) |
+| Plane | `hud.width_m` x `hud.height_m` (1.6 x 1.2 m), `hud.distance_m` (2 m) ahead of the head and facing it. `hud_plane` puts its four corners through each eye's pose and field of view into that eye's clip rectangle, so the two eyes see the disparity of a surface at 2 m (64 mm IPD: 0.032 clip units at 45 degrees) |
 | Placement | `walk_eyes` sets both eyes' `HudPlacement` (`set_hud`) and the eye being walked (`set_eye`); the overlay stage reads `hud_placement()` and moves the items of the HUD slot with `place_hud`: the 640x480 canvas lands on the plane's rectangle (`HudPlacement::fit`), composed after the HUD group's own fit, clips moved with their items. The fade and UI slots stay full-eye |
 | Reticle | the widget at the centre anchor is marked (`OverlayItem::reticle`, set in `hud_native::draw_widget`). `reticle_ndc` projects the shot's landing point (`immersive::AimPoint`: the shot's origin, its assisted direction and the distance to the first hit; a miss, `f32::INFINITY`, is the direction alone) through each eye, and `HudPlacement::reticle_shift` moves the art from the plane's centre to it: the reticles converge at the hit distance, and at infinity they coincide. The point is not on the retail camera's ray: the shot starts at the unit's eye, not the camera, and the assist bends it |
 | Floating | no pose means no `HudPlacement` (`hud_placement()` is `None`): the overlay pass is the same code path and draws what it drew before |
@@ -323,7 +323,7 @@ point is never one tick behind). The shot:
 | Cast | the ray the shot aim casts at `0x001a4ed7` through collision entry J `0x001697c0`: delta the direction times the float at `0x0045dd60`, flags the immediate at `0x001a4ece`, the unit's root handle's low word ignored; read-only through `sim_collision::queries::abi::query::trace` (the planner `collision.trace` runs), so the simulation sees nothing |
 
 With no unit, or a cast the planner declines (a logged `aim_hit` error), the
-reticle stands `AIM_STUB` (30 world units) along the retail camera's ray. The
+reticle stands `hud.aim_stub` (30 world units) along the retail camera's ray. The
 blend is our reading of `0x1a4c00`, not the shot itself: the shot's own
 target point (`0x1a6a80`) and bend clamp are not ported, so a prediction that
 misses the fired shot is a bug in `blend_toward`'s inputs, not a second aim.
@@ -408,7 +408,7 @@ and the cinematic byte (`aim_hit::cinematic`) into
 unless zoomed and not in a cinematic. The camera's narrowed field alone
 never makes a ring (a narrower field-of-view row narrows it too);
 `zoom_of` only gives the magnification, read against the unzoomed 70
-degree horizontal view. `scopes` is the ring per eye (`SCOPE_RING_RAD`
+degree horizontal view. `scopes` is the ring per eye (`scope.ring_deg`
 about the reticle's world point, `scope_at` at the `AimPoint`), so the
 reticle stays at each ring's centre, and `Scope::lens` the eye's lens
 magnified by the zoom about that centre: inside the ring the zoomed lens,
@@ -420,13 +420,13 @@ its bounding box in the eye's texels) discards outside it and the rest of
 the eye keeps its unzoomed image. The HUD and reticle are in both walks at
 the eye's own placement, so the ring shows them where the eye does.
 
-The lens and the dimmed world. The ring is a lens `SCOPE_RING_RAD` (9
+The lens and the dimmed world. The ring is a lens `scope.ring_deg` (9
 degrees, 18 across) about the hand's aim point, in both eyes. While it
 exists the world outside it is drawn dimmed: after the lens is composed,
 `draw_scope` blits the eye again with `BlitOptions::shade` (black over the
 eye outside the ellipse, `Scope::brightness`): the world keeps full
-brightness inside the lens's edge and eases to `SCOPE_DIM` (35 percent)
-over `SCOPE_FEATHER` (0.35) lens radii outside it. No new pipeline: the
+brightness inside the lens's edge and eases to `scope.dim` (35 percent)
+over `scope.feather` (0.35) lens radii outside it. No new pipeline: the
 blitter's pipeline for the destination's format has a shaded variant (alpha
 blend), and the shader returns the black with that alpha outside the ring.
 
@@ -436,7 +436,7 @@ in front of the face. With a scope on the eye being walked
 (`immersive::eye_scope`, set per eye by `set_scopes`),
 `hud_overlay::OverlayPass::record` calls `ui_fit::confine_scope_art` after
 `place_hud`: a reticle item wider or taller than `Scope::art_half` (the lens
-times `SCOPE_ART_SCALE`, 1.25, so its rim stands just around the lens) is
+times `scope.art_scale`, 1.25, so its rim stands just around the lens) is
 scaled about its own centre to fit it; a crosshair already smaller stays.
 Layers rule 3a holds: `layers_for` puts no HUD layer in a scoped frame, so
 the single picture is each eye's own, art included.
@@ -444,9 +444,9 @@ the single picture is each eye's own, art included.
 The zoom label. A text run in the HUD slot names the magnification
 (`immersive::zoom_label`: "2x", "8x", one decimal when not a whole number
 to the tenth) in the lens's lower-right (`Scope::label_box`:
-`SCOPE_LABEL_RIGHT`, `SCOPE_LABEL_BOTTOM`, `SCOPE_LABEL_HEIGHT` of the
+`scope.label_right`, `scope.label_bottom`, `scope.label_height` of the
 lens's half-extents), inside the rim so the dimming does not reach it. It is
-laid out in engine font `SCOPE_LABEL_FONT` (6, the HUD's message font) from
+laid out in engine font `scope.label_font` (6, the HUD's message font) from
 the disc's fonts (`hud_overlay::scope_label`, `add_scope_label`: the glyphs
 go into the overlay's glyph pages, the run after the plane's fit) in the
 user's HUD text colour (`head_look_glue::view_state` reads it from the guest
@@ -486,7 +486,7 @@ Tests: `immersive::tests` (the plane's disparity at 2 m, head-locked, the
 canvas fit, reticle convergence at a hit distance and none at infinity,
 the reticle shift, the scope zooms inside its ring only, the ring's
 texels and box, the lens (18 degrees across) following the hand's ray in each
-eye with the world dimmed to `SCOPE_DIM` outside it and eased in, the zoom
+eye with the world dimmed to `scope.dim` outside it and eased in, the zoom
 label per magnification and standing inside the lens, a scope per eye only while zoomed (and none unzoomed or in
 a cinematic, centred on the reticle in both eyes), cinematic eyes on the
 game camera with the IPD only, a marker at its world
@@ -841,11 +841,11 @@ tick row (after touch_glue and the head-look overtake):
 |---|---|
 | Convergence | the hit distance is low-passed in 1/d (80 ms) and floored at 0.5 world units, so a gun poked at a wall does not cross the eyes; a miss converges at the shot's reach |
 | Hand filter | One Euro on the aim direction at tick rate (2 Hz cutoff, beta 0.6; 40 percent of the cutoff while zoomed, [Zoomed aim](#zoomed-aim)) |
-| Rig heading | the heading the eyes face. Seeded from the game's yaw when hand aim turns on; the right stick turns it (the head never does); a change of the game's yaw that hand aim did not write and that is larger than `ABSORB_EPS` (20 degrees: a teleport, a respawn, a scripted turn) turns it by the same amount (`HandAim::step`); smaller ones (aim assist's pull, turn limits) are overwritten by the next write and never turn the view |
+| Rig heading | the heading the eyes face. Seeded from the game's yaw when hand aim turns on; the right stick turns it (the head never does); a change of the game's yaw that hand aim did not write and that is larger than `hand_aim.absorb_eps` (20 degrees: a teleport, a respawn, a scripted turn) turns it by the same amount (`HandAim::step`); smaller ones (aim assist's pull, turn limits) are overwritten by the next write and never turn the view |
 | Body facing | the sim does not clamp the control's yaw, but the unit's aim is: retail's aim clamp (`cba50`, `unit_update::clamp`, limits record flag bit 5) turns the aim into the body's frame and limits its yaw, and the facing update (`e01d0`) turns the body toward the control's facing at its own rate. A head or hand 90 degrees or more from the rig would show as a lagging body or a clamped shot. After writing the facing, the row sets the unit body's forward to that yaw at once (`hand_aim_glue::face_body`, level, perpendicular to the body's up), so the aim stays inside the body's frame and the arms and the third-person model face the shot. Test: `the_yaw_and_body_follow_a_head_at_any_offset_from_the_rig` (0, 90, 170 and -170 degrees) |
 | Eyes | `immersive::base_camera` takes the retail camera's position at the rig heading, level; the head supplies pitch and roll. The retail camera is then the gun's line, so the reticle, markers and scope are seen along it (`immersive::sight_camera`) |
-| Right stick | turns the rig at a rate, x only (`hand_aim::StickTurn`); the game reads a centred right stick (`headset::adjusted`). Dead zone 0.15, the rest rescaled; 2.1 rad/s (120 degrees a second) at full deflection; stick right turns right. The rate is the deflection now: no momentum, no spring-back. While the deflection falls (a pull back toward centre) the rate is cut at once by the deflection over the deflection where the fall began; held steady, or pushed out again, it is the stick's own rate. A push the other way turns nothing until `TURN_GRACE` (125 ms) has passed since the stick last pushed the first way, whether it crossed past centre or rested at it first, so a release flick never turns back; a push the same way again is never held. Time is the tick's `dt` (the game tick, never the host frame), so the same stick path turns the same angle at any tick rate, within a tick. Tests: `hand_aim.rs` `a_steady_push_*`, `a_falling_deflection_*`, `past_centre_*`, `a_release_flick_*`, `the_stick_turn_does_not_depend_on_the_tick_rate`. The stick drives yaw only; pitch is the hand's |
-| Left stick | walks where the head looks: rotated by (walk heading minus aim heading) before the game reads it. The walk heading trails the head with a 5 degree dead band (`WALK_DEADBAND_DEG`, `walk_heading`), so small head motions never swing it. The body does not turn after the hand |
+| Right stick | turns the rig at a rate, x only (`hand_aim::StickTurn`); the game reads a centred right stick (`headset::adjusted`). Dead zone 0.15, the rest rescaled; 2.1 rad/s (120 degrees a second) at full deflection; stick right turns right. The rate is the deflection now: no momentum, no spring-back. While the deflection falls (a pull back toward centre) the rate is cut at once by the deflection over the deflection where the fall began; held steady, or pushed out again, it is the stick's own rate. A push the other way turns nothing until `hand_aim.turn_grace` (125 ms) has passed since the stick last pushed the first way, whether it crossed past centre or rested at it first, so a release flick never turns back; a push the same way again is never held. Time is the tick's `dt` (the game tick, never the host frame), so the same stick path turns the same angle at any tick rate, within a tick. Tests: `hand_aim.rs` `a_steady_push_*`, `a_falling_deflection_*`, `past_centre_*`, `a_release_flick_*`, `the_stick_turn_does_not_depend_on_the_tick_rate`. The stick drives yaw only; pitch is the hand's |
+| Left stick | walks where the head looks: rotated by (walk heading minus aim heading) before the game reads it. The walk heading trails the head with a 5 degree dead band (`hand_aim.walk_deadband_deg`, `walk_heading`), so small head motions never swing it. The body does not turn after the hand |
 | Head | never turns the rig: the view moves only by the player's own head and the right stick (`StickTurn`), so the world does not rotate under a player who looks to the side and holds. The head sets the move direction instead: the left stick is rotated by the walk heading minus the aim heading (`Output::rotate`, the row above), so the player walks where the head points while the rig stays fixed. Tests: `hand_aim.rs` `a_head_held_ninety_left_never_turns_the_rig_and_the_walk_follows_it`, `the_output_rotation_is_head_minus_aim` |
 | Off | no hands or an unusable right hand, no headset pose, a vehicle seat, a chase camera, a cinematic, or look locked: the rig and the pad adjustment are released and today's behaviour returns; turning on again reseeds |
 | Gun | drawn at the right hand ([The gun at the hand](#the-gun-at-the-hand)); the arms are rigid with it |
@@ -1032,10 +1032,10 @@ bend, so the bullet goes where the reticle is.
 | Topic | Rule |
 |---|---|
 | Candidate | the unit's shot-assist target (`aim_hit::assist_target`: `Unit::SHOT_ASSIST_TARGET` with a score above 0), which retail picks by the weapon's autoaim angle and range; no target, no lean. Its eye (or position) is the point |
-| Pull | `hand_snap::pull(angle)`: the angle is between the raw hand aim and the target from the unit's eye; `PULL_GAIN` (1.15) times a smoothstep that falls from 1 at the centre to 0 at `CONE_DEG` (6 degrees), held at 1, 0 beyond. Measured from the raw hand aim, not the leaned one, so leaning does not tighten the pull |
-| Friction | while the raw aim is inside the cone the aim follows only part of the hand's angular motion: `friction_gain(angle)` is `FRICTION_GAIN` (0.55) at the centre, easing by smoothstep to 1 at the edge, so the reticle lingers on a target the hand sweeps over. The motion held back is a lag added to the aim; it relaxes with a 0.3 s time constant (`FRICTION_RELAX`) and is held within the cone, so the aim never parts far from the hand. No target, or outside the cone, gain 1 |
+| Pull | `hand_snap::pull(angle)`: the angle is between the raw hand aim and the target from the unit's eye; `snap.pull_gain` (1.15) times a smoothstep that falls from 1 at the centre to 0 at `snap.cone_deg` (6 degrees), held at 1, 0 beyond. Measured from the raw hand aim, not the leaned one, so leaning does not tighten the pull |
+| Friction | while the raw aim is inside the cone the aim follows only part of the hand's angular motion: `friction_gain(angle)` is `snap.friction_gain` (0.55) at the centre, easing by smoothstep to 1 at the edge, so the reticle lingers on a target the hand sweeps over. The motion held back is a lag added to the aim; it relaxes with a 0.3 s time constant (`snap.friction_relax`) and is held within the cone, so the aim never parts far from the hand. No target, or outside the cone, gain 1 |
 | Spring | per axis, a critically damped spring on the lean toward `pull * (target - raw)`, `TIME_CONSTANT` 80 ms, integrated exactly per tick: no overshoot from rest, and the lean decays to 0 the same way once the target is gone or the hand leaves the cone |
-| Zoomed | `step_zoomed`: the cone is `ZOOM_CONE_SCALE` (1.5) times wider (9 degrees) and the spring `ZOOM_PULL_SCALE` (1.5) times quicker, a soft lock ([Zoomed aim](#zoomed-aim)) |
+| Zoomed | `step_zoomed`: the cone is `snap.zoom_cone_scale` (1.5) times wider (9 degrees) and the spring `snap.zoom_pull_scale` (1.5) times quicker, a soft lock ([Zoomed aim](#zoomed-aim)) |
 | Per hand | `SoftSnap` is one hand's spring; hand aim holds the right hand's, reset when hand aim releases |
 | Retail's bend | the right shot keeps the shot aim's blend toward the target by the assist score; a left shot directed by its controller clears that right-side aim bend |
 
@@ -1051,13 +1051,13 @@ eases onto it with no corner, and holds it.
 
 | Limit | Constant | Rule |
 |---|---|---|
-| Aim | `AIM_MAX_DEG` 110, knee 15 | the aim stays within 110 degrees of the head's forward; past that it is turned back toward it, the up turning with it |
-| Roll | `ROLL_MAX_DEG` 70, knee 15 | the roll about the aim, from the head's up, stays within 70 degrees either way (a gun turned 180 degrees is drawn at 70) |
-| Eyes | `EYE_RADIUS_M` 0.18, knee 0.04 | the grip stays outside a sphere around the eyes, pushed out sideways (straight above or below, along the head's gaze) |
-| Ceiling | `GRIP_ABOVE_EYE_M` 0.10, knee 0.04 | the grip stays below eye height plus 0.10 m; the ceiling is applied first, then the sphere, so a push out never lifts the grip over it |
+| Aim | `limits.aim_max_deg` 110, knee 15 | the aim stays within 110 degrees of the head's forward; past that it is turned back toward it, the up turning with it |
+| Roll | `limits.roll_max_deg` 70, knee 15 | the roll about the aim, from the head's up, stays within 70 degrees either way (a gun turned 180 degrees is drawn at 70) |
+| Eyes | `limits.eye_radius_m` 0.18, knee 0.04 | the grip stays outside a sphere around the eyes, pushed out sideways (straight above or below, along the head's gaze) |
+| Ceiling | `limits.grip_above_eye_m` 0.10, knee 0.04 | the grip stays below eye height plus 0.10 m; the ceiling is applied first, then the sphere, so a push out never lifts the grip over it |
 
 The shot's ray (`limit_ray`, into `Frame::aim_q`) stays the unclamped hand's
-unless it points behind the head: past `RAY_MAX_DEG` (90 degrees, knee 10) of
+unless it points behind the head: past `limits.ray_max_deg` (90 degrees, knee 10) of
 the head's forward it is turned back the same way. The gun and the ray
 therefore agree except where the gun would be drawn somewhere the hand is
 not.
@@ -1071,12 +1071,12 @@ moves the hand further to move the aim less.
 
 | Topic | Rule |
 |---|---|
-| Gain | `hand_aim::zoom_gain(zoom)`: 1 unzoomed, else `1 / zoom` held to `[ZOOM_GAIN_MIN, ZOOM_GAIN_MAX]` (1/6 to 1/2): 2x gives a half, 4x a quarter, 6x and above a sixth |
+| Gain | `hand_aim::zoom_gain(zoom)`: 1 unzoomed, else `1 / zoom` held to `[`hand_aim.zoom_gain_min`, `hand_aim.zoom_gain_max`]` (1/6 to 1/2): 2x gives a half, 4x a quarter, 6x and above a sixth |
 | Applied | in angle space on the smoothed hand direction (`HandAim::zoomed_aim`): each tick's turn of the hand (azimuth, elevation) counts `gain` times, the rest accumulating in an offset between the aim and the hand. The aim is the hand plus that offset, cast and written as before; the gun stays at the hand's own pose |
 | Entering | the offset starts where it was (0 unzoomed), so the aim stays put the tick zoom begins and then moves by the gain |
 | Leaving | the offset decays with `ZOOM_RELEASE_TAU` (0.4 s) while unzoomed, so the aim returns to the hand with no jump |
 | Smoothing | the One Euro slow cutoff is `ZOOM_CUTOFF_SCALE` (0.4) of its value, steadying the narrower view |
-| Soft snap | `hand_snap::step_zoomed`: the cone (for the pull and the friction) `ZOOM_CONE_SCALE` wider and the spring `ZOOM_PULL_SCALE` quicker ([Soft snap](#soft-snap)) |
+| Soft snap | `hand_snap::step_zoomed`: the cone (for the pull and the friction) `snap.zoom_cone_scale` wider and the spring `snap.zoom_pull_scale` quicker ([Soft snap](#soft-snap)) |
 
 Tests: `input::hand_aim::tests` (the gain per magnification, the aim moving
 by the gain of the hand's turn at 2x to 12x and by 1 unzoomed, continuity
@@ -1088,7 +1088,7 @@ entering and leaving, a steadier zoomed aim), `input::hand_snap::tests`
 | Input | Frame and units |
 |---|---|
 | Right weapon | Slot 0 is the weapon object at the unit’s held inventory index (`Unit::held_weapon`). The first-person row with that owner and flag bit 0 supplies posed node 0. Crossing the two weapons preserves their identities. |
-| Retail grip | `hand_pose::measured_grip` resolves the full weapon tag path. Each of the 20 disc defaults supplies the idle fist in root-local world units, matched without case and with either slash; the silenced SMG takes the SMG's (`ALIASED_WEAPONS`). The physical muzzle is a separate point where a marker exists. The authored node scale applies to both points. A weapon with no entry (the gravity hammer and the spiker, `UNMEASURED_WEAPONS`, and any other `weap`) takes `hand_pose::typical_grip`: the median fist of the measured guns (`TYPICAL_FIST_CM`, -1, -4, -3 cm), not node 0, which is the fist on only half the models. `game::vr_grip_package` test `every_carried_weapon_has_a_grip_entry` fails for a host weapon in neither set. With no weapon row, the camera frame at `GRIP_IN_CAMERA` supplies the grip. |
+| Retail grip | `hand_pose::measured_grip` resolves the full weapon tag path. Each of the 20 disc defaults supplies the idle fist in root-local world units, matched without case and with either slash; the silenced SMG takes the SMG's (`ALIASED_WEAPONS`). The physical muzzle is a separate point where a marker exists. The authored node scale applies to both points. A weapon with no entry (the gravity hammer and the spiker, `UNMEASURED_WEAPONS`, and any other `weap`) takes `hand_pose::typical_grip`: the median fist of the measured guns (`hand_pose.typical_fist_cm`, -1, -4, -3 cm), not node 0, which is the fist on only half the models. `game::vr_grip_package` test `every_carried_weapon_has_a_grip_entry` fails for a host weapon in neither set. With no weapon row, the camera frame at `hand_pose.grip_in_camera` supplies the grip. |
 | Live grip | `vr.grip.set` pins one contact for the weapon in the right hand ([Editing the grip live](#editing-the-grip-live)). |
 | Controller | `input::hand_limits::gun_frame` applies the [head-relative limits](#limits-on-the-gun), then converts the grip position from LOCAL metres using rig yaw and world scale. The retail camera origin is added once. Aim orientation supplies forward and roll. |
 | Eyes | Each LOCAL eye already contains the head pose. `immersive::eyes_at_scale` maps each eye through the rig base once. The present uses the same latched headset sample to suppress the flat head-look turn. |
@@ -1162,6 +1162,59 @@ the game runs, with no rebuild, restart or map change. The table lives in
 
 Studio drags the contact through the one game session
 ([the grip edit](../../apps/studio/game-view.md#the-grip-edit)).
+
+### Tuning is content
+
+The numbers that shape how VR feels are data, not constants: the `vr-tuning`
+item of the `content/vr` package (`tuning.vr.yaml`), read as
+`frame_types::vr_tuning::VrTuning`. The shipped file states every value the
+engine had as a constant, so a package that leaves a field out, or has no item,
+runs unchanged.
+
+| Section | What it tunes | Read by |
+|---|---|---|
+| `hud` | the HUD plane's distance and size, the reticle's stand-in distance, and the headset's HUD layer quad (`layer_fov_deg`, `layer_distance_m`) | `native_render::immersive`; the layer's pair rides in the render record (below) |
+| `scope` | the zoomed lens: ring, dimming, feather, art scale, label font and box | `native_render::immersive`, `frame_graph`, `game::hud_overlay` |
+| `hand_aim` | convergence, the right stick's dead zone, rate, grace, the One Euro filter, the zoomed gain, the walk heading's dead band | `input::hand_aim` |
+| `snap` | the soft snap's cone, pull, friction, spring and zoom scales | `input::hand_snap` |
+| `limits` | how far the gun and grip may go from the head | `input::hand_limits` |
+| `haptics` | the pitch band, gate, rumble tones and floor | `input::haptics` |
+| `bench` | the desktop test headset's eye separation and field of view | `game_vr::head_pose_server` |
+| `chase_look` | a chase camera's deadzone and swing | `game_vr::head_pose_server` |
+| `hand_pose` | the grip's place with no weapon root, the fist of a weapon with no grip | `native_render::hand_pose` |
+
+Each reader calls `vr_tuning::get()` where it uses a value, so a change reaches
+it at its next tick or frame. The map loader installs the package's item with
+the grips (`game::vr_tuning_package::install`, the same folder and the same
+point as `game::vr_grip_package`): a package with no item, or one that does not
+read, leaves the defaults and logs the cause once. The `vr-tuning` builder
+(`workspace::vr_tuning`) refuses a file with an unknown field, a wrong format,
+or a value a reader would divide by.
+
+`vr.tuning` answers the tuning in force; `vr.tuning.set` puts a whole tuning
+(fields left out take their defaults) or `{reset: true}` in force while the game
+runs, in a solo game only (the same lease as the grip edit), and an unusable
+value is refused with nothing changed. A saved edit to the YAML takes the next
+map load.
+
+Determinism: the item has client scope. Every field shapes one player's input
+(the aim the player's own controller writes) or what that player sees and
+feels, and the simulation reads none of them, so peers may differ. A value the
+simulation reads does not belong here; it belongs in an item of sim scope.
+
+The headset's HUD layer takes its size and distance from the render record, not
+a constant of the app: `hud.layer_fov_deg` and `hud.layer_distance_m` are the
+last two floats of the record body (version 4, 188 bytes), and the app sizes
+the quad from the record of the picture it shows (`hud_quad_valid`, then
+`hud_width_m`, `hud_height_m` in `hud_layer.h`). A record whose pair cannot
+size a quad shows no HUD layer.
+
+Tests: `frame_types::vr_tuning` `the_defaults_are_the_constants_they_replaced`
+and the parse tests; `input` `vr_tuning_reaches` (a changed value reaches the
+hand-aim, snap and gain readers); `game::vr_tuning_package` (the repo item
+equals the defaults, an installed item reaches the reader);
+`game_vr::vr_tuning` (the live set and reset); `render_record` fixture and
+`platform/quest/test/record_test.c` (the layer quad in the record).
 
 ### World scale
 
@@ -1299,11 +1352,11 @@ starts a new one, so the first unit after a gap is an IDR.
 Every access unit, keyframes included, carries the frame's render
 record as a UUID SEI NAL ahead of its first slice
 (`crates/extensions/game-vr/src/render_record.rs`): the NAL is an HEVC prefix
-SEI (type 39, header `0x4e 0x01`), payload type 5, a 16-byte UUID (`h2recomp-render` and a version byte, 3)
-and a 180-byte little-endian body (version 3, mode, flags (bit 0: HUD layer,
+SEI (type 39, header `0x4e 0x01`), payload type 5, a 16-byte UUID (`h2recomp-render` and a version byte, 4)
+and a 188-byte little-endian body (version 4, mode, flags (bit 0: HUD layer,
 bit 1: immersive main menu), epoch, frame id, pose
 id, XrTime in ns, the head pose, both eyes' poses and four fov angles,
-both eye rectangles, the foveation's four parameters; the offsets are on `render_record::encode_body`),
+both eye rectangles, the foveation's four parameters, the HUD layer quad's field of view and distance; the offsets are on `render_record::encode_body`),
 emulation-prevented like any NAL. The sidecar emits one unit per frame
 fed and no B-frames reorder them, so the units take the records of the
 frames fed, in order (`head_eyes::stamp`). The headset reads it with
@@ -1327,7 +1380,7 @@ by its mode:
 | mode 1, epoch equal to the app's | `gl_blit_eye` (`gl.c`) draws each eye's record rect over that eye's half of the swapchain image: a full-viewport quad, no screen in the world. The fragment shader un-warps the rect with the record's foveation ("Foveated encoding"). The two `XrCompositionLayerProjectionView`s carry that record's eye poses and fovs, in LOCAL space |
 | mode 1, another epoch | the picture is dropped, once-logged; the frame ends with no layer: black |
 | mode 0, or no record | the floating screen: a world-locked quad per eye, placed 2.4 m along the view's level OpenXR forward axis when it appears or recentres (`xrmath.c`, `xm_screen_ahead`) |
-| mode 1 with the record's `hud` flag (flags bit 0, record v2) | the projection layer as above, then one `XrCompositionLayerQuad` after it: VIEW space (`g_view`), pose (0, 0, -`HUD_DISTANCE_M`) m (1.2 m, past arm's reach; 0.6 and 0.9 m felt too close; the one number to tune), `hud_width_m()` x `hud_height_m()` (`hud_layer.h`: the width that spans `HUD_FOV_DEG`, the game camera's 70 degrees horizontal, at that distance, 1.68 x 1.26 m, the canvas's 4:3; the headset's field is about 100 degrees, so the corners stay in view), both eyes, flags `HUD_LAYER_FLAGS` (`BLEND_TEXTURE_SOURCE_ALPHA`, not `UNPREMULTIPLIED_ALPHA`: the compositor makes `src + dst * (1 - alpha)`). It reads the HUD swapchain, a 1280x960 `GL_SRGB8_ALPHA8` image set. Without the flag, or in a floating or dropped frame, no quad is submitted |
+| mode 1 with the record's `hud` flag (flags bit 0, record v2) | the projection layer as above, then one `XrCompositionLayerQuad` after it: VIEW space (`g_view`), pose (0, 0, -`rec.hud_distance_m`) m (`hud.layer_distance_m`, 1.2 m shipped: past arm's reach; 0.6 and 0.9 m felt too close), `hud_width_m(rec.hud_fov_deg, rec.hud_distance_m)` x `hud_height_m(...)` (`hud_layer.h`: the width that spans `hud.layer_fov_deg`, the game camera's 70 degrees horizontal shipped, at that distance, 1.68 x 1.26 m, the canvas's 4:3; both numbers ride in the render record, and a record whose pair cannot size a quad (`hud_quad_valid`) shows no HUD; the headset's field is about 100 degrees, so the corners stay in view), both eyes, flags `HUD_LAYER_FLAGS` (`BLEND_TEXTURE_SOURCE_ALPHA`, not `UNPREMULTIPLIED_ALPHA`: the compositor makes `src + dst * (1 - alpha)`). It reads the HUD swapchain, a 1280x960 `GL_SRGB8_ALPHA8` image set. Without the flag, or in a floating or dropped frame, no quad is submitted |
 
 An immersive frame is the whole view: its projection layer carries no
 source-alpha blend flag and no passthrough layer lies under it, and the

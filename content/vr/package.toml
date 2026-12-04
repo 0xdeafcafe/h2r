@@ -2,11 +2,16 @@
 format = 1
 id = "vr"
 name = "VR"
-description = "How the right hand holds a weapon in VR."
+description = "How the right hand holds a weapon in VR, and the numbers that tune the VR session."
 
 [credit]
 authors = ["Alexander Forbes-Reed"]
 notes = "Measured from the retail first-person rig."
+
+[[item]]
+kind = "vr-tuning"
+source = "tuning.vr.yaml"
+maps = "all"
 
 [[item]]
 kind = "vr-grip"

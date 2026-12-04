@@ -22,7 +22,7 @@
 //! - **The size.** [`eye_scale`] makes the eye targets the headset's
 //!   per-eye extent ([`set_sample`], 1920x1920), not the window's.
 //! - **The HUD.** [`hud_plane`]: the retail HUD art on a head-locked plane
-//!   [`HUD_DISTANCE_M`] ahead, each eye projecting it through its own lens
+//!   `hud_distance_m` ahead, each eye projecting it through its own lens
 //!   and pose; [`reticle_ndc`]: the reticle at the world point the shot
 //!   lands, assist included ([`AimPoint`], [`set_aim_point`]); [`scope`]: the zoomed lens
 //!   inside the scope ring only. [`HudPlacement`] is what the overlay
@@ -40,44 +40,22 @@ use gfx::renderer::RenderScale;
 /// `frame_types::world_scale`.
 pub const WORLD_UNIT_M: f32 = frame_types::world_scale::BASE_UNIT_M;
 
-/// Metres from the head to the HUD plane, and the plane's size.
-pub const HUD_DISTANCE_M: f32 = 2.0;
-pub const HUD_WIDTH_M: f32 = 1.6;
-pub const HUD_HEIGHT_M: f32 = 1.2;
+/// The HUD plane in force (`frame_types::vr_tuning`, set by `content/vr`; the
+/// defaults are the values this file held as constants).
+fn hud_t() -> frame_types::vr_tuning::Hud {
+    frame_types::vr_tuning::get().hud
+}
 
-/// Where the reticle stands, in world units along the aim ray, until the
-/// sim gives the shot's landing point (`set_aim_point`).
-pub const AIM_STUB: f32 = 30.0;
+/// The scope look in force (`frame_types::vr_tuning`).
+fn scope_t() -> frame_types::vr_tuning::Scope {
+    frame_types::vr_tuning::get().scope
+}
 
 /// The unzoomed vertical field of view the zoom level is read against:
 /// retail's 70 degrees horizontal on the 4:3 view.
 pub fn zoom_reference_fov() -> f32 {
     2.0 * (35f32.to_radians().tan() * 0.75).atan()
 }
-
-/// The scope lens's angular radius: the lens is 18 degrees across.
-pub const SCOPE_RING_RAD: f32 = 9.0 * std::f32::consts::PI / 180.0;
-
-/// The brightness the world keeps outside the lens while zoomed.
-pub const SCOPE_DIM: f32 = 0.35;
-
-/// The retail scope art is drawn no larger than the lens times this
-/// (the art's black rim stands just around the lens).
-pub const SCOPE_ART_SCALE: f32 = 1.25;
-
-/// How far past the lens's edge (in lens radii) the dimming eases in.
-pub const SCOPE_FEATHER: f32 = 0.35;
-
-/// The zoom label: engine font 6 (the HUD's message font, line 6 of
-/// `font_table.txt`), in the HUD's text colour, its box's bottom-right
-/// corner at [`SCOPE_LABEL_RIGHT`] and [`SCOPE_LABEL_BOTTOM`] of the lens's
-/// half-width and half-height from its centre (lower right, inside the rim
-/// for a box up to about 2.5 heights wide) and [`SCOPE_LABEL_HEIGHT`] of
-/// the half-height tall.
-pub const SCOPE_LABEL_FONT: i16 = 6;
-pub const SCOPE_LABEL_RIGHT: f32 = 0.55;
-pub const SCOPE_LABEL_BOTTOM: f32 = 0.82;
-pub const SCOPE_LABEL_HEIGHT: f32 = 0.2;
 
 /// The label for a zoom magnification: "2x", "8x", or one decimal ("2.5x")
 /// when it is not a whole number to the tenth.
@@ -949,7 +927,7 @@ impl AimPoint {
     }
 }
 
-/// Sets where the shot lands for the reticle (`None`: [`AIM_STUB`] units
+/// Sets where the shot lands for the reticle (`None`: `hud.aim_stub` units
 /// along the retail camera's ray until the sim gives a point).
 pub fn set_aim_point(point: Option<AimPoint>) {
     lock().aim = point.filter(|p| {
@@ -972,7 +950,7 @@ pub fn aim_point_left() -> Option<AimPoint> {
 
 /// The reticle's aim point now: the sim's, or the stub along `base`'s ray.
 pub fn aim_point(base: &RenderCamera) -> AimPoint {
-    lock().aim.unwrap_or_else(|| AimPoint::along(base, AIM_STUB))
+    lock().aim.unwrap_or_else(|| AimPoint::along(base, hud_t().aim_stub))
 }
 
 /// `q` inverted (a unit quaternion's conjugate).
@@ -981,8 +959,8 @@ fn conjugate(q: [f32; 4]) -> [f32; 4] {
 }
 
 /// Where the HUD plane stands in `eye`'s view: `[left, right, bottom, top]`
-/// in the eye's clip space. The plane is [`HUD_WIDTH_M`] by
-/// [`HUD_HEIGHT_M`], [`HUD_DISTANCE_M`] ahead of `head` and facing it; its
+/// in the eye's clip space. The plane is `hud_width_m` by
+/// `hud_height_m`, `hud_distance_m` ahead of `head` and facing it; its
 /// four corners go through the eye's pose and its own field of view, so
 /// the two eyes see it with the disparity of a surface at that distance.
 /// `None` when a corner is not in front of the eye or the field is
@@ -994,7 +972,7 @@ pub fn hud_plane(head: &Placed, eye: &EyePose) -> Option<[f32; 4]> {
     }
     let (mut x0, mut x1, mut y0, mut y1) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
     for (sx, sy) in [(-0.5, -0.5), (0.5, -0.5), (-0.5, 0.5), (0.5, 0.5)] {
-        let on_head = rotate(head.0, [sx * HUD_WIDTH_M, sy * HUD_HEIGHT_M, -HUD_DISTANCE_M]);
+        let on_head = rotate(head.0, [sx * hud_t().width_m, sy * hud_t().height_m, -hud_t().distance_m]);
         let world = [0, 1, 2].map(|i| head.1[i] + on_head[i]);
         let v = rotate(conjugate(eye.0), [0, 1, 2].map(|i| world[i] - eye.1[i]));
         if v[2] > -1e-3 {
@@ -1276,7 +1254,7 @@ pub struct Scope {
     pub zoom: f32,
 }
 
-/// The scope of `eye` for a zoom above 1: the ring is [`SCOPE_RING_RAD`]
+/// The scope of `eye` for a zoom above 1: the ring is `scope_ring_rad`
 /// about the aim ray's direction. `None` unzoomed or when the aim is not
 /// in front of the eye.
 pub fn scope(eye: &RenderCamera, base: &RenderCamera, zoom: f32) -> Option<Scope> {
@@ -1291,7 +1269,7 @@ pub fn scope_at(eye: &RenderCamera, aim: &AimPoint, zoom: f32) -> Option<Scope> 
     }
     let centre = reticle_ndc(eye, aim)?;
     let [xs, ys, ..] = eye.projection_xy?;
-    let t = SCOPE_RING_RAD.tan();
+    let t = (scope_t().ring_deg * std::f32::consts::PI / 180.0).tan();
     Some(Scope { centre, radius: [xs * t, ys * t], zoom })
 }
 
@@ -1317,30 +1295,30 @@ impl Scope {
     }
 
     /// The half-extent in texels of the scope art on an overlay of `size`:
-    /// [`SCOPE_ART_SCALE`] times the lens's.
+    /// `scope_art_scale` times the lens's.
     pub fn art_half(&self, size: [f32; 2]) -> [f32; 2] {
-        [self.radius[0] * 0.5 * size[0] * SCOPE_ART_SCALE, self.radius[1] * 0.5 * size[1] * SCOPE_ART_SCALE]
+        [self.radius[0] * 0.5 * size[0] * scope_t().art_scale, self.radius[1] * 0.5 * size[1] * scope_t().art_scale]
     }
 
     /// Where the zoom label stands on an overlay of `size` texels: the
     /// bottom-right corner of its box and the box's height, inside the
-    /// lens at its lower-right rim ([`SCOPE_LABEL_RIGHT`],
-    /// [`SCOPE_LABEL_BOTTOM`] of the lens's half-extents from its centre,
-    /// [`SCOPE_LABEL_HEIGHT`] of its half-height tall).
+    /// lens at its lower-right rim (`scope_label_right`,
+    /// `scope_label_bottom` of the lens's half-extents from its centre,
+    /// `scope_label_height` of its half-height tall).
     pub fn label_box(&self, size: [f32; 2]) -> ([f32; 2], f32) {
         let centre = [(self.centre[0] * 0.5 + 0.5) * size[0], (0.5 - self.centre[1] * 0.5) * size[1]];
         let half = [self.radius[0] * 0.5 * size[0], self.radius[1] * 0.5 * size[1]];
-        ([centre[0] + SCOPE_LABEL_RIGHT * half[0], centre[1] + SCOPE_LABEL_BOTTOM * half[1]], SCOPE_LABEL_HEIGHT * half[1])
+        ([centre[0] + scope_t().label_right * half[0], centre[1] + scope_t().label_bottom * half[1]], scope_t().label_height * half[1])
     }
 
-    /// The brightness kept at a clip point outside the lens: [`SCOPE_DIM`]
-    /// from [`SCOPE_FEATHER`] lens radii out, rising to 1 at the lens's
+    /// The brightness kept at a clip point outside the lens: `scope_dim`
+    /// from `scope_feather` lens radii out, rising to 1 at the lens's
     /// edge (1 inside it).
     pub fn brightness(&self, p: [f32; 2]) -> f32 {
         let (dx, dy) = ((p[0] - self.centre[0]) / self.radius[0], (p[1] - self.centre[1]) / self.radius[1]);
-        let t = ((dx * dx + dy * dy).sqrt() - 1.0).max(0.0) / SCOPE_FEATHER;
+        let t = ((dx * dx + dy * dy).sqrt() - 1.0).max(0.0) / scope_t().feather;
         let t = t.clamp(0.0, 1.0);
-        1.0 + (SCOPE_DIM - 1.0) * t * t * (3.0 - 2.0 * t)
+        1.0 + (scope_t().dim - 1.0) * t * t * (3.0 - 2.0 * t)
     }
 
     /// The ring on an eye target of `extent` texels: the ellipse
@@ -1681,11 +1659,11 @@ mod tests {
         let right = hud_plane(&head, &(ID, [0.032, 0.0, 0.0], sym)).unwrap();
         // tan 45 = 1: a point at depth 2 m shifts by ipd / 2 / depth in clip units.
         let disparity = centre(left)[0] - centre(right)[0];
-        assert!((disparity - 0.064 / HUD_DISTANCE_M).abs() < 1e-5, "{disparity}");
+        assert!((disparity - 0.064 / hud_t().distance_m).abs() < 1e-5, "{disparity}");
         assert!(centre(left)[0] > 0.0 && centre(right)[0] < 0.0);
         // Same height, and the plane spans HUD_WIDTH_M at that distance.
         assert!((centre(left)[1] - centre(right)[1]).abs() < 1e-6);
-        assert!(((left[1] - left[0]) - HUD_WIDTH_M / HUD_DISTANCE_M).abs() < 1e-5);
+        assert!(((left[1] - left[0]) - hud_t().width_m / hud_t().distance_m).abs() < 1e-5);
         // It is head-locked: turn the head 90 degrees and the plane stays put in the view.
         let h = std::f32::consts::FRAC_1_SQRT_2;
         let turned = ([0.0, h, 0.0, h], [0.0; 3]);
@@ -1745,7 +1723,7 @@ mod tests {
         let cam = retail();
         set_aim_point(None);
         let stub = aim_point(&cam);
-        assert_eq!((stub.origin, stub.dir, stub.distance), (cam.position, [1.0, 0.0, 0.0], AIM_STUB));
+        assert_eq!((stub.origin, stub.dir, stub.distance), (cam.position, [1.0, 0.0, 0.0], hud_t().aim_stub));
         let shot = AimPoint { origin: [0.0; 3], dir: [0.0, 1.0, 0.0], distance: f32::INFINITY };
         set_aim_point(Some(shot));
         assert_eq!(aim_point(&cam), shot, "a miss is the direction alone");
@@ -1756,7 +1734,7 @@ mod tests {
             AimPoint { origin: [f32::NAN, 0.0, 0.0], ..shot },
         ] {
             set_aim_point(Some(bad));
-            assert_eq!(aim_point(&cam).distance, AIM_STUB, "{bad:?} is not a point");
+            assert_eq!(aim_point(&cam).distance, hud_t().aim_stub, "{bad:?} is not a point");
         }
         set_aim_point(None);
     }
@@ -1936,7 +1914,7 @@ mod tests {
                 assert!(!ring.contains(reticle_ndc(eye, &turn(deg)).unwrap()), "{deg} degrees is 10 from the ray: outside");
             }
             let far = ring.brightness(reticle_ndc(eye, &turn(5.0 + 40.0)).unwrap());
-            assert!((far - SCOPE_DIM).abs() < 1e-6, "{far}");
+            assert!((far - scope_t().dim).abs() < 1e-6, "{far}");
             let through = reticle_ndc(&ring.camera(eye), &aim).unwrap();
             assert!((through[0] - ring.centre[0]).abs() < 1e-4 && (through[1] - ring.centre[1]).abs() < 1e-4);
         }
@@ -1976,7 +1954,7 @@ mod tests {
                 assert!(dx * dx + dy * dy < 1.0, "corner ({dx}, {dy}) is outside the lens");
             }
             assert!(right > centre[0] && bottom > centre[1], "lower right of the aim point");
-            assert!(height > 0.0 && (height - SCOPE_LABEL_HEIGHT * half[1]).abs() < 1e-3);
+            assert!(height > 0.0 && (height - scope_t().label_height * half[1]).abs() < 1e-3);
         }
     }
 
@@ -1992,10 +1970,10 @@ mod tests {
         for i in 0..=400 {
             let r = 1.0 + i as f32 * 0.005;
             let b = ring.brightness([ring.centre[0] + ring.radius[0] * r, ring.centre[1]]);
-            assert!(b <= prev + 1e-6 && prev - b < 0.05 && b >= SCOPE_DIM - 1e-6, "{r}: {prev} -> {b}");
+            assert!(b <= prev + 1e-6 && prev - b < 0.05 && b >= scope_t().dim - 1e-6, "{r}: {prev} -> {b}");
             prev = b;
         }
-        assert!((prev - SCOPE_DIM).abs() < 1e-6, "{prev}");
+        assert!((prev - scope_t().dim).abs() < 1e-6, "{prev}");
     }
 
     /// In a cinematic the eyes ride the game camera: its position and

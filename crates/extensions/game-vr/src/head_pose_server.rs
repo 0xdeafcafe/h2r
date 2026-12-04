@@ -405,11 +405,16 @@ pub fn overscan_extent([w, h]: [u32; 2], fov: [f32; 4]) -> [u32; 2] {
 }
 
 
-/// The eye separation a bench sample derives its eyes with, metres.
-pub const BENCH_IPD: f32 = 0.064;
+/// The eye separation a bench sample derives its eyes with, metres
+/// (`bench.ipd_m` of `frame_types::vr_tuning`).
+pub fn bench_ipd() -> f32 {
+    frame_types::vr_tuning::get().bench.ipd_m
+}
 /// The field of view a bench sample's eyes take: `[left, right, up, down]`
-/// radians, a Quest 3's order of size (a guess, not measured).
-pub const BENCH_FOV: [f32; 4] = [-0.92, 0.92, 0.85, -0.85];
+/// radians, a Quest 3's order of size (a guess, not measured; `bench.fov`).
+pub fn bench_fov() -> [f32; 4] {
+    frame_types::vr_tuning::get().bench.fov
+}
 /// The per-eye pixels a bench sample asks for: half a Quest 3 eye.
 pub const BENCH_EXTENT: [u32; 2] = [1032, 1104];
 
@@ -443,12 +448,12 @@ fn rotate_by(q: [f32; 4], v: [f32; 3]) -> [f32; 3] {
 /// fov) unless given, zero recentre origin, the epoch and id given.
 pub fn bench_sample(s: BenchSample, epoch: u32, id: u64) -> ImmersivePose {
     let eyes = s.eyes.unwrap_or_else(|| {
-        let half = s.ipd.unwrap_or(BENCH_IPD) * 0.5;
+        let half = s.ipd.unwrap_or_else(bench_ipd) * 0.5;
         let right = rotate_by(s.head.q, [1.0, 0.0, 0.0]);
         let eye = |side: f32| EyePose {
             q: s.head.q,
             p: [0, 1, 2].map(|i| s.head.p[i] + side * half * right[i]),
-            fov: s.fov.unwrap_or(BENCH_FOV),
+            fov: s.fov.unwrap_or_else(bench_fov),
         };
         [eye(-1.0), eye(1.0)]
     });
@@ -496,17 +501,22 @@ pub fn clear_immersive() {
     }
 }
 
-/// The head yaw beyond which a chase camera starts to swing.
-pub const CHASE_LOOK_DEADZONE: f32 = 15.0 * std::f32::consts::PI / 180.0;
-/// The chase camera's swing per radian of head yaw past the deadzone.
-pub const CHASE_LOOK_K: f32 = 0.3;
+/// The head yaw beyond which a chase camera starts to swing, radians
+/// (`chase_look.deadzone_deg` of `frame_types::vr_tuning`).
+pub fn chase_look_deadzone() -> f32 {
+    frame_types::vr_tuning::get().chase_look.deadzone_deg * std::f32::consts::PI / 180.0
+}
+/// The chase camera's swing per radian of head yaw past the deadzone (`chase_look.k`).
+pub fn chase_look_k() -> f32 {
+    frame_types::vr_tuning::get().chase_look.k
+}
 
 /// The look offset for a recentred head `yaw` (+ left) in a chase camera:
 /// `K * (yaw - dead)` with the yaw's sign past the deadzone, none inside.
 /// An offset, not a rate: the head back at centre returns the camera.
 pub fn chase_look(yaw: f32) -> Option<f32> {
-    let past = yaw.abs() - CHASE_LOOK_DEADZONE;
-    (yaw.is_finite() && past > 0.0).then(|| yaw.signum() * CHASE_LOOK_K * past)
+    let past = yaw.abs() - chase_look_deadzone();
+    (yaw.is_finite() && past > 0.0).then(|| yaw.signum() * chase_look_k() * past)
 }
 
 /// The chase swing the head asks for (radians, + turns left), as f32
@@ -1596,7 +1606,7 @@ pub mod tests {
         assert!(pose.valid());
         assert_eq!(pose.eyes[0].p, [-0.035, 0.0, 0.0]);
         assert_eq!(pose.eyes[1].p, [0.035, 0.0, 0.0]);
-        assert_eq!(pose.eyes[0].fov, BENCH_FOV);
+        assert_eq!(pose.eyes[0].fov, bench_fov());
         assert_eq!(pose.extent, BENCH_EXTENT);
         // Turned 90 degrees left, the head's right is the LOCAL -z axis's side:
         // the eyes part along the rotated right, not along x.

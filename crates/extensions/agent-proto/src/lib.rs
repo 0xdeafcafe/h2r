@@ -411,6 +411,11 @@ pub mod method {
     pub const VR_GRIP_SET: &str = "vr.grip.set";
     /// Drop the pinned grip ([`crate::VrGripResetParams`]).
     pub const VR_GRIP_RESET: &str = "vr.grip.reset";
+    /// The VR tuning in force (`frame_types::vr_tuning::VrTuning` as JSON).
+    pub const VR_TUNING: &str = "vr.tuning";
+    /// Change the VR tuning while the game runs: `{tuning}` (fields left out
+    /// keep their defaults) or `{reset: true}`.
+    pub const VR_TUNING_SET: &str = "vr.tuning.set";
     /// Open the running game's headset service and the stereo eyes, with no
     /// restart ([`crate::VrStreamStartParams`], [`crate::VrStreamStatus`]).
     pub const VR_STREAM_START: &str = "vr.stream.start";

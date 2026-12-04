@@ -504,6 +504,7 @@ fn a_kind_with_no_builder_stops_by_name() {
             Kind::TagDelta,
             Kind::Primitives,
             Kind::VrGrip,
+            Kind::VrTuning,
         ]
     );
 }

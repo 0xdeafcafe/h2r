@@ -7,24 +7,27 @@
 
 #include <math.h>
 
-/// The quad is as wide as the flat game's HUD canvas: retail's horizontal
-/// field of view on the 4:3 frame (70 degrees, the game camera's;
-/// crates/rewrites/native-render/src/immersive.rs), so the HUD keeps the
-/// angles it has on a flat screen. The headset sees about 100 degrees
-/// across, so the canvas edges, where the HUD's corner pieces sit, stay in
-/// view with room to turn the eyes. 1.2 m: past arm.s reach, roomy, easy to focus
-/// (nearer strains focus and doubles it when looking past it); the angles,
-/// not the distance, set its size, so this is the one number to tune.
-#define HUD_FOV_DEG 70.0f
-#define HUD_DISTANCE_M 1.2f
+/// The quad's field of view and distance come with every record (the game's
+/// VR tuning, `hud.layer_fov_deg` and `hud.layer_distance_m`: content/vr
+/// tuning.vr.yaml). The shipped values: the width of the flat game's HUD
+/// canvas, retail's horizontal field of view on the 4:3 frame (70 degrees,
+/// the game camera's), so the HUD keeps the angles it has on a flat screen,
+/// at 1.2 m: past arm's reach, roomy, easy to focus. The headset sees about
+/// 100 degrees across, so the canvas edges, where the HUD's corner pieces
+/// sit, stay in view with room to turn the eyes.
+/// Whether a record's pair can size a quad.
+static inline bool hud_quad_valid(float fov_deg, float distance_m) {
+    return isfinite(fov_deg) && isfinite(distance_m) && fov_deg > 0.0f && fov_deg < 180.0f &&
+           distance_m > 0.0f;
+}
 
-/// The quad's width in metres at HUD_DISTANCE_M for HUD_FOV_DEG.
-static inline float hud_width_m(void) {
-    return 2.0f * HUD_DISTANCE_M * tanf(0.5f * HUD_FOV_DEG * 3.14159265358979f / 180.0f);
+/// The quad's width in metres at `distance_m` for `fov_deg`.
+static inline float hud_width_m(float fov_deg, float distance_m) {
+    return 2.0f * distance_m * tanf(0.5f * fov_deg * 3.14159265358979f / 180.0f);
 }
 /// Its height: the canvas keeps its 4:3 shape.
-static inline float hud_height_m(void) {
-    return hud_width_m() * (float)HUD_H / (float)HUD_W;
+static inline float hud_height_m(float fov_deg, float distance_m) {
+    return hud_width_m(fov_deg, distance_m) * (float)HUD_H / (float)HUD_W;
 }
 
 /// XrCompositionLayerFlags (xr.c asserts these against openxr.h): the layer

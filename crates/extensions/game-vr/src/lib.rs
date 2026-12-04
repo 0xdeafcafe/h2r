@@ -14,6 +14,8 @@ pub mod vr_capture;
 pub mod vr_rig;
 #[cfg(feature = "gpu")]
 pub mod vr_grip;
+#[cfg(feature = "gpu")]
+pub mod vr_tuning;
 pub mod head_audio;
 pub mod head_eyes;
 pub mod render_record;
