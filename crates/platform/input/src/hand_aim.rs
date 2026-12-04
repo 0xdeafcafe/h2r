@@ -188,6 +188,10 @@ pub struct Frame {
     pub rx: f32,
     /// The weapon's zoom magnification; 1 (or less) unzoomed.
     pub zoom: f32,
+    /// Seconds between the rig the headset was shown and now: the pose in
+    /// `head_q` was taken under the rig yaw this long ago (the round trip).
+    /// The head's offset is measured against that yaw, not the newest.
+    pub pose_lag: f32,
 }
 
 /// What a tick decides.
@@ -221,8 +225,10 @@ pub struct HandAim {
     /// The heading the left stick walks along, relative to the rig: the
     /// head's, held inside [`WALK_DEADBAND_DEG`].
     walk: Option<f32>,
-    /// Whether the rig is turning toward the head ([`head_turn`]).
-    head_turning: bool,
+    /// The seated turn toward the head.
+    head: HeadTurn,
+    /// The rig after each recent tick, oldest first: `(seconds ago, rig)`.
+    history: Vec<(f32, f32)>,
 }
 
 /// The walk heading follows the head only once the head has turned more
@@ -242,25 +248,83 @@ pub const HEAD_TURN_GAIN: f32 = 1.5;
 /// The fastest the rig turns from the head (degrees a second).
 pub const HEAD_TURN_MAX_DEG_S: f32 = 90.0;
 
-/// The rig's turn this tick toward a head `head` radians off its forward.
-/// `turning` latches past [`HEAD_TURN_START_DEG`] and clears inside
-/// [`HEAD_TURN_STOP_DEG`]; while it holds the rate is [`HEAD_TURN_GAIN`]
-/// times the head's offset, at most [`HEAD_TURN_MAX_DEG_S`].
-pub fn head_turn(head: f32, dt: f32, turning: &mut bool) -> f32 {
-    if !head.is_finite() {
-        return 0.0;
-    }
-    let off = head.abs();
-    if off > HEAD_TURN_START_DEG.to_radians() {
-        *turning = true;
-    } else if off < HEAD_TURN_STOP_DEG.to_radians() {
-        *turning = false;
-    }
-    if !*turning {
-        return 0.0;
-    }
-    (HEAD_TURN_GAIN * off).min(HEAD_TURN_MAX_DEG_S.to_radians()).min(off / dt) * dt * head.signum()
+/// The seated turn toward the head, with the same rule as [`StickTurn`]: the
+/// rate follows the offset; once the offset starts to shrink the rate is cut
+/// in proportion to how far it has fallen from where the fall began; a turn
+/// never crosses zero, and when the offset changes sign the rig stops dead
+/// and holds [`TURN_GRACE`] before any turn the other way. Time is the
+/// tick's `dt`, so the turn does not depend on the tick rate.
+///
+/// The offset it is given is the head's against the rig yaw the pose was
+/// taken under ([`HandAim::step`]), so the turn the headset has not yet seen
+/// is already taken off it.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct HeadTurn {
+    /// Whether the rig is turning (past start, not yet inside stop).
+    turning: bool,
+    /// Last tick's offset (signed, radians).
+    prev: f32,
+    /// The offset's size when the current fall began.
+    peak: f32,
+    /// The side (-1, 0, +1) the turn runs toward.
+    dir: f32,
+    /// Seconds still to hold after the offset crossed zero.
+    hold: f32,
+    /// The turn this rig made last tick (size), which shrank the offset by
+    /// itself; only a shrink beyond it is the head coming back.
+    last: f32,
 }
+
+impl HeadTurn {
+    /// The rig's turn this tick (radians, +left) toward a head `off`
+    /// radians off the rig's forward.
+    pub fn step(&mut self, off: f32, dt: f32) -> f32 {
+        if !off.is_finite() {
+            return 0.0;
+        }
+        let side = off.signum();
+        let mag = off.abs();
+        let prev = std::mem::replace(&mut self.prev, off);
+        if self.dir != 0.0 && side != self.dir {
+            // Crossed zero: stop dead, then hold before the other way.
+            self.turning = false;
+            self.dir = 0.0;
+            self.hold = TURN_GRACE;
+            self.last = 0.0;
+        }
+        if self.hold > 0.0 {
+            self.hold = (self.hold - dt).max(0.0);
+            return 0.0;
+        }
+        if mag > HEAD_TURN_START_DEG.to_radians() {
+            if !self.turning {
+                self.peak = mag;
+            }
+            self.turning = true;
+            self.dir = side;
+        } else if mag < HEAD_TURN_STOP_DEG.to_radians() {
+            self.turning = false;
+            self.dir = 0.0;
+        }
+        if !self.turning {
+            self.last = 0.0;
+            return 0.0;
+        }
+        let falling = prev != 0.0 && prev.signum() == side && mag < prev.abs() - self.last - TURN_EPS;
+        let factor = if falling {
+            mag / self.peak.max(mag)
+        } else {
+            self.peak = mag;
+            1.0
+        };
+        let rate = (HEAD_TURN_GAIN * mag).min(HEAD_TURN_MAX_DEG_S.to_radians()) * factor;
+        self.last = (rate * dt).min(mag);
+        side * self.last
+    }
+}
+
+/// How far back the rig's history reaches, seconds.
+const RIG_HISTORY_S: f32 = 1.0;
 
 /// `walk` dragged by `head` with a dead band of `band` radians either side.
 pub fn walk_heading(walk: Option<f32>, head: f32, band: f32) -> f32 {
@@ -299,7 +363,11 @@ impl HandAim {
         }
         rig += self.stick.step(f.rx, dt);
         if let Some(h) = head_heading(f.head_q) {
-            let d = head_turn(h, dt, &mut self.head_turning);
+            // The head is local to the rig it was shown; the rig has turned
+            // since by what the headset has not seen yet: that is not left
+            // to turn.
+            let unseen = self.unseen_turn(rig, f.pose_lag);
+            let d = self.head.step(wrap(h - unseen), dt);
             rig += d;
             // The walk heading stays put in the world while the rig turns.
             if let Some(w) = self.walk.as_mut() {
@@ -308,6 +376,7 @@ impl HandAim {
         }
         rig = rig.rem_euclid(TAU);
         self.rig = Some(rig);
+        self.record_rig(rig, dt);
 
         let fwd = rotate(f.aim_q, [0.0, 0.0, -1.0]);
         let gain = zoom_gain(f.zoom);
@@ -340,6 +409,26 @@ impl HandAim {
         }
         let rotate = self.walk.map_or(0.0, |h| wrap(rig + h - self.written));
         Output { yaw, pitch, rig, rotate, distance }
+    }
+
+    /// Ages the rig history by `dt` and adds `rig`.
+    fn record_rig(&mut self, rig: f32, dt: f32) {
+        for e in &mut self.history {
+            e.0 += dt;
+        }
+        self.history.retain(|e| e.0 <= RIG_HISTORY_S);
+        self.history.push((0.0, rig));
+    }
+
+    /// The turn of the rig (+left) since the rig yaw `lag` seconds ago, the
+    /// one the pose was taken under; 0 with no history.
+    fn unseen_turn(&self, rig: f32, lag: f32) -> f32 {
+        if !lag.is_finite() || lag <= 0.0 {
+            return 0.0;
+        }
+        // The newest rig at least `lag` old (else the oldest we have).
+        let under = self.history.iter().rev().find(|e| e.0 >= lag).or_else(|| self.history.first());
+        under.map_or(0.0, |e| wrap(rig - e.1))
     }
 
     /// The hand's smoothed direction `hand` (LOCAL) as the aim: the hand's
@@ -529,6 +618,7 @@ mod tests {
             reach: 50.0,
             rx: 0.0,
             zoom: 1.0,
+            pose_lag: 0.0,
         }
     }
 
@@ -932,27 +1022,112 @@ mod tests {
         assert!((wrap(after.rig - next.rig) - 90f32.to_radians()).abs() < 1e-3);
     }
 
-    #[test]
-    fn the_head_turns_the_rig_past_thirty_degrees_until_it_is_back_inside_five() {
-        let d = f32::to_radians;
-        let mut on = false;
-        assert_eq!(head_turn(d(29.0), 0.1, &mut on), 0.0, "inside the start: no turn");
-        let left = head_turn(d(40.0), 0.1, &mut on);
-        assert!(on && left > 0.0 && (left - 1.5 * d(40.0) * 0.1).abs() < 1e-5, "toward the head");
-        assert!(head_turn(d(20.0), 0.1, &mut on) > 0.0, "latched: keeps turning inside 30");
-        assert_eq!(head_turn(d(4.0), 0.1, &mut on), 0.0, "stops inside 5");
-        assert!(!on);
-        let mut on = false;
-        assert!(head_turn(d(-40.0), 0.1, &mut on) < 0.0);
-        let mut on = false;
-        assert!((head_turn(d(170.0), 1.0, &mut on) - d(90.0)).abs() < 1e-5, "capped");
-        // Look down a hall 60 degrees left and keep it in view: the rig
-        // turns while the head comes back, until the head is inside 5.
-        let (mut rig, view, mut on) = (0.0f32, d(60.0), false);
-        for _ in 0..900 {
-            rig += head_turn(view - rig, 1.0 / 30.0, &mut on);
+    const D: fn(f32) -> f32 = f32::to_radians;
+
+    /// The rig turned toward a head held `view` radians off rig 0, in a loop
+    /// at `hz` ticks a second where the headset sees the rig `lag` seconds
+    /// late (the offset is taken against that older rig yaw). Returns the
+    /// largest overshoot past `view` and the rig at the end.
+    fn follow(view: f32, hz: f32, lag: f32, secs: f32) -> (f32, f32) {
+        let dt = 1.0 / hz;
+        let (mut rig, mut t, mut over) = (0.0f32, HeadTurn::default(), 0.0f32);
+        let mut hist: Vec<f32> = Vec::new();
+        for _ in 0..(secs * hz) as usize {
+            let back = (lag * hz).round() as usize;
+            let seen = if back > 0 && hist.len() >= back { hist[hist.len() - back] } else { 0.0 };
+            // The player looks at world `view`; the headset, still showing
+            // the rig `seen`, reports the head at view - seen. The offset
+            // from the rig as it is: take off what the rig has turned since.
+            let reported = view - seen;
+            let off = reported - (rig - seen);
+            rig += t.step(off, dt);
+            hist.push(rig);
+            over = over.max(rig - view);
         }
-        assert!(view - rig < d(5.0) && !on, "rig {rig}");
+        (over, rig)
+    }
+
+    #[test]
+    fn a_steady_look_past_thirty_turns_toward_the_head_and_stops_inside_five() {
+        let mut t = HeadTurn::default();
+        assert_eq!(t.step(D(29.0), 0.1), 0.0, "inside the start: no turn");
+        let left = t.step(D(40.0), 0.1);
+        assert!((left - 1.5 * D(40.0) * 0.1).abs() < 1e-5, "rate follows the offset: {left}");
+        let (over, rig) = follow(D(60.0), 30.0, 0.0, 30.0);
+        assert!(over <= 0.0 && D(60.0) - rig < D(5.0), "rig {rig}");
+        let mut t = HeadTurn::default();
+        assert!(t.step(D(-40.0), 0.1) < 0.0);
+        let mut t = HeadTurn::default();
+        assert!((t.step(D(170.0), 1.0).abs() - D(90.0)).abs() < 1e-5, "capped");
+    }
+
+    #[test]
+    fn a_shrinking_offset_slows_the_turn_in_proportion() {
+        let mut t = HeadTurn::default();
+        t.step(D(60.0), 0.1);
+        let part = t.step(D(30.0), 0.1);
+        assert!((part - 1.5 * D(30.0) * 0.1 * 0.5).abs() < 1e-5, "{part}");
+    }
+
+    #[test]
+    fn looking_back_reverses_after_the_grace_and_never_crosses_zero() {
+        let mut t = HeadTurn::default();
+        t.step(D(50.0), 1.0 / 30.0);
+        // The head swings to the other side past thirty: dead stop first.
+        let mut ticks = 0;
+        loop {
+            let d = t.step(D(-50.0), 1.0 / 30.0);
+            if d != 0.0 {
+                assert!(d < 0.0);
+                break;
+            }
+            ticks += 1;
+            assert!(ticks < 60);
+        }
+        assert!(ticks as f32 / 30.0 >= TURN_GRACE - 1.0 / 30.0, "held {ticks} ticks");
+        // A step never goes past the offset.
+        let mut t = HeadTurn::default();
+        assert!(t.step(D(31.0), 100.0) <= D(31.0));
+    }
+
+    #[test]
+    fn a_stale_pose_cannot_overshoot() {
+        for lag in [0.1, 0.15, 0.2] {
+            for hz in [30.0, 60.0] {
+                let (over, rig) = follow(D(70.0), hz, lag, 30.0);
+                assert!(over <= 1e-4, "lag {lag} hz {hz}: overshoot {over}");
+                assert!(D(70.0) - rig < D(5.0), "lag {lag} hz {hz}: rig {rig}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_turn_does_not_depend_on_the_tick_rate() {
+        let at = |hz: f32| {
+            let (mut t, mut rig) = (HeadTurn::default(), 0.0f32);
+            for _ in 0..hz as usize {
+                rig += t.step(D(60.0) - rig, 1.0 / hz);
+            }
+            rig
+        };
+        let (a, b) = (at(30.0), at(120.0));
+        assert!((a - b).abs() < D(2.0), "{a} vs {b}");
+    }
+
+    #[test]
+    fn the_unseen_turn_is_taken_off_the_head_offset() {
+        let mut h = HandAim::new();
+        let mut f = frame();
+        f.pose_lag = 0.1;
+        let a = D(50.0) / 2.0;
+        f.head_q = [0.0, a.sin(), 0.0, a.cos()];
+        // The pose says 50 left; the rig has turned 40 of that since the rig
+        // the headset saw: 10 are left, inside the start.
+        h.history = vec![(0.2, 0.0), (0.1, 0.0)];
+        h.rig = Some(D(40.0));
+        h.written = f.game_yaw;
+        let out = h.step(&Frame { game_yaw: h.written, ..f }, |_, _| None);
+        assert!(close(out.rig, D(40.0)), "no further turn: {}", out.rig);
     }
 
     #[test]
