@@ -35,8 +35,12 @@ pub fn declare_profile_calls(b: &mut Builder) {
     b.calls_guest_slice(profile::GUEST_CALLS);
 }
 
-pub fn eligible(req: &Request, rendered: bool) -> bool {
+/// Whether the campaign loading screen is drawn for `req`. Editor mode never
+/// draws it: a tool holds that game and the level boots straight in
+/// (docs/apps/studio/game-view.md, "Own mode").
+pub fn eligible(req: &Request, rendered: bool, editor: bool) -> bool {
     rendered
+        && !editor
         && req.kind == Kind::Campaign
         && req.options.is_none()
         && req.campaign == crate::campaigns::RETAIL_CAMPAIGN
@@ -374,13 +378,14 @@ mod tests {
     #[test]
     fn only_rendered_retail_campaign_requests_go_through_the_menu_assets() {
         let mut level = super::super::tests::request(Difficulty::Heroic);
-        assert!(eligible(&level, true));
-        assert!(!eligible(&level, false));
+        assert!(eligible(&level, true, false));
+        assert!(!eligible(&level, false, false));
+        assert!(!eligible(&level, true, true), "editor mode draws no loading screen");
         level.options = Some(vec![0; OPTIONS_SIZE as usize]);
-        assert!(!eligible(&level, true));
+        assert!(!eligible(&level, true, false));
         level.options = None;
         level.campaign = 2;
-        assert!(!eligible(&level, true));
-        assert!(!eligible(&super::super::tests::mp_request(), true));
+        assert!(!eligible(&level, true, false));
+        assert!(!eligible(&super::super::tests::mp_request(), true, false));
     }
 }

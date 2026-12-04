@@ -31,7 +31,7 @@ const USAGE: &str = "usage:
            [--live-tunnel-url https://HOST]] [--no-tunnel-setup]]
           [--icons auto|xbox|xbox360|playstation|keyboard|remote]
           [--level MAP [--difficulty easy|normal|heroic|legendary]] [--set KEY=VALUE]...
-          [--editor [--window] [--editor-size WxH] [--game-variant FILE] [--bots N [--bot-difficulty easy|normal|heroic|legendary|mixed]] [--forge [--map-variant FILE]]]
+          [--editor [--window] [--editor-size WxH] [--editor-hold] [--game-variant FILE] [--bots N [--bot-difficulty easy|normal|heroic|legendary|mixed]] [--forge [--map-variant FILE]]]
   h2 play --follow [--repo PATH] [--branch B] [--remote R] [--no-fetch] [--poll SECS]
           [--fresh-data] [--cache DIR] <the arguments above>
   h2 play --watch [--repo PATH] [--quiet MS] [--profile PROFILE] [--fresh-data] [--cache DIR] <the arguments above>
@@ -90,7 +90,8 @@ variable would: it wins over the variable and the file and locks its row
 (`h2 settings list` shows them; docs/formats/settings/settings-menu.md).
 --editor starts the game for a tool to hold (Studio's own game): it needs
 --level, has no window unless --window is given (--editor-size WxH sets the
-hidden window's size, so the picture the tool reads is that size), and is a local game with no
+hidden window's size, so the picture the tool reads is that size; --editor-hold pauses
+the game as soon as the level is loaded, for the tool to resume), and is a local game with no
 Live, film or --input-timeline (docs/apps/studio/game-view.md). --level MAP (or
 H2_LEVEL) starts that level instead of the main menu. A retail campaign level
 (03a_oldmombasa) uses the last saved local profile, the first saved profile,
@@ -606,6 +607,7 @@ pub(crate) fn run_with_theater(
     let mut map_variant: Option<PathBuf> = None;
     let mut window_flag = false;
     let mut editor_size: Option<(u32, u32)> = None;
+    let mut editor_hold = false;
     let mut config = app::AppConfig {
         // boot's DirectSound output owns the device; the shell's own
         // AudioOut would open it a second time (its discard renderer only
@@ -699,6 +701,7 @@ pub(crate) fn run_with_theater(
             "--forge" => forge_flag = true,
             "--map-variant" => map_variant = Some(PathBuf::from(val()?)),
             "--window" => window_flag = true,
+            "--editor-hold" => editor_hold = true,
             "--editor-size" => editor_size = Some(editor::size(&val()?)?),
             "--level" => level_flag = Some(val()?),
             "--game-variant" => game_variant = Some(PathBuf::from(val()?)),
@@ -758,6 +761,7 @@ pub(crate) fn run_with_theater(
         timeline: config.scripted_input.is_some(),
         forge: forge_flag,
         map_variant: map_variant.is_some(),
+        hold: editor_hold,
     })?;
     let editor_bots = editor::bots(
         editor.is_some(),
@@ -768,6 +772,9 @@ pub(crate) fn run_with_theater(
         // A tool holds this game: no window of its own unless asked, and
         // a focus change never pauses it.
         config.hidden = !mode.window;
+        // The level boots straight in, with no loading screen; --editor-hold
+        // pauses it once loaded (docs/apps/studio/game-view.md, "Own mode").
+        boot::level_boot::set_editor(mode.hold);
         config.pause_on_focus_loss = false;
         if let Some(size) = editor_size {
             // The picture is the size of the tool's view, not the default window.

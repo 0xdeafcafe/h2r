@@ -568,6 +568,7 @@ impl Play {
             forge: false,
             map_variant_file: None,
             size: None,
+            hold: false,
         })
     }
 }

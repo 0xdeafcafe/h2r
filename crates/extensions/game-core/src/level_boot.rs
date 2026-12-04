@@ -29,7 +29,7 @@ use std::collections::VecDeque;
 use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use agent::sim::calls::{Arg, GameStep};
 use anyhow::{Context, Result, bail};
@@ -602,6 +602,46 @@ impl PerfFrom {
 
 static LOADED_AT: AtomicU64 = AtomicU64::new(u64::MAX);
 
+static EDITOR: AtomicBool = AtomicBool::new(false);
+static HOLD: AtomicBool = AtomicBool::new(false);
+static HOLDER: std::sync::Mutex<Option<Arc<dyn Fn() + Send + Sync>>> = std::sync::Mutex::new(None);
+
+/// `h2 play --editor [--editor-hold]`: a tool holds this game. The level
+/// boots straight in with no loading screen; with `hold` the game pauses
+/// as the level loads, and the tool resumes it (`session.resume`) when it
+/// wants the level to run (docs/apps/studio/game-view.md, "Own mode").
+pub fn set_editor(hold: bool) {
+    EDITOR.store(true, Ordering::Relaxed);
+    HOLD.store(hold, Ordering::Relaxed);
+}
+
+/// Whether the level boot is for a tool (see [`set_editor`]).
+pub fn editor() -> bool {
+    EDITOR.load(Ordering::Relaxed)
+}
+
+/// Whether the editor-mode game is to hold once its level is loaded.
+pub fn hold_requested() -> bool {
+    HOLD.load(Ordering::Relaxed)
+}
+
+/// What the hold does: `boot` gives it the agent's pause once that exists.
+pub fn set_holder(holder: Arc<dyn Fn() + Send + Sync>) {
+    *HOLDER.lock().unwrap_or_else(|e| e.into_inner()) = Some(holder);
+}
+
+/// The hold of an editor-mode level that has just loaded: `holder` runs when
+/// `hold` is asked for. `true` when it ran.
+fn hold_loaded(hold: bool, holder: Option<&Arc<dyn Fn() + Send + Sync>>) -> bool {
+    match holder {
+        Some(holder) if hold => {
+            holder();
+            true
+        }
+        _ => false,
+    }
+}
+
 /// The present count when the level activated, once it has.
 pub fn loaded_at() -> Option<u64> {
     let v = LOADED_AT.load(Ordering::Relaxed);
@@ -869,7 +909,7 @@ pub fn install(
         .map_err(|e| anyhow::anyhow!("level boot: {e}"))?;
     let Some(req) = req else { return Ok(()) };
     rt.memory().map_zeroed(BUFFER, 0x2000, Permissions::RW)?;
-    if loading_widget::eligible(&req, show_campaign_loading) {
+    if loading_widget::eligible(&req, show_campaign_loading, editor()) {
         rt.memory().set_u8(REQUEST_TAKEN, loading_widget::ARMED)?;
         logging::info!(target: "level_boot", "widget: armed for {} (waiting for the shell's root-screen request at 0x1484df)", req.name);
         registry.add(&loading_widget::CampaignWidget(req, local_profile))
@@ -942,6 +982,10 @@ impl hooks::Feature for LoadedMark {
                 Some((mode, path)) if is_wanted(req.as_deref(), mode, &path) => {
                     let n = crate::presents::presents();
                     LOADED_AT.store(n, Ordering::Relaxed);
+                    let holder = HOLDER.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    if hold_loaded(hold_requested(), holder.as_ref()) {
+                        logging::info!(target: "level_boot", "editor hold: paused at present {n}");
+                    }
                     logging::info!(target: "level_boot", "{} loaded at present {n}", short(&path));
                 }
                 Some((MODE_MAINMENU, _)) if req.is_some() && loading_widget::awaiting_campaign(&o.guest()) => {}
@@ -1074,6 +1118,20 @@ fn run_from(
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn editor_mode_holds_the_loaded_level_only_when_asked() {
+        let ran = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let r = Arc::clone(&ran);
+        let holder: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+            r.fetch_add(1, Ordering::SeqCst);
+        });
+        assert!(!hold_loaded(false, Some(&holder)), "no hold asked");
+        assert!(!hold_loaded(true, None), "nothing to hold with");
+        assert_eq!(ran.load(Ordering::SeqCst), 0);
+        assert!(hold_loaded(true, Some(&holder)));
+        assert_eq!(ran.load(Ordering::SeqCst), 1);
+    }
 
     #[test]
     fn level_menu_replacement_chains_with_frame_item_observers() {

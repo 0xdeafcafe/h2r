@@ -20,6 +20,9 @@ pub struct EditorMode {
     /// `--forge`: the level boots as a Forge session
     /// (docs/extensions/forge/forge-editing.md, "Starting in Forge").
     pub forge: bool,
+    /// `--editor-hold`: the game pauses as soon as the level is loaded and
+    /// runs when the tool resumes it (`host.pause {on: false}`).
+    pub hold: bool,
 }
 
 /// What the rest of the command line asked for, as far as editor mode
@@ -42,6 +45,8 @@ pub struct Asked {
     pub forge: bool,
     /// `--map-variant FILE`.
     pub map_variant: bool,
+    /// `--editor-hold`.
+    pub hold: bool,
 }
 
 /// The mode for these flags, or why the combination is refused.
@@ -55,6 +60,9 @@ pub fn check(a: Asked) -> Result<Option<EditorMode>> {
         }
         if a.forge {
             bail!("--forge is for --editor: a plain h2 play enters Forge from a lobby's Mode row");
+        }
+        if a.hold {
+            bail!("--editor-hold is for --editor: a plain h2 play runs the level as soon as it loads");
         }
         if a.size {
             bail!("--editor-size is for --editor: a plain h2 play opens a window of its own size");
@@ -73,7 +81,7 @@ pub fn check(a: Asked) -> Result<Option<EditorMode>> {
     if a.timeline {
         bail!("--editor takes its input from the tool that holds it: remove --input-timeline");
     }
-    Ok(Some(EditorMode { window: a.window, forge: a.forge }))
+    Ok(Some(EditorMode { window: a.window, forge: a.forge, hold: a.hold }))
 }
 
 /// `--editor-size WxH`: the size of the hidden window, in points, and so of
@@ -193,11 +201,21 @@ mod tests {
 
     #[test]
     fn editor_mode_boots_a_level_with_no_window_unless_asked() {
-        assert_eq!(check(editor()).unwrap(), Some(EditorMode { window: false, forge: false }));
+        assert_eq!(check(editor()).unwrap(), Some(EditorMode { window: false, forge: false, hold: false }));
         assert_eq!(
             check(Asked { window: true, ..editor() }).unwrap(),
-            Some(EditorMode { window: true, forge: false })
+            Some(EditorMode { window: true, forge: false, hold: false })
         );
+    }
+
+    #[test]
+    fn editor_hold_is_an_editor_flag_that_reaches_the_mode() {
+        assert_eq!(
+            check(Asked { hold: true, ..editor() }).unwrap(),
+            Some(EditorMode { window: false, forge: false, hold: true })
+        );
+        let e = check(Asked { hold: true, ..Asked::default() }).unwrap_err().to_string();
+        assert!(e.contains("--editor-hold is for --editor"), "{e}");
     }
 
     #[test]
@@ -216,11 +234,11 @@ mod tests {
     fn forge_is_an_editor_start_and_a_map_variant_needs_it() {
         assert_eq!(
             check(Asked { forge: true, ..editor() }).unwrap(),
-            Some(EditorMode { window: false, forge: true })
+            Some(EditorMode { window: false, forge: true, hold: false })
         );
         assert_eq!(
             check(Asked { forge: true, map_variant: true, ..editor() }).unwrap(),
-            Some(EditorMode { window: false, forge: true })
+            Some(EditorMode { window: false, forge: true, hold: false })
         );
         let plain = check(Asked { forge: true, ..Asked::default() }).unwrap_err().to_string();
         assert!(plain.contains("--forge is for --editor"), "{plain}");

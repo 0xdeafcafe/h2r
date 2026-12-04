@@ -1637,6 +1637,12 @@ fn run_configured(
         a.agent
             .collision_traces()
             .bind(&loaded.runtime, lockstep_on || film.is_some());
+        if level_boot::hold_requested() {
+            // An editor-mode game boots frozen: the level's load pauses it
+            // (level_boot::set_editor).
+            let agent = a.agent.clone();
+            level_boot::set_holder(Arc::new(move || agent.hold()));
+        }
         agent::editor::install(&a.agent, editor_link.clone());
         agent::editor::install_scene(&a.agent, editor_link.clone());
         debug_menu_glue::install(

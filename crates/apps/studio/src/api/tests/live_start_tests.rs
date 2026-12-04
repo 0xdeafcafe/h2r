@@ -62,3 +62,29 @@ fn live_with_no_game_starts_the_own_game_once_and_shows_it_starting() {
     app.world_live_wanted();
     assert!(app.pairing.requests.is_empty());
 }
+
+#[test]
+fn the_live_game_boots_held_and_full_releases_it_once() {
+    use crate::play::pair::Request;
+    let t = Temp::new("world-live-hold");
+    let mut app = app(&t);
+    app.pairing.published = Some(json!({"state": "none"}));
+    let mut view = crate::play::Play::new().link_view(&app);
+    view.can_play = true;
+    app.pairing.link = Some(std::sync::Arc::new(view));
+    // The auto start asks for a held launch.
+    app.world_live_wanted();
+    assert_eq!(app.pairing.requests, [Request::StartOwn]);
+    assert!(app.pairing.hold_next);
+    // Not held yet (no launch happened): Full has nothing to release.
+    app.pairing.requests.clear();
+    app.world_release();
+    assert!(app.pairing.requests.is_empty());
+    // The launch took the hold: Full resumes it once.
+    app.pairing.hold_next = false;
+    app.pairing.held = true;
+    app.world_release();
+    app.world_release();
+    assert_eq!(app.pairing.requests, [Request::Resume]);
+    assert!(!app.pairing.held);
+}
