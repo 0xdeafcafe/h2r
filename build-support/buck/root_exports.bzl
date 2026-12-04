@@ -154,6 +154,7 @@ def root_exports():
             "content/modes/rules/zombies.rules",
             "content/new-map/courtyard.yaml",
             "content/new-map/empty.yaml",
+            "content/new-map/range.yaml",
             "content/pogo/README.md",
             "content/pogo/data/poses.yaml",
             "content/pogo/kit.yaml",

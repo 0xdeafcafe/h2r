@@ -368,7 +368,15 @@ fn read_part<M: Memory + ?Sized>(m: &M, p: &[u8]) -> Result<Part> {
             Vec::new()
         } else {
             if kind != 5 {
-                return Err(Error::Unsupported(format!("cache vertex type {kind}")));
+                // Custom Edition's plasma cannon is type 4 (the 68-byte
+                // vertex). Its part's `+0x64` is not a table address in
+                // tag memory (infinity.map: 0x33f680, below the tag data
+                // that starts at 0x40440000), so the vertices are in the
+                // map's model data, which this reader does not follow.
+                // docs/tools/h1/objects/models.md, "Halo 1 Xbox `mode`".
+                return Err(Error::Unsupported(format!(
+                    "cache vertex type {kind} (the part's vertex entry is outside tag memory: Custom Edition's own model data layout is not read)"
+                )));
             }
             let entry = m.read(u32_at(p, 0x64), 8)?;
             let bytes = m.read(u32_at(entry, 4), count * COMPRESSED_VERTEX_LEN)?;

@@ -124,7 +124,7 @@ so geometry 0 is the most detailed.
 | `48` | u32: strip length **less two** | V1: with this count every index is below the vertex count and the strip is followed by `ffff` padding |
 | `4c` | u32: address of the strip's u16 indices | V1 |
 | `50` | u32: address of this part's entry in the index table (index header `+0x1c`) | V1, not needed |
-| `54` | u32 vertex type; 5 on every part (compressed) | V1 |
+| `54` | u32 vertex type; 5 on every part (compressed) on the Xbox. Custom Edition's plasma cannon has 4 (the 68-byte vertex): its `+0x64` is not an address in tag memory (infinity.map: `0x33f680`, below the tag data), so the vertices are in the map's model data, which the reader does not follow and names as `unsupported: cache vertex type 4` | V1 |
 | `58` | u32 vertex count | V1 |
 | `60` | u32 offset of the vertices in the model data | V1 (consecutive parts differ by count x 32), not needed |
 | `64` | u32: address of this part's entry in the vertex table (index header `+0x14`); the entry's `+4` is the vertices' address | V1 |

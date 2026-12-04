@@ -1,7 +1,7 @@
 # Button icons for the device in use
 
 Status: Built. Unit tested on synthetic fonts; the game's own text path is under "Not verified".
-Code: `crates/extensions/game-core/src/icons.rs`, `crates/extensions/game-core/src/title_prompt.rs`, `crates/formats/font/src/icons/`, `crates/platform/input/src/active.rs`. Tests: listed under "Tests".
+Code: `crates/formats/font/src/h1_weapons/`, `crates/tools/h1-assets/src/glyphs/`, `crates/extensions/game-core/src/icons.rs`, `crates/extensions/game-core/src/title_prompt.rs`, `crates/formats/font/src/icons/`, `crates/platform/input/src/active.rs`. Tests: listed under "Tests".
 Switch: `H2_ICONS` (`--icons`), see [switches.md](../../runtime/switches.md).
 
 Halo 2 draws button prompts ("Press X to pick up", the menu legends, the
@@ -309,6 +309,62 @@ icons over its own keyboard and pads ([web-runtime.md](../../runtime/web-runtime
 | `xbox` | retail; nothing is installed |
 | `xbox360`, `playstation`, `keyboard`, `remote`, `steam` | that set, always |
 
+## Halo 1 weapon glyphs
+
+Halo 2's pickup and swap rows end in a picture of the weapon, a glyph at
+U+E112..U+E12B in the conduit fonts. Halo 1's weapons have none, so
+`h2 import halo1` draws one for each from the weapon's own render model, and
+the `glyphs` kit adds them to every font at code units of their own.
+
+| Piece | Where |
+|---|---|
+| Slots and code units | `font::h1_weapons`: U+E700 + slot, 14 slots (assault rifle, pistol, sniper rifle, shotgun, rocket launcher, plasma pistol, plasma rifle, needler, flamethrower, fuel rod gun, energy sword, frag grenade, plasma grenade, Custom Edition's plasma cannon) |
+| Drawing from a model | `h1_assets::glyphs` |
+| Grenades | `font::h1_weapons::grenade`, shapes drawn in code like the button icons; no retail pixel is copied |
+| The file | `<data>/h1/weapon-glyphs.h1wg` (`content::store::h1_weapon_glyphs`), written by the import, read at boot; no image is in the repository |
+| Into the fonts | `KitInputs::weapon_glyphs`, then `kits::glyphs` after the gear and the marks (`workspace::kits`) |
+| Into the rows | `h1_assets::text::events`: a weapon's pickup argument is its glyph's code unit when the weapon is drawable, else its authored silhouette |
+
+**Retail's glyphs** (read from the disc, `conduit-16`): white, `x_offset` 0,
+advance the width, flush to the bounding box, the top 19 pixels above the
+baseline (the font's ascent), 18 to 23 pixels tall (most 22) and at most 100
+wide, the barrel to the right. They use the alpha levels 0, 3, 4, 7, 8, 11,
+12 and 15 of 15: fill 7, outline and creases 11, the brightest lines 15.
+
+**Drawing a weapon** (`h1_assets::glyphs`):
+
+1. The view comes from the model's markers, not from its longest axis. The
+   barrel is the muzzle marker (`primary trigger`, else `fire`, `flare`) less
+   the grip (the mean of the `hand` markers, else `ground point`), in the
+   ground plane, because a hand sits below the barrel; a barrel within 32
+   degrees of x or y is looked at along that axis, and the markers' sign puts
+   it to the right. A barrel mostly along z (the flamethrower's) is looked at
+   along the markers' own direction, tilt included. Up is model z, or the
+   broader horizontal axis for a standing barrel. A weapon with no such
+   markers is the error `NoBarrel`, not a guess.
+2. Side-on, at eight times the size, the model goes into depth, part and
+   normal buffers. Depth steps (bright), part seams and normal creases (line)
+   and the silhouette's inner edge (outline) are averaged to the final size
+   and snapped to the retail levels; a tip that would fall under the faintest
+   level is held at it, so the glyph is flush.
+3. One scale for every weapon, `PX_PER_UNIT` (the assault rifle's height at
+   22 pixels), so a pistol is not as tall as the sniper rifle; then clamped to
+   18..=23 pixels tall and at most 100 wide, so a tall weapon is shrunk and the
+   sniper rifle, which would be wider than 100, is drawn a little squeezed.
+
+The import draws each weapon of every source it opens, imported already or
+not, that the set lacks. A weapon that cannot be drawn is named in the import's
+output: the Custom Edition plasma cannon is stored with vertex type 4, whose
+vertex entry is outside the tag memory the reader follows, so it reads as
+`unsupported: cache vertex type 4` ([models.md](../../tools/h1/objects/models.md))
+and keeps its authored silhouette in the prompt. `h1_weapons::VERSION` is the
+file's version: a file of another version is drawn again.
+
+The preview sheet (`cargo xtask test -p h1-assets --disc -E
+'test(glyph_preview_sheet)'`, an ignored disc test) draws every glyph beside
+retail's and builds a pickup line each way through the patched font. Its
+output stays outside the repository.
+
 ## Limits and open questions
 
 - Automatic physical-pad discovery needs the combined player-one pad, as
@@ -370,6 +426,15 @@ All use synthetic fonts and in-memory files.
   follows the device; a fixed set ignores it; only font files are rewritten.
   Synthetic generated handlers verify both hook argument offsets, preserve
   the high word and neighbouring arguments, and execute the original handler.
+
+- `font::h1_weapons`: slots and code units, grenades in retail's metrics, a set
+  surviving its file, glyphs going into a font and back out unchanged.
+- `h1_assets::glyphs`: the barrel to the right for models facing every way, a
+  diagonal and a leaning standing barrel, markers over the longer side, one
+  scale inside retail's range, interior line work.
+- `h1_assets::text`: a weapon's prompt row names its glyph's code unit and the
+  patched font draws it; a weapon with no model keeps its plain row.
+- `workspace::kit_tests`: the `glyphs` kit adds the weapon glyphs after the gear.
 
 ## Offline previews
 

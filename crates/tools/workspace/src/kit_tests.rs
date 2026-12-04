@@ -182,6 +182,7 @@ fn the_glyphs_kit_gives_every_font_the_icon_sets_then_the_gear() {
         .with_kits(KitInputs {
             cards: None,
             icons: Some(icons()),
+            ..Default::default()
         })
         .observing_fonts(move |p, b| served.lock().unwrap().push((p.into(), b.to_vec())));
     assert!(!r.is_empty());
@@ -220,6 +221,41 @@ fn the_glyphs_kit_gives_every_font_the_icon_sets_then_the_gear() {
             ("maps\\fonts\\again".to_owned(), out),
         ]
     );
+}
+
+/// The Halo 1 weapons' glyphs the import drew go into every font after the
+/// gear, each at its own code unit, and come back out of the served font as
+/// they were drawn.
+#[test]
+fn the_glyphs_kit_adds_the_halo_1_weapon_glyphs_after_the_gear() {
+    use font::h1_weapons::{self, Set};
+    let mut set = Set::new();
+    let pistol = h1_weapons::grenade(true);
+    set.put(1, pistol.clone());
+    set.put(11, h1_weapons::grenade(false));
+    let mut r = PackageRewrite::new(vec![package("core")]).with_kits(KitInputs {
+        weapon_glyphs: Some(Arc::new(set.clone())),
+        ..Default::default()
+    });
+    let blank = blank_font();
+    let out = r.rewrite("maps\\fonts\\blank", &blank).unwrap();
+    // The gear first, then the weapons.
+    let gear = bot_mark::patch("maps\\fonts\\blank", &blank).unwrap();
+    assert_eq!(Some(out.clone()), set.patch(&gear));
+    let f = font::Font::parse(&out).unwrap();
+    f.validate().unwrap();
+    for (slot, want) in [(1, &pistol), (11, set.get(11).unwrap())] {
+        let g = f.glyph(h1_weapons::unit(slot)).unwrap();
+        let back: Vec<u8> = g.pixels.iter().map(|p| (p >> 12) as u8).collect();
+        assert_eq!(back, want.alpha, "slot {slot}");
+    }
+    assert!(font::gear::replacement(&f).is_none(), "the gear is in too");
+    // A font that holds them all is left alone.
+    assert_eq!(r.rewrite("maps\\fonts\\again", &out), None);
+    // Without the set no weapon glyph is added.
+    let mut plain = PackageRewrite::new(vec![package("core")]);
+    let none = plain.rewrite("maps\\fonts\\blank", &blank).unwrap();
+    assert!(!h1_weapons::has_glyph(&font::Font::parse(&none).unwrap(), h1_weapons::unit(1)));
 }
 
 /// Without the boot's icon sets the kit is the gear alone.
@@ -345,6 +381,7 @@ fn the_campaign_cards_kit_serves_mainmenu_as_the_card_rewrite_did() {
     let mut r = PackageRewrite::new(vec![package("halo1")]).with_kits(KitInputs {
         cards: Cards::new(cards.clone(), Arc::clone(&table)),
         icons: None,
+        ..Default::default()
     });
     assert!(!r.is_empty());
     assert!(r.wants(MAINMENU));
@@ -370,6 +407,7 @@ fn the_cards_need_the_kit_in_the_set_and_cards_to_add() {
     let off = PackageRewrite::new(vec![]).with_kits(KitInputs {
         cards: Cards::new(cards, Table::default()),
         icons: None,
+        ..Default::default()
     });
     assert!(!off.wants(MAINMENU));
     // The kit with no cards (no campaign): mainmenu is left as it is.
@@ -388,6 +426,7 @@ fn a_mainmenu_holding_the_cards_is_left_as_it_is() {
     let mut r = PackageRewrite::new(vec![package("halo1")]).with_kits(KitInputs {
         cards: Cards::new(cards.clone(), Arc::clone(&table)),
         icons: None,
+        ..Default::default()
     });
     assert_eq!(r.rewrite(MAINMENU, &carded.map), None);
     assert_eq!(*table.lock().unwrap(), carded.table);
@@ -439,6 +478,7 @@ fn the_rewrite_caches_mainmenu_with_the_cards_under_the_kit_s_key() {
             .with_kits(KitInputs {
                 cards: Cards::new(cards.clone(), Arc::clone(&table)),
                 icons: None,
+                ..Default::default()
             })
             .with_cache(&data.0);
         let bytes = r.rewrite(MAINMENU, &original).unwrap();

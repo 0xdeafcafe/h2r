@@ -157,6 +157,9 @@ pub struct KitInputs {
     /// `glyphs`: the button icon sets, which go into every font before the
     /// gear and the other marks (`game::icons::Icons::patch_font`).
     pub icons: Option<Arc<Icons>>,
+    /// `glyphs`: the Halo 1 weapons' pickup glyphs `h2 import halo1` drew
+    /// (`font::h1_weapons`), added to every font after the marks.
+    pub weapon_glyphs: Option<Arc<font::h1_weapons::Set>>,
 }
 
 /// What the boot does with each font file and the font table as the game
@@ -313,7 +316,12 @@ impl PackageRewrite {
     /// the observer.
     fn font(&mut self, path: &str, original: &[u8]) -> Option<Vec<u8>> {
         let out = if self.has_kit(Kit::Glyphs) && is_font_file(path) {
-            kits::glyphs(path, original, self.inputs.icons.as_deref())
+            kits::glyphs(
+                path,
+                original,
+                self.inputs.icons.as_deref(),
+                self.inputs.weapon_glyphs.as_deref(),
+            )
         } else {
             None
         };
