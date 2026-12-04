@@ -56,6 +56,20 @@ fn install_ui_docs(ui: &workspace::Loaded) {
     }
 }
 
+/// The `ui` package's docs from this build's set ([`baked`]), installed
+/// once: the docs the boot itself installs, so its later install agrees.
+/// For work that registers the features before the boot reads the set.
+pub fn install_set_ui_docs() {
+    static DONE: OnceLock<()> = OnceLock::new();
+    DONE.get_or_init(|| {
+        let (loaded, problems) = baked();
+        match loaded.iter().find(|p| p.package.name() == "ui") {
+            Some(ui) => install_ui_docs(ui),
+            None => panic!("the ui package is not in this build's set: {}", problems.join("; ")),
+        }
+    });
+}
+
 /// The UI's docs for a tool that runs without a game boot (`h2 ui preview`,
 /// Studio): the checkout's `content/ui` through the package reader, else the
 /// `ui` package boot carries. A problem reading either is the error.
