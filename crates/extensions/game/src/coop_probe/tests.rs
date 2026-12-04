@@ -575,7 +575,7 @@ fn a_larger_co_op_stays_joinable_and_due_up_to_its_limit() {
 #[test]
 fn the_limit_is_the_hosts_setting_and_a_guest_follows_the_host() {
     let arm = Arm::session();
-    assert_eq!(arm.max_players(), MAX_PLAYERS, "retail by default");
+    assert_eq!(arm.max_players(), CEILING, "the engine's own by default");
     assert_eq!(arm.set_max_players(4), 4);
     assert_eq!(arm.set_max_players(1), MAX_PLAYERS, "held to 2");
     assert_eq!(arm.set_max_players(99), CEILING, "held to 16");
@@ -590,8 +590,8 @@ fn the_limit_is_the_hosts_setting_and_a_guest_follows_the_host() {
     assert_eq!(arm.limit_for(&guest), CEILING);
     assert_eq!(
         Arm::forced(None).max_players(),
-        MAX_PLAYERS,
-        "the probe stays at two"
+        CEILING,
+        "the probe follows it"
     );
 }
 

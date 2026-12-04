@@ -63,7 +63,7 @@ So the engine runs 16 players already. What holds at two is the data
 ### 13.2 What the code does for N players
 
 **Stage 1a** (`coop.max_players`, `H2_COOP_MAX_PLAYERS`, 2 to 16, default
-2, the host's value counts; `coop_probe`, `coop_live`):
+16, the host's value counts; `coop_probe`, `coop_live`):
 
 - the session start's window shows one peer and, for more than two
   players, two players until `OPTIONS_NEW`, then puts both back (the

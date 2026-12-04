@@ -1020,7 +1020,7 @@ impl Default for Arm {
             forced: false,
             on: AtomicBool::new(false),
             want: Mutex::new(None),
-            max_players: AtomicU32::new(MAX_PLAYERS),
+            max_players: AtomicU32::new(CEILING),
         }
     }
 }

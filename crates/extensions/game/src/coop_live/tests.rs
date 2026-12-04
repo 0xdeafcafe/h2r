@@ -343,7 +343,7 @@ fn start_waits_for_two_consoles_and_the_status_says_who() {
         friends: vec![friend(2, "Bravo", true), friend(3, "Charlie", false)],
         ..Default::default()
     });
-    let (lobby, _) = lobby_with(Arc::clone(&live));
+    let (lobby, arm) = lobby_with(Arc::clone(&live));
     lobby.open_from_menu();
     let rows = HostRows(Arc::clone(&lobby));
     assert_eq!(rows.count(), 6, "fits the list's six item widgets");
@@ -384,8 +384,11 @@ fn start_waits_for_two_consoles_and_the_status_says_who() {
         Chosen::Stepped("coop-live: not ready: waiting for a second console".into())
     );
     assert_eq!(rows.row_texts(ROW_START).unwrap().1, "Not ready");
+    // Over a lowered limit, the status says so.
+    arm.set_max_players(2);
     lobby.observe(Some(session(2, 3)));
     assert_eq!(lobby.status(), "3 players; co-op takes 2");
+    arm.set_max_players(16);
     lobby.observe(Some(session(2, 2)));
     assert_eq!(lobby.status(), "Bravo is in; ready");
     assert_eq!(rows.press(ROW_START), Chosen::Act);
@@ -569,9 +572,9 @@ fn the_retail_co_op_line_is_ours_only_in_a_co_op_session() {
     lobby.open_from_menu();
     let at = lobby.string(COOP_TAKES_TWO).unwrap();
     assert_eq!(at, lobby.texts.address(Texts::id(LINE_SLOT)).unwrap());
-    assert_eq!(lobby.texts.get(LINE_SLOT).unwrap(), LOBBY_LINE);
-    assert!(LOBBY_LINE.contains("one per console"));
-    for line in LOBBY_LINE.split("\r\n") {
+    assert_eq!(lobby.texts.get(LINE_SLOT).unwrap(), lobby_line(16));
+    assert!(lobby_line(16).contains("one per console"));
+    for line in lobby_line(16).split("\r\n") {
         assert!(line.len() <= 52, "{line:?}");
     }
     lobby.leave();
@@ -607,7 +610,7 @@ fn every_co_op_lobby_line_fits_and_none_says_single() {
 fn the_lobby_line_is_ours_from_the_co_op_row_and_says_invite_first_while_alone() {
     // open_retail asks for co-op mode (process-wide).
     let _turn = MODE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let (lobby, _) = lobby_with(Arc::default());
+    let (lobby, arm) = lobby_with(Arc::default());
     lobby.set_text_base(0x5000_0000);
     // At the main menu, then in a split-screen lobby: the game's text.
     assert_eq!(lobby.string(COOP_TAKES_TWO), None);
@@ -639,13 +642,15 @@ fn the_lobby_line_is_ours_from_the_co_op_row_and_says_invite_first_while_alone()
     lobby.observe(Some(session(2, 3)));
     lobby.refresh_line();
     assert_eq!(lobby.texts.get(LINE_SLOT).unwrap(), ONE_PER_CONSOLE);
-    // Too many consoles for the limit.
+    // Too many consoles for a lowered limit.
+    arm.set_max_players(2);
     lobby.observe(Some(session(3, 3)));
     lobby.refresh_line();
     assert_eq!(
         lobby.texts.get(LINE_SLOT).unwrap(),
         "Co-op over Xbox Live takes up to 2 consoles;\r\n3 are in this lobby."
     );
+    arm.set_max_players(16);
     // Another Live row: back to the game's text once out of the session.
     lobby.leave();
     lobby.observe(None);
