@@ -148,6 +148,7 @@ pub mod health;
 pub mod head_audio;
 pub mod head_eyes;
 pub mod render_record;
+pub mod weapon_origin;
 pub mod aim_hit;
 pub mod pickup_cue;
 pub mod grunt_carry_glue;

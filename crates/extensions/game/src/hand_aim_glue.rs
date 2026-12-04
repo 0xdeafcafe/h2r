@@ -452,7 +452,7 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
         return;
     };
     let unit = guest_layout::DatumHandle(m.u32(pc + crate::touch_glue::PC_UNIT).unwrap_or(u32::MAX));
-    let Ok(Some(eye)) = crate::h1_hud_text::weapon::origin::eye(&*m, unit) else {
+    let Ok(Some(eye)) = crate::weapon_origin::eye(&*m, unit) else {
         hand_off(Some(camera));
         note(shut(false));
         release(st, live);

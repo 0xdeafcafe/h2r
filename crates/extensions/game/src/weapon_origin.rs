@@ -1,3 +1,6 @@
+//! Where an attached object and a unit sit in the world (docs/dev/crate-structure.md,
+//! "The `game` split"); `h1_hud_text::weapon` uses it at its old path.
+//!
 //! H1 0x8ba10 and H2 0xba160 both resolve an attached object's local
 //! origin through the parent node. Parent node matrices are in world space.
 use guest_layout::DatumHandle;

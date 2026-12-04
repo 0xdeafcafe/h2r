@@ -627,7 +627,7 @@ fn before_tick(m: &mut runtime::ffi::MemoryGuard<'_>) -> Option<Plan> {
     let carrier = player_body
         .and_then(|b| vec3(&**m, b + VELOCITY).ok())
         .unwrap_or([0.0; 3]);
-    let eye = crate::h1_hud_text::weapon::origin::eye(&**m, DatumHandle(player))
+    let eye = crate::weapon_origin::eye(&**m, DatumHandle(player))
         .ok()
         .flatten();
     let gravity = m

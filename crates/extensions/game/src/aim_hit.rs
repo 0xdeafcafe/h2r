@@ -16,7 +16,7 @@
 //! aiming vector (`unit +0x168`, [`guest_layout::Unit::AIM`]; the held
 //! weapon's targeting ray `0x000cf3d0` follows it, docs/retail/live-gamestate-objects.md,
 //! "Unit aim, held weapon"), the sight point is the unit eye
-//! (`h1_hud_text::weapon::origin::eye`, `0x000cafc0`). We cast the same
+//! (`weapon_origin::eye`, `0x000cafc0`). We cast the same
 //! ray with the same flags, scale and ignore, read-only
 //! (`sim_collision::queries::abi::query::trace`, the planner the agent's
 //! `collision.trace` runs): nothing is scattered or marked, so the
@@ -111,7 +111,7 @@ pub fn ray(mem: &dyn GuestMemory, user: u32) -> Result<Option<Ray>, MemFault> {
     let pc = base.wrapping_add(crate::touch_glue::PC_HEADER + crate::touch_glue::PC_STRIDE * user);
     let unit = DatumHandle(mem.u32(pc + crate::touch_glue::PC_UNIT)?);
     let Some((_, body)) = objects::get(mem, unit)? else { return Ok(None) };
-    let Some(start) = crate::h1_hud_text::weapon::origin::eye(mem, unit)? else { return Ok(None) };
+    let Some(start) = crate::weapon_origin::eye(mem, unit)? else { return Ok(None) };
     let at = |axis: u32| mem.f32(body.addr + Unit::AIM.offset + 4 * axis);
     let aim = [at(0)?, at(1)?, at(2)?];
     let root = root(mem, unit)?;
@@ -183,7 +183,7 @@ pub fn assist_target(mem: &dyn GuestMemory, unit_handle: DatumHandle) -> Result<
         return Ok(None);
     }
     let Some((_, tbody)) = objects::get(mem, target)? else { return Ok(None) };
-    Ok(Some(match crate::h1_hud_text::weapon::origin::eye(mem, target)? {
+    Ok(Some(match crate::weapon_origin::eye(mem, target)? {
         Some(p) => p,
         None => tbody.position(mem)?,
     }))
@@ -197,7 +197,7 @@ pub fn shot(mem: &dyn GuestMemory, user: u32) -> Result<Option<Shot>, MemFault> 
     let pc = base.wrapping_add(crate::touch_glue::PC_HEADER + crate::touch_glue::PC_STRIDE * user);
     let unit_handle = DatumHandle(mem.u32(pc + crate::touch_glue::PC_UNIT)?);
     let Some((_, body)) = objects::get(mem, unit_handle)? else { return Ok(None) };
-    let Some(origin) = crate::h1_hud_text::weapon::origin::eye(mem, unit_handle)? else { return Ok(None) };
+    let Some(origin) = crate::weapon_origin::eye(mem, unit_handle)? else { return Ok(None) };
     let (yaw, pitch) = (mem.f32(pc + crate::touch_glue::PC_YAW)?, mem.f32(pc + crate::touch_glue::PC_PITCH)?);
     if !(yaw.is_finite() && pitch.is_finite()) {
         return Ok(None);
@@ -207,7 +207,7 @@ pub fn shot(mem: &dyn GuestMemory, user: u32) -> Result<Option<Shot>, MemFault> 
     let score = mem.f32(body.addr + Unit::SHOT_ASSIST_SCORE.offset)?;
     if target.0 != u32::MAX && target.0 != 0 && score.is_finite() && score > 0.0 {
         if let Some((_, tbody)) = objects::get(mem, target)? {
-            let at = match crate::h1_hud_text::weapon::origin::eye(mem, target)? {
+            let at = match crate::weapon_origin::eye(mem, target)? {
                 Some(p) => p,
                 None => tbody.position(mem)?,
             };
@@ -232,7 +232,7 @@ pub fn left_shot(mem: &dyn GuestMemory, user: u32) -> Result<Option<Shot>, MemFa
     let slot = mem.u8(body.addr + Unit::LEFT_WEAPON_INDEX.offset)? as i8;
     let Some(weapon) = Unit::at(body.addr).weapon(mem, slot).ok().flatten() else { return Ok(None) };
     let Some((_, held)) = objects::get(mem, DatumHandle(weapon.0))? else { return Ok(None) };
-    let Some(origin) = crate::h1_hud_text::weapon::origin::position(mem, held)? else { return Ok(None) };
+    let Some(origin) = crate::weapon_origin::position(mem, held)? else { return Ok(None) };
     let dir = sim_bridge::sim_weapon_fire::offhand_aim_for(unit_handle.0, weapon.0);
     Ok(Some(match dir {
         Some(dir) => Shot { origin, dir, assisted: false },

@@ -297,7 +297,6 @@ SPLIT_ALLOW = {("forge", "rules"), ("theater", "rules"), ("theater", "forge"), (
 # Open breaks B1-B18 of the split design: id -> "src>dst" module edges still
 # present. Delete a break's entry when it lands.
 SPLIT_BREAKS = {
-    "B7 weapon origin": "aim_hit>h1_hud_text pickup_cue>h1_hud_text grunt_carry_glue>h1_hud_text hand_aim_glue>h1_hud_text",
     "B9 rules gate/header": "lobby_mode>rules rules_gate>rules rules_header>rules "
         "community_variants>rules "
         "superbounce_mode>rules game_variants>rules variant_page>rules live_glue>rules loaded_map>rules "
