@@ -119,7 +119,7 @@ term skips its code by a pipeline key bit, not by a zero uniform.
 | Fade | Halo 1's framebuffer fade (none, when perpendicular, when parallel) times the fade source, applied the way each blend needs: to alpha, towards white, towards grey or to colour |
 | Depth | read, never written; a decal flag adds the depth bias |
 | Two-sided | cull off |
-| Mirrors | `sgla` and `senv` mirror reflection types need a planar reflection target; the family draws them as their flat cube-map type and logs the gap once |
+| Mirrors | `sgla` and `senv` mirror reflection types follow Settings > Video > Reflections (`graphics.reflections`): at Planar and Full they draw the planar reflection target the ocean uses ([native-water-fog.md](world/native-water-fog.md)); at Retail they draw as their flat cube-map type |
 
 ### Lightmaps
 
@@ -525,6 +525,16 @@ and the `shader.preview` answers
 - The two offset tables for `schi` and `sotr` maps disagree
   (`h1convert/src/textures.rs` `h1_maps_of`, `editor-core/src/halo1_art.rs`);
   the layouts slice settles each from the disc.
+
+## Owner's decisions
+
+| Topic | Decision |
+|---|---|
+| `scex` | built on `schi`'s maths, so Custom Edition maps keep their look |
+| Oracle | an ignored, disc-only test may run a Halo 1 combiner builder in `ir::interp`; nothing ships from it |
+| `sotr` | a hand-written Rust twin of the builder emitting a `PixelShaderDef` through `shaders::psh::wgsl` is a hand port |
+| Fog | Halo 2's fog, dynamic lights and shadows on Halo 1 surfaces: Halo 2 has the same atmospheric and planar fog at higher fidelity |
+| Mirrors | follow the Reflections setting ("Sorting and transparency") |
 
 ## Related
 
