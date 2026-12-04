@@ -249,7 +249,7 @@ fn lighting_stage(f: &ObjectFacts, lighting: Option<&frame_scene::Lighting>) -> 
             "sample": floats(&[l.word(0x1c), l.word(0x20), l.word(0x24)]),
             "colour_count": count, "implementation_byte": l.implementation_byte(), "colour_slots": slots,
             "scene_block": scene_json, "scene_block_copied": copied,
-            // A Dynamic launch scales the direct part of the record by the live sun's
+            // A Dynamic view scales the direct part of the record by the live sun's
             // shadow (`native_render::sun_world`): an object the sun's map does not
             // light (a cinematic's) then loses that share.
             "sun_receive": native_render::sun_world::receive_enabled(),

@@ -850,8 +850,7 @@ fn views_switch(ui: &Ui, app: &mut App) {
 }
 
 /// The Lighting menu beside the views switch: Retail, Vibey and Dynamic,
-/// each with its one line. Retail and Vibey change the game live; Dynamic
-/// starts Studio's own game again with `H2_LIGHTING=dynamic`. The choice
+/// each with its one line; each changes the game live. The choice
 /// is the session's (`Engine::choose_lighting`), applied to each game
 /// Studio starts.
 fn lighting_menu(ui: &Ui, app: &mut App) {

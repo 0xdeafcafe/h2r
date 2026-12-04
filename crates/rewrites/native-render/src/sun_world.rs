@@ -400,15 +400,24 @@ impl SunShared {
     }
 }
 
-/// Whether the launch's Lighting is Dynamic, read once from `H2_LIGHTING`
-/// ([`crate::lighting::lighting`]): the objects' lit passes then compile
-/// with `shaders::psh::PixelOptions::sun_receive`
-/// ([`crate::object_program`]), and their draws bind the sun's group. The
-/// value is a launch one with no row, so a pass compiled while it is off
-/// stays retail's for the process.
+static RECEIVE_LIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Records whether the frame being built has Lighting Dynamic
+/// ([`receive_enabled`]); the frame graph sets it once a frame from the
+/// live options (`frame_graph`).
+pub fn set_receive_live(on: bool) {
+    RECEIVE_LIVE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the live Lighting row is Dynamic, as of the last frame built
+/// ([`set_receive_live`]); the guest-light hook reads it to offer local
+/// shadows. It does not gate any compile: the objects' lit passes always
+/// compile with `shaders::psh::PixelOptions::sun_receive`
+/// ([`crate::object_program`]) and a draw takes the shadow only while its
+/// view is Dynamic ([`crate::object_program_gpu::LitObjects::set_sun_live`]),
+/// so switching the row needs no recompile.
 pub fn receive_enabled() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| crate::lighting::lighting().is_ok_and(|l| l == crate::lighting::Lighting::Dynamic))
+    RECEIVE_LIVE.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// The share of an object's lighting record that is direct light, `0..1`:

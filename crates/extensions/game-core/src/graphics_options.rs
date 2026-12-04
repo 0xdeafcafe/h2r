@@ -65,10 +65,11 @@ pub static LIGHTING: Def = row!(
     "graphics.lighting",
     "Lighting",
     "Retail is the game's own lights. Vibey is retail lighting plus a live sun and its shadows, in the spirit of the 2003 E3 demo, \
-     with the 16 best lights per pixel: about 1 ms a frame more at 4x on a base M3 (an estimate).",
+     with the 16 best lights per pixel: about 1 ms a frame more at 4x on a base M3 (an estimate). \
+     Dynamic is Vibey plus the live sun over split lightmaps, the sun's shadow on objects and shadows from the lights.",
     "H2_LIGHTING",
     Some(lighting_env),
-    [choice(0, "retail", "Retail"), choice(1, "vibey", "Vibey")],
+    [choice(0, "retail", "Retail"), choice(1, "vibey", "Vibey"), choice(2, "dynamic", "Dynamic")],
     LIGHTING_ALIASES
 );
 
@@ -233,12 +234,12 @@ pub static AMBIENT_OCCLUSION: Def = row!(
 
 /// `H2_LIGHTING` also takes the relight review values
 /// (docs/rewrites/native-render/lighting/relighting-review.md): launch values with no row, read
-/// by `native_render::lighting`; here they leave the row at Retail.
+/// by `native_render::lighting`; here they leave the row at Retail. `dynamic` is a row value.
 fn lighting_env(text: &str) -> Result<Value, String> {
     let t = text.trim();
-    // The relight review values and Dynamic are launch values with no row
+    // The relight review values are launch values with no row
     // (native_render reads them): the row stays at Retail.
-    if ["relight-on", "relight-off", "dynamic"].iter().any(|v| t.eq_ignore_ascii_case(v)) {
+    if ["relight-on", "relight-off"].iter().any(|v| t.eq_ignore_ascii_case(v)) {
         return Ok(Value::Int(0));
     }
     LIGHTING.parse(t)
@@ -569,10 +570,10 @@ mod tests {
     }
 
     #[test]
-    fn dynamic_is_a_launch_value_and_leaves_the_row_at_retail() {
+    fn dynamic_is_a_row_value() {
         let (s, problems) = with_env(&[("H2_LIGHTING", "dynamic")]);
         assert!(problems.is_empty(), "{problems:?}");
-        assert_eq!(get(&s, &LIGHTING), 0);
+        assert_eq!(get(&s, &LIGHTING), 2);
     }
 
     /// A value the game does not offer runs the setting at its default,

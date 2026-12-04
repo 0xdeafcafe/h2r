@@ -52,9 +52,9 @@ const ENGINE: MethodDef = def(
 
 const LIGHTING: MethodDef = def(
     m::WORLD_LIGHTING,
-    "The lighting of Studio's own game (docs/apps/studio/game-view.md, \"Lighting\"): `retail`, `vibey` or `dynamic`, the World's Lighting menu. With no `mode` it reads the session's choice. `retail` and `vibey` send `settings.set graphics.lighting` to the paired game; `dynamic` is launch only, so Studio's own game is started again with `H2_LIGHTING=dynamic` (and again without it when a live mode follows). The choice is kept for the session and applies to each game Studio starts; with no game it waits for the next start. No package, tag or sim state changes",
+    "The lighting of Studio's own game (docs/apps/studio/game-view.md, \"Lighting\"): `retail`, `vibey` or `dynamic`, the World's Lighting menu. With no `mode` it reads the session's choice. Each choice sends `settings.set graphics.lighting` to the paired game, live. The choice is kept for the session and applies to each game Studio starts; with no game it waits for the next start. No package, tag or sim state changes",
     r#"{"mode?":"retail|vibey|dynamic"}"#,
-    r#"{"mode":"retail|vibey|dynamic|null","paired":"boolean","modes":"[{name,label,live,about}]"}"#,
+    r#"{"mode":"retail|vibey|dynamic|null","paired":"boolean","modes":"[{name,label,about}]"}"#,
     r#"{"mode":"vibey"}"#,
 );
 
@@ -179,7 +179,7 @@ fn inspect_mode(app: &mut App, p: &P) -> Reply {
 }
 
 /// `world.lighting`: the session's lighting choice, applied by
-/// `Play::engine_pump` (a setting for a live mode, a relaunch for Dynamic).
+/// `Play::engine_pump` (a `settings.set graphics.lighting`).
 fn lighting(app: &mut App, p: &P) -> Reply {
     if let Some(text) = p.opt_str("mode")? {
         let mode = Lighting::parse(text)
@@ -188,7 +188,7 @@ fn lighting(app: &mut App, p: &P) -> Reply {
     }
     let modes: Vec<Value> = Lighting::ALL
         .iter()
-        .map(|l| json!({"name": l.name(), "label": l.label(), "live": l.live(), "about": l.blurb()}))
+        .map(|l| json!({"name": l.name(), "label": l.label(), "about": l.blurb()}))
         .collect();
     let mode = app.pairing.engine.lighting.map(Lighting::name);
     Ok(json!({"mode": mode, "paired": app.pairing.published.is_some(), "modes": modes}))

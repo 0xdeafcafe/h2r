@@ -463,7 +463,7 @@ impl Worker {
             && look.textures.contains(&LightStage::DepthShadow);
         // In Lighting Dynamic it also gets the local lights' lookup in place
         // of the compare (docs/rewrites/native-render/lighting/dynamic-lighting.md, slice 6).
-        let dynamic = compares && native_render::sun_world::receive_enabled();
+        let dynamic = compares;
         let (program, sharp, local, buffer) = match (key.model, model) {
             (Some((model, section)), Some(lights)) => {
                 let class = key.vertex_class;
