@@ -45,6 +45,7 @@ pub mod math;
 mod mesh;
 mod op;
 mod ops;
+pub mod seams;
 mod select;
 mod triangulate;
 mod validate;

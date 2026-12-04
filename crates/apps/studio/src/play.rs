@@ -44,6 +44,7 @@ pub mod grip;
 pub mod vr;
 pub mod render_passes;
 pub mod engine;
+pub mod inspect;
 pub mod stage;
 mod subject;
 pub use edits::Apply;
@@ -1033,6 +1034,7 @@ impl Play {
         self.drive_overlays(app);
         self.drive_input(app);
         self.engine_pump(app, now);
+        self.inspect_pump(app);
         self.vr_tick(now);
         self.remember_place(app);
         self.maybe_spawn(app);
@@ -1497,6 +1499,7 @@ impl Play {
             (Purpose::Vr(what), result) => self.vr_answer(app, what, result),
             (Purpose::RenderPasses, result) => self.render_passes_answer(app, &method, result),
             (Purpose::Engine, result) => self.engine_answer(app, &method, result),
+            (Purpose::Inspect, result) => self.inspect_answer(app, &method, result),
             (Purpose::Forge, result) => self.forge_propose_answer(app, result),
             (Purpose::ForgeThings, result) => self.forge_things_answer(app, result),
             (Purpose::Other, _) if method == agent_proto::editor::method::MARKS => {}

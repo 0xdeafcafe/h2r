@@ -202,6 +202,9 @@ fn lenses(a: &Address) -> Vec<(&'static str, &'static str)> {
         Address::Other { kind, .. } if kind == "place" => {
             vec![("primary", "Place"), ("live", "Live"), ("patches", "Patches")]
         }
+        Address::Other { kind, rest } if kind == "game" && crate::app::inspect::place_of(rest) != crate::app::inspect::Place::Other => {
+            vec![("primary", "Face")]
+        }
         Address::Other { kind, .. } if kind == "game" => {
             vec![("primary", "Engine"), ("passes", "Render"), ("live", "Objects")]
         }
@@ -627,6 +630,11 @@ impl Studio {
             (Address::Tag { .. }, lens) if lens != "vr" => self.fields_window(ui, app, gpu, r, actions),
             (Address::Other { kind, .. }, _) if kind == "place" => self.place_window(ui, app, gpu, r, actions),
             (Address::Other { kind, rest }, "primary") if kind == "brush" => brush_lens::window(ui, app, r, rest),
+            (Address::Other { kind, rest }, "primary")
+                if kind == "game" && crate::app::inspect::place_of(rest) != crate::app::inspect::Place::Other =>
+            {
+                super::inspect::face_window(ui, app, r, rest)
+            }
             (Address::Other { kind, .. }, "passes") if kind == "game" => {
                 let window = pinned(ui.window(&self.keys.render_passes), r, WindowFlags::empty());
                 window.build(|| super::render_passes::draw(ui, app, &mut self.play.play));

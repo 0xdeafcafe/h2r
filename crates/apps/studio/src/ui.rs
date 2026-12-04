@@ -14,6 +14,7 @@ pub(crate) mod forge_palette;
 mod forge_thumbnails;
 mod game_view;
 mod frame;
+mod inspect;
 mod layout;
 pub mod library;
 mod source_view;

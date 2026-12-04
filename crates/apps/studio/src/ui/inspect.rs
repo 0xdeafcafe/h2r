@@ -1,0 +1,178 @@
+//! The Face lens and the strip (docs/apps/studio/inspect.md, "A face" and
+//! "Time"): a `game:face/..` or `game:pixel/..` link's bench. The Face is
+//! explained from the open level's `sbsp` (`app::inspect`), so it draws with
+//! no game; the strip's speed and step size are the game's `game_speed` and
+//! the global bar's Step. Every control is a helper of `ui::controls`.
+use dear_imgui_rs::{Ui, WindowFlags};
+
+use super::frame::{self, Rect, pinned};
+use super::controls;
+use crate::app::App;
+use crate::app::graph::Address;
+use crate::app::inspect::{self, Explained, Place, hit_address};
+use crate::play::inspect::{Ask, SPEEDS, STEPS};
+use crate::theme;
+
+fn v3(v: [f32; 3]) -> String {
+    format!("{:.2} {:.2} {:.2}", v[0], v[1], v[2])
+}
+
+fn v2(v: [f32; 2]) -> String {
+    format!("{:.3} {:.3}", v[0], v[1])
+}
+
+/// The face a `game:` address stands for: its own, or the one the pixel's
+/// pick met.
+fn face_of(app: &App, rest: &str) -> Result<String, String> {
+    match inspect::place_of(rest) {
+        Place::Face(_) => Ok(rest.to_owned()),
+        Place::Pixel => app
+            .pairing
+            .inspect
+            .hits
+            .get(&format!("game:{rest}"))
+            .and_then(hit_address)
+            .and_then(|a| match a {
+                Address::Other { rest, .. } => Some(rest),
+                _ => None,
+            })
+            .ok_or_else(|| "The pick met no face of the level at this pixel".to_owned()),
+        Place::Other => Err(format!("game:{rest} is not a face")),
+    }
+}
+
+/// The Face lens of link `rest` in `r`.
+pub(super) fn face_window(ui: &Ui, app: &mut App, r: Rect, rest: &str) {
+    let window = pinned(ui.window("Face###bench-face"), r, WindowFlags::empty());
+    window.build(|| {
+        let explained = face_of(app, rest).and_then(|face| app.explain_face(&face));
+        strip(ui, app);
+        match &explained {
+            Ok(e) => face(ui, app, e),
+            Err(why) => {
+                theme::section(ui, format!("FACE  {rest}"));
+                controls::readout(ui, why, Some(theme::WARN));
+            }
+        }
+        rail(ui, app);
+    });
+}
+
+fn face(ui: &Ui, app: &mut App, e: &Explained) {
+    let f = &e.face;
+    let short = e.address.strip_prefix("game:face/").unwrap_or(&e.address);
+    theme::section(ui, format!("FACE  {short}"));
+    controls::readout(ui, "Draft: explained from the open level's sbsp, with no game", None);
+    let material = e.material.map_or("none".to_owned(), |m| m.to_string());
+    controls::readout(
+        ui,
+        &format!(
+            "AREA  {:.3}   NORMAL  {}   MATERIAL  {material}   SHADER  not read",
+            f.area,
+            v3(f.face_normal)
+        ),
+        None,
+    );
+    controls::readout(
+        ui,
+        &format!(
+            "LIGHTMAP  {} to {}   {:.3} of the page a unit",
+            v2(e.lightmap_rect[0]),
+            v2(e.lightmap_rect[1]),
+            f.lightmap_uv_per_unit
+        ),
+        None,
+    );
+    theme::section(ui, "VERTICES");
+    for k in 0..3 {
+        controls::readout(
+            ui,
+            &format!(
+                "v{k}  {}   n {}   uv {}   lm {}",
+                v3(f.positions[k]),
+                v3(f.normals[k]),
+                v2(f.uvs[k]),
+                v2(f.lightmap_uvs[k])
+            ),
+            None,
+        );
+    }
+    theme::section(ui, "NEIGHBOURS");
+    for (n, address) in &e.neighbours {
+        controls::readout(
+            ui,
+            &format!(
+                "edge {}  {}  angle {:.1} degrees  uv gap {:.3}  lightmap gap {:.3}",
+                n.edge,
+                n.shared.name(),
+                n.normal_angle.to_degrees(),
+                n.uv_gap,
+                n.lightmap_gap
+            ),
+            None,
+        );
+        if let Some(a) = address.as_deref().and_then(|a| Address::parse(a).ok()) {
+            ui.same_line();
+            if frame::chip(ui, app, &a, &format!("face-neighbour-{}", n.edge)) {
+                frame::hop(app, a);
+            }
+        }
+    }
+    theme::section(ui, format!("FINDINGS  {}", e.findings.len()));
+    if e.findings.is_empty() {
+        controls::readout(ui, "No seam on this face", None);
+    }
+    for finding in &e.findings {
+        let tone = (inspect::severity(finding.kind) == "warning").then_some(theme::WARN);
+        controls::readout(ui, &format!("{}  {}", finding.kind.name(), finding.why), tone);
+    }
+}
+
+/// The other hits of the last pick: each a chip that hops.
+fn rail(ui: &Ui, app: &mut App) {
+    let rail = app.pairing.inspect.rail.clone();
+    if rail.is_empty() {
+        return;
+    }
+    theme::section(ui, "OTHER HITS");
+    for (i, a) in rail.into_iter().enumerate() {
+        if i > 0 {
+            ui.same_line();
+        }
+        if frame::chip(ui, app, &a, &format!("pick-rail-{i}")) {
+            frame::hop(app, a);
+        }
+    }
+}
+
+/// The strip: the speed and the step size. The speed is the game's, so it
+/// is off with no game; the game refuses it unless it is Studio's own.
+fn strip(ui: &Ui, app: &mut App) {
+    theme::section(ui, "STRIP");
+    let paired = app.pairing.published.is_some();
+    let labels: Vec<&str> = SPEEDS.iter().map(|s| s.0).collect();
+    let off: Vec<Option<&str>> = labels.iter().map(|_| (!paired).then_some("No game is paired")).collect();
+    let speed = app.pairing.inspect.speed;
+    if let Some(i) = controls::segmented_off(ui, &labels, &off, "inspect-speed", speed)
+        && i != speed
+    {
+        app.pairing.inspect.asks.push(Ask::Speed(i));
+    }
+    ui.same_line();
+    let steps: Vec<String> = STEPS.iter().map(|s| s.to_string()).collect();
+    let steps: Vec<&str> = steps.iter().map(String::as_str).collect();
+    if let Some(i) = controls::segmented(ui, &steps, "inspect-step", app.pairing.inspect.step) {
+        app.pairing.inspect.step = i;
+    }
+    ui.same_line();
+    controls::readout(ui, "ticks a Step", None);
+    if let Some(note) = &app.pairing.inspect.note {
+        controls::readout(ui, note, Some(theme::WARN));
+    }
+}
+
+/// The Inspect tool's click on the picture at `uv` (fractions): a pick, sent
+/// to the game once a frame. Shift hops to the pixel.
+pub(super) fn click(app: &mut App, uv: [f32; 2], shift: bool) {
+    app.pairing.inspect.asks.push(Ask::Pick { at: [uv[0].clamp(0.0, 1.0), uv[1].clamp(0.0, 1.0)], shift });
+}

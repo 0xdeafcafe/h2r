@@ -1,0 +1,134 @@
+//! The Inspect tool, the Face lens's Draft and the strip as socket calls
+//! (docs/apps/studio/inspect.md, "Pick anything", "A face", "Time") over the
+//! invented textured map (one BSP, one cluster: a 4 by 4 floor of two
+//! triangles) and a game that answers `render.pick` with a canned row.
+
+use super::*;
+use crate::play::inspect::Ask;
+
+fn game_on(app: &mut App) {
+    app.pairing.published = Some(json!({"map": "textured"}));
+}
+
+/// What `render.pick` answers for a click at the floor's second triangle
+/// with an object in front of it.
+fn canned_pick() -> Value {
+    json!({
+        "frame": 9, "view": "game:0:0", "window": [1280, 960],
+        "origin": [0.0, 0.0, 5.0], "direction": [0.0, 0.0, -1.0],
+        "hits": [
+            {"kind": "structure", "distance": 3.0, "point": [1.0, 3.0, 0.0], "cluster": 0, "bsp": 0,
+             "material": 0, "part": 0, "triangle": 1, "bary": [0.25, 0.25, 0.5], "vertices": [1, 2, 3],
+             "shader": "levels\\test\\floor", "tested": "triangles"},
+            {"kind": "object", "distance": 4.0, "point": [1.0, 3.0, 1.0], "handle": "0x00010007",
+             "id": "0x00010007", "tested": "bounding_sphere"},
+        ],
+    })
+}
+
+fn here(app: &App) -> String {
+    app.frame.chain.current().expect("a link").address.to_string()
+}
+
+#[test]
+fn a_pick_on_the_fake_game_hops_to_the_hits_address_and_leaves_the_rest_as_rows() {
+    let t = Temp::new("inspect-pick");
+    let (_api, mut app, _) = textured(&t);
+
+    app.land_pick(&canned_pick(), [0.5, 0.25], false);
+    assert_eq!(here(&app), "game:face/0/c0/0/1", "the nearest hit, the structure's face");
+    assert_eq!(
+        app.pairing.inspect.rail,
+        [crate::app::places::game_address(0x0001_0007)],
+        "the object under it is a rail row"
+    );
+
+    // Shift hops to the pixel: the window's 1280 by 960 at (0.5, 0.25).
+    app.land_pick(&canned_pick(), [0.5, 0.25], true);
+    assert_eq!(here(&app), "game:pixel/game:0:0/640,240@9");
+    assert_eq!(app.pairing.inspect.rail.len(), 2, "both hits are rows");
+
+    // A click that meets nothing hops to its pixel, too.
+    let none = json!({"frame": 10, "view": "game:0:0", "window": [1280, 960], "hits": []});
+    app.land_pick(&none, [1.0, 0.0], false);
+    assert_eq!(here(&app), "game:pixel/game:0:0/1280,0@10");
+}
+
+#[test]
+fn the_pick_and_the_strip_are_calls_for_the_game_and_refused_without_one() {
+    let t = Temp::new("inspect-asks");
+    let (mut api, mut app, _) = textured(&t);
+
+    for (method, params) in [
+        (m::INSPECT_PICK, json!({"x": 0.5, "y": 0.5})),
+        (m::INSPECT_TIME, json!({"speed": 0.5})),
+    ] {
+        assert_eq!(code_of(api.call(&mut app, method, params)), code::REFUSED, "{method}");
+    }
+    game_on(&mut app);
+    let v = call(&mut api, &mut app, m::INSPECT_PICK, json!({"x": 0.5, "y": 0.25, "shift": true}));
+    assert_eq!(v["asked"], true);
+    call(&mut api, &mut app, m::INSPECT_TIME, json!({"speed": 0.25, "step": 5}));
+    assert_eq!(
+        app.pairing.inspect.asks,
+        [Ask::Pick { at: [0.5, 0.25], shift: true }, Ask::Speed(2)]
+    );
+    assert_eq!(app.pairing.inspect.step_ticks(), 5, "the bar's Step takes the strip's size");
+    for params in [json!({"speed": 0.3}), json!({"step": 7})] {
+        assert_eq!(code_of(api.call(&mut app, m::INSPECT_TIME, params)), code::INVALID_PARAMS);
+    }
+    assert_eq!(code_of(api.call(&mut app, m::INSPECT_PICK, json!({"x": 2.0, "y": 0.5}))), code::INVALID_PARAMS);
+}
+
+#[test]
+fn a_face_is_explained_from_the_level_with_no_game() {
+    let t = Temp::new("inspect-face");
+    let (mut api, mut app, _) = textured(&t);
+    assert!(app.pairing.published.is_none(), "no game");
+
+    // By address, then the same face by the pick's vertices.
+    let v = call(&mut api, &mut app, m::INSPECT_FACE, json!({"address": "game:face/0/c0/0/1"}));
+    assert_eq!(v["source"], "draft");
+    assert!((v["triangle"]["area"].as_f64().unwrap() - 8.0).abs() < 1e-4, "{v}");
+    assert_eq!(v["face_normal"][2].as_f64().unwrap().abs(), 1.0);
+    let by_vertices = call(
+        &mut api,
+        &mut app,
+        m::INSPECT_FACE,
+        json!({"bsp": 0, "cluster": 0, "part": 0, "triangle": 0, "vertices": [1, 2, 3]}),
+    );
+    assert_eq!(by_vertices["triangle"]["positions"], v["triangle"]["positions"], "the pick's vertices find triangle 1");
+
+    // The two floor triangles share the diagonal and nothing else.
+    let shared: Vec<&str> = v["neighbours"].as_array().unwrap().iter().map(|n| n["shared"].as_str().unwrap()).collect();
+    assert_eq!(shared.iter().filter(|s| **s == "welded").count(), 1, "{shared:?}");
+    assert_eq!(shared.iter().filter(|s| **s == "none").count(), 2, "{shared:?}");
+    assert_eq!(v["missing"], json!(["shader", "lightmap.page", "texels_per_unit"]));
+
+    // Refusals by name.
+    assert_eq!(code_of(api.call(&mut app, m::INSPECT_FACE, json!({"address": "game:face/0/c0/0/99"}))), code::FAILED);
+    assert_eq!(code_of(api.call(&mut app, m::INSPECT_FACE, json!({"address": "game:face/9/c0/0/0"}))), code::FAILED);
+    assert_eq!(code_of(api.call(&mut app, m::INSPECT_FACE, json!({"address": "game:object/x"}))), code::FAILED);
+    assert_eq!(code_of(api.call(&mut app, m::INSPECT_FACE, json!({"vertices": [0, 1]}))), code::INVALID_PARAMS);
+}
+
+#[test]
+fn check_run_geometry_seams_reads_the_whole_level() {
+    let t = Temp::new("inspect-seams");
+    let (mut api, mut app, _) = textured(&t);
+
+    // The floor is flat: its free edges are the level's own boundary.
+    let v = call(&mut api, &mut app, m::CHECK_RUN, json!({"what": "geometry.seams"}));
+    assert_eq!(v["counts"]["total"], 0, "{v}");
+    assert_eq!(v["ran"][0]["check"], "geometry.seams");
+    call(&mut api, &mut app, m::CHECK_RUN, json!({"what": "geometry.seams", "target": "bsp:0"}));
+    call(&mut api, &mut app, m::CHECK_RUN, json!({"what": "geometry.seams", "target": "bsp:0/c0"}));
+    assert_eq!(
+        code_of(api.call(&mut app, m::CHECK_RUN, json!({"what": "geometry.seams", "target": "bsp:9"}))),
+        code::NO_DOCUMENT
+    );
+    assert_eq!(
+        code_of(api.call(&mut app, m::CHECK_RUN, json!({"what": "geometry.seams", "target": "everywhere"}))),
+        code::INVALID_PARAMS
+    );
+}

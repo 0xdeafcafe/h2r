@@ -136,7 +136,7 @@ impl Studio {
             }
             Pause => self.play.play.request(Request::Pause),
             Resume => self.play.play.request(Request::Resume),
-            Step => self.play.step(),
+            Step => self.play.step_by(app.pairing.inspect.step_ticks()),
             Edit => self
                 .play
                 .play

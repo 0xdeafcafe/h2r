@@ -23,6 +23,12 @@ pub struct WorldHit {
     /// Along the ray, in units of the (unit) direction.
     pub distance: f32,
     pub point: [f32; 3],
+    /// The point's barycentrics in the triangle, weights of its vertices
+    /// in `vertices` order (they sum to 1).
+    pub bary: [f32; 3],
+    /// The triangle's three vertex indices in its section's vertex
+    /// stream (the `sbsp` section's, as the owner's section holds them).
+    pub vertices: [u32; 3],
 }
 
 fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
@@ -45,6 +51,16 @@ fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
 /// faces (Moller and Trumbore); `None` for a miss or a hit behind
 /// `origin`.
 pub fn ray_triangle(origin: [f32; 3], dir: [f32; 3], tri: [[f32; 3]; 3]) -> Option<f32> {
+    ray_triangle_uv(origin, dir, tri).map(|(d, ..)| d)
+}
+
+/// [`ray_triangle`] with the hit's `(u, v)`: the weights of the second and
+/// third vertex (the first's is `1 - u - v`).
+pub fn ray_triangle_uv(
+    origin: [f32; 3],
+    dir: [f32; 3],
+    tri: [[f32; 3]; 3],
+) -> Option<(f32, f32, f32)> {
     let (e1, e2) = (sub(tri[1], tri[0]), sub(tri[2], tri[0]));
     let p = cross(dir, e2);
     let det = dot(e1, p);
@@ -63,7 +79,7 @@ pub fn ray_triangle(origin: [f32; 3], dir: [f32; 3], tri: [[f32; 3]; 3]) -> Opti
         return None;
     }
     let d = dot(e2, q) * inv;
-    (d >= 0.0).then_some(d)
+    (d >= 0.0).then_some((d, u, v))
 }
 
 /// Whether the ray meets the box within `max` (the slab test).
@@ -150,19 +166,22 @@ pub fn pick(world: &World, origin: [f32; 3], dir: [f32; 3], max: f32) -> Vec<Wor
         let Some(indices) = world.indices.get(first as usize..(first + count) as usize) else {
             continue;
         };
-        let mut best: Option<(u32, f32)> = None;
+        let mut best: Option<(u32, f32, [f32; 2], [u32; 3])> = None;
         for (n, tri) in indices.chunks_exact(3).enumerate() {
             let at = |i: u32| world.vertices.get(i as usize).map(|v| v.position);
             let (Some(a), Some(b), Some(c)) = (at(tri[0]), at(tri[1]), at(tri[2])) else {
                 continue;
             };
-            if let Some(d) = ray_triangle(origin, dir, [a, b, c]).filter(|d| *d <= max)
-                && best.is_none_or(|(_, e)| d < e)
+            if let Some((d, u, v)) =
+                ray_triangle_uv(origin, dir, [a, b, c]).filter(|(d, ..)| *d <= max)
+                && best.is_none_or(|(_, e, ..)| d < e)
             {
-                best = Some((n as u32, d));
+                best = Some((n as u32, d, [u, v], [tri[0], tri[1], tri[2]]));
             }
         }
-        if let Some((triangle, distance)) = best {
+        if let Some((triangle, distance, [u, v], global)) = best {
+            let first = world.section(owner).map_or(0, |s| s.first_vertex);
+            let vertices = global.map(|i| i.saturating_sub(first));
             let point = [0, 1, 2].map(|k| origin[k] + dir[k] * distance);
             hits.push(WorldHit {
                 owner,
@@ -172,6 +191,8 @@ pub fn pick(world: &World, origin: [f32; 3], dir: [f32; 3], max: f32) -> Vec<Wor
                 triangle,
                 distance,
                 point,
+                bary: [1.0 - u - v, u, v],
+                vertices,
             });
         }
     }
@@ -302,6 +323,31 @@ mod tests {
         );
         assert!((hits[0].distance - 6.0).abs() < 1e-5 && (hits[3].distance - 20.0).abs() < 1e-5);
         assert_eq!(hits[2].point, [10.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn bary_and_vertices_rebuild_the_hit_point() {
+        let w = world();
+        // A corner ray meets the second triangle [0, 2, 3] of cluster 2's
+        // wall, whose section's vertices start after the other two.
+        let (o, d) = ([0.0, -0.5, 0.9], [1.0, 0.0, 0.0]);
+        let hit = *pick(&w, o, d, 100.0)
+            .iter()
+            .find(|h| h.owner == Owner::Cluster(2))
+            .unwrap();
+        assert_eq!(hit.vertices, [0, 2, 3]);
+        assert!((hit.bary.iter().sum::<f32>() - 1.0).abs() < 1e-6);
+        let first = w.section(Owner::Cluster(2)).unwrap().first_vertex;
+        let mut at = [0.0f32; 3];
+        for (k, &i) in hit.vertices.iter().enumerate() {
+            let p = w.vertices[(first + i) as usize].position;
+            for a in 0..3 {
+                at[a] += p[a] * hit.bary[k];
+            }
+        }
+        for a in 0..3 {
+            assert!((at[a] - hit.point[a]).abs() < 1e-4, "{at:?} {:?}", hit.point);
+        }
     }
 
     #[test]

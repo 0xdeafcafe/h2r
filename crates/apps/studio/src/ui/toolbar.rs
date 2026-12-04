@@ -46,6 +46,9 @@ enum Tool {
     Camera,
     Shading,
     Ground,
+    /// A click on the World's picture picks what is under it
+    /// (docs/apps/studio/inspect.md, "Pick anything") and hops to it.
+    Inspect,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,7 +61,7 @@ enum Group {
 }
 
 impl Tool {
-    const ALL: [Tool; 22] = [
+    const ALL: [Tool; 23] = [
         Tool::Objects,
         Tool::Geometry,
         Tool::Blockout,
@@ -81,6 +84,7 @@ impl Tool {
         Tool::Camera,
         Tool::Shading,
         Tool::Ground,
+        Tool::Inspect,
     ];
 
     /// How many of [`Self::ALL`], from its start, edit the level: the ones
@@ -99,7 +103,8 @@ impl Tool {
             | Tool::Speed
             | Tool::Camera
             | Tool::Shading
-            | Tool::Ground => Group::View,
+            | Tool::Ground
+            | Tool::Inspect => Group::View,
         }
     }
 
@@ -128,6 +133,7 @@ impl Tool {
             Tool::Camera => "Camera mode",
             Tool::Shading => "Shading",
             Tool::Ground => "Build AI ground",
+            Tool::Inspect => "Inspect: a click picks what is under it",
         }
     }
 }
@@ -295,6 +301,13 @@ fn draw_tool(
             };
             if button(ui, hint, glyph, name, name, viewport.local) {
                 viewport.local = !viewport.local;
+            }
+        }
+        Tool::Inspect => {
+            let on = app.pairing.inspect.on;
+            let tip = "Inspect: a click on the picture picks what is under it (Shift: the pixel)";
+            if button(ui, hint, icon::EYE, "##inspect-tool", tip, on) {
+                app.pairing.inspect.on = !on;
             }
         }
         Tool::Snap => snap(ui, viewport, hint),

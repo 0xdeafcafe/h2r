@@ -34,6 +34,7 @@ mod bring_tests;
 mod patches_tests;
 mod bench_tests;
 mod world_tests;
+mod inspect_tests;
 mod disc_tests;
 mod links_tests;
 mod tag_form_tests;
@@ -600,6 +601,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::MESH_TRANSFORM
         | m::MESH_OPS
         | m::MESH_APPLY
+        | m::INSPECT_FACE
         | m::MESH_SCULPT => {
             // The invented textured map: one BSP (e1000004) whose one
             // cluster is a 4 by 4 floor quad in a local raw block. A stroke
@@ -1668,6 +1670,10 @@ fn every_method_in_methods_has_a_test() {
                         | m::WORLD_MOVE
                         // No sim runner is wired to Studio's own API.
                         | m::PLAYTEST_RUN
+                        // The pick, the speed and the view mode go to a game (api/tests/inspect_tests.rs).
+                        | m::INSPECT_MODE
+                        | m::INSPECT_PICK
+                        | m::INSPECT_TIME
                 ) && e.code == code::REFUSED => {}
             // No edit target is set here; app/ground_tests.rs sets one.
             (None, Err(e)) if d.name == m::GROUND_SAVE && e.code == code::NO_TARGET => {}

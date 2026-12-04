@@ -390,6 +390,8 @@ pub struct Bridge {
     pub opened: Option<map::TagId>,
     /// The Engine bench's passes and timing (`play::engine`).
     pub engine: super::engine::Engine,
+    /// Inspect's pick, speed and step (`play::inspect`).
+    pub inspect: super::inspect::Inspect,
 }
 
 impl Default for Bridge {
@@ -432,6 +434,7 @@ impl Default for Bridge {
             subject: Value::Null,
             opened: None,
             engine: Default::default(),
+            inspect: Default::default(),
         }
     }
 }

@@ -53,6 +53,8 @@ fn wall_hit(
             triangle: 4,
             distance,
             point: [distance, 0.0, 0.0],
+            bary: [0.2, 0.3, 0.5],
+            vertices: [4, 5, 6],
         },
         shader: Some(shader),
         same_material: same.to_vec(),
@@ -258,6 +260,7 @@ fn a_structure_hit_names_its_cluster_material_shader_and_togglable_parts() {
         "layer 3 once though two sources say it"
     );
     assert_eq!(h.tested, "triangles");
+    assert_eq!((h.bary, h.vertices), (Some([0.2, 0.3, 0.5]), Some([4, 5, 6])));
 }
 
 #[test]

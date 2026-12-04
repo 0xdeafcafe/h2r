@@ -1,7 +1,7 @@
 # Inspect: why the running game looks and acts as it does
 
-Status: Design, with the Views switch built (`render.mode`, `inspect.mode`, the `Preview | Lighting & art | Full` control; the Targets lens and the Draft's modes are not). What else exists is the game's methods marked "has" below, and in Studio the transport actions, the Render passes tree, the debug-view overlays, the Free camera and the live picture.
-Code: planned in `crates/apps/studio/src/ui/inspect/` and `api/inspect.rs` (Studio), `crates/extensions/agent/src/` and `crates/extensions/game/src/` (the game's methods), `crates/rewrites/native-render/src/` (the probes). Tests: each slice names its proof.
+Status: Design, with slice I1 built (the Inspect tool and its hop, the `game:face` and `game:pixel` addresses, `bary` and `vertices` on `render.pick`, the Face lens and its Draft, `check.run geometry.seams`, the strip's speed and step size) and the Views switch built (`render.mode`, `inspect.mode`, the `Preview | Lighting & art | Full` control; the Targets lens and the Draft's modes are not). What else exists is the game's methods marked "has" below, and in Studio the transport actions, the Render passes tree, the debug-view overlays, the Free camera and the live picture.
+Code: `crates/apps/studio/src/app/inspect.rs`, `ui/inspect.rs`, `api/inspect.rs`, `play/inspect.rs` and `crates/tools/mesh-edit/src/seams.rs` (I1, built); planned for the other slices in `crates/apps/studio/src/ui/inspect/` and `api/inspect.rs` (Studio), `crates/extensions/agent/src/` and `crates/extensions/game/src/` (the game's methods), `crates/rewrites/native-render/src/` (the probes). Tests: each slice names its proof.
 Switch: none. Every probe is armed by a call and costs nothing unarmed.
 
 | The owner asks | Answered by | Where in the frame |
@@ -56,14 +56,15 @@ Mockups use invented names, counts and values.
 | Drawer | **Problems** lists the findings | none | |
 
 The `G` type ([Types and destinations](frame.md#types-and-destinations))
-takes these addresses. `game:object/<handle>` exists; the rest are added to
-`app/places.rs`.
+takes these addresses. `game:object/<handle>` exists; `game:face` and `game:pixel` are built (`app/inspect.rs`, read by `app/places.rs`), the rest
+are added to it with their slices. `<bsp>` is the BSP's place in the open map's list of BSPs, `c7` is cluster 7 and `i3` is
+placement 3 of the instanced geometry, explained in its definition's own space.
 
 | Address | Made by | Primary lens | Other lenses |
 |---|---|---|---|
 | `game:` (the session's game) | the game pill, **Go to…** | Layers | Values, Targets, Sim, Perf (the Engine bench's rows) |
-| `game:pixel/<view>/<x>,<y>@<tick>` | an Inspect click | Why | Face (the face under it) |
-| `game:face/<bsp>/<cluster or instance>/<part>/<triangle>` | an Inspect click, a finding's row | Face | Why (the pixel at its centre) |
+| `game:pixel/<view>/<x>,<y>@<frame>` | a Shift-click, or a click that meets nothing | Why (I2); until then Face | Face (the face under it) |
+| `game:face/<bsp>/<c cluster or i placement>/<part>/<triangle>` | an Inspect click, a finding's row | Face | Why (the pixel at its centre) |
 | `game:object/<handle>` | an Inspect click, the Live rows | Live | Contacts when it has a body, Mind when an actor drives it |
 | `game:actor/<datum>` | an Inspect click on a unit, the Sim lens | Mind | Live (its unit) |
 | `game:light/<n>` | a row of a pixel's lights, the Layers tree | Light | Fields (its `ligh` tag) |
@@ -211,7 +212,7 @@ analysis runs over a whole level as a check.
 | Studio method | Params | Result |
 |---|---|---|
 | `inspect.face` | `{address}` or `{bsp, cluster or instance, part, triangle}` | `{triangle: {positions[3], normals[3], uvs[3], lightmap_uvs[3], area, texels_per_unit}, face_normal, material, shader, lightmap: {page, rect}, neighbours[3], findings[]}` |
-| `check.run {what: "geometry.seams", target}` | a level, a BSP or a cluster | every finding of the target, as rows for **Problems** |
+| `check.run {what: "geometry.seams", target?}` | none (every BSP of the open level), `bsp:<n>` or `bsp:<n>/c<cluster>` | every finding of the target as rows (`area`, `code`, `severity`, `message`, `target` the face's address, `at`, `size`, `edge`); `all` does not run it. The rows are not yet in **Problems** |
 
 `neighbours[]` has one row an edge: `{edge, triangle, part, shared, normal_angle, uv_gap, lightmap_gap}`, where `shared` is `welded` (the same two vertices), `coincident` (equal positions, different vertices) or `none`.
 
@@ -221,15 +222,16 @@ analysis runs over a whole level as a check.
 | `t_junction` | a vertex of another triangle lies on this edge, inside it | a sparkling line of single pixels along the edge |
 | `crack` | neighbour edges whose ends differ by more than a tolerance | a gap that opens with distance |
 | `normal_split` | coincident vertices whose normals differ by more than an angle | a hard shading line across a smooth wall |
-| `lightmap_seam` | neighbours that are joined in the world and apart in the lightmap, whose texels along the shared edge differ by more than a threshold | a brightness step along the edge |
+| `lightmap_seam` | neighbours that are joined in the world and apart in the lightmap: their lightmap coordinates at the joint differ by more than a threshold (the page's texels are not compared yet) | a brightness step along the edge |
 | `lightmap_bleed` | a triangle's lightmap rect within one texel of another chart's | a dark or bright fringe at the edge |
 | `degenerate` | a zero-area triangle, or two that face each other in one plane | flicker |
-| `instance_gap` | an instanced placement's edge that meets a cluster's with no shared vertex | a line where a placed piece meets the wall |
+| `instance_gap` | an instanced placement's edge that meets a cluster's with no shared vertex (`mesh_edit::seams::instance_gaps`; the level check does not run it yet: the placements' transforms are not read for it) | a line where a placed piece meets the wall |
 
 Each finding has `at` (a world point), `size`, `edge` and `why` in one line.
 A click on a finding's row frames it in the World and draws the edge. The
-analysis is one module beside the mesh kernel (`crates/tools/mesh-edit`),
-over the vertex and index streams Studio's Draft render already reads.
+analysis is one module of the mesh kernel (`crates/tools/mesh-edit/src/seams.rs`),
+over the vertex and index streams of a section (`mesh_edit::Source`); Studio runs it over a BSP's clusters as one soup, so a cluster's border is a joint. A
+level's edge is not an open edge: an edge on a face of the soup's bounding box is left out.
 
 The game adds two things. `render.pick`'s structure hit gains `bary` and
 `vertices` (the three vertex indices in the part), so Studio finds the same
@@ -449,7 +451,7 @@ with the slice that adds each.
 | Method | Access | Slice | Section |
 |---|---|---|---|
 | `render.explain` | read | I2 | [A pixel](#a-pixel) |
-| `render.pick` gains `bary`, `vertices` | read | I1 | [A face](#a-face) |
+| `render.pick` gains `bary`, `vertices` (built) | read | I1 | [A face](#a-face) |
 | `render.layers`; `render.pass.set` takes `structure.*` and `light.*` | read, act | I3 | [Layers](#layers) |
 | `render.param` rows gain `kind`, range and `source`; `render.params.reset`; the declared params | act | I4 | [Live values](#live-values) |
 | `ai.actor` | read | I5 | [An AI](#an-ai) |
@@ -472,7 +474,7 @@ is whole by itself.
 
 | # | Slice | Game side | Studio side | Proof |
 |---|---|---|---|---|
-| I1 | The pick and the frame: the Inspect tool, `game:` addresses, the hop, the rail of hits, **Step** and the speed on the strip. The Face lens with its Draft and `check.run geometry.seams` | `bary`, `vertices` on `render.pick` | `app/places.rs`, `ui/inspect/`, the seam analysis in `mesh-edit` | `mesh-edit` tests: a mesh built with one of each finding yields exactly those findings; `api::tests`: a pick on the fake game hops to the hit's address; `headless::frame_shots`: the Face lens, checked against Controls; `render_pick` test: `bary` reconstructs the hit point |
+| I1 (built) | The pick and the frame: the Inspect tool, `game:` addresses, the hop, the rail of hits, **Step** and the speed on the strip. The Face lens with its Draft and `check.run geometry.seams` | `bary`, `vertices` on `render.pick` | `app/places.rs`, `ui/inspect/`, the seam analysis in `mesh-edit` | `mesh-edit` tests: a mesh built with one of each finding yields exactly those findings; `api::tests`: a pick on the fake game hops to the hit's address; `headless::frame_shots`: the Face lens, checked against Controls; `render_pick` test: `bary` reconstructs the hit point |
 | I2 | Why: `render.explain`, the pixel bench, light rows that hop to `game:light/` with the mask on the stage | `render.explain`, the per-op texel tap | the Why and Light lenses | native-render GPU test: a frame of three known ops answers three deltas that sum to the final colour, and the lightmap texel of a known UV; a frame shot of the Why lens; on a game: the shot of one wall pixel with its rows, attached to the lane report |
 | I3 | Layers: one tree with `On Off Solo`, lights and structure included; the Render passes panel is removed | `render.layers`, Solo for `light.*` and `structure.*` | the Layers lens | `pass_tree` tests: a solo light skips the others and nothing else; `sim.hashes` equal with overrides held; the UI gate over the lens's four fixtures |
 | I4 | Live values: the declared params, the Values lens, undo, **Bake into tags** | the params and their reads; the listing's new fields | the Values lens, the rail's tag-field editors | hot-render test: the listing's fields; one GPU test a param (the uniform changes, default draws the same hash as no param); `api::tests`: bake writes one patch and resets the param, undo restores both |
@@ -526,7 +528,11 @@ largest and the least certain.
   after upload. If it does not, `render.explain` reads the UVs again from
   the map through the loader.
 - That `render.pick`'s `part` and `triangle` map to the `sbsp` section's
-  triangle through `vertices` for strips as well as lists.
+  triangle through `vertices` for strips as well as lists. The Face lens
+  finds a triangle by `vertices` first and by its place in the part second;
+  the world drops degenerate triangles from a part, so the two can differ.
+- The Face lens's shader name, lightmap page and texels a unit: the Draft
+  reads the section's streams only (`inspect.face`'s `missing`).
 - That `game_speed` changes pacing only and leaves a tick's results equal.
 - That the window redraws a held scene under `host.pause`, so a probe
   armed in a pause is answered without a step.

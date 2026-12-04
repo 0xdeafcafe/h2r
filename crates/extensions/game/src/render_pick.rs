@@ -239,6 +239,8 @@ pub fn assemble(
                     material: Some(w.material).filter(|m| *m != u16::MAX),
                     part: Some(w.part),
                     triangle: Some(w.triangle),
+                    bary: Some(w.bary),
+                    vertices: Some(w.vertices),
                     shader: h
                         .shader
                         .map(|s| name(s).unwrap_or_else(|| format!("tag {s:#06x}"))),

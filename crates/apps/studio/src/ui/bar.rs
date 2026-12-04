@@ -230,7 +230,7 @@ fn link(ui: &Ui, app: &mut App, play: &mut PlayUi, view: &LinkView, row: f32) {
     if view.paused && view.controls.step.is_none() {
         same_line();
         if theme::transport_button(ui, TransportIcon::Step, "Step") {
-            play.step();
+            play.step_by(app.pairing.inspect.step_ticks());
         }
     }
     if view.paired {

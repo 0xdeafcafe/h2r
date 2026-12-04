@@ -188,6 +188,11 @@ pub mod method {
     // The World's projection of the game's picture (api/world.rs;
     // docs/apps/studio/inspect.md, "Views"): `render.mode` on the paired game.
     pub const INSPECT_MODE: &str = "inspect.mode";
+    // The Inspect tool, the Face lens's Draft and the strip's time
+    // (api/inspect.rs; docs/apps/studio/inspect.md, "Pick anything").
+    pub const INSPECT_PICK: &str = "inspect.pick";
+    pub const INSPECT_FACE: &str = "inspect.face";
+    pub const INSPECT_TIME: &str = "inspect.time";
     // Scoped patches: the write target's list, the maps picker's counts,
     // rescope, revert, toggle and the build receipt (api/patches.rs;
     // docs/apps/studio/tag-workspace.md, "Patches").

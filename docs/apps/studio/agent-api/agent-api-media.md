@@ -459,7 +459,11 @@ which fit each aspect asked is.
 severity, message, target, path?}`, worst first; `counts` has `error`,
 `warning`, `note`, `total` and `by_area`; `ran` names each check with
 its count; `skipped` each check that could not run and why, and each
-area with no check registered. `target` narrows every check to one
+area with no check registered. `what: "geometry.seams"` is not an area of
+`all`: it reads every cluster of the open level and answers the same shape
+for the seam findings of `mesh_edit::seams` (`code` `geometry.seams.<kind>`,
+`target` the face's `game:face/..` address, and `at`, `size`, `edge`; `counts.by_kind`), its `target`
+being none, `bsp:<n>` or `bsp:<n>/c<cluster>` ([inspect.md](../inspect.md#a-face)). `target` narrows every check to one
 thing; a check it does not fit is skipped. With `asset` (an asset id)
 the Problems list is read again and the answer is
 `{asset, findings, counts, ran, skipped}` for only the rows about that
