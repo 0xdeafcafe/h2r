@@ -29,7 +29,7 @@ fn bar(x: f32, y: f32, x0: f32, y0: f32, x1: f32, y1: f32) -> bool {
 fn frag(x: f32, y: f32) -> Ink {
     let body = ellipse(x, y, 10.0, 13.4, 9.9, 8.7);
     let ring = ellipse(x, y, 4.2, 3.4, 3.2, 3.2);
-    let in_ring = ring <= 1.0 && ring >= 0.45;
+    let in_ring = (0.45..=1.0).contains(&ring);
     let neck = bar(x, y, 7.4, 3.6, 12.6, 7.0);
     if body > 1.0 && !neck && !in_ring {
         return Ink::Empty;

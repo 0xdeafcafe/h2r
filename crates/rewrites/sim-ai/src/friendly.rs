@@ -78,8 +78,6 @@ const HALF: f32 = f32::from_bits(0x3f00_0000);
 const ARC_FLAGS: u32 = 0x1580_8c2f;
 /// The same without bit 5 of the low byte, when the flag is set.
 const ARC_FLAGS_FLAGGED: u32 = 0x1580_8c0f;
-/// The test's pass-through object word, all ones.
-const NO_PASS: u32 = u32::MAX;
 /// The position record's byte `+0x5e` and word `+0x3c`, which `1c89b0` tests (`25d690`'s record).
 const RECORD_5E: usize = 0x5e;
 const RECORD_3C: usize = 0x3c;
@@ -298,7 +296,7 @@ pub async fn f1c9290(
                 return false;
             }
         }
-        v[2] = dt * gravity + v[2];
+        v[2] += dt * gravity;
         let used = step;
         p = n;
         let next = used + ARC_STEP;

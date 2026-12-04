@@ -348,7 +348,7 @@ fn a_level_whose_closure_reaches_an_errored_key_is_listed_and_others_import() {
         "map a10: no converter handles halo1\\levels\\a10\\weird.bitm"
     );
     let e = s.add_level(entry("a10", &scnr_a)).unwrap_err();
-    assert!(matches!(&e, Error::Errored { map, keys } if map == "a10" && keys == &[sk.clone()]), "{e}");
+    assert!(matches!(&e, Error::Errored { map, keys } if map == "a10" && keys == std::slice::from_ref(&sk)), "{e}");
     s.add_level(entry("a30", &scnr_b)).unwrap();
     assert!(s.level("a10").is_none());
     assert!(s.level("a30").is_some());
@@ -475,7 +475,7 @@ fn a_refused_level_is_listed_and_loses_its_old_entry() {
     s.refuse_level("a10", std::slice::from_ref(&scnr)).unwrap();
     assert!(s.level("a10").is_none());
     assert!(!s.root().join("halo1/levels/a10.toml").exists());
-    assert_eq!(s.refused_levels()["a10"], [scnr.clone()]);
+    assert_eq!(s.refused_levels()["a10"], std::slice::from_ref(&scnr));
     let lines = s.error_lines();
     assert_eq!(lines.len(), 1);
     assert_eq!((lines[0].0, lines[0].2), ("a10", None));

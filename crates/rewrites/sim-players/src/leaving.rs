@@ -361,8 +361,8 @@ pub type SeatNotice<'n> = dyn FnMut(u32, u32) -> Result<(), MemFault> + 'n;
 /// `0xcbf60(unit, flag)`: the unit released from its seat and its owner.
 /// The `+0x12c`, `+0x130` and `+0x13c` all -1 (no seat, no owner, no
 /// controller) leaves the release on `flag`; any of them set forces it on;
-/// the body's `+0x10a` bit 2 forces it off. On is the `+0x134` bits 0 and
-/// 1. Each of the four weapons at `+0x218` then goes through `0x10ccc0`
+/// the body's `+0x10a` bit 2 forces it off. On is the `+0x134` bits 0
+/// and 1. Each of the four weapons at `+0x218` then goes through `0x10ccc0`
 /// ([`release_weapon`]), and the seat walk `0xcc810`
 /// ([`seat_walk`]) re-claims the unit's `+0x248` and `+0x24c` over its
 /// children, noticing through `notice` when `+0x248` changed.

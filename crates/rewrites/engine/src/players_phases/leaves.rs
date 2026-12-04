@@ -160,7 +160,7 @@ pub fn unit_test(m: &dyn GuestMemory, unit: u32) -> Result<bool, MemFault> {
 pub fn length(m: &dyn GuestMemory, vector: u32) -> Result<u32, MemFault> {
     let c = |o: u32| -> Result<f64, MemFault> { Ok(f64::from(m.f32(vector.wrapping_add(o))?)) };
     let (x, y, z) = (c(0)?, c(4)?, c(8)?);
-    Ok((((x * x) + (y * y)) + (z * z)).sqrt() as f32).map(f32::to_bits)
+    Ok(f32::to_bits((((x * x) + (y * y)) + (z * z)).sqrt() as f32))
 }
 
 /// `0x259d0(seed; lo, hi)`: steps the seed word the shared generator's way
@@ -171,7 +171,7 @@ pub fn range(m: &mut dyn GuestMemory, seed: u32, lo: u32, hi: u32) -> Result<u32
     m.set_u32(seed, next)?;
     let draw = f64::from(next >> 16) * f64::from(m.f32(DRAW_SCALE)?);
     let (lo, hi) = (f64::from(f32::from_bits(lo)), f64::from(f32::from_bits(hi)));
-    Ok((((hi - lo) * draw) + lo) as f32).map(f32::to_bits)
+    Ok(f32::to_bits((((hi - lo) * draw) + lo) as f32))
 }
 
 /// `0x1469f0(seconds)`: the ticks, `fistp` of the ticks per second times the

@@ -20,7 +20,6 @@ use guest_layout::points;
 
 use super::{NONE, addr, body};
 use crate::callout::Callout;
-use crate::damage::guest::GuestMem;
 
 /// The tag group `effe`.
 pub const EFFECT_GROUP: u32 = 0x6566_6665;

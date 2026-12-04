@@ -207,7 +207,7 @@ impl<H: StepHost> Run<'_, H> {
         } else {
             let f = self.record.fraction();
             let bv = b.field(ObjectCore::VELOCITY);
-            self.tl = (k.one - f) * self.tl;
+            self.tl *= k.one - f;
             *v = [(v[0] - bv[0]) * f + bv[0], (v[1] - bv[1]) * f + bv[1], (v[2] - bv[2]) * f + bv[2]];
             // A surface was hit; a strong one sets bit 2 as well.
             let mut body_flags = b.projectile_field(P::FLAGS) | 0x800;

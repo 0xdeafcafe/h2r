@@ -372,7 +372,7 @@ pub fn f1e06b0(cx: &mut AiCx, character: u32) -> u32 {
         return 0;
     }
     let r = cx.rng.next_u32() >> 16;
-    let drawn = (r * picks.len() as u32 >> 16) as i16;
+    let drawn = ((r * picks.len() as u32) >> 16) as i16;
     dword(element(usize::from(picks[drawn as usize])))
 }
 
@@ -432,13 +432,13 @@ pub async fn f1e0850(cx: &mut AiCx<'_>, character: u32, squad: u32, placement: u
     let p_flags = rd8(cx, placement + 0x1c);
     let mut swarm = NONE;
     let mut made = NONE;
-    let actor;
-    if flags & 1 != 0 {
+    
+    let actor = if flags & 1 != 0 {
         swarm = x::ai::f28dab0(cx, character, placement).await;
         if swarm == NONE {
             return NONE;
         }
-        actor = f1e02f0(cx, squad, character, NONE, swarm, lead).await;
+        f1e02f0(cx, squad, character, NONE, swarm, lead).await
     } else {
         let unit_tag = cx.mem_u32(def.wrapping_add(0x10));
         let mut pl = x::obj::fb7930(cx, unit_tag, NONE, 0).await;
@@ -479,8 +479,8 @@ pub async fn f1e0850(cx: &mut AiCx<'_>, character: u32, squad: u32, placement: u
             -1
         };
         f1e04a0(cx, primary, character, made, secondary, third as i16).await;
-        actor = f1e0160(cx, squad, character, made, lead).await;
-    }
+        f1e0160(cx, squad, character, made, lead).await
+    };
     if actor == NONE {
         if made != NONE {
             x::obj::fb8540(cx, Handle::from_raw(made)).await;
@@ -524,8 +524,8 @@ pub async fn f1e0850(cx: &mut AiCx<'_>, character: u32, squad: u32, placement: u
                     for (i, v) in at.iter().enumerate() {
                         block[1 + i] = v.to_bits();
                     }
-                    block[4] = (forward[0] * -1.0).to_bits();
-                    block[5] = (forward[1] * -1.0).to_bits();
+                    block[4] = (-forward[0]).to_bits();
+                    block[5] = (-forward[1]).to_bits();
                     block[6] = 1;
                     x::unit::fe6900(cx, unit, &mut block).await;
                 }

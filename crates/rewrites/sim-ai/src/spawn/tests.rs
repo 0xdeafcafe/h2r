@@ -448,7 +448,7 @@ fn the_ranges_follow_the_difficulty() {
     assert_eq!(ranges_of([1.0, 2.0, 0.0, 0.0], 2, false), (1.0, 2.0));
     assert_eq!(ranges_of([1.0, 2.0, 0.0, 4.0], 3, false), (0.0, 4.0), "either above 0 takes both");
     assert_eq!(ranges_of(all, 0, true), (2.0, 4.0), "the skull doubles them");
-    assert_eq!(ranges_of([1.0, 2.0, f32::NAN, 0.0], 3, false).0.is_nan(), true, "an unordered word counts as above 0");
+    assert!(ranges_of([1.0, 2.0, f32::NAN, 0.0], 3, false).0.is_nan(), "an unordered word counts as above 0");
 }
 
 /// A character with a block at `+0x3c` of one element, the floats at `+4`, `+8`, `+0xc` and `+0x10`.
@@ -596,7 +596,7 @@ fn the_least_used_variant_is_drawn() {
     let other = w.ai.actors.handle_at(3).expect("live");
     w.ai.actors.get_mut(other).expect("live").set_character(PARENT);
     let mut shadow = Rng::new(1);
-    let drawn = ((shadow.next_u32() >> 16) * 2 >> 16) as usize;
+    let drawn = (((shadow.next_u32() >> 16) * 2) >> 16) as usize;
     // Type 1 is the least used (one unit); the elements of it are 1 and 3 (the dword 0, type 0x40 and type -1 are passed over).
     assert_eq!(f1e06b0(&mut w.cx(), CHAR), [0xb0, 0xd0][drawn]);
     assert_eq!(w.rng.next_u32(), shadow.next_u32(), "one draw");
@@ -607,7 +607,7 @@ fn variants_tied_at_zero_are_all_candidates_and_an_empty_pick_is_zero() {
     let mut w = World::new();
     variants(&mut w, &[(0xa0, 0), (0xb0, 1)]);
     let mut shadow = Rng::new(1);
-    let drawn = ((shadow.next_u32() >> 16) * 2 >> 16) as usize;
+    let drawn = (((shadow.next_u32() >> 16) * 2) >> 16) as usize;
     assert_eq!(f1e06b0(&mut w.cx(), CHAR), [0xa0, 0xb0][drawn]);
     let mut w = World::new();
     variants(&mut w, &[(0, 0), (0, 1)]);

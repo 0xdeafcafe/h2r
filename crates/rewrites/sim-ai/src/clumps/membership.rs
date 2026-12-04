@@ -76,12 +76,6 @@ fn visit(cx: &mut AiCx<'_>, object: u32) -> bool {
     true
 }
 
-fn mem_u16(cx: &mut AiCx<'_>, at: u32) -> u16 {
-    let mut b = [0u8; 2];
-    cx.mem_read(at, &mut b);
-    u16::from_le_bytes(b)
-}
-
 /// The next object of the swarm chain after `object` (`290c80`): its block's link, none when it has no block.
 fn chain_next(cx: &AiCx<'_>, object: u32) -> u32 {
     if l2::body_u32(cx, object, 0x134) != 0 {
@@ -105,7 +99,7 @@ pub async fn f269de0(cx: &mut AiCx<'_>, object: u32, clump: u32, entries: &mut [
                 return crate::gap!((), "the candidate count word is negative", 0x269de0u32);
             };
             let level = f269e60(cx, at, clump, NONE, Some(entry), 0).await;
-            if level >= l2::clump(&cx.ai, clump).o24() {
+            if level >= l2::clump(cx.ai, clump).o24() {
                 *count = *count & 0xffff_0000 | u32::from((*count as u16).wrapping_add(1));
             }
             let child = l2::body_u32(cx, at, 0x10);
@@ -147,11 +141,11 @@ async fn judge(cx: &mut AiCx<'_>, object: u32, clump: u32, prop: u32, flag: u8, 
             break 'body;
         }
         if prop != NONE {
-            flag = u8::from(l2::prop(&cx.ai, prop).o10() as i32 > cx.tick.tick as i32);
+            flag = u8::from(l2::prop(cx.ai, prop).o10() as i32 > cx.tick.tick as i32);
         }
         let at = x::obj::fb9dd0(cx, object).await;
         let (c4, c8, cc, cteam, scale) = {
-            let c = l2::clump(&cx.ai, clump);
+            let c = l2::clump(cx.ai, clump);
             { let [x, y, z] = c.centre(); (x, y, z, c.team(), c.o2c()) }
         };
         let (dx, dy, dz) = (at[0] - c4, at[1] - c8, at[2] - cc);
@@ -286,18 +280,18 @@ pub async fn f269e60(cx: &mut AiCx<'_>, object: u32, clump: u32, prop: u32, out:
 /// 7 in `+0x26` and, for a prop with `+0x23` set, bit 8 in `+0xbf`; a prop of a kind whose row word is
 /// zero and whose `+4` is 1 is observed again (`25ccd0`, no eye, mode -1).
 pub async fn f26a210(cx: &mut AiCx<'_>, clump: u32) {
-    let mut at = l2::clump(&cx.ai, clump).first_prop();
+    let mut at = l2::clump(cx.ai, clump).first_prop();
     while at != NONE {
         let prop = at;
         let (object, next) = {
-            let p = l2::prop(&cx.ai, prop);
+            let p = l2::prop(cx.ai, prop);
             (p.object(), p.next())
         };
         at = next;
         if object != NONE {
             let flags = cx.objects.get(Handle::from_raw(object)).filter(|o| 1u32.wrapping_shl(u32::from(o.kind)) & 3 != 0).map(|_| l2::body_u32(cx, object, 0x134));
             if let Some(flags) = flags {
-                let p = l2::prop_mut(&mut cx.ai, prop);
+                let p = l2::prop_mut(cx.ai, prop);
                 p.set_o26(((flags >> 7) & 1) as u8);
                 if p.o23() != 0 {
                     p.set_obf(((flags >> 8) & 1) as u8);
@@ -305,14 +299,14 @@ pub async fn f26a210(cx: &mut AiCx<'_>, clump: u32) {
             }
         }
         let (kind, o4) = {
-            let p = l2::prop(&cx.ai, prop);
+            let p = l2::prop(cx.ai, prop);
             (p.o2(), p.o4())
         };
         if l2::kind_row(kind, 0x26a210).0 == 0 && o4 == 1 {
             let mut block = [0u8; l2::OBS_LEN];
-            block.copy_from_slice(&l2::prop(&cx.ai, prop).bytes[0x58..0x58 + l2::OBS_LEN]);
+            block.copy_from_slice(&l2::prop(cx.ai, prop).bytes[0x58..0x58 + l2::OBS_LEN]);
             crate::perception::f25ccd0(cx, None, &mut block, object, -1).await;
-            l2::prop_mut(&mut cx.ai, prop).bytes[0x58..0x58 + l2::OBS_LEN].copy_from_slice(&block);
+            l2::prop_mut(cx.ai, prop).bytes[0x58..0x58 + l2::OBS_LEN].copy_from_slice(&block);
         }
     }
 }
@@ -323,7 +317,7 @@ pub async fn f26a210(cx: &mut AiCx<'_>, clump: u32) {
 /// (`+0xb2` bit 1), the observation is empty and the counters are zero.
 pub async fn f26a310(cx: &mut AiCx<'_>, prop: u32, kind: i16, object: u32, clump: u32, level: i16) {
     {
-        let p = l2::prop_mut(&mut cx.ai, prop);
+        let p = l2::prop_mut(cx.ai, prop);
         p.set_o2(kind);
         p.set_object(object);
         p.set_next(NONE);
@@ -334,7 +328,7 @@ pub async fn f26a310(cx: &mut AiCx<'_>, prop: u32, kind: i16, object: u32, clump
     }
     let marked = cx.obj(object).field(crate::foreign::OBJECT_B2) | 2;
     cx.obj_mut(object).set_field(crate::foreign::OBJECT_B2, marked);
-    let cteam = l2::clump(&cx.ai, clump).team();
+    let cteam = l2::clump(cx.ai, clump).team();
     let bits = 1u32.wrapping_shl(u32::from(l2::body_u8(cx, object, 0xaa)));
     let mut clear = false;
     if bits & 3 != 0 {
@@ -342,7 +336,7 @@ pub async fn f26a310(cx: &mut AiCx<'_>, prop: u32, kind: i16, object: u32, clump
         let team = l2::body_u16(cx, object, 0x138);
         let apart = x::game::f1df560(cx, cteam, team as i16).await;
         let own = l2::body_u32(cx, object, 0x13c) != NONE;
-        let p = l2::prop_mut(&mut cx.ai, prop);
+        let p = l2::prop_mut(cx.ai, prop);
         p.set_actor(actor);
         p.set_team(team as i16);
         p.set_o23(u8::from(apart));
@@ -356,7 +350,7 @@ pub async fn f26a310(cx: &mut AiCx<'_>, prop: u32, kind: i16, object: u32, clump
                 let team = l2::body_u16(cx, object, 0x12e) as i16;
                 let apart = x::game::f1df560(cx, cteam, team).await;
                 let held = l2::body_u32(cx, object, block.wrapping_add(8)) != NONE;
-                let p = l2::prop_mut(&mut cx.ai, prop);
+                let p = l2::prop_mut(cx.ai, prop);
                 p.set_actor(actor);
                 p.set_team(team);
                 p.set_o23(u8::from(apart));
@@ -370,7 +364,7 @@ pub async fn f26a310(cx: &mut AiCx<'_>, prop: u32, kind: i16, object: u32, clump
     } else {
         clear = true;
     }
-    let p = l2::prop_mut(&mut cx.ai, prop);
+    let p = l2::prop_mut(cx.ai, prop);
     if clear {
         p.set_actor(NONE);
         p.set_team(-1);
@@ -394,11 +388,11 @@ pub async fn f26a310(cx: &mut AiCx<'_>, prop: u32, kind: i16, object: u32, clump
 /// prop whose level (`+0xc`) is below the limit, and says how many.
 pub async fn f26a480(cx: &mut AiCx<'_>, clump: u32, limit: i16) -> i16 {
     let mut count: i16 = 0;
-    let mut at = l2::clump(&cx.ai, clump).first_prop();
+    let mut at = l2::clump(cx.ai, clump).first_prop();
     while at != NONE {
         let prop = at;
         let (level, next) = {
-            let p = l2::prop(&cx.ai, prop);
+            let p = l2::prop(cx.ai, prop);
             (p.oc(), p.next())
         };
         at = next;
@@ -420,7 +414,7 @@ fn new_prop(cx: &mut AiCx<'_>) -> u32 {
 /// scores by its idle time, an active one by its state, each less its limit) lets go of the props below its
 /// raised limit, until a prop is made or no clump gives one.
 pub async fn f26a4f0(cx: &mut AiCx<'_>, clump: u32, level: i16) -> u32 {
-    if level < l2::clump(&cx.ai, clump).o24() {
+    if level < l2::clump(cx.ai, clump).o24() {
         return NONE;
     }
     let made = new_prop(cx);
@@ -437,7 +431,7 @@ pub async fn f26a4f0(cx: &mut AiCx<'_>, clump: u32, level: i16) -> u32 {
             while let Some(h) = super::next_clump(cx, last) {
                 last = i32::from(h.index());
                 let (budget, active, since, state) = {
-                    let c = l2::clump(&cx.ai, h.raw());
+                    let c = l2::clump(cx.ai, h.raw());
                     (c.o24(), c.active(), c.o20(), c.o26())
                 };
                 if budget >= 4 {
@@ -461,7 +455,7 @@ pub async fn f26a4f0(cx: &mut AiCx<'_>, clump: u32, level: i16) -> u32 {
         }
         if best != NONE {
             let limit = {
-                let c = l2::clump_mut(&mut cx.ai, best);
+                let c = l2::clump_mut(cx.ai, best);
                 let v = c.o24().wrapping_add(1);
                 c.set_o24(v);
                 v
@@ -535,7 +529,7 @@ pub async fn f26a860(cx: &mut AiCx<'_>, src: &[u8], clump: u32) -> u32 {
     let prop = f26a4f0(cx, clump, rd16(src, 0xc) as i16).await;
     if prop != NONE {
         f26a310(cx, prop, rd16(src, 2) as i16, rd32(src, 8), clump, rd16(src, 0xc) as i16).await;
-        f26a7d0(src, &mut l2::prop_mut(&mut cx.ai, prop).bytes);
+        f26a7d0(src, &mut l2::prop_mut(cx.ai, prop).bytes);
     }
     prop
 }
@@ -544,7 +538,7 @@ pub async fn f26a860(cx: &mut AiCx<'_>, src: &[u8], clump: u32) -> u32 {
 /// has the prop's kind and object, no actor, track or prop yet, and is the farthest.
 pub fn f26a8d0(cx: &mut AiCx<'_>, prop: u32) -> u32 {
     let (kind, state, object) = {
-        let p = l2::prop(&cx.ai, prop);
+        let p = l2::prop(cx.ai, prop);
         (p.o2(), p.o4(), p.object())
     };
     let Some(h) = cx.ai.prop_refs.alloc(PropRef::default()) else {
@@ -572,22 +566,22 @@ pub fn f26a8d0(cx: &mut AiCx<'_>, prop: u32) -> u32 {
 /// `26a960` (`eax` a clump, stack 0 a prop): the prop is the clump's first, and each actor of the clump, in its
 /// chain, gets a reference to it (`26a8d0`), first of the prop's references, and is told (`26aa40`).
 pub async fn f26a960(cx: &mut AiCx<'_>, clump: u32, prop: u32) {
-    let first = l2::clump(&cx.ai, clump).first_prop();
-    l2::prop_mut(&mut cx.ai, prop).set_next(first);
-    l2::clump_mut(&mut cx.ai, clump).set_first_prop(prop);
-    let mut actor = l2::clump(&cx.ai, clump).first_actor();
+    let first = l2::clump(cx.ai, clump).first_prop();
+    l2::prop_mut(cx.ai, prop).set_next(first);
+    l2::clump_mut(cx.ai, clump).set_first_prop(prop);
+    let mut actor = l2::clump(cx.ai, clump).first_actor();
     while actor != NONE {
         let next = cx.actor(Handle::from_raw(actor)).next_in_clump();
         let r = f26a8d0(cx, prop);
         if r != NONE {
-            let old = l2::prop(&cx.ai, prop).first_ref();
+            let old = l2::prop(cx.ai, prop).first_ref();
             if old != NONE {
-                l2::prop_ref_mut(&mut cx.ai, old).set_prev_of_prop(r);
+                l2::prop_ref_mut(cx.ai, old).set_prev_of_prop(r);
             }
-            let reference = l2::prop_ref_mut(&mut cx.ai, r);
+            let reference = l2::prop_ref_mut(cx.ai, r);
             reference.set_next_of_prop(old);
             reference.set_prop(prop);
-            l2::prop_mut(&mut cx.ai, prop).set_first_ref(r);
+            l2::prop_mut(cx.ai, prop).set_first_ref(r);
             f26aa40(cx, actor, r).await;
         }
         actor = next;
@@ -599,13 +593,13 @@ pub async fn f26a960(cx: &mut AiCx<'_>, clump: u32, prop: u32) {
 pub async fn f26aa40(cx: &mut AiCx<'_>, actor: u32, reference: u32) {
     let head = cx.actor(Handle::from_raw(actor)).prop_refs();
     if head != NONE {
-        l2::prop_ref_mut(&mut cx.ai, head).set_prev(reference);
+        l2::prop_ref_mut(cx.ai, head).set_prev(reference);
     }
     let old = cx.actor(Handle::from_raw(actor)).prop_refs();
-    l2::prop_ref_mut(&mut cx.ai, reference).set_next(old);
+    l2::prop_ref_mut(cx.ai, reference).set_next(old);
     cx.actor_mut(Handle::from_raw(actor)).set_prop_refs(reference);
-    let object = l2::prop_ref(&cx.ai, reference).object();
-    l2::prop_ref_mut(&mut cx.ai, reference).set_actor(actor);
+    let object = l2::prop_ref(cx.ai, reference).object();
+    l2::prop_ref_mut(cx.ai, reference).set_actor(actor);
     let at = x::obj::fb9dd0(cx, object).await;
     let from = cx.actor(Handle::from_raw(actor)).o238();
     let x = fp::x87();
@@ -614,19 +608,19 @@ pub async fn f26aa40(cx: &mut AiCx<'_>, actor: u32, reference: u32) {
     let dz = x.sub(fp::ld(&x, from[2]), fp::ld(&x, at[2]));
     let sum = x.add(x.add(x.mul(dz, dz), x.mul(dx, dx)), x.mul(dy, dy));
     let distance = f32::from_bits(x.store32(x.sqrt(sum)));
-    l2::prop_ref_mut(&mut cx.ai, reference).set_o28(distance);
+    l2::prop_ref_mut(cx.ai, reference).set_o28(distance);
 }
 
 /// `26aaf0` (stack 0 a clump, stack 1 a prop): the prop's references are unlinked (`26abd0`, `26ac60`) and freed
 /// with their tracks, the prop is taken out of the clump's chain and freed.
 pub async fn f26aaf0(cx: &mut AiCx<'_>, clump: u32, prop: u32) {
-    let mut at = l2::prop(&cx.ai, prop).first_ref();
+    let mut at = l2::prop(cx.ai, prop).first_ref();
     while at != NONE {
         let reference = at;
-        at = l2::prop_ref(&cx.ai, reference).next_of_prop();
+        at = l2::prop_ref(cx.ai, reference).next_of_prop();
         f26abd0(cx, reference).await;
         f26ac60(cx, reference);
-        let track = l2::prop_ref(&cx.ai, reference).track();
+        let track = l2::prop_ref(cx.ai, reference).track();
         if track != NONE {
             let th = l2::handle(&cx.ai.tracks, track, "track");
             let _ = cx.ai.tracks.free(th);
@@ -634,25 +628,25 @@ pub async fn f26aaf0(cx: &mut AiCx<'_>, clump: u32, prop: u32) {
         let rh = l2::handle(&cx.ai.prop_refs, reference, "prop reference");
         let _ = cx.ai.prop_refs.free(rh);
     }
-    let first = l2::clump(&cx.ai, clump).first_prop();
+    let first = l2::clump(cx.ai, clump).first_prop();
     if first != NONE {
         // `link` is the word that holds the next prop: the clump's first, then each prop's `+0x14`.
         let mut from: Option<u32> = None;
         loop {
             let current = match from {
-                None => l2::clump(&cx.ai, clump).first_prop(),
-                Some(p) => l2::prop(&cx.ai, p).next(),
+                None => l2::clump(cx.ai, clump).first_prop(),
+                Some(p) => l2::prop(cx.ai, p).next(),
             };
             if current & 0xffff == prop & 0xffff {
-                let after = l2::prop(&cx.ai, current).next();
+                let after = l2::prop(cx.ai, current).next();
                 match from {
-                    None => l2::clump_mut(&mut cx.ai, clump).set_first_prop(after),
-                    Some(p) => l2::prop_mut(&mut cx.ai, p).set_next(after),
+                    None => l2::clump_mut(cx.ai, clump).set_first_prop(after),
+                    Some(p) => l2::prop_mut(cx.ai, p).set_next(after),
                 }
                 break;
             }
             from = Some(current);
-            if l2::prop(&cx.ai, current).next() == NONE {
+            if l2::prop(cx.ai, current).next() == NONE {
                 break;
             }
         }
@@ -664,7 +658,7 @@ pub async fn f26aaf0(cx: &mut AiCx<'_>, clump: u32, prop: u32) {
 /// `26abd0` (`esi` a prop reference): the reference leaves its actor's chain, and the actor lets go of it (`1e2150`).
 pub async fn f26abd0(cx: &mut AiCx<'_>, reference: u32) {
     let (actor, prev, next) = {
-        let r = l2::prop_ref(&cx.ai, reference);
+        let r = l2::prop_ref(cx.ai, reference);
         (r.actor(), r.prev(), r.next())
     };
     let this;
@@ -673,15 +667,15 @@ pub async fn f26abd0(cx: &mut AiCx<'_>, reference: u32) {
         this = a.prop_refs();
         a.set_prop_refs(next);
     } else {
-        let p = l2::prop_ref_mut(&mut cx.ai, prev);
+        let p = l2::prop_ref_mut(cx.ai, prev);
         this = p.next();
         p.set_next(next);
     }
     if next != NONE {
-        l2::prop_ref_mut(&mut cx.ai, next).set_prev(prev);
+        l2::prop_ref_mut(cx.ai, next).set_prev(prev);
     }
     crate::actors::f1e2150(cx, this, Handle::from_raw(actor)).await;
-    let r = l2::prop_ref_mut(&mut cx.ai, reference);
+    let r = l2::prop_ref_mut(cx.ai, reference);
     r.set_actor(NONE);
     r.set_prev(NONE);
     r.set_next(NONE);
@@ -690,18 +684,18 @@ pub async fn f26abd0(cx: &mut AiCx<'_>, reference: u32) {
 /// `26ac60` (`ecx` a prop reference): the reference leaves its prop's chain.
 pub fn f26ac60(cx: &mut AiCx<'_>, reference: u32) {
     let (prev, next, prop) = {
-        let r = l2::prop_ref(&cx.ai, reference);
+        let r = l2::prop_ref(cx.ai, reference);
         (r.prev_of_prop(), r.next_of_prop(), r.prop())
     };
     if prev == NONE {
-        l2::prop_mut(&mut cx.ai, prop).set_first_ref(next);
+        l2::prop_mut(cx.ai, prop).set_first_ref(next);
     } else {
-        l2::prop_ref_mut(&mut cx.ai, prev).set_next_of_prop(next);
+        l2::prop_ref_mut(cx.ai, prev).set_next_of_prop(next);
     }
     if next != NONE {
-        l2::prop_ref_mut(&mut cx.ai, next).set_prev_of_prop(prev);
+        l2::prop_ref_mut(cx.ai, next).set_prev_of_prop(prev);
     }
-    let r = l2::prop_ref_mut(&mut cx.ai, reference);
+    let r = l2::prop_ref_mut(cx.ai, reference);
     r.set_prop(NONE);
     r.set_prev_of_prop(NONE);
     r.set_next_of_prop(NONE);
@@ -721,12 +715,12 @@ pub async fn f26ace0(cx: &mut AiCx<'_>, object: u32, actor: Handle, level: u32) 
         if prop == NONE {
             return NONE;
         }
-        l2::prop_mut(&mut cx.ai, prop).set_oc(level as u16 as i16);
+        l2::prop_mut(cx.ai, prop).set_oc(level as u16 as i16);
         f26a960(cx, clump, prop).await;
     }
-    let mut at = l2::prop(&cx.ai, prop).first_ref();
+    let mut at = l2::prop(cx.ai, prop).first_ref();
     while at != NONE {
-        let r = l2::prop_ref(&cx.ai, at);
+        let r = l2::prop_ref(cx.ai, at);
         if r.actor() == actor.raw() {
             return at;
         }
@@ -738,13 +732,13 @@ pub async fn f26ace0(cx: &mut AiCx<'_>, object: u32, actor: Handle, level: u32) 
 /// `26add0` (`ecx` a prop; the answer in `al`): the prop is wanted: its `+4` is at least 1, or one of its
 /// references has `+0x24` of at least 1.
 pub fn f26add0(cx: &AiCx<'_>, prop: u32) -> bool {
-    let p = l2::prop(&cx.ai, prop);
+    let p = l2::prop(cx.ai, prop);
     if p.o4() >= 1 {
         return true;
     }
     let mut at = p.first_ref();
     while at != NONE {
-        let r = l2::prop_ref(&cx.ai, at);
+        let r = l2::prop_ref(cx.ai, at);
         if r.o24() >= 1 {
             return true;
         }
@@ -793,11 +787,11 @@ pub async fn f26ae30(cx: &mut AiCx<'_>, object: u32) {
         last = i32::from(h.index());
         let clump = h.raw();
         let mut found = false;
-        let mut at = l2::clump(&cx.ai, clump).first_prop();
+        let mut at = l2::clump(cx.ai, clump).first_prop();
         while at != NONE {
             let prop = at;
-            at = l2::prop(&cx.ai, prop).next();
-            if l2::prop(&cx.ai, prop).object() == object {
+            at = l2::prop(cx.ai, prop).next();
+            if l2::prop(cx.ai, prop).object() == object {
                 found = true;
                 if replacement == NONE {
                     f26aaf0(cx, clump, prop).await;
@@ -806,17 +800,17 @@ pub async fn f26ae30(cx: &mut AiCx<'_>, object: u32) {
                     }
                     break;
                 }
-                l2::prop_mut(&mut cx.ai, prop).set_object(replacement);
-            } else if l2::prop(&cx.ai, prop).o94() == object {
-                let p = l2::prop_mut(&mut cx.ai, prop);
+                l2::prop_mut(cx.ai, prop).set_object(replacement);
+            } else if l2::prop(cx.ai, prop).o94() == object {
+                let p = l2::prop_mut(cx.ai, prop);
                 p.set_o94(NONE);
                 p.set_obe(0);
                 p.set_obd(0);
             }
-            if swarm && l2::prop(&cx.ai, prop).o22() != 0 {
-                let mut r = l2::prop(&cx.ai, prop).first_ref();
+            if swarm && l2::prop(cx.ai, prop).o22() != 0 {
+                let mut r = l2::prop(cx.ai, prop).first_ref();
                 while r != NONE {
-                    let reference = l2::prop_ref_mut(&mut cx.ai, r);
+                    let reference = l2::prop_ref_mut(cx.ai, r);
                     let next = reference.next_of_prop();
                     if reference.object() == object {
                         reference.set_object(replacement);
@@ -853,9 +847,9 @@ pub fn f26b120(cx: &AiCx<'_>, clump: u32, object: u32) -> u32 {
         let block = l2::body_u16(cx, object, 0x13a) as i16 as i32 as u32;
         key = l2::body_u32(cx, object, block.wrapping_add(4));
     }
-    let mut at = l2::clump(&cx.ai, clump).first_prop();
+    let mut at = l2::clump(cx.ai, clump).first_prop();
     while at != NONE {
-        let p = l2::prop(&cx.ai, at);
+        let p = l2::prop(cx.ai, at);
         if p.object() == object || (p.o22() != 0 && key != NONE && key == p.actor()) {
             return at;
         }
@@ -871,7 +865,7 @@ pub async fn f26b1d0(cx: &mut AiCx<'_>, actor: u32) {
     while at != NONE {
         let reference = at;
         let (kept, next) = {
-            let r = l2::prop_ref(&cx.ai, reference);
+            let r = l2::prop_ref(cx.ai, reference);
             (r.o24() > 0, r.next())
         };
         at = next;
@@ -892,7 +886,7 @@ pub async fn f26b1d0(cx: &mut AiCx<'_>, actor: u32) {
 pub async fn f26b290(cx: &mut AiCx<'_>, clump: u32) {
     let mut cumulative = [0.0f32; 13];
     let mut counts = [0.0f32; 13];
-    let mut at = l2::clump(&cx.ai, clump).first_actor();
+    let mut at = l2::clump(cx.ai, clump).first_actor();
     while at != NONE {
         let (class, next) = {
             let a = cx.actor(Handle::from_raw(at));
@@ -908,7 +902,7 @@ pub async fn f26b290(cx: &mut AiCx<'_>, clump: u32) {
         at = next;
     }
     let (n, state) = {
-        let c = l2::clump(&cx.ai, clump);
+        let c = l2::clump(cx.ai, clump);
         (c.count(), c.o26())
     };
     if n > 0 {
@@ -948,7 +942,7 @@ pub async fn f26b290(cx: &mut AiCx<'_>, clump: u32) {
     };
     if new != 0xffff && new as i16 != state {
         let now = cx.tick.tick;
-        let c = l2::clump_mut(&mut cx.ai, clump);
+        let c = l2::clump_mut(cx.ai, clump);
         c.set_o28(now);
         c.set_o26(new as i16);
     }

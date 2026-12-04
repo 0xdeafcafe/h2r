@@ -177,17 +177,11 @@ impl Source for Subject<'_> {
 /// The evaluator's cache (`0x173ba0`'s output block, `0x54` bytes in the
 /// guest): the seventeen inputs, which of them are computed, and which
 /// particle the particle inputs are of.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Props {
     pub values: [u32; 17],
     pub mask: u32,
     pub particle: Option<Handle>,
-}
-
-impl Default for Props {
-    fn default() -> Self {
-        Self { values: [0; 17], mask: 0, particle: None }
-    }
 }
 
 impl Props {

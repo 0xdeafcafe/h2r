@@ -151,10 +151,10 @@ fn drive<T>(f: impl Future<Output = T>) -> T {
     }
 }
 
-
 /// Runs `$body` (an expression that may `.await`) with `$cx` an `AiCx` over the world `$w`.
 macro_rules! with_cx {
     ($w:expr, $cx:ident, $body:expr) => {{
+        #[allow(unused_mut)]
         let mut $cx = cx_of!($w);
         drive(async { $body })
     }};

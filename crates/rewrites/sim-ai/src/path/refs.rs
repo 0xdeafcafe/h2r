@@ -180,11 +180,11 @@ pub async fn f210020(cx: &mut AiCx<'_>, object: u32) {
         let mut at = cx.ai.dialogue.head(entry);
         while at != NONE {
             let (speaker, listener, next) = {
-                let v = vocalisation(&cx.ai, at);
+                let v = vocalisation(cx.ai, at);
                 (v.speaker(), v.listener(), v.next())
             };
             if (speaker == object || listener == object) && x::ai::f20f8b0(cx, list, at).await {
-                let speaker = vocalisation(&cx.ai, at).speaker();
+                let speaker = vocalisation(cx.ai, at).speaker();
                 if speaker != NONE {
                     let block = i32::from(cx.obj(speaker).field(BODY_VOCALISATION_AT));
                     let held = foreign::block_word(block as u32, 0x1c);
@@ -215,7 +215,7 @@ pub async fn f210130(cx: &mut AiCx<'_>, entry: i16) {
     let entry = entry_index(entry);
     let mut at = cx.ai.dialogue.head(entry);
     while at != NONE {
-        let v = vocalisation_mut(&mut cx.ai, at);
+        let v = vocalisation_mut(cx.ai, at);
         v.set_o48(1);
         at = v.next();
     }

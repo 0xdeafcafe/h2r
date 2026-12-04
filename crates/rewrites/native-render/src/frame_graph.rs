@@ -473,7 +473,7 @@ impl<'a, 'g> Walk<'a, 'g> {
     fn finish(mut self, scene: &FrameScene) -> (FrameReport, Option<gfx::timing::ActiveFrame>) {
         self.end_run();
         if let Some((rec, _)) = self.tree.take() {
-            crate::pass_tree::publish(self.report.id.frame as u64, self.report.id.tick as u64, rec);
+            crate::pass_tree::publish(self.report.id.frame, self.report.id.tick as u64, rec);
         }
         if crate::target_tap::waiting() {
             self.tap(None);

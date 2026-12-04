@@ -508,7 +508,7 @@ mod tests {
     /// load, named.
     #[test]
     fn a_caster_reading_the_game_views_window_mapping_is_refused_named() {
-        let why = compile_shadow(&look(), &program(8)).err().expect("refused");
+        let why = compile_shadow(&look(), &program(8)).expect_err("refused");
         assert!(why.contains("shadow casters: vertex program reads c[8].x, which the view does not give"), "{why}");
     }
 
@@ -665,8 +665,8 @@ mod tests {
         }
     }
 
-    /// `shadow_buffer_generation` reads `c[18]` (`oT0 = (uv * c[172] * c[18])
-    /// * c[20]`) and its material sets neither: the register is the hardware's,
+    /// `shadow_buffer_generation` reads `c[18]`
+    /// (`oT0 = (uv * c[172] * c[18]) * c[20]`) and its material sets neither: the register is the hardware's,
     /// as the last bank upload left it (`0x00018e80`), and the draw puts
     /// the bank's row there. Any other unset register is still refused.
     #[test]

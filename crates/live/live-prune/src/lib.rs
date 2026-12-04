@@ -73,11 +73,11 @@ pub fn format_index(deploys: &[Deploy]) -> String {
 pub fn add_deploy(old: &[Deploy], new: Deploy, keep: usize) -> (Vec<Deploy>, Vec<Deploy>) {
     let keep = keep.max(1);
     let mut others: Vec<Deploy> = old.iter().filter(|d| d.sha != new.sha).cloned().collect();
-    others.sort_by(|a, b| b.time.cmp(&a.time));
+    others.sort_by_key(|d| std::cmp::Reverse(d.time));
     let dropped = others.split_off((keep - 1).min(others.len()));
     let mut kept = others;
     kept.push(new);
-    kept.sort_by(|a, b| b.time.cmp(&a.time));
+    kept.sort_by_key(|d| std::cmp::Reverse(d.time));
     (kept, dropped)
 }
 

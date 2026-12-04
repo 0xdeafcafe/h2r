@@ -247,7 +247,7 @@ fn view_far_disc() -> Vec<u32> {
 
 /// One candidate of `0x78` bytes as words: live (`+0x4c`), its key none and its place (1, 0, 0).
 fn live_candidate() -> Vec<u32> {
-    let mut b = vec![0u8; 0x78];
+    let mut b = [0u8; 0x78];
     b[0x4c] = 1;
     b[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
     b[0xc..0x10].copy_from_slice(&1.0f32.to_le_bytes());

@@ -303,9 +303,7 @@ fn the_entry_steps_the_power_in_rust() {
         g.put(at, &b);
     }
     g.put_u32(STACK + 4, OBJECT);
-    let run = testing::run(&entry, g, Regs { esp: STACK, ..Default::default() }, |c, _| match c.target {
-        _ => Regs::default(),
-    });
+    let run = testing::run(&entry, g, Regs { esp: STACK, ..Default::default() }, |_c, _| Regs::default());
     assert_eq!(run.result, Ok(Ret::new(1, 4)));
     let targets: Vec<u32> = run.calls.iter().map(|c| c.target).collect();
     assert_eq!(targets.first(), Some(&ANIMATION_PLAY));

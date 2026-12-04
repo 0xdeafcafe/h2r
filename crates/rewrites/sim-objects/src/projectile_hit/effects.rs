@@ -77,9 +77,8 @@ pub async fn effects<H: Callout>(h: &mut H, c: &Hit) {
     // spawns nothing here.
     let quiet = h.mode() == 4 && h.read_u8(l(0x33)) == 0 && (h.read_u8(l(0x1b)) != 0 || h.read_u8(l(0x1a)) != 0);
     if !quiet {
-        let mut spawned = false;
         if h.f32_at(l(slot::DOT)) > h.f32_at(addr::DOT_LIMIT) {
-            spawned = spawns(h, c).await;
+            let mut spawned = spawns(h, c).await;
             spawned |= sounds(h, c).await;
             let at_rest = h.read_u8(l(0x20)) != 0;
             if (at_rest || spawned) && h.mode() != 4 && h.read_u32(c.me + body::LINK_D4) != NONE {

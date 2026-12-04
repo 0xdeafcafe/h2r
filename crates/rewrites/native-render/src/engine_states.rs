@@ -22,10 +22,10 @@
 //! - `MIPMAPLODBIAS`: `StageStates::mip_lod_bias`, the bias the
 //!   translated fetch adds (`crate::program::lod_bias`);
 //! - `BORDERCOLOR`, `COLORKEYCOLOR`: their `StageStates` fields; the
-//!   checks on those (border addressing in `crate::program::pixel_parity`)
+//!   checks on those (border addressing in `crate::program::pixel_parity_with`)
 //!   see the driven values;
 //! - `BUMPENV*`: no field; inert while the program has no bump texture
-//!   mode, which `pixel_parity` refuses. A later layer's bump matrices
+//!   mode, which `pixel_parity_with` refuses. A later layer's bump matrices
 //!   are the structure's parameter block upload's
 //!   (`crate::fog_gpu::LayerConstants::with_bump`).
 //!

@@ -490,7 +490,7 @@ mod movie_exports {
     /// interleaved i16 samples) in the buffers, false once it has ended.
     #[unsafe(no_mangle)]
     pub extern "C" fn h2w_movie_next() -> u32 {
-        answer(MOVIE.with_borrow_mut(|m| m.as_mut().ok_or_else(|| "no movie is open".to_owned())?.next()))
+        answer(MOVIE.with_borrow_mut(|m| m.as_mut().ok_or_else(|| "no movie is open".to_owned())?.step()))
     }
 
     fn with<T>(f: impl FnOnce(&movie::Movie<movie::Region<PageFile>>) -> T, none: T) -> T {

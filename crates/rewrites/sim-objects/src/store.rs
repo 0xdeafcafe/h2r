@@ -104,7 +104,7 @@ pub fn scatter_objects_at(
     objects: &Mutex<ObjectTable>,
     site: &'static str,
 ) -> Result<(), MemFault> {
-    Ok(lock_objects(objects).scatter_dirty_at(&mut *m, site)?)
+    lock_objects(objects).scatter_dirty_at(&mut *m, site)
 }
 
 /// The shared light table: the pool is the truth for the lights array, and

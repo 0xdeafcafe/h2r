@@ -12,7 +12,6 @@ use crate::cx::AiCx;
 use crate::entry::{Mem, Reg, Slot};
 use crate::path::block::{Sweep, SweepOut, Trace, TraceOut};
 use crate::path::route::DiscSet;
-use crate::path::search::Disc;
 use crate::path::smooth::{TraceHit, TraceTo};
 
 /// A disc set as the words a callee reads: the header (`+0` the kind and `+2` the length, `+4` and
@@ -33,31 +32,6 @@ pub(crate) fn set_words(d: &DiscSet) -> Vec<u32> {
         ]);
     }
     w
-}
-
-/// The inverse of [`set_words`]: what a callee left in the block.
-pub(crate) fn set_of(m: &Mem) -> DiscSet {
-    let w = &m.words;
-    let n = (w[0] >> 16) as usize;
-    assert!(n * 5 + 3 <= w.len(), "sim-ai: a disc set of {n} discs is longer than its block");
-    DiscSet {
-        kind: w[0] as u16,
-        counted_a: w[1] as u16 as i16,
-        counted_b: (w[1] >> 16) as u16 as i16,
-        items: (0..n)
-            .map(|i| {
-                let d = &w[3 + i * 5..];
-                Disc {
-                    flags: d[0] as u16,
-                    sector: (d[0] >> 16) as u16 as i16,
-                    tag: d[1],
-                    x: f32::from_bits(d[2]),
-                    y: f32::from_bits(d[3]),
-                    radius: f32::from_bits(d[4]),
-                }
-            })
-            .collect(),
-    }
 }
 
 /// `1fa6b0` (`ecx` the sector's record, `[P+4] + sector * 8`, `edx` the pathfinding element `P`): whether
@@ -175,7 +149,7 @@ pub async fn f26c590_at(
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Esi), &[0; 9]))];
     let stack = [world, point_at, to, dir_at, length.to_bits(), filter];
     let stopped = call_mem(cx, 0x26c590, &[(Reg::Eax, aux)], &stack, &mut mem).await.eax as u8 != 0;
-    (stopped, trace_record(&mem[0].as_ref().expect("the block comes back")))
+    (stopped, trace_record(mem[0].as_ref().expect("the block comes back")))
 }
 
 /// `26c590` as [`f26c590_at`], over a point and a direction of three floats the port holds (stack 1 and 3).
@@ -192,7 +166,7 @@ pub async fn f26c590_v(
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Esi), &[0; 9])), vec3(Slot::Stack(1), point), vec3(Slot::Stack(3), dir)];
     let stack = [world, 0, to, 0, length.to_bits(), filter];
     let stopped = call_mem(cx, 0x26c590, &[(Reg::Eax, aux)], &stack, &mut mem).await.eax as u8 != 0;
-    (stopped, trace_record(&mem[0].as_ref().expect("the block comes back")))
+    (stopped, trace_record(mem[0].as_ref().expect("the block comes back")))
 }
 
 /// `26c590` over a point and a direction the port holds.
@@ -204,7 +178,7 @@ pub async fn f26c590(cx: &mut AiCx<'_>, c: &Trace) -> TraceOut {
     ];
     let stack = [c.world, 0, u32::MAX, 0, c.length.to_bits(), 0];
     call_mem(cx, 0x26c590, &[(Reg::Eax, c.aux)], &stack, &mut mem).await;
-    let r = trace_record(&mem[0].as_ref().expect("the block comes back"));
+    let r = trace_record(mem[0].as_ref().expect("the block comes back"));
     TraceOut { point: [r.point[0], r.point[1]], aux: r.aux }
 }
 

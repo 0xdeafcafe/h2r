@@ -1,6 +1,6 @@
 use super::*;
 use crate::lights::block_on;
-use guest_layout::{FlatRam, RecordImage};
+use guest_layout::FlatRam;
 
 #[test]
 fn the_part_names_the_bytes_the_update_reads() {

@@ -82,10 +82,6 @@ impl World {
     fn actor_ref(&self, h: Handle) -> &Actor {
         self.ai.actors.get(h).expect("live")
     }
-
-    fn calls_to(&self, addr: u32) -> usize {
-        self.probe.calls.iter().filter(|(a, _)| *a == addr).count()
-    }
 }
 
 fn drive<T>(f: impl Future<Output = T>) -> T {

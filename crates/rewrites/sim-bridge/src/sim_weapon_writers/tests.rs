@@ -6,7 +6,7 @@
 //! since it faults on the rest.
 
 use super::*;
-use crate::lifted_diff::{Case, STACK, Stub, check};
+use crate::lifted_diff::{Case, Stub, check};
 use guest_layout::datum::layout::DATA;
 use guest_layout::entry::{EntryFn, Regs};
 

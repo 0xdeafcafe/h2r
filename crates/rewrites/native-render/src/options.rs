@@ -422,7 +422,7 @@ mod tests {
     fn apply_and_name_of_round_trip_every_value() {
         for field in FIELDS {
             let mut o = RenderOptions::default();
-            assert_eq!(o.apply(field, "bogus").is_err(), true, "{field}");
+            assert!(o.apply(field, "bogus").is_err(), "{field}");
             let names = match field {
                 "lighting" => vec!["retail", "vibey", "dynamic"],
                 "shadows" => Shadows::ALL.iter().map(|v| v.name()).collect(),

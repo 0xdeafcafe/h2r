@@ -46,7 +46,7 @@ pub async fn f268510(cx: &mut AiCx<'_>) {
     while cx.ai.globals.enabled() != 0 {
         let Some(h) = next_clump(cx, last) else { break };
         last = i32::from(h.index());
-        if l2::clump(&cx.ai, h.raw()).active() != 0 {
+        if l2::clump(cx.ai, h.raw()).active() != 0 {
             x::ai::f268700(cx, h.raw()).await;
         }
     }
@@ -71,23 +71,23 @@ pub async fn f268510(cx: &mut AiCx<'_>) {
         let Some(h) = next_clump(cx, last) else { break };
         last = i32::from(h.index());
         let (active, age) = {
-            let c = l2::clump(&cx.ai, h.raw());
+            let c = l2::clump(cx.ai, h.raw());
             (c.active(), c.o1e())
         };
         if active == 0 {
-            l2::clump_mut(&mut cx.ai, h.raw()).set_o1e(0);
+            l2::clump_mut(cx.ai, h.raw()).set_o1e(0);
             continue;
         }
         if i32::from(age) as u32 == cx.ai.globals.o18() && !done {
             x::ai::f269870(cx, h.raw()).await;
             x::ai::f26a210(cx, h.raw()).await;
             x::ai::f26b290(cx, h.raw()).await;
-            l2::clump_mut(&mut cx.ai, h.raw()).set_o1e(0);
+            l2::clump_mut(cx.ai, h.raw()).set_o1e(0);
             done = true;
             continue;
         }
         let next = age.wrapping_add(1);
-        l2::clump_mut(&mut cx.ai, h.raw()).set_o1e(next);
+        l2::clump_mut(cx.ai, h.raw()).set_o1e(next);
         if next > oldest {
             oldest = next;
         }

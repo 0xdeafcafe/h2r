@@ -20,7 +20,7 @@
 //! (`Definition::tint`, `size_scale`), so a [`Key`] groups the particles
 //! one system draws.
 
-use crate::particle_system::{Definition, GUEST, HELD_INPUTS, NO_INPUT, Spawn, flag, orientation};
+use crate::particle_system::{Definition, GUEST, HELD_INPUTS, NO_INPUT, Spawn, orientation};
 
 /// The particles one system draws together: one definition and bitmap,
 /// one callback `tint` and `size` (their bits).

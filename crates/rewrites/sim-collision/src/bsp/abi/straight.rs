@@ -4,6 +4,7 @@
 use super::{Plan, finish};
 #[cfg(feature = "differential")]
 use super::{plan_context, plan_vector};
+#[cfg(feature = "differential")]
 use crate::CollisionWorld;
 use crate::bsp::{NONE, segment::StraightWalk};
 use crate::glue::add_flags;

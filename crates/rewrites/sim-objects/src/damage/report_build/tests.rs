@@ -95,7 +95,7 @@ fn the_flag_word_is_built_from_the_frame_and_the_record() {
         let (mut s, v) = world(3);
         s.m.write_u8(FRAME + 0x30, fb);
         s.m.write_u32(FRAME + 0x30, u32::from(fb) | fhi);
-        s.m.write_u32(RECORD + 4, u32::from(rb) | rw);
+        s.m.write_u32(RECORD + 4, rb | rw);
         s.m.put_f32(FRAME + 0x18, f32::from_bits(f18.to_bits()));
         run(&mut s, v);
         assert_eq!(s.m.read_u32(REPORT + 4), want, "frame {fb:#x}/{fhi:#x} record {rb:#x}/{rw:#x} {f18}");

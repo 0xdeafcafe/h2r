@@ -84,7 +84,7 @@ pub async fn f26d9c0(cx: &mut AiCx<'_>, set: u32, index: i16, point: u32, word: 
     let words: [u32; 4] = std::array::from_fn(|k| rd32(&raw, 4 * k));
     let mut place = x::game::f210850(cx, words).await;
     for (p, up) in place.iter_mut().zip(fp::UP) {
-        *p = up * LIFT + *p;
+        *p += up * LIFT;
     }
     let leaf = x::coll::f14a280(cx, place).await;
     if leaf == NONE {
@@ -368,8 +368,8 @@ pub async fn f26e180(cx: &mut AiCx<'_>, set: u32, view: u32, mode: i16, out: u32
         1 => [0, 1, 2].map(|k| heading[k] * STEP + anchor[k]),
         _ => return false,
     };
-    p[0] = rdf(&v, 0x54) * NUDGE + p[0];
-    p[1] = rdf(&v, 0x58) * NUDGE + p[1];
+    p[0] += rdf(&v, 0x54) * NUDGE;
+    p[1] += rdf(&v, 0x58) * NUDGE;
     if !x::path::f210690_to(cx, sector as i16, p, record).await {
         return false;
     }

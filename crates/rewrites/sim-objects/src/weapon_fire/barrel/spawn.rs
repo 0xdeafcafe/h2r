@@ -19,7 +19,7 @@ use x87::abi::arith_op;
 
 use super::{R, call, is_zero};
 use crate::callout::Callout;
-use crate::damage::guest::{GuestMem, ONE, ZERO};
+use crate::damage::guest::{ONE, ZERO};
 use crate::projectile_hit::fpu::Fpu;
 use crate::weapon_fire::{NONE, addr, leaves, shots, spread};
 
@@ -69,25 +69,25 @@ pub async fn run<H: Callout>(h: &mut H, s: u32, r: &mut R, weapon: u32, barrel_a
 }
 
 /// One projectile, `104cc0..1053ce`.
-async fn shot<H: Callout>(h: &mut H, s: u32, r: &mut R, weapon: u32) {
+async fn shot<H: Callout>(h: &mut H, s: u32, r: &mut R, _weapon: u32) {
     let at = |n: u32| s.wrapping_add(n);
     let rec = h.read_u32(at(0x1c));
     let blk = h.read_u32(at(0x34));
     let wb = h.read_u32(at(0x60));
     let owner = h.read_u32(at(0xdc));
     h.write_u8(at(0x12), 0);
-    let word;
-    if owner != NONE {
+    
+    let word = if owner != NONE {
         let ob = h.body(Datum(owner));
         h.write_u32(at(0xac), owner);
         let link = h.read_u32(ob.wrapping_add(0x13c));
         h.write_u32(at(0xa8), link);
-        word = h.read_u16(ob.wrapping_add(0x138));
+        h.read_u16(ob.wrapping_add(0x138))
     } else {
         h.write_u32(at(0xac), NONE);
         h.write_u32(at(0xa8), NONE);
-        word = 0xffff;
-    }
+        0xffff
+    };
     // `push edx` (the link block) is in flight: `+b4` lies at `frame + 0xb0`, `+a4` at `frame + 0xa0`.
     h.write_u16(at(0xb0), word);
     let tag = h.read_u32(at(0xa0));
@@ -137,17 +137,17 @@ async fn shot<H: Callout>(h: &mut H, s: u32, r: &mut R, weapon: u32) {
         r.x3 = h.f32_at(at(0x58)); // 00104e0a movss xmm3,[esp+58h]
         r.x2 = h.f32_at(0x45dbc0); // 00104e10 movss xmm2,[45DBC0h]
         r.x1 = h.f32_at(rec.wrapping_add(0x74)); // 00104e18 movss xmm1,[ebp+74h]
-        r.x0 = r.x0 * r.x3; // 00104e1d mulss xmm0,xmm3
-        r.x2 = r.x2 - r.x3; // 00104e21 subss xmm2,xmm3
-        r.x1 = r.x1 * r.x2; // 00104e25 mulss xmm1,xmm2
-        r.x1 = r.x1 + r.x0; // 00104e29 addss xmm1,xmm0
+        r.x0 *= r.x3; // 00104e1d mulss xmm0,xmm3
+        r.x2 -= r.x3; // 00104e21 subss xmm2,xmm3
+        r.x1 *= r.x2; // 00104e25 mulss xmm1,xmm2
+        r.x1 += r.x0; // 00104e29 addss xmm1,xmm0
         r.x0 = h.f32_at(rec.wrapping_add(0x78)); // 00104e2d movss xmm0,[ebp+78h]
-        r.x0 = r.x0 * r.x2; // 00104e32 mulss xmm0,xmm2
-        r.x4 = r.x4 * r.x3; // 00104e36 mulss xmm4,xmm3
-        r.x0 = r.x0 + r.x4; // 00104e3a addss xmm0,xmm4
-        r.x0 = r.x0 - r.x1; // 00104e3e subss xmm0,xmm1
-        r.x0 = r.x0 * r.x5; // 00104e42 mulss xmm0,xmm5
-        r.x0 = r.x0 + r.x1; // 00104e46 addss xmm0,xmm1
+        r.x0 *= r.x2; // 00104e32 mulss xmm0,xmm2
+        r.x4 *= r.x3; // 00104e36 mulss xmm4,xmm3
+        r.x0 += r.x4; // 00104e3a addss xmm0,xmm4
+        r.x0 -= r.x1; // 00104e3e subss xmm0,xmm1
+        r.x0 *= r.x5; // 00104e42 mulss xmm0,xmm5
+        r.x0 += r.x1; // 00104e46 addss xmm0,xmm1
         h.put_f32(at(0x54), r.x0); // 00104e4a movss [esp+54h],xmm0
     }
 
@@ -158,10 +158,10 @@ async fn shot<H: Callout>(h: &mut H, s: u32, r: &mut R, weapon: u32) {
         r.x0 = h.f32_at(ONE);
         r.x1 = h.f32_at(rec.wrapping_add(0x58));
         let seed = h.read_u32(call::RANDOM_STATE);
-        r.x0 = r.x0 - r.x3;
-        r.x0 = r.x0 * h.f32_at(rec.wrapping_add(0x70));
-        r.x1 = r.x1 * r.x3;
-        r.x0 = r.x0 + r.x1;
+        r.x0 -= r.x3;
+        r.x0 *= h.f32_at(rec.wrapping_add(0x70));
+        r.x1 *= r.x3;
+        r.x0 += r.x1;
         let out = at(0x12c);
         let c = GuestCall::new(call::CONE).eax(out).ecx(out).edi(seed).args([r.x0.to_bits(), hi]);
         h.call("barrel fire cone 146320", c).await;
@@ -194,12 +194,12 @@ async fn shot<H: Callout>(h: &mut H, s: u32, r: &mut R, weapon: u32) {
         r.x0 = r.x7;
         if lower {
             r.x3 = h.f32_at(at(0x130));
-            r.x0 = r.x0 - h.f32_at(at(0x12c));
+            r.x0 -= h.f32_at(at(0x12c));
             r.x1 = r.x7;
         } else {
             r.x1 = h.f32_at(at(0x12c));
             r.x3 = r.x7;
-            r.x3 = r.x3 - h.f32_at(at(0x134));
+            r.x3 -= h.f32_at(at(0x134));
         }
     }
     let mut fp = Fpu::new();
@@ -223,11 +223,11 @@ async fn shot<H: Callout>(h: &mut H, s: u32, r: &mut R, weapon: u32) {
     fp.drop_top();
     if !tiny {
         r.x2 = h.f32_at(ONE);
-        r.x2 = r.x2 / h.f32_at(at(0x18));
+        r.x2 /= h.f32_at(at(0x18));
         r.x4 = r.x2;
-        r.x4 = r.x4 * r.x3;
-        r.x0 = r.x0 * r.x2;
-        r.x1 = r.x1 * r.x2;
+        r.x4 *= r.x3;
+        r.x0 *= r.x2;
+        r.x1 *= r.x2;
         h.put_f32(at(0x138), r.x4);
         h.put_f32(at(0x13c), r.x0);
         h.put_f32(at(0x140), r.x1);
@@ -249,9 +249,9 @@ async fn shot<H: Callout>(h: &mut H, s: u32, r: &mut R, weapon: u32) {
     r.x1 = h.f32_at(at(0x12c)); // 0010508c movss xmm1,[esp+12Ch]
     r.x2 = r.x3; // 00105095 movaps xmm2,xmm3
     r.x5 = r.x4; // 00105098 movaps xmm5,xmm4
-    r.x1 = r.x1 * r.x0; // 0010509b mulss xmm1,xmm0
-    r.x2 = r.x2 * r.x0; // 0010509f mulss xmm2,xmm0
-    r.x5 = r.x5 * r.x0; // 001050a3 mulss xmm5,xmm0
+    r.x1 *= r.x0; // 0010509b mulss xmm1,xmm0
+    r.x2 *= r.x0; // 0010509f mulss xmm2,xmm0
+    r.x5 *= r.x0; // 001050a3 mulss xmm5,xmm0
     h.put_f32(at(0x144), r.x1); // 001050a7 movss [esp+144h],xmm1
     h.put_f32(at(0x148), r.x2); // 001050b0 movss [esp+148h],xmm2
     h.put_f32(at(0x14c), r.x5); // 001050b9 movss [esp+14Ch],xmm5
@@ -259,28 +259,28 @@ async fn shot<H: Callout>(h: &mut H, s: u32, r: &mut R, weapon: u32) {
         r.x6 = h.f32_at(at(0x12c)); // 001050c8 movss xmm6,[esp+12Ch]
         r.x2 = h.f32_at(at(0xf4)); // 001050d1 movss xmm2,[esp+0F4h]
         r.x1 = r.x2; // 001050da movaps xmm1,xmm2
-        r.x1 = r.x1 * r.x4; // 001050dd mulss xmm1,xmm4
+        r.x1 *= r.x4; // 001050dd mulss xmm1,xmm4
         r.x0 = r.x6; // 001050e1 movaps xmm0,xmm6
-        r.x0 = r.x0 * h.f32_at(at(0xec)); // 001050e4 mulss xmm0,[esp+0ECh]
-        r.x0 = r.x0 + r.x1; // 001050ed addss xmm0,xmm1
+        r.x0 *= h.f32_at(at(0xec)); // 001050e4 mulss xmm0,[esp+0ECh]
+        r.x0 += r.x1; // 001050ed addss xmm0,xmm1
         r.x1 = h.f32_at(at(0xf0)); // 001050f1 movss xmm1,[esp+0F0h]
         r.x5 = r.x1; // 001050fa movaps xmm5,xmm1
-        r.x5 = r.x5 * r.x3; // 001050fd mulss xmm5,xmm3
-        r.x0 = r.x0 + r.x5; // 00105101 addss xmm0,xmm5
+        r.x5 *= r.x3; // 001050fd mulss xmm5,xmm3
+        r.x0 += r.x5; // 00105101 addss xmm0,xmm5
         r.x5 = r.x0; // 00105105 movaps xmm5,xmm0
-        r.x5 = r.x5 * r.x6; // 00105108 mulss xmm5,xmm6
+        r.x5 *= r.x6; // 00105108 mulss xmm5,xmm6
         r.x6 = r.x3; // 0010510c movaps xmm6,xmm3
-        r.x6 = r.x6 * r.x0; // 0010510f mulss xmm6,xmm0
+        r.x6 *= r.x0; // 0010510f mulss xmm6,xmm0
         r.x7 = r.x4; // 00105113 movaps xmm7,xmm4
-        r.x7 = r.x7 * r.x0; // 00105116 mulss xmm7,xmm0
+        r.x7 *= r.x0; // 00105116 mulss xmm7,xmm0
         r.x0 = h.f32_at(at(0xec)); // 0010511a movss xmm0,[esp+0ECh]
-        r.x2 = r.x2 - r.x7; // 00105123 subss xmm2,xmm7
-        r.x2 = r.x2 + h.f32_at(at(0x14c)); // 00105127 addss xmm2,[esp+14Ch]
+        r.x2 -= r.x7; // 00105123 subss xmm2,xmm7
+        r.x2 += h.f32_at(at(0x14c)); // 00105127 addss xmm2,[esp+14Ch]
         r.x7 = 0.0; // 00105130 xorps xmm7,xmm7
-        r.x0 = r.x0 - r.x5; // 00105133 subss xmm0,xmm5
-        r.x0 = r.x0 + h.f32_at(at(0x144)); // 00105137 addss xmm0,[esp+144h]
-        r.x1 = r.x1 - r.x6; // 00105140 subss xmm1,xmm6
-        r.x1 = r.x1 + h.f32_at(at(0x148)); // 00105144 addss xmm1,[esp+148h]
+        r.x0 -= r.x5; // 00105133 subss xmm0,xmm5
+        r.x0 += h.f32_at(at(0x144)); // 00105137 addss xmm0,[esp+144h]
+        r.x1 -= r.x6; // 00105140 subss xmm1,xmm6
+        r.x1 += h.f32_at(at(0x148)); // 00105144 addss xmm1,[esp+148h]
         h.put_f32(at(0x14c), r.x2); // 0010514d movss [esp+14Ch],xmm2
         r.x5 = r.x2; // 00105156 movaps xmm5,xmm2
         h.put_f32(at(0x148), r.x1); // 00105159 movss [esp+148h],xmm1
@@ -293,14 +293,14 @@ async fn shot<H: Callout>(h: &mut H, s: u32, r: &mut R, weapon: u32) {
         let def = h.definition(h.read_u32(rec.wrapping_add(0x90)));
         r.x6 = h.f32_at(def.wrapping_add(0x17c));
         if r.x6 > r.x0 {
-            r.x0 = r.x0 - r.x6; // 001051a1 subss xmm0,xmm6
+            r.x0 -= r.x6; // 001051a1 subss xmm0,xmm6
             r.x6 = r.x0; // 001051a5 movaps xmm6,xmm0
-            r.x6 = r.x6 * h.f32_at(at(0x12c)); // 001051a8 mulss xmm6,[esp+12Ch]
-            r.x3 = r.x3 * r.x0; // 001051b1 mulss xmm3,xmm0
-            r.x4 = r.x4 * r.x0; // 001051b5 mulss xmm4,xmm0
-            r.x6 = r.x6 + r.x1; // 001051b9 addss xmm6,xmm1
-            r.x3 = r.x3 + r.x2; // 001051bd addss xmm3,xmm2
-            r.x4 = r.x4 + r.x5; // 001051c1 addss xmm4,xmm5
+            r.x6 *= h.f32_at(at(0x12c)); // 001051a8 mulss xmm6,[esp+12Ch]
+            r.x3 *= r.x0; // 001051b1 mulss xmm3,xmm0
+            r.x4 *= r.x0; // 001051b5 mulss xmm4,xmm0
+            r.x6 += r.x1; // 001051b9 addss xmm6,xmm1
+            r.x3 += r.x2; // 001051bd addss xmm3,xmm2
+            r.x4 += r.x5; // 001051c1 addss xmm4,xmm5
             h.put_f32(at(0x144), r.x6); // 001051c5 movss [esp+144h],xmm6
             h.put_f32(at(0x148), r.x3); // 001051ce movss [esp+148h],xmm3
             h.put_f32(at(0x14c), r.x4); // 001051d7 movss [esp+14Ch],xmm4
@@ -321,10 +321,10 @@ async fn shot<H: Callout>(h: &mut H, s: u32, r: &mut R, weapon: u32) {
     r.x1 = h.f32_at(rec.wrapping_add(0x64));
     r.x0 = h.f32_at(at(0x58));
     r.x2 = h.f32_at(ONE);
-    r.x1 = r.x1 * r.x0;
-    r.x2 = r.x2 - r.x0;
+    r.x1 *= r.x0;
+    r.x2 -= r.x0;
     r.x0 = h.f32_at(at(0x64));
-    r.x1 = r.x1 + r.x2;
+    r.x1 += r.x2;
     h.put_f32(nb.wrapping_add(0x188), r.x1);
     h.write_u16(nb.wrapping_add(0x1a8), shot_word);
     if r.x0 > h.f32_at(ZERO) {

@@ -41,7 +41,7 @@ fn scratch<T: Default + Send + 'static>() -> *mut T {
     let p = match map.iter().find(|(t, _)| *t == id) {
         Some(&(_, p)) => p as *mut T,
         None => {
-            let p = Box::into_raw(Box::new(T::default()));
+            let p = Box::into_raw(Box::default());
             map.push((id, p as usize));
             p
         }
@@ -244,7 +244,7 @@ pub fn track_block_mut(t: &mut Track) -> &mut [u8] {
 
 /// The block of the track in the slot `raw` names, writable: `track_block_mut` of `track_mut`.
 pub fn tb<'a>(cx: &'a mut crate::cx::AiCx<'_>, raw: u32) -> &'a mut [u8] {
-    track_block_mut(track_mut(&mut cx.ai, raw))
+    track_block_mut(track_mut(cx.ai, raw))
 }
 
 /// A byte of an object's body.

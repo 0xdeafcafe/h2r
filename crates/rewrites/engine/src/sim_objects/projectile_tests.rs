@@ -157,7 +157,7 @@ fn timers_match_the_step_up_to_its_first_call_after_them() {
         for off in [0x12c, 0x130, 0x158, 0x15c, 0x160, 0x164, 0x1aa] {
             let want = g.u32(BODY + off).unwrap();
             let got = get(&typed, BODY + off);
-            let mask = if off == 0x130 { 0xffff } else if off == 0x1aa { 0xffff } else { u32::MAX };
+            let mask = if off == 0x130 || off == 0x1aa { 0xffff } else { u32::MAX };
             assert_eq!(got & mask, want & mask, "case {case} +{off:#x} flags {flags:#x} kind {kind}");
         }
     }

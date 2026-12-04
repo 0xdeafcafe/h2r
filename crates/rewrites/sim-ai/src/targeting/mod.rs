@@ -119,21 +119,21 @@ fn weapon_f32(cx: &mut AiCx, weapon: u32, at: u32) -> f32 {
 /// word into the `15e020` team argument: the call is made with that whole word.
 pub async fn f265d30(cx: &mut AiCx<'_>, actor: Handle, reference: u32) -> f32 {
     let (prop, o24, o28, o18, ref_object, ref_track) = {
-        let r = l2::prop_ref(&cx.ai, reference);
+        let r = l2::prop_ref(cx.ai, reference);
         (r.prop(), r.o24(), r.o28(), r.o18(), r.object(), r.track())
     };
     let obs = perception::f25d690(cx, reference);
     let track = (ref_track != NONE).then_some(ref_track);
     let (p26, p23) = {
-        let p = l2::prop(&cx.ai, prop);
+        let p = l2::prop(cx.ai, prop);
         (p.o26(), p.o23())
     };
     if p26 != 0 || p23 == 0 || o24 <= 0 {
         return 0.0;
     }
-    let b5e = |cx: &AiCx| rd8(obs.bytes(&cx.ai), 0x5e);
+    let b5e = |cx: &AiCx| rd8(obs.bytes(cx.ai), 0x5e);
     if b5e(cx) != 0 {
-        let ticks = i32::from(rd16(obs.bytes(&cx.ai), 0x5c) as i16) as f32 * cx.tick.dt;
+        let ticks = i32::from(rd16(obs.bytes(cx.ai), 0x5c) as i16) as f32 * cx.tick.dt;
         if ticks >= f32::from_bits(0x40a0_0000) {
             return 0.0;
         }
@@ -142,14 +142,14 @@ pub async fn f265d30(cx: &mut AiCx<'_>, actor: Handle, reference: u32) -> f32 {
         return 0.0;
     }
     // A byte of the track's block, for a reference that has a track.
-    let tb8 = |cx: &AiCx, at: usize| rd8(l2::track_block(l2::track(&cx.ai, track.expect("a track"))), at);
+    let tb8 = |cx: &AiCx, at: usize| rd8(l2::track_block(l2::track(cx.ai, track.expect("a track"))), at);
     let one = f32::from_bits(0x3f80_0000);
     let mut s10: i32 = 0;
     if cx.actor(actor).o7() != 0 || perception::f25d9b0(cx, reference) {
         s10 = 0;
     } else if cx.actor(actor).o269() != 0 {
         let held = cx.actor(actor).o26c();
-        s10 = if held == rd32(obs.bytes(&cx.ai), 0x3c) { 10 } else { 0 };
+        s10 = if held == rd32(obs.bytes(cx.ai), 0x3c) { 10 } else { 0 };
     } else if !x::ai::f1e2030(cx, actor).await {
         let mut xmm1 = 0.0f32;
         let p = x::ai::f1e4f90(cx, actor).await;
@@ -159,9 +159,9 @@ pub async fn f265d30(cx: &mut AiCx<'_>, actor: Handle, reference: u32) -> f32 {
         let held_ok = o24 == 3 && track.is_some() && tb8(cx, 0x88) != 0;
         if one > o28 && !held_ok {
             s10 = 10;
-        } else if rd32(obs.bytes(&cx.ai), 0x3c) != NONE {
+        } else if rd32(obs.bytes(cx.ai), 0x3c) != NONE {
             s10 = 0;
-        } else if rd8(obs.bytes(&cx.ai), 0x69) != cx.actor(actor).o265() || xmm1 > o28 {
+        } else if rd8(obs.bytes(cx.ai), 0x69) != cx.actor(actor).o265() || xmm1 > o28 {
             s10 = 10;
         }
     } else {
@@ -208,9 +208,9 @@ pub async fn f265d30(cx: &mut AiCx<'_>, actor: Handle, reference: u32) -> f32 {
     } else if a_o7 != 0 {
         2
     } else if let Some(t) = track {
-        let w6 = rd16(l2::track_block(l2::track(&cx.ai, t)), 6) as i16;
+        let w6 = rd16(l2::track_block(l2::track(cx.ai, t)), 6) as i16;
         if w6 == 0 || w6 == 1 {
-            if rd8(obs.bytes(&cx.ai), 0x63) != 0 && !((tb8(cx, 0x39) as i8) > 1) { 5 } else { 4 }
+            if rd8(obs.bytes(cx.ai), 0x63) != 0 && !((tb8(cx, 0x39) as i8) > 1) { 5 } else { 4 }
         } else {
             by_state(cx)
         }
@@ -224,10 +224,10 @@ pub async fn f265d30(cx: &mut AiCx<'_>, actor: Handle, reference: u32) -> f32 {
             s28 = if a.o354() != 0 { f32::from_bits(0x3e4c_cccd) } else { f32::from_bits(0x4000_0000) };
         }
     }
-    let s2c: i32 = if rd8(obs.bytes(&cx.ai), 0x67) != 0 { 10 } else { 0 };
+    let s2c: i32 = if rd8(obs.bytes(cx.ai), 0x67) != 0 { 10 } else { 0 };
     let mut s14 = 0.0f32;
     if let Some(t) = track {
-        let v = f64::from(rdf(l2::track_block(l2::track(&cx.ai, t)), 0x60)) * f64::from_bits(0x3fd3_3333_3333_3333);
+        let v = f64::from(rdf(l2::track_block(l2::track(cx.ai, t)), 0x60)) * f64::from_bits(0x3fd3_3333_3333_3333);
         if !(0.0 > v) {
             s14 = v as f32;
             if s14 > f32::from_bits(0x4040_0000) {
@@ -267,9 +267,9 @@ pub async fn f265d30(cx: &mut AiCx<'_>, actor: Handle, reference: u32) -> f32 {
             break 'bonus;
         }
         let v = match track {
-            Some(t) => rd_vec(l2::track_block(l2::track(&cx.ai, t)), 0x2c),
+            Some(t) => rd_vec(l2::track_block(l2::track(cx.ai, t)), 0x2c),
             None => {
-                let p = rd_vec(obs.bytes(&cx.ai), 4);
+                let p = rd_vec(obs.bytes(cx.ai), 4);
                 let at = cx.actor(actor).o238();
                 [p[0] - at[0], p[1] - at[1], p[2] - at[2]]
             }
@@ -294,7 +294,7 @@ pub async fn f265d30(cx: &mut AiCx<'_>, actor: Handle, reference: u32) -> f32 {
 /// the actor's (`1df560`), else 0; with none the `+0x364` is none. Then `25b910` takes the reference.
 pub async fn f265050(cx: &mut AiCx<'_>, actor: Handle, reference: u32) {
     let (object, o28) = {
-        let r = l2::prop_ref(&cx.ai, reference);
+        let r = l2::prop_ref(cx.ai, reference);
         (r.object(), r.o28())
     };
     let definition = l2::body_u32(cx, object, 0);
@@ -348,14 +348,14 @@ pub async fn f265050(cx: &mut AiCx<'_>, actor: Handle, reference: u32) {
 /// reference's score for the actor (`265d30`, which reads the `+0x50` it has just set). Nothing for a
 /// reference with no track.
 pub async fn f265c30(cx: &mut AiCx<'_>, reference: u32, actor: Handle, flag: bool) {
-    let track = l2::prop_ref(&cx.ai, reference).track();
+    let track = l2::prop_ref(cx.ai, reference).track();
     if track == NONE {
         return;
     }
     let stamp = if flag { cx.tick.tick } else { NONE };
-    wr32(l2::track_block_mut(l2::track_mut(&mut cx.ai, track)), 0x50, stamp);
+    wr32(l2::track_block_mut(l2::track_mut(cx.ai, track)), 0x50, stamp);
     let score = f265d30_scored(cx, actor, reference).await;
-    wrf(l2::track_block_mut(l2::track_mut(&mut cx.ai, track)), 0x3c, score);
+    wrf(l2::track_block_mut(l2::track_mut(cx.ai, track)), 0x3c, score);
 }
 
 /// `265550` (stack 0 an actor, stack 1 a prop reference): as `265050`'s report with the kind 1: true
@@ -373,7 +373,7 @@ pub async fn f265550(cx: &mut AiCx<'_>, actor: Handle, reference: u32) -> bool {
         None => 0.0,
     };
     let (prop, object, o24, o28) = {
-        let r = l2::prop_ref(&cx.ai, reference);
+        let r = l2::prop_ref(cx.ai, reference);
         (r.prop(), r.object(), r.o24(), r.o28())
     };
     if !(float > 0.0) || o24 < 1 || !(float + f32::from_bits(0x4120_0000) > o28) {
@@ -385,7 +385,7 @@ pub async fn f265550(cx: &mut AiCx<'_>, actor: Handle, reference: u32) -> bool {
             return false;
         }
     }
-    let hostile = l2::prop(&cx.ai, prop).o23();
+    let hostile = l2::prop(cx.ai, prop).o23();
     {
         let a = cx.actor_mut(actor);
         a.bytes[0x358..0x358 + 0x58].fill(0);
@@ -409,11 +409,11 @@ pub async fn f265550(cx: &mut AiCx<'_>, actor: Handle, reference: u32) -> bool {
 /// reference has a track at state 4 or more with the `+0x28` under 25 has the clump told (`268c60`).
 pub async fn f264940(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
     let (prop, object, o27, o28, track) = {
-        let r = l2::prop_ref(&cx.ai, reference);
+        let r = l2::prop_ref(cx.ai, reference);
         (r.prop(), r.object(), r.o27(), r.o28(), r.track())
     };
     cx.actor_mut(actor).set_o30c(0);
-    if l2::prop(&cx.ai, prop).o23() == 0 && f32::from_bits(0x4040_0000) > o28 && (o27 as i8) >= 3 {
+    if l2::prop(cx.ai, prop).o23() == 0 && f32::from_bits(0x4040_0000) > o28 && (o27 as i8) >= 3 {
         let at = x::obj::fb9dd0(cx, object).await;
         let a238 = cx.actor(actor).o238();
         let mut dir = [at[0] - a238[0], at[1] - a238[1], at[2] - a238[2]];
@@ -422,10 +422,10 @@ pub async fn f264940(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
             dir = fp::FORWARD;
         }
         let face = facing(velocity, dir, o28) as i16;
-        if l2::prop(&cx.ai, prop).o31() == 0 {
+        if l2::prop(cx.ai, prop).o31() == 0 {
             if face <= 2 {
                 x::ai::f1fb7e0(cx, 0xa3, actor, None, object, NONE).await;
-                l2::prop_mut(&mut cx.ai, prop).set_o31(1);
+                l2::prop_mut(cx.ai, prop).set_o31(1);
                 cx.actor_mut(actor).set_o30e(0);
             }
         } else {
@@ -446,7 +446,7 @@ pub async fn f264940(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
     }
     let clump = cx.actor(actor).clump();
     if clump != NONE && track != NONE {
-        let state = rd16(l2::track_block(l2::track(&cx.ai, track)), 0) as i16;
+        let state = rd16(l2::track_block(l2::track(cx.ai, track)), 0) as i16;
         if state >= 4 && f32::from_bits(0x41c8_0000) > o28 {
             x::ai::f268c60(cx, clump).await;
         }
@@ -507,7 +507,7 @@ pub fn f2651e0(cx: &mut AiCx, object: u32, out: Option<&mut u16>) -> bool {
 /// float, and the state 1 when the carrier is not apart from the actor's team (`1df560`).
 pub async fn f265290(cx: &mut AiCx<'_>, actor: Handle, reference: u32) -> bool {
     let (object, o28) = {
-        let r = l2::prop_ref(&cx.ai, reference);
+        let r = l2::prop_ref(cx.ai, reference);
         (r.object(), r.o28())
     };
     let definition = l2::body_u32(cx, object, 0);
@@ -611,54 +611,54 @@ pub async fn f264330(
     }
     let now = cx.tick.tick;
     let (prop, object, state, o26, track) = {
-        let r = l2::prop_ref(&cx.ai, reference);
+        let r = l2::prop_ref(cx.ai, reference);
         (r.prop(), r.object(), r.o24(), r.o26() as i8, r.track())
     };
     let unit = 1u32.wrapping_shl(u32::from(l2::body_u8(cx, object, 0xaa))) & 3 != 0;
     let observe = (1..=2).contains(&state) || flag || (state >= 1 && o26 > 0);
-    let kind = l2::prop(&cx.ai, prop).o2();
+    let kind = l2::prop(cx.ai, prop).o2();
     if (1..=2).contains(&state) {
-        l2::prop_ref_mut(&mut cx.ai, reference).set_o18(kind);
-    } else if l2::prop_ref(&cx.ai, reference).o18() != kind && unit && kind == 6 {
+        l2::prop_ref_mut(cx.ai, reference).set_o18(kind);
+    } else if l2::prop_ref(cx.ai, reference).o18() != kind && unit && kind == 6 {
         let since = l2::body_u32(cx, object, 0x2e0);
         let waited = now.wrapping_sub(since) as i32 as f32 * cx.tick.dt;
         if waited > 5.0 {
-            l2::prop_ref_mut(&mut cx.ai, reference).set_o18(6);
+            l2::prop_ref_mut(cx.ai, reference).set_o18(6);
         }
     }
     // Where the observation is made again, if it is.
     let refresh = if track != NONE {
         Some(l2::Obs::Track(track))
-    } else if l2::kind_row(kind, 0x264330).0 == 1 && now as i32 > rd32(l2::Obs::Prop(prop).bytes(&cx.ai), 0) as i32 {
+    } else if l2::kind_row(kind, 0x264330).0 == 1 && now as i32 > rd32(l2::Obs::Prop(prop).bytes(cx.ai), 0) as i32 {
         Some(l2::Obs::Prop(prop))
     } else {
         None
     };
     if let Some(obs) = refresh.filter(|_| observe) {
         let (o22, owner) = {
-            let p = l2::prop(&cx.ai, prop);
+            let p = l2::prop(cx.ai, prop);
             (p.o22(), p.actor())
         };
         if track != NONE && o22 != 0 && owner != NONE {
             let swarm = cx.actor(Handle::from_raw(owner)).other();
             let point = [eye[3], eye[4], eye[5]].map(f32::from_bits);
             let found = crate::swarms::nearest(cx, swarm, point, object);
-            if found != l2::prop_ref(&cx.ai, reference).object() {
-                l2::prop_ref_mut(&mut cx.ai, reference).set_object(found);
+            if found != l2::prop_ref(cx.ai, reference).object() {
+                l2::prop_ref_mut(cx.ai, reference).set_object(found);
             }
         }
         let (held, mode) = {
-            let r = l2::prop_ref(&cx.ai, reference);
+            let r = l2::prop_ref(cx.ai, reference);
             (r.object(), r.o1c())
         };
-        let mut block = obs.bytes(&cx.ai).to_vec();
+        let mut block = obs.bytes(cx.ai).to_vec();
         perception::f25ccd0(cx, view, &mut block, held, mode).await;
-        obs.bytes_mut(&mut cx.ai).copy_from_slice(&block);
+        obs.bytes_mut(cx.ai).copy_from_slice(&block);
     }
     let obs = perception::f25d690(cx, reference);
     let from = [eye[3], eye[4], eye[5]].map(f32::from_bits);
     let seen = {
-        let b = obs.bytes(&cx.ai);
+        let b = obs.bytes(cx.ai);
         [rdf(b, 4), rdf(b, 8), rdf(b, 12)]
     };
     if track != NONE {
@@ -667,11 +667,11 @@ pub async fn f264330(
         let mut v = d;
         let length = x::math::f30bf0(cx, &mut v);
         l2::wr_vec(tb(cx, track), 0x2c, v);
-        l2::prop_ref_mut(&mut cx.ai, reference).set_o28(length);
+        l2::prop_ref_mut(cx.ai, reference).set_o28(length);
         if length == 0.0 {
             l2::wr_vec(tb(cx, track), 0x2c, fp::FORWARD);
         }
-        let stamp = rd32(l2::track_block(l2::track(&cx.ai, track)), 0x50);
+        let stamp = rd32(l2::track_block(l2::track(cx.ai, track)), 0x50);
         if stamp != NONE {
             let ticks = l2::ticks(cx, 5.0);
             if (stamp as i32).wrapping_add(ticks) < now as i32 {
@@ -679,7 +679,7 @@ pub async fn f264330(
             }
         }
         if observe {
-            let held = l2::prop_ref(&cx.ai, reference).object();
+            let held = l2::prop_ref(cx.ai, reference).object();
             let v = x::obj::fba1d0(cx, held).await;
             let x87 = fp::x87();
             let (v0, v1, v2) = (fp::ld(&x87, v[0]), fp::ld(&x87, v[1]), fp::ld(&x87, v[2]));
@@ -696,7 +696,7 @@ pub async fn f264330(
                 3
             };
             l2::wr8(tb(cx, track), 0x3a, reach);
-            let b = rd_vec(l2::track_block(l2::track(&cx.ai, track)), 0x2c);
+            let b = rd_vec(l2::track_block(l2::track(cx.ai, track)), 0x2c);
             let dot = (b[2] * v[2] + b[1] * v[1]) + b[0] * v[0];
             let d = 0.0f32 - dot;
             let steps = [0xbf80_0000u32, 0xbf00_0000, 0xbdcc_cccd, 0x3dcc_cccd, 0x3f00_0000, 0x3f80_0000];
@@ -706,7 +706,7 @@ pub async fn f264330(
                 l2::wr8(tb(cx, track), 0x64, 0);
                 l2::wr16(tb(cx, track), 0x66, 0);
             } else {
-                let w = rd16(l2::track_block(l2::track(&cx.ai, track)), 0x66).wrapping_add(1);
+                let w = rd16(l2::track_block(l2::track(cx.ai, track)), 0x66).wrapping_add(1);
                 l2::wr16(tb(cx, track), 0x66, w);
                 let limit = l2::ticks(cx, f32::from_bits(0x3e4c_cccd));
                 if i32::from(w as i16) >= limit {
@@ -715,46 +715,46 @@ pub async fn f264330(
                     l2::wr8(tb(cx, track), 0x64, 1);
                 }
             }
-            let o28 = l2::prop_ref(&cx.ai, reference).o28();
+            let o28 = l2::prop_ref(cx.ai, reference).o28();
             let band = [0x3f80_0000u32, 0x40c0_0000, 0x4120_0000, 0x41f0_0000]
                 .iter()
                 .position(|&s| f32::from_bits(s) > o28)
                 .unwrap_or(4) as u8;
             l2::wr8(tb(cx, track), 0x38, band);
-            let held = l2::prop_ref(&cx.ai, reference).object();
+            let held = l2::prop_ref(cx.ai, reference).object();
             let a = if unit {
                 [0x168, 0x16c, 0x170].map(|o| l2::body_f32(cx, held, o))
             } else {
                 [0x70, 0x74, 0x78].map(|o| l2::body_f32(cx, object, o))
             };
-            let b = rd_vec(l2::track_block(l2::track(&cx.ai, track)), 0x2c);
+            let b = rd_vec(l2::track_block(l2::track(cx.ai, track)), 0x2c);
             let facing = facing(a, b, o28);
             l2::wr8(tb(cx, track), 0x39, facing as u8);
         }
     } else {
         let length = range(seen, from);
-        l2::prop_ref_mut(&mut cx.ai, reference).set_o28(length);
+        l2::prop_ref_mut(cx.ai, reference).set_o28(length);
     }
     let (noted, o5f) = {
-        let b = obs.bytes(&cx.ai);
+        let b = obs.bytes(cx.ai);
         (rd8(b, 0x66) != 0, rd8(b, 0x5f))
     };
     if noted {
-        let other = rd32(obs.bytes(&cx.ai), 0x3c);
+        let other = rd32(obs.bytes(cx.ai), 0x3c);
         let made = perception::f25d810(cx, other, actor, false).await;
         if made != NONE {
-            let held = l2::prop_ref(&cx.ai, made).object();
+            let held = l2::prop_ref(cx.ai, made).object();
             let at = x::obj::fb9dd0(cx, held).await;
             let length = range(at, from);
-            l2::prop_ref_mut(&mut cx.ai, made).set_o28(length);
+            l2::prop_ref_mut(cx.ai, made).set_o28(length);
             f265290(cx, actor, made).await;
         }
     } else {
-        let held = l2::prop_ref(&cx.ai, reference).object();
+        let held = l2::prop_ref(cx.ai, reference).object();
         if unit && (o5f != 0 || x::unit::f10f8f0(cx, held) == 0x0500_000a) {
             f265550(cx, actor, reference).await;
         } else {
-            match l2::prop_ref(&cx.ai, reference).o18() {
+            match l2::prop_ref(cx.ai, reference).o18() {
                 3 => f265050(cx, actor, reference).await,
                 4 => {
                     f265290(cx, actor, reference).await;
@@ -763,7 +763,7 @@ pub async fn f264330(
             }
         }
     }
-    if l2::prop(&cx.ai, prop).o25() != 0 {
+    if l2::prop(cx.ai, prop).o25() != 0 {
         f264940(cx, reference, actor).await;
     }
     if track != NONE {

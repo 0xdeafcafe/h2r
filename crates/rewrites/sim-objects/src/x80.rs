@@ -108,7 +108,7 @@ mod tests {
             assert_eq!(f32_from_f80(f80_from_f32(v)).to_bits(), v.to_bits(), "{v}");
         }
         // Doubles go through the 80-bit form and back: the cast's answer.
-        for v in [0.1f64, 1.0 / 3.0, 2.0f64.powi(-130) * 1.3, 1e39, -7.7e-46, 16777217.0, 0.99999994039535522] {
+        for v in [0.1f64, 1.0 / 3.0, 2.0f64.powi(-130) * 1.3, 1e39, -7.7e-46, 16777217.0, 0.999_999_940_395_355_2] {
             assert_eq!(f32_from_f80(f80_from_f64(v)).to_bits(), (v as f32).to_bits(), "{v}");
         }
     }

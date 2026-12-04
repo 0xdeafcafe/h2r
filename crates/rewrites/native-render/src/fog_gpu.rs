@@ -23,7 +23,7 @@ use crate::gpu::Image;
 use crate::look::{implementation_look_with_engine, PassLook, Refusal, Stage};
 use crate::pass_state::{pass_state, PassState, StateRefusal};
 use crate::program::{
-    described_pipeline, world_constants_read, Cull, Gpu, MaterialProgram, PipelineUse, Rigid, RigidProgram, ViewInputs,
+    described_pipeline, Cull, Gpu, MaterialProgram, PipelineUse, Rigid, RigidProgram, ViewInputs,
 };
 use crate::world::{LightmapKey, ModelRows, Owner, World};
 use gfx::state::RenderStateType;

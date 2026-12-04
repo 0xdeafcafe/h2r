@@ -79,6 +79,12 @@ pub mod fake {
         pub lowest: u32,
     }
 
+    impl Default for Mem {
+        fn default() -> Self {
+            Self::new()
+        }
+    }
+
     impl Mem {
         pub fn new() -> Self {
             let mut m = Mem { bytes: HashMap::new(), infos: HashMap::new(), lowest: u32::MAX };

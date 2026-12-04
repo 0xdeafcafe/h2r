@@ -375,7 +375,7 @@ pub fn f1e36d0(cx: &mut AiCx, actor: Handle) {
         }
     }
     let age = a.o306();
-    if age >= 0 && age < 0x7fff {
+    if (0..0x7fff).contains(&age) {
         a.set_o306(age + 1);
     }
 }
@@ -535,7 +535,7 @@ pub async fn f1e2a90(cx: &mut AiCx<'_>, actor: Handle) {
         };
         let ticks = x::game::f1469f0(cx, scale);
         let unit = Handle::from_raw(cx.actor(actor).unit());
-        x::unit::fc6f80(cx, unit, i32::from(ticks), 0x21_0000).await;
+        x::unit::fc6f80(cx, unit, ticks, 0x21_0000).await;
         cx.obj_mut(unit_raw).set_unit_field(UnitPart::TIMER_A, ticks as u8);
     }
     let _ = chance_drawn;
@@ -855,10 +855,6 @@ fn put_vec(cx: &mut AiCx, actor: Handle, at: usize, v: [f32; 3]) {
     }
 }
 
-fn get_vec(cx: &AiCx, actor: Handle, at: usize) -> [f32; 3] {
-    std::array::from_fn(|i| f32::from_bits(get32(cx, actor, at + 4 * i)))
-}
-
 /// The part of `1e3b60` for an actor with no `o7`: what the actor knows of its unit, the vehicle it rides
 /// and the frame it aims in.
 async fn behave(cx: &mut AiCx<'_>, actor: Handle) {
@@ -936,7 +932,7 @@ async fn behave(cx: &mut AiCx<'_>, actor: Handle) {
                         put16(cx, actor, 0x270, if d.flags >> 13 & 1 != 0 { 2 } else { 4 });
                     } else if d.flags >> 13 & 1 != 0 {
                         put16(cx, actor, 0x270, 3);
-                    } else if matches!(d.kind, 0 | 1 | 2) {
+                    } else if matches!(d.kind, 0..=2) {
                         put16(cx, actor, 0x270, 5);
                     }
                 }

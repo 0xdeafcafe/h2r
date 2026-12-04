@@ -45,7 +45,7 @@ use sim_world::{Access, StoreId, StoreSet, Tick};
 
 use super::leaves;
 use super::rows::callee;
-use crate::sim_tick::{Callee, Callouts, GUEST_RESERVE, RowFuture, WorldRow};
+use crate::sim_tick::{Callee, Callouts, RowFuture, WorldRow};
 
 /// The row's guest entry.
 pub const ENTRY: u32 = 0x0015_ca10;

@@ -150,7 +150,6 @@ fn the_body_is_flushed_before_a_callout_and_reloaded_after() {
     g.set_u8(BODY + 0xc0, 0x40).unwrap();
     g.set_u32(BODY + 0x14, 0x8002_0003).unwrap();
     // Unlatched: the update stamps the tick into body `+bc`.
-    let mut g = g;
     g.map(points::GAME_TIME.base, 4).map(0x0075_0000, 0x10);
     g.set_u32(points::GAME_TIME.base, 0x0075_0000).unwrap();
     g.set_u32(0x0075_0008, 77).unwrap();

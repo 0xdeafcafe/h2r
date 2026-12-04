@@ -998,7 +998,7 @@ pub(crate) mod tests {
             Box::pin(sim_tick::run_rows(cx, ledger, sim_tick::Present::Always, sim_tick::Bodies::NONE, &RECORDED))
         };
         let regs = Regs { esp: STACK, ..Default::default() };
-        let callee = |c: &guest_layout::entry::GuestCall, _: &mut dyn GuestMemory| {
+        let callee = |_c: &guest_layout::entry::GuestCall, _: &mut dyn GuestMemory| {
             Regs::default()
         };
         let mut g = guest(1);

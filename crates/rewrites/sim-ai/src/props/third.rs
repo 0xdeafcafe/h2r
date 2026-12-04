@@ -472,7 +472,7 @@ async fn walk(
 ) -> bool {
     let slot = squad & 0xffff;
     let (held, scenario_squad, members) = {
-        let b = &l2::squad(&cx.ai, slot).bytes;
+        let b = &l2::squad(cx.ai, slot).bytes;
         (rd32(b, 0x80), rd16(b, 0x2a), rd8(b, 0x30) as i8)
     };
     let scenario = g32(cx, SCENARIO);
@@ -486,13 +486,13 @@ async fn walk(
         let mut i = 0i16;
         loop {
             let (block, element) = {
-                let b = &l2::squad(&cx.ai, slot).bytes;
+                let b = &l2::squad(cx.ai, slot).bytes;
                 let at = 0x32 + 4 * i as usize;
                 (rd16(b, at) as i16, rd16(b, at + 2) as i16)
             };
             place(cx, actor, i32::from(block), i32::from(element), list, count, max, query, 0).await;
             i += 1;
-            if i >= i16::from(rd8(&l2::squad(&cx.ai, slot).bytes, 0x30) as i8) {
+            if i >= i16::from(rd8(&l2::squad(cx.ai, slot).bytes, 0x30) as i8) {
                 break;
             }
         }
@@ -527,7 +527,7 @@ async fn walk(
             return Box::pin(walk(cx, actor, i32::from(link as i16) as u32, list, count, max, query)).await;
         }
     }
-    let second = rd8(&l2::squad(&cx.ai, slot).bytes, 0x60) != 0;
+    let second = rd8(&l2::squad(cx.ai, slot).bytes, 0x60) != 0;
     let (counts, positions) = if second { (0x5c, 0x60) } else { (0x54, 0x58) };
     let counts = definition.wrapping_add(counts);
     let wants_target = a8(cx, actor, 0x3f2) != 0;
@@ -619,7 +619,7 @@ pub async fn f261d20(cx: &mut AiCx<'_>, actor: Handle, list: u32, max: i32, quer
     if query != 0 && g16(cx, query) == 4 && squad != NONE && count.get(cx) > 0 {
         let slot = squad & 0xffff;
         let (scenario_squad, held) = {
-            let b = &l2::squad(&cx.ai, slot).bytes;
+            let b = &l2::squad(cx.ai, slot).bytes;
             (rd16(b, 0x2a), rd32(b, 0x80))
         };
         if scenario_squad != 0xffff && a8(cx, actor, 0x3c) == 0 {
@@ -634,7 +634,7 @@ pub async fn f261d20(cx: &mut AiCx<'_>, actor: Handle, list: u32, max: i32, quer
         }
     }
     let (positions, kind) = {
-        let b = &l2::firing_set(&cx.ai, set).bytes;
+        let b = &l2::firing_set(cx.ai, set).bytes;
         (rd16(b, 8) as i16, rd16(b, 2))
     };
     let mut i = 0i16;
@@ -650,14 +650,14 @@ pub async fn f261d20(cx: &mut AiCx<'_>, actor: Handle, list: u32, max: i32, quer
             let entry = list.wrapping_add((i32::from(count.get(cx)) * ENTRY_BYTES as i32) as u32);
             if f2624d0(cx, entry, key).await {
                 if kind == 1 {
-                    let word = rd16(&l2::firing_set(&cx.ai, set).bytes, 0x444 + 2 * usize::from(i as u16));
+                    let word = rd16(&l2::firing_set(cx.ai, set).bytes, 0x444 + 2 * usize::from(i as u16));
                     s16(cx, entry.wrapping_add(0x5c), word);
                 }
                 count.inc(cx);
             }
         }
         i += 1;
-        if i >= rd16(&l2::firing_set(&cx.ai, set).bytes, 8) as i16 {
+        if i >= rd16(&l2::firing_set(cx.ai, set).bytes, 8) as i16 {
             break;
         }
     }
@@ -774,7 +774,7 @@ pub async fn f2613d0(cx: &mut AiCx<'_>, actor: Handle, key: u32, query: u32) -> 
     }
     if key >> 16 & 0x8000 != 0 {
         let set = key >> 16 & 0x7fff;
-        let word = rd16(&l2::firing_set(&cx.ai, set).bytes, 0x444 + 2 * usize::from(key as u16));
+        let word = rd16(&l2::firing_set(cx.ai, set).bytes, 0x444 + 2 * usize::from(key as u16));
         wr16(&mut entry, 0x5c, word);
     } else {
         let flags = g16(cx, record.wrapping_add(0xe)) as i16;
@@ -869,7 +869,7 @@ async fn from_target(cx: &mut AiCx<'_>, actor: Handle, q: u32) {
 
 /// `n` bytes of the observation block of the prop reference `r`, from `from`.
 fn observed(cx: &AiCx, r: u32, from: usize, n: usize) -> Vec<u8> {
-    f25d690(cx, r).bytes(&cx.ai)[from..from + n].to_vec()
+    f25d690(cx, r).bytes(cx.ai)[from..from + n].to_vec()
 }
 
 /// `261510`, a query without a target: the reference the actor holds, observed.
@@ -879,14 +879,14 @@ async fn from_reference(cx: &mut AiCx<'_>, actor: Handle, q: u32, kind: i16) {
         return;
     }
     let track = f25d740(cx, r);
-    let object = rd32(&l2::prop_ref(&cx.ai, r).bytes, 0x20);
+    let object = rd32(&l2::prop_ref(cx.ai, r).bytes, 0x20);
     x::ai::f26c2d0(cx, r).await;
     let o4 = observed(cx, r, 4, 12);
     let o48 = observed(cx, r, 0x48, 16);
     let o44 = rd32(&observed(cx, r, 0x44, 4), 0);
     let o2c = rd16(&observed(cx, r, 0x2c, 2), 0);
     let o30 = observed(cx, r, 0x30, 12);
-    let o28 = rd32(&l2::prop_ref(&cx.ai, r).bytes, 0x28);
+    let o28 = rd32(&l2::prop_ref(cx.ai, r).bytes, 0x28);
     s8(cx, q.wrapping_add(0x618), 1);
     cx.mem_write(q.wrapping_add(0x620), &o4);
     cx.mem_write(q.wrapping_add(0x650), &o48);
@@ -908,10 +908,10 @@ async fn from_reference(cx: &mut AiCx<'_>, actor: Handle, q: u32, kind: i16) {
     s32(cx, q.wrapping_add(0x648), root);
     let mut placed = false;
     if g16(cx, q) == 2 {
-        let reference = &l2::prop_ref(&cx.ai, r).bytes;
+        let reference = &l2::prop_ref(cx.ai, r).bytes;
         let free = rd8(reference, 0x27) as i8;
         let point = track.map(|t| {
-            let b = &l2::track(&cx.ai, t).bytes;
+            let b = &l2::track(cx.ai, t).bytes;
             (rd32(b, 0x10) as i32, [rd32(b, 0x18), rd32(b, 0x1c), rd32(b, 0x20), rd32(b, 0x24)])
         });
         if (1u32 << (body_kind & 31)) & 3 != 0 && free < 1 {
@@ -941,13 +941,13 @@ async fn from_reference(cx: &mut AiCx<'_>, actor: Handle, q: u32, kind: i16) {
     let block = f1e4a10(cx, character);
     let w = if block != 0 { g32(cx, block.wrapping_add(0x64)) } else { 0 };
     s32(cx, q.wrapping_add(0x678), w);
-    let state = rd16(&l2::prop_ref(&cx.ai, r).bytes, 0x24) as i16;
+    let state = rd16(&l2::prop_ref(cx.ai, r).bytes, 0x24) as i16;
     if state >= 3 && g8(cx, q.wrapping_add(0x668)) == 0 {
         s8(cx, q.wrapping_add(0x668), 1);
         // A reference with no track is the low page, which reads zeros.
         let mut v = [0u8; 12];
         if let Some(t) = track {
-            v.copy_from_slice(&l2::track(&cx.ai, t).bytes[0x94..0xa0]);
+            v.copy_from_slice(&l2::track(cx.ai, t).bytes[0x94..0xa0]);
         }
         cx.mem_write(q.wrapping_add(0x66c), &v);
     }
@@ -985,7 +985,7 @@ async fn flags_and_weapon(cx: &mut AiCx<'_>, actor: Handle, q: u32) {
     }
     if a16(cx, actor, 0x358) as i16 > 0 {
         let r = a32(cx, actor, 0x368);
-        if rd16(&l2::prop_ref(&cx.ai, r).bytes, 0x24) as i16 >= 1 {
+        if rd16(&l2::prop_ref(cx.ai, r).bytes, 0x24) as i16 >= 1 {
             let lead = rdf(&cx.actor(actor).bytes, 0x39c) + 3.0;
             if lead > rdf(&cx.actor(actor).bytes, 0x394) {
                 s8(cx, q.wrapping_add(0x51), 1);
@@ -1044,7 +1044,7 @@ async fn entries(cx: &mut AiCx<'_>, actor: Handle, q: u32, kind: i16) {
     let mut crowded = false;
     if a16(cx, actor, 0x86) as i16 >= 5 {
         let clump = a32(cx, actor, 0x7c);
-        if clump != NONE && rd16(&l2::clump(&cx.ai, clump).bytes, 0x10) as i16 > 1 {
+        if clump != NONE && rd16(&l2::clump(cx.ai, clump).bytes, 0x10) as i16 > 1 {
             crowded = true;
         }
     }
@@ -1054,18 +1054,18 @@ async fn entries(cx: &mut AiCx<'_>, actor: Handle, q: u32, kind: i16) {
     let mut r = a32(cx, actor, 0x58);
     while r != NONE {
         let (next, prop, state) = {
-            let b = &l2::prop_ref(&cx.ai, r).bytes;
+            let b = &l2::prop_ref(cx.ai, r).bytes;
             (rd32(b, 0x2c), rd32(b, 0x8), rd16(b, 0x24) as i16)
         };
         let (cold, visible, usable) = {
             let obs = f25d690(cx, r);
-            let p = &l2::prop(&cx.ai, prop).bytes;
-            (obs.bytes(&cx.ai)[0x5e], rd8(p, 0x23), rd8(p, 0x25))
+            let p = &l2::prop(cx.ai, prop).bytes;
+            (obs.bytes(cx.ai)[0x5e], rd8(p, 0x23), rd8(p, 0x25))
         };
         if state >= 1 && cold == 0 && visible == 0 && usable != 0 {
             let (ok, v) = x::ai::f267840(cx, r, actor).await;
             if ok {
-                let obs = f25d690(cx, r).bytes(&cx.ai)[4..16].to_vec();
+                let obs = f25d690(cx, r).bytes(cx.ai)[4..16].to_vec();
                 add_entry(cx, q, 1, &obs, v);
             }
         }
@@ -1078,7 +1078,7 @@ async fn entries(cx: &mut AiCx<'_>, actor: Handle, q: u32, kind: i16) {
     if clump == NONE || g16(cx, q.wrapping_add(0x274)) as i16 >= 0x20 {
         return;
     }
-    let mut other = rd32(&l2::clump(&cx.ai, clump).bytes, 0x18);
+    let mut other = rd32(&l2::clump(cx.ai, clump).bytes, 0x18);
     while other != NONE {
         let h = Handle::from_raw(other);
         let next = a32(cx, h, 0x80);

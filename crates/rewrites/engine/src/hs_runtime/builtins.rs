@@ -195,8 +195,6 @@ const NODE_MATRIX: u32 = 0x34;
 const MARKER_COUNT: u32 = 0x78;
 const MARKERS: u32 = 0x7c;
 const MARKER: u32 = 0x5c;
-/// The object position a volume test reads.
-const POSITION: u32 = 0x30;
 
 /// `0x0016da90(datum, id)`: the index of the marker `id` in the model tag
 /// `datum`'s record list (`+0x78` count, `+0x7c` array), or -1.

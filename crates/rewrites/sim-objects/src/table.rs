@@ -1239,7 +1239,7 @@ impl ObjectTable {
     /// table read the body, and the record did not change, is the guest's
     /// (a writer's flush puts the slots its edits dirtied, whole, over a body
     /// the guest wrote in between): it is left as the guest has it
-    /// ([`Self::stale_word`]). That holds only while the slot's guest header
+    /// (`stale_word`). That holds only while the slot's guest header
     /// still names this address; a body a compaction moved, or a record that
     /// is not the one imported, lands whole, as the other bodies at that
     /// address are not this one's. A whole scatter ([`Self::scatter_at`])
@@ -1290,6 +1290,7 @@ impl ObjectTable {
 
     /// The first word (offset, guest's value, copy's value) of `r`'s body
     /// the guest changed since this table read it while the copy did not.
+    #[cfg(test)]
     fn stale_word<M: Mem + ?Sized>(&self, m: &M, slot: u16, r: &ObjectRecord) -> Option<(usize, u32, u32)> {
         let base = self.imported.get(slot)?;
         if base.len() != r.body.len() || r.body.is_empty() {

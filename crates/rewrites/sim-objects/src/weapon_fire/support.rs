@@ -24,7 +24,6 @@ use guest_layout::entry::GuestCall;
 
 use super::{NONE, addr};
 use crate::callout::Callout;
-use crate::damage::guest::GuestMem;
 
 /// The mover table's pointer.
 pub const MOVERS: u32 = 0x0051_07f0;

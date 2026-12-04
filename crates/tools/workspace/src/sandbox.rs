@@ -422,14 +422,21 @@ pub struct Resolved {
     pub sandboxes: Vec<Sandbox>,
     /// Ids of sandboxes the store has no tags for.
     pub unoffered: Vec<String>,
+    /// Rows dropped because the store lacks their tag (an item only some
+    /// sources give, such as a Custom Edition map's): `(file, row, key)`.
+    /// A placed object of such a role takes its alias, `none`, or the build
+    /// error for a role with no row.
+    pub unavailable: Vec<(String, String, TagKey)>,
     items: BTreeMap<TagKey, (usize, String)>,
     chars: BTreeMap<TagKey, (usize, String)>,
 }
 
 /// Resolves every sandbox of the set against the store. A sandbox whose
-/// prefix has no tag in the store is not offered; every row of one that
-/// is must name a tag the store holds, or the whole call is refused with
-/// the file and row.
+/// prefix has no tag in the store is not offered. A role or character row
+/// whose tag the store lacks is dropped and listed in
+/// [`Resolved::unavailable`] (a precision tag the store lacks drops only
+/// the precision); a player unit the store lacks refuses the whole call
+/// with the file and row.
 pub fn resolve(set: Vec<Sandbox>, store: &dyn Store) -> Result<Resolved, Error> {
     let mut seen: BTreeMap<String, String> = BTreeMap::new();
     for s in &set {
@@ -444,23 +451,56 @@ pub fn resolve(set: Vec<Sandbox>, store: &dyn Store) -> Result<Resolved, Error> 
     let mut out = Resolved {
         sandboxes: Vec::new(),
         unoffered: Vec::new(),
+        unavailable: Vec::new(),
         items: BTreeMap::new(),
         chars: BTreeMap::new(),
     };
-    for s in set {
+    for mut s in set {
         if !s.prefix.is_empty() && !store.any_under(&s.prefix) {
             out.unoffered.push(s.id);
             continue;
         }
-        for (row, k) in s.named() {
-            if !store.has(&k) {
+        for (row, k) in [
+            ("player.multiplayer", &s.player_multiplayer),
+            ("player.campaign", &s.player_campaign),
+        ] {
+            if !store.has(k) {
                 return Err(Error::Missing {
                     file: s.file.clone(),
-                    row,
-                    key: k,
+                    row: row.into(),
+                    key: k.clone(),
                 });
             }
         }
+        let file = s.file.clone();
+        let mut gone = |row: String, k: &TagKey| out.unavailable.push((file.clone(), row, k.clone()));
+        let mut drop_roles = Vec::new();
+        for (name, row) in s.roles.iter_mut() {
+            let Row::Tag(p) = row else { continue };
+            if !store.has(&p.key) {
+                gone(format!("roles.{name}"), &p.key);
+                drop_roles.push(name.clone());
+            } else if let Some(k) = p.precision.take_if(|k| !store.has(k)) {
+                gone(format!("roles.{name}.precision"), &k);
+            }
+        }
+        let mut drop_chars = Vec::new();
+        for (name, row) in &s.characters {
+            let CharRow::Pair { biped, char } = row else { continue };
+            if let Some(k) = std::iter::once(biped).chain(char).find(|k| !store.has(k)) {
+                let part = if k == biped { "biped" } else { "char" };
+                gone(format!("characters.{name}.{part}"), k);
+                drop_chars.push(name.clone());
+            }
+        }
+        for name in drop_roles {
+            s.roles.shift_remove(&name);
+        }
+        for name in drop_chars {
+            s.characters.shift_remove(&name);
+        }
+        let roles = &s.roles;
+        s.starting.retain(|r| roles.contains_key(r));
         let n = out.sandboxes.len();
         for (name, row) in &s.roles {
             if let Row::Tag(p) = row {

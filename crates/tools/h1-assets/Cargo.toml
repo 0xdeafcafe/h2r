@@ -42,10 +42,6 @@ path = "tests/sounds/looping_disc.rs"
 name = "sounds_real_disc"
 path = "tests/sounds/real_disc.rs"
 
-[[test]]
-name = "glyph_preview_disc"
-path = "tests/glyphs/preview_disc.rs"
-
 [[example]]
 name = "text_dump"
 path = "examples/text/dump.rs"

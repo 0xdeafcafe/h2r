@@ -24,7 +24,7 @@ use sim_game::rows as steps;
 use sim_world::{Access, StoreId, StoreSet, Tick};
 
 use super::{results, timers};
-use crate::sim_tick::{Callee, Callouts, GUEST_RESERVE, RowFuture, WorldRow};
+use crate::sim_tick::{Callee, Callouts, RowFuture, WorldRow};
 
 pub(super) const fn callee(entry: u32, name: &'static str, reads: StoreSet, writes: StoreSet) -> Callee {
     Callee { entry, name, reads, writes }

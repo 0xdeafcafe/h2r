@@ -118,11 +118,10 @@ pub async fn tick<H: Callout>(h: &mut H, entry_esp: u32, object: u32, index: u32
         5 => {
             h.call("magazine tick begin 102cc0", GuestCall::new(BEGIN).edi(object).args([index])).await;
         }
-        6 => {
-            if h.read_u16(r.wrapping_add(2)) == 0 {
+        6
+            if h.read_u16(r.wrapping_add(2)) == 0 => {
                 h.call("magazine tick slot 105a80", GuestCall::new(INSTALL).eax(0).args([object, index])).await;
             }
-        }
         _ => {}
     }
     result

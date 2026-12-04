@@ -69,7 +69,7 @@ pub struct Info {
     pub channels: u32,
 }
 
-/// An open movie: one frame decoded per [`Movie::next`].
+/// An open movie: one frame decoded per [`Movie::step`].
 pub struct Movie<R: Read + Seek> {
     decoder: BikStreamingDecoder<R>,
     info: Info,
@@ -105,7 +105,7 @@ impl<R: Read + Seek> Movie<R> {
 
     /// Decode the next frame into [`Movie::pixels`] and [`Movie::audio`];
     /// false once every frame has been.
-    pub fn next(&mut self) -> Result<bool, String> {
+    pub fn step(&mut self) -> Result<bool, String> {
         let Some(frame) = self.decoder.next_frame().map_err(|e| e.to_string())? else {
             self.pixels = Vec::new();
             self.audio = Vec::new();
@@ -212,7 +212,7 @@ mod tests {
         assert!((10.0..=120.0).contains(&fps), "{fps} fps");
         let mut samples = 0;
         for _ in 0..30 {
-            assert!(movie.next().unwrap());
+            assert!(movie.step().unwrap());
             assert_eq!(movie.pixels().len(), (info.width * info.height * 4) as usize);
             samples += movie.audio().len();
         }

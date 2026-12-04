@@ -1135,6 +1135,8 @@ mod fmod_tests {
     }
 
     #[test]
+    // 6.283185 is a dividend just under a turn, not an approximation of tau.
+    #[allow(clippy::approx_constant)]
     fn a_remainder_keeps_the_dividends_sign_and_pops_one() {
         let turn = f64::from_bits(FULL_TURN_BITS);
         for dividend in [1.0f64, 7.5, 6.283185, 12.9, 1.0e6, -3.0, -7.5, 0.25] {

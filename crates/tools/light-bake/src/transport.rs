@@ -110,6 +110,9 @@ impl Links {
     pub fn len(&self) -> usize {
         self.offsets.len().saturating_sub(1)
     }
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
     fn from_rows(rows: Vec<Vec<u32>>) -> Self {
         let mut l = Links {
             offsets: vec![0],
