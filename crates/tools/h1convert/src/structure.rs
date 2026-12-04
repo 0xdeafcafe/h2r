@@ -19,11 +19,11 @@ use tags::collision::{BSP_BLOCKS_SIZE, BSP_STRIDES, Bsp};
 
 use crate::{Error, Result};
 
-/// Bytes of the `sbsp` root written. The engine reads fields up to
-/// `+0x238`; the rest is zero.
-pub const SBSP_ROOT: usize = 0x280;
-/// Bytes of the `ltmp` root written (the decoder reads `0x104`).
-pub const LTMP_ROOT: usize = 0x200;
+/// Bytes of the `sbsp` root written: the definition's size
+/// (`tags/src/defs/sbsp.txt`), so the store reads it back.
+pub const SBSP_ROOT: usize = 0x23c;
+/// Bytes of the `ltmp` root written: the definition's (`defs/ltmp.txt`).
+pub const LTMP_ROOT: usize = 0x104;
 /// Cluster element size (E `0x000410ac`).
 pub const CLUSTER: usize = 0xb0;
 /// Render material element size.
