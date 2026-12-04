@@ -101,6 +101,9 @@ struct Inner {
     /// Before which tick the right trigger reads released
     /// ([`Headset::hold_fire_off`]).
     fire_off_until: u64,
+    /// A short pulse on the right controller: the level (the motor, 0 to
+    /// 65535) and when it ends ([`Headset::pulse_right`]).
+    pulse_right: Option<(u16, Instant)>,
 }
 
 /// The shared half: the producer ([`Headset::push`]) and the backend
@@ -194,6 +197,16 @@ impl Headset {
         s.fire_off_until = if off { tick + 2 } else { 0 };
     }
 
+    /// A haptic pulse on the right controller for `ticks` game ticks at
+    /// `level` (0 to 1), merged into [`Headset::rumble`] by the louder of it
+    /// and the game's motor. The hand's own feedback (a grab, a release),
+    /// timed by the clock, not the sim: it never reaches the simulation.
+    pub fn pulse_right(&self, level: f32, ticks: u32, now: Instant) {
+        let motor = (level.clamp(0.0, 1.0) * 65535.0).round() as u16;
+        let span = std::time::Duration::from_micros(u64::from(ticks) * 1_000_000 / 30);
+        self.inner().pulse_right = (motor > 0 && ticks > 0).then_some((motor, now + span));
+    }
+
     /// Whether any sample has arrived.
     pub fn spoken(&self) -> bool {
         self.inner().sample.is_some()
@@ -216,7 +229,21 @@ impl Headset {
 
     /// The motors the game last set.
     pub fn rumble(&self) -> Rumble {
-        self.inner().rumble
+        self.rumble_at(Instant::now())
+    }
+
+    /// [`Headset::rumble`] at `now`: the game's motors, with the right one
+    /// raised to a live [`Headset::pulse_right`].
+    pub fn rumble_at(&self, now: Instant) -> Rumble {
+        let mut s = self.inner();
+        let mut r = s.rumble;
+        let pulse = s.pulse_right;
+        match pulse {
+            Some((motor, until)) if now < until => r.right_motor = r.right_motor.max(motor),
+            Some(_) => s.pulse_right = None,
+            None => {}
+        }
+        r
     }
 
     /// The pad as the game sees it at `now`: the newest sample with held
@@ -253,6 +280,7 @@ impl Headset {
         s.gesture_counts = [0; 2];
         s.pickup_until = 0;
         s.fire_off_until = 0;
+        s.pulse_right = None;
     }
 }
 
@@ -515,6 +543,24 @@ mod tests {
         assert_eq!(g, crate::gamepad::Gamepad::default(), "no stuck trigger, stick or button");
         // The held B did not come back with a later poll while still silent.
         assert_eq!(pad(&mut h, t + Duration::from_secs(5)).analog(AnalogButton::B), 0);
+    }
+
+    #[test]
+    fn a_pulse_raises_the_right_motor_until_it_ends_and_never_lowers_it() {
+        let shared = Headset::new();
+        let t0 = Instant::now();
+        let mut pads = HeadsetPads::new(shared.clone());
+        pads.set_rumble(HostPadId(1), Rumble { left_motor: 5, right_motor: 100 });
+        shared.pulse_right(0.5, 3, t0);
+        let r = shared.rumble_at(t0 + std::time::Duration::from_millis(50));
+        assert_eq!((r.left_motor, r.right_motor), (5, 32768));
+        let r = shared.rumble_at(t0 + std::time::Duration::from_millis(101));
+        assert_eq!((r.left_motor, r.right_motor), (5, 100), "over after three ticks");
+        shared.pulse_right(0.0, 3, t0);
+        assert_eq!(shared.rumble_at(t0).right_motor, 100, "a zero pulse is none");
+        shared.pulse_right(1.0, 3, t0);
+        shared.clear();
+        assert_eq!(shared.rumble_at(t0).right_motor, 100, "cleared with the headset");
     }
 
     #[test]

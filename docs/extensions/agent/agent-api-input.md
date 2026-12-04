@@ -649,7 +649,8 @@ hands (left first) in the recentred frame, each `{grip:{q,p}, aim:{q,p}, v, w, o
 null when silent for a second; `extrapolated`, the same carried forward to now
 by `v` and `w` (age capped at 50 ms); `pad` (the newest posted pad: `b`, `edge`,
 `lx ly rx ry`, `lt rt`, `lg rg`), `pad_age_ms`, `pad_live`; and `rumble`, the
-motors `[left, right]` the game last set.
+motors `[left, right]` the game last set, the right one raised for a few ticks
+by a hand pulse (a Grunt grab or release, `Headset::pulse_right`).
 
 `pad_read_age_ms` is the time since the input manager acknowledged a guest
 read on the headset pad. It is null before the first acknowledgement or

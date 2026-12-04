@@ -1,7 +1,7 @@
 # VR Grunt carry
 
 Status: Partly built. The machine, the authority wiring and the guest writes are in; the Grunt's harness anchor, the carry pose and every guest write still need the live checks below.
-Code: `crates/rewrites/sim-objects/src/biped/carry.rs` (`Carries`), `crates/extensions/game-vr/src/grunt_carry_glue.rs` (`GruntCarryGlue`). Tests: `sim-objects` `biped::carry::tests`, `game` `grunt_carry_glue::tests`.
+Code: `crates/rewrites/sim-objects/src/biped/carry.rs` (`Carries`), `crates/extensions/game-vr/src/grunt_carry_glue.rs` (`GruntCarryGlue`), the release fit in `crates/platform/input/src/hand_command.rs`. Tests: `sim-objects` `biped::carry::tests`, `game` `grunt_carry_glue::tests`, `input` `hand_command::tests`, `frame-types` `vr_tuning::tests`, `input` `backend::headset::tests`.
 Switch: feature `grunt-carry` (on), listed in [switches.md](../../runtime/switches.md).
 
 In campaign and co-op the free right hand catches a living hostile Grunt by
@@ -34,18 +34,41 @@ tick N+1     before row "carry a grunt: the hand's moves"
 | Phase (`carry::Phase`) | Each tick | Ends |
 |---|---|---|
 | `Held { seat }` | the body closes `FOLLOW` (half) of the gap to grip minus anchor, at most `MAX_STEP` (0.6 m), swept: the floor keeps the feet down until the hand rises, a wall stops it at contact. A frozen hand holds it | the hand's release |
-| `Airborne { velocity, ticks }` | gravity, the swept move; a wall removes the velocity's part into it | ground contact (normal z at least 0.7): `Effect::Land`, once; or `MAX_AIR_TICKS` (10 s) |
+| `Airborne { velocity, ticks }` | gravity, the swept move; a wall removes the velocity's part into it; a thrown body with spin turns by `spin / 30` (`Effect::Tumble`) | ground contact (normal z at least 0.7): `Effect::Land`, once, then `Effect::Upright` after a tumble; or `MAX_AIR_TICKS` (10 s) |
 | `Settling { ticks }` | counts grounded ticks (movement state not 1 or 3) | `SETTLE_TICKS` (3): `Effect::Resume` |
 
 Before the phase, a dead biped (damage flags bit 2, or no health) is
 `Effect::Corpse` and a deleted one `Effect::Gone`: the machine forgets it
 and the corpse path owns the body.
 
+## Throw
+
+```text
+hand poses (rig frame, 1 cm, packed quaternion)   last HISTORY (5) accepted ticks
+  └─ input::hand_command  velocity()  weighted least-squares slope   m/s, capped 12
+                          spin()      weighted mean of per-tick q1*conj(q0)   rad/s, capped 40
+  └─ grunt_carry_glue::tick_once   to_world(rig), then Carries::release_with(hand, spin, carrier, Throw, hostiles)
+       └─ carry::throw_with   gain, cap, assist, / METRES_PER_UNIT, + carrier
+       └─ carry::throw_spin   gain, cap
+```
+
 | Release | Rule |
 |---|---|
-| Velocity | the authority's, from the last three accepted poses (rig frame, m/s), turned to the world by the rig heading (`hand_aim::to_world`) |
-| Throw | `carry::throw_velocity`: capped at `THROW_CAP` (4 m/s), divided by the gameplay scale (3.048 m a world unit), added once to the carrier's velocity |
+| Velocity | the authority's fit of the last `HISTORY` (5, 133 ms) accepted poses, rig frame: the slope of each axis against its tick, a least-squares line weighted 1 to 5 by recency, so a flick's last strokes decide it and a lob's steady motion reads exactly; the 1 cm quantisation averages out. Capped at `MAX_RELEASE_SPEED` (12 m/s). Plain `f64` arithmetic in a fixed order: the same poses give the same bits. Turned to the world by the rig heading (`hand_aim::to_world`) |
+| Throw | `carry::throw_with`: the hand's speed times `grunt_throw.gain`, capped at `cap_mps` (10 m/s, an overarm throw), turned by the assist, divided by the gameplay scale (3.048 m a world unit), added once to the carrier's velocity |
+| Assist | `carry::assist`: the hostile (alive, an actor, not seated, another team than the player's, within `assist_range_m` of the harness, aimed at its chest 0.2 wu above its origin) whose direction is within `assist_cone_deg` (12) of the throw and nearest to it; the direction bends toward it by `assist_strength` (0.5) of that angle, at most `assist_max_deg` (6): never past the target, never more than the maximum; the speed is kept. Ties go to the lower datum. A zero cone, strength or maximum turns it off |
+| Spin | `carry::throw_spin`: the hand's turning (rotation vector a second, rig frame, turned to the world) times `spin_gain`, capped at `spin_cap` (14 rad/s). The body's forward and up vectors (object `+0x70`, `+0x7c`) turn by `spin / 30` each flight tick; at the landing up is world up and forward is its heading flattened. A drop does not spin |
+| Landing | the carry's own: `Effect::Land` (the biped's fall impact), `SETTLE_TICKS` grounded ticks, `Effect::Resume`; the actor is retail's again |
+| Plasma | untouched: a stuck plasma keeps its parent link, owner and fuse (see Rules) |
+| Pulse | the right hand's motor is raised by `pulse_grab` (0.4) at an accepted grab and `pulse_release` (0.9) at a release, for `pulse_ticks` (3), through `Headset::pulse_right`, merged into the `x-h2-rumble` answer (`vr.hands` `rumble`). The clock times it, not the sim: it reaches no sim state |
 | Drop | under `DROP_UNDER` (0.6 m/s), or gentle (tracking lost past `FREEZE_TICKS`, the carrier dead or off foot): from the last clear pose at rest |
+
+The numbers are `grunt_throw` in the VR tuning item (`frame_types::vr_tuning::GruntThrow`,
+`content/vr/tuning.vr.yaml`; `grunt_carry_glue::throw_of` makes the machine's `Throw`).
+`vr.tuning.set` changes them in a solo game. Unlike the rest of that item they decide
+where a body goes in the sim, so a match shares one package. The glue reads hostiles
+within `assist_range_m` of the camera each tick (`candidates`), not only the 2 m the
+grab needs.
 
 | Eligible (`Candidate::eligible`) | Rule |
 |---|---|
@@ -87,7 +110,11 @@ and the corpse path owns the body.
 
 ## Not verified
 
-Each needs a run; the probe is the agent API's.
+Each needs a run; the probe is the agent API's. `checks/vr-grunt-carry.txt`
+(`h2 agent run docs/extensions/game/checks/vr-grunt-carry.txt`) runs the
+grab, carry, throw, landing and assist rows against a campaign map with
+Grunts, and notes the plasma row it cannot script; it has not been run, and
+its header lists the setup values to correct on a first failure.
 
 | Question | Probe |
 |---|---|
@@ -98,6 +125,9 @@ Each needs a run; the probe is the agent API's.
 | A stuck plasma rides and detonates on its fuse | `world.raw {id:<projectile>}` each tick: `+0x14`, `+0x18`, `+0xc4`, `+0xc8`, `+0x130`, `+0x158..+0x164`; detonation tick against an uncarried control |
 | The landing runs the fall impact once | `world.raw` of `+0x3dc`, `+0x399`, `+0x39a` and health across the landing |
 | Gravity's unit at `[0x51e9c4]` (world units a second squared) | `world.raw` of the constants; compare a drop's fall time |
+| A tumble's forward and up writes (`+0x70`, `+0x7c`) survive the biped update and the object's node update, and the Grunt is upright after `Upright` | `world.raw {parts:["object"]}` each tick of a spinning throw; `render.object` of the Grunt in flight |
+| Throw feel: a flick and a lob read right, the cap and assist feel light | the check script's rows 3 to 5, then `vr.tuning.set {grunt_throw: ...}` and a throw by hand |
+| The right motor is the right controller's on the headset | `vr.hands` `rumble` and the controller on a grab |
 
 ## Related
 

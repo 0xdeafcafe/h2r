@@ -97,3 +97,23 @@ chase_look:
 hand_pose:
   grip_in_camera: [0.13, -0.05, -0.06]
   typical_fist_cm: [-1, -4, -3]
+
+# Throwing a carried Grunt. Unlike the rest of this item these change the
+# simulation (where the body goes), so peers in one match share one package.
+# cap_mps: the fastest a throw leaves the hand; gain and spin_gain scale the
+# hand's motion; the assist bends a throw toward a hostile inside the cone
+# (degrees) by assist_strength of the angle, never past assist_max_deg;
+# pulse_*: the hand's haptic pulse at a grab and a release (0 to 1), lasting
+# pulse_ticks game ticks.
+grunt_throw:
+  cap_mps: 10.0
+  gain: 1.0
+  spin_gain: 1.0
+  spin_cap: 14.0
+  assist_cone_deg: 12.0
+  assist_strength: 0.5
+  assist_max_deg: 6.0
+  assist_range_m: 25.0
+  pulse_grab: 0.4
+  pulse_release: 0.9
+  pulse_ticks: 3

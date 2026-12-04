@@ -1,0 +1,117 @@
+# Live check for the VR Grunt carry and throw (docs/extensions/game/vr-grunt-carry.md,
+# "Live checks"). Run on a build, on a campaign map with Grunts, hand aim on,
+# the player on foot:
+#
+#   h2 agent run docs/extensions/game/checks/vr-grunt-carry.txt
+#
+# One JSON verdict; every `expect` is a row of the doc's check table. The
+# script stands the player at the origin, heading 0 (facing +x), and places a
+# hostile Grunt 0.3 wu ahead and a second one as the target 8 wu (24 m) ahead.
+# It has not been run: the first run settles the assumptions below.
+#
+# Assumptions to edit when the first expect fails:
+#   * "grunts": the scenario's Grunt squad (`h2 agent sim.ai.squads`), named on
+#     the two `sim.ai.place` lines.
+#   * The origin: a flat stretch of floor, 30 wu clear ahead.
+#   * The grab point: the right grip at LOCAL [0, -0.85, -0.73] m is the Grunt's
+#     harness [-0.06,0,0.32] wu above its origin as seen from a camera 0.6 wu
+#     above the player's feet. The `vr.rig` expect below reads the real camera
+#     height; when it differs, move the grip's y by (0.6 - camera z) * 3.048 m.
+# LOCAL frame: +x right, +y up, -z forward, metres (recentred rig).
+#
+# Throw: the grip leaves at 0.24 m a tick (7.2 m/s) along -z. Positions are in
+# world units (3.048 m a unit).
+
+wait {"phase":"gameplay","map_ticks":30}
+sim set player.0 pos=[0,0,0] yaw=0
+sim.ai.place {"squad":"grunts","count":1,"pos":[0.3,0,0],"spread":0,"team":1}
+sim.ai.place {"squad":"grunts","count":1,"pos":[8,0,0],"spread":0,"team":1}
+session.step {"ticks":30}
+vr.rig
+expect /gates/on_foot == true
+expect /camera/2 near {"to":0.6,"within":0.08}
+world.query {"kind":["actor"],"tag":"grunt","near":{"point":[0.3,0,0],"radius":1},"fields":["pos","velocity","team"],"limit":1}
+expect /total >= 1
+keep
+
+# 1. Grab: the right grip closes on the harness; the right hand now holds a biped.
+vr.pose.set {"head":{"q":[0,0,0,1],"p":[0,0,0]},"hands":[{"grip":{"q":[0,0,0,1],"p":[-0.25,-0.5,-0.3]},"aim":{"q":[0,0,0,1],"p":[-0.25,-0.5,-0.3]}},{"grip":{"q":[0,0,0,1],"p":[0.0,-0.85,-0.73]},"aim":{"q":[0,0,0,1],"p":[0.0,-0.85,-0.73]}}],"pad":{"b":0,"edge":0,"rg":0.0}}
+session.step {"ticks":1}
+vr.pose.set {"head":{"q":[0,0,0,1],"p":[0,0,0]},"hands":[{"grip":{"q":[0,0,0,1],"p":[-0.25,-0.5,-0.3]},"aim":{"q":[0,0,0,1],"p":[-0.25,-0.5,-0.3]}},{"grip":{"q":[0,0,0,1],"p":[0.0,-0.85,-0.73]},"aim":{"q":[0,0,0,1],"p":[0.0,-0.85,-0.73]}}],"pad":{"b":0,"edge":0,"rg":0.0}}
+session.step {"ticks":1}
+vr.pose.set {"head":{"q":[0,0,0,1],"p":[0,0,0]},"hands":[{"grip":{"q":[0,0,0,1],"p":[-0.25,-0.5,-0.3]},"aim":{"q":[0,0,0,1],"p":[-0.25,-0.5,-0.3]}},{"grip":{"q":[0,0,0,1],"p":[0.0,-0.85,-0.73]},"aim":{"q":[0,0,0,1],"p":[0.0,-0.85,-0.73]}}],"pad":{"b":0,"edge":0,"rg":0.0}}
+session.step {"ticks":1}
+vr.pose.set {"head":{"q":[0,0,0,1],"p":[0,0,0]},"hands":[{"grip":{"q":[0,0,0,1],"p":[-0.25,-0.5,-0.3]},"aim":{"q":[0,0,0,1],"p":[-0.25,-0.5,-0.3]}},{"grip":{"q":[0,0,0,1],"p":[0.0,-0.85,-0.73]},"aim":{"q":[0,0,0,1],"p":[0.0,-0.85,-0.73]}}],"pad":{"b":32,"edge":32,"rg":1.0}}
+session.step {"ticks":1}
+vr.pose.set {"head":{"q":[0,0,0,1],"p":[0,0,0]},"hands":[{"grip":{"q":[0,0,0,1],"p":[-0.25,-0.5,-0.3]},"aim":{"q":[0,0,0,1],"p":[-0.25,-0.5,-0.3]}},{"grip":{"q":[0,0,0,1],"p":[0.0,-0.85,-0.73]},"aim":{"q":[0,0,0,1],"p":[0.0,-0.85,-0.73]}}],"pad":{"b":32,"edge":0,"rg":1.0}}
+session.step {"ticks":1}
+vr.rig
+expect /interact/owners/1 == "biped"
+keep
+# Haptic pulse on the grab: the right motor is raised for pulse_ticks.
+vr.hands
+expect /rumble/1 > 0
+
+# 2. Carry: lift to chest height; the Grunt follows (z rises).
+vr.pose.set {"head":{"q":[0,0,0,1],"p":[0,0,0]},"hands":[{"grip":{"q":[0,0,0,1],"p":[-0.25,-0.5,-0.3]},"aim":{"q":[0,0,0,1],"p":[-0.25,-0.5,-0.3]}},{"grip":{"q":[0,0,0,1],"p":[0.0,-0.75,-0.6799999999999999]},"aim":{"q":[0,0,0,1],"p":[0.0,-0.75,-0.6799999999999999]}}],"pad":{"b":32,"edge":0,"rg":1.0}}
+session.step {"ticks":1}
+vr.pose.set {"head":{"q":[0,0,0,1],"p":[0,0,0]},"hands":[{"grip":{"q":[0,0,0,1],"p":[-0.25,-0.5,-0.3]},"aim":{"q":[0,0,0,1],"p":[-0.25,-0.5,-0.3]}},{"grip":{"q":[0,0,0,1],"p":[0.0,-0.6499999999999999,-0.63]},"aim":{"q":[0,0,0,1],"p":[0.0,-0.6499999999999999,-0.63]}}],"pad":{"b":32,"edge":0,"rg":1.0}}
+session.step {"ticks":1}
+vr.pose.set {"head":{"q":[0,0,0,1],"p":[0,0,0]},"hands":[{"grip":{"q":[0,0,0,1],"p":[-0.25,-0.5,-0.3]},"aim":{"q":[0,0,0,1],"p":[-0.25,-0.5,-0.3]}},{"grip":{"q":[0,0,0,1],"p":[0.0,-0.5499999999999999,-0.58]},"aim":{"q":[0,0,0,1],"p":[0.0,-0.5499999999999999,-0.58]}}],"pad":{"b":32,"edge":0,"rg":1.0}}
+session.step {"ticks":1}
+vr.pose.set {"head":{"q":[0,0,0,1],"p":[0,0,0]},"hands":[{"grip":{"q":[0,0,0,1],"p":[-0.25,-0.5,-0.3]},"aim":{"q":[0,0,0,1],"p":[-0.25,-0.5,-0.3]}},{"grip":{"q":[0,0,0,1],"p":[0.0,-0.44999999999999996,-0.53]},"aim":{"q":[0,0,0,1],"p":[0.0,-0.44999999999999996,-0.53]}}],"pad":{"b":32,"edge":0,"rg":1.0}}
+session.step {"ticks":1}
+vr.pose.set {"head":{"q":[0,0,0,1],"p":[0,0,0]},"hands":[{"grip":{"q":[0,0,0,1],"p":[-0.25,-0.5,-0.3]},"aim":{"q":[0,0,0,1],"p":[-0.25,-0.5,-0.3]}},{"grip":{"q":[0,0,0,1],"p":[0.0,-0.35,-0.48]},"aim":{"q":[0,0,0,1],"p":[0.0,-0.35,-0.48]}}],"pad":{"b":32,"edge":0,"rg":1.0}}
+session.step {"ticks":1}
+vr.pose.set {"head":{"q":[0,0,0,1],"p":[0,0,0]},"hands":[{"grip":{"q":[0,0,0,1],"p":[-0.25,-0.5,-0.3]},"aim":{"q":[0,0,0,1],"p":[-0.25,-0.5,-0.3]}},{"grip":{"q":[0,0,0,1],"p":[0.0,-0.2499999999999999,-0.42999999999999994]},"aim":{"q":[0,0,0,1],"p":[0.0,-0.2499999999999999,-0.42999999999999994]}}],"pad":{"b":32,"edge":0,"rg":1.0}}
+session.step {"ticks":1}
+world.query {"kind":["actor"],"tag":"grunt","near":{"point":[0.3,0,0],"radius":2},"fields":["pos","velocity"],"limit":1}
+expect /objects/0/pos/2 > 0.15
+keep
+
+# 3. Throw: swing 0.24 m a tick along -z and open the grip on the last tick.
+vr.pose.set {"head":{"q":[0,0,0,1],"p":[0,0,0]},"hands":[{"grip":{"q":[0,0,0,1],"p":[-0.25,-0.5,-0.3]},"aim":{"q":[0,0,0,1],"p":[-0.25,-0.5,-0.3]}},{"grip":{"q":[0,0,0,1],"p":[0.0,-0.25,0.3]},"aim":{"q":[0,0,0,1],"p":[0.0,-0.25,0.3]}}],"pad":{"b":32,"edge":0,"rg":1.0}}
+session.step {"ticks":1}
+vr.pose.set {"head":{"q":[0,0,0,1],"p":[0,0,0]},"hands":[{"grip":{"q":[0,0,0,1],"p":[-0.25,-0.5,-0.3]},"aim":{"q":[0,0,0,1],"p":[-0.25,-0.5,-0.3]}},{"grip":{"q":[0,0,0,1],"p":[0.0,-0.25,0.06]},"aim":{"q":[0,0,0,1],"p":[0.0,-0.25,0.06]}}],"pad":{"b":32,"edge":0,"rg":1.0}}
+session.step {"ticks":1}
+vr.pose.set {"head":{"q":[0,0,0,1],"p":[0,0,0]},"hands":[{"grip":{"q":[0,0,0,1],"p":[-0.25,-0.5,-0.3]},"aim":{"q":[0,0,0,1],"p":[-0.25,-0.5,-0.3]}},{"grip":{"q":[0,0,0,1],"p":[0.0,-0.25,-0.18]},"aim":{"q":[0,0,0,1],"p":[0.0,-0.25,-0.18]}}],"pad":{"b":32,"edge":0,"rg":1.0}}
+session.step {"ticks":1}
+vr.pose.set {"head":{"q":[0,0,0,1],"p":[0,0,0]},"hands":[{"grip":{"q":[0,0,0,1],"p":[-0.25,-0.5,-0.3]},"aim":{"q":[0,0,0,1],"p":[-0.25,-0.5,-0.3]}},{"grip":{"q":[0,0,0,1],"p":[0.0,-0.25,-0.42]},"aim":{"q":[0,0,0,1],"p":[0.0,-0.25,-0.42]}}],"pad":{"b":32,"edge":0,"rg":1.0}}
+session.step {"ticks":1}
+vr.pose.set {"head":{"q":[0,0,0,1],"p":[0,0,0]},"hands":[{"grip":{"q":[0,0,0,1],"p":[-0.25,-0.5,-0.3]},"aim":{"q":[0,0,0,1],"p":[-0.25,-0.5,-0.3]}},{"grip":{"q":[0,0,0,1],"p":[0.0,-0.25,-0.6599999999999999]},"aim":{"q":[0,0,0,1],"p":[0.0,-0.25,-0.6599999999999999]}}],"pad":{"b":32,"edge":0,"rg":1.0}}
+session.step {"ticks":1}
+vr.pose.set {"head":{"q":[0,0,0,1],"p":[0,0,0]},"hands":[{"grip":{"q":[0,0,0,1],"p":[-0.25,-0.5,-0.3]},"aim":{"q":[0,0,0,1],"p":[-0.25,-0.5,-0.3]}},{"grip":{"q":[0,0,0,1],"p":[0.0,-0.25,-0.8999999999999999]},"aim":{"q":[0,0,0,1],"p":[0.0,-0.25,-0.8999999999999999]}}],"pad":{"b":0,"edge":0,"rg":0.0}}
+session.step {"ticks":1}
+# The release pulse is the strong one.
+vr.hands
+expect /rumble/1 > 0
+
+# 4. In flight: leaves the hand at the fit of the last poses, never past the cap (10 m/s = 3.28 wu/s).
+world.query {"kind":["actor"],"tag":"grunt","near":{"point":[1,0,1],"radius":3},"fields":["pos","velocity"],"limit":1}
+expect /objects/0/velocity/0 > 0.8
+expect /objects/0/velocity/0 <= 3.4
+keep
+# Throw assist: the second Grunt is on the line, so the throw never bends past 6 degrees.
+expect /objects/0/velocity/1 < 0.35
+
+# 5. Landing: wait for the Grunt to land and settle, then its distance from the thrower.
+session.step {"ticks":150}
+world.query {"kind":["actor"],"tag":"grunt","near":{"point":[3,0,0],"radius":4},"fields":["pos","physics"],"limit":1}
+keep
+expect /objects/0/pos/0 > 1.2
+expect /objects/0/pos/0 < 7.0
+# Standing again: landed once, the actor resumed on the ground.
+expect /objects/0/physics/airborne == false
+
+# 6. Plasma fuse. Needs a Grunt with a stuck plasma: stick one (throw a plasma
+# grenade at a Grunt in front of you in the same setup), grab and throw as above,
+# then compare the detonation tick with an uncarried control. The checks:
+#   - the stuck plasma stays the Grunt's child (parent +0x14) and its owner is unchanged;
+#   - it goes off on its own fuse, not on landing.
+# world.query {"kind":["projectile"],"near":{"point":[3,0,0],"radius":6},"fields":["pos","tag_name"]}
+# sim.events {"kinds":["deleted"]}
+
+# Clean up: open the hand, drop the headset pose.
+vr.pose.set {"head":{"q":[0,0,0,1],"p":[0,0,0]},"hands":[{"grip":{"q":[0,0,0,1],"p":[-0.25,-0.5,-0.3]},"aim":{"q":[0,0,0,1],"p":[-0.25,-0.5,-0.3]}},{"grip":{"q":[0,0,0,1],"p":[0.0,-0.85,-0.73]},"aim":{"q":[0,0,0,1],"p":[0.0,-0.85,-0.73]}}],"pad":{"b":0,"edge":0,"rg":0.0}}
+session.step {"ticks":1}
+vr.pose.set {"clear":true}
