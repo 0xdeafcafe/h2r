@@ -1,0 +1,486 @@
+# GPU lightmaps: a bake of our own, and lights you can edit
+
+Status: Design. Nothing here is built. The CPU transport, solve, fit and fill it reuses are built and not yet run on the owner's disc ([live-gi.md](live-gi.md), slice G1).
+Code: planned in `crates/tools/light-bake` (the core of `crates/apps/cli/src/lighting/gi/` moved out of the CLI, and the compute passes), `crates/formats/content/src/lightmap.rs` (the bundle), `crates/extensions/game/src/relight.rs` (the loader), `crates/formats/shaders/src/psh/wgsl.rs` (the layer-3 arm) and `crates/apps/studio/src/api/lighting.rs`.
+Switch: none built. The design adds a Lightmaps row to the Graphics page ([graphics-options.md](../post/graphics-options.md)).
+
+A bake that runs on the GPU in seconds and writes a new set of lightmaps
+for each structure BSP, drawn by every Lighting mode in place of the
+retail pages. In Studio the sun and the level's lights are edited as
+patches, and the bake follows the edit while it is dragged. The rule that
+must hold: a BSP with no bundle that matches its lights draws the retail
+lightmap, named once, and nothing the simulation reads changes.
+
+```mermaid
+flowchart LR
+  subgraph Inputs
+    G[level geometry, materials, textures]
+    L[sky lights, light fixtures: tags plus patches]
+    R[recipe: the lightmap item]
+    T[(transport cache, per BSP)]
+  end
+  G --> B[bake: wgpu compute]
+  L --> B
+  R --> B
+  T --> B
+  B --> U[(bundle: layers per retail page)]
+  U --> W[layer 3, every Lighting mode]
+  M[retail lightmap in the map] -. fallback .-> W
+```
+
+Evidence labels are those of [dynamic-lighting.md](dynamic-lighting.md)
+("Evidence labels"), with [live-gi.md](live-gi.md)'s **Guess**.
+
+## Summary
+
+| Question | Answer |
+|---|---|
+| Technique | path tracing in lightmap space, by compute passes over a BVH in storage buffers; the cached transport of live-gi.md gives the instant answer and ends each path |
+| Output | a bundle of layers per retail page, on the retail charts and coordinates: HDR colour, a lighting vector per colour channel, and the sun kept apart. The retail page format would hold the bake back ("The layout") |
+| Time per BSP, M1 Max | a frame while dragging, 0.35 s settled, about 2 s Standard, 15 to 35 s Final at the size cap (**Estimate**, "Tiers and times") |
+| Install | a `lightmap` package item scoped to a map. It holds a recipe, never pixels; each machine bakes from its own disc into a cache |
+| The sun | the sky tag's light, not a scenario light ("Where the sun is") |
+| Edits | `set` and `block` patches on `sky `, `scnr` and `ligh`; bake settings in the item's recipe |
+| Live | the game re-bakes a stale BSP itself, on its own GPU, under a frame budget. Dynamic draws the direct light and its shadow at once |
+| Default look | fitted to the retail lightmap's strengths, with the light no source on the disc explains kept as a fill |
+
+## How Bungie did it
+
+| Source | What it says | What we learn | Where this design goes further |
+|---|---|---|---|
+| Chen, GDC 2008, the Halo 2 slide | A colour per lightmap texel. Per vertex, a dominant light direction and an "ambientness". Bump maps modulate the lightmap colour. Objects sample the lightmap and build stand-in lights. Its own verdict: bumps see one directional light and vanish in shadow, the pipeline is LDR, and under half the atlas texels are used | It matches what the disc holds (**V**, [lighting.md](../../../formats/tags/lighting.md): P8 pages, stream `30`). The verdict is our list of things to fix | a vector per texel and per colour channel, HDR pages |
+| c20, the Halo 2 Tool page | A photon-mapped bake: 5 to 20 million photons, a gather distance, 1 to 4 antialiasing samples a texel by quality level, no bounce below the draft levels, a farm of worker processes, the top level slow even across several processes | Sample the texel's footprint, and keep a cheap direct-only tier for checking geometry | unbiased paths: no photon count or gather radius to tune and no blotches; 16 footprint samples; seconds on one GPU |
+| c20, Halo 2 materials and the level guide | Materials that emit only in the lightmapper, are skipped by it or refuse sky photons. Per-material resolution, power, half-life and diffuse scales. Instances lit per vertex or per pixel by the artist's choice | Part of what lit the retail bake is not on the disc, so no bake from the disc alone gives retail's rooms | the fit and the fill keep that light; a baked fixture is its editable form |
+| Chen and Liu, SIGGRAPH 2008 | Halo 3 stores incident light per texel as quadratic SH, not an exit colour, so bump maps render directly and shadows stay as sharp as a lightmap's. Baked by distributed photon mapping on a farm. A stored direction texture must survive filtering | Store incident light in a basis, per texel. Store vectors as ratios that filter, not unit directions | linear SH with the sun kept analytic: the sharp part is exact and can take a live shadow, the stored part is smooth |
+| Chen, GDC 2008, the pipeline and object slides | Stages: direct illumination, photon cast, radiance estimate, exit illumination, final gather, compression. 256 servers. Objects are lit from a sample of the surface, shadowed by per-vertex precomputed transfer (the slide is terse; the reading is ours) | Direct and bounce are separate problems | one machine; an edit never waits on a farm |
+| Hu, GDC 2008 (**P\***, a slide transcript) | Texels belong where the light changes: charts are resized by the SH gradient, then each coefficient is packed as a pair of DXT textures | Density should follow the signal | pages scale whole here; density per chart needs new coordinates ("Risks and decisions") |
+| Microsoft Learn, Halo 3 lightmap quality | The sun takes 1 ray at draft and 64 from direct-only up. Final gather iterates until variance is under a threshold. 2x2 then 3x3 samples a texel | 64 sun rays; sample to a noise bar, not a count | the bar is per texel, with a denoiser after it |
+
+Research only: every row is **P** ("Sources"). No kit code, tool, tag
+definition or data is used here, and nothing in the design depends on
+one. A third-party GPU port of the Halo 2 kit's lightmapper came up in
+search and was not opened, its provenance being unknown.
+
+## The layout
+
+| Retail page (**V**, **E**, [lighting.md](../../../formats/tags/lighting.md)) | Limit | The bundle |
+|---|---|---|
+| a P8 index into 256 colours a palette | banding in slow gradients | float colour |
+| the value is the pass's multiplier, 8 bits, base times lightmap times two | highlights clip at twice the base map | `Rgb9e5Ufloat`, clamped only by the display |
+| one colour a texel; the direction is per vertex (stream `30`) | bump maps go flat in shadow and take one direction for every colour | a vector per texel and per channel |
+| the sun is in the colour | a live shadow needs a fitted split (dynamic-lighting.md, "The split, offline") | the sun's direction and baked visibility in a layer of their own |
+| the page's size is the bitmap's | a shadow edge is a retail texel wide | 1x, 2x or 4x pages on the same coordinates, which are page-relative (**V**) |
+| **Kept**: page numbers, charts, `1f` coordinates, bucket runs, `native_render::world::LightmapKey` | | every reader finds its texel as it does today |
+
+The retail page format holds the bake back in the five ways above. The
+bundle keeps what makes a page findable and replaces what it stores:
+
+| Layer, per page and mip | Format | Holds | Bytes a texel |
+|---|---|---|---:|
+| `ambient` | `Rgb9e5Ufloat` | irradiance on the flat normal from everything but the suns' direct light: sky, every bounce, glow, baked fixtures, the fill | 4 |
+| `red`, `green`, `blue` | `Rgba8Snorm` x 3 | that channel's linear SH over its `ambient`, in the texel's tangent frame; `w` spare | 12 |
+| `sun n`, one per sky light that lights the BSP | `Rgba8Snorm` | `xyz` the direction to the sun in the tangent frame, `w` its baked visibility `V` | 4 |
+| vertex streams | the retail streams' formats (`2e`, `2f`, `30`) | colour and one luminance-weighted vector for geometry lit per vertex, plus `V` per vertex | |
+| manifest | text | map and structure checksums, BSP, state hash, tier, each sun's sky and light index, digests | |
+
+- **Tangent space.** A vector is stored in the frame the vertex program
+  already interpolates, so the pixel program needs no new varying and the
+  translated vertex programs do not change.
+- **Why linear SH.** With the sun out, what is left is smooth, and four
+  coefficients a channel carry it. Quadratic SH is 2.25 times the bytes
+  for diffuse light alone. The bake accumulates SH in float, so the stored
+  basis is a late choice ("Risks and decisions").
+- **Size.** 20 bytes a texel with one sun: 13 MB a BSP at the receiver cap
+  at 1x and 53 MB at 2x, mips included, against about 0.7 MB of P8. Only
+  the active BSP's bundle is resident.
+- **File.** `<data>/lightmaps/<map>-bsp<N>/<state hash>.h2lm`, beside the
+  BSP's `transport.h2gi`. Both hold pixels derived from the owner's disc
+  and stay out of Git and out of packages.
+
+### What layer 3 draws
+
+One `PixelOptions` arm in `shaders::psh::wgsl`, in the place of
+`sun_stage`, for all three Lighting values:
+
+```text
+shade      = sun.w                        Retail, Vibey
+           = S, the cascade lookup        Dynamic
+light_c(n) = ambient_c * (1 + s * dot(vec_c, n - z))
+           + k_c * max(0, dot(sun.xyz, n)) * shade        c = r, g, b
+```
+
+`n` is the pass's bump sample, `z` the flat normal, `k` the sky light's
+colour times power (a uniform, read from the scene) and `s` the vectors'
+scale. The arm replaces two inputs of the game's own pass: the lightmap
+sample and the bump map's dot with the vertex lighting vector. A pass
+whose use of that vector is not a replaceable dot takes `light(z)`, which
+is what a retail lightmap colour is (**S**: slice 3 reads the 147 passes).
+With `shade = sun.w` Dynamic draws the Retail image exactly, so the
+closure rule of dynamic-lighting.md holds by construction and needs no fit.
+
+Objects keep the game's lighting inputs
+([native-objects.md](../objects/native-objects.md), "Object lighting"): the
+query under an object samples the bundle's `ambient` and sun layers
+instead of the retail page.
+
+## The bake
+
+| Step | On | Does | Rays at the cap, 1x |
+|---|---|---|---:|
+| 1 Scene | CPU, once per BSP | triangles, materials and the BVH (`gi::bvh`), flattened into storage buffers; base maps, alpha and glow in one atlas | |
+| 2 Receivers | GPU raster | each page drawn in lightmap space: position, normal, tangent frame and chart per texel; 16 footprint positions | |
+| 3 Transport | GPU, once per BSP | live-gi.md's surfels, receivers and links, traced by the compute tracer with the CPU's ray set | 170 M |
+| 4 Sun | compute | `sun.xyz` from the frame; `V` from rays over the footprint and the sun's disc | 4 to 64 a texel |
+| 5 Paths | compute, one sample a texel a pass | a cosine ray; at the hit, a ray to each sun and one chosen light, the atlas's albedo and glow; one more bounce; then the surfel solve's radiance ends the path | 6 a sample |
+| 6 Accumulate | compute | linear SH per channel in the tangent frame, and the luminance's variance | |
+| 7 Finish | compute | sample on where a texel is over the noise bar; denoise `ambient` within a chart; stitch seams; fill buried texels and gutters; mips; encode | |
+
+Nothing is random: sample `i` of texel `t` is a point of a fixed
+low-discrepancy set turned by a hash of `t`, as `gi::transport` does. The
+same inputs on the same GPU give the same bundle.
+
+### Technique choice
+
+| Technique | Verdict |
+|---|---|
+| **Path tracing per texel, compute passes over our own BVH** | **Yes.** Unbiased, progressive by nature, texture-exact albedo and alpha at every hit, one code path from the first frame of a drag to Final |
+| Relit transport alone (live-gi.md) | The first answer and the tail of each path, not the picture: 48 links and 0.3 unit surfels blur contact light and colour |
+| Metal ray queries through wgpu | Not a dependency: experimental in wgpu 30.0.2 (dynamic-lighting.md, "Hardware ray tracing on Apple, as wgpu has it"), and the M1 Max has no ray tracing hardware (**P\***). Slice 1 times it as an option |
+| Photon mapping with a final gather | No. Two estimators to tune and blotches when under-sampled |
+| Rasterised hemicubes | No. Aliasing, and a draw per texel |
+
+### What is reused
+
+| Existing (`crates/apps/cli/src/lighting/`) | Use |
+|---|---|
+| `gi/bvh.rs` (`Bvh::new`, `closest`) | the build, flattened for the GPU; `closest` is the oracle the compute tracer is tested against |
+| `gi/disc.rs`, `solver/scene.rs` (`gi_geometry`, `covers`), `solver/lamp.rs` | the BSP's triangles, materials, alpha tests, scenery and placed lamps |
+| `solver/gi_inputs.rs` | the CPU receivers, as the oracle for step 2 |
+| `gi/transport.rs` (`build`, the ray sets, `sun_share`, `point_share`) | step 3 behind the same `Inputs`, with a GPU tracer; the links end step 5's paths and drive the Drag tier |
+| `gi/solve.rs` | the reference for the GPU's surfel solve, which is live-gi.md's passes 1 and 2 |
+| `gi/fit.rs` (`fit`, `fill`) | the default look: source strengths fitted to the retail lightmap, and the fill |
+| `gi/cache.rs` (`transport.h2gi`, `Key`) | unchanged: the transport does not depend on the lights, so one file serves every edit |
+| `split.rs` (`publish`) | the atomic directory write for the bundle and the report |
+
+The compute passes are new, in the bake's crate. Drawing changes are arms
+of existing stages and translator options, and the bake uses the
+renderer's device, meshes and texture uploads.
+
+### Quality targets
+
+| Property | Target at Final |
+|---|---|
+| Density | 2 texels per retail texel, linear; 4 by recipe |
+| Sun edge | penumbra from the sun's disc (a recipe field, 0.27 degrees by default) over 16 footprint positions and 64 rays; no stair-steps at any density |
+| Noise | relative standard error of `ambient` luminance at most 2% a texel before the denoiser, at most 256 samples |
+| Seams | two texels on one world edge in different charts differ by under 2 of 255 |
+| Leaks | none through a wall (every ray meets the real triangles); a texel with over a quarter of its rays on back faces is filled from its chart |
+| Range | no clipping: the stored colour is float |
+| Bump maps | lit per texel and per channel, in sun and in shadow |
+| Mood | each cluster's mean luminance within 10% of retail with the authored lights and the fill at 1 (**Design**; the owner may move it) |
+
+### Tiers and times
+
+| Tier | Runs | Density | Sun rays | Path samples | Rays | Time |
+|---|---|---|---:|---:|---:|---:|
+| Drag | every frame of a drag | half | 4 | none: the surfel solve through the links | 0.5 M | 6 to 8 ms |
+| Settle | when the edit pauses | 1x | 16 | 8, denoised | 32 M | 0.35 s |
+| Standard | on release, and a player's first bake | 1x | 64 | 64 | 224 M | about 2 s |
+| Final | the Bake button, the queue, the CLI | 2x | 64 | to the noise bar, 128 to 256 | 1.7 to 3.2 G | 15 to 35 s |
+| The disc, 78 BSPs (**V**, [mopp.md](../../../formats/mopp/mopp.md)) | queue | | | | | 3 minutes at Standard, under 45 at Final |
+
+All **Estimate**, at the 500,000-receiver cap, on an M1 Max, at a planning
+rate of 100 M incoherent rays a second. Slice 1 measures the rate and
+every time scales with it.
+
+The rate's basis: one coherent ray a pixel takes a base M2, which has no
+ray tracing hardware, 25.20 ms (**P**, dynamic-lighting.md, "Approaches"),
+about 195 M rays a second if that is for 4.92 M pixels (**S**). An M1 Max
+is about 2.3 times a base M3 in Metal compute (**P\***), and a base M2 is
+taken as no faster than a base M3. Incoherent rays with alpha tests in
+our own traversal are taken as a quarter of the 450 M that gives.
+
+Where near-instant does not hold:
+
+| Case | Cost |
+|---|---|
+| The first open of a BSP | the transport (about 2 s on the GPU) and the fit to retail on the CPU (**Guess**: 5 to 30 s), once, cached |
+| Final on the largest BSPs, or at 4x | 15 to 35 s, and four times that at 4x |
+| A game drawing on the same Mac | the bake takes a budget of GPU time a frame (2 ms in a level): Standard in about 20 s, Final in minutes. Menus and loads give it the whole GPU |
+| A base M3 | 2.3 times every time above; Drag drops to 1 sun ray |
+| A geometry edit | the BVH, receivers and transport of that BSP again: seconds, not frames |
+| A new sun (a `block` on the sky's lights) | a map reload |
+
+## Install
+
+| Part | Is |
+|---|---|
+| The item | `kind = "lightmap"`, `source = "lightmaps/<name>.lightmap.yaml"`, `maps = ["<map>"]` or a class word (`content::package::Kind`, new). It changes no map, as the `vr-grip` item does not |
+| The recipe | per BSP: `density`, the sun's `radius`, `sky_gain`, `fill`, `calibrate: retail \| none`, `tier`. Text, ours, exportable |
+| The built-in package | `content/lighting`: one item for `all` maps with the default recipe, on by default, and an item per map where the look is tuned |
+| The state hash | the recipe resolved over the stack; the BSP's sky lights, fixtures and their `ligh` fields after patches; the glow inputs of its materials; map and structure checksums; the bake's version |
+| The cache | the bundle under its hash. A `.h2pkg` refuses it (`package_doc::exportable`): the receiver's machine bakes from its own disc |
+| Who bakes | Studio (`lighting.bake`), the CLI (`h2 lighting lightmaps <map> [--bsp N \| --all] [--tier T]`), and the game: a queue that runs in menus and loads, the map being loaded first |
+
+At BSP load the game takes the first that holds:
+
+1. the bundle whose hash is the BSP's state;
+2. another bundle of the same structure checksum, marked stale, while the
+   game re-bakes ("Live preview and the progressive re-bake");
+3. the retail lightmap, with the reason logged once.
+
+A patch that moves the sun changes the hash, so a package from Live makes
+its maps stale on every machine and each re-bakes on its own GPU.
+
+## Where the sun is
+
+| Datum | Where |
+|---|---|
+| Direction | `sky ` `lights[i].yaw` and `.pitch`, radians (**E** `0x0003eec0`, `0x000d1a30`; [lighting.md](../../../formats/tags/lighting.md), "Atmosphere groups") |
+| Colour, power | `lights[i].parameters[0].color`, `.power` (**V**, `crates/formats/tags/src/defs/sky_.txt`) |
+| Disc size | `parameters[0].cutoff_angle`, 2 to 20 degrees (**V**); that it is the disc is **S**, so the bake's radius is a recipe field |
+| Which sky lights a surface | its cluster's sky index into the scenario's `skies` (**E**, [structure-bsp.md](../../../formats/tags/structure-bsp.md), `6c` and `6e`) |
+| How many | 71 lights over 91 skies; 22 skies have none (**V**) |
+| Scenario lights | `scnr` `light_fixtures`, each naming a `ligh` through `light_fixture_palette`: 428 placements, all local lights (**V**, [effects.md](../../../formats/tags/effects.md)) |
+| A baked copy | `content::relight::Sun::direction` in a sun split's manifest (**Code**). Dynamic's sun arm reads it; here the arm reads the scene's sky light, so a patch moves it |
+
+The sun is the sky tag's light. No scenario light is the sun.
+
+## Edits are patches
+
+| Edit | Patch | Scope | Reaches the game |
+|---|---|---|---|
+| Sun direction | `set` on `sky :<path>`: `lights[i].yaw`, `.pitch` | this level by default; the strip names the other maps that hold the sky | live |
+| Sun colour, power | `set`: `lights[i].parameters[0].color`, `.power` | the same | live; no ray is traced, the sun's `k` and its bounce scale |
+| Add or remove a sun | `block` on the sky's `lights` | the same | reload |
+| Move a light | `set` on `scnr`: `light_fixtures[i].position`, which `world.move` writes | the level, fixed | live |
+| Rotate a light | `set` on the fixture's rotation, a field `defs/scnr.txt` does not name yet | the level, fixed | live |
+| Add or remove a light | `block` on `light_fixtures`, and on `light_fixture_palette` for a definition the level lacks | the level, fixed | next tick (`world.placement.edit`) |
+| Colour, intensity, radius, cone | `set` on `ligh:<path>`: `diffuse_colour_lower`, `diffuse_colour_upper`, `brightness`, `radius`, the cone fields | this level by default. **Make unique** is a `new` `ligh` `like` the original, and the fixture's palette entry set to it | live |
+| A light only the bake sees | the same fixture with `placement_flags.not_automatically` set: the game creates no light, the bake reads it (**S**) | the level, fixed | re-bake |
+| Bake settings | the recipe, written with `package.item.set` | the item's maps | re-bake |
+
+Every edit goes to the write target through `patches.add`
+([tag-workspace.md](../../../tools/workspace/tag-workspace.md), "Patches").
+A light the game draws per pixel puts only its bounce in the bundle, as
+live-gi.md rules, so nothing is counted twice. A baked fixture puts its
+direct light in `ambient` too.
+
+## Live preview and the progressive re-bake
+
+```mermaid
+sequenceDiagram
+  participant S as Studio
+  participant P as package
+  participant G as game
+  S->>P: patch, autosaved
+  S->>G: live write (edit.batch, world.placement.edit)
+  Note over G: the scene carries the new sky light and lights
+  Note over G: Dynamic: direct light and cascades, next frame
+  G->>G: state hash differs: Drag tier, every frame of the drag
+  G->>G: Settle at the pause, Standard on release
+  S->>S: Final on Bake, written to the cache
+  G->>G: takes the Final bundle when its hash matches
+```
+
+The bake runs where the picture is drawn. The game holds the level, a GPU
+and the same crate, so Studio sends the edit and no pixels. This is also
+how a player's game follows a package: stale, then re-baked.
+
+| Lighting | Direct sun | Its shadow | Local lights | Bounce |
+|---|---|---|---|---|
+| Dynamic | the scene's sky light, next frame | cascades, next frame | the game's own passes, next tick | Drag tier in one or two frames, then the tiers |
+| Retail, Vibey | the sun layer from the Drag tier, one or two frames | Drag's 4 rays at half density, sharp at Settle | the game's own passes, next tick | the same |
+
+- **An edit restarts at Drag.** Each tier replaces the last tier's layers
+  through `GpuWorld::rewrite_page`'s path; a tier in flight is dropped.
+- **A colour or intensity edit traces nothing**: the surfel solve is
+  linear in each source, and `k` is a uniform.
+- **Final is never run by a drag.** It runs on Bake, in the queue, or
+  after 30 s without an edit when the owner turns that on.
+- **Budget.** In a level the bake takes at most 2 ms of GPU a frame
+  (4 ms while Studio is driving a drag); `render.stats` reports it.
+- **With live-gi.md's runtime** (G4 on), its solve is Dynamic's bounce
+  every tick, and this bundle is its baseline and its Retail form.
+
+## Studio
+
+```
++------------------------------------------+------------------------------------+
+| WORLD (o) Game ( ) Draft                 | [L] LEVEL zanzibar  bsp 0          |
+|  view: Lit | Lightmap | Ambient | Sun |  | Playtest Cinematics Scripts Live   |
+|        Vectors | Density | Noise | Stale | [Lighting]                         |
+|                                          | ---------------------------------- |
+|      sun gizmo: an arc on the sky,       | BAKE  Standard 1.9 s  hash 4be2    |
+|      drag to turn; fixtures as icons     |   state: stale (sun moved)         |
+|      with radius and cone handles        |   [Bake Final] [Bake all] [Retail] |
+|                                          | SUN   sky 0, light 0   EDITS GO TO |
+|  [ retail | ours ] compare slider        |   Heading 214.0  Pitch 38.5        |
++------------------------------------------+   Colour [####]  Power 1.20        |
+| OUTLINE                                  |   Disc 0.27 deg                    |
+| v Suns       1                           | LOOK  Density [2x]  Sky 1.00       |
+| v Lights     9   (3 baked)               |   Fill 1.00   Calibrate [retail]   |
+| v Crates    12                           | CHECKS  seams 0  leaks 0  noise ok |
++------------------------------------------+------------------------------------+
+```
+
+The Lighting lens is a level lens, in the Bench at Here
+([frame.md](../../../apps/studio/frame.md)), beside Playtest and Live. A
+picked light is a placement like any other: a hop to its inspector.
+
+| Part | Does |
+|---|---|
+| Outline | **Suns** (each sky light the BSP's clusters name) and **Lights** (fixtures, the baked ones marked) |
+| World | the sun's arc and the fixtures' handles, on the Game or the Draft source; a drag ends in the patch its field edit writes |
+| Views | Lit, Lightmap alone, each layer, texel density, noise, stale texels, and retail against ours under a slider |
+| Inspector of a light | position, rotation, colour, intensity, radius, cone; **Live or Baked**; the `ligh` chip with its reach; **Make unique** |
+| Lens | the bake's state and tier, the sun rows, the recipe's look fields, the checks |
+| Edit strip | the sky tag's scope in the warning colour when the patch is level-scoped and other maps hold the sky |
+
+## Interfaces
+
+Studio's socket ([agent-api.md](../../../apps/studio/agent-api/agent-api.md)).
+A light moves with `world.move`; its fields are `patches.add`.
+
+| Method | Access | Params | Result |
+|---|---|---|---|
+| `lighting.get` | read | `{map, bsp?}` | per BSP: `state` (`retail`, `stale`, `baking`, `baked`) with why, `hash`, `tier`, progress, noise, seconds, bytes; the suns, lights and fill, each with its patches |
+| `lighting.sun.set` | act | `{map, sky, light, direction? \| yaw?, pitch?, colour?, power?}` | the `set` patch, its scope and `live` |
+| `lighting.light.add`, `.remove` | act | `{map, like \| definition, position, rotation?, baked?}`, `{address}` | the `block` patch and the placement's address |
+| `lighting.bake` | act | `{map, bsp?, tier, wait?}` | `{job}`, or the finished state with `wait` |
+| `lighting.status` | read | `{job?}` | tier, pass, rays, seconds, noise |
+| `lighting.render` | read | `{map, bsp, view, camera?, out}` | a PNG of a layer's pages, or of the level from a camera in one of the World's views |
+| `lighting.compare` | read | `{map, bsp, against: "retail" \| hash}` | per cluster: luminance and colour error; seam, leak and noisy texel counts |
+
+`check.run` gains the lighting rules: a stale BSP, a seam, a leak, a noisy
+or clipped texel, a bundle over its memory budget.
+
+The game ([agent-api.md](../../../extensions/agent/agent-api.md)):
+
+| Method | Access | Params | Result |
+|---|---|---|---|
+| `lighting.state` | read | none | per loaded BSP: `source` (`bundle`, `stale`, `retail`) with why, `hash`, `tier`, layers and bytes resident, the re-bake's progress and its GPU ms a frame |
+| `lighting.bake` | act | `{tier?, budget_ms?}` | starts or retunes the game's own re-bake |
+| `render.capture`, `render.compare` | read | `options: {lighting, lightmaps}` | one sealed scene under each arm |
+
+- **The row.** Lightmaps: Rebaked (default), Retail. `graphics.lightmaps`,
+  `Apply::Live`: both sets are resident, and the switch is a binding.
+- **FrameScene.** The view's sky light (direction, colour, power) beside
+  the sky index dynamic-lighting.md adds. The row and the bundle are
+  parameters of the render thread, so the scene's hash does not know them.
+- **Loaders.** `game::relight` loads the bundle at BSP load, as it loads a
+  sun split. A BSP with a bundle does not read a split.
+
+## Rules and limits
+
+- The map's bytes do not change: the retail lightmap stays in the map and
+  the simulation reads what it always read.
+- A bundle is refused, by name, on a checksum, digest, size or layer
+  mismatch, and the BSP draws the next entry of "Install".
+- No pixels in Git or in a package: recipes and patches travel, bundles
+  and transport caches do not.
+- Geometry lit per vertex stays per vertex: a colour, one vector and `V`
+  per vertex, with no shadow detail inside a triangle.
+- Moving geometry is outside the bake: doors, vehicles and bodies neither
+  block nor reflect baked light.
+- The sky's painted sun, the fog and the lens flare's tag follow the
+  authored sun. A moved sun parts from the painted one.
+- The bake's working buffers are about 180 MB at Final at the cap; a GPU
+  with less runs it in tiles.
+- A Halo 1 map converted by `h1convert` has colour pages and no fitted
+  sources; it bakes with `calibrate: none`.
+
+## Slices
+
+| | Slice | Proof |
+|---|---|---|
+| 1 | **Rays.** The `light-bake` crate from `gi/`'s core; the BVH in storage buffers; the compute tracer with alpha tests; a bench verb | The same million rays on invented rooms hit what `Bvh::closest` hits. The M1 Max's ray rate in `notes/`. Go at 50 M rays a second or more |
+| 2 | **The bake.** Receivers by raster, the sun layer, paths with transport tails, SH, the noise bar, denoise, seams, mips, the bundle; the tiers; the CLI verb | Invented rooms: a closed white box's irradiance within 1% of the closed form; a penumbra as wide as the disc; the GPU within 3% of `gi::solve`. Time per tier on three owner BSPs in `notes/` |
+| 3 | **The game reads it.** The loader and its order, the layer-3 arm under Retail, Vibey and Dynamic, vertex streams, the object query, the Lightmaps row | GPU tests on an invented wall, occluder and bump: the draw equals the layers' sum; Dynamic with `S = V` equals Retail; a refused bundle draws retail, named once. `render.capture` pairs on three levels; `sim.hashes` equal across the row |
+| 4 | **The item and the queue.** `Kind::Lightmap`, the recipe, the state hash, the cache, `content/lighting`, the game's bake queue | Workspace tests: an item scoped to one map reaches only it; a patched sky changes the hash; a `.h2pkg` carries the recipe and refuses a bundle; a second data root bakes to the same hash |
+| 5 | **Edits as patches.** `lighting.sun.set`, light add and remove, baked fixtures, the Outline rows, the gizmos, the inspector | Socket tests: each edit's patch (op, tag, `from`, scope); undo removes it; a sky held by two maps is patched for the level and the other map is not stale |
+| 6 | **The live re-bake.** The stale check, Drag, Settle and Standard in the game and in Studio under the budget, Dynamic's sun from the scene | Invented: Drag's sun layer within a bar of Standard's. Game: after `lighting.sun.set`, `render.capture` shows the moved shadow next frame in Dynamic and within three in Retail; `render.stats` holds the budget; `h2 lab` frame time through a drag |
+| 7 | **The Lighting lens.** The lens, the views, the slider, `lighting.render`, `lighting.compare`, the `check.run` rules | `headless::frame_shots` of the lens; `check.run` names a stale BSP, a seam and a leak on an invented level |
+| 8 | **The default look.** All 78 BSPs at Final, sheets against retail, the default recipe tuned, the tuned maps' items | `notes/`: per BSP the time, bytes, error against retail and explained share. The owner signs the sheets. `h2 lab`: frame time and memory with the row at each value |
+
+## Risks and decisions
+
+Risks, largest first:
+
+1. **The disc's sources do not explain the retail light** (live-gi.md's
+   first risk, unrun). Then the fill carries most of a room, the new look
+   there is a sharper sun and better bumps, and a moved sun leaves the
+   fill where it was.
+2. **The ray rate is under the estimate.** Every time scales with it; at a
+   quarter, Standard is 9 s and Drag needs a quarter density.
+3. **The bake and a game share one GPU.** The budget protects the frame
+   and slows the bake; a VR session gives it nothing.
+4. **The layer-3 arm does not fit every pass.** Where the vector is not a
+   replaceable dot, that material keeps flat-normal light.
+5. **Memory.** 53 MB a BSP at 2x against under 1 MB; block compression
+   (BC6H on macOS, ASTC elsewhere) is the answer if it shows.
+6. **Retail's charts set where texels go**, and under half the atlas is
+   used (**P**, Chen). A re-chart needs new `1f` coordinates.
+7. **Objects** are lit from one sample under them, as retail's are, so a
+   character in a doorway takes the light of the floor it stands on.
+
+| Decision for the owner | Options | Pick |
+|---|---|---|
+| Layout | layers on the retail charts; colour pages written into the map's own lightmap; quadratic SH | layers on the retail charts |
+| Default look | fitted to retail with the fill; authored values alone | fitted, with the fill |
+| Default density | 1x; 2x; 4x | 2x |
+| What travels | the recipe, each machine bakes; bundles too | the recipe |
+| The player's choice | a Lightmaps row; the package's box alone | the row, Rebaked by default |
+| A player's first bake | Standard in the load (about 2 s), Final from the queue; Final before play | Standard, then Final |
+| Per-vertex geometry | stays per vertex; new charts for it | stays, with new charts an open follow-up |
+| Final after an idle edit | off; on after 30 s | off |
+
+## Not verified
+
+- Every time and size on this page. Nothing is built or measured.
+- That a compute BVH tracer reaches the planning rate on an M1 Max.
+- Which of the 147 passes take the per-channel vector, and how each
+  combines its bump term with the lightmap.
+- That the game reads a sky light's yaw, pitch, colour and power each
+  frame, so a live `set` moves the flare and the objects' sun.
+- That `not_automatically` on a fixture stops the game creating its
+  light, and where a fixture's rotation is.
+- Whether `placement::BLOCKS` covers light fixtures for
+  `world.placement.edit`.
+- That the object lighting query can read a float page of another size.
+- The fit and the fill on the owner's disc (live-gi.md, "The checkpoint").
+- What the Draft source draws of a bundle.
+
+## Sources
+
+Read 2026-12-04, all public. Nothing was copied and no leaked file was
+opened. The editing kits were read about, not used.
+
+- Hao Chen, "Lighting and Material of Halo 3", GDC 2008 slides (the
+  Halo 2 slide, parameterisation, the farm, object lighting):
+  <https://www.froyok.fr/blog/2024-01-breakdown-syndicate/resources/presentations/GDC_LightingMaterial_Halo3.pdf>
+- Hao Chen and Xinguo Liu, "Lighting and Material of Halo 3", SIGGRAPH
+  2008 course notes, section 1.3:
+  <https://advances.realtimerendering.com/s2008/SIGGRAPH-Lighting%20of%20Halo%203.pdf>
+- Yaohua Hu, "Lightmap Compression in Halo 3", GDC 2008, through a slide
+  transcript: <https://www.slideserve.com/cutler/lightmap-compression-in-halo-3>
+- c20, the Halo 2 Tool page (the `lightmaps` quality table and the farm):
+  <https://c20.reclaimers.net/h2/tools/h2-ek/h2-tool/>
+- c20, Halo 2 materials: <https://c20.reclaimers.net/h2/source-data/h2-materials>
+- c20, Halo 2 level guide, additional info (instance lighting policy):
+  <https://reclaimers.net/h2/guides/map-making/level-creation/blender-level-modeling/blender-level-creation-additional-info/>
+- Microsoft Learn, "Halo 3 Lightmap Quality Settings":
+  <https://learn.microsoft.com/en-us/halo-master-chief-collection/h3/art/lightmap/qualitysettings>
+- The ray-rate basis and the M1 Max ratio: dynamic-lighting.md, "Sources".
+
+## Related
+
+[dynamic-lighting.md](dynamic-lighting.md), [live-gi.md](live-gi.md),
+[vibey-lighting.md](vibey-lighting.md), [relighting-review.md](relighting-review.md),
+[native-lights.md](native-lights.md), [native-world.md](../world/native-world.md),
+[graphics-options.md](../post/graphics-options.md),
+[lighting.md](../../../formats/tags/lighting.md),
+[frame.md](../../../apps/studio/frame.md),
+[realtime-edits.md](../../../apps/studio/realtime-edits.md),
+[tag-workspace.md](../../../tools/workspace/tag-workspace.md),
+[modeling-targets.md](../../../tools/mesh-edit/modeling-targets.md).
