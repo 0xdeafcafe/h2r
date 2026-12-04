@@ -106,6 +106,48 @@ pub fn pack<'a>(
     out
 }
 
+/// One draw's world-space box, for the culling of a model whose vertices
+/// are already in world space and whose one node is the identity (the live
+/// instances, `instance_models`): [`cull_parts`] tests it where [`pack`]
+/// tests an object's one sphere.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PartBox {
+    /// The draw's first index, which names it within its model.
+    pub first_index: u32,
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+}
+
+/// Every opaque draw of `model` with the box of the vertices its indices
+/// name. A draw with no vertex gets none.
+pub fn part_boxes(model: &Model) -> Vec<PartBox> {
+    model
+        .draws
+        .iter()
+        .filter_map(|d| {
+            let (first, count) = (d.first_index as usize, d.index_count as usize);
+            let mut b = Aabb::EMPTY;
+            for &i in model.indices.get(first..first.checked_add(count)?)? {
+                b.add(model.vertices.get(i as usize)?.position);
+            }
+            (b.min[0] <= b.max[0]).then_some(PartBox { first_index: d.first_index, min: b.min, max: b.max })
+        })
+        .collect()
+}
+
+/// Drops from `frame` every draw whose model `boxes` holds a box for that
+/// `frustum` cannot see; a draw with no box stays. Returns the draws
+/// dropped.
+pub fn cull_parts<'a>(frame: &mut FrameObjects, boxes: &dyn Fn(u32) -> Option<&'a [PartBox]>, frustum: &Frustum) -> u32 {
+    let before = frame.draws.len();
+    frame.draws.retain(|d| {
+        boxes(d.model)
+            .and_then(|all| all.iter().find(|b| b.first_index == d.first_index))
+            .is_none_or(|b| frustum.may_see(&Aabb { min: b.min, max: b.max }))
+    });
+    (before - frame.draws.len()) as u32
+}
+
 /// A view's instances as [`pack`] takes them, in the view's order:
 /// `model` resolves an instance to the caller's model index (`None`
 /// leaves it out, as [`pack`] does a model it cannot find).
@@ -255,5 +297,34 @@ mod tests {
         assert_eq!((f.culled, f.mismatched), (1, 0));
         let d: Vec<_> = f.draws.iter().map(|d| (d.model, d.material, d.instance, d.first_index)).collect();
         assert_eq!(d, vec![(0, 0, 1, 3), (0, 1, 1, 0), (1, 0, 0, 0)]);
+    }
+
+    #[test]
+    fn a_part_outside_the_frustum_is_dropped_by_its_box_and_its_neighbour_stays() {
+        // Two parts of one world-space model: a triangle ahead of the
+        // camera and one behind it. One sphere around both would be seen.
+        let vertex = |p: [f32; 3]| crate::model::ModelVertex { position: p, ..Default::default() };
+        let m = Model {
+            vertices: vec![
+                vertex([10.0, 0.0, 0.0]), vertex([11.0, 0.0, 0.0]), vertex([10.0, 1.0, 0.0]),
+                vertex([-10.0, 0.0, 0.0]), vertex([-11.0, 0.0, 0.0]), vertex([-10.0, 1.0, 0.0]),
+            ],
+            indices: vec![0, 1, 2, 3, 4, 5],
+            ..model(1, &[(0, 0), (0, 3)])
+        };
+        let boxes = part_boxes(&m);
+        assert_eq!(boxes.len(), 2);
+        assert_eq!((boxes[1].first_index, boxes[1].max), (3, [-10.0, 1.0, 0.0]));
+        let models = [m];
+        let get = |i: u32| models.get(i as usize);
+        let one = [NodeMatrix::IDENTITY; 1];
+        let objects = [ObjectInput { model: 0, nodes: &one, sphere: ([0.0, 0.0, 0.0], 100.0), highlight: [0; 4] }];
+        let mut f = pack(&get, &objects, Some(&frustum()));
+        assert_eq!((f.culled, f.draws.len()), (0, 2), "the group's sphere sees both");
+        let by_model = |i: u32| (i == 0).then_some(boxes.as_slice());
+        assert_eq!(cull_parts(&mut f, &by_model, &frustum()), 1);
+        assert_eq!(f.draws.iter().map(|d| d.first_index).collect::<Vec<_>>(), [0]);
+        let mut g = pack(&get, &objects, None);
+        assert_eq!(cull_parts(&mut g, &|_| None, &frustum()), 0, "a model with no boxes keeps its draws");
     }
 }

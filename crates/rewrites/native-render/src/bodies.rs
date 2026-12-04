@@ -105,6 +105,10 @@ mod published {
     pub struct BodyModel {
         pub model: Model,
         pub bases: Vec<(u16, Image)>,
+        /// Boxes a world-space model's draws are culled by, each beside
+        /// the body's sphere (`instances::part_boxes`); empty culls by the
+        /// sphere alone.
+        pub parts: Vec<crate::instances::PartBox>,
     }
 
     /// What the game published for the frame.
@@ -146,6 +150,10 @@ mod published {
         pub materials: Vec<String>,
         pub set: Set,
         pub lighting: crate::model_gpu::Lighting,
+        /// The polygon offset the group's draws take, so a face coplanar
+        /// with the structure wins its depth test
+        /// ([`crate::instance_models::DEPTH_OFFSET`]).
+        pub depth_offset: Option<crate::pass_state::DepthOffset>,
     }
 
     static INSTANCES: Mutex<Vec<Arc<InstanceGroup>>> = Mutex::new(Vec::new());

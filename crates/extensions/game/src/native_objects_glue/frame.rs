@@ -305,6 +305,11 @@ impl Glue {
                 note(handle, DrawNote::NoRecords("the model walk made records for other objects (its attachments) and none for this one".to_owned()));
             }
         }
+        // The ambient these objects are lit by, for the live instances
+        // (`game::instance_draw::lighting`).
+        native_render::instance_models::note_ambient(
+            extracted.iter().find_map(|(object, _, _)| object.lighting.as_ref().and_then(native_render::instance_models::ambient_of)),
+        );
         let mut slot = 0;
         let mut candidates = Vec::new();
         for (object, model, sections) in &extracted {
