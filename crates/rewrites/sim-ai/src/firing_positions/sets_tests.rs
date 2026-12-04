@@ -115,6 +115,7 @@ macro_rules! with_cx {
         let players = Players::default();
         let game = Game::default();
         let nav = Nav::default();
+        #[allow(unused_mut)]
         let mut $cx = AiCx {
             ai: &mut w.ai,
             objects: &mut w.objects,

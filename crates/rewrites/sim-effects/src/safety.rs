@@ -90,9 +90,9 @@ pub fn node_matrix(objects: &ObjectTable, effect: &Effect, node: u16) -> [f32; M
 pub fn through(w: &[f32; MATRIX_WORDS], v: [f32; 3], one: f32) -> [f32; 3] {
     let [mut x, mut y, mut z] = v;
     if w[0] != one {
-        x = w[0] * x;
-        y = w[0] * y;
-        z = w[0] * z;
+        x *= w[0];
+        y *= w[0];
+        z *= w[0];
     }
     [
         ((w[4] * y + w[1] * x) + w[7] * z) + w[10],
@@ -286,7 +286,7 @@ mod tests {
     #[test]
     fn the_matrix_is_applied_in_retails_order() {
         let w = [2.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 5.0, 6.0, 7.0];
-        assert_eq!(through(&w, [1.0, 2.0, 3.0], 1.0), [((-1.0 * 4.0 + 0.0 * 2.0) + 0.0 * 6.0) + 5.0, ((0.0 * 4.0 + 1.0 * 2.0) + 0.0 * 6.0) + 6.0, ((1.0 * 6.0 + 0.0 * 4.0) + 0.0 * 2.0) + 7.0]);
+        assert_eq!(through(&w, [1.0, 2.0, 3.0], 1.0), [((-4.0 + 0.0 * 2.0) + 0.0 * 6.0) + 5.0, ((0.0 * 4.0 + 1.0 * 2.0) + 0.0 * 6.0) + 6.0, ((1.0 * 6.0 + 0.0 * 4.0) + 0.0 * 2.0) + 7.0]);
         assert_eq!(through(&IDENTITY, [1.0, 2.0, 3.0], 1.0), [1.0, 2.0, 3.0]);
     }
 

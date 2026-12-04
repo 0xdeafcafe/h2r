@@ -214,7 +214,7 @@ pub async fn f28e200(cx: &mut AiCx<'_>, sw: Handle) {
     let Some(h) = cx.ai.swarms.handle_at(raw as u16) else {
         panic!("sim-ai: swarm slot {:#x} is free", raw & 0xffff);
     };
-    cx.ai.swarms.free(h);
+    cx.ai.swarms.free(h).expect("sim-ai: the swarm slot was just found in use");
 }
 
 /// `28ff90` (`eax` an object): hands the object an idle control packet: the animation mode
@@ -675,7 +675,7 @@ pub async fn f28e770(cx: &mut AiCx<'_>, actor: Handle, object: u32) {
                     bset(cx, object, block, 0x80, v);
                 }
             } else {
-                bset(cx, object, block, 0x80, [e[0] * -1.0, e[1] * -1.0, e[2] * -1.0]);
+                bset(cx, object, block, 0x80, [-e[0], -e[1], -e[2]]);
                 bset(cx, object, block, 0x98, fp::ZERO);
             }
         }

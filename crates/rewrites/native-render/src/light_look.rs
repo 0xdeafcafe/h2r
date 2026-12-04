@@ -1146,7 +1146,7 @@ pub(crate) mod tests {
             // Refusals for other reasons are not this check's.
             let _ = compile_light(&sphere_look(), &reads(O::c(c)));
         }
-        let why = compile_light(&sphere_look(), &reads(O::c_rel(2))).err().expect("refused");
+        let why = compile_light(&sphere_look(), &reads(O::c_rel(2))).expect_err("refused");
         assert!(why.contains("lights: vertex program reads c[a0.x + 2], inside the view's constants"), "{why}");
     }
 

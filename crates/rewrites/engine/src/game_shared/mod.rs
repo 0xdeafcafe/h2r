@@ -206,7 +206,7 @@ impl Mem<'_> {
 /// indefinite, `0x80000000`.
 pub fn cvtt(v: f32) -> i32 {
     let t = v.trunc();
-    if t >= -2_147_483_648.0 && t < 2_147_483_648.0 { t as i32 } else { i32::MIN }
+    if (-2_147_483_648.0..2_147_483_648.0).contains(&t) { t as i32 } else { i32::MIN }
 }
 
 /// `fld dword; fistp dword`: rounds to nearest even ([`sim_core::fpu::fistp_f32`]).

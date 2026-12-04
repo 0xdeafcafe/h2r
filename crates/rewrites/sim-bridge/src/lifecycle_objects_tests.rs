@@ -73,7 +73,7 @@ fn fixture(seed: u32, valid: bool) -> Fixture {
     put(&mut w, ARRAY + 0x34, count);
     put(&mut w, ARRAY + 0x38, count);
     put(&mut w, ARRAY + 0x3c, count);
-    put16(&mut w, ARRAY + 0x40, 0x8000 | 0x6f + count as u16);
+    put16(&mut w, ARRAY + 0x40, 0x8000 | (0x6f + count as u16));
     put(&mut w, ARRAY + 0x44, DATA);
     put(&mut w, ARRAY + 0x48, BITMAP);
     zeros(&mut w, DATA, CAPACITY * 12);

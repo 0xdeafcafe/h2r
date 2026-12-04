@@ -243,7 +243,7 @@ impl ParticleTable {
             return Err(RestoreError::SectionVersion { kind: KIND, version });
         }
         let mut r = Reader::new(body);
-        let mut part = |r: &mut Reader<'_>| -> Result<Vec<u8>, RestoreError> {
+        let part = |r: &mut Reader<'_>| -> Result<Vec<u8>, RestoreError> {
             let n = r.u32()? as usize;
             Ok(r.take(n)?.to_vec())
         };

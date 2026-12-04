@@ -323,9 +323,8 @@ pub(crate) mod tests {
         let h = run_step(&mut g);
         assert_eq!(counter(&g, b), 0b10101);
         assert_eq!(h.counter(b), 0b10101, "the store holds what the walk left");
-        assert_eq!(
-            bit(&g, HIST, b - 1).unwrap(),
-            false,
+        assert!(
+            !bit(&g, HIST, b - 1).unwrap(),
             "the bits around are untouched"
         );
     }

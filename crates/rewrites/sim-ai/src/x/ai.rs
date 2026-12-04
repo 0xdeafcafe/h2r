@@ -1307,7 +1307,7 @@ pub async fn f26aa40(cx: &mut AiCx<'_>, actor: Handle, reference: u32) {
 /// `26a860` (`eax` a prop's record, `ebx` a clump): a copy of the prop for the clump; its handle, none when the array
 /// is full (`eax`).
 pub async fn f26a860(cx: &mut AiCx<'_>, prop: u32, clump: u32) -> u32 {
-    let src = crate::l2::prop(&cx.ai, prop).bytes.to_vec();
+    let src = crate::l2::prop(cx.ai, prop).bytes.to_vec();
     crate::clumps::membership::f26a860(cx, &src, clump).await
 }
 

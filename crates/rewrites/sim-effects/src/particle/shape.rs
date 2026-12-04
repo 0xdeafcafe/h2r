@@ -157,11 +157,7 @@ pub fn sample(r: &dyn Retail, values: &[u32], prop: u32) -> f32 {
     if r.byte(blob.wrapping_add(1)) & 0xf0 == 0 {
         let (min, max) = (f(r.word(blob.wrapping_add(4))), f(r.word(blob.wrapping_add(8))));
         // `comiss 0, y; ja` then `comiss y, 1; jbe`: a NaN passes.
-        if 0.0 > y {
-            y = 0.0;
-        } else if y > ONE {
-            y = ONE;
-        }
+        y = y.clamp(0.0, ONE);
         y = addss(mulss(subss(max, min), y), min);
     }
     let k = r.half(prop.wrapping_add(6)) as i16;

@@ -34,7 +34,7 @@ use sim_world::{Access, StoreId, StoreSet, Tick};
 use super::queries;
 use super::rows::callee;
 use super::save;
-use crate::sim_tick::{Callee, Callouts, GUEST_RESERVE, RowFuture, WorldRow};
+use crate::sim_tick::{Callee, Callouts, RowFuture, WorldRow};
 
 const GAME: StoreSet = StoreSet::of(&[StoreId::Game]);
 

@@ -267,11 +267,10 @@ pub async fn f1c95d0(cx: &mut AiCx<'_>, object: u32, source: u32, kind: i16, amo
                     break 'pick;
                 }
             }
-            4 | 9 => {
-                if !cl {
+            4 | 9
+                if !cl => {
                     break 'pick;
                 }
-            }
             _ => {}
         }
         notice = Some([

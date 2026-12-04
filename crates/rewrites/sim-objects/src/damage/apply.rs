@@ -51,6 +51,8 @@ use std::pin::Pin;
 use guest_layout::Datum;
 
 use super::guest::{MODE_SILENT, ONE, SMALL, ZERO};
+#[cfg(test)]
+use super::guest::GuestMem;
 use super::report_build::{self, REPORT_BYTES, ReportHost};
 use super::scale::{self, ScaleHost};
 

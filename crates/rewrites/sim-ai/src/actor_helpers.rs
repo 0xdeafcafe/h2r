@@ -258,7 +258,7 @@ pub async fn f1e11b0(cx: &mut AiCx<'_>, actor: Handle, flag: u8) -> bool {
             return false;
         }
         let clump = cx.actor(actor).clump();
-        if clump != NONE && l2::clump(&cx.ai, clump).active() == 0 {
+        if clump != NONE && l2::clump(cx.ai, clump).active() == 0 {
             x::ai::f268810(cx, clump).await;
         }
         cx.actor_mut(actor).set_active(1);
@@ -461,7 +461,7 @@ pub async fn f1e1e50(cx: &mut AiCx<'_>, actor: Handle) -> (bool, Option<[f32; 3]
     let Some(track) = crate::perception::f25d700(cx, reference) else {
         return (false, None);
     };
-    let word = l2::rd16(l2::track_block(l2::track(&cx.ai, track)), 0) as i16;
+    let word = l2::rd16(l2::track_block(l2::track(cx.ai, track)), 0) as i16;
     if word <= 6 {
         return (false, None);
     }

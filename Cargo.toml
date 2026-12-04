@@ -125,6 +125,9 @@ neg_cmp_op_on_partial_ord = "allow"
 # Tests pin layout constants against each other with plain asserts.
 assertions_on_constants = "allow"
 field_reassign_with_default = "allow"
+# Ports keep retail's compare chains (`comiss; jbe` each way), one branch per
+# jump, so the code reads against the disassembly.
+manual_clamp = "allow"
 
 # Debug builds keep file/line backtraces but drop full debug info, which is
 # most of a debug target (test binaries shrink several times over). For

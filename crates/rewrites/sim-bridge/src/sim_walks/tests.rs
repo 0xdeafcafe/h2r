@@ -48,7 +48,7 @@ fn pool(live: &[(u32, u8)], skip: &[u32], high: u32, list: &[u32]) -> Vec<(u32, 
         (OWNER + LIST_COUNT, le(list.len() as u32)),
         (STATE, vec![0xff; 8]),
     ];
-    let mut bitmap = vec![0u32; 4];
+    let mut bitmap = [0u32; 4];
     for (i, &h) in list.iter().enumerate() {
         writes.push((OWNER + LIST + 4 * i as u32, le(handle(h))));
     }

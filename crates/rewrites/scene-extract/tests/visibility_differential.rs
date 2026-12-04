@@ -115,9 +115,6 @@ impl World {
     fn r16(&self, a: u32) -> u16 {
         u16::from_le_bytes([self.byte(a).unwrap(), self.byte(a + 1).unwrap()])
     }
-    fn rf(&self, a: u32) -> f32 {
-        f32::from_bits(self.r32(a))
-    }
 }
 
 impl Memory for World {

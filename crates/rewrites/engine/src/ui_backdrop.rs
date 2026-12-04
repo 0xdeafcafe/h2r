@@ -115,7 +115,7 @@ mod tests {
 
     #[test]
     fn wash_uses_the_live_colour_depth_and_parameter() {
-        let frame = 0x1000;
+        let _frame = 0x1000;
         let rgb = 0x2000;
         let mut mem = FakeGuest::new();
         mem.put_f32(rgb, 0.125)

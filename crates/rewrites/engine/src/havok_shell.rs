@@ -79,7 +79,7 @@ use crate::havok_agent::{Destroy, Item};
 use crate::havok_array::{ArrayOp, ISLAND_CONSTRAINT_LEAVE, entity_bytes, island_constraint_leave, merge_records};
 use crate::havok_passes::{Agents, Broadphase, LIFO, Pairs, Step, frame};
 use crate::havok_split::Split;
-use crate::sim_tick::{Callee as Declared, Callouts, GUEST_RESERVE, RowFuture, WorldRow};
+use crate::sim_tick::{Callee as Declared, Callouts, RowFuture, WorldRow};
 
 /// The tick's physics world, `[0x51e9a4]`.
 pub const WORLD: u32 = 0x0051_e9a4;

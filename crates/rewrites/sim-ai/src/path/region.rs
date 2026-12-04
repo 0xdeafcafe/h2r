@@ -131,7 +131,7 @@ impl NetData {
     pub fn read(cx: &mut AiCx<'_>, net: u32) -> Self {
         // One read per array: the element holds thousands of records.
         let block = |cx: &mut AiCx<'_>, count_at: u32, ptr_at: u32, size: usize| -> Vec<u8> {
-            let n = r32(cx, count_at).max(0) as usize;
+            let n = r32(cx, count_at) as usize;
             let at = r32(cx, ptr_at);
             let mut b = vec![0u8; n * size];
             if n > 0 {

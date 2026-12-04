@@ -457,7 +457,7 @@ impl PassAnimation {
         // only the registers an animation alone writes need a value
         // here; each draw samples the object's own ([`Self::sample_with_inputs`]).
         let zero = |_: u32| Some(0.0f32);
-        let zeros = object.then(|| &zero as ObjectInputs<'_>);
+        let zeros = object.then_some(&zero as ObjectInputs<'_>);
         let mut baseline = sample_at(imp, properties, Some(0.0), object, pass, frames.then_some(&mut scratch), zeros, None)?;
         baseline.animated.clear();
         let animation = Self { implementation: imp.clone(), properties: properties.into(), object, pass, frames };

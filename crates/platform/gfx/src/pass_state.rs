@@ -105,7 +105,7 @@ pub fn decode(
     // final combiner. A builder that draws a fog read feeds the register
     // per view (the world layers' `FogWords`, the screen passes'
     // `PostRaster::fog`); the others refuse the read
-    // (`program::pixel_parity`).
+    // (`program::pixel_parity_with`).
     let stencil = if live_object_state {
         None
     } else {

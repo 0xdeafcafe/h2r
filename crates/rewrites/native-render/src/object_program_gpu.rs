@@ -38,7 +38,9 @@ use crate::object_program::{
     IMPLEMENTATIONS, ObjectInputs, ObjectPass, Row, animated_blocks, object_layer3_at, object_layer3_levels, object_pass_shaped, object_pixel_uniforms,
     object_vertex_uniforms,
 };
-use crate::object_program::{object_layer_levels, object_layer_pass, object_layer_pass_in, object_layer_passes, texaccum_dimensions};
+#[cfg(test)]
+use crate::object_program::object_layer_pass;
+use crate::object_program::{object_layer_levels, object_layer_pass_in, object_layer_passes, texaccum_dimensions};
 use scene_extract::layout::structure_lit::{COLOUR_STREAM, LIGHTING_STREAM, PACKED_COLOUR_STREAM};
 use crate::object_streams::{Attribute, Element, SLOT, StreamData, StreamElement, StreamFormats, declaration, gather, registers};
 use crate::object_state::{self, DrawState, EntryStates};
@@ -112,7 +114,7 @@ impl MaterialConstant18 {
     fn written_lanes_of(compiled: &ObjectPass, index: usize) -> u8 {
         compiled.implementation.vertex_constants.iter()
             .filter(|r| usize::from(r.index) == index)
-            .fold(0, |lanes, r| lanes | (r.written & 0xf) as u8)
+            .fold(0, |lanes, r| lanes | (r.written & 0xf))
     }
 
     /// The bank's register 2 in `vertex`'s `c[20]` for a pass that reads
@@ -1566,7 +1568,7 @@ impl PlannedDraw {
             depth_compare: format!("{depth_compare:?}"),
             blend: format!("{:?}", s.blend),
             alpha_test: s.alpha_test.is_some(),
-            color_writes: u32::from(s.color_writes.bits()),
+            color_writes: s.color_writes.bits(),
             stencil: s.stencil.enable,
             stipple: self.stipple.is_some(),
         }

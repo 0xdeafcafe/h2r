@@ -9,15 +9,17 @@ use hud_shader::{HudPipeline, HudPipelineKey};
 
 use std::collections::HashMap;
 
-use crate::render_scale::RenderScale;
 use gfx::compile::Pending;
 use gfx::external::ExternalEncoded;
 use gfx::pipeline::{PipelineKey, ShaderId};
 use gfx::program::{filterable, validated_resource};
 use gfx::{BoundGroup, RecordedDraw};
 use shaders::psh::PixelUniforms;
-
+#[cfg(test)]
 use crate::program::scaled_scissor;
+#[cfg(test)]
+use crate::render_scale::RenderScale;
+
 
 const HUD_PIPELINES: usize = 256;
 

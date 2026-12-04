@@ -265,7 +265,7 @@ fn the_damage_aftermath_decode_matches_the_lifted_one() {
         write_aftermath,
         read_aftermath,
         events::encode_damage_aftermath,
-        |e, c, r| events::decode_damage_aftermath(e, c, r),
+        events::decode_damage_aftermath,
         |a, b| same_with_dirs!(a, b, dir) == *b,
     );
     assert!(Image::get().is_none() || good > 100, "{good}");
@@ -374,7 +374,7 @@ fn the_breakable_damage_decode_matches_the_lifted_one() {
         write_breakable_damage,
         read_breakable_damage,
         events::encode_breakable_damage,
-        |e, c, r| events::decode_breakable_damage(e, c, r),
+        events::decode_breakable_damage,
         |a, b| same_with_dirs!(a, b, dir) == *b,
     );
     assert!(Image::get().is_none() || good > 100, "{good}");
@@ -419,7 +419,7 @@ fn the_projectile_attached_decode_matches_the_lifted_one() {
             events::encode_projectile_attached(e, c, w);
             Ok(())
         },
-        |e, c, r| events::decode_projectile_attached(e, c, r),
+        events::decode_projectile_attached,
         |a, b| a == b,
     );
     assert!(Image::get().is_none() || good > 100, "{good}");
@@ -487,7 +487,7 @@ fn the_projectile_effect_decode_matches_the_lifted_one() {
         write_effect,
         read_effect,
         events::encode_projectile_effect,
-        |e, c, r| events::decode_projectile_effect(e, c, r),
+        events::decode_projectile_effect,
         same_effect,
     );
     assert!(Image::get().is_none() || good > 100, "{good}");
@@ -555,7 +555,7 @@ fn the_projectile_impact_decode_matches_the_lifted_one() {
         write_impact,
         read_impact,
         events::encode_impact,
-        |e, c, r| events::decode_impact(e, c, r),
+        events::decode_impact,
         same_impact,
     );
     assert!(Image::get().is_none() || good > 100, "{good}");
@@ -596,7 +596,7 @@ fn the_impact_on_object_decode_matches_the_lifted_one() {
         write_impact_on_object,
         read_impact_on_object,
         events::encode_impact_on_object,
-        |e, c, r| events::decode_impact_on_object(e, c, r),
+        events::decode_impact_on_object,
         |a, b| same_impact(&a.impact, &b.impact) && a.b34 == b.b34 && a.d38 == b.d38,
     );
     assert!(Image::get().is_none() || good > 100, "{good}");
@@ -744,7 +744,7 @@ fn the_unit_pickup_decode_matches_the_lifted_one() {
             events::encode_unit_pickup(e, c, w);
             Ok(())
         },
-        |e, c, r| events::decode_unit_pickup(e, c, r),
+        events::decode_unit_pickup,
         |a, b| a == b,
     );
     assert!(Image::get().is_none() || good > 100, "{good}");
@@ -786,7 +786,7 @@ fn the_weapon_effect_decode_matches_the_lifted_one() {
             events::encode_weapon_effect(e, c, w);
             Ok(())
         },
-        |e, c, r| events::decode_weapon_effect(e, c, r),
+        events::decode_weapon_effect,
         |a, b| a == b,
     );
     assert!(Image::get().is_none() || good > 100, "{good}");
@@ -871,7 +871,7 @@ fn the_weapon_fire_decode_matches_the_lifted_one() {
         write_fire,
         read_fire,
         events::encode_weapon_fire,
-        |e, c, r| events::decode_weapon_fire(e, c, r),
+        events::decode_weapon_fire,
         same_fire,
     );
     assert!(Image::get().is_none() || (good > 100 && bad > 5), "{good}, {bad}");
@@ -1065,7 +1065,7 @@ fn the_weapon_stow_decode_matches_the_lifted_one() {
             events::encode_weapon_stow(e, c, w);
             Ok(())
         },
-        |e, c, r| events::decode_weapon_stow(e, c, r),
+        events::decode_weapon_stow,
         |a, b| a == b,
     );
     assert!(Image::get().is_none() || (good > 100 && bad > 20), "{good}, {bad}");
@@ -1144,7 +1144,7 @@ fn the_grenade_release_decode_matches_the_lifted_one() {
         write_release,
         read_release,
         events::encode_grenade_release,
-        |e, c, r| events::decode_grenade_release(e, c, r),
+        events::decode_grenade_release,
         |a, b| same_with_dirs!(a, b, dir) == *b,
     );
     assert!(Image::get().is_none() || good > 100, "{good}");
@@ -1209,7 +1209,7 @@ fn the_melee_damage_decode_matches_the_lifted_one() {
             events::encode_melee_damage(e, c, w);
             Ok(())
         },
-        |e, c, r| events::decode_melee_damage(e, c, r),
+        events::decode_melee_damage,
         |a, b| a == b,
     );
     assert!(Image::get().is_none() || good > 100, "{good}");

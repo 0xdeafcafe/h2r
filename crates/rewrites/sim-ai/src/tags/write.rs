@@ -56,12 +56,6 @@ impl<M: MemMut + ?Sized> Out<'_, M> {
         Ok(at)
     }
 
-    /// The pair a block's count and address make, at `at`: the address 0 for no elements.
-    fn set_block(&mut self, at: u32, count: usize, data: &[u8]) -> Result<(), MemFault> {
-        let addr = if count == 0 || data.is_empty() { 0 } else { self.block(data)? };
-        self.put32(at, count as u32)?;
-        self.put32(at + 4, addr)
-    }
 }
 
 fn w8(b: &mut [u8], at: usize, v: u8) {

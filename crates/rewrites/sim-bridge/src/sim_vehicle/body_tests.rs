@@ -213,7 +213,7 @@ fn the_impulse_matches_the_lifted_b77d0() {
         let mut writes = world(0);
         writes.push((BODY, vec![0u8; SIZE]));
         writes.push((K_WAKE, f(0.25)));
-        let mut vector = |rng: &mut Rng| [rng.pick(&FLOATS), rng.pick(&FLOATS), rng.pick(&FLOATS)];
+        let vector = |rng: &mut Rng| [rng.pick(&FLOATS), rng.pick(&FLOATS), rng.pick(&FLOATS)];
         let (a, b) = (vector(&mut rng), vector(&mut rng));
         writes.push((VEC_A, vector_bytes(a)));
         writes.push((VEC_B, vector_bytes(b)));
@@ -491,6 +491,8 @@ fn steer_entry(cx: Cx) -> EntryFuture {
 }
 
 #[test]
+// The tag's own 3.14, not pi.
+#[allow(clippy::approx_constant)]
 fn the_steering_matches_the_lifted_ef070() {
     let mut rng = Rng(0x00ef_0700_5eed_0070);
     let reals = [0.0f32, 0.5, -0.5, 1.0, -1.0, 0.001, 3.0, -2.0, 100.0, 1e-6];

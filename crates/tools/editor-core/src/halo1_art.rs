@@ -15,6 +15,8 @@ use h1_assets::bitmaps::BitmapExt;
 use h1map::bitmap::{Bitmap, ImageKind};
 use h1map::bsp::{Lightmap, unpack_normal};
 use h1map::{Block, Group, H1Map, TagId};
+#[cfg(test)]
+use h1map::TagRef;
 
 fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]

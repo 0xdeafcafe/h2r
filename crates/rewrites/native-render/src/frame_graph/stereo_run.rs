@@ -261,7 +261,7 @@ pub(super) fn walk(
         set_second_eye(Some(view_inputs(&drawn.cameras[1], slot, size)));
         // What the run's stages peek, both eyes' picture of it: after the
         // ops before the run, which draw it.
-        let peeks = peek_layers(&mut first.walk, &mut second.walk, frame, &run);
+        let peeks = peek_layers(&mut first.walk, &mut second.walk, frame, run);
         second.stereo(frame, &drawn.cameras[0], run.clone(), &layers, &targets, peeks, (n == 0 && fresh).then_some(clear));
         // The left eye's rest reads what the run left in its targets.
         second.walk.submit();

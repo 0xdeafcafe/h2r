@@ -111,6 +111,7 @@ macro_rules! with_cx {
         let players = Players::default();
         let game = Game::default();
         let nav = Nav::default();
+        #[allow(unused_mut)]
         let mut $cx = AiCx {
             ai: &mut w.ai,
             objects: &mut w.objects,
@@ -212,7 +213,7 @@ fn the_candidate_order_is_the_larger_score_then_the_one_with_a_prop_last() {
 
 #[test]
 fn the_runtime_sort_orders_candidates_by_score() {
-    let mut v: Vec<[u32; 4]> = (0..30).map(|i| [0, i, (i * 7 % 11) as u32, NONE]).collect();
+    let mut v: Vec<[u32; 4]> = (0..30).map(|i| [0, i, i * 7 % 11, NONE]).collect();
     crt_qsort(&mut v, &|a, b| f269da0(a, b));
     let scores: Vec<i16> = v.iter().map(|e| e[2] as i16).collect();
     assert!(scores.windows(2).all(|p| p[0] >= p[1]), "{scores:?}");

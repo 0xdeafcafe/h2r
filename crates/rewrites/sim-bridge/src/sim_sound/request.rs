@@ -192,7 +192,7 @@ mod tests {
         let (mut a, mut b) = (guest(0, 0), guest(0, 0));
         for (i, g) in [&mut a, &mut b].into_iter().enumerate() {
             for w in 12..17 {
-                g.put_u32(RECORD + 12 + 4 * w, 0xaa00 + i as u32 * 0x87 + w as u32);
+                g.put_u32(RECORD + 12 + 4 * w, 0xaa00 + i as u32 * 0x87 + w);
             }
         }
         let (ra, rb) = (read(&a, [1, 0, RECORD, 0]).unwrap(), read(&b, [1, 0, RECORD, 0]).unwrap());
@@ -201,7 +201,7 @@ mod tests {
         let mut g = guest(0, 0);
         g.put_u32(RECORD + 12, (1 << 24) | (1 << 16) | 0b1100);
         for w in 12..15 {
-            g.put_u32(RECORD + 12 + 4 * w, 0x40 + w as u32);
+            g.put_u32(RECORD + 12 + 4 * w, 0x40 + w);
         }
         assert_eq!(read(&g, [1, 0, RECORD, 0]).unwrap().source.0[12..15], [0x4c, 0x4d, 0x4e]);
     }

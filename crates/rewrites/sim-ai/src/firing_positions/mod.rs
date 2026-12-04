@@ -48,7 +48,7 @@ pub fn f26dbd0(cx: &mut AiCx<'_>, actor: Handle, set: u32) {
         return;
     }
     cx.actor_mut(actor).set_o3f4(set);
-    let b = &mut l2::firing_set_mut(&mut cx.ai, set).bytes;
+    let b = &mut l2::firing_set_mut(cx.ai, set).bytes;
     let n = l2::rd16(b, 0xa).wrapping_add(1);
     l2::wr16(b, 0xa, n);
 }

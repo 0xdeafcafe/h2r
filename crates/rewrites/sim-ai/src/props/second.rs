@@ -1290,6 +1290,7 @@ mod tests {
             let players = Players::default();
             let game = Game::default();
             let nav = Nav::default();
+            #[allow(unused_mut)]
             let mut $cx = AiCx {
                 ai: &mut w.ai,
                 objects: &mut w.objects,
@@ -1796,7 +1797,7 @@ mod tests {
     #[test]
     fn the_x87_lengths_are_the_roots_of_their_sums() {
         assert_eq!(xzy_length([3.0, 4.0, 0.0]), (5.0, false));
-        assert_eq!(xzy_length([0.0, 0.0, 0.0]).1, true);
+        assert!(xzy_length([0.0, 0.0, 0.0]).1);
         assert_eq!(root_of(25.0), (5.0, false));
         assert_eq!(sqrt_stored(2.25), 1.5);
     }

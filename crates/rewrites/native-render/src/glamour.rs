@@ -754,7 +754,7 @@ mod tests {
     fn the_sun_ahead_lands_on_the_screen_and_one_behind_is_none() {
         let c = forward();
         assert_eq!(sun_uv(&c, [1.0, 0.0, 0.0]), Some([0.5, 0.5]), "dead ahead is the centre");
-        let up = sun_uv(&c, [0.7071, 0.0, 0.7071]).unwrap();
+        let up = sun_uv(&c, [std::f32::consts::FRAC_1_SQRT_2, 0.0, std::f32::consts::FRAC_1_SQRT_2]).unwrap();
         assert!((up[0] - 0.5).abs() < 1e-5 && up[1].abs() < 1e-3, "45 degrees up is the top edge: {up:?}");
         assert_eq!(sun_uv(&c, [-1.0, 0.0, 0.0]), None, "behind the eye");
         assert_eq!(sun_uv(&c, [0.1, 0.0, 1.0]), None, "far off the top");

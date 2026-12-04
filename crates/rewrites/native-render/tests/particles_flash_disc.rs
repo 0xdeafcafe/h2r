@@ -149,6 +149,6 @@ fn particles(ctx: &gfx::GfxContext, s: &GpuParticles) -> Vec<Particle> {
     ctx.queue.submit([enc.finish()]);
     staging.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
     ctx.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-    let v = bytemuck::cast_slice(&staging.slice(..).get_mapped_range().unwrap()).to_vec();
-    v
+    
+    bytemuck::cast_slice(&staging.slice(..).get_mapped_range().unwrap()).to_vec()
 }

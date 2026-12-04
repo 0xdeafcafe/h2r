@@ -471,7 +471,7 @@ pub fn evaluate(
         && mode == Mode::Replace
         && read(g.u32(element.wrapping_add(0x64)))? as i32 > 0
     {
-        Some(read_direct(g, &call, one, &mut direct_reads)?)
+        Some(read_direct(g, call, one, &mut direct_reads)?)
     } else {
         None
     };

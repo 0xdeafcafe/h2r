@@ -21,7 +21,6 @@
 pub mod host;
 pub mod rows;
 
-use crate::sim_tick::GUEST_RESERVE;
 
 /// The stack the phase's callees see below the caller's reserve: retail's
 /// return address, its four saved registers and the tick length.
