@@ -1005,10 +1005,33 @@ fn trimmed_bounds_drop_outliers() {
     assert_eq!((one.min, one.max), ([1.0, 2.0, 3.0], [1.0, 2.0, 3.0]));
 }
 
-/// Lockout regression: a few of its placements sit far outside the level,
-/// so framing every placement left the level small in the view. Trimmed
-/// framing must come in at least a quarter closer than the full bounds
-/// would.
+/// Framing the map frames the whole structure when the level has one, and
+/// the trimmed placements only when it has none.
+#[test]
+fn frame_bounds_take_the_structure_else_the_trimmed_placements() {
+    let world = [geometry::Tri {
+        p: [[0.0; 3], [100.0, 0.0, 0.0], [0.0, 50.0, 20.0]],
+        n: [0.0, 0.0, 1.0],
+    }];
+    let markers: Vec<geometry::Marker> = (0..5)
+        .map(|i| geometry::Marker {
+            block: BlockKind::Weapons,
+            index: i,
+            position: [i as f32, 0.0, 0.0],
+            axes: geometry::rotation([0.0; 3]),
+            scale: 1.0,
+            object: None,
+        })
+        .collect();
+    let b = crate::session::frame_bounds(&world, &markers);
+    assert_eq!((b.min, b.max), ([0.0; 3], [100.0, 50.0, 20.0]));
+    let b = crate::session::frame_bounds(&[], &markers);
+    assert!(b.max[0] < 10.0, "no structure: the placements, {:?}", b.max);
+}
+
+/// Lockout regression: a few of its placements sit far outside the level.
+/// Its structure is the level, so framing is the structure's bounds, not
+/// the placements' (outliers included or trimmed).
 #[test]
 #[ignore = "needs the owner's disc image"]
 fn disc_lockout_frames_its_level_not_its_outliers() {
@@ -1020,7 +1043,13 @@ fn disc_lockout_frames_its_level_not_its_outliers() {
     let mut all = geometry::Bounds::EMPTY;
     s.markers().iter().for_each(|m| all.add(m.position));
     let full = all.radius() * geometry::FRAME_DISTANCE;
+    let mut level = geometry::Bounds::EMPTY;
+    for t in s.world().0 {
+        t.p.iter().for_each(|&p| level.add(p));
+    }
+    assert!(!level.is_empty(), "lockout has structure");
     let cam = *s.camera();
+    assert_eq!(cam.target, level.center(), "framed on the structure");
     assert!(
         cam.distance < full * 0.75,
         "framed from {} (all placements: {full})",

@@ -121,16 +121,20 @@ fn the_frame_screens_render_with_one_shape() {
     // Opened, the World is framed on the level (`Session::frame_all`: the
     // angled view from above), not left on the default camera.
     assert_eq!(app.session.camera().pitch, 0.85, "opening a level frames all of it");
-    // ... and fits it: the placements' screen bounds cover most of the
-    // picture's width or height, not a few specks in the middle.
+    // ... and fits it: the corners of the placements' bounds cover most of
+    // the picture's width or height, not a few specks in the middle. (The
+    // example's placements lie along one diagonal, which the framing's view
+    // looks nearly along, so the placements alone would project to a line.)
     {
         let view = rect(&h, "viewport").expect("the World");
         let (w, ht) = (view[2] - view[0], view[3] - view[1]);
-        let points: Vec<[f32; 2]> = app
-            .session
-            .markers()
-            .iter()
-            .filter_map(|m| app.session.camera().project(m.position, w / ht.max(1.0)))
+        let mut bounds = scenario_edit::geometry::Bounds::EMPTY;
+        app.session.markers().iter().for_each(|m| bounds.add(m.position));
+        let points: Vec<[f32; 2]> = (0..8)
+            .filter_map(|k| {
+                let p = std::array::from_fn(|a| if k >> a & 1 == 1 { bounds.max[a] } else { bounds.min[a] });
+                app.session.camera().project(p, w / ht.max(1.0))
+            })
             .collect();
         assert!(!points.is_empty(), "the level has placements to frame");
         let span = |k: usize| {
