@@ -858,7 +858,7 @@ impl Studio {
     /// pressed runs the row of the nearest context that has it. A row a
     /// panel runs itself (the nudge keys, edit mode's keymap, a text
     /// field's) is not run here.
-    fn shortcuts(&mut self, ui: &Ui, app: &App, actions: &mut Vec<Action>) {
+    fn shortcuts(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         use shortcuts::Command as C;
         // The game has the keyboard: only the release (the Game panel's
         // Escape) is Studio's (docs/apps/studio/game-view.md, "Input").

@@ -221,6 +221,7 @@ pub struct HandAim {
     /// The heading the left stick walks along, relative to the rig: the
     /// head's, held inside [`WALK_DEADBAND_DEG`].
     walk: Option<f32>,
+}
 
 /// The walk heading follows the head only once the head has turned more
 /// than this from it, and then trails it by this much: small head motions
