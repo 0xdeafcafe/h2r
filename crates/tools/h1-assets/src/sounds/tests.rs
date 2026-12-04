@@ -885,3 +885,31 @@ fn cyclic_promotion_targets_resolve_to_the_new_sound_datums() {
         );
     }
 }
+
+/// Every `snd!` of the owner's Custom Edition maps (`$H1_CE_DIR`) reads, its
+/// chains resolve and every permutation's samples are found in the map or in
+/// `sounds.map`.
+#[test]
+#[ignore = "needs the Custom Edition maps in $H1_CE_DIR"]
+fn custom_edition_sounds_read_their_samples_from_sounds_map() {
+    use crate::sounds::h1::{SND, SampleSource};
+    let dir = std::env::var_os("H1_CE_DIR").expect("H1_CE_DIR names the Custom Edition maps");
+    let dir = std::path::Path::new(&dir);
+    for name in ["bloodgulch.map", "dangercanyon.map"] {
+        let map = h1map::H1Map::open(dir.join(name)).unwrap();
+        let (mut sounds, mut perms, mut bytes) = (0, 0, 0usize);
+        for tag in map.tags().iter().filter(|t| t.group == SND) {
+            let s = Sound::read(&map, tag).unwrap_or_else(|e| panic!("{}: {e}", tag.name));
+            for r in 0..s.pitch_ranges.len() {
+                s.chains(r).unwrap();
+                for p in &s.pitch_ranges[r].permutations {
+                    bytes += map.permutation_samples(p).unwrap().len();
+                    perms += 1;
+                }
+            }
+            sounds += 1;
+        }
+        assert!(sounds > 0 && perms > 0 && bytes > 0, "{name}");
+        eprintln!("{name}: {sounds} sounds, {perms} permutations, {bytes} B");
+    }
+}

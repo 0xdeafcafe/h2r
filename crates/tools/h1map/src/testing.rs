@@ -27,6 +27,11 @@ pub struct Opts {
     pub pc_index: bool,
     /// Store this ID for tag 1 instead of the right one.
     pub bad_id: Option<u32>,
+    /// Write a Custom Edition map: version `0x261`, the PC base address and
+    /// index header, external tags holding their tag number as the resource
+    /// index, and `snd!` tags local but flagged indexed. The caller does
+    /// not compress it.
+    pub ce: bool,
 }
 
 pub struct Built {
@@ -97,14 +102,15 @@ pub fn build(opts: &Opts) -> Built {
 pub fn build_with_extra_tags(opts: &Opts, extra: Vec<Spec>) -> Built {
     let mut tags = specs();
     tags.extend(extra);
-    let index_len = if opts.pc_index { 0x28 } else { 0x24 };
+    let index_len = if opts.pc_index || opts.ce { 0x28 } else { 0x24 };
+    let base = if opts.ce { CE_METADATA_BASE } else { BASE };
     let index_at = HEADER_LEN;
     // Metadata: index header, tag array, names, then each tag's data, then
     // the scenario's BSP block elements.
     let mut meta = vec![0u8; index_len];
     let array_at = meta.len();
     meta.resize(array_at + tags.len() * TAG_ENTRY_LEN, 0);
-    let addr = |off: usize| BASE + off as u32;
+    let addr = |off: usize| base + off as u32;
     let mut name_addrs = Vec::new();
     for t in &tags {
         name_addrs.push(addr(meta.len()));
@@ -170,13 +176,18 @@ pub fn build_with_extra_tags(opts: &Opts, extra: Vec<Spec>) -> Built {
         };
         put(&mut meta, e + 0xc, id);
         put(&mut meta, e + 0x10, name_addrs[i]);
-        put(&mut meta, e + 0x14, data_offs[i].map_or(9, addr));
-        put(&mut meta, e + 0x18, u32::from(t.data.is_none()));
+        let indexed = t.data.is_none() || (opts.ce && t.group == b"snd!");
+        put(
+            &mut meta,
+            e + 0x14,
+            data_offs[i].map_or(if opts.ce { i as u32 } else { 9 }, addr),
+        );
+        put(&mut meta, e + 0x18, u32::from(indexed));
     }
 
     let mut file = vec![0u8; file_len];
     put(&mut file, 0, HEAD);
-    put(&mut file, 4, VERSION);
+    put(&mut file, 4, if opts.ce { CE_VERSION } else { VERSION });
     put(&mut file, 8, file_len as u32);
     put(&mut file, 0x10, index_at as u32);
     put(&mut file, 0x14, meta_len as u32);
@@ -364,4 +375,40 @@ pub fn collision_room(base: u32) -> (Vec<u8>, usize) {
         out.extend(b);
     }
     (out, 0)
+}
+
+/// A Custom Edition resource map of `kind` holding `entries` (name, bytes)
+/// in order: the header, each entry's bytes (4-aligned), the names, then the
+/// table. Returns the file and each entry's file offset.
+pub fn resource_map(kind: crate::ResourceKind, entries: &[(&str, Vec<u8>)]) -> (Vec<u8>, Vec<u32>) {
+    let mut file = vec![0u8; 0x10];
+    let mut offsets = Vec::new();
+    for (_, bytes) in entries {
+        offsets.push(file.len() as u32);
+        file.extend(bytes);
+        while !file.len().is_multiple_of(4) {
+            file.push(0);
+        }
+    }
+    let names_at = file.len();
+    let mut name_offs = Vec::new();
+    for (name, _) in entries {
+        name_offs.push((file.len() - names_at) as u32);
+        file.extend(name.as_bytes());
+        file.push(0);
+    }
+    while !file.len().is_multiple_of(4) {
+        file.push(0);
+    }
+    let table_at = file.len();
+    for (i, (_, bytes)) in entries.iter().enumerate() {
+        for v in [name_offs[i], bytes.len() as u32, offsets[i]] {
+            file.extend(v.to_le_bytes());
+        }
+    }
+    put(&mut file, 0, kind.raw());
+    put(&mut file, 4, names_at as u32);
+    put(&mut file, 8, table_at as u32);
+    put(&mut file, 0xc, entries.len() as u32);
+    (file, offsets)
 }

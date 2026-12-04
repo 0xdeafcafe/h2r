@@ -1,7 +1,7 @@
 //! Halo 1 samples to 16-bit PCM, with the audio crate's Xbox ADPCM decoder
 //! (the one Halo 2's mixer uses), and PCM to WAV.
 
-use crate::sounds::h1::{Compression, Sound, samples};
+use crate::sounds::h1::{Compression, SampleSource, Sound, samples};
 use crate::sounds::{Error, Result};
 
 /// A decoded playable permutation: interleaved 16-bit PCM.
@@ -72,7 +72,12 @@ pub fn decode_bytes(compression: Compression, channels: usize, data: &[u8]) -> R
 
 /// The encoded bytes of one playable permutation: the samples of each
 /// permutation in its chain ([`Sound::chains`]), in order.
-pub fn chain_bytes(sound: &Sound, file: &[u8], range: usize, chain: &[usize]) -> Result<Vec<u8>> {
+pub fn chain_bytes(
+    sound: &Sound,
+    file: &(impl SampleSource + ?Sized),
+    range: usize,
+    chain: &[usize],
+) -> Result<Vec<u8>> {
     let perms = &sound.pitch_ranges[range].permutations;
     let mut out = Vec::new();
     for &i in chain {
@@ -83,7 +88,12 @@ pub fn chain_bytes(sound: &Sound, file: &[u8], range: usize, chain: &[usize]) ->
 
 /// Decodes one playable permutation. Every permutation in the chain must
 /// use the sound's compression.
-pub fn decode_chain(sound: &Sound, file: &[u8], range: usize, chain: &[usize]) -> Result<Pcm> {
+pub fn decode_chain(
+    sound: &Sound,
+    file: &(impl SampleSource + ?Sized),
+    range: usize,
+    chain: &[usize],
+) -> Result<Pcm> {
     let channels = sound.channels()?;
     let perms = &sound.pitch_ranges[range].permutations;
     if let Some(&i) = chain
@@ -109,7 +119,10 @@ pub fn decode_chain(sound: &Sound, file: &[u8], range: usize, chain: &[usize]) -
 
 /// Every playable permutation of every range: `(range, first permutation,
 /// pcm)`.
-pub fn decode_all(sound: &Sound, file: &[u8]) -> Result<Vec<(usize, usize, Pcm)>> {
+pub fn decode_all(
+    sound: &Sound,
+    file: &(impl SampleSource + ?Sized),
+) -> Result<Vec<(usize, usize, Pcm)>> {
     let mut out = Vec::new();
     for r in 0..sound.pitch_ranges.len() {
         for chain in sound.chains(r)? {

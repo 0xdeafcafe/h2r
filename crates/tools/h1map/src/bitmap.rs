@@ -12,6 +12,7 @@ use std::ops::Range;
 
 use crate::format::*;
 use crate::reader::H1Map;
+use crate::resource::ResourceKind;
 use crate::space::{Space, f32_at};
 use crate::{Error, Result};
 
@@ -41,6 +42,9 @@ pub const FLAG_PALETTIZED: u16 = 4;
 pub const FLAG_SWIZZLED: u16 = 8;
 /// Image flags: linear (row-major, padded rows).
 pub const FLAG_LINEAR: u16 = 0x10;
+/// Image flags: the pixels are in `bitmaps.map` (Custom Edition), at
+/// [`Image::pixel_offset`] in that file.
+pub const FLAG_EXTERNAL: u16 = 0x100;
 
 /// An image's texture type (`+0x0a`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -205,7 +209,8 @@ pub struct Image {
     pub registration: [i16; 2],
     /// Mipmap levels below the base (`+0x14`).
     pub mip_count: u16,
-    /// File offset of the pixels in the decompressed map (`+0x18`).
+    /// File offset of the pixels in the decompressed map (`+0x18`); in
+    /// `bitmaps.map` when [`Image::external`].
     pub pixel_offset: u32,
     /// Bytes of pixels (`+0x1c`).
     pub pixel_size: u32,
@@ -253,7 +258,14 @@ impl Image {
         self.flags & FLAG_LINEAR != 0
     }
 
-    /// The pixels' range in the decompressed file.
+    /// Whether the flags say the pixels are in `bitmaps.map` (Custom
+    /// Edition; an Xbox map never sets it).
+    pub fn external(&self) -> bool {
+        self.flags & FLAG_EXTERNAL != 0
+    }
+
+    /// The pixels' range in the decompressed file, or in `bitmaps.map` when
+    /// [`Image::external`].
     pub fn pixel_range(&self) -> Range<usize> {
         let at = self.pixel_offset as usize;
         at..at.saturating_add(self.pixel_size as usize)
@@ -309,15 +321,10 @@ impl Bitmap {
                 tag.group
             )));
         }
-        map.tag_data(tag)?;
-        let b = Self::parse(&map.metadata(), tag.data_address)?;
+        let (space, address) = map.tag_view(tag)?;
+        let b = Self::parse(&space, address)?;
         for img in &b.images {
-            map.bytes().get(img.pixel_range()).ok_or(Error::Bounds {
-                what: "bitmap pixels",
-                offset: img.pixel_offset as u64,
-                size: img.pixel_size as u64,
-                limit: map.bytes().len() as u64,
-            })?;
+            map.image_pixels(img)?;
         }
         Ok(b)
     }
@@ -370,13 +377,26 @@ impl Bitmap {
     }
 
     /// Image `index`'s pixel bytes in `map` (the whole stored chain: every
-    /// face and mip level).
+    /// face and mip level), from the map or, on Custom Edition for an
+    /// external image, from `bitmaps.map`.
     pub fn pixels<'m>(&self, map: &'m H1Map, index: usize) -> Result<&'m [u8]> {
         let img = self.images.get(index).ok_or(Error::Invalid(format!(
             "image {index} of {}",
             self.images.len()
         )))?;
-        pixels(map.bytes(), img)
+        map.image_pixels(img)
+    }
+}
+
+impl H1Map {
+    /// `img`'s pixels: in this file, or on Custom Edition with
+    /// [`Image::external`] set, in `bitmaps.map`.
+    pub fn image_pixels(&self, img: &Image) -> Result<&[u8]> {
+        if self.version() == Version::CustomEdition && img.external() {
+            self.resource_bytes(ResourceKind::Bitmaps, img.pixel_offset, img.pixel_size)
+        } else {
+            pixels(self.bytes(), img)
+        }
     }
 }
 

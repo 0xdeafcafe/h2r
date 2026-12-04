@@ -1,4 +1,6 @@
-//! Halo 1 (Halo: Combat Evolved) Xbox cache file reader, cache version 5.
+//! Halo 1 (Halo: Combat Evolved) cache file reader: Xbox (cache version 5)
+//! and Custom Edition (`0x261`, uncompressed, with its pixels, samples and
+//! some tags in `bitmaps.map`, `sounds.map` and `loc.map`: see [`resource`]).
 //!
 //! An Xbox Halo 1 map is a `0x800`-byte header followed by one zlib stream
 //! holding the rest of the file. [`H1Map::from_reader`] inflates it once and
@@ -25,13 +27,15 @@ pub mod disc;
 pub mod phase;
 mod format;
 mod reader;
+pub mod resource;
 pub mod scenario;
 mod space;
 #[doc(hidden)]
 pub mod testing;
 
 pub use format::*;
-pub use reader::{H1Map, parse_header};
+pub use reader::{H1Map, SND_HEADER_LEN, parse_header};
+pub use resource::{ResourceKind, ResourceMap, ResourceMaps};
 pub use space::Space;
 
 /// A malformed, unsupported or unreadable Halo 1 cache file.
@@ -76,3 +80,5 @@ pub type Result<T> = std::result::Result<T, Error>;
 mod tests;
 #[cfg(test)]
 mod bitmap_tests;
+#[cfg(test)]
+mod ce_tests;

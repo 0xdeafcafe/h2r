@@ -2,23 +2,37 @@
 
 use std::collections::BTreeMap;
 use std::io::Read;
-
+use std::path::Path;
 
 use crate::format::*;
-use crate::{Error, Result};
+use crate::resource::{ResourceKind, ResourceMaps};
+use crate::{Error, Result, Space};
 
 /// Longest tag name read before giving up on finding its NUL.
 const MAX_NAME: usize = 0x200;
 
-/// A decompressed Halo 1 Xbox map, its header and its tag index.
+/// A Halo 1 cache file (Xbox, or Custom Edition), its header and its tag
+/// index. The whole file is in memory (an Xbox map decompressed).
+///
+/// A Custom Edition map keeps bitmap pixels, sound samples and some whole
+/// tags in the shared resource maps; [`H1Map::open`] and
+/// [`H1Map::with_resources`] say where those are, and the readers here
+/// (`tag_data`, [`H1Map::image_pixels`], [`H1Map::resource_bytes`]) go to
+/// them, so a caller reads both builds the same way.
 #[derive(Debug, Clone)]
 pub struct H1Map {
     data: Vec<u8>,
     header: Header,
+    version: Version,
     index: IndexHeader,
     base: u32,
     tags: Vec<Tag>,
+    resources: ResourceMaps,
 }
+
+/// Bytes of a `snd!` header: the part of a Custom Edition sound resource
+/// before its pitch ranges.
+pub const SND_HEADER_LEN: usize = 0xa4;
 
 /// Parses and checks the uncompressed `0x800`-byte header.
 pub fn parse_header(h: &[u8]) -> Result<Header> {
@@ -35,9 +49,10 @@ pub fn parse_header(h: &[u8]) -> Result<Header> {
         ));
     }
     let version = u(4);
-    if version != VERSION {
+    if Version::from_raw(version).is_none() {
         return Err(Error::Unsupported(format!(
-            "cache version {version}; this reader reads Halo 1 Xbox maps (version {VERSION})"
+            "cache version {version}; this reader reads Halo 1 Xbox maps (version {VERSION}) \
+             and Custom Edition maps (version {CE_VERSION})"
         )));
     }
     let header = Header {
@@ -70,9 +85,43 @@ pub fn parse_header(h: &[u8]) -> Result<Header> {
 }
 
 impl H1Map {
+    /// Opens a map file. A Custom Edition map's resource maps are looked for
+    /// in the same directory; use [`H1Map::open_ce`] to name another.
+    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        let path = path.as_ref();
+        let dir = path.parent().unwrap_or(Path::new("."));
+        Self::open_ce(path, dir)
+    }
+
+    /// Opens a map file; a Custom Edition map's `bitmaps.map`, `sounds.map`
+    /// and `loc.map` are read from `resource_dir` when something needs them.
+    /// An Xbox map has no resource maps and ignores `resource_dir`.
+    pub fn open_ce(path: impl AsRef<Path>, resource_dir: impl AsRef<Path>) -> Result<Self> {
+        let file = std::fs::read(path)?;
+        Ok(Self::from_bytes(&file)?.with_resources(ResourceMaps::dir(resource_dir)))
+    }
+
+    /// This map with these resource maps (Custom Edition only; an Xbox map
+    /// never looks in them).
+    pub fn with_resources(mut self, resources: ResourceMaps) -> Self {
+        self.resources = resources;
+        self
+    }
+
+    /// Which build wrote this map.
+    pub fn version(&self) -> Version {
+        self.version
+    }
+
+    /// The resource maps a Custom Edition map reads (none for Xbox).
+    pub fn resources(&self) -> &ResourceMaps {
+        &self.resources
+    }
+
     /// Reads a compressed map as stored on the disc: the header, then the
     /// zlib stream, which must inflate to exactly the header's decompressed
-    /// length less the header. Bytes after the stream are ignored.
+    /// length less the header. Bytes after the stream are ignored. A Custom
+    /// Edition map is not compressed and is read as it is.
     pub fn from_reader(mut r: impl Read) -> Result<Self> {
         let mut file = Vec::new();
         r.read_to_end(&mut file)?;
@@ -88,6 +137,10 @@ impl H1Map {
             return Err(std::io::Error::from(std::io::ErrorKind::UnexpectedEof).into());
         };
         let header = parse_header(head)?;
+        if header.version == CE_VERSION {
+            let end = file.len().min(header.file_length as usize);
+            return Self::from_decompressed(file[..end].to_vec());
+        }
         let want = (header.file_length as usize).saturating_sub(HEADER_LEN);
         // One byte over the length tells "too long" from "exactly right".
         let mut data = vec![0u8; HEADER_LEN + want + 1];
@@ -120,8 +173,9 @@ impl H1Map {
         Self::parse(data, header)
     }
 
-    /// Reads an already decompressed map: the header followed by the
-    /// inflated body, `file_length` bytes in all.
+    /// Reads an already decompressed map (or a Custom Edition map, which
+    /// never is compressed): the header followed by the body, `file_length`
+    /// bytes in all.
     pub fn from_decompressed(data: Vec<u8>) -> Result<Self> {
         let header = parse_header(&data)?;
         if data.len() != header.file_length as usize {
@@ -135,6 +189,7 @@ impl H1Map {
     }
 
     fn parse(data: Vec<u8>, header: Header) -> Result<Self> {
+        let version = Version::from_raw(header.version).expect("checked by parse_header");
         let index = parse_index(&data, header.index_offset as usize)?;
         // The tag array follows the index header, so the index header's
         // address (the metadata base) is the array's address less its length.
@@ -142,9 +197,11 @@ impl H1Map {
         let mut map = Self {
             data,
             header,
+            version,
             index,
             base,
             tags: Vec::new(),
+            resources: ResourceMaps::none(),
         };
         if map.index.tag_count > MAX_TAGS {
             return Err(Error::Invalid(format!("{} tags", map.index.tag_count)));
@@ -164,15 +221,25 @@ impl H1Map {
                 )));
             }
             let name_address = u(0x10);
+            let group = Group(u(0x00));
+            let external = u(0x18) != 0;
+            // Custom Edition: bitm and the text tags are wholly in a resource
+            // map, `data_address` being the index; a snd! keeps its header here.
+            let resource = (version == Version::CustomEdition
+                && external
+                && group != Group::SOUND
+                && ResourceKind::of_group(group).is_some())
+            .then(|| u(0x14));
             tags.push(Tag {
-                group: Group(u(0x00)),
+                group,
                 parent: Group(u(0x04)),
                 grandparent: Group(u(0x08)),
                 id,
                 name_address,
                 name: map.read_cstr(name_address)?,
                 data_address: u(0x14),
-                external: u(0x18) != 0,
+                external,
+                resource,
                 data: None,
             });
         }
@@ -188,13 +255,13 @@ impl H1Map {
     fn set_ranges(&self, tags: &mut [Tag]) {
         let mut starts: Vec<usize> = tags
             .iter()
-            .filter(|t| !t.external)
+            .filter(|t| self.has_local_data(t))
             .filter_map(|t| self.offset(t.data_address, 0).ok())
             .collect();
         starts.sort_unstable();
         starts.dedup();
         let end = self.metadata_end();
-        for t in tags.iter_mut().filter(|t| !t.external) {
+        for t in tags.iter_mut().filter(|t| self.has_local_data(t)) {
             let Ok(start) = self.offset(t.data_address, 0) else {
                 continue;
             };
@@ -261,10 +328,74 @@ impl H1Map {
         counts.into_values().collect()
     }
 
-    /// A tag's bytes: [`Tag::data`].
+    /// Whether the tag's data address is in this file's tag data: not an
+    /// Xbox external tag, and not a Custom Edition tag held by a resource map.
+    fn has_local_data(&self, t: &Tag) -> bool {
+        match self.version {
+            Version::Xbox => !t.external,
+            Version::CustomEdition => t.resource.is_none(),
+        }
+    }
+
+    /// A tag's bytes: [`Tag::data`], or for a Custom Edition tag in a
+    /// resource map ([`Tag::resource`]) that resource's bytes, whose block
+    /// addresses are offsets into them (see [`H1Map::tag_view`]).
     pub fn tag_data(&self, tag: &Tag) -> Result<&[u8]> {
+        if let Some(index) = tag.resource {
+            return self.resource_data(tag.group, index);
+        }
         let r = tag.data.clone().ok_or(Error::NoTagData)?;
         Ok(&self.data[r])
+    }
+
+    /// The bytes and addresses to read `tag`'s own structure with: the tag
+    /// data space and the tag's address in it, or for a tag in a resource map
+    /// the resource's bytes at address 0, where its blocks' addresses are
+    /// offsets from the start of the resource.
+    pub fn tag_view(&self, tag: &Tag) -> Result<(Space<'_>, u32)> {
+        match tag.resource {
+            Some(index) => Ok((Space::new(self.resource_data(tag.group, index)?, 0), 0)),
+            None => {
+                self.tag_data(tag)?;
+                Ok((self.metadata(), tag.data_address))
+            }
+        }
+    }
+
+    fn resource_data(&self, group: Group, index: u32) -> Result<&[u8]> {
+        let kind = ResourceKind::of_group(group)
+            .ok_or_else(|| Error::Invalid(format!("a {group} tag is not in a resource map")))?;
+        self.resources.get(kind)?.data(index)
+    }
+
+    /// `size` bytes at `offset` in a resource map: where a Custom Edition
+    /// image's pixels or permutation's samples are when their data
+    /// reference is flagged external.
+    pub fn resource_bytes(&self, kind: ResourceKind, offset: u32, size: u32) -> Result<&[u8]> {
+        self.resources.get(kind)?.range(offset, size)
+    }
+
+    /// Where a `snd!` tag's pitch ranges and permutations are. On Custom
+    /// Edition that is the resource named like the tag in `sounds.map`,
+    /// after its `0xa4`-byte copy of the header, as a space at address 0
+    /// (the tag's own header holds address 0 for its first block). `None` on
+    /// Xbox, where they are in the tag data.
+    pub fn sound_blocks(&self, tag: &Tag) -> Result<Option<Space<'_>>> {
+        if self.version != Version::CustomEdition || !tag.external {
+            return Ok(None);
+        }
+        let sounds = self.resources.get(ResourceKind::Sounds)?;
+        let index = sounds.find(&tag.name).ok_or_else(|| {
+            Error::Invalid(format!("sounds.map has no resource for {}", tag.name))
+        })?;
+        let blob = sounds.data(index)?;
+        let rest = blob.get(SND_HEADER_LEN..).ok_or(Error::Bounds {
+            what: "sound resource",
+            offset: SND_HEADER_LEN as u64,
+            size: 0,
+            limit: blob.len() as u64,
+        })?;
+        Ok(Some(Space::new(rest, 0)))
     }
 
     /// `len` bytes at a tag data address.

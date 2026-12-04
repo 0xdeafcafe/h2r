@@ -8,6 +8,10 @@ use std::fmt;
 pub const HEADER_LEN: usize = 0x800;
 /// The Xbox cache version.
 pub const VERSION: u32 = 5;
+/// The Halo Custom Edition (PC) cache version, `0x261` (609).
+pub const CE_VERSION: u32 = 0x261;
+/// The address Custom Edition loads tag data at.
+pub const CE_METADATA_BASE: u32 = 0x4044_0000;
 /// `head` as a little-endian u32: the file holds the bytes `daeh`.
 pub const HEAD: u32 = u32::from_be_bytes(*b"head");
 /// `foot`, at [`FOOT_OFFSET`].
@@ -35,6 +39,46 @@ pub const MAX_TAGS: u32 = 0x10000;
 pub const SCNR_STRUCTURE_BSPS: usize = 0x5a4;
 /// Bytes per scenario structure BSP element.
 pub const SCNR_BSP_LEN: usize = 0x20;
+
+/// Which Halo 1 build wrote a cache file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Version {
+    /// Xbox, cache version 5: the body is one zlib stream; bitmap pixels and
+    /// sound samples are in the map.
+    Xbox,
+    /// Halo Custom Edition (PC), cache version `0x261`: uncompressed; bitmap
+    /// pixels, sound samples and some whole tags are in the shared resource
+    /// maps.
+    CustomEdition,
+}
+
+impl Version {
+    /// From the header's cache version, if this reader knows it.
+    pub fn from_raw(v: u32) -> Option<Self> {
+        match v {
+            VERSION => Some(Self::Xbox),
+            CE_VERSION => Some(Self::CustomEdition),
+            _ => None,
+        }
+    }
+
+    /// The stored cache version.
+    pub fn raw(self) -> u32 {
+        match self {
+            Self::Xbox => VERSION,
+            Self::CustomEdition => CE_VERSION,
+        }
+    }
+}
+
+impl fmt::Display for Version {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Xbox => f.write_str("Xbox"),
+            Self::CustomEdition => f.write_str("Custom Edition"),
+        }
+    }
+}
 
 /// The header's cache type (`0x60`, a u16).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -151,6 +195,8 @@ impl Group {
     pub const SCENARIO: Group = Group::new(b"scnr");
     /// `sbsp`.
     pub const STRUCTURE_BSP: Group = Group::new(b"sbsp");
+    /// `snd!`.
+    pub const SOUND: Group = Group::new(b"snd!");
 
     /// From the four characters, as written.
     pub const fn new(code: &[u8; 4]) -> Self {
@@ -238,11 +284,16 @@ pub struct Tag {
     /// Path, without extension, read from [`Tag::name_address`].
     pub name: String,
     /// Address of the tag's data (`0x14`); a resource index when
-    /// [`Tag::external`].
+    /// [`Tag::resource`] is set.
     pub data_address: u32,
     /// The indexed/external flag (`0x18`) is non-zero: the data is in a
-    /// shared resource file, not here.
+    /// shared resource file, not here. A Custom Edition `snd!` tag has it
+    /// too but keeps its header here; its pitch ranges and samples are in
+    /// `sounds.map`.
     pub external: bool,
+    /// Custom Edition: the tag is entirely in a resource map, at this table
+    /// index (`bitm` in `bitmaps.map`; `font`, `ustr`, `hmt ` in `loc.map`).
+    pub resource: Option<u32>,
     /// File range of the data in the decompressed file: from the data
     /// address up to the next tag's data, or the end of the tag data. `None`
     /// for external tags and for addresses outside the tag data.

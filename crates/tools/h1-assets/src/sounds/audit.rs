@@ -352,7 +352,7 @@ pub fn audit(built: &[u8], h1: Option<&H1Map>, retail: &[(&str, &[u8])]) -> Resu
         if let Some((m, tag)) = h1_tag {
             a.converted += 1;
             let s = crate::sounds::Sound::read(m, tag)?;
-            let c = convert_sound(&s, m.bytes())?;
+            let c = convert_sound(&s, m)?;
             if shared_fields(&got.header) != shared_fields(&c.header) {
                 bad(format!(
                     "header {:02x?}, converted {:02x?}",
