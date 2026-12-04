@@ -23,22 +23,45 @@ pub enum LeftGun {
     WithRight,
 }
 
+/// What a first-person arms node is, for the placement: an arm node of a
+/// side, or a part of the body that the player's own shoulders stand in for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
     Left,
     Right,
+    /// A `*_upperarm` node: the shoulder and the sleeve down to the elbow.
+    /// Hidden at the hand for any pose ([`Side::is_body`]).
+    LeftUpper,
+    RightUpper,
+    /// The `base` node.
+    Base,
 }
 
 impl Side {
     /// L0 found these model names match the graph's left flag 0x20.
     pub fn from_node_name(name: &str) -> Option<Self> {
+        let upper = name.ends_with("upperarm");
         if name.starts_with("l_") {
-            Some(Self::Left)
+            Some(if upper { Self::LeftUpper } else { Self::Left })
         } else if name.starts_with("r_") {
-            Some(Self::Right)
+            Some(if upper { Self::RightUpper } else { Self::Right })
+        } else if name == "base" {
+            Some(Self::Base)
         } else {
             None
         }
+    }
+
+    /// The node belongs to the left arm: the dual-wield left arm moves with
+    /// the left hand.
+    pub fn is_left(self) -> bool {
+        matches!(self, Self::Left | Self::LeftUpper)
+    }
+
+    /// The node is the shoulder or the body: with the rig at the hand it is
+    /// never drawn, for any arm pose. The forearm, hand and fingers stay.
+    pub fn is_body(self) -> bool {
+        matches!(self, Self::LeftUpper | Self::RightUpper | Self::Base)
     }
 }
 
@@ -202,15 +225,16 @@ impl Kind {
 impl Placement {
     pub fn hides_arm_node(&self, side: Option<Side>) -> bool {
         match side {
-            Some(Side::Left) => self.hide_left,
-            Some(Side::Right) => self.hide_right,
+            Some(s) if s.is_body() => true,
+            Some(s) if s.is_left() => self.hide_left,
+            Some(_) => self.hide_right,
             None => false,
         }
     }
 
     pub fn move_nodes(&self, kind: Kind, nodes: &mut [NodeMatrix], sides: &[Option<Side>]) {
         apply_nodes(&self.x, nodes);
-        if kind == Kind::Arms && (self.hide_left || self.hide_right) {
+        if kind == Kind::Arms {
             for (node, side) in nodes.iter_mut().zip(sides) {
                 if self.hides_arm_node(*side) {
                     *node = NodeMatrix {
@@ -227,7 +251,7 @@ impl Placement {
     /// vertex of a hidden triangle must collapse to the same point.
     pub fn move_rows(&self, kind: Kind, rows: &mut [Row], sides: &[Option<Side>], remap: &[u8]) {
         apply_rows(&self.x, rows);
-        if kind == Kind::Arms && (self.hide_left || self.hide_right) {
+        if kind == Kind::Arms {
             for (i, matrix) in rows.chunks_exact_mut(3).enumerate() {
                 let node = remap.get(i).map_or(i, |n| usize::from(*n));
                 if self.hides_arm_node(sides.get(node).copied().flatten()) {

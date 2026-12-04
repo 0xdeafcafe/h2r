@@ -18,7 +18,7 @@ pub mod reason {
     pub const LEASE: &str = "lease";
     /// The loaded map is not the one the call names, or none is loaded.
     pub const MAP: &str = "map";
-    /// The map has no weapon of that path, or the weapon has no stock grip.
+    /// The map has no weapon of that path, .
     pub const WEAPON: &str = "weapon";
     /// The datum the call names is not the one the map resolves the weapon to.
     pub const DATUM: &str = "datum";

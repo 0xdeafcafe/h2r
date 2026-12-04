@@ -844,7 +844,7 @@ extract drew with, so a change is confirmed by `applied` reaching the reply's
 frame the rig read.
 
 A refusal is `REFUSED` (11) with `data.reason`: `lease` (not a solo game, or a
-Live session), `map`, `weapon` (no such weapon in the map, or no stock grip),
+Live session), `map`, `weapon` (no such weapon in the map),
 `datum`, `not_equipped` (the call never equips), `stale_generation` (`data.generation`
 is the one in force) or, as `INVALID_PARAMS`, a contact that is not three finite
 numbers. A refused call changes nothing. The edit is presentation only: the

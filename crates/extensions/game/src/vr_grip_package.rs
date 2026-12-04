@@ -103,6 +103,33 @@ mod tests {
         }
     }
 
+    /// Every weapon a host can put in a hand has a grip entry: measured, a
+    /// variant of a measured model, or named as unmeasured (and so on the
+    /// typical grip). A new weapon in either list fails here until it is one.
+    #[test]
+    fn every_carried_weapon_has_a_grip_entry() {
+        use native_render::hand_pose::{ALIASED_WEAPONS, UNMEASURED_WEAPONS};
+        let mut paths: Vec<String> = variants::ext_weapons::TABLE
+            .iter()
+            .map(|w| w.path.to_owned())
+            .collect();
+        #[cfg(feature = "rules")]
+        paths.extend(rules::weapons::LIST.iter().map(|w| w.path.to_owned()));
+        assert!(paths.len() >= 3);
+        for path in paths {
+            let key = path.replace('/', "\\");
+            let measured = measured_grip(&path).is_some();
+            let unmeasured = UNMEASURED_WEAPONS.contains(&key.as_str());
+            assert!(measured != unmeasured, "{path}: measured or named unmeasured, not both or neither");
+            if measured {
+                assert_eq!(measured_grip(&path), measured_grip(&key), "{path}");
+            }
+        }
+        for (alias, of) in ALIASED_WEAPONS {
+            assert_eq!(measured_grip(alias), measured_grip(of));
+        }
+    }
+
     #[test]
     fn no_package_reads_nothing_and_names_why() {
         let loaded = load_dir(&std::env::temp_dir().join("h2-no-such-vr-package"));

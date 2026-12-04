@@ -63,7 +63,7 @@ fn refusal(r: pose::Refusal) -> RpcError {
         ),
         pose::Refusal::Weapon => refused(
             reason::WEAPON,
-            "the map has no such weapon, or it has no stock grip",
+            "the map has no such weapon",
             json!({}),
         ),
         pose::Refusal::Datum { resolved } => refused(

@@ -57,7 +57,59 @@ pub const MEASURED_WEAPONS: [&str; 20] = [
     r"objects\weapons\multiplayer\assault_bomb\assault_bomb",
 ];
 
+/// Weapons whose first-person model is a variant of a measured one: they
+/// take its grip. Not measured themselves (the silenced SMG's tag is the
+/// SMG's rig with a suppressor on the barrel), so they have no package item.
+pub const ALIASED_WEAPONS: [(&str, &str); 1] = [(
+    r"objects\weapons\rifle\smg_silenced\smg_silenced",
+    r"objects\weapons\rifle\smg\smg",
+)];
+
+/// Weapons a host setting can give that have no first-person measurement:
+/// the gravity hammer and the spiker of `variants::ext_weapons`. They take
+/// [`typical_grip`] until a package item names them.
+pub const UNMEASURED_WEAPONS: [&str; 2] = [
+    r"objects\weapons\melee\gravity_hammer\gravity_hammer",
+    r"objects\weapons\rifle\spiker\spiker",
+];
+
+/// The fist, in node 0's frame (cm), of a weapon with no measured grip: the
+/// median of the guns measured (x -1, y -4, z -3; the right hand's fist
+/// sits 3 to 5 cm off node 0 on all but the brute shot and the ball). Node 0
+/// itself is the fist on only half the models.
+pub const TYPICAL_FIST_CM: [i16; 3] = [-1, -4, -3];
+
+fn world_cm(v: [i16; 3]) -> [f32; 3] {
+    v.map(|c| f32::from(c) / 304.8)
+}
+
+/// The grip of a weapon no table names: [`TYPICAL_FIST_CM`], the barrel
+/// along node 0's +x, no muzzle point.
+pub fn typical_grip() -> Grip {
+    Grip {
+        point: world_cm(TYPICAL_FIST_CM),
+        ..Grip::default()
+    }
+}
+
+/// [`stock_grip`], or [`typical_grip`] for a weapon neither the package nor
+/// the measured table names.
+pub fn stock_or_typical(weapon: &str) -> Grip {
+    stock_grip(weapon).unwrap_or_else(typical_grip)
+}
+
+/// A weapon tag path as the tables key it: backslashes, lowercase (a map's
+/// tag names keep the case their author gave them).
+fn key(weapon: &str) -> String {
+    weapon.trim().replace('/', "\\").to_ascii_lowercase()
+}
+
 pub fn measured_grip(weapon: &str) -> Option<Grip> {
+    let weapon = key(weapon);
+    let weapon = ALIASED_WEAPONS
+        .iter()
+        .find(|(alias, _)| *alias == weapon)
+        .map_or(weapon.as_str(), |(_, measured)| *measured);
     let (fist_cm, muzzle_cm) = match weapon {
         r"objects\weapons\rifle\battle_rifle\battle_rifle" => ([1, -4, 2], Some([59, 0, 14])),
         r"objects\weapons\pistol\magnum\magnum" => ([1, -4, -2], Some([17, 0, 8])),
@@ -91,10 +143,9 @@ pub fn measured_grip(weapon: &str) -> Option<Grip> {
         | r"objects\weapons\multiplayer\assault_bomb\assault_bomb" => ([-1, -11, -6], None),
         _ => return None,
     };
-    let world = |v: [i16; 3]| v.map(|c| f32::from(c) / 304.8);
     Some(Grip {
-        point: world(fist_cm),
-        tip: muzzle_cm.map(world),
+        point: world_cm(fist_cm),
+        tip: muzzle_cm.map(world_cm),
         ..Grip::default()
     })
 }
@@ -109,5 +160,52 @@ mod tests {
             assert!(measured_grip(path).is_some(), "{path}");
         }
         assert!(measured_grip(r"objects\weapons\rifle\nothing").is_none());
+    }
+
+    #[test]
+    fn a_path_matches_in_any_case_and_either_slash() {
+        let want = measured_grip(r"objects\weapons\rifle\shotgun\shotgun");
+        assert!(want.is_some());
+        assert_eq!(measured_grip("Objects/Weapons/Rifle/Shotgun/SHOTGUN"), want);
+    }
+
+    #[test]
+    fn a_variant_of_a_measured_model_takes_its_grip() {
+        let smg = measured_grip(r"objects\weapons\rifle\smg\smg");
+        assert!(smg.is_some());
+        for (alias, of) in ALIASED_WEAPONS {
+            assert!(MEASURED_WEAPONS.contains(&of), "{of}");
+            assert!(!MEASURED_WEAPONS.contains(&alias), "{alias}");
+            assert_eq!(measured_grip(alias), measured_grip(of));
+        }
+        assert_eq!(
+            measured_grip("Objects/Weapons/Rifle/SMG_Silenced/smg_silenced"),
+            smg
+        );
+    }
+
+    #[test]
+    fn a_weapon_with_no_entry_takes_the_typical_grip_not_node_zero() {
+        for w in UNMEASURED_WEAPONS {
+            assert!(measured_grip(w).is_none(), "{w}");
+            assert_eq!(stock_or_typical(w), typical_grip());
+        }
+        assert_ne!(typical_grip().point, [0.; 3]);
+        assert_eq!(typical_grip().tip, None);
+        // The typical fist is the median of the guns' (those with a muzzle).
+        let mut axes = [vec![], vec![], vec![]];
+        for w in MEASURED_WEAPONS {
+            let g = measured_grip(w).unwrap();
+            if g.tip.is_some() {
+                for (axis, v) in axes.iter_mut().zip(g.point) {
+                    axis.push((v * 304.8).round() as i16);
+                }
+            }
+        }
+        for (axis, want) in axes.iter_mut().zip(TYPICAL_FIST_CM) {
+            axis.sort_unstable();
+            let (lo, hi) = (axis[(axis.len() - 1) / 2], axis[axis.len() / 2]);
+            assert!((lo..=hi).contains(&want), "{axis:?} vs {want}");
+        }
     }
 }

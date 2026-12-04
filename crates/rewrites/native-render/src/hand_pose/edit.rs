@@ -13,7 +13,7 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard};
 
-use super::{Grip, stock_grip};
+use super::{Grip, stock_or_typical};
 
 /// What a call names: the map, the weapon's full path, and optionally its
 /// datum and the generation the caller last saw.
@@ -30,7 +30,7 @@ pub struct Request<'a> {
 pub enum Refusal {
     /// No map is published, or the call names another.
     Map,
-    /// The map names no such weapon, or the weapon has no stock grip.
+    /// The map names no such weapon.
     Weapon,
     /// The call's datum is not the one the map resolves the weapon to.
     Datum { resolved: u32 },
@@ -209,7 +209,7 @@ fn applied_of(
 pub fn set(req: &Request<'_>, contact: [f32; 3]) -> Result<Applied, Refusal> {
     let mut t = lock();
     let (datum, _) = t.resolve(req)?;
-    let stock = stock_grip(req.weapon).ok_or(Refusal::Weapon)?;
+    let stock = stock_or_typical(req.weapon);
     if t.equipped != Some(datum) {
         return Err(Refusal::NotEquipped);
     }
@@ -237,7 +237,7 @@ pub fn set(req: &Request<'_>, contact: [f32; 3]) -> Result<Applied, Refusal> {
 pub fn reset(req: &Request<'_>) -> Result<Applied, Refusal> {
     let mut t = lock();
     let (datum, _) = t.resolve(req)?;
-    let stock = stock_grip(req.weapon).ok_or(Refusal::Weapon)?;
+    let stock = stock_or_typical(req.weapon);
     t.stale(req)?;
     if t.edit.as_ref().is_some_and(|e| e.datum == datum) {
         t.edit = None;
@@ -394,8 +394,8 @@ mod tests {
         );
         assert_eq!(
             set(&req(r"objects\scenery\x", None), one),
-            Err(Refusal::Weapon),
-            "no stock grip"
+            Err(Refusal::NotEquipped),
+            "a weapon with no measured grip takes the typical one, so only the hand refuses"
         );
         assert_eq!(
             set(
