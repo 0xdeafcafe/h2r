@@ -1876,7 +1876,7 @@ mod encoder {
             INBOX.put(job(2));
             INBOX.put(job(4));
             INBOX.put(job(6));
-            assert_eq!(INBOX.take().size, (6, 6), "the older frames were replaced");
+            assert_eq!(INBOX.take().expect("a frame waits").size, (6, 6), "the older frames were replaced");
             assert_eq!(super::super::REPLACED.load(Ordering::Relaxed), 2);
         }
 

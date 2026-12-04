@@ -169,7 +169,7 @@ impl Stepped<'_, '_> {
     fn after_op(&mut self, frame: &mut Frame, cameras: &Cameras, i: usize) {
         let _drawing = crate::stage::Drawing::enter(frame);
         let view = |slot: SlotAt, size: (u32, u32)| view_inputs(cameras, slot, size);
-        self.after(i, &frame.ops, &view);
+        self.after(i, &frame.ops, cameras, &view);
     }
 
     /// The run's ops `run` on the two-layer `layers`, each stage's
