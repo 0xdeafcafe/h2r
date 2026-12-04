@@ -1613,8 +1613,11 @@ impl Stage for RunPass {
     /// its multiview pipelines are made: until then the eyes are walked
     /// apart. A local receiver under Dynamic lighting also reads the sun's
     /// block, which the run's world stage writes for both eyes
-    /// ([`native_render::stereo::single_pass::sun_block_stereo`]). Stays per
-    /// eye: render target 1 sampled in place, a shader gel's target, a
+    /// ([`native_render::stereo::single_pass::sun_block_stereo`]). Render
+    /// target 1 sampled in place is a layered peek: the frame graph copies
+    /// both eyes' target 1 into its two layers and the pass reads the eye's
+    /// layer (`PixelOptions::layered`). Stays per
+    /// eye: a shader gel's target, a
     /// shadow sequence (its caster run draws on target 9, its receivers
     /// compare the map it froze), the light probe, and a first-person part
     /// (its auxiliary depth puts its own `c[0..3]` in the uniforms).
@@ -1624,7 +1627,6 @@ impl Stage for RunPass {
     ) -> bool {
         let light = &self.light;
         if light.draws.is_empty()
-            || light.samples_target1()
             || light.binding.is_some()
             || light.caster_map.is_some()
             || light.frozen.is_some()
@@ -1756,7 +1758,9 @@ impl RunPass {
             if level.view.texture() == t.color.texture() || level.view.texture() == t.depth.texture() {
                 return Err("light render target 1 is an attachment");
             }
-            Some(&level.view)
+            // As the layered stage its program reads (`PixelOptions::layered`):
+            // the target's one layer, or both eyes' in a stereo run.
+            Some(&level.layers)
         } else {
             None
         };

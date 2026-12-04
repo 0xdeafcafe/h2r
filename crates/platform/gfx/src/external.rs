@@ -451,6 +451,11 @@ impl UiFit {
 #[derive(Clone, Debug)]
 pub struct SampledLevel {
     pub view: wgpu::TextureView,
+    /// The level as a `D2Array` view, for a stage whose program peeks it
+    /// as `texture_2d_array` (`shaders::psh::PixelOptions::layered`): the
+    /// level's one layer, or both eyes' layers in a stereo run's
+    /// multiview pass.
+    pub layers: wgpu::TextureView,
     /// Its size in this copy's texels.
     pub size: (u32, u32),
 }

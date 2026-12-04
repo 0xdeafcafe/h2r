@@ -954,7 +954,12 @@ impl<'a, 'g> Walk<'a, 'g> {
                     logging::error_once!(target: "native_render", "frame graph: stage {} samples {r:?}, its own attachment; it samples nothing there", stage.name());
                     return None;
                 }
-                self.target(r).map(|t| gfx::external::SampledLevel { view: t.view, size: t.size })
+                // A multiview run's peeked target is the two-layer copy of
+                // both eyes' ([`stereo_run::peek_layers`]).
+                if let Some((_, l)) = self.stereo.as_ref().and_then(|s| s.peeks.iter().find(|(p, _)| *p == r)) {
+                    return Some(gfx::external::SampledLevel { view: l.layers[0].clone(), layers: l.array.clone(), size: l.size });
+                }
+                self.target(r).map(|t| gfx::external::SampledLevel { view: t.view, layers: t.layers, size: t.size })
             })
             .collect()
     }
