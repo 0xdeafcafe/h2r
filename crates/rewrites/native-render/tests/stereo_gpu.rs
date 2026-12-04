@@ -303,6 +303,28 @@ fn drawn_stereo_and_mono(
     vertex_block: &shaders::vsh::VertexUniforms,
     pixel_block: &shaders::psh::PixelUniforms,
 ) -> ([Vec<u8>; 2], [Vec<u8>; 2]) {
+    drawn_stereo_and_mono_peeking(ctx, wgsl, stereo_entry, vertex_block, pixel_block, None)
+}
+
+/// What a program's stage 0 peeks, as the `D2Array` views its layout
+/// declares: both eyes' pictures in one two-layer texture for the multiview
+/// pass, each eye's own one-layer array for the eye drawn alone.
+struct Peeked {
+    stereo: wgpu::TextureView,
+    mono: [wgpu::TextureView; 2],
+}
+
+/// [`drawn_stereo_and_mono`] for a program whose stage 0 is a layered peek
+/// (`peeked`): its texture group is group 1, the stage's texture at binding
+/// 0 and sampler at 1.
+fn drawn_stereo_and_mono_peeking(
+    ctx: &gfx::GfxContext,
+    wgsl: &str,
+    stereo_entry: Option<&str>,
+    vertex_block: &shaders::vsh::VertexUniforms,
+    pixel_block: &shaders::psh::PixelUniforms,
+    peeked: Option<&Peeked>,
+) -> ([Vec<u8>; 2], [Vec<u8>; 2]) {
     use native_render::stereo::single_pass::{eye_buffer, eye_layout_entry, program_source, write_eyes};
     use wgpu::util::DeviceExt;
     let device = &ctx.device;
@@ -322,11 +344,44 @@ fn drawn_stereo_and_mono(
         label: None,
         entries: &[uniform(0), uniform(1), eye_layout_entry()],
     });
+    let textures_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: None,
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2Array,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+        ],
+    });
+    let layouts: Vec<Option<&wgpu::BindGroupLayout>> = if peeked.is_some() { vec![Some(&bgl), Some(&textures_bgl)] } else { vec![Some(&bgl)] };
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: None,
-        bind_group_layouts: &[Some(&bgl)],
+        bind_group_layouts: &layouts,
         immediate_size: 0,
     });
+    let sampler = device.create_sampler(&wgpu::SamplerDescriptor::default());
+    let textures = |view: &wgpu::TextureView| {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &textures_bgl,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(view) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
+            ],
+        })
+    };
     let shader = gfx::pipeline::ShaderProgram { module, layout, vs_entry: "vs_main".into(), fs_entry: "fs_main".into() };
     let pipeline = |multiview: bool| {
         let key = gfx::pipeline::PipelineKey {
@@ -388,7 +443,12 @@ fn drawn_stereo_and_mono(
             ],
         })
     };
-    let draw = |pipeline: &wgpu::RenderPipeline, group: &wgpu::BindGroup, colour: &wgpu::TextureView, depth: &wgpu::TextureView, stereo: bool| {
+    let draw = |pipeline: &wgpu::RenderPipeline,
+                group: &wgpu::BindGroup,
+                peek: Option<&wgpu::BindGroup>,
+                colour: &wgpu::TextureView,
+                depth: &wgpu::TextureView,
+                stereo: bool| {
         let mut encoder = device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -410,6 +470,9 @@ fn drawn_stereo_and_mono(
             });
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, group, &[]);
+            if let Some(peek) = peek {
+                pass.set_bind_group(1, peek, &[]);
+            }
             pass.set_vertex_buffer(0, vertices.slice(..));
             pass.draw(0..3, 0..1);
         }
@@ -417,13 +480,15 @@ fn drawn_stereo_and_mono(
     };
     let colour = Layered::new(device, "stereo program colour", (SIZE, SIZE), COLOR);
     let depth = Layered::new(device, "stereo program depth", (SIZE, SIZE), DEPTH);
-    draw(&pipeline(true), &group(0), &colour.array, &depth.array, true);
+    let stereo_peek = peeked.map(|p| textures(&p.stereo));
+    draw(&pipeline(true), &group(0), stereo_peek.as_ref(), &colour.array, &depth.array, true);
     let stereo = [read_layer(ctx, &colour, 0), read_layer(ctx, &colour, 1)];
     let mono_pipeline = pipeline(false);
     let mono = [0, 1].map(|eye| {
         let target = single(ctx);
         let depth = Layered::new(device, "mono program depth", (SIZE, SIZE), DEPTH);
-        draw(&mono_pipeline, &group(eye), &target.create_view(&Default::default()), &depth.layers[0], false);
+        let peek = peeked.map(|p| textures(&p.mono[eye]));
+        draw(&mono_pipeline, &group(eye), peek.as_ref(), &target.create_view(&Default::default()), &depth.layers[0], false);
         read(ctx, &target)
     });
     (stereo, mono)
@@ -1174,4 +1239,190 @@ fn a_structure_pass_peeking_a_target_in_stereo_equals_two_single_eye_draws() {
     let reads_own_layer = shown(&stereo[0], 0) && !shown(&stereo[0], 2) && shown(&stereo[1], 2) && !shown(&stereo[1], 0);
     assert_packets_stereo_equals_mono("a peeked target", (stereo, mono));
     assert!(reads_own_layer, "each eye reads its own layer of the peeked target");
+}
+
+/// A solid picture per eye, red for the left eye and blue for the right, so
+/// a draw that read the wrong layer shows it.
+fn solid_eye(eye: usize) -> Vec<u8> {
+    let texel = if eye == 0 { [220, 30, 30, 255] } else { [30, 30, 220, 255] };
+    (0..SIZE * SIZE).flat_map(|_| texel).collect()
+}
+
+/// `solid_eye(eye)` written into `target`, a texture or a layer of one.
+fn write_eye(ctx: &gfx::GfxContext, target: wgpu::TexelCopyTextureInfo<'_>, eye: usize) {
+    ctx.queue.write_texture(
+        target,
+        &solid_eye(eye),
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(SIZE * 4), rows_per_image: Some(SIZE) },
+        wgpu::Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 },
+    );
+}
+
+/// Eye `eye`'s picture alone: one layer, which a copy or a sample may read.
+fn eye_picture(ctx: &gfx::GfxContext, eye: usize) -> wgpu::Texture {
+    let texture = ctx.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("eye picture"),
+        size: wgpu::Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: COLOR,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    write_eye(ctx, texture.as_image_copy(), eye);
+    texture
+}
+
+/// Both eyes' pictures, each in its layer of one texture: a stereo run's
+/// two-layer target.
+fn eyes_picture(ctx: &gfx::GfxContext) -> Layered {
+    let layered = Layered::new(&ctx.device, "eyes picture", (SIZE, SIZE), COLOR);
+    for eye in 0..2usize {
+        write_eye(ctx, layered.layer_copy(eye as u32), eye);
+    }
+    layered
+}
+
+/// Each eye's layer shows its own picture: red in the left, blue in the
+/// right, where the draw is.
+fn assert_reads_own_layer(what: &str, stereo: &[Vec<u8>; 2]) {
+    let (left_x, right_x, y) = (SIZE / 4, 3 * SIZE / 4, SIZE / 2);
+    let left = pixel(&stereo[0], left_x, y);
+    let right = pixel(&stereo[1], right_x, y);
+    assert!(left[0] > 150 && left[2] < 100, "{what}: the left eye reads its own (red) layer, got {left:?}");
+    assert!(right[2] > 150 && right[0] < 100, "{what}: the right eye reads its own (blue) layer, got {right:?}");
+}
+
+/// An object pass whose stage 0 is the texture accumulation target (engine
+/// texture 3, `EngineBound::texaccum`), which `compile_with_layer_constants`
+/// declares a layered peek: the multiview pass reads the two-layer copy of
+/// both eyes' target, each eye drawn alone its own one-layer array view
+/// (`SampledLevel::layers`).
+#[test]
+fn an_object_draw_peeking_the_accumulation_target_in_stereo_equals_two_single_eye_draws() {
+    use native_render::object_program::{EngineBound, compile_object_stages};
+    use shaders::vsh::encode::{Inst, Operand as O, program};
+    use shaders::vsh::{MacOp, OutReg};
+    let Some(ctx) = context() else { return };
+    // `dp4 oPos, v0, c[0..3]; mov oT0, v0`.
+    let row = |c, mask| Inst::mac(MacOp::Dp4, Some(O::v(0)), Some(O::c(c)), None).to_out(false, OutReg::Pos, mask);
+    let code = program(&[
+        row(0, 8),
+        row(1, 4),
+        row(2, 2),
+        row(3, 1),
+        Inst::mac(MacOp::Mov, Some(O::v(0)), None, None).to_out(false, OutReg::T(0), 0xf),
+    ]);
+    let mut look = plain_look();
+    // The final combiner shows t0: the pass draws the texture's colour.
+    look.pixel_shader = shaders::psh::PixelShaderDef {
+        final_inputs_abcd: shaders::psh::bits::REG_T0 as u32,
+        final_inputs_efg: ((shaders::psh::bits::REG_T0 | shaders::psh::bits::CHAN_ALPHA) as u32) << 8,
+        texture_modes: shaders::psh::bits::texture_modes([shaders::psh::bits::TEX_PROJECT2D, 0, 0, 0]),
+        ..Default::default()
+    }
+    .to_bytes();
+    let program = {
+        let _stereo = native_render::program::stereo_scope();
+        compile_object_stages(
+            &look,
+            EngineBound { texaccum: [true, false, false, false], ..Default::default() },
+            &code,
+            None,
+            native_render::program::INPUT_MASK,
+            [shaders::vsh::InputFetch::Float; 16],
+        )
+        .expect("the object program compiles")
+    };
+    assert_eq!(program.pixel_options.layered, 1, "the accumulation target's stage is a layered peek");
+
+    let array = |texture: &wgpu::Texture| {
+        texture.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() })
+    };
+    let peeked = Peeked {
+        stereo: eyes_picture(&ctx).array,
+        mono: [array(&eye_picture(&ctx, 0)), array(&eye_picture(&ctx, 1))],
+    };
+    let drawn = drawn_stereo_and_mono_peeking(
+        &ctx, &program.wgsl, program.stereo_entry.as_deref(), &program.vertex, &program.pixel, Some(&peeked),
+    );
+    assert_reads_own_layer("an accumulation target", &drawn.0);
+    assert_stereo_equals_mono("an accumulation target", drawn);
+}
+
+/// A structure pass whose stage 0 is the view's own colour (engine texture
+/// 5, a layered peek by `fog_gpu::peeked_stages`) reads a copy of the
+/// colour: in a stereo run the two-layer colour copied whole
+/// (`ColourCopies::take`, `ColourCopy::layers`), each eye drawn alone a copy
+/// of its own one-layer colour. The water's `WaterSet::make_copy` is the same
+/// copy.
+#[test]
+fn a_structure_pass_peeking_a_copy_of_the_colour_in_stereo_equals_two_single_eye_draws() {
+    use native_render::fog_gpu::LayerSamples;
+    use native_render::look::Stage;
+    use native_render::snapshot_gpu::ColourCopies;
+    use native_render::stereo::single_pass::write_eyes;
+    use native_render::world::Owner;
+    use std::collections::HashMap;
+    let Some(ctx) = context() else { return };
+    const LAYER: u8 = 15;
+    let mut gpu = fog_wall(&ctx, Stage::Engine(5), Some(LAYER));
+
+    let eyes = fog_eyes();
+    let view = |eye: usize| fog_view(&eyes, eye);
+    let selected = [(Owner::Cluster(0), 0u8)];
+    let fogs: HashMap<u16, (shaders::psh::fog::Fog, [f32; 4])> =
+        [(0, (shaders::psh::fog::Fog::OFF, [0.2, 0.4, 0.6, 1.0]))].into();
+    let pool = gfx::ring::UploadPool::default();
+    let packets_of = |gpu: &mut native_render::gpu::GpuWorld, eye: usize, copy: &wgpu::TextureView| {
+        let arena = pool.begin();
+        let mut cull = native_render::fog_gpu::RunningCull::layer_start();
+        let draws = gpu
+            .layer_draws_from(
+                LAYER, &ctx.device, COLOR, PACKET_DEPTH, (SIZE, SIZE), &selected, &view(eye), &fogs,
+                &gfx::state::StencilState::default(), &LayerSamples::new(), &HashMap::from([(5u8, copy.clone())]), &mut cull,
+            )
+            .expect("the layer draws");
+        for (buffer, offset, bytes) in &draws.writes {
+            arena.write_front(&ctx.device, &ctx.queue, buffer, *offset, bytes);
+        }
+        (arena, draws.packets)
+    };
+    // The colour copied before the pass, as the stage's commands do.
+    let copied = |copies: &mut ColourCopies, colour: &wgpu::TextureView| {
+        let copy = copies.take(&ctx.device, colour, gfx::external::TargetCopy::Display);
+        let mut encoder = ctx.device.create_command_encoder(&Default::default());
+        copy.record(&mut encoder);
+        ctx.queue.submit([encoder.finish()]);
+        copy
+    };
+
+    // The multiview pass: the run's two-layer colour, copied as two layers.
+    let scene = eyes_picture(&ctx);
+    let copy = copied(&mut ColourCopies::default(), &scene.array);
+    assert_eq!(copy.extent.depth_or_array_layers, 2, "the copy of a two-layer colour has two layers");
+    let (arena, packets) = {
+        let _multiview = native_render::program::multiview_scope();
+        packets_of(&mut gpu, 0, &copy.layers)
+    };
+    write_eyes(&ctx.device, &ctx.queue, &eyes);
+    let colour = Layered::new(&ctx.device, "stereo copy colour", (SIZE, SIZE), COLOR);
+    let depth = Layered::new(&ctx.device, "stereo copy depth", (SIZE, SIZE), PACKET_DEPTH);
+    draw_packets(&ctx, &arena, &packets, &colour.array, &depth.array, true);
+    let stereo = [read_layer(&ctx, &colour, 0), read_layer(&ctx, &colour, 1)];
+
+    // Each eye alone: a copy of its own one-layer colour.
+    let mono = [0usize, 1].map(|eye| {
+        let own = eye_picture(&ctx, eye);
+        let copy = copied(&mut ColourCopies::default(), &own.create_view(&Default::default()));
+        assert_eq!(copy.extent.depth_or_array_layers, 1);
+        let (arena, packets) = packets_of(&mut gpu, eye, &copy.layers);
+        let target = single(&ctx);
+        let depth = Layered::new(&ctx.device, "mono copy depth", (SIZE, SIZE), PACKET_DEPTH);
+        draw_packets(&ctx, &arena, &packets, &target.create_view(&Default::default()), &depth.layers[0], false);
+        read(&ctx, &target)
+    });
+    assert_reads_own_layer("a copy of the colour", &stereo);
+    assert_packets_stereo_equals_mono("a copy of the colour", (stereo, mono));
 }

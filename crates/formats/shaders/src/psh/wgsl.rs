@@ -942,8 +942,9 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
     }
 
     // A layered stage reads the layer of the eye the fragment is drawn for
-    // (the sun's text declares the same variable).
-    if layered.contains(&true) && sun_stage.is_none() {
+    // (every sun text, the stage's, an object's and a light's receiver,
+    // declares the same variable).
+    if layered.contains(&true) && !sun_frag {
         s.push_str("var<private> xps_eye: u32 = 0u;\n");
     }
 

@@ -937,18 +937,20 @@ pub fn sampled_constants(draw: &crate::layer_pass::LayerDraw) -> Option<Vec<Opti
 /// target the frame graph hands over (`Stage::samples`): the engine
 /// textures `screen_look::bound` resolves to a target or to a slot word
 /// that names one, and 18 and 27, which
-/// the frame's words send to a target or the default texture. Such a stage
+/// the frame's words send to a target or the default texture; and the
+/// view's own colour (5), a copy the pass makes (`WaterSet::make_copy`,
+/// the layers' `ColourCopy`). Such a stage
 /// is a layered peek (`shaders::psh::PixelOptions::layered`,
 /// docs/rewrites/native-render/stereo-single-pass.md): the view the draw
-/// supplies is the target's `D2Array` one ([`FogSet::supply`]). The view's
-/// own colour (5) is a copy the pass makes, not one of these.
+/// supplies is the target's or the copy's `D2Array` one ([`FogSet::supply`],
+/// `snapshot_gpu::ColourCopy::layers`).
 pub fn peeked_stages(textures: &[Stage; 4]) -> u8 {
     use crate::screen_look::{Bound, EngineWords, bound};
     textures
         .iter()
         .enumerate()
         .filter(|(_, s)| {
-            matches!(s, Stage::Engine(id) if matches!(id, 18 | 27) || matches!(bound(*id, &EngineWords::LAYER), Bound::Target(_) | Bound::Slot(_)))
+            matches!(s, Stage::Engine(id) if matches!(id, 18 | 27) || matches!(bound(*id, &EngineWords::LAYER), Bound::Target(_) | Bound::Slot(_) | Bound::View))
         })
         .fold(0, |mask, (n, _)| mask | 1 << n)
 }
