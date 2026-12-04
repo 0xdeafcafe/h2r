@@ -90,6 +90,15 @@ share with the render glue (`Raw`, `ReadMemory`, `decode_image`,
 previews use (`push`, `encoded`); `native_world_glue` and
 `native_targets_glue` re-export them.
 
+`feature_ids.rs` holds the ids of the features others order their hooks
+around (`h1-hud-text`, `forge`, `pogo`); the owners' `FEATURE` consts are
+defined from them. `png_out.rs` holds `encode_png` (`render_glue` re-exports
+it) and `weapon_origin.rs` the weapon and eye origins (`h1_hud_text::weapon`
+re-exports it as `origin`). `frame_sink.rs` is where the render glue reads a
+frame's readback and the presents begin a capture check: the frame writer
+puts itself in at `registration::register_frame_sink`, and with none in there
+is no consumer.
+
 ### W3. The Halo 1 merge
 
 `crates/tools/h1map` reads Halo 1 maps. `crates/tools/h1-assets`,

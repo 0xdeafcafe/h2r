@@ -317,7 +317,7 @@ point is never one tick behind). The shot:
 
 | Part | Source |
 |---|---|
-| Origin | the unit's sight point (`0x000cafc0`, `h1_hud_text::weapon::origin::eye`), the shot's own origin, not the camera's position |
+| Origin | the unit's sight point (`0x000cafc0`, `weapon_origin::eye`), the shot's own origin, not the camera's position |
 | Direction | the player control's facing (`E+0x10/+0x14`, `aim_hit::facing_dir`): what the action carries into the unit's aiming vector (`unit +0x168`) at the next step. The unit's aim itself still holds the previous step's, which is why the reticle was a tick behind the camera |
 | Assist | with a shot-assist target in the unit (`Unit::SHOT_ASSIST_TARGET`, `+0x1c8`) and a primary score above 0 (`Unit::SHOT_ASSIST_SCORE`, `+0x1e4`), the direction is blended toward the target's point by the score and normalised (`aim_hit::blend_toward`), as the shot aim `0x001a4c00` blends the obstruction ray and the target (`sim_players::seats::aim::blend_shot`). The target's point is its unit eye, else its position |
 | Cast | the ray the shot aim casts at `0x001a4ed7` through collision entry J `0x001697c0`: delta the direction times the float at `0x0045dd60`, flags the immediate at `0x001a4ece`, the unit's root handle's low word ignored; read-only through `sim_collision::queries::abi::query::trace` (the planner `collision.trace` runs), so the simulation sees nothing |
