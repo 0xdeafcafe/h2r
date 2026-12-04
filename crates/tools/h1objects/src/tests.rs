@@ -2136,9 +2136,9 @@ fn halo1_functions_become_halo2_functions_by_their_inputs() {
     let mut notes = Vec::new();
     let got = convert(&fs, &inputs, &mut notes);
     assert_eq!(got.len(), 4, "A to D only");
-    // D's input is unset: not converted, and said so.
-    assert!(got[3].is_err());
-    assert_eq!(notes.len(), 1, "{notes:?}");
+    // D's input is object source 0, which Halo 1 never sets: it reads 0,
+    // Halo 2's `zero`.
+    assert_eq!(got[3].as_ref().unwrap().import, "zero");
     let s: Vec<_> = got.iter().flatten().collect();
     assert_eq!(
         s.iter().map(|s| (s.import.as_str(), s.export.as_str(), s.turn_off_with.as_str(), s.flags)).collect::<Vec<_>>(),
@@ -2146,6 +2146,7 @@ fn halo1_functions_become_halo2_functions_by_their_inputs() {
             ("driver_seat_power", "a_out", "", 0),
             ("jump", "b_out", "", 0),
             ("engine_hack", "c_out", "a_out", 4),
+            ("zero", "d_out", "", 0),
         ]
     );
     // Each blob, mapped onto its range, is Halo 1's bounding.
@@ -2169,7 +2170,7 @@ fn halo1_functions_become_halo2_functions_by_their_inputs() {
     // Attachments name the outputs that converted; one naming an output
     // whose function did not convert, or that has none, is an error.
     assert_eq!(primary_scale(3, &got).unwrap(), "c_out");
-    assert!(primary_scale(4, &got).is_err());
+    assert_eq!(primary_scale(4, &got).unwrap(), "d_out");
     assert_eq!(primary_scale(0, &got).unwrap(), "");
     assert!(primary_scale(4, &got[..3]).is_err());
 }
