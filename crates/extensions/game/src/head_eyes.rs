@@ -1079,6 +1079,9 @@ mod encoder {
     /// (BT.709), limited range.
     pub(super) const IMMERSIVE_BSF: &str = "hevc_mp4toannexb,hevc_metadata=aud=insert:video_full_range_flag=0:colour_primaries=1:transfer_characteristics=13:matrix_coefficients=1";
 
+    /// The sidecar's input queue, in frames ([`immersive_args`]).
+    pub(super) const THREAD_QUEUE_SIZE: &str = "1";
+
     /// The immersive sidecar's arguments: the NV12 frame in as it is (the
     /// renderer's compute pass made it from the full-range, sRGB-encoded
     /// RGBA with the BT.709 matrix and limited range, which is what the
@@ -1102,6 +1105,15 @@ mod encoder {
             &format!("{}x{}", size.0, size.1),
             "-framerate",
             "72",
+            // ffmpeg's demuxer thread reads ahead of the encoder into a
+            // queue of whole frames (8 by default, 14 MB each at the
+            // stream's size). The queue is a second inbox that keeps the
+            // oldest frames and hides the encoder's backlog from
+            // [`INBOX`], which keeps the newest: with one slot the write
+            // on stdin blocks while the encoder is busy and the stale
+            // frame is the one replaced here.
+            "-thread_queue_size",
+            THREAD_QUEUE_SIZE,
             "-i",
             "pipe:0",
             "-c:v",
@@ -1387,6 +1399,16 @@ mod encoder {
         fn arg_after<'a>(args: &'a [String], flag: &str) -> &'a str {
             let at = args.iter().position(|a| a == flag).expect(flag);
             &args[at + 1]
+        }
+
+        #[test]
+        fn the_immersive_sidecar_queues_one_input_frame_so_the_newest_wins_in_the_inbox() {
+            let args = immersive_args((4128, 2304), crate::head_eyes::DEFAULT_IMMERSIVE_MBPS);
+            let queue = args.iter().position(|a| a == "-thread_queue_size").expect("queue size");
+            let input = args.iter().position(|a| a == "-i").expect("input");
+            assert!(queue < input, "an input option goes before -i: {args:?}");
+            assert_eq!(args[queue + 1], THREAD_QUEUE_SIZE);
+            assert_eq!(THREAD_QUEUE_SIZE, "1", "the demuxer must not hold stale frames");
         }
 
         #[test]

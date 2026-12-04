@@ -1192,6 +1192,14 @@ tunnel carries without queueing; the encoder picks the level and tier):
 `-realtime 0 -bf 0 -flags +low_delay -max_ref_frames 1`, no lookahead, a
 key every 72 frames, an access-unit delimiter (HEVC type 35) ahead of every
 frame from `hevc_metadata=aud=insert`, `-fps_mode passthrough`, `-f hevc`.
+`-thread_queue_size 1` goes ahead of `-i`: ffmpeg's demuxer thread otherwise
+reads up to 8 whole frames (14 MB each) ahead of the encoder, a queue of the
+oldest frames behind the encoder thread's newest-wins inbox
+(`head_eyes::encoder::INBOX`), so a busy encoder showed as fed-to-sent delay
+instead of as a replaced frame. With one slot the stdin write blocks while the
+encoder is busy and the stale frame is the one the inbox replaces. The
+encoder's other latency options are in the
+[latency note](notes/2026-12-03-eye-stream-latency.md).
 `-realtime 0` sustained 72 fps at 3840x1920 on the first bench (103 fps for
 HEVC, 107 for H.264, against 59 for H.264 with `-realtime 1`); the numbers
 at the stream's own sizes are in the bench note's "HEVC at 150 Mbit/s"
