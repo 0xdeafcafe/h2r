@@ -11,6 +11,8 @@ doc = ["apps/studio/studio-redesign.md", "tools/workspace/tag-workspace.md"]
 status = "in progress"
 
 [dependencies]
+# The Halo 1 weapon glyphs the `glyphs` kit adds to every font (`font::h1_weapons`), and the invented fonts its tests patch.
+font = { path = "../../formats/font" }
 # Manifest, lock, PackageId and the set's order (PK1), Sha256 and canonical JSON.
 content.workspace = true
 # The tag set the build changes.
@@ -86,8 +88,6 @@ agent-proto = { path = "../../extensions/agent-proto" }
 live-proto.workspace = true
 
 [dev-dependencies]
-# An invented font the `glyphs` kit's test patches.
-font = { path = "../../formats/font" }
 game = { package = "game-core", path = "../../extensions/game-core", default-features = false, features = ["ui-fixture"] }
 # The leaves' screens (Forge, Theater) the package build injects, registered
 # as `h2` and Studio do at start (`game::registration::register_screens`).

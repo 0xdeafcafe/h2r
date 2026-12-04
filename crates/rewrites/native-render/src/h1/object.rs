@@ -104,6 +104,7 @@ pub fn vertices(
 }
 
 /// A part's vertices and its triangle-list indices on the GPU.
+#[derive(Clone)]
 pub struct Part {
     pub vertices: wgpu::Buffer,
     pub indices: wgpu::Buffer,

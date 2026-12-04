@@ -44,8 +44,9 @@ run time and print only counts and error figures.
 ## Halo 1 Xbox `mode` (render model)
 
 Xbox maps use the `mode` group. There are no `mod2` (gbxmodel) tags on the
-two maps. Xbox `mode` differs from PC `mod2` in its vertex form and in having
-no local node table. Every block is the usual 12-byte block: count, address,
+two maps. Xbox `mode` differs from PC `mod2` in its vertex form, in having
+no local node table and in where the part data is
+([Custom Edition `mod2`](#custom-edition-mod2)). Every block is the usual 12-byte block: count, address,
 unused.
 
 ### Header (`0xe8`)
@@ -124,7 +125,7 @@ so geometry 0 is the most detailed.
 | `48` | u32: strip length **less two** | V1: with this count every index is below the vertex count and the strip is followed by `ffff` padding |
 | `4c` | u32: address of the strip's u16 indices | V1 |
 | `50` | u32: address of this part's entry in the index table (index header `+0x1c`) | V1, not needed |
-| `54` | u32 vertex type; 5 on every part (compressed) | V1 |
+| `54` | u32 vertex type; 5 on every part (compressed) on the Xbox, 4 (the 68-byte vertex) on Custom Edition | V1 |
 | `58` | u32 vertex count | V1 |
 | `60` | u32 offset of the vertices in the model data | V1 (consecutive parts differ by count x 32), not needed |
 | `64` | u32: address of this part's entry in the vertex table (index header `+0x14`); the entry's `+4` is the vertices' address | V1 |
@@ -152,6 +153,29 @@ their normals are `(a, c, b)` for even triangles and `(a, b, c)` for odd
 ones. V1: with Halo 2's rule, 99% of triangles on the cyborg, assault rifle
 and warthog face away from their own normals. With this rule, 52 of 5,692
 (cyborg), 0 of 940 (assault rifle) and 38 of 7,597 (warthog) do.
+
+### Custom Edition `mod2`
+
+A Custom Edition model is a `mod2` (gbxmodel), read as the `mode` above
+with the same key. The header, markers, nodes, regions, permutations,
+geometries and shader references are the Xbox layouts. The map is told
+apart by its header (`H1Map::pc_model_data`, [map-format.md](../assets/map-format.md)),
+and a part differs (V1: infinity, timberland and dangercanyon, 1357 parts,
+all type 4; every strip index below the vertex count, every node in range,
+every vertex's two weights sum to 1):
+
+| Offset | Field |
+|---|---|
+| `00`..`58` | as the Xbox part; `+0x54` is 4 and `+0x58` the vertex count |
+| `4c` | u32 offset of the strip's u16 indices in the model data's index data; `+0x48` is the strip length less two, as on Xbox |
+| `64` | u32 offset of the vertices (68 bytes each, [uncompressed](#header-0xe8) form: nodes at `+0x38`, weights at `+0x3c`) in the model data's vertex data |
+| `6b`, `6c` | u8 local node count, then that many u8 model node indices |
+| `84` | the part's size (`0x68` on Xbox) |
+
+A part with local nodes (a count above 0) numbers its vertices' nodes into
+that list; a part without one numbers the model's nodes. The reader
+returns global node indices either way. `+0x60` and the table entry words
+are not addresses of anything in the file and are not read.
 
 ## Halo 1 Xbox `antr` (animation graph)
 

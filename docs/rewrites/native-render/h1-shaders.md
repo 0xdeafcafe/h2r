@@ -1,6 +1,6 @@
 # Halo 1's shaders, native
 
-Status: Slices 1 (foundation), 2 (layouts and store) and 7 (`spla`) are built. Slice 1: the group switch, `H1Look`, the blend table, the pipeline cache, the placeholder look, its binding to the world pass (a cluster part of a Halo 1 material draws through the placeholder), the object path's look and transparent-list entry, and Studio's `shader.preview`, `view.stats` and `check.run` area `shaders`. Slice 2: one reader per group in `h1_contract::shaders`, the as-is store entry for all nine groups and `NATIVE_GROUPS`, so a shader converts to a `shad` until its family slice lists it. Slice 7: the plasma family (`h1/plasma.wgsl`, `plasma.rs`, `reference/plasma.rs`) and the object part binding it draws through (`h1/object.rs`), with `spla` in `NATIVE_GROUPS`. Every other group draws the placeholder. Not wired: the game's frame does not yet call the object binding or put a Halo 1 object part in the guest's transparent list, so a model with a Halo 1 material stays on the guest, refused by name ("Objects" below); placements of a Halo 1 material stay on the guest too. "Slices" is the build order.
+Status: Slices 1 (foundation), 2 (layouts and store) and 7 (`spla`) are built. Slice 1: the group switch, `H1Look`, the blend table, the pipeline cache, the placeholder look, its binding to the world pass (a cluster part of a Halo 1 material draws through the placeholder), the object path's look and transparent-list entry, and Studio's `shader.preview`, `view.stats` and `check.run` area `shaders`. Slice 2: one reader per group in `h1_contract::shaders`, the as-is store entry for all nine groups and `NATIVE_GROUPS`, so a shader converts to a `shad` until its family slice lists it. Slice 7: the plasma family (`h1/plasma.wgsl`, `plasma.rs`, `reference/plasma.rs`) and the object part binding it draws through (`h1/object.rs`), with `spla` in `NATIVE_GROUPS`. Every other group draws the placeholder. A world object's part of a Halo 1 material draws in the frame through its look, opaque after layer 3 and transparent in the sorted list with Halo 2's ("Objects in the frame"). Not built: the first person's Halo 1 parts, Studio's `model.render` of one, an object's functions for a plasma, and placements of a Halo 1 material (they stay refused by name). "Slices" is the build order.
 Code: `crates/rewrites/native-render/src/h1/` (the family), `crates/formats/h1-contract/src/shaders/` (the tag layouts), `crates/tools/h1convert/src/h1_shaders.rs` (the store entry). Tests: `crates/rewrites/native-render/tests/h1_*.rs`, `crates/formats/h1-contract/src/shaders/tests.rs`.
 Switch: none.
 
@@ -96,7 +96,7 @@ with an extra layer.
 | WGSL | `crates/rewrites/native-render/src/h1/<family>.wgsl`, `h1/common.wgsl`, `h1/view.wgsl` | one fragment and vertex pair per family; `common.wgsl` holds fog, the detail functions, the fade and the vertex unpack, `view.wgsl` the view block (bind group 0) and the game's view epilogue every program draws through |
 | World glue | `crates/extensions/game-render/src/native_world_glue.rs`, `material_programs` | builds an `H1Look` (`Programs.h1_looks`) where it would build a `MaterialProgram`, accepts the material's cluster parts that have positions, texture coordinates and a ready lightmap page, and hands the looks to `ProgramSet::install_h1`; a placement of the material and a part that does not fit stay on the guest, refused by name |
 | World pass | `crates/rewrites/native-render/src/program.rs` (`ProgramSet::install_h1`, `h1_batch`, `h1_pipelines`), `gpu.rs` (`record_spans`) | a batch of an H1 material takes `H1World::batch`: the look's pipeline, the view block at group 0, the batch's group (uniform, base map, lightmap page, sampler) at group 1; its draws are the world's slot ranges and its selection keeps only spans (no program state to write). The view block is the translated views' constants (`c[0..3]`, `c[10]`, `c[11]`, viewport, W-buffer clip, `c[12]`, `c[16]`), written with the selection's writes; the vertex stage is the game's view epilogue and `xvs_fixup`, the fragment stage stores the W-buffer depth as `xps_w_depth`, so H1 and H2 parts depth-test each other. The packet path refuses an H1 batch (`halo 1 parts draw on the direct pass`), a multiview pass makes no H1 pipeline (logged once) |
-| Objects | `crates/rewrites/native-render/src/object_program.rs` (`h1_look`), `h1/object.rs`, `h1/plasma.rs`, `crates/extensions/game-render/src/native_objects_glue.rs` | the object path asks the same switch for each model material: a Halo 1 group gives an `H1Look` with `Origin::Object` and its transparent-list entry (`spla` from the tag's own bytes, `ShaderLibrary::h1_bytes`). `h1::object` is the part binding: a section's streams read through the stream formats (`object_streams::declaration` over five semantics: position, normal, texture coordinate, node indices, node weights) as `ObjectVertex`es with the section's decompression applied, the part's buffers (`Part`), and the part's transparent-list key (`sort_item`, `entry_depth`: Halo 2's class, the depth of its entry function, the part's order as the tie). A family draws a part itself, direct (`plasma::record`: the view block at group 0, the material at 1, the draw's constants and palette at 2). The frame does not call it yet: the glue still keeps the model on the guest, refused by name (`halo 1 <group> look (<family>, ...) is not drawn by the object pass yet`) |
+| Objects | `crates/rewrites/native-render/src/object_program.rs` (`h1_look`), `h1/object.rs`, `h1/objects.rs`, `h1/plasma.rs`, `crates/extensions/game-render/src/native_objects_glue.rs` (`h1_parts`, `upload_h1`), `native_objects_glue/frame.rs` (`H1Draws`) | the object path asks the same switch for each model material: a Halo 1 group gives an `H1Look` with `Origin::Object` and its transparent-list entry (`spla` from the tag's own bytes, `ShaderLibrary::h1_bytes`). `h1::object` is the part binding: a section's streams read through the stream formats (`object_streams::declaration` over five semantics: position, normal, texture coordinate, node indices, node weights) as `ObjectVertex`es with the section's decompression applied, the part's buffers (`Part`), and the part's sort key (`sort_item`). `h1::objects` holds a model's parts and draws a view's ("Objects in the frame") |
 | Studio | `crates/apps/studio/src/api/h1_shaders.rs`, `crates/tools/scenario-edit/src/native_view/h1_look.rs` | `shader.preview` answers a tag of the nine groups with its look (`h1`) and no picture; `view.stats` has `halo1` (tags and look per group); `check.run {what: "shaders"}` warns once per group on the placeholder |
 
 The translated path has no family enum: a Halo 2 material is its template's
@@ -106,6 +106,53 @@ its pipeline. It reuses `pass_state::PassState`, the batch and lightmap
 binding of `ProgramSet`, the frame uniforms and the slot order. It does not
 go through `PassLook`, `Stage` or the PSDEF translator, except `sotr`
 (below).
+
+### Objects in the frame
+
+A world object's part of a Halo 1 material draws through its look beside
+Halo 2's object passes, in a stage of its own
+(`h1::objects::ObjectStage`), the way the Forge bodies draw beside them
+([native-objects.md](objects/native-objects.md)). The guest's draw
+records (`RecordedDraw`) are not used.
+
+```text
+ map load   mode ─► h1_look per material ─► h1_parts: ObjectVertex + triangles ─► H1Objects (per model)
+                                        └─► section_parts: ModelPart.native
+ frame      record walk ─► H1 part? ──no──► items (layers 3, 15, ...)  Halo 2, unchanged
+                              │yes (no shader read)
+                              ▼
+            first_person_items::Native ─► H1Draws ─┬─ opaque ──► ObjectStage, slot Opaque, after layer 3
+                                                   └─ transparent ─► SortedH1 in layer 15's list
+                                                         ─► the layer cut where it falls ─► ObjectStage
+```
+
+| Step | Where | What |
+|---|---|---|
+| Load | `native_objects_glue.rs` `load_model_tinted`, `h1_parts`, `upload_h1` | a material with a Halo 1 look builds no translated material; its parts become `PartInput`s and upload to the map's `H1Objects` (a plasma's two noise volumes through the stage source, the placeholder's base map). A part that does not upload is named in the log; a model with nothing else to draw is refused |
+| Walk | `engine` `first_person_items::record_loop` | a mounted part with `ModelPart::native` leaves the walk before any shader read and comes back as `Native` (record, part, centre, bias, the entry depth `0x00041390` would give) |
+| Opaque | `native_objects_glue/frame.rs` | the view's opaque Halo 1 draws are one `ObjectStage` pushed after layer 3's `ObjectsPass` in slot `Opaque`; they write the W-buffer depth the Halo 2 parts test |
+| Transparent | `native_layers_glue/frame.rs` `push_transparents`, `pieces` | each draw is a `SortedH1` keyed as a Halo 2 object entry (class 2, the record's depth, its centre) and sorts in the one list; layer 15's stage is cut where a Halo 1 entry falls and an `ObjectStage` draws there. A list without one is one stage, as before |
+| Draw | `h1::objects::H1Objects::encode` | one render pass on the bound colour and depth: the view block at group 0, the material at 1, the palette (and a plasma's constants) at 2, in the order given |
+
+The draw takes the record's palette rows (three per node) and the
+view's eye and render clock. Not read yet: a plasma's object functions
+and change colours (it draws as a model with no object, logged once), a
+first person's Halo 1 part (the first person's walk names it as a gap),
+and a multiview pass (logged once).
+
+**No Halo 1 tag reaches a `shad` read.** The frame's reads of a model
+material's shader as a `shad`, and why a Halo 1 one never gets there:
+
+| Reader | Guard |
+|---|---|
+| the item walk `first_person_items::record_loop`: `Lod::read` (levels, layers), the sorted class's flags `+0x16`, the bit-21 check of the material's own shader | a native part leaves the walk before the first of them, with or without an override |
+| the object function names `setup::functions` reads | it reads `DisplaySection::parts`, which a native part never enters |
+| the light lists' `light_gather::items`, which hands an object record to the guest's `0x00041040` | no frame runs it, only its tests |
+
+The loader marks a native part by the tag's group (`is_halo1`,
+`ShaderLibrary::drawn`), for world objects and the first person alike.
+Test: `a_native_familys_part_is_handed_over_without_reading_its_shader`,
+whose shader and override lie on unmapped pages.
 
 ### Pass table
 
@@ -139,9 +186,9 @@ term skips its code by a pipeline key bit, not by a zero uniform.
 
 | Question | Answer |
 |---|---|
-| Which list | the existing transparent list: `render_bridge::native_scene_lists::transparents`, GPU sort `transparent_sort.rs`, keys `(class, depth, tie)` ([native-transparents.md](world/native-transparents.md)) |
+| Which list | the existing transparent list: `render_bridge::native_scene_lists::transparents`, GPU sort `transparent_sort.rs`, keys `(class, depth, tie)` ([native-transparents.md](world/native-transparents.md)). An object part sorts in layer 15's list with the structure's and Halo 2's object entries (`layer_sort::transparent_order`, "Objects in the frame") |
 | Who is transparent | every look of `schi`, `scex`, `sotr`, `swat`, `sgla`, `smet`, `spla`; `soso` and `senv` are opaque with an alpha test |
-| Sort class | Halo 2's class for a world transparent or an object transparent, so H1 and H2 transparents interleave by depth. The guest takes the class from the shader's sort layer (`geometry_class`: layers 0 to 3 give 3, 1, 2, 0); a Halo 1 shader has no layer, so `SortClass::guest_class` gives the normal layer's, 2, for world and object parts alike (**S**). The key is `h1::object::sort_item` of `entry_depth` (minus the distance along the view's forward, less the bounding radius), tied by the part's order |
+| Sort class | Halo 2's class for a world transparent or an object transparent, so H1 and H2 transparents interleave by depth. The guest takes the class from the shader's sort layer (`geometry_class`: layers 0 to 3 give 3, 1, 2, 0); a Halo 1 shader has no layer, so `SortClass::guest_class` gives the normal layer's, 2, for world and object parts alike (**S**). An object part's key is `h1::object::sort_item` of the depth its record's entry takes (`first_person_items::Native::depth`: the part's centre along the view's forward, negated, less the record's depth bias, the same sum as a Halo 2 object entry), tie 0 |
 | Blend | Halo 1's eight framebuffer blend functions (alpha blend, multiply, double multiply, add, subtract, component min, component max, alpha-multiply add) as `wgpu::BlendState` in one table, `h1::blend::state` |
 | Fade | Halo 1's framebuffer fade (none, when perpendicular, when parallel) times the fade source, applied the way each blend needs: to alpha, towards white, towards grey or to colour |
 | Depth | read, never written; a decal flag adds the depth bias |
@@ -611,9 +658,10 @@ and the `shader.preview` answers
 ## Not verified
 
 - Which environment routine is which pass, and every **S** row above.
-- What guest code still reads a material's shader as a `shad` (sound
-  material lookups, effects on impact, decal placement). The foundation
-  slice boots a level whose materials name H1 groups and fixes what faults.
+- What sim code reads a material's shader as a `shad` (sound material
+  lookups, effects on impact, decal placement). The render's reads are
+  guarded ("Objects in the frame"); a level whose materials name H1 groups
+  is booted to find the sim's.
 - That the map build lays a stored as-is tag out in a Halo 2 map (its
   12-byte block fields and 16-byte references): the tree holds them and
   the closure follows them, but no level names a native group yet.
@@ -691,7 +739,7 @@ code and its row of losses in the Halo 1 docs, and attaches Studio renders.
   (`H1Look.bitmaps` is empty), the fog colour is black (**S**), and a
   part without a lightmap page draws unlit. `object_program::h1_look` and
   `H1Look::transparent_entry` give an object material its look and
-  transparent-list entry; the model stays on the guest, refused by name.
+  transparent-list entry; the frame draws the part ("Objects in the frame").
   Studio: `shader.preview`, `view.stats` and `check.run` area `shaders`.
   Tests: `tags` `h1_foundation_*` (group switch), `native-render`
   `tests/h1_foundation.rs` (looks, slot, sort class, blend table, fade,
@@ -699,7 +747,7 @@ code and its row of losses in the Halo 1 docs, and attaches Studio renders.
   through the world binding on a headless device, the view block, the
   transparent entries, the object look), `scenario-edit` `h1_look`,
   `studio` `the_shaders_area_and_view_stats_answer_for_the_nine_groups`.
-- **Not built:** the game frame calling the object binding (`h1/object.rs`) and the guest transparent-list entry for an object part; a placement of an H1 material in the world
+- **Not built:** a placement of an H1 material in the world
   pass, a sorted transparent in the world (a world part of a transparent
   group draws in its batch order, unsorted, until a family slice puts the
   world's transparents in the list), the planar mirror and relit or sun
@@ -793,9 +841,11 @@ code and its row of losses in the Halo 1 docs, and attaches Studio renders.
   `tests/h1_plasma.rs`, `h1/object.rs`; deletes the `spla` arm of
   `read_h1_maps`; `spla` is in `NATIVE_GROUPS`.
 - **Built:** reference, WGSL, look, the object vertex and part binding, and
-  GPU-vs-reference draws on a headless device. Not built: the frame calling
-  the binding, so `model.render` (the H2 object path) cannot draw it yet;
-  render a model with a `shield plasma` shader at two times once it is wired.
+  GPU-vs-reference draws on a headless device; the frame draws a world
+  object's plasma part (`h1::objects`, `tests/h1_objects.rs`). Not built:
+  the object's functions and change colours (it draws with none), and
+  Studio's `model.render`, which has no family pass, so the render of a
+  model with a `shield plasma` shader at two times waits for it.
 - **Accept:** the noise curve and colour match the reference;
   `model.render` of an object carrying a plasma shader at two times.
 

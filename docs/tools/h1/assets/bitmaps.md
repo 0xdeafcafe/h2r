@@ -37,6 +37,19 @@ the size. Every image on `bloodgulch` and `dangercanyon` is external, and
 every `bitm` tag is itself a resource of `bitmaps.map`. `Bitmap::read`,
 `Bitmap::pixels` and `H1Map::image_pixels` read both builds the same way.
 
+**CE-V (layout):** a Custom Edition image (flag `0x100`; or uncompressed
+with neither the swizzled nor the linear flag) stores every mip level down to
+1x1, tight: each level at its own width, a DXT level below 4x4 being one
+block, then the next level, and each cube face's whole chain after the one
+before, with no 64-byte row pad, no 128-byte face alignment and no stop at
+the first one-block level. V: all 1467 images of `bitmaps.map` (DXT 839,
+uncompressed 628; 2D, volume and cube) have `pixel_size` equal to this chain
+exactly. Halo 2's DXT rule (stop at one block, 128-byte faces) gives 16808 for
+`levels\b30\bitmaps\reflection water` (64x64 DXT1 cube, 6 mips); the file
+holds 16464. `h1_assets::bitmaps::decode::packed` tells the layout and
+`decode_image` decodes each level as an image of its size. The `#[ignore]`
+test `ce_models_read_and_ce_bitmaps_are_tight_chains` checks it per map.
+
 ## `bitm` header (`0x6c` bytes)
 
 | Offset | Type | Field | Evidence |

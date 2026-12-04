@@ -89,6 +89,8 @@ pub(super) struct State {
     /// The object tag the standing object was made from.
     stands_for: Option<TagId>,
     object: Option<ObjectId>,
+    /// Where (and facing) the standing object was made.
+    stood_at: Option<([f32; 3], Option<f32>)>,
     /// The object tag last asked for, so a refused spawn is not retried
     /// every frame.
     tried: Option<TagId>,
@@ -127,6 +129,9 @@ impl Play {
             return Scene::Nowhere;
         };
         if map.eq_ignore_ascii_case(STAGE_MAP) {
+            if let Some(stand) = &app.pairing.stand {
+                return stand.clone();
+            }
             return STAGE
                 .get_or_init(|| Scene::stage().ok())
                 .clone()
@@ -243,26 +248,39 @@ impl Play {
         opened: bool,
     ) {
         let object = self.subject.object;
+        let spot = place.and_then(|p| {
+            p.at.map(|at| {
+                let pos = if p.scene == "level" {
+                    super::ground(app, at)
+                } else {
+                    [at[0], at[1], at[2] + LIFT]
+                };
+                (pos, p.yaw)
+            })
+        });
+        // A stand the pad, bay or facing of which `tag.open` changed: what
+        // stands is taken off and made again where it is asked.
+        let moved = self.subject.stood_at.is_some() && self.subject.stood_at != spot;
         if let Some(id) = object
-            && want.map(|w| w.0) != self.subject.stands_for
+            && (moved || want.map(|w| w.0) != self.subject.stands_for)
         {
             // What stands is not what the subject wants: it goes first.
+            if moved {
+                self.subject.tried = None;
+            }
             self.subject_send(What::Delete, sim::OBJECT_DELETE, json!({"id": id.to_string()}));
             return;
         }
         if object.is_none() {
             self.subject.owed.respawn = false;
-            if let (Some((spawn, kind)), Some(place)) = (want, place)
+            if let (Some((spawn, kind)), Some(_)) = (want, place)
                 && (self.subject.tried != Some(spawn) || opened)
-                && let Some(at) = place.at
+                && spot.is_some()
             {
                 self.subject.tried = Some(spawn);
-                let pos = if place.scene == "level" {
-                    super::ground(app, at)
-                } else {
-                    [at[0], at[1], at[2] + LIFT]
-                };
-                let params = spawn_params(format!("{:#010x}", spawn.0), pos, place.yaw);
+                let (pos, yaw) = spot.unwrap_or(([0.0; 3], None));
+                self.subject.stood_at = spot;
+                let params = spawn_params(format!("{:#010x}", spawn.0), pos, yaw);
                 self.subject_send(What::Spawn { tag: spawn, kind }, sim::SPAWN, params);
                 return;
             }
@@ -318,6 +336,7 @@ impl Play {
                 // Gone or already gone: nothing stands either way.
                 self.subject.object = None;
                 self.subject.stands_for = None;
+                self.subject.stood_at = None;
                 self.subject.counts.deletes += 1;
                 if let Err(e) = result {
                     self.subject.failure = Some(format!("{}: {e}", flight.what.id()));

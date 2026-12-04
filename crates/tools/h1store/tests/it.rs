@@ -498,3 +498,16 @@ fn a_key_that_is_stored_later_is_no_longer_errored() {
     assert!(matches!(s.decide(&x, &a, h(1)).unwrap(), Action::Reuse { .. }));
     assert!(!s.is_errored(&x));
 }
+
+#[test]
+fn a_level_imported_again_drops_only_its_own_errors() {
+    let (_d, mut s) = open();
+    // A key no converter makes any more (a shader now in its own group).
+    let gone = k("x\\old");
+    let other = k("x\\other");
+    s.record_error("a10", &gone, "boom").unwrap();
+    s.record_error("a30", &other, "boom").unwrap();
+    s.clear_level_errors("a10");
+    assert!(!s.is_errored(&gone), "found again, or not at all");
+    assert!(s.is_errored(&other), "another level's error stands");
+}

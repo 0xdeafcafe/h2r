@@ -204,12 +204,48 @@ fn bad_images_are_refused() {
         ..short.clone()
     };
     assert!(decode_image(&white, &[0u8; 64]).is_err());
-    // neither swizzled nor linear
-    let neither = Image {
-        flags: 1,
-        ..short.clone()
-    };
-    assert!(decode_image(&neither, &[0u8; 64]).is_err());
+}
+
+/// Custom Edition's uncompressed images are neither swizzled nor linear: each
+/// level is tight row-major, one after the other, each cube face after the
+/// one before. A 2x1 then 1x1 A8R8G8B8 chain, not Morton ordered (the 2x2
+/// base's texels would be) and not padded to 64-byte rows.
+#[test]
+fn a_custom_edition_image_is_tight_rows_level_after_level() {
+    const PACKED: u16 = 0x1;
+    let img = image(11, 0, [2, 2, 1], 1, PACKED);
+    assert_eq!(layout_len(&img).unwrap(), 16 + 4);
+    let mut px = vec![0u8; 20];
+    // Row-major: B, G, R, A of (0,0), (1,0), (0,1), (1,1), then the 1x1.
+    for (t, b) in [10u8, 20, 30, 40, 50].into_iter().enumerate() {
+        px[4 * t..4 * t + 4].copy_from_slice(&[b, 0, 0, 255]);
+    }
+    let l = decode_image(&img, &px).unwrap();
+    assert_eq!(l.len(), 2);
+    let base: Vec<u8> = l[0].rgba.chunks(4).map(|p| p[2]).collect();
+    assert_eq!(base, [10, 20, 30, 40]);
+    assert_eq!((l[1].level, l[1].width, l[1].rgba[2]), (1, 1, 50));
+    // A cube's faces follow one another with no alignment.
+    let cube = image(11, 2, [1, 1, 1], 0, PACKED);
+    assert_eq!(layout_len(&cube).unwrap(), 6 * 4);
+    let px: Vec<u8> = (0..6u8).flat_map(|f| [f * 10, 0, 0, 255]).collect();
+    let l = decode_image(&cube, &px).unwrap();
+    assert_eq!(l.len(), 6);
+    assert_eq!(l[5].face, 5);
+    assert_eq!(l[5].rgba[2], 50);
+    // Too few bytes are refused.
+    assert!(decode_image(&img, &px[..19]).is_err());
+    // P8 bump, packed: the index as luminance, as on Xbox.
+    let bump = image(17, 0, [2, 1, 1], 0, PACKED);
+    let l = decode_image(&bump, &[0x10, 0x20]).unwrap();
+    assert_eq!((l[0].rgba[0], l[0].rgba[4]), (0x10, 0x20));
+    // An external DXT cube keeps every level down to 1x1 (one block each),
+    // tight, with no face alignment: 4x4 with two mips is 3 blocks a face.
+    let dxt = image(14, 2, [4, 4, 1], 2, DXT | 0x100);
+    assert_eq!(layout_len(&dxt).unwrap(), 6 * 3 * 8);
+    let l = decode_image(&dxt, &vec![0u8; 6 * 3 * 8]).unwrap();
+    assert_eq!(l.len(), 18);
+    assert_eq!((l[2].level, l[2].width, l[2].face), (2, 1, 0));
 }
 
 #[test]

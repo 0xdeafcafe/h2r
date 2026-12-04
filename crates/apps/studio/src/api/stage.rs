@@ -35,7 +35,7 @@ use crate::play::stage::{self, FIRST_SHOT, Group, Item, PlaceError, Plan, Prefli
 #[derive(Default)]
 pub struct Stage;
 
-const METHODS: [MethodDef; 6] = [
+const METHODS: [MethodDef; 8] = [
     def(
         m::STAGE_STATUS,
         "The content stage: whether its package is built (and its key), the own game (none, starting or running, its socket), whether the stage is the map the own game has loaded, and what refuses it on this machine (a data root in a Git checkout, no disc, no h2 image). Reads the game only when it is running",
@@ -52,9 +52,9 @@ const METHODS: [MethodDef; 6] = [
     ),
     def(
         m::STAGE_SHOOT,
-        "Run the own game to map tick 90, pause, and from each camera of the bay (every one and first, or the named shots) capture that tick in retail and in vibey lighting; first is the player's own view with the HUD (the private view released, camera null). PNGs are copied to out (default <cache>/studio/stage/runs/<run>/) as <bay>-<shot>-<lighting>.png, and the game is resumed. REFUSED when the own game is not running on the stage (stage.open), and when out is inside a Git checkout",
-        r#"{"shots?":"[string]","bay?":"string","out?":"string"}"#,
-        r#"{"bay":"string","tick":"integer","dir":"path","shots":"[{name,lighting,path,size,tick,camera:{eye,yaw,pitch,fov}|null}]"}"#,
+        "Run the own game to map tick 90, pause, and from each camera of the bay (every one and first, or the named shots) capture that tick in retail and in vibey lighting; first is the player's own view with the HUD (the private view released, camera null). With frames (the film of the standing object: see stage.act and docs/apps/studio/content-stage.md, Looking at one object), it instead pauses, puts camera (a preset of the bay or at/look/fov; default the front preset), captures frame 0, then steps every ticks and captures again, each frame with the object's state from world.object (object, default the subject's standing object; node picks one of its pose nodes), and writes a contact sheet of the frames; retail lighting only. PNGs are copied to out (default <cache>/studio/stage/runs/<run>/) as <bay>-<shot>-<lighting>.png, and the game is resumed. REFUSED when the own game is not running on the stage (stage.open), and when out is inside a Git checkout",
+        r#"{"shots?":"[string]","bay?":"string","out?":"string","frames?":"integer 1-64","every?":"integer ticks 1-600 (default 10)","camera?":"{preset}|{at,look?,fov?}","object?":"string","node?":"integer"}"#,
+        r#"{"bay":"string","tick?":"integer","dir":"path","shots?":"[{name,lighting,path,size,tick,camera:{eye,yaw,pitch,fov}|null}]","object?":"string (with frames)","camera?":"{preset}|{at,look,fov} (with frames)","every?":"integer (with frames)","sheet?":"path|null (with frames)","frames?":"[{frame,tick,path,state:{pos,velocity,functions,animation,node,missing}}] (with frames)"}"#,
         r#"{"shots":["ground"],"out":"$OUT/stage"}"#,
     ),
     def(
@@ -78,6 +78,8 @@ const METHODS: [MethodDef; 6] = [
         r#"{"accepted?":"integer","cleared?":"boolean","content":"string","key?":"string","tier?":"string","dir":"path"}"#,
         r#"{"accept":true,"content":"pogo"}"#,
     ),
+    super::stage_act::ACT,
+    super::stage_act::CAMERA,
 ];
 
 impl Provider for Stage {
@@ -94,6 +96,8 @@ impl Provider for Stage {
             m::STAGE_LISTEN => listen(app, &p),
             m::STAGE_RUN => run(app, &p),
             m::STAGE_GOLDEN => golden(app, &p),
+            m::STAGE_ACT => super::stage_act::act(app, &p),
+            m::STAGE_CAMERA => super::stage_act::camera(app, &p),
             _ => return None,
         })
     }
@@ -227,7 +231,43 @@ fn names(p: &P) -> Result<Vec<String>, agent_proto::RpcError> {
         .collect()
 }
 
+/// Where a shot's PNGs go: `out`, else a new run under the cache's
+/// `studio/stage/runs/`.
+pub(super) fn out_dir(p: &P) -> Result<PathBuf, agent_proto::RpcError> {
+    Ok(match p.opt_str("out")? {
+        Some(out) => PathBuf::from(out),
+        None => {
+            let run = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            studio_proto::output_dir()
+                .join("stage")
+                .join("runs")
+                .join(run.to_string())
+        }
+    })
+}
+
+/// The own game, connected, with the stage the map it has loaded.
+pub(super) fn stage_game(app: &App) -> Result<agent_proto::Client, agent_proto::RpcError> {
+    let mut game = game_on(app)?;
+    let map = stage::loaded(&mut game).map_err(|e| err(code::FAILED, e))?;
+    if !map.as_deref().is_some_and(stage::is_stage) {
+        return Err(err(
+            code::REFUSED,
+            format!(
+                "the stage is not the loaded map ({}): stage.open loads it",
+                map.as_deref().unwrap_or("none")
+            ),
+        ));
+    }
+    Ok(game)
+}
+
 fn shoot(app: &mut App, p: &P) -> Reply {
+    if p.has("frames") {
+        return super::stage_act::film(app, p);
+    }
     let bay = stage::bay_or_default(p.opt_str("bay")?).to_owned();
     let mut shots = names(p)?;
     // `first` is the player's view, not a camera of the layout: taken when
@@ -241,18 +281,7 @@ fn shoot(app: &mut App, p: &P) -> Reply {
     } else {
         stage::cameras(&layout, &bay, &shots).map_err(|e| err(code::INVALID_PARAMS, e))?
     };
-    let out = match p.opt_str("out")? {
-        Some(out) => PathBuf::from(out),
-        None => {
-            let run = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |d| d.as_secs());
-            studio_proto::output_dir()
-                .join("stage")
-                .join("runs")
-                .join(run.to_string())
-        }
-    };
+    let out = out_dir(p)?;
     super::docs::outside_git(&out.join("shot.png"))?;
     let endpoint = running(app).ok_or_else(|| {
         err(
@@ -275,7 +304,7 @@ fn shoot(app: &mut App, p: &P) -> Reply {
 }
 
 /// The stage's game connected, or `REFUSED` naming `stage.open`.
-fn game_on(app: &App) -> Result<agent_proto::Client, agent_proto::RpcError> {
+pub(super) fn game_on(app: &App) -> Result<agent_proto::Client, agent_proto::RpcError> {
     let endpoint = running(app).ok_or_else(|| {
         err(
             code::REFUSED,

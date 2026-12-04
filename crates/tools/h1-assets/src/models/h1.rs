@@ -11,11 +11,23 @@ use crate::models::{Error, Result};
 pub trait Memory {
     /// `len` bytes at a tag-data address.
     fn read(&self, address: u32, len: usize) -> Result<&[u8]>;
+
+    /// Custom Edition's model data, `(vertices, indices)`: `Some` makes
+    /// every model read as a PC `mod2` (gbxmodel), whose parts are
+    /// [`PC_PART_LEN`] bytes and keep their vertices and strips here
+    /// rather than in tag memory. `None` (the default) is an Xbox `mode`.
+    fn pc_model_data(&self) -> Option<(&[u8], &[u8])> {
+        None
+    }
 }
 
 impl Memory for h1map::H1Map {
     fn read(&self, address: u32, len: usize) -> Result<&[u8]> {
         h1map::H1Map::read(self, address, len).map_err(Error::H1)
+    }
+
+    fn pc_model_data(&self) -> Option<(&[u8], &[u8])> {
+        h1map::H1Map::pc_model_data(self)
     }
 }
 
@@ -114,6 +126,9 @@ const REGION_LEN: usize = 0x4c;
 const PERMUTATION_LEN: usize = 0x58;
 const GEOMETRY_LEN: usize = 0x30;
 const PART_LEN: usize = 0x68;
+/// Bytes per part of a PC `mod2`: the Xbox part, then the part's local node
+/// list (`+0x6b` count, `+0x6c` indices).
+pub const PC_PART_LEN: usize = 0x84;
 const SHADER_LEN: usize = 0x20;
 /// Bytes per compressed (Xbox) vertex.
 pub const COMPRESSED_VERTEX_LEN: usize = 0x20;
@@ -270,14 +285,15 @@ impl Model {
                 })
             })
             .collect::<Result<Vec<_>>>()?;
+        let pc = m.pc_model_data();
         let geometries = block(m, h, MODE_GEOMETRIES, GEOMETRY_LEN)?
             .into_iter()
             .map(|g| {
                 Ok(Geometry {
                     flags: u32_at(g, 0),
-                    parts: block(m, g, 0x24, PART_LEN)?
+                    parts: block(m, g, 0x24, if pc.is_some() { PC_PART_LEN } else { PART_LEN })?
                         .into_iter()
-                        .map(|p| read_part(m, p))
+                        .map(|p| read_part(m, p, pc))
                         .collect::<Result<Vec<_>>>()?,
                 })
             })
@@ -349,7 +365,7 @@ impl Model {
     }
 }
 
-fn read_part<M: Memory + ?Sized>(m: &M, p: &[u8]) -> Result<Part> {
+fn read_part<M: Memory + ?Sized>(m: &M, p: &[u8], pc: Option<(&[u8], &[u8])>) -> Result<Part> {
     // Vertices: the tag's own blocks when present (as in source tags),
     // otherwise the cache's vertex buffer (Xbox: compressed, 32 bytes).
     let unc = block(m, p, 0x20, UNCOMPRESSED_VERTEX_LEN)?;
@@ -366,9 +382,19 @@ fn read_part<M: Memory + ?Sized>(m: &M, p: &[u8]) -> Result<Part> {
         }
         if count == 0 {
             Vec::new()
+        } else if let Some((vertices, _)) = pc {
+            pc_vertices(p, kind, count, vertices)?
         } else {
             if kind != 5 {
-                return Err(Error::Unsupported(format!("cache vertex type {kind}")));
+                // Custom Edition's plasma cannon is type 4 (the 68-byte
+                // vertex). Its part's `+0x64` is not a table address in
+                // tag memory (infinity.map: 0x33f680, below the tag data
+                // that starts at 0x40440000), so the vertices are in the
+                // map's model data, which this reader does not follow.
+                // docs/tools/h1/objects/models.md, "Halo 1 Xbox `mode`".
+                return Err(Error::Unsupported(format!(
+                    "cache vertex type {kind} (the part's vertex entry is outside tag memory: Custom Edition's own model data layout is not read)"
+                )));
             }
             let entry = m.read(u32_at(p, 0x64), 8)?;
             let bytes = m.read(u32_at(entry, 4), count * COMPRESSED_VERTEX_LEN)?;
@@ -395,7 +421,12 @@ fn read_part<M: Memory + ?Sized>(m: &M, p: &[u8]) -> Result<Part> {
             if n > 0x20000 {
                 return Err(Error::Invalid(format!("strip of {n} triangles")));
             }
-            m.read(u32_at(p, 0x4c), (n + 2) * 2)?
+            let bytes = match pc {
+                // PC: `+0x4c` is the strip's offset in the index data.
+                Some((_, indices)) => at_range(indices, u32_at(p, 0x4c), (n + 2) * 2, "strip")?,
+                None => m.read(u32_at(p, 0x4c), (n + 2) * 2)?,
+            };
+            bytes
                 .chunks_exact(2)
                 .map(|c| u16::from_le_bytes([c[0], c[1]]))
                 .collect()
@@ -410,6 +441,45 @@ fn read_part<M: Memory + ?Sized>(m: &M, p: &[u8]) -> Result<Part> {
         vertices,
         strip,
     })
+}
+
+/// `len` bytes at `offset` of a PC model data region.
+fn at_range<'a>(data: &'a [u8], offset: u32, len: usize, what: &'static str) -> Result<&'a [u8]> {
+    (offset as usize)
+        .checked_add(len)
+        .and_then(|end| data.get(offset as usize..end))
+        .ok_or_else(|| Error::Invalid(format!("{what} at {offset:#x}+{len:#x} is outside the model data")))
+}
+
+/// A PC part's vertices: type 4, the 68-byte uncompressed vertex, at
+/// `+0x64` in the vertex data. The vertices' node indices are into the
+/// part's local node list (`+0x6b` count, `+0x6c` bytes) when it has one,
+/// and into the model's nodes when it has none.
+fn pc_vertices(p: &[u8], kind: u32, count: usize, vertices: &[u8]) -> Result<Vec<Vertex>> {
+    if kind != 4 {
+        return Err(Error::Unsupported(format!("PC vertex type {kind}")));
+    }
+    let bytes = at_range(vertices, u32_at(p, 0x64), count * UNCOMPRESSED_VERTEX_LEN, "vertices")?;
+    let local = usize::from(p[0x6b]);
+    let list = &p[0x6c..0x6c + 22];
+    let global = |n: i16| -> Result<i16> {
+        if local == 0 {
+            return Ok(n);
+        }
+        match usize::try_from(n) {
+            Err(_) => Ok(-1),
+            Ok(i) if i < local.min(22) => Ok(i16::from(list[i])),
+            Ok(i) => Err(Error::Invalid(format!("local node {i} of {local}"))),
+        }
+    };
+    bytes
+        .chunks_exact(UNCOMPRESSED_VERTEX_LEN)
+        .map(|b| {
+            let mut v = uncompressed_vertex(b);
+            v.nodes = [global(v.nodes[0])?, global(v.nodes[1])?];
+            Ok(v)
+        })
+        .collect()
 }
 
 /// The 32-byte Xbox vertex: position, three packed vectors, i16 texcoords,

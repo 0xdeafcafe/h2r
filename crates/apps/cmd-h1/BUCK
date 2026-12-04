@@ -110,6 +110,7 @@ workspace_test(
         "//crates/tools/workspace:workspace",
         "//third-party/rust:anyhow",
         "//third-party/rust:sha2-0_10",
+        "//third-party/rust:tempfile",
         "//third-party/rust:toml",
     ] + select({
         "config//os:linux": [

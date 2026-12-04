@@ -40,6 +40,7 @@ mod projects;
 mod review;
 mod chat;
 mod stage;
+mod stage_act;
 pub(crate) mod stage_checks;
 mod collision;
 mod colours;

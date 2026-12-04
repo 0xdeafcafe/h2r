@@ -15,16 +15,20 @@ map.workspace = true
 thiserror.workspace = true
 audio = { path = "../../platform/audio", default-features = false }
 h1-contract.workspace = true
+font = { path = "../../formats/font" }
 
 [dev-dependencies]
 xiso.workspace = true
 tempfile = "3"
-font = { path = "../../formats/font" }
 png.workspace = true
 
 [[test]]
 name = "bitmaps_real_disc"
 path = "tests/bitmaps/real_disc.rs"
+
+[[test]]
+name = "glyphs_preview_disc"
+path = "tests/glyphs/preview_disc.rs"
 
 [[test]]
 name = "sounds_fields_disc"

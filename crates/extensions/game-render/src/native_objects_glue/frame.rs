@@ -312,6 +312,10 @@ impl Glue {
         );
         let mut slot = 0;
         let mut candidates = Vec::new();
+        // The Halo 1 parts the walk handed over, for the family's stages.
+        let mut h1 = H1Draws::new(mem, builder.view().map(|v| v.camera.position));
+        let h1_parts = Arc::clone(&models.h1);
+        let h1_resident = h1_parts.lock().unwrap_or_else(|e| e.into_inner());
         for (object, model, sections) in &extracted {
             let (handle, model) = (object.handle, *model);
             let Some(cover) = coverage.get(&TagId(model)) else {
@@ -427,10 +431,14 @@ impl Glue {
                         }
                     }
                 }
+                for part in &section.native {
+                    h1.add(h1_resident.as_ref(), model, section, part, &mut made);
+                }
             }
             note(handle, DrawNote::Instanced(made));
         }
         drop(coverage);
+        drop(h1_resident);
 
         // Each layer's items, one per pass of the part's layer at its
         // level (`LayerItem::pass`), with the candidate each came from.
@@ -676,7 +684,8 @@ impl Glue {
                 later.push((layer, planned, texaccum));
             }
         }
-        if !sorted_planned.is_empty() {
+        // The Halo 1 transparents join Halo 2's entries in the one list.
+        if !sorted_planned.is_empty() || !h1.sorted.is_empty() {
             let texaccum = frame_accumulation(&sorted_planned);
             let entries = sorted_entries(sorted_planned, &sorted_from, |i| {
                 candidates[i]
@@ -689,6 +698,8 @@ impl Glue {
                     models: Some(Arc::clone(&layer_models)),
                     texaccum,
                     entries,
+                    h1: std::mem::take(&mut h1.sorted),
+                    h1_objects: Some(Arc::clone(&h1_parts)),
                 },
             );
         }
@@ -705,6 +716,18 @@ impl Glue {
                 },
             );
         }
+        // The Halo 1 opaque parts draw after layer 3's, depth-tested
+        // against them on the same W-buffer.
+        if !h1.opaque.is_empty() {
+            native_render::stage::frame_builder().push(native_render::stage::FrameOp::Stage {
+                slot: frame_types::SlotAt { slot: frame_types::Slot::Opaque, view: view_index },
+                stage: Box::new(native_render::h1::objects::ObjectStage {
+                    objects: Arc::clone(&h1_parts),
+                    draws: std::mem::take(&mut h1.opaque),
+                    pass: native_render::passes::Pass::Objects,
+                }),
+            });
+        }
         for (layer, planned, texaccum) in later {
             crate::native_layers_glue::push_object_layer(
                 view_index,
@@ -714,6 +737,78 @@ impl Glue {
                 planned,
                 texaccum,
             );
+        }
+    }
+}
+
+/// A view's Halo 1 object draws (docs/rewrites/native-render/h1-shaders.md,
+/// "Objects in the frame"): each part the item walk handed over
+/// (`first_person_items::Native`, never read as a `shad`) whose part is
+/// resident in the family's pass, opaque or keyed for the sorted list.
+struct H1Draws {
+    /// The eye and the render clock (seconds); `None` when either does not
+    /// read, and the parts draw nothing.
+    at: Option<([f32; 3], f32)>,
+    opaque: Vec<native_render::h1::objects::Draw>,
+    sorted: Vec<crate::native_layers_glue::SortedH1>,
+}
+
+impl H1Draws {
+    fn new(mem: &dyn GuestMemory, eye: Option<[f32; 3]>) -> Self {
+        let time = native_render::layer_pass::render_time(&crate::native_world_glue::ReadMemory(mem));
+        Self { at: eye.zip(time.map(|t| t as f32)), opaque: Vec::new(), sorted: Vec::new() }
+    }
+
+    /// Part `native` of `section` of `model`: drawn by its look, or named
+    /// in the object's note and the gap log.
+    fn add(
+        &mut self,
+        resident: Option<&native_render::h1::objects::H1Objects>,
+        model: u32,
+        section: &render_bridge::native_scene_lists::DisplaySection,
+        native: &engine::render::light_gather::first_person_items::Native,
+        made: &mut Instanced,
+    ) {
+        use native_render::h1::{look::Family, objects::Draw};
+        made.parts += 1;
+        let s = section.section;
+        let Ok(part) = u8::try_from(native.part) else {
+            made.skip(|| format!("section {s} halo 1 part {}: past an item key's parts", native.part));
+            return;
+        };
+        let key = (model, s, part);
+        let Some(look) = resident.and_then(|r| r.look(key)) else {
+            log_render_gap(format!("model {model:#x} section {s} part {part}: halo 1 shader {:#x} has no resident part", native.shader));
+            made.skip(|| format!("section {s} part {part}: halo 1 part not resident"));
+            return;
+        };
+        let Some((eye, time)) = self.at else {
+            log_render_gap("halo 1 object parts: the view's eye or the render clock does not read".to_owned());
+            made.skip(|| format!("section {s} part {part}: no eye or render clock for its halo 1 draw"));
+            return;
+        };
+        if look.family == Family::Plasma {
+            logging::warn_once!(
+                target: "native_objects",
+                "halo 1 spla on an object draws with no object: its functions A to D and change colours are not read yet (intensity 1, no offset, white)"
+            );
+        }
+        let draw = Draw { key, palette: section.rows.clone(), object: None, time, eye };
+        match look.transparent_entry() {
+            None => {
+                made.opaque += 1;
+                self.opaque.push(draw);
+            }
+            Some(entry) => {
+                made.items += 1;
+                // Halo 2's class for an object transparent and the depth its
+                // record's entry would take, so the two sort as one list.
+                let item = native_render::h1::object::sort_item(entry, native.depth, 0);
+                self.sorted.push(crate::native_layers_glue::SortedH1 {
+                    key: SortKey { class: item.class, depth: item.depth, tie: 0, plane: None, position: native.centre },
+                    draw,
+                });
+            }
         }
     }
 }

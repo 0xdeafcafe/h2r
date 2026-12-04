@@ -201,6 +201,14 @@ fn a_level_puts_the_shaders_the_asset_stage_left_to_it() {
 }
 
 #[test]
+fn a_level_puts_the_collections_its_spawns_name() {
+    // Halo 1 has no tag a collection converts from: the level builds it.
+    for g in [b"itmc", b"vehc"] {
+        assert!(level_made(&k(g, "h1\\item collections\\single weapons\\pistol"), false));
+    }
+}
+
+#[test]
 fn a_ce_folder_may_hold_its_maps_in_a_maps_folder() {
     let d = tempfile::tempdir().unwrap();
     assert_eq!(ce_dir(d.path()), d.path());

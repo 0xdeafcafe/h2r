@@ -338,6 +338,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
     };
     let mut scripting: Option<Result<Option<h1campaign::Scripting>, String>> = None;
     let mut donors: Option<Result<h1campaign::donor::Donors, String>> = None;
+    let mut glyphs = WeaponGlyphs::start(r.data, r.force);
     for s in wanted {
         let opened = match open_source(disc.as_mut(), s) {
             Ok(o) => o,
@@ -355,6 +356,8 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
                 continue;
             }
         };
+        // Imported already or not, the map's weapons are drawn if the set lacks them.
+        glyphs.draw(&opened.h1, &s.stem, say);
         if !r.force && !stale && store.source_done(s.kind, &opened.sha, &version) {
             let line = SourceReport {
                 stem: s.stem.clone(),
@@ -393,11 +396,68 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
             .add_source(s, &opened.name, &opened.sha, std::slice::from_ref(&s.stem))
             .map_err(|e| anyhow!("{e}"))?;
     }
+    glyphs.finish(say)?;
     if r.only.is_empty() {
         store.set_converter(&version).map_err(|e| anyhow!("{e}"))?;
     }
     store.commit().map_err(|e| anyhow!("{e}"))?;
     Ok(sum)
+}
+
+/// The Halo 1 weapon glyphs, drawn from the weapons' own models as the
+/// sources are opened and kept at [`content::store::h1_weapon_glyphs`]
+/// (docs/platform/input/button-icons.md, "Halo 1 weapon glyphs"). A weapon a
+/// source has that cannot be drawn is said once, by name; the glyphs of the
+/// other weapons stay.
+struct WeaponGlyphs {
+    file: PathBuf,
+    before: h1_assets::glyphs::Set,
+    set: h1_assets::glyphs::Set,
+    said: BTreeSet<usize>,
+}
+
+impl WeaponGlyphs {
+    /// The set kept from earlier imports, or none with `force`.
+    fn start(data: &Path, force: bool) -> Self {
+        let file = content::store::h1_weapon_glyphs(data);
+        let before = if force {
+            Default::default()
+        } else {
+            h1_assets::glyphs::Set::read(&file).unwrap_or_default()
+        };
+        Self {
+            file,
+            set: before.clone(),
+            before,
+            said: BTreeSet::new(),
+        }
+    }
+
+    fn draw(&mut self, map: &H1Map, stem: &str, say: &mut dyn FnMut(String)) {
+        for d in h1_assets::glyphs::add_to(&mut self.set, map) {
+            if let Err(e) = d.result
+                && self.said.insert(d.slot)
+            {
+                say(format!("{stem}: no weapon glyph: {e}"));
+            }
+        }
+    }
+
+    /// The grenades added, the set written if it changed.
+    fn finish(self, say: &mut dyn FnMut(String)) -> Result<()> {
+        let set = h1_assets::glyphs::with_grenades(self.set);
+        if set == self.before {
+            return Ok(());
+        }
+        set.write(&self.file)
+            .with_context(|| format!("writing {}", self.file.display()))?;
+        say(format!(
+            "{} weapon glyphs written to {}",
+            set.len(),
+            self.file.display()
+        ));
+        Ok(())
+    }
 }
 
 /// One source being imported.
@@ -426,6 +486,9 @@ impl Cx<'_> {
         let mut counts = Counts::default();
         let mut variants: BTreeMap<TagKey, String> = BTreeMap::new();
         let mut errors = 0;
+        // This source's errors are found again: one an earlier import
+        // recorded, since fixed or no longer reached, refuses nothing.
+        self.store.clear_level_errors(&self.source.stem);
         errors += self.assets(&mut counts, &mut variants);
         errors += self.objects(&mut counts, &mut variants);
         let result = self.level(&mut counts, &mut variants);
@@ -713,13 +776,19 @@ impl Cx<'_> {
 }
 
 /// Whether a tag the level conversion built is put with the level: the
-/// bitmaps and text only this level has, and the shaders the asset stage
-/// leaves to the structure they are drawn on (a layout whose stem the build
-/// generates: the glass's clear stem, the terrain's detail program), with
-/// the generated stems and passes they name. `held`: the store has the key
-/// (or its error) already, so an asset converter made it.
+/// bitmaps and text only this level has, the item and vehicle collections
+/// its netgame equipment and vehicle spawns name (no Halo 1 asset gives
+/// them), and the shaders the asset stage leaves to the structure they are
+/// drawn on (a layout whose stem the build generates: the glass's clear
+/// stem, the terrain's detail program), with the generated stems and passes
+/// they name. `held`: the store has the key (or its error) already, so an
+/// asset converter made it.
 fn level_made(k: &TagKey, held: bool) -> bool {
-    !held && matches!(&k.group.0, b"bitm" | b"unic" | b"shad" | b"stem" | b"spas")
+    !held
+        && matches!(
+            &k.group.0,
+            b"bitm" | b"unic" | b"shad" | b"stem" | b"spas" | b"itmc" | b"vehc"
+        )
 }
 
 fn note_variant(variants: &mut BTreeMap<TagKey, String>, k: &TagKey, out: &Outcome) {

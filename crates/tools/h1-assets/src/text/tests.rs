@@ -972,3 +972,190 @@ fn custom_edition_text_reads_from_loc_map() {
         eprintln!("{name}: {lists} ustr ({strings} strings), {hmts} hmt ({parts} parts), {fonts} font");
     }
 }
+
+// ---------------------------------------------------------------------------
+// Weapon glyphs in the pickup rows.
+
+/// An invented weapon model at address `at`: a body and a stock as two
+/// parts (vertices and triangles in the tag, as source tags have them), one
+/// node, and the muzzle and hand markers.
+fn weapon_model(at: u32) -> Vec<u8> {
+    fn alloc(b: &mut Vec<u8>, at: u32, bytes: &[u8]) -> u32 {
+        while !b.len().is_multiple_of(4) {
+            b.push(0);
+        }
+        let a = at + b.len() as u32;
+        b.extend(bytes);
+        a
+    }
+    fn blk(b: &mut [u8], field: usize, count: usize, address: u32) {
+        put(b, field, count as u32);
+        put(b, field + 4, address);
+    }
+    fn putf(b: &mut [u8], at: usize, v: &[f32]) {
+        for (i, x) in v.iter().enumerate() {
+            put(b, at + 4 * i, x.to_bits());
+        }
+    }
+    let mut b = vec![0u8; crate::models::h1::MODE_HEADER];
+    let mut node = vec![0u8; 0x9c];
+    node[..4].copy_from_slice(b"root");
+    for o in [0x20, 0x22, 0x24] {
+        node[o..o + 2].copy_from_slice(&(-1i16).to_le_bytes());
+    }
+    putf(&mut node, 0x34, &[0.0, 0.0, 0.0, 1.0]);
+    let nodes = alloc(&mut b, at, &node);
+    let mut markers = vec![0u8; 2 * 0x40];
+    for (i, (name, pos)) in [("primary trigger", [0.3f32, 0.0, 0.05]), ("left hand marine", [0.1, 0.0, -0.02])]
+        .into_iter()
+        .enumerate()
+    {
+        let mut inst = vec![0u8; 0x20];
+        putf(&mut inst, 4, &pos);
+        putf(&mut inst, 0x10, &[0.0, 0.0, 0.0, 1.0]);
+        let inst = alloc(&mut b, at, &inst);
+        markers[i * 0x40..i * 0x40 + name.len()].copy_from_slice(name.as_bytes());
+        blk(&mut markers[i * 0x40..], 0x34, 1, inst);
+    }
+    let markers = alloc(&mut b, at, &markers);
+    let mut perm = vec![0u8; 0x58];
+    perm[..6].copy_from_slice(b"__base");
+    for i in 0..5 {
+        perm[0x40 + 2 * i..0x42 + 2 * i].copy_from_slice(&0i16.to_le_bytes());
+    }
+    let perm = alloc(&mut b, at, &perm);
+    let mut region = vec![0u8; 0x4c];
+    region[..4].copy_from_slice(b"body");
+    blk(&mut region, 0x40, 1, perm);
+    let region = alloc(&mut b, at, &region);
+    let vertex = |p: [f32; 3]| {
+        let mut v = vec![0u8; 0x20];
+        putf(&mut v, 0, &p);
+        for o in [0xc, 0x10, 0x14] {
+            put(&mut v, o, 0x7fc0_0000);
+        }
+        v[0x1c] = 0;
+        v[0x1d] = 0xfd;
+        v[0x1e..0x20].copy_from_slice(&32767i16.to_le_bytes());
+        v
+    };
+    let mut parts = vec![0u8; 2 * 0x68];
+    for (k, (x, z, depth)) in [((0.0f32, 0.3f32), (0.0f32, 0.1f32), 0.0f32), ((0.0, 0.08), (-0.1, 0.0), 0.02)]
+        .into_iter()
+        .enumerate()
+    {
+        let verts = [
+            vertex([x.0, depth, z.0]),
+            vertex([x.1, depth, z.0]),
+            vertex([x.0, depth, z.1]),
+            vertex([x.1, depth, z.1]),
+        ]
+        .concat();
+        let verts = alloc(&mut b, at, &verts);
+        let mut rows = Vec::new();
+        for t in [[0u16, 1, 2], [3, 0xffff, 0xffff]] {
+            rows.extend(t.iter().flat_map(|i| i.to_le_bytes()));
+        }
+        let rows = alloc(&mut b, at, &rows);
+        let p = &mut parts[k * 0x68..(k + 1) * 0x68];
+        p[4..6].copy_from_slice(&(-1i16).to_le_bytes());
+        p[0xa..0xc].copy_from_slice(&(-1i16).to_le_bytes());
+        blk(p, 0x2c, 4, verts);
+        blk(p, 0x38, 2, rows);
+    }
+    let parts = alloc(&mut b, at, &parts);
+    let mut geo = vec![0u8; 0x30];
+    blk(&mut geo, 0x24, 2, parts);
+    let geo = alloc(&mut b, at, &geo);
+    blk(&mut b, 0xac, 2, markers);
+    blk(&mut b, 0xb8, 1, nodes);
+    blk(&mut b, 0xc4, 1, region);
+    blk(&mut b, 0xd0, 1, geo);
+    b
+}
+
+/// The assault rifle's pickup argument names its glyph's code unit, and a
+/// font patched with that glyph draws the row's last character as it.
+/// A weapon whose model is not there keeps the plain row.
+#[test]
+fn a_weapons_prompt_row_resolves_to_its_glyph() {
+    use crate::glyphs::{self, Set};
+    use crate::text::events::{self, Scope};
+    use font::h1_weapons;
+
+    let map = synth_map(vec![
+        tag(b"scnr", "fixture", |_| scenario()),
+        tag(b"hudg", "globals", |_| {
+            let mut bytes = vec![0; 0x100];
+            put(&mut bytes, 0xa0, SCNR_ID + 3);
+            put(&mut bytes, 0xb0, u32::MAX);
+            put(&mut bytes, 0xc0, u32::MAX);
+            put(&mut bytes, 0xfc, SCNR_ID + 2);
+            bytes
+        }),
+        tag(b"hmt ", "messages", |at| {
+            hmt_raw(
+                &[],
+                &[(1, 18), (1, 32), (1, 24), (1, 18), (1, 32), (1, 33)],
+                &[
+                    ("pickup", 0, 2),
+                    ("swap_weapon", 2, 1),
+                    ("remind_to_switch_weapons", 3, 1),
+                    ("swap_powerup", 4, 2),
+                ],
+                at,
+            )
+        }),
+        tag(b"ustr", "items", |at| {
+            ustr_tag(&["unused", "Picked up a rifle", "Picked up a pistol"], at)
+        }),
+        tag(b"mode", "weapons\\assault rifle\\assault rifle", weapon_model),
+        tag(b"weap", "weapons\\assault rifle\\assault rifle", |_| {
+            let mut bytes = vec![0; 0x490];
+            put(&mut bytes, 0x28 + 12, SCNR_ID + 4);
+            put(&mut bytes, 0x180, 1);
+            bytes
+        }),
+        // No model: no glyph to draw.
+        tag(b"weap", "weapons\\pistol\\pistol", |_| {
+            let mut bytes = vec![0; 0x490];
+            put(&mut bytes, 0x28 + 12, u32::MAX);
+            put(&mut bytes, 0x180, 2);
+            bytes
+        }),
+    ]);
+    let rifle = h1_weapons::slot_of_tag(b"weap", "weapons\\assault rifle\\assault rifle").unwrap();
+    assert_eq!(glyphs::drawable(&map, b"weap", "weapons\\assault rifle\\assault rifle"), Some(rifle));
+    assert_eq!(glyphs::drawable(&map, b"weap", "weapons\\pistol\\pistol"), None);
+
+    let events = events::read(&map, Scope::Multiplayer { weapons: true }).unwrap();
+    let glyph = char::from_u32(u32::from(h1_weapons::unit(rifle))).unwrap();
+    let rows: Vec<String> = events.entries.iter().map(|m| m.plain_text()).collect();
+    assert!(rows.contains(&format!("rifle {glyph}")), "{rows:?}");
+    assert!(rows.contains(&"pistol".to_string()), "{rows:?}");
+    assert!(
+        !rows.iter().any(|r| r.contains("pistol") && r.chars().any(|c| ('\u{e700}'..'\u{e800}').contains(&c))),
+        "{rows:?}"
+    );
+
+    // The glyph the import draws, in a font the `glyphs` kit patched.
+    let mut set = Set::new();
+    let drawn = glyphs::add_to(&mut set, &map);
+    // The pistol has no model: named, not skipped.
+    let pistol = drawn.iter().find(|d| d.slot != rifle).unwrap();
+    assert!(matches!(pistol.result, Err(glyphs::Error::NoModel(_))));
+    drawn.iter().find(|d| d.slot == rifle).unwrap().result.as_ref().unwrap();
+    let g = set.get(rifle).unwrap().clone();
+    assert!(g.is_retail_shaped());
+    let mut blank = vec![0; font::RECORDS_OFFSET + font::RECORD_LEN];
+    let mut at = |o: usize, n: u32| blank[o..o + 4].copy_from_slice(&n.to_le_bytes());
+    at(font::HEADER_OFFSET, font::MAGIC);
+    at(font::HEADER_OFFSET + 4, 18);
+    at(font::HEADER_OFFSET + 0xc, 1);
+    let patched = set.patch(&blank).unwrap();
+    let f = font::Font::parse(&patched).unwrap();
+    let row: Vec<u16> = format!("rifle {glyph}").encode_utf16().collect();
+    let last = *font::layout(&f, &row).unwrap().glyphs.last().unwrap();
+    assert_eq!(last.index, f.glyph_index(h1_weapons::unit(rifle)));
+    assert_eq!((last.width, last.height), (g.width, g.height));
+}

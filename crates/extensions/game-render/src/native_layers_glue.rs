@@ -89,11 +89,22 @@ pub(crate) struct ObjectTransparents {
     /// The accumulation target's guest size, when a draw samples it.
     pub texaccum: Option<(u32, u32)>,
     pub entries: Vec<SortedObject>,
+    /// The Halo 1 object parts of the list (`native_render::h1::objects`),
+    /// keyed as Halo 2's object entries are, and the parts they draw from.
+    pub h1: Vec<SortedH1>,
+    pub h1_objects: Option<native_render::h1::objects::Shared>,
+}
+
+/// One Halo 1 object part's draw, with its entry's key in the sorted list
+/// (docs/rewrites/native-render/h1-shaders.md, "Objects in the frame").
+pub(crate) struct SortedH1 {
+    pub key: native_render::layer_sort::SortKey,
+    pub draw: native_render::h1::objects::Draw,
 }
 
 impl ObjectTransparents {
     fn empty(token: u64) -> Self {
-        Self { token, models: None, texaccum: None, entries: Vec::new() }
+        Self { token, models: None, texaccum: None, entries: Vec::new(), h1: Vec::new(), h1_objects: None }
     }
 }
 

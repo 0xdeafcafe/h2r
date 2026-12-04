@@ -112,7 +112,7 @@ fn face(app: &mut App, p: &P) -> Reply {
     .map_err(|why| err(code::FAILED, why))
 }
 
-fn time(app: &mut App, p: &P) -> Reply {
+pub(super) fn time(app: &mut App, p: &P) -> Reply {
     if let Some(speed) = p.opt_f32("speed")? {
         let Some(i) = SPEEDS.iter().position(|(_, s)| (*s as f32 - speed).abs() < 1e-6) else {
             return Err(err(code::INVALID_PARAMS, "speed is 1, 0.5, 0.25 or 0.1"));
