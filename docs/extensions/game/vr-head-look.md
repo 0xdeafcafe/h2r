@@ -688,6 +688,7 @@ persistent connection (`platform/quest/app/src/main/cpp/xr.c`, `stream.c`):
  "head":{"q":[x,y,z,w],"p":[x,y,z]},
  "eyes":[{"q":[..],"p":[..],"fov":[l,r,u,d]}, {..}],
  "extent":[w,h], "time":<XrTime ns>, "id":<n>, "epoch":<n>,
+ "shown":<frame id>,
  "origin":{"yaw":<rad>,"p":[x,y,z]},
  "hands":[{"grip":{"q":[..],"p":[..]}, "aim":{"q":[..],"p":[..]},
            "v":[x,y,z], "w":[x,y,z], "ok":3}, {..}],
@@ -711,6 +712,16 @@ triggers and grips 0..1. `pad.b` holds the buttons now and `pad.edge`
 the presses since the last sample that reached the game (the app ORs a
 replaced or failed sample's presses into the next), so a tap cannot
 vanish in the newest-sample-only slot (`pose.c`, `pose_slot_put`).
+
+`shown` is the `frame_id` of the stereo picture the headset is displaying
+when it takes the pose (the latched render record, `xr.c`; `pose.c`
+writes it only while `has_shown`, so a pose before the first picture has
+none, and frame id 0 is a picture like any other). The host parses it as
+`ImmersivePose::shown` and `apply_immersive_sample` hands it to
+`input::hand_aim::note_shown`. The rig yaw each picture is drawn under is
+noted when its record is made (`head_eyes.rs`, `note_frame_rig`) in a
+history of the last 144 pictures (`FrameRigs`); ids that go back are a new
+stream and clear it.
 
 The Quest app suggests bindings for Oculus Touch and enables the Touch Plus
 and Touch Pro profiles when the runtime advertises their OpenXR 1.0 instance
@@ -845,7 +856,7 @@ tick row (after touch_glue and the head-look overtake):
 | Eyes | `immersive::base_camera` takes the retail camera's position at the rig heading, level; the head supplies pitch and roll. The retail camera is then the gun's line, so the reticle, markers and scope are seen along it (`immersive::sight_camera`) |
 | Right stick | turns the rig at a rate, x only (`hand_aim::StickTurn`); the game reads a centred right stick (`headset::adjusted`). Dead zone 0.15, the rest rescaled; 2.1 rad/s (120 degrees a second) at full deflection; stick right turns right. The rate is the deflection now: no momentum, no spring-back. While the deflection falls (a pull back toward centre) the rate is cut at once by the deflection over the deflection where the fall began; held steady, or pushed out again, it is the stick's own rate. A push the other way turns nothing until `TURN_GRACE` (125 ms) has passed since the stick last pushed the first way, whether it crossed past centre or rested at it first, so a release flick never turns back; a push the same way again is never held. Time is the tick's `dt` (the game tick, never the host frame), so the same stick path turns the same angle at any tick rate, within a tick. Tests: `hand_aim.rs` `a_steady_push_*`, `a_falling_deflection_*`, `past_centre_*`, `a_release_flick_*`, `the_stick_turn_does_not_depend_on_the_tick_rate`. The stick drives yaw only; pitch is the hand's |
 | Left stick | walks where the head looks: rotated by (walk heading minus aim heading) before the game reads it. The walk heading trails the head with a 5 degree dead band (`WALK_DEADBAND_DEG`, `walk_heading`), so small head motions never swing it. The body does not turn after the hand |
-| Head | turns the rig for seated play (`HeadTurn`, the rule of `StickTurn`): once the head is more than 30 degrees off the rig's forward (`HEAD_TURN_START_DEG`), the rig turns toward it at 1.5 times the offset a second, at most 90 degrees a second, until the offset is inside 5 degrees (`HEAD_TURN_STOP_DEG`). The moment the head comes back (the offset shrinks by more than the rig's own turn) the rate is cut in proportion to how far it has fallen from where the fall began. A turn never crosses zero: when the offset changes sign the rig stops dead and holds `TURN_GRACE` (0.125 s) before any turn the other way. The offset is the head's against the rig yaw the pose was taken under: the rig's turn over the last `Frame::pose_lag` (`POSE_LAG_S`, 0.15 s, the round trip to the headset) is taken off it, so a turn the headset has not yet seen is not turned twice and the rig does not overshoot. Time is the tick's `dt`. A player who looks down a side hall and keeps it in view ends facing their real-world forward and, in game, down the hall. The walk heading keeps its world direction while the rig turns |
+| Head | turns the rig for seated play (`HeadTurn`, the rule of `StickTurn`): once the head is more than 30 degrees off the rig's forward (`HEAD_TURN_START_DEG`), the rig turns toward it at 1.5 times the offset a second, at most 90 degrees a second, until the offset is inside 5 degrees (`HEAD_TURN_STOP_DEG`). The moment the head comes back (the offset shrinks by more than the rig's own turn) the rate is cut in proportion to how far it has fallen from where the fall began. A turn never crosses zero: when the offset changes sign the rig stops dead and holds `TURN_GRACE` (0.125 s) before any turn the other way. The offset is the head's against the rig yaw the pose was taken under: the rig's turn since the rig yaw of the picture the headset echoed as displayed (`shown`, `input::hand_aim::shown_rig`, `Frame::shown_rig`) is taken off it, so a turn the headset has not yet seen is not turned twice and the rig does not overshoot. Only while no echo has arrived, or the echoed picture's yaw is no longer kept, does the rig's turn over the last `Frame::pose_lag` (`POSE_LAG_S`, 0.15 s, a guess at the round trip) stand in. Time is the tick's `dt`. A player who looks down a side hall and keeps it in view ends facing their real-world forward and, in game, down the hall. The walk heading keeps its world direction while the rig turns |
 | Off | no hands or an unusable right hand, no headset pose, a vehicle seat, a chase camera, a cinematic, or look locked: the rig and the pad adjustment are released and today's behaviour returns; turning on again reseeds |
 | Gun | drawn at the right hand ([The gun at the hand](#the-gun-at-the-hand)); the arms are rigid with it |
 | Determinism | the game's input is the pad (centred right stick) and the yaw/pitch write, both ahead of the action, from the admitted inputs ([Admitted inputs](#admitted-inputs)); the hand ray's cast is read-only (its own `CollisionWorld`); with no hands posted nothing is written. A snapshot is refused while hand aim is live (the admission state is outside the pad record) |

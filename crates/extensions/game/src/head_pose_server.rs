@@ -109,6 +109,12 @@ pub struct ImmersivePose {
     /// The Touch buttons, sticks and triggers.
     #[serde(default)]
     pub pad: Option<input::backend::headset::PadSample>,
+    /// The frame id of the stereo picture the headset is displaying when it
+    /// takes this pose (the render record's `frame_id`); absent before the
+    /// first picture. `input::hand_aim` measures the head against the rig
+    /// yaw that picture was drawn under.
+    #[serde(default)]
+    pub shown: Option<u64>,
 }
 
 /// The body of `POST /pose {"mode":"immersive", ...}`.
@@ -260,6 +266,8 @@ fn apply_immersive_sample(
         input::backend::headset::Headset::global().push(pad, now, took);
     }
     if took {
+        // The picture on display, for the head turn's lag.
+        input::hand_aim::note_shown(next.shown);
         state.last_taken = Some(state.last_taken.map_or(now, |last| last.max(now)));
         let menu = input::pointer::menu_up();
         input::pointer::global().set_hand_samples(if menu {
@@ -462,6 +470,7 @@ pub fn bench_sample(s: BenchSample, epoch: u32, id: u64) -> ImmersivePose {
         extent: s.extent.unwrap_or(BENCH_EXTENT),
         hands: s.hands,
         pad: s.pad,
+        shown: None,
     }
 }
 
@@ -1255,6 +1264,7 @@ pub(crate) mod tests {
             extent: [0, 0],
             hands: None,
             pad: None,
+            shown: None,
         }
     }
 
@@ -1262,6 +1272,20 @@ pub(crate) mod tests {
         {"grip":{"q":[0,0,0,1],"p":[-0.2,1.2,-0.3]},"aim":{"q":[0,0,0,1],"p":[-0.2,1.2,-0.4]},"v":[0,0,-1],"w":[0,0,0],"ok":3},
         {"grip":{"q":[0,0,0,1],"p":[0.2,1.2,-0.3]},"aim":{"q":[0,0,0,1],"p":[0.2,1.2,-0.4]},"v":[0,0,0],"w":[0,0,0],"ok":3}],
         "pad":{"b":1,"edge":2,"lx":0.5,"ly":-0.5,"rx":0,"ry":1,"lt":0,"rt":1,"lg":0.1,"rg":0.9}}"#;
+
+    #[test]
+    fn the_shown_frame_echo_parses_and_is_absent_before_the_first_picture() {
+        let plain = parse_immersive(BODY.as_bytes()).unwrap();
+        assert_eq!(plain.shown, None);
+        let mut v: serde_json::Value = serde_json::from_str(BODY).unwrap();
+        v["shown"] = 18446744073709551615u64.into();
+        let echoed = parse_immersive(v.to_string().as_bytes()).unwrap();
+        assert_eq!(echoed.shown, Some(u64::MAX));
+        v["shown"] = 0.into();
+        assert_eq!(parse_immersive(v.to_string().as_bytes()).unwrap().shown, Some(0));
+        v["shown"] = (-1).into();
+        assert_eq!(parse_immersive(v.to_string().as_bytes()), None, "a negative id is no echo");
+    }
 
     fn body_with_hands() -> String {
         let mut b = BODY.trim_end().strip_suffix('}').expect("an object").to_owned();

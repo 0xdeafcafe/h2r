@@ -192,6 +192,10 @@ pub struct Frame {
     /// `head_q` was taken under the rig yaw this long ago (the round trip).
     /// The head's offset is measured against that yaw, not the newest.
     pub pose_lag: f32,
+    /// The rig yaw the picture on the headset's display was drawn under
+    /// ([`shown_rig`]); the head's offset is measured against it. `None`
+    /// (no echo yet) falls back to `pose_lag`.
+    pub shown_rig: Option<f32>,
 }
 
 /// What a tick decides.
@@ -323,6 +327,74 @@ impl HeadTurn {
     }
 }
 
+/// How many pictures' rig yaws are kept: about two seconds at 72 fps, far
+/// beyond the round trip.
+const FRAME_RIGS: usize = 144;
+
+/// The rig yaw each stereo picture was drawn under, by frame id, and the
+/// frame id the headset last said it is displaying.
+#[derive(Debug, Default)]
+pub struct FrameRigs {
+    rigs: std::collections::VecDeque<(u64, f32)>,
+    shown: Option<u64>,
+}
+
+impl FrameRigs {
+    /// Notes the rig yaw picture `frame` is drawn under. Ids rise within a
+    /// stream; one that does not (a new stream) forgets the older ones.
+    pub fn record(&mut self, frame: u64, rig: f32) {
+        if !rig.is_finite() {
+            return;
+        }
+        if self.rigs.back().is_some_and(|(last, _)| frame <= *last) {
+            self.rigs.clear();
+            self.shown = None;
+        }
+        if self.rigs.len() == FRAME_RIGS {
+            self.rigs.pop_front();
+        }
+        self.rigs.push_back((frame, rig));
+    }
+
+    /// Notes the picture the headset echoes as on display (`None`: no echo).
+    pub fn show(&mut self, frame: Option<u64>) {
+        self.shown = frame;
+    }
+
+    /// The rig yaw of picture `frame`, if still kept.
+    pub fn rig_of(&self, frame: u64) -> Option<f32> {
+        self.rigs.iter().rev().find(|(f, _)| *f == frame).map(|(_, r)| *r)
+    }
+
+    /// The rig yaw of the picture the headset echoed; `None` with no echo
+    /// or a picture no longer (or never) kept.
+    pub fn shown_rig(&self) -> Option<f32> {
+        self.shown.and_then(|f| self.rig_of(f))
+    }
+}
+
+static FRAMES: std::sync::Mutex<FrameRigs> =
+    std::sync::Mutex::new(FrameRigs { rigs: std::collections::VecDeque::new(), shown: None });
+
+fn frames() -> std::sync::MutexGuard<'static, FrameRigs> {
+    FRAMES.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The stream drew picture `frame` under rig yaw `rig`.
+pub fn note_frame_rig(frame: u64, rig: f32) {
+    frames().record(frame, rig);
+}
+
+/// A pose post echoed `frame` as the picture on display.
+pub fn note_shown(frame: Option<u64>) {
+    frames().show(frame);
+}
+
+/// The rig yaw of the picture the headset is displaying, from the newest echo.
+pub fn shown_rig() -> Option<f32> {
+    frames().shown_rig()
+}
+
 /// How far back the rig's history reaches, seconds.
 const RIG_HISTORY_S: f32 = 1.0;
 
@@ -366,7 +438,10 @@ impl HandAim {
             // The head is local to the rig it was shown; the rig has turned
             // since by what the headset has not seen yet: that is not left
             // to turn.
-            let unseen = self.unseen_turn(rig, f.pose_lag);
+            let unseen = match f.shown_rig.filter(|r| r.is_finite()) {
+                Some(shown) => wrap(rig - shown),
+                None => self.unseen_turn(rig, f.pose_lag),
+            };
             let d = self.head.step(wrap(h - unseen), dt);
             rig += d;
             // The walk heading stays put in the world while the rig turns.
@@ -619,6 +694,7 @@ mod tests {
             rx: 0.0,
             zoom: 1.0,
             pose_lag: 0.0,
+            shown_rig: None,
         }
     }
 
@@ -1128,6 +1204,56 @@ mod tests {
         h.written = f.game_yaw;
         let out = h.step(&Frame { game_yaw: h.written, ..f }, |_, _| None);
         assert!(close(out.rig, D(40.0)), "no further turn: {}", out.rig);
+    }
+
+    #[test]
+    fn the_rig_of_the_shown_frame_replaces_the_lag_guess() {
+        let a = D(50.0) / 2.0;
+        let mut f = frame();
+        f.head_q = [0.0, a.sin(), 0.0, a.cos()];
+        let run = |shown_rig: Option<f32>, pose_lag: f32| {
+            let mut h = HandAim::new();
+            h.history = vec![(0.2, 0.0), (0.1, 0.0)];
+            h.rig = Some(D(40.0));
+            h.written = f.game_yaw;
+            h.step(&Frame { shown_rig, pose_lag, ..f }, |_, _| None).rig
+        };
+        // The headset shows the rig at 0: 40 of the 50 are unseen, 10 left.
+        assert!(close(run(Some(0.0), 0.0), D(40.0)), "the echoed rig holds the turn");
+        // The echo wins over a lag that says otherwise.
+        assert!(close(run(Some(0.0), 0.0), run(Some(0.0), 0.1)));
+        // Shown at the rig as it is: all 50 are the head's, the rig turns.
+        assert!(run(Some(D(40.0)), 0.1) > D(40.0));
+        // No echo: the lag guess decides, with the history.
+        assert!(close(run(None, 0.1), D(40.0)));
+        assert!(run(None, 0.0) > D(40.0), "no lag, no history used");
+    }
+
+    #[test]
+    fn frame_rigs_look_up_by_frame_id_and_fall_back_without_an_echo() {
+        let mut r = FrameRigs::default();
+        assert_eq!(r.shown_rig(), None, "no echo");
+        r.record(10, 0.5);
+        r.record(11, 0.7);
+        r.show(Some(10));
+        assert_eq!(r.shown_rig(), Some(0.5));
+        r.show(Some(11));
+        assert_eq!(r.shown_rig(), Some(0.7));
+        r.show(Some(99));
+        assert_eq!(r.shown_rig(), None, "a frame never drawn");
+        r.record(12, f32::NAN);
+        assert_eq!(r.rig_of(12), None, "a non-finite rig is not kept");
+        // The oldest go first.
+        for i in 0..FRAME_RIGS as u64 + 5 {
+            r.record(100 + i, i as f32);
+        }
+        assert_eq!(r.rig_of(100), None);
+        assert_eq!(r.rig_of(100 + FRAME_RIGS as u64 + 4), Some(FRAME_RIGS as f32 + 4.0));
+        // Ids that go back are a new stream.
+        r.record(1, 2.0);
+        assert_eq!(r.rig_of(100 + FRAME_RIGS as u64 + 4), None);
+        assert_eq!(r.rig_of(1), Some(2.0));
+        assert_eq!(r.shown_rig(), None);
     }
 
     #[test]

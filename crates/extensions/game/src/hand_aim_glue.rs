@@ -161,6 +161,8 @@ const TICKS_PER_SECOND: f32 = input::hand_admit::TICKS_PER_SECOND as f32;
 
 /// The round trip of a headset pose, seconds: the pose in a tick was taken
 /// under the rig yaw this long ago (`input::hand_aim::Frame::pose_lag`).
+/// Only the fallback while the headset echoes no shown picture
+/// (`input::hand_aim::shown_rig`).
 const POSE_LAG_S: f32 = 0.15;
 
 /// What one aim step reads: the admitted inputs and the sim's state at the
@@ -204,6 +206,7 @@ fn aim_step(
         rx: i.rx,
         zoom: i.zoom,
         pose_lag: POSE_LAG_S,
+        shown_rig: input::hand_aim::shown_rig(),
     };
     let mut out = st.aim.step(&frame, trace);
     // Soft snap: the written facing leans toward the shot assist's target.

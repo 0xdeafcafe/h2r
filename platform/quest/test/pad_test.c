@@ -192,6 +192,14 @@ static void json_shape(void) {
     // a buffer too small is refused, not truncated
     char small[200];
     CHECK(pose_json(&s, small, sizeof small) == -1);
+    // the shown picture's frame id is echoed only when one is on display
+    CHECK(strstr(body, "\"shown\"") == NULL);
+    s.has_shown = true; s.shown = 18446744073709551615ull;
+    char echo[2048];
+    CHECK(pose_json(&s, echo, sizeof echo) > 0);
+    CHECK(strstr(echo, "\"epoch\":2,\"shown\":18446744073709551615,\"origin\":{"));
+    s.shown = 0; // frame id 0 is a picture like any other
+    CHECK(pose_json(&s, echo, sizeof echo) > 0 && strstr(echo, "\"shown\":0,"));
 }
 
 

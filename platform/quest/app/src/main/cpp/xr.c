@@ -971,6 +971,10 @@ int xr_run(void) {
                 s.time = (int64_t)frame.predictedDisplayTime;
                 s.id = ++g_pose_id;
                 s.epoch = g_epoch;
+                // The picture on display, so the host measures the head
+                // against the rig it was drawn under (hand_aim.rs).
+                s.has_shown = have_rec;
+                s.shown = have_rec ? rec.frame_id : 0;
                 s.origin_yaw = g_origin_yaw;
                 memcpy(s.origin_p, g_origin_p, sizeof(s.origin_p));
                 locate_hands(frame.predictedDisplayTime, s.hands);
