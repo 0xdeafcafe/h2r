@@ -21,8 +21,13 @@ use crate::program::{VIEW_CONSTANTS, ViewInputs};
 pub const EYES: u32 = 2;
 
 /// A multiview pass's and pipeline's views: layer 0 the left eye, layer 1
-/// the right.
-pub const MULTIVIEW_MASK: NonZeroU32 = NonZeroU32::new(0b11).unwrap();
+/// the right (`gfx::pipeline::MULTIVIEW_MASK`, which a
+/// `PipelineKey::multiview` pipeline is made with).
+pub const MULTIVIEW_MASK: NonZeroU32 = gfx::pipeline::MULTIVIEW_MASK;
+
+/// Where a translated program reads the eye block: group 0 (its uniforms'
+/// group), beside the vertex and pixel uniforms.
+pub const EYE_VIEWS_BINDING: u32 = shaders::vsh::EYE_VIEWS_BINDING;
 
 /// Whether `device` draws both eyes in one pass: the `MULTIVIEW` feature
 /// and a view count of at least [`EYES`].
@@ -54,23 +59,60 @@ impl EyeViews {
 /// `group`/`binding`, `eye_row(eye, i)` (register `i` of `eye`'s view)
 /// and `mono_eye()`. A multiview entry point passes its
 /// `@builtin(view_index)`; an entry point for one eye passes
-/// `mono_eye()`, the pipeline's `STEREO_EYE` (0 unless set).
+/// `mono_eye()`, the pipeline's `STEREO_EYE` (0 unless set). The
+/// translated programs declare the same block
+/// (`shaders::vsh::VertexOptions::stereo_rows`).
 pub fn eye_views_wgsl(group: u32, binding: u32) -> String {
-    format!(
-        r#"
-struct EyeViews {{
-    rows: array<array<vec4f, {VIEW_CONSTANTS}>, 2>,
-}}
-@group({group}) @binding({binding}) var<uniform> eye_views: EyeViews;
-override STEREO_EYE: u32 = 0u;
-fn eye_row(eye: u32, i: u32) -> vec4f {{
-    return eye_views.rows[min(eye, 1u)][i];
-}}
-fn mono_eye() -> u32 {{
-    return STEREO_EYE;
-}}
-"#
-    )
+    shaders::vsh::eye_views_wgsl(group, binding, VIEW_CONSTANTS)
+}
+
+/// The eye block's entry in a stereo program's uniforms layout (group 0,
+/// [`EYE_VIEWS_BINDING`]).
+pub fn eye_layout_entry() -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding: EYE_VIEWS_BINDING,
+        visibility: wgpu::ShaderStages::VERTEX,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: wgpu::BufferSize::new(EyeViews::SIZE),
+        },
+        count: None,
+    }
+}
+
+/// The device's one eye block, bound by every stereo program's uniforms
+/// group ([`eye_layout_entry`]) and written by the stereo pass before it
+/// draws ([`write_eyes`]). A mono draw never reads it.
+pub fn eye_buffer(device: &wgpu::Device) -> wgpu::Buffer {
+    static BUFFERS: std::sync::Mutex<Vec<(wgpu::Device, wgpu::Buffer)>> = std::sync::Mutex::new(Vec::new());
+    let mut all = BUFFERS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, buffer)) = all.iter().find(|(d, _)| d == device) {
+        return buffer.clone();
+    }
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("stereo eye views"),
+        size: EyeViews::SIZE,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    all.push((device.clone(), buffer.clone()));
+    buffer
+}
+
+/// Writes both eyes' registers for the stereo pass about to be submitted.
+pub fn write_eyes(device: &wgpu::Device, queue: &wgpu::Queue, eyes: &EyeViews) {
+    queue.write_buffer(&eye_buffer(device), 0, eyes.as_bytes());
+}
+
+/// A stereo program's module on `device`: its mono text, and where the
+/// device draws multiview its `vs_stereo` entry after it (naga refuses
+/// `@builtin(view_index)` without the feature).
+pub fn program_source<'a>(device: &wgpu::Device, wgsl: &'a str, stereo_entry: Option<&str>) -> std::borrow::Cow<'a, str> {
+    match stereo_entry {
+        Some(entry) if multiview(device) => std::borrow::Cow::Owned(format!("{wgsl}{entry}")),
+        _ => std::borrow::Cow::Borrowed(wgsl),
+    }
 }
 
 /// One two-layer target of a stereo draw.

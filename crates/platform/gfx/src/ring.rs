@@ -446,7 +446,19 @@ impl SubmissionUploads {
     /// Draws within a submission get distinct slots, including split views.
     pub fn resident_uniform_run(
         &self, device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout,
-        sizes: [usize; 2], count: usize, mut fill: impl FnMut(usize, &mut [u8], &mut [u8]),
+        sizes: [usize; 2], count: usize, fill: impl FnMut(usize, &mut [u8], &mut [u8]),
+    ) -> Option<UniformRun> {
+        self.resident_uniform_run_with(device, queue, layout, sizes, count, None, fill)
+    }
+
+    /// [`Self::resident_uniform_run`] whose group also binds `extra`, a
+    /// whole buffer at its binding, the same for every draw of the run
+    /// (the stereo eye block, docs/rewrites/native-render/stereo-single-pass.md).
+    #[allow(clippy::too_many_arguments)]
+    pub fn resident_uniform_run_with(
+        &self, device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout,
+        sizes: [usize; 2], count: usize, extra: Option<(u32, &wgpu::Buffer)>,
+        mut fill: impl FnMut(usize, &mut [u8], &mut [u8]),
     ) -> Option<UniformRun> {
         let limits = device.limits();
         if count == 0 || sizes.iter().any(|&n| n == 0 || n as u64 > limits.max_uniform_buffer_binding_size) {
@@ -472,8 +484,12 @@ impl SubmissionUploads {
                         buffer: &buffer, offset: 0, size: wgpu::BufferSize::new(sizes[binding as usize] as u64),
                     }),
                 };
+                let mut entries = vec![entry(0), entry(1)];
+                if let Some((binding, buffer)) = extra {
+                    entries.push(wgpu::BindGroupEntry { binding, resource: buffer.as_entire_binding() });
+                }
                 let group = crate::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
-                    label: Some("resident native uniforms"), layout, entries: &[entry(0), entry(1)],
+                    label: Some("resident native uniforms"), layout, entries: &entries,
                 });
                 let slot = ResidentRun { buffer, group, layout: layout.clone(), sizes, shadow: None };
                 if index == ring.resident.len() { ring.resident.push(slot); } else { ring.resident[index] = slot; }

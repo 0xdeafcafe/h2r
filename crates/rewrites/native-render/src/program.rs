@@ -181,6 +181,11 @@ fn material_attributes(required: u16) -> [(u32, u64, wgpu::VertexFormat); 7] {
 pub struct MaterialProgram {
     /// The linked module (`vs_main`, `fs_main`).
     pub wgsl: String,
+    /// A program compiled in a [`stereo_scope`]: its `vs_stereo` entry,
+    /// appended where the device draws multiview
+    /// (`crate::stereo::single_pass::program_source`). Its module then
+    /// declares the eye block, which its uniforms group binds.
+    pub stereo_entry: Option<String>,
     /// What each stage samples, and its sampler.
     pub stages: [Stage; 4],
     pub samplers: [Option<StageStates>; 4],
@@ -236,6 +241,8 @@ pub struct MaterialProgram {
 pub struct RigidProgram {
     /// The linked module (`vs_main`, `fs_main`).
     pub wgsl: String,
+    /// As [`MaterialProgram::stereo_entry`].
+    pub stereo_entry: Option<String>,
     /// The vertex uniforms but for the view's constants and the rows.
     pub vertex: VertexUniforms,
     /// Required world streams, as in [`MaterialProgram::inputs`].
@@ -425,6 +432,7 @@ fn compile_with_sun(
     }
     Ok(MaterialProgram {
         wgsl: t.wgsl,
+        stereo_entry: t.vertex_shader.stereo_entry,
         stages: look.textures,
         samplers: t.samplers,
         dims: t.dims,
@@ -750,6 +758,7 @@ pub fn compile_section_rigid_lit(
         .collect();
     Ok(RigidProgram {
         wgsl: p.wgsl,
+        stereo_entry: p.stereo_entry,
         vertex: p.vertex,
         inputs: p.inputs,
         words,
@@ -1090,6 +1099,56 @@ pub(crate) fn behind_scope() -> BehindScope {
     BehindScope(BEHIND.replace(true))
 }
 
+thread_local! {
+    /// Whether the passes this thread now compiles may draw both eyes in
+    /// one multiview pass ([`stereo_scope`]).
+    static STEREO: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Holds [`stereo_scope`]'s value until it is dropped.
+pub struct StereoScope(bool);
+
+impl Drop for StereoScope {
+    fn drop(&mut self) {
+        STEREO.set(self.0);
+    }
+}
+
+/// Until the result is dropped, the passes this thread compiles read the
+/// view's registers `c[0..18]` from the eye block in their `vs_stereo`
+/// entry (`shaders::vsh::VertexOptions::stereo_rows`,
+/// docs/rewrites/native-render/stereo-single-pass.md): layer 3's world
+/// sections and the objects, the stages a stereo draw records once for
+/// both eyes. `vs_main` draws as it did; the program's uniforms group
+/// binds the eye block ([`eye_layout`]).
+pub fn stereo_scope() -> StereoScope {
+    StereoScope(STEREO.replace(true))
+}
+
+/// A program's uniforms group layout entries `entries`, with the eye
+/// block's where the program is a stereo one.
+pub(crate) fn eye_layout(mut entries: Vec<wgpu::BindGroupLayoutEntry>, stereo: bool) -> Vec<wgpu::BindGroupLayoutEntry> {
+    if stereo {
+        entries.push(crate::stereo::single_pass::eye_layout_entry());
+    }
+    entries
+}
+
+/// `entries` of a program's uniforms group, with the device's eye block
+/// where the program is a stereo one ([`eye_layout`]).
+pub(crate) fn eye_entries<'a>(
+    mut entries: Vec<wgpu::BindGroupEntry<'a>>,
+    eyes: Option<&'a wgpu::Buffer>,
+) -> Vec<wgpu::BindGroupEntry<'a>> {
+    if let Some(eyes) = eyes {
+        entries.push(wgpu::BindGroupEntry {
+            binding: crate::stereo::single_pass::EYE_VIEWS_BINDING,
+            resource: eyes.as_entire_binding(),
+        });
+    }
+    entries
+}
+
 /// A program's bind group layouts: its uniforms and textures, and the
 /// march's (`march`, [`crate::frame_graph::reflections::layout`]) when it
 /// marches.
@@ -1213,6 +1272,7 @@ fn translate_program(
         &VertexOptions {
             provided_inputs: p.provided_inputs,
             input_fetch: p.input_fetch,
+            stereo_rows: if STEREO.get() { VIEW_CONSTANTS as u8 } else { 0 },
             ..Default::default()
         },
     )
@@ -2042,14 +2102,45 @@ pub(crate) struct Gpu {
     frame_views: [Vec<wgpu::TextureView>; 4],
 }
 
-/// A world or rigid pipeline's key: target formats, stencil state and the
-/// inherited cull it was made with ([`InheritedCull::of`]).
+/// A world or rigid pipeline's key: target formats, stencil state, the
+/// inherited cull it was made with ([`InheritedCull::of`]) and whether it
+/// draws both eyes in one multiview pass ([`multiview_scope`]).
 type PipelineKey = (
     wgpu::TextureFormat,
     wgpu::TextureFormat,
     wgpu::StencilState,
     Option<Cull>,
+    bool,
 );
+
+thread_local! {
+    /// Whether the draws this thread now records go to a multiview pass
+    /// ([`multiview_scope`]).
+    static MULTIVIEW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Holds [`multiview_scope`]'s value until it is dropped.
+pub struct MultiviewScope(bool);
+
+impl Drop for MultiviewScope {
+    fn drop(&mut self) {
+        MULTIVIEW.set(self.0);
+    }
+}
+
+/// Until the result is dropped, the world programs this thread prepares
+/// and draws take their multiview pipelines (`PipelineKey::multiview`,
+/// the `vs_stereo` entry): the stereo draw's stage that records both eyes
+/// at once (docs/rewrites/native-render/stereo-single-pass.md). A program
+/// with no stereo entry has none, and prepares as unavailable.
+pub fn multiview_scope() -> MultiviewScope {
+    MultiviewScope(MULTIVIEW.replace(true))
+}
+
+/// Whether the draws this thread records now go to a multiview pass.
+pub fn drawing_multiview() -> bool {
+    MULTIVIEW.get()
+}
 
 /// A direct render (for example the Theater camera) needs its pipeline now.
 /// The live guest can draw with D3D while an admission check is pending.
@@ -2066,6 +2157,9 @@ pub(crate) struct WorldPipelines {
     shader: ShaderId,
     vertices: OwnedVertexBufferLayout,
     pending: HashMap<PipelineKey, Arc<PendingPipeline>>,
+    /// The module has the `vs_stereo` entry: its multiview pipelines can
+    /// be made.
+    stereo: bool,
 }
 
 impl WorldPipelines {
@@ -2093,15 +2187,19 @@ impl WorldPipelines {
                 attributes,
             },
             pending: HashMap::new(),
+            stereo: false,
         }
     }
 
+    /// `stereo`: `source` has the `vs_stereo` entry
+    /// (`crate::stereo::single_pass::program_source`).
     fn material(
         device: &wgpu::Device,
         source: &str,
         layout: wgpu::PipelineLayout,
         shader: ShaderId,
         required: u16,
+        stereo: bool,
     ) -> Option<Self> {
         let module = crate::shader_cache::module(device, "native world program", source)?;
         let attributes = material_attributes(required)
@@ -2112,15 +2210,8 @@ impl WorldPipelines {
                 shader_location,
             })
             .collect();
-        Some(Self::new(
-            device,
-            source,
-            module,
-            layout,
-            shader,
-            "native world program",
-            attributes,
-        ))
+        let made = Self::new(device, source, module, layout, shader, "native world program", attributes);
+        Some(Self { stereo, ..made })
     }
 
     /// The pass state is fixed for this GPU program. Only the attachment formats,
@@ -2135,13 +2226,18 @@ impl WorldPipelines {
         stencil: &wgpu::StencilState,
         usage: PipelineUse,
     ) -> bool {
+        let multiview = drawing_multiview();
+        if multiview && !self.stereo {
+            return false;
+        }
         let pending = self
             .pending
-            .entry((color, depth, stencil.clone(), cull))
+            .entry((color, depth, stencil.clone(), cull, multiview))
             .or_insert_with(|| {
                 let mut key =
                     described_pipeline(self.shader, color, depth, state, cull, stencil.clone());
                 key.vertex_buffers.push(self.vertices.clone());
+                key.multiview = multiview;
                 self.archive.request(device, &key)
             });
         match usage {
@@ -2158,7 +2254,7 @@ impl WorldPipelines {
         cull: Option<Cull>,
     ) -> Option<&wgpu::RenderPipeline> {
         self.pending
-            .get(&(color, depth, stencil.clone(), cull))?
+            .get(&(color, depth, stencil.clone(), cull, drawing_multiview()))?
             .try_get()?
             .as_ref()
     }
@@ -2359,12 +2455,16 @@ impl Gpu {
                 frame_views[n].push(image(stage, program.signed[n])?);
             }
         }
+        let stereo = program.stereo_entry.is_some();
         let uniforms_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("native world program uniforms"),
-            entries: &[
-                uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
-                uniform_entry(1, wgpu::ShaderStages::VERTEX_FRAGMENT),
-            ],
+            entries: &eye_layout(
+                vec![
+                    uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
+                    uniform_entry(1, wgpu::ShaderStages::VERTEX_FRAGMENT),
+                ],
+                stereo,
+            ),
         });
         let mut entries = Vec::new();
         for (n, &dim) in program.dims.iter().enumerate() {
@@ -2414,28 +2514,34 @@ impl Gpu {
         };
         let vertex_buffer = buffer("native world program vertex", &program.vertex.to_bytes());
         let pixel_buffer = buffer("native world program pixel", &program.pixel.to_bytes());
+        let eyes = stereo.then(|| crate::stereo::single_pass::eye_buffer(device));
         let uniforms = gfx::churn::create_bind_group(
             device,
             &wgpu::BindGroupDescriptor {
                 label: Some("native world program uniforms"),
                 layout: &uniforms_layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: vertex_buffer.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: pixel_buffer.as_entire_binding(),
-                    },
-                ],
+                entries: &eye_entries(
+                    vec![
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: vertex_buffer.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: pixel_buffer.as_entire_binding(),
+                        },
+                    ],
+                    eyes.as_ref(),
+                ),
             },
         );
         let samplers = std::array::from_fn(|n| {
             device.create_sampler(&sampler_descriptor(program.samplers[n].as_ref()))
         });
+        let source = crate::stereo::single_pass::program_source(device, &program.wgsl, program.stereo_entry.as_deref());
+        let drawn_stereo = stereo && crate::stereo::single_pass::multiview(device);
         let pipelines =
-            WorldPipelines::material(device, &program.wgsl, layout, WORLD_CLUSTER_PROGRAM, program.inputs)?;
+            WorldPipelines::material(device, &source, layout, WORLD_CLUSTER_PROGRAM, program.inputs, drawn_stereo)?;
         let fallback = march.is_some().then(|| crate::frame_graph::reflections::no_march(device));
         Some(Gpu {
             program,
@@ -2710,6 +2816,7 @@ pub(crate) fn described_pipeline(
             write_mask,
         },
         samples: 1,
+        multiview: false,
     }
 }
 
@@ -2816,12 +2923,10 @@ impl Rigid {
             *has_dynamic_offset = true;
             *min_binding_size = wgpu::BufferSize::new(size);
         }
+        let stereo = program.stereo_entry.is_some();
         let uniforms_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("native world rigid uniforms"),
-            entries: &[
-                vertex,
-                uniform_entry(1, wgpu::ShaderStages::VERTEX_FRAGMENT),
-            ],
+            entries: &eye_layout(vec![vertex, uniform_entry(1, wgpu::ShaderStages::VERTEX_FRAGMENT)], stereo),
         });
         let march = crate::frame_graph::reflections::marches(&gpu.program).then(|| crate::frame_graph::reflections::layout(device));
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -2844,29 +2949,35 @@ impl Rigid {
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             },
         );
+        let eyes = stereo.then(|| crate::stereo::single_pass::eye_buffer(device));
         let uniforms = gfx::churn::create_bind_group(
             device,
             &wgpu::BindGroupDescriptor {
                 label: Some("native world rigid uniforms"),
                 layout: &uniforms_layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                            buffer: &buffer,
-                            offset: 0,
-                            size: wgpu::BufferSize::new(size),
-                        }),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: gpu.pixel_buffer.as_entire_binding(),
-                    },
-                ],
+                entries: &eye_entries(
+                    vec![
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                buffer: &buffer,
+                                offset: 0,
+                                size: wgpu::BufferSize::new(size),
+                            }),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: gpu.pixel_buffer.as_entire_binding(),
+                        },
+                    ],
+                    eyes.as_ref(),
+                ),
             },
         );
+        let source = crate::stereo::single_pass::program_source(device, &program.wgsl, program.stereo_entry.as_deref());
+        let drawn_stereo = stereo && crate::stereo::single_pass::multiview(device);
         let pipelines =
-            WorldPipelines::material(device, &program.wgsl, layout, WORLD_RIGID_PROGRAM, program.inputs)?;
+            WorldPipelines::material(device, &source, layout, WORLD_RIGID_PROGRAM, program.inputs, drawn_stereo)?;
         Some(Self {
             program: *program,
             buffer,
@@ -2901,9 +3012,10 @@ impl Rigid {
                 }
                 entry
             };
+            let stereo = self.program.stereo_entry.is_some();
             let uniforms_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("native world rigid stipple uniforms"),
-                entries: &[dynamic(0), dynamic(1)],
+                entries: &eye_layout(vec![dynamic(0), dynamic(1)], stereo),
             });
             let march = crate::frame_graph::reflections::marches(&g.program).then(|| crate::frame_graph::reflections::layout(device));
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -2911,6 +3023,7 @@ impl Rigid {
                 bind_group_layouts: &march_layouts(&uniforms_layout, &g.textures_layout, march.as_ref()),
                 immediate_size: 0,
             });
+            let eyes = stereo.then(|| crate::stereo::single_pass::eye_buffer(device));
             let pixel = gfx::churn::create_buffer_init(
                 device,
                 &wgpu::util::BufferInitDescriptor {
@@ -2924,27 +3037,32 @@ impl Rigid {
                 &wgpu::BindGroupDescriptor {
                     label: Some("native world rigid stipple uniforms"),
                     layout: &uniforms_layout,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                                buffer: &self.buffer,
-                                offset: 0,
-                                size: wgpu::BufferSize::new(VertexUniforms::SIZE as u64),
-                            }),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                                buffer: &pixel,
-                                offset: 0,
-                                size: wgpu::BufferSize::new(size),
-                            }),
-                        },
-                    ],
+                    entries: &eye_entries(
+                        vec![
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: &self.buffer,
+                                    offset: 0,
+                                    size: wgpu::BufferSize::new(VertexUniforms::SIZE as u64),
+                                }),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: &pixel,
+                                    offset: 0,
+                                    size: wgpu::BufferSize::new(size),
+                                }),
+                            },
+                        ],
+                        eyes.as_ref(),
+                    ),
                 },
             );
-            let Some(pipelines) = WorldPipelines::material(device, &wgsl, layout, WORLD_RIGID_PROGRAM, self.program.inputs) else {
+            let source = crate::stereo::single_pass::program_source(device, &wgsl, self.program.stereo_entry.as_deref());
+            let drawn_stereo = stereo && crate::stereo::single_pass::multiview(device);
+            let Some(pipelines) = WorldPipelines::material(device, &source, layout, WORLD_RIGID_PROGRAM, self.program.inputs, drawn_stereo) else {
                 logging::error_once!(target: "native_render", "native world: a rigid program's stipple variant does not validate; it draws nothing");
                 return None;
             };
@@ -6782,6 +6900,7 @@ mod tests {
                 provided_inputs: INPUT_MASK,
                 flat_shading: false,
                 input_fetch: fetch,
+                stereo_rows: 0,
             };
             let vs = vsh::translate(&program, &options).unwrap();
             shaders::link(&vs, &psh::translate(def, &p.pixel_options)).unwrap()

@@ -1119,11 +1119,64 @@ impl native_render::stage::Stage for WorldPass {
                 culled.draws.writes.extend(sun.writes.iter().cloned());
             }
             encoded_world(t, culled.draws, culled.late, culled.dispatch,
-                gfx::ScissorRect { x: x as u32, y: y as u32, width: width as u32, height: height as u32 }, sun)
+                gfx::ScissorRect { x: x as u32, y: y as u32, width: width as u32, height: height as u32 }, sun, None)
         });
         match encoded {
             Ok(e) => native_render::stage::StageWork::Encoded(e),
             Err(why) => unimplemented!("world: {why}"),
+        }
+    }
+
+    /// Both eyes in one multiview pass (docs/rewrites/native-render/stereo-single-pass.md)
+    /// unless the view reads something per eye the eye block does not
+    /// carry: Dynamic lighting's sun block (one view's rows and cascades)
+    /// or the texture accumulation target (the eye's own). Every program
+    /// of the selection needs its multiview pipeline made: until it is, the
+    /// eyes are walked apart.
+    fn stereo(
+        &mut self, device: &wgpu::Device, (color, depth): (wgpu::TextureFormat, wgpu::TextureFormat),
+        lighting: native_render::lighting::Lighting,
+    ) -> bool {
+        if lighting == native_render::lighting::Lighting::Dynamic || self.selection.texaccum.is_some() {
+            return false;
+        }
+        let mut guard = self.ready.gpu();
+        let Some(gpu) = guard.as_mut().filter(|gpu| gpu.has_programs()) else { return false };
+        configure_world(gpu, depth, self.cull, &self.stencil);
+        let _multiview = native_render::program::multiview_scope();
+        gpu.prewarm_world(device, color, depth, &self.selection)
+    }
+
+    /// [`Self::record`] for both eyes: the selection culled once against
+    /// the eyes' cover (`immersive::stereo_cull_camera`) and drawn by the
+    /// multiview pipelines on the two-layer targets. The eyes' depth is no
+    /// one pyramid, so there is no occlusion test and no late pass; the
+    /// later layers' culls of each eye find no pyramid of this view and
+    /// test their frusta alone.
+    fn record_stereo(
+        &mut self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs,
+    ) -> native_render::stage::StageWork {
+        let _multiview = native_render::program::multiview_scope();
+        let mut guard = self.ready.gpu();
+        let Some(gpu) = guard.as_mut() else { unimplemented!("world stereo: geometry not uploaded at the stage") };
+        configure_world(gpu, t.depth_format, self.cull, &self.stencil);
+        let selection = &self.selection;
+        if !gpu.prepare_selection(&t.device, t.color_format, t.depth_format, selection) {
+            unimplemented!("world stereo: a multiview pipeline or binding unavailable");
+        }
+        let view = ViewInputs { size: t.size, ..*request };
+        let cull_camera = native_render::immersive::stereo_cull_camera(self.cull_camera);
+        let [x, y, width, height] = stage_viewport(request, t.size);
+        let culled = gpu.culled_selection_draws(&t.uploads, &t.device, &t.queue, t.color_format, t.depth_format, t.size,
+            selection, &view, &cull_camera, t.lighting, None, None);
+        let encoded = culled.map(|culled| {
+            encoded_world(t, culled.draws, culled.late, culled.dispatch,
+                gfx::ScissorRect { x: x as u32, y: y as u32, width: width as u32, height: height as u32 }, None,
+                Some(native_render::stereo::single_pass::MULTIVIEW_MASK))
+        });
+        match encoded {
+            Ok(e) => native_render::stage::StageWork::Encoded(e),
+            Err(why) => unimplemented!("world stereo: {why}"),
         }
     }
 }
@@ -1182,10 +1235,11 @@ fn note_no_sun(ready: &Arc<Ready>, installed: bool) {
 /// draw order, the early cull, the early packets in a pass over the
 /// attachments (loaded and kept), then with the pyramid its build from
 /// that depth, the late cull and the late packets in a second pass.
+/// `multiview`: the passes draw both eyes' layers ([`WorldPass::record_stereo`]).
 fn encoded_world(
     t: &gfx::external::ExternalAttachments, draws: gfx::external::ExternalDraws, late: Vec<gfx::RecordedDraw>,
     dispatch: native_render::cull_gpu::GuestDispatch, scissor: gfx::ScissorRect,
-    sun: Option<native_render::gpu::SunFrame>,
+    sun: Option<native_render::gpu::SunFrame>, multiview: Option<std::num::NonZeroU32>,
 ) -> gfx::external::ExternalEncoded {
     let writes: Vec<_> = draws.writes.iter()
         .map(|(dst, offset, bytes)| (t.uploads.stage(&t.device, &t.queue, bytes), dst.clone(), *offset, bytes.len() as u64))
@@ -1214,7 +1268,7 @@ fn encoded_world(
             }),
             timestamp_writes: gfx::timing::pass_stamps("native world culled").render(),
             occlusion_query_set: None,
-            multiview_mask: None,
+            multiview_mask: multiview,
         });
         pass.set_viewport(0.0, 0.0, size.0 as f32, size.1 as f32, 0.0, 1.0);
         // Checked when the packets were made: every pipeline bound, none
@@ -1911,6 +1965,9 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
                 // With a sun bake the pass fetches `I + D * S`; one whose fetch
                 // cannot be replaced keeps retail's program, and the bake is
                 // refused for the level by name ([`ProgramSet::install_sun`]).
+                // Layer 3's sections may draw both eyes in one multiview
+                // pass (docs/rewrites/native-render/stereo-single-pass.md).
+                let _stereo = program::stereo_scope();
                 let mut p = program::compile_section_lit(&pass, &code, dims, sun)
                     .or_else(|e| if sun { program::compile_section_lit(&pass, &code, dims, false) } else { Err(e) })?;
                 p.inputs = required_streams(p.inputs, look::WORLD_CLASSIFICATION)?;

@@ -688,6 +688,7 @@ impl LightGpu {
                     depth_stencil: Some(depth_stencil),
                     color_target,
                     samples: 1,
+                    multiview: false,
                 };
                 let pipeline = self.archive.request(device, &key);
                 (Arc::new(key), pipeline)
@@ -722,6 +723,15 @@ pub fn same_gpu_pass(a: &LightProgram, b: &LightProgram) -> bool {
 /// The uniforms group's layout: the vertex and pixel uniforms, each at a
 /// dynamic offset in one buffer per run.
 pub fn uniforms_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("native light uniforms"),
+        entries: &uniforms_layout_entries(),
+    })
+}
+
+/// [`uniforms_layout`]'s entries: the vertex and pixel blocks at dynamic
+/// offsets.
+pub fn uniforms_layout_entries() -> [wgpu::BindGroupLayoutEntry; 2] {
     let entry = |binding, size: usize| wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -732,13 +742,7 @@ pub fn uniforms_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
         },
         count: None,
     };
-    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("native light uniforms"),
-        entries: &[
-            entry(0, VertexUniforms::SIZE),
-            entry(1, PixelUniforms::SIZE),
-        ],
-    })
+    [entry(0, VertexUniforms::SIZE), entry(1, PixelUniforms::SIZE)]
 }
 
 /// Where each draw's uniforms sit in a run's buffer: `(vertex, pixel)`

@@ -1267,6 +1267,18 @@ pub fn cull_camera_for(camera: RenderCamera) -> RenderCamera {
     }
 }
 
+/// The one camera a stage recorded for both eyes at once
+/// (`Stage::record_stereo`, docs/rewrites/native-render/stereo-single-pass.md)
+/// tests its frustum against, `planned` outside a two-eye draw: in an
+/// immersive draw the eyes' cull cover ([`cull_camera_for`] of an eye),
+/// in a stereo draw the cover of both eyes ([`WalkEyes::cover`]), so a box
+/// either eye shows is kept.
+pub fn stereo_cull_camera(planned: RenderCamera) -> RenderCamera {
+    let Some(w) = walk_eyes() else { return planned };
+    let cull = cull_camera_for(w.eyes[0]);
+    if cull != w.eyes[0] { cull } else { w.cover }
+}
+
 /// Begins a two-eye draw of `eyes`: until [`end_eye_draw`], every walk
 /// of the draw plans its eye-independent work from both eyes
 /// ([`walk_eyes`]); an `immersive` draw's frustum tests read its cull

@@ -2704,6 +2704,40 @@ impl native_render::stage::Stage for ObjectsPass {
             Err(why) => unimplemented!("objects: {why}"),
         }
     }
+
+    /// Both eyes in one multiview pass (docs/rewrites/native-render/stereo-single-pass.md)
+    /// when every draw reads its eye through the eye block
+    /// (`LitObjects::stereo_ready`) and Dynamic lighting's sun block (one
+    /// view's) is not read, and each draw's multiview pipeline is made:
+    /// until then the eyes are walked apart.
+    fn stereo(
+        &mut self, device: &wgpu::Device, (color, depth): (wgpu::TextureFormat, wgpu::TextureFormat),
+        lighting: native_render::lighting::Lighting,
+    ) -> bool {
+        if lighting == native_render::lighting::Lighting::Dynamic || self.texaccum.is_some() || self.draws.is_empty() {
+            return false;
+        }
+        let mut lit = self.models.lit.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(lit) = lit.as_mut() else { return false };
+        if !lit.stereo_ready(&self.draws) {
+            return false;
+        }
+        let _multiview = native_render::program::multiview_scope();
+        lit.prewarm_draws(device, color, depth, &self.draws)
+    }
+
+    /// [`Self::record`] for both eyes: the same packets, drawn by the
+    /// multiview pipelines in the pass the frame graph opens on the
+    /// two-layer targets.
+    fn record_stereo(
+        &mut self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs,
+    ) -> native_render::stage::StageWork {
+        let _multiview = native_render::program::multiview_scope();
+        match self.packets(t, request) {
+            Ok(draws) => native_render::stage::StageWork::Draws(draws),
+            Err(why) => unimplemented!("objects stereo: {why}"),
+        }
+    }
 }
 
 impl ObjectsPass {

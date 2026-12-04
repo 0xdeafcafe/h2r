@@ -1021,6 +1021,7 @@ impl OverlayGpu {
                         write_mask: d.write_mask,
                     },
                     samples: 1,
+                    multiview: false,
                 };
                 let mut groups = vec![BoundGroup::new(0, d.group)];
                 groups.extend(d.stages.map(|stages| BoundGroup::new(1, stages)));

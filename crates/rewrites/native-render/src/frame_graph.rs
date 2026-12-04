@@ -20,6 +20,7 @@ pub mod particles;
 pub mod reflections;
 mod ribbons;
 mod shadows;
+mod stereo_run;
 pub mod targets;
 
 use std::collections::HashMap;
@@ -374,6 +375,10 @@ struct Walk<'a, 'g> {
     /// armed, the adapter has no timestamps or the ring is full.
     timing: Option<gfx::timing::ActiveFrame>,
     source: gfx::timing::Source,
+    /// While a stereo draw's multiview run is walked
+    /// ([`stereo_run`]): the two-layer targets its stages draw on, in
+    /// place of the bound scene targets.
+    stereo: Option<stereo_run::Attachments>,
 }
 
 /// The frame's observer and where it is in the frame's passes.
@@ -411,6 +416,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             tree: crate::pass_tree::tracking().then(|| (crate::pass_tree::Recorder::new(), crate::pass_tree::overrides())),
             timing: gpu.timer.begin(gpu.device, source),
             source,
+            stereo: None,
         }
     }
 
@@ -787,9 +793,14 @@ impl<'a, 'g> Walk<'a, 'g> {
             },
         };
         let sampled = self.sampled(&*stage, (colour, depth));
+        // A multiview run's stage draws on the two-layer targets.
+        let (c, d) = match &self.stereo {
+            Some(s) => (s.colour.clone(), s.depth.clone()),
+            None => (c, d),
+        };
         // Reflections: Full's copies are the scene's: a stage on another
-        // target of another size has none.
-        let scene_view = colour == TargetRef::SceneColour && c.size == self.targets.size();
+        // target of another size has none, nor does a multiview run's.
+        let scene_view = colour == TargetRef::SceneColour && c.size == self.targets.size() && self.stereo.is_none();
         let reflections = if !scene_view {
             None
         } else if self.options.reflections == Reflections::Full {
@@ -840,6 +851,7 @@ impl<'a, 'g> Walk<'a, 'g> {
         }
         let work = match mirrored {
             Some(_) => stage.record_mirrored(&attachments, &inputs),
+            None if self.stereo.is_some() => stage.record_stereo(&attachments, &inputs),
             None => stage.record(&attachments, &inputs),
         };
         match work {
@@ -951,7 +963,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             }),
             timestamp_writes: gfx::timing::pass_stamps(name).render(),
             occlusion_query_set: None,
-            multiview_mask: None,
+            multiview_mask: self.stereo.as_ref().map(|_| crate::stereo::single_pass::MULTIVIEW_MASK),
         });
         if let Err(e) = gfx::renderer::encode_in_pass(&mut pass, &draws.packets) {
             logging::error_once!(target: "native_render", "frame graph: stage {name} packets: {e}; the pass is dropped");
@@ -1142,29 +1154,49 @@ pub(crate) fn walk_eyes(
         None => crate::stereo::eyes(&sealed),
     });
     record_cull_snapshot(frame, view, &camera, cameras.sealed(view), &pair, immersive);
-    for (n, (eye, targets)) in pair.into_iter().zip(eyes.iter_mut()).enumerate() {
+    let table_of = |n: usize, camera: RenderCamera| Cameras {
+        eye_view: true,
+        views: vec![(view, camera)],
+        sealed: match &sealed_pair {
+            Some(pair) => cameras.sealed.iter().map(|&(v, c)| (v, if v == view { pair[n] } else { c })).collect(),
+            None => cameras.sealed.clone(),
+        },
+        fog: cameras.fog.clone(),
+        aux: cameras.aux.clone(),
+        counts: cameras.counts,
+    };
+    // Where the device draws multiview, the run of stages that read their
+    // eye through the eye block is drawn once for both eyes
+    // (docs/rewrites/native-render/stereo-single-pass.md); the rest of
+    // each eye is walked as below.
+    let run = crate::stereo::single_pass::multiview(gpu.device)
+        .then(|| stereo_run::run(frame, view, gpu.device, &options))
+        .flatten();
+    if let Some(run) = run {
+        let eyes_drawn = stereo_run::Eyes {
+            cameras: [table_of(0, pair[0]), table_of(1, pair[1])],
+            pair,
+            scopes: std::array::from_fn(|n| scopes[n].map(|ring| (ring, table_of(n, ring.camera(&pair[n]))))),
+            immersive: immersive.is_some(),
+        };
+        report = Some(stereo_run::walk(gpu, eyes, scope, frame, &eyes_drawn, options, source, contact_pipes, run));
+    }
+    let walked_apart = report.is_none();
+    for (n, (eye, targets)) in pair.into_iter().zip(eyes.iter_mut()).enumerate().filter(|_| walked_apart) {
         crate::immersive::set_eye(immersive.map(|_| n));
         crate::pass_tree::set_eye(Some(n));
-        let table_of = |camera: RenderCamera| Cameras {
-            eye_view: true,
-            views: vec![(view, camera)],
-            sealed: match &sealed_pair {
-                Some(pair) => cameras.sealed.iter().map(|&(v, c)| (v, if v == view { pair[n] } else { c })).collect(),
-                None => cameras.sealed.clone(),
-            },
-            fog: cameras.fog.clone(),
-            aux: cameras.aux.clone(),
-            counts: cameras.counts,
-        };
         // The first eye is timed on its own submission; the second carries
         // the caller's source, so the frame's timing is the last eye's.
         let eye_source = if n == 0 { gfx::timing::Source::Private } else { source };
         crate::immersive::set_walk_camera(Some(eye));
-        report = Some(walk_with(gpu, targets, frame, &table_of(eye), options, eye_source, contact_pipes, n == 1));
+        let drawn = walk_with(gpu, targets, frame, &table_of(n, eye), options, eye_source, contact_pipes, n == 1);
         if let Some(ring) = scopes[n] {
             let zoomed = ring.camera(&eye);
             crate::immersive::set_walk_camera(Some(zoomed));
-            draw_scope(gpu, targets, scope, frame, &table_of(zoomed), options, &ring, contact_pipes);
+            draw_scope(gpu, targets, scope, frame, &table_of(n, zoomed), options, &ring, contact_pipes);
+        }
+        if n == 1 {
+            report = Some(drawn);
         }
     }
     crate::immersive::set_walk_camera(None);
@@ -1315,83 +1347,136 @@ fn walk_with(
     contact_pipes: Option<&std::sync::Arc<crate::contact_ao::Pipes>>,
     reported: bool,
 ) -> (FrameReport, Option<gfx::timing::ActiveFrame>) {
-    // A value whose stage is not built is named, never drawn as retail.
-    if let Some(what) = options.unbuilt() {
-        logging::error_once!(target: "native_render", "frame graph: {what}");
+    let mut walk = Stepped::begin(gpu, targets, frame, cameras, options, source, contact_pipes, reported);
+    let all = 0..frame.ops.len();
+    walk.ops(frame, cameras, all);
+    walk.finish(frame)
+}
+
+/// A walk of a frame in progress ([`walk_with`]), stepped over ranges of
+/// the frame's ops: a stereo draw walks each eye's ops before and after
+/// its multiview run ([`stereo_run`]) in turn.
+struct Stepped<'a, 'g> {
+    walk: Walk<'a, 'g>,
+    /// The graph's own stages, by the op they follow ([`graph_stages`]).
+    extra: HashMap<usize, Vec<(SlotAt, Box<dyn Stage>)>>,
+    /// The op the edge pass and the grade follow.
+    smooth_after: Option<usize>,
+    grade_after: Option<usize>,
+}
+
+impl<'a, 'g> Stepped<'a, 'g> {
+    /// The walk's setup and the frame's opening clear.
+    #[allow(clippy::too_many_arguments)]
+    fn begin(
+        gpu: &'a Gpu<'g>,
+        targets: &'a mut Targets,
+        frame: &mut Frame,
+        cameras: &Cameras,
+        options: RenderOptions,
+        source: gfx::timing::Source,
+        contact_pipes: Option<&std::sync::Arc<crate::contact_ao::Pipes>>,
+        reported: bool,
+    ) -> Self {
+        // A value whose stage is not built is named, never drawn as retail.
+        if let Some(what) = options.unbuilt() {
+            logging::error_once!(target: "native_render", "frame graph: {what}");
+        }
+        crate::options::set_texture_filtering(options.texture_filtering);
+        // The Dynamic lighting's world stage notes the sun again in this walk,
+        // so a walk with none draws no glare.
+        crate::glamour::note_sun(None);
+        crate::glamour::note_enabled(options.glamour == Glamour::On);
+        // The guest's shadow maps are tiles at `shadow_scale` of the guest's
+        // size ("Shadows"): the map target is made at least that big.
+        // A frame that shadows cones makes it at least the flashlight's tile.
+        let floor = crate::lighting::shadow_scale(1, options.shadows);
+        targets.set_shadow_floor(if options.cones_shadowed() { floor.max(crate::cone_shadows::FLASHLIGHT_FACTOR) } else { floor });
+        let observer = frame.observe.take().map(|make| make(frame.scene.id, options));
+        let extra = graph_stages(frame, cameras, &options, contact_pipes);
+        let Frame { scene, ops, .. } = frame;
+        // A walk an observer watches keeps its counts whatever its report.
+        let reported = reported || observer.is_some();
+        let mut walk = Walk::new(gpu, targets, options, scene.id, observer, source);
+        // Vibey chooses its lights from every view's candidates, as the stages
+        // beyond the guest's were chosen when the frame was built.
+        walk.report.vibey = (reported && options.lighting == crate::lighting::Lighting::Vibey)
+            .then(|| {
+                let lit = crate::light_choice::choose(scene);
+                let counts = VibeyCounts::of(&lit);
+                match options.shadows {
+                    crate::options::Shadows::Ultra => counts.with_cones(crate::cone_shadows::choose(scene, &lit).work),
+                    _ => counts,
+                }
+            });
+        // The graph opens every frame on the scene's targets, cleared: no
+        // guest view setup binds or clears them (`render_bridge::one_frame`).
+        let (colour, depth) = FRAME_TARGETS;
+        let clear = Clear { color: scene.clear_colour.or(FRAME_CLEAR.color), ..FRAME_CLEAR };
+        walk.clear(colour, depth, clear);
+        // Edge anti-aliasing smooths the scene after the last game view's last
+        // op and its graph stages, before the HUD and the UI draw.
+        let smooth_after = (options.anti_aliasing == AntiAliasing::Edge)
+            .then(|| last_stages(ops, Slot::in_game_view).into_iter().map(|(i, _)| i).max())
+            .flatten();
+        // Glamour grades the scene after that, at the same place.
+        let grade_after = (options.glamour == Glamour::On)
+            .then(|| last_stages(ops, Slot::in_game_view).into_iter().map(|(i, _)| i).max())
+            .flatten();
+        Self { walk, extra, smooth_after, grade_after }
     }
-    crate::options::set_texture_filtering(options.texture_filtering);
-    // The Dynamic lighting's world stage notes the sun again in this walk,
-    // so a walk with none draws no glare.
-    crate::glamour::note_sun(None);
-    crate::glamour::note_enabled(options.glamour == Glamour::On);
-    // The guest's shadow maps are tiles at `shadow_scale` of the guest's
-    // size ("Shadows"): the map target is made at least that big.
-    // A frame that shadows cones makes it at least the flashlight's tile.
-    let floor = crate::lighting::shadow_scale(1, options.shadows);
-    targets.set_shadow_floor(if options.cones_shadowed() { floor.max(crate::cone_shadows::FLASHLIGHT_FACTOR) } else { floor });
-    // Every stage draws by the projection factor its frame was sealed
-    // with, however long after the seal, and however often, it is drawn.
-    let _drawing = crate::stage::Drawing::enter(frame);
-    let observer = frame.observe.take().map(|make| make(frame.scene.id, options));
-    let mut extra = graph_stages(frame, cameras, &options, contact_pipes);
-    let Frame { scene, ops, .. } = frame;
-    let view = |slot: SlotAt, size: (u32, u32)| view_inputs(cameras, slot, size);
-    // A walk an observer watches keeps its counts whatever its report.
-    let reported = reported || observer.is_some();
-    let mut walk = Walk::new(gpu, targets, options, scene.id, observer, source);
-    // Vibey chooses its lights from every view's candidates, as the stages
-    // beyond the guest's were chosen when the frame was built.
-    walk.report.vibey = (reported && options.lighting == crate::lighting::Lighting::Vibey)
-        .then(|| {
-            let lit = crate::light_choice::choose(scene);
-            let counts = VibeyCounts::of(&lit);
-            match options.shadows {
-                crate::options::Shadows::Ultra => counts.with_cones(crate::cone_shadows::choose(scene, &lit).work),
-                _ => counts,
+
+    /// Ops `range` of `frame` with `cameras`: each op, then what the graph
+    /// draws after it ([`Self::after`]).
+    fn ops(&mut self, frame: &mut Frame, cameras: &Cameras, range: std::ops::Range<usize>) {
+        // Every stage draws by the projection factor its frame was sealed
+        // with, however long after the seal, and however often, it is drawn.
+        let _drawing = crate::stage::Drawing::enter(frame);
+        let Frame { scene, ops, .. } = frame;
+        let view = |slot: SlotAt, size: (u32, u32)| view_inputs(cameras, slot, size);
+        for i in range {
+            if let FrameOp::Mirror { view: mirrored, words, height } = &ops[i] {
+                let (mirrored, words, height) = (*mirrored, **words, *height);
+                if self.walk.options.reflections != Reflections::Retail {
+                    self.walk.mirror(&mut ops[..i], mirrored, &words, height, &view);
+                }
+            } else {
+                if let FrameOp::Stage { stage, .. } = &mut ops[i] {
+                    stage.set_model_rows(&scene.rows);
+                    stage.set_aux_depth(cameras.aux_swaps());
+                }
+                self.walk.op(&mut ops[i], &view);
             }
-        });
-    // The graph opens every frame on the scene's targets, cleared: no
-    // guest view setup binds or clears them (`render_bridge::one_frame`).
-    let (colour, depth) = FRAME_TARGETS;
-    let clear = Clear { color: scene.clear_colour.or(FRAME_CLEAR.color), ..FRAME_CLEAR };
-    walk.clear(colour, depth, clear);
-    // Edge anti-aliasing smooths the scene after the last game view's last
-    // op and its graph stages, before the HUD and the UI draw.
-    let smooth_after = (options.anti_aliasing == AntiAliasing::Edge)
-        .then(|| last_stages(ops, Slot::in_game_view).into_iter().map(|(i, _)| i).max())
-        .flatten();
-    // Glamour grades the scene after that, at the same place.
-    let grade_after = (options.glamour == Glamour::On)
-        .then(|| last_stages(ops, Slot::in_game_view).into_iter().map(|(i, _)| i).max())
-        .flatten();
-    for i in 0..ops.len() {
-        if let FrameOp::Mirror { view: mirrored, words, height } = &ops[i] {
-            let (mirrored, words, height) = (*mirrored, **words, *height);
-            if options.reflections != Reflections::Retail {
-                walk.mirror(&mut ops[..i], mirrored, &words, height, &view);
-            }
-        } else {
-            if let FrameOp::Stage { stage, .. } = &mut ops[i] {
-                stage.set_model_rows(&scene.rows);
-                stage.set_aux_depth(cameras.aux_swaps());
-            }
-            walk.op(&mut ops[i], &view);
+            self.after(i, ops, &view);
         }
-        for (slot, mut stage) in extra.remove(&i).unwrap_or_default() {
-            walk.stage(slot, &mut *stage, &view);
+    }
+
+    /// What the graph draws after op `i`: its own stages there, then the
+    /// edge pass and the grade where they follow it.
+    fn after(&mut self, i: usize, ops: &[FrameOp], view: &dyn Fn(SlotAt, (u32, u32)) -> ViewInputs) {
+        for (slot, mut stage) in self.extra.remove(&i).unwrap_or_default() {
+            self.walk.stage(slot, &mut *stage, view);
         }
-        if smooth_after == Some(i) {
-            walk.anti_alias();
+        if self.smooth_after == Some(i) {
+            self.walk.anti_alias();
         }
-        if grade_after == Some(i) {
+        if self.grade_after == Some(i) {
             let slot = match &ops[i] {
                 FrameOp::Stage { slot, .. } => Some(*slot),
                 _ => None,
             };
-            walk.glamour(slot, &view);
+            self.walk.glamour(slot, view);
         }
     }
-    walk.finish(scene)
+
+    /// Whether anything of the graph's own follows op `i`.
+    fn follows(&self, i: usize) -> bool {
+        self.extra.get(&i).is_some_and(|s| !s.is_empty()) || self.smooth_after == Some(i) || self.grade_after == Some(i)
+    }
+
+    fn finish(self, frame: &Frame) -> (FrameReport, Option<gfx::timing::ActiveFrame>) {
+        self.walk.finish(&frame.scene)
+    }
 }
 
 /// `f` drawn on `r`'s display targets, each view's camera blended from
