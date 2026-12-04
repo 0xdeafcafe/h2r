@@ -1,6 +1,6 @@
 # Halo 1 physics
 
-Status: Design. Nothing here is built; the slices at the end are the build order.
+Status: Design, with the oracle rig (slice 1) built. The system is not; the slices at the end are the build order.
 Code: `crates/rewrites/sim-h1/` (the system), `crates/formats/h1-contract/src/physics/` (the tag layouts), `crates/tools/h1objects/src/h1_movement.rs` (the store entry). Tests: `crates/rewrites/sim-h1/tests/`.
 Switch: none. An object runs this physics when its definition carries Halo 1 movement data.
 
@@ -241,7 +241,7 @@ at creation, in place of the converter's `GRAVITY_RATIO` patches.
 | State | a `Store` of `sim-world` (`pub trait Store`, the next free `kind`): per object handle, the control state, per mass point contact and spin state, the queued force and torque, the biped's airborne and landing state |
 | `World::save` | the store encodes as one section, fixed little-endian layout, versioned; `restore_into` installs it; a save from before the store has no section and Halo 1 objects start at rest |
 | `sim_hash` | covers the section, so a film or a lockstep trace catches a divergence |
-| Determinism | f32 only, one rounding per operation, no `mul_add`, operations in the executable's order (`sim-core` `det`); square root and trigonometry through `sim-core`'s tables |
+| Determinism | values stored as f32; between a load and a store the executable's x87 chain runs at 53 bits (the tick's control word, see "Oracle"), in the executable's order, through `sim-core`'s `det::guest87` or f64 locals that mirror the register stack; no `mul_add`; square root and trigonometry through `sim-core`'s tables |
 | Net | pose and velocity ride the existing object and unit codecs (`sim-net`); the store is not replicated; a client that first sees a Halo 1 object seeds the store from pose and velocity |
 
 ## Oracle
@@ -253,14 +253,49 @@ it ships and no trajectory is committed. It follows the differential rigs
 `crates/rewrites/native-render/tests/model_rows_differential.rs`) and the
 combiner oracle of [h1-shaders.md](native-render/h1-shaders.md).
 
+The rig is `crates/rewrites/sim-h1/tests/oracle/` (`rig.rs` the image,
+memory and machine; `tags.rs` the map; `world.rs` the analytic plane;
+`mod.rs` the object table and the answers) and the cases are in
+`tests/h1_oracle.rs`. `cargo xtask test -p sim-h1 --disc -E 'test(h1_oracle)'`
+runs them with `H1_ISO` set from `disc/halo1.iso`; each prints to
+`$H1_ORACLE_LOG` (`/tmp/h1x/oracle.log`) as well, since a passing test's
+output is hidden.
+
 | Piece | How |
 |---|---|
-| Image | Halo 1's `default.xbe` from `H1_ISO`, lifted as reached (`lifted::image::Image`, `lifted::code`) |
-| Tags | one map's tag data placed at its load base ([map-format.md](../tools/h1/assets/map-format.md)), so the routines read real `vehi`, `bipd`, `phys` and `matg` through their own pointers |
-| Game state | a hand-built object table with one object, and the cells the routines read: object table `0x2fc6ac`, tag index `0x39ce24`, game globals `0x39be4c`, scenario `0x39be58` (**E**) |
-| Collision | the query routines above are intercepted at entry and answered from the analytic `World`; the port is given the same `World` |
-| Compare | pose, velocities and per mass point state each tick; bit-equal where the x87 precision mode allows, else a stated tolerance per case |
+| Image | Halo 1's `default.xbe` from `H1_ISO` through `xiso`, analysed and lifted as reached (`lifted::code::Original`); `lifted::image::Image` is pinned to the Halo 2 image, so the rig loads its own |
+| Memory | the image's RAM, the map's tag data at its load base (`0x803a6000`, `H1Map::metadata_base`) and the first 64 KiB unmapped: a null pointer faults. The rig records every offset the routines read and write in the object's block |
+| Tags | one map's tag data (`a50`, the Covenant gun turret `vehi` and its `phys`) placed at its base, so the routines read the real tags through their own pointers |
+| Game state | a hand-built object table with one vehicle and the cells the routines read: object table `0x2fc6ac` (a data array, its element block at `+0x34`, 12 bytes an element, the object at `+8`), tag index `0x39ce24` (**E**). The object's links to other objects, clusters and a parent (`+0xb4` to `+0xd0`) are -1; its position, velocity, forward, up and angular velocity are `+0x0c`, `+0x18`, `+0x24`, `+0x30`, `+0x3c` (**E**) |
+| Collision | answered from the analytic `World` (one plane), the port is given the same plane; the routines intercepted are in the table below |
+| Compare | pose, velocity and per mass point state (`0x130` bytes each) every tick, bit for bit |
 | Without a disc | the test passes with a notice |
+
+Intercepted at entry (`Hook::Answer`: `eax`, the bytes `ret` pops, `st(0)`):
+
+| Routine | Answer | World query it stands for |
+|---|---|---|
+| `0x171f10` (flags, point, radius, 0, radius, ignored object, feature buffer; pops `0x1c`) | 1 when the plane is within the radius of the point | features in a sphere |
+| `0x86720` (feature buffer, point, result; pops `0x0c`) | depth `radius - height` at `+0`, the plane at `+0x10`, no owner (`-1` at `+0x20`), no material (`0xffff` at `+0x2a`) | test the point against the gathered features |
+| `0x1721b0` (flags, origin, displacement, ignored object, result; pops `0x14`) | the first front-to-back crossing of the plane; the result holds type 2, `t` at `+0x14`, the point at `+0x18`, the plane at `+0x24` and `+0x30`, no material (`0xffff` at `+0x34`), no owner (`-1` at `+0x44`) | ray with material |
+| `0x17a8b0` (`ecx` the BSP, `edx` a point) | -1: no leaf, so no cluster and `0x58020` runs its own no-liquid answer | structure BSP leaf at a point |
+| `0x8ddf0`, `0x8e970` | nothing: the object is not listed in any cluster | the cluster bookkeeping at the end of `0x8eb90`, which writes the pose |
+| `0x8d320` | no object | objects near a box (Havok's, not the step's) |
+
+The object placement `0x8eb90` is not intercepted: it is what writes the
+pose, so the oracle reads the pose from the object after each tick.
+
+The x87 control word of the tick is `0x027f` (53-bit precision, round to
+nearest, all exceptions masked). **S**: the game thread is not observed.
+The image's only `fldcw` sites are in the C runtime (the float wrappers at
+`0x222b2`, `0x2235e`, `0x223ed` skip the reload when the word already equals
+`0x27f`; the error paths at `0x220ba` and `0x22121` load `0x133f` and put the
+caller's word back), and the rig watches every change of the word: no routine
+of the tick writes it, so a run is under the word it enters with. A trajectory
+is bit-identical between two runs and between `0x027f` and `0x037f` (64-bit)
+over 120 ticks; under `0x007f` (24-bit) it differs from tick 0. The compare is
+therefore bit-for-bit, and the port reproduces the 53-bit register chains
+(see "Saves and networking", Determinism), not one f32 rounding per operation.
 
 | Level | Entry run on the interpreter | Checks |
 |---|---|---|
@@ -333,7 +368,7 @@ What each known fault becomes:
 
 | Risk | Effect | Guard |
 |---|---|---|
-| x87 precision: the executable is x87 throughout (`h2 fpstats`), and the precision mode decides whether f32 arithmetic is bit-equal | oracle needs tolerances, long runs drift | slice 1 reads the control word writes and fixes the compare rule before any port |
+| x87 precision: the executable is x87 throughout (`h2 fpstats`); the tick runs at 53 bits (`0x027f`, **S**), so a chain of operations between a load and a store is not one f32 rounding per operation | a port that rounds to f32 after every operation drifts from the oracle | the compare is bit-for-bit; the port keeps each chain in f64 or `det::guest87` exactly as the executable's register stack does (see "Oracle") |
 | The velocity hand-off to Havok and the reconcile disagree by an integrator step | jitter at rest, drift on contact | the no-contact case writes the Halo 1 pose exactly; a rest test over 600 ticks |
 | The features query on a Halo 2 structure answers differently from Halo 1's | bipeds snag or slip on Halo 2 maps | the query is tested against `trace` on disc structures |
 | Material mapping for Halo 2 surfaces is a judgement | wrong grip on Halo 2 maps | one table, reviewed by the owner; Halo 1 maps are exact |
@@ -370,12 +405,18 @@ All **E** are read with `h2 disasm` and `h2 graph` on Halo 1's `default.xbe`
 | Biped movement, physics, move and slide | `0x48090`, `0x4b9d0`, `0x4bc90`, `0x49600` | **E** (call graph), roles **S** |
 | Biped jump | `0x4b170` | **E** |
 | Biped placement test (seat exit, teleport) | `0x4aa90` | **S** |
+| Turret call: `0x84d40` is `(handle, 0, mass point state array, 0, 0)`, each state `0x130` bytes, cleared by `0x83970` | `0x39b92` | **E** |
+| Physics frame `0x81900` writes: handle, `phys` pointer (`vehi +0x8c`), mass point count at `phys +0x74` | `0x81900`, `0x83970` | **E** |
+| Object fields read by the staged path: tag, flags, position, velocity, forward, up, angular velocity, parent `+0xcc`, links `+0xb4` to `+0xd0`, queued force `+0x460` to `+0x474` | `0x84d40`, `0x81b90` | **E** (the rig's read set) |
+| Placement: `0x8eb90` writes the pose, then `0x8ddf0` and `0x8e970` list the object in clusters | `0x81b90` | **E** |
+| Collision result layout: type word `+0`, `t` `+0x14`, point `+0x18`, plane `+0x24` and `+0x30`, material word `+0x34`, owner `+0x44` | `0x1721b0` | **E** |
+| BSP leaf at a point | `0x17a8b0` | **E** (ecx the BSP, edx the point, eax the node) |
 | Cells: object table, tag index, game globals, scenario | `0x2fc6ac`, `0x39ce24`, `0x39be4c`, `0x39be58` | **E** |
 
 ## Not verified
 
-- The x87 precision mode during the tick, and so whether the compare is
-  bit-equal.
+- That the game thread runs the tick at `0x027f`: the rig sets it, the image
+  gives no other value (see "Oracle"), and the running game has not been read.
 - Which `phys` path each disc vehicle takes (the sign of the radius word)
   and whether any disc vehicle has type 2.
 - Every role marked **S** above.
@@ -428,17 +469,23 @@ names passes on the owner's disc for the routine it ports.
 
 ### 1. Oracle rig
 
+Built.
+
 - **Files:** `crates/rewrites/sim-h1/tests/oracle/{mod,rig,world,tags}.rs`,
-  `crates/rewrites/sim-h1/tests/h1_oracle.rs`, `crates/rewrites/sim-h1/Cargo.toml`.
+  `crates/rewrites/sim-h1/tests/h1_oracle.rs`, `crates/rewrites/sim-h1/Cargo.toml`
+  (and a `[profile.dev.package.sim-h1]` entry in the root `Cargo.toml`, so
+  the interpreter steps over the rig's memory optimised).
 - **Does:** loads Halo 1's XBE from `H1_ISO`, places a map's tag data at
   its base, builds the object table and cells, intercepts the collision
-  routines and answers them from the analytic `World`, runs a named entry
-  for N ticks and returns pose, velocity and per-point state per tick.
-  Records the x87 control word the tick runs under.
-- **Accept:** `cargo xtask test -p sim-h1 h1_oracle -- --ignored` on the
-  owner's disc runs `0x84d40` on a turret-type vehicle falling onto a
-  plane for 120 ticks and prints the trajectory; two runs are identical.
-  Without the disc it passes with a notice.
+  routines and answers them from the analytic `World`, runs the physics
+  entry for N ticks and returns pose, velocity and per-point state per tick.
+  Records every change of the x87 control word the tick makes (none) and
+  runs under `0x027f`.
+- **Accept:** `cargo xtask test -p sim-h1 --disc -E 'test(h1_oracle)'` on the
+  owner's disc runs `0x84d40` on the Covenant gun turret (type word 6)
+  falling onto a plane for 120 ticks and logs the trajectory; two runs are
+  bit-identical. A second case runs the same drop under `0x037f` and
+  `0x007f`. Without the disc each passes with a notice.
 
 ### 2. Oracle cases and census
 

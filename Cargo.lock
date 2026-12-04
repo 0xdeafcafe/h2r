@@ -8093,6 +8093,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "sim-h1"
+version = "0.1.0"
+dependencies = [
+ "analyze",
+ "h1map",
+ "ir",
+ "lift",
+ "lifted",
+ "xbe",
+ "xiso",
+]
+
+[[package]]
 name = "sim-havok"
 version = "0.1.0"
 dependencies = [
