@@ -469,6 +469,20 @@ pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera,
             Some(lens) if cover.is_some() => scene_extract::visibility::flood::Limits::for_window(lens.window),
             _ => scene_extract::visibility::flood::Limits::RETAIL,
         };
+        // The headset's cover lists several times retail's objects, and the
+        // guest's list holds a fixed number: past it the walk drops the
+        // objects of the later clusters, which then pop in and out. The
+        // native object path reads the Rust list, so its room scales with
+        // the flood's pools.
+        let view = &scene_extract::visibility::guest::ViewInputs {
+            capacity: if cover.is_some() { headset_object_capacity(view.capacity, &limits) } else { view.capacity },
+            ..*view
+        };
+        // The object chooser's LOD and fade distances are the eyes', not
+        // the retail camera's the sim left (`native_scene_lists::setup`).
+        if player_view {
+            native_render::immersive::set_gather_origin(eyes.as_ref());
+        }
         let visible = step.visibility.game_sections_with(&m, epoch, &gather_camera, view, limits)
             .unwrap_or_else(|why| match why {
                 scene_extract::visibility::Decline::Layout => panic!(
@@ -478,6 +492,14 @@ pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera,
                 ),
                 why => panic!("one_frame: view {} BSP visibility: {}", key.view, why),
             });
+        if cover.is_some() {
+            let count = |why: fn(&scene_extract::visibility::objects::Rejected) -> bool| visible.rejected.iter().filter(|r| why(&r.why)).count();
+            native_render::vr_cull::note_gather_objects(
+                visible.objects.len(),
+                count(|w| matches!(w, scene_extract::visibility::objects::Rejected::Clip)),
+                count(|w| matches!(w, scene_extract::visibility::objects::Rejected::ListFull)),
+            );
+        }
         crate::object_ledger::note_gather(&key.to_string(), crate::object_ledger::GatherNote {
             facts: visible.facts,
             rejected: visible.rejected.clone(),
@@ -1367,5 +1389,24 @@ mod tests {
         set_head_look(None);
         assert_eq!(head_look(), None);
         set_head_look(restore);
+    }
+}
+
+/// The object list's room for a headset gather: retail's `capacity` times
+/// how many times `limits` scale retail's flood pools.
+pub(crate) fn headset_object_capacity(capacity: usize, limits: &scene_extract::visibility::flood::Limits) -> usize {
+    let factor = (limits.nodes / scene_extract::visibility::flood::Limits::RETAIL.nodes).max(1);
+    capacity.saturating_mul(factor)
+}
+
+#[cfg(test)]
+mod headset_capacity_tests {
+    use super::*;
+    use scene_extract::visibility::flood::Limits;
+
+    #[test]
+    fn a_headset_gather_lists_as_many_times_retails_objects_as_its_flood_scales_the_pools() {
+        assert_eq!(headset_object_capacity(256, &Limits::RETAIL), 256);
+        assert_eq!(headset_object_capacity(256, &Limits::scaled(4)), 1024);
     }
 }

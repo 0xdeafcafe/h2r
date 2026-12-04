@@ -231,6 +231,12 @@ pub(super) fn touch_resource(m: &dyn GuestMemory, resource: u32) -> Result<(bool
     Ok((resident, staged.finish()))
 }
 
+/// The point an object's distance (LOD and fade) is taken from: the
+/// headset's eyes (`immersive::gather_origin`), else the retail camera's.
+fn eye_origin(camera: [f32; 3], eyes: Option<[f32; 3]>) -> [f32; 3] {
+    eyes.filter(|p| p.iter().all(|v| v.is_finite())).unwrap_or(camera)
+}
+
 fn projected(m: &dyn GuestMemory, body: u32) -> Result<([f32; 3], f32, f32, f32)> {
     let [px, py, pz] = m.vec3(at(body, 0x30)?)?;
     let radius = m.f32(at(body, 0x3c)?)?;
@@ -241,7 +247,7 @@ fn projected(m: &dyn GuestMemory, body: u32) -> Result<([f32; 3], f32, f32, f32)
     let depth = if depth > min_depth { depth } else { min_depth };
     let pixel_size = (((m.f32(PIXEL_SCALE)? / depth) * radius) * m.f32(SIZE_FACTOR)?)
         * m.f32(OBJECT_SIZE_SCALE)?;
-    let [cx, cy, cz] = m.vec3(CAMERA)?;
+    let [cx, cy, cz] = eye_origin(m.vec3(CAMERA)?, native_render::immersive::gather_origin());
     let (dx, dy, dz) = (
         f64::from(px) - f64::from(cx),
         f64::from(py) - f64::from(cy),
@@ -1002,6 +1008,13 @@ impl Walk<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_objects_distance_is_taken_from_the_headsets_eyes_when_they_are_known() {
+        assert_eq!(eye_origin([1.0, 2.0, 3.0], None), [1.0, 2.0, 3.0]);
+        assert_eq!(eye_origin([1.0, 2.0, 3.0], Some([4.0, 5.0, 6.0])), [4.0, 5.0, 6.0]);
+        assert_eq!(eye_origin([1.0, 2.0, 3.0], Some([f32::NAN, 0.0, 0.0])), [1.0, 2.0, 3.0]);
+    }
 
     #[test]
     fn object_setup_lod_uses_both_fade_ranges() {

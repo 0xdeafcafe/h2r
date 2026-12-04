@@ -261,10 +261,13 @@ between the eyes and the retail near distance is cut.
 | The fixed stage's and the guest parts' cull (`GpuWorld::prepare`, `select_parts`, `culled_selection_draws`), the layer cull (`culled_layer_draws`) and the decorator dispatch (`culled_decorators`) | `GpuWorld::cull_frustum`: the walk's cover for an eye's camera (`immersive::cull_camera_for`), the camera's own for any other; the occlusion test keeps the eye's view projection |
 | Their occlusion test against the depth pyramid | the walking eye's camera (`immersive::walking_camera`, the eye or scope ring being drawn): the pyramid is that eye's depth, and its rows are the eye camera's with no display factor |
 | The sun's cascades (`GpuWorld::sun_frame`) | the walking eye's camera: the cascades are fitted to the depth slices that eye's pixels pick |
-| The models' instance cull (`model_gpu::prepare`) | the walk's cover for an eye's camera (`immersive::cull_camera_for`) |
+| The object list (`objects::object_set_explained` in `visibility::game_sections_with`; counted in `vr_cull.objects_*`) | the gather's cover through each cluster's window frusta (mode 0). The list's room is retail's capacity times the flood's pool scale (`scene_step::headset_object_capacity`), so a wide cover does not drop later clusters' objects (`objects_list_full`). Mode 1's sphere clip reads the guest's retail view sphere |
+| The models' instance cull (`model_gpu::prepare`: bodies, markers) | the walk's cover for an eye's camera (`immersive::cull_camera_for`) |
+| Object LOD and fade distance (`native_scene_lists::setup::projected`) | the midpoint of the gather's eyes (`immersive::gather_origin`), set by the player view's gather; other views keep the retail camera's position. The pixel size still reads the retail projection rows |
 | Lights' passes, particles, ribbons, reflections | the eye's camera from the walk's camera table: a light's choice ranks by the eyes' projected size and no frustum drops a light, and the rest draw with that camera |
 | The sun tiles' offscreen count (`shadows::offscreen`) | the two drawn eyes' own frusta, unwidened: it counts casters drawn only for their shadow (`SunWork::sun_tiles_offscreen`) and drops none |
 | Weather plates, nearby decals (`decals::extract_clusters`) | the gather's clusters: they take no frustum of their own |
+| The world's part rejects (`vr_cull.parts_rejected`) | frustum only: the parts are static structure and placement geometry with fixed bounds, not skinned or animated parts |
 | Decorator distance (`in_range`) and sun tile size (`view_diameter`) | the sealed camera's position: a distance measure, not a view test |
 
 The reprojection margin. The headset shows each picture at a head pose

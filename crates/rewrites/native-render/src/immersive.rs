@@ -198,6 +198,8 @@ struct State {
     walk_camera: Option<RenderCamera>,
     /// Both eyes of the two-eye draw in progress ([`begin_eye_draw`]).
     walk_eyes: Option<WalkEyes>,
+    /// The midpoint of the latest headset gather's eyes ([`set_gather_origin`]).
+    gather_origin: Option<[f32; 3]>,
     /// Two-eye draws begun, the [`WalkEyes::draw`] of the newest.
     eye_draws: u64,
     /// How fast the head turns ([`HeadSpeed`]).
@@ -366,7 +368,7 @@ pub fn has_aim_point() -> bool {
 }
 
 static STATE: Mutex<State> =
-    Mutex::new(State { sample: None, drawn_cinematic: false, drawn_main_menu: false, chase: false, menu: false, cinematic: false, zoomed: false, hud_colour: None, scopes: [None; 2], extent: DEFAULT_EXTENT, encoded: DEFAULT_EXTENT, aim: None, aim_left: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE, rig: None, retail_position: None, drawn_rig: None, walk_camera: None, walk_eyes: None, eye_draws: 0, head_speed: HeadSpeed::NONE, pickup: None, pickup_drawn: PickupDrawn::NONE });
+    Mutex::new(State { sample: None, drawn_cinematic: false, drawn_main_menu: false, chase: false, menu: false, cinematic: false, zoomed: false, hud_colour: None, scopes: [None; 2], extent: DEFAULT_EXTENT, encoded: DEFAULT_EXTENT, aim: None, aim_left: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE, rig: None, retail_position: None, drawn_rig: None, walk_camera: None, walk_eyes: None, gather_origin: None, eye_draws: 0, head_speed: HeadSpeed::NONE, pickup: None, pickup_drawn: PickupDrawn::NONE });
 
 /// Which parts of an immersive frame are drawn on layers of their own
 /// instead of into the eyes (docs/extensions/game/vr-head-look.md, "HUD in
@@ -1307,6 +1309,19 @@ pub fn begin_eye_draw(eyes: [RenderCamera; 2], immersive: bool) -> u64 {
 /// Ends the two-eye draw [`begin_eye_draw`] began.
 pub fn end_eye_draw() {
     lock().walk_eyes = None;
+}
+
+/// The point the headset's object distances (the model chooser's LOD and
+/// fade) are measured from: the midpoint of the eyes the newest headset
+/// gather was made for, `None` for any other view or gather.
+pub fn set_gather_origin(eyes: Option<&[RenderCamera; 2]>) {
+    lock().gather_origin = eyes.map(|e| [0, 1, 2].map(|i| 0.5 * (e[0].position[i] + e[1].position[i])));
+}
+
+/// [`set_gather_origin`]'s point: the position an object's distance is
+/// taken from, in place of the retail camera's, while a headset plays.
+pub fn gather_origin() -> Option<[f32; 3]> {
+    lock().gather_origin
 }
 
 /// Whether a headset (immersive) two-eye draw is in progress.

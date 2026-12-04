@@ -606,8 +606,10 @@ the head. `gathers`, `clusters_found`, `clusters_dropped` and
 and the ones left out at the guest struct's 128 regions, and windows left
 out at its 512 slots (the particle, light and effect selection cannot see
 those clusters). `parts_seen` and `parts_rejected` are the CPU selection of
-resident world parts against the gather's cover; `objects_seen` and
-`objects_culled` are the model stage's pack per eye or run. The GPU culls
+resident world parts against the gather's cover; `objects_seen`, `objects_culled` and `objects_list_full` are the headset
+gather's object walk (`scene_step::game_record`: objects listed, objects
+its clip rejected, objects it admitted but had no list room for) plus the
+model stage's pack per eye or run (bodies, markers). The GPU culls
 (world, layers, decorators) are not counted here; `GpuWorld::read_cull_stats`
 reads them for tests. Absent without the native renderer. Read it around a
 turn: `h2 agent render.stats | jq .vr_cull`.

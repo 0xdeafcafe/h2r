@@ -16,6 +16,7 @@ static PARTS_SEEN: AtomicU64 = AtomicU64::new(0);
 static PARTS_REJECTED: AtomicU64 = AtomicU64::new(0);
 static OBJECTS_SEEN: AtomicU64 = AtomicU64::new(0);
 static OBJECTS_CULLED: AtomicU64 = AtomicU64::new(0);
+static OBJECTS_LIST_FULL: AtomicU64 = AtomicU64::new(0);
 
 /// The counters, as `render.stats` reports them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -41,6 +42,9 @@ pub struct Counts {
     pub objects_seen: u64,
     /// Of those, objects its frustum test culled.
     pub objects_culled: u64,
+    /// Objects the gather's clip admitted that its list had no room for
+    /// (`objects::Rejected::ListFull`): drawn in no frame, so they pop.
+    pub objects_list_full: u64,
 }
 
 pub fn counts() -> Counts {
@@ -55,6 +59,7 @@ pub fn counts() -> Counts {
         parts_rejected: PARTS_REJECTED.load(Relaxed),
         objects_seen: OBJECTS_SEEN.load(Relaxed),
         objects_culled: OBJECTS_CULLED.load(Relaxed),
+        objects_list_full: OBJECTS_LIST_FULL.load(Relaxed),
     }
 }
 
@@ -94,6 +99,17 @@ pub fn note_objects(seen: usize, culled: usize) {
     OBJECTS_CULLED.fetch_add(culled as u64, Relaxed);
 }
 
+/// A headset gather's object walk: `listed` objects the view lists,
+/// `clipped` its clip rejected (the windows' frusta, the cover) and
+/// `full` it admitted but had no room for. The object list is the
+/// headset's object visibility decision (`scene_step::game_record`);
+/// [`note_objects`] counts the model stage's own frustum cull of it.
+pub fn note_gather_objects(listed: usize, clipped: usize, full: usize) {
+    OBJECTS_SEEN.fetch_add((listed + clipped + full) as u64, Relaxed);
+    OBJECTS_CULLED.fetch_add(clipped as u64, Relaxed);
+    OBJECTS_LIST_FULL.fetch_add(full as u64, Relaxed);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -113,7 +129,10 @@ mod tests {
         note_gather(130, 2, 5);
         note_parts(10, 4);
         note_objects(7, 3);
+        note_gather_objects(5, 2, 1);
         let after = counts();
+        assert!(after.objects_list_full > before.objects_list_full);
+        assert!(after.objects_seen >= before.objects_seen + 7 + 8);
         assert!(after.draws > before.draws && after.head_over_ceiling > before.head_over_ceiling);
         assert!(after.clusters_dropped >= before.clusters_dropped + 2);
         assert!(after.parts_rejected >= before.parts_rejected + 4);

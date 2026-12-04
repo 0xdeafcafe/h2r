@@ -633,10 +633,13 @@ pub struct VrCullStats {
     pub parts_seen: u64,
     /// Parts it rejected.
     pub parts_rejected: u64,
-    /// Objects the model stage packed in headset draws.
+    /// Objects the headset's gather walked (listed, clipped or past its
+    /// list's room) plus those the model stage packed in headset draws.
     pub objects_seen: u64,
     /// Objects its frustum culled.
     pub objects_culled: u64,
+    /// Objects the gather admitted that its list had no room for.
+    pub objects_list_full: u64,
 }
 
 /// One kind of `render.stats`' `targets`: live textures and their bytes

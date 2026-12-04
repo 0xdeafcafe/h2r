@@ -142,6 +142,7 @@ fn vr_cull() -> Option<agent_proto::VrCullStats> {
         parts_rejected: c.parts_rejected,
         objects_seen: c.objects_seen,
         objects_culled: c.objects_culled,
+        objects_list_full: c.objects_list_full,
     })
 }
 
