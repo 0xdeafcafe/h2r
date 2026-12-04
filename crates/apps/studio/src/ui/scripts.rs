@@ -382,7 +382,7 @@ fn builtins(ui: &Ui, l: &Loaded, st: &mut ScriptsUi) {
                 .ok()
                 .and_then(|f| l.catalog.type_name(f.return_type()).ok())
                 .unwrap_or("?");
-            let row = format!("{call} → {returns}");
+            let row = format!("{call} returns {returns}");
             (want.is_empty() || row.to_lowercase().contains(&want)).then_some((i, row))
         })
         .collect();

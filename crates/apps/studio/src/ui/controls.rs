@@ -19,7 +19,9 @@ use dear_imgui_rs::{PopupToken, StyleColor, StyleVar, Ui};
 
 use crate::theme;
 
-/// The mark that ends a menu's label.
+/// The mark that ends a menu's label. It is recorded in [`Drawn::shown`] and
+/// drawn as a shape ([`draw_chevron`]), never as text, so the fonts need no
+/// glyph for it.
 pub const CHEVRON: &str = "\u{25be}";
 /// The mark that ends a picker's label.
 pub const ELLIPSIS: &str = "\u{2026}";
@@ -510,10 +512,10 @@ pub fn check(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String> {
         let menu = v.ends_with(CHEVRON);
         let picker = v.ends_with(ELLIPSIS);
         let wrong = match d.kind {
-            Kind::Menu => (!menu).then_some("a menu ends in ▾"),
+            Kind::Menu => (!menu).then_some("a menu ends in its chevron mark"),
             Kind::Picker => (!picker).then_some("a picker ends in …"),
             Kind::Tool | Kind::Readout => None,
-            _ if menu || v.contains(ELLIPSIS) => Some("only a menu has ▾ and only a picker …"),
+            _ if menu || v.contains(ELLIPSIS) => Some("only a menu has the chevron mark and only a picker the ellipsis"),
             _ => None,
         };
         let wrong = wrong.or((v.contains("...") || v.contains('<') && v.contains('>') && d.kind != Kind::Readout)
@@ -539,6 +541,27 @@ pub fn check(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String> {
         match seen.iter().find(|(m, e)| *m == n && e.label != d.label) {
             Some((_, e)) => out.push(format!("{:?} and {:?} share the name {n:?}", e.shown, d.shown)),
             None => seen.push((n, d)),
+        }
+    }
+    out
+}
+
+/// The labels of a drawn frame (the items the probe saw and the controls
+/// drawn, ids cut) with a character neither Inter nor the icon font has:
+/// Dear ImGui draws a "?" for it.
+#[cfg(feature = "native")]
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn check_glyphs(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String> {
+    let mut out = Vec::new();
+    let labels = items
+        .iter()
+        .map(|i| (i.label.as_str(), i.window.as_str()))
+        .chain(drawn.iter().map(|d| (d.label.as_str(), d.window.as_str())));
+    for (label, window) in labels {
+        let missing = crate::theme::missing_glyphs(visible(label));
+        let finding = format!("{:?} in {window} has glyphs the font lacks: {missing:?}", visible(label));
+        if !missing.is_empty() && !out.contains(&finding) {
+            out.push(finding);
         }
     }
     out
@@ -576,6 +599,13 @@ mod tests {
         assert!(check_overlay(&[t("Grid 1 u")], None).is_empty());
         assert!(check_overlay(&[t(&format!("name{CUT}"))], None).is_empty(), "the cut mark is in the font");
         assert_eq!(check_overlay(&[t("cut\u{2025}")], None).len(), 1);
+    }
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn a_label_with_a_glyph_the_font_lacks_is_found() {
+        let items = [item("Fine \u{2026}###a", "bar"), item("Cut\u{2025}###b", "bar"), item("\u{e408}", "bar")];
+        assert_eq!(check_glyphs(&items, &[]).len(), 1);
     }
 
     #[test]

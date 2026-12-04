@@ -284,6 +284,11 @@ fn ui_gate_draws_every_workspace_in_every_fixture_without_geometry_findings() {
                             .or_default()
                             .push(format!("{at} {}", f.line()));
                     }
+                    // Every label the probe saw is in Inter or the icon font.
+                    #[cfg(feature = "native")]
+                    for f in crate::ui::controls::check_glyphs(&h.scene.items, &h.controls) {
+                        found.entry(format!("glyphs|{f}")).or_default().push(at.clone());
+                    }
                     for k in unreachable_fixes(&app, &h) {
                         found.entry(k).or_default().push(at.clone());
                     }
