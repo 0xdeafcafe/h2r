@@ -6,6 +6,8 @@ version.workspace = true
 license.workspace = true
 
 [dependencies]
+# Firefight's wave sets, which the Forge's waves screen edits.
+firefight = { path = "../../formats/firefight" }
 # The core every Forge module reads (docs/dev/crate-structure.md); its modules answer to `crate::x` here through a private glob.
 # `rules`: every mode runs on the rules engine, and game-core does not
 # build without it, so `-p game-forge` alone asks for it too.
