@@ -11,6 +11,56 @@ pub const TYPE_NAMES: u32 = 0x0046_ff00;
 pub const SCRIPT_KIND_NAMES: u32 = 0x0046_fff8;
 pub const EXTERNAL_GLOBAL_TABLE: u32 = 0x0047_3468;
 
+/// The builtin count of the retail executable. Host builtins follow it.
+pub const RETAIL_BUILTINS: usize = 911;
+/// The descriptor address of a host builtin: it has no descriptor in the
+/// executable.
+pub const HOST_DESCRIPTOR: u32 = u32::MAX;
+
+const VOID: u16 = 4;
+const REAL: u16 = 6;
+
+/// A builtin the host adds after retail's table: its name, return type,
+/// parameter types and usage. It has no evaluator address; the VM runs it
+/// only through a Rust body bound by name (docs/formats/hs/haloscript.md,
+/// "Host builtins").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HostBuiltin {
+    pub name: &'static str,
+    pub return_type: u16,
+    pub parameters: &'static [u16],
+    pub usage: &'static str,
+}
+
+/// The host builtins, in index order from [`RETAIL_BUILTINS`]. Append only:
+/// a script compiled against one list runs against any longer one.
+pub const HOST_BUILTINS: &[HostBuiltin] = &[
+    HostBuiltin {
+        name: "sun_set",
+        return_type: VOID,
+        parameters: &[REAL, REAL],
+        usage: "(sun_set <yaw> <pitch>): points the render-only live sun, in degrees",
+    },
+    HostBuiltin {
+        name: "sun_sweep",
+        return_type: VOID,
+        parameters: &[REAL, REAL, REAL],
+        usage: "(sun_sweep <from_yaw> <to_yaw> <seconds>): sweeps the live sun's yaw, in degrees",
+    },
+    HostBuiltin {
+        name: "sun_strength",
+        return_type: VOID,
+        parameters: &[REAL],
+        usage: "(sun_strength <scale>): multiplies the live sun's strength (1: the tag's)",
+    },
+    HostBuiltin {
+        name: "sun_reset",
+        return_type: VOID,
+        parameters: &[],
+        usage: "(sun_reset): gives back the tag's sun at full strength",
+    },
+];
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Builtin {
     pub(crate) descriptor: u32,
@@ -78,6 +128,27 @@ impl Catalog {
             return Err(invalid("unsupported image: retail HaloScript anchors differ"));
         }
         read_tables(read, executable)
+    }
+
+    /// The catalog with [`HOST_BUILTINS`] appended after retail's table, at
+    /// indices `RETAIL_BUILTINS + i`. Retail indices do not move. Appending
+    /// to a catalog that has them already changes nothing.
+    pub fn with_host_builtins(mut self) -> Self {
+        if self.functions.len() != RETAIL_BUILTINS {
+            return self;
+        }
+        for h in HOST_BUILTINS {
+            self.functions.push(Builtin {
+                descriptor: HOST_DESCRIPTOR,
+                return_type: h.return_type,
+                flags: 0,
+                evaluate: 0,
+                usage: Some(h.usage.to_owned()),
+                parameters: h.parameters.to_vec(),
+                name: Some(h.name.to_owned()),
+            });
+        }
+        self
     }
 
     pub fn type_name(&self, ty: u16) -> Result<&str> {
@@ -160,6 +231,11 @@ impl Builtin {
     }
     pub fn evaluate(&self) -> u32 {
         self.evaluate
+    }
+    /// Whether the host added this builtin ([`HOST_BUILTINS`]): it has no
+    /// evaluator, and runs only through a bound Rust body.
+    pub fn is_host(&self) -> bool {
+        self.descriptor == HOST_DESCRIPTOR
     }
 }
 

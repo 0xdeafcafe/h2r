@@ -367,3 +367,46 @@ fn a_shared_node_stays_with_the_definition_that_keeps_it() {
     assert_eq!(out.freed, 0);
     assert_eq!(out.scenario.node(shared).unwrap(), s.node(shared).unwrap());
 }
+
+#[test]
+fn host_builtins_follow_retails_table_and_leave_its_indices_alone() {
+    let (s, retail) = setup();
+    let host = retail.clone().with_host_builtins();
+    let n = retail.functions().len();
+    assert_eq!(n, crate::RETAIL_BUILTINS);
+    assert_eq!(host.functions().len(), n + crate::HOST_BUILTINS.len());
+    assert_eq!(&host.functions()[..n], retail.functions(), "retail indices do not move");
+    for (i, h) in crate::HOST_BUILTINS.iter().enumerate() {
+        let f = host.function((n + i) as u16).unwrap();
+        assert_eq!((f.name(), f.return_type(), f.parameters()), (Some(h.name), h.return_type, h.parameters));
+        assert_eq!(f.evaluate(), 0);
+        assert!(f.is_host());
+    }
+    assert!(!host.functions()[..n].iter().any(|f| f.is_host()));
+    // Appending twice adds nothing.
+    assert_eq!(host.clone().with_host_builtins().functions().len(), host.functions().len());
+    // Without them the names do not resolve.
+    assert!(compile(&s, &retail, "(script startup sun (sun_reset))", &Options::default()).is_err());
+}
+
+#[test]
+fn every_host_builtin_compiles_to_its_appended_index() {
+    let (s, retail) = setup();
+    let mut catalog = retail.with_host_builtins();
+    let out = ok(
+        &s,
+        &catalog,
+        "(script startup sun (begin (sun_set 90.0 30.0) (sun_sweep 0.0 180.0 12.5) (sun_strength 0.25) (sun_reset)))",
+    );
+    catalog.observe(&out.scenario).unwrap();
+    let base = crate::RETAIL_BUILTINS as u16;
+    let mut opcodes: Vec<u16> = out
+        .scenario
+        .nodes()
+        .iter()
+        .filter(|n| n.live() && !n.atom() && !n.script_call() && n.opcode() >= base)
+        .map(|n| n.opcode())
+        .collect();
+    opcodes.sort_unstable();
+    assert_eq!(opcodes, [base, base + 1, base + 2, base + 3]);
+}

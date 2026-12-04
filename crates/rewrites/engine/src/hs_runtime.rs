@@ -42,6 +42,7 @@ pub mod calls;
 mod delete;
 mod host;
 mod light_link;
+pub mod render_calls;
 mod sound;
 pub(crate) use builtins::volume_marker;
 
@@ -195,8 +196,8 @@ struct Runtime {
 }
 
 struct Held(Option<Runtime>);
-// SAFETY: the VM has no thread affinity (no bindings are registered, so it
-// holds no closures); every use is inside the lock.
+// SAFETY: the VM has no thread affinity (the only bindings are
+// `render_calls`', which capture nothing); every use is inside the lock.
 unsafe impl Send for Held {}
 
 static RUNTIME: Mutex<Held> = Mutex::new(Held(None));
@@ -396,7 +397,8 @@ fn read_tables(m: &dyn GuestMemory) -> Result<(Scenario, Catalog, VmImage), Stri
     let read = reader(m);
     let scenario = Scenario::read_memory(base, &read).map_err(|e| format!("scenario: {e}"))?;
     let mut catalog = Catalog::from_memory(&read, &|at| (0x1000..CODE_END).contains(&at))
-        .map_err(|e| format!("builtin table: {e}"))?;
+        .map_err(|e| format!("builtin table: {e}"))?
+        .with_host_builtins();
     catalog.observe(&scenario).map_err(|e| format!("scripts: {e}"))?;
     let image = VmImage::from_memory(&read, &catalog).map_err(|e| format!("VM image: {e}"))?;
     Ok((scenario, catalog, image))
@@ -445,8 +447,9 @@ fn build(m: &dyn GuestMemory) -> Result<(ScriptRuntime<'static>, u32), String> {
         (&*Box::leak(Box::new(scenario)), &*Box::leak(Box::new(catalog)), &*Box::leak(Box::new(image)));
     let base = m.u32(points::SCENARIO.base).map_err(|e| format!("scenario pointer: {e:?}"))?;
     let strings = m.u32(base + STRINGS).map_err(|e| format!("string data: {e:?}"))?;
-    let vm = ScriptRuntime::new(scenario, catalog, image, Shared::default())
+    let mut vm = ScriptRuntime::new(scenario, catalog, image, Shared::default())
         .map_err(|e| format!("script runtime: {e:?}"))?;
+    render_calls::natives().bind(&mut vm.vm, catalog);
     Ok((vm, strings))
 }
 

@@ -79,7 +79,7 @@ fn run_to(options: Options, out: &mut impl Write) -> Result<()> {
     let disc = options.disc.map(Ok).unwrap_or_else(super::default_disc)?;
     let bytes = super::load_xbe(&disc)?;
     let xbe = xbe::Xbe::parse(&bytes)?;
-    let mut catalog = hs::Catalog::from_xbe(&xbe)?;
+    let mut catalog = hs::Catalog::from_xbe(&xbe)?.with_host_builtins();
     if options.all {
         return check_all(&disc, &mut catalog, out);
     }

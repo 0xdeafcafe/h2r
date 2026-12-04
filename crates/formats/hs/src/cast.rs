@@ -115,7 +115,7 @@ impl Scenario {
                         });
                         continue;
                     }
-                    Some(f) if f.evaluate() == 0 => {
+                    Some(f) if f.evaluate() == 0 && !f.is_host() => {
                         out.push(Unrunnable {
                             slot,
                             what: format!("builtin {} has no evaluator", f.name().unwrap_or("?")),
