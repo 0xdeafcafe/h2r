@@ -481,7 +481,7 @@ fn choices(app: &mut App, p: &P) -> Reply {
 
 const BYTES: MethodDef = def(
     m::TAG_BYTES,
-    "The bytes of a tag's element (the root, or a block element such as `parts[1]`) or of one field (a tag.set path), as the Data and bytes window shows them: the address, the size, the bytes now and in the loaded file as hex, and the spans of its fields at offsets from the address (an element's spans tile it)",
+    "The bytes of a tag's element (the root, or a block element such as `parts[1]`) or of one field (a tag.set path), as the Bytes lens shows them: the address, the size, the bytes now and in the loaded file as hex, and the spans of its fields at offsets from the address (an element's spans tile it)",
     r#"{"tag":"string|integer","path?":"string (an element or a field; default the root)"}"#,
     r#"{"address":"integer","size":"integer","hex":"string","file_hex":"string|null","spans":"[{offset,size,name,named}]"}"#,
     r#"{"tag":"itmc"}"#,
@@ -489,7 +489,7 @@ const BYTES: MethodDef = def(
 
 const RESET: MethodDef = def(
     m::TAG_RESET,
-    "Put a field back to its value in the loaded file, as the Data and bytes window's Reset to file value does: one undo step, none when it already has that value. Lists and data are refused (put back their elements or bytes)",
+    "Put a field back to its value in the loaded file, as the Bytes lens's Reset to file value does: one undo step, none when it already has that value. Lists and data are refused (put back their elements or bytes)",
     r#"{"tag":"string|integer","path":"string (a tag.set path)"}"#,
     r#"{"value":"any (the field's value now)"}"#,
     r#"{"tag":"itmc","path":"respawn_time"}"#,

@@ -152,8 +152,6 @@ pub(crate) const PANELS: &[Panel] = &[
     Panel::new("render-passes", "Render passes", Location::Scope(Scope::Level)),
     Panel::new("bench", "Bench", Location::Scope(Scope::Level)),
     Panel::new("cinematics", "Cinematics", Location::Scope(Scope::Level)),
-    Panel::new("tags", "Tags", Location::Scope(Scope::Disc)),
-    Panel::new("tag-bytes", "Data and bytes", Location::Scope(Scope::Disc)),
     Panel::new(
         "package",
         "Package contents",

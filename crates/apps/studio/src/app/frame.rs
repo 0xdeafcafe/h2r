@@ -183,6 +183,19 @@ pub fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
+/// A variant's letter in a list: A, B, ... Z, then AA.
+pub fn variant_label(i: usize) -> String {
+    let mut n = i;
+    let mut s = String::new();
+    loop {
+        s.insert(0, (b'A' + (n % 26) as u8) as char);
+        if n < 26 {
+            return s;
+        }
+        n = n / 26 - 1;
+    }
+}
+
 /// Where a link's edits land: opened from a level, that level only; opened
 /// from the repository, every map that has the tag (concept decision 1).
 #[derive(Clone, Debug, PartialEq, Eq)]

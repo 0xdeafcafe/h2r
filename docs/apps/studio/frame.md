@@ -1,8 +1,8 @@
 # The frame: Here, Chain, Bench
 
 Status: built. The window is one fixed frame: the global bar, the chain row, Here and the Bench either side of one divider, and the Drawer. The chain, the chip, the peek, the edit strip, `chain.*`, `node.peek`, the Links column, the Library, the Live lens, the Timeline, scoped patches, the World's Game or Draft source and the Engine bench work as below. Not built: the Forge variant as a Bench lens (it is still an editor of its own, drawn in the Bench).
-Code: `crates/apps/studio/src/app/frame.rs`, `app/frame/sync.rs`, `app/places.rs`, `api/chain.rs`, `api/nodes.rs` (`node.peek`), `api/bench.rs`, `app/world.rs`, `api/world.rs`, `play/engine.rs`, `ui/frame.rs`, `ui/library.rs`, `ui/engine.rs`, `ui/bench.rs`, `ui/chain_row.rs`, `ui/bar.rs`, `app/shortcuts.rs`.
-Tests: `app::frame::tests`, `api::tests::chain_tests`, `api::tests::bench_tests`, `app::bench_stage::tests`, `api::bench_compare::tests`, `api::preview::tests` (the stage switch), `api::tests::world_tests` (the drag included), `app::world::tests`, `play::engine::tests`, `headless::frame_shots` (each screen below drawn to a PNG in `<temp>/studio-frame-shots/`), `headless::tests::the_library_lists_the_tree_and_a_double_click_hops_to_a_row`.
+Code: `crates/apps/studio/src/app/frame.rs`, `app/frame/sync.rs`, `app/places.rs`, `api/chain.rs`, `api/nodes.rs` (`node.peek`), `api/bench.rs`, `app/world.rs`, `api/world.rs`, `play/engine.rs`, `ui/frame.rs`, `ui/library.rs`, `app/graph.rs`, `ui/engine.rs`, `ui/bench.rs`, `ui/chain_row.rs`, `ui/bar.rs`, `app/shortcuts.rs`.
+Tests: `app::graph::tests` (`a_tag_in_three_maps_is_one_row_with_two_variants`, `files_that_are_one_asset_are_one_variant`), `api::tests::nodes_tests` (the Library and the graph list a tag once with its variants), `app::frame::tests`, `api::tests::chain_tests`, `api::tests::bench_tests`, `app::bench_stage::tests`, `api::bench_compare::tests`, `api::preview::tests` (the stage switch), `api::tests::world_tests` (the drag included), `app::world::tests`, `play::engine::tests`, `headless::frame_shots` (each screen below drawn to a PNG in `<temp>/studio-frame-shots/`), `headless::tests::the_library_lists_the_tree_and_a_double_click_hops_to_a_row`.
 Switch: none.
 
 One window shape for every asset: a global bar, **Here** (the level you
@@ -64,11 +64,30 @@ sets the divider and the drawer; `chain.get` answers them as `layout`.
 
 ## Library
 
-Every tag of every map as one list, with no roots (`ui/library.rs`, rows
-from `library.list`): type, name, the bench it opens in, the maps that
-hold it, origin and who changes it. A search box and the Type and Origin
-filters narrow it. Enter or a double-click opens a row from Here. It is
-Here on the Repository and the Drawer's first tab (Cmd+L).
+Every tag of the repository as one list, with no roots (`ui/library.rs`, rows
+from `library.list`). The unit is the tag path: a tag that 14 maps hold is
+one row, not 14. A row carries type, name, the bench it opens in, how many
+maps hold it ("14 maps"), origin and who changes it. Where the maps hold
+different contents of the path the row says "3 maps, 2 variants", and the
+selected row lists its variants beneath it (variant A, B, ...), each with
+the maps that share it (`copies`: `label`, `hash`, `count`, `maps`).
+
+A variant is one asset of the store's catalogue, so files that differ only in
+what ties them to their map are one variant (`app/graph.rs`, `Index::copies`);
+without a current catalogue it is one file. A search box and the Type and
+Origin filters narrow it; browsing by type is the Type filter. Enter or a
+double-click opens a row from Here in the all-maps scope (a tag opened from
+a level is that map's copy). It is Here on the Repository and the Drawer's
+first tab (Cmd+L).
+
+A tag's data lives in its Bench: the Fields lens (the header with its path, the
+export and import bar, the fields and a **Resources** list), the Bytes lens (the
+selected row's details, its element's bytes and the **Data and resources**
+fold with each data and raw resource's size) and, in the inspector, the
+**About this tag** fold (map, path, size, **Uses** and **Used by**). There is
+no panel of tags by type and none of data and bytes (`Panel::Tags` and
+`Panel::Bytes` are gone with their window ids `tags` and `tag-bytes`; the Bytes
+lens is the window `bench-bytes`).
 
 ## Types and destinations
 
@@ -167,7 +186,7 @@ the open level (its palettes, object names and the Cinematics tool's rows),
 | Part | Reads | Method |
 |---|---|---|
 | Links column | the Index's edges, the open level's placements, the stream's objects, the cutscenes' calls | `node.column` |
-| Library | every tag of every map, with reach (maps, variants) and origin | `library.list` |
+| Library | every tag path once, with reach (maps, variants and the maps per variant) and origin | `library.list` |
 | Live lens | the paired game's object of a placement, a tag's objects, a level's counts | `bench.live` |
 | Timeline | one cutscene's calls by track, a placement's calls lit | `bench.timeline` |
 

@@ -114,9 +114,9 @@ fn resolve(app: &mut App, ix: &Index, a: &Address) -> Value {
 
 fn variants(ix: &Index, key: &::tags::repo::TagKey) -> Value {
     Value::Array(
-        ix.variants(key)
+        ix.copies(key)
             .into_iter()
-            .map(|(v, maps)| json!({"variant": v, "maps": maps}))
+            .map(|c| json!({"variant": c.variant, "hash": c.hash, "count": c.maps.len(), "maps": c.maps}))
             .collect(),
     )
 }

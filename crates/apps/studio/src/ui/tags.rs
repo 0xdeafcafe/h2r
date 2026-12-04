@@ -1,15 +1,15 @@
-//! The scenario tree, Disc catalogue, and the Tags tool's
-//! field and resource windows. Actions go through the same navigation
+//! The Tags tool's field and resource windows (the Bench's Fields and Bytes
+//! lenses and the inspector's About this tag). Actions go through the same navigation
 //! and editing commands as the scene inspector.
-use std::{collections::HashMap, path::PathBuf};
+use std::path::PathBuf;
 
-use dear_imgui_rs::{Condition, ListClipper, Ui};
+use dear_imgui_rs::{ListClipper, Ui};
 use editor_core::tag_bundle;
 use map::{FourCC, TagId};
 
 use crate::app::tag_bundle::{ExportOptions, ImportOptions};
 use crate::app::tag_doc::{Access, TagDoc, TagEntry};
-use crate::app::tag_tree::{self, Row, ScenarioRoots, ScenarioTree};
+use crate::app::tag_tree;
 use crate::app::disc::DiscAction;
 use crate::app::{Action, App, NavAction, TagAction, tag_api};
 use crate::fields::{self, PanelState};
@@ -32,7 +32,6 @@ const RESOURCES_SHOWN: usize = 200;
 #[derive(Default)]
 pub struct TagsUi {
     browser: disc::Browser,
-    scenario: ScenarioOutliner,
     pub panel: PanelState,
     /// The navigation's field last focused in the panel.
     focus: Option<(String, TagId, String)>,
@@ -52,280 +51,10 @@ fn group_text(g: FourCC) -> String {
     tags::defs::fourcc_text(g)
 }
 
-/// Where a tag's data lives, as a short mark after its name: metadata
-/// found in a shared cache, or raw data in one. Empty when all is here.
-fn home_mark(doc: &TagDoc, t: &TagEntry) -> String {
-    if let Some(m) = &t.elsewhere {
-        return format!("  [in {m}]");
-    }
-    match doc.homes(t.id) {
-        Some(h) if h.away() > 0 => format!("  [{}]", h.badge()),
-        _ => String::new(),
-    }
-}
-
-#[derive(Default)]
-struct ScenarioOutliner {
-    source: Option<(u64, Option<ScenarioRoots>)>,
-    model: Option<((u64, u64), ScenarioTree)>,
-    opened: HashMap<Vec<usize>, bool>,
-}
-
-impl ScenarioOutliner {
-    fn update(&mut self, app: &App) {
-        let Some(scenario) = app.session.scenario() else {
-            return;
-        };
-        let world = app.session.world_rev();
-        if self.source.as_ref().is_none_or(|(rev, _)| *rev != world) {
-            let roots = app
-                .session
-                .source()
-                .and_then(|source| source.open().ok())
-                .map(|mut map| ScenarioRoots::read(&mut map));
-            self.source = Some((world, roots));
-            self.model = None;
-            self.opened.clear();
-        }
-        let Some(roots) = self.source.as_ref().and_then(|(_, roots)| roots.as_ref()) else {
-            return;
-        };
-        let rev = (app.tags.rev(), app.session.markers_rev());
-        if self.model.as_ref().is_none_or(|(at, _)| *at != rev) {
-            self.model = Some((
-                rev,
-                tag_tree::scenario_tree(&app.tags, scenario, roots, tag_api::DEFAULT_DEPTH),
-            ));
-        }
-    }
-}
-
-/// The source's catalogue and the open scenario's placement hierarchy.
-pub fn tree(ui: &Ui, app: &App, st: &mut TagsUi, _fonts: &Fonts, actions: &mut Vec<Action>) {
-    let doc = app.shown_tags();
-    let browse = app.browsing().is_some();
-    let scenario = (!browse).then(|| app.session.scenario()).flatten();
-    let view = RowView {
-        doc,
-        browse,
-        paired: !browse && app.pairing.published.as_ref().is_some_and(|status| {
-            status["state"] == "connected" && status["matches"] == "same"
-        }),
-        issues: if browse { IssueIndex::empty() } else { inspector::issues(app) },
-        selected: selected(app),
-        edited_scenario: scenario.filter(|s| s.is_modified()).map(|s| s.tag),
-    };
-    st.browser.draw(ui, app, &view, actions);
-    states::panel(ui, app, Panel::Tags);
-    if scenario.is_none() || !app.disc.query.is_empty() || app.disc.values.is_some() {
-        return;
-    }
-    if let Some(_open) = ui.tree_node_config("##scenario-tags").label("Scenario").span_avail_width(true).push() {
-        st.scenario.update(app);
-        if let Some((_, tree)) = &st.scenario.model {
-            scenario_rows(ui, &view, tree, &mut st.scenario.opened, actions);
-            if let Some(_section) = ui.tree_node_config("##unreachable-tags").label("Not reachable from the scenario").push() {
-                if tree.incomplete {
-                    states::stale_line(ui, "Not listed: the walk from the scenario did not finish");
-                } else {
-                    tag_rows(ui, &view, &tree.unreachable, actions);
-                }
-            }
-        }
-    }
-}
-
 fn clipped_rows(ui: &Ui, len: usize, mut draw: impl FnMut(usize)) {
     for i in ListClipper::new(len).begin(ui).iter() {
         draw(i);
     }
-}
-
-fn tag_rows(
-    ui: &Ui,
-    view: &RowView<'_>,
-    indices: &[usize],
-    actions: &mut Vec<Action>,
-) {
-    clipped_rows(ui, indices.len(), |i| {
-        let t = &view.doc.tags()[indices[i]];
-        disc::chip(ui, &crate::app::kinds::group_id(t.group));
-        ui.same_line();
-        let text = tag_api::display_name(view.doc, t.id);
-        let label = view.marked(t, &text, "");
-        let issue = view.issues.tag_row(t.id);
-        if inspector::marked_row(ui, label, issue, |label| {
-            ui.selectable_config(format!("{label}###tag-{:x}", t.id.0))
-                .selected(view.selected == Some(t.id))
-                .build()
-        }) {
-            view.select(t.id, None, actions);
-        }
-        // A double-click opens the tag as a document tab, in the editor
-        // its group gets (docs/apps/studio/studio-redesign.md). The row reports
-        // its click on release; the double-click is the second press.
-        if !view.browse
-            && ui.is_item_hovered()
-            && ui.is_mouse_double_clicked(dear_imgui_rs::MouseButton::Left)
-        {
-            actions.push(Action::OpenDoc(crate::app::Doc::Tag(t.id)));
-        }
-    });
-}
-
-struct RowView<'a> {
-    doc: &'a TagDoc,
-    browse: bool,
-    paired: bool,
-    issues: &'a IssueIndex,
-    selected: Option<TagId>,
-    edited_scenario: Option<TagId>,
-}
-
-impl RowView<'_> {
-    fn marked(&self, t: &TagEntry, text: &str, label: &str) -> String {
-        let edited = self.doc.is_changed(t.id);
-        let mark = if edited || self.edited_scenario == Some(t.id) {
-            "  *"
-        } else {
-            ""
-        };
-        let live = if self.paired && self.issues.tag_waiting(t.id) {
-            "  [Pending]"
-        } else {
-            ""
-        };
-        let lock = match t.access {
-            Access::Edit => "",
-            Access::Read(_) => "  (read-only)",
-            Access::None(_) => "  (no data here)",
-        };
-        let bsp = tag_tree::bsp_label(t)
-            .filter(|bsp| bsp.as_str() != label)
-            .map_or_else(String::new, |bsp| format!("  [{bsp}]"));
-        format!("{text}{mark}{live}{lock}{bsp}{}", home_mark(self.doc, t))
-    }
-
-    fn select(
-        &self,
-        id: TagId,
-        palette: Option<&[(scenario_edit::BlockKind, usize)]>,
-        actions: &mut Vec<Action>,
-    ) {
-        if self.browse {
-            actions.push(Action::Tag(TagAction::Select(id)));
-        } else {
-            let nav = match palette {
-                Some(placements) => NavAction::SelectPalette {
-                    tag: id,
-                    placements: placements.to_vec(),
-                },
-                None => NavAction::SelectTag(id),
-            };
-            actions.push(Action::Navigate(nav));
-        }
-    }
-}
-
-struct VisibleRow<'a> {
-    row: &'a Row,
-    path: Vec<usize>,
-    open: bool,
-}
-
-fn visible_rows<'a>(
-    row: &'a Row,
-    path: &mut Vec<usize>,
-    opened: &HashMap<Vec<usize>, bool>,
-    out: &mut Vec<VisibleRow<'a>>,
-) {
-    let open = !row.children.is_empty() && opened.get(path).copied().unwrap_or(path.len() <= 1);
-    out.push(VisibleRow {
-        row,
-        path: path.clone(),
-        open,
-    });
-    if open {
-        for (i, child) in row.children.iter().enumerate() {
-            path.push(i);
-            visible_rows(child, path, opened, out);
-            path.pop();
-        }
-    }
-}
-
-fn scenario_rows(
-    ui: &Ui,
-    view: &RowView<'_>,
-    tree: &ScenarioTree,
-    opened: &mut HashMap<Vec<usize>, bool>,
-    actions: &mut Vec<Action>,
-) {
-    let mut rows = Vec::new();
-    visible_rows(&tree.root, &mut Vec::new(), opened, &mut rows);
-    clipped_rows(ui, rows.len(), |i| {
-        let VisibleRow { row, path, open } = &rows[i];
-        let _id = ui.push_id(format!("{path:?}").as_str());
-        let indent = 16.0 * path.len() as f32;
-        if indent > 0.0 {
-            ui.indent_by(indent);
-        }
-        let entry = row.tag.and_then(|id| view.doc.tag(id));
-        let mut label = row.label.clone();
-        if row.tag.is_some() {
-            let prefix = if label.is_empty() {
-                String::new()
-            } else {
-                format!("{label}  ")
-            };
-            label = match entry {
-                Some(t) => view.marked(
-                    t,
-                    &format!("{prefix}{}", tag_api::display_name(view.doc, t.id)),
-                    &label,
-                ),
-                None => format!("{prefix}Missing tag"),
-            };
-        }
-        if let Some(placements) = &row.placements {
-            label.push_str(&format!("  ({} placed)", placements.len()));
-        }
-        if row.cycle {
-            label.push_str("  (cycle)");
-        }
-        let issue = row.tag.and_then(|id| view.issues.tag_row(id));
-        if let Some(t) = entry {
-            disc::chip(ui, &crate::app::kinds::group_id(t.group));
-            ui.same_line();
-        }
-        let shown = inspector::marked_row(ui, label, issue, |label| {
-            ui.tree_node_config("##row")
-                .label(label)
-                .opened(*open, Condition::Always)
-                .no_tree_push_on_open(true)
-                .span_avail_width(true)
-                .leaf(row.children.is_empty())
-                .open_on_arrow(entry.is_some())
-                .selected(entry.is_some_and(|t| view.selected == Some(t.id)))
-                .push()
-                .is_some()
-        });
-        if !row.children.is_empty() && shown != *open {
-            opened.insert(path.clone(), shown);
-        }
-        if let Some(t) = entry
-            && ui.is_item_clicked()
-            && !ui.is_item_toggled_open()
-        {
-            view.select(t.id, row.placements.as_deref(), actions);
-        }
-        if issue.is_none() && row.via.is_some() {
-            ui.set_item_tooltip("See the reference in About this tag");
-        }
-        if indent > 0.0 {
-            ui.unindent_by(indent);
-        }
-    });
 }
 
 /// The selected tag's fields, with export and import; a group with a tag
@@ -934,7 +663,7 @@ fn data(
     ui.separator();
 }
 
-/// The Data and bytes window: the selected row's details, then the bytes
+/// The Bytes lens: the selected row's details, then the bytes
 /// of its element (or of one **Show bytes** named) with the field lit,
 /// then the tag's data and resources, each a folding header. It follows
 /// the selected row; the mouse moving changes nothing here.
@@ -949,7 +678,7 @@ pub fn hex(
 ) {
     let doc = app.shown_tags();
     let Some(id) = doc.selected else {
-        states::panel(ui, app, Panel::Bytes);
+        states::stale_line(ui, "Select a tag to see its bytes");
         return;
     };
     if let Some(t) = doc.tag(id)
@@ -1106,88 +835,4 @@ fn bsp_hex(ui: &Ui, bytes: &[u8]) {
         let row = &bytes[at..(at + 16).min(bytes.len())];
         ui.text(format!("{at:08x}  {}", fields::hex(row)));
     });
-}
-
-/// The selected tag, for scripts and tests.
-pub fn selected(app: &App) -> Option<TagId> {
-    app.shown_tags().selected
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn scenario_tree_large_group_draws_all_rows_as_it_scrolls() {
-        use map::{
-            CacheType, Map,
-            build::{Block, TagPayload, TagSet},
-        };
-
-        const COUNT: usize = 5_000;
-        const PREFIX: &str = "test_tag_";
-        let group = FourCC(*b"demo");
-        let mut set = TagSet::new(CacheType::Multiplayer, "many_tags", "test");
-        set.add_group(group, None, None);
-        for i in 0..COUNT {
-            set.add_tag(
-                group,
-                &format!("{PREFIX}{i:04}"),
-                TagPayload::Built(Block::zeroed(8)),
-            )
-            .unwrap();
-        }
-        let (bytes, _) = set.build().unwrap();
-        let mut doc = TagDoc::default();
-        doc.load(&mut Map::from_reader(std::io::Cursor::new(bytes)).unwrap())
-            .unwrap();
-        let view = RowView {
-            doc: &doc,
-            browse: true,
-            paired: false,
-            issues: IssueIndex::empty(),
-            selected: Some(doc.tags()[0].id),
-            edited_scenario: None,
-        };
-        let hits = tag_tree::search(doc.tags(), "");
-        assert_eq!(hits.len(), COUNT);
-
-        let _turn = crate::headless::ONE_CONTEXT
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        let (mut ctx, _fonts) = crate::context(None);
-        ctx.font_atlas()
-            .try_claim_legacy_renderer()
-            .unwrap()
-            .build();
-        ctx.io_mut().set_display_size([400.0, 300.0]);
-        ctx.io_mut().set_delta_time(1.0 / 60.0);
-        let mut drawn = vec![false; COUNT];
-        let mut actions = Vec::new();
-        let mut height = 0.0;
-        // Each frame sees a little over ten rows. Overlap the pages to
-        // check the whole range, including the last row.
-        for first in (0..COUNT).step_by(10).chain([COUNT - 1]) {
-            let ui = ctx.frame();
-            crate::probe::begin();
-            ui.window("Large tag group")
-                .position([0.0, 0.0], Condition::Always)
-                .size([380.0, 260.0], Condition::Always)
-                .scroll([-1.0, first as f32 * height])
-                .build(|| {
-                    height = ui.text_line_height_with_spacing();
-                    tag_rows(ui, &view, &hits, &mut actions);
-                });
-            let mut rows_this_frame = 0;
-            for item in crate::probe::items() {
-                if let Some(index) = item.label.strip_prefix(PREFIX).and_then(|s| s.get(..4)) {
-                    drawn[index.parse::<usize>().unwrap()] = true;
-                    rows_this_frame += 1;
-                }
-            }
-            assert!(rows_this_frame < 100);
-            let _ = ctx.render_legacy();
-        }
-        assert_eq!(drawn.iter().filter(|&&shown| shown).count(), COUNT);
-    }
 }

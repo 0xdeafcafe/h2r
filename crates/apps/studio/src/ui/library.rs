@@ -1,8 +1,11 @@
-//! The Library (docs/apps/studio/frame.md, "Library"): every tag of every
-//! map as one list, with no roots. Each row is a chip's columns: type, name,
-//! the bench it opens in, the maps that hold it, its origin and who changes
-//! it. Enter or a double-click opens a row from Here; Space peeks it. The
-//! rows are `library.list`'s, read again when the query changes.
+//! The Library (docs/apps/studio/frame.md, "Library"): every tag of the
+//! repository as one row by path, with no roots, not one per map. Each row
+//! is a chip's columns: type, name, the bench it opens in, the maps that
+//! hold it (a count, and its variants when the maps differ), its origin and
+//! who changes it. The selected row lists its variants beneath it, each with
+//! the maps that share it. Enter or a double-click opens a row from Here
+//! (the all-maps scope); Space peeks it. The rows are `library.list`'s, read
+//! again when the query changes.
 use dear_imgui_rs::{Key, MouseButton, TableColumnFlags, TableColumnWidth, TableFlags, Ui};
 use serde_json::{Value, json};
 
@@ -184,6 +187,26 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, id: &str, _actions: &mut
                 ui.text_disabled("-");
             } else {
                 ui.text(changed.join(", "));
+            }
+            // The copies of the selected row sit beneath it, each variant with
+            // the maps that share it.
+            if selected {
+                for c in row["copies"].as_array().into_iter().flatten() {
+                    ui.table_next_row();
+                    ui.table_next_column();
+                    ui.table_next_column();
+                    let hash = c["hash"].as_str().map(|h| &h[..h.len().min(8)]).unwrap_or("");
+                    let count = c["count"].as_u64().unwrap_or(0) as usize;
+                    ui.text_disabled(format!(
+                        "  variant {}  {hash}  {}",
+                        c["label"].as_str().unwrap_or(""),
+                        crate::app::frame::plural(count, "map", "maps"),
+                    ));
+                    ui.table_next_column();
+                    ui.table_next_column();
+                    let maps: Vec<&str> = c["maps"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+                    ui.text_disabled(maps.join(", "));
+                }
             }
         }
     }
