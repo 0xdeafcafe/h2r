@@ -959,7 +959,7 @@ mod tests {
             app.dispatch(Action::FocusDoc(doc));
             h.frames(&mut app, 4).unwrap();
             assert_eq!(app.front_doc(), Some(doc));
-            assert!(h.scene.find("##studio-bar>###doc-tab-").is_ok(), "the tab strip");
+            assert!(h.scene.find("##studio-bar>###doc-tab-").is_err(), "no tab strip");
             // The strip: the state chip and the one-session In game button.
             for label in ["###doc-chip", "###doc-in-game"] {
                 assert!(h.scene.find(label).is_ok(), "{} missing {label}", app.doc_id(doc));
@@ -1043,11 +1043,11 @@ mod tests {
         assert!(h.scene.find("Show all in the Browser").is_ok());
     }
 
-    /// The tab strip's clicks (a double-click in the Tags tree, a tab, a
-    /// close button) and the same `shell.*` calls leave the same tabs.
+    /// A double-click in the Tags tree and the same `shell.*` calls leave
+    /// the same tabs: the documents open, front and close without a strip.
     /// Skipped without a wgpu adapter.
     #[test]
-    fn the_tab_strip_clicks_and_shell_calls_leave_the_same_state() {
+    fn the_tree_click_and_shell_calls_leave_the_same_state() {
         use crate::api::Api;
         use crate::app::{Doc, shell_tests, tag_tests};
         use studio_proto::method as m;
@@ -1061,21 +1061,17 @@ mod tests {
         let weap = Doc::Tag(tag_tests::weap_id());
         let kit = Doc::Tag(shell_tests::kit_id());
         h.frames(&mut window, 4).unwrap();
-        let click = |t: &str| Step::Click(t.into(), Button::Left);
         pick_disc_blaster(&mut h, &mut window, Button::Double);
         assert_eq!(window.front_doc(), Some(weap), "a double-click opens the tag");
         window.dispatch(Action::OpenDoc(kit));
         h.frames(&mut window, 3).unwrap();
-        // One strip holds every open document, the map's too.
-        assert!(h.scene.find("##studio-bar>###doc-tab-map").is_ok());
+        assert!(h.scene.find("##studio-bar>###doc-tab-map").is_err(), "no strip holds the documents");
         let weap_id = window.doc_id(weap);
-        h.step(&mut window, &click(&format!("##studio-bar>###doc-tab-{weap_id}")))
-            .unwrap();
+        window.dispatch(Action::FocusDoc(weap));
         assert_eq!(window.front_doc(), Some(weap));
-        // Closing the front tab shows the one to its left, the map, and
-        // the window follows it to Level.
-        h.step(&mut window, &click(&format!("##studio-bar>###doc-close-{weap_id}")))
-            .unwrap();
+        // Closing the front document shows the one to its left, the map,
+        // and the window follows it to Level.
+        window.dispatch(Action::CloseDoc(weap));
         assert!(!window.tabs().iter().any(|t| t.doc == weap));
         assert_eq!(window.front_doc(), Some(Doc::Map));
         assert_eq!(window.scope(), crate::app::shell::Scope::Level);
@@ -1965,67 +1961,51 @@ mod tests {
         assert_eq!(app.session.selected_volume(), None);
     }
 
-    /// docs/apps/studio/studio-redesign.md, "The shell": the bar is one row.
-    /// Home is its first tab and has no close button, the open documents
-    /// follow with theirs, and neither a scope button nor a breadcrumb is
-    /// drawn. Skipped without a wgpu adapter.
+    /// docs/apps/studio/frame.md: the bar is the global row over the chain
+    /// row. Home is its first destination, no strip of document tabs is
+    /// drawn, and neither a scope button nor a breadcrumb is. Skipped
+    /// without a wgpu adapter.
     #[test]
-    fn the_bar_is_one_row_with_home_first_and_the_documents_after_it() {
+    fn the_bar_has_home_first_and_no_document_tabs() {
         let Some((_turn, mut h)) = headless() else { return };
         let dir = crate::play::testing::Temp::new("home-bar");
         let mut app = App::new();
         app.set_data_root(dir.0.join("data"));
         h.frames(&mut app, 4).unwrap();
-        let top = |h: &Headless| {
-            h.scene.windows.iter().find(|w| w.name.contains("##studio-bar")).map_or(0.0, |w| w.rect[1])
+        let tabs = |h: &Headless| {
+            h.scene
+                .items
+                .iter()
+                .filter(|i| i.window == "##studio-bar" && i.label.contains("###doc-"))
+                .count()
         };
-        let tabs = |h: &Headless| -> Vec<String> {
+        let destinations = |h: &Headless| -> Vec<String> {
             let mut items: Vec<_> = h
                 .scene
                 .items
                 .iter()
-                .filter(|i| i.window == "##studio-bar" && i.label.contains("###doc-"))
+                .filter(|i| i.window == "##studio-bar" && i.label.contains("###workbench-"))
                 .map(|i| (i.rect[0], i.label.clone()))
                 .collect();
             items.sort_by(|a, b| a.0.total_cmp(&b.0));
             items.into_iter().map(|(_, l)| l).collect()
         };
-        // The bar is two rows: destinations, then the documents, whose
-        // tabs and close buttons all sit in the second.
-        let one_row = |h: &Headless| {
-            h.scene
-                .items
-                .iter()
-                .filter(|i| i.window == "##studio-bar" && i.label.contains("###doc-"))
-                .all(|i| {
-                    i.rect[1] >= top(h) + crate::theme::BAR && i.rect[1] < top(h) + 2.0 * crate::theme::BAR
-                })
-        };
-        // Nothing open: Home alone, and no scope button or breadcrumb.
-        let shown = tabs(&h);
-        assert_eq!(shown.len(), 1, "{shown:?}");
-        assert!(shown[0].ends_with("###doc-tab-home"), "{shown:?}");
+        let shown = destinations(&h);
+        assert_eq!(shown.first().map(String::as_str), Some("Home###workbench-home"), "{shown:?}");
+        assert_eq!(tabs(&h), 0);
         assert!(
             !h.scene.items.iter().any(|i| i.label.contains("###scope-") || i.label.contains("###crumb-")),
             "the scope bar or its breadcrumb is back"
         );
-        assert!(one_row(&h));
-        // A level open: Home, the map's tab and its close button, still
-        // one row. Home has no close button.
+        // A level open: still no strip, and Home is not in front.
         app.dispatch(Action::OpenSource(dir.map("example")));
         h.frames(&mut app, 4).unwrap();
-        let shown = tabs(&h);
-        assert_eq!(shown.len(), 3, "{shown:?}");
-        assert!(shown[0].ends_with("###doc-tab-home"), "{shown:?}");
-        assert!(shown[1].ends_with("###doc-tab-map"), "{shown:?}");
-        assert!(shown[2].ends_with("###doc-close-map"), "{shown:?}");
-        assert!(one_row(&h));
+        assert_eq!(tabs(&h), 0);
         assert!(!app.home_front());
-        // Home in front keeps the tabs and the one row.
+        // Home in front.
         app.dispatch(Action::ShowHome);
         h.frames(&mut app, 4).unwrap();
-        assert_eq!(tabs(&h).len(), 3);
-        assert!(one_row(&h));
+        assert_eq!(tabs(&h), 0);
         assert!(app.home_front());
     }
 

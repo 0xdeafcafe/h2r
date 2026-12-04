@@ -29,7 +29,7 @@ before its slice starts.
 |---|---|---|
 | The window: the document bar, View > Editors, a dock layout per surface, the command bar, the game link (SH5) | built | `ui/bar.rs`, `ui/layout.rs`, `ui/palette.rs`, `app::Surface` |
 | One command layer for the window and the API | built | `App::dispatch`, `App::perform` (`app.rs`), `api/mod.rs` |
-| Document tabs: a tab per open document, each with its own undo stack; a tag's editor from its group; `shell.tabs`, `shell.open`, `shell.focus`, `shell.close` (SH1) | built | `app/shell.rs`, `ui/doc_tabs.rs`, `api/shell.rs`, `TagDoc::undo_tag` |
+| Document tabs: a tab per open document, each with its own undo stack; a tag's editor from its group; `shell.tabs`, `shell.open`, `shell.focus`, `shell.close` (SH1) | built, no strip in the window | `app/shell.rs`, `api/shell.rs`, `TagDoc::undo_tag` |
 | The browser's rows: the Tags root by path with variants over `TagRepo`, the Packages and Live roots, Kind, Map, search, badges, `asset.list`, `asset.thumb` (a package's PNG bitmap item, a bitmap tag of the open map), `asset.copy`, `asset.where_used`, `asset.edits`, `asset.drop` (SH2, FL13, FL16, FL17) | built | `app/assets.rs`, `app/assets/{browse,thumbs,drop}.rs`, `api/assets.rs` |
 | The browser panel: the three roots, the Kind and Map pickers, the search box, rows with badges and variant lines, open by double-click, **New from this...**, **Open as fields**, the **Where used** and **Show edits** views, bitmap thumbnails, a dropped source file (SH2, FL11, FL13, FL15 to FL17) | built | `ui/browser.rs`, `Action::OpenAsset`, `Action::CreateAsset`, `Action::OpenFields`, `Action::WhereUsed`, `Action::ShowEdits`, `Action::DropFile` |
 | Forge map variants as documents saved as `map-variant` items, and the Forge palette as a Browser kind (FL14, FL18) | built | `app/forge_variants.rs`, `app/assets/forge.rs`, `ui/forge_variant.rs`, `api/forge_variants.rs` ([studio-flow.md](studio-flow.md), "Forge variants and items") |
@@ -139,13 +139,11 @@ have no right column and no Game):
   **Review** and **Chat** (floating windows, off until shown), the Preview
   and Game submenus and **Reset layout**, which puts the shown layout's
   panels back. Help lists the shortcuts.
-- **The bar** (`ui/bar.rs`) is one row, always: the tab strip
-  (`ui/doc_tabs.rs`) and, at the right end, the game link pill and its
-  Play, Pause and Step controls. The strip is Home, then the documents in
-  the order they opened, the one in front in the accent colour, each with
-  a close button. Tabs that do not fit go in a **More** menu at its end;
-  Home never does. The row is the whole bar, so the docks under it never
-  move.
+- **The bar** (`ui/bar.rs`) is the global row over the chain row: Home,
+  Content, Packages, Find, New, VR poses and Game, the package stack, and
+  at the right end the game link pill and its Play, Pause and Step
+  controls. There is no strip of document tabs. The rows are the whole
+  bar, so the docks under it never move.
 - **The strip**, one row over a document and the only one
   (`ui/doc_header.rs`, sizes in `theme.rs`). Over the viewport it holds
   the tools as well (`ui/toolbar.rs`):

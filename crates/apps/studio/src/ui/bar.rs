@@ -1,6 +1,7 @@
 //! The fixed bar under the main menu
-//! (docs/apps/studio/editor.md, "The window"): workspace destinations and the
-//! game session above the open documents.
+//! (docs/apps/studio/frame.md): the global bar, with the workspace
+//! destinations, the package stack and the game link, above the chain row.
+//! There is no strip of document tabs: a document is a link of the chain.
 
 use dear_imgui_rs::{Condition, StyleColor, StyleVar, Ui, WindowFlags};
 
@@ -13,7 +14,7 @@ use crate::theme::{self, Fonts, TransportIcon};
 
 /// The window's padding at its left and right edges.
 const EDGE: f32 = 10.0;
-const NAV: [&str; 6] = ["Content", "Packages", "Find…", "New…", "VR poses", "Game"];
+const NAV: [&str; 7] = ["Home", "Content", "Packages", "Find…", "New…", "VR poses", "Game"];
 
 pub(super) enum Command {
     Find,
@@ -24,15 +25,14 @@ pub(super) enum Command {
     Game,
 }
 
-/// One row for workspace destinations, one for the open documents and one
-/// for the chain.
+/// One row for the destinations and the game link, one for the chain.
 pub(super) const fn height() -> f32 {
-    3.0 * theme::BAR
+    2.0 * theme::BAR
 }
 
-/// The rows of the bar's own window: destinations and documents. The
-/// chain row under them is a window of its own ([`chain`]).
-const ROWS: f32 = 2.0 * theme::BAR;
+/// The rows of the bar's own window: the destinations. The chain row under
+/// it is a window of its own ([`chain`]).
+const ROWS: f32 = theme::BAR;
 
 /// Draw the bar. A click on a tab is an [`Action`], run with the frame's.
 pub(super) fn draw(
@@ -68,8 +68,6 @@ pub(super) fn draw(
         .build(|| {
             let _font = ui.push_font(fonts.regular);
             let row = (theme::BAR - ui.frame_height()) * 0.5;
-            ui.set_cursor_pos([EDGE, theme::BAR + row]);
-            super::doc_tabs::draw(ui, app, actions, (width - 2.0 * EDGE).max(0.0));
 
             // The link keeps the right edge.
             let view = play.play.displayed_link(app);
@@ -93,6 +91,12 @@ pub(super) fn draw(
             let show_link = width - link_width - nav_width > 2.0 * EDGE;
             let link_start = width - EDGE - if show_link { link_width } else { 0.0 };
             ui.set_cursor_pos([EDGE, row]);
+            let home = app.home_front();
+            if destination(ui, "Home###workbench-home", home) && !home {
+                actions.push(Action::ShowHome);
+            }
+            ui.set_item_tooltip("Home: the levels and the packages");
+            ui.same_line();
             if destination(ui, "Content###workbench-content", app.scope() == Scope::Disc) {
                 command = Some(Command::Content);
             }
@@ -157,7 +161,7 @@ pub(super) fn draw(
     command
 }
 
-/// The chain row, under the bar's two rows (docs/apps/studio/frame.md).
+/// The chain row, under the bar's row (docs/apps/studio/frame.md).
 pub(super) fn chain(ui: &Ui, app: &mut App, fonts: &Fonts) {
     let vp = ui.main_viewport();
     let pos = vp.work_pos();

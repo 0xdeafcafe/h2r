@@ -58,7 +58,12 @@ impl Panels {
             viewport: key(
                 &id("viewport"),
                 icon::EYE,
-                if scope == Scope::Disc { "Asset preview" } else { "Viewport" },
+                match scope {
+                    Scope::Disc => "Asset preview",
+                    // Here: the World, the game's picture or the Draft.
+                    Scope::Level => "World",
+                    _ => "Viewport",
+                },
             ),
             inspector: key(&id("inspector"), icon::SLIDERS, "Inspector"),
             patches: key(&id("patches"), icon::SLIDERS, "Patches"),
@@ -92,6 +97,8 @@ pub(super) struct Keys {
     pub outliner: WindowKey,
     pub playtest: WindowKey,
     pub render_passes: WindowKey,
+    /// The Engine bench (`ui/bench.rs`).
+    pub bench: WindowKey,
     pub cinematics: WindowKey,
     pub bytes: WindowKey,
     /// The game type script editor, beside the Variants tool's settings.
@@ -126,6 +133,7 @@ impl Keys {
             outliner: key("outliner", icon::TREE, "Scene"),
             playtest: key("playtest", icon::CROSSHAIR, "Playtest"),
             render_passes: key("render-passes", icon::EYE, "Render passes"),
+            bench: key("bench", icon::RUN, "Bench"),
             cinematics: key("cinematics", icon::RUN, "Cinematics"),
             bytes: key("tag-bytes", icon::INFO, "Data and bytes"),
             rules: key("rules-script", icon::FILE, "Game type script"),
@@ -188,8 +196,10 @@ impl Keys {
             Scope::Project => (vec![], vec![&self.home], vec![]),
             Scope::Level => (
                 vec![&self.textures.list, &self.scripts, &self.outliner],
-                vec![&self.forge_variant, &self.textures.center, &p.viewport],
-                vec![&self.textures.inspector, &p.inspector],
+                vec![&self.textures.center, &p.viewport],
+                // The Bench's side: a Forge variant is a lens beside the
+                // inspector, not a document tab of the centre.
+                vec![&self.forge_variant, &self.textures.inspector, &p.inspector],
             ),
             Scope::Engine => (
                 engine.into_iter().map(|tool| &tool.list).collect(),
@@ -207,7 +217,7 @@ impl Keys {
             Scope::Package => (vec![&p.browser], vec![&self.package], vec![]),
         };
         match scope {
-            Scope::Level => bottom.extend([&self.playtest, &self.cinematics, &p.patches, &self.render_passes]),
+            Scope::Level => bottom.extend([&self.playtest, &self.cinematics, &p.patches, &self.render_passes, &self.bench]),
             Scope::Disc => bottom.push(&self.bytes),
             Scope::Project | Scope::Engine | Scope::Package => {}
         }
@@ -242,6 +252,7 @@ impl Keys {
             Scope::Level => {
                 seed(&self.playtest, [&p.problems, &self.cinematics, &p.patches]);
                 seed(&self.render_passes, [&p.problems, &self.playtest]);
+                seed(&self.bench, [&p.problems, &self.render_passes]);
             }
             Scope::Project | Scope::Engine | Scope::Disc | Scope::Package => {}
         }
@@ -388,6 +399,7 @@ mod tests {
             &keys.outliner,
             &keys.playtest,
             &keys.render_passes,
+            &keys.bench,
             &keys.cinematics,
             &keys.bytes,
             &keys.rules,

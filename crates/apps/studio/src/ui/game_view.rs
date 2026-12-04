@@ -47,22 +47,6 @@ pub struct GameViewUi {
     vr: Option<Texture>,
 }
 
-/// The World's source (`app::world`): Game or Draft, and why the Draft shows
-/// when the game is not on this level.
-fn world_source(ui: &Ui, app: &mut App) {
-    use crate::app::world::Source;
-    let asked = app.frame.world.asked;
-    for (source, label) in [(Source::Game, "Game"), (Source::Draft, "Draft")] {
-        if ui.radio_button_bool(format!("{label}##world-source"), asked == source) {
-            app.frame.world.asked = source;
-        }
-        ui.same_line();
-    }
-    if let Some(why) = app.world_shown().why {
-        ui.text_disabled(why);
-    }
-}
-
 impl GameViewUi {
     /// Draws the picture, or why there is none. `header` is the game's map,
     /// phase and the link plate's state.
@@ -86,7 +70,6 @@ impl GameViewUi {
             return;
         }
         ui.text(header);
-        world_source(ui, app);
         let Some(picture) = app.pairing.picture.as_mut() else { return };
         picture.poll(now);
         let stats = picture.stats(now);

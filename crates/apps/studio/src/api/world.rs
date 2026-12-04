@@ -124,6 +124,12 @@ fn place_move(app: &mut App, p: &P) -> Reply {
     Ok(answer)
 }
 
+/// A gizmo move of the placement at `address` to `to`, as `world.move`
+/// writes it: the World's drag ends here (`App::world_drag_ended`).
+pub(crate) fn move_place(app: &mut App, address: &str, to: [f32; 3]) -> Reply {
+    place_move(app, &P(&json!({"address": address, "to": to})))
+}
+
 fn engine(app: &mut App, p: &P) -> Reply {
     let paired = app.pairing.published.is_some();
     let pass = p.get("pass");

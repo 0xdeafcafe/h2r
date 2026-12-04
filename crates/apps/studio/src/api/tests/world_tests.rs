@@ -76,6 +76,25 @@ fn a_gizmo_move_is_a_level_scoped_patch() {
     assert_eq!(code_of(not_place), code::INVALID_PARAMS);
 }
 
+/// The World's drag ends in `App::world_drag_ended`, which calls the same
+/// write `world.move` does for the selected placement.
+#[test]
+fn a_gizmo_drag_that_ends_writes_the_selected_placements_patch() {
+    let t = Temp::new("world-drag");
+    let (mut app, mut api) = ready(&t);
+    app.session.select(Some((scenario_edit::BlockKind::Weapons, 0)));
+    let at = app.session.selected_transform().expect("a placed weapon").position;
+
+    app.world_drag_ended();
+
+    let list = call(&mut api, &mut app, m::PATCHES_LIST, json!({}));
+    let patches = list["patches"].as_array().unwrap();
+    assert!(
+        patches.iter().any(|p| p["maps"] == json!(["example"]) && p["tag"].as_str().is_some_and(|t| t.starts_with("scnr:"))),
+        "a level patch for the moved placement at {at:?}: {list}",
+    );
+}
+
 #[test]
 fn the_engine_bench_reads_the_games_rows_and_leaves_switches_for_the_game() {
     let t = Temp::new("world-engine");

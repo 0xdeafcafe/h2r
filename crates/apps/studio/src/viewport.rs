@@ -943,6 +943,10 @@ impl ViewportView {
                 GizmoOp::Scale => "scaled",
             };
             app.info(format!("{verb} {what}"));
+            // The World's drag is a level patch too (`world.move`).
+            if self.op == GizmoOp::Translate {
+                app.world_drag_ended();
+            }
         }
         (over, using)
     }

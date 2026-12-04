@@ -102,13 +102,13 @@ Scene, viewport, inspector, Log and status bar.*
   placements and commands. Cmd/Ctrl+P opens the bar in navigation mode.
   Use Up or Down to move, Tab to edit arguments, Enter to open or run
   the selection, and Esc to return from the form or close the bar.
-- **Document tabs** (`ui/doc_tabs.rs`, `app/shell.rs`) identify open
-  documents. Each tab has a close button. A `*` marks an unsaved
-  document, and tabs that do not fit are under **More**.
+- **Home** is the bar's first destination (`ui/bar.rs`); open documents
+  have no strip of tabs (`app/shell.rs` keeps them, `shell.tabs` lists
+  them) and the chain row names the node in front.
 - **The game link** shows the paired session and whether it accepts edits.
   Use the adjacent controls for Play, Stop, Pause, Resume, Step and Edit.
 - **Level workspace** opens the **Scene** outliner and a shared
-  **Viewport / Game** surface. **Level tools** opens Cinematics,
+  **World** surface (Game or Draft). **Level tools** opens Cinematics,
   Playtest, Pending changes or Render passes. In **Playtest**, **Check level
   readiness** checks spawns, objectives and routes. The Scene contains
   placements specific to the level. The Content library groups reusable

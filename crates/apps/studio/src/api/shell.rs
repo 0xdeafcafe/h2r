@@ -1,7 +1,7 @@
 //! `shell.*`: the document tabs (docs/apps/studio/studio-redesign.md, "The
 //! shell"). Every call runs the window's own command
 //! ([`Action::OpenDoc`], [`Action::FocusDoc`], [`Action::CloseDoc`],
-//! [`Action::ShowHome`]), so a click on the tab strip and the call leave
+//! [`Action::ShowHome`]), so a window command and the call leave
 //! the same state. A tab's id is what `doc.*` takes for it. `shell.open
 //! {asset, fields: true}` is the Browser's **Open as fields**
 //! ([`Action::OpenFields`]). `shell.front` reads the tab in front, `home`

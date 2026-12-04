@@ -9,6 +9,7 @@ use agent_proto::debug::View;
 use dear_imgui_rs::{Key, Ui, WindowKey};
 
 use crate::app::App;
+use crate::app::world::Source;
 use crate::play::camera;
 use crate::play::mode::Mode;
 use crate::play::pair::{Request, relation_text};
@@ -50,6 +51,8 @@ pub struct PlayUi {
     mode_file: String,
     pub game_view: GameViewUi,
     level_game: bool,
+    /// The World source last taken up from or written to `App::frame`.
+    world_seen: Source,
     level_vr_poses: bool,
     compare: bool,
     wipe: f32,
@@ -66,6 +69,7 @@ impl Default for PlayUi {
             mode_file: String::new(),
             game_view: GameViewUi::default(),
             level_game: false,
+            world_seen: Source::Game,
             level_vr_poses: false,
             compare: false,
             wipe: 0.5,
@@ -260,12 +264,15 @@ impl PlayUi {
         self.play.request(Request::Step(self.step_ticks as u64));
     }
 
-    pub(super) fn focus_level_game(&mut self) {
+    /// The World draws the game's picture (`World`'s Game source asked).
+    pub(super) fn focus_level_game(&mut self, app: &mut App) {
         self.level_game = true;
+        app.frame.world.asked = Source::Game;
+        self.world_seen = Source::Game;
     }
 
-    pub(super) fn open_vr_poses(&mut self) {
-        self.focus_level_game();
+    pub(super) fn open_vr_poses(&mut self, app: &mut App) {
+        self.focus_level_game(app);
         self.level_vr_poses = true;
     }
 
@@ -273,14 +280,31 @@ impl PlayUi {
         self.level_game
     }
 
+    /// The head of Here's World view: **Game** or **Draft**
+    /// (docs/apps/studio/frame.md, "One World"), and why the Draft shows
+    /// when the game is not on this level. A source `world.source` set is
+    /// taken up here.
     pub(super) fn level_view_switch(&mut self, ui: &Ui, app: &mut App) {
-        if ui.radio_button_bool("Viewport##level-view", !self.level_game) {
-            self.level_game = false;
-            app.pairing.input.request_release();
+        let asked = app.frame.world.asked;
+        if asked != self.world_seen {
+            self.world_seen = asked;
+            self.level_game = asked == Source::Game;
+        }
+        if ui.radio_button_bool("Game##world-source", self.level_game) {
+            self.focus_level_game(app);
         }
         ui.same_line();
-        if ui.radio_button_bool("Game##level-view", self.level_game) {
-            self.focus_level_game();
+        if ui.radio_button_bool("Draft##world-source", !self.level_game) {
+            self.level_game = false;
+            app.frame.world.asked = Source::Draft;
+            self.world_seen = Source::Draft;
+            app.pairing.input.request_release();
+        }
+        if self.level_game
+            && let Some(why) = app.world_shown().why
+        {
+            ui.same_line();
+            ui.text_disabled(why);
         }
     }
 
