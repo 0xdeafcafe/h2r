@@ -784,23 +784,23 @@ would otherwise build cold onto the source volume. People at a shell are
 not affected. Tests: `python3 scripts/agent_cargo_guard_test.py`.
 
 Lanes never wait. `scripts/lane-no-wait.py` runs before every Bash,
-Monitor, ScheduleWakeup and TaskOutput call. In a subagent, or in any
-`.claude/worktrees/<lane>` worktree except the coordinator's, it refuses
-these calls:
+Monitor, ScheduleWakeup and TaskOutput call. In a subagent (the hook's
+input names `agent_id` or `agent_type`; a main session never counts,
+whatever worktree it runs in), it refuses these calls:
 
 | Refused | Why |
 |---|---|
 | Bash with `run_in_background` | the lane idles until it's notified, then reloads its whole context |
 | `sleep`, `wait`, `while`/`until` loops, `rush watch` | polling |
 | Monitor, ScheduleWakeup, TaskOutput | waiting |
-| cargo, rustc, clang, make, buck, `h2 build/emit/run/sim/serve/lab`, except the two forms below | builds, boots and full runs are the coordinator's |
+| cargo, rustc, clang, make, buck, `h2 build/emit/run/sim/serve/lab`, except the form below | builds, boots and full runs are the coordinator's |
+| `cargo xtask test` | a lane's test binaries grew its target past 30 GB; the coordinator runs the tests the lane names |
 
-Two cargo forms pass, each alone in its command (`ALLOWED` in the script):
+One cargo form passes, alone in its command (`ALLOWED` in the script):
 
 | Allowed | Flags |
 |---|---|
 | `cargo check -p <crate>...` | `--tests`, `--all-features`, `--no-default-features`, `--features <list>` |
-| `cargo xtask test -p <crate>... -E '<filter>'` | `--disc`; the `-E` filter is required |
 
 A `cd <dir> &&` before and a `| tail`/`head`/`grep` after are allowed.
 Run them with the Bash tool's 600000 ms timeout: at the 120 s default the
