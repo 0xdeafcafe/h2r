@@ -75,6 +75,7 @@ fn shot(h: &mut Headless, app: &mut App, dir: &Path, name: &str) {
     // no empty kind listed while Show empty kinds is off.
     found.extend(crate::ui::controls::check_overlay(&h.overlay, rect(h, "viewport")));
     found.extend(crate::ui::controls::check_empty_kinds(&h.scene.items, h.studio.outline_empty));
+    found.extend(crate::ui::controls::check_id_conflicts(&std::mem::take(&mut h.id_conflicts)));
     assert!(found.is_empty(), "{name}: {found:#?}");
 }
 
@@ -337,6 +338,106 @@ fn the_frame_screens_render_with_one_shape() {
     assert!(rect(&h, "drawer-generate").is_some());
 
     drop(game);
+    drop(turn);
+}
+
+/// The chain row's Levels picker (frame.md, "Chain"): grouped under
+/// headers, the title as the text and the file name dimmed, each map keyed
+/// by its game and name (Halo 2's and Halo 1's `beavercreek` share a name),
+/// the level chip opening it too; and the bar's Writes to menu showing every
+/// row. One PNG each in [`out_dir`].
+#[test]
+fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
+    use crate::app::map_cards::Kind::{Campaign, Multiplayer};
+    use crate::script::{Button, Step};
+    let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(mut h) = Headless::new([1440.0, 900.0], 1.0) else {
+        return;
+    };
+    let dir = out_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let t = crate::app::shell_tests::Temp::new("levels-picker");
+    super::tests::browser_tree(&t.0.join("data"));
+    let (mut app, _, _) = crate::app::tag_tests::opened_with_registry(
+        &t.0,
+        crate::app::tag_tests::map(),
+        crate::app::shell_tests::registry(),
+    );
+    app.start_index();
+    app.wait_index();
+    app.set_map_lists_for_test(
+        &[
+            ("03b_newmombasa", "Metropolis", Some(Campaign)),
+            ("01a_tutorial", "Armory", Some(Campaign)),
+            ("zanzibar", "Zanzibar", Some(Multiplayer)),
+            ("beavercreek", "Beaver Creek", Some(Multiplayer)),
+            ("shared", "", None),
+            ("mainmenu", "", None),
+            ("single_player_shared", "", None),
+        ],
+        &[
+            ("c10", "Silent Cartographer", Some(Campaign)),
+            ("a10", "Pillar of Autumn", Some(Campaign)),
+            ("beavercreek", "Battle Creek", Some(Multiplayer)),
+            ("bloodgulch", "Blood Gulch", Some(Multiplayer)),
+            ("ui", "", None),
+        ],
+    );
+    // Opened, the chain's first link is the level's scenario, showing.
+    shot(&mut h, &mut app, &dir, "9-levels-opened");
+    assert_eq!(app.frame.chain.cursor, Some(0), "the level's own chip shows");
+
+    // The picker, opened from the Levels button.
+    let row_ids = |h: &Headless| -> Vec<String> {
+        let mut rows: Vec<_> = h.scene.items.iter().filter(|i| i.label.contains("###here-h")).collect();
+        rows.sort_by(|a, b| a.rect[1].total_cmp(&b.rect[1]));
+        rows.iter().map(|i| i.label.rsplit("###here-").next().unwrap().to_owned()).collect()
+    };
+    h.step(&mut app, &Step::Click("###chain-here-menu".into(), Button::Left)).unwrap();
+    shot(&mut h, &mut app, &dir, "10-levels-picker");
+    let want = [
+        "h2-01a_tutorial", "h2-03b_newmombasa", // Halo 2 campaign, in play order
+        "h2-beavercreek", "h2-zanzibar",        // Halo 2 multiplayer
+        "h1-a10", "h1-c10",                     // Halo 1 campaign
+        "h1-beavercreek", "h1-bloodgulch",      // Halo 1 multiplayer
+        "h2-mainmenu", "h2-shared", "h2-single_player_shared", "h1-ui", // Shared / UI
+    ];
+    assert_eq!(row_ids(&h), want);
+    // Every row has room, the picker fits the window, none is clipped.
+    let picker = h.scene.windows.iter().find(|w| w.name.contains("chain-here-menu-list")).expect("the picker").clone();
+    assert!(picker.rect[3] <= 900.0 && picker.rect[2] - picker.rect[0] >= 400.0, "{:?}", picker.rect);
+    for i in h.scene.items.iter().filter(|i| i.label.contains("###here-h")) {
+        assert!(i.rect[3] - i.rect[1] >= 20.0, "{}: row height {:?}", i.label, i.rect);
+        assert!(i.rect[1] >= picker.rect[1] && i.rect[3] <= picker.rect[3], "{}: outside {:?}", i.label, picker.rect);
+    }
+    // Hovering each shared name raises no duplicate-ID count.
+    for id in ["h2-beavercreek", "h1-beavercreek"] {
+        h.step(&mut app, &Step::Move(format!("###here-{id}"))).unwrap();
+    }
+    let found = crate::ui::controls::check_id_conflicts(&std::mem::take(&mut h.id_conflicts));
+    assert!(found.is_empty(), "{found:#?}");
+
+    // Esc closes it; the level's chip opens it again.
+    h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+    h.step(&mut app, &Step::Wait(3)).unwrap();
+    assert!(row_ids(&h).is_empty(), "closed");
+    h.step(&mut app, &Step::Click("###chain-link-0".into(), Button::Left)).unwrap();
+    assert_eq!(row_ids(&h), want, "the level chip opens the picker");
+    h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+
+    // Writes to: every row shows, none over another.
+    h.step(&mut app, &Step::Click("###bar-writes".into(), Button::Left)).unwrap();
+    shot(&mut h, &mut app, &dir, "11-writes-to-menu");
+    let menu = h.scene.windows.iter().find(|w| w.name.contains("bar-writes-list")).expect("the menu").clone();
+    let rows: Vec<_> = h.scene.items.iter().filter(|i| i.window == menu.name).collect();
+    let stack = rows.iter().find(|i| i.label.contains("Package stack")).expect("the Package stack row");
+    assert!(stack.rect[2] <= menu.rect[2] + 0.5 && stack.rect[3] <= menu.rect[3], "{:?} in {:?}", stack.rect, menu.rect);
+    for (n, a) in rows.iter().enumerate() {
+        for b in &rows[n + 1..] {
+            let over = a.rect[1].max(b.rect[1]) < a.rect[3].min(b.rect[3]) - 0.5;
+            assert!(!over, "{} overlaps {}", a.label, b.label);
+        }
+    }
     drop(turn);
 }
 

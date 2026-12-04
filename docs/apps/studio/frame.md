@@ -104,6 +104,16 @@ chip equal to its group's type fails them.
 The gate also fails World overlay text that overlaps other text or runs off
 the picture (`controls::check_overlay`), and a kind listed with nothing in
 it (`  (0)`) while **Show empty kinds** is off (`controls::check_empty_kinds`).
+It fails a duplicate ID too: Dear ImGui's count of items sharing the hovered
+item's ID (`Headless::id_conflicts`, `controls::check_id_conflicts`). Players
+run with `io.ConfigDebugHighlightIdConflicts` off, so the gate is the check.
+A map's ID is its game and name (`here-h1-beavercreek`), as two games share names.
+
+The **Levels ▾** picker (`ui/chain_row.rs`) groups the levels under Halo 2
+campaign (in play order), Halo 2 multiplayer, Halo 1 campaign, Halo 1
+multiplayer and Shared / UI, the title as the text and the file name dimmed. It
+is 420 points wide and as tall as its rows need, up to 80 % of the window, then
+scrolls. The level's own chip, when showing, opens it too.
 
 ## Opening a level
 
@@ -286,7 +296,7 @@ The global bar (`ui/package_bar.rs`) carries the package part of the frame:
 
 | Control | Does |
 |---|---|
-| **Writes to `<package>` ▾** | names the package every edit is written to. With none chosen it is the local package `scratch`, made on the first write; nothing asks first. The menu lists the local packages, `scratch (default)`, **New package…** and **Package stack: n of m on**, which opens the Packages bench (`[K]`) |
+| **Writes to `<package>` ▾** | names the package every edit is written to. With none chosen it is the local package `scratch`, made on the first write; nothing asks first. The menu lists the local packages, `scratch (default)`, **New package…** and **Package stack: n of m on** (the menu is as wide as its longest row), which opens the Packages bench (`[K]`) |
 | Packages bench | the stack in load order: a box per package (`core` and `ui` are always on), Up and Down, Export, how many of its patches are on, and which fields it overrides or is overridden in (the later package wins). **Import…** reads a `.h2pkg` |
 | N changes wait on a reload | a package or patch turned on or off, or a patch whose op is `reload`, is not in the running game until its map is read again. **Reload map** reads it again and clears the count; it is off with no paired game |
 | Import dialog | the archive's preflight, before anything is written: patches that apply, are skipped by their guard or lack their tag over this tree's maps, what it requires that is missing, and whether it replaces a package. **Import** writes it off in the set; it runs once ticked |

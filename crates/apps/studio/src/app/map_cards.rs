@@ -424,6 +424,26 @@ pub fn halo1_note(map: &str) -> &'static str {
 }
 
 impl App {
+    /// Give the pickers invented map lists: `(stem, title, kind)` for each
+    /// game (a stem with no title keeps its file name). For the frame shots.
+    #[cfg(test)]
+    pub(crate) fn set_map_lists_for_test(&mut self, h2: &[(&str, &str, Option<Kind>)], h1: &[(&str, &str, Option<Kind>)]) {
+        let build = |list: &[(&str, &str, Option<Kind>)]| {
+            let mut cards = Cards::default();
+            for (stem, name, kind) in list {
+                if let (false, Some(kind)) = (name.is_empty(), kind) {
+                    let card = Card { name: (*name).into(), description: String::new(), picture: None, kind: *kind };
+                    cards.add(stem, card);
+                }
+            }
+            (list.iter().map(|(s, ..)| (*s).to_owned()).collect::<Vec<_>>(), cards)
+        };
+        let (maps, cards) = build(h2);
+        (self.maps, self.h2_cards.cards) = (maps, cards);
+        let (maps, cards) = build(h1);
+        (self.h1_maps, self.h1_cards.cards) = (maps, cards);
+    }
+
     pub fn halo2_map_entries(&self) -> Vec<MapEntry<'_>> {
         map_entries(&self.maps, &self.h2_map_groups, &self.h2_cards, false)
     }

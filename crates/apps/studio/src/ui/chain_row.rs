@@ -6,10 +6,12 @@
 //! Bench header's. The row only reads the chain: hops come from
 //! `chain.open` and the references' own clicks.
 
-use dear_imgui_rs::{Condition, Ui, WindowFlags};
+use dear_imgui_rs::{Condition, StyleVar, Ui, WindowFlags};
+use editor_core::map_groups::MapGroup;
 
 use crate::app::App;
 use crate::app::frame::{self, NodeType};
+use crate::app::map_cards::MapEntry;
 use super::controls;
 use crate::theme;
 
@@ -30,6 +32,9 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
     }
     ui.set_item_tooltip("Here: the level you stand in, or the repository when none is open");
     ui.same_line_with_spacing(0.0, 2.0);
+    // The showing level chip opens the same picker (a popup of this row).
+    let mut open_levels = false;
+    size_picker(ui);
     if let Some(_p) = controls::menu(ui, "Levels", "chain-here-menu", "Change level, or stand in the Repository") {
         here_menu(ui, app, here.as_deref());
     }
@@ -56,6 +61,9 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
         // The link whose bench shows keeps its colour; those behind it
         // (and those ahead, after a back) are drawn in grey.
         if controls::tab_coloured(ui, &text, &format!("chain-link-{i}"), cursor == Some(i), t.colour()) {
+            if t == NodeType::LEVEL && cursor == Some(i) {
+                open_levels = true;
+            }
             app.frame.chain.restore(Some(i));
         }
         if ui.is_item_hovered() {
@@ -65,9 +73,83 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
             ui.set_item_tooltip(if text == full { peek } else { format!("{full} · {peek}") });
         }
     }
+    if open_levels {
+        ui.open_popup("##chain-here-menu-list");
+    }
 }
 
-/// The Here menu: the Repository, then every level of the source.
+/// The Levels picker's sections, in order: the games' campaigns in play
+/// order (the stems sort that way), their multiplayer maps, then the
+/// shared caches and menu maps of both.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Section {
+    Halo2Campaign,
+    Halo2Multiplayer,
+    Halo1Campaign,
+    Halo1Multiplayer,
+    Shared,
+}
+
+impl Section {
+    fn of(m: &MapEntry<'_>) -> Self {
+        match (m.group, m.halo1) {
+            (MapGroup::SharedAndMenu, _) => Self::Shared,
+            (MapGroup::Campaign, false) => Self::Halo2Campaign,
+            (MapGroup::Campaign, true) => Self::Halo1Campaign,
+            (_, false) => Self::Halo2Multiplayer,
+            (_, true) => Self::Halo1Multiplayer,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Halo2Campaign => "Halo 2 campaign",
+            Self::Halo2Multiplayer => "Halo 2 multiplayer",
+            Self::Halo1Campaign => "Halo 1 campaign",
+            Self::Halo1Multiplayer => "Halo 1 multiplayer",
+            Self::Shared => "Shared / UI",
+        }
+    }
+}
+
+/// The picker's width, points.
+const PICKER_WIDTH: f32 = 420.0;
+
+/// Every level of the source under its section. Campaigns sort by stem
+/// (their play order), the rest by title.
+fn level_rows(app: &App) -> Vec<(Section, MapEntry<'_>)> {
+    let mut rows: Vec<_> = app
+        .halo2_map_entries()
+        .into_iter()
+        .chain(app.halo1_map_entries())
+        .map(|m| (Section::of(&m), m))
+        .collect();
+    rows.sort_by_cached_key(|(s, m)| {
+        let key = if matches!(s, Section::Halo2Campaign | Section::Halo1Campaign) {
+            m.stem.to_lowercase()
+        } else {
+            m.label.to_lowercase()
+        };
+        (*s, key, m.halo1)
+    });
+    rows
+}
+
+/// The ID of a level's row: its game and name, as two games share some
+/// names (`beavercreek`).
+fn level_id(m: &MapEntry<'_>) -> String {
+    format!("here-{}-{}", if m.halo1 { "h1" } else { "h2" }, m.stem)
+}
+
+/// Size the picker's popup: a fixed width, and as tall as its rows need up
+/// to the window (it scrolls past that). Call just before the menu's popup.
+fn size_picker(ui: &Ui) {
+    let h = ui.main_viewport().work_size()[1] * 0.8;
+    controls::next_popup_size([PICKER_WIDTH, 0.0], [PICKER_WIDTH, h.max(200.0)]);
+}
+
+/// The Here menu: the Repository, then every level of the source under its
+/// section, the title as the text and the file name dimmed.
 fn here_menu(ui: &Ui, app: &mut App, here: Option<&str>) {
     if ui.menu_item_enabled_selected_no_shortcut("Repository###here-repository", here.is_none(), true)
         && here.is_some()
@@ -75,19 +157,42 @@ fn here_menu(ui: &Ui, app: &mut App, here: Option<&str>) {
         app.dispatch(crate::app::Action::CloseDoc(crate::app::Doc::Map));
         app.frame.chain.restore(None);
     }
-    ui.separator();
     let mut pick = None;
     {
-        let mut maps = app.halo2_map_entries();
-        maps.extend(app.halo1_map_entries());
-        if maps.is_empty() {
+        let rows = level_rows(app);
+        if rows.is_empty() {
+            ui.separator();
             ui.text_disabled("Open a disc or a map to stand in a level");
         }
-        for m in &maps {
-            let on = here.is_some_and(|h| h.eq_ignore_ascii_case(m.stem));
-            if ui.menu_item_enabled_selected_no_shortcut(format!("{}  {}###here-{}", m.stem, m.label, m.stem), on, true)
-                && !on
-            {
+        let h1 = app.loaded_halo1();
+        let style = ui.clone_style();
+        let row_h = ui.text_line_height() + style.frame_padding()[1] * 2.0 + 4.0;
+        let width = ui.content_region_avail()[0].max(PICKER_WIDTH - 2.0 * style.window_padding()[0]);
+        let mut last = None;
+        for (section, m) in &rows {
+            if last != Some(*section) {
+                last = Some(*section);
+                theme::section(ui, section.label());
+            }
+            let on = if m.halo1 {
+                h1 == Some(m.stem)
+            } else {
+                here.is_some_and(|h| h.eq_ignore_ascii_case(m.stem))
+            };
+            let clicked = {
+                let _align = ui.push_style_var(StyleVar::SelectableTextAlign([0.0, 0.5]));
+                ui.selectable_config(format!("{}###{}", m.label, level_id(m)))
+                    .selected(on)
+                    .size([width, row_h])
+                    .build()
+            };
+            // The file name, dimmed, at the row's right edge.
+            let file = format!("{}.map", m.stem);
+            let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
+            let w = ui.calc_text_size(&file)[0];
+            let y = min[1] + (max[1] - min[1] - ui.text_line_height()) * 0.5;
+            ui.get_window_draw_list().add_text([max[0] - w - style.frame_padding()[0], y], theme::DIM, &file);
+            if clicked && !on {
                 pick = Some((m.stem.to_owned(), m.halo1));
             }
         }
