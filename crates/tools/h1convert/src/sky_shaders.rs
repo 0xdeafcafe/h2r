@@ -452,6 +452,64 @@ impl SkyTemplates {
     }
 }
 
+/// Converts the Halo 1 sky shader `tag` (a `schi`, `scex`, `sotr` or
+/// `swat` a sky's model names, [`h1_assets::sky::store::used_by_skies`])
+/// and puts it as `halo1\<path>.shad`, on the sky stem its recipe picks
+/// ([`SkyTemplates::layout`]) with the Halo 2 templates named by key
+/// ([`shad::Library::for_store`]). The bitmaps it draws are
+/// `halo1\<bitmap path>.bitm`, or for a picture drawn opaque
+/// ([`H1SkyShader::opaque_picture`]) the derived `halo1\<bitmap
+/// path>\opaque.bitm`, put here. Returns every tag put.
+pub fn to_store(
+    ctx: &mut h1_assets::store::Ctx<'_>,
+    tag: &h1map::Tag,
+    templates: &shad::StoreTemplates,
+) -> h1_assets::store::Result<Vec<h1_assets::store::Stored>> {
+    let key = ctx.key(tag, b"shad")?;
+    if draws_nothing(ctx.map, tag) {
+        return Err(ctx.fail(tag, "Halo 1 draws nothing (no stage has a map): no shad is made"));
+    }
+    let s = read_h1(ctx.map, tag.id)
+        .ok_or_else(|| ctx.fail(tag, format!("not a sky shader this reads (group {})", tag.group)))?;
+    let recipe = recipe(&s).ok_or_else(|| ctx.fail(tag, "no map to draw"))?;
+    let mut refs = h1store::Refs::new();
+    let sky = SkyTemplates {
+        library: shad::Library::for_store(&mut refs, templates),
+    };
+    let drawn = sky.drawn(recipe);
+    if drawn.is_empty() {
+        return Err(ctx.fail(tag, "no sky layout fits this shader"));
+    }
+    let opaque = s.opaque_picture();
+    let mut maps: Vec<Option<(TagId, [f32; 2], f32)>> = vec![None; s.maps.len()];
+    let mut out = Vec::new();
+    for k in drawn {
+        let m = &s.maps[k];
+        let bitmap = ctx.map.tag(m.bitmap).map_err(|e| ctx.fail(tag, e))?;
+        let bkey = if opaque == Some(k) {
+            let part = ctx.part(bitmap, b"bitm", "opaque")?;
+            let c = h1_assets::bitmaps::convert::convert_bitmap_opaque(ctx.map, bitmap)
+                .map_err(|e| ctx.fail(bitmap, e))?
+                .1;
+            out.push(ctx.put_converted(bitmap, part.clone(), &c, &h1store::Refs::new(), None)?);
+            part
+        } else {
+            ctx.key(bitmap, b"bitm")?
+        };
+        maps[k] = Some((refs.id(&bkey), m.scale, m.lod_offset));
+    }
+    let root = sky
+        .copy(recipe, &maps, recipe.scroll(&s))
+        .ok_or_else(|| ctx.fail(tag, "the sky layout could not be built"))?;
+    let c = h1_assets::models::Converted {
+        group: tags::shader::SHAD,
+        root,
+        raw: Vec::new(),
+    };
+    out.push(ctx.put_converted(tag, key, &c, &refs, None)?);
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

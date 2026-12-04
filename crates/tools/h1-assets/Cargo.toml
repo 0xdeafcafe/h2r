@@ -7,6 +7,7 @@ license.workspace = true
 
 [dependencies]
 h1map = { path = "../h1map" }
+h1store = { path = "../h1store" }
 assets.workspace = true
 gfx = { path = "../../platform/gfx" }
 tags.workspace = true
@@ -17,6 +18,7 @@ h1-contract.workspace = true
 
 [dev-dependencies]
 xiso.workspace = true
+tempfile = "3"
 
 [[test]]
 name = "bitmaps_real_disc"

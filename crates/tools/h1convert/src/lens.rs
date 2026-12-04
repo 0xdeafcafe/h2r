@@ -219,6 +219,31 @@ impl Flare {
     }
 }
 
+/// Converts the Halo 1 `lens` `tag` and puts it as `halo1\<path>.lens`,
+/// its bitmap `halo1\<bitmap path>.bitm`.
+pub fn to_store(
+    ctx: &mut h1_assets::store::Ctx<'_>,
+    tag: &Tag,
+) -> h1_assets::store::Result<h1_assets::store::Stored> {
+    let key = ctx.key(tag, b"lens")?;
+    let l = H1Lens::read(ctx.map, tag).map_err(|e| ctx.fail(tag, e))?;
+    let mut refs = h1store::Refs::new();
+    let bitmap = match l.bitmap {
+        Some(b) => {
+            let t = ctx.map.tag(b).map_err(|e| ctx.fail(tag, e))?;
+            Some(refs.id(&ctx.key(t, b"bitm")?))
+        }
+        None => None,
+    };
+    let root = rebuild(&l, bitmap).map_err(|e| ctx.fail(tag, e))?;
+    let c = h1_assets::models::Converted {
+        group: FourCC(*b"lens"),
+        root,
+        raw: Vec::new(),
+    };
+    ctx.put_converted(tag, key, &c, &refs, None)
+}
+
 /// The lens flare datum `flare` names in a converted tree's tag
 /// reference fixup at `at` of `b`, for tests.
 pub fn tag_ref_at(b: &Block, at: u32) -> Option<TagId> {

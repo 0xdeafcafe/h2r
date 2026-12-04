@@ -3304,6 +3304,95 @@ pub fn h1_lod_offset(h1: &h1map::H1Map, id: h1map::TagId) -> f32 {
         .unwrap_or(0.0)
 }
 
+/// What a conversion into the store reads of the Halo 2 templates: the
+/// [`lod_offset`] of each default bitmap, taken from its tag in the store
+/// when the caller has it (a default bitmap missing from the store keeps
+/// 0: the key is named all the same, so a build without it is a named
+/// missing key, not a wrong picture).
+#[derive(Clone, Debug, Default)]
+pub struct StoreTemplates {
+    /// The LOD offset of each [`Fixed`] bitmap.
+    pub fixed_lod: HashMap<Fixed, f32>,
+}
+
+impl Library {
+    /// The library of a conversion into the store: every [`LAYOUTS`] stem
+    /// and every [`Fixed`] bitmap is a Halo 2 template, named by its key
+    /// (`stem` and `bitm` groups at the retail path, `vrtx` for the glass
+    /// vertex shader), with `refs` giving each its stand-in datum.
+    pub fn for_store(refs: &mut h1store::Refs, templates: &StoreTemplates) -> Self {
+        use tags::repo::TagKey;
+        let mut out = Self::default();
+        for l in LAYOUTS {
+            let id = refs.id(&TagKey::new(FourCC(*b"stem"), l.stem));
+            out.stems.insert(l.stem, id);
+        }
+        for f in Fixed::ALL {
+            let id = refs.id(&TagKey::new(FourCC(*b"bitm"), f.path()));
+            out.fixed.insert(
+                f,
+                Bound {
+                    id,
+                    scale: [1.0, 1.0],
+                    lod_offset: templates.fixed_lod.get(&f).copied().unwrap_or(0.0),
+                },
+            );
+        }
+        out.glass_vertex =
+            Some(refs.id(&TagKey::new(FourCC(*b"vrtx"), program::glass::GLASS_VERTEX)));
+        out
+    }
+}
+
+/// Converts the Halo 1 shader `tag` (any of [`H1_GROUPS`]) and puts it as
+/// `halo1\<path>.shad`, its maps naming `halo1\<bitmap path>.bitm` and its
+/// stem and default bitmaps the Halo 2 template keys
+/// ([`Library::for_store`]). Returns the shader and any derived bitmap it
+/// needed ([`crate::textures::bind_to_store`]).
+///
+/// Named errors: a shader Halo 1 draws as nothing has no `shad`; a layout
+/// whose stem the build generates (the terrain's detail program, the
+/// glass's clear stem) is converted with the structure it is drawn on
+/// (`Library::build_surface` writes the stem into the set).
+pub fn to_store(
+    ctx: &mut h1_assets::store::Ctx<'_>,
+    tag: &h1map::Tag,
+    templates: &StoreTemplates,
+) -> h1_assets::store::Result<Vec<h1_assets::store::Stored>> {
+    let key = ctx.key(tag, b"shad")?;
+    if crate::sky_shaders::draws_nothing(ctx.map, tag) {
+        return Err(ctx.fail(tag, "Halo 1 draws nothing (no stage has a map): no shad is made"));
+    }
+    let s = read_h1(ctx.map, tag).ok_or_else(|| {
+        ctx.fail(
+            tag,
+            format!("unsupported shader definition (group {})", tag.group),
+        )
+    })?;
+    if s.layout.stem == program::glass::CLEAR.stem || uses_detail_program(s.layout, &s.extras) {
+        return Err(ctx.fail(
+            tag,
+            format!("layout {} needs a stem the structure build generates", s.layout.stem),
+        ));
+    }
+    let mut refs = h1store::Refs::new();
+    let library = Library::for_store(&mut refs, templates);
+    if !library.has(s.layout) {
+        return Err(ctx.fail(tag, format!("no template for {}", s.layout.stem)));
+    }
+    let (maps, mut out) = crate::textures::bind_to_store(ctx, tag, &s, &mut refs)?;
+    let root = library
+        .build_with(s.layout, &maps, &s.extras)
+        .map_err(|e| ctx.fail(tag, e))?;
+    let c = h1_assets::models::Converted {
+        group: SHAD,
+        root,
+        raw: Vec::new(),
+    };
+    out.push(ctx.put_converted(tag, key, &c, &refs, None)?);
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

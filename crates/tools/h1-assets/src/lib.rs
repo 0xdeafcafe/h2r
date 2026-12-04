@@ -8,4 +8,5 @@ pub mod bitmaps;
 pub mod models;
 pub mod sky;
 pub mod sounds;
+pub mod store;
 pub mod text;

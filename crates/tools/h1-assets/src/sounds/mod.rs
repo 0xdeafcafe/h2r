@@ -30,6 +30,8 @@ pub mod looping;
 pub mod merge;
 pub mod repo;
 mod mouth;
+pub mod payload;
+pub mod store;
 
 pub use convert::{ConvertedSound, convert_sound, install_sounds};
 pub use decode::{Pcm, decode_all, decode_chain};

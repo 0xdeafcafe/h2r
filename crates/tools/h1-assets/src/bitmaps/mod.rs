@@ -19,6 +19,7 @@ pub mod atlas;
 pub mod convert;
 pub mod decode;
 pub mod mask;
+pub mod store;
 
 pub use convert::{LightmapPages, convert_bitmap, lightmap_pages};
 pub use decode::{BitmapExt, Rgba8Image, decode_image, texture_desc};
