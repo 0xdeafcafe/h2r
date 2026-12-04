@@ -1,11 +1,6 @@
-//! The browser panel (docs/apps/studio/studio-redesign.md, "The browser"):
-//! one list of everything Studio can open, the rows `asset.list` answers
-//! (`app::assets`). Three roots: **Tags** (every tag of the tags tree by
-//! path, with the variants of a tag that maps hold differently), **Packages**
-//! (the set, and a package's items) and **Live**. **Kind** and **Map**
-//! narrow the Tags root, and **Kind** narrows a package's items (**Game
-//! types**, **Playlists** beside the tag kinds); every word of the
-//! search must match.
+//! Content navigator over the existing asset lists: Levels, Project assets,
+//! Library, Packages and downloadable packages. Library and level results
+//! are flat lists with kind and map filters, not a physical tag hierarchy.
 //!
 //! The **Voices** kind lists each character and the announcer with its
 //! dataset state; a double-click opens the voice document
@@ -25,10 +20,10 @@
 //! (`app::assets::Browse`) in place of the list: one line per asset with
 //! its role and where the link was read, opened by a double-click, until
 //! **Clear** or a root button.
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-use dear_imgui_rs::{ListClipper, MouseButton, StyleVar, TextureId, Ui};
+use dear_imgui_rs::{MouseButton, TextureId, Ui};
 use serde_json::Value;
 
 use super::map_list::MapListUi;
@@ -77,6 +72,7 @@ struct Listing {
 pub struct BrowserUi {
     create: Option<CreateAsset>,
     root: Root,
+    section: Section,
     /// The search box.
     pub query: String,
     /// The Kind picker: a kind or a tag group.
@@ -124,6 +120,7 @@ impl Default for BrowserUi {
         Self {
             create: None,
             root: Root::Tags,
+            section: Section::Library,
             query: String::new(),
             kind: None,
             map: None,
@@ -144,6 +141,9 @@ impl Default for BrowserUi {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Section { Levels, Project, Library, Packages, Live }
+
 fn root_id(root: Root) -> u8 {
     match root {
         Root::Tags => 0,
@@ -159,7 +159,7 @@ fn load(app: &App, st: &BrowserUi) -> Listing {
     let q = Query {
         root: st.root,
         package: (st.root == Root::Packages).then(|| st.package.clone()).flatten(),
-        kind: st.kind.clone(),
+        kind: if st.section == Section::Levels { Some("Maps".to_owned()) } else { st.kind.clone() },
         map: st.map.clone().filter(|_| tags),
         text: st.query.clone(),
         // Every match: the list is clipped to the rows on screen.
@@ -168,6 +168,25 @@ fn load(app: &App, st: &BrowserUi) -> Listing {
     let mut out = Listing::default();
     // The Voices, Forge variants and Forge items kinds are read from the
     // data root (`App::kind_list`).
+    if st.section == Section::Project {
+        let mut out = Listing::default();
+        for entry in &set.on {
+            let mut item_query = q.clone();
+            item_query.root = Root::Packages;
+            item_query.package = Some(entry.loaded.package.name().to_owned());
+            match assets::list(&app.tags_root(), &set, &item_query) {
+                Ok(v) => {
+                    out.rows.extend(v["rows"].as_array().cloned().unwrap_or_default());
+                    if let Some(kinds) = v["kinds"].as_array() {
+                        out.kinds = kinds.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect();
+                    }
+                }
+                Err(e) => { out.error = Some(e); return out; }
+            }
+        }
+        out.total = out.rows.len();
+        return out;
+    }
     let listed = match app.kind_list(&q) {
         Some(listed) => listed,
         None => assets::list(&app.tags_root(), &set, &q),
@@ -207,12 +226,6 @@ fn open_map_of(app: &App, maps: &[&str]) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// One line of the list: a row, or one of its variants.
-enum Line {
-    Row(usize),
-    Variant(usize, usize),
-}
-
 /// The tag a double-click or **Open** opens: `asset`, on `map`.
 fn open(actions: &mut Vec<Action>, asset: &str, map: Option<String>) {
     actions.push(Action::OpenAsset {
@@ -222,6 +235,28 @@ fn open(actions: &mut Vec<Action>, asset: &str, map: Option<String>) {
 }
 
 impl BrowserUi {
+    pub(super) fn show_library(&mut self) {
+        self.select_section(Section::Library, Root::Tags);
+    }
+
+    pub(super) fn show_packages(&mut self) {
+        self.select_section(Section::Packages, Root::Packages);
+    }
+
+    pub(super) fn show_vr_poses(&mut self) {
+        self.select_section(Section::Project, Root::Packages);
+        self.kind = Some("VR poses".into());
+    }
+
+    fn select_section(&mut self, section: Section, root: Root) {
+        self.section = section;
+        self.root = root;
+        self.package = None;
+        self.kind = None;
+        self.map = None;
+        self.query.clear();
+        self.linked = None;
+    }
     /// Show an asset's row in the Browser.
     pub fn locate(&mut self, asset: &str) {
         self.linked = None;
@@ -233,16 +268,19 @@ impl BrowserUi {
         match assets::AssetId::parse(asset) {
             Ok(assets::AssetId::Tag(key)) => {
                 self.root = Root::Tags;
+                self.section = Section::Library;
                 self.query = key.path;
             }
-            Ok(assets::AssetId::Package(_)) => self.root = Root::Packages,
+            Ok(assets::AssetId::Package(_)) => { self.root = Root::Packages; self.section = Section::Packages; },
             Ok(assets::AssetId::Item(package, _)) => {
                 self.root = Root::Packages;
+                self.section = Section::Packages;
                 self.package = Some(package);
             }
-            Ok(assets::AssetId::Voice(_)) => self.root = Root::Tags,
+            Ok(assets::AssetId::Voice(_)) => { self.root = Root::Tags; self.section = Section::Library; },
             Ok(assets::AssetId::Forge(..)) => {
                 self.root = Root::Tags;
+                self.section = Section::Library;
                 self.kind = Some(crate::app::forge_variants::VARIANTS_KIND.to_owned());
             }
             Err(_) => self.selected = None,
@@ -266,6 +304,7 @@ impl BrowserUi {
             .or_else(|| asset.strip_prefix("item:").and_then(|r| r.rsplit_once(':').map(|(p, _)| p)));
         if let Some(p) = package {
             self.root = Root::Packages;
+            self.section = Section::Packages;
             self.package = Some(p.to_owned());
             self.selected = Some(asset.to_owned());
         }
@@ -331,7 +370,7 @@ pub fn draw(
         pictures.forget(gpu, THUMB_KEY);
         st.thumb_key = thumb_key;
     }
-    tab_strip(ui, app, st, dialogs, actions);
+    navigation(ui, app, st, dialogs, actions);
 
     if let Some(view) = &app.browse.view {
         browse_view(ui, st, view, actions);
@@ -361,7 +400,7 @@ pub fn draw(
             return;
         }
     }
-    if st.root == Root::Packages {
+    if st.section == Section::Packages {
         super::package::new_package(ui, &mut st.new_package_name, actions);
         ui.same_line();
         if ui.button("History...") {
@@ -374,7 +413,7 @@ pub fn draw(
         });
     }
     let key = Key {
-        root: root_id(st.root),
+        root: root_id(st.root) + (st.section as u8) * 3,
         package: st.package.clone(),
         kind: st.kind.clone(),
         map: st.map.clone(),
@@ -408,45 +447,11 @@ fn search_hint(root: Root, total: usize) -> String {
     }
 }
 
-/// The space between the roots, and the room the last root leaves for the
-/// menu button.
-const TAB_SPACING: f32 = 2.0;
-const TAB_GAP: f32 = 6.0;
-
-/// The strip at the top of the panel: the three roots, close together,
-/// and a "..." menu at the right edge that holds the source, import and
-/// reload commands. The source's path is the menu button's tooltip.
-fn tab_strip(ui: &Ui, app: &App, st: &mut BrowserUi, dialogs: bool, actions: &mut Vec<Action>) {
+/// Content sections use the existing flat lists and their real filters.
+fn navigation(ui: &Ui, app: &App, st: &mut BrowserUi, dialogs: bool, actions: &mut Vec<Action>) {
     const MENU: &str = "##browser-menu";
-    let pad = ui.clone_style().frame_padding()[0];
-    let menu_w = ui.calc_text_size("...")[0] + 2.0 * pad;
-    let x0 = ui.cursor_pos()[0];
-    let width = ui.content_region_avail()[0];
-    let roots = [(Root::Tags, "Tags"), (Root::Packages, "Packages"), (Root::Live, "Live")];
-    // A column too narrow for the roots and the menu button trims the
-    // roots' padding, so the last root never runs into the button. A
-    // selectable's hit area reaches `TAB_GAP` past its text.
-    let texts: f32 = roots.iter().map(|(_, l)| ui.calc_text_size(l)[0]).sum();
-    let fixed = texts + TAB_SPACING * (roots.len() - 1) as f32 + menu_w + TAB_GAP;
-    let tab_pad = ((width - fixed) / (2.0 * roots.len() as f32)).clamp(2.0, pad);
-    for (root, label) in roots {
-        if root != Root::Tags {
-            ui.same_line_with_spacing(0.0, TAB_SPACING);
-        }
-        if ui
-            .selectable_config(format!("{label}##browser-root-{}", root_id(root)))
-            .selected(st.root == root)
-            .size([ui.calc_text_size(label)[0] + 2.0 * tab_pad, 0.0])
-            .build()
-        {
-            st.root = root;
-            st.linked = None;
-            if app.browse.view.is_some() {
-                actions.push(Action::ClearBrowse);
-            }
-        }
-    }
-    ui.same_line_with_pos((x0 + width - menu_w).max(x0));
+    ui.text("Content");
+    ui.same_line();
     if ui.small_button("...##browser-menu-button") {
         ui.open_popup(MENU);
     }
@@ -478,6 +483,21 @@ fn tab_strip(ui: &Ui, app: &App, st: &mut BrowserUi, dialogs: bool, actions: &mu
             st.refresh += 1;
         }
     }
+    for (section, label, root) in [
+        (Section::Levels, "Levels", Root::Tags),
+        (Section::Project, "Project assets", Root::Packages),
+        (Section::Library, "Library", Root::Tags),
+        (Section::Packages, "Packages", Root::Packages),
+        (Section::Live, "  Download / exchange", Root::Live),
+    ] {
+        if ui.selectable_config(format!("{label}##content-section-{}", section as u8))
+            .selected(st.section == section).build()
+        {
+            st.select_section(section, root);
+            if app.browse.view.is_some() { actions.push(Action::ClearBrowse); }
+        }
+    }
+    ui.separator();
 }
 
 fn source_glyph(src: &editor_core::MapSource) -> &'static str {
@@ -645,6 +665,16 @@ fn pickers(ui: &Ui, st: &mut BrowserUi, list: &Listing) {
     let avail = ui.content_region_avail()[0];
     let gap = ui.clone_style().item_spacing()[0];
     let half = ((avail - gap) / 2.0).max(40.0);
+    if st.section == Section::Library {
+        if ui.small_button("AI Voices##browser-voices") {
+            st.kind = Some(assets::VOICES_KIND.to_owned());
+        }
+    }
+    if st.section == Section::Levels { return; }
+    if st.section == Section::Project {
+        combo(ui, "kind", "Any kind", avail, &mut st.kind, &list.kinds);
+        return;
+    }
     match st.root {
         Root::Tags => {
             combo(ui, "kind", "Any kind", half, &mut st.kind, &list.kinds);
@@ -699,29 +729,49 @@ fn body(
         );
         return;
     }
-    let mut lines = Vec::new();
-    for (i, row) in list.rows.iter().enumerate() {
-        lines.push(Line::Row(i));
-        let n = row["variants"].as_array().map_or(0, Vec::len);
-        lines.extend((0..n).map(|v| Line::Variant(i, v)));
-    }
-    // A long list's scrollbar grab shrinks to its minimum, which reads as
-    // a stray square at the first row: keep it a bar's length.
-    let _grab = ui.push_style_var(StyleVar::GrabMinSize(32.0));
     theme::panel_body(ui, "##browser-rows", || {
-        for l in ListClipper::new(lines.len()).begin(ui).iter() {
-            match lines[l] {
-                Line::Row(i) => {
+        let mut groups: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        for (i, entry) in list.rows.iter().enumerate() {
+            let group = if st.section == Section::Packages && st.package.is_none() {
+                match entry["origin"].as_str().unwrap_or("") {
+                    "local" => "Local packages".to_owned(),
+                    "baked" => "Built-in packages".to_owned(),
+                    other if !other.is_empty() => format!("{other} packages"),
+                    _ => "Packages".to_owned(),
+                }
+            } else {
+                entry["kind"].as_str().unwrap_or("Other").to_owned()
+            };
+            groups.entry(group).or_default().push(i);
+        }
+        for (group, indices) in groups {
+            if let Some(_group) = ui.tree_node(format!("{group} ({})##browser-group-{group}", indices.len())) {
+                let mut folders: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+                for i in indices {
                     let entry = &list.rows[i];
-                    if let Some(asset) = entry["asset"].as_str().filter(|asset| asset.starts_with("package:"))
-                        && entry["root"] == "packages"
-                    {
-                        package_row(ui, st, entry, asset, actions);
-                    } else {
-                        row(ui, app, st, entry, gpu, pictures, actions);
+                    let path = entry["path"].as_str().or_else(|| entry["source"].as_str()).unwrap_or("");
+                    let folder = path.split(['\\', '/']).next().filter(|v| !v.is_empty()).unwrap_or("Other");
+                    folders.entry(folder.to_owned()).or_default().push(i);
+                }
+                for (folder, indices) in folders {
+                    if let Some(_folder) = ui.tree_node(format!("{folder} ({})##browser-folder-{group}-{folder}", indices.len())) {
+                        for (page, chunk) in indices.chunks(100).enumerate() {
+                            let mut draw_rows = || {
+                                for &i in chunk {
+                                    let entry = &list.rows[i];
+                                    if let Some(asset) = entry["asset"].as_str().filter(|a| a.starts_with("package:")) {
+                                        package_row(ui, st, entry, asset, actions);
+                                    } else {
+                                        row(ui, app, st, entry, gpu, pictures, actions);
+                                    }
+                                }
+                            };
+                            if indices.len() > 100 {
+                                if let Some(_page) = ui.tree_node(format!("{}–{}##browser-page-{group}-{folder}-{page}", page * 100 + 1, page * 100 + chunk.len())) { draw_rows(); }
+                            } else { draw_rows(); }
+                        }
                     }
                 }
-                Line::Variant(i, v) => variant(ui, app, st, &list.rows[i], v, actions),
             }
         }
     });
@@ -852,6 +902,15 @@ fn row(
             if ui.menu_item(format!("{} Open", icon::FILE)) {
                 open(actions, asset, if row["new"] == true { None } else { open_map(app, row) });
             }
+            if let Some(maps) = row["maps"].as_array().filter(|m| m.len() > 1) {
+                if let Some(_maps) = ui.begin_menu("Open on map") {
+                    for map in maps.iter().filter_map(Value::as_str) {
+                        if ui.menu_item(format!("{}##open-map-{map}", map_words(map))) {
+                            open(actions, asset, Some(map.to_owned()));
+                        }
+                    }
+                }
+            }
             if row["new"] != true && ui.menu_item("Open as fields") {
                 actions.push(Action::OpenFields {
                     asset: asset.to_owned(),
@@ -898,37 +957,6 @@ fn tooltip(ui: &Ui, row: &Value) {
         let detail = if chars.next().is_some() { format!("…{suffix}") } else { suffix };
         ui.tooltip_text(detail);
     }
-}
-
-/// One variant of a tag: the maps that hold it. A double-click opens the
-/// tag on the first of them.
-fn variant(ui: &Ui, app: &App, st: &mut BrowserUi, row: &Value, n: usize, actions: &mut Vec<Action>) {
-    let Some(asset) = row["asset"].as_str() else {
-        return;
-    };
-    let v = &row["variants"][n];
-    let maps: Vec<&str> = v["maps"]
-        .as_array()
-        .map(|a| a.iter().filter_map(Value::as_str).collect())
-        .unwrap_or_default();
-    let name = v["variant"].as_str().unwrap_or("base");
-    ui.indent();
-    let id = format!("{asset}-v-{n}");
-    let clicked = ui
-        .selectable_config(format!("{}##browser-{id}", variant_label(name, &maps)))
-        .selected(st.selected.as_deref() == Some(id.as_str()))
-        .build();
-    if clicked {
-        st.selected = Some(id);
-    }
-    if ui.is_item_hovered() {
-        // The variant's hash, and the maps by their file names.
-        ui.tooltip_text(format!("{name}: {}", maps.join(", ")));
-        if ui.is_mouse_double_clicked(MouseButton::Left) {
-            open(actions, asset, open_map_of(app, &maps));
-        }
-    }
-    ui.unindent();
 }
 
 /// Halo 2 levels whose shown name is not their file's stem title-cased.
@@ -1064,13 +1092,20 @@ fn import_name(file: &std::path::Path, fallback: &str) -> String {
     crate::app::edit_target::slug_of(stem)
 }
 
-pub(super) fn source_view(ui: &Ui, app: &mut App, doc: crate::app::Doc) {
+pub(super) fn source_view(
+    ui: &Ui,
+    app: &mut App,
+    doc: crate::app::Doc,
+    actions: &mut Vec<Action>,
+    play: &mut crate::play::Play,
+) {
     use assets::SourceView;
     let Some(source) = app.source_asset(doc) else { return };
     match &source.view {
         SourceView::Tag(yaml) => ui.text_wrapped(yaml),
         SourceView::Sound { .. } => super::sound::source(ui, app, doc),
         SourceView::Model(mesh) => model_view(ui, mesh),
+        SourceView::VrGrip(_) => super::vr_grip::draw(ui, app, doc, actions, play),
     }
 }
 

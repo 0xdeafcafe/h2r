@@ -84,12 +84,11 @@ impl Panel {
             }
             Location::Shared => {
                 let dest = match self.id {
-                    "browser" if scope == Scope::Engine => Scope::Project,
-                    "game" | "pending_edits"
-                        if matches!(scope, Scope::Project | Scope::Package) =>
-                    {
-                        Scope::Level
-                    }
+                    "browser" => Scope::Disc,
+                    "vr-poses" => Scope::Disc,
+                    "packages" => Scope::Package,
+                    "live-vr-poses" => Scope::Level,
+                    "game" | "pending_edits" => Scope::Level,
                     "viewport" | "inspector" if !matches!(scope, Scope::Level | Scope::Disc) => {
                         Scope::Level
                     }
@@ -98,11 +97,11 @@ impl Panel {
                 app.set_scope(dest);
                 if dest == Scope::Level
                     && app.surface() == Surface::Textures
-                    && matches!(self.id, "browser" | "viewport" | "inspector")
+                    && matches!(self.id, "game" | "live-vr-poses" | "viewport" | "inspector")
                 {
                     app.dispatch(Action::Show(Surface::Scene));
                 }
-                panel_id(dest, self.id)
+                panel_id(dest, if self.id == "packages" { "browser" } else { self.id })
             }
         };
         app.command_panel = Some(window);
@@ -134,7 +133,10 @@ pub(crate) const PANELS: &[Panel] = &[
         "Forge variant",
         Location::Document(Doc::Forge),
     ),
-    Panel::new("browser", "Browser", Shared),
+    Panel::new("browser", "Content library", Shared),
+    Panel::new("packages", "Packages", Shared),
+    Panel::new("vr-poses", "VR poses", Shared),
+    Panel::new("live-vr-poses", "Live VR controls", Shared),
     Panel::new("viewport", "Viewport", Shared),
     Panel::new("inspector", "Inspector", Shared),
     Panel::new("game", "Game", Shared),

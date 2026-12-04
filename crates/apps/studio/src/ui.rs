@@ -17,6 +17,7 @@ mod doc_header;
 #[cfg(test)]
 pub(crate) use doc_header::crumbs as doc_header_crumbs;
 mod game_view;
+mod home;
 mod layout;
 mod toolbar;
 pub(crate) mod tool_options;
@@ -54,6 +55,7 @@ mod hud;
 mod image_gen;
 mod textures;
 mod variants;
+mod vr_grip;
 /// The tag workspace's start page and status-line bar.
 mod workspace;
 /// The game type script window (`app::rules_edit`).
@@ -83,10 +85,15 @@ const EDIT_TARGET: &str = "Edit target###edit-target";
 const OPEN_PACKAGE: &str = "Open package###open-package";
 const NEW_MAP: &str = "New map###new-map";
 
+fn open_panel(app: &mut App, id: &str) {
+    if let Some(panel) = crate::app::commands::panels::PANELS.iter().find(|p| p.id == id) {
+        panel.open(app);
+    }
+}
+
 /// A tab of the Map workspace's left dock node.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MapTab {
-    Browser,
     Scene,
     Tags,
     Scripts,
@@ -212,6 +219,7 @@ pub struct Studio {
     /// The tag workspace's start page and status-line bar
     /// (`app::workspace`).
     workspace: workspace::WorkspaceUi,
+    home: home::HomeUi,
     /// View > Performance (`crate::perf`).
     perf: perf_overlay::PerfOverlay,
     /// What moved in the last frame, so the next is drawn at full rate
@@ -372,6 +380,7 @@ impl Studio {
             forge_variant: Default::default(),
             forge_palette: Default::default(),
             workspace: workspace::WorkspaceUi::default(),
+            home: home::HomeUi::default(),
             perf: Default::default(),
             busy: None,
         }
@@ -454,24 +463,20 @@ impl Studio {
         self.focus_game |= std::mem::take(&mut app.preview.focus_game);
         let focus_game = self.focus_game;
         let bar_span = span("ui.bar");
-        bar::draw(ui, app, &mut self.play, &self.fonts, &mut actions);
+        let bar_command = bar::draw(ui, app, &mut self.play, &self.fonts, &mut actions);
         drop(bar_span);
         let reset = self.dockspace(ui, bar::height());
         self.hint = None;
         let surface = app.surface();
         let panels = self.keys.panels(scope);
-        // A game that appears, the one this editor started or one paired
-        // to it, plays in the central area: a tab beside the viewport and
-        // in front (docs/apps/studio/game-view.md, "Editing in the panel"), in a
-        // layout that has both. The tab can be dragged anywhere after.
+        // Bring the game into the shared view when a session first arrives.
         let link = self.play.play.displayed_link(app);
         let own = link.own.is_some();
         if self.game_dock.update(own || link.paired)
             && matches!(scope, Scope::Level | Scope::Disc)
-            && layout::dock_beside(&panels.game, &panels.viewport)
         {
             self.game_dock.done();
-            self.focus_game = true;
+            self.play.focus_level_game();
         }
         // The left node's tab to bring forward: the scene of a level that
         // opened, the scripts or the tags when their surface is asked for,
@@ -495,7 +500,7 @@ impl Studio {
                 // would bring the map's tab forward in its place.
                 _ if surface == Surface::Tags => None,
                 _ if map_is_visible(app) => (changed || reset || opened).then_some(MapTab::Scene),
-                _ => (changed || reset || opened).then_some(MapTab::Browser),
+                _ => None,
             };
             if let Some(tab) = asked {
                 self.want_tab = Some((tab, MapTab::TRIES));
@@ -511,32 +516,17 @@ impl Studio {
         // hidden, so "shows" is the window's own Hidden flag, not whether
         // its contents ran.
         let want = self.want_tab.map(|(tab, _)| tab);
-        // The Game panel is under the centre of the scopes that edit what
-        // a running game shows.
-        let game = match scope {
-            Scope::Level | Scope::Engine | Scope::Disc => {
-                Some((panels.game.clone(), panels.pending_edits.clone()))
-            }
-            Scope::Project | Scope::Package => None,
-        };
+        let pending = (scope == Scope::Level).then(|| panels.pending_edits.clone());
         match scope {
             Scope::Project => {
-                {
-                    let _t = span("ui.browser");
-                    self.browser_window(ui, app, gpu, false, &mut actions);
-                }
                 let _t = span("ui.home");
-                self.home_window(ui, app, gpu, &mut actions);
+                self.home_window(ui, app, &mut actions);
             }
             Scope::Level => {
                 if surface == Surface::Textures {
                     let _t = span("ui.textures");
                     self.textures_windows(ui, app, gpu, &mut actions);
                 } else {
-                    {
-                        let _t = span("ui.browser");
-                        self.browser_window(ui, app, gpu, want == Some(MapTab::Browser), &mut actions);
-                    }
                     {
                         let _t = span("ui.scripts");
                         self.scripts_window(ui, app, want == Some(MapTab::Scripts), &mut actions);
@@ -563,7 +553,14 @@ impl Studio {
                 {
                     let _t = span("ui.cinematics");
                     app.sync_cinematics();
-                    ui.window(&self.keys.cinematics).build(|| cinematics::draw(ui, app, &mut actions));
+                    let request = ui.window(&self.keys.cinematics)
+                        .build(|| cinematics::draw(ui, app, &mut actions))
+                        .flatten();
+                    match request {
+                        Some(cinematics::GameRequest::Start) => self.play.play.request(Request::Play),
+                        Some(cinematics::GameRequest::Pair) => self.play.pair_with_game(app),
+                        None => {}
+                    }
                 }
                 // A Forge variant is a centre tab of its level, with its
                 // palette's window.
@@ -631,7 +628,6 @@ impl Studio {
         }
         if let Some((tab, tries)) = self.want_tab {
             let key = match tab {
-                MapTab::Browser => &self.keys.panels(scope).browser,
                 MapTab::Scene => &self.keys.outliner,
                 MapTab::Tags => &self.keys.tags,
                 MapTab::Scripts => &self.keys.scripts,
@@ -639,14 +635,8 @@ impl Studio {
             let done = layout::shows(key) && !reset;
             self.want_tab = (!done && tries > 1).then_some((tab, tries - 1));
         }
-        // Pending first: windows that dock for the first time take their
-        // tabs in the order they are built, and the last one is in front.
-        // Game is in front of the node the two share in Engine and Disc,
-        // as `Keys::layout` lists them.
-        if let Some((game, pending)) = &game {
-            let _t = span("ui.game");
+        if let Some(pending) = &pending {
             self.play.pending_window(ui, app, pending);
-            self.play.window(ui, app, game, gpu, &mut self.viewport, &mut self.hint);
         }
         self.previous_surface = Some(surface);
         self.previous_scope = Some(scope);
@@ -669,12 +659,6 @@ impl Studio {
             self.console.window(ui, app, scope, &self.keys.panels(scope).log, &self.fonts);
         }
         {
-            let _t = span("ui.workspace");
-            // The tag workspace's first-start page (a floating window; the
-            // shell is another lane's).
-            workspace::start_page(ui, app, &mut self.workspace, &self.fonts, self.dialogs);
-        }
-        {
             let _t = span("ui.image_gen");
             // Image generation: the Generate window over any tool, opened from
             // a bitmap's slot (app::image_gen).
@@ -684,8 +668,11 @@ impl Studio {
         // After the Map tab: Game in the same frame would take its focus.
         if focus_game && self.want_tab.is_none() {
             self.focus_game = false;
-            if let Some((game, _)) = &game {
-                ui.set_window_focus(Some(layout::focus_name(game).as_str()));
+            if matches!(scope, Scope::Level | Scope::Disc) {
+                self.play.focus_level_game();
+                ui.set_window_focus(Some(layout::focus_name(&self.keys.panels(scope).viewport).as_str()));
+            } else {
+                open_panel(app, "game");
             }
         }
         self.status_bar(ui, app);
@@ -696,13 +683,26 @@ impl Studio {
         {
             self.want_panel = None;
         }
-        if let Some(id) = app.command_panel.take() {
+        if let Some(mut id) = app.command_panel.take() {
             // Review and Chat float: asking for one shows it.
             // The id is the scope's: `review`, `disc-review`, ...
             if id == "review" || id.ends_with("-review") {
                 self.show_review = true;
             } else if id == "chat" || id.ends_with("-chat") {
                 self.show_chat = true;
+            } else if id == "disc-browser" {
+                self.browser.show_library();
+            } else if id == "package-browser" {
+                self.browser.show_packages();
+            } else if id == "disc-vr-poses" {
+                self.browser.show_vr_poses();
+                id = "disc-browser".into();
+            } else if id == "live-vr-poses" {
+                self.play.open_vr_poses();
+                id = self.keys.panels(Scope::Level).viewport.stable_id().to_owned();
+            } else if id == "game" {
+                self.play.focus_level_game();
+                id = self.keys.panels(Scope::Level).viewport.stable_id().to_owned();
             }
             self.want_tab = None;
             self.focus_game = false;
@@ -725,29 +725,30 @@ impl Studio {
         }
         let actions_span = span("actions");
         self.finish_actions(app, actions);
+        match bar_command {
+            Some(bar::Command::Find) => self.palette.open(palette::Mode::Open),
+            Some(bar::Command::NewLevel) => {
+                self.run_window_item(WindowItem::NewMap, app, &mut Vec::new());
+            }
+            Some(bar::Command::Content) => open_panel(app, "browser"),
+            Some(bar::Command::Packages) => open_panel(app, "packages"),
+            Some(bar::Command::Game) => open_panel(app, "game"),
+            Some(bar::Command::VrPoses) => open_panel(app, "vr-poses"),
+            None => {}
+        }
         drop(actions_span);
         self.busy = self.moving(app, own);
     }
 
-    /// Project's centre: the levels of the open source as cards, as the
-    /// viewport shows them while no level is open. A card opens its
-    /// level, which shows it in Level.
+    /// Project's landing workspace, independent of any open document.
     fn home_window(
         &mut self,
         ui: &Ui,
         app: &mut App,
-        gpu: &mut Gpu<'_>,
         actions: &mut Vec<Action>,
     ) {
-        let fonts = &self.fonts;
-        let pictures = &mut self.map_list;
         ui.window(&self.keys.home).build(|| {
-            // A new map building shows above the levels there are.
-            if states::panel(ui, app, Panel::Levels)
-                && (app.source().is_some() || app.halo1_source().is_some())
-            {
-                map_list::source_grid(ui, app, pictures, gpu, fonts, actions);
-            }
+            home::draw(ui, app, &mut self.home, &mut self.workspace, &self.fonts, self.dialogs, actions);
         });
     }
 
@@ -1309,10 +1310,6 @@ impl Studio {
         rounding.pop();
         if let Err(e) = result {
             eprintln!("dockspace: {e}");
-        } else if reset || fresh {
-            // ImGui selects the last new tab when the windows first dock.
-            // Select Game once both tabs have appeared in the default layout.
-            self.focus_game = true;
         }
         fresh || apply == DockLayoutApply::Replace
     }
@@ -1721,6 +1718,29 @@ impl Studio {
                 // and the preview switch (docs/apps/studio/studio-redesign.md,
                 // "The shell").
                 let source = app.front_doc().filter(|&doc| app.source_asset(doc).is_some());
+                if source.is_none() {
+                    play.level_view_switch(ui, app);
+                    if self.scope == Scope::Level {
+                        ui.same_line();
+                        ui.set_next_item_width(140.0);
+                        if let Some(_tools) = ui.begin_combo("##level-workspaces", "Level tools") {
+                            for (label, panel) in [
+                                ("Cinematics", "cinematics"),
+                                ("Playtest", "playtest"),
+                                ("Pending changes", "pending_edits"),
+                                ("Render passes", "render-passes"),
+                            ] {
+                                if ui.menu_item(label) {
+                                    open_panel(app, panel);
+                                }
+                            }
+                        }
+                    }
+                    if play.level_game_visible() {
+                        play.level_game(ui, app, gpu, viewport, &mut self.hint);
+                        return;
+                    }
+                }
                 ui.dummy([0.0, 1.0]);
                 ui.dummy([0.0, 0.0]);
                 ui.same_line_with_spacing(0.0, theme::STRIP_EDGE);
@@ -1733,7 +1753,7 @@ impl Studio {
                 }
                 doc_header::tail(ui, app, actions, strip);
                 if let Some(doc) = source {
-                    browser::source_view(ui, app, doc);
+                    browser::source_view(ui, app, doc, actions, &mut play.play);
                     return;
                 }
                 if map_is_visible(app) {

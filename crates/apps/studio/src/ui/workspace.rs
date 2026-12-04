@@ -7,7 +7,7 @@
 //! is another lane's, so nothing of this docks or adds tabs.
 use std::path::PathBuf;
 
-use dear_imgui_rs::{Condition, Ui, WindowFlags};
+use dear_imgui_rs::Ui;
 
 use crate::app::App;
 use crate::theme::{self, Fonts, icon};
@@ -52,123 +52,117 @@ pub fn start_page(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, fonts: &Fonts, d
             st.disc = p.display().to_string();
         }
     }
-    // Centre it below the tool bar, out of the docks' way, so nothing
-    // the shell already shows is covered.
-    let vp = ui.main_viewport();
-    let [w, h] = vp.work_size();
-    let [x, y] = vp.work_pos();
-    let at = [x + (w - 560.0).max(0.0) / 2.0, y + (h * 0.2).max(96.0)];
-    ui.window("First start###workspace-start")
-        .position(at, Condition::FirstUseEver)
-        .size([560.0, 0.0], Condition::FirstUseEver)
-        .flags(WindowFlags::NO_COLLAPSE | WindowFlags::NO_DOCKING)
-        .build(|| {
-            let _title = ui.push_font(fonts.title);
-            ui.text_colored(theme::TEXT, format!("{} First start", icon::MAP));
-            drop(_title);
-            ui.text_wrapped(format!(
-                "Every tag of your Halo 2 disc is kept as a tree of loose \
+    ui.group(|| {
+        let _title = ui.push_font(fonts.title);
+        ui.text_colored(theme::TEXT, format!("{} First start", icon::MAP));
+        drop(_title);
+        ui.text_wrapped(format!(
+            "Every tag of your Halo 2 disc is kept as a tree of loose \
                  files under {}, and every map is built from it. The tree is \
                  game data: about 2.65 GB for the retail disc, written once in \
                  about a minute and a half, never committed, and taken again \
                  when our knowledge of the formats grows.",
-                app.tags_root().display()
-            ));
-            ui.separator();
-            ui.set_next_item_width(-150.0);
-            ui.input_text("##workspace-disc", &mut st.disc)
-                .hint("The disc: an .iso image, a .map file, or a folder of them")
-                .build();
-            ui.same_line();
-            if ui.button(format!("{} Browse...##workspace-browse", icon::FOLDER)) && dialogs {
-                if let Some(p) = rfd::FileDialog::new()
-                    .set_title("Choose the disc")
-                    .add_filter("Disc image or map", &["iso", "map"])
-                    .pick_file()
-                {
-                    st.disc = p.display().to_string();
-                }
-            }
-            ui.same_line();
-            if ui.button(format!("{} Folder...##workspace-folder", icon::FOLDER)) && dialogs {
-                if let Some(p) = rfd::FileDialog::new()
-                    .set_title("Choose a folder of maps")
-                    .pick_folder()
-                {
-                    st.disc = p.display().to_string();
-                }
-            }
-            // The offered discs, as one-click choices.
-            for (label, p) in &offered {
-                let same = p.display().to_string() == st.disc;
-                if ui
-                    .selectable_config(format!("{label}: {}", p.display()))
-                    .selected(same)
-                    .build()
-                {
-                    st.disc = p.display().to_string();
-                }
-            }
-            // What the disc holds: the maps and the bytes to read.
-            let path = PathBuf::from(st.disc.trim());
-            if !st.disc.trim().is_empty() {
-                if st.summary.as_ref().is_none_or(|(p, _)| *p != st.disc) {
-                    let r = if path.exists() {
-                        crate::app::workspace::disc_summary(&path)
-                    } else {
-                        Err(format!("{} does not exist", path.display()))
-                    };
-                    st.summary = Some((st.disc.clone(), r));
-                }
-                match st
-                    .summary
-                    .as_ref()
-                    .and_then(|(p, r)| (p == &st.disc).then_some(r))
-                {
-                    Some(Ok((maps, bytes))) => {
-                        ui.text_disabled(format!(
-                            "{} maps, {:.1} GB to read: {}",
-                            maps.len(),
-                            *bytes as f64 / 1_073_741_824.0,
-                            maps.join(", ")
-                        ));
-                    }
-                    Some(Err(e)) => {
-                        crate::ui::states::failed(ui, "This disc image could not be read", e.to_string());
-                    }
-                    None => {}
-                }
-            }
-            if let Some(e) = &st.note {
-                crate::ui::states::failed(ui, "The extraction did not start", e);
-            }
-            let can = !st.disc.trim().is_empty();
-            if ui.button(format!(
-                "{} Extract every map##workspace-extract",
-                icon::DISC
-            )) && can
+            app.tags_root().display()
+        ));
+        ui.separator();
+        ui.set_next_item_width(-150.0);
+        ui.input_text("##workspace-disc", &mut st.disc)
+            .hint("The disc: an .iso image, a .map file, or a folder of them")
+            .build();
+        ui.same_line();
+        if ui.button(format!("{} Browse...##workspace-browse", icon::FOLDER)) && dialogs {
+            if let Some(p) = rfd::FileDialog::new()
+                .set_title("Choose the disc")
+                .add_filter("Disc image or map", &["iso", "map"])
+                .pick_file()
             {
-                match app.workspace_extract(Some(path), None, false, None) {
-                    Ok(_) => {
-                        // The extraction runs: the page goes, and the
-                        // status line has the bar.
-                        st.dismissed = true;
-                        st.note = None;
-                    }
-                    Err(e) => st.note = Some(e.to_string()),
+                st.disc = p.display().to_string();
+            }
+        }
+        ui.same_line();
+        if ui.button(format!("{} Folder...##workspace-folder", icon::FOLDER)) && dialogs {
+            if let Some(p) = rfd::FileDialog::new()
+                .set_title("Choose a folder of maps")
+                .pick_folder()
+            {
+                st.disc = p.display().to_string();
+            }
+        }
+        // The offered discs, as one-click choices.
+        for (label, p) in &offered {
+            let same = p.display().to_string() == st.disc;
+            if ui
+                .selectable_config(format!("{label}: {}", p.display()))
+                .selected(same)
+                .build()
+            {
+                st.disc = p.display().to_string();
+            }
+        }
+        // What the disc holds: the maps and the bytes to read.
+        let path = PathBuf::from(st.disc.trim());
+        if !st.disc.trim().is_empty() {
+            if st.summary.as_ref().is_none_or(|(p, _)| *p != st.disc) {
+                let r = if path.exists() {
+                    crate::app::workspace::disc_summary(&path)
+                } else {
+                    Err(format!("{} does not exist", path.display()))
+                };
+                st.summary = Some((st.disc.clone(), r));
+            }
+            match st
+                .summary
+                .as_ref()
+                .and_then(|(p, r)| (p == &st.disc).then_some(r))
+            {
+                Some(Ok((maps, bytes))) => {
+                    ui.text_disabled(format!(
+                        "{} maps, {:.1} GB to read: {}",
+                        maps.len(),
+                        *bytes as f64 / 1_073_741_824.0,
+                        maps.join(", ")
+                    ));
                 }
+                Some(Err(e)) => {
+                    crate::ui::states::failed(
+                        ui,
+                        "This disc image could not be read",
+                        e.to_string(),
+                    );
+                }
+                None => {}
             }
-            ui.same_line();
-            if ui.button("Not now##workspace-later") {
-                st.dismissed = true;
+        }
+        if let Some(e) = &st.note {
+            crate::ui::states::failed(ui, "The extraction did not start", e);
+        }
+        let can = !st.disc.trim().is_empty();
+        if ui.button(format!(
+            "{} Extract every map##workspace-extract",
+            icon::DISC
+        )) && can
+        {
+            match app.workspace_extract(Some(path), None, false, None) {
+                Ok(_) => {
+                    // The extraction runs: the page goes, and the
+                    // status line has the bar.
+                    st.dismissed = true;
+                    st.note = None;
+                }
+                Err(e) => st.note = Some(e.to_string()),
             }
-            if can {
-                ui.text_disabled(
-                    "Work continues while the tree fills: maps already extracted are read \
+        }
+        ui.same_line();
+        if ui.button("Not now##workspace-later") {
+            st.dismissed = true;
+        }
+        if can {
+            ui.text_disabled(
+                "Work continues while the tree fills: maps already extracted are read \
                      as they are, and the disc is only read.",
-                );
-            }
-        });
+            );
+        }
+    });
 }
 
 /// The status line's workspace piece: a bar while an extraction runs,
@@ -197,7 +191,9 @@ mod tests {
     /// opened (a loose map works without one).
     #[test]
     fn the_start_page_draws_with_no_tree_and_yields_to_a_source() {
-        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let _turn = crate::headless::ONE_CONTEXT
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let Ok(mut h) = Headless::new([1280.0, 800.0], 2.0) else {
             return;
         };
@@ -207,7 +203,7 @@ mod tests {
         h.capture(&mut app, 6).unwrap();
         assert!(app.workspace_start_page());
         assert!(
-            h.scene.find("win:workspace-start").is_ok(),
+            h.scene.find("win:project-home").is_ok(),
             "{:?}",
             h.scene.windows
         );
@@ -217,6 +213,6 @@ mod tests {
         app.dispatch(Action::OpenSource(t.0.join("loose.map")));
         h.capture(&mut app, 2).unwrap();
         assert!(!app.workspace_start_page());
-        assert!(h.scene.find("win:workspace-start").is_err());
+        assert!(h.scene.find("Extract every map").is_err());
     }
 }

@@ -197,6 +197,7 @@ pub enum Action {
     /// the edit target (asking for one first when there is none).
     Save,
     SaveRules,
+    SaveVrGrip(Doc),
     SaveAnimation { doc: u64, placement: Option<anim::DraftPlacement> },
     SaveVoiceLines(Vec<u64>),
     SaveVoiceClip { file: PathBuf, clip: String },
@@ -1360,6 +1361,7 @@ impl App {
             }
             Action::SaveRules | Action::SaveAnimation { .. } | Action::SaveVoiceLines(_)
             | Action::SaveVoiceClip { .. } => self.save_to_target(action),
+            Action::SaveVrGrip(doc) => self.save_vr_grip(doc),
             Action::ChooseEditTarget(choice) => self.choose_edit_target(choice),
             Action::PickEditTarget => self.edits.open_picker(),
             Action::OpenPackageEntry(key) => self.open_package_entry(&key),

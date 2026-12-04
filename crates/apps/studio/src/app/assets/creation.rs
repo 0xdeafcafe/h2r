@@ -25,13 +25,27 @@ pub(crate) enum SourceView {
     Tag(String),
     Sound { clip: Clip, peaks: Vec<[i16; 2]> },
     Model(content_kit::mesh::Mesh),
+    VrGrip(Box<super::vr_grip::GripSource>),
 }
 
 pub(crate) struct SourceAsset {
     pub id: String,
     pub package: String,
-    pub key: TagKey,
+    pub key: Option<TagKey>,
     pub view: SourceView,
+}
+
+impl SourceAsset {
+    pub fn asset(&self) -> String {
+        self.key.as_ref().map_or_else(|| self.id.clone(), tag_id)
+    }
+
+    pub fn title(&self) -> &str {
+        match &self.view {
+            SourceView::VrGrip(grip) => grip.source_name(),
+            _ => self.key.as_ref().map_or("", |key| key.path.as_str()),
+        }
+    }
 }
 
 impl App {
@@ -120,7 +134,8 @@ impl App {
         let Some(source) = source_asset(&self.data_root(), &package, index) else {
             return false;
         };
-        let name = format!("{}:{}", fourcc_text(source.key.group), source.key.path);
+        let key = source.key.as_ref().expect("authored tag source");
+        let name = format!("{}:{}", fourcc_text(key.group), key.path);
         if !authored && tag_api::find_tag(&self.tags, &name).is_some() {
             return false;
         }
@@ -170,7 +185,7 @@ fn source_asset(data: &Path, package: &str, index: usize) -> Option<SourceAsset>
     Some(SourceAsset {
         id: format!("item:{package}:{index}"),
         package: package.into(),
-        key,
+        key: Some(key),
         view,
     })
 }

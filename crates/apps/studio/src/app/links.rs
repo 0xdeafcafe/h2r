@@ -583,7 +583,7 @@ impl super::App {
         // The header asks every frame: the cached set (`app::package_set`).
         let set = || self.package_set();
         match doc {
-            Doc::SourceAsset(_) => self.source_asset(doc).map(|s| super::assets::tag_id(&s.key)),
+            Doc::SourceAsset(_) => self.source_asset(doc).map(|s| s.asset()),
             Doc::Package => self.package_document.id().map(|id| format!("package:{id}")),
             Doc::Voice => self.voices.doc.as_ref().map(|v| format!("voice:{v}")),
             Doc::Forge => self.forge_variants.open.as_ref().map(|open| open.asset()),

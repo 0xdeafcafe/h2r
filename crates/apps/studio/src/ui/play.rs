@@ -18,10 +18,12 @@ use crate::ui::states;
 use crate::theme::{self, icon};
 use crate::viewport::{Gpu, ViewportView};
 
-use super::game_view::GameViewUi;
+use super::game_view::{GameViewUi, PictureLayout};
 
 const LINK_POPUP: &str = "##game-link-popup";
 const MODE_POPUP: &str = "Start mode";
+const LEVEL_CONTROLS: &str = "##level-game-controls";
+const VR_POSES: &str = "VR poses";
 const TAB_MENU: &str = "##game-tab-menu";
 
 /// Why **Pop out** is off: one OS window a panel is Dear ImGui's
@@ -48,6 +50,10 @@ pub struct PlayUi {
     /// The mode picker's file box (`play::mode`).
     mode_file: String,
     pub game_view: GameViewUi,
+    level_game: bool,
+    level_vr_poses: bool,
+    compare: bool,
+    wipe: f32,
 }
 
 impl Default for PlayUi {
@@ -60,6 +66,10 @@ impl Default for PlayUi {
             picking_game: false,
             mode_file: String::new(),
             game_view: GameViewUi::default(),
+            level_game: false,
+            level_vr_poses: false,
+            compare: false,
+            wipe: 0.5,
         }
     }
 }
@@ -251,6 +261,106 @@ impl PlayUi {
         self.play.request(Request::Step(self.step_ticks as u64));
     }
 
+    pub(super) fn focus_level_game(&mut self) {
+        self.level_game = true;
+    }
+
+    pub(super) fn open_vr_poses(&mut self) {
+        self.focus_level_game();
+        self.level_vr_poses = true;
+    }
+
+    pub(super) fn level_game_visible(&self) -> bool {
+        self.level_game
+    }
+
+    pub(super) fn level_view_switch(&mut self, ui: &Ui, app: &mut App) {
+        if ui.radio_button_bool("Viewport##level-view", !self.level_game) {
+            self.level_game = false;
+            app.pairing.input.request_release();
+        }
+        ui.same_line();
+        if ui.radio_button_bool("Game##level-view", self.level_game) {
+            self.focus_level_game();
+        }
+    }
+
+    pub(super) fn level_game(
+        &mut self,
+        ui: &Ui,
+        app: &mut App,
+        gpu: &mut Gpu<'_>,
+        viewport: &mut ViewportView,
+        hint: &mut Option<String>,
+    ) {
+        viewport.hide_surface();
+        let view = self.play.displayed_link(app);
+        if !view.paired {
+            if ui.button("Pair with game") {
+                self.pair_with_game(app);
+            }
+            ui.same_line();
+            self.start_bar(ui, app, &view);
+        }
+        if let Some(own) = &view.own {
+            let off = ui.begin_disabled_with_cond(app.pairing.input.captured());
+            camera_picker(ui, app);
+            drop(off);
+            ui.same_line();
+            capture_toggle(ui, app);
+            if own.editor {
+                ui.same_line();
+                overlay_menu(ui, app);
+            }
+        }
+        let open_vr = std::mem::take(&mut self.level_vr_poses);
+        if ui.button("VR poses") || open_vr {
+            ui.open_popup(VR_POSES);
+        }
+        if let Some(_popup) = ui.begin_popup(VR_POSES) {
+            if view.paired {
+                let height = ui.main_viewport().work_size()[1] * 0.5;
+                theme::fixed_pane(ui, "##vr-poses-body", [400.0, height], || self.vr(ui, gpu));
+            } else {
+                ui.text_wrapped("Start or pair with a game to send poses and capture the VR eyes.");
+            }
+        }
+        ui.same_line();
+        if ui.button("Controls") {
+            ui.open_popup(LEVEL_CONTROLS);
+        }
+        if let Some(_popup) = ui.begin_popup(LEVEL_CONTROLS) {
+            let height = ui.main_viewport().work_size()[1] * 0.5;
+            theme::fixed_pane(ui, "##game-controls-body", [400.0, height], || {
+                if view.paired {
+                    self.start_bar(ui, app, &view);
+                }
+                self.details(ui, app, &view);
+            });
+        }
+        if view.paired {
+            ui.same_line();
+            let vr = self.play.vr.on();
+            let off = ui.begin_disabled_with_cond(app.pairing.input.captured() || vr);
+            ui.checkbox("Compare", &mut self.compare);
+            drop(off);
+            let compare_hint = if vr {
+                "Disable VR to compare a single game view"
+            } else if app.pairing.input.captured() {
+                "Release game input to use the wipe"
+            } else {
+                "Wipe between the level viewport and a matching game frame"
+            };
+            ui.set_item_tooltip(compare_hint);
+            let header = self.picture_header(&view);
+            let wipe = (self.compare && !app.pairing.input.captured() && !vr)
+                .then_some(&mut self.wipe);
+            self.game_view.draw(ui, app, &header, gpu, viewport, hint, PictureLayout::Fit(wipe));
+        } else {
+            states::panel(ui, app, Panel::Game);
+        }
+    }
+
     /// `viewport` lends the picture its tools and gizmo
     /// (docs/apps/studio/game-view.md, "Editing in the panel"); `hint` is the
     /// status bar's.
@@ -290,36 +400,40 @@ impl PlayUi {
             if view.paired {
                 theme::section(ui, "Picture");
                 let header = self.picture_header(&view);
-                self.game_view.draw(ui, app, &header, gpu, viewport, hint);
+                self.game_view.draw(ui, app, &header, gpu, viewport, hint, PictureLayout::Scroll);
             }
-            if let Some(report) = &app.preview.report {
-                theme::section(ui, "Preview");
-                let state = report["state"].as_str().unwrap_or("running");
-                let what = report["what"].as_str().unwrap_or("Preview");
-                ui.text(format!("{what} · {state}"));
-                if let Some(why) = report["why"].as_str() {
-                    ui.text_wrapped(why);
-                }
-                if let Some(warnings) = report["warnings"].as_array() {
-                    for warning in warnings.iter().filter_map(serde_json::Value::as_str) {
-                        ui.text_wrapped(warning);
-                    }
-                }
-            }
-            theme::section(ui, "Session");
-            self.session(ui, app, &view);
             if view.paired {
                 theme::section(ui, "VR");
                 self.vr(ui, gpu);
             }
-            theme::section(ui, "Bots");
-            bots_picker(ui, &mut self.play);
-            theme::section(ui, "Player");
-            self.player(ui, app, &view);
-            if theme::fold(ui, "Advanced", false) {
-                self.advanced(ui, app);
-            }
+            self.details(ui, app, &view);
         });
+    }
+
+    fn details(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
+        if let Some(report) = &app.preview.report {
+            theme::section(ui, "Preview");
+            let state = report["state"].as_str().unwrap_or("running");
+            let what = report["what"].as_str().unwrap_or("Preview");
+            ui.text(format!("{what} · {state}"));
+            if let Some(why) = report["why"].as_str() {
+                ui.text_wrapped(why);
+            }
+            if let Some(warnings) = report["warnings"].as_array() {
+                for warning in warnings.iter().filter_map(serde_json::Value::as_str) {
+                    ui.text_wrapped(warning);
+                }
+            }
+        }
+        theme::section(ui, "Session");
+        self.session(ui, app, view);
+        theme::section(ui, "Bots");
+        bots_picker(ui, &mut self.play);
+        theme::section(ui, "Player");
+        self.player(ui, app, view);
+        if theme::fold(ui, "Advanced", false) {
+            self.advanced(ui, app);
+        }
     }
 
     /// **Start** and the mode it starts in: the picker's button opens a

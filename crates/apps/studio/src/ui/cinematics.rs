@@ -26,6 +26,13 @@ pub struct Bar {
     pub open: bool,
 }
 
+/// A request for the shared Game controls, returned to the root UI for routing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GameRequest {
+    Start,
+    Pair,
+}
+
 /// The tracks of `timeline` that have a call, in [`Track::ALL`]'s order.
 pub fn tracks(timeline: &Timeline) -> Vec<Track> {
     Track::ALL
@@ -88,15 +95,15 @@ fn colour(track: Track) -> [f32; 4] {
 const LABELS: f32 = 84.0;
 const ROW: f32 = 20.0;
 
-pub fn draw(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
+pub fn draw(ui: &Ui, app: &App, actions: &mut Vec<Action>) -> Option<GameRequest> {
     let tool = &app.cinematics;
     if !states::panel(ui, app, Panel::Cinematics) {
-        return;
+        return None;
     }
     let Some(rows) = tool.rows.as_ref() else {
-        return;
+        return None;
     };
-    transport(ui, app, tool, actions);
+    let request = transport(ui, app, tool, actions);
     ui.separator();
     theme::panel_body(ui, "##cinematics-body", || {
         theme::section(ui, "Cutscenes");
@@ -143,10 +150,11 @@ pub fn draw(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
         }
         point(ui, tool, actions);
     });
+    request
 }
 
 /// Play, stop, the playhead, look-through and undo.
-fn transport(ui: &Ui, app: &App, tool: &CinematicsTool, actions: &mut Vec<Action>) {
+fn transport(ui: &Ui, app: &App, tool: &CinematicsTool, actions: &mut Vec<Action>) -> Option<GameRequest> {
     let paired = app
         .pairing
         .published
@@ -163,6 +171,23 @@ fn transport(ui: &Ui, app: &App, tool: &CinematicsTool, actions: &mut Vec<Action
         "Run the script from its top in the paired game, on a thread of its own",
     );
     disabled.end();
+    if row.is_none() {
+        ui.same_line();
+        ui.text_disabled("Select a cutscene to enable Play");
+    } else if !paired {
+        ui.same_line();
+        ui.text_disabled("Pair with a game to enable Play");
+    }
+    let mut request = None;
+    if !paired {
+        if ui.button(format!("{} Start game##cine-start", icon::RUN)) {
+            request = Some(GameRequest::Start);
+        }
+        ui.same_line();
+        if ui.button("Pair with running game##cine-pair") {
+            request = Some(GameRequest::Pair);
+        }
+    }
     ui.same_line();
     let disabled = ui.begin_disabled_with_cond(!paired);
     if ui.button(format!("{} Stop##cine-stop", icon::CLOSE)) {
@@ -231,7 +256,7 @@ fn transport(ui: &Ui, app: &App, tool: &CinematicsTool, actions: &mut Vec<Action
             ui.text_colored(
                 theme::WARN,
                 format!(
-                    "{} wait{} or branch{} could not be timed: the ticks after are lower bounds.",
+                    "Approximate timeline: {} wait{} or branch{} cannot be timed; later ticks are lower bounds. Playback follows the script.",
                     r.timeline.open,
                     if r.timeline.open == 1 { "" } else { "s" },
                     if r.timeline.open == 1 { "" } else { "es" },
@@ -239,6 +264,7 @@ fn transport(ui: &Ui, app: &App, tool: &CinematicsTool, actions: &mut Vec<Action
             );
         }
     }
+    request
 }
 
 /// The tracks, their bars and the playhead; a click or a drag scrubs.

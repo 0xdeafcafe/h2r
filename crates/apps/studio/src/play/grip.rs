@@ -61,9 +61,14 @@ struct Source {
 /// A call in flight: `None` is a reset.
 struct Sent {
     id: u64,
-    value: Option<[f32; 3]>,
+    change: Change,
     retried: bool,
     stamp: Stamp,
+}
+
+struct Change {
+    weapon: String,
+    contact: Option<[f32; 3]>,
 }
 
 /// The inspector's state.
@@ -79,7 +84,7 @@ pub struct State {
     /// The generation the newest answer named; unknown before the first.
     generation: Option<u64>,
     sent: Option<Sent>,
-    queued: Option<Option<[f32; 3]>>,
+    queued: Option<Change>,
     /// The newest value asked for (sent or queued; `Some(None)` a reset), so a
     /// release that changes nothing sends nothing.
     requested: Option<Option<[f32; 3]>>,
@@ -160,6 +165,9 @@ pub fn default_source() -> Option<PathBuf> {
 impl Play {
     /// Reads a `vr-grip` file into the inspector.
     pub fn grip_open(&mut self, path: &Path) -> Result<(), String> {
+        if self.grip.sent.is_some() {
+            return Err("Wait for the game to finish applying the grip".into());
+        }
         let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let doc =
             workspace::vr_grip::parse(&text).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -169,6 +177,7 @@ impl Play {
             saved: at,
             contact: at,
             generation: self.grip.generation,
+            ticket: self.grip.ticket,
             source: Some(Source {
                 path: path.to_owned(),
                 text,
@@ -184,6 +193,11 @@ impl Play {
         if self.grip.source.is_none() {
             return Some("open a grip first".into());
         }
+        self.grip_preview_blocked(app)
+    }
+
+    /// The authored pose editor needs the same lease and runtime method.
+    pub fn grip_preview_blocked(&self, app: &App) -> Option<String> {
         if !self.is_paired() {
             return Some("not paired".into());
         }
@@ -293,25 +307,43 @@ impl Play {
             self.grip.outcome = Outcome::Local(why);
             return;
         }
+        let Some(weapon) = self.grip.weapon().map(str::to_owned) else { return };
         self.grip.requested = Some(value);
-        if self.grip.sent.is_some() {
-            self.grip.queued = Some(value);
-            return;
-        }
-        self.grip_call(app, value, false);
+        self.grip_enqueue(app, Change { weapon, contact: value });
     }
 
-    fn grip_call(&mut self, app: &App, value: Option<[f32; 3]>, retried: bool) {
-        let (Some(source), Some(map), Some(stamp)) = (
-            &self.grip.source,
+    /// Preview only the authored contact. The live inspector's draft,
+    /// source file and undo stack stay independent.
+    pub fn grip_preview(&mut self, app: &App, doc: &VrGripDoc) {
+        if let Some(why) = self.grip_preview_blocked(app).or_else(|| doc.check().err()) {
+            self.grip.outcome = Outcome::Refused(why);
+            return;
+        }
+        self.grip.requested = None;
+        self.grip_enqueue(app, Change {
+            weapon: doc.weapon.clone(),
+            contact: Some(doc.grip.p),
+        });
+    }
+
+    fn grip_enqueue(&mut self, app: &App, change: Change) {
+        if self.grip.sent.is_some() {
+            self.grip.queued = Some(change);
+        } else {
+            self.grip_call(app, change, false);
+        }
+    }
+
+    fn grip_call(&mut self, app: &App, change: Change, retried: bool) {
+        let (Some(map), Some(stamp)) = (
             self.map().map(str::to_owned),
             app.pairing.resolver.stamp(),
         ) else {
             return;
         };
         let base = self.grip.generation;
-        let weapon = source.doc.weapon.clone();
-        let (name, params) = match value {
+        let weapon = change.weapon.clone();
+        let (name, params) = match change.contact {
             Some(contact) => (
                 method::VR_GRIP_SET,
                 serde_json::to_value(VrGripSetParams {
@@ -337,7 +369,7 @@ impl Play {
         let id = self.grip.ticket;
         self.grip.sent = Some(Sent {
             id,
-            value,
+            change,
             retried,
             stamp,
         });
@@ -362,7 +394,11 @@ impl Play {
                     self.grip.generation = Some(reply.generation);
                     self.grip.outcome = Outcome::Applied(reply.generation);
                     if let Some(next) = self.grip.queued.take() {
-                        self.grip_send(app, next);
+                        if let Some(why) = self.grip_preview_blocked(app) {
+                            self.grip.outcome = Outcome::Local(why);
+                        } else {
+                            self.grip_call(app, next, false);
+                        }
                     }
                 }
                 Err(e) => {
@@ -383,7 +419,7 @@ impl Play {
                 ) {
                     // Another writer moved the generation: adopt it and send the newest value once more.
                     self.grip.generation = Some(current);
-                    let newest = self.grip.queued.take().unwrap_or(sent.value);
+                    let newest = self.grip.queued.take().unwrap_or(sent.change);
                     self.grip_call(app, newest, true);
                     return;
                 }

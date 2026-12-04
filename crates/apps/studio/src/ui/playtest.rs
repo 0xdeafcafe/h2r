@@ -54,7 +54,17 @@ fn bar(n: u32, max: u32) -> String {
 /// The panel's lines for the result on show.
 pub fn rows(shown: &Shown) -> Vec<Row> {
     if !shown.is_shown() {
-        return vec![row(Tone::Dim, "No playtest yet: playtest.run starts one.")];
+        return vec![
+            row(Tone::Plain, "No playtest yet."),
+            row(
+                Tone::Dim,
+                "Getting started: use the agent API playtest.static to check map readiness and see what each game type needs.",
+            ),
+            row(
+                Tone::Warn,
+                "playtest.run is not available yet: the simulation source is not connected.",
+            ),
+        ];
     }
     let mut o = vec![row(
         Tone::Plain,
@@ -388,7 +398,8 @@ mod tests {
     #[test]
     fn with_no_result_the_panel_says_how_to_start_one() {
         let rows = rows(&Shown::default());
-        assert_eq!(rows.len(), 1);
-        assert!(rows[0].text.contains("playtest.run"));
+        assert_eq!(rows.len(), 3);
+        assert!(rows[1].text.contains("playtest.static"));
+        assert!(rows[2].text.contains("playtest.run"));
     }
 }

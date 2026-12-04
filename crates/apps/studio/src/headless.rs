@@ -569,6 +569,7 @@ mod tests {
         app.dispatch(Action::OpenSource(temp.map("example")));
         let game = fake::Game::start("game-panel", "example", SessionKind::Local);
         fake::pair_for_view(&mut h.studio.play.play, &mut app, &game);
+        h.studio.play.focus_level_game();
 
         let path = temp.0.join("picture.ring");
         let writer = Ring::create(&path, (8, 8)).unwrap();

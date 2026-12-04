@@ -12,6 +12,7 @@ impl App {
     pub(crate) fn doc_save_action(&self, doc: Doc) -> Option<Action> {
         Some(match doc {
             Doc::Rules => Action::SaveRules,
+            Doc::SourceAsset(_) if self.vr_grip(doc)?.dirty() => Action::SaveVrGrip(doc),
             Doc::Variant => {
                 let editor = self.variants.as_ref()?;
                 if editor.is_read_only() || editor.current().is_none() {

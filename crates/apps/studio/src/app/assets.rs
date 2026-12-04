@@ -62,6 +62,7 @@ const KINDS: &[(&str, &[&str])] = &[
     // Package item kinds with no tag groups.
     ("Game types", &[]),
     ("Playlists", &[]),
+    ("VR poses", &[]),
 ];
 
 /// The kind of the voices (`voice:<id>` rows): not a tag group, so it is
@@ -122,6 +123,7 @@ pub fn item_kind(item: &Item) -> &'static str {
         ItemKind::Strings => "Strings",
         ItemKind::Rules | ItemKind::Variant => "Game types",
         ItemKind::Playlist => "Playlists",
+        ItemKind::VrGrip => "VR poses",
         ItemKind::MapVariant => super::forge_variants::VARIANTS_KIND,
         _ => "Other",
     }
@@ -1006,6 +1008,7 @@ impl App {
             ));
         }
         match item.kind {
+            ItemKind::VrGrip => self.open_vr_grip(&item_id, package, n, item, &entry.loaded, listed.dir.is_some()),
             ItemKind::Rules | ItemKind::Variant => {
                 let Some(dir) = &listed.dir else {
                     return self.error(format!(
@@ -1118,6 +1121,7 @@ mod creation;
 mod drop;
 mod forge;
 mod thumbs;
+mod vr_grip;
 pub use drop::DropKind;
 pub use forge::forge_items;
 pub use thumbs::{THUMB_EDGE, has_thumb, shrink};

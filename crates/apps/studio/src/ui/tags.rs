@@ -380,6 +380,51 @@ pub fn fields(
         actions.push(Action::Disc(DiscAction::Favourite { tag: id, on: !pinned }));
     }
     st.browser.about(ui, app, id, actions);
+    ui.label_text("Payload", format!("{} bytes", t.size));
+    if let Some(map) = app.shown_map_name().or_else(|| app.session.map_name()) {
+        ui.label_text("Map", map);
+    }
+    if let Some(_history) = ui.tree_node("History") {
+        let set = crate::app::assets::read_set(&app.data_root());
+        let rows = if t.name.starts_with('#') {
+            Vec::new()
+        } else {
+            let key = tags::repo::TagKey::new(t.group, t.name.clone());
+            crate::app::mods::changed_by(&set, &key, app.shown_map_name().or_else(|| app.session.map_name()), None)
+        };
+        if rows.is_empty() {
+            ui.text_disabled("No package changes found for this tag.");
+        } else {
+            let edit_map = if app.browsing().is_none() { app.session.map_name() } else { None };
+            inspector::changed_by_rows(ui, &t.name, t.group, &rows, edit_map, actions);
+        }
+        if ui.small_button("Open project history") {
+            actions.push(Action::HistoryWindow(true));
+        }
+    }
+    if st.panel.has_field_focus(id) || app.nav_location().path.is_some() || app.disc.browse_field.is_some() {
+        ui.set_next_item_open(true);
+    }
+    if let Some(_data) = ui.tree_node_config("Tag data").default_open(true).push() {
+        tag_fields(ui, app, st, dialogs, gpu, pictures, actions);
+    }
+    if let Some(_resources) = ui.tree_node("Resources") {
+        resource_list(ui, app.shown_tags(), id);
+    }
+}
+
+fn tag_fields(
+    ui: &Ui,
+    app: &mut App,
+    st: &mut TagsUi,
+    dialogs: bool,
+    gpu: &mut Gpu<'_>,
+    pictures: &mut MapListUi,
+    actions: &mut Vec<Action>,
+) {
+    let doc = app.shown_tags();
+    let Some(id) = doc.selected else { return };
+    let Some(t) = doc.tag(id) else { return };
     if let Access::None(_) = &t.access {
         if let Some(m) = &t.elsewhere
             && ui.button(format!("{} Show it in {m}", icon::EYE))
@@ -579,6 +624,30 @@ pub fn fields(
         app.pairing.requests.push(Request::Apply(action));
     }
     st.panel.store(app);
+}
+
+fn resource_list(ui: &Ui, doc: &TagDoc, id: TagId) {
+    match tag_api::resources(doc, id) {
+        Ok(res) => {
+            let data = res["data"].as_array();
+            let raw = res["raw"].as_array();
+            if data.is_none_or(|a| a.is_empty()) && raw.is_none_or(|a| a.is_empty()) {
+                ui.text_disabled("No resource descriptors found in this tag's layout.");
+            }
+            for d in data.into_iter().flatten().take(32) {
+                ui.text_wrapped(format!("Data: {} · {} bytes", d["path"].as_str().unwrap_or(""), d["size"]));
+            }
+            for r in raw.into_iter().flatten().take(32) {
+                let size = r["size"].as_u64().map_or_else(|| "size not in the tag".to_owned(), |n| format!("{n} bytes"));
+                ui.text_wrapped(format!("Raw: {} · {} +{:#x} · {size}", r["path"].as_str().unwrap_or(""), r["file"].as_str().unwrap_or(""), r["offset"].as_u64().unwrap_or_default()));
+            }
+            if res["truncated"] == true || data.is_some_and(|a| a.len() > 32) || raw.is_some_and(|a| a.len() > 32) {
+                ui.text_disabled("More resources are not listed here.");
+            }
+        }
+        Err(why) => ui.text_disabled(format!("Resources unavailable: {why}")),
+    }
+
 }
 
 /// The breadcrumbs over an element shown alone: the tag, then each list

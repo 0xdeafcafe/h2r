@@ -376,6 +376,26 @@ impl ViewportView {
         self.vp.as_ref().is_some_and(Viewport::has_sky)
     }
 
+    pub(crate) fn hide_surface(&mut self) {
+        self.hovered = false;
+        self.flying = false;
+        self.orbiting = false;
+        self.panning = false;
+        self.shown = None;
+    }
+
+    /// Render the editor world at a sampled game camera, with no tool input.
+    pub(crate) fn comparison_texture(
+        &mut self,
+        gpu: &mut Gpu<'_>,
+        app: &App,
+        camera: &geometry::Camera,
+        size_px: [u32; 2],
+    ) -> Option<TextureId> {
+        let (live, changed) = self.live_scene.shown(app);
+        self.prepare(gpu, app, &live, changed, camera, size_px)
+    }
+
     /// Render the scene at `size_px` and return the ImGui texture showing it.
     fn prepare(
         &mut self,
@@ -383,6 +403,7 @@ impl ViewportView {
         app: &App,
         live: &mirror::Scene,
         live_changed: bool,
+        camera: &geometry::Camera,
         size_px: [u32; 2],
     ) -> Option<TextureId> {
         let vp = self.vp.get_or_insert_with(|| Viewport::new(gpu.device));
@@ -457,7 +478,7 @@ impl ViewportView {
         let playtest_rev = (app.playtest.rev, session.bot_nav().is_some());
         // A marker's plate turns to the eye: placements upload again when
         // it has moved half a unit, not on every frame of a drag.
-        let eye = session.camera().eye();
+        let eye = camera.eye();
         let plate_eye = eye.map(|c| (c * 2.0).round() as i32);
         let labels_for = (session.selection(), mirror::edited_game_type(app));
         let labels_changed = self.labels_for.as_ref() != Some(&labels_for);
@@ -482,7 +503,7 @@ impl ViewportView {
             upload_overlays(vp, gpu.device, app);
             self.overlay_rev = Some(app.overlay_rev());
         }
-        let resized = vp.render(gpu.device, gpu.queue, session.camera(), size_px);
+        let resized = vp.render(gpu.device, gpu.queue, camera, size_px);
         let view = vp.ui_view()?;
         match self.texture {
             Some(id) if resized => {
@@ -520,7 +541,7 @@ impl ViewportView {
         };
         let prepared = {
             let _t = crate::perf::span("viewport.render");
-            self.prepare(gpu, app, &live, live_changed, px)
+            self.prepare(gpu, app, &live, live_changed, app.session.camera(), px)
         };
         let Some(texture) = prepared else {
             ui.text_disabled("The viewport could not create its render target.");

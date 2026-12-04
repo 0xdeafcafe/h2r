@@ -72,6 +72,17 @@ off without a restart (`play::vr`, `game.vr`).
 of the Game panel, so it is drawn under the panel's four gate fixtures
 ([ui-quality-gate.md](ui-quality-gate.md)); it shows only while paired.
 
+On a level, use **Viewport** or **Game** above the same picture area.
+**Game** has the camera and Play controls, a **Controls** popup for the
+session and **VR poses** for the synthetic rig and eye captures. A preview
+in game opens the Game view for the level.
+
+**Compare** draws the editor world through the game picture's sampled
+camera. Drag the divider to reveal the viewport on the left or the game
+on the right. The sample must match the frame's tick and the open map and
+provide a single full-frame game camera with the picture's aspect. While
+waiting for a match, Studio shows the game picture and the reason.
+
 ## How it works
 
 ### Frames

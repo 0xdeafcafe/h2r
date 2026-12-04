@@ -789,10 +789,17 @@ fn tags(
             }
             let used = state.used.as_ref().map(|(_, _, m)| m).unwrap();
             let changed = state.changed.as_ref().map(|(_, m)| m).unwrap();
-            tag_node(
-                ui, doc, node, &mut trail, &mut state.tag_panel, used, changed,
-                map_name.as_deref(), &mut actions, issues, &mut resolution,
-            );
+            if matches!(location.selection(), Some(Selection::Tag(_))) {
+                selected_tag(
+                    ui, doc, node, &mut trail, &mut state.tag_panel, used, changed,
+                    map_name.as_deref(), &mut actions, issues, &mut resolution,
+                );
+            } else {
+                tag_node(
+                    ui, doc, node, &mut trail, &mut state.tag_panel, used, changed,
+                    map_name.as_deref(), &mut actions, issues, &mut resolution,
+                );
+            }
         }
         if chain.truncated {
             ui.text_disabled("Tag chain limited to the first references.");
@@ -847,6 +854,128 @@ fn breadcrumbs(ui: &Ui, app: &App, location: &NavLocation, actions: &mut Vec<Act
     if let Some(path) = &location.path {
         ui.text_disabled(path);
     }
+}
+
+/// Overview and routes for a selected tag. Placement inspectors keep the
+/// expandable chain, while direct tag selection starts with the tag itself.
+fn selected_tag(
+    ui: &Ui,
+    doc: &TagDoc,
+    node: &Node,
+    trail: &mut Vec<TagId>,
+    panel: &mut fields::PanelState,
+    used: &HashMap<TagId, tag_api::Uses>,
+    changed: &HashMap<TagId, Vec<ChangedBy>>,
+    map: Option<&str>,
+    actions: &mut Vec<Action>,
+    issues: &IssueIndex,
+    resolution: &mut Option<Apply>,
+) {
+    let id = node.tag;
+    let Some(t) = doc.tag(id) else {
+        ui.text_disabled(format!("Missing tag {:#010x}", id.0));
+        return;
+    };
+    theme::section(ui, "Overview");
+    ui.text(tag_api::display_name(doc, id));
+    ui.label_text("Category", crate::app::kinds::group_id(t.group));
+    ui.label_text("Path", &t.name);
+    ui.label_text("Tag ID", format!("{:#010x}", id.0));
+    if let Some(map) = map {
+        ui.label_text("Open map", map);
+    }
+    ui.label_text("Payload", format!("{} bytes", t.size));
+    match &t.access {
+        Access::Edit => ui.text_disabled("Editable in this map."),
+        Access::Read(why) | Access::None(why) => ui.text_disabled(why),
+    }
+    if let Some(uses) = used.get(&id) {
+        ui.text_wrapped(shared_words(uses));
+    }
+    if let Some(cache) = &t.elsewhere {
+        ui.text_disabled(format!("Payload found in {cache}."));
+        if ui.small_button(format!("Show in {cache}")) {
+            actions.push(Action::BrowseSharedTag(id));
+        }
+    }
+    trail.push(id);
+    if let Some(uses) = used.get(&id)
+        && !(uses.tags.is_empty() && uses.placements.is_empty())
+        && let Some(_list) = ui.tree_node("Where this is used")
+    {
+        for u in &uses.tags {
+            if ui.small_button(format!("{}##used{:08x}", tag_api::display_name(doc, u.tag), u.tag.0)) {
+                let mut to = trail.clone();
+                to.push(u.tag);
+                actions.push(Action::Navigate(NavAction::Open(to)));
+            }
+            ui.set_item_tooltip(&u.via);
+        }
+        for p in &uses.placements {
+            let label = scenario_edit::layout::BLOCKS.iter().find(|d| d.kind == p.kind)
+                .map_or_else(|| format!("{:?}", p.kind), |d| d.label.to_string());
+            if ui.small_button(format!("{label} {}##used", p.index)) {
+                actions.push(Action::Select(Some((p.kind, p.index))));
+            }
+        }
+    }
+    if let Some(_history) = ui.tree_node("History") {
+        ui.text_disabled("Package changes affecting this tag, in load order.");
+        match changed.get(&id) {
+            Some(rows) if !rows.is_empty() => changed_by_rows(ui, &t.name, t.group, rows, map, actions),
+            _ => ui.text_disabled("No package changes found for this tag."),
+        }
+        if ui.small_button("Open project history") {
+            actions.push(Action::HistoryWindow(true));
+        }
+    }
+    if panel.has_field_focus(id) {
+        ui.set_next_item_open(true);
+    }
+    if let Some(_data) = ui.tree_node("Tag data") {
+        if !matches!(t.access, Access::None(_)) && doc.layout(id).is_some_and(|layout| layout.size <= t.size) {
+            if let Some(problem) = &panel.problem {
+                states::failed(ui, "The edit was not made", problem);
+            }
+            fields::panel_with_marks(ui, doc, id, &[], panel, actions,
+                fields::PanelRoot::Inspector(trail), &mut tag_field_marks(ui, issues, resolution));
+            if let Some(r) = panel.selected_row(doc, id)
+                && let Some(text) = r.field.doc.as_deref().filter(|s| !s.is_empty())
+            {
+                ui.text(&r.label);
+                ui.text_wrapped(text);
+            }
+        } else {
+            ui.text_disabled("Tag fields are unavailable for this payload.");
+        }
+    }
+    if let Some(_resources) = ui.tree_node("Resources") {
+        match tag_api::resources(doc, id) {
+            Ok(res) => {
+                let data = res["data"].as_array();
+                let raw = res["raw"].as_array();
+                if data.is_none_or(|a| a.is_empty()) && raw.is_none_or(|a| a.is_empty()) {
+                    ui.text_disabled("No resource descriptors found in this tag's layout.");
+                }
+                for d in data.into_iter().flatten().take(32) {
+                    ui.text_wrapped(format!("Data: {} · {} bytes", d["path"].as_str().unwrap_or(""), d["size"]));
+                }
+                for r in raw.into_iter().flatten().take(32) {
+                    ui.text_wrapped(format!("Raw: {} · {} +{:#x} · {} bytes", r["path"].as_str().unwrap_or(""), r["file"].as_str().unwrap_or(""), r["offset"].as_u64().unwrap_or_default(), r["size"]));
+                }
+                if res["truncated"] == true || data.is_some_and(|a| a.len() > 32) || raw.is_some_and(|a| a.len() > 32) {
+                    ui.text_disabled("More resources are not listed here.");
+                }
+            }
+            Err(why) => ui.text_disabled(format!("Resources unavailable: {why}")),
+        }
+    }
+    if !node.children.is_empty() && let Some(_refs) = ui.tree_node("Referenced tags") {
+        for child in &node.children {
+            tag_node(ui, doc, child, trail, panel, used, changed, map, actions, issues, resolution);
+        }
+    }
+    trail.pop();
 }
 
 fn tag_node(
@@ -994,7 +1123,7 @@ fn tag_node(
 /// the one that wins plain and the others dimmed. **Fork for this map**
 /// writes the lines that reach the open map into a fork of the edit
 /// target; **Revert for this map** takes that fork out.
-fn changed_by_rows(
+pub(super) fn changed_by_rows(
     ui: &Ui,
     name: &str,
     group: map::FourCC,

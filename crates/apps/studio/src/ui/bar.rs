@@ -1,7 +1,6 @@
 //! The fixed bar under the main menu
-//! (docs/apps/studio/studio-redesign.md, "The shell"): one row, the tab strip
-//! (`doc_tabs`: Home, then the open documents) with the game link at the
-//! right end.
+//! (docs/apps/studio/editor.md, "The window"): workspace destinations and the
+//! game session above the open documents.
 
 use dear_imgui_rs::{Condition, StyleColor, StyleVar, Ui, WindowFlags};
 
@@ -13,10 +12,20 @@ use crate::theme::{self, Fonts, TransportIcon};
 
 /// The window's padding at its left and right edges.
 const EDGE: f32 = 10.0;
+const NAV: [&str; 6] = ["Content", "Packages", "Find…", "New…", "VR poses", "Game"];
 
-/// The bar's height: one row of [`theme::BAR`], whatever is open.
+pub(super) enum Command {
+    Find,
+    NewLevel,
+    Content,
+    Packages,
+    VrPoses,
+    Game,
+}
+
+/// One row for workspace destinations and one for the open documents.
 pub(super) const fn height() -> f32 {
-    theme::BAR
+    2.0 * theme::BAR
 }
 
 /// Draw the bar. A click on a tab is an [`Action`], run with the frame's.
@@ -26,7 +35,8 @@ pub(super) fn draw(
     play: &mut PlayUi,
     fonts: &Fonts,
     actions: &mut Vec<Action>,
-) {
+) -> Option<Command> {
+    let mut command = None;
     let vp = ui.main_viewport();
     let pos = vp.work_pos();
     let width = vp.work_size()[0];
@@ -50,9 +60,9 @@ pub(super) fn draw(
         .size([width, bar_height], Condition::Always)
         .build(|| {
             let _font = ui.push_font(fonts.regular);
-            // Every control sits on one row, centred in the bar's height.
             let row = (theme::BAR - ui.frame_height()) * 0.5;
-            ui.set_cursor_pos([EDGE, row]);
+            ui.set_cursor_pos([EDGE, theme::BAR + row]);
+            super::doc_tabs::draw(ui, app, actions, (width - 2.0 * EDGE).max(0.0));
 
             // The link keeps the right edge.
             let view = play.play.displayed_link(app);
@@ -67,13 +77,49 @@ pub(super) fn draw(
                 let label = issue_label.as_deref().unwrap_or(&view.text);
                 theme::pill_width(ui, link_icon(view.tone), label)
             };
-            let link_start = (width - EDGE - link_width(ui, &view, pill_width))
-                .max(EDGE + theme::BAR_SPACING);
-            // The tabs take what is left before the link, on this one row.
-            let tabs_end = link_start - 16.0;
-            if tabs_end > EDGE + 24.0 {
-                ui.set_cursor_pos([EDGE, row]);
-                super::doc_tabs::draw(ui, app, actions, tabs_end - EDGE);
+            let style = ui.clone_style();
+            let spacing = style.item_spacing()[0];
+            let pad = style.frame_padding()[0] * 2.0;
+            let nav_width: f32 = NAV.iter().map(|label| ui.calc_text_size(label)[0] + pad + spacing).sum();
+            let link_width = link_width(ui, &view, pill_width);
+            let show_link = width - link_width - nav_width > 2.0 * EDGE;
+            let link_start = width - EDGE - if show_link { link_width } else { 0.0 };
+            ui.set_cursor_pos([EDGE, row]);
+            if ui.button("Content###workbench-content") {
+                command = Some(Command::Content);
+            }
+            ui.same_line();
+            if ui.button("Packages###workbench-packages") {
+                command = Some(Command::Packages);
+            }
+            ui.same_line();
+            if ui.button("Find…###workbench-find") {
+                command = Some(Command::Find);
+            }
+            ui.set_item_tooltip("Find levels and assets");
+            ui.same_line();
+            if ui.button("New…###workbench-new") {
+                ui.open_popup("##workbench-create");
+            }
+            if let Some(_popup) = ui.begin_popup("##workbench-create") {
+                if ui.menu_item("Level…") {
+                    command = Some(Command::NewLevel);
+                }
+                if ui.menu_item("Project…") {
+                    actions.push(Action::PickEditTarget);
+                }
+            }
+            ui.same_line();
+            if ui.button("VR poses###workbench-vr") {
+                command = Some(Command::VrPoses);
+            }
+            ui.same_line();
+            if ui.button("Game###workbench-game") {
+                command = Some(Command::Game);
+            }
+            if !show_link {
+                ui.set_item_tooltip(&view.text);
+                return;
             }
 
             let clicked = {
@@ -87,6 +133,7 @@ pub(super) fn draw(
                 ui.set_item_tooltip("Show pending edits");
                 if clicked {
                     app.pairing.open_pending = true;
+                    super::open_panel(app, "pending_edits");
                 }
             } else if let Some(why) = &view.why {
                 ui.set_item_tooltip(why);
@@ -94,6 +141,7 @@ pub(super) fn draw(
             play.bar_pill(ui, app, &view, clicked && issue_label.is_none());
             link(ui, app, play, &view, row);
         });
+    command
 }
 
 /// The width of the link pill and the controls that follow it.

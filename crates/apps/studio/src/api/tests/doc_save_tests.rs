@@ -69,3 +69,62 @@ fn the_unsaved_prompt_resumes_after_choosing_a_target_and_saving() {
     assert_eq!(editor.current().unwrap().game_type(), ::variants::GameType::Ctf);
     assert!(editor.is_dirty());
 }
+
+#[test]
+fn the_baked_smg_pose_opens_offline_and_saves_as_a_package_item() {
+    let t = Temp::new("vr-grip-doc");
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    let id = "item:vr:6";
+    app.dispatch(Action::OpenAsset { asset: id.into(), map: None });
+    let doc = app.front_doc().unwrap();
+    assert_eq!(app.loaded_map(), None);
+    assert_eq!(app.doc_id(doc), id);
+
+    let mut draft = app.vr_grip(doc).unwrap().draft.clone();
+    assert!(draft.weapon.ends_with("\\smg"));
+    draft.grip.p[0] += 0.02;
+    app.vr_grip_mut(doc).unwrap().edit(draft.clone(), false);
+    app.dispatch(Action::OpenAsset { asset: id.into(), map: None });
+    assert!(app.doc_dirty(doc));
+    app.dispatch(Action::UndoDoc(doc));
+    assert!(!app.doc_dirty(doc));
+    app.dispatch(Action::RedoDoc(doc));
+
+    app.dispatch(app.doc_save_action(doc).unwrap());
+    app.dispatch(Action::ChooseEditTarget(EditChoice::New("Pose Work".into())));
+    let id = app.doc_id(doc);
+    assert_eq!(id, "item:pose-work:0");
+    assert!(!app.doc_dirty(doc));
+
+    let dir = t.path("data/packages/pose-work");
+    let loaded = ::workspace::Loaded::from_dir(&dir).unwrap();
+    let item = &loaded.package.manifest.items[0];
+    assert_eq!(item.kind, Kind::VrGrip);
+    assert_eq!(::workspace::read_lock(&dir).unwrap().unwrap(), loaded.package.lock);
+    let text = std::str::from_utf8(&loaded.files[item.source.as_ref().unwrap()]).unwrap();
+    assert_eq!(::workspace::vr_grip::parse(text).unwrap(), draft);
+
+    app.dispatch(Action::CloseDoc(doc));
+    app.dispatch(Action::OpenAsset { asset: id, map: None });
+    let doc = app.front_doc().unwrap();
+    let mut next = draft;
+    next.barrel.roll_deg += 1.0;
+    app.vr_grip_mut(doc).unwrap().edit(next.clone(), false);
+    app.dispatch(app.doc_save_action(doc).unwrap());
+    let saved = ::workspace::Loaded::from_dir(&dir).unwrap();
+    assert_eq!(saved.package.manifest.items.len(), 1);
+    let text = std::str::from_utf8(&saved.files[item.source.as_ref().unwrap()]).unwrap();
+    assert_eq!(::workspace::vr_grip::parse(text).unwrap(), next);
+    assert_eq!(::workspace::read_lock(&dir).unwrap().unwrap(), saved.package.lock);
+
+    let file = dir.join(item.source.as_ref().unwrap());
+    let external = format!("# External edit\n{text}");
+    std::fs::write(&file, &external).unwrap();
+    let mut stale = next;
+    stale.barrel.roll_deg += 1.0;
+    app.vr_grip_mut(doc).unwrap().edit(stale, false);
+    app.dispatch(app.doc_save_action(doc).unwrap());
+    assert!(app.doc_dirty(doc));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), external);
+}

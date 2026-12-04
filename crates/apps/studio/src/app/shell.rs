@@ -533,7 +533,7 @@ impl App {
     /// What a tab shows as its name.
     pub fn doc_title(&self, doc: Doc) -> String {
         match doc {
-            Doc::SourceAsset(_) => self.source_asset(doc).map(|s| s.key.path.clone()).unwrap_or_default(),
+            Doc::SourceAsset(_) => self.source_asset(doc).map(|s| s.title().to_owned()).unwrap_or_default(),
             Doc::Map => self.loaded_map().unwrap_or("map").to_owned(),
             Doc::Variant => self
                 .variants
@@ -587,7 +587,7 @@ impl App {
         match doc {
             Doc::Tag(id) => self.tool_dirty(ToolKind::Scenario) && self.tags.is_changed(id),
             Doc::Rules => self.rules.dirty(),
-            Doc::SourceAsset(_) => false,
+            Doc::SourceAsset(_) => self.vr_grip(doc).is_some_and(|grip| grip.dirty()),
             // Lines that are said and not kept are the batch's, not a
             // document's edits: nothing to ask about on close.
             Doc::Voice => false,
@@ -624,7 +624,7 @@ impl App {
             Doc::Map => (self.session.can_undo(), self.session.can_redo()),
             // The text widget keeps the script's own undo.
             Doc::Rules => (false, false),
-            Doc::SourceAsset(_) => (false, false),
+            Doc::SourceAsset(_) => self.vr_grip(doc).map_or((false, false), |grip| grip.can()),
             // A voice's lines are rows: Remove takes one away.
             Doc::Voice | Doc::Package => (false, false),
             // Each field edit is a step of the variant's own stack.
@@ -980,6 +980,9 @@ impl App {
                 "the map variant has unsaved edits: save it, or undo them, before closing",
             );
         }
+        if self.vr_grip(doc).is_some_and(|grip| grip.dirty()) {
+            return self.error("The VR pose has unsaved edits. Save it or undo the changes before closing.");
+        }
         let was_front = self.tabs.front() == Some(doc);
         match doc {
             Doc::Tag(id) => {
@@ -1124,6 +1127,9 @@ impl App {
             return self.info("the script editor keeps its own undo: use it in the text");
         }
         if matches!(doc, Doc::SourceAsset(_)) {
+            if let Some(grip) = self.vr_grip_mut(doc) {
+                grip.undo_redo(undo);
+            }
             return;
         }
         if doc == Doc::Voice {
@@ -1195,12 +1201,17 @@ impl App {
             "front": self.tabs.front() == Some(doc) && !self.home_front(),
         });
         if let Some(source) = self.source_asset(doc) {
-            v["badge"] = json!(format!("new in {}", source.package));
-            v["asset"] = json!(super::assets::tag_id(&source.key));
+            v["badge"] = if source.key.is_some() {
+                json!(format!("new in {}", source.package))
+            } else {
+                json!(source.package)
+            };
+            v["asset"] = json!(source.asset());
             v["editor"] = json!(match &source.view {
                 super::assets::SourceView::Tag(_) => "tag_source",
                 super::assets::SourceView::Sound { .. } => "audition",
                 super::assets::SourceView::Model(_) => "modeling",
+                super::assets::SourceView::VrGrip(_) => "vr_grip",
             });
         }
         if let Some(item) = &tab.item {

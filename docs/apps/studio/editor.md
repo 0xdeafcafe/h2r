@@ -92,14 +92,10 @@ Scene, viewport, inspector, Log and status bar.*
   HUD or Textures editor), gizmo mode (move, rotate, scale) and local or
   world axes, grid and angle snapping, reset layout), and Game (Play, Stop, Pair,
   Unpair, Pause, Step, Resume and Edit).
-- **The bar** (`ui/bar.rs`) has no tool tabs. The window draws the
-  front document's editor: `App::surface` (`app/shell.rs`, `Surface`) is
-  read from the tool the front tab brings forward, `Action::Show` asks
-  for one, and `ui.rs` draws by `Surface`. `ToolKind` stays in `app` and
-  the API as the holder of each document's state. The script editor is
-  the `.rules` document (`Doc::Rules`): a tab from the first open of a
-  script, drawn beside the variant's settings, closed without dropping
-  its text.
+- **The workspace bar** (`ui/bar.rs`) opens the project-wide **Content** library,
+  **Packages**, **VR poses** and the **Game** view. The document row below it
+  has **Home** for opening levels and packages, followed by open documents.
+  Each document brings forward its own editor.
 - **Command bar** (Cmd/Ctrl+K, `ui/palette.rs`) searches tags across mounted
   maps and the extracted tree. Narrow tags with `group:weap in:lockout`
   or type part of their name or path. It also finds packages, items, voices, maps,
@@ -109,16 +105,16 @@ Scene, viewport, inspector, Log and status bar.*
 - **Document tabs** (`ui/doc_tabs.rs`, `app/shell.rs`) identify open
   documents. Each tab has a close button. A `*` marks an unsaved
   document, and tabs that do not fit are under **More**.
-- **The game link** sits to the right of the tabs. Its pill shows the pairing and whether tag and placement edits can reach
+- **The game link** sits at the right of the workspace bar. Its pill shows the pairing and whether tag and placement edits can reach
   the game.
   The controls beside it provide Play or Stop, Pause or Resume, Step and
-  the Edit switch as they become available. The link's width is measured
-  first, and the document tabs take what the link leaves.
-- **Left dock**: the map's editor has a full-height column with the
-  **Browser**, **Scene** and **Tags** tabs above the bottom dock. The
-  other editors have their own windows in the left, centre and right
-  regions (`ui/layout.rs`). The Map
-  windows keep the `outliner`, `viewport` and `inspector` IDs used by saved layouts.
+  the Edit switch as they become available.
+- **Level workspace** opens the **Scene** outliner and a shared
+  **Viewport / Game** surface. **Level tools** opens Cinematics,
+  Playtest, Pending changes or Render passes. The Scene contains
+  placements specific to the level. The Content library groups reusable
+  tags by kind and path, with **Open on map** and **Where used** on each tag.
+  The tag inspector shows Overview, History, Tag data and Resources.
 - **Scene** (`ui/outliner.rs`): the placement blocks as
   a tree, a filter (every word must match the block, the tag name or
   `#<index>`; blocks with no match hide, the rest open, with "x of y"

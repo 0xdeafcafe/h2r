@@ -310,7 +310,9 @@ pub(super) fn lead(ui: &Ui, app: &App, actions: &mut Vec<Action>, browser: &mut 
     let crumbs = id.as_deref().and_then(|id| crumbs(app, id)).map(|mut c| {
         if let Some(source) = source {
             c.origin = source.package.clone();
-            c.badge = format!("{}  new in {}", tags::defs::fourcc_text(source.key.group), source.package);
+            if let Some(key) = &source.key {
+                c.badge = format!("{}  new in {}", tags::defs::fourcc_text(key.group), source.package);
+            }
         }
         c
     });

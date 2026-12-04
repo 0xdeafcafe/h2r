@@ -51,7 +51,7 @@ impl Panels {
     fn new(scope: Scope) -> Self {
         let id = |name: &str| panel_id(scope, name);
         Self {
-            browser: key(&id("browser"), icon::TREE, "Browser"),
+            browser: key(&id("browser"), icon::TREE, "Content"),
             viewport: key(&id("viewport"), icon::EYE, "Viewport"),
             inspector: key(&id("inspector"), icon::SLIDERS, "Inspector"),
             game: key(&id("game"), icon::ZAP, "Game"),
@@ -69,11 +69,11 @@ pub(super) use crate::app::commands::panels::panel_id;
 /// The name a scope's dockspace root id is made from.
 pub(super) fn dock_name(scope: Scope) -> &'static str {
     match scope {
-        Scope::Project => "studio-dock-project",
-        Scope::Level => "studio-dock-level",
-        Scope::Engine => "studio-dock-engine",
-        Scope::Disc => "studio-dock-disc",
-        Scope::Package => "studio-dock-package",
+        Scope::Project => "studio-workbench-home",
+        Scope::Level => "studio-workbench-level",
+        Scope::Engine => "studio-workbench-engine",
+        Scope::Disc => "studio-workbench-library",
+        Scope::Package => "studio-workbench-packages",
     }
 }
 
@@ -113,7 +113,7 @@ impl Keys {
     pub fn new() -> Self {
         Self {
             panels: Scope::ALL.map(Panels::new),
-            home: key("project-home", icon::MAP, "Levels"),
+            home: key("project-home", icon::MAP, "Home"),
             package: key("package", icon::PACKAGE, "Package"),
             tags: key("tags", icon::BOX, "Tags"),
             scripts: key("scripts", icon::FILE, "Scripts"),
@@ -167,7 +167,7 @@ impl Keys {
     /// +------+----------------+-----------+
     /// |      | centre         |           |
     /// | left +----------------+ right     |
-    /// |      | under (Game)   |           |
+    /// |      |                |           |
     /// +------+----------------+-----------+
     /// | bottom (Console, Log, Problems)   |
     /// +-----------------------------------+
@@ -177,13 +177,12 @@ impl Keys {
         let engine = [&self.variants, &self.playlists, &self.screens, &self.hud];
         // The bottom drawer holds the Console, the Log and the Problems;
         // Review and Chat float (View shows them).
-        let bottom = vec![&p.log, &p.problems];
-        let (left, centre, under, right): (Vec<_>, Vec<_>, Vec<_>, Vec<_>) = match scope {
-            Scope::Project => (vec![&p.browser], vec![&self.home], vec![], vec![]),
+        let mut bottom = vec![&p.log, &p.problems];
+        let (left, centre, right): (Vec<_>, Vec<_>, Vec<_>) = match scope {
+            Scope::Project => (vec![], vec![&self.home], vec![]),
             Scope::Level => (
-                vec![&self.textures.list, &p.browser, &self.scripts, &self.outliner],
+                vec![&self.textures.list, &self.scripts, &self.outliner],
                 vec![&self.forge_variant, &self.textures.center, &p.viewport],
-                vec![&self.playtest, &self.cinematics, &p.pending_edits, &p.game, &self.render_passes],
                 vec![&self.textures.inspector, &p.inspector],
             ),
             Scope::Engine => (
@@ -192,37 +191,36 @@ impl Keys {
                     .into_iter()
                     .chain(engine.into_iter().map(|tool| &tool.center))
                     .collect(),
-                vec![&p.pending_edits, &p.game],
                 engine.into_iter().map(|tool| &tool.inspector).collect(),
             ),
             Scope::Disc => (
                 vec![&p.browser, &self.tags],
                 vec![&self.anim, &self.sound, &p.viewport],
-                vec![&self.bytes, &p.pending_edits, &p.game],
                 vec![&p.inspector],
             ),
-            Scope::Package => (vec![&p.browser], vec![&self.package], vec![], vec![]),
+            Scope::Package => (vec![&p.browser], vec![&self.package], vec![]),
         };
-        let centre = if under.is_empty() {
-            DockLayout::tabs(centre)
-        } else {
-            DockLayout::split(
-                DockSplit::Down,
-                UNDER,
-                DockLayout::tabs(under),
-                DockLayout::tabs(centre),
-            )
-        };
+        match scope {
+            Scope::Level => bottom.extend([&self.playtest, &self.cinematics, &p.pending_edits, &self.render_passes]),
+            Scope::Disc => bottom.push(&self.bytes),
+            Scope::Project | Scope::Engine | Scope::Package => {}
+        }
+        let centre = DockLayout::tabs(centre);
         let middle = if right.is_empty() {
             centre
         } else {
             DockLayout::split(DockSplit::Right, 0.26, DockLayout::tabs(right), centre)
         };
+        let workbench = if left.is_empty() {
+            middle
+        } else {
+            DockLayout::split(DockSplit::Left, 0.2, DockLayout::tabs(left), middle)
+        };
         DockLayout::split(
             DockSplit::Down,
             0.16,
             DockLayout::tabs(std::iter::once(super::console::key(scope)).chain(bottom)),
-            DockLayout::split(DockSplit::Left, 0.2, DockLayout::tabs(left), middle),
+            workbench,
         )
     }
 
@@ -233,18 +231,13 @@ impl Keys {
         let p = self.panels(scope);
         match scope {
             Scope::Level => {
-                seed(&self.playtest, [&p.game, &self.cinematics, &p.pending_edits]);
-                seed(&self.render_passes, [&p.game, &self.playtest]);
+                seed(&self.playtest, [&p.problems, &self.cinematics, &p.pending_edits]);
+                seed(&self.render_passes, [&p.problems, &self.playtest]);
             }
-            Scope::Engine | Scope::Disc => seed(&p.game, [&p.pending_edits]),
-            Scope::Project | Scope::Package => {}
+            Scope::Project | Scope::Engine | Scope::Disc | Scope::Package => {}
         }
     }
 }
-
-/// The share of the centre column the Game panel's node takes under the
-/// viewport.
-const UNDER: f32 = 0.4;
 
 pub(super) fn has_dock_node(id: u32) -> bool {
     // SAFETY: called on the UI thread with an active Dear ImGui context.

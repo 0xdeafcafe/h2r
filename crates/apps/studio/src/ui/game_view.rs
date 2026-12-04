@@ -15,7 +15,7 @@
 use std::collections::BTreeSet;
 use std::time::Instant;
 
-use dear_imgui_rs::{Key, MouseButton, Ui};
+use dear_imgui_rs::{Key, MouseButton, TextureId, Ui};
 use input::bindings::MouseButton as PadMouse;
 use dear_imgui_wgpu::ExternalTextureId;
 use scenario_edit::geometry::Camera;
@@ -35,6 +35,11 @@ struct Texture {
     rev: u64,
 }
 
+pub(super) enum PictureLayout<'a> {
+    Scroll,
+    Fit(Option<&'a mut f32>),
+}
+
 /// The picture's UI-only state.
 #[derive(Default)]
 pub struct GameViewUi {
@@ -52,7 +57,7 @@ impl GameViewUi {
     /// phase and the link plate's state.
     /// `viewport` lends the picture its tools, its gizmo and its
     /// settings; `hint` is the status bar's.
-    pub fn draw(
+    pub(super) fn draw(
         &mut self,
         ui: &Ui,
         app: &mut App,
@@ -60,6 +65,7 @@ impl GameViewUi {
         gpu: &mut Gpu<'_>,
         viewport: &mut ViewportView,
         hint: &mut Option<String>,
+        layout: PictureLayout<'_>,
     ) {
         let now = Instant::now();
         let Some(picture) = app.pairing.picture.as_mut() else {
@@ -83,16 +89,59 @@ impl GameViewUi {
             }
             _ => {}
         }
-        if let Some(texture) = self.upload(picture, gpu) {
-            toolbar(ui, app, viewport, hint);
-            let (w, h) = self.texture.as_ref().map_or((1, 1), |t| t.size);
-            let wide = ui.content_region_avail()[0].max(64.0);
-            let size = [wide, wide * h as f32 / w as f32];
-            let origin = ui.cursor_screen_pos();
-            ui.image(texture, size);
-            let hovered = ui.is_item_hovered();
-            if !play_input(ui, app, hovered) {
-                edit(ui, app, viewport, origin, size, hovered, stats.tick);
+        let texture = self.upload(picture, gpu);
+        if let Some(texture) = texture {
+            let frame = picture.frame().expect("uploaded frame");
+            let fitted = matches!(layout, PictureLayout::Fit(_));
+            let (w, h) = (frame.width, frame.height);
+            let comparison = match layout {
+                PictureLayout::Fit(Some(wipe)) => Some((
+                    wipe,
+                    comparison_camera(app, stats.tick, [w, h]),
+                )),
+                _ => None,
+            };
+            let aligned = comparison.and_then(|(wipe, camera)| match camera {
+                Ok(camera) => Some((wipe, camera)),
+                Err(why) => {
+                    ui.text_disabled(why);
+                    None
+                }
+            });
+            if aligned.is_some() {
+                ui.text_disabled("Drag to wipe between Viewport (left) and Game (right)");
+            } else {
+                toolbar(ui, app, viewport, hint);
+            }
+            let avail = ui.content_region_avail();
+            let aspect = w as f32 / h as f32;
+            let wide = if fitted {
+                let info_height = ui.text_line_height_with_spacing();
+                avail[0].min((avail[1] - info_height) * aspect).max(1.0)
+            } else {
+                avail[0].max(64.0)
+            };
+            let size = [wide, wide / aspect];
+            let mut origin = ui.cursor_screen_pos();
+            if fitted {
+                origin[0] += (avail[0] - wide).max(0.0) * 0.5;
+                ui.set_cursor_screen_pos(origin);
+            }
+            if let Some((wipe, camera)) = aligned {
+                // Both textures have the frame's aspect; use one rectangle
+                // for both even when the dock area letterboxes the picture.
+                if let Some(editor) = viewport.comparison_texture(gpu, app, &camera, [w, h]) {
+                    draw_wipe(ui, editor, texture, origin, size, wipe);
+                } else {
+                    ui.text_disabled("The viewport render is unavailable");
+                    ui.image(texture, size);
+                }
+            } else {
+                ui.image(texture, size);
+                let hovered = ui.is_item_hovered();
+                if !play_input(ui, app, hovered) {
+                    edit(ui, app, viewport, origin, size, hovered, stats.tick);
+                }
             }
         } else if stats.frames == 0 {
             crate::ui::states::loading_step(ui, "Waiting for the game's first frame");
@@ -220,6 +269,57 @@ impl GameViewUi {
         self.uploaded = Some((t.rev, [size.0, size.1]));
         Some(t.id.texture_id())
     }
+}
+
+/// The stream names the tick and camera rectangle in guest pixels. Only a
+/// single full-frame world view has the same normalized image coordinates.
+fn comparison_camera(app: &App, tick: Option<u64>, size: [u32; 2]) -> Result<Camera, &'static str> {
+    let sample = tick
+        .and_then(|tick| app.pairing.mirror.as_ref()?.at_tick(tick))
+        .ok_or("Waiting for the camera sample for this game frame")?;
+    if !app.pairing.matches_sample(app, &sample) {
+        return Err("Open the paired game's level to compare");
+    }
+    let mut world = sample.cameras.iter().filter(|v| {
+        agent_proto::live::VIEW_KINDS.get((v.key >> 16) as usize) != Some(&"first_person")
+    });
+    let view = world.next().ok_or("Waiting for a world camera")?;
+    if world.next().is_some() || !view.is_game() || Some(u64::from(view.scene_tick)) != tick {
+        return Err("Compare needs one matching game camera");
+    }
+    // The guest raster is 640 × 480 (native-render frame_graph::targets::GUEST).
+    // Require its whole rect and the same aspect in the captured picture.
+    if view.viewport != [0, 0, 480, 640] || u64::from(size[0]) * 3 != u64::from(size[1]) * 4 {
+        return Err("Compare needs a full-frame game view");
+    }
+    let mut camera = *app.session.camera();
+    crate::play::presence::game_view(&mut camera, view);
+    Ok(camera)
+}
+
+fn draw_wipe(
+    ui: &Ui,
+    editor: TextureId,
+    game: TextureId,
+    origin: [f32; 2],
+    size: [f32; 2],
+    wipe: &mut f32,
+) {
+    ui.invisible_button("##game-view-wipe", size);
+    if ui.is_item_active() && ui.is_mouse_down(MouseButton::Left) {
+        *wipe = ((ui.io().mouse_pos()[0] - origin[0]) / size[0]).clamp(0.0, 1.0);
+    }
+    let end = [origin[0] + size[0], origin[1] + size[1]];
+    let split = origin[0] + size[0] * *wipe;
+    let draw = ui.get_window_draw_list();
+    draw.add_image(game, origin, end, [0.0, 0.0], [1.0, 1.0], theme::IMAGE);
+    {
+        let _clip = draw.push_clip_rect(origin, [split, end[1]], true);
+        draw.add_image(editor, origin, end, [0.0, 0.0], [1.0, 1.0], theme::IMAGE);
+    }
+    draw.add_line([split, origin[1]], [split, end[1]], theme::IMAGE)
+        .thickness(2.0)
+        .build();
 }
 
 /// The keys the captured panel reads, by the W3C `code` the game's bindings

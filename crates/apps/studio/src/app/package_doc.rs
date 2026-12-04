@@ -464,7 +464,32 @@ pub(super) fn put_document(
     suggested: &str,
     bytes: &[u8],
 ) -> Res<PathBuf> {
-    put_source(data, id, kind, origin, suggested, None, bytes)
+    put_source(data, id, kind, origin, suggested, None, bytes).map(|(path, _)| path)
+}
+
+/// Save a grip in its package, checking that the item the editor opened
+/// still points to the same source and that its bytes were unchanged.
+pub(super) fn put_grip(
+    data: &Path,
+    id: &str,
+    original: Option<(usize, &str, &str)>,
+    suggested: &str,
+    bytes: &[u8],
+) -> Res<(PathBuf, usize)> {
+    let path = if let Some((index, source, text)) = original {
+        let known = known(data);
+        let (loaded, dir) = known.local(id)?;
+        let same_item = loaded.package.manifest.items.get(index).is_some_and(|item| {
+            item.kind == Kind::VrGrip && item.source.as_deref() == Some(source)
+        });
+        if !same_item || loaded.files.get(source).map(Vec::as_slice) != Some(text.as_bytes()) {
+            return Err(Refused(format!("{id}: {source} changed on disk. Reopen it before editing.")));
+        }
+        Some(dir.join(source))
+    } else {
+        None
+    };
+    put_source(data, id, Kind::VrGrip, path.as_deref(), suggested, None, bytes)
 }
 
 /// Sounds have an identity even across sessions: their target tag or clip id.
@@ -492,7 +517,7 @@ pub(super) fn put_sound(
     let wav = ::workspace::import::read_wav(bytes).map_err(|e| Refused(e.to_string()))?;
     ::workspace::import::encode(&wav).map_err(|e| Refused(e.to_string()))?;
     let dir = known(data).local(id)?.1;
-    put_source(data, id, Kind::Sound, Some(&dir.join(&source)), &source, tag, bytes)
+    put_source(data, id, Kind::Sound, Some(&dir.join(&source)), &source, tag, bytes).map(|(path, _)| path)
 }
 
 fn put_source(
@@ -503,7 +528,7 @@ fn put_source(
     suggested: &str,
     tag: Option<String>,
     bytes: &[u8],
-) -> Res<PathBuf> {
+) -> Res<(PathBuf, usize)> {
     let k = known(data);
     let (loaded, dir) = k.local(id)?;
     let mut manifest = loaded.package.manifest.clone();
@@ -571,7 +596,7 @@ fn put_source(
             Err(e) => Failed(format!("{why}. Could not restore {}: {e}", path.display())),
         });
     }
-    Ok(path)
+    Ok((path, at.unwrap_or(manifest.items.len() - 1)))
 }
 
 fn changed(id: &str, loaded: &Loaded) -> Value {
