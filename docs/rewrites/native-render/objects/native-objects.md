@@ -80,6 +80,8 @@ A record in a hologram group (cookie 3) is made as `0x00044c90` makes it for `0x
 
 `native_objects_glue::frame::placed` is this table (`Opaque`, `Item`, `Elsewhere`), over every layer 0..=21.
 
+A part of a Halo 1 material has no layers: the walk hands it over unread and the Halo 1 family draws it, opaque after layer 3 and transparent in slot 9's sorted list ([h1-shaders.md](../h1-shaders.md), "Objects in the frame").
+
 A section can mix both kinds. Its opaque parts draw in the opaque pass and its transparent parts (alpha-blended, additive, alpha-tested: any shader whose level holds bit 15) in slot 9. Each layer item draws one pass, so a part takes one item per pass (`LitObjects::layer_pass_count`). The items draw at the item's level, but the sorted handler `0x00040f60` draws the template's level 0 passes of layer 15 (`[template+0x5c]+4`, its first row, `0x00040fbe`..`0x00040fd6`).
 
 ```mermaid

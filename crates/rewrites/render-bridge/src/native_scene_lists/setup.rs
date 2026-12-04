@@ -400,6 +400,10 @@ pub struct DisplaySection {
     /// What the item build left out of the record, each with its cause
     /// (the whole record, or one of its parts): for the object ledger.
     pub skipped: Vec<String>,
+    /// The record's parts whose material is a native family's (Halo 1's),
+    /// which the item build hands over without reading their shader
+    /// (`first_person_items::Native`): drawn by the family, not as items.
+    pub native: Vec<engine::render::light_gather::first_person_items::Native>,
 }
 
 /// One part of a [`DisplaySection`], as the main view's item build
@@ -436,12 +440,11 @@ const RECORD_TABLE: u32 = 32;
 /// the guest's geometry cache (section `+0x34`), so a model only the
 /// native renderer loaded (a weapon on the ground, a grenade) would read
 /// no parts there and draw nothing.
-fn record_parts(
-    m: &mut Staged<'_>, count: u32, parts: &MountedSections<'_>,
-) -> Result<(Vec<Vec<DisplayPart>>, Vec<Vec<String>>)> {
+fn record_parts(m: &mut Staged<'_>, count: u32, parts: &MountedSections<'_>) -> Result<RecordParts> {
     use engine::render::light_gather::first_person_items as items;
     let mut out = vec![Vec::new(); count as usize];
     let mut skipped = vec![Vec::new(); count as usize];
+    let mut native = vec![Vec::new(); count as usize];
     for first in (0..count).step_by(RECORD_TABLE as usize) {
         let n = (count - first).min(RECORD_TABLE);
         m.set_u32(items::RECORD_COUNT, n)?;
@@ -457,6 +460,9 @@ fn record_parts(
             };
             skipped.get_mut(usize::from(s.record)).ok_or(Refusal::Layout)?.push(why);
         }
+        for p in made.native {
+            native.get_mut(usize::from(p.record)).ok_or(Refusal::Layout)?.push(p);
+        }
         for p in made.made {
             let parts = out.get_mut(usize::from(p.record)).ok_or(Refusal::Layout)?;
             parts.push(DisplayPart {
@@ -468,8 +474,16 @@ fn record_parts(
             });
         }
     }
-    Ok((out, skipped))
+    Ok((out, skipped, native))
 }
+
+/// [`record_parts`]' answer, by record: the items' parts, what was left
+/// out, the native family's parts.
+type RecordParts = (
+    Vec<Vec<DisplayPart>>,
+    Vec<Vec<String>>,
+    Vec<Vec<engine::render::light_gather::first_person_items::Native>>,
+);
 
 /// Section node remaps from the native renderer's mounted models, so no
 /// section reads the guest's geometry resource cache.
@@ -498,9 +512,13 @@ pub type MountedSections<'a> =
 
 /// A loaded render model's section parts in disc order, undrawn kinds
 /// included, as [`MountedSections`] gives them: the fields the item walk
-/// reads of each 0x48-byte part.
+/// reads of each 0x48-byte part. `native` says of a material (by index)
+/// whether its shader is a native family's (a Halo 1 group,
+/// `tags::material::Drawn::Halo1`): the walk hands those parts over
+/// without reading their shader (`ModelPart::native`).
 pub fn section_parts(
     geometry: &tags::model::RenderModelGeometry,
+    native: &dyn Fn(u16) -> bool,
 ) -> Vec<engine::render::light_gather::first_person_items::SectionParts> {
     use engine::render::light_gather::first_person_items::{ModelPart, SectionParts};
     geometry
@@ -520,6 +538,7 @@ pub fn section_parts(
                     first_subpart: p.first_subpart as i16,
                     subpart_count: p.subpart_count as i16,
                     size: u32::from_le_bytes(p.raw[0x2c..0x30].try_into().expect("a mode part is 0x48 bytes")),
+                    native: native(p.material),
                 })
                 .collect(),
         })
@@ -688,9 +707,9 @@ fn model_records(
     let overlaid = walk.overlaid.take();
     let count = overlay.u32(records::COUNT)?;
     // one_frame draws each part in the layers its item names.
-    let (mut parts, mut skipped) = match parts {
+    let (mut parts, mut skipped, mut native) = match parts {
         Some(mounted) => record_parts(&mut overlay, count, mounted)?,
-        None => (Vec::new(), Vec::new()),
+        None => (Vec::new(), Vec::new(), Vec::new()),
     };
     let read = crate::native_world::Mem(&mut overlay);
     use scene_extract::layout::object_lighting::LightingRead;
@@ -753,6 +772,7 @@ fn model_records(
                 .map_err(|_| Refusal::Palette(PaletteRefusal::NodeRows { record: addr }))?,
             parts: parts.get_mut(i as usize).map(std::mem::take).unwrap_or_default(),
             skipped: skipped.get_mut(i as usize).map(std::mem::take).unwrap_or_default(),
+            native: native.get_mut(i as usize).map(std::mem::take).unwrap_or_default(),
         });
     }
     functions::fill(&overlay, tags, &mut models);
@@ -1321,7 +1341,7 @@ mod setup_tests {
     static TEST_SECTIONS: std::sync::LazyLock<Vec<engine::render::light_gather::first_person_items::SectionParts>> =
         std::sync::LazyLock::new(|| {
             use engine::render::light_gather::first_person_items::{ModelPart, SectionParts};
-            let part = ModelPart { kind: 1, flags: 0, material: 0, first_subpart: 0, subpart_count: 0, size: 1f32.to_bits() };
+            let part = ModelPart { kind: 1, flags: 0, material: 0, first_subpart: 0, subpart_count: 0, size: 1f32.to_bits(), native: false };
             vec![SectionParts { parts: vec![part], has_subparts: false, subparts: Vec::new() }; 2]
         });
     fn test_parts(_: u32) -> Option<&'static [engine::render::light_gather::first_person_items::SectionParts]> {
@@ -1948,7 +1968,7 @@ mod setup_tests {
             .put_f32(MIN_DEPTH, 0.125)
             .put_u32(SECTIONS + 0x34, 0);
         let part = ModelPart {
-            kind: 0, flags: 0, material: 0, first_subpart: 0, subpart_count: 0, size: 1f32.to_bits(),
+            kind: 0, flags: 0, material: 0, first_subpart: 0, subpart_count: 0, size: 1f32.to_bits(), native: false,
         };
         let parts = MountedParts::from([(model, vec![SectionParts {
             parts: vec![part, ModelPart { kind: 1, flags: 8, ..part }],
@@ -2078,7 +2098,7 @@ mod setup_tests {
             .put_f32(MIN_DEPTH, 0.125)
             .put_u32(SECTIONS + 0x34, 0);
         let part = ModelPart {
-            kind: 0, flags: 0, material: 0, first_subpart: 0, subpart_count: 0, size: 1f32.to_bits(),
+            kind: 0, flags: 0, material: 0, first_subpart: 0, subpart_count: 0, size: 1f32.to_bits(), native: false,
         };
         let parts = MountedParts::from([(model, vec![SectionParts {
             parts: vec![part, ModelPart { kind: 1, flags: 8, ..part }],

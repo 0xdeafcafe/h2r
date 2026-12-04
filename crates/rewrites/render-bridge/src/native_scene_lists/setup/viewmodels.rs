@@ -300,6 +300,14 @@ fn extract(
     }
     let selected = items::mounted_records(&scratch, 0, parts)
         .map_err(|_| Refusal::ObjectModel(ObjectModelRefusal::FirstPersonItems))?;
+    // A Halo 1 material's part left the walk unread
+    // (`first_person_items::Native`); the first person has no family pass.
+    for part in &selected.native {
+        crate::gap::once(format_args!(
+            "first-person: part {} of record {} has a halo 1 shader {:#x}: the family draws world objects, not the first person, yet",
+            part.part, part.record, part.shader
+        ));
+    }
     let mem = crate::native_world::Mem(&mut scratch);
     let mut last = None;
     // `vr.rig {bones: true}` asked for these instances (`native_render::rig_probe`).
