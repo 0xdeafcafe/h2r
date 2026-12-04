@@ -382,12 +382,7 @@ fn the_ui_package_lists_the_art_the_game_reads() {
     for (item, art) in items.iter().zip(game::ui_art::ALL) {
         let bare = art.bitmap.rsplit('\\').next().unwrap();
         assert_eq!(item.tag.as_deref(), Some(art.bitmap), "{bare}");
-        let dir = if art.bitmap == game::ui_art::VR_CONTROLS.bitmap {
-            "art/vr-controls"
-        } else {
-            "art"
-        };
-        let want: Vec<String> = art.ids.iter().map(|id| format!("{dir}/{id}.png")).collect();
+        let want: Vec<String> = art.ids.iter().map(|id| format!("art/{id}.png")).collect();
         assert_eq!(item.inputs, want, "{bare}");
     }
     // The game's retail counts and the images they put in the panes.

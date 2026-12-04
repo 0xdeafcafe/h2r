@@ -2,7 +2,7 @@
 //! (docs/extensions/game/adding-ui.md, "Art for a new screen").
 //!
 //! The UI package (`content/ui/package.toml`) lists each bitmap's PNGs as
-//! one `bitmap-images` item, using each PNG's file stem as its id. The package
+//! one `bitmap-images` item, `inputs = ["art/<id>.png", ...]`. The package
 //! build appends them in that order, so an id's image index is the bitmap's
 //! retail image count plus its position. The lists here are the same
 //! order: the game reads an index from them, and
@@ -16,7 +16,7 @@ pub struct Art {
     pub bitmap: &'static str,
     /// Its image count before ours, when the game needs an index from it.
     pub retail_images: Option<i16>,
-    /// The PNG file stems, in the order they are appended.
+    /// The ids of the PNGs (`art/<id>.png`), in the order they are appended.
     pub ids: &'static [&'static str],
 }
 
@@ -69,68 +69,6 @@ pub const MP_GAMES2: Art = Art {
     ],
 };
 
-/// VR HUD and menu controls in the square, alpha-bearing 64 px HUD bitmap.
-pub const VR_CONTROLS: Art = Art {
-    bitmap: r"ui\hud\bitmaps\hud_sweeper",
-    retail_images: Some(1),
-    ids: &[
-        "icon-a",
-        "icon-a-pressed",
-        "controller-right-a",
-        "controller-right-a-pressed",
-        "icon-b",
-        "icon-b-pressed",
-        "controller-right-b",
-        "controller-right-b-pressed",
-        "icon-x",
-        "icon-x-pressed",
-        "controller-left-x",
-        "controller-left-x-pressed",
-        "icon-y",
-        "icon-y-pressed",
-        "controller-left-y",
-        "controller-left-y-pressed",
-        "icon-right-trigger",
-        "icon-right-trigger-pressed",
-        "controller-right-trigger",
-        "controller-right-trigger-pressed",
-        "icon-left-trigger",
-        "icon-left-trigger-pressed",
-        "controller-left-trigger",
-        "controller-left-trigger-pressed",
-        "icon-right-grip",
-        "icon-right-grip-pressed",
-        "controller-right-grip",
-        "controller-right-grip-pressed",
-        "icon-left-grip",
-        "icon-left-grip-pressed",
-        "controller-left-grip",
-        "controller-left-grip-pressed",
-        "icon-left-stick-move",
-        "icon-left-stick-move-pressed",
-        "controller-left-stick-move",
-        "controller-left-stick-move-pressed",
-        "icon-left-stick-click",
-        "icon-left-stick-click-pressed",
-        "controller-left-stick-click",
-        "controller-left-stick-click-pressed",
-        "icon-right-stick-turn",
-        "icon-right-stick-turn-pressed",
-        "controller-right-stick-turn",
-        "controller-right-stick-turn-pressed",
-        "icon-right-stick-click",
-        "icon-right-stick-click-pressed",
-        "controller-right-stick-click",
-        "controller-right-stick-click-pressed",
-        "icon-menu",
-        "icon-menu-pressed",
-        "controller-left-menu",
-        "controller-left-menu-pressed",
-        "controller-left",
-        "controller-right",
-    ],
-};
-
 /// The skull pictures' bases (shaped like retail image 3). The game reads
 /// no index from them yet.
 pub const DIFFICULTY_OPTIONS: Art = Art {
@@ -163,10 +101,9 @@ pub const MP_GAMES: Art = Art {
 };
 
 /// Every bitmap, in the order `content/ui/package.toml` lists its item.
-pub const ALL: [&Art; 6] = [
+pub const ALL: [&Art; 5] = [
     &XBOX_LIVE,
     &MP_GAMES2,
-    &VR_CONTROLS,
     &DIFFICULTY_OPTIONS,
     &SETTINGS,
     &MP_GAMES,
