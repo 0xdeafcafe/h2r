@@ -117,6 +117,20 @@ export function outcomeName(code: number): string {
   return OUTCOMES[code] ?? `code ${code}`;
 }
 
+/** A trap's reason for the visitor: the panic the runtime logged just
+ * before it (`runtime: panic: panicked at <file>:<line>:<col>:\n<message>`,
+ * crates/runtime/web-runtime/src/host.rs `log_panics`), its message first
+ * and then where, since the trap itself says only "unreachable". `trap`
+ * when no panic was logged. */
+export function trapReason(trap: string, panic: string | null): string {
+  if (!panic) return trap;
+  const m = /^(?:runtime: )?panic(?: in background job (\S+))?: panicked at ([^\n]*?):(\d+):\d+:\n([\s\S]*)$/.exec(panic.trim());
+  if (!m) return panic.replace(/^runtime: /, "");
+  const [, job, file, line, message] = m;
+  const where = `${file!.split("/").slice(-2).join("/")}:${line}`;
+  return `${message!.trim().split("\n")[0]} (${where}${job ? `, in ${job}` : ""})`;
+}
+
 /** Whether the page may step again (`StepOutcome::runnable`). */
 export function runnable(code: number): boolean {
   return code >= 0 && code <= 2;

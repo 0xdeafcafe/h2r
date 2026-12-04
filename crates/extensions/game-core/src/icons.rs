@@ -13,8 +13,8 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// One bit per (set, button) alias glyph that every font holds: five sets
-/// of 18 need more than one word.
+/// One bit per (set, button) alias glyph that every font holds, then one
+/// per menu keycap: five sets of 18 need more than one word.
 #[derive(Debug)]
 struct Available([AtomicU64; 2]);
 
@@ -33,11 +33,15 @@ impl Available {
 }
 
 use font::icons::{
-    BUTTON_UNITS, Button, IconChoice, IconSet, KeyIcon, KeyLabels, MouseIcon, key_label,
-    replacements, shown_unit,
+    BUTTON_UNITS, Button, IconChoice, IconSet, KeyIcon, KeyLabels, MENU_KEY_UNITS, MouseIcon,
+    key_label, menu_key_unit, menu_replacements, replacements, shown_unit,
 };
 use input::active::{ActiveDevice, DeviceKind};
-use input::bindings::{Bindings, Control, Input, MouseButton};
+use input::bindings::{Bindings, Control, Input, MENU_KEYS, MouseButton};
+
+/// Whether a menu owns the pad (`input::pointer::menu_up`; tests inject
+/// one).
+pub type MenuFlag = Arc<dyn Fn() -> bool + Send + Sync>;
 
 /// Glyph lookup, `0x1407d0`: `eax` is the font id, `[esp+4]` the code unit,
 /// `[esp+8]` flags. The measuring and drawing routines and the glyph
@@ -158,6 +162,25 @@ pub fn key_labels(bindings: &Bindings) -> KeyLabels {
     out
 }
 
+/// What the keyboard set shows for the buttons the menu key layer presses
+/// with keys of its own (`input::bindings::MENU_KEYS`, the buttons of
+/// `font::icons::MENU_KEY_UNITS`): the first menu key of each, so Back
+/// shows ESC in a menu.
+pub fn menu_key_labels() -> KeyLabels {
+    MENU_KEY_UNITS
+        .iter()
+        .filter_map(|&(_, button)| {
+            let control = match button {
+                Button::A => Control::A,
+                Button::B => Control::B,
+                _ => return None,
+            };
+            let (key, _) = MENU_KEYS.iter().find(|(_, c)| *c == control)?;
+            Some((button, KeyIcon::Key(key_label(key))))
+        })
+        .collect()
+}
+
 /// Which icon set is showing, and what each set draws.
 pub struct Icons {
     choice: IconChoice,
@@ -165,6 +188,10 @@ pub struct Icons {
     initial: IconSet,
     active: Option<ActiveDevice>,
     keys: KeyLabels,
+    /// The keyboard set's caps while a menu owns the pad
+    /// ([`menu_key_labels`]); empty without a keyboard.
+    menu_keys: KeyLabels,
+    menu: MenuFlag,
     available: Arc<Available>,
 }
 
@@ -194,8 +221,17 @@ impl Icons {
                 .resolve(None, options.gamepads, bindings.is_some()),
             active,
             keys: bindings.map(key_labels).unwrap_or_default(),
+            menu_keys: bindings.map(|_| menu_key_labels()).unwrap_or_default(),
+            menu: Arc::new(input::pointer::menu_up),
             available: Arc::new(Available::all()),
         }
+    }
+
+    /// The same icons asking `menu` whether a menu owns the pad, in place
+    /// of `input::pointer::menu_up`.
+    pub fn with_menu_flag(mut self, menu: MenuFlag) -> Self {
+        self.menu = menu;
+        self
     }
 
     /// The keyboard set with `keys` on its caps, whatever device is in use:
@@ -207,6 +243,8 @@ impl Icons {
             initial: IconSet::Keyboard,
             active: None,
             keys,
+            menu_keys: KeyLabels::new(),
+            menu: Arc::new(|| false),
             available: Arc::new(Available::all()),
         }
     }
@@ -234,13 +272,39 @@ impl Icons {
         }
     }
 
-    /// The code unit to draw for `unit` right now.
+    /// The code unit to draw for `unit` right now. On the keyboard, while
+    /// a menu owns the pad, a button the menu layer presses with a key of
+    /// its own shows that key's cap (Back: ESC).
     pub fn shown(&self, unit: u16) -> u16 {
-        let shown = shown_unit(self.current(), unit, &self.keys);
+        let set = self.current();
+        if set == IconSet::Keyboard
+            && !self.menu_keys.is_empty()
+            && let Some(menu) = menu_key_unit(unit)
+            && alias_bit(menu).is_some_and(|bit| self.available.has(bit))
+            && (self.menu)()
+        {
+            return menu;
+        }
+        let shown = shown_unit(set, unit, &self.keys);
         if alias_bit(shown).is_some_and(|bit| !self.available.has(bit)) {
             unit
         } else {
             shown
+        }
+    }
+
+    /// The word for the key that selects (A) when the keyboard set is
+    /// showing: its keycap label (`SPACE`), or the A button's code unit
+    /// when A is a mouse button, which draws as the mouse. `None` on
+    /// another set or with A unbound.
+    pub fn keyboard_select_word(&self) -> Option<String> {
+        if self.current() != IconSet::Keyboard {
+            return None;
+        }
+        match self.keys.get(&Button::A)? {
+            KeyIcon::Key(label) if label == "-" => None,
+            KeyIcon::Key(label) => Some(label.clone()),
+            KeyIcon::Mouse(_) => Some(char::from_u32(u32::from(BUTTON_UNITS[0].0))?.to_string()),
         }
     }
 
@@ -249,7 +313,8 @@ impl Icons {
     pub fn patch_font(&self, original: &[u8]) -> Option<Vec<u8>> {
         let patched = (|| {
             let font = font::Font::parse(original).ok()?;
-            let new = replacements(&font, &self.keys);
+            let mut new = replacements(&font, &self.keys);
+            new.extend(menu_replacements(&font, &self.menu_keys));
             if new.is_empty() {
                 return None;
             }
@@ -271,6 +336,7 @@ impl Icons {
 }
 
 fn alias_bit(unit: u16) -> Option<u128> {
+    let sets = font::icons::ALIAS_BASES.len() * BUTTON_UNITS.len();
     font::icons::ALIAS_BASES
         .iter()
         .enumerate()
@@ -278,6 +344,10 @@ fn alias_bit(unit: u16) -> Option<u128> {
             let offset = unit.checked_sub(*base)?;
             (offset < BUTTON_UNITS.len() as u16)
                 .then(|| 1u128 << (set * BUTTON_UNITS.len() + usize::from(offset)))
+        })
+        .or_else(|| {
+            let i = MENU_KEY_UNITS.iter().position(|(u, _)| *u == unit)?;
+            Some(1u128 << (sets + i))
         })
 }
 
@@ -291,6 +361,13 @@ static SHOWING: std::sync::Mutex<Option<Arc<Icons>>> = std::sync::Mutex::new(Non
 pub fn shown_unit_now(unit: u16) -> u16 {
     let showing = SHOWING.lock().unwrap_or_else(|e| e.into_inner());
     showing.as_ref().map_or(unit, |icons| icons.shown(unit))
+}
+
+/// [`Icons::keyboard_select_word`] of the installed icons; `None` while
+/// none are installed.
+pub fn keyboard_select_word_now() -> Option<String> {
+    let showing = SHOWING.lock().unwrap_or_else(|e| e.into_inner());
+    showing.as_ref()?.keyboard_select_word()
 }
 
 /// The fonts' part on a VFS of its own: wraps a disc backend
@@ -493,6 +570,79 @@ mod tests {
     }
 
     #[test]
+    fn the_menu_layer_labels_back_esc() {
+        let menu = menu_key_labels();
+        assert_eq!(menu.len(), 1);
+        assert_eq!(menu[&Button::B], KeyIcon::Key("ESC".into()));
+    }
+
+    /// Auto icons on the default bindings, with a menu flag the test sets.
+    fn menu_icons() -> (Icons, ActiveDevice, Arc<std::sync::atomic::AtomicBool>) {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let active = ActiveDevice::default();
+        let up = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&up);
+        let icons = Icons::with_parts(options("auto", true), Some(&Bindings::default()), Some(active.clone()))
+            .with_menu_flag(Arc::new(move || flag.load(Ordering::Relaxed)));
+        (icons, active, up)
+    }
+
+    #[test]
+    fn back_shows_esc_on_the_keyboard_while_a_menu_owns_the_pad() {
+        use std::sync::atomic::Ordering;
+        let (icons, active, up) = menu_icons();
+        active.set(DeviceKind::Keyboard);
+        // In gameplay B is V's cap, the keyboard set's B.
+        assert_eq!(icons.shown(0xe101), 0xe241);
+        up.store(true, Ordering::Relaxed);
+        assert_eq!(icons.shown(0xe101), 0xe292, "ESC in a menu");
+        // A keeps its binding's cap (SPACE) in menus too.
+        assert_eq!(icons.shown(0xe100), 0xe240);
+        // A pad in a menu keeps its own glyphs.
+        active.set(DeviceKind::Xbox);
+        assert_eq!(icons.shown(0xe101), 0xe101);
+        active.set(DeviceKind::PlayStation);
+        assert_eq!(icons.shown(0xe101), 0xe221);
+        // The Theater's own keyboard page has no menu layer.
+        let theater = Icons::keyboard(key_labels(&Bindings::default()));
+        assert_eq!(theater.shown(0xe101), 0xe241);
+    }
+
+    #[test]
+    fn a_font_without_the_menu_cap_keeps_the_bindings_cap() {
+        use std::sync::atomic::Ordering;
+        let (icons, active, up) = menu_icons();
+        active.set(DeviceKind::Keyboard);
+        up.store(true, Ordering::Relaxed);
+        // A font with every button but no room for the menu cap.
+        let bytes = synthetic_font(&[0xe101, 0xe292]);
+        icons.patch_font(&bytes);
+        assert_eq!(icons.shown(0xe101), 0xe241, "V's cap: the menu cap was refused");
+        let (icons, active, up) = menu_icons();
+        active.set(DeviceKind::Keyboard);
+        up.store(true, Ordering::Relaxed);
+        let patched = icons.patch_font(&synthetic_font(&[0xe100, 0xe101])).unwrap();
+        let f = font::Font::parse(&patched).unwrap();
+        assert_ne!(f.glyph_index(0xe292), 0);
+        assert_eq!(icons.shown(0xe101), 0xe292);
+    }
+
+    #[test]
+    fn the_select_word_is_the_keyboards_a() {
+        let (icons, active, _) = menu_icons();
+        active.set(DeviceKind::Keyboard);
+        assert_eq!(icons.keyboard_select_word().as_deref(), Some("SPACE"));
+        active.set(DeviceKind::Xbox);
+        assert_eq!(icons.keyboard_select_word(), None, "a pad keeps the retail prompt");
+        let mouse = Bindings::from_toml("[bind]\na = [\"MouseForward\"]").unwrap();
+        let icons = Icons::with_parts(options("keyboard", false), Some(&mouse), None);
+        assert_eq!(icons.keyboard_select_word().as_deref(), Some("\u{e100}"));
+        let none = Bindings::from_toml("[bind]\na = []").unwrap();
+        let icons = Icons::with_parts(options("keyboard", false), Some(&none), None);
+        assert_eq!(icons.keyboard_select_word(), None);
+    }
+
+    #[test]
     fn availability_covers_every_set_past_the_first_word() {
         let a = Available::all();
         // The remote's right stick click: bit 3 * 18 + 17 = 71.
@@ -518,6 +668,13 @@ mod tests {
             }
         }
         assert_eq!(seen.count_ones() as usize, units);
+        // The menu caps follow the sets.
+        for (unit, _) in MENU_KEY_UNITS {
+            let bit = alias_bit(unit).unwrap();
+            assert_eq!(seen & bit, 0, "{unit:#x}");
+            seen |= bit;
+        }
+        assert!(units + MENU_KEY_UNITS.len() <= 128);
     }
 
     #[test]

@@ -62,7 +62,7 @@ difficulty’s reaction window.
 | `think_ms`, `total_think_ms`, `think_ticks` | Wall time for the latest brain decision and controller update, accumulated time and sample count. Guest reads, worker queueing and retail input processing fall outside this interval. |
 | `goal_decisions`, `standing_decisions` | Decisions per goal for the match, and those whose left stick (under 0.2) stood the bot still. `standing_decisions.recover / goal_decisions.recover` is the share of shield recovery spent standing. |
 | `look_asked`, `look_stalled` | Decisions after one whose right stick asked for a turn (over 0.3), and those whose observed aim had not moved since. A healthy bot stalls only for its input latency. A stall share near one means the look is not reaching the unit ([bots.md](../../live/bots/bots.md), "The facing release"). |
-| `sight`, `sight_fault` | What the brain's latest read of the guest found of the bot itself: `alive`, `no_living_unit` (dead or waiting to spawn), `no_player` (no listed player has its machine id, or no multiplayer game) or `read_fault`, with the guest address that failed. Anything but `alive` leaves the brain nothing to steer from (`crates/live/bots/src/stats.rs`, `Sight`). |
+| `sight`, `sight_fault` | What the brain's latest read of the guest found of the bot itself: `alive`, `no_living_unit` (dead or waiting to spawn), `no_player` (no listed player has its machine id, or no game the brain reads: a multiplayer one, or a co-op campaign) or `read_fault`, with the guest address that failed. Anything but `alive` leaves the brain nothing to steer from (`crates/live/bots/src/stats.rs`, `Sight`). |
 
 `gather` says what the host's action gather gave the bot's unit
 (`crates/live/bots/src/phantom/action.rs`, `GatherView`). A bot that
@@ -70,7 +70,7 @@ stands still is read here first.
 
 | Field in `gather` | Meaning |
 |---|---|
-| `tick` | Game tick of the latest gather for the bot's slot. If it stays put across two reads while the game runs, the gather hook (`SIMULATION_SLOT_ACTION`) no longer reaches the bot's slot. |
+| `tick` | Game tick of the latest supply for the bot's slot. If it stays put across two reads while the game runs, the supply no longer reaches the bot's slot: the gather hook (`SIMULATION_SLOT_ACTION`) in a multiplayer game, the push after the player-control preparation (`PLAYER_CONTROL_PREPARE`) in a co-op campaign ([live-coop-clankers.md](../../live/coop/live-coop-clankers.md)). |
 | `outcome` | `built` (an action from the pad, accepted by retail's check `0x14d0a0`), `replayed` (the last action repeated over one missed build), `round_closed` (the round takes no input), `no_player` (the slot's player is not listed or not the bot's machine), `no_unit` (no unit, or its object is gone), `no_action` (the build gave nothing: the `phantoms` log says why) or `rejected` (the built action failed `0x14d0a0`). |
 | `neutral` | Why a built action came from a neutral pad: `retiring` (a think from the last game is retiring), `match_fade` (the match's opening fade) or `spawn_fade` (the bot's own spawn fade). Null for the brain's pad. |
 | `built_tick` | The latest tick whose built action the slot took. |
@@ -100,10 +100,13 @@ later.
 
 - **Where.** A multiplayer game or a pregame lobby this console hosts on a
   distributed session: System Link, Xbox Live, `h2 sim`'s host or
-  Studio's own game with bots ([game-view.md](../../apps/studio/game-view.md#bots)).
+  Studio's own game with bots ([game-view.md](../../apps/studio/game-view.md#bots)),
+  or the lobby or game of a co-op campaign this console hosts
+  ([live-coop-clankers.md](../../live/coop/live-coop-clankers.md); the
+  Clanker Options of Game Setup take none there, so this is the way in).
   Anywhere else `bots.add` is `UNAVAILABLE` and says why: the main menu, a
-  level boot's local game, Split Screen, a campaign, a game another
-  console hosts.
+  level boot's local game, Split Screen, a campaign played alone, a game
+  another console hosts.
 - **Names.** The host's roster draw (`live_proto::bots::names`), skipping
   names a phantom has; the brain's personality is the stable hash of the
   name. Xuids are host-made (`local_xuid`, from `0x100`), apart from the
@@ -410,7 +413,7 @@ boundary while the game ticks. The wire types are `agent_proto::sim`.
 | `sim.ai.place` | act | `{squad, count, pos, spread?, team?}`: the game places `count` actors of a squad (index or name) over a disc around `pos`; answered after the next tick |
 | `sim.view` | read | `{roots?}`: the game as one JSON document |
 | `sim.expect` | read | `{checks}`: expectations judged against `sim.view`, at one tick |
-| `sim.session` | read | the session kind and whether writes are allowed |
+| `sim.session` | read | the session kind; the squad session as read (`host`, `peers`, `players`, `protocol`, `campaign`, and the `campaign_id`, `map_id` and `difficulty` it holds); and whether writes are allowed |
 | `sim.objects` | read | `{kinds?, max?}`: every live object in slot order through the simulation's typed views, `{objects, truncated}` |
 | `sim.events` | read | `{kinds?}`: the last tick's simulation events in order (`deleted`, `damage`, `kill`, `actor_killed`), `{events}` |
 | `sim.ledger` | read | `{}`: the guest phases of the game tick the Rust driver still calls, `{tick, ticks, phases: [{entry, name, owner, calls, ns, last_ns}], guest_total, tick_ns, tick_last_ns, loop_ns, loop_last_ns, loops, sound}`, with nanoseconds per phase (total and last tick) and for the whole loop; answered on the connection's thread |
@@ -708,6 +711,14 @@ saying what it saw.
 | 4 | `mp_host` (distributed server world) | allowed: host-authoritative |
 | 5 | `mp_client` (distributed client world) | refused: the host owns the state and overwrites it |
 | unreadable | `unknown` | refused |
+
+The squad session's other fields are `campaign_id` and `map_id` (Halo 2's
+campaign is 1; -1 for none) and `difficulty` (0 easy, 1 normal, 2 heroic, 3
+legendary; 65535 for none), with `campaign` true once the difficulty is
+set. A co-op lobby advertises its level to a guest and takes Start only
+while its session holds a campaign, a map and a difficulty, so
+`h2 agent sim view session` says which of the three a silent lobby lacks
+([live-coop-clankers.md](../../live/coop/live-coop-clankers.md)).
 
 A refusal is `INVALID_REQUEST` with the session in `data`. In co-op, drive
 players with pads instead (`sim.player.pad`, `input.pad`): pads are

@@ -29,11 +29,14 @@ step (`give` in `web/src/halo2/gameWorker.ts`):
   and pointer-lock motion as summed CSS pixels (`h2rt_mouse_motion`) to the
   host's own `KeyboardMouse` with the default bindings
   (`input::bindings::Bindings::default`: WASD, mouse look, Space jump, left
-  button fire, Escape Start, Tab Back). `KeyboardFallback` merges it over
-  the first pad, as the desktop app's player one does
-  (`services::install_xapi`). A click on the canvas focuses it and captures
-  the mouse; the browser's Escape lets the mouse go, and the next Escape is
-  the game's Start. The room's Back and Esc leave the game.
+  button fire, V back, Escape Start, Tab Back). `KeyboardFallback` merges
+  it over the first pad, as the desktop app's player one does
+  (`services::install_xapi`). In a menu the pad's menu keys apply
+  ([input.md](../../platform/input/input.md), "Menu keys"): Escape and
+  Backspace go back and Enter selects, and the prompts show ESC for Back.
+  A click on the canvas focuses it and captures the mouse; the browser's
+  Escape lets the mouse go, and the next Escape is the game's (Start in
+  gameplay, back in a menu). The room's Back and Esc leave the game.
 - **The room's view control.** In the room (`viewTaken`), Backquote and a
   PlayStation pad's touchpad click (`viewButton`) switch between the couch
   and full screen and never reach the game; neither is a control of the
@@ -67,9 +70,10 @@ HID.
 
 ## Evidence
 
-- **Run** (Chrome, the same build): with focus on the canvas, Escape is
-  Start (the title screen opens the profile list) and Space is A ("Create
-  New Profile" opens the name keyboard), each as a tap of under a frame;
+- **Run** (Chrome, a build before the menu keys): with focus on the
+  canvas, Escape was Start (the title screen opened the profile list) and
+  Space is A ("Create New Profile" opens the name keyboard), each as a tap
+  of under a frame;
   with focus on the room's Back button, ArrowDown leaves the game's menu
   as it was. With the keyboard last used, the profile screen's prompts
   are keycaps ("SPACE Select", "V Back").
@@ -81,6 +85,8 @@ HID.
 - A physical pad and mouse look in a browser: the pad mapping and the
   pointer lock are tested off the page only. The mouse's turn rate against
   the desktop's at the same sensitivity.
+- The menu keys, the ESC prompt and the title's "PRESS SPACE TO CONTINUE"
+  in a browser: unit tested off the page only.
 
 ## Related
 

@@ -318,6 +318,9 @@ pub fn session_view(m: &dyn guest_layout::GuestMemory) -> agent_proto::sim::Sess
         players: s.map(|s| s.players),
         protocol: s.map(|s| protocol_name(s.protocol).into()),
         campaign: s.map(|s| s.is_campaign()),
+        campaign_id: s.map(|s| s.campaign as i32),
+        map_id: s.map(|s| s.map as i32),
+        difficulty: s.map(|s| u32::from(s.difficulty)),
         ..Default::default()
     }
 }
@@ -417,6 +420,237 @@ mod tests {
             let v = session_view(&g);
             assert_eq!((v.kind, v.sim_mode), (kind, Some(mode)));
             assert_eq!(v.host, None, "no squad session");
+            assert_eq!(
+                (v.campaign_id, v.map_id, v.difficulty),
+                (None, None, None),
+                "no squad session"
+            );
         }
     }
+<<<<<<< ours
+=======
+
+    /// The session view names what the lobby holds, the campaign, its map
+    /// and the difficulty, as the co-op lobby's publisher reads them
+    /// (`coop_live::Lobby::sync_retail`: a session is a campaign once its
+    /// difficulty is set). A run could not say why a lobby advertised
+    /// nothing until it could read these.
+    #[test]
+    fn the_sim_session_names_the_campaign_it_holds() {
+        use crate::coop_probe::layout;
+        use guest_layout::points::{NETWORK_READY, SQUAD_SESSION};
+        let s = 0x8000_0000;
+        let mut g = guest_layout::testing::FakeGuest::new();
+        g.map(NETWORK_READY.base, 1)
+            .put_u8(NETWORK_READY.base, 1)
+            .map(SQUAD_SESSION.base, 4)
+            .put_u32(SQUAD_SESSION.base, s)
+            .map(s, 0x8000)
+            .put_u32(s + layout::STATE, 5)
+            .put_u32(s + layout::HOST_PEER, 0)
+            .put_u32(s + layout::LOCAL_PEER, 0)
+            .put_u32(s + layout::PEERS, 3)
+            .put_u32(s + layout::PLAYERS, 3)
+            .put_u32(s + layout::PROTOCOL, 1)
+            .put_u32(s + layout::CAMPAIGN, u32::MAX)
+            .put_u32(s + layout::MAP, u32::MAX)
+            .put_u16(s + layout::DIFFICULTY, crate::coop_probe::NO_DIFFICULTY);
+        let held = |g: &guest_layout::testing::FakeGuest| {
+            let v = session_view(g);
+            let j = serde_json::to_value(&v).unwrap();
+            (
+                v.campaign,
+                j["campaign_id"].clone(),
+                j["map_id"].clone(),
+                j["difficulty"].clone(),
+            )
+        };
+        // A lobby nobody gave a level to: not a campaign, nothing held.
+        assert_eq!(
+            held(&g),
+            (
+                Some(false),
+                serde_json::json!(-1),
+                serde_json::json!(-1),
+                serde_json::json!(65535)
+            )
+        );
+        // Cairo Station (map 105) on Normal.
+        g.put_u32(s + layout::CAMPAIGN, 1)
+            .put_u32(s + layout::MAP, 105)
+            .put_u16(s + layout::DIFFICULTY, 1);
+        assert_eq!(
+            held(&g),
+            (
+                Some(true),
+                serde_json::json!(1),
+                serde_json::json!(105),
+                serde_json::json!(1)
+            )
+        );
+        // A level alone is not a campaign: the difficulty is what says so.
+        g.put_u16(s + layout::DIFFICULTY, crate::coop_probe::NO_DIFFICULTY);
+        assert_eq!(held(&g).0, Some(false));
+        assert_eq!(held(&g).2, serde_json::json!(105), "the map is still held");
+    }
+
+    #[test]
+    fn the_glue_answers_pad_and_profiler_methods() {
+        let a = agent::Agent::new();
+        add_host_methods(&a);
+        let _tap = a.input_tap(None);
+        let (tx, rx) = std::sync::mpsc::sync_channel(16);
+        let c = a.connect(tx);
+        struct Nothing;
+        impl agent::Reader for Nothing {
+            fn status(&mut self) -> agent::GameStatus {
+                agent::GameStatus::default()
+            }
+            fn objects(&mut self) -> Result<Vec<agent_proto::Object>, String> {
+                Ok(vec![])
+            }
+        }
+        let call = |m: &str, p: Value| -> Value {
+            a.submit(
+                c,
+                &json!({"jsonrpc": "2.0", "id": 1, "method": m, "params": p}).to_string(),
+            );
+            a.between_slices(&mut Nothing, 0);
+            serde_json::from_str(&rx.recv_timeout(Duration::from_secs(5)).unwrap()).unwrap()
+        };
+        let r = call(method::UI_LOBBY_PLAYERS, json!({"unknown": true}));
+        assert_eq!(r["error"]["code"], code::INVALID_PARAMS, "{r}");
+        let r = call(method::UI_LOBBY_TABS, json!({"unknown": true}));
+        assert_eq!(r["error"]["code"], code::INVALID_PARAMS, "{r}");
+        let r = call(method::UI_BROWSER_FILTERS, json!({"kind": "coop"}));
+        assert_eq!(r["error"]["code"], code::INVALID_PARAMS, "{r}");
+        let r = call(method::UI_BROWSER_FILTERS, Value::Null);
+        assert_eq!(
+            r["result"]["filters"],
+            serde_json::to_value(crate::custom_games::browser_filters::active_filters()).unwrap()
+        );
+        let r = call(agent_proto::sim::method::BOT_STATS, json!({}));
+        assert!(r["result"]["bots"].is_array(), "{r}");
+        let r = call(method::RENDER_STATS, Value::Null);
+        assert!(r["result"].as_object().is_some_and(|o| o.contains_key("counters")), "{r}");
+        let r = call(method::PROFILE_FALLBACKS, json!({"top": 3}));
+        assert!(r["result"]["top"].is_array(), "{r}");
+        let r = call(method::PROFILE_FALLBACKS, json!({"top": 0}));
+        assert_eq!(r["error"]["code"], code::INVALID_PARAMS, "{r}");
+        let rt = runtime::Runtime::new(runtime::Guest::new(), runtime::Dispatch::default());
+        add_runtime_methods(&a, &rt);
+        let r = call(method::PROFILE_ENTRIES, json!({"addrs": [4096]}));
+        assert_eq!(r["result"]["rows"][0]["entries"], 0, "{r}");
+        let r = call(method::PROFILE_ENTRIES, json!({"addrs": [], "ranges": []}));
+        assert_eq!(r["result"]["watching"], false, "{r}");
+        let r = call(method::PROFILE_FAULTS, json!({"top": 3}));
+        assert_eq!(r["result"]["generated"], 0, "{r}");
+        assert_eq!(r["result"]["precise_exits_needed"], false, "{r}");
+        assert_eq!(r["result"]["clock"], "accesses", "{r}");
+        assert_eq!(r["result"]["imprecise_faults"], false, "{r}");
+        assert!(r["result"]["top"].is_array(), "{r}");
+        let r = call(method::PROFILE_FAULTS, json!({"top": 3, "x": 1}));
+        assert_eq!(r["error"]["code"], code::INVALID_PARAMS, "{r}");
+        let r = call(method::PROFILE_TRIPS, json!({"top": 3, "targets": true}));
+        assert_eq!(r["result"]["counts"]["after-host"], 0, "{r}");
+        assert_eq!(r["result"]["counts"].as_object().map(|o| o.len()), Some(runtime::trips::NAMES.len()), "{r}");
+        assert_eq!(r["result"]["targets"], json!([]), "{r}");
+        let r = call(method::PROFILE_TRIPS, json!({"targets": 1}));
+        assert_eq!(r["error"]["code"], code::INVALID_PARAMS, "{r}");
+        {
+            let mut g = rt.memory();
+            // Residue 0x1000 under a residue-0 page: outside on any host
+            // with 16 KiB pages, inside on 4 KiB ones.
+            g.map(0x0002_0000, 0x1000, 0x0020_1000, runtime::guest::Permissions::RW).unwrap();
+        }
+        let r = call(method::PROFILE_MEMORY_PAGES, json!({"top": 5, "census": false}));
+        assert_eq!(r["result"]["census"]["armed"], false, "{r}");
+        assert!(r["result"]["census"]["top"].is_array(), "{r}");
+        assert!(r["result"]["outside"]["largest"].is_array(), "{r}");
+        let outside = r["result"]["outside"]["pages"].as_u64().unwrap();
+        assert!(outside <= 1, "{r}");
+        if outside == 1 {
+            assert_eq!(r["result"]["outside"]["by_reason"]["non_congruent"], 1, "{r}");
+            assert_eq!(r["result"]["outside"]["largest"][0]["va"], "0x00020000", "{r}");
+        }
+        let r = call(method::PROFILE_MEMORY_PAGES, json!({"census": 1}));
+        assert_eq!(r["error"]["code"], code::INVALID_PARAMS, "{r}");
+        let r = call(method::PROFILE_MEMORY_PAGES, json!({"x": 1}));
+        assert_eq!(r["error"]["code"], code::INVALID_PARAMS, "{r}");
+        let r = call(method::RENDER_FRAME, Value::Null);
+        assert_eq!(r["result"]["armed"], false, "{r}");
+        let r = call(method::INPUT_STATE, Value::Null);
+        assert_eq!(r["result"]["pad"]["active"], false, "{r}");
+        let r = call(method::SAMPLE_STATUS, Value::Null);
+        assert!(r["result"]["available"].is_boolean(), "{r}");
+        let r = call(method::INPUT_PAD, json!({"steps": [{"buttons": ["nope"]}]}));
+        assert_eq!(r["error"]["code"], code::INVALID_PARAMS, "{r}");
+        let r = call(
+            method::INPUT_PAD,
+            json!({"steps": [{"buttons": ["a"], "ms": 50}]}),
+        );
+        assert_eq!(r["result"]["queued"], 1, "{r}");
+    }
+
+    /// The capture's tick source reports what moved since its last report:
+    /// the ledger's ticks and rows, the store seams and the callouts.
+    #[test]
+    fn tick_sims_report_what_moved_since_the_last_take() {
+        use agent::TickSimSource as _;
+        let rt = runtime::Runtime::new(runtime::Guest::new(), runtime::Dispatch::default());
+        let mut sims = TickSims::new(rt);
+        sims.take();
+        let seam = engine::store_stats::seam("test tick seam", "read", "");
+        let callee = engine::store_stats::callout("test tick callee");
+        drop(seam.time());
+        drop(callee.time());
+        drop(callee.time());
+        assert!(callee.is_slowest(4_000_000));
+        callee.set_slowest(engine::store_stats::Slowest { ns: 4_000_000, args: vec![("actor", 0xe001_0002)] });
+        let mut phase = [0u64; engine::sim_tick::SYSTEMS.len()];
+        phase[2] = 5_000_000;
+        {
+            let mut l = sim_bridge::tick::LEDGER.lock().unwrap();
+            l.finish_tick(1, &phase, 6_000_000);
+            l.host_usage(2_000_000, timeline::host::Faults { minor: 7, major: 1, preempted: 2 });
+        }
+        let s = sims.take().expect("a report");
+        assert_eq!((s.ticks, s.tick_ns), (1, 6_000_000));
+        assert_eq!((s.cpu_ns, s.faults, s.major_faults, s.preempted), (2_000_000, 7, 1, 2));
+        let row = engine::sim_tick::SYSTEMS[2].name;
+        assert!(s.rows.iter().any(|p| p.name == row && p.ns == 5_000_000 && p.calls == 1), "{:?}", s.rows);
+        assert!(s.seams.iter().any(|p| p.name == "test tick seam" && p.calls == 1), "{:?}", s.seams);
+        let c = s.callouts.iter().find(|p| p.name == "test tick callee" && p.calls == 2).expect("the callee");
+        assert_eq!((c.max_ns, c.slowest.clone()), (4_000_000, vec![("actor".to_owned(), 0xe001_0002)]));
+        // Nothing since: an empty report.
+        let s = sims.take().expect("a report");
+        assert_eq!((s.ticks, s.rows.len(), s.seams.len(), s.callouts.len()), (0, 0, 0, 0));
+    }
+
+    /// `profile.stores` answers each seam's crossings since the last
+    /// `reset`, with a watched reader's vouched, whole and written pages.
+    #[test]
+    fn profile_stores_answers_each_seam_since_the_last_reset() {
+        let watched = engine::store_stats::seam("test glue watched", "watched", "pools");
+        let row = |v: &Value, name: &str| v["seams"].as_array().unwrap().iter().find(|r| r["name"] == name).cloned();
+        for vouched in [true, false] {
+            let _t = watched.time();
+            watched.watched(vouched, 3);
+            watched.items(2, 13);
+        }
+        let v = stores_json(&json!({"top": 500, "reset": true})).unwrap();
+        let r = row(&v, "test glue watched").expect("the seam is listed");
+        assert_eq!((r["calls"].as_u64(), r["vouched"].as_u64(), r["whole"].as_u64()), (Some(2), Some(1), Some(1)), "{r}");
+        assert_eq!((r["pages_written"].as_u64(), r["read"].as_u64(), r["kept"].as_u64()), (Some(6), Some(4), Some(26)), "{r}");
+        assert_eq!(r["unit"], "pools");
+        // After the reset only what is new: nothing, so the seam is left out.
+        let v = stores_json(&json!({"top": 500})).unwrap();
+        assert!(row(&v, "test glue watched").is_none(), "{v}");
+        drop(watched.time());
+        let r = row(&stores_json(&json!({"top": 500})).unwrap(), "test glue watched").expect("listed again");
+        assert_eq!(r["calls"].as_u64(), Some(1));
+        assert!(stores_json(&json!({"reset": 1})).is_err());
+        assert!(stores_json(&json!({"nope": 1})).is_err());
+    }
+>>>>>>> theirs
 }

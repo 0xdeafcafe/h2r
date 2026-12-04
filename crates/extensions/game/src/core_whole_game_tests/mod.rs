@@ -3,6 +3,7 @@
 //! binary (`register_leaf_screens`, `INSTALL_LEAVES_FOR_TESTS`); `game-core`'s has none.
 
 #[cfg(feature = "rules")]
+mod coop_roster;
 mod lobby_mode;
 mod markers_world;
 mod ui_kit_animation;

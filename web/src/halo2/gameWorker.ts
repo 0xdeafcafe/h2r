@@ -15,7 +15,7 @@
 import { agentUrl, bindAgent, connectAgent, type AgentRuntime } from "./agentLink";
 import { keeps, type Kept } from "./gameKeep";
 import { cachedLift, entryName, opfsStore } from "./liftCache";
-import { functionImports, functionTable, liftStage, outcomeName, quitOf, runnable, runtimeWasmUrl, sizeOf, type GameReply, type GameRequest } from "./liftedRun";
+import { functionImports, functionTable, liftStage, outcomeName, quitOf, runnable, runtimeWasmUrl, sizeOf, trapReason, type GameReply, type GameRequest } from "./liftedRun";
 import { liveNet } from "./liveNet";
 import { frameClock } from "./workerFrames";
 import { measured, PHASES, StepStats, TRIPS } from "./stepStats";
@@ -153,6 +153,10 @@ const encoder = new TextEncoder();
 const post = (r: GameReply) => self.postMessage(r);
 const log = (text: string) => post({ kind: "log", text });
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** The runtime's last panic line, for the trap after it. */
+let panicked: string | null = null;
+/** What the page shows for a trap: the panic's message, else the trap's. */
+const failure = (e: unknown) => trapReason(message(e), panicked);
 /** A trap's wasm frames, innermost first, to the log: the panic line says
  * what, these say where. */
 // V8 keeps 10 frames by default: a panic's own machinery fills those.
@@ -198,7 +202,10 @@ const h2rt = {
   now_ms: () => performance.now(),
   wall_ms: () => Date.now(),
   log(ptr: number, len: number) {
-    log(`runtime: ${decoder.decode(bytesAt(rt!.memory, ptr, len))}`);
+    const line = `runtime: ${decoder.decode(bytesAt(rt!.memory, ptr, len))}`;
+    // The trap that follows a panic says only "unreachable" (`failure`).
+    if (line.startsWith("runtime: panic")) panicked = line;
+    log(line);
   },
   // Live's HTTP, WebSockets and WebRTC links (./liveNet.ts).
   ...netImports,
@@ -284,7 +291,7 @@ async function gpu(glue: RuntimeGlue, q: Extract<GameRequest, { op: "start" }>):
     post({ kind: "canvas", drawing: true, text: `Drawing with WebGPU${adapter ? ` on ${adapter}` : ""} at ${sized}` });
     return true;
   } catch (e) {
-    post({ kind: "canvas", drawing: false, text: `No WebGPU device (${message(e)}): the game runs, but nothing is drawn` });
+    post({ kind: "canvas", drawing: false, text: `No WebGPU device (${failure(e)}): the game runs, but nothing is drawn` });
     return false;
   }
 }
@@ -457,7 +464,7 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
       frame = runFrame(paced, runnable);
     } catch (e) {
       frames(e);
-      post({ kind: "error", message: `Step ${step} trapped: ${message(e)}` });
+      post({ kind: "error", message: `Step ${step} trapped: ${failure(e)}` });
       return;
     }
     if (dev && frame.capped) stats.capped();
@@ -605,6 +612,6 @@ self.onmessage = (ev: MessageEvent<GameRequest>) => {
   started = true;
   start(q).catch((e) => {
     frames(e);
-    post({ kind: "error", message: message(e) });
+    post({ kind: "error", message: failure(e) });
   });
 };

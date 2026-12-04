@@ -7,8 +7,10 @@ Switch: `H2_STEAM_KEYBOARD=0` turns off Steam's on-screen keyboard.
 When the game's virtual keyboard is focused, host typing edits it directly.
 Printable BMP characters insert, Backspace deletes, Enter runs Done, and Escape
 runs Cancel/Back. Arrows keep their existing pad bindings, so they navigate the
-on-screen keyboard. Outside this screen all keyboard pad bindings behave as
-before. Cmd shortcuts and the F3/F5/F6 host controls remain available, and
+on-screen keyboard. Outside this screen the keyboard pad's bindings apply,
+with the menu keys in any other menu (Escape and Backspace back, Enter
+select; [input.md](input.md), "Menu keys"); a focused field takes those
+three keys first. Cmd shortcuts and the F3/F5/F6 host controls remain available, and
 F4 while a superbounce tutorial card shows.
 
 Backquote (`` ` ``) opens and closes the debug menu (docs/extensions/debug-menu/debug-menu.md). It is bound to nothing in the default table. While the menu is open the arrows, Enter, Space, Escape and Backspace drive it, and other keys are swallowed.

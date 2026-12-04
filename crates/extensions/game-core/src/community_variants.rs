@@ -808,7 +808,12 @@ fn register_strings(
         let status = matchmaking_status_text(cpu.edi, || {
             live.as_ref().and_then(|hle| hle.matchmaking_status())
         });
+        // The title's prompt on the keyboard (title_prompt.rs).
+        let title = (cpu.edi == crate::title_prompt::START_SCREEN_PROMPT)
+            .then(|| crate::title_prompt::text(cpu.edi, &*ctx.runtime().memory()))
+            .flatten();
         if let Some(t) = status
+            .or(title)
             .or_else(|| text(cpu.edi))
             .or_else(|| built_in_line(cpu.edi))
             .or_else(|| crate::game_variants::inject::text(cpu.edi))

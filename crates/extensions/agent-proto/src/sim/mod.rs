@@ -775,6 +775,17 @@ pub struct SessionView {
     pub protocol: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub campaign: Option<bool>,
+    /// The campaign the session holds (Halo 2's is 1); -1 for none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub campaign_id: Option<i32>,
+    /// The campaign level the session holds, by map id; -1 for none. What
+    /// a co-op lobby's Start loads, and what it advertises to a guest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub map_id: Option<i32>,
+    /// The session's difficulty: 0 easy, 1 normal, 2 heroic, 3 legendary;
+    /// 65535 for none (a session counts as a campaign only once it is set).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub difficulty: Option<u32>,
     /// Whether `sim.state.set` and `world.poke` may write in this session.
     pub writes: bool,
     /// Why not, when it may not.

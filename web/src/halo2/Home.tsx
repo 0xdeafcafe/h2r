@@ -215,19 +215,7 @@ export function Home(props: { where: Accessor<Where> }) {
     if (DEMO === "broke") void import("./roomDemo").then(({ demoBroken }) => setKept(demoBroken()));
     else void last().then(setKept);
     void discardLegacyScore();
-    // Opened at the game's address (the Games screen's PLAY or OPEN ISO, a
-    // link, a reload): the remembered disc goes back in, the camera at the
-    // TV (inside its glass from the Games screen); if the browser wants
-    // permission again, the TV asks for it. No disc remembered, or one whose
-    // last boot broke (bootMark.ts): the room, whose line says why.
-    if (props.where().at === "play") void last().then((r) => {
-      if (r && mayStartByItself(r)) void resume(r).finally(() => setComing(false));
-      else {
-        setComing(false);
-        if (r) { setKept(r); setIdle(false); }
-        navigate(roomPath(props.where().root, "room"), { replace: true });
-      }
-    });
+    if (props.where().at === "play") atGamePath();
     import("./room")
       .then(({ startRoom }) => {
         if (gone) return;
@@ -582,10 +570,31 @@ export function Home(props: { where: Accessor<Where> }) {
     else if (a === "ok" && failure()) goBack();
   }
 
+  /** At the game's address with no game started here: opened there (the
+   * Games screen's PLAY or OPEN ISO, a link, a reload) or brought back to it
+   * by the browser's Forward. The remembered disc goes back in, the camera
+   * at the TV (inside its glass from the Games screen); if the browser wants
+   * permission again, the TV asks for it. No disc remembered, or one whose
+   * last boot broke (bootMark.ts): the room, at the room's address, whose
+   * line says why. */
+  function atGamePath() {
+    setComing(true);
+    void last().then((r) => {
+      if (props.where().at !== "play") { setComing(false); return; }
+      if (r && mayStartByItself(r)) void resume(r).finally(() => setComing(false));
+      else {
+        setComing(false);
+        if (r) { setKept(r); setIdle(false); }
+        navigate(roomPath(props.where().root, "room"), { replace: true });
+      }
+    });
+  }
+
   /** The disc is in and can boot: the game comes up on the TV. The address
    * becomes the game's (`<room>/halo2`), so the browser's Back comes back to the room. */
   function play() {
-    if (props.where().at !== "play") { navigate(roomPath(props.where().root, "play")); pushed = true; }
+    // `pushed` first: the address's change runs the effect that tells this push from a Forward.
+    if (props.where().at !== "play") { pushed = true; navigate(roomPath(props.where().root, "play")); }
     setStage(null);
     setFetched(null);
     setBuilt(null);
@@ -905,9 +914,12 @@ export function Home(props: { where: Accessor<Where> }) {
   // The address left the game's (Back, Forward, or `back`): the room as it was.
   // Not deferred: deferred, the first change's `was` is undefined, so a page
   // opened at the game's address (a reload, a link, Games' PLAY) never left
-  // it, and a disc waiting on its permission stayed on the TV.
+  // it, and a disc waiting on its permission stayed on the TV. The address
+  // back at the game's without `play` pushing it (the browser's Forward):
+  // as a reload there (`atGamePath`).
   createEffect(on(() => props.where().at, (now, was) => {
     if (was === "play" && now !== "play") { pushed = false; leave(); }
+    else if (was !== undefined && was !== "play" && now === "play" && !pushed) atGamePath();
   }));
 
   /** The room as it was before: the disc out, the game or the editor gone. */

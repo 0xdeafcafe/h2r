@@ -984,18 +984,11 @@ fn part_event(e: sim_effects::scene::PartEvent) -> frame_scene::effect::PartEven
     }
 }
 
-/// The seal's publish time: the host's clock. The web worker
-/// (wasm32-unknown-unknown) has no `Instant`, and its page draws each
-/// frame whole with no display-rate blend to time, so its scenes carry
-/// none (docs/runtime/web-runtime/wasm32-port.md, `native-render`).
-#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+/// The seal's publish time on the host's clock (`timeline::host_clock`,
+/// the page's `performance.now` in the web worker): the display-rate loop
+/// blends between two scenes by it, on both hosts.
 fn published_now() -> Option<Instant> {
     Some(Instant::now())
-}
-
-#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
-fn published_now() -> Option<Instant> {
-    None
 }
 
 /// After `render_frame_and_present`: seal and publish the scene.

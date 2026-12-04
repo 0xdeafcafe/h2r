@@ -1280,7 +1280,7 @@ pub fn register_late_for_profile(
         // coop.max_players: the host's co-op limit (docs/live/coop/live-coop.md 12).
         if let (Some(arm), Some(store)) = (&arm, &i.settings) {
             let n = arm.set_max_players(i64::from(crate::setting_defs::coop_max_players(store)));
-            if n != coop_probe::MAX_PLAYERS {
+            if n != coop_probe::CEILING {
                 eprintln!("coop-live: co-op takes up to {n} players (coop.max_players)");
             }
             // coop.join_in_progress: the host lets friends join a running

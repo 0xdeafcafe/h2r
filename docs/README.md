@@ -105,6 +105,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [agent-api-sim.md](extensions/agent/agent-api-sim.md): the agent API, bots, bounce routes, `player.goto` and `sim.*`
 - [agent-api-modes.md](extensions/agent/agent-api-modes.md): the agent API, Forge, Firefight, rules, variants and Theater
 - [agent-api-checks.md](extensions/agent/agent-api-checks.md): the agent API, `anim`, `collision`, traces, test maps and the tag store
+- [2026-12-03-ui-tree-and-navigation.md](extensions/agent/notes/2026-12-03-ui-tree-and-navigation.md): the widget tree, focus and press paths behind a proposed `ui.current` read and `ui.act` intent actions, traced from the retail image and the existing readers
 - [debug-menu.md](extensions/debug-menu/debug-menu.md): our in-game debug menu: an overlay over the game image, in the 8x8 font, over the same registries as `h2 agent` (built and unit tested, not yet seen in the game)
 - [contract-thin-transfers-flat-ram.md](runtime/contract-thin-transfers-flat-ram.md): spec for the first recompiler-contract change: calls and host calls that stay off the runner, and one-instruction guest memory with a fixup table and card marking; why the opt-in flat RAM is slower; slices, gates and measurements (design only)
 - [contract-thin-transfers-flat-ram-target.md](runtime/contract-thin-transfers-flat-ram-target.md): spec section 4: the flat memory model and the thin transfers
@@ -537,6 +538,11 @@ Reading and converting Halo 1 data:
 - [live-coop-test.md](live/coop/live-coop-test.md): `h2 coop test`, one command on one Mac
 - [live-coop-join.md](live/coop/live-coop-join.md): more than two players and join in progress
 - [live-coop-live.md](live/coop/live-coop-live.md): co-op over Live, latency and prediction
+- [live-coop-clankers.md](live/coop/live-coop-clankers.md): co-op Clankers: the assist brain, the seating and the pad's push in a synchronous world, the campaign as the brains hold it, and each player a hero or a Sangheili armour (built on tests; no game run yet)
+- [co-op roster census](live/coop/notes/2026-12-02-coop-roster-census.md): every campaign map's player representations and bipeds
+- [co-op Game Setup rows](live/coop/notes/2026-12-03-coop-game-setup-rows.md): the Cooperative Setup traced, Clanker Options in it for one player, and the skulls line under the level description
+- [the run's co-op lobby](live/coop/notes/2026-12-04-coop-lobby-registration.md): why a fast-tier co-op lobby hosted nobody (the disc-less profile plan took the lobby's slot), the checklist blind to `coop_live:` lines, and the fix
+- [the first co-op campaign start](live/coop/notes/2026-12-04-coop-campaign-start.md): retail's options check refused a co-op campaign's options (it wants one or two listed players), the hooks that show it two, the first start on the retail synchronous path, and the restart at the opening cinematic's end
 - [live-voice.md](platform/voice/live-voice.md): voice chat, voice messages and the mute list: how the title does voice, and the host design (design only, not built)
 - [live-voice-host.md](platform/voice/live-voice-host.md): voice host design
 - [live-gamestate.md](retail/live-gamestate.md): retail game-state addresses and layouts for the scoreboard and map

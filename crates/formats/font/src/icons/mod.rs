@@ -248,6 +248,22 @@ pub const ALIAS_BASES: [(IconSet, u16); 5] = [
 /// The retail code unit of the first button glyph.
 pub const FIRST_BUTTON_UNIT: u16 = 0xe100;
 
+/// Where the keyboard set keeps the keycaps of the menu key layer
+/// (`input::bindings::MENU_KEYS`): a button the layer presses with another
+/// key than its binding, drawn with that key's label and shown while a
+/// menu owns the pad. Past the Steam set, before the medals (U+E2A0).
+pub const MENU_KEY_UNITS: [(u16, Button); 1] = [(0xe292, Button::B)];
+
+/// The menu layer's code unit for the button at retail `unit`, if it has
+/// one.
+pub fn menu_key_unit(unit: u16) -> Option<u16> {
+    let button = BUTTON_UNITS.iter().find(|(u, _)| *u == unit)?.1;
+    MENU_KEY_UNITS
+        .iter()
+        .find(|(_, b)| *b == button)
+        .map(|(u, _)| *u)
+}
+
 /// Where `set` keeps its glyph for the button at retail `unit`.
 pub fn alias_unit(set: IconSet, unit: u16) -> u16 {
     match ALIAS_BASES.iter().find(|(s, _)| *s == set) {
@@ -370,6 +386,17 @@ pub fn icon(set: IconSet, button: Button, height: u16, keys: &KeyLabels) -> Opti
 /// Whether the code units the sets use are unused in `font`: unmapped, a
 /// record with no bitmap, or the filler record many private-use units share.
 pub fn alias_range_free(font: &Font<'_>) -> bool {
+    units_free(
+        font,
+        ALIAS_BASES
+            .iter()
+            .flat_map(|(_, base)| *base..*base + BUTTON_UNITS.len() as u16),
+    )
+}
+
+/// Whether every one of `units` is unused in `font` (see
+/// [`alias_range_free`]).
+fn units_free(font: &Font<'_>, mut units: impl Iterator<Item = u16>) -> bool {
     // The retail icon range ends in a uniform filler tail. Merely sharing a
     // record is not enough: a real symbol can have several Unicode aliases.
     let filler = font.glyph_index(0xe3ff);
@@ -378,16 +405,46 @@ pub fn alias_range_free(font: &Font<'_>) -> bool {
     let button_filler = BUTTON_UNITS
         .iter()
         .any(|(u, _)| font.glyph_index(*u) == filler);
-    ALIAS_BASES.iter().all(|(_, base)| {
-        (*base..*base + BUTTON_UNITS.len() as u16).all(|unit| {
-            let index = font.glyph_index(unit);
-            index == 0
-                || (uniform_tail && !button_filler && index == filler)
-                || font
-                    .record(index)
-                    .is_ok_and(|r| r.width == 0 || r.height == 0)
-        })
+    units.all(|unit| {
+        let index = font.glyph_index(unit);
+        index == 0
+            || (uniform_tail && !button_filler && index == filler)
+            || font
+                .record(index)
+                .is_ok_and(|r| r.width == 0 || r.height == 0)
     })
+}
+
+/// Replacements that add the menu layer's keycaps to `font`
+/// ([`MENU_KEY_UNITS`]), each labelled from `menu_keys` and sized like
+/// the retail glyph of its button, as [`replacements`] sizes the sets. A
+/// button with no entry in `menu_keys` is skipped, and a font that
+/// already uses those code units is left alone (the result is empty).
+pub fn menu_replacements(font: &Font<'_>, menu_keys: &KeyLabels) -> Vec<Replacement> {
+    if !units_free(font, MENU_KEY_UNITS.iter().map(|(u, _)| *u)) {
+        return Vec::new();
+    }
+    MENU_KEY_UNITS
+        .iter()
+        .filter_map(|&(unit, button)| {
+            let retail = FIRST_BUTTON_UNIT + BUTTON_UNITS.iter().position(|(_, b)| *b == button)? as u16;
+            let index = font.glyph_index(retail);
+            let record = font.record(index).ok()?;
+            if index == 0 || record.width == 0 || record.height == 0 {
+                return None;
+            }
+            let icon = icon(IconSet::Keyboard, button, record.height, menu_keys)?;
+            Some(Replacement {
+                unit,
+                width: icon.width,
+                height: icon.height,
+                advance: icon.width as i16,
+                x_offset: record.x_offset,
+                y_offset: Some(record.y_offset),
+                pixels: icon.pixels,
+            })
+        })
+        .collect()
 }
 
 /// Replacements that add every set to `font`, each at its own code units.

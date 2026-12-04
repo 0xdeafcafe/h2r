@@ -20,7 +20,7 @@
 //!
 //! With no bots every hook returns at once.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use guest_layout::points;
@@ -63,6 +63,35 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// The co-op campaign this console hosts on the synchronous path, as the
+/// Clankers' brains hold it (docs/live/coop/live-coop-clankers.md): the
+/// people in it, the players whose machine is no phantom's, and the
+/// campaign's gather leash. `None` outside one.
+pub(crate) fn coop_context(
+    m: &dyn guest_layout::GuestMemory,
+    phantoms: &bots::phantom::Phantoms,
+) -> Option<bots::coop::Context> {
+    use guest_layout::view::players;
+    bots::phantom::session::coop_session(m).ok()?;
+    let players = players::array(m).ok()??;
+    let mut humans = Vec::new();
+    for index in 0..bots::phantom::session::MAX {
+        let Ok(Some(player)) = players.get_absolute(m, index as i32) else {
+            continue;
+        };
+        let (Ok(true), Ok(machine)) = (player.listed(m), player.machine(m)) else {
+            continue;
+        };
+        if !phantoms.stands_for(machine) {
+            humans.push(index);
+        }
+    }
+    Some(bots::coop::Context {
+        humans,
+        leash: crate::coop_players::LEASH,
+    })
+}
+
 impl hooks::Feature for Bots {
     fn manifest(&self) -> Manifest {
         Manifest::new(ID, "Bots (Clankers)").doc("docs/live/bots/bots.md")
@@ -95,6 +124,9 @@ impl hooks::Feature for Bots {
         let phantoms = self.phantoms.clone();
         let workspace = b.guest_alloc(retail_input::WORK_BYTES, runtime::guest::Permissions::RW)?;
         let input = Arc::new(std::sync::Mutex::new(None));
+        // The co-op campaign's push shares the builder: a handle of its
+        // own, the gather's closure taking the other.
+        let input_for_coop = Arc::clone(&input);
         // impl.sim.phantom-alias picks the path; the input stage and the
         // builder's body always run in Rust (docs/live/sim-bench/sim-phantom-build.md).
         let path = retail_input::path_for(b.switches());
@@ -125,6 +157,66 @@ impl hooks::Feature for Bots {
                                 )
                             })
                             .await
+                    })
+                })
+            },
+        );
+
+        // A co-op campaign's Clankers (docs/live/coop/live-coop-clankers.md,
+        // "The pad in a synchronous world"): nobody gathers a slot there.
+        // The player-control preparation runs as it is, which stores the
+        // people's actions for the frame's ticks; then each Clanker's is
+        // stored in its slot beside them. Only the host of a campaign on
+        // the synchronous path, with Clankers. The same builder and
+        // workspace as the gather's: the two never act in one game.
+        let (phantoms, input) = (
+            self.phantoms.clone(),
+            Arc::clone(&input_for_coop),
+        );
+        let scratch = b.guest_alloc(
+            bots::phantom::session::at::ACTION_SIZE as u32,
+            runtime::guest::Permissions::RW,
+        )?;
+        let path = retail_input::path_for(b.switches());
+        let reentry = Arc::new(AtomicBool::new(false));
+        b.raw().before(
+            &points::PLAYER_CONTROL_PREPARE,
+            "phantoms: a co-op campaign's Clankers act",
+            move |c| {
+                if reentry.load(Ordering::SeqCst) {
+                    return Ok(Flow::Continue);
+                }
+                let rt = Arc::clone(c.ctx.runtime());
+                let (dt, ticks) = (c.arg_u32("dt"), c.arg_u32("ticks"));
+                if bots::phantom::session::coop_session(&*rt.memory()).is_err()
+                    || phantoms.is_empty()
+                    || dt.is_none()
+                    || ticks.is_none()
+                {
+                    return Ok(Flow::Continue);
+                }
+                let (dt, ticks) = (dt.unwrap_or(0), ticks.unwrap_or(0));
+                let (phantoms, input, reentry) = (phantoms.clone(), Arc::clone(&input), Arc::clone(&reentry));
+                let cpu = *c.cpu;
+                c.answer_async(move |cx| {
+                    Box::pin(async move {
+                        reentry.store(true, Ordering::SeqCst);
+                        let r = cx
+                            .call(
+                                guest_layout::entry::GuestCall::new(
+                                    points::PLAYER_CONTROL_PREPARE.base,
+                                )
+                                .args([dt, ticks]),
+                            )
+                            .await;
+                        reentry.store(false, Ordering::SeqCst);
+                        let r = r?;
+                        let _ = phantoms
+                            .push_coop(cx.clone(), scratch, |sample| {
+                                retail_input::gather(&input, &rt, workspace, path, cpu, sample, &cx)
+                            })
+                            .await;
+                        Ok(guest_layout::entry::Ret::new(r.eax, 8))
                     })
                 })
             },
@@ -228,6 +320,10 @@ impl hooks::Feature for Bots {
                 let mut mem = rt.memory();
                 load_map_data(&map, &reader, &mem);
                 let result = phantoms.tick(&mut *mem, f);
+                // A co-op campaign this console hosts with Clankers: the
+                // people they assist and the campaign's leash for their
+                // brains (docs/live/coop/live-coop-clankers.md).
+                bots::coop::set_context(coop_context(&*mem, &phantoms));
                 let lobby = bots::lobby::membership(&*mem).ok().map(|facts| {
                     let n = bots::lobby::lobby_players(&*mem, &facts).ok().flatten();
                     (facts, n)

@@ -21,7 +21,10 @@
 //! (16 hex digits of the map's SHA-256 and of [`cache_key`]), the
 //! overlay's bytes, and a receipt beside it, `.json`, with the full key,
 //! the splice's SHA-256 and where its runs go, so a second read is a cache
-//! hit and a changed map, package or builder builds anew. A map that fails
+//! hit and a changed map, package or builder builds anew. Without a cache
+//! (the browser) the map is named by its name and length, not its bytes
+//! (`base_id`): nothing outlives the process, and hashing the whole map on
+//! every open is most of a menu's load there. A map that fails
 //! to build is served unchanged and named once on stderr;
 //! [`PackageRewrite::served`] keeps what happened to each map for
 //! `packages.list`.
@@ -475,9 +478,7 @@ impl PackageRewrite {
             merge(&self.served, &name, record);
             return Ok(None);
         }
-        let base = original
-            .sha256()
-            .map_err(|e| format!("reading the map: {e}"))?;
+        let base = self.base_id(&name, original)?;
         // What the map takes. A read that found packages off for it remembers
         // them by the key over every package asked for. Otherwise the cache
         // under that key is tried first: a map built with a package refused
@@ -581,6 +582,22 @@ impl PackageRewrite {
             from_cache: false,
             file,
         }))
+    }
+
+    /// What names the base map in the keys. With a cache, the map's SHA-256:
+    /// the cache outlives the process and the map can change between runs.
+    /// Without one (the browser), its name and length: the keys only name
+    /// the map within this process (`settled`), so hashing every byte of it,
+    /// tens to hundreds of megabytes on each open, buys nothing.
+    fn base_id(&self, name: &str, original: Base<'_>) -> Result<Sha256, String> {
+        if self.cache.is_some() {
+            return original.sha256().map_err(|e| format!("reading the map: {e}"));
+        }
+        let mut h = content::Hasher::default();
+        h.update(b"H2 package base, uncached v1\0");
+        h.update(name.as_bytes());
+        h.update(&original.len().to_le_bytes());
+        Ok(h.finish())
     }
 
     fn name_once(&mut self, name: &str, why: &str) {
