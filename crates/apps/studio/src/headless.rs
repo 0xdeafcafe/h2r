@@ -2393,8 +2393,9 @@ mod tests {
         app.dispatch(Action::OpenSource(map));
         app.dispatch(Action::CloseDoc(Doc::Map));
         assert_eq!(app.front_doc(), None);
+        app.set_scope(crate::app::shell::Scope::Disc);
         h.frames(&mut app, 4).unwrap();
-        h.scene.find("win:###browser").unwrap();
+        h.scene.find("win:disc-browser").unwrap();
         assert_eq!(
             shown(&h),
             [
@@ -2404,8 +2405,8 @@ mod tests {
                 "tag:weap:objects\\weapons\\rifle",
             ]
         );
-        // The variants of the differing bitmap are lines under its row.
-        h.scene.find("##browser-tag:bitm:objects\\pixels-v-1").unwrap();
+        // A tag which differs between maps still occupies one row.
+        assert!(h.scene.find("##browser-tag:bitm:objects\\pixels-v-1").is_err());
         // The rifle's package edit is its badge.
         h.scene.find("[edited by kit-test]").unwrap();
 
@@ -2422,15 +2423,11 @@ mod tests {
         h.step(&mut app, &Step::Type("weapons rifle".into())).unwrap();
         h.frames(&mut app, 2).unwrap();
         assert_eq!(shown(&h), ["tag:weap:objects\\weapons\\rifle"]);
-        // The Packages root lists the set. The click takes the focus from
-        // the search box first, so the cleared query is not written back.
-        h.step(&mut app, &Step::Click("##browser-root-1".into(), Button::Left))
-            .unwrap();
-        h.studio.browser.query.clear();
+        // Packages have a workspace outside the tag catalogue.
+        app.set_scope(crate::app::shell::Scope::Package);
         h.frames(&mut app, 2).unwrap();
         assert!(h.studio.browser.shown.contains(&"package:kit-test".to_owned()));
-        h.step(&mut app, &Step::Click("##browser-root-0".into(), Button::Left))
-            .unwrap();
+        app.set_scope(crate::app::shell::Scope::Disc);
         h.studio.browser.kind = Some("Maps".into());
         h.frames(&mut app, 2).unwrap();
 

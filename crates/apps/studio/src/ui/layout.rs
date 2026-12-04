@@ -200,7 +200,7 @@ impl Keys {
                 engine.into_iter().map(|tool| &tool.inspector).collect(),
             ),
             Scope::Disc => (
-                vec![&p.browser, &self.tags],
+                vec![&self.tags, &p.browser],
                 vec![&self.anim, &self.sound, &p.viewport],
                 vec![&p.inspector],
             ),

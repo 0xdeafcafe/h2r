@@ -500,7 +500,10 @@ impl Studio {
             let map = app.loaded_map().or_else(|| app.loaded_halo1());
             let opened = self.previous_surface.is_some() && self.previous_map.as_deref() != map;
             let asked = match scope {
-                Scope::Disc => (changed || reset).then_some(MapTab::Tags),
+                Scope::Disc if matches!(app.front_doc(), Some(Doc::Tag(_))) || app.browsing().is_some() => {
+                    (changed || reset).then_some(MapTab::Tags)
+                }
+                Scope::Disc => None,
                 _ if surface == Surface::Scripts => (changed || reset).then_some(MapTab::Scripts),
                 // A Forge variant in front: the outliner taking the focus
                 // would bring the map's tab forward in its place.
@@ -699,7 +702,7 @@ impl Studio {
             } else if id == "disc-browser" {
                 self.browser.show_library();
             } else if id == "package-browser" {
-                self.browser.show_packages();
+                self.browser.keep_package_scope();
             } else if id == "disc-vr-poses" {
                 self.browser.show_vr_poses();
                 id = "disc-browser".into();
@@ -1883,9 +1886,9 @@ impl Studio {
     /// shows it in the browser.
     fn problems_window(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         if let Some(asset) = app.problems.reveal.take() {
+            let package = asset.starts_with("package:") || asset.starts_with("item:");
+            open_panel(app, if package { "packages" } else { "browser" });
             self.browser.reveal(&asset);
-            let browser = layout::focus_name(&self.keys.panels(self.scope).browser);
-            ui.set_window_focus(Some(browser.as_str()));
         }
         let mut st = std::mem::take(&mut self.problems);
         let focus = st.focus > 0;
