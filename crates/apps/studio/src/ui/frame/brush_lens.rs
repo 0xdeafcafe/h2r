@@ -56,10 +56,20 @@ pub(super) fn window(ui: &Ui, app: &mut App, r: Rect, rest: &str) {
     });
 }
 
+/// The section's title: the brush's id once, with its kind after it only
+/// when the kind says something the id does not.
+fn section_title(id: &str, kind: &str) -> String {
+    if kind.is_empty() || kind.eq_ignore_ascii_case(id) {
+        format!("BRUSH  {id}")
+    } else {
+        format!("BRUSH  {id}  {kind}")
+    }
+}
+
 /// The rows, and the edit asked for.
 fn body(ui: &Ui, s: &Settings) -> Option<Edit> {
     let mut edit = None;
-    theme::section(ui, format!("BRUSH  {}  {}", s.id, s.kind));
+    theme::section(ui, section_title(&s.id, &s.kind));
     let on = usize::from(s.form == Form::Cut);
     if let Some(i) = controls::segmented(ui, &["Solid", "Cut"], "brush-form", on) {
         edit = Some(Edit::Form(if i == 1 { Form::Cut } else { Form::Structure }));

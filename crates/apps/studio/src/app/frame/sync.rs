@@ -53,13 +53,23 @@ impl App {
     /// frames the whole map from above at an angle.
     fn open_level(&mut self) {
         let level = self.loaded_map().map(str::to_owned);
-        if level == self.frame.level_seen {
+        // The World frames the whole level the moment it is open, whether
+        // or not its scenario is known yet (`Session::frame_all`: the
+        // structure's bounds, else the placements').
+        if level != self.frame.level_seen {
+            self.frame.level_seen = level.clone();
+            self.frame.level_started = None;
+            if level.is_some() {
+                self.session.frame_all();
+            }
+        }
+        if level == self.frame.level_started {
             return;
         }
-        self.frame.level_seen = level.clone();
         let (Some(map), Some(key)) = (level, self.scenario_key()) else {
             return;
         };
+        self.frame.level_started = Some(map.clone());
         self.frame.chain.restore(None);
         self.frame.chain.hop(Link {
             address: Address::tag(&key),
@@ -67,7 +77,6 @@ impl App {
             selection: None,
             scope: Scope::Level(map),
         });
-        self.session.frame_all();
     }
 
     /// Run once a frame before the frame draws.

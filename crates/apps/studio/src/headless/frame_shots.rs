@@ -71,6 +71,10 @@ fn shot(h: &mut Headless, app: &mut App, dir: &Path, name: &str) {
     // Every control is one of the kinds and looks like it ("Controls").
     let mut found = crate::ui::controls::check(&h.scene.items, &h.controls);
     found.extend(crate::ui::controls::check_chips(&h.chips));
+    // No text of the World's overlay over another, or off its picture, and
+    // no empty kind listed while Show empty kinds is off.
+    found.extend(crate::ui::controls::check_overlay(&h.overlay, rect(h, "viewport")));
+    found.extend(crate::ui::controls::check_empty_kinds(&h.scene.items, h.studio.outline_empty));
     assert!(found.is_empty(), "{name}: {found:#?}");
 }
 
@@ -114,6 +118,9 @@ fn the_frame_screens_render_with_one_shape() {
     assert_eq!(app.scenario_link(), Some(0));
     assert!(rect(&h, "bench-scenario").is_some(), "the scenario's own lens");
     assert!(rect(&h, "viewport").is_some(), "Here is the map");
+    // Opened, the World is framed on the level (`Session::frame_all`: the
+    // angled view from above), not left on the default camera.
+    assert_eq!(app.session.camera().pitch, 0.85, "opening a level frames all of it");
 
     // Block-out mode (blockout.md, "The block-out tools"): the courtyard's
     // brushes over the grid, with the gauges stood at the origin and the

@@ -213,6 +213,35 @@ fn lenses(a: &Address) -> Vec<(&'static str, &'static str)> {
     }
 }
 
+/// Where a node reaches and comes from, each fact once: "not in the tree"
+/// and "unknown" say nothing to a user, and a level's own node (`this
+/// level`, from `level`) says its origin in its reach.
+fn place_facts(reach: &str, origin: &str) -> Vec<String> {
+    let mut facts: Vec<String> = Vec::new();
+    for (v, none) in [(reach, "not in the tree"), (origin, "unknown")] {
+        if v.is_empty() || v == none || facts.iter().any(|f| f == v) {
+            continue;
+        }
+        if v == "level" && reach == "this level" {
+            continue;
+        }
+        facts.push(v.to_owned());
+    }
+    facts
+}
+
+#[cfg(test)]
+mod place_tests {
+    use super::place_facts;
+
+    #[test]
+    fn a_level_local_node_says_its_level_once() {
+        assert_eq!(place_facts("this level", "level"), vec!["this level"]);
+        assert_eq!(place_facts("3 maps", "disc"), vec!["3 maps", "disc"]);
+        assert!(place_facts("not in the tree", "unknown").is_empty());
+    }
+}
+
 /// The level's lenses at Here.
 const LEVEL_LENSES: [&str; 4] = ["Playtest", "Cinematics", "Scripts", "Live"];
 
@@ -432,9 +461,8 @@ impl Studio {
                 controls::readout(ui, &title, Some(t.colour()));
                 // Where it reaches and comes from, when the Index knows;
                 // "not in the tree" and "unknown" say nothing to a user.
-                let known = |v: String, none: &str| if v == none { String::new() } else { v };
-                let place = [known(s("reach_text"), "not in the tree"), known(s("origin"), "unknown")];
-                let place: Vec<&str> = place.iter().map(String::as_str).filter(|v| !v.is_empty()).collect();
+                let place = place_facts(&s("reach_text"), &s("origin"));
+                let place: Vec<&str> = place.iter().map(String::as_str).collect();
                 if !place.is_empty() {
                     ui.same_line();
                     controls::readout(ui, &place.join("   "), None);

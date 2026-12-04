@@ -18,6 +18,7 @@ use scenario_edit::render::Vertex;
 
 use super::{Pointer, Press};
 use crate::app::App;
+use crate::ui::controls;
 use crate::app::blockout::{self as bo, Drag};
 use crate::app::blockout_tools::{self as tools, Gesture};
 
@@ -327,16 +328,49 @@ fn paint_grid(list: &DrawListMut<'_>, s: &Screen<'_>, doc: &blockout_build::Docu
     }
 }
 
-/// The figures and the ring of the gauges, stood where the cursor meets the grid.
-fn paint_gauges(list: &DrawListMut<'_>, s: &Screen<'_>, g: &blockout_build::Gauges, at: Vec3) {
+/// Where each label (anchor x, wanted y, width) is drawn so none overlaps
+/// another: in order of height, a label that would sit within `line` of an
+/// earlier one it overlaps sideways moves down below it. One y per label,
+/// in the order given.
+fn stack_labels(labels: &[(f32, f32, f32)], line: f32) -> Vec<f32> {
+    let mut order: Vec<usize> = (0..labels.len()).collect();
+    order.sort_by(|&a, &b| labels[a].1.total_cmp(&labels[b].1));
+    let mut placed: Vec<(usize, f32)> = Vec::new();
+    for i in order {
+        let (x, mut y, w) = labels[i];
+        loop {
+            let hit = placed.iter().find(|&&(j, yj)| {
+                let (xj, _, wj) = labels[j];
+                x < xj + wj && xj < x + w && (y - yj).abs() < line
+            });
+            match hit {
+                Some(&(_, yj)) => y = yj + line,
+                None => break,
+            }
+        }
+        placed.push((i, y));
+    }
+    let mut out = vec![0.0; labels.len()];
+    for (i, y) in placed {
+        out[i] = y;
+    }
+    out
+}
+
+/// The figures and the ring of the gauges, stood where the cursor meets the
+/// grid. Their labels are stacked so none overlaps another, a leader line
+/// joining a moved one to its figure.
+fn paint_gauges(ui: &Ui, list: &DrawListMut<'_>, s: &Screen<'_>, g: &blockout_build::Gauges, at: Vec3) {
     let o = blockout_build::gauges::overlay(g, at);
+    // (anchor on screen, colour, text)
+    let mut labels: Vec<([f32; 2], [f32; 4], String)> = Vec::new();
     for f in &o.figures {
         let lo = [f.at[0] - f.size[0] * 0.5, f.at[1] - f.size[1] * 0.5, f.at[2]];
         let hi = [f.at[0] + f.size[0] * 0.5, f.at[1] + f.size[1] * 0.5, f.at[2] + f.size[2]];
         let colour = if f.name == "stand" || f.name == "crouch" { STAND } else { VEHICLE };
         wire_box(list, s, box_corners(lo, hi), colour, 1.5);
         if let Some(p) = s.at([f.at[0], f.at[1], hi[2]]) {
-            list.add_text([p[0] + 4.0, p[1] - 14.0], colour, format!("{} {:.0} u", f.name, f.size[2] * 100.0));
+            labels.push((p, colour, format!("{} {:.0} u", f.name, f.size[2] * 100.0)));
         }
     }
     for r in &o.rings {
@@ -348,8 +382,19 @@ fn paint_gauges(list: &DrawListMut<'_>, s: &Screen<'_>, g: &blockout_build::Gaug
             line(list, s, around(k), around(k + 1), RING, 1.0);
         }
         if let Some(p) = s.at(around(0)) {
-            list.add_text([p[0] + 4.0, p[1] - 14.0], RING, format!("{} {:.0} u", r.name, r.radius * 100.0));
+            labels.push((p, RING, format!("{} {:.0} u", r.name, r.radius * 100.0)));
         }
+    }
+    let line_h = ui.calc_text_size("Ag")[1] + 3.0;
+    let wanted: Vec<(f32, f32, f32)> =
+        labels.iter().map(|(p, _, t)| (p[0] + 4.0, p[1] - 14.0, ui.calc_text_size(t)[0])).collect();
+    let ys = stack_labels(&wanted, line_h);
+    for ((anchor, colour, text), (&(x, y0, w), y)) in labels.iter().zip(wanted.iter().zip(ys)) {
+        if (y - y0).abs() > 0.5 {
+            list.add_line([anchor[0], anchor[1]], [x, y + line_h * 0.5], *colour).thickness(1.0).build();
+        }
+        list.add_text([x, y], *colour, text);
+        controls::record_overlay(text, [x, y], [w, ui.calc_text_size("Ag")[1]]);
     }
 }
 
@@ -364,7 +409,7 @@ pub(crate) fn overlay(ui: &Ui, app: &App, camera: &Camera, origin: [f32; 2], siz
 
     paint_grid(&list, &s, doc);
     if let Some(g) = &b.gauges {
-        paint_gauges(&list, &s, g, b.cursor.unwrap_or([0.0; 3]));
+        paint_gauges(ui, &list, &s, g, b.cursor.unwrap_or([0.0; 3]));
     }
 
     // Cuts are not in the built faces: shown as wire.
@@ -425,15 +470,27 @@ pub(crate) fn overlay(ui: &Ui, app: &App, camera: &Camera, origin: [f32; 2], siz
         list.add_text([p[0] + 6.0, p[1] - 16.0], GHOST, n);
     }
 
+    // Chips stack up from the foot of the picture, over the readout line
+    // (`tool_options::footer`) when it is on; each is cut to the picture's
+    // width with its whole text in a tooltip, so none runs off an edge or
+    // over another line.
+    let room = (size[0] - 30.0).max(40.0);
     let chip = |at: [f32; 2], text: &str| {
-        let [w, h] = ui.calc_text_size(text);
-        list.add_rect([at[0] - 5.0, at[1] - 3.0], [at[0] + w + 5.0, at[1] + h + 3.0], CHIP_FILL)
-            .filled(true)
-            .rounding(4.0)
-            .build();
-        list.add_text(at, CHIP_TEXT, text);
+        let shown = controls::fit_text(ui, text, room);
+        let [w, h] = ui.calc_text_size(&shown);
+        let (lo, hi) = ([at[0] - 5.0, at[1] - 3.0], [at[0] + w + 5.0, at[1] + h + 3.0]);
+        list.add_rect(lo, hi, CHIP_FILL).filled(true).rounding(4.0).build();
+        list.add_text(at, CHIP_TEXT, &shown);
+        controls::record_overlay(&shown, at, [w, h]);
+        let m = ui.io().mouse_pos();
+        if shown != text && m[0] >= lo[0] && m[0] <= hi[0] && m[1] >= lo[1] && m[1] <= hi[1] {
+            ui.tooltip_text(text);
+        }
     };
     let mut y = origin[1] + size[1] - 26.0;
+    if app.tool_options.readout {
+        y -= 24.0;
+    }
     if let Some(e) = &b.gauges_error {
         let short: String = e.chars().take(110).collect();
         chip([origin[0] + 10.0, y], &format!("Gauges not drawn: {short}"));
@@ -460,6 +517,16 @@ mod tests {
             .expect("a structure");
         let starter = blockout_build::Starter::builtin().expect("the starter set");
         blockout_build::build(&doc, &starter).expect("the courtyard builds")
+    }
+
+    #[test]
+    fn gauge_labels_stack_so_none_overlaps() {
+        // Three labels at one anchor, a fourth far to the side.
+        let ys = stack_labels(&[(10.0, 50.0, 80.0), (10.0, 52.0, 70.0), (10.0, 51.0, 90.0), (400.0, 51.0, 60.0)], 15.0);
+        let mut near = [ys[0], ys[1], ys[2]];
+        near.sort_by(f32::total_cmp);
+        assert!(near[1] - near[0] >= 15.0 && near[2] - near[1] >= 15.0, "{ys:?}");
+        assert_eq!(ys[3], 51.0, "a label clear sideways stays put");
     }
 
     #[test]

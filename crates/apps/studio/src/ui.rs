@@ -190,7 +190,7 @@ pub struct Studio {
     /// The level's lens at Here (`frame::LEVEL_LENSES`).
     level_lens: usize,
     /// The Outline lists kinds with no placement too.
-    outline_empty: bool,
+    pub(crate) outline_empty: bool,
     /// The Links column, read once per link shown.
     links: Option<(crate::app::graph::Address, Option<serde_json::Value>)>,
     package: package::PackageUi,
@@ -1131,22 +1131,12 @@ impl Studio {
                 ),
                 None => (Some("Select a placement"), Some("Select a placement")),
             };
-            let d = ui.begin_disabled_with_cond(add.is_some());
-            if ui.button(format!("{} Duplicate", icon::COPY)) {
+            if controls::action_off(ui, &format!("{} Duplicate", icon::COPY), "outline-duplicate", add) {
                 actions.push(Action::Duplicate);
             }
-            d.end();
-            if let Some(why) = add {
-                ui.set_item_tooltip(why);
-            }
             ui.same_line();
-            let d = ui.begin_disabled_with_cond(remove.is_some());
-            if ui.button(format!("{} Delete", icon::TRASH)) {
+            if controls::action_off(ui, &format!("{} Delete", icon::TRASH), "outline-delete", remove) {
                 actions.push(Action::Delete);
-            }
-            d.end();
-            if let Some(why) = remove {
-                ui.set_item_tooltip(why);
             }
             if many {
                 ui.same_line();
@@ -1300,9 +1290,9 @@ impl Studio {
                         }
                     }
                 }
-                volume_outliner(ui, session, &filter, &mut self.volume_shown, actions);
+                volume_outliner(ui, session, &filter, show_empty, &mut self.volume_shown, actions);
                 blockout::outline(ui, &app.blockout, &filter, &mut self.blockout_shown, &mut brush_pick);
-                label_place = ground_outliner(ui, session, &filter, ground_state, actions);
+                label_place = ground_outliner(ui, session, &filter, show_empty, ground_state, actions);
         });
                 if let Some(id) = brush_pick {
                     app.blockout_pick(&id);
@@ -1846,6 +1836,7 @@ fn volume_outliner(
     ui: &Ui,
     session: &scenario_edit::Session,
     filter: &str,
+    show_empty: bool,
     shown_volume: &mut Option<usize>,
     actions: &mut Vec<Action>,
 ) {
@@ -1860,6 +1851,10 @@ fn volume_outliner(
         .filter(|&i| outliner::matches(filter, "Volumes", &volumes.caption(i), i))
         .collect();
     if !filter.is_empty() && shown.is_empty() {
+        return;
+    }
+    // A kind with nothing placed is listed only on ask, as the blocks are.
+    if total == 0 && !show_empty && !reveal {
         return;
     }
     let count = if filter.is_empty() {
@@ -1909,6 +1904,7 @@ fn ground_outliner(
     ui: &Ui,
     session: &scenario_edit::Session,
     filter: &str,
+    show_empty: bool,
     state: crate::app::ground::GroundState,
     actions: &mut Vec<Action>,
 ) -> Option<scenario_edit::LabelKind> {
@@ -1920,6 +1916,11 @@ fn ground_outliner(
         .filter(|k| outliner::matches(filter, "AI and objectives", k.title(), 0))
         .collect();
     if !filter.is_empty() && shown.is_empty() {
+        return None;
+    }
+    // Nothing placed: listed only on ask (and **Show empty kinds** is where
+    // Build AI ground and the label rows are then found).
+    if labels.is_empty() && !show_empty {
         return None;
     }
     let mut node = ui

@@ -36,6 +36,8 @@ pub struct Headless {
     pub controls: Vec<crate::ui::controls::Drawn>,
     /// The row chips the last frame drew, with their groups' types.
     pub chips: Vec<crate::ui::controls::Chip>,
+    /// The text the World overlay drew, with its rectangles.
+    pub overlay: Vec<crate::ui::controls::OverlayText>,
     /// Numbered boxes drawn over the frame: (target, badge text).
     pub callouts: Vec<(String, String)>,
     /// Where the scripted mouse is, in points.
@@ -101,6 +103,7 @@ impl Headless {
             scene: Scene::default(),
             controls: Vec::new(),
             chips: Vec::new(),
+            overlay: Vec::new(),
             callouts: Vec::new(),
             mouse: [-1.0e4, -1.0e4],
             ctx,
@@ -162,6 +165,7 @@ impl Headless {
         };
         self.controls = crate::ui::controls::drawn();
         self.chips = crate::ui::controls::chips();
+        self.overlay = crate::ui::controls::overlay_texts();
         draw_callouts(ui, &self.scene, &self.callouts);
         let view = self.target.create_view(&Default::default());
         let mut enc = self.device.create_command_encoder(&Default::default());

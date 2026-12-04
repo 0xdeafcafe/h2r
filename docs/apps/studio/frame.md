@@ -81,6 +81,10 @@ and one meaning; nothing else on those rows is clickable.
 
 | Rule | |
 |---|---|
+| One lens | a segmented control of one option is not drawn (`controls::segmented`): a lone lens is no tab bar |
+| Off actions | an action that cannot be done now is greyed with its reason in a one-line tooltip (`controls::action_off`), as the Outline's **Duplicate** and **Delete** with nothing picked |
+| Say it once | a header names each fact once: the kind after an id only when it differs from it, and a level's own node says `this level` without its origin `level` (`place_facts`) |
+| World text | text the World's overlay draws (gauge labels, the block-out hint) overlaps no other and stays inside the picture: gauge labels stack with a leader line, the hint sits over the readout line, cut with `controls::fit_text` and whole in its tooltip |
 | Off options | a segmented option that cannot be picked is greyed and says why in a one-line tooltip (`segmented_off`, `Some(reason)` per option); a click on it picks nothing. The stage strips (Draft, Game, Diff) turn Game and Diff off while no game is paired |
 | Names | no two controls on screen share a name (the text without its mark or count, any case): the drawer's **All patches** is not the Bench's **Patches** lens |
 | Actions | never in the middle of a navigation row: a row of tabs holds tabs only |
@@ -97,17 +101,20 @@ of the global bar, the chain row, the Bench header or the drawer row drawn
 without a kind, a control whose look is not its kind's (a ▾ off a menu, a
 … off a picker, ASCII `...`, `< x >`), two controls with one name, or a
 chip equal to its group's type fails them.
+The gate also fails World overlay text that overlaps other text or runs off
+the picture (`controls::check_overlay`), and a kind listed with nothing in
+it (`  (0)`) while **Show empty kinds** is off (`controls::check_empty_kinds`).
 
 ## Opening a level
 
 Opening a level is the way in to editing it (`App::open_level`,
 `app/frame/sync.rs`): Here is the whole map, the camera framed on the
-level's bounds from above at an angle (`Session::frame_all`), and the
+level's bounds from above at an angle (`Session::frame_all`, the moment the level is open, before its scenario is known), and the
 chain's first link is the level's scenario (`scnr`) on the Bench. Its
 **Scenario** lens says what the Outline does not: spawns and objectives
 in a line, the scripts and cinematics counts, the level's size and its
 BSPs, each row opening its thing (the Outline lists every placement by
-kind, and hides the kinds with none behind **Show empty kinds**); **Scripts** and **Cinematics** are its
+kind, and hides the kinds with none, Volumes and AI and objectives included, behind **Show empty kinds**); **Scripts** and **Cinematics** are its
 next lenses, then the tag's own. A click on anything in the picture or the
 Outline is a hop from the scenario; clearing the pick, or Back, returns to
 it.

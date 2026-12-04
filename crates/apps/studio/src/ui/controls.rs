@@ -63,6 +63,64 @@ pub struct Chip {
 thread_local! {
     static DRAWN: RefCell<Option<Vec<Drawn>>> = const { RefCell::new(None) };
     static CHIPS: RefCell<Option<Vec<Chip>>> = const { RefCell::new(None) };
+    static OVERLAY: RefCell<Option<Vec<OverlayText>>> = const { RefCell::new(None) };
+}
+
+/// A line of text drawn over the World's picture, with the rectangle it
+/// takes (x0, y0, x1, y1).
+#[derive(Clone, Debug, PartialEq)]
+pub struct OverlayText {
+    pub text: String,
+    pub rect: [f32; 4],
+}
+
+/// Record a line of World overlay text for the gate ([`check_overlay`]).
+pub fn record_overlay(text: &str, at: [f32; 2], size: [f32; 2]) {
+    OVERLAY.with(|d| {
+        if let Some(v) = d.borrow_mut().as_mut() {
+            v.push(OverlayText { text: text.to_owned(), rect: [at[0], at[1], at[0] + size[0], at[1] + size[1]] });
+        }
+    });
+}
+
+/// The World overlay text drawn since [`begin`].
+pub fn overlay_texts() -> Vec<OverlayText> {
+    OVERLAY.with(|d| d.borrow().clone().unwrap_or_default())
+}
+
+/// Overlay text that overlaps other overlay text, or runs past the World's
+/// picture (`bounds`: x0, y0, x1, y1), one finding each.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn check_overlay(texts: &[OverlayText], bounds: Option<[f32; 4]>) -> Vec<String> {
+    let mut out = Vec::new();
+    for (i, a) in texts.iter().enumerate() {
+        for b in &texts[i + 1..] {
+            let (x, y) = (a.rect[0].max(b.rect[0]) < a.rect[2].min(b.rect[2]), a.rect[1].max(b.rect[1]) < a.rect[3].min(b.rect[3]));
+            if x && y {
+                out.push(format!("World text {:?} overlaps {:?}", a.text, b.text));
+            }
+        }
+        if let Some(w) = bounds
+            && (a.rect[0] < w[0] - 0.5 || a.rect[2] > w[2] + 0.5 || a.rect[1] < w[1] - 0.5 || a.rect[3] > w[3] + 0.5)
+        {
+            out.push(format!("World text {:?} runs off the picture", a.text));
+        }
+    }
+    out
+}
+
+/// Kinds listed with nothing in them (`...  (0)`) while **Show empty
+/// kinds** is off.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn check_empty_kinds(items: &[crate::probe::Item], show_empty: bool) -> Vec<String> {
+    if show_empty {
+        return Vec::new();
+    }
+    items
+        .iter()
+        .filter(|i| visible(&i.label).trim_end().ends_with("  (0)"))
+        .map(|i| format!("{:?} is listed with Show empty kinds off", i.label))
+        .collect()
 }
 
 /// Start recording this frame's controls and chips (the headless frames,
@@ -70,6 +128,7 @@ thread_local! {
 pub fn begin() {
     DRAWN.with(|d| *d.borrow_mut() = Some(Vec::new()));
     CHIPS.with(|d| *d.borrow_mut() = Some(Vec::new()));
+    OVERLAY.with(|d| *d.borrow_mut() = Some(Vec::new()));
 }
 
 /// The controls drawn since [`begin`].
@@ -209,6 +268,10 @@ pub fn segmented_off(
     id: &str,
     selected: usize,
 ) -> Option<usize> {
+    // One lens is no choice: no tab bar (frame.md, "Controls").
+    if !has_choice(options.len()) {
+        return None;
+    }
     let mut picked = None;
     for (i, o) in options.iter().enumerate() {
         if i > 0 {
@@ -229,6 +292,31 @@ pub fn segmented_off(
         }
     }
     picked
+}
+
+/// Whether `n` options are a choice: a segmented control of one is not drawn.
+fn has_choice(n: usize) -> bool {
+    n > 1
+}
+
+/// A verb that cannot be done now: a framed button greyed out, `why` its
+/// one-line tooltip, a click on it does nothing. Draws as [`action`] when
+/// `off` is `None`.
+pub fn action_off(ui: &Ui, text: &str, id: &str, off: Option<&str>) -> bool {
+    let Some(why) = off else {
+        return action(ui, text, id);
+    };
+    let label = format!("{text}###{id}");
+    {
+        let _grey = ui.begin_disabled_with_cond(true);
+        let _text = ui.push_style_color(StyleColor::Text, theme::DIM);
+        ui.button(&label);
+    }
+    record(Kind::Action, &label);
+    if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+        ui.set_item_tooltip(why);
+    }
+    false
 }
 
 /// Why option `i` is off, if it is.
@@ -452,6 +540,25 @@ mod tests {
         assert!(pickable(true, reason(&off, 0)));
         assert!(!pickable(true, reason(&off, 1)));
         assert!(!pickable(false, reason(&off, 0)));
+    }
+
+    #[test]
+    fn overlapping_world_text_and_empty_kinds_are_found() {
+        let t = |text: &str, rect: [f32; 4]| OverlayText { text: text.into(), rect };
+        let texts = [t("warthog 150 u", [10.0, 10.0, 90.0, 24.0]), t("crouch 50 u", [10.0, 18.0, 80.0, 32.0]), t("far", [10.0, 100.0, 40.0, 114.0])];
+        let found = check_overlay(&texts, Some([0.0, 0.0, 200.0, 200.0]));
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(check_overlay(&[t("wide", [0.0, 0.0, 300.0, 10.0])], Some([0.0, 0.0, 200.0, 200.0])).len(), 1);
+        let rows = [item("\u{f1b2}  Volumes  (0)", "outliner"), item("Scenery  (2)", "outliner")];
+        assert_eq!(check_empty_kinds(&rows, false).len(), 1);
+        assert!(check_empty_kinds(&rows, true).is_empty());
+    }
+
+    #[test]
+    fn one_option_is_no_tab_bar() {
+        assert!(!has_choice(0));
+        assert!(!has_choice(1));
+        assert!(has_choice(2));
     }
 
     #[test]

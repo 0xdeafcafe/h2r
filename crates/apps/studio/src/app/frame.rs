@@ -338,6 +338,8 @@ pub struct Frame {
     /// The open level as `sync_bench` last saw it: a level newly open
     /// starts the chain at its scenario.
     pub level_seen: Option<String>,
+    /// The open level whose scenario the chain has started at.
+    pub level_started: Option<String>,
     /// The picked block-out brush as `sync_bench` last saw it.
     pub blockout_seen: Option<String>,
 }

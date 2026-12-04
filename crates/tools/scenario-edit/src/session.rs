@@ -1409,7 +1409,13 @@ fn frame_bounds(world: &[Tri], markers: &[Marker]) -> Bounds {
         t.p.iter().for_each(|&p| bounds.add(p));
     }
     if bounds.is_empty() {
+        // No structure: the placements' own bounds, padded so a lone one
+        // is not a point.
         markers.iter().for_each(|m| bounds.add(m.position));
+        if !bounds.is_empty() {
+            bounds.add(geometry::sub(bounds.min, [FRAME_PAD; 3]));
+            bounds.add(geometry::add(bounds.max, [FRAME_PAD; 3]));
+        }
     }
     bounds
 }
