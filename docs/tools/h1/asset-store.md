@@ -35,7 +35,8 @@ globals reach and nothing else.
 | a scenario, its BSPs, its lightmaps | `halo1\<scenario path>.scnr`, `halo1\<bsp path>.sbsp`, `.ltmp`: the same rule, no special folder |
 | a Halo 2 tag | its retail path, no prefix |
 
-The path is Halo 1's own, lower case, read from the source map at import.
+The path is Halo 1's own, read from the source map at import. `h1store::key` lower-cases
+it (Halo 1 paths are case-insensitive); the map's spelling stays with the importer.
 No tag is in this repository; the sandbox files name tags by path. A later game takes its own prefix
 (`halo3\`) by the same rule. A reference inside a converted tag is a
 `Ref(key)` to another `halo1\` key, or to a Halo 2 key where the engine
@@ -411,11 +412,16 @@ every level reaching it is refused, and none replaced by a Halo 2 tag:
 | Error | Where it comes from |
 |---|---|
 | no converter handles `<group> <path>` | any group not in the table, and CE `mod2` (its layout has no reader) |
-| a shader Halo 1 draws as nothing | `shad::to_store`: no `shad` is made |
-| a layout whose stem the build generates | the terrain detail program and glass's clear stem, written into the set with the structure (slice 5) |
-| a graph with no node block of its own | `antr` of a vehicle or scenery: converted with its object, which passes the model's skeleton (slice 4) |
 | a CE `bitm` image with neither the swizzled nor the linear flag | the PC raster layout, which the decoder refuses |
 | a `snd!` whose uncompressed samples are not whole blocks | a few CE dialogue sounds |
+
+**Not errors**, where a tag gives no tag of its own:
+
+| Tag | What happens |
+|---|---|
+| a shader Halo 1 draws as nothing | `shad::to_store` makes no `shad`; the level drops the meshes that use it (`textures::drop_no_draw_meshes`) |
+| a layout whose stem the build generates | the terrain detail program and glass's clear stem: `shad::to_store` makes nothing; the level's own conversion builds the `shad` and its `stem`/`spas` into its set, and the import puts them with the level (`level_made`) while the store holds none of them |
+| a graph with no node block of its own | `antr` of a vehicle or scenery: the asset stage leaves it; `h1objects::to_store` stores it as converted with its object's model (the skeleton, the vehicle's mass point markers) |
 
 A graph's role (campaign player, player, sentinel, biped) is read from the
 source map, so a graph of one path that differs between a campaign map and
