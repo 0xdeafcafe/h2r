@@ -140,7 +140,7 @@ pub fn sky_from_map(map: &h1map::H1Map, tag: &h1map::Tag) -> Result<FromMap> {
         None
     } else {
         let tag = map.tag(sky.model.id)?;
-        if tag.group != h1map::Group::new(b"mode") {
+        if tag.group != h1map::Group::new(b"mode") && tag.group != h1map::Group::new(b"mod2") {
             return Err(crate::sky::Error::Invalid(format!(
                 "sky model reference names a {} tag",
                 tag.group

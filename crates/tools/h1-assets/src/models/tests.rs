@@ -2765,8 +2765,21 @@ fn ce_models_read_and_ce_bitmaps_are_tight_chains() {
                         }
                         bm.decode_levels(&map, i)
                             .unwrap_or_else(|e| panic!("{name}: {} image {i}: {e}", t.name));
+                        // A cut-out bump (DXT5 re-encoded, the derived
+                        // layout every shader copy takes) of every flat
+                        // image is the layout the Halo 2 side wants.
+                        if img.kind == h1map::bitmap::ImageKind::D2 {
+                            let px = bm.pixels(&map, i).unwrap();
+                            let (out, bytes) = crate::bitmaps::mask::cutout_bump(img, px)
+                                .unwrap_or_else(|e| panic!("{name}: {} image {i}: {e}", t.name));
+                            crate::bitmaps::convert::lod_bytes(&out, bytes)
+                                .unwrap_or_else(|e| panic!("{name}: {} image {i}: derived: {e}", t.name));
+                        }
                         images += 1;
                     }
+                    // The whole tag converts, as the object stage does.
+                    crate::bitmaps::convert_bitmap(&map, t)
+                        .unwrap_or_else(|e| panic!("{name}: {}: {e}", t.name));
                 }
                 _ => {}
             }
