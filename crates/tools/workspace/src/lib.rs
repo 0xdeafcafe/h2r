@@ -181,7 +181,10 @@ pub use convert::{
 pub use delta::{image, unimage};
 pub use edit::{BlockLine, Op, SetLine, TagEdit, edits_text, parse_edits};
 pub use firefight_sets::sets as wave_sets;
-pub use game::{CACHE_DIR, Entry, GameSet, Listed, Off, Origin, PACKAGES_DIR, baked};
+pub use game::{
+    CACHE_DIR, Entry, GameSet, Listed, LoosePackage, Off, Origin, PACKAGES_DIR, baked, loose,
+    read_loose,
+};
 pub use ground::{GroundFile, GroundLabel, LabelName, Side};
 pub use hash::tag_hash;
 pub use hud::huds;

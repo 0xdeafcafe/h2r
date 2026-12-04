@@ -2,6 +2,15 @@
 //! with a `package.toml`), each file `include_bytes!`d by its path in the
 //! package, so the game carries our packages with no file read
 //! (`boot::packages`, docs/apps/studio/studio-redesign.md, "The model").
+//!
+//! Only a release build bakes. Any other profile (`dev`, `play`, ...) writes
+//! an empty `BAKED` and `LOOSE`, the checkout's `content/` path, which the
+//! game reads at start through the same loader, and emits no
+//! `rerun-if-changed` for content, so a content edit rebuilds no Rust
+//! (docs/dev/build-speed.md, "Loose content"). The profile is the name of
+//! the folder under `target/` that holds `$OUT_DIR` (`PROFILE` says only
+//! `release` or `debug`, and `play` inherits `release`); `H2_BAKE_CONTENT=1`
+//! bakes in any profile.
 
 use std::path::{Path, PathBuf};
 
@@ -33,7 +42,35 @@ fn files(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) {
     }
 }
 
+/// Whether this build bakes: the profile folder of `OUT_DIR`
+/// (`target/<profile>/build/<crate>/out`) is `release`, or `H2_BAKE_CONTENT`
+/// is set to something but `0`.
+fn bakes(out_dir: &Path) -> bool {
+    println!("cargo:rerun-if-env-changed=H2_BAKE_CONTENT");
+    if std::env::var("H2_BAKE_CONTENT").is_ok_and(|v| !v.is_empty() && v != "0") {
+        return true;
+    }
+    let comps: Vec<_> = out_dir.components().collect();
+    let Some(at) = comps.iter().rposition(|c| c.as_os_str() == "build") else {
+        return true;
+    };
+    at > 0 && comps[at - 1].as_os_str() == "release"
+}
+
 fn main() {
+    let out_dir = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
+    if !bakes(&out_dir) {
+        println!("cargo:rerun-if-changed=build.rs");
+        let content = std::fs::canonicalize("../../../content")
+            .unwrap_or_else(|e| panic!("the checkout's content/ folder: {e}"));
+        let out = format!(
+            "pub const BAKED: &[(&str, &[(&str, &[u8])])] = &[];\n\
+             pub const LOOSE: Option<&str> = Some({:?});\n",
+            content.display().to_string()
+        );
+        std::fs::write(out_dir.join("packages_baked.rs"), out).expect("packages_baked.rs");
+        return;
+    }
     let content = Path::new("../../../content");
     println!("cargo:rerun-if-changed={}", content.display());
     let mut packages: Vec<PathBuf> = std::fs::read_dir(content)
@@ -64,7 +101,6 @@ fn main() {
         }
         out.push_str("    ]),\n");
     }
-    out.push_str("];\n");
-    let dir = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
-    std::fs::write(dir.join("packages_baked.rs"), out).expect("packages_baked.rs");
+    out.push_str("];\npub const LOOSE: Option<&str> = None;\n");
+    std::fs::write(out_dir.join("packages_baked.rs"), out).expect("packages_baked.rs");
 }

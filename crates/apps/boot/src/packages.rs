@@ -28,10 +28,21 @@ mod baked {
 /// The boot's set admission result.
 static NETWORK_REFUSAL: OnceLock<Option<String>> = OnceLock::new();
 
-/// The baked packages, with a line for each that did not read: what
-/// Studio's browser lists beside the user's.
+/// Our packages, with a line for each that did not read: what Studio's
+/// browser lists beside the user's. A release build carries them
+/// (`baked::BAKED`); any other reads the checkout's `content/` folder
+/// (`baked::LOOSE`, set by `build.rs`) through the same loader, and a folder
+/// that is gone is a named panic, not an empty set.
 pub fn baked() -> (Vec<workspace::Loaded>, Vec<String>) {
-    workspace::baked(baked::BAKED)
+    match baked::LOOSE {
+        None => workspace::baked(baked::BAKED),
+        Some(dir) => workspace::loose(Path::new(dir)).unwrap_or_else(|e| {
+            panic!(
+                "this build reads content from {dir} instead of carrying it, and {e}; \
+                 build with --release (or H2_BAKE_CONTENT=1) to bake it in"
+            )
+        }),
+    }
 }
 
 /// Build just the baked UI package for `h2 ui inject`.
@@ -63,7 +74,7 @@ pub struct BootSet {
 
 /// Read the set before preparing the maps that its `map` items name.
 pub fn read_set(data_root: &Path, feature_on: &dyn Fn(&str) -> bool) -> BootSet {
-    let (baked, mut problems) = workspace::baked(baked::BAKED);
+    let (baked, mut problems) = self::baked();
     let mut set = GameSet::read(baked, data_root, feature_on);
     problems.append(&mut set.problems);
     set.problems = problems;
