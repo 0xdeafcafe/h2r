@@ -32,7 +32,7 @@ Mockups use invented names, counts and values.
 
 ```text
 | Go to… | Writes to scratch ▾                 • game ▾   > || Step   Aim Edit |
-| Here: example  Levels ▾ > [G] game > [G] pixel 640,300 @ 9120                |
+| example ▾ > [G] game > [G] pixel 640,300 @ 9120                              |
 +---------------------------+---+----------------------------------------------+
 | Game Draft  Preview|Lit&art|Full | | [G] PIXEL 640,300  tick 9120  view 0  live   |
 | World: the game's picture | | | Why  Face  Fields  Live                      |

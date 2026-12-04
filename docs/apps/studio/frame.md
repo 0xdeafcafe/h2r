@@ -1,20 +1,30 @@
-# The frame: Here, Chain, Bench
+# The frame: Content, Chain, Bench
 
-Status: built. The window is one fixed frame: the global bar, the chain row, Here and the Bench either side of one divider, and the Drawer. The chain, the chip, the peek, the edit strip, `chain.*`, `node.peek`, the Links column, the Library, the Live lens, the Timeline, scoped patches, the World's Game or Draft source and the Engine bench work as below. Not built: the Forge variant as a Bench lens (it is still an editor of its own, drawn in the Bench).
-Code: `crates/apps/studio/src/app/frame.rs`, `app/frame/sync.rs`, `app/places.rs`, `api/chain.rs`, `api/nodes.rs` (`node.peek`), `api/bench.rs`, `app/world.rs`, `api/world.rs`, `play/engine.rs`, `ui/frame.rs`, `ui/frame/stage_lens.rs`, `ui/library.rs`, `app/graph.rs`, `ui/engine.rs`, `ui/bench.rs`, `ui/chain_row.rs`, `ui/bar.rs`, `ui/controls.rs`, `ui/outliner.rs`, `app/shortcuts.rs`.
-Tests: `app::graph::tests` (`a_tag_in_three_maps_is_one_row_with_two_variants`, `files_that_are_one_asset_are_one_variant`), `api::tests::nodes_tests` (the Library and the graph list a tag once with its variants), `app::frame::tests`, `api::tests::chain_tests`, `api::tests::bench_tests`, `app::bench_stage::tests`, `api::bench_compare::tests`, `api::preview::tests` (the stage switch), `api::tests::world_tests` (the drag included), `app::world::tests`, `play::engine::tests`, `headless::frame_shots` (each screen below drawn to a PNG in `<temp>/studio-frame-shots/`, each checked against "Controls"), `headless::gate::ui_gate_every_control_looks_like_its_kind_and_no_two_share_a_name`, `ui::controls::tests`, `ui::outliner::tests`, `headless::tests::the_library_lists_the_tree_and_a_double_click_hops_to_a_row`.
+Status: built. The window is one fixed frame: the global bar, the chain row, Here (the level's World, or the Repository's tag tree) and the Bench either side of one divider, and the Drawer. The chain, the chip, the peek, the edit strip, `chain.*`, `node.peek`, the Links column, the Library, the Live lens, the Timeline, scoped patches, the World's Game or Draft source and the Engine bench work as below. Not built: the Forge variant as a Bench lens (it is still an editor of its own, drawn in the Bench).
+Code: `crates/apps/studio/src/app/frame.rs`, `app/frame/sync.rs`, `app/places.rs`, `api/chain.rs`, `api/nodes.rs` (`node.peek`), `api/bench.rs`, `app/world.rs`, `api/world.rs`, `play/engine.rs`, `ui/frame.rs`, `ui/frame/stage_lens.rs`, `ui/library.rs`, `ui/tag_tree.rs`, `app/graph.rs`, `ui/engine.rs`, `ui/bench.rs`, `ui/chain_row.rs`, `ui/bar.rs`, `ui/controls.rs`, `ui/outliner.rs`, `app/shortcuts.rs`.
+Tests: `app::graph::tests` (`a_tag_in_three_maps_is_one_row_with_two_variants`, `files_that_are_one_asset_are_one_variant`), `api::tests::nodes_tests` (the Library and the graph list a tag once with its variants), `app::frame::tests`, `api::tests::chain_tests`, `api::tests::bench_tests`, `app::bench_stage::tests`, `api::bench_compare::tests`, `api::preview::tests` (the stage switch), `api::tests::world_tests` (the drag included), `app::world::tests`, `play::engine::tests`, `ui::tag_tree::tests` (the path split, the folder counts), `headless::frame_shots` (each screen below drawn to a PNG in `<temp>/studio-frame-shots/`, each checked against "Controls"; `the_repository_is_a_tree_with_the_tags_fields_and_links` draws the three columns, `the_levels_picker_is_grouped_and_keys_maps_by_game` the chain chip), `headless::gate::ui_gate_every_control_looks_like_its_kind_and_no_two_share_a_name`, `ui::controls::tests`, `ui::outliner::tests`, `headless::tests::the_library_lists_the_tree_and_a_click_hops_to_a_row` (the search opens the folders of its hit), `headless::tests::the_map_grid_opens_a_named_map` (a picked level's scenario is the tree's selection).
 Switch: none.
 
 One window shape for every asset: a global bar, **Here** (the level you
-stand in, or the repository), the **Chain** of hops from Here outward, the
+stand in, or the Repository), the **Chain** of hops from Here outward, the
 **Bench** (the editor of the chain's last link) and the **Drawer**. A hop
 adds a link; nothing closes.
+
+The words, one each across the window and the guide:
+
+| Word | Means |
+|---|---|
+| Content | everything the Repository holds: the tags of every map |
+| Package | a set of edits or new content that goes in a map pack (the write target) |
+| Tag | one file of the tree, by path and type |
+| Scenario | a level's `scnr` tag, the root of the level |
+| Resources | cache data that no tag owns |
 
 | Part | Scope | State |
 |---|---|---|
 | Global bar | global | **Go to…** (the command bar, Cmd+K), **Writes to ▾** (the write target and the package stack), the changes that wait on a reload and the game pill; `chain.get` `global` names the write target, the waiting count and the game. Nothing on it is needed to start editing a level |
-| Chain | your path | **Here** and its **Levels ▾** menu, then the links (`ui/chain_row.rs`); navigation only |
-| Here | the level, or the repository | the World with the Outline; on the Repository, the Library |
+| Chain | your path | one chip, the open scenario's name (**Content** when none is open) with ▾, which is the level picker; then the links opened after it (`ui/chain_row.rs`); navigation only |
+| Here | the level, or the Repository | the World with the Outline; on the Repository, the tag tree (see "Content") |
 | Bench | one asset | the editor of the chain's link in front: a header (type, name, reach, origin, the edit strip, the lenses), the body, the Links column when there is room |
 | Drawer | global | Library, Patches, Problems, Generate, Console |
 
@@ -24,7 +34,7 @@ adds a link; nothing closes.
 +---------------------------------------------------------------+
 | File Edit View Help                                           |
 | Go to… | Writes to scratch ▾             • game ▾  > || Edit |
-| Here: example  Levels ▾ > [L] fixture > [P] scenery #0 > [T]  |
+| example ▾ > [P] scenery #0 > [T] blaster                       |
 +-------------------------+---+---------------------------------+
 | Game Draft  tools       | | | [T] TAG DATA blaster   reach    |
 | World                   | | | EDITS GO TO ...                 |
@@ -89,7 +99,7 @@ and one meaning; nothing else on those rows is clickable.
 | Names | no two controls on screen share a name (the text without its mark or count, any case): the drawer's **All patches** is not the Bench's **Patches** lens |
 | Actions | never in the middle of a navigation row: a row of tabs holds tabs only |
 | Global bar | left: **Go to…**, **Writes to ▾**, then the reload read-out and **Reload map**; right: the game pill (a menu: pair, the Engine bench, the patches that wait), the transport actions and the **Aim** and **Edit** switches |
-| Chain row | navigation only: **Here** (a tab), **Levels ▾**, the links (tabs). The edit strip is the Bench header's |
+| Chain row | navigation only: the one chip (a menu: the open scenario's name, or **Content**), then the links opened after it (tabs). The edit strip is the Bench header's |
 | Bench header | line 1 and 2 read-outs (type, name, reach and origin when the Index knows them; where edits go; the level is `LEVEL <map>`, named as Here names it), then, for a tag (never a level's scenario), the actions (**New from this**, **Bring into**), then the lenses as one segmented control on a line of their own |
 | Drawer row | its tabs, then the status read-out at the right |
 | Chips | a chip in a list says only what the row's place does not: inside a group of one type there is no type chip (`controls::row_chip`, `check_chips`). The Outline, the Library with a Type chosen and command-bar results of one kind leave it out |
@@ -109,11 +119,13 @@ item's ID (`Headless::id_conflicts`, `controls::check_id_conflicts`). Players
 run with `io.ConfigDebugHighlightIdConflicts` off, so the gate is the check.
 A map's ID is its game and name (`here-h1-beavercreek`), as two games share names.
 
-The **Levels ▾** picker (`ui/chain_row.rs`) groups the levels under Halo 2
+The chain's chip (`ui/chain_row.rs`) is the level picker. It names the open scenario, or **Content** when no level is open, and its menu lists **Content**, then every level.
+
+It groups the levels under Halo 2
 campaign (in play order), Halo 2 multiplayer, Halo 1 campaign, Halo 1
 multiplayer and Shared / UI, the title as the text and the file name dimmed. It
 is 420 points wide and as tall as its rows need, up to 80 % of the window, then
-scrolls. The level's own chip, when showing, opens it too.
+scrolls. The level's scenario is the chip itself, so the row does not repeat it as a link; a click on the open level in the menu goes back to its scenario. Picking a level opens it, and the scenario, the root of the level, is the tag the tree selects.
 
 ## Opening a level
 
@@ -130,25 +142,59 @@ Outline is a hop from the scenario; clearing the pick, or Back, returns to
 it.
 
 The empty states say what each part is for, one line each: Here: the map.
-Bench: what you opened. Library: every tag.
+Bench: what you opened. Content: every tag.
 
-## Library
+## Content
 
-Every tag of the repository as one list, with no roots (`ui/library.rs`, rows
-from `library.list`). The unit is the tag path: a tag that 14 maps hold is
-one row, not 14. A row carries type, name, the bench it opens in, how many
-maps hold it ("14 maps"), origin and who changes it. Where the maps hold
-different contents of the path the row says "3 maps, 2 variants", and the
-selected row lists its variants beneath it (variant A, B, ...), each with
-the maps that share it (`copies`: `label`, `hash`, `count`, `maps`).
+The Repository's tag tree (`ui/library.rs`, the tree in `ui/tag_tree.rs`): every
+tag of every map, by path, as a file tree. The unit is the tag path: a tag that
+14 maps hold is one tag. A path splits on `\` and `/` into folders
+(`scenarios > multi > lockout > lockout`), each folder with the count of the
+tags under it, each tag with its type as a dim suffix (not when a Type is
+chosen: every row is of it).
 
-A variant is one asset of the store's catalogue, so files that differ only in
-what ties them to their map are one variant (`app/graph.rs`, `Index::copies`);
-without a current catalogue it is one file. A search box and the Type and
-Origin filters narrow it; browsing by type is the Type filter. Enter or a
-double-click opens a row from Here in the all-maps scope (a tag opened from
-a level is that map's copy). It is Here on the Repository and the Drawer's
-first tab (Cmd+L).
+Only the open folders' rows are listed, and a list
+clipper draws the ones on view, so 24 000 tags cost a screenful. A click opens
+or closes a folder.
+
+The rows are the Index's (`api::bench::library_tags`, the
+filters of `library.list`).
+
+The search narrows the tree and opens the folders of its hits (up to 1 500
+hits; a wider search leaves the folders to you). The Type and Origin filters
+stay. The tree follows the chain: the tag in front of it is the one selected,
+its folders open and scrolled to (`LibraryUi::follow`, once a frame). A level's
+scenario is therefore selected the moment its level is picked.
+
+On the Repository (no level open) Here is three columns, the tree at 28 % of
+the width (260 to 440 points) and the Bench beside it:
+
+```text
++--------------------+---------------------------+------------------+
+| CONTENT            | [T] TAG DATA blaster      | LINKS            |
+| Search the path    | Fields  Bytes  Live       | in maps  1       |
+| objects         1  +---------------------------+ [L] example      |
+|  v test         1  | the tag's fields          | uses  ...        |
+|     blaster weap   | (the Fields lens)         | used by  ...     |
+| scenarios       1  |                           |                  |
++--------------------+---------------------------+------------------+
+```
+
+A click on a tag is a hop to it from nothing (the chain restarts at it; the
+Fields lens for a tag, the Fields lens too for a typed tag whose own lens is a
+preview). The middle column is the Bench's body, the right column the Links
+column (what it references, what references it, the maps that hold it), each
+item a click that selects that tag in the tree. A render, a model or a sound
+preview is a lens of the Bench, where it is today, and not a column. Nothing
+selected shows one line in the middle. In the Drawer the tree is one column: a
+click selects, Enter or a double-click opens the tag from Here, and a level
+open keeps its World.
+
+A tag that maps hold in different contents is one tag with variants; a variant
+is one asset of the store's catalogue, so files that differ only in what ties
+them to their map are one variant (`app/graph.rs`, `Index::copies`); without a
+current catalogue it is one file. Browsing by type is the Type filter. It is
+Here on the Repository and the Drawer's first tab (**Library**, Cmd+L).
 
 A tag's data lives in its Bench: the Fields lens (the header with its path, the
 export and import bar, the fields and a **Resources** list), the Bytes lens (the
@@ -256,7 +302,7 @@ the open level (its palettes, object names and the Cinematics tool's rows),
 | Part | Reads | Method |
 |---|---|---|
 | Links column | the Index's edges, the open level's placements, the stream's objects, the cutscenes' calls | `node.column` |
-| Library | every tag path once, with reach (maps, variants and the maps per variant) and origin | `library.list` |
+| Content (the tag tree) | every tag path once, with reach (maps, variants and the maps per variant) and origin | `library.list` |
 | Live lens | the paired game's object of a placement, a tag's objects, a level's counts | `bench.live` |
 | Timeline | one cutscene's calls by track, a placement's calls lit | `bench.timeline` |
 

@@ -369,8 +369,8 @@ fn the_frame_screens_render_with_one_shape() {
 /// The chain row's Levels picker (frame.md, "Chain"): grouped under
 /// headers, the title as the text and the file name dimmed, each map keyed
 /// by its game and name (Halo 2's and Halo 1's `beavercreek` share a name),
-/// the level chip opening it too; and the bar's Writes to menu showing every
-/// row. One PNG each in [`out_dir`].
+/// the chain row's one chip (the open scenario's name) opening it; and the
+/// bar's Writes to menu showing every row. One PNG each in [`out_dir`].
 #[test]
 fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     use crate::app::map_cards::Kind::{Campaign, Multiplayer};
@@ -412,7 +412,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     shot(&mut h, &mut app, &dir, "9-levels-opened");
     assert_eq!(app.frame.chain.cursor, Some(0), "the level's own chip shows");
 
-    // The picker, opened from the Levels button.
+    // The picker, opened from the chip.
     let row_ids = |h: &Headless| -> Vec<String> {
         let mut rows: Vec<_> = h.scene.items.iter().filter(|i| i.label.contains("###here-h")).collect();
         rows.sort_by(|a, b| a.rect[1].total_cmp(&b.rect[1]));
@@ -473,14 +473,101 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
         }
     }
 
-    // A click outside closes the menu; the level's own chip opens the picker.
+    // A click outside closes the menu; the chip (the open level's name) is the
+    // picker, and no second chip or tab repeats the level's name.
     for _ in 0..2 {
         if !row_ids(&h).is_empty() {
             break;
         }
-        h.step(&mut app, &Step::Click("###chain-link-0".into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Click("###chain-here-menu".into(), Button::Left)).unwrap();
     }
-    assert_eq!(row_ids(&h), want, "the level chip opens the picker");
+    assert_eq!(row_ids(&h), want, "the chip opens the picker");
+    for gone in ["###chain-here", "###chain-link-0"] {
+        assert!(!h.scene.items.iter().any(|i| i.label.ends_with(gone)), "{gone} is gone");
+    }
+    drop(turn);
+}
+
+/// The Repository (frame.md, "Content"): the tag tree at the left, the
+/// selected tag's fields in the middle and its links at the right. Nothing
+/// is selected at first; a click through the folders to a tag shows it, and
+/// a link selects its tag in the tree. One PNG in [`out_dir`].
+#[test]
+fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
+    use crate::script::{Button, Step};
+    let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(mut h) = Headless::new([1440.0, 900.0], 1.0) else {
+        return;
+    };
+    let dir = out_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let t = crate::app::shell_tests::Temp::new("repository-columns");
+    // A tree whose map `example` is the test map: its blaster is a tag of it.
+    {
+        use tags::repo::store::Manifest;
+        use tags::repo::{TagKey, TagRepo};
+        let mut repo = TagRepo::create(t.0.join("data/tags")).unwrap();
+        let blaster = TagKey::new(map::FourCC(*b"weap"), "objects\\test\\blaster");
+        let scenario = TagKey::new(map::FourCC(*b"scnr"), "scenarios\\example");
+        for k in [&blaster, &scenario] {
+            let p = repo.path_of(k, None);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, b"placeholder").unwrap();
+        }
+        let manifest = Manifest {
+            map: "example".into(),
+            name: "example".into(),
+            scenario: Some(scenario.clone()),
+            tags: vec![(blaster, None), (scenario, None)],
+            ..Default::default()
+        };
+        repo.put_manifest(&manifest, b"header").unwrap();
+    }
+    let (mut app, _, _) = crate::app::tag_tests::opened_with_registry(
+        &t.0,
+        crate::app::tag_tests::map(),
+        crate::app::shell_tests::registry(),
+    );
+    app.start_index();
+    app.wait_index();
+    // The level is closed: the Repository, with the source still open.
+    app.dispatch(Action::CloseDoc(crate::app::Doc::Map));
+    app.frame.chain.restore(None);
+    h.frames(&mut app, 4).unwrap();
+    // Nothing is selected: the tree, and one line where the fields go.
+    shot(&mut h, &mut app, &dir, "12-repository-empty");
+    assert!(rect(&h, "viewport").is_none(), "the Repository has no World");
+    let tree = rect(&h, "here-library").expect("the tree");
+    assert!(
+        h.scene.items.iter().any(|i| i.label.contains("##lib-here-dir-objects")),
+        "the folders are rows: {:?}",
+        h.scene.items.iter().filter(|i| i.window.contains("library")).map(|i| &i.label).collect::<Vec<_>>()
+    );
+    // A click opens a folder; its tags are rows only then.
+    let rifle = "##lib-here-tag:weap:objects\\test\\blaster";
+    assert!(!h.scene.items.iter().any(|i| i.label.contains(rifle)), "closed folders draw no rows");
+    for folder in ["objects", "objects\\test"] {
+        h.step(&mut app, &Step::Click(format!("##lib-here-dir-{folder}"), Button::Left)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+    }
+    h.step(&mut app, &Step::Click(rifle.into(), Button::Left)).unwrap();
+    h.frames(&mut app, 4).unwrap();
+    shot(&mut h, &mut app, &dir, "12-repository-three-columns");
+    assert_eq!(
+        app.frame.chain.current().map(|l| l.address.to_string()).as_deref(),
+        Some("tag:weap:objects\\test\\blaster")
+    );
+    assert!(app.shown_tags().selected.is_some(), "the middle column reads the tag's fields");
+    // The three columns, left to right: the tree, the fields, the links.
+    let links = rect(&h, "bench-links").expect("the links column");
+    let head = rect(&h, "bench-head").expect("the middle column's header");
+    assert!(tree[2] <= head[0] + 1.0, "the tree is left of the fields: {tree:?} {head:?}");
+    assert!(head[2] <= links[0] + 1.0 + 300.0 && links[0] > head[0], "the links are right of the fields: {head:?} {links:?}");
+    assert!(links[2] - links[0] >= 250.0, "the links column has room: {links:?}");
+    assert!(
+        h.scene.items.iter().any(|i| i.window.contains("bench-links") || i.label.contains("link-")),
+        "the links are drawn"
+    );
     drop(turn);
 }
 

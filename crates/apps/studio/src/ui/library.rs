@@ -1,14 +1,19 @@
-//! The Library (docs/apps/studio/frame.md, "Library"): every tag of the
-//! repository as one row by path, with no roots, not one per map. Each row
-//! is a chip's columns: type, name, the bench it opens in, the maps that
-//! hold it (a count, and its variants when the maps differ), its origin and
-//! who changes it. The selected row lists its variants beneath it, each with
-//! the maps that share it. Enter or a double-click opens a row from Here
-//! (the all-maps scope); Space peeks it. The rows are `library.list`'s, read
-//! again when the query changes.
-use dear_imgui_rs::{Key, MouseButton, TableColumnFlags, TableColumnWidth, TableFlags, Ui};
+//! The tag tree (docs/apps/studio/frame.md, "Content"): every tag of the
+//! repository by path, the folders of its path as a file tree with the count
+//! of the tags under each, the tag's type a dim suffix. Only the rows of the
+//! open folders are drawn, through a list clipper. The search narrows the
+//! tree and opens the folders of its hits; the Type and Origin filters stay.
+//! The Repository (no level open) draws it as the left of three columns: a
+//! click on a tag selects it, and the middle and right columns show its
+//! fields and its links. In the drawer a click selects, and Enter or a
+//! double-click opens the tag from Here. The tree follows the chain: the tag
+//! in front is the one selected, its folders open.
+use std::collections::HashSet;
+
+use dear_imgui_rs::{Key, ListClipper, MouseButton, Ui};
 use serde_json::{Value, json};
 
+use super::tag_tree::{self, Node, Tag, Tree};
 use crate::app::frame::NodeType;
 use crate::app::graph::Address;
 use crate::app::{Action, App};
@@ -27,32 +32,48 @@ const TYPES: [(&str, &str); 9] = [
 ];
 const ORIGINS: [(&str, &str); 3] = [("", "any"), ("disc", "disc"), ("map pack", "map pack")];
 
+/// A search with more hits than this does not open every folder.
+const AUTO_OPEN_MAX: usize = 1500;
+/// Points a depth indents a row.
+const INDENT: f32 = 14.0;
+
 #[derive(Default)]
 pub struct LibraryUi {
     text: String,
     ty: usize,
     origin: usize,
-    /// The query the rows were read for, and the answer.
-    read: Option<(Value, Result<Value, String>)>,
+    /// The query the tree was read for, and the answer.
+    read: Option<(Value, Result<Tree, String>)>,
+    /// The folders that are open, by path.
+    open: HashSet<String>,
     selected: Option<String>,
+    /// The tag in front of the chain last frame; a change selects it.
+    front_seen: Option<String>,
+    /// A tag to scroll to once.
+    reveal: Option<String>,
 }
 
 impl LibraryUi {
-    /// The addresses of the rows last read.
+    /// The addresses of the tags last read.
     pub fn shown(&self) -> Vec<String> {
         match &self.read {
-            Some((_, Ok(v))) => v["rows"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|r| r["address"].as_str().map(str::to_owned))
-                .collect(),
+            Some((_, Ok(tree))) => tree.addresses(),
             _ => Vec::new(),
         }
     }
 
-    fn query(&self, here: Option<&str>) -> Value {
-        let mut q = json!({"limit": 400, "here": here});
+    /// The tag selected in the tree.
+    pub fn selected(&self) -> Option<&str> {
+        self.selected.as_deref()
+    }
+
+    /// Whether the folder at `path` is open.
+    pub fn is_open(&self, path: &str) -> bool {
+        self.open.contains(path)
+    }
+
+    fn query(&self) -> Value {
+        let mut q = json!({});
         if !self.text.trim().is_empty() {
             q["text"] = json!(self.text.trim());
         }
@@ -64,36 +85,70 @@ impl LibraryUi {
         }
         q
     }
+
+    /// The tag in front of the chain is the one selected, once a frame
+    /// whether or not the tree is drawn: a level's scenario, a link, a hop.
+    pub fn follow(&mut self, app: &App) {
+        if let Some(a @ Address::Tag { .. }) = app.frame.chain.current().map(|l| &l.address)
+            && self.front_seen.as_deref() != Some(a.to_string().as_str())
+        {
+            self.select(a);
+        }
+    }
+
+    /// Select a tag and open its folders: what a hop to it does.
+    pub fn select(&mut self, a: &Address) {
+        let address = a.to_string();
+        if let Address::Tag { key, .. } = a {
+            self.open.extend(tag_tree::folders_of(&key.path));
+        }
+        self.front_seen = Some(address.clone());
+        self.reveal = Some(address.clone());
+        self.selected = Some(address);
+    }
 }
 
-/// Draw the Library in the current window; `id` keeps the drawer's and
-/// Here's apart.
-pub fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, id: &str, _actions: &mut Vec<Action>) {
-    let here = crate::app::places::here_map(app);
-    let query = st.query(here.as_deref());
-    let stale = st.read.as_ref().is_none_or(|(q, r)| *q != query || r.is_err());
-    if stale {
-        let mut params = query.clone();
-        if let Some(o) = params.as_object_mut() {
-            o.remove("here");
+/// Draw the tree in the current window; `id` keeps the drawer's and the
+/// Repository's apart. `repo` is the Repository's column: a click on a tag
+/// shows it in the columns at once.
+pub fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, id: &str, repo: bool, _actions: &mut Vec<Action>) {
+    st.follow(app);
+    let query = st.query();
+    if st.read.as_ref().is_none_or(|(q, r)| *q != query || r.is_err()) {
+        let before = st.read.as_ref().map(|(q, _)| q["text"].clone());
+        let answer = crate::api::bench::library_tags(
+            app,
+            query["text"].as_str(),
+            query["type"].as_str(),
+            query["origin"].as_str(),
+        )
+        .map(|rows| {
+            let tags: Vec<Tag> =
+                rows.into_iter().map(|r| Tag { path: r.path, group: r.group, address: r.address }).collect();
+            Tree::build(&tags)
+        });
+        // A new search opens the folders of its hits; no search leaves the
+        // folders of the selected tag.
+        if before.as_ref() != Some(&query["text"]) && !(before.is_none() && query["text"].is_null()) {
+            match &answer {
+                Ok(tree) if query["text"].is_string() && tree.total <= AUTO_OPEN_MAX => st.open = tree.folders(),
+                _ => st.open.clear(),
+            }
+            if let Some(Ok(a)) = st.selected.as_deref().map(Address::parse)
+                && let Address::Tag { key, .. } = &a
+            {
+                st.open.extend(tag_tree::folders_of(&key.path));
+            }
         }
-        let answer = crate::api::bench::library_json(app, &params);
         st.read = Some((query, answer));
     }
-    let answer = st.read.as_ref().map(|(_, a)| a.clone());
-    let (total, all, maps) = match &answer {
-        Some(Ok(v)) => (v["total"].as_u64().unwrap_or(0), v["all"].as_u64().unwrap_or(0), v["maps"].as_u64().unwrap_or(0)),
-        _ => (0, 0, 0),
-    };
-    ui.text(format!("Library: every tag of every map ({maps} maps, {all} tags)"));
-    ui.same_line();
-    ui.text_disabled("Cmd+L");
-    ui.set_next_item_width((ui.content_region_avail()[0] * 0.4).max(160.0));
+
+    theme::section(ui, "CONTENT  every tag of every map");
+    ui.set_next_item_width((ui.content_region_avail()[0] - 8.0).max(120.0));
     ui.input_text(format!("##library-text-{id}"), &mut st.text)
         .hint(format!("{} Search the path", theme::icon::SEARCH))
         .build();
-    ui.same_line();
-    ui.set_next_item_width(150.0);
+    ui.set_next_item_width(((ui.content_region_avail()[0] - 90.0) * 0.5).clamp(80.0, 150.0));
     if let Some(_c) = ui.begin_combo(format!("Type##library-type-{id}"), TYPES[st.ty].1) {
         for (i, (_, label)) in TYPES.iter().enumerate() {
             if ui.selectable_config(*label).selected(st.ty == i).build() {
@@ -102,7 +157,7 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, id: &str, _actions: &mut
         }
     }
     ui.same_line();
-    ui.set_next_item_width(110.0);
+    ui.set_next_item_width(((ui.content_region_avail()[0] - 70.0).max(60.0)).min(110.0));
     if let Some(_c) = ui.begin_combo(format!("Origin##library-origin-{id}"), ORIGINS[st.origin].1) {
         for (i, (_, label)) in ORIGINS.iter().enumerate() {
             if ui.selectable_config(*label).selected(st.origin == i).build() {
@@ -110,122 +165,107 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, id: &str, _actions: &mut
             }
         }
     }
-    let rows = match answer {
-        Some(Ok(v)) => v["rows"].as_array().cloned().unwrap_or_default(),
-        Some(Err(e)) => {
-            ui.text_disabled(format!("The Library reads the Index: {e}"));
+    let Some((_, answer)) = &st.read else {
+        return;
+    };
+    let tree = match answer {
+        Ok(t) => t.clone(),
+        Err(e) => {
+            ui.text_disabled(format!("The tree reads the Index: {e}"));
             return;
         }
-        None => Vec::new(),
     };
-    let mut open = None;
+    ui.text_disabled(format!("{} tags", tree.total));
+
+    let rows = tree.rows(&st.open);
     let footer = ui.frame_height_with_spacing();
-    let flags = TableFlags::ROW_BG
-        | TableFlags::BORDERS_INNER_V
-        | TableFlags::SCROLL_Y
-        | TableFlags::RESIZABLE;
-    let avail = ui.content_region_avail();
-    if let Some(_t) = ui.begin_table_with_sizing(
-        format!("##library-table-{id}"),
-        6,
-        flags,
-        [avail[0], (avail[1] - footer).max(40.0)],
-        0.0,
-    ) {
-        ui.table_setup_scroll_freeze(0, 1);
-        for (name, w) in [("TYPE", 0.5), ("NAME", 3.0), ("OPENS IN", 0.9), ("IN MAPS", 1.3), ("ORIGIN", 0.9), ("CHANGED BY", 1.2)] {
-            ui.table_setup_column(name, TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(w)));
+    let mut open_tag = None;
+    let mut toggle = None;
+    let mut picked = None;
+    theme::panel_body_above(ui, &format!("##library-tree-{id}"), footer, || {
+        // Scroll to a tag the chain brought to the front.
+        if let Some(address) = st.reveal.take()
+            && let Some(at) = tree.position(&rows, &address)
+        {
+            let row_h = ui.text_line_height_with_spacing();
+            ui.set_scroll_y((at as f32 * row_h - ui.window_size()[1] * 0.4).max(0.0));
         }
-        ui.table_headers_row();
-        for row in &rows {
-            let Some(a) = row["address"].as_str().and_then(|s| Address::parse(s).ok()) else {
-                continue;
-            };
-            let address = a.to_string();
-            let t = NodeType::of(&a);
-            ui.table_next_row();
-            ui.table_next_column();
-            // A chip says only what the row's place does not
-            // (docs/apps/studio/frame.md, "Controls"): with a Type chosen,
-            // every row is of it.
-            let mark = t.mark.to_string();
-            if mark != TYPES[st.ty].0 {
-                ui.text_colored(t.colour(), format!("[{mark}]"));
-                super::controls::record_chip(&mark, TYPES[st.ty].0);
-            }
-            ui.table_next_column();
-            let label = format!(
-                "{} {}##lib-{id}-{address}",
-                row["group"].as_str().unwrap_or(""),
-                row["name"].as_str().unwrap_or("")
-            );
-            let selected = st.selected.as_deref() == Some(address.as_str());
-            if ui
-                .selectable_config(&label)
-                .selected(selected)
-                .allow_double_click(true)
-                .span_all_columns(true)
-                .build()
-            {
-                st.selected = Some(address.clone());
-                if ui.is_mouse_double_clicked(MouseButton::Left) {
-                    open = Some(a.clone());
+        let hint = TYPES[st.ty].0;
+        for i in ListClipper::new(rows.len()).begin(ui).iter() {
+            let row = rows[i];
+            let x = row.depth as f32 * INDENT;
+            match &tree.nodes[row.node] {
+                Node::Folder { name, path, count, .. } => {
+                    let open = st.open.contains(path);
+                    let label = format!("##lib-{id}-dir-{path}");
+                    if ui.selectable_config(&label).build() {
+                        toggle = Some(path.clone());
+                    }
+                    let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
+                    let list = ui.get_window_draw_list();
+                    let y = min[1] + (max[1] - min[1] - ui.text_line_height()) * 0.5;
+                    let arrow = if open { "v" } else { ">" };
+                    list.add_text([min[0] + x + 4.0, y], theme::DIM, arrow);
+                    list.add_text([min[0] + x + INDENT + 4.0, y], theme::TEXT, name);
+                    let n = count.to_string();
+                    list.add_text([max[0] - ui.calc_text_size(&n)[0] - 6.0, y], theme::DIM, &n);
                 }
-            }
-            if ui.is_item_hovered() {
-                app.frame.hovered = Some(a.clone());
-                if let Some(p) = row["path"].as_str() {
-                    ui.set_item_tooltip(p);
-                }
-            }
-            ui.table_next_column();
-            ui.text(row["opens_in"].as_str().unwrap_or(t.destination));
-            ui.table_next_column();
-            let in_maps = row["in_maps"].as_str().unwrap_or("").to_owned();
-            match row["here"].as_bool() {
-                Some(false) => ui.text_disabled(format!("{in_maps}, not here")),
-                _ => ui.text(in_maps),
-            }
-            ui.table_next_column();
-            ui.text(row["origin"].as_str().unwrap_or(""));
-            ui.table_next_column();
-            let changed: Vec<&str> = row["changed_by"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-            if changed.is_empty() {
-                ui.text_disabled("-");
-            } else {
-                ui.text(changed.join(", "));
-            }
-            // The copies of the selected row sit beneath it, each variant with
-            // the maps that share it.
-            if selected {
-                for c in row["copies"].as_array().into_iter().flatten() {
-                    ui.table_next_row();
-                    ui.table_next_column();
-                    ui.table_next_column();
-                    let hash = c["hash"].as_str().map(|h| &h[..h.len().min(8)]).unwrap_or("");
-                    let count = c["count"].as_u64().unwrap_or(0) as usize;
-                    ui.text_disabled(format!(
-                        "  variant {}  {hash}  {}",
-                        c["label"].as_str().unwrap_or(""),
-                        crate::app::frame::plural(count, "map", "maps"),
-                    ));
-                    ui.table_next_column();
-                    ui.table_next_column();
-                    let maps: Vec<&str> = c["maps"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-                    ui.text_disabled(maps.join(", "));
+                Node::Tag { name, group, address } => {
+                    let selected = st.selected.as_deref() == Some(address.as_str());
+                    let label = format!("##lib-{id}-{address}");
+                    if ui.selectable_config(&label).selected(selected).allow_double_click(true).build() {
+                        picked = Some(address.clone());
+                        if ui.is_mouse_double_clicked(MouseButton::Left) {
+                            open_tag = Some(address.clone());
+                        }
+                    }
+                    let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
+                    let list = ui.get_window_draw_list();
+                    let y = min[1] + (max[1] - min[1] - ui.text_line_height()) * 0.5;
+                    let t = NodeType::of_group(group);
+                    let x0 = min[0] + x + INDENT + 4.0;
+                    list.add_text([x0, y], t.colour(), name);
+                    // The type, dim after the name: not when a Type is chosen,
+                    // as every row is of it.
+                    if hint.is_empty() || hint != t.mark.to_string() {
+                        list.add_text([x0 + ui.calc_text_size(name)[0] + 6.0, y], theme::DIM, group);
+                    }
+                    if ui.is_item_hovered() {
+                        if let Ok(a) = Address::parse(address) {
+                            app.frame.hovered = Some(a);
+                        }
+                        ui.set_item_tooltip(address.strip_prefix("tag:").unwrap_or(address));
+                    }
+                    let _ = max;
                 }
             }
         }
+    });
+    if let Some(path) = toggle
+        && !st.open.remove(&path)
+    {
+        st.open.insert(path);
     }
-    if total as usize > rows.len() {
-        ui.text_disabled(format!("{} of {total} shown: type to narrow   ", rows.len()));
-        ui.same_line();
+    if let Some(address) = picked {
+        st.selected = Some(address.clone());
+        // On the Repository a click shows the tag in the columns at once.
+        if repo && let Ok(a) = Address::parse(&address) {
+            st.front_seen = Some(address);
+            app.frame.chain.restore(None);
+            // Its fields in the middle column; a type's preview is its lens.
+            let lens = if NodeType::of(&a) == NodeType::TAG { "primary" } else { "fields" };
+            super::frame::hop_lens(app, a, lens);
+        }
     }
-    ui.text_disabled("Enter open   Space peek   P place   B bring: P and B come with take");
-    if ui.is_window_focused() && !ui.io().want_text_input() && ui.is_key_pressed(Key::Enter) {
-        open = st.selected.as_deref().and_then(|s| Address::parse(s).ok());
+    ui.text_disabled(if repo {
+        "Click a tag to read it"
+    } else {
+        "Enter opens   Space peeks   P place   B bring: P and B come with take"
+    });
+    if !repo && ui.is_window_focused() && !ui.io().want_text_input() && ui.is_key_pressed(Key::Enter) {
+        open_tag = open_tag.or_else(|| st.selected.clone());
     }
-    if let Some(a) = open {
+    if let Some(a) = open_tag.and_then(|s| Address::parse(&s).ok()) {
         // A row opens from Here: the chain starts again at it.
         app.frame.chain.restore(None);
         super::frame::hop(app, a);

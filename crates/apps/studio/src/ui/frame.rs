@@ -127,11 +127,23 @@ fn regions(ui: &Ui, app: &App, top: f32) -> Regions {
         }
         None => (above, None),
     };
+    // On the Repository the tree is the first of three columns, a fixed
+    // share; the divider's steps are for a level's World.
     let share = app.frame.split.percent() as f32 / 100.0;
-    let here_w = ((main.size[0] - GAP) * share).round();
+    let here_w = if repository(app) {
+        (main.size[0] * 0.28).clamp(260.0, 440.0).round()
+    } else {
+        ((main.size[0] - GAP) * share).round()
+    };
     let (here, rest) = main.split_x(here_w);
     let divider = Rect::new(here.pos[0] + here.size[0], main.pos[1], GAP, main.size[1]);
     Regions { here, divider, bench: rest, main, drawer_row, drawer }
+}
+
+/// Whether the frame is on the Repository: no level is open, so Here is the
+/// tag tree.
+fn repository(app: &App) -> bool {
+    !(map_is_visible(app) || app.loaded_halo1().is_some())
 }
 
 /// The type a bench shows, for its header and lenses.
@@ -263,8 +275,13 @@ pub(super) fn chip(ui: &Ui, app: &mut App, a: &Address, id: &str) -> bool {
 
 /// One hop along the chain from the bench in front.
 pub(super) fn hop(app: &mut App, a: Address) {
+    hop_lens(app, a, "primary");
+}
+
+/// One hop along the chain, the bench open on `lens`.
+pub(super) fn hop_lens(app: &mut App, a: Address, lens: &str) {
     let scope = frame::scope_for(&app.frame.chain, app.loaded_map(), None);
-    app.frame.chain.hop(frame::Link { address: a, lens: "primary".into(), selection: None, scope });
+    app.frame.chain.hop(frame::Link { address: a, lens: lens.into(), selection: None, scope });
 }
 
 impl Studio {
@@ -278,6 +295,7 @@ impl Studio {
         actions: &mut Vec<Action>,
     ) {
         app.sync_bench();
+        self.library.follow(app);
         self.frame_keys(ui, app);
         let r = regions(ui, app, top);
         let _rounding = ui.push_style_var(StyleVar::WindowRounding(0.0));
@@ -292,7 +310,9 @@ impl Studio {
                 let _t = crate::perf::span("ui.here");
                 self.here(ui, app, gpu, r.here, actions);
             }
-            self.divider(ui, app, r.divider);
+            if !repository(app) {
+                self.divider(ui, app, r.divider);
+            }
             let _t = crate::perf::span("ui.bench");
             self.bench(ui, app, gpu, r.bench, actions);
         }
@@ -333,12 +353,9 @@ impl Studio {
     /// Here: the level's World and Outline, or the Library on the
     /// Repository.
     fn here(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
-        if !(map_is_visible(app) || app.loaded_halo1().is_some()) {
+        if repository(app) {
             let window = pinned(ui.window("Library###here-library"), r, WindowFlags::empty());
-            window.build(|| {
-                theme::section(ui, "HERE  the map: no level is open, so the Repository's Library is here");
-                super::library::draw(ui, app, &mut self.library, "here", actions);
-            });
+            window.build(|| super::library::draw(ui, app, &mut self.library, "here", true, actions));
             return;
         }
         // At 75 % the Outline sits beside the World; narrower, under it.
@@ -412,10 +429,10 @@ impl Studio {
         window.build(|| self.bench_head(ui, app, &bench));
         let (body, links) = match &bench {
             Bench::Link(l)
-                if body.size[0] > 720.0
+                if body.size[0] > if repository(app) { 480.0 } else { 720.0 }
                     && matches!(&l.address, Address::Tag { .. } | Address::Other { .. }) =>
             {
-                let (b, k) = body.split_x(body.size[0] - 250.0);
+                let (b, k) = body.split_x(body.size[0] - if repository(app) { 300.0 } else { 250.0 });
                 (b, Some((k, l.address.clone())))
             }
             _ => (body, None),
@@ -430,7 +447,7 @@ impl Studio {
     fn bench_head(&mut self, ui: &Ui, app: &mut App, bench: &Bench) {
         match bench {
             Bench::Empty => {
-                ui.text_disabled("Bench: what you opened. Open a tag from the Library (Enter or a double-click); Space peeks.");
+                ui.text_disabled("Pick a tag in the tree: its fields are here, its links beside them.");
             }
             Bench::Level => {
                 let map = crate::app::places::here_map(app).unwrap_or_default();
@@ -521,9 +538,7 @@ impl Studio {
             Bench::Empty => {
                 let window = pinned(ui.window("##bench-empty"), r, WindowFlags::empty());
                 window.build(|| {
-                    theme::empty_card(ui, &self.fonts, "Bench: what you opened", || {
-                        ui.text_disabled("Here: the map. Bench: what you opened. Library: every tag (Cmd+L).");
-                    });
+                    ui.text_disabled("No tag selected.");
                 });
             }
             // A volume, a surface or a nav pick has no chain link: the
@@ -860,7 +875,7 @@ impl Studio {
     /// The Links column: is a, uses, used by, seen in, live, as chips.
     fn links_column(&mut self, ui: &Ui, app: &mut App, a: &Address) {
         if self.links.as_ref().is_none_or(|(at, _)| at != a) {
-            self.links = Some((a.clone(), crate::api::bench::links(app, a)));
+            self.links = Some((a.clone(), crate::api::bench::links_up_to(app, a, 40)));
         }
         theme::section(ui, "LINKS");
         let Some((_, Some(column))) = self.links.clone() else {
@@ -988,7 +1003,10 @@ impl Studio {
         match d {
             Drawer::Library => {
                 let window = pinned(ui.window("Library###drawer-library"), r, WindowFlags::empty());
-                window.build(|| super::library::draw(ui, app, &mut self.library, "drawer", actions));
+                window.build(|| {
+                    let repo = repository(app);
+                    super::library::draw(ui, app, &mut self.library, "drawer", repo, actions)
+                });
             }
             Drawer::Patches => {
                 next(r);
