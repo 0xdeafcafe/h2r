@@ -43,6 +43,22 @@ pub mod method {
     /// pairs, freed, pathfinding?}`. `activate` is refused for a structure
     /// that is not the active one.
     pub const EDIT_COLLISION_COMMIT: &str = "edit.collision.commit";
+    /// The `(count, address)` pairs a collision target holds now, the
+    /// `was` of a commit: `{target}` → `{pairs: {name: {count, address}}}`
+    /// (docs/extensions/agent/agent-api-edit.md, "Collision edits").
+    pub const EDIT_COLLISION_PAIRS: &str = "edit.collision.pairs";
+    /// Convex solids drawn and collided with without a map build: `{instances:
+    /// [{id, light?, hulls: [{faces: [{ring, material}], planes?}]}]}` ->
+    /// `{set, live, drawn, collides}` (docs/extensions/agent/agent-api-edit.md,
+    /// "Live instances").
+    pub const WORLD_INSTANCE_SET: &str = "world.instance.set";
+    /// Takes instances away: `{ids}` -> `{removed, live, drawn, collides}`.
+    pub const WORLD_INSTANCE_REMOVE: &str = "world.instance.remove";
+    /// Takes every instance away: `{}` -> `{cleared, live, drawn, collides}`.
+    pub const WORLD_INSTANCE_CLEAR: &str = "world.instance.clear";
+    /// The live instances: `{rev, instances: [{id, light, hulls, faces,
+    /// planes}], drawn, collides}`.
+    pub const WORLD_INSTANCES: &str = "world.instances";
     /// The loaded map's tags: `{"group"?: "shad", "name"?: "<substring>",
     /// "limit"?: 200}` → `{"scenario", "names", "total", "tags": [{"tag",
     /// "group", "name", "address", "size", "defined"}]}`.
@@ -101,6 +117,11 @@ pub mod method {
         EDIT_ARENA,
         EDIT_COLLISION_STAGE,
         EDIT_COLLISION_COMMIT,
+        EDIT_COLLISION_PAIRS,
+        WORLD_INSTANCE_SET,
+        WORLD_INSTANCE_REMOVE,
+        WORLD_INSTANCE_CLEAR,
+        WORLD_INSTANCES,
         EDIT_TAGS,
         EDIT_GET,
         EDIT_SET,

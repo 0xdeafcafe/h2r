@@ -30,6 +30,8 @@ enum Edit {
     NewGroup,
     FaceSnap(bool),
     GaugeSnap(bool),
+    /// The player to the World camera's ground point in the paired game.
+    PlayHere,
 }
 
 /// The bench of brush `rest` (`<map>/<id>`) in `r`.
@@ -45,7 +47,9 @@ pub(super) fn window(ui: &Ui, app: &mut App, r: Rect, rest: &str) {
             controls::readout(ui, &format!("{id} is not in {package}'s block-out"), Some(theme::WARN));
             return;
         };
-        match body(ui, &s) {
+        let play_off = blockout_bench::play_here_off(app);
+        let live = app.blockout.live.line();
+        match body(ui, &s, play_off, live.as_deref()) {
             Some(Edit::Form(f)) => app.blockout_set_form(id, f),
             Some(Edit::Material(m)) => app.blockout_set_material(id, &m),
             Some(Edit::FaceMaterial(role, m)) => app.blockout_set_face_material(id, &role, &m),
@@ -54,6 +58,11 @@ pub(super) fn window(ui: &Ui, app: &mut App, r: Rect, rest: &str) {
             Some(Edit::NewGroup) => app.blockout_new_group(id),
             Some(Edit::FaceSnap(on)) => app.blockout.snaps.face = on,
             Some(Edit::GaugeSnap(on)) => app.blockout.snaps.gauge = on,
+            Some(Edit::PlayHere) => {
+                if let Err(why) = app.blockout_play_here() {
+                    app.error(why);
+                }
+            }
             None => {}
         }
     });
@@ -95,7 +104,7 @@ fn material_rows(ui: &Ui, current: &str) -> Option<String> {
 }
 
 /// The rows, and the edit asked for.
-fn body(ui: &Ui, s: &Settings) -> Option<Edit> {
+fn body(ui: &Ui, s: &Settings, play_off: Option<&str>, live: Option<&str>) -> Option<Edit> {
     let mut edit = None;
     theme::section(ui, section_title(&s.id, &s.kind));
     let on = usize::from(s.form == Form::Cut);
@@ -166,6 +175,13 @@ fn body(ui: &Ui, s: &Settings) -> Option<Edit> {
     }
     if controls::toggle(ui, "Gauge snap", "brush-snap-gauge", &mut gauge) {
         edit = Some(Edit::GaugeSnap(gauge));
+    }
+    theme::section(ui, "PLAY");
+    if controls::action_off(ui, "Play here", "brush-play-here", play_off) {
+        edit = Some(Edit::PlayHere);
+    }
+    if let Some(line) = live {
+        controls::readout(ui, line, Some(theme::WARN));
     }
     if !s.verdicts.is_empty() {
         theme::section(ui, "THIS BRUSH");

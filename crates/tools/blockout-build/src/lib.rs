@@ -21,7 +21,7 @@ pub mod gauges;
 pub mod materials;
 pub mod solid;
 
-pub use build::{Built, Report, build};
+pub use build::{Built, Instance, InstanceFace, InstanceHull, Report, build, instance};
 pub use doc::{Brush, Document, Form};
 pub use gauges::{Gauges, Measured};
 pub use materials::Starter;

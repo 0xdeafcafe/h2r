@@ -137,6 +137,8 @@ pub struct Blockout {
     gauges_tried: bool,
     pub preview: Preview,
     preview_rev: u64,
+    /// What the paired game has yet to be told (`blockout_live`).
+    pub live: super::blockout_live::Live,
     open: Option<Open>,
 }
 
@@ -157,6 +159,7 @@ impl Default for Blockout {
             gauges_tried: false,
             preview: Preview::default(),
             preview_rev: 0,
+            live: super::blockout_live::Live::default(),
             open: None,
         }
     }
@@ -208,6 +211,7 @@ impl Blockout {
         });
         self.selected = None;
         self.drag = None;
+        self.live = super::blockout_live::Live::default();
         self.rebuild();
     }
 
@@ -220,10 +224,11 @@ impl Blockout {
         let text = doc.to_yaml().map_err(|e| e.to_string())?;
         std::fs::write(&o.path, &text).map_err(|e| format!("{}: {e}", o.path.display()))?;
         let before = std::mem::replace(&mut o.doc, doc);
+        let (was, now) = (before.clone(), o.doc.clone());
         o.undo.push(Step { doc: before, what });
         o.redo.clear();
         o.saved = text;
-        self.rebuild();
+        self.rebuilt_for_game(was, now);
         Ok(())
     }
 
@@ -246,6 +251,7 @@ impl Blockout {
             o.redo.pop();
         }
         let now = std::mem::replace(&mut o.doc, doc);
+        let (was, after) = (now.clone(), o.doc.clone());
         let step = Step { doc: now, what: what.clone() };
         if undo {
             o.redo.push(step);
@@ -260,8 +266,23 @@ impl Blockout {
         if gone {
             self.selected = None;
         }
-        self.rebuild();
+        self.rebuilt_for_game(was, after);
         Ok(Some(what))
+    }
+
+    /// Builds the document again after an edit from `was` to `now`, and
+    /// notes the edit for the paired game (`blockout_live`).
+    fn rebuilt_for_game(&mut self, was: Document, now: Document) {
+        self.rebuild();
+        self.live.push(was, now, self.preview.built.clone());
+    }
+
+    /// The game's structure was built again from the document as it is:
+    /// its live instances are gone with it.
+    pub fn baked(&mut self) {
+        if let Some(doc) = self.doc().cloned() {
+            self.live.bake(doc);
+        }
     }
 
     /// Changes whenever the preview was built again: the viewport uploads

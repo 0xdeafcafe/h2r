@@ -231,6 +231,7 @@ impl Play {
         }
         let resume_edits = self.reload_copy.take().map(|copy| {
             app.pairing.play_copy = Some((copy.world, copy.checksum));
+            app.blockout.baked();
             self.launch_baseline = Some((copy.placements, copy.tags, copy.raw));
             self.launched_copy = self.endpoint().cloned().map(|ep| (ep, copy.world, copy.checksum));
             copy.resume_edits

@@ -629,3 +629,20 @@ fn keep_pathfinding_lets_a_rebuild_commit_over_pathfinding() {
     assert_eq!(done["result"]["activated"], true, "{done}");
     assert_eq!(game.switches.load(Ordering::SeqCst), 1);
 }
+
+#[test]
+fn pairs_read_what_a_commit_names_in_was() {
+    let mut game = Game::new(level(0), agent_proto::sim::SessionKind::Local, false);
+    let held = game.ok(method::EDIT_COLLISION_PAIRS, json!({"target": {"structure": format!("{SBSP:#010x}")}}));
+    assert_eq!(held["pairs"], game.pairs());
+    // A commit made against them goes through.
+    let staged = game.ok(method::EDIT_COLLISION_STAGE, stage_of(&grown(0.0)));
+    let done = game.call(
+        method::EDIT_COLLISION_COMMIT,
+        json!({"stage": staged["stage"], "mode": "append", "was": held["pairs"]}),
+    );
+    assert!(done["error"].is_null(), "{done}");
+    // A call with no target is refused.
+    let e = game.call(method::EDIT_COLLISION_PAIRS, json!({}));
+    assert!(!e["error"].is_null(), "{e}");
+}

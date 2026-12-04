@@ -305,6 +305,48 @@ h2 agent edit.arena
 h2 agent edit.batch '{"epoch":E,"moves":[{"root":{"tag":"<shad>","path":"postprocess[0].colors"},"stride":S,"count":3,"capacity":8,"bytes":"<base64>","was":{"count":2,"address":"0x..."}}]}'
 ```
 
+### Live instances
+
+Convex solids put in the level without a map build, for an editor whose
+brush has changed since the map was built (Studio's block-out,
+[blockout.md](../../apps/studio/blockout.md), "Into the running game"). An
+instance is a name, a light model and convex hulls; each hull has faces to
+draw and planes to collide with. Code:
+`crates/extensions/agent/src/hot/instances.rs` (the set, its checks and
+the methods, tested there).
+
+| Method | Access | Params | Result |
+|---|---|---|---|
+| `world.instance.set` | act | `{instances: [{id, light?, hulls: [{faces: [{ring, material}], planes?}]}], epoch?, confirm_peers?}` | `{set, live, drawn, collides}` |
+| `world.instance.remove` | act | `{ids, epoch?, confirm_peers?}` | `{removed, live, drawn, collides}` |
+| `world.instance.clear` | act | `{epoch?, confirm_peers?}` | `{cleared, live, drawn, collides}` |
+| `world.instances` | read | none | `{rev, instances: [{id, light, hulls, faces, planes}], drawn, collides}` |
+
+`id` is 1 to 64 printable ASCII characters; the same id replaces. `light`
+is `quick` (the sun and sky fill, the default) or `draft` (flat). A hull
+has 1 to 64 faces, each a `ring` of 3 to 32 `[x, y, z]` corners wound
+counter-clockwise seen from outside, in world units, and a `material` (a
+starter material `starter/<name>`, `dev`, or a shader's tag path); its
+`planes` (up to 64 `[nx, ny, nz, d]`, unit normal, outward, `n . p = d`)
+are its collision. An instance has up to 16 hulls and the set up to 1024
+instances. A bad request names the field (`instances[3].hulls[0].faces[2].ring[1]`)
+and sets nothing. The set belongs to the map it was made on: a map change
+drops it. Sessions are those of the other edit writes.
+
+`drawn` and `collides` say whether the renderer and the collision world
+read the set. They are the truth, not a promise: an editor that sees
+`false` has not shown the player anything and builds and reloads
+instead. An instance is drawn over coplanar structure faces (a depth
+bias), so a brush whose material changed shows the new one. Until a
+consumer reads `instances::snapshot`
+(`crates/extensions/agent/src/hot/instances.rs`) and sets its
+`Consumers` switch, both are `false`.
+
+```sh
+h2 agent world.instances
+h2 agent world.instance.set '{"instances":[{"id":"blockout:ramp","hulls":[{"faces":[{"ring":[[0,0,0],[1,0,0],[1,1,0]],"material":"dev"}],"planes":[[0,0,-1,0]]}]}]}'
+```
+
 ### Collision edits
 
 The lifted game reads a collision BSP in place through its eight
@@ -317,6 +359,7 @@ the methods are `crates/extensions/agent/src/hot/collision.rs`.
 |---|---|---|---|
 | `edit.collision.stage` | act | `{target, blocks: {name: {count, bytes}}, leaves?: {count, bytes}, mopp?, epoch, confirm_peers?}` | `{stage, bytes, blocks: {name: {count, address}}, arena: {used, largest_free}, activation}` |
 | `edit.collision.commit` | act | `{stage, mode: "append" \| "rebuild", activate?, keep_pathfinding?, was: {name: {count, address}}, epoch, confirm_peers?}` | `{at, stage, mode, pairs: {name: {count, address}}, activated, freed: [address], pathfinding?}` |
+| `edit.collision.pairs` | read | `{target}` (as `edit.collision.stage`) | `{pairs: {name: {count, address}}}`: the eight blocks, and for a structure `leaf_clusters` and `mopp`, as a commit names them in `was` |
 
 `target` is `{structure: tag}` (the structure's level collision,
 `sbsp+0x14`), `{instance_def: {tag, index}}` (an instanced geometry
