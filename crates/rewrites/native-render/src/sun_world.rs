@@ -164,6 +164,11 @@ pub struct SunBlock {
     pub info: [[f32; 4]; CASCADES],
     /// Per cascade, its four rows.
     pub cascade: [[f32; 4]; 4 * CASCADES],
+    /// The second eye's `inverse`, `offset` and `pixel` in a multiview
+    /// pass ([`SunBlock::with_right`]); zero otherwise.
+    pub right_inverse: [[f32; 4]; 3],
+    pub right_offset: [f32; 4],
+    pub right_pixel: [f32; 4],
 }
 
 /// The inverse of a 3 by 3 matrix by rows, `None` when it has none.
@@ -213,6 +218,16 @@ impl SunBlock {
     /// (`shaders::psh::SUN_WGSL`, `xps_sun_boost`).
     pub fn boosted(mut self, boost: f32) -> Self {
         self.light[3] = boost.max(0.0);
+        self
+    }
+
+    /// The block for a multiview pass: this block's eye is view 0, `right`'s
+    /// (made for the other eye from the same cascades) view 1. The
+    /// cascades, splits and light are this block's.
+    pub fn with_right(mut self, right: &SunBlock) -> Self {
+        self.right_inverse = right.inverse;
+        self.right_offset = right.offset;
+        self.right_pixel = right.pixel;
         self
     }
 
@@ -815,7 +830,7 @@ mod tests {
     #[test]
     fn the_block_is_the_size_the_shader_declares() {
         // inv 3, off, pix, split, light, info 3, cascade 12 vectors.
-        assert_eq!(std::mem::size_of::<SunBlock>(), 16 * (3 + 4 + 3 + 12));
+        assert_eq!(std::mem::size_of::<SunBlock>(), 16 * (3 + 4 + 3 + 12 + 5));
     }
 
     #[test]

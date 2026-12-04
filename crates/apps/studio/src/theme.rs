@@ -366,7 +366,7 @@ pub const ERROR: [f32; 4] = rgb(235, 96, 88);
 pub const OK: [f32; 4] = rgb(110, 200, 125);
 /// Warnings (unsaved changes).
 pub const WARN: [f32; 4] = rgb(230, 180, 80);
-/// The bar between the menu and the dockspace.
+/// The bar between the menu and the frame.
 pub const BAR: f32 = 36.0;
 pub const BAR_BG: [f32; 4] = rgb(30, 31, 35);
 pub const BAR_SPACING: f32 = 8.0;

@@ -1287,7 +1287,14 @@ fn run_emit(path: &Path, opts: &LiftOpts) -> Result<()> {
         boot::install_abi_header(&src)?;
     }
     let jobs = opts.jobs.unwrap_or_else(emit::compile::default_jobs);
-    let cache_max = emit::compile::obj_cache_max()?;
+    // An object directory of this output's own (no `H2_OBJ_CACHE`) is nobody
+    // else's cache: only the objects this build links stay. A shared cache
+    // keeps its LRU cap, since other outputs and worktrees read it.
+    let cache_max = if std::env::var_os("H2_OBJ_CACHE").is_none_or(|v| v.is_empty()) {
+        Some(0)
+    } else {
+        emit::compile::obj_cache_max()?
+    };
     let mut host = None;
     let mut built = std::collections::HashSet::new();
     let compiler = emit::compile::compiler()?;

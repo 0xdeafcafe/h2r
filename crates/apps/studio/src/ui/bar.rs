@@ -1,12 +1,11 @@
-//! The fixed bar under the main menu
-//! (docs/apps/studio/frame.md): the global bar, with the workspace
-//! destinations, the package stack and the game link, above the chain row.
-//! There is no strip of document tabs: a document is a link of the chain.
+//! The fixed bar under the main menu (docs/apps/studio/frame.md): the
+//! global bar (Studio and its command bar, the package stack, where edits
+//! go, the one game) above the chain row. There are no destinations and no
+//! document tabs: a document is a link of the chain.
 
 use dear_imgui_rs::{Condition, StyleColor, StyleVar, Ui, WindowFlags};
 
 use super::play::{PlayUi, link_icon};
-use crate::app::shell::Scope;
 use crate::app::{Action, App};
 use crate::play::LinkView;
 use crate::play::pair::Request;
@@ -15,23 +14,19 @@ use crate::update::Restart;
 
 /// The window's padding at its left and right edges.
 const EDGE: f32 = 10.0;
-const NAV: [&str; 7] = ["Home", "Content", "Packages", "Find…", "New…", "VR poses", "Game"];
+const STUDIO: &str = "Studio  Cmd+K###bar-studio";
 
 pub(super) enum Command {
+    /// The command bar: Go to anything.
     Find,
-    NewLevel,
-    Content,
-    Packages,
-    VrPoses,
-    Game,
 }
 
-/// One row for the destinations and the game link, one for the chain.
+/// One row for the global bar, one for the chain.
 pub(super) const fn height() -> f32 {
     2.0 * theme::BAR
 }
 
-/// The rows of the bar's own window: the destinations. The chain row under
+/// The rows of the bar's own window: the global bar. The chain row under
 /// it is a window of its own ([`chain`]).
 const ROWS: f32 = theme::BAR;
 
@@ -86,7 +81,9 @@ pub(super) fn draw(
             let style = ui.clone_style();
             let spacing = style.item_spacing()[0];
             let pad = style.frame_padding()[0] * 2.0;
-            let nav_width: f32 = NAV.iter().map(|label| ui.calc_text_size(label)[0] + pad + spacing).sum::<f32>()
+            let nav_width: f32 = ui.calc_text_size(STUDIO.split("###").next().unwrap_or(STUDIO))[0]
+                + pad
+                + spacing
                 + super::package_bar::width(ui, app);
             let link_width = link_width(ui, &view, pill_width);
             // "Update ready", "Game out of date", "Restart needed": at the
@@ -99,48 +96,10 @@ pub(super) fn draw(
             let show_link = width - link_width - update_width - nav_width > 2.0 * EDGE;
             let link_start = width - EDGE - if show_link { link_width } else { 0.0 };
             ui.set_cursor_pos([EDGE, row]);
-            let home = app.home_front();
-            if destination(ui, "Home###workbench-home", home) && !home {
-                actions.push(Action::ShowHome);
-            }
-            ui.set_item_tooltip("Home: the levels and the packages");
-            ui.same_line();
-            if destination(ui, "Content###workbench-content", app.scope() == Scope::Disc) {
-                command = Some(Command::Content);
-            }
-            ui.same_line();
-            if destination(ui, "Packages###workbench-packages", app.scope() == Scope::Package) {
-                command = Some(Command::Packages);
-            }
-            ui.same_line();
-            if ui.button("Find…###workbench-find") {
+            if ui.button(STUDIO) {
                 command = Some(Command::Find);
             }
-            ui.set_item_tooltip("Find levels and assets");
-            ui.same_line();
-            if ui.button("New…###workbench-new") {
-                ui.open_popup("##workbench-create");
-            }
-            if let Some(_popup) = ui.begin_popup("##workbench-create") {
-                if ui.menu_item("Level…") {
-                    command = Some(Command::NewLevel);
-                }
-                if ui.menu_item("Project…") {
-                    actions.push(Action::PickEditTarget);
-                }
-            }
-            ui.same_line();
-            if ui.button("VR poses###workbench-vr") {
-                command = Some(Command::VrPoses);
-            }
-            ui.same_line();
-            if destination(
-                ui,
-                "Game###workbench-game",
-                app.scope() == Scope::Level && play.level_game_visible(),
-            ) {
-                command = Some(Command::Game);
-            }
+            ui.set_item_tooltip("Go to anything: levels, tags, commands");
             super::package_bar::draw(ui, app, play, &view, dialogs, actions);
             if !show_link {
                 ui.set_item_tooltip(&view.text);
@@ -183,6 +142,13 @@ pub(super) fn draw(
             } else if let Some(why) = &view.why {
                 ui.set_item_tooltip(why);
             }
+            // The one game: its pill opens the Engine bench as a link.
+            if clicked && issue_label.is_none() && view.paired {
+                super::frame::hop(
+                    app,
+                    crate::app::graph::Address::Other { kind: "game".into(), rest: "session".into() },
+                );
+            }
             play.bar_pill(ui, app, &view, clicked && issue_label.is_none());
             link(ui, app, play, &view, row);
         });
@@ -218,11 +184,6 @@ pub(super) fn chain(ui: &Ui, app: &mut App, fonts: &Fonts) {
             super::chain_row::draw(ui, app, (width - 2.0 * EDGE).max(0.0));
         });
     super::chain_row::peek_card(ui, app);
-}
-
-fn destination(ui: &Ui, label: &str, active: bool) -> bool {
-    let _active = active.then(|| ui.push_style_color(StyleColor::Button, theme::ACCENT));
-    ui.button(label)
 }
 
 /// The width of the link pill and the controls that follow it.

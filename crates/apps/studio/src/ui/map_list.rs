@@ -13,9 +13,7 @@ use editor_core::MapSource;
 use editor_core::halo1::H1Source;
 use editor_core::map_groups::MapGroup;
 
-use crate::app::map_cards::{MapEntry, halo1_note, halo2_note};
 use crate::app::map_pack::Picture;
-use crate::app::{Action, App};
 use crate::theme::{self, icon};
 use crate::viewport::Gpu;
 
@@ -55,41 +53,6 @@ pub struct Row<'a> {
 }
 
 impl MapListUi {
-    fn draw_row(&mut self, ui: &Ui, gpu: &mut Gpu<'_>, r: &Row<'_>) -> bool {
-        let thumb = r
-            .picture
-            .and_then(|p| self.texture(gpu, &r.key, p).map(|t| (t, p.width, p.height)));
-        let label = match thumb {
-            Some((t, w, h)) => {
-                ui.image(t, [THUMB * w as f32 / h as f32, THUMB]);
-                ui.same_line();
-                format!("{}##{}", r.label, r.key)
-            }
-            None => format!("{}  {}##{}", r.icon, r.label, r.key),
-        };
-        let clicked = ui.selectable_config(label).selected(r.selected).build() && !r.selected;
-        if ui.is_item_hovered() {
-            ui.tooltip(|| {
-                if let Some((t, w, h)) = thumb {
-                    // Larger pictures (a package's own) shrink to the
-                    // tooltip's width.
-                    let scale = (WRAP / w as f32).min(1.0);
-                    ui.image(t, [w as f32 * scale, h as f32 * scale]);
-                }
-                ui.text(r.label);
-                let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + WRAP);
-                if !r.description.is_empty() {
-                    ui.text_disabled(r.description);
-                }
-                if !r.from.is_empty() {
-                    ui.text_disabled(r.from);
-                }
-                drop(wrap);
-            });
-        }
-        clicked
-    }
-
     /// A picture on the GPU under `key` (its own namespace beside the
     /// rows'), uploaded when new or changed: for other windows' pictures
     /// (the Tags tool's bitmap preview).
@@ -225,71 +188,3 @@ pub fn section(ui: &Ui, last: &mut Option<MapGroup>, group: MapGroup) {
     }
 }
 
-/// Draw the level cards in one section of Home.
-pub(super) fn draw_source_rows(
-    ui: &Ui,
-    app: &App,
-    st: &mut MapListUi,
-    gpu: &mut Gpu<'_>,
-    entries: &[MapEntry<'_>],
-    actions: &mut Vec<Action>,
-) {
-    let place_h2 = app.source().map(halo2_place).unwrap_or_default();
-    let place_h1 = app.halo1_source().map(halo1_place).unwrap_or_default();
-    let loaded_h2 = app
-        .loaded_map()
-        .filter(|_| app.opened_package().is_none() && app.opened_pack_map().is_none());
-    for entry in entries {
-        let MapEntry {
-            stem, label, group, card, halo1,
-        } = *entry;
-        ui.table_next_column();
-        let (prefix, place, loaded) = if halo1 {
-            ("h1", &place_h1, app.loaded_halo1())
-        } else {
-            ("map", &place_h2, loaded_h2)
-        };
-        let from = format!("{stem}.map, {place}");
-        let glyph = if halo1 && group != MapGroup::SharedAndMenu {
-            icon::EYE
-        } else {
-            map_icon(group)
-        };
-        let description = match card {
-            Some(card) => card.description.as_str(),
-            None if group == MapGroup::SharedAndMenu => shared_note(stem, halo1),
-            None if halo1 => halo1_note(stem),
-            None if app.halo2_cards_loading() => "Reading the main menu's level lists...",
-            None => halo2_note(stem),
-        };
-        let row = Row {
-            key: format!("{prefix}-{stem}"),
-            label,
-            icon: glyph,
-            selected: loaded == Some(stem),
-            picture: card.and_then(|c| c.picture.as_ref()),
-            description,
-            from: &from,
-        };
-        if st.draw_row(ui, gpu, &row) {
-            actions.push(if halo1 {
-                Action::SelectHalo1Map(stem.to_owned())
-            } else {
-                Action::SelectMap(stem.to_owned())
-            });
-        }
-    }
-}
-
-fn shared_note(stem: &str, halo1: bool) -> &'static str {
-    if halo1 && stem.eq_ignore_ascii_case("ui") {
-        halo1_note(stem)
-    } else if ["shared", "single_player_shared", "mainmenu"]
-        .iter()
-        .any(|name| name.eq_ignore_ascii_case(stem))
-    {
-        halo2_note(stem)
-    } else {
-        "Cache for menus or shared resources."
-    }
-}

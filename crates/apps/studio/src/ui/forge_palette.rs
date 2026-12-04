@@ -86,7 +86,7 @@ impl Palette {
         let asset = open.asset();
         let save = "Save selection as prefab###forge-save-selection";
         let browse = "Forge palette###forge-palette";
-        ui.window("Forge tools###forge-tools").build(|| {
+        super::frame::pane(ui.window("Forge tools###forge-tools"), dear_imgui_rs::WindowFlags::empty()).build(|| {
             if ui.button("Browse Forge palette") {
                 self.library = None;
                 ui.open_popup(browse);

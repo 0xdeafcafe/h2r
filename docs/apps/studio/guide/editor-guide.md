@@ -60,22 +60,15 @@ full resolution so their text reads. Section 13 says how they are made.
    anything** (Cmd/Ctrl+P). Search covers tags across the tree, package
    items, voices and commands. A Problems row can also take you to an
    asset or a line in a script. [Code](../../../../crates/apps/studio/src/app/commands.rs)
-2. Use Alt+Left and Alt+Right to step through document history. The
-   chip above the editor says where the asset lives: on the disc, edited
-   by a package or new in one, with a `*` when the document has unsaved
-   edits. Hover it for the asset's location, kind and name, and click it
-   for **Show in Browser**, which selects the asset's row. While the
-   asset is in no package, **Add to project** beside the chip brings it
-   into one.
-   [Code](../../../../crates/apps/studio/src/ui/doc_header.rs)
-3. Open **Edit > Links** and look under **Uses** for dependencies or
-   **Used by** for references back to the asset. Pick a tag to open it or
-   a package, item or voice to locate its Browser row. Hover a link to
-   see where it comes from. **Show all in the Browser** lists the whole
-   section, including links beyond the first 20 per role. **Edit > Open
-   with** lists editor choices. Hover an unavailable choice for its
-   reason.
-   [Code](../../../../crates/apps/studio/src/ui/doc_header.rs)
+2. Use Alt+Left and Alt+Right to step through document history, and
+   Cmd+[ and Cmd+] to walk the chain. The Bench's header says what the
+   asset is, which maps hold it, where it comes from and where an edit
+   goes.
+   [Code](../../../../crates/apps/studio/src/ui/frame.rs)
+3. The Bench's **Links** column, at its right when there is room, lists
+   what the asset uses and what uses it. Click a link to hop to it; the
+   chain keeps the way back.
+   [Code](../../../../crates/apps/studio/src/ui/frame.rs)
 
 ### Preview, check, apply and undo
 

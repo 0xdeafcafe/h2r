@@ -1,17 +1,9 @@
-//! Dock identities and the default layout of each scope
-//! (docs/apps/studio/studio-redesign.md, "The shell").
-//!
-//! Every scope has its own dockspace ([`dock_name`]) and its own windows,
-//! so Dear ImGui keeps each scope's arrangement, and the tab picked in
-//! each of its dock nodes, apart from the others'. A panel every scope
-//! draws (the browser, the viewport, the inspector, the Game panel, the
-//! log) is one window a scope ([`Panels`]): its home scope's keeps the
-//! bare id, the other scopes' carry the scope's name (`disc-viewport`,
-//! [`panel_id`]). A window only one scope draws has one id.
+//! The window identities of the frame's parts (docs/apps/studio/frame.md).
+//! The frame pins each window to its rectangle (`ui::frame`); nothing
+//! docks. A panel more than one editor reaches keeps an id per scope
+//! ([`Panels`], [`panel_id`]), the id `shell.panel` and the scripts name.
 
-use std::ffi::CString;
-
-use dear_imgui_rs::{DockLayout, DockSplit, WindowKey, sys};
+use dear_imgui_rs::WindowKey;
 
 use crate::app::shell::Scope;
 use crate::theme::icon;
@@ -34,7 +26,6 @@ impl ToolWindows {
 
 /// The panels more than one scope draws: one window a scope.
 pub(super) struct Panels {
-    pub browser: WindowKey,
     pub viewport: WindowKey,
     pub inspector: WindowKey,
     pub patches: WindowKey,
@@ -50,11 +41,6 @@ impl Panels {
     fn new(scope: Scope) -> Self {
         let id = |name: &str| panel_id(scope, name);
         Self {
-            browser: key(
-                &id("browser"),
-                icon::TREE,
-                if scope == Scope::Package { "Packages" } else { "Content" },
-            ),
             viewport: key(
                 &id("viewport"),
                 icon::EYE,
@@ -77,22 +63,8 @@ impl Panels {
 
 pub(super) use crate::app::commands::panels::panel_id;
 
-/// The name a scope's dockspace root id is made from.
-pub(super) fn dock_name(scope: Scope) -> &'static str {
-    match scope {
-        Scope::Project => "studio-workbench-home",
-        Scope::Level => "studio-workbench-level",
-        Scope::Engine => "studio-workbench-engine",
-        Scope::Disc => "studio-workbench-library",
-        Scope::Package => "studio-workbench-packages",
-    }
-}
-
 pub(super) struct Keys {
     panels: [Panels; 5],
-    /// Project's centre: the levels of the source.
-    pub home: WindowKey,
-    pub tags: WindowKey,
     pub scripts: WindowKey,
     pub outliner: WindowKey,
     pub playtest: WindowKey,
@@ -109,13 +81,6 @@ pub(super) struct Keys {
     pub screens: ToolWindows,
     pub hud: ToolWindows,
     pub textures: ToolWindows,
-    /// The editors whose modules build their own windows (`ui/sound.rs`,
-    /// `ui/anim.rs`, `ui/voices.rs`, `ui/forge_variant.rs`): the keys
-    /// carry those windows' ids, so the layouts dock them as centre tabs.
-    sound: WindowKey,
-    anim: WindowKey,
-    voice: WindowKey,
-    forge_variant: WindowKey,
 }
 
 fn key(id: &str, icon: &str, title: &str) -> WindowKey {
@@ -126,9 +91,7 @@ impl Keys {
     pub fn new() -> Self {
         Self {
             panels: Scope::ALL.map(Panels::new),
-            home: key("project-home", icon::MAP, "Home"),
             package: key("package", icon::PACKAGE, "Package"),
-            tags: key("tags", icon::BOX, "Tags"),
             scripts: key("scripts", icon::FILE, "Scripts"),
             outliner: key("outliner", icon::TREE, "Scene"),
             playtest: key("playtest", icon::CROSSHAIR, "Playtest"),
@@ -162,10 +125,6 @@ impl Keys {
                 ("textures-canvas", "Canvas"),
                 "textures-inspector",
             ),
-            sound: key("sound", icon::SOUND, "Sound"),
-            anim: key("animation", icon::RUN, "Animation"),
-            voice: key("voice", icon::SOUND, "Voice"),
-            forge_variant: key("forge-variant", icon::MAP, "Forge variant"),
         }
     }
 
@@ -173,205 +132,13 @@ impl Keys {
     pub fn panels(&self, scope: Scope) -> &Panels {
         &self.panels[scope.index()]
     }
-
-    /// A scope's default layout. In a node the last tab listed is the one
-    /// in front when the windows first dock.
-    ///
-    /// ```text
-    /// +------+----------------+-----------+
-    /// |      | centre         |           |
-    /// | left +----------------+ right     |
-    /// |      |                |           |
-    /// +------+----------------+-----------+
-    /// | bottom (Console, Log, Problems)   |
-    /// +-----------------------------------+
-    /// ```
-    pub fn layout(&self, scope: Scope) -> DockLayout {
-        let p = self.panels(scope);
-        let engine = [&self.variants, &self.playlists, &self.screens, &self.hud];
-        // The bottom drawer holds the Console, the Log and the Problems;
-        // Review and Chat float (View shows them).
-        let mut bottom = vec![&p.log, &p.problems];
-        let (left, centre, right): (Vec<_>, Vec<_>, Vec<_>) = match scope {
-            Scope::Project => (vec![], vec![&self.home], vec![]),
-            Scope::Level => (
-                vec![&self.textures.list, &self.scripts, &self.outliner],
-                vec![&self.textures.center, &p.viewport],
-                // The Bench's side: a Forge variant is a lens beside the
-                // inspector, not a document tab of the centre.
-                vec![&self.forge_variant, &self.textures.inspector, &p.inspector],
-            ),
-            Scope::Engine => (
-                engine.into_iter().map(|tool| &tool.list).collect(),
-                [&self.voice, &self.rules]
-                    .into_iter()
-                    .chain(engine.into_iter().map(|tool| &tool.center))
-                    .collect(),
-                engine.into_iter().map(|tool| &tool.inspector).collect(),
-            ),
-            Scope::Disc => (
-                vec![&self.tags, &p.browser],
-                vec![&self.anim, &self.sound, &p.viewport],
-                vec![&p.inspector],
-            ),
-            Scope::Package => (vec![&p.browser], vec![&self.package], vec![]),
-        };
-        match scope {
-            Scope::Level => bottom.extend([&self.playtest, &self.cinematics, &p.patches, &self.render_passes, &self.bench]),
-            Scope::Disc => bottom.push(&self.bytes),
-            Scope::Project | Scope::Engine | Scope::Package => {}
-        }
-        let centre = DockLayout::tabs(centre);
-        let middle = if right.is_empty() {
-            centre
-        } else {
-            DockLayout::split(DockSplit::Right, 0.26, DockLayout::tabs(right), centre)
-        };
-        let workbench = if left.is_empty() {
-            middle
-        } else {
-            DockLayout::split(DockSplit::Left, 0.2, DockLayout::tabs(left), middle)
-        };
-        DockLayout::split(
-            DockSplit::Down,
-            // The drawer holds the Console's four-line minimum under its
-            // tab bar at the compact window size, below the bar's three
-            // rows; every scope splits alike.
-            0.27,
-            DockLayout::tabs(std::iter::once(super::console::key(scope)).chain(bottom)),
-            workbench,
-        )
-    }
-
-    /// Give a scope's windows that a saved layout does not know a home in
-    /// it, beside the tab they dock with by default. A saved window can be
-    /// intentionally undocked.
-    pub fn seed_saved_layout(&self, scope: Scope) {
-        let p = self.panels(scope);
-        match scope {
-            Scope::Level => {
-                seed(&self.playtest, [&p.problems, &self.cinematics, &p.patches]);
-                seed(&self.render_passes, [&p.problems, &self.playtest]);
-                seed(&self.bench, [&p.problems, &self.render_passes]);
-            }
-            Scope::Project | Scope::Engine | Scope::Disc | Scope::Package => {}
-        }
-    }
-}
-
-pub(super) fn has_dock_node(id: u32) -> bool {
-    // SAFETY: called on the UI thread with an active Dear ImGui context.
-    !unsafe { sys::igDockBuilderGetNode(id) }.is_null()
-}
-
-/// Whether the keyed window was built this frame and drew: not behind
-/// another tab of its dock node, nor hidden while its node appears.
-pub(super) fn shows(key: &WindowKey) -> bool {
-    shows_named(&focus_name(key))
-}
-
-/// Command destinations carry the stable window name across scope changes.
-pub(super) fn shows_named(name: &str) -> bool {
-    let name = CString::new(name).expect("an ImGui window name");
-    // SAFETY: called on the UI thread with an active Dear ImGui context;
-    // the window pointer is only read here.
-    unsafe {
-        let ctx = sys::igGetCurrentContext();
-        if ctx.is_null() {
-            return false;
-        }
-        let w = sys::igFindWindowByName(name.as_ptr());
-        !w.is_null() && (*w).LastFrameActive == (*ctx).FrameCount && !(*w).Hidden
-    }
-}
-
-/// The name Dear ImGui finds the keyed window by, whatever its title.
-pub(super) fn focus_name(key: &WindowKey) -> String {
-    format!("###{}", key.stable_id())
-}
-
-fn window_name(key: &WindowKey) -> CString {
-    CString::new(focus_name(key)).expect("an ImGui window name")
-}
-
-fn saved_dock(name: &std::ffi::CStr) -> Option<u32> {
-    // SAFETY: the context is active on this thread and the settings
-    // pointer stays valid until the next settings mutation.
-    unsafe {
-        let id = sys::igImHashStr(name.as_ptr(), 0, 0);
-        sys::igFindWindowSettingsByID(id).as_ref().map(|s| s.DockId)
-    }
-}
-
-fn seed<'a>(anchor: &WindowKey, windows: impl IntoIterator<Item = &'a WindowKey>) {
-    let Some(dock) = saved_dock(&window_name(anchor)) else {
-        return;
-    };
-    if dock == 0 || !has_dock_node(dock) {
-        return;
-    }
-    for window in windows {
-        let window = window_name(window);
-        if saved_dock(&window).is_none() {
-            // SAFETY: the destination is a live dock node, and the name
-            // is a NUL-terminated string valid for the duration of the call.
-            unsafe { sys::igDockBuilderDockWindow(window.as_ptr(), dock) };
-        }
-    }
-}
-
-/// The dock node the keyed window is in, else the one its saved settings
-/// name.
-pub(super) fn dock_id(key: &WindowKey) -> Option<u32> {
-    let name = window_name(key);
-    // SAFETY: called on the UI thread with an active Dear ImGui context;
-    // the window pointer is only read here.
-    let live = unsafe {
-        let w = sys::igFindWindowByName(name.as_ptr());
-        if w.is_null() { None } else { Some((*w).DockId) }
-    };
-    live.filter(|d| *d != 0)
-        .or_else(|| saved_dock(&name).filter(|d| *d != 0))
-}
-
-/// Brings the Game panel into the central area, a tab beside the
-/// viewport, when the game this editor started appears
-/// (docs/apps/studio/game-view.md, "Editing in the panel"). Dear ImGui's
-/// settings keep it there.
-#[derive(Debug, Default)]
-pub(super) struct GameDock {
-    own: bool,
-    pending: bool,
-}
-
-impl GameDock {
-    /// Whether to dock this frame: the own game appeared (`own` turned
-    /// on), or an earlier dock had no viewport node to join yet.
-    pub fn update(&mut self, own: bool) -> bool {
-        if own && !self.own {
-            self.pending = true;
-        }
-        self.own = own;
-        self.pending
-    }
-
-    /// Dock on the next frame, as an own game's start does.
-    #[cfg(test)]
-    pub fn request(&mut self) {
-        self.pending = true;
-    }
-
-    pub fn done(&mut self) {
-        self.pending = false;
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// No two windows share an id, in a scope or across them: a window
-    /// docks in one dockspace only.
+    /// No two windows share an id, in a scope or across them.
     #[test]
     fn every_window_of_every_scope_has_its_own_id() {
         let keys = Keys::new();
@@ -379,7 +146,6 @@ mod tests {
         for scope in Scope::ALL {
             let p = keys.panels(scope);
             for key in [
-                &p.browser,
                 &p.viewport,
                 &p.inspector,
                 &p.patches,
@@ -393,8 +159,6 @@ mod tests {
         }
         let tools = [&keys.variants, &keys.playlists, &keys.screens, &keys.hud, &keys.textures];
         let own = [
-            &keys.home,
-            &keys.tags,
             &keys.scripts,
             &keys.outliner,
             &keys.playtest,
@@ -404,10 +168,6 @@ mod tests {
             &keys.bytes,
             &keys.rules,
             &keys.package,
-            &keys.sound,
-            &keys.anim,
-            &keys.voice,
-            &keys.forge_variant,
         ];
         let tools = tools.into_iter().flat_map(|t| [&t.list, &t.center, &t.inspector]);
         for key in own.into_iter().chain(tools) {
@@ -422,38 +182,10 @@ mod tests {
         let keys = Keys::new();
         assert_eq!(keys.panels(Scope::Level).viewport.stable_id(), "viewport");
         assert_eq!(keys.panels(Scope::Disc).viewport.stable_id(), "disc-viewport");
-        assert_eq!(keys.panels(Scope::Project).browser.stable_id(), "browser");
-        assert_eq!(keys.panels(Scope::Level).browser.stable_id(), "level-browser");
         assert_eq!(keys.panels(Scope::Project).log.stable_id(), "project-log");
         assert_eq!(keys.panels(Scope::Level).review.stable_id(), "review");
         assert_eq!(keys.panels(Scope::Project).review.stable_id(), "project-review");
         assert_eq!(keys.panels(Scope::Level).chat.stable_id(), "chat");
         assert_eq!(keys.panels(Scope::Disc).chat.stable_id(), "disc-chat");
-    }
-
-    /// Each scope has a layout Dear ImGui takes, and its own dockspace.
-    #[test]
-    fn every_scope_has_a_valid_layout_and_its_own_dockspace() {
-        let keys = Keys::new();
-        let mut names = std::collections::HashSet::new();
-        for scope in Scope::ALL {
-            keys.layout(scope).validate().unwrap();
-            assert!(names.insert(dock_name(scope)));
-        }
-    }
-
-    #[test]
-    fn the_game_panel_docks_once_each_time_the_own_game_starts() {
-        let mut dock = GameDock::default();
-        assert!(!dock.update(false));
-        assert!(dock.update(true), "the own game started");
-        dock.done();
-        assert!(!dock.update(true), "a game that stays up docks nothing again");
-        assert!(!dock.update(false));
-        assert!(dock.update(true), "the next start docks again");
-        // No viewport node to join yet: asked again until it docks.
-        assert!(dock.update(true));
-        dock.done();
-        assert!(!dock.update(true));
     }
 }

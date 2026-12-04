@@ -227,6 +227,9 @@ queues them in Studio.
 | 6 | Comment, then run the script again | the job regenerates with the comment added to its prompt |
 | 7 | Point the screen's `art` or `icon` at the new image, then `ui.render` and `ui.check` ([6](#6-check-render-and-preview)) | the slot shows our art |
 
+For a new image, `size: [width, height]` creates a review slot at the master
+resolution. With `like`, the slot takes its dimensions from the reference image.
+
 The script skips a job whose review is accepted or still open. A job
 with `blocked:` is skipped until its bitmap is named. `--dry-run` prints
 the jobs. No Studio method reports its image source, so the script checks
@@ -253,6 +256,7 @@ images no pane shows.
 | Settings pane pictures | `ui\screens\game_shell\settings_screen\settings` | 3 | 1 | `picture-video`, `picture-voice` |
 | Select Game pane pictures | `ui\screens\game_shell\mp_game_select\mp_games` | 9 | 0 | `picture-party-games`, `picture-firefight`, `picture-siege` |
 | Menu icons | `mp_games2` | 11 | 0 | `icon-firefight`, `icon-clankers`, `icon-clankermatch`, `icon-halo1`, `icon-filters`, `icon-quick-options`, `icon-video`, `icon-voice`, `icon-siege`, `icon-forge`, `icon-party-games` |
+| VR HUD and menu controls | `ui\vr_controls` | 1 package image (neutral right controller) | 0 | 128 px masters in `content/ui/art/vr-controls/`, in `ui_art::VR_CONTROLS` order after image 0 |
 | Skull bases | `difficulty_options` | 4 | 3 | `skull-base-silver`, `skull-base-gold` |
 
 A bare `tag` name finds the one bitmap of the map that ends so; two that

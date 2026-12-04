@@ -54,10 +54,19 @@ impl GfxContext {
             })
             .await?;
         let features = adapter.features() & Capabilities::wanted_features();
+        // The views a multiview pass may draw: the adapter's own count when
+        // it offers multiview (Metal's vertex amplification gives 2 on
+        // Apple silicon), so the stereo draw can draw both eyes at once.
+        let max_multiview_view_count = if features.contains(wgpu::Features::MULTIVIEW) {
+            adapter.limits().max_multiview_view_count
+        } else {
+            0
+        };
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("gfx device"),
                 required_features: features,
+                required_limits: wgpu::Limits { max_multiview_view_count, ..Default::default() },
                 ..Default::default()
             })
             .await?;

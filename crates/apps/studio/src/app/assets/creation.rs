@@ -91,10 +91,6 @@ impl App {
         Ok(reply)
     }
 
-    pub(crate) fn source_asset_revision(&self) -> usize {
-        self.source_assets.len()
-    }
-
     pub(crate) fn source_asset(&self, doc: Doc) -> Option<&SourceAsset> {
         let Doc::SourceAsset(index) = doc else {
             return None;

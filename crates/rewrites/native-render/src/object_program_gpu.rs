@@ -20,7 +20,18 @@ use shaders::vsh::VertexUniforms;
 use wgpu::util::DeviceExt;
 
 use crate::gpu::{Image, texture};
-use crate::light_gpu::{StaticLightTexture, uniforms_layout};
+use crate::light_gpu::StaticLightTexture;
+
+/// The objects' uniforms group: the light passes' vertex and pixel blocks
+/// (`light_gpu::uniforms_layout_entries`) and the stereo eye block, which
+/// only a program's `vs_stereo` reads (docs/rewrites/native-render/stereo-single-pass.md).
+fn uniforms_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    let [vertex, pixel] = crate::light_gpu::uniforms_layout_entries();
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("native object uniforms"),
+        entries: &[vertex, pixel, crate::stereo::single_pass::eye_layout_entry()],
+    })
+}
 use crate::look::Stage;
 use crate::object_lighting::ShaderValues;
 use crate::object_program::{
@@ -943,7 +954,10 @@ impl HeldStreams {
 
 type InheritedState = std::sync::Mutex<Option<(bool, EntryStates, DrawState)>>;
 
-type PipelineSlot = (wgpu::TextureFormat, wgpu::TextureFormat, usize, DrawState, Vec<Attribute>, bool);
+/// Attachment formats, buffer layout, state, the PRT stream's formats,
+/// whether the draw tests the stipple, and whether it draws both eyes in
+/// one multiview pass (`crate::program::multiview_scope`).
+type PipelineSlot = (wgpu::TextureFormat, wgpu::TextureFormat, usize, DrawState, Vec<Attribute>, bool, bool);
 
 struct LitProgram {
     /// A program that marks its reflections binds the march's group
@@ -961,6 +975,10 @@ struct LitProgram {
     wgsl: Arc<str>,
     pass: ObjectPass,
     compiler: crate::pipelines::Pipelines,
+    /// The module has the `vs_stereo` entry
+    /// (`crate::stereo::single_pass::program_source`): the draw can take
+    /// a multiview pipeline.
+    stereo: bool,
     /// The stipple variant ([`crate::object_program::stipple_wgsl`]),
     /// compiled at a stippled draw's first request; `Some(None)` when it
     /// failed (the draw keeps its D3D call).
@@ -1877,7 +1895,9 @@ impl LitObjects {
                 .collect();
         }
         let textures_layout = self.shared.layout(device, &layout_entries);
-        let compiler = self.shared.shader(device, &p.wgsl, &self.uniforms_layout, (&layout_entries, &textures_layout))?;
+        let source = crate::stereo::single_pass::program_source(device, &p.wgsl, p.stereo_entry.as_deref());
+        let stereo = p.stereo_entry.is_some() && crate::stereo::single_pass::multiview(device);
+        let compiler = self.shared.shader(device, &source, &self.uniforms_layout, (&layout_entries, &textures_layout))?;
         let wgsl = self.shared.intern_wgsl(&p.wgsl);
         let textures = if pass.texaccum.contains(&true) || pass.view.contains(&true) || pass.scene_copy.contains(&true) || pass.camera.contains(&true) {
             None
@@ -1894,7 +1914,7 @@ impl LitObjects {
         static PROGRAMS: mem_watch::Counter = mem_watch::Counter::new("native.object_programs");
         Some(LitProgram {
             _count: PROGRAMS.track(1),
-            march, sun, source_map, wgsl, pass, compiler, stipple: None, layout_entries, textures_layout, views, frame_views, frame_groups: Vec::new(), samplers, textures,
+            march, sun, source_map, wgsl, pass, compiler, stereo, stipple: None, layout_entries, textures_layout, views, frame_views, frame_groups: Vec::new(), samplers, textures,
             accum_groups: Vec::new(), pipelines: HashMap::new(), inherited: Default::default(),
         })
     }
@@ -2417,13 +2437,19 @@ impl LitObjects {
         let buffer = model.buffers.get(draw.buffer)?;
         let program = model.programs.get_mut(draw.program)?;
         let prt = prt_layout(program, draw)?;
+        let multiview = crate::program::drawing_multiview();
+        if multiview && !program.stereo {
+            return None;
+        }
         let key = (
             color, depth, buffer.layout_id, draw.state.pipeline_state(), prt.as_ref().map(|(_, f)| f.clone()).unwrap_or_default(),
-            draw.stipple.is_some(),
+            draw.stipple.is_some(), multiview,
         );
         if draw.stipple.is_some() && program.stipple.is_none() {
             let compiled = crate::object_program::stipple_module(&program.wgsl, &program.pass.program).ok().and_then(|wgsl| {
-                self.shared.shader(device, &wgsl, &self.uniforms_layout, (&program.layout_entries, &program.textures_layout))
+                let stereo = program.pass.program.stereo_entry.as_deref();
+                let source = crate::stereo::single_pass::program_source(device, &wgsl, stereo);
+                self.shared.shader(device, &source, &self.uniforms_layout, (&program.layout_entries, &program.textures_layout))
             });
             program.stipple = Some(compiled);
         }
@@ -2451,6 +2477,7 @@ impl LitObjects {
                         format: color, blend: draw.state.blend, write_mask: draw.state.color_writes,
                     },
                     samples: 1,
+                    multiview,
                 };
                 let compiler = if draw.stipple.is_some() { program.stipple.as_ref()?.as_ref()? } else { &program.compiler };
                 let pending = compiler.request(device, &descriptor);
@@ -2458,6 +2485,24 @@ impl LitObjects {
             }
         };
         Some((&entry.1, resident))
+    }
+
+    /// Whether `draws` can be drawn for both eyes by one multiview pass
+    /// (docs/rewrites/native-render/stereo-single-pass.md): every draw's
+    /// program has its `vs_stereo` entry on this device, and no draw takes
+    /// a per-eye input the eye block does not carry: the first person's
+    /// auxiliary rows (`aux_depth`, the eye's own projection), a copy of
+    /// the eye's target (`view`, `scene_copy`), the texture accumulation
+    /// or the texture camera's picture.
+    pub fn stereo_ready(&self, draws: &[(u32, PlannedDraw)]) -> bool {
+        draws.iter().all(|(model, d)| {
+            d.aux_depth.is_none()
+                && !d.texaccum
+                && !d.view
+                && !d.scene_copy
+                && !d.camera
+                && self.models.get(model).and_then(|m| m.programs.get(d.program)).is_some_and(|p| p.stereo)
+        })
     }
 
     /// Ordered packets for `draws` (each with its model index, planned at
@@ -2575,9 +2620,10 @@ impl LitObjects {
             }
             resident.push(hit);
         }
-        let uniforms = uploads.resident_uniform_run(
+        let eyes = crate::stereo::single_pass::eye_buffer(device);
+        let uniforms = uploads.resident_uniform_run_with(
             device, queue, &self.uniforms_layout, [VertexUniforms::SIZE, PixelUniforms::SIZE],
-            issued.len(), |i, v, p| {
+            issued.len(), Some((crate::stereo::single_pass::EYE_VIEWS_BINDING, &eyes)), |i, v, p| {
                 let (_, (vertex, pixel)) = &issued[i];
                 vertex.write_bytes(v);
                 pixel.write_bytes(p);
@@ -2595,7 +2641,8 @@ impl LitObjects {
             }
             let p = &mut m.programs[d.program];
             let prt_formats = d.prt.as_ref().and_then(|(_, v)| v.as_ref()).map(|v| v.formats.clone()).unwrap_or_default();
-            let (described, pipeline) = p.pipelines.get(&(color_format, depth_format, b.layout_id, d.state.pipeline_state(), prt_formats, d.stipple.is_some()))
+            let multiview = crate::program::drawing_multiview();
+            let (described, pipeline) = p.pipelines.get(&(color_format, depth_format, b.layout_id, d.state.pipeline_state(), prt_formats, d.stipple.is_some(), multiview))
                 .cloned().ok_or("object pipeline unavailable")?;
             let textures = match &p.textures {
                 // An animated frame's draw: the images its frames chose.

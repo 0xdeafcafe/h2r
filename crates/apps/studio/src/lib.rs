@@ -4,8 +4,8 @@
 //! `hopper-edit`).
 //!
 //! - [`app`]: the state and commands, testable without a window.
-//! - [`ui`]: the shell (menus, dockspace, tools, outliner, inspector, log,
-//!   status bar, modals).
+//! - [`ui`]: the shell (menus, the one frame of Here, the chain, the Bench
+//!   and the Drawer, modals).
 //! - [`fields`]: the tag field panel (every field of a tag element,
 //!   labelled, a widget per type), for the Tags tool and any other.
 //! - [`viewport`]: the 3D view with picking and the ImGuizmo gizmo.
@@ -91,10 +91,12 @@ static REGISTER_LEAF_SCREENS_FOR_TESTS: extern "C" fn() = {
 
 use dear_imgui_rs::{ConfigFlags, Context};
 
-/// A Dear ImGui context set up the studio's way: docking on, the theme
-/// and fonts loaded, windows moved by their title bars only (so dragging
-/// in the viewport never drags the window). `ini`: where the layout
-/// persists, or `None` for the default layout every run.
+/// A Dear ImGui context set up the studio's way: docking on (the web
+/// shell's panels dock; the window's frame pins its parts and docks
+/// nothing, docs/apps/studio/frame.md), the theme and fonts loaded,
+/// windows moved by their title bars only (so dragging in the viewport
+/// never drags the window). `ini`: where window places persist, or `None`
+/// for the defaults every run.
 pub fn context(ini: Option<std::path::PathBuf>) -> (Context, theme::Fonts) {
     let mut ctx = Context::create();
     ctx.set_ini_filename(None::<std::path::PathBuf>)

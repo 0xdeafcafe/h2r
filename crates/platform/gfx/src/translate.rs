@@ -62,6 +62,10 @@ impl Capabilities {
             | wgpu::Features::TEXTURE_COMPRESSION_BC
             | wgpu::Features::DEPTH32FLOAT_STENCIL8
             | wgpu::Features::DEPTH_CLIP_CONTROL
+            // Two-layer render passes for the stereo draw's single-pass
+            // eyes (`native_render::stereo::multiview`); Metal offers it
+            // through vertex amplification.
+            | wgpu::Features::MULTIVIEW
             | crate::timing::Support::wanted_features()
     }
 

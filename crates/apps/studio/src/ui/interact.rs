@@ -30,7 +30,6 @@ pub(crate) enum Panel {
     Outliner,
     Browser,
     Fields,
-    Tags,
     Scripts,
 }
 

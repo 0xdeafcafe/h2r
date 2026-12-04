@@ -1,6 +1,5 @@
 //! Package document and item authoring controls (docs/apps/studio/studio-flow.md).
 
-pub(super) mod patch;
 
 use dear_imgui_rs::{Ui, WindowKey};
 use serde_json::{Value, json};
@@ -89,72 +88,15 @@ pub(super) fn new_package(ui: &Ui, name: &mut String, actions: &mut Vec<Action>)
     }
 }
 
-/// The Edit menu's **Check** for a package document.
-pub(super) fn check(ui: &Ui, label: &str, id: &str, actions: &mut Vec<Action>) {
-    if ui.menu_item(label) {
-        command(actions, m::PACKAGE_CHECK, json!({"id": id}));
+/// A button with the reason it is off in its tooltip.
+fn button(ui: &Ui, label: &str, enabled: bool, reason: &str) -> bool {
+    let guard = ui.begin_disabled_with_cond(!enabled);
+    let clicked = ui.button(label);
+    drop(guard);
+    if !enabled && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+        ui.tooltip_text(reason);
     }
-}
-
-/// Entry from every document's strip. The item names a source already in
-/// the selected package, just as package.item.add does.
-#[derive(Default)]
-pub(super) struct AddItem {
-    package: Option<String>,
-    kind: String,
-    source: String,
-    tag: String,
-}
-
-pub(super) fn add_item(
-    ui: &Ui,
-    app: &App,
-    st: &mut AddItem,
-    asset: Option<&str>,
-    label: &str,
-    actions: &mut Vec<Action>,
-) {
-    if ui.button(format!("{label}###add-to-package")) {
-        *st = AddItem {
-            package: asset.and_then(|id| id.strip_prefix("package:")).map(str::to_owned)
-                .or_else(|| app.edit_target()),
-            kind: "tag".into(),
-            tag: asset.and_then(|id| id.strip_prefix("tag:"))
-                .and_then(|id| id.split_once(':')).map_or(String::new(), |(_, path)| path.to_owned()),
-            ..Default::default()
-        };
-        ui.open_popup("##add-package-item");
-    }
-    if let Some(_popup) = ui.begin_popup("##add-package-item") {
-        let locals = app.local_packages();
-        if locals.is_empty() {
-            ui.text_disabled("Create a local package in the Browser first.");
-            return;
-        }
-        let selected = st.package.as_deref().unwrap_or("Choose a local package");
-        if let Some(_list) = ui.begin_combo("Package", selected) {
-            for (id, name) in &locals {
-                if ui.menu_item(format!("{name}##{id}")) {
-                    st.package = Some(id.clone());
-                }
-            }
-        }
-        ui.input_text("Item kind", &mut st.kind).build();
-        ui.input_text("Source in package", &mut st.source).build();
-        ui.input_text("Tag", &mut st.tag).hint("Optional").build();
-        let id = st.package.as_deref().filter(|id| locals.iter().any(|(local, _)| local.as_str() == *id));
-        let _disabled = ui.begin_disabled_with_cond(
-            id.is_none() || st.kind.trim().is_empty() || st.source.trim().is_empty(),
-        );
-        if ui.button("Add item") && let Some(id) = id {
-            let mut item = json!({"kind": st.kind.trim(), "source": st.source.trim()});
-            if !st.tag.trim().is_empty() {
-                item["tag"] = json!(st.tag.trim());
-            }
-            command(actions, m::PACKAGE_ITEM_ADD, json!({"id": id, "item": item}));
-            ui.close_current_popup();
-        }
-    }
+    clicked
 }
 
 pub(super) fn window(
@@ -162,17 +104,15 @@ pub(super) fn window(
     app: &App,
     key: &WindowKey,
     st: &mut PackageUi,
-    browser: &mut super::browser::BrowserUi,
     dialogs: bool,
     actions: &mut Vec<Action>,
 ) {
-    ui.window(key).build(|| {
+    super::frame::pane(ui.window(key), dear_imgui_rs::WindowFlags::empty()).build(|| {
         let Some(read) = &app.package_document.read else {
             states::panel(ui, app, Panel::Package);
             return;
         };
         let id = read["id"].as_str().unwrap_or_default();
-        super::doc_header::draw(ui, app, actions, browser);
         ui.text(app.doc_title(crate::app::Doc::Package));
         ui.text_disabled(format!("{id}  ·  {}", read["origin"].as_str().unwrap_or_default()));
         if let Some(why) = read["why"].as_str() {
@@ -200,7 +140,7 @@ pub(super) fn window(
             }
         }
         let map = selected(&st.map_choices);
-        if super::doc_header::button(ui, "Build", app.source().is_some(), "Open a map source first") {
+        if button(ui, "Build", app.source().is_some(), "Open a map source first") {
             let mut params = json!({"id": id});
             if let Some(map) = map {
                 params["map"] = json!(map);
@@ -209,13 +149,13 @@ pub(super) fn window(
         }
         ui.same_line();
         let enabled = read["on"] == true;
-        if super::doc_header::button(ui, "Play", enabled && map.is_some(),
+        if button(ui, "Play", enabled && map.is_some(),
             if enabled { "Choose the map to preview" } else { "Enable the package to preview it" })
         {
             command(actions, m::PACKAGE_PLAY, json!({"id": id, "map": map}));
         }
         ui.same_line();
-        super::doc_header::button(ui, "Publish...", false, "Publishing needs Live package support (PK14)");
+        button(ui, "Publish...", false, "Publishing needs Live package support (PK14)");
         ui.same_line();
         let local = read["editable"] == true;
         if local {
@@ -225,12 +165,12 @@ pub(super) fn window(
             }
             ui.same_line();
         }
-        if super::doc_header::button(ui, "Export...", local && dialogs, "Export is available for local packages in the window")
+        if button(ui, "Export...", local && dialogs, "Export is available for local packages in the window")
             && let Some(path) = rfd::FileDialog::new().pick_folder()
         {
             command(actions, m::PACKAGE_EXPORT, json!({"id": id, "out": path.join(id)}));
         }
-        if super::doc_header::button(
+        if button(
             ui,
             "Set as edit target",
             local && read["target"] != true,

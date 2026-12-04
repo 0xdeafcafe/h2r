@@ -5,7 +5,7 @@
 //! | Phase | Each tick | Ends |
 //! |---|---|---|
 //! | [`Phase::Held`] | the body closes [`FOLLOW`] of the gap to the hand's anchor point, at most [`MAX_STEP`], swept: a wall or the floor stops it at contact, and the rest of the move slides along the surface once | a release ([`Carries::release`]) |
-//! | [`Phase::Airborne`] | gravity, then the swept move; a wall takes the velocity's part into it | contact with ground below: [`Effect::Land`] |
+//! | [`Phase::Airborne`] | gravity, then the swept move; a wall takes the velocity's part into it; a thrown body's spin turns it ([`Effect::Tumble`]) | contact with ground below: [`Effect::Land`] (then [`Effect::Upright`] after a tumble) |
 //! | [`Phase::Settling`] | waits for [`SETTLE_TICKS`] grounded ticks | [`Effect::Resume`] |
 //!
 //! Before any of it, a biped that died is handed to the corpse path
@@ -32,8 +32,9 @@ pub type V = [f32; 3];
 pub const METRES_PER_UNIT: f32 = 3.048;
 /// Game ticks a second.
 pub const TICKS_PER_SECOND: f32 = 30.0;
-/// The fastest a throw leaves the hand, m/s.
-pub const THROW_CAP: f32 = 4.0;
+/// The fastest a throw leaves the hand, m/s: an overarm throw is 8 to 12
+/// for a person. The default of [`Throw::cap_mps`].
+pub const THROW_CAP: f32 = 10.0;
 /// A release slower than this (m/s) lowers the body: no hand velocity.
 pub const DROP_UNDER: f32 = 0.6;
 /// The part of the gap to the hand's anchor point a held body closes each
@@ -73,6 +74,8 @@ pub struct Carry {
     pub phase: Phase,
     /// The tick of the grab.
     pub grabbed: u64,
+    /// The turning of a thrown body, rad/s, world frame; zero held.
+    pub spin: V,
 }
 
 /// What the world says about a biped now.
@@ -114,6 +117,12 @@ pub enum Effect {
     /// Ground contact: the body is left at `at` with `velocity`, and the
     /// biped's own landing and fall impact (`0xe4d90`) take it, once.
     Land { biped: u32, at: V, velocity: V },
+    /// The body tumbles: turn its facing by `turn` (a rotation vector,
+    /// radians, world frame) this tick. Only a throw with spin makes it.
+    Tumble { biped: u32, turn: V },
+    /// Ground contact after a tumble: stand the body upright, keeping its
+    /// heading.
+    Upright { biped: u32 },
     /// On stable ground: the actor's locomotion and attacks are back.
     Resume { biped: u32 },
     /// Died: the corpse path owns the body; the machine forgets it.
@@ -144,21 +153,150 @@ fn length(a: V) -> f32 {
     dot(a, a).sqrt()
 }
 
+/// How a release becomes a flight: the tunables of
+/// `frame_types::vr_tuning::GruntThrow`, as plain numbers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Throw {
+    /// The fastest the hand's part of a throw is, m/s.
+    pub cap_mps: f32,
+    /// The hand's speed is multiplied by this before the cap.
+    pub gain: f32,
+    /// The hand's turning is multiplied by this, then capped at `spin_cap`
+    /// (rad/s).
+    pub spin_gain: f32,
+    pub spin_cap: f32,
+    /// The assist's cone (degrees), the share of the angle to a target it
+    /// bends by, and the most it ever bends (degrees). A zero cone, strength
+    /// or maximum turns it off.
+    pub assist_cone_deg: f32,
+    pub assist_strength: f32,
+    pub assist_max_deg: f32,
+    /// A target farther than this from the body (metres) is not one.
+    pub assist_range_m: f32,
+}
+
+impl Default for Throw {
+    fn default() -> Self {
+        Self {
+            cap_mps: THROW_CAP,
+            gain: 1.0,
+            spin_gain: 1.0,
+            spin_cap: 14.0,
+            assist_cone_deg: 12.0,
+            assist_strength: 0.5,
+            assist_max_deg: 6.0,
+            assist_range_m: 25.0,
+        }
+    }
+}
+
 /// A release's velocity in world units a second: the hand's world-frame
-/// velocity `hand` (m/s, from the last three accepted poses) capped at
+/// velocity `hand` (m/s, the fit of the last accepted poses) capped at
 /// [`THROW_CAP`] and added once to the carrier's `carrier` (world units a
-/// second); `None` under [`DROP_UNDER`], a drop.
+/// second); `None` under [`DROP_UNDER`], a drop. No assist.
 pub fn throw_velocity(hand: V, carrier: V) -> Option<V> {
+    throw_with(hand, carrier, &Throw::default(), [0.0; 3], &[])
+}
+
+/// [`throw_velocity`] with `throw`'s gain, cap and assist: the hand's part is
+/// scaled by `gain`, capped at `cap_mps`, turned toward the best of
+/// `targets` (world points, from `from`, both world units) by [`assist`],
+/// then divided by the gameplay scale and added to `carrier`.
+pub fn throw_with(hand: V, carrier: V, throw: &Throw, from: V, targets: &[V]) -> Option<V> {
     let speed = length(hand);
     if !speed.is_finite() || speed < DROP_UNDER {
         return None;
     }
-    let capped = if speed > THROW_CAP {
-        scale(hand, THROW_CAP / speed)
-    } else {
-        hand
+    let want = (speed * throw.gain).min(throw.cap_mps);
+    let hand = scale(hand, want / speed);
+    let range = throw.assist_range_m / METRES_PER_UNIT;
+    let near: Vec<V> = targets
+        .iter()
+        .copied()
+        .filter(|t| length(sub(*t, from)) <= range)
+        .collect();
+    let hand = assist(
+        hand,
+        from,
+        &near,
+        throw.assist_cone_deg,
+        throw.assist_strength,
+        throw.assist_max_deg,
+    );
+    Some(add(carrier, scale(hand, 1.0 / METRES_PER_UNIT)))
+}
+
+/// Bends `velocity`'s direction toward the `targets` point nearest to its
+/// line from `from`: the one whose direction is within `cone_deg` of the
+/// velocity and the smallest angle off it (ties to the earlier). The bend is
+/// `strength` of that angle, at most `max_deg`, so never past the target and
+/// never more than `max_deg`; the speed is kept. A velocity with no such
+/// target, a zero cone, strength or maximum, or a non-finite input comes back
+/// as it was.
+pub fn assist(velocity: V, from: V, targets: &[V], cone_deg: f32, strength: f32, max_deg: f32) -> V {
+    let speed = length(velocity);
+    if !(speed > 1e-6) || !(cone_deg > 0.0 && strength > 0.0 && max_deg > 0.0) {
+        return velocity;
+    }
+    let dir = scale(velocity, 1.0 / speed);
+    let cone = cone_deg.to_radians();
+    let mut best: Option<(f32, V)> = None;
+    for &t in targets {
+        let to = sub(t, from);
+        let d = length(to);
+        if !(d > 1e-6) {
+            continue;
+        }
+        let to = scale(to, 1.0 / d);
+        let angle = dot(dir, to).clamp(-1.0, 1.0).acos();
+        if angle <= cone && best.is_none_or(|(a, _)| angle < a) {
+            best = Some((angle, to));
+        }
+    }
+    let Some((angle, to)) = best else {
+        return velocity;
     };
-    Some(add(carrier, scale(capped, 1.0 / METRES_PER_UNIT)))
+    let bend = (angle * strength.min(1.0)).min(max_deg.to_radians());
+    // The unit vector from `dir` toward `to`, perpendicular to `dir`.
+    let side = sub(to, scale(dir, dot(dir, to)));
+    let side_len = length(side);
+    if !(side_len > 1e-6) || !(bend > 0.0) {
+        return velocity;
+    }
+    let side = scale(side, 1.0 / side_len);
+    let bent = add(scale(dir, bend.cos()), scale(side, bend.sin()));
+    scale(bent, speed)
+}
+
+/// A release's spin in rad/s, world frame: the hand's turning scaled by
+/// `spin_gain` and capped at `spin_cap`; zero if it is not finite.
+pub fn throw_spin(hand_spin: V, throw: &Throw) -> V {
+    let r = length(hand_spin);
+    if !r.is_finite() {
+        return [0.0; 3];
+    }
+    let want = (r * throw.spin_gain).min(throw.spin_cap);
+    if r > 1e-6 {
+        scale(hand_spin, want / r)
+    } else {
+        [0.0; 3]
+    }
+}
+
+/// `v` turned by the rotation vector `turn` (radians), Rodrigues.
+pub fn rotate(v: V, turn: V) -> V {
+    let angle = length(turn);
+    if !(angle > 1e-9) {
+        return v;
+    }
+    let k = scale(turn, 1.0 / angle);
+    let (s, c) = angle.sin_cos();
+    let kxv = [
+        k[1] * v[2] - k[2] * v[1],
+        k[2] * v[0] - k[0] * v[2],
+        k[0] * v[1] - k[1] * v[0],
+    ];
+    add(add(scale(v, c), scale(kxv, s)), scale(k, dot(k, v) * (1.0 - c)))
 }
 
 impl Carries {
@@ -202,6 +340,7 @@ impl Carries {
                 at,
                 phase: Phase::Held { seat },
                 grabbed: tick,
+                spin: [0.0; 3],
             },
         );
         vec![Effect::Suspend { biped }]
@@ -209,8 +348,26 @@ impl Carries {
 
     /// `seat` let go: with the hand's velocity (m/s, world frame) and the
     /// carrier's (world units a second), or gently (a tracking loss, no
-    /// hand velocity). A drop starts from the last clear pose at rest.
+    /// hand velocity). A drop starts from the last clear pose at rest. The
+    /// default [`Throw`], no spin, no assist.
     pub fn release(&mut self, seat: u8, hand: V, carrier: V, gentle: bool) -> Option<u32> {
+        self.release_with(seat, hand, [0.0; 3], carrier, gentle, &Throw::default(), &[])
+    }
+
+    /// [`Carries::release`] with the hand's turning `hand_spin` (rad/s, world
+    /// frame), `throw`'s numbers and the world points of the hostiles the
+    /// assist may bend toward (aimed from the body's harness).
+    #[allow(clippy::too_many_arguments)]
+    pub fn release_with(
+        &mut self,
+        seat: u8,
+        hand: V,
+        hand_spin: V,
+        carrier: V,
+        gentle: bool,
+        throw: &Throw,
+        targets: &[V],
+    ) -> Option<u32> {
         let c = self
             .list
             .values_mut()
@@ -218,7 +375,12 @@ impl Carries {
         let velocity = if gentle {
             None
         } else {
-            throw_velocity(hand, carrier)
+            throw_with(hand, carrier, throw, add(c.at, c.anchor), targets)
+        };
+        c.spin = if velocity.is_some() {
+            throw_spin(hand_spin, throw)
+        } else {
+            [0.0; 3]
         };
         c.phase = Phase::Airborne {
             velocity: velocity.unwrap_or([0.0; 3]),
@@ -308,6 +470,9 @@ impl Carries {
                                 at: c.at,
                                 velocity,
                             });
+                            if std::mem::take(&mut c.spin) != [0.0; 3] {
+                                out.push(Effect::Upright { biped: c.biped });
+                            }
                             c.phase = Phase::Settling { ticks: 0 };
                             return true;
                         }
@@ -327,6 +492,9 @@ impl Carries {
                             at: c.at,
                             velocity,
                         });
+                        if std::mem::take(&mut c.spin) != [0.0; 3] {
+                            out.push(Effect::Upright { biped: c.biped });
+                        }
                         c.phase = Phase::Settling { ticks: 0 };
                     } else {
                         out.push(Effect::Place {
@@ -334,6 +502,12 @@ impl Carries {
                             at: c.at,
                             velocity,
                         });
+                        if c.spin != [0.0; 3] {
+                            out.push(Effect::Tumble {
+                                biped: c.biped,
+                                turn: scale(c.spin, tl),
+                            });
+                        }
                         c.phase = Phase::Airborne { velocity, ticks };
                     }
                     true
@@ -357,7 +531,7 @@ impl Carries {
     }
 
     /// The state as bytes, for a snapshot: per carry the datum, the
-    /// generation, the anchor, the origin, the phase and the grab tick.
+    /// generation, the anchor, the origin, the phase, the grab tick and the spin.
     pub fn save(&self) -> Vec<u8> {
         let mut out = Vec::new();
         out.extend((self.list.len() as u32).to_le_bytes());
@@ -377,6 +551,7 @@ impl Carries {
             v.iter().for_each(|x| out.extend(x.to_le_bytes()));
             out.extend(n.to_le_bytes());
             out.extend(c.grabbed.to_le_bytes());
+            c.spin.iter().for_each(|x| out.extend(x.to_le_bytes()));
         }
         out
     }
@@ -407,6 +582,10 @@ impl Carries {
             }
             let ticks = u16::from_le_bytes(take(2)?.try_into().ok()?);
             let grabbed = u64::from_le_bytes(take(8)?.try_into().ok()?);
+            let mut spin = [0.0f32; 3];
+            for x in &mut spin {
+                *x = f32::from_bits(u32_(take(4)?));
+            }
             let phase = match kind {
                 0 => Phase::Held { seat },
                 1 => Phase::Airborne { velocity: v, ticks },
@@ -422,6 +601,7 @@ impl Carries {
                 at: [f[3], f[4], f[5]],
                 phase,
                 grabbed,
+                spin,
             };
             list.insert(biped, carry);
         }

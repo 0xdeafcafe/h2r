@@ -6,7 +6,9 @@
 //! nothing. Every field shapes one player's input or what that player sees
 //! (the hand-aim feel shapes the aim the player's own input carries; the rest
 //! is rendering and the headset), and none is read by the simulation, so the
-//! item has client scope and peers may differ. The loader
+//! item has client scope and peers may differ. The one exception is
+//! [`GruntThrow`]: its throw numbers decide where a thrown body goes, are read
+//! by the carrying player's glue alone, and want one package across a match. The loader
 //! (`game::vr_tuning_package`) installs a read with [`set`] at a map load and
 //! on a live edit; readers call [`get`] where they use a value, so a changed
 //! value reaches them at their next read.
@@ -29,6 +31,7 @@ pub struct VrTuning {
     pub format: u32,
     pub hud: Hud,
     pub scope: Scope,
+    pub sight: Sight,
     pub hand_aim: HandAim,
     pub snap: Snap,
     pub limits: Limits,
@@ -36,6 +39,9 @@ pub struct VrTuning {
     pub bench: Bench,
     pub chase_look: ChaseLook,
     pub hand_pose: HandPose,
+    pub arm_ik: ArmIk,
+    pub cull: Cull,
+    pub grunt_throw: GruntThrow,
 }
 
 impl Default for VrTuning {
@@ -44,6 +50,7 @@ impl Default for VrTuning {
             format: FORMAT,
             hud: Hud::default(),
             scope: Scope::default(),
+            sight: Sight::default(),
             hand_aim: HandAim::default(),
             snap: Snap::default(),
             limits: Limits::default(),
@@ -51,6 +58,9 @@ impl Default for VrTuning {
             bench: Bench::default(),
             chase_look: ChaseLook::default(),
             hand_pose: HandPose::default(),
+            arm_ik: ArmIk::default(),
+            cull: Cull::default(),
+            grunt_throw: GruntThrow::default(),
         }
     }
 }
@@ -80,18 +90,34 @@ impl VrTuning {
             ("hud.layer_distance_m", self.hud.layer_distance_m),
             ("scope.ring_deg", self.scope.ring_deg),
             ("scope.feather", self.scope.feather),
+            ("sight.align_full_deg", self.sight.align_full_deg),
+            ("sight.align_zero_deg", self.sight.align_zero_deg),
+            ("sight.lens_scale", self.sight.lens_scale),
             ("hand_aim.converge_tau", a.converge_tau),
             ("hand_aim.zoom_release_tau", a.zoom_release_tau),
             ("hand_aim.min_cutoff", a.min_cutoff),
             ("hand_aim.d_cutoff", a.d_cutoff),
             ("hand_aim.zoom_gain_min", a.zoom_gain_min),
             ("hand_aim.zoom_gain_max", a.zoom_gain_max),
+            ("hand_aim.two_hand_min_barrel_m", a.two_hand_min_barrel_m),
+            ("hand_aim.fore_grip_in_m", a.fore_grip_in_m),
+            ("hand_aim.fore_grip_out_m", a.fore_grip_out_m),
+            ("hand_aim.fore_min_ahead_m", a.fore_min_ahead_m),
+            ("hand_aim.fore_fade_m", a.fore_fade_m),
             ("snap.cone_deg", s.cone_deg),
             ("snap.friction_relax", s.friction_relax),
             ("snap.time_constant", s.time_constant),
             ("haptics.min_freq", self.haptics.min_freq),
             ("haptics.max_freq", self.haptics.max_freq),
             ("bench.ipd_m", self.bench.ipd_m),
+            ("arm_ik.two_hand_span", self.arm_ik.two_hand_span),
+            ("arm_ik.layer_settle_s", self.arm_ik.layer_settle_s),
+            ("arm_ik.layer_max", self.arm_ik.layer_max),
+            ("cull.latency_ms", self.cull.latency_ms),
+            ("cull.floor_deg", self.cull.floor_deg),
+            ("cull.ceiling_deg", self.cull.ceiling_deg),
+            ("grunt_throw.cap_mps", self.grunt_throw.cap_mps),
+            ("grunt_throw.gain", self.grunt_throw.gain),
         ];
         for (name, v) in positive {
             if !(v.is_finite() && v > 0.0) {
@@ -101,14 +127,151 @@ impl VrTuning {
         if self.hud.layer_fov_deg >= 180.0 {
             return Err(format!("hud.layer_fov_deg must be under 180, not {}", self.hud.layer_fov_deg));
         }
+        if self.sight.align_full_deg >= self.sight.align_zero_deg {
+            return Err("sight.align_full_deg is not below align_zero_deg".into());
+        }
+        if self.sight.lens_scale > 1.0 {
+            return Err(format!("sight.lens_scale must be at most 1, not {}", self.sight.lens_scale));
+        }
+        if !(0.0..1.0).contains(&self.sight.min_iris) {
+            return Err(format!("sight.min_iris must be in 0..1, not {}", self.sight.min_iris));
+        }
         if !(0.0..1.0).contains(&a.turn_dead) {
             return Err(format!("hand_aim.turn_dead must be in 0..1, not {}", a.turn_dead));
         }
         if a.zoom_gain_min > a.zoom_gain_max {
             return Err("hand_aim.zoom_gain_min is above zoom_gain_max".into());
         }
+        if a.fore_grip_in_m >= a.fore_grip_out_m {
+            return Err("hand_aim.fore_grip_in_m is not below fore_grip_out_m".into());
+        }
+        if !(a.beta.is_finite() && a.beta >= 0.0) {
+            return Err(format!("hand_aim.beta must be 0 or more, not {}", a.beta));
+        }
+        if self.cull.floor_deg > self.cull.ceiling_deg {
+            return Err("cull.floor_deg is above ceiling_deg".into());
+        }
+        if self.cull.ceiling_deg >= 60.0 {
+            return Err(format!("cull.ceiling_deg must be under 60, not {}", self.cull.ceiling_deg));
+        }
         if self.haptics.min_freq > self.haptics.max_freq {
             return Err("haptics.min_freq is above max_freq".into());
+        }
+        let g = &self.grunt_throw;
+        let non_negative = [
+            ("grunt_throw.spin_gain", g.spin_gain),
+            ("grunt_throw.spin_cap", g.spin_cap),
+            ("grunt_throw.assist_cone_deg", g.assist_cone_deg),
+            ("grunt_throw.assist_max_deg", g.assist_max_deg),
+            ("grunt_throw.assist_range_m", g.assist_range_m),
+        ];
+        for (name, v) in non_negative {
+            if !(v.is_finite() && v >= 0.0) {
+                return Err(format!("{name} must be 0 or more, not {v}"));
+            }
+        }
+        for (name, v) in [
+            ("grunt_throw.assist_strength", g.assist_strength),
+            ("grunt_throw.pulse_grab", g.pulse_grab),
+            ("grunt_throw.pulse_release", g.pulse_release),
+        ] {
+            if !(0.0..=1.0).contains(&v) {
+                return Err(format!("{name} must be in 0..1, not {v}"));
+            }
+        }
+        if g.assist_cone_deg >= 90.0 {
+            return Err(format!("grunt_throw.assist_cone_deg must be under 90, not {}", g.assist_cone_deg));
+        }
+        self.arm_ik.check()
+    }
+}
+
+/// The first-person arms posed from the tracked hands
+/// (`native_render::hand_pose::arms`): two-bone IK from a shoulder the head
+/// sets to the hand, with the retail animation layered on. World units
+/// (10 ft) unless named; frames are (forward, out, up), `out` away from the
+/// body's midline on each side.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ArmIk {
+    /// Pose the arms by IK. Off: the shoulders and upper arms are hidden
+    /// and the forearms ride the gun rigidly.
+    pub enabled: bool,
+    /// Each shoulder in the head's levelled (yaw only) frame.
+    pub shoulder_in_head: [f32; 3],
+    /// How far behind the eye plane a shoulder is kept, whatever the head's
+    /// pitch, so a shoulder never stands in view.
+    pub shoulder_behind_eye: f32,
+    /// The elbow's pole in the levelled body frame: down, out and a little back.
+    pub elbow_pole: [f32; 3],
+    /// How much the pole turns toward the hand's own down (0: the body pole only, 1: the hand's).
+    pub pole_bias: f32,
+    /// The share of the arm's full length a solved arm reaches (below 1 keeps the elbow from locking).
+    pub max_reach: f32,
+    /// How far the bones may lengthen (a factor, 1 or more) before an
+    /// out-of-reach hand is pulled back toward the shoulder.
+    pub stretch_max: f32,
+    /// The retail left hand within this of the right hand marks a two-handed
+    /// hold: the off hand goes to the fore-grip.
+    pub two_hand_span: f32,
+    /// A tracked left controller within this of the fore-grip takes it;
+    /// farther, the left hand follows the controller.
+    pub fore_grip_reach: f32,
+    /// The wrist of a free (gunless) hand from the controller's grip, in the
+    /// controller's frame.
+    pub wrist_from_grip: [f32; 3],
+    /// The share of the retail weapon's own motion (recoil, melee, switch) laid onto the tracked gun.
+    pub gun_layer: f32,
+    /// The share of the retail off hand's own motion (grenade throw, melee) laid onto a free hand.
+    pub hand_layer: f32,
+    /// Seconds the layers' rest pose takes to follow the retail pose: a
+    /// motion shorter than this shows, a held pose fades out.
+    pub layer_settle_s: f32,
+    /// The farthest a layer moves the hand or gun from the tracked pose.
+    pub layer_max: f32,
+}
+
+impl Default for ArmIk {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            shoulder_in_head: [-0.03, 0.065, -0.085],
+            shoulder_behind_eye: 0.02,
+            elbow_pole: [-0.2, 0.6, -1.0],
+            pole_bias: 0.3,
+            max_reach: 0.995,
+            stretch_max: 1.1,
+            two_hand_span: 0.18,
+            fore_grip_reach: 0.06,
+            wrist_from_grip: [-0.025, 0.0, 0.0],
+            gun_layer: 0.6,
+            hand_layer: 1.0,
+            layer_settle_s: 0.6,
+            layer_max: 0.08,
+        }
+    }
+}
+
+impl ArmIk {
+    fn check(&self) -> Result<(), String> {
+        let unit = [("arm_ik.pole_bias", self.pole_bias), ("arm_ik.gun_layer", self.gun_layer), ("arm_ik.hand_layer", self.hand_layer)];
+        for (name, v) in unit {
+            if !(0.0..=1.0).contains(&v) {
+                return Err(format!("{name} must be in 0..1, not {v}"));
+            }
+        }
+        if !(self.max_reach > 0.0 && self.max_reach <= 1.0) {
+            return Err(format!("arm_ik.max_reach must be above 0 and at most 1, not {}", self.max_reach));
+        }
+        if !(self.stretch_max >= 1.0 && self.stretch_max.is_finite()) {
+            return Err(format!("arm_ik.stretch_max must be 1 or more, not {}", self.stretch_max));
+        }
+        if !(self.shoulder_behind_eye >= 0.0 && self.fore_grip_reach >= 0.0) {
+            return Err("arm_ik.shoulder_behind_eye and fore_grip_reach must be 0 or more".into());
+        }
+        let vectors = [self.shoulder_in_head, self.elbow_pole, self.wrist_from_grip];
+        if !vectors.iter().flatten().all(|v| v.is_finite()) {
+            return Err("arm_ik's points must be numbers".into());
         }
         Ok(())
     }
@@ -168,6 +331,34 @@ impl Default for Scope {
     }
 }
 
+/// The gun's scope as a sight (`native_render::sight`): the lens a raised
+/// eyepiece shows an eye. Where the eyepiece stands and how near it must be
+/// is per weapon (`content/vr/sights`); these are what every weapon shares.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Sight {
+    /// Whether a raised eyepiece zooms an eye at all.
+    pub enabled: bool,
+    /// The angle between the sight's axis and the line from the eye to the
+    /// eyepiece within which the lens is fully open, degrees.
+    pub align_full_deg: f32,
+    /// The angle at and past which the lens is shut, degrees.
+    pub align_zero_deg: f32,
+    /// The lens pass's size against the eye's, per axis (0 to 1).
+    pub lens_scale: f32,
+    /// The fraction of the eyepiece's radius the lens shows at the faintest
+    /// engagement that draws (it opens to 1).
+    pub min_iris: f32,
+    /// The engagement below which no lens is drawn.
+    pub floor: f32,
+}
+
+impl Default for Sight {
+    fn default() -> Self {
+        Self { enabled: true, align_full_deg: 6.0, align_zero_deg: 20.0, lens_scale: 0.5, min_iris: 0.2, floor: 0.02 }
+    }
+}
+
 /// The hand-aim feel (`input::hand_aim`).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -186,8 +377,9 @@ pub struct HandAim {
     pub turn_grace: f32,
     /// A fall of less than this between two ticks is steady.
     pub turn_eps: f32,
-    /// The One Euro filter's slow cutoff (Hz), speed coefficient and
-    /// derivative cutoff.
+    /// The aim filter's slow cutoff (Hz), the cutoff's rise for each radian a
+    /// second the hand turns, and the cutoff (Hz) of the speed's own smoothing
+    /// (`input::hand_aim`, a One Euro filter on the direction).
     pub min_cutoff: f32,
     pub beta: f32,
     pub d_cutoff: f32,
@@ -200,6 +392,18 @@ pub struct HandAim {
     pub zoom_release_tau: f32,
     /// The walk heading's dead band around the head's, degrees.
     pub walk_deadband_deg: f32,
+    /// A gun whose muzzle is at least this far ahead of the fist (metres) is
+    /// steadied by the left hand (`input::gun_aim`).
+    pub two_hand_min_barrel_m: f32,
+    /// The left hand's distance from the barrel (metres) under which it
+    /// holds the gun fully, and over which it holds it not at all.
+    pub fore_grip_in_m: f32,
+    pub fore_grip_out_m: f32,
+    /// How far ahead of the right fist (metres) the left hand begins to
+    /// count, and how far the weight takes to rise there and fall past the
+    /// muzzle.
+    pub fore_min_ahead_m: f32,
+    pub fore_fade_m: f32,
 }
 
 impl Default for HandAim {
@@ -213,13 +417,18 @@ impl Default for HandAim {
             turn_grace: 0.125,
             turn_eps: 1e-3,
             min_cutoff: 2.0,
-            beta: 0.6,
+            beta: 3.0,
             d_cutoff: 1.0,
             zoom_gain_max: 0.5,
             zoom_gain_min: 1.0 / 6.0,
             zoom_cutoff_scale: 0.4,
             zoom_release_tau: 0.4,
             walk_deadband_deg: 5.0,
+            two_hand_min_barrel_m: 0.35,
+            fore_grip_in_m: 0.08,
+            fore_grip_out_m: 0.16,
+            fore_min_ahead_m: 0.12,
+            fore_fade_m: 0.08,
         }
     }
 }
@@ -278,6 +487,56 @@ impl Default for Limits {
     }
 }
 
+/// Throwing a carried Grunt (`game::grunt_carry_glue`,
+/// docs/extensions/game/vr-grunt-carry.md, "Throw"). Unlike the rest of this
+/// item, the throw's numbers (everything but the pulses) change where the
+/// body goes in the simulation: the carrier's own tuning decides its throw,
+/// so peers in one match share one package.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GruntThrow {
+    /// The fastest a throw leaves the hand, m/s (an overarm throw is 8 to
+    /// 12 for a person; the fit already caps the hand at 12).
+    pub cap_mps: f32,
+    /// A multiplier on the hand's speed before the cap.
+    pub gain: f32,
+    /// A multiplier on the hand's turning before the cap, and the cap, rad/s.
+    pub spin_gain: f32,
+    pub spin_cap: f32,
+    /// The assist's cone around the throw line, degrees: a hostile inside it
+    /// within `assist_range_m` pulls the throw toward it. 0 turns it off.
+    pub assist_cone_deg: f32,
+    /// The share of the angle to the target the throw bends by (0 to 1), and
+    /// the most it ever bends, degrees.
+    pub assist_strength: f32,
+    pub assist_max_deg: f32,
+    /// How far from the hand a hostile counts, metres.
+    pub assist_range_m: f32,
+    /// The hand's pulse at a grab and at the release (0 to 1), and how long
+    /// it lasts, game ticks.
+    pub pulse_grab: f32,
+    pub pulse_release: f32,
+    pub pulse_ticks: u32,
+}
+
+impl Default for GruntThrow {
+    fn default() -> Self {
+        Self {
+            cap_mps: 10.0,
+            gain: 1.0,
+            spin_gain: 1.0,
+            spin_cap: 14.0,
+            assist_cone_deg: 12.0,
+            assist_strength: 0.5,
+            assist_max_deg: 6.0,
+            assist_range_m: 25.0,
+            pulse_grab: 0.4,
+            pulse_release: 0.9,
+            pulse_ticks: 3,
+        }
+    }
+}
+
 /// The controller's haptics (`input::haptics`).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -312,6 +571,27 @@ pub struct Bench {
 impl Default for Bench {
     fn default() -> Self {
         Self { ipd_m: 0.064, fov: [-0.92, 0.92, 0.85, -0.85] }
+    }
+}
+
+/// How far past the drawn eyes the draw's culls reach: the headset shows
+/// the picture at a head pose newer than the one drawn
+/// (`native_render::immersive::reprojection_margin`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Cull {
+    /// Milliseconds between the pose a picture is drawn from and the one the
+    /// headset's timewarp shows it at.
+    pub latency_ms: f32,
+    /// The least margin, degrees, on every side: the box tests' rounding.
+    pub floor_deg: f32,
+    /// The most margin, degrees, however fast the head turns.
+    pub ceiling_deg: f32,
+}
+
+impl Default for Cull {
+    fn default() -> Self {
+        Self { latency_ms: 100.0, floor_deg: 2.0, ceiling_deg: 25.0 }
     }
 }
 
@@ -379,13 +659,17 @@ mod tests {
         assert_eq!((t.hud.layer_fov_deg, t.hud.layer_distance_m), (70.0, 1.2));
         assert_eq!(t.scope.ring_deg * std::f32::consts::PI / 180.0, 9.0 * std::f32::consts::PI / 180.0);
         assert_eq!((t.scope.dim, t.scope.art_scale, t.scope.feather, t.scope.label_font), (0.35, 1.25, 0.35, 6));
+        assert_eq!((t.sight.enabled, t.sight.align_full_deg, t.sight.align_zero_deg), (true, 6.0, 20.0));
+        assert_eq!((t.sight.lens_scale, t.sight.min_iris, t.sight.floor), (0.5, 0.2, 0.02));
         assert_eq!((t.scope.label_right, t.scope.label_bottom, t.scope.label_height), (0.55, 0.82, 0.2));
         let a = t.hand_aim;
         assert_eq!((a.min_distance, a.converge_tau, a.absorb_eps), (0.5, 0.08, 0.35));
         assert_eq!((a.turn_dead, a.turn_rate, a.turn_grace, a.turn_eps), (0.15, 2.1, 0.125, 1e-3));
-        assert_eq!((a.min_cutoff, a.beta, a.d_cutoff), (2.0, 0.6, 1.0));
+        assert_eq!((a.min_cutoff, a.beta, a.d_cutoff), (2.0, 3.0, 1.0));
         assert_eq!((a.zoom_gain_max, a.zoom_gain_min, a.zoom_cutoff_scale, a.zoom_release_tau), (0.5, 1.0 / 6.0, 0.4, 0.4));
         assert_eq!(a.walk_deadband_deg, 5.0);
+        assert_eq!((a.two_hand_min_barrel_m, a.fore_grip_in_m, a.fore_grip_out_m), (0.35, 0.08, 0.16));
+        assert_eq!((a.fore_min_ahead_m, a.fore_fade_m), (0.12, 0.08));
         let s = t.snap;
         assert_eq!((s.cone_deg, s.pull_gain, s.friction_gain, s.friction_relax), (6.0, 1.15, 0.55, 0.3));
         assert_eq!((s.time_constant, s.zoom_cone_scale, s.zoom_pull_scale), (0.08, 1.5, 1.5));
@@ -398,8 +682,19 @@ mod tests {
         assert_eq!((h.heavy_freq, h.light_freq, h.rumble_floor), (35.0, 90.0, 0.02));
         assert_eq!((t.bench.ipd_m, t.bench.fov), (0.064, [-0.92, 0.92, 0.85, -0.85]));
         assert_eq!((t.chase_look.deadzone_deg, t.chase_look.k), (15.0, 0.3));
+        assert_eq!((t.cull.latency_ms, t.cull.floor_deg, t.cull.ceiling_deg), (100.0, 2.0, 25.0));
         assert_eq!(t.hand_pose.grip_in_camera, [0.13, -0.05, -0.06]);
         assert_eq!(t.hand_pose.typical_fist_cm, [-1, -4, -3]);
+        let k = t.arm_ik;
+        assert!(k.enabled);
+        assert_eq!((k.shoulder_in_head, k.shoulder_behind_eye, k.elbow_pole), ([-0.03, 0.065, -0.085], 0.02, [-0.2, 0.6, -1.0]));
+        assert_eq!((k.pole_bias, k.max_reach, k.stretch_max), (0.3, 0.995, 1.1));
+        assert_eq!((k.two_hand_span, k.fore_grip_reach, k.wrist_from_grip), (0.18, 0.06, [-0.025, 0.0, 0.0]));
+        assert_eq!((k.gun_layer, k.hand_layer, k.layer_settle_s, k.layer_max), (0.6, 1.0, 0.6, 0.08));
+        let g = t.grunt_throw;
+        assert_eq!((g.cap_mps, g.gain, g.spin_gain, g.spin_cap), (10.0, 1.0, 1.0, 14.0));
+        assert_eq!((g.assist_cone_deg, g.assist_strength, g.assist_max_deg, g.assist_range_m), (12.0, 0.5, 6.0, 25.0));
+        assert_eq!((g.pulse_grab, g.pulse_release, g.pulse_ticks), (0.4, 0.9, 3));
     }
 
     #[test]
@@ -418,6 +713,14 @@ mod tests {
         assert!(VrTuning::parse("hud:\n  distance_m: 0\n").unwrap_err().contains("hud.distance_m"));
         assert!(VrTuning::parse("hand_aim:\n  turn_dead: 1.0\n").is_err());
         assert!(VrTuning::parse("snap:\n  cone_deg: .nan\n").is_err());
+        assert!(VrTuning::parse("arm_ik:\n  max_reach: 1.2\n").unwrap_err().contains("arm_ik.max_reach"));
+        assert!(VrTuning::parse("arm_ik:\n  stretch_max: 0.9\n").is_err());
+        assert!(VrTuning::parse("arm_ik:\n  gun_layer: 2\n").is_err());
+        assert!(VrTuning::parse("sight:\n  align_full_deg: 30.0\n").is_err());
+        assert!(VrTuning::parse("sight:\n  lens_scale: 1.5\n").is_err());
+        assert!(VrTuning::parse("grunt_throw:\n  cap_mps: 0\n").unwrap_err().contains("grunt_throw.cap_mps"));
+        assert!(VrTuning::parse("grunt_throw:\n  assist_strength: 1.5\n").is_err());
+        assert!(VrTuning::parse("grunt_throw:\n  assist_cone_deg: 90\n").is_err());
     }
 
     /// A value `set` puts in force is the one `get` reads, and `reset` undoes it.

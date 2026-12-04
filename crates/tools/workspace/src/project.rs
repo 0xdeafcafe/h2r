@@ -826,10 +826,36 @@ pub fn open_stack(roots: &Roots, file: &ProjectFile, keep: bool) -> Result<Opene
             });
             Some((
                 made.fingerprint,
-                made.tags.into_iter().map(|t| t.key).collect(),
+                made.tags.into_iter().map(|t| t.key).collect::<Vec<_>>(),
             ))
         }
     };
+    // The tags the map takes from other maps: the tree reads them already
+    // (it holds every map's tags), so each is checked and named, and its key
+    // joins the roots of a fresh closure and the adds of an onto build.
+    let takes = authored::take_keys(&file.packages, &project.served())
+        .map_err(|why| invalid(format!("the taken tags of {}: {why}", project.name)))?;
+    let mut authored = authored;
+    for (key, from) in &takes {
+        let held = layered
+            .read(key)
+            .map_err(|e| invalid(format!("taking {key} from {from}: {e}")))?
+            .is_some();
+        if !held {
+            return Err(invalid(format!(
+                "taking {key} from {from}: the tree holds no such tag"
+            )));
+        }
+        infos.push(LayerInfo {
+            kind: "taken",
+            name: format!("{key} from {from}"),
+            path: String::new(),
+        });
+        match &mut authored {
+            Some((_, keys)) => keys.push(key.clone()),
+            None => authored = Some((String::new(), vec![key.clone()])),
+        }
+    }
     infos.extend(lower);
     let stack = Edited::new(layered, files).map_err(ProjectError::Edits)?;
     Ok(Opened {

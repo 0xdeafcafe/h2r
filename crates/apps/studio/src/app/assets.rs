@@ -410,11 +410,6 @@ fn badge(o: &Overlay, key: &TagKey) -> (Value, Value) {
     (Value::Null, json!([]))
 }
 
-/// The Browser's origin label for a tag, shared with the document header.
-pub(crate) fn badge_for(set: &GameSet, key: &TagKey) -> String {
-    badge(&overlay(set), key).0.as_str().unwrap_or("on the disc").to_owned()
-}
-
 fn words_match(words: &[String], hay: &str) -> bool {
     words.iter().all(|w| hay.contains(w.as_str()))
 }

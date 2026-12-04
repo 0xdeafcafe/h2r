@@ -649,7 +649,8 @@ hands (left first) in the recentred frame, each `{grip:{q,p}, aim:{q,p}, v, w, o
 null when silent for a second; `extrapolated`, the same carried forward to now
 by `v` and `w` (age capped at 50 ms); `pad` (the newest posted pad: `b`, `edge`,
 `lx ly rx ry`, `lt rt`, `lg rg`), `pad_age_ms`, `pad_live`; and `rumble`, the
-motors `[left, right]` the game last set.
+motors `[left, right]` the game last set, the right one raised for a few ticks
+by a hand pulse (a Grunt grab or release, `Headset::pulse_right`).
 
 `pad_read_age_ms` is the time since the input manager acknowledged a guest
 read on the headset pad. It is null before the first acknowledgement or
@@ -758,13 +759,15 @@ capacity, frames}`; each frame holds, for one draw:
 | `eyes[0..2]` | left, right: `camera` (position, forward, up, vertical `fov`, near, far), `xr_fov` (the headset's `[left, right, up, down]`), `counts` |
 | `scene_camera`, `sealed_camera` | the camera the eyes stand on; the one the scene was sealed with |
 | `gather_eyes` | the eyes the scene's gather was made from, when it carries them |
-| `cull_camera`, `cull_is_cover` | the camera every frustum test of the draw read; the cover of both eyes in a headset draw |
+| `cull_camera`, `cull_is_cover` | the camera every frustum test of the draw read; the cover of both eyes, widened by the reprojection margin, in a headset draw |
+| `margin_rad`, `head_speed_rad_s` | the reprojection margin the cover was widened by and the head speed it came from (0 in a stereo draw) |
 | `visibility` | `rust` or `guest`: who made the gather's lists |
 
 `counts` is a CPU recount over the view's instances: `objects` the scene
 carries, `in_eye` the eye's own frustum sees, `kept` the cull camera keeps
-(`culled` is the rest), `wrongly_culled` seen by the eye and dropped by the
-cull camera (0 when the cull is right), and the view's visible `clusters`
+(`culled` is the rest), `in_margin` those the eye shows or the headset's reprojection may reveal
+(the eye turned by up to `margin_rad`), `wrongly_culled` the ones of
+`in_margin` the cull camera dropped (0 when the cull is right), and the view's visible `clusters`
 and `gathered_objects`. It is not the GPU's cull (which reads back only by
 blocking), so it names an eye/cull-camera mismatch, not the GPU's own
 occlusion.
@@ -798,8 +801,14 @@ Types `VrScaleReply`, `VrScaleSetParams` in
 the running game (default port 8771, loopback; `lan: true` binds every
 interface) and answers the status. `vr.stream.stop` closes it, releases the
 headset's pose, hands and pad and ends its streams; `vr.stream.status` reads
-`{on, opened_by, port, lan, stereo, pose_held, since_ms, pid}`. `pid` is the
-game's process id, the same before and after. A different port while open,
+`{on, opened_by, port, lan, stereo, pose_held, since_ms, pid, stream}`. `pid` is the
+game's process id, the same before and after. `stream` is what the eye
+stream holds, each queue beside its cap, to watch a long session for
+growth: `clients`, `ring_units`/`ring_bytes`/`ring_cap_bytes`,
+`pending_records`/`pending_cap`, `latency_stages`/`latency_stages_cap`,
+`hud_held`/`hud_held_cap`, `sidecars` and `sessions` (live ffmpeg sidecars
+and VideoToolbox sessions: at most one in all while a client is on, none
+once the last has left), `encoder_slot_replaced`. A different port while open,
 or a port held by another process, is refused by name
 ([vr-head-look.md, "Enabling VR on the running game"](../game/vr-head-look.md#enabling-vr-on-the-running-game)).
 Types `VrStreamStartParams`, `VrStreamStatus` in

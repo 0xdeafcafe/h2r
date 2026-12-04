@@ -100,6 +100,8 @@ def main():
         }
         if j.get("image") == "new":
             params["like"] = j.get("like", 0)
+            if "size" in j:
+                params["size"] = j["size"]
         if dry:
             print(f'would run {j["id"]}: {json.dumps(params)[:160]}')
             continue

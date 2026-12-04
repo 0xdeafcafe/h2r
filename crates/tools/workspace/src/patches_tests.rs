@@ -8,7 +8,7 @@ use tags::repo::TagKey;
 
 use crate::edit::{SetLine, TagEdit};
 use crate::patches::{
-    self, DIR, MapInfo, Outcome, Patch, TAKE_WHY, World, derived_source, is_derived, journal,
+    self, DIR, MapInfo, Outcome, Patch, World, derived_source, is_derived, journal,
     lower, next_id, parse, resolve, rescope, revert, text, toggle,
 };
 
@@ -186,18 +186,56 @@ fn a_guard_that_fails_skips_the_map_and_never_changes_it() {
 }
 
 #[test]
-fn a_take_is_skipped_on_every_map_with_its_reason() {
-    let mut p = patch("p-0001", names(&["zanzibar"]));
-    p.set.clear();
-    p.take = Some(patches::TakeOp {
-        from: "lockout".into(),
-        hash: None,
-    });
+fn a_take_applies_where_the_tag_is_lacking_and_lowers_to_a_take_file() {
+    let p = Patch::take("p-0001", BR, "lockout", None, names(&["zanzibar", "midship", "01a"])).unwrap();
+    assert_eq!(p.effect(), "reload");
     let r = resolve(&p, &world(), &mut guard).unwrap();
-    assert_eq!(r.maps["zanzibar"], Outcome::Skipped(TAKE_WHY.into()));
+    assert_eq!(r.maps["zanzibar"], Outcome::Applies);
+    assert_eq!(r.maps["01a"], Outcome::Applies);
+    assert_eq!(r.maps["midship"], Outcome::Skipped("the map holds it already".into()));
     let (lowered, receipt) = lower(&[p], &world(), &mut guard).unwrap();
-    assert!(lowered.items.is_empty());
-    assert_eq!(receipt.maps["zanzibar"].skips[0].why, TAKE_WHY);
+    assert_eq!(lowered.items.len(), 1);
+    let item = &lowered.items[0];
+    assert_eq!(item.kind, Kind::Tag);
+    assert_eq!(item.source.as_deref(), Some("patches/p-0001.weap.yaml"));
+    assert_eq!(item.maps, names(&["01a", "zanzibar"]));
+    assert_eq!(
+        String::from_utf8(lowered.files["patches/p-0001.weap.yaml"].clone()).unwrap(),
+        "take: 'lockout'\n"
+    );
+    assert_eq!(receipt.maps["midship"].skips[0].why, "the map holds it already");
+}
+
+#[test]
+fn a_take_from_a_map_without_the_tag_as_main_content_is_skipped_with_why() {
+    let from = |m: &str| Patch::take("p-0001", BR, m, None, names(&["zanzibar"])).unwrap();
+    let why = |m: &str| match resolve(&from(m), &world(), &mut guard).unwrap().maps["zanzibar"].clone() {
+        Outcome::Skipped(w) => w,
+        o => panic!("{o:?}"),
+    };
+    assert_eq!(why("nowhere"), "no map nowhere");
+    assert_eq!(why("01a"), "01a does not hold it");
+    assert_eq!(why("05a"), "05a holds a variant of it (b): only main content is taken");
+    assert!(Patch::take("p-0001", BR, " ", None, Maps::default()).is_err());
+}
+
+#[test]
+fn a_new_from_lowers_to_a_like_file_and_a_tag_item() {
+    let p = Patch::new_from("p-0002", BR, "mods/br_copy", names(&["lockout"])).unwrap();
+    assert_eq!(p.tag, "weap:mods\\br_copy");
+    assert_eq!(p.op().unwrap(), patches::OpKind::New);
+    let text = patches::text(std::slice::from_ref(&p)).unwrap();
+    let again = parse(&text).unwrap();
+    assert_eq!(again[0].new, p.new);
+    let (lowered, _) = lower(&[p], &world(), &mut guard).unwrap();
+    assert_eq!(lowered.items[0].kind, Kind::Tag);
+    assert_eq!(lowered.items[0].tag.as_deref(), Some("mods\\br_copy"));
+    assert_eq!(
+        String::from_utf8(lowered.files["patches/p-0002.weap.yaml"].clone()).unwrap(),
+        format!("like: '{BR}'\n")
+    );
+    assert!(Patch::new_from("p-0003", BR, "objects\\weapons\\rifle\\battle_rifle\\battle_rifle", Maps::default()).is_err());
+    assert!(Patch::new_from("p-0003", "weap:x", "  ", Maps::default()).is_err());
 }
 
 #[test]

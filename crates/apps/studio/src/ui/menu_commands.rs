@@ -50,7 +50,7 @@ impl Studio {
             }
             Edit => self.play.play.displayed_link(app).state.can_edit(),
             NewMap | CommandBar | QuickOpen | Move | Rotate | Scale | Local | SnapGrid
-            | SnapAngles | ResetLayout | PauseEditing => true,
+            | SnapAngles | PauseEditing => true,
         }
     }
 
@@ -129,7 +129,6 @@ impl Studio {
             Local => self.viewport.local = !self.viewport.local,
             SnapGrid => self.viewport.snap.grid = !self.viewport.snap.grid,
             SnapAngles => self.viewport.snap.angle = !self.viewport.snap.angle,
-            ResetLayout => self.reset_layout = true,
             Play => self.play.play.request(Request::Play),
             Stop => self.play.play.request(Request::Stop),
             Pair => self.play.pair_with_game(app),

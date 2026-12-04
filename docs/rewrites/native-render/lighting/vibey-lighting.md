@@ -84,7 +84,7 @@ One depth map per caster, in place of retail's object-shadow masks (**Design**).
 | Rule | Value |
 |---|---|
 | Casters | the view's roots from `scene_extract::layout::nearby_casters` (up to 32, in or near the frustum; in VR the eyes' cover) |
-| Direction and strength | the object's lighting sample (`0x0003dc90`), strength above retail's 0.09 |
+| Direction and strength | the object's lighting sample (`0x0003dc90`), strength above retail's 0.09; Glamour On deepens it (`glamour::shadow_strength`, [glamour.md](../post/glamour.md), "Depth and contact") |
 | Map | orthographic depth tile fitted to the caster's sphere, 128 to 2048 texels, in a 4096-square atlas |
 | Receivers | the structure parts of the view's clusters the tile's box meets; no object, the caster included |
 | Where | after the view's last opaque stage, in every Lighting value; Shadows Off plans no stage |

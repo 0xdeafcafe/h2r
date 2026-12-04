@@ -167,6 +167,7 @@ pub mod method {
     pub const CHAIN_OPEN: &str = "chain.open";
     pub const CHAIN_BACK: &str = "chain.back";
     pub const CHAIN_FORWARD: &str = "chain.forward";
+    pub const CHAIN_LAYOUT: &str = "chain.layout";
     // The test, read-only: a node's Links column, the Library, the Live lens
     // and the Timeline (api/bench.rs; docs/apps/studio/frame.md).
     pub const NODE_COLUMN: &str = "node.column";
@@ -235,6 +236,11 @@ pub mod method {
     pub const TAG_USES: &str = "tag.uses";
     pub const TAG_FOLLOW: &str = "tag.follow";
     pub const TAG_SET: &str = "tag.set";
+    // New and take: a copy of a tag as a new tag, and a tag brought into maps
+    // that lack it, each a patch with its closure counted first
+    // (api/patches.rs; docs/apps/studio/agent-api/agent-api-workspace.md).
+    pub const TAG_NEW_FROM: &str = "tag.new_from";
+    pub const TAG_TAKE: &str = "tag.take";
     pub const TAG_BLOCK_ADD: &str = "tag.block.add";
     pub const TAG_BLOCK_REMOVE: &str = "tag.block.remove";
     pub const TAG_BLOCK_DUPLICATE: &str = "tag.block.duplicate";
@@ -279,6 +285,11 @@ pub mod method {
     pub const SOUND_FACE: &str = "sound.face";
     // Waveform edits and permutations of a package sound (api/sound_edit.rs).
     pub const SOUND_EDIT: &str = "sound.edit";
+    // The Pixels bench's paint document over a bitmap tag (api/pixels.rs).
+    pub const PIXELS_IMPORT: &str = "pixels.import";
+    pub const PIXELS_STROKE: &str = "pixels.stroke";
+    pub const PIXELS_MIPS: &str = "pixels.mips";
+    pub const PIXELS_SAVE: &str = "pixels.save";
     pub const SOUND_RENDER: &str = "sound.render";
     pub const SOUND_PERMUTATION: &str = "sound.permutation";
     // A WAV imported into a package as a `sound` item (api/import.rs).

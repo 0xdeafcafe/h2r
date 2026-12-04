@@ -128,16 +128,21 @@ h2 studio node.reach '{"address":"tag:bitm:objects\\pixels"}'
 (else the open level's) applies. It does not move the chain.
 
 `chain.get` answers `{here, links, cursor, bench, can_back, can_forward,
-global}`: each link has its `chip`, `lens`, `selection` and `scope`; chips
+global, layout}`: `layout` is `{here, drawer}`, Here's share of the width
+(75, 50 or 20) and the open drawer tab or null; each link has its `chip`, `lens`, `selection` and `scope`; chips
 have no reach while the Index builds. `chain.open {address, lens?,
 selection?, scope?}` is one hop (`REFUSED` for an address not in the tree,
 `INVALID_PARAMS` for a lens the node lacks); `chain.back {to?}` moves back
 one link or to link `to` (`-1`: Here) and closes nothing, `REFUSED` at
 Here; `chain.forward` returns along the links a hop has not dropped.
+`chain.layout {here?, drawer?}` sets the divider (75, 50 or 20) and the
+drawer (`library`, `patches`, `problems`, `generate`, `console`, or `""`
+to close it) and answers `layout`.
 
 ```sh
 h2 studio chain.open '{"address":"tag:bitm:objects\\pixels","lens":"bytes"}'
 h2 studio chain.back '{}'
+h2 studio chain.layout '{"here":20,"drawer":"library"}'
 h2 studio node.peek '{"address":"tag:weap:objects\\weapons\\rifle","from":"repository"}'
 ```
 
@@ -236,6 +241,30 @@ tree, and `workspace`'s `patches_tests.rs`.
 h2 studio patches.add '{"tag":"jpt!:objects\\weapons\\rifle\\damage","path":"damage_lower_bound","value":12.5,"maps":"multiplayer"}'
 h2 studio patches.picker '{"tag":"jpt!:objects\\weapons\\rifle\\damage"}'
 h2 studio patches.rescope '{"id":"p-0001","maps":["lockout"]}'
+```
+
+### New and take
+
+| Method | Does | Answers |
+|---|---|---|
+| `tag.new_from {tag, path, maps?, package?, label?, preflight?}` | copies `tag` as a new tag at `path` (same group), a `new` patch over `maps` (omitted: the open level; `INVALID_PARAMS` with none open) | `{package, patch, resolution, closure, ok, problems, text, wrote, receipt?}` |
+| `tag.take {tag, from?, maps?, package?, label?, preflight?}` | takes `tag` from map `from` (omitted: the first map that holds it as its main content) into `maps`, a `take` patch | the same |
+
+`closure` has a row per map the patch applies to: `added` and `held` (tags the
+write adds, tags the map holds and reuses), `raw_bytes` copied, a `summary`
+line, `blockers`, `notes` and every `tags` row with the tag that names it.
+`preflight: true` writes nothing. Without it the patch is written when `ok`
+is true; a blocker (a tag in no layer, one not held exactly, a `snd!`, a map
+that holds the tag already or a donor that holds only a variant, with no map
+left to apply to) is `REFUSED`, named, and nothing is written. Tests:
+`api::tests::bring_tests` over the patch store's invented tree (a tag only
+`05a` holds, taken into `lockout`; `check.run {asset: "item:br:0"}` finds
+nothing on the written item), `workspace::project_tests` (a campaign-only tag
+and what it reaches built into a multiplayer map) and `workspace::reach`.
+
+```sh
+h2 studio tag.take '{"tag":"jpt!:invented\\camp\\only","from":"05a","maps":["lockout"],"preflight":true}'
+h2 studio tag.new_from '{"tag":"jpt!:invented\\dmg\\a","path":"invented\\dmg\\a_copy","maps":["lockout"]}'
 ```
 
 ## Projects and edit files
@@ -757,6 +786,25 @@ The tests are `api/tests/sound_edit_tests.rs` (each op over an invented
 ramp, the source's bytes unchanged, undo and reorder, the refusals),
 `workspace/src/import_tests.rs` (the build renders the list) and the
 `sound-edit` crate's own.
+
+## Pixels
+
+`pixels.import`, `pixels.stroke`, `pixels.mips` and `pixels.save`
+(`api/pixels.rs`, `app/pixels.rs`, `workspace::pixels`; the bench is
+[pixels.md](../pixels.md)) are the Pixels bench's document. One bitmap tag is
+open at a time, named `bitm:<path>`.
+
+| Method | Does |
+|---|---|
+| `pixels.import {tag, file?, layer?, package?}` | opens the tag (the package's saved layers, else the open map's image 0), or puts the PNG `file` in as the image or, with `layer`, a new paint layer; answers the shape (`width`, `height`, `format`, `layers`, `history`, `live`); NO_DOCUMENT when there is nothing to open and no `file` |
+| `pixels.stroke {op, tag?, layer?, points?, at?, color?, size?, hardness?, tolerance?, name?, read?}` | `op` brush, erase, fill, pick, undo, redo, layer.add, layer.remove, layer.show or layer.hide; answers `changed`, the history, `live` and `read` as the composite's texels (`#rrggbbaa`) |
+| `pixels.mips {size?, format?, level?}` | resizes or gives the format first, then regenerates the chain of the composite and answers each level (`first` texel, and with `level` all its texels up to 16,384); `effect` is `reload` when the size or format changed |
+| `pixels.save {package?, maps?}` | writes the PNG, the layers and the `raw` patch (see [pixels.md](../pixels.md)); answers the `patch` id, `source`, `effect` and the `sha` of the PNG |
+
+`live` is true when a stroke goes to the paired game on the next frame:
+the tag is in the open map at the document's size (`app::pixels::pixels_send`).
+Errors: INVALID_PARAMS for a bad op, colour, point or format; NO_DOCUMENT
+with no document; REFUSED when the package cannot take the save.
 
 ## Pictures into a package
 

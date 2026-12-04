@@ -17,6 +17,9 @@ fn ui_package() -> Loaded {
     // The package build injects every screen, the leaves' too; `h2` and
     // Studio register them at start, so the tests do the same here.
     game_facade::registration::register_screens();
+    // The package's docs are read from the checkout: a tool with no boot
+    // installs them itself.
+    ::game::ui_kit::data::docs::install_checkout().unwrap();
     Loaded::from_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/ui")).unwrap()
 }
 
@@ -51,7 +54,8 @@ fn ui_is_an_always_on_client_package() {
     for map in inject::MAPS {
         assert!(rewrite.wants(&format!("maps\\{map}.map")));
     }
-    assert!(!rewrite.wants(r"maps\lockout.map"));
+    // The VR controller prompts are `maps = "all"` items: every map is built.
+    assert!(rewrite.wants(r"maps\lockout.map"));
 }
 
 #[test]
@@ -135,12 +139,13 @@ edits:
         for skin in &skins {
             ui.files.remove(skin);
         }
-        // Nor the retail bitmaps the art is appended to: bitmap_images_tests
-        // covers that item.
+        // Nor the retail bitmaps the art is appended to, nor the package's
+        // own bitmaps (the VR prompts, a tag the plan does not add):
+        // bitmap_images_tests covers those items.
         ui.package
             .manifest
             .items
-            .retain(|item| item.kind != Kind::BitmapImages);
+            .retain(|item| !matches!(item.kind, Kind::BitmapImages | Kind::Bitmap));
         replace_source(&mut ui, &path, edit.into());
         let files = [(
             "invented".into(),

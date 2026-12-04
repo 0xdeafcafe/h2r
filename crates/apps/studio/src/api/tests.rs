@@ -28,6 +28,7 @@ mod script_variants_tests;
 mod assets_tests;
 mod nodes_tests;
 mod chain_tests;
+mod bring_tests;
 mod patches_tests;
 mod bench_tests;
 mod world_tests;
@@ -46,6 +47,7 @@ mod problems_tests;
 mod jobs_tests;
 mod import_tests;
 mod sound_edit_tests;
+mod pixels_tests;
 mod shell_tests;
 mod command_tests;
 mod ui_export_tests;
@@ -198,7 +200,7 @@ fn example(d: &MethodDef, t: &Temp, app: &mut App) -> Value {
 fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
     if name == m::SHELL_MENU {
         api.window = true;
-        app.window_menus.enabled.push(crate::app::commands::menu_bar::WindowItem::ResetLayout);
+        app.window_menus.enabled.push(crate::app::commands::menu_bar::WindowItem::SnapGrid);
     }
     let mut c = |m: &str, p: Value| {
         call(api, app, m, p);
@@ -275,14 +277,14 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             assets_tests::tree(&app.tags_root());
             assets_tests::package(&t.path("data/packages/kit-test"));
         }
-        m::PATCHES_LIST | m::PATCHES_PICKER | m::PATCHES_ADD | m::PATCHES_RESCOPE | m::PATCHES_REVERT | m::PATCHES_TOGGLE | m::PATCHES_RECEIPT => {
+        m::PATCHES_LIST | m::PATCHES_PICKER | m::PATCHES_ADD | m::PATCHES_RESCOPE | m::PATCHES_REVERT | m::PATCHES_TOGGLE | m::PATCHES_RECEIPT | m::TAG_NEW_FROM | m::TAG_TAKE => {
             // The invented tree of two maps, its Index built, and the package
             // `kit-test`; the calls that change a patch find `p-0001` there.
             assets_tests::tree(&app.tags_root());
             assets_tests::package(&t.path("data/packages/kit-test"));
             app.start_index();
             app.wait_index();
-            if !matches!(name, m::PATCHES_ADD | m::PATCHES_LIST | m::PATCHES_PICKER) {
+            if !matches!(name, m::PATCHES_ADD | m::PATCHES_LIST | m::PATCHES_PICKER | m::TAG_NEW_FROM | m::TAG_TAKE) {
                 call(
                     api,
                     app,
@@ -291,7 +293,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 );
             }
         }
-        m::NODE_RESOLVE | m::NODE_LINKS | m::NODE_REACH | m::NODE_PEEK | m::NODE_COLUMN | m::LIBRARY_LIST | m::BENCH_LIVE | m::BENCH_TIMELINE | m::WORLD_MOVE | m::CHAIN_GET | m::CHAIN_OPEN | m::CHAIN_BACK | m::CHAIN_FORWARD => {
+        m::NODE_RESOLVE | m::NODE_LINKS | m::NODE_REACH | m::NODE_PEEK | m::NODE_COLUMN | m::LIBRARY_LIST | m::BENCH_LIVE | m::BENCH_TIMELINE | m::WORLD_MOVE | m::CHAIN_GET | m::CHAIN_OPEN | m::CHAIN_BACK | m::CHAIN_FORWARD | m::CHAIN_LAYOUT => {
             // The invented tree of two maps, its Index built.
             assets_tests::tree(&app.tags_root());
             app.start_index();
@@ -358,6 +360,10 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             import_tests::package(&t.path("data/packages/mine"), "mine");
             std::fs::create_dir_all(t.path("out")).unwrap();
             std::fs::write(t.path("out/clip.wav"), import_tests::tone(1, 22_050, 640)).unwrap();
+        }
+        m::PIXELS_IMPORT | m::PIXELS_STROKE | m::PIXELS_MIPS | m::PIXELS_SAVE => {
+            // A package `mine`, the invented ramp, and the document open on it.
+            pixels_tests::setup(api, app, t, name);
         }
         m::SOUND_EDIT | m::SOUND_RENDER | m::SOUND_PERMUTATION => {
             // A package `mine` with the invented tone imported as a sound.
@@ -1623,6 +1629,8 @@ fn every_method_in_methods_has_a_test() {
                         | m::CINEMATIC_PLAY
                         | m::CINEMATIC_STOP
                         | m::SCRIPT_EVAL
+                        // No game session of Studio's own to stop.
+                        | m::STUDIO_RESTART
                         // The chain starts at Here: nothing behind it or
                         // ahead (api/tests/chain_tests.rs walks it).
                         | m::CHAIN_BACK

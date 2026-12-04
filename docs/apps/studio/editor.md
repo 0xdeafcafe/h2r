@@ -92,7 +92,7 @@ no menu bar of its own: the menus are the system's
   delete, allow growing full blocks), View (frame the map, frame the
   selection, **Editors** (start the map, variant, playlist, UI screen,
   HUD or Textures editor), gizmo mode (move, rotate, scale) and local or
-  world axes, grid and angle snapping, reset layout), and Game (Play, Stop, Pair,
+  world axes, grid and angle snapping), and Game (Play, Stop, Pair,
   Unpair, Pause, Step, Resume and Edit).
 - **The workspace bar** (`ui/bar.rs`) opens the project-wide **Content** library,
   **Packages**, **VR poses** and the **Game** view. The document row below it
@@ -218,18 +218,13 @@ opens it.
 
 ## Document header and links
 
-**Code** in `crates/apps/studio/src/ui/doc_header.rs` draws the shared
-strip for the front document, one row: a state chip, **Add to project**
-while the document is in no package, and **In game** at the right
-end. `App::doc_asset` resolves the document's tag, package item, package
-or voice id when one is available. The chip says where the document
-lives (on the disc, edited by a package, new in one) and marks unsaved
-edits with a `*`; its tooltip is the trail and a click lists the badge,
-the edit target, **Show in Browser**, **New from this...** and **Add to
-package**. The Edit menu holds **Revert**, **Check**, **Links**, **Open
-with**, **Show in Browser** and **New from this...** for the front
-document (`doc_header::edit_menu`). Alt+Left and Alt+Right walk the
-document trail (`app/navigation.rs`, `app/shell.rs`).
+The Bench's header (`ui/frame.rs`, `bench_head`; [frame.md](frame.md))
+is the one strip over every editor: the type mark and name, reach and
+origin, the edit strip (which package and maps an edit goes to) and the
+lenses. An editor with no address yet (a variant, a playlist, a screen)
+keeps its own row at its head. Alt+Left and Alt+Right walk the document
+trail (`app/navigation.rs`, `app/shell.rs`); Cmd+[ and Cmd+] walk the
+chain.
 
 `app/links.rs` reads forward and reverse tag references, the enabled
 package manifests, variant and script item relationships, and the

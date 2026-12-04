@@ -18,6 +18,7 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
         m::CHAIN_OPEN => open(app, p),
         m::CHAIN_BACK => back(app, p),
         m::CHAIN_FORWARD => forward(app),
+        m::CHAIN_LAYOUT => layout(app, p),
         _ => Err(err(code::METHOD_NOT_FOUND, format!("no method {method}"))),
     }
 }
@@ -84,6 +85,7 @@ fn get(app: &mut App) -> Value {
             "waiting": app.waiting_count(),
             "game": app.pairing.link.as_ref().map(|l| l.text.clone()),
         },
+        "layout": layout_json(app),
     })
 }
 
@@ -149,4 +151,35 @@ fn forward(app: &mut App) -> Reply {
     app.frame.chain.forward().map_err(|e| err(code::REFUSED, e))?;
     let ix = ready(app);
     Ok(json!({"cursor": app.frame.chain.cursor, "bench": bench_json(app, ix.as_deref())}))
+}
+
+/// The frame's divider and drawer.
+fn layout_json(app: &App) -> Value {
+    json!({
+        "here": app.frame.split.percent(),
+        "drawer": app.frame.drawer.map(frame::Drawer::id),
+    })
+}
+
+/// `chain.layout`: set Here's share (75, 50 or 20) and the drawer's tab
+/// (`""` closes it); answers the layout.
+fn layout(app: &mut App, p: &P) -> Reply {
+    if let Some(v) = p.get("here").filter(|v| !v.is_null()) {
+        let split = v.as_u64().and_then(frame::Split::from_percent).ok_or_else(|| {
+            err(code::INVALID_PARAMS, format!("here: {v} is not 75, 50 or 20"))
+        })?;
+        app.frame.split = split;
+    }
+    if let Some(d) = p.opt_str("drawer")? {
+        app.frame.drawer = match d {
+            "" => None,
+            _ => Some(frame::Drawer::parse(d).ok_or_else(|| {
+                err(
+                    code::INVALID_PARAMS,
+                    format!("drawer: {d:?} is not library, patches, problems, generate, console or \"\""),
+                )
+            })?),
+        };
+    }
+    Ok(layout_json(app))
 }

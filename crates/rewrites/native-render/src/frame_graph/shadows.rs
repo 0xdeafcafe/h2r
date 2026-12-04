@@ -23,6 +23,9 @@
 //! (`sun_casters::models_for`, `world_for`) draws no object shadow: the
 //! map's objects or BSP have not loaded for it. Shadows Off
 //! (`options::Shadows::Off`, Settings graphics.shadows) plans no stage.
+//! Glamour on (Settings graphics.glamour) deepens each caster's strength
+//! (`glamour::shadow_strength`; docs/rewrites/native-render/post/glamour.md,
+//! "Depth and contact"); off, the strength is retail's.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -47,11 +50,13 @@ pub const RECEIVER_DEPTH_BIAS: f32 = 0.005;
 /// The object-shadow stage of each game view with casters, by the index
 /// of its last opaque op. Empty when Shadows is Off, the scene has no
 /// caster, or no caster models or world receivers are offered for its map.
+/// `glamour`: the Glamour row is on, and the shadows are deepened.
 pub(crate) fn plan(
     ops: &[FrameOp],
     cameras: &Cameras,
     scene: &Arc<FrameScene>,
     shadows: Shadows,
+    glamour: bool,
 ) -> Vec<(usize, SlotAt, Box<dyn Stage>)> {
     if shadows == Shadows::Off || !scene.nearby_casters.iter().any(|(_, c)| casts(c.strength)) {
         return Vec::new();
@@ -87,6 +92,7 @@ pub(crate) fn plan(
         sights: views.iter().map(|(_, v)| eyes.map_or_else(|| vec![v.camera], |w| w.eyes.to_vec())).collect(),
         views: views.iter().map(|(_, v)| *v).collect(),
         prepared: shared_prepared(eyes.map(|w| w.draw), scene),
+        glamour,
     }));
     views
         .into_iter()
@@ -125,6 +131,8 @@ struct FrameShadows {
     /// Made by the first stage to record, on its device and target size;
     /// shared by every walk of a two-eye draw ([`shared_prepared`]).
     prepared: SharedPrepared,
+    /// The Glamour row is on: casters' strengths are deepened.
+    glamour: bool,
 }
 
 type SharedPrepared = Arc<Mutex<Option<Prepared>>>;
@@ -154,8 +162,8 @@ fn shared_prepared(draw: Option<u64>, scene: &Arc<FrameScene>) -> SharedPrepared
 
 /// `c`'s tile caster in scene view `index`, sized for the largest view of
 /// it among `sights` ([`sun_casters::sight_diameter`]) on a view `height`
-/// pixels tall.
-fn sun_caster(index: u32, c: &frame_scene::NearbyCaster, sights: &[RenderCamera], height: u32) -> SunCaster {
+/// pixels tall, its strength deepened when `glamour` is on.
+fn sun_caster(index: u32, c: &frame_scene::NearbyCaster, sights: &[RenderCamera], height: u32, glamour: bool) -> SunCaster {
     let (centre, radius) = c.sphere;
     SunCaster {
         id: (u64::from(index) << 32) | u64::from(c.handle),
@@ -163,7 +171,7 @@ fn sun_caster(index: u32, c: &frame_scene::NearbyCaster, sights: &[RenderCamera]
         radius,
         screen_diameter: sun_casters::sight_diameter(sights, height, centre, radius),
         towards_light: c.towards_light,
-        strength: c.strength.min(1.0),
+        strength: crate::glamour::shadow_strength(c.strength.min(1.0), glamour),
         rows: floats_hash(bytemuck::cast_slice(&c.nodes)),
     }
 }
@@ -259,7 +267,7 @@ impl FrameShadows {
                     continue;
                 }
                 let Some(mesh) = upload(device, &sun_casters::skin(model, &c.nodes)) else { continue };
-                let caster = sun_caster(view.index, c, &self.sights[n], height);
+                let caster = sun_caster(view.index, c, &self.sights[n], height, self.glamour);
                 meshes.push((caster.id, mesh));
                 casters.push((n, caster));
             }
@@ -544,7 +552,7 @@ mod tests {
         assert!(!offscreen(&[left, right], centre, radius), "so the eyes' union does");
         let height = 640;
         let edge = |sights: &[RenderCamera]| {
-            let plan = SunTilePlanner::new(ATLAS_EDGE).plan(&[sun_caster(0, &c, sights, height)]);
+            let plan = SunTilePlanner::new(ATLAS_EDGE).plan(&[sun_caster(0, &c, sights, height, false)]);
             assert_eq!(plan.tiles.len(), 1, "it gets a tile");
             plan.tiles[0].edge
         };
@@ -552,6 +560,19 @@ mod tests {
         assert_eq!(edge(&[left, right]), by_right, "both eyes: the right eye's size");
         assert!(by_right < MAX_EDGE);
         assert_eq!(edge(&[retail]), MAX_EDGE, "the retail camera alone sizes it for no depth");
+    }
+
+    /// Glamour on deepens a caster's strength towards its cap and never
+    /// lightens it; off, the tile carries retail's strength.
+    #[test]
+    fn glamour_deepens_a_casters_strength_and_off_keeps_retails() {
+        let ([left, right], _) = turned_eyes();
+        let sights = [left, right];
+        let strength = |s: f32, on: bool| sun_caster(0, &NearbyCaster { sphere: ([5.0, -5.0, 0.0], 1.0), ..caster(s) }, &sights, 640, on).strength;
+        assert_eq!(strength(0.4, false), 0.4, "off: retail's");
+        let on = strength(0.4, true);
+        assert!(on > 0.55 && on <= crate::glamour::Look::GLAMOUR.shadow_cap, "on: deeper, capped: {on}");
+        assert_eq!(strength(0.95, true), 0.95, "a caster past the cap keeps its own");
     }
 
     /// The walks of one two-eye draw (both eyes, a scope's ring) share one
@@ -590,13 +611,13 @@ mod tests {
         let epoch = 0x5ad0_0001;
         let with = scene(epoch, &[(0, 0.5), (1, 0.05)]);
         let cameras = Cameras::of(&with, None);
-        assert!(plan(&ops, &cameras, &with, Shadows::Retail).is_empty(), "no models or world offered for the map");
+        assert!(plan(&ops, &cameras, &with, Shadows::Retail, false).is_empty(), "no models or world offered for the map");
 
         let models: SharedModels = Arc::new(Models);
         let world: SharedWorld = Arc::new(World);
         sun_casters::set_models(epoch, Some(&models));
         sun_casters::set_world(epoch, Some(&world));
-        let planned = plan(&ops, &cameras, &with, Shadows::Retail);
+        let planned = plan(&ops, &cameras, &with, Shadows::Retail, false);
         let at: Vec<_> = planned.iter().map(|(i, slot, s)| (*i, *slot, s.name())).collect();
         assert_eq!(
             at,
@@ -605,14 +626,14 @@ mod tests {
         );
 
         for on in [Shadows::Retail, Shadows::High, Shadows::Ultra] {
-            assert_eq!(plan(&ops, &cameras, &with, on).len(), 1, "{on:?} draws object shadows");
+            assert_eq!(plan(&ops, &cameras, &with, on, false).len(), 1, "{on:?} draws object shadows");
         }
-        assert!(plan(&ops, &cameras, &with, Shadows::Off).is_empty(), "Shadows Off: no object shadows");
+        assert!(plan(&ops, &cameras, &with, Shadows::Off, false).is_empty(), "Shadows Off: no object shadows");
 
         let without = scene(epoch, &[]);
-        assert!(plan(&ops, &Cameras::of(&without, None), &without, Shadows::Retail).is_empty(), "no caster, no stage");
+        assert!(plan(&ops, &Cameras::of(&without, None), &without, Shadows::Retail, false).is_empty(), "no caster, no stage");
         let other = scene(epoch + 1, &[(0, 0.5)]);
-        assert!(plan(&ops, &Cameras::of(&other, None), &other, Shadows::Retail).is_empty(), "another map's models are not read");
+        assert!(plan(&ops, &Cameras::of(&other, None), &other, Shadows::Retail, false).is_empty(), "another map's models are not read");
         sun_casters::set_models(epoch, None);
         sun_casters::set_world(epoch, None);
     }

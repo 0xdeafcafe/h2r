@@ -58,7 +58,7 @@ mod slot_art;
 mod markers;
 mod tool_options;
 mod markers_check;
-mod bench;
+pub(crate) mod bench;
 mod world;
 pub(crate) use world::move_place as world_move;
 mod mirror;
@@ -89,6 +89,7 @@ pub mod server;
 pub(crate) mod sound;
 mod strings;
 pub(crate) mod sound_edit;
+mod pixels;
 pub(crate) mod sound_measure;
 mod tag_fields;
 mod tag_io;
@@ -594,6 +595,13 @@ pub const METHODS: &[MethodDef] = &[
         "{}",
     ),
     def(
+        m::CHAIN_LAYOUT,
+        "The frame's one divider and its drawer: `here` sets Here's share of the window against the Bench (75, 50 or 20, as ` steps them), `drawer` opens a drawer tab (library, patches, problems, generate, console) or closes it with \"\". Answers the layout; chain.get carries it as `layout`",
+        r#"{"here?":"75|50|20","drawer?":"string"}"#,
+        r#"{"here":"integer","drawer":"string|null"}"#,
+        r#"{"here":20,"drawer":"library"}"#,
+    ),
+    def(
         m::DOC_LIST,
         "Every document: each tool's, then each open tag tab's (its own undo stack); open, its name, dirty, undo and redo",
         "{}",
@@ -718,6 +726,20 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"tag":"string","ref":"string|integer"}"#,
         r#"{"id":"string","group":"string","name":"string|null","size":"integer"}"#,
         r#"{"tag":"scnr","ref":0}"#,
+    ),
+    def(
+        m::TAG_NEW_FROM,
+        "New from this (docs/apps/studio/tag-workspace.md, \"New and take\"): copy tag `tag` as a new tag at `path` (same group), written as a `new` patch in the write target (else `scratch`) over `maps` (a class word or a list; omitted: the open level; INVALID_PARAMS with none open). Each map the patch applies to has its closure counted first: the tags the copy names that the map lacks, the bytes of raw resources copied and the shared-cache pointers kept, and what blocks it (a tag in no layer, one not held exactly, a sound, a group with no definition). With `preflight` nothing is written; otherwise a blocker is REFUSED, named, and nothing is written. Needs the Index (REFUSED while it builds)",
+        r#"{"tag":"string","path":"string","maps?":"string|[string]","package?":"string","label?":"string","preflight?":"boolean"}"#,
+        r#"{"package":"string","patch":"{id,tag,op,maps,maps_text,effect}","resolution":"{applies,of,variants,skipped,lacks,summary,effect}","closure":"[{map,summary,added,held,raw_bytes,ok,blockers,notes,tags:[{tag,named_by,held,raw_bytes,shared_pointers,campaign_shared}]}]","ok":"boolean","problems":"[string]","text":"string","wrote":"boolean","receipt?":"{maps,applies,skips,off}"}"#,
+        r#"{"tag":"weap:objects\\weapons\\rifle","path":"objects\\weapons\\rifle_copy","maps":["nowhere"],"preflight":true}"#,
+    ),
+    def(
+        m::TAG_TAKE,
+        "Bring into (docs/apps/studio/tag-workspace.md, \"New and take\"): take tag `tag` from map `from` (omitted: the first map that holds it as its main content) into `maps` (omitted: the open level), written as a `take` patch: the package holds the key and the donor map, never the disc's bytes, and the receiving map's build adds the tag and what it reaches that the map lacks. A map that holds the tag already is skipped, and so is every map when the donor holds only a variant of it. The closure of each applying map is counted first, as `tag.new_from` does. With `preflight` nothing is written; a blocker is REFUSED, named",
+        r#"{"tag":"string","from?":"string","maps?":"string|[string]","package?":"string","label?":"string","preflight?":"boolean"}"#,
+        r#"{"package":"string","patch":"{id,tag,op,maps,maps_text,effect}","resolution":"{applies,of,variants,skipped,lacks,summary,effect}","closure":"[{map,summary,added,held,raw_bytes,ok,blockers,notes,tags:[{tag,named_by,held,raw_bytes,shared_pointers,campaign_shared}]}]","ok":"boolean","problems":"[string]","text":"string","wrote":"boolean","receipt?":"{maps,applies,skips,off}"}"#,
+        r#"{"tag":"weap:objects\\weapons\\rifle","from":"alpha","maps":["beta"],"preflight":true}"#,
     ),
     def(
         m::TAG_SET,
@@ -997,7 +1019,7 @@ pub const METHODS: &[MethodDef] = &[
         "Ask the Studio window to perform a menu item.",
         r#"{"item":"string"}"#,
         r#"{"queued":"string"}"#,
-        r#"{"item":"reset-layout"}"#,
+        r#"{"item":"snap-grid"}"#,
     ),
     planned(m::AI_ASK, "Ask the Studio chat panel", r#"{"prompt":"string"}"#, "Studio chat"),
     def(
@@ -1285,6 +1307,7 @@ impl Api {
             "asset" | "assets" => assets::call(app, method, &p),
             "package" => packages::call(app, method, &p),
             "problems" => problems::call(app, method, &p),
+            "tag" if matches!(method, m::TAG_NEW_FROM | m::TAG_TAKE) => patches::bring(app, method, &p),
             "tag" => tags::call(app, method, &p),
             "scenario" => scenario::call(app, method, &p),
             "volume" => scenario::volume(app, method, &p),

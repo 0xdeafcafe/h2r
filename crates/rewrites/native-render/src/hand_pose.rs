@@ -1,5 +1,6 @@
 //! The retail first-person rig placed at the controller grip, with the physical muzzle offset preserved.
 
+pub mod arms;
 mod defaults;
 mod edit;
 pub mod package;
@@ -40,6 +41,22 @@ pub type Provider = fn() -> Option<DrawHands>;
 pub struct DrawHands {
     pub right: Option<GunHand>,
     pub left: Option<GunHand>,
+    /// The headset in the same frame (`offset` the eye centre from the
+    /// retail camera): where the arms' shoulders hang ([`arms::shoulder`]).
+    /// `None`: the retail camera stands in.
+    pub head: Option<GunHand>,
+}
+
+/// The retail motions laid on the tracked pose ([`arms::Layer`]), and when
+/// they last stepped.
+#[derive(Default)]
+struct Layers {
+    gun: arms::Layer,
+    left_gun: arms::Layer,
+    left_hand: arms::Layer,
+    at: Option<std::time::Instant>,
+    /// Seconds from the extract before the newest one.
+    dt: f32,
 }
 
 struct State {
@@ -48,6 +65,9 @@ struct State {
     applied: Option<GunHand>,
     /// The tracked left hand the newest extract saw (the provider's).
     applied_left: Option<GunHand>,
+    /// The headset the newest extract saw (the provider's).
+    applied_head: Option<GunHand>,
+    layers: Option<Layers>,
     provider: Option<Provider>,
     /// The transform the newest first-person extract applied.
     last: Option<NodeMatrix>,
@@ -56,10 +76,23 @@ struct State {
     /// The retail grip frame `R` it moved onto the hand, and whether it was
     /// the weapon's root.
     grip: Option<(NodeMatrix, bool)>,
+    /// The weapon's root as the newest extract drew it ([`placed_root`]).
+    root: Option<NodeMatrix>,
 }
 
 static STATE: Mutex<State> =
-    Mutex::new(State { hand: None, applied: None, applied_left: None, provider: None, last: None, camera: None, grip: None });
+    Mutex::new(State {
+        hand: None,
+        applied: None,
+        applied_left: None,
+        applied_head: None,
+        layers: None,
+        provider: None,
+        last: None,
+        camera: None,
+        grip: None,
+        root: None,
+    });
 
 /// What the newest first-person extract applied: the retail camera the rows
 /// were composed in, the transform `X`, and where `X` carries the retail
@@ -104,13 +137,20 @@ fn lock() -> std::sync::MutexGuard<'static, State> {
 /// Sets the hand the gun is drawn at (`None`: the retail viewmodel).
 pub fn set_gun_hand(hand: Option<GunHand>) {
     let mut s = lock();
+    if s.hand.is_none() {
+        // A new hold: the retail motions start from their next pose.
+        s.layers = None;
+    }
     s.hand = hand.filter(finite);
     if s.hand.is_none() {
         s.applied = None;
         s.applied_left = None;
+        s.applied_head = None;
+        s.layers = None;
         s.last = None;
         s.camera = None;
         s.grip = None;
+        s.root = None;
     }
 }
 
@@ -196,18 +236,30 @@ pub fn current_grip(camera: &Camera, weapon_root: Option<&NodeMatrix>, grip: &Gr
     };
     // The provider runs outside the lock: it reads other state.
     let sample = published.and_then(|_| provider.and_then(|p| p()));
-    let (hand, left) = match sample {
-        Some(sample) => (sample.right.filter(finite), sample.left.filter(finite)),
-        None => (published, None),
+    let (hand, left, head) = match sample {
+        Some(sample) => (sample.right.filter(finite), sample.left.filter(finite), sample.head.filter(finite)),
+        None => (published, None, None),
     };
     let mut s = lock();
     s.applied = hand;
     s.applied_left = left;
+    s.applied_head = head;
     let placed = place(camera, Anchors::root(weapon_root), hand.as_ref(), left.is_some(), grip);
+    let placed = placed.map(|p| {
+        let layers = s.layers.get_or_insert_with(Layers::default);
+        let now = std::time::Instant::now();
+        layers.dt = layers.at.map_or(0.0, |at| now.duration_since(at).as_secs_f32());
+        layers.at = Some(now);
+        // The retail gun's own motion (recoil, melee, switch) laid on the
+        // tracked grip; with no weapon root there is no retail gun.
+        let dt = layers.dt;
+        if weapon_root.is_some_and(|r| r.is_finite()) { layered(camera, weapon_root, &p, &mut layers.gun, dt) } else { p }
+    });
     s.last = placed.map(|p| p.x);
     s.camera = placed.map(|_| *camera);
     let from_weapon = weapon_root.is_some_and(|r| r.is_finite());
     s.grip = placed.map(|p| (p.retail_grip, from_weapon));
+    s.root = placed.map(|p| p.root);
     placed
 }
 
@@ -226,12 +278,80 @@ pub fn current_left_grip(camera: &Camera, weapon_root: Option<&NodeMatrix>, grip
         return None;
     }
     right?;
-    place(camera, Anchors::root(weapon_root), left.as_ref(), true, &grip.mirrored())
+    let placed = place(camera, Anchors::root(weapon_root), left.as_ref(), true, &grip.mirrored())?;
+    let mut s = lock();
+    let layers = s.layers.get_or_insert_with(Layers::default);
+    let dt = layers.dt;
+    Some(layered(camera, weapon_root, &placed, &mut layers.left_gun, dt))
+}
+
+/// `p` with its retail gun's motion laid on: the weapon root's frame in the
+/// retail camera's frame, against its rest ([`arms::Layer`]), weighted by
+/// `arm_ik.gun_layer`, turned into the grip's frame by the grip's fixed
+/// offset from the root. The root is read, not the grip, so a live grip edit
+/// (`vr.grip.set`) is not a motion of the gun: it draws at once and a reset
+/// leaves no trace.
+fn layered(camera: &Camera, weapon_root: Option<&NodeMatrix>, p: &Placement, layer: &mut arms::Layer, dt: f32) -> Placement {
+    let t = frame_types::vr_tuning::get().arm_ik;
+    let (Some(c), Some(root)) = (camera_frame(camera).filter(|_| t.enabled), retail_grip(camera, weapon_root)) else { return *p };
+    let (_, motion) = layer.step(&inverse(&c).compose(&root), dt, t.gun_layer, &t);
+    if arms::is_identity(&motion) {
+        return *p;
+    }
+    let offset = inverse(&root).compose(&p.retail_grip);
+    arms::layer_gun(p, &inverse(&offset).compose(&motion).compose(&offset))
+}
+
+/// Poses the arms model's `nodes` (retail space, the dual wield's left arm
+/// already at its gun) from this extract's tracked hands and head
+/// ([`arms::pose_with`]), and marks `placement`'s posed sides so their upper
+/// arms draw. Call after [`current_grip`], once an extract.
+pub fn pose_arms(camera: &Camera, placement: &mut Placement, nodes: &mut [NodeMatrix], sides: &[Option<Side>], dual: bool) -> arms::Posed {
+    let t = frame_types::vr_tuning::get().arm_ik;
+    let (left, head, right) = {
+        let s = lock();
+        (s.applied_left, s.applied_head, s.applied.or(s.hand))
+    };
+    let Some(c) = camera_frame(camera) else { return arms::Posed::default() };
+    // The free left hand's retail rest and motion: `l_hand` in the retail
+    // camera's frame. A dual-wielded left arm holds its own gun.
+    let l_hand = sides.iter().position(|s| *s == Some(Side::LeftHand)).and_then(|i| nodes.get(i)).copied();
+    let (left_rest, left_layer) = match l_hand {
+        Some(n) if !dual => {
+            let mut s = lock();
+            let layers = s.layers.get_or_insert_with(Layers::default);
+            let dt = layers.dt;
+            layers.left_hand.step(&inverse(&c).compose(&n), dt, t.hand_layer, &t)
+        }
+        _ => (NodeMatrix::IDENTITY, NodeMatrix::IDENTITY),
+    };
+    let scene = arms::Scene {
+        x: placement.x,
+        head: head.and_then(|h| hand_frame(camera, &h)).unwrap_or(c),
+        left_controller: left.and_then(|h| hand_frame(camera, &h)),
+        right_up: right.and_then(|h| hand_frame(camera, &h)).map(|f| f.up),
+        dual,
+        left_rest,
+        left_layer,
+        left_drawn: placement.arm_drawn(true),
+        right_drawn: placement.arm_drawn(false),
+    };
+    let posed = arms::pose_with(&scene, &t, nodes, sides);
+    placement.set_arm_ik(posed.left, posed.right);
+    posed
 }
 
 #[cfg(test)]
 fn current(camera: &Camera, weapon_root: Option<&NodeMatrix>) -> Option<NodeMatrix> {
     current_grip(camera, weapon_root, &Grip::default()).map(|p| p.x)
+}
+
+/// The right weapon's root frame as the newest extract drew it at the hand,
+/// in the world: what a root-local point of the weapon's data (the
+/// eyepiece of `content/vr/sights`) is placed by. `None` with no hand or
+/// before an extract.
+pub fn placed_root() -> Option<NodeMatrix> {
+    lock().root
 }
 
 /// The inverse of the transform the newest extract applied: what moves a
@@ -368,12 +488,12 @@ mod tests {
         let tick = GunHand { offset: [0.0, 0.1, -0.1], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] };
         set_gun_hand(Some(tick));
         let at_tick = current(&cam, None).unwrap();
-        set_provider(Some(|| Some(DrawHands { right: Some(GunHand { offset: [0.0, 0.3, -0.1], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] }), left: None })));
+        set_provider(Some(|| Some(DrawHands { right: Some(GunHand { offset: [0.0, 0.3, -0.1], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] }), left: None, head: None })));
         let at_draw = current(&cam, None).unwrap();
         assert!(near(at_draw.point(grip(&cam)), [0.0, 0.3, 0.9]), "{:?}", at_draw.point(grip(&cam)));
         assert!(!near(at_draw.point([0.0; 3]), at_tick.point([0.0; 3])), "the draw's hand, not the tick's");
         assert_eq!(last_gun().unwrap().hand.offset, [0.0, 0.3, -0.1]);
-        set_provider(Some(|| Some(DrawHands { right: None, left: None })));
+        set_provider(Some(|| Some(DrawHands { right: None, left: None, head: None })));
         assert!(current(&cam, None).is_none());
         assert!(last_gun().is_none());
         set_provider(Some(|| None));
@@ -552,10 +672,39 @@ mod tests {
         assert_eq!(Side::from_node_name("l_upperarm"), Some(Side::LeftUpper));
         assert_eq!(Side::from_node_name("r_upperarm"), Some(Side::RightUpper));
         assert_eq!(Side::from_node_name("base"), Some(Side::Base));
-        assert_eq!(Side::from_node_name("l_forearm"), Some(Side::Left));
-        assert_eq!(Side::from_node_name("r_hand"), Some(Side::Right));
-        assert!(Side::LeftUpper.is_left() && !Side::RightUpper.is_left());
-        assert!(Side::Base.is_body() && !Side::Left.is_body());
+        assert_eq!(Side::from_node_name("l_forearm"), Some(Side::LeftFore));
+        assert_eq!(Side::from_node_name("r_hand"), Some(Side::RightHand));
+        assert_eq!(Side::from_node_name("r_finger_low"), Some(Side::Right));
+        assert_eq!(Side::from_node_name("l_thumb_mid"), Some(Side::Left));
+        assert_eq!(Side::from_node_name("camera_control"), None);
+        assert!(Side::LeftUpper.is_left() && Side::LeftFore.is_left() && Side::LeftHand.is_left() && !Side::RightUpper.is_left());
+        assert!(Side::Base.is_body() && !Side::Left.is_body() && !Side::LeftFore.is_body());
+    }
+
+    #[test]
+    fn an_arm_the_ik_poses_draws_its_upper_arm_and_the_base_stays_hidden() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let cam = camera([0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+        set_provider(None);
+        set_gun_hand(Some(GunHand { offset: [0.15, -0.06, -0.08], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] }));
+        let mut p = current_grip(&cam, None, &Grip::default()).unwrap();
+        let names = ["base", "r_upperarm", "r_forearm", "r_hand", "l_upperarm"];
+        let sides = names.map(Side::from_node_name);
+        assert!(p.hides_arm_node(sides[1]), "before the IK the shoulder is hidden");
+        // A right arm whose hand sits at the gun, in retail space.
+        let back = inverse(&p.x);
+        let at = |w: [f32; 3]| back.compose(&NodeMatrix { position: w, ..NodeMatrix::IDENTITY });
+        let mut nodes = [at([0.0, 0.0, 0.9]), at([0.0, -0.06, 0.85]), at([0.04, -0.1, 0.78]), at([0.15, -0.06, 0.92]), at([0.0, 0.06, 0.85])];
+        let hand = p.x.compose(&nodes[3]).position;
+        let posed = pose_arms(&cam, &mut p, &mut nodes, &sides, false);
+        assert!(posed.right && !posed.left, "{posed:?}: the left arm has no chain");
+        assert!(!p.hides_arm_node(sides[1]) && p.hides_arm_node(sides[0]) && p.hides_arm_node(sides[4]));
+        let w = |i: usize| p.x.compose(&nodes[i]).position;
+        assert!(near(w(3), hand), "the hand stays at the gun");
+        // With no headset the retail camera is the head: the shoulder hangs behind and below it.
+        let shoulder = arms::shoulder(&camera_frame(&cam).unwrap(), false, &frame_types::vr_tuning::get().arm_ik).unwrap();
+        assert!(near(w(1), shoulder) && shoulder[0] < 0.0 && shoulder[2] < 1.0);
+        set_gun_hand(None);
     }
 
     #[test]

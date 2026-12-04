@@ -1,0 +1,350 @@
+//! `pixels.import`, `pixels.stroke`, `pixels.mips` and `pixels.save`
+//! ([`super::Provider`], registered in [`super::seams`]): the Pixels bench's
+//! document over `app::pixels` and `workspace::pixels`, the same calls the
+//! bench's pointer makes. docs/apps/studio/agent-api/agent-api.md,
+//! "Pixels", docs/apps/studio/pixels.md.
+
+use std::path::Path;
+
+use serde_json::{Value, json};
+use studio_proto::{code, method as m};
+
+use super::{MethodDef, P, Provider, Reply, RpcError, def, err};
+use crate::App;
+use crate::app::pixels::{Pen, tag_text};
+
+/// Most texels a `level` read returns.
+const MAX_TEXELS: usize = 16_384;
+
+/// The provider.
+#[derive(Default)]
+pub struct Pixels;
+
+const IMPORT: MethodDef = def(
+    m::PIXELS_IMPORT,
+    "Open a bitmap tag in the Pixels bench, or put a PNG into it. Without `file` the bitmap opens as the package's saved layers, else as image 0 of the open map's copy; with `file` (a PNG, or anything the PNG reader takes) it becomes the image at its own size (the paint layers are resampled to it), or with `layer` a new paint layer of that name, resampled to the document. Answers the document's shape; `live` says whether strokes reach the paired game (the tag is in the open map at the document's size)",
+    r#"{"tag":"string (bitm:<path> or the path)","file?":"string (a PNG)","layer?":"string (a new paint layer's name)","package?":"string (where saved layers are read from)"}"#,
+    r#"{"tag":"string","width":"integer","height":"integer","format":"string","layer":"integer","layers":"[{index,name,visible}]","live":"boolean","history":"{undo,redo}"}"#,
+    r#"{"tag":"bitm:ui\\test\\pixels","file":"$OUT/pixels.png"}"#,
+);
+const STROKE: MethodDef = def(
+    m::PIXELS_STROKE,
+    "One edit of the document, one undo step. `op` brush or erase: a stroke through `points` ([x, y] in pixels, a pixel's centre at x + 0.5) with `size` (diameter), `hardness` (0 to 1) and `color` ([r,g,b,a] or \"#rrggbb[aa]\"); fill: flood `color` from `at` within `tolerance` (0 to 255); pick: the composite's texel at `at`, which becomes the brush colour; undo, redo; layer.add {name?}, layer.remove, layer.show, layer.hide (of `layer`). Strokes go to `layer` (the active one by default; 0 is the image). Answers the pixels changed, the history, whether the paired game takes the change on its next frame (`live`), and `read` ([[x, y], ...]) as the composite's texels",
+    r#"{"op":"brush|erase|fill|pick|undo|redo|layer.add|layer.remove|layer.show|layer.hide","tag?":"string (opened if it is not the document)","layer?":"integer","points?":"[[x,y]]","at?":"[x,y]","color?":"[r,g,b,a]|string","size?":"number","hardness?":"number","tolerance?":"integer","name?":"string","read?":"[[x,y]]"}"#,
+    r#"{"tag":"string","op":"string","changed":"integer","layer":"integer","layers":"integer","history":"{undo,redo}","live":"boolean","status":"string","color?":"[r,g,b,a]","texels?":"[{x,y,rgba}]"}"#,
+    r##"{"tag":"bitm:ui\\test\\pixels","op":"brush","points":[[1.5,1.5],[4.5,1.5]],"color":"#ff0000","size":1,"hardness":1,"read":[[1,1]]}"##,
+);
+const MIPS: MethodDef = def(
+    m::PIXELS_MIPS,
+    "Regenerate the mip chain of the composite (each level the mean of the 2 x 2 above it, down to 1 x 1) and answer it; with `size` or `format` the document is resized (every layer resampled) or given the format first, one undo step each, and the patch reloads the map instead of reaching the game. `level` also answers that level's texels as hex RGBA (at most 16,384)",
+    r#"{"size?":"[w, h]","format?":"argb8888|dxt1|dxt3|dxt5|a8|y8","level?":"integer"}"#,
+    r#"{"width":"integer","height":"integer","format":"string","effect":"live|reload","levels":"[{level,width,height,first}]","rgba?":"string"}"#,
+    r#"{"size":[4,4],"format":"dxt1","level":1}"#,
+);
+const SAVE: MethodDef = def(
+    m::PIXELS_SAVE,
+    "Save the document into a local package: the flattened PNG as `sources/<name>.png`, the layers beside it (`<name>.pixels.json` and a PNG per layer, which pixels.import reads back), and one `raw` patch for the tag (`image` 0, `source` the PNG) in `maps` (the edit strip's scope by default), updating the patch of the same tag and maps. `effect` is live when nothing but texels changed, else reload",
+    r#"{"package?":"string (the write target by default)","maps?":"all|multiplayer|campaign|[map]"}"#,
+    r#"{"package":"string","patch":"string","tag":"string","source":"string","files":"[string]","effect":"live|reload","sha":"string (the PNG's FNV-1a hash)"}"#,
+    r#"{"package":"mine"}"#,
+);
+
+impl Provider for Pixels {
+    fn methods(&self) -> Vec<MethodDef> {
+        vec![IMPORT, STROKE, MIPS, SAVE]
+    }
+
+    fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
+        let p = P(params);
+        Some(match method {
+            m::PIXELS_IMPORT => import(app, &p),
+            m::PIXELS_STROKE => stroke(app, &p),
+            m::PIXELS_MIPS => mips(app, &p),
+            m::PIXELS_SAVE => save(app, &p),
+            _ => return None,
+        })
+    }
+}
+
+fn bad(e: impl Into<String>) -> RpcError {
+    err(code::INVALID_PARAMS, e)
+}
+
+fn no_doc(e: String) -> RpcError {
+    err(code::NO_DOCUMENT, e)
+}
+
+/// `[r, g, b, a?]` or `"#rrggbb[aa]"`.
+fn color_of(v: &Value) -> Result<[u8; 4], RpcError> {
+    let want = || bad("color: [r, g, b, a?] of 0 to 255, or \"#rrggbb[aa]\"");
+    if let Some(s) = v.as_str() {
+        let h = s.strip_prefix('#').ok_or_else(want)?;
+        if (h.len() != 6 && h.len() != 8) || !h.is_ascii() {
+            return Err(want());
+        }
+        let byte = |i: usize| u8::from_str_radix(&h[i * 2..i * 2 + 2], 16).map_err(|_| want());
+        return Ok([byte(0)?, byte(1)?, byte(2)?, if h.len() == 8 { byte(3)? } else { 255 }]);
+    }
+    let a = v.as_array().ok_or_else(want)?;
+    if a.len() != 3 && a.len() != 4 {
+        return Err(want());
+    }
+    let mut out = [0, 0, 0, 255];
+    for (o, x) in out.iter_mut().zip(a) {
+        *o = x.as_u64().filter(|n| *n <= 255).ok_or_else(want)? as u8;
+    }
+    Ok(out)
+}
+
+fn hex(c: [u8; 4]) -> String {
+    format!("#{:02x}{:02x}{:02x}{:02x}", c[0], c[1], c[2], c[3])
+}
+
+fn point(v: &Value, what: &str) -> Result<[f32; 2], RpcError> {
+    let a = v.as_array().filter(|a| a.len() == 2);
+    match a.map(|a| (a[0].as_f64(), a[1].as_f64())) {
+        Some((Some(x), Some(y))) if x.is_finite() && y.is_finite() => Ok([x as f32, y as f32]),
+        _ => Err(bad(format!("{what}: [x, y], numbers"))),
+    }
+}
+
+fn points(p: &P, key: &str) -> Result<Vec<[f32; 2]>, RpcError> {
+    let list = p
+        .get(key)
+        .and_then(Value::as_array)
+        .ok_or_else(|| bad(format!("{key}: a list of [x, y]")))?;
+    list.iter().map(|v| point(v, key)).collect()
+}
+
+/// `tag`, when given, becomes the document.
+fn open(app: &mut App, p: &P) -> Result<(), RpcError> {
+    if let Some(tag) = p.opt_str("tag")? {
+        app.pixels_open(tag, p.opt_str("package")?).map_err(bad)?;
+    }
+    Ok(())
+}
+
+fn shape(app: &mut App) -> Result<Value, RpcError> {
+    let live = app.pixels.live.is_some();
+    let tag = app.pixels.tag.clone().unwrap_or_default();
+    let active = app.pixels.active;
+    let d = app.pixels_doc().map_err(no_doc)?;
+    let layers: Vec<Value> = d
+        .layers()
+        .iter()
+        .enumerate()
+        .map(|(i, l)| json!({"index": i, "name": l.name, "visible": l.visible}))
+        .collect();
+    Ok(json!({
+        "tag": tag,
+        "width": d.width(),
+        "height": d.height(),
+        "format": d.format(),
+        "layer": active,
+        "layers": layers,
+        "live": live,
+        "history": {"undo": d.undo_len(), "redo": d.redo_len()},
+    }))
+}
+
+fn import(app: &mut App, p: &P) -> Reply {
+    let tag = p.str("tag")?;
+    match p.opt_str("file")? {
+        Some(file) => {
+            let bytes = std::fs::read(Path::new(file)).map_err(|e| bad(format!("{file}: {e}")))?;
+            app.pixels_import(tag, &bytes, p.opt_str("layer")?).map_err(bad)?;
+        }
+        None => {
+            app.pixels_open(tag, p.opt_str("package")?).map_err(bad)?;
+            if app.pixels.doc.is_none() {
+                return Err(no_doc(format!(
+                    "{}: not in the open map and not saved in a package: give a PNG as `file`",
+                    tag_text(tag)
+                )));
+            }
+        }
+    }
+    if app.pixels.doc.is_some() {
+        app.pixels_send().map_err(bad)?;
+    }
+    shape(app)
+}
+
+fn stroke(app: &mut App, p: &P) -> Reply {
+    open(app, p)?;
+    let op = p.str("op")?;
+    if let Some(l) = p.opt_usize("layer")? {
+        app.pixels.active = l;
+    }
+    if let Some(v) = p.get("color") {
+        app.pixels.brush.color = color_of(v)?;
+    }
+    if let Some(s) = p.opt_f32("size")? {
+        app.pixels.brush.size = s;
+    }
+    if let Some(h) = p.opt_f32("hardness")? {
+        app.pixels.brush.hardness = h;
+    }
+    if let Some(t) = p.opt_u64("tolerance")? {
+        app.pixels.tolerance = t.min(255) as u8;
+    }
+    app.pixels_doc().map_err(no_doc)?;
+    let active = app.pixels.active;
+    let mut changed = 0usize;
+    match op {
+        "brush" | "erase" => {
+            let pen = if op == "brush" { Pen::Brush } else { Pen::Erase };
+            changed = app.pixels_pen(pen, &points(p, "points")?).map_err(bad)?;
+        }
+        "fill" | "pick" => {
+            let at = point(p.get("at").ok_or_else(|| bad("at: [x, y]"))?, "at")?;
+            let pen = if op == "fill" { Pen::Fill } else { Pen::Picker };
+            changed = app.pixels_pen(pen, &[at]).map_err(bad)?;
+        }
+        "undo" | "redo" => {
+            changed = usize::from(app.pixels_undo(op == "redo").map_err(bad)?);
+        }
+        "layer.add" => {
+            let name = p.opt_str("name")?.unwrap_or("paint").to_owned();
+            let at = app.pixels_doc().map_err(no_doc)?.add_layer(&name);
+            app.pixels.active = at;
+        }
+        "layer.remove" | "layer.show" | "layer.hide" => {
+            let d = app.pixels_doc().map_err(no_doc)?;
+            match op {
+                "layer.remove" => d.remove_layer(active),
+                "layer.show" => d.set_visible(active, true),
+                _ => d.set_visible(active, false),
+            }
+            .map_err(bad)?;
+            let n = app.pixels_doc().map_err(no_doc)?.layers().len();
+            app.pixels.active = app.pixels.active.min(n - 1);
+            app.pixels_send().map_err(bad)?;
+        }
+        _ => {
+            return Err(bad(format!(
+                "op {op:?}: brush, erase, fill, pick, undo, redo, layer.add, layer.remove, layer.show or layer.hide"
+            )));
+        }
+    }
+    let mut out = shape(app)?;
+    out["op"] = json!(op);
+    out["changed"] = json!(changed);
+    out["layers"] = json!(app.pixels_doc().map_err(no_doc)?.layers().len());
+    out["layer"] = json!(app.pixels.active);
+    out["status"] = json!(app.pixels.status);
+    if op == "pick" {
+        out["color"] = json!(app.pixels.brush.color);
+    }
+    if let Some(list) = p.get("read").and_then(Value::as_array) {
+        let d = app.pixels_doc().map_err(no_doc)?;
+        let mut texels = Vec::new();
+        for v in list {
+            let [x, y] = point(v, "read")?;
+            let c = d.pick([x as u32, y as u32]).map_err(bad)?;
+            texels.push(json!({"x": x as u32, "y": y as u32, "rgba": hex(c)}));
+        }
+        out["texels"] = json!(texels);
+    }
+    Ok(out)
+}
+
+fn mips(app: &mut App, p: &P) -> Reply {
+    app.pixels_doc().map_err(no_doc)?;
+    let mut reload = false;
+    if let Some(s) = p.get("size") {
+        let a = s.as_array().filter(|a| a.len() == 2);
+        let (w, h) = match a.map(|a| (a[0].as_u64(), a[1].as_u64())) {
+            Some((Some(w), Some(h))) if w <= u64::from(u32::MAX) && h <= u64::from(u32::MAX) => {
+                (w as u32, h as u32)
+            }
+            _ => return Err(bad("size: [w, h]")),
+        };
+        let d = app.pixels_doc().map_err(no_doc)?;
+        reload |= (w, h) != (d.width(), d.height());
+        d.resize(w, h).map_err(bad)?;
+    }
+    if let Some(f) = p.opt_str("format")? {
+        let d = app.pixels_doc().map_err(no_doc)?;
+        reload |= !d.format().eq_ignore_ascii_case(f);
+        d.set_format(f).map_err(bad)?;
+    }
+    let d = app.pixels_doc().map_err(no_doc)?;
+    let chain = d.mips();
+    let levels: Vec<Value> = chain
+        .iter()
+        .enumerate()
+        .map(|(i, m)| {
+            json!({
+                "level": i,
+                "width": m.width,
+                "height": m.height,
+                "first": hex([m.rgba[0], m.rgba[1], m.rgba[2], m.rgba[3]]),
+            })
+        })
+        .collect();
+    let mut out = json!({
+        "width": d.width(),
+        "height": d.height(),
+        "format": d.format(),
+        "effect": if reload { "reload" } else { "live" },
+        "levels": levels,
+    });
+    if let Some(l) = p.opt_usize("level")? {
+        let m = chain
+            .get(l)
+            .ok_or_else(|| bad(format!("level {l}: the chain has {}", chain.len())))?;
+        let texels = m.width as usize * m.height as usize;
+        if texels > MAX_TEXELS {
+            return Err(bad(format!("level {l} is {texels} texels: at most {MAX_TEXELS}")));
+        }
+        out["rgba"] = json!(
+            m.rgba
+                .chunks_exact(4)
+                .map(|c| hex([c[0], c[1], c[2], c[3]]))
+                .collect::<Vec<_>>()
+                .join("")
+        );
+    }
+    app.pixels_send().map_err(bad)?;
+    Ok(out)
+}
+
+/// FNV-1a of `bytes`, as hex.
+fn fnv(bytes: &[u8]) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in bytes {
+        h ^= u64::from(*b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{h:016x}")
+}
+
+fn save(app: &mut App, p: &P) -> Reply {
+    let doc = app.pixels_doc().map_err(no_doc)?;
+    let png = doc.png().map_err(bad)?;
+    let sized = (doc.width(), doc.height());
+    let argb = doc.format() == "argb8888";
+    let maps = p
+        .get("maps")
+        .map(|v| ::workspace::patches::maps_from_json(v).map_err(|e| bad(format!("maps: {e}"))))
+        .transpose()?;
+    let (pkg, id) = app
+        .pixels_save(p.opt_str("package")?, maps)
+        .map_err(|e| err(code::REFUSED, e))?;
+    let tag = app.pixels.tag.clone().unwrap_or_default();
+    let name = ::workspace::pixels::name_of(&tag);
+    let live = argb && app.pixels.live.is_some_and(|(_, s)| s == sized);
+    Ok(json!({
+        "package": pkg,
+        "patch": id,
+        "tag": tag,
+        "source": ::workspace::pixels::source_path(&name),
+        "files": [
+            ::workspace::pixels::source_path(&name),
+            format!("sources/{name}.pixels.json"),
+        ],
+        "effect": if live { "live" } else { "reload" },
+        "sha": fnv(&png),
+    }))
+}

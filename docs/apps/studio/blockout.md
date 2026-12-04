@@ -1,0 +1,543 @@
+# Block-out and sketch to terrain: a new map in an afternoon
+
+Status: Design. Nothing on this page is built. What it stands on is built and is named with **Code**: the block-out pieces, the fresh structure build, File > New map, the collision compiler, the static checks.
+Code: none yet. Planned: `crates/tools/blockout-build` (new), `crates/tools/plan-gen` (new), `crates/apps/studio/src/api/blockout.rs` (grows), `crates/apps/studio/src/api/plan.rs` (new), `.claude/skills/h2-blockout/SKILL.md` (new). Tests: named per slice.
+Switch: none.
+
+Two ways to get a level off the ground. **Block-out** is a mode of the
+World: brushes on a grid, sized against Master Chief and the vehicles,
+played in the running game as they are laid. **Sketch to terrain** takes
+a top-down plan with tips ("river here", "Warthog loop") and an agent
+skill turns it into terrain, brushes, placements and base textures. The
+rule that must hold: **both write the same two source files, and one
+build turns those into the map**, so a hand edit and an agent pass are
+the same kind of change and either can follow the other.
+
+```text
+ sketch.png, tips ──agent──> plan.yaml ──plan-gen──┐
+                                                   v
+ block-out tools ───────────────────────> blockout.yaml + terrain.png      (the package's sources)
+                                                   │ blockout-build
+                 ┌───────────────┬─────────────────┼────────────────┬───────────────┐
+                 v               v                 v                v               v
+           render mesh      collision          clusters,        lightmap       placements
+           (sbsp parts)   (BSP + MOPP)      portals (zones)      (ltmp)      (scnr blocks)
+                 └───────────────┴─────────────────┼────────────────┴───────────────┘
+                                                   v
+                     derived map package ──> maps.load, or the live edit path
+```
+
+Evidence labels are those of [docs-style.md](../../meta/docs-style.md).
+Every figure in a mockup is an example, not read from a disc.
+
+## What exists to build on
+
+| Piece | Where | Gives |
+|---|---|---|
+| Shapes and their solids | `forge_shapes::{PieceDef, Shape, Solid}` ([forge-blockout.md](../../extensions/forge/forge-blockout.md)) | block, wall, floor plate, ramp, wedge, stairs, cylinder, arch and five seeded rocks, each a closed shell with roles, texture coordinates and convex hulls (**Code**) |
+| Units and the grid | the same page, "Units and the grid" | 1 unit is a hundredth of a world unit; the grid is a power of two, 16 by default (**Code**) |
+| A structure from nothing | `content_kit::stage::map::build_over`, `h1convert::structure::{pack, Structure::write}` ([content-stage.md](content-stage.md)) | an `sbsp` and `ltmp` from convex faces: render mesh, collision, MOPP, one cluster, a sun and sky-fill lightmap (**Code**) |
+| File > New map | `starter_map`, `map.new`, `content/new-map/courtyard.yaml` ([editor-scenario.md](editor-scenario.md#new-maps)) | a derived package that boots: a floor, pieces as crates, spawns and flags for every retail mode (**Code**) |
+| Collision from polygons | `collision_build::{build, merge, verify}` ([modeling.md](../../tools/mesh-edit/modeling.md)) | a Halo 2 collision BSP from convex polygons, solids merged into a level, the acceptance check (**Code**) |
+| Portals and the flood | `h1convert::{clusters, flood}` | Halo 2 portals written, and the engine's flood run offline to count its nodes (**Code**) |
+| Nav and static checks | `forge_nav`, `app::playtest_static`, `playtest.static` ([playtest.md](playtest.md)) | the bots' mesh over a level with its solids, reachability, traps, spawn sight lines, game type readiness (**Code**) |
+| Sculpting | `mesh_edit` sculpt, `geometry_edit::level_rebuild` | a stroke on a structure cluster with its collision rebuilt (**Code**) |
+| Edits into a running game | [realtime-edits.md](realtime-edits.md), "What is live and what is not" | vertex moves, section topology, level collision adds and rebuilds without a reload (**Code**) |
+
+`crates/tools/workspace/src/primitives.rs` is the UI primitive builder
+and has no part in this.
+
+## The block-out tools
+
+Block-out is a toolbar mode of the World beside Forge
+([frame.md](frame.md), "One World"). The frame does not change shape:
+Here at 75 %, the Outline lists the level's brushes, the Bench holds the
+picked brush.
+
+```text
++--------------------------------------------------------------------------------------------------+
+| Studio [Cmd+K] | PACKAGES 5/8 on [v] | WRITES TO quarry [v]     | GAME (o) quarry Edit [||][>|]  |
++--------------------------------------------------------------------------------------------------+
+| HERE quarry [v]  >  [D] ramp b12                                                                 |
++------------------+----------------------------------------------+--------------------------------+
+| OUTLINE          | WORLD (o) Game ( ) Draft   cam Editor [Top]  | [D] BRUSH  ramp b12            |
+| [filter......]   |                                              | level-local: quarry only       |
+| v Plan        1  |    . . . . . . . . . . . . . . . . . . .     | EDITS GO TO quarry             |
+|     sketch.png   |    .  grid 16 u            ___________ .     | ------------------------------ |
+| v Terrain     1  |    .                  ____/   b14     |.     | [Brush] Fields  Patches        |
+| v Brushes    41  |    .        b12  ____/   platform     |.     | Shape    Ramp                  |
+|   v red base  9  |    .       ____/ <-[]  face handle    |.     | Size     512 x 256 x 128 u     |
+|    > b12 ramp    |    .  ____/______________|____________|.     |          15.6 x 7.8 x 3.9 m    |
+|      b13 wall    |    .                                   .     | Slope    14 deg  walk, drive   |
+|   v middle   14  |    .   o  Chief 72 u     [=Warthog=]   .     | Form   (o) Structure ( ) Piece |
+| v Zones       0  |    .  /|\ jump ^ 60 u     wide 180 u   .     | Faces    floor [grass      v]  |
+| v Spawns     16  |    . . . . . . . . . . . . . . . . . . .     |          wall  [rock       v]  |
+| v Flags      12  |                                              | ------------------------------ |
+|                  | [Select][Floor][Wall][Ramp][Stairs][Platform]| GAUGES   (example values)      |
+| [+ Brush...]     | [Cover][Bridge][Pillar][Arch][Rock]          | Chief    stand 72  crouch 50   |
+|                  | [Terrain v][Zone][Plan v]                    | Jump     up 60  across 380     |
+|                  | Grid 16 | Snap face | Angle 15 | Gauges on   | Warthog  wide 180  turn 560    |
+|                  | Light draft | [Play here F6]                 | THIS BRUSH                     |
+|                  |                                              | top 128 u   jump no, ramp yes  |
+|                  |                                              | wide 256 u  Warthog yes        |
++------------------+----------------------------------------------+--------------------------------+
+| Library | Patches (3) | Problems (2) | Generate | Console          quarry live 0.2 s ago         |
++--------------------------------------------------------------------------------------------------+
+```
+
+| Tool | Gesture | Makes | Starts at |
+|---|---|---|---|
+| Floor | drag a rectangle on the grid | `FloorPlate` | the dragged plan, 16 u thick |
+| Wall | drag a line; the height is the last used | `Wall` | standing height x 2 |
+| Ramp | drag from the foot to the top of the surface under the cursor | `Ramp`, turned to the drag | the rise between the two points |
+| Stairs | as Ramp | `Stairs`, riser nearest the step gauge | the same |
+| Platform | drag a rectangle, then pull up | `Block`; the height snaps to gauge heights | one jump high |
+| Cover | click | `Block` in two presets: low (crouch height) and high (standing height) | 192 x 64 u |
+| Bridge | click two edges | a deck `Block` and two low rails, saved as one group | Warthog width x 1.5 |
+| Pillar, Arch | click, then drag the size | `Cylinder`, `Arch` | a doorway the widest picked vehicle clears |
+| Rock | click; the wheel rerolls the seed | the natural set | by shape |
+| Terrain | brush strokes: raise, lower, flatten, smooth, ramp between two points | height samples | radius 4 cells |
+| Zone | drag a box; a Door is an Arch or a gap marked as a portal | a cluster and its portals | |
+| Plan | paint regions, draw paths, drop points and tips | `plan.yaml` | |
+
+| Aid | Does |
+|---|---|
+| Grid | the block-out grid (1 to 64 u, `[` and `]` step it); every tool rounds positions and sizes to it |
+| Face snap | a dragged face stops on the nearest parallel face of another brush within one grid step |
+| Surface snap | a new brush rests on the terrain or brush under the cursor (`tool.drop`'s rule) |
+| Angle snap | 15 degrees by default; a quarter turn keeps every corner on the grid |
+| Gauge snap | a height or a gap stops on the gauge values (step, crouch, stand, jump) and the readout names which |
+| Face handles | each face of the picked brush pulls or pushes by a grid step, the opposite face staying put (the monitor's Resize, [forge-blockout-set.md](../../extensions/forge/forge-blockout-set.md), "In the monitor") |
+| Duplicate, array, mirror | Cmd+D; Alt-drag repeats along the drag; Mirror copies a group across the plan's symmetry line |
+| Play here (F6) | the player stands at the editor camera in the one game (`mirror.player`); F6 again returns the camera |
+
+A brush is a node, `brush:<map>/<id>`, with the mark `D` and the World
+as its destination; `terrain:<map>` and `plan:<map>` are the other two.
+Its bench has Brush, Fields and Patches lenses. Undo is the window's one
+history.
+
+### Gauges
+
+Sizes are judged against the player, not against numbers. The gauges
+are read from the base map's own tags when the level opens, as the
+stage reads the player's size (`content_kit::stage::layout`), so no
+figure of the game is in the repository.
+
+| Gauge | Read from | Judges |
+|---|---|---|
+| Stand, crouch, width | the base's multiplayer biped: its two heights and its radius | doors, ceilings, cover, corridors, chokes |
+| Step | the biped's step limit | stair risers, kerbs |
+| Jump up, crouch-jump up | the biped's jump velocity and the globals' gravity (**S**; slice 1 measures a jump) | ledges, platforms |
+| Jump across | run speed times the jump's air time (**S**, the same proof) | gaps, river widths |
+| Walkable slope | the biped's slope limit | ramps, terrain |
+| Vehicle width, height, turn | each vehicle's physics bounds; the turn circle is measured once in a game (**S**) | paths, doors, bridges, loops |
+| Fall | the height damage starts at (**S**) | drops, perches |
+
+The World draws them three ways: figures standing at the cursor (a
+Chief, a crouched Chief, each picked vehicle's box), rings on the ground
+for jump reach, and the THIS BRUSH rows of the bench, which read each
+dimension as a verdict ("wide 96 u: Chief yes, Ghost no"). The same
+verdicts are the gauge findings of `blockout.check`.
+
+## The data
+
+Two files in the package hold a level's block-out, and nothing else
+does.
+
+```yaml
+# sources/quarry/blockout.yaml
+map: quarry
+base: coagulation            # the disc map whose globals, shaders and objects the build reads
+grid: 16
+terrain: {heights: terrain.png, origin: [-81.92, -81.92, 0], cell: 64, z: [0, 4096]}
+materials: {floor: starter/grass, wall: starter/rock, trim: starter/metal_trim}
+brushes:
+  - {id: b12, kind: ramp, shape: ramp, size: [512, 256, 128], at: [-2.56, 4.0, 0], yaw: 90, group: red-base}
+  - {id: b14, kind: platform, shape: block, size: [384, 256, 128], at: [2.56, 4.0, 0], faces: {floor: starter/metal}}
+  - {id: b31, kind: cover, shape: boulder, size: [96, 96, 64], param: 3, at: [0, -6, 0], form: piece}
+zones: []
+```
+
+| Part | Is | Limits (**Design**) |
+|---|---|---|
+| Brush | a `forge_shapes::PieceDef`, a position, a yaw, a form, a group. The `pieces` list of `content/new-map/courtyard.yaml` is this list | 4 to 2,048 u an axis; convex; `add` or `cut` |
+| Terrain | a 16-bit greyscale PNG, one sample a cell corner, the value a height in units | cell 64 u; up to 257 x 257 samples (164 world units square) |
+| Materials | the level's defaults by role, and a brush's own by role; a name of the starter set or a `shad` key of the base | the slots are fixed at build |
+| Zone | a box and the doors that bound it | below, "Clusters and portals" |
+
+| Form | Is | Used |
+|---|---|---|
+| `structure` (default on a map of ours) | faces of the level's `sbsp` | floors, walls, anything permanent |
+| `piece` | a Forge block-out crate with a fixed body ([forge-blockout.md](../../extensions/forge/forge-blockout.md), "A definition as tags") | on a retail map, where the structure is not rebuilt; for a thing a Forge session should move later |
+| `clip` | collision only | invisible walls, the map's edge |
+
+### From brushes to a structure
+
+`blockout_build::build` (**Design**) is a pure function of the two
+files, the base's facts and its own version: the same input gives the
+same bytes, as `forge-shapes` promises for a definition.
+
+| Output | Made by | Notes |
+|---|---|---|
+| Faces | `Shape::generate` per brush, turned and moved; the terrain triangulated | a face buried inside another solid is dropped from the render mesh, never from collision |
+| Render mesh | faces grouped by cluster, then by shader, packed by `h1convert::structure::pack` | one part a shader; the texture coordinates are the shape's, so tiles continue across brushes on the grid |
+| Collision | the terrain compiled as the level (`collision_build::build`), each structure brush merged as a closed solid (`collision_build::merge`), checked by `verify::check` | merging is what keeps touching brushes from giving the compiler coplanar overlapping surfaces, which it refuses |
+| MOPP | `h1convert::convert::structure_mopp` | as the stage |
+| Clusters, portals | one cluster with no zones; else below | |
+| Lightmap | below, "Lighting" | |
+| Sky | the stage's dome, or the base's sky by key | |
+| Pieces | `forge_build::blockout::install` for each `piece` brush, with a crate palette row | as File > New map |
+| Placements | a scenario-edit recipe through a `Session` (`starter_map::build::place`) | spawns, flags, items, vehicles |
+| Bots' mesh | `forge_nav` over the built map | pieces are solids of it already |
+
+**The terrain's triangles.** A height grid of 256 x 256 cells is
+131,072 triangles, and a collision BSP holds under 32,768 surfaces and
+planes (`collision_build::Limits::HALO2`). The build triangulates
+adaptively: flat ground merges into large triangles, and a path's edges
+and a brush's footprint are kept exact. The budget is 16,000 terrain
+triangles; a level over it is refused with the cells that cost most.
+Render and collision use the same triangles, so a bullet never hits air.
+
+**Overhangs.** A height grid has none. A cliff with an overhang, a cave
+or a tunnel is brushes and natural pieces on the terrain. **Freeze
+terrain** turns the grid into a plain mesh for the sculpt tools, one
+way.
+
+### Clusters and portals
+
+A level with no zones is one cluster and draws whole, as the stage and
+the courtyard do. That holds for a block-out: a few thousand faces.
+
+The engine draws a structure by flooding portals from the camera's
+cluster, one node per chain of portals, 256 nodes at most
+(`h1convert::flood`). A grid of open portals would run the flood out,
+so portals are never laid automatically over open ground.
+
+| Step | Does |
+|---|---|
+| Zone | a box marks an interior; its faces go to a cluster of their own; the rest is the outdoor cluster |
+| Door | an opening in a zone's wall becomes one portal polygon, fitted to the opening |
+| Write | `h1convert::clusters`' portal and cluster layout, each collision leaf naming its cluster |
+| Check | `h1convert::flood` from sample points in every cluster: a cluster no flood reaches, a flood over 200 nodes and a door that seals nothing are Problems |
+
+### Lighting
+
+| Stage | Light | Runs | Cost |
+|---|---|---|---|
+| Draft | every face at one flat level, shaded by its angle to the sun | on each edit | none |
+| Quick | the sun and a sky fill with the sun's shadows, direct only (`content_kit::stage::light`) | on each rebuild | under a second for a courtyard (**S**) |
+| Bake | bounced light on the GPU: [gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-lightmaps.md) | on demand, and before a package is shared | that page's |
+
+The sun, the fill and the sky are the `lights` block of the stage's
+layout, edited in the level's bench. A baked page that is stale against
+the brushes is named in the global bar beside the reload count.
+
+### Into the running game
+
+The loop has two speeds. The game is the one game of the global bar;
+Studio never reloads a game it did not start.
+
+| Edit | Path ([realtime-edits.md](realtime-edits.md)) | Shows |
+|---|---|---|
+| Move or resize a structure brush, a terrain stroke | the cluster's mesh as `raw`; level collision stage and commit `rebuild` | the next frames; bodies after one structure activation |
+| Add or remove a structure brush | section topology (append, writes, evict); collision commit | a few frames |
+| Pick another starter material | none needed: every starter slot is in the structure from the first build | with the mesh |
+| A `piece` brush whose definition is loaded | `world.placement.edit` | next tick |
+| A `piece` brush of a new size | the Forge pending ghost until a rebuild | at the rebuild |
+| A zone, a door, a material outside the starter set, Quick or Bake light | `workspace::build` of the map item, then `map.reload` | seconds (**S**, slice 4 measures) |
+| Spawns, flags, items | `world.placement.edit` | next spawn or next game |
+
+Draft light exists so that the live rows hold: a section drawn from a
+lightmap bucket needs a reload when its topology changes, and a draft
+section is not one (**S**).
+
+## Sketch to terrain
+
+```mermaid
+flowchart LR
+  S[sketch + tips] -->|agent reads| P[plan.yaml]
+  D[Plan tool in the World] --> P
+  P -->|plan.generate, seeded| R[proposal: blockout.yaml, terrain.png, placements]
+  R --> C[checks + renders]
+  C -->|problems| P
+  C -->|clean| A[Accept: sources written, map built]
+  A --> H[hand edits, further passes]
+```
+
+The agent's judgement stops at `plan.yaml`. Everything after it is code:
+`plan_gen::generate(plan, seed)` (**Design**) is deterministic, with its
+noise from `forge_shapes::noise`. An agent never writes a vertex or a
+height sample; it changes the plan or calls the block-out methods a
+person's tools call.
+
+### The sketch and the plan
+
+| Input | How it becomes a plan |
+|---|---|
+| Drawn in Studio | the Plan tool on the World's top view: paint a region, draw a path, drop a point, type a tip on any of them |
+| An image | a PNG or a photo of paper, kept as `sources/<map>/sketch.png` and shown as an underlay. The skill's agent looks at it and writes the plan; the owner corrects the plan over the underlay |
+| Tips | free text on a mark, or loose ("the middle should feel exposed"). The agent maps each to the vocabulary below and keeps the original words as `note` |
+
+```yaml
+# sources/quarry/plan.yaml
+size: [160, 120]                 # world units; or `scale: {from: [x, y], to: [x, y], is: 40}` on an image
+symmetry: rotate-180             # none | mirror-x | mirror-y | rotate-180
+style: {ground: grass, rock: rock, red: human, blue: forerunner}
+regions:
+  - {id: r1, tip: high-ground, outline: [[20, 30], [48, 28], [52, 60], [18, 58]], height: 2 jumps}
+  - {id: r2, tip: base, team: red, outline: [...]}
+paths:
+  - {id: p1, tip: river, points: [[0, 70], [60, 64], [160, 50]], width: 10}
+  - {id: p2, tip: warthog-loop, points: [...], closed: true}
+points:
+  - {id: s1, tip: sniper-perch, at: [44, 40], sees: [r2, p2], note: "sniper perch"}
+```
+
+Lengths in a plan are world units, or gauge words (`2 jumps`,
+`3 warthogs`, `1 crouch`), which is how a tip stays true on any biped.
+
+### The tip vocabulary
+
+| Tip | Mark | The generator | The check |
+|---|---|---|---|
+| `high-ground`, `low-ground` | region | sets the region's height; blends its edge over a slope a player walks unless `cliff` | at least two walkable ways up |
+| `cliff` | line, or a region's edge | a step no jump clears, faced with `Cliff` pieces | no way over it by jump |
+| `river`, `lake` | path, region | carves a bed along the fall of the ground; wadeable unless `deep`; fords where a path crosses | no player start in it; a crossing every 60 units |
+| `warthog-loop`, `road` | path | flattens a track 1.5 Warthogs wide, slope under the drive limit, bends no tighter than the turn gauge | the loop closes on the bots' mesh at vehicle width |
+| `footpath` | path | a track two Chiefs wide at a walkable slope | both ends reach each other |
+| `bridge` | line | a Bridge group over what it crosses | the deck is on the mesh |
+| `tunnel`, `cave` | path | a roofed corridor of brushes, a zone with a door each end | the flood reaches it |
+| `base` | region with a team | a flat pad and a base prefab in the team's style: walls, two doors, a flag room, the team's starts | CTF and Assault ready; no enemy start in sight |
+| `sniper-perch` | point | a raised pad with cover on two sides and one way up | a line of sight to each `sees` target; the way up is on the mesh |
+| `cover`, `open` | region | scatters low and high cover and rocks; or keeps the region bare | no sight line over 40 units inside `cover` |
+| `choke` | point | narrows the passage to three Chiefs | every route between the bases passes a choke or `open` |
+| `spawn` | region | player starts facing the centre | each on the mesh, none in an enemy's sight |
+| `power-weapon`, `vehicle` | point | a netgame item; the plan names the tag | on the mesh; equal travel from each base within 15 % |
+| `teleporter` | two points | a linked pair | both ends on the mesh |
+| `boundary` | closed line | the map's edge: a cliff ring or `clip` walls and a kill volume | no fall without an end |
+
+A tip outside the table is kept as `note`, changes nothing and is
+listed in the proposal as unread, so the vocabulary grows from what the
+owner writes.
+
+### Generation
+
+| # | Step | Does |
+|---|---|---|
+| 1 | Frame | size, symmetry (the plan's half is generated, then mirrored or turned) |
+| 2 | Heights | each region's target height; a smooth field between them; seeded noise by region kind (none on `base`, `open` and paths) |
+| 3 | Carve | river beds and lakes downhill; cliff lines sharpened |
+| 4 | Paths | each path routed over the field by slope cost, flattened to its width, its slope capped; a path the field cannot carry is a refusal naming the stretch |
+| 5 | Structures | bases, perches, bridges, tunnels as groups of brushes from `content/blockout/prefabs/` (new), sized by the gauges |
+| 6 | Cover | scatter along routes until no sight line between two teams' regions passes the limit |
+| 7 | Boundary | the edge ring; `clip` and kill volumes |
+| 8 | Placements | starts, flags, items, vehicles, for every mode the plan claims (`starter_map::coverage`) |
+| 9 | Materials | the table below |
+| 10 | Check | "The check pass" |
+
+`plan.generate {only: [ids]}` regenerates the marks named and leaves
+hand-made brushes and every cell outside their reach alone: a generated
+brush carries `from: <mark id>`, and a brush a person edits loses it.
+
+### Base textures
+
+The starter set (`content/blockout/materials/`, new) is ours: tileable
+512 by 512 pictures made once, reviewed and committed, each a `bitm` and
+a `shad` over the base's template, as a piece's dev tile is
+(`shad::TEX_BUMP`). No pixel of a disc is in it.
+
+| Material | Goes on (rule, first match) |
+|---|---|
+| `rock` | terrain steeper than the walkable slope; `Cliff`, `Boulder`, `Spire`; tunnel walls |
+| `sand` | river and lake beds and their banks within 2 units; `footpath` |
+| `dirt` | `road` and `warthog-loop` tracks |
+| `grass` | the rest of the terrain (the plan's `style.ground` picks `grass`, `sand` or `snow`) |
+| `metal`, `metal_trim` | a `human` base's floors and walls, and its trims |
+| `forerunner`, `forerunner_trim` | a `forerunner` base and its bridges |
+| `covenant`, `covenant_trim` | a `covenant` base |
+| `water` | a flat, non-solid plane over a river or lake |
+| `dev` | any face the owner sets back to the measured grid |
+
+One material a triangle, hard edges: a block-out should read at a
+glance. Team trims take the team's colour. A slot is rebound in the
+level's bench to any of the base's own shaders by key, or to a painted
+or generated bitmap ([pixels.md](pixels.md)).
+
+### The check pass
+
+`blockout.check` (**Design**) is one list, each finding with a target
+the World flies to. It runs after every generation and on demand.
+
+| Check | From | A problem when |
+|---|---|---|
+| Starts | `playtest.static` | a start off the bots' mesh; a team without one; fewer than the seats |
+| Reachability | `playtest.static` | a start that cannot reach another; an island; a trap with no way back |
+| Spawn sight | `playtest.static` | two teams' starts see each other within 40 units |
+| Game types | `playtest.static` | a mode the plan claims lacks a flag, a bomb, a hill or a start |
+| Sight lines | level collision rays between regions' sample points (new) | a line over the limit with no cover; a perch that misses a `sees` target |
+| Gauges | brushes and paths against the gauge table (new) | a door a Chief cannot pass; a ledge between jump and crouch-jump height marked as a route; a loop narrower than its vehicle; a slope over the limit on a path |
+| Balance | travel along the mesh from each base (new) | a power weapon or the middle over 15 % nearer one team |
+| Bounds | a drop from every edge cell (new) | a fall that meets no floor and no kill volume |
+| Budget | the build's counts | terrain over 16,000 triangles; collision near its limits; a flood over 200 nodes; pieces over the object budget |
+| Collision | `collision_build::verify::check` | the compiler's own sentence |
+
+`playtest.run` (bot matches, heat layers) is the second pass once its
+real source is built ([playtest.md](playtest.md)); the static list does
+not wait for it.
+
+## The agent skill
+
+`.claude/skills/h2-blockout/SKILL.md`, in the shape of
+`h2-studio-content`: front matter with `name` and a `description` that
+says when to use it, then steps with the commands.
+
+```markdown
+---
+name: h2-blockout
+description: Use when starting a new map from a sketch, a plan or a
+  list of tips, or when refining a block-out (terrain, brushes, cover,
+  base textures). Covers plan.yaml, plan.generate, blockout.* and the
+  checks, renders and play-test a block-out lane's report attaches.
+---
+# Block out a map from a plan
+## 1. Find Studio and the game        h2 studio status; session.methods; game.list
+## 2. Make or open the map            map.new {name, kind, template: "empty"}
+## 3. Read the sketch                 look at the image; plan.set {plan}; plan.check
+## 4. Generate                        plan.generate {seed}; plan.result {id}
+## 5. Look                            open every render the proposal names
+## 6. Check                           blockout.check; playtest.static
+## 7. Fix                             change the plan (plan.set) or a brush (blockout.set); at most 5 rounds
+## 8. Accept                          plan.accept {id}; review.add for the owner
+## 9. Play                            game.connect; maps.load; mirror.player; view.snapshot
+## 10. Report                         the plan, the renders, the check list, what stands and why
+```
+
+| Rule of the skill | Why |
+|---|---|
+| Change the plan first, a brush second, never a file by hand | the plan stays the map's source and a later pass can regenerate |
+| Look at every render cited | a top view that was not opened proves nothing |
+| Use the game that is running; start none beside the owner's | one game |
+| A tip the vocabulary lacks goes in the report as unread | the table grows by decision, not by guess |
+| The sketch is sent only to the model provider already configured | the owner's drawing is theirs |
+
+Later passes are the same skill entered at step 6 with a narrower aim:
+**fix problems**, **cover pass**, **texture pass**, and a **detail
+pass** that swaps brushes for the base's own scenery by key. Each ends
+in a proposal, as the Generate drawer's results do.
+
+## Interfaces
+
+Studio's socket API. Every method is planned; `blockout.render` and
+`blockout.describe` exist for a single definition and keep their shape.
+
+| Method | Access | Params | Answers |
+|---|---|---|---|
+| `map.new` | act | gains `template?` (`courtyard`, `empty`) and `size?` | as today |
+| `blockout.get` | read | `{map?}` | the document: grid, materials, brushes, zones, terrain header, the build's counts |
+| `blockout.add` | act | `{kind \| shape, size?, at, yaw?, form?, faces?, group?, param?}` | `{id, name, verdicts}` |
+| `blockout.set`, `blockout.remove` | act | `{id, ...}`, `{id \| group}` | the brush; what went live or waits on a rebuild |
+| `blockout.terrain.stroke` | act | `{tool, at, radius, strength, to?}` | the cells changed, the triangle count |
+| `blockout.terrain.read`, `.write` | read, act | `{out}`, `{heights}` (a 16-bit PNG) | the header |
+| `blockout.gauges` | read | `{}` | each gauge, its value in units and the tag it was read from |
+| `blockout.measure` | read | `{id}` or `{from, to}` | the verdict rows of THIS BRUSH |
+| `blockout.build` | act | `{light?: "draft" \| "quick" \| "bake", wait?}` | the receipt: counts, time, what was rebuilt, the `map_id` |
+| `blockout.check` | read | `{only?}` | `{ok, problems: [{check, text, target}], budget}` |
+| `plan.get`, `plan.set`, `plan.check` | read, act, read | `{plan}` | the plan; its unread tips; marks that do not close or cross wrongly |
+| `plan.generate` | act | `{seed?, only?}` | `{id}` at once |
+| `plan.result` | read | `{id?}` | `{state, counts, unread, renders: [paths], check, will_write}`; nothing is written yet |
+| `plan.accept`, `plan.discard` | act | `{id}` | the sources written, the build's receipt |
+
+| Existing method | Used for |
+|---|---|
+| `view.snapshot {camera, out}`, `view.layers` | the top view with the plan laid over it, eye-level views at each start and perch |
+| `playtest.static`, `playtest.run` | the checks above; bot matches |
+| `game.start`, `game.connect`, `mirror.player`, `game.preview` | the one game; Play here; a picture from the game |
+| `review.add`, `review.wait` | the owner's verdict on a proposal |
+| the game's `maps.load`, `map.reload`, `host.screenshot`, `input.pad` | loading the build, walking it |
+
+## Patches and packages
+
+A new map is a package, and the package is all that is shared.
+
+| In the package | Is | In Git |
+|---|---|---|
+| `package.toml` | the manifest, with a `map` item (`mode = "fresh"`, the base named) and `requires = ["blockout-materials"]` | yes |
+| `sources/<map>/blockout.yaml`, `terrain.png` | the block-out | yes; the PNG through LFS |
+| `sources/<map>/plan.yaml`, `sketch.png` | the plan and the owner's own drawing | yes |
+| `sources/<map>/*.png` | textures painted or generated for this map | yes |
+| `patches.yaml` | `new` for the map's `scnr`, `sbsp` and `ltmp`, each naming its source; `block` ops for placements moved by hand after generation | yes |
+| `<data>/maps/<name>/` | the derived map, its receipt and `report.json` | never; each machine builds its own from its disc |
+
+| Rule | Because |
+|---|---|
+| No disc byte in a package | a `Map` material and the base are keys; the receiver's tree supplies them |
+| The scope is fixed: this level | a structure is level-local ([frame.md](frame.md), "Scoped patches") |
+| `blockout-materials` is its own package | every block-out map shares the Human, Covenant and Forerunner sets of disc shaders; a look change is one package swap |
+| On a retail map only `piece` and `clip` brushes exist | a retail structure is not rebuilt; the brushes are a Forge document's pieces, so the map is a Forge map |
+| A package built on another disc build is checked by the import preflight | the base's variant is named by hash in the receipt |
+
+## Slices
+
+| # | Slice | Ships | Proof |
+|---|---|---|---|
+| 1 | Gauges and grid | `blockout.gauges`, `blockout.measure`, the figures, rings and grid in the World, read-only | on the stage in a running game: the Chief figure against the player (`mirror`), a recorded jump's apex and reach within 2 u of the gauge, a Warthog between two walls set to its width |
+| 2 | The document and the build | `blockout.yaml`, `blockout_build::build` to `sbsp` and collision, `map.new {template}`, `blockout.build` | invented-map tests: `verify::check` passes, random segments agree with `collision_build::query`, two builds are byte-equal; the courtyard rebuilt as structure boots (`maps.load`) and a pad script walks the ramp |
+| 3 | The tools | Block-out mode: every brush tool, snaps, face handles, groups, undo, the brush bench, `blockout.add`, `set`, `remove` | frame shots through the UI quality gate; the courtyard built by socket calls equals the template's bytes |
+| 4 | Live | edits into the running game, Draft light, Play here | `blockout.add` then a player standing on the brush with no `map.reload`; the edit-to-standing time in a dated note |
+| 5 | Terrain and materials | the height grid, the strokes, adaptive triangles, the starter set, materials by rule | a budget test at the largest size; `view.snapshot` top and eye views; a Warthog driven up a slope at the drive limit |
+| 6 | Plan and generator | `plan.yaml`, the Plan tool, `plan_gen`, `plan.*`, the prefabs | three fixture plans: byte-equal on a second run, every tip's check clean, the generated regions against the plan's outlines as an overlap figure |
+| 7 | Checks and the skill | `blockout.check`, `h2-blockout`, the proposal in the Generate drawer | the skill from a committed sketch of ours to a map that loads with every claimed mode ready and no problem left; the report's renders |
+| 8 | Zones and baked light | Zone and Door, clusters and portals, the flood check, the Bake stage | a two-room fixture: each room drawn only through its door, node counts under the limit; a baked render beside a quick one |
+
+Slices 1 to 4 are (a). Slices 5 to 7 are (b) and need only slice 2.
+Slice 8 waits on [gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-lightmaps.md).
+
+## Risks
+
+| Risk | Effect | Answer |
+|---|---|---|
+| Collision limits | a large terrain cannot compile | the triangle budget, checked before the compile; a level cut into more than one structure BSP is out of scope |
+| Splits in the BSP tree raise the surface count past the input's | a level under budget is still refused | slice 2 measures the growth on the largest fixture and sets the budget from it |
+| The live rows are unproven on a map of ours | "at once" becomes a rebuild of seconds | slice 4 proves or drops each row; the rebuild path works regardless |
+| One cluster draws everything | frame time on a big terrain | measured on the laptop in slice 5; zones in slice 8 |
+| The agent misreads a sketch | a map that is not the one drawn | the plan over the underlay is the owner's check before any generation; nothing is written before Accept |
+| A generator that makes dull or unplayable maps | hand work after all | the check pass gates playable; taste comes from the plan, the prefabs and the passes, all data |
+| The starter textures look poor | the map reads badly | one package to redo; `dev` stays a choice a face |
+| Bots' mesh rejects generated ground | the checks cannot run | the stage's ramps and steps are the known shapes; slice 5 adds terrain fixtures to `forge-nav`'s tests |
+| Campaign maps need pathfinding the build does not make | AI stands still | multiplayer first; `pathfind::generate` from the collision is a later row |
+
+## Decisions
+
+The owner's picks, 2026-12-04.
+
+| # | Decision | Chosen |
+|---|---|---|
+| 1 | What a brush is on a map of ours | part of the structure (lit, one body with the level); a crate piece only where asked. The courtyard's pieces move to structure |
+| 2 | Where the starter textures come from | the disc's own shaders, picked into three sets: Human, Covenant and Forerunner. `blockout-materials` holds the picks by tag path, no pixels |
+| 3 | Who reads an image sketch | the skill's agent, which sends the picture to the model provider; drawing the plan in Studio sends nothing |
+| 4 | Carving | subtracting brushes: a brush with `form: cut` removes its volume from the structure and the terrain before collision is built. Cuts apply in brush order |
+| 5 | Water | a flat tinted plane with no collision; real water is the base's shader by key, later |
+| 6 | Terrain blending | one material a triangle. Blended ground through a blend-map template is a later texture pass |
+| 7 | Which vehicles are gauges | Warthog, Ghost and Scorpion by default; the others on a menu |
+| 8 | The largest map | 164 world units square of terrain, one structure BSP |
+
+## Not verified
+
+- Whether a section of a map of ours takes a topology change live, and whether a draft section avoids the lightmap-bucket reload.
+- The growth of the collision surface count through tree splits on terrain.
+- The jump, reach, fall and turn gauges as computed from tags, against a game.
+- The native renderer's cost for one cluster of 16,000 terrain triangles and a few hundred brushes.
+- Whether the bots' mesh builder accepts adaptive terrain triangles as it accepts the stage's floors.
+- The build time of a block-out map, which sets how slow the rebuild rows are.
+- Whether a `fresh` map's structure can carry every starter material slot unused without cost at load.
+
+## Related
+
+- [frame.md](frame.md): the window, the World, scoped patches.
+- [forge-blockout.md](../../extensions/forge/forge-blockout.md), [forge-blockout-set.md](../../extensions/forge/forge-blockout-set.md): the shapes, the dev textures, pieces in a Forge session.
+- [editor-scenario.md](editor-scenario.md#new-maps), [content-stage.md](content-stage.md): the fresh build this one grows from.
+- [modeling.md](../../tools/mesh-edit/modeling.md), [modeling-targets.md](../../tools/mesh-edit/modeling-targets.md): the collision compiler, sculpting, portals.
+- [structure-bsp.md](../../formats/tags/structure-bsp.md), [collision.md](../../formats/tags/collision.md), [pathfinding.md](../../formats/tags/pathfinding.md): the formats written.
+- [playtest.md](playtest.md), [forge-nav.md](../../tools/forge-nav/forge-nav.md): the checks and the bots' mesh.
+- [realtime-edits.md](realtime-edits.md): the live paths.
+- [gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-lightmaps.md): the bake.

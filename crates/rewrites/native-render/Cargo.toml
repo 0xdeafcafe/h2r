@@ -20,6 +20,8 @@ differential = []
 # The `vr-grip` item (`hand_pose::package`).
 agent-proto = { path = "../../extensions/agent-proto" }
 serde_yaml_ng.workspace = true
+# The `vr-sight` item (`sight`).
+serde.workspace = true
 # The one widescreen rule (docs/rewrites/native-render/post/high-resolution.md).
 canvas-fit = { path = "../../platform/canvas-fit" }
 mem-watch = { workspace = true, optional = true }

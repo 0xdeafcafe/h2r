@@ -19,14 +19,23 @@ pub(super) fn draw(ui: &Ui, app: &mut App, avail: f32) {
     // What Space peeks is the chip the mouse is over, as this frame draws it.
     app.frame.hovered = None;
 
-    // Here: the open level, or the repository when none is open.
-    let label = format!("Here: {}###chain-here", here.as_deref().unwrap_or("Repository"));
+    // Here: the open level, or the repository when none is open. Its menu
+    // changes level or picks the Repository.
+    let label = format!("HERE {}###chain-here", here.as_deref().unwrap_or("Repository"));
     let tone = at_here.then(|| ui.push_style_color(StyleColor::Button, theme::ACCENT));
     if ui.button(&label) {
         app.frame.chain.restore(None);
     }
     drop(tone);
     ui.set_item_tooltip("Here: the level you stand in, or the repository when none is open");
+    ui.same_line_with_spacing(0.0, 1.0);
+    if ui.arrow_button("##chain-here-menu", dear_imgui_rs::Direction::Down) {
+        ui.open_popup("##chain-here-levels");
+    }
+    ui.set_item_tooltip("Change level, or stand in the Repository");
+    if let Some(_p) = ui.begin_popup("##chain-here-levels") {
+        here_menu(ui, app, here.as_deref());
+    }
 
     let links: Vec<_> = app.frame.chain.links.clone();
     let cursor = app.frame.chain.cursor;
@@ -64,6 +73,41 @@ pub(super) fn draw(ui: &Ui, app: &mut App, avail: f32) {
                 }
             }
         }
+    }
+}
+
+/// The Here menu: the Repository, then every level of the source.
+fn here_menu(ui: &Ui, app: &mut App, here: Option<&str>) {
+    if ui.menu_item_enabled_selected_no_shortcut("Repository###here-repository", here.is_none(), true)
+        && here.is_some()
+    {
+        app.dispatch(crate::app::Action::CloseDoc(crate::app::Doc::Map));
+        app.frame.chain.restore(None);
+    }
+    ui.separator();
+    let mut pick = None;
+    {
+        let mut maps = app.halo2_map_entries();
+        maps.extend(app.halo1_map_entries());
+        if maps.is_empty() {
+            ui.text_disabled("Open a disc or a map to stand in a level");
+        }
+        for m in &maps {
+            let on = here.is_some_and(|h| h.eq_ignore_ascii_case(m.stem));
+            if ui.menu_item_enabled_selected_no_shortcut(format!("{}  {}###here-{}", m.stem, m.label, m.stem), on, true)
+                && !on
+            {
+                pick = Some((m.stem.to_owned(), m.halo1));
+            }
+        }
+    }
+    if let Some((stem, halo1)) = pick {
+        app.frame.chain.restore(None);
+        app.dispatch(if halo1 {
+            crate::app::Action::SelectHalo1Map(stem)
+        } else {
+            crate::app::Action::SelectMap(stem)
+        });
     }
 }
 

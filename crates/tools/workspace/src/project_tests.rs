@@ -1092,3 +1092,97 @@ fn a_map_pack_map_is_a_base_for_a_level_beside_a_disc_map() {
     let e = open_stack(&d.roots, &f, false).err().unwrap().to_string();
     assert!(e.contains("no map warlock") && e.contains("tiny, zulu, alpha, pack"), "{e}");
 }
+
+/// A tag only the campaign map holds, taken into the multiplayer map `p`:
+/// the build closes over it and what it reaches, and the stack names it.
+#[test]
+fn a_take_brings_a_campaign_only_tag_and_what_it_reaches_into_a_multiplayer_map() {
+    use crate::edit::SetLine;
+    use crate::patches::{self, MapInfo, Patch, World};
+    use content::package::{MapScope, Maps};
+
+    let d = dirs("take", false);
+    let only = TagKey::new(FourCC(*b"scen"), "invented\\camp\\only");
+    let dep = TagKey::new(FourCC(*b"scen"), "invented\\camp\\dep");
+    let mut repo = TagRepo::open(&d.roots.tree).unwrap();
+    for t in [
+        plain(only.clone(), &[dep.clone(), jpt_key(A)]),
+        plain(dep.clone(), &[]),
+    ] {
+        repo.put(&t).unwrap();
+    }
+    repo.put_manifest(
+        &Manifest {
+            map: "camp".into(),
+            name: "camp".into(),
+            cache_type: 0,
+            tags: [&only, &dep, &jpt_key(A)]
+                .into_iter()
+                .map(|k| (k.clone(), None))
+                .collect(),
+            ..Default::default()
+        },
+        &[0; 0x800],
+    )
+    .unwrap();
+
+    // Without the take: the closure of the multiplayer map alone.
+    local_project(&d, "p", "kits = [\"adds\"]\n");
+    let f = load(&d.roots, "p").unwrap();
+    let before = build(&d.roots, &f, &tools(&[&Adds])).unwrap();
+    assert!(before.receipt.layers.iter().all(|l| l.kind != "taken"));
+
+    // The patch, lowered over the world of the two maps.
+    let held = |keys: Vec<TagKey>| keys.into_iter().map(|k| (k, None)).collect::<BTreeMap<_, _>>();
+    let world = World {
+        maps: BTreeMap::from([
+            (
+                "p".to_owned(),
+                MapInfo { class: MapScope::Multiplayer, tags: held(vec![jpt_key(A), jpt_key(B)]) },
+            ),
+            (
+                "camp".to_owned(),
+                MapInfo {
+                    class: MapScope::Campaign,
+                    tags: held(vec![only.clone(), dep.clone(), jpt_key(A)]),
+                },
+            ),
+        ]),
+    };
+    let patch = Patch::take(
+        "p-0001",
+        "scen:invented\\camp\\only",
+        "camp",
+        None,
+        Maps::Names(vec!["p".into()]),
+    )
+    .unwrap();
+    let mut guard = |_: &TagKey, _: Option<&str>, _: &SetLine| -> Result<Option<String>, String> { Ok(None) };
+    let (lowered, receipt) = patches::lower(&[patch], &world, &mut guard).unwrap();
+    assert_eq!(receipt.maps["p"].applies, vec!["p-0001".to_owned()]);
+    let source = "patches/p-0001.scen.yaml";
+    assert_eq!(lowered.items[0].source.as_deref(), Some(source));
+
+    let dir = d.roots.data.join("packages/p");
+    package(
+        &dir,
+        "p",
+        Some(&spec_text("p", "kits = [\"adds\"]\n")),
+        &tag_item(source, "invented\\camp\\only", "p"),
+        &[(source, std::str::from_utf8(&lowered.files[source]).unwrap())],
+    );
+    let f = load(&d.roots, "p").unwrap();
+    let after = build(&d.roots, &f, &tools(&[&Adds])).unwrap();
+    assert_eq!(after.receipt.closure, before.receipt.closure + 2, "{:?}", after.receipt);
+    assert_eq!(after.receipt.authored, vec!["scen:invented\\camp\\only".to_owned()]);
+    assert!(after.receipt.layers.iter().any(|l| l.kind == "taken" && l.name.contains("from camp")));
+    assert_ne!(after.receipt.key, before.receipt.key);
+    map::Map::from_reader(std::io::Cursor::new(after.bytes.as_slice())).unwrap();
+
+    // A tag the tree does not hold is a named error, not a quiet gap.
+    let bad = tag_item(source, "invented\\camp\\nowhere", "p");
+    package(&dir, "p", Some(&spec_text("p", "kits = [\"adds\"]\n")), &bad, &[(source, "take: 'camp'\n")]);
+    let f = load(&d.roots, "p").unwrap();
+    let e = open_stack(&d.roots, &f, false).err().unwrap().to_string();
+    assert!(e.contains("the tree holds no such tag"), "{e}");
+}

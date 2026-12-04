@@ -20,7 +20,7 @@ pub mod interp;
 pub mod wgsl;
 
 pub use disasm::disassemble;
-pub use wgsl::{InputFetch, TranslateError, VertexOptions, VertexShader, VertexUniforms, translate};
+pub use wgsl::{EYE_VIEWS_BINDING, InputFetch, TranslateError, VertexOptions, VertexShader, VertexUniforms, eye_views_wgsl, translate};
 
 use std::fmt;
 

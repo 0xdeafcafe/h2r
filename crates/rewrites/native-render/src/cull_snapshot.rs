@@ -30,7 +30,11 @@ pub struct EyeCounts {
     pub in_eye: u32,
     /// The ones the draw's cull camera keeps.
     pub kept: u32,
-    /// Seen by the eye and dropped by the cull camera: a wrong cull.
+    /// Of those, the ones the eye shows or the headset's reprojection may
+    /// reveal: the eye's frustum widened by the draw's margin.
+    pub in_margin: u32,
+    /// Shown by the eye, or revealable within the margin, and dropped by the
+    /// cull camera: a wrong cull.
     pub wrongly_culled: u32,
     /// The view's visible clusters, and the objects of its gather.
     pub clusters: u32,
@@ -77,6 +81,10 @@ pub struct Record {
     pub cull_camera: RenderCamera,
     /// The cull camera is the immersive cover of both eyes.
     pub cull_is_cover: bool,
+    /// The reprojection margin the cull cover was widened by, radians, and
+    /// the head speed it came from, radians a second.
+    pub margin: f32,
+    pub head_speed: f32,
     /// Who made the gather's lists, when the view has one.
     pub visibility: Option<&'static str>,
     pub eyes: [EyeRecord; 2],
@@ -122,37 +130,44 @@ pub fn clear() {
     RING_STATE.lock().unwrap_or_else(|e| e.into_inner()).ring.clear();
 }
 
-/// The counts for `spheres` (centre, radius) seen from `eye` and culled by
+/// The counts for `spheres` (centre, radius) seen from `eye` (or from `eye`
+/// turned by up to `margin` radians, for the wrong culls) and culled by
 /// `cull`; a sphere that is not finite proves nothing and counts as kept
 /// and seen, as the object pack does ([`crate::instances::pack`]).
 pub fn count_spheres(
     spheres: impl Iterator<Item = ([f32; 3], f32)>,
     eye: &RenderCamera,
     cull: &RenderCamera,
+    margin: f32,
 ) -> EyeCounts {
     let eye_f = Frustum::from_view_projection(&eye.view_projection());
+    let wide_f = Frustum::from_view_projection(&crate::camera::margin_camera_clamped(*eye, margin).view_projection());
     let cull_f = Frustum::from_view_projection(&cull.view_projection());
     let mut c = EyeCounts::default();
     for (centre, r) in spheres {
         let usable = r.is_finite() && r > 0.0 && centre.iter().all(|x| x.is_finite());
         let b = Aabb { min: centre.map(|x| x - r), max: centre.map(|x| x + r) };
         let (seen, kept) = (!usable || eye_f.may_see(&b), !usable || cull_f.may_see(&b));
+        let revealable = seen || wide_f.may_see(&b);
         c.objects += 1;
         c.in_eye += u32::from(seen);
+        c.in_margin += u32::from(revealable);
         c.kept += u32::from(kept);
-        c.wrongly_culled += u32::from(seen && !kept);
+        c.wrongly_culled += u32::from(revealable && !kept);
     }
     c
 }
 
 /// The counts of `scene`'s game view `view` for one eye.
-pub fn count_view(scene: &FrameScene, view: u8, eye: &RenderCamera, cull: &RenderCamera) -> Option<EyeCounts> {
+pub fn count_view(
+    scene: &FrameScene, view: u8, eye: &RenderCamera, cull: &RenderCamera, margin: f32,
+) -> Option<EyeCounts> {
     let (ordinal, v) = scene
         .views
         .iter()
         .enumerate()
         .find(|(_, v)| v.key.kind == frame_scene::ViewKind::Game && v.key.view == view)?;
-    let mut c = count_spheres(scene.instances_of(v).iter().map(|i| i.sphere), eye, cull);
+    let mut c = count_spheres(scene.instances_of(v).iter().map(|i| i.sphere), eye, cull, margin);
     c.clusters = v.clusters.len() as u32;
     c.gathered_objects =
         scene.cluster_gathers.get(ordinal).and_then(Option::as_ref).map_or(0, |g| g.objects.len() as u32);
@@ -190,6 +205,8 @@ mod tests {
             gather_eyes: None,
             cull_camera: camera([1.0, 0.0, 0.0]),
             cull_is_cover: false,
+            margin: 0.0,
+            head_speed: 0.0,
             visibility: None,
             eyes: [eye, eye],
         }
@@ -206,11 +223,26 @@ mod tests {
         let eye = camera([1.0, 0.0, 0.0]);
         // A cull camera turned away from the eye drops what the eye sees.
         let away = camera([-1.0, 0.0, 0.0]);
-        let c = count_spheres(spheres.into_iter(), &eye, &away);
+        let c = count_spheres(spheres.into_iter(), &eye, &away, 0.0);
         // Ahead and the non-finite one are seen; behind and the non-finite one are kept.
         assert_eq!((c.objects, c.in_eye, c.kept, c.wrongly_culled), (4, 2, 2, 1));
-        let same = count_spheres(spheres.into_iter(), &eye, &eye);
+        let same = count_spheres(spheres.into_iter(), &eye, &eye, 0.0);
         assert_eq!((same.in_eye, same.kept, same.wrongly_culled), (2, 2, 0));
+    }
+
+    #[test]
+    fn a_box_the_reprojection_may_reveal_counts_as_wrongly_culled_when_the_cull_drops_it() {
+        // 47.7 degrees off a 45 degree half-angle: outside the eye, inside the eye turned by 10.
+        let spheres = [([10.0, 11.0, 0.0], 0.1)];
+        let eye = camera([1.0, 0.0, 0.0]);
+        let strict = count_spheres(spheres.into_iter(), &eye, &eye, 0.0);
+        assert_eq!((strict.in_eye, strict.in_margin, strict.wrongly_culled), (0, 0, 0));
+        let wide = count_spheres(spheres.into_iter(), &eye, &eye, 10f32.to_radians());
+        assert_eq!((wide.in_eye, wide.in_margin, wide.kept, wide.wrongly_culled), (0, 1, 0, 1));
+        // A cull camera widened by the same margin keeps it.
+        let cover = crate::camera::margin_camera_clamped(eye, 10f32.to_radians());
+        let kept = count_spheres(spheres.into_iter(), &eye, &cover, 10f32.to_radians());
+        assert_eq!((kept.kept, kept.wrongly_culled), (1, 0));
     }
 
     #[test]

@@ -1,0 +1,143 @@
+//! The frame's screens (docs/apps/studio/frame.md, "The window"), drawn
+//! headless over an invented tree and map, one PNG each, in
+//! `<temp>/studio-frame-shots/`. Each screen is also checked for its shape:
+//! the global bar and chain rows, Here and the Bench either side of the one
+//! divider at the share asked, and the drawer's row at the foot.
+use std::path::{Path, PathBuf};
+
+use super::*;
+use crate::app::frame::{Drawer, Link, Scope, Split};
+use crate::app::graph::Address;
+use crate::app::{Action, App};
+use crate::play::testing::fake;
+use agent_proto::sim::SessionKind;
+use tags::repo::TagKey;
+
+/// The rectangle of the window `name` drawn last frame.
+fn rect(h: &Headless, name: &str) -> Option<[f32; 4]> {
+    h.scene.find(&format!("win:{name}")).ok().map(|(r, _)| r)
+}
+
+/// Where the screens are written.
+pub(crate) fn out_dir() -> PathBuf {
+    std::env::temp_dir().join("studio-frame-shots")
+}
+
+/// Here's share of the width Here and the Bench split.
+fn here_share(h: &Headless, here: &str, bench: &str) -> f32 {
+    let (Some(a), Some(b)) = (rect(h, here), rect(h, bench)) else {
+        panic!("no {here} or {bench} among {:?}", h.scene.windows.iter().map(|w| &w.name).collect::<Vec<_>>());
+    };
+    let left = a[2] - a[0];
+    let right = b[2] - b[0];
+    left / (left + right)
+}
+
+fn hop(app: &mut App, a: Address, lens: &str, scope: Scope) {
+    app.frame.chain.hop(Link { address: a, lens: lens.into(), selection: None, scope });
+}
+
+fn tag(group: &[u8; 4], path: &str) -> Address {
+    Address::tag(&TagKey::new(map::FourCC(*group), path))
+}
+
+fn shot(h: &mut Headless, app: &mut App, dir: &Path, name: &str) {
+    h.screenshot(app, 6, &dir.join(format!("{name}.png"))).unwrap();
+    // Every screen has the two bar rows and the drawer's row.
+    for id in ["studio-bar", "studio-chain", "drawer-row"] {
+        assert!(rect(h, id).is_some(), "{name}: no {id}");
+    }
+}
+
+#[test]
+fn the_frame_screens_render_with_one_shape() {
+    let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(mut h) = Headless::new([1440.0, 900.0], 1.0) else {
+        return;
+    };
+    let dir = out_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let t = crate::app::shell_tests::Temp::new("frame-shots");
+
+    // First start: no store, no source.
+    let mut app = App::new();
+    app.set_data_root(t.0.join("empty"));
+    shot(&mut h, &mut app, &dir, "1-first-start");
+    assert!(rect(&h, "first-start").is_some());
+    assert!(rect(&h, "bench-head").is_none(), "the first start fills Here and the Bench");
+
+    // The invented tree with its Index, and its map `example` open as Here.
+    super::tests::browser_tree(&t.0.join("data"));
+    let (mut app, _, _) = crate::app::tag_tests::opened_with_registry(
+        &t.0,
+        crate::app::tag_tests::map(),
+        crate::app::shell_tests::registry(),
+    );
+    app.start_index();
+    app.wait_index();
+    assert_eq!(app.loaded_map(), Some("example"));
+
+    // Placing, Here at 75 %: a placement picked in Here is the chain's link.
+    app.frame.split = Split::Wide;
+    let first = {
+        let s = app.session.scenario().expect("the map's scenario");
+        crate::app::places::places("example", s).into_iter().next().expect("a placement")
+    };
+    app.dispatch(Action::Select(Some((first.kind, first.index))));
+    shot(&mut h, &mut app, &dir, "2-placing-here-75");
+    let link = app.frame.chain.current().expect("the placement's link");
+    assert_eq!(link.address, first.address());
+    let share = here_share(&h, "viewport", "bench-head");
+    assert!(share > 0.6, "Here at 75 %: World is wide, {share}");
+
+    // Tag data, Here at 20 %: a hop from the placement to the weapon.
+    app.frame.split = Split::Narrow;
+    hop(&mut app, tag(b"weap", "objects\\test\\blaster"), "primary", Scope::Level("example".into()));
+    shot(&mut h, &mut app, &dir, "3-tag-data-here-20");
+    assert_eq!(app.frame.chain.links.len(), 2);
+    let share = here_share(&h, "viewport", "bench-head");
+    assert!(share < 0.3, "Here at 20 %: {share}");
+
+    // Bitmap: a texture of the tree, reached from the weapon.
+    app.frame.split = Split::Half;
+    hop(&mut app, tag(b"bitm", "objects\\pixels"), "primary", Scope::Level("example".into()));
+    shot(&mut h, &mut app, &dir, "4-bitmap");
+    assert_eq!(app.frame.chain.links.len(), 3);
+
+    // Back along the chain: the weapon's bench again, nothing closed.
+    app.frame.chain.back(None).unwrap();
+    shot(&mut h, &mut app, &dir, "5-back-to-tag");
+    assert_eq!(app.frame.chain.links.len(), 3);
+    assert_eq!(app.frame.chain.cursor, Some(1));
+
+    // Library in the drawer.
+    app.frame.drawer = Some(Drawer::Library);
+    shot(&mut h, &mut app, &dir, "6-library-drawer");
+    assert!(rect(&h, "drawer-library").is_some());
+    assert!(!h.studio.library.shown().is_empty(), "the Library lists the tree");
+
+    // Packages: the [K] bench.
+    app.frame.drawer = Some(Drawer::Patches);
+    app.frame.chain.restore(None);
+    hop(&mut app, Address::Other { kind: "pkg".into(), rest: "kit-test".into() }, "primary", Scope::Everywhere);
+    shot(&mut h, &mut app, &dir, "7-packages");
+    assert!(rect(&h, "bench-packages").is_some());
+
+    // The game: a paired game, the Engine bench.
+    let game = fake::Game::start("frame-shots", "example", SessionKind::Local);
+    fake::pair_for_view(&mut h.studio.play.play, &mut app, &game);
+    app.frame.drawer = Some(Drawer::Console);
+    app.frame.chain.restore(None);
+    hop(&mut app, Address::Other { kind: "game".into(), rest: "session".into() }, "primary", Scope::Everywhere);
+    shot(&mut h, &mut app, &dir, "8-engine");
+    assert!(rect(&h, "bench").is_some());
+
+    // Generate in the drawer, at Here on the level.
+    app.frame.chain.restore(None);
+    app.frame.drawer = Some(Drawer::Generate);
+    shot(&mut h, &mut app, &dir, "9-generate-drawer");
+    assert!(rect(&h, "drawer-generate").is_some());
+
+    drop(game);
+    drop(turn);
+}

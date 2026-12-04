@@ -312,6 +312,14 @@ fn colour_of(colour: Colour) -> CFStringRef {
     }
 }
 
+/// Sessions alive now: one while a stream runs, none once the last client
+/// left; more than one for longer than a restart is a session left behind.
+static LIVE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+pub fn live_sessions() -> usize {
+    LIVE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// One live compression session for one picture size and bitrate.
 pub struct Session {
     raw: CFTypeRef,
@@ -373,6 +381,7 @@ impl Session {
                 return Err(format!("VTCompressionSessionCreate: OSStatus {status}"));
             }
             let force_key = dictionary(&[(kVTEncodeFrameOptionKey_ForceKeyFrame, kCFBooleanTrue)]);
+            LIVE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let mut session = Session { raw, ctx, force_key, size, mbps, epoch: 0, frame: 0, lent: None };
             for (key, value, essential) in hevc_units::properties(mbps) {
                 let status = session.set(key, value);
@@ -546,6 +555,7 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
+        LIVE.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
         // SAFETY: invalidating waits out the output callback, so the
         // context is free to go after it.
         unsafe {

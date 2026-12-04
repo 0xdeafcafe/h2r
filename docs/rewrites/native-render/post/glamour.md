@@ -1,10 +1,10 @@
-# Glamour: bloom, sun glare and a mild grade
+# Glamour: bloom, sun glare, shape and a mild grade
 
 Status: built; the passes are not yet measured on the lab Mac, the cost below is an estimate.
-Code: `crates/rewrites/native-render/src/glamour.rs` (`Glamour`, `Look`, `Params`, `sun_uv`), `glamour.wgsl`, `frame_graph.rs` (`walk_with`, `Walk::glamour`), `frame_graph/targets.rs` (`Targets::glamour`), `options.rs` (`Glamour`), `gpu.rs` (`GpuWorld::sun_frame` notes the sun and boosts its block), `sun_world.rs` (`SunBlock::boosted`), `frame_graph/reflections.rs` (`plan`, `glass_march`), `frame_graph/targets.rs` (`Targets::glass_view`); `crates/formats/shaders/src/psh/wgsl.rs` (`SUN_WGSL`, `xps_sun_boost`, `xps_sun_receive`) and `psh/ssr.rs` (`March::glass`, `xps_ssr_fresnel`); `crates/extensions/game-core/src/graphics_options.rs` (`GLAMOUR`), `content/ui/settings/graphics.yaml`. Tests: `glamour::tests`, `options::tests`, `sun_world::tests` (`the_boost_rides_...`), `reflections::tests` (`glamour_plans_a_view_only_stage_without_the_march`), shaders `ssr`/`sun` tests, `graphics_options::tests`, `setting_defs::tests::every_graphics_row_defaults_to_retail`, `setting_feed::tests`.
+Code: `crates/rewrites/native-render/src/glamour.rs` (`Glamour`, `Look`, `Params`, `Lens`, `sun_uv`, `cavity`, `cavity_tap`, `cavity_shade`, `shadow_strength`, `contact_strength`), `glamour.wgsl` (`cavity`, `fs_bright`, `fs_composite`), `frame_graph.rs` (`walk_with`, `graph_stages`, `Walk::glamour`), `frame_graph/shadows.rs` (`sun_caster`), `frame_graph/contact.rs` (`plan`), `contact_ao.rs` (`ContactView::strength`), `frame_graph/targets.rs` (`Targets::glamour`), `options.rs` (`Glamour`), `gpu.rs` (`GpuWorld::sun_frame` notes the sun and boosts its block), `sun_world.rs` (`SunBlock::boosted`), `frame_graph/reflections.rs` (`plan`, `glass_march`), `frame_graph/targets.rs` (`Targets::glass_view`); `crates/formats/shaders/src/psh/wgsl.rs` (`SUN_WGSL`, `xps_sun_boost`, `xps_sun_receive`) and `psh/ssr.rs` (`March::glass`, `xps_ssr_fresnel`); `crates/extensions/game-core/src/graphics_options.rs` (`GLAMOUR`), `content/ui/settings/graphics.yaml`. Tests: `glamour::tests` (the cavity, shadow and contact maths: `a_plane_has_no_cavity_however_steep`, `a_crease_darkens_a_ridge_lifts_and_a_silhouette_is_dropped`, `the_tap_fades_out_with_distance_and_is_capped_near`, `glamour_deepens_object_shadows_within_the_cap_and_off_is_retail`), `frame_graph::shadows::tests::glamour_deepens_a_casters_strength_and_off_keeps_retails`, `options::tests`, `sun_world::tests` (`the_boost_rides_...`), `reflections::tests` (`glamour_plans_a_view_only_stage_without_the_march`), shaders `ssr`/`sun` tests, `graphics_options::tests`, `setting_defs::tests::every_graphics_row_defaults_to_retail`, `setting_feed::tests`.
 Switch: `H2_GLAMOUR` (see [switches.md](../../../runtime/switches.md)).
 
-Glamour is a post layer over the scene's colour that makes the game read brighter and richer in a headset, where retail's 8-bit, low-contrast frame looks dull. It is an enhancement over retail: the Graphics page's Glamour row (`graphics.glamour`, Off or On) turns it on, it defaults to On, and Off draws the retail look. It reads and writes pixels only, so `render.scene`'s hash and the simulation do not move with it ([graphics-options.md](graphics-options.md)).
+Glamour is a post layer over the scene's colour that makes the game read brighter, richer and more solid in a headset, where retail's 8-bit, low-contrast frame looks dull and flat. It is an enhancement over retail: the Graphics page's Glamour row (`graphics.glamour`, Off or On) turns it on, it defaults to On, and Off draws the retail look. It reads and writes pixels only, so `render.scene`'s hash and the simulation do not move with it ([graphics-options.md](graphics-options.md)).
 
 ## Where it runs
 
@@ -18,9 +18,9 @@ Beside Edge anti-aliasing: after the last game view's last op and its graph stag
 | blur h, blur v | 1/4 size | nine-tap gaussian in five bilinear taps |
 | down | 1/16 size | four bilinear taps of the 1/4 level |
 | blur h, blur v | 1/16 size | the same gaussian: the wide glow |
-| composite | the scene's colour | scene copy plus both levels at `near_gain` and `far_gain`, the sun glare, the highlight shoulder, a blend towards a smoothstep S curve (`contrast`) and saturation about luma |
+| composite | the scene's colour | scene copy times the cavity (the 1/4 level's alpha), plus both levels at `near_gain` and `far_gain`, the sun glare, the highlight shoulder, a blend towards a smoothstep S curve (`contrast`) and saturation about luma |
 
-Seven passes in all; the full-size work is one scene copy and the composite, bloom touches 1/16 and 1/256 of the pixels per level.
+The bright pass also writes the cavity ("Depth and contact") into the 1/4 level's alpha, and the level's two blurs smooth it with the bloom. Seven passes in all; the full-size work is one scene copy and the composite, bloom touches 1/16 and 1/256 of the pixels per level.
 
 | Part | Behaviour | Code |
 |---|---|---|
@@ -31,9 +31,32 @@ Seven passes in all; the full-size work is one scene copy and the composite, blo
 
 The sun's direction is the world's own, noted by `GpuWorld::sun_frame` when the Dynamic lighting stage records its frame (`glamour::note_sun`) and cleared at the start of each walk; `sun_uv` projects it through the view's clip rows (`c[0]`, `c[1]`, `c[3]`, as `SunBlock::new` reads them), so each eye places it from its own camera. With no sun bake or retail lighting there is no glare, only bloom, shoulder and grade.
 
+## Depth and contact
+
+Why retail reads flat, term by term, and what the row does about each:
+
+| Term | Retail, in our renderer | Code path | Glamour On |
+|---|---|---|---|
+| Ambient occlusion | none at run time: the lightmap holds the level's own, soft and at lightmap density; objects get nothing (Contact is a separate row, Off by default, about 2.5 ms at 4K) | `frame_graph::contact`, `contact_ao.wgsl` | the cavity, everywhere; Contact, when chosen, at `Look::contact` times its strength |
+| Contact between objects and the world | none: a body's feet meet the floor with no darkening | (none) | the cavity's crease where a body meets the floor or stands near a wall |
+| Object shadows from the sun | the sun tiles, Sharp edge, at the caster's retail strength (the lighting sample's scalar times its fades, often 0.2 to 0.5), so they read faint | `frame_graph::shadows::sun_caster`, `sun_tiles_gpu` (`fs_receive`: `1 - gate * strength * (1 - lit)`) | strength deepened (`shadow_strength`) |
+| Object self-shadow, shadows on objects | none: retail projects object shadows on the environment only (native-shadows.md) | `frame_graph::shadows::receiver_parts` | not changed: receiving bodies drew streaks and black bodies; the cavity gives bodies their creases instead |
+| Shape: edges and creases of the level and the bodies | only what the base maps and lightmap paint | (none) | the cavity: creases darken, ridges lift |
+| Light wrap, specular | the materials' own passes (layers 12, 13), untouched | translated programs | not changed |
+
+| Change | What it does | Value (`Look::GLAMOUR`) | Code |
+|---|---|---|---|
+| Cavity | in the bright pass, per 1/4 texel: four pairs of depth taps a world radius apart on the screen (`cavity_radius`, through the view's `Lens`: far plane and pixels per world unit). A plane's `1/w` is linear across the screen, so the plane through a pair lies at the harmonic mean of its depths; the surface's gap from it, in tap radii, is the bend. Farther than the plane is a crease (darken by `crease`), nearer a ridge (lift by `ridge`), a dead band of 0.05 radii is flat. A pair that steps more than `cavity_reach` radii in depth crosses a silhouette and is dropped, so nothing haloes round a body in front of a far wall or the first-person weapon. The tap fades out under 1.5 pixels (far surfaces) and is capped at 64 (near ones); sky is left alone. The level's blurs smooth it; the composite multiplies the scene's colour by it, before bloom | crease 0.45, ridge 0.12, radius 0.12 world units, reach 3 | `glamour::cavity`, `cavity_tap`, `cavity_shade`; `glamour.wgsl` `cavity` |
+| Object shadows | a caster's strength `s` becomes `1 - (1 - s)^(1 + shadow)`, at most `shadow_cap`, never under `s`: 0.3 reads as 0.47, 0.5 as 0.71. The edge is already Sharp, so the shadows read crisp and dark, like the stencil look ([pstencil.md](pstencil.md)) | shadow 0.8, cap 0.85 | `glamour::shadow_strength`, `frame_graph::shadows::sun_caster` |
+| Contact | the Contact row's strength times `contact` | 1.5 (strength 2.25) | `glamour::contact_strength`, `frame_graph::contact::plan` |
+
+Each eye draws the cavity from its own depth and camera, and the shadow tiles are shared by both eyes (one plan per two-eye draw), so both eyes and a flat screen draw the same. Off draws none of it: the strengths are retail's and the cavity is not worked out.
+
+The cavity reads the scene's depth after the last game view, so it also shades through transparents and effects that do not write depth (a crease behind glass darkens through it), and in split screen it is worked out through the last view's lens for every view.
+
 ## Cost
 
-Estimate, **S** (verify with `profile.gpu` on the lab Mac: the stage is named `glamour`): about 0.5 ms a frame at 4x, per eye in a headset; most of it is the scene copy and the composite. Textures are made at the first frame of a size and reused.
+Estimate, **S** (verify with `profile.gpu` on the lab Mac: the stage is named `glamour`): about 0.5 ms a frame at 4x, per eye in a headset; most of it is the scene copy and the composite. The cavity adds nine depth loads per 1/4 texel (about 0.6 loads a pixel) and one alpha read in the composite, under 0.1 ms at 4K; the shadow and contact strengths cost nothing. Textures are made at the first frame of a size and reused.
 
 ## The sun and the glass
 
@@ -58,4 +81,4 @@ The translated programs' other terms (the lightmap's indirect page, fog, local l
 
 ## Tuning
 
-`Look::GLAMOUR` holds every constant (threshold, knee, gains, shoulder, contrast, saturation, glare strength, tint and radius, the sun and glass boosts); `glamour::tests::the_look_is_a_mild_grade` bounds them.
+`Look::GLAMOUR` holds every constant (threshold, knee, gains, shoulder, contrast, saturation, glare strength, tint and radius, the sun and glass boosts, the cavity's crease, ridge, radius and reach, the shadow depth and cap, the contact scale); `glamour::tests::the_look_is_a_mild_grade` bounds them. A look with `crease` and `ridge` at 0 draws no cavity.

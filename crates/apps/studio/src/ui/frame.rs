@@ -1,0 +1,827 @@
+//! The one frame (docs/apps/studio/frame.md): the global bar and the chain
+//! row (`bar`), then **Here** and the **Bench** with one divider between
+//! them (75, 50 or 20 % to Here), then the **Drawer**. Nothing docks or
+//! moves: each part is a window pinned to its rectangle ([`pane`]), so the
+//! window keeps one shape whatever is open.
+//!
+//! ```text
+//! +----------------------------------------------------------+
+//! | global bar: Studio, packages, writes to, the game        |
+//! | chain: Here > link > link                                |
+//! +---------------------------+-+----------------------------+
+//! | HERE                      |||  BENCH: header, strip,     |
+//! | World and Outline, or the ||| lenses, body, Links        |
+//! | Library when no level     |||                            |
+//! +---------------------------+-+----------------------------+
+//! | drawer body (when a tab is open)                         |
+//! | Library | Patches | Problems | Generate | Console   note |
+//! +----------------------------------------------------------+
+//! ```
+use std::cell::Cell;
+
+use dear_imgui_rs::{Condition, Key, MouseButton, StyleColor, StyleVar, Ui, Window, WindowFlags};
+
+use super::{Studio, map_is_visible};
+use crate::app::frame::{self, Drawer, NodeType, Split};
+use crate::app::graph::Address;
+use crate::app::{Action, App, Doc, Surface};
+use crate::theme;
+use crate::viewport::Gpu;
+
+/// A pinned part of the frame: no title, no move, no resize, no dock.
+pub(crate) const PANE: WindowFlags = WindowFlags::NO_TITLE_BAR
+    .union(WindowFlags::NO_MOVE)
+    .union(WindowFlags::NO_RESIZE)
+    .union(WindowFlags::NO_COLLAPSE)
+    .union(WindowFlags::NO_DOCKING)
+    .union(WindowFlags::NO_SAVED_SETTINGS)
+    .union(WindowFlags::NO_BRING_TO_FRONT_ON_FOCUS);
+
+/// The gap between two parts.
+const GAP: f32 = 6.0;
+
+/// A rectangle of the window, in screen points.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Rect {
+    pub pos: [f32; 2],
+    pub size: [f32; 2],
+}
+
+impl Rect {
+    fn new(x: f32, y: f32, w: f32, h: f32) -> Rect {
+        Rect { pos: [x, y], size: [w.max(1.0), h.max(1.0)] }
+    }
+
+    /// `w` points on the left, the rest after a gap on the right.
+    fn split_x(self, w: f32) -> (Rect, Rect) {
+        let w = w.clamp(1.0, (self.size[0] - GAP - 1.0).max(1.0));
+        (
+            Rect::new(self.pos[0], self.pos[1], w, self.size[1]),
+            Rect::new(self.pos[0] + w + GAP, self.pos[1], self.size[0] - w - GAP, self.size[1]),
+        )
+    }
+
+    /// `h` points on top, the rest after a gap below.
+    fn split_y(self, h: f32) -> (Rect, Rect) {
+        let h = h.clamp(1.0, (self.size[1] - GAP - 1.0).max(1.0));
+        (
+            Rect::new(self.pos[0], self.pos[1], self.size[0], h),
+            Rect::new(self.pos[0], self.pos[1] + h + GAP, self.size[0], self.size[1] - h - GAP),
+        )
+    }
+}
+
+thread_local! {
+    static NEXT: Cell<Option<Rect>> = const { Cell::new(None) };
+}
+
+/// The rectangle the next [`pane`] is pinned to: set by the frame before it
+/// calls an editor module that builds its own window.
+pub(crate) fn next(r: Rect) {
+    NEXT.with(|n| n.set(Some(r)));
+}
+
+/// A window pinned to the rectangle [`next`] set, with `extra` flags.
+pub(crate) fn pane<'ui>(w: Window<'ui>, extra: WindowFlags) -> Window<'ui> {
+    // A pane scrolls sideways only when it asks to: a row wider than it
+    // (a selectable that fills the line, then another beside it) would
+    // otherwise pull it left under its neighbour.
+    let w = if extra.contains(WindowFlags::HORIZONTAL_SCROLLBAR) { w } else { w.scroll([0.0, -1.0]) };
+    let w = w.flags(PANE | extra);
+    match NEXT.with(|n| n.take()) {
+        Some(r) => w.position(r.pos, Condition::Always).size(r.size, Condition::Always),
+        None => w,
+    }
+}
+
+/// [`pane`] at `r`.
+pub(crate) fn pinned<'ui>(w: Window<'ui>, r: Rect, extra: WindowFlags) -> Window<'ui> {
+    next(r);
+    pane(w, extra)
+}
+
+/// The parts' rectangles this frame.
+struct Regions {
+    here: Rect,
+    divider: Rect,
+    bench: Rect,
+    /// Here and the Bench together (the first start's page).
+    main: Rect,
+    drawer_row: Rect,
+    drawer: Option<Rect>,
+}
+
+fn regions(ui: &Ui, app: &App, top: f32) -> Regions {
+    let vp = ui.main_viewport();
+    let (pos, size) = (vp.work_pos(), vp.work_size());
+    let all = Rect::new(pos[0], pos[1] + top, size[0], size[1] - top);
+    let row_h = theme::BAR;
+    let (above, drawer_row) = all.split_y(all.size[1] - row_h - GAP);
+    let (main, drawer) = match app.frame.drawer {
+        Some(_) => {
+            let (m, d) = above.split_y(above.size[1] * 0.64);
+            (m, Some(d))
+        }
+        None => (above, None),
+    };
+    let share = app.frame.split.percent() as f32 / 100.0;
+    let here_w = ((main.size[0] - GAP) * share).round();
+    let (here, rest) = main.split_x(here_w);
+    let divider = Rect::new(here.pos[0] + here.size[0], main.pos[1], GAP, main.size[1]);
+    Regions { here, divider, bench: rest, main, drawer_row, drawer }
+}
+
+/// The type a bench shows, for its header and lenses.
+#[derive(Clone, Debug, PartialEq)]
+enum Bench {
+    /// The chain's link in front.
+    Link(frame::Link),
+    /// A document with no address yet (a variant, a playlist, a screen, a
+    /// voice, the bitmaps, a package): its editor, unchanged inside.
+    Tool,
+    /// At Here on a level: the level's own lenses.
+    Level,
+    /// At Here on the Repository.
+    Empty,
+}
+
+fn bench_of(app: &App) -> Bench {
+    if let Some(l) = app.frame.chain.current() {
+        return Bench::Link(l.clone());
+    }
+    let tool = app.front_doc().is_some_and(frame::sync::off_chain)
+        || matches!(
+            app.surface(),
+            Surface::Textures | Surface::Variants | Surface::Playlists | Surface::UiScreens | Surface::Hud
+        ) && app.front_doc() != Some(Doc::Map);
+    if tool {
+        Bench::Tool
+    } else if map_is_visible(app) || app.loaded_halo1().is_some() {
+        Bench::Level
+    } else {
+        Bench::Empty
+    }
+}
+
+/// The lenses of a link: the bench's own first, the tag's after it.
+fn lenses(a: &Address) -> Vec<(&'static str, &'static str)> {
+    let t = NodeType::of(a);
+    match a {
+        Address::Tag { .. } if t == NodeType::TAG => {
+            vec![("primary", "Fields"), ("bytes", "Bytes"), ("live", "Live"), ("patches", "Patches")]
+        }
+        Address::Tag { .. } => vec![
+            ("primary", t.destination),
+            ("fields", "Fields"),
+            ("bytes", "Bytes"),
+            ("live", "Live"),
+            ("patches", "Patches"),
+        ],
+        Address::Other { kind, .. } if kind == "place" => {
+            vec![("primary", "Place"), ("live", "Live"), ("patches", "Patches")]
+        }
+        Address::Other { kind, .. } if kind == "game" => {
+            vec![("primary", "Engine"), ("passes", "Render"), ("live", "Objects"), ("vr", "VR")]
+        }
+        Address::Other { kind, .. } if kind == "cine" => vec![("primary", "Timeline"), ("live", "Live")],
+        _ => vec![("primary", t.destination)],
+    }
+}
+
+/// The level's lenses at Here.
+const LEVEL_LENSES: [&str; 4] = ["Playtest", "Cinematics", "Scripts", "Live"];
+
+/// A chip: the type's mark and the name in its colour, the destination
+/// after it. Hovering it is what Space peeks; a click hops to it.
+pub(super) fn chip(ui: &Ui, app: &mut App, a: &Address, id: &str) -> bool {
+    let t = NodeType::of(a);
+    let text = format!("[{}] {}", t.mark, frame::short_name(a));
+    let clicked = theme::chip(ui, t.colour(), &text, id);
+    if ui.is_item_hovered() {
+        app.frame.hovered = Some(a.clone());
+        ui.set_item_tooltip(format!("Opens in {}: Enter or a click; Space peeks", t.destination));
+    }
+    clicked
+}
+
+/// One hop along the chain from the bench in front.
+pub(super) fn hop(app: &mut App, a: Address) {
+    let scope = frame::scope_for(&app.frame.chain, app.loaded_map(), None);
+    app.frame.chain.hop(frame::Link { address: a, lens: "primary".into(), selection: None, scope });
+}
+
+impl Studio {
+    /// Here, the divider, the Bench and the Drawer, under the bar's rows.
+    pub(super) fn frame_body(
+        &mut self,
+        ui: &Ui,
+        app: &mut App,
+        gpu: &mut Gpu<'_>,
+        top: f32,
+        actions: &mut Vec<Action>,
+    ) {
+        app.sync_bench();
+        self.frame_keys(ui, app);
+        let r = regions(ui, app, top);
+        let _rounding = ui.push_style_var(StyleVar::WindowRounding(0.0));
+        if self.first_start(app) {
+            let _t = crate::perf::span("ui.first_start");
+            let window = pinned(ui.window("##first-start"), r.main, WindowFlags::empty());
+            window.build(|| {
+                super::workspace::first_start(ui, app, &mut self.workspace, &self.fonts, self.dialogs, actions);
+            });
+        } else {
+            {
+                let _t = crate::perf::span("ui.here");
+                self.here(ui, app, gpu, r.here, actions);
+            }
+            self.divider(ui, app, r.divider);
+            let _t = crate::perf::span("ui.bench");
+            self.bench(ui, app, gpu, r.bench, actions);
+        }
+        let _t = crate::perf::span("ui.drawer");
+        self.drawer(ui, app, gpu, r.drawer_row, r.drawer, actions);
+    }
+
+    /// The first start shows until the store is filled or a source opens.
+    /// The first start fills Here and the Bench until there is a store, a
+    /// source, or something asked for the Bench (a tool, a link).
+    fn first_start(&self, app: &App) -> bool {
+        bench_of(app) == Bench::Empty
+            && app.workspace_start_page()
+            && !self.workspace.dismissed()
+            && !app.session.is_open()
+            && app.loaded_halo1().is_none()
+            && app.halo2_map_entries().is_empty()
+    }
+
+    /// ` steps the divider; Cmd+L opens and closes the Library.
+    fn frame_keys(&mut self, ui: &Ui, app: &mut App) {
+        let io = ui.io();
+        if io.want_text_input() || app.pairing.input.captured() {
+            return;
+        }
+        let cmd = io.key_ctrl() || io.key_super();
+        if !cmd && ui.is_key_pressed(Key::GraveAccent) {
+            app.frame.split = app.frame.split.next();
+        }
+        if cmd && ui.is_key_pressed(Key::L) {
+            app.frame.drawer = match app.frame.drawer {
+                Some(Drawer::Library) => None,
+                _ => Some(Drawer::Library),
+            };
+        }
+    }
+
+    /// Here: the level's World and Outline, or the Library on the
+    /// Repository.
+    fn here(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
+        if !(map_is_visible(app) || app.loaded_halo1().is_some()) {
+            let window = pinned(ui.window("Library###here-library"), r, WindowFlags::empty());
+            window.build(|| {
+                theme::section(ui, "HERE  the Repository: every tag of every map");
+                super::library::draw(ui, app, &mut self.library, "here", actions);
+            });
+            return;
+        }
+        // At 75 % the Outline sits beside the World; narrower, under it.
+        let (world, outline) = if app.frame.split == Split::Wide {
+            let (o, w) = r.split_x((r.size[0] * 0.24).clamp(160.0, 300.0));
+            (w, o)
+        } else {
+            r.split_y(r.size[1] * 0.58)
+        };
+        {
+            let _t = crate::perf::span("ui.outliner");
+            self.outliner_window(ui, app, outline, actions);
+        }
+        let _t = crate::perf::span("ui.viewport");
+        self.viewport_window(ui, app, gpu, world, actions);
+    }
+
+    /// The one divider: a click steps it, a drag stops at the nearest of
+    /// 75, 50 and 20 %.
+    fn divider(&mut self, ui: &Ui, app: &mut App, r: Rect) {
+        let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
+        let _bg = ui.push_style_color(StyleColor::WindowBg, theme::BG);
+        let window = pinned(
+            ui.window("##frame-divider"),
+            r,
+            WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE,
+        );
+        window.build(|| {
+            ui.invisible_button("##divider", r.size);
+            let hot = ui.is_item_hovered() || ui.is_item_active();
+            if ui.is_item_active() && ui.is_mouse_dragging(MouseButton::Left) {
+                let vp = ui.main_viewport();
+                let share = (ui.io().mouse_pos()[0] - vp.work_pos()[0]) / vp.work_size()[0].max(1.0);
+                app.frame.split = Split::nearest(share);
+            } else if ui.is_item_deactivated() && !ui.is_mouse_dragging(MouseButton::Left) {
+                app.frame.split = app.frame.split.next();
+            }
+            ui.set_item_tooltip(format!(
+                "Here at {} %: click or ` for 75, 50, 20; drag to the nearest",
+                app.frame.split.percent()
+            ));
+            let x = r.pos[0] + r.size[0] * 0.5;
+            ui.get_window_draw_list()
+                .add_line([x, r.pos[1]], [x, r.pos[1] + r.size[1]], if hot { theme::ACCENT } else { theme::RULE })
+                .thickness(if hot { 2.0 } else { 1.0 })
+                .build();
+        });
+    }
+
+    /// The Bench: the header with the edit strip and the lenses, the body,
+    /// and the Links column when there is room.
+    fn bench(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
+        let bench = bench_of(app);
+        if bench == Bench::Tool {
+            // An editor of today, unchanged inside, with its own header.
+            self.tool_bench(ui, app, gpu, r, actions);
+            return;
+        }
+        let head_lines = match &bench {
+            Bench::Link(l) if matches!(l.address, Address::Tag { .. }) => 3.0,
+            Bench::Empty => 1.0,
+            _ => 3.0,
+        };
+        let line = ui.frame_height_with_spacing();
+        let head_h = head_lines * line + 12.0;
+        let (head, body) = r.split_y(head_h);
+        let window = pinned(ui.window("##bench-head"), head, WindowFlags::NO_SCROLLBAR);
+        window.build(|| self.bench_head(ui, app, &bench));
+        let (body, links) = match &bench {
+            Bench::Link(l)
+                if body.size[0] > 720.0
+                    && matches!(&l.address, Address::Tag { .. } | Address::Other { .. }) =>
+            {
+                let (b, k) = body.split_x(body.size[0] - 250.0);
+                (b, Some((k, l.address.clone())))
+            }
+            _ => (body, None),
+        };
+        self.bench_body(ui, app, gpu, &bench, body, actions);
+        if let Some((k, a)) = links {
+            let window = pinned(ui.window("Links###bench-links"), k, WindowFlags::empty());
+            window.build(|| self.links_column(ui, app, &a));
+        }
+    }
+
+    fn bench_head(&mut self, ui: &Ui, app: &mut App, bench: &Bench) {
+        match bench {
+            Bench::Empty => {
+                ui.text_disabled("BENCH  Open a tag from the Library: Enter or a double-click. Space peeks.");
+            }
+            Bench::Level => {
+                let map = crate::app::places::here_map(app).unwrap_or_default();
+                let t = NodeType::LEVEL;
+                ui.text_colored(t.colour(), format!("[{}] LEVEL  {map}", t.mark));
+                ui.same_line();
+                ui.text_disabled("level-local: placements, cinematics, scripts");
+                ui.text_disabled(format!("EDITS GO TO  {}", app.write_target_name()));
+                for (i, name) in LEVEL_LENSES.iter().enumerate() {
+                    if i > 0 {
+                        ui.same_line();
+                    }
+                    let on = self.level_lens == i;
+                    if ui.selectable_config(format!("{name}##level-lens-{i}")).selected(on).size([ui.calc_text_size(name)[0], 0.0]).build() {
+                        self.level_lens = i;
+                    }
+                }
+            }
+            Bench::Link(l) => {
+                let index = app.index().ok();
+                let ix = index.as_deref();
+                let t = NodeType::of(&l.address);
+                let package = app.patch_package(None);
+                let edited = match &l.address {
+                    Address::Tag { key, .. } => app.edited_for(&::workspace::edits::key_text(key), &package),
+                    _ => frame::Edited::default(),
+                };
+                let c = frame::chip_with(&l.address, ix, edited.changed_by(&package));
+                let s = |k: &str| c[k].as_str().unwrap_or("").to_owned();
+                ui.text_colored(t.colour(), format!("[{}] {}  {}", t.mark, t.name.to_uppercase(), s("name")));
+                ui.same_line();
+                ui.text_disabled(format!("{}   {}", s("reach_text"), s("origin")));
+                match frame::edit_strip_with(&l.address, ix, &l.scope, Some(&package), &edited) {
+                    Some(strip) => {
+                        let text = strip["text"].as_str().unwrap_or("").replace('\n', "  ");
+                        if strip["level_scoped"] == true {
+                            ui.text_colored(theme::WARN, text);
+                        } else {
+                            ui.text_disabled(text);
+                        }
+                    }
+                    None => match &l.scope {
+                        frame::Scope::Level(m) => {
+                            ui.text_colored(theme::WARN, format!("level-local: {m} only   EDITS GO TO  {package}"))
+                        }
+                        frame::Scope::Everywhere => ui.text_disabled(format!("EDITS GO TO  {package}")),
+                    },
+                }
+                if let Address::Tag { key, .. } = &l.address {
+                    super::bring::strip(ui, app, &::workspace::edits::key_text(key));
+                }
+                let cursor = app.frame.chain.cursor;
+                for (i, (id, label)) in lenses(&l.address).into_iter().enumerate() {
+                    if i > 0 {
+                        ui.same_line();
+                    }
+                    let on = l.lens == id;
+                    if ui.selectable_config(format!("{label}##lens-{id}")).selected(on).size([ui.calc_text_size(label)[0], 0.0]).build()
+                        && let Some(c) = cursor
+                        && let Some(link) = app.frame.chain.links.get_mut(c)
+                    {
+                        link.lens = id.to_owned();
+                        // VR: the poses over the game's picture in Here.
+                        if id == "vr" {
+                            self.play.open_vr_poses(app);
+                        }
+                    }
+                }
+            }
+            Bench::Tool => {}
+        }
+    }
+
+    /// The bench's body for its link, in the window(s) of today's editor.
+    fn bench_body(
+        &mut self,
+        ui: &Ui,
+        app: &mut App,
+        gpu: &mut Gpu<'_>,
+        bench: &Bench,
+        r: Rect,
+        actions: &mut Vec<Action>,
+    ) {
+        match bench {
+            Bench::Empty => {
+                let window = pinned(ui.window("##bench-empty"), r, WindowFlags::empty());
+                window.build(|| {
+                    theme::empty_card(ui, &self.fonts, "The Bench edits the chain's last link", || {});
+                });
+            }
+            // A volume, a surface or a nav pick has no chain link: the
+            // level's inspector shows it in the Bench over the lenses.
+            Bench::Level
+                if app.session.selected_volume().is_some()
+                    || app.session.selected_surface().is_some()
+                    || app.session.selected_nav().is_some() =>
+            {
+                self.place_window(ui, app, gpu, r, actions)
+            }
+            Bench::Level => match LEVEL_LENSES[self.level_lens.min(LEVEL_LENSES.len() - 1)] {
+                "Playtest" => {
+                    let window = pinned(ui.window(&self.keys.playtest), r, WindowFlags::empty());
+                    window.build(|| super::playtest::draw(ui, app, &mut self.playtest_ui, actions));
+                }
+                "Cinematics" => {
+                    app.sync_cinematics();
+                    let window = pinned(ui.window(&self.keys.cinematics), r, WindowFlags::empty());
+                    let request = window.build(|| super::cinematics::draw(ui, app, actions)).flatten();
+                    self.cinematic_request(app, request);
+                }
+                "Scripts" => self.scripts_bench(ui, app, r, actions),
+                _ => {
+                    let map = crate::app::places::here_map(app).unwrap_or_default();
+                    self.live_window(ui, app, &Address::Map(map), r);
+                }
+            },
+            Bench::Link(l) => self.link_body(ui, app, gpu, l, r, actions),
+            Bench::Tool => {}
+        }
+    }
+
+    fn cinematic_request(&mut self, app: &mut App, request: Option<super::cinematics::GameRequest>) {
+        use crate::play::pair::Request;
+        match request {
+            Some(super::cinematics::GameRequest::Start) => self.play.play.request(Request::Play),
+            Some(super::cinematics::GameRequest::Pair) => self.play.pair_with_game(app),
+            None => {}
+        }
+    }
+
+    fn link_body(
+        &mut self,
+        ui: &Ui,
+        app: &mut App,
+        gpu: &mut Gpu<'_>,
+        l: &frame::Link,
+        r: Rect,
+        actions: &mut Vec<Action>,
+    ) {
+        let t = NodeType::of(&l.address);
+        let lens = l.lens.as_str();
+        match (&l.address, lens) {
+            (_, "live") => self.live_window(ui, app, &l.address, r),
+            (Address::Tag { .. }, "patches") | (Address::Other { .. }, "patches") => {
+                next(r);
+                self.play.patches_window(ui, app, &self.keys.panels(self.scope).patches.clone());
+            }
+            (Address::Tag { .. }, "bytes") => {
+                let window = pinned(ui.window(&self.keys.bytes), r, WindowFlags::empty());
+                window.build(|| {
+                    super::tags::hex(ui, app, &self.tags, &self.fonts, gpu, &mut self.map_list, actions);
+                });
+            }
+            (Address::Tag { .. }, "primary") if t == NodeType::SOUND => {
+                next(r);
+                super::sound::window(ui, app, gpu, &mut self.sound);
+            }
+            (Address::Tag { key, .. }, "primary") if t == NodeType::BITMAP => {
+                let tag = ::workspace::edits::key_text(key);
+                let window = pinned(ui.window("Pixels###bench-pixels"), r, WindowFlags::empty());
+                window.build(|| super::pixels::draw(ui, app, &tag));
+            }
+            (Address::Tag { .. }, "primary") if t == NodeType::ANIMATION => {
+                next(r);
+                super::anim::window(ui, app, gpu, &mut self.anim);
+            }
+            (Address::Tag { .. }, _) => self.fields_window(ui, app, gpu, r, actions),
+            (Address::Other { kind, .. }, _) if kind == "place" => self.place_window(ui, app, gpu, r, actions),
+            (Address::Other { kind, .. }, "passes") if kind == "game" => {
+                let window = pinned(ui.window(&self.keys.render_passes), r, WindowFlags::empty());
+                window.build(|| super::render_passes::draw(ui, app, &mut self.play.play));
+            }
+            (Address::Other { kind, .. }, "primary" | "vr") if kind == "game" => {
+                let window = pinned(ui.window(&self.keys.bench), r, WindowFlags::empty());
+                window.build(|| super::bench::draw(ui, app));
+            }
+            (Address::Other { kind, .. }, _) if kind == "cine" => {
+                app.sync_cinematics();
+                let window = pinned(ui.window(&self.keys.cinematics), r, WindowFlags::empty());
+                let request = window.build(|| super::cinematics::draw(ui, app, actions)).flatten();
+                self.cinematic_request(app, request);
+            }
+            (Address::Other { kind, .. }, _) if kind == "pkg" || kind == "patch" => {
+                let dialogs = self.dialogs;
+                let window = pinned(ui.window("Packages###bench-packages"), r, WindowFlags::empty());
+                window.build(|| {
+                    super::package_bar::stack_screen(ui, app, dialogs, actions);
+                    super::patches::section(ui, app);
+                });
+            }
+            _ => {
+                let window = pinned(ui.window("##bench-other"), r, WindowFlags::empty());
+                window.build(|| {
+                    theme::empty_card(
+                        ui,
+                        &self.fonts,
+                        &format!("{} opens in {}: not built yet", t.name, t.destination),
+                        || {},
+                    );
+                });
+            }
+        }
+    }
+
+    /// The Fields lens: the tag's every field, Today's field panel.
+    fn fields_window(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
+        let key = self.keys.panels(self.scope).inspector.clone();
+        let window = pinned(ui.window(&key), r, WindowFlags::empty());
+        window.build(|| {
+            super::interact::panel(ui, super::interact::Panel::Fields);
+            super::tags::fields(ui, app, &mut self.tags, &self.fonts, self.dialogs, gpu, &mut self.map_list, actions);
+        });
+    }
+
+    /// The Place lens: the selected placement's position, rotation,
+    /// variant and the rest, as the level's inspector drew them.
+    fn place_window(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
+        let key = self.keys.panels(self.scope).inspector.clone();
+        let mut state = std::mem::take(&mut self.inspector);
+        let window = pinned(ui.window(&key), r, WindowFlags::empty());
+        window.build(|| {
+            super::interact::panel(ui, super::interact::Panel::Fields);
+            if let Some(view) = app.halo1_view() {
+                self.halo1_inspector(ui, app, view, actions);
+                return;
+            }
+            if let Some(c) = app.compare() {
+                super::compare_banner(ui, c);
+            }
+            super::inspector::draw(ui, &self.fonts, app, &mut state);
+            super::modeling::section(ui, app, &mut self.modeling, gpu, &mut self.map_list, actions);
+        });
+        self.inspector = state;
+    }
+
+    /// The Live lens: `bench.live`'s rows.
+    fn live_window(&mut self, ui: &Ui, app: &mut App, a: &Address, r: Rect) {
+        let live = crate::api::bench::live_json(app, a);
+        let window = pinned(ui.window("Live###bench-live"), r, WindowFlags::empty());
+        window.build(|| {
+            ui.text_disabled("LIVE  read from the paired game's stream");
+            match live {
+                Ok(v) => {
+                    if let Some(note) = v["note"].as_str() {
+                        ui.text_wrapped(note);
+                    }
+                    if let Some(needs) = v["needs"].as_str() {
+                        ui.text_disabled(format!("needs: {needs}"));
+                    }
+                    if let Some(s) = v.get("summary").filter(|s| !s.is_null()) {
+                        ui.text(format!("players {}", s["players"]));
+                        ui.text_disabled(format!("{}", s["by_type"]));
+                    }
+                    ui.text(format!("{} live objects", v["count"].as_u64().unwrap_or(0)));
+                    for o in v["objects"].as_array().into_iter().flatten().take(64) {
+                        ui.text(format!(
+                            "{}  {}  at {}",
+                            o["kind"].as_str().unwrap_or(""),
+                            o["tag"].as_str().unwrap_or(""),
+                            o["position"]
+                        ));
+                    }
+                }
+                Err(e) => ui.text_disabled(e),
+            }
+        });
+    }
+
+    /// The level's scripts: the list over the source.
+    fn scripts_bench(&mut self, ui: &Ui, app: &mut App, r: Rect, actions: &mut Vec<Action>) {
+        let (list, source) = r.split_y(r.size[1] * 0.4);
+        let dialogs = self.dialogs;
+        let window = pinned(ui.window(&self.keys.scripts), list, WindowFlags::empty());
+        window.build(|| {
+            super::interact::panel(ui, super::interact::Panel::Scripts);
+            app.sync_scripts();
+            super::scripts::list(ui, app, &mut self.scripts, &self.fonts, dialogs, actions);
+        });
+        let window = pinned(ui.window("Script###bench-script"), source, WindowFlags::empty());
+        window.build(|| super::scripts::source(ui, app, &mut self.scripts, &self.fonts, actions));
+    }
+
+    /// The Links column: is a, uses, used by, seen in, live, as chips.
+    fn links_column(&mut self, ui: &Ui, app: &mut App, a: &Address) {
+        if self.links.as_ref().is_none_or(|(at, _)| at != a) {
+            self.links = Some((a.clone(), crate::api::bench::links(app, a)));
+        }
+        theme::section(ui, "LINKS");
+        let Some((_, Some(column))) = self.links.clone() else {
+            ui.text_disabled("The Index is still building");
+            return;
+        };
+        let mut to = None;
+        let groups = column["groups"].as_array().cloned().unwrap_or_default();
+        if groups.is_empty() {
+            ui.text_disabled("No links");
+        }
+        for (g, group) in groups.iter().enumerate() {
+            ui.text_disabled(format!(
+                "{}  {}",
+                group["edge"].as_str().unwrap_or(""),
+                group["count"].as_u64().unwrap_or(0)
+            ));
+            for (i, item) in group["items"].as_array().into_iter().flatten().enumerate() {
+                let Some(address) = item["address"].as_str().and_then(|s| Address::parse(s).ok()) else {
+                    continue;
+                };
+                if chip(ui, app, &address, &format!("link-{g}-{i}")) {
+                    to = Some(address);
+                }
+                ui.same_line();
+                ui.text_disabled(format!(
+                    "> {}  {}",
+                    item["destination"].as_str().unwrap_or(""),
+                    item["reach_text"].as_str().unwrap_or("")
+                ));
+            }
+        }
+        if let Some(a) = to {
+            hop(app, a);
+        }
+    }
+
+    /// A document with no address: today's editor in its list, centre and
+    /// inspector, pinned in the Bench.
+    fn tool_bench(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
+        let (list, rest) = r.split_x((r.size[0] * 0.24).clamp(160.0, 300.0));
+        let (centre, side) = rest.split_x(rest.size[0] - (rest.size[0] * 0.32).clamp(220.0, 360.0));
+        let three = [list, centre, side];
+        match (app.front_doc(), app.surface()) {
+            (Some(Doc::Voice), _) => {
+                next(r);
+                super::voices::window(ui, app, &mut self.voices, self.dialogs);
+            }
+            (Some(Doc::Forge), _) => {
+                let (variant, tools) = r.split_x(r.size[0] - side.size[0] - GAP);
+                next(variant);
+                super::forge_variant::window(ui, app, &mut self.forge_variant, actions);
+                next(tools);
+                self.forge_palette.draw(ui, app, gpu, &mut self.map_list);
+            }
+            (Some(doc @ Doc::SourceAsset(_)), _) => {
+                let window = pinned(ui.window("Source###bench-source"), r, WindowFlags::empty());
+                window.build(|| super::source_view::draw(ui, app, doc, actions, &mut self.play.play));
+            }
+            (Some(Doc::Package), _) | (_, Surface::Package) => {
+                next(r);
+                let key = self.keys.package.clone();
+                super::package::window(ui, app, &key, &mut self.package, self.dialogs, actions);
+            }
+            (_, Surface::Variants) | (Some(Doc::Rules), _) => self.variant_windows(ui, app, three, actions),
+            (_, Surface::Playlists) => self.playlist_windows(ui, app, three, actions),
+            (_, Surface::UiScreens) => self.ui_screen_windows(ui, app, gpu, three, actions),
+            (_, Surface::Hud) => self.hud_windows(ui, app, gpu, three, actions),
+            (_, Surface::Textures) => self.textures_windows(ui, app, gpu, three, actions),
+            _ => {}
+        }
+    }
+
+    /// The drawer: its tab row at the foot of the window, and the open
+    /// tab's body above it.
+    fn drawer(
+        &mut self,
+        ui: &Ui,
+        app: &mut App,
+        gpu: &mut Gpu<'_>,
+        row: Rect,
+        body: Option<Rect>,
+        actions: &mut Vec<Action>,
+    ) {
+        let _pad = ui.push_style_var(StyleVar::WindowPadding([10.0, 0.0]));
+        let _bg = ui.push_style_color(StyleColor::WindowBg, theme::BAR_BG);
+        let window = pinned(
+            ui.window("##drawer-row"),
+            row,
+            WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE,
+        );
+        window.build(|| {
+            let y = (theme::BAR - ui.frame_height()) * 0.5;
+            ui.set_cursor_pos([10.0, y]);
+            for (i, d) in Drawer::ALL.into_iter().enumerate() {
+                if i > 0 {
+                    ui.same_line();
+                    ui.text_disabled("|");
+                    ui.same_line();
+                }
+                let label = match d {
+                    Drawer::Patches => format!("Patches ({})", app.patch_view().rows.len()),
+                    Drawer::Problems => format!("Problems ({})", app.problems.rows.len()),
+                    _ => d.label().to_owned(),
+                };
+                let on = app.frame.drawer == Some(d);
+                let tone = on.then(|| ui.push_style_color(StyleColor::Button, theme::ACCENT));
+                if ui.button(format!("{label}###drawer-{}", d.id())) {
+                    app.frame.drawer = if on { None } else { Some(d) };
+                }
+                drop(tone);
+            }
+            // The status line's note, at the row's right.
+            let note = self.drawer_note(app);
+            let w = ui.calc_text_size(&note)[0];
+            let x = row.size[0] - w - 12.0;
+            ui.same_line();
+            if x > ui.cursor_pos()[0] + 12.0 {
+                ui.set_cursor_pos([x, y + 3.0]);
+                ui.text_disabled(&note);
+            }
+        });
+        drop(_bg);
+        drop(_pad);
+        let (Some(r), Some(d)) = (body, app.frame.drawer) else {
+            return;
+        };
+        match d {
+            Drawer::Library => {
+                let window = pinned(ui.window("Library###drawer-library"), r, WindowFlags::empty());
+                window.build(|| super::library::draw(ui, app, &mut self.library, "drawer", actions));
+            }
+            Drawer::Patches => {
+                next(r);
+                self.play.patches_window(ui, app, &self.keys.panels(self.scope).patches.clone());
+            }
+            Drawer::Problems => {
+                next(r);
+                self.problems_window(ui, app, actions);
+            }
+            Drawer::Generate => {
+                let dialogs = self.dialogs;
+                let window = pinned(ui.window("Generate###drawer-generate"), r, WindowFlags::empty());
+                window.build(|| super::image_gen::body(ui, app, dialogs, actions, &mut self.image_editor, gpu));
+            }
+            Drawer::Console => {
+                let (log, console) = r.split_x(r.size[0] * 0.5);
+                next(log);
+                self.log_window(ui, app);
+                next(console);
+                let key = super::console::key(self.scope).clone();
+                self.console.window(ui, app, self.scope, &key, &self.fonts);
+            }
+        }
+    }
+
+    /// The drawer row's note: the status, the hint, the extraction.
+    fn drawer_note(&self, app: &App) -> String {
+        if let Some((frac, line)) = app.workspace.progress() {
+            return format!("{line}  {:.0} %", frac * 100.0);
+        }
+        match app.status() {
+            Some(editor_core::Status::Error(m)) => format!("{} {m}", theme::icon::ALERT),
+            Some(editor_core::Status::Info(m)) => m.clone(),
+            None => self.hint.clone().unwrap_or_default(),
+        }
+    }
+}

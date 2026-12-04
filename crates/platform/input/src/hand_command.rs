@@ -25,8 +25,11 @@
 //!   again. Death, a vehicle and a level transfer clear reservations
 //!   ([`Authority::clear_seat`], [`Authority::clear_all`]).
 //! * The last [`HISTORY`] accepted poses of a held hand give the release
-//!   velocity, in the recentred (rig) frame; a recentre (a new epoch), snap
-//!   turn or teleport resets them ([`Authority::reset_history`]).
+//!   velocity (a recency-weighted least-squares slope of the positions over
+//!   the ticks, so one noisy or quantised sample does not decide a flick)
+//!   and the spin (the weighted mean of the per-tick rotations), both in the
+//!   recentred (rig) frame; a recentre (a new epoch), snap turn or teleport
+//!   resets them ([`Authority::reset_history`]).
 
 use std::collections::{BTreeMap, VecDeque};
 
@@ -37,8 +40,12 @@ use crate::hands::OK_POSITION;
 
 /// Ticks a lost hand's last valid pose is held before the hold is lowered.
 pub const FREEZE_TICKS: u8 = 3;
-/// Accepted tick poses kept for the release velocity.
-pub const HISTORY: usize = 3;
+/// Accepted tick poses kept for the release velocity: five ticks, 133 ms of
+/// hand motion, long enough to average a 1 cm quantisation and short enough
+/// that a flick's last stroke still decides the throw.
+pub const HISTORY: usize = 5;
+/// The fastest a release turns the hand, rad/s.
+pub const MAX_RELEASE_SPIN: f32 = 40.0;
 /// The farthest a hand's grip is from the recentred origin, m: a pose past
 /// it is a bad sample, whatever the target.
 pub const MAX_LOCAL_REACH: f32 = 1.5;
@@ -318,6 +325,9 @@ pub enum Outcome {
     Released {
         target: Option<Target>,
         velocity: [f32; 3],
+        /// The hand's turning, rad/s, rig space (the rotation vector a
+        /// second); zero after a tracking loss.
+        spin: [f32; 3],
         gentle: bool,
     },
     /// The hand is lost and its last valid pose is held.
@@ -345,31 +355,48 @@ struct HandState {
     last_tick: Option<u64>,
     /// The epoch of the poses in `history`.
     epoch: Option<u32>,
-    /// Accepted `(tick, position cm)`, oldest first.
-    history: Vec<(u64, [i32; 3])>,
+    /// Accepted `(tick, position cm, packed rotation)`, oldest first.
+    history: Vec<(u64, [i32; 3], u32)>,
 }
 
 impl HandState {
-    fn release(&mut self) -> (Option<Target>, [f32; 3]) {
+    fn release(&mut self) -> (Option<Target>, [f32; 3], [f32; 3]) {
         let velocity = self.velocity();
+        let spin = self.spin();
         let target = self.target.take();
         self.owner = Owner::Free;
         self.lost = 0;
         self.history.clear();
-        (target, velocity)
+        (target, velocity, spin)
     }
 
-    /// Release velocity from the oldest and newest accepted poses.
+    /// Release velocity, m/s: the slope of the accepted positions against
+    /// their ticks, a least-squares line with the weight growing with the
+    /// sample's recency (1, 2, ...), so the last strokes of a flick weigh
+    /// most and a lob's steady motion is read exactly. Capped at
+    /// [`MAX_RELEASE_SPEED`]. Plain arithmetic in a fixed order: the same
+    /// poses give the same bits.
     fn velocity(&self) -> [f32; 3] {
-        let (Some(&(t0, p0)), Some(&(t1, p1))) = (self.history.first(), self.history.last())
-        else {
+        let n = self.history.len();
+        let (Some(first), Some(last)) = (self.history.first(), self.history.last()) else {
             return [0.0; 3];
         };
-        if t1 <= t0 {
+        if n < 2 || last.0 <= first.0 {
             return [0.0; 3];
         }
-        let dt = (t1 - t0) as f32 / TICKS_PER_SECOND as f32;
-        let v = [0, 1, 2].map(|i| (p1[i] - p0[i]) as f32 / 100.0 / dt);
+        let w = |i: usize| (i + 1) as f64;
+        let t = |i: usize| (self.history[i].0 - first.0) as f64 / TICKS_PER_SECOND as f64;
+        let sw: f64 = (0..n).map(w).sum();
+        let tbar = (0..n).map(|i| w(i) * t(i)).sum::<f64>() / sw;
+        let stt: f64 = (0..n).map(|i| w(i) * (t(i) - tbar) * (t(i) - tbar)).sum();
+        if stt <= 0.0 {
+            return [0.0; 3];
+        }
+        let v = [0, 1, 2].map(|k| {
+            let p = |i: usize| self.history[i].1[k] as f64 / 100.0;
+            let pbar = (0..n).map(|i| w(i) * p(i)).sum::<f64>() / sw;
+            ((0..n).map(|i| w(i) * (t(i) - tbar) * (p(i) - pbar)).sum::<f64>() / stt) as f32
+        });
         let speed = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
         if speed > MAX_RELEASE_SPEED {
             v.map(|c| c * MAX_RELEASE_SPEED / speed)
@@ -377,6 +404,66 @@ impl HandState {
             v
         }
     }
+
+    /// Release spin, rad/s: each step between consecutive accepted
+    /// rotations is the rotation vector of `q1 * conj(q0)` over its ticks;
+    /// the steps are averaged with the recency weights. Capped at
+    /// [`MAX_RELEASE_SPIN`].
+    fn spin(&self) -> [f32; 3] {
+        let mut sum = [0.0f64; 3];
+        let mut weight = 0.0f64;
+        for (i, pair) in self.history.windows(2).enumerate() {
+            let (a, b) = (&pair[0], &pair[1]);
+            if b.0 <= a.0 {
+                continue;
+            }
+            let dt = (b.0 - a.0) as f64 / TICKS_PER_SECOND as f64;
+            let r = rotation_vector(
+                QPose { p: [0; 3], q: a.2 }.rotation(),
+                QPose { p: [0; 3], q: b.2 }.rotation(),
+            );
+            let w = (i + 1) as f64;
+            for k in 0..3 {
+                sum[k] += w * r[k] / dt;
+            }
+            weight += w;
+        }
+        if weight <= 0.0 {
+            return [0.0; 3];
+        }
+        let v = sum.map(|c| (c / weight) as f32);
+        let rate = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        if !rate.is_finite() {
+            [0.0; 3]
+        } else if rate > MAX_RELEASE_SPIN {
+            v.map(|c| c * MAX_RELEASE_SPIN / rate)
+        } else {
+            v
+        }
+    }
+}
+
+/// The rotation vector (axis times angle, radians) of `b * conj(a)` for
+/// two `[x, y, z, w]` rotations, by the shorter way round.
+fn rotation_vector(a: [f32; 4], b: [f32; 4]) -> [f64; 3] {
+    let norm = |q: [f32; 4]| {
+        let l = q.iter().map(|c| (*c as f64) * (*c as f64)).sum::<f64>().sqrt();
+        if l > 1e-9 { q.map(|c| c as f64 / l) } else { [0.0, 0.0, 0.0, 1.0] }
+    };
+    let (a, b) = (norm(a), norm(b));
+    // b * conj(a)
+    let (ax, ay, az, aw) = (-a[0], -a[1], -a[2], a[3]);
+    let x = b[3] * ax + b[0] * aw + b[1] * az - b[2] * ay;
+    let y = b[3] * ay - b[0] * az + b[1] * aw + b[2] * ax;
+    let z = b[3] * az + b[0] * ay - b[1] * ax + b[2] * aw;
+    let w = b[3] * aw - b[0] * ax - b[1] * ay - b[2] * az;
+    let (x, y, z, w) = if w < 0.0 { (-x, -y, -z, -w) } else { (x, y, z, w) };
+    let s = (x * x + y * y + z * z).sqrt();
+    if s < 1e-12 {
+        return [0.0; 3];
+    }
+    let angle = 2.0 * s.atan2(w);
+    [x / s * angle, y / s * angle, z / s * angle]
 }
 
 /// Every seat's hands, the reservations and the log.
@@ -509,7 +596,7 @@ impl Authority {
         h.target = Some(target);
         h.lost = 0;
         h.epoch = Some(seq.0);
-        h.history = vec![(tick, pose.p)];
+        h.history = vec![(tick, pose.p, pose.q)];
         h.last_tick = Some(tick);
         self.reserved.insert(target.datum, (seat, side));
         self.record(Record {
@@ -546,7 +633,7 @@ impl Authority {
         if self.owner(seat, side) == Owner::Free {
             return None;
         }
-        let (target, _) = self.release_hold(seat, side);
+        let (target, _, _) = self.release_hold(seat, side);
         Some(self.record(Record {
             tick,
             seat,
@@ -555,6 +642,7 @@ impl Authority {
             outcome: Outcome::Released {
                 target,
                 velocity: [0.0; 3],
+                spin: [0.0; 3],
                 gentle: true,
             },
         }))
@@ -579,7 +667,7 @@ impl Authority {
                 return;
             };
             let held = h.owner != Owner::Free;
-            let (target, _) = h.release();
+            let (target, _, _) = h.release();
             if let Some(t) = target {
                 self.reserved.remove(&t.datum);
             }
@@ -671,12 +759,12 @@ impl Authority {
         out
     }
 
-    fn release_hold(&mut self, seat: u8, side: Side) -> (Option<Target>, [f32; 3]) {
-        let (target, velocity) = self.hands[seat as usize][side.index()].release();
+    fn release_hold(&mut self, seat: u8, side: Side) -> (Option<Target>, [f32; 3], [f32; 3]) {
+        let (target, velocity, spin) = self.hands[seat as usize][side.index()].release();
         if let Some(t) = target {
             self.reserved.remove(&t.datum);
         }
-        (target, velocity)
+        (target, velocity, spin)
     }
 
     fn one(&mut self, c: &Command, world: &dyn World) -> Option<Outcome> {
@@ -697,10 +785,11 @@ impl Authority {
             }
             if hand.owner != Owner::Free {
                 if hand.lost > FREEZE_TICKS {
-                    let (target, _) = self.release_hold(c.seat, c.hand);
+                    let (target, _, _) = self.release_hold(c.seat, c.hand);
                     return Some(Outcome::Released {
                         target,
                         velocity: [0.0; 3],
+                        spin: [0.0; 3],
                         gentle: true,
                     });
                 }
@@ -721,15 +810,16 @@ impl Authority {
             return None;
         }
         if hand.owner != Owner::Free {
-            hand.history.push((c.tick, c.pose.p));
+            hand.history.push((c.tick, c.pose.p, c.pose.q));
             if hand.history.len() > HISTORY {
                 hand.history.remove(0);
             }
             if c.edge == Edge::Release {
-                let (target, velocity) = self.release_hold(c.seat, c.hand);
+                let (target, velocity, spin) = self.release_hold(c.seat, c.hand);
                 return Some(Outcome::Released {
                     target,
                     velocity,
+                    spin,
                     gentle: false,
                 });
             }
@@ -763,7 +853,7 @@ impl Authority {
         let hand = &mut self.hands[c.seat as usize][c.hand.index()];
         hand.owner = owner;
         hand.target = Some(target);
-        hand.history = vec![(c.tick, c.pose.p)];
+        hand.history = vec![(c.tick, c.pose.p, c.pose.q)];
         self.reserved.insert(target.datum, (c.seat, c.hand));
         Some(Outcome::Accepted {
             owner,
@@ -1103,7 +1193,7 @@ mod tests {
     }
 
     #[test]
-    fn a_release_velocity_comes_from_the_last_three_accepted_poses() {
+    fn a_release_velocity_comes_from_the_last_accepted_poses() {
         // 1 cm a tick along -z, held from tick 3, released on 8.
         let (_, recs) = run(&script(|t| t as u64));
         let Outcome::Released {
@@ -1196,6 +1286,7 @@ mod tests {
             Some(Outcome::Released {
                 target: Some(BOX),
                 velocity: [0.0; 3],
+                spin: [0.0; 3],
                 gentle: true
             })
         );
@@ -1400,7 +1491,7 @@ mod tests {
             };
             released = auth.resolve(&[c], &scene).pop().map(|r| r.outcome).or(released);
         }
-        let Some(Outcome::Released { target, velocity, gentle: false }) = released else {
+        let Some(Outcome::Released { target, velocity, gentle: false, .. }) = released else {
             panic!("released: {released:?}");
         };
         assert_eq!(target, Some(BOX));
@@ -1423,7 +1514,7 @@ mod tests {
         let rec = auth.expire(10, 0, Side::Right).unwrap();
         assert_eq!(
             rec.outcome,
-            Outcome::Released { target: Some(BOX), velocity: [0.0; 3], gentle: true }
+            Outcome::Released { target: Some(BOX), velocity: [0.0; 3], spin: [0.0; 3], gentle: true }
         );
         assert_eq!(auth.expire(11, 0, Side::Right), None, "free hands expire nothing");
         // The reservation went with it.
@@ -1464,5 +1555,87 @@ mod tests {
         // Its release is the owner's alone, and so is an expiry.
         assert!(auth.expire_for(&[Owner::Swap], 2, 0, Side::Left).is_none());
         assert!(auth.expire_for(&[Owner::Biped], 2, 0, Side::Left).is_some());
+    }
+
+    // The release fit.
+
+    fn hand_with(poses: &[(u64, [f32; 3], [f32; 4])]) -> HandState {
+        HandState {
+            history: poses
+                .iter()
+                .map(|(t, p, q)| {
+                    let k = QPose::new(*p, *q);
+                    (*t, k.p, k.q)
+                })
+                .collect(),
+            ..HandState::default()
+        }
+    }
+
+    const ID: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
+
+    #[test]
+    fn a_lob_reads_its_steady_speed() {
+        // 3 m/s along +x, 10 cm a tick, five ticks.
+        let h = hand_with(&(0..5).map(|t| (t as u64, [0.1 * t as f32, 0.0, 0.0], ID)).collect::<Vec<_>>());
+        let v = h.velocity();
+        assert!((v[0] - 3.0).abs() < 0.05, "{v:?}");
+        assert!(v[1].abs() < 1e-6 && v[2].abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_flick_reads_its_last_strokes_not_the_whole_windows_mean() {
+        // Slow for three ticks (0.3 m/s), then 9 m/s over the last two.
+        let xs = [0.0, 0.01, 0.02, 0.17, 0.32];
+        let h = hand_with(&xs.iter().enumerate().map(|(t, x)| (t as u64, [*x, 0.0, 0.0], ID)).collect::<Vec<_>>());
+        let v = h.velocity()[0];
+        let mean = (0.32 - 0.0) / (4.0 / 30.0);
+        assert!(v > mean, "{v} against the mean {mean}");
+        assert!(v < 9.0, "a fit, not the last delta: {v}");
+    }
+
+    #[test]
+    fn noisy_samples_do_not_swing_the_fit() {
+        // 4 m/s up with a centimetre of jitter: the last delta alone would
+        // read 4.0 +/- 0.3 each way; the fit stays within 0.25.
+        let jitter = [0.01, -0.01, 0.01, -0.01, 0.01];
+        let h = hand_with(
+            &(0..5)
+                .map(|t| (t as u64, [0.0, 0.0, 4.0 / 30.0 * t as f32 + jitter[t]], ID))
+                .collect::<Vec<_>>(),
+        );
+        let v = h.velocity()[2];
+        assert!((v - 4.0).abs() < 0.25, "{v}");
+    }
+
+    #[test]
+    fn a_lone_pose_or_one_tick_gives_no_velocity_and_a_fast_hand_is_capped() {
+        assert_eq!(hand_with(&[(3, [0.0; 3], ID)]).velocity(), [0.0; 3]);
+        let h = hand_with(&[(0, [0.0; 3], ID), (1, [1.0, 0.0, 0.0], ID)]);
+        assert!((h.velocity()[0] - MAX_RELEASE_SPEED).abs() < 1e-4);
+    }
+
+    #[test]
+    fn the_fit_is_the_same_bits_every_time() {
+        let poses: Vec<_> = (0..5).map(|t| (t as u64, [0.13 * t as f32, 0.07 * (t * t) as f32, 0.02], ID)).collect();
+        let a = hand_with(&poses);
+        let b = hand_with(&poses);
+        assert_eq!(a.velocity().map(f32::to_bits), b.velocity().map(f32::to_bits));
+        assert_eq!(a.spin().map(f32::to_bits), b.spin().map(f32::to_bits));
+    }
+
+    #[test]
+    fn a_turning_hand_reads_its_spin_about_the_axis() {
+        // 3 rad/s about +z (0.1 rad a tick): q = (0, 0, sin(a/2), cos(a/2)).
+        let poses: Vec<_> = (0..5)
+            .map(|t| {
+                let a = 0.1 * t as f32;
+                (t as u64, [0.0; 3], [0.0, 0.0, (a / 2.0).sin(), (a / 2.0).cos()])
+            })
+            .collect();
+        let s = hand_with(&poses).spin();
+        assert!((s[2] - 3.0).abs() < 0.15, "{s:?}");
+        assert!(s[0].abs() < 0.05 && s[1].abs() < 0.05, "{s:?}");
+        assert_eq!(hand_with(&[(0, [0.0; 3], ID)]).spin(), [0.0; 3]);
     }
 }

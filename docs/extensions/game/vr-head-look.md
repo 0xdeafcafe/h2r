@@ -204,6 +204,15 @@ on the screen's plane; a frame with no game view (a movie, a menu
 without a scene) draws whole on both eyes. The first game view is the one that draws
 twice; a split-screen game with stereo is not built.
 
+Eye-independent work is done once a draw, on the first eye's walk: the
+sun's cascades and the local-light faces (both from the eyes' cover and
+the draw's one light offer, `local_shadows::take_offer`), the object
+shadows' sun tiles and the particle kernels. Drawing both eyes in one
+multiview pass is
+[stereo-single-pass.md](../../rewrites/native-render/stereo-single-pass.md):
+the device, the eye block and the two-layer target are built, and no
+stage draws through them yet.
+
 ### Immersive cameras
 
 With a headset pose held (`native_render::immersive::set_pose`, an
@@ -227,12 +236,12 @@ Every decision a frame makes about what is in view, and the camera it
 reads while a headset pose is held. Two volumes serve them: the gather's
 cover, taken when the scene is built from the pose latched then and
 widened by the head margin (`HEAD_MARGIN`, 10 degrees) for the turn
-until the present; and the walk's cover (`immersive::WalkEyes::cull`, made once a draw by
+until the present, plus the reprojection margin (below); and the walk's cover (`immersive::WalkEyes::cull`, made once a draw by
 `immersive::begin_eye_draw` in `frame_graph::walk_eyes`, beside the
 unwidened cover the cascades fit, and read through
 `immersive::cull_camera_or`), the cover of the eyes as drawn (their
-tracked poses and overscanned fields) widened by `CULL_MARGIN` (2
-degrees). Each cover's near plane goes through the nearer eye
+tracked poses and overscanned fields) widened by the reprojection margin.
+Each cover's near plane goes through the nearer eye
 (`immersive::cover`, never nearer than `COVER_NEAR_FLOOR`), so nothing
 between the eyes and the retail near distance is cut.
 
@@ -243,10 +252,30 @@ between the eyes and the retail near distance is cut.
 | Nearby shadow casters (`nearby_casters::extract`, `scene_step::caster_camera`) | the gather's cover; flat play keeps the view's camera |
 | The world's parts chosen on the CPU (`native_world_glue::display_section_parts`, the `select` camera `scene_step::game_record` hands `native_world::draw_scene`) | the gather's cover |
 | The world's GPU frustum cull (`WorldPass::record`) and the decorators' (`DecoratorPass::encoded`) | the walk's cover |
+| The fixed stage's and the guest parts' cull (`GpuWorld::prepare`, `select_parts`, `culled_selection_draws`), the layer cull (`culled_layer_draws`) and the decorator dispatch (`culled_decorators`) | `GpuWorld::cull_frustum`: the walk's cover for an eye's camera (`immersive::cull_camera_for`), the camera's own for any other; the occlusion test keeps the eye's view projection |
 | Their occlusion test against the depth pyramid | the walking eye's camera (`immersive::walking_camera`, the eye or scope ring being drawn): the pyramid is that eye's depth, and its rows are the eye camera's with no display factor |
 | The sun's cascades (`GpuWorld::sun_frame`) | the walking eye's camera: the cascades are fitted to the depth slices that eye's pixels pick |
-| The models' instance cull (`model_gpu::prepare`), lights' passes, particles, ribbons, reflections | the eye's camera from the walk's camera table: each draws with that camera, so its own frustum is exact |
+| The models' instance cull (`model_gpu::prepare`) | the walk's cover for an eye's camera (`immersive::cull_camera_for`) |
+| Lights' passes, particles, ribbons, reflections | the eye's camera from the walk's camera table: a light's choice ranks by the eyes' projected size and no frustum drops a light, and the rest draw with that camera |
 | Decorator distance (`in_range`) and sun tile size (`view_diameter`) | the sealed camera's position: a distance measure, not a view test |
+
+The reprojection margin. The headset shows each picture at a head pose
+newer than the one it was drawn from (timewarp, 60 to 100 ms on the
+Quest), which reveals the area just past the drawn frustum. The margin
+is the head's angular speed times `cull.latency_ms`, within
+`cull.floor_deg` and `cull.ceiling_deg` (`vr_tuning::Cull`;
+`content/vr/tuning.vr.yaml`; 100 ms, 2 and 25 degrees):
+`immersive::reprojection_margin`. The speed is the turn between the
+last two published poses (`immersive::HeadSpeed`, read at `set_sample`
+from `Sample::received_at`), held at its peak and let go over 150 ms, so
+a flick keeps its margin through the pause after it. `begin_eye_draw`
+widens the walk's cover by it (`camera::margin_camera_clamped`, which
+holds a large margin short of 88 degrees a side instead of refusing it),
+and `game_record` adds it to `HEAD_MARGIN` for the gather, so the
+clusters, portals and objects listed hold what the eyes turned that far
+would show. The cull cover contains both eyes' frusta exactly, whatever
+their asymmetric fields and eye separation (`cover`, pinned by
+`the_cover_holds_both_asymmetric_eye_frusta_to_their_corners`).
 
 No headset test reads the retail camera: it is the unit's eye, which
 hand aim turns with the hand, not where the head looks. Flat play reads
@@ -456,6 +485,57 @@ label is white, with a log line once, when it cannot be read).
 Backdrop. A fill in the HUD slot that covers 90 percent or more of the
 canvas on both axes is a backdrop of the flat screen, not HUD art;
 `ui_fit::place_hud` sets its alpha to 0 so the plane shows only the art.
+
+### The scope as a sight
+
+Raise a scoped gun until its eyepiece is near an eye and lined up with it,
+and that eye sees the zoomed view down the barrel through a lens at the
+eyepiece. The other eye, and the rest of the eye's view, stay as they are.
+The lens is a [`Scope`](../../../crates/rewrites/native-render/src/immersive.rs)
+(`native_render::sight`), so it is drawn the zoom ring's way, not by a
+pipeline of its own.
+
+| Piece | Where | What |
+| --- | --- | --- |
+| Per-weapon data | `content/vr/sights/*.sight.yaml` (`SightSpec`) | the eyepiece's centre and look axis in the weapon root's frame (the grips' units), its radius in metres, the zoom, `engage_m` and `release_m` |
+| Shared tunables | `sight` of the tuning item (`frame_types::vr_tuning::Sight`) | `enabled`, `align_full_deg`, `align_zero_deg`, `lens_scale`, `min_iris`, `floor` |
+| Eyepiece pose | `hand_pose::placed_root` | the root frame the newest extract drew at the hand; the eyepiece is `root.point(p)`, the axis `root.vector(axis)` |
+| Engagement | `sight::engagement` | distance term (1 within `engage_m`, 0 at `release_m`, smoothstep between) times alignment term (1 within `align_full_deg` between the axis and the eye-to-eyepiece line, 0 at `align_zero_deg`); an eye in front of the eyepiece is 0 |
+| The lens | `sight::sight_scope` | the ring at the eyepiece's clip point, its radius the eyepiece's size at its depth, opened from `min_iris` to 1 of it with the engagement; `look` is the axis's clip point, `zoom` the spec's, `dims` false |
+| Into the walk | `immersive::scopes` calls `sight::over` | an engaged eye's scope is the sight's; an unengaged eye keeps its zoom ring or none |
+
+The lens maps `ndc' = c + zoom * (ndc - look)`: the barrel's direction
+stands at the ring's centre whatever the eye's own direction, so the view
+down the barrel is seen through the eyepiece from off its axis too
+(`Scope::lens`; a zoom ring has `look` equal to its centre and is unchanged).
+Each eye is its own engagement, so the lens opens in one eye, as the gun
+is raised to it, and the other sees the plain view. The fade is the iris
+opening with the engagement, not a blend: the blit has no alpha.
+
+Cost is bounded. A lens costs one more walk of the eye on the scratch
+targets, only for an eye that has one. `draw_scope` makes that walk at
+`sight.lens_scale` of the eye's size (`RenderScale::scaled_by`, never below
+the guest's own size) and samples it linearly into the ring. A sight puts no
+dimming around its ring (`Scope::dims`), so the second blit a zoom ring
+makes is skipped. A frame with a scope has no HUD layer
+(`layers_for`, as for a zoom ring).
+
+A weapon with no `sight` item has no lens: `sight::spec_for` takes the
+weapon in the right hand (`hand_pose::grip_status`) by its tag path. The
+shipped items are the battle rifle (2x), the sniper rifle (5x), the
+carbine (2x) and the beam rifle (5x). A new scoped weapon is one more item
+in `sight::ITEMS` and one in `content/vr/sights`. The items are compiled
+in, as the table of measured grips was; they are not yet a package item
+kind (`vr-grip` and `vr-tuning` are). The eyepiece positions are
+estimated from the grip table, to be measured against the drawn model with
+`vr.rig`.
+
+The retail scope's art (the reticle widget the guest draws when the weapon
+is zoomed) is confined to the ring (`confine_scope_art`) while the weapon is
+zoomed by its button. The sight does not zoom the weapon: that is
+simulation state, which the sight never touches, so a sight alone shows the
+lens and the zoom label, and the retail reticle stands at the aim point
+inside it.
 
 ### The main menu, Pause and cinematics
 
@@ -831,13 +911,13 @@ cameras ([agent-api-input.md](../agent/agent-api-input.md#vrposeset-vrcapture-an
 
 On foot, with the right controller posted and a headset pose held, the right
 hand's aim ray sets the game's look (`hand_aim_glue.rs`; the arithmetic is
-`input::hand_aim`). The right controller aims like a finger gun: its aim pose
-is the barrel. The feature is `hand-aim`, on by default; it acts only while
+`input::hand_aim`). The shot goes where the held gun is seen to point
+([Aiming from the gun](#aiming-from-the-gun)). The feature is `hand-aim`, on by default; it acts only while
 hands are posted.
 
 ```
 tick row (after touch_glue and the head-look overtake):
-  H = hand aim ray in the world: camera + rig * hand_p / 3.048, along rig * hand_forward
+  H = gun's ray in the world: camera + rig * muzzle_p / 3.048, along rig * gun_forward
   P = first hit of H (aim_hit::cast: the firing ray's planner and flags), or the ray's end
   d = normalise(P - eye)         eye = the unit's eye, the shot's own origin
   write E yaw = atan2(d.y, d.x), E pitch = asin(d.z), clamped to E+0x80/+0x84 (touch_glue::face)
@@ -846,7 +926,7 @@ tick row (after touch_glue and the head-look overtake):
 | Topic | Rule |
 |---|---|
 | Convergence | the hit distance is low-passed in 1/d (80 ms) and floored at 0.5 world units, so a gun poked at a wall does not cross the eyes; a miss converges at the shot's reach |
-| Hand filter | One Euro on the aim direction at tick rate (2 Hz cutoff, beta 0.6; 40 percent of the cutoff while zoomed, [Zoomed aim](#zoomed-aim)) |
+| Hand filter | `hand_aim::DirFilter`, a One Euro filter on the aim direction, one cutoff for all three components: 2 Hz at rest (`min_cutoff`; 40 percent of it while zoomed, [Zoomed aim](#zoomed-aim)) rising by `beta` (3) Hz for each radian a second the hand turns, from the larger of this tick's angular speed and its smoothing (`d_cutoff`, 1 Hz), so a turn that starts is not lagged and a tremor is smoothed. Each tick moves the output the fraction `1 - exp(-2 pi cutoff dt)` toward the hand: the exact step of a first-order low-pass, so the output never passes the hand (no overshoot, no spring back), nothing moves the aim but the hand, and the same motion at another tick rate gives the same curve. Tests: `hand_aim.rs` `the_filter_follows_a_step_without_overshoot`, `a_steady_turn_is_not_lagged_and_stops_on_the_hand`, `the_filter_does_not_depend_on_the_tick_rate` |
 | Rig heading | the heading the eyes face. Seeded from the game's yaw when hand aim turns on; the right stick turns it (the head never does); a change of the game's yaw that hand aim did not write and that is larger than `hand_aim.absorb_eps` (20 degrees: a teleport, a respawn, a scripted turn) turns it by the same amount (`HandAim::step`); smaller ones (aim assist's pull, turn limits) are overwritten by the next write and never turn the view |
 | Body facing | the sim does not clamp the control's yaw, but the unit's aim is: retail's aim clamp (`cba50`, `unit_update::clamp`, limits record flag bit 5) turns the aim into the body's frame and limits its yaw, and the facing update (`e01d0`) turns the body toward the control's facing at its own rate. A head or hand 90 degrees or more from the rig would show as a lagging body or a clamped shot. After writing the facing, the row sets the unit body's forward to that yaw at once (`hand_aim_glue::face_body`, level, perpendicular to the body's up), so the aim stays inside the body's frame and the arms and the third-person model face the shot. Test: `the_yaw_and_body_follow_a_head_at_any_offset_from_the_rig` (0, 90, 170 and -170 degrees) |
 | Eyes | `immersive::base_camera` takes the retail camera's position at the rig heading, level; the head supplies pitch and roll. The retail camera is then the gun's line, so the reticle, markers and scope are seen along it (`immersive::sight_camera`) |
@@ -859,6 +939,28 @@ tick row (after touch_glue and the head-look overtake):
 
 Not built here (later stages of the design): a VR aim-assist level and
 move-by-hand settings.
+
+#### Aiming from the gun
+
+The gun is drawn with its fist on the controller's grip and its barrel along
+the controller's aim ([The gun at the hand](#the-gun-at-the-hand)). Its bore
+is a point of the weapon's grip data, a little off the barrel's axis, so a ray
+from the controller runs beside it. The shot's ray starts at that point.
+
+| Topic | Rule |
+|---|---|
+| Muzzle | `input::gun_aim::Gun::from_grip` turns the weapon's `barrel.tip` (relative to `grip.p`, in the barrel's axis and roll) into metres in the controller's frame. The tick reads the held weapon's tag name (`hand_aim_glue::held_gun`) and its stock grip (`hand_pose::stock_or_typical`), and the ray starts at `grip.p + R * muzzle` (`gun_aim::muzzle`) with the fist's orientation `R`. A weapon with no muzzle point (the unmeasured ones, [Editing the grip live](#editing-the-grip-live)) keeps the controller's aim pose as the origin. A live `vr.grip.set` moves the drawn fist, not this offset |
+| Two hands | a gun whose muzzle is at least `hand_aim.two_hand_min_barrel_m` (0.35 m) ahead of the fist, with nothing in the left slot, is steadied by the left hand: with the left grip near the barrel the aim is along the line from the right fist to the left grip (`gun_aim::aim_q`). The weight is a product of smoothsteps, so there is no switch: 1 within `fore_grip_in_m` (0.08 m) of the barrel's line and 0 beyond `fore_grip_out_m` (0.16 m); rising over `fore_fade_m` (0.08 m) from `fore_min_ahead_m` (0.12 m) ahead of the fist, and falling over `fore_fade_m` past the muzzle. The orientation turns by the shortest arc toward the blended direction, so the gun's roll is kept. One hand otherwise, a pistol, or a weapon in the left slot |
+| Draw | `hand_aim_glue::gun_hand_at` and the tick's `set_gun_hand` take the same orientation (`gun_aim::set_gun` carries the tick's gun to the draw), so the gun is drawn along the line it is aimed along |
+| Reticle and assist | unchanged: the assist boost stays on in VR, and the reticle is the cast of the shot the facing makes (`aim_hit::point`), so it stands at the assisted hit point |
+| Determinism | a function of the admitted poses, the sim's held weapon and the tuning, per tick; `gun_aim` keeps no state |
+
+Tests: `gun_aim.rs` `the_barrel_ray_starts_at_the_muzzle_and_runs_beside_the_controllers`,
+`the_barrel_axis_and_roll_turn_the_muzzle_offset`,
+`a_hand_on_the_barrel_aims_along_the_line_between_the_hands`,
+`the_line_is_not_used_without_a_long_gun_a_free_hand_or_a_hand_on_the_barrel`,
+`the_hand_leaving_the_barrel_eases_the_aim_back_a_little_at_a_time`;
+`hand_aim_glue.rs` `the_shot_starts_at_the_muzzle_and_runs_along_the_two_hand_line`.
 
 Why the reticle, the bullet and the gun agree. The bullet leaves the unit's
 eye along the facing hand aim writes, bent by the assist; the reticle is the
@@ -1113,13 +1215,13 @@ The transform moves the skinned palette before layer 1 and layer 3 copy it.
 
 | Part or state | Draw |
 |---|---|
-| Two-handed weapon | Both arms keep their retail pose relative to the gun, including the support arm with left tracking lost. |
-| Body parts | With the rig at the hand, the arms model's `base` and `*_upperarm` nodes (`Side::is_body`) are always collapsed, whatever the arm override or arm pose: the shoulders and sleeves never show, the forearms, hands and fingers do. The elbow ring of a blended vertex is pulled toward the grip point, so the forearm ends a little short. A fp arms model whose nodes are not named `base`, `l_/r_*upperarm` is not covered. |
+| Two-handed weapon | The off hand takes the fore-grip: where the retail animation holds it on the gun ([Arms from the hands](#arms-from-the-hands)). |
+| Body parts | `base` is always collapsed. An arm the IK poses draws whole, shoulder to fingers; the `*_upperarm` of an arm it does not pose (`Side::is_body`, IK off, no three named bones, an untracked off hand on a one-handed gun) is collapsed, and that forearm ends a little short at the elbow. A fp arms model whose nodes are not named `base`, `l_/r_` `upperarm`, `forearm`, `hand` is not posed. |
 | Arm override | `Hide` and `HideUntracked` collapse the selected arm nodes to one point. The left set is `l_*` (graph flag `0x20`). The Chief’s left region also contains right fingers. The private pose feeds the inverse bind, blends and section remaps. |
 | Dual wield | Each gun follows its controller by weapon identity, so crossing hands preserves ownership. The left gun uses its own mirrored grip. Its transform moves the authored left-arm nodes before inverse bind and blending. With left tracking lost or `LeftGun::WithRight` set, the left gun and arms use the right placement. The local player's left shot and reticle take their direction from the admitted left controller ([Dual wield](#dual-wield)). |
 | Look-down body | Hidden during placement. Releasing the right hand restores the retail body and rows together. |
 | Muzzle flash | `particle_set::first_person_camera` moves births through the inverse of the extract’s transform. Tracers start at the simulated muzzle. |
-| Hand samples | The tick enables hand aim. The draw samples both hands together (`hand_aim_glue::draw_hand`: `right` and `left` each `None` unless both pose bits are valid). A sample with an unusable right hand releases placement. An absent left hand beside a tracked right one is `ok` 0 in the sample and leaves the right gun alone. |
+| Hand samples | The tick enables hand aim. The draw samples both hands and the head together (`hand_aim_glue::draw_hand`: `right` and `left` each `None` unless both pose bits are valid; `head` the headset in the same frame, for the arms' shoulders). A sample with an unusable right hand releases placement. An absent left hand beside a tracked right one is `ok` 0 in the sample and leaves the right gun alone. |
 
 | Projection of a part with auxiliary depth | Rows |
 |---|---|
@@ -1133,6 +1235,52 @@ model lights read both flags from the draw.
 The contact measurements, marker directions, arm weights and dual-slot
 evidence come from the [retail XBE and disc tags](notes/2026-12-03-first-person-rig-facts.md).
 The retail facts the hand interactions rest on (a plasma stuck to a biped, the AI grenade throw, moving a living biped, the Jackal shield) are in the [VR hands note](notes/2026-12-03-vr-hands-retail-facts.md).
+
+### Arms from the hands
+
+Each arm of the first-person arms model is a two-bone chain
+(`*_upperarm`, `*_forearm`, `*_hand`; `Side::from_node_name`) solved from a
+shoulder the head sets to its hand (`native_render::hand_pose::arms`). It is
+render only, in the first-person extract
+(`render-bridge` `native_scene_lists/setup/viewmodels.rs`, `pose_arms`): the sim never sees it.
+
+```text
+head (DrawHands::head, else the retail camera)
+  -> levelled body (yaw only)  -> shoulders (arm_ik.shoulder_in_head),
+                                  kept arm_ik.shoulder_behind_eye behind the eye plane
+hand target (below)            -> two-bone solve: bone lengths from the posed nodes,
+                                  elbow on the pole's side
+upper arm, forearm, hand+fingers each move rigidly; nodes go back to retail
+space, so the placement's X still takes them to the hand
+```
+
+| Piece | Rule |
+|---|---|
+| Shoulders | `arm_ik.shoulder_in_head` (forward, out, up) in the head's levelled frame, then pushed back along the head's forward until `shoulder_behind_eye` behind the eye plane: at any pitch a shoulder is behind both eyes, never in view (`arms::shoulder`). |
+| Bone lengths | The posed distances shoulder to elbow and elbow to wrist of the arms model's own nodes this frame. |
+| Solve | `arms::solve_two_bone`: a target past `max_reach` of the arm's length stretches the bones by up to `stretch_max`; past that the wrist stops on the shoulder-target line (the hand stops short of the gun). One inside the shortest fold stops there. |
+| Pole | `elbow_pole` (forward, out, up) in the body frame, turned by `pole_bias` toward the hand's own down: down, out and a little back, and a rolled wrist turns the elbow with it. |
+| Gun hand | The right hand, and a dual-wielded left hand, stay where the retail animation holds them on their gun, which the placement puts at the controller. Each arm follows its own gun. |
+| Off hand, two-handed | The retail left hand within `two_hand_span` of the right is a two-handed hold. The fore-grip is where the retail animation holds the left hand on the gun, so a reload or a pump still moves it. An untracked left hand takes it; a tracked one takes it within `fore_grip_reach` (at the wrist), and farther follows its controller. |
+| Off hand, free | At the left controller: the wrist `wrist_from_grip` from the grip, the retail hand's turn in the camera carried by the controller (`arms::free_hand`). An untracked off hand on a one-handed gun is not posed. |
+| Arm override | A `Hide` arm (or `HideUntracked` with the left untracked) is not posed and stays collapsed. |
+
+The retail animation plays on top as layers (`arms::Layer`). Each is the
+retail frame in the retail camera's frame against its rest, a follower that
+settles over `layer_settle_s`: a quick motion (fire recoil, melee, grenade
+throw, weapon switch) shows; a held pose becomes the rest and fades out. The
+motion is weighted and capped at `layer_max` of travel.
+
+| Layer | Retail frame | Laid on | Weight |
+|---|---|---|---|
+| Gun | each gun's weapon root, not its grip, so a live grip edit is no motion; the motion is turned into the grip's frame by the grip's offset from the root | the placed gun about its tracked grip (`arms::layer_gun`); the arms, muzzle and `last_gun` move with it | `gun_layer` |
+| Off hand | the `l_hand` node | the free hand at its controller | `hand_layer` |
+
+Reload, pump and fore-grip motions need no layer: the hands ride the gun.
+`arm_ik.enabled: false` turns the IK and the layers off. The tests are
+`hand_pose::arms::tests` (reach, the over-reach clamp, the pole, the
+shoulders, the fore-grip, dual wield, the layers) and
+`hand_pose::tests::an_arm_the_ik_poses_draws_its_upper_arm_and_the_base_stays_hidden`.
 
 ### Editing the grip live
 
@@ -1181,13 +1329,16 @@ runs unchanged.
 |---|---|---|
 | `hud` | the HUD plane's distance and size, the reticle's stand-in distance, and the headset's HUD layer quad (`layer_fov_deg`, `layer_distance_m`) | `native_render::immersive`; the layer's pair rides in the render record (below) |
 | `scope` | the zoomed lens: ring, dimming, feather, art scale, label font and box | `native_render::immersive`, `frame_graph`, `game::hud_overlay` |
-| `hand_aim` | convergence, the right stick's dead zone, rate, grace, the One Euro filter, the zoomed gain, the walk heading's dead band | `input::hand_aim` |
+| `hand_aim` | convergence, the right stick's dead zone, rate, grace, the aim filter, the zoomed gain, the walk heading's dead band, the left hand's hold on a long gun's barrel | `input::hand_aim`, `input::gun_aim` |
 | `snap` | the soft snap's cone, pull, friction, spring and zoom scales | `input::hand_snap` |
 | `limits` | how far the gun and grip may go from the head | `input::hand_limits` |
 | `haptics` | the pitch band, gate, rumble tones and floor | `input::haptics` |
 | `bench` | the desktop test headset's eye separation and field of view | `game_vr::head_pose_server` |
 | `chase_look` | a chase camera's deadzone and swing | `game_vr::head_pose_server` |
+| `cull` | the reprojection latency and the floor and ceiling of the cull margin | `native_render::immersive` (`reprojection_margin`) |
 | `hand_pose` | the grip's place with no weapon root, the fist of a weapon with no grip | `native_render::hand_pose` |
+| `arm_ik` | the arms' IK: the shoulders, the elbow pole and its bias, reach and stretch, the two-handed span and fore-grip reach, the free wrist, the retail layers' weights, settle time and travel ([Arms from the hands](#arms-from-the-hands)) | `native_render::hand_pose::arms` |
+| `grunt_throw` | a thrown Grunt's speed cap and gain, its spin, the throw assist's cone, share, maximum and range, the hand's pulses | `game::grunt_carry_glue` ([vr-grunt-carry.md](vr-grunt-carry.md#throw)) |
 
 Each reader calls `vr_tuning::get()` where it uses a value, so a change reaches
 it at its next tick or frame. The map loader installs the package's item with
@@ -1207,6 +1358,9 @@ Determinism: the item has client scope. Every field shapes one player's input
 (the aim the player's own controller writes) or what that player sees and
 feels, and the simulation reads none of them, so peers may differ. A value the
 simulation reads does not belong here; it belongs in an item of sim scope.
+The one exception is `grunt_throw`: the carrying player's glue reads it at a
+release to set the thrown body's velocity and spin, so a match whose players
+carry Grunts shares one package.
 
 The headset's HUD layer takes its size and distance from the render record, not
 a constant of the app: `hud.layer_fov_deg` and `hud.layer_distance_m` are the

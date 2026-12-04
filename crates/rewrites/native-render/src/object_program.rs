@@ -556,6 +556,11 @@ fn compile_object_pass(
     shape: &mut StageShape<'_>,
 ) -> Result<ObjectPass, String> {
     let _march = crate::program::march_scope(if march { crate::frame_graph::reflections::LAYER } else { 0 });
+    // An object may draw both eyes in one multiview pass
+    // (docs/rewrites/native-render/stereo-single-pass.md); `vs_main` draws
+    // as retail's, and any other user of the program (the ocean) binds
+    // no eye block.
+    let _stereo = crate::program::stereo_scope();
     let (baseline, animation) = PassAnimation::baseline_with_frames(imp, properties, true, 0)
         .map_err(|r| format!("animated constants: {}: {r:?}", r.name()))?;
     let imp = &baseline;
@@ -1125,6 +1130,7 @@ fn compile_with_layer_constants(
         .copy_from_slice(&decompression_rows(&Compression::default()));
     Ok((MaterialProgram {
         wgsl: t.wgsl,
+        stereo_entry: t.vertex_shader.stereo_entry,
         stages: look.textures,
         samplers: t.samplers,
         dims: t.dims,

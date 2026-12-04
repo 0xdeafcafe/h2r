@@ -6,7 +6,7 @@
 //! document (`app::forge_variants`).
 use std::collections::HashMap;
 
-use dear_imgui_rs::{Condition, Ui};
+use dear_imgui_rs::Ui;
 use forge_doc::Value as FieldValue;
 
 use crate::app::forge_variants::{
@@ -102,8 +102,7 @@ pub fn window(ui: &Ui, app: &App, st: &mut ForgeVariantUi, actions: &mut Vec<Act
         };
     }
     let rows = things(&open.doc);
-    ui.window("Forge variant###forge-variant")
-        .size([640.0, 700.0], Condition::FirstUseEver)
+    super::frame::pane(ui.window("Forge variant###forge-variant"), dear_imgui_rs::WindowFlags::empty())
         .build(|| {
             ui.text(format!("{} {}", icon::MAP, open.doc.title));
             ui.same_line();

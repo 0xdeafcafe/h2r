@@ -105,6 +105,8 @@ mod modes;
 mod onto;
 pub mod h2pkg;
 pub mod patches;
+pub mod pixels;
+pub mod reach;
 pub mod pogo_kit;
 mod primitives;
 pub mod vr_grip;

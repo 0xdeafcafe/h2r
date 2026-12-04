@@ -31,7 +31,25 @@ pub struct PipelineKey {
     pub color_target: wgpu::ColorTargetState,
     /// MSAA sample count.
     pub samples: u32,
+    /// Both eyes in one multiview pass (`MULTIVIEW_MASK`), drawn by the
+    /// program's [`STEREO_VS_ENTRY`] (docs/rewrites/native-render/stereo-single-pass.md).
+    #[serde(default)]
+    pub multiview: bool,
 }
+
+/// The vertex entry point a [`PipelineKey::multiview`] pipeline draws
+/// with: the program's eye picked by `@builtin(view_index)`
+/// (`shaders::vsh::VertexOptions::stereo_rows`).
+pub const STEREO_VS_ENTRY: &str = "vs_stereo";
+
+/// The fragment entry point a [`PipelineKey::multiview`] pipeline draws
+/// with when the program's is `fs_main`: it reads its eye by
+/// `@builtin(view_index)` for the programs that need it (the sun's block).
+pub const STEREO_FS_ENTRY: &str = "fs_stereo";
+
+/// A multiview pipeline's and pass's views: layer 0 the left eye, layer 1
+/// the right.
+pub const MULTIVIEW_MASK: std::num::NonZeroU32 = std::num::NonZeroU32::new(0b11).unwrap();
 
 /// A compiled shader program that pipelines can be built from.
 ///
@@ -68,7 +86,7 @@ pub fn create_render_pipeline(
         layout: Some(&program.layout),
         vertex: wgpu::VertexState {
             module: &program.module,
-            entry_point: Some(&program.vs_entry),
+            entry_point: Some(if key.multiview { STEREO_VS_ENTRY } else { &program.vs_entry }),
             compilation_options: Default::default(),
             buffers: &buffers,
         },
@@ -77,11 +95,11 @@ pub fn create_render_pipeline(
         multisample: wgpu::MultisampleState { count: key.samples, mask: !0, alpha_to_coverage_enabled: false },
         fragment: Some(wgpu::FragmentState {
             module: &program.module,
-            entry_point: Some(&program.fs_entry),
+            entry_point: Some(if key.multiview && program.fs_entry == "fs_main" { STEREO_FS_ENTRY } else { &program.fs_entry }),
             compilation_options: Default::default(),
             targets: &targets,
         }),
-        multiview_mask: None,
+        multiview_mask: key.multiview.then_some(MULTIVIEW_MASK),
         cache: None,
     })
 }

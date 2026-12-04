@@ -1,8 +1,8 @@
 # The frame: Here, Chain, Bench
 
-Status: partly built. Built: the chain model, the chip, the peek, the edit strip's scope, the chain row of the bar, `chain.*`, `node.peek`, the Links column, the Library, the Live lens and the Timeline as reads (`node.column`, `library.list`, `bench.live`, `bench.timeline`), and the chain keys, scoped patches (the edit strip writes them; the Patches window lists, rescopes and reverts them), the World's Game or Draft source with the gizmo move as a level patch, and the Engine bench's rows. Built since: the World as Here's own picture (the Level's World window draws the game's picture or the Draft, with **Game** and **Draft** at its head, and a gizmo drag writes `world.move`'s patch), the Engine bench as its own Bench window, and the removal of the document tab strip (the bar's **Home** and the chain row replace it); the Forge variant window sits beside the inspector. Not built: Here and the Bench as the two halves of the window, the drawer, and the removal of per-surface dock layouts, inspectors, browser roots and the Forge variant document (the panels are still where they were).
-Code: `crates/apps/studio/src/app/frame.rs`, `app/places.rs`, `api/chain.rs`, `api/nodes.rs` (`node.peek`), `api/bench.rs`, `app/world.rs`, `api/world.rs`, `play/engine.rs`, `ui/engine.rs`, `ui/bench.rs`, `ui/chain_row.rs`, `ui/bar.rs`, `app/shortcuts.rs`.
-Tests: `app::frame::tests`, `api::tests::chain_tests`, `api::tests::bench_tests`, `api::tests::world_tests` (the drag included), `app::world::tests`, `play::engine::tests`.
+Status: built. The window is one fixed frame: the global bar, the chain row, Here and the Bench either side of one divider, and the Drawer. The chain, the chip, the peek, the edit strip, `chain.*`, `node.peek`, the Links column, the Library, the Live lens, the Timeline, scoped patches, the World's Game or Draft source and the Engine bench work as below. Not built: the Forge variant as a Bench lens (it is still an editor of its own, drawn in the Bench).
+Code: `crates/apps/studio/src/app/frame.rs`, `app/frame/sync.rs`, `app/places.rs`, `api/chain.rs`, `api/nodes.rs` (`node.peek`), `api/bench.rs`, `app/world.rs`, `api/world.rs`, `play/engine.rs`, `ui/frame.rs`, `ui/library.rs`, `ui/engine.rs`, `ui/bench.rs`, `ui/chain_row.rs`, `ui/bar.rs`, `app/shortcuts.rs`.
+Tests: `app::frame::tests`, `api::tests::chain_tests`, `api::tests::bench_tests`, `api::tests::world_tests` (the drag included), `app::world::tests`, `play::engine::tests`, `headless::frame_shots` (each screen below drawn to a PNG in `<temp>/studio-frame-shots/`), `headless::tests::the_library_lists_the_tree_and_a_double_click_hops_to_a_row`.
 Switch: none.
 
 One window shape for every asset: a global bar, **Here** (the level you
@@ -12,9 +12,63 @@ adds a link; nothing closes.
 
 | Part | Scope | State |
 |---|---|---|
-| Global bar | global | the bar's destinations, **Writes to**, **Packages**, the changes that wait on a reload and the game link; `chain.get` `global` names the write target, the waiting count and the game |
-| Chain | your path | the third row of the bar (`ui/chain_row.rs`) |
-| Here, Bench, Drawer | level, one asset, global | today's panels; they become Bench lenses and the Drawer when the per-surface layouts go |
+| Global bar | global | **Studio** (the palette, Cmd+K), **Packages**, **Writes to**, the changes that wait on a reload and the game pill; `chain.get` `global` names the write target, the waiting count and the game |
+| Chain | your path | **Here** and its level menu, then the links (`ui/chain_row.rs`) |
+| Here | the level, or the repository | the World with the Outline; on the Repository, the Library |
+| Bench | one asset | the editor of the chain's link in front: a header (type, name, reach, origin, the edit strip, the lenses), the body, the Links column when there is room |
+| Drawer | global | Library, Patches, Problems, Generate, Console |
+
+## The window
+
+```
++---------------------------------------------------------------+
+| File Edit View Help                                           |
+| Studio Cmd+K | PACKAGES 11/11 on | WRITES TO scratch   game > |
+| HERE example v  > [P] scenery #0 > [T] blaster   EDITS GO TO  |
++-------------------------+---+---------------------------------+
+| World                   | | | [T] TAG DATA blaster   reach    |
+|                         | | | EDITS GO TO ...                 |
+|                         | | | Fields Bytes Live Patches       |
++-------------------------+ | +----------------------+----------+
+| OUTLINE                 | | | body                 | LINKS    |
++-------------------------+---+----------------------+----------+
+| (the open drawer tab)                                         |
+| Library | Patches (0) | Problems (0) | Generate | Console     |
++---------------------------------------------------------------+
+```
+
+Every part is a window pinned to its rectangle (`ui::frame::regions`,
+`frame::pinned`): nothing docks, moves or saves a layout. Here takes 75,
+50 or 20 % of the width (`Split`); a click on the divider or ` steps it, a
+drag stops at the nearest. At 75 % the Outline sits beside the World,
+narrower under it.
+
+| Bench shows | When |
+|---|---|
+| the link's editor | the chain has a link in front (`bench_of`) |
+| an editor with no address yet (variants, playlists, screens, HUD, textures, voice, Forge, a source asset, a package) | it is the document in front; the chain goes back to Here (`sync::off_chain`) |
+| the level's lenses (Playtest, Cinematics, Scripts, Live) | at Here on a level |
+| a bench of [benches.md](benches.md) (design) | its destination's link is in front |
+| how to fill it | nothing open |
+
+With no store, no source and no map, the first start (`workspace::first_start`)
+fills Here and the Bench until a tool or a link asks for the Bench.
+
+The chain and the app stay in step (`App::sync_bench`, once a frame): one
+placement picked in Here is a hop to `place:` from Here; clearing the pick
+takes a placement's bench back to Here; a tag link shows the open level's
+copy, else the first map in reach, read only.
+
+`chain.layout {here?: 75|50|20, drawer?: "library"|"patches"|"problems"|"generate"|"console"|""}`
+sets the divider and the drawer; `chain.get` answers them as `layout`.
+
+## Library
+
+Every tag of every map as one list, with no roots (`ui/library.rs`, rows
+from `library.list`): type, name, the bench it opens in, the maps that
+hold it, origin and who changes it. A search box and the Type and Origin
+filters narrow it. Enter or a double-click opens a row from Here. It is
+Here on the Repository and the Drawer's first tab (Cmd+L).
 
 ## Types and destinations
 
@@ -41,6 +95,10 @@ A node has one type and one destination, whatever address names it
 
 A tag also has the lenses `fields`, `bytes`, `live` and `patches` after its
 `primary` lens (`lens_ok`).
+
+The bodies of the HUD, Screen, Timeline, Motion and Effect destinations, a
+sound's Mouth lens and a level's Light lens are designed in
+[benches.md](benches.md), with the groups each takes.
 
 ## The chip
 
@@ -105,7 +163,10 @@ the open level (its palettes, object names and the Cinematics tool's rows),
 The Links column's edges are the table in the agent API's "The test,
 read-only" ([agent-api-workspace.md](agent-api/agent-api-workspace.md#the-test-read-only)).
 `library.list` offers `place` on a row the open level holds and `bring` on one
-it lacks; neither acts yet (scoped patches and `take` come later). The Live
+it lacks; neither acts yet. The edit strip of a tag offers **New from this** and
+**Bring into** (`ui/bring.rs`): a path or a donor map, **Count**, which lists
+the closure each map would get and what blocks it, and **Write**, offered only
+when nothing blocks it (`tag.new_from`, `tag.take`). The Live
 lens has no acts either, and names what the stream lacks (an AI state, a
 bitmap's binding, a sound's instances) as a method the game's agent API would
 need.
@@ -173,6 +234,9 @@ scenario over that level only, through `patches.add`, in the write target
 (else `scratch`). The same placement moved again updates its patch; a
 placement of another level is refused. The Draft and the Game source take
 the same gizmo, so both write this patch.
+
+Block-out, the World's toolbar mode for grey-boxing a level with brushes
+and terrain, is a design: [blockout.md](blockout.md).
 
 ## The game (Engine bench)
 

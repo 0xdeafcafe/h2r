@@ -5460,6 +5460,7 @@ dependencies = [
  "mem-watch",
  "pollster",
  "scene-extract",
+ "serde",
  "serde_json",
  "serde_yaml_ng",
  "shaders",

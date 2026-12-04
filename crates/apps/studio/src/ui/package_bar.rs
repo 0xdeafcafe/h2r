@@ -32,10 +32,11 @@ enum Ask {
 
 /// The bar's package labels, as drawn.
 fn labels(app: &App) -> (String, String) {
-    let on = app.package_set().listed.iter().filter(|l| l.on).count();
+    let listed = &app.package_set().listed;
+    let on = listed.iter().filter(|l| l.on).count();
     (
-        format!("Writes to {}###bar-writes", app.write_target_name()),
-        format!("Packages ({on} on)###bar-packages"),
+        format!("WRITES TO {}###bar-writes", app.write_target_name()),
+        format!("PACKAGES {on}/{} on###bar-packages", listed.len()),
     )
 }
 
@@ -68,6 +69,19 @@ pub(super) fn draw(
     let (writes, packages) = labels(app);
     let mut ask: Option<Ask> = None;
     ui.same_line();
+    if ui.button(&packages) {
+        ui.open_popup(STACK);
+    }
+    ui.set_item_tooltip("Packages in load order: a later package wins a field");
+    if let Some(_popup) = ui.begin_popup(STACK) {
+        stack(ui, app, &mut ask);
+        if ui.button("Open the Packages bench##bar-packages-bench") {
+            let target = app.write_target_name();
+            super::frame::hop(app, crate::app::graph::Address::Other { kind: "pkg".into(), rest: target });
+            ui.close_current_popup();
+        }
+    }
+    ui.same_line();
     if ui.button(&writes) {
         ui.open_popup(WRITES);
     }
@@ -92,14 +106,6 @@ pub(super) fn draw(
             ask = Some(Ask::NewPackage);
         }
     }
-    ui.same_line();
-    if ui.button(&packages) {
-        ui.open_popup(STACK);
-    }
-    ui.set_item_tooltip("Packages in load order: a later package wins a field");
-    if let Some(_popup) = ui.begin_popup(STACK) {
-        stack(ui, app, &mut ask);
-    }
     let waiting = app.waiting_count();
     if waiting > 0 {
         ui.same_line();
@@ -116,6 +122,22 @@ pub(super) fn draw(
         run(app, ask, dialogs, actions);
     }
     import_dialog(ui, app);
+}
+
+/// The Packages bench (`[K]`): the stack with its switches and order, the
+/// import, and what each package overrides.
+pub(super) fn stack_screen(ui: &Ui, app: &mut App, dialogs: bool, actions: &mut Vec<Action>) {
+    let t = crate::app::frame::NodeType::PACKAGE;
+    ui.text_colored(t.colour(), "[K] PACKAGES");
+    ui.same_line();
+    ui.text_disabled("global: every map, every level, the game");
+    ui.separator();
+    let mut ask = None;
+    stack(ui, app, &mut ask);
+    if let Some(ask) = ask {
+        run(app, ask, dialogs, actions);
+    }
+    ui.text_disabled("Tick a package or a patch: the maps it names rebuild; the game takes it live or asks to reload.");
 }
 
 /// The stack's rows in the open popup.

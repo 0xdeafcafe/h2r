@@ -193,6 +193,7 @@ impl Kind {
         }
     }
 
+    #[cfg(test)]
     pub fn title(self) -> &'static str {
         match self {
             Self::Map => "Maps",

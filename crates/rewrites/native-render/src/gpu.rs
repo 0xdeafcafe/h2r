@@ -400,7 +400,7 @@ struct SunState {
     /// ([`GpuWorld::sun_frame`]).
     local: std::sync::Mutex<crate::local_shadows::LocalShadowMaps>,
     device: wgpu::Device,
-    /// The two-eye draw whose cascades were last drawn
+    /// The two-eye draw whose cascades and local faces were last drawn
     /// ([`crate::immersive::WalkEyes::draw`]): its other walks reuse them.
     cascades_drawn_for: std::sync::Mutex<Option<u64>>,
 }
@@ -419,8 +419,11 @@ struct SunPass {
     casters: Vec<crate::sun_tiles_gpu::SunMesh>,
     /// The view's local-light faces and the device that draws them.
     local: Option<(crate::local_shadows::LocalPass, wgpu::Device)>,
-    /// The cascades are the two-eye draw's an earlier walk drew: only the
-    /// local faces are drawn.
+    /// The cascades and the local faces are the two-eye draw's an earlier
+    /// walk drew (the first eye's): this walk draws neither. Both are fitted
+    /// and planned from what is the same for both eyes (the eyes' cover,
+    /// the draw's one offer, `local_shadows::take_offer`), so the second
+    /// eye and a scope ring read the maps the first eye drew.
     cascades_drawn: bool,
 }
 
@@ -432,20 +435,29 @@ impl SunFrame {
     /// Records the cascades: the static world, then the scene's casters.
     pub fn record(&self, encoder: &mut wgpu::CommandEncoder) {
         let p = &self.pass;
-        if !p.cascades_drawn {
-            p.depth_draws.record(encoder, &p.shared, &p.geometry, &p.casters);
+        if p.cascades_drawn {
+            return;
         }
+        p.depth_draws.record(encoder, &p.shared, &p.geometry, &p.casters);
         if let Some((local, device)) = &p.local {
             local.record(device, encoder, &p.depth_draws, &p.geometry, &p.casters);
         }
     }
 
-    /// Cascade draws the pass makes (the casters count once a cascade).
+    /// Cascade and local-face draws the pass makes (the casters count once
+    /// a cascade or face).
     pub fn draws(&self) -> usize {
         let per = usize::from(!self.pass.geometry.ranges.is_empty()) + self.pass.casters.len();
-        let cascades = if self.pass.cascades_drawn { 0 } else { crate::sun_world::CASCADES };
-        (cascades + self.pass.local.as_ref().map_or(0, |(l, _)| l.faces())) * per
+        let faces = self.pass.local.as_ref().map_or(0, |(l, _)| l.faces());
+        shadow_map_draws(per, faces, self.pass.cascades_drawn)
     }
+}
+
+/// The depth draws a view's sun pass makes: `per` for each cascade and
+/// each of the `faces` local-light faces, none where an earlier walk of
+/// the two-eye draw drew them (`drawn`).
+fn shadow_map_draws(per: usize, faces: usize, drawn: bool) -> usize {
+    if drawn { 0 } else { (crate::sun_world::CASCADES + faces) * per }
 }
 
 const SHADER: &str = include_str!("world.wgsl");
@@ -760,7 +772,21 @@ impl GpuWorld {
             drawn
         };
         let cascades = crate::sun_world::fit(camera, to_sun, sun.reach);
-        let block = crate::sun_world::SunBlock::new(view, camera, &cascades, to_sun)?.boosted(crate::glamour::sun_boost());
+        let boost = crate::glamour::sun_boost();
+        let mut block = crate::sun_world::SunBlock::new(view, camera, &cascades, to_sun)?.boosted(boost);
+        // A multiview pass (docs/rewrites/native-render/stereo-single-pass.md):
+        // the block holds both eyes' rows, the left's first. The stages
+        // after the run that walk the right eye read the block with that
+        // eye first ([`crate::stereo::single_pass::write_right_sun`]).
+        crate::stereo::single_pass::stash_right_sun(None);
+        if crate::program::drawing_multiview() {
+            let second = crate::stereo::single_pass::second_eye()?;
+            let right_view = ViewInputs { constants: second.constants, ..*view };
+            let right = crate::sun_world::SunBlock::new(&right_view, camera, &cascades, to_sun)?.boosted(boost);
+            let swapped = right.with_right(&block);
+            block = block.with_right(&right);
+            crate::stereo::single_pass::stash_right_sun(Some((sun.shared.block.clone(), bytemuck::bytes_of(&swapped).to_vec())));
+        }
         let mut writes = sun.depth.writes(&cascades);
         writes.push((sun.shared.block.clone(), 0, bytemuck::bytes_of(&block).to_vec()));
         let local = self.local_frame(sun, camera, lights);
@@ -1335,7 +1361,7 @@ impl GpuWorld {
             let served = guest_cull.served_pyramid(depth, token, &map, &model)?;
             Some((model, map, served))
         });
-        let dispatch = layer_cull.layer_dispatch(device, queue, uploads, &vp, &Frustum::sides(&vp), &start, occlusion);
+        let dispatch = layer_cull.layer_dispatch(device, queue, uploads, &vp, &Frustum::sides(&crate::immersive::cull_camera_for(*camera).view_projection()), &start, occlusion);
         Ok((out, dispatch))
     }
 
@@ -1790,7 +1816,7 @@ impl GpuWorld {
 
     /// Resolve this guest list against the current BSP and camera, once for all target copies.
     pub fn select_parts(&self, parts: &[(Owner, u8)], camera: &RenderCamera) -> Option<WorldSelection> {
-        let frustum = Self::draw_frustum(&camera.view_projection(), self.has_programs());
+        let frustum = Self::cull_frustum(camera, self.has_programs());
         let selection = self.select_unculled(parts)?;
         selection.spans.iter().flat_map(|&(_, first, end)| first..end)
             .all(|slot| frustum.may_see(&self.world.draws[slot].bounds))
@@ -1970,6 +1996,11 @@ impl GpuWorld {
 
     /// The same visibility test for guest admission and indirect arguments.
     /// Material programs supply the depth range. The fixed stage uses the camera's range.
+    pub fn cull_frustum(camera: &RenderCamera, programs: bool) -> Frustum {
+        Self::draw_frustum(&crate::immersive::cull_camera_for(*camera).view_projection(), programs)
+    }
+
+    /// [`GpuWorld::cull_frustum`] of a view projection already made.
     pub fn draw_frustum(vp: &crate::camera::Mat4, programs: bool) -> Frustum {
         if programs { Frustum::sides(vp) } else { Frustum::from_view_projection(vp) }
     }
@@ -1985,7 +2016,7 @@ impl GpuWorld {
         depth: DepthRule,
     ) {
         let vp = camera.view_projection();
-        let frustum = Self::draw_frustum(&vp, self.has_programs());
+        let frustum = Self::cull_frustum(camera, self.has_programs());
         self.write_frame(uploads, camera, depth);
         let occlusion = !self.has_programs();
         self.cull.early(uploads, &vp, &frustum, depth, camera.far, viewport, occlusion);
@@ -2125,7 +2156,7 @@ impl GpuWorld {
             let map = ScreenMap::viewport(&lens.view_projection(), viewport).with_margin(2.0 + scale);
             (DepthModel::program(view), map, t, token)
         });
-        let dispatch = self.guest_cull.guest_dispatch(device, queue, uploads, &vp, &Frustum::sides(&vp), &start, occlusion);
+        let dispatch = self.guest_cull.guest_dispatch(device, queue, uploads, &vp, &Self::cull_frustum(camera, true), &start, occlusion);
         let late = if dispatch.has_late() { late } else { Vec::new() };
         Ok(CulledSelection { draws, late, dispatch })
     }
@@ -2159,7 +2190,7 @@ impl GpuWorld {
         });
         let vp = camera.view_projection();
         let cull = self.decorator_cull.get_or_insert_with(|| crate::cull_gpu::DecoratorCull::new(device));
-        cull.dispatch(device, queue, uploads, plan, occludable, &vp, &Frustum::sides(&vp), occlusion)
+        cull.dispatch(device, queue, uploads, plan, occludable, &vp, &Self::cull_frustum(camera, true), occlusion)
     }
 
     /// What the decorators' cull could not test, counted.
@@ -2651,7 +2682,17 @@ fn append_triangles(
 
 #[cfg(test)]
 mod tests {
-    use super::{Blocks, Image, PassStencil, append_triangles, block_bytes};
+    use super::{Blocks, Image, PassStencil, append_triangles, block_bytes, shadow_map_draws};
+
+    /// A two-eye draw draws its cascades and local faces on the first
+    /// eye's walk only: the second eye and a scope ring record none.
+    #[test]
+    fn a_later_walk_of_a_two_eye_draw_draws_no_shadow_maps() {
+        let cascades = crate::sun_world::CASCADES;
+        assert_eq!(shadow_map_draws(3, 6, false), (cascades + 6) * 3, "the first walk: every cascade and face");
+        assert_eq!(shadow_map_draws(3, 6, true), 0, "a later walk: none, the faces included");
+        assert_eq!(shadow_map_draws(2, 0, false), cascades * 2);
+    }
 
     #[test]
     fn consecutive_triangles_merge_without_losing_repeated_or_disjoint_draws() {
@@ -2814,5 +2855,51 @@ mod image_storage_tests {
         assert_eq!(biased.pixels.bytes.get(), 4);
         drop(image);
         assert!(original.upgrade().is_none());
+    }
+}
+
+#[cfg(test)]
+mod cull_cover_tests {
+    use super::*;
+    use crate::immersive::{self, ImmersivePose};
+
+    /// The world's frustum test of an eye's camera is the draw's cull cover
+    /// in an immersive two-eye draw, and the eye's own otherwise.
+    #[test]
+    fn the_world_culls_an_eyes_camera_by_the_cover_in_a_headset_draw() {
+        let _g = frame_types::world_scale::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        frame_types::world_scale::set(1.0);
+        let q = [0.0, 0.0, 0.0, 1.0];
+        let fov = [-0.7, 0.7, 0.6, -0.6];
+        let pose = ImmersivePose {
+            epoch: 0,
+            id: 1,
+            time: 0,
+            head: (q, [0.0; 3]),
+            eyes: [(q, [-0.032, 0.0, 0.0], fov), (q, [0.032, 0.0, 0.0], fov)],
+        };
+        let retail = RenderCamera {
+            position: [0.0; 3],
+            forward: [1.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            fov: 1.0,
+            projection_xy: None,
+            viewport: [0, 0, 100, 100],
+            near: 0.1,
+            far: 100.0,
+        };
+        let pair = immersive::eyes(&retail, &pose);
+        let own = Frustum::sides(&pair[0].view_projection());
+        immersive::begin_eye_draw(pair, false);
+        assert_eq!(GpuWorld::cull_frustum(&pair[0], true).planes, own.planes, "a stereo draw: the eye's own");
+        immersive::end_eye_draw();
+        immersive::begin_eye_draw(pair, true);
+        let cover = immersive::walk_eyes().and_then(|w| w.cull).unwrap();
+        let cull = Frustum::sides(&cover.view_projection());
+        for eye in pair {
+            assert_eq!(GpuWorld::cull_frustum(&eye, true).planes, cull.planes, "a headset draw: the cover");
+        }
+        assert_ne!(cull.planes, own.planes);
+        immersive::end_eye_draw();
     }
 }

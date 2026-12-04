@@ -23,16 +23,25 @@ pub enum LeftGun {
     WithRight,
 }
 
-/// What a first-person arms node is, for the placement: an arm node of a
-/// side, or a part of the body that the player's own shoulders stand in for.
+/// What a first-person arms node is, for the placement and the arm IK
+/// ([`super::arms`]): a bone of an arm's chain, another node of a side (the
+/// fingers, which ride the hand), or the body.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
+    /// Another `l_*`/`r_*` node: a finger, riding its hand.
     Left,
     Right,
     /// A `*_upperarm` node: the shoulder and the sleeve down to the elbow.
-    /// Hidden at the hand for any pose ([`Side::is_body`]).
+    /// Hidden at the hand unless the arm IK poses its side
+    /// ([`Placement::hides_arm_node`]).
     LeftUpper,
     RightUpper,
+    /// A `*_forearm` node: the elbow to the wrist.
+    LeftFore,
+    RightFore,
+    /// A `*_hand` node: the wrist.
+    LeftHand,
+    RightHand,
     /// The `base` node.
     Base,
 }
@@ -40,26 +49,33 @@ pub enum Side {
 impl Side {
     /// L0 found these model names match the graph's left flag 0x20.
     pub fn from_node_name(name: &str) -> Option<Self> {
-        let upper = name.ends_with("upperarm");
-        if name.starts_with("l_") {
-            Some(if upper { Self::LeftUpper } else { Self::Left })
+        let left = if name.starts_with("l_") {
+            true
         } else if name.starts_with("r_") {
-            Some(if upper { Self::RightUpper } else { Self::Right })
-        } else if name == "base" {
-            Some(Self::Base)
+            false
         } else {
-            None
-        }
+            return (name == "base").then_some(Self::Base);
+        };
+        Some(match (&name[2..], left) {
+            ("upperarm", true) => Self::LeftUpper,
+            ("upperarm", false) => Self::RightUpper,
+            ("forearm", true) => Self::LeftFore,
+            ("forearm", false) => Self::RightFore,
+            ("hand", true) => Self::LeftHand,
+            ("hand", false) => Self::RightHand,
+            (_, true) => Self::Left,
+            (_, false) => Self::Right,
+        })
     }
 
     /// The node belongs to the left arm: the dual-wield left arm moves with
     /// the left hand.
     pub fn is_left(self) -> bool {
-        matches!(self, Self::Left | Self::LeftUpper)
+        matches!(self, Self::Left | Self::LeftUpper | Self::LeftFore | Self::LeftHand)
     }
 
     /// The node is the shoulder or the body: with the rig at the hand it is
-    /// never drawn, for any arm pose. The forearm, hand and fingers stay.
+    /// not drawn unless the arm IK poses it. The forearm, hand and fingers stay.
     pub fn is_body(self) -> bool {
         matches!(self, Self::LeftUpper | Self::RightUpper | Self::Base)
     }
@@ -123,11 +139,18 @@ pub enum Kind {
 pub struct Placement {
     pub x: NodeMatrix,
     pub retail_grip: NodeMatrix,
+    /// The weapon's contact anchor (its root) as drawn at the hand: root-local
+    /// points of the weapon's data (a muzzle, an eyepiece) stand at
+    /// `root.point(p)` in the world.
+    pub root: NodeMatrix,
     pub grip: [f32; 3],
     pub barrel_direction: [f32; 3],
     pub muzzle: Option<[f32; 3]>,
     hide_left: bool,
     hide_right: bool,
+    /// The arm IK posed the side's chain this extract: its upper arm draws.
+    ik_left: bool,
+    ik_right: bool,
 }
 
 /// The resolved world frames of the authored contact and barrel anchors.
@@ -194,12 +217,15 @@ pub fn place(
     Some(Placement {
         x,
         retail_grip: g,
+        root: x.compose(contact),
         grip: x.point(point),
         barrel_direction: x.vector(g.forward),
         muzzle: grip.tip.map(|p| x.point(barrel.point(p))),
         hide_left: grip.left_arm == ArmPolicy::Hide
             || (grip.left_arm == ArmPolicy::HideUntracked && !left_tracked),
         hide_right: grip.right_arm == ArmPolicy::Hide,
+        ik_left: false,
+        ik_right: false,
     })
 }
 
@@ -225,10 +251,34 @@ impl Kind {
 impl Placement {
     pub fn hides_arm_node(&self, side: Option<Side>) -> bool {
         match side {
-            Some(s) if s.is_body() => true,
-            Some(s) if s.is_left() => self.hide_left,
-            Some(_) => self.hide_right,
+            Some(Side::Base) => true,
+            Some(s) if s.is_left() => self.hide_left || (s.is_body() && !self.ik_left),
+            Some(s) => self.hide_right || (s.is_body() && !self.ik_right),
             None => false,
+        }
+    }
+
+    /// Whether the side's arm is drawn at all (its policy does not hide it):
+    /// the arm IK poses only a drawn arm.
+    pub fn arm_drawn(&self, left: bool) -> bool {
+        !(if left { self.hide_left } else { self.hide_right })
+    }
+
+    /// Marks the sides the arm IK posed this extract: their upper arms draw.
+    pub fn set_arm_ik(&mut self, left: bool, right: bool) {
+        self.ik_left = left && !self.hide_left;
+        self.ik_right = right && !self.hide_right;
+    }
+
+    /// The placed gun moved by `m` (a rigid world motion): the arm layer's
+    /// retail weapon motion laid on the tracked pose.
+    pub fn moved_by(&self, m: &NodeMatrix) -> Self {
+        Self {
+            x: m.compose(&self.x),
+            grip: m.point(self.grip),
+            barrel_direction: m.vector(self.barrel_direction),
+            muzzle: self.muzzle.map(|p| m.point(p)),
+            ..*self
         }
     }
 

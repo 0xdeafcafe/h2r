@@ -13,7 +13,7 @@
 //! asked; the clone's install, transcription and fine-tune run in the
 //! background; the pane shows their progress. Like the sound editor, the
 //! document draws over the Tags tool's surface while its tab is in front.
-use dear_imgui_rs::{Condition, ItemHoveredFlags, Ui};
+use dear_imgui_rs::{ItemHoveredFlags, Ui};
 
 use crate::app::announcer::Said;
 use crate::app::voices::{ANNOUNCER, Pane};
@@ -77,8 +77,7 @@ pub fn window(ui: &Ui, app: &mut App, st: &mut VoicesUi, dialogs: bool) {
             ..VoicesUi::default()
         };
     }
-    ui.window("Voice###voice")
-        .size([620.0, 700.0], Condition::FirstUseEver)
+    super::frame::pane(ui.window("Voice###voice"), dear_imgui_rs::WindowFlags::empty())
         .build(|| {
             ui.text(format!("{} {}", icon::SOUND, status.name));
             ui.same_line();

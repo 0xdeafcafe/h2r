@@ -399,6 +399,10 @@ Moved to [agent-api-workspace.md](agent-api-workspace.md#art-into-a-material-slo
 
 Moved to [agent-api-workspace.md](agent-api-workspace.md#sound-edits).
 
+### Pixels
+
+`pixels.import`, `pixels.stroke`, `pixels.mips` and `pixels.save`: moved to [agent-api-workspace.md](agent-api-workspace.md#pixels).
+
 ### Pictures into a package
 
 Moved to [agent-api-workspace.md](agent-api-workspace.md#pictures-into-a-package).

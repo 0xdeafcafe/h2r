@@ -69,6 +69,67 @@ pub const MP_GAMES2: Art = Art {
     ],
 };
 
+/// VR HUD and menu prompts. Image 0 is the neutral right controller.
+pub const VR_CONTROLS: Art = Art {
+    bitmap: r"ui\vr_controls",
+    retail_images: Some(1),
+    ids: &[
+        "vr-controls/controller-left",
+        "vr-controls/button-a",
+        "vr-controls/button-a-pressed",
+        "vr-controls/controller-right-button-a",
+        "vr-controls/controller-right-button-a-pressed",
+        "vr-controls/button-b",
+        "vr-controls/button-b-pressed",
+        "vr-controls/controller-right-button-b",
+        "vr-controls/controller-right-button-b-pressed",
+        "vr-controls/button-x",
+        "vr-controls/button-x-pressed",
+        "vr-controls/controller-left-button-x",
+        "vr-controls/controller-left-button-x-pressed",
+        "vr-controls/button-y",
+        "vr-controls/button-y-pressed",
+        "vr-controls/controller-left-button-y",
+        "vr-controls/controller-left-button-y-pressed",
+        "vr-controls/left-trigger",
+        "vr-controls/left-trigger-pressed",
+        "vr-controls/controller-left-trigger",
+        "vr-controls/controller-left-trigger-pressed",
+        "vr-controls/right-trigger",
+        "vr-controls/right-trigger-pressed",
+        "vr-controls/controller-right-trigger",
+        "vr-controls/controller-right-trigger-pressed",
+        "vr-controls/left-grip",
+        "vr-controls/left-grip-pressed",
+        "vr-controls/controller-left-grip",
+        "vr-controls/controller-left-grip-pressed",
+        "vr-controls/right-grip",
+        "vr-controls/right-grip-pressed",
+        "vr-controls/controller-right-grip",
+        "vr-controls/controller-right-grip-pressed",
+        "vr-controls/left-stick-move",
+        "vr-controls/left-stick-move-pressed",
+        "vr-controls/controller-left-stick-move",
+        "vr-controls/controller-left-stick-move-pressed",
+        "vr-controls/left-stick-click",
+        "vr-controls/left-stick-click-pressed",
+        "vr-controls/controller-left-stick-click",
+        "vr-controls/controller-left-stick-click-pressed",
+        "vr-controls/right-stick-turn",
+        "vr-controls/right-stick-turn-pressed",
+        "vr-controls/controller-right-stick-turn",
+        "vr-controls/controller-right-stick-turn-pressed",
+        "vr-controls/right-stick-click",
+        "vr-controls/right-stick-click-pressed",
+        "vr-controls/controller-right-stick-click",
+        "vr-controls/controller-right-stick-click-pressed",
+        "vr-controls/menu",
+        "vr-controls/menu-pressed",
+        "vr-controls/controller-left-menu",
+        "vr-controls/controller-left-menu-pressed",
+    ],
+};
+
 /// The skull pictures' bases (shaped like retail image 3). The game reads
 /// no index from them yet.
 pub const DIFFICULTY_OPTIONS: Art = Art {
@@ -101,9 +162,10 @@ pub const MP_GAMES: Art = Art {
 };
 
 /// Every bitmap, in the order `content/ui/package.toml` lists its item.
-pub const ALL: [&Art; 5] = [
+pub const ALL: [&Art; 6] = [
     &XBOX_LIVE,
     &MP_GAMES2,
+    &VR_CONTROLS,
     &DIFFICULTY_OPTIONS,
     &SETTINGS,
     &MP_GAMES,
