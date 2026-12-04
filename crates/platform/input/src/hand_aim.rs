@@ -16,8 +16,10 @@
 //!    a lunge, a biped reseed, a mouse) turn the rig by the same amount;
 //! 2. the right stick turns the rig at a rate ([`StickTurn`]);
 //! 3. the hand's aim direction is smoothed (One Euro) and cast from the
-//!    hand by the caller; the hit distance is low-passed in 1/d and floored
-//!    at `min_distance` so a gun poked at a wall does not cross the eyes;
+//!    hand by the caller; a hit is the aim point exactly (a sharp jump of it
+//!    eases over a frame or two), a miss is low-passed in 1/d, and the
+//!    distance is floored at `min_distance` so a gun poked at a wall does not
+//!    cross the eyes;
 //! 4. the yaw and pitch are the direction from the shot's origin (the
 //!    unit's eye) to that point, so retail's own muzzle turn lands the shot
 //!    where the hand points.
@@ -253,9 +255,22 @@ impl HandAim {
 
         let hit = trace(origin, dir).filter(|d| d.is_finite() && *d > 0.0);
         let want = 1.0 / hit.unwrap_or(f.reach).clamp(tune().min_distance, f.reach.max(tune().min_distance));
-        let inv = match self.inv {
-            None => want,
-            Some(prev) => prev + (1.0 - (-dt / tune().converge_tau).exp()) * (want - prev),
+        // A hit is the aim point itself: the shot from the eye then passes
+        // through the exact point the hand ray hits, at any range, and a steady
+        // wall is never lagged. Only a sharp jump of the hit (more than
+        // `jump_ratio` either way) eases over a frame or two (`jump_tau`), and a
+        // miss (sky, beyond reach) is low-passed in 1/d as before.
+        let inv = match (self.inv, hit) {
+            (None, _) => want,
+            (Some(prev), Some(_)) => {
+                let ratio = want / prev.max(1e-6);
+                if (1.0 / tune().jump_ratio..=tune().jump_ratio).contains(&ratio) {
+                    want
+                } else {
+                    prev + (1.0 - (-dt / tune().jump_tau).exp()) * (want - prev)
+                }
+            }
+            (Some(prev), None) => prev + (1.0 - (-dt / tune().converge_tau).exp()) * (want - prev),
         };
         self.inv = Some(inv);
         let distance = 1.0 / inv.max(1e-6);
@@ -888,6 +903,35 @@ mod tests {
         assert!(one.distance > 1.0 && one.distance < 10.0, "eases in: {}", one.distance);
         let miss = HandAim::new().step(&f, |_, _| None);
         assert!(close(miss.distance, f.reach), "a miss converges at the reach");
+    }
+
+    /// The shot from the eye (the camera, off the hand) passes through the
+    /// point the hand ray hits, at any range, even right after the hit jumped
+    /// from another distance.
+    #[test]
+    fn the_shot_from_the_camera_hits_where_the_hand_ray_hits_at_any_range() {
+        let unit = frame_types::world_scale::unit_m();
+        for metres in [1.0f32, 10.0, 100.0] {
+            let wall = metres / unit;
+            let mut h = HandAim::new();
+            let mut f = Frame { aim_p: [0.3, -0.4, -0.35], ..frame() };
+            let plane = f.camera[0] + wall;
+            go(&mut h, &mut f, |o, d| Some((f.camera[0] + 3.0 - o[0]) / d[0]));
+            let mut seen = None;
+            let out = go(&mut h, &mut f, |o, d| {
+                let t = (plane - o[0]) / d[0];
+                seen = Some([0, 1, 2].map(|i| o[i] + d[i] * t));
+                Some(t)
+            });
+            let hit = seen.unwrap();
+            let (sy, cy) = out.yaw.sin_cos();
+            let (sp, cp) = out.pitch.sin_cos();
+            let shot = [cp * cy, cp * sy, sp];
+            let t = (plane - f.eye[0]) / shot[0];
+            let at = [0, 1, 2].map(|i| f.eye[i] + shot[i] * t);
+            let miss = (0..3).map(|i| (at[i] - hit[i]).powi(2)).sum::<f32>().sqrt();
+            assert!(miss <= 0.01 * wall, "{metres} m: the shot lands {miss} units from the hand ray's hit");
+        }
     }
 
     #[test]

@@ -60,6 +60,9 @@ struct Layers {
 }
 
 struct State {
+    /// How far the gun is drawn back toward the retail viewmodel, 0 (at the
+    /// hand) to 1 ([`set_gun_blend`]).
+    blend: f32,
     hand: Option<GunHand>,
     /// The hand the newest extract placed the gun at (the provider's, else `hand`).
     applied: Option<GunHand>,
@@ -82,6 +85,7 @@ struct State {
 
 static STATE: Mutex<State> =
     Mutex::new(State {
+        blend: 0.0,
         hand: None,
         applied: None,
         applied_left: None,
@@ -132,6 +136,35 @@ pub fn last_gun() -> Option<LastGun> {
 
 fn lock() -> std::sync::MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Draws the gun `blend` (0 to 1) of the way from the hand to the retail
+/// viewmodel, so a hand going to or from rest does not pop
+/// (docs/extensions/game/vr-head-look.md, "Hands at rest").
+pub fn set_gun_blend(blend: f32) {
+    lock().blend = if blend.is_finite() { blend.clamp(0.0, 1.0) } else { 0.0 };
+}
+
+/// `x` moved `blend` of the way to the identity (the retail viewmodel's own
+/// transform): the position and scale mixed, the axes mixed and made
+/// orthonormal again.
+pub fn blend_to_retail(x: NodeMatrix, blend: f32) -> NodeMatrix {
+    let b = blend.clamp(0.0, 1.0);
+    if b <= 0.0 {
+        return x;
+    }
+    let id = NodeMatrix::IDENTITY;
+    let mix = |a: [f32; 3], c: [f32; 3]| [0, 1, 2].map(|i| a[i] + (c[i] - a[i]) * b);
+    let norm = |v: [f32; 3]| {
+        let l = v.iter().map(|t| t * t).sum::<f32>().sqrt();
+        if l > 1e-6 { v.map(|t| t / l) } else { v }
+    };
+    let forward = norm(mix(x.forward, id.forward));
+    let up0 = norm(mix(x.up, id.up));
+    let d: f32 = (0..3).map(|i| forward[i] * up0[i]).sum();
+    let up = norm([0, 1, 2].map(|i| up0[i] - forward[i] * d));
+    let left = [up[1] * forward[2] - up[2] * forward[1], up[2] * forward[0] - up[0] * forward[2], up[0] * forward[1] - up[1] * forward[0]];
+    NodeMatrix { scale: x.scale + (id.scale - x.scale) * b, forward, left, up, position: mix(x.position, id.position) }
 }
 
 /// Sets the hand the gun is drawn at (`None`: the retail viewmodel).
@@ -254,6 +287,11 @@ pub fn current_grip(camera: &Camera, weapon_root: Option<&NodeMatrix>, grip: &Gr
         // tracked grip; with no weapon root there is no retail gun.
         let dt = layers.dt;
         if weapon_root.is_some_and(|r| r.is_finite()) { layered(camera, weapon_root, &p, &mut layers.gun, dt) } else { p }
+    });
+    let blend = s.blend;
+    let placed = placed.map(|mut p| {
+        p.x = blend_to_retail(p.x, blend);
+        p
     });
     s.last = placed.map(|p| p.x);
     s.camera = placed.map(|_| *camera);
@@ -759,5 +797,23 @@ mod tests {
         assert!(near(g.grip_in_camera, [0.21, -0.07, -0.09]), "{:?}", g.grip_in_camera);
         assert!(near(g.placed_grip_world, [0.1, -0.05, 0.9]));
         set_gun_hand(None);
+    }
+}
+
+#[cfg(test)]
+mod blend_tests {
+    use super::*;
+
+    #[test]
+    fn a_blend_runs_from_the_hand_to_the_retail_viewmodel() {
+        let x = NodeMatrix { scale: 1.0, forward: [0.0, 1.0, 0.0], left: [-1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0], position: [2.0, 4.0, 6.0] };
+        assert_eq!(blend_to_retail(x, 0.0), x);
+        let id = blend_to_retail(x, 1.0);
+        assert_eq!(id.position, [0.0; 3]);
+        assert!((0..3).all(|i| (id.forward[i] - NodeMatrix::IDENTITY.forward[i]).abs() < 1e-5));
+        let half = blend_to_retail(x, 0.5);
+        assert_eq!(half.position, [1.0, 2.0, 3.0]);
+        let dot: f32 = (0..3).map(|i| half.forward[i] * half.up[i]).sum();
+        assert!(dot.abs() < 1e-5, "stays orthogonal");
     }
 }
