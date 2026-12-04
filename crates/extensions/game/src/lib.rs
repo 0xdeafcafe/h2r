@@ -141,6 +141,7 @@ pub mod hud_kit_world;
 pub mod hud_swap;
 pub mod h1_hud_text;
 pub mod icons;
+pub mod title_prompt;
 pub mod join_link;
 pub mod replication_admission;
 pub mod keyboard_glue;
