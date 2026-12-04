@@ -437,3 +437,55 @@ fn sources_are_recorded_with_hash_and_levels() {
     let text = std::fs::read_to_string(s.root().join("halo1/sources.txt")).unwrap();
     assert_eq!(text, format!("ce\t{}\ttimberland.map\ttimberland\n", "ab".repeat(32)));
 }
+
+#[test]
+fn a_source_is_done_under_its_hash_and_the_converter_version() {
+    let (_d, mut s) = open();
+    let a = src(SourceKind::Disc, "a10");
+    assert!(!s.source_done(SourceKind::Disc, &[7; 32], "1.1.1"));
+    s.add_source(&a, "a10.map", &[7; 32], &["a10".into()]).unwrap();
+    // The hash alone is not enough: the converters' version is recorded too.
+    assert!(!s.source_done(SourceKind::Disc, &[7; 32], "1.1.1"));
+    s.set_converter("1.1.1").unwrap();
+    assert!(s.source_done(SourceKind::Disc, &[7; 32], "1.1.1"));
+    assert!(!s.source_done(SourceKind::Disc, &[7; 32], "1.1.2"), "another version");
+    assert!(!s.source_done(SourceKind::Disc, &[8; 32], "1.1.1"), "another file");
+    assert!(!s.source_done(SourceKind::CustomEdition, &[7; 32], "1.1.1"), "another kind");
+    let reopened = Store::open(s.root()).unwrap();
+    assert!(reopened.source_done(SourceKind::Disc, &[7; 32], "1.1.1"));
+    assert_eq!(reopened.sources()[0].levels, ["a10"]);
+}
+
+#[test]
+fn a_refused_level_is_listed_and_loses_its_old_entry() {
+    let (_d, mut s) = open();
+    let a = src(SourceKind::Disc, "a10");
+    let (scnr, _, _) = level(&mut s, "a10", &a, 1);
+    s.add_level(entry("a10", &scnr)).unwrap();
+    assert!(s.level("a10").is_some());
+    s.refuse_level("a10", std::slice::from_ref(&scnr)).unwrap();
+    assert!(s.level("a10").is_none());
+    assert!(!s.root().join("halo1/levels/a10.toml").exists());
+    assert_eq!(s.refused_levels()["a10"], [scnr.clone()]);
+    let lines = s.error_lines();
+    assert_eq!(lines.len(), 1);
+    assert_eq!((lines[0].0, lines[0].2), ("a10", None));
+    // A later import that gets through clears the listing.
+    s.add_level(entry("a10", &scnr)).unwrap();
+    assert!(s.refused_levels().is_empty());
+}
+
+#[test]
+fn a_key_that_is_stored_later_is_no_longer_errored() {
+    let (_d, mut s) = open();
+    let a = src(SourceKind::Disc, "a10");
+    let x = k("x\\y");
+    s.record_error("a10", &x, "boom").unwrap();
+    assert!(s.is_errored(&x));
+    s.put(&a, 1, &tag(&x, 1, &[]), h(1)).unwrap();
+    assert!(!s.is_errored(&x), "stored from a later import");
+    // Reused from the same inputs clears it too.
+    s.record_error("a10", &x, "boom again").unwrap();
+    assert!(matches!(s.decide(&x, &a, h(1)).unwrap(), Action::Reuse { .. }));
+    assert!(!s.is_errored(&x));
+}

@@ -1,10 +1,9 @@
-# The Halo 1 converter (crates/apps/cli/src/h1_import.rs): every level of
-# the campaign and its Halo 2-assets variant, and every multiplayer map in
-# both sandboxes (docs/tools/h1/campaign/campaign.md, "Importing").
+# The Halo 1 converter (crates/apps/cli/src/h1_import.rs): which maps the
+# import converts (docs/tools/h1/asset-store.md, "Import CLI"). Every level
+# is one scenario in the tag store, built for the sandbox chosen at load, so
+# the recipe names no Halo 2-assets variants and no sandboxes.
 converter = "halo1"
 
 [settings]
 campaign = true
-halo2_assets = true
 multiplayer = true
-sandboxes = ["h2", "h1"]

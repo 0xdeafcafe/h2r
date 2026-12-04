@@ -363,9 +363,13 @@ disc) is `halo1: not imported: <why>`. With no Halo 1 disc, or a bare
 `halo1` package is off, and `packages.list` and `h2 package prepare` say
 why.
 
-By hand, the same import: `cargo h2 import halo1 [disc/halo1.iso]
+By hand, the same import: `cargo h2 import halo1 --maps [disc/halo1.iso]
 [--data DIR] [--disc disc/halo2.iso] [--force] [--dry-run]
-[--copy-source]`. `--data` defaults to the data root `h2 play` uses
+[--copy-source]`. Without `--maps`, `h2 import halo1` imports the disc and
+Custom Edition maps into the tag store instead, as scenarios and BSPs over
+shared `halo1\` assets ([asset-store.md](../asset-store.md), "Import CLI",
+"Levels into the store"); `--ce DIR`, `--only LEVEL` and `h2 h1 store
+status|errors` belong to that import. `--data` defaults to the data root `h2 play` uses
 (`~/Library/Application Support/h2recomp/data`); `--disc` (the Halo 2 disc, for the bases) to
 `$H2_DISC`, else `halo2.iso` beside the Halo 1 disc, else
 `disc/halo2.iso`. It exits non-zero when a map failed, after trying every

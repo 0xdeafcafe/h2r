@@ -16,7 +16,8 @@
 //! | `StringId(s)` | `Value::String` |
 //! | `Raw(Local)` | `Value::Raw`; the bytes go to the raw store |
 //! | null reference or raw | `0xffffffff`, no field |
-//! | `Pointer`, `TagOffset`, `Bsp`, an external raw | [`Error::Unsupported`] |
+//! | `Bsp` (file offset, size, address) | one `Value::Bsp` at the file offset word |
+//! | `Pointer`, `TagOffset`, an external raw | [`Error::Unsupported`] |
 //!
 //! A block's sort by string ID (jmad modes, classes, types and actions) and
 //! its address phase are builder steps the tree has no field for: each
@@ -30,7 +31,7 @@
 use std::collections::HashMap;
 
 use map::TagId;
-use map::build::{Block, FixupKind, RawRef};
+use map::build::{Block, BspField, FixupKind, RawRef};
 use tags::repo::{Body, LooseTag, Node, Origin, RawRes, TagKey, Tree, Value, sha256};
 
 use crate::key::is_halo1;
@@ -213,7 +214,18 @@ impl Lay<'_> {
                 FixupKind::TagOffset { .. } => {
                     return Err(self.unsupported("a reference into another tag's bytes"));
                 }
-                FixupKind::Bsp { .. } => return Err(self.unsupported("a BSP descriptor field")),
+                // A scenario BSP descriptor: its three words (file offset,
+                // size, address) are the build's. One `Value::Bsp` stands
+                // for all three, at the first.
+                FixupKind::Bsp { field, .. } => {
+                    let at = self.check(&bytes, off, 4)?;
+                    bytes[at..at + 4].fill(0);
+                    if *field == BspField::FileOffset {
+                        self.check(&bytes, off, 12)?;
+                        bytes[at..at + 12].fill(0);
+                        fields.push((off, Value::Bsp));
+                    }
+                }
             }
         }
         fields.sort_by_key(|(o, _)| *o);
@@ -252,6 +264,15 @@ impl Lay<'_> {
 }
 
 impl Built {
+    /// The tag as one of a BSP region (`sbsp`, `ltmp`): the build lays it
+    /// out in the region its scenario's descriptor names.
+    pub fn in_bsp_region(mut self) -> Self {
+        if let Body::Tree(t) = &mut self.tag.body {
+            t.region = tags::repo::Region::Bsp;
+        }
+        self
+    }
+
     /// Lays `root` out as the tag `key`. `raw` are the converted tag's raw
     /// resources (bytes and alignment) its `Raw(Local)` fixups index;
     /// `own` is the converter's stand-in for the tag's own datum, if it

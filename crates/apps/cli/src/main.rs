@@ -86,6 +86,8 @@ mod h1_cmd;
 mod parity;
 #[cfg(feature = "desktop")]
 mod h1_import;
+#[cfg(feature = "desktop")]
+mod h1_store_import;
 mod host_cmd;
 #[cfg(all(unix, feature = "desktop"))]
 mod lab;

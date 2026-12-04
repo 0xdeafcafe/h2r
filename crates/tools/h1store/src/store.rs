@@ -7,6 +7,7 @@
 //! <store>/halo1/levels/<stem>.toml   a level's entry
 //! <store>/halo1/errors.txt           per level: its named conversion errors
 //! <store>/halo1/revision             SHA-256 over the index and the level entries
+//! <store>/halo1/converter            the converters' version the sources were imported under
 //! ```
 //!
 //! Changes are kept in memory until [`Store::commit`] (or a call that
@@ -80,6 +81,19 @@ enum ErrLine {
     Error { level: String, key: TagKey, why: String },
     /// This level's closure reaches an errored key.
     Refused { level: String, key: TagKey },
+}
+
+/// A recorded source file ([`Store::sources`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SourceInfo {
+    /// Disc or Custom Edition.
+    pub kind: SourceKind,
+    /// The file's name.
+    pub name: String,
+    /// Its SHA-256, hex.
+    pub sha256: String,
+    /// The levels it gave.
+    pub levels: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -301,6 +315,58 @@ impl Store {
         &mut self.repo
     }
 
+    /// The recorded sources: kind, file name, SHA-256 (hex) and levels.
+    pub fn sources(&self) -> Vec<SourceInfo> {
+        self.sources
+            .iter()
+            .map(|s| SourceInfo {
+                kind: s.kind,
+                name: s.name.clone(),
+                sha256: s.sha256.clone(),
+                levels: s.levels.clone(),
+            })
+            .collect()
+    }
+
+    /// Whether this file of `kind` was imported already: its SHA-256 is
+    /// recorded and the store's converter version is `converter`.
+    pub fn source_done(&self, kind: SourceKind, sha256: &[u8; 32], converter: &str) -> bool {
+        let hex = tags::repo::hex(sha256);
+        self.converter().as_deref() == Some(converter)
+            && self.sources.iter().any(|s| s.kind == kind && s.sha256 == hex)
+    }
+
+    /// The converters' version the sources were imported under.
+    pub fn converter(&self) -> Option<String> {
+        read_opt(&self.dir().join("converter"))
+            .ok()
+            .flatten()
+            .map(|t| t.trim().to_owned())
+    }
+
+    /// Records the converters' version of this import.
+    pub fn set_converter(&mut self, version: &str) -> Result<()> {
+        write_atomic(&self.dir().join("converter"), version.as_bytes())
+    }
+
+    /// Every recorded error line, in order: the level, the key and the
+    /// error's text, or `None` for a level refused because its closure
+    /// reaches the key.
+    pub fn error_lines(&self) -> Vec<(&str, &TagKey, Option<&str>)> {
+        self.errors
+            .iter()
+            .map(|e| match e {
+                ErrLine::Error { level, key, why } => (level.as_str(), key, Some(why.as_str())),
+                ErrLine::Refused { level, key } => (level.as_str(), key, None),
+            })
+            .collect()
+    }
+
+    /// The names of the levels the store holds an entry for, in order.
+    pub fn level_names(&self) -> Vec<String> {
+        self.levels.keys().cloned().collect()
+    }
+
     /// The revision: SHA-256 over the index and the level entries. It moves
     /// when a tag or an entry changes and not otherwise.
     pub fn revision(&self) -> &str {
@@ -441,7 +507,17 @@ impl Store {
         if a == Action::DiscWins {
             *self.disc_wins.entry(source.stem.clone()).or_default() += 1;
         }
+        if a != Action::Convert {
+            self.clear_errors(key);
+        }
         Ok(a)
+    }
+
+    /// A key that is in the store has no recorded error: one from an earlier
+    /// import, since fixed, no longer refuses the levels that reach it.
+    fn clear_errors(&mut self, key: &TagKey) {
+        self.errors
+            .retain(|e| !matches!(e, ErrLine::Error { key: k, .. } if k == key));
     }
 
     /// Stores a converted tag by the dedup rules ("Sources and dedup"):
@@ -482,7 +558,32 @@ impl Store {
                 converter,
                 variant,
             });
+        self.clear_errors(&tag.key);
         Ok(outcome)
+    }
+
+    /// Lists `level` in `errors.txt` as not entered because its closure
+    /// reaches `keys`, each an errored key (a level whose conversion
+    /// failed names its scenario). An entry the level had from an earlier
+    /// import is removed.
+    pub fn refuse_level(&mut self, level: &str, keys: &[TagKey]) -> Result<()> {
+        if self.levels.remove(level).is_some() {
+            let file = self.dir().join("levels").join(format!("{level}.toml"));
+            match std::fs::remove_file(file) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+        self.errors
+            .retain(|e| !matches!(e, ErrLine::Refused { level: l, .. } if l == level));
+        for k in keys {
+            self.errors.push(ErrLine::Refused {
+                level: level.into(),
+                key: k.clone(),
+            });
+        }
+        self.commit()
     }
 
     /// Enters a level, last: after every tag its closure reaches is stored.

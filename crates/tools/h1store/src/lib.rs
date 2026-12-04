@@ -25,4 +25,4 @@ pub use error::{Error, Result};
 pub use inputs::{Inputs, InputsHash};
 pub use level::LevelEntry;
 pub use sources::{LevelKind, Plan, Skipped, Source, SourceKind};
-pub use store::{Action, IndexEntry, Outcome, Store};
+pub use store::{Action, IndexEntry, Outcome, SourceInfo, Store};

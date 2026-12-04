@@ -24,6 +24,7 @@ const H1_USAGE: &str = "usage: h2 h1 info <iso|map> [map]
        h2 h1 sound <iso|map> [map] <tag> --out DIR [--force]
        h2 h1 convert <iso|map> [map] --out DIR [--sandbox h2|h1] [--base MAP]
                      [--disc halo2.iso] [--pinned] [--dry-run] [--force]
+       h2 h1 store status|errors [--data DIR]
 
 info: with a disc and no map, the disc's title and each map's header; with a
 map (a .map file, or a disc and a map name such as a30), its header, tag index
@@ -55,24 +56,40 @@ pinned: every tag laid out anew, raw data copied (docs/formats/tags/tag-schema.m
 disc, the map's name, description and picture come from Halo 1's ui.map. --dry-run does everything but
 write and prints what it would write. See docs/tools/h1/multiplayer/multiplayer.md.";
 
-const IMPORT_USAGE: &str = "usage: h2 import halo1 [halo1.iso] [--data DIR] [--disc halo2.iso]
+const IMPORT_USAGE: &str = "usage: h2 import halo1 [halo1.iso] [--ce DIR]... [--data DIR] [--disc halo2.iso]
+                        [--force] [--only LEVEL]... [--dry-run] [--no-halo2-check]
+       h2 import halo1 --maps [halo1.iso] [--data DIR] [--disc halo2.iso]
                         [--force] [--dry-run] [--copy-source]
 
-Converts the Halo: Combat Evolved disc for the game: its ten campaign levels
-into <data>/campaigns/halo1/ (Campaign, then Halo: Combat Evolved) and each
-multiplayer map, in both sandboxes, into <data>/maps/h1_<map>/ (the
-multiplayer map list). A line per map; a map that fails is reported, any map
-an older converter wrote for it is removed, and the rest go on. <data>/campaigns/halo1/import.stamp records the disc's SHA-256
-and the converter's version, so a rerun converts only what is missing or
-stale; --force converts everything again. `h2 play`, `h2 run` and `h2 serve`
-run this by themselves when halo1.iso is next to the Halo 2 disc.
+Imports Halo: Combat Evolved into the tag store (<data>/tags): every asset
+once under halo1\\, and each level as a scenario with its BSPs. Per source,
+in order (the disc's maps: campaign in level order, then multiplayer by name;
+then Custom Edition maps by name), it converts the assets, the objects, then
+the level, and prints a line per map: the keys new, reused, variant and
+skipped for the disc's, the conversion errors, and whether the level is
+listed. A level whose closure reaches a tag that did not convert is not
+listed and the error is named (`h2 h1 store errors`); the other levels
+import. A Custom Edition map whose level the disc has is skipped. The exit
+status is non-zero when a level is not listed.
 
-The disc defaults to disc/halo1.iso; --data to the data root, as for
-`h2 play`; --disc (the Halo 2 disc, whose maps are the bases) to $H2_DISC,
-else halo2.iso beside the Halo 1 disc, else disc/halo2.iso. --copy-source
-also copies the disc's campaign maps as they are (compressed) into
+--ce DIR is a folder of your Custom Edition maps with bitmaps.map, sounds.map
+and loc.map beside them (or in its maps/ folder); default halo1-ce/ beside
+the Halo 2 disc when it is there. The disc defaults to disc/halo1.iso and may
+be absent when --ce is given. Halo 2 must be extracted into the store first
+(`h2 tags extract`); --no-halo2-check imports without it, and no level is then
+listed. --disc is the Halo 2 disc (the bases): $H2_DISC, else halo2.iso beside
+the Halo 1 disc, else disc/halo2.iso. A source whose SHA-256 is recorded
+under the current converters is skipped; --force converts every source
+again; --only converts the named levels. --data is the data root, as for
+`h2 play`.
+
+--maps is the older import: the ten campaign levels into
+<data>/campaigns/halo1/ and each multiplayer map, in both sandboxes, into
+<data>/maps/h1_<map>/, recorded in import.stamp. `h2 play`, `h2 run` and
+`h2 serve` run it by themselves when halo1.iso is next to the Halo 2 disc.
+--copy-source also copies the disc's campaign maps as they are into
 <data>/campaigns/halo1/source/ with a SHA-256 manifest. See
-docs/tools/h1/campaign/campaign.md.";
+docs/tools/h1/asset-store.md and docs/tools/h1/campaign/campaign.md.";
 
 /// Where an import writes, under the data root.
 const SOURCE_DIR: [&str; 3] = ["campaigns", "halo1", "source"];
@@ -90,6 +107,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
         "bitmap" => bitmap(rest),
         "sound" => sound(rest),
         "convert" => convert(rest),
+        "store" => crate::h1_store_import::run_store(rest),
         "-h" | "--help" => {
             println!("{H1_USAGE}");
             Ok(())
@@ -461,6 +479,14 @@ pub struct ImportArgs {
     pub force: bool,
     pub dry_run: bool,
     pub copy_source: bool,
+    /// Custom Edition folders (`--ce`).
+    pub ce: Vec<PathBuf>,
+    /// Levels to import (`--only`); none is all.
+    pub only: Vec<String>,
+    /// The older per-map import (`--maps`).
+    pub maps: bool,
+    /// Import without Halo 2 extracted into the store.
+    pub no_halo2_check: bool,
 }
 
 pub fn parse_import(args: &[String], default_iso: PathBuf) -> Result<ImportArgs, String> {
@@ -471,6 +497,10 @@ pub fn parse_import(args: &[String], default_iso: PathBuf) -> Result<ImportArgs,
         force: false,
         dry_run: false,
         copy_source: false,
+        ce: Vec::new(),
+        only: Vec::new(),
+        maps: false,
+        no_halo2_check: false,
     };
     let mut iso = None;
     let mut it = args.iter();
@@ -485,6 +515,12 @@ pub fn parse_import(args: &[String], default_iso: PathBuf) -> Result<ImportArgs,
             "--force" => a.force = true,
             "--dry-run" => a.dry_run = true,
             "--copy-source" => a.copy_source = true,
+            "--ce" => a.ce.push(PathBuf::from(
+                it.next().ok_or("--ce needs a folder of Custom Edition maps")?,
+            )),
+            "--only" => a.only.push(it.next().ok_or("--only needs a level, such as a30")?.clone()),
+            "--maps" => a.maps = true,
+            "--no-halo2-check" => a.no_halo2_check = true,
             s if s.starts_with("--") => return Err(format!("unknown option {s}")),
             _ if iso.is_none() => iso = Some(PathBuf::from(arg)),
             _ => return Err(format!("unexpected argument {arg}")),
@@ -582,6 +618,9 @@ fn import(args: &[String]) -> Result<()> {
         .data
         .clone()
         .unwrap_or_else(content::store::default_data_root);
+    if !a.maps {
+        return import_store(&a, &data);
+    }
     if a.copy_source {
         let mut iso = crate::open_iso(&a.iso)?;
         let out = OutDir::new(&data, a.force)?.protecting(&a.iso);
@@ -617,6 +656,48 @@ fn import(args: &[String]) -> Result<()> {
         bail!(
             "{} map(s) failed; the rest are in place. `h2 import halo1 --force` tries everything again",
             sum.failed
+        );
+    }
+    Ok(())
+}
+
+/// `h2 import halo1` into the tag store ([`crate::h1_store_import`]).
+fn import_store(a: &ImportArgs, data: &Path) -> Result<()> {
+    let h2 = import_h2_disc(
+        a,
+        std::env::var_os("H2_DISC").map(PathBuf::from),
+        crate::repo_root().join("disc").join("halo2.iso"),
+    );
+    let mut ce = a.ce.clone();
+    if ce.is_empty()
+        && let Some(beside) = h2.parent().map(|p| p.join("halo1-ce"))
+        && beside.is_dir()
+    {
+        ce.push(beside);
+    }
+    let sum = crate::h1_store_import::import(
+        &crate::h1_store_import::Request {
+            iso: Some(&a.iso),
+            ce: &ce,
+            data,
+            h2_disc: &h2,
+            force: a.force,
+            only: &a.only,
+            need_halo2: !a.no_halo2_check,
+            dry_run: a.dry_run,
+        },
+        &mut |s| println!("{s}"),
+    )?;
+    println!(
+        "{} level(s) listed, {} not listed; store {}",
+        sum.entered(),
+        sum.refused(),
+        boot::store_status::root(data).display()
+    );
+    if sum.refused() > 0 {
+        bail!(
+            "{} level(s) not listed; `h2 h1 store errors` names why. The other levels are in place",
+            sum.refused()
         );
     }
     Ok(())
@@ -1297,8 +1378,22 @@ mod tests {
                 force: true,
                 dry_run: false,
                 copy_source: false,
+                ce: Vec::new(),
+                only: Vec::new(),
+                maps: false,
+                no_halo2_check: false,
             }
         );
+        let a = parse_import(
+            &s(&["--ce", "a", "--ce", "b", "--only", "a30", "--maps", "--no-halo2-check"]),
+            d.clone(),
+        )
+        .unwrap();
+        assert_eq!(a.ce, [PathBuf::from("a"), PathBuf::from("b")]);
+        assert_eq!(a.only, ["a30"]);
+        assert!(a.maps && a.no_halo2_check);
+        assert!(parse_import(&s(&["--ce"]), d.clone()).is_err());
+        assert!(parse_import(&s(&["--only"]), d.clone()).is_err());
         let a = parse_import(&s(&["--disc", "h2.iso", "--copy-source"]), d.clone()).unwrap();
         assert_eq!(
             (a.disc, a.copy_source),
