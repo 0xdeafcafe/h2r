@@ -419,6 +419,9 @@ impl Studio {
                         frame::Scope::Everywhere => ui.text_disabled(format!("EDITS GO TO  {package}")),
                     },
                 }
+                if let Address::Tag { key, .. } = &l.address {
+                    super::bring::strip(ui, app, &::workspace::edits::key_text(key));
+                }
                 let cursor = app.frame.chain.cursor;
                 for (i, (id, label)) in lenses(&l.address).into_iter().enumerate() {
                     if i > 0 {

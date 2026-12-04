@@ -267,3 +267,40 @@ fn receipt(app: &mut App, p: &P) -> Reply {
         "receipt": serde_json::to_value(&r).unwrap_or(Value::Null),
     }))
 }
+
+/// `tag.new_from` and `tag.take`: a copy of a tag as a new tag, and a tag
+/// taken from one map into maps that lack it, each a patch in the write
+/// target. With `preflight` the closure of every map is counted and nothing
+/// is written; without it the patch is written only when every closure can
+/// be (a blocker is REFUSED, named).
+pub fn bring(app: &mut App, method: &str, p: &P) -> Reply {
+    let pkg = package(app, p)?;
+    let tag = tag_param(p)?;
+    let key = ::workspace::edits::parse_key(&tag).map_err(|e| err(code::INVALID_PARAMS, e))?;
+    let maps = match maps_param(p)? {
+        Some(m) => m,
+        None => app
+            .bring_default_maps()
+            .map_err(|e| err(code::INVALID_PARAMS, e))?,
+    };
+    let mut preview = if method == m::TAG_TAKE {
+        let from = app
+            .bring_donor(&key, p.opt_str("from")?)
+            .map_err(refused)?;
+        app.bring_preview_take(&pkg, &key, &from, maps)
+    } else {
+        let to = p.str("path")?.to_owned();
+        app.bring_preview_copy(&pkg, &key, &to, maps)
+    }
+    .map_err(refused)?;
+    preview.patch.label = p.opt_str("label")?.map(str::to_owned);
+    let mut v = preview.json();
+    if p.get("preflight").and_then(Value::as_bool).unwrap_or(false) {
+        v["wrote"] = json!(false);
+        return Ok(v);
+    }
+    let (_, receipt) = app.bring_write(&preview).map_err(refused)?;
+    v["wrote"] = json!(true);
+    v["receipt"] = receipt_counts(&receipt);
+    Ok(v)
+}

@@ -28,6 +28,7 @@ mod script_variants_tests;
 mod assets_tests;
 mod nodes_tests;
 mod chain_tests;
+mod bring_tests;
 mod patches_tests;
 mod bench_tests;
 mod world_tests;
@@ -275,14 +276,14 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             assets_tests::tree(&app.tags_root());
             assets_tests::package(&t.path("data/packages/kit-test"));
         }
-        m::PATCHES_LIST | m::PATCHES_PICKER | m::PATCHES_ADD | m::PATCHES_RESCOPE | m::PATCHES_REVERT | m::PATCHES_TOGGLE | m::PATCHES_RECEIPT => {
+        m::PATCHES_LIST | m::PATCHES_PICKER | m::PATCHES_ADD | m::PATCHES_RESCOPE | m::PATCHES_REVERT | m::PATCHES_TOGGLE | m::PATCHES_RECEIPT | m::TAG_NEW_FROM | m::TAG_TAKE => {
             // The invented tree of two maps, its Index built, and the package
             // `kit-test`; the calls that change a patch find `p-0001` there.
             assets_tests::tree(&app.tags_root());
             assets_tests::package(&t.path("data/packages/kit-test"));
             app.start_index();
             app.wait_index();
-            if !matches!(name, m::PATCHES_ADD | m::PATCHES_LIST | m::PATCHES_PICKER) {
+            if !matches!(name, m::PATCHES_ADD | m::PATCHES_LIST | m::PATCHES_PICKER | m::TAG_NEW_FROM | m::TAG_TAKE) {
                 call(
                     api,
                     app,

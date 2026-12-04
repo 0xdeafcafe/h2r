@@ -23,8 +23,8 @@
 //! | `set` | an `edits` item of one entry, `maps` the maps that apply | each line's `from`, read from the variant the map holds |
 //! | `block` | an `edits` item of one entry | none |
 //! | `raw` | the `bitmap`, `sound` or `model` item of the tag's group, `replaces` = `was` | the builder's own `replaces` check |
-//! | `new` | a `tag` item | none |
-//! | `take` | nothing: every chosen map is skipped, named | not built |
+//! | `new` | a `tag` item; with `like`, the item's file is derived (`like: <tag>`), so the copy is a new tag over the tag it copies | none |
+//! | `take` | a `tag` item whose file is `take: <map>` (derived): the project build adds the tag and what it reaches that the map lacks | the donor map holds the tag as main content; a map that holds it is skipped |
 //!
 //! A `raw` patch scoped to some maps replaces the tag in those maps only:
 //! each map is built from its own file, so a resource the other maps share
@@ -53,9 +53,6 @@ pub const FILE: &str = "patches.yaml";
 /// The folder of the files the lowering writes (`patches/<id>.yaml`): an
 /// item whose source is under it is derived, and rebuilt from the list.
 pub const DIR: &str = "patches";
-
-/// Why every map of a `take` is skipped.
-pub const TAKE_WHY: &str = "take is not built: bringing a tag into maps that lack it lands with the Bring in slice";
 
 fn yes() -> bool {
     true
@@ -160,6 +157,60 @@ impl Patch {
         }
     }
 
+    /// "New from this": a copy of tag `like` (`<group>:<path>`) under
+    /// `to_path`, in the same group, as a `new` patch whose file the
+    /// lowering derives.
+    pub fn new_from(id: &str, like: &str, to_path: &str, maps: Maps) -> Result<Self, String> {
+        parse_group_ref(like)?;
+        let group = like.split(':').next().unwrap_or_default();
+        let to = to_path.trim().replace('/', "\\");
+        if to.is_empty() {
+            return Err("the new tag needs a path".into());
+        }
+        if like.split_once(':').is_some_and(|(_, p)| p == to) {
+            return Err(format!("{like} is the tag to copy: the copy needs another path"));
+        }
+        Ok(Self {
+            id: id.to_owned(),
+            label: None,
+            tag: format!("{group}:{to}"),
+            maps,
+            on: true,
+            block: Vec::new(),
+            set: Vec::new(),
+            raw: None,
+            new: Some(NewOp {
+                source: derived_tag_source(id, group),
+                like: Some(like.to_owned()),
+            }),
+            take: None,
+        })
+    }
+
+    /// "Bring into": tag `tag` taken from map `from`, which holds it as its
+    /// main content (`hash` names a variant otherwise).
+    pub fn take(id: &str, tag: &str, from: &str, hash: Option<String>, maps: Maps) -> Result<Self, String> {
+        parse_group_ref(tag)?;
+        if from.trim().is_empty() {
+            return Err("take names no map to take from".into());
+        }
+        Ok(Self {
+            id: id.to_owned(),
+            label: None,
+            tag: tag.to_owned(),
+            maps,
+            on: true,
+            block: Vec::new(),
+            set: Vec::new(),
+            raw: None,
+            new: None,
+            take: Some(TakeOp {
+                from: from.trim().to_owned(),
+                hash,
+            }),
+        })
+    }
+
     /// The op the patch holds: exactly one kind of line.
     pub fn op(&self) -> Result<OpKind, String> {
         let held: Vec<OpKind> = [
@@ -229,6 +280,15 @@ impl Patch {
         {
             return Err(format!("patch {}: maps lists no map", self.id));
         }
+        if let Some(like) = self.new.as_ref().and_then(|n| n.like.as_ref()) {
+            let (g, _) = parse_group_ref(like).map_err(|e| format!("patch {}: like: {e}", self.id))?;
+            if g != group {
+                return Err(format!("patch {}: a copy is a tag of the group it copies", self.id));
+            }
+        }
+        if self.take.as_ref().is_some_and(|t| t.from.trim().is_empty()) {
+            return Err(format!("patch {}: take names no map", self.id));
+        }
         if op == OpKind::Raw {
             let ok = [b"bitm", b"snd!", b"mode"].iter().any(|g| **g == group.0);
             if !ok {
@@ -248,6 +308,12 @@ pub fn maps_word(maps: &Maps) -> String {
         Maps::Scope(s) => s.word().to_owned(),
         Maps::Names(n) => n.join(", "),
     }
+}
+
+/// The file a derived `new` or `take` patch writes: `patches/<id>.<group>.yaml`
+/// (the group is the file's second extension, as a `tag` item reads it).
+fn derived_tag_source(id: &str, group: &str) -> String {
+    format!("{DIR}/{id}.{group}.yaml")
 }
 
 fn plain_id(id: &str) -> bool {
@@ -446,8 +512,28 @@ pub fn resolve(patch: &Patch, world: &World, guard: &mut Guard<'_>) -> Result<Re
             }
         }
         OpKind::Take => {
+            let take = patch.take.as_ref().expect("op is take");
+            // The donor must hold the tag as its main content: the build
+            // reads the tree's main file.
+            let refusal = match world.find(&take.from).map(|(_, i)| i.tags.get(&key)) {
+                None => Some(format!("no map {}", take.from)),
+                Some(None) => Some(format!("{} does not hold it", take.from)),
+                Some(Some(Some(v))) => Some(format!(
+                    "{} holds a variant of it ({v}): only main content is taken",
+                    take.from
+                )),
+                Some(Some(None)) => None,
+            };
             for m in &chosen {
-                out.insert(m.clone(), Outcome::Skipped(TAKE_WHY.to_owned()));
+                let o = match (world.maps.get(m), &refusal) {
+                    (None, _) => Outcome::Lacks,
+                    (Some(_), Some(why)) => Outcome::Skipped(why.clone()),
+                    (Some(i), None) if i.tags.contains_key(&key) => {
+                        Outcome::Skipped("the map holds it already".to_owned())
+                    }
+                    (Some(_), None) => Outcome::Applies,
+                };
+                out.insert(m.clone(), o);
             }
         }
         OpKind::Set | OpKind::Block | OpKind::Raw => {
@@ -639,6 +725,12 @@ pub fn lower(
             }
             OpKind::New => {
                 let new = p.new.as_ref().expect("op is new");
+                if let Some(like) = &new.like
+                    && new.source.strip_prefix(DIR).is_some_and(|r| r.starts_with('/'))
+                {
+                    out.files
+                        .insert(new.source.clone(), format!("like: '{like}'\n").into_bytes());
+                }
                 out.items.push(item(
                     Kind::Tag,
                     new.source.clone(),
@@ -646,7 +738,18 @@ pub fn lower(
                     None,
                 ));
             }
-            OpKind::Take => {}
+            OpKind::Take => {
+                let take = p.take.as_ref().expect("op is take");
+                let group = p.tag.split(':').next().unwrap_or_default();
+                let source = derived_tag_source(&p.id, group);
+                let mut body = format!("take: '{}'\n", take.from);
+                if let Some(h) = &take.hash {
+                    body.push_str(&format!("hash: '{h}'\n"));
+                }
+                out.files.insert(source.clone(), body.into_bytes());
+                out.items
+                    .push(item(Kind::Tag, source, Some(path_of(&p.tag)?), None));
+            }
         }
     }
     Ok((out, receipt))

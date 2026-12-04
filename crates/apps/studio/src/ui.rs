@@ -31,6 +31,7 @@ mod native_menu;
 mod history;
 mod package;
 mod package_bar;
+mod bring;
 mod patches;
 mod perf_overlay;
 mod play;

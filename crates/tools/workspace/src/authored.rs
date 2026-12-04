@@ -66,7 +66,17 @@ pub fn make(
     candidates: &[TagKey],
     below: &mut dyn TagSource,
 ) -> Result<Option<Made>, String> {
-    let items = tag_items(packages, name);
+    // A taken tag is the tree's own ([`take_keys`]); it is not built here.
+    let items: Vec<_> = tag_items(packages, name)
+        .into_iter()
+        .filter(|(p, _, item)| {
+            !item
+                .source
+                .as_ref()
+                .and_then(|s| p.files.get(s))
+                .is_some_and(|b| crate::tagitem::taken(b).is_some())
+        })
+        .collect();
     if items.is_empty() {
         return Ok(None);
     }
@@ -114,6 +124,29 @@ pub fn make(
         fingerprint: h.finish().to_string(),
         tags,
     }))
+}
+
+/// The tags the `tag` items of map `name` take from other maps
+/// (`take: <map>` in the item's file): each tag's key and the map it comes
+/// from. A file that is not a tag item's, or that names no group, is the
+/// error.
+pub fn take_keys(packages: &[Loaded], name: &str) -> Result<Vec<(TagKey, String)>, String> {
+    let mut out: Vec<(TagKey, String)> = Vec::new();
+    for (p, i, item) in tag_items(packages, name) {
+        let Some(source) = item.source.as_ref().and_then(|s| p.files.get(s)) else {
+            continue;
+        };
+        let Some((from, _)) = crate::tagitem::taken(source) else {
+            continue;
+        };
+        let at = what(p, i, item);
+        let key = crate::load::added_tag(item)
+            .ok_or_else(|| format!("{at}: a taken tag needs `tag` and a <path>.<group>.yaml source"))?;
+        if !out.iter().any(|(k, _)| *k == key) {
+            out.push((key, from));
+        }
+    }
+    Ok(out)
 }
 
 /// Keep `made` under `<workspace>/generated/<fingerprint>/` (written once;

@@ -66,7 +66,25 @@ struct TagFile {
     fields: Mapping,
     #[serde(default)]
     borrow: Vec<Borrow>,
+    /// A taken tag: the map it is taken from. The file holds nothing
+    /// else (`hash` apart): the receiving map's tree supplies the tag.
+    #[serde(default)]
+    take: Option<String>,
+    /// The donor's variant, when it is not the main content.
+    #[serde(default)]
+    hash: Option<String>,
 }
+
+/// A `tag` item's file that takes a tag from another map instead of building
+/// one (`take: <map>`): the map and the variant. `None` for a file that
+/// builds a tag, or that does not parse.
+pub fn taken(source: &[u8]) -> Option<(String, Option<String>)> {
+    let text = std::str::from_utf8(source).ok()?;
+    let file: TagFile = serde_yaml_ng::from_str(text).ok()?;
+    file.take.map(|from| (from, file.hash))
+}
+
+const TAKEN_WHY: &str = "a taken tag is supplied by the project build from the tree, not built on a map";
 
 /// One `borrow` entry.
 #[derive(Debug, Deserialize)]
@@ -118,6 +136,9 @@ fn sets(file: &TagFile) -> Result<Vec<(&str, &Value)>, String> {
 
 pub fn check(job: &Job<'_>) -> Result<(), Failure> {
     let (group, _, file) = parse(job)?;
+    if file.take.is_some() {
+        return Ok(());
+    }
     let def = def_of(group)?;
     if let Some(like) = &file.like {
         let (g, _) = parse_group_ref(like)?;
@@ -245,6 +266,9 @@ fn fourcc(g: FourCC) -> String {
 
 pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
     let (group, path, file) = parse(job)?;
+    if file.take.is_some() {
+        return Err(format!("tag {}: {TAKEN_WHY}", Cx::key(group, &path)).into());
+    }
     let key = Cx::key(group, &path);
     // An override takes the asset at `key`; anything else adds a free path.
     let over = match job.item.replaces.as_deref() {
@@ -313,6 +337,9 @@ pub(crate) fn loose(
 ) -> Result<tags::repo::LooseTag, Failure> {
     let (group, path, file) = parse(job)?;
     let key = Cx::key(group, &path);
+    if file.take.is_some() {
+        return Err(format!("tag {key}: {TAKEN_WHY}").into());
+    }
     if job.item.replaces.is_some() {
         return Err(format!(
             "tag {key}: `replaces` overrides an asset by its asset hash, which the tree build does not check yet: build this package's map from the disc"

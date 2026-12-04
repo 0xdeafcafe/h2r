@@ -241,6 +241,33 @@ resource several maps share because a build is per map: its item names the
 maps, and the build of another map never reads it. A `set`, and a `block`
 on a `scnr`, takes effect live; the other ops need a reload.
 
+#### New from this and Bring into
+
+`new` and `take` put a tag into maps that do not hold it
+(`app/patch_store/bring.rs`, `workspace::reach`). Each is a patch whose
+package item is a `tag` item with a file derived from the list
+(`patches/<id>.<group>.yaml`):
+
+| Op | The file | The build |
+|---|---|---|
+| `new` with `like` (**New from this**) | `like: '<group>:<path>'`: the authored layer makes the copy over the tree | the copy is added; what it names that the map lacks is added with it |
+| `take` (**Bring into**) | `take: '<map>'`: the authored layer skips it | `project::open_stack` names it (a `taken` layer, in the build key) and checks the tree holds it; a fresh closure takes it as a root and an onto build adds it with what it reaches (`onto_retail_adding`) |
+
+The package holds the key and the donor map, never the disc's bytes: the
+tree supplies them. A donor must hold the tag as its main content (a map
+that holds only a variant of it is skipped, named), and a map that holds the
+tag already is skipped.
+
+Before anything is written, `workspace::reach` walks the closure over each
+map the patch applies to, stopping at a tag the map holds: the tags added,
+the bytes of local raw resources copied in, the shared-cache pointers kept,
+and what blocks the write, named: a tag in no layer, one not held exactly
+(an alias, losses, a BSP region), a `snd!` (an onto build does not place a
+sound) and, for a copy, a group with no definition. A write with a blocker
+is refused and nothing is written. A raw resource that points into
+`single_player_shared.map` is listed as a note: the build keeps the
+pointer, and whether a multiplayer session reads it is checked on a game.
+
 Every edit of the document is written through the same journal
 (`edit_target::sync_edit_lines`): the tag's touched lines update or create
 `set` patches, and an undo back to the original removes them. An edit is
