@@ -2,9 +2,11 @@
 //! "`h2 vr`"). It is `h2 play` with the VR defaults filled in (the VR data
 //! directory, the head pose server on 8765 with the USB route to the
 //! headset, the agent socket), a check that a headset is there, and the
-//! session's motion recording saved when the run ends. `--range` lays the
-//! level's weapons on the floor in front of the player and stands a few
-//! enemies down the range ([`range`]).
+//! session's motion recording saved when the run ends. `--range` plays the
+//! weapon range map ([`range_map`]: the `range` template built headless
+//! and served for its base's level); on a campaign level (`--level`) it
+//! lays the level's weapons on the floor in front of the player and stands
+//! a few enemies down the range ([`range`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -15,6 +17,7 @@ use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
 mod range;
+mod range_map;
 
 use range::{Pose, Squad, TagRow};
 
@@ -30,14 +33,18 @@ skips the check and the route). The motion recording is saved on exit and on
 Ctrl-C (vr.record.save, vr-recordings/ in the cache directory).
 
 --level MAP   boots straight into a level
---range       weapon range: every weapon tag the map holds on the floor in a row
-              in front of the player, about 0.6 apart, and a few enemies 15 to
-              25 units ahead. Default level: 06b_floodzone";
+--range       weapon range: a multiplayer test map built from the `range` template
+              into <data>/range-map when it is missing or stale (it needs the
+              disc): a waist-high bench of every multiplayer weapon two units
+              ahead of the spawn, 0.6 apart, and target walls and pillars at 10,
+              25 and 45 units. With --level MAP the range is that level instead:
+              its weapons on the floor in a row ahead of the player and a few
+              enemies 15 to 25 units ahead.";
 
-/// The level `--range` boots when none is given: of the campaign maps, the
-/// one whose tag list (`<data>/tags/maps/*.txt`) holds the most `weap` tags
-/// (37, against 35 for 05a_deltaapproach and 03b_newmombasa), and enemy
-/// squads of several characters.
+/// The level `--range` falls back to when the range map cannot be built: of
+/// the campaign maps, the one whose tag list (`<data>/tags/maps/*.txt`)
+/// holds the most `weap` tags (37, against 35 for 05a_deltaapproach and
+/// 03b_newmombasa), and enemy squads of several characters.
 const RANGE_LEVEL: &str = "06b_floodzone";
 
 const HEAD_POSE_PORT: &str = "8765";
@@ -53,6 +60,9 @@ const GAMEPLAY_WAIT: Duration = Duration::from_secs(600);
 struct Options {
     level: Option<String>,
     range: bool,
+    /// `--range` with no `--level`: the range map is played ([`range_map`]),
+    /// its level the base the map stands in for.
+    range_map: bool,
     no_adb: bool,
     data: Option<PathBuf>,
     /// Arguments for `h2 play`, in order (the disc among them).
@@ -79,9 +89,7 @@ impl Options {
                 _ => o.play.push(a),
             }
         }
-        if o.range && o.level.is_none() {
-            o.level = Some(RANGE_LEVEL.to_owned());
-        }
+        o.range_map = o.range && o.level.is_none();
         Ok(o)
     }
 
@@ -95,6 +103,46 @@ impl Options {
             args.push(level.clone());
         }
         args
+    }
+}
+
+/// The disc `h2 play` is run on: the first argument that is no flag, else
+/// `$H2_DISC`.
+fn disc_of(play: &[String]) -> Option<PathBuf> {
+    play.iter()
+        .find(|a| !a.starts_with('-'))
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("H2_DISC").map(PathBuf::from))
+}
+
+/// Builds the range map if it is missing or stale and points the game at
+/// it: `H2_MAP_DIR` serves it for its base's level, which becomes the level.
+/// On failure the run goes on the campaign level with the weapons laid at
+/// run time, and says why.
+fn prepare_range_map(opts: &mut Options, data: &Path) {
+    let served = disc_of(&opts.play)
+        .context("no disc: give one as the first argument or set H2_DISC")
+        .and_then(|disc| range_map::ensure(&disc, data));
+    match served {
+        Ok(s) => {
+            eprintln!(
+                "h2 vr: weapon range map {} in {}: {} weapons on the bench, no enemies (a multiplayer map has no squads)",
+                if s.built { "built" } else { "is current" },
+                s.dir.display(),
+                s.weapons,
+            );
+            // SAFETY: called from `run` before it starts any thread of its
+            // own; the build's workers are idle.
+            unsafe { std::env::set_var("H2_MAP_DIR", &s.dir) };
+            opts.level = Some(s.level);
+        }
+        Err(e) => {
+            eprintln!(
+                "h2 vr: the weapon range map was not built ({e:#}); playing {RANGE_LEVEL} with its weapons laid at run time"
+            );
+            opts.range_map = false;
+            opts.level = Some(RANGE_LEVEL.to_owned());
+        }
     }
 }
 
@@ -197,9 +245,13 @@ fn save_recording(name: &str, say: bool) {
 }
 
 pub fn run(args: Vec<String>) -> Result<()> {
-    let opts = Options::parse(args)?;
+    let mut opts = Options::parse(args)?;
     if !opts.no_adb {
         check_headset()?;
+    }
+    if opts.range_map {
+        let data = opts.data.clone().unwrap_or_else(vr_data_dir);
+        prepare_range_map(&mut opts, &data);
     }
     set_default("H2_HEAD_POSE", HEAD_POSE_PORT);
     if !opts.no_adb {
@@ -221,7 +273,9 @@ pub fn run(args: Vec<String>) -> Result<()> {
             save_recording(&name, false);
         }
     });
-    if opts.range {
+    // The range map has its weapons on the bench and no squads to place; a
+    // campaign level has the weapons and enemies laid at run time.
+    if opts.range && !opts.range_map {
         let _ = std::thread::Builder::new().name("vr-range".into()).spawn(move || {
             match build_range(&socket) {
                 Ok(report) => eprintln!("{report}"),
@@ -387,17 +441,29 @@ mod tests {
     }
 
     #[test]
-    fn range_alone_picks_the_range_level() {
+    fn range_alone_chooses_the_range_map() {
+        // The level is filled in once the map is built: it is the level the
+        // map stands in for.
         let o = Options::parse(args(&["--range"])).unwrap();
-        assert_eq!(o.level.as_deref(), Some(RANGE_LEVEL));
-        assert!(o.range);
+        assert!(o.range && o.range_map);
+        assert_eq!(o.level, None);
     }
 
     #[test]
-    fn a_level_given_wins_and_no_range_means_no_default_level() {
+    fn a_level_given_wins_and_no_range_means_no_range_map() {
         let o = Options::parse(args(&["--range", "--level", "03a_oldmombasa"])).unwrap();
         assert_eq!(o.level.as_deref(), Some("03a_oldmombasa"));
-        assert_eq!(Options::parse(args(&[])).unwrap().level, None);
+        assert!(o.range && !o.range_map, "the range is that level's, laid at run time");
+        let o = Options::parse(args(&[])).unwrap();
+        assert_eq!((o.level, o.range, o.range_map), (None, false, false));
+        let o = Options::parse(args(&["--level", "03a_oldmombasa"])).unwrap();
+        assert!(!o.range_map);
+    }
+
+    #[test]
+    fn the_disc_is_the_first_argument_that_is_no_flag() {
+        assert_eq!(disc_of(&args(&["/d/halo2.iso", "--fullscreen"])), Some(PathBuf::from("/d/halo2.iso")));
+        assert_eq!(disc_of(&args(&["--fullscreen", "/d/x.iso"])), Some(PathBuf::from("/d/x.iso")));
     }
 
     #[test]

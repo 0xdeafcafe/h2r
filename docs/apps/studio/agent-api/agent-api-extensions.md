@@ -502,7 +502,7 @@ opens the map.
 |---|---|
 | `name` | the title; the map name is its lowercase form, `_` for spaces (`Big Yard` is `big_yard`) |
 | `kind` | `multiplayer` (default) or `campaign` |
-| `template` | `courtyard` (default) or `empty`: a template of `content/new-map`; its `structure` is the block-out document built into the level, its `pieces` are placed crates |
+| `template` | `courtyard` (default), `empty` or `range` (the weapon range for `h2 vr --range`): a template of `content/new-map`; its `structure` is the block-out document built into the level, its `pieces` are placed crates |
 | `replace` | overwrite a package of that name |
 
 It answers `{name, kind, dir, map_id, scenario, opened}`. Pass `map_id`

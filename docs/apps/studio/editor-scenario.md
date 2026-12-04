@@ -312,7 +312,13 @@ boots and plays at once: a derived package (`[base] derived = true`) in
 `starter_map` crate. The window runs it on a thread
 (`app/new_map.rs`) and opens the map when it is done.
 
-The template is data, not code: `content/new-map/courtyard.yaml` (and `empty.yaml`, a floor plate alone). Its `structure` is a block-out document ([blockout.md](blockout.md)); its `pieces` are crates.
+The template is data, not code: `content/new-map/courtyard.yaml` (and `empty.yaml`, a floor plate alone, and `range.yaml`, below). Its `structure` is a block-out document ([blockout.md](blockout.md)); its `pieces` are crates.
+
+| Template | Is |
+|---|---|
+| `courtyard` (default) | a walled yard with a ramp, a platform, two pillars and three cover crates; every retail mode starts |
+| `empty` | a floor plate under the sky; every retail mode starts |
+| `range` | the weapon range: a lit floor 20 u wide and 61 u long with low side walls, a waist-high bench across the lane 2 u ahead of the spawn with every multiplayer weapon of the base laid on it 0.6 u apart, target walls and pillars at 10, 25 and 45 u, four cover crates and a Warthog at the far end. Slayer starts (it claims no other mode). `h2 vr --range` builds it with no Studio and serves it for its base's level ([vr-head-look.md](../../extensions/game/vr-head-look.md#the-weapon-range)) |
 
 | Step | What it makes | Code |
 |---|---|---|

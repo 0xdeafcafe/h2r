@@ -1,0 +1,141 @@
+# The weapon range File > New map builds (docs/apps/studio/editor.md, "New
+# maps"; starter_map::template; `h2 vr --range`, docs/extensions/game/
+# vr-head-look.md). A lit floor 20 u wide and 61 u long with low side walls,
+# the player at the south end, a waist-high bench two units ahead with every
+# multiplayer weapon the base holds laid on it, and target walls and pillars
+# at 10, 25 and 45 u. Data only: sizes, places and tag paths.
+#
+# World units (1 = 3.048 m): +x down the range, +y left, +z up; facings in
+# degrees counter-clockwise from +x. The player stands at the origin. Piece
+# sizes are block-out units, a hundredth of a world unit.
+
+name: range
+title: Weapon range
+description: A lit lane with a bench of every weapon two units ahead of the spawn, and target walls and pillars at 10, 25 and 45 units, for testing how a weapon is held.
+
+# The one bay's floor is a square 64 u across centred on the lane, so the
+# sun and sky fill light every brush; the level itself is `structure` below.
+ground:
+  floor: { size: 64, label_every: 8, texels: 1024 }
+  lights:
+    sun: { azimuth: 215, elevation: 50, color: [1.0, 0.95, 0.85], power: 1.0 }
+    fill: [0.26, 0.30, 0.38]
+    flat: 1.0
+    dark: 0.03
+  bays:
+    - { name: lane, origin: [26.72, 0, 0], light: day }
+  spawn: { at: [-26.72, 0], facing: 0 }
+  subject: { at: [0, 0], radius: 1 }
+  pads: { first: [0, 0], step: [1, 0], count: 0, radius: 0.5 }
+  references: []
+  cameras:
+    fov: 70
+    aim: 0.3
+    eyes: []
+    orbit: { count: 1, radius: 2, height: 0.6 }
+
+# The level. A brush is at most 20.48 u an axis, so the floor is three plates
+# end to end: x from -4.0 to 57.44, y from -10.24 to 10.24, top at z 0.
+structure:
+  grid: 16
+  brushes:
+    - { id: floor-a, kind: floor, shape: floor_plate, size: [2048, 2048, 16], at: [-4.0, -10.24, -0.16] }
+    - { id: floor-b, kind: floor, shape: floor_plate, size: [2048, 2048, 16], at: [16.48, -10.24, -0.16] }
+    - { id: floor-c, kind: floor, shape: floor_plate, size: [2048, 2048, 16], at: [36.96, -10.24, -0.16] }
+    # Low side walls, a wall behind the player and a tall one at the far end.
+    - { id: side-left-a, kind: wall, shape: wall, size: [2048, 32, 64], at: [-4.0, 10.24, 0] }
+    - { id: side-left-b, kind: wall, shape: wall, size: [2048, 32, 64], at: [16.48, 10.24, 0] }
+    - { id: side-left-c, kind: wall, shape: wall, size: [2048, 32, 64], at: [36.96, 10.24, 0] }
+    - { id: side-right-a, kind: wall, shape: wall, size: [2048, 32, 64], at: [-4.0, -10.56, 0] }
+    - { id: side-right-b, kind: wall, shape: wall, size: [2048, 32, 64], at: [16.48, -10.56, 0] }
+    - { id: side-right-c, kind: wall, shape: wall, size: [2048, 32, 64], at: [36.96, -10.56, 0] }
+    - { id: wall-back, kind: wall, shape: wall, size: [32, 2048, 96], at: [-4.32, -10.24, 0] }
+    - { id: wall-far, kind: wall, shape: wall, size: [32, 2048, 256], at: [57.44, -10.24, 0] }
+    # The bench: waist high (0.34 u, about 1 m), across the lane, 2 u ahead of
+    # the player. Its top is 9.6 u long for a row of weapons 0.6 u apart.
+    - { id: bench, kind: bench, shape: block, size: [60, 960, 34], at: [2.0, -4.8, 0] }
+    # Target walls and pillars at 10, 25 and 45 u down the range.
+    - { id: target-10, kind: target, shape: block, size: [24, 320, 192], at: [10.0, -1.6, 0] }
+    - { id: pillar-10-left, kind: pillar, shape: block, size: [128, 128, 256], at: [10.0, 3.72, 0] }
+    - { id: pillar-10-right, kind: pillar, shape: block, size: [128, 128, 256], at: [10.0, -5.0, 0] }
+    - { id: target-25, kind: target, shape: block, size: [24, 640, 256], at: [25.0, -3.2, 0] }
+    - { id: pillar-25-left, kind: pillar, shape: block, size: [128, 128, 256], at: [25.0, 5.72, 0] }
+    - { id: pillar-25-right, kind: pillar, shape: block, size: [128, 128, 256], at: [25.0, -7.0, 0] }
+    - { id: target-45, kind: target, shape: block, size: [24, 480, 320], at: [45.0, -2.4, 0] }
+    - { id: pillar-45-left, kind: pillar, shape: block, size: [128, 128, 256], at: [45.0, 5.72, 0] }
+    - { id: pillar-45-right, kind: pillar, shape: block, size: [128, 128, 256], at: [45.0, -7.0, 0] }
+
+# Cover as crates a Forge session can move.
+pieces:
+  - { name: cover-near, shape: block, size: [128, 128, 96], at: [5.0, 6.0, 0] }
+  - { name: cover-mid, shape: block, size: [192, 64, 96], at: [17.0, -5.0, 0] }
+  - { name: cover-far, shape: block, size: [128, 128, 128], at: [32.0, 4.0, 0] }
+  - { name: cover-long, shape: block, size: [192, 64, 64], at: [38.0, -3.0, 0] }
+
+multiplayer:
+  # The disc map whose globals, shaders and objects the map is built over.
+  base: coagulation
+  biped: 'objects\characters\masterchief\masterchief_mp'
+  scenario: 'scenarios\multi\{name}\{name}'
+  # Slayer starts with the spawns alone: no flags, bombs, balls or hills.
+  modes: [slayer]
+  spawns:
+    - { at: [0, -1.0, 0.05], facing: 0, team: 0 }
+    - { at: [0, 1.0, 0.05], facing: 0, team: 0 }
+    - { at: [-1.5, -2.0, 0.05], facing: 0, team: 0 }
+    - { at: [-1.5, 2.0, 0.05], facing: 0, team: 0 }
+  flags: []
+  # Every weapon a player picks up that coagulation's tag list holds
+  # (data/tags/maps/coagulation.txt), left to right along the bench (+y is the
+  # player's left), 0.6 u apart and centred on y 0. The Warthog stands at the
+  # far end: a multiplayer map needs a vehicle.
+  items:
+    - { tag: 'weap:objects\weapons\rifle\battle_rifle\battle_rifle', at: [2.3, 3.9, 0.39] }
+    - { tag: 'weap:objects\weapons\rifle\smg\smg', at: [2.3, 3.3, 0.39] }
+    - { tag: 'weap:objects\weapons\pistol\magnum\magnum', at: [2.3, 2.7, 0.39] }
+    - { tag: 'weap:objects\weapons\rifle\shotgun\shotgun', at: [2.3, 2.1, 0.39] }
+    - { tag: 'weap:objects\weapons\rifle\sniper_rifle\sniper_rifle', at: [2.3, 1.5, 0.39] }
+    - { tag: 'weap:objects\weapons\support_high\rocket_launcher\rocket_launcher', at: [2.3, 0.9, 0.39] }
+    - { tag: 'weap:objects\weapons\support_low\brute_shot\brute_shot', at: [2.3, 0.3, 0.39] }
+    - { tag: 'weap:objects\weapons\pistol\plasma_pistol\plasma_pistol', at: [2.3, -0.3, 0.39] }
+    - { tag: 'weap:objects\weapons\rifle\plasma_rifle\plasma_rifle', at: [2.3, -0.9, 0.39] }
+    - { tag: 'weap:objects\weapons\rifle\brute_plasma_rifle\brute_plasma_rifle', at: [2.3, -1.5, 0.39] }
+    - { tag: 'weap:objects\weapons\pistol\needler\needler', at: [2.3, -2.1, 0.39] }
+    - { tag: 'weap:objects\weapons\rifle\covenant_carbine\covenant_carbine', at: [2.3, -2.7, 0.39] }
+    - { tag: 'weap:objects\weapons\rifle\beam_rifle\beam_rifle', at: [2.3, -3.3, 0.39] }
+    - { tag: 'weap:objects\weapons\melee\energy_blade\energy_blade', at: [2.3, -3.9, 0.39] }
+    - { tag: 'vehi:objects\vehicles\warthog\warthog', at: [51.0, 0, 0.05], facing: 180 }
+
+campaign:
+  base: 05a_deltaapproach
+  biped: 'objects\characters\masterchief\masterchief'
+  scenario: 'scenarios\solo\{name}\{name}'
+  clear:
+    - { at: '0x48', name: object_names }
+    - { at: '0x158', name: squad_groups }
+    - { at: '0x160', name: squads }
+    - { at: '0x168', name: zones }
+    - { at: '0x170', name: mission_scenes }
+    - { at: '0x178', name: character_palette }
+    - { at: '0x1a0', name: conversations }
+    - { at: '0x1b8', name: scripts }
+    - { at: '0x1c0', name: script_globals }
+    - { at: '0x1c8', name: script_references }
+    - { at: '0x1d8', name: scripting_data }
+    - { at: '0x230', name: kill_triggers }
+    - { at: '0x240', name: orders }
+    - { at: '0x248', name: ai_triggers }
+    - { at: '0x290', name: cluster_data }
+  start: { at: [0, 0, 0.05], facing: 0 }
+  ai:
+    character: 'objects\characters\elite\ai\elite'
+    team: 3
+    squad: { name: range_elites, count: 2, at: [30.0, 0, 0.05], facing: 180 }
+    zone:
+      name: range
+      firing_positions:
+        - [28.0, -3.0, 0.05]
+        - [28.0, 3.0, 0.05]
+        - [35.0, 0.0, 0.05]
+        - [41.0, 6.0, 0.05]
+        - [41.0, -6.0, 0.05]

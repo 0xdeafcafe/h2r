@@ -53,7 +53,7 @@ impl Provider for BlockoutDoc {
             def(
                 m::BLOCKOUT_BUILD,
                 "Builds the package's blockout.yaml into its map: the brushes become the level's structure BSP (cuts subtracted, faces inside another brush not drawn, lit by the template's sun and sky), their collision compiled and merged into the level's, and the template's spawns, flags and crates placed over it, as map.new does. The package is replaced (the map's placements are the template's again). Waits for the build; the receipt is the new report's `structure` (brush counts, faces, buried faces, triangles, collision surfaces, materials, `problems`: what collision_build::verify::check says of the merged level, empty when it passes). A running game is not reloaded. REFUSED when no source is open, the package was not made by map.new, a build is running, or a material is not picked; NO_DOCUMENT when there is no document; FAILED when the build fails, naming the brush",
-                r#"{"map?":"string (a package; default the open one)","template?":"courtyard|empty (default: the one the package was made from)"}"#,
+                r#"{"map?":"string (a package; default the open one)","template?":"courtyard|empty|range (default: the one the package was made from)"}"#,
                 r#"{"map":"string","dir":"string","map_id":"string","scenario":"string","opened":"boolean","structure":"{version,structure_brushes,clip_brushes,cut_brushes,piece_brushes,solids,faces,buried,triangles,collision_surfaces,materials,problems}"}"#,
                 "{}",
             ),

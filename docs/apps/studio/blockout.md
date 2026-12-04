@@ -536,7 +536,7 @@ Studio's socket API. Every method is planned; `blockout.render` and
 
 | Method | Access | Params | Answers |
 |---|---|---|---|
-| `map.new` | act | gains `template?` (`courtyard`, `empty`) and `size?` | as today |
+| `map.new` | act | gains `template?` (`courtyard`, `empty`, `range`) and `size?` | as today |
 | `blockout.get` | read | `{map?}` | the document: grid, materials, brushes, zones, terrain header, the build's counts |
 | `blockout.mode` | act | `{on?, map?, select?, tool?, cut?, snap?}` | the mode, the package, the picked brush, the grid, the tool, the snaps, the groups, whether the gauges are read, the Draft preview |
 | `blockout.add` | act | `{kind \| shape, size?, at, yaw?, form?, faces?, group?, param?, id?}` | `{id, name, brush, verdicts, preview, waits}` |
