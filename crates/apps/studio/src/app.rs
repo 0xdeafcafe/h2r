@@ -1690,6 +1690,9 @@ impl App {
                     None => Err(anyhow::anyhow!("no HUD open")),
                 };
                 self.hud_result(r);
+                if w.merge.is_none() {
+                    self.hud_sync_patches();
+                }
             }
             Action::HudRefused(why) => self.error(why),
             Action::Tag(a) => self.run_tag(a),

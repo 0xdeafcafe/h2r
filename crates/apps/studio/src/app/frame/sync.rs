@@ -84,7 +84,23 @@ impl App {
         }
         self.frame.synced = current.clone();
         match current {
-            Some(Address::Tag { key, .. }) => self.show_tag(&key),
+            Some(Address::Tag { key, .. }) => {
+                self.show_tag(&key);
+                // The HUD and the Screen benches' tools show what the bench does.
+                match fourcc_text(key.group).as_str() {
+                    "nhdt" | "hudg" => self.show_hud(&key),
+                    "wgit" => self.dispatch(crate::app::Action::UiPick(crate::app::Pick::retail(key.path.clone()))),
+                    _ => {}
+                }
+            }
+            Some(Address::Other { kind, rest }) if kind == "screen" => {
+                let name = rest.rsplit('/').next().unwrap_or(&rest).to_owned();
+                let states = self.ui_screens.all().into_iter().find(|(n, _)| *n == name).map(|(_, s)| s);
+                if let Some(states) = states {
+                    let state = states.first().cloned().unwrap_or_default();
+                    self.dispatch(crate::app::Action::UiPick(crate::app::Pick::Native { screen: name, state }));
+                }
+            }
             Some(Address::Other { kind, rest }) if kind == "place" => {
                 if let Ok(Some(p)) = places::find(self, &rest) {
                     let at = (p.kind, p.index);
@@ -95,6 +111,33 @@ impl App {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Brings the HUD tool to the `nhdt` of `key`: the map that holds it
+    /// opened (once), the HUD picked. A `hudg` has no picture of its own.
+    fn show_hud(&mut self, key: &TagKey) {
+        if fourcc_text(key.group) != "nhdt" {
+            return;
+        }
+        let map = self
+            .index()
+            .ok()
+            .and_then(|ix| ix.reach(&Address::tag(key)))
+            .and_then(|maps| maps.into_iter().next());
+        let Some(map) = map else {
+            return;
+        };
+        if self.hud.opened.as_deref() != Some(map.as_str()) {
+            self.hud_open_map(&map);
+        }
+        let id = self
+            .hud
+            .session
+            .as_ref()
+            .and_then(|s| s.huds.iter().find(|h| h.name == key.path).map(|h| h.id));
+        if let Some(id) = id {
+            self.dispatch(crate::app::Action::HudPick(id));
         }
     }
 

@@ -136,13 +136,15 @@ pub enum Surface {
 }
 
 impl Surface {
-    /// The surfaces the View menu lists for opening an editor.
-    pub const EDITORS: [(Surface, &'static str); 6] = [
+    /// The surfaces the View menu lists for opening an editor. The UI
+    /// screens and the HUD are benches ([`Surface::UiScreens`] and
+    /// [`Surface::Hud`] stay the surfaces their documents show on, but
+    /// are opened from a link: `screen:` and `hud:` addresses, `wgit`,
+    /// `nhdt`; docs/apps/studio/benches.md).
+    pub const EDITORS: [(Surface, &'static str); 4] = [
         (Surface::Scene, "Map"),
         (Surface::Variants, "Game variants"),
         (Surface::Playlists, "Playlists"),
-        (Surface::UiScreens, "UI screens"),
-        (Surface::Hud, "HUD"),
         (Surface::Textures, "Textures"),
     ];
 

@@ -60,7 +60,7 @@ they leave the same tab in front:
 4. **A Problems row** (`App::open_problem`).
 
 Package item rows open their editors from the Browser. The command bar
-also lists commands such as `Open editor: HUD`. Voice documents open from
+also lists commands such as `Open editor: Playlists`. The HUD and the UI screens are benches, opened from a link (`nhdt`, `wgit`, `hud:`, `screen:`). Voice documents open from
 the Browser's **Voices** kind, the command bar or **Open with** on a
 dialogue sound.
 

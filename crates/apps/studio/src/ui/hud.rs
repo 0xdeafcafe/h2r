@@ -312,7 +312,12 @@ pub fn preview(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, gpu: &mut 
                 d.moved = true;
             }
         } else {
+            // The drag's steps merged: its patch is written once, here.
+            let moved = d.moved;
             st.drag = None;
+            if moved {
+                app.hud_sync_patches();
+            }
         }
     }
     if hovered && st.drag.is_none() {

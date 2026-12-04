@@ -720,7 +720,7 @@ const PLAYER_ACT_METHODS: &[&str] = &[
     "render.picture.open", "render.picture.close", "debug.view", "havok.pair.set",
     "flight.start", "flight.stop", "trace.start", "trace.stop", "collision.sources.clear",
     "guest.watch", "cheat.set", "ui.input", "ui.press", "ui.attract", "ui.audit", "ui.campaign",
-    "ui.lobby_options", "live.close", "live.join.open", "profile.sample.start", "profile.sample.stop",
+    "ui.lobby_options", "ui.open", "ui.reload", "hud.kit.reload", "hud.inputs.set", "live.close", "live.join.open", "profile.sample.start", "profile.sample.stop",
     agent_proto::method::VR_PROJECTION_SET, agent_proto::method::VR_PROJECTION_RELOAD,
     agent_proto::method::VR_PROJECTION_REVERT, agent_proto::method::VR_GRIP_SET,
     agent_proto::method::VR_GRIP_RESET, agent_proto::method::VR_TUNING_SET,

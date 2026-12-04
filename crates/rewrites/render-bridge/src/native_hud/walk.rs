@@ -154,7 +154,11 @@ pub fn enter(mem: &dyn GuestMemory, definition: u32, player: u32, record_at: u32
                 continue;
             }
             let inputs = seamed.then(|| seam::inputs(mem, &at)).flatten();
-            let inputs = inputs.unwrap_or_else(|| walk::inputs(&w[4..8], &record, words.weapon, &session));
+            let mut inputs = inputs.unwrap_or_else(|| walk::inputs(&w[4..8], &record, words.weapon, &session));
+            // Inputs Studio holds (`hud.inputs.set`) replace what the byte reads; the sim never sees them.
+            if seamed {
+                crate::hud_held::apply(&w[4..8], &mut inputs);
+            }
             shown.push((kind, address, inputs));
         }
     }

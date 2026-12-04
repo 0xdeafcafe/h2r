@@ -210,6 +210,31 @@ the window and the API stay one path.
   option, or no checkout is `REFUSED`; options that are not a list of
   `{value, label}` are `INVALID_PARAMS`
   (docs/extensions/game/adding-ui.md "Add a setting row").
+  `ui.setting.list {page, key, source, max, choices, title?, number?,
+  page_id?}` (same file) writes or replaces the `lists:` entry `key`:
+  `max` slots from the next free number, each of `choices` options a feed
+  fills from the game's list `source`. It answers `{path, page, page_id,
+  number, slots, replaced, item_added}`; a list the build refuses (no
+  slots, one choice, more than 64 slots or 16 choices) is `REFUSED`.
+- **The Screen bench (benches.md, "2. Screen").** `api/ui_rules.rs`
+  registers `UiRules`: `ui.screen.new {name, title?, actions}` makes a
+  screen of ours that draws from its doc alone, a floating menu
+  (`layout: moved`, `backing: none`) with `actions` of `{text, open}` or
+  `{text, act}`; it writes `content/ui/screens/<name>.yaml`, lists the
+  file in the `screens` item of `content/ui/package.toml` and puts the
+  screen in `ui.screens`, so `ui.pick` and `ui.render` show it. A taken
+  name, an action with both or neither of `open` and `act`, or a doc the
+  build refuses is `REFUSED`. `ui.flow {screen}` answers `{opens,
+  opened_by, over}` from the screens' docs (the checkout's files over the
+  baked ones). `ui.rule.check {screen?, rule?}` holds the owner's three
+  rules: `ui.rule.arrows` (a row of kind `value`, or text drawn with
+  arrows), `ui.rule.icon` (an `art/icon-*.png` that is not one white
+  colour on alpha) and `ui.rule.copy` (a doubled, leading, trailing or
+  missing space); every finding is an error with the screen, the row or
+  file and the path. `ui.rule.fix {rule, screen, row?}` makes a value
+  row a picker (`kind: pick`, which opens the value picker dialog) or
+  tidies a screen's spaces, and writes the file; an icon is regenerated
+  or opened in Pixels, so its fix is `REFUSED`.
 - **HUDs (studio-hud, landed).** `api/hud.rs`: `hud.list` opens a map of
   the source (or a package) in the HUD tool and lists its `nhdt` tags
   and who names them; `hud.read` shows one and gives its widgets
@@ -220,10 +245,35 @@ the window and the API stay one path.
   state's screen mode; `hud.render` and `hud.check` draw at a `state`
   (mode, shield, body, grenade, frags, plasmas, rounds, heat, battery,
   zoomed, gate, words, inputs; `Action::HudState`) and give the PNG and
-  the checks' findings; `hud.save_as` is `Action::HudSaveAs`, never over
-  the source or into Git. `doc.*` with `"doc": "hud"` undoes, redoes,
-  diffs (patches by widget and field) and saves the same session. String
+  the checks' findings. An edit is a patch of the write target: after
+  `hud.set`, `hud.move`, a field panel write, an undo or a redo,
+  `App::hud_sync_patches` makes the `set` patches (label `HUD`, over the
+  tag's default maps, `from` the map's value) for each field that differs
+  from the map, and a field back at the map's value has none; a drag
+  waits for its last step. No method writes a map, and `hud.save_as` is
+  gone (`doc.save` and `doc.save_as` of the HUD are `REFUSED`, pointing at
+  `patches.list`). `doc.*` with `"doc": "hud"` undoes, redoes and diffs
+  (patches by widget and field) the same session. `hud.state {state?}`
+  reads or sets the state the picture draws at, with no map open. String
   IDs are the Tags tool's to edit (`REFUSED`).
+- **The HUD bench's kit elements (benches.md, "1. HUD").** `api/hud_kit.rs`
+  registers `HudKit` over the checkout's `content/<package>/huds/*.hud.yaml`:
+  `hud.kit.list` (name, package, file, elements, a file's reading error),
+  `hud.kit.read {hud}` (each element's place, art, `why` and `differs`, the
+  fields that depart from the retail widget its art copies: anchor and
+  registration, read from the kit's synthetic map), `hud.kit.set {hud,
+  element, field, value}` (a dotted path as `at.full` or `why`; the file is
+  read as a kit HUD before it is written, so a value the kit refuses is
+  `REFUSED` and the file stays; the comment lines at the top of the file are
+  kept, comments between elements are not), `hud.kit.new {hud, id, template,
+  kind?, package?}` (an element made from the template `<hud>:<widget>`,
+  copying its anchor, offsets and registration; no blank element; a new HUD
+  needs `package` and is listed as a `hud` item of its manifest) and
+  `hud.kit.render {hud, state?, mode?, out?}` (the Draft: the kit's preview
+  over the retail player HUD, a PNG outside Git). `check.run`'s `hud.kit`
+  adds `hud.kit.differs` for a departure of a checkout HUD with no `why:`
+  (the HUDs the build carries are checked against the disc by `h2 hud
+  sheet`).
 - **Modeling (studio-modeling, landed in part).** `api/geometry.rs`:
   `geometry.list` gives the open map's structure clusters and instanced
   definitions, every `coll` BSP (`coll_bsp:…`) and, with `model`, a render

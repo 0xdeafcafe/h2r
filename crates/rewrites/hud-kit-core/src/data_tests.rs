@@ -102,3 +102,38 @@ fn a_yaml_that_is_not_a_hud_is_refused_by_name() {
     refused("name: t\nelements:\n  - {id: a, kind: sparkle}\n", "sparkle");
     refused("name: t\nelements: [", "line");
 }
+
+const EDITED: &str = "# kept\nname: edited\nelements:\n  - id: e.text\n    kind: text\n    longest: \"Score 99\"\n    at: {anchor: top-left, full: [10, 20]}\n";
+
+#[test]
+fn an_edit_changes_one_field_and_keeps_the_header() {
+    let moved = crate::data::edit(EDITED, "e.text", "at.full", "[30, 40]").unwrap();
+    assert!(moved.starts_with("# kept\n"), "{moved}");
+    let hud = parse(&moved).unwrap();
+    assert_eq!(hud.elements[0].at.full, (30, 40));
+    // A field is made, and removed with `null`.
+    let why = crate::data::edit(&moved, "e.text", "why", "\"copies the score\"").unwrap();
+    assert_eq!(crate::data::whys(&why), vec![("e.text".to_owned(), "copies the score".to_owned())]);
+    let gone = crate::data::edit(&why, "e.text", "why", "null").unwrap();
+    assert!(crate::data::whys(&gone).is_empty());
+}
+
+#[test]
+fn an_edit_the_hud_refuses_is_an_error() {
+    let bad = |field: &str, value: &str| crate::data::edit(EDITED, "e.text", field, value).unwrap_err().to_string();
+    assert!(!bad("at.anchor", "sideways").is_empty());
+    assert!(!bad("nope", "1").is_empty());
+    assert!(bad("why", "\"  \"").contains("why"));
+    assert!(crate::data::edit(EDITED, "no.such", "why", "\"x\"").unwrap_err().to_string().contains("no element"));
+}
+
+#[test]
+fn an_element_is_added_once_and_a_new_hud_holds_its_first() {
+    let one = "{\"id\": \"e.more\", \"kind\": \"text\", \"longest\": \"Time 9:59\", \"at\": {\"anchor\": \"bottom-left\", \"full\": [1, 2]}}";
+    let added = crate::data::add(EDITED, one).unwrap();
+    assert_eq!(parse(&added).unwrap().elements.len(), 2);
+    assert!(crate::data::add(&added, one).unwrap_err().to_string().contains("already"));
+    let fresh = crate::data::new_hud("fresh", one).unwrap();
+    let hud = parse(&fresh).unwrap();
+    assert_eq!((hud.name, hud.elements.len()), ("fresh", 1));
+}

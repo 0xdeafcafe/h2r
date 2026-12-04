@@ -37,6 +37,8 @@ pub(crate) const PANE: WindowFlags = WindowFlags::NO_TITLE_BAR
     .union(WindowFlags::NO_SAVED_SETTINGS)
     .union(WindowFlags::NO_BRING_TO_FRONT_ON_FOCUS);
 
+pub(crate) mod stage_lens;
+
 /// The gap between two parts.
 const GAP: f32 = 6.0;
 
@@ -184,6 +186,9 @@ fn lenses(a: &Address) -> Vec<(&'static str, &'static str)> {
             vec![("primary", "Engine"), ("passes", "Render"), ("live", "Objects"), ("vr", "VR")]
         }
         Address::Other { kind, .. } if kind == "cine" => vec![("primary", "Timeline"), ("live", "Live")],
+        Address::Other { kind, .. } if kind == "hud" || kind == "screen" => {
+            vec![("primary", t.destination), ("live", "Live"), ("patches", "Patches")]
+        }
         _ => vec![("primary", t.destination)],
     }
 }
@@ -536,6 +541,14 @@ impl Studio {
             (Address::Tag { .. }, "primary") if t == NodeType::ANIMATION => {
                 next(r);
                 super::anim::window(ui, app, gpu, &mut self.anim);
+            }
+            // The HUD and the Screen benches: the stage with Draft, Game and
+            // Diff, and the parts of what is open.
+            (Address::Tag { .. }, "primary") if t == NodeType::HUD || t == NodeType::SCREEN => {
+                self.stage_lens(ui, app, gpu, &l.address, t, r, actions)
+            }
+            (Address::Other { kind, .. }, "primary") if kind == "hud" || kind == "screen" => {
+                self.stage_lens(ui, app, gpu, &l.address, t, r, actions)
             }
             (Address::Tag { .. }, _) => self.fields_window(ui, app, gpu, r, actions),
             (Address::Other { kind, .. }, _) if kind == "place" => self.place_window(ui, app, gpu, r, actions),

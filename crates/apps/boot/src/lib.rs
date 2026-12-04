@@ -1621,6 +1621,8 @@ fn run_configured(
     // guest calls (game_menu.rs, docs/extensions/agent/agent-api.md).
     if let Some(a) = &agent {
         game::game_menu::install(&a.agent, a.sim.as_ref().and_then(|s| s.calls()));
+        // ui.open: a screen of ours opened the same way (ui_open.rs).
+        game::ui_open::install(&a.agent, a.sim.as_ref().and_then(|s| s.calls()));
         // game.load / game.levels: any disc level queued the same way
         // (game_load.rs).
         game::game_load::install(

@@ -519,20 +519,22 @@ fn save(app: &mut App, t: ToolKind) -> Reply {
         )),
         ToolKind::Scripts => Err(err(code::REFUSED, SCRIPTS_READ_ONLY)),
         ToolKind::Package => Err(err(code::REFUSED, "package changes save immediately")),
-        ToolKind::Hud => match app.hud.session.as_ref().and_then(|s| s.saved_path.clone()) {
-            Some(path) => save_as(app, t, path),
-            None => Err(err(
-                code::REFUSED,
-                "the HUD edits have no file of their own yet: doc.save_as {\"doc\": \"hud\", \"path\": ...} (the source is never overwritten)",
-            )),
-        },
+        ToolKind::Hud => Err(err(
+            code::REFUSED,
+            "HUD edits are patches of the write target: they are written as they are made (patches.list); no bench writes a map",
+        )),
     }
 }
 
 fn save_as(app: &mut App, t: ToolKind, path: PathBuf) -> Reply {
     need_open(app, t)?;
     let action = match t {
-        ToolKind::Hud => return super::hud::save_as(app, path),
+        ToolKind::Hud => {
+            return Err(err(
+                code::REFUSED,
+                "HUD edits are patches of the write target, not a map: patches.list",
+            ));
+        }
         ToolKind::Scenario | ToolKind::Tags | ToolKind::Textures => {
             outside_git(&path)?;
             if let Some(src) = app.session.source()

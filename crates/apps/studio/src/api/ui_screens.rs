@@ -97,7 +97,7 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 Vec::new()
             };
             Ok(json!({
-                "screens": UiScreens::tree().into_iter().map(|(s, states)| json!({"screen": s, "states": states})).collect::<Vec<_>>(),
+                "screens": app.ui_screens.all().into_iter().map(|(s, states)| json!({"screen": s, "states": states})).collect::<Vec<_>>(),
                 "retail": retail,
                 "pick": pick_json(app.ui_screens.pick.as_ref()),
                 "disc": app.ui_screens.has_disc(),
@@ -115,8 +115,8 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
                             "sample names a retail screen's sample state: ui.pick {\"retail\": ..., \"sample\": ...}",
                         ));
                     }
-                    let tree = UiScreens::tree();
-                    let Some((_, states)) = tree.iter().find(|(n, _)| *n == screen) else {
+                    let tree = app.ui_screens.all();
+                    let Some((_, states)) = tree.iter().find(|(n, _)| n == screen) else {
                         return Err(err(
                             code::INVALID_PARAMS,
                             format!("no screen {screen:?} (ui.screens lists them)"),

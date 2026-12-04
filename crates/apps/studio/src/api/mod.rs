@@ -53,6 +53,7 @@ mod game_script;
 mod geometry;
 mod history;
 mod hud;
+mod hud_kit;
 mod image_gen;
 mod import;
 mod slot_art;
@@ -104,6 +105,7 @@ mod ui_browse;
 mod ui_export;
 mod ui_edit;
 mod ui_retail;
+mod ui_rules;
 mod ui_setting;
 mod ui_screens;
 mod variants;
@@ -119,6 +121,18 @@ mod workspace;
 mod tests;
 
 pub(crate) use history::history_command;
+pub(crate) use hud_kit::{draft as kit_draft, kit_file, read_json as kit_read};
+
+/// The Diff of a bench's stage (`bench.compare`): the difference picture of
+/// two PNGs, written to `out`, and the counts.
+pub(crate) fn bench_diff(draft: &std::path::Path, game: &std::path::Path, out: &std::path::Path) -> Result<serde_json::Value, String> {
+    let params = serde_json::json!({
+        "draft": draft.display().to_string(),
+        "game": game.display().to_string(),
+        "out": out.display().to_string(),
+    });
+    bench_compare::call(&P(&params)).map_err(|e| e.message)
+}
 pub use params::P;
 pub(crate) use params::block_name;
 pub use seams::Provider;
