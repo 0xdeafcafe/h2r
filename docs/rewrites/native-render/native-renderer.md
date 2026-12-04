@@ -251,7 +251,7 @@ The guest builders these producers replace are declared with
 `replaces_guest_at` in every profile
 (`render_bridge::render_unreached::LIST_BUILDERS`: `RENDER_SCENE_PASSES`,
 `RENDER_LIGHT_PASSES`, `SCENE_ITEMS`, `LAYER_DRAW`, `LAYER_ENTRIES`,
-`LAYER_BUILD`, `WORLD_GEOMETRY_BUILD`), so the lift leaves them out and a
+`LAYER_BUILD`, `WORLD_GEOMETRY_BUILD`, and the present's blit `RENDER_PRESENT_BLIT`), so the lift leaves them out and a
 call that arrives stops by name ([lift-pruning.md](../../recompiler/emit/lift-pruning.md)).
 
 ## Scene list builders

@@ -1480,6 +1480,11 @@ points! { ALL;
     /// counter; `ret 8`. Callers: the frame step (`0x00223296`) and three
     /// frame loops outside it (`0x0012b784`, `0x00163a28`, `0x00163adb`).
     RENDER_PRESENT @ 0x0001_3f10: [fn(readback: stack 0, flags: stack 1) ret 8]; "docs/rewrites/render-bridge/display.md";
+    /// The present's back-buffer blit (the disc-error picture): with the
+    /// image `[0x005093c8]` set, a CPU write of it into the back buffer.
+    /// Its only caller is the present (`0x000140e6`); `render_frame::publish`
+    /// places the picture natively, so no profile runs the body.
+    RENDER_PRESENT_BLIT @ 0x0001_3d80: [opaque]; "docs/rewrites/render-bridge/display.md";
     /// A frame loop outside `0x00223240`: one view through `0x0002ca00`
     /// with the callback `0x002233a0`, the frame wait and the present.
     /// One stack argument, `ret 4`.
