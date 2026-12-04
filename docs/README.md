@@ -191,6 +191,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [dynamic-lighting.md](rewrites/native-render/lighting/dynamic-lighting.md): design (investigation) for an opt-in live sun over the baked lightmaps: what lighting data the disc holds, the approaches with costs on an M3 at 4x, the offline lightmap split, what FrameScene carries, and the slices
 - [live-gi.md](rewrites/native-render/lighting/live-gi.md): design for the `dynamic` mode's indirect light computed every sim tick: the technique choice with costs on an M3 at 4x, wgpu's Metal ray queries as built, transport traced offline and relit live, the fit to the retail lightmap and the fill, objects, leaks and caches, the engine shared with Vibey lighting, the slices and the go or stop checkpoint
 - [graphics-options.md](rewrites/native-render/post/graphics-options.md): design for the Graphics page's rows (Lighting, Shadows, Reflections, Anti-Aliasing, Texture Filtering, Ambient Occlusion, a preset): techniques, stages, costs on an M3 at 4x, slices
+- [glamour.md](rewrites/native-render/post/glamour.md): the Glamour row: a post layer of bloom, sun glare, a highlight shoulder and a mild grade, per eye, on by default
 
 ## Audio and movies (`audio/`)
 

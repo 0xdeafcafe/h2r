@@ -535,6 +535,7 @@ mod tests {
             anti_aliasing: AntiAliasing::Edge,
             texture_filtering: TextureFiltering::X16,
             ambient_occlusion: AmbientOcclusion::Contact,
+            glamour: crate::options::Glamour::Off,
         };
         let c = camera();
         let pixel = |p: [f32; 3]| {

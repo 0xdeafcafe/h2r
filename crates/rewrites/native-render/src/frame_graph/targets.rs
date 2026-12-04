@@ -243,6 +243,8 @@ pub struct Targets {
     unbound_depth: std::collections::HashMap<(u32, u32), Target>,
     /// Anti-Aliasing: Edge's pipelines and textures, made at its first use.
     smaa: Option<crate::smaa::Smaa>,
+    /// The Glamour post layer, made at its first use.
+    glamour: Option<crate::glamour::Glamour>,
     /// Reflections: Full's colour and depth copies at the scene's size,
     /// made at its first use.
     reflection: Option<((u32, u32), gfx::external::ReflectionCopies)>,
@@ -250,7 +252,7 @@ pub struct Targets {
 
 impl Targets {
     pub fn new(scale: RenderScale) -> Self {
-        Self { scale, shadow_floor: 1, colour: None, previous_colour: None, scene: Default::default(), depth: None, game: Default::default(), unbound_depth: Default::default(), smaa: None, reflection: None }
+        Self { scale, shadow_floor: 1, colour: None, previous_colour: None, scene: Default::default(), depth: None, game: Default::default(), unbound_depth: Default::default(), smaa: None, glamour: None, reflection: None }
     }
 
     /// The two display buffers at 0x00509354 alternate on a game present.
@@ -390,6 +392,11 @@ impl Targets {
         };
         self.reflection = Some((size, copies.clone()));
         copies
+    }
+
+    /// The Glamour post layer, made at its first use.
+    pub(crate) fn glamour(&mut self, device: &wgpu::Device) -> &mut crate::glamour::Glamour {
+        self.glamour.get_or_insert_with(|| crate::glamour::Glamour::new(device))
     }
 
     /// The Edge anti-aliasing stage, made at its first use.

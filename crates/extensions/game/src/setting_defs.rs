@@ -905,6 +905,7 @@ pub static ALL: &[&Def] = &[
     &crate::graphics_options::ANTI_ALIASING,
     &crate::graphics_options::TEXTURE_FILTERING,
     &crate::graphics_options::AMBIENT_OCCLUSION,
+    &crate::graphics_options::GLAMOUR,
     &PAD_SPEAKER,
     &PAD_LIGHTBAR,
     &PAD_MUTE,
@@ -1084,11 +1085,13 @@ mod tests {
         let store = std::sync::Arc::new(Store::defaults(ALL));
         crate::graphics_options::install(&store);
         for d in DEFS {
-            assert_eq!(d.default, Value::Int(0), "{}", d.key);
-            assert_eq!(store.get(d.key), Some(Value::Int(0)), "{}", d.key);
-            assert!(matches!(choice_name(d, 0), Some("retail" | "off")), "{}: {:?}", d.key, choice_name(d, 0));
+            // Glamour is the one enhancement that starts On (the preset then reads Custom).
+            let start = i64::from(d.key == crate::graphics_options::GLAMOUR.key);
+            assert_eq!(d.default, Value::Int(start), "{}", d.key);
+            assert_eq!(store.get(d.key), Some(Value::Int(start)), "{}", d.key);
+            assert!(matches!(choice_name(d, start), Some("retail" | "off" | "on")), "{}", d.key);
         }
-        assert_eq!(store.get(PRESET.key), Some(Value::Int(0)));
+        assert_eq!(store.get(PRESET.key), Some(Value::Int(2)));
     }
 
     #[test]
