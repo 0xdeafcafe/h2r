@@ -79,17 +79,18 @@ impl GameViewUi {
         wipe: Option<&mut f32>,
     ) {
         let now = Instant::now();
-        let Some(picture) = app.pairing.picture.as_mut() else {
+        if app.pairing.picture.is_none() {
             self.line.clear();
             self.uploaded = None;
             ui.text_disabled("Pair with a game to see its picture.");
             return;
-        };
+        }
+        ui.text(header);
+        world_source(ui, app);
+        let Some(picture) = app.pairing.picture.as_mut() else { return };
         picture.poll(now);
         let stats = picture.stats(now);
         self.line = line(&stats);
-        ui.text(header);
-        world_source(ui, app);
         match &stats.state {
             State::Failed(why) => {
                 crate::ui::states::failed(ui, "The game's picture did not open", why);
