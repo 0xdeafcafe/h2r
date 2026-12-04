@@ -53,6 +53,7 @@ workspace_library(
         "//crates/live/live-proto:live-proto",
         "//crates/platform/assets:assets",
         "//crates/platform/audio:audio",
+        "//crates/platform/frame-types:frame-types",
         "//crates/platform/gfx:gfx",
         "//crates/rewrites/hud-kit-core:hud-kit-core",
         "//crates/rewrites/ui-prim:ui-prim",
@@ -63,6 +64,7 @@ workspace_library(
         "//crates/tools/h1-assets:h1-assets",
         "//crates/tools/h1convert:h1convert",
         "//crates/tools/sound-edit:sound-edit",
+        "//third-party/rust:indexmap",
         "//third-party/rust:png",
         "//third-party/rust:serde",
         "//third-party/rust:serde_json",
@@ -99,6 +101,7 @@ workspace_test(
         "//crates/live/live-proto:live-proto",
         "//crates/platform/assets:assets",
         "//crates/platform/audio:audio",
+        "//crates/platform/frame-types:frame-types",
         "//crates/platform/gfx:gfx",
         "//crates/rewrites/hud-kit-core:hud-kit-core",
         "//crates/rewrites/ui-prim:ui-prim",
@@ -109,6 +112,7 @@ workspace_test(
         "//crates/tools/h1-assets:h1-assets",
         "//crates/tools/h1convert:h1convert",
         "//crates/tools/sound-edit:sound-edit",
+        "//third-party/rust:indexmap",
         "//third-party/rust:png",
         "//third-party/rust:serde",
         "//third-party/rust:serde_json",
@@ -118,6 +122,7 @@ workspace_test(
     ],
     named_deps = {
         "game": "//crates/extensions/game-core:game-core",
+        "game_facade": "//crates/extensions/game:game",
     },
 )
 
@@ -145,6 +150,7 @@ workspace_test(
         "//crates/live/live-proto:live-proto",
         "//crates/platform/assets:assets",
         "//crates/platform/audio:audio",
+        "//crates/platform/frame-types:frame-types",
         "//crates/platform/gfx:gfx",
         "//crates/rewrites/hud-kit-core:hud-kit-core",
         "//crates/rewrites/ui-prim:ui-prim",
@@ -155,6 +161,7 @@ workspace_test(
         "//crates/tools/h1-assets:h1-assets",
         "//crates/tools/h1convert:h1convert",
         "//crates/tools/sound-edit:sound-edit",
+        "//third-party/rust:indexmap",
         "//third-party/rust:png",
         "//third-party/rust:serde",
         "//third-party/rust:serde_json",
@@ -165,5 +172,6 @@ workspace_test(
     ],
     named_deps = {
         "game": "//crates/extensions/game-core:game-core",
+        "game_facade": "//crates/extensions/game:game",
     },
 )

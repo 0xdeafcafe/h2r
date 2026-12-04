@@ -198,7 +198,6 @@ pub struct Doomed {
 }
 
 pub(crate) fn sizes(p: &Path) -> (u64, u64) {
-    use std::os::unix::fs::MetadataExt;
     match std::fs::symlink_metadata(p) {
         Ok(m) if m.is_dir() => std::fs::read_dir(p)
             .into_iter()
@@ -206,9 +205,22 @@ pub(crate) fn sizes(p: &Path) -> (u64, u64) {
             .flatten()
             .map(|e| sizes(&e.path()))
             .fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1)),
-        Ok(m) => (m.len(), if m.nlink() <= 1 { m.len() } else { 0 }),
+        Ok(m) => (m.len(), if links(&m) <= 1 { m.len() } else { 0 }),
         Err(_) => (0, 0),
     }
+}
+
+/// A file's hard links. Only unix reports them; elsewhere a file counts as
+/// its only link, so deleting it frees its bytes.
+#[cfg(unix)]
+fn links(m: &std::fs::Metadata) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+    m.nlink()
+}
+
+#[cfg(not(unix))]
+fn links(_: &std::fs::Metadata) -> u64 {
+    1
 }
 
 /// The superseded units of one profile directory (`debug`), with their files.

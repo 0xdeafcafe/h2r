@@ -4,7 +4,7 @@
 load("//build-support/buck:third_party_rules.bzl", "buildscript_run", "cargo")
 
 git_fetch(
-    name = "terminal-decline-81b5d8aff0d8c2b1.git",
+    name = "terminal-decline-b7d59305631c9121.git",
     repo = "https://github.com/0xdeafcafe/terminal-decline",
     rev = "266927935de5af0205e710078cbb9f81bc571e95",
     visibility = [],
@@ -202,6 +202,124 @@ cargo.rust_library(
     deps = [
         ":crypto-common-0.1",
         ":generic-array-0.14",
+    ],
+)
+
+http_archive(
+    name = "aead-0.6.1.crate",
+    sha256 = "1973cfbc1a2daf9cf550e74e1f088c28e7f7d8c1e1418fb6c9dc5184b7e84c99",
+    strip_prefix = "aead-0.6.1",
+    urls = ["https://static.crates.io/crates/aead/0.6.1/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "aead-0.6",
+    srcs = [":aead-0.6.1.crate"],
+    crate = "aead",
+    crate_root = "aead-0.6.1.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "aead",
+        "CARGO_MANIFEST_DIR": "aead-0.6.1.crate",
+        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
+        "CARGO_PKG_DESCRIPTION": "Traits for Authenticated Encryption with Associated Data (AEAD) algorithms, such as AES-GCM as ChaCha20Poly1305, which provide a high-level API ",
+        "CARGO_PKG_NAME": "aead",
+        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/traits",
+        "CARGO_PKG_VERSION": "0.6.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "6",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "alloc",
+        "getrandom",
+        "rand_core",
+    ],
+    named_deps = {
+        "common": ":crypto-common-0.2",
+    },
+    visibility = [],
+    deps = [":inout-0.2"],
+)
+
+http_archive(
+    name = "aes-0.9.4.crate",
+    sha256 = "fc0fc36d7440d015b45468ba08a21e80e056ebbd014c611c6298bb7503e04bd1",
+    strip_prefix = "aes-0.9.4",
+    urls = ["https://static.crates.io/crates/aes/0.9.4/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "aes-0.9",
+    srcs = [":aes-0.9.4.crate"],
+    crate = "aes",
+    crate_root = "aes-0.9.4.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "aes",
+        "CARGO_MANIFEST_DIR": "aes-0.9.4.crate",
+        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
+        "CARGO_PKG_DESCRIPTION": "Pure Rust implementation of the Advanced Encryption Standard (a.k.a. Rijndael)",
+        "CARGO_PKG_NAME": "aes",
+        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/block-ciphers",
+        "CARGO_PKG_VERSION": "0.9.4",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "9",
+        "CARGO_PKG_VERSION_PATCH": "4",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [
+        ":cipher-0.5",
+        ":cpubits-0.1",
+        ":cpufeatures-0.3",
+    ],
+)
+
+http_archive(
+    name = "aes-gcm-0.11.1.crate",
+    sha256 = "7f2b8006a0c83f52b62ba44a97b58bf76fe2f70a329e588f67f89691d93d498f",
+    strip_prefix = "aes-gcm-0.11.1",
+    urls = ["https://static.crates.io/crates/aes-gcm/0.11.1/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "aes-gcm-0.11",
+    srcs = [":aes-gcm-0.11.1.crate"],
+    crate = "aes_gcm",
+    crate_root = "aes-gcm-0.11.1.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "aes_gcm",
+        "CARGO_MANIFEST_DIR": "aes-gcm-0.11.1.crate",
+        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
+        "CARGO_PKG_DESCRIPTION": "Pure Rust implementation of the AES-GCM (Galois/Counter Mode) Authenticated Encryption with Associated Data (AEAD) Cipher with optional architecture-specific hardware acceleration ",
+        "CARGO_PKG_NAME": "aes-gcm",
+        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/AEADs",
+        "CARGO_PKG_VERSION": "0.11.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "11",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "aes",
+        "alloc",
+        "default",
+        "getrandom",
+    ],
+    visibility = [],
+    deps = [
+        ":aead-0.6",
+        ":aes-0.9",
+        ":cipher-0.5",
+        ":ctr-0.10",
+        ":ctutils-0.4",
+        ":ghash-0.6",
     ],
 )
 
@@ -1090,6 +1208,80 @@ cargo.rust_library(
     visibility = [],
 )
 
+http_archive(
+    name = "aws-lc-rs-1.19.0.crate",
+    sha256 = "048006790404103c488e6c5616b3e7e702a71292aadda08e8f7698a9e0d2eb53",
+    strip_prefix = "aws-lc-rs-1.19.0",
+    urls = ["https://static.crates.io/crates/aws-lc-rs/1.19.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "aws-lc-rs-1",
+    srcs = [":aws-lc-rs-1.19.0.crate"],
+    crate = "aws_lc_rs",
+    crate_root = "aws-lc-rs-1.19.0.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "aws_lc_rs",
+        "CARGO_MANIFEST_DIR": "aws-lc-rs-1.19.0.crate",
+        "CARGO_PKG_AUTHORS": "AWS-LibCrypto",
+        "CARGO_PKG_DESCRIPTION": "aws-lc-rs is a cryptographic library using AWS-LC for its cryptographic operations. This library strives to be API-compatible with the popular Rust library named ring.",
+        "CARGO_PKG_NAME": "aws-lc-rs",
+        "CARGO_PKG_REPOSITORY": "https://github.com/aws/aws-lc-rs",
+        "CARGO_PKG_VERSION": "1.19.0",
+        "CARGO_PKG_VERSION_MAJOR": "1",
+        "CARGO_PKG_VERSION_MINOR": "19",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "alloc",
+        "aws-lc-sys",
+        "default",
+        "prebuilt-nasm",
+        "ring-io",
+        "ring-sig-verify",
+    ],
+    visibility = [],
+    deps = [
+        ":aws-lc-sys-0.47",
+        ":untrusted-0.7",
+        ":zeroize-1",
+    ],
+)
+
+http_archive(
+    name = "aws-lc-sys-0.47.0.crate",
+    sha256 = "8bfbe32ac36b3c428696ce315464181bc4029d689fd58e3f2a4e58c252242f52",
+    strip_prefix = "aws-lc-sys-0.47.0",
+    urls = ["https://static.crates.io/crates/aws-lc-sys/0.47.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "aws-lc-sys-0.47",
+    srcs = [":aws-lc-sys-0.47.0.crate"],
+    crate = "aws_lc_sys",
+    crate_root = "aws-lc-sys-0.47.0.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "aws_lc_sys",
+        "CARGO_MANIFEST_DIR": "aws-lc-sys-0.47.0.crate",
+        "CARGO_PKG_AUTHORS": "AWS-LC",
+        "CARGO_PKG_DESCRIPTION": "AWS-LC is a general-purpose cryptographic library maintained by the AWS Cryptography team for AWS and their customers. It іs based on code from the Google BoringSSL project and the OpenSSL project.",
+        "CARGO_PKG_NAME": "aws-lc-sys",
+        "CARGO_PKG_REPOSITORY": "https://github.com/aws/aws-lc-rs",
+        "CARGO_PKG_VERSION": "0.47.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "47",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["prebuilt-nasm"],
+    visibility = [],
+)
+
 alias(
     name = "axum",
     actual = ":axum-0.8",
@@ -1355,6 +1547,37 @@ cargo.rust_library(
     ],
 )
 
+http_archive(
+    name = "base16ct-1.0.0.crate",
+    sha256 = "fd307490d624467aa6f74b0eabb77633d1f758a7b25f12bceb0b22e08d9726f6",
+    strip_prefix = "base16ct-1.0.0",
+    urls = ["https://static.crates.io/crates/base16ct/1.0.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "base16ct-1",
+    srcs = [":base16ct-1.0.0.crate"],
+    crate = "base16ct",
+    crate_root = "base16ct-1.0.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "base16ct",
+        "CARGO_MANIFEST_DIR": "base16ct-1.0.0.crate",
+        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
+        "CARGO_PKG_DESCRIPTION": "Pure Rust implementation of Base16 a.k.a hexadecimal (RFC 4648) which avoids any usages of data-dependent branches/LUTs and thereby provides portable \"best effort\" constant-time operation and embedded-friendly no_std support ",
+        "CARGO_PKG_NAME": "base16ct",
+        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/formats",
+        "CARGO_PKG_VERSION": "1.0.0",
+        "CARGO_PKG_VERSION_MAJOR": "1",
+        "CARGO_PKG_VERSION_MINOR": "0",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["alloc"],
+    visibility = [],
+)
+
 alias(
     name = "base64",
     actual = ":base64-0.22",
@@ -1473,6 +1696,37 @@ cargo.rust_library(
 )
 
 http_archive(
+    name = "base64ct-1.8.3.crate",
+    sha256 = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06",
+    strip_prefix = "base64ct-1.8.3",
+    urls = ["https://static.crates.io/crates/base64ct/1.8.3/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "base64ct-1",
+    srcs = [":base64ct-1.8.3.crate"],
+    crate = "base64ct",
+    crate_root = "base64ct-1.8.3.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "base64ct",
+        "CARGO_MANIFEST_DIR": "base64ct-1.8.3.crate",
+        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
+        "CARGO_PKG_DESCRIPTION": "Pure Rust implementation of Base64 (RFC 4648) which avoids any usages of data-dependent branches/LUTs and thereby provides portable \"best effort\" constant-time operation and embedded-friendly no_std support ",
+        "CARGO_PKG_NAME": "base64ct",
+        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/formats",
+        "CARGO_PKG_VERSION": "1.8.3",
+        "CARGO_PKG_VERSION_MAJOR": "1",
+        "CARGO_PKG_VERSION_MINOR": "8",
+        "CARGO_PKG_VERSION_PATCH": "3",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["alloc"],
+    visibility = [],
+)
+
+http_archive(
     name = "bit-set-0.10.0.crate",
     sha256 = "09ec2f926cc3060f09db9ebc5b52823d85268d24bb917e472c0c4bea35780a7d",
     strip_prefix = "bit-set-0.10.0",
@@ -1530,6 +1784,7 @@ cargo.rust_library(
         "CARGO_PKG_VERSION_PATCH": "1",
         "CARGO_PKG_VERSION_PRE": "",
     },
+    features = ["std"],
     visibility = [],
 )
 
@@ -2222,6 +2477,42 @@ cargo.rust_library(
 )
 
 http_archive(
+    name = "ccm-0.6.1.crate",
+    sha256 = "0be9b34d99d395af800e996c5784f810f8400ccd64202f91859dc677825b5378",
+    strip_prefix = "ccm-0.6.1",
+    urls = ["https://static.crates.io/crates/ccm/0.6.1/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "ccm-0.6",
+    srcs = [":ccm-0.6.1.crate"],
+    crate = "ccm",
+    crate_root = "ccm-0.6.1.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "ccm",
+        "CARGO_MANIFEST_DIR": "ccm-0.6.1.crate",
+        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
+        "CARGO_PKG_DESCRIPTION": "Generic implementation of the Counter with CBC-MAC (CCM) mode",
+        "CARGO_PKG_NAME": "ccm",
+        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/AEADs",
+        "CARGO_PKG_VERSION": "0.6.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "6",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [
+        ":aead-0.6",
+        ":cipher-0.5",
+        ":ctr-0.10",
+        ":ctutils-0.4",
+    ],
+)
+
+http_archive(
     name = "cfg-if-1.0.5.crate",
     sha256 = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600",
     strip_prefix = "cfg-if-1.0.5",
@@ -2384,7 +2675,12 @@ cargo.rust_library(
         "CARGO_PKG_VERSION_PATCH": "2",
         "CARGO_PKG_VERSION_PRE": "",
     },
-    features = ["rng"],
+    features = [
+        "cipher",
+        "default",
+        "rng",
+        "xchacha",
+    ],
     platform = {
         "linux-x86_64": dict(
             deps = [":cpufeatures-0.3"],
@@ -2399,6 +2695,7 @@ cargo.rust_library(
     visibility = [],
     deps = [
         ":cfg-if-1",
+        ":cipher-0.5",
         ":rand_core-0.10",
     ],
 )
@@ -2449,6 +2746,47 @@ cargo.rust_library(
         ":cipher-0.4",
         ":poly1305-0.8",
         ":zeroize-1",
+    ],
+)
+
+http_archive(
+    name = "chacha20poly1305-0.11.0.crate",
+    sha256 = "9b89e1c441e926b9c82a8d023f6e1b7ae0adcfaa7d621814e4d60789bac751cb",
+    strip_prefix = "chacha20poly1305-0.11.0",
+    urls = ["https://static.crates.io/crates/chacha20poly1305/0.11.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "chacha20poly1305-0.11",
+    srcs = [":chacha20poly1305-0.11.0.crate"],
+    crate = "chacha20poly1305",
+    crate_root = "chacha20poly1305-0.11.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "chacha20poly1305",
+        "CARGO_MANIFEST_DIR": "chacha20poly1305-0.11.0.crate",
+        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
+        "CARGO_PKG_DESCRIPTION": "Pure Rust implementation of the ChaCha20Poly1305 Authenticated Encryption with Additional Data Cipher (RFC 8439) with optional architecture-specific hardware acceleration. Also contains implementations of the XChaCha20Poly1305 extended nonce variant of ChaCha20Poly1305, and the reduced-round ChaCha8Poly1305 and ChaCha12Poly1305 lightweight variants. ",
+        "CARGO_PKG_NAME": "chacha20poly1305",
+        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/AEADs",
+        "CARGO_PKG_VERSION": "0.11.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "11",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "alloc",
+        "default",
+        "getrandom",
+    ],
+    visibility = [],
+    deps = [
+        ":aead-0.6",
+        ":chacha20-0.10",
+        ":cipher-0.5",
+        ":poly1305-0.9",
     ],
 )
 
@@ -2555,6 +2893,47 @@ cargo.rust_library(
         ":crypto-common-0.1",
         ":inout-0.1",
         ":zeroize-1",
+    ],
+)
+
+http_archive(
+    name = "cipher-0.5.2.crate",
+    sha256 = "e8cf2a2c93cd704877c0858356ed03480ff301ee950b43f1cbe4573b088bfa6c",
+    strip_prefix = "cipher-0.5.2",
+    urls = ["https://static.crates.io/crates/cipher/0.5.2/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "cipher-0.5",
+    srcs = [":cipher-0.5.2.crate"],
+    crate = "cipher",
+    crate_root = "cipher-0.5.2.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "cipher",
+        "CARGO_MANIFEST_DIR": "cipher-0.5.2.crate",
+        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
+        "CARGO_PKG_DESCRIPTION": "Traits for describing block ciphers and stream ciphers",
+        "CARGO_PKG_NAME": "cipher",
+        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/traits",
+        "CARGO_PKG_VERSION": "0.5.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "5",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "block-buffer",
+        "stream-wrapper",
+    ],
+    named_deps = {
+        "common": ":crypto-common-0.2",
+    },
+    visibility = [],
+    deps = [
+        ":block-buffer-0.12",
+        ":inout-0.2",
     ],
 )
 
@@ -2848,6 +3227,46 @@ cargo.rust_library(
 )
 
 http_archive(
+    name = "combine-4.6.9.crate",
+    sha256 = "4356eba6976435498d05a311ee9fc486da3bc81c200d3f0d7dd9703b41913f92",
+    strip_prefix = "combine-4.6.9",
+    urls = ["https://static.crates.io/crates/combine/4.6.9/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "combine-4",
+    srcs = [":combine-4.6.9.crate"],
+    crate = "combine",
+    crate_root = "combine-4.6.9.crate/src/lib.rs",
+    edition = "2018",
+    env = {
+        "CARGO_CRATE_NAME": "combine",
+        "CARGO_MANIFEST_DIR": "combine-4.6.9.crate",
+        "CARGO_PKG_AUTHORS": "Markus Westerlind <marwes91@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "Fast parser combinators on arbitrary streams with zero-copy support.",
+        "CARGO_PKG_NAME": "combine",
+        "CARGO_PKG_REPOSITORY": "https://github.com/Marwes/combine",
+        "CARGO_PKG_VERSION": "4.6.9",
+        "CARGO_PKG_VERSION_MAJOR": "4",
+        "CARGO_PKG_VERSION_MINOR": "6",
+        "CARGO_PKG_VERSION_PATCH": "9",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "alloc",
+        "bytes",
+        "default",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":bytes-1",
+        ":memchr-2",
+    ],
+)
+
+http_archive(
     name = "concurrent-queue-2.5.0.crate",
     sha256 = "4ca0197aee26d1ae37445ee532fefce43251d24cc7c166799f4d46817f1d3973",
     strip_prefix = "concurrent-queue-2.5.0",
@@ -2909,6 +3328,7 @@ cargo.rust_library(
         "CARGO_PKG_VERSION_PATCH": "3",
         "CARGO_PKG_VERSION_PRE": "",
     },
+    features = ["db"],
     visibility = [],
 )
 
@@ -3324,6 +3744,36 @@ cargo.rust_library(
     },
     visibility = [],
     deps = [":dasp_sample-0.11"],
+)
+
+http_archive(
+    name = "cpubits-0.1.1.crate",
+    sha256 = "15b85f9c39137c3a891689859392b1bd49812121d0d61c9caf00d46ed5ce06ae",
+    strip_prefix = "cpubits-0.1.1",
+    urls = ["https://static.crates.io/crates/cpubits/0.1.1/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "cpubits-0.1",
+    srcs = [":cpubits-0.1.1.crate"],
+    crate = "cpubits",
+    crate_root = "cpubits-0.1.1.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "cpubits",
+        "CARGO_MANIFEST_DIR": "cpubits-0.1.1.crate",
+        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
+        "CARGO_PKG_DESCRIPTION": "Compile-time detection heuristics for the optimal word size to use for the target CPU, which in some cases may differ from its address size a.k.a. `target_pointer_width`. Implemented as `macro_rules!` ",
+        "CARGO_PKG_NAME": "cpubits",
+        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/utils",
+        "CARGO_PKG_VERSION": "0.1.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "1",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
 )
 
 http_archive(
@@ -4435,6 +4885,53 @@ cargo.rust_library(
 )
 
 http_archive(
+    name = "crypto-bigint-0.7.11.crate",
+    sha256 = "914c195c4d7fbc5ed7f88d14cbf85914d5c664967658d43404b263913a477e82",
+    strip_prefix = "crypto-bigint-0.7.11",
+    urls = ["https://static.crates.io/crates/crypto-bigint/0.7.11/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "crypto-bigint-0.7",
+    srcs = [":crypto-bigint-0.7.11.crate"],
+    crate = "crypto_bigint",
+    crate_root = "crypto-bigint-0.7.11.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "crypto_bigint",
+        "CARGO_MANIFEST_DIR": "crypto-bigint-0.7.11.crate",
+        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
+        "CARGO_PKG_DESCRIPTION": "Pure Rust implementation of a big integer library which has been designed from the ground-up for use in cryptographic applications. Provides constant-time, `no_std`/`no_alloc`-friendly implementations of modern formulas using const generics. Also includes optional support for heap-backed integers. ",
+        "CARGO_PKG_NAME": "crypto-bigint",
+        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/crypto-bigint",
+        "CARGO_PKG_VERSION": "0.7.11",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "7",
+        "CARGO_PKG_VERSION_PATCH": "11",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "getrandom",
+        "hybrid-array",
+        "rand_core",
+        "subtle",
+        "zeroize",
+    ],
+    visibility = [],
+    deps = [
+        ":cpubits-0.1",
+        ":ctutils-0.4",
+        ":getrandom-0.4",
+        ":hybrid-array-0.4",
+        ":num-traits-0.2",
+        ":rand_core-0.10",
+        ":subtle-2",
+        ":zeroize-1",
+    ],
+)
+
+http_archive(
     name = "crypto-common-0.1.7.crate",
     sha256 = "78c8292055d1c1df0cce5d180393dc8cce0abec0a7102adb6c7b1eef6016d60a",
     strip_prefix = "crypto-common-0.1.7",
@@ -4501,8 +4998,47 @@ cargo.rust_library(
         "CARGO_PKG_VERSION_PATCH": "2",
         "CARGO_PKG_VERSION_PRE": "",
     },
+    features = [
+        "getrandom",
+        "rand_core",
+    ],
     visibility = [],
-    deps = [":hybrid-array-0.4"],
+    deps = [
+        ":getrandom-0.4",
+        ":hybrid-array-0.4",
+        ":rand_core-0.10",
+    ],
+)
+
+http_archive(
+    name = "ctr-0.10.1.crate",
+    sha256 = "baaca1c4b237092596f64d571e9db6ce4109c4ef9742e27590f1709594461f21",
+    strip_prefix = "ctr-0.10.1",
+    urls = ["https://static.crates.io/crates/ctr/0.10.1/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "ctr-0.10",
+    srcs = [":ctr-0.10.1.crate"],
+    crate = "ctr",
+    crate_root = "ctr-0.10.1.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "ctr",
+        "CARGO_MANIFEST_DIR": "ctr-0.10.1.crate",
+        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
+        "CARGO_PKG_DESCRIPTION": "CTR block modes of operation",
+        "CARGO_PKG_NAME": "ctr",
+        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/block-modes",
+        "CARGO_PKG_VERSION": "0.10.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "10",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [":cipher-0.5"],
 )
 
 http_archive(
@@ -4532,8 +5068,12 @@ cargo.rust_library(
         "CARGO_PKG_VERSION_PATCH": "8",
         "CARGO_PKG_VERSION_PRE": "",
     },
+    features = ["subtle"],
     visibility = [],
-    deps = [":cmov-0.5"],
+    deps = [
+        ":cmov-0.5",
+        ":subtle-2",
+    ],
 )
 
 http_archive(
@@ -4693,6 +5233,114 @@ buildscript_run(
         "zeroize",
     ],
     version = "4.1.3",
+)
+
+http_archive(
+    name = "curve25519-dalek-5.1.0.crate",
+    sha256 = "94c1aa5a9b7626ed65ac0cf5ea9d4f1547af89017fbac20bd4de40022fff516f",
+    strip_prefix = "curve25519-dalek-5.1.0",
+    urls = ["https://static.crates.io/crates/curve25519-dalek/5.1.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "curve25519-dalek-5",
+    srcs = [":curve25519-dalek-5.1.0.crate"],
+    crate = "curve25519_dalek",
+    crate_root = "curve25519-dalek-5.1.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "curve25519_dalek",
+        "CARGO_MANIFEST_DIR": "curve25519-dalek-5.1.0.crate",
+        "CARGO_PKG_AUTHORS": "Isis Lovecruft <isis@patternsinthevoid.net>:Henry de Valence <hdevalence@hdevalence.ca>",
+        "CARGO_PKG_DESCRIPTION": "A pure-Rust implementation of group operations on ristretto255 and Curve25519",
+        "CARGO_PKG_NAME": "curve25519-dalek",
+        "CARGO_PKG_REPOSITORY": "https://github.com/dalek-cryptography/curve25519-dalek/tree/main/curve25519-dalek",
+        "CARGO_PKG_VERSION": "5.1.0",
+        "CARGO_PKG_VERSION_MAJOR": "5",
+        "CARGO_PKG_VERSION_MINOR": "1",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+        "OUT_DIR": "$(location :curve25519-dalek-5-build-script-run[out_dir])",
+    },
+    features = [
+        "precomputed-tables",
+        "zeroize",
+    ],
+    platform = {
+        "linux-x86_64": dict(
+            deps = [
+                ":cpufeatures-0.3",
+                ":curve25519-dalek-derive-0.1",
+            ],
+        ),
+        "macos-x86_64": dict(
+            deps = [
+                ":cpufeatures-0.3",
+                ":curve25519-dalek-derive-0.1",
+            ],
+        ),
+        "windows-msvc": dict(
+            deps = [
+                ":cpufeatures-0.3",
+                ":curve25519-dalek-derive-0.1",
+            ],
+        ),
+    },
+    rustc_flags = ["@$(location :curve25519-dalek-5-build-script-run[rustc_flags])"],
+    visibility = [],
+    deps = [
+        ":cfg-if-1",
+        ":subtle-2",
+        ":zeroize-1",
+    ],
+)
+
+cargo.rust_binary(
+    name = "curve25519-dalek-5-build-script-build",
+    srcs = [":curve25519-dalek-5.1.0.crate"],
+    crate = "build_script_build",
+    crate_root = "curve25519-dalek-5.1.0.crate/build.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "build_script_build",
+        "CARGO_MANIFEST_DIR": "curve25519-dalek-5.1.0.crate",
+        "CARGO_PKG_AUTHORS": "Isis Lovecruft <isis@patternsinthevoid.net>:Henry de Valence <hdevalence@hdevalence.ca>",
+        "CARGO_PKG_DESCRIPTION": "A pure-Rust implementation of group operations on ristretto255 and Curve25519",
+        "CARGO_PKG_NAME": "curve25519-dalek",
+        "CARGO_PKG_REPOSITORY": "https://github.com/dalek-cryptography/curve25519-dalek/tree/main/curve25519-dalek",
+        "CARGO_PKG_VERSION": "5.1.0",
+        "CARGO_PKG_VERSION_MAJOR": "5",
+        "CARGO_PKG_VERSION_MINOR": "1",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "precomputed-tables",
+        "zeroize",
+    ],
+    visibility = [],
+    deps = [":rustc_version-0.4"],
+)
+
+buildscript_run(
+    name = "curve25519-dalek-5-build-script-run",
+    package_name = "curve25519-dalek",
+    buildscript_rule = ":curve25519-dalek-5-build-script-build",
+    env = {
+        "CARGO_PKG_AUTHORS": "Isis Lovecruft <isis@patternsinthevoid.net>:Henry de Valence <hdevalence@hdevalence.ca>",
+        "CARGO_PKG_DESCRIPTION": "A pure-Rust implementation of group operations on ristretto255 and Curve25519",
+        "CARGO_PKG_REPOSITORY": "https://github.com/dalek-cryptography/curve25519-dalek/tree/main/curve25519-dalek",
+        "CARGO_PKG_VERSION_MAJOR": "5",
+        "CARGO_PKG_VERSION_MINOR": "1",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "precomputed-tables",
+        "zeroize",
+    ],
+    version = "5.1.0",
 )
 
 http_archive(
@@ -5197,6 +5845,88 @@ buildscript_run(
 )
 
 http_archive(
+    name = "der-0.8.3.crate",
+    sha256 = "6a996a108feb8b427a6e12fcf6af4aa83409b79d72c15337d7741368131ee004",
+    strip_prefix = "der-0.8.3",
+    urls = ["https://static.crates.io/crates/der/0.8.3/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "der-0.8",
+    srcs = [":der-0.8.3.crate"],
+    crate = "der",
+    crate_root = "der-0.8.3.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "der",
+        "CARGO_MANIFEST_DIR": "der-0.8.3.crate",
+        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
+        "CARGO_PKG_DESCRIPTION": "Pure Rust embedded-friendly implementation of the Distinguished Encoding Rules (DER) for Abstract Syntax Notation One (ASN.1) as described in ITU X.690 with full support for heapless `no_std`/`no_alloc` targets ",
+        "CARGO_PKG_NAME": "der",
+        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/formats",
+        "CARGO_PKG_VERSION": "0.8.3",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "8",
+        "CARGO_PKG_VERSION_PATCH": "3",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "alloc",
+        "derive",
+        "flagset",
+        "oid",
+        "pem",
+        "std",
+        "zeroize",
+    ],
+    visibility = [],
+    deps = [
+        ":const-oid-0.10",
+        ":der_derive-0.8",
+        ":flagset-0.4",
+        ":pem-rfc7468-1",
+        ":zeroize-1",
+    ],
+)
+
+http_archive(
+    name = "der_derive-0.8.0.crate",
+    sha256 = "59600e2c2d636fde9b65e99cc6445ac770c63d3628195ff39932b8d6d7409903",
+    strip_prefix = "der_derive-0.8.0",
+    urls = ["https://static.crates.io/crates/der_derive/0.8.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "der_derive-0.8",
+    srcs = [":der_derive-0.8.0.crate"],
+    crate = "der_derive",
+    crate_root = "der_derive-0.8.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "der_derive",
+        "CARGO_MANIFEST_DIR": "der_derive-0.8.0.crate",
+        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
+        "CARGO_PKG_DESCRIPTION": "Custom derive support for the `der` crate's `Choice` and `Sequence` traits",
+        "CARGO_PKG_NAME": "der_derive",
+        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/formats",
+        "CARGO_PKG_VERSION": "0.8.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "8",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    proc_macro = True,
+    visibility = [],
+    deps = [
+        ":proc-macro2-1",
+        ":quote-1",
+        ":syn-2",
+    ],
+)
+
+http_archive(
     name = "deranged-0.5.9.crate",
     sha256 = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e",
     strip_prefix = "deranged-0.5.9",
@@ -5359,6 +6089,71 @@ cargo.rust_library(
         ":block-buffer-0.12",
         ":const-oid-0.10",
         ":ctutils-0.4",
+    ],
+)
+
+http_archive(
+    name = "dimpl-0.9.0.crate",
+    sha256 = "b2c7b707106416bb46237cf25b702975015079fc5fa8791232b639bc4619c2de",
+    strip_prefix = "dimpl-0.9.0",
+    urls = ["https://static.crates.io/crates/dimpl/0.9.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "dimpl-0.9",
+    srcs = [":dimpl-0.9.0.crate"],
+    crate = "dimpl",
+    crate_root = "dimpl-0.9.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "dimpl",
+        "CARGO_MANIFEST_DIR": "dimpl-0.9.0.crate",
+        "CARGO_PKG_AUTHORS": "Martin Algesten <martin@algesten.se>",
+        "CARGO_PKG_DESCRIPTION": "DTLS 1.2/1.3 implementation (Sans‑IO, Sync)",
+        "CARGO_PKG_NAME": "dimpl",
+        "CARGO_PKG_REPOSITORY": "https://github.com/algesten/dimpl",
+        "CARGO_PKG_VERSION": "0.9.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "9",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "_crypto-common",
+        "aws-lc-rs",
+        "rcgen",
+        "rust-crypto",
+    ],
+    visibility = [],
+    deps = [
+        ":aes-0.9",
+        ":aes-gcm-0.11",
+        ":arrayvec-0.7",
+        ":aws-lc-rs-1",
+        ":ccm-0.6",
+        ":chacha20-0.10",
+        ":chacha20poly1305-0.11",
+        ":der-0.8",
+        ":ecdsa-0.17",
+        ":hkdf-0.13",
+        ":hmac-0.13",
+        ":log-0.4",
+        ":nom-8",
+        ":once_cell-1",
+        ":p256-0.14",
+        ":p384-0.14",
+        ":pkcs8-0.11",
+        ":rand-0.10",
+        ":rcgen-0.14",
+        ":sec1-0.8",
+        ":sha2-0.11",
+        ":signature-3",
+        ":spki-0.8",
+        ":subtle-2",
+        ":time-0.3",
+        ":x25519-dalek-3",
+        ":x509-cert-0.3",
     ],
 )
 
@@ -5641,6 +6436,57 @@ cargo.rust_library(
 )
 
 http_archive(
+    name = "ecdsa-0.17.0.crate",
+    sha256 = "c0681a4fc24c767085329728d8dfba959af91228aa4610cca4f8ce317ba46ae0",
+    strip_prefix = "ecdsa-0.17.0",
+    urls = ["https://static.crates.io/crates/ecdsa/0.17.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "ecdsa-0.17",
+    srcs = [":ecdsa-0.17.0.crate"],
+    crate = "ecdsa",
+    crate_root = "ecdsa-0.17.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "ecdsa",
+        "CARGO_MANIFEST_DIR": "ecdsa-0.17.0.crate",
+        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
+        "CARGO_PKG_DESCRIPTION": "Pure Rust implementation of the Elliptic Curve Digital Signature Algorithm (ECDSA) as specified in FIPS 186-4 (Digital Signature Standard), implemented generically over elliptic curves, providing RFC6979 deterministic signing support as well as randomized signatures and signature verification ",
+        "CARGO_PKG_NAME": "ecdsa",
+        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/signatures",
+        "CARGO_PKG_VERSION": "0.17.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "17",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "algorithm",
+        "alloc",
+        "default",
+        "der",
+        "digest",
+        "getrandom",
+        "pem",
+        "pkcs8",
+        "spki",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":der-0.8",
+        ":digest-0.11",
+        ":elliptic-curve-0.14",
+        ":rfc6979-0.6",
+        ":signature-3",
+        ":spki-0.8",
+        ":zeroize-1",
+    ],
+)
+
+http_archive(
     name = "ed25519-2.2.3.crate",
     sha256 = "115531babc129696a58c64a4fef0a8bf9e9698629fb97e9e40767d235cfbcd53",
     strip_prefix = "ed25519-2.2.3",
@@ -5760,6 +6606,67 @@ cargo.rust_library(
     ],
     visibility = [],
     deps = [":serde-1"],
+)
+
+http_archive(
+    name = "elliptic-curve-0.14.3.crate",
+    sha256 = "900f37e7e18d74a2347389af6cd69e3a30d5cc9e697f40004865679aa75e9c7c",
+    strip_prefix = "elliptic-curve-0.14.3",
+    urls = ["https://static.crates.io/crates/elliptic-curve/0.14.3/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "elliptic-curve-0.14",
+    srcs = [":elliptic-curve-0.14.3.crate"],
+    crate = "elliptic_curve",
+    crate_root = "elliptic-curve-0.14.3.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "elliptic_curve",
+        "CARGO_MANIFEST_DIR": "elliptic-curve-0.14.3.crate",
+        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
+        "CARGO_PKG_DESCRIPTION": "General purpose Elliptic Curve Cryptography (ECC) support, including traits and generic types for representing various elliptic curve forms, scalars, points, and public/secret keys composed thereof. ",
+        "CARGO_PKG_NAME": "elliptic-curve",
+        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/traits",
+        "CARGO_PKG_VERSION": "0.14.3",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "14",
+        "CARGO_PKG_VERSION_PATCH": "3",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "alloc",
+        "arithmetic",
+        "digest",
+        "ecdh",
+        "ff",
+        "getrandom",
+        "group",
+        "pem",
+        "pkcs8",
+        "sec1",
+        "std",
+    ],
+    named_deps = {
+        "array": ":hybrid-array-0.4",
+        "bigint": ":crypto-bigint-0.7",
+        "common": ":crypto-common-0.2",
+    },
+    visibility = [],
+    deps = [
+        ":base16ct-1",
+        ":digest-0.11",
+        ":ff-0.14",
+        ":group-0.14",
+        ":hkdf-0.13",
+        ":pem-rfc7468-1",
+        ":pkcs8-0.11",
+        ":rand_core-0.10",
+        ":sec1-0.8",
+        ":subtle-2",
+        ":zeroize-1",
+    ],
 )
 
 http_archive(
@@ -6019,6 +6926,41 @@ cargo.rust_library(
 )
 
 http_archive(
+    name = "ff-0.14.0.crate",
+    sha256 = "a1f686ab92a9fb0eaf188f6c6c87b89490baa6fdb0db4544ba4dc47f7942489f",
+    strip_prefix = "ff-0.14.0",
+    urls = ["https://static.crates.io/crates/ff/0.14.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "ff-0.14",
+    srcs = [":ff-0.14.0.crate"],
+    crate = "ff",
+    crate_root = "ff-0.14.0.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "ff",
+        "CARGO_MANIFEST_DIR": "ff-0.14.0.crate",
+        "CARGO_PKG_AUTHORS": "Sean Bowe <ewillbefull@gmail.com>:Jack Grigg <thestr4d@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "Library for building and interfacing with finite fields",
+        "CARGO_PKG_NAME": "ff",
+        "CARGO_PKG_REPOSITORY": "https://github.com/zkcrypto/ff",
+        "CARGO_PKG_VERSION": "0.14.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "14",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["alloc"],
+    visibility = [],
+    deps = [
+        ":rand_core-0.10",
+        ":subtle-2",
+    ],
+)
+
+http_archive(
     name = "filedescriptor-0.8.3.crate",
     sha256 = "e40758ed24c9b2eeb76c35fb0aebc66c626084edd827e07e1552279814c6682d",
     strip_prefix = "filedescriptor-0.8.3",
@@ -6082,6 +7024,36 @@ cargo.rust_library(
         "CARGO_PKG_VERSION_MAJOR": "0",
         "CARGO_PKG_VERSION_MINOR": "1",
         "CARGO_PKG_VERSION_PATCH": "15",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+)
+
+http_archive(
+    name = "flagset-0.4.7.crate",
+    sha256 = "b7ac824320a75a52197e8f2d787f6a38b6718bb6897a35142d749af3c0e8f4fe",
+    strip_prefix = "flagset-0.4.7",
+    urls = ["https://static.crates.io/crates/flagset/0.4.7/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "flagset-0.4",
+    srcs = [":flagset-0.4.7.crate"],
+    crate = "flagset",
+    crate_root = "flagset-0.4.7.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "flagset",
+        "CARGO_MANIFEST_DIR": "flagset-0.4.7.crate",
+        "CARGO_PKG_AUTHORS": "Nathaniel McCallum <nathaniel@profian.com>",
+        "CARGO_PKG_DESCRIPTION": "Data types and a macro for generating enumeration-based bit flags",
+        "CARGO_PKG_NAME": "flagset",
+        "CARGO_PKG_REPOSITORY": "https://github.com/enarx/flagset",
+        "CARGO_PKG_VERSION": "0.4.7",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "4",
+        "CARGO_PKG_VERSION_PATCH": "7",
         "CARGO_PKG_VERSION_PRE": "",
     },
     visibility = [],
@@ -7254,6 +8226,37 @@ cargo.rust_library(
 )
 
 http_archive(
+    name = "ghash-0.6.0.crate",
+    sha256 = "2eecf2d5dc9b66b732b97707a0210906b1d30523eb773193ab777c0c84b3e8d5",
+    strip_prefix = "ghash-0.6.0",
+    urls = ["https://static.crates.io/crates/ghash/0.6.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "ghash-0.6",
+    srcs = [":ghash-0.6.0.crate"],
+    crate = "ghash",
+    crate_root = "ghash-0.6.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "ghash",
+        "CARGO_MANIFEST_DIR": "ghash-0.6.0.crate",
+        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
+        "CARGO_PKG_DESCRIPTION": "Universal hash over GF(2^128) useful for constructing a Message Authentication Code (MAC), as in the AES-GCM authenticated encryption cipher. ",
+        "CARGO_PKG_NAME": "ghash",
+        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/universal-hashes",
+        "CARGO_PKG_VERSION": "0.6.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "6",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [":polyval-0.7"],
+)
+
+http_archive(
     name = "gif-0.14.2.crate",
     sha256 = "ee8cfcc411d9adbbaba82fb72661cc1bcca13e8bba98b364e62b2dba8f960159",
     strip_prefix = "gif-0.14.2",
@@ -7865,6 +8868,42 @@ cargo.rust_library(
 )
 
 http_archive(
+    name = "group-0.14.0.crate",
+    sha256 = "7fd1a1c7a5206c5b7a3f5a0d7ccd3ff85d0c8f5133d62a02680255b0004af5f4",
+    strip_prefix = "group-0.14.0",
+    urls = ["https://static.crates.io/crates/group/0.14.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "group-0.14",
+    srcs = [":group-0.14.0.crate"],
+    crate = "group",
+    crate_root = "group-0.14.0.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "group",
+        "CARGO_MANIFEST_DIR": "group-0.14.0.crate",
+        "CARGO_PKG_AUTHORS": "Sean Bowe <ewillbefull@gmail.com>:Jack Grigg <jack@z.cash>",
+        "CARGO_PKG_DESCRIPTION": "Elliptic curve group traits and utilities",
+        "CARGO_PKG_NAME": "group",
+        "CARGO_PKG_REPOSITORY": "https://github.com/zkcrypto/group",
+        "CARGO_PKG_VERSION": "0.14.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "14",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["alloc"],
+    visibility = [],
+    deps = [
+        ":ff-0.14",
+        ":rand_core-0.10",
+        ":subtle-2",
+    ],
+)
+
+http_archive(
     name = "h2-0.4.20.crate",
     sha256 = "7d29020232d6aa3fb1daca64c1127cf662cf97f254ae16c18c05b8ab635fc118",
     strip_prefix = "h2-0.4.20",
@@ -8281,6 +9320,37 @@ cargo.rust_library(
     },
     visibility = [],
     deps = [":hmac-0.12"],
+)
+
+http_archive(
+    name = "hkdf-0.13.0.crate",
+    sha256 = "4aaa26c720c68b866f2c96ef5c1264b3e6f473fe5d4ce61cd44bbe913e553018",
+    strip_prefix = "hkdf-0.13.0",
+    urls = ["https://static.crates.io/crates/hkdf/0.13.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "hkdf-0.13",
+    srcs = [":hkdf-0.13.0.crate"],
+    crate = "hkdf",
+    crate_root = "hkdf-0.13.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "hkdf",
+        "CARGO_MANIFEST_DIR": "hkdf-0.13.0.crate",
+        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
+        "CARGO_PKG_DESCRIPTION": "HMAC-based Extract-and-Expand Key Derivation Function (HKDF)",
+        "CARGO_PKG_NAME": "hkdf",
+        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/KDFs/",
+        "CARGO_PKG_VERSION": "0.13.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "13",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [":hmac-0.13"],
 )
 
 alias(
@@ -8732,8 +9802,17 @@ cargo.rust_library(
         "CARGO_PKG_VERSION_PATCH": "15",
         "CARGO_PKG_VERSION_PRE": "",
     },
+    features = [
+        "alloc",
+        "subtle",
+        "zeroize",
+    ],
     visibility = [],
-    deps = [":typenum-1"],
+    deps = [
+        ":subtle-2",
+        ":typenum-1",
+        ":zeroize-1",
+    ],
 )
 
 http_archive(
@@ -9733,6 +10812,37 @@ cargo.rust_library(
 )
 
 http_archive(
+    name = "inout-0.2.6.crate",
+    sha256 = "3a580c13f0ffc335ef42dd3f6b1a41b726051c5e1656d9a3aa6fddb3c5dfbbf9",
+    strip_prefix = "inout-0.2.6",
+    urls = ["https://static.crates.io/crates/inout/0.2.6/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "inout-0.2",
+    srcs = [":inout-0.2.6.crate"],
+    crate = "inout",
+    crate_root = "inout-0.2.6.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "inout",
+        "CARGO_MANIFEST_DIR": "inout-0.2.6.crate",
+        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
+        "CARGO_PKG_DESCRIPTION": "Custom reference types for code generic over in-place and buffer-to-buffer modes of operation.",
+        "CARGO_PKG_NAME": "inout",
+        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/utils",
+        "CARGO_PKG_VERSION": "0.2.6",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "2",
+        "CARGO_PKG_VERSION_PATCH": "6",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [":hybrid-array-0.4"],
+)
+
+http_archive(
     name = "ipnet-2.12.2.crate",
     sha256 = "791930b43c0d5973160d90a8f3894509f2b273430f5c5c73b668636d0287c5c0",
     strip_prefix = "ipnet-2.12.2",
@@ -9764,6 +10874,43 @@ cargo.rust_library(
         "std",
     ],
     visibility = [],
+)
+
+http_archive(
+    name = "is-0.12.1.crate",
+    sha256 = "04258fe9dc0a6452010c36db2fd2bb63ab98554aaaac46bd9daa3696ccbfbc00",
+    strip_prefix = "is-0.12.1",
+    urls = ["https://static.crates.io/crates/is/0.12.1/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "is-0.12",
+    srcs = [":is-0.12.1.crate"],
+    crate = "is",
+    crate_root = "is-0.12.1.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "is",
+        "CARGO_MANIFEST_DIR": "is-0.12.1.crate",
+        "CARGO_PKG_AUTHORS": "Martin Algesten <martin@algesten.se>:Thomas Eizinger <thomas@eizinger.io>",
+        "CARGO_PKG_DESCRIPTION": "ICE (Interactive Connectivity Establishment) in Sans-IO style",
+        "CARGO_PKG_NAME": "is",
+        "CARGO_PKG_REPOSITORY": "https://github.com/algesten/str0m",
+        "CARGO_PKG_VERSION": "0.12.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "12",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [
+        ":crc-3",
+        ":serde-1",
+        ":str0m-proto-0.8",
+        ":subtle-2",
+        ":tracing-0.1",
+    ],
 )
 
 http_archive(
@@ -10009,6 +11156,12 @@ cargo.rust_library(
     },
     visibility = [],
     deps = [":jiff-tzdb-0.1"],
+)
+
+alias(
+    name = "jobserver",
+    actual = ":jobserver-0.1",
+    visibility = ["PUBLIC"],
 )
 
 http_archive(
@@ -14451,6 +15604,116 @@ cargo.rust_library(
 )
 
 http_archive(
+    name = "p256-0.14.0.crate",
+    sha256 = "d2c9239b2dbc807adbbe147e8cf72ea7450c3a0aabe62cb8e75ff4ec22e1f72a",
+    strip_prefix = "p256-0.14.0",
+    urls = ["https://static.crates.io/crates/p256/0.14.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "p256-0.14",
+    srcs = [":p256-0.14.0.crate"],
+    crate = "p256",
+    crate_root = "p256-0.14.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "p256",
+        "CARGO_MANIFEST_DIR": "p256-0.14.0.crate",
+        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
+        "CARGO_PKG_DESCRIPTION": "Pure Rust implementation of the NIST P-256 (a.k.a. secp256r1, prime256v1) elliptic curve as defined in SP 800-186, with support for ECDH, ECDSA signing/verification, and general purpose curve arithmetic ",
+        "CARGO_PKG_NAME": "p256",
+        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/elliptic-curves",
+        "CARGO_PKG_VERSION": "0.14.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "14",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "alloc",
+        "arithmetic",
+        "default",
+        "digest",
+        "ecdh",
+        "ecdsa",
+        "ecdsa-core",
+        "getrandom",
+        "pem",
+        "pkcs8",
+        "precomputed-tables",
+        "sha2",
+        "sha256",
+        "std",
+    ],
+    named_deps = {
+        "ecdsa_core": ":ecdsa-0.17",
+    },
+    visibility = [],
+    deps = [
+        ":elliptic-curve-0.14",
+        ":primefield-0.14",
+        ":primeorder-0.14",
+        ":sha2-0.11",
+    ],
+)
+
+http_archive(
+    name = "p384-0.14.0.crate",
+    sha256 = "d17b851e6b3e378ab4ecb07fa2ed23f4d15f075735f8fec9fa1e7bdce5f8301f",
+    strip_prefix = "p384-0.14.0",
+    urls = ["https://static.crates.io/crates/p384/0.14.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "p384-0.14",
+    srcs = [":p384-0.14.0.crate"],
+    crate = "p384",
+    crate_root = "p384-0.14.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "p384",
+        "CARGO_MANIFEST_DIR": "p384-0.14.0.crate",
+        "CARGO_PKG_AUTHORS": "RustCrypto Developers:Frank Denis <github@pureftpd.org>",
+        "CARGO_PKG_DESCRIPTION": "Pure Rust implementation of the NIST P-384 (a.k.a. secp384r1) elliptic curve as defined in SP 800-186 with support for ECDH, ECDSA signing/verification, and general purpose curve arithmetic support. ",
+        "CARGO_PKG_NAME": "p384",
+        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/elliptic-curves",
+        "CARGO_PKG_VERSION": "0.14.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "14",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "alloc",
+        "arithmetic",
+        "default",
+        "digest",
+        "ecdh",
+        "ecdsa",
+        "ecdsa-core",
+        "getrandom",
+        "pem",
+        "pkcs8",
+        "precomputed-tables",
+        "sha2",
+        "sha384",
+        "std",
+    ],
+    named_deps = {
+        "ecdsa_core": ":ecdsa-0.17",
+    },
+    visibility = [],
+    deps = [
+        ":elliptic-curve-0.14",
+        ":primefield-0.14",
+        ":primeorder-0.14",
+        ":sha2-0.11",
+    ],
+)
+
+http_archive(
     name = "parking-2.2.1.crate",
     sha256 = "f38d5652c16fde515bb1ecef450ab0f6a219d619a7274976324d5e377f7dceba",
     strip_prefix = "parking-2.2.1",
@@ -14818,6 +16081,38 @@ cargo.rust_library(
     visibility = [],
 )
 
+http_archive(
+    name = "pem-rfc7468-1.0.0.crate",
+    sha256 = "a6305423e0e7738146434843d1694d621cce767262b2a86910beab705e4493d9",
+    strip_prefix = "pem-rfc7468-1.0.0",
+    urls = ["https://static.crates.io/crates/pem-rfc7468/1.0.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "pem-rfc7468-1",
+    srcs = [":pem-rfc7468-1.0.0.crate"],
+    crate = "pem_rfc7468",
+    crate_root = "pem-rfc7468-1.0.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "pem_rfc7468",
+        "CARGO_MANIFEST_DIR": "pem-rfc7468-1.0.0.crate",
+        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
+        "CARGO_PKG_DESCRIPTION": "PEM Encoding (RFC 7468) for PKIX, PKCS, and CMS Structures, implementing a strict subset of the original Privacy-Enhanced Mail encoding intended specifically for use with cryptographic keys, certificates, and other messages. Provides a no_std-friendly, constant-time implementation suitable for use with cryptographic private keys. ",
+        "CARGO_PKG_NAME": "pem-rfc7468",
+        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/formats",
+        "CARGO_PKG_VERSION": "1.0.0",
+        "CARGO_PKG_VERSION_MAJOR": "1",
+        "CARGO_PKG_VERSION_MINOR": "0",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["alloc"],
+    visibility = [],
+    deps = [":base64ct-1"],
+)
+
 alias(
     name = "percent-encoding",
     actual = ":percent-encoding-2",
@@ -14954,6 +16249,45 @@ cargo.rust_library(
         "CARGO_PKG_VERSION_PRE": "",
     },
     visibility = [],
+)
+
+http_archive(
+    name = "pkcs8-0.11.0.crate",
+    sha256 = "451913da69c775a56034ea8d9003d27ee8948e12443eae7c038ba100a4f21cb7",
+    strip_prefix = "pkcs8-0.11.0",
+    urls = ["https://static.crates.io/crates/pkcs8/0.11.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "pkcs8-0.11",
+    srcs = [":pkcs8-0.11.0.crate"],
+    crate = "pkcs8",
+    crate_root = "pkcs8-0.11.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "pkcs8",
+        "CARGO_MANIFEST_DIR": "pkcs8-0.11.0.crate",
+        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
+        "CARGO_PKG_DESCRIPTION": "Pure Rust implementation of Public-Key Cryptography Standards (PKCS) #8: Private-Key Information Syntax Specification (RFC 5208), with additional support for PKCS#8v2 asymmetric key packages (RFC 5958) ",
+        "CARGO_PKG_NAME": "pkcs8",
+        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/formats",
+        "CARGO_PKG_VERSION": "0.11.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "11",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "alloc",
+        "pem",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":der-0.8",
+        ":spki-0.8",
+    ],
 )
 
 http_archive(
@@ -15168,6 +16502,84 @@ cargo.rust_library(
     ],
 )
 
+http_archive(
+    name = "poly1305-0.9.1.crate",
+    sha256 = "6e2d0073b297041425c7c3df6eb4792d598a15323fe63346852b092eca02904c",
+    strip_prefix = "poly1305-0.9.1",
+    urls = ["https://static.crates.io/crates/poly1305/0.9.1/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "poly1305-0.9",
+    srcs = [":poly1305-0.9.1.crate"],
+    crate = "poly1305",
+    crate_root = "poly1305-0.9.1.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "poly1305",
+        "CARGO_MANIFEST_DIR": "poly1305-0.9.1.crate",
+        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
+        "CARGO_PKG_DESCRIPTION": "The Poly1305 universal hash function and message authentication code",
+        "CARGO_PKG_NAME": "poly1305",
+        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/universal-hashes",
+        "CARGO_PKG_VERSION": "0.9.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "9",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    platform = {
+        "linux-x86_64": dict(
+            deps = [":cpufeatures-0.3"],
+        ),
+        "macos-x86_64": dict(
+            deps = [":cpufeatures-0.3"],
+        ),
+        "windows-msvc": dict(
+            deps = [":cpufeatures-0.3"],
+        ),
+    },
+    visibility = [],
+    deps = [":universal-hash-0.6"],
+)
+
+http_archive(
+    name = "polyval-0.7.3.crate",
+    sha256 = "f0fa31d631f2b2cb2a544d0aa321ce847a94764d701ca2becc411138b93d49cd",
+    strip_prefix = "polyval-0.7.3",
+    urls = ["https://static.crates.io/crates/polyval/0.7.3/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "polyval-0.7",
+    srcs = [":polyval-0.7.3.crate"],
+    crate = "polyval",
+    crate_root = "polyval-0.7.3.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "polyval",
+        "CARGO_MANIFEST_DIR": "polyval-0.7.3.crate",
+        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
+        "CARGO_PKG_DESCRIPTION": "POLYVAL is a GHASH-like universal hash over GF(2^128) useful for constructing a Message Authentication Code (MAC) ",
+        "CARGO_PKG_NAME": "polyval",
+        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/universal-hashes",
+        "CARGO_PKG_VERSION": "0.7.3",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "7",
+        "CARGO_PKG_VERSION_PATCH": "3",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["hazmat"],
+    visibility = [],
+    deps = [
+        ":cpubits-0.1",
+        ":cpufeatures-0.3",
+        ":universal-hash-0.6",
+    ],
+)
+
 alias(
     name = "portable-pty",
     actual = ":portable-pty-0.9",
@@ -15351,6 +16763,86 @@ cargo.rust_library(
         "CARGO_PKG_VERSION_PRE": "",
     },
     visibility = [],
+)
+
+http_archive(
+    name = "primefield-0.14.0.crate",
+    sha256 = "c555a6e4eb7d4e158fcb028c835c3b8642206ddc279b5c6b202ef9a8bdb592f4",
+    strip_prefix = "primefield-0.14.0",
+    urls = ["https://static.crates.io/crates/primefield/0.14.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "primefield-0.14",
+    srcs = [":primefield-0.14.0.crate"],
+    crate = "primefield",
+    crate_root = "primefield-0.14.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "primefield",
+        "CARGO_MANIFEST_DIR": "primefield-0.14.0.crate",
+        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
+        "CARGO_PKG_DESCRIPTION": "Generic implementation of prime fields built on `crypto-bigint`, along with macros for writing field element newtypes including ones with formally verified arithmetic using `fiat-crypto` ",
+        "CARGO_PKG_NAME": "primefield",
+        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/elliptic-curves",
+        "CARGO_PKG_VERSION": "0.14.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "14",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    named_deps = {
+        "bigint": ":crypto-bigint-0.7",
+        "common": ":crypto-common-0.2",
+    },
+    visibility = [],
+    deps = [
+        ":ff-0.14",
+        ":rand_core-0.10",
+        ":subtle-2",
+        ":zeroize-1",
+    ],
+)
+
+http_archive(
+    name = "primeorder-0.14.0.crate",
+    sha256 = "5c9f42978c78a00e3d68f69fc03e57a234debae69da4020a4fb588fcdcd07b06",
+    strip_prefix = "primeorder-0.14.0",
+    urls = ["https://static.crates.io/crates/primeorder/0.14.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "primeorder-0.14",
+    srcs = [":primeorder-0.14.0.crate"],
+    crate = "primeorder",
+    crate_root = "primeorder-0.14.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "primeorder",
+        "CARGO_MANIFEST_DIR": "primeorder-0.14.0.crate",
+        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
+        "CARGO_PKG_DESCRIPTION": "Pure Rust implementation of complete addition formulas for prime order elliptic curves (Renes-Costello-Batina 2015). Generic over field elements and curve equation coefficients ",
+        "CARGO_PKG_NAME": "primeorder",
+        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/elliptic-curves",
+        "CARGO_PKG_VERSION": "0.14.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "14",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "alloc",
+        "basepoint-table",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":elliptic-curve-0.14",
+        ":primefield-0.14",
+        ":wnaf-0.14",
+    ],
 )
 
 alias(
@@ -15789,6 +17281,7 @@ cargo.rust_library(
     },
     features = [
         "alloc",
+        "default",
         "std",
         "std_rng",
         "sys_rng",
@@ -16075,6 +17568,48 @@ cargo.rust_library(
         ":objc2-core-foundation-0.3",
         ":objc2-foundation-0.3",
         ":objc2-quartz-core-0.3",
+    ],
+)
+
+http_archive(
+    name = "rcgen-0.14.10.crate",
+    sha256 = "8774e05a7d0de114588e6a28fe7e71694b82614ed569d86d8b389dfbc98b8ad8",
+    strip_prefix = "rcgen-0.14.10",
+    urls = ["https://static.crates.io/crates/rcgen/0.14.10/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "rcgen-0.14",
+    srcs = [":rcgen-0.14.10.crate"],
+    crate = "rcgen",
+    crate_root = "rcgen-0.14.10.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "rcgen",
+        "CARGO_MANIFEST_DIR": "rcgen-0.14.10.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Rust X.509 certificate generator",
+        "CARGO_PKG_NAME": "rcgen",
+        "CARGO_PKG_REPOSITORY": "https://github.com/rustls/rcgen",
+        "CARGO_PKG_VERSION": "0.14.10",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "14",
+        "CARGO_PKG_VERSION_PATCH": "10",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "aws_lc_rs",
+        "crypto",
+    ],
+    named_deps = {
+        "pki_types": ":rustls-pki-types-1",
+    },
+    visibility = [],
+    deps = [
+        ":aws-lc-rs-1",
+        ":time-0.3",
+        ":yasna-0.6",
     ],
 )
 
@@ -16377,6 +17912,40 @@ cargo.rust_library(
         ":tower-service-0.3",
         ":url-2",
     ],
+)
+
+http_archive(
+    name = "rfc6979-0.6.0.crate",
+    sha256 = "b4a459cddafb3fe76b31fd8f1108007566c40301feb64dc7b54656eb7388172b",
+    strip_prefix = "rfc6979-0.6.0",
+    urls = ["https://static.crates.io/crates/rfc6979/0.6.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "rfc6979-0.6",
+    srcs = [":rfc6979-0.6.0.crate"],
+    crate = "rfc6979",
+    crate_root = "rfc6979-0.6.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "rfc6979",
+        "CARGO_MANIFEST_DIR": "rfc6979-0.6.0.crate",
+        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
+        "CARGO_PKG_DESCRIPTION": "Pure Rust implementation of RFC6979: Deterministic Usage of the Digital Signature Algorithm (DSA) and Elliptic Curve Digital Signature Algorithm (ECDSA) ",
+        "CARGO_PKG_NAME": "rfc6979",
+        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/signatures",
+        "CARGO_PKG_VERSION": "0.6.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "6",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    named_deps = {
+        "bigint": ":crypto-bigint-0.7",
+    },
+    visibility = [],
+    deps = [":hmac-0.13"],
 )
 
 alias(
@@ -18035,6 +19604,94 @@ cargo.rust_library(
 )
 
 http_archive(
+    name = "sctp-proto-0.10.9.crate",
+    sha256 = "6f052184dccaad4d50eaf4f748a9c732da07a9adbdce584128747fe588009622",
+    strip_prefix = "sctp-proto-0.10.9",
+    urls = ["https://static.crates.io/crates/sctp-proto/0.10.9/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "sctp-proto-0.10",
+    srcs = [":sctp-proto-0.10.9.crate"],
+    crate = "sctp_proto",
+    crate_root = "sctp-proto-0.10.9.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "sctp_proto",
+        "CARGO_MANIFEST_DIR": "sctp-proto-0.10.9.crate",
+        "CARGO_PKG_AUTHORS": "Rain Liu <yliu@webrtc.rs>:Martin Algesten<martin@algesten.se>",
+        "CARGO_PKG_DESCRIPTION": "A pure Rust implementation of SCTP in Sans-IO style",
+        "CARGO_PKG_NAME": "sctp-proto",
+        "CARGO_PKG_REPOSITORY": "https://github.com/algesten/sctp-proto",
+        "CARGO_PKG_VERSION": "0.10.9",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "10",
+        "CARGO_PKG_VERSION_PATCH": "9",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [
+        ":bytes-1",
+        ":crc-3",
+        ":log-0.4",
+        ":rand-0.9",
+        ":rustc-hash-2",
+        ":slab-0.4",
+        ":thiserror-2",
+    ],
+)
+
+http_archive(
+    name = "sec1-0.8.1.crate",
+    sha256 = "d56d437c2f19203ce5f7122e507831de96f3d2d4d3be5af44a0b0a09d8a80e4d",
+    strip_prefix = "sec1-0.8.1",
+    urls = ["https://static.crates.io/crates/sec1/0.8.1/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "sec1-0.8",
+    srcs = [":sec1-0.8.1.crate"],
+    crate = "sec1",
+    crate_root = "sec1-0.8.1.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "sec1",
+        "CARGO_MANIFEST_DIR": "sec1-0.8.1.crate",
+        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
+        "CARGO_PKG_DESCRIPTION": "Pure Rust implementation of SEC1: Elliptic Curve Cryptography encoding formats including ASN.1 DER encoded private keys as well as the Elliptic-Curve-Point-to-Octet-String encoding ",
+        "CARGO_PKG_NAME": "sec1",
+        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/formats",
+        "CARGO_PKG_VERSION": "0.8.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "8",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "alloc",
+        "ctutils",
+        "default",
+        "der",
+        "pem",
+        "point",
+        "std",
+        "subtle",
+        "zeroize",
+    ],
+    visibility = [],
+    deps = [
+        ":base16ct-1",
+        ":ctutils-0.4",
+        ":der-0.8",
+        ":hybrid-array-0.4",
+        ":subtle-2",
+        ":zeroize-1",
+    ],
+)
+
+http_archive(
     name = "security-framework-3.7.0.crate",
     sha256 = "b7f4bc775c73d9a02cde8bf7b2ec4c9d12743edf609006c7facc23998404cd1d",
     strip_prefix = "security-framework-3.7.0",
@@ -19127,6 +20784,45 @@ cargo.rust_library(
 )
 
 http_archive(
+    name = "signature-3.0.0.crate",
+    sha256 = "28d567dcbaf0049cb8ac2608a76cd95ff9e4412e1899d389ee400918ca7537f5",
+    strip_prefix = "signature-3.0.0",
+    urls = ["https://static.crates.io/crates/signature/3.0.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "signature-3",
+    srcs = [":signature-3.0.0.crate"],
+    crate = "signature",
+    crate_root = "signature-3.0.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "signature",
+        "CARGO_MANIFEST_DIR": "signature-3.0.0.crate",
+        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
+        "CARGO_PKG_DESCRIPTION": "Traits for cryptographic signature algorithms (e.g. ECDSA, Ed25519)",
+        "CARGO_PKG_NAME": "signature",
+        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/traits",
+        "CARGO_PKG_VERSION": "3.0.0",
+        "CARGO_PKG_VERSION_MAJOR": "3",
+        "CARGO_PKG_VERSION_MINOR": "0",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "alloc",
+        "digest",
+        "rand_core",
+    ],
+    visibility = [],
+    deps = [
+        ":digest-0.11",
+        ":rand_core-0.10",
+    ],
+)
+
+http_archive(
     name = "simd-adler32-0.3.10.crate",
     sha256 = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea",
     strip_prefix = "simd-adler32-0.3.10",
@@ -19558,6 +21254,42 @@ cargo.rust_library(
     },
     visibility = [],
     deps = [":bitflags-2"],
+)
+
+http_archive(
+    name = "spki-0.8.1.crate",
+    sha256 = "7ef958a98b9d5da290cfc78946e9f3e61e1e62a18db0d92cac0b83cc161491a9",
+    strip_prefix = "spki-0.8.1",
+    urls = ["https://static.crates.io/crates/spki/0.8.1/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "spki-0.8",
+    srcs = [":spki-0.8.1.crate"],
+    crate = "spki",
+    crate_root = "spki-0.8.1.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "spki",
+        "CARGO_MANIFEST_DIR": "spki-0.8.1.crate",
+        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
+        "CARGO_PKG_DESCRIPTION": "X.509 Subject Public Key Info (RFC5280) describing public keys as well as their associated AlgorithmIdentifiers (i.e. OIDs) ",
+        "CARGO_PKG_NAME": "spki",
+        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/formats",
+        "CARGO_PKG_VERSION": "0.8.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "8",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "alloc",
+        "pem",
+        "std",
+    ],
+    visibility = [],
+    deps = [":der-0.8"],
 )
 
 alias(
@@ -20023,6 +21755,139 @@ cargo.rust_library(
     ],
 )
 
+alias(
+    name = "str0m",
+    actual = ":str0m-0.26",
+    visibility = ["PUBLIC"],
+)
+
+http_archive(
+    name = "str0m-0.26.0.crate",
+    sha256 = "83d8ae460e1e5b327b60abc80ac8ef9c97f0ed8148d92df4c6e1294d9b8a58e0",
+    strip_prefix = "str0m-0.26.0",
+    urls = ["https://static.crates.io/crates/str0m/0.26.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "str0m-0.26",
+    srcs = [":str0m-0.26.0.crate"],
+    crate = "str0m",
+    crate_root = "str0m-0.26.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "str0m",
+        "CARGO_MANIFEST_DIR": "str0m-0.26.0.crate",
+        "CARGO_PKG_AUTHORS": "Martin Algesten <martin@algesten.se>:Hugo Tunius <h@tunius.se>:Davide Bertola <dade@dadeb.it>",
+        "CARGO_PKG_DESCRIPTION": "WebRTC library in Sans-IO style",
+        "CARGO_PKG_NAME": "str0m",
+        "CARGO_PKG_REPOSITORY": "https://github.com/algesten/str0m",
+        "CARGO_PKG_VERSION": "0.26.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "26",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["rust-crypto"],
+    visibility = [],
+    deps = [
+        ":arrayvec-0.7",
+        ":base64ct-1",
+        ":combine-4",
+        ":dimpl-0.9",
+        ":fastrand-2",
+        ":is-0.12",
+        ":sctp-proto-0.10",
+        ":serde-1",
+        ":str0m-proto-0.8",
+        ":str0m-rust-crypto-0.7",
+        ":subtle-2",
+        ":time-0.3",
+        ":tracing-0.1",
+    ],
+)
+
+http_archive(
+    name = "str0m-proto-0.8.0.crate",
+    sha256 = "e6a9a46a0f013add7a1d0d53d9bc92c85c1ac95243140fe0d073fb6e57c99b63",
+    strip_prefix = "str0m-proto-0.8.0",
+    urls = ["https://static.crates.io/crates/str0m-proto/0.8.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "str0m-proto-0.8",
+    srcs = [":str0m-proto-0.8.0.crate"],
+    crate = "str0m_proto",
+    crate_root = "str0m-proto-0.8.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "str0m_proto",
+        "CARGO_MANIFEST_DIR": "str0m-proto-0.8.0.crate",
+        "CARGO_PKG_AUTHORS": "Martin Algesten <martin@algesten.se>",
+        "CARGO_PKG_DESCRIPTION": "Internal crate for str0m. Not intended for direct use.",
+        "CARGO_PKG_NAME": "str0m-proto",
+        "CARGO_PKG_REPOSITORY": "https://github.com/algesten/str0m",
+        "CARGO_PKG_VERSION": "0.8.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "8",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["dtls"],
+    visibility = [],
+    deps = [
+        ":base64ct-1",
+        ":dimpl-0.9",
+        ":fastrand-2",
+        ":serde-1",
+        ":subtle-2",
+        ":time-0.3",
+    ],
+)
+
+http_archive(
+    name = "str0m-rust-crypto-0.7.0.crate",
+    sha256 = "298554811ee24adbfee0bf8628c2e220989543c83c55c3869437dc1f3a43e340",
+    strip_prefix = "str0m-rust-crypto-0.7.0",
+    urls = ["https://static.crates.io/crates/str0m-rust-crypto/0.7.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "str0m-rust-crypto-0.7",
+    srcs = [":str0m-rust-crypto-0.7.0.crate"],
+    crate = "str0m_rust_crypto",
+    crate_root = "str0m-rust-crypto-0.7.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "str0m_rust_crypto",
+        "CARGO_MANIFEST_DIR": "str0m-rust-crypto-0.7.0.crate",
+        "CARGO_PKG_AUTHORS": "Martin Algesten <martin@algesten.se>",
+        "CARGO_PKG_DESCRIPTION": "Pure Rust crypto backend for str0m WebRTC",
+        "CARGO_PKG_NAME": "str0m-rust-crypto",
+        "CARGO_PKG_REPOSITORY": "https://github.com/algesten/str0m",
+        "CARGO_PKG_VERSION": "0.7.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "7",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [
+        ":aes-0.9",
+        ":aes-gcm-0.11",
+        ":ctr-0.10",
+        ":dimpl-0.9",
+        ":hmac-0.13",
+        ":p256-0.14",
+        ":sha1-0.11",
+        ":sha2-0.11",
+        ":str0m-proto-0.8",
+        ":time-0.3",
+    ],
+)
+
 http_archive(
     name = "strict-num-0.1.1.crate",
     sha256 = "6637bab7722d379c8b41ba849228d680cc12d0a45ba1fa2b48f2a30577a06731",
@@ -20152,6 +22017,7 @@ cargo.rust_library(
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = [
+        "const-generics",
         "default",
         "i128",
         "std",
@@ -20477,13 +22343,13 @@ alias(
 
 cargo.rust_library(
     name = "term-core-0.0.1",
-    srcs = [":terminal-decline-81b5d8aff0d8c2b1.git"],
+    srcs = [":terminal-decline-b7d59305631c9121.git"],
     crate = "term_core",
-    crate_root = "terminal-decline-81b5d8aff0d8c2b1/crates/term-core/src/lib.rs",
+    crate_root = "terminal-decline-b7d59305631c9121/crates/term-core/src/lib.rs",
     edition = "2024",
     env = {
         "CARGO_CRATE_NAME": "term_core",
-        "CARGO_MANIFEST_DIR": "terminal-decline-81b5d8aff0d8c2b1",
+        "CARGO_MANIFEST_DIR": "terminal-decline-b7d59305631c9121/crates/term-core",
         "CARGO_PKG_AUTHORS": "",
         "CARGO_PKG_DESCRIPTION": "",
         "CARGO_PKG_NAME": "term-core",
@@ -20505,13 +22371,13 @@ cargo.rust_library(
 
 cargo.rust_library(
     name = "term-image-0.0.1",
-    srcs = [":terminal-decline-81b5d8aff0d8c2b1.git"],
+    srcs = [":terminal-decline-b7d59305631c9121.git"],
     crate = "term_image",
-    crate_root = "terminal-decline-81b5d8aff0d8c2b1/crates/term-image/src/lib.rs",
+    crate_root = "terminal-decline-b7d59305631c9121/crates/term-image/src/lib.rs",
     edition = "2024",
     env = {
         "CARGO_CRATE_NAME": "term_image",
-        "CARGO_MANIFEST_DIR": "terminal-decline-81b5d8aff0d8c2b1",
+        "CARGO_MANIFEST_DIR": "terminal-decline-b7d59305631c9121/crates/term-image",
         "CARGO_PKG_AUTHORS": "",
         "CARGO_PKG_DESCRIPTION": "Parsers and decoders for terminal images: kitty graphics keys, base64, zlib, iTerm2 arguments, Sixel, PNG/JPEG/GIF/WebP",
         "CARGO_PKG_NAME": "term-image",
@@ -20540,13 +22406,13 @@ alias(
 
 cargo.rust_library(
     name = "term-keys-0.0.1",
-    srcs = [":terminal-decline-81b5d8aff0d8c2b1.git"],
+    srcs = [":terminal-decline-b7d59305631c9121.git"],
     crate = "term_keys",
-    crate_root = "terminal-decline-81b5d8aff0d8c2b1/crates/term-keys/src/lib.rs",
+    crate_root = "terminal-decline-b7d59305631c9121/crates/term-keys/src/lib.rs",
     edition = "2024",
     env = {
         "CARGO_CRATE_NAME": "term_keys",
-        "CARGO_MANIFEST_DIR": "terminal-decline-81b5d8aff0d8c2b1",
+        "CARGO_MANIFEST_DIR": "terminal-decline-b7d59305631c9121/crates/term-keys",
         "CARGO_PKG_AUTHORS": "",
         "CARGO_PKG_DESCRIPTION": "Keyboard input to bytes (xterm and the kitty protocol), the [keybind] config and the ASCII-capable layout, with no AppKit",
         "CARGO_PKG_NAME": "term-keys",
@@ -22724,6 +24590,40 @@ cargo.rust_library(
 )
 
 http_archive(
+    name = "universal-hash-0.6.1.crate",
+    sha256 = "f4987bdc12753382e0bec4a65c50738ffaabc998b9cdd1f952fb5f39b0048a96",
+    strip_prefix = "universal-hash-0.6.1",
+    urls = ["https://static.crates.io/crates/universal-hash/0.6.1/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "universal-hash-0.6",
+    srcs = [":universal-hash-0.6.1.crate"],
+    crate = "universal_hash",
+    crate_root = "universal-hash-0.6.1.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "universal_hash",
+        "CARGO_MANIFEST_DIR": "universal-hash-0.6.1.crate",
+        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
+        "CARGO_PKG_DESCRIPTION": "Traits which describe the functionality of universal hash functions (UHFs)",
+        "CARGO_PKG_NAME": "universal-hash",
+        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/traits",
+        "CARGO_PKG_VERSION": "0.6.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "6",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    named_deps = {
+        "common": ":crypto-common-0.2",
+    },
+    visibility = [],
+    deps = [":ctutils-0.4"],
+)
+
+http_archive(
     name = "unsafe-libyaml-0.2.11.crate",
     sha256 = "673aac59facbab8a9007c7f6108d11f63b603f7cabff99fabf650fea5c32b861",
     strip_prefix = "unsafe-libyaml-0.2.11",
@@ -22748,6 +24648,36 @@ cargo.rust_library(
         "CARGO_PKG_VERSION_MAJOR": "0",
         "CARGO_PKG_VERSION_MINOR": "2",
         "CARGO_PKG_VERSION_PATCH": "11",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+)
+
+http_archive(
+    name = "untrusted-0.7.1.crate",
+    sha256 = "a156c684c91ea7d62626509bce3cb4e1d9ed5c4d978f7b4352658f96a4c26b4a",
+    strip_prefix = "untrusted-0.7.1",
+    urls = ["https://static.crates.io/crates/untrusted/0.7.1/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "untrusted-0.7",
+    srcs = [":untrusted-0.7.1.crate"],
+    crate = "untrusted",
+    crate_root = "untrusted-0.7.1.crate/src/untrusted.rs",
+    edition = "2018",
+    env = {
+        "CARGO_CRATE_NAME": "untrusted",
+        "CARGO_MANIFEST_DIR": "untrusted-0.7.1.crate",
+        "CARGO_PKG_AUTHORS": "Brian Smith <brian@briansmith.org>",
+        "CARGO_PKG_DESCRIPTION": "Safe, fast, zero-panic, zero-crashing, zero-allocation parsing of untrusted inputs in Rust.",
+        "CARGO_PKG_NAME": "untrusted",
+        "CARGO_PKG_REPOSITORY": "https://github.com/briansmith/untrusted",
+        "CARGO_PKG_VERSION": "0.7.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "7",
+        "CARGO_PKG_VERSION_PATCH": "1",
         "CARGO_PKG_VERSION_PRE": "",
     },
     visibility = [],
@@ -23236,13 +25166,13 @@ cargo.rust_library(
 
 cargo.rust_library(
     name = "vte-0.15",
-    srcs = [":terminal-decline-81b5d8aff0d8c2b1.git"],
+    srcs = [":terminal-decline-b7d59305631c9121.git"],
     crate = "vte",
-    crate_root = "terminal-decline-81b5d8aff0d8c2b1/vendor/vte/src/lib.rs",
+    crate_root = "terminal-decline-b7d59305631c9121/vendor/vte/src/lib.rs",
     edition = "2021",
     env = {
         "CARGO_CRATE_NAME": "vte",
-        "CARGO_MANIFEST_DIR": "terminal-decline-81b5d8aff0d8c2b1",
+        "CARGO_MANIFEST_DIR": "terminal-decline-b7d59305631c9121/vendor/vte",
         "CARGO_PKG_AUTHORS": "Joe Wilm <joe@jwilm.com>:Christian Duerr <contact@christianduerr.com>",
         "CARGO_PKG_DESCRIPTION": "Parser for implementing terminal emulators",
         "CARGO_PKG_NAME": "vte",
@@ -26047,6 +27977,44 @@ cargo.rust_library(
 )
 
 http_archive(
+    name = "wnaf-0.14.1.crate",
+    sha256 = "795ca18b3fdb5e62bf982199278341ddcf7ebf7d32e25e212ad05d496e95f6fa",
+    strip_prefix = "wnaf-0.14.1",
+    urls = ["https://static.crates.io/crates/wnaf/0.14.1/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "wnaf-0.14",
+    srcs = [":wnaf-0.14.1.crate"],
+    crate = "wnaf",
+    crate_root = "wnaf-0.14.1.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "wnaf",
+        "CARGO_MANIFEST_DIR": "wnaf-0.14.1.crate",
+        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
+        "CARGO_PKG_DESCRIPTION": "wNAF (w-ary non-adjacent form) variable-time scalar multiplication implemented generically over elliptic curve groups with full `no_alloc` support, including multiscalar multiplication using Straus's interleaved window method. Contains an implementation adapted from the `group` crate which has been forked and enhanced but is otherwise compatible with that crate's traits, along with the `ff` crate's traits for finite field representations ",
+        "CARGO_PKG_NAME": "wnaf",
+        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/elliptic-curves",
+        "CARGO_PKG_VERSION": "0.14.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "14",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    named_deps = {
+        "array": ":hybrid-array-0.4",
+    },
+    visibility = [],
+    deps = [
+        ":ff-0.14",
+        ":group-0.14",
+        ":primefield-0.14",
+    ],
+)
+
+http_archive(
     name = "writeable-0.6.4.crate",
     sha256 = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc",
     strip_prefix = "writeable-0.6.4",
@@ -26203,6 +28171,84 @@ cargo.rust_library(
         "xkb",
     ],
     visibility = [],
+)
+
+http_archive(
+    name = "x25519-dalek-3.0.0.crate",
+    sha256 = "e7e8131a03190127fb2263afc72b322ecadae46b6ff8c6f399ff5d02f5559af6",
+    strip_prefix = "x25519-dalek-3.0.0",
+    urls = ["https://static.crates.io/crates/x25519-dalek/3.0.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "x25519-dalek-3",
+    srcs = [":x25519-dalek-3.0.0.crate"],
+    crate = "x25519_dalek",
+    crate_root = "x25519-dalek-3.0.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "x25519_dalek",
+        "CARGO_MANIFEST_DIR": "x25519-dalek-3.0.0.crate",
+        "CARGO_PKG_AUTHORS": "Isis Lovecruft <isis@patternsinthevoid.net>:DebugSteven <debugsteven@gmail.com>:Henry de Valence <hdevalence@hdevalence.ca>",
+        "CARGO_PKG_DESCRIPTION": "X25519 elliptic curve Diffie-Hellman key exchange in pure-Rust, using curve25519-dalek.",
+        "CARGO_PKG_NAME": "x25519-dalek",
+        "CARGO_PKG_REPOSITORY": "https://github.com/dalek-cryptography/curve25519-dalek/tree/main/x25519-dalek",
+        "CARGO_PKG_VERSION": "3.0.0",
+        "CARGO_PKG_VERSION_MAJOR": "3",
+        "CARGO_PKG_VERSION_MINOR": "0",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "default",
+        "getrandom",
+        "precomputed-tables",
+        "static_secrets",
+        "zeroize",
+    ],
+    visibility = [],
+    deps = [
+        ":curve25519-dalek-5",
+        ":getrandom-0.4",
+        ":rand_core-0.10",
+        ":zeroize-1",
+    ],
+)
+
+http_archive(
+    name = "x509-cert-0.3.1.crate",
+    sha256 = "e9f58ad685a2945c7c063f5d69b5c27105d75bb85c740380d8fc64e79a098417",
+    strip_prefix = "x509-cert-0.3.1",
+    urls = ["https://static.crates.io/crates/x509-cert/0.3.1/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "x509-cert-0.3",
+    srcs = [":x509-cert-0.3.1.crate"],
+    crate = "x509_cert",
+    crate_root = "x509-cert-0.3.1.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "x509_cert",
+        "CARGO_MANIFEST_DIR": "x509-cert-0.3.1.crate",
+        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
+        "CARGO_PKG_DESCRIPTION": "Pure Rust implementation of the X.509 Public Key Infrastructure Certificate format as described in RFC 5280 ",
+        "CARGO_PKG_NAME": "x509-cert",
+        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/formats",
+        "CARGO_PKG_VERSION": "0.3.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [
+        ":const-oid-0.10",
+        ":der-0.8",
+        ":spki-0.8",
+    ],
 )
 
 http_archive(
@@ -26366,6 +28412,42 @@ cargo.rust_library(
         "xxh64",
     ],
     visibility = [],
+)
+
+http_archive(
+    name = "yasna-0.6.0.crate",
+    sha256 = "b5f6765e852b9b4dc8e2a76843e4d64d1cea8e79bcde0b6901aea8e7c7f08282",
+    strip_prefix = "yasna-0.6.0",
+    urls = ["https://static.crates.io/crates/yasna/0.6.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "yasna-0.6",
+    srcs = [":yasna-0.6.0.crate"],
+    crate = "yasna",
+    crate_root = "yasna-0.6.0.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "yasna",
+        "CARGO_MANIFEST_DIR": "yasna-0.6.0.crate",
+        "CARGO_PKG_AUTHORS": "Masaki Hara <ackie.h.gmai@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "ASN.1 library for Rust",
+        "CARGO_PKG_NAME": "yasna",
+        "CARGO_PKG_REPOSITORY": "https://github.com/qnighy/yasna.rs",
+        "CARGO_PKG_VERSION": "0.6.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "6",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "default",
+        "std",
+        "time",
+    ],
+    visibility = [],
+    deps = [":time-0.3"],
 )
 
 http_archive(
