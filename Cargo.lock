@@ -10873,6 +10873,7 @@ dependencies = [
  "h1-assets",
  "h1convert",
  "hud-kit-core",
+ "indexmap",
  "live-proto",
  "map",
  "png",

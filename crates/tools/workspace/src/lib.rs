@@ -115,6 +115,7 @@ pub mod sky_clouds;
 pub mod project;
 pub mod project_build;
 mod recipe;
+pub mod sandbox;
 mod rewrite;
 mod sound;
 pub mod stage;
@@ -159,6 +160,8 @@ mod history_tests;
 mod project_tests;
 #[cfg(test)]
 mod recipe_tests;
+#[cfg(test)]
+mod sandbox_tests;
 #[cfg(test)]
 mod rewrite_tests;
 #[cfg(test)]

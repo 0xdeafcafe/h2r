@@ -25,3 +25,11 @@ source = "convert/halo1.convert.toml"
 kind = "kit"
 source = "kits/campaign-cards.kit.yaml"
 maps = ["mainmenu"]
+
+# The Halo 1 sandbox: its roles and the halo1\ tag paths that fill them
+# (docs/tools/h1/asset-store.md, "The sandbox table"); offered when the
+# store has halo1\ tags.
+
+[[item]]
+kind = "sandbox"
+source = "sandboxes/halo1.sandbox.yaml"

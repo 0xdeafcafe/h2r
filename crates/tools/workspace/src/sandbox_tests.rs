@@ -1,0 +1,384 @@
+//! The sandbox table: parse, path rows, character rows, resolution and
+//! the swap, on invented stores and on the two shipped files
+//! (docs/tools/h1/asset-store.md, slice 2).
+
+use std::collections::BTreeSet;
+
+use map::FourCC;
+use tags::repo::TagKey;
+
+use crate::sandbox::{CharSwap, Error, Resolved, Sandbox, Swap, resolve};
+
+const H2: &str = include_str!("../../../../content/core/sandboxes/halo2.sandbox.yaml");
+const H1: &str = include_str!("../../../../content/halo1/sandboxes/halo1.sandbox.yaml");
+
+fn k(group: &str, path: &str) -> TagKey {
+    TagKey::new(group.parse::<FourCC>().unwrap(), path)
+}
+
+fn shipped() -> Vec<Sandbox> {
+    vec![
+        Sandbox::parse("halo2.sandbox.yaml", H2).unwrap(),
+        Sandbox::parse("halo1.sandbox.yaml", H1).unwrap(),
+    ]
+}
+
+/// A store holding every tag the shipped files name.
+fn full_store() -> BTreeSet<TagKey> {
+    shipped().iter().flat_map(|s| s.named()).map(|(_, k)| k).collect()
+}
+
+/// Two small invented sandboxes: one weapon role with a precision row,
+/// one vehicle with an `also`, a dropped item, one cast, an alias.
+fn small() -> Vec<Sandbox> {
+    let a = r"
+sandbox: aa
+name: A
+prefix: ''
+health: halo2
+hud: halo2
+player:
+  multiplayer: { group: bipd, path: 'a\mp' }
+  campaign:    { group: bipd, path: 'a\camp' }
+roles:
+  rifle:  { group: weap, path: 'a\smg', precision: 'a\br' }
+  gone:   none
+  extra:  { group: weap, path: 'a\extra' }
+  car:    { group: vehi, path: 'a\car' }
+characters:
+  elite:  { biped: 'a\elite', char: 'a\ai\elite' }
+  brute:  { biped: 'a\brute', char: 'a\ai\brute' }
+  fly:    { biped: 'a\fly' }
+starting: [rifle]
+keep: [scripted]
+";
+    let b = r"
+sandbox: bb
+name: B
+prefix: 'b\'
+health: halo1
+hud: halo1
+player:
+  multiplayer: { group: bipd, path: 'b\mp' }
+  campaign:    { group: bipd, path: 'b\camp' }
+roles:
+  rifle:  { group: weap, path: 'b\ar' }
+  gone:   { group: eqip, path: 'b\pack' }
+  car:    { group: vehi, path: 'b\car', also: ['b\car_mp'] }
+characters:
+  elite:  { biped: 'b\elite' }
+  fly:    none
+aliases:
+  extra: rifle
+  brute: elite
+";
+    vec![
+        Sandbox::parse("a.sandbox.yaml", a).unwrap(),
+        Sandbox::parse("b.sandbox.yaml", b).unwrap(),
+    ]
+}
+
+fn small_store() -> BTreeSet<TagKey> {
+    small().iter().flat_map(|s| s.named()).map(|(_, k)| k).collect()
+}
+
+fn small_resolved() -> Resolved {
+    resolve(small(), &small_store()).unwrap()
+}
+
+#[test]
+fn sandbox_shipped_files_parse() {
+    let set = shipped();
+    assert_eq!(set[0].id, "halo2");
+    assert_eq!(set[1].id, "halo1");
+    for s in &set {
+        assert!(!s.roles.is_empty() && !s.characters.is_empty());
+        for (row, key) in s.named() {
+            assert!(key.path.starts_with(&s.prefix), "{row}: {key}");
+            assert!(!key.path.contains('/') && !key.path.ends_with(&format!(".{}", key.group)), "{row}");
+        }
+    }
+}
+
+#[test]
+fn sandbox_shipped_files_cover_each_others_roles() {
+    let r = resolve(shipped(), &full_store()).unwrap();
+    // Every role of each file has a row, an alias or `none` in the other.
+    r.complete().unwrap();
+}
+
+#[test]
+fn sandbox_a_role_missing_from_the_other_file_is_a_build_error() {
+    let mut set = shipped();
+    set[1].roles.shift_remove("weapon.energy.sword");
+    let r = resolve(set, &full_store()).unwrap();
+    let e = r.complete().unwrap_err();
+    assert_eq!(
+        e,
+        Error::NoRow {
+            role: "weapon.energy.sword".into(),
+            file: "halo1.sandbox.yaml".into()
+        }
+    );
+    let text = e.to_string();
+    assert!(text.contains("weapon.energy.sword") && text.contains("halo1.sandbox.yaml"));
+}
+
+#[test]
+fn sandbox_shipped_rows_swap_as_the_words_tables_did() {
+    let r = resolve(shipped(), &full_store()).unwrap();
+    let h1_ar = k("weap", r"halo1\weapons\assault rifle\assault rifle");
+    assert_eq!(
+        r.object("halo2", &h1_ar, false).unwrap(),
+        Swap::Replace { key: k("weap", r"objects\weapons\rifle\smg\smg"), variant: None }
+    );
+    assert_eq!(
+        r.object("halo2", &h1_ar, true).unwrap(),
+        Swap::Replace {
+            key: k("weap", r"objects\weapons\rifle\battle_rifle\battle_rifle"),
+            variant: None
+        }
+    );
+    let mp_hog = k("vehi", r"halo1\vehicles\rwarthog\rwarthog_mp");
+    assert_eq!(
+        r.object("halo2", &mp_hog, false).unwrap(),
+        Swap::Replace {
+            key: k("vehi", r"objects\vehicles\warthog\warthog"),
+            variant: Some("gauss".into())
+        }
+    );
+    // Halo 2's battle rifle in Halo 1 is the assault rifle (an alias).
+    let br = k("weap", r"objects\weapons\rifle\battle_rifle\battle_rifle");
+    assert_eq!(
+        r.object("halo1", &br, false).unwrap(),
+        Swap::Replace { key: k("weap", r"halo1\weapons\assault rifle\assault rifle"), variant: None }
+    );
+    // Health packs have no Halo 2 item.
+    let pack = k("eqip", r"halo1\powerups\health pack\health pack");
+    assert_eq!(r.object("halo2", &pack, false).unwrap(), Swap::Drop);
+    // Scenery fills no role: itself.
+    let rock = k("scen", r"halo1\scenery\rock");
+    assert_eq!(r.object("halo2", &rock, false).unwrap(), Swap::Itself);
+}
+
+#[test]
+fn sandbox_path_row_missing_from_store_names_file_and_row() {
+    let mut store = small_store();
+    store.remove(&k("weap", r"a\br"));
+    let e = resolve(small(), &store).unwrap_err();
+    assert_eq!(
+        e,
+        Error::Missing {
+            file: "a.sandbox.yaml".into(),
+            row: "roles.rifle.precision".into(),
+            key: k("weap", r"a\br")
+        }
+    );
+    assert!(e.to_string().contains("a.sandbox.yaml: roles.rifle.precision"));
+    let mut store = small_store();
+    store.remove(&k("weap", r"b\ar"));
+    let e = resolve(small(), &store).unwrap_err();
+    assert!(matches!(&e, Error::Missing { row, .. } if row == "roles.rifle"), "{e}");
+}
+
+#[test]
+fn sandbox_each_unconfirmed_shipped_path_is_refused_by_row_when_absent() {
+    let mut store = full_store();
+    let gone = k("weap", r"halo1\weapons\rocket launcher\rocket launcher");
+    assert!(store.remove(&gone));
+    let e = resolve(shipped(), &store).unwrap_err();
+    assert!(matches!(&e, Error::Missing { file, row, .. }
+        if file == "halo1.sandbox.yaml" && row == "roles.weapon.rocket.launcher"), "{e}");
+}
+
+#[test]
+fn sandbox_a_sandbox_with_no_tags_in_the_store_is_not_offered() {
+    let store: BTreeSet<TagKey> = small().iter().filter(|s| s.id == "aa").flat_map(|s| s.named()).map(|(_, k)| k).collect();
+    let r = resolve(small(), &store).unwrap();
+    assert_eq!(r.unoffered, vec!["bb".to_string()]);
+    assert_eq!(r.sandboxes.len(), 1);
+}
+
+#[test]
+fn sandbox_placed_object_rows() {
+    let r = small_resolved();
+    let b_ar = k("weap", r"b\ar");
+    let a_smg = k("weap", r"a\smg");
+    // has a role, target has a row
+    assert_eq!(
+        r.object("aa", &b_ar, false).unwrap(),
+        Swap::Replace { key: a_smg.clone(), variant: None }
+    );
+    assert_eq!(
+        r.object("aa", &b_ar, true).unwrap(),
+        Swap::Replace { key: k("weap", r"a\br"), variant: None }
+    );
+    // an `also` tag is the role too
+    assert_eq!(
+        r.object("aa", &k("vehi", r"b\car_mp"), false).unwrap(),
+        Swap::Replace { key: k("vehi", r"a\car"), variant: None }
+    );
+    // has a role, target says none
+    assert_eq!(r.object("aa", &k("eqip", r"b\pack"), false).unwrap(), Swap::Drop);
+    // an alias fills a role the target has no row for
+    assert_eq!(
+        r.object("bb", &k("weap", r"a\extra"), false).unwrap(),
+        Swap::Replace { key: b_ar, variant: None }
+    );
+    // the sandbox is the object's own: itself
+    assert_eq!(r.object("bb", &k("weap", r"b\ar"), false).unwrap(), Swap::Itself);
+    // no role in any file: itself
+    assert_eq!(r.object("aa", &k("scen", r"b\tree"), false).unwrap(), Swap::Itself);
+    assert!(r.role_of(&k("weap", r"b\ar")).is_some_and(|x| x.sandbox == "bb" && x.role == "rifle"));
+    assert!(r.role_of(&k("scen", r"b\tree")).is_none());
+}
+
+#[test]
+fn sandbox_role_with_no_row_alias_or_none_names_role_and_file() {
+    let mut set = small();
+    set[1].aliases.clear();
+    let r = resolve(set, &small_store()).unwrap();
+    let e = r.object("bb", &k("weap", r"a\extra"), false).unwrap_err();
+    assert_eq!(
+        e,
+        Error::NoRow { role: "extra".into(), file: "b.sandbox.yaml".into() }
+    );
+    assert_eq!(
+        r.complete().unwrap_err(),
+        Error::NoRow { role: "extra".into(), file: "b.sandbox.yaml".into() }
+    );
+    let e = r.character("bb", &k("bipd", r"a\brute")).unwrap_err();
+    assert_eq!(e, Error::NoRow { role: "brute".into(), file: "b.sandbox.yaml".into() });
+}
+
+#[test]
+fn sandbox_character_rows() {
+    let r = small_resolved();
+    // a Halo 2 elite's biped and char both give the pair: the biped swaps,
+    // and the target has no char so the level keeps its own
+    for key in [k("bipd", r"a\elite"), k("char", r"a\ai\elite")] {
+        assert_eq!(
+            r.character("bb", &key).unwrap(),
+            CharSwap::Replace { biped: k("bipd", r"b\elite"), char: None },
+            "{key}"
+        );
+    }
+    // and back: the Halo 1 biped gives the Halo 2 biped with its char
+    assert_eq!(
+        r.character("aa", &k("bipd", r"b\elite")).unwrap(),
+        CharSwap::Replace { biped: k("bipd", r"a\elite"), char: Some(k("char", r"a\ai\elite")) }
+    );
+    // an alias on a character role
+    assert_eq!(
+        r.character("bb", &k("bipd", r"a\brute")).unwrap(),
+        CharSwap::Replace { biped: k("bipd", r"b\elite"), char: None }
+    );
+    // none drops the spawn
+    assert_eq!(r.character("bb", &k("bipd", r"a\fly")).unwrap(), CharSwap::Drop);
+    // the character's own sandbox, and a biped no role names
+    assert_eq!(r.character("aa", &k("bipd", r"a\elite")).unwrap(), CharSwap::Itself);
+    assert_eq!(r.character("aa", &k("bipd", r"a\player")).unwrap(), CharSwap::Itself);
+    assert!(r.character_role_of(&k("char", r"a\ai\brute")).is_some_and(|x| x.role == "brute"));
+}
+
+#[test]
+fn sandbox_shipped_character_rows_swap_the_campaign_casts() {
+    let r = resolve(shipped(), &full_store()).unwrap();
+    for (role, h2_biped, h2_char, h1_biped) in [
+        ("elite", r"objects\characters\elite\elite", r"objects\characters\elite\ai\elite", r"halo1\characters\elite\elite"),
+        ("grunt", r"objects\characters\grunt\grunt", r"objects\characters\grunt\ai\grunt", r"halo1\characters\grunt\grunt"),
+        ("marine", r"objects\characters\marine\marine", r"objects\characters\marine\ai\marine", r"halo1\characters\marine\marine"),
+    ] {
+        let h2b = k("bipd", h2_biped);
+        let h2c = k("char", h2_char);
+        let h1b = k("bipd", h1_biped);
+        assert_eq!(r.character_role_of(&h2c).unwrap().role, role);
+        assert_eq!(
+            r.character("halo1", &h2b).unwrap(),
+            CharSwap::Replace { biped: h1b.clone(), char: None }
+        );
+        assert_eq!(
+            r.character("halo2", &h1b).unwrap(),
+            CharSwap::Replace { biped: h2b, char: Some(h2c) }
+        );
+    }
+    // Halo 2's brute is Halo 1's elite; its bugger has no Halo 1 counterpart.
+    assert_eq!(
+        r.character("halo1", &k("bipd", r"objects\characters\brute\brute")).unwrap(),
+        CharSwap::Replace { biped: k("bipd", r"halo1\characters\elite\elite"), char: None }
+    );
+    assert_eq!(
+        r.character("halo1", &k("bipd", r"objects\characters\bugger\bugger")).unwrap(),
+        CharSwap::Drop
+    );
+}
+
+#[test]
+fn sandbox_parse_refuses_bad_files_by_row() {
+    let ok = |extra: &str| {
+        format!(
+            "sandbox: x\nname: X\nprefix: 'x\\'\nhealth: halo1\nhud: halo1\nplayer:\n  multiplayer: {{ group: bipd, path: 'x\\a' }}\n  campaign: {{ group: bipd, path: 'x\\b' }}\n{extra}"
+        )
+    };
+    assert!(Sandbox::parse("x.sandbox.yaml", &ok("")).is_ok());
+    // a path outside the prefix
+    let e = Sandbox::parse("x.sandbox.yaml", &ok("roles:\n  r: { group: weap, path: 'y\\w' }\n")).unwrap_err();
+    assert!(e.to_string().contains("roles.r") && e.to_string().contains("prefix"), "{e}");
+    // a word that is not `none`
+    let e = Sandbox::parse("x.sandbox.yaml", &ok("roles:\n  r: words\n")).unwrap_err();
+    assert!(e.to_string().contains("roles.r"), "{e}");
+    // the old `words` rows
+    assert!(Sandbox::parse("x.sandbox.yaml", &ok("roles:\n  r: { group: weap, words: [a] }\n")).is_err());
+    // a character biped outside the prefix
+    let e = Sandbox::parse("x.sandbox.yaml", &ok("characters:\n  c: { biped: 'y\\c' }\n")).unwrap_err();
+    assert!(e.to_string().contains("characters.c.biped"), "{e}");
+    // an alias to nothing, and an alias for a role that has a row
+    let e = Sandbox::parse("x.sandbox.yaml", &ok("aliases:\n  a: nothing\n")).unwrap_err();
+    assert!(e.to_string().contains("aliases.a"), "{e}");
+    let e = Sandbox::parse(
+        "x.sandbox.yaml",
+        &ok("roles:\n  r: none\naliases:\n  r: r\n"),
+    )
+    .unwrap_err();
+    assert!(e.to_string().contains("aliases.r"), "{e}");
+    // `placed-bipeds` is not a kept kind: casts swap through `characters`
+    let e = Sandbox::parse("x.sandbox.yaml", &ok("keep: [placed-bipeds]\n")).unwrap_err();
+    assert!(e.to_string().contains("placed-bipeds"), "{e}");
+    // an unknown field, and a group that is not four characters
+    assert!(Sandbox::parse("x.sandbox.yaml", &ok("halo1_hud: x\n")).is_err());
+    assert!(Sandbox::parse("x.sandbox.yaml", &ok("roles:\n  r: { group: weapon, path: 'x\\w' }\n")).is_err());
+}
+
+#[test]
+fn sandbox_duplicate_ids_are_refused() {
+    let mut set = small();
+    set[1].id = "aa".into();
+    let e = resolve(set, &small_store()).unwrap_err();
+    assert!(matches!(e, Error::Duplicate { .. }));
+}
+
+#[test]
+fn sandbox_shipped_package_items_check() {
+    use crate::builders::{Job, builder};
+    use content::package::Kind;
+    for (pkg, file, text) in [("core", "sandboxes/halo2.sandbox.yaml", H2), ("halo1", "sandboxes/halo1.sandbox.yaml", H1)] {
+        let loaded = crate::Loaded::from_dir(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content").join(pkg),
+        )
+        .unwrap();
+        let item = loaded
+            .package
+            .manifest
+            .items
+            .iter()
+            .find(|i| i.kind == Kind::Sandbox && i.source.as_deref() == Some(file))
+            .unwrap_or_else(|| panic!("{pkg} has a sandbox item for {file}"));
+        let files = Default::default();
+        let job = Job { item, source: text.as_bytes(), files: &files };
+        (builder(Kind::Sandbox).unwrap().check)(&job).unwrap();
+        // The file's name is the sandbox's id.
+        let renamed = text.replace("sandbox: halo", "sandbox: other");
+        let wrong = Job { item, source: renamed.as_bytes(), files: &files };
+        assert!((builder(Kind::Sandbox).unwrap().check)(&wrong).is_err());
+    }
+}
