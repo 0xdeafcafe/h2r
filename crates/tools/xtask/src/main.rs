@@ -9,6 +9,7 @@ mod proc;
 mod prune;
 mod report;
 mod superseded;
+mod sweep;
 mod workspace;
 mod xml;
 
@@ -30,9 +31,10 @@ Commands:
   check      the desktop and host cargo checks, the crate rules, the crate
              table, and the docs check on changed docs
   affected   print the packages a branch can have changed, one per line
-  prune      drop the workspace-crate units a newer build has superseded
-             from a target directory (`cargo xtask prune [--dry-run] [TARGET]`;
-             default: the workspace's target directory);
+  prune      sweep a target directory after a build: superseded workspace
+             units, test executables no unit owns, orphan .dSYM bundles and
+             idle incremental dirs (`cargo xtask prune [--dry-run]
+             [--target DIR | DIR]`; default: the workspace's target directory);
              `prune --builds [--dry-run] [ROOT]` sweeps every target in
              /Volumes/Builds/targets/h2recomp: orphans go, the rest lose
              superseded units and idle incremental dirs
@@ -120,6 +122,7 @@ fn parse_args(args: &[String]) -> Result<Opts> {
             "--check" => o.check = true,
             "--dry-run" | "-n" => o.dry_run = true,
             "--builds" => o.builds = true,
+            "--target" => o.target = Some(PathBuf::from(value("--target")?)),
             "-h" | "--help" | "help" => o.command = "help".into(),
             f if f.starts_with('-') => bail!("unknown option {f}\n\n{USAGE}"),
             c if o.command.is_empty() => o.command = c.to_owned(),
@@ -521,13 +524,8 @@ fn cmd_prune(ws: &Workspace, o: &Opts) -> Result<bool> {
         bail!("{} has no profile directory with a .fingerprint", target.display());
     }
     let packages: BTreeSet<String> = ws.packages.keys().cloned().collect();
-    let keep = superseded::keep_hashes(&[]);
-    let mut total = superseded::Outcome::default();
-    for p in &profiles {
-        let r = superseded::prune_profile(p, &packages, &keep, o.dry_run);
-        println!("{}: {} units, {} MiB freed ({} MiB of files)", p.display(), r.units, r.freed >> 20, r.bytes >> 20);
-        total.merge(r);
-    }
+    let (total, files, inc) = sweep::sweep(&target, &packages, o.dry_run);
+    println!("{}: {} superseded units, {} other entries ({} MiB), {} MiB of idle incremental", target.display(), total.units, files.entries, files.bytes >> 20, inc >> 20);
     let mut top: Vec<(&String, &(usize, u64))> = total.by_package.iter().collect();
     top.sort_by(|a, b| b.1.1.cmp(&a.1.1));
     for (name, (n, b)) in top.into_iter().take(12) {
@@ -537,7 +535,10 @@ fn cmd_prune(ws: &Workspace, o: &Opts) -> Result<bool> {
         println!("skipped {}: cargo holds its build lock", p.display());
     }
     let verb = if o.dry_run { "would free" } else { "freed" };
-    println!("{verb} {} MiB in {} superseded units ({} MiB of files; the rest is hard-linked elsewhere)", total.freed >> 20, total.units, total.bytes >> 20);
+    println!(
+        "{verb} {} MiB in {} superseded units ({} MiB of files; the rest is hard-linked elsewhere), {} MiB in {} other entries, {} MiB of incremental",
+        total.freed >> 20, total.units, total.bytes >> 20, files.bytes >> 20, files.entries, inc >> 20
+    );
     Ok(true)
 }
 
@@ -939,6 +940,8 @@ mod tests {
         assert_eq!((o.command.as_str(), o.base.as_str(), o.why), ("affected", "HEAD~3", true));
         let o = parse_args(&args("prune --dry-run /t/target")).unwrap();
         assert_eq!((o.command.as_str(), o.dry_run, o.target), ("prune", true, Some(PathBuf::from("/t/target"))));
+        assert_eq!(parse_args(&args("prune --target /t/x")).unwrap().target, Some(PathBuf::from("/t/x")));
+        assert_eq!(parse_args(&args("prune --target /t/x")).unwrap().target, Some(PathBuf::from("/t/x")));
         assert_eq!(parse_args(&args("prune")).unwrap().target, None);
         assert!(parse_args(&args("prune /a /b")).is_err());
         assert_eq!(parse_args(&[]).unwrap().command, "help");

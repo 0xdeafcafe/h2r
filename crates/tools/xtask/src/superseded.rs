@@ -301,7 +301,7 @@ impl Outcome {
 
 /// Cargo's build locks on a profile directory: its `.cargo-lock`, and the
 /// target directory's when there is one. None when one is held.
-fn lock(profile: &Path) -> Option<Vec<File>> {
+pub(crate) fn lock(profile: &Path) -> Option<Vec<File>> {
     let mut paths = vec![profile.join(".cargo-lock")];
     if let Some(root) = profile.parent().map(|p| p.join(".cargo-lock")).filter(|p| p.exists()) {
         paths.push(root);

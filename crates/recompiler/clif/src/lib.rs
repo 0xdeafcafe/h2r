@@ -277,6 +277,10 @@ pub fn build_dylib_with(
     }
     emit::compile::link_objects(emit::compile::Arch::host(), &paths, &exports, out, tools)
         .map_err(|e| e.to_string())?;
+    // The fast tier's objects are named by shard, so a shard that no longer
+    // exists leaves its `<stem>.o` behind. The link above has read every
+    // object of this build; anything else in `obj` is an earlier build's.
+    drop_unlinked_objects(&obj, &paths);
     let report = Report {
         owners: owners.len(),
         shards,
@@ -291,9 +295,37 @@ pub fn build_dylib_with(
     Ok((report, files.entries))
 }
 
+/// Removes the `*.o` files in `obj` that `linked` does not name. Returns how
+/// many went. Other files (the shard cache's temporaries) are left alone.
+pub fn drop_unlinked_objects(obj: &std::path::Path, linked: &[std::path::PathBuf]) -> usize {
+    let keep: std::collections::HashSet<&std::path::PathBuf> = linked.iter().collect();
+    let Ok(entries) = std::fs::read_dir(obj) else { return 0 };
+    entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "o") && !keep.contains(p))
+        .filter(|p| std::fs::remove_file(p).is_ok())
+        .count()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn objects_the_link_did_not_read_are_dropped() {
+        let dir = std::env::temp_dir().join(format!("clif-unlinked-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for n in ["shard_0001.o", "shard_0002.o", "shard_0003.o.tmp", "notes.txt"] {
+            std::fs::write(dir.join(n), b"x").unwrap();
+        }
+        assert_eq!(drop_unlinked_objects(&dir, &[dir.join("shard_0001.o")]), 1);
+        assert!(dir.join("shard_0001.o").exists());
+        assert!(!dir.join("shard_0002.o").exists());
+        assert!(dir.join("shard_0003.o.tmp").exists() && dir.join("notes.txt").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn every_import_has_a_table_slot_of_its_own() {
