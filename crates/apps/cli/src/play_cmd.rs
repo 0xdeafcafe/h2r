@@ -31,7 +31,7 @@ const USAGE: &str = "usage:
            [--live-tunnel-url https://HOST]] [--no-tunnel-setup]]
           [--icons auto|xbox|xbox360|playstation|keyboard|remote]
           [--level MAP [--difficulty easy|normal|heroic|legendary]] [--set KEY=VALUE]...
-          [--editor [--window] [--game-variant FILE] [--bots N [--bot-difficulty easy|normal|heroic|legendary|mixed]] [--forge [--map-variant FILE]]]
+          [--editor [--window] [--editor-size WxH] [--game-variant FILE] [--bots N [--bot-difficulty easy|normal|heroic|legendary|mixed]] [--forge [--map-variant FILE]]]
   h2 play --follow [--repo PATH] [--branch B] [--remote R] [--no-fetch] [--poll SECS]
           [--fresh-data] [--cache DIR] <the arguments above>
   h2 play --watch [--repo PATH] [--quiet MS] [--profile PROFILE] [--fresh-data] [--cache DIR] <the arguments above>
@@ -89,7 +89,8 @@ accepts native or WIDTHxHEIGHT; H2_RENDER_SCALE accepts a legacy multiplier.
 variable would: it wins over the variable and the file and locks its row
 (`h2 settings list` shows them; docs/formats/settings/settings-menu.md).
 --editor starts the game for a tool to hold (Studio's own game): it needs
---level, has no window unless --window is given, and is a local game with no
+--level, has no window unless --window is given (--editor-size WxH sets the
+hidden window's size, so the picture the tool reads is that size), and is a local game with no
 Live, film or --input-timeline (docs/apps/studio/game-view.md). --level MAP (or
 H2_LEVEL) starts that level instead of the main menu. A retail campaign level
 (03a_oldmombasa) uses the last saved local profile, the first saved profile,
@@ -604,6 +605,7 @@ pub(crate) fn run_with_theater(
     let mut forge_flag = false;
     let mut map_variant: Option<PathBuf> = None;
     let mut window_flag = false;
+    let mut editor_size: Option<(u32, u32)> = None;
     let mut config = app::AppConfig {
         // boot's DirectSound output owns the device; the shell's own
         // AudioOut would open it a second time (its discard renderer only
@@ -697,6 +699,7 @@ pub(crate) fn run_with_theater(
             "--forge" => forge_flag = true,
             "--map-variant" => map_variant = Some(PathBuf::from(val()?)),
             "--window" => window_flag = true,
+            "--editor-size" => editor_size = Some(editor::size(&val()?)?),
             "--level" => level_flag = Some(val()?),
             "--game-variant" => game_variant = Some(PathBuf::from(val()?)),
             "--bots" => bots_flag = Some(val()?),
@@ -748,6 +751,7 @@ pub(crate) fn run_with_theater(
     let editor = editor::check(editor::Asked {
         editor: editor_flag,
         window: window_flag,
+        size: editor_size.is_some(),
         level: level_flag.as_deref().is_some_and(|l| !l.trim().is_empty()) || env_set("H2_LEVEL"),
         live: live.enabled || live.local || live.join.is_some(),
         film: film_out.is_some() || env_set("H2_FILM_OUT"),
@@ -765,6 +769,11 @@ pub(crate) fn run_with_theater(
         // a focus change never pauses it.
         config.hidden = !mode.window;
         config.pause_on_focus_loss = false;
+        if let Some(size) = editor_size {
+            // The picture is the size of the tool's view, not the default window.
+            config.window_size = size;
+            config.window_matches_monitor_aspect = false;
+        }
     }
     let film_auto = if editor.is_some() {
         boot::theater::autorecord::Request::Skip("editor mode records no film")
@@ -1751,6 +1760,10 @@ mod tests {
             assert!(e.contains("--editor needs --level"), "{e}");
             let e = run_err(&["/nonexistent/halo2.iso", "--window", "--level", "a10"]);
             assert!(e.contains("--window is for --editor"), "{e}");
+            let e = run_err(&["/nonexistent/halo2.iso", "--level", "a10", "--editor-size", "640x360"]);
+            assert!(e.contains("--editor-size is for --editor"), "{e}");
+            let e = run_err(&["/nonexistent/halo2.iso", "--editor", "--level", "a10", "--editor-size", "wide"]);
+            assert!(e.contains("--editor-size"), "{e}");
             let e = run_err(&["/nonexistent/halo2.iso", "--editor", "--level", "a10", "--live-local"]);
             assert!(e.contains("local game"), "{e}");
             let e = run_err(&["/nonexistent/halo2.iso", "--editor", "--level", "a10", "--film", "x.h2film"]);

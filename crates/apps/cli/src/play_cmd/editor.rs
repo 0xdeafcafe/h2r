@@ -28,6 +28,8 @@ pub struct EditorMode {
 pub struct Asked {
     pub editor: bool,
     pub window: bool,
+    /// `--editor-size WxH`.
+    pub size: bool,
     /// A `--level` or `H2_LEVEL` is given.
     pub level: bool,
     /// Any `--live*`, `--join` or `--gamertag`-style flag chose Live.
@@ -54,6 +56,9 @@ pub fn check(a: Asked) -> Result<Option<EditorMode>> {
         if a.forge {
             bail!("--forge is for --editor: a plain h2 play enters Forge from a lobby's Mode row");
         }
+        if a.size {
+            bail!("--editor-size is for --editor: a plain h2 play opens a window of its own size");
+        }
         return Ok(None);
     }
     if !a.level {
@@ -69,6 +74,18 @@ pub fn check(a: Asked) -> Result<Option<EditorMode>> {
         bail!("--editor takes its input from the tool that holds it: remove --input-timeline");
     }
     Ok(Some(EditorMode { window: a.window, forge: a.forge }))
+}
+
+/// `--editor-size WxH`: the size of the hidden window, in points, and so of
+/// the picture the tool reads.
+pub fn size(text: &str) -> Result<(u32, u32)> {
+    let bad = || anyhow::anyhow!("--editor-size {text}: WIDTHxHEIGHT, each 64 to 8192");
+    let (w, h) = text.split_once(['x', 'X']).ok_or_else(bad)?;
+    let (w, h): (u32, u32) = (w.trim().parse().map_err(|_| bad())?, h.trim().parse().map_err(|_| bad())?);
+    if !(64..=8192).contains(&w) || !(64..=8192).contains(&h) {
+        return Err(bad());
+    }
+    Ok((w, h))
 }
 
 /// `--forge`: the level `req` boots as a Forge session, opening with the
@@ -181,6 +198,18 @@ mod tests {
             check(Asked { window: true, ..editor() }).unwrap(),
             Some(EditorMode { window: true, forge: false })
         );
+    }
+
+    #[test]
+    fn the_hidden_window_size_is_width_by_height() {
+        assert_eq!(size("1280x720").unwrap(), (1280, 720));
+        assert_eq!(size("640X360").unwrap(), (640, 360));
+        for bad in ["wide", "1280", "0x720", "9000x720", "1280x"] {
+            assert!(size(bad).is_err(), "{bad}");
+        }
+        let e = check(Asked { size: true, ..Asked::default() }).unwrap_err().to_string();
+        assert!(e.contains("--editor-size is for --editor"), "{e}");
+        assert!(check(Asked { size: true, ..editor() }).is_ok());
     }
 
     #[test]

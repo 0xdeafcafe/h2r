@@ -92,6 +92,31 @@ impl super::App {
         }
     }
 
+    /// The World is on Live (the Game source) for the open level: with no
+    /// session, ask for Studio's own game on that level, once; and when
+    /// that game was started this way for another level, restart it on
+    /// this one (docs/apps/studio/game-view.md, "The one session"). A
+    /// game started any other way, or someone else's, is left alone.
+    pub fn world_live_wanted(&mut self) {
+        let Some(map) = self.session.map_name().map(str::to_owned) else { return };
+        if self.pairing.auto_live.as_deref() == Some(map.as_str()) {
+            return;
+        }
+        let link = self.pairing.link.clone();
+        let paired = link.as_ref().is_some_and(|l| l.paired);
+        let own = link.as_ref().is_some_and(|l| l.own.is_some());
+        let ours = self.pairing.auto_live.is_some();
+        if (paired || own) && !ours {
+            return;
+        }
+        if paired && !own {
+            return;
+        }
+        self.pairing.auto_live = Some(map);
+        self.pairing.start_failure = None;
+        self.pairing.requests.push(crate::play::pair::Request::StartOwn);
+    }
+
     /// What the World draws now.
     pub fn world_shown(&self) -> Shown {
         shown(self.frame.world.asked, &self.game_at(), self.pairing.resolver.may_stop().is_ok())

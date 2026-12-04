@@ -594,20 +594,34 @@ impl App {
                 }
             }
             P::Inspector => self.inspector_state(),
-            P::Game => match self.pairing.link.as_deref().map(|l| &l.state) {
-                Some(crate::play::LinkState::Connecting) => {
-                    State::Loading(Loading::step("Connecting to the game"))
+            P::Game => {
+                // The own game starting for the World's Live: its level
+                // while it boots, or why it did not come up.
+                if !self.link_paired()
+                    && let Some(why) = self.pairing.start_failure.as_deref()
+                {
+                    return State::Error(Failure::new("The game did not start", why).fix(Fix::StartGame));
                 }
-                Some(crate::play::LinkState::Reconnecting { .. }) => {
-                    State::Loading(Loading::step("The game stopped answering: connecting again"))
+                if let Some(own) = self.pairing.link.as_deref().and_then(|l| l.own.as_ref())
+                    && !own.running
+                {
+                    return State::Loading(Loading::step(format!("Starting {}\u{2026}", own.level)));
                 }
-                Some(crate::play::LinkState::Blocked { why }) => {
-                    State::Error(Failure::new("Edits are not reaching the game", why))
+                match self.pairing.link.as_deref().map(|l| &l.state) {
+                    Some(crate::play::LinkState::Connecting) => {
+                        State::Loading(Loading::step("Connecting to the game"))
+                    }
+                    Some(crate::play::LinkState::Reconnecting { .. }) => {
+                        State::Loading(Loading::step("The game stopped answering: connecting again"))
+                    }
+                    Some(crate::play::LinkState::Blocked { why }) => {
+                        State::Error(Failure::new("Edits are not reaching the game", why))
+                    }
+                    _ if self.link_paired() => State::Ready,
+                    _ if self.session.is_open() => State::stale_with("No game paired", Fix::StartGame),
+                    _ => State::stale("No game paired: open a map, then start or pair a game"),
                 }
-                _ if self.link_paired() => State::Ready,
-                _ if self.session.is_open() => State::stale_with("No game paired", Fix::StartGame),
-                _ => State::stale("No game paired: open a map, then start or pair a game"),
-            },
+            }
             // The running game's frame graph: the Game panel's link; the
             // panel's own lines cover a game with no tree yet.
             P::RenderPasses | P::Bench => self.panel_state(P::Game),

@@ -325,6 +325,9 @@ pub struct Play {
     /// The Game panel's Bots: Clankers the own game starts with (`h2 play
     /// --editor --bots N`, docs/apps/studio/game-view.md, "Bots"). None: no bots.
     pub bots: Option<boot::editor_bots::Request>,
+    /// The World view's size in points, as the UI last drew it: an editor
+    /// launch opens its hidden window at this size (`--editor-size`).
+    pub world_size: Option<[u32; 2]>,
     /// The socket typed in the panel.
     pub socket_text: String,
     /// What the last launch ran, for the panel.
@@ -398,6 +401,7 @@ impl Play {
             launches: 0,
             h2_path: String::new(),
             bots: None,
+            world_size: None,
             socket_text: String::new(),
             last_command: None,
             // Looks at nothing: tests and anything headless. The window's
@@ -846,6 +850,7 @@ impl Play {
             bots: self.bots.filter(|_| editor),
             forge: false,
             map_variant_file: None,
+            size: self.world_size.filter(|_| editor),
         })
     }
 
@@ -992,6 +997,13 @@ impl Play {
                     .map(|p| format!("; its log: {}", p.display()))
                     .unwrap_or_default()
             ));
+            // Gone before the link came up: the World says so.
+            if !self.is_paired() && self.own_game.is_some() {
+                app.pairing.start_failure = Some(format!(
+                    "the game exited ({code}) before it showed a picture{}",
+                    self.log_path.as_ref().map(|p| format!("; its log: {}", p.display())).unwrap_or_default()
+                ));
+            }
             self.child = None;
             self.child_gone(app);
         }
@@ -1070,6 +1082,9 @@ impl Play {
         reqs.append(&mut app.pairing.requests);
         for r in reqs {
             if let Some(why) = r.refusal(&self.link_view(app)) {
+                if matches!(r, Request::StartOwn) {
+                    app.pairing.start_failure = Some(why.to_owned());
+                }
                 app.error(why);
                 continue;
             }
@@ -1103,8 +1118,12 @@ impl Play {
                         Request::StartOwnVariant(variant) => self.start_own_variant(app, Some(variant.as_str())),
                         _ => self.start_own(app),
                     };
-                    if let Err(why) = started {
-                        app.error(format!("Game: {why}"));
+                    match started {
+                        Ok(()) => app.pairing.start_failure = None,
+                        Err(why) => {
+                            app.error(format!("Game: {why}"));
+                            app.pairing.start_failure = Some(why);
+                        }
                     }
                 }
                 Request::StartOwnForge => {
