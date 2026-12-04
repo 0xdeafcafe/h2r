@@ -227,6 +227,11 @@ The default destination is `$RUSH_KEEP/lab` when set, otherwise `./lab`.
 - `frames.csv` contains per-present frame stats when stats are enabled
   and the run has reached the measurement window.
 - `profile/` contains profile output when the run collects it.
+- `shots/` holds files and clip folders that a `h2 lab agent` call
+  returned by `path` (`host.screenshot`, `theater.screenshot`,
+  `render.capture_clip`); the call's result names each as `lab_path`.
+  `h2 lab agent --host "$lab_host" "$lab_id" host.screenshot '{}'`, then
+  `fetch`, leaves it at `$lab_results/$lab_id/shots/h2-<ns>.png`.
 - `mem/` holds the game's memory reports and flight recorder. A job
   stopped for memory, or a game that failed, also has a `postmortem`
   summary in `meta.json`. `h2 lab mem --host "$lab_host" "$lab_id"`

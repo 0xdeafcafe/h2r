@@ -2198,7 +2198,89 @@ fn agent_call(
         );
         std::thread::sleep(Duration::from_millis(100));
     };
-    run_agent(&h2, &sock, args, secs, stdin)
+    let mut out = run_agent(&h2, &sock, args, secs, stdin)?;
+    relay_shots(&sh.cfg, id, &mut out);
+    Ok(out)
+}
+
+/// Most bytes one relayed file or folder copy into `runs/<id>/shots/` may hold.
+const SHOT_MAX: u64 = 512 << 20;
+
+/// When a relayed call's JSON result (or its `result`) names a `path` of a
+/// file or folder inside the lab's data root, the run's scratch directory
+/// or the run's own directory, copies it into `runs/<id>/shots/` under its
+/// own name and adds `"lab_path": "shots/<name>"` to the result in `stdout`,
+/// so `h2 lab fetch` brings it. Anything else is left as the game said it.
+fn relay_shots(cfg: &HostConfig, id: &str, out: &mut Value) {
+    let Some(text) = out.get("stdout").and_then(Value::as_str) else {
+        return;
+    };
+    let Ok(mut result) = serde_json::from_str::<Value>(text) else {
+        return;
+    };
+    let target = if result.get("path").is_some() {
+        &mut result
+    } else if let Some(r) = result.get_mut("result").filter(|r| r.get("path").is_some()) {
+        r
+    } else {
+        return;
+    };
+    let Some(path) = target.get("path").and_then(Value::as_str).map(PathBuf::from) else {
+        return;
+    };
+    let run_dir = cfg.dir("runs").join(id);
+    let allowed = [cfg.data.clone(), cfg.dir("scratch").join(id), run_dir.clone()];
+    let Some(name) = copy_shot(&path, &allowed, &run_dir.join("shots")) else {
+        return;
+    };
+    target["lab_path"] = json!(format!("shots/{name}"));
+    if let Ok(mut s) = serde_json::to_string_pretty(&result) {
+        s.push('\n');
+        out["stdout"] = json!(s);
+    }
+}
+
+/// Copies `path` (a file, or a folder of files) into `shots` when it lies
+/// inside one of `allowed` once symlinks and `..` are resolved, and holds at
+/// most [`SHOT_MAX`] bytes. Returns its name there.
+fn copy_shot(path: &Path, allowed: &[PathBuf], shots: &Path) -> Option<String> {
+    let real = fs::canonicalize(path).ok()?;
+    let inside = allowed
+        .iter()
+        .filter_map(|a| fs::canonicalize(a).ok())
+        .any(|a| real.starts_with(&a));
+    if !inside || real.starts_with(shots) {
+        return None;
+    }
+    let name = real.file_name()?.to_str()?.to_owned();
+    let mut files = Vec::new();
+    let mut total = 0u64;
+    let mut pending = vec![PathBuf::new()];
+    while let Some(rel) = pending.pop() {
+        let meta = fs::symlink_metadata(real.join(&rel)).ok()?;
+        if meta.is_dir() {
+            for item in fs::read_dir(real.join(&rel)).ok()? {
+                pending.push(rel.join(item.ok()?.file_name()));
+            }
+        } else if meta.is_file() {
+            total += meta.len();
+            if total > SHOT_MAX {
+                return None;
+            }
+            files.push(rel);
+        }
+    }
+    let dest = shots.join(&name);
+    fs::create_dir_all(&dest.parent()?).ok()?;
+    if real.is_dir() {
+        fs::create_dir_all(&dest).ok()?;
+    }
+    for rel in files {
+        let to = if rel.as_os_str().is_empty() { dest.clone() } else { dest.join(&rel) };
+        fs::create_dir_all(to.parent()?).ok()?;
+        fs::copy(real.join(&rel), to).ok()?;
+    }
+    Some(name)
 }
 
 /// `<h2> agent ARGS --socket <sock> --timeout SECS` and its exit code and
@@ -2739,6 +2821,63 @@ mod tests {
             takeover: takeover::Config::default(),
             agents: root.join("agents"),
         }
+    }
+
+    #[test]
+    fn relayed_screenshot_paths_are_copied_and_rewritten() {
+        let root = std::env::temp_dir().join(format!("h2lab-shot-{}", std::process::id()));
+        let cfg = config(&root);
+        let shots = cfg.data.join("screenshots");
+        fs::create_dir_all(&shots).unwrap();
+        fs::create_dir_all(cfg.dir("runs").join("0001")).unwrap();
+        let png = shots.join("h2-1.png");
+        fs::write(&png, b"png").unwrap();
+        let mut out = json!({"exit": 0, "stdout": json!({"path": png}).to_string()});
+        relay_shots(&cfg, "0001", &mut out);
+        let got: Value = serde_json::from_str(out["stdout"].as_str().unwrap()).unwrap();
+        assert_eq!(got["lab_path"], "shots/h2-1.png");
+        assert_eq!(fs::read(cfg.dir("runs").join("0001/shots/h2-1.png")).unwrap(), b"png");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn relayed_paths_outside_the_lab_dirs_are_left_alone() {
+        let root = std::env::temp_dir().join(format!("h2lab-shot-out-{}", std::process::id()));
+        let cfg = config(&root);
+        fs::create_dir_all(cfg.data.join("screenshots")).unwrap();
+        fs::create_dir_all(cfg.dir("runs").join("0001")).unwrap();
+        let outside = root.join("secret.txt");
+        fs::write(&outside, b"x").unwrap();
+        let via = cfg.data.join("screenshots/../../secret.txt");
+        for p in [outside, via] {
+            let text = json!({"path": p}).to_string();
+            let mut out = json!({"exit": 0, "stdout": text.clone()});
+            relay_shots(&cfg, "0001", &mut out);
+            assert_eq!(out["stdout"], text.as_str());
+        }
+        assert!(!cfg.dir("runs").join("0001/shots").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_relayed_clip_folder_is_copied_whole() {
+        let root = std::env::temp_dir().join(format!("h2lab-clip-{}", std::process::id()));
+        let cfg = config(&root);
+        let clip = cfg.data.join("clip-1");
+        fs::create_dir_all(&clip).unwrap();
+        fs::create_dir_all(cfg.dir("runs").join("0001")).unwrap();
+        for i in 0..3 {
+            fs::write(clip.join(format!("frame-{i:05}.png")), [i as u8]).unwrap();
+        }
+        let mut out = json!({"exit": 0, "stdout": json!({"result": {"path": clip, "frames": 3}}).to_string()});
+        relay_shots(&cfg, "0001", &mut out);
+        let got: Value = serde_json::from_str(out["stdout"].as_str().unwrap()).unwrap();
+        assert_eq!(got["result"]["lab_path"], "shots/clip-1");
+        for i in 0..3 {
+            let f = cfg.dir("runs").join(format!("0001/shots/clip-1/frame-{i:05}.png"));
+            assert_eq!(fs::read(f).unwrap(), [i as u8]);
+        }
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
