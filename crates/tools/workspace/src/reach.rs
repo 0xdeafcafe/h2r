@@ -1,5 +1,5 @@
 //! The closure preflight of "New from this" and "Bring into"
-//! (docs/apps/studio/tag-workspace.md, "New and take"): what a tag brings
+//! (docs/tools/workspace/tag-workspace.md, "New from this and Bring into"): what a tag brings
 //! into a map before anything is written.
 //!
 //! [`reach`] walks the tags a root names, breadth first, and stops at a tag

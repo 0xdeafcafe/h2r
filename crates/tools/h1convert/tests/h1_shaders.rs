@@ -124,14 +124,15 @@ fn native(groups: &[Group]) -> Env {
 }
 
 #[test]
-fn h1_shaders_no_group_is_native_yet_and_each_names_its_own_key_once_it_is() {
-    assert!(NATIVE_GROUPS.is_empty());
+fn h1_shaders_only_built_families_are_native_and_each_names_its_own_key_once_it_is() {
+    // Slice 7: plasma is the one family built.
+    assert_eq!(NATIVE_GROUPS, &[Group::Plasma]);
     for g in Group::ALL {
         let code = g.code();
-        assert!(!h1_shaders::is_native(&code));
+        assert_eq!(h1_shaders::is_native(&code), g == Group::Plasma, "{g}");
         assert_eq!(
             h2_group(H1Group::new(&code)),
-            Some(*b"shad"),
+            Some(if g == Group::Plasma { code } else { *b"shad" }),
             "{g} converts to a shad until its family lands"
         );
         assert_eq!(h2_group_in(H1Group::new(&code), &[g]), Some(code), "{g}");

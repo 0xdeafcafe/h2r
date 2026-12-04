@@ -890,6 +890,15 @@ fn a10_dialogue_mouth_curves_reach_the_retail_resource_layout() {
                 assert_eq!(word(d, 12), 0);
                 let offset = word(d, 0) as usize;
                 assert_eq!(&data[offset..][..word(d, 4) as usize], curve);
+                // Per 30 Hz tick, as both engines read it (the byte at the
+                // elapsed tick, the last one held past the end), the
+                // converted curve gives Halo 1's mouth opening.
+                let ticks = word(d, 4) as usize;
+                for tick in 0..curve.len() + 3 {
+                    let h1_byte = curve.get(tick.min(curve.len().saturating_sub(1)));
+                    let h2_byte = (ticks > 0).then(|| data[offset + tick.min(ticks - 1)]);
+                    assert_eq!(h2_byte, h1_byte.copied(), "permutation {i} tick {tick}");
+                }
                 count += usize::from(!curve.is_empty());
             }
         }

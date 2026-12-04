@@ -1,4 +1,4 @@
-//! The Patches list (docs/apps/studio/tag-workspace.md, "Patches"): the
+//! The Patches list (docs/tools/workspace/tag-workspace.md, "Patches"): the
 //! write target's patches, each with its op, the maps it applies to (drawn
 //! in the warning colour when it is one level only), where it stands over
 //! them, on and off, a maps picker that rescopes it and **Revert**. The

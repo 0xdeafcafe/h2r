@@ -7,7 +7,7 @@ license.workspace = true
 publish = false
 
 [package.metadata.h2]
-doc = ["game/forge-blockout.md"]
+doc = ["extensions/forge/forge-blockout.md"]
 status = "in progress"
 
 [dependencies]

@@ -1,5 +1,5 @@
 //! "New from this" and "Bring into" on the edit strip
-//! (docs/apps/studio/tag-workspace.md, "New and take"): the two asks, the
+//! (docs/tools/workspace/tag-workspace.md, "New from this and Bring into"): the two asks, the
 //! text they need, the closure counted by **Count** (what the write adds and
 //! what blocks it) and **Write**, which is offered only when nothing blocks
 //! it. The counting and the write are `app::patch_store::bring`.

@@ -6,7 +6,7 @@ version.workspace = true
 license.workspace = true
 
 [package.metadata.h2]
-doc = ["runtime/storage.md"]
+doc = ["runtime/vfs/storage.md"]
 
 [dependencies]
 

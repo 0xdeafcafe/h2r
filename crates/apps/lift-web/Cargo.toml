@@ -8,7 +8,7 @@ publish = false
 
 [package.metadata.h2]
 status = "in progress"
-doc = ["runtime/web-runtime.md", "lifter/wasm-tier.md"]
+doc = ["runtime/web-runtime/web-runtime.md", "recompiler/wasmgen/wasm-tier.md"]
 
 [lib]
 # cdylib: the wasm32-unknown-unknown module the game worker loads

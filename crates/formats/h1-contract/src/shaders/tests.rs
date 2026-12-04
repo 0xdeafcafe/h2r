@@ -222,6 +222,34 @@ fn water_glass_meter_and_plasma_read_their_maps() {
 }
 
 #[test]
+fn a_plasma_reads_the_numbers_the_draw_routine_reads() {
+    let mut d = root(Group::Plasma);
+    d[plasma::INTENSITY_SOURCE..plasma::INTENSITY_SOURCE + 2].copy_from_slice(&1u16.to_le_bytes());
+    put(&mut d, plasma::INTENSITY_EXPONENT, 2f32.to_bits());
+    d[plasma::OFFSET_SOURCE..plasma::OFFSET_SOURCE + 2].copy_from_slice(&3u16.to_le_bytes());
+    put(&mut d, plasma::OFFSET_SCALE, 0.05f32.to_bits());
+    put(&mut d, plasma::OFFSET_EXPONENT, 5f32.to_bits());
+    for (k, v) in [1.0f32, 0.1, 0.2, 0.3].into_iter().enumerate() {
+        put(&mut d, plasma::COLOUR_A + 4 * k, v.to_bits());
+        put(&mut d, plasma::COLOUR_B + 4 * k, (v + 0.5).to_bits());
+    }
+    d[plasma::TINT_SOURCE..plasma::TINT_SOURCE + 2].copy_from_slice(&4u16.to_le_bytes());
+    put(&mut d, plasma::FIRST_PERIOD, 2.1f32.to_bits());
+    put(&mut d, plasma::FIRST_VELOCITY + 8, (-0.3f32).to_bits());
+    put(&mut d, plasma::FIRST_SCALE, 2f32.to_bits());
+    put(&mut d, plasma::SECOND_PERIOD, 3f32.to_bits());
+    put(&mut d, plasma::SECOND_VELOCITY + 4, 2f32.to_bits());
+    put(&mut d, plasma::SECOND_SCALE, 6f32.to_bits());
+    let p = plasma::Plasma::read(&d).unwrap().params;
+    assert_eq!((p.intensity_source, p.intensity_exponent), (1, 2.0));
+    assert_eq!((p.offset_source, p.offset_scale, p.offset_exponent), (3, 0.05, 5.0));
+    assert_eq!((p.colour_a, p.colour_b), ([1.0, 0.1, 0.2, 0.3], [1.5, 0.6, 0.7, 0.8]));
+    assert_eq!(p.tint_source, 4);
+    assert_eq!(p.noise[0], plasma::Noise { period: 2.1, velocity: [0.0, 0.0, -0.3], scale: 2.0 });
+    assert_eq!(p.noise[1], plasma::Noise { period: 3.0, velocity: [0.0, 2.0, 0.0], scale: 6.0 });
+}
+
+#[test]
 fn a_tag_the_layout_cannot_read_is_a_named_error() {
     for g in Group::ALL {
         let d = root(g);

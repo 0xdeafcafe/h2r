@@ -21,6 +21,8 @@ pub enum Family {
     /// The base map times the lightmap or vertex light, under the group's
     /// blend.
     Placeholder,
+    /// `spla`: `plasma.wgsl` over two volume maps ([`super::plasma`]).
+    Plasma,
 }
 
 /// Where the part is drawn from, which chooses the sort class a
@@ -47,6 +49,9 @@ pub enum SortClass {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Role {
     Base,
+    /// A plasma's first and second noise volume.
+    NoiseA,
+    NoiseB,
 }
 
 /// The per-batch uniform block a family program reads. Its layout is the
@@ -73,6 +78,8 @@ pub struct H1Look {
     /// reads them).
     pub bitmaps: Vec<(Role, TagId)>,
     pub uniforms: Uniforms,
+    /// A plasma's numbers (`Family::Plasma`).
+    pub plasma: Option<h1_contract::shaders::plasma::Params>,
     /// What the pipeline is cached by.
     pub key: PipelineKey,
 }
@@ -139,6 +146,7 @@ pub fn look(group: H1Group, tag: TagId, origin: Origin, before_water: bool) -> H
         fade: FadeMode::None,
         bitmaps: Vec::new(),
         uniforms: Uniforms { flags },
+        plasma: None,
         key,
     }
 }

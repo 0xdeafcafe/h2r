@@ -613,7 +613,7 @@ impl PlayUi {
     }
 
     /// The owner's headset motion replayed through the game's pose path
-    /// (docs/apps/studio/game-view.md, "Rig controls"): a recordings picker
+    /// (docs/apps/studio/game-view.md, "Enable VR"): a recordings picker
     /// and a Replay action on Studio's own game.
     fn vr_replay(&mut self, ui: &Ui) {
         use play::pair::Request as R;

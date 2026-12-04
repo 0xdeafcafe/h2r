@@ -1,4 +1,4 @@
-//! Scoped patches (docs/apps/studio/tag-workspace.md, "Patches"): every edit
+//! Scoped patches (docs/tools/workspace/tag-workspace.md, "Patches"): every edit
 //! a package holds is one record in `patches.yaml`, each with its own `maps`,
 //! `id`, `label` and `on`. This module is the pure side: the record, the
 //! file, the scope resolved against the maps of a tree, what a patch does
@@ -758,7 +758,7 @@ pub fn lower(
 // ---- the preflight of a package that was sent ---------------------------------
 
 /// What a package's patches would do over a tree's maps, before the package
-/// is turned on (docs/apps/studio/tag-workspace.md, "Packages"): per map the
+/// is turned on (docs/tools/workspace/tag-workspace.md, "Packages"): per map the
 /// patches that apply, skip (their guard fails) or lack their tag.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Preflight {

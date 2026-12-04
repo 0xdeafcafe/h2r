@@ -106,6 +106,21 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [agent-api-modes.md](extensions/agent/agent-api-modes.md): the agent API, Forge, Firefight, rules, variants and Theater
 - [agent-api-checks.md](extensions/agent/agent-api-checks.md): the agent API, `anim`, `collision`, traces, test maps and the tag store
 - [2026-12-03-ui-tree-and-navigation.md](extensions/agent/notes/2026-12-03-ui-tree-and-navigation.md): the widget tree, focus and press paths behind a proposed `ui.current` read and `ui.act` intent actions, traced from the retail image and the existing readers
+- [2026-12-02-view-swaps.md](apps/h2-web/notes/2026-12-02-view-swaps.md): switching views: what each swap waited on
+- [2026-12-02-immersive-encoder-bench.md](extensions/game/notes/2026-12-02-immersive-encoder-bench.md): immersive VR hardware encode bench
+- [2026-12-03-eye-stream-latency.md](extensions/game/notes/2026-12-03-eye-stream-latency.md): eye stream latency: the sidecar's frame delay
+- [2026-12-03-first-person-rig-facts.md](extensions/game/notes/2026-12-03-first-person-rig-facts.md): first-person rig facts from the retail XBE and tags
+- [2026-12-03-transition-state-row.md](extensions/game/notes/2026-12-03-transition-state-row.md): the `transition_state` loop row
+- [2026-12-03-vr-hands-retail-facts.md](extensions/game/notes/2026-12-03-vr-hands-retail-facts.md): retail facts for the VR hands
+- [2026-12-04-vr-frame-budget.md](extensions/game/notes/2026-12-04-vr-frame-budget.md): VR frame budget at 72 Hz
+- [2026-12-01-p4-residue.md](recompiler/locate/notes/2026-12-01-p4-residue.md): P4 residue over the retail image
+- [2026-12-01-memory.md](rewrites/native-render/notes/2026-12-01-memory.md): object and light model memory
+- [2026-12-01-vt-poisoned-in-game.md](rewrites/native-render/notes/2026-12-01-vt-poisoned-in-game.md): videoToolbox sessions die after one frame in the game's process
+- [2026-12-03-05a-opening.md](rewrites/native-render/notes/2026-12-03-05a-opening.md): delta Halo's opening: CPU and memory
+- [2026-12-01-browser-title-profile.md](rewrites/notes/2026-12-01-browser-title-profile.md): browser title screen: where the game thread goes
+- [parity-scoreboard.md](rewrites/notes/parity-scoreboard.md): parity scoreboard
+- [2026-12-01-menu-trips.md](runtime/notes/2026-12-01-menu-trips.md): the runner's trips on the main menu
+- [2026-12-01-runner-trips.md](runtime/notes/2026-12-01-runner-trips.md): the runner's trips: the retail image's sites and the wasm boot
 - [debug-menu.md](extensions/debug-menu/debug-menu.md): our in-game debug menu: an overlay over the game image, in the 8x8 font, over the same registries as `h2 agent` (built and unit tested, not yet seen in the game)
 - [contract-thin-transfers-flat-ram.md](runtime/contract-thin-transfers-flat-ram.md): spec for the first recompiler-contract change: calls and host calls that stay off the runner, and one-instruction guest memory with a fixup table and card marking; why the opt-in flat RAM is slower; slices, gates and measurements (design only)
 - [contract-thin-transfers-flat-ram-target.md](runtime/contract-thin-transfers-flat-ram-target.md): spec section 4: the flat memory model and the thin transfers
