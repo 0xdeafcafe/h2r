@@ -9,6 +9,7 @@ use super::nodes::index_of;
 use super::{P, Reply, err};
 use crate::app::App;
 use crate::app::frame::{self, Link};
+use crate::app::places;
 use crate::app::graph::{Address, Index};
 
 pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
@@ -82,8 +83,13 @@ fn get(app: &mut App) -> Value {
 fn open(app: &mut App, p: &P) -> Reply {
     let address = Address::parse(p.str("address")?).map_err(|e| err(code::INVALID_PARAMS, e))?;
     let ix = index_of(app)?;
-    // A kind the Index does not hold yet is taken as it is.
-    if !matches!(address, Address::Other { .. }) && !ix.exists(&address) {
+    // A placement, a cutscene and a live object are the open level's and the
+    // game's; a kind nothing holds yet is taken as it is.
+    let there = match places::exists(app, &address) {
+        Some(e) => e,
+        None => matches!(address, Address::Other { .. }) || ix.exists(&address),
+    };
+    if !there {
         return Err(err(
             code::REFUSED,
             format!("{address} is not in the tree (node.resolve says whether a node exists)"),

@@ -28,6 +28,7 @@ mod script_variants_tests;
 mod assets_tests;
 mod nodes_tests;
 mod chain_tests;
+mod bench_tests;
 mod disc_tests;
 mod links_tests;
 mod tag_form_tests;
@@ -271,7 +272,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             assets_tests::tree(&app.tags_root());
             assets_tests::package(&t.path("data/packages/kit-test"));
         }
-        m::NODE_RESOLVE | m::NODE_LINKS | m::NODE_REACH | m::NODE_PEEK | m::CHAIN_GET | m::CHAIN_OPEN | m::CHAIN_BACK | m::CHAIN_FORWARD => {
+        m::NODE_RESOLVE | m::NODE_LINKS | m::NODE_REACH | m::NODE_PEEK | m::NODE_COLUMN | m::LIBRARY_LIST | m::BENCH_LIVE | m::BENCH_TIMELINE | m::CHAIN_GET | m::CHAIN_OPEN | m::CHAIN_BACK | m::CHAIN_FORWARD => {
             // The invented tree of two maps, its Index built.
             assets_tests::tree(&app.tags_root());
             app.start_index();

@@ -80,6 +80,7 @@ pub mod forge_palette;
 pub mod forge_variants;
 pub mod graph;
 pub mod frame;
+pub mod places;
 pub mod workspace;
 pub use commands::{PlaylistEdit, Refused};
 pub use edit_target::{EditChoice, EditState, Picker};

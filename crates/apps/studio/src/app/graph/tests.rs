@@ -37,7 +37,7 @@ pub(crate) fn raw(seed: u8) -> String {
 }
 
 /// A tag of one word that names `names` and holds the raw resource `seed`.
-fn tag(group: &[u8; 4], path: &str, word: u32, names: &[&TagKey], seed: Option<u8>) -> LooseTag {
+pub(crate) fn tag(group: &[u8; 4], path: &str, word: u32, names: &[&TagKey], seed: Option<u8>) -> LooseTag {
     let mut bytes = word.to_le_bytes().to_vec();
     let mut fields = Vec::new();
     for k in names {

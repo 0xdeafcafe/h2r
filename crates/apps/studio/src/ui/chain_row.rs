@@ -4,7 +4,7 @@
 //! bench's edit strip ends the row. The row only reads the chain: hops come
 //! from `chain.open` and the references' own clicks.
 
-use dear_imgui_rs::{StyleColor, Ui};
+use dear_imgui_rs::{Condition, StyleColor, Ui, WindowFlags};
 
 use crate::app::App;
 use crate::app::frame::{self, NodeType};
@@ -16,6 +16,8 @@ pub(super) fn draw(ui: &Ui, app: &mut App, avail: f32) {
     let ix = index.as_deref();
     let here = app.loaded_map().map(str::to_owned);
     let at_here = app.frame.chain.cursor.is_none();
+    // What Space peeks is the chip the mouse is over, as this frame draws it.
+    app.frame.hovered = None;
 
     // Here: the open level, or the repository when none is open.
     let label = format!("Here: {}###chain-here", here.as_deref().unwrap_or("Repository"));
@@ -42,6 +44,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, avail: f32) {
             app.frame.chain.restore(Some(i));
         }
         if ui.is_item_hovered() {
+            app.frame.hovered = Some(link.address.clone());
             let p = frame::peek(&link.address, ix, &link.scope, package.as_deref(), here.as_deref());
             ui.set_item_tooltip(frame::peek_text(&p));
         }
@@ -62,4 +65,31 @@ pub(super) fn draw(ui: &Ui, app: &mut App, avail: f32) {
             }
         }
     }
+}
+
+/// The card of Space on a chip (`frame::peek_text`), under the bar. It
+/// reads the node and moves nothing; Space or Esc closes it.
+pub(super) fn peek_card(ui: &Ui, app: &mut App) {
+    let Some(address) = app.frame.peek.clone() else {
+        return;
+    };
+    let index = app.index().ok();
+    let here = app.loaded_map().map(str::to_owned);
+    let package = app.edit_target();
+    let scope = frame::scope_for(&app.frame.chain, here.as_deref(), None);
+    let peek = frame::peek(&address, index.as_deref(), &scope, package.as_deref(), here.as_deref());
+    let pos = ui.main_viewport().work_pos();
+    let flags = WindowFlags::NO_DECORATION
+        | WindowFlags::ALWAYS_AUTO_RESIZE
+        | WindowFlags::NO_SAVED_SETTINGS
+        | WindowFlags::NO_FOCUS_ON_APPEARING
+        | WindowFlags::NO_NAV_FOCUS;
+    ui.window("##studio-peek")
+        .flags(flags)
+        .position([pos[0] + 10.0, pos[1] + 3.0 * theme::BAR], Condition::Always)
+        .build(|| {
+            ui.text(frame::peek_text(&peek));
+            ui.separator();
+            ui.text_disabled("Space or Esc: close");
+        });
 }
