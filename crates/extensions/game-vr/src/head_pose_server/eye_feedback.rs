@@ -111,10 +111,11 @@ mod tests {
             window.sent(seq, now);
         }
         assert_eq!(window.rate_after_lag(now + LATE - Duration::from_millis(1)), None);
-        assert_eq!(window.rate_after_lag(now + LATE), Some(75));
+        // A late full window cuts the rate by a quarter (150 to 112).
+        assert_eq!(window.rate_after_lag(now + LATE), Some(112));
         assert!(window.stalled(now + STALLED));
         window.ack(3);
-        window.restarted(75);
+        window.restarted(112);
         assert!(window.idle());
         assert_eq!(window.rate_after_lag(now + STALLED), None);
     }
