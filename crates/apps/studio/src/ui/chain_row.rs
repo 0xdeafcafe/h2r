@@ -37,12 +37,22 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
     let links: Vec<_> = app.frame.chain.links.clone();
     let cursor = app.frame.chain.cursor;
     let package = app.edit_target();
+    let style = ui.clone_style();
+    let pad = style.frame_padding()[0] * 2.0;
+    let spacing = style.item_spacing()[0];
+    let edge = ui.window_size()[0] - super::bar::EDGE;
+    let separator = ui.calc_text_size(">")[0] + 2.0 * spacing;
+    // A link that follows keeps at least a short stub of room.
+    let stub = ui.calc_text_size(format!("[M] {}", controls::ELLIPSIS))[0] + pad + separator;
     for (i, link) in links.iter().enumerate() {
         ui.same_line();
         ui.text_disabled(">");
         ui.same_line();
         let t = NodeType::of(&link.address);
-        let text = format!("[{}] {}", t.mark, frame::display_name(&link.address, here.as_deref()));
+        let full = format!("[{}] {}", t.mark, frame::display_name(&link.address, here.as_deref()));
+        let behind = (links.len() - 1 - i) as f32;
+        let room = edge - ui.cursor_pos()[0] - behind * stub - pad;
+        let text = controls::fit_text(ui, &full, room.max(0.0));
         // The link whose bench shows keeps its colour; those behind it
         // (and those ahead, after a back) are drawn in grey.
         if controls::tab_coloured(ui, &text, &format!("chain-link-{i}"), cursor == Some(i), t.colour()) {
@@ -51,7 +61,8 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
         if ui.is_item_hovered() {
             app.frame.hovered = Some(link.address.clone());
             let p = frame::peek(&link.address, ix, &link.scope, package.as_deref(), here.as_deref());
-            ui.set_item_tooltip(frame::peek_text(&p));
+            let peek = frame::peek_text(&p);
+            ui.set_item_tooltip(if text == full { peek } else { format!("{full}\n{peek}") });
         }
     }
 }

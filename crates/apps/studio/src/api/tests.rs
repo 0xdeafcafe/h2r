@@ -808,8 +808,14 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             game.write(&t.path("out/game.png")).unwrap();
         }
         // The Pogo kit's invented map with the kit in it, as court.map.
-        m::MODEL_LIST | m::MODEL_READ | m::MODEL_RENDER | m::MODEL_CHECK | m::MODEL_GRIP_DRAFT => {
+        m::MODEL_LIST | m::MODEL_READ | m::MODEL_RENDER | m::MODEL_CHECK => {
             super::models::tests::open_court(app, &t.path("court.map"), &content_kit::fixture::kitted().bytes);
+        }
+        // The grip's Draft draws the weapon's first-person model: the map
+        // holds the stick in a render model that loads (the kit's copied
+        // view names the fixture's invented models, which do not).
+        m::MODEL_GRIP_DRAFT => {
+            super::models::tests::open_court(app, &t.path("court.map"), &super::models::tests::with_first_person());
         }
         // The invented two-bone model and its graph, as pose.map; the
         // face preview's example poses its biped.
