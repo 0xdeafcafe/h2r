@@ -585,13 +585,15 @@ mod tests {
         hand_pose::set_gun_hand(None);
         assert!(hand_pose::current_left_grip(&camera, Some(&left.root), &Grip::default()).is_none());
         hand_pose::set_gun_hand(Some(published));
-        hand_pose::set_provider(Some(|| Some(DrawHands { right: Some(GunHand { offset: [0.3, -0.25, -0.2], forward: [1., 0., 0.], up: [0., 0., 1.] }), left: None, head: None })));
+        hand_pose::set_provider(Some(|| Some(DrawHands { right: Some(GunHand { offset: [0.3, -0.25, -0.2], forward: [1., 0., 0.], up: [0., 0., 1.] }), left: None, head: None, support_engaged: false, support_blocked: false })));
         let _ = hand_pose::current_grip(&camera, None, &Grip::default());
         assert!(hand_pose::current_left_grip(&camera, Some(&left.root), &Grip::default()).is_none(), "left lost: With right");
         hand_pose::set_provider(Some(|| Some(DrawHands {
             right: Some(GunHand { offset: [0.3, -0.25, -0.2], forward: [1., 0., 0.], up: [0., 0., 1.] }),
             left: Some(GunHand { offset: [0.3, 0.25, -0.2], forward: [1., 0., 0.], up: [0., 0., 1.] }),
             head: None,
+            support_engaged: false,
+            support_blocked: false,
         })));
         let _ = hand_pose::current_grip(&camera, None, &Grip::default());
         assert!(hand_pose::current_left_grip(&camera, Some(&left.root), &Grip::default()).is_some(), "left tracked: its own hand");
