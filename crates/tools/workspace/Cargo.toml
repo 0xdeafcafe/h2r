@@ -7,7 +7,7 @@ license.workspace = true
 publish = false
 
 [package.metadata.h2]
-doc = ["editor/studio-redesign.md", "editor/tag-workspace.md"]
+doc = ["apps/studio/studio-redesign.md", "tools/workspace/tag-workspace.md"]
 status = "in progress"
 
 [dependencies]

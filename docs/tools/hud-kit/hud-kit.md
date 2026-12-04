@@ -376,7 +376,7 @@ See [HUD kit: how it works](hud-kit-how-it-works.md#world-marks).
 
 ### The runtime (`crates/extensions/game-core/src/hud_kit.rs`)
 
-See [HUD kit: how it works](hud-kit-how-it-works.md#the-runtime-cratesextensionsgamesrchud_kitrs).
+See [HUD kit: how it works](hud-kit-how-it-works.md#the-runtime-cratesextensionsgame-coresrchud_kitrs).
 
 ### Direction arrows
 

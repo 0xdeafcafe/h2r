@@ -1,5 +1,5 @@
 //! What a restart keeps: the source, the level (or package entry) and the
-//! chain (docs/apps/studio/update.md, "What a restart keeps"). The window
+//! chain (docs/apps/studio/update.md, "Restarting Studio"). The window
 //! writes it to a file before it closes and the next Studio reads it
 //! (`--restore`, `crate::update::relaunch`).
 

@@ -7,7 +7,7 @@ license.workspace = true
 publish = false
 
 [package.metadata.h2]
-doc = ["game/rules-world-api.md"]
+doc = ["formats/rules/rules-world-api.md"]
 
 [dependencies]
 # The records the carrier moves; it adds no record of its own.

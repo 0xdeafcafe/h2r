@@ -7,7 +7,7 @@ license.workspace = true
 publish = false
 
 [package.metadata.h2]
-doc = ["editor/modeling.md"]
+doc = ["tools/mesh-edit/modeling.md"]
 status = "in progress"
 
 # No crate of the workspace: the canvas knows nothing of Halo formats.

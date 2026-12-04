@@ -7,7 +7,7 @@ description = "The AI of the native simulation: store kind 8, the Ai record stor
 
 [package.metadata.h2]
 status = "in progress"
-doc = ["engine/ai-port-plan.md", "engine/sim-rewrite.md"]
+doc = ["rewrites/sim-ai/ai-port-plan.md", "rewrites/sim-rewrite.md"]
 
 [dependencies]
 logging.workspace = true

@@ -3,7 +3,7 @@
 //! framing of a VideoToolbox sample (length-prefixed NAL units, the
 //! parameter sets in its format description) as the Annex-B access unit
 //! the ring, the render record's SEI and the headset's splitter read
-//! (docs/extensions/game/vr-head-look.md, "The immersive encoder").
+//! (docs/extensions/game/vr-head-look.md, "The in-process encoder").
 
 /// A session property's value.
 #[derive(Debug, Clone, Copy, PartialEq)]

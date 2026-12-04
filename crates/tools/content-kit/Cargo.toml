@@ -6,7 +6,7 @@ version.workspace = true
 license.workspace = true
 
 [package.metadata.h2]
-doc = ["editor/content-stage.md", "game/forge-blockout.md"]
+doc = ["apps/studio/content-stage.md", "extensions/forge/forge-blockout.md"]
 status = "in progress"
 
 [dependencies]

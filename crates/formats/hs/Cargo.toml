@@ -3,8 +3,10 @@ name = "hs"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
+description = "HaloScript scenario tables, builtin catalogue, typed expression API, and a native VM"
 
 [package.metadata.h2]
+doc = ["formats/hs/haloscript.md", "formats/hs/hs_vm.md"]
 status = "decoding done, VM checks supported campaign script executions against the guest"
 
 [features]

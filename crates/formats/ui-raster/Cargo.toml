@@ -7,7 +7,7 @@ license.workspace = true
 publish = false
 
 [package.metadata.h2]
-doc = ["game/ui-screens.md"]
+doc = ["extensions/game/ui-screens.md"]
 status = "done"
 
 [dependencies]

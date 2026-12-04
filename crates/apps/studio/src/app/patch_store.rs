@@ -1,4 +1,4 @@
-//! Scoped patches in Studio (docs/apps/studio/tag-workspace.md, "Patches"):
+//! Scoped patches in Studio (docs/tools/workspace/tag-workspace.md, "Patches"):
 //! the write target's `patches.yaml`, the world the scope is resolved
 //! against, and the writes every bench makes through one path. The record,
 //! the resolution and the lowering are `workspace::patches`; this file
