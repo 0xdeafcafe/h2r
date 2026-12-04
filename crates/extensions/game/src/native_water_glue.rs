@@ -368,16 +368,18 @@ impl FrameStage for WaterViewPass {
     }
 
     /// Both eyes in one multiview pass (docs/rewrites/native-render/stereo-single-pass.md)
-    /// when the water samples nothing of the eye's own: no render target
-    /// ([`WaterViewPass::targets`], each eye's own) and not the view
-    /// (a copy of the eye's colour). Its passes read their view registers
+    /// when the water samples nothing of the eye's own but its render
+    /// targets ([`WaterViewPass::targets`]), which are layered peeks (the
+    /// frame graph copies both eyes' into two layers,
+    /// [`native_render::fog_gpu::peeked_stages`]): not the view (a copy of
+    /// the eye's colour). Its passes read their view registers
     /// from the eye block (`FogProgram::compile`), and draw once their
     /// multiview pipelines are made; until then the eyes are walked apart.
     fn stereo(
         &mut self, device: &wgpu::Device, (color, depth): (wgpu::TextureFormat, wgpu::TextureFormat),
         _lighting: native_render::lighting::Lighting, _sharp_shadows: bool,
     ) -> bool {
-        if self.samples_view || !self.targets.is_empty() {
+        if self.samples_view {
             return false;
         }
         let mut guard = self.ready.gpu();
@@ -405,7 +407,7 @@ impl FrameStage for WaterViewPass {
             unimplemented!("water: {why}");
         }
         let viewport = crate::native_fog_glue::late_viewport(view);
-        let sampled: Vec<Option<wgpu::TextureView>> = t.sampled.iter().map(|l| l.as_ref().map(|l| l.view.clone())).collect();
+        let sampled: Vec<Option<wgpu::TextureView>> = t.sampled.iter().map(|l| l.as_ref().map(|l| l.layers.clone())).collect();
         let mut guard = self.ready.gpu();
         let Some(gpu) = guard.as_mut() else { unimplemented!("water: world geometry unavailable") };
         let work = if self.samples_view {

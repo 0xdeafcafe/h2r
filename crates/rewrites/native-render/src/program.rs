@@ -2545,7 +2545,7 @@ impl Gpu {
                 visibility: wgpu::ShaderStages::FRAGMENT,
                 ty: wgpu::BindingType::Texture {
                     sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: crate::light_gpu::view_dimension(dim),
+                    view_dimension: peek_dimension(&program.pixel_options, n, crate::light_gpu::view_dimension(dim)),
                     multisampled: false,
                 },
                 count: None,

@@ -953,20 +953,16 @@ fn fog_eyes() -> EyeViews {
     EyeViews([eye(-5.0), eye(5.0)])
 }
 
-/// A fog draw: the layer set's passes as `FogProgram::compile` makes them
-/// (a stereo scope held), drawn for both eyes by the multiview pipelines of
-/// `GpuWorld::fog_draws` and for each eye alone.
-#[test]
-fn a_fog_draw_in_stereo_equals_two_single_eye_draws() {
-    use native_render::fog_gpu::{FogPass, FogProgram, FogSet, FogWords, LayerSamples};
+/// A world with one wall at x = 10 facing the camera and a pass that shows
+/// its stage 0 (`stage`) over it, compiled as `FogProgram::compile` makes
+/// the layer set's passes (a stereo scope held): in the fog set
+/// (`layer` `None`) or as layer `layer`'s.
+fn fog_wall(ctx: &gfx::GfxContext, stage: native_render::look::Stage, layer: Option<u8>) -> native_render::gpu::GpuWorld {
+    use native_render::fog_gpu::{FogPass, FogProgram, FogSet, FogWords};
     use native_render::gpu::{GpuWorld, Image};
-    use native_render::look::Stage;
-    use native_render::program::ViewInputs;
-    use native_render::stereo::single_pass::write_eyes;
     use native_render::world::{Owner, PartInput, Placement, SectionInput, WorldBuilder};
     use shaders::vsh::encode::{Inst, Operand as O, program};
     use shaders::vsh::{MacOp, OutReg};
-    let Some(ctx) = context() else { return };
     // `dp4 oPos, v0, c[0..3]; mov oT0, v1`.
     let row = |c, mask| Inst::mac(MacOp::Dp4, Some(O::v(0)), Some(O::c(c)), None).to_out(false, OutReg::Pos, mask);
     let code = program(&[
@@ -977,7 +973,7 @@ fn a_fog_draw_in_stereo_equals_two_single_eye_draws() {
         Inst::mac(MacOp::Mov, Some(O::v(1)), None, None).to_out(false, OutReg::T(0), 0xf),
     ]);
     let mut look = plain_look();
-    look.textures[0] = Stage::Bitmap { bitmap: map::TagId(7), image: 1 };
+    look.textures[0] = stage;
     // The final combiner shows t0, so the pass draws the texture's colour.
     look.pixel_shader = shaders::psh::PixelShaderDef {
         final_inputs_abcd: shaders::psh::bits::REG_T0 as u32,
@@ -1018,23 +1014,45 @@ fn a_fog_draw_in_stereo_equals_two_single_eye_draws() {
         &mut |_| None,
     );
     assert_eq!(set.len(), 1);
-    gpu.set_fog(set);
+    match layer {
+        None => gpu.set_fog(set),
+        Some(layer) => gpu.set_layer(layer, set),
+    }
+    gpu
+}
 
-    let eyes = fog_eyes();
-    let view = |eye: usize| ViewInputs {
+/// The view `eye` of [`fog_eyes`] draws a [`fog_wall`] with.
+fn fog_view(eyes: &EyeViews, eye: usize) -> native_render::program::ViewInputs {
+    native_render::program::ViewInputs {
         eye_view: false,
         constants: eyes.0[eye],
         guest_size: (SIZE, SIZE),
         size: (SIZE, SIZE),
         z_scale: 16_777_215.0,
         w_clip: None,
-    };
+    }
+}
+
+/// A fog draw: the layer set's passes as `FogProgram::compile` makes them
+/// (a stereo scope held), drawn for both eyes by the multiview pipelines of
+/// `GpuWorld::fog_draws` and for each eye alone.
+#[test]
+fn a_fog_draw_in_stereo_equals_two_single_eye_draws() {
+    use native_render::fog_gpu::LayerSamples;
+    use native_render::look::Stage;
+    use native_render::stereo::single_pass::write_eyes;
+    use native_render::world::Owner;
+    let Some(ctx) = context() else { return };
+    let mut gpu = fog_wall(&ctx, Stage::Bitmap { bitmap: map::TagId(7), image: 1 }, None);
+
+    let eyes = fog_eyes();
+    let view = |eye: usize| fog_view(&eyes, eye);
     let selected = [(Owner::Cluster(0), 0u8)];
     let fogs: std::collections::HashMap<u16, (shaders::psh::fog::Fog, [f32; 4])> =
         [(0, (shaders::psh::fog::Fog::OFF, [0.2, 0.4, 0.6, 1.0]))].into();
     let viewport = gfx::external::external_viewport((0, 0, SIZE, SIZE), (SIZE, SIZE), (SIZE, SIZE));
     let pool = gfx::ring::UploadPool::default();
-    let packets_of = |gpu: &mut GpuWorld, eye: usize| {
+    let packets_of = |gpu: &mut native_render::gpu::GpuWorld, eye: usize| {
         let arena = pool.begin();
         let draws = gpu
             .fog_draws(&ctx.device, COLOR, PACKET_DEPTH, (SIZE, SIZE), viewport, &selected, &view(eye), &fogs, &LayerSamples::new())
@@ -1065,4 +1083,95 @@ fn a_fog_draw_in_stereo_equals_two_single_eye_draws() {
         read(&ctx, &target)
     });
     assert_packets_stereo_equals_mono("fog", (stereo, mono));
+}
+
+/// A structure pass whose stage 0 is a render target (engine texture 20,
+/// which `FogProgram::compile` declares a layered peek,
+/// `fog_gpu::peeked_stages`: the water's and the layers' targets): the
+/// multiview pass reads the two-layer copy of both eyes' target, each eye
+/// drawn alone its own one-layer array view. The eyes' targets are a solid
+/// each, so a draw that read the wrong layer shows it.
+#[test]
+fn a_structure_pass_peeking_a_target_in_stereo_equals_two_single_eye_draws() {
+    use native_render::fog_gpu::LayerSamples;
+    use native_render::look::Stage;
+    use native_render::stereo::single_pass::write_eyes;
+    use native_render::world::Owner;
+    use std::collections::HashMap;
+    let Some(ctx) = context() else { return };
+    const LAYER: u8 = 15;
+    let mut gpu = fog_wall(&ctx, Stage::Engine(20), Some(LAYER));
+
+    let eyes = fog_eyes();
+    let view = |eye: usize| fog_view(&eyes, eye);
+    let selected = [(Owner::Cluster(0), 0u8)];
+    let fogs: HashMap<u16, (shaders::psh::fog::Fog, [f32; 4])> =
+        [(0, (shaders::psh::fog::Fog::OFF, [0.2, 0.4, 0.6, 1.0]))].into();
+    // Each eye's target: a solid, red for the left eye and blue for the right.
+    let solid = |eye: usize| -> Vec<u8> {
+        let texel = if eye == 0 { [220, 30, 30, 255] } else { [30, 30, 220, 255] };
+        (0..SIZE * SIZE).flat_map(|_| texel).collect()
+    };
+    let rows = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(SIZE * 4), rows_per_image: Some(SIZE) };
+    let one_layer = wgpu::Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 };
+    let peeked = Layered::new(&ctx.device, "stereo peeked target", (SIZE, SIZE), COLOR);
+    for eye in 0..2usize {
+        ctx.queue.write_texture(peeked.layer_copy(eye as u32), &solid(eye), rows, one_layer);
+    }
+    let pool = gfx::ring::UploadPool::default();
+    let packets_of = |gpu: &mut native_render::gpu::GpuWorld, eye: usize, sampled: &wgpu::TextureView| {
+        let arena = pool.begin();
+        let mut cull = native_render::fog_gpu::RunningCull::layer_start();
+        let draws = gpu
+            .layer_draws_from(
+                LAYER, &ctx.device, COLOR, PACKET_DEPTH, (SIZE, SIZE), &selected, &view(eye), &fogs,
+                &gfx::state::StencilState::default(), &LayerSamples::new(), &HashMap::from([(20u8, sampled.clone())]), &mut cull,
+            )
+            .expect("the layer draws");
+        for (buffer, offset, bytes) in &draws.writes {
+            arena.write_front(&ctx.device, &ctx.queue, buffer, *offset, bytes);
+        }
+        (arena, draws.packets)
+    };
+
+    // The multiview pass: the eye block holds both eyes' rows.
+    let (arena, packets) = {
+        let _multiview = native_render::program::multiview_scope();
+        packets_of(&mut gpu, 0, &peeked.array)
+    };
+    write_eyes(&ctx.device, &ctx.queue, &eyes);
+    let colour = Layered::new(&ctx.device, "stereo layer colour", (SIZE, SIZE), COLOR);
+    let depth = Layered::new(&ctx.device, "stereo layer depth", (SIZE, SIZE), PACKET_DEPTH);
+    draw_packets(&ctx, &arena, &packets, &colour.array, &depth.array, true);
+    let stereo = [read_layer(&ctx, &colour, 0), read_layer(&ctx, &colour, 1)];
+
+    // Each eye alone: its rows in the view registers, its own target as
+    // the one-layer array view `Target::layers` is.
+    let mono = [0usize, 1].map(|eye| {
+        let own = ctx.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("mono peeked target"),
+            size: one_layer,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: COLOR,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        ctx.queue.write_texture(own.as_image_copy(), &solid(eye), rows, one_layer);
+        let layers = own.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        });
+        let (arena, packets) = packets_of(&mut gpu, eye, &layers);
+        let target = single(&ctx);
+        let depth = Layered::new(&ctx.device, "mono layer depth", (SIZE, SIZE), PACKET_DEPTH);
+        draw_packets(&ctx, &arena, &packets, &target.create_view(&Default::default()), &depth.layers[0], false);
+        read(&ctx, &target)
+    });
+    // Each eye's wall shows its own target: red on the left, blue on the right.
+    let shown = |rgba: &[u8], channel: usize| rgba.chunks_exact(4).any(|p| p[channel] > 150);
+    let reads_own_layer = shown(&stereo[0], 0) && !shown(&stereo[0], 2) && shown(&stereo[1], 2) && !shown(&stereo[1], 0);
+    assert_packets_stereo_equals_mono("a peeked target", (stereo, mono));
+    assert!(reads_own_layer, "each eye reads its own layer of the peeked target");
 }
