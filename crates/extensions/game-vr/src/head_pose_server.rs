@@ -56,6 +56,11 @@ const EYES_HEADERS: &str = "HTTP/1.1 200 OK\r\n\
 const EYES_WAIT: Duration = Duration::from_millis(25);
 const EYES_WRITE_TIMEOUT: Duration = Duration::from_secs(1);
 const EYES_KEY_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long a feedback stream waits for the encoder's next unit before it
+/// asks for a fresh session and key picture: a session that stopped
+/// answering (a reconnect's rebuild, a stuck drop) is replaced rather than
+/// waited on until the headset gives up on the connection.
+const EYES_SILENT: Duration = Duration::from_secs(3);
 
 /// A head pose in the headset's LOCAL space: metres, quaternion
 /// `[x, y, z, w]` (OpenXR's order).
@@ -1024,11 +1029,17 @@ fn send_feedback_eyes(stream: &mut TcpStream, ticket: u64, opened_in: u64) -> &'
     let mut last_sent = None;
     let mut key_deadline = Instant::now() + EYES_KEY_TIMEOUT;
     let mut restart_at = None;
+    let mut last_unit = Instant::now();
     loop {
         if let Some(reason) = eyes_end(ticket, opened_in) {
             return reason;
         }
         let now = Instant::now();
+        if restart_at.is_none() && now.duration_since(last_unit) >= EYES_SILENT {
+            eprintln!("head pose: /eyes no unit from the encoder for {} s; restarting its session", EYES_SILENT.as_secs());
+            restart_at = Some(window.mbps);
+            last_unit = now;
+        }
         if key_wait_over(last_sent.is_none(), now, key_deadline, head_eyes::key_pending()) {
             return "the encoder did not produce a fresh key picture";
         }
@@ -1068,9 +1079,14 @@ fn send_feedback_eyes(stream: &mut TcpStream, ticket: u64, opened_in: u64) -> &'
         let Some(entry) = head_eyes::take_next(EYES_WAIT) else {
             continue;
         };
-        if entry.encoder_epoch != encoder_epoch {
+        // Units of an older epoch belong to a session this client replaced.
+        // A newer one (another restart landed after ours) is kept: its
+        // session opens with a key picture, and a delta needing a unit this
+        // client lacks is caught by the sequence check below.
+        if entry.encoder_epoch < encoder_epoch {
             continue;
         }
+        last_unit = Instant::now();
         if !entry.key_picture && last_sent.is_none_or(|seq| entry.seq != seq + 1) {
             // The ring evicted the opening key or units we never sent.
             // Delta pictures beyond the gap refer to pictures the headset lacks.
@@ -1738,5 +1754,85 @@ pub mod tests {
         });
         assert!(released, "the last posting connection ended and the pose was kept");
         close();
+    }
+
+    /// A client replacing another gets a stream of its own: its units keep
+    /// coming for as long as its acks do, whatever the replaced client left
+    /// in the ring or did to the encoder's epoch.
+    #[cfg(all(feature = "head-eyes", target_os = "macos"))]
+    #[test]
+    fn a_replacing_eyes_client_receives_units_while_it_acknowledges() {
+        let _g = IMMERSIVE_TEST.lock().unwrap_or_else(|e| e.into_inner());
+        close();
+        let port = crate::head_pose_adb::test_port();
+        open(port, false, "test").unwrap();
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let encoder = {
+            let stop = stop.clone();
+            thread::spawn(move || {
+                let mut session = None;
+                while !stop.load(std::sync::atomic::Ordering::SeqCst) {
+                    if crate::head_eyes::wants() {
+                        crate::head_eyes::fake_encode(&mut session);
+                    }
+                    thread::sleep(Duration::from_millis(8));
+                }
+            })
+        };
+        // One client's /eyes connection: the ticket, then the chunks it
+        // reads, each acknowledged on a pose connection of its own.
+        let client = |units: usize| -> usize {
+            let mut eyes = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            eyes.set_read_timeout(Some(Duration::from_secs(4))).unwrap();
+            eyes.write_all(b"GET /eyes?profile=immersive&feedback=1 HTTP/1.1\r\nhost: x\r\n\r\n").unwrap();
+            let mut reader = BufReader::new(eyes.try_clone().unwrap());
+            let mut ticket = 0u64;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line.trim().is_empty() {
+                    break;
+                }
+                if let Some(v) = line.to_ascii_lowercase().strip_prefix("x-h2-eyes-ticket:") {
+                    ticket = v.trim().parse().unwrap();
+                }
+            }
+            assert_ne!(ticket, 0, "the answer names the client's ticket");
+            let mut pose = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            pose.set_read_timeout(Some(Duration::from_secs(4))).unwrap();
+            let mut pose_reader = BufReader::new(pose.try_clone().unwrap());
+            let mut got = 0;
+            while got < units {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                    break;
+                }
+                let Some((size, seq)) = line.trim().split_once(";seq=") else { break };
+                let size = usize::from_str_radix(size, 16).unwrap();
+                let seq: u64 = seq.parse().unwrap();
+                let mut body = vec![0; size + 2];
+                reader.read_exact(&mut body).unwrap();
+                got += 1;
+                let body = format!("{{\"eyes_ack\":{{\"ticket\":{ticket},\"seq\":{seq}}}}}");
+                let request = format!("POST /pose HTTP/1.1\r\nhost: x\r\ncontent-length: {}\r\n\r\n{body}", body.len());
+                pose.write_all(request.as_bytes()).unwrap();
+                loop {
+                    let mut answer = String::new();
+                    pose_reader.read_line(&mut answer).unwrap();
+                    if answer.trim().is_empty() {
+                        break;
+                    }
+                }
+            }
+            got
+        };
+        // The first client reads a few units, then its socket is left open
+        // and unread (as an adb reverse tunnel leaves a dead app's).
+        let first = client(3);
+        let second = client(12);
+        stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        encoder.join().unwrap();
+        close();
+        assert!(first >= 3, "the first client streams");
+        assert!(second >= 10, "the replacing client got {second} units, not a stream");
     }
 }

@@ -689,7 +689,7 @@ frame a key picture (ForceKeyFrame; a sidecar is restarted) and, for the
 direct session, replaces a session of an older epoch, whose units would
 otherwise carry a stale epoch and be dropped. The wait for the first key
 (`EYES_KEY_TIMEOUT`, 5 s) does not end the stream while that request is
-still pending (`head_pose_server::key_wait_over`).
+still pending (`head_pose_server::key_wait_over`). A stream that has had no unit from the encoder for `EYES_SILENT` (3 s) asks for a fresh session and key, as a gap does. Units of an older epoch than the client's restart are skipped; newer ones are kept.
 
 The immersive encoder starts at `head_eyes::default_mbps` (100 Mbit/s at a VR Resolution of 100, scaled by the pixels, 40 to 150). When all three slots have
 been outstanding and the oldest has waited 180 ms, the Mac waits for
@@ -765,7 +765,7 @@ through socket-write completion and does not measure Quest decode or XR
 presentation ([Agent API](../agent/agent-api-input.md)).
 `stream.c` logs why each `/eyes` connection ended and how long it
 lived; the game logs `head pose: /eyes ended: <reason>`. A silent
-stream is waited out (up to 15 s) rather than treated as closed.
+stream is waited out (up to 45 s, `SILENCE_MAX_MS`) rather than treated as closed.
 
 ## Immersive pose
 

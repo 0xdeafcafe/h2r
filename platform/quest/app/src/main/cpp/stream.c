@@ -91,7 +91,7 @@ static __thread const char *g_why = "";
 /// to say for that long (the game not drawing, a load, an encoder
 /// restart) is quiet, not closed, and giving up on it reconnected the
 /// app every few seconds.
-#define SILENCE_MAX_MS 15000
+#define SILENCE_MAX_MS 45000
 
 /// recv that waits out the receive timeout while the app runs and the
 /// peer is merely quiet. 0 at EOF, a dead peer, a long silence or the
