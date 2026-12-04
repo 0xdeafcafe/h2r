@@ -5,6 +5,7 @@
 use native_render::program::VIEW_CONSTANTS;
 use native_render::stereo::single_pass::{EyeViews, Layered, MULTIVIEW_MASK, eye_views_wgsl, multiview};
 
+#[path = "stereo_gpu/peek.rs"]
 mod peek;
 
 const SIZE: u32 = 32;

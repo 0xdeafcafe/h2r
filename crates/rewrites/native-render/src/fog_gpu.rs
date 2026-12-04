@@ -1414,7 +1414,7 @@ impl FogSet {
                         // The default texture in the array the stage's
                         // layout declares, when it peeks a target.
                         None if matches!(id, 16 | 18 | 27) => {
-                            let default = if layered & (1 << stage) != 0 { default_layers } else { default_view };
+                            let default = if layered & (1 << stage) != 0 { &*default_layers } else { &*default_view };
                             default.as_ref().ok_or("the default texture is not uploaded")?
                         }
                         None => return Err("an engine texture has no frame-graph view"),
