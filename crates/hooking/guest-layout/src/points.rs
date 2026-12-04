@@ -1098,7 +1098,6 @@ points! { ALL;
     LOOP_INPUT_DECODE @ 0x0021_7c40: [opaque], Optional; "docs/extensions/game/high-framerate.md";
     LOOP_FRAME_TIMING @ 0x0012_b0e0: [opaque], Optional; "docs/extensions/game/high-framerate.md";
     LOOP_TICK_BUDGET @ 0x0014_6660: [opaque], Optional; "docs/extensions/game/high-framerate.md";
-    LOOP_CONTROL_PREPARE @ 0x0018_70a0: [opaque], Optional; "docs/extensions/game/high-framerate.md";
     LOOP_RUMBLE @ 0x0022_2a70: [opaque], Optional; "docs/extensions/game/high-framerate.md";
     NETWORK_PRE_UPDATE @ 0x0008_df50: [opaque], Optional; "docs/retail/engine-map/README.md";
     NETWORK_POST_UPDATE @ 0x0008_dfc0: [opaque], Optional; "docs/retail/engine-map/README.md";

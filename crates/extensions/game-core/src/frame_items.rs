@@ -24,7 +24,7 @@ pub const ITEMS: &[(&Point, &str)] = &[
     (&points::LOOP_FRAME_TIMING, "frame_timing"),
     (&points::NETWORK_PRE_UPDATE, "network_receive"),
     (&points::LOOP_TICK_BUDGET, "tick_budget"),
-    (&points::LOOP_CONTROL_PREPARE, "control_prepare"),
+    (&points::PLAYER_CONTROL_PREPARE, "control_prepare"),
     (&points::NETWORK_POST_UPDATE, "network_send"),
     (&points::GAME_UPDATE_FRAME, "frame_update"),
     (&points::CAMERA_DIRECTOR, "director"),
