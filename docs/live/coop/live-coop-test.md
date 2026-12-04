@@ -42,7 +42,11 @@ It:
    `session`, `game start: options`, `live: playing as`, `custom games`,
    `agent: listening`, the join's steps `live: join`, `live: qos` and
    `live: xnet`, `guest thread exited`, panics) to `coop.log` there, as `[+SECONDS]
-   GAMERTAG | line`, also shown on the terminal as they come. Boot-time
+   GAMERTAG | line`, also shown on the terminal as they come. A game logs
+   its co-op lines under its log target (`INFO coop_live: ...`); each is
+   written without the level and as `coop-live: ...`, the spelling the
+   checklist, the driver and this page wait for (`coop_verdict::as_step_spelled`).
+   Boot-time
    dumps that only name a co-op hook are left out: the `feature plan:`
    lines, each hook's first `feature: ... active`, `health:` lines and the
    features' `hooks installed via feature plan` summaries.
@@ -229,6 +233,10 @@ press nobody made: for step 3, "Alpha never opened the Xbox Live menu" (no
 never picked Co-op Campaign" (rows drawn, no co-op row chosen), "picked
 another of its rows", or that the co-op hooks are off; for steps 4 and 5,
 "picked Co-op Campaign but the lobby did not open in co-op mode"; for step
+6, what the host's `coop-live: the lobby's level is not advertised: ...`
+line says (no squad session, a session that holds no campaign, or a
+console that does not host it;
+[live-coop-crate.md 11.2](live-coop-crate.md#112-what-the-hooks-do)); for step
 7, which guest never opened Xbox Live (so the host had nobody online to
 invite); for step 9, accept by hand, or (with `--auto`) accepted but not
 joined; for step 11, nobody pressed Start Game, or the lobby's start check
