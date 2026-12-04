@@ -777,7 +777,8 @@ impl Cx<'_> {
 
 /// Whether a tag the level conversion built is put with the level: the
 /// bitmaps and text only this level has (its pickup text, `hmt `
-/// included), the item and vehicle collections
+/// included), the characters its actors become, the effects and damage
+/// only its scripts name, the item and vehicle collections
 /// its netgame equipment and vehicle spawns name (no Halo 1 asset gives
 /// them), and the shaders the asset stage leaves to the structure they are
 /// drawn on (a layout whose stem the build generates: the glass's clear
@@ -788,7 +789,17 @@ fn level_made(k: &TagKey, held: bool) -> bool {
     !held
         && matches!(
             &k.group.0,
-            b"bitm" | b"unic" | b"shad" | b"stem" | b"spas" | b"hmt " | b"itmc" | b"vehc"
+            b"bitm"
+                | b"unic"
+                | b"shad"
+                | b"stem"
+                | b"spas"
+                | b"hmt "
+                | b"itmc"
+                | b"vehc"
+                | b"char"
+                | b"effe"
+                | b"jpt!"
         )
 }
 
@@ -796,7 +807,7 @@ fn level_made(k: &TagKey, held: bool) -> bool {
 /// an error recorded for one is the level's own to find again, never a
 /// reason to refuse the level before it runs.
 fn only_level_made(g: FourCC) -> bool {
-    matches!(&g.0, b"hmt " | b"itmc" | b"vehc")
+    matches!(&g.0, b"hmt " | b"itmc" | b"vehc" | b"char")
 }
 
 fn note_variant(variants: &mut BTreeMap<TagKey, String>, k: &TagKey, out: &Outcome) {
