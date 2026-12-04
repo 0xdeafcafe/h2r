@@ -1,0 +1,64 @@
+//! The World on Live with no game starts Studio's own game into the open
+//! level by itself (docs/apps/studio/game-view.md, "Launch or connect").
+
+use super::*;
+
+#[test]
+fn live_with_no_game_starts_the_own_game_once_and_shows_it_starting() {
+    use crate::app::panel_state::{Kind, Panel};
+    use crate::play::OwnGame;
+    use crate::play::pair::Request;
+    let t = Temp::new("world-live-start");
+    let mut app = app(&t);
+    app.pairing.published = Some(json!({"state": "none"}));
+    let mut view = crate::play::Play::new().link_view(&app);
+    view.can_play = true;
+    app.pairing.link = Some(std::sync::Arc::new(view.clone()));
+
+    // Frame after frame on Live with no game: one request.
+    for _ in 0..5 {
+        app.world_live_wanted();
+    }
+    assert_eq!(app.pairing.requests, [Request::StartOwn]);
+    let level = app.session.map_name().unwrap().to_owned();
+    assert_eq!(app.pairing.auto_live.as_deref(), Some(level.as_str()));
+
+    // The game is starting: the World says so, and nothing more is asked.
+    app.pairing.requests.clear();
+    let own = OwnGame {
+        level: level.clone(),
+        socket: "/c/editor-1-1.sock".into(),
+        editor: true,
+        forge: false,
+        running: false,
+    };
+    view.own = Some(own.clone());
+    app.pairing.link = Some(std::sync::Arc::new(view.clone()));
+    app.world_live_wanted();
+    assert!(app.pairing.requests.is_empty());
+    let state = app.panel_state(Panel::Game);
+    assert_eq!((state.kind(), state.text()), (Kind::Loading, format!("Starting {level}\u{2026}").as_str()));
+
+    // A failure shows its reason, and is not retried until the level changes.
+    view.own = None;
+    app.pairing.link = Some(std::sync::Arc::new(view.clone()));
+    app.pairing.start_failure = Some("no h2 binary".into());
+    app.world_live_wanted();
+    assert!(app.pairing.requests.is_empty());
+    let state = app.panel_state(Panel::Game);
+    assert_eq!((state.kind(), state.text()), (Kind::Error, "The game did not start"));
+
+    // The own game Live started for another level restarts into this one.
+    app.pairing.auto_live = Some("elsewhere".into());
+    view.own = Some(OwnGame { running: true, ..own });
+    app.pairing.link = Some(std::sync::Arc::new(view.clone()));
+    app.world_live_wanted();
+    assert_eq!(app.pairing.requests, [Request::StartOwn]);
+    assert_eq!(app.pairing.start_failure, None);
+
+    // A game started any other way is left alone.
+    app.pairing.requests.clear();
+    app.pairing.auto_live = None;
+    app.world_live_wanted();
+    assert!(app.pairing.requests.is_empty());
+}

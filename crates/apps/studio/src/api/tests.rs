@@ -19,6 +19,7 @@ mod blockout_doc_tests;
 mod blockout_edit_tests;
 mod blockout_tests;
 mod game_tests;
+mod live_start_tests;
 mod stage_tests;
 mod playtest_tests;
 mod image_gen_tests;

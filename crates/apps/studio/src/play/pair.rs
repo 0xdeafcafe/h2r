@@ -344,6 +344,13 @@ pub struct Bridge {
     pub published: Option<Value>,
     /// The same game-link state the bar and Game panel read.
     pub link: Option<Arc<LinkView>>,
+    /// The level Studio last started its own game for because the World
+    /// was on Live with no game (`App::world_live_wanted`): asked for once
+    /// per level, not every frame.
+    pub auto_live: Option<String>,
+    /// Why the own game did not start, or stopped before it paired; the
+    /// World shows it in place of the picture. Cleared by the next start.
+    pub start_failure: Option<String>,
     pub pending: super::issues::Pending,
     pub journal: Vec<Value>,
     pub leaving: bool,
@@ -408,6 +415,8 @@ impl Default for Bridge {
             requests: Vec::new(),
             published: None,
             link: None,
+            auto_live: None,
+            start_failure: None,
             pending: Default::default(),
             journal: Vec::new(),
             leaving: false,

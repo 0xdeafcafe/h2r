@@ -46,6 +46,8 @@ pub struct PlayUi {
     mode_file: String,
     pub game_view: GameViewUi,
     level_game: bool,
+    /// Paused by `live_pause`, so resumed by it.
+    live_paused: bool,
     /// The World source last taken up from or written to `App::frame`.
     world_seen: Source,
     compare: bool,
@@ -60,6 +62,7 @@ impl Default for PlayUi {
             mode_file: String::new(),
             game_view: GameViewUi::default(),
             level_game: false,
+            live_paused: false,
             world_seen: Source::Game,
             compare: false,
             wipe: 0.5,
@@ -69,7 +72,33 @@ impl Default for PlayUi {
 
 impl PlayUi {
     pub fn update(&mut self, app: &mut App) {
+        self.live_pause(app);
         self.play.update(app);
+    }
+
+    /// The game Studio started for the World's Live runs only while the
+    /// World is on Live: off it, the game is paused, and resumed on return
+    /// (docs/apps/studio/game-view.md, "The one session"). A game started
+    /// any other way is never paused for this.
+    fn live_pause(&mut self, app: &App) {
+        let view = app.pairing.link.clone();
+        let running = view
+            .as_ref()
+            .is_some_and(|l| l.own.as_ref().is_some_and(|o| o.running && o.editor));
+        if app.pairing.auto_live.is_none() || !running {
+            self.live_paused = false;
+            return;
+        }
+        let paused = view.is_some_and(|l| l.paused);
+        if !self.level_game && !self.live_paused && !paused {
+            self.live_paused = true;
+            self.play.request(Request::Pause);
+        } else if self.level_game && self.live_paused {
+            self.live_paused = false;
+            if paused {
+                self.play.request(Request::Resume);
+            }
+        }
     }
 
     /// F5 plays, Shift+F5 stops the game this editor started.
@@ -247,6 +276,10 @@ impl PlayUi {
         hint: &mut Option<String>,
     ) {
         viewport.hide_surface();
+        // Live with no game starts one into this level, at this view's size.
+        let [w, h] = ui.content_region_avail();
+        self.play.world_size = Some([w.clamp(64.0, 8192.0) as u32, h.clamp(64.0, 8192.0) as u32]);
+        app.world_live_wanted();
         let view = self.play.displayed_link(app);
         if !view.paired {
             self.start_bar(ui, app, &view);

@@ -567,6 +567,7 @@ impl Play {
             bots: None,
             forge: false,
             map_variant_file: None,
+            size: None,
         })
     }
 }

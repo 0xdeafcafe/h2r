@@ -250,6 +250,9 @@ pub struct Launch {
     pub forge: bool,
     /// `--map-variant`: the `.h2mapvariant` the Forge session opens with.
     pub map_variant_file: Option<PathBuf>,
+    /// `--editor-size WxH`: the size of the World view the picture fills,
+    /// in points (only with `editor`).
+    pub size: Option<[u32; 2]>,
 }
 
 impl Launch {
@@ -267,6 +270,13 @@ impl Launch {
         ];
         if self.editor {
             args.push("--editor".to_owned());
+            // The light engine (docs/apps/studio/game-view.md, "The one
+            // session"): the tool reads the picture and the meters, so no
+            // audio device is opened; the picture is the World view's size.
+            args.push("--no-audio".to_owned());
+            if let Some([w, h]) = self.size {
+                args.extend(["--editor-size".to_owned(), format!("{w}x{h}")]);
+            }
         }
         if let Some(path) = &self.variant_file {
             args.extend(["--game-variant".to_owned(), path.display().to_string()]);
@@ -534,6 +544,7 @@ mod tests {
             bots: None,
             forge: false,
             map_variant_file: None,
+            size: None,
         };
         let (prog, args, env) = l.command();
         assert_eq!(prog, PathBuf::from("/home/u/.cargo/bin/h2"));
@@ -576,17 +587,49 @@ mod tests {
             bots: None,
             forge: false,
             map_variant_file: None,
+            size: None,
         };
         let (_, args, env) = l.command();
-        assert_eq!(args.last().map(String::as_str), Some("--editor"));
+        assert_eq!(args.last().map(String::as_str), Some("--no-audio"));
         assert_eq!(args.iter().filter(|a| *a == "--level").count(), 1);
         assert!(env.contains(&("H2_AGENT".into(), "/c/editor-1-1.sock".into())));
-        assert!(l.shell_line().ends_with(" --editor"));
+        assert!(l.shell_line().ends_with(" --editor --no-audio"));
         let l = Launch { variant_file: Some("/scratch/invented.h2variant".into()), ..l };
         assert!(l.command().1.ends_with(&[
             "--game-variant".into(),
             "/scratch/invented.h2variant".into(),
         ]));
+    }
+
+    #[test]
+    fn an_editor_launch_is_light() {
+        let l = Launch {
+            h2: "/h2".into(),
+            disc: "/d.iso".into(),
+            data: "/data".into(),
+            level: "ascension".into(),
+            socket: "/c/editor-1-3.sock".into(),
+            map_dir: None,
+            editor: true,
+            variant_file: None,
+            bots: None,
+            forge: false,
+            map_variant_file: None,
+            size: Some([1280, 720]),
+        };
+        let args = l.command().1;
+        // No audio device, the World view's size, straight to the level.
+        assert!(args.ends_with(&[
+            "--editor".into(),
+            "--no-audio".into(),
+            "--editor-size".into(),
+            "1280x720".into(),
+        ]), "{args:?}");
+        assert!(args.windows(2).any(|w| w == ["--level", "ascension"]));
+        // A player's own `h2 play` keeps its audio and its own window.
+        let plain = Launch { editor: false, ..l };
+        let args = plain.command().1;
+        assert!(!args.iter().any(|a| a == "--no-audio" || a == "--editor-size"), "{args:?}");
     }
 
     #[test]
@@ -604,16 +647,18 @@ mod tests {
             bots: Some(Request { count: 5, difficulty: Difficulty::Heroic }),
             forge: false,
             map_variant_file: None,
+            size: None,
         };
         let (_, args, _) = l.command();
         assert!(args.ends_with(&[
             "--editor".into(),
+            "--no-audio".into(),
             "--bots".into(),
             "5".into(),
             "--bot-difficulty".into(),
             "heroic".into(),
         ]), "{args:?}");
-        assert!(l.shell_line().ends_with(" --editor --bots 5 --bot-difficulty heroic"));
+        assert!(l.shell_line().ends_with(" --editor --no-audio --bots 5 --bot-difficulty heroic"));
         // `h2 play` takes the bots for an editor game only.
         let plain = Launch { editor: false, ..l.clone() };
         assert!(!plain.command().1.iter().any(|a| a == "--bots"));
@@ -635,9 +680,10 @@ mod tests {
             bots: None,
             forge: true,
             map_variant_file: None,
+            size: None,
         };
         let args = l.command().1;
-        assert!(args.ends_with(&["--editor".into(), "--forge".into()]), "{args:?}");
+        assert!(args.ends_with(&["--no-audio".into(), "--forge".into()]), "{args:?}");
         assert!(!args.iter().any(|a| a == "--map-variant"));
         let l = Launch { map_variant_file: Some("/scratch/castle.h2mapvariant".into()), ..l };
         assert!(l.command().1.ends_with(&[

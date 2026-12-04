@@ -26,6 +26,7 @@ fn launch_with(variant_file: Option<PathBuf>) -> Launch {
         bots: None,
         forge: false,
         map_variant_file: None,
+        size: None,
     }
 }
 
