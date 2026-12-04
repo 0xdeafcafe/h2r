@@ -140,7 +140,7 @@ sequenceDiagram
 
 | Piece | Rule | Built on |
 | --- | --- | --- |
-| Pose in | the C sample becomes the `ImmersivePose` the HTTP path parses, and `head_pose_server::apply_immersive` takes it: the latch, the recentre, `input::hands::set_at`, `Headset::push`, `set_eye_extent`, `set_pose` | `crates/extensions/game/src/head_pose_server.rs:190-222` |
+| Pose in | the C sample becomes the `ImmersivePose` the HTTP path parses, and `head_pose_server::apply_immersive` takes it: the latch, the recentre, `input::hands::set_at`, `Headset::push`, `set_eye_extent`, `set_pose` | `crates/extensions/game-vr/src/head_pose_server.rs:190-222` |
 | Eye extent | the swapchain's own size: no H.264 cap, so `EYE_CAP` (`head_pose_server.rs:230`) and overscan no longer bind; overscan drops to what reprojection needs (a guess: 0 to 4 degrees) | `immersive::set_eye_extent` (`native-render/src/immersive.rs:267`) |
 | Draw | unchanged: `Renderer::draw` walks both eyes at the latched pose | `renderer.rs:180`, `immersive::latch` (`immersive.rs:197`) |
 | Present | a new presenter kind, `gfx::Presenter::xr`, publishes the eye targets and the HUD layer into `app::xr::XrRing` (three slots) with the drawn record, as `Presenter::sink` publishes a view today | `crates/platform/gfx/src/presenter.rs:115-119`, `172`; `Renderer::present` (`renderer.rs:257`) |

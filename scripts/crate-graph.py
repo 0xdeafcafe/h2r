@@ -419,6 +419,30 @@ def game_edges():
     return edges
 
 
+# Crates that exist so far and the module-table crate each one holds. A module
+# declared in another crate's lib.rs than its table crate is misplaced.
+SPLIT_HOMES = {"game-core": "core", "game-vr": "vr"}
+
+
+def split_misplaced():
+    """[(module, crate dir)] declared in a crate that is not its table crate."""
+    out = []
+    for src in sorted(glob.glob(os.path.join(ROOT, "crates/extensions/game*/src"))):
+        lib = os.path.join(src, "lib.rs")
+        if not os.path.exists(lib):
+            continue
+        crate = os.path.basename(os.path.dirname(src))
+        text = open(lib, errors="replace").read()
+        for m in dict.fromkeys(re.findall(
+                r"^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*[;{]", text, re.M)):
+            want = split_crate(m)
+            if crate in SPLIT_HOMES and want != SPLIT_HOMES[crate]:
+                out.append((m, crate))
+            elif crate not in SPLIT_HOMES and want in SPLIT_HOMES.values():
+                out.append((m, crate))
+    return out
+
+
 def split_refused(a, b):
     ca, cb = split_crate(a), split_crate(b)
     return not (ca == cb or ca == "top" or cb == "core" or (ca, cb) in SPLIT_ALLOW)
@@ -445,11 +469,15 @@ def game_split(args):
         print(f"{brk:28} {len(per_break[brk]):3} module edges")
     print(f"{'open breaks':28} {sum(len(v) for v in per_break.values()):3} module edges")
     print(f"unexplained refused edges: {len(forbidden)}")
+    misplaced = split_misplaced()
+    print(f"modules outside their crate: {len(misplaced)}")
+    for m, crate in misplaced:
+        print(f"  {m} is in {crate}, the table puts it in {split_crate(m)}")
     for ca, cb, a, b, n in forbidden:
         print(f"  {ca} -> {cb}: {a} -> {b} ({n} references)")
     if stale:
         print(f"allowlist edges that no longer exist (remove them): {' '.join(stale)}")
-    return 1 if "--check" in args and (forbidden or stale) else 0
+    return 1 if "--check" in args and (forbidden or stale or misplaced) else 0
 
 
 def main(argv):

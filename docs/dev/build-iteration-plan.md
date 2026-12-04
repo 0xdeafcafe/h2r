@@ -1,7 +1,7 @@
 # Faster h2 builds and live iteration
 
 Status: Partly built. Mac build selection, incremental Quest packaging, the tool and preview dependency cuts, Contact AO reload and XR projection reload are built. Matched warm builds, headset verification and the workspace UI compiler cut remain open.
-Code: `justfile` (`mac-play`), `platform/quest/build.sh`, `crates/apps/cli/src/tools.rs`, `crates/extensions/game/src/head_pose_server.rs`, `crates/rewrites/native-render/src/renderer.rs`.
+Code: `justfile` (`mac-play`), `platform/quest/build.sh`, `crates/apps/cli/src/tools.rs`, `crates/extensions/game-vr/src/head_pose_server.rs`, `crates/rewrites/native-render/src/renderer.rs`.
 Switch: none.
 
 Make the local edit-to-play loop short enough to iterate on XR, GPU and CPU work
@@ -165,7 +165,7 @@ that rejecting one eye’s output recomputes both eyes together.
 Record warm edit-to-active time and verify the stock release path. Report any encoder
 reconfiguration separately from loss of the headset connection.
 
-[XR pose and projection call sites](../../crates/extensions/game/src/head_pose_server.rs#L190) · [Frame latch](../../crates/rewrites/native-render/src/renderer.rs#L185) · [Stream record](../../crates/extensions/game/src/head_eyes.rs#L204) · [Existing native ABI loader](../../crates/runtime/recomp/src/native_load.rs#L149) · [VR draw and stream design](../extensions/game/vr-head-look.md) · [Subsecond workspace limits](https://docs.rs/subsecond/latest/subsecond/index.html#workspace-support)
+[XR pose and projection call sites](../../crates/extensions/game-vr/src/head_pose_server.rs#L190) · [Frame latch](../../crates/rewrites/native-render/src/renderer.rs#L185) · [Stream record](../../crates/extensions/game-vr/src/head_eyes.rs#L204) · [Existing native ABI loader](../../crates/runtime/recomp/src/native_load.rs#L149) · [VR draw and stream design](../extensions/game/vr-head-look.md) · [Subsecond workspace limits](https://docs.rs/subsecond/latest/subsecond/index.html#workspace-support)
 
 ## Evidence and open decisions
 

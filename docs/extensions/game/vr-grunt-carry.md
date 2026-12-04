@@ -1,7 +1,7 @@
 # VR Grunt carry
 
 Status: Partly built. The machine, the authority wiring and the guest writes are in; the Grunt's harness anchor, the carry pose and every guest write still need the live checks below.
-Code: `crates/rewrites/sim-objects/src/biped/carry.rs` (`Carries`), `crates/extensions/game/src/grunt_carry_glue.rs` (`GruntCarryGlue`). Tests: `sim-objects` `biped::carry::tests`, `game` `grunt_carry_glue::tests`.
+Code: `crates/rewrites/sim-objects/src/biped/carry.rs` (`Carries`), `crates/extensions/game-vr/src/grunt_carry_glue.rs` (`GruntCarryGlue`). Tests: `sim-objects` `biped::carry::tests`, `game` `grunt_carry_glue::tests`.
 Switch: feature `grunt-carry` (on), listed in [switches.md](../../runtime/switches.md).
 
 In campaign and co-op the free right hand catches a living hostile Grunt by
