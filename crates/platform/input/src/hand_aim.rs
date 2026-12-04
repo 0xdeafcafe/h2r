@@ -918,12 +918,17 @@ mod tests {
             let plane = f.camera[0] + wall;
             let near = f.camera[0] + 3.0;
             go(&mut h, &mut f, |o, d| Some((near - o[0]) / d[0]));
-            let mut seen = None;
-            let out = go(&mut h, &mut f, |o, d| {
-                let t = (plane - o[0]) / d[0];
-                seen = Some([0, 1, 2].map(|i| o[i] + d[i] * t));
-                Some(t)
-            });
+            // A jump of the hit beyond `jump_ratio` eases over a frame or two
+            // (the 3 -> 0.2 unit jump at 1 m); a steady wall is then exact.
+            let (mut seen, mut out) = (None, None);
+            for _ in 0..4 {
+                out = Some(go(&mut h, &mut f, |o, d| {
+                    let t = (plane - o[0]) / d[0];
+                    seen = Some([0, 1, 2].map(|i| o[i] + d[i] * t));
+                    Some(t)
+                }));
+            }
+            let out = out.unwrap();
             let hit = seen.unwrap();
             let (sy, cy) = out.yaw.sin_cos();
             let (sp, cp) = out.pitch.sin_cos();

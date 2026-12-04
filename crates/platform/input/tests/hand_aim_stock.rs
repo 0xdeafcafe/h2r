@@ -4,7 +4,9 @@
 //! work moved where the tick's inputs come from (docs/extensions/game/
 //! vr-head-look.md, "Admitted inputs"), not what the step does with them,
 //! so these numbers stay put. The direction filter of the gun aim
-//! (`hand_aim::DirFilter`) set the current pins.
+//! (`hand_aim::DirFilter`) set the pins, and a hit being the aim point
+//! exactly (distance 20.0 on a hit tick, the 1/d low-pass only on a miss,
+//! tick 10) set the distance column.
 
 use input::gestures::Gestures;
 use input::hand_aim::{Frame, HandAim};
@@ -72,9 +74,9 @@ fn the_stock_facing_trace_is_pinned() {
 
 const PINNED: &[(usize, [f32; 5])] = &[
     (0, [0.29674056, -0.034679525, 0.3, 0.0032594204, 20.0]),
-    (10, [0.4043024, 0.010877529, 0.3, -0.10430241, 28.183514]),
-    (20, [0.52301884, 0.04517737, 0.3, -0.22301888, 23.027012]),
-    (30, [0.6323282, 0.08038985, 0.3, -0.33232808, 22.012125]),
+    (10, [0.40439662, 0.0117128715, 0.3, -0.10439658, 29.168509]),
+    (20, [0.52240926, 0.040574476, 0.3, -0.22240925, 20.0]),
+    (30, [0.63184845, 0.07717609, 0.3, -0.33184838, 20.0]),
 ];
 
 fn hand(p: [f32; 3], v: [f32; 3]) -> Hand {

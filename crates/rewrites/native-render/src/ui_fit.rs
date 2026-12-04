@@ -601,7 +601,7 @@ mod hud_place_tests {
         place_hud(&mut o, [0.5, 0.5, 80.0, 60.0], [0.0; 2], &|_| None);
         let alpha = |i: usize| (o.items[i].color[3], o.vertices_of(&o.items[i]).iter().map(|v| v.color[3]).collect::<Vec<_>>());
         assert_eq!(alpha(0), (0.0, vec![0.0; 4]), "the backdrop");
-        assert_eq!(alpha(1).1, vec![0.5; 4], "a meter keeps its alpha");
+        assert_eq!(alpha(1).1, vec![0.75; 4], "a meter's alpha is lifted by the HUD alpha gain (0.5 * 1.5)");
         assert_eq!(alpha(2).1, vec![0.5; 4], "the fade slot is not touched");
     }
 }

@@ -1010,8 +1010,10 @@ fn a_decal_draw_in_stereo_equals_two_single_eye_draws() {
 fn fog_eyes() -> EyeViews {
     let eye = |shift: f32| {
         let mut rows = [[0.0f32; 4]; VIEW_CONSTANTS];
-        rows[0] = [0.0, -25.0, 0.0, 160.0 + 10.0 * shift];
-        rows[1] = [0.0, 0.0, -25.0, 160.0];
+        // x and y are window pixels (the vertex program's oPos is
+        // post-divide, `fixup` multiplies by w); w = x = 10 is the depth.
+        rows[0] = [0.0, -2.5, 0.0, 16.0 + shift];
+        rows[1] = [0.0, 0.0, -2.5, 16.0];
         rows[2] = [0.5, 0.0, 0.0, 0.0];
         rows[3] = [1.0, 0.0, 0.0, 0.0];
         rows
