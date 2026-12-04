@@ -1,5 +1,5 @@
 //! The Graphics page's settings (docs/rewrites/native-render/post/graphics-options.md, "The
-//! rows" and "The preset"): the Defs of the eight rows, the preset kept
+//! rows" and "The preset"): the Defs of the rows, the preset kept
 //! equal to what the rows below it make, and the names the renderer's
 //! options are read from (`render_glue::render_options`).
 //!
@@ -97,28 +97,37 @@ pub static REFLECTIONS: Def = row!(
     [choice(0, "retail", "Retail"), choice(1, "planar", "Planar"), choice(2, "full", "Full")]
 );
 
-pub static ANTI_ALIASING: Def = row!(
-    "graphics.anti_aliasing",
-    "Anti-Aliasing",
-    "Edge smooths jagged edges with one pass before the HUD: about 0.5 ms a frame at 4x (an estimate).",
-    "H2_AA",
-    None,
-    [choice(0, "off", "Off"), choice(1, "edge", "Edge")]
-);
+/// Anti-Aliasing starts on Edge (SMAA 1x): the sharper picture is the
+/// game the player gets unasked; Off draws as the game did.
+pub static ANTI_ALIASING: Def = Def {
+    default: Value::Int(1),
+    ..row!(
+        "graphics.anti_aliasing",
+        "Anti-Aliasing",
+        "Edge smooths jagged edges with one pass before the HUD: about 0.5 ms a frame at 4x (an estimate).",
+        "H2_AA",
+        None,
+        [choice(0, "off", "Off"), choice(1, "edge", "Edge")]
+    )
+};
 
-pub static TEXTURE_FILTERING: Def = row!(
-    "graphics.texture_filtering",
-    "Texture Filtering",
-    "Keeps textures sharp at a slant. 4x, 8x and 16x cost 0.3 to 1 ms a frame at 4x (an estimate).",
-    "H2_ANISO",
-    None,
-    [
-        choice(0, "retail", "Retail"),
-        choice(1, "4x", "4x"),
-        choice(2, "8x", "8x"),
-        choice(3, "16x", "16x"),
-    ]
-);
+/// Texture Filtering starts at 16x, on the world and on objects.
+pub static TEXTURE_FILTERING: Def = Def {
+    default: Value::Int(3),
+    ..row!(
+        "graphics.texture_filtering",
+        "Texture Filtering",
+        "Keeps textures sharp at a slant. 4x, 8x and 16x cost 0.3 to 1 ms a frame at 4x (an estimate).",
+        "H2_ANISO",
+        None,
+        [
+            choice(0, "retail", "Retail"),
+            choice(1, "4x", "4x"),
+            choice(2, "8x", "8x"),
+            choice(3, "16x", "16x"),
+        ]
+    )
+};
 
 /// Glamour is the one row that defaults to On: it is an enhancement over
 /// retail that the player gets unasked, and Off is the retail look. The
@@ -149,6 +158,51 @@ pub static CLOUDS: Def = row!(
     None,
     [choice(0, "off", "Off"), choice(1, "on", "On")]
 );
+
+/// Sun Glare: the glare around the sun that Glamour adds, as a row of its
+/// own. On by default; it has no effect with Glamour Off.
+pub static SUN_GLARE: Def = Def {
+    default: Value::Int(1),
+    ..row!(
+        "graphics.sun_glare",
+        "Sun Glare",
+        "On adds a warm glare around the sun when it is in view, with Glamour on: about 0.1 ms a frame \
+         at 4x (an estimate). Off leaves the sun as the game drew it.",
+        "H2_SUN_GLARE",
+        None,
+        [choice(0, "off", "Off"), choice(1, "on", "On")]
+    )
+};
+
+/// Lightmap Filtering: Bicubic reads the world's lightmap with four
+/// bilinear taps, the same colours without the texel blocks. On by default.
+pub static LIGHTMAP_FILTERING: Def = Def {
+    default: Value::Int(1),
+    ..row!(
+        "graphics.lightmap_filtering",
+        "Lightmap Filtering",
+        "Bicubic smooths the world's baked light so it shows no blocks up close: about 0.2 ms a frame \
+         at 4x (an estimate). Retail is the game's own filter.",
+        "H2_LIGHTMAP",
+        None,
+        [choice(0, "retail", "Retail"), choice(1, "bicubic", "Bicubic")]
+    )
+};
+
+/// Sharpen: a mild luma-only sharpen in Glamour's composite. On by default;
+/// it has no effect with Glamour Off.
+pub static SHARPEN: Def = Def {
+    default: Value::Int(1),
+    ..row!(
+        "graphics.sharpen",
+        "Sharpen",
+        "On sharpens fine detail a little, on brightness only, with Glamour on: about 0.1 ms a frame at \
+         4x (an estimate). Off leaves the picture as it is.",
+        "H2_SHARPEN",
+        None,
+        [choice(0, "off", "Off"), choice(1, "on", "On")]
+    )
+};
 
 /// VR Resolution: the headset eye's size as a percentage of the headset's
 /// recommended per-eye size (a Quest 3's 2064x2208), and with it the stream's
@@ -192,7 +246,7 @@ fn lighting_env(text: &str) -> Result<Value, String> {
 
 /// The rows below the preset, in the page's order: each is the field of
 /// `native_render::options::RenderOptions` it feeds and its `Def`.
-pub static ROWS: [(&str, &Def); 8] = [
+pub static ROWS: [(&str, &Def); 11] = [
     ("lighting", &LIGHTING),
     ("shadows", &SHADOWS),
     ("reflections", &REFLECTIONS),
@@ -201,10 +255,13 @@ pub static ROWS: [(&str, &Def); 8] = [
     ("ambient_occlusion", &AMBIENT_OCCLUSION),
     ("glamour", &GLAMOUR),
     ("clouds", &CLOUDS),
+    ("sun_glare", &SUN_GLARE),
+    ("lightmap_filtering", &LIGHTMAP_FILTERING),
+    ("sharpen", &SHARPEN),
 ];
 
 /// Every Graphics setting, the preset first (for `setting_defs::ALL`).
-pub static DEFS: [&Def; 10] = [
+pub static DEFS: [&Def; 13] = [
     &PRESET,
     &LIGHTING,
     &SHADOWS,
@@ -214,6 +271,9 @@ pub static DEFS: [&Def; 10] = [
     &AMBIENT_OCCLUSION,
     &GLAMOUR,
     &CLOUDS,
+    &SUN_GLARE,
+    &LIGHTMAP_FILTERING,
+    &SHARPEN,
     &VR_RESOLUTION,
 ];
 
@@ -262,11 +322,11 @@ fn page_of(text: &str) -> Result<Vec<PageRow>, String> {
 
 /// The rows' values under each preset, in [`ROWS`] order
 /// (`native_render::options::RenderOptions::default` and `ENHANCED`).
-pub const RETAIL: [i64; 8] = [0, 0, 0, 0, 0, 0, 0, 0];
-pub const ENHANCED: [i64; 8] = [0, 1, 1, 1, 3, 0, 1, 0];
+pub const RETAIL: [i64; 11] = [0; 11];
+pub const ENHANCED: [i64; 11] = [0, 1, 1, 1, 3, 0, 1, 0, 1, 1, 1];
 
 /// The preset's value for rows holding `values`.
-pub fn preset_of(values: [i64; 8]) -> i64 {
+pub fn preset_of(values: [i64; 11]) -> i64 {
     if values == RETAIL {
         0
     } else if values == ENHANCED {
@@ -277,8 +337,8 @@ pub fn preset_of(values: [i64; 8]) -> i64 {
 }
 
 /// The values the rows show now.
-fn shown(store: &Store) -> Option<[i64; 8]> {
-    let mut out = [0; 8];
+fn shown(store: &Store) -> Option<[i64; 11]> {
+    let mut out = [0; 11];
     for (slot, (_, def)) in out.iter_mut().zip(ROWS) {
         *slot = store.state(def.key)?.shown.as_int()?;
     }
@@ -359,8 +419,8 @@ pub fn name_or_default(def: &Def, value: i64) -> &'static str {
 
 /// Each row's field and the name of the value `store` holds, for
 /// `RenderOptions::apply`.
-pub fn names(store: &Store) -> Result<[(&'static str, &'static str); 8], String> {
-    let mut out = [("", ""); 8];
+pub fn names(store: &Store) -> Result<[(&'static str, &'static str); 11], String> {
+    let mut out = [("", ""); 11];
     for (slot, (field, def)) in out.iter_mut().zip(ROWS) {
         let value = store
             .get(def.key)
@@ -395,12 +455,15 @@ mod tests {
     }
 
     #[test]
-    fn every_row_defaults_to_retail_and_is_render_only() {
+    fn every_row_defaults_to_its_player_value_and_is_render_only() {
         let s = store();
         for def in DEFS {
-            // Glamour alone defaults to On; VR Resolution is a size, 100 percent, and a row of its own.
+            // Glamour and the crisp set (Anti-Aliasing Edge, Texture Filtering 16x, Sun Glare,
+            // Lightmap Filtering Bicubic, Sharpen) default to On; VR Resolution is a size, 100
+            // percent, and a row of its own. The rest are Retail (or Off).
             let default = match def.key {
-                k if k == GLAMOUR.key => 1,
+                k if k == TEXTURE_FILTERING.key => 3,
+                k if [GLAMOUR.key, ANTI_ALIASING.key, SUN_GLARE.key, LIGHTMAP_FILTERING.key, SHARPEN.key].contains(&k) => 1,
                 k if k == VR_RESOLUTION.key => 100,
                 _ => 0,
             };
@@ -408,12 +471,12 @@ mod tests {
             assert_eq!((def.scope, def.tier, def.apply), (Scope::View, Tier::User, Apply::Live), "{}", def.key);
             assert!(def.env.is_some() && def.menu.is_none(), "{}", def.key);
             assert!(def.help.contains("ms") || def.key == PRESET.key || def.key == VR_RESOLUTION.key, "{} names its cost", def.key);
-            // The preset reads Custom while Glamour is on with the rest at Retail.
+            // The preset reads Custom: the crisp set is on with the rest at Retail.
             assert_eq!(get(&s, def), if def.key == PRESET.key { 2 } else { default });
         }
         assert_eq!(
             DEFS.map(|d| d.env.unwrap()),
-            ["H2_GRAPHICS", "H2_LIGHTING", "H2_SHADOWS", "H2_REFLECTIONS", "H2_AA", "H2_ANISO", "H2_AO", "H2_GLAMOUR", "H2_CLOUDS", "H2_VR_RESOLUTION"]
+            ["H2_GRAPHICS", "H2_LIGHTING", "H2_SHADOWS", "H2_REFLECTIONS", "H2_AA", "H2_ANISO", "H2_AO", "H2_GLAMOUR", "H2_CLOUDS", "H2_SUN_GLARE", "H2_LIGHTMAP", "H2_SHARPEN", "H2_VR_RESOLUTION"]
         );
         assert_eq!(names(&s).unwrap()[1], ("shadows", "retail"));
     }
@@ -431,7 +494,7 @@ mod tests {
         assert!(offered("Full"));
     }
 
-    /// The page's rows are the eight settings, the preset first, each
+    /// The page's rows are the settings, the preset first, each
     /// offering the file's values under the `Def`'s own labels.
     #[test]
     fn the_page_lists_every_setting_with_the_values_it_offers() {
@@ -444,6 +507,9 @@ mod tests {
         assert_eq!(offered(&TEXTURE_FILTERING), [0, 1, 2, 3]);
         assert_eq!(offered(&AMBIENT_OCCLUSION), [0, 1], "Off and Contact");
         assert_eq!(offered(&CLOUDS), [0, 1], "Off and On");
+        assert_eq!(offered(&SUN_GLARE), [0, 1], "Off and On");
+        assert_eq!(offered(&LIGHTMAP_FILTERING), [0, 1], "Retail and Bicubic");
+        assert_eq!(offered(&SHARPEN), [0, 1], "Off and On");
         assert_eq!(offered(&VR_RESOLUTION), [50, 75, 100, 125]);
         let doc = SettingsDoc::parse("graphics", page_file()).unwrap();
         for (row, s) in rows.iter().zip(&doc.settings) {
@@ -458,10 +524,10 @@ mod tests {
     #[test]
     fn a_row_change_makes_the_preset_custom_and_back() {
         let s = store();
-        // A fresh store has Glamour on, which neither preset holds with the rest at Retail.
-        assert_eq!(get(&s, &PRESET), 2, "custom: Glamour is on by default");
-        s.set(GLAMOUR.key, Value::Int(0)).unwrap();
-        assert_eq!(get(&s, &PRESET), 0, "retail with Glamour off");
+        // A fresh store has the crisp set on, which neither preset holds with the rest at Retail.
+        assert_eq!(get(&s, &PRESET), 2, "custom: the crisp set is on by default");
+        s.set(PRESET.key, Value::Int(0)).unwrap();
+        assert_eq!(get(&s, &PRESET), 0, "retail with every row Retail");
         s.set(SHADOWS.key, Value::Int(1)).unwrap();
         assert_eq!(get(&s, &PRESET), 2, "custom");
         s.set(SHADOWS.key, Value::Int(0)).unwrap();
@@ -488,7 +554,7 @@ mod tests {
         let (s, problems) = with_env(&[("H2_SHADOWS", "ultra"), ("H2_AA", "sideways")]);
         assert_eq!(get(&s, &SHADOWS), 2);
         assert!(s.state(SHADOWS.key).unwrap().locked);
-        assert_eq!(get(&s, &ANTI_ALIASING), 0, "the bad one is ignored");
+        assert_eq!(get(&s, &ANTI_ALIASING), 1, "the bad one is ignored: Edge, the row's default");
         assert!(problems.iter().any(|p| p.message.contains("H2_AA")), "{problems:?}");
         assert_eq!(get(&s, &PRESET), 2, "a locked row the presets do not hold");
     }
@@ -597,7 +663,7 @@ mod tests {
         // The next run reads every row back, and the renderer gets them.
         let (s, _) = load();
         let values: Vec<i64> = ROWS.iter().map(|(_, d)| get(&s, d)).collect();
-        assert_eq!(values, [1, 2, 0, 0, 3, 1, 1, 0]);
+        assert_eq!(values, [1, 2, 0, 1, 3, 1, 1, 0, 1, 1, 1]);
         let names = names(&s).unwrap();
         assert_eq!(names[0], ("lighting", "vibey"));
         assert_eq!(names[5], ("ambient_occlusion", "contact"));
@@ -637,7 +703,7 @@ mod tests {
     fn the_rows_and_presets_are_the_renderers_options() {
         use native_render::options::{FIELDS, Preset, RenderOptions};
         assert_eq!(ROWS.map(|(f, _)| f), FIELDS);
-        let apply = |values: [i64; 8]| {
+        let apply = |values: [i64; 11]| {
             let mut o = RenderOptions::default();
             for ((field, def), v) in ROWS.iter().zip(values) {
                 o.apply(field, choice_name(def, v).unwrap()).unwrap();

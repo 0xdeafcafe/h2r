@@ -994,6 +994,10 @@ struct LitProgram {
     /// [`FRAME_GROUPS`].
     frame_groups: Vec<([Option<u32>; 4], Option<wgpu::BindGroup>)>,
     samplers: Vec<wgpu::Sampler>,
+    /// The Texture Filtering clamp `samplers` were made under
+    /// ([`object_samplers`]); a change of the row makes them again at the
+    /// next draw ([`LitProgram::refilter`]).
+    filtering: Option<u16>,
     /// Its stages' bind group, made once; `None` when a stage samples the
     /// texture accumulation target or the view's copy, whose group is
     /// cached by the live views it binds (the level's, the copy's) and the
@@ -1033,6 +1037,47 @@ fn prt_layout(program: &LitProgram, draw: &PlannedDraw) -> Option<Option<(Vec<u8
 /// The shader id the objects' packets carry (diagnostics only: their
 /// pipelines are built here, never looked up by it).
 const OBJECT_PROGRAM: ShaderId = ShaderId(u32::MAX);
+
+/// The samplers of `program`'s four stages under the Texture Filtering
+/// row's `clamp` (docs/rewrites/native-render/post/graphics-options.md,
+/// "Texture Filtering"): a plain fetch ([`crate::program::MaterialProgram::plain_fetch`])
+/// takes the raised descriptor, every other stage the guest's own.
+fn object_samplers(
+    shared: &mut Shared,
+    device: &wgpu::Device,
+    program: &crate::program::MaterialProgram,
+    clamp: Option<u16>,
+) -> Vec<wgpu::Sampler> {
+    (0..4)
+        .map(|n| {
+            let states = program.samplers[n].as_ref();
+            let raised = clamp
+                .filter(|_| program.plain_fetch(n))
+                .zip(states)
+                .and_then(|(clamp, s)| crate::program::raised_sampler_descriptor(s, clamp));
+            shared.sampler(device, raised.unwrap_or_else(|| sampler_descriptor(states)))
+        })
+        .collect()
+}
+
+impl LitProgram {
+    /// Makes the samplers and the texture group again when the Texture
+    /// Filtering row's clamp is not the one they were made under.
+    fn refilter(&mut self, shared: &mut Shared, device: &wgpu::Device, clamp: Option<u16>) {
+        if clamp == self.filtering {
+            return;
+        }
+        self.filtering = clamp;
+        self.samplers = object_samplers(shared, device, &self.pass.program, clamp);
+        self.frame_groups.clear();
+        self.accum_groups.clear();
+        if self.textures.is_some() {
+            self.textures = gfx::program::validated_resource(device, || {
+                texture_group(device, &self.textures_layout, &self.views, &[], &self.samplers)
+            });
+        }
+    }
+}
 
 /// The bind group of `views` (and `extra`, the texture accumulation
 /// level's stages) with their samplers.
@@ -1813,7 +1858,8 @@ impl LitObjects {
         let p = &pass.program;
         let mut layout_entries = Vec::new();
         let mut views = Vec::new();
-        let samplers: Vec<wgpu::Sampler> = (0..4).map(|n| self.shared.sampler(device, sampler_descriptor(p.samplers[n].as_ref()))).collect();
+        let filtering = crate::options::texture_filtering_clamp();
+        let samplers = object_samplers(&mut self.shared, device, p, filtering);
         for (n, d) in p.dims.iter().enumerate() {
             let Some(d) = d else {
                 continue;
@@ -1891,7 +1937,7 @@ impl LitObjects {
         static PROGRAMS: mem_watch::Counter = mem_watch::Counter::new("native.object_programs");
         Some(LitProgram {
             _count: PROGRAMS.track(1),
-            march, sun, source_map, wgsl, pass, compiler, stereo, stipple: None, layout_entries, textures_layout, views, frame_views, frame_groups: Vec::new(), samplers, textures,
+            march, sun, source_map, wgsl, pass, compiler, stereo, stipple: None, layout_entries, textures_layout, views, frame_views, frame_groups: Vec::new(), samplers, filtering, textures,
             accum_groups: Vec::new(), pipelines: HashMap::new(), inherited: Default::default(),
         })
     }
@@ -2616,6 +2662,7 @@ impl LitObjects {
                 return Err("object index range unavailable");
             }
             let p = &mut m.programs[d.program];
+            p.refilter(&mut self.shared, device, crate::options::texture_filtering_clamp());
             let prt_formats = d.prt.as_ref().and_then(|(_, v)| v.as_ref()).map(|v| v.formats.clone()).unwrap_or_default();
             let multiview = crate::program::drawing_multiview();
             let (described, pipeline) = p.pipelines.get(&(color_format, depth_format, b.layout_id, d.state.pipeline_state(), prt_formats, d.stipple.is_some(), multiview))

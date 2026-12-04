@@ -296,6 +296,12 @@ fn compile(
     // The receivers draw both eyes in one multiview pass where the run
     // takes them (docs/rewrites/native-render/stereo-single-pass.md).
     let _stereo = crate::program::stereo_scope();
+    // A light material's attenuation volume is bordered: a stage addressed
+    // as `BORDER` reads its border colour in the shader, and a fragment
+    // behind a frustum light's gel or a sphere's volume reads the border
+    // (`light_look::compile`).
+    let _border = crate::program::border_scope();
+    let _behind = crate::program::behind_scope();
     let t = translate_pass(&PassParts {
         microcode,
         pixel_shader: &look.pixel_shader,
@@ -316,7 +322,7 @@ fn compile(
         sun_receive: false,
         view,
     })?;
-    crate::program::pixel_parity_fog(&t.def, &look.stage_states, t.dims.map(|d| d.is_some()), false, true)?;
+    crate::program::pixel_parity_fog(&t.def, &look.stage_states, t.dims.map(|d| d.is_some()), true, true)?;
     if look.vertex_constants.iter().any(|r| {
         r.written != 0
             && (PROJECTION_REGISTER..PROJECTION_REGISTER + PROJECTION_DWORDS / 4)

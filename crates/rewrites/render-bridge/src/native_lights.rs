@@ -171,9 +171,20 @@ fn constants_of(
         definition_8a: mem.u16(definition.wrapping_add(0x8a)).ok()?,
         definition_80: mem.u16(definition.wrapping_add(0x80)).ok()?,
         falloff_0: g.falloff[0],
+        default_colour: default_colour(mem)?,
         gel,
         animated_gel: gel_shader != u32::MAX,
     })
+}
+
+/// The colour `[0x00468710]` points at, as bits: engine vector 3 of a
+/// light pass, which draws with no current lighting
+/// (`scene_extract::layout::object_lighting::vector_input`).
+fn default_colour(mem: &dyn GuestMemory) -> Option<[u32; 3]> {
+    use scene_extract::layout::object_lighting::DEFAULT_COLOUR;
+    let at = mem.u32(DEFAULT_COLOUR).ok()?;
+    let word = |i: u32| mem.u32(at.checked_add(4 * i)?).ok();
+    Some([word(0)?, word(1)?, word(2)?])
 }
 
 pub struct NativeLights;

@@ -110,6 +110,14 @@ pub struct PixelOptions {
     /// default) leaves the program as it was, byte for byte.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub glyph: u8,
+    /// Stages (bit `n` for stage `n`) whose plain 2D projective fetch is
+    /// the lightmap: where `xps.alpha_ref.y` is 1 (the Lightmap Filtering
+    /// row's Bicubic) the stage reads [`BICUBIC_WGSL`]'s four bilinear
+    /// taps in place of one, the same colours without the texel blocks;
+    /// at 0 it is the guest's fetch. Zero (the default) leaves the
+    /// program as it was, byte for byte.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub bicubic: u8,
     /// Stages (bit `i` for stage `i`) whose plain 2D or 3D projective
     /// fetch reads the stage's border colour where the coordinate's `w`
     /// is negative: a point behind the projector, which dividing by `w`
@@ -501,6 +509,52 @@ fn no_hard_shadow(v: &[u8; 4]) -> bool {
     *v == [0; 4]
 }
 
+/// The smooth lightmap fetch for [`PixelOptions::bicubic`]: a cubic
+/// B-spline over the 4x4 texels around the sample, read as four bilinear
+/// taps (the weights of each pair of texels folded into one tap between
+/// them). The weights sum to 1, so a constant page reads as itself, and a
+/// step reads as a smooth ramp over about two texels, not a block edge.
+/// [`bicubic_taps`] is the same arithmetic on the CPU.
+pub const BICUBIC_WGSL: &str = r#"
+fn xps_bicubic(tex: texture_2d<f32>, samp: sampler, uv: vec2f) -> vec4f {
+    let size = vec2f(textureDimensions(tex, 0));
+    let p = uv * size - 0.5;
+    let ip = floor(p);
+    let f = p - ip;
+    let f2 = f * f;
+    let f3 = f2 * f;
+    let w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
+    let w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
+    let w2 = (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3) / 6.0;
+    let w3 = f3 / 6.0;
+    let g0 = w0 + w1;
+    let g1 = w2 + w3;
+    let a = (ip - 0.5 + w1 / g0) / size;
+    let b = (ip + 1.5 + w3 / g1) / size;
+    let t00 = textureSampleLevel(tex, samp, vec2f(a.x, a.y), 0.0);
+    let t10 = textureSampleLevel(tex, samp, vec2f(b.x, a.y), 0.0);
+    let t01 = textureSampleLevel(tex, samp, vec2f(a.x, b.y), 0.0);
+    let t11 = textureSampleLevel(tex, samp, vec2f(b.x, b.y), 0.0);
+    return g0.y * (g0.x * t00 + g1.x * t10) + g1.y * (g0.x * t01 + g1.x * t11);
+}
+"#;
+
+/// One axis of [`BICUBIC_WGSL`]'s taps for the fractional texel position
+/// `f` (0 to 1): the two taps' offsets from the texel `floor(p)`'s centre,
+/// in texels, and their weights. The weights sum to 1.
+pub fn bicubic_taps(f: f32) -> ([f32; 2], [f32; 2]) {
+    let (f2, f3) = (f * f, f * f * f);
+    let w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
+    let w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
+    let w2 = (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3) / 6.0;
+    let w3 = f3 / 6.0;
+    let (g0, g1) = (w0 + w1, w2 + w3);
+    // `ip - 0.5 + w1 / g0` and `ip + 1.5 + w3 / g1` are in texel-edge
+    // coordinates; from the centre of texel `ip` (at `ip + 0.5`) they are
+    // these.
+    ([-1.0 + w1 / g0, 1.0 + w3 / g1], [g0, g1])
+}
+
 /// The glyph filter for [`PixelOptions::glyph`].
 ///
 /// A glyph cache holds text rasterised once at the guest's size, with the
@@ -630,7 +684,8 @@ struct XpsUniforms {
     tex_scale: array<vec4f, 4>,
     // Eye vector for DOT_RFLCT_SPEC_CONST.
     eye: vec4f,
-    // x: alpha reference, 0..255.
+    // x: alpha reference, 0..255. y: 1 where the lightmap fetch is bicubic
+    // (PixelOptions::bicubic).
     alpha_ref: vec4f,
     // The texture unit's border value per stage (PixelOptions::border).
     border: array<vec4f, 4>,
@@ -869,6 +924,10 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
     let glyph = if options.explicit_lod { 0 } else { options.glyph & 0xF };
     if glyph != 0 {
         s.push_str(GLYPH_WGSL);
+    }
+    let bicubic = options.bicubic & 0xF;
+    if bicubic != 0 {
+        s.push_str(BICUBIC_WGSL);
     }
     // A sun stage must be a plain 2D lightmap fetch, or the program is the
     // retail one and says so.
@@ -1127,6 +1186,21 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                         };
                         format!(
                             "{{\n        let suv = ({tc}.xy / {tc}.w) * xps.tex_scale[{i}].xy;\n        let indirect = {};\n        let direct = xps_sun_boost({func}(xps_sun_d, xps_samp{i}, suv{lod}));\n        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let lit = xps_sun_lit(xps_frag, {normal});\n        t{i} = vec4f(indirect.rgb + direct.rgb * lit, indirect.a);\n    }}",
+                            sample2(&format!("{tc}.xy / {tc}.w"))
+                        )
+                    }
+                    // The lightmap, smoothed where the row says so
+                    // (`xps.alpha_ref.y`, a uniform branch).
+                    TextureDim::D2
+                        if bicubic & (1 << i) != 0
+                            && mode == TexMode::Project2d
+                            && sign == 0
+                            && axes == 0
+                            && !layered[i] =>
+                    {
+                        let uv = format!("(({tc}.xy / {tc}.w) * xps.tex_scale[{i}].xy)");
+                        format!(
+                            "if xps.alpha_ref.y > 0.5 {{\n        t{i} = xps_bicubic(xps_tex{i}, xps_samp{i}, {uv});\n    }} else {{\n        t{i} = {};\n    }}",
                             sample2(&format!("{tc}.xy / {tc}.w"))
                         )
                     }

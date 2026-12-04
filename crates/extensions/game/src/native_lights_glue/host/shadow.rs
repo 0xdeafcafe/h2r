@@ -419,6 +419,7 @@ mod tests {
             definition_8a: 0,
             definition_80: 0,
             falloff_0: 0,
+            default_colour: [0; 3],
             gel: None,
             animated_gel: false,
         }

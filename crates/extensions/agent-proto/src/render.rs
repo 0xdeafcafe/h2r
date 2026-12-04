@@ -877,6 +877,12 @@ pub struct CaptureOptions {
     pub glamour: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clouds: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sun_glare: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lightmap_filtering: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sharpen: Option<String>,
 }
 
 impl CaptureOptions {
@@ -891,6 +897,9 @@ impl CaptureOptions {
             ("ambient_occlusion", &self.ambient_occlusion),
             ("glamour", &self.glamour),
             ("clouds", &self.clouds),
+            ("sun_glare", &self.sun_glare),
+            ("lightmap_filtering", &self.lightmap_filtering),
+            ("sharpen", &self.sharpen),
         ]
         .into_iter()
         .filter_map(|(row, v)| v.as_deref().map(|v| (row, v)))
@@ -904,7 +913,7 @@ impl CaptureOptions {
 
     /// The values each row takes, as the renderer's options spell them
     /// (`native_render::options`, which a test holds this table to).
-    pub const VALUES: [(&'static str, &'static [&'static str]); 8] = [
+    pub const VALUES: [(&'static str, &'static [&'static str]); 11] = [
         ("lighting", &["retail", "vibey", "dynamic", "relight-on", "relight-off"]),
         ("shadows", &["retail", "high", "ultra", "off"]),
         ("reflections", &["retail", "planar", "full"]),
@@ -913,6 +922,9 @@ impl CaptureOptions {
         ("ambient_occlusion", &["off", "contact"]),
         ("glamour", &["off", "on"]),
         ("clouds", &["off", "on"]),
+        ("sun_glare", &["off", "on"]),
+        ("lightmap_filtering", &["retail", "bicubic"]),
+        ("sharpen", &["off", "on"]),
     ];
 
     /// Refuses a value no row takes, naming the row and what it takes.

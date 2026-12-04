@@ -203,7 +203,7 @@ pub static DISPLAY_HELP: [(&str, &str); 5] = [
 /// What each Graphics row says under the list, by its setting's key: what
 /// the values the page offers do and cost (docs/rewrites/native-render/post/graphics-options.md,
 /// "The rows"; the costs are that page's estimates).
-pub static GRAPHICS_HELP: [(&str, &str); 10] = [
+pub static GRAPHICS_HELP: [(&str, &str); 13] = [
     (
         "graphics.preset",
         "Retail is the game as it shipped. Enhanced sharpens it. Custom shows when a row below was changed.",
@@ -239,6 +239,18 @@ pub static GRAPHICS_HELP: [(&str, &str); 10] = [
     (
         "graphics.clouds",
         "Off is the game as it shipped. On draws soft 3D clouds over open skies, 2 to 3 ms. An experiment.",
+    ),
+    (
+        "graphics.sun_glare",
+        "Off leaves the sun as the game drew it. On adds a warm glare around it with Glamour, 0.1 ms.",
+    ),
+    (
+        "graphics.lightmap_filtering",
+        "Retail is the game's own filter. Bicubic smooths the baked light so it shows no blocks, 0.2 ms.",
+    ),
+    (
+        "graphics.sharpen",
+        "Off leaves the picture as it is. On sharpens fine detail a little with Glamour, 0.1 ms.",
     ),
     (
         "graphics.vr_resolution",
