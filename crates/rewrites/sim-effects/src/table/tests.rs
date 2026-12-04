@@ -594,3 +594,23 @@ fn a_scatter_stores_only_what_differs() {
     assert_eq!(pages, (element >> 12..=(element + STRIDE - 1) >> 12).collect::<Vec<_>>());
     assert_eq!(EffectTable::import(&ram.ram).unwrap().unwrap().encode(), t.encode());
 }
+
+/// `177610` (run by an object's delete through `bee60`) sets bits 2 and 6 of
+/// the guest element's flags. A table read again keeps them; a held table
+/// scattered without the read writes its older flags over them, which is why
+/// the row that runs the delete imports the effects store.
+#[test]
+fn a_flag_the_guest_set_survives_only_a_read_before_the_next_scatter() {
+    let mut ram = guest();
+    let at = DATA + 2 * STRIDE + 2;
+    let mut stale = EffectTable::import(&ram).unwrap().unwrap();
+    stale.get_mut(stale.handle_at(2).unwrap()).unwrap().set_attachment(7);
+    let mut read_again = EffectTable::import(&ram).unwrap().unwrap();
+    ram.write_bytes(at, &[0x44]).unwrap();
+    assert!(read_again.resync_with(&ram, &sim_objects::AnyWritten).unwrap());
+    read_again.get_mut(read_again.handle_at(2).unwrap()).unwrap().set_attachment(7);
+    read_again.scatter(&mut ram).unwrap();
+    assert_eq!(byte(&ram, at), 0x44, "read again, the flags stay");
+    stale.scatter(&mut ram).unwrap();
+    assert_eq!(byte(&ram, at), 0, "scattered unread, the guest's flags are lost");
+}

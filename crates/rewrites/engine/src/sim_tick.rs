@@ -485,7 +485,8 @@ pub const SYSTEMS: &[System] = &[
         0x001c_83c0,
         "ai",
         set(&[S::Objects, S::Players, S::Game]),
-        set(&[S::Ai, S::Objects, S::Rng]),
+        // The free tree `b8460` (`obj_b8460`) ends the object's effects and deletes its lights.
+        set(&[S::Ai, S::Objects, S::Rng, S::Effects, S::Lights]),
         crate::ai_update::row::ROW,
     ),
     // crate::tick_phases::recording_playback.
@@ -525,7 +526,15 @@ pub const SYSTEMS: &[System] = &[
         set(&[S::Physics, S::Players, S::Game]),
         set(&[S::Objects, S::Effects, S::Lights, S::Rng, S::Physics]),
     ),
-    rust(crate::tick_phases::object_walks::FINALIZE, "objects_final", NONE, set(&[S::Objects])),
+    // The delete's tree pass `b8460` runs `bee60` on each object: its attachment table's
+    // effects are asked to end (`177610`, which marks, detaches or frees them in the
+    // guest's array) and its lights deleted (`c3260`), so the seam imports both.
+    rust(
+        crate::tick_phases::object_walks::FINALIZE,
+        "objects_final",
+        NONE,
+        set(&[S::Objects, S::Effects, S::Lights]),
+    ),
     // crate::tick_phases::physics_activity.
     rust(0x0022_68e0, "game_save_update", set(&[S::Players]), set(&[S::Physics])),
     // The effect walk, a World row (crate::effects_seam, docs/rewrites/sim-effects/effects-parts.md):
@@ -543,7 +552,8 @@ pub const SYSTEMS: &[System] = &[
         0x0015_ca10,
         "post_game",
         set(&[S::Game, S::Players, S::Objects]),
-        set(&[S::Game, S::Players, S::Objects]),
+        // The round reset `157ae0` frees every object (`159e20` -> `b8460` -> `bee60`).
+        set(&[S::Game, S::Players, S::Objects, S::Effects, S::Lights]),
         crate::game_seam::rows::POST_GAME,
     ),
     // A World row, crate::players_seam::rows: the players' counters, replies
@@ -1441,6 +1451,47 @@ mod tests {
             ]
         );
         assert!(SYSTEMS.iter().all(|p| !p.name.starts_with("unknown_")));
+    }
+
+    /// `objects_final` runs `b8460` on each deleted object, whose `bee60` ends the object's
+    /// effects (`177610`) and deletes its lights in the guest's arrays; the seam must import
+    /// them, or the held effects table keeps an effect the guest has stopped or freed, and a
+    /// later scatter writes the stale flags (without bits 2 and 6) back over it.
+    #[test]
+    fn the_finalize_row_imports_the_effects_and_lights_its_deletes_write() {
+        let row = SYSTEMS.iter().find(|p| p.name == "objects_final").unwrap();
+        for store in [StoreId::Objects, StoreId::Effects, StoreId::Lights] {
+            assert!(row.writes.contains(store), "{store:?}");
+        }
+    }
+
+    /// Every row that frees objects (the tree pass `b8460`, whose `bee60` ends the object's
+    /// effects and deletes its lights in the guest's arrays) writes the effects and the lights,
+    /// and so does each callee of a `World` row that is or reaches the free. The first list
+    /// is the rows with a path to `b8460` in `h2 graph` that frees in the tick: the three
+    /// object walks' deletes (before, after, final), the AI's `obj_b8460` and the round reset
+    /// `157ae0` of the post-game row. A row that names `b8460` or `157ae0` as a callee is held
+    /// to the same, so a new row cannot declare the free and leave the stores out. The rows
+    /// whose sets are `EVERY` pass by construction.
+    #[test]
+    fn every_row_that_frees_objects_writes_the_effects_and_lights() {
+        const FREES: [&str; 5] = ["objects_after_physics", "objects_final", "ai", "post_game", "pool_walk_4f5724"];
+        const FREE_CALLEES: [u32; 2] = [0x000b_8460, 0x0015_7ae0];
+        let need = [StoreId::Effects, StoreId::Lights];
+        for row in SYSTEMS {
+            let names_free = row.callees().iter().any(|c| FREE_CALLEES.contains(&c.entry));
+            if FREES.contains(&row.name) || names_free {
+                for store in need {
+                    assert!(row.writes.contains(store), "row {} frees objects but does not write {store:?}", row.name);
+                }
+            }
+            for callee in row.callees().iter().filter(|c| FREE_CALLEES.contains(&c.entry)) {
+                for store in need {
+                    assert!(callee.writes.contains(store), "callee {} frees objects but does not write {store:?}", callee.name);
+                }
+            }
+        }
+        assert!(SYSTEMS.iter().filter(|r| FREES.contains(&r.name)).count() == FREES.len());
     }
 
     #[test]
