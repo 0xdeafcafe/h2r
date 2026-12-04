@@ -74,8 +74,21 @@ pub(in crate::lighting) fn shader_params<R: Read + Seek>(
     };
     let bytes = map.read_tag_bytes(shader)?;
     let view = TagView::new(&bytes, location.address);
-    let elements = view.block(view.at(0, 0x54)?, 0x0c, 0x50)?;
-    Ok(elements.first().and_then(|e| ShaderParams::decode(e)))
+    let head = view.at(0, 0x54)?;
+    if let Ok(elements) = view.block(head, 0x0c, 0x50) {
+        return Ok(elements.first().and_then(|e| ShaderParams::decode(e)));
+    }
+    // The block may sit outside the shader's own payload (data the map
+    // shares between tags): read its first element from the map's
+    // metadata at its address.
+    let count = u32::from_le_bytes(head[0x0c..0x10].try_into().expect("four bytes"));
+    let address = u32::from_le_bytes(head[0x10..0x14].try_into().expect("four bytes"));
+    if count == 0 {
+        return Ok(None);
+    }
+    let offset = map.file_offset(address, 0x50)?;
+    let element = map.read_file_range(offset, 0x50)?;
+    Ok(ShaderParams::decode(&element))
 }
 
 /// The level as the transport reads it.

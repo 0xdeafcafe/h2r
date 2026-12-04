@@ -9,7 +9,7 @@ use anyhow::{Context, Result, bail, ensure};
 pub const MAGIC: &[u8; 4] = b"H2GI";
 /// Bumped whenever the trace or the layout changes; a cache of another
 /// version is refused by name and baked again.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 pub const FILE: &str = "transport.h2gi";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -38,6 +38,7 @@ pub fn write(key: &Key, t: &Transport, b: &Baseline) -> Vec<u8> {
     w.u32(key.bsp);
     w.u32(key.structure_checksum);
     w.u32(t.skies);
+    w.0.extend_from_slice(&t.cell.to_le_bytes());
     w.u32(t.sky_dirs.len() as u32);
     t.sky_dirs.iter().for_each(|d| w.v3(*d));
     w.u32(t.surfels.len() as u32);
@@ -122,6 +123,7 @@ pub fn read(bytes: &[u8]) -> Result<(Key, Transport, Baseline)> {
         structure_checksum: r.u32()?,
     };
     let skies = r.u32()?;
+    let cell = r.f32()?;
     let sky_dirs = r.many(|r| r.v3())?;
     let surfels = r.many(|r| {
         let (position, normal, area, albedo, emission) =
@@ -233,6 +235,7 @@ pub fn read(bytes: &[u8]) -> Result<(Key, Transport, Baseline)> {
         footprints,
         back_rays,
         lost_rays,
+        cell,
     };
     ensure!(
         t.surfel_links.len() == t.surfels.len()
