@@ -662,6 +662,12 @@ pub struct VrStreamMetricsWindow {
     pub frame_id: u64,
     pub pose_id: u64,
     pub drawn: VrStreamDelayStats,
+    /// The GPU finished the frame's stereo draw and readback copy (the
+    /// queue's submitted-work-done callback, seen on the readback worker's
+    /// poll). Null for a frame without the stamp.
+    pub gpu_done: VrStreamDelayStats,
+    /// The readback buffer's map callback fired.
+    pub mapped: VrStreamDelayStats,
     pub fed: VrStreamDelayStats,
     pub encoded: VrStreamDelayStats,
     pub sent: VrStreamDelayStats,

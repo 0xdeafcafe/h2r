@@ -441,7 +441,11 @@ impl Renderer {
         }
         let reader = self
             .eyes_reader
-            .get_or_insert_with(|| gfx::readback::PipelinedReader::new(self.ctx.device.clone()));
+            .get_or_insert_with(|| {
+                let mut reader = gfx::readback::PipelinedReader::new(self.ctx.device.clone());
+                reader.set_observer(std::sync::Arc::new(crate::immersive::note_read_stage));
+                reader
+            });
         let Some(stream) = self.stream.as_ref() else { return };
         let arrive = Box::new(move |rows: Result<Vec<u8>, String>| {
             Join::arrive(&join, |j| j.eyes = Some(rows.map(|bytes| (read_size, bytes))));

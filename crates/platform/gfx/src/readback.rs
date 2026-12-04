@@ -106,7 +106,25 @@ pub struct PipelinedReader {
     free: std::sync::Arc<std::sync::Mutex<Vec<wgpu::Buffer>>>,
     ring: std::sync::Arc<std::sync::Mutex<crate::inflight::Ring<Settled>>>,
     answers: std::sync::mpsc::Sender<Task>,
+    observer: Option<Observer>,
 }
+
+/// The stages of a read the GPU and the driver decide, for a tag (the eye
+/// stream's pose id): when its submission finished on the GPU, and when
+/// its buffer's map callback fired.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReadStage {
+    /// `Queue::on_submitted_work_done` for the read's submission (the
+    /// draws before it in the queue included), seen on the worker's poll.
+    GpuDone,
+    /// The buffer's `map_async` callback fired.
+    Mapped,
+}
+
+/// Told each [`ReadStage`] of every tagged read, on the readback worker.
+#[cfg(not(target_arch = "wasm32"))]
+pub type Observer = std::sync::Arc<dyn Fn(ReadStage, u64, std::time::Instant) + Send + Sync>;
 
 /// A finished read: its rows (or why none) and who to tell.
 #[cfg(not(target_arch = "wasm32"))]
@@ -221,7 +239,13 @@ impl PipelinedReader {
                 }
             }
         });
-        Self { jobs, free, ring, answers }
+        Self { jobs, free, ring, answers, observer: None }
+    }
+
+    /// Has `observer` told the [`ReadStage`]s of every tagged read (tag 0
+    /// is not reported).
+    pub fn set_observer(&mut self, observer: Observer) {
+        self.observer = Some(observer);
     }
 
     /// Takes a place in the ring, or answers `answer` with an error now.
@@ -282,7 +306,7 @@ impl PipelinedReader {
             wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
         );
         let index = ctx.queue.submit([enc.finish()]);
-        self.queue(seq, buffer, index, padded as usize, unpadded as usize, h as usize, answer);
+        self.queue(ctx, seq, tag, buffer, index, padded as usize, unpadded as usize, h as usize, answer);
     }
 
     /// [`Self::start`] for a buffer (`COPY_SRC`) the caller's own pass
@@ -299,7 +323,7 @@ impl PipelinedReader {
         let mut enc = ctx.device.create_command_encoder(&Default::default());
         enc.copy_buffer_to_buffer(source, 0, &buffer, 0, bytes);
         let index = ctx.queue.submit([enc.finish()]);
-        self.queue(seq, buffer, index, bytes as usize, bytes as usize, 1, answer);
+        self.queue(ctx, seq, tag, buffer, index, bytes as usize, bytes as usize, 1, answer);
     }
 
     /// A staging buffer of `bytes`, reused when one is free; buffers of
@@ -321,9 +345,17 @@ impl PipelinedReader {
 
     /// Hands a submitted copy into `buffer` to the worker.
     #[allow(clippy::too_many_arguments)]
-    fn queue(&self, seq: u64, buffer: wgpu::Buffer, index: wgpu::SubmissionIndex, padded: usize, unpadded: usize, rows: usize, answer: PipelinedAnswer) {
+    fn queue(&self, ctx: &crate::context::GfxContext, seq: u64, tag: u64, buffer: wgpu::Buffer, index: wgpu::SubmissionIndex, padded: usize, unpadded: usize, rows: usize, answer: PipelinedAnswer) {
         let (tx, mapped) = std::sync::mpsc::channel();
+        let seen = self.observer.clone().filter(|_| tag != 0);
+        if let Some(observer) = &seen {
+            let observer = observer.clone();
+            ctx.queue.on_submitted_work_done(move || observer(ReadStage::GpuDone, tag, std::time::Instant::now()));
+        }
         buffer.slice(..).map_async(wgpu::MapMode::Read, move |r| {
+            if let Some(observer) = &seen {
+                observer(ReadStage::Mapped, tag, std::time::Instant::now());
+            }
             let _ = tx.send(r);
         });
         let job = PipelinedJob { seq, buffer, index, mapped, started: std::time::Instant::now(), padded, unpadded, rows, answer };
@@ -378,6 +410,25 @@ mod pipelined_tests {
 
     /// A read answers later with the rows unpadded, in request order, and
     /// the call itself returns before the answer.
+    #[test]
+    fn a_tagged_read_reports_gpu_done_then_mapped_to_its_observer() {
+        let Ok(ctx) = GfxContext::headless() else { return };
+        let mut reader = PipelinedReader::new(ctx.device.clone());
+        let (seen, stages) = mpsc::channel();
+        reader.set_observer(std::sync::Arc::new(move |stage, tag, _| {
+            let _ = seen.send((stage, tag));
+        }));
+        let t = texture(&ctx, (4, 4), 1);
+        let (tx, rx) = mpsc::channel();
+        reader.start_tagged(&ctx, &t, wgpu::TextureAspect::All, 4, (4, 4), 7, Box::new(move |r| tx.send(r).unwrap()));
+        reader.start(&ctx, &t, wgpu::TextureAspect::All, 4, (4, 4), Box::new(|_| {}));
+        rx.recv_timeout(Duration::from_secs(10)).expect("answered").unwrap();
+        let mut got: Vec<_> = (0..2).map(|_| stages.recv_timeout(Duration::from_secs(10)).expect("a stage")).collect();
+        got.sort_by_key(|(stage, _)| *stage as u8);
+        assert_eq!(got, vec![(ReadStage::GpuDone, 7), (ReadStage::Mapped, 7)]);
+        assert!(stages.recv_timeout(Duration::from_millis(100)).is_err(), "untagged reads are not reported");
+    }
+
     #[test]
     fn a_pipelined_read_answers_from_the_worker_with_unpadded_rows_in_order() {
         let Ok(ctx) = GfxContext::headless() else { return };
