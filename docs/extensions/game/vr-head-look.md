@@ -635,16 +635,22 @@ stream it logs once a second, from the pose-received instant of each
 frame's pose:
 
 ```
-head eyes: latency, pose received to (ms, median/p95 over N frames): drawn A/B fed A/B encoded A/B sent A/B; frame F (pose P): d/f/e/s; encoder slot replaced R frames, ring skipped S units
+head eyes: latency, pose received to (ms, median/p95 over N frames): drawn A/B gpu_done A/B mapped A/B fed A/B encoded A/B sent A/B; frame F (pose P): d/g/m/f/e/s; encoder slot replaced R frames, ring skipped S units
 ```
 
 `drawn` is the renderer's latch of the frame's pose (the pose is found
 by id, so the render record carries the pose the picture was drawn from,
-not a newer one that arrived during the readback), `fed` the readback's
-hand-over, `encoded` the unit leaving the sidecar, `sent` its chunk on
-the socket (`head_eyes::latency`). `fed` includes the pipelined read's
-wait for the GPU to finish the draw, which the render thread no longer
-spends. The numbers behind the sidecar
+not a newer one that arrived during the readback), `gpu_done` the GPU
+finishing the frame's stereo submission and its readback copy
+(`Queue::on_submitted_work_done`, tagged with the pose id by
+`gfx::readback::PipelinedReader::set_observer`, seen on the readback
+worker's poll, so up to its 2 ms wait late), `mapped` the staging buffer's
+map callback, `fed` the readback's hand-over (rows unpadded, the answer
+thread's turn), `encoded` the unit leaving the sidecar, `sent` its chunk on
+the socket (`head_eyes::latency`). `drawn` to `gpu_done` is the GPU finishing the frame, `gpu_done` to
+`mapped` the driver's map, `mapped` to `fed` the row copy and the hand-off. A
+stage is clamped to no earlier than the one before it, and a frame without the
+GPU stamp (a ring-full or untagged read) leaves those columns null. The numbers behind the sidecar
 options are in
 [the latency note](notes/2026-12-03-eye-stream-latency.md).
 

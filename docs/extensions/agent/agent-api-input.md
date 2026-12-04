@@ -810,7 +810,7 @@ Types `VrStreamStartParams`, `VrStreamStatus` in
 completed pose-to-picture windows (30 by default), oldest first. Each row has
 its monotonic game-relative time, completed-frame count, newest frame and pose
 ids, and per-stage sample count plus p50/p95/latest milliseconds from pose
-receipt to `drawn`, `fed`, `encoded` and `sent`, plus encoder-slot replacement
+receipt to `drawn`, `gpu_done` (the GPU finished the frame's stereo draw and readback copy), `mapped` (the readback buffer's map callback), `fed`, `encoded` and `sent`, plus encoder-slot replacement
 and ring-skip counts. A stage's times are null when no frame in that window
 has that timestamp; `count` is the number of frames that did. The
 reply's `active` says whether an `/eyes` client is attached; an empty
