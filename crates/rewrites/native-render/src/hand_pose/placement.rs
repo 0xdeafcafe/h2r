@@ -31,6 +31,8 @@ pub enum Side {
     /// Another `l_*`/`r_*` node: a finger, riding its hand.
     Left,
     Right,
+    /// A left finger root, used to locate the posed palm on either skeleton.
+    LeftFingerRoot,
     /// A `*_upperarm` node: the shoulder and the sleeve down to the elbow.
     /// Hidden at the hand unless the arm IK poses its side
     /// ([`Placement::hides_arm_node`]).
@@ -63,6 +65,7 @@ impl Side {
             ("forearm", false) => Self::RightFore,
             ("hand", true) => Self::LeftHand,
             ("hand", false) => Self::RightHand,
+            (finger, true) if finger.ends_with("_low") => Self::LeftFingerRoot,
             (_, true) => Self::Left,
             (_, false) => Self::Right,
         })
@@ -71,7 +74,7 @@ impl Side {
     /// The node belongs to the left arm: the dual-wield left arm moves with
     /// the left hand.
     pub fn is_left(self) -> bool {
-        matches!(self, Self::Left | Self::LeftUpper | Self::LeftFore | Self::LeftHand)
+        matches!(self, Self::Left | Self::LeftFingerRoot | Self::LeftUpper | Self::LeftFore | Self::LeftHand)
     }
 
     /// The node is the shoulder or the body: with the rig at the hand it is
@@ -86,6 +89,7 @@ pub struct Grip {
     /// Contact point in its anchor frame. The tip and axis use the barrel anchor.
     pub point: [f32; 3],
     pub tip: Option<[f32; 3]>,
+    pub support: Option<agent_proto::vr_grip::VrGripSupport>,
     pub axis: [f32; 3],
     /// Positive angles rotate local left towards up about barrel forward.
     pub roll_deg: f32,
@@ -99,6 +103,7 @@ impl Default for Grip {
         Self {
             point: [0.; 3],
             tip: None,
+            support: None,
             axis: [1., 0., 0.],
             roll_deg: 0.,
             left_arm: ArmPolicy::Rigid,
@@ -146,6 +151,10 @@ pub struct Placement {
     pub grip: [f32; 3],
     pub barrel_direction: [f32; 3],
     pub muzzle: Option<[f32; 3]>,
+    /// Placed foregrip edit in world axes; zero keeps the full retail animation.
+    pub support_offset: Option<[f32; 3]>,
+    /// Launchers seat the actual palm here, including rigs with a dangling retail hand.
+    pub launcher_palm: Option<[f32; 3]>,
     hide_left: bool,
     hide_right: bool,
     /// The arm IK posed the side's chain this extract: its upper arm draws.
@@ -214,13 +223,16 @@ pub fn place(
         return None;
     }
     let x = w.compose(&inverse(&g));
+    let root = x.compose(contact);
     Some(Placement {
         x,
         retail_grip: g,
-        root: x.compose(contact),
+        root,
         grip: x.point(point),
         barrel_direction: x.vector(g.forward),
         muzzle: grip.tip.map(|p| x.point(barrel.point(p))),
+        launcher_palm: grip.support.filter(|s| s.shoulder.is_some()).map(|s| root.point(s.palm())),
+        support_offset: grip.support.map(|s| root.vector(s.offset).map(|d| d * root.scale)),
         hide_left: grip.left_arm == ArmPolicy::Hide
             || (grip.left_arm == ArmPolicy::HideUntracked && !left_tracked),
         hide_right: grip.right_arm == ArmPolicy::Hide,
@@ -278,6 +290,8 @@ impl Placement {
             grip: m.point(self.grip),
             barrel_direction: m.vector(self.barrel_direction),
             muzzle: self.muzzle.map(|p| m.point(p)),
+            launcher_palm: self.launcher_palm.map(|p| m.point(p)),
+            support_offset: self.support_offset.map(|v| m.vector(v)),
             ..*self
         }
     }

@@ -544,16 +544,13 @@ pub struct HandAim {
     pub zoom_release_tau: f32,
     /// The walk heading's dead band around the head's, degrees.
     pub walk_deadband_deg: f32,
-    /// A gun whose muzzle is at least this far ahead of the fist (metres) is
-    /// steadied by the left hand (`input::gun_aim`).
+    /// Legacy barrel-length threshold, accepted when reading older packages.
     pub two_hand_min_barrel_m: f32,
-    /// The left hand's distance from the barrel (metres) under which it
+    /// The left hand's distance from the support palm (metres) under which it
     /// holds the gun fully, and over which it holds it not at all.
     pub fore_grip_in_m: f32,
     pub fore_grip_out_m: f32,
-    /// How far ahead of the right fist (metres) the left hand begins to
-    /// count, and how far the weight takes to rise there and fall past the
-    /// muzzle.
+    /// Legacy along-barrel thresholds in older packages.
     pub fore_min_ahead_m: f32,
     pub fore_fade_m: f32,
 }

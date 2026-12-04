@@ -39,6 +39,8 @@ pub type Provider = fn() -> Option<DrawHands>;
 /// placement; an untracked left hand is `None`, which sends a dual-wielded
 /// left gun back to the right gun's transform.
 pub struct DrawHands {
+    pub support_engaged: bool,
+    pub support_blocked: bool,
     pub right: Option<GunHand>,
     pub left: Option<GunHand>,
     /// The headset in the same frame (`offset` the eye centre from the
@@ -70,6 +72,8 @@ struct State {
     applied_left: Option<GunHand>,
     /// The headset the newest extract saw (the provider's).
     applied_head: Option<GunHand>,
+    support_engaged: bool,
+    support_blocked: bool,
     layers: Option<Layers>,
     provider: Option<Provider>,
     /// The transform the newest first-person extract applied.
@@ -90,6 +94,8 @@ static STATE: Mutex<State> =
         applied: None,
         applied_left: None,
         applied_head: None,
+        support_engaged: false,
+        support_blocked: false,
         layers: None,
         provider: None,
         last: None,
@@ -269,6 +275,8 @@ pub fn current_grip(camera: &Camera, weapon_root: Option<&NodeMatrix>, grip: &Gr
     };
     // The provider runs outside the lock: it reads other state.
     let sample = published.and_then(|_| provider.and_then(|p| p()));
+    let engaged = sample.as_ref().is_some_and(|s| s.support_engaged);
+    let blocked = sample.as_ref().is_some_and(|s| s.support_blocked);
     let (hand, left, head) = match sample {
         Some(sample) => (sample.right.filter(finite), sample.left.filter(finite), sample.head.filter(finite)),
         None => (published, None, None),
@@ -277,6 +285,8 @@ pub fn current_grip(camera: &Camera, weapon_root: Option<&NodeMatrix>, grip: &Gr
     s.applied = hand;
     s.applied_left = left;
     s.applied_head = head;
+    s.support_engaged = engaged;
+    s.support_blocked = blocked;
     let placed = place(camera, Anchors::root(weapon_root), hand.as_ref(), left.is_some(), grip);
     let placed = placed.map(|p| {
         let layers = s.layers.get_or_insert_with(Layers::default);
@@ -346,9 +356,9 @@ fn layered(camera: &Camera, weapon_root: Option<&NodeMatrix>, p: &Placement, lay
 /// arms draw. Call after [`current_grip`], once an extract.
 pub fn pose_arms(camera: &Camera, placement: &mut Placement, nodes: &mut [NodeMatrix], sides: &[Option<Side>], dual: bool) -> arms::Posed {
     let t = frame_types::vr_tuning::get().arm_ik;
-    let (left, head, right) = {
+    let (left, head, right, engaged, blocked) = {
         let s = lock();
-        (s.applied_left, s.applied_head, s.applied.or(s.hand))
+        (s.applied_left, s.applied_head, s.applied.or(s.hand), s.support_engaged, s.support_blocked)
     };
     let Some(c) = camera_frame(camera) else { return arms::Posed::default() };
     // The free left hand's retail rest and motion: `l_hand` in the retail
@@ -363,12 +373,21 @@ pub fn pose_arms(camera: &Camera, placement: &mut Placement, nodes: &mut [NodeMa
         }
         _ => (NodeMatrix::IDENTITY, NodeMatrix::IDENTITY),
     };
+    // An Elite launcher idle can hang the palm well below the tube. Move
+    // the whole wrist by the error at the finger roots on this skeleton.
+    let support_offset = placement.launcher_palm.and_then(|contact| {
+        let palm = arms::palm_centre(nodes, sides, &placement.x)?;
+        Some(std::array::from_fn(|i| contact[i] - palm[i]))
+    }).or(placement.support_offset);
     let scene = arms::Scene {
         x: placement.x,
         head: head.and_then(|h| hand_frame(camera, &h)).unwrap_or(c),
         left_controller: left.and_then(|h| hand_frame(camera, &h)),
         right_up: right.and_then(|h| hand_frame(camera, &h)).map(|f| f.up),
         dual,
+        support_engaged: engaged,
+        support_blocked: blocked,
+        support_offset,
         left_rest,
         left_layer,
         left_drawn: placement.arm_drawn(true),
@@ -526,12 +545,12 @@ mod tests {
         let tick = GunHand { offset: [0.0, 0.1, -0.1], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] };
         set_gun_hand(Some(tick));
         let at_tick = current(&cam, None).unwrap();
-        set_provider(Some(|| Some(DrawHands { right: Some(GunHand { offset: [0.0, 0.3, -0.1], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] }), left: None, head: None })));
+        set_provider(Some(|| Some(DrawHands { support_engaged: false, support_blocked: false, right: Some(GunHand { offset: [0.0, 0.3, -0.1], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] }), left: None, head: None })));
         let at_draw = current(&cam, None).unwrap();
         assert!(near(at_draw.point(grip(&cam)), [0.0, 0.3, 0.9]), "{:?}", at_draw.point(grip(&cam)));
         assert!(!near(at_draw.point([0.0; 3]), at_tick.point([0.0; 3])), "the draw's hand, not the tick's");
         assert_eq!(last_gun().unwrap().hand.offset, [0.0, 0.3, -0.1]);
-        set_provider(Some(|| Some(DrawHands { right: None, left: None, head: None })));
+        set_provider(Some(|| Some(DrawHands { support_engaged: false, support_blocked: false, right: None, left: None, head: None })));
         assert!(current(&cam, None).is_none());
         assert!(last_gun().is_none());
         set_provider(Some(|| None));

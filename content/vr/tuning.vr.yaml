@@ -73,11 +73,8 @@ hand_aim:
   zoom_cutoff_scale: 0.4
   zoom_release_tau: 0.4
   walk_deadband_deg: 5.0
-  two_hand_min_barrel_m: 0.35
   fore_grip_in_m: 0.08
   fore_grip_out_m: 0.16
-  fore_min_ahead_m: 0.12
-  fore_fade_m: 0.08
 
 # The soft snap toward a target.
 snap:

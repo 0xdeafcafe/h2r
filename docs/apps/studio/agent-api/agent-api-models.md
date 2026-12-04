@@ -87,7 +87,7 @@ several tags is `INVALID_PARAMS` with the candidates.
   `third_person`), from a side camera and a top camera side by side in one
   PNG (`size` is each view's), with the `grip` document's marks over both:
   the barrel axis, the muzzle on the model, the hand box and its thumb,
-  the contact and a chip for each arm. `grip` is drawn as given, saved or
+  the trigger contact, an optional green support palm and purple shoulder contact, and a chip for each arm. `grip` is drawn as given, saved or
   not. The answer has `path`, `width`, `height`, `model_pixels` (pixels off
   the background before the marks), `pieces`, `cameras` and `notes`.
   `bench.stage {tool: "vr_grip"}` calls it for the open grip.

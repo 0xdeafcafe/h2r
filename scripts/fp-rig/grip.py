@@ -50,11 +50,13 @@ char = int(os.environ.get('CHAR', '0'))
 for mp in maps:
     m = Map(mp, iso)
     arms_default = {}
+    arm_rotations = {}
     g = m.find('matg')[0][1][2]
     reps = [r for r in m.block(g, 0x138, 0xbc) if m.tag(m.u32(r, 4))]
     if reps:
         rep = reps[min(char, len(reps) - 1)]
         for a in m.block(m.tag(m.u32(rep, 4))[2], 0x48, 0x60):
+            arm_rotations[m.sid(m.u32(a, 0))] = norm(m.f32s(a + 0x18, 4))
             arms_default[m.sid(m.u32(a, 0))] = m.f32s(a + 0xc, 3)
     for name, t in m.find('weap'):
         fps = m.block(t[2], 0x2a8, 0x10)
@@ -105,6 +107,26 @@ for mp in maps:
         palm = tuple(sum(p[k] for p in pts) / len(pts) for k in range(3)) if pts else None
         palm_g = qrot(qinv(qg), sub(palm, tg)) if palm else None
         hand_g = qrot(qinv(qg), sub((0, 0, 0), tg))
+        # Compose the left finger roots through the idle graph into gun space.
+        defaults = {n: (q, p) for n, _, p, q in mnodes}
+
+        def global_pose(i):
+            name, parent_index = gnodes[i]
+            q, p = defaults.get(name, (arm_rotations.get(name, (0, 0, 0, 1)),
+                                       arms_default.get(name, (0, 0, 0))))
+            q, p = rots.get(i, q), trs.get(i, p)
+            if parent_index < 0:
+                return q, p
+            parent_q, parent_p = global_pose(parent_index)
+            return qmul(parent_q, q), add(parent_p, qrot(parent_q, p))
+
+        gun_q, gun_p = global_pose(gi)
+        fingers = [global_pose(i)[1] for i, (n, _) in enumerate(gnodes)
+                   if n.startswith('l_') and n.endswith('_low')]
+        left_palm = None
+        if fingers:
+            centre = tuple(sum(p[k] for p in fingers) / len(fingers) for k in range(3))
+            left_palm = qrot(qinv(gun_q), sub(centre, gun_p))
         # muzzle marker in node-0 frame (model default pose)
         mk = None
         for g in m.block(ma, 0x58, 0xc):
@@ -126,4 +148,5 @@ for mp in maps:
             if mk:
                 break
         print(line, 'hand-origin %s palm %s' % (fmt(hand_g), fmt(palm_g) if palm_g else '-'),
+              'left palm %s' % (fmt(left_palm) if left_palm else '-'),
               'muzzle %s %s fwd %s off+x %.1fdeg (pos %.1fdeg)' % (mk[0], fmt(mk[1]), fmt(mk[2]), mk[3], mk[4]) if mk else 'no muzzle marker')

@@ -9,6 +9,12 @@ grip:
   - -0.00656168
   - -0.0164042
   - -0.03608924
+  support:
+    retail_palm:
+    - 0.126
+    - 0.002
+    - -0.057
+    settle_s: 0.045
 barrel:
   from: root
   axis:

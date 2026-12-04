@@ -8,13 +8,9 @@
 //! bore. [`Gun`] holds that point in the controller's frame; [`muzzle`]
 //! places it, and the shot's ray starts there.
 //!
-//! A long gun held in both hands points along the line between them: with the
-//! off-hand's grip near the barrel ahead of the right fist, [`aim_q`] turns
-//! the controller's orientation toward that line, by a weight that eases in
-//! and out with the hand's distance from the barrel (no switch to jump
-//! between). The drawn gun takes the same orientation, so the shot goes where
-//! the gun is seen to point. Everything here is a function of the poses and
-//! the tuning, nothing remembered.
+//! An authored support palm admits the off hand. The tick filters the line
+//! between the hands once and publishes it for both eyes. Shoulder weapons
+//! place their authored stock contact on the right shoulder in LOCAL.
 //!
 //! Frames are OpenXR LOCAL (x right, y up, -z forward, metres).
 
@@ -36,6 +32,15 @@ pub struct Gun {
     pub muzzle: V,
     /// The left slot holds no weapon, so the left hand may steady this gun.
     pub left_free: bool,
+    pub support: Option<Support>,
+}
+
+/// Authored contacts converted to offsets from the trigger palm, LOCAL metres.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Support {
+    pub palm: V,
+    pub shoulder: Option<V>,
+    pub settle_s: f32,
 }
 
 impl Gun {
@@ -43,7 +48,7 @@ impl Gun {
     /// muzzle `tip`, all in the weapon's root frame in world units
     /// (`native_render::hand_pose::Grip`), `metres_per_unit` a unit long.
     /// `None` without a muzzle point or with an unusable axis.
-    pub fn from_grip(point: V, tip: Option<V>, axis: V, roll_deg: f32, metres_per_unit: f32, left_free: bool) -> Option<Self> {
+    pub fn from_grip(point: V, tip: Option<V>, axis: V, roll_deg: f32, metres_per_unit: f32, left_free: bool, support: Option<Support>) -> Option<Self> {
         let tip = tip?;
         if !(metres_per_unit.is_finite() && metres_per_unit > 0.0) || !tip.iter().chain(&point).all(|v| v.is_finite()) {
             return None;
@@ -57,11 +62,16 @@ impl Gun {
         let up = [0, 1, 2].map(|i| c * u0[i] - s * l0[i]);
         let l = norm(cross(up, f))?;
         let u = cross(f, l);
-        let d = sub(tip, point);
-        let (fc, lc, uc) = (dot(d, f), dot(d, l), dot(d, u));
-        // The weapon's left is the controller's -x.
-        let muzzle = [-lc, uc, -fc].map(|v| v * metres_per_unit);
-        Some(Self { muzzle, left_free })
+        let offset = |p| {
+            let d = sub(p, point);
+            [-dot(d, l), dot(d, u), -dot(d, f)].map(|v| v * metres_per_unit)
+        };
+        let support = support.map(|s| Support {
+            palm: offset(s.palm),
+            shoulder: s.shoulder.map(offset),
+            settle_s: s.settle_s,
+        });
+        Some(Self { muzzle: offset(tip), left_free, support })
     }
 
     /// How far the muzzle stands ahead of the fist, metres.
@@ -69,24 +79,85 @@ impl Gun {
         -self.muzzle[2]
     }
 
-    /// Whether the gun is long enough, and the left hand free, to be steadied
-    /// by the off-hand (`hand_aim.two_hand_min_barrel_m`).
     pub fn two_handed(&self) -> bool {
-        self.left_free && self.barrel_m() >= tune().two_hand_min_barrel_m
+        self.left_free && self.support.is_some()
+    }
+
+    /// Shoulder in LOCAL metres and the model contact relative to the trigger palm.
+    pub fn shoulder_anchor(&self, head: Option<([f32; 4], V)>) -> Option<(V, V)> {
+        let stock = self.support.and_then(|s| s.shoulder).filter(|_| self.left_free)?;
+        let (head_q, head_p) = head?;
+        let yaw = crate::hand_aim::head_heading(head_q)?;
+        let metres = frame_types::world_scale::unit_m();
+        let [forward, out, up] = frame_types::vr_tuning::get().arm_ik.shoulder_in_head.map(|v| v * metres);
+        let (s, c) = yaw.sin_cos();
+        let shoulder = add(head_p, [out * c - forward * s, up, -out * s - forward * c]);
+        Some((shoulder, stock))
+    }
+
+    pub fn grip_position(&self, head: Option<([f32; 4], V)>, right: V, q: [f32; 4]) -> V {
+        self.shoulder_anchor(head).map_or(right, |(shoulder, stock)| sub(shoulder, rotate(q, stock)))
+    }
+
+    /// Place the trigger hand after the draw's head-relative aim and roll
+    /// limits, so the final rotation also pivots about the shoulder.
+    pub fn draw_frame(&self, rig: f32, head: Option<([f32; 4], V)>, right: V, q: [f32; 4]) -> (V, V, V) {
+        let (grip, forward, up) = crate::hand_limits::gun_frame(rig, head, right, q);
+        let Some((shoulder, stock)) = self.shoulder_anchor(head) else { return (grip, forward, up) };
+        let shoulder = crate::hand_aim::to_world(rig, shoulder);
+        let side = cross(forward, up);
+        let metres = frame_types::world_scale::unit_m();
+        let grip = std::array::from_fn(|i|
+            (shoulder[i] - stock[0] * side[i] - stock[1] * up[i] + stock[2] * forward[i]) / metres);
+        (grip, forward, up)
     }
 }
 
-static GUN: Mutex<Option<Gun>> = Mutex::new(None);
-
-/// The gun the tick found in the right hand, for the draw's
-/// [`aim_q`] (`None` with none, or once hand aim ends).
-pub fn set_gun(gun: Option<Gun>) {
-    *GUN.lock().unwrap_or_else(|e| e.into_inner()) = gun;
+/// Last supported orientation. Updated by the tick, read-only on a draw.
+#[derive(Default, Debug, Clone, Copy)]
+pub struct HeldAim {
+    pub gun: Option<Gun>,
+    pub orientation: Option<[f32; 4]>,
 }
 
-/// The gun last set.
-pub fn gun() -> Option<Gun> {
-    *GUN.lock().unwrap_or_else(|e| e.into_inner())
+impl HeldAim {
+    pub fn step(&mut self, gun: Option<Gun>, head: Option<([f32; 4], V)>, right: V, q: [f32; 4], left: Option<V>, dt: f32) -> [f32; 4] {
+        let previous = self.orientation.filter(|_| self.gun == gun);
+        self.gun = gun;
+        self.orientation = None;
+        let (Some(gun), Some(left)) = (gun, left) else { return q };
+        let Some(support) = gun.support.filter(|_| gun.left_free) else { return q };
+        // Test the controller's contact on acquisition, and the held gun's
+        // contact too. Rolling the trigger wrist cannot knock the other palm
+        // off a stock it is still touching.
+        let at = previous.unwrap_or(q);
+        let grip = gun.grip_position(head, right, at);
+        let weight = fore_grip_weight(&gun, right, q, left)
+            .max(fore_grip_weight(&gun, grip, at, left));
+        let Some(line) = norm(sub(left, right)).filter(|_| weight > 0.0) else { return q };
+        let target = along_line(q, line, weight);
+        let held = match previous {
+            Some(prev) if support.settle_s > 0.0 => {
+                let alpha = -(-dt / support.settle_s).exp_m1();
+                // Follow the shortest quaternion arc, including through +/-180 degrees.
+                let sign = if prev.iter().zip(target).map(|(a,b)| a*b).sum::<f32>() < 0.0 { -1.0 } else { 1.0 };
+                normalised(std::array::from_fn(|i| prev[i] + alpha * (sign * target[i] - prev[i])))
+            }
+            _ => target,
+        };
+        self.orientation = Some(held);
+        held
+    }
+}
+
+static HELD: Mutex<HeldAim> = Mutex::new(HeldAim { gun: None, orientation: None });
+
+pub fn publish(held: HeldAim) {
+    *HELD.lock().unwrap_or_else(|e| e.into_inner()) = held;
+}
+
+pub fn held() -> HeldAim {
+    *HELD.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// The muzzle in LOCAL for a fist at `grip` held at orientation `q`.
@@ -94,24 +165,13 @@ pub fn muzzle(gun: &Gun, grip: V, q: [f32; 4]) -> V {
     add(grip, rotate(q, gun.muzzle))
 }
 
-/// How far the off-hand is on the barrel, 0 to 1: it is near the line of the
-/// barrel from the right fist, and ahead of the fist but not past the muzzle.
-/// Each edge eases by a smoothstep (`hand_aim.fore_grip_in_m` and
-/// `fore_grip_out_m` across the barrel, `fore_min_ahead_m` and `fore_fade_m`
-/// along it). 0 for a gun that is not [`two_handed`](Gun::two_handed).
+/// The off-hand grip's distance to the authored palm. The full-lock radius
+/// and release radius are physical metres, independent of weapon length.
 pub fn fore_grip_weight(gun: &Gun, right: V, aim_q: [f32; 4], left: V) -> f32 {
-    if !gun.two_handed() {
-        return 0.0;
-    }
+    let Some(support) = gun.support.filter(|_| gun.left_free) else { return 0.0 };
     let t = tune();
-    let f = rotate(aim_q, [0.0, 0.0, -1.0]);
-    let rel = sub(left, right);
-    let ahead = dot(rel, f);
-    let perp = len(sub(rel, f.map(|v| v * ahead)));
-    let across = 1.0 - smooth((perp - t.fore_grip_in_m) / (t.fore_grip_out_m - t.fore_grip_in_m).max(1e-4));
-    let from = smooth((ahead - t.fore_min_ahead_m) / t.fore_fade_m.max(1e-4));
-    let to = 1.0 - smooth((ahead - gun.barrel_m()) / t.fore_fade_m.max(1e-4));
-    (across * from * to).clamp(0.0, 1.0)
+    let distance = len(sub(left, add(right, rotate(aim_q, support.palm))));
+    1.0 - smooth((distance - t.fore_grip_in_m) / (t.fore_grip_out_m - t.fore_grip_in_m))
 }
 
 /// The orientation the gun is held and aimed at: the controller's `aim_q`,
@@ -124,8 +184,12 @@ pub fn aim_q(gun: Option<&Gun>, right: V, aim_q: [f32; 4], left: Option<V>) -> [
     if w <= 0.0 {
         return aim_q;
     }
-    let f = rotate(aim_q, [0.0, 0.0, -1.0]);
     let Some(line) = norm(sub(left, right)) else { return aim_q };
+    along_line(aim_q, line, w)
+}
+
+fn along_line(aim_q: [f32; 4], line: V, w: f32) -> [f32; 4] {
+    let f = rotate(aim_q, [0.0, 0.0, -1.0]);
     let Some(want) = norm([0, 1, 2].map(|i| f[i] * (1.0 - w) + line[i] * w)) else { return aim_q };
     qmul(arc(f, want), normalised(aim_q))
 }
@@ -197,7 +261,8 @@ mod tests {
     /// (59, 0, 14) cm, in world units of 3.048 m.
     fn battle_rifle(left_free: bool) -> Gun {
         let cm = |v: [f32; 3]| v.map(|c| c / 304.8);
-        Gun::from_grip(cm([1.0, -4.0, 2.0]), Some(cm([59.0, 0.0, 14.0])), [1.0, 0.0, 0.0], 0.0, 3.048, left_free).unwrap()
+        Gun::from_grip(cm([1.0, -4.0, 2.0]), Some(cm([59.0, 0.0, 14.0])), [1.0, 0.0, 0.0], 0.0, 3.048, left_free,
+            Some(Support { palm: cm([36.0, -4.0, 2.0]), shoulder: None, settle_s: 0.045 })).unwrap()
     }
 
     /// A rotation of `deg` degrees left about up.
@@ -212,7 +277,7 @@ mod tests {
         // 58 cm ahead, 12 cm above, 4 cm to the left of the fist.
         assert!(close(g.muzzle, [-0.04, 0.12, -0.58], 1e-4), "{:?}", g.muzzle);
         assert!((g.barrel_m() - 0.58).abs() < 1e-4);
-        assert!(Gun::from_grip([0.0; 3], None, [1.0, 0.0, 0.0], 0.0, 3.048, true).is_none(), "no muzzle point, no gun");
+        assert!(Gun::from_grip([0.0; 3], None, [1.0, 0.0, 0.0], 0.0, 3.048, true, None).is_none(), "no muzzle point, no gun");
     }
 
     #[test]
@@ -237,11 +302,11 @@ mod tests {
     fn the_barrel_axis_and_roll_turn_the_muzzle_offset() {
         // A muzzle 0.5 m along the barrel with the barrel along the root's +y
         // (left): in the controller's frame it is still straight ahead.
-        let g = Gun::from_grip([0.0; 3], Some([0.0, 0.5 / 3.048, 0.0]), [0.0, 1.0, 0.0], 0.0, 3.048, true).unwrap();
+        let g = Gun::from_grip([0.0; 3], Some([0.0, 0.5 / 3.048, 0.0]), [0.0, 1.0, 0.0], 0.0, 3.048, true, None).unwrap();
         assert!(close(g.muzzle, [0.0, 0.0, -0.5], 1e-4), "{:?}", g.muzzle);
         // 90 degrees of roll about the barrel takes the root's up (0.1 m) to
         // the controller's side.
-        let g = Gun::from_grip([0.0; 3], Some([0.5 / 3.048, 0.0, 0.1 / 3.048]), [1.0, 0.0, 0.0], 90.0, 3.048, true).unwrap();
+        let g = Gun::from_grip([0.0; 3], Some([0.5 / 3.048, 0.0, 0.1 / 3.048]), [1.0, 0.0, 0.0], 90.0, 3.048, true, None).unwrap();
         assert!((g.muzzle[2] + 0.5).abs() < 1e-4 && g.muzzle[1].abs() < 1e-4 && (g.muzzle[0].abs() - 0.1).abs() < 1e-4, "{:?}", g.muzzle);
     }
 
@@ -273,7 +338,7 @@ mod tests {
         assert_eq!(aim_q(Some(&battle_rifle(true)), GRIP, ID, Some(past)), ID, "a hand past the muzzle");
         // A pistol's barrel is too short to be steadied.
         let cm = |v: [f32; 3]| v.map(|c| c / 304.8);
-        let magnum = Gun::from_grip(cm([1.0, -4.0, -2.0]), Some(cm([17.0, 0.0, 8.0])), [1.0, 0.0, 0.0], 0.0, 3.048, true).unwrap();
+        let magnum = Gun::from_grip(cm([1.0, -4.0, -2.0]), Some(cm([17.0, 0.0, 8.0])), [1.0, 0.0, 0.0], 0.0, 3.048, true, None).unwrap();
         assert!(!magnum.two_handed());
         assert_eq!(aim_q(Some(&magnum), GRIP, ID, Some(hand)), ID);
     }
@@ -297,6 +362,54 @@ mod tests {
         assert!(weights.windows(2).all(|w| w[1] <= w[0] + 1e-6), "the weight only falls as the hand moves away");
         assert_eq!(weights[0], 1.0, "on the barrel the line is the whole aim");
         assert_eq!(*weights.last().unwrap(), 0.0, "off the barrel, the controller's own aim");
+    }
+
+    #[test]
+    fn supported_aim_filters_heavies_more_and_reseeds_after_release() {
+        let response = |tau| {
+            let mut gun = battle_rifle(true);
+            gun.support.as_mut().unwrap().settle_s = tau;
+            let mut held = HeldAim::default();
+            let at = add(GRIP, gun.support.unwrap().palm);
+            let dt = 1.0 / 30.0;
+            assert_eq!(held.step(Some(gun), None, GRIP, ID, Some(at), dt), ID);
+            let moved = add(at, [0.05, 0.0, 0.0]);
+            let q = held.step(Some(gun), None, GRIP, ID, Some(moved), dt);
+            // The previous gun still meets the support palm through a wrist twist.
+            held.step(Some(gun), None, GRIP, left(70.0), Some(moved), dt);
+            assert!(held.orientation.is_some());
+            assert_eq!(held.step(Some(gun), None, GRIP, ID, None, dt), ID);
+            assert!(held.orientation.is_none());
+            let fresh = held.step(Some(gun), None, GRIP, ID, Some(moved), dt);
+            let axis = |q| rotate(q, [0.0, 0.0, -1.0])[0];
+            assert!(axis(q) > 0.0 && axis(q) < axis(fresh));
+            assert!(close(rotate(fresh, [0.0, 0.0, -1.0]), norm(sub(moved, GRIP)).unwrap(), 1e-5));
+            axis(q)
+        };
+        assert!(response(0.12) < response(0.045));
+    }
+
+    #[test]
+    fn the_stock_contact_stays_on_the_shoulder_when_the_hands_turn() {
+        let mut gun = battle_rifle(true);
+        let stock = [0.02, 0.1, 0.32];
+        gun.support.as_mut().unwrap().shoulder = Some(stock);
+        let head = Some((left(30.0), [0.1, 0.2, -0.3]));
+        let anchor = add(gun.grip_position(head, GRIP, ID), stock);
+        for q in [left(-30.0), left(45.0)] {
+            let grip = gun.grip_position(head, GRIP, q);
+            assert!(close(add(grip, rotate(q, stock)), anchor, 1e-5));
+            assert!(close(muzzle(&gun, grip, q), add(anchor, rotate(q, sub(gun.muzzle, stock))), 1e-5));
+        }
+        let rig = 0.5;
+        let (grip, forward, up) = gun.draw_frame(rig, head, GRIP, left(155.0));
+        let metres = frame_types::world_scale::unit_m();
+        let side = cross(forward, up);
+        let drawn = std::array::from_fn(|i| grip[i] * metres + side[i] * stock[0] + up[i] * stock[1] - forward[i] * stock[2]);
+        assert!(close(drawn, crate::hand_aim::to_world(rig, anchor), 1e-5));
+        gun.left_free = false;
+        assert_eq!(gun.grip_position(head, GRIP, ID), GRIP);
+        assert_eq!(battle_rifle(true).grip_position(head, GRIP, ID), GRIP);
     }
 
     #[test]

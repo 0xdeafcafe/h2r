@@ -30,6 +30,7 @@ fn arm(policy: ArmPolicy) -> VrGripArm {
 pub fn doc_grip(doc: &VrGripDoc) -> Grip {
     Grip {
         point: doc.grip.p,
+        support: doc.grip.support,
         tip: doc.barrel.tip,
         axis: doc.barrel.axis,
         roll_deg: doc.barrel.roll_deg,
@@ -48,6 +49,7 @@ pub fn grip_doc(weapon: &str, grip: &Grip) -> VrGripDoc {
         grip: VrGripContact {
             from: VrGripFrame::Root,
             p: grip.point,
+            support: grip.support,
         },
         barrel: VrGripBarrel {
             from: VrGripFrame::Root,
@@ -146,6 +148,27 @@ mod tests {
         }
         let old = std::fs::read_to_string(dir.join("package.toml")).unwrap();
         std::fs::write(dir.join("package.toml"), manifest_text(&old)).unwrap();
+    }
+
+    #[test]
+    fn support_contacts_select_the_hold_per_weapon() {
+        for weapon in MEASURED_WEAPONS {
+            let path = package().join(format!("grips/{}.grip.yaml", base(weapon)));
+            let (_, grip) = parse_item(&std::fs::read_to_string(path).unwrap()).unwrap();
+            let heavy = matches!(base(weapon), "rocket_launcher" | "flak_cannon");
+            let supported = heavy || matches!(base(weapon), "battle_rifle" | "covenant_carbine"
+                | "shotgun" | "brute_shot" | "sniper_rifle" | "beam_rifle" | "sentinel_aggressor_beam");
+            assert_eq!(grip.support.is_some(), supported, "{weapon}");
+            if let Some(s) = grip.support {
+                assert_eq!(s.shoulder.is_some(), heavy, "{weapon}");
+                assert!(s.palm()[0] > grip.point[0], "{weapon} foregrip ahead of the fist");
+                assert!(s.settle_s > 0.0, "{weapon}");
+                if heavy {
+                    let rifle = measured_grip(MEASURED_WEAPONS[0]).unwrap().support.unwrap();
+                    assert!(s.settle_s > rifle.settle_s);
+                }
+            }
+        }
     }
 
     #[test]

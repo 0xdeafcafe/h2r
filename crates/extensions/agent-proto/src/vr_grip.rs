@@ -122,6 +122,33 @@ pub struct VrGripContact {
     pub from: VrGripFrame,
     /// The contact point, world units.
     pub p: [f32; 3],
+    /// The off-hand palm and optional shoulder contact in the same root frame.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub support: Option<VrGripSupport>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VrGripSupport {
+    /// Idle left palm relative to the weapon root, in world units.
+    pub retail_palm: [f32; 3],
+    /// The artist's displacement from the animated retail palm.
+    #[serde(default, skip_serializing_if = "zero_offset")]
+    pub offset: [f32; 3],
+    /// Time constant of the supported direction filter, seconds.
+    pub settle_s: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shoulder: Option<[f32; 3]>,
+}
+
+fn zero_offset(offset: &[f32; 3]) -> bool {
+    *offset == [0.0; 3]
+}
+
+impl VrGripSupport {
+    pub fn palm(&self) -> [f32; 3] {
+        std::array::from_fn(|i| self.retail_palm[i] + self.offset[i])
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -177,6 +204,16 @@ impl VrGripDoc {
             }
         };
         finite("grip.p", &self.grip.p)?;
+        if let Some(support) = self.grip.support {
+            finite("grip.support.retail_palm", &support.retail_palm)?;
+            finite("grip.support palm with offset", &support.palm())?;
+            if self.barrel.tip.is_none() || !(support.settle_s.is_finite() && support.settle_s >= 0.0) {
+                return Err("a supported gun needs a muzzle and a finite, nonnegative settle_s".into());
+            }
+            if let Some(shoulder) = &support.shoulder {
+                finite("grip.support.shoulder", shoulder)?;
+            }
+        }
         finite("barrel.axis", &self.barrel.axis)?;
         finite("barrel.roll_deg", &[self.barrel.roll_deg])?;
         if let Some(tip) = &self.barrel.tip {

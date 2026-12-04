@@ -69,6 +69,7 @@ fn arm_colour(arm: VrGripArm) -> [u8; 3] {
 /// muzzle (or the default barrel end) and the hand box's corners.
 pub struct Points {
     pub contact: [f32; 3],
+    pub support: Option<agent_proto::vr_grip::VrGripSupport>,
     pub muzzle: Option<[f32; 3]>,
     pub end: [f32; 3],
     pub thumb: [f32; 3],
@@ -93,6 +94,7 @@ impl Points {
             .map(|(a, b)| add(add(contact, axis, a * hl), side, b * hw));
         Points {
             contact,
+            support: doc.grip.support,
             muzzle: doc.barrel.tip,
             end,
             thumb: add(contact, thumb_dir, THUMB_CM * cm),
@@ -105,6 +107,10 @@ impl Points {
         let mut v = vec![[0.0; 3], self.contact, self.end, self.thumb];
         v.extend(self.corners);
         v.extend(self.muzzle);
+        if let Some(support) = self.support {
+            v.push(support.palm());
+            v.extend(support.shoulder);
+        }
         v
     }
 }
@@ -130,6 +136,12 @@ impl Draft {
             prims.push(line([0.0; 3], pt.end, 1.5, AXIS));
             if let Some(m) = pt.muzzle {
                 prims.push(Prim::Disc { c: at(m), r: 4.0, colour: MUZZLE });
+            }
+            if let Some(support) = pt.support {
+                prims.push(Prim::Disc { c: at(support.palm()), r: 5.0, colour: [75, 200, 125] });
+                if let Some(stock) = support.shoulder {
+                    prims.push(Prim::Square { c: at(stock), half: 4.0, colour: [185, 125, 225] });
+                }
             }
             // The hand: its box, its thumb, then the contact on top.
             for i in 0..4 {
