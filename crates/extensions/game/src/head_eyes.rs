@@ -335,13 +335,6 @@ fn next_record(
     let high = size.1 as u16;
     let immersive = pose.is_some() && profile() == Profile::Immersive && !flat;
     let frame_id = FRAME_ID.fetch_add(1, Ordering::Relaxed);
-    // The picture is drawn under this rig yaw; the headset echoes the id of
-    // the one it displays and hand aim reads the yaw back
-    // (`input::hand_aim::shown_rig`).
-    #[cfg(feature = "gpu")]
-    if let Some(rig) = native_render::immersive::rig() {
-        input::hand_aim::note_frame_rig(frame_id, rig);
-    }
     let record = RenderRecord {
         frame_id,
         mode: if immersive { Mode::Immersive } else { Mode::Floating },
