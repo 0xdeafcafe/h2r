@@ -65,10 +65,15 @@ pub mod theater;
 pub mod guest_watch;
 pub mod trace;
 pub mod vr_grip;
+pub mod vr_record;
 pub use client::{CallError, Client, ConnectionShutdown};
 pub use endpoint::Endpoint;
 pub use load::{LoadParams, LoadRecord, LoadSegment, Loads};
 pub use pad::{AtTick, Now, PAD_BUTTONS, PadParams, PadStep};
+pub use vr_record::{
+    VrAimSample, VrAimSummary, VrRecordSaveParams, VrRecordStatus, VrRecordingInfo, VrRecordingsReply, VrReplayParams,
+    VrReplayReply, VrReplayStatus,
+};
 pub use vr::{
     VrAimPoint, VrAngles, VrCaptureParams, VrCullCounts, VrCullEye, VrCullFrame, VrCullSnapshotParams,
     VrCullSnapshotReply, VrCaptureReply, VrEye, VrEyeCamera, VrFrame, VrGates, VrGun, VrHand,
@@ -413,6 +418,16 @@ pub mod method {
     /// Post a whole headset sample: head, eyes, hands and pad
     /// ([`crate::VrPoseSetParams`]).
     pub const VR_POSE_SET: &str = "vr.pose.set";
+    /// The headset sample ring's state and the replay's ([`crate::VrRecordStatus`]).
+    pub const VR_RECORD_STATUS: &str = "vr.record.status";
+    /// Save the ring to a file ([`crate::VrRecordSaveParams`], [`crate::VrRecordingInfo`]).
+    pub const VR_RECORD_SAVE: &str = "vr.record.save";
+    /// The saved recordings ([`crate::VrRecordingsReply`]).
+    pub const VR_RECORDINGS: &str = "vr.recordings";
+    /// Feed a recording through the pose path ([`crate::VrReplayParams`], [`crate::VrReplayReply`]).
+    pub const VR_REPLAY: &str = "vr.replay";
+    /// Stop a replay and read its aim error ([`crate::VrReplayStatus`]).
+    pub const VR_REPLAY_STOP: &str = "vr.replay.stop";
     /// The eye targets as a PNG ([`crate::VrCaptureParams`]).
     pub const VR_CAPTURE: &str = "vr.capture";
     /// What hand aim decided and how the eyes and gun were drawn

@@ -30,6 +30,7 @@ pub mod shield_hand;
 pub mod head_look_glue;
 pub mod head_pose_adb;
 pub mod head_pose_server;
+pub mod vr_record;
 #[cfg(feature = "gpu")]
 mod xr_projection;
 pub mod head_testcard;

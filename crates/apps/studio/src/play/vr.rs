@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 
 use agent_proto::{
     RpcError, VR_STREAM_PORT, VrCaptureParams, VrCaptureReply, VrHand, VrPose, VrPoseSetParams,
+    VrRecordingInfo, VrRecordingsReply, VrReplayParams, VrReplayReply, VrReplayStatus,
     VrStreamStartParams, VrStreamStatus, method,
 };
 use serde_json::{Value, json};
@@ -48,6 +49,12 @@ pub enum VrOp {
     },
     /// The eyes as a PNG: `eyes`, `left` or `right`.
     Capture(String),
+    /// The recordings the game holds (`vr.recordings`).
+    Recordings,
+    /// Feed a recording through the game's pose path (`vr.replay`).
+    Replay(String),
+    /// End the replay and read its aim error (`vr.replay.stop`).
+    ReplayStop,
 }
 
 /// An eye capture the panel shows.
@@ -73,6 +80,11 @@ pub struct State {
     synthetic_at: Option<Instant>,
     pub pose: Pose,
     pub shot: Option<Shot>,
+    /// The game's saved recordings, newest first, and the one picked.
+    pub recordings: Vec<VrRecordingInfo>,
+    pub picked: Option<String>,
+    /// The replay's last status: what `vr.replay.stop` answered.
+    pub replay: Option<VrReplayStatus>,
     shots: u64,
     /// The pose was held last poll.
     was_held: bool,
@@ -123,6 +135,9 @@ impl State {
                 "head": self.pose.head,
                 "hands": self.pose.hands,
             },
+            "recordings": self.recordings,
+            "picked": self.picked,
+            "replay": self.replay,
             "shot": self.shot.as_ref().map(|s| json!({"path": s.path, "size": s.size, "view": s.view})),
         })
     }
@@ -253,6 +268,19 @@ impl Play {
                     "pose",
                 )
             }
+            VrOp::Recordings => (method::VR_RECORDINGS, Value::Null, "recordings"),
+            VrOp::Replay(file) => {
+                self.vr.picked = Some(file.clone());
+                (
+                    method::VR_REPLAY,
+                    json!(VrReplayParams {
+                        file,
+                        ..Default::default()
+                    }),
+                    "replay",
+                )
+            }
+            VrOp::ReplayStop => (method::VR_REPLAY_STOP, Value::Null, "replay-stop"),
             VrOp::Capture(view) => {
                 self.vr.shots += 1;
                 let out = std::env::temp_dir().join(format!(
@@ -391,6 +419,56 @@ impl Play {
                         .say(format!("Pose sent (id {})", reply["id"]), false);
                 }
             }
+            "recordings" => match serde_json::from_value::<VrRecordingsReply>(reply) {
+                Ok(r) => {
+                    self.vr.say(
+                        format!("{} recordings in {}", r.files.len(), r.dir),
+                        false,
+                    );
+                    if self
+                        .vr
+                        .picked
+                        .as_ref()
+                        .is_none_or(|p| !r.files.iter().any(|f| &f.name == p))
+                    {
+                        self.vr.picked = r.files.first().map(|f| f.name.clone());
+                    }
+                    self.vr.recordings = r.files;
+                }
+                Err(e) => self
+                    .vr
+                    .say(format!("The recordings answer does not read: {e}"), true),
+            },
+            "replay" => match serde_json::from_value::<VrReplayReply>(reply) {
+                Ok(r) => {
+                    self.vr.replay = None;
+                    self.vr.say(
+                        format!(
+                            "Replaying {}: {} samples, {:.1} s at x{}",
+                            r.file, r.samples, r.span_s, r.speed
+                        ),
+                        false,
+                    );
+                }
+                Err(e) => self
+                    .vr
+                    .say(format!("The replay answer does not read: {e}"), true),
+            },
+            "replay-stop" => match serde_json::from_value::<VrReplayStatus>(reply) {
+                Ok(r) => {
+                    self.vr.say(
+                        format!(
+                            "Replay stopped after {} of {} samples; aim error mean {:.2} deg, max {:.2} deg over {} ticks",
+                            r.posted, r.total, r.aim.mean_deg, r.aim.max_deg, r.aim.n
+                        ),
+                        false,
+                    );
+                    self.vr.replay = Some(r);
+                }
+                Err(e) => self
+                    .vr
+                    .say(format!("The replay status does not read: {e}"), true),
+            },
             "capture" => match serde_json::from_value::<VrCaptureReply>(reply) {
                 Ok(r) => match read_png(&r.path) {
                     Ok((size, rgba)) => {

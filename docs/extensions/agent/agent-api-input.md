@@ -740,6 +740,38 @@ h2 agent vr.rig
 h2 agent vr.capture '{"view":"left","out":"/tmp/left.png"}'
 ```
 
+#### Recording and replay: the owner's headset motion through the real game code
+
+While a headset posts, the pose server keeps every immersive sample it takes
+off a POST (head, eyes, both hands, buttons and pad, with the hand-aim tick it
+arrived on) in a ring of the last 10 minutes (`vr_record::record`, always on;
+a replayed or injected sample is never kept; the Quest poster's coalesced
+motion batch is not kept). The ring is written to `vr-recordings/` under the
+cache directory when the last posting connection ends (`session-<unix s>.h2vr`,
+the newest five kept) and on `vr.record.save`. A file is little-endian binary:
+`H2VRREC\n`, a sample count, then one record per sample.
+
+| Method | Params, reply |
+|---|---|
+| `vr.record.status` (read) | `{recording, samples, span_s, ring_s, tick, dir, replay}`; `replay` is the replay's `{playing, file, posted, total, dropped, aim}` |
+| `vr.record.save {name?}` (act) | writes the ring; `{name, path, bytes, samples, span_s}`; `INVALID_PARAMS` with nothing recorded or a bad name |
+| `vr.recordings` (read) | `{dir, files}`, newest first, each `{name, path, bytes, samples, span_s}` |
+| `vr.replay {file, from_s?, to_s?, speed?}` (act) | posts the file's samples (a name from `vr.recordings`, or a path) through `head_pose_server::apply_immersive` at their recorded pace over `speed` (default 1), from a thread; `{file, samples, span_s, speed}`. One replay at a time. Epochs are rebased one above the held pose's, so the first sample lands over it; a live headset posting meanwhile fights it, so replay with the headset off |
+| `vr.replay.stop` (act) | ends the replay (or reads a finished one): the status above plus `samples`, every measured tick |
+
+Aim error: after each replayed sample the thread reads `vr.rig`'s record
+(`vr_rig::reply`) and, once per hand-aim tick, takes the angle between the hand
+ray (`hand.ray_dir`) and the reticle's ray (`aim_point.dir`) in degrees, and
+when both met something the metres between the ray's hit (`hit_distance`) and
+the reticle's point (`aim_point.distance`; null for a miss). Each tick is
+`{sample, tick, t_s, error_deg, gap_m, source}`; `aim` is `{n, mean_deg, max_deg,
+mean_gap_m, max_gap_m}`. Without a unit on foot there is no hand ray and no
+ticks are measured.
+
+Types in `crates/extensions/agent-proto/src/vr_record.rs`; the file, ring and
+replay in `crates/extensions/game-vr/src/vr_record.rs`. Studio's Game panel
+drives them ([game-view.md](../../apps/studio/game-view.md#enable-vr)).
+
 #### `vr.cull_snapshot`: the eyes, the cull camera and the counts of one draw
 
 `vr.cull_snapshot {frames?, count?}` (read) answers the newest two-eye draws

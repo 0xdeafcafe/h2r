@@ -33,6 +33,9 @@ fn install(game: &Game, fake: &Shared) {
         method::VR_STREAM_STATUS,
         method::VR_STREAM_STOP,
         method::VR_POSE_SET,
+        method::VR_RECORDINGS,
+        method::VR_REPLAY,
+        method::VR_REPLAY_STOP,
     ] {
         let fake = Arc::clone(fake);
         game.agent.add_method(name, Access::Act, move |params| {
@@ -55,6 +58,19 @@ fn install(game: &Game, fake: &Shared) {
                 method::VR_POSE_SET => {
                     f.status.pose_held = true;
                     return Ok(json!({"took": true, "epoch": 1, "id": 1}));
+                }
+                method::VR_RECORDINGS => {
+                    return Ok(json!({"dir": "/cache/vr-recordings", "files": [
+                        {"name": "session-2", "path": "/cache/vr-recordings/session-2.h2vr", "bytes": 10, "samples": 3, "span_s": 1.5},
+                        {"name": "session-1", "path": "/cache/vr-recordings/session-1.h2vr", "bytes": 10, "samples": 2, "span_s": 0.5},
+                    ]}));
+                }
+                method::VR_REPLAY => {
+                    return Ok(json!({"file": params["file"], "samples": 3, "span_s": 1.5, "speed": 1.0}));
+                }
+                method::VR_REPLAY_STOP => {
+                    return Ok(json!({"playing": false, "file": "session-2", "posted": 3, "total": 3,
+                        "dropped": 0, "aim": {"n": 2, "mean_deg": 0.5, "max_deg": 1.0}, "samples": []}));
                 }
                 _ => {}
             }
@@ -170,6 +186,29 @@ fn a_synthetic_pose_is_one_pose_set_with_the_head_and_both_hands() {
         (q[1] - 0.70710678).abs() < 1e-5 && (q[3] - 0.70710678).abs() < 1e-5,
         "{q:?}"
     );
+}
+
+#[test]
+fn replay_forwards_the_recordings_the_pick_and_the_stop_to_the_game() {
+    let (_t, _game, mut app, mut play, fake) = setup("vr-replay");
+    let mut api = crate::api::Api::new();
+    let gv = studio_proto::method::GAME_VR;
+    api.call(&mut app, gv, json!({"op": "recordings"})).unwrap();
+    until(&mut play, &mut app, "the recordings listed", |p, _| p.vr.recordings.len() == 2);
+    assert_eq!(play.vr.picked.as_deref(), Some("session-2"), "the newest is picked");
+    api.call(&mut app, gv, json!({"op": "replay", "file": "session-1"})).unwrap();
+    until(&mut play, &mut app, "the replay started", |p, _| p.vr.line.starts_with("Replaying session-1"));
+    api.call(&mut app, gv, json!({"op": "replay_stop"})).unwrap();
+    until(&mut play, &mut app, "the replay stopped", |p, _| p.vr.replay.is_some());
+    assert_eq!(play.vr.replay.as_ref().map(|r| (r.posted, r.aim.n)), Some((3, 2)));
+    let calls = fake.lock().unwrap().calls.clone();
+    let replay = calls.iter().find(|c| c.0 == method::VR_REPLAY).unwrap();
+    assert_eq!(replay.1["file"], "session-1");
+    let sent: Vec<_> = names(&fake)
+        .into_iter()
+        .filter(|n| [method::VR_RECORDINGS, method::VR_REPLAY, method::VR_REPLAY_STOP].contains(&n.as_str()))
+        .collect();
+    assert_eq!(sent, [method::VR_RECORDINGS, method::VR_REPLAY, method::VR_REPLAY_STOP]);
 }
 
 #[test]
