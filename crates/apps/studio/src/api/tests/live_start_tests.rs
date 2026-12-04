@@ -1,5 +1,5 @@
 //! The World on Live with no game starts Studio's own game into the open
-//! level by itself (docs/apps/studio/game-view.md, "Launch or connect").
+//! level by itself (docs/apps/studio/game-view.md, "The one session").
 
 use super::*;
 

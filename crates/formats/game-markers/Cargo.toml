@@ -7,7 +7,7 @@ license.workspace = true
 publish = false
 
 [package.metadata.h2]
-doc = ["game/gametype-markers.md"]
+doc = ["formats/game-markers/gametype-markers.md"]
 status = "in progress"
 
 [lints]

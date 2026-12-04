@@ -51,7 +51,7 @@ own metadata region (`address - tag_base`). A block is `{count: u32, address: u3
 | `+0x2c` | animations, stride `0x6c` | E |
 | `+0x34` | modes, stride `0x14` | E |
 | `+0x3c`, `+0x44` | two blocks present on a minority of graphs (72 and 36 of 2,268), stride unknown | V (start pointer only), raw |
-| `+0x4c` | inheritance list, stride `0x20`, datum at `+4` | E |
+| `+0x4c` | inheritance list, stride `0x20`: `+0` parent `jmad` (group, datum at `+4`), `+8` block of i16 (the node map, identity on retail), `+0x10` block of u32 flag words (one bit per node, all set), `+0x18` f32 1.0, `+0x1c` u32 0 | E (datum), V (01b, 03a, 07a: the rest) |
 | `+0x54` | pairs of string IDs, stride 8 (count >= 1 on every graph) | V (disjointness), meaning unknown |
 | `+0x5c..+0x88` | words, kept as `(offset, value)` pairs when nonzero | V, raw |
 | `+0xac` | data resources, stride `0x14` | E |

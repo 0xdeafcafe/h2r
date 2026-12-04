@@ -336,6 +336,32 @@ back to a cache. `--builtins` traverses reachability without rendering source.
 All HS output modes treat a closed output pipe as normal termination and
 propagate other write failures.
 
+## Host builtins
+
+The host appends builtins after retail's table. `hs::HOST_BUILTINS`
+(`crates/formats/hs/src/catalog.rs`) lists them by name, return type,
+parameter types and usage; `Catalog::with_host_builtins` appends them at
+indices `911 + i`, after the XBE's functions. Retail indices never move, and
+the list only grows at its end. A host builtin has no descriptor or evaluator
+in the executable (`Builtin::is_host`, evaluator 0), so the compiler resolves
+it by name like any builtin, and the VM runs it only through a Rust body
+bound by name, never through the guest. The game's script runtime
+(`engine::hs_runtime`), Studio's script editor and `h2 scripts` build their
+builtin table with them.
+
+| Call | Parameters (degrees, seconds) | Effect on the render-only live sun |
+|---|---|---|
+| `(sun_set <yaw> <pitch>)` | real, real | points the sun (`sun_live::set`); stops a sweep |
+| `(sun_sweep <from_yaw> <to_yaw> <seconds>)` | real, real, real | sweeps the yaw from now (`sun_live::sweep`) |
+| `(sun_strength <scale>)` | real | multiplies the sun's strength; 1 is the tag's (`sun_live::set_scale`) |
+| `(sun_reset)` | none | gives back the tag's sun at full strength (`sun_live::reset`) |
+
+Each returns void and never touches sim state. The engine has no render
+dependency: `engine::hs_runtime::render_calls` turns a call into a `SunCall`
+for the hook the game installs (`set_sun_hook`, from
+`game::registration::register_sun_hook`). With no hook installed a call does
+nothing and logs once.
+
 ## Compiling source
 
 `hs::compile(scenario, catalog, source, options)`

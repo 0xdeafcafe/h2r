@@ -186,6 +186,8 @@ pub mod method {
     pub const WORLD_MOVE: &str = "world.move";
     // The lighting of Studio's own game (api/world.rs; docs/apps/studio/game-view.md, "Lighting").
     pub const WORLD_LIGHTING: &str = "world.lighting";
+    // The live sun of Studio's own game under Dynamic lighting (api/world.rs; game-view.md, "Sun").
+    pub const WORLD_SUN: &str = "world.sun";
     pub const BENCH_ENGINE: &str = "bench.engine";
     // The World's projection of the game's picture (api/world.rs;
     // docs/apps/studio/inspect.md, "Views"): `render.mode` on the paired game.
@@ -197,7 +199,7 @@ pub mod method {
     pub const INSPECT_TIME: &str = "inspect.time";
     // Scoped patches: the write target's list, the maps picker's counts,
     // rescope, revert, toggle and the build receipt (api/patches.rs;
-    // docs/apps/studio/tag-workspace.md, "Patches").
+    // docs/tools/workspace/tag-workspace.md, "Patches").
     pub const PATCHES_LIST: &str = "patches.list";
     pub const PATCHES_PICKER: &str = "patches.picker";
     pub const PATCHES_ADD: &str = "patches.add";

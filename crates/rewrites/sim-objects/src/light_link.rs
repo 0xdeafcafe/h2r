@@ -1,6 +1,6 @@
 //! The light link `0xc2d00` (`LIGHT_LINK`, `(light: stack 0)`, `ret 4`) as
 //! a typed kernel over a [`Callout`] host, transcribed from `h2 disasm`
-//! (docs/rewrites/sim-bridge/lifted-to-rust-map.md, "Built (weapons, damage)" row): a caller
+//! (docs/rewrites/sim-bridge/lifted-to-rust-map.md, "Objects, units, weapons, vehicles"): a caller
 //! that holds guest memory and can make a guest call (the attachment refresh
 //! of a script builtin) links a light by running it. Every callee is one
 //! guest call, in retail's order; the kernel keeps no state.

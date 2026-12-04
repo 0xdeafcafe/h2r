@@ -1,6 +1,6 @@
 # Halo 1: not adopted
 
-Evidence for the design pages under [docs/halo1](../../../halo1/). Experiments and
+Evidence for the design pages under [docs/tools/h1](../README.md). Experiments and
 designs that were built and removed, one row each, so that the next lane
 does not build them again.
 

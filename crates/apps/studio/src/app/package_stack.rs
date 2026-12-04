@@ -1,5 +1,5 @@
 //! The package stack of the global bar (docs/apps/studio/frame.md, "The
-//! global bar"; docs/apps/studio/tag-workspace.md, "Packages"): the packages
+//! global bar"; docs/tools/workspace/tag-workspace.md, "Packages"): the packages
 //! in load order with each one's switch, its patches and what overrides what;
 //! turning a package or a patch on or off, moving it in the order, sending it
 //! as a `.h2pkg` and receiving one.

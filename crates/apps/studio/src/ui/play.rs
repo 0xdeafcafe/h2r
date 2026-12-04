@@ -263,6 +263,9 @@ impl PlayUi {
             ui.same_line();
             lighting_menu(ui, app);
         }
+        if self.level_game && app.pairing.engine.lighting == Some(crate::play::engine::Lighting::Dynamic) {
+            sun_strip(ui, app);
+        }
         if self.level_game
             && let Some(why) = app.world_shown().why
         {
@@ -610,7 +613,7 @@ impl PlayUi {
     }
 
     /// The owner's headset motion replayed through the game's pose path
-    /// (docs/apps/studio/game-view.md, "Rig controls"): a recordings picker
+    /// (docs/apps/studio/game-view.md, "Enable VR"): a recordings picker
     /// and a Replay action on Studio's own game.
     fn vr_replay(&mut self, ui: &Ui) {
         use play::pair::Request as R;
@@ -866,6 +869,72 @@ fn lighting_menu(ui: &Ui, app: &mut App) {
             ui.text_disabled(l.blurb());
         }
     }
+}
+
+/// The Sun strip under the head, drawn while the Lighting choice is
+/// Dynamic (docs/apps/studio/game-view.md, "Sun"): the time of day, a sweep
+/// and its speed, the yaw, pitch and strength, and Reset. Each change is
+/// left on `Engine::sun`; the pump sends one `render.sun` a frame.
+fn sun_strip(ui: &Ui, app: &mut App) {
+    use crate::play::sun::{DAYS, PITCH_MAX, PITCH_MIN, SCALE_MAX};
+    let sun = &mut app.pairing.engine.sun;
+    ui.text_disabled("Sun, time");
+    ui.same_line();
+    ui.set_next_item_width(120.0);
+    let mut time = sun.time;
+    if ui.slider_f32("##sun-time", &mut time, 0.0, 1.0) {
+        sun.set_time(time);
+    }
+    ui.set_item_tooltip("Time of day: the sun rises at the left, is highest in the middle and sets at the right");
+    ui.same_line();
+    if super::controls::switch(ui, "Sweep", "sun-sweep", sun.sweeping) {
+        let on = !sun.sweeping;
+        sun.set_sweeping(on);
+    }
+    ui.set_item_tooltip("Run the day round and round");
+    ui.same_line();
+    let day = if sun.day_seconds() == DAYS[sun.day.min(DAYS.len() - 1)].1 {
+        DAYS[sun.day.min(DAYS.len() - 1)].0.to_owned()
+    } else {
+        format!("{} s", sun.day_seconds())
+    };
+    if let Some(_list) = super::controls::menu(ui, &format!("A day: {day}"), "sun-day", "How long the sweep takes for one day") {
+        let chosen = sun.day;
+        for (i, (label, _)) in DAYS.iter().enumerate() {
+            if ui.selectable_config(label).selected(i == chosen).build() {
+                sun.choose_day(i);
+            }
+        }
+    }
+    ui.same_line();
+    ui.text_disabled("Yaw deg");
+    ui.same_line();
+    ui.set_next_item_width(100.0);
+    let mut yaw = sun.yaw;
+    if ui.slider_f32("##sun-yaw", &mut yaw, -180.0, 360.0) {
+        sun.set_yaw(yaw);
+    }
+    ui.same_line();
+    ui.text_disabled("Pitch deg");
+    ui.same_line();
+    ui.set_next_item_width(100.0);
+    let mut pitch = sun.pitch;
+    if ui.slider_f32("##sun-pitch", &mut pitch, PITCH_MIN, PITCH_MAX) {
+        sun.set_pitch(pitch);
+    }
+    ui.same_line();
+    ui.text_disabled("Strength");
+    ui.same_line();
+    ui.set_next_item_width(100.0);
+    let mut scale = sun.scale;
+    if ui.slider_f32("##sun-strength", &mut scale, 0.0, SCALE_MAX) {
+        sun.set_scale(scale);
+    }
+    ui.same_line();
+    if super::controls::action(ui, "Reset", "sun-reset") {
+        sun.reset();
+    }
+    ui.set_item_tooltip("Back to the sky tag's own sun");
 }
 
 fn camera_picker(ui: &Ui, app: &mut App) {

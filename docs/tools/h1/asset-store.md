@@ -454,7 +454,7 @@ a multiplayer map is a variant by the dedup rules.
 |---|---|---|
 | key scheme, source order, dedup rows, inputs hash | `crates/tools/h1store/tests/` | invented maps |
 | sandbox parse, resolve, each "Placed object" row, both shipped files parse | `crates/tools/workspace/src/sandbox_tests.rs` | invented store |
-| build for (level, sandbox): closure holds no key outside what the scenario and globals reach; the key moves with each input in "Build on load" | `crates/tools/workspace/tests/level_sandbox.rs` | invented store |
+| build for (level, sandbox): closure holds no key outside what the scenario and globals reach; the key moves with each input in "Build on load" | `crates/tools/workspace/src/level_sandbox.rs` | invented store |
 | a retail level with the native sandbox is still the disc's bytes | the existing `level` tests | invented store |
 | a level's closure from its scenario holds no key outside `halo1\` and the listed Halo 2 templates; a BSP is a region tag; a script word is a `Ref`; an unknown datum is a named error | `crates/tools/h1convert/src/level_tests.rs` | invented set |
 | the import: a level that cannot convert is listed with its error, a rerun skips the source, `--force` converts again, Halo 2 missing stops the import, `status` and `errors` text | `crates/apps/cmd-h1/src/h1_store_import_tests.rs` | invented maps |

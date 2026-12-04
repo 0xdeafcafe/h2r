@@ -399,6 +399,31 @@ game the choice waits too. `world.lighting {mode?}` does the same for agents
 ([agent API](agent-api/agent-api-workspace.md), "One World"); it is not
 `view.lighting`, the Draft's own view.
 
+#### Sun
+
+With the Lighting choice at Dynamic, a **Sun** strip draws under the World's
+head (`ui::play::sun_strip`) and drives the game's live sun (`render.sun`,
+[the live sun](../../extensions/agent/agent-api-render-passes.md#the-live-sun)).
+The values are the session's (`Engine::sun`, `play::sun::Sun`). Under Retail or
+Vibey the strip is not drawn and nothing is sent.
+
+| Control | Kind | Does |
+|---|---|---|
+| Time | slider, 0 to 1 | the time of day: the yaw runs from 0 to 180 degrees and the pitch from -10 up to 90 at the middle and back (`sun::time_to_sun`); sends `yaw` and `pitch` |
+| Sweep | switch | advances the time each frame, wrapping at a day's end; the yaw or pitch slider stops it |
+| A day ▾ | menu | how long a sweep's day takes: 30 s, 2 min or 10 min |
+| Yaw, Pitch | sliders, degrees | the sun's direction (pitch -10 to 90); sends `yaw` or `pitch` |
+| Strength | slider, 0 to 2 | the direct light's multiplier; sends `scale` |
+| Reset | action | the sky tag's sun at strength 1 (`render.sun` `reset`) |
+
+The sliders start from the tag's sun: each new game is asked `render.sun`
+once, and its `tag` fills Yaw and Pitch until one is set here. A frame's
+changes go as one `render.sun` call (`Play::sun_pump`, `engine::sun_params`),
+however many sliders moved. What was set here is sent again to each game
+Studio starts. It is a private render override: no package, tag or sim state
+changes. `world.sun {yaw?, pitch?, scale?, sweep?, reset?}` does the same for
+agents ([agent API](agent-api/agent-api-workspace.md), "One World").
+
 ## Interfaces
 
 The game ([agent-api.md](../../extensions/agent/agent-api.md)):

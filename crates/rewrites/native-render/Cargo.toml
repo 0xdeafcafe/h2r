@@ -43,6 +43,8 @@ font = { path = "../../formats/font" }
 frame-scene = { path = "../frame-scene" }
 frame-types = { path = "../../platform/frame-types" }
 scene-extract = { path = "../scene-extract" }
+# `spla`'s numbers (h1/plasma.rs): the tag layouts the converter and the renderer share.
+h1-contract.workspace = true
 
 [dev-dependencies]
 lifted = { path = "../../runtime/lifted" }

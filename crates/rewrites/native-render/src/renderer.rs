@@ -35,11 +35,13 @@ pub struct Renderer {
     /// targets' size twice wide.
     stream: Option<wgpu::Texture>,
     /// The pipelined reader of [`Self::stream`] ([`Self::read_eyes_async`]).
+    #[cfg(not(target_arch = "wasm32"))]
     eyes_reader: Option<gfx::readback::PipelinedReader>,
     /// The compute pass of an NV12 eye read ([`crate::stage::EyeFormat::Nv12`]).
     nv12: Option<gfx::nv12::Nv12Pass>,
     /// The pipelined reader of the HUD layer's target, a ring of its own
     /// (the eyes' buffers are another size).
+    #[cfg(not(target_arch = "wasm32"))]
     hud_reader: Option<gfx::readback::PipelinedReader>,
     /// The scratch targets a headset scope's zoomed walk draws on
     /// (`frame_graph::walk_eyes`), made when a zoomed view first draws.
@@ -129,8 +131,10 @@ impl Renderer {
             eye_hud: false,
             menu_camera: crate::immersive::MenuCamera::default(),
             stream: None,
+            #[cfg(not(target_arch = "wasm32"))]
             eyes_reader: None,
             nv12: None,
+            #[cfg(not(target_arch = "wasm32"))]
             hud_reader: None,
             scope: None,
             options,
@@ -451,6 +455,7 @@ impl Renderer {
     /// over the worker's copy and the sidecar's pipe, no conversion on
     /// the CPU); a size the pass cannot take is read as RGBA. The answer
     /// is told which it got.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn read_eyes_async(&mut self, answer: crate::stage::EyeAnswer, want: crate::stage::EyeFormat) {
         self.read_eyes_async_into(answer, want, None);
     }
@@ -460,6 +465,7 @@ impl Renderer {
     /// encoder's pool buffer: no `Vec` between). When it takes them the
     /// answer carries an empty `Vec`; when it declines, or the read is
     /// RGBA, the rows are in the `Vec` as ever.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn read_eyes_async_into(
         &mut self,
         answer: crate::stage::EyeAnswer,

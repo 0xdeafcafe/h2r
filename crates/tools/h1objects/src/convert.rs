@@ -1432,6 +1432,7 @@ impl<'a> Converter<'a> {
                             } else {
                                 Vec::new()
                             },
+                            ..Default::default()
                         };
                         let (_, report, mut conv) =
                             h1_assets::models::graph_from_map_with(self.h1, t, Some(mode_tag), &opts)?;

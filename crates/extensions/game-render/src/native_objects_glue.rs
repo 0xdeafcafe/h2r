@@ -2205,9 +2205,17 @@ fn load_model_tinted(
         // A Halo 1 shader tag by its group alone: the object path gives it
         // the family's look and its transparent-list entry. Until the object
         // pass draws that look the model stays on the guest, said by name.
+        // The family draws an object part on its own (`native_render::h1::object`,
+        // `h1::plasma::record`, tested headless); the frame's pass that
+        // would call it, and the guest list entry that sorts it, are not
+        // wired, so the name says which family is waiting.
         if let Some(look) = native_render::object_program::h1_look(&o.lib, m.shader.id, false) {
             let entry = look.transparent_entry().map_or("opaque".to_owned(), |e| format!("transparent {:?}, sort {:?}", e.slot, e.class));
-            material_errors.push(format!("material {index}: halo 1 {} look ({entry}) is not drawn by the object pass yet", look.group.name()));
+            material_errors.push(format!(
+                "material {index}: halo 1 {} look ({:?}, {entry}) is not drawn by the object pass yet",
+                look.group.name(),
+                look.family,
+            ));
             continue;
         }
         let result = o

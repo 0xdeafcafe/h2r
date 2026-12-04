@@ -7,7 +7,7 @@ license.workspace = true
 publish = false
 
 [package.metadata.h2]
-doc = ["editor/studio-path-tool.md"]
+doc = ["tools/path-array/studio-path-tool.md"]
 status = "in progress"
 
 # No crate of the workspace: pure maths. `serde` makes `PathRecipe` a value

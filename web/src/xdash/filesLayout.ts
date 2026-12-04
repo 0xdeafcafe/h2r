@@ -4,8 +4,8 @@
 // order, at the world place of the retail files level (its Inline has no
 // transform). Then the saved-game grid's pieces, as the scene hands them to
 // the grid (SavedGameGrid's node fields), and the numbers the grid's own
-// drawing places them by (Theseus's reconstruction of RenderLoop,
-// docs/decomp/SavedGameGrid.md). Numbers only (THIRD_PARTIES.md).
+// drawing places them by (Theseus's reconstruction of RenderLoop).
+// Numbers only (THIRD_PARTIES.md).
 
 import type { Group } from "./layout";
 

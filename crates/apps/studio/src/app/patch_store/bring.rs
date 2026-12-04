@@ -1,4 +1,4 @@
-//! "New from this" and "Bring into" (docs/apps/studio/tag-workspace.md, "New
+//! "New from this" and "Bring into" (docs/tools/workspace/tag-workspace.md, "New
 //! and take"): a copy of a tag as a new tag, and a tag taken from one map
 //! into maps that lack it, each written as a patch in the write target.
 //!
