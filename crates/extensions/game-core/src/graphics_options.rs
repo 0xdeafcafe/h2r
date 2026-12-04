@@ -684,10 +684,11 @@ mod tests {
     }
 
     #[test]
-    fn dynamic_lighting_is_a_launch_value_with_no_row() {
-        assert_eq!(lighting_env("dynamic"), Ok(Value::Int(0)));
-        assert_eq!(lighting_env("Dynamic"), Ok(Value::Int(0)));
-        assert!(LIGHTING.check(Value::Int(2)).is_err(), "Dynamic is not a value of the row");
+    fn dynamic_lighting_is_the_rows_third_value() {
+        assert_eq!(lighting_env("dynamic"), Ok(Value::Int(2)));
+        assert_eq!(lighting_env("Dynamic"), Ok(Value::Int(2)));
+        assert!(LIGHTING.check(Value::Int(2)).is_ok(), "Dynamic is a value of the row");
+        assert_eq!(lighting_env("relight-on"), Ok(Value::Int(0)), "the relight review values keep no row");
     }
 
     #[test]
