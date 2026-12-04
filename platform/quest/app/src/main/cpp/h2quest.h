@@ -87,6 +87,8 @@ void stream_rumble(uint16_t out[2]);
 /// orientation x y z w, width, height, laser thickness, dot diameter, laser
 /// hand 0 left 1 right); false when the answer named none.
 bool stream_panel(float out[12]);
+/// Whether the newest pose answer was accepted (the game has the head).
+bool stream_answered(void);
 /// Whether a /eyes connection is live right now.
 bool stream_connected(void);
 

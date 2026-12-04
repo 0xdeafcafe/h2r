@@ -7,6 +7,7 @@
 // images come back as EGLImages wrapped into textures.
 #include "h2quest.h"
 #include "xrmath.h"
+#include "view.h"
 
 // The platform header declares the Android loader binding and the ES
 // graphics types only under these; the OES image-target entry point
@@ -861,10 +862,16 @@ int xr_run(void) {
     bool have_pose = false, screen_placed = false, running = false;
     bool pointer_trigger[2] = {false, false};
     bool pointer_live = false;
+    // When this run's session started, for the settle window (view.h), and
+    // whether the last frame showed an immersive picture.
+    uint64_t began_ms = view_now_ms();
+    bool was_immersive = true;
 
     while (!g.quit) {
         // The session's events come first: READY is answered with the
-        // begin, STOPPING ends us.
+        // start, STOPPING ends the session (a headset taken off), and the
+        // next READY starts it again with nothing left from before.
+        // Only EXITING or a lost session ends the thread.
         XrEventDataBuffer ev = {.type = XR_TYPE_EVENT_DATA_BUFFER};
         while (xrPollEvent(g_instance, &ev) == XR_SUCCESS) {
             if (ev.type == XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) {
@@ -884,12 +891,25 @@ int xr_run(void) {
                                 XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO});
                     if (r == XR_SUCCESS) {
                         running = true;
+                        // A new run of the session starts from nothing: no
+                        // picture's mode, no screen position, no answer.
+                        began_ms = view_now_ms();
+                        was_immersive = true;
+                        screen_placed = false;
+                        have_pose = false;
+                        stream_clear_pointers();
+                        pointer_live = false;
                     } else {
                         LOGE("xrBeginSession: %d %s", (int)r, xrstr(r));
                     }
                 }
                 if (g_state == XR_SESSION_STATE_STOPPING) {
                     xrEndSession(g_session);
+                    running = false;
+                }
+                if (g_state == XR_SESSION_STATE_EXITING ||
+                    g_state == XR_SESSION_STATE_LOSS_PENDING) {
+                    if (running) xrEndSession(g_session);
                     return 0;
                 }
             }
@@ -1019,18 +1039,29 @@ int xr_run(void) {
             struct render_record rec;
             bool have_rec = codec_latched_record(&rec);
             bool immersive = have_rec && rec.mode == 1;
-            // The floating screen appears where the head looks whenever it
+            // What is shown (view.h): the immersive picture, the flat screen
+            // or, until the game has answered a pose of this run, nothing.
+            // The panel counts only while the newest answer names one.
+            float panel[12];
+            bool panel_fresh = stream_panel(panel);
+            enum view_kind view = view_choose(&(struct view_in){
+                .have_record = have_rec,
+                .record_immersive = immersive,
+                .answered = stream_answered(),
+                .panel_fresh = panel_fresh,
+                .waited_ms = view_now_ms() - began_ms});
+            immersive = view == VIEW_IMMERSIVE;
+            // The flat screen appears where the head looks whenever it
             // comes back (the first picture, a menu, a cutscene), never
             // where LOCAL happened to face when the app started.
-            static bool was_immersive = true;
-            if (!immersive && was_immersive && head_ok)
+            if (view == VIEW_FLOATING && was_immersive && head_ok)
                 screen_ahead(&views[0].pose, 2.4f);
-            was_immersive = immersive;
-            // The menu panel the game placed (`x-h2-panel`): the screen
-            // stands there, the size it names, instead of where
+            if (view != VIEW_WAIT)
+                was_immersive = immersive;
+            // The panel the game placed (`x-h2-panel`, a menu or a cutscene):
+            // the screen stands there, the size it names, instead of where
             // screen_ahead put it, and the frame is its texture.
-            float panel[12];
-            bool panel_on = !immersive && stream_panel(panel);
+            bool panel_on = view == VIEW_FLOATING && panel_fresh;
             const float *scr_pos = panel_on ? panel : g_screen_pos;
             const float *scr_quat = panel_on ? panel + 3 : g_screen_quat;
             float scr_w = panel_on ? panel[7] : g_screen_width;
@@ -1088,6 +1119,8 @@ int xr_run(void) {
                 }
                 stream_send_immersive(&s);
             }
+            if (view == VIEW_WAIT)
+                goto empty_frame;
             // The host needs the new pose epoch even while the decoder is
             // still displaying a picture from before a recentre.
             if (immersive && rec.epoch != g_epoch) {
@@ -1135,7 +1168,8 @@ int xr_run(void) {
             // the menu laser, from the controller the game names
             float laser_a[3], laser_b[3], laser_hit[3];
             bool laser_on_panel = false, laser = false;
-            if (panel_on) {
+            // A cutscene's screen names a laser 0 thick: none.
+            if (panel_on && panel[9] > 0.0f) {
                 struct h2_hand laser_hands[2];
                 locate_hands(frame.predictedDisplayTime, laser_hands);
                 laser = panel_laser(&laser_hands[panel[11] > 0.5f ? 1 : 0], scr_pos,

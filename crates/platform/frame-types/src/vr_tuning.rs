@@ -136,6 +136,11 @@ impl VrTuning {
             ("menu.ray_width_m", self.menu.ray_width_m),
             ("menu.dot_m", self.menu.dot_m),
             ("menu.trigger_press", self.menu.trigger_press),
+            ("menu.follow_delay_s", self.menu.follow_delay_s),
+            ("menu.follow_glide_s", self.menu.follow_glide_s),
+            ("menu.follow_view_deg", self.menu.follow_view_deg),
+            ("menu.cinema_distance_m", self.menu.cinema_distance_m),
+            ("menu.cinema_width_m", self.menu.cinema_width_m),
         ];
         for (name, v) in positive {
             if !(v.is_finite() && v > 0.0) {
@@ -251,6 +256,18 @@ pub struct Menu {
     /// The trigger value that clicks, and the one it releases at.
     pub trigger_press: f32,
     pub trigger_release: f32,
+    /// Seconds the panel (or the cutscene screen) may stay out of view
+    /// before it glides back in front of the head.
+    pub follow_delay_s: f32,
+    /// Seconds the glide back takes, eased at both ends.
+    pub follow_glide_s: f32,
+    /// The panel counts as in view while its centre is within this many
+    /// degrees of where the head faces.
+    pub follow_view_deg: f32,
+    /// A cutscene's screen: metres ahead of the head at eye height, and its
+    /// width (the height follows the frame's aspect).
+    pub cinema_distance_m: f32,
+    pub cinema_width_m: f32,
 }
 
 impl Default for Menu {
@@ -265,6 +282,11 @@ impl Default for Menu {
             dot_m: 0.025,
             trigger_press: 0.6,
             trigger_release: 0.4,
+            follow_delay_s: 1.5,
+            follow_glide_s: 0.4,
+            follow_view_deg: 35.0,
+            cinema_distance_m: 3.0,
+            cinema_width_m: 5.0,
         }
     }
 }

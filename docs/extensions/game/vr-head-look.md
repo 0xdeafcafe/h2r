@@ -612,7 +612,12 @@ While a menu owns the pointer or the cinematic byte is set, both eyes ride
 the retail camera with the head-frame IPD. UI-only scenes in the main-menu
 mode, such as loading, use the same floating presentation. The draw
 latches this mode once for both eyes and the stream record. Mode 0 displays
-the stereo pair on the headset's world-locked screen.
+the stereo pair on the headset's screen: the menu panel for a menu, and for a
+cutscene a screen `menu.cinema_distance_m` ahead at eye height that follows
+the gaze when it stays out of view ([vr-menu-panel.md](vr-menu-panel.md)). A
+headset that comes back from being taken off shows nothing until the game has
+answered a pose of the new run, then the immersive picture, never the flat
+screen ([vr-menu-panel.md](vr-menu-panel.md#coming-back)).
 
 Tests: `immersive::tests` (the plane's disparity at 2 m, head-locked, the
 canvas fit, reticle convergence at a hit distance and none at infinity,
@@ -926,7 +931,7 @@ dead connection cannot freeze the head.
 | Store (drawing) | `input::hands::set_at`; `input::hands::current()` as posted, `at(instant)` carried on by `p + v dt` and `exp(w dt/2) * q` for at most 50 ms; silent for `HELD_FOR` (1 s) reads `None`. The gun's per-draw placement and `vr.hands` read it; nothing in the sim does |
 | Admit (sim) | `input::hand_admit::submit(0, Sample)`: head, hands, grips and right stick as one sample keyed `(epoch, id)`, read only by the tick ([Admitted inputs](#admitted-inputs)) |
 | Pad | `input::backend::headset::Headset::push`; the backend `HeadsetPads` is the game's port 0 pad |
-| Answer | the 204 carries `x-h2-rumble: <left u16>,<right u16>`, the motors the game last set, on every immersive answer, and with a menu up `x-h2-panel` ([vr-menu-panel.md](vr-menu-panel.md)) |
+| Answer | the 204 carries `x-h2-rumble: <left u16>,<right u16>`, the motors the game last set, on every immersive answer, and, while a menu is up or a cutscene plays, `x-h2-panel` ([vr-menu-panel.md](vr-menu-panel.md)) |
 
 `pad.b` and `pad.edge` use one mask per Touch button (`input::backend::headset::bit`, matching `pose.h` on the headset):
 
@@ -1415,7 +1420,7 @@ runs unchanged.
 | `cull` | the reprojection latency and the floor and ceiling of the cull margin | `native_render::immersive` (`reprojection_margin`) |
 | `hand_pose` | the grip's place with no weapon root, the fist of a weapon with no grip | `native_render::hand_pose` |
 | `arm_ik` | the arms' IK: the shoulders, the elbow pole and its bias, reach and stretch, the two-handed span and fore-grip reach, the free wrist, the retail layers' weights, settle time and travel ([Arms from the hands](#arms-from-the-hands)) | `native_render::hand_pose::arms` |
-| `menu` | the menu panel's distance, width, drop, the laser's hand, thickness and dot, the trigger's click levels, whether the main menu is a panel | `game_vr::menu_panel`, `native_render::immersive::latch_for_draw` ([vr-menu-panel.md](vr-menu-panel.md#tuning)) |
+| `menu` | the menu panel's distance, width, drop, the laser's hand, thickness and dot, the trigger's click levels, whether the main menu is a panel, how a panel follows the gaze, a cutscene's screen | `game_vr::menu_panel`, `native_render::immersive::latch_for_draw` ([vr-menu-panel.md](vr-menu-panel.md#tuning)) |
 | `grunt_throw` | a thrown Grunt's speed cap and gain, its spin, the throw assist's cone, share, maximum and range, the hand's pulses | `game::grunt_carry_glue` ([vr-grunt-carry.md](vr-grunt-carry.md#throw)) |
 
 Each reader calls `vr_tuning::get()` where it uses a value, so a change reaches
