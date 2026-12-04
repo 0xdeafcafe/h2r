@@ -760,7 +760,7 @@ impl GpuWorld {
             drawn
         };
         let cascades = crate::sun_world::fit(camera, to_sun, sun.reach);
-        let block = crate::sun_world::SunBlock::new(view, camera, &cascades, to_sun)?;
+        let block = crate::sun_world::SunBlock::new(view, camera, &cascades, to_sun)?.boosted(crate::glamour::sun_boost());
         let mut writes = sun.depth.writes(&cascades);
         writes.push((sun.shared.block.clone(), 0, bytemuck::bytes_of(&block).to_vec()));
         let local = self.local_frame(sun, camera, lights);

@@ -9,6 +9,13 @@
 //! taken before layer 8 and after everything the march should find, so
 //! transparents and dynamic lights are not in it.
 //!
+//! Glamour's glass boost rides the same view uniform (`March::glass`,
+//! `xps_ssr_fetch`): with the row On and Reflections below Full the stage
+//! still runs, writes the view with no march steps and the boost, and
+//! copies nothing (the frame binds one-texel copies, [`super::Targets::glass_view`]).
+//! The marked passes are the env-map layer's cube reflections: glass and
+//! visors, and the other env-mapped surfaces the retail layer holds.
+//!
 //! The march's cost is the [`March`] given to [`plan`]: its step count,
 //! bisections and stride. The copy's cost is one colour and one depth
 //! texture copy of the scene's size. The stage is timed as
@@ -22,7 +29,7 @@ use shaders::psh::ssr::{March, View};
 use wgpu::util::DeviceExt as _;
 
 use super::{Cameras, guest_rect, nothing, texel_viewport};
-use crate::options::{Reflections, RenderOptions};
+use crate::options::{Glamour, Reflections, RenderOptions};
 use crate::program::ViewInputs;
 use crate::stage::{FrameOp, Stage, StageWork};
 
@@ -39,11 +46,14 @@ pub fn march() -> March {
 
 /// The copy stage of each game view that draws layer 8, by the index of the
 /// op it follows (the one before the view's first layer-8 stage). Empty
-/// unless Reflections is Full.
+/// unless Reflections is Full or Glamour is On (then the stage only writes
+/// the view: [`glass_march`]).
 pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, options: RenderOptions, march: March) -> Vec<(usize, SlotAt, Box<dyn Stage>)> {
-    if options.reflections != Reflections::Full {
+    let copy = options.reflections == Reflections::Full;
+    if !copy && options.glamour != Glamour::On {
         return Vec::new();
     }
+    let march = March { glass: crate::glamour::glass_boost(options.glamour == Glamour::On), ..if copy { march } else { glass_march(march) } };
     let mut seen: Vec<u8> = Vec::new();
     let mut out = Vec::new();
     for (i, op) in ops.iter().enumerate() {
@@ -55,9 +65,16 @@ pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, options: RenderOptions, m
         let Some(before) = i.checked_sub(1) else { continue };
         let Some(camera) = cameras.get(slot.view) else { continue };
         let Some(rect) = guest_rect(&camera) else { continue };
-        out.push((before, *slot, Box::new(CopyStage { camera, rect, march }) as Box<dyn Stage>));
+        out.push((before, *slot, Box::new(CopyStage { camera, rect, march, copy }) as Box<dyn Stage>));
     }
     out
+}
+
+/// `march` with no steps: the view a frame without copies writes, whose
+/// marching passes find nothing and answer with the cube (and the glass
+/// boost).
+pub(crate) fn glass_march(march: March) -> March {
+    March { steps: 0, ..march }
 }
 
 /// Whether `program` reads the march's resources (group 2): its cube
@@ -224,6 +241,8 @@ struct CopyStage {
     camera: RenderCamera,
     rect: (u32, u32, u32, u32),
     march: March,
+    /// Whether the scene is copied (Reflections: Full) or only the view written.
+    copy: bool,
 }
 
 impl Stage for CopyStage {
@@ -244,12 +263,15 @@ impl CopyStage {
         let copies = t.reflections.clone().ok_or("the frame has no copies for these attachments")?;
         let (colour, depth) = (t.color.texture().clone(), t.depth.texture().clone());
         let extent = colour.size();
-        if depth.size() != extent || copies.colour_texture.size() != extent || copies.depth_texture.size() != extent {
-            return Err("the attachments are not the scene's size");
+        if self.copy {
+            if depth.size() != extent || copies.colour_texture.size() != extent || copies.depth_texture.size() != extent {
+                return Err("the attachments are not the scene's size");
+            }
+            if colour.format() != copies.colour_texture.format() || depth.format() != copies.depth_texture.format() {
+                return Err("the attachments are not the scene's formats");
+            }
         }
-        if colour.format() != copies.colour_texture.format() || depth.format() != copies.depth_texture.format() {
-            return Err("the attachments are not the scene's formats");
-        }
+        let copy = self.copy;
         let rect = texel_viewport(self.rect, t.size);
         let bytes = view_of(&self.camera, rect, self.march).to_bytes();
         let staging = t.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -262,8 +284,10 @@ impl CopyStage {
             draws: 0,
             passes: 0,
             commands: Box::new(move |encoder| {
-                encoder.copy_texture_to_texture(colour.as_image_copy(), copies.colour_texture.as_image_copy(), extent);
-                encoder.copy_texture_to_texture(depth.as_image_copy(), copies.depth_texture.as_image_copy(), extent);
+                if copy {
+                    encoder.copy_texture_to_texture(colour.as_image_copy(), copies.colour_texture.as_image_copy(), extent);
+                    encoder.copy_texture_to_texture(depth.as_image_copy(), copies.depth_texture.as_image_copy(), extent);
+                }
                 encoder.copy_buffer_to_buffer(&staging, 0, &copies.view, 0, bytes.len() as u64);
             }),
         })
@@ -345,6 +369,19 @@ mod tests {
         assert!(plan(&[stage(Slot::Opaque, 0, Some(7))], &cameras(), full(), March::default()).is_empty());
         assert!(plan(&[stage(Slot::Opaque, 0, Some(8))], &cameras(), full(), March::default()).is_empty(), "no op before it");
         assert!(plan(&ops, &Cameras { eye_view: false, views: Vec::new(), sealed: Vec::new(), fog: Vec::new(), aux: Vec::new(), counts: Default::default() }, full(), March::default()).is_empty());
+    }
+
+    /// With Glamour On and Reflections below Full the stage is planned to
+    /// write the view only, with no steps and the glass boost; Full keeps
+    /// its march; the row Off plans nothing.
+    #[test]
+    fn glamour_plans_a_view_only_stage_without_the_march() {
+        let ops = vec![stage(Slot::Opaque, 0, Some(7)), stage(Slot::Opaque, 0, Some(8))];
+        let glamour = RenderOptions { glamour: Glamour::On, ..Default::default() };
+        assert_eq!(plan(&ops, &cameras(), glamour, March::default()).len(), 1);
+        assert!(plan(&ops, &cameras(), RenderOptions { glamour: Glamour::Off, ..glamour }, March::default()).is_empty());
+        assert_eq!(glass_march(March::default()).steps, 0);
+        assert_eq!(glass_march(March::default()).glass, March::default().glass);
     }
 
     /// The march's basis is the camera's: a world direction along the

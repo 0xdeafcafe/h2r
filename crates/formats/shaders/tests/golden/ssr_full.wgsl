@@ -133,6 +133,7 @@ fn xps_ssr_scene(s: vec2f) -> f32 {
 // The ray `r` marched through the copies: rgb the colour where it meets a
 // surface, a the weight of the hit (0 on a miss).
 fn xps_ssr_trace(r: vec3f) -> vec4f {
+    if (xps_ssr.march.x < 1.0) { return vec4f(0.0); }
     let rect = xps_ssr.rect;
     let w0 = 1.0 / xps_frag.w;
     let ndc = vec2f((xps_frag.x - rect.x) / rect.z * 2.0 - 1.0, 1.0 - (xps_frag.y - rect.y) / rect.w * 2.0);
@@ -194,10 +195,31 @@ fn xps_ssr_trace(r: vec3f) -> vec4f {
     return vec4f(0.0);
 }
 
+// The Fresnel term (Schlick, F0 a quarter, for a boost that reads from the
+// front too) of the surface the reflection `r` came off. The surface's
+// normal lies along `i - R` (`i` the unit view ray, `R` the unit
+// reflection, both in view space), so cos(angle to the eye) is
+// sqrt((1 - R.i) / 2) and no normal is needed.
+fn xps_ssr_fresnel(r: vec3f) -> f32 {
+    let rect = xps_ssr.rect;
+    let ndc = vec2f((xps_frag.x - rect.x) / rect.z * 2.0 - 1.0, 1.0 - (xps_frag.y - rect.y) / rect.w * 2.0);
+    let c = ndc + xps_ssr.centre.xy;
+    let i = normalize(vec3f(c.x * xps_ssr.proj.x, c.y * xps_ssr.proj.y, 1.0));
+    let d = vec3f(dot(xps_ssr.basis[0].xyz, r), dot(xps_ssr.basis[1].xyz, r), dot(xps_ssr.basis[2].xyz, r));
+    let rr = d / max(length(d), 1e-5);
+    let cos_t = sqrt(clamp((1.0 - dot(rr, i)) * 0.5, 0.0, 1.0));
+    let m = 1.0 - cos_t;
+    let m2 = m * m;
+    return 0.25 + 0.75 * m2 * m2 * m;
+}
+
 // The cube's colour, or the march's where it hit: the fetch's result.
+// Glamour's glass boost (`reach.z`, 0 is retail) scales it by its Fresnel.
 fn xps_ssr_fetch(cube: vec4f, r: vec3f) -> vec4f {
     let h = xps_ssr_trace(r);
-    return vec4f(mix(cube.rgb, h.rgb, h.a), cube.a);
+    var c = mix(cube.rgb, h.rgb, h.a);
+    if (xps_ssr.reach.z > 0.0) { c = c * (1.0 + xps_ssr.reach.z * xps_ssr_fresnel(r)); }
+    return vec4f(c, cube.a);
 }
 var<private> xps_frag: vec4f;
 
@@ -376,6 +398,7 @@ fn xps_ssr_scene(s: vec2f) -> f32 {
 // The ray `r` marched through the copies: rgb the colour where it meets a
 // surface, a the weight of the hit (0 on a miss).
 fn xps_ssr_trace(r: vec3f) -> vec4f {
+    if (xps_ssr.march.x < 1.0) { return vec4f(0.0); }
     let rect = xps_ssr.rect;
     let w0 = 1.0 / xps_frag.w;
     let ndc = vec2f((xps_frag.x - rect.x) / rect.z * 2.0 - 1.0, 1.0 - (xps_frag.y - rect.y) / rect.w * 2.0);
@@ -437,10 +460,31 @@ fn xps_ssr_trace(r: vec3f) -> vec4f {
     return vec4f(0.0);
 }
 
+// The Fresnel term (Schlick, F0 a quarter, for a boost that reads from the
+// front too) of the surface the reflection `r` came off. The surface's
+// normal lies along `i - R` (`i` the unit view ray, `R` the unit
+// reflection, both in view space), so cos(angle to the eye) is
+// sqrt((1 - R.i) / 2) and no normal is needed.
+fn xps_ssr_fresnel(r: vec3f) -> f32 {
+    let rect = xps_ssr.rect;
+    let ndc = vec2f((xps_frag.x - rect.x) / rect.z * 2.0 - 1.0, 1.0 - (xps_frag.y - rect.y) / rect.w * 2.0);
+    let c = ndc + xps_ssr.centre.xy;
+    let i = normalize(vec3f(c.x * xps_ssr.proj.x, c.y * xps_ssr.proj.y, 1.0));
+    let d = vec3f(dot(xps_ssr.basis[0].xyz, r), dot(xps_ssr.basis[1].xyz, r), dot(xps_ssr.basis[2].xyz, r));
+    let rr = d / max(length(d), 1e-5);
+    let cos_t = sqrt(clamp((1.0 - dot(rr, i)) * 0.5, 0.0, 1.0));
+    let m = 1.0 - cos_t;
+    let m2 = m * m;
+    return 0.25 + 0.75 * m2 * m2 * m;
+}
+
 // The cube's colour, or the march's where it hit: the fetch's result.
+// Glamour's glass boost (`reach.z`, 0 is retail) scales it by its Fresnel.
 fn xps_ssr_fetch(cube: vec4f, r: vec3f) -> vec4f {
     let h = xps_ssr_trace(r);
-    return vec4f(mix(cube.rgb, h.rgb, h.a), cube.a);
+    var c = mix(cube.rgb, h.rgb, h.a);
+    if (xps_ssr.reach.z > 0.0) { c = c * (1.0 + xps_ssr.reach.z * xps_ssr_fresnel(r)); }
+    return vec4f(c, cube.a);
 }
 var<private> xps_frag: vec4f;
 

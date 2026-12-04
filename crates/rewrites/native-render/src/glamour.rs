@@ -44,6 +44,12 @@ pub struct Look {
     pub glare: f32,
     pub glare_tint: [f32; 3],
     pub glare_radius: f32,
+    /// The Dynamic sun's boost (`SunBlock::light.w`): its direct light is
+    /// scaled by `1 + sun` and warmed ([`crate::sun_world::SunBlock::boosted`]).
+    pub sun: f32,
+    /// The glass boost (`shaders::psh::ssr::March::glass`): a cube
+    /// reflection in the env-map layer is scaled by `1 + glass * F`.
+    pub glass: f32,
 }
 
 impl Look {
@@ -59,6 +65,8 @@ impl Look {
         glare: 0.55,
         glare_tint: [1.0, 0.82, 0.55],
         glare_radius: 0.22,
+        sun: 0.35,
+        glass: 1.2,
     };
 }
 
@@ -89,6 +97,30 @@ impl Params {
             glare: [r, g, b, look.glare_radius],
         }
     }
+}
+
+/// Whether the walk drawing now is Glamour's, noted at its start
+/// ([`note_enabled`]) for the stages that boost the sun and the glass
+/// (the row off is retail's block and view, bit for bit).
+static ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Records whether the walk drawing now has the Glamour row on.
+pub fn note_enabled(on: bool) {
+    ENABLED.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The sun boost of the walk drawing now: [`Look::GLAMOUR`]'s, or 0.
+pub fn sun_boost() -> f32 {
+    boost_of(ENABLED.load(std::sync::atomic::Ordering::Relaxed), Look::GLAMOUR.sun)
+}
+
+/// The glass boost for the Glamour row `on`: [`Look::GLAMOUR`]'s, or 0.
+pub fn glass_boost(on: bool) -> f32 {
+    boost_of(on, Look::GLAMOUR.glass)
+}
+
+fn boost_of(on: bool, gain: f32) -> f32 {
+    if on { gain } else { 0.0 }
 }
 
 /// The unit vector towards the sun of the world being drawn, noted by the
@@ -373,6 +405,19 @@ mod tests {
         assert!(0.0 < l.threshold && l.threshold < 1.0 && l.shoulder < 1.0 && l.shoulder > l.threshold - l.knee);
         assert!((0.0..=0.5).contains(&l.contrast) && (1.0..=1.3).contains(&l.saturation));
         assert!(l.near_gain + l.far_gain < 1.0 && l.glare <= 1.0);
+    }
+
+    #[test]
+    fn the_sun_and_glass_boosts_are_zero_unless_the_row_is_on() {
+        assert_eq!(glass_boost(false), 0.0, "off is retail's view");
+        assert_eq!(glass_boost(true), Look::GLAMOUR.glass);
+        note_enabled(false);
+        assert_eq!(sun_boost(), 0.0, "off is retail's block");
+        note_enabled(true);
+        assert_eq!(sun_boost(), Look::GLAMOUR.sun);
+        note_enabled(false);
+        let l = Look::GLAMOUR;
+        assert!((0.0..=1.0).contains(&l.sun) && (0.0..=3.0).contains(&l.glass), "a boost, not a rewrite");
     }
 
     /// A camera looking down +x with a 90 degree lens: clip x from -y, clip y
