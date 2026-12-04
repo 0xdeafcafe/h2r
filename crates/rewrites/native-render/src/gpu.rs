@@ -742,8 +742,15 @@ impl GpuWorld {
         &self, view: &ViewInputs, camera: &RenderCamera, casters: &[crate::sun_tiles_gpu::SunMesh],
         lights: &[crate::local_shadows::Candidate],
     ) -> Option<SunFrame> {
-        let sun = self.sun.as_ref()?;
+        let sun = match self.sun.as_ref() {
+            Some(sun) => sun,
+            None => {
+                crate::glamour::note_sun(None);
+                return None;
+            }
+        };
         let to_sun = self.programs.as_ref()?.sun_direction()?;
+        crate::glamour::note_sun(Some(to_sun));
         let camera = &crate::immersive::walk_cover_or(*camera);
         let cascades_drawn = {
             let draw = crate::immersive::walk_eyes().map(|w| w.draw);

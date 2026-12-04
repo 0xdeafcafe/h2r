@@ -284,7 +284,7 @@ fn the_preset_follows_the_rows_through_the_feed() {
     let store = graphics_store();
     let preset = number(&feed, "preset");
     let shadows = number(&feed, "shadows");
-    assert_eq!(feed.get(preset, &record(), &store), Some(0));
+    assert_eq!(feed.get(preset, &record(), &store), Some(2)); // Glamour starts On
     // A row the page does not offer a value for yet, set where the file and
     // the variable can.
     store.set(SHADOWS.key, Value::Int(1)).unwrap();

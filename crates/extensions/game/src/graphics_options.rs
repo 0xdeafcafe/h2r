@@ -120,6 +120,23 @@ pub static TEXTURE_FILTERING: Def = row!(
     ]
 );
 
+/// Glamour is the one row that defaults to On: it is an enhancement over
+/// retail that the player gets unasked, and Off is the retail look. The
+/// Retail preset writes Off, the Enhanced preset On.
+pub static GLAMOUR: Def = Def {
+    default: Value::Int(1),
+    ..row!(
+        "graphics.glamour",
+        "Glamour",
+        "On blooms bright highlights, adds a glare around the sun, softens the brightest whites and \
+         lifts contrast and colour a little: about 0.5 ms a frame at 4x, per eye in a headset \
+         (an estimate). Off is the game as it shipped.",
+        "H2_GLAMOUR",
+        None,
+        [choice(0, "off", "Off"), choice(1, "on", "On")]
+    )
+};
+
 pub static AMBIENT_OCCLUSION: Def = row!(
     "graphics.ambient_occlusion",
     "Ambient Occlusion",
@@ -144,17 +161,18 @@ fn lighting_env(text: &str) -> Result<Value, String> {
 
 /// The rows below the preset, in the page's order: each is the field of
 /// `native_render::options::RenderOptions` it feeds and its `Def`.
-pub static ROWS: [(&str, &Def); 6] = [
+pub static ROWS: [(&str, &Def); 7] = [
     ("lighting", &LIGHTING),
     ("shadows", &SHADOWS),
     ("reflections", &REFLECTIONS),
     ("anti_aliasing", &ANTI_ALIASING),
     ("texture_filtering", &TEXTURE_FILTERING),
     ("ambient_occlusion", &AMBIENT_OCCLUSION),
+    ("glamour", &GLAMOUR),
 ];
 
 /// Every Graphics setting, the preset first (for `setting_defs::ALL`).
-pub static DEFS: [&Def; 7] = [
+pub static DEFS: [&Def; 8] = [
     &PRESET,
     &LIGHTING,
     &SHADOWS,
@@ -162,6 +180,7 @@ pub static DEFS: [&Def; 7] = [
     &ANTI_ALIASING,
     &TEXTURE_FILTERING,
     &AMBIENT_OCCLUSION,
+    &GLAMOUR,
 ];
 
 /// The Graphics page's file: its rows in order, each with the values whose
@@ -206,11 +225,11 @@ fn page_of(text: &str) -> Result<Vec<PageRow>, String> {
 
 /// The rows' values under each preset, in [`ROWS`] order
 /// (`native_render::options::RenderOptions::default` and `ENHANCED`).
-pub const RETAIL: [i64; 6] = [0, 0, 0, 0, 0, 0];
-pub const ENHANCED: [i64; 6] = [0, 1, 1, 1, 3, 0];
+pub const RETAIL: [i64; 7] = [0, 0, 0, 0, 0, 0, 0];
+pub const ENHANCED: [i64; 7] = [0, 1, 1, 1, 3, 0, 1];
 
 /// The preset's value for rows holding `values`.
-pub fn preset_of(values: [i64; 6]) -> i64 {
+pub fn preset_of(values: [i64; 7]) -> i64 {
     if values == RETAIL {
         0
     } else if values == ENHANCED {
@@ -221,8 +240,8 @@ pub fn preset_of(values: [i64; 6]) -> i64 {
 }
 
 /// The values the rows show now.
-fn shown(store: &Store) -> Option<[i64; 6]> {
-    let mut out = [0; 6];
+fn shown(store: &Store) -> Option<[i64; 7]> {
+    let mut out = [0; 7];
     for (slot, (_, def)) in out.iter_mut().zip(ROWS) {
         *slot = store.state(def.key)?.shown.as_int()?;
     }
@@ -303,8 +322,8 @@ pub fn name_or_default(def: &Def, value: i64) -> &'static str {
 
 /// Each row's field and the name of the value `store` holds, for
 /// `RenderOptions::apply`.
-pub fn names(store: &Store) -> Result<[(&'static str, &'static str); 6], String> {
-    let mut out = [("", ""); 6];
+pub fn names(store: &Store) -> Result<[(&'static str, &'static str); 7], String> {
+    let mut out = [("", ""); 7];
     for (slot, (field, def)) in out.iter_mut().zip(ROWS) {
         let value = store
             .get(def.key)
@@ -342,13 +361,18 @@ mod tests {
     fn every_row_defaults_to_retail_and_is_render_only() {
         let s = store();
         for def in DEFS {
-            assert_eq!(def.default, Value::Int(0), "{}", def.key);
+            // Glamour alone defaults to On.
+            let default = if def.key == GLAMOUR.key { 1 } else { 0 };
+            assert_eq!(def.default, Value::Int(default), "{}", def.key);
             assert_eq!((def.scope, def.tier, def.apply), (Scope::View, Tier::User, Apply::Live), "{}", def.key);
             assert!(def.env.is_some() && def.menu.is_none(), "{}", def.key);
             assert!(def.help.contains("ms") || def.key == PRESET.key, "{} names its cost", def.key);
-            assert_eq!(get(&s, def), 0);
+            assert_eq!(get(&s, def), default);
         }
-        assert_eq!(DEFS.map(|d| d.env.unwrap()), ["H2_GRAPHICS", "H2_LIGHTING", "H2_SHADOWS", "H2_REFLECTIONS", "H2_AA", "H2_ANISO", "H2_AO"]);
+        assert_eq!(
+            DEFS.map(|d| d.env.unwrap()),
+            ["H2_GRAPHICS", "H2_LIGHTING", "H2_SHADOWS", "H2_REFLECTIONS", "H2_AA", "H2_ANISO", "H2_AO", "H2_GLAMOUR"]
+        );
         assert_eq!(names(&s).unwrap()[1], ("shadows", "retail"));
     }
 
@@ -390,6 +414,10 @@ mod tests {
     #[test]
     fn a_row_change_makes_the_preset_custom_and_back() {
         let s = store();
+        // A fresh store has Glamour on, which neither preset holds with the rest at Retail.
+        assert_eq!(get(&s, &PRESET), 2, "custom: Glamour is on by default");
+        s.set(GLAMOUR.key, Value::Int(0)).unwrap();
+        assert_eq!(get(&s, &PRESET), 0, "retail with Glamour off");
         s.set(SHADOWS.key, Value::Int(1)).unwrap();
         assert_eq!(get(&s, &PRESET), 2, "custom");
         s.set(SHADOWS.key, Value::Int(0)).unwrap();
@@ -525,7 +553,7 @@ mod tests {
         // The next run reads every row back, and the renderer gets them.
         let (s, _) = load();
         let values: Vec<i64> = ROWS.iter().map(|(_, d)| get(&s, d)).collect();
-        assert_eq!(values, [1, 2, 0, 0, 3, 1]);
+        assert_eq!(values, [1, 2, 0, 0, 3, 1, 1]);
         let names = names(&s).unwrap();
         assert_eq!(names[0], ("lighting", "vibey"));
         assert_eq!(names[5], ("ambient_occlusion", "contact"));
@@ -565,7 +593,7 @@ mod tests {
     fn the_rows_and_presets_are_the_renderers_options() {
         use native_render::options::{FIELDS, Preset, RenderOptions};
         assert_eq!(ROWS.map(|(f, _)| f), FIELDS);
-        let apply = |values: [i64; 6]| {
+        let apply = |values: [i64; 7]| {
             let mut o = RenderOptions::default();
             for ((field, def), v) in ROWS.iter().zip(values) {
                 o.apply(field, choice_name(def, v).unwrap()).unwrap();

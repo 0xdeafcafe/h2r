@@ -76,6 +76,14 @@ row_values!(
     /// The Ambient Occlusion row.
     AmbientOcclusion, "H2_AO", [Off = "off", Contact = "contact"]
 );
+row_values!(
+    /// The Glamour row: On draws the post layer of `crate::glamour` (bloom,
+    /// sun glare, highlight shoulder, contrast and saturation) before the
+    /// HUD; Off is the retail look. The player's setting defaults to On
+    /// (`game::graphics_options::GLAMOUR`); a host with no settings runs
+    /// the launch value, Off.
+    Glamour, "H2_GLAMOUR", [Off = "off", On = "on"]
+);
 
 impl TextureFiltering {
     /// The anisotropy clamp the row raises plain fetches to (`None`: the
@@ -118,8 +126,8 @@ pub const LIGHTING_VAR: &str = "H2_LIGHTING";
 
 /// The keys a row is named by in [`RenderOptions::apply`] and
 /// `render.capture {options}`, in the page's order.
-pub const FIELDS: [&str; 6] =
-    ["lighting", "shadows", "reflections", "anti_aliasing", "texture_filtering", "ambient_occlusion"];
+pub const FIELDS: [&str; 7] =
+    ["lighting", "shadows", "reflections", "anti_aliasing", "texture_filtering", "ambient_occlusion", "glamour"];
 
 /// What the render thread draws a frame with: one value per Graphics row.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -130,6 +138,7 @@ pub struct RenderOptions {
     pub anti_aliasing: AntiAliasing,
     pub texture_filtering: TextureFiltering,
     pub ambient_occlusion: AmbientOcclusion,
+    pub glamour: Glamour,
 }
 
 impl RenderOptions {
@@ -142,6 +151,7 @@ impl RenderOptions {
         anti_aliasing: AntiAliasing::Edge,
         texture_filtering: TextureFiltering::X16,
         ambient_occlusion: AmbientOcclusion::Off,
+        glamour: Glamour::On,
     };
 
     /// Sets the row named `field` (one of [`FIELDS`]) to the value `text`
@@ -161,6 +171,7 @@ impl RenderOptions {
             "ambient_occlusion" => {
                 self.ambient_occlusion = pick(field, text, AmbientOcclusion::parse(text), AmbientOcclusion::expected())?
             }
+            "glamour" => self.glamour = pick(field, text, Glamour::parse(text), Glamour::expected())?,
             _ => return Err(format!("no render option {field:?}; one of {}", FIELDS.join(", "))),
         }
         Ok(())
@@ -172,12 +183,13 @@ impl RenderOptions {
         let var = |name: &str| var(name).map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
         let mut o = Self::default();
         o.lighting = lighting_from(var(LIGHTING_VAR).as_deref())?;
-        let rows: [(&str, &str); 5] = [
+        let rows: [(&str, &str); 6] = [
             (Shadows::VAR, "shadows"),
             (Reflections::VAR, "reflections"),
             (AntiAliasing::VAR, "anti_aliasing"),
             (TextureFiltering::VAR, "texture_filtering"),
             (AmbientOcclusion::VAR, "ambient_occlusion"),
+            (Glamour::VAR, "glamour"),
         ];
         for (name, field) in rows {
             if let Some(text) = var(name) {
@@ -207,12 +219,13 @@ impl RenderOptions {
             "anti_aliasing" => self.anti_aliasing.name(),
             "texture_filtering" => self.texture_filtering.name(),
             "ambient_occlusion" => self.ambient_occlusion.name(),
+            "glamour" => self.glamour.name(),
             _ => return None,
         })
     }
 
     /// Each row and the name it holds, in [`FIELDS`] order.
-    pub fn names(&self) -> [(&'static str, &'static str); 6] {
+    pub fn names(&self) -> [(&'static str, &'static str); 7] {
         FIELDS.map(|f| (f, self.name_of(f).expect("a field of FIELDS")))
     }
 
@@ -292,6 +305,7 @@ mod tests {
             ("H2_AA", "edge"),
             ("H2_ANISO", "8x"),
             ("H2_AO", " contact "),
+            ("H2_GLAMOUR", "On"),
         ];
         let o = RenderOptions::from_vars(&vars(&all)).unwrap();
         assert_eq!(
@@ -303,6 +317,7 @@ mod tests {
                 anti_aliasing: AntiAliasing::Edge,
                 texture_filtering: TextureFiltering::X8,
                 ambient_occlusion: AmbientOcclusion::Contact,
+                glamour: Glamour::On,
             }
         );
         for (name, _) in all {
@@ -332,7 +347,8 @@ mod tests {
                 "reflections" => Reflections::ALL.iter().map(|v| v.name()).collect(),
                 "anti_aliasing" => AntiAliasing::ALL.iter().map(|v| v.name()).collect(),
                 "texture_filtering" => TextureFiltering::ALL.iter().map(|v| v.name()).collect(),
-                _ => AmbientOcclusion::ALL.iter().map(|v| v.name()).collect(),
+                "ambient_occlusion" => AmbientOcclusion::ALL.iter().map(|v| v.name()).collect(),
+                _ => Glamour::ALL.iter().map(|v| v.name()).collect(),
             };
             for name in names {
                 o.apply(field, name).unwrap();
@@ -368,6 +384,17 @@ mod tests {
             assert_eq!(texture_filtering_clamp(), v.clamp());
         }
         set_texture_filtering(TextureFiltering::Retail);
+    }
+
+    #[test]
+    fn glamour_is_off_in_the_launch_options_and_on_in_enhanced() {
+        assert_eq!(RenderOptions::default().glamour, Glamour::Off, "the retail look");
+        assert_eq!(RenderOptions::ENHANCED.glamour, Glamour::On);
+        let mut o = RenderOptions::default();
+        o.apply("glamour", "ON").unwrap();
+        assert_eq!(o.name_of("glamour"), Some("on"));
+        assert!(o.apply("glamour", "max").unwrap_err().contains("expected off or on"));
+        assert_eq!(o.unbuilt(), None, "On has its stage (glamour)");
     }
 
     #[test]
