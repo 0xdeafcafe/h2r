@@ -1064,10 +1064,10 @@ pub fn still_writing(modified: std::time::SystemTime, now: std::time::SystemTime
 }
 
 /// `--wait-clang`: waits while a background clang build of `out`
-/// (`boot::tier::background_build`) is still writing its log, so the
+/// (`recomp::tier::background_build`) is still writing its log, so the
 /// game's own `--tier clang` doesn't build alongside it.
 fn wait_for_background_clang(out: &Path, interrupted: &std::sync::atomic::AtomicBool) {
-    let log = boot::tier::background_log(out);
+    let log = recomp::tier::background_log(out);
     let modified = || fs::metadata(&log).and_then(|m| m.modified()).ok();
     let mut said = false;
     while let Some(m) = modified() {

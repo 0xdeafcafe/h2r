@@ -68,6 +68,8 @@ anyhow.workspace = true
 dhat = "0.3.3"
 sha2 = { workspace = true, optional = true }
 boot = { path = "../boot", default-features = false }
+# Build and load: the tiers, stamps and the module name the host supervisor reads (host_cmd).
+recomp = { path = "../../runtime/recomp" }
 # `h2 render-census`: the renderer's acceptance code, run offline.
 game = { path = "../../extensions/game", default-features = false, features = ["gpu"], optional = true }
 # `h2 package prepare`: the convert items of the game's packages, run with

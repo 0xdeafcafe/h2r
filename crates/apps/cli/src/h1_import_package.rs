@@ -140,7 +140,7 @@ impl Converter for Halo1 {
 
     /// What `h2 import halo1` (or the import before packages) converted.
     fn kept(&self, _: &ConvertSpec) -> bool {
-        let root = boot::store_status::root(&self.data);
+        let root = content::store::tags_root(&self.data);
         workspace::converted::levels(&root).iter().any(|mark| {
             workspace::converted::verified(&root, mark, "halo1").is_some()
         })

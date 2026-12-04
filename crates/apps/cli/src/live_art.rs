@@ -537,14 +537,14 @@ impl MapFile {
     }
 
     /// A package map the game staged as content from `<data>/maps`
-    /// (`boot::new_maps::MARKER` beside it), not one of the map pack's.
+    /// (`content::names::NEW_MAP_MARKER` beside it), not one of the map pack's.
     fn is_staged(&self) -> bool {
         self.pack.is_some()
             && self
                 .host
                 .as_ref()
                 .and_then(|(host, _)| host.parent())
-                .is_some_and(|dir| dir.join(boot::new_maps::MARKER).is_file())
+                .is_some_and(|dir| dir.join(content::names::NEW_MAP_MARKER).is_file())
     }
 
     /// The map's path on the disc (`/campaign/a10.map`), as [`Disc::read`] takes it.
@@ -1906,7 +1906,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("h2-art-staged-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join(boot::new_maps::MARKER), "map = \"h1_alpha\"\n").unwrap();
+        fs::write(dir.join(content::names::NEW_MAP_MARKER), "map = \"h1_alpha\"\n").unwrap();
         let mut disc = empty_disc();
         disc.add_maps(vec![crate::live_mappack::FoundMap {
             stem: "h1_alpha".into(),

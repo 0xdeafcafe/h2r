@@ -53,7 +53,7 @@ impl Converter for MapPack {
 
     /// What `h2 import-mappack` (or the install before packages) put in.
     fn kept(&self, _: &ConvertSpec) -> bool {
-        let root = boot::store_status::root(&self.data);
+        let root = content::store::tags_root(&self.data);
         self.data.join(STAMP).is_file()
             && workspace::converted::levels(&root).iter().any(|mark| {
                 workspace::converted::verified(&root, mark, CONVERTER).is_some()
@@ -68,7 +68,7 @@ impl Converter for MapPack {
         let entries = iso.entries().map_err(|e| format!("{e:#}"))?;
         let plan = Plan::from_entries(&entries).map_err(|e| format!("{e:#}"))?;
         let packages = layout(&mut iso, &plan).map_err(|e| format!("{e:#}"))?;
-        let root = boot::store_status::root(&self.data);
+        let root = content::store::tags_root(&self.data);
         Ok(packages.iter().map(|package| {
             let name = map_stem(&package.map);
             Unit { output: Some(marker_path(&root, &name)), name, key: String::new() }

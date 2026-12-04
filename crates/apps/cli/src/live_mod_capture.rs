@@ -4,6 +4,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -340,14 +341,30 @@ fn representative(slot: usize, maps: usize) -> (usize, usize) {
     (slot * maps / SHOTS, slot)
 }
 
+/// The game's map bases (`map_bases` in game-core), which this module uses
+/// without depending on the game: the `h2` bin fills [`MAP_BASES`] at start.
+pub struct MapBases {
+    /// The installed Map Pack file of a map: `(offer, file name, path)`.
+    pub map_pack_file: fn(&Path, &str) -> Option<(String, String, PathBuf)>,
+    /// The gate that installs a Live map over the disc's and the Map Pack's bases.
+    pub gate: fn(&Path, &Path, content::DiscHashes) -> Arc<live_hle::maps::MapGate>,
+}
+
+/// Filled by the `h2` bin before it dispatches a command.
+pub static MAP_BASES: OnceLock<MapBases> = OnceLock::new();
+
+fn map_bases() -> &'static MapBases {
+    MAP_BASES.get().expect("the h2 bin fills live_mod_capture::MAP_BASES before dispatch")
+}
+
 /// Make an already installed Map Pack base available to the private game.
 fn map_pack_base(map: &str, data: &Path, disc: &Path) -> Result<()> {
-    if !content::map_pack::is_map(map) || boot::map_bases::map_pack_file(data, map).is_some() {
+    if !content::map_pack::is_map(map) || (map_bases().map_pack_file)(data, map).is_some() {
         return Ok(());
     }
     let local = content::store::default_data_root();
-    if let Some((offer, name, src)) = boot::map_bases::map_pack_file(&local, map) {
-        let dst = vfs::Config::new(data, boot::new_maps::HALO2_TITLE)
+    if let Some((offer, name, src)) = (map_bases().map_pack_file)(&local, map) {
+        let dst = vfs::Config::new(data, content::names::HALO2_TITLE)
             .title_data_dir()
             .join(vfs::CONTENT_DIR)
             .join(offer);
@@ -388,7 +405,7 @@ pub(crate) fn run(mut args: Args) -> Result<()> {
     let (pack, maps) = owner.members(&target, xuid)?;
     let scratch = Scratch::create()?;
     let data = scratch.0.join("data");
-    let gate = boot::map_bases::gate(&disc, &data, content::DiscHashes::default());
+    let gate = (map_bases().gate)(&disc, &data, content::DiscHashes::default());
     for (member, map) in maps.iter().enumerate() {
         map_pack_base(&map.base.map, &data, &disc)?;
         gate.install(&owner, map.map_id, &mut |_, _| {})?;

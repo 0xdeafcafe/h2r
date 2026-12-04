@@ -17,6 +17,10 @@ mod client;
 pub mod discover;
 #[cfg(any(unix, windows))]
 pub mod local_socket;
+
+/// Optional second listener, supplied by the dedicated-host supervisor
+/// as a TCP address (without the tcp:// prefix).
+pub const HOST_TCP_ENV: &str = "H2_HOST_AGENT_TCP";
 pub mod bot_bounce;
 pub mod bot_seats;
 pub mod cinematic;

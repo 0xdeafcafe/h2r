@@ -150,7 +150,7 @@ fn campaign(dir: &Path) -> Vec<FoundMap> {
                 .and_then(|p| existing(dir.join(p)))
                 .or_else(|| {
                     existing(
-                        dir.join(boot::campaign_cards::CARDS_DIR)
+                        dir.join(content::names::CARDS_DIR)
                             .join(format!("{}.png", l.map)),
                     )
                 });

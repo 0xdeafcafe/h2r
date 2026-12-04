@@ -109,7 +109,7 @@ impl Job<'_> {
 
     /// The store marker written when the level is complete.
     pub fn output(&self, data: &Path) -> PathBuf {
-        marker_path(&boot::store_status::root(data), &self.stem())
+        marker_path(&content::store::tags_root(data), &self.stem())
     }
 }
 
@@ -866,7 +866,7 @@ impl Converter for DiscConverter {
 impl DiscConverter {
     fn store(&self, job: &Job, bytes: &[u8]) -> Result<()> {
         store_converted(
-            &boot::store_status::root(&self.data),
+            &content::store::tags_root(&self.data),
             &job.stem(),
             bytes,
             self,
@@ -904,7 +904,7 @@ impl DiscConverter {
                         assets::png::write_rgba(&mut png, c.width, c.height, &c.rgba)?;
                         let name = format!("{}.png", level.to_ascii_lowercase());
                         self.out(dir.clone())?
-                            .write(&[boot::campaign_cards::CARDS_DIR.to_owned(), name], &png)?;
+                            .write(&[content::names::CARDS_DIR.to_owned(), name], &png)?;
                     }
                     self.store(job, &done.bytes)
                 })?;
@@ -919,7 +919,7 @@ impl DiscConverter {
                 let card = self
                     .card_ui()
                     .and_then(|ui| h1convert::ui::mp_card(ui, name).ok().flatten());
-                let root = halo1_metadata(&boot::store_status::root(&self.data));
+                let root = halo1_metadata(&content::store::tags_root(&self.data));
                 let _w = self.lock_write();
                 h1map::phase::time("write", || {
                     h1_cmd::write_mp_metadata(

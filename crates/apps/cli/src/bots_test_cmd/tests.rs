@@ -134,10 +134,8 @@ fn the_game_turns_clankers_on_for_the_run() {
     assert!(env.contains(&("H2_LIVE_DIR", "/r/run-1/live")));
     assert!(env.contains(&("H2_AGENT", "/s/a.sock")));
     assert!(env.contains(&("H2_UI_WATCH", "1")));
-    // Each --set is one the settings accept.
-    for w in g.args.windows(2).filter(|w| w[0] == "--set") {
-        crate::settings_cmd::set_flag(&w[1]).unwrap();
-    }
+    // That each --set is one the settings accept is tested in the bin
+    // (settings_cmd::tests::the_bots_test_sets_are_settings).
 }
 
 #[test]
@@ -288,9 +286,6 @@ fn clankermatch_leaves_clankers_off() {
     assert!(!a.contains("clankers.count"), "{a}");
     assert!(a.contains("Halo 2 — clankermatch test"), "{a}");
     assert!(a.ends_with("--tier clang"), "{a}");
-    for w in g.args.windows(2).filter(|w| w[0] == "--set") {
-        crate::settings_cmd::set_flag(&w[1]).unwrap();
-    }
 }
 
 #[test]

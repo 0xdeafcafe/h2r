@@ -424,6 +424,12 @@ fn perf_cmd(cmd: &str, _: Vec<String>) -> Result<()> {
 static ALLOC: dhat::Alloc = dhat::Alloc;
 
 fn main() -> Result<()> {
+    // The game's map bases for `h2 live mod-capture`, which reaches them
+    // without depending on the game.
+    let _ = live_mod_capture::MAP_BASES.set(live_mod_capture::MapBases {
+        map_pack_file: boot::map_bases::map_pack_file,
+        gate: boot::map_bases::gate,
+    });
     let mut args = std::env::args().skip(1);
     let command = args.next();
     if matches!(command.as_deref(), Some("-h" | "--help")) {

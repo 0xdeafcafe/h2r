@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use agent_proto::{Client, Endpoint};
 use anyhow::{Context, Result, ensure};
-use boot::agent_glue::HOST_TCP_ENV;
+use agent_proto::HOST_TCP_ENV;
 use live_proto::hosts::{HostLease, Transport};
 
 use super::live::Live;

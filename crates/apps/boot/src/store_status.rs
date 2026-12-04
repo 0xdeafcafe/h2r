@@ -8,9 +8,7 @@ use agent_proto::method;
 use serde_json::{Value, json};
 
 /// The tag store of a data root: Studio's default `tags_root`.
-pub fn root(data_root: &Path) -> PathBuf {
-    data_root.join("tags")
-}
+pub use content::store::tags_root as root;
 
 /// The maps the game opens before any level: the shared caches and the
 /// main menu (the cache slots 0 to 2, docs/runtime/cache-slots.md).

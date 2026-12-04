@@ -17,9 +17,7 @@ use content::{
 };
 use vfs::Backend;
 
-pub const HALO2_TITLE: u32 = 0x4D53_0064;
-/// Which package a directory holds: `source`, `map_id`, `map`.
-pub const MARKER: &str = "h2recomp-map.toml";
+pub use content::names::{HALO2_TITLE, NEW_MAP_MARKER as MARKER};
 const META: &str = "ContentMeta.xbx";
 const LVL: &str = "patch.lvl";
 /// FATX allows 42 bytes a name, so `<map>.map` leaves 38 for the map.

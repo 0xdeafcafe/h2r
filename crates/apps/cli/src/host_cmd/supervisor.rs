@@ -322,7 +322,7 @@ fn drive(
 /// starts: the operator's `--out`/`H2_IMAGE` when given, else the verified
 /// bundle's `image/`. A bundle without a module, or a module whose stamp
 /// is not the one this h2 runs for the bundle's XBE (the check `h2 serve`
-/// makes, `boot::tier::plan_light`), stops the host with a named error;
+/// makes, `recomp::tier::plan_light`), stops the host with a named error;
 /// there is no other module to fall back to.
 fn image_dir(explicit: Option<&Path>, disc: &Path, data_sha: &str) -> Result<PathBuf> {
     let (image, source) = match explicit {
@@ -341,7 +341,7 @@ fn image_dir(explicit: Option<&Path>, disc: &Path, data_sha: &str) -> Result<Pat
             (dir, "the host data bundle")
         }
     };
-    let xbe = boot::read_xbe(disc).context("reading the host data's default.xbe")?;
+    let xbe = recomp::read_xbe(disc).context("reading the host data's default.xbe")?;
     check_module(&xbe, &image, source)?;
     Ok(image)
 }
@@ -350,11 +350,11 @@ fn image_dir(explicit: Option<&Path>, disc: &Path, data_sha: &str) -> Result<Pat
 /// unless `H2_TIER` says otherwise, and a light host also takes a slim one.
 fn check_module(xbe: &[u8], image: &Path, source: &str) -> Result<()> {
     let choice = if std::env::var_os("H2_TIER").is_some_and(|v| !v.is_empty()) {
-        boot::tier::Choice::from_env()?
+        recomp::tier::Choice::from_env()?
     } else {
-        boot::tier::Choice::Clang
+        recomp::tier::Choice::Clang
     };
-    let plan = boot::tier::plan_light(xbe, image, choice);
+    let plan = recomp::tier::plan_light(xbe, image, choice);
     if !plan.build {
         return Ok(());
     }
@@ -370,7 +370,7 @@ fn check_module(xbe: &[u8], image: &Path, source: &str) -> Result<()> {
          (deploy/host/build.sh --module) and bundle it again \
          (docs/live/live-server/dedicated-host/dedicated-host-build.md#the-game-module)",
         plan.dylib.display(),
-        boot::stamp_path(&plan.dylib).display()
+        recomp::stamp_path(&plan.dylib).display()
     )
 }
 
@@ -704,8 +704,8 @@ mod tests {
     fn module_dir(root: &Path, name: &str, stamp: &[u8]) -> PathBuf {
         let dir = root.join(name);
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join(boot::DYLIB), b"synthetic module").unwrap();
-        std::fs::write(boot::stamp_path(&dir.join(boot::DYLIB)), stamp).unwrap();
+        std::fs::write(dir.join(recomp::DYLIB), b"synthetic module").unwrap();
+        std::fs::write(recomp::stamp_path(&dir.join(recomp::DYLIB)), stamp).unwrap();
         dir
     }
 
@@ -737,8 +737,8 @@ mod tests {
     fn a_module_stamped_for_this_h2_and_this_disc_is_used() {
         let root = scratch("current");
         let (disc, sha) = provisioned(&root, None);
-        let xbe = boot::read_xbe(&disc).unwrap();
-        let image = module_dir(&root, "current-image", boot::build_stamp(&xbe).as_bytes());
+        let xbe = recomp::read_xbe(&disc).unwrap();
+        let image = module_dir(&root, "current-image", recomp::build_stamp(&xbe).as_bytes());
         assert_eq!(image_dir(Some(&image), &disc, &sha).unwrap(), image);
         let _ = std::fs::remove_dir_all(root);
     }
@@ -750,7 +750,7 @@ mod tests {
     fn the_bundled_module_is_used_when_its_stamp_matches_and_refused_when_not() {
         let root = scratch("bundled");
         let xbe = b"XBEH synthetic".to_vec();
-        let (disc, sha) = provisioned(&root, Some(boot::build_stamp(&xbe).as_bytes()));
+        let (disc, sha) = provisioned(&root, Some(recomp::build_stamp(&xbe).as_bytes()));
         assert_eq!(image_dir(None, &disc, &sha).unwrap(), disc.join("image"));
 
         let stale_root = scratch("bundled-stale");

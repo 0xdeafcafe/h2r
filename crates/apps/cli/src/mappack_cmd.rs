@@ -419,7 +419,7 @@ fn install_packages<R: Read + Seek>(
     let at = |comps: &[String]| comps.iter().fold(data_root.to_path_buf(), |a, c| a.join(c));
     let mut done = Installed { packages: packages.len(), ..Default::default() };
     if let Some(caches) = caches {
-        let store = boot::store_status::root(data_root);
+        let store = content::store::tags_root(data_root);
         for package in packages {
             let stem = map_stem(&package.map);
             if !dry_run {
@@ -588,7 +588,7 @@ fn stamp_text(iso: &Path, base_version: u32) -> Result<String> {
 fn already_installed(
     data: &Path, iso: &Path, base_version: u32, packages: &[MapPackage],
 ) -> bool {
-    let store = boot::store_status::root(data);
+    let store = content::store::tags_root(data);
     let cfg = vfs::Config::new(data, HALO2_TITLE);
     stamp_text(iso, base_version).is_ok_and(|want| {
         std::fs::read_to_string(data.join(STAMP)).is_ok_and(|have| have == want)
@@ -1309,7 +1309,7 @@ mod tests {
         assert!(data.join("updates/4D530064/00000303/default.xbe").is_file());
         assert_eq!(try_auto(&g, &data).unwrap().unwrap(), "already installed");
 
-        let root = boot::store_status::root(&data);
+        let root = content::store::tags_root(&data);
         assert!(stored_map(&root, "alpha"));
         fs::remove_dir_all(root.join("maps")).unwrap();
         assert!(try_auto(&g, &data).unwrap().unwrap().starts_with("installed 3 maps"));
