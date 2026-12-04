@@ -1252,6 +1252,17 @@ pub struct Scope {
     /// The ring's radius along each clip axis.
     pub radius: [f32; 2],
     pub zoom: f32,
+    /// The point of the eye's own clip space the lens shows at the ring's
+    /// centre: the centre itself for a zoom ring (the aim ray, magnified in
+    /// place), the barrel's direction for a gun's sight ([`crate::sight`]),
+    /// whose lens stands at the eyepiece and looks down the barrel.
+    pub look: [f32; 2],
+    /// The size of the lens's walk against the eye's, per axis (1 for a zoom
+    /// ring; a sight's pass is smaller, `sight.lens_scale`).
+    pub lens_scale: f32,
+    /// Whether the world outside the ring is dimmed ([`Scope::brightness`]):
+    /// a zoom ring dims it, a sight leaves it.
+    pub dims: bool,
 }
 
 /// The scope of `eye` for a zoom above 1: the ring is `scope_ring_rad`
@@ -1270,10 +1281,16 @@ pub fn scope_at(eye: &RenderCamera, aim: &AimPoint, zoom: f32) -> Option<Scope> 
     let centre = reticle_ndc(eye, aim)?;
     let [xs, ys, ..] = eye.projection_xy?;
     let t = (scope_t().ring_deg * std::f32::consts::PI / 180.0).tan();
-    Some(Scope { centre, radius: [xs * t, ys * t], zoom })
+    Some(Scope::ring(centre, [xs * t, ys * t], zoom))
 }
 
 impl Scope {
+    /// A zoom ring: the aim ray at its centre, the lens at full size, the
+    /// outside dimmed.
+    pub fn ring(centre: [f32; 2], radius: [f32; 2], zoom: f32) -> Scope {
+        Scope { centre, radius, zoom, look: centre, lens_scale: 1.0, dims: true }
+    }
+
     /// Whether a clip point is inside the ring.
     pub fn contains(&self, p: [f32; 2]) -> bool {
         let (dx, dy) = ((p[0] - self.centre[0]) / self.radius[0], (p[1] - self.centre[1]) / self.radius[1]);
@@ -1281,12 +1298,15 @@ impl Scope {
     }
 
     /// The eye's lens magnified by the zoom about the ring's centre:
-    /// `ndc' = c + zoom * (ndc - c)`. The camera stays the eye's, so only
-    /// the ring's disc is drawn with it.
+    /// `ndc' = c + zoom * (ndc - look)`, with `look` the point shown at the
+    /// centre (the centre itself for a zoom ring). The camera stays the
+    /// eye's, so only the ring's disc is drawn with it.
     pub fn lens(&self, eye: &RenderCamera) -> Option<[f32; 4]> {
         let [xs, ys, dx, dy] = eye.projection_xy?;
         let (z, c) = (self.zoom, self.centre);
-        Some([xs * z, ys * z, z * dx + c[0] * (z - 1.0), z * dy + c[1] * (z - 1.0)])
+        let l = self.look;
+        // `+ z * (look - c)` is exactly 0 for a zoom ring (look is c).
+        Some([xs * z, ys * z, z * dx + c[0] * (z - 1.0) + z * (l[0] - c[0]), z * dy + c[1] * (z - 1.0) + z * (l[1] - c[1])])
     }
 
     /// The eye's camera with the scope's lens.
@@ -1315,6 +1335,9 @@ impl Scope {
     /// from `scope_feather` lens radii out, rising to 1 at the lens's
     /// edge (1 inside it).
     pub fn brightness(&self, p: [f32; 2]) -> f32 {
+        if !self.dims {
+            return 1.0;
+        }
         let (dx, dy) = ((p[0] - self.centre[0]) / self.radius[0], (p[1] - self.centre[1]) / self.radius[1]);
         let t = ((dx * dx + dy * dy).sqrt() - 1.0).max(0.0) / scope_t().feather;
         let t = t.clamp(0.0, 1.0);
@@ -1348,7 +1371,7 @@ impl Scope {
 /// the zoomed second walk of each eye is masked to. `None` for an eye when
 /// unzoomed or the aim is not in front of it.
 pub fn scopes(retail: &RenderCamera, base: &RenderCamera, cameras: &[RenderCamera; 2]) -> [Option<Scope>; 2] {
-    scopes_in(zoomed(), drawn_cinematic(), retail, cameras, &aim_point(base))
+    crate::sight::over(scopes_in(zoomed(), drawn_cinematic(), retail, cameras, &aim_point(base)), cameras)
 }
 
 /// [`scopes`] for an explicit state: no ring unless the weapon is

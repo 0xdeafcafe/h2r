@@ -26,6 +26,18 @@ scope:
   label_bottom: 0.82
   label_height: 0.2
 
+# A raised eyepiece as a sight: the angle off the sight's axis within which an
+# eye's lens is fully open and at which it shuts, the lens pass's size against
+# the eye's, the faintest iris that draws and the engagement below which none
+# does. Where each weapon's eyepiece stands is content/vr/sights.
+sight:
+  enabled: true
+  align_full_deg: 6.0
+  align_zero_deg: 20.0
+  lens_scale: 0.5
+  min_iris: 0.2
+  floor: 0.02
+
 # Hand-aim feel: convergence, the right stick's turn, the aim filter (slow
 # cutoff, speed gain, speed smoothing), the zoomed aim and the left hand's
 # hold on a long gun's barrel.

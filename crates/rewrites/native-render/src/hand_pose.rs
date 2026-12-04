@@ -56,10 +56,12 @@ struct State {
     /// The retail grip frame `R` it moved onto the hand, and whether it was
     /// the weapon's root.
     grip: Option<(NodeMatrix, bool)>,
+    /// The weapon's root as the newest extract drew it ([`placed_root`]).
+    root: Option<NodeMatrix>,
 }
 
 static STATE: Mutex<State> =
-    Mutex::new(State { hand: None, applied: None, applied_left: None, provider: None, last: None, camera: None, grip: None });
+    Mutex::new(State { hand: None, applied: None, applied_left: None, provider: None, last: None, camera: None, grip: None, root: None });
 
 /// What the newest first-person extract applied: the retail camera the rows
 /// were composed in, the transform `X`, and where `X` carries the retail
@@ -111,6 +113,7 @@ pub fn set_gun_hand(hand: Option<GunHand>) {
         s.last = None;
         s.camera = None;
         s.grip = None;
+        s.root = None;
     }
 }
 
@@ -208,6 +211,7 @@ pub fn current_grip(camera: &Camera, weapon_root: Option<&NodeMatrix>, grip: &Gr
     s.camera = placed.map(|_| *camera);
     let from_weapon = weapon_root.is_some_and(|r| r.is_finite());
     s.grip = placed.map(|p| (p.retail_grip, from_weapon));
+    s.root = placed.map(|p| p.root);
     placed
 }
 
@@ -232,6 +236,14 @@ pub fn current_left_grip(camera: &Camera, weapon_root: Option<&NodeMatrix>, grip
 #[cfg(test)]
 fn current(camera: &Camera, weapon_root: Option<&NodeMatrix>) -> Option<NodeMatrix> {
     current_grip(camera, weapon_root, &Grip::default()).map(|p| p.x)
+}
+
+/// The right weapon's root frame as the newest extract drew it at the hand,
+/// in the world: what a root-local point of the weapon's data (the
+/// eyepiece of `content/vr/sights`) is placed by. `None` with no hand or
+/// before an extract.
+pub fn placed_root() -> Option<NodeMatrix> {
+    lock().root
 }
 
 /// The inverse of the transform the newest extract applied: what moves a

@@ -29,6 +29,7 @@ pub struct VrTuning {
     pub format: u32,
     pub hud: Hud,
     pub scope: Scope,
+    pub sight: Sight,
     pub hand_aim: HandAim,
     pub snap: Snap,
     pub limits: Limits,
@@ -44,6 +45,7 @@ impl Default for VrTuning {
             format: FORMAT,
             hud: Hud::default(),
             scope: Scope::default(),
+            sight: Sight::default(),
             hand_aim: HandAim::default(),
             snap: Snap::default(),
             limits: Limits::default(),
@@ -80,6 +82,9 @@ impl VrTuning {
             ("hud.layer_distance_m", self.hud.layer_distance_m),
             ("scope.ring_deg", self.scope.ring_deg),
             ("scope.feather", self.scope.feather),
+            ("sight.align_full_deg", self.sight.align_full_deg),
+            ("sight.align_zero_deg", self.sight.align_zero_deg),
+            ("sight.lens_scale", self.sight.lens_scale),
             ("hand_aim.converge_tau", a.converge_tau),
             ("hand_aim.zoom_release_tau", a.zoom_release_tau),
             ("hand_aim.min_cutoff", a.min_cutoff),
@@ -105,6 +110,15 @@ impl VrTuning {
         }
         if self.hud.layer_fov_deg >= 180.0 {
             return Err(format!("hud.layer_fov_deg must be under 180, not {}", self.hud.layer_fov_deg));
+        }
+        if self.sight.align_full_deg >= self.sight.align_zero_deg {
+            return Err("sight.align_full_deg is not below align_zero_deg".into());
+        }
+        if self.sight.lens_scale > 1.0 {
+            return Err(format!("sight.lens_scale must be at most 1, not {}", self.sight.lens_scale));
+        }
+        if !(0.0..1.0).contains(&self.sight.min_iris) {
+            return Err(format!("sight.min_iris must be in 0..1, not {}", self.sight.min_iris));
         }
         if !(0.0..1.0).contains(&a.turn_dead) {
             return Err(format!("hand_aim.turn_dead must be in 0..1, not {}", a.turn_dead));
@@ -176,6 +190,34 @@ pub struct Scope {
 impl Default for Scope {
     fn default() -> Self {
         Self { ring_deg: 9.0, dim: 0.35, art_scale: 1.25, feather: 0.35, label_font: 6, label_right: 0.55, label_bottom: 0.82, label_height: 0.2 }
+    }
+}
+
+/// The gun's scope as a sight (`native_render::sight`): the lens a raised
+/// eyepiece shows an eye. Where the eyepiece stands and how near it must be
+/// is per weapon (`content/vr/sights`); these are what every weapon shares.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Sight {
+    /// Whether a raised eyepiece zooms an eye at all.
+    pub enabled: bool,
+    /// The angle between the sight's axis and the line from the eye to the
+    /// eyepiece within which the lens is fully open, degrees.
+    pub align_full_deg: f32,
+    /// The angle at and past which the lens is shut, degrees.
+    pub align_zero_deg: f32,
+    /// The lens pass's size against the eye's, per axis (0 to 1).
+    pub lens_scale: f32,
+    /// The fraction of the eyepiece's radius the lens shows at the faintest
+    /// engagement that draws (it opens to 1).
+    pub min_iris: f32,
+    /// The engagement below which no lens is drawn.
+    pub floor: f32,
+}
+
+impl Default for Sight {
+    fn default() -> Self {
+        Self { enabled: true, align_full_deg: 6.0, align_zero_deg: 20.0, lens_scale: 0.5, min_iris: 0.2, floor: 0.02 }
     }
 }
 
@@ -408,6 +450,8 @@ mod tests {
         assert_eq!((t.hud.layer_fov_deg, t.hud.layer_distance_m), (70.0, 1.2));
         assert_eq!(t.scope.ring_deg * std::f32::consts::PI / 180.0, 9.0 * std::f32::consts::PI / 180.0);
         assert_eq!((t.scope.dim, t.scope.art_scale, t.scope.feather, t.scope.label_font), (0.35, 1.25, 0.35, 6));
+        assert_eq!((t.sight.enabled, t.sight.align_full_deg, t.sight.align_zero_deg), (true, 6.0, 20.0));
+        assert_eq!((t.sight.lens_scale, t.sight.min_iris, t.sight.floor), (0.5, 0.2, 0.02));
         assert_eq!((t.scope.label_right, t.scope.label_bottom, t.scope.label_height), (0.55, 0.82, 0.2));
         let a = t.hand_aim;
         assert_eq!((a.min_distance, a.converge_tau, a.absorb_eps), (0.5, 0.08, 0.35));
@@ -449,6 +493,8 @@ mod tests {
         assert!(VrTuning::parse("hud:\n  distance_m: 0\n").unwrap_err().contains("hud.distance_m"));
         assert!(VrTuning::parse("hand_aim:\n  turn_dead: 1.0\n").is_err());
         assert!(VrTuning::parse("snap:\n  cone_deg: .nan\n").is_err());
+        assert!(VrTuning::parse("sight:\n  align_full_deg: 30.0\n").is_err());
+        assert!(VrTuning::parse("sight:\n  lens_scale: 1.5\n").is_err());
     }
 
     /// A value `set` puts in force is the one `get` reads, and `reset` undoes it.
