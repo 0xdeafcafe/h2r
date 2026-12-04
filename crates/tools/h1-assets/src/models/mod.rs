@@ -123,6 +123,42 @@ pub fn player_weapon_types(map: &h1map::H1Map) -> Result<Vec<(String, String)>> 
         .map_err(|e| Error::Invalid(format!("{}: {}: {e}", map.header().name, tag.name)))
 }
 
+/// The graph the `antr` `tag` inherits: a cinematic graph
+/// (`cinematics\animations\<character>\...`) animates the character whose
+/// own graph is `characters\<character>\<character>`, which holds the idle,
+/// talk and movement actions the cinematic graph lacks. V: a retail
+/// cinematic graph inherits its character's graph (01b, 03a, 07a). `None`
+/// for a graph that is not a cinematic one, whose character graph has no
+/// node block of its own, or whose animations are of another skeleton.
+pub fn graph_parent(map: &h1map::H1Map, tag: &h1map::Tag) -> Result<Option<h1map::Tag>> {
+    let name = tag.name.replace('/', "\\").to_ascii_lowercase();
+    let Some(rest) = name.strip_prefix("cinematics\\animations\\") else {
+        return Ok(None);
+    };
+    let Some((character, _)) = rest.split_once('\\') else {
+        return Ok(None);
+    };
+    let parent_name = format!("characters\\{character}\\{character}");
+    let Some(parent) = map.find(h1map::Group::new(b"antr"), &parent_name) else {
+        return Ok(None);
+    };
+    let read = |t: &h1map::Tag| -> Result<h1::Graph> {
+        h1::Graph::read(map, tag_address(map, t, b"antr")?)
+            .map_err(|e| Error::Invalid(format!("{}: {}: {e}", map.header().name, t.name)))
+    };
+    let (child, parent_graph) = (read(tag)?, read(parent)?);
+    let same = |g: &h1::Graph| {
+        g.animations
+            .first()
+            .map(|a| (a.node_list_checksum, a.node_count))
+    };
+    if parent_graph.nodes.is_empty() || same(&child).is_none() || same(&child) != same(&parent_graph)
+    {
+        return Ok(None);
+    }
+    Ok(Some(parent.clone()))
+}
+
 /// [`graph_from_map`] with what the animated object adds
 /// ([`jmad::GraphOptions`]: a vehicle's mass point markers).
 pub fn graph_from_map_with(

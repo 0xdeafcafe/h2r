@@ -64,6 +64,14 @@ pub struct GraphReport {
     /// the converted model ([`GraphOptions::mass_point_markers`]). The
     /// object converter refuses a graph with any (a named error).
     pub suspension_without_marker: Vec<String>,
+    /// The graph's own name tree as written, before it inherits any
+    /// ([`GraphOptions::parents`]): what a graph that names this one as a
+    /// parent copies. Each level is in name order.
+    pub tree: Actions,
+    /// The graph's own overlays as written, by `(mode, class, type)`.
+    pub overlays: Overlays,
+    /// The graph's own node count.
+    pub nodes: usize,
 }
 
 /// What converting a graph needs from the object it animates.
@@ -74,6 +82,39 @@ pub struct GraphOptions {
     /// graph's suspension names its mass points by index; Halo 2's names a
     /// marker ([`VEHICLE_SUSPENSION_LEN`]).
     pub mass_point_markers: Vec<Option<String>>,
+    /// The graphs this one inherits (graph `+0x4c`), in order. A cinematic
+    /// graph holds only its scene's clips; the character's idle, talk and
+    /// movement actions live in the character's own graph, which the
+    /// cinematic graph names as its parent ([`Parent`]).
+    pub parents: Vec<Parent>,
+}
+
+/// A graph this one inherits.
+#[derive(Clone, Debug)]
+pub struct Parent {
+    /// The parent's converted `jmad` tag.
+    pub id: map::TagId,
+    /// The parent's [`GraphReport`]: its name tree and node count. A
+    /// parent with another node count is not inherited (its node map would
+    /// not be the identity).
+    pub report: GraphReport,
+}
+
+/// Inheritance element (graph `+0x4c`, `0x20` each). V (`01b_spacestation`,
+/// `03a_oldmombasa`, `07a_highcharity` retail graphs): `+0` the parent's
+/// `jmad`, `+8` a block of one `i16` per parent node (the child's node
+/// for it, the identity for every retail element), `+0x10` a block of
+/// `u32` words, one bit per node, all set, `+0x18` the float 1.0, `+0x1c`
+/// zero.
+const INHERITANCE_LEN: usize = 0x20;
+
+/// An action or overlay entry that names an inherited graph's animation
+/// rather than this graph's own: the entry's index is `(parent + 1) << 16
+/// | animation`. The element's graph index is the parent's position in
+/// the inheritance block (E: `0x001db170` and its callers read an
+/// action's `+4` as a graph index, -1 for the graph itself).
+const fn inherited(parent: usize, animation: usize) -> usize {
+    (parent + 1) << 16 | animation
 }
 
 /// A vehicle graph's suspension element (graph `+0x3c`, `0x28` each). E:
@@ -349,12 +390,12 @@ pub(crate) fn is_first_person(g: &Graph) -> bool {
             .all(|a| a.name.split(' ').next() == Some(crate::models::names::FIRST_PERSON))
 }
 
-type Actions =
+pub type Actions =
     BTreeMap<String, BTreeMap<String, BTreeMap<String, Vec<(String, usize)>>>>;
 
 /// `(mode, class, type)` -> that type's overlay animations, `(name,
 /// animation index)`.
-pub(crate) type Overlays = BTreeMap<(String, String, String), Vec<(String, usize)>>;
+pub type Overlays = BTreeMap<(String, String, String), Vec<(String, usize)>>;
 
 /// A first-person graph's overlay animations (Halo 1 type 1: `moving`,
 /// `overlays`, the needler's `ammunition`, the plasma pistol's
@@ -570,8 +611,53 @@ fn vehicle_plan(
 /// (this graph), the animation index.
 fn action_block((action, index): &(String, usize)) -> Block {
     let mut b = Block::zeroed(ACTION_LEN);
-    b.string_id(0, action).put_i16(4, -1).put_i16(6, *index as i16);
+    let graph = match *index >> 16 {
+        0 => -1,
+        p => (p - 1) as i16,
+    };
+    b.string_id(0, action)
+        .put_i16(4, graph)
+        .put_i16(6, (*index & 0xffff) as i16);
     b
+}
+
+/// Adds to `tree` and `overlays` every action and overlay of `parent` the
+/// graph does not hold under that name, as an entry naming the parent's
+/// animation ([`inherited`]). The graph's own entries win; an earlier
+/// parent wins over a later one.
+fn inherit(tree: &mut Actions, overlays: &mut Overlays, parent: &GraphReport, k: usize) {
+    for (mode, classes) in &parent.tree {
+        for (class, types) in classes {
+            for (kind, actions) in types {
+                let own = tree
+                    .entry(mode.clone())
+                    .or_default()
+                    .entry(class.clone())
+                    .or_default()
+                    .entry(kind.clone())
+                    .or_default();
+                for (name, index) in actions {
+                    if !own.iter().any(|(n, _)| n == name) {
+                        own.push((name.clone(), inherited(k, *index)));
+                    }
+                }
+            }
+        }
+    }
+    for (key, entries) in &parent.overlays {
+        tree.entry(key.0.clone())
+            .or_default()
+            .entry(key.1.clone())
+            .or_default()
+            .entry(key.2.clone())
+            .or_default();
+        let own = overlays.entry(key.clone()).or_default();
+        for (name, index) in entries {
+            if !own.iter().any(|(n, _)| n == name) {
+                own.push((name.clone(), inherited(k, *index)));
+            }
+        }
+    }
 }
 
 /// Converts a Halo 1 animation graph. A graph without its own node block
@@ -748,6 +834,18 @@ pub(crate) fn convert_graph_for(
             .or_default()
             .extend(plan.slot_overlays.iter().cloned());
     }
+    report.tree = tree.clone();
+    report.overlays = overlays.clone();
+    report.nodes = nodes;
+    let mut inheritance = Vec::new();
+    for parent in &opts.parents {
+        if parent.report.nodes != nodes {
+            continue;
+        }
+        let k = inheritance.len();
+        inherit(&mut tree, &mut overlays, &parent.report, k);
+        inheritance.push(parent.id);
+    }
     while resource.len() % 0x200 != 0 {
         resource.push(0);
     }
@@ -880,6 +978,31 @@ pub(crate) fn convert_graph_for(
     if !plan.object_overlays.is_empty() {
         let n = plan.object_overlays.len() as u32;
         h.block(0x44, n, array(plan.object_overlays, OBJECT_OVERLAY_LEN));
+    }
+    if !inheritance.is_empty() {
+        let elements = inheritance
+            .iter()
+            .map(|&id| {
+                let mut e = Block::zeroed(INHERITANCE_LEN);
+                e.tag_ref(0, id);
+                let mut map_ = Block::zeroed(2 * nodes);
+                for n in 0..nodes {
+                    map_.put_u16(2 * n, n as u16);
+                }
+                e.block(8, nodes as u32, map_);
+                let words = nodes.div_ceil(32);
+                let mut flags = Block::zeroed(4 * words);
+                for w in 0..words {
+                    let bits = (nodes - 32 * w).min(32);
+                    let v = if bits == 32 { u32::MAX } else { (1u32 << bits) - 1 };
+                    flags.put_u32(4 * w, v);
+                }
+                e.block(0x10, words as u32, flags);
+                e.put_f32(0x18, 1.0);
+                e
+            })
+            .collect::<Vec<_>>();
+        h.block(0x4c, elements.len() as u32, array(elements, INHERITANCE_LEN));
     }
     h.block(0xac, 1, res);
     Ok((

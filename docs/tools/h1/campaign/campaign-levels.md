@@ -424,8 +424,10 @@ every placement's flags against Halo 1's; `h1_placement_flags` and
 
 **Needs a game run (cutscenes):** that Halo 2's decoders play Halo 1's
 version-4 event streams and unit control data as recorded; that
-`custom_animation` takes a converted graph on a converted biped (node
-list checksums are Halo 1's on both); every identified builtin's
+`custom_animation` takes a converted graph on a converted biped (the
+bind needs the graph's node count to equal the model's, E `0x001cb0d0`,
+and the cinematic graph inherits the character's, so its idle and talk
+actions stay reachable: models-animation.md, "Inheritance"); every identified builtin's
 behaviour (they are found by position and signature, E only for the
 recordings and vehicle hover); the dialogue sleeps lining up with the converted sounds.
 

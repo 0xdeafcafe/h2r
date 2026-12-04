@@ -2174,6 +2174,7 @@ fn a_vehicle_graph_takes_halo_2s_vehicle_layout() {
     let g = vehicle_graph();
     let opts = jmad::GraphOptions {
         mass_point_markers: vec![None, Some("tire_back_left".into())],
+        ..Default::default()
     };
     let (out, report) = jmad::convert_graph_with(&g, None, &opts).unwrap();
     assert_eq!(report.suspension_without_marker, ["suspension left back"]);
@@ -2589,6 +2590,69 @@ fn bloodgulch_player_frame_data() {
         count += 1;
     }
     assert_eq!(count, 12, "cyborg and eleven first-person graphs");
+}
+
+/// A graph that names a parent inherits its actions: the child's own win,
+/// the parent's others are entries that name the parent's animation by its
+/// graph index (`0`, the parent's place in the inheritance block, `+0x4c`)
+/// and index in the parent, and the block holds the parent's datum, an
+/// identity node map and an all-set flag word per 32 nodes (V: retail
+/// cinematic graphs, `01b_spacestation` and others).
+#[test]
+fn a_graph_inherits_its_parents_actions_that_it_lacks() {
+    let (img, at) = synthetic_graph();
+    let mut parent = h1::Graph::read(&img, at).unwrap();
+    parent.animations[0].name = "stand pistol idle".into();
+    parent.animations[1].name = "stand pistol throw-grenade".into();
+    let mut child = parent.clone();
+    child.animations[1].name = "stand pistol turn-left".into();
+
+    let (parent_out, parent_report) = jmad::convert_graph(&parent, None).unwrap();
+    let mut set = TagSet::new(CacheType::Multiplayer, "h1test", "invented\\h1test");
+    let parent_id = parent_out.install(&mut set, "invented\\parent").unwrap();
+    let opts = jmad::GraphOptions {
+        parents: vec![jmad::Parent {
+            id: parent_id,
+            report: parent_report,
+        }],
+        ..Default::default()
+    };
+    let (child_out, _) = jmad::convert_graph_with(&child, None, &opts).unwrap();
+    let id = child_out.install(&mut set, "invented\\graph").unwrap();
+    let (bytes, _) = set.build().unwrap();
+    let mut map = Map::from_reader(Cursor::new(bytes.clone())).unwrap();
+    let base = map.tag(id).unwrap().location.unwrap().address;
+    let b = map.read_tag_bytes(id).unwrap();
+    let strings = map.strings().to_vec();
+    let raw = Raw32 { b, base, strings, map: bytes };
+
+    let names = jmad::animation_names(&parent);
+    let (idle, throw) = (&names[0].0, &names[1].0);
+    let turn = &jmad::animation_names(&child)[1].0;
+    assert_eq!(raw.w(base + 0x4c), 1, "one inheritance element");
+    // The element: the parent's datum, an identity map of 3 nodes, one
+    // flag word with 3 bits set, 1.0.
+    let e = raw.w(base + 0x50);
+    assert_eq!(raw.w(e + 4), parent_id.0);
+    assert_eq!(raw.w(e + 8), 3);
+    assert_eq!(raw.w(e + 0x10), 1);
+    assert_eq!(raw.f(e + 0x18), 1.0);
+    assert_eq!(raw.w(raw.w(e + 0x14)), 0b111);
+    let find = |n: &crate::models::names::H2Name| {
+        let t = raw.ty([&n.mode, &n.class, &n.kind]).expect("type");
+        let (_, a) = raw
+            .level(t + 4, 8)
+            .into_iter()
+            .find(|(s, _)| *s == n.action)
+            .expect("action");
+        ((raw.w(a + 4) & 0xffff) as i16, (raw.w(a + 4) >> 16) as i16)
+    };
+    // The parent's idle is the child's own animation 0 (graph -1); the
+    // parent's throw-grenade is inherited (graph 0, animation 1); the
+    // child's own turn-left is its animation 1.
+    assert_eq!(find(idle), (-1, 0));
+    assert_eq!(find(throw), (0, 1));
+    assert_eq!(find(turn), (-1, 1));
 }
 
 mod campaign_bipeds;
