@@ -1,8 +1,8 @@
 //! What the models and the Theater host view read of a map's resources and
 //! guest memory without naming the render glue
-//! (docs/dev/crate-structure.md, "The game crate split"): raw resource reads
+//! (docs/dev/crate-structure.md, "The `game` split"): raw resource reads
 //! over the map and its shared maps, a read-only view of the guest's memory,
-//! and the image decode. `native_world_glue` re-exports them at its old path.
+//! the active BSP's index and the image decode. `native_world_glue` re-exports them at its old path.
 
 use guest_layout::memory::GuestMemory;
 
@@ -26,4 +26,14 @@ impl tags::geometry::RawSource for Raw {
             .read(pointer.file, pointer.offset, size)
             .map_err(|_| tags::Error::MissingResource(pointer.file))
     }
+}
+
+/// The active structure BSP's index in the scenario's BSP block: the
+/// game globals' (`guest_layout::points::GAME_GLOBALS`) `i16` at `+2`, as
+/// `0x0011c1b0` and `0x00137d40` index the block with it
+/// (`live_telemetry::layout::GLOBALS_ACTIVE_BSP`). `None` when negative
+/// or unread.
+pub fn active_bsp_index(mem: &dyn GuestMemory) -> Option<u16> {
+    let globals = mem.u32(guest_layout::points::GAME_GLOBALS.base).ok().filter(|&g| g != 0)?;
+    u16::try_from(mem.u16(globals + 2).ok()? as i16).ok()
 }

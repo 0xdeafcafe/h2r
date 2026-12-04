@@ -97,15 +97,8 @@ fn current() -> Option<Shared> {
     CURRENT.lock().unwrap_or_else(|e| e.into_inner()).upgrade()
 }
 
-/// A palette object's proposed pose. A carried object names its live body
-/// so the object stage can replace that draw with the preview.
 #[cfg(any(feature = "gpu", test))]
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct PlacementGhost {
-    pub(crate) definition: u32,
-    pub(crate) place: game_markers::Place,
-    pub(crate) handle: Option<u32>,
-}
+pub(crate) use crate::forge_view::PlacementGhost;
 
 #[cfg(feature = "gpu")]
 pub(crate) fn placement_ghost() -> Option<PlacementGhost> {

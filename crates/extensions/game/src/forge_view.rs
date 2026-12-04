@@ -1,5 +1,5 @@
 //! What the rules and the Forge read of each other without naming each
-//! other (docs/dev/crate-structure.md, "The game crate split"): whether the
+//! other (docs/dev/crate-structure.md, "The `game` split"): whether the
 //! local player flies a Forge monitor, which local user the monitor's HUD
 //! is for, and the bodies a film's monitor records give. The Forge and
 //! Theater put their answers in at registration
@@ -29,6 +29,33 @@ pub struct Film {
     pub active: fn() -> bool,
     pub draws: FilmDraws,
 }
+
+/// A palette object's proposed pose. A carried object names its live body
+/// so the object stage can replace that draw with the preview.
+#[cfg(any(feature = "gpu", test))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlacementGhost {
+    pub definition: u32,
+    pub place: game_markers::Place,
+    pub handle: Option<u32>,
+}
+
+/// What the native renderer's HUD and object stages read of the Forge,
+/// put in at registration: `crate::forge_controls::{hud_biped, parked}`,
+/// `crate::monitor_model::gpu::appearance_view`,
+/// `crate::forge_glue::{dev_view::dev_model_path, placement_ghost}`.
+#[cfg(feature = "gpu")]
+#[derive(Clone, Copy)]
+pub struct Render {
+    pub hud_biped: fn(u32) -> Option<u32>,
+    pub parked: fn() -> Option<u32>,
+    pub appearance_view: fn(&mut dyn guest_layout::GuestMemory, [u16; 4], &frame_scene::OverlayModelView),
+    pub dev_model_path: fn(&str) -> Option<String>,
+    pub placement_ghost: fn() -> Option<PlacementGhost>,
+}
+
+#[cfg(feature = "gpu")]
+static RENDER: OnceLock<Render> = OnceLock::new();
 
 static MONITOR: OnceLock<fn() -> bool> = OnceLock::new();
 static FILM: OnceLock<Film> = OnceLock::new();
@@ -71,4 +98,55 @@ pub fn film_draws(bodies: &Bodies, rgb: &dyn Fn(u8) -> [u8; 3]) -> Vec<Draw> {
     #[cfg(test)]
     installed();
     FILM.get().map_or_else(Vec::new, |f| (f.draws)(bodies, rgb))
+}
+
+/// Puts in what the renderer reads of the Forge.
+#[cfg(feature = "gpu")]
+pub fn set_render(r: Render) {
+    let _ = RENDER.set(r);
+}
+
+#[cfg(feature = "gpu")]
+fn render() -> Option<&'static Render> {
+    #[cfg(test)]
+    installed();
+    RENDER.get()
+}
+
+/// The biped whose HUD kit widgets the Forge body `unit` uses; none with
+/// no Forge.
+#[cfg(feature = "gpu")]
+pub fn hud_biped(unit: u32) -> Option<u32> {
+    render().and_then(|r| (r.hud_biped)(unit))
+}
+
+/// The biped the Forge's park hides, while one is; none with no Forge.
+#[cfg(feature = "gpu")]
+pub fn parked() -> Option<u32> {
+    render().and_then(|r| (r.parked)())
+}
+
+/// Queues the profile screen's monitor-look picture in a model widget; adds
+/// nothing with no Forge.
+#[cfg(feature = "gpu")]
+pub fn appearance_view(
+    mem: &mut dyn guest_layout::GuestMemory,
+    bounds: [u16; 4],
+    view: &frame_scene::OverlayModelView,
+) {
+    if let Some(r) = render() {
+        (r.appearance_view)(mem, bounds, view);
+    }
+}
+
+/// The shared dev twin of a block-out model path; none with no Forge.
+#[cfg(feature = "gpu")]
+pub fn dev_model_path(path: &str) -> Option<String> {
+    render().and_then(|r| (r.dev_model_path)(path))
+}
+
+/// The palette object being placed; none with no Forge.
+#[cfg(feature = "gpu")]
+pub fn placement_ghost() -> Option<PlacementGhost> {
+    render().and_then(|r| (r.placement_ghost)())
 }

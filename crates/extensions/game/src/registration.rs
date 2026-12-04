@@ -89,6 +89,14 @@ pub fn register_mode_hooks() {
     // monitors (`crate::theater::forge_film`).
     mh::set_forge(mh::Forge { staged_nav: crate::forge_glue::nav::staged });
     crate::forge_view::set_monitor(crate::forge_controls::monitor);
+    #[cfg(feature = "gpu")]
+    crate::forge_view::set_render(crate::forge_view::Render {
+        hud_biped: crate::forge_controls::hud_biped,
+        parked: crate::forge_controls::parked,
+        appearance_view: crate::monitor_model::gpu::appearance_view,
+        dev_model_path: crate::forge_glue::dev_view::dev_model_path,
+        placement_ghost: crate::forge_glue::placement_ghost,
+    });
     crate::forge_view::set_film(crate::forge_view::Film {
         active: crate::theater::forge_film::active,
         draws: |bodies, rgb| crate::theater::forge_film::draws(bodies, rgb),

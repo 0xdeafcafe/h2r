@@ -1,5 +1,5 @@
 //! How a model preview puts a stage in the frame without naming the render
-//! glue (docs/dev/crate-structure.md, "The game crate split"): a typed stage
+//! glue (docs/dev/crate-structure.md, "The `game` split"): a typed stage
 //! at its slot of the guest view the frame step is in, and encoder commands
 //! as stage work. `native_targets_glue` re-exports both at its old path.
 

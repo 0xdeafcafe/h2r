@@ -301,16 +301,10 @@ SPLIT_BREAKS = {
         "skulls_custom>h1_hud_text touch_glue>h1_hud_text firefight>h1_hud_text forge_glue>h1_hud_text "
         "cheats>forge_glue grunt_carry_glue>forge_glue hand_aim_glue>forge_glue head_look_glue>forge_glue "
         "variant_weapons>pogo_mode",
-    "B3 world-read types": "skulls_model>native_world_glue monitor_model>native_world_glue "
-        "superbounce_mode>native_world_glue theater>native_world_glue "
-        "pogo_skeleton>native_world_glue",
     "B4 encode_png": "frame_writer>render_glue vr_capture>render_glue theater>render_glue",
     "B5 frame sink": "presents>frame_writer render_glue>frame_writer",
-    "B6 preview targets": "skulls_model>native_targets_glue monitor_model>native_targets_glue",
     "B7 weapon origin": "aim_hit>h1_hud_text pickup_cue>h1_hud_text grunt_carry_glue>h1_hud_text "
         "hand_aim_glue>h1_hud_text head_look_glue>h1_hud_text",
-    "B8 forge view": "native_hud_glue>forge_controls native_hud_glue>forge_hud native_hud_glue>monitor_model "
-        "native_objects_glue>forge_controls native_objects_glue>forge_glue",
     "B9 rules gate/header": "lobby_mode>rules rules_gate>rules rules_header>rules "
         "community_variants>rules "
         "superbounce_mode>rules game_variants>rules variant_page>rules live_glue>rules loaded_map>rules "

@@ -1,7 +1,7 @@
 //! What core asks of the game's modes, answered by their installs: the
 //! Firefight runtime, the Superbounce mode and its verifier, and the
 //! Forge's staged nav. Core names none of them
-//! (docs/dev/crate-structure.md, "The game crate split"): each mode's
+//! (docs/dev/crate-structure.md, "The `game` split"): each mode's
 //! functions are put in here by `crate::registration::register_mode_hooks`,
 //! next to the mode's own install, and core calls them through the
 //! accessors below.

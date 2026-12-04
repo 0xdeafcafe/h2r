@@ -78,8 +78,17 @@ by `registration::register_mode_hooks`: `crates/extensions/game/src/mode_hooks.r
 holds what core calls on Firefight, the Superbounce mode and its verifier,
 and the Forge's staged nav (a hook not put in is a `logging::gap!` and the
 call does nothing); `forge_view.rs` holds whether the local player flies
-the Forge monitor, the monitor's HUD user and the bodies a film's monitor
-records give (none put in means no Forge or no film).
+the Forge monitor, the monitor's HUD user, the bodies a film's monitor
+records give and, under `gpu`, what the native HUD and object stages read of
+the Forge (the HUD biped, the parked biped, the profile page's monitor
+picture, a block-out's dev twin and the placement ghost); none put in means
+no Forge or no film.
+
+`world_read.rs` holds the world reads the models and Theater's host view
+share with the render glue (`Raw`, `ReadMemory`, `decode_image`,
+`active_bsp_index`) and `preview_targets.rs` the frame stage push the model
+previews use (`push`, `encoded`); `native_world_glue` and
+`native_targets_glue` re-export them.
 
 ### W3. The Halo 1 merge
 

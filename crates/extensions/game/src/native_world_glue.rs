@@ -1286,19 +1286,9 @@ pub fn palettes_hold(used: &StagePalettes, bound: &dyn Fn(usize) -> Option<Vec<u
 
 // `Raw` and `ReadMemory` live in `crate::world_read`, where the models that
 // are not render glue read them too.
-pub use crate::world_read::{Raw, ReadMemory};
+pub use crate::world_read::{Raw, ReadMemory, active_bsp_index};
 
 /// Loads the world of map `name`'s BSP whose tag data sits at `bsp`.
-/// The active structure BSP's index in the scenario's BSP block: the
-/// game globals' (`guest_layout::points::GAME_GLOBALS`) `i16` at `+2`, as
-/// `0x0011c1b0` and `0x00137d40` index the block with it
-/// (`live_telemetry::layout::GLOBALS_ACTIVE_BSP`). `None` when negative
-/// or unread.
-pub fn active_bsp_index(mem: &dyn GuestMemory) -> Option<u16> {
-    let globals = mem.u32(guest_layout::points::GAME_GLOBALS.base).ok().filter(|&g| g != 0)?;
-    u16::try_from(mem.u16(globals + 2).ok()? as i16).ok()
-}
-
 /// Which of the scenario's BSPs (`addresses`: each one's load address, in
 /// block order) is the active one: the game's index, when that BSP loads
 /// at the active BSP's address. Not the first BSP at that address: a
