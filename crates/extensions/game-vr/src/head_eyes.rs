@@ -123,6 +123,7 @@ impl gfx::readback::RowSink for Landing {
 /// worker then writes the mapped rows straight into one of its pool
 /// buffers ([`frame_in`] takes the picture from the slot). `None` on the
 /// ffmpeg sidecar's path, which gets the rows in a `Vec`.
+#[cfg(feature = "gpu")]
 pub fn landing() -> Option<(Box<dyn gfx::readback::RowSink>, Slot)> {
     #[cfg(all(feature = "head-eyes", target_os = "macos"))]
     {
@@ -2100,6 +2101,7 @@ mod tests {
 
     /// With no in-process session live there is no pool to write into: the
     /// readback keeps its `Vec`.
+    #[cfg(feature = "gpu")]
     #[test]
     fn no_session_lends_no_landing() {
         assert!(landing().is_none());
