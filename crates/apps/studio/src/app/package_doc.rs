@@ -22,12 +22,15 @@ use ::workspace::{
     check_set, forbidden_files, lock_findings, read_lock, scope_of, store_findings,
 };
 use content::package::{
-    ALWAYS_ON, Credit, Header, Item, Kind, LOCK_FILE, MANIFEST_FILE, Manifest, MapScope, PACKAGE_FORMAT,
+    ALWAYS_ON, Credit, Header, Item, Kind, LOCK_FILE, MANIFEST_FILE, Manifest, MapScope, Maps, PACKAGE_FORMAT,
     SET_FILE, Set, SetFile, valid_slug,
 };
 use serde_json::{Value, json};
 
 use super::assets::read_set;
+
+mod field_patch;
+pub(crate) use field_patch::put_field_patch;
 
 /// The edit target's file under `<data>/packages/`: the package id and a
 /// newline.
@@ -517,7 +520,7 @@ pub(super) fn put_sound(
     let wav = ::workspace::import::read_wav(bytes).map_err(|e| Refused(e.to_string()))?;
     ::workspace::import::encode(&wav).map_err(|e| Refused(e.to_string()))?;
     let dir = known(data).local(id)?.1;
-    put_source(data, id, Kind::Sound, Some(&dir.join(&source)), &source, tag, bytes).map(|(path, _)| path)
+    put_source(data, id, Kind::Sound, Some(&dir.join(&source)), &source, tag.map(|t| (t, Maps::default())), bytes).map(|(path, _)| path)
 }
 
 fn put_source(
@@ -526,9 +529,10 @@ fn put_source(
     kind: Kind,
     origin: Option<&Path>,
     suggested: &str,
-    tag: Option<String>,
+    binding: Option<(String, Maps)>,
     bytes: &[u8],
 ) -> Res<(PathBuf, usize)> {
+    let (tag, maps) = binding.unzip();
     let k = known(data);
     let (loaded, dir) = k.local(id)?;
     let mut manifest = loaded.package.manifest.clone();
@@ -581,7 +585,7 @@ fn put_source(
     if existing.is_none() {
         manifest.items.push(Item {
             kind, source: Some(source.clone()), inputs: Vec::new(), tag,
-            maps: Default::default(), replaces: None, was: None, like: None,
+            maps: maps.unwrap_or_default(), replaces: None, was: None, like: None,
         });
     }
     let write = |bytes: &[u8]| content::store::write_atomic(&path, bytes);
@@ -609,6 +613,10 @@ fn changed(id: &str, loaded: &Loaded) -> Value {
 
 /// `package.new`: an empty package folder with its manifest and lock.
 pub fn new(data: &Path, id: &str, name: &str) -> Res {
+    new_with_item(data, id, name, None)
+}
+
+fn new_with_item(data: &Path, id: &str, name: &str, first: Option<(Item, &[u8])>) -> Res {
     if !valid_slug(id) {
         return Err(Params(format!(
             "{id:?} is not a package id: lowercase letters, digits and '-'"
@@ -635,11 +643,16 @@ pub fn new(data: &Path, id: &str, name: &str) -> Res {
             features: Vec::new(),
         },
         credit: Credit::default(),
-        items: Vec::new(),
+        items: first.iter().map(|(item, _)| item.clone()).collect(),
     };
     manifest.validate().map_err(|e| Params(e.to_string()))?;
-    std::fs::create_dir_all(&dir).map_err(|e| Failed(format!("{}: {e}", dir.display())))?;
+    std::fs::create_dir_all(root(data)).and_then(|()| std::fs::create_dir(&dir)).map_err(|e| Failed(format!("{}: {e}", dir.display())))?;
     let made = (|| -> Res<Loaded> {
+        if let Some((item, bytes)) = first {
+            let source = item.source.expect("the first patch has a source");
+            content::store::write_atomic(&dir.join(&source), bytes)
+                .map_err(|e| Failed(format!("{source}: {e}")))?;
+        }
         let path = dir.join(MANIFEST_FILE);
         std::fs::write(&path, manifest.to_toml())
             .map_err(|e| Failed(format!("{}: {e}", path.display())))?;
@@ -1216,6 +1229,10 @@ pub fn build(
             .map_err(|e| format!("{}: {e}", base.path.display()))
             .and_then(|bytes| build_map(&bytes, &packages, &target));
         let mut r = match built {
+            Ok((_, report)) if !report.packages.iter().any(|(p, count)| p == id && *count > 0) => {
+                if only_touched { continue; }
+                row(false, Vec::new())
+            }
             Ok((bytes, report)) => {
                 let mut problems = Vec::new();
                 if let Some(dir) = out {
@@ -1338,9 +1355,13 @@ impl super::App {
         use studio_proto::method as m;
 
         let answer = packages::call(self, method, &P(&params)).and_then(|reply| {
-            if method == m::PACKAGE_NEW && let Some(id) = reply["id"].as_str() {
-                packages::call(self, m::PACKAGE_TARGET, &P(&json!({"id": id})))?;
-                self.open_package_document(id);
+            if let Some(id) = reply["id"].as_str() {
+                if method == m::PACKAGE_NEW {
+                    packages::call(self, m::PACKAGE_TARGET, &P(&json!({"id": id})))?;
+                }
+                if matches!(method, m::PACKAGE_NEW | m::PACKAGE_PATCH_ADD) {
+                    self.open_package_document(id);
+                }
             }
             Ok(reply)
         });

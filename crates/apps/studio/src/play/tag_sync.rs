@@ -986,7 +986,7 @@ impl super::Play {
     /// Where the game view's changes go: Studio's own game, an attached
     /// one (in Edit or not), or none.
     pub(crate) fn live_target(&self) -> Target {
-        if !self.is_paired() {
+        if !self.is_paired() || (self.own_game() && self.package_preview.is_some()) {
             Target::Off
         } else if self.own_game() {
             Target::Own
@@ -1471,6 +1471,19 @@ mod fan_out_tests {
 
     /// A field write to the own game is one `edit.batch`, sent with no
     /// click, and one Preview re-read.
+    #[test]
+    fn a_package_preview_keeps_draft_fields_and_host_changes_out_of_the_game() {
+        let (_t, game, mut app, mut play, reloads) = paired("package-fields", true);
+        play.package_preview = Some(crate::play::launch::PackageMap::new("example").unwrap());
+        assert!(play.map_refusal(&app).unwrap().contains("built package"));
+        speed(&mut app);
+        app.live.emit(Change::host(Host::Shader, json!({}), "draft shader"));
+        frames(&mut play, &mut app, 4);
+        assert!(game.calls("edit.batch").is_empty());
+        assert_eq!(reloads.load(Ordering::SeqCst), 0);
+        assert!(delivered(&app, View::Game, Class::Field).is_empty());
+    }
+
     #[test]
     fn a_field_write_is_one_batch_in_the_own_game() {
         let (_t, game, mut app, mut play, _) = paired("fan-field-own", true);

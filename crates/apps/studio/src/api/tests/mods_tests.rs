@@ -305,6 +305,66 @@ fn a_diff_lists_the_changes_per_asset_and_a_fork_shows_for_its_map_only() {
 }
 
 #[test]
+fn scoped_patch_diff_resolves_the_tag_on_each_map_and_in_an_earlier_package() {
+    let (t, mut app, mut api) = setup("mods-diff-scoped");
+    let maps = t.path("maps");
+    std::fs::create_dir_all(&maps).unwrap();
+    std::fs::write(maps.join("alpha.map"), fixture::fixture_with_screen()).unwrap();
+    std::fs::write(maps.join("beta.map"), fixture::fixture()).unwrap();
+    app.dispatch(Action::OpenSource(maps));
+    call(
+        &mut api,
+        &mut app,
+        m::PACKAGE_NEW,
+        json!({"id":"patch", "name":"Patch"}),
+    );
+    call(
+        &mut api,
+        &mut app,
+        m::PACKAGE_SET,
+        json!({"id":"patch","path":"requires","value":["kit-test"]}),
+    );
+
+    // Alpha holds the screen on disc. Only beta takes kit-test's new weapon.
+    let screen = format!("wgit:{}", fixture::SCREEN_TAG);
+    let kit = "weap:objects\\weapons\\kit_new";
+    for (file, tag) in [("screen.yaml", screen.as_str()), ("kit.yaml", kit)] {
+        std::fs::write(
+            t.path("data/packages/patch").join(file),
+            format!("- tag: '{tag}'\n"),
+        )
+        .unwrap();
+        call(
+            &mut api,
+            &mut app,
+            m::PACKAGE_ITEM_ADD,
+            json!({"id":"patch","item":{"kind":"edits","tag":tag,"source":file}}),
+        );
+    }
+    let all = call(&mut api, &mut app, m::PACKAGE_DIFF, json!({"id":"patch"}));
+    assert_eq!(all["assets"][0]["levels"], json!(["alpha"]), "{all}");
+    assert_eq!(all["assets"][1]["levels"], json!(["beta"]), "{all}");
+    for (map, tag) in [("alpha", screen.as_str()), ("beta", kit)] {
+        let v = call(
+            &mut api,
+            &mut app,
+            m::PACKAGE_DIFF,
+            json!({"id":"patch", "map":map}),
+        );
+        assert_eq!(v["counts"]["edit"], 1, "{v}");
+        assert_eq!(v["assets"][0]["asset"], json!(format!("tag:{tag}")), "{v}");
+    }
+    call(
+        &mut api,
+        &mut app,
+        m::PACKAGE_ITEM_REMOVE,
+        json!({"id":"patch", "index":1}),
+    );
+    let v = call(&mut api, &mut app, m::PACKAGE_DIFF, json!({"id":"patch"}));
+    assert_eq!(v["levels"], json!(["alpha"]), "{v}");
+}
+
+#[test]
 fn a_diff_of_a_package_that_is_not_there_or_a_map_that_is_not_open_is_refused() {
     let (_t, mut app, mut api) = setup("mods-diff-refused");
     assert_eq!(

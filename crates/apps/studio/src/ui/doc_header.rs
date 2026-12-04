@@ -326,6 +326,10 @@ pub(super) fn lead(ui: &Ui, app: &App, actions: &mut Vec<Action>, browser: &mut 
         Home::Disc | Home::Loose => theme::DIM,
         _ => theme::OK,
     };
+    let patch_tag = match doc {
+        Doc::Tag(tag) if app.browsing().is_none() && app.tags.is_changed(tag) => Some(tag),
+        _ => None,
+    };
     let primary = primary(&home, target.as_deref());
     if theme::chip(ui, colour, &chip_text(&home, target.as_deref(), dirty), "doc-chip") {
         ui.open_popup("##doc-chip-menu");
@@ -360,11 +364,19 @@ pub(super) fn lead(ui: &Ui, app: &App, actions: &mut Vec<Action>, browser: &mut 
                 browser.new_from(id);
             }
         }
-        if primary != Some(Primary::AddItem) {
+        if patch_tag.is_some() && primary == Some(Primary::PickTarget)
+            && ui.menu_item("Set edit target...")
+        {
+            actions.push(Action::PickEditTarget);
+        }
+        if patch_tag.is_some() || primary != Some(Primary::AddItem) {
             super::package::add_item(ui, app, &mut browser.add_item, id.as_deref(), "Add to package", actions);
         }
     }
-    if let Some(primary) = primary {
+    if let Some(tag) = patch_tag {
+        ui.same_line_with_spacing(0.0, theme::STRIP_EDGE);
+        super::package::patch::draw(ui, app, tag, target.as_deref(), &mut browser.patch, actions);
+    } else if let Some(primary) = primary {
         ui.same_line_with_spacing(0.0, theme::STRIP_EDGE);
         let _tone = ui.push_style_color(StyleColor::Button, theme::ACCENT);
         match primary {

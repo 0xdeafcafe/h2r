@@ -136,6 +136,14 @@ generated on each machine (`workspace::authored`):
 
 ### Edits are data
 
+A package `edits` item may name one tag as `tag = "<group>:<path>"`.
+Its edit lines must address that tag. The builder checks the item's map
+selection, then looks up the tag in the current map index. Only maps
+with a local copy receive the patch.
+
+An `edits` item without a tag marker expects every tag in its source
+to exist on each selected map. Both forms report invalid fields.
+
 A change to a tag that exists (a retail weapon's field, a placement, a
 HUD widget) is a line in an edit file, not a patched map and not a copy
 of the tag:

@@ -305,6 +305,10 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 );
             }
         }
+        m::PACKAGE_PATCH_ADD => {
+            *app = crate::app::tag_tests::app(&t.0).0;
+            call(api, app, m::TAG_SET, json!({"tag":"weap", "path":"speed", "value":4.0}));
+        }
         m::PACKAGE_EXPORT => c(m::PACKAGE_NEW, json!({"id": "export-example", "name": "Export example"})),
         n if n.starts_with("package.") => {
             // The invented package `kit-test`, and the file its example adds.

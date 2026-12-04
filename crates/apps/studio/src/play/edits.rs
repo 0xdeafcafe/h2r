@@ -350,6 +350,9 @@ impl Play {
         if !self.is_paired() {
             return Some("not paired".into());
         }
+        if self.own_game() && self.package_preview.is_some() {
+            return Some("previewing the built package. Start the open map to send live edits.".into());
+        }
         if let Err(why) = self.require_method(hot::EDIT_MAP) {
             return Some(why);
         }

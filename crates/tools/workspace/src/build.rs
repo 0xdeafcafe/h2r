@@ -798,6 +798,25 @@ fn run(
                 source,
                 files: &loaded.files,
             };
+            if item.kind == Kind::Edits
+                && let Some(tag) = &item.tag
+            {
+                let key =
+                    crate::edits::parse_key(tag).map_err(|why| Stopped::Failed(fail(None, why)))?;
+                let local = cx
+                    .find(&key)
+                    .and_then(|id| cx.set.tag(id))
+                    .is_some_and(|t| match &t.payload {
+                        // Pinned BSP data lives outside ordinary tag storage.
+                        TagPayload::Empty => matches!(&t.group.0, b"sbsp" | b"ltmp"),
+                        TagPayload::Pinned { bytes, .. } => !bytes.is_empty(),
+                        TagPayload::Built(_) | TagPayload::Alias { .. } => true,
+                    });
+                if !local {
+                    (builder.check)(&job).map_err(|f| Stopped::Failed(fail(f.line, f.why)))?;
+                    continue;
+                }
+            }
             cx.state.refusal = None;
             let failed = (builder.apply)(&mut cx, &job).err();
             // A streamed map leaves its file prefix in the source: an item

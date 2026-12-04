@@ -316,7 +316,6 @@ fn set(app: &mut App, p: &P) -> Reply {
         ));
     }
     // tag.set itself: the same path, value, refusals and undo step.
-    tag_fields::no_target(app)?;
     let path = kind.path(index);
     let value = p.get("value").cloned().unwrap_or(Value::Null);
     let action = tag_api::set_field(app.shown_tags(), tag, &path, &value)

@@ -406,6 +406,7 @@ under `<data>/packages/<id>/` with `package.toml`, its files and
 | `package.read {id}` | the manifest as `package` and `credit`, each item with `index`, `asset`, `builder`, `builds`, `scope` and `changes_map`, the lock, and `problems` |
 | `package.new {id, name}` | an empty package with its manifest and lock; a taken, malformed or always-on id is refused |
 | `package.set {id, path, value?}` | a `[package]` field (`name`, `description`, `image`, `requires`, `after`, `features`) or `credit.<field>`; no value removes an optional one; `id` and `format` are not edited |
+| `package.patch.add {id, name?, tag, path, maps}` | saves the changed field from the open tag document as a single `edits` item. Use `group:path` for the tag and its named field path. Pass `"all"` or a nonempty list of map names. A map must contain the tag. Supplying `name` creates a new package containing the patch. Repeating the field and map selection in that package updates its source. Returns `{id, item, source, tag, path, maps}`. |
 | `package.item.add {id?, item, at?}` | an item in its manifest form; its files are in the folder already, with no `..` or absolute path |
 | `package.item.set {id?, index, path, value?}` | one field of an item (`kind`, `source`, `inputs`, `tag`, `maps`) |
 | `package.item.remove {id?, index}` | the item leaves the manifest; its files stay |
@@ -414,9 +415,9 @@ under `<data>/packages/<id>/` with `package.toml`, its files and
 | `package.order {ids}` | `set.toml`'s `order`; `loaded` is the resulting load order |
 | `package.check {id?}` | `{ok, count, findings: [{kind, message, item?, file?, line?}]}`: `lock` (missing or stale), `files` (a cache map, a `.h2tag` bundle, disc files, model weights or a dataset folder), `store` (a file that is a raw resource or a tag file of the user's tag store, by SHA-256; `package.read`'s `problems` and Problems list it too), `item` (no builder, a missing or oversize source, a source its builder refuses), `set` (a requirement missing or off), `conflict` (a tag path another package adds) |
 | `package.build {id?, map?, out?}` | for each map of the open source the package has an item for (or `map`), `{map, scope, touched, took_ms, tags, added, changed, overrides, bytes, problems}`; with `out`, each built map is written to `<out>/<map>.map` |
-| `package.play {id, map}` | the build for `map`, then `game.load` on the paired game |
+| `package.play {id, map}` | the build for `map` and `game: {requested: true}` when Studio launches its own game with that map as the override. Read `game.status` for the launched map. With an external pairing, `game` holds the reply to `game.load`. |
 | `package.export {id, out}` | `{id, out, files}`; creates a new folder outside Git with the local package manifest, generated lock and named sources; refuses an existing destination, forbidden package files and tag-store bytes |
-| `package.diff {id?, map?}` | `{id, map, assets, counts, levels, built, conflicts, problems}`: `assets` is one row per asset the package changes or adds, `{asset, item, item_asset, change, maps, forked, ...}` where `change` is `edit` (with `fields: [{path, to, from?}]`, `blocks: [{path, op}]` and `was?`), `patch` (a `tag-delta`, with `was`), `override` (a `replaces`, with its hash) or `added`; `counts` counts them and the forks; `levels` are the maps the package changes (the open source's maps by class, else the maps its items name). With `map` (of the open source) the whole set is built over it and `conflicts` is the conflict table's rows `{map, kind: refused \| override, package, why, involves, other?, tag?, path?}`; `built` is false, with the reason in `problems`, when the build did not run. A read that built keeps its rows as that level's in Problems |
+| `package.diff {id?, map?}` | `{id, map, assets, counts, levels, built, conflicts, problems}`: `assets` is one row per asset the package changes or adds, `{asset, item, item_asset, change, maps, forked, ...}` where `change` is `edit` (with `fields: [{path, to, from?}]`, `blocks: [{path, op}]` and `was?`), `patch` (a `tag-delta`, with `was`), `override` (a `replaces`, with its hash) or `added`; `counts` counts them and the forks; a scoped field row includes its own matching `levels` when a source is open; `levels` are the maps the package changes (the open source’s maps by scope and matching tag, or the explicit names of unmarked items without an open source). With `map` (of the open source) the whole set is built over it and `conflicts` is the conflict table's rows `{map, kind: refused \| override, package, why, involves, other?, tag?, path?}`; `built` is false, with the reason in `problems`, when the build did not run. A read that built keeps its rows as that level's in Problems |
 
 Each write puts the new manifest through the set before it keeps it: a
 manifest that does not read, a source that is not in the folder, a
@@ -428,9 +429,7 @@ and `package.order` refuse by name: `core` and `ui` cannot be switched off
 `core` off is named in `package.list`'s `problems` and stops every write to
 the set file. The edit calls that default `id` to the edit target answer
 `NO_TARGET` when none is set. `package.build` needs a source (`NO_DOCUMENT`) and
-refuses a package that is off; `package.diff` needs one only for a `map`. `package.play` needs a pairing and
-refuses a game whose content hash (`packages.list`) differs from
-`package.list`'s: the game reads its set at boot.
+refuses a package that is off; `package.diff` needs one only for a `map`. When Studio is paired to an external game, `package.play` checks the content hash from `packages.list` against Studio’s enabled set before loading the level.
 
 ```sh
 h2 studio package.new '{"id":"my-pack","name":"My pack"}'

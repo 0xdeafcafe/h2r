@@ -296,6 +296,8 @@ pub struct Play {
     own_game: Option<(String, bool)>,
     /// The launched game boots in Forge (`h2 play --forge`).
     own_forge: bool,
+    /// Keeps the built package override available while its child runs.
+    package_preview: Option<launch::PackageMap>,
     script_preview: Option<ScriptPreview>,
     /// Identity of the editor's launch copy, including when it pairs again.
     launched_copy: Option<(Endpoint, u64, u32)>,
@@ -372,6 +374,7 @@ impl Play {
             child_endpoint: None,
             own_game: None,
             own_forge: false,
+            package_preview: None,
             script_preview: None,
             launched_copy: None,
             log_path: None,
@@ -665,7 +668,7 @@ impl Play {
         if play_after_pair {
             self.waiting = Waiting::Pair;
         }
-        self.edits.own_start = own;
+        self.edits.own_start = own && self.package_preview.is_none();
         self.baseline = None;
         app.info(format!(
             "pairing with the game at {}",
@@ -752,7 +755,7 @@ impl Play {
     }
 
     fn start_own_variant(&mut self, app: &mut App, variant: Option<&str>) -> Result<(), String> {
-        let launch = self.prepare_launch(app, true, variant)?;
+        let launch = self.prepare_launch(app, true, variant, None)?;
         self.run_launch(app, launch)?;
         Ok(())
     }
@@ -772,7 +775,7 @@ impl Play {
     /// [`Self::prepare`], for the game in editor mode (`game.start`) or
     /// with its own window (F5).
     pub fn prepare_for(&mut self, app: &mut App, editor: bool) -> Result<launch::Launch, String> {
-        self.prepare_launch(app, editor, None)
+        self.prepare_launch(app, editor, None, None)
     }
 
     fn prepare_launch(
@@ -780,9 +783,11 @@ impl Play {
         app: &mut App,
         editor: bool,
         variant: Option<&str>,
+        package: Option<&launch::PackageMap>,
     ) -> Result<launch::Launch, String> {
-        let session = &app.session;
-        let document = session.map_name().ok_or("open a map first")?;
+        if package.is_none() && app.session.map_name().is_none() {
+            return Err("open a map first".into());
+        }
         let h2 = launch::find_h2(Some(PathBuf::from(self.h2_path.trim())).as_deref())
             .ok_or("no h2 binary: build it beside the editor (cargo build --release -p cli --bin h2), install it (cargo install --path crates/apps/cli), or name it under Advanced in the Game panel")?;
         let disc = app
@@ -790,17 +795,23 @@ impl Play {
             .and_then(launch::source_disc)
             .or_else(|| editor_core::default_disc(None))
             .ok_or("h2 play needs the disc: open its image or its extracted maps folder, or set H2_DISC")?;
-        let data = session
-            .maps_dir()
-            .parent()
-            .map(PathBuf::from)
-            .ok_or("no data root")?;
-        let map_dir = launch::scratch().join("maps");
-        let level = launch::write_launch_copy(session, &disc, &data, &map_dir, variant)?;
+        let (data, map_dir, level) = if let Some(package) = package {
+            let data = app.data_root();
+            let level = package.launch_level(&disc, &data)?;
+            (data, package.dir().to_owned(), level)
+        } else {
+            let session = &app.session;
+            let data = session.maps_dir().parent().map(PathBuf::from).ok_or("no data root")?;
+            let map_dir = launch::scratch().join("maps");
+            let level = launch::write_launch_copy(session, &disc, &data, &map_dir, variant)?;
+            (data, map_dir, level)
+        };
         // A Map Pack map plays from the editor's bytes (the map override) on
         // the Halo 2 disc. `h2 play` installs the map pack itself from beside
         // that disc (`mappack.iso`); say so when this one is elsewhere.
-        if app.is_mappack_map(document)
+        if package.is_none()
+            && let Some(document) = app.session.map_name()
+            && app.is_mappack_map(document)
             && let Some(pack) = app.mappack().map(|p| p.path().to_owned())
         {
             let found = editor_core::mappack::beside(&disc);
@@ -836,15 +847,21 @@ impl Play {
     }
 
     fn run_launch(&mut self, app: &mut App, l: launch::Launch) -> Result<(), String> {
+        self.run_preview(app, l, None)
+    }
+
+    fn run_preview(&mut self, app: &mut App, l: launch::Launch, package: Option<launch::PackageMap>) -> Result<(), String> {
         // A launch replaces the game Studio started; it never replaces a
         // game someone else started that Studio is connected to.
         app.pairing
             .resolver
             .check(session::Origin::Launched, &Endpoint::Unix(l.socket.clone()), None)
             .map_err(|why| why.to_string())?;
-        let spawn = self.destination(app);
+        let document = package.is_none();
+        let spawn = if document { self.destination(app) } else { None };
+        std::fs::create_dir_all(launch::scratch()).map_err(|e| format!("creating the launch log directory: {e}"))?;
         self.stop_game(app);
-        if self.spawn_choice(app) != Spawn::Level && spawn.is_none() {
+        if document && self.spawn_choice(app) != Spawn::Level && spawn.is_none() {
             app.error(format!(
                 "Play: no {} to spawn at; the level's spawn is used",
                 self.spawn_choice(app).label().to_lowercase()
@@ -861,8 +878,9 @@ impl Play {
                 self.child_endpoint = Some(endpoint.clone());
                 self.own_game = Some((l.level.clone(), l.editor));
                 self.own_forge = l.forge;
+                self.package_preview = package;
                 app.forge_variants.live = Default::default();
-                self.launched_copy = l.map_dir.as_ref().and_then(|dir| {
+                self.launched_copy = l.map_dir.as_ref().filter(|_| document).and_then(|dir| {
                     // The checksum of the saved launch copy includes unsaved
                     // edits to the document. Later edits keep this identity.
                     let source = scenario_edit::MapSource::file(dir.join(format!("{}.map", l.level)));
@@ -877,13 +895,14 @@ impl Play {
                         ..Options::default()
                     },
                 );
-                self.edits.own_start = true;
-                self.live_edits = true;
-                let raw = raw_sync::RawBaseline::of_copy(app);
-                self.launch_baseline = app
-                    .session
-                    .scenario()
-                    .map(|s| (Baseline::of(s), tag_sync::TagBaseline::of(&app.tags), raw));
+                self.edits.own_start = document;
+                self.live_edits = document;
+                self.launch_baseline = if document {
+                    let raw = raw_sync::RawBaseline::of_copy(app);
+                    app.session.scenario().map(|s| (Baseline::of(s), tag_sync::TagBaseline::of(&app.tags), raw))
+                } else {
+                    None
+                };
                 self.pending_spawn = spawn;
                 self.waiting = Waiting::Launch;
                 app.info(format!("Play: {line} (log: {})", log.display()));
@@ -908,6 +927,7 @@ impl Play {
     fn child_gone(&mut self, app: &mut App) {
         self.own_game = None;
         self.own_forge = false;
+        self.package_preview = None;
         app.forge_variants.live = Default::default();
         if let Some(ep) = self.child_endpoint.take() {
             self.finder.forget(&ep);
@@ -1057,6 +1077,12 @@ impl Play {
                     }
                 }
                 Request::Stop => self.stop_game(app),
+                Request::StartPackage(preview) => {
+                    let launch = self.prepare_launch(app, true, None, Some(&preview));
+                    if let Err(why) = launch.and_then(|launch| self.run_preview(app, launch, Some(preview))) {
+                        app.error(format!("Package preview: {why}"));
+                    }
+                }
                 Request::StartOwn | Request::StartOwnVariant(_) => {
                     let started = match &r {
                         Request::StartOwnVariant(variant) => self.start_own_variant(app, Some(variant.as_str())),

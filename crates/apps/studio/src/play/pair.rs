@@ -225,6 +225,8 @@ pub enum Request {
     /// `game.start`: the own game, in editor mode, on the open map.
     StartOwn,
     StartOwnVariant(String),
+    /// Preview the built package map in Studio's own game.
+    StartPackage(super::launch::PackageMap),
     /// `game.start {forge: true}`, the Game panel's Forge start: the own
     /// game, in editor mode and in Forge, on the open map, opening with
     /// the open Forge document when it is a variant of that map
@@ -267,7 +269,7 @@ impl Request {
             Self::Play | Self::PlayAnswer(..) if matches!(link.state, LinkState::Connecting | LinkState::Reconnecting { .. }) => {
                 Some("wait for the game link to connect or cancel it")
             }
-            Self::Play | Self::PlayAnswer(..) if link.playtest_busy => {
+            Self::Play | Self::PlayAnswer(..) | Self::StartPackage(_) if link.playtest_busy => {
                 Some("a playtest is already in progress")
             }
             Self::Play | Self::PlayAnswer(..) if !link.can_play => Some("open a map first"),

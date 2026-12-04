@@ -315,9 +315,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::PACKAGE_DIFF,
-        "What a package (`id`, else the edit target) does, per asset, for a map of the open source or for every map: `edit` rows hold each field's `to` (and `from` when the line names the value it replaces) and the block lines; `patch` (a tag-delta), `override` (a `replaces`) and `added` rows name the asset; `forked` marks an item that names maps. `levels` are the maps the package changes. With `map`, the whole set is built over that map and `conflicts` holds the conflict table's rows (a package off for the level with the reason, a field or an asset a later package takes), `involves` marking the ones that name this package; Problems lists them under `package` until the level is diffed again",
+        "What a package (`id`, else the edit target) does, per asset, for a map of the open source or for every map: `edit` rows hold each field's `to` (and `from` when the line names the value it replaces) and the block lines; `patch` (a tag-delta), `override` (a `replaces`) and `added` rows name the asset; `forked` marks an item that names maps. Scoped field rows list the source maps holding that tag in `levels`. The top-level `levels` lists the maps the package changes. With `map`, the whole set is built over that map and `conflicts` holds the conflict table's rows (a package off for the level with the reason, a field or an asset a later package takes), `involves` marking the ones that name this package; Problems lists them under `package` until the level is diffed again",
         r#"{"id?":"string","map?":"string"}"#,
-        r#"{"id":"string","map":"string|null","assets":"[{asset,item,item_asset,change: edit|patch|override|added,maps,forked,fields?,blocks?,was?,replaces?}]","counts":"{edit,patch,override,added,forked}","levels":"[string]","built":"boolean","conflicts":"[{map,kind: refused|override,package,why,involves,other?,tag?,path?}]","problems":"[string]"}"#,
+        r#"{"id":"string","map":"string|null","assets":"[{asset,item,item_asset,change: edit|patch|override|added,maps,forked,levels?,fields?,blocks?,was?,replaces?}]","counts":"{edit,patch,override,added,forked}","levels":"[string]","built":"boolean","conflicts":"[{map,kind: refused|override,package,why,involves,other?,tag?,path?}]","problems":"[string]"}"#,
         r#"{"id":"kit-test"}"#,
     ),
     def(
@@ -347,6 +347,13 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"id":"string","path":"string","value?":"any"}"#,
         r#"{"id":"string","package_id":"string","items":"integer","path":"string","value":"any"}"#,
         r#"{"id":"kit-test","path":"description","value":"A kit for tests."}"#,
+    ),
+    def(
+        m::PACKAGE_PATCH_ADD,
+        "Save one changed field of the open map as a package patch. Set maps to all or selected map names. Supply name to create a package with this patch. Repeating the same field and scope updates its value.",
+        r#"{"id":"string","name?":"string","tag":"string","path":"string","maps":"all|[string]"}"#,
+        r#"{"id":"string","item":"integer","source":"string","tag":"string","path":"string","maps":"all|[string]"}"#,
+        r#"{"id":"field-demo","name":"Field demo","tag":"weap:objects\\test\\blaster","path":"speed","maps":"all"}"#,
     ),
     def(
         m::PACKAGE_ITEM_ADD,
@@ -406,7 +413,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::PACKAGE_PLAY,
-        "Build the package for a map of the open source, then have the paired game load that map. Refused when not paired, when the build fails or when the paired game read another package set at boot (restart it)",
+        "Build the package for the selected map and launch the resulting map in Studio’s game. Read game.status for the launch. An external pairing loads the level by name and must share the package set. A build with errors or no applicable changes is refused.",
         r#"{"id":"string","map":"string"}"#,
         r#"{"id":"string","map":"string","build":"object","game":"any"}"#,
         r#"{"id":"kit-test","map":"example"}"#,

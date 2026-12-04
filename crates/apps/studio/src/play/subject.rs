@@ -192,7 +192,7 @@ impl Play {
     /// the queued respawn or retrigger, and publishes the state.
     pub(super) fn subject_update(&mut self, app: &mut App) {
         let opened = app.pairing.opened.take();
-        if !self.own_game() || self.link.is_none() {
+        if !self.own_game() || self.package_preview.is_some() || self.link.is_none() {
             self.subject = State::default();
             app.pairing.scene = Scene::Nowhere;
             app.pairing.subject = Value::Null;

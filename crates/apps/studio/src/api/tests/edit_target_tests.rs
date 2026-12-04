@@ -1,7 +1,6 @@
 //! Edits go to the edit target (docs/apps/studio/studio-redesign.md, "Editing a
 //! disc asset"): the window's field row and `tag.set` write the same edit
-//! line, an undo takes it out after a save, and with no target the API
-//! answers `NO_TARGET` while the window asks for one. Over the Tags tool's
+//! line, an undo takes it out after a save, and a field can be packaged from a draft. Over the Tags tool's
 //! invented weapon, no game data.
 
 use std::path::{Path, PathBuf};
@@ -105,42 +104,66 @@ fn read_after(app: &App) -> String {
 }
 
 #[test]
-fn with_no_target_the_api_answers_no_target_and_the_window_asks() {
-    let t = Temp::new("edit-no-target");
+fn field_patch_add_preserves_each_scope_without_an_edit_target() {
+    let t = Temp::new("edit-field-package");
     let mut app = open(&t, false);
-    let before = app.tags.read(weap_id(), app.tags.tag(weap_id()).unwrap().address, 4);
-
-    let e = api_set_speed(&mut app, 4.0).unwrap_err();
-    assert_eq!(e.code, code::NO_TARGET);
-    assert_eq!(e.message, NO_TARGET);
-    assert_eq!(
-        app.tags.read(weap_id(), app.tags.tag(weap_id()).unwrap().address, 4),
-        before,
-        "nothing was written"
-    );
-
+    let mut api = Api::new();
+    let tag = weap_ref(&app);
+    let mut params = json!({"tag": tag, "path": "speed", "id": "mine", "maps": "all"});
     window_set_speed(&mut app, 4.0);
-    assert!(app.edits.picker.is_some(), "the first edit asks for a target");
-    assert_eq!(
-        app.tags.read(weap_id(), app.tags.tag(weap_id()).unwrap().address, 4),
-        before
-    );
-
-    // A new package is made, becomes the target and takes the held change.
-    app.dispatch(Action::ChooseEditTarget(EditChoice::New("Mine".into())));
     assert!(app.edits.picker.is_none());
-    assert_eq!(app.edit_target().as_deref(), Some("mine"));
-    assert!(read(&edits_path(&app)).contains("speed"));
+    assert!(app.edit_target().is_none());
+
+    params["name"] = json!("Mine");
+    let first = call(&mut api, &mut app, m::PACKAGE_PATCH_ADD, params.clone());
+    params.as_object_mut().unwrap().remove("name");
+    api_set_speed(&mut app, 8.0).unwrap();
+    let revised = call(&mut api, &mut app, m::PACKAGE_PATCH_ADD, params.clone());
+    assert_eq!(first, revised);
+    params["maps"] = json!(["Other", "example"]);
+    let second = call(&mut api, &mut app, m::PACKAGE_PATCH_ADD, params.clone());
+    assert_ne!(first["source"], second["source"]);
+    params["maps"] = json!(["EXAMPLE", "other", "other"]);
+    assert_eq!(second, call(&mut api, &mut app, m::PACKAGE_PATCH_ADD, params.clone()));
+
+    let dir = app.data_root().join("packages/mine");
+    let pkg = ::workspace::Loaded::from_dir(&dir).unwrap();
+    assert_eq!(::workspace::read_lock(&dir).unwrap().unwrap(), pkg.package.lock);
+    assert_eq!(pkg.package.manifest.items.len(), 2);
+    for (index, maps) in [json!("all"), json!(["example", "other"])].into_iter().enumerate() {
+        let item = &pkg.package.manifest.items[index];
+        assert_eq!(serde_json::to_value(&item.maps).unwrap(), maps);
+        assert_eq!(item.tag.as_deref(), Some(tag.as_str()));
+        let text = read(&dir.join(item.source.as_ref().unwrap()));
+        let lines = ::workspace::parse_edits(&text).unwrap();
+        assert_eq!(lines[0].0.set[0].value.as_f64(), Some(8.0));
+    }
+    assert!(app.edit_target().is_none());
+    assert!(!edits_path(&app).exists());
+
+    params["name"] = json!("Refused");
+    params["id"] = json!("refused");
+    params["path"] = json!("no-such-field");
+    assert_eq!(code_of(api.call(&mut app, m::PACKAGE_PATCH_ADD, params.clone())), code::REFUSED);
+    params["path"] = json!("speed");
+    params["maps"] = json!([]);
+    assert_eq!(code_of(api.call(&mut app, m::PACKAGE_PATCH_ADD, params)), code::INVALID_PARAMS);
+    assert!(!app.data_root().join("packages/refused").exists());
 }
 
 #[test]
-fn cancelling_the_picker_drops_the_held_change() {
-    let t = Temp::new("edit-cancel");
+fn structural_edits_still_ask_for_a_target() {
+    let t = Temp::new("structural-target");
     let mut app = open(&t, false);
-    window_set_speed(&mut app, 4.0);
+    let tag = weap_ref(&app);
+    let error = Api::new().call(&mut app, m::TAG_BLOCK_REMOVE,
+        json!({"tag": tag, "path": "parts", "index": 0})).unwrap_err();
+    assert_eq!(error.code, code::NO_TARGET);
+    assert_eq!(error.message, NO_TARGET);
+    let action = crate::app::tag_api::block(&app.tags, weap_id(), "parts", crate::app::BlockOp::Remove(0)).unwrap();
+    app.dispatch(Action::Tag(action));
+    assert!(app.edits.picker.is_some());
     app.dispatch(Action::ChooseEditTarget(EditChoice::Cancel));
-    assert!(app.edits.picker.is_none());
-    assert!(app.edit_target().is_none());
     assert!(!app.tags.has_edits());
 }
 

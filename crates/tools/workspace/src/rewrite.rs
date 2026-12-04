@@ -40,7 +40,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use ::game::campaign_cards::MAINMENU;
 use ::game::icons::Icons;
 use content::Sha256;
-use content::package::{Maps, Refusal};
+use content::package::{Kind, Maps, Refusal};
 use content::patch::{Overlay, OverlayView, Source};
 use map::Map;
 use serde::{Deserialize, Serialize};
@@ -604,6 +604,7 @@ pub(crate) fn applied_to<R: std::io::Read + std::io::Seek>(
     };
     let mut applied = Vec::new();
     let mut held = Vec::new();
+    let mut index_may_change = false;
     for p in packages {
         let items: Vec<_> = p
             .package
@@ -613,6 +614,27 @@ pub(crate) fn applied_to<R: std::io::Read + std::io::Seek>(
             .filter(|i| changes_map(i) && target.takes(&i.maps))
             .collect();
         if items.is_empty() {
+            continue;
+        }
+        // A package of scoped patches has no work on this map if none of
+        // their tags exists. Once an earlier builder could have added a
+        // tag, only the built index can answer, in build::run. Invalid
+        // sources also go through the build for their normal diagnostics.
+        if !index_may_change
+            && items.iter().all(|i| {
+                i.kind == Kind::Edits
+                    && i.tag.as_deref().is_some_and(|tag| {
+                        crate::edits::parse_key(tag).is_ok_and(|key| {
+                            !map.tags().iter().any(|t| {
+                                t.group == key.group
+                                    && t.name.as_deref() == Some(key.path.as_str())
+                                    && t.location.is_some_and(|loc| loc.size != 0)
+                            })
+                        })
+                    })
+            })
+            && crate::check_package(p).is_empty()
+        {
             continue;
         }
         let adds: Vec<_> = items.iter().filter_map(|i| added_tag(i)).collect();
@@ -628,6 +650,7 @@ pub(crate) fn applied_to<R: std::io::Read + std::io::Seek>(
         if holds {
             held.push(p.package.name().to_owned());
         } else {
+            index_may_change |= items.iter().any(|i| i.kind != Kind::Edits);
             applied.push(p.clone());
         }
     }

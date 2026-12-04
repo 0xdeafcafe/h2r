@@ -215,6 +215,36 @@ fn items_for_other_maps_leave_a_map_alone() {
 }
 
 #[test]
+fn scoped_edits_rewrite_only_a_map_holding_the_tag_or_receiving_it_earlier() {
+    let original = base_map();
+    let patch = pkg(
+        "patch",
+        &[],
+        &[("edits", "c.yaml", Some(&format!("jpt!:{C}")), "all")],
+        &[("c.yaml", edit_text(C, 7.0).as_bytes())],
+    );
+    let mut absent = PackageRewrite::new(vec![patch.clone()]);
+    assert!(absent.rebuild("tiny", &original).unwrap().is_none());
+    let rec = absent.served().lock().unwrap()["tiny"].clone();
+    assert!(rec.packages.is_empty() && rec.refused.is_empty());
+
+    let add = adds_c("adds");
+    let expected = build_map(
+        &original,
+        &[add.clone(), edits("strict", &[], &edit_text(C, 7.0))],
+        &target(),
+    )
+    .unwrap()
+    .0;
+    let mut added = PackageRewrite::new(vec![add, patch]);
+    let built = added.rebuild("tiny", &original).unwrap().unwrap();
+    assert!(
+        built.bytes == expected,
+        "the patch must see the earlier addition"
+    );
+}
+
+#[test]
 fn a_failed_build_is_served_unchanged_and_recorded() {
     let original = base_map();
     let bad = pkg(

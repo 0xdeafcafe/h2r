@@ -11,7 +11,7 @@
 //! them; the lines of a tag it has changed are the document's, so undoing
 //! to the file's bytes removes them.
 //!
-//! With no edit target the first edit asks for one: the window's change is
+//! Without a target, field writes stay in the document. Structural edits ask for one: the window's change is
 //! held, the picker offers the local packages and **New package...**, and
 //! the choice sets the target and runs the held change. The agent API
 //! answers `NO_TARGET` instead of asking.
@@ -121,13 +121,11 @@ pub fn slug_of(name: &str) -> String {
     }
 }
 
-fn changes_tag(action: &TagAction) -> bool {
+fn needs_target(action: &TagAction) -> bool {
     matches!(
         action,
-        TagAction::Write(_)
-            | TagAction::SetPhysicsShape { .. }
+        TagAction::SetPhysicsShape { .. }
             | TagAction::Block { .. }
-            | TagAction::SetString { .. }
             | TagAction::ResizeData { .. }
     )
 }
@@ -200,7 +198,7 @@ impl App {
     /// A change of the tag editor on its way in: held and the picker
     /// opened when there is no target, else handed back to run.
     pub(super) fn gate_tag_action(&mut self, action: TagAction) -> Option<TagAction> {
-        if !changes_tag(&action) || self.edit_refusal().is_none() {
+        if !needs_target(&action) || self.edit_refusal().is_none() {
             return Some(action);
         }
         self.edits.held = Some(action);

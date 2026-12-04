@@ -52,12 +52,26 @@ fn bases(app: &App, map: Option<&str>) -> Result<Vec<BaseMap>, RpcError> {
         )
     })?;
     let names: Vec<String> = match map {
-        Some(m) => vec![m.to_owned()],
-        None => app.maps().to_vec(),
+        Some(name) => {
+            if std::path::Path::new(name).file_name().and_then(|n| n.to_str()) != Some(name)
+                || name.contains(['\\', ':']) {
+                return Err(err(code::INVALID_PARAMS, "map must be a single map name"));
+            }
+            vec![name.to_owned()]
+        }
+        None => {
+            let mut names = app.maps().to_vec();
+            names.extend(app.mappack_maps().into_iter().filter(|n| app.is_mappack_map(n)));
+            names
+        }
     };
     let mut out = Vec::new();
     for name in names {
-        match source.location(&name) {
+        let location = match app.mappack().filter(|p| p.has(&name) && app.is_mappack_map(&name)) {
+            Some(pack) => pack.location(&name),
+            None => source.location(&name),
+        };
+        match location {
             Ok((path, region)) => out.push(BaseMap { name, path, region }),
             Err(e) if map.is_some() => {
                 return Err(err(code::INVALID_PARAMS, format!("map {name:?}: {e}")));
@@ -106,17 +120,36 @@ fn diff(app: &mut App, p: &P) -> Reply {
     Ok(v)
 }
 
-/// Build the map the package gives, then have the paired game load it. The
-/// game reads its package set at boot: one that read another set (its
-/// content hash differs) is refused, since loading would not show the
-/// package.
+/// Preview the built map in Studio's game. An external pair loads from
+/// its own package set after the boot-time content hashes are compared.
 fn play(app: &mut App, p: &P) -> Reply {
+    use agent_proto::Endpoint;
+    use crate::play::launch::PackageMap;
+    enum Destination {
+        Own(PackageMap),
+        Paired(Endpoint),
+    }
+
     let id = p.str("id")?;
     let map = p.str("map")?;
-    let (endpoint, _) = super::preview::paired(app)?;
+    let destination = if app.pairing.resolver.may_launch().is_ok() {
+        if app.pairing.link.is_none() || app.pairing.published.is_none() {
+            return Err(err(code::REFUSED, "package preview needs the editor window or h2-editor --serve"));
+        }
+        Destination::Own(PackageMap::new(map).map_err(|e| {
+            let code = if e.kind() == std::io::ErrorKind::InvalidInput { code::INVALID_PARAMS } else { code::FAILED };
+            err(code, format!("creating the preview map directory: {e}"))
+        })?)
+    } else {
+        Destination::Paired(super::preview::paired(app)?.0)
+    };
     let bases = bases(app, Some(map))?;
     let data = app.data_root();
-    let mut rows = doc::build(&data, id, &bases, false, None).map_err(refuse)?;
+    let out = match &destination {
+        Destination::Own(preview) => Some(preview.dir()),
+        Destination::Paired(_) => None,
+    };
+    let mut rows = doc::build(&data, id, &bases, false, out).map_err(refuse)?;
     let row = rows
         .pop()
         .ok_or_else(|| err(code::FAILED, "no map was built"))?;
@@ -134,6 +167,17 @@ fn play(app: &mut App, p: &P) -> Reply {
             format!("{id} does not build {map}: {}", problems.join("; ")),
         ));
     }
+    if row["touched"] != true {
+        return Err(err(code::REFUSED, format!("{id} has no applicable changes on {map}")));
+    }
+    let endpoint = match destination {
+        Destination::Own(preview) => {
+            let game = super::game_link::enqueue(app, crate::play::pair::Request::StartPackage(preview))?;
+            app.preview.focus_game = true;
+            return Ok(json!({ "id": id, "map": map, "build": row, "game": game }));
+        }
+        Destination::Paired(endpoint) => endpoint,
+    };
     let failed = |what: &str, e: CallError| match e {
         CallError::Rpc(e) => err(code::FAILED, format!("{what}: {}", e.message)),
         e => err(code::FAILED, format!("{what}: {e}")),
@@ -166,6 +210,7 @@ fn play(app: &mut App, p: &P) -> Reply {
             json!({ "scenario": map }),
         )
         .map_err(|e| failed(agent_proto::game_load::method::LOAD, e))?;
+    app.preview.focus_game = true;
     Ok(json!({ "id": id, "map": map, "build": row, "game": loaded }))
 }
 
@@ -174,7 +219,7 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
     if result.is_ok()
         && matches!(
             method,
-            m::PACKAGE_NEW | m::PACKAGE_SET | m::PACKAGE_ITEM_ADD | m::PACKAGE_ITEM_SET
+            m::PACKAGE_NEW | m::PACKAGE_SET | m::PACKAGE_PATCH_ADD | m::PACKAGE_ITEM_ADD | m::PACKAGE_ITEM_SET
                 | m::PACKAGE_ITEM_REMOVE | m::PACKAGE_TARGET | m::PACKAGE_ENABLE | m::PACKAGE_ORDER
                 | m::PACKAGE_CHECK
         )
@@ -196,6 +241,22 @@ fn handle(app: &mut App, method: &str, p: &P) -> Reply {
         }
         m::PACKAGE_NEW => doc::new(&data, p.str("id")?, p.str("name")?).map_err(refuse),
         m::PACKAGE_SET => doc::set(&data, p.str("id")?, p.str("path")?, &value(p)).map_err(refuse),
+        m::PACKAGE_PATCH_ADD => {
+            let tag = p.str("tag")?;
+            let path = p.str("path")?;
+            let maps = serde_json::from_value(p.get("maps").cloned().unwrap_or(Value::Null))
+                .map_err(|e| err(code::INVALID_PARAMS, format!("maps: {e}")))?;
+            let doc = app.shown_tags();
+            let id = crate::app::tag_api::find_tag(doc, tag)
+                .ok_or_else(|| err(code::INVALID_PARAMS, format!("no tag {tag:?} in the open document")))?;
+            let mut edit = crate::app::edit_lines::of_tag(doc, id)
+                .ok_or_else(|| err(code::REFUSED, format!("{tag} has no changed fields to package")))?;
+            edit.set.retain(|line| line.path == path);
+            if edit.set.len() != 1 {
+                return Err(err(code::REFUSED, format!("{path} must name one changed field of {tag}")));
+            }
+            doc::put_field_patch(&data, p.str("id")?, p.opt_str("name")?, edit, maps).map_err(refuse)
+        }
         m::PACKAGE_ITEM_ADD => {
             let id = id_or_target(app, p)?;
             let item = p.get("item").filter(|i| i.is_object()).ok_or_else(|| {

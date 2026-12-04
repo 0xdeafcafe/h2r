@@ -17,6 +17,50 @@ use std::path::{Path, PathBuf};
 
 use agent_proto::discover::is_socket;
 
+/// One package build for preview. Keep its private map override until the
+/// child exits, including while its first load is still in progress.
+#[derive(Clone, Debug)]
+pub struct PackageMap {
+    pub level: String,
+    dir: std::sync::Arc<tempfile::TempDir>,
+}
+
+impl PackageMap {
+    pub fn new(level: &str) -> std::io::Result<Self> {
+        if level.is_empty() || matches!(level, "." | "..")
+            || level.contains(['/', '\\', ':']) || level.chars().any(char::is_control)
+        {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "expected a map file name"));
+        }
+        let dir = tempfile::Builder::new().prefix("h2-studio-package-").tempdir()?;
+        Ok(Self { level: level.to_owned(), dir: std::sync::Arc::new(dir) })
+    }
+
+    pub fn dir(&self) -> &Path {
+        self.dir.path()
+    }
+
+    pub(super) fn launch_level(&self, disc: &Path, data: &Path) -> Result<String, String> {
+        let level = boot::level_boot::resolve_in(disc, Some(data), &self.level, Default::default())
+            .map_err(|e| e.to_string())?.name;
+        let built = self.dir().join(format!("{}.map", self.level));
+        if !built.is_file() {
+            return Err(format!("missing built package map {}", built.display()));
+        }
+        if level != self.level {
+            std::fs::rename(&built, self.dir().join(format!("{level}.map")))
+                .map_err(|e| format!("preparing the override for {level}: {e}"))?;
+        }
+        Ok(level)
+    }
+}
+
+impl PartialEq for PackageMap {
+    fn eq(&self, other: &Self) -> bool {
+        self.dir() == other.dir() && self.level == other.level
+    }
+}
+
 /// Where the `h2` binary is: the one given, else `$H2_BIN`, else the `h2`
 /// beside the editor's own executable (a checkout's `target/<profile>/h2`
 /// after `cargo build -p cli --bin h2`), else cargo's install directory
@@ -378,6 +422,24 @@ mod tests {
         std::fs::copy(&source, maps.join("renamed.map")).unwrap();
         assert_eq!(prepare().unwrap(), "renamed");
         assert!(dir.join("renamed.map").is_file());
+    }
+
+    #[test]
+    fn a_package_preview_serves_the_built_file_from_its_own_override() {
+        let t = Temp::new("package-launch");
+        let disc = t.0.join("disc");
+        let maps = disc.join("maps");
+        std::fs::create_dir_all(&maps).unwrap();
+        std::fs::copy(t.map("base"), maps.join("Fixture.map")).unwrap();
+        let preview = PackageMap::new("fixture").unwrap();
+        std::fs::write(preview.dir().join("fixture.map"), b"built package").unwrap();
+        let level = preview.launch_level(&disc, &t.0).unwrap();
+        assert_eq!(level, "Fixture");
+        assert_eq!(std::fs::read(preview.dir().join(format!("{level}.map"))).unwrap(), b"built package");
+        let second = PackageMap::new("fixture").unwrap();
+        assert_ne!(preview.dir(), second.dir());
+        assert!(second.launch_level(&disc, &t.0).is_err());
+        assert!(PackageMap::new("../fixture").is_err());
     }
 
     #[test]

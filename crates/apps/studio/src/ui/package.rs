@@ -1,5 +1,7 @@
 //! Package document and item authoring controls (docs/apps/studio/studio-flow.md).
 
+pub(super) mod patch;
+
 use dear_imgui_rs::{Ui, WindowKey};
 use serde_json::{Value, json};
 use studio_proto::method as m;
@@ -125,18 +127,20 @@ pub(super) fn window(
         if let Some(why) = read["why"].as_str() {
             ui.text_wrapped(why);
         }
-        let map = st.map.as_deref().filter(|map| app.maps().iter().any(|m| m.as_str() == *map));
+        let pack_maps = app.mappack_maps();
+        let maps = app.maps().iter().chain(pack_maps.iter().filter(|name| !app.maps().contains(name)));
+        let map = st.map.as_deref().filter(|map| maps.clone().any(|m| m.as_str() == *map));
         if let Some(_combo) = ui.begin_combo("Map", map.unwrap_or("All applicable maps")) {
             if ui.menu_item("All applicable maps") {
                 st.map = None;
             }
-            for name in app.maps() {
+            for name in maps.clone() {
                 if ui.menu_item(name) {
                     st.map = Some(name.clone());
                 }
             }
         }
-        let map = st.map.as_deref().filter(|map| app.maps().iter().any(|m| m.as_str() == *map));
+        let map = st.map.as_deref().filter(|map| maps.clone().any(|m| m.as_str() == *map));
         if super::doc_header::button(ui, "Build", app.source().is_some(), "Open a map source first") {
             let mut params = json!({"id": id});
             if let Some(map) = map {
@@ -145,14 +149,23 @@ pub(super) fn window(
             command(actions, m::PACKAGE_BUILD, params);
         }
         ui.same_line();
-        let paired = app.pairing.published.as_ref().is_some_and(|pair| pair["state"] == "connected");
-        if super::doc_header::button(ui, "Play", map.is_some() && paired, "Choose a map and pair with a game") {
+        let enabled = read["on"] == true;
+        if super::doc_header::button(ui, "Play", enabled && map.is_some(),
+            if enabled { "Choose the map to preview" } else { "Enable the package to preview it" })
+        {
             command(actions, m::PACKAGE_PLAY, json!({"id": id, "map": map}));
         }
         ui.same_line();
         super::doc_header::button(ui, "Publish...", false, "Publishing needs Live package support (PK14)");
         ui.same_line();
         let local = read["editable"] == true;
+        if local {
+            let mut on = enabled;
+            if ui.checkbox("Enabled", &mut on) {
+                command(actions, m::PACKAGE_ENABLE, json!({"id": id, "on": on}));
+            }
+            ui.same_line();
+        }
         if super::doc_header::button(ui, "Export...", local && dialogs, "Export is available for local packages in the window")
             && let Some(path) = rfd::FileDialog::new().pick_folder()
         {
@@ -186,7 +199,7 @@ pub(super) fn window(
                         {
                             return Some(open);
                         }
-                        names.find(|name| app.maps().iter().any(|map| map.eq_ignore_ascii_case(name)))
+                        names.find(|name| app.maps().iter().chain(&pack_maps).any(|map| map.eq_ignore_ascii_case(name)))
                     })
                     .map(str::to_owned);
                 actions.push(Action::OpenAsset { asset: asset.to_owned(), map });

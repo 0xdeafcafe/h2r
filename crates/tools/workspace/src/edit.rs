@@ -32,6 +32,8 @@
 //! overrides whole without naming its hash are refusals
 //! ([`crate::Cx::refuse`]): here they stop the build; the game's build leaves the
 //! package off for the map with the reason.
+//! An `edits` item with its own `tag = "<group>:<path>"` applies only
+//! where that key exists. Its source entries must all name that tag.
 use content::Sha256;
 use map::FourCC;
 use serde::{Deserialize, Serialize};
@@ -226,8 +228,7 @@ fn plain(path: &str) -> String {
 /// Refuse what can be seen without a map: bad YAML, a group with no
 /// definition, a path the definition does not have.
 pub fn check(job: &Job<'_>) -> Result<(), Failure> {
-    let text = text_of(job.source)?;
-    for (e, line) in parse_edits(text)? {
+    for (e, line) in entries(job)? {
         let at = |why: String| Failure::at(line, why);
         let (group, _) = parse_group_ref(&e.tag).map_err(at)?;
         let def = def_of(group).map_err(at)?;
@@ -244,6 +245,27 @@ pub fn check(job: &Job<'_>) -> Result<(), Failure> {
     Ok(())
 }
 
+/// A scoped item targets a single tag. Check the source against its
+/// manifest even when the map has no such tag.
+fn entries(job: &Job<'_>) -> Result<Vec<(TagEdit, usize)>, Failure> {
+    let entries = parse_edits(text_of(job.source)?)?;
+    if let Some(tag) = &job.item.tag {
+        let expected = crate::edits::parse_key(tag)?;
+        for (entry, line) in &entries {
+            if crate::edits::key_of(entry).map_err(|why| Failure::at(*line, why))? != expected {
+                return Err(Failure::at(
+                    *line,
+                    format!(
+                        "the edits item targets {tag:?}, but this entry edits {:?}",
+                        entry.tag
+                    ),
+                ));
+            }
+        }
+    }
+    Ok(entries)
+}
+
 pub(crate) fn check_block_line(def: &StructDef, b: &BlockLine) -> Result<(), String> {
     def.child(&plain(&b.path))
         .filter(|_| matches!(field_of(def, &b.path).map(|f| &f.kind), Ok(Fk::Block(_))))
@@ -257,8 +279,7 @@ pub(crate) fn check_block_line(def: &StructDef, b: &BlockLine) -> Result<(), Str
 }
 
 pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
-    let text = text_of(job.source)?;
-    for (e, line) in parse_edits(text)? {
+    for (e, line) in entries(job)? {
         edit_one(cx, &e).map_err(|why| Failure::at(line, why))?;
     }
     Ok(())

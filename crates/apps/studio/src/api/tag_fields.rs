@@ -689,7 +689,6 @@ fn reference(app: &mut App, p: &P) -> Reply {
         if app.browsing().is_some() {
             return Err(err(code::REFUSED, "a browsed map's tags are shown, not edited"));
         }
-        no_target(app)?;
         let action = panel::reference::clear_action(&app.tags, tag, path)
             .map_err(|e| err(code::REFUSED, format!("{path}: {e}")))?;
         cleared = Some(action.is_some());
@@ -943,7 +942,6 @@ impl TagFields {
         match method {
             m::TAG_READ => tag_api::read_tag(app.shown_tags(), id).map_err(failed),
             m::TAG_SET => {
-                no_target(app)?;
                 let path = p.str("path")?;
                 let value = p.get("value").cloned().unwrap_or(Value::Null);
                 let action = tag_api::set_field(app.shown_tags(), id, path, &value)

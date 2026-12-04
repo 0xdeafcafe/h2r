@@ -142,6 +142,70 @@ pub(crate) fn edit_text(tag: &str, value: f32) -> String {
 // ---------------------------------------------------------------- the build
 
 #[test]
+fn scoped_edits_apply_only_to_their_tag_in_the_selected_maps() {
+    let a = edit_text(A, 7.0);
+    let c = edit_text(C, 8.0);
+    let package = pkg(
+        "patches",
+        &[],
+        &[
+            ("edits", "a.yaml", Some(&format!("jpt!:{A}")), "[\"tiny\"]"),
+            ("edits", "c.yaml", Some(&format!("jpt!:{C}")), "all"),
+        ],
+        &[("a.yaml", a.as_bytes()), ("c.yaml", c.as_bytes())],
+    );
+    assert!(check_package(&package).is_empty());
+    let on = std::slice::from_ref(&package);
+    let mut tiny = base();
+    let report = build(&mut tiny, on, &target(), None).unwrap();
+    assert_eq!(field(&tiny, A, "damage_lower_bound"), float(7.0));
+    assert_eq!(report.packages, [("patches".to_owned(), 1)]);
+
+    let other = Target {
+        name: "other",
+        ..target()
+    };
+    let mut set = base();
+    let report = build(&mut set, on, &other, None).unwrap();
+    assert!(report.packages.is_empty());
+    assert_eq!(field(&set, A, "damage_lower_bound"), float(0.0));
+
+    let id = set.add_tag(cc(b"jpt!"), C, TagPayload::Empty).unwrap();
+    let report = build(&mut set, on, &other, None).unwrap();
+    assert!(report.packages.is_empty(), "a shared-only placeholder has no fields");
+
+    let block = to_built(jpt(), &default_record(jpt()), &mut |_| None).unwrap();
+    set.tag_mut(id).unwrap().payload = TagPayload::Built(block);
+    build(&mut set, on, &other, None).unwrap();
+    assert_eq!(field(&set, C, "damage_lower_bound"), float(8.0));
+}
+
+#[test]
+fn a_scoped_edits_item_checks_its_tag_and_field_paths() {
+    let wrong = edit_text(A, 1.0);
+    let typo = edit_text(C, 1.0).replace("damage_lower_bound", "damge_lower_bound");
+    for (text, why) in [(&wrong, "this entry edits"), (&typo, "no field")] {
+        let package = pkg(
+            "patch",
+            &[],
+            &[("edits", "patch.yaml", Some(&format!("jpt!:{C}")), "all")],
+            &[("patch.yaml", text.as_bytes())],
+        );
+        assert!(check_package(&package)[0].what.contains(why));
+        for present in [false, true] {
+            let mut set = base();
+            if present {
+                zeroed_tag(&mut set, b"jpt!", C);
+            }
+            let error =
+                build(&mut set, std::slice::from_ref(&package), &target(), None).unwrap_err();
+            assert_eq!(error.line, Some(1));
+            assert!(error.why.contains(why), "{error}");
+        }
+    }
+}
+
+#[test]
 fn two_packages_build_in_order() {
     let a = adds_c("alpha");
     let b = edits("beta", &["alpha"], &edit_text(C, 9.0));

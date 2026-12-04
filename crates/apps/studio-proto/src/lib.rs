@@ -128,6 +128,7 @@ pub mod method {
     pub const PACKAGE_READ: &str = "package.read";
     pub const PACKAGE_NEW: &str = "package.new";
     pub const PACKAGE_SET: &str = "package.set";
+    pub const PACKAGE_PATCH_ADD: &str = "package.patch.add";
     pub const PACKAGE_ITEM_ADD: &str = "package.item.add";
     pub const PACKAGE_ITEM_SET: &str = "package.item.set";
     pub const PACKAGE_ITEM_REMOVE: &str = "package.item.remove";

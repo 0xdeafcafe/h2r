@@ -43,37 +43,49 @@ pub fn of_doc(doc: &TagDoc) -> Lines {
         if !doc.is_changed(t.id) {
             continue;
         }
-        let Some(name) = tag_ref(doc, t.id) else {
-            out.skipped
-                .push(format!("tag {:#010x}: the map gives it no path", t.id.0));
-            continue;
-        };
-        out.changed.insert(name.clone());
-        if !matches!(t.access, Access::Edit) {
-            continue;
-        }
-        let Some(layout) = doc.layout(t.id) else {
-            continue;
-        };
-        let mut walk = Walk {
-            doc,
-            tag: t.id,
-            name: &name,
-            sets: Vec::new(),
-            skipped: Vec::new(),
-        };
-        walk.element(t.address, layout, "");
-        out.skipped.extend(walk.skipped);
-        if !walk.sets.is_empty() {
-            out.edits.push(TagEdit {
-                tag: name.clone(),
-                was: None,
-                block: Vec::new(),
-                set: walk.sets,
-            });
-        }
+        collect_tag(doc, t.id, &mut out);
     }
     out
+}
+
+/// The named field edits that can be packaged from one tag document.
+pub fn of_tag(doc: &TagDoc, id: TagId) -> Option<TagEdit> {
+    let mut out = Lines::default();
+    if doc.is_changed(id) {
+        collect_tag(doc, id, &mut out);
+    }
+    out.edits.pop()
+}
+
+fn collect_tag(doc: &TagDoc, id: TagId, out: &mut Lines) {
+    let Some(name) = tag_ref(doc, id) else {
+        out.skipped
+            .push(format!("tag {:#010x}: the map gives it no path", id.0));
+        return;
+    };
+    out.changed.insert(name.clone());
+    let Some(tag) = doc.tag(id) else { return };
+    if !matches!(tag.access, Access::Edit) {
+        return;
+    }
+    let Some(layout) = doc.layout(id) else { return };
+    let mut walk = Walk {
+        doc,
+        tag: id,
+        name: &name,
+        sets: Vec::new(),
+        skipped: Vec::new(),
+    };
+    walk.element(tag.address, layout, "");
+    out.skipped.extend(walk.skipped);
+    if !walk.sets.is_empty() {
+        out.edits.push(TagEdit {
+            tag: name.clone(),
+            was: None,
+            block: Vec::new(),
+            set: walk.sets,
+        });
+    }
 }
 
 struct Walk<'a> {
@@ -97,7 +109,10 @@ fn path_name(f: &Field) -> String {
 impl Walk<'_> {
     /// Whether the bytes at `a` are not the file's.
     fn differs(&self, a: u32, w: u32) -> bool {
-        match (self.doc.read(self.tag, a, w), self.doc.read_source(self.tag, a, w)) {
+        match (
+            self.doc.read(self.tag, a, w),
+            self.doc.read_source(self.tag, a, w),
+        ) {
             (Some(now), Some(then)) => now != then,
             (Some(_), None) => true,
             _ => false,
@@ -122,7 +137,10 @@ impl Walk<'_> {
                 Kind::Pad { .. } => {}
                 Kind::Block(child) => {
                     if self.differs(a, w) {
-                        self.skip(&label, "the list changed length or moved, which a set line cannot say");
+                        self.skip(
+                            &label,
+                            "the list changed length or moved, which a set line cannot say",
+                        );
                         continue;
                     }
                     let Some((n, first)) = self.doc.block(self.tag, a, child) else {

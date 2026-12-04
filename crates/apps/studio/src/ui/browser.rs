@@ -102,6 +102,7 @@ pub struct BrowserUi {
     pub shown: Vec<String>,
     new_package_name: String,
     pub(super) add_item: super::package::AddItem,
+    pub(super) patch: super::package::patch::PatchPicker,
     /// A source dialog the "..." menu asked for; the window opens it
     /// (`take_source_request`).
     source_request: Option<SourceRequest>,
@@ -138,6 +139,7 @@ impl Default for BrowserUi {
             shown: Vec::new(),
             new_package_name: String::new(),
             add_item: Default::default(),
+            patch: Default::default(),
             source_request: None,
         }
     }
