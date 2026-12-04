@@ -332,7 +332,8 @@ zooms only inside its ring while the weapon is zoomed (`native-render/src/immers
 
 | Piece | Rule |
 |---|---|
-| Plane | `hud.width_m` x `hud.height_m` (1.6 x 1.2 m), `hud.distance_m` (2 m) ahead of the head and facing it. `hud_plane` puts its four corners through each eye's pose and field of view into that eye's clip rectangle, so the two eyes see the disparity of a surface at 2 m (64 mm IPD: 0.032 clip units at 45 degrees) |
+| Plane | `hud.width_deg` x `hud.height_deg` (70 x 55.8 degrees, 4:3), `hud.distance_m` (0.6 m, the owner's pick) ahead of the head and facing it. The size is an angle: its metres are `2 * distance * tan(angle / 2)` (`Hud::width_m`, `Hud::height_m`), so the HUD covers the same part of the view at any distance. `hud_plane` puts its four corners through each eye's pose and field of view into that eye's clip rectangle, so the two eyes see the disparity of a surface at that distance (64 mm IPD at 0.6 m: 0.107 clip units at 45 degrees) |
+| Strength | retail's colours are drawn as the game gives them, and the art's alpha is lifted by `hud.alpha_gain` (1.5, held at 1) in `ui_fit::place_hud` (`lift_alpha`), for the plane and the HUD layer alike, so translucent retail art reads in a headset; a gain of 1 is retail's own alpha. The Halo 2 look (art, layout, colours) is unchanged |
 | Placement | `walk_eyes` sets both eyes' `HudPlacement` (`set_hud`) and the eye being walked (`set_eye`); the overlay stage reads `hud_placement()` and moves the items of the HUD slot with `place_hud`: the 640x480 canvas lands on the plane's rectangle (`HudPlacement::fit`), composed after the HUD group's own fit, clips moved with their items. The fade and UI slots stay full-eye |
 | Reticle | the widget at the centre anchor is marked (`OverlayItem::reticle`, set in `hud_native::draw_widget`). `reticle_ndc` projects the shot's landing point (`immersive::AimPoint`: the shot's origin, its assisted direction and the distance to the first hit; a miss, `f32::INFINITY`, is the direction alone) through each eye, and `HudPlacement::reticle_shift` moves the art from the plane's centre to it: the reticles converge at the hit distance, and at infinity they coincide. The point is not on the retail camera's ray: the shot starts at the unit's eye, not the camera, and the assist bends it |
 | Floating | no pose means no `HudPlacement` (`hud_placement()` is `None`): the overlay pass is the same code path and draws what it drew before |
@@ -352,7 +353,7 @@ point is never one tick behind). The shot:
 | Cast | the ray the shot aim casts at `0x001a4ed7` through collision entry J `0x001697c0`: delta the direction times the float at `0x0045dd60`, flags the immediate at `0x001a4ece`, the unit's root handle's low word ignored; read-only through `sim_collision::queries::abi::query::trace` (the planner `collision.trace` runs), so the simulation sees nothing |
 
 With no unit, or a cast the planner declines (a logged `aim_hit` error), the
-reticle stands `hud.aim_stub` (30 world units) along the retail camera's ray. The
+reticle stands `hud.aim_stub` (30 world units) along the shot's own ray from its origin (`aim_hit::landing`), the ray the sim fires along, never the retail camera's: each eye then sees the point with the parallax of a point on that ray. Only with no pose and no shot (`immersive::aim_point`) does it stand along the retail camera's ray. The
 blend is our reading of `0x1a4c00`, not the shot itself: the shot's own
 target point (`0x1a6a80`) and bend clamp are not ported, so a prediction that
 misses the fired shot is a bug in `blend_toward`'s inputs, not a second aim.
@@ -1130,6 +1131,28 @@ recharge delays, drop and pickup keeping the depletion, tracking loss,
 a vanished item and death, determinism and the snapshot),
 `input::hand_command::tests` (`a_worn_shield_outlives_the_grip_and_a_lost_hand_until_it_is_dropped`).
 
+### Hands at rest
+
+The owner rests the controllers in odd places (a lap, hanging at the side),
+and hand aim would throw the gun and the shot about with them.
+`input::hand_rest::HandRest` is the state machine, stepped once a tick in
+`hand_aim_glue` from the right hand's grip position, linear and angular
+velocity and the head's position (`vr_tuning` `rest`):
+
+| State | Rule |
+|---|---|
+| Counting | the hand is still (speed under `still_mps` 0.08 m/s and turning under `still_dps` 12 deg/s), low (grip at or under the waist line, `waist_below_head_m` 0.6 m below the head) and not raised (grip not above the line by `raise_above_waist_m` 0.10 m): the time adds up; anything else zeroes it |
+| At rest | the count reaches `dwell_s` (0.5 s) |
+| Leaves rest | at once, on the tick: the grip rises above the line by the margin, turns faster than `raise_dps` (40 deg/s) or moves faster than `leave_mps` (0.2 m/s, above the still speed so a hand's tremor does not end it); the dwell is needed again to rest |
+
+At rest the glue treats the hand as absent: hand aim is released
+(`release`), so retail's own lowered first-person pose holds the gun, the
+head-look row aims and sets the reticle (`rig_active` is false), and the
+left hand's pickup and the Grunt carry see no rig. Tests:
+`input::hand_rest::tests` (the dwell, a move or a raise restarting it, leaving
+on one tick by raising, turning or swinging, a tremor staying at rest,
+a pose that is not a number).
+
 ### Soft snap
 
 Near an enemy the aim the game uses leans toward it, as a spring, and lets
@@ -1330,6 +1353,7 @@ runs unchanged.
 | `hud` | the HUD plane's distance and size, the reticle's stand-in distance, and the headset's HUD layer quad (`layer_fov_deg`, `layer_distance_m`) | `native_render::immersive`; the layer's pair rides in the render record (below) |
 | `scope` | the zoomed lens: ring, dimming, feather, art scale, label font and box | `native_render::immersive`, `frame_graph`, `game::hud_overlay` |
 | `hand_aim` | convergence, the right stick's dead zone, rate, grace, the aim filter, the zoomed gain, the walk heading's dead band, the left hand's hold on a long gun's barrel | `input::hand_aim`, `input::gun_aim` |
+| `rest` | hands at rest: the dwell, the still, leave and raise thresholds, the waist line | `input::hand_rest` |
 | `snap` | the soft snap's cone, pull, friction, spring and zoom scales | `input::hand_snap` |
 | `limits` | how far the gun and grip may go from the head | `input::hand_limits` |
 | `haptics` | the pitch band, gate, rumble tones and floor | `input::haptics` |
@@ -1540,7 +1564,7 @@ by its mode:
 | mode 1, epoch equal to the app's | `gl_blit_eye` (`gl.c`) draws each eye's record rect over that eye's half of the swapchain image: a full-viewport quad, no screen in the world. The fragment shader un-warps the rect with the record's foveation ("Foveated encoding"). The two `XrCompositionLayerProjectionView`s carry that record's eye poses and fovs, in LOCAL space |
 | mode 1, another epoch | the picture is dropped, once-logged; the frame ends with no layer: black |
 | mode 0, or no record | the floating screen: a world-locked quad per eye, placed 2.4 m along the view's level OpenXR forward axis when it appears or recentres (`xrmath.c`, `xm_screen_ahead`) |
-| mode 1 with the record's `hud` flag (flags bit 0, record v2) | the projection layer as above, then one `XrCompositionLayerQuad` after it: VIEW space (`g_view`), pose (0, 0, -`rec.hud_distance_m`) m (`hud.layer_distance_m`, 1.2 m shipped: past arm's reach; 0.6 and 0.9 m felt too close), `hud_width_m(rec.hud_fov_deg, rec.hud_distance_m)` x `hud_height_m(...)` (`hud_layer.h`: the width that spans `hud.layer_fov_deg`, the game camera's 70 degrees horizontal shipped, at that distance, 1.68 x 1.26 m, the canvas's 4:3; both numbers ride in the render record, and a record whose pair cannot size a quad (`hud_quad_valid`) shows no HUD; the headset's field is about 100 degrees, so the corners stay in view), both eyes, flags `HUD_LAYER_FLAGS` (`BLEND_TEXTURE_SOURCE_ALPHA`, not `UNPREMULTIPLIED_ALPHA`: the compositor makes `src + dst * (1 - alpha)`). It reads the HUD swapchain, a 1280x960 `GL_SRGB8_ALPHA8` image set. Without the flag, or in a floating or dropped frame, no quad is submitted |
+| mode 1 with the record's `hud` flag (flags bit 0, record v2) | the projection layer as above, then one `XrCompositionLayerQuad` after it: VIEW space (`g_view`), pose (0, 0, -`rec.hud_distance_m`) m (`hud.layer_distance_m`, 0.6 m shipped, the owner's pick; 1.2 m was the first pick, past arm's reach, and 0.6 and 0.9 m were felt as too close with a quad sized in metres: the quad is sized by angle now, `hud.layer_fov_deg`, so a nearer quad is a smaller one), `hud_width_m(rec.hud_fov_deg, rec.hud_distance_m)` x `hud_height_m(...)` (`hud_layer.h`: the width that spans `hud.layer_fov_deg`, the game camera's 70 degrees horizontal shipped, at that distance, 1.68 x 1.26 m, the canvas's 4:3; both numbers ride in the render record, and a record whose pair cannot size a quad (`hud_quad_valid`) shows no HUD; the headset's field is about 100 degrees, so the corners stay in view), both eyes, flags `HUD_LAYER_FLAGS` (`BLEND_TEXTURE_SOURCE_ALPHA`, not `UNPREMULTIPLIED_ALPHA`: the compositor makes `src + dst * (1 - alpha)`). It reads the HUD swapchain, a 1280x960 `GL_SRGB8_ALPHA8` image set. Without the flag, or in a floating or dropped frame, no quad is submitted |
 
 An immersive frame is the whole view: its projection layer carries no
 source-alpha blend flag and no passthrough layer lies under it, and the

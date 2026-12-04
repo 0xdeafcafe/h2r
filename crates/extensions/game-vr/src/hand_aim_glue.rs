@@ -184,6 +184,9 @@ struct State {
     gun: Option<input::gun_aim::Gun>,
     /// The left hand's grip position in LOCAL when it may steady the gun.
     support: Option<[f32; 3]>,
+    /// Whether the right hand is at rest (`input::hand_rest`): while it is,
+    /// hand aim is let go and the head aims.
+    rest: input::hand_rest::HandRest,
     /// The loaded map's weapon tag names, for the grip data of the held gun.
     #[cfg(feature = "gpu")]
     names: Option<(String, std::collections::HashMap<u32, String>)>,
@@ -519,11 +522,24 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
     let (Some(head), Some(camera), Some(hand), Some(pc), true) = (head, camera, hand, pc, gates.live()) else {
         hand_off(camera);
         note(shut(false));
+        st.rest.reset();
         if st.last.is_some() {
             release(st, live);
         }
         return;
     };
+    // A hand at rest (still, below the waist, not raised to aim) lets go of
+    // hand aim: the gun is retail's lowered pose and head aim drives the
+    // reticle until the hand moves to aim.
+    let resting = st.rest.step(&input::hand_rest::Sample { dt: TICK, grip: hand.grip.p, head: head.1, v: hand.v, w: hand.w });
+    if resting {
+        hand_off(Some(camera));
+        note(shut(false));
+        if st.last.is_some() {
+            release(st, live);
+        }
+        return;
+    }
     let unit = guest_layout::DatumHandle(m.u32(pc + crate::touch_glue::PC_UNIT).unwrap_or(u32::MAX));
     let Ok(Some(eye)) = crate::weapon_origin::eye(&*m, unit) else {
         hand_off(Some(camera));

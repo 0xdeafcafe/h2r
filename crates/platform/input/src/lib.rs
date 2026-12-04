@@ -41,6 +41,7 @@ pub mod gun_aim;
 pub mod hand_aim;
 pub mod hand_command;
 pub mod hand_limits;
+pub mod hand_rest;
 pub mod hand_snap;
 pub mod hands;
 pub mod head_look;
