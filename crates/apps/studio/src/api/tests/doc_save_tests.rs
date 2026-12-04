@@ -75,7 +75,7 @@ fn the_baked_smg_pose_opens_offline_and_saves_as_a_package_item() {
     let t = Temp::new("vr-grip-doc");
     let mut app = App::new();
     app.set_data_root(t.path("data"));
-    let id = "item:vr:6";
+    let id = "item:vr:7";
     app.dispatch(Action::OpenAsset { asset: id.into(), map: None });
     let doc = app.front_doc().unwrap();
     assert_eq!(app.loaded_map(), None);
