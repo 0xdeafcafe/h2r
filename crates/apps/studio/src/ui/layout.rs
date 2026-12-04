@@ -50,7 +50,11 @@ impl Panels {
     fn new(scope: Scope) -> Self {
         let id = |name: &str| panel_id(scope, name);
         Self {
-            browser: key(&id("browser"), icon::TREE, "Content"),
+            browser: key(
+                &id("browser"),
+                icon::TREE,
+                if scope == Scope::Package { "Packages" } else { "Content" },
+            ),
             viewport: key(
                 &id("viewport"),
                 icon::EYE,

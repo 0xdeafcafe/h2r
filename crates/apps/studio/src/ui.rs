@@ -1515,6 +1515,11 @@ impl Studio {
         actions: &mut Vec<Action>,
     ) {
         let mut st = std::mem::take(&mut self.browser);
+        if self.scope == Scope::Package {
+            st.keep_package_scope();
+        } else {
+            st.show_library();
+        }
         // The rows' thumbnails are pictures on the GPU beside the map
         // grid's (`MapListUi::picture`).
         let mut pictures = std::mem::take(&mut self.map_list);
@@ -1730,11 +1735,13 @@ impl Studio {
                 // and the preview switch (docs/apps/studio/studio-redesign.md,
                 // "The shell").
                 let source = app.front_doc().filter(|&doc| app.source_asset(doc).is_some());
-                if self.scope == Scope::Disc && source.is_none() {
-                    if browser::selection(ui, app, &mut self.browser, gpu, &mut self.map_list, actions) {
+                if self.scope == Scope::Disc {
+                    if browser::selection(
+                        ui, app, &mut self.browser, gpu, &mut self.map_list, actions, source.is_none(),
+                    ) {
                         return;
                     }
-                    if !matches!(app.front_doc(), Some(Doc::Tag(_))) {
+                    if source.is_none() && !matches!(app.front_doc(), Some(Doc::Tag(_))) {
                         theme::empty_card(ui, &self.fonts, "Choose an asset in Content", || {});
                         return;
                     }

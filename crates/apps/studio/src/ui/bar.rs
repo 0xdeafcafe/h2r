@@ -5,6 +5,7 @@
 use dear_imgui_rs::{Condition, StyleColor, StyleVar, Ui, WindowFlags};
 
 use super::play::{PlayUi, link_icon};
+use crate::app::shell::Scope;
 use crate::app::{Action, App};
 use crate::play::LinkView;
 use crate::play::pair::Request;
@@ -85,11 +86,11 @@ pub(super) fn draw(
             let show_link = width - link_width - nav_width > 2.0 * EDGE;
             let link_start = width - EDGE - if show_link { link_width } else { 0.0 };
             ui.set_cursor_pos([EDGE, row]);
-            if ui.button("Content###workbench-content") {
+            if destination(ui, "Content###workbench-content", app.scope() == Scope::Disc) {
                 command = Some(Command::Content);
             }
             ui.same_line();
-            if ui.button("Packages###workbench-packages") {
+            if destination(ui, "Packages###workbench-packages", app.scope() == Scope::Package) {
                 command = Some(Command::Packages);
             }
             ui.same_line();
@@ -114,7 +115,11 @@ pub(super) fn draw(
                 command = Some(Command::VrPoses);
             }
             ui.same_line();
-            if ui.button("Game###workbench-game") {
+            if destination(
+                ui,
+                "Game###workbench-game",
+                app.scope() == Scope::Level && play.level_game_visible(),
+            ) {
                 command = Some(Command::Game);
             }
             if !show_link {
@@ -142,6 +147,11 @@ pub(super) fn draw(
             link(ui, app, play, &view, row);
         });
     command
+}
+
+fn destination(ui: &Ui, label: &str, active: bool) -> bool {
+    let _active = active.then(|| ui.push_style_color(StyleColor::Button, theme::ACCENT));
+    ui.button(label)
 }
 
 /// The width of the link pill and the controls that follow it.

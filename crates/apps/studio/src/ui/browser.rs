@@ -1,6 +1,5 @@
-//! Content navigator over the existing asset lists: Levels, Project assets,
-//! Library, Packages and downloadable packages. Library and level results
-//! are flat lists with kind and map filters, not a physical tag hierarchy.
+//! The Content and Packages navigators share the existing asset lists.
+//! Tags use their kind and path for browsing. Maps choose which copy opens.
 //!
 //! The **Voices** kind lists each character and the announcer with its
 //! dataset state; a double-click opens the voice document
@@ -145,7 +144,7 @@ impl Default for BrowserUi {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Section { Levels, Project, Library, Packages, Live }
+enum Section { Project, Library, Packages, Live }
 
 fn root_id(root: Root) -> u8 {
     match root {
@@ -162,7 +161,7 @@ fn load(app: &App, st: &BrowserUi) -> Listing {
     let q = Query {
         root: st.root,
         package: (st.root == Root::Packages).then(|| st.package.clone()).flatten(),
-        kind: if st.section == Section::Levels { Some("Maps".to_owned()) } else { st.kind.clone() },
+        kind: st.kind.clone(),
         map: st.map.clone().filter(|_| tags),
         text: st.query.clone(),
         // Every match: the list is clipped to the rows on screen.
@@ -239,11 +238,19 @@ fn open(actions: &mut Vec<Action>, asset: &str, map: Option<String>) {
 
 impl BrowserUi {
     pub(super) fn show_library(&mut self) {
-        self.select_section(Section::Library, Root::Tags);
+        if !matches!(self.section, Section::Library | Section::Project) {
+            self.select_section(Section::Library, Root::Tags);
+        }
     }
 
     pub(super) fn show_packages(&mut self) {
         self.select_section(Section::Packages, Root::Packages);
+    }
+
+    pub(super) fn keep_package_scope(&mut self) {
+        if !matches!(self.section, Section::Packages | Section::Live) {
+            self.show_packages();
+        }
     }
 
     pub(super) fn show_vr_poses(&mut self) {
@@ -488,13 +495,18 @@ fn navigation(ui: &Ui, app: &App, st: &mut BrowserUi, dialogs: bool, actions: &m
             st.refresh += 1;
         }
     }
-    for (section, label, root) in [
-        (Section::Levels, "Levels", Root::Tags),
-        (Section::Project, "Project assets", Root::Packages),
-        (Section::Library, "Library", Root::Tags),
-        (Section::Packages, "Packages", Root::Packages),
-        (Section::Live, "  Download / exchange", Root::Live),
-    ] {
+    let destinations = if app.scope() == crate::app::shell::Scope::Package {
+        [
+            (Section::Packages, "Installed packages", Root::Packages),
+            (Section::Live, "Package downloads", Root::Live),
+        ]
+    } else {
+        [
+            (Section::Library, "Disc tags", Root::Tags),
+            (Section::Project, "Project assets", Root::Packages),
+        ]
+    };
+    for (section, label, root) in destinations {
         if ui.selectable_config(format!("{label}##content-section-{}", section as u8))
             .selected(st.section == section).build()
         {
@@ -675,7 +687,6 @@ fn pickers(ui: &Ui, st: &mut BrowserUi, list: &Listing) {
             st.kind = Some(assets::VOICES_KIND.to_owned());
         }
     }
-    if st.section == Section::Levels { return; }
     if st.section == Section::Project {
         combo(ui, "kind", "Any kind", avail, &mut st.kind, &list.kinds);
         return;
@@ -720,7 +731,7 @@ fn body(
         return;
     }
     if list.offline {
-        states::stale_line(ui, "Live is not connected: the server's packages list here once it is");
+        states::stale_line(ui, "No package server is connected.");
         return;
     }
     if list.rows.is_empty() {
@@ -796,10 +807,18 @@ pub(super) fn selection(
     gpu: &mut Gpu<'_>,
     pictures: &mut MapListUi,
     actions: &mut Vec<Action>,
+    allow_hover: bool,
 ) -> bool {
-    let Some(asset) = st.hovered.as_ref().or(st.selected.as_ref()).cloned() else {
+    if matches!(actions.last(), Some(Action::OpenAsset { .. })) {
+        st.selected = None;
+        st.hovered = None;
+        return false;
+    }
+    let hover = allow_hover.then_some(st.hovered.as_ref()).flatten();
+    let Some(asset) = hover.or(st.selected.as_ref()).cloned() else {
         return false;
     };
+    let selected = st.selected.as_deref() == Some(asset.as_str());
     let Some(row) = st.cache.as_ref().and_then(|(_, list)| {
         list.rows.iter().find(|row| row["asset"].as_str() == Some(asset.as_str()))
     }).cloned() else {
@@ -820,6 +839,10 @@ pub(super) fn selection(
                 ui.spacing();
                 let scale = (ui.content_region_avail()[0] / w as f32).min(2.0);
                 ui.image(texture, [w as f32 * scale, h as f32 * scale]);
+            }
+            if !selected {
+                ui.text_disabled("Select this asset to see its opening options.");
+                return;
             }
             ui.separator();
             if row["root"] == "tags" {
