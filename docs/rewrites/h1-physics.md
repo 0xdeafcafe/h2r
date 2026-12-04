@@ -258,7 +258,7 @@ memory and machine; `tags.rs` the map; `world.rs` the analytic plane;
 `mod.rs` the object table and the answers) and the cases are in
 `tests/h1_oracle.rs`. `cargo xtask test -p sim-h1 --disc -E 'test(h1_oracle)'`
 runs them with `H1_ISO` set from `disc/halo1.iso`; each prints to
-`$H1_ORACLE_LOG` (`/tmp/h1x/oracle.log`) as well, since a passing test's
+`$H1_ORACLE_LOG` (`$TMPDIR/h1x/oracle.log`) as well, since a passing test's
 output is hidden.
 
 | Piece | How |

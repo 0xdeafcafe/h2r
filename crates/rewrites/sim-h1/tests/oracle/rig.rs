@@ -14,12 +14,15 @@ use ir::interp::{Cpu, FlatMemory, MemFault, Memory};
 use lifted::code::{Original, StepError, step};
 
 /// Prints a line, and appends it to `$H1_ORACLE_LOG` (default
-/// `/tmp/h1x/oracle.log`): a passing test's output is not shown.
+/// `$TMPDIR/h1x/oracle.log`): a passing test's output is not shown.
 pub fn say(line: String) {
     use std::io::Write;
     eprintln!("{line}");
-    let path = std::env::var("H1_ORACLE_LOG").unwrap_or_else(|_| "/tmp/h1x/oracle.log".into());
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+    let path = std::env::var("H1_ORACLE_LOG").unwrap_or_else(|_| std::env::temp_dir().join("h1x/oracle.log").to_string_lossy().into_owned());
+    if let Some(dir) = std::path::Path::new(&path).parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
         let _ = writeln!(f, "{line}");
     }
 }
