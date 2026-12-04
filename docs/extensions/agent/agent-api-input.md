@@ -125,6 +125,14 @@ counted when a dry stream receives data again. Optional WMA counters show
 codec restarts, errors and dropped partials. The playout fill and target
 give the approximate delay between the mixer and the device.
 
+`output.timing` splits the output thread's host calls into
+`lock_wait_us` (waiting for the guest memory, DirectSound and arena
+locks), `prepare_us` (holding them) and `completion_us` (after release:
+event delivery and callbacks). Each is `{count, p50, p95, max}` in
+microseconds over the last 1024 calls, about 5 s; reading does not reset
+it. Only the `dsound-output` thread's calls are timed
+([dsound.md](../../platform/dsound/dsound.md#output-thread-timing)).
+
 Sample the main menu before and after an audible change. Compare present
 numbers in `transitions` and `menu_changes` with the output counters and
 their last-change times to identify the selection change, idle-triggered

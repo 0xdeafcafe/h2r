@@ -214,6 +214,9 @@ pub struct Hle {
     /// Called on the output thread just before it mixes a block's samples
     /// ([`Hle::set_mix_probe`]).
     mix_probe: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    /// Lock-wait, prepare and completion windows of the output thread's
+    /// host calls ([`crate::timing`]).
+    audio_times: Arc<crate::timing::AudioTimes>,
 }
 
 fn lock<T: ?Sized>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -234,6 +237,7 @@ impl Hle {
             stops: Mutex::new(Vec::new()),
             signal_failures: Mutex::new(Vec::new()),
             mix_probe: Mutex::new(None),
+            audio_times: Arc::default(),
         })
     }
 
@@ -243,6 +247,11 @@ impl Hle {
     #[doc(hidden)]
     pub fn set_mix_probe(&self, probe: Option<Arc<dyn Fn() + Send + Sync>>) {
         *lock(&self.mix_probe) = probe;
+    }
+
+    /// The output thread's host-call timing windows ([`crate::timing`]).
+    pub fn audio_times(&self) -> Arc<crate::timing::AudioTimes> {
+        Arc::clone(&self.audio_times)
     }
 
     #[cfg(feature = "playback")]
@@ -392,11 +401,15 @@ impl Hle {
         runtime: &Runtime,
         f: impl FnOnce(&mut DirectSound, &mut Bridge<'_>) -> Result<T, Stop>,
     ) -> Result<T, Stop> {
-        let (result, finished) = {
+        // Only the output thread's calls are timed (three clock reads a
+        // call there, none on a guest thread).
+        let t0 = crate::timing::on_output_thread().then(Instant::now);
+        let (result, finished, marks) = {
             let mut guard = runtime.memory();
             let hold = timeline::span(timeline::Cat::Lock, timeline::Track::Host, "DirectSound host memory hold");
             let mut ds = lock(&self.ds);
             let mut arena = lock(&self.arena);
+            let t1 = t0.map(|_| Instant::now());
             let mut bridge = Bridge::new(&mut guard, &mut arena);
             let r = f(&mut ds, &mut bridge);
             let mut finished = bridge.finish();
@@ -405,10 +418,16 @@ impl Hle {
             drop(ds);
             drop(guard);
             drop(hold);
-            (r, finished)
+            let t2 = t1.map(|_| Instant::now());
+            (r, finished, t0.zip(t1).zip(t2))
         };
         self.drain();
         lock(&self.callbacks).extend(finished.callbacks);
+        if let Some(((t0, t1), t2)) = marks {
+            let us = |a: Instant, b: Instant| b.duration_since(a).as_micros() as u64;
+            self.audio_times
+                .record(us(t0, t1), us(t1, t2), us(t2, Instant::now()));
+        }
         result
     }
 
