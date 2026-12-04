@@ -35,6 +35,11 @@ pub fn baked() -> (Vec<workspace::Loaded>, Vec<String>) {
 /// `problems`.
 pub fn set(feature_on: &dyn Fn(&str) -> bool) -> workspace::GameSet {
     let (baked, mut problems) = baked();
+    // The UI's docs are the baked `ui` package's, before the game parses a screen.
+    let ui = baked.iter().find(|p| p.package.name() == "ui").expect("the baked ui package");
+    game::ui_kit::data::docs::UiDocs::from_files(&ui.files)
+        .and_then(game::ui_kit::data::docs::install)
+        .unwrap_or_else(|e| panic!("the ui package's docs: {e}"));
     let mut set = workspace::GameSet::baked_only(baked, feature_on);
     problems.append(&mut set.problems);
     set.problems = problems;

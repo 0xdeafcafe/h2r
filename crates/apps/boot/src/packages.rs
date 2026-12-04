@@ -34,11 +34,37 @@ pub fn baked() -> (Vec<workspace::Loaded>, Vec<String>) {
     workspace::baked(baked::BAKED)
 }
 
+/// Install the `ui` package's docs (`design.yaml`, the screens and the
+/// settings pages) for the game's UI to read
+/// (`game::ui_kit::data::docs`). Before anything parses a screen.
+fn install_ui_docs(ui: &workspace::Loaded) {
+    let docs = crate::ui_kit::data::docs::UiDocs::from_files(&ui.files)
+        .and_then(crate::ui_kit::data::docs::install);
+    if let Err(e) = docs {
+        panic!("the ui package's docs: {e}");
+    }
+}
+
+/// The UI's docs for a tool that runs without a game boot (`h2 ui preview`,
+/// Studio): the checkout's `content/ui` through the package reader, else the
+/// `ui` package boot carries. A problem reading either is the error.
+pub fn install_ui_docs_for_tool() -> Result<(), String> {
+    let checkout = crate::ui_kit::data::docs::install_checkout();
+    let Err(why) = checkout else { return Ok(()) };
+    let (loaded, problems) = baked();
+    match loaded.iter().find(|p| p.package.name() == "ui") {
+        Some(ui) => crate::ui_kit::data::docs::UiDocs::from_files(&ui.files)
+            .and_then(crate::ui_kit::data::docs::install),
+        None => Err(format!("{why}; the baked ui package is unavailable: {}", problems.join("; "))),
+    }
+}
+
 /// Build just the baked UI package for `h2 ui inject`.
 pub fn ui_rewrite(data_root: &Path) -> Result<PackageRewrite, String> {
     let (loaded, problems) = baked();
     let ui = loaded.into_iter().find(|p| p.package.name() == "ui")
         .ok_or_else(|| format!("the baked UI package is unavailable: {}", problems.join("; ")))?;
+    install_ui_docs(&ui);
     Ok(PackageRewrite::new(vec![ui]).with_cache(data_root))
 }
 
@@ -67,6 +93,16 @@ pub fn read_set(data_root: &Path, feature_on: &dyn Fn(&str) -> bool) -> BootSet 
     let mut set = GameSet::read(baked, data_root, feature_on);
     problems.append(&mut set.problems);
     set.problems = problems;
+    // The UI's docs come from the set's `ui` package (the baked one when the
+    // set has it off), before the game parses a screen.
+    match set.on.iter().find(|e| e.loaded.package.name() == "ui") {
+        Some(entry) => install_ui_docs(&entry.loaded),
+        None => {
+            let (loaded, _) = workspace::baked(baked::BAKED);
+            let ui = loaded.into_iter().find(|p| p.package.name() == "ui");
+            install_ui_docs(&ui.expect("the baked ui package has the UI's docs"));
+        }
+    }
     for p in &set.problems {
         eprintln!("packages: {p}");
     }
