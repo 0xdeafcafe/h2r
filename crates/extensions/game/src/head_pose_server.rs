@@ -121,7 +121,20 @@ struct ImmersiveBody {
     eyes_ack: Option<Ack>,
     #[serde(default)]
     pointers: Option<[input::pointer::HandSample; input::pointer::HANDS]>,
+    #[serde(default)]
+    motion: Vec<MotionEvidence>,
 }
+
+#[derive(Debug, Deserialize)]
+struct MotionEvidence {
+    id: u64,
+    time: i64,
+    hands: [input::hands::Hand; 2],
+    left_grip: bool,
+}
+
+const MOTION_SAMPLES: usize = 8;
+const MOTION_WINDOW_NS: i64 = 100_000_000;
 
 impl ImmersivePose {
     /// Whether every number is usable: finite, quaternions non-zero,
@@ -162,6 +175,18 @@ fn parse_immersive_body(body: &[u8]) -> Option<ImmersiveBody> {
         for h in hands.iter_mut().filter(|h| !h.valid()) {
             *h = input::hands::Hand::untracked();
         }
+    }
+    if parsed.motion.len() > MOTION_SAMPLES
+        || parsed.pose.hands.is_none()
+        || parsed.pose.pad.is_none()
+        || !parsed.motion.iter().all(|m| {
+            m.id < parsed.pose.id && m.time <= parsed.pose.time
+                && parsed.pose.time.saturating_sub(m.time) <= MOTION_WINDOW_NS
+                && m.hands.iter().all(input::hands::Hand::valid)
+        })
+        || !parsed.motion.windows(2).all(|p| p[0].id < p[1].id && p[0].time <= p[1].time)
+    {
+        parsed.motion.clear();
     }
     (parsed.mode == "immersive" && parsed.pose.valid()).then_some(parsed)
 }
@@ -208,12 +233,13 @@ pub fn immersive_pose() -> Option<ImmersivePose> {
 pub const HELD_FOR: std::time::Duration = input::hands::HELD_FOR;
 
 pub fn apply_immersive(next: ImmersivePose) -> bool {
-    apply_immersive_sample(next, None)
+    apply_immersive_sample(next, None, &[])
 }
 
 fn apply_immersive_sample(
     next: ImmersivePose,
     pointers: Option<[input::pointer::HandSample; input::pointer::HANDS]>,
+    motion: &[MotionEvidence],
 ) -> bool {
     let now = std::time::Instant::now();
     #[cfg(feature = "gpu")]
@@ -250,18 +276,29 @@ fn apply_immersive_sample(
         if let Some(hands) = hands {
             input::hands::set_at(hands, now);
         }
-        input::hand_admit::submit(
-            0,
-            input::hand_admit::Sample {
-                epoch: next.epoch,
-                id: next.id,
-                head: Some(head),
-                hands,
-                left_grip: next.pad.is_some_and(|p| p.b & input::backend::headset::bit::LEFT_GRIP != 0),
-                right_grip: next.pad.is_some_and(|p| p.b & input::backend::headset::bit::RIGHT_GRIP != 0),
-                rx: next.pad.map(|p| p.rx),
-            },
-        );
+        let current = input::hand_admit::Sample {
+            epoch: next.epoch, id: next.id, head: Some(head), hands,
+            left_grip: next.pad.is_some_and(|p| p.b & input::backend::headset::bit::LEFT_GRIP != 0),
+            right_grip: next.pad.is_some_and(|p| p.b & input::backend::headset::bit::RIGHT_GRIP != 0),
+            rx: next.pad.map(|p| p.rx),
+        };
+        if motion.is_empty() {
+            input::hand_admit::submit(0, current);
+        } else {
+            let mut batch = [current; MOTION_SAMPLES + 1];
+            for (slot, m) in batch.iter_mut().zip(motion) {
+                *slot = input::hand_admit::Sample {
+                    epoch: next.epoch,
+                    id: m.id,
+                    head: None,
+                    hands: Some(recentred_hands(&next.origin, m.hands)),
+                    left_grip: m.left_grip,
+                    right_grip: false,
+                    rx: None,
+                };
+            }
+            input::hand_admit::submit_batch(0, &batch[..=motion.len()]);
+        }
         #[cfg(feature = "gpu")]
         {
             projection.accept();
@@ -687,6 +724,7 @@ fn read_request(reader: &mut BufReader<TcpStream>) -> Option<Request> {
             length = value.trim().parse().unwrap_or(0);
         }
     }
+    if length > 16 * 1024 { return None; }
     let mut body = vec![0; length];
     if length > 0 {
         reader.read_exact(&mut body).ok()?;
@@ -784,7 +822,7 @@ fn serve(mut stream: TcpStream) {
                         if let Some(ack) = body.eyes_ack {
                             acknowledge_eyes(ack);
                         }
-                        apply_immersive_sample(body.pose, body.pointers);
+                        apply_immersive_sample(body.pose, body.pointers, &body.motion);
                         ("HTTP/1.1 204 No Content", "text/plain", Vec::new())
                     }
                     None => (
@@ -1232,6 +1270,29 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn invalid_motion_history_does_not_discard_the_current_pose() {
+        let mut body: serde_json::Value = serde_json::from_str(&body_with_hands()).unwrap();
+        let hands = body["hands"].clone();
+        body["motion"] = serde_json::json!([
+            {"id": 5, "time": 100000000, "hands": hands, "left_grip": false},
+            {"id": 6, "time": 110000000, "hands": body["hands"].clone(), "left_grip": true}
+        ]);
+        assert_eq!(parse_motion_test(&body).unwrap().motion.len(), 2);
+        body["motion"][1]["id"] = 5.into();
+        assert!(parse_motion_test(&body).unwrap().motion.is_empty());
+        body["motion"][1]["id"] = 6.into();
+        body["motion"][0]["time"] = 1.into();
+        assert!(parse_motion_test(&body).unwrap().motion.is_empty());
+        body["motion"][0]["time"] = 100000000.into();
+        body["motion"][0]["hands"][0]["aim"]["q"] = serde_json::json!([0, 0, 0, 0]);
+        assert!(parse_motion_test(&body).unwrap().motion.is_empty());
+    }
+
+    fn parse_motion_test(body: &serde_json::Value) -> Option<ImmersiveBody> {
+        parse_immersive_body(body.to_string().as_bytes())
+    }
+
+    #[test]
     fn eye_receipts_use_the_chunk_sequence_and_can_ride_without_a_pose() {
         let expected = Ack { ticket: 5, seq: 23 };
         let receipt = r#""eyes_ack":{"ticket":5,"seq":23}"#;
@@ -1256,10 +1317,10 @@ pub(crate) mod tests {
             r#"{pose},"pointers":[{{"pos":[0.25,0.75],"down":false,"pressed":true}},{{"pos":null,"down":false,"pressed":false}}]}}"#
         );
         let rays = parse_immersive_body(body.as_bytes()).unwrap().pointers;
-        assert!(apply_immersive_sample(sample(2, 0), rays));
+        assert!(apply_immersive_sample(sample(2, 0), rays, &[]));
         assert_eq!(pointer::pos(PointerId::Hand(0)), Some([0.25, 0.75]));
         assert!(pointer::take_edges(PointerId::Hand(0)).primary_pressed);
-        assert!(!apply_immersive_sample(sample(1, 0), rays));
+        assert!(!apply_immersive_sample(sample(1, 0), rays, &[]));
         assert!(!pointer::take_edges(PointerId::Hand(0)).primary_pressed);
         clear_immersive();
         assert_eq!(pointer::pos(PointerId::Hand(0)), None);

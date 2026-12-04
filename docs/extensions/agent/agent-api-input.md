@@ -649,6 +649,11 @@ after a clear. The next input sync acknowledges the read. Pair this age
 with `pad_age_ms` to see whether the game is reading the headset pad and
 whether fresh samples are arriving.
 
+The Quest poster carries up to eight coalesced hand samples from the preceding
+100 ms with the newest pose. The server validates their ordering and admits
+them with that pose in one batch for gesture detection; only the newest hand
+and pad state remains held. A new connection and a recentre discard old motion.
+
 `gesture_counts` holds the number of admitted ticks detecting melee and reload,
 in that order, since clear. It counts detector output, not guest actions or
 reads of the resulting button pulse; multiple detections in one tick count once.

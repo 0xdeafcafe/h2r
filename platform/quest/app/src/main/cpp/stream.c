@@ -446,15 +446,17 @@ static void *pose_loop(void *unused) {
         bool new_ack = ack.valid && ack.seq &&
                        (ack.ticket != sent_ack.ticket || ack.seq != sent_ack.seq);
         if (imm_got || new_ack) {
+            // A new connection never replays motion collected while offline.
+            if (fd < 0 && imm_got) imm.motion_count = 0;
             bool sent = false;
             if (fd < 0)
                 fd = connect_server(true);
             if (fd >= 0) {
-                char body[2048];
+                char body[12288];
                 int n = pose_json_ack(imm_got ? &imm : NULL, &ack, body, sizeof(body));
                 // Head and body in one send: two small ones leave the
                 // second waiting on the first's ACK where Nagle is on.
-                char request[2304];
+                char request[12544];
                 int rn = n > 0 ? snprintf(request, sizeof(request),
                                   "POST /pose HTTP/1.1\r\nhost: localhost\r\n"
                                   "content-type: application/json\r\n"
@@ -573,6 +575,9 @@ static void *pose_loop(void *unused) {
 }
 
 int stream_start(void) {
+    pthread_mutex_lock(&g_queue_lock);
+    memset(&g_slot, 0, sizeof g_slot);
+    pthread_mutex_unlock(&g_queue_lock);
     g_running = true;
     if (pthread_create(&g_thread, NULL, eyes_loop, NULL) == 0)
         g_thread_created = true;

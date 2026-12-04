@@ -48,6 +48,15 @@ struct h2_pad {
 /// x y z w, fov = left right up down in radians (left and down negative).
 struct h2_pointer { float pos[2]; bool valid, down, pressed; };
 
+#define H2_MOTION_MAX 8
+#define H2_MOTION_WINDOW_NS 100000000ll
+struct h2_motion {
+    uint64_t id;
+    int64_t time;
+    struct h2_hand hands[2];
+    bool left_grip;
+};
+
 struct h2_immersive {
     float head_q[4], head_p[3];
     float eye_q[2][4], eye_p[2][3], eye_fov[2][4];
@@ -60,6 +69,8 @@ struct h2_immersive {
     struct h2_pad pad;
     struct h2_pointer pointers[2];
     uint64_t pointer_generation[2]; // local queue invalidation, not sent
+    struct h2_motion motion[H2_MOTION_MAX];
+    unsigned motion_count;
 };
 
 /// The POST /pose body for a sample. Returns its length, or -1 when it

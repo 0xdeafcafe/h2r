@@ -98,6 +98,18 @@ pub fn submit(seat: usize, sample: Sample) -> bool {
     true
 }
 
+/// Enqueues an ordered history and its current sample under one lock, so a
+/// tick cannot observe the history without the current state following it.
+pub fn submit_batch(seat: usize, samples: &[Sample]) -> bool {
+    let mut inbox = inbox();
+    let Some(queue) = inbox.queues.get_mut(seat) else { return false };
+    queue.extend_from_slice(samples);
+    if queue.len() > INBOX_CAP {
+        queue.drain(..queue.len() - INBOX_CAP);
+    }
+    true
+}
+
 /// Posts a sample for `seat` that lands after everything posted so far
 /// (a producer with no key of its own: `vr.hands.set`).
 pub fn submit_next(seat: usize, mut sample: Sample) -> bool {
@@ -292,6 +304,29 @@ mod tests {
             right_grip: false,
             rx: Some(0.0),
         }
+    }
+
+    #[test]
+    fn history_fires_gesture_but_latest_sample_remains_held_and_duplicates_drop() {
+        let mut start = rest();
+        start[1] = hand([0.3, -0.3, 0.0], [0.0, 0.0, -3.0]);
+        let mut end = start;
+        end[1].grip.p[2] = -0.15;
+        let current = rest();
+        let mut history1 = sample(1, start);
+        let mut history2 = sample(2, end);
+        history1.head = None; history1.rx = None;
+        history2.head = None; history2.rx = None;
+        let mut admission = Admission::default();
+        let batch = vec![history1, history2, sample(3, current)];
+        let got = admission.step(1, batch.clone());
+        assert!(got.fired.melee);
+        assert_eq!(got.hands, Some(current));
+        assert_eq!(got.newest, Some((0, 3)));
+        let repeat = admission.step(2, batch);
+        assert!(!repeat.fired.melee);
+        assert_eq!(repeat.dropped, 3);
+        assert_eq!(repeat.hands, Some(current));
     }
 
     /// The right hand thrusting forward at 3 m/s from sample `from`.

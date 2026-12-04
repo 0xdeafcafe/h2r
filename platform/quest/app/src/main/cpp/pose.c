@@ -59,7 +59,31 @@ int pose_json(const struct h2_immersive *i, char *out, size_t cap) {
         i->origin_yaw, i->origin_p[0], i->origin_p[1], i->origin_p[2],
         l, r, ptr[0], ptr[1],
         p->b, p->edge, p->lx, p->ly, p->rx, p->ry, p->lt, p->rt, p->lg, p->rg);
-    return n > 0 && (size_t)n < cap ? n : -1;
+    if (n <= 0 || (size_t)n >= cap) return -1;
+    if (i->motion_count > H2_MOTION_MAX) return -1;
+    if (i->motion_count) {
+        n--; // replace the root brace
+        int k = snprintf(out + n, cap - (size_t)n, ",\"motion\":[");
+        if (k < 0 || (size_t)k >= cap - (size_t)n) return -1;
+        n += k;
+        for (unsigned j = 0; j < i->motion_count; j++) {
+            const struct h2_motion *m = &i->motion[j];
+            char a[400], b[400];
+            int al = hand_json(&m->hands[0], a, sizeof a);
+            int bl = hand_json(&m->hands[1], b, sizeof b);
+            if (al < 0 || bl < 0 || al >= (int)sizeof a || bl >= (int)sizeof b) return -1;
+            k = snprintf(out + n, cap - (size_t)n,
+                "%s{\"id\":%llu,\"time\":%lld,\"hands\":[%s,%s],\"left_grip\":%s}",
+                j ? "," : "", (unsigned long long)m->id, (long long)m->time,
+                a, b, m->left_grip ? "true" : "false");
+            if (k < 0 || (size_t)k >= cap - (size_t)n) return -1;
+            n += k;
+        }
+        k = snprintf(out + n, cap - (size_t)n, "]}");
+        if (k < 0 || (size_t)k >= cap - (size_t)n) return -1;
+        n += k;
+    }
+    return n;
 }
 
 int pose_json_ack(const struct h2_immersive *s, const struct eyes_ack *ack,
@@ -91,7 +115,22 @@ void pose_slot_put(struct pose_slot *slot, const struct h2_immersive *s) {
             (slot->pending && slot->s.pointers[h].pressed));
     for (int h = 0; h < 2; h++)
         if (!s->pointers[h].valid) slot->pointer_generation[h]++;
+    struct h2_motion history[H2_MOTION_MAX];
+    unsigned count = 0;
+    if (slot->pending && slot->s.epoch == s->epoch && slot->s.id < s->id &&
+        slot->s.time <= s->time && s->time - slot->s.time <= H2_MOTION_WINDOW_NS) {
+        for (unsigned j = slot->s.motion_count >= H2_MOTION_MAX ? 1 : 0; j < slot->s.motion_count && count < H2_MOTION_MAX - 1; j++) {
+            struct h2_motion m = slot->s.motion[j];
+            if (m.id < slot->s.id && m.time <= slot->s.time &&
+                s->time - m.time <= H2_MOTION_WINDOW_NS) history[count++] = m;
+        }
+        history[count++] = (struct h2_motion){.id = slot->s.id, .time = slot->s.time,
+            .hands = {slot->s.hands[0], slot->s.hands[1]},
+            .left_grip = (slot->s.pad.b & PAD_WHITE) != 0};
+    }
     slot->s = *s;
+    slot->s.motion_count = count;
+    memcpy(slot->s.motion, history, count * sizeof history[0]);
     memcpy(slot->s.pointer_generation, slot->pointer_generation, sizeof slot->pointer_generation);
     for (int h = 0; h < 2; h++) {
         slot->s.pointers[h].pressed |= carry[h];

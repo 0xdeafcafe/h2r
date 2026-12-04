@@ -290,7 +290,53 @@ static void immersive_menu_pointer(void) {
     CHECK(!p.valid && !trigger);
 }
 
+// A short fast run disappears when all three poses arrive during one POST.
+// A proposed separate motion history retains only the last 100 ms in the
+// current epoch, with a hard cap of eight; the normal slot still holds rest.
+static void coalesced_swing_and_bounded_history(void) {
+    struct pose_slot slot = {0};
+    struct h2_immersive run[3] = {0}, out;
+    for (int i = 0; i < 3; i++) {
+        run[i].id = (uint64_t)i + 1;
+        run[i].epoch = 7;
+        run[i].time = i * 20 * MS;
+        run[i].hands[1].ok = 3;
+        run[i].hands[1].grip_p[2] = i == 0 ? 0 : -0.15f;
+        run[i].hands[1].v[2] = i < 2 ? -3.0f : 0;
+        pose_slot_put(&slot, &run[i]);
+    }
+    CHECK(pose_slot_take(&slot, &out));
+    CHECK(out.id == 3 && out.hands[1].v[2] == 0);
+    CHECK(out.motion_count == 2 && out.motion[0].id == 1 && out.motion[1].id == 2);
+    CHECK(out.motion[0].hands[1].v[2] < -2.2f && out.motion[1].hands[1].v[2] < -2.2f);
+    CHECK(out.motion[0].hands[1].grip_p[2] - out.motion[1].hands[1].grip_p[2] > 0.12f);
+    char json[12288];
+    CHECK(pose_json(&out, json, sizeof json) > 0);
+    CHECK(strstr(json, "\"motion\":[{") != NULL);
+    // Recentring invalidates the old coordinate frame.
+    run[2].id = 4; run[2].epoch = 8; run[2].time += 20 * MS;
+    pose_slot_put(&slot, &run[1]);
+    pose_slot_put(&slot, &run[2]);
+    CHECK(pose_slot_take(&slot, &out) && out.motion_count == 0);
+    // A long gap cannot replay old motion.
+    run[1].epoch = 8; run[1].id = 5; run[1].time = 100 * MS;
+    run[2].id = 6; run[2].time = 201 * MS;
+    pose_slot_put(&slot, &run[1]); pose_slot_put(&slot, &run[2]);
+    CHECK(pose_slot_take(&slot, &out) && out.motion_count == 0);
+    for (int i = 0; i < 12; i++) {
+        run[2].id = 10 + i; run[2].time = (300 + i) * MS;
+        pose_slot_put(&slot, &run[2]);
+    }
+    CHECK(pose_slot_take(&slot, &out) && out.motion_count == H2_MOTION_MAX);
+    CHECK(out.motion[0].id == 13 && out.motion[7].id == 20);
+    CHECK(pose_json(&out, json, sizeof json) > 0);
+    CHECK(pose_json(&out, json, 64) == -1);
+
+
+}
+
 int main(void) {
+    coalesced_swing_and_bounded_history();
     immersive_menu_pointer();
     pointers();
     grip_hysteresis();
