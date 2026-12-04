@@ -613,7 +613,7 @@ mod tests {
     fn the_rows_and_presets_are_the_renderers_options() {
         use native_render::options::{FIELDS, Preset, RenderOptions};
         assert_eq!(ROWS.map(|(f, _)| f), FIELDS);
-        let apply = |values: [i64; 7]| {
+        let apply = |values: [i64; 8]| {
             let mut o = RenderOptions::default();
             for ((field, def), v) in ROWS.iter().zip(values) {
                 o.apply(field, choice_name(def, v).unwrap()).unwrap();
