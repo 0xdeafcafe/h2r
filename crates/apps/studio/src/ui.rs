@@ -230,20 +230,19 @@ pub struct Studio {
 }
 
 impl Studio {
-    /// Dock the Game panel on the next frame, as the own game's start does.
+    /// Ask the level viewport to show its game view on the next frame.
     #[cfg(test)]
     pub(crate) fn request_game_dock(&mut self) {
         self.game_dock.request();
     }
 
-    /// Whether the Game panel shares the viewport's dock node, and shows
-    /// in front there.
+    /// Whether Game is the content of the level's visible viewport.
     #[cfg(test)]
-    pub(crate) fn game_docked_central(&self) -> (bool, bool) {
+    pub(crate) fn level_shows_game(&self) -> bool {
         let panels = self.keys.panels(self.scope);
-        let game = layout::dock_id(&panels.game);
-        let central = game.is_some() && game == layout::dock_id(&panels.viewport);
-        (central, layout::shows(&panels.game))
+        self.scope == Scope::Level
+            && self.play.level_game_visible()
+            && layout::shows(&panels.viewport)
     }
 
     /// The fonts the shell pushes.

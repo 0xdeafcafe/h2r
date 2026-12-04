@@ -750,10 +750,9 @@ mod tests {
         assert_eq!((snap.grid_step, snap.angle_step), (1.0, 45.0));
     }
 
-    /// docs/apps/studio/game-view.md, "Editing in the panel": the own game's
-    /// start brings the Game panel into the viewport's node, in front.
+    /// The own game's start switches the viewport to the live picture.
     #[test]
-    fn the_game_panel_docks_beside_the_viewport_when_the_own_game_starts() {
+    fn the_viewport_switches_to_game_when_the_own_game_starts() {
         let Some((_turn, mut h)) = headless() else { return };
         let source = crate::app::map_cards_tests::Temp::new("game-dock");
         let path = source.0.join("invented.map");
@@ -762,13 +761,10 @@ mod tests {
         app.set_data_root(source.0.join("data"));
         app.dispatch(Action::OpenSource(path));
         h.frames(&mut app, 12).unwrap();
-        assert!(
-            !h.studio.game_docked_central().0,
-            "the default layout keeps Game under the viewport"
-        );
+        assert!(!h.studio.level_shows_game());
         h.studio.request_game_dock();
         h.frames(&mut app, 12).unwrap();
-        assert_eq!(h.studio.game_docked_central(), (true, true));
+        assert!(h.studio.level_shows_game());
     }
 
     #[test]
