@@ -793,7 +793,11 @@ impl GpuWorld {
                 return None;
             }
         };
-        let to_sun = self.programs.as_ref()?.sun_direction()?;
+        let tag_to_sun = self.programs.as_ref()?.sun_direction()?;
+        // The live sun (`sun_live`): a render-only override of the direction
+        // and strength, the tag's own when none is set.
+        crate::sun_live::note_tag(tag_to_sun);
+        let to_sun = crate::sun_live::direction(tag_to_sun);
         crate::glamour::note_sun(Some(to_sun));
         let camera = &crate::immersive::walk_cover_or(*camera);
         let cascades_drawn = {
@@ -805,7 +809,8 @@ impl GpuWorld {
         };
         let cascades = crate::sun_world::fit(camera, to_sun, sun.reach);
         let boost = crate::glamour::sun_boost();
-        let mut block = crate::sun_world::SunBlock::new(view, camera, &cascades, to_sun)?.boosted(boost);
+        let strength = crate::sun_live::scale();
+        let mut block = crate::sun_world::SunBlock::new(view, camera, &cascades, to_sun)?.boosted(boost).scaled(strength);
         // A multiview pass (docs/rewrites/native-render/stereo-single-pass.md):
         // the block holds both eyes' rows, the left's first. The stages
         // after the run that walk the right eye read the block with that
@@ -816,7 +821,7 @@ impl GpuWorld {
         if crate::program::drawing_multiview() {
             let second = crate::stereo::single_pass::second_eye()?;
             let right_view = ViewInputs { constants: second.constants, ..*view };
-            let right = crate::sun_world::SunBlock::new(&right_view, camera, &cascades, to_sun)?.boosted(boost);
+            let right = crate::sun_world::SunBlock::new(&right_view, camera, &cascades, to_sun)?.boosted(boost).scaled(strength);
             let swapped = right.with_right(&block);
             block = block.with_right(&right);
             crate::stereo::single_pass::stash_sun(Some((
