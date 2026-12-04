@@ -59,6 +59,38 @@ fn the_chain_starts_at_here_and_grows_one_hop_at_a_time() {
     );
 }
 
+/// A hop to each kind of address a bench opens for: a HUD and a screen of a
+/// package (nothing of the tree holds them, so they are taken as they are),
+/// a package, a level's own lens, and a tag's.
+#[test]
+fn chain_open_takes_each_kind_of_address_with_its_type_and_lens() {
+    let t = GraphTemp::new("chain-kinds");
+    let (mut app, mut api) = ready(&t);
+    for (address, lens, mark, destination) in [
+        ("hud:my-hud/trooper", "primary", "U", "HUD"),
+        ("screen:my-hud/lobby", "primary", "U", "Screen"),
+        ("pkg:my-hud", "primary", "K", "Packages"),
+        ("map:alpha", "light", "L", "World"),
+        (PIXELS, "patches", "B", "Pixels"),
+        (RIFLE, "fields", "T", "Fields"),
+    ] {
+        let v = call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": address, "lens": lens}));
+        assert_eq!(v["link"]["chip"]["mark"], mark, "{address}");
+        assert_eq!(v["link"]["chip"]["destination"], destination, "{address}");
+        let g = call(&mut api, &mut app, m::CHAIN_GET, json!({}));
+        assert_eq!((g["bench"]["address"].clone(), g["bench"]["lens"].clone()), (json!(address), json!(lens)));
+    }
+    // A lens of another type is refused, naming the type's own.
+    assert_eq!(
+        code_of(api.call(&mut app, m::CHAIN_OPEN, json!({"address": "hud:my-hud/trooper", "lens": "mouth"}))),
+        code::INVALID_PARAMS
+    );
+    assert_eq!(
+        code_of(api.call(&mut app, m::CHAIN_OPEN, json!({"address": PIXELS, "lens": "rig"}))),
+        code::INVALID_PARAMS
+    );
+}
+
 #[test]
 fn back_restores_the_link_as_it_was_left_and_forward_returns() {
     let t = GraphTemp::new("chain-back");

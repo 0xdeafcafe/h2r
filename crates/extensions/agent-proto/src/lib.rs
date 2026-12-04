@@ -350,6 +350,16 @@ pub mod method {
     pub const POINTER_STATE: &str = "pointer.state";
     /// Live screen channels and the generic Back target, read at a game boundary.
     pub const UI_STACK: &str = "ui.stack";
+    /// Screen docs shown in place of the baked ones (`{screens: {<name>:
+    /// "<yaml>"}}`): each is parsed and checked against the design before any
+    /// is installed. A screen already open keeps what it drew; the next open
+    /// reads the new doc. Answers `{reloaded: [<name>]}`
+    /// (docs/apps/studio/benches.md, B2).
+    pub const UI_RELOAD: &str = "ui.reload";
+    /// The HUD kit installed again over the loaded map: the last install is
+    /// put back, every registered HUD is compiled and joined as at the match
+    /// start. Answers `{widgets, huds}`; refused with no map loaded.
+    pub const HUD_KIT_RELOAD: &str = "hud.kit.reload";
     /// Record the next whole frame's passes, draws and targets, or read
     /// the last one recorded ([`crate::FrameParams`]).
     pub const RENDER_FRAME: &str = "render.frame";

@@ -678,6 +678,22 @@ player, at}` after the press and release. An unread gesture expires. Read
 `ui.audit` after the menu transition settles to check what the press opened.
 `session.methods` lists `ui.press` when the process has an XAPI input tap.
 
+### Reloading screens and the HUD kit
+
+`ui.reload {screens: {<name>: "<yaml>"}}` shows screen docs in place of the
+baked ones (`ui_kit::data::reload`, `game_core::ui_reload`). Each doc is
+parsed and checked against the design first and none is installed unless
+every one is good (`INVALID_PARAMS` names the file and the field). A screen
+that is open keeps what it drew; the next open reads the new doc. It answers
+`{reloaded: [name]}`.
+
+`hud.kit.reload {}` installs the HUD kit again over the loaded map
+(`hud_kit::reload`): the last install is put back, every registered HUD is
+compiled and joined as at the match start, and one copy stands. It answers
+`{map, widgets, huds}`, and is `UNAVAILABLE` with no map loaded or no kit.
+Both are `Act` methods; Studio sends them for a Host change
+([live-editors.md](../../apps/studio/live-editors.md)).
+
 ### Crawling the menus
 
 On a running agent-enabled game, place a signed-in profile with a recent

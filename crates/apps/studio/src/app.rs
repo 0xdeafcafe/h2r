@@ -68,6 +68,7 @@ pub mod mods;
 pub mod package_doc;
 pub mod package_set;
 pub mod panel_state;
+pub mod bench_stage;
 pub mod preview_switch;
 pub mod problems;
 pub mod review;
@@ -805,6 +806,9 @@ pub struct App {
     /// Each document's preview target and the Preview in game ask
     /// (`app::preview_switch`).
     pub preview: preview_switch::PreviewSwitch,
+    /// The Bench stage's Draft, Game and Diff switch and the one capture
+    /// behind Game and Diff (`app::bench_stage`).
+    pub bench_stage: bench_stage::BenchStage,
     /// The fan-out of every write to the Preview, the own game and an
     /// attached game (docs/apps/studio/live-editors.md).
     pub live: live::Fanout,
@@ -899,6 +903,7 @@ impl App {
             jobs: Default::default(),
             playtest: Default::default(),
             preview: Default::default(),
+            bench_stage: Default::default(),
             fly_speed: crate::camera::DEFAULT_SPEED,
             agent_socket: None,
             session: Session::new(),

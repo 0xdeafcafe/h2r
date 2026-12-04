@@ -2,7 +2,7 @@
 
 Status: built. The window is one fixed frame: the global bar, the chain row, Here and the Bench either side of one divider, and the Drawer. The chain, the chip, the peek, the edit strip, `chain.*`, `node.peek`, the Links column, the Library, the Live lens, the Timeline, scoped patches, the World's Game or Draft source and the Engine bench work as below. Not built: the Forge variant as a Bench lens (it is still an editor of its own, drawn in the Bench).
 Code: `crates/apps/studio/src/app/frame.rs`, `app/frame/sync.rs`, `app/places.rs`, `api/chain.rs`, `api/nodes.rs` (`node.peek`), `api/bench.rs`, `app/world.rs`, `api/world.rs`, `play/engine.rs`, `ui/frame.rs`, `ui/library.rs`, `ui/engine.rs`, `ui/bench.rs`, `ui/chain_row.rs`, `ui/bar.rs`, `app/shortcuts.rs`.
-Tests: `app::frame::tests`, `api::tests::chain_tests`, `api::tests::bench_tests`, `api::tests::world_tests` (the drag included), `app::world::tests`, `play::engine::tests`, `headless::frame_shots` (each screen below drawn to a PNG in `<temp>/studio-frame-shots/`), `headless::tests::the_library_lists_the_tree_and_a_double_click_hops_to_a_row`.
+Tests: `app::frame::tests`, `api::tests::chain_tests`, `api::tests::bench_tests`, `app::bench_stage::tests`, `api::bench_compare::tests`, `api::preview::tests` (the stage switch), `api::tests::world_tests` (the drag included), `app::world::tests`, `play::engine::tests`, `headless::frame_shots` (each screen below drawn to a PNG in `<temp>/studio-frame-shots/`), `headless::tests::the_library_lists_the_tree_and_a_double_click_hops_to_a_row`.
 Switch: none.
 
 One window shape for every asset: a global bar, **Here** (the level you
@@ -77,28 +77,39 @@ A node has one type and one destination, whatever address names it
 
 | Mark | Type | Groups | Opens in |
 |---|---|---|---|
-| `L` | Level | `scnr`, `sbsp`, `ltmp`, a map | World |
+| `L` | Level | `scnr`, `sbsp`, a map | World |
+| `L` | Light | `ltmp`, `sky `, `fog `, `fpch`, `ligh` | Light |
 | `P` | Placement | `place:` | World |
 | `T` | Tag data | every other group | Fields |
 | `M` | Model | `hlmt`, `mode`, `coll`, `phmo` | Model |
 | `H` | Material | `shad`, `stem`, `spas` | Material |
 | `B` | Bitmap | `bitm` | Pixels |
-| `S` | Sound | `snd!`, `lsnd` | Wave |
+| `S` | Sound | `snd!`, `lsnd`, `udlg` | Wave |
 | `A` | Animation | `jmad` | Motion |
-| `F` | Effect | `effe`, `part`, `decs` | Effect |
+| `F` | Effect | `effe`, `prt3`, `PRTM`, `pmov`, `cont`, `deca`, `lens`, `MGS2`, `tdtl`, `egor` | Effect |
 | `C` | Cinematic | `cine:` | Timeline |
-| `U` | Screen, HUD | `wgit`, `nhdt`, `unic` | Screen |
+| `U` | HUD | `nhdt`, `hudg`, `hud:` | HUD |
+| `U` | Screen | `wgit`, `wgtz`, `wigl`, `skin`, `unic`, `screen:` | Screen |
 | `R` | Script, rules | `script:`, `rules:` | Script |
 | `K` | Package, patch | `pkg:`, `patch:` | Packages |
 | `G` | Game, live object | `game:` | Engine |
 | `X` | Raw resource | `raw:` | Bytes |
 
 A tag also has the lenses `fields`, `bytes`, `live` and `patches` after its
-`primary` lens (`lens_ok`).
+`primary` lens, and a type its own (`own_lenses`, `lens_ok`): `mouth` on a
+`snd!` or `udlg`, `rig` on a `mode`, `hlmt` or `jmad`, `light` on a map and on
+the Light groups. `hud:<package>/<name>` and `screen:<package>/<name>` are
+addresses of a package's own content, so it has a chain link; the chip says
+`in its package` and its origin is `package`. A group with a space in it
+(`sky `) is written as its eight hex digits by `fourcc_text`; `of_group` reads
+both forms.
 
 The bodies of the HUD, Screen, Timeline, Motion and Effect destinations, a
 sound's Mouth lens and a level's Light lens are designed in
-[benches.md](benches.md), with the groups each takes.
+[benches.md](benches.md), with the groups each takes. What every one of them
+stands on is built: the registry above, the stage's Draft, Game and Diff
+switch (`bench.stage`, `bench.compare`, `app::bench_stage`) and the reloads
+of the game's host sources (`ui.reload`, `hud.kit.reload`).
 
 ## The chip
 

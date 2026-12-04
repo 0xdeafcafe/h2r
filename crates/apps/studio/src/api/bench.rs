@@ -50,7 +50,7 @@ pub struct Bench;
 
 impl Provider for Bench {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![COLUMN, LIBRARY, LIVE, TIMELINE]
+        vec![COLUMN, LIBRARY, LIVE, TIMELINE, super::bench_compare::COMPARE]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -60,6 +60,7 @@ impl Provider for Bench {
             m::LIBRARY_LIST => Some(library(app, &p)),
             m::BENCH_LIVE => Some(live(app, &p)),
             m::BENCH_TIMELINE => Some(timeline(app, &p)),
+            m::BENCH_COMPARE => Some(super::bench_compare::call(&p)),
             _ => None,
         }
     }
