@@ -59,6 +59,7 @@ mod markers;
 mod tool_options;
 mod markers_check;
 mod bench;
+mod world;
 mod mirror;
 pub(crate) mod models;
 mod nav;

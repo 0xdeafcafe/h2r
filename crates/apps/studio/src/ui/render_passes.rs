@@ -14,7 +14,7 @@ use crate::play::render_passes::{Row, RowKind, rows};
 use crate::theme;
 use crate::ui::states;
 
-pub fn draw(ui: &Ui, app: &App, play: &mut Play) {
+pub fn draw(ui: &Ui, app: &mut App, play: &mut Play) {
     let offered = play.render_passes_offered();
     if offered {
         play.render_passes_poll(Instant::now());
@@ -26,6 +26,8 @@ pub fn draw(ui: &Ui, app: &App, play: &mut Play) {
         ui.text_disabled("The paired game does not offer render.passes");
         return;
     }
+    // The Engine bench's boxes and timing rows (`bench.engine`) come first.
+    crate::ui::engine::draw(ui, app);
     if ui.button("Reset all##render-passes-reset") {
         play.render_pass_reset();
     }

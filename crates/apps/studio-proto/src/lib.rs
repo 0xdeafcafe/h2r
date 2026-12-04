@@ -169,6 +169,13 @@ pub mod method {
     pub const LIBRARY_LIST: &str = "library.list";
     pub const BENCH_LIVE: &str = "bench.live";
     pub const BENCH_TIMELINE: &str = "bench.timeline";
+    // One World and the Engine bench: the World's source, a gizmo move
+    // written as a level-scoped patch, and the game's pass switches and
+    // timing (api/world.rs; docs/apps/studio/frame.md).
+    pub const WORLD_GET: &str = "world.get";
+    pub const WORLD_SOURCE: &str = "world.source";
+    pub const WORLD_MOVE: &str = "world.move";
+    pub const BENCH_ENGINE: &str = "bench.engine";
     // Scoped patches: the write target's list, the maps picker's counts,
     // rescope, revert, toggle and the build receipt (api/patches.rs;
     // docs/apps/studio/tag-workspace.md, "Patches").

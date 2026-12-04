@@ -245,6 +245,8 @@ pub struct Frame {
     /// The chip the mouse is over, as the last frame drew it (what Space
     /// peeks).
     pub hovered: Option<Address>,
+    /// What the World is asked to draw (`app::world`).
+    pub world: super::world::World,
 }
 
 /// The default scope of a hop: an explicit ask wins, then the scope the

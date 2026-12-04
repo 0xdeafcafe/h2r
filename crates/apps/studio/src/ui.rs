@@ -41,6 +41,7 @@ mod playlists;
 pub mod cinematics;
 pub mod playtest;
 pub mod render_passes;
+pub mod engine;
 pub mod problems;
 pub mod review;
 pub mod chat;

@@ -125,6 +125,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::jobs::JobApi));
     // The Links column, the Library, the Live lens and the Timeline (read-only).
     api.register(Box::new(super::bench::Bench));
+    // The World's source, a gizmo move as a level patch, and the Engine bench.
+    api.register(Box::new(super::world::WorldApi));
     // studio.perf: the window's frame timing (crate::perf).
     api.register(Box::new(super::perf::Perf));
     // ground.status and ground.build: the open map's AI ground
