@@ -292,7 +292,16 @@ impl LayerViewPass {
     /// structure target copy: it is then recorded as commands
     /// ([`LayerViewPass::encoded`]).
     fn samples_view(&self) -> bool {
-        self.accumulates() || self.world_view || self.copy_at.is_some() || self.object_draws().any(|d| d.view || d.scene_copy)
+        self.samples_eye() || self.object_draws().any(|d| d.scene_copy)
+    }
+
+    /// Whether the pass reads a copy of the view of the eye's own that a
+    /// stereo run cannot make once for both: a draw of the view's own target,
+    /// layer 1's accumulation target (copied between draws), or the frame's
+    /// structure target copy. The scene copy is not one: a stereo run makes
+    /// it as a two-layer copy ([`native_render::snapshot_gpu::Snapshots::take`]).
+    fn samples_eye(&self) -> bool {
+        self.accumulates() || self.world_view || self.copy_at.is_some() || self.object_draws().any(|d| d.view)
     }
 
     /// Whether this is layer 1 and a draw samples the accumulation target
@@ -352,11 +361,13 @@ impl Stage for LayerViewPass {
     }
 
     /// Both eyes in one multiview pass (docs/rewrites/native-render/stereo-single-pass.md)
-    /// when nothing the layer draws reads the eye's own but the structure's
-    /// render targets, which are layered peeks (the frame graph copies both
-    /// eyes' into two layers, [`native_render::fog_gpu::peeked_stages`]): no
-    /// accumulation target, no copy of the view or the scene, no
-    /// snapshot, no march of the reflections' copies. The structure's
+    /// when nothing the layer draws reads the eye's own but layered peeks:
+    /// the structure's render targets and the objects' accumulation target
+    /// (the frame graph copies both eyes' into two layers,
+    /// [`native_render::fog_gpu::peeked_stages`]) and the scene copy (made
+    /// in the run as a two-layer copy of the two-layer colour, one layer
+    /// per eye's). Not a copy of the view, an accumulation made into
+    /// layer 1, a snapshot, nor a march of the reflections' copies. The structure's
     /// passes read their view registers from the eye block
     /// (`FogProgram::compile`) and the object draws as the objects stage's
     /// do (`LitObjects::stereo_ready`), under Dynamic lighting when the
@@ -368,10 +379,9 @@ impl Stage for LayerViewPass {
         lighting: native_render::lighting::Lighting, _sharp_shadows: bool,
     ) -> bool {
         if self.runs.is_empty()
-            || self.texaccum.is_some()
             || self.copy_at.is_some()
             || self.marches()
-            || self.samples_view()
+            || self.samples_eye()
         {
             return false;
         }
@@ -699,8 +709,7 @@ impl LayerViewPass {
                 Some(models) => {
                     let mut lit = models.lit().lock().unwrap_or_else(|e| e.into_inner());
                     let lit = lit.as_mut().ok_or("layer object geometry unavailable")?;
-                    let c = lit.view_copy(&t.device, &t.color, TargetCopy::Display);
-                    native_render::snapshot_gpu::ColourCopy { from: c.from, to: c.to, view: c.view, extent: c.extent }
+                    lit.view_copy(&t.device, &t.color, TargetCopy::Display)
                 }
                 None => world_colour_copy(&t.device, &t.color),
             });
@@ -721,13 +730,13 @@ impl LayerViewPass {
         let texaccum = match (&copy, self.accumulates()) {
             (Some(c), true) => {
                 let guest_size = self.texaccum.ok_or("texture accumulation target unavailable")?;
-                Some(Texaccum { view: &c.view, guest_size })
+                Some(Texaccum { view: &c.view, layers: &c.layers, guest_size })
             }
             _ => self.accumulation(t)?,
         };
         let view_copy = copy.as_ref().filter(|_| self.object_draws().any(|d| d.view))
-            .map(|c| Texaccum { view: &c.view, guest_size: view.guest_size });
-        let scene_copy = scene.as_ref().map(|c| Texaccum { view: &c.view, guest_size: native_render::object_program::SCENE_COPY_SIZE });
+            .map(|c| Texaccum { view: &c.view, layers: &c.layers, guest_size: view.guest_size });
+        let scene_copy = scene.as_ref().map(|c| Texaccum { view: &c.view, layers: &c.layers, guest_size: native_render::object_program::SCENE_COPY_SIZE });
         // The structure runs culled at once, in order, with the dispatch
         // recorded before every pass.
         let (mut culled, dispatch) = if self.culls() {
@@ -742,7 +751,7 @@ impl LayerViewPass {
             let (world, dispatch) = gpu.culled_layer_draws(
                 self.layer, &t.uploads, &t.device, &t.queue, t.color_format, t.depth_format, t.size, &world_runs, view,
                 &self.fogs, &self.stencil, &self.samples, &lens, occlusion,
-                &self.sampled_views(t, copy.as_ref().map(|c| &c.view))?,
+                &self.sampled_views(t, copy.as_ref().map(|c| &c.layers))?,
             )?;
             (Some(world.into_iter()), Some(dispatch))
         } else {
@@ -776,7 +785,7 @@ impl LayerViewPass {
                         }
                         match culled.as_mut() {
                             Some(world) => world.next().ok_or("a structure run drew nothing")?,
-                            None => self.world_run(t, view, parts, &mut cull, copy.as_ref().map(|c| &c.view))?,
+                            None => self.world_run(t, view, parts, &mut cull, copy.as_ref().map(|c| &c.layers))?,
                         }
                     }
                     LayerRun::Objects(draws) => {

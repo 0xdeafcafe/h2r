@@ -314,16 +314,20 @@ impl WaterSet {
     }
 
     /// The scene copy needs the full, single-sampled colour attachment
-    /// ([`crate::snapshot_gpu::can_copy`]).
-    pub fn can_copy(color: &wgpu::TextureView, size: (u32, u32)) -> bool {
-        crate::snapshot_gpu::can_copy(color, size)
+    /// ([`crate::snapshot_gpu::can_copy`]); in a stereo run (`multiview`)
+    /// the two-layer one ([`crate::snapshot_gpu::can_copy_layers`]), whose
+    /// copy is a two-layer copy.
+    pub fn can_copy(color: &wgpu::TextureView, size: (u32, u32), multiview: bool) -> bool {
+        crate::snapshot_gpu::can_copy_layers(color, size, if multiview { 2 } else { 1 })
     }
 
     /// Copies the bound colour for the stages that sample the view's own
     /// target into this target copy's scratch texture
     /// ([`crate::snapshot_gpu::ColourCopies`]), before the pass draws into
     /// the target, so the stages read the scene as the wrapper's own draws
-    /// found it.
+    /// found it. The copy is a layered peek (`fog_gpu::peeked_stages`): the
+    /// view returned is its `D2Array` one, the colour's one layer, or both
+    /// eyes' in a stereo run, whose two-layer colour copies as two layers.
     pub fn make_copy(
         &mut self,
         device: &wgpu::Device,
@@ -333,7 +337,7 @@ impl WaterSet {
     ) -> wgpu::TextureView {
         let scene = self.scene_copy(device, color, copy);
         scene.record(encoder);
-        scene.view
+        scene.layers
     }
 
     /// [`WaterSet::make_copy`] without the command, for a recording that

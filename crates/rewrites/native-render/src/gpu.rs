@@ -1527,7 +1527,10 @@ impl GpuWorld {
         let set = water.as_mut().ok_or("water materials unavailable")?;
         set.pipelines(device, color_format, depth_format);
         let scene = set.samples_view.then(|| set.scene_copy(device, color, target_copy));
-        let items = set.items(device, color_format, depth_format, scene.as_ref().map(|s| &s.view), selected, sampled)?;
+        // The view copy is a layered peek (`fog_gpu::peeked_stages`): its
+        // `D2Array` view, both eyes' layers in a stereo run, whose
+        // two-layer colour [`WaterSet::scene_copy`] copies whole.
+        let items = set.items(device, color_format, depth_format, scene.as_ref().map(|s| &s.layers), selected, sampled)?;
         if items.iter().any(|it| (u64::from(it.first) + u64::from(it.count)) * 4 > indices.size()) {
             return Err("a selected water part reaches past the indices");
         }
@@ -1542,6 +1545,9 @@ impl GpuWorld {
         let (color, depth) = (color.clone(), depth.clone());
         let (vertices, indices) = (program_vertices.clone(), indices.clone());
         let has_stencil = depth_format.has_stencil_aspect();
+        // Both eyes in one multiview pass: the commands run after the
+        // stage's record, so the scope's answer is taken now.
+        let multiview = crate::program::drawing_multiview().then_some(crate::stereo::single_pass::MULTIVIEW_MASK);
         let ranges = selected.len();
         let draws = items.len();
         let commands = move |encoder: &mut wgpu::CommandEncoder| {
@@ -1567,7 +1573,7 @@ impl GpuWorld {
                 }),
                 timestamp_writes: gfx::timing::pass_stamps("native water").render(),
                 occlusion_query_set: None,
-                multiview_mask: None,
+                multiview_mask: multiview,
             });
             pass.set_viewport(0.0, 0.0, target_size.0 as f32, target_size.1 as f32, 0.0, 1.0);
             pass.set_scissor_rect(x, y, w, h);

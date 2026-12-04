@@ -1077,9 +1077,14 @@ fn framed_views(
 
 /// The texture accumulation level an encode binds: its view and its size
 /// in guest texels (the coordinates the programs give are texels of it).
+/// `layers` is the same picture as a `D2Array` view, the one the stages
+/// that peek it as a layered stage (the accumulation level's, the scene
+/// copy's; [`crate::object_program::ObjectPass::texaccum`]) bind: the
+/// level's own layer, or the two layers of a stereo run's, each eye's.
 #[derive(Clone, Copy)]
 pub struct Texaccum<'a> {
     pub view: &'a wgpu::TextureView,
+    pub layers: &'a wgpu::TextureView,
     pub guest_size: (u32, u32),
 }
 
@@ -1116,7 +1121,7 @@ pub struct LitObjects {
     shared: Shared,
     /// The scratch copies of the bound colour the view stages sample, one
     /// per target copy (reference, display; [`LitObjects::view_copy`]).
-    view_copies: [Option<wgpu::TextureView>; 2],
+    view_copies: crate::snapshot_gpu::ColourCopies,
     /// The scene copies ([`LitObjects::scene_copy`]): the view snapshots.
     snapshots: crate::snapshot_gpu::Snapshots,
     /// Whether the next draws take the live sun's shadow: the view's block
@@ -1133,13 +1138,8 @@ pub use crate::snapshot_gpu::ViewSnapshot as SceneCopy;
 
 /// A copy of the bound colour for the stages that sample the view's own
 /// target ([`LitObjects::view_copy`]): record `from` into `to` (`extent`)
-/// before the pass that samples `view`.
-pub struct ViewCopy {
-    pub from: wgpu::Texture,
-    pub to: wgpu::Texture,
-    pub view: wgpu::TextureView,
-    pub extent: wgpu::Extent3d,
-}
+/// before the pass that samples `view` (`layers` its `D2Array` view).
+pub use crate::snapshot_gpu::ColourCopy as ViewCopy;
 
 /// A stage image's identity within one set: the stage it is bound at,
 /// what it samples (a bitmap's image, or `None` for the objects' lightmap
@@ -1666,7 +1666,7 @@ impl LitObjects {
             models: HashMap::new(),
             normalization: None,
             shared: Shared::default(),
-            view_copies: [None, None],
+            view_copies: Default::default(),
             snapshots: Default::default(),
             sun_live: false,
         }
@@ -1689,7 +1689,7 @@ impl LitObjects {
             models: HashMap::new(),
             normalization: None,
             shared: Shared::default(),
-            view_copies: [None, None],
+            view_copies: Default::default(),
             snapshots: Default::default(),
             sun_live: false,
         }
@@ -1724,34 +1724,7 @@ impl LitObjects {
     /// be sampled as it is drawn into, so the stages read the target as
     /// the draws before the pass left it.
     pub fn view_copy(&mut self, device: &wgpu::Device, color: &wgpu::TextureView, copy: gfx::external::TargetCopy) -> ViewCopy {
-        let texture = color.texture();
-        let extent = texture.size();
-        let format = texture.format();
-        let scratch = match copy {
-            gfx::external::TargetCopy::Reference => &mut self.view_copies[0],
-            gfx::external::TargetCopy::Display => &mut self.view_copies[1],
-        };
-        if scratch.as_ref().is_some_and(|view| {
-            let t = view.texture();
-            t.size() != extent || t.format() != format
-        }) {
-            *scratch = None;
-        }
-        let view = scratch.get_or_insert_with(|| {
-            device
-                .create_texture(&wgpu::TextureDescriptor {
-                    label: Some("native object view copy"),
-                    size: extent,
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format,
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                    view_formats: &[],
-                })
-                .create_view(&Default::default())
-        });
-        ViewCopy { from: texture.clone(), to: view.texture().clone(), view: view.clone(), extent }
+        self.view_copies.take(device, color, copy)
     }
 
     /// The scene copy of one sorted-handler call: its scratch texture
@@ -1848,8 +1821,10 @@ impl LitObjects {
                 visibility: wgpu::ShaderStages::FRAGMENT,
                 ty: wgpu::BindingType::Texture {
                     sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    // The normalization cube, a cube or volume bitmap, or 2D.
-                    view_dimension: view_dimension(*d),
+                    // The normalization cube, a cube or volume bitmap, or 2D;
+                    // an array for a layered peek (the accumulation target,
+                    // the scene copy).
+                    view_dimension: crate::program::peek_dimension(&p.pixel_options, n, view_dimension(*d)),
                     multisampled: false,
                 },
                 count: None,
@@ -2492,14 +2467,13 @@ impl LitObjects {
     /// program has its `vs_stereo` entry on this device, and no draw takes
     /// a per-eye input the eye block does not carry: the first person's
     /// auxiliary rows (`aux_depth`, the eye's own projection), a copy of
-    /// the eye's target (`view`, `scene_copy`), the texture accumulation
-    /// or the texture camera's picture.
+    /// the eye's target (`view`) or the texture camera's picture. The
+    /// texture accumulation level and the scene copy are layered peeks
+    /// ([`Texaccum::layers`]): the two layers of the run's copy, each eye's.
     pub fn stereo_ready(&self, draws: &[(u32, PlannedDraw)]) -> bool {
         draws.iter().all(|(model, d)| {
             d.aux_depth.is_none()
-                && !d.texaccum
                 && !d.view
-                && !d.scene_copy
                 && !d.camera
                 && self.models.get(model).and_then(|m| m.programs.get(d.program)).is_some_and(|p| p.stereo)
         })
@@ -2665,7 +2639,7 @@ impl LitObjects {
                 Some(textures) => textures.clone(),
                 None => {
                     let accum = if p.pass.texaccum.contains(&true) {
-                        Some(texaccum.as_ref().ok_or("object texture accumulation unavailable")?.view)
+                        Some(texaccum.as_ref().ok_or("object texture accumulation unavailable")?.layers)
                     } else {
                         None
                     };
@@ -2675,7 +2649,7 @@ impl LitObjects {
                         None
                     };
                     let scene = if p.pass.scene_copy.contains(&true) {
-                        Some(scene_copy.as_ref().ok_or("object scene copy unavailable")?.view)
+                        Some(scene_copy.as_ref().ok_or("object scene copy unavailable")?.layers)
                     } else {
                         None
                     };

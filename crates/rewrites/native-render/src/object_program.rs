@@ -201,7 +201,8 @@ pub struct ObjectPass {
     pub normalization: [bool; 4],
     /// The stages that sample the texture accumulation target
     /// ([`TEXACCUM_TEXTURE`]; empty in `program.stages`; the host binds the
-    /// level the D3D path drew, in texel coordinates).
+    /// level the D3D path drew, in texel coordinates). Each is a layered
+    /// peek ([`layered_engine_stages`]): declared a `D2Array`.
     pub texaccum: [bool; 4],
     /// The stages that sample the view's own target ([`VIEW_TEXTURE`];
     /// empty in `program.stages`; the host binds a copy of the bound
@@ -210,7 +211,7 @@ pub struct ObjectPass {
     /// The stages that sample the scene copy ([`SCENE_COPY_TEXTURE`];
     /// empty in `program.stages`; the host binds the downsample of the
     /// bound colour made once per sorted-handler call, in texel
-    /// coordinates of its guest size).
+    /// coordinates of its guest size). Each is a layered peek too.
     pub scene_copy: [bool; 4],
     /// The stages that sample the texture camera's picture
     /// ([`CAMERA_TEXTURE`]; empty in `program.stages`; the host binds
@@ -999,6 +1000,15 @@ pub fn stipple_module(module: &str, program: &MaterialProgram) -> Result<String,
     Ok(format!("{head}{stippled}"))
 }
 
+/// The stages (bit `n` for stage `n`) of an object pass that are layered
+/// peeks (`shaders::psh::PixelOptions::layered`,
+/// docs/rewrites/native-render/stereo-single-pass.md): the texture
+/// accumulation target's and the scene copy's. The host binds each as the
+/// picture's `D2Array` view ([`crate::object_program_gpu::Texaccum::layers`]).
+fn layered_engine_stages(engine: &EngineBound) -> u8 {
+    (0..4).filter(|&n| engine.texaccum[n] || engine.scene_copy[n]).fold(0, |mask, n| mask | 1 << n)
+}
+
 /// [`compile_object_stages`] for an object pass: with
 /// `inherits_material_constants`, a read of `c[18]` the pass does not set
 /// is the device's (the second value); with `inherits_bank_c20`, a read of
@@ -1094,6 +1104,12 @@ fn compile_with_layer_constants(
         }
         taken[c] = true;
     }
+    // The stages on the texture accumulation target and the scene copy
+    // peek a picture a stereo run holds as two layers (both eyes'): they
+    // sample as arrays at the eye's layer ([`crate::program::layered_scope`]),
+    // the one layer of the target or the copy otherwise. The view's copy
+    // stays a 2D stage: the ocean binds it as one.
+    let _layered = crate::program::layered_scope(layered_engine_stages(&engine));
     let t = translate_object_pass(
         &PassParts {
             microcode,

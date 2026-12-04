@@ -19,6 +19,12 @@
 //! stages that sample the view's own target (id 5) read the bound colour as
 //! the pass found it ([`ColourCopy::record`], a texture copy, no filter),
 //! since an attachment cannot be sampled as it is drawn into.
+//!
+//! Both copies bind as layered peeks (`shaders::psh::PixelOptions::layered`,
+//! docs/rewrites/native-render/stereo-single-pass.md): each has a `layers`
+//! view, a `D2Array` of its one layer, or of two in a stereo run, where the
+//! bound colour is the run's two-layer target and the copy a two-layer copy,
+//! layer `n` the eye `n`'s colour.
 
 use std::sync::{Arc, Mutex};
 
@@ -37,76 +43,136 @@ pub fn extent(guest: (u32, u32), size: (u32, u32)) -> (u32, u32) {
 }
 
 /// One snapshot: the downsample of the colour `from` into `view`, to record
-/// before the pass that samples it.
+/// before the pass that samples it. Of a stereo run's two-layer colour it is
+/// a two-layer snapshot, each layer the downsample of the eye's.
 pub struct ViewSnapshot {
     pub from: wgpu::TextureView,
     pub view: wgpu::TextureView,
+    /// `view` as a `D2Array` view of all its layers, for a stage that peeks
+    /// it as a layered stage.
+    pub layers: wgpu::TextureView,
     pub format: wgpu::TextureFormat,
     pub extent: (u32, u32),
+    /// A two-layer colour's eyes: each layer of `from` and of `view`, as
+    /// single-layer views. Empty for a one-layer colour.
+    eyes: Vec<(wgpu::TextureView, wgpu::TextureView)>,
     blitter: Arc<Mutex<Option<gfx::blit::Blitter>>>,
 }
 
 impl ViewSnapshot {
     /// Records the downsample into `encoder`: a linear read of the whole
     /// colour into the snapshot, [`Self::extent`] texels (the guest's
-    /// four-stage copy averages the same neighbourhood).
+    /// four-stage copy averages the same neighbourhood), once per layer of
+    /// a two-layer colour.
     pub fn record(&self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder) {
         let mut guard = self.blitter.lock().unwrap_or_else(|e| e.into_inner());
         let blitter = guard.get_or_insert_with(|| gfx::blit::Blitter::on_device(device));
-        blitter.blit_on(
-            device, encoder, &self.from, &self.view, self.format,
-            gfx::blit::BlitOptions { linear: true, ..Default::default() },
-        );
+        let one = [(self.from.clone(), self.view.clone())];
+        let pairs = if self.eyes.is_empty() { &one[..] } else { &self.eyes[..] };
+        for (from, to) in pairs {
+            blitter.blit_on(
+                device, encoder, from, to, self.format,
+                gfx::blit::BlitOptions { linear: true, ..Default::default() },
+            );
+        }
     }
 }
 
-/// The snapshots' scratch textures, one per target copy, and the
-/// downsample's pipeline.
+/// One scratch texture's views: its own, and as a `D2Array`.
+struct Scratch {
+    view: wgpu::TextureView,
+    layers: wgpu::TextureView,
+}
+
+impl Scratch {
+    fn new(device: &wgpu::Device, label: &str, size: wgpu::Extent3d, format: wgpu::TextureFormat, usage: wgpu::TextureUsages) -> Self {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage,
+            view_formats: &[],
+        });
+        let layers = texture.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        });
+        Self { view: texture.create_view(&Default::default()), layers }
+    }
+
+    /// Whether the scratch is not of `size` and `format`.
+    fn differs(&self, size: wgpu::Extent3d, format: wgpu::TextureFormat) -> bool {
+        let t = self.view.texture();
+        t.size() != size || t.format() != format
+    }
+}
+
+/// The scratch slot of target copy `copy` for a colour of `layers` layers: a
+/// stereo run's two-layer colour has its own, so a frame drawn per eye does
+/// not make it again.
+fn slot(copy: gfx::external::TargetCopy, layers: u32) -> usize {
+    2 * usize::from(layers > 1)
+        + match copy {
+            gfx::external::TargetCopy::Reference => 0,
+            gfx::external::TargetCopy::Display => 1,
+        }
+}
+
+/// Layer `n` of `texture` as a single-layer 2D view.
+fn layer_view(texture: &wgpu::Texture, n: u32) -> wgpu::TextureView {
+    texture.create_view(&wgpu::TextureViewDescriptor {
+        dimension: Some(wgpu::TextureViewDimension::D2),
+        base_array_layer: n,
+        array_layer_count: Some(1),
+        ..Default::default()
+    })
+}
+
+/// The snapshots' scratch textures, one per target copy (and one more each
+/// for a stereo run's two-layer colour), and the downsample's pipeline.
 #[derive(Default)]
 pub struct Snapshots {
-    scratch: [Option<wgpu::TextureView>; 2],
+    scratch: [Option<Scratch>; 4],
     blitter: Arc<Mutex<Option<gfx::blit::Blitter>>>,
 }
 
 impl Snapshots {
     /// The snapshot of `color` (guest surface `guest`) for target copy
     /// `copy`: its scratch texture ([`extent`]), kept or made again, and
-    /// the downsample to record ([`ViewSnapshot::record`]).
+    /// the downsample to record ([`ViewSnapshot::record`]). A two-layer
+    /// `color` (a stereo run's) gives a two-layer snapshot.
     pub fn take(
         &mut self, device: &wgpu::Device, color: &wgpu::TextureView, guest: (u32, u32), copy: gfx::external::TargetCopy,
     ) -> ViewSnapshot {
         let texture = color.texture();
         let format = texture.format();
+        let count = texture.depth_or_array_layers();
         let extent = extent(guest, (texture.width(), texture.height()));
-        let scratch = match copy {
-            gfx::external::TargetCopy::Reference => &mut self.scratch[0],
-            gfx::external::TargetCopy::Display => &mut self.scratch[1],
-        };
-        if scratch.as_ref().is_some_and(|view| {
-            let t = view.texture();
-            (t.width(), t.height()) != extent || t.format() != format
-        }) {
+        let size = wgpu::Extent3d { width: extent.0, height: extent.1, depth_or_array_layers: count };
+        let scratch = &mut self.scratch[slot(copy, count)];
+        if scratch.as_ref().is_some_and(|s| s.differs(size, format)) {
             *scratch = None;
         }
-        let view = scratch.get_or_insert_with(|| {
-            device
-                .create_texture(&wgpu::TextureDescriptor {
-                    label: Some("native view snapshot"),
-                    size: wgpu::Extent3d { width: extent.0, height: extent.1, depth_or_array_layers: 1 },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format,
-                    // COPY_SRC: render.target reads it back (target_tap).
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING
-                        | wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::COPY_SRC,
-                    view_formats: &[],
-                })
-                .create_view(&Default::default())
+        let made = scratch.get_or_insert_with(|| {
+            // COPY_SRC: render.target reads it back (target_tap).
+            Scratch::new(
+                device, "native view snapshot", size, format,
+                wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            )
         });
-        crate::target_tap::note_snapshot(view);
-        ViewSnapshot { from: color.clone(), view: view.clone(), format, extent, blitter: self.blitter.clone() }
+        crate::target_tap::note_snapshot(&made.view);
+        let eyes = if count > 1 {
+            (0..count).map(|n| (layer_view(texture, n), layer_view(made.view.texture(), n))).collect()
+        } else {
+            Vec::new()
+        };
+        ViewSnapshot {
+            from: color.clone(), view: made.view.clone(), layers: made.layers.clone(), format, extent, eyes,
+            blitter: self.blitter.clone(),
+        }
     }
 
     /// The snapshot of `color` into a guest render target's own colour
@@ -115,27 +181,43 @@ impl Snapshots {
     /// into the refraction target `0x16`.
     pub fn into_target(&self, color: &wgpu::TextureView, to: &wgpu::TextureView, format: wgpu::TextureFormat) -> ViewSnapshot {
         let t = to.texture();
-        ViewSnapshot { from: color.clone(), view: to.clone(), format, extent: (t.width(), t.height()), blitter: self.blitter.clone() }
+        let layers = t.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        });
+        ViewSnapshot {
+            from: color.clone(), view: to.clone(), layers, format, extent: (t.width(), t.height()), eyes: Vec::new(),
+            blitter: self.blitter.clone(),
+        }
     }
 }
 
 /// Whether `color` (`size` texels) can be copied: a single-sampled 2D
 /// texture of that size that allows copies from it.
 pub fn can_copy(color: &wgpu::TextureView, size: (u32, u32)) -> bool {
+    can_copy_layers(color, size, 1)
+}
+
+/// [`can_copy`] for a colour of `layers` layers: one, or the two of a stereo
+/// run's target, whose copy is a two-layer one.
+pub fn can_copy_layers(color: &wgpu::TextureView, size: (u32, u32), layers: u32) -> bool {
     let texture = color.texture();
     texture.usage().contains(wgpu::TextureUsages::COPY_SRC)
         && texture.dimension() == wgpu::TextureDimension::D2
         && texture.sample_count() == 1
-        && texture.depth_or_array_layers() == 1
+        && texture.depth_or_array_layers() == layers
         && (texture.width(), texture.height()) == size
 }
 
 /// One full-size copy of the bound colour: `from` into `to` (`extent`),
-/// to record before the pass; `view` is `to`'s.
+/// to record before the pass; `view` is `to`'s, `layers` its `D2Array` view.
+/// A stereo run's two-layer colour copies as two layers (`extent` counts
+/// them), each the eye's.
 pub struct ColourCopy {
     pub from: wgpu::Texture,
     pub to: wgpu::Texture,
     pub view: wgpu::TextureView,
+    pub layers: wgpu::TextureView,
     pub extent: wgpu::Extent3d,
 }
 
@@ -146,44 +228,31 @@ impl ColourCopy {
     }
 }
 
-/// The full-size copies' scratch textures, one per target copy.
+/// The full-size copies' scratch textures, one per target copy (and one
+/// more each for a stereo run's two-layer colour).
 #[derive(Default)]
 pub struct ColourCopies {
-    scratch: [Option<wgpu::TextureView>; 2],
+    scratch: [Option<Scratch>; 4],
 }
 
 impl ColourCopies {
     /// The copy of `color` for target copy `copy`: its scratch texture, of
-    /// `color`'s extent and format, kept or made again.
+    /// `color`'s extent (its layers too) and format, kept or made again.
     pub fn take(&mut self, device: &wgpu::Device, color: &wgpu::TextureView, copy: gfx::external::TargetCopy) -> ColourCopy {
         let texture = color.texture();
         let extent = texture.size();
         let format = texture.format();
-        let scratch = match copy {
-            gfx::external::TargetCopy::Reference => &mut self.scratch[0],
-            gfx::external::TargetCopy::Display => &mut self.scratch[1],
-        };
-        if scratch.as_ref().is_some_and(|view| {
-            let t = view.texture();
-            t.size() != extent || t.format() != format
-        }) {
+        let scratch = &mut self.scratch[slot(copy, extent.depth_or_array_layers)];
+        if scratch.as_ref().is_some_and(|s| s.differs(extent, format)) {
             *scratch = None;
         }
-        let view = scratch.get_or_insert_with(|| {
-            device
-                .create_texture(&wgpu::TextureDescriptor {
-                    label: Some("native view colour copy"),
-                    size: extent,
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format,
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                    view_formats: &[],
-                })
-                .create_view(&Default::default())
+        let made = scratch.get_or_insert_with(|| {
+            Scratch::new(
+                device, "native view colour copy", extent, format,
+                wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            )
         });
-        ColourCopy { from: texture.clone(), to: view.texture().clone(), view: view.clone(), extent }
+        ColourCopy { from: texture.clone(), to: made.view.texture().clone(), view: made.view.clone(), layers: made.layers.clone(), extent }
     }
 }
 

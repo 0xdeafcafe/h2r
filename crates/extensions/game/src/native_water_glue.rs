@@ -340,13 +340,14 @@ struct WaterViewPass {
 
 impl WaterViewPass {
     /// What the bound colour must be when a material samples the view: one
-    /// that can be copied and filtered.
+    /// that can be copied and filtered; in a stereo run the two-layer colour,
+    /// whose copy is a two-layer one.
     fn preflight(&self, t: &gfx::external::ExternalAttachments) -> Result<(), &'static str> {
         if self.samples_view {
             if !gfx::program::filterable(t.color_format, t.device.features()) {
                 return Err("the bound colour is not filterable for the scene stages");
             }
-            if t.color.texture().format() != t.color_format || !WaterSet::can_copy(&t.color, t.size) {
+            if t.color.texture().format() != t.color_format || !WaterSet::can_copy(&t.color, t.size, native_render::program::drawing_multiview()) {
                 return Err("the bound colour cannot be copied for the scene stages");
             }
         }
@@ -367,21 +368,19 @@ impl FrameStage for WaterViewPass {
         self.targets.clone()
     }
 
-    /// Both eyes in one multiview pass (docs/rewrites/native-render/stereo-single-pass.md)
-    /// when the water samples nothing of the eye's own but its render
-    /// targets ([`WaterViewPass::targets`]), which are layered peeks (the
-    /// frame graph copies both eyes' into two layers,
-    /// [`native_render::fog_gpu::peeked_stages`]): not the view (a copy of
-    /// the eye's colour). Its passes read their view registers
-    /// from the eye block (`FogProgram::compile`), and draw once their
-    /// multiview pipelines are made; until then the eyes are walked apart.
+    /// Both eyes in one multiview pass (docs/rewrites/native-render/stereo-single-pass.md):
+    /// the water's own are layered peeks, its render targets
+    /// ([`WaterViewPass::targets`]; the frame graph copies both eyes' into two
+    /// layers, [`native_render::fog_gpu::peeked_stages`]) and the view (a
+    /// copy of the colour: the run's two-layer colour copied whole,
+    /// `WaterSet::make_copy`, one layer per eye's). Its passes read their
+    /// view registers from the eye block (`FogProgram::compile`), and draw
+    /// once their multiview pipelines are made; until then the eyes are
+    /// walked apart.
     fn stereo(
         &mut self, device: &wgpu::Device, (color, depth): (wgpu::TextureFormat, wgpu::TextureFormat),
         _lighting: native_render::lighting::Lighting, _sharp_shadows: bool,
     ) -> bool {
-        if self.samples_view {
-            return false;
-        }
         let mut guard = self.ready.gpu();
         let Some(gpu) = guard.as_mut() else { return false };
         let _multiview = native_render::program::multiview_scope();
@@ -398,7 +397,7 @@ impl FrameStage for WaterViewPass {
 
     /// The water's draws join the render pass open on the attachments; a
     /// set that samples the view's own target copies it first, so it
-    /// records encoded commands.
+    /// records encoded commands (their pass multiview in a stereo run).
     fn record(&mut self, t: &gfx::external::ExternalAttachments, view: &ViewInputs) -> StageWork {
         if view.w_clip.is_none() {
             unimplemented!("water: the view's W-buffer clip");
