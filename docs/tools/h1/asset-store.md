@@ -199,9 +199,11 @@ other, or the same error names it.
 The role names are ours. The two files hold the rows of
 `h1convert::sandbox::TABLE`, `PRECISION` and the weapon list (its first
 choice, as an alias), `h1campaign::h2assets::SWAPS` and
-`h1campaign::ai::convert::character_for`, as paths. A path no repo test,
-doc or census confirmed carries `# unconfirmed` in its file; the store
-check above is what confirms it. A role has one Halo 2 tag, so the plasma
+`h1campaign::ai::convert::character_for`, as paths. Each Halo 1 path is one
+`h2 h1 tags` lists on the Xbox disc, or on the Custom Edition maps for the
+PC-only rocket Warthog and `_mp` vehicles; each Halo 2 path is in the
+extracted store. Halo 1 has one fuel rod gun, so `weapon.plasma.cannon` is
+an alias of `weapon.fuel.rod` there. A role has one Halo 2 tag, so the plasma
 cannon is the flak cannon in multiplayer too, where the old table used the
 rocket launcher.
 

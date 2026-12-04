@@ -1,7 +1,5 @@
 # Halo 2's sandbox: each role's full tag path in the store (retail paths,
-# no prefix). A row marked `# unconfirmed` names a path no repo test, doc
-# or census holds; the level build refuses the sandbox by row if the store
-# lacks it, which is how it gets confirmed.
+# no prefix). Every path is checked against the extracted tag store.
 sandbox: halo2
 name: Halo 2
 prefix: ''
@@ -27,10 +25,10 @@ roles:
   weapon.energy.sword:     { group: weap, path: 'objects\weapons\melee\energy_blade\energy_blade' }
   # Halo 2 weapons Halo 1 has none of (its sandbox aliases them).
   weapon.rifle.battle:     { group: weap, path: 'objects\weapons\rifle\battle_rifle\battle_rifle' }
-  weapon.carbine:          { group: weap, path: 'objects\weapons\rifle\covenant_carbine\covenant_carbine' }          # unconfirmed
-  weapon.beam.rifle:       { group: weap, path: 'objects\weapons\rifle\beam_rifle\beam_rifle' }                      # unconfirmed
-  weapon.brute.shot:       { group: weap, path: 'objects\weapons\support_high\brute_shot\brute_shot' }               # unconfirmed
-  weapon.brute.plasma:     { group: weap, path: 'objects\weapons\rifle\brute_plasma_rifle\brute_plasma_rifle' }      # unconfirmed
+  weapon.carbine:          { group: weap, path: 'objects\weapons\rifle\covenant_carbine\covenant_carbine' }
+  weapon.beam.rifle:       { group: weap, path: 'objects\weapons\rifle\beam_rifle\beam_rifle' }
+  weapon.brute.shot:       { group: weap, path: 'objects\weapons\support_low\brute_shot\brute_shot' }
+  weapon.brute.plasma:     { group: weap, path: 'objects\weapons\rifle\brute_plasma_rifle\brute_plasma_rifle' }
   weapon.sentinel.beam:    { group: weap, path: 'objects\characters\sentinel_aggressor\weapons\beam\sentinel_aggressor_beam' }
   # Equipment and pickups.
   equipment.grenade.frag:    { group: eqip, path: 'objects\weapons\grenade\frag_grenade\frag_grenade' }
@@ -59,10 +57,10 @@ characters:
   hunter:              { biped: 'objects\characters\hunter\hunter',                       char: 'objects\characters\hunter\ai\hunter' }
   marine:              { biped: 'objects\characters\marine\marine',                       char: 'objects\characters\marine\ai\marine' }
   crewman:             { biped: 'objects\characters\marine\crewman\crewman',              char: 'objects\characters\marine\ai\crewman' }
-  flood.combat.elite:  { biped: 'objects\characters\floodcombat_elite\floodcombat_elite', char: 'objects\characters\floodcombat_elite\ai\floodcombat_elite' }    # biped unconfirmed
+  flood.combat.elite:  { biped: 'objects\characters\floodcombat_elite\floodcombat_elite', char: 'objects\characters\floodcombat_elite\ai\floodcombat_elite' }
   flood.combat.human:  { biped: 'objects\characters\floodcombat_human\floodcombat_human', char: 'objects\characters\floodcombat_human\ai\flood_combat_human' }
-  flood.carrier:       { biped: 'objects\characters\floodcarrier\floodcarrier',           char: 'objects\characters\floodcarrier\ai\flood_carrier' }             # biped unconfirmed
-  flood.infection:     { biped: 'objects\characters\flood_infection\flood_infection',     char: 'objects\characters\flood_infection\ai\flood_infection' }       # biped unconfirmed
+  flood.carrier:       { biped: 'objects\characters\floodcarrier\floodcarrier',           char: 'objects\characters\floodcarrier\ai\flood_carrier' }
+  flood.infection:     { biped: 'objects\characters\flood_infection\flood_infection',     char: 'objects\characters\flood_infection\ai\flood_infection' }
   sentinel:            { biped: 'objects\characters\sentinel_aggressor\sentinel_aggressor', char: 'objects\characters\sentinel_aggressor\ai\sentinel_aggressor_halo1' }
   monitor:             { biped: 'objects\characters\monitor\monitor',                     char: 'objects\characters\monitor\ai\monitor' }
   # Halo 2 casts Halo 1 has none of (its sandbox aliases or drops them).

@@ -139,7 +139,7 @@ fn sandbox_shipped_rows_swap_as_the_words_tables_did() {
             variant: None
         }
     );
-    let mp_hog = k("vehi", r"halo1\vehicles\rwarthog\rwarthog_mp");
+    let mp_hog = k("vehi", r"halo1\vehicles\rwarthog\rwarthog");
     assert_eq!(
         r.object("halo2", &mp_hog, false).unwrap(),
         Swap::Replace {
@@ -154,7 +154,7 @@ fn sandbox_shipped_rows_swap_as_the_words_tables_did() {
         Swap::Replace { key: k("weap", r"halo1\weapons\assault rifle\assault rifle"), variant: None }
     );
     // Health packs have no Halo 2 item.
-    let pack = k("eqip", r"halo1\powerups\health pack\health pack");
+    let pack = k("eqip", r"halo1\powerups\health pack");
     assert_eq!(r.object("halo2", &pack, false).unwrap(), Swap::Drop);
     // Scenery fills no role: itself.
     let rock = k("scen", r"halo1\scenery\rock");
@@ -182,7 +182,7 @@ fn sandbox_path_row_missing_from_store_names_file_and_row() {
 }
 
 #[test]
-fn sandbox_each_unconfirmed_shipped_path_is_refused_by_row_when_absent() {
+fn sandbox_a_shipped_path_absent_from_the_store_is_refused_by_row() {
     let mut store = full_store();
     let gone = k("weap", r"halo1\weapons\rocket launcher\rocket launcher");
     assert!(store.remove(&gone));
