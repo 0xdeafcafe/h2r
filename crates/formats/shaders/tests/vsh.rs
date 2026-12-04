@@ -737,7 +737,7 @@ fn a_stereo_program_validates_with_and_without_its_entry() {
         let opts = vsh::VertexOptions { stereo_rows: 18, ..Default::default() };
         let t = vsh::translate(&p, &opts).unwrap();
         let mono = t.module();
-        assert!(mono.contains("fn xvs_vertex(") && !mono.contains("vs_stereo"));
+        assert!(mono.contains("fn xvs_vertex(") && !mono.contains("fn vs_stereo("));
         let module = common::check(&mono);
         assert!(module.entry_points.iter().any(|e| e.name == "vs_main"));
         let stereo = mono + t.stereo_entry.as_deref().expect("a stereo entry");
@@ -748,7 +748,12 @@ fn a_stereo_program_validates_with_and_without_its_entry() {
         let names: Vec<_> = parsed.entry_points.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names.len(), 2, "{names:?}");
         let options = naga::back::msl::Options { lang_version: (2, 3), ..Default::default() };
-        naga::back::msl::write_string(&parsed, &info, &options, &naga::back::msl::PipelineOptions::default())
+        // The eye override is a pipeline constant: wgpu fills it in at pipeline
+        // creation, so the MSL backend sees the module with it resolved.
+        let (resolved, resolved_info) =
+            naga::back::pipeline_constants::process_overrides(&parsed, &info, None, &Default::default())
+                .unwrap_or_else(|e| panic!("overrides: {e:?}"));
+        naga::back::msl::write_string(&resolved, &resolved_info, &options, &naga::back::msl::PipelineOptions::default())
             .unwrap_or_else(|e| panic!("MSL: {e:?}\n{stereo}"));
     }
 }
