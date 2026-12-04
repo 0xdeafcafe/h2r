@@ -493,3 +493,29 @@ fn periodic_and_input_objects_convert_or_name_their_reason() {
         }
     }
 }
+
+/// The string IDs Halo 2's weapon import handler compares (the immediates
+/// of `0x000ff5f0`), by name through the map's string table.
+#[test]
+#[ignore = "reads the Halo 2 disc ($H2_DISC)"]
+fn weapon_import_names() {
+    let (_m, strings) = h2_map("coagulation");
+    // `cmp esi` at `ff630` (secondary_firing), `ff8f4` (primary_firing),
+    // `ff7dc` (ready), `ffa15`.. (the ammunition and charged names), and
+    // `sub eax` at `ffafd`, `ffb36` (the rate-of-fire names).
+    let ids: [(u32, &str); 8] = [
+        (0x10000573, "secondary_firing"),
+        (0x0e000572, "primary_firing"),
+        (0x05000024, "ready"),
+        (0x14000570, "primary_rate_of_fire"),
+        (0x16000571, "secondary_rate_of_fire"),
+        (0x1500056e, "primary_ejection_port"),
+        (0x0f000574, "primary_charged"),
+        (0x0c000569, "illumination"),
+    ];
+    for (id, want) in ids {
+        let n = strings.get((id & 0xff_ffff) as usize).cloned().flatten();
+        assert_eq!(n.as_deref(), Some(want), "{id:08x}");
+        assert_eq!(want.len(), (id >> 24) as usize, "{id:08x}");
+    }
+}

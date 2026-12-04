@@ -2377,12 +2377,37 @@ fn unconverted_inputs_name_their_type_and_source() {
     assert_eq!(got[0].as_ref().unwrap_err(), "input 1 (unit source 7) has no Halo 2 import");
     assert_eq!(got[1].as_ref().unwrap().import, "jump");
     assert_eq!(got[2].as_ref().unwrap_err(), "input 3 (object source 9) has no Halo 2 import");
-    let weapon = crate::h1::FunctionInputs { weapon: [6, 0, 0, 0], ..Default::default() };
+    let weapon = crate::h1::FunctionInputs { weapon: [9, 0, 0, 0], ..Default::default() };
     let got = crate::functions::convert(&fs[..1], &weapon, &mut Vec::new());
     assert_eq!(
         primary_scale(1, &got).unwrap_err(),
-        "output 1's function did not convert: input 1 (weapon source 6) has no Halo 2 import"
+        "output 1's function did not convert: input 1 (weapon source 9) has no Halo 2 import"
     );
+}
+
+/// Halo 1's weapon sources 6, 15 and 16 (the energy sword's dynamic
+/// light, the flamethrower's defoliant): source 6 is the constant 1.0 in
+/// Halo 1's weapon input table (`0x000becae` loads `0x001f0a78`), so it
+/// imports `one`; 15 and 16 are the barrel's rate-of-fire value gated on
+/// the last-fired tick (`0x000bee8a`, tick stored at `0x000c0747`), which
+/// Halo 2's `primary_firing` and `secondary_firing` compute from the same
+/// fields (`0x000ff9c8`, tick stored at `0x00103537`). Source 9
+/// (overheated) is not proven and stays unconverted.
+#[test]
+fn weapon_sources_6_15_and_16_import_the_names_that_compute_the_same_number() {
+    let import = |n: u16| {
+        let inputs = crate::h1::FunctionInputs { weapon: [n, 0, 0, 0], ..Default::default() };
+        crate::functions::input_import(&inputs, 0)
+    };
+    assert_eq!(import(6), Some("one"));
+    assert_eq!(import(15), Some("primary_firing"));
+    assert_eq!(import(16), Some("secondary_firing"));
+    assert_eq!(import(9), None);
+    assert_eq!(import(17), None);
+    // A function scaled by source 6 converts, with the import `one`.
+    let inputs = crate::h1::FunctionInputs { weapon: [6, 0, 0, 0], ..Default::default() };
+    let got = crate::functions::convert(&[h1_function(1, 0, [0.0, 1.0])], &inputs, &mut Vec::new());
+    assert_eq!(got[0].as_ref().unwrap().import, "one");
 }
 
 fn bounded_for_test(mode: u16, bounds: [f32; 2]) -> Vec<u8> {
