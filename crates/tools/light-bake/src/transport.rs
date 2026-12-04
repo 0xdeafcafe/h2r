@@ -58,7 +58,7 @@ pub struct Cell {
 }
 
 impl Cell {
-    pub fn of(cluster: u32, normal: V3, p: V3) -> Self {
+    pub fn of(cluster: u32, normal: V3, p: V3, size: f32) -> Self {
         let k = (0..3)
             .max_by(|&i, &j| normal[i].abs().total_cmp(&normal[j].abs()))
             .unwrap();
@@ -66,7 +66,7 @@ impl Cell {
         Self {
             cluster,
             facing,
-            at: p.map(|x| (x / CELL).floor() as i32),
+            at: p.map(|x| (x / size).floor() as i32),
         }
     }
 }
@@ -151,6 +151,9 @@ pub struct Transport {
     /// hit had no surfel (both dark).
     pub back_rays: u64,
     pub lost_rays: u64,
+    /// The surfel grid's cell size: [`CELL`], or coarser where the BSP
+    /// would be over [`MAX_SURFELS`] at it.
+    pub cell: f32,
 }
 
 impl Transport {
@@ -170,7 +173,7 @@ impl Transport {
         normal: V3,
         p: V3,
     ) -> Option<u32> {
-        nearest_surfel(&self.surfels, index, Cell::of(cluster, normal, p), p)
+        nearest_surfel(&self.surfels, index, Cell::of(cluster, normal, p, self.cell), p)
     }
 
     pub fn cell_index(&self) -> HashMap<Cell, u32> {
@@ -229,7 +232,7 @@ pub fn build(inputs: Inputs<'_, '_>) -> Result<Transport> {
         "{} receivers, over the cap of {MAX_RECEIVERS}",
         receivers.len()
     );
-    let surfels = surfels(world)?;
+    let (surfels, cell) = surfels(world)?;
     let index: HashMap<Cell, u32> = surfels
         .iter()
         .enumerate()
@@ -241,6 +244,7 @@ pub fn build(inputs: Inputs<'_, '_>) -> Result<Transport> {
         sources,
         surfels: &surfels,
         index: &index,
+        cell,
         sky_dirs: &sky_dirs,
     };
     let surfel_rows = par_map(surfels.len(), |i| {
@@ -295,6 +299,7 @@ pub fn build(inputs: Inputs<'_, '_>) -> Result<Transport> {
         footprints,
         back_rays,
         lost_rays,
+        cell,
     })
 }
 
@@ -310,7 +315,22 @@ struct Acc {
 
 /// One sample per occupied cell of the grid, per facing and cluster, over
 /// every static triangle; each is the area-weighted mean of what fell in it.
-fn surfels(world: &World) -> Result<Vec<Surfel>> {
+/// A BSP over [`MAX_SURFELS`] at [`CELL`] takes a coarser grid, each step
+/// the root of the overshoot wider, so the surfels fit; the size is returned
+/// with them.
+fn surfels(world: &World) -> Result<(Vec<Surfel>, f32)> {
+    let mut size = CELL;
+    for _ in 0..8 {
+        let cells = surfel_cells(world, size);
+        if cells.len() <= MAX_SURFELS {
+            return Ok((finish_surfels(cells), size));
+        }
+        size *= ((cells.len() as f32 / MAX_SURFELS as f32).sqrt() * 1.05).max(1.05);
+    }
+    anyhow::bail!("over the cap of {MAX_SURFELS} surfels even at a {size:.2} unit grid")
+}
+
+fn surfel_cells(world: &World, size: f32) -> BTreeMap<Cell, Acc> {
     let mut cells: BTreeMap<Cell, Acc> = BTreeMap::new();
     for t in &world.tris {
         let Some(n) = t.normal() else { continue };
@@ -318,11 +338,11 @@ fn surfels(world: &World) -> Result<Vec<Surfel>> {
         let longest = (0..3)
             .map(|i| length(sub(t.p[(i + 1) % 3], t.p[i])))
             .fold(0.0f32, f32::max);
-        let k = ((longest / (CELL * 0.5)).ceil() as usize).clamp(1, 96);
+        let k = ((longest / (size * 0.5)).ceil() as usize).clamp(1, 96);
         let area = f64::from(t.area()) / (k * k) as f64;
         for (b1, b2) in sub_centroids(k) {
             let p = point(t, b1, b2);
-            let a = cells.entry(Cell::of(t.cluster, n, p)).or_default();
+            let a = cells.entry(Cell::of(t.cluster, n, p, size)).or_default();
             a.area += area;
             for c in 0..3 {
                 a.p[c] += area * f64::from(p[c]);
@@ -335,12 +355,11 @@ fn surfels(world: &World) -> Result<Vec<Surfel>> {
             }
         }
     }
-    ensure!(
-        cells.len() <= MAX_SURFELS,
-        "{} surfels, over the cap of {MAX_SURFELS}",
-        cells.len()
-    );
-    Ok(cells
+    cells
+}
+
+fn finish_surfels(cells: BTreeMap<Cell, Acc>) -> Vec<Surfel> {
+    cells
         .into_iter()
         .filter(|(_, a)| a.area > 0.0)
         .map(|(cell, a)| {
@@ -360,7 +379,7 @@ fn surfels(world: &World) -> Result<Vec<Surfel>> {
                 cell,
             }
         })
-        .collect())
+        .collect()
 }
 
 /// Barycentrics `(b1, b2)` of the centroids of a triangle cut into `k * k`.
@@ -447,6 +466,7 @@ struct Tracer<'a, 'w> {
     sources: &'a Sources,
     surfels: &'a [Surfel],
     index: &'a HashMap<Cell, u32>,
+    cell: f32,
     sky_dirs: &'a [V3],
 }
 
@@ -523,7 +543,7 @@ impl Tracer<'_, '_> {
                     let tri = &self.world.tris[hit.tri as usize];
                     let at = add(origin, scale(dir, hit.t));
                     let n = tri.normal().unwrap_or([0., 0., 1.]);
-                    match nearest_surfel(self.surfels, self.index, Cell::of(tri.cluster, n, at), at)
+                    match nearest_surfel(self.surfels, self.index, Cell::of(tri.cluster, n, at, self.cell), at)
                     {
                         Some(s) => {
                             let e = g.senders.entry(s).or_insert((0, [0.; 3]));

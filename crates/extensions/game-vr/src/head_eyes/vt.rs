@@ -680,3 +680,45 @@ impl Drop for Picture {
         unsafe { release(self.buffer) }
     }
 }
+
+#[cfg(test)]
+mod bench {
+    use super::Session;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::Instant;
+
+    /// Per-frame encode time of one session at `size`, `n` frames of a
+    /// moving picture, measured submit to output (`encode` returns once
+    /// CompleteFrames has flushed the frame).
+    fn run(size: (u32, u32), n: u32) -> f64 {
+        let units = Arc::new(AtomicU64::new(0));
+        let seen = units.clone();
+        let mut s = Session::new(size, 150, Box::new(move |_| { seen.fetch_add(1, Ordering::Relaxed); })).expect("session");
+        let (w, h) = (size.0 as usize, size.1 as usize);
+        let mut nv12 = vec![0u8; w * h * 3 / 2];
+        let mut total = 0.0;
+        for f in 0..n {
+            for (i, b) in nv12.iter_mut().enumerate().step_by(7) {
+                *b = ((i as u32).wrapping_mul(2654435761).wrapping_add(f * 977) >> 24) as u8;
+            }
+            let t = Instant::now();
+            s.encode(&nv12, f == 0).expect("encode");
+            if f >= 5 { total += t.elapsed().as_secs_f64() * 1e3; }
+        }
+        total / f64::from(n - 5)
+    }
+
+    /// `cargo xtask test -p game-vr -E 'test(encode_one_vs_two)' -- --ignored --nocapture`
+    #[test]
+    #[ignore = "a timing run on the machine's encoder"]
+    fn encode_one_vs_two() {
+        for &(w, h) in &[(3840u32, 2048u32), (4128, 2208)] {
+            let one = run((w, h), 60);
+            let t = Instant::now();
+            let halves: Vec<_> = (0..2).map(|_| std::thread::spawn(move || run((w / 2, h), 60))).collect();
+            let two: Vec<f64> = halves.into_iter().map(|j| j.join().unwrap()).collect();
+            eprintln!("bench {w}x{h}: one session {one:.1} ms/frame; two halves in parallel {:.1} / {:.1} ms/frame (wall {:.0} ms for 60)", two[0], two[1], t.elapsed().as_secs_f64() * 1e3);
+        }
+    }
+}
