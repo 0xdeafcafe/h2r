@@ -6,6 +6,8 @@
 
 // Everything in the core crate answers to `game::x` and `crate::x` as before.
 pub use game_core::*;
+// The VR modules answer to `game::x` too.
+pub use game_vr::*;
 
 pub mod actor_net;
 pub mod agent_methods;
@@ -21,12 +23,6 @@ pub mod forge_spawn_weight;
 mod forge_map;
 mod agent_route;
 pub mod render_glue;
-#[cfg(feature = "gpu")]
-pub mod frame_writer;
-pub mod vr_capture;
-pub mod vr_rig;
-#[cfg(feature = "gpu")]
-pub mod vr_grip;
 #[cfg(feature = "gpu")]
 pub mod vr_grip_package;
 pub mod debug_views;
@@ -52,22 +48,6 @@ pub mod h1_squad_storage;
 pub mod hs_runtime;
 pub mod h1_ai_control;
 pub mod h1_command_atoms;
-pub mod head_audio;
-pub mod head_eyes;
-pub mod render_record;
-pub mod aim_hit;
-pub mod pickup_cue;
-pub mod grunt_carry_glue;
-pub mod hand_aim_glue;
-pub mod hand_authority;
-pub mod hand_interact;
-pub mod shield_hand;
-pub mod head_look_glue;
-pub mod head_pose_adb;
-pub mod head_pose_server;
-#[cfg(feature = "gpu")]
-mod xr_projection;
-pub mod head_testcard;
 #[cfg(feature = "gpu")]
 pub mod hud_native;
 #[cfg(feature = "gpu")]

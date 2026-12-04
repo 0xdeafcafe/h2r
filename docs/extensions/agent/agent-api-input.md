@@ -674,7 +674,7 @@ non-finite pad number, an empty request or `clear` with other params gives
 hands go silent after a second like a headset's, so a check re-sends them. The sim admits an injected sample on its next tick, keyed after everything posted so far (`input::hand_admit::submit_next`); `hands::at` and the gun's drawn placement read the latch as before, and `clear` also empties the admission inbox. Hands silent for 30 ticks read gone to the aim.
 Types `VrHandsReply`, `VrHandsSetParams` in
 `crates/extensions/agent-proto/src/vr.rs`; the methods in
-`crates/extensions/game/src/head_look_glue.rs`.
+`crates/extensions/game-vr/src/head_look_glue.rs`.
 
 #### `vr.pose.set`, `vr.capture` and `vr.rig`: the rig without a headset
 
@@ -729,8 +729,8 @@ how the frame was drawn. World units unless named `_m`.
 The fields before a tick has run, or while a gate is shut, are null. Types
 `VrPoseSetParams`, `VrCaptureParams`, `VrRigReply` in
 `crates/extensions/agent-proto/src/vr.rs`; the methods in
-`crates/extensions/game/src/head_look_glue.rs`, the reply in
-`crates/extensions/game/src/vr_rig.rs`.
+`crates/extensions/game-vr/src/head_look_glue.rs`, the reply in
+`crates/extensions/game-vr/src/vr_rig.rs`.
 
 ```sh
 h2 agent vr.pose.set '{"head":{"q":[0,0,0,1],"p":[0,0,0]},"hands":[{"grip":{"q":[0,0,0,1],"p":[-0.2,-0.25,-0.35]},"aim":{"q":[0,0,0,1],"p":[-0.2,-0.25,-0.35]}},{"grip":{"q":[0,0,0,1],"p":[0.2,-0.25,-0.35]},"aim":{"q":[0,0,0,1],"p":[0.2,-0.25,-0.35]}}]}'
@@ -776,7 +776,7 @@ h2 agent vr.cull_snapshot '{"frames":20}'               # after the glitch
 
 Types `VrCullSnapshotParams`, `VrCullSnapshotReply`, `VrCullFrame` in
 `crates/extensions/agent-proto/src/vr.rs`; the method in
-`crates/extensions/game/src/head_look_glue.rs`, the wire assembly in
+`crates/extensions/game-vr/src/head_look_glue.rs`, the wire assembly in
 `crates/extensions/game-core/src/vr_cull_snapshot.rs`.
 
 #### `vr.scale` and `vr.scale.set`: the VR world scale
@@ -790,7 +790,7 @@ It takes effect on the next head pose and hand sample, so it can be tuned
 while a headset player plays ([vr-head-look.md, "World scale"](../game/vr-head-look.md#world-scale)).
 Types `VrScaleReply`, `VrScaleSetParams` in
 `crates/extensions/agent-proto/src/vr.rs`; the methods in
-`crates/extensions/game/src/head_look_glue.rs`.
+`crates/extensions/game-vr/src/head_look_glue.rs`.
 
 #### `vr.stream.start`, `vr.stream.status` and `vr.stream.stop`: the headset service
 
@@ -804,7 +804,7 @@ or a port held by another process, is refused by name
 ([vr-head-look.md, "Enabling VR on the running game"](../game/vr-head-look.md#enabling-vr-on-the-running-game)).
 Types `VrStreamStartParams`, `VrStreamStatus` in
 `crates/extensions/agent-proto/src/vr.rs`; the methods in
-`crates/extensions/game/src/head_look_glue.rs`.
+`crates/extensions/game-vr/src/head_look_glue.rs`.
 
 `vr.stream.metrics {limit?}` is read-only; it returns up to 120 once-per-second
 completed pose-to-picture windows (30 by default), oldest first. Each row has
@@ -850,7 +850,7 @@ is the one in force) or, as `INVALID_PARAMS`, a contact that is not three finite
 numbers. A refused call changes nothing. The edit is presentation only: the
 shot's ray does not read it ([vr-head-look.md, "Editing the grip live"](../game/vr-head-look.md#editing-the-grip-live)).
 Types in `crates/extensions/agent-proto/src/vr_grip.rs`, the methods in
-`crates/extensions/game/src/vr_grip.rs`, the table in
+`crates/extensions/game-vr/src/vr_grip.rs`, the table in
 `crates/rewrites/native-render/src/hand_pose/edit.rs`.
 
 ```sh

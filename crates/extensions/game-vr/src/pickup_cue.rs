@@ -297,7 +297,7 @@ pub fn tick(_: &hooks::TickCtx) {}
 /// (infinity for a miss) and the distance to `world`; `None` with no unit
 /// or a declined cast.
 #[cfg(feature = "gpu")]
-pub(crate) fn eye_cast(mem: &mut runtime::ffi::MemoryGuard<'_>, world: [f32; 3]) -> Option<(f32, f32)> {
+pub fn eye_cast(mem: &mut runtime::ffi::MemoryGuard<'_>, world: [f32; 3]) -> Option<(f32, f32)> {
     let origin = crate::aim_hit::shot(&**mem, 0).ok().flatten()?.origin;
     let to = [0, 1, 2].map(|i| world[i] - origin[i]);
     let away = to.iter().map(|v| v * v).sum::<f32>().sqrt();

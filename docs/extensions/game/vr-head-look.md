@@ -2,7 +2,7 @@
 
 Status: Built.
 Code: `crates/platform/input/src/head_look.rs` (`set`, `current`), the
-glue in `crates/extensions/game/src/head_look_glue.rs` (the `head-look`
+glue in `crates/extensions/game-vr/src/head_look_glue.rs` (the `head-look`
 feature and the agent methods), the application in
 `crates/rewrites/render-bridge/src/scene_step.rs` (`game_record`,
 `head_turned`). Tests: `head_look.rs`, `head_look_glue.rs`,
@@ -117,7 +117,7 @@ aim and all, exactly as a controller turn does.
 ### The headset producer
 
 `H2_HEAD_POSE=<port>` starts the pose server
-(`crates/extensions/game/src/head_pose_server.rs`) on loopback inside
+(`crates/extensions/game-vr/src/head_pose_server.rs`) on loopback inside
 the game: `GET /` answers a self-contained WebXR page
 (`head_pose_page.html`, embedded, no build step) that a headset browser
 runs, and `POST /pose` is a producer speaking to the accumulator: the
@@ -332,7 +332,7 @@ misses the fired shot is a bug in `blend_toward`'s inputs, not a second aim.
 
 ### The pickup cue
 
-Code: `crates/extensions/game/src/pickup_cue.rs` (the candidate, the
+Code: `crates/extensions/game-vr/src/pickup_cue.rs` (the candidate, the
 occlusion cast), `strings::is_prompt` in
 `crates/rewrites/render-bridge/src/native_hud/strings.rs`,
 `ui_fit::prompt_lift`, `immersive::place_pickup`,
@@ -533,8 +533,8 @@ position, and the bytes the headset's own builder writes,
 
 The pose server serves the presented frame as one Annex-B stream (HEVC for the headset, H.264 for the preview page):
 `GET /eyes` on `H2_HEAD_POSE`
-(`crates/extensions/game/src/head_pose_server.rs`), the encoder and
-ring in `crates/extensions/game/src/head_eyes.rs`. The stream is the
+(`crates/extensions/game-vr/src/head_pose_server.rs`), the encoder and
+ring in `crates/extensions/game-vr/src/head_eyes.rs`. The stream is the
 stereo pair as the window composes it, whether or not `H2_HEAD_STEREO`
 is on. With a headset pose held (`native_render::immersive::present()`)
 the stream is the two eye targets side by side at their own size,
@@ -545,7 +545,7 @@ window keeps showing what it shows. Without a pose it is the window's
 frame.
 
 The frame writer's readback is the tap
-(`crates/extensions/game/src/frame_writer.rs`): when a client is on
+(`crates/extensions/game-vr/src/frame_writer.rs`): when a client is on
 the stream, the sealed frame's `native_render::Readback` carries a
 second asker for it beside a capture's and `H2_BOOT_GFX`'s, answered on
 the render thread, which hands the frame to `head_eyes::frame`. The frame owner answers it from
@@ -917,7 +917,7 @@ loss, clears, gesture suppression).
 
 ### Hand pickup
 
-Code: `crates/extensions/game/src/hand_interact.rs` (the state, the scene,
+Code: `crates/extensions/game-vr/src/hand_interact.rs` (the state, the scene,
 the glue), `input::hand_command` (commands and authority),
 `input::backend::headset::Headset::hold_pickup` and `hold_fire_off`. Agent API: `interact` in
 [`vr.rig`](../agent/agent-api-input.md). Switch: `hand-interact` (opt-in)
@@ -961,7 +961,7 @@ the focus (`the_focus_moves_after_two_ticks_and_ends_with_the_candidate`, `a_hel
 ### Jackal shield
 
 A dead Jackal's shield becomes a salvage item the left hand wears beside a
-one-handed gun. The pure part is `crates/extensions/game/src/shield_hand.rs`
+one-handed gun. The pure part is `crates/extensions/game-vr/src/shield_hand.rs`
 (a function of the admitted inputs and a `Scene` the glue reads from the sim);
 the hold is `Owner::Shield` in `input::hand_command`. The retail facts are in
 [the retail facts note](notes/2026-12-03-vr-hands-retail-facts.md), section 4:
@@ -1298,7 +1298,7 @@ starts a new one, so the first unit after a gap is an IDR.
 
 Every access unit, keyframes included, carries the frame's render
 record as a UUID SEI NAL ahead of its first slice
-(`crates/extensions/game/src/render_record.rs`): the NAL is an HEVC prefix
+(`crates/extensions/game-vr/src/render_record.rs`): the NAL is an HEVC prefix
 SEI (type 39, header `0x4e 0x01`), payload type 5, a 16-byte UUID (`h2recomp-render` and a version byte, 3)
 and a 180-byte little-endian body (version 3, mode, flags (bit 0: HUD layer,
 bit 1: immersive main menu), epoch, frame id, pose
@@ -1434,7 +1434,7 @@ Colour is one chain, each link named and tested:
 | Sampling | the external texture arrives as RGB; the shader decodes the sRGB curve exactly (`c / 12.92` below 0.04045, `((c + 0.055) / 1.055)^2.4` above), not `pow 2.2` | `gl.c` |
 | Swapchain | `GL_SRGB8_ALPHA8`: the store re-encodes, so the round trip is the identity | `xr.c` |
 
-`head.testcard {on}` (agent API, `crates/extensions/game/src/head_testcard.rs`)
+`head.testcard {on}` (agent API, `crates/extensions/game-vr/src/head_testcard.rs`)
 sends a known card through the real encoder in place of the eyes, at the
 size the eyes were read at, each eye the same picture: a white one pixel
 border (the frame's true edge), a 16-step grey ramp, the eight colour
@@ -1550,7 +1550,7 @@ a ramp value, monotonic, the identity cases).
 
 ## Sound
 
-`GET /audio` on the pose server (`crates/extensions/game/src/head_audio.rs`)
+`GET /audio` on the pose server (`crates/extensions/game-vr/src/head_audio.rs`)
 streams the game's final mixed output to the headset, which has no
 sound of its own.
 

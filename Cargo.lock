@@ -2930,6 +2930,7 @@ dependencies = [
  "frame-types",
  "game-core",
  "game-markers",
+ "game-vr",
  "gfx",
  "guest-layout",
  "h1-contract",
@@ -3087,6 +3088,40 @@ dependencies = [
 [[package]]
 name = "game-markers"
 version = "0.1.0"
+
+[[package]]
+name = "game-vr"
+version = "0.1.0"
+dependencies = [
+ "agent",
+ "agent-proto",
+ "anyhow",
+ "audio",
+ "engine",
+ "frame-scene",
+ "frame-types",
+ "game-core",
+ "gfx",
+ "guest-layout",
+ "hooks",
+ "input",
+ "libloading",
+ "live-proto",
+ "live-telemetry",
+ "logging",
+ "map",
+ "native-render",
+ "png",
+ "render-bridge",
+ "runtime",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "sim-bridge",
+ "sim-collision",
+ "sim-objects",
+ "xr-projection",
+]
 
 [[package]]
 name = "generic-array"

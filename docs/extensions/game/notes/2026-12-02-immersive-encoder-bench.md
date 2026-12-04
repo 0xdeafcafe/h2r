@@ -1,6 +1,6 @@
 # Immersive VR hardware encode bench (2026-12-02)
 
-Question: can the sidecar's ffmpeg encode the immersive eye frame (both eyes side by side) at 72 fps with VideoToolbox, and do frames keep coming (the in-process VideoToolbox encoder once encoded only the first frame, see `crates/extensions/game/src/head_eyes.rs`).
+Question: can the sidecar's ffmpeg encode the immersive eye frame (both eyes side by side) at 72 fps with VideoToolbox, and do frames keep coming (the in-process VideoToolbox encoder once encoded only the first frame, see `crates/extensions/game-vr/src/head_eyes.rs`).
 
 Setup: Apple Silicon Mac, ffmpeg from Homebrew, `-c:v {h264,hevc}_videotoolbox -realtime 1 -bf 0 -b:v 40M -g 72`, raw `testsrc2` frames read from a file (`-stream_loop`, 720 frames, `-r 72`), so the source costs nothing. Reproduce: generate `testsrc2` raw frames in `nv12` and `rgba`, loop them into ffmpeg as above; the paced latency run is a 72 fps writer into `pipe:` with `-flush_packets 1`, timing when bytes come out.
 

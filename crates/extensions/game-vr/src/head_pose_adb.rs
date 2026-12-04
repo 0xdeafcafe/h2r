@@ -102,7 +102,7 @@ fn offer_devtools(quiet: &dyn Fn(&[&str]) -> bool) {
 
 /// A free loopback port, for the tests' own listener.
 #[cfg(test)]
-pub(crate) fn test_port() -> u16 {
+pub fn test_port() -> u16 {
     TcpListener::bind(("127.0.0.1", 0))
         .and_then(|l| l.local_addr())
         .map(|a| a.port())

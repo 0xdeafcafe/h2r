@@ -65,7 +65,7 @@ Measure from shell start through verification of the published APK.
 
 For the XR times, change the module's call from `degrees` to `degrees - 2.0`
 and time `scripts/build-xr-projection` with a new generation for each build. A
-standalone harness using `crates/extensions/game/src/xr_projection.rs` loaded the
+standalone harness using `crates/extensions/game-vr/src/xr_projection.rs` loaded the
 changed formula, retained the working module after a corrupt artifact and reverted
 to both the previous and stock policies. A rejected pose only rolled back the
 selected module once accepted. Two concurrent callers kept complete stereo pairs

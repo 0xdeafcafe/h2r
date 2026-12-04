@@ -1066,7 +1066,7 @@ fn wait_for_eye_ack(ticket: u64, previous: Option<Ack>) {
 /// One RFC 2616 chunk: the payload framed as
 /// `<hex length>\r\n<payload>\r\n`, ready to write. `pub(crate)` for
 /// `head_eyes`'s framing test.
-pub(crate) fn chunk(bytes: &[u8]) -> Vec<u8> {
+pub fn chunk(bytes: &[u8]) -> Vec<u8> {
     chunk_with_seq(bytes, None)
 }
 
@@ -1084,7 +1084,7 @@ fn chunk_with_seq(bytes: &[u8], seq: Option<u64>) -> Vec<u8> {
 }
 
 /// The zero chunk that ends a chunked stream.
-pub(crate) fn chunk_end() -> &'static [u8] {
+pub fn chunk_end() -> &'static [u8] {
     b"0\r\n\r\n"
 }
 
@@ -1133,7 +1133,7 @@ fn service_state() -> std::sync::MutexGuard<'static, Option<Running>> {
     SERVICE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-pub(crate) fn generation() -> u64 {
+pub fn generation() -> u64 {
     GENERATION.load(std::sync::atomic::Ordering::SeqCst)
 }
 
@@ -1233,11 +1233,11 @@ pub fn close() -> bool {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+pub mod tests {
     use super::*;
 
     /// The tests share the process-wide latch; one at a time.
-    pub(crate) static IMMERSIVE_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    pub static IMMERSIVE_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     fn sample(id: u64, epoch: u32) -> ImmersivePose {
         let eye = EyePose {

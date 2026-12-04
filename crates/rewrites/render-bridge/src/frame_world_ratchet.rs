@@ -35,7 +35,7 @@ const ALLOWED: &[(&str, usize)] = &[
     // The film recorder, on the game thread after the tick.
     ("extensions/game/src/theater/record.rs", 2),
     // VR hand aim reads the active seat on the simulation tick.
-    ("extensions/game/src/hand_aim_glue.rs", 1),
+    ("extensions/game-vr/src/hand_aim_glue.rs", 1),
 ];
 
 /// The crates a frame step runs in.
@@ -44,6 +44,8 @@ const ROOTS: &[&str] = &[
     "rewrites/scene-extract/src",
     "rewrites/native-render/src",
     "extensions/game/src",
+    "extensions/game-core/src",
+    "extensions/game-vr/src",
 ];
 
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {

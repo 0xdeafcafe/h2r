@@ -11,14 +11,14 @@ const LATE: Duration = Duration::from_millis(180);
 const STALLED: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
-pub(super) struct Ack {
+pub struct Ack {
     pub ticket: u64,
     pub seq: u64,
 }
 
 /// One receive window. Count the units this connection actually wrote;
 /// ring sequence numbers can skip when the encoder has to catch up.
-pub(super) struct Window {
+pub struct Window {
     outstanding: VecDeque<(u64, Instant)>,
     last_written: u64,
     pub mbps: u32,

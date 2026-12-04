@@ -1,0 +1,32 @@
+//! The headset's side of our additions to the game: the head pose and the eye stream, the
+//! hand aim, grip and interact hooks, the reticle's cast and the VR capture. It sits above
+//! `game-core` and below `game`, which re-exports it.
+//!
+//! The core's modules answer to `crate::x` here through a private glob, so a VR module
+//! names them as it did inside `game`.
+#![recursion_limit = "256"]
+
+use game_core::*;
+
+#[cfg(feature = "gpu")]
+pub mod frame_writer;
+pub mod vr_capture;
+pub mod vr_rig;
+#[cfg(feature = "gpu")]
+pub mod vr_grip;
+pub mod head_audio;
+pub mod head_eyes;
+pub mod render_record;
+pub mod aim_hit;
+pub mod pickup_cue;
+pub mod grunt_carry_glue;
+pub mod hand_aim_glue;
+pub mod hand_authority;
+pub mod hand_interact;
+pub mod shield_hand;
+pub mod head_look_glue;
+pub mod head_pose_adb;
+pub mod head_pose_server;
+#[cfg(feature = "gpu")]
+mod xr_projection;
+pub mod head_testcard;

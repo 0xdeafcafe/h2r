@@ -151,8 +151,8 @@ pub fn wants_nv12() -> bool {
 pub struct Entry {
     pub seq: u64,
     pub bytes: Vec<u8>,
-    pub(crate) encoder_epoch: u64,
-    pub(crate) key_picture: bool,
+    pub encoder_epoch: u64,
+    pub key_picture: bool,
     /// The render record's frame id the unit carries (0: none, the
     /// preview stream's), for the latency line ([`sent`]).
     pub frame_id: u64,
@@ -193,7 +193,7 @@ static CLIENTS: AtomicUsize = AtomicUsize::new(0);
 /// The encoder failed to start and will not retry.
 static BROKEN: AtomicBool = AtomicBool::new(false);
 
-pub(crate) const DEFAULT_IMMERSIVE_MBPS: u32 = 60;
+pub const DEFAULT_IMMERSIVE_MBPS: u32 = 60;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct ImmersiveSettings {
@@ -208,14 +208,14 @@ static IMMERSIVE_SETTINGS: Mutex<ImmersiveSettings> = Mutex::new(ImmersiveSettin
 
 /// Starts a new encoder epoch. A late unit from the preceding encoder
 /// cannot be used to restart a client's decoder.
-pub(crate) fn restart_immersive(mbps: u32) -> u64 {
+pub fn restart_immersive(mbps: u32) -> u64 {
     let mut settings = IMMERSIVE_SETTINGS.lock().unwrap_or_else(|e| e.into_inner());
     settings.epoch += 1;
     settings.mbps = mbps;
     settings.epoch
 }
 
-pub(crate) fn restore_immersive_rate() {
+pub fn restore_immersive_rate() {
     let mut settings = IMMERSIVE_SETTINGS.lock().unwrap_or_else(|e| e.into_inner());
     if settings.mbps != DEFAULT_IMMERSIVE_MBPS {
         settings.epoch += 1;
@@ -359,7 +359,7 @@ pub fn set_profile(profile: Profile) {
 
 /// The codec each profile's stream is in: the preview page's x264 is
 /// H.264, the headset's hardware stream is HEVC.
-pub(crate) fn codec_of(profile: Profile) -> Codec {
+pub fn codec_of(profile: Profile) -> Codec {
     match profile {
         Profile::Preview => Codec::H264,
         Profile::Immersive => Codec::Hevc,
@@ -384,7 +384,7 @@ static FRAME_ID: AtomicU64 = AtomicU64::new(1);
 
 /// Convert the draw's immutable LOCAL-space sample to the headset's wire record.
 #[cfg(feature = "gpu")]
-pub(crate) fn record_pose(pose: native_render::immersive::ImmersivePose) -> crate::render_record::ImmersivePose {
+pub fn record_pose(pose: native_render::immersive::ImmersivePose) -> crate::render_record::ImmersivePose {
     use crate::render_record::{EyeView, ImmersivePose, Pose};
     ImmersivePose {
         pose_id: pose.id,
@@ -561,7 +561,7 @@ static SKIPPED: AtomicU64 = AtomicU64::new(0);
 
 /// A unit the writer has put on the client's socket: the last stage of
 /// the latency line ([`latency`]).
-pub(crate) fn sent(entry: &Entry) {
+pub fn sent(entry: &Entry) {
     latency::sent(entry.frame_id);
 }
 
@@ -926,7 +926,7 @@ fn has_slice(bytes: &[u8], codec: Codec) -> bool {
 
 /// The pinned key access unit: what a client joining between key frames
 /// starts at ([`crate::head_pose_server::serve_eyes`] writes it first).
-pub(crate) fn last_key() -> Option<Entry> {
+pub fn last_key() -> Option<Entry> {
     RING.lock()
         .unwrap_or_else(|e| e.into_inner())
         .key
@@ -942,7 +942,7 @@ pub fn drain(timeout: Duration) -> Vec<Entry> {
 }
 
 /// Take one unit without pulling pending units out of the ring.
-pub(crate) fn take_next(timeout: Duration) -> Option<Entry> {
+pub fn take_next(timeout: Duration) -> Option<Entry> {
     let mut ring = wait_for_ring(timeout);
     let entry = ring.queue.pop_front()?;
     ring.bytes -= entry.bytes.len();
@@ -1116,7 +1116,7 @@ mod encoder {
     }
 
     /// This build encodes when the sidecar can be run.
-    pub(super) fn available() -> bool {
+    pub fn available() -> bool {
         found() || cfg!(target_os = "macos")
     }
 
@@ -1173,10 +1173,10 @@ mod encoder {
     /// writes the VUI's colour description, whatever the encoder wrote:
     /// primaries 1 (BT.709), transfer 13 (sRGB, IEC 61966-2-1), matrix 1
     /// (BT.709), limited range.
-    pub(super) const IMMERSIVE_BSF: &str = "hevc_mp4toannexb,hevc_metadata=aud=insert:video_full_range_flag=0:colour_primaries=1:transfer_characteristics=13:matrix_coefficients=1";
+    pub const IMMERSIVE_BSF: &str = "hevc_mp4toannexb,hevc_metadata=aud=insert:video_full_range_flag=0:colour_primaries=1:transfer_characteristics=13:matrix_coefficients=1";
 
     /// The sidecar's input queue, in frames ([`immersive_args`]).
-    pub(super) const THREAD_QUEUE_SIZE: &str = "1";
+    pub const THREAD_QUEUE_SIZE: &str = "1";
 
     /// The immersive sidecar's arguments: the NV12 frame in as it is (the
     /// renderer's compute pass made it from the full-range, sRGB-encoded
@@ -1186,7 +1186,7 @@ mod encoder {
     /// fps at 3840x1920 where `-realtime 1` does not), no B-frames, no
     /// lookahead, one key a second, an access-unit delimiter ahead of
     /// every frame and every frame passed through at its own time.
-    pub(super) fn immersive_args(size: (u32, u32), mbps: u32) -> Vec<String> {
+    pub fn immersive_args(size: (u32, u32), mbps: u32) -> Vec<String> {
         [
             "-hide_banner",
             "-loglevel",
@@ -1331,7 +1331,7 @@ mod encoder {
     /// bytes and the encoder a quarter of the pixels, worth several
     /// frames a second on a busy machine where the whole frame was
     /// worth one.
-    pub(super) fn encode(size: (u32, u32), pixels: super::Pixels, record: RenderRecord) {
+    pub fn encode(size: (u32, u32), pixels: super::Pixels, record: RenderRecord) {
         use super::Pixels;
         let (width, height) = (size.0 as usize, size.1 as usize);
         let nv12_bytes = gfx::nv12::nv12_len((size.0 & !1, size.1 & !1));
@@ -1681,7 +1681,7 @@ mod encoder {
 
     /// [`super::selftest`]: three grey frames through the sidecar and
     /// what came back, on the encoder thread.
-    pub(super) fn selftest() -> String {
+    pub fn selftest() -> String {
         let size = (320u32, 240u32);
         let rgba = vec![128u8; size.0 as usize * size.1 as usize * 4];
         for _ in 0..3 {
@@ -1707,18 +1707,18 @@ mod encoder {
 /// the route answers 501 ([`available`]).
 #[cfg(not(feature = "head-eyes"))]
 mod encoder {
-    pub(super) fn available() -> bool {
+    pub fn available() -> bool {
         false
     }
 
-    pub(super) fn encode(
+    pub fn encode(
         _size: (u32, u32),
         _pixels: super::Pixels,
         _record: crate::render_record::RenderRecord,
     ) {
     }
 
-    pub(super) fn selftest() -> String {
+    pub fn selftest() -> String {
         "no encoder in this build".to_owned()
     }
 }

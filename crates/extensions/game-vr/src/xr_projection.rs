@@ -136,7 +136,7 @@ fn state() -> std::sync::MutexGuard<'static, Projection> {
     PROJECTION.lock().unwrap_or_else(|error| error.into_inner())
 }
 
-pub(super) struct Projected {
+pub struct Projected {
     pub generation: u32,
     pub degrees: f32,
     pub eyes: EyeFovs,
@@ -151,7 +151,7 @@ struct Rejection {
 
 impl Projected {
     /// Only a pose that wins acceptance can retire a working selection.
-    pub(super) fn accept(&self) {
+    pub fn accept(&self) {
         let Some(rejected) = &self.rejection else {
             return;
         };
@@ -175,7 +175,7 @@ impl Projected {
     }
 }
 
-pub(super) fn project(input: EyeFovs) -> Projected {
+pub fn project(input: EyeFovs) -> Projected {
     let (active, previous, degrees, request) = {
         let current = state();
         (
@@ -218,7 +218,7 @@ fn fallback_projection(previous: &Policy, input: EyeFovs, degrees: f32) -> (u32,
         .unwrap_or_else(|| (0, OVERSCAN_DEGREES, math::project(input, OVERSCAN_DEGREES)))
 }
 
-pub(super) fn status() -> VrProjectionReply {
+pub fn status() -> VrProjectionReply {
     let current = state();
     let applied = native_render::immersive::sample_projection();
     VrProjectionReply {
@@ -235,7 +235,7 @@ pub(super) fn status() -> VrProjectionReply {
     }
 }
 
-pub(super) fn set(degrees: f32) -> Result<(), String> {
+pub fn set(degrees: f32) -> Result<(), String> {
     if !degrees.is_finite() || !(0.0..=MAX_OVERSCAN_DEGREES).contains(&degrees) {
         return Err(format!(
             "overscan_degrees must be from 0 to {MAX_OVERSCAN_DEGREES}"
@@ -246,7 +246,7 @@ pub(super) fn set(degrees: f32) -> Result<(), String> {
 }
 
 #[cfg(target_os = "macos")]
-pub(super) fn reload(generation: u32) -> Result<(), String> {
+pub fn reload(generation: u32) -> Result<(), String> {
     let dir =
         module_dir().ok_or("H2_XR_PROJECTION_DIR must name a trusted absolute local directory")?;
     if generation == 0 {
@@ -288,7 +288,7 @@ pub(super) fn reload(generation: u32) -> Result<(), String> {
     }
 }
 
-pub(super) fn revert(generation: u32) -> Result<(), String> {
+pub fn revert(generation: u32) -> Result<(), String> {
     let mut current = state();
     if generation != 0 && current.previous.generation() != generation {
         return Err("only the previous and built-in generations can be restored".into());

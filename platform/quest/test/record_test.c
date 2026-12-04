@@ -1,5 +1,5 @@
 // Host test for record.c: parses the SEI NAL that
-// crates/extensions/game/src/render_record.rs writes (its fixture,
+// crates/extensions/game-vr/src/render_record.rs writes (its fixture,
 // render_record_fixture.hex, is pasted below and pinned by a Rust
 // test) and checks every field.
 //
