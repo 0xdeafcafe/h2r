@@ -84,7 +84,10 @@ pub const ENTRIES: &[&Point] = &[
 /// pass sequence, the light passes and the scene-item gather, the layer draw
 /// with its entry loop and builder, and the standard geometry item's build
 /// callback. A call that does arrive stops by name (`Event::Pruned`); there
-/// is no path back to these bodies.
+/// is no path back to these bodies. The present's back-buffer blit
+/// `RENDER_PRESENT_BLIT` (the disc-error picture) is here too: its only
+/// caller is the present, which Rust makes in every profile and whose
+/// picture `render_frame::publish` places natively.
 ///
 /// Left out: the entries that keep an exposed interior site or a hook of
 /// their own (`RENDER_GAME_VIEW`, `SCENE_TRANSPARENTS`, `LAYER_END`).
@@ -96,6 +99,7 @@ pub const LIST_BUILDERS: &[&Point] = &[
     &points::LAYER_ENTRIES,
     &points::LAYER_BUILD,
     &points::WORLD_GEOMETRY_BUILD,
+    &points::RENDER_PRESENT_BLIT,
     // The second fog's fan setups: the frame step draws the fans itself
     // (`native_fog_fans`) and the fan walk 0x00025dc0 is pruned.
     &points::FOG_LAYERS_SETUP,

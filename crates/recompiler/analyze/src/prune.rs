@@ -163,9 +163,25 @@ impl Keep {
     }
 }
 
+/// Operands that equal a code address by coincidence, as (instruction
+/// address, operand value): the graph does not read them as a held code
+/// address ([`Node::refs`]). Each is one instruction proved a data offset.
+///
+/// | Instruction | Operand | Why it is not code |
+/// |---|---|---|
+/// | `0x002724f4` `mov ecx, [ecx+0x140bc]` in the AI routine `0x272020` | `0x140bc`, an instruction start inside the present `0x13f10` | an actor movement field (`sim-ai/src/path/region.rs`), read through the actor pointer loaded at `0x2724f0` |
+pub const NOT_CODE_REFS: &[(u32, u32)] = &[(0x0027_24f4, 0x0001_40bc)];
+
 impl Graph {
-    /// The graph of every function `analysis` found in `xbe`.
+    /// The graph of every function `analysis` found in `xbe`, less
+    /// [`NOT_CODE_REFS`].
     pub fn build(xbe: &Xbe, analysis: &Analysis) -> Self {
+        Self::build_without(xbe, analysis, NOT_CODE_REFS)
+    }
+
+    /// [`Graph::build`] that reads each operand in `not_code` (instruction
+    /// address, value) as a number, not a held code address.
+    pub fn build_without(xbe: &Xbe, analysis: &Analysis, not_code: &[(u32, u32)]) -> Self {
         let builder = CfgBuilder::new(analysis, xbe);
         let mut g = Graph {
             data_ranges: xbe.sections.iter().filter(|s| !is_code_section(s)).map(|s| (s.va, s.va.wrapping_add(s.vsize))).collect(),
@@ -182,7 +198,7 @@ impl Graph {
                 node.targets.extend(block.edges.iter().filter(|e| e.exits).filter_map(|e| e.target));
                 for &pc in &block.insns {
                     if let Some(insn) = builder.code().decode(pc) {
-                        node.refs.extend(crate::dispatch::references(&insn));
+                        node.refs.extend(crate::dispatch::references(&insn).into_iter().filter(|&v| !not_code.contains(&(pc, v))));
                     }
                 }
             }
@@ -1232,6 +1248,31 @@ mod tests {
         assert!(g.stored.contains(&0x11010), "{:?}", g.stored);
         assert!(!g.stored.contains(&0x11015), "{:?}", g.stored);
         assert_eq!(g.interior.get(&0x11015), Some(&0x11010));
+    }
+
+    /// An operand named in `not_code`, by instruction and value, is no held
+    /// code address; the same operand at another instruction, or another
+    /// value at that instruction, still is.
+    #[test]
+    fn a_listed_operand_is_a_number_not_a_held_address() {
+        // 0x11000: call 0x11010; call 0x11030; ret
+        // 0x11010: mov ecx, [ecx+0x11035]; mov edx, [edx+0x11035]; ret
+        // 0x11030: mov eax, 1; inc eax (0x11035); ret
+        let mut code = vec![0xCCu8; 0x40];
+        code[..11].copy_from_slice(&[0xE8, 0x0B, 0, 0, 0, 0xE8, 0x26, 0, 0, 0, 0xC3]);
+        code[0x10..0x1D].copy_from_slice(&[0x8B, 0x89, 0x35, 0x10, 0x01, 0, 0x8B, 0x92, 0x35, 0x10, 0x01, 0, 0xC3]);
+        code[0x30..0x37].copy_from_slice(&[0xB8, 1, 0, 0, 0, 0x40, 0xC3]);
+        let data = crate::tests::xbe_with(&code);
+        let xbe = Xbe::parse(&data).unwrap();
+        let a = crate::analyze(&xbe).unwrap();
+        let plain = Graph::build_without(&xbe, &a, &[]);
+        assert_eq!(plain.functions[&0x11010].refs, set(&[0x11035]), "both operands hold it");
+        let g = Graph::build_without(&xbe, &a, &[(0x11010, 0x11035)]);
+        assert_eq!(g.functions[&0x11010].refs, set(&[0x11035]), "the second instruction still holds it");
+        let g = Graph::build_without(&xbe, &a, &[(0x11010, 0x11035), (0x11016, 0x11035)]);
+        assert!(g.functions[&0x11010].refs.is_empty(), "{:?}", g.functions[&0x11010].refs);
+        let g = Graph::build_without(&xbe, &a, &[(0x11010, 0x11036)]);
+        assert_eq!(g.functions[&0x11010].refs, set(&[0x11035]), "another value at the address is not listed");
     }
 
     /// Library `[0x8000, 0x9000)`. The entry 0x1000 calls 0x8000, which
