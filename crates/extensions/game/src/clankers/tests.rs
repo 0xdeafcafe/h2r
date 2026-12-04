@@ -1381,8 +1381,8 @@ fn firefight_store(teams: i64) -> Arc<Store> {
 }
 
 /// Clankers sit on Firefight's player teams only: one team seats every
-/// Clanker on team 0, and the Firefight host gives the actors a team no
-/// player team uses. Outside Firefight the seat rule stays off.
+/// Clanker on team 0 (the Firefight host's actors take a team no player
+/// team uses: `firefight::host::tests`). Outside Firefight the seat rule stays off.
 #[test]
 fn clankers_never_take_the_ai_team() {
     use crate::lobby_start::Mode;
@@ -1403,14 +1403,6 @@ fn clankers_never_take_the_ai_team() {
         let team = bots::firefight::seat_team(held.iter().copied(), 1);
         assert_eq!(team, 0);
         held.push(team);
-    }
-    // The actors' team is clear of every player team, even when the kit
-    // names team 0 or a held one.
-    let players: std::collections::BTreeSet<u8> = held.iter().copied().collect();
-    for (teams, kit) in [(1, 0), (1, 3), (2, 0), (2, 1), (2, 5)] {
-        let ai = crate::firefight::host::actor_team(teams, kit, &players).unwrap();
-        assert!(ai >= teams, "{teams} teams, kit {kit}: the actors on {ai}");
-        assert!(!players.contains(&ai));
     }
 }
 

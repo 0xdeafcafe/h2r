@@ -301,7 +301,6 @@ SPLIT_BREAKS = {
         "community_variants>rules "
         "superbounce_mode>rules game_variants>rules variant_page>rules live_glue>rules loaded_map>rules "
         "sim_rounds>rules layout_glue>theater_ui lobby_mode>theater_ui",
-    "B10 firefight options": "clankers>firefight",
     "B12 screen registry": "pause_menu>forge_screens pause_change_map>forge_screens",
 }
 
