@@ -826,7 +826,7 @@ pub fn open_stack(roots: &Roots, file: &ProjectFile, keep: bool) -> Result<Opene
             });
             Some((
                 made.fingerprint,
-                made.tags.into_iter().map(|t| t.key).collect(),
+                made.tags.into_iter().map(|t| t.key).collect::<Vec<_>>(),
             ))
         }
     };

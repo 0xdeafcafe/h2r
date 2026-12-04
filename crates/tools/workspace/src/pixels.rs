@@ -521,7 +521,8 @@ impl Doc {
                 if s[3] == 0 {
                     continue;
                 }
-                put(&mut out, i, over(texel(&out, i), s, 1.0));
+                let d = over(texel(&out, i), s, 1.0);
+                put(&mut out, i, d);
             }
         }
         out
