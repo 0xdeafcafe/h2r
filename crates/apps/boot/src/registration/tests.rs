@@ -1768,6 +1768,67 @@ fn layer_end_has_no_external_interior_entries() {
     assert!(found.is_empty(), "layer-end interior references: {found:?}");
 }
 
+/// The present and the disc-error picture blit are replaced in every
+/// profile. The blit has no hook: it is a `replaces_guest_at` declaration
+/// (`render_unreached::LIST_BUILDERS`), and the present's Rust places the
+/// picture itself (`render_frame::publish`).
+#[test]
+fn the_present_and_its_blit_are_replaced_in_every_profile() {
+    use guest_layout::points::{RENDER_PRESENT, RENDER_PRESENT_BLIT};
+    let replaced = super::lift_replaced();
+    for point in [&RENDER_PRESENT, &RENDER_PRESENT_BLIT] {
+        assert!(replaced.entries.contains_key(&point.base), "{} is kept in some profile", point.name);
+    }
+    for plan in super::profiles::profile_plans() {
+        assert!(plan.chains[&RENDER_PRESENT.base].implement.as_ref().unwrap().replaces_guest());
+        assert!(!plan.chains.contains_key(&RENDER_PRESENT_BLIT.base), "the blit has a hook: it is declared, not implemented");
+    }
+}
+
+/// What can still enter the present `0x13f10` and its blit `0x13d80` from
+/// outside, with the graph reading `NOT_CODE_REFS` as numbers: the present
+/// by its four callers' calls, the blit by the present's one call and one
+/// Bink coefficient word. Interior words in `.rdata` are numbers that equal
+/// an instruction start (`prune::Graph::build`): they are not roots.
+#[test]
+#[ignore = "needs the retail default.xbe in $H2_XBE"]
+fn the_present_and_its_blit_have_no_other_holders() {
+    let data = std::fs::read(std::env::var_os("H2_XBE").expect("set H2_XBE")).unwrap();
+    let x = xbe::Xbe::parse(&data).unwrap();
+    let a = analyze::analyze(&x).unwrap();
+    let graph = analyze::prune::Graph::build(&x, &a);
+    let present = 0x0001_3f10..0x0001_41ba;
+    let blit = 0x0001_3d80..0x0001_3f0f;
+    let mut found = Vec::new();
+    for (&owner, node) in &graph.functions {
+        for &target in node.targets.iter().chain(&node.refs) {
+            let (to, entry, inside) = if blit.contains(&target) {
+                ("blit", 0x0001_3d80, &blit)
+            } else if present.contains(&target) {
+                ("present", 0x0001_3f10, &present)
+            } else {
+                continue;
+            };
+            if inside.contains(&owner) && owner != entry {
+                continue;
+            }
+            found.push(format!("{owner:#x} -> {to} {target:#x}"));
+        }
+    }
+    // The present's entry: the frame step and the frame loops call it (four
+    // call sites, in at most four functions).
+    let callers: Vec<&String> = found.iter().filter(|f| f.ends_with("present 0x13f10")).collect();
+    let others: Vec<&String> = found.iter().filter(|f| !f.ends_with("present 0x13f10")).collect();
+    assert!((1..=4).contains(&callers.len()), "present callers: {callers:?}");
+    // The blit's only holder is the present itself.
+    assert_eq!(others, ["0x13f10 -> blit 0x13d80"], "other holders: {others:?}");
+    let words: Vec<u32> =
+        graph.stored_at.iter().filter(|&(_, &v)| v == 0x0001_3d80 || v == 0x0001_3f10).map(|(&at, _)| at).collect();
+    assert_eq!(words, [0x0043_c298], "stored words naming the entries");
+    // The one false hold is ignored: the AI routine's `mov ecx, [ecx+0x140bc]`.
+    assert!(!graph.functions[&0x0027_2020].refs.contains(&0x0001_40bc));
+}
+
 /// The render front-end entries the GPU stages replace are replaced in the
 /// host as well (`render_bridge::render_unreached`): one image serves every
 /// profile, so an entry the host kept would keep its callers' tables and
