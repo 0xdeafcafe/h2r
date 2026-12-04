@@ -15,7 +15,11 @@ pub(in crate::lighting) enum Place {
 
 pub(in crate::lighting) struct GiReceiver {
     pub position: [f32; 3],
+    /// The shading normal: the vertex normals interpolated at the texel.
     pub normal: [f32; 3],
+    /// The triangle's winding normal (the vertex's own for a vertex lit
+    /// per vertex).
+    pub geometric: [f32; 3],
     pub chart: u32,
     pub place: Place,
     /// The retail value in stored units.
@@ -56,6 +60,8 @@ pub(in crate::lighting) fn gi_receivers<R: Read + Seek>(
             runs: Vec::new(),
             warnings: inputs.warnings.clone(),
         };
+        // Texels whose interpolated normal faces away from the winding normal.
+        let mut flipped = 0usize;
         for page in inputs.pages.iter().filter(|p| p.group == 0) {
             // A page with no mip at `level` takes its base halved
             // `level` times, each texel the mean of the 2 by 2 under it.
@@ -93,7 +99,7 @@ pub(in crate::lighting) fn gi_receivers<R: Read + Seek>(
                     if !(len > 0.0 && len.is_finite()) {
                         continue;
                     }
-                    let normal = n.map(|x| x / len);
+                    let geometric = n.map(|x| x / len);
                     let uv = tri.uv.map(|[u, v]| [u * w as f32, v * h as f32]);
                     let ab = [uv[1][0] - uv[0][0], uv[1][1] - uv[0][1]];
                     let ac = [uv[2][0] - uv[0][0], uv[2][1] - uv[0][1]];
@@ -144,9 +150,20 @@ pub(in crate::lighting) fn gi_receivers<R: Read + Seek>(
                                 }
                                 taken[y * w + x] = true;
                                 let rgb = mip.retail[y * w + x];
+                                let normal = match tri.normal {
+                                    Some(vn) => match interpolate(vn, geometric, b, c) {
+                                        Some(n) => n,
+                                        None => {
+                                            flipped += 1;
+                                            geometric
+                                        }
+                                    },
+                                    None => geometric,
+                                };
                                 out.receivers.push(GiReceiver {
                                     position: std::array::from_fn(|k| p[k] + b * pq[k] + c * pr[k]),
                                     normal,
+                                    geometric,
                                     chart: tri.chart,
                                     place: Place::Texel {
                                         page: index,
@@ -173,6 +190,7 @@ pub(in crate::lighting) fn gi_receivers<R: Read + Seek>(
                 out.receivers.push(GiReceiver {
                     position: v.position,
                     normal: v.normal,
+                    geometric: v.normal,
                     // Vertices take charts of their own, in runs of 16, so the
                     // hold-out spreads over them.
                     chart: next_chart + index as u32 / 16,
@@ -185,6 +203,11 @@ pub(in crate::lighting) fn gi_receivers<R: Read + Seek>(
             }
             next_chart += vertices.vertices.len() as u32 / 16 + 1;
         }
+        if flipped > 0 {
+            out.warnings.push(format!(
+                "{flipped} receivers' interpolated vertex normal faces away from the winding normal; they take the winding normal"
+            ));
+        }
         if out.receivers.len() <= light_bake::transport::MAX_RECEIVERS || level == 1 {
             if level == 1 {
                 out.warnings.push(format!(
@@ -196,6 +219,20 @@ pub(in crate::lighting) fn gi_receivers<R: Read + Seek>(
         }
     }
     unreachable!("level 1 always returns")
+}
+
+/// The vertex normals `vn` interpolated at barycentric weights
+/// `(1 - b - c, b, c)`, normalised. `None` when the result is degenerate or
+/// on the far side of the winding normal `geometric` (a disagreeing frame).
+fn interpolate(vn: [[f32; 3]; 3], geometric: [f32; 3], b: f32, c: f32) -> Option<[f32; 3]> {
+    let w = [1.0 - b - c, b, c];
+    let n: [f32; 3] = std::array::from_fn(|k| (0..3).map(|i| w[i] * vn[i][k]).sum());
+    let len = dot(n, n).sqrt();
+    if !(len.is_finite() && len > 1e-6) {
+        return None;
+    }
+    let n = n.map(|x| x / len);
+    (dot(n, geometric) > 0.0).then_some(n)
 }
 
 /// `mip` at half its size, each texel the mean of the 2 by 2 under it
@@ -239,6 +276,8 @@ pub(in crate::lighting) struct GiMeshTri {
     pub position: [[f32; 3]; 3],
     pub uv: [[f32; 2]; 3],
     pub chart: u32,
+    /// The structure's unit vertex normals; `None` where the part has none.
+    pub normal: Option<[[f32; 3]; 3]>,
 }
 
 /// A lightmap page the structure draw binds, with the triangles on it.
@@ -288,6 +327,7 @@ pub(in crate::lighting) fn gi_mesh_input<R: Read + Seek>(
                         position: t.position,
                         uv: t.uv,
                         chart: t.chart,
+                        normal: t.normal,
                     })
                     .collect(),
             })
@@ -311,6 +351,26 @@ pub(in crate::lighting) fn gi_mesh_input<R: Read + Seek>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_interpolated_normal_blends_the_corners_and_stays_on_the_front() {
+        // A triangle in z = 0 whose corner normals lean away from each other.
+        let up = [0.0, 0.0, 1.0];
+        let (l, r) = ([-0.6, 0.0, 0.8], [0.6, 0.0, 0.8]);
+        let at = |b, c| interpolate([up, l, r], up, b, c).unwrap();
+        assert_eq!(at(0.0, 0.0), up);
+        assert!((0..3).all(|k| (at(1.0, 0.0)[k] - l[k]).abs() < 1e-6));
+        // Halfway between the leaning corners: x cancels, z is 0.8 unit.
+        let mid = at(0.5, 0.5);
+        assert!(mid[0].abs() < 1e-6 && (mid[2] - 1.0).abs() < 1e-6);
+        // Off-centre it leans, and is unit.
+        let n = at(0.5, 0.0);
+        assert!(n[0] < 0.0 && (dot(n, n) - 1.0).abs() < 1e-5);
+        // A frame facing away from the winding normal, or cancelling out,
+        // is refused.
+        assert_eq!(interpolate([[0.0, 0.0, -1.0]; 3], up, 0.3, 0.3), None);
+        assert_eq!(interpolate([up, [0.0, 0.0, -1.0], up], up, 0.5, 0.0), None);
+    }
 
     #[test]
     fn a_halved_page_is_the_mean_of_each_two_by_two() {

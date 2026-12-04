@@ -10,9 +10,11 @@
 //! is `native_render::world::LightmapKey`. Geometry lit per vertex has no
 //! page: it is counted apart and stays per vertex.
 //!
-//! The structure's vertex normals are not read here, so each triangle's
-//! vertices carry its winding normal, the side `gi_receivers` treats as
-//! the surface's; the tangent follows the lightmap's `u` axis.
+//! Each vertex carries the structure's vertex normal (the renderer's
+//! tangent-frame decode, read by `solver::input`); a triangle with none, or
+//! whose normals face away from its winding, carries the winding normal.
+//! The tangent follows the lightmap's `u` axis, made perpendicular to the
+//! vertex's normal.
 use super::receivers::{Mesh, MeshTri, Vertex};
 use super::{V3, cross, dot, scale, sub, unit};
 use crate::lighting::Cache;
@@ -121,24 +123,34 @@ pub(in crate::lighting) fn tangent_frame(
 }
 
 /// A page's mesh triangle from its disc triangle; `None` for a triangle
-/// with no world area or no UV area.
-fn mesh_tri(t: &gi_inputs::GiMeshTri, page: u32) -> Option<MeshTri> {
+/// with no world area or no UV area. Each vertex takes the structure's
+/// normal and the tangent frame built on it; the whole triangle takes its
+/// winding normal when it has none or one faces away from the winding
+/// (`flat` is then set, so the caller can count it).
+fn mesh_tri(t: &gi_inputs::GiMeshTri, page: u32) -> Option<(MeshTri, bool)> {
     let n = unit(cross(
         sub(t.position[1], t.position[0]),
         sub(t.position[2], t.position[0]),
     ))?;
-    let tangent = tangent_frame(t.position, t.uv, n)?;
-    let v = |i: usize| Vertex {
-        position: t.position[i],
-        normal: n,
-        tangent,
-        uv: t.uv[i],
+    let face = tangent_frame(t.position, t.uv, n)?;
+    let smooth = t
+        .normal
+        .filter(|vn| vn.iter().all(|&v| dot(v, n) > 0.0));
+    let v = |i: usize| {
+        let normal = smooth.map_or(n, |vn| vn[i]);
+        Vertex {
+            position: t.position[i],
+            normal,
+            tangent: tangent_frame(t.position, t.uv, normal).unwrap_or(face),
+            uv: t.uv[i],
+        }
     };
-    Some(MeshTri {
+    let tri = MeshTri {
         v: [v(0), v(1), v(2)],
         page,
         chart: t.chart,
-    })
+    };
+    Some((tri, smooth.is_none()))
 }
 
 /// A triangle's UV area in texels of a page of `size`.
@@ -162,6 +174,7 @@ pub(in crate::lighting) fn load(
     let mut tris = Vec::new();
     let mut pages = Vec::new();
     let mut degenerate = 0;
+    let mut winding = 0usize;
     for (index, page) in input.pages.iter().enumerate() {
         let size = [page.width, page.height];
         let mut charts = BTreeSet::new();
@@ -169,7 +182,8 @@ pub(in crate::lighting) fn load(
         let mut taken = 0;
         for t in &page.triangles {
             match mesh_tri(t, index as u32) {
-                Some(m) => {
+                Some((m, flat)) => {
+                    winding += usize::from(flat);
                     charts.insert(t.chart);
                     texels += texel_area(t.uv, size);
                     taken += 1;
@@ -189,6 +203,11 @@ pub(in crate::lighting) fn load(
         });
     }
 
+    if winding > 0 {
+        warnings.push(format!(
+            "{winding} lightmapped triangles have no usable vertex normals; they take their winding normal"
+        ));
+    }
     let skies = solver::bsp_sky_lights(map, bsp, bsp_index)
         .with_context(|| format!("BSP {bsp_index} sky lights"))?;
     let mut suns = Vec::new();
@@ -355,6 +374,7 @@ mod tests {
             position,
             uv,
             chart: 3,
+            normal: None,
         };
         let flat = tri(
             [[0.0; 3], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0]],
@@ -370,12 +390,37 @@ mod tests {
             [[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
             [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
         );
-        let m = mesh_tri(&good, 7).unwrap();
+        let (m, winding) = mesh_tri(&good, 7).unwrap();
+        assert!(winding, "no vertex normals: the winding normal");
         assert_eq!((m.page, m.chart), (7, 3));
         assert_eq!(m.v[0].normal, [0.0, 0.0, 1.0]);
         assert_eq!(m.flat_normal(), Some([0.0, 0.0, 1.0]));
         assert_eq!(m.v[0].tangent, [1.0, 0.0, 0.0, 1.0]);
         assert_eq!(m.v[2].uv, [0.0, 1.0]);
+    }
+
+    #[test]
+    fn vertex_normals_become_the_mesh_normals_unless_they_face_away() {
+        let mut t = gi_inputs::GiMeshTri {
+            position: [[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            uv: [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
+            chart: 0,
+            normal: Some([[0.0, 0.0, 1.0], [0.6, 0.0, 0.8], [0.0, 0.6, 0.8]]),
+        };
+        let (m, winding) = mesh_tri(&t, 0).unwrap();
+        assert!(!winding);
+        assert_eq!(m.v[1].normal, [0.6, 0.0, 0.8]);
+        // The tangent stays perpendicular to the vertex's own normal.
+        for v in &m.v {
+            let tv = [v.tangent[0], v.tangent[1], v.tangent[2]];
+            assert!(dot(tv, v.normal).abs() < 1e-5 && (length(tv) - 1.0).abs() < 1e-5);
+        }
+        assert_eq!(m.flat_normal(), Some([0.0, 0.0, 1.0]));
+        // One normal on the far side of the winding: all three fall back.
+        t.normal = Some([[0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [0.0, 0.0, 1.0]]);
+        let (m, winding) = mesh_tri(&t, 0).unwrap();
+        assert!(winding);
+        assert!(m.v.iter().all(|v| v.normal == [0.0, 0.0, 1.0]));
     }
 
     #[test]

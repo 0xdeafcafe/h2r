@@ -82,7 +82,13 @@ pub enum At {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Receiver {
     pub position: V3,
+    /// The shading normal: the structure's vertex normals interpolated at
+    /// the texel (the winding normal where the part has none). It sets the
+    /// cosine lobe and the sun's and lights' facing.
     pub normal: V3,
+    /// The triangle's winding normal: the side of the surface the receiver
+    /// is on, which offsets its rays and picks its surfel's facing.
+    pub geometric: V3,
     pub cluster: u32,
     pub chart: u32,
     pub at: At,
@@ -150,6 +156,8 @@ pub struct Transport {
     /// What the trace found: rays that met a back face, and those whose
     /// hit had no surfel (both dark).
     pub back_rays: u64,
+    /// `back_rays` by the origin of the ray: surfels, receivers, probes.
+    pub back_by_origin: [u64; 3],
     pub lost_rays: u64,
     /// The surfel grid's cell size: [`CELL`], or coarser where the BSP
     /// would be over [`MAX_SURFELS`] at it.
@@ -252,6 +260,7 @@ pub fn build(inputs: Inputs<'_, '_>) -> Result<Transport> {
         tracer.gather(
             s.position,
             Some(s.normal),
+            Some(s.normal),
             s.cluster,
             i as u32 ^ 0x5u32 << 28,
         )
@@ -261,30 +270,34 @@ pub fn build(inputs: Inputs<'_, '_>) -> Result<Transport> {
         tracer.gather(
             r.position,
             Some(r.normal),
+            Some(r.geometric),
             r.cluster,
             i as u32 ^ 0xau32 << 28,
         )
     });
     let (probes, probe_rows) = probes(world, &tracer, cluster_of);
-    let mut back_rays = 0;
+    let mut back_by_origin = [0u64; 3];
     let mut lost_rays = 0;
+    let mut origin = 0;
     let mut rows = |gathered: Vec<Gathered>| -> (Links, Vec<[i16; 2]>) {
         let mut dirs = Vec::new();
         let rows = gathered
             .into_iter()
             .map(|g| {
-                back_rays += u64::from(g.back);
+                back_by_origin[origin] += u64::from(g.back);
                 lost_rays += u64::from(g.lost);
                 let (links, d) = g.links();
                 dirs.extend(d);
                 links
             })
             .collect();
+        origin += 1;
         (Links::from_rows(rows), dirs)
     };
     let (surfel_links, _) = rows(surfel_rows);
     let (receiver_links, _) = rows(receiver_rows);
     let (probe_links, probe_dirs) = rows(probe_rows);
+    let back_rays = back_by_origin.iter().sum();
     let footprints = footprints(world, sources, &surfels);
     Ok(Transport {
         surfels,
@@ -298,6 +311,7 @@ pub fn build(inputs: Inputs<'_, '_>) -> Result<Transport> {
         sky_dirs,
         footprints,
         back_rays,
+        back_by_origin,
         lost_rays,
         cell,
     })
@@ -472,15 +486,24 @@ struct Tracer<'a, 'w> {
 
 impl Tracer<'_, '_> {
     /// [`RAYS`] rays from `p`: cosine-weighted about `normal`, or uniform
-    /// over the sphere with none (probes).
-    fn gather(&self, p: V3, normal: Option<V3>, cluster: u32, seed: u32) -> Gathered {
+    /// over the sphere with none (probes). `geometric` is the surface's
+    /// winding normal: the origin lifts along it, and a ray that would go
+    /// below its plane is mirrored above it.
+    fn gather(
+        &self,
+        p: V3,
+        normal: Option<V3>,
+        geometric: Option<V3>,
+        cluster: u32,
+        seed: u32,
+    ) -> Gathered {
         let mut g = Gathered::default();
         let shift = [
             hash01(seed),
             hash01(seed.wrapping_mul(0x9e37_79b9) ^ 0x7f4a_7c15),
         ];
         let frame = normal.map(basis);
-        let origin = match normal {
+        let origin = match geometric.or(normal) {
             Some(n) => add(p, scale(n, LIFT)),
             None => p,
         };
@@ -509,6 +532,13 @@ impl Tracer<'_, '_> {
                     let (s, c) = (std::f32::consts::TAU * u[1]).sin_cos();
                     [r * c, r * s, z]
                 }
+            };
+            let dir = match geometric {
+                Some(g) if dot(dir, g) < 0.0 => {
+                    let d = 2.0 * dot(dir, g);
+                    std::array::from_fn(|k| dir[k] - d * g[k])
+                }
+                _ => dir,
             };
             let bin = oct_bin(dir);
             match self.world.closest(origin, dir, f32::INFINITY) {
@@ -609,7 +639,7 @@ fn probes(
         spacing *= 1.26;
     };
     let gathered = par_map(points.len(), |i| {
-        tracer.gather(points[i].0, None, points[i].1, i as u32 ^ 0xcu32 << 28)
+        tracer.gather(points[i].0, None, None, points[i].1, i as u32 ^ 0xcu32 << 28)
     });
     let mut probes = Vec::new();
     let mut rows = Vec::new();

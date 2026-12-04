@@ -282,9 +282,20 @@ dynamic-lighting.md or retail.
   draw each chart with the material's own layer-3 pass under a constant
   lightmap and average that.
 - **Alpha-tested materials** let rays through where the map says so.
-- **Normals** for surfels and receivers are the vertex frame's. Bump
-  maps play no part in transport and keep their part in the picture
-  through the live lighting vector.
+- **Normals.** A receiver's shading normal is the structure's vertex
+  normal (the tangent-frame stream the renderer draws with, decoded by
+  `tags::geometry`) interpolated at the texel and normalised; it sets the
+  cosine lobe and the sun's and lights' facing. The BVH, the surfels'
+  facing and the side a receiver's rays leave from keep the triangle's
+  winding normal: a ray starts a hair off the surface along it, and one
+  that the lobe aims below its plane is mirrored above it. Instances'
+  normals are rotated by their placement. A triangle whose part has no
+  normals, or whose interpolated normal faces away from its winding,
+  shades with the winding normal, and the bake's report counts those in
+  its warnings. The report splits back-facing rays by origin (surfels,
+  receivers, probes). The GPU bake's mesh carries the same vertex normals
+  and tangent frames built on them. Bump maps play no part in transport
+  and keep their part in the picture through the live lighting vector.
 - **Objects send nothing**, so their materials are not read.
 
 ### Dynamic objects

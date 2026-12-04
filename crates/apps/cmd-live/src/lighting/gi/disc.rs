@@ -266,10 +266,12 @@ pub(super) fn load(
     let mut targets = Vec::new();
     let mut outside = 0;
     for r in read.receivers {
-        let Some(normal) = unit(r.normal) else {
+        // The shading normal comes from the vertex normals; the cluster
+        // lookup and the rays' side use the winding normal.
+        let (Some(normal), Some(geometric)) = (unit(r.normal), unit(r.geometric)) else {
             continue;
         };
-        let Some(cluster) = cluster_at(r.position, normal) else {
+        let Some(cluster) = cluster_at(r.position, geometric) else {
             outside += 1;
             continue;
         };
@@ -280,6 +282,7 @@ pub(super) fn load(
         receivers.push(Receiver {
             position: r.position,
             normal,
+            geometric,
             cluster: cluster as u32,
             chart: r.chart,
             at,
