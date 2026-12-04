@@ -26,6 +26,7 @@ mod ai_tests;
 mod markers_tests;
 mod script_variants_tests;
 mod assets_tests;
+mod nodes_tests;
 mod disc_tests;
 mod links_tests;
 mod tag_form_tests;
@@ -268,6 +269,12 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             // An invented tags tree of two maps and a package `kit-test`.
             assets_tests::tree(&app.tags_root());
             assets_tests::package(&t.path("data/packages/kit-test"));
+        }
+        m::NODE_RESOLVE | m::NODE_LINKS | m::NODE_REACH => {
+            // The invented tree of two maps, its Index built.
+            assets_tests::tree(&app.tags_root());
+            app.start_index();
+            app.wait_index();
         }
         m::FORGE_VARIANT_LIST
         | m::FORGE_VARIANT_READ

@@ -55,6 +55,73 @@ keeping what a tag file or a manifest names); the API's tests
 (`api/tests.rs`) do the same through the dispatcher, and every method's
 example runs in `every_method_in_methods_has_a_test`.
 
+`workspace.status` also carries `index`, the state of the graph's Index
+("The graph"): `none` (no tree), `building` with `maps_done` of
+`maps_total`, `ready` with its counts of `maps`, `tags`, `files` and
+`problems`, or `failed` with the `error`. Status starts the Index when
+there is a tree and none yet; a finished extraction starts it again.
+
+## The graph
+
+Everything that can be clicked is a node with one address
+(`app/graph.rs`, `api/nodes.rs`):
+
+| Address | Node |
+|---|---|
+| `map:lockout` | a level of the tree |
+| `tag:weap:<path>` | a tag, in every map that holds it |
+| `tag:weap:<path>@lockout` | one map's copy of the tag |
+| `tag:bitm:<path>#image/0` | a part of a tag; named, not looked up (`part_checked: false`) |
+| `raw:<sha256>` | a raw resource, once a tag holds it |
+| `place:`, `cine:`, `script:`, `rules:`, `pkg:`, `patch:`, `game:` | parse; not in the Index yet (`indexed: false`) |
+
+The Index is derived from the tags tree alone: each map's manifest says
+which tag files the map reads, and each distinct tag file is read once for
+the tags it references and the raw resources it holds. It is kept as
+`<data>/workspace/index/index.txt`, stamped with the hash of the manifests
+and `extract.toml`, and read again only when the tree changed; otherwise a
+thread builds it (`workspace.status` `index`, per map). While it is not
+ready the three methods answer `NOT_YET` with `data.index`. A tag file that
+does not decode is a line in the Index's problems and a node with no edges.
+
+The edges the Index holds, each walked both ways:
+
+| Edge | From > to | Read from |
+|---|---|---|
+| `uses` | tag > tag | the tag file's references |
+| `holds` | tag > raw | the tag file's raw resources |
+| `in` | tag > map | the manifests |
+
+`node.resolve {address}` answers `{address, kind, exists, indexed}` with
+the canonical address, and by kind: a map's `tags`, `set` and `scenario`; a
+tag's `group`, `path`, `reach` and `variants` (`[{variant, maps}]`, the
+variant the file's name or null for the main file); `map` and `in_map` for
+`@map`; a raw's `held_by`. A well formed address that is not in the tree
+answers `exists: false`; text that is no address is `INVALID_PARAMS`.
+
+`node.links {address, direction?, edge?, limit?}` answers `uses` (out) and
+`used_by` (in) as `{edge: {type: {count, items}}}`: grouped by edge, then
+by the type of the other end (a tag's group, `raw`, `map`), with the first
+`limit` (default 50) addresses of each and the full `count`. A `@map`
+address is that map's copy: its own file's edges, and only the referrers
+the map holds. A map's `used_by.in` is its tags; a raw's `used_by.holds` is
+the tags holding it. A node not in the tree is `REFUSED`.
+
+`node.reach {address}` answers `{exists, maps, count, total}` and, for a
+tag, `variants`: which maps hold it. A map reaches itself; a raw reaches
+the maps of the tags holding it.
+
+```sh
+h2 studio node.resolve '{"address":"tag:weap:objects\\weapons\\battle_rifle\\battle_rifle"}'
+h2 studio node.links '{"address":"map:lockout","limit":5}'
+h2 studio node.reach '{"address":"tag:bitm:objects\\pixels"}'
+```
+
+Tests: `app::graph::tests` (addresses, resolve, links both ways, reach, the
+Index kept and read again, an unreadable tag) and
+`api::tests::nodes_tests` over an invented tree of three maps; each
+method's example runs in `every_method_in_methods_has_a_test`.
+
 ## Projects and edit files
 
 A project is a package's `map` item: one map to build from the tree, its

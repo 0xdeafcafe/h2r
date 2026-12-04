@@ -78,6 +78,7 @@ pub mod voice_batch;
 pub mod voices;
 pub mod forge_palette;
 pub mod forge_variants;
+pub mod graph;
 pub mod workspace;
 pub use commands::{PlaylistEdit, Refused};
 pub use edit_target::{EditChoice, EditState, Picker};
@@ -854,6 +855,8 @@ pub struct App {
     /// The tag workspace: the tree's root, the plan, extraction and
     /// prune (`app::workspace`, docs/tools/workspace/tag-workspace.md).
     pub workspace: workspace::Workspace,
+    /// The Index over the tags tree (`app::graph`).
+    pub graph: graph::GraphState,
     /// The package set the window reads each frame, read once per change
     /// (`app::package_set`).
     pub(crate) package_sets: package_set::Cache,
@@ -965,6 +968,7 @@ impl App {
             tabs: Default::default(),
             command_panel: None,
             workspace: Default::default(),
+            graph: Default::default(),
             package_sets: Default::default(),
         }
     }
