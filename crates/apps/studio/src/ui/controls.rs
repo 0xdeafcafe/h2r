@@ -544,11 +544,14 @@ mod tests {
 
     #[test]
     fn overlapping_world_text_and_empty_kinds_are_found() {
+        // Rects as (x, y, w, h), so no four-number array reads as a colour.
+        let r = |x: f32, y: f32, w: f32, h: f32| [x, y, x + w, y + h];
         let t = |text: &str, rect: [f32; 4]| OverlayText { text: text.into(), rect };
-        let texts = [t("warthog 150 u", [10.0, 10.0, 90.0, 10.0 + 14.0]), t("crouch 50 u", [10.0, 18.0, 80.0, 32.0]), t("far", [10.0, 100.0, 40.0, 114.0])];
-        let found = check_overlay(&texts, Some([0.0, 0.0, 200.0, 200.0]));
+        let picture = Some(r(0.0, 0.0, 200.0, 200.0));
+        let texts = [t("warthog 150 u", r(10.0, 10.0, 80.0, 14.0)), t("crouch 50 u", r(10.0, 18.0, 70.0, 14.0)), t("far", r(10.0, 100.0, 30.0, 14.0))];
+        let found = check_overlay(&texts, picture);
         assert_eq!(found.len(), 1, "{found:?}");
-        assert_eq!(check_overlay(&[t("wide", [0.0, 0.0, 300.0, 10.0])], Some([0.0, 0.0, 200.0, 200.0])).len(), 1);
+        assert_eq!(check_overlay(&[t("wide", r(0.0, 0.0, 300.0, 10.0))], picture).len(), 1);
         let rows = [item("\u{f1b2}  Volumes  (0)", "outliner"), item("Scenery  (2)", "outliner")];
         assert_eq!(check_empty_kinds(&rows, false).len(), 1);
         assert!(check_empty_kinds(&rows, true).is_empty());
