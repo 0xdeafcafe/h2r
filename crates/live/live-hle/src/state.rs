@@ -2035,13 +2035,13 @@ impl State {
                 };
                 let session = self.service.as_ref().map(|_| Session::new(handle));
                 if let Some(((slot, xuid, tag), url)) = waiting {
-                    let files = crate::signin::files(self.config.accounts_path.as_deref());
+                    let store = crate::signin::Store::of(&self.config);
                     self.signin = Some(if xuid == crate::config::NEW_ACCOUNT_XUID {
                         eprintln!("live: {tag}: asking in game for a gamertag on {url}");
-                        crate::signin::Signin::adding(handle, slot, &url, files)
+                        crate::signin::Signin::adding(handle, slot, &url, store)
                     } else {
                         eprintln!("live: {tag} needs a code to sign in on {url}; asking in game");
-                        crate::signin::Signin::new(handle, slot, &tag, &url, files)
+                        crate::signin::Signin::new(handle, slot, &tag, &url, store)
                     });
                     m.set_u32(handle, 0)?;
                     m.set_u32(a[4], handle)?;

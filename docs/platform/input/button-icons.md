@@ -191,17 +191,26 @@ The title screen's "PRESS START TO CONTINUE" is string `start_screen_0`
 `h2 strings mainmenu --tag ui\screens\game_shell\start_screen\start_screen`).
 The screen also takes A. So while the keyboard set is showing,
 `game::title_prompt` answers that id through the localized-string lookup's
-providers (`community_variants`' hook on `0x1a0180`) with "PRESS SPACE TO
+providers (`community_variants`' hook on `0x1a0180`, which boot and the
+browser's `services::attach` both install) with "PRESS SPACE TO
 CONTINUE".
 
 The word is A's keycap label from the bindings
 (`Icons::keyboard_select_word`). A mouse button on A gives its glyph,
 U+E100, which draws the mouse; nothing bound to A keeps the retail text.
 
-The answer is given only in the main menu's map, since string ids are
-numbered per map, and with the game's language English (`0x47ff38` is 0).
-The text is English, so other languages, and a language not yet chosen,
-keep the retail prompt. A pad keeps "START".
+The answer is decided by the retail text itself. The hook reads the text
+the lookup would copy, from the same `unic` (the datum in `eax`) and the
+same language table, and answers only when it is the English "PRESS START
+TO CONTINUE". String ids are numbered per map, so another map's
+`0x0e001811` has other text and is left alone, and so is every other
+language's prompt.
+
+The table is the cached language's (`0x47ff38`) or,
+before that is cached, the one resident table: the map load (`0x18ec60`)
+caches the language and then loads only that language's table
+(`0x1a01e0`). With no table resident the lookup copies nothing and so does
+the hook. A pad keeps "START".
 
 ## How it works
 

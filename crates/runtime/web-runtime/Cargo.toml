@@ -114,6 +114,9 @@ guest-layout = { path = "../../hooking/guest-layout" }
 wasmi = { version = "2.0.4", default-features = false, features = ["std", "validate"] }
 # The game's warnings on stderr, as the native boot shows them (H2_LOG).
 logging = { path = "../logging" }
+# src/page_accounts.rs: an account saved in game, read back as the page reads it.
+live-proto.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

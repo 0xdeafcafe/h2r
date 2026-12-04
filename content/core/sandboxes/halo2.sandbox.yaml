@@ -1,0 +1,73 @@
+# Halo 2's sandbox: each role's full tag path in the store (retail paths,
+# no prefix). A row marked `# unconfirmed` names a path no repo test, doc
+# or census holds; the level build refuses the sandbox by row if the store
+# lacks it, which is how it gets confirmed.
+sandbox: halo2
+name: Halo 2
+prefix: ''
+health: halo2
+hud: halo2
+player:
+  multiplayer: { group: bipd, path: 'objects\characters\masterchief\masterchief_mp' }
+  campaign:    { group: bipd, path: 'objects\characters\masterchief\masterchief' }
+roles:
+  # Weapons. `precision` is the tag a precision variant (battle rifle,
+  # carbine or sniper rifle start) places instead.
+  weapon.rifle.automatic:  { group: weap, path: 'objects\weapons\rifle\smg\smg', precision: 'objects\weapons\rifle\battle_rifle\battle_rifle' }
+  weapon.pistol:           { group: weap, path: 'objects\weapons\pistol\magnum\magnum' }
+  weapon.plasma.pistol:    { group: weap, path: 'objects\weapons\pistol\plasma_pistol\plasma_pistol' }
+  weapon.plasma.rifle:     { group: weap, path: 'objects\weapons\rifle\plasma_rifle\plasma_rifle' }
+  weapon.plasma.cannon:    { group: weap, path: 'objects\weapons\support_high\flak_cannon\flak_cannon' }
+  weapon.fuel.rod:         { group: weap, path: 'objects\weapons\support_high\flak_cannon\flak_cannon' }
+  weapon.needler:          { group: weap, path: 'objects\weapons\pistol\needler\needler' }
+  weapon.sniper:           { group: weap, path: 'objects\weapons\rifle\sniper_rifle\sniper_rifle' }
+  weapon.rocket.launcher:  { group: weap, path: 'objects\weapons\support_high\rocket_launcher\rocket_launcher' }
+  weapon.shotgun:          { group: weap, path: 'objects\weapons\rifle\shotgun\shotgun' }
+  weapon.flamethrower:     { group: weap, path: 'objects\weapons\rifle\shotgun\shotgun' }
+  weapon.energy.sword:     { group: weap, path: 'objects\weapons\melee\energy_blade\energy_blade' }
+  # Halo 2 weapons Halo 1 has none of (its sandbox aliases them).
+  weapon.rifle.battle:     { group: weap, path: 'objects\weapons\rifle\battle_rifle\battle_rifle' }
+  weapon.carbine:          { group: weap, path: 'objects\weapons\rifle\covenant_carbine\covenant_carbine' }          # unconfirmed
+  weapon.beam.rifle:       { group: weap, path: 'objects\weapons\rifle\beam_rifle\beam_rifle' }                      # unconfirmed
+  weapon.brute.shot:       { group: weap, path: 'objects\weapons\support_high\brute_shot\brute_shot' }               # unconfirmed
+  weapon.brute.plasma:     { group: weap, path: 'objects\weapons\rifle\brute_plasma_rifle\brute_plasma_rifle' }      # unconfirmed
+  weapon.sentinel.beam:    { group: weap, path: 'objects\characters\sentinel_aggressor\weapons\beam\sentinel_aggressor_beam' }
+  # Equipment and pickups.
+  equipment.grenade.frag:    { group: eqip, path: 'objects\weapons\grenade\frag_grenade\frag_grenade' }
+  equipment.grenade.plasma:  { group: eqip, path: 'objects\weapons\grenade\plasma_grenade\plasma_grenade' }
+  equipment.over.shield:     { group: eqip, path: 'objects\powerups\over_shield\over_shield' }
+  equipment.camouflage:      { group: eqip, path: 'objects\powerups\active_camouflage\active_camouflage' }
+  equipment.ammo.smg:        { group: eqip, path: 'objects\powerups\smg_ammo\smg_ammo' }
+  # Halo 2 has no such item: the Halo 1 spawn is dropped.
+  equipment.health:          none
+  equipment.double.speed:    none
+  equipment.vision:          none
+  # Vehicles. `variant` is the vehicle tag's variant the object takes.
+  vehicle.warthog:         { group: vehi, path: 'objects\vehicles\warthog\warthog' }
+  vehicle.warthog.rocket:  { group: vehi, path: 'objects\vehicles\warthog\warthog', variant: gauss }
+  vehicle.ghost:           { group: vehi, path: 'objects\vehicles\ghost\ghost' }
+  vehicle.scorpion:        { group: vehi, path: 'objects\vehicles\scorpion\scorpion', variant: multiplayer }
+  vehicle.banshee:         { group: vehi, path: 'objects\vehicles\banshee\banshee' }
+  vehicle.wraith:          { group: vehi, path: 'objects\vehicles\wraith\wraith', variant: multiplayer }
+  vehicle.turret.shade:    { group: vehi, path: 'objects\vehicles\c_turret_ap\c_turret_ap' }
+characters:
+  # Campaign casts: the biped and, where Halo 2 has one, the char it fights
+  # as. The char's behaviour is Halo 2's in every sandbox.
+  elite:               { biped: 'objects\characters\elite\elite',                         char: 'objects\characters\elite\ai\elite' }
+  grunt:               { biped: 'objects\characters\grunt\grunt',                         char: 'objects\characters\grunt\ai\grunt' }
+  jackal:              { biped: 'objects\characters\jackal\jackal',                       char: 'objects\characters\jackal\ai\jackal' }
+  hunter:              { biped: 'objects\characters\hunter\hunter',                       char: 'objects\characters\hunter\ai\hunter' }
+  marine:              { biped: 'objects\characters\marine\marine',                       char: 'objects\characters\marine\ai\marine' }
+  crewman:             { biped: 'objects\characters\marine\crewman\crewman',              char: 'objects\characters\marine\ai\crewman' }
+  flood.combat.elite:  { biped: 'objects\characters\floodcombat_elite\floodcombat_elite', char: 'objects\characters\floodcombat_elite\ai\floodcombat_elite' }    # biped unconfirmed
+  flood.combat.human:  { biped: 'objects\characters\floodcombat_human\floodcombat_human', char: 'objects\characters\floodcombat_human\ai\flood_combat_human' }
+  flood.carrier:       { biped: 'objects\characters\floodcarrier\floodcarrier',           char: 'objects\characters\floodcarrier\ai\flood_carrier' }             # biped unconfirmed
+  flood.infection:     { biped: 'objects\characters\flood_infection\flood_infection',     char: 'objects\characters\flood_infection\ai\flood_infection' }       # biped unconfirmed
+  sentinel:            { biped: 'objects\characters\sentinel_aggressor\sentinel_aggressor', char: 'objects\characters\sentinel_aggressor\ai\sentinel_aggressor_halo1' }
+  monitor:             { biped: 'objects\characters\monitor\monitor',                     char: 'objects\characters\monitor\ai\monitor' }
+  # Halo 2 casts Halo 1 has none of (its sandbox aliases or drops them).
+  brute:               { biped: 'objects\characters\brute\brute',                         char: 'objects\characters\brute\ai\brute' }
+  bugger:              { biped: 'objects\characters\bugger\bugger',                       char: 'objects\characters\bugger\ai\bugger' }
+starting: [weapon.rifle.automatic, weapon.pistol]
+keep:
+  - scripted               # objects a script names stay the level's own

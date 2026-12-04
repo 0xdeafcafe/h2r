@@ -53,6 +53,8 @@ interface Runtime {
   /** Feature `services`: the kept settings text before init; after a step, the changed text's length (./gameKeep.ts). */
   h2rt_settings_load?(ptr: number, len: number): number;
   h2rt_settings?(): number;
+  /** Feature `services`, after a step: the Live accounts made in game since the last call, as an accounts file in the result buffer; its length (src/page_accounts.rs). */
+  h2rt_live_account?(): number;
   /** Presents so far. */
   h2rt_frames(): number;
   /** The kernel's logical clock, 100 ns ticks. */
@@ -445,6 +447,9 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
       if (saved) keep.saves.offer(out.slice(0, saved));
       if (!runnable(code)) report = decoder.decode(out.subarray(saved));
       if (m.h2rt_settings?.()) keep.settings.offer(result(m));
+      // An account made in the game's own sign-in: the page keeps it as
+      // its signed-in account (./gameLive.ts). It holds a private key.
+      if (m.h2rt_live_account?.()) post({ kind: "account", file: decoder.decode(result(m)) });
       if (!runnable(code) || quitOf(code, report)) void keep.flush();
       const t1 = performance.now();
       measured(dev, "h2rt_service", () => m.h2rt_service?.());

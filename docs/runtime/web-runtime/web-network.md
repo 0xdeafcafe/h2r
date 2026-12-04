@@ -70,7 +70,7 @@ services call `Hle::tick` between steps (`services::service`).
 | No data root | the game variant store is in memory, no saves are ported (`game_variants::install`), the Custom Game browser's filters last for the run (`custom_games::browser_filters::install`) |
 | Game traffic | `Hle::tick` reads every tunnel (`tunnel_client::pump`) and every WebRTC link (`rtc::tick`) once a step |
 | Clock, randomness | timers read `timeline::host_clock`; XNet's keys and nonces come from the page's seed (`live_hle::seed_random`, xoshiro256**, `network::seeded`) |
-| Accounts | bytes, `LiveConfig::accounts_json`, in place of `accounts_path`; the site's records are the same (`web/src/state/account.ts`, `accountsFile`) |
+| Accounts | a file held in memory, `LiveConfig::accounts_json` (`page_accounts::accounts`), in place of `accounts_path`; the site's records are the same (`web/src/state/account.ts`, `accountsFile`). An account made or recovered in game is saved into it and handed to the page (`h2rt_live_account`; [web-play.md](../../apps/h2-web/web-play.md), "Xbox Live") |
 | QoS | no region echoes and no `qos::measure` (UDP): the queue ticket says `browser` and a probe step sends no samples; the browser is never a QoS responder (`Hle::guest_ping` starts none) |
 
 ## Sockets

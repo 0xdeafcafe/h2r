@@ -118,14 +118,11 @@ impl Notice {
     }
 }
 
-/// Whether the boot's accounts file holds no account with a usable key
-/// (a missing file or no path holds none). An unreadable file is not "no
-/// accounts": sign-in reports it.
+/// Whether the boot's accounts (its file, or the browser's held in memory)
+/// hold no account with a usable key (a missing file or no path holds
+/// none). An unreadable file is not "no accounts": sign-in reports it.
 fn no_accounts(config: &LiveConfig) -> bool {
-    match &config.accounts_path {
-        None => true,
-        Some(path) => live_hle::account_setup::load(path).is_ok_and(|a| a.is_empty()),
-    }
+    config.local_entries().is_ok_and(|a| a.is_empty())
 }
 
 /// A server URL as one short line: printable ASCII without `|`, no trailing
@@ -365,8 +362,23 @@ mod tests {
         assert_eq!(
             Notice::for_config(&LiveConfig {
                 accounts_path: None,
-                ..app
+                ..app.clone()
             }),
+            Some(Notice::NoAccountInGame("http://127.0.0.1:8074".into()))
+        );
+        // The browser's accounts are held in memory: the page's signed-in
+        // one is an account; none is the in-game offer.
+        let browser = |bytes: Vec<u8>| LiveConfig {
+            accounts_path: None,
+            accounts_json: Some(live_hle::AccountsJson::new(bytes)),
+            ..app.clone()
+        };
+        assert!(matches!(
+            Notice::for_config(&browser(std::fs::read(&one).unwrap())),
+            Some(Notice::Unreachable(_))
+        ));
+        assert_eq!(
+            Notice::for_config(&browser(Vec::new())),
             Some(Notice::NoAccountInGame("http://127.0.0.1:8074".into()))
         );
         std::fs::remove_file(one).unwrap();

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { liveOptions, signedIn } from "../../src/halo2/gameLive";
-import type { LocalAccount } from "../../src/state/account";
+import { accountsFromFile, liveOptions, signedIn } from "../../src/halo2/gameLive";
+import { accountsFile, type LocalAccount } from "../../src/state/account";
 
 const account = (server: string, xuid: string, gamertag: string): LocalAccount => ({
   xuid,
@@ -45,4 +45,21 @@ test("with no one signed in the game is on Live with no account", () => {
   const text = liveOptions("http://localhost:5181", null, new Uint8Array(32));
   expect(text).toBe(`live=http://localhost:5181&live_seed=${"00".repeat(32)}`);
   expect(() => liveOptions("http://localhost:5181", null, new Uint8Array(8))).toThrow();
+});
+
+test("an account made in game reads back as the site's record", () => {
+  const me = account("https://live.forbes.red", "0009000000000042", "Visitor");
+  // The page's own file round-trips.
+  expect(accountsFromFile(accountsFile(me))).toEqual([me]);
+  // The game's file (crates/live/live-hle account_setup `to_json`): the same
+  // fields, the key a private JWK; an entry without a usable key is left out.
+  const game = JSON.stringify([
+    { xuid: "0009000000000043", gamertag: "Made", id: "acct:43", server: "https://live.forbes.red", server_id: "srv", kid: "k43", key: { kty: "OKP", crv: "Ed25519", x: "x43", d: "d43" } },
+    { xuid: "0009000000000044", gamertag: "Waiting", server: "https://live.forbes.red", needs_code: true },
+  ]);
+  expect(accountsFromFile(game)).toEqual([
+    { xuid: "0009000000000043", gamertag: "Made", id: "acct:43", server: "https://live.forbes.red", server_id: "srv", kid: "k43", key: "d43", x: "x43" },
+  ]);
+  expect(accountsFromFile("not json")).toEqual([]);
+  expect(accountsFromFile("{}")).toEqual([]);
 });

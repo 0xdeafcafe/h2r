@@ -249,6 +249,13 @@ mod enabled {
         let agent = AGENT_WANTED.with(std::cell::Cell::get);
         let (plan, game) = install_plan(&runtime, &kernel, &xapi, settings, presents, view, live.clone(), agent)?;
         let agent = game.late.agent.as_ref().map(|glue| agent::relay::Relay::new(glue.agent.clone()));
+        // The localized-string lookup's providers and the variant list's
+        // additions, as boot installs them after its plan: our strings
+        // (the keyboard's title prompt, game::title_prompt; the variants'
+        // names, the matchmaking status, the layout pages' texts) are
+        // answered only through this hook on 0x1a0180.
+        game::community_variants::install_with_live(&runtime, live.clone())
+            .map_err(|e| format!("community variants and strings: {e:#}"))?;
         // The prompts follow the device in use, as boot's do.
         game::icons::install(&runtime, page_icons()).map_err(|e| format!("icons: {e}"))?;
         // With a renderer, the page's `draw::PageDraw` keeps what installed it.
@@ -686,9 +693,12 @@ mod enabled {
 
     /// The game's Live client, as `h2 play --live` makes it
     /// (`game::live_glue::install_configured`): signed in to `live.server`
-    /// as the page's accounts, over the page's network (`crate::net`), at
-    /// 127.0.0.1:3074 as a native host with no LAN address is. The XNet
-    /// random source is the page's seed.
+    /// as the page's accounts, held in memory (`crate::page_accounts`),
+    /// over the page's network (`crate::net`), at 127.0.0.1:3074 as a
+    /// native host with no LAN address is. Sign-in lists "New Account"
+    /// beside them, as the app builds do: an account made or recovered
+    /// there goes back to the page (`h2rt_live_account`). The XNet random
+    /// source is the page's seed.
     fn install_live(
         rt: &Arc<Runtime>,
         k: &kernel::Kernel,
@@ -698,9 +708,9 @@ mod enabled {
         let config = live_hle::LiveConfig {
             enabled: true,
             accounts_path: None,
-            accounts_json: (!live.accounts.is_empty()).then(|| live_hle::AccountsJson(live.accounts.clone())),
+            accounts_json: Some(crate::page_accounts::accounts(&live.accounts)),
             server_url: Some(live.server.clone()),
-            offer_new_account: false,
+            offer_new_account: true,
         };
         let network = live_hle::NetworkConfig::new(std::net::SocketAddrV4::new(std::net::Ipv4Addr::LOCALHOST, 3074));
         game::live_glue::install_configured(rt, k, &config, Some(network), None, None).map_err(|e| format!("live: {e:#}"))

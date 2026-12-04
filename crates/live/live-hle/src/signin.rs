@@ -8,10 +8,13 @@
 //! pending (`0`), so the game keeps its "signing in" state. The boot's
 //! prompt screen reads [`Prompt`] and answers with a code
 //! ([`Signin::submit`]), a create ([`Signin::create`]) or a cancel. The
-//! server call runs on its own thread ([`Job`]); on success the new entry
-//! is saved to the session's accounts file and the shared one, the
-//! accounts are read again, and the logon goes on with the saved key as if
-//! the account had always been there. No guest memory here.
+//! server call runs on its own thread ([`Job`]; in the browser a queued
+//! background job); on success the new entry is saved ([`Store`]) to the
+//! session's accounts file and the shared one, or on a host with no files
+//! to the accounts held in memory, whose host takes it to keep
+//! ([`crate::AccountsJson::take_saved`]); the accounts are read again, and
+//! the logon goes on with the saved key as if the account had always been
+//! there. No guest memory here.
 //!
 //! **A new account.** With [`crate::LiveConfig::offer_new_account`] (the
 //! app builds, which have no terminal) the list also holds
@@ -88,8 +91,8 @@ pub(crate) struct Signin {
     pub handle: u32,
     pub slot: usize,
     prompt: Prompt,
-    /// The session's accounts file first, then the shared one.
-    files: Vec<PathBuf>,
+    /// Where a made or recovered account is saved.
+    store: Store,
     job: Option<(Job<Outcome>, Call)>,
     verified: Option<LocalEntry>,
     opened: bool,
@@ -103,7 +106,7 @@ impl Signin {
         slot: usize,
         gamertag: &str,
         server_url: &str,
-        files: Vec<PathBuf>,
+        store: Store,
     ) -> Self {
         Signin {
             handle,
@@ -114,7 +117,7 @@ impl Signin {
                 controller: slot as u32,
                 phase: Phase::Code { error: None },
             },
-            files,
+            store,
             job: None,
             verified: None,
             opened: false,
@@ -123,8 +126,8 @@ impl Signin {
     }
 
     /// The sign-in of [`crate::NEW_ACCOUNT_TAG`]: asks for a gamertag first.
-    pub fn adding(handle: u32, slot: usize, server_url: &str, files: Vec<PathBuf>) -> Self {
-        let mut s = Signin::new(handle, slot, "", server_url, files);
+    pub fn adding(handle: u32, slot: usize, server_url: &str, store: Store) -> Self {
+        let mut s = Signin::new(handle, slot, "", server_url, store);
         s.prompt.phase = Phase::Gamertag { error: None };
         s
     }
@@ -153,11 +156,11 @@ impl Signin {
 
     /// Makes the typed gamertag; a taken one is saved as waiting.
     fn add(&mut self) {
-        let (url, tag, invite, files) = (
+        let (url, tag, invite, store) = (
             self.prompt.server_url.clone(),
             self.prompt.gamertag.clone(),
             self.invite.clone(),
-            self.files.clone(),
+            self.store.clone(),
         );
         eprintln!("live: making {tag} on {url}");
         let call = Call::Add {
@@ -167,11 +170,11 @@ impl Signin {
             Job::spawn(
                 move || match account_setup::create(&url, &tag, invite.as_deref()) {
                     Ok((entry, info)) => {
-                        save_all(&files, &entry)?;
+                        store.save(&entry)?;
                         Ok((entry, info))
                     }
                     Err(SetupError::GamertagTaken) => {
-                        save_waiting_all(&files, &tag, &url)?;
+                        store.save_waiting(&tag, &url)?;
                         Err(SetupError::GamertagTaken)
                     }
                     Err(e) => Err(e),
@@ -204,17 +207,17 @@ impl Signin {
             self.prompt.phase = refused;
             return true;
         }
-        let (url, tag, code, files) = (
+        let (url, tag, code, store) = (
             self.prompt.server_url.clone(),
             self.prompt.gamertag.clone(),
             code.to_string(),
-            self.files.clone(),
+            self.store.clone(),
         );
         eprintln!("live: checking the code for {tag} with {url}");
         self.job = Some((
             Job::spawn(move || {
                 let entry = account_setup::recover(&url, &tag, &code)?;
-                save_all(&files, &entry)?;
+                store.save(&entry)?;
                 Ok((entry, None))
             }),
             Call::Code,
@@ -230,16 +233,16 @@ impl Signin {
         if !matches!(self.prompt.phase, Phase::Create { .. }) {
             return false;
         }
-        let (url, tag, files) = (
+        let (url, tag, store) = (
             self.prompt.server_url.clone(),
             self.prompt.gamertag.clone(),
-            self.files.clone(),
+            self.store.clone(),
         );
         eprintln!("live: making {tag} on {url}");
         self.job = Some((
             Job::spawn(move || {
                 let (entry, info) = account_setup::create(&url, &tag, None)?;
-                save_all(&files, &entry)?;
+                store.save(&entry)?;
                 Ok((entry, info))
             }),
             Call::Create,
@@ -381,6 +384,41 @@ pub fn settled(
         (Err(e), Call::Code) => {
             eprintln!("live: the code for {tag}: {e}");
             Phase::Code { error: Some(e) }
+        }
+    }
+}
+
+/// Where a sign-in saves what it makes or recovers.
+#[derive(Clone)]
+pub(crate) enum Store {
+    /// The session's accounts file first, then the shared one.
+    Files(Vec<PathBuf>),
+    /// The accounts file held in memory (the browser's): the entry goes
+    /// there, and the host takes it from there to keep.
+    Memory(crate::AccountsJson),
+}
+
+impl Store {
+    /// The store for `config`: its in-memory file when it has one, else
+    /// its file ([`files`]).
+    pub(crate) fn of(config: &crate::LiveConfig) -> Self {
+        match &config.accounts_json {
+            Some(json) => Store::Memory(json.clone()),
+            None => Store::Files(files(config.accounts_path.as_deref())),
+        }
+    }
+
+    fn save(&self, entry: &LocalEntry) -> Result<(), SetupError> {
+        match self {
+            Store::Files(files) => save_all(files, entry),
+            Store::Memory(json) => account_setup::save_in(json, entry),
+        }
+    }
+
+    fn save_waiting(&self, gamertag: &str, server: &str) -> Result<(), SetupError> {
+        match self {
+            Store::Files(files) => save_waiting_all(files, gamertag, server),
+            Store::Memory(json) => account_setup::save_waiting_in(json, gamertag, server),
         }
     }
 }

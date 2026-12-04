@@ -1,0 +1,69 @@
+# Halo 1's sandbox: each role's full tag path in the store, under halo1\
+# (the path Halo 1's own map gave the tag). A row marked `# unconfirmed`
+# names a path no repo test, doc or census holds; the sandbox is refused
+# by row if the store lacks it, which is how it gets confirmed.
+sandbox: halo1
+name: Halo 1
+prefix: 'halo1\'
+health: halo1
+hud: halo1
+player:
+  multiplayer: { group: bipd, path: 'halo1\characters\cyborg_mp\cyborg_mp' }
+  campaign:    { group: bipd, path: 'halo1\characters\cyborg\cyborg' }
+roles:
+  weapon.rifle.automatic:  { group: weap, path: 'halo1\weapons\assault rifle\assault rifle' }
+  weapon.pistol:           { group: weap, path: 'halo1\weapons\pistol\pistol' }
+  weapon.plasma.pistol:    { group: weap, path: 'halo1\weapons\plasma pistol\plasma pistol' }
+  weapon.plasma.rifle:     { group: weap, path: 'halo1\weapons\plasma rifle\plasma rifle' }
+  weapon.plasma.cannon:    { group: weap, path: 'halo1\weapons\plasma_cannon\plasma_cannon' }
+  weapon.fuel.rod:         { group: weap, path: 'halo1\weapons\fuel rod\fuel rod' }
+  weapon.needler:          { group: weap, path: 'halo1\weapons\needler\needler' }
+  weapon.sniper:           { group: weap, path: 'halo1\weapons\sniper rifle\sniper rifle' }
+  weapon.rocket.launcher:  { group: weap, path: 'halo1\weapons\rocket launcher\rocket launcher' }   # unconfirmed
+  weapon.shotgun:          { group: weap, path: 'halo1\weapons\shotgun\shotgun' }
+  weapon.flamethrower:     { group: weap, path: 'halo1\weapons\flamethrower\flamethrower' }         # unconfirmed
+  weapon.energy.sword:     { group: weap, path: 'halo1\weapons\energy sword\energy sword' }
+  equipment.grenade.frag:    { group: eqip, path: 'halo1\weapons\frag grenade\frag grenade' }
+  equipment.grenade.plasma:  { group: eqip, path: 'halo1\weapons\plasma grenade\plasma grenade' }
+  equipment.over.shield:     { group: eqip, path: 'halo1\powerups\over shield\over shield' }                   # unconfirmed
+  equipment.camouflage:      { group: eqip, path: 'halo1\powerups\active camouflage\active camouflage' }       # unconfirmed
+  equipment.health:          { group: eqip, path: 'halo1\powerups\health pack\health pack' }                   # unconfirmed
+  equipment.double.speed:    { group: eqip, path: 'halo1\powerups\double speed\double speed' }                 # unconfirmed
+  equipment.vision:          { group: eqip, path: 'halo1\powerups\full-spectrum vision\full-spectrum vision' } # unconfirmed
+  equipment.ammo.smg:        { group: eqip, path: 'halo1\powerups\assault rifle ammo\assault rifle ammo' }     # unconfirmed
+  vehicle.warthog:         { group: vehi, path: 'halo1\vehicles\warthog\warthog', also: ['halo1\vehicles\warthog\mp_warthog'] }
+  vehicle.warthog.rocket:  { group: vehi, path: 'halo1\vehicles\rwarthog\rwarthog', also: ['halo1\vehicles\rwarthog\rwarthog_mp'] }
+  vehicle.ghost:           { group: vehi, path: 'halo1\vehicles\ghost\ghost', also: ['halo1\vehicles\ghost\ghost_mp'] }
+  vehicle.scorpion:        { group: vehi, path: 'halo1\vehicles\scorpion\scorpion', also: ['halo1\vehicles\scorpion\scorpion_mp'] }
+  vehicle.banshee:         { group: vehi, path: 'halo1\vehicles\banshee\banshee', also: ['halo1\vehicles\banshee\banshee_mp'] }
+  vehicle.wraith:          { group: vehi, path: 'halo1\vehicles\wraith\wraith' }
+  vehicle.turret.shade:    { group: vehi, path: 'halo1\vehicles\c gun turret\c gun turret' }                  # unconfirmed
+characters:
+  # Halo 1 has no `char` tags: the level keeps its Halo 2 char and only the
+  # biped (the model and the skeleton the scripts animate) is Halo 1's.
+  elite:               { biped: 'halo1\characters\elite\elite' }
+  grunt:               { biped: 'halo1\characters\grunt\grunt' }
+  jackal:              { biped: 'halo1\characters\jackal\jackal' }                              # unconfirmed
+  hunter:              { biped: 'halo1\characters\hunter\hunter' }                              # unconfirmed
+  marine:              { biped: 'halo1\characters\marine\marine' }
+  crewman:             { biped: 'halo1\characters\crewman\crewman' }
+  flood.combat.elite:  { biped: 'halo1\characters\floodcombat_elite\floodcombat_elite' }        # unconfirmed
+  flood.combat.human:  { biped: 'halo1\characters\floodcombat_human\floodcombat_human' }        # unconfirmed
+  flood.carrier:       { biped: 'halo1\characters\floodcarrier\floodcarrier' }                  # unconfirmed
+  flood.infection:     { biped: 'halo1\characters\flood_infection\flood_infection' }            # unconfirmed
+  sentinel:            { biped: 'halo1\characters\sentinel\sentinel' }
+  monitor:             { biped: 'halo1\characters\monitor\monitor' }                            # unconfirmed
+  bugger:              none                      # no insect in Halo 1: the spawn is dropped
+aliases:
+  # Halo 2 weapons and casts Halo 1 lacks, sent to the nearest of its own by
+  # role (the first choice of h1convert::sandbox's weapon list).
+  weapon.rifle.battle:   weapon.rifle.automatic
+  weapon.carbine:        weapon.pistol
+  weapon.beam.rifle:     weapon.sniper
+  weapon.brute.shot:     weapon.rocket.launcher
+  weapon.brute.plasma:   weapon.plasma.rifle
+  weapon.sentinel.beam:  weapon.plasma.rifle
+  brute:                 elite
+starting: [weapon.rifle.automatic, weapon.pistol]
+keep:
+  - scripted               # objects a script names stay the level's own

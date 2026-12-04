@@ -1,0 +1,25 @@
+//! The Halo 1 side of the tag store (docs/tools/h1/asset-store.md, "Tag
+//! paths", "Sources and dedup").
+//!
+//! - [`key`]: the `halo1\` path scheme.
+//! - [`sources`]: which maps are imported, and in what order.
+//! - [`inputs`]: the inputs hash of a converted key.
+//! - [`Store`]: tags put under the dedup rules, the index, level entries,
+//!   named errors and the revision.
+//!
+//! Nothing here converts a tag and no game data is in it or its tests.
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+mod error;
+pub mod inputs;
+pub mod key;
+mod level;
+pub mod sources;
+mod store;
+
+pub use error::{Error, Result};
+pub use inputs::{Inputs, InputsHash};
+pub use level::LevelEntry;
+pub use sources::{LevelKind, Plan, Skipped, Source, SourceKind};
+pub use store::{Action, IndexEntry, Outcome, Store};

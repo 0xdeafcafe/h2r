@@ -762,12 +762,7 @@ pub fn live_probe(hle: Option<Arc<live_hle::Hle>>) -> LiveProbe {
         let users: Vec<u64> = (0..4).map(|c| hle.user(c)).collect();
         let mut n = names.lock().unwrap_or_else(|e| e.into_inner());
         if n.0 != users {
-            let entries = hle
-                .config()
-                .accounts_path
-                .as_deref()
-                .and_then(|p| live_hle::account_setup::load(p).ok())
-                .unwrap_or_default();
+            let entries = hle.config().local_entries().unwrap_or_default();
             *n = (
                 users.clone(),
                 entries

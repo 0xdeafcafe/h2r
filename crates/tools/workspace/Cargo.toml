@@ -23,6 +23,8 @@ anim-edit.workspace = true
 # The sound builder renders a sidecar's edit list before it encodes.
 sound-edit.workspace = true
 serde.workspace = true
+# The sandbox table keeps its rows in file order.
+indexmap.workspace = true
 serde_json.workspace = true
 # A `map` item's `map.toml` and a `map-patch` item's base file.
 toml.workspace = true
