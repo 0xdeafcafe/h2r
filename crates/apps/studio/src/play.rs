@@ -320,6 +320,8 @@ pub struct Play {
     spawn_deadline: Option<Instant>,
     pause_on_return: bool,
     launches: u32,
+    /// Whether the game Studio started runs under `H2_LIGHTING=dynamic`.
+    launched_dynamic: bool,
     /// The `h2` binary typed in the panel (empty: found as `launch::find_h2`).
     pub h2_path: String,
     /// The Game panel's Bots: Clankers the own game starts with (`h2 play
@@ -399,6 +401,7 @@ impl Play {
             spawn_deadline: None,
             pause_on_return: false,
             launches: 0,
+            launched_dynamic: false,
             h2_path: String::new(),
             bots: None,
             world_size: None,
@@ -851,6 +854,7 @@ impl Play {
             forge: false,
             map_variant_file: None,
             size: self.world_size.filter(|_| editor),
+            lighting: app.pairing.engine.lighting.and_then(|l| l.launch_env()).map(str::to_owned),
         })
     }
 
@@ -887,6 +891,7 @@ impl Play {
                 self.launched_h2 = crate::update::Watch::new(l.h2.clone());
                 self.own_game = Some((l.level.clone(), l.editor));
                 self.own_forge = l.forge;
+                self.launched_dynamic = l.lighting.is_some();
                 self.package_preview = package;
                 app.forge_variants.live = Default::default();
                 self.launched_copy = l.map_dir.as_ref().filter(|_| document).and_then(|dir| {
@@ -938,6 +943,7 @@ impl Play {
         app.update.set_game_stale(false);
         self.own_game = None;
         self.own_forge = false;
+        self.launched_dynamic = false;
         self.package_preview = None;
         app.forge_variants.live = Default::default();
         if let Some(ep) = self.child_endpoint.take() {

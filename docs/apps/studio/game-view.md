@@ -349,6 +349,30 @@ The panel's state is the Game panel's (stale without a paired game) and it
 declares the four UI quality-gate fixtures like every panel
 ([ui-quality-gate.md](ui-quality-gate.md)).
 
+### Lighting
+
+The World's head has a **Lighting** menu beside the `Preview | Lighting & art
+| Full` switch (`ui::play::lighting_menu`), shown whenever the World draws the
+Game. It lists the game's lighting modes, each with one line
+([graphics options](../../rewrites/native-render/post/graphics-options.md),
+row "Lighting"):
+
+| Choice | Reaches the game as |
+|---|---|
+| Retail | `settings.set {"key":"graphics.lighting","value":"retail"}`, live |
+| Vibey | the same with `vibey`, live |
+| Dynamic | launch only: Studio's own game starts again with `H2_LIGHTING=dynamic` (`Launch::lighting`, `Launch::command`) |
+
+The choice is the session's (`Engine::lighting`, `Engine::choose_lighting`) and
+applies to each game Studio starts: the pump sends a live choice once per
+launch (`Play::engine_pump`), and a Dynamic choice rides on the launch line.
+Under `H2_LIGHTING=dynamic` the row is locked, so a live choice after Dynamic
+starts the game again without the env first. A game Studio did not start is
+never relaunched; the menu's choice waits for the next own start. With no
+game the choice waits too. `world.lighting {mode?}` does the same for agents
+([agent API](agent-api/agent-api-workspace.md), "One World"); it is not
+`view.lighting`, the Draft's own view.
+
 ## Interfaces
 
 The game ([agent-api.md](../../extensions/agent/agent-api.md)):

@@ -259,6 +259,10 @@ impl PlayUi {
             ui.same_line();
             views_switch(ui, app);
         }
+        if self.level_game {
+            ui.same_line();
+            lighting_menu(ui, app);
+        }
         if self.level_game
             && let Some(why) = app.world_shown().why
         {
@@ -837,6 +841,26 @@ fn views_switch(ui: &Ui, app: &mut App) {
     if let Some(name) = pick {
         app.pairing.engine.mode = (name != "lit").then(|| name.clone());
         app.pairing.engine.asks.push(Ask::Mode(name));
+    }
+}
+
+/// The Lighting menu beside the views switch: Retail, Vibey and Dynamic,
+/// each with its one line. Retail and Vibey change the game live; Dynamic
+/// starts Studio's own game again with `H2_LIGHTING=dynamic`. The choice
+/// is the session's (`Engine::choose_lighting`), applied to each game
+/// Studio starts.
+fn lighting_menu(ui: &Ui, app: &mut App) {
+    use crate::play::engine::Lighting;
+    let chosen = app.pairing.engine.lighting;
+    let text = chosen.map_or("Lighting".to_owned(), |l| format!("Lighting: {}", l.label()));
+    if let Some(_list) = super::controls::menu(ui, &text, "world-lighting", "What kind of lighting the game draws with") {
+        for l in Lighting::ALL {
+            if ui.selectable_config(l.label()).selected(chosen == Some(l)).build() {
+                app.pairing.engine.choose_lighting(l);
+            }
+            ui.same_line();
+            ui.text_disabled(l.blurb());
+        }
     }
 }
 

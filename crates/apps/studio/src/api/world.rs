@@ -16,7 +16,7 @@ use crate::App;
 use crate::app::graph::Address;
 use crate::app::places;
 use crate::app::world::{self, Source};
-use crate::play::engine::{Ask, PROJECTIONS, projection_of};
+use crate::play::engine::{Ask, Lighting, PROJECTIONS, projection_of};
 
 const GET: MethodDef = def(
     m::WORLD_GET,
@@ -50,6 +50,14 @@ const ENGINE: MethodDef = def(
     "{}",
 );
 
+const LIGHTING: MethodDef = def(
+    m::WORLD_LIGHTING,
+    "The lighting of Studio's own game (docs/apps/studio/game-view.md, \"Lighting\"): `retail`, `vibey` or `dynamic`, the World's Lighting menu. With no `mode` it reads the session's choice. `retail` and `vibey` send `settings.set graphics.lighting` to the paired game; `dynamic` is launch only, so Studio's own game is started again with `H2_LIGHTING=dynamic` (and again without it when a live mode follows). The choice is kept for the session and applies to each game Studio starts; with no game it waits for the next start. No package, tag or sim state changes",
+    r#"{"mode?":"retail|vibey|dynamic"}"#,
+    r#"{"mode":"retail|vibey|dynamic|null","paired":"boolean","modes":"[{name,label,live,about}]"}"#,
+    r#"{"mode":"vibey"}"#,
+);
+
 const INSPECT_MODE: MethodDef = def(
     m::INSPECT_MODE,
     "The World's projection of the game's picture (docs/apps/studio/inspect.md, \"Views\"): `Preview | Lighting & art | Full` and each one's fold of modes. With no `name` it reads; `name` sets the paired game's view mode through `render.mode` (`wireframe`, `normals`, `depth`, `overdraw`, `lightmap`, `lightmap_density`, `lightmap_seams`, `lights`; `lit` or null resets). A private view override of the game: no package, tag or sim state changes. REFUSED with no game paired; the game refuses a mode it cannot draw (`lights`) and says why in `bench.engine`'s `note`",
@@ -62,7 +70,7 @@ pub struct WorldApi;
 
 impl Provider for WorldApi {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![GET, SOURCE, MOVE, ENGINE, INSPECT_MODE]
+        vec![GET, SOURCE, MOVE, ENGINE, INSPECT_MODE, LIGHTING]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -73,6 +81,7 @@ impl Provider for WorldApi {
             m::WORLD_MOVE => Some(place_move(app, &p)),
             m::BENCH_ENGINE => Some(engine(app, &p)),
             m::INSPECT_MODE => Some(inspect_mode(app, &p)),
+            m::WORLD_LIGHTING => Some(lighting(app, &p)),
             _ => None,
         }
     }
@@ -167,6 +176,22 @@ fn inspect_mode(app: &mut App, p: &P) -> Reply {
         .flat_map(|(i, (_, modes))| modes.iter().map(move |n| json!({"name": n, "projection": slug(i)})))
         .collect();
     Ok(json!({"paired": paired, "mode": mode, "projection": slug(projection_of(mode)), "modes": modes}))
+}
+
+/// `world.lighting`: the session's lighting choice, applied by
+/// `Play::engine_pump` (a setting for a live mode, a relaunch for Dynamic).
+fn lighting(app: &mut App, p: &P) -> Reply {
+    if let Some(text) = p.opt_str("mode")? {
+        let mode = Lighting::parse(text)
+            .ok_or_else(|| err(code::INVALID_PARAMS, format!("mode is retail, vibey or dynamic, not {text:?}")))?;
+        app.pairing.engine.choose_lighting(mode);
+    }
+    let modes: Vec<Value> = Lighting::ALL
+        .iter()
+        .map(|l| json!({"name": l.name(), "label": l.label(), "live": l.live(), "about": l.blurb()}))
+        .collect();
+    let mode = app.pairing.engine.lighting.map(Lighting::name);
+    Ok(json!({"mode": mode, "paired": app.pairing.published.is_some(), "modes": modes}))
 }
 
 fn engine(app: &mut App, p: &P) -> Reply {
