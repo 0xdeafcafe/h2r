@@ -173,6 +173,8 @@ pub const GUEST_CALLS: &[u32] = &[
     guest_layout::game::VARIANT_DEFAULTS,
     guest_layout::game::LEAVE_SESSIONS,
     guest_layout::game::REQUEST_MAINMENU,
+    // `ui.open`: a screen of ours opened over the menu (game-core `ui_open`).
+    guest_layout::points::OPEN_SCREEN.base,
 ];
 
 pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[

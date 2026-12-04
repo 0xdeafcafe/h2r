@@ -102,6 +102,7 @@ mod ui_browse;
 mod ui_export;
 mod ui_edit;
 mod ui_retail;
+mod ui_rules;
 mod ui_setting;
 mod ui_screens;
 mod variants;

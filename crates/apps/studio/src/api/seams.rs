@@ -195,6 +195,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::ui_export::UiExport));
     // A setting row on a page of the UI package (content/ui/settings).
     api.register(Box::new(super::ui_setting::UiSetting));
+    // The Screen bench's screens, flow and the owner's three rules (api/ui_rules.rs).
+    api.register(Box::new(super::ui_rules::UiRules));
     // uik-edit: the UI Screens tool's canvas edits, undo, save and filmstrip
     // (app::ui_screens::edit).
     api.register(Box::new(super::ui_edit::UiEdit));

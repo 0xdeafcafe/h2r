@@ -788,6 +788,7 @@ mod enabled {
             game::agent_methods::add_runtime_methods(&glue.agent, rt);
             game::ui_stack::install(&glue.agent, Arc::clone(&game.core.ui_navigation));
             game::game_menu::install(&glue.agent, glue.sim.as_ref().and_then(|s| s.calls()));
+            game::ui_open::install(&glue.agent, glue.sim.as_ref().and_then(|s| s.calls()));
             if installed.off_reason("agent").is_some() {
                 glue.agent.set_no_tick_hook();
             }

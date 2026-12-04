@@ -401,6 +401,13 @@ pub mod method {
     pub const UI_PICK: &str = "ui.pick";
     pub const UI_EXPORT_EDITS: &str = "ui.export_edits";
     pub const UI_SETTING_ADD: &str = "ui.setting.add";
+    // The Screen bench (docs/apps/studio/benches.md, "2. Screen"; api/ui_rules.rs,
+    // api/ui_setting.rs).
+    pub const UI_SETTING_LIST: &str = "ui.setting.list";
+    pub const UI_SCREEN_NEW: &str = "ui.screen.new";
+    pub const UI_FLOW: &str = "ui.flow";
+    pub const UI_RULE_CHECK: &str = "ui.rule.check";
+    pub const UI_RULE_FIX: &str = "ui.rule.fix";
     pub const UI_PRESS: &str = "ui.press";
     pub const UI_WIDGETS: &str = "ui.widgets";
     pub const UI_RENDER: &str = "ui.render";

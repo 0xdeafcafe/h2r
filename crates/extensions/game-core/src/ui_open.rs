@@ -1,0 +1,137 @@
+//! `ui.open {screen}`: the screen of ours `screen` opened for player one,
+//! so a Screen bench shows the game on the screen it edits
+//! (docs/apps/studio/benches.md, "2. Screen", slice U4).
+//!
+//! The open is the agent's guest call `OPEN_SCREEN(mask, loader)` at the
+//! next tick (`agent::sim::calls::Call::QueueGame`), the call a row that
+//! opens a screen makes (`list_class::open`). It opens on the main menu's
+//! stack, so it is refused in a game; a screen of the dialogs' window
+//! (`ui_kit::dialog_tag`) opens over a screen beneath it and is refused
+//! with the reason. A screen whose class is not built has no loader and is
+//! refused by name. Edits to the screen's doc are `ui.reload`; a screen
+//! already open keeps what it drew.
+
+use agent::sim::calls::{self, Arg, Call, GameStep};
+use agent::{Access, Agent, GameCtx};
+use agent_proto::{RpcError, code, method};
+use guest_layout::points;
+use serde_json::{Value, json};
+
+use crate::layout_glue::ReadGm;
+
+/// Ticks `ui.open` waits for the guest call (one tick makes it).
+const CALL_TICKS: u64 = 30;
+
+/// Player one's bit in the open's player mask.
+const PLAYER_ONE: u32 = 1;
+
+fn unavailable(msg: impl Into<String>) -> RpcError {
+    RpcError::new(code::UNAVAILABLE, msg)
+}
+
+/// Reads `{screen}`.
+fn screen_of(params: &Value) -> Result<&str, RpcError> {
+    let invalid = |why: String| RpcError::new(code::INVALID_PARAMS, why);
+    let Some(obj) = params.as_object() else {
+        return Err(invalid("ui.open wants {screen: \"<name>\"}".into()));
+    };
+    if let Some(k) = obj.keys().find(|k| k.as_str() != "screen") {
+        return Err(invalid(format!("ui.open takes screen only, not {k:?}")));
+    }
+    obj.get("screen")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| invalid("screen: wants the screen's name".into()))
+}
+
+/// The guest calls that open `screen`, given its `loader` (`None`: no class
+/// built), whether it is a dialog, and whether a game is running.
+pub fn steps(screen: &str, loader: Option<u32>, dialog: bool, ingame: bool) -> Result<Vec<GameStep>, RpcError> {
+    let Some(loader) = loader else {
+        return Err(RpcError::new(
+            code::INVALID_PARAMS,
+            format!("{screen} is not a screen of ours, or its class is not built"),
+        ));
+    };
+    if ingame {
+        return Err(unavailable("a game is running: ui.open opens on the main menu's stack"));
+    }
+    if dialog {
+        return Err(unavailable(format!("{screen} is a dialog: it opens over the screen beneath it")));
+    }
+    Ok(vec![GameStep::Call {
+        target: points::OPEN_SCREEN.base,
+        args: vec![Arg::Value(PLAYER_ONE), Arg::Value(loader)],
+        eax: None,
+        esi: None,
+        report: None,
+    }])
+}
+
+/// Registers `ui.open` on `agent`. `calls` is the agent's guest-call queue;
+/// without it the method answers unavailable.
+pub fn install(agent: &Agent, calls: Option<calls::Shared>) {
+    agent.add_game_method(method::UI_OPEN, Access::Act, move |params, ctx| {
+        let screen = screen_of(&params)?.to_owned();
+        let loader = crate::list_class::loader_of(&screen);
+        let dialog = loader.is_some_and(|l| crate::ui_kit::dialog_tag::by_loader(l).is_some());
+        let mut ingame = false;
+        let read = ctx.reader.with_guest(&mut |g| {
+            ingame = crate::list_class::ingame(&ReadGm(&*g)).unwrap_or(false);
+        });
+        if !read {
+            return Err(unavailable("guest memory unavailable"));
+        }
+        let steps = steps(&screen, loader, dialog, ingame)?;
+        let q = calls.clone().ok_or_else(|| {
+            unavailable("the game's own functions aren't reachable here: the agent-calls feature isn't installed")
+        })?;
+        let ticket = calls::submit(&q, Call::QueueGame { steps }).map_err(unavailable)?;
+        ctx.defer(
+            CALL_TICKS,
+            Box::new(move |_: &mut GameCtx<'_>| {
+                let out = ticket.outcome()?;
+                Some(out.map(|_| json!({"screen": screen, "loader": loader, "queued": true})))
+            }),
+        );
+        Ok(Value::Null)
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_screen_with_a_class_opens_by_one_guest_call_for_player_one() {
+        let s = steps("video", Some(0xa0f0_5000), false, false).unwrap();
+        assert_eq!(
+            s,
+            vec![GameStep::Call {
+                target: points::OPEN_SCREEN.base,
+                args: vec![Arg::Value(1), Arg::Value(0xa0f0_5000)],
+                eax: None,
+                esi: None,
+                report: None,
+            }]
+        );
+    }
+
+    #[test]
+    fn a_screen_that_cannot_open_is_refused_with_the_reason() {
+        assert_eq!(steps("x", None, false, false).unwrap_err().code, code::INVALID_PARAMS);
+        let e = steps("x", Some(1), false, true).unwrap_err();
+        assert_eq!(e.code, code::UNAVAILABLE);
+        assert!(e.message.contains("game is running"));
+        let e = steps("x", Some(1), true, false).unwrap_err();
+        assert!(e.message.contains("dialog"));
+    }
+
+    #[test]
+    fn the_params_are_checked_by_name() {
+        assert_eq!(screen_of(&json!({"screen": "video"})).unwrap(), "video");
+        for p in [json!(null), json!({}), json!({"screen": ""}), json!({"screen": 3}), json!({"screen": "a", "x": 1})] {
+            assert_eq!(screen_of(&p).unwrap_err().code, code::INVALID_PARAMS, "{p}");
+        }
+    }
+}

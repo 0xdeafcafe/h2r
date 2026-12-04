@@ -51,6 +51,7 @@ mod pixels_tests;
 mod shell_tests;
 mod command_tests;
 mod ui_export_tests;
+mod ui_bench_tests;
 mod ui_setting_tests;
 mod shader_tests;
 mod siege_tests;
@@ -759,6 +760,11 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::UI_EDITS
         | m::UI_SAVE
         | m::UI_SETTING_ADD
+        | m::UI_SETTING_LIST
+        | m::UI_SCREEN_NEW
+        | m::UI_FLOW
+        | m::UI_RULE_CHECK
+        | m::UI_RULE_FIX
         | m::UI_ANIMATE => {
             // Our example screen, its files saved into a temporary checkout.
             ui_edit_checkout(app, t);

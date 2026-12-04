@@ -1,6 +1,6 @@
 # Benches: HUD, screens, cutscenes, motion, lip sync, effects and light
 
-Status: B0, B1 and B2 are built (the shared registry, the stage switch and the diff, the host reloads); the seven bench bodies and the slices of each are design. Seven Bench bodies for the frame of [frame.md](frame.md). Each re-homes a tool that is built; the **Have** rows name it and the slices name what is not built.
+Status: B0, B1 and B2 are built (the shared registry, the stage switch and the diff, the host reloads). Of the Screen bench, the game methods `ui.open` and `hud.inputs.set` and the Studio methods `ui.setting.list`, `ui.screen.new`, `ui.flow`, `ui.rule.check` and `ui.rule.fix` are written (not yet compiled or run); the frame lens, the Draft/Game/Diff strip and the HUD bench's patch edits are design. Seven Bench bodies for the frame of [frame.md](frame.md). Each re-homes a tool that is built; the **Have** rows name it and the slices name what is not built.
 Code: `crates/apps/studio/src/ui/` (`hud.rs`, `ui_screens/`, `cinematics.rs`, `anim/`, `sound.rs`, `voices/`, `sky.rs`, `layers.rs`, `modeling/`, `image_gen/`, `vr_grip.rs`), `app/frame.rs` (`NodeType::of_group`), `app/live.rs` (`Fanout`), `app/bench_stage.rs`, `api/preview.rs` (`game.preview`, `bench.stage`), `api/bench_compare.rs` (`bench.compare`), `game-core/src/ui_reload.rs` and `hud_kit.rs` (the reloads). Tests: each slice names its proof.
 Switch: none.
 

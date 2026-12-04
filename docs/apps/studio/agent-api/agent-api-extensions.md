@@ -210,6 +210,31 @@ the window and the API stay one path.
   option, or no checkout is `REFUSED`; options that are not a list of
   `{value, label}` are `INVALID_PARAMS`
   (docs/extensions/game/adding-ui.md "Add a setting row").
+  `ui.setting.list {page, key, source, max, choices, title?, number?,
+  page_id?}` (same file) writes or replaces the `lists:` entry `key`:
+  `max` slots from the next free number, each of `choices` options a feed
+  fills from the game's list `source`. It answers `{path, page, page_id,
+  number, slots, replaced, item_added}`; a list the build refuses (no
+  slots, one choice, more than 64 slots or 16 choices) is `REFUSED`.
+- **The Screen bench (benches.md, "2. Screen").** `api/ui_rules.rs`
+  registers `UiRules`: `ui.screen.new {name, title?, actions}` makes a
+  screen of ours that draws from its doc alone, a floating menu
+  (`layout: moved`, `backing: none`) with `actions` of `{text, open}` or
+  `{text, act}`; it writes `content/ui/screens/<name>.yaml`, lists the
+  file in the `screens` item of `content/ui/package.toml` and puts the
+  screen in `ui.screens`, so `ui.pick` and `ui.render` show it. A taken
+  name, an action with both or neither of `open` and `act`, or a doc the
+  build refuses is `REFUSED`. `ui.flow {screen}` answers `{opens,
+  opened_by, over}` from the screens' docs (the checkout's files over the
+  baked ones). `ui.rule.check {screen?, rule?}` holds the owner's three
+  rules: `ui.rule.arrows` (a row of kind `value`, or text drawn with
+  arrows), `ui.rule.icon` (an `art/icon-*.png` that is not one white
+  colour on alpha) and `ui.rule.copy` (a doubled, leading, trailing or
+  missing space); every finding is an error with the screen, the row or
+  file and the path. `ui.rule.fix {rule, screen, row?}` makes a value
+  row a picker (`kind: pick`, which opens the value picker dialog) or
+  tidies a screen's spaces, and writes the file; an icon is regenerated
+  or opened in Pixels, so its fix is `REFUSED`.
 - **HUDs (studio-hud, landed).** `api/hud.rs`: `hud.list` opens a map of
   the source (or a package) in the HUD tool and lists its `nhdt` tags
   and who names them; `hud.read` shows one and gives its widgets

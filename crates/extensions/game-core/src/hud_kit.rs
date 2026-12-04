@@ -1767,6 +1767,7 @@ pub fn install_methods(agent: &agent::Agent) {
         ctx.reader.with_guest(&mut |m| out = reload(m));
         out.map_err(|why| RpcError::new(code::UNAVAILABLE, why))
     });
+    crate::hud_inputs_set::install(agent);
 }
 
 fn tick(mem: &mut dyn GuestMemory, points_region: (u32, u32)) -> Result<(), MemFault> {

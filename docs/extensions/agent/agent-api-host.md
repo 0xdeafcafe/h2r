@@ -694,6 +694,22 @@ compiled and joined as at the match start, and one copy stands. It answers
 Both are `Act` methods; Studio sends them for a Host change
 ([live-editors.md](../../apps/studio/live-editors.md)).
 
+`ui.open {screen}` opens the screen of ours `screen` for player one: at
+the next tick the agent's guest call `OPEN_SCREEN(1, loader)` runs, as a row
+that opens a screen makes it (`game_core::ui_open`; it needs the
+`agent-calls` feature). It opens on the main menu's stack, so it is
+`UNAVAILABLE` while a game runs and for a dialog (which opens over the
+screen beneath it), and `INVALID_PARAMS` for a name with no class built. It
+answers `{screen, loader, queued}`; read `ui.stack` or `game.preview
+{what: "ui"}` for what opened. Use `ui.reload` first for an edited doc.
+
+`hud.inputs.set {inputs: {<name or byte>: number|null}, clear?}` holds HUD
+inputs for the HUD's draw only (`render_bridge::hud_held`, read where the
+Rust walk gives a widget its four inputs). Names are `shield`, `body`,
+`frags`, `plasmas`, `heat`, `rounds` and `battery`, or an input byte
+(`16`, `0x31`); `null` lets one go and `clear` lets every one go. Nothing in
+the simulation reads the table. It answers `{held: {"<byte>": value}}`.
+
 ### Crawling the menus
 
 On a running agent-enabled game, place a signed-in profile with a recent
