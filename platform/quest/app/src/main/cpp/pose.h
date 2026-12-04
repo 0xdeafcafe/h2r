@@ -16,7 +16,7 @@
 /// name physical Touch controls.
 enum {
     PAD_A = 1u << 0,         // right A: jump
-    PAD_B = 1u << 1,         // right B: melee
+    PAD_B = 1u << 1,         // right B: crouch
     PAD_X = 1u << 2,         // left X: flashlight or camo
     PAD_Y = 1u << 3,         // left Y: change grenade type
     PAD_LEFT_GRIP = 1u << 4,     // left grip: change weapon or pick up a secondary
@@ -24,7 +24,7 @@ enum {
     PAD_START = 1u << 6,     // Menu tap (on release)
     PAD_BACK = 1u << 7,      // left grip + Menu
     PAD_LCLICK = 1u << 8,    // left stick click: crouch
-    PAD_RCLICK = 1u << 9,    // right stick click: zoom
+    PAD_RCLICK = 1u << 9,    // right stick click: melee
 };
 
 /// One hand: grip and aim poses in LOCAL (metres, x y z w), the aim

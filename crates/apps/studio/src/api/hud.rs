@@ -1,7 +1,8 @@
 //! The HUD tool as the agent API's `hud.*` ([`super::Provider`],
 //! registered in [`super::seams`]): a map's HUDs, one HUD's widgets with
 //! their fields and where they land, edits, the picture and its checks,
-//! the save. Edits go through the HUD tool's actions (`Action::Hud*`), so
+//! the state strip (`hud.state`). An edit is a patch of the write target
+//! (`App::hud_sync_patches`); nothing here writes a map. Edits go through the HUD tool's actions (`Action::Hud*`), so
 //! an agent's edit is the window's undo step and the window's save;
 //! docs/tools/hud-edit/hud-editor.md, docs/apps/studio/agent-api/agent-api.md.
 
@@ -80,18 +81,18 @@ const METHODS: &[MethodDef] = &[
         r#"{"out":"$OUT/hud.png","state":{"mode":"half"}}"#,
     ),
     def(
+        m::HUD_STATE,
+        "The HUD bench's state strip (docs/apps/studio/benches.md, \"1. HUD\"): the state the HUD tool draws at. With `state` (the keys hud.render takes) it sets those keys first, so the Draft is redrawn; without, it only reads. Needs no map open. The same state is what `hud.inputs.set` holds in the game",
+        r#"{"state?":"object"}"#,
+        r#"{"state":"{mode,shield,body,grenade,frags,plasmas,rounds_loaded,magazine,rounds_reserve,heat,battery,zoomed,gate,words,inputs}"}"#,
+        r#"{"state":{"shield":0.6,"zoomed":false}}"#,
+    ),
+    def(
         m::HUD_CHECK,
         "The layout checks at a state: overlaps, art off the screen, text spilling out of its art",
         r#"{"hud?":"string","state?":"object"}"#,
         r#"[{"severity":"note|warning","code":"off_screen|outside_frame|art_overlap|text_overlap|text_spills","text":"string","widgets":"[{hud,widget}]"}]"#,
         r#"{"state":{"gate":true}}"#,
-    ),
-    def(
-        m::HUD_SAVE_AS,
-        "Write the map with the HUD edits as a new .map (never over its source, never into a Git checkout); doc.save_as {\"doc\":\"hud\"} is the same",
-        r#"{"path":"string"}"#,
-        r#"{"saved":"boolean","path":"string","bytes":"integer|null","log":"[string]"}"#,
-        r#"{"path":"$OUT/hud.map"}"#,
     ),
 ];
 
@@ -116,8 +117,9 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
     if method == m::HUD_LIST {
         return list(app, p);
     }
-    if method == m::HUD_SAVE_AS {
-        return save_as(app, PathBuf::from(p.str("path")?));
+    if method == m::HUD_STATE {
+        state(app, p)?;
+        return Ok(json!({ "state": state_json(&app.hud.state) }));
     }
     need_open(app)?;
     pick(app, p)?;
@@ -139,6 +141,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             })?;
             let v = to_value(app, &f, p.get("value").unwrap_or(&Value::Null))?;
             run(app, Action::HudSet(key, name.to_owned(), v, p.bool("merge")?), false)?;
+            app.hud_sync_patches();
             let w = current_widget(app, key)?;
             Ok(json!({
                 "widget": widget_name(key),
@@ -162,6 +165,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 }
             }
             run(app, Action::HudMove(key, to, p.bool("merge")?), false)?;
+            app.hud_sync_patches();
             let mode = app.hud.state.mode;
             let (x, y) = app.hud.offset(key).unwrap_or(to);
             Ok(json!({ "widget": widget_name(key), "mode": mode_name(mode), "offset": [x, y] }))
@@ -641,26 +645,6 @@ fn read(app: &mut App) -> Reply {
         "widgets": widgets,
         "fields": { "bitmap": table(WidgetKind::Bitmap), "text": table(WidgetKind::Text) },
     }))
-}
-
-/// `hud.save_as`, and `doc.save_as {"doc":"hud"}`.
-pub fn save_as(app: &mut App, path: PathBuf) -> Reply {
-    need_open(app)?;
-    super::docs::outside_git(&path)?;
-    let s = app.hud.session.as_ref().expect("open");
-    if super::docs::same_file(&s.source.path, &path) {
-        return Err(err(
-            code::REFUSED,
-            "that is the map's source: the editor never overwrites it",
-        ));
-    }
-    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
-        std::fs::create_dir_all(dir)
-            .map_err(|e| err(code::FAILED, format!("{}: {e}", dir.display())))?;
-    }
-    let log = run(app, Action::HudSaveAs(path.clone()), false)?;
-    let bytes = std::fs::metadata(&path).map(|m| m.len()).ok();
-    Ok(json!({ "saved": true, "path": path.display().to_string(), "bytes": bytes, "log": log }))
 }
 
 /// `doc.diff {"doc":"hud"}`: the patches a save writes, by widget.

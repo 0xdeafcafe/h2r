@@ -51,6 +51,9 @@ void gl_draw_eye(const int32_t viewport[4], const float pos[3],
                  const float screen_quat[4], float width, float height,
                  float half, const float tex_matrix[16],
                  const struct fov_axis warp[2]);
+void gl_draw_solid(const int32_t viewport[4], const float pos[3],
+                   const float quat[4], const float fov[4], float near_z,
+                   float far_z, const mat4 model, const float rgba[4], bool disc);
 
 static XrInstance g_instance;
 static XrSession g_session;
@@ -689,6 +692,92 @@ static void screen_ahead(const XrPosef *view, float distance) {
     xm_screen_ahead(pos, quat, distance, g_screen_pos, g_screen_quat);
 }
 
+/// The menu laser of one controller against the panel at (`spos`, `squat`) of
+/// `w` x `h` metres: from the hand along its aim to the panel's plane (or a
+/// short way out when it points away). `on_panel` says the ray lands inside the
+/// panel, where `hit` is the dot's place. False for an untracked hand.
+static bool panel_laser(const struct h2_hand *hand, const float spos[3],
+                        const float squat[4], float w, float h, float a[3],
+                        float b[3], float hit[3], bool *on_panel) {
+    *on_panel = false;
+    if (hand->ok != 3) return false;
+    mat4 aim, scr;
+    xm_pose_model(hand->aim_p, hand->aim_q, aim);
+    xm_pose_model(spos, squat, scr);
+    float d[3] = {-aim[8], -aim[9], -aim[10]};
+    float n[3] = {scr[8], scr[9], scr[10]};
+    float denom = d[0] * n[0] + d[1] * n[1] + d[2] * n[2];
+    float len = 1.5f;
+    if (denom < -1e-6f) {
+        float numer = 0;
+        for (int i = 0; i < 3; i++) numer += (spos[i] - hand->aim_p[i]) * n[i];
+        float t = numer / denom;
+        if (isfinite(t) && t > 0) {
+            len = t < 6.0f ? t : 6.0f;
+            float x = 0, y = 0;
+            for (int i = 0; i < 3; i++) {
+                hit[i] = hand->aim_p[i] + d[i] * t;
+                x += (hit[i] - spos[i]) * scr[i];
+                y += (hit[i] - spos[i]) * scr[4 + i];
+            }
+            *on_panel = fabsf(x) <= w * 0.5f && fabsf(y) <= h * 0.5f;
+        }
+    }
+    for (int i = 0; i < 3; i++) {
+        a[i] = hand->aim_p[i];
+        b[i] = hand->aim_p[i] + d[i] * len;
+    }
+    return true;
+}
+
+/// One eye's laser: a thin quad from `a` to `b` turned to the eye, and a disc
+/// of `dot_m` on the panel where it lands.
+static void draw_laser(const int32_t viewport[4], const float eye_pos[3],
+                       const float eye_quat[4], const float fov[4],
+                       const float a[3], const float b[3], bool on_panel,
+                       const float hit[3], const float squat[4], float ray_w,
+                       float dot_m) {
+    float d[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]};
+    float len = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    if (len < 1e-4f) return;
+    for (int i = 0; i < 3; i++) d[i] /= len;
+    float mid[3], to_eye[3];
+    for (int i = 0; i < 3; i++) {
+        mid[i] = (a[i] + b[i]) * 0.5f;
+        to_eye[i] = eye_pos[i] - mid[i];
+    }
+    float side[3] = {d[1] * to_eye[2] - d[2] * to_eye[1],
+                     d[2] * to_eye[0] - d[0] * to_eye[2],
+                     d[0] * to_eye[1] - d[1] * to_eye[0]};
+    float sl = sqrtf(side[0] * side[0] + side[1] * side[1] + side[2] * side[2]);
+    if (sl < 1e-6f) return;
+    for (int i = 0; i < 3; i++) side[i] /= sl;
+    float face[3] = {side[1] * d[2] - side[2] * d[1], side[2] * d[0] - side[0] * d[2],
+                     side[0] * d[1] - side[1] * d[0]};
+    mat4 m = {0};
+    for (int i = 0; i < 3; i++) {
+        m[i] = side[i] * ray_w;
+        m[4 + i] = d[i] * len;
+        m[8 + i] = face[i];
+        m[12 + i] = mid[i];
+    }
+    m[15] = 1.0f;
+    static const float laser[4] = {0.45f, 0.85f, 1.0f, 0.9f};
+    gl_draw_solid(viewport, eye_pos, eye_quat, fov, 0.05f, 100.0f, m, laser, false);
+    if (!on_panel) return;
+    mat4 dm;
+    float n[3];
+    xm_pose_model(hit, squat, dm);
+    for (int i = 0; i < 3; i++) n[i] = dm[8 + i];
+    for (int i = 0; i < 3; i++) {
+        dm[i] *= dot_m;
+        dm[4 + i] *= dot_m;
+        dm[12 + i] += n[i] * 0.004f; // just off the panel
+    }
+    static const float white[4] = {1, 1, 1, 1};
+    gl_draw_solid(viewport, eye_pos, eye_quat, fov, 0.05f, 100.0f, dm, white, true);
+}
+
 /// Destroys the instance (its session, spaces, swapchain, actions and
 /// passthrough go with it) so a resume starts clean: a pause that ended
 /// the render thread without this left the instance alive, and the next
@@ -937,6 +1026,15 @@ int xr_run(void) {
             if (!immersive && was_immersive && head_ok)
                 screen_ahead(&views[0].pose, 2.4f);
             was_immersive = immersive;
+            // The menu panel the game placed (`x-h2-panel`): the screen
+            // stands there, the size it names, instead of where
+            // screen_ahead put it, and the frame is its texture.
+            float panel[12];
+            bool panel_on = !immersive && stream_panel(panel);
+            const float *scr_pos = panel_on ? panel : g_screen_pos;
+            const float *scr_quat = panel_on ? panel + 3 : g_screen_quat;
+            float scr_w = panel_on ? panel[7] : g_screen_width;
+            float scr_h = panel_on ? panel[8] : height;
             bool main_menu = immersive && (rec.flags & RECORD_FLAG_MAIN_MENU) && rec.epoch == g_epoch;
             bool pointer_active = (!immersive || main_menu) && head_ok &&
                 g_state == XR_SESSION_STATE_FOCUSED && sr == XR_SUCCESS;
@@ -986,7 +1084,7 @@ int xr_run(void) {
                     else
                         pointer_step(&s.pointers[h], &pointer_trigger[h], pointer_active,
                                      &s.hands[h], h == 0 ? pad.lt : pad.rt,
-                                     g_screen_pos, g_screen_quat, g_screen_width, height);
+                                     scr_pos, scr_quat, scr_w, scr_h);
                 }
                 stream_send_immersive(&s);
             }
@@ -1034,6 +1132,16 @@ int xr_run(void) {
             glClear(GL_COLOR_BUFFER_BIT);
             gl_use_program();
 
+            // the menu laser, from the controller the game names
+            float laser_a[3], laser_b[3], laser_hit[3];
+            bool laser_on_panel = false, laser = false;
+            if (panel_on) {
+                struct h2_hand laser_hands[2];
+                locate_hands(frame.predictedDisplayTime, laser_hands);
+                laser = panel_laser(&laser_hands[panel[11] > 0.5f ? 1 : 0], scr_pos,
+                                    scr_quat, scr_w, scr_h, laser_a, laser_b,
+                                    laser_hit, &laser_on_panel);
+            }
             // the eye passes: each view into its half of the image
             XrCompositionLayerProjectionView layer_views[2];
             for (uint32_t e = 0; e < 2; e++) {
@@ -1087,8 +1195,12 @@ int xr_run(void) {
                         record_fov_axis(rec.fov_scale[a], rec.fov_centre,
                                         rec.fov_edge_ratio, &warp[a]);
                 gl_draw_eye(viewport, pos, quat, fov, 0.05f, 100.0f,
-                            g_screen_pos, g_screen_quat, g_screen_width,
-                            height, e == 0 ? 0.0f : 0.5f, tex_matrix, warp);
+                            scr_pos, scr_quat, scr_w,
+                            scr_h, e == 0 ? 0.0f : 0.5f, tex_matrix, warp);
+                if (laser)
+                    draw_laser(viewport, pos, quat, fov, laser_a, laser_b,
+                               laser_on_panel, laser_hit, scr_quat, panel[9],
+                               panel[10]);
             }
 
             CHK(xrReleaseSwapchainImage(g_swapchain, NULL));

@@ -271,7 +271,7 @@ pub fn hud_check(app: &mut App, target: Option<&str>) -> Result<Vec<Finding>, St
 /// (`hud_kit::Source::synthetic`), as `h2 hud sheet --synthetic` checks
 /// them: each finding `hud.kit.<check>`, an error (the sheet fails on
 /// it); each check the source could not run a note.
-pub fn hud_kit_check(_app: &mut App, target: Option<&str>) -> Result<Vec<Finding>, String> {
+pub fn hud_kit_check(app: &mut App, target: Option<&str>) -> Result<Vec<Finding>, String> {
     use hud_kit::Describe;
     let all = hud_kit::views::all();
     let ds: Vec<&dyn Describe> = all
@@ -279,6 +279,9 @@ pub fn hud_kit_check(_app: &mut App, target: Option<&str>) -> Result<Vec<Finding
         .map(|d| d.as_ref())
         .filter(|d| target.is_none_or(|t| d.hud().name == t))
         .collect();
+    if ds.is_empty() && target.is_some_and(|t| super::hud_kit::in_checkout(app, t)) {
+        return Ok(differs_findings(app, target));
+    }
     if ds.is_empty() {
         return Err(format!(
             "no kit HUD {:?} (the kit's: {})",
@@ -317,7 +320,26 @@ pub fn hud_kit_check(_app: &mut App, target: Option<&str>) -> Result<Vec<Finding
         target: String::new(),
         path: None,
     }));
+    // The checkout's own kit HUDs: an element that departs from the retail
+    // widget it copies says why (hud.kit.read's `differs`).
+    out.extend(differs_findings(app, target));
     Ok(out)
+}
+
+/// `hud.kit.differs`: each departure of a checkout kit HUD's element from
+/// its template that gives no `why`.
+fn differs_findings(app: &App, target: Option<&str>) -> Vec<Finding> {
+    super::hud_kit::departures_without_why(app, target)
+        .into_iter()
+        .map(|(hud, message)| Finding {
+            area: "hud",
+            code: "hud.kit.differs".to_owned(),
+            severity: Severity::Error,
+            message,
+            target: hud,
+            path: None,
+        })
+        .collect()
 }
 
 #[cfg(test)]

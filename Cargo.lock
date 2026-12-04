@@ -784,6 +784,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "blockout-build"
+version = "0.1.0"
+dependencies = [
+ "collision-build",
+ "content-kit",
+ "forge-shapes",
+ "map",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "tags",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "boot"
 version = "0.1.0"
 dependencies = [
@@ -8519,6 +8534,7 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 name = "starter-map"
 version = "0.1.0"
 dependencies = [
+ "blockout-build",
  "content",
  "content-kit",
  "forge-build",
@@ -8670,6 +8686,7 @@ dependencies = [
  "audio",
  "base64 0.22.1",
  "bitmap-edit",
+ "blockout-build",
  "boot",
  "bots",
  "content",

@@ -225,7 +225,7 @@ instead of deriving them (`native-render/src/immersive.rs`, `stereo::active`,
 |---|---|
 | Eye camera | the base camera times the tracked eye: XR x, y, -z are the base's right, up, forward; position = base + metres / 3.048; orientation = the tracked quaternion's axes in that basis, so roll and lean are kept |
 | Lens | `projection_xy = [2/(r-l), 2/(u-d), (r+l)/(r-l), (u+d)/(u-d)]` over the four field-of-view tangents; the retail near, far and W-depth and the guest viewport are kept |
-| Targets | each eye its own size, the headset's per-eye extent (`set_sample`, default 1920x1920): the stream's eye (capped by `EYE_CAP`) times `RENDER_SCALE`, squeezed back to the stream's eye on the way out ("Foveated encoding"), independent of the window; the window preview blits them into its halves |
+| Targets | each eye its own size, the headset's per-eye extent (`set_sample`, default 2064x2208, a Quest 3's recommended extent, `frame_types::vr_resolution::RECOMMENDED_EYE`): the stream's eye (capped by `EYE_CAP`) times `RENDER_SCALE`, squeezed back to the stream's eye on the way out ("Foveated encoding"), independent of the window; the window preview blits them into its halves |
 | One pose per present | `Renderer::draw` latches the sample once (`immersive::latch_for_draw`) for both eyes |
 | Head look | bypassed while a pose is held: the eyes carry the head (`game_record` turns nothing, `head_present::turned` is zero) |
 | Gather | `game_record` gathers once through `immersive::cover`, one camera whose frustum holds both eyes' frusta and origins (set back until both sit inside), widened by the head margin; the cover holds every corner ray of both eyes for any base pitch (a test pins it). Its portal flood runs with pools scaled to the cover's tangent window (`flood::Limits::for_window`: nodes, queue, vertices, regions up to the 512 clusters, windows), because retail's pools (256 nodes, 128 regions, 512 windows) are sized for the 70 degree camera and drop the deeper clusters of a view several times wider. The guest's visibility struct `V` keeps its own 128 regions and 512 windows, so what reads `V` (the particle selection) sees the first of them |
@@ -257,6 +257,8 @@ between the eyes and the retail near distance is cut.
 | The sun's cascades (`GpuWorld::sun_frame`) | the walking eye's camera: the cascades are fitted to the depth slices that eye's pixels pick |
 | The models' instance cull (`model_gpu::prepare`) | the walk's cover for an eye's camera (`immersive::cull_camera_for`) |
 | Lights' passes, particles, ribbons, reflections | the eye's camera from the walk's camera table: a light's choice ranks by the eyes' projected size and no frustum drops a light, and the rest draw with that camera |
+| The sun tiles' offscreen count (`shadows::offscreen`) | the two drawn eyes' own frusta, unwidened: it counts casters drawn only for their shadow (`SunWork::sun_tiles_offscreen`) and drops none |
+| Weather plates, nearby decals (`decals::extract_clusters`) | the gather's clusters: they take no frustum of their own |
 | Decorator distance (`in_range`) and sun tile size (`view_diameter`) | the sealed camera's position: a distance measure, not a view test |
 
 The reprojection margin. The headset shows each picture at a head pose
@@ -264,7 +266,8 @@ newer than the one it was drawn from (timewarp, 60 to 100 ms on the
 Quest), which reveals the area just past the drawn frustum. The margin
 is the head's angular speed times `cull.latency_ms`, within
 `cull.floor_deg` and `cull.ceiling_deg` (`vr_tuning::Cull`;
-`content/vr/tuning.vr.yaml`; 100 ms, 2 and 25 degrees):
+`content/vr/tuning.vr.yaml`; 133 ms, 2 and 25 degrees: the headset's
+100 ms and one 33 ms sim tick, the age a sealed scene reaches):
 `immersive::reprojection_margin`. The speed is the turn between the
 last two published poses (`immersive::HeadSpeed`, read at `set_sample`
 from `Sample::received_at`), held at its peak and let go over 150 ms, so
@@ -332,7 +335,8 @@ zooms only inside its ring while the weapon is zoomed (`native-render/src/immers
 
 | Piece | Rule |
 |---|---|
-| Plane | `hud.width_m` x `hud.height_m` (1.6 x 1.2 m), `hud.distance_m` (2 m) ahead of the head and facing it. `hud_plane` puts its four corners through each eye's pose and field of view into that eye's clip rectangle, so the two eyes see the disparity of a surface at 2 m (64 mm IPD: 0.032 clip units at 45 degrees) |
+| Plane | `hud.width_deg` x `hud.height_deg` (70 x 55.8 degrees, 4:3), `hud.distance_m` (0.6 m, the owner's pick) ahead of the head and facing it. The size is an angle: its metres are `2 * distance * tan(angle / 2)` (`Hud::width_m`, `Hud::height_m`), so the HUD covers the same part of the view at any distance. `hud_plane` puts its four corners through each eye's pose and field of view into that eye's clip rectangle, so the two eyes see the disparity of a surface at that distance (64 mm IPD at 0.6 m: 0.107 clip units at 45 degrees) |
+| Strength | retail's colours are drawn as the game gives them, and the art's alpha is lifted by `hud.alpha_gain` (1.5, held at 1) in `ui_fit::place_hud` (`lift_alpha`), for the plane and the HUD layer alike, so translucent retail art reads in a headset; a gain of 1 is retail's own alpha. The Halo 2 look (art, layout, colours) is unchanged |
 | Placement | `walk_eyes` sets both eyes' `HudPlacement` (`set_hud`) and the eye being walked (`set_eye`); the overlay stage reads `hud_placement()` and moves the items of the HUD slot with `place_hud`: the 640x480 canvas lands on the plane's rectangle (`HudPlacement::fit`), composed after the HUD group's own fit, clips moved with their items. The fade and UI slots stay full-eye |
 | Reticle | the widget at the centre anchor is marked (`OverlayItem::reticle`, set in `hud_native::draw_widget`). `reticle_ndc` projects the shot's landing point (`immersive::AimPoint`: the shot's origin, its assisted direction and the distance to the first hit; a miss, `f32::INFINITY`, is the direction alone) through each eye, and `HudPlacement::reticle_shift` moves the art from the plane's centre to it: the reticles converge at the hit distance, and at infinity they coincide. The point is not on the retail camera's ray: the shot starts at the unit's eye, not the camera, and the assist bends it |
 | Floating | no pose means no `HudPlacement` (`hud_placement()` is `None`): the overlay pass is the same code path and draws what it drew before |
@@ -352,7 +356,7 @@ point is never one tick behind). The shot:
 | Cast | the ray the shot aim casts at `0x001a4ed7` through collision entry J `0x001697c0`: delta the direction times the float at `0x0045dd60`, flags the immediate at `0x001a4ece`, the unit's root handle's low word ignored; read-only through `sim_collision::queries::abi::query::trace` (the planner `collision.trace` runs), so the simulation sees nothing |
 
 With no unit, or a cast the planner declines (a logged `aim_hit` error), the
-reticle stands `hud.aim_stub` (30 world units) along the retail camera's ray. The
+reticle stands `hud.aim_stub` (30 world units) along the shot's own ray from its origin (`aim_hit::landing`), the ray the sim fires along, never the retail camera's: each eye then sees the point with the parallax of a point on that ray. Only with no pose and no shot (`immersive::aim_point`) does it stand along the retail camera's ray. The
 blend is our reading of `0x1a4c00`, not the shot itself: the shot's own
 target point (`0x1a6a80`) and bend clamp are not ported, so a prediction that
 misses the fired shot is a bug in `blend_toward`'s inputs, not a second aim.
@@ -553,10 +557,12 @@ more than `MAX_MOVE` or turns past 120 degrees between scenes also cuts
 Each draw latches both tracked eyes on the smoothed director camera, with
 their translations, rotations and asymmetric headset lenses. Hand aim's
 body heading, the vehicle chase anchor and the gameplay HUD are bypassed.
-The record uses mode 1 with `FLAG_MAIN_MENU` so the headset submits a
-projection layer and keeps the controller pointer active.
+The main menu is a panel like Pause ([vr-menu-panel.md](vr-menu-panel.md)):
+the draw is floating and the laser drives the pointer. With `menu.panel` off
+the record uses mode 1 with `FLAG_MAIN_MENU` so the headset submits a
+projection layer, and no pointer is active.
 
-While Pause owns the pointer or the cinematic byte is set, both eyes ride
+While a menu owns the pointer or the cinematic byte is set, both eyes ride
 the retail camera with the head-frame IPD. UI-only scenes in the main-menu
 mode, such as loading, use the same floating presentation. The draw
 latches this mode once for both eyes and the stream record. Mode 0 displays
@@ -676,7 +682,7 @@ otherwise carry a stale epoch and be dropped. The wait for the first key
 (`EYES_KEY_TIMEOUT`, 5 s) does not end the stream while that request is
 still pending (`head_pose_server::key_wait_over`).
 
-The immersive encoder starts at 60 Mbit/s. When all three slots have
+The immersive encoder starts at `head_eyes::default_mbps` (100 Mbit/s at a VR Resolution of 100, scaled by the pixels, 40 to 150). When all three slots have
 been outstanding and the oldest has waited 180 ms, the Mac waits for
 receipt, discards pending encoded pictures and restarts the encoder at
 three quarters of the old rate, down to 20 Mbit/s. At the floor the
@@ -684,7 +690,7 @@ writer waits for receipts when the window is full and keeps the encoder running.
 A healthy link keeps its bitrate for the rest of the connection. With no receipt
 for an outstanding unit for two seconds, the stream ends and the app reconnects.
 
-A client without feedback uses 60 Mbit/s.
+A client without feedback uses the same default.
 
 The Quest keeps the pose connection open between samples. It reads each
 response through one buffer and carries button presses forward until the host
@@ -805,17 +811,17 @@ extensions. Each profile binds the same sticks, buttons and hand poses.
 | Bit | Value | Button | Xbox |
 |---|---|---|---|
 | 0 | 1 | right A | A |
-| 1 | 2 | right B | B |
+| 1 | 2 | right B | left stick click (crouch) |
 | 2 | 4 | left X | White |
 | 3 | 8 | left Y | Black |
 | 4 | 16 | left grip | Y |
 | 5 | 32 | right grip | X (or Grunt grab) |
 | 6 | 64 | Menu tap | Start |
 | 7 | 128 | left grip + Menu | Back |
-| 8 | 256 | left stick click | left click |
-| 9 | 512 | right stick click | right click |
+| 8 | 256 | left stick click | left click (crouch) |
+| 9 | 512 | right stick click | B (melee) |
 
-B is melee. The right grip uses the normal reload and interaction button
+B is crouch and right stick click is melee. The right grip uses the normal reload and interaction button
 or takes a reachable Grunt. See the [control mapping](../../platform/input/input.md#headset-controllers-backendheadsetrs-handsrs).
 The triggers ride `lt` and `rt` only (no bits). Grips press at 0.6 and
 release at 0.4 (`pad_hysteresis`). Start is sent when Menu is released
@@ -827,13 +833,11 @@ grip is released; Menu pressed first is a plain Menu. The app
 controllers each frame after `xrSyncActions`; with no focus the sample
 is not sent and the Mac sees silence.
 
-On the floating screen, each controller's aim ray hits the same panel
-the Quest draws (`pose.c::pointer_step`). Its per-eye coordinates start
-at the top left. Either trigger clicks, and B goes back. Trigger presses
-survive a replaced or failed pose send while that ray stays on the panel.
-
-The host only applies the rays on an accepted pose while a menu owns the
-pad. Leaving the panel or disconnecting clears the ray.
+On the menu panel the dominant controller's aim ray is the pointer and its
+trigger the click; the host does the hit test against the panel it placed
+(`menu_panel::drive`, [vr-menu-panel.md](vr-menu-panel.md)), only on an
+accepted pose while a menu owns the pad. B goes back. Leaving the panel or
+disconnecting clears the ray. The post's `pointers` field is not read.
 
 The answer to each post may carry `x-h2-rumble: <left u16>,<right u16>`;
 the app applies it to the controllers' motors every frame it lasts
@@ -876,7 +880,7 @@ dead connection cannot freeze the head.
 | Store (drawing) | `input::hands::set_at`; `input::hands::current()` as posted, `at(instant)` carried on by `p + v dt` and `exp(w dt/2) * q` for at most 50 ms; silent for `HELD_FOR` (1 s) reads `None`. The gun's per-draw placement and `vr.hands` read it; nothing in the sim does |
 | Admit (sim) | `input::hand_admit::submit(0, Sample)`: head, hands, grips and right stick as one sample keyed `(epoch, id)`, read only by the tick ([Admitted inputs](#admitted-inputs)) |
 | Pad | `input::backend::headset::Headset::push`; the backend `HeadsetPads` is the game's port 0 pad |
-| Answer | the 204 carries `x-h2-rumble: <left u16>,<right u16>`, the motors the game last set, on every immersive answer |
+| Answer | the 204 carries `x-h2-rumble: <left u16>,<right u16>`, the motors the game last set, on every immersive answer, and with a menu up `x-h2-panel` ([vr-menu-panel.md](vr-menu-panel.md)) |
 
 `pad.b` and `pad.edge` use one mask per Touch button (`input::backend::headset::bit`, matching `pose.h` on the headset):
 
@@ -925,7 +929,7 @@ tick row (after touch_glue and the head-look overtake):
 
 | Topic | Rule |
 |---|---|
-| Convergence | the hit distance is low-passed in 1/d (80 ms) and floored at 0.5 world units, so a gun poked at a wall does not cross the eyes; a miss converges at the shot's reach |
+| Convergence | a hit of the hand ray is the aim point exactly, so the shot from the eye passes through the point the hand points at at any range (a wall at 1, 10 or 100 m: within 1 cm per metre of range; `hand_aim::tests::the_shot_from_the_camera_hits_where_the_hand_ray_hits_at_any_range`), and a steady wall is never lagged. A hit that jumps by more than `jump_ratio` (2) either way between ticks eases in 1/d over `jump_tau` (30 ms), one or two frames; a miss (sky, beyond reach) is low-passed in 1/d (`converge_tau`, 80 ms) and converges at the shot's reach. The distance is floored at 0.2 world units (`min_distance`, 0.6 m) so a gun poked at a wall does not cross the eyes |
 | Hand filter | `hand_aim::DirFilter`, a One Euro filter on the aim direction, one cutoff for all three components: 2 Hz at rest (`min_cutoff`; 40 percent of it while zoomed, [Zoomed aim](#zoomed-aim)) rising by `beta` (3) Hz for each radian a second the hand turns, from the larger of this tick's angular speed and its smoothing (`d_cutoff`, 1 Hz), so a turn that starts is not lagged and a tremor is smoothed. Each tick moves the output the fraction `1 - exp(-2 pi cutoff dt)` toward the hand: the exact step of a first-order low-pass, so the output never passes the hand (no overshoot, no spring back), nothing moves the aim but the hand, and the same motion at another tick rate gives the same curve. Tests: `hand_aim.rs` `the_filter_follows_a_step_without_overshoot`, `a_steady_turn_is_not_lagged_and_stops_on_the_hand`, `the_filter_does_not_depend_on_the_tick_rate` |
 | Rig heading | the heading the eyes face. Seeded from the game's yaw when hand aim turns on; the right stick turns it (the head never does); a change of the game's yaw that hand aim did not write and that is larger than `hand_aim.absorb_eps` (20 degrees: a teleport, a respawn, a scripted turn) turns it by the same amount (`HandAim::step`); smaller ones (aim assist's pull, turn limits) are overwritten by the next write and never turn the view |
 | Body facing | the sim does not clamp the control's yaw, but the unit's aim is: retail's aim clamp (`cba50`, `unit_update::clamp`, limits record flag bit 5) turns the aim into the body's frame and limits its yaw, and the facing update (`e01d0`) turns the body toward the control's facing at its own rate. A head or hand 90 degrees or more from the rig would show as a lagging body or a clamped shot. After writing the facing, the row sets the unit body's forward to that yaw at once (`hand_aim_glue::face_body`, level, perpendicular to the body's up), so the aim stays inside the body's frame and the arms and the third-person model face the shot. Test: `the_yaw_and_body_follow_a_head_at_any_offset_from_the_rig` (0, 90, 170 and -170 degrees) |
@@ -1130,6 +1134,28 @@ recharge delays, drop and pickup keeping the depletion, tracking loss,
 a vanished item and death, determinism and the snapshot),
 `input::hand_command::tests` (`a_worn_shield_outlives_the_grip_and_a_lost_hand_until_it_is_dropped`).
 
+### Hands at rest
+
+The owner rests the controllers in odd places (a lap, hanging at the side),
+and hand aim would throw the gun and the shot about with them.
+`input::hand_rest::HandRest` is the state machine, stepped once a tick in
+`hand_aim_glue` from the right hand's grip position, linear and angular
+velocity and the head's position (`vr_tuning` `rest`):
+
+| State | Rule |
+|---|---|
+| Counting | the hand is still (speed under `still_mps` 0.08 m/s and turning under `still_dps` 12 deg/s), low (grip at or under the waist line, `waist_below_head_m` 0.6 m below the head) and not raised (grip not above the line by `raise_above_waist_m` 0.10 m): the time adds up; anything else zeroes it |
+| At rest | the count reaches `dwell_s` (0.5 s) |
+| Leaves rest | at once, on the tick: the grip rises above the line by the margin, turns faster than `raise_dps` (40 deg/s) or moves faster than `leave_mps` (0.2 m/s, above the still speed so a hand's tremor does not end it); the dwell is needed again to rest |
+
+The gun blends between the hand's pose and retail's viewmodel over `blend_s` (0.15 s) at both edges, so rest does not pop: `hand_pose::set_gun_blend` draws the gun's transform that fraction of the way to the retail one (`blend_to_retail`), and on entering rest the gun stays at its last hand pose while the blend runs (`input::hand_rest::blend_step`). At rest the glue treats the hand as absent: hand aim is released
+(`release`), so retail's own lowered first-person pose holds the gun, the
+head-look row aims and sets the reticle (`rig_active` is false), and the
+left hand's pickup and the Grunt carry see no rig. Tests:
+`input::hand_rest::tests` (the dwell, a move or a raise restarting it, leaving
+on one tick by raising, turning or swinging, a tremor staying at rest,
+a pose that is not a number).
+
 ### Soft snap
 
 Near an enemy the aim the game uses leans toward it, as a spring, and lets
@@ -1330,6 +1356,7 @@ runs unchanged.
 | `hud` | the HUD plane's distance and size, the reticle's stand-in distance, and the headset's HUD layer quad (`layer_fov_deg`, `layer_distance_m`) | `native_render::immersive`; the layer's pair rides in the render record (below) |
 | `scope` | the zoomed lens: ring, dimming, feather, art scale, label font and box | `native_render::immersive`, `frame_graph`, `game::hud_overlay` |
 | `hand_aim` | convergence, the right stick's dead zone, rate, grace, the aim filter, the zoomed gain, the walk heading's dead band, the left hand's hold on a long gun's barrel | `input::hand_aim`, `input::gun_aim` |
+| `rest` | hands at rest: the dwell, the still, leave and raise thresholds, the waist line | `input::hand_rest` |
 | `snap` | the soft snap's cone, pull, friction, spring and zoom scales | `input::hand_snap` |
 | `limits` | how far the gun and grip may go from the head | `input::hand_limits` |
 | `haptics` | the pitch band, gate, rumble tones and floor | `input::haptics` |
@@ -1338,6 +1365,7 @@ runs unchanged.
 | `cull` | the reprojection latency and the floor and ceiling of the cull margin | `native_render::immersive` (`reprojection_margin`) |
 | `hand_pose` | the grip's place with no weapon root, the fist of a weapon with no grip | `native_render::hand_pose` |
 | `arm_ik` | the arms' IK: the shoulders, the elbow pole and its bias, reach and stretch, the two-handed span and fore-grip reach, the free wrist, the retail layers' weights, settle time and travel ([Arms from the hands](#arms-from-the-hands)) | `native_render::hand_pose::arms` |
+| `menu` | the menu panel's distance, width, drop, the laser's hand, thickness and dot, the trigger's click levels, whether the main menu is a panel | `game_vr::menu_panel`, `native_render::immersive::latch_for_draw` ([vr-menu-panel.md](vr-menu-panel.md#tuning)) |
 | `grunt_throw` | a thrown Grunt's speed cap and gain, its spin, the throw assist's cone, share, maximum and range, the hand's pulses | `game::grunt_carry_glue` ([vr-grunt-carry.md](vr-grunt-carry.md#throw)) |
 
 Each reader calls `vr_tuning::get()` where it uses a value, so a change reaches
@@ -1462,8 +1490,7 @@ run on the headset checks the stream's VUI.
 #### The sidecar
 
 The immersive sidecar encodes with VideoToolbox HEVC (`hevc_videotoolbox`,
-Main profile, 60 Mbps, the rate an `adb reverse`
-tunnel carries without queueing; the encoder picks the level and tier):
+Main profile, `head_eyes::default_mbps` (100 Mbps at the recommended eye, backed off by the feedback window when the link queues); the encoder picks the level and tier):
 `-realtime 0 -bf 0 -flags +low_delay -max_ref_frames 1`, no lookahead, a
 key every 72 frames, an access-unit delimiter (HEVC type 35) ahead of every
 frame from `hevc_metadata=aud=insert`, `-fps_mode passthrough`, `-f hevc`.
@@ -1541,7 +1568,7 @@ by its mode:
 | mode 1, epoch equal to the app's | `gl_blit_eye` (`gl.c`) draws each eye's record rect over that eye's half of the swapchain image: a full-viewport quad, no screen in the world. The fragment shader un-warps the rect with the record's foveation ("Foveated encoding"). The two `XrCompositionLayerProjectionView`s carry that record's eye poses and fovs, in LOCAL space |
 | mode 1, another epoch | the picture is dropped, once-logged; the frame ends with no layer: black |
 | mode 0, or no record | the floating screen: a world-locked quad per eye, placed 2.4 m along the view's level OpenXR forward axis when it appears or recentres (`xrmath.c`, `xm_screen_ahead`) |
-| mode 1 with the record's `hud` flag (flags bit 0, record v2) | the projection layer as above, then one `XrCompositionLayerQuad` after it: VIEW space (`g_view`), pose (0, 0, -`rec.hud_distance_m`) m (`hud.layer_distance_m`, 1.2 m shipped: past arm's reach; 0.6 and 0.9 m felt too close), `hud_width_m(rec.hud_fov_deg, rec.hud_distance_m)` x `hud_height_m(...)` (`hud_layer.h`: the width that spans `hud.layer_fov_deg`, the game camera's 70 degrees horizontal shipped, at that distance, 1.68 x 1.26 m, the canvas's 4:3; both numbers ride in the render record, and a record whose pair cannot size a quad (`hud_quad_valid`) shows no HUD; the headset's field is about 100 degrees, so the corners stay in view), both eyes, flags `HUD_LAYER_FLAGS` (`BLEND_TEXTURE_SOURCE_ALPHA`, not `UNPREMULTIPLIED_ALPHA`: the compositor makes `src + dst * (1 - alpha)`). It reads the HUD swapchain, a 1280x960 `GL_SRGB8_ALPHA8` image set. Without the flag, or in a floating or dropped frame, no quad is submitted |
+| mode 1 with the record's `hud` flag (flags bit 0, record v2) | the projection layer as above, then one `XrCompositionLayerQuad` after it: VIEW space (`g_view`), pose (0, 0, -`rec.hud_distance_m`) m (`hud.layer_distance_m`, 0.6 m shipped, the owner's pick; 1.2 m was the first pick, past arm's reach, and 0.6 and 0.9 m were felt as too close with a quad sized in metres: the quad is sized by angle now, `hud.layer_fov_deg`, so a nearer quad is a smaller one), `hud_width_m(rec.hud_fov_deg, rec.hud_distance_m)` x `hud_height_m(...)` (`hud_layer.h`: the width that spans `hud.layer_fov_deg`, the game camera's 70 degrees horizontal shipped, at that distance, 1.68 x 1.26 m, the canvas's 4:3; both numbers ride in the render record, and a record whose pair cannot size a quad (`hud_quad_valid`) shows no HUD; the headset's field is about 100 degrees, so the corners stay in view), both eyes, flags `HUD_LAYER_FLAGS` (`BLEND_TEXTURE_SOURCE_ALPHA`, not `UNPREMULTIPLIED_ALPHA`: the compositor makes `src + dst * (1 - alpha)`). It reads the HUD swapchain, a 1280x960 `GL_SRGB8_ALPHA8` image set. Without the flag, or in a floating or dropped frame, no quad is submitted |
 
 An immersive frame is the whole view: its projection layer carries no
 source-alpha blend flag and no passthrough layer lies under it, and the
@@ -1702,6 +1729,15 @@ The app logs each avc and hevc decoder's limits once at start
 ceiling and the highest level constant. Read them with
 `adb logcat -s h2quest | grep decoder`; the size cap and the level are
 chosen against those lines.
+
+The VR Resolution row (Settings > Video > Graphics, `graphics.vr_resolution`,
+`H2_VR_RESOLUTION`, 50, 75, 100 or 125 percent, default 100) scales the
+headset's recommended per-eye extent (2064x2208 on a Quest 3) and `EYE_CAP`
+by the same percentage (`head_pose_server::eye_extent`, `eye_cap`), and the
+default bitrate by its square. It is live; the rate follows at the next
+encoder restart. Above 100 is past what the encoder bench held.
+`vr.stream.status` `timing` breaks a frame's time into stages
+([agent-api-input.md](../agent/agent-api-input.md)).
 
 ### Foveated encoding
 

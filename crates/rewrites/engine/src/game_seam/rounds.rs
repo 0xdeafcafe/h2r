@@ -66,7 +66,14 @@ leaf!(REQUEST, 0x0019_eb90, "results_request");
 leaf!(QUIET_A, 0x0015_c6f0, "quiet_a");
 leaf!(QUIET_B, 0x0019_6430, "quiet_b");
 leaf!(LOUD, 0x0019_6390, "loud");
-leaf!(ROUND_RESET, 0x0015_7ae0, "round_reset");
+/// The round reset frees every object (`159e20` -> `b8460`), and `bee60` ends their effects
+/// and deletes their lights in the guest's arrays.
+pub const ROUND_RESET: Callee = callee(
+    0x0015_7ae0,
+    "round_reset",
+    StoreSet::of(&[StoreId::Game, StoreId::Objects, StoreId::Effects, StoreId::Lights]),
+    StoreSet::of(&[StoreId::Game, StoreId::Objects, StoreId::Effects, StoreId::Lights]),
+);
 
 /// The engine's state virtual: the game type's round logic. Its entry is
 /// not a function: the target is the engine's table's, read at the call.

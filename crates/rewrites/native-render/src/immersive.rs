@@ -20,7 +20,7 @@
 //!   like the right stick (the game side turns the aim), so the view is
 //!   the chase camera's plus the head's.
 //! - **The size.** [`eye_scale`] makes the eye targets the headset's
-//!   per-eye extent ([`set_sample`], 1920x1920), not the window's.
+//!   per-eye extent ([`set_sample`], 2064x2208 until it says), not the window's.
 //! - **The HUD.** [`hud_plane`]: the retail HUD art on a head-locked plane
 //!   `hud_distance_m` ahead, each eye projecting it through its own lens
 //!   and pose; [`reticle_ndc`]: the reticle at the world point the shot
@@ -64,8 +64,12 @@ pub fn zoom_label(zoom: f32) -> String {
     if tenths % 10 == 0 { format!("{}x", tenths / 10) } else { format!("{}.{}x", tenths / 10, tenths % 10) }
 }
 
-/// The default per-eye extent in pixels.
-pub const DEFAULT_EXTENT: (u32, u32) = (1920, 1920);
+/// The default per-eye extent in pixels: a Quest 3's recommended one
+/// (`frame_types::vr_resolution::RECOMMENDED_EYE`), until a headset says its own.
+pub const DEFAULT_EXTENT: (u32, u32) = (
+    frame_types::vr_resolution::RECOMMENDED_EYE[0],
+    frame_types::vr_resolution::RECOMMENDED_EYE[1],
+);
 
 /// One tracked pose: an OpenXR quaternion `[x, y, z, w]` and metres.
 pub type Placed = ([f32; 4], [f32; 3]);
@@ -472,7 +476,9 @@ pub fn latch() -> Option<ImmersivePose> {
 /// Copy one sample, extent and draw mode for both eyes and their readback.
 pub(crate) fn latch_for_draw(menu_up: bool, main_menu_scene: bool) -> Option<Drawn> {
     let mut state = lock();
-    let main_menu = state.sample.is_some() && main_menu_scene;
+    // The main menu is a panel like Pause unless the tuning turns that off
+    // (`frame_types::vr_tuning::Menu::panel`).
+    let main_menu = state.sample.is_some() && main_menu_scene && !frame_types::vr_tuning::get().menu.panel;
     // The retail menu runs its director with the cinematic bit set. Its
     // world view owns immersion, while UI-only menu scenes stay floating.
     let cinematic = !main_menu && (state.cinematic || state.menu || menu_up);
@@ -1026,7 +1032,7 @@ fn conjugate(q: [f32; 4]) -> [f32; 4] {
 
 /// Where the HUD plane stands in `eye`'s view: `[left, right, bottom, top]`
 /// in the eye's clip space. The plane is `hud_width_m` by
-/// `hud_height_m`, `hud_distance_m` ahead of `head` and facing it; its
+/// `hud_height_m` (its angles, `hud.width_deg` by `hud.height_deg`), `hud_distance_m` ahead of `head` and facing it; its
 /// four corners go through the eye's pose and its own field of view, so
 /// the two eyes see it with the disparity of a surface at that distance.
 /// `None` when a corner is not in front of the eye or the field is
@@ -1038,7 +1044,7 @@ pub fn hud_plane(head: &Placed, eye: &EyePose) -> Option<[f32; 4]> {
     }
     let (mut x0, mut x1, mut y0, mut y1) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
     for (sx, sy) in [(-0.5, -0.5), (0.5, -0.5), (-0.5, 0.5), (0.5, 0.5)] {
-        let on_head = rotate(head.0, [sx * hud_t().width_m, sy * hud_t().height_m, -hud_t().distance_m]);
+        let on_head = rotate(head.0, [sx * hud_t().width_m(), sy * hud_t().height_m(), -hud_t().distance_m]);
         let world = [0, 1, 2].map(|i| head.1[i] + on_head[i]);
         let v = rotate(conjugate(eye.0), [0, 1, 2].map(|i| world[i] - eye.1[i]));
         if v[2] > -1e-3 {
@@ -1288,6 +1294,9 @@ pub fn begin_eye_draw(eyes: [RenderCamera; 2], immersive: bool) -> u64 {
     let cover = cover(&eyes);
     let margin = current_margin();
     let cull = immersive.then(|| crate::camera::margin_camera_clamped(cover, margin));
+    if immersive {
+        crate::vr_cull::note_draw(crate::vr_cull::over_ceiling(head_angular_speed(), &frame_types::vr_tuning::get().cull));
+    }
     let mut s = lock();
     s.eye_draws += 1;
     let draw = s.eye_draws;
@@ -1298,6 +1307,11 @@ pub fn begin_eye_draw(eyes: [RenderCamera; 2], immersive: bool) -> u64 {
 /// Ends the two-eye draw [`begin_eye_draw`] began.
 pub fn end_eye_draw() {
     lock().walk_eyes = None;
+}
+
+/// Whether a headset (immersive) two-eye draw is in progress.
+pub fn headset_draw() -> bool {
+    lock().walk_eyes.is_some_and(|w| w.cull.is_some())
 }
 
 /// The two-eye draw in progress; `None` in a flat draw.
@@ -1758,7 +1772,8 @@ mod tests {
     #[cfg(feature = "gpu")]
     #[test]
     fn the_eye_extent_is_its_own_size() {
-        assert_eq!(eye_scale(DEFAULT_EXTENT), RenderScale::between((640, 480), (1920, 1920)).unwrap());
+        assert_eq!(DEFAULT_EXTENT, (2064, 2208));
+        assert_eq!(eye_scale(DEFAULT_EXTENT), RenderScale::between((640, 480), (2064, 2208)).unwrap());
     }
 
     fn centre(p: [f32; 4]) -> [f32; 2] {
@@ -1778,7 +1793,7 @@ mod tests {
         assert!(centre(left)[0] > 0.0 && centre(right)[0] < 0.0);
         // Same height, and the plane spans HUD_WIDTH_M at that distance.
         assert!((centre(left)[1] - centre(right)[1]).abs() < 1e-6);
-        assert!(((left[1] - left[0]) - hud_t().width_m / hud_t().distance_m).abs() < 1e-5);
+        assert!(((left[1] - left[0]) - hud_t().width_m() / hud_t().distance_m).abs() < 1e-5);
         // It is head-locked: turn the head 90 degrees and the plane stays put in the view.
         let h = std::f32::consts::FRAC_1_SQRT_2;
         let turned = ([0.0, h, 0.0, h], [0.0; 3]);
@@ -1876,6 +1891,29 @@ mod tests {
         let (ia, ib) = at(f32::INFINITY);
         assert!((ia[0] - ib[0]).abs() < 1e-6 && (ia[0] + ox).abs() < 1e-6, "{ia:?} {ib:?}");
         assert!((a[1] - b[1]).abs() < 1e-6);
+    }
+
+    /// The reticle is the hit point's own projection in each eye, at any
+    /// range: no fixed depth, and the shot's ray, not the camera's (a shot
+    /// starting off the camera and bent off its axis, as an assist bends it).
+    #[test]
+    fn the_reticle_is_the_hit_points_projection_in_each_eye_at_any_range() {
+        let eyes = eyes(&retail(), &pose());
+        let origin = [1.2, 1.9, 3.1];
+        let dir = norm([1.0, 0.07, 0.04]).unwrap();
+        for metres in [1.0f32, 10.0, 100.0] {
+            let distance = metres / WORLD_UNIT_M;
+            let aim = AimPoint { origin, dir, distance };
+            let world = [0, 1, 2].map(|i| origin[i] + dir[i] * distance);
+            for (n, eye) in eyes.iter().enumerate() {
+                let got = reticle_ndc(eye, &aim).unwrap();
+                let want = project(eye, world);
+                assert!((got[0] - want[0]).abs() < 1e-4 && (got[1] - want[1]).abs() < 1e-4, "eye {n} at {metres} m: {got:?} vs {want:?}");
+            }
+            // Each eye sees the point where the other does not: the parallax is real.
+            let (l, r) = (reticle_ndc(&eyes[0], &aim).unwrap(), reticle_ndc(&eyes[1], &aim).unwrap());
+            assert!(l[0] > r[0], "{metres} m: left eye's point is right of the right eye's");
+        }
     }
 
     #[test]
@@ -2269,7 +2307,13 @@ mod tests {
         set_menu(true);
         set_cinematic(true);
         assert!(main_menu(), "the world scene must carry the menu stamp");
+        let panel = latch_for_draw(true, true).unwrap();
+        assert!(!panel.main_menu && panel.cinematic, "the main menu is a panel, drawn flat, by default");
+        let mut tuning = frame_types::vr_tuning::VrTuning::default();
+        tuning.menu.panel = false;
+        frame_types::vr_tuning::set(tuning);
         let drawn = latch_for_draw(true, true).unwrap();
+        frame_types::vr_tuning::reset();
         assert!(drawn.main_menu, "the menu owns the pointer and draws immersive");
         assert!(!drawn.cinematic);
         let camera = RenderCamera { forward: [0.8, 0.0, 0.6], up: [-0.6, 0.0, 0.8], ..retail() };

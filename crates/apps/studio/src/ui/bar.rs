@@ -1,11 +1,13 @@
 //! The fixed bar under the main menu (docs/apps/studio/frame.md): the
-//! global bar (Studio and its command bar, the package stack, where edits
-//! go, the one game) above the chain row. There are no destinations and no
-//! document tabs: a document is a link of the chain.
+//! global bar (Go to, where edits go, the one game) above the chain row.
+//! There are no destinations and no document tabs: a document is a link of
+//! the chain. Every control is one of `controls`' kinds
+//! (docs/apps/studio/frame.md, "Controls").
 
 use dear_imgui_rs::{Condition, StyleColor, StyleVar, Ui, WindowFlags};
 
-use super::play::{PlayUi, link_icon};
+use super::controls;
+use super::play::PlayUi;
 use crate::app::{Action, App};
 use crate::play::LinkView;
 use crate::play::pair::Request;
@@ -13,8 +15,9 @@ use crate::theme::{self, Fonts, TransportIcon};
 use crate::update::Restart;
 
 /// The window's padding at its left and right edges.
-const EDGE: f32 = 10.0;
-const STUDIO: &str = "Studio  Cmd+K###bar-studio";
+pub(super) const EDGE: f32 = 10.0;
+/// The picker that opens the command bar (Cmd+K).
+const GO_TO: &str = "Go to";
 
 pub(super) enum Command {
     /// The command bar: Go to anything.
@@ -76,12 +79,12 @@ pub(super) fn draw(
             let pill_width = {
                 let _font = issue_label.as_ref().map(|_| ui.push_font(fonts.caption));
                 let label = issue_label.as_deref().unwrap_or(&view.text);
-                theme::pill_width(ui, link_icon(view.tone), label)
+                controls::menu_pill_width(ui, label)
             };
             let style = ui.clone_style();
             let spacing = style.item_spacing()[0];
             let pad = style.frame_padding()[0] * 2.0;
-            let nav_width: f32 = ui.calc_text_size(STUDIO.split("###").next().unwrap_or(STUDIO))[0]
+            let nav_width: f32 = ui.calc_text_size(format!("{GO_TO}{}", controls::ELLIPSIS))[0]
                 + pad
                 + spacing
                 + super::package_bar::width(ui, app);
@@ -96,10 +99,10 @@ pub(super) fn draw(
             let show_link = width - link_width - update_width - nav_width > 2.0 * EDGE;
             let link_start = width - EDGE - if show_link { link_width } else { 0.0 };
             ui.set_cursor_pos([EDGE, row]);
-            if ui.button(STUDIO) {
+            if controls::picker(ui, GO_TO, "bar-studio") {
                 command = Some(Command::Find);
             }
-            ui.set_item_tooltip("Go to anything: levels, tags, commands");
+            ui.set_item_tooltip("Go to anything: levels, tags, commands (Cmd+K)");
             super::package_bar::draw(ui, app, play, &view, dialogs, actions);
             if !show_link {
                 ui.set_item_tooltip(&view.text);
@@ -111,8 +114,7 @@ pub(super) fn draw(
             for item in &update_items {
                 ui.set_cursor_pos([x, row]);
                 x += ui.calc_text_size(item.label)[0] + pad + spacing;
-                let _tone = ui.push_style_color(StyleColor::Button, theme::ACCENT);
-                if ui.button(format!("{}###update-{:?}", item.label, item.kind)) {
+                if controls::action(ui, item.label, &format!("update-{:?}", item.kind)) {
                     restart = Some(item.kind);
                 }
                 ui.set_item_tooltip(&item.tip);
@@ -131,25 +133,14 @@ pub(super) fn draw(
                 let label = issue_label.as_deref().unwrap_or(&view.text);
                 let height = ui.calc_text_size(label)[1] + 10.0;
                 ui.set_cursor_pos([link_start, (theme::BAR - height).max(0.0) * 0.5]);
-                theme::pill(ui, theme::link_colour(view.tone), link_icon(view.tone), label)
+                controls::menu_pill(ui, theme::link_colour(view.tone), label, "link-pill")
             };
-            if issue_label.is_some() {
-                ui.set_item_tooltip("Show patches");
-                if clicked {
-                    app.pairing.open_pending = true;
-                    super::open_panel(app, "patches");
-                }
-            } else if let Some(why) = &view.why {
+            // The one game: its pill is a menu (pair, the Engine bench, the
+            // patches that wait), drawn by `PlayUi::link_popup`.
+            if let Some(why) = &view.why {
                 ui.set_item_tooltip(why);
             }
-            // The one game: its pill opens the Engine bench as a link.
-            if clicked && issue_label.is_none() && view.paired {
-                super::frame::hop(
-                    app,
-                    crate::app::graph::Address::Other { kind: "game".into(), rest: "session".into() },
-                );
-            }
-            play.bar_pill(ui, app, &view, clicked && issue_label.is_none());
+            play.bar_pill(ui, app, &view, clicked);
             link(ui, app, play, &view, row);
         });
     command
@@ -181,10 +172,13 @@ pub(super) fn chain(ui: &Ui, app: &mut App, fonts: &Fonts) {
             let _font = ui.push_font(fonts.regular);
             let row = (theme::BAR - ui.frame_height()) * 0.5;
             ui.set_cursor_pos([EDGE, row]);
-            super::chain_row::draw(ui, app, (width - 2.0 * EDGE).max(0.0));
+            super::chain_row::draw(ui, app);
         });
     super::chain_row::peek_card(ui, app);
 }
+
+/// The aim-select switch's text.
+const AIM: &str = "Aim";
 
 /// The width of the link pill and the controls that follow it.
 fn link_width(ui: &Ui, view: &LinkView, pill_width: f32) -> f32 {
@@ -198,7 +192,7 @@ fn link_width(ui: &Ui, view: &LinkView, pill_width: f32) -> f32 {
         + (theme::BAR_BUTTON + theme::BAR_SPACING)
             * buttons.into_iter().filter(|&on| on).count() as f32;
     if view.paired {
-        width += theme::edit_switch_width(ui) + theme::BAR_BUTTON + 2.0 * theme::BAR_SPACING;
+        width += controls::switch_width(ui, "Edit") + controls::switch_width(ui, AIM) + 2.0 * theme::BAR_SPACING;
     }
     width
 }
@@ -244,14 +238,12 @@ fn link(ui: &Ui, app: &mut App, play: &mut PlayUi, view: &LinkView, row: f32) {
         let enabled = app.pairing.selection.enabled;
         let available = crate::play::Play::can_aim_select(app);
         let disabled = ui.begin_disabled_with_cond(!available);
-        let tone = enabled.then(|| ui.push_style_color(StyleColor::Button, theme::ACCENT));
-        if ui.button_with_size(theme::icon::CROSSHAIR, [theme::BAR_BUTTON, ui.frame_height()])
+        if controls::switch(ui, AIM, "aim-select", enabled)
             && let Err(why) = crate::play::Play::set_aim_select(app, !enabled)
         {
             app.error(why);
         }
-        ui.set_item_tooltip("Aim select");
-        drop(tone);
+        ui.set_item_tooltip("Aim select: pick what the crosshair is on in the game");
         drop(disabled);
         same_line();
         play.edit_switch(ui, view);

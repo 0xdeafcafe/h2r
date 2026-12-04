@@ -1,0 +1,21 @@
+# blockout-materials: the starter materials of a block-out map
+# (docs/apps/studio/blockout.md, "Base textures"). The disc's own shaders in
+# three sets; this file holds the picks by tag path (a `shad` of the base
+# map the block-out is built over, backslashes, no group) and no pixels.
+#
+# A brush names a material `starter/<name>`; `dev` is the stage's measured
+# grid and `shad:<tag path>` any shader of the base. A name with `null` is
+# not picked yet: the build stops naming it. Picks are made from a disc
+# (Studio's tag list over the base), one set at a time, and checked by
+# building a block-out map over that base.
+sets:
+  human: [metal, metal_trim]
+  covenant: [covenant, covenant_trim]
+  forerunner: [forerunner, forerunner_trim]
+picks:
+  metal: null
+  metal_trim: null
+  covenant: null
+  covenant_trim: null
+  forerunner: null
+  forerunner_trim: null

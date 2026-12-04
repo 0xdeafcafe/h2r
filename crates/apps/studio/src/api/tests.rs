@@ -15,6 +15,8 @@ use crate::app::{Action, PlaylistEdit, Selection};
 mod anim_save_tests;
 mod bitmaps_tests;
 mod tool_options_tests;
+mod blockout_doc_tests;
+mod blockout_edit_tests;
 mod blockout_tests;
 mod game_tests;
 mod stage_tests;
@@ -51,6 +53,8 @@ mod pixels_tests;
 mod shell_tests;
 mod command_tests;
 mod ui_export_tests;
+mod ui_bench_tests;
+mod hud_kit_tests;
 mod ui_setting_tests;
 mod shader_tests;
 mod siege_tests;
@@ -749,6 +753,10 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             m::TAG_EXPORT,
             json!({"tag": "itmc", "out": t.path("out/kit.h2tag").display().to_string()}),
         ),
+        // The kit methods' examples meet a kit HUD of a temporary checkout.
+        m::HUD_KIT_LIST | m::HUD_KIT_READ | m::HUD_KIT_SET | m::HUD_KIT_NEW | m::HUD_KIT_RENDER => {
+            hud_kit_tests::kit_example(api, app, t);
+        }
         m::UI_SELECT
         | m::UI_MOVE
         | m::UI_SET_RECT
@@ -759,6 +767,11 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::UI_EDITS
         | m::UI_SAVE
         | m::UI_SETTING_ADD
+        | m::UI_SETTING_LIST
+        | m::UI_SCREEN_NEW
+        | m::UI_FLOW
+        | m::UI_RULE_CHECK
+        | m::UI_RULE_FIX
         | m::UI_ANIMATE => {
             // Our example screen, its files saved into a temporary checkout.
             ui_edit_checkout(app, t);
@@ -797,6 +810,12 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // The Pogo kit's invented map with the kit in it, as court.map.
         m::MODEL_LIST | m::MODEL_READ | m::MODEL_RENDER | m::MODEL_CHECK => {
             super::models::tests::open_court(app, &t.path("court.map"), &content_kit::fixture::kitted().bytes);
+        }
+        // The grip's Draft draws the weapon's first-person model: the map
+        // holds the stick in a render model that loads (the kit's copied
+        // view names the fixture's invented models, which do not).
+        m::MODEL_GRIP_DRAFT => {
+            super::models::tests::open_court(app, &t.path("court.map"), &super::models::tests::with_first_person());
         }
         // The invented two-bone model and its graph, as pose.map; the
         // face preview's example poses its biped.
@@ -1687,6 +1706,23 @@ fn every_method_in_methods_has_a_test() {
             // `map_new_names_why_it_cannot_start`).
             (None, Err(e))
                 if d.name == m::MAP_NEW && e.code == code::REFUSED && e.message.contains("coagulation") => {}
+            // The gauges are read from the disc's base map, and a build
+            // needs a package of the block-out kind (api/blockout_doc.rs;
+            // `blockout_doc_tests` runs what needs neither).
+            (None, Err(e))
+                if matches!(
+                    d.name,
+                    m::BLOCKOUT_GAUGES
+                        | m::BLOCKOUT_MEASURE
+                        | m::BLOCKOUT_GET
+                        | m::BLOCKOUT_BUILD
+                        | m::BLOCKOUT_ADD
+                        | m::BLOCKOUT_SET
+                        | m::BLOCKOUT_REMOVE
+                        | m::BLOCKOUT_PLACE
+                        | m::BLOCKOUT_GROUP
+                        | m::BLOCKOUT_MOVE
+                ) && matches!(e.code, code::REFUSED | code::NO_DOCUMENT) => {}
             (None, Err(e)) => panic!("{} {params}: {e}", d.name),
             (None, Ok(v)) => {
                 assert!(
@@ -2809,7 +2845,7 @@ fn methods_describe_their_params_results_and_examples() {
     }
     // The HUD tool's provider answers all of hud.*.
     assert!(!planned.contains(&"hud"));
-    for name in [m::HUD_LIST, m::HUD_READ, m::HUD_SET, m::HUD_MOVE, m::HUD_RENDER, m::HUD_CHECK, m::HUD_SAVE_AS] {
+    for name in [m::HUD_LIST, m::HUD_READ, m::HUD_SET, m::HUD_MOVE, m::HUD_RENDER, m::HUD_CHECK, m::HUD_STATE] {
         assert!(list.iter().any(|v| v["name"] == name && v["status"] == "ready"), "{name}");
     }
     // The models provider answers its four; colours and emblem stay planned.
@@ -3604,20 +3640,18 @@ fn hud_read_check_move_set_render_and_save_through_the_hud_tool() {
         code_of(api.call(&mut app, m::HUD_RENDER, json!({"state": {"shield": 2}}))),
         code::INVALID_PARAMS
     );
-    // The save: never over the source; the saved map has the edits.
-    assert_eq!(
-        code_of(api.call(&mut app, m::HUD_SAVE_AS, json!({"path": t.path("hudtest.map").display().to_string()}))),
-        code::REFUSED
-    );
-    let out = t.path("out/hud.map");
-    call(&mut api, &mut app, m::HUD_SAVE_AS, json!({"path": out.display().to_string()}));
-    assert!(!app.tool_dirty(crate::ToolKind::Hud));
-    // (No scenario in it, so the scenario tool's open logs an error.)
-    app.dispatch(Action::OpenSource(out));
-    call(&mut api, &mut app, m::HUD_LIST, json!({"map": "hud"}));
-    let back = call(&mut api, &mut app, m::HUD_READ, json!({"state": {"mode": "full"}}));
-    assert_eq!(stray_of(&back)["fields"]["x0"], 60);
-    assert_eq!(stray_of(&back)["fields"]["anchor"], 3);
+    // The edits are patches of the write target, one `set` of the field
+    // that moved with the map's value as its guard; no method writes a map.
+    let patches = call(&mut api, &mut app, m::PATCHES_LIST, json!({}));
+    let rows = patches["patches"].as_array().unwrap();
+    assert!(rows.iter().any(|p| p["label"] == "HUD" && p["tag"].as_str().unwrap().starts_with("nhdt:")), "{patches}");
+    // The state strip reads and sets the state the picture draws at.
+    let st = call(&mut api, &mut app, m::HUD_STATE, json!({"state": {"shield": 0.25}}));
+    assert_eq!(st["state"]["shield"], 0.25);
+    assert_eq!(app.hud.state.shield, 0.25);
+    assert_eq!(call(&mut api, &mut app, m::HUD_STATE, json!({}))["state"]["shield"], 0.25);
+    // Undo takes the patch of the move back out.
+    call(&mut api, &mut app, m::DOC_UNDO, json!({"doc": "hud"}));
 }
 
 #[test]

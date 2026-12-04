@@ -42,6 +42,21 @@ fn controls(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
             changed = true;
         }
     }
+    // The block-out grid is a view setting of the World: where it is read and set.
+    if let Some(grid) = app.blockout.doc().filter(|_| app.blockout.on).map(|d| d.grid)
+        && let Some(_list) = super::controls::menu(
+            ui,
+            &format!("Grid {grid} u"),
+            "blockout-grid",
+            "Block-out tools round positions and sizes to the grid",
+        )
+    {
+        for g in forge_shapes::units::GRIDS {
+            if ui.selectable_config(format!("{g} u")).selected(g == grid).build() {
+                actions.push(Action::BlockoutGrid(g));
+            }
+        }
+    }
     changed |= ui.checkbox("X-ray", &mut layers.xray);
     ui.set_item_tooltip("Draw occluded overlays at quarter strength");
     changed |= ui.checkbox("All labels", &mut layers.all_labels);

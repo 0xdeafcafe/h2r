@@ -351,6 +351,70 @@ impl Stage for LayerViewPass {
         layer_samples(&self.targets, self.texaccum.is_some(), self.accumulates())
     }
 
+    /// Both eyes in one multiview pass (docs/rewrites/native-render/stereo-single-pass.md)
+    /// when nothing the layer draws reads the eye's own but layered peeks:
+    /// the structure's render targets and the objects' accumulation target
+    /// (the frame graph copies both eyes' into two layers,
+    /// [`native_render::fog_gpu::peeked_stages`]) and the copies of the
+    /// bound colour (made in the run as two-layer copies of the two-layer
+    /// colour, one layer per eye's): the view's, layer 1's accumulation
+    /// copies (between the draws) and the scene copy. Not the frame's
+    /// structure target copy (`copy_at`: its refraction target is not
+    /// the stage's to make a two-layer one of, see `encoded`), nor a march of the
+    /// reflections' copies. The structure's
+    /// passes read their view registers from the eye block
+    /// (`FogProgram::compile`) and the object draws as the objects stage's
+    /// do (`LitObjects::stereo_ready`), under Dynamic lighting when the
+    /// run's world stage wrote the sun's block for both eyes. Every pass
+    /// needs its multiview pipeline made; until then the eyes are walked
+    /// apart.
+    fn stereo(
+        &mut self, device: &wgpu::Device, (color, depth): (wgpu::TextureFormat, wgpu::TextureFormat),
+        lighting: native_render::lighting::Lighting, _sharp_shadows: bool,
+    ) -> bool {
+        if self.runs.is_empty()
+            || self.copy_at.is_some()
+            || self.marches()
+        {
+            return false;
+        }
+        let _multiview = native_render::program::multiview_scope();
+        if self.world_runs().next().is_some() {
+            let Some(ready) = self.ready.as_ref() else { return false };
+            let mut guard = ready.gpu();
+            let Some(gpu) = guard.as_mut() else { return false };
+            let bound = gpu.layer(self.layer).is_some_and(|set| {
+                self.world_runs().flatten().all(|&(owner, part)| set.draws_part(owner, part))
+            });
+            if !bound || !gpu.prewarm_layer(self.layer, device, color, depth, &self.stencil) {
+                return false;
+            }
+        }
+        if self.object_draws().next().is_some() {
+            let sun_unshared = lighting == native_render::lighting::Lighting::Dynamic
+                && !native_render::stereo::single_pass::sun_block_stereo();
+            let Some(models) = self.objects.as_ref().filter(|_| !sun_unshared) else { return false };
+            let mut lit = models.lit().lock().unwrap_or_else(|e| e.into_inner());
+            let Some(lit) = lit.as_mut() else { return false };
+            for run in &self.runs {
+                if let LayerRun::Objects(draws) = run
+                    && !(lit.stereo_ready(draws) && lit.prewarm_draws(device, color, depth, draws))
+                {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    /// [`Self::record`] for both eyes: the same draws, by the multiview
+    /// pipelines in the passes drawn on the two-layer targets, the
+    /// structure culled once against both eyes' cover with no pyramid.
+    fn record_stereo(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
+        let _multiview = native_render::program::multiview_scope();
+        self.record(t, view)
+    }
+
     /// The layer's draws appended to the pass open on these attachments,
     /// run by run in the list's order; a layer that samples the view or
     /// culls on the GPU as commands ([`LayerViewPass::encoded`]).
@@ -439,6 +503,7 @@ pub(crate) fn layer_segments(units: impl IntoIterator<Item = (bool, bool)>) -> V
 /// stored.
 fn load_pass<'a>(
     encoder: &'a mut wgpu::CommandEncoder, color: &'a wgpu::TextureView, depth: &'a wgpu::TextureView, stencil: bool,
+    multiview: Option<std::num::NonZeroU32>,
 ) -> wgpu::RenderPass<'a> {
     fn keep<V>() -> wgpu::Operations<V> {
         wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }
@@ -458,7 +523,7 @@ fn load_pass<'a>(
         }),
         timestamp_writes: gfx::timing::pass_stamps("native layer segment").render(),
         occlusion_query_set: None,
-        multiview_mask: None,
+        multiview_mask: multiview,
     })
 }
 
@@ -500,7 +565,9 @@ impl LayerViewPass {
     ) -> Result<HashMap<u8, wgpu::TextureView>, &'static str> {
         let mut views: HashMap<u8, wgpu::TextureView> = self.engines.iter().map(|&(id, at)| {
             let level = t.sampled.get(at).and_then(Option::as_ref).ok_or("an engine texture's target is not sampled in place")?;
-            Ok((id, level.view.clone()))
+            // The target as the array its stage's layout declares
+            // (`FogProgram::compile_structure`): both eyes' in a stereo run.
+            Ok((id, level.layers.clone()))
         }).collect::<Result<_, &'static str>>()?;
         if self.world_view {
             let colour = colour.ok_or("the structure's view copy was not made")?;
@@ -626,6 +693,8 @@ impl LayerViewPass {
             return Err("the bound colour cannot be sampled for a snapshot");
         }
         let target: Option<&gfx::external::ExternalColor> = match self.copy_at {
+            // A stereo run would hand a two-layer target (the peek's), into
+            // which `Snapshots::into_target` downsamples each eye's layer.
             Some(_) => unimplemented!("layers: refraction target from the frame graph"),
             None => None,
         };
@@ -635,8 +704,7 @@ impl LayerViewPass {
                 Some(models) => {
                     let mut lit = models.lit().lock().unwrap_or_else(|e| e.into_inner());
                     let lit = lit.as_mut().ok_or("layer object geometry unavailable")?;
-                    let c = lit.view_copy(&t.device, &t.color, TargetCopy::Display);
-                    native_render::snapshot_gpu::ColourCopy { from: c.from, to: c.to, view: c.view, extent: c.extent }
+                    lit.view_copy(&t.device, &t.color, TargetCopy::Display)
                 }
                 None => world_colour_copy(&t.device, &t.color),
             });
@@ -657,13 +725,13 @@ impl LayerViewPass {
         let texaccum = match (&copy, self.accumulates()) {
             (Some(c), true) => {
                 let guest_size = self.texaccum.ok_or("texture accumulation target unavailable")?;
-                Some(Texaccum { view: &c.view, guest_size })
+                Some(Texaccum { view: &c.view, layers: &c.layers, guest_size })
             }
             _ => self.accumulation(t)?,
         };
         let view_copy = copy.as_ref().filter(|_| self.object_draws().any(|d| d.view))
-            .map(|c| Texaccum { view: &c.view, guest_size: view.guest_size });
-        let scene_copy = scene.as_ref().map(|c| Texaccum { view: &c.view, guest_size: native_render::object_program::SCENE_COPY_SIZE });
+            .map(|c| Texaccum { view: &c.view, layers: &c.layers, guest_size: view.guest_size });
+        let scene_copy = scene.as_ref().map(|c| Texaccum { view: &c.view, layers: &c.layers, guest_size: native_render::object_program::SCENE_COPY_SIZE });
         // The structure runs culled at once, in order, with the dispatch
         // recorded before every pass.
         let (mut culled, dispatch) = if self.culls() {
@@ -678,7 +746,7 @@ impl LayerViewPass {
             let (world, dispatch) = gpu.culled_layer_draws(
                 self.layer, &t.uploads, &t.device, &t.queue, t.color_format, t.depth_format, t.size, &world_runs, view,
                 &self.fogs, &self.stencil, &self.samples, &lens, occlusion,
-                &self.sampled_views(t, copy.as_ref().map(|c| &c.view))?,
+                &self.sampled_views(t, copy.as_ref().map(|c| &c.layers))?,
             )?;
             (Some(world.into_iter()), Some(dispatch))
         } else {
@@ -712,7 +780,7 @@ impl LayerViewPass {
                         }
                         match culled.as_mut() {
                             Some(world) => world.next().ok_or("a structure run drew nothing")?,
-                            None => self.world_run(t, view, parts, &mut cull, copy.as_ref().map(|c| &c.view))?,
+                            None => self.world_run(t, view, parts, &mut cull, copy.as_ref().map(|c| &c.layers))?,
                         }
                     }
                     LayerRun::Objects(draws) => {
@@ -741,6 +809,9 @@ impl LayerViewPass {
         let stencil = t.depth_format.has_stencil_aspect();
         let device = t.device.clone();
         let copy = copy.map(|c| (c.from, c.to, c.extent));
+        // Both eyes in one multiview pass: the commands run after the
+        // stage's record, so the scope's answer is taken now.
+        let multiview = native_render::program::drawing_multiview().then_some(native_render::stereo::single_pass::MULTIVIEW_MASK);
         let commands = move |encoder: &mut wgpu::CommandEncoder| {
             for (src, at, dst, offset, len) in &writes {
                 encoder.copy_buffer_to_buffer(src, *at, dst, *offset, *len);
@@ -758,7 +829,7 @@ impl LayerViewPass {
                 if *copies_target && let Some(structure) = &structure {
                     structure.record(&device, encoder);
                 }
-                let mut pass = load_pass(encoder, &color, &depth, stencil);
+                let mut pass = load_pass(encoder, &color, &depth, stencil, multiview);
                 // Checked when the packets were made: every pipeline
                 // built, no counted draw.
                 let _ = gfx::renderer::encode_in_pass(&mut pass, packets);

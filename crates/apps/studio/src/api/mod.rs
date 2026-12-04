@@ -32,6 +32,8 @@ mod interact;
 mod assets;
 mod bitmaps;
 pub(crate) mod blockout;
+mod blockout_doc;
+mod blockout_edit;
 pub(crate) mod checks;
 mod problems;
 mod projects;
@@ -52,6 +54,7 @@ mod game_script;
 mod geometry;
 mod history;
 mod hud;
+mod hud_kit;
 mod image_gen;
 mod import;
 mod slot_art;
@@ -60,8 +63,10 @@ mod tool_options;
 mod markers_check;
 pub(crate) mod bench;
 mod bench_compare;
+mod bench_draft;
 mod world;
 pub(crate) use world::move_place as world_move;
+pub(crate) use blockout_doc::{default_gauges as blockout_default_gauges, load as blockout_load};
 mod mirror;
 pub(crate) mod models;
 mod nav;
@@ -102,6 +107,7 @@ mod ui_browse;
 mod ui_export;
 mod ui_edit;
 mod ui_retail;
+mod ui_rules;
 mod ui_setting;
 mod ui_screens;
 mod variants;
@@ -117,6 +123,18 @@ mod workspace;
 mod tests;
 
 pub(crate) use history::history_command;
+pub(crate) use hud_kit::{draft as kit_draft, kit_file, read_json as kit_read};
+
+/// The Diff of a bench's stage (`bench.compare`): the difference picture of
+/// two PNGs, written to `out`, and the counts.
+pub(crate) fn bench_diff(draft: &std::path::Path, game: &std::path::Path, out: &std::path::Path) -> Result<serde_json::Value, String> {
+    let params = serde_json::json!({
+        "draft": draft.display().to_string(),
+        "game": game.display().to_string(),
+        "out": out.display().to_string(),
+    });
+    bench_compare::call(&P(&params)).map_err(|e| e.message)
+}
 pub use params::P;
 pub(crate) use params::block_name;
 pub use seams::Provider;
@@ -494,7 +512,7 @@ pub const METHODS: &[MethodDef] = &[
         m::NODE_RESOLVE,
         "The graph's node at an address (docs/apps/studio/agent-api/agent-api-workspace.md, \"The graph\"): `map:<stem>`, `tag:<group>:<path>`, `tag:<group>:<path>@<map>` (one map's copy), `tag:<group>:<path>#<part>`, `raw:<sha256>`. Read from the Index over the tags tree, which is built on a thread on first use (NOT_YET with its progress until it is ready; workspace.status has it under `index`). An address that is well formed and not in the tree answers `exists: false`; text that is no address is INVALID_PARAMS. `address` is the canonical text. A tag answers its `variants` (each copy, as the file name or null, with the maps reading it); `place:`, `cine:`, `script:`, `rules:`, `pkg:`, `patch:` and `game:` parse, answer `indexed: false` and are not held yet",
         r#"{"address":"string"}"#,
-        r#"{"address":"string","kind":"map|tag|resource|raw|place|cine|script|rules|pkg|patch|game","exists":"boolean","indexed":"boolean","group?":"string","path?":"string","map?":"string","part?":"string","part_checked?":"boolean","in_map?":"boolean","variants?":"[{variant,maps}]","reach?":"integer","tags?":"integer","scenario?":"string|null","set?":"string","held_by?":"integer","note?":"string"}"#,
+        r#"{"address":"string","kind":"map|tag|resource|raw|place|cine|script|rules|pkg|patch|game","exists":"boolean","indexed":"boolean","group?":"string","path?":"string","map?":"string","part?":"string","part_checked?":"boolean","in_map?":"boolean","variants?":"[{variant,hash,count,maps}]","reach?":"integer","tags?":"integer","scenario?":"string|null","set?":"string","held_by?":"integer","note?":"string"}"#,
         r#"{"address":"map:alpha"}"#,
     ),
     def(
@@ -506,9 +524,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::NODE_REACH,
-        "Which maps hold a node (docs/apps/studio/agent-api/agent-api-workspace.md, \"The graph\"): a tag's maps, with its copies (`variants`: the file as its name or null for the main file, and the maps reading it); a map is its own reach; a raw resource's maps are those of the tags holding it. `count` of `total` maps in the tree. A node not in the tree is `exists: false` with no maps",
+        "Which maps hold a node (docs/apps/studio/agent-api/agent-api-workspace.md, \"The graph\"): a tag's maps, by path, one row for every map that holds it, with its variants (`variants`: one per content the maps read, the catalogue's asset when there is a current one, else the file; `variant` is the first file as its name or null for the main file, `hash` the asset, `count` the maps sharing it, and `maps` them); a map is its own reach; a raw resource's maps are those of the tags holding it. `count` of `total` maps in the tree. A node not in the tree is `exists: false` with no maps",
         r#"{"address":"string"}"#,
-        r#"{"address":"string","exists":"boolean","maps":"[string]","count":"integer","total":"integer","variants?":"[{variant,maps}]"}"#,
+        r#"{"address":"string","exists":"boolean","maps":"[string]","count":"integer","total":"integer","variants?":"[{variant,hash,count,maps}]"}"#,
         r#"{"address":"tag:weap:objects\\weapons\\rifle"}"#,
     ),
     def(
@@ -1261,7 +1279,7 @@ impl Api {
                 format!("no method {method} (session.methods lists them)"),
             ));
         };
-        let params = match params {
+        let mut params = match params {
             Value::Null => Value::Object(Default::default()),
             Value::Object(o) => Value::Object(o),
             other => {
@@ -1282,6 +1300,23 @@ impl Api {
             return Err(e);
         }
         check_params(d, &params)?;
+        // A tool's own Draft (`bench.stage {tool}`) is another provider's
+        // picture: drawn here, then handed to the stage as `_made`. Diff
+        // compares it unless the call names a `draft` of its own.
+        if method == m::BENCH_STAGE
+            && let Some(tool) = params.get("tool").and_then(Value::as_str).map(str::to_owned)
+        {
+            bench_draft::check_tool(&tool)?;
+            let view = params.get("view").and_then(Value::as_str).unwrap_or("");
+            let wants = view == "draft" || (view == "diff" && params.get("draft").is_none());
+            if wants {
+                let made = bench_draft::make(self, app, &tool, &P(&params))?;
+                if view == "diff" {
+                    params["draft"] = made["path"].clone();
+                }
+                params["_made"] = made;
+            }
+        }
         if agent_proto::memory_serve::supports(method) {
             return agent_proto::memory_serve::call(method, params);
         }

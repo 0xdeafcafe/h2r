@@ -1100,6 +1100,44 @@ pub(crate) fn behind_scope() -> BehindScope {
 }
 
 thread_local! {
+    /// The stages (bit `n` for stage `n`) of the passes this thread now
+    /// compiles that peek a target a stereo run holds as two layers
+    /// ([`layered_scope`]).
+    static LAYERED: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+}
+
+/// Holds [`layered_scope`]'s value until it is dropped.
+pub(crate) struct LayeredScope(u8);
+
+impl Drop for LayeredScope {
+    fn drop(&mut self) {
+        LAYERED.set(self.0);
+    }
+}
+
+/// Until the result is dropped, the passes this thread compiles sample the
+/// stages in `mask` (those with a texture bound) as `texture_2d_array`s at
+/// the layer of the eye drawn (`shaders::psh::PixelOptions::layered`,
+/// docs/rewrites/native-render/stereo-single-pass.md): a peek of a render
+/// target. Their texture group binds `D2Array` views
+/// ([`peek_dimension`]): the two-layer copy in a stereo run, the target's
+/// own one-layer view (`gfx::external::SampledLevel::layers`) otherwise.
+pub(crate) fn layered_scope(mask: u8) -> LayeredScope {
+    LayeredScope(LAYERED.replace(mask))
+}
+
+/// The view dimension a bound texture layout declares for stage `n` of a
+/// program translated with `layered`: `D2Array` for a layered stage, else
+/// `dim`'s own.
+pub(crate) fn peek_dimension(
+    options: &shaders::psh::PixelOptions,
+    n: usize,
+    dim: wgpu::TextureViewDimension,
+) -> wgpu::TextureViewDimension {
+    if options.layered & (1 << n) != 0 { wgpu::TextureViewDimension::D2Array } else { dim }
+}
+
+thread_local! {
     /// Whether the passes this thread now compiles may draw both eyes in
     /// one multiview pass ([`stereo_scope`]).
     static STEREO: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -1292,6 +1330,7 @@ fn translate_program(
         // A pass compiled in a marching layer ([`march_scope`]) marches
         // the view's copies for its reflections.
         ssr: if MARCH.get() { psh::ssr::reflection_stages(&def, p.dims) } else { 0 },
+        layered: (0..4).filter(|&n| p.dims[n] == Some(psh::TextureDim::D2)).fold(0, |m, n| m | (LAYERED.get() & (1 << n))),
         ..Default::default()
     };
     let mut signed = [[false; 4]; 4];
@@ -2506,7 +2545,7 @@ impl Gpu {
                 visibility: wgpu::ShaderStages::FRAGMENT,
                 ty: wgpu::BindingType::Texture {
                     sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: crate::light_gpu::view_dimension(dim),
+                    view_dimension: peek_dimension(&program.pixel_options, n, crate::light_gpu::view_dimension(dim)),
                     multisampled: false,
                 },
                 count: None,

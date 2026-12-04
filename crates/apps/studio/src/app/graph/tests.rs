@@ -343,6 +343,56 @@ fn the_index_is_kept_and_read_again_until_the_tree_changes() {
     assert_eq!(third.maps["gamma"].tags.len(), 1);
 }
 
+/// The repository lists a tag once by its path, whatever the number of maps
+/// that hold it: three maps, two reading one content and one another, are one
+/// row of "3 maps" with two variants and how many maps share each.
+#[test]
+fn a_tag_in_three_maps_is_one_row_with_two_variants() {
+    let t = Temp::new("library-row");
+    let ix = built(&t);
+    let rows = ix.library();
+    let pixels: Vec<_> = rows
+        .iter()
+        .filter(|r| r.key == key(b"bitm", "objects\\pixels"))
+        .collect();
+    assert_eq!(pixels.len(), 1);
+    let r = pixels[0];
+    assert_eq!((r.maps.len(), r.variants), (3, 2));
+    let shared: Vec<(&str, usize)> = r
+        .copies
+        .iter()
+        .map(|c| (c.maps[0].as_str(), c.maps.len()))
+        .collect();
+    assert_eq!(shared, [("alpha", 2), ("beta", 1)]);
+    // Every tag of the tree is one row: 5 paths for 3 maps.
+    assert_eq!(rows.len(), 5);
+}
+
+/// Files that differ only in what ties them to their map are one asset in
+/// the catalogue, so one variant: here the two files of the pixels are one
+/// asset, read by all three maps.
+#[test]
+fn files_that_are_one_asset_are_one_variant() {
+    let t = Temp::new("library-assets");
+    let mut ix = built(&t);
+    let pixels = key(b"bitm", "objects\\pixels");
+    assert_eq!(ix.variants(&pixels).len(), 2);
+    for m in ["alpha", "beta", "gamma"] {
+        ix.assets.insert((m.to_owned(), pixels.clone()), "ab12".repeat(16));
+    }
+    ix.derive();
+    let v = ix.copies(&pixels);
+    assert_eq!(v.len(), 1);
+    assert_eq!(v[0].maps, ["alpha", "beta", "gamma"]);
+    assert_eq!(v[0].variant, None);
+    let row = ix.library().into_iter().find(|r| r.key == pixels).unwrap();
+    assert_eq!((row.maps.len(), row.variants), (3, 1));
+    // The hashes are kept with the Index and read again.
+    let text = ix.write("stamp");
+    let again = Index::read(&text, "stamp").unwrap();
+    assert_eq!(again.copies(&pixels), v);
+}
+
 #[test]
 fn a_tag_file_that_does_not_read_is_a_problem_and_a_node() {
     let t = Temp::new("problem");

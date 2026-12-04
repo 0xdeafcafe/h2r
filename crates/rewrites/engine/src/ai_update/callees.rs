@@ -45,6 +45,15 @@ const fn getter(entry: u32, name: &'static str, reads: StoreSet) -> Callee {
 const OBJECTS: StoreSet = StoreSet::of(&[StoreId::Objects]);
 const ACTOR: StoreSet = StoreSet::of(&[StoreId::Ai, StoreId::Objects]);
 
+/// The free tree `b8460`: its `bee60` ends the object's effects (`177610`) and deletes its
+/// lights (`c3260`) in the guest's arrays, so it writes both beside the AI's three.
+const FREE_TREE: Callee = Callee {
+    entry: 0x000b8460,
+    name: "obj_b8460",
+    reads: StoreSet::of(&[StoreId::Ai, StoreId::Objects, StoreId::Effects, StoreId::Lights]),
+    writes: StoreSet::of(&[StoreId::Ai, StoreId::Objects, StoreId::Rng, StoreId::Effects, StoreId::Lights]),
+};
+
 /// Every callee, in address order.
 pub const TABLE: &[Callee] = &[
     callee(0x000a7b30, "obj_a7b30"),
@@ -54,7 +63,7 @@ pub const TABLE: &[Callee] = &[
     callee(0x000b7930, "obj_b7930"),
     callee(0x000b7b40, "obj_b7b40"),
     callee(0x000b83b0, "obj_b83b0"),
-    callee(0x000b8460, "obj_b8460"),
+    FREE_TREE,
     callee(0x000b8540, "obj_b8540"),
     callee(0x000b8d30, "obj_b8d30"),
     callee(0x000b9a90, "obj_b9a90"),

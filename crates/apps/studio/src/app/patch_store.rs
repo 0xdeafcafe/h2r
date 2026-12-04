@@ -339,6 +339,45 @@ impl App {
         Ok((list, receipt))
     }
 
+    /// Makes the `set` patches of `tag` that `owned` names exactly `lines`
+    /// (`path`, value, `from`): the write target's other patches are left
+    /// alone, and the package is written only when its patches change. The
+    /// HUD bench's way of keeping a session's edits as patches
+    /// (`App::hud_sync_patches`).
+    pub fn patch_sets_replace(
+        &mut self,
+        tag: &str,
+        owned: impl Fn(&Patch) -> bool,
+        lines: Vec<(String, Value, Option<Value>)>,
+        label: &str,
+    ) -> Result<(), String> {
+        let pkg = self.patch_package(None);
+        let maps = self.default_maps(tag);
+        let mut made = Vec::new();
+        for (path, value, from) in &lines {
+            let mut line = ::workspace::edits::checked_line(tag, path, value)?;
+            if let Some(f) = from {
+                line.from = Some(SetLine::from_json("from", f)?.value);
+            }
+            made.push(line);
+        }
+        let held = self.patches_read(&pkg)?;
+        if made.is_empty() && !held.iter().any(|p| p.tag == tag && p.maps == maps && owned(p)) {
+            return Ok(());
+        }
+        self.patches_edit(&pkg, |list| {
+            list.retain(|p| !(p.tag == tag && p.maps == maps && owned(p)));
+            for line in made {
+                let id = patches::next_id(list);
+                let mut patch = Patch::set(&id, tag, maps.clone(), line);
+                patch.label = Some(label.to_owned());
+                list.push(patch);
+            }
+            Ok(())
+        })
+        .map(drop)
+    }
+
     /// The build receipt of package `pkg`: what each map gets.
     pub fn patch_receipt(&mut self, pkg: &str) -> Result<Receipt, String> {
         let list = self.patches_read(pkg)?;

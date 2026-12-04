@@ -32,6 +32,9 @@ pub const SHARED: [(&str, ResourceFile); 3] = [
     ("single_player_shared", ResourceFile::SinglePlayerShared),
 ];
 
+/// The brushes of a map of ours, in its package: `sources/<map>/blockout.yaml`.
+pub const BLOCKOUT_FILE: &str = "blockout.yaml";
+
 /// What the user asked for: a title, the map name it gives, and a kind.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
@@ -76,6 +79,9 @@ pub struct Report {
     pub name: String,
     pub title: String,
     pub kind: Kind,
+    /// The template the map was made from (`blockout.build` takes it
+    /// again).
+    pub template: String,
     pub base: String,
     pub scenario: String,
     pub pieces: Vec<PieceRow>,
@@ -85,6 +91,9 @@ pub struct Report {
     /// Entries per scenario block after the placements.
     pub placed: BTreeMap<String, usize>,
     pub notes: Vec<String>,
+    /// What the structure of brushes built (`blockout-build`), when the
+    /// template has one.
+    pub structure: Option<blockout_build::Report>,
     /// The modes the map starts (multiplayer).
     pub modes: Vec<Mode>,
     /// The squad, zone and order (campaign).
@@ -100,6 +109,9 @@ pub struct Built {
     pub description: String,
     pub session: Session,
     pub report: Report,
+    /// The brushes the structure was built from, as `blockout.yaml`
+    /// holds them ([`write`] saves it in the package).
+    pub structure: Option<blockout_build::Document>,
 }
 
 /// What [`write`] wrote.
@@ -148,13 +160,46 @@ pub fn build(
     build_over(template, req, &mut src, &base)
 }
 
+/// Opens the base map `base` from `disc` with the shared caches it leans
+/// on, as [`build`] does, and runs `read` over its tags: the gauges
+/// (`blockout.gauges`) read the base's biped and vehicles this way.
+pub fn open<R>(
+    base: &str,
+    disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
+    read: impl FnOnce(&mut dyn TagSource) -> Result<R>,
+) -> Result<R> {
+    let base_bytes =
+        disc(base).map_err(|e| Error::Base(format!("the base map {base}: {e}")))?;
+    let schema = Schema::builtin();
+    let mut shared = SharedFiles::default();
+    for (stem, file) in SHARED {
+        let Ok(bytes) = disc(stem) else {
+            continue;
+        };
+        let map = Map::from_reader(Cursor::new(bytes))
+            .map_err(|e| Error::Base(format!("the shared cache {stem}: {e}")))?;
+        shared
+            .set(schema, file, map)
+            .map_err(|e| Error::Base(format!("the shared cache {stem}: {e}")))?;
+    }
+    let map = Map::from_reader(Cursor::new(base_bytes))
+        .map_err(|e| Error::Base(format!("the base map {base}: {e}")))?;
+    let mut src = MapSource::new(schema, map, &mut shared).map_err(base_err)?;
+    read(&mut src)
+}
+
 /// The build key (see [`Report::key`]).
 pub fn build_key(template: &Template, req: &Request, base: &Base) -> String {
     let mut text = Vec::new();
     text.extend_from_slice(&crate::VERSION.to_le_bytes());
     text.extend_from_slice(&content_kit::stage::version().to_le_bytes());
     let t = serde_json::to_string(template).unwrap_or_default();
-    for part in [t.as_str(), req.name.as_str(), req.kind.name(), base.map.as_str()] {
+    let doc = template
+        .structure
+        .as_ref()
+        .and_then(|d| blockout_build::build::key(d).ok())
+        .unwrap_or_default();
+    for part in [t.as_str(), doc.as_str(), req.name.as_str(), req.kind.name(), base.map.as_str()] {
         text.extend_from_slice(&(part.len() as u64).to_le_bytes());
         text.extend_from_slice(part.as_bytes());
     }
@@ -176,7 +221,20 @@ pub fn build_over(
         return Err(Error::Name(format!("{:?} is not a map name", req.name)));
     }
 
-    // 1. The floor.
+    // 1. The floor, or the structure of brushes in its place.
+    let (brushed, structure) = match &template.structure {
+        Some(doc) if doc.has_structure() => {
+            let mut doc = doc.clone();
+            doc.map = req.name.clone();
+            doc.base = common.base.to_owned();
+            let starter = blockout_build::Starter::builtin()
+                .map_err(|e| Error::Structure(e.to_string()))?;
+            let built = blockout_build::build(&doc, &starter)
+                .map_err(|e| Error::Structure(e.to_string()))?;
+            (Some(built.brushed), Some((doc, built.report)))
+        }
+        _ => (None, None),
+    };
     let facts = Facts::read_for(src, &base.globals, common.biped)?;
     let layout = template.layout(facts.player)?;
     let scenario = common.scenario_path(&req.name);
@@ -249,6 +307,7 @@ pub fn build_over(
             scenario_edit,
             roots,
             key: key.clone(),
+            brushed,
         },
     )?;
 
@@ -256,25 +315,31 @@ pub fn build_over(
     let defs = template.defs();
     let headroom = forge_build::blockout::headroom(&floor.bytes)
         .map_err(|e| Error::Pieces(e.to_string()))?;
-    let installed = forge_build::blockout::install(&floor.bytes, &defs, false, headroom)
-        .map_err(|e| Error::Pieces(e.to_string()))?;
-    let rows = installed.report.palette_rows();
-    let mut pieces = Vec::new();
-    for p in &template.pieces {
-        let def = p.def().name();
-        let row = *rows
-            .get(&def)
-            .ok_or_else(|| Error::Pieces(format!("piece {}: {def} has no crate row", p.name)))?;
-        pieces.push(PieceRow {
-            name: p.name.clone(),
-            def,
-            row,
-            at: p.at,
-        });
-    }
-    let bytes = installed
-        .bytes
-        .ok_or_else(|| Error::Pieces("the block-out build added nothing".into()))?;
+    let crates = template.crates();
+    let (bytes, pieces, pieces_tag_memory) = if defs.is_empty() {
+        (floor.bytes.clone(), Vec::new(), 0)
+    } else {
+        let installed = forge_build::blockout::install(&floor.bytes, &defs, false, headroom)
+            .map_err(|e| Error::Pieces(e.to_string()))?;
+        let rows = installed.report.palette_rows();
+        let mut pieces = Vec::new();
+        for p in &crates {
+            let def = p.def().name();
+            let row = *rows.get(&def).ok_or_else(|| {
+                Error::Pieces(format!("piece {}: {def} has no crate row", p.name))
+            })?;
+            pieces.push(PieceRow {
+                name: p.name.clone(),
+                def,
+                row,
+                at: p.at,
+            });
+        }
+        let bytes = installed
+            .bytes
+            .ok_or_else(|| Error::Pieces("the block-out build added nothing".into()))?;
+        (bytes, pieces, installed.report.tag_memory)
+    };
 
     // 3. The placements.
     let (session, placed) = place(template, req, bytes)?;
@@ -288,13 +353,15 @@ pub fn build_over(
         name: req.name.clone(),
         title: req.title.clone(),
         kind,
+        template: template.name.clone(),
         base: base.map.clone(),
         scenario,
         pieces,
-        pieces_tag_memory: installed.report.tag_memory,
+        pieces_tag_memory,
         headroom,
         placed: placed.counts,
         notes: placed.notes,
+        structure: structure.as_ref().map(|(_, r)| r.clone()),
         modes,
         ai: written_ai,
         stage: floor.report,
@@ -305,6 +372,7 @@ pub fn build_over(
         description: template.description.clone(),
         session,
         report,
+        structure: structure.map(|(d, _)| d),
     })
 }
 
@@ -329,7 +397,7 @@ fn at(block: &str, at: [f32; 3], facing: f32) -> Place {
 /// from the world origin, every point as the template gives it.
 pub fn recipe(template: &Template, req: &Request) -> Result<Recipe> {
     let mut place = Vec::new();
-    for p in &template.pieces {
+    for p in &template.crates() {
         let mut x = at("crates", p.at, p.facing);
         x.tag = Some(p.def().tag_path());
         place.push(x);
@@ -410,7 +478,7 @@ pub fn place(template: &Template, req: &Request, bytes: Vec<u8>) -> Result<(Sess
             .any(|t| t.group.0 == group && t.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(path)))
     };
     let mut named: Vec<([u8; 4], String)> = template
-        .pieces
+        .crates()
         .iter()
         .map(|p| (*b"bloc", p.def().tag_path()))
         .collect();
@@ -441,10 +509,10 @@ pub fn place(template: &Template, req: &Request, bytes: Vec<u8>) -> Result<(Sess
 pub fn check(template: &Template, kind: Kind, sc: &scenario_edit::Scenario) -> Result<()> {
     use scenario_edit::BlockKind;
     let crates = sc.block(BlockKind::Crates).len();
-    if crates != template.pieces.len() {
+    let wanted = template.crates().len();
+    if crates != wanted {
         return Err(Error::Coverage(format!(
-            "{crates} crates for {} pieces",
-            template.pieces.len()
+            "{crates} crates for {wanted} pieces"
         )));
     }
     let starts = sc.block(BlockKind::StartingLocations).len();
@@ -519,6 +587,13 @@ pub fn write(built: &Built, data_root: &Path, replace: bool) -> Result<Written> 
     let report = serde_json::to_vec_pretty(&built.report)
         .map_err(|e| Error::Package(format!("the report: {e}")))?;
     content::store::write_atomic(&saved.dir.join("report.json"), &report).map_err(io)?;
+    if let Some(doc) = &built.structure {
+        let yaml = doc
+            .to_yaml()
+            .map_err(|e| Error::Package(format!("blockout.yaml: {e}")))?;
+        let at = saved.dir.join("sources").join(&req.name).join(BLOCKOUT_FILE);
+        content::store::write_atomic(&at, yaml.as_bytes()).map_err(io)?;
+    }
     Ok(Written {
         name: req.name.clone(),
         kind: req.kind,

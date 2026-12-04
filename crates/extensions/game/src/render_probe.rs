@@ -126,6 +126,25 @@ fn render_counters(summary: &timeline::phase::Summary) -> Value {
     Value::Object(counters)
 }
 
+/// What the headset's culls rejected (`native_render::vr_cull`):
+/// `render.stats`' `vr_cull`.
+#[cfg(feature = "gpu")]
+fn vr_cull() -> Option<agent_proto::VrCullStats> {
+    let c = native_render::vr_cull::counts();
+    Some(agent_proto::VrCullStats {
+        draws: c.draws,
+        head_over_ceiling: c.head_over_ceiling,
+        gathers: c.gathers,
+        clusters_found: c.clusters_found,
+        clusters_dropped: c.clusters_dropped,
+        windows_dropped: c.windows_dropped,
+        parts_seen: c.parts_seen,
+        parts_rejected: c.parts_rejected,
+        objects_seen: c.objects_seen,
+        objects_culled: c.objects_culled,
+    })
+}
+
 /// The UI's layout now (`render.stats`'s `ui`): the window, the menu's
 /// fit, how the HUD's corners anchor and the glyph pages' density.
 fn ui_stats() -> Option<agent_proto::UiStats> {
@@ -162,11 +181,19 @@ pub fn sources() -> agent::render::RenderSources {
         #[cfg(not(feature = "gpu"))]
         effects: Box::new(|| None),
         counters: Box::new(counters),
+        #[cfg(feature = "gpu")]
+        vr_cull: Box::new(vr_cull),
+        #[cfg(not(feature = "gpu"))]
+        vr_cull: Box::new(|| None),
         water: Box::new(water),
         #[cfg(feature = "gpu")]
         uploads: Box::new(uploads),
         #[cfg(not(feature = "gpu"))]
         uploads: Box::new(|| None),
+        #[cfg(feature = "gpu")]
+        targets: Box::new(targets),
+        #[cfg(not(feature = "gpu"))]
+        targets: Box::new(|| None),
     }
 }
 
@@ -176,6 +203,17 @@ pub fn sources() -> agent::render::RenderSources {
 fn uploads() -> Option<agent_proto::UploadStats> {
     let (writes, bytes) = gfx::ring::flushed();
     Some(agent_proto::UploadStats { writes, bytes })
+}
+
+#[cfg(feature = "gpu")]
+/// The renderer's live targets by kind (`native_render::target_stats`):
+/// `render.stats`' `targets`.
+fn targets() -> Option<std::collections::BTreeMap<String, agent_proto::TargetKindStats>> {
+    native_render::target_stats::snapshot().map(|t| {
+        t.into_iter()
+            .map(|(k, v)| (k.to_string(), agent_proto::TargetKindStats { count: v.count, bytes: v.bytes }))
+            .collect()
+    })
 }
 
 /// The water's counts (`render_bridge::water_stats`): `render.stats`'

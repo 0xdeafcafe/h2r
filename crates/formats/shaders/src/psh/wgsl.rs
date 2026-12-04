@@ -173,6 +173,17 @@ pub struct PixelOptions {
     /// program, byte for byte, and is left out of persisted keys.
     #[serde(default, skip_serializing_if = "is_false")]
     pub local_shadow: bool,
+    /// Stages (bit `i` for stage `i`) that peek a two-layer target: a plain
+    /// 2D projective fetch declared as `texture_2d_array<f32>` and sampled
+    /// at layer `xps_eye`, the eye `fs_stereo` takes from
+    /// `@builtin(view_index)` (0 in every other entry, so a per-eye
+    /// pipeline reads layer 0 of a one-layer array view). The stage's
+    /// texture is bound as a `D2Array` view. A stage that is a glyph atlas,
+    /// the sun's lightmap, a shadow map or not a plain 2D fetch cannot be
+    /// layered: the translation says so. Zero (the default) is retail's
+    /// program, byte for byte, and is left out of persisted keys.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub layered: u8,
 }
 
 impl PixelOptions {
@@ -876,6 +887,7 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
 
     // Texture bindings.
     let mut textures = [None; 4];
+    let mut layered = [false; 4];
     // `i` is the stage number: it indexes several per-stage arrays and names.
     for i in 0..4 {
         let mode = c.texture_modes[i];
@@ -897,7 +909,19 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
             }
         };
         textures[i] = Some(dim);
+        if options.layered & (1 << i) != 0 {
+            let plain = dim == TextureDim::D2
+                && options.shadow[i].is_none()
+                && sun_stage != Some(i)
+                && glyph & (1 << i) == 0;
+            if plain {
+                layered[i] = true;
+            } else {
+                g.warnings.push(format!("stage {i}: {} on a {dim:?} texture cannot be layered", mode.name()));
+            }
+        }
         let t = match dim {
+            TextureDim::D2 if layered[i] => "texture_2d_array<f32>",
             TextureDim::D2 => "texture_2d<f32>",
             TextureDim::D3 => "texture_3d<f32>",
             TextureDim::Cube => "texture_cube<f32>",
@@ -915,6 +939,13 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                 SUN_BINDINGS[0]
             );
         }
+    }
+
+    // A layered stage reads the layer of the eye the fragment is drawn for
+    // (every sun text, the stage's, an object's and a light's receiver,
+    // declares the same variable).
+    if layered.contains(&true) && !sun_frag {
+        s.push_str("var<private> xps_eye: u32 = 0u;\n");
     }
 
     // The marked stages that fetch a reflection from a cube.
@@ -992,8 +1023,9 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
         };
         let sample2 = |uv: &str| {
             let c = format!("({uv}) * xps.tex_scale[{i}].xy");
+            let layer = if layered[i] { ", xps_eye" } else { "" };
             bordered(
-                signed(format!("{func}(xps_tex{i}, xps_samp{i}, {c}{lod})")),
+                signed(format!("{func}(xps_tex{i}, xps_samp{i}, {c}{layer}{lod})")),
                 format!("vec3f({c}, 0.5)"),
             )
         };

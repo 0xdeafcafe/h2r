@@ -2707,18 +2707,20 @@ impl native_render::stage::Stage for ObjectsPass {
 
     /// Both eyes in one multiview pass (docs/rewrites/native-render/stereo-single-pass.md)
     /// when every draw reads its eye through the eye block
-    /// (`LitObjects::stereo_ready`) and, under Dynamic lighting, the world
+    /// (`LitObjects::stereo_ready`; the texture accumulation target is a
+    /// layered peek the frame graph copies both eyes' into,
+    /// [`native_render::object_program::ObjectPass::texaccum`]) and, under Dynamic lighting, the world
     /// stage of the run writes the sun's block for both eyes
     /// ([`native_render::stereo::single_pass::sun_block_stereo`]), and each
     /// draw's multiview pipeline is made: until then the eyes are walked
     /// apart.
     fn stereo(
         &mut self, device: &wgpu::Device, (color, depth): (wgpu::TextureFormat, wgpu::TextureFormat),
-        lighting: native_render::lighting::Lighting,
+        lighting: native_render::lighting::Lighting, _sharp_shadows: bool,
     ) -> bool {
         let sun_unshared = lighting == native_render::lighting::Lighting::Dynamic
             && !native_render::stereo::single_pass::sun_block_stereo();
-        if sun_unshared || self.texaccum.is_some() || self.draws.is_empty() {
+        if sun_unshared || self.draws.is_empty() {
             return false;
         }
         let mut lit = self.models.lit.lock().unwrap_or_else(|e| e.into_inner());
@@ -2853,7 +2855,7 @@ pub(crate) fn texaccum_level_at(
     if level.view.texture() == t.color.texture() || level.view.texture() == t.depth.texture() {
         return Err("object texture accumulation is an attachment");
     }
-    Ok(Some(Texaccum { view: &level.view, guest_size }))
+    Ok(Some(Texaccum { view: &level.view, layers: &level.layers, guest_size }))
 }
 
 /// The texture camera's picture a pass whose draws sample engine texture 18
@@ -2870,7 +2872,7 @@ pub(crate) fn camera_level(
     if level.view.texture() == t.color.texture() || level.view.texture() == t.depth.texture() {
         return Err("object texture camera is an attachment");
     }
-    Ok(Some(Texaccum { view: &level.view, guest_size: native_render::object_program::CAMERA_SIZE }))
+    Ok(Some(Texaccum { view: &level.view, layers: &level.layers, guest_size: native_render::object_program::CAMERA_SIZE }))
 }
 
 /// The texture accumulation target a pass whose draws sample it binds,

@@ -591,6 +591,10 @@ pub struct RenderStats {
     /// without the native renderer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effects: Option<EffectStats>,
+    /// What the headset's culls rejected since the game started
+    /// (`native_render::vr_cull`). Absent without the native renderer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vr_cull: Option<VrCullStats>,
     /// The frame-stats window's per-frame means of the render counters.
     pub counters: Value,
     /// The water: surfaces the loaded BSP holds, draws made and draws not
@@ -601,6 +605,46 @@ pub struct RenderStats {
     /// without the native renderer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub uploads: Option<UploadStats>,
+    /// The renderer's size-bound targets by kind (`scene`, `game`,
+    /// `unbound_depth`, `reflection`, `stereo`, `clouds`; `sets` counts the
+    /// live target sets, with no bytes), summed over the display's, each
+    /// eye's and the scope's. Absent without the native renderer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub targets: Option<BTreeMap<String, TargetKindStats>>,
+}
+
+/// `render.stats`' `vr_cull`: counts since the game started
+/// (docs/extensions/agent/agent-api-render.md, "`render.stats`").
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VrCullStats {
+    /// Two-eye headset draws.
+    pub draws: u64,
+    /// Draws whose head motion over `cull.latency_ms` passed `cull.ceiling_deg`.
+    pub head_over_ceiling: u64,
+    /// Main-view gathers published to the guest's visibility struct.
+    pub gathers: u64,
+    /// Clusters the flood found, summed over the gathers.
+    pub clusters_found: u64,
+    /// Clusters left out at the struct's 128 regions.
+    pub clusters_dropped: u64,
+    /// Windows left out at the struct's 512 slots.
+    pub windows_dropped: u64,
+    /// Resident world parts the CPU selection tested.
+    pub parts_seen: u64,
+    /// Parts it rejected.
+    pub parts_rejected: u64,
+    /// Objects the model stage packed in headset draws.
+    pub objects_seen: u64,
+    /// Objects its frustum culled.
+    pub objects_culled: u64,
+}
+
+/// One kind of `render.stats`' `targets`: live textures and their bytes
+/// (every mip level and layer).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TargetKindStats {
+    pub count: u64,
+    pub bytes: u64,
 }
 
 /// `render.stats`' `uploads`: what the upload rings (`gfx::ring`) handed

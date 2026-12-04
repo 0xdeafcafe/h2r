@@ -655,6 +655,16 @@ impl Clouds {
         NOISE_PASSES
     }
 
+    /// The bytes of the size-bound targets: the march, the front and the
+    /// two history textures.
+    pub(crate) fn bytes(&self) -> u64 {
+        use crate::target_stats::texture_bytes;
+        self.sized.as_ref().map_or(0, |s| {
+            3 * texture_bytes(CLOUD_FORMAT, s.march, 1, 1)
+                + texture_bytes(FRONT_FORMAT, s.march, 1, 1)
+        })
+    }
+
     fn sized(&mut self, device: &wgpu::Device, scene: (u32, u32)) -> &mut Sized {
         if self.sized.as_ref().is_none_or(|s| s.scene != scene) {
             let march = march_size(scene);

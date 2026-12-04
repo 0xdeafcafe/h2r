@@ -7,6 +7,7 @@
 use dear_imgui_rs::{SliderFlags, StyleColor, StyleVar, Ui};
 
 use super::layers;
+use crate::app::blockout_tools;
 use crate::app::bsp_areas::{AreaAction, AreaMode};
 use crate::app::{Action, App};
 use crate::camera::{MAX_SPEED, MIN_SPEED};
@@ -22,6 +23,12 @@ enum Tool {
     /// geometry (`app::bsp_areas`). The active one is the accent button.
     Objects,
     Geometry,
+    /// Block-out mode: the level's brushes on a grid (`app::blockout`).
+    Blockout,
+    /// New block-out brushes subtract: form cut (`Blockout::new_cut`).
+    BlockoutCut,
+    /// The block-out brush tool the next gesture draws with: a list.
+    BlockoutBrush,
     Move,
     Rotate,
     Scale,
@@ -51,9 +58,12 @@ enum Group {
 }
 
 impl Tool {
-    const ALL: [Tool; 19] = [
+    const ALL: [Tool; 22] = [
         Tool::Objects,
         Tool::Geometry,
+        Tool::Blockout,
+        Tool::BlockoutCut,
+        Tool::BlockoutBrush,
         Tool::Move,
         Tool::Rotate,
         Tool::Scale,
@@ -75,11 +85,11 @@ impl Tool {
 
     /// How many of [`Self::ALL`], from its start, edit the level: the ones
     /// the Game panel's picture has too.
-    const EDITING: usize = 13;
+    const EDITING: usize = 16;
 
     fn group(self) -> Group {
         match self {
-            Tool::Objects | Tool::Geometry => Group::Mode,
+            Tool::Objects | Tool::Geometry | Tool::Blockout | Tool::BlockoutCut | Tool::BlockoutBrush => Group::Mode,
             Tool::Move | Tool::Rotate | Tool::Scale | Tool::Axes => Group::Transform,
             Tool::Snap | Tool::Options => Group::Snap,
             Tool::Place | Tool::Volume | Tool::Delete | Tool::Duplicate => Group::Place,
@@ -98,6 +108,9 @@ impl Tool {
         match self {
             Tool::Objects => "Move objects",
             Tool::Geometry => "Edit area geometry",
+            Tool::Blockout => "Block-out: lay brushes on a grid",
+            Tool::BlockoutCut => "Block-out: new brushes cut",
+            Tool::BlockoutBrush => "Block-out: brush tool",
             Tool::Move => "Move",
             Tool::Rotate => "Rotate",
             Tool::Scale => "Scale",
@@ -197,11 +210,9 @@ fn row(
     if shown > 0 {
         gap(ui, true);
     }
-    if ui.button_with_size("...##toolbar-more", [theme::TOOL_BUTTON, ui.frame_height()]) {
-        ui.open_popup("##toolbar-more");
-    }
+    let more = super::controls::menu(ui, "", "toolbar-more", "");
     describe(ui, hint, "More tools");
-    if let Some(_popup) = ui.begin_popup("##toolbar-more") {
+    if let Some(_popup) = more {
         for &tool in &tools[shown..] {
             draw_tool(ui, app, viewport, actions, hint, tool);
             ui.same_line();
@@ -239,6 +250,38 @@ fn draw_tool(
             let id = if tool == Tool::Objects { "##area-objects" } else { "##area-geometry" };
             if button(ui, hint, glyph, id, mode.hint(), on) && !on {
                 actions.push(Action::Area(AreaAction::Mode(mode)));
+            }
+        }
+        Tool::Blockout => {
+            let on = app.blockout.on;
+            let tip = "Block-out: drag on the grid to place a box, click a brush to pick it";
+            if button(ui, hint, icon::MAP, "##blockout-mode", tip, on) {
+                if let Err(e) = app.blockout_set_mode(!on, None) {
+                    app.info(format!("block-out: {}", e.message));
+                }
+            }
+        }
+        Tool::BlockoutCut => {
+            let off = ui.begin_disabled_with_cond(!app.blockout.on);
+            let tip = "Block-out: new brushes cut a hole in the others; off, they are solid";
+            if button(ui, hint, icon::KNIFE, "##blockout-cut", tip, app.blockout.new_cut) {
+                app.blockout.new_cut = !app.blockout.new_cut;
+            }
+            drop(off);
+        }
+        Tool::BlockoutBrush => {
+            let off = ui.begin_disabled_with_cond(!app.blockout.on);
+            let tip = format!("Block-out brush: {} (a list of the tools)", app.blockout.tool);
+            if list_button(ui, hint, icon::PLUS, "##blockout-brush", &tip, false) {
+                ui.open_popup("##toolbar-blockout-brush");
+            }
+            drop(off);
+            if let Some(_popup) = ui.begin_popup("##toolbar-blockout-brush") {
+                for name in blockout_tools::TOOLS {
+                    if ui.selectable_config(name).selected(app.blockout.tool == name).build() {
+                        app.blockout.tool = name.to_owned();
+                    }
+                }
             }
         }
         Tool::Move => gizmo(ui, viewport, hint, GizmoOp::Translate, icon::MOVE, "Move (W)"),
@@ -356,7 +399,7 @@ fn snap(ui: &Ui, viewport: &mut ViewportView, hint: &mut Option<String>) {
         snap.angle.then_some(snap.angle_step),
     );
     // The space keeps the glyph out of Dear ImGui's `###`.
-    if button(ui, hint, "# ", "Snap", &tip, snap.grid || snap.angle) {
+    if list_button(ui, hint, "# ", "Snap", &tip, snap.grid || snap.angle) {
         ui.open_popup("##toolbar-snap");
     }
     if let Some(_popup) = ui.begin_popup("##toolbar-snap") {
@@ -385,7 +428,7 @@ fn place(ui: &Ui, app: &App, viewport: &mut ViewportView, hint: &mut Option<Stri
             || "Place at the next click on the level".to_owned(),
             |(_, name)| format!("Placing {name}: click on the level"),
         );
-    if button(ui, hint, icon::PLUS, "Place", &tip, armed.is_some()) {
+    if list_button(ui, hint, icon::PLUS, "Place", &tip, armed.is_some()) {
         ui.open_popup("##toolbar-place");
     }
     if let Some(_popup) = ui.begin_popup("##toolbar-place") {
@@ -406,7 +449,7 @@ fn place(ui: &Ui, app: &App, viewport: &mut ViewportView, hint: &mut Option<Stri
 fn speed(ui: &Ui, app: &App, actions: &mut Vec<Action>, hint: &mut Option<String>) {
     let mut speed = app.fly_speed();
     let tip = format!("Camera speed: {speed:.1} u/s (wheel while flying)");
-    if button(ui, hint, icon::RUN, "Camera speed", &tip, false) {
+    if list_button(ui, hint, icon::RUN, "Camera speed", &tip, false) {
         ui.open_popup("##toolbar-speed");
     }
     if let Some(_popup) = ui.begin_popup("##toolbar-speed") {
@@ -427,7 +470,7 @@ fn speed(ui: &Ui, app: &App, actions: &mut Vec<Action>, hint: &mut Option<String
 fn camera(ui: &Ui, app: &mut App, hint: &mut Option<String>) {
     let mode = app.pairing.camera.mode;
     let tip = format!("Camera: {}", mode.label());
-    if button(ui, hint, icon::EYE, "Camera mode", &tip, false) {
+    if list_button(ui, hint, icon::EYE, "Camera mode", &tip, false) {
         ui.open_popup("##toolbar-camera");
     }
     if let Some(_popup) = ui.begin_popup("##toolbar-camera") {
@@ -446,7 +489,7 @@ fn camera(ui: &Ui, app: &mut App, hint: &mut Option<String>) {
 
 fn shading(ui: &Ui, app: &App, actions: &mut Vec<Action>, hint: &mut Option<String>) {
     let tip = format!("Shading: {}", app.lighting.name());
-    if button(ui, hint, icon::ZAP, "Shading", &tip, false) {
+    if list_button(ui, hint, icon::ZAP, "Shading", &tip, false) {
         ui.open_popup("##toolbar-shading");
     }
     if let Some(_popup) = ui.begin_popup("##toolbar-shading") {
@@ -464,20 +507,26 @@ fn shading(ui: &Ui, app: &App, actions: &mut Vec<Action>, hint: &mut Option<Stri
 
 /// An icon button. `id` is its stable script target, `tip` its one-line
 /// tooltip and the status bar's hint.
-fn button(
+fn button(ui: &Ui, hint: &mut Option<String>, glyph: &str, id: &str, tip: &str, active: bool) -> bool {
+    tool_button(ui, hint, glyph, id, tip, active, false)
+}
+
+/// A [`button`] that opens a list: its corner is marked
+/// (docs/apps/studio/frame.md, "Controls").
+fn list_button(ui: &Ui, hint: &mut Option<String>, glyph: &str, id: &str, tip: &str, active: bool) -> bool {
+    tool_button(ui, hint, glyph, id, tip, active, true)
+}
+
+fn tool_button(
     ui: &Ui,
     hint: &mut Option<String>,
     glyph: &str,
     id: &str,
     tip: &str,
     active: bool,
+    opens: bool,
 ) -> bool {
-    let tone = active.then(|| ui.push_style_color(StyleColor::Button, theme::ACCENT));
-    let clicked = ui.button_with_size(
-        format!("{glyph}##{id}"),
-        [theme::TOOL_BUTTON, ui.frame_height()],
-    );
-    drop(tone);
+    let clicked = super::controls::tool(ui, glyph, id, active, opens);
     describe(ui, hint, tip);
     clicked
 }

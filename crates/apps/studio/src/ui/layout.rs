@@ -98,7 +98,7 @@ impl Keys {
             render_passes: key("render-passes", icon::EYE, "Render passes"),
             bench: key("bench", icon::RUN, "Bench"),
             cinematics: key("cinematics", icon::RUN, "Cinematics"),
-            bytes: key("tag-bytes", icon::INFO, "Data and bytes"),
+            bytes: key("bench-bytes", icon::INFO, "Bytes"),
             rules: key("rules-script", icon::FILE, "Game type script"),
             variants: ToolWindows::new(
                 ("variants-list", "Variants"),

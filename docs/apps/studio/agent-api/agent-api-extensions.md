@@ -210,6 +210,31 @@ the window and the API stay one path.
   option, or no checkout is `REFUSED`; options that are not a list of
   `{value, label}` are `INVALID_PARAMS`
   (docs/extensions/game/adding-ui.md "Add a setting row").
+  `ui.setting.list {page, key, source, max, choices, title?, number?,
+  page_id?}` (same file) writes or replaces the `lists:` entry `key`:
+  `max` slots from the next free number, each of `choices` options a feed
+  fills from the game's list `source`. It answers `{path, page, page_id,
+  number, slots, replaced, item_added}`; a list the build refuses (no
+  slots, one choice, more than 64 slots or 16 choices) is `REFUSED`.
+- **The Screen bench (benches.md, "2. Screen").** `api/ui_rules.rs`
+  registers `UiRules`: `ui.screen.new {name, title?, actions}` makes a
+  screen of ours that draws from its doc alone, a floating menu
+  (`layout: moved`, `backing: none`) with `actions` of `{text, open}` or
+  `{text, act}`; it writes `content/ui/screens/<name>.yaml`, lists the
+  file in the `screens` item of `content/ui/package.toml` and puts the
+  screen in `ui.screens`, so `ui.pick` and `ui.render` show it. A taken
+  name, an action with both or neither of `open` and `act`, or a doc the
+  build refuses is `REFUSED`. `ui.flow {screen}` answers `{opens,
+  opened_by, over}` from the screens' docs (the checkout's files over the
+  baked ones). `ui.rule.check {screen?, rule?}` holds the owner's three
+  rules: `ui.rule.arrows` (a row of kind `value`, or text drawn with
+  arrows), `ui.rule.icon` (an `art/icon-*.png` that is not one white
+  colour on alpha) and `ui.rule.copy` (a doubled, leading, trailing or
+  missing space); every finding is an error with the screen, the row or
+  file and the path. `ui.rule.fix {rule, screen, row?}` makes a value
+  row a picker (`kind: pick`, which opens the value picker dialog) or
+  tidies a screen's spaces, and writes the file; an icon is regenerated
+  or opened in Pixels, so its fix is `REFUSED`.
 - **HUDs (studio-hud, landed).** `api/hud.rs`: `hud.list` opens a map of
   the source (or a package) in the HUD tool and lists its `nhdt` tags
   and who names them; `hud.read` shows one and gives its widgets
@@ -220,10 +245,35 @@ the window and the API stay one path.
   state's screen mode; `hud.render` and `hud.check` draw at a `state`
   (mode, shield, body, grenade, frags, plasmas, rounds, heat, battery,
   zoomed, gate, words, inputs; `Action::HudState`) and give the PNG and
-  the checks' findings; `hud.save_as` is `Action::HudSaveAs`, never over
-  the source or into Git. `doc.*` with `"doc": "hud"` undoes, redoes,
-  diffs (patches by widget and field) and saves the same session. String
+  the checks' findings. An edit is a patch of the write target: after
+  `hud.set`, `hud.move`, a field panel write, an undo or a redo,
+  `App::hud_sync_patches` makes the `set` patches (label `HUD`, over the
+  tag's default maps, `from` the map's value) for each field that differs
+  from the map, and a field back at the map's value has none; a drag
+  waits for its last step. No method writes a map, and `hud.save_as` is
+  gone (`doc.save` and `doc.save_as` of the HUD are `REFUSED`, pointing at
+  `patches.list`). `doc.*` with `"doc": "hud"` undoes, redoes and diffs
+  (patches by widget and field) the same session. `hud.state {state?}`
+  reads or sets the state the picture draws at, with no map open. String
   IDs are the Tags tool's to edit (`REFUSED`).
+- **The HUD bench's kit elements (benches.md, "1. HUD").** `api/hud_kit.rs`
+  registers `HudKit` over the checkout's `content/<package>/huds/*.hud.yaml`:
+  `hud.kit.list` (name, package, file, elements, a file's reading error),
+  `hud.kit.read {hud}` (each element's place, art, `why` and `differs`, the
+  fields that depart from the retail widget its art copies: anchor and
+  registration, read from the kit's synthetic map), `hud.kit.set {hud,
+  element, field, value}` (a dotted path as `at.full` or `why`; the file is
+  read as a kit HUD before it is written, so a value the kit refuses is
+  `REFUSED` and the file stays; the comment lines at the top of the file are
+  kept, comments between elements are not), `hud.kit.new {hud, id, template,
+  kind?, package?}` (an element made from the template `<hud>:<widget>`,
+  copying its anchor, offsets and registration; no blank element; a new HUD
+  needs `package` and is listed as a `hud` item of its manifest) and
+  `hud.kit.render {hud, state?, mode?, out?}` (the Draft: the kit's preview
+  over the retail player HUD, a PNG outside Git). `check.run`'s `hud.kit`
+  adds `hud.kit.differs` for a departure of a checkout HUD with no `why:`
+  (the HUDs the build carries are checked against the disc by `h2 hud
+  sheet`).
 - **Modeling (studio-modeling, landed in part).** `api/geometry.rs`:
   `geometry.list` gives the open map's structure clusters and instanced
   definitions, every `coll` BSP (`coll_bsp:…`) and, with `model`, a render
@@ -443,7 +493,7 @@ side is `REFUSED`, no map `NO_DOCUMENT`. Tests: `api/tests/siege_tests.rs`.
 
 ## New maps
 
-`map.new {name, kind?, replace?}` (`api/new_map.rs`) is File > New map
+`map.new {name, kind?, template?, replace?}` (`api/new_map.rs`) is File > New map
 ([editor.md](../editor.md), "New maps"). It builds a starter map over the open
 Halo 2 source and writes it as a derived package, waits for the build, then
 opens the map.
@@ -452,6 +502,7 @@ opens the map.
 |---|---|
 | `name` | the title; the map name is its lowercase form, `_` for spaces (`Big Yard` is `big_yard`) |
 | `kind` | `multiplayer` (default) or `campaign` |
+| `template` | `courtyard` (default) or `empty`: a template of `content/new-map`; its `structure` is the block-out document built into the level, its `pieces` are placed crates |
 | `replace` | overwrite a package of that name |
 
 It answers `{name, kind, dir, map_id, scenario, opened}`. Pass `map_id`
@@ -469,6 +520,27 @@ Boot check for a multiplayer map, on the game's agent API:
 h2 studio map.new '{"name":"Courtyard"}'      # answers map_id
 h2 agent maps.load '{"map_id":"<map_id>"}'    # a Slayer game on it
 ```
+
+The block-out document is saved as `sources/<map>/blockout.yaml`.
+
+### Block-out
+
+Provider `api/blockout_doc.rs` (feature `blockout-build`). Tests: `api/tests/blockout_doc_tests.rs`.
+
+| Method | Answers |
+|---|---|
+| `blockout.gauges {at?}` | the figures read from the base map's biped and vehicles (jump velocity, stand and crouch height, radius, slope, max speed), what jump and Warthog sizes they allow, and the overlay at `at`; gravity, step and vehicle width, height and turn are null with `needs` until `blockout.measure` is given them |
+| `blockout.measure {...}` | records measured gravity, step and vehicle sizes for the session |
+| `blockout.get` | the open map's block-out document |
+| `blockout.build {doc?}` | builds the document to a brushed structure and collision and answers the report (faces, buried faces, problems) |
+| `blockout.mode {on?, map?, select?}` | turns block-out mode on or off, picks a brush, and answers the mode, the package, the brush count, the grid, whether the gauges are read and the Draft preview of the last build; while it is on the window's Undo and Redo take the document's steps |
+| `blockout.add {kind \| shape, size?, at, yaw?, form?, faces?, group?, param?, id?}` | adds a brush at the end of the document (`kind`: box, floor, wall, ramp, stairs, platform, cover, pillar, arch, rock); answers `{id, name, brush, verdicts, preview, waits}` |
+| `blockout.set {id, ...}`, `blockout.remove {id \| group}` | changes a brush, or removes one or a group; answers the brush or the ids removed, with `preview` and `waits` |
+| `blockout.place {tool, from, to?}`, `blockout.group {ids, group?}`, `blockout.move {id \| group, by, whole?}` | a brush tool's gesture (what the pointer makes; snaps apply), brushes put in or out of a group, a brush or group moved; each one undo step, answered with `preview` and `waits` |
+
+Each of `add`, `set` and `remove` is one undo step, writes `blockout.yaml` before it counts, and rebuilds the Draft preview (`blockout_build::build`); the map is rebuilt by `blockout.build`. Provider `api/blockout_edit.rs`; tests `api/tests/blockout_edit_tests.rs`.
+
+A bad document is `INVALID_PARAMS`, an unpicked `starter/<name>` material or no source is `REFUSED`, no map `NO_DOCUMENT`, a failed build `FAILED`.
 
 Tests: `starter-map/src/tests.rs` (the template, the coverage of every
 mode, each piece's collision, the placements on an invented map, the

@@ -33,6 +33,27 @@ fn here_share(h: &Headless, here: &str, bench: &str) -> f32 {
     left / (left + right)
 }
 
+/// Example gauges for block-out mode's shot: the figures of the doc's mockup, not read from a disc.
+fn example_gauges() -> blockout_build::Gauges {
+    use blockout_build::gauges::{Measured, Vehicle, VehicleMeasure};
+    blockout_build::Gauges {
+        biped: "example".into(),
+        stand: 0.72,
+        crouch: 0.50,
+        radius: 0.14,
+        jump_velocity: 1.2,
+        slope_degrees: 45.0,
+        run_speed: 1.9,
+        vehicles: vec![Vehicle {
+            name: "warthog".into(),
+            tag: "example".into(),
+            bound_radius: 1.0,
+            measure: VehicleMeasure { width: Some(1.8), height: Some(1.5), turn: Some(5.6) },
+        }],
+        measured: Measured { gravity: Some(1.2), ..Measured::default() },
+    }
+}
+
 fn hop(app: &mut App, a: Address, lens: &str, scope: Scope) {
     app.frame.chain.hop(Link { address: a, lens: lens.into(), selection: None, scope });
 }
@@ -47,6 +68,14 @@ fn shot(h: &mut Headless, app: &mut App, dir: &Path, name: &str) {
     for id in ["studio-bar", "studio-chain", "drawer-row"] {
         assert!(rect(h, id).is_some(), "{name}: no {id}");
     }
+    // Every control is one of the kinds and looks like it ("Controls").
+    let mut found = crate::ui::controls::check(&h.scene.items, &h.controls);
+    found.extend(crate::ui::controls::check_chips(&h.chips));
+    // No text of the World's overlay over another, or off its picture, and
+    // no empty kind listed while Show empty kinds is off.
+    found.extend(crate::ui::controls::check_overlay(&h.overlay, rect(h, "viewport")));
+    found.extend(crate::ui::controls::check_empty_kinds(&h.scene.items, h.studio.outline_empty));
+    assert!(found.is_empty(), "{name}: {found:#?}");
 }
 
 #[test]
@@ -77,16 +106,128 @@ fn the_frame_screens_render_with_one_shape() {
     app.wait_index();
     assert_eq!(app.loaded_map(), Some("example"));
 
-    // Placing, Here at 75 %: a placement picked in Here is the chain's link.
+    // Opened a level (frame.md, "Opening a level"): Here is the whole
+    // map, the Bench its scenario, the chain's first link.
+    shot(&mut h, &mut app, &dir, "0-opened-a-level");
+    let link = app.frame.chain.current().expect("the scenario's link");
+    assert!(
+        matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"scnr"),
+        "{}",
+        link.address
+    );
+    assert_eq!(app.scenario_link(), Some(0));
+    assert!(rect(&h, "bench-scenario").is_some(), "the scenario's own lens");
+    assert!(rect(&h, "viewport").is_some(), "Here is the map");
+    // Opened, the World is framed on the level (`Session::frame_all`: the
+    // angled view from above), not left on the default camera.
+    assert_eq!(app.session.camera().pitch, 0.85, "opening a level frames all of it");
+
+    // Block-out mode (blockout.md, "The block-out tools"): the courtyard's
+    // brushes over the grid, with the gauges stood at the origin and the
+    // Draft built (drawn by the viewport's renderer). Nothing is picked: the
+    // Outline has its Block-out kind and the Bench stays on the level.
+    // Example gauges: no disc here.
+    {
+        let doc = starter_map::Template::named("courtyard")
+            .expect("the courtyard template")
+            .structure
+            .expect("a structure");
+        app.blockout.open_in_memory("yard", doc, Some(example_gauges()));
+        *app.session.camera_mut() = scenario_edit::geometry::Camera {
+            target: [0.0, 0.0, 0.0],
+            distance: 26.0,
+            ..Default::default()
+        };
+        shot(&mut h, &mut app, &dir, "0b-block-out");
+        assert!(
+            app.blockout.preview.built.is_some(),
+            "the courtyard builds for the Draft preview: {:?}",
+            app.blockout.preview.error
+        );
+        let labels = |h: &Headless, what: &str| -> Vec<String> {
+            h.scene.items.iter().filter(|i| i.label.contains(what)).map(|i| i.label.clone()).collect()
+        };
+        assert!(!labels(&h, "blockout-mode").is_empty(), "the tool strip has the mode");
+        assert!(!labels(&h, "blockout-cut").is_empty(), "and the Cut tool");
+        assert!(labels(&h, "blockout-strip").is_empty(), "no strip over the World");
+        assert!(rect(&h, "bench-brush").is_none(), "nothing picked, no brush bench");
+        assert!(rect(&h, "viewport").is_some(), "the World is still drawn");
+
+        // The ramp picked: a hop to its node, whose bench holds its form,
+        // material and size, and whose row the Outline marks.
+        app.blockout.selected = Some("ramp".into());
+        shot(&mut h, &mut app, &dir, "0c-block-out-brush");
+        assert_eq!(
+            app.frame.chain.current().map(|l| l.address.clone()),
+            Some(crate::app::blockout_bench::address("yard", "ramp")),
+            "a picked brush is a hop to its node"
+        );
+        assert!(rect(&h, "bench-brush").is_some(), "the brush's bench");
+        for id in ["brush-form", "brush-material", "brush-size-0", "brush-size-2"] {
+            assert!(!labels(&h, id).is_empty(), "the brush bench draws {id}: {:?}", labels(&h, "brush"));
+        }
+        assert!(!labels(&h, "brush-ramp").is_empty(), "the Outline lists the ramp under Block-out");
+        assert!(rect(&h, "viewport").is_some(), "the World is still drawn");
+        for id in ["brush-group", "brush-snap-face", "brush-snap-gauge"] {
+            assert!(!labels(&h, id).is_empty(), "the brush bench draws {id}: {:?}", labels(&h, "brush"));
+        }
+        assert!(!labels(&h, "blockout-brush").is_empty(), "the tool strip has the brush tool's list");
+
+        // Each brush tool made its brush by its gesture (the same function
+        // the pointer calls), picked it, and the frame still passes the gate.
+        let tools: [(&str, [f32; 2], [f32; 2], &str); 11] = [
+            ("floor", [-6.0, -6.0], [-3.0, -3.0], "floor_plate"),
+            ("wall", [-6.0, 4.0], [-2.0, 4.0], "wall"),
+            ("ramp", [2.0, -8.0], [6.0, -8.0], "ramp"),
+            ("wedge", [2.0, -5.0], [4.0, -5.0], "wedge"),
+            ("stairs", [2.0, 6.0], [6.0, 6.0], "stairs"),
+            ("platform", [-2.0, 6.0], [0.0, 8.0], "block"),
+            ("cover", [-6.0, 7.0], [-6.0, 7.0], "block"),
+            ("pillar", [8.0, 0.0], [8.0, 0.0], "cylinder"),
+            ("arch", [8.0, 3.0], [8.0, 3.0], "arch"),
+            ("rock", [8.0, 6.0], [8.0, 6.0], "boulder"),
+            ("bridge", [-8.0, -1.0], [-4.0, -1.0], "block"),
+        ];
+        for (tool, from, to, shape) in tools {
+            let (ids, _) = app.blockout_place(tool, from, to).unwrap_or_else(|e| panic!("{tool}: {e}"));
+            let made = app.blockout.doc().and_then(|d| d.brush(&ids[0])).expect("the brush is in the document");
+            assert_eq!(made.shape.name(), shape, "{tool}");
+            assert_eq!(app.blockout.selected.as_deref(), Some(ids[0].as_str()));
+            shot(&mut h, &mut app, &dir, &format!("0e-block-out-{tool}"));
+            assert!(rect(&h, "bench-brush").is_some(), "{tool}: the new brush's bench");
+            assert!(app.blockout.preview.built.is_some(), "{tool}: still builds: {:?}", app.blockout.preview.error);
+        }
+        // The bridge is a group of three: the Outline has its node and the bench its name.
+        assert!(!labels(&h, "bridge-1  (3)").is_empty(), "the bridge is a group node in the Outline");
+
+        // Leaving the mode drops the pick and the bench goes back to the level.
+        app.blockout_set_mode(false, None).expect("the mode turns off");
+        shot(&mut h, &mut app, &dir, "0d-block-out-off");
+        assert!(rect(&h, "bench-brush").is_none(), "leaving the mode leaves the brush's bench");
+        assert!(rect(&h, "bench-scenario").is_some(), "the level's own lens is back");
+    }
+
+    // Placing, Here at 75 %: a placement picked in Here is a hop from the
+    // scenario.
     app.frame.split = Split::Wide;
     let first = {
         let s = app.session.scenario().expect("the map's scenario");
         crate::app::places::places("example", s).into_iter().next().expect("a placement")
     };
     app.dispatch(Action::Select(Some((first.kind, first.index))));
+    // The Outline searched for the weapon: one tag placed twice is one
+    // row, "blaster ×2", and no row repeats its block's type as a chip.
+    app.filter = "blaster".into();
     shot(&mut h, &mut app, &dir, "2-placing-here-75");
+    assert!(
+        h.scene.items.iter().any(|i| i.label.contains("blaster \u{d7}2")),
+        "the two blasters fold: {:?}",
+        h.scene.items.iter().filter(|i| i.window.contains("outliner")).map(|i| &i.label).collect::<Vec<_>>()
+    );
+    app.filter.clear();
     let link = app.frame.chain.current().expect("the placement's link");
     assert_eq!(link.address, first.address());
+    assert_eq!(app.frame.chain.cursor, Some(1), "after the scenario");
     let share = here_share(&h, "viewport", "bench-head");
     assert!(share > 0.6, "Here at 75 %: World is wide, {share}");
 
@@ -94,7 +235,7 @@ fn the_frame_screens_render_with_one_shape() {
     app.frame.split = Split::Narrow;
     hop(&mut app, tag(b"weap", "objects\\test\\blaster"), "primary", Scope::Level("example".into()));
     shot(&mut h, &mut app, &dir, "3-tag-data-here-20");
-    assert_eq!(app.frame.chain.links.len(), 2);
+    assert_eq!(app.frame.chain.links.len(), 3);
     let share = here_share(&h, "viewport", "bench-head");
     assert!(share < 0.3, "Here at 20 %: {share}");
 
@@ -102,13 +243,13 @@ fn the_frame_screens_render_with_one_shape() {
     app.frame.split = Split::Half;
     hop(&mut app, tag(b"bitm", "objects\\pixels"), "primary", Scope::Level("example".into()));
     shot(&mut h, &mut app, &dir, "4-bitmap");
-    assert_eq!(app.frame.chain.links.len(), 3);
+    assert_eq!(app.frame.chain.links.len(), 4);
 
     // Back along the chain: the weapon's bench again, nothing closed.
     app.frame.chain.back(None).unwrap();
     shot(&mut h, &mut app, &dir, "5-back-to-tag");
-    assert_eq!(app.frame.chain.links.len(), 3);
-    assert_eq!(app.frame.chain.cursor, Some(1));
+    assert_eq!(app.frame.chain.links.len(), 4);
+    assert_eq!(app.frame.chain.cursor, Some(2));
 
     // Library in the drawer.
     app.frame.drawer = Some(Drawer::Library);

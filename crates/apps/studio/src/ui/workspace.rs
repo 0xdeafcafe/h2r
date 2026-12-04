@@ -75,6 +75,8 @@ pub fn first_start(
         let _title = ui.push_font(fonts.title);
         ui.text("Studio: first start");
     }
+    // What each part of the window is for, once it fills.
+    ui.text_disabled("Here: the map.   Bench: what you opened.   Library: every tag (Cmd+L).");
     ui.spacing();
     let path = PathBuf::from(st.disc.trim());
     if !st.disc.trim().is_empty() && st.summary.as_ref().is_none_or(|(p, _)| *p != st.disc) {

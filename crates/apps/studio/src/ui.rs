@@ -5,6 +5,7 @@
 //! kind of asset. Document edits go back to [`App`] as [`Action`]s.
 
 mod bar;
+pub(crate) mod controls;
 mod chain_row;
 mod console;
 pub mod interact;
@@ -17,6 +18,7 @@ mod layout;
 pub mod library;
 mod source_view;
 mod toolbar;
+mod blockout;
 pub(crate) mod tool_options;
 pub(crate) mod inspector;
 mod areas;
@@ -156,6 +158,8 @@ pub struct Studio {
     log_seen: usize,
     /// The trigger volume the Scene tab last brought into view.
     volume_shown: Option<usize>,
+    /// The block-out brush the Outline last opened its kind for.
+    blockout_shown: Option<String>,
     /// Native file dialogs. Off in headless renders and tests.
     pub dialogs: bool,
     /// Hold a slow command back a frame behind a notice ([`Held`]). Off
@@ -168,11 +172,15 @@ pub struct Studio {
     playlists: playlists::PlaylistsUi,
     pub ui_screens: ui_screens::UiScreensUi,
     pub hud: hud::HudUi,
+    /// The HUD and Screen benches' Game, Diff and kit pictures on the GPU.
+    stage_image: frame::stage_lens::StageImage,
     pub textures: textures::TexturesUi,
     inspector: inspector::InspectorState,
     modeling: modeling::ModelingPanel,
     /// Play and pair (the Game panel; `crate::play`).
     pub play: play::PlayUi,
+    /// The VR grip tool's stage picture (`vr_grip::GripView`).
+    grip_view: vr_grip::GripView,
     /// The Tags tab's UI state, including its field panel.
     pub tags: tags::TagsUi,
     /// The Scripts tab's searches.
@@ -181,6 +189,8 @@ pub struct Studio {
     pub library: library::LibraryUi,
     /// The level's lens at Here (`frame::LEVEL_LENSES`).
     level_lens: usize,
+    /// The Outline lists kinds with no placement too.
+    pub(crate) outline_empty: bool,
     /// The Links column, read once per link shown.
     links: Option<(crate::app::graph::Address, Option<serde_json::Value>)>,
     package: package::PackageUi,
@@ -324,6 +334,7 @@ impl Studio {
             hint: None,
             log_seen: 0,
             volume_shown: None,
+            blockout_shown: None,
             dialogs: true,
             defer_slow: true,
             held: None,
@@ -332,14 +343,17 @@ impl Studio {
             playlists: playlists::PlaylistsUi::default(),
             ui_screens: ui_screens::UiScreensUi::default(),
             hud: hud::HudUi::default(),
+            stage_image: Default::default(),
             textures: textures::TexturesUi::default(),
             inspector: inspector::InspectorState::default(),
             modeling: modeling::ModelingPanel::default(),
             play: play::PlayUi::default(),
+            grip_view: Default::default(),
             tags: tags::TagsUi::default(),
             scripts: scripts::ScriptsUi::default(),
             library: library::LibraryUi::default(),
             level_lens: 0,
+            outline_empty: false,
             links: None,
             package: package::PackageUi::default(),
             history: history::HistoryUi::default(),
@@ -405,6 +419,8 @@ impl Studio {
         // game link sends the reload they queue.
         game_script::poll(app);
         self.play.update(app);
+        let paired = self.play.play.is_paired();
+        self.grip_view.service(app, api, gpu, paired);
         // What the agent API opened or closed since the last frame. The
         // scope names the editor a document with no address opens in; the
         // frame itself never changes shape with it.
@@ -1115,22 +1131,12 @@ impl Studio {
                 ),
                 None => (Some("Select a placement"), Some("Select a placement")),
             };
-            let d = ui.begin_disabled_with_cond(add.is_some());
-            if ui.button(format!("{} Duplicate", icon::COPY)) {
+            if controls::action_off(ui, &format!("{} Duplicate", icon::COPY), "outline-duplicate", add) {
                 actions.push(Action::Duplicate);
             }
-            d.end();
-            if let Some(why) = add {
-                ui.set_item_tooltip(why);
-            }
             ui.same_line();
-            let d = ui.begin_disabled_with_cond(remove.is_some());
-            if ui.button(format!("{} Delete", icon::TRASH)) {
+            if controls::action_off(ui, &format!("{} Delete", icon::TRASH), "outline-delete", remove) {
                 actions.push(Action::Delete);
-            }
-            d.end();
-            if let Some(why) = remove {
-                ui.set_item_tooltip(why);
             }
             if many {
                 ui.same_line();
@@ -1138,6 +1144,8 @@ impl Studio {
             }
             ui.separator();
             areas::picker(ui, app, "outliner", actions);
+            controls::toggle(ui, "Show empty kinds", "outline-show-empty", &mut self.outline_empty);
+            let show_empty = self.outline_empty;
             let filter = app.filter.trim().to_owned();
             let ground_state = app.ground_state();
             let session = &app.session;
@@ -1148,6 +1156,7 @@ impl Studio {
             let (toggle, range) = (io.key_ctrl() || io.key_super(), io.key_shift());
             let mut place = None;
             let mut label_place = None;
+            let mut brush_pick = None;
             theme::panel_body(ui, "##outliner-body", || {
                 for b in &scenario.blocks {
                     let kind = b.def.kind;
@@ -1155,6 +1164,10 @@ impl Studio {
                         .filter(|&i| outliner::placement_matches(&filter, scenario, kind, i))
                         .collect();
                     if !filter.is_empty() && shown.is_empty() {
+                        continue;
+                    }
+                    // A kind with nothing placed is listed only on ask.
+                    if b.len() == 0 && !show_empty {
                         continue;
                     }
                     let count = if filter.is_empty() {
@@ -1176,14 +1189,22 @@ impl Studio {
                         place = entry_menu(ui, session, kind, None, actions).or(place);
                     }
                     let Some(_node) = node else { continue };
-                    // Only the rows in view are built: a block can hold
-                    // hundreds of placements.
-                    for row in ListClipper::new(shown.len()).begin(ui).iter() {
-                        let i = shown[row];
+                    // A chip says only what the row's place does not
+                    // (docs/apps/studio/frame.md, "Controls"): the tag
+                    // type shows on a row only when its block mixes types.
+                    let tag_of = |i: usize| scenario.object_tag(kind, i).filter(|r| !r.is_none());
+                    let block_type = outliner::common_group(shown.iter().map(|&i| tag_of(i).map(|r| r.group)))
+                        .map(crate::app::kinds::group_id)
+                        .unwrap_or_default();
+                    let folds = outliner::folds(&shown, |i| tag_of(i).map(|r| r.id));
+                    let draw_row = |i: usize, actions: &mut Vec<Action>, place: &mut Option<_>| {
                         let label = outliner::label(scenario, kind, i);
-                        if let Some(reference) = scenario.object_tag(kind, i).filter(|r| !r.is_none()) {
-                            theme::link_badge(ui, crate::play::LinkTone::View, &crate::app::kinds::group_id(reference.group));
-                            ui.same_line();
+                        if let Some(reference) = tag_of(i) {
+                            let chip = crate::app::kinds::group_id(reference.group);
+                            if chip != block_type {
+                                controls::row_chip(ui, &chip, &block_type);
+                                ui.same_line();
+                            }
                         }
                         let issue = inspector::issues(app).placement_row(kind, i);
                         // A row drags (the whole selection when it is part
@@ -1229,13 +1250,53 @@ impl Studio {
                         }
                         actions.extend(dropped);
                         if let Some(_p) = ui.begin_popup_context_item() {
-                            place = entry_menu(ui, session, kind, Some(i), actions).or(place);
+                            *place = entry_menu(ui, session, kind, Some(i), actions).or(*place);
+                        }
+                    };
+                    if folds.iter().all(|(_, rows)| rows.len() == 1) {
+                        // Only the rows in view are built: a block can
+                        // hold hundreds of placements.
+                        for row in ListClipper::new(shown.len()).begin(ui).iter() {
+                            draw_row(shown[row], actions, &mut place);
+                        }
+                        continue;
+                    }
+                    // One tag placed many times is one row ("frag_grenade
+                    // ×8"): it opens to the numbered placements, and a
+                    // click on it selects them all.
+                    for (id, rows) in &folds {
+                        let (Some(id), [_, _, ..]) = (id, rows.as_slice()) else {
+                            for &i in rows {
+                                draw_row(i, actions, &mut place);
+                            }
+                            continue;
+                        };
+                        let all: Vec<_> = rows.iter().map(|&i| (kind, i)).collect();
+                        let name = scenario.tag_name(*id).unwrap_or("?");
+                        let open = ui
+                            .tree_node_config(format!("fold-{kind:?}-{}", id.0))
+                            .label(format!("{name} \u{d7}{}", rows.len()))
+                            .open_on_arrow(true)
+                            .span_avail_width(true)
+                            .selected(all.iter().all(|e| session.is_selected(*e)))
+                            .push();
+                        if ui.is_item_clicked() && !ui.is_item_toggled_open() {
+                            actions.push(Action::SelectMany(all));
+                        }
+                        if let Some(_open) = open {
+                            for &i in rows {
+                                draw_row(i, actions, &mut place);
+                            }
                         }
                     }
                 }
-                volume_outliner(ui, session, &filter, &mut self.volume_shown, actions);
-                label_place = ground_outliner(ui, session, &filter, ground_state, actions);
+                volume_outliner(ui, session, &filter, show_empty, &mut self.volume_shown, actions);
+                blockout::outline(ui, &app.blockout, &filter, &mut self.blockout_shown, &mut brush_pick);
+                label_place = ground_outliner(ui, session, &filter, show_empty, ground_state, actions);
         });
+                if let Some(id) = brush_pick {
+                    app.blockout_pick(&id);
+                }
                 if let Some((kind, like)) = place {
                     self.viewport.arm_place(kind, like);
                 }
@@ -1775,6 +1836,7 @@ fn volume_outliner(
     ui: &Ui,
     session: &scenario_edit::Session,
     filter: &str,
+    show_empty: bool,
     shown_volume: &mut Option<usize>,
     actions: &mut Vec<Action>,
 ) {
@@ -1789,6 +1851,10 @@ fn volume_outliner(
         .filter(|&i| outliner::matches(filter, "Volumes", &volumes.caption(i), i))
         .collect();
     if !filter.is_empty() && shown.is_empty() {
+        return;
+    }
+    // A kind with nothing placed is listed only on ask, as the blocks are.
+    if total == 0 && !show_empty && !reveal {
         return;
     }
     let count = if filter.is_empty() {
@@ -1838,6 +1904,7 @@ fn ground_outliner(
     ui: &Ui,
     session: &scenario_edit::Session,
     filter: &str,
+    show_empty: bool,
     state: crate::app::ground::GroundState,
     actions: &mut Vec<Action>,
 ) -> Option<scenario_edit::LabelKind> {
@@ -1849,6 +1916,11 @@ fn ground_outliner(
         .filter(|k| outliner::matches(filter, "AI and objectives", k.title(), 0))
         .collect();
     if !filter.is_empty() && shown.is_empty() {
+        return None;
+    }
+    // Nothing placed: listed only on ask (and **Show empty kinds** is where
+    // Build AI ground and the label rows are then found).
+    if labels.is_empty() && !show_empty {
         return None;
     }
     let mut node = ui

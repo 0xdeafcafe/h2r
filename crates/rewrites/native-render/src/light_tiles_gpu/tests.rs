@@ -73,6 +73,7 @@ fn program(gel: bool) -> LightProgram {
         operation: wgpu::BlendOperation::Add,
     };
     LightProgram {
+        stereo_entry: None,
         wgsl: t.wgsl,
         words: Vec::new(),
         inputs: t.inputs,

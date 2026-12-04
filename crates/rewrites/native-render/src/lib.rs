@@ -84,6 +84,7 @@ pub mod head_seal;
 pub mod hand_pose;
 pub mod rig_probe;
 pub mod immersive;
+pub mod vr_cull;
 pub mod sight;
 #[cfg(feature = "gpu")]
 pub mod hud_layer;
@@ -245,6 +246,7 @@ pub mod water_gpu;
 #[cfg(feature = "gpu")]
 pub mod snapshot_gpu;
 #[cfg(feature = "gpu")]
+pub mod target_stats;
 pub mod target_tap;
 pub mod subpart_map;
 pub mod weather_scene;

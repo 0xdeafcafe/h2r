@@ -101,6 +101,9 @@ pub struct UiScreens {
     /// The selection and the edits (docs/extensions/game/ui-builder.md "Editing in
     /// the editor").
     pub edit: edit::UiEdit,
+    /// Screens made in this session (`ui.screen.new`): doc-only pages (a
+    /// floating menu or a card row) that [`screens::NAMES`] does not list.
+    pub made: Vec<String>,
 }
 
 impl Default for UiScreens {
@@ -122,11 +125,26 @@ impl Default for UiScreens {
             show_reserved: true,
             gallery: Gallery::default(),
             edit: edit::UiEdit::default(),
+            made: Vec::new(),
         }
     }
 }
 
 impl UiScreens {
+    /// Our screens and the ones made in this session, with their states.
+    pub fn all(&self) -> Vec<(String, Vec<String>)> {
+        let mut all: Vec<(String, Vec<String>)> =
+            Self::tree().into_iter().map(|(n, s)| (n.to_owned(), s)).collect();
+        for n in &self.made {
+            if all.iter().any(|(a, _)| a == n) {
+                continue;
+            }
+            let states = screens::live(n).map(|l| l.state_names()).unwrap_or_default();
+            all.push((n.clone(), states));
+        }
+        all
+    }
+
     /// Our screens and their states, in order.
     pub fn tree() -> Vec<(&'static str, Vec<String>)> {
         screens::NAMES

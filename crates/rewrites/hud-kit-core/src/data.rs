@@ -27,7 +27,8 @@
 //! - `world-mark`: `shape` (`pipper`, `bracket`, `arrow`, `ticks`, `bar`,
 //!   `line`, `segment`), `longest` (default empty), `at` as a channel's.
 //!
-//! Every element may also say `over` (the element it is drawn on),
+//! Every element may also say `why` (why it departs from the retail widget
+//! it copies; Studio's `hud.kit` check reads it), `over` (the element it is drawn on),
 //! `hide_when_d` (the bits of the game's word D that hide it) and `outside`
 //! (HUD pixels it may sit outside the frame). `at` is `anchor` (`top-right`,
 //! `top-left`, `bottom-left`, `bottom-right`, `centre`), `full`, and `half`
@@ -125,6 +126,11 @@ struct ElementFile {
     hide_when_d: u16,
     #[serde(default)]
     outside: i16,
+    /// Why the element departs from the retail widget it copies
+    /// (docs/apps/studio/benches.md, "1. HUD": `differs`); Studio's
+    /// `hud.kit` check reads it, the game does not.
+    #[serde(default)]
+    why: Option<String>,
 }
 
 #[derive(Deserialize, Clone, Copy, PartialEq, Eq)]
@@ -309,6 +315,9 @@ fn element(e: ElementFile) -> Result<Element, Error> {
         }
         Ok(())
     };
+    if e.why.as_deref().is_some_and(|w| w.trim().is_empty()) {
+        return fail("`why` is empty: say why it departs from its template");
+    }
     takes("art", e.art.is_some(), has_art)?;
     takes("longest", e.longest.is_some(), has_longest)?;
     takes("font", e.font.is_some(), e.kind == KindName::Text)?;
@@ -569,4 +578,125 @@ pub fn builtin(name: &str) -> Hud {
     .get(name)
     .unwrap_or_else(|| panic!("no built-in HUD {name:?}"))
     .clone()
+}
+
+/// The `why` of each element that gives one, by id: why it departs from the
+/// retail widget it copies (docs/apps/studio/benches.md, "1. HUD").
+pub fn whys(yaml: &str) -> Vec<(String, String)> {
+    let Ok(doc) = serde_yaml_ng::from_str::<serde_yaml_ng::Value>(yaml) else {
+        return Vec::new();
+    };
+    doc.get("elements")
+        .and_then(|e| e.as_sequence())
+        .into_iter()
+        .flatten()
+        .filter_map(|e| {
+            let id = e.get("id")?.as_str()?;
+            let why = e.get("why")?.as_str()?;
+            Some((id.to_owned(), why.to_owned()))
+        })
+        .collect()
+}
+
+/// The leading comment lines of a file, kept across an edit (the comments
+/// between elements are not: the edit rewrites the document).
+fn header(yaml: &str) -> String {
+    yaml.lines()
+        .take_while(|l| l.starts_with('#') || l.trim().is_empty())
+        .map(|l| format!("{l}\n"))
+        .collect()
+}
+
+fn dump(head: &str, doc: &serde_yaml_ng::Value) -> Result<String, Error> {
+    let body = serde_yaml_ng::to_string(doc).map_err(|e| Error {
+        line: None,
+        why: e.to_string(),
+    })?;
+    let text = format!("{head}{body}");
+    parse(&text)?;
+    Ok(text)
+}
+
+fn yaml_of(text: &str, what: &str) -> Result<serde_yaml_ng::Value, Error> {
+    serde_yaml_ng::from_str(text).map_err(|e| Error {
+        line: e.location().map(|l| l.line()),
+        why: format!("{what}: {e}"),
+    })
+}
+
+/// `yaml` with element `id`'s `field` (a dotted path as `at.full`, `art.name`
+/// or `why`) set to `value` (YAML text, so JSON works; `null` removes the
+/// field). The result is read as a HUD before it is returned, so a value the
+/// HUD refuses is an error and the file stays as it was.
+pub fn edit(yaml: &str, id: &str, field: &str, value: &str) -> Result<String, Error> {
+    use serde_yaml_ng::{Mapping, Value};
+    let mut doc = yaml_of(yaml, "the HUD")?;
+    let value = yaml_of(value, "value")?;
+    let elements = doc
+        .get_mut("elements")
+        .and_then(Value::as_sequence_mut)
+        .ok_or_else(|| Error {
+            line: None,
+            why: "the HUD has no elements".into(),
+        })?;
+    let element = elements
+        .iter_mut()
+        .find(|e| e.get("id").and_then(Value::as_str) == Some(id))
+        .ok_or_else(|| Error {
+            line: None,
+            why: format!("no element {id:?}"),
+        })?;
+    let parts: Vec<&str> = field.split('.').collect();
+    let mut node = element;
+    for (i, part) in parts.iter().enumerate() {
+        let key = Value::String((*part).to_owned());
+        let map = node.as_mapping_mut().ok_or_else(|| Error {
+            line: None,
+            why: format!("{field}: {} is not a mapping", parts[..i].join(".")),
+        })?;
+        if i + 1 == parts.len() {
+            if value.is_null() {
+                map.remove(&key);
+            } else {
+                map.insert(key, value.clone());
+            }
+            break;
+        }
+        if !map.contains_key(&key) {
+            map.insert(key.clone(), Value::Mapping(Mapping::new()));
+        }
+        node = map.get_mut(&key).expect("just inserted");
+    }
+    dump(&header(yaml), &doc)
+}
+
+/// `yaml` with `element` (YAML text of one element) added at the end. An id
+/// that is taken, or an element the HUD refuses, is an error.
+pub fn add(yaml: &str, element: &str) -> Result<String, Error> {
+    use serde_yaml_ng::Value;
+    let mut doc = yaml_of(yaml, "the HUD")?;
+    let element = yaml_of(element, "the element")?;
+    let elements = doc
+        .get_mut("elements")
+        .and_then(Value::as_sequence_mut)
+        .ok_or_else(|| Error {
+            line: None,
+            why: "the HUD has no elements".into(),
+        })?;
+    let id = element.get("id").and_then(Value::as_str).unwrap_or_default();
+    if elements.iter().any(|e| e.get("id").and_then(Value::as_str) == Some(id)) {
+        return fail(format!("{id:?} is an element already"));
+    }
+    elements.push(element);
+    dump(&header(yaml), &doc)
+}
+
+/// The YAML of a new HUD `name` holding `element` (YAML text of one).
+pub fn new_hud(name: &str, element: &str) -> Result<String, Error> {
+    use serde_yaml_ng::{Mapping, Value};
+    let element = yaml_of(element, "the element")?;
+    let mut doc = Mapping::new();
+    doc.insert(Value::String("name".into()), Value::String(name.to_owned()));
+    doc.insert(Value::String("elements".into()), Value::Sequence(vec![element]));
+    dump("", &Value::Mapping(doc))
 }

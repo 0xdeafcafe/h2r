@@ -23,8 +23,8 @@
 //! simulation does not see it.
 //!
 //! The decision for a cast the planner declines (a trap, a structure it
-//! does not read) is a logged gap and the reticle's stub distance; it is
-//! never a quiet infinity.
+//! does not read) is a logged gap and the reticle's stub distance
+//! ([`landing`]) along the same shot ray; it is never a quiet infinity.
 
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::view::objects;
@@ -286,8 +286,7 @@ pub fn point(mem: &mut runtime::ffi::MemoryGuard<'_>, user: u32) -> Option<nativ
     }
     let shot = shot(&**mem, user).ok().flatten()?;
     let ray = ray_from(&**mem, user, shot.origin, shot.dir).ok().flatten()?;
-    let distance = cast(mem, &ray)?;
-    Some(native_render::immersive::AimPoint { origin: shot.origin, dir: unit(shot.dir)?, distance })
+    Some(native_render::immersive::AimPoint { origin: shot.origin, dir: unit(shot.dir)?, distance: landing(cast(mem, &ray)) })
 }
 
 /// Where the left weapon's shot lands ([`left_shot`] cast as [`point`]
@@ -299,8 +298,16 @@ pub fn left_point(mem: &mut runtime::ffi::MemoryGuard<'_>, user: u32) -> Option<
     }
     let shot = left_shot(&**mem, user).ok().flatten()?;
     let ray = ray_from(&**mem, user, shot.origin, shot.dir).ok().flatten()?;
-    let distance = cast(mem, &ray)?;
-    Some(native_render::immersive::AimPoint { origin: shot.origin, dir: unit(shot.dir)?, distance })
+    Some(native_render::immersive::AimPoint { origin: shot.origin, dir: unit(shot.dir)?, distance: landing(cast(mem, &ray)) })
+}
+
+/// The reticle's distance along the shot's own ray: the cast's hit (infinity
+/// for a miss), or `hud.aim_stub` when the planner declined the cast. Either
+/// way the point is on the ray the sim fires along, from the shot's origin, so
+/// each eye sees it with the parallax of that ray's point at that range, and
+/// never on the retail camera's ray.
+pub fn landing(cast: Option<f32>) -> f32 {
+    cast.unwrap_or_else(|| frame_types::vr_tuning::get().hud.aim_stub)
 }
 
 /// The hit distance of `ray` (infinity for a miss), cast read-only through
@@ -343,6 +350,14 @@ pub const NEAR: f32 = 0.25;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_declined_cast_stands_the_reticle_at_the_stub_and_a_cast_at_its_own_distance() {
+        let stub = frame_types::vr_tuning::get().hud.aim_stub;
+        assert_eq!(landing(None), stub);
+        assert_eq!(landing(Some(12.5)), 12.5);
+        assert_eq!(landing(Some(f32::INFINITY)), f32::INFINITY, "a miss is the direction alone");
+    }
 
     #[test]
     fn a_ray_past_a_near_hit_starts_further_on_and_reaches_the_same_end() {

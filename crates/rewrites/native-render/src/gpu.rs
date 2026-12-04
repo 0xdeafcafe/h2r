@@ -777,15 +777,21 @@ impl GpuWorld {
         // A multiview pass (docs/rewrites/native-render/stereo-single-pass.md):
         // the block holds both eyes' rows, the left's first. The stages
         // after the run that walk the right eye read the block with that
-        // eye first ([`crate::stereo::single_pass::write_right_sun`]).
-        crate::stereo::single_pass::stash_right_sun(None);
+        // eye first ([`crate::stereo::single_pass::write_right_sun`]), and
+        // the runs after the first take it back with both
+        // ([`crate::stereo::single_pass::write_both_sun`]); the run's walk
+        // clears the stash.
         if crate::program::drawing_multiview() {
             let second = crate::stereo::single_pass::second_eye()?;
             let right_view = ViewInputs { constants: second.constants, ..*view };
             let right = crate::sun_world::SunBlock::new(&right_view, camera, &cascades, to_sun)?.boosted(boost);
             let swapped = right.with_right(&block);
             block = block.with_right(&right);
-            crate::stereo::single_pass::stash_right_sun(Some((sun.shared.block.clone(), bytemuck::bytes_of(&swapped).to_vec())));
+            crate::stereo::single_pass::stash_sun(Some((
+                sun.shared.block.clone(),
+                bytemuck::bytes_of(&block).to_vec(),
+                bytemuck::bytes_of(&swapped).to_vec(),
+            )));
         }
         let mut writes = sun.depth.writes(&cascades);
         writes.push((sun.shared.block.clone(), 0, bytemuck::bytes_of(&block).to_vec()));
@@ -1332,6 +1338,12 @@ impl GpuWorld {
         occlusion: Option<(&wgpu::Texture, &RenderCamera, PassViewport, u64)>,
         sampled: &HashMap<u8, wgpu::TextureView>,
     ) -> Result<(Vec<gfx::external::ExternalDraws>, GuestDispatch), &'static str> {
+        // A multiview run draws both eyes (docs/rewrites/native-render/stereo-single-pass.md):
+        // its cull keeps what either shows, and no eye's pyramid is read.
+        let stereo = crate::program::drawing_multiview();
+        let covered = if stereo { crate::immersive::stereo_cull_camera(*camera) } else { *camera };
+        let camera = &covered;
+        let occlusion = occlusion.filter(|_| !stereo);
         let Self { layers, packet_pipelines, program_vertices, indices, part_slots, layer_cull, guest_cull, world, .. } = self;
         let set = layers.get_mut(&layer).ok_or("layer materials unavailable")?;
         for selected in runs {
@@ -1515,7 +1527,10 @@ impl GpuWorld {
         let set = water.as_mut().ok_or("water materials unavailable")?;
         set.pipelines(device, color_format, depth_format);
         let scene = set.samples_view.then(|| set.scene_copy(device, color, target_copy));
-        let items = set.items(device, color_format, depth_format, scene.as_ref().map(|s| &s.view), selected, sampled)?;
+        // The view copy is a layered peek (`fog_gpu::peeked_stages`): its
+        // `D2Array` view, both eyes' layers in a stereo run, whose
+        // two-layer colour [`WaterSet::scene_copy`] copies whole.
+        let items = set.items(device, color_format, depth_format, scene.as_ref().map(|s| &s.layers), selected, sampled)?;
         if items.iter().any(|it| (u64::from(it.first) + u64::from(it.count)) * 4 > indices.size()) {
             return Err("a selected water part reaches past the indices");
         }
@@ -1530,6 +1545,9 @@ impl GpuWorld {
         let (color, depth) = (color.clone(), depth.clone());
         let (vertices, indices) = (program_vertices.clone(), indices.clone());
         let has_stencil = depth_format.has_stencil_aspect();
+        // Both eyes in one multiview pass: the commands run after the
+        // stage's record, so the scope's answer is taken now.
+        let multiview = crate::program::drawing_multiview().then_some(crate::stereo::single_pass::MULTIVIEW_MASK);
         let ranges = selected.len();
         let draws = items.len();
         let commands = move |encoder: &mut wgpu::CommandEncoder| {
@@ -1555,7 +1573,7 @@ impl GpuWorld {
                 }),
                 timestamp_writes: gfx::timing::pass_stamps("native water").render(),
                 occlusion_query_set: None,
-                multiview_mask: None,
+                multiview_mask: multiview,
             });
             pass.set_viewport(0.0, 0.0, target_size.0 as f32, target_size.1 as f32, 0.0, 1.0);
             pass.set_scissor_rect(x, y, w, h);

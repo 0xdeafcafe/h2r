@@ -73,8 +73,9 @@ of the Game panel, so it is drawn under the panel's four gate fixtures
 ([ui-quality-gate.md](ui-quality-gate.md)); it shows only while paired.
 
 On a level, use **Viewport** or **Game** above the same picture area.
-**Game** has the camera and Play controls, a **Controls** popup for the
-session and **VR poses** for the synthetic rig and eye captures. A preview
+**Game** has the camera and Play controls and a **Controls ▾** menu for the
+session. The synthetic rig and eye captures are the **VR poses** lens of a
+weapon's Bench ([frame.md](frame.md#controls)). A preview
 in game opens the Game view for the level.
 
 **Compare** draws the editor world through the game picture's sampled

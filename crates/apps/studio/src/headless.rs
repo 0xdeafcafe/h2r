@@ -31,6 +31,13 @@ pub struct Headless {
     target: wgpu::Texture,
     /// What the last frame drew, to aim scripted input at.
     pub scene: Scene,
+    /// The controls the last frame drew, with their kinds
+    /// (docs/apps/studio/frame.md, "Controls").
+    pub controls: Vec<crate::ui::controls::Drawn>,
+    /// The row chips the last frame drew, with their groups' types.
+    pub chips: Vec<crate::ui::controls::Chip>,
+    /// The text the World overlay drew, with its rectangles.
+    pub overlay: Vec<crate::ui::controls::OverlayText>,
     /// Numbered boxes drawn over the frame: (target, badge text).
     pub callouts: Vec<(String, String)>,
     /// Where the scripted mouse is, in points.
@@ -94,6 +101,9 @@ impl Headless {
             scale,
             target,
             scene: Scene::default(),
+            controls: Vec::new(),
+            chips: Vec::new(),
+            overlay: Vec::new(),
             callouts: Vec::new(),
             mouse: [-1.0e4, -1.0e4],
             ctx,
@@ -137,6 +147,7 @@ impl Headless {
         self.ctx.io_mut().set_display_size(self.size);
         let ui = self.ctx.frame();
         probe::begin();
+        crate::ui::controls::begin();
         let mut gpu = Gpu {
             device: &self.device,
             queue: &self.queue,
@@ -152,6 +163,9 @@ impl Headless {
             items: probe::items(),
             windows: probe::windows(),
         };
+        self.controls = crate::ui::controls::drawn();
+        self.chips = crate::ui::controls::chips();
+        self.overlay = crate::ui::controls::overlay_texts();
         draw_callouts(ui, &self.scene, &self.callouts);
         let view = self.target.create_view(&Default::default());
         let mut enc = self.device.create_command_encoder(&Default::default());
@@ -1352,7 +1366,7 @@ mod tests {
     /// The Tags tool through its widgets: open the weapon folder in the
     /// tree, pick the weapon, tick a flag and pick an enum value in the
     /// field panel. The edits land in the document, as undo steps, and
-    /// a click on a row selects it for Data and bytes, which keeps it while
+    /// a click on a row selects it for the Bytes lens, which keeps it while
     /// the mouse moves. Skipped without a wgpu adapter.
     #[test]
     fn the_tags_tool_edits_a_field_through_its_widgets() {
@@ -1386,7 +1400,7 @@ mod tests {
         assert_eq!((flags.label.as_str(), flags.edited), ("Flags", true));
         let parts = drawn.iter().find(|d| d.path == "parts").unwrap();
         assert_eq!(parts.summary.as_deref(), Some("2 items"));
-        // A click on a label selects the row; Data and bytes follows the
+        // A click on a label selects the row; the Bytes lens follows the
         // selection, not the mouse.
         h.step(&mut app, &click("Speed##label")).unwrap();
         let selected = |h: &Headless, app: &App| {
@@ -1801,9 +1815,9 @@ mod tests {
         app.dispatch(Action::OpenSource(maps));
         app.wait_cards();
         h.frames(&mut app, 3).unwrap();
-        // The maps are Here's menu (docs/apps/studio/frame.md): the arrow
-        // beside HERE, then the map by its stem.
-        for target in ["##chain-here-menu", "###here-02_pier"] {
+        // The maps are Here's menu (docs/apps/studio/frame.md): Levels ▾
+        // beside Here, then the map by its stem.
+        for target in ["###chain-here-menu", "###here-02_pier"] {
             h.step(&mut app, &Step::Click(target.into(), Button::Left)).unwrap();
         }
         h.frames(&mut app, 2).unwrap();

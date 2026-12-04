@@ -477,6 +477,7 @@ fn vr_stream_status() -> VrStreamStatus {
         since_ms: service.map(|s| s.since.as_millis() as u64),
         pid: std::process::id(),
         stream: crate::head_eyes::sizes(),
+        timing: crate::head_eyes::timing(),
     }
 }
 

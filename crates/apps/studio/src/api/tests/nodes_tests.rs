@@ -13,6 +13,33 @@ fn ready(t: &GraphTemp) -> (App, Api) {
     (app, Api::new())
 }
 
+/// A tag in three maps (two read one content, one another) is one row of
+/// the Library by its path, "3 maps" with two variants and how many maps
+/// share each; the graph answers the same.
+#[test]
+fn the_library_and_the_graph_list_a_tag_once_with_its_variants() {
+    let t = GraphTemp::new("api-library-variants");
+    let (mut app, mut api) = ready(&t);
+    let v = call(&mut api, &mut app, m::LIBRARY_LIST, json!({"text": "pixels"}));
+    assert_eq!(v["total"], 1);
+    let row = &v["rows"][0];
+    assert_eq!(row["address"], "tag:bitm:objects\\pixels");
+    assert_eq!((row["maps"].clone(), row["variants"].clone()), (json!(3), json!(2)));
+    assert_eq!(row["in_maps"], "3 maps, 2 variants");
+    let shared: Vec<(String, u64)> = row["copies"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| (c["label"].as_str().unwrap().to_owned(), c["count"].as_u64().unwrap()))
+        .collect();
+    assert_eq!(shared, [("A".to_owned(), 2), ("B".to_owned(), 1)]);
+    assert_eq!(row["copies"][0]["maps"], json!(["alpha", "gamma"]));
+    let v = call(&mut api, &mut app, m::NODE_REACH, json!({"address": "tag:bitm:objects\\pixels"}));
+    assert_eq!(v["count"], 3);
+    assert_eq!(v["variants"][0]["count"], 2);
+    assert_eq!(v["variants"][1]["maps"], json!(["beta"]));
+}
+
 #[test]
 fn node_resolve_answers_each_kind_of_address() {
     let t = GraphTemp::new("api-resolve");

@@ -1,6 +1,6 @@
 # Tag editing: the field panel in plain words
 
-Status: Design. T1 (effect words, `play::tag_sync::Effect`), T2 (the row model, `fields::rows`, and the extended `tag.fields`), T3 (the Unnamed fields group, **Show unnamed fields**, **Show as** and `tag.view`), T4 (`label=`, `unit=`, `title=`, `axes=` and section titles in the definitions), T6 (the pick dialog, `fields::picker`, the switches summary and unnamed bits, and `tag.choices`), T7 (the filter row, the hit list, the budget message and `tag.find`), T8 (Data and bytes following the selected row, **Reset to file value**, **Show bytes**, `tag.bytes` and `tag.reset`), T9 (the header's kind title, path and unsaved count, the link lines, the changed rows' `Sent`, `Waiting`, `Not sent` and `Sent · Not known`, the developer facts folded, and section titles), T10's `tag.names` (`api/tag_names.rs`; no group's names are written yet) T5 (element rows with titles, one open at a time, the filter, **Open alone** and breadcrumbs, `element` in `nav.*`, `tag.elements`) T11 for `shad` (a bitmap slot's `image` and `lod_offset` with the `bitmap` datum; every other group has no `applies` yet) and T13 (`theme::panel_body`, `theme::bounded_list` and every panel in "Panels on short windows") are built; the rest is not. A switches field's hex word is in Field details, under Developer details. `tag.view` takes `tag`, `path`, `field`, `search`, `changed`, `unnamed` and `show_as`. "The built panel" describes the panel before T1, the code the slices replace.
+Status: Design. T1 (effect words, `play::tag_sync::Effect`), T2 (the row model, `fields::rows`, and the extended `tag.fields`), T3 (the Unnamed fields group, **Show unnamed fields**, **Show as** and `tag.view`), T4 (`label=`, `unit=`, `title=`, `axes=` and section titles in the definitions), T6 (the pick dialog, `fields::picker`, the switches summary and unnamed bits, and `tag.choices`), T7 (the filter row, the hit list, the budget message and `tag.find`), T8 (the Bytes lens following the selected row, **Reset to file value**, **Show bytes**, `tag.bytes` and `tag.reset`), T9 (the header's kind title, path and unsaved count, the link lines, the changed rows' `Sent`, `Waiting`, `Not sent` and `Sent · Not known`, the developer facts folded, and section titles), T10's `tag.names` (`api/tag_names.rs`; no group's names are written yet) T5 (element rows with titles, one open at a time, the filter, **Open alone** and breadcrumbs, `element` in `nav.*`, `tag.elements`) T11 for `shad` (a bitmap slot's `image` and `lod_offset` with the `bitmap` datum; every other group has no `applies` yet) and T13 (`theme::panel_body`, `theme::bounded_list` and every panel in "Panels on short windows") are built; the rest is not. A switches field's hex word is in Field details, under Developer details. `tag.view` takes `tag`, `path`, `field`, `search`, `changed`, `unnamed` and `show_as`. "The built panel" describes the panel before T1, the code the slices replace.
 Code: `crates/apps/studio/src/fields.rs` (`panel_with_marks`), `crates/apps/studio/src/fields/row.rs` (`rows`), `crates/apps/studio/src/fields/find.rs` (`find`), `crates/apps/studio/src/ui/tags.rs` (`fields`, `hex`), `crates/apps/studio/src/play/tag_sync.rs` (`effect`), `crates/apps/studio/src/api/tag_fields.rs`. Tests: `crates/apps/studio/src/app/tag_tests.rs`, `headless::tests::the_tags_tool_edits_a_field_through_its_widgets`.
 Switch: none.
 
@@ -295,7 +295,7 @@ through tags and elements.
 
 ### Details and bytes
 
-The **Data and bytes** window follows the selected row, not the mouse. A
+The **Bytes** lens follows the selected row, not the mouse. A
 click on a row's label selects it. The pane shows the label, the
 description, type words and unit, the value in the file when it differs
 with **Reset to file value**, the effect sentence, the read-only reason,
@@ -384,8 +384,7 @@ fails on any outside `theme.rs`):
 | HUD outliner, `hud::tree` | HUDs and Widgets as folding headers (`##hud-huds-header`, `##hud-widgets-header`) in the body | 2 |
 | Scene outliner, `Studio::outliner_window` | filter and the Duplicate and Delete row pinned over `##outliner-body` | 2, 3 |
 | Tags fields, `tags::fields` | no child; the header scrolls with the rows in the window | 1 |
-| Tags tree, `tags::tree` | the Groups and Paths choice and the tag filter at the top over three folding headers: Scenario, All tags, Not reachable from the scenario; a filter narrows all three | 2, 3 |
-| Data and bytes, `tags::hex` | Field details, Bytes, then Data and resources, each a folding header | 2 |
+| The Bytes lens, `tags::hex` | Field details, Bytes, then Data and resources, each a folding header | 2 |
 | Pending, `PlayUi::pending_window` | Send, Reload map and Respawn now come before the pending rows | 3 |
 | Variant pages, `variants::settings` | the header and the pages are one scroll | 1, 2 |
 | Variants list, Playlists list, Halo 1 outliner | `##variant-list`, `##playlist-list`, `##h1-outliner-body` are `theme::panel_body` under the pinned rows | 3 |

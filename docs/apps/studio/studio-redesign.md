@@ -139,10 +139,9 @@ have no right column and no Game):
   **Review** and **Chat** (floating windows, off until shown), the Preview
   and Game submenus and **Reset layout**, which puts the shown layout's
   panels back. Help lists the shortcuts.
-- **The bar** (`ui/bar.rs`) is the global row over the chain row: Home,
-  Content, Packages, Find, New, VR poses and Game, the package stack, and
-  at the right end the game link pill and its Play, Pause and Step
-  controls. There is no strip of document tabs. The rows are the whole
+- **The bar** (`ui/bar.rs`) is the global row over the chain row: **Go to…**
+  and **Writes to ▾**, and at the right end the game pill and its Play,
+  Pause and Step controls ([frame.md](frame.md#controls)). There is no strip of document tabs. The rows are the whole
   bar, so the docks under it never move.
 - **The strip**, one row over a document and the only one
   (`ui/doc_header.rs`, sizes in `theme.rs`). Over the viewport it holds

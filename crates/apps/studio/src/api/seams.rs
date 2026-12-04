@@ -34,7 +34,7 @@
 //!   `tag.import` through `Action::BrowseTags`, `Action::TagExport` and
 //!   `Action::TagImport` ([`super::tag_io`]).
 //! - **studio-hud** (the HUD editor): `hud.list`, `hud.read`, `hud.set`,
-//!   `hud.move`, `hud.render`, `hud.check` and `hud.save_as` through the
+//!   `hud.move`, `hud.render`, `hud.check` and `hud.state` through the
 //!   HUD tool's `Action::Hud*` ([`super::hud`]).
 //! - **studio-modeling** (the Modeling tool): `geometry.list`, `open`,
 //!   `close`, `read`, `check` and `mesh.mode`, `select`, `transform`,
@@ -150,8 +150,10 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::cinematics::Cinematics));
     // strings.list: every unic string by name and language, searched.
     api.register(Box::new(super::strings::Strings));
-    // studio-hud: the HUD tool's HUDs, widgets, picture, checks and save.
+    // studio-hud: the HUD tool's HUDs, widgets, picture, checks and state strip.
     api.register(Box::new(super::hud::Hud));
+    // The HUD bench's kit elements, files of the checkout (api/hud_kit.rs).
+    api.register(Box::new(super::hud_kit::HudKit));
     // studio-modeling: the Modeling tool's targets, meshes, edits and check.
     api.register(Box::new(super::geometry::Geometry));
     // The BSP area picker: area.list, area.select, area.mode, area.hover.
@@ -195,6 +197,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::ui_export::UiExport));
     // A setting row on a page of the UI package (content/ui/settings).
     api.register(Box::new(super::ui_setting::UiSetting));
+    // The Screen bench's screens, flow and the owner's three rules (api/ui_rules.rs).
+    api.register(Box::new(super::ui_rules::UiRules));
     // uik-edit: the UI Screens tool's canvas edits, undo, save and filmstrip
     // (app::ui_screens::edit).
     api.register(Box::new(super::ui_edit::UiEdit));
@@ -226,6 +230,12 @@ pub fn register(api: &mut Api) {
     // blockout.*: a block-out definition drawn with its dev plates, the
     // contact sheet of every shape, and a definition described.
     api.register(Box::new(super::blockout::Blockout::default()));
+    // blockout.gauges, .measure, .get and .build: a level's brushes judged
+    // against the base's gauges and built into its map.
+    api.register(Box::new(super::blockout_doc::BlockoutDoc));
+    // blockout.mode, .add, .set and .remove: the brushes edited as block-out
+    // mode edits them, one undo step an edit, the Draft preview rebuilt.
+    api.register(Box::new(super::blockout_edit::BlockoutEdit));
     // anim.*: a jmad's animations listed and one posed on the model that
     // uses it (app::anim), the Animation window's own path.
     api.register(Box::new(super::anim::Anim::default()));

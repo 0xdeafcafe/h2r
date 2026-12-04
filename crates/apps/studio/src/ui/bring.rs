@@ -13,12 +13,12 @@ use crate::theme;
 pub(super) fn strip(ui: &Ui, app: &mut App, tag: &str) {
     let open = app.patch_state.bring.clone().filter(|b| b.tag == tag);
     let Some(mut b) = open else {
-        if ui.small_button("New from this##bring-copy") {
+        if super::controls::action(ui, "New from this", "bring-copy") {
             let path = tag.split_once(':').map_or(tag, |(_, p)| p);
             app.patch_state.bring = Some(BringOpen::new(tag, true, format!("{path}_copy")));
         }
         ui.same_line();
-        if ui.small_button("Bring into##bring-take") {
+        if super::controls::action(ui, "Bring into", "bring-take") {
             app.patch_state.bring = Some(BringOpen::new(tag, false, String::new()));
         }
         return;
@@ -33,15 +33,15 @@ pub(super) fn strip(ui: &Ui, app: &mut App, tag: &str) {
         b.preview = None;
     }
     ui.same_line();
-    let count = ui.small_button("Count##bring-count");
+    let count = super::controls::action(ui, "Count", "bring-count");
     let ready = matches!(&b.preview, Some(Ok(p)) if p.ok());
     let mut write = false;
     if ready {
         ui.same_line();
-        write = ui.small_button("Write##bring-write");
+        write = super::controls::action(ui, "Write", "bring-write");
     }
     ui.same_line();
-    let cancel = ui.small_button("Cancel##bring-cancel");
+    let cancel = super::controls::action(ui, "Cancel", "bring-cancel");
     match &b.preview {
         Some(Ok(p)) => {
             for (i, line) in p.text().lines().enumerate() {

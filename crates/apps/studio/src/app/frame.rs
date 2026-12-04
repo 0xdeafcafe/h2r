@@ -44,6 +44,8 @@ impl NodeType {
     pub const LIGHT: NodeType = nt('L', "Light", "Light");
     pub const SCRIPT: NodeType = nt('R', "Script, rules", "Script");
     pub const PACKAGE: NodeType = nt('K', "Package, patch", "Packages");
+    /// A block-out brush: `brush:<package>/<id>` (`app::blockout_bench`).
+    pub const BRUSH: NodeType = nt('D', "Brush", "Brush");
     pub const GAME: NodeType = nt('G', "Game, live object", "Engine");
     /// A raw resource has no row in the concept's table; it opens in Bytes.
     pub const RAW: NodeType = nt('X', "Raw resource", "Bytes");
@@ -85,6 +87,7 @@ impl NodeType {
                 // Content of a package: `hud:<package>/<name>`, `screen:<package>/<name>`.
                 "hud" => Self::HUD,
                 "screen" => Self::SCREEN,
+                "brush" => Self::BRUSH,
                 _ => Self::GAME,
             },
         }
@@ -107,6 +110,7 @@ impl NodeType {
             'R' => [0.90, 0.90, 0.50, 1.0],
             'K' => [0.55, 0.60, 0.95, 1.0],
             'G' => [0.95, 0.35, 0.55, 1.0],
+            'D' => [0.80, 0.70, 0.45, 1.0],
             _ => [0.55, 0.55, 0.55, 1.0],
         }
     }
@@ -127,7 +131,8 @@ pub const TAG_LENSES: [&str; 4] = ["fields", "bytes", "live", "patches"];
 /// The lenses a type has of its own, beside `primary` and a tag's four
 /// (docs/apps/studio/benches.md): `mouth` on a sound or a line of dialogue,
 /// `rig` on a model or an animation, `light` on a level and on a light's
-/// documents.
+/// documents, `vr` (the VR poses) on a weapon, `scripts` and `cinematics`
+/// on a scenario (the level's way in).
 pub fn own_lenses(a: &Address) -> &'static [&'static str] {
     match a {
         Address::Map(_) => &["light"],
@@ -136,7 +141,9 @@ pub fn own_lenses(a: &Address) -> &'static [&'static str] {
             match group_name(&group).as_str() {
                 "snd!" | "udlg" => &["mouth"],
                 "hlmt" | "mode" | "jmad" => &["rig"],
-                "scnr" | "sbsp" | "ltmp" | "sky " | "fog " | "fpch" | "ligh" => &["light"],
+                "weap" => &["vr"],
+                "scnr" => &["light", "scripts", "cinematics"],
+                "sbsp" | "ltmp" | "sky " | "fog " | "fpch" | "ligh" => &["light"],
                 _ => &[],
             }
         }
@@ -173,14 +180,37 @@ pub fn short_name(a: &Address) -> String {
                     None => rest.clone(),
                 }
             }
-            "cine" | "hud" | "screen" => rest.rsplit('/').next().unwrap_or(rest).to_owned(),
+            "cine" | "hud" | "screen" | "brush" => rest.rsplit('/').next().unwrap_or(rest).to_owned(),
             _ => rest.clone(),
         },
     }
 }
 
+/// What a node is called to the user: [`short_name`], except that the
+/// open level's scenario is the level, named as Here names it (the map's
+/// name), so one level has one name everywhere.
+pub fn display_name(a: &Address, level: Option<&str>) -> String {
+    match (a, level) {
+        (Address::Tag { key, .. }, Some(map)) if key.group.0 == *b"scnr" => map.to_owned(),
+        _ => short_name(a),
+    }
+}
+
 pub fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// A variant's letter in a list: A, B, ... Z, then AA.
+pub fn variant_label(i: usize) -> String {
+    let mut n = i;
+    let mut s = String::new();
+    loop {
+        s.insert(0, (b'A' + (n % 26) as u8) as char);
+        if n < 26 {
+            return s;
+        }
+        n = n / 26 - 1;
+    }
 }
 
 /// Where a link's edits land: opened from a level, that level only; opened
@@ -305,6 +335,13 @@ pub struct Frame {
     pub selection_seen: Option<(scenario_edit::BlockKind, usize)>,
     /// The front document as `sync_bench` last saw it.
     pub front_seen: Option<super::Doc>,
+    /// The open level as `sync_bench` last saw it: a level newly open
+    /// starts the chain at its scenario.
+    pub level_seen: Option<String>,
+    /// The open level whose scenario the chain has started at.
+    pub level_started: Option<String>,
+    /// The picked block-out brush as `sync_bench` last saw it.
+    pub blockout_seen: Option<String>,
 }
 
 /// Here's share of the window: the divider's three stops (` cycles them).
@@ -451,7 +488,7 @@ pub fn chip_with(a: &Address, ix: Option<&Index>, changed_by: Vec<String>) -> Va
 
 /// A placement or a cutscene: in the level it names, not in the Index.
 fn is_level_local(a: &Address) -> bool {
-    matches!(a, Address::Other { kind, .. } if kind == "place" || kind == "cine")
+    matches!(a, Address::Other { kind, .. } if kind == "place" || kind == "cine" || kind == "brush")
 }
 
 /// A HUD or a screen of a package's own source (`hud:<package>/<name>`,

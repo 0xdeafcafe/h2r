@@ -16,7 +16,7 @@ static EGLSurface g_surface;
 
 static GLuint g_program;
 static GLuint g_vao, g_vbo;
-static GLint g_mvp, g_model, g_tex, g_rect, g_fov_x, g_fov_y;
+static GLint g_mvp, g_model, g_tex, g_rect, g_fov_x, g_fov_y, g_solid, g_disc;
 
 GLuint g_external; // the decoder's texture (GL_TEXTURE_EXTERNAL_OES)
 
@@ -49,6 +49,10 @@ static const char *FS =
     // eye as drawn (t) to where the squeezed picture holds it.
     "uniform vec4 uFovX;\n"
     "uniform vec4 uFovY;\n"
+    // A solid draw (the menu laser and its dot): rgba with alpha above 0
+    // replaces the picture; uDisc above 0.5 cuts the quad to a disc.
+    "uniform vec4 uSolid;\n"
+    "uniform float uDisc;\n"
     "out vec4 o;\n"
     "float fovForward(float x, vec4 a) {\n"
     "  float ax = abs(x);\n"
@@ -62,6 +66,11 @@ static const char *FS =
     "  return x < 0.0 ? -y : y;\n"
     "}\n"
     "void main() {\n"
+    "  if (uSolid.a > 0.0) {\n"
+    "    if (uDisc > 0.5 && length(vUv - 0.5) > 0.5) discard;\n"
+    "    o = uSolid;\n"
+    "    return;\n"
+    "  }\n"
     "  vec2 t = (uTexMatrix * vec4(vUv, 0.0, 1.0)).xy;\n"
     "  t = vec2(fovForward(2.0 * t.x - 1.0, uFovX), fovForward(2.0 * t.y - 1.0, uFovY)) * 0.5 + 0.5;\n"
     "  vec4 c = texture(uTex, vec2(mix(uRect.x, uRect.y, t.x), mix(uRect.z, uRect.w, t.y)));\n"
@@ -136,6 +145,8 @@ int gl_init(void) {
     g_rect = glGetUniformLocation(g_program, "uRect");
     g_fov_x = glGetUniformLocation(g_program, "uFovX");
     g_fov_y = glGetUniformLocation(g_program, "uFovY");
+    g_solid = glGetUniformLocation(g_program, "uSolid");
+    g_disc = glGetUniformLocation(g_program, "uDisc");
 
     // the quad: corners and [0,1] uv
     static const float verts[] = {
@@ -198,6 +209,7 @@ void gl_draw_eye(const int32_t viewport[4], const float pos[3],
     glUniform4f(g_rect, half, half + 0.5f, 0.0f, 1.0f);
     glUniform4f(g_fov_x, warp[0].scale, warp[0].centre, warp[0].edge, warp[0].ramp);
     glUniform4f(g_fov_y, warp[1].scale, warp[1].centre, warp[1].edge, warp[1].ramp);
+    glUniform4f(g_solid, 0, 0, 0, 0);
     glDrawArrays(GL_TRIANGLES, 0, 6);
 }
 
@@ -226,5 +238,29 @@ void gl_blit_eye(const int32_t viewport[4], const uint16_t rect[4],
                 (rect[1] + rect[3]) / h);
     glUniform4f(g_fov_x, fov[0].scale, fov[0].centre, fov[0].edge, fov[0].ramp);
     glUniform4f(g_fov_y, fov[1].scale, fov[1].centre, fov[1].edge, fov[1].ramp);
+    glUniform4f(g_solid, 0, 0, 0, 0);
     glDrawArrays(GL_TRIANGLES, 0, 6);
+}
+
+/// A solid quad in the world through one eye: the unit quad (corners at
+/// +-0.5) placed by `model`, drawn `rgba` over what is there, as a disc when
+/// `disc`. The menu laser is a thin quad turned to the eye and its dot a disc
+/// on the panel.
+void gl_draw_solid(const int32_t viewport[4], const float pos[3],
+                   const float quat[4], const float fov[4], float near_z,
+                   float far_z, const mat4 model, const float rgba[4], bool disc) {
+    glViewport(viewport[0], viewport[1], (GLsizei)viewport[2], (GLsizei)viewport[3]);
+    mat4 proj, view, mvp;
+    xm_proj(fov[0], fov[1], fov[2], fov[3], near_z, far_z, proj);
+    xm_pose_view(pos, quat, view);
+    mat_mul(proj, view, mvp);
+    glUniformMatrix4fv(g_mvp, 1, GL_FALSE, mvp);
+    glUniformMatrix4fv(g_model, 1, GL_FALSE, model);
+    glUniform4f(g_solid, rgba[0], rgba[1], rgba[2], rgba[3]);
+    glUniform1f(g_disc, disc ? 1.0f : 0.0f);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+    glDisable(GL_BLEND);
+    glUniform4f(g_solid, 0, 0, 0, 0);
 }

@@ -9,6 +9,11 @@
 //! `pkg:`, `patch:`, `game:`) parse and keep their text, and the Index does
 //! not hold them yet.
 //!
+//! A tag is one node by its path, whatever the number of maps that hold it
+//! ([`Index::library`]); its copies are variants, one per asset of the store's
+//! catalogue (files that differ only in what ties them to their map are one),
+//! else one per file ([`Index::copies`]).
+//!
 //! The [`Index`] is derived from the tree and nothing else: each map's
 //! manifest says which tags (and which file of each) the map holds, and
 //! each distinct tag file is read once for the tags it references (`uses`)
@@ -26,12 +31,13 @@ use serde_json::{Value, json};
 use tags::defs::{fourcc_text, parse_fourcc};
 use tags::repo::format;
 use tags::repo::store::{EXTRACT_FILE, Manifest, extraction_order};
+use tags::repo::catalogue::{self, CATALOGUE_FILE};
 use tags::repo::{TagKey, TagRepo, hex, sha256};
 
 use super::App;
 
 /// The Index file's first line.
-const MAGIC: &str = "h2 studio index 1";
+const MAGIC: &str = "h2 studio index 2";
 /// The file under `<data>/workspace/index/`.
 const FILE: &str = "index.txt";
 
@@ -55,7 +61,7 @@ pub enum Address {
 
 /// The kinds of address the concept names, beside `map`, `tag` and `raw`.
 const OTHER_KINDS: &[&str] = &[
-    "place", "cine", "script", "rules", "pkg", "patch", "game", "hud", "screen",
+    "place", "cine", "script", "rules", "pkg", "patch", "game", "hud", "screen", "brush",
 ];
 
 impl Address {
@@ -183,6 +189,11 @@ pub struct Index {
     used_by: BTreeMap<TagKey, BTreeSet<FileId>>,
     held_by: BTreeMap<String, BTreeSet<FileId>>,
     reach: BTreeMap<FileId, BTreeSet<String>>,
+    /// The asset hash of each (map, tag) the store's catalogue holds
+    /// (`assets.idx`): files that differ only in what ties them to their
+    /// map are one asset, and so one variant. Empty without a current
+    /// catalogue; a copy with no hash is a variant by its file.
+    assets: BTreeMap<(String, TagKey), String>,
     /// Tag files that could not be read, and why (they stay nodes with no
     /// edges).
     pub problems: Vec<String>,
@@ -194,11 +205,24 @@ pub struct LibRow {
     pub key: TagKey,
     /// The maps holding any copy of it.
     pub maps: BTreeSet<String>,
-    /// How many files it has in the tree (1: every map reads the same).
+    /// How many variants it has (1: every map reads the same content). A
+    /// variant is one asset of the catalogue, else one file.
     pub variants: usize,
+    /// Each variant with the maps reading it.
+    pub copies: Vec<Variant>,
     /// Held by a disc map, by a map pack map.
     pub disc: bool,
     pub pack: bool,
+}
+
+/// One variant of a tag: a content some maps share.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Variant {
+    /// The first file of the content: its name, `None` for the main file.
+    pub variant: Option<String>,
+    /// The asset hash, when the catalogue has it.
+    pub hash: Option<String>,
+    pub maps: Vec<String>,
 }
 
 /// How many nodes a list names before it counts the rest.
@@ -235,12 +259,46 @@ impl Index {
             .is_some_and(|((k, _), _)| k == key)
     }
 
-    /// The files of a key, each with the maps that read it.
-    pub fn variants(&self, key: &TagKey) -> Vec<(Option<String>, Vec<String>)> {
-        self.reach
+    /// The variants of a key, each with the maps that read it: one per
+    /// asset of the catalogue, else one per file. A variant is named by its
+    /// first file (`None` for the main file) and listed in that order.
+    pub fn copies(&self, key: &TagKey) -> Vec<Variant> {
+        let mut by: BTreeMap<String, Variant> = BTreeMap::new();
+        for ((_, file), maps) in self
+            .reach
             .range((key.clone(), None)..)
             .take_while(|((k, _), _)| k == key)
-            .map(|((_, v), maps)| (v.clone(), maps.iter().cloned().collect()))
+        {
+            for m in maps {
+                let hash = self.assets.get(&(m.clone(), key.clone()));
+                let id = match hash {
+                    Some(h) => format!("a{h}"),
+                    None => format!("f{}", file.as_deref().unwrap_or("")),
+                };
+                let c = by.entry(id).or_insert_with(|| Variant {
+                    variant: file.clone(),
+                    hash: hash.cloned(),
+                    maps: Vec::new(),
+                });
+                if *file < c.variant {
+                    c.variant = file.clone();
+                }
+                c.maps.push(m.clone());
+            }
+        }
+        let mut out: Vec<Variant> = by.into_values().collect();
+        for c in &mut out {
+            c.maps.sort();
+        }
+        out.sort_by(|a, b| a.variant.cmp(&b.variant).then(a.hash.cmp(&b.hash)));
+        out
+    }
+
+    /// [`Index::copies`] as (variant, maps).
+    pub fn variants(&self, key: &TagKey) -> Vec<(Option<String>, Vec<String>)> {
+        self.copies(key)
+            .into_iter()
+            .map(|c| (c.variant, c.maps))
             .collect()
     }
 
@@ -255,12 +313,12 @@ impl Index {
                     key: k.clone(),
                     maps: BTreeSet::new(),
                     variants: 0,
+                    copies: Vec::new(),
                     disc: false,
                     pack: false,
                 });
             }
             let row = rows.last_mut().expect("a row");
-            row.variants += 1;
             for m in maps {
                 row.maps.insert(m.clone());
                 match self.maps.get(m).map(|e| e.set.as_str()) {
@@ -269,6 +327,10 @@ impl Index {
                     None => {}
                 }
             }
+        }
+        for row in &mut rows {
+            row.copies = self.copies(&row.key);
+            row.variants = row.copies.len();
         }
         rows
     }
@@ -428,6 +490,18 @@ impl Index {
                 s.push_str(&format!("h\t{h}\n"));
             }
         }
+        let mut hashes: BTreeMap<(&TagKey, &String), Vec<&str>> = BTreeMap::new();
+        for ((m, k), h) in &self.assets {
+            hashes.entry((k, h)).or_default().push(m.as_str());
+        }
+        for ((k, h), maps) in hashes {
+            s.push_str(&format!(
+                "a\t{}\t{}\t{h}\t{}\n",
+                fourcc_text(k.group),
+                k.path,
+                maps.join(",")
+            ));
+        }
         for p in &self.problems {
             s.push_str(&format!("p\t{}\n", p.replace(['\n', '\t'], " ")));
         }
@@ -478,6 +552,12 @@ impl Index {
                 }
                 ("u", 3) => ix.files.get_mut(file.as_ref()?)?.uses.push(key(f[1], f[2])?),
                 ("h", 2) => ix.files.get_mut(file.as_ref()?)?.holds.push(f[1].to_owned()),
+                ("a", 5) => {
+                    let k = key(f[1], f[2])?;
+                    for m in f[4].split(',') {
+                        ix.assets.insert((m.to_owned(), k.clone()), f[3].to_owned());
+                    }
+                }
                 ("p", 2) => ix.problems.push(f[1].to_owned()),
                 _ => return None,
             }
@@ -569,6 +649,7 @@ fn stamp(root: &Path, stems: &[String]) -> String {
         all.push(0);
     }
     all.extend(std::fs::read(root.join(EXTRACT_FILE)).unwrap_or_default());
+    all.extend(std::fs::read(root.join(CATALOGUE_FILE)).unwrap_or_default());
     hex(&sha256(&all))
 }
 
@@ -622,6 +703,17 @@ pub fn build(root: &Path, progress: &dyn Fn(usize, usize)) -> Result<Index, Stri
         }
         ix.maps.insert(stem.clone(), entry);
         progress(n + 1, stems.len());
+    }
+    // The catalogue says which files are one asset; a stale or missing one
+    // leaves the files as the variants.
+    if let Ok(Some(c)) = catalogue::read(root)
+        && c.is_current(root).unwrap_or(false)
+    {
+        for a in &c.assets {
+            for m in &a.maps {
+                ix.assets.insert((m.clone(), a.key.clone()), a.hash.clone());
+            }
+        }
     }
     ix.derive();
     Ok(ix)

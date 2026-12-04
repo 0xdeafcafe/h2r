@@ -84,9 +84,9 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::BENCH_STAGE,
-        "The Bench stage's Draft, Game and Diff switch (docs/apps/studio/benches.md, B1). `draft` needs no game. `game` and `diff` need `preview`, the game.preview params of the bench's content, and share one capture of it: the first press for a preview starts one game.preview job (`started`), a press while it runs or after it is done starts none, and a press for other `preview` params starts one again. `diff` with `draft` (a PNG path) also compares the Draft with the capture as bench.compare does (`compare` params: `out`, `noise`, `parts`) and answers its result as `diff`. A refused preview (no game paired) leaves nothing started; the next press asks again",
-        r#"{"view":"draft|game|diff","preview?":"object (the game.preview params; needed for game and diff)","draft?":"string (PNG path; diff compares it with the capture)","compare?":"{out?,noise?,parts?} (bench.compare's)"}"#,
-        r#"{"view":"draft|game|diff","started":"boolean","job?":"integer","state?":"sending|running|done|failed","capture?":"string|null","why?":"string","diff?":"object (bench.compare's answer)"}"#,
+        "The Bench stage's Draft, Game and Diff switch (docs/apps/studio/benches.md, B1). `draft` needs no game. `game` and `diff` need `preview`, the game.preview params of the bench's content, and share one capture of it: the first press for a preview starts one game.preview job (`started`), a press while it runs or after it is done starts none, and a press for other `preview` params starts one again. `diff` with `draft` (a PNG path) also compares the Draft with the capture as bench.compare does (`compare` params: `out`, `noise`, `parts`) and answers its result as `diff`. `tool` draws that tool's Draft from its open document, edits not yet saved included, and answers its PNG as `draft`; with `diff` and no `draft` that PNG is the Draft compared. A refused preview (no game paired) leaves nothing started; the next press asks again",
+        r#"{"view":"draft|game|diff","preview?":"object (the game.preview params; needed for game and diff)","tool?":"vr_grip (the tool whose Draft is drawn now, with no game: a PNG under the output directory's bench/)","doc?":"string (the tool's open tab; default the first open)","out?":"string (the Draft's PNG path)","map?":"string","pogo?":"boolean","scene?":"first_person|third_person","variant?":"string","character?":"integer","biped?":"string","hands?":"boolean","size?":"[w,h] (each view)","draft?":"string (PNG path; diff compares it with the capture)","compare?":"{out?,noise?,parts?} (bench.compare's)"}"#,
+        r#"{"view":"draft|game|diff","started":"boolean","draft?":"{path,width,height,covered,tool,asset} (the tool's Draft)","job?":"integer","state?":"sending|running|done|failed","capture?":"string|null","why?":"string","diff?":"object (bench.compare's answer)"}"#,
         r#"{"view":"diff","preview":{"what":"hud","target":"pogo"},"draft":"$OUT/draft.png"}"#,
     ),
     def(
@@ -460,6 +460,10 @@ impl Preview {
         let view = StageView::parse(p.str("view")?)
             .ok_or_else(|| err(code::INVALID_PARAMS, "view: draft, game or diff"))?;
         let preview = p.get("preview").filter(|v| !v.is_null()).cloned();
+        // A tool's own Draft needs no game: its picture is written now, for
+        // Draft, and made as the diff's draft when Diff names no `draft`.
+        // (`Api::call` drew it before this: `_made` is its answer.)
+        let made = p.get("_made").cloned();
         if view != StageView::Draft && !preview.as_ref().is_some_and(|v| v.is_object()) {
             return Err(err(
                 code::INVALID_PARAMS,
@@ -477,6 +481,9 @@ impl Preview {
             started = true;
         }
         let mut out = json!({"view": view.id(), "started": started});
+        if let Some(draft) = &made {
+            out["draft"] = draft.clone();
+        }
         if let Some(id) = app.bench_stage.job {
             // The job's end, if it has come.
             let report = self.result(app, &P(&json!({"id": id}))).ok();
@@ -502,7 +509,12 @@ impl Preview {
             out["capture"] = json!(app.bench_stage.capture.as_ref().map(|c| c.display().to_string()));
         }
         if let (StageView::Diff, Some(draft), Some(capture)) =
-            (view, p.opt_str("draft")?, app.bench_stage.capture.clone())
+            (
+                view,
+                p.opt_str("draft")?
+                    .or_else(|| made.as_ref().and_then(|d| d["path"].as_str())),
+                app.bench_stage.capture.clone(),
+            )
         {
             let mut params = p.get("compare").cloned().filter(Value::is_object).unwrap_or_else(|| json!({}));
             params["draft"] = json!(draft);

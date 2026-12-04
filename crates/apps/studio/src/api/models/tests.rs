@@ -92,7 +92,7 @@ fn unsc_first_person(models: impl Fn(&content_kit::kit::Tags) -> Vec<TagId>) -> 
 }
 
 /// The UNSC look held in its own render model: one that loads.
-fn with_first_person() -> Vec<u8> {
+pub(crate) fn with_first_person() -> Vec<u8> {
     unsc_first_person(|unsc| vec![unsc.render])
 }
 
@@ -331,4 +331,55 @@ fn an_unknown_tag_or_view_is_invalid() {
     assert_eq!(c, code::INVALID_PARAMS);
     let (c, _) = refusal(api.call(&mut app, m::MODEL_RENDER, json!({"tag": "pogo_unsc", "view": "side"})));
     assert_eq!(c, code::INVALID_PARAMS);
+}
+
+/// The VR grip's Draft: the weapon's own model, side and top, with the
+/// grip's marks over it, written by `bench.stage` with no game; an edit
+/// changes the picture and the model stays.
+#[test]
+fn the_vr_grip_draft_draws_the_weapon_model_and_an_edit_changes_it() {
+    let (d, mut app, mut api) = court("grip-draft", &with_first_person());
+    app.dispatch(Action::OpenAsset { asset: "item:vr:7".into(), map: None });
+    let doc = app.front_doc().expect("the grip's tab");
+    let mut grip = app.vr_grip(doc).expect("a grip").draft.clone();
+    grip.weapon = "pogo_unsc".into();
+    grip.barrel.tip = Some([0.25, 0.0, 0.0]);
+    app.vr_grip_mut(doc).unwrap().edit(grip.clone(), false);
+
+    let mut draw = |name: &str| -> Option<(Value, Vec<u8>)> {
+        let out = d.path(name);
+        let r = api.call(
+            &mut app,
+            m::BENCH_STAGE,
+            json!({"view": "draft", "tool": "vr_grip", "map": "court", "out": out.display().to_string()}),
+        );
+        let r = match r {
+            Err(e) if e.code == code::NO_GPU => return None,
+            Err(e) => panic!("{e}"),
+            Ok(v) => v,
+        };
+        assert_eq!((r["view"].as_str(), r["started"].as_bool()), (Some("draft"), Some(false)));
+        let bytes = std::fs::read(r["draft"]["path"].as_str().unwrap()).unwrap();
+        Some((r["draft"].clone(), bytes))
+    };
+    let Some((first, before)) = draw("before.png") else { return };
+    assert_eq!(&before[1..4], b"PNG");
+    assert_eq!(first["width"], 960);
+    assert_eq!(first["height"], 360);
+    assert!(first["model_pixels"].as_u64().unwrap() > 0, "the weapon's model is in the pictures: {first}");
+    assert_eq!(draw("again.png").unwrap().1, before);
+
+    grip.grip.p[0] += 0.03;
+    // `draw` holds the app and the api: the edit goes between two draws.
+    drop(draw);
+    app.vr_grip_mut(doc).unwrap().edit(grip.clone(), false);
+    let out = d.path("after.png");
+    let r = call(
+        &mut api,
+        &mut app,
+        m::BENCH_STAGE,
+        json!({"view": "draft", "tool": "vr_grip", "map": "court", "out": out.display().to_string()}),
+    );
+    assert_ne!(std::fs::read(&out).unwrap(), before, "an edit changes the picture");
+    assert_eq!(r["draft"]["model_pixels"], first["model_pixels"], "the model is the same");
 }

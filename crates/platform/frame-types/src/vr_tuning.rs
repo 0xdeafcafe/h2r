@@ -30,6 +30,7 @@ pub struct VrTuning {
     /// [`FORMAT`].
     pub format: u32,
     pub hud: Hud,
+    pub rest: Rest,
     pub scope: Scope,
     pub sight: Sight,
     pub hand_aim: HandAim,
@@ -42,6 +43,7 @@ pub struct VrTuning {
     pub arm_ik: ArmIk,
     pub cull: Cull,
     pub grunt_throw: GruntThrow,
+    pub menu: Menu,
 }
 
 impl Default for VrTuning {
@@ -49,6 +51,7 @@ impl Default for VrTuning {
         Self {
             format: FORMAT,
             hud: Hud::default(),
+            rest: Rest::default(),
             scope: Scope::default(),
             sight: Sight::default(),
             hand_aim: HandAim::default(),
@@ -61,6 +64,7 @@ impl Default for VrTuning {
             arm_ik: ArmIk::default(),
             cull: Cull::default(),
             grunt_throw: GruntThrow::default(),
+            menu: Menu::default(),
         }
     }
 }
@@ -84,8 +88,15 @@ impl VrTuning {
         let s = &self.snap;
         let positive = [
             ("hud.distance_m", self.hud.distance_m),
-            ("hud.width_m", self.hud.width_m),
-            ("hud.height_m", self.hud.height_m),
+            ("hud.width_deg", self.hud.width_deg),
+            ("hud.height_deg", self.hud.height_deg),
+            ("hud.alpha_gain", self.hud.alpha_gain),
+            ("rest.dwell_s", self.rest.dwell_s),
+            ("rest.still_mps", self.rest.still_mps),
+            ("rest.still_dps", self.rest.still_dps),
+            ("rest.raise_dps", self.rest.raise_dps),
+            ("rest.leave_mps", self.rest.leave_mps),
+            ("rest.blend_s", self.rest.blend_s),
             ("hud.layer_fov_deg", self.hud.layer_fov_deg),
             ("hud.layer_distance_m", self.hud.layer_distance_m),
             ("scope.ring_deg", self.scope.ring_deg),
@@ -94,6 +105,8 @@ impl VrTuning {
             ("sight.align_zero_deg", self.sight.align_zero_deg),
             ("sight.lens_scale", self.sight.lens_scale),
             ("hand_aim.converge_tau", a.converge_tau),
+            ("hand_aim.jump_ratio", a.jump_ratio),
+            ("hand_aim.jump_tau", a.jump_tau),
             ("hand_aim.zoom_release_tau", a.zoom_release_tau),
             ("hand_aim.min_cutoff", a.min_cutoff),
             ("hand_aim.d_cutoff", a.d_cutoff),
@@ -118,11 +131,27 @@ impl VrTuning {
             ("cull.ceiling_deg", self.cull.ceiling_deg),
             ("grunt_throw.cap_mps", self.grunt_throw.cap_mps),
             ("grunt_throw.gain", self.grunt_throw.gain),
+            ("menu.distance_m", self.menu.distance_m),
+            ("menu.width_m", self.menu.width_m),
+            ("menu.ray_width_m", self.menu.ray_width_m),
+            ("menu.dot_m", self.menu.dot_m),
+            ("menu.trigger_press", self.menu.trigger_press),
         ];
         for (name, v) in positive {
             if !(v.is_finite() && v > 0.0) {
                 return Err(format!("{name} must be a number above 0, not {v}"));
             }
+        }
+        for (name, v) in [("hud.width_deg", self.hud.width_deg), ("hud.height_deg", self.hud.height_deg)] {
+            if v >= 180.0 {
+                return Err(format!("{name} must be under 180, not {v}"));
+            }
+        }
+        if !(self.rest.waist_below_head_m.is_finite() && self.rest.waist_below_head_m > 0.0 && self.rest.raise_above_waist_m.is_finite()) {
+            return Err("rest.waist_below_head_m must be above 0 and rest.raise_above_waist_m a number".into());
+        }
+        if self.rest.leave_mps < self.rest.still_mps {
+            return Err("rest.leave_mps is below rest.still_mps".into());
         }
         if self.hud.layer_fov_deg >= 180.0 {
             return Err(format!("hud.layer_fov_deg must be under 180, not {}", self.hud.layer_fov_deg));
@@ -182,7 +211,61 @@ impl VrTuning {
         if g.assist_cone_deg >= 90.0 {
             return Err(format!("grunt_throw.assist_cone_deg must be under 90, not {}", g.assist_cone_deg));
         }
+        if !self.menu.drop_m.is_finite() {
+            return Err(format!("menu.drop_m must be a number, not {}", self.menu.drop_m));
+        }
+        if self.menu.trigger_release <= 0.0
+            || !self.menu.trigger_release.is_finite()
+            || self.menu.trigger_release >= self.menu.trigger_press
+            || self.menu.trigger_press > 1.0
+        {
+            return Err("menu.trigger_release must be above 0 and below trigger_press, which is at most 1".into());
+        }
         self.arm_ik.check()
+    }
+}
+
+/// The menu panel: in VR a menu (the main menu, Pause, a dialog) is a flat
+/// panel standing in the world where the head looked when the menu opened,
+/// showing the menu frame, with a laser pointer from a controller
+/// (`game_vr::menu_panel`, docs/extensions/game/vr-menu-panel.md).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Menu {
+    /// The main menu is a panel like Pause. Off, the main menu draws in the
+    /// tracked eyes, head-locked.
+    pub panel: bool,
+    /// Metres ahead of the head, along its level heading, the panel stands.
+    pub distance_m: f32,
+    /// The panel's width, metres; its height follows the frame's aspect.
+    pub width_m: f32,
+    /// Metres the panel's centre stands below the head's eye height.
+    pub drop_m: f32,
+    /// The laser comes from the left controller (a left-handed player); the
+    /// right otherwise.
+    pub dominant_left: bool,
+    /// The laser's thickness, metres.
+    pub ray_width_m: f32,
+    /// The dot at the laser's hit, its diameter in metres.
+    pub dot_m: f32,
+    /// The trigger value that clicks, and the one it releases at.
+    pub trigger_press: f32,
+    pub trigger_release: f32,
+}
+
+impl Default for Menu {
+    fn default() -> Self {
+        Self {
+            panel: true,
+            distance_m: 2.0,
+            width_m: 1.6,
+            drop_m: 0.0,
+            dominant_left: false,
+            ray_width_m: 0.004,
+            dot_m: 0.025,
+            trigger_press: 0.6,
+            trigger_release: 0.4,
+        }
     }
 }
 
@@ -278,14 +361,21 @@ impl ArmIk {
 }
 
 /// Where the HUD plane stands in front of the head (`native_render::immersive`),
-/// and the field of view the headset's own HUD layer is sent with.
+/// how large it is by angle, and the field of view the headset's own HUD layer
+/// is sent with.
+///
+/// The plane covers a fixed visual angle: its width and height in metres are
+/// `2 * distance * tan(angle / 2)` ([`Hud::width_m`], [`Hud::height_m`]), so
+/// moving it nearer or farther does not change how much of the view it fills.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Hud {
-    /// Metres from the head to the plane.
+    /// Metres from the head to the plane (0.6, the owner's pick).
     pub distance_m: f32,
-    pub width_m: f32,
-    pub height_m: f32,
+    /// The horizontal and vertical angle, degrees, the plane covers
+    /// (4:3, the canvas's shape).
+    pub width_deg: f32,
+    pub height_deg: f32,
     /// World units along the aim ray at which the reticle stands until the
     /// sim gives the shot's landing point.
     pub aim_stub: f32,
@@ -295,11 +385,69 @@ pub struct Hud {
     /// Metres ahead of the head the headset's HUD layer stands, sent to the
     /// headset with every picture (the render record).
     pub layer_distance_m: f32,
+    /// The retail HUD art's alpha is multiplied by this and held at 1
+    /// (`native_render::ui_fit::place_hud`): 1 draws retail's own colours;
+    /// above 1 lifts the art retail draws translucent.
+    pub alpha_gain: f32,
+}
+
+impl Hud {
+    /// The plane's width in metres at its distance.
+    pub fn width_m(&self) -> f32 {
+        2.0 * self.distance_m * (self.width_deg.to_radians() * 0.5).tan()
+    }
+
+    /// The plane's height in metres at its distance.
+    pub fn height_m(&self) -> f32 {
+        2.0 * self.distance_m * (self.height_deg.to_radians() * 0.5).tan()
+    }
 }
 
 impl Default for Hud {
     fn default() -> Self {
-        Self { distance_m: 2.0, width_m: 1.6, height_m: 1.2, aim_stub: 30.0, layer_fov_deg: 70.0, layer_distance_m: 1.2 }
+        Self { distance_m: 0.6, width_deg: 70.0, height_deg: 55.8, aim_stub: 30.0, layer_fov_deg: 70.0, layer_distance_m: 0.6, alpha_gain: 1.5 }
+    }
+}
+
+/// Hands at rest (`input::hand_rest`): a controller that is still, below the
+/// waist and not raised to aim, for `dwell_s`, lets go of hand aim, so the
+/// weapon is held in retail's own lowered pose and head aim drives the
+/// reticle; it leaves rest the moment the hand moves to aim.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Rest {
+    /// Seconds the three conditions hold before the hand counts as at rest.
+    pub dwell_s: f32,
+    /// The hand's speed (metres a second) and its aim direction's turn
+    /// (degrees a second) under which it is still.
+    pub still_mps: f32,
+    pub still_dps: f32,
+    /// A hand turning faster than this (degrees a second), or whose grip
+    /// rises above the waist line by `raise_above_waist_m`, ends rest.
+    pub raise_dps: f32,
+    pub raise_above_waist_m: f32,
+    /// The waist line: metres below the head. A grip below it is "low".
+    pub waist_below_head_m: f32,
+    /// A hand at rest that moves faster than this (metres a second) has left
+    /// it; above `still_mps` so a hand's own tremor does not.
+    pub leave_mps: f32,
+    /// Seconds the gun takes to blend between the hand's pose and the
+    /// retail viewmodel when rest starts or ends.
+    pub blend_s: f32,
+}
+
+impl Default for Rest {
+    fn default() -> Self {
+        Self {
+            dwell_s: 0.5,
+            still_mps: 0.08,
+            still_dps: 12.0,
+            raise_dps: 40.0,
+            raise_above_waist_m: 0.10,
+            waist_below_head_m: 0.60,
+            leave_mps: 0.2,
+            blend_s: 0.15,
+        }
     }
 }
 
@@ -365,8 +513,12 @@ impl Default for Sight {
 pub struct HandAim {
     /// The nearest the convergence point stands, world units.
     pub min_distance: f32,
-    /// Low-pass time of the convergence's 1/d, seconds.
+    /// Low-pass time of the convergence's 1/d on a miss, seconds.
     pub converge_tau: f32,
+    /// A hit is the aim point itself unless it jumps by more than this ratio
+    /// either way between two ticks; the jump eases over `jump_tau` seconds.
+    pub jump_ratio: f32,
+    pub jump_tau: f32,
     /// A game yaw change this large that was not written is a reseed.
     pub absorb_eps: f32,
     /// The right stick's dead zone.
@@ -409,8 +561,10 @@ pub struct HandAim {
 impl Default for HandAim {
     fn default() -> Self {
         Self {
-            min_distance: 0.5,
+            min_distance: 0.2,
             converge_tau: 0.08,
+            jump_ratio: 2.0,
+            jump_tau: 0.03,
             absorb_eps: 0.35,
             turn_dead: 0.15,
             turn_rate: 2.1,
@@ -581,7 +735,8 @@ impl Default for Bench {
 #[serde(default, deny_unknown_fields)]
 pub struct Cull {
     /// Milliseconds between the pose a picture is drawn from and the one the
-    /// headset's timewarp shows it at.
+    /// headset's timewarp shows it at, plus the sim's tick gap: the
+    /// headset's 100 and one 33 ms sim tick.
     pub latency_ms: f32,
     /// The least margin, degrees, on every side: the box tests' rounding.
     pub floor_deg: f32,
@@ -591,7 +746,7 @@ pub struct Cull {
 
 impl Default for Cull {
     fn default() -> Self {
-        Self { latency_ms: 100.0, floor_deg: 2.0, ceiling_deg: 25.0 }
+        Self { latency_ms: 133.0, floor_deg: 2.0, ceiling_deg: 25.0 }
     }
 }
 
@@ -655,15 +810,19 @@ mod tests {
     #[test]
     fn the_defaults_are_the_constants_they_replaced() {
         let t = VrTuning::default();
-        assert_eq!((t.hud.distance_m, t.hud.width_m, t.hud.height_m, t.hud.aim_stub), (2.0, 1.6, 1.2, 30.0));
-        assert_eq!((t.hud.layer_fov_deg, t.hud.layer_distance_m), (70.0, 1.2));
+        assert_eq!((t.hud.distance_m, t.hud.width_deg, t.hud.height_deg, t.hud.aim_stub), (0.6, 70.0, 55.8, 30.0));
+        assert_eq!((t.hud.layer_fov_deg, t.hud.layer_distance_m, t.hud.alpha_gain), (70.0, 0.6, 1.5));
+        let r = t.rest;
+        assert_eq!((r.dwell_s, r.still_mps, r.still_dps, r.raise_dps), (0.5, 0.08, 12.0, 40.0));
+        assert_eq!((r.raise_above_waist_m, r.waist_below_head_m, r.leave_mps, r.blend_s), (0.10, 0.60, 0.2, 0.15));
         assert_eq!(t.scope.ring_deg * std::f32::consts::PI / 180.0, 9.0 * std::f32::consts::PI / 180.0);
         assert_eq!((t.scope.dim, t.scope.art_scale, t.scope.feather, t.scope.label_font), (0.35, 1.25, 0.35, 6));
         assert_eq!((t.sight.enabled, t.sight.align_full_deg, t.sight.align_zero_deg), (true, 6.0, 20.0));
         assert_eq!((t.sight.lens_scale, t.sight.min_iris, t.sight.floor), (0.5, 0.2, 0.02));
         assert_eq!((t.scope.label_right, t.scope.label_bottom, t.scope.label_height), (0.55, 0.82, 0.2));
         let a = t.hand_aim;
-        assert_eq!((a.min_distance, a.converge_tau, a.absorb_eps), (0.5, 0.08, 0.35));
+        assert_eq!((a.min_distance, a.converge_tau, a.absorb_eps), (0.2, 0.08, 0.35));
+        assert_eq!((a.jump_ratio, a.jump_tau), (2.0, 0.03));
         assert_eq!((a.turn_dead, a.turn_rate, a.turn_grace, a.turn_eps), (0.15, 2.1, 0.125, 1e-3));
         assert_eq!((a.min_cutoff, a.beta, a.d_cutoff), (2.0, 3.0, 1.0));
         assert_eq!((a.zoom_gain_max, a.zoom_gain_min, a.zoom_cutoff_scale, a.zoom_release_tau), (0.5, 1.0 / 6.0, 0.4, 0.4));
@@ -682,7 +841,7 @@ mod tests {
         assert_eq!((h.heavy_freq, h.light_freq, h.rumble_floor), (35.0, 90.0, 0.02));
         assert_eq!((t.bench.ipd_m, t.bench.fov), (0.064, [-0.92, 0.92, 0.85, -0.85]));
         assert_eq!((t.chase_look.deadzone_deg, t.chase_look.k), (15.0, 0.3));
-        assert_eq!((t.cull.latency_ms, t.cull.floor_deg, t.cull.ceiling_deg), (100.0, 2.0, 25.0));
+        assert_eq!((t.cull.latency_ms, t.cull.floor_deg, t.cull.ceiling_deg), (133.0, 2.0, 25.0));
         assert_eq!(t.hand_pose.grip_in_camera, [0.13, -0.05, -0.06]);
         assert_eq!(t.hand_pose.typical_fist_cm, [-1, -4, -3]);
         let k = t.arm_ik;
@@ -695,6 +854,18 @@ mod tests {
         assert_eq!((g.cap_mps, g.gain, g.spin_gain, g.spin_cap), (10.0, 1.0, 1.0, 14.0));
         assert_eq!((g.assist_cone_deg, g.assist_strength, g.assist_max_deg, g.assist_range_m), (12.0, 0.5, 6.0, 25.0));
         assert_eq!((g.pulse_grab, g.pulse_release, g.pulse_ticks), (0.4, 0.9, 3));
+    }
+
+    /// The plane covers its angle at any distance: the metres follow it.
+    #[test]
+    fn the_hud_plane_covers_a_fixed_angle_at_any_distance() {
+        for distance_m in [0.3, 0.6, 2.0] {
+            let h = Hud { distance_m, ..Hud::default() };
+            let seen = 2.0 * (h.width_m() * 0.5 / distance_m).atan().to_degrees();
+            assert!((seen - h.width_deg).abs() < 1e-3, "{distance_m} m: {seen}");
+            let seen = 2.0 * (h.height_m() * 0.5 / distance_m).atan().to_degrees();
+            assert!((seen - h.height_deg).abs() < 1e-3, "{distance_m} m: {seen}");
+        }
     }
 
     #[test]

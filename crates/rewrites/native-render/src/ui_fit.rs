@@ -120,6 +120,11 @@ pub fn fit_overlay(overlay: &mut Overlay, fit: Fit) {
     }
 }
 
+/// `alpha` times the tuned `gain`, held at 1: retail's own alpha at a gain of 1.
+pub fn lift_alpha(alpha: f32, gain: f32) -> f32 {
+    (alpha * gain).min(1.0)
+}
+
 /// The HUD on the headset's plane (docs/extensions/game/vr-head-look.md,
 /// "HUD in the headset"): every item in the HUD slot moves by `fit`
 /// (`x' = x * sx + ox`, [`crate::immersive::HudPlacement::fit`]) so the
@@ -133,7 +138,16 @@ pub fn fit_overlay(overlay: &mut Overlay, fit: Fit) {
 pub fn place_hud(overlay: &mut Overlay, fit: Fit, shift: [f32; 2], marker: &dyn Fn([f32; 2]) -> Option<[f32; 2]>) {
     let size = overlay.size.map(|v| v as f32);
     let lift = prompt_lift(overlay);
+    let gain = frame_types::vr_tuning::get().hud.alpha_gain;
     for item in overlay.items.iter_mut().filter(|i| i.slot == frame_scene::ViewSlot::Hud) {
+        // Retail's colours at full strength: the art's alpha, lifted by the
+        // tuned gain and held at 1 (a gain of 1 leaves it as retail draws it).
+        item.color[3] = lift_alpha(item.color[3], gain);
+        if let Some(vertices) = overlay.vertices.get_mut(item.vertices.start as usize..item.vertices.end as usize) {
+            for v in vertices {
+                v.color[3] = lift_alpha(v.color[3], gain);
+            }
+        }
         // A fill over the whole canvas is a backdrop of the flat screen, not
         // HUD art: on the plane it would be a dark box over a third of the
         // eye. It is made fully transparent, so only the art shows.
@@ -366,6 +380,14 @@ const BACKDROP_COVER: f32 = 0.9;
 
 #[cfg(test)]
 mod hud_place_tests {
+    #[test]
+    fn the_hud_alpha_gain_lifts_translucent_art_and_holds_at_one() {
+        assert_eq!(lift_alpha(0.5, 1.0), 0.5, "a gain of 1 is retail's alpha");
+        assert_eq!(lift_alpha(0.5, 1.5), 0.75);
+        assert_eq!(lift_alpha(0.8, 1.5), 1.0);
+        assert_eq!(lift_alpha(0.0, 1.5), 0.0, "clear stays clear");
+    }
+
     use super::*;
     use frame_scene::{OverlayBlend, ViewSlot};
 
@@ -579,7 +601,7 @@ mod hud_place_tests {
         place_hud(&mut o, [0.5, 0.5, 80.0, 60.0], [0.0; 2], &|_| None);
         let alpha = |i: usize| (o.items[i].color[3], o.vertices_of(&o.items[i]).iter().map(|v| v.color[3]).collect::<Vec<_>>());
         assert_eq!(alpha(0), (0.0, vec![0.0; 4]), "the backdrop");
-        assert_eq!(alpha(1).1, vec![0.5; 4], "a meter keeps its alpha");
+        assert_eq!(alpha(1).1, vec![0.75; 4], "a meter's alpha is lifted by the HUD alpha gain (0.5 * 1.5)");
         assert_eq!(alpha(2).1, vec![0.5; 4], "the fade slot is not touched");
     }
 }

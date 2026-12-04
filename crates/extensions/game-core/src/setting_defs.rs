@@ -907,6 +907,7 @@ pub static ALL: &[&Def] = &[
     &crate::graphics_options::AMBIENT_OCCLUSION,
     &crate::graphics_options::GLAMOUR,
     &crate::graphics_options::CLOUDS,
+    &crate::graphics_options::VR_RESOLUTION,
     &PAD_SPEAKER,
     &PAD_LIGHTBAR,
     &PAD_MUTE,
@@ -1086,6 +1087,12 @@ mod tests {
         let store = std::sync::Arc::new(Store::defaults(ALL));
         crate::graphics_options::install(&store);
         for d in DEFS {
+            // The VR Resolution row is a size, not a look: 100 percent, no retail or off.
+            if d.key == crate::graphics_options::VR_RESOLUTION.key {
+                assert_eq!(d.default, Value::Int(100));
+                assert_eq!(store.get(d.key), Some(Value::Int(100)));
+                continue;
+            }
             // Glamour is the one enhancement that starts On (the preset then reads Custom).
             let start = i64::from(d.key == crate::graphics_options::GLAMOUR.key);
             assert_eq!(d.default, Value::Int(start), "{}", d.key);
@@ -1228,6 +1235,7 @@ mod tests {
                 ("H2_AO", "off"),
                 ("H2_GLAMOUR", "off"),
                 ("H2_CLOUDS", "off"),
+                ("H2_VR_RESOLUTION", "75"),
                 ("H2_PAD_SPEAKER", "0"),
                 ("H2_PAD_MUTE", "0"),
                 ("H2_LIVE_VISIBILITY", "friends"),

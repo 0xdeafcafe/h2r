@@ -1,0 +1,554 @@
+//! Block-out mode over the World (docs/apps/studio/blockout.md, "The
+//! block-out tools" and "Gauges"): the grid, the gauges (the Chief, the
+//! vehicles, the jump's ring), the Draft preview of the document as it
+//! builds, the picked brush with its face handles, and the pointer's tools:
+//! drag on the grid to place a box, click a brush to pick it, drag a face
+//! handle to push or pull it. The state and the edits are
+//! `app::blockout`; the Outline's kind and the brush's bench are
+//! `ui/blockout.rs` and `ui/frame/brush_lens.rs`.
+//!
+//! The Draft preview is not painted here: [`draft_vertices`] turns what
+//! `blockout_build::build` made of the document at the last edit into the
+//! Draft renderer's vertices, which the viewport uploads as the
+//! [`LayerId::Blockout`] overlay (`viewport.rs`), with no map load and no game.
+
+use dear_imgui_rs::{DrawListMut, Key, MouseButton, Ui};
+use scenario_edit::geometry::{Camera, Vec3};
+use scenario_edit::render::Vertex;
+
+use super::{Pointer, Press};
+use crate::app::App;
+use crate::ui::controls;
+use crate::app::blockout::{self as bo, Drag};
+use crate::app::blockout_tools::{self as tools, Gesture};
+
+const GRID: [f32; 4] = [1.0, 1.0, 1.0, 0.07];
+const GRID_MAJOR: [f32; 4] = [1.0, 1.0, 1.0, 0.16];
+const ACCENT: [f32; 4] = [0.30, 0.62, 1.0, 1.0];
+const GHOST: [f32; 4] = [1.0, 1.0, 1.0, 0.9];
+const CUT: [f32; 4] = [1.0, 0.45, 0.35, 0.95];
+const STAND: [f32; 4] = [0.55, 0.90, 0.60, 0.95];
+const VEHICLE: [f32; 4] = [1.0, 0.78, 0.30, 0.95];
+const RING: [f32; 4] = [0.55, 0.90, 0.60, 0.55];
+const CHIP_TEXT: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+const CHIP_FILL: [f32; 4] = [0.05, 0.06, 0.08, 0.82];
+/// The most grid lines drawn on an axis; a finer grid is drawn every few steps.
+const MAX_LINES: i32 = 120;
+/// How near a face handle the pointer is to take it, pixels.
+const HANDLE_REACH: f32 = 9.0;
+/// How far a press moves before it is a drag, pixels.
+const DRAG_START: f32 = 4.0;
+
+/// The picture's rectangle and camera: world points to screen points.
+struct Screen<'a> {
+    camera: &'a Camera,
+    aspect: f32,
+    origin: [f32; 2],
+    size: [f32; 2],
+}
+
+impl Screen<'_> {
+    fn at(&self, p: Vec3) -> Option<[f32; 2]> {
+        let s = self.camera.project(p, self.aspect)?;
+        Some([self.origin[0] + s[0] * self.size[0], self.origin[1] + s[1] * self.size[1]])
+    }
+}
+
+fn dist(a: [f32; 2], b: [f32; 2]) -> f32 {
+    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()
+}
+
+/// The pointer in block-out mode. Answers whether the mode took it (the
+/// ordinary tools then skip this frame).
+pub(crate) fn input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, hovered: bool, size: [f32; 2]) -> bool {
+    if !app.blockout.on || app.blockout.doc().is_none() {
+        return false;
+    }
+    let inside = hovered && pointer.uv.iter().all(|c| (0.0..=1.0).contains(c));
+    let ground = if inside || app.blockout.drag.is_some() {
+        bo::ground_hit(&pointer.ray, 0.0)
+    } else {
+        None
+    };
+    app.blockout.cursor = if inside { ground } else { None };
+    let down = ui.is_mouse_down(MouseButton::Left);
+    let here = [pointer.uv[0] * size[0], pointer.uv[1] * size[1]];
+    let mouse = ui.io().mouse_pos();
+
+    if press.cancel && app.blockout.drag.take().is_none() {
+        app.blockout.selected = None;
+    }
+    if inside
+        && app.blockout.drag.is_none()
+        && (ui.is_key_pressed(Key::Delete) || ui.is_key_pressed(Key::Backspace))
+    {
+        app.blockout_remove_selected();
+        return true;
+    }
+
+    if press.pressed && inside && app.blockout.drag.is_none() {
+        let selected = app
+            .blockout
+            .selected
+            .as_deref()
+            .and_then(|id| app.blockout.doc().and_then(|d| d.brush(id)))
+            .cloned();
+        let handle = selected.as_ref().and_then(|b| {
+            bo::handles(b).into_iter().find(|h| {
+                pointer
+                    .camera
+                    .project(h.centre, pointer.aspect)
+                    .is_some_and(|s| dist([s[0] * size[0], s[1] * size[1]], here) <= HANDLE_REACH)
+            })
+        });
+        let face = handle.zip(selected).and_then(|(h, b)| {
+            bo::axis_param(&pointer.ray, h.centre, h.dir).map(|start| Drag::Face {
+                axis: h.axis,
+                high: h.high,
+                centre: h.centre,
+                dir: h.dir,
+                start,
+                original: b.clone(),
+                current: b,
+                note: None,
+            })
+        });
+        let hit = app.blockout.doc().and_then(|d| bo::pick(d, &pointer.ray));
+        app.blockout.drag = Some(face.unwrap_or(Drag::Pending { ground, screen: mouse, hit }));
+    }
+
+    if let Some(drag) = app.blockout.drag.take() {
+        let ended = press.released || !down;
+        app.blockout.drag = match drag {
+            Drag::Pending { ground: from, screen, hit } => {
+                let tool = app.blockout.tool.clone();
+                let click = tools::gesture(&tool) == Some(Gesture::Click);
+                if ended {
+                    // A click on bare ground with a click tool makes its brush;
+                    // any other click picks (a group is picked with its brushes).
+                    match from {
+                        Some(g) if click && hit.is_none() => {
+                            if let Err(e) = app.blockout_place(&tool, [g[0], g[1]], [g[0], g[1]]) {
+                                app.error(e);
+                            }
+                        }
+                        _ => app.blockout.selected = hit,
+                    }
+                    None
+                } else if dist(mouse, screen) > DRAG_START
+                    && let Some(g) = from
+                {
+                    let carries = hit.as_ref().is_some_and(|h| app.blockout_picked().contains(h));
+                    if carries {
+                        // The picked brush, with its group, is carried over the grid.
+                        Some(Drag::Move { from: [g[0], g[1]], by: [0.0, 0.0] })
+                    } else if click {
+                        Some(Drag::Pending { ground: from, screen, hit })
+                    } else {
+                        let to = ground.unwrap_or(g);
+                        Some(Drag::Box { from: [g[0], g[1]], to: [to[0], to[1]] })
+                    }
+                } else {
+                    Some(Drag::Pending { ground: from, screen, hit })
+                }
+            }
+            Drag::Box { from, to } => {
+                let to = ground.map_or(to, |g| [g[0], g[1]]);
+                if ended {
+                    let tool = app.blockout.tool.clone();
+                    if let Err(e) = app.blockout_place(&tool, from, to) {
+                        app.error(e);
+                    }
+                    None
+                } else {
+                    Some(Drag::Box { from, to })
+                }
+            }
+            Drag::Move { from, by } => {
+                let grid = app.blockout.doc().map_or(16, |d| d.grid);
+                let by = ground.map_or(by, |g| [bo::snap(g[0] - from[0], grid), bo::snap(g[1] - from[1], grid)]);
+                if ended {
+                    if by != [0.0, 0.0] {
+                        let ids = app.blockout_picked();
+                        if let Err(e) = app.blockout_move(&ids, [by[0], by[1], 0.0]) {
+                            app.error(e);
+                        }
+                    }
+                    None
+                } else {
+                    Some(Drag::Move { from, by })
+                }
+            }
+            Drag::Face { axis, high, centre, dir, start, original, current, note } => {
+                let (current, note) = match bo::axis_param(&pointer.ray, centre, dir) {
+                    Some(now) => {
+                        let doc = app.blockout.doc().cloned();
+                        let (n, note) = match doc {
+                            Some(d) => tools::resize_snapped(
+                                &d,
+                                &original,
+                                axis,
+                                high,
+                                now - start,
+                                app.blockout.snaps,
+                                app.blockout.gauges.as_ref(),
+                            ),
+                            None => (None, None),
+                        };
+                        (n.unwrap_or_else(|| original.clone()), note)
+                    }
+                    None => (current, note),
+                };
+                if ended {
+                    if current != original {
+                        app.blockout_apply_brush(&current);
+                    }
+                    None
+                } else {
+                    Some(Drag::Face { axis, high, centre, dir, start, original, current, note })
+                }
+            }
+        };
+    }
+    true
+}
+
+/// A world-space line, if both ends are in front of the camera.
+fn line(list: &DrawListMut<'_>, s: &Screen<'_>, a: Vec3, b: Vec3, colour: [f32; 4], width: f32) {
+    if let (Some(a), Some(b)) = (s.at(a), s.at(b)) {
+        list.add_line(a, b, colour).thickness(width).build();
+    }
+}
+
+/// The twelve edges of a box given by its eight corners.
+fn wire_box(list: &DrawListMut<'_>, s: &Screen<'_>, corners: [Vec3; 8], colour: [f32; 4], width: f32) {
+    const EDGES: [(usize, usize); 12] =
+        [(0, 1), (1, 3), (3, 2), (2, 0), (4, 5), (5, 7), (7, 6), (6, 4), (0, 4), (1, 5), (2, 6), (3, 7)];
+    for (a, b) in EDGES {
+        line(list, s, corners[a], corners[b], colour, width);
+    }
+}
+
+fn box_corners(lo: Vec3, hi: Vec3) -> [Vec3; 8] {
+    std::array::from_fn(|i| {
+        [
+            if i & 1 == 0 { lo[0] } else { hi[0] },
+            if i & 2 == 0 { lo[1] } else { hi[1] },
+            if i & 4 == 0 { lo[2] } else { hi[2] },
+        ]
+    })
+}
+
+fn brush_corners(b: &blockout_build::Brush) -> [Vec3; 8] {
+    let bounds = b.bounds();
+    let c = box_corners(
+        [bounds[0][0], bounds[1][0], bounds[2][0]],
+        [bounds[0][1], bounds[1][1], bounds[2][1]],
+    );
+    c.map(|p| bo::to_world(b, p))
+}
+
+/// The sun the Draft shades by, the way the stage's Draft light does: every
+/// face one flat level by its angle to it.
+const SUN: Vec3 = [-0.35, -0.25, 0.9];
+
+/// The Draft renderer's vertices for the built structure: `(faces, edges)`,
+/// each face fanned into triangles and lit by its normal, each edge a line.
+pub(crate) fn draft_vertices(built: &blockout_build::Built) -> (Vec<Vertex>, Vec<Vertex>) {
+    let len = (SUN[0] * SUN[0] + SUN[1] * SUN[1] + SUN[2] * SUN[2]).sqrt();
+    let light = SUN.map(|c| c / len);
+    let (mut tris, mut lines) = (Vec::new(), Vec::new());
+    for f in &built.brushed.mesh.faces {
+        if f.points.len() < 3 {
+            continue;
+        }
+        let n = f.normal;
+        let lit = 0.42 + 0.58 * (n[0] * light[0] + n[1] * light[1] + n[2] * light[2]).max(0.0);
+        let base = if n[2] > 0.5 {
+            [0.46, 0.55, 0.43]
+        } else if n[2] < -0.5 {
+            [0.36, 0.38, 0.45]
+        } else {
+            [0.60, 0.56, 0.50]
+        };
+        let vertex = |p: Vec3, color: [f32; 3]| Vertex { position: p, normal: n, color, alpha: 1.0, center: p };
+        let color = base.map(|c| c * lit);
+        for k in 1..f.points.len() - 1 {
+            for p in [f.points[0], f.points[k], f.points[k + 1]] {
+                tris.push(vertex(p, color));
+            }
+        }
+        let edge = [0.05, 0.05, 0.06];
+        for k in 0..f.points.len() {
+            lines.push(vertex(f.points[k], edge));
+            lines.push(vertex(f.points[(k + 1) % f.points.len()], edge));
+        }
+    }
+    (tris, lines)
+}
+
+/// Uploads the preview as the Block-out layer: the built faces and their
+/// edges, or nothing while the mode is off or the document does not build.
+pub(crate) fn upload(vp: &mut scenario_edit::render::Viewport, device: &wgpu::Device, b: &bo::Blockout) {
+    let (tris, lines) = match &b.preview.built {
+        Some(built) if b.on => draft_vertices(built),
+        _ => (Vec::new(), Vec::new()),
+    };
+    vp.set_layer_overlay(device, scenario_edit::layers::LayerId::Blockout, &tris, &lines);
+}
+
+/// The block-out grid on the ground under the level.
+fn paint_grid(list: &DrawListMut<'_>, s: &Screen<'_>, doc: &blockout_build::Document) {
+    let (mut lo, mut hi) = ([-5.0f32, -5.0f32], [5.0f32, 5.0f32]);
+    for b in &doc.brushes {
+        let bounds = b.bounds();
+        for k in 0..2 {
+            lo[k] = lo[k].min(bounds[k][0] - 1.0);
+            hi[k] = hi[k].max(bounds[k][1] + 1.0);
+        }
+    }
+    let step = f32::from(doc.grid) / 100.0;
+    let lines = |k: usize| ((hi[k] - lo[k]) / step).ceil() as i32;
+    let stride = lines(0).max(lines(1)) / MAX_LINES + 1;
+    let first = |k: usize| (lo[k] / step).floor() as i32 / stride * stride;
+    let last = |k: usize| (hi[k] / step).ceil() as i32;
+    let mut i = first(0);
+    while i <= last(0) {
+        let x = i as f32 * step;
+        let major = (i / stride) % 4 == 0;
+        line(list, s, [x, lo[1], 0.0], [x, hi[1], 0.0], if major { GRID_MAJOR } else { GRID }, 1.0);
+        i += stride;
+    }
+    let mut j = first(1);
+    while j <= last(1) {
+        let y = j as f32 * step;
+        let major = (j / stride) % 4 == 0;
+        line(list, s, [lo[0], y, 0.0], [hi[0], y, 0.0], if major { GRID_MAJOR } else { GRID }, 1.0);
+        j += stride;
+    }
+}
+
+/// Where each label (anchor x, wanted y, width) is drawn so none overlaps
+/// another: in order of height, a label that would sit within `line` of an
+/// earlier one it overlaps sideways moves down below it. One y per label,
+/// in the order given.
+fn stack_labels(labels: &[(f32, f32, f32)], line: f32) -> Vec<f32> {
+    let mut order: Vec<usize> = (0..labels.len()).collect();
+    order.sort_by(|&a, &b| labels[a].1.total_cmp(&labels[b].1));
+    let mut placed: Vec<(usize, f32)> = Vec::new();
+    for i in order {
+        let (x, mut y, w) = labels[i];
+        loop {
+            let hit = placed.iter().find(|&&(j, yj)| {
+                let (xj, _, wj) = labels[j];
+                x < xj + wj && xj < x + w && (y - yj).abs() < line
+            });
+            match hit {
+                Some(&(_, yj)) => y = yj + line,
+                None => break,
+            }
+        }
+        placed.push((i, y));
+    }
+    let mut out = vec![0.0; labels.len()];
+    for (i, y) in placed {
+        out[i] = y;
+    }
+    out
+}
+
+/// The figures and the ring of the gauges, stood where the cursor meets the
+/// grid. Their labels are stacked so none overlaps another, a leader line
+/// joining a moved one to its figure.
+fn paint_gauges(ui: &Ui, list: &DrawListMut<'_>, s: &Screen<'_>, g: &blockout_build::Gauges, at: Vec3) {
+    let o = blockout_build::gauges::overlay(g, at);
+    // (anchor on screen, colour, text)
+    let mut labels: Vec<([f32; 2], [f32; 4], String)> = Vec::new();
+    for f in &o.figures {
+        let lo = [f.at[0] - f.size[0] * 0.5, f.at[1] - f.size[1] * 0.5, f.at[2]];
+        let hi = [f.at[0] + f.size[0] * 0.5, f.at[1] + f.size[1] * 0.5, f.at[2] + f.size[2]];
+        let colour = if f.name == "stand" || f.name == "crouch" { STAND } else { VEHICLE };
+        wire_box(list, s, box_corners(lo, hi), colour, 1.5);
+        if let Some(p) = s.at([f.at[0], f.at[1], hi[2]]) {
+            labels.push((p, colour, format!("{} {:.0} u", f.name, f.size[2] * 100.0)));
+        }
+    }
+    for r in &o.rings {
+        let around = |k: usize| {
+            let a = k as f32 / 48.0 * std::f32::consts::TAU;
+            [r.at[0] + r.radius * a.cos(), r.at[1] + r.radius * a.sin(), r.at[2]]
+        };
+        for k in 0..48 {
+            line(list, s, around(k), around(k + 1), RING, 1.0);
+        }
+        if let Some(p) = s.at(around(0)) {
+            labels.push((p, RING, format!("{} {:.0} u", r.name, r.radius * 100.0)));
+        }
+    }
+    let line_h = ui.calc_text_size("Ag")[1] + 3.0;
+    let wanted: Vec<(f32, f32, f32)> =
+        labels.iter().map(|(p, _, t)| (p[0] + 4.0, p[1] - 14.0, ui.calc_text_size(t)[0])).collect();
+    let ys = stack_labels(&wanted, line_h);
+    for ((anchor, colour, text), (&(x, y0, w), y)) in labels.iter().zip(wanted.iter().zip(ys)) {
+        if (y - y0).abs() > 0.5 {
+            list.add_line([anchor[0], anchor[1]], [x, y + line_h * 0.5], *colour).thickness(1.0).build();
+        }
+        list.add_text([x, y], *colour, text);
+        controls::record_overlay(text, [x, y], [w, ui.calc_text_size("Ag")[1]]);
+    }
+}
+
+/// The grid, the gauges, the Draft preview and the picked brush over the
+/// picture `camera` drew, in block-out mode.
+pub(crate) fn overlay(ui: &Ui, app: &App, camera: &Camera, origin: [f32; 2], size: [f32; 2]) {
+    let b = &app.blockout;
+    let Some(doc) = b.doc().filter(|_| b.on) else { return };
+    let s = Screen { camera, aspect: size[0] / size[1].max(1.0), origin, size };
+    let list = ui.get_window_draw_list();
+    let _clip = list.push_clip_rect(origin, [origin[0] + size[0], origin[1] + size[1]], true);
+
+    paint_grid(&list, &s, doc);
+    if let Some(g) = &b.gauges {
+        paint_gauges(ui, &list, &s, g, b.cursor.unwrap_or([0.0; 3]));
+    }
+
+    // Cuts are not in the built faces: shown as wire.
+    for br in doc.of_form(blockout_build::Form::Cut) {
+        wire_box(&list, &s, brush_corners(br), CUT, 1.0);
+    }
+    // The picked brush and its face handles; a drag shows its brush as it is now.
+    let dragged = match &b.drag {
+        Some(Drag::Face { current, .. }) => Some(current),
+        _ => None,
+    };
+    let picked = dragged.or_else(|| b.selected.as_deref().and_then(|id| doc.brush(id)));
+    if let Some(br) = picked {
+        wire_box(&list, &s, brush_corners(br), ACCENT, 2.0);
+        for h in bo::handles(br) {
+            if let Some(p) = s.at(h.centre) {
+                list.add_rect([p[0] - 4.0, p[1] - 4.0], [p[0] + 4.0, p[1] + 4.0], ACCENT).filled(true).build();
+            }
+        }
+    }
+    // The rest of a picked group is outlined with it; a move shows them carried.
+    let group: Vec<_> = b
+        .selected
+        .as_deref()
+        .map(|id| tools::picked(doc, id))
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|id| doc.brush(&id))
+        .filter(|g| Some(g.id.as_str()) != picked.map(|p| p.id.as_str()))
+        .collect();
+    let carried = match &b.drag {
+        Some(Drag::Move { by, .. }) => *by,
+        _ => [0.0, 0.0],
+    };
+    for g in group.iter().copied().chain(picked.filter(|_| carried != [0.0, 0.0])) {
+        let mut moved = g.clone();
+        moved.at[0] += carried[0];
+        moved.at[1] += carried[1];
+        let colour = if carried == [0.0, 0.0] { ACCENT } else { GHOST };
+        wire_box(&list, &s, brush_corners(&moved), colour, if carried == [0.0, 0.0] { 1.0 } else { 2.0 });
+    }
+    // The tool's brushes as they would be made, and what their sizes stopped on.
+    if let Some(Drag::Box { from, to }) = &b.drag {
+        let (ghosts, notes) = tools::preview(b, *from, *to);
+        for g in &ghosts {
+            wire_box(&list, &s, brush_corners(g), if b.new_cut { CUT } else { GHOST }, 2.0);
+        }
+        if let (Some(first), false) = (ghosts.first(), notes.is_empty())
+            && let Some(p) = s.at(brush_corners(first)[7])
+        {
+            list.add_text([p[0] + 6.0, p[1] - 16.0], GHOST, notes.join(", "));
+        }
+    }
+    // What a dragged face stopped on.
+    if let Some(Drag::Face { current, note: Some(n), .. }) = &b.drag
+        && let Some(p) = s.at(brush_corners(current)[7])
+    {
+        list.add_text([p[0] + 6.0, p[1] - 16.0], GHOST, n);
+    }
+
+    // Chips stack up from the foot of the picture, over the readout line
+    // (`tool_options::footer`) when it is on; each is cut to the picture's
+    // width with its whole text in a tooltip, so none runs off an edge or
+    // over another line.
+    let room = (size[0] - 30.0).max(40.0);
+    let chip = |at: [f32; 2], text: &str| {
+        let shown = controls::fit_text(ui, text, room);
+        let [w, h] = ui.calc_text_size(&shown);
+        let (lo, hi) = ([at[0] - 5.0, at[1] - 3.0], [at[0] + w + 5.0, at[1] + h + 3.0]);
+        list.add_rect(lo, hi, CHIP_FILL).filled(true).rounding(4.0).build();
+        list.add_text(at, CHIP_TEXT, &shown);
+        controls::record_overlay(&shown, at, [w, h]);
+        let m = ui.io().mouse_pos();
+        if shown != text && m[0] >= lo[0] && m[0] <= hi[0] && m[1] >= lo[1] && m[1] <= hi[1] {
+            ui.tooltip_text(text);
+        }
+    };
+    let mut y = origin[1] + size[1] - 26.0;
+    if app.tool_options.readout {
+        y -= 24.0;
+    }
+    if let Some(e) = &b.gauges_error {
+        let short: String = e.chars().take(110).collect();
+        chip([origin[0] + 10.0, y], &format!("Gauges not drawn: {short}"));
+        y -= 24.0;
+    }
+    let text = match &b.preview.error {
+        Some(e) => format!("Draft: {}", e.chars().take(110).collect::<String>()),
+        None => format!(
+            "Block-out: the {} tool; click a brush to pick it (a group with it), drag it to move, drag a handle to push or pull a face. Grid {} u",
+            b.tool, doc.grid
+        ),
+    };
+    chip([origin[0] + 10.0, y], &text);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn built() -> blockout_build::Built {
+        let doc = starter_map::Template::named("courtyard")
+            .expect("the courtyard template")
+            .structure
+            .expect("a structure");
+        let starter = blockout_build::Starter::builtin().expect("the starter set");
+        blockout_build::build(&doc, &starter).expect("the courtyard builds")
+    }
+
+    #[test]
+    fn gauge_labels_stack_so_none_overlaps() {
+        // Three labels at one anchor, a fourth far to the side.
+        let ys = stack_labels(&[(10.0, 50.0, 80.0), (10.0, 52.0, 70.0), (10.0, 51.0, 90.0), (400.0, 51.0, 60.0)], 15.0);
+        let mut near = [ys[0], ys[1], ys[2]];
+        near.sort_by(f32::total_cmp);
+        assert!(near[1] - near[0] >= 15.0 && near[2] - near[1] >= 15.0, "{ys:?}");
+        assert_eq!(ys[3], 51.0, "a label clear sideways stays put");
+    }
+
+    #[test]
+    fn the_draft_gets_the_built_faces_as_triangles_and_edges() {
+        let built = built();
+        let (tris, lines) = draft_vertices(&built);
+        assert_eq!(tris.len() % 3, 0);
+        assert_eq!(tris.len() / 3, built.report.triangles, "every triangle the build counted");
+        assert_eq!(lines.len() % 2, 0);
+        assert!(tris.iter().all(|v| v.alpha == 1.0), "opaque, like the structure it stands for");
+        // A face turned up is lit and one turned from the sun is not black.
+        let lightest = |up: bool| {
+            tris.iter().filter(|v| (v.normal[2] > 0.5) == up).map(|v| v.color[1]).fold(0.0f32, f32::max)
+        };
+        assert!(lightest(true) > 0.0 && lightest(false) > 0.0);
+    }
+
+    #[test]
+    fn a_degenerate_face_draws_nothing() {
+        let mut built = built();
+        built.brushed.mesh.faces.iter_mut().for_each(|f| f.points.truncate(2));
+        let (tris, lines) = draft_vertices(&built);
+        assert!(tris.is_empty() && lines.is_empty());
+    }
+}

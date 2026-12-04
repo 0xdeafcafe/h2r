@@ -43,6 +43,9 @@ pub enum LayerId {
     Playtest(PlaytestLayer),
     Halo1,
     Live,
+    /// Block-out mode's brushes as the Draft builds them
+    /// (docs/apps/studio/blockout.md, "The block-out tools").
+    Blockout,
 }
 
 /// The playtest overlays, one a measure's picture.
@@ -151,7 +154,7 @@ impl LayerId {
         .chain(Self::COLLISION)
         .chain(Self::NAVIGATION)
         .chain(Self::PLAYTEST)
-        .chain([Self::Halo1, Self::Live])
+        .chain([Self::Halo1, Self::Live, Self::Blockout])
     }
 
     pub fn id(self) -> &'static str {
@@ -193,6 +196,7 @@ impl LayerId {
             Self::Playtest(layer) => layer.id(),
             Self::Halo1 => "halo1",
             Self::Live => "live",
+            Self::Blockout => "blockout",
         }
     }
 
@@ -220,6 +224,7 @@ impl LayerId {
             Self::Playtest(layer) => layer.label(),
             Self::Halo1 => "Halo 1 overlay",
             Self::Live => "Live objects",
+            Self::Blockout => "Block-out brushes",
         }
     }
 
@@ -246,6 +251,7 @@ impl LayerId {
             Self::Playtest(_) => "Playtest",
             Self::Halo1 => "Reference",
             Self::Live => "Live",
+            Self::Blockout => "Block-out",
         }
     }
 }
@@ -294,6 +300,10 @@ impl Preset {
 
     fn shows(self, id: LayerId) -> bool {
         use LayerId::*;
+        // The brushes show whatever the preset: the mode is on or it is not.
+        if id == Blockout {
+            return true;
+        }
         match self {
             Self::Art => matches!(
                 id,

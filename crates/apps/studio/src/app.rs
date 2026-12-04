@@ -33,6 +33,9 @@ mod library;
 mod navigation;
 pub mod map_cards;
 pub mod map_pack;
+pub mod blockout;
+pub mod blockout_bench;
+pub mod blockout_tools;
 pub mod bsp_areas;
 pub mod mesh_tool;
 pub mod modeling;
@@ -69,6 +72,7 @@ pub mod package_doc;
 pub mod package_set;
 pub mod panel_state;
 pub mod bench_stage;
+pub mod grip_draft;
 pub mod preview_switch;
 pub mod problems;
 pub mod review;
@@ -229,6 +233,8 @@ pub enum Action {
     /// Draw a converted map's Halo 1 source over it.
     SetOverlay(bool),
     SetLayers(Layers),
+    /// Block-out mode's grid, in units (the Show popover's).
+    BlockoutGrid(u16),
     /// The viewport's Lighting mode (docs/apps/studio/editor.md).
     SetLighting(scenario_edit::native_view::Lighting),
     /// Convert the Halo 1 map on show to Halo 2, in the background.
@@ -816,6 +822,8 @@ pub struct App {
     pub modeling: modeling::Modeling,
     /// Which BSP area the viewport hovers, selects and edits.
     pub areas: bsp_areas::BspAreas,
+    /// The World's block-out mode: the level's brushes (`app::blockout`).
+    pub blockout: blockout::Blockout,
     /// The Textures tool: the open map's bitmaps and their edits.
     pub textures: textures::Textures,
     /// The Pixels bench's document (`app::pixels`).
@@ -965,6 +973,7 @@ impl App {
             live: Default::default(),
             modeling: Default::default(),
             areas: Default::default(),
+            blockout: Default::default(),
             textures: Default::default(),
             pixels: Default::default(),
             imagegen: Default::default(),
@@ -1113,6 +1122,9 @@ impl App {
         if let Some(doc) = self.undo_target() {
             return self.doc_can(doc).0;
         }
+        if self.tool == ToolKind::Scenario && self.blockout.takes_undo() {
+            return self.blockout.can_undo();
+        }
         match self.tool {
             ToolKind::Scenario if self.modeling.session.active.is_some() => {
                 self.modeling.session.can_undo()
@@ -1132,6 +1144,9 @@ impl App {
     pub fn can_redo(&self) -> bool {
         if let Some(doc) = self.undo_target() {
             return self.doc_can(doc).1;
+        }
+        if self.tool == ToolKind::Scenario && self.blockout.takes_undo() {
+            return self.blockout.can_redo();
         }
         match self.tool {
             ToolKind::Scenario if self.modeling.session.active.is_some() => {
@@ -1394,6 +1409,7 @@ impl App {
             Action::SelectHalo1Map(name) => self.select_halo1_map(&name),
             Action::SetOverlay(on) => self.layers.set(LayerId::Halo1, on),
             Action::SetLayers(layers) => self.layers = layers,
+            Action::BlockoutGrid(grid) => self.blockout_set_grid(grid),
             Action::SetLighting(lighting) => self.lighting = lighting,
             Action::ConvertHalo1(sandbox) => self.start_convert(sandbox),
             Action::NewMap { title, kind } => {
@@ -1689,6 +1705,9 @@ impl App {
                     None => Err(anyhow::anyhow!("no HUD open")),
                 };
                 self.hud_result(r);
+                if w.merge.is_none() {
+                    self.hud_sync_patches();
+                }
             }
             Action::HudRefused(why) => self.error(why),
             Action::Tag(a) => self.run_tag(a),
@@ -1785,6 +1804,10 @@ impl App {
     }
 
     fn undo_redo(&mut self, tool: ToolKind, undo: bool) {
+        // Block-out mode's document keeps its own steps (app/blockout.rs).
+        if tool == ToolKind::Scenario && self.blockout.takes_undo() {
+            return self.blockout_undo_redo(undo);
+        }
         // A target in edit mode takes the map's undo (docs/tools/mesh-edit/modeling.md).
         if tool == ToolKind::Scenario && self.modeling.session.active.is_some() {
             return self.run_model(if undo {

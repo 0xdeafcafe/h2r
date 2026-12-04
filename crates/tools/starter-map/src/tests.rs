@@ -33,7 +33,8 @@ fn the_template_parses_with_sixteen_spawns_over_two_teams() {
     }
     assert_eq!(mp.modes, Mode::ALL.to_vec(), "every retail mode");
     assert_eq!(mp.items.len(), 2, "one weapon and one vehicle");
-    assert!(t.pieces.len() >= 8, "walls, a ramp and cover");
+    assert!(t.pieces.len() >= 3, "the cover stays as crates");
+    assert!(t.structure.as_ref().is_some_and(|d| d.brushes.len() >= 8), "walls, a floor and a ramp are brushes");
     assert!(!t.campaign.ai.zone.firing_positions.is_empty());
 }
 
@@ -331,6 +332,7 @@ fn the_package_is_refused_inside_a_git_checkout() {
         description: t.description.clone(),
         session,
         report: report_stub(placed),
+        structure: None,
     };
     let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     assert!(matches!(build::write(&built, here, false), Err(Error::Package(_))));
@@ -345,6 +347,7 @@ fn report_stub(placed: scenario_edit::recipe::Built) -> build::Report {
         name: "yard".into(),
         title: "Yard".into(),
         kind: Kind::Campaign,
+        template: "courtyard".into(),
         base: "invented".into(),
         scenario: String::new(),
         pieces: Vec::new(),
@@ -352,6 +355,7 @@ fn report_stub(placed: scenario_edit::recipe::Built) -> build::Report {
         headroom: 0,
         placed: placed.counts,
         notes: placed.notes,
+        structure: None,
         modes: Vec::new(),
         ai: None,
         stage: content_kit::stage::map::Report {

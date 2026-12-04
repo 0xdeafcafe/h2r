@@ -14,6 +14,7 @@ pub(super) fn draw(
     doc: crate::app::Doc,
     actions: &mut Vec<Action>,
     play: &mut crate::play::Play,
+    grip: &super::vr_grip::GripView,
 ) {
     use assets::SourceView;
     let Some(source) = app.source_asset(doc) else { return };
@@ -21,7 +22,7 @@ pub(super) fn draw(
         SourceView::Tag(yaml) => ui.text_wrapped(yaml),
         SourceView::Sound { .. } => super::sound::source(ui, app, doc),
         SourceView::Model(mesh) => model_view(ui, mesh),
-        SourceView::VrGrip(_) => super::vr_grip::draw(ui, app, doc, actions, play),
+        SourceView::VrGrip(_) => super::vr_grip::draw(ui, app, doc, actions, play, grip),
     }
 }
 

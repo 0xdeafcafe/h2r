@@ -76,6 +76,7 @@ pub use vr::{
     VrInteract, VrPickup, VrProjectionGeneration, VrProjectionReply, VrProjectionSetParams,
     VrRigParams, VrRigReply, VrScaleReply, VrScaleSetParams, VR_STREAM_PORT, VrStreamDelayStats,
     VrStreamMetricsParams, VrStreamMetricsReply, VrStreamMetricsWindow, VrStreamSizes, VrStreamStartParams, VrStreamStatus,
+    VrStageMs, VrStreamTiming,
 };
 pub use vr_grip::{VrGripDoc, VrGripReply, VrGripResetParams, VrGripSetParams, VrGripState};
 pub use render_effects::{RenderEffect, RenderEffects, RenderEffectsParams};
@@ -89,7 +90,7 @@ pub use render::{
     SceneCensusCheckpoint, SceneEntries, SceneEntryRecord, SceneLateRecord, SceneOpCounts,
     RenderParticleSystem, RenderParticles, RenderParticlesParams, ParticleRange,
     RenderObject, RenderObjectGpu, RenderObjectGpuDraw, RenderObjectParams, RenderObjectStage, PickHit, PickLight, PickPart, RenderLightsMaskParams, RenderLightsMaskReply, RenderPick, RenderPickParams, RenderTargetParams, RenderTargetReply, pick_kind, SceneParams, object_stage, SceneAtmosphere, ScenePostFunction, ScenePostRecord, SceneReadUse, SceneReply, SceneSideTarget, SceneTargetUse,
-    SceneUses, SceneViewRecord, SnapRecord, SpawnViewParams, UiStats, UploadStats, ViewParams, ViewRequest, WaterStats,
+    SceneUses, SceneViewRecord, SnapRecord, SpawnViewParams, TargetKindStats, UiStats, UploadStats, ViewParams, VrCullStats, ViewRequest, WaterStats,
     frame_stage_counter, stalled_stages,
 };
 
@@ -360,6 +361,15 @@ pub mod method {
     /// put back, every registered HUD is compiled and joined as at the match
     /// start. Answers `{widgets, huds}`; refused with no map loaded.
     pub const HUD_KIT_RELOAD: &str = "hud.kit.reload";
+    /// Open the screen of ours `{screen}` for player one over the menu: the
+    /// agent's guest call `OPEN_SCREEN(1, loader)` at the next tick. Answers
+    /// `{screen, loader, queued}`; a name with no class built is refused
+    /// (docs/apps/studio/benches.md, U4).
+    pub const UI_OPEN: &str = "ui.open";
+    /// Hold HUD inputs in this game, for the HUD's draw only (`{inputs:
+    /// {<index or name>: number|null}}`, `{clear: true}`): the sim never
+    /// reads them. Answers the table held (docs/apps/studio/benches.md, H3).
+    pub const HUD_INPUTS_SET: &str = "hud.inputs.set";
     /// Record the next whole frame's passes, draws and targets, or read
     /// the last one recorded ([`crate::FrameParams`]).
     pub const RENDER_FRAME: &str = "render.frame";

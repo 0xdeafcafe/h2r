@@ -8,11 +8,11 @@
 
 name: courtyard
 title: Courtyard
-description: A walled courtyard of block-out pieces on a lit floor, under the sky.
+description: A walled courtyard of block-out brushes on a lit floor, under the sky, with cover crates.
 
-# The floor, its light and the sky: a stage layout of one bay
-# (content_kit::stage::layout, docs/apps/studio/content-stage.md). The floor is the
-# structure BSP: render mesh, lightmap and collision in one.
+# The sun, the sky fill and the sky: a stage layout of one bay
+# (content_kit::stage::layout, docs/apps/studio/content-stage.md). The level
+# itself is `structure` below; the bay's floor is not built.
 ground:
   floor: { size: 32, label_every: 4, texels: 1024 }
   lights:
@@ -32,25 +32,36 @@ ground:
     eyes: []
     orbit: { count: 1, radius: 2, height: 0.6 }
 
-# Block-out pieces (forge_shapes::PieceDef, every face Dev), placed as crates
-# at `at`, their lowest corner. Each is installed by the block-out build
-# (forge_build::blockout::install): its bloc, render model, collision BSP
-# from the collision compiler and fixed physics body.
+# The level: brushes (blockout_build::Document, docs/apps/studio/blockout.md,
+# "The data"). A brush is a forge_shapes::PieceDef, `at` its lowest corner in
+# world units, its size in block-out units (a hundredth of a world unit). Every
+# one is part of the structure BSP: lit, one body with the level, every face
+# on the dev grid until a material is named.
+structure:
+  grid: 16
+  brushes:
+    # The floor: inside the walls is x and y from -10 to 10.
+    - { id: floor, kind: floor, shape: floor_plate, size: [2048, 2048, 16], at: [-10.24, -10.24, -0.16] }
+    # The courtyard's walls.
+    - { id: wall-north, kind: wall, shape: wall, size: [2048, 64, 256], at: [-10.24, 10.0, 0] }
+    - { id: wall-south, kind: wall, shape: wall, size: [2048, 64, 256], at: [-10.24, -10.64, 0] }
+    - { id: wall-east, kind: wall, shape: wall, size: [64, 2000, 256], at: [10.0, -10.0, 0] }
+    - { id: wall-west, kind: wall, shape: wall, size: [64, 2000, 256], at: [-10.64, -10.0, 0] }
+    # A ramp rising along +x onto a platform.
+    - { id: ramp, kind: ramp, shape: ramp, size: [512, 256, 128], at: [-2.56, 4.0, 0] }
+    - { id: platform, kind: platform, shape: block, size: [384, 256, 128], at: [2.56, 4.0, 0] }
+    # Two pillars.
+    - { id: pillar-west, kind: pillar, shape: block, size: [128, 128, 256], at: [-7.0, 6.0, 0] }
+    - { id: pillar-east, kind: pillar, shape: block, size: [128, 128, 256], at: [6.0, -7.5, 0] }
+
+# Cover as crates (forge_shapes::PieceDef, every face Dev), placed at `at`,
+# their lowest corner: each is installed by the block-out build
+# (forge_build::blockout::install) with its bloc, render model, collision BSP
+# and fixed physics body, so a Forge session can move it.
 pieces:
-  # The courtyard's walls: inside is x and y from -10 to 10.
-  - { name: wall-north, shape: wall, size: [2048, 64, 256], at: [-10.24, 10.0, 0] }
-  - { name: wall-south, shape: wall, size: [2048, 64, 256], at: [-10.24, -10.64, 0] }
-  - { name: wall-east, shape: wall, size: [64, 2000, 256], at: [10.0, -10.0, 0] }
-  - { name: wall-west, shape: wall, size: [64, 2000, 256], at: [-10.64, -10.0, 0] }
-  # A ramp rising along +x onto a platform.
-  - { name: ramp, shape: ramp, size: [512, 256, 128], at: [-2.56, 4.0, 0] }
-  - { name: platform, shape: block, size: [384, 256, 128], at: [2.56, 4.0, 0] }
-  # Cover: waist-high blocks and two pillars.
   - { name: cover-west, shape: block, size: [192, 64, 64], at: [-6.0, -3.0, 0] }
   - { name: cover-east, shape: block, size: [192, 64, 64], at: [4.08, -3.0, 0] }
   - { name: cover-south, shape: block, size: [192, 64, 64], at: [-1.0, -6.5, 0] }
-  - { name: pillar-west, shape: block, size: [128, 128, 256], at: [-7.0, 6.0, 0] }
-  - { name: pillar-east, shape: block, size: [128, 128, 256], at: [6.0, -7.5, 0] }
 
 multiplayer:
   # The disc map whose globals, shaders and objects the map is built over.

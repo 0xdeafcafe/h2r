@@ -30,6 +30,7 @@ use map::build::{TagPayload, TagSet};
 use map::{FourCC, TagId};
 use tags::repo::{LooseTag, TagKey, TagSource, Tree, Value};
 
+use crate::stage::brushed::{Brushed, Material as BrushMaterial};
 use crate::stage::layout::{Layout, Player};
 use crate::stage::light::{self, Baked};
 use crate::stage::mesh::{Mesh, Surface, V3};
@@ -398,17 +399,36 @@ fn frame(points: &[V3], uvs: &[[f32; 2]], n: V3) -> (V3, V3) {
 /// at its place on the lightmap page `baked` and lit from the direction
 /// `baked` gives it.
 pub fn render_meshes(mesh: &Mesh, baked: &Baked) -> Vec<Part> {
+    let names: Vec<String> = Surface::ALL.iter().map(|s| s.name().to_owned()).collect();
+    render_by(mesh, baked, &|_, f| f.surface.index() as usize, names)
+}
+
+/// The render meshes of a brushed structure: one a material, face `i` of
+/// `mesh` drawn with material `material[i]`, of `count`.
+pub fn render_brushed(mesh: &Mesh, baked: &Baked, material: &[u16], count: usize) -> Vec<Part> {
+    let names = (0..count).map(|i| format!("material_{i}")).collect();
+    render_by(mesh, baked, &|i, _| usize::from(material[i]), names)
+}
+
+/// One part a name: the faces `group` puts in it, in face order.
+fn render_by(
+    mesh: &Mesh,
+    baked: &Baked,
+    group: &dyn Fn(usize, &crate::stage::mesh::Face) -> usize,
+    names: Vec<String>,
+) -> Vec<Part> {
     use h1_assets::models::mode::pack_normal;
-    Surface::ALL
-        .iter()
-        .map(|&s| {
+    names
+        .into_iter()
+        .enumerate()
+        .map(|(g, name)| {
             let mut vertices = Vec::new();
             let mut triangles = Vec::new();
             for (face, f) in mesh
                 .faces
                 .iter()
                 .enumerate()
-                .filter(|(_, f)| f.surface == s)
+                .filter(|(i, f)| group(*i, f) == g)
             {
                 let (t, b) = frame(&f.points, &f.uvs, f.normal);
                 let first = vertices.len() as u32;
@@ -426,7 +446,7 @@ pub fn render_meshes(mesh: &Mesh, baked: &Baked) -> Vec<Part> {
                 }
             }
             Part {
-                shader: s.name().to_owned(),
+                shader: name,
                 page: Some(0),
                 cluster: 0,
                 vertices,
@@ -456,6 +476,20 @@ fn checksum(sections: &[structure::Section]) -> u32 {
 /// base's tags, the scenario and placeholders for `keys.sbsp` and
 /// `keys.ltmp`.
 pub fn install(set: &mut TagSet, layout: &Layout, facts: &Facts, keys: &Keys) -> Result<Installed> {
+    install_with(set, layout, facts, keys, None)
+}
+
+/// [`install`] with the structure made of `brushed` when given: its faces
+/// are the render mesh and its compiled collision the level's, each
+/// material a shader of the stage's or of the base's (`stage::brushed`).
+/// The stage's own bitmaps, shaders and sky are added either way.
+pub fn install_with(
+    set: &mut TagSet,
+    layout: &Layout,
+    facts: &Facts,
+    keys: &Keys,
+    brushed: Option<&Brushed>,
+) -> Result<Installed> {
     let find = |set: &TagSet, k: &TagKey| {
         set.find(k.group, &k.path)
             .ok_or_else(|| Error::Build(format!("the set has no {k}")))
@@ -502,7 +536,10 @@ pub fn install(set: &mut TagSet, layout: &Layout, facts: &Facts, keys: &Keys) ->
             .add_tag(SHAD, &keys.shaders[i].path, TagPayload::Built(tree))
             .map_err(|e| fail(s.name(), e))?;
     }
-    let mesh = Mesh::build(layout);
+    let mesh = match brushed {
+        Some(b) => b.mesh.clone(),
+        None => Mesh::build(layout),
+    };
     let baked = light::bake(layout, &mesh)?;
     let lightmap = lightmap_bitmap(&baked)?
         .install(set, &keys.lightmap.path)
@@ -545,16 +582,33 @@ pub fn install(set: &mut TagSet, layout: &Layout, facts: &Facts, keys: &Keys) ->
         }
     }
 
-    let compiled = mesh.collision()?;
-    let mopp = h1convert::convert::structure_mopp(&compiled.bsp)
+    let bsp = match brushed {
+        Some(b) => b.collision.clone(),
+        None => mesh.collision()?.bsp,
+    };
+    let mopp = h1convert::convert::structure_mopp(&bsp)
         .map_err(|e| fail("the collision's MOPP", e))?;
-    let parts = render_meshes(&mesh, &baked);
-    let material: Vec<u16> = Surface::ALL.iter().map(|s| s.index()).collect();
+    // Per material: the shader it is drawn and collides with, and the
+    // name its part carries.
+    let (parts, shader_ids): (Vec<Part>, Vec<TagId>) = match brushed {
+        None => (render_meshes(&mesh, &baked), shaders.to_vec()),
+        Some(b) => {
+            let mut ids = Vec::new();
+            for m in &b.materials {
+                ids.push(match m {
+                    BrushMaterial::Stage(s) => shaders[s.index() as usize],
+                    BrushMaterial::Base(k) => find(set, k)?,
+                });
+            }
+            (render_brushed(&mesh, &baked, &b.material, b.materials.len()), ids)
+        }
+    };
+    let material: Vec<u16> = (0..shader_ids.len() as u16).collect();
     let sections = structure::pack(&parts, &material);
 
     let mut templates = Templates::default();
-    for (i, _) in Surface::ALL.iter().enumerate() {
-        let shader = shaders[i].0.to_le_bytes();
+    for id in &shader_ids {
+        let shader = id.0.to_le_bytes();
         let mut head = [0u8; 16];
         head[4..8].copy_from_slice(&TagId::NULL.0.to_le_bytes());
         head[8..12].copy_from_slice(&SHAD.as_u32().to_le_bytes());
@@ -571,7 +625,7 @@ pub fn install(set: &mut TagSet, layout: &Layout, facts: &Facts, keys: &Keys) ->
         row[16..20].copy_from_slice(&shader);
         templates.collision_materials.push(row);
     }
-    let materials: Vec<usize> = (0..Surface::ALL.len()).collect();
+    let materials: Vec<usize> = (0..shader_ids.len()).collect();
     let mut bounds = mesh.bounds();
     for a in 0..3 {
         bounds[2 * a] -= 1.0;
@@ -580,8 +634,8 @@ pub fn install(set: &mut TagSet, layout: &Layout, facts: &Facts, keys: &Keys) ->
     let sound = Sound::default();
     let visibility = Visibility::default();
     let structure = Structure {
-        collision: &compiled.bsp,
-        collision_materials: Surface::ALL.len(),
+        collision: &bsp,
+        collision_materials: shader_ids.len(),
         sections: &sections,
         materials: &materials,
         bounds,
@@ -611,6 +665,6 @@ pub fn install(set: &mut TagSet, layout: &Layout, facts: &Facts, keys: &Keys) ->
         sky_shader,
         triangles: parts.iter().map(|p| p.triangles.len()).sum(),
         vertices: parts.iter().map(|p| p.vertices.len()).sum(),
-        surfaces: compiled.bsp.surfaces.len(),
+        surfaces: bsp.surfaces.len(),
     })
 }

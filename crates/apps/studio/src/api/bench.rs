@@ -24,9 +24,9 @@ const COLUMN: MethodDef = def(
 
 const LIBRARY: MethodDef = def(
     m::LIBRARY_LIST,
-    "The Library (docs/apps/studio/frame.md, \"Library\"): every tag of every map as one row, in key order, each with its chip, the maps holding it (`maps`, `variants`, `in_maps` as the row writes it), its origin (`disc`, `map pack` or both), who changes it (`changed_by`, none until scoped patches) and, with a level open, whether that level holds it (`here`) and the actions (`open`, `peek`, `place` for a placeable group the level holds, `bring` for a tag it lacks). `text` is a case-insensitive part of the path; `type` is a mark letter (`B`) or a tag group (`bitm`); `map` keeps the tags a map holds; `origin` is `disc` or `map pack`; `changed` is `none` or `any`. `total` counts the matches, `rows` the page. Needs the Index (NOT_YET while it builds)",
+    "The Library (docs/apps/studio/frame.md, \"Library\"): every tag as one row by path (not one per map), in key order, each with its chip, the maps holding it (`maps`, `in_maps` as the row writes it), its `variants` (how many contents the maps hold: the catalogue's assets, else files) and `copies` (each variant with its `label`, `hash`, the `count` of maps sharing it and their names), its origin (`disc`, `map pack` or both), who changes it (`changed_by`, none until scoped patches) and, with a level open, whether that level holds it (`here`) and the actions (`open`, `peek`, `place` for a placeable group the level holds, `bring` for a tag it lacks). `text` is a case-insensitive part of the path; `type` is a mark letter (`B`) or a tag group (`bitm`); `map` keeps the tags a map holds; `origin` is `disc` or `map pack`; `changed` is `none` or `any`. `total` counts the matches, `rows` the page. Needs the Index (NOT_YET while it builds)",
     r#"{"text?":"string","type?":"string","map?":"string","origin?":"string","changed?":"string","limit?":"integer (default 100)","offset?":"integer"}"#,
-    r#"{"total":"integer","all":"integer","maps":"integer","offset":"integer","here":"string|null","rows":"[{address,mark,type,name,group,path,opens_in,maps,variants,in_maps,origin,changed_by,here,actions,chip}]"}"#,
+    r#"{"total":"integer","all":"integer","maps":"integer","offset":"integer","here":"string|null","rows":"[{address,mark,type,name,group,path,opens_in,maps,variants,copies,in_maps,origin,changed_by,here,actions,chip}]"}"#,
     r#"{"text":"rifle","limit":10}"#,
 );
 
@@ -347,6 +347,20 @@ fn library(app: &mut App, p: &P) -> Reply {
                 "opens_in": t.destination,
                 "maps": r.maps.len(),
                 "variants": r.variants,
+                "copies": r
+                    .copies
+                    .iter()
+                    .enumerate()
+                    .map(|(i, c)| {
+                        json!({
+                            "label": frame::variant_label(i),
+                            "variant": c.variant,
+                            "hash": c.hash,
+                            "count": c.maps.len(),
+                            "maps": c.maps,
+                        })
+                    })
+                    .collect::<Vec<_>>(),
                 "in_maps": in_maps,
                 "origin": chip["origin"],
                 "changed_by": chip["changed_by"],

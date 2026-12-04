@@ -8,12 +8,26 @@ format: 1
 # ray the reticle stands at until the shot's landing point is known, and the
 # field of view and distance the headset's HUD layer is sized for.
 hud:
-  distance_m: 2.0
-  width_m: 1.6
-  height_m: 1.2
+  distance_m: 0.6
+  width_deg: 70.0
+  height_deg: 55.8
   aim_stub: 30.0
   layer_fov_deg: 70.0
-  layer_distance_m: 1.2
+  layer_distance_m: 0.6
+  alpha_gain: 1.5
+
+# Hands at rest: still, below the waist and not raised to aim for dwell_s
+# lets go of hand aim (the gun is held in retail's lowered pose, the head
+# aims); the hand leaves rest as it moves to aim.
+rest:
+  dwell_s: 0.5
+  still_mps: 0.08
+  still_dps: 12.0
+  raise_dps: 40.0
+  raise_above_waist_m: 0.10
+  waist_below_head_m: 0.60
+  leave_mps: 0.2
+  blend_s: 0.15
 
 # The zoomed scope: the lens, the dimming outside it, the art and the label.
 scope:
@@ -42,8 +56,10 @@ sight:
 # cutoff, speed gain, speed smoothing), the zoomed aim and the left hand's
 # hold on a long gun's barrel.
 hand_aim:
-  min_distance: 0.5
+  min_distance: 0.2
   converge_tau: 0.08
+  jump_ratio: 2.0
+  jump_tau: 0.03
   absorb_eps: 0.35
   turn_dead: 0.15
   turn_rate: 2.1
@@ -105,7 +121,7 @@ bench:
 # of both eyes grows by head turn speed x latency_ms, within floor_deg and
 # ceiling_deg.
 cull:
-  latency_ms: 100.0
+  latency_ms: 133.0 # the headset's 100 ms and one 33 ms sim tick
   floor_deg: 2.0
   ceiling_deg: 25.0
 
@@ -156,3 +172,19 @@ grunt_throw:
   pulse_grab: 0.4
   pulse_release: 0.9
   pulse_ticks: 3
+
+# The menu panel (panel: false puts the main menu back in the tracked eyes): a menu stands this far ahead of the head (distance_m), this
+# wide (width_m), drop_m below eye height; the laser comes from the right
+# controller, or the left with dominant_left, drawn ray_width_m thick with a
+# dot_m dot; the trigger clicks at trigger_press and lets go at
+# trigger_release.
+menu:
+  panel: true
+  distance_m: 2.0
+  width_m: 1.6
+  drop_m: 0.0
+  dominant_left: false
+  ray_width_m: 0.004
+  dot_m: 0.025
+  trigger_press: 0.6
+  trigger_release: 0.4

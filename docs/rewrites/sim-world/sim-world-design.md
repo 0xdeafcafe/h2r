@@ -174,7 +174,7 @@ slice fixes its row's sets, and `Access` proves them).
 | 10 | `objects_before_physics` | `tick_phases::object_walks` (Port) | physics | objects, physics |
 | 11 | `havok_step` | `sim_havok::step` | objects | physics, objects |
 | 12 | `objects_after_physics` | `tick_phases::object_walks` (Port) | physics, players, game | objects, effects, lights, rng, physics |
-| 13 | `objects_final` | `tick_phases::object_walks` (Port) | | objects |
+| 13 | `objects_final` | `tick_phases::object_walks` (Port) | | objects, effects, lights (`b8460` runs `bee60`, which ends the object's effects and deletes its lights) |
 | 14 | `game_save_update` | `sim_havok::activity` | players | physics |
 | 15 | `effects` | `sim_effects::walk` | objects | effects, objects, rng, lights (the update's light parts) |
 | 16 | `lights` | `sim_objects::lights::walk` (a `World` row) | objects | objects, lights |

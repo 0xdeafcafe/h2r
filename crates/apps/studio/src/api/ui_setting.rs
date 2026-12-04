@@ -9,7 +9,7 @@
 
 use std::path::{Path, PathBuf};
 
-use boot::ui_kit::inject::settings::{self, OptionDoc, SettingDoc, SettingsDoc};
+use boot::ui_kit::inject::settings::{self, ListDoc, OptionDoc, SettingDoc, SettingsDoc};
 use content::package::{Item, Kind, Manifest};
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
@@ -22,14 +22,24 @@ use crate::app::ui_screens::edit::ours::UI_MANIFEST;
 #[derive(Default)]
 pub struct UiSetting;
 
-const METHODS: &[MethodDef] = &[MethodDef {
+const METHODS: &[MethodDef] = &[
+    MethodDef {
+        name: m::UI_SETTING_LIST,
+        summary: "Add or replace a list on a page of the UI package (docs/apps/studio/benches.md, slice U2): `max` setting slots numbered from the next free number, each a row of `choices` options that a feed fills from the game's list `source` (a script's options). Writes content/ui/settings/<page>.yaml and lists the page as a settings item like ui.setting.add. A row of a list opens the value picker, never cycles. Refused outside a checkout, and for a page the build would refuse",
+        params: r#"{"page":"string","key":"string","source":"string","max":"integer (1 to 64)","choices":"integer (2 to 16)","title?":"string","number?":"integer","page_id?":"integer"}"#,
+        result: r#"{"path":"string","page":"string","page_id":"integer","number":"integer","slots":"integer","replaced":"boolean","item_added":"boolean"}"#,
+        example: r#"{"page":"more-options","key":"opt","source":"script_options","max":8,"choices":4}"#,
+        planned: None,
+    },
+    MethodDef {
     name: m::UI_SETTING_ADD,
     summary: "Add or replace a setting row on a page of the UI package: writes content/ui/settings/<page>.yaml in the checkout (a new page takes the next free page_id, a new row the next free number from 4096) and lists the page as a settings item in content/ui/package.toml. key names the row; feed names the value's source (ext.<field> or a settings::Store key); options are {value, label}; default is a value of options (the first when omitted). Refused outside a checkout, and for a page or row the build would refuse",
     params: r#"{"page":"string","key":"string","title":"string","feed":"string","options":"[{value,label}]","help?":"string","default?":"integer","number?":"integer","page_id?":"integer"}"#,
     result: r#"{"path":"string","page":"string","page_id":"integer","number":"integer","replaced":"boolean","item_added":"boolean"}"#,
     example: r#"{"page":"more-options","key":"gravity","title":"Gravity","feed":"ext.gravity","options":[{"value":50,"label":"50%"},{"value":100,"label":"100%"}],"default":100}"#,
     planned: None,
-}];
+    },
+];
 
 impl Provider for UiSetting {
     fn methods(&self) -> Vec<MethodDef> {
@@ -37,10 +47,11 @@ impl Provider for UiSetting {
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
-        if method != m::UI_SETTING_ADD {
-            return None;
+        match method {
+            m::UI_SETTING_ADD => Some(add(app, &P(params))),
+            m::UI_SETTING_LIST => Some(list(app, &P(params))),
+            _ => None,
         }
-        Some(add(app, &P(params)))
     }
 }
 
@@ -149,10 +160,31 @@ fn add(app: &mut App, p: &P) -> Reply {
         Some(i) => doc.settings[i] = row,
         None => doc.settings.push(row),
     }
-    // What the build would say, said now: the page alone, then the page
-    // beside the others.
+    let item_added = commit(&checkout, &page, &doc, others)?;
+    Ok(json!({
+        "path": file.display().to_string(),
+        "page": page,
+        "page_id": doc.page_id,
+        "number": number,
+        "replaced": existing.is_some(),
+        "item_added": item_added,
+    }))
+}
+
+/// What the build would say, said now (the page alone, then the page beside
+/// the others), then the page's file and its `settings` item written.
+/// Answers whether the item was added.
+fn commit(
+    checkout: &Path,
+    page: &str,
+    doc: &SettingsDoc,
+    others: Vec<SettingsDoc>,
+) -> Result<bool, agent_proto::RpcError> {
+    let refuse = |why: String| err(code::REFUSED, why);
+    let dir = checkout.join(settings::DIR);
+    let file = dir.join(format!("{page}.yaml"));
     let text = doc.to_yaml();
-    SettingsDoc::parse(&page, &text).map_err(&refuse)?;
+    SettingsDoc::parse(page, &text).map_err(&refuse)?;
     let mut all = others;
     all.push(doc.clone());
     settings::check_all(&all).map_err(&refuse)?;
@@ -181,11 +213,79 @@ fn add(app: &mut App, p: &P) -> Reply {
         std::fs::write(&manifest_path, manifest.to_toml())
             .map_err(|e| err(code::FAILED, format!("{}: {e}", manifest_path.display())))?;
     }
+    Ok(item_added)
+}
+
+/// `ui.setting.list`: a list of `max` slots on a page, new or the list of
+/// that key replaced, its slots numbered from the next free number.
+fn list(app: &mut App, p: &P) -> Reply {
+    let page = p.str("page")?.to_owned();
+    let key = p.str("key")?.to_owned();
+    let to_u32 = |name: &str, n: u64| {
+        u32::try_from(n).map_err(|_| err(code::INVALID_PARAMS, format!("{name}: out of range")))
+    };
+    let max = to_u32("max", p.u64("max")?)?;
+    let choices = to_u32("choices", p.u64("choices")?)?;
+    let Some(checkout) = app.ui_screens.edit.ours.checkout_path().map(PathBuf::from) else {
+        return Err(err(
+            code::REFUSED,
+            "no checkout: the editor was not started inside a checkout with content/ui/package.toml",
+        ));
+    };
+    let dir = checkout.join(settings::DIR);
+    let file = dir.join(format!("{page}.yaml"));
+    let refuse = |why: String| err(code::REFUSED, why);
+    let others = others(&dir, &page).map_err(&refuse)?;
+    let mut doc = match std::fs::read_to_string(&file) {
+        Ok(text) => SettingsDoc::parse(&page, &text).map_err(&refuse)?,
+        Err(_) => SettingsDoc {
+            page: page.clone(),
+            page_id: match p.opt_u64("page_id")? {
+                Some(id) => to_u32("page_id", id)?,
+                None => others
+                    .iter()
+                    .map(|d| d.page_id)
+                    .max()
+                    .map_or(settings::FIRST_NUMBER, |m| m + 1)
+                    .max(settings::FIRST_NUMBER),
+            },
+            settings: Vec::new(),
+            lists: Vec::new(),
+        },
+    };
+    let existing = doc.lists.iter().position(|l| l.key == key);
+    let number = match (p.opt_u64("number")?, existing) {
+        (Some(n), _) => to_u32("number", n)?,
+        // A replaced list keeps its first number.
+        (None, Some(i)) => doc.lists[i].number,
+        (None, None) => others
+            .iter()
+            .flat_map(|d| d.rows())
+            .chain(doc.rows())
+            .map(|s| s.number)
+            .max()
+            .map_or(settings::FIRST_NUMBER, |m| m + 1)
+            .max(settings::FIRST_NUMBER),
+    };
+    let made = ListDoc {
+        key: key.clone(),
+        number,
+        source: p.str("source")?.to_owned(),
+        max,
+        choices,
+        title: p.opt_str("title")?.unwrap_or("").to_owned(),
+    };
+    match existing {
+        Some(i) => doc.lists[i] = made,
+        None => doc.lists.push(made),
+    }
+    let item_added = commit(&checkout, &page, &doc, others)?;
     Ok(json!({
         "path": file.display().to_string(),
         "page": page,
         "page_id": doc.page_id,
         "number": number,
+        "slots": max,
         "replaced": existing.is_some(),
         "item_added": item_added,
     }))

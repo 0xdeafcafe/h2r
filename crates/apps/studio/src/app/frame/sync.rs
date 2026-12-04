@@ -1,9 +1,10 @@
 //! The chain and the app kept in step (docs/apps/studio/frame.md, "The
-//! frame"): a placement picked in Here is a hop to it from Here; a link
-//! reached on the chain brings the app to it (a tag shown in the field
-//! panel, a placement selected in the level). A document with no address
-//! (a variant, a playlist, a screen) brings the chain back to Here, so the
-//! Bench shows it.
+//! frame"): a level newly open starts the chain at its scenario, with the
+//! camera over the whole map ("Opening a level"); a placement picked in
+//! Here is a hop to it from the scenario; a link reached on the chain
+//! brings the app to it (a tag shown in the field panel, a placement
+//! selected in the level). A document with no address (a variant, a
+//! playlist, a screen) brings the chain back to Here, so the Bench shows it.
 use scenario_edit::BlockKind;
 use scenario_edit::layout::BLOCKS;
 use tags::defs::fourcc_text;
@@ -28,8 +29,59 @@ pub fn off_chain(doc: Doc) -> bool {
 }
 
 impl App {
+    /// The open level's scenario tag.
+    pub fn scenario_key(&mut self) -> Option<TagKey> {
+        if !self.session.is_open() {
+            return None;
+        }
+        self.sync_tags();
+        let t = self.tags.tags().iter().find(|t| t.group.0 == *b"scnr")?;
+        Some(TagKey::new(t.group, &t.name))
+    }
+
+    /// The chain's link of the open level's scenario: where a pick in
+    /// Here hops from, and where clearing it comes back to.
+    pub fn scenario_link(&self) -> Option<usize> {
+        self.frame
+            .chain
+            .links
+            .iter()
+            .position(|l| matches!(&l.address, Address::Tag { key, .. } if key.group.0 == *b"scnr"))
+    }
+
+    /// A level newly open: the chain starts at its scenario and the World
+    /// frames the whole map from above at an angle.
+    fn open_level(&mut self) {
+        let level = self.loaded_map().map(str::to_owned);
+        // The World frames the whole level the moment it is open, whether
+        // or not its scenario is known yet (`Session::frame_all`: the
+        // structure's bounds, else the placements').
+        if level != self.frame.level_seen {
+            self.frame.level_seen = level.clone();
+            self.frame.level_started = None;
+            if level.is_some() {
+                self.session.frame_all();
+            }
+        }
+        if level == self.frame.level_started {
+            return;
+        }
+        let (Some(map), Some(key)) = (level, self.scenario_key()) else {
+            return;
+        };
+        self.frame.level_started = Some(map.clone());
+        self.frame.chain.restore(None);
+        self.frame.chain.hop(Link {
+            address: Address::tag(&key),
+            lens: "primary".into(),
+            selection: None,
+            scope: Scope::Level(map),
+        });
+    }
+
     /// Run once a frame before the frame draws.
     pub fn sync_bench(&mut self) {
+        self.open_level();
         // A document with no address came to the front: back to Here.
         let front = self.front_doc();
         if front != self.frame.front_seen {
@@ -51,7 +103,8 @@ impl App {
                     if let Some(address) = place_address(&map, kind, index) {
                         let showing = self.frame.chain.current().map(|l| &l.address);
                         if showing != Some(&address) {
-                            self.frame.chain.restore(None);
+                            let from = self.scenario_link();
+                            self.frame.chain.restore(from);
                             self.frame.chain.hop(Link {
                                 address: address.clone(),
                                 lens: "primary".into(),
@@ -64,14 +117,50 @@ impl App {
                 }
                 (None, _) => {
                     // The selection cleared in Here: a placement's bench
-                    // closes back to Here.
+                    // goes back to the scenario (to Here without one).
                     let place = self
                         .frame
                         .chain
                         .current()
                         .is_some_and(|l| matches!(&l.address, Address::Other { kind, .. } if kind == "place"));
                     if place {
-                        self.frame.chain.restore(None);
+                        let to = self.scenario_link();
+                        self.frame.chain.restore(to);
+                    }
+                }
+                _ => {}
+            }
+        }
+        // A brush picked in the World or the Outline: a hop to its node, as a
+        // placement's. Cleared, the bench goes back to the scenario.
+        let picked = self.blockout.on.then(|| self.blockout.selected.clone()).flatten();
+        if picked != self.frame.blockout_seen {
+            self.frame.blockout_seen = picked.clone();
+            match (picked, self.blockout.map().map(str::to_owned), places::here_map(self)) {
+                (Some(id), Some(package), Some(map)) => {
+                    let address = super::super::blockout_bench::address(&package, &id);
+                    let showing = self.frame.chain.current().map(|l| &l.address);
+                    if showing != Some(&address) {
+                        let from = self.scenario_link();
+                        self.frame.chain.restore(from);
+                        self.frame.chain.hop(Link {
+                            address: address.clone(),
+                            lens: "primary".into(),
+                            selection: None,
+                            scope: Scope::Level(map),
+                        });
+                    }
+                    self.frame.synced = Some(address);
+                }
+                (None, ..) => {
+                    let brush = self
+                        .frame
+                        .chain
+                        .current()
+                        .is_some_and(|l| matches!(&l.address, Address::Other { kind, .. } if kind == "brush"));
+                    if brush {
+                        let to = self.scenario_link();
+                        self.frame.chain.restore(to);
                     }
                 }
                 _ => {}
@@ -84,7 +173,30 @@ impl App {
         }
         self.frame.synced = current.clone();
         match current {
-            Some(Address::Tag { key, .. }) => self.show_tag(&key),
+            Some(Address::Tag { key, .. }) => {
+                self.show_tag(&key);
+                // The HUD and the Screen benches' tools show what the bench does.
+                match fourcc_text(key.group).as_str() {
+                    "nhdt" | "hudg" => self.show_hud(&key),
+                    "wgit" => self.dispatch(crate::app::Action::UiPick(crate::app::Pick::retail(key.path.clone()))),
+                    _ => {}
+                }
+            }
+            Some(Address::Other { kind, rest }) if kind == "screen" => {
+                let name = rest.rsplit('/').next().unwrap_or(&rest).to_owned();
+                let states = self.ui_screens.all().into_iter().find(|(n, _)| *n == name).map(|(_, s)| s);
+                if let Some(states) = states {
+                    let state = states.first().cloned().unwrap_or_default();
+                    self.dispatch(crate::app::Action::UiPick(crate::app::Pick::Native { screen: name, state }));
+                }
+            }
+            // A hop to a brush picks it.
+            Some(Address::Other { kind, rest }) if kind == "brush" => {
+                if let Some((_, id)) = super::super::blockout_bench::parse(&rest) {
+                    self.frame.blockout_seen = Some(id.to_owned());
+                    self.blockout_pick(id);
+                }
+            }
             Some(Address::Other { kind, rest }) if kind == "place" => {
                 if let Ok(Some(p)) = places::find(self, &rest) {
                     let at = (p.kind, p.index);
@@ -95,6 +207,33 @@ impl App {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Brings the HUD tool to the `nhdt` of `key`: the map that holds it
+    /// opened (once), the HUD picked. A `hudg` has no picture of its own.
+    fn show_hud(&mut self, key: &TagKey) {
+        if fourcc_text(key.group) != "nhdt" {
+            return;
+        }
+        let map = self
+            .index()
+            .ok()
+            .and_then(|ix| ix.reach(&Address::tag(key)))
+            .and_then(|maps| maps.into_iter().next());
+        let Some(map) = map else {
+            return;
+        };
+        if self.hud.opened.as_deref() != Some(map.as_str()) {
+            self.hud_open_map(&map);
+        }
+        let id = self
+            .hud
+            .session
+            .as_ref()
+            .and_then(|s| s.huds.iter().find(|h| h.name == key.path).map(|h| h.id));
+        if let Some(id) = id {
+            self.dispatch(crate::app::Action::HudPick(id));
         }
     }
 

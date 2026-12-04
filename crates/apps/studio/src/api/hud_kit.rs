@@ -1,0 +1,638 @@
+//! The HUD bench's kit elements (docs/apps/studio/benches.md, "1. HUD",
+//! slice H2), registered in [`super::seams`]: `hud.kit.list`, `read`, `set`,
+//! `new` and `render`. An element of ours is a source file of the package,
+//! `content/<package>/huds/<hud>.hud.yaml`, so every write here is a file of
+//! the checkout, never a patch of a map.
+//!
+//! An element names a template, the retail widget whose art, anchor and
+//! registration it copies ([`hud_kit::model::Art::Widget`]). `hud.kit.new`
+//! takes one and copies its placement, so a new element starts as Halo 2's
+//! own and never blank. `differs` lists each field that departs from the
+//! template, and a departure with no `why:` fails `check.run`'s `hud.kit`
+//! ([`departures_without_why`]).
+//!
+//! The template is read from the kit's synthetic map
+//! ([`hud_kit::Source::synthetic`]): its widgets are invented, with the
+//! placement of retail's, so the files do not need the disc.
+
+use std::path::{Path, PathBuf};
+
+use content::package::{Kind as ItemKind, Manifest};
+use hud_edit::Mode;
+use hud_kit::model::{Anchor, Art, Describe, Element, Hud, HudRef, Origin, Value as Cell, Values};
+use hud_kit::{Source, data, preview, views};
+use map::{FourCC, TagQuery};
+use serde_json::{Value, json};
+use studio_proto::{code, method as m};
+
+use super::{MethodDef, P, Provider, Reply, RpcError, def, err};
+use crate::App;
+
+/// The provider.
+#[derive(Default)]
+pub struct HudKit;
+
+const METHODS: &[MethodDef] = &[
+    def(
+        m::HUD_KIT_LIST,
+        "The kit HUDs of the checkout's packages (`content/<package>/huds/*.hud.yaml`): name, package, file, how many elements, and the reading error of a file the kit refuses. Needs a checkout (REFUSED without one)",
+        "{}",
+        r#"{"huds":"[{name,package,path,elements,error?}]"}"#,
+        "{}",
+    ),
+    def(
+        m::HUD_KIT_READ,
+        "One kit HUD: each element's id, kind, place (`at`: anchor, full, half, quarter, registration), art, `why`, and `differs`, the fields that depart from the retail widget its art copies (anchor, registration), each with the kit's and the template's value. `states` are the named states `hud.kit.render` draws",
+        r#"{"hud":"string"}"#,
+        r#"{"hud":"string","package":"string","path":"string","states":"[string]","elements":"[{id,kind,at,art,why?,differs:[{field,kit,template}]}]"}"#,
+        r#"{"hud":"kit-example"}"#,
+    ),
+    def(
+        m::HUD_KIT_SET,
+        "Set one field of an element of the HUD's file: `field` is a dotted path (`at.full`, `at.anchor`, `at.registration`, `longest`, `art.name`, `why`), `value` any JSON (null removes the field). The result is read as a kit HUD before the file is written, so a value the kit refuses is REFUSED and the file stays. The comment lines at the top of the file are kept; comments between elements are not",
+        r#"{"hud":"string","element":"string","field":"string","value":"any"}"#,
+        r#"{"path":"string","element":"string","field":"string","differs":"[{field,kit,template}]"}"#,
+        r#"{"hud":"kit-example","element":"kit.example.meter","field":"at.full","value":[12,40]}"#,
+    ),
+    def(
+        m::HUD_KIT_NEW,
+        "Add an element made from a template: the retail widget `template` (`<hud>:<widget>`, the hud a tag name, empty for the player's) whose art, anchor, offsets and registration the element copies. `kind` is `icon` (default) or `meter`. With `package` and no file of that name, makes the HUD's file and lists it as a `hud` item in the package's manifest. There is no blank element: a missing or unknown template is REFUSED, and so is a taken id",
+        r#"{"hud":"string","id":"string","template":"string","kind?":"icon|meter","package?":"string"}"#,
+        r#"{"path":"string","element":"string","created":"boolean","differs":"[{field,kit,template}]"}"#,
+        r#"{"hud":"kit-example","id":"kit.example.copy","template":"ui\\hud\\scoreboard:bomb_defusal","kind":"meter"}"#,
+    ),
+    def(
+        m::HUD_KIT_RENDER,
+        "Draw a kit HUD from its file over the retail player HUD, as the kit's preview draws it, to a PNG (default: the cache directory's studio/hud/; never into a Git checkout). `state` names one of `hud.kit.read`'s states (the first by default); a HUD with no registered states has one, `shown`, with every element at its longest text and full",
+        r#"{"hud":"string","state?":"string","mode?":"full|half|quarter","out?":"string"}"#,
+        r#"{"path":"string","width":"integer","height":"integer","state":"string","mode":"string","elements":"[{id,rect,shown,drawn}]"}"#,
+        r#"{"hud":"kit-example","out":"$OUT/kit.png"}"#,
+    ),
+];
+
+impl Provider for HudKit {
+    fn methods(&self) -> Vec<MethodDef> {
+        METHODS.to_vec()
+    }
+
+    fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
+        let p = P(params);
+        match method {
+            m::HUD_KIT_LIST => Some(list(app)),
+            m::HUD_KIT_READ => Some(read(app, &p)),
+            m::HUD_KIT_SET => Some(set(app, &p)),
+            m::HUD_KIT_NEW => Some(new(app, &p)),
+            m::HUD_KIT_RENDER => Some(render(app, &p)),
+            _ => None,
+        }
+    }
+}
+
+fn checkout(app: &App) -> Result<PathBuf, RpcError> {
+    app.ui_screens.edit.ours.checkout_path().map(PathBuf::from).ok_or_else(|| {
+        err(
+            code::REFUSED,
+            "no checkout: the editor was not started inside a checkout with content/ui/package.toml",
+        )
+    })
+}
+
+/// A kit HUD's file.
+struct File {
+    package: String,
+    path: PathBuf,
+    text: String,
+}
+
+/// Every `content/<package>/huds/*.hud.yaml` of the checkout, by path.
+fn files(checkout: &Path) -> Vec<File> {
+    let mut out = Vec::new();
+    let mut packages: Vec<PathBuf> = std::fs::read_dir(checkout.join("content"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .collect();
+    packages.sort();
+    for dir in packages {
+        let package = dir.file_name().and_then(|n| n.to_str()).unwrap_or("").to_owned();
+        let mut found: Vec<PathBuf> = std::fs::read_dir(dir.join("huds"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.to_string_lossy().ends_with(".hud.yaml"))
+            .collect();
+        found.sort();
+        for path in found {
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                out.push(File { package: package.clone(), path, text });
+            }
+        }
+    }
+    out
+}
+
+/// The file of the HUD `name`: by its `name:`, else by its file stem.
+fn find(checkout: &Path, name: &str) -> Result<File, RpcError> {
+    let all = files(checkout);
+    let by_name = |f: &File| data::parse(&f.text).is_ok_and(|h| h.name == name);
+    let by_stem = |f: &File| {
+        f.path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.strip_suffix(".hud.yaml") == Some(name))
+    };
+    let position = all.iter().position(by_name).or_else(|| all.iter().position(by_stem));
+    match position {
+        Some(i) => Ok(all.into_iter().nth(i).expect("found")),
+        None => Err(err(
+            code::INVALID_PARAMS,
+            format!(
+                "no kit HUD {name:?} in the checkout ({})",
+                all.iter()
+                    .filter_map(|f| data::parse(&f.text).ok().map(|h| h.name))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        )),
+    }
+}
+
+fn parse(f: &File) -> Result<Hud, RpcError> {
+    data::parse(&f.text).map_err(|e| err(code::REFUSED, format!("{}: {e}", f.path.display())))
+}
+
+fn failed(e: impl std::fmt::Display) -> RpcError {
+    err(code::FAILED, format!("{e}"))
+}
+
+fn list(app: &mut App) -> Reply {
+    let checkout = checkout(app)?;
+    let huds: Vec<Value> = files(&checkout)
+        .iter()
+        .map(|f| match data::parse(&f.text) {
+            Ok(h) => json!({
+                "name": h.name,
+                "package": f.package,
+                "path": f.path.display().to_string(),
+                "elements": h.elements.len(),
+            }),
+            Err(e) => json!({
+                "name": Value::Null,
+                "package": f.package,
+                "path": f.path.display().to_string(),
+                "elements": 0,
+                "error": e.to_string(),
+            }),
+        })
+        .collect();
+    Ok(json!({ "huds": huds }))
+}
+
+const ANCHORS: [(Anchor, &str); 5] = [
+    (Anchor::TopRight, "top-right"),
+    (Anchor::TopLeft, "top-left"),
+    (Anchor::BottomLeft, "bottom-left"),
+    (Anchor::BottomRight, "bottom-right"),
+    (Anchor::Centre, "centre"),
+];
+
+fn anchor_name(a: Anchor) -> &'static str {
+    ANCHORS.iter().find(|(x, _)| *x == a).map_or("?", |(_, n)| n)
+}
+
+fn anchor_of(code: u16) -> &'static str {
+    ANCHORS.iter().find(|(x, _)| *x as u16 == code).map_or("?", |(_, n)| n)
+}
+
+/// One departure of an element from its template.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Departure {
+    pub element: String,
+    pub field: &'static str,
+    pub kit: String,
+    pub template: String,
+}
+
+impl Departure {
+    fn json(&self) -> Value {
+        json!({"field": self.field, "kit": self.kit, "template": self.template})
+    }
+}
+
+/// Where each element of `hud` departs from the retail widget its art
+/// copies: the anchor and the registration (a place measured from a grenade
+/// row's pill has no anchor of its own, so only its registration counts).
+/// Elements whose art is not a retail widget have no template.
+pub fn departures(src: &mut Source, hud: &Hud) -> Vec<Departure> {
+    let mut out = Vec::new();
+    let mut read: Vec<(HudRef, Option<hud_edit::model::Hud>)> = Vec::new();
+    for e in &hud.elements {
+        let Some(Art::Widget { hud: href, name }) = e.kind.art() else {
+            continue;
+        };
+        if !read.iter().any(|(r, _)| *r == href) {
+            let id = match &href {
+                HudRef::Player => Some(src.player),
+                HudRef::Named(n) => src
+                    .map
+                    .tag(TagQuery::NameInGroup(n, FourCC(*b"nhdt")))
+                    .ok()
+                    .filter(|t| t.location.is_some())
+                    .map(|t| t.id),
+            };
+            let hud_read = id.and_then(|id| hud_edit::model::read(&mut src.map, id).ok());
+            read.push((href.clone(), hud_read));
+        }
+        let retail = read.iter().find(|(r, _)| *r == href).and_then(|(_, h)| h.as_ref());
+        let Some(w) = retail.and_then(|h| {
+            h.widgets
+                .iter()
+                .find(|w| w.key.kind == hud_edit::WidgetKind::Bitmap && w.name == name)
+        }) else {
+            continue;
+        };
+        if e.at.origin == Origin::Anchor && e.at.anchor as u16 != w.anchor() {
+            out.push(Departure {
+                element: e.id.to_owned(),
+                field: "at.anchor",
+                kit: anchor_name(e.at.anchor).to_owned(),
+                template: anchor_of(w.anchor()).to_owned(),
+            });
+        }
+        let theirs = w.registration(Mode::Full);
+        let ours = e.at.registration;
+        if (ours[0] - theirs[0]).abs() > 1e-3 || (ours[1] - theirs[1]).abs() > 1e-3 {
+            out.push(Departure {
+                element: e.id.to_owned(),
+                field: "at.registration",
+                kit: format!("[{}, {}]", ours[0], ours[1]),
+                template: format!("[{}, {}]", theirs[0], theirs[1]),
+            });
+        }
+    }
+    out
+}
+
+/// The file of the kit HUD `name` (a name or a file stem) in the checkout,
+/// for the bench's Draft to watch.
+pub fn kit_file(app: &App, name: &str) -> Option<PathBuf> {
+    let checkout = app.ui_screens.edit.ours.checkout_path()?;
+    find(checkout, name).ok().map(|f| f.path)
+}
+
+/// The Draft of kit HUD `name`: the PNG `hud.kit.render` writes (the first
+/// state, fullscreen) under the cache directory.
+pub fn draft(app: &mut App, name: &str) -> Result<PathBuf, String> {
+    let out = studio_proto::output_dir().join("hud").join(format!("{name}-kit-draft.png"));
+    let params = json!({"hud": name, "out": out.display().to_string()});
+    render(app, &P(&params)).map(|_| out).map_err(|e| e.message)
+}
+
+/// `hud.kit.read` for the bench's rail.
+pub fn read_json(app: &mut App, name: &str) -> Result<Value, String> {
+    read(app, &P(&json!({"hud": name}))).map_err(|e| e.message)
+}
+
+/// Whether the checkout has a kit HUD named `name`.
+pub fn in_checkout(app: &App, name: &str) -> bool {
+    app.ui_screens
+        .edit
+        .ours
+        .checkout_path()
+        .is_some_and(|c| files(c).iter().any(|f| data::parse(&f.text).is_ok_and(|h| h.name == name)))
+}
+
+/// The departures of the kit HUDs of the checkout that give no `why:` for
+/// them, as `check.run`'s `hud.kit` reports them. The HUDs the build
+/// carries (`data::BUILTIN`) are checked against the disc's art by `h2 hud
+/// sheet`, not here.
+pub fn departures_without_why(app: &App, target: Option<&str>) -> Vec<(String, String)> {
+    let Some(checkout) = app.ui_screens.edit.ours.checkout_path().map(Path::to_path_buf) else {
+        return Vec::new();
+    };
+    let Ok(mut src) = Source::synthetic() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for f in files(&checkout) {
+        let Ok(hud) = data::parse(&f.text) else {
+            continue;
+        };
+        if data::BUILTIN.iter().any(|(n, _)| *n == hud.name) || target.is_some_and(|t| t != hud.name) {
+            continue;
+        }
+        let whys = data::whys(&f.text);
+        for d in departures(&mut src, &hud) {
+            if !whys.iter().any(|(id, _)| *id == d.element) {
+                out.push((
+                    hud.name.to_owned(),
+                    format!(
+                        "{} departs from its template at {} ({} not {}) and gives no `why:`",
+                        d.element, d.field, d.kit, d.template
+                    ),
+                ));
+            }
+        }
+    }
+    out
+}
+
+fn place_json(e: &Element) -> Value {
+    json!({
+        "anchor": anchor_name(e.at.anchor),
+        "full": [e.at.full.0, e.at.full.1],
+        "half": e.at.half.map(|h| json!([h.0, h.1])),
+        "quarter": e.at.quarter.map(|q| json!([q.0, q.1])),
+        "registration": e.at.registration,
+    })
+}
+
+/// The names of the states `hud.kit.render` draws for `hud`.
+fn state_names(hud: &Hud) -> Vec<String> {
+    match views::find(hud.name) {
+        Some(d) => d.states().into_iter().map(|(n, _)| n.to_owned()).collect(),
+        None => vec!["shown".to_owned()],
+    }
+}
+
+fn read(app: &mut App, p: &P) -> Reply {
+    let checkout = checkout(app)?;
+    let f = find(&checkout, p.str("hud")?)?;
+    let hud = parse(&f)?;
+    let mut src = Source::synthetic().map_err(failed)?;
+    let departures = departures(&mut src, &hud);
+    let whys = data::whys(&f.text);
+    let elements: Vec<Value> = hud
+        .elements
+        .iter()
+        .map(|e| {
+            let mut v = json!({
+                "id": e.id,
+                "kind": e.kind.name(),
+                "at": place_json(e),
+                "art": e.kind.art().map(|a| format!("{a:?}")),
+                "differs": departures.iter().filter(|d| d.element == e.id).map(Departure::json).collect::<Vec<_>>(),
+            });
+            if let Some((_, why)) = whys.iter().find(|(id, _)| id == e.id) {
+                v["why"] = json!(why);
+            }
+            v
+        })
+        .collect();
+    Ok(json!({
+        "hud": hud.name,
+        "package": f.package,
+        "path": f.path.display().to_string(),
+        "states": state_names(&hud),
+        "elements": elements,
+    }))
+}
+
+fn set(app: &mut App, p: &P) -> Reply {
+    let checkout = checkout(app)?;
+    let f = find(&checkout, p.str("hud")?)?;
+    let element = p.str("element")?;
+    let field = p.str("field")?;
+    let value = p.get("value").ok_or_else(|| err(code::INVALID_PARAMS, "value is required"))?;
+    let text = data::edit(&f.text, element, field, &value.to_string())
+        .map_err(|e| err(code::REFUSED, e.to_string()))?;
+    std::fs::write(&f.path, &text).map_err(|e| failed(format!("{}: {e}", f.path.display())))?;
+    let hud = data::parse(&text).map_err(|e| err(code::REFUSED, e.to_string()))?;
+    let mut src = Source::synthetic().map_err(failed)?;
+    let differs: Vec<Value> = departures(&mut src, &hud)
+        .iter()
+        .filter(|d| d.element == element)
+        .map(Departure::json)
+        .collect();
+    Ok(json!({
+        "path": f.path.display().to_string(),
+        "element": element,
+        "field": field,
+        "differs": differs,
+    }))
+}
+
+/// The template `<hud>:<widget>`.
+fn template_of(text: &str) -> Result<(&str, &str), RpcError> {
+    match text.rsplit_once(':') {
+        Some((hud, widget)) if !widget.is_empty() => Ok((hud, widget)),
+        _ => Err(err(
+            code::REFUSED,
+            "template: <hud>:<widget>, the retail widget the element copies (an empty hud is the player's); there is no blank element",
+        )),
+    }
+}
+
+fn new(app: &mut App, p: &P) -> Reply {
+    let checkout = checkout(app)?;
+    let hud_name = p.str("hud")?;
+    let id = p.str("id")?;
+    let (template_hud, widget) = template_of(p.str("template")?)?;
+    let kind = match p.opt_str("kind")? {
+        None | Some("icon") => "icon",
+        Some("meter") => "meter",
+        Some(other) => return Err(err(code::INVALID_PARAMS, format!("kind: icon or meter, not {other:?}"))),
+    };
+    let mut src = Source::synthetic().map_err(failed)?;
+    let tag = if template_hud.is_empty() {
+        src.player
+    } else {
+        src.map
+            .tag(TagQuery::NameInGroup(template_hud, FourCC(*b"nhdt")))
+            .ok()
+            .filter(|t| t.location.is_some())
+            .map(|t| t.id)
+            .ok_or_else(|| err(code::REFUSED, format!("template: no HUD {template_hud:?} in the kit's map")))?
+    };
+    let retail = hud_edit::model::read(&mut src.map, tag).map_err(failed)?;
+    let w = retail
+        .widgets
+        .iter()
+        .find(|w| w.key.kind == hud_edit::WidgetKind::Bitmap && w.name == widget)
+        .ok_or_else(|| {
+            err(
+                code::REFUSED,
+                format!(
+                    "template: no bitmap widget {widget:?} in {} ({})",
+                    retail.name,
+                    retail
+                        .widgets
+                        .iter()
+                        .filter(|w| w.key.kind == hud_edit::WidgetKind::Bitmap)
+                        .map(|w| w.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            )
+        })?;
+    let at = |m: Mode| {
+        let (x, y) = w.offset(m);
+        json!([x, y])
+    };
+    let mut art = json!({"type": "widget", "name": widget});
+    if !template_hud.is_empty() {
+        art["hud"] = json!(template_hud);
+    }
+    let element = json!({
+        "id": id,
+        "kind": kind,
+        "art": art,
+        "at": {
+            "anchor": anchor_of(w.anchor()),
+            "full": at(Mode::Full),
+            "half": at(Mode::Half),
+            "quarter": at(Mode::Quarter),
+            "registration": w.registration(Mode::Full),
+        },
+    })
+    .to_string();
+
+    let existing = files(&checkout).into_iter().find(|f| data::parse(&f.text).is_ok_and(|h| h.name == hud_name));
+    let (path, text, created) = match existing {
+        Some(f) => (f.path.clone(), data::add(&f.text, &element), false),
+        None => {
+            let package = p.opt_str("package")?.ok_or_else(|| {
+                err(code::INVALID_PARAMS, format!("package: no kit HUD {hud_name:?} yet; the package its file goes in"))
+            })?;
+            if !hud_name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')) {
+                return Err(err(code::INVALID_PARAMS, format!("hud {hud_name:?}: letters, digits, '-', '_' and '.'")));
+            }
+            let path = checkout.join("content").join(package).join("huds").join(format!("{hud_name}.hud.yaml"));
+            (path, data::new_hud(hud_name, &element), true)
+        }
+    };
+    let text = text.map_err(|e| err(code::REFUSED, e.to_string()))?;
+    if created {
+        list_item(&checkout, &path)?;
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| failed(format!("{}: {e}", dir.display())))?;
+    }
+    std::fs::write(&path, &text).map_err(|e| failed(format!("{}: {e}", path.display())))?;
+    let hud = data::parse(&text).map_err(|e| err(code::REFUSED, e.to_string()))?;
+    let differs: Vec<Value> = departures(&mut src, &hud)
+        .iter()
+        .filter(|d| d.element == id)
+        .map(Departure::json)
+        .collect();
+    Ok(json!({
+        "path": path.display().to_string(),
+        "element": id,
+        "created": created,
+        "differs": differs,
+    }))
+}
+
+/// Lists the HUD file `path` as a `hud` item of its package's manifest.
+fn list_item(checkout: &Path, path: &Path) -> Result<(), RpcError> {
+    let package_dir = path
+        .parent()
+        .and_then(Path::parent)
+        .ok_or_else(|| failed(format!("{}: no package folder", path.display())))?;
+    let manifest_path = package_dir.join("package.toml");
+    let text = std::fs::read_to_string(&manifest_path)
+        .map_err(|e| err(code::REFUSED, format!("{}: {e} (a package has a package.toml)", manifest_path.display())))?;
+    let mut manifest = Manifest::from_toml(&text).map_err(|e| err(code::REFUSED, e.to_string()))?;
+    let rel = path
+        .strip_prefix(package_dir)
+        .map_err(|_| failed(format!("{} is not under {}", path.display(), checkout.display())))?
+        .to_string_lossy()
+        .replace('\\', "/");
+    if manifest.items.iter().any(|i| i.kind == ItemKind::Hud && i.source.as_deref() == Some(rel.as_str())) {
+        return Ok(());
+    }
+    manifest.items.push(content::package::Item {
+        kind: ItemKind::Hud,
+        source: Some(rel),
+        inputs: Vec::new(),
+        tag: None,
+        maps: Default::default(),
+        replaces: None,
+        was: None,
+        like: None,
+    });
+    manifest.validate().map_err(|e| err(code::REFUSED, e.to_string()))?;
+    std::fs::write(&manifest_path, manifest.to_toml()).map_err(|e| failed(format!("{}: {e}", manifest_path.display())))
+}
+
+/// The values of one state: the registered HUD's (the same name), then a
+/// value for each element it gives none, at its longest text and full.
+fn values_of(hud: &Hud, state: Option<&str>) -> Result<(String, Values, bool), RpcError> {
+    let registered = views::find(hud.name);
+    let (name, mut values, monitor) = match &registered {
+        Some(d) => {
+            let states = d.states();
+            let (n, v) = match state {
+                Some(want) => states
+                    .into_iter()
+                    .find(|(n, _)| *n == want)
+                    .ok_or_else(|| err(code::INVALID_PARAMS, format!("state {want:?}: one of {}", state_names(hud).join(", "))))?,
+                None => states.into_iter().next().ok_or_else(|| err(code::FAILED, "the HUD has no state"))?,
+            };
+            (n.to_owned(), v, d.monitor())
+        }
+        None => {
+            if state.is_some_and(|s| s != "shown") {
+                return Err(err(code::INVALID_PARAMS, "state: this HUD has one, shown"));
+            }
+            ("shown".to_owned(), Values::default(), false)
+        }
+    };
+    for e in &hud.elements {
+        if values.get(e.id).is_none() {
+            let v = match e.kind.longest() {
+                Some(t) => Cell::text(t),
+                None => Cell::fill(1.0),
+            };
+            values.set(e.id, v);
+        }
+    }
+    Ok((name, values, monitor))
+}
+
+fn render(app: &mut App, p: &P) -> Reply {
+    let checkout = checkout(app)?;
+    let f = find(&checkout, p.str("hud")?)?;
+    let hud = parse(&f)?;
+    let mode = match p.opt_str("mode")? {
+        Some(s) => preview::parse_mode(s).ok_or_else(|| err(code::INVALID_PARAMS, "mode: full, half or quarter"))?,
+        None => Mode::Full,
+    };
+    let (state, values, monitor) = values_of(&hud, p.opt_str("state")?)?;
+    let world = views::find(hud.name).map(|d| d.world(&state)).unwrap_or_default();
+    let mut src = Source::synthetic().map_err(failed)?;
+    let templates = src.templates(&hud);
+    let missing = templates.missing(&hud);
+    if !missing.is_empty() {
+        return Err(err(code::REFUSED, format!("the kit's map lacks: {}", missing.join("; "))));
+    }
+    let compiled = hud_kit::compile::compile(&hud, &templates).map_err(failed)?;
+    let st = preview::retail_states(mode, src.words).remove(0);
+    let shot = preview::shot(&mut src, &hud, &compiled, monitor, &state, &values, &world, &st)
+        .map_err(|e| failed(format!("{e:#}")))?;
+    let out = match p.opt_str("out")? {
+        Some(o) => PathBuf::from(o),
+        None => studio_proto::output_dir().join("hud").join(format!("{}-kit.png", hud.name)),
+    };
+    super::docs::outside_git(&out)?;
+    if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).map_err(|e| failed(format!("{}: {e}", dir.display())))?;
+    }
+    shot.canvas.write_png(&out).map_err(|e| failed(format!("{}: {e:#}", out.display())))?;
+    let elements: Vec<Value> = shot
+        .elements
+        .iter()
+        .map(|d| json!({"id": d.id, "rect": d.rect.as_ref().map(|r| r.pixels()), "shown": d.shown, "drawn": d.drawn}))
+        .collect();
+    Ok(json!({
+        "path": out.display().to_string(),
+        "width": shot.canvas.width,
+        "height": shot.canvas.height,
+        "state": state,
+        "mode": preview::mode_name(mode),
+        "elements": elements,
+    }))
+}

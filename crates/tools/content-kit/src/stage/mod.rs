@@ -7,6 +7,9 @@
 //! - [`mesh`]: the floors, scale and movement references and enclosures as
 //!   convex faces, each drawn with one of two surfaces; the same faces are
 //!   the render triangles and the collision polygons.
+//! - [`brushed`]: a structure made of brushes (`blockout-build`): the faces,
+//!   materials and collision that `kit::install_with` writes in place of the
+//!   floor.
 //! - [`texture`]: the textures, drawn in code: the floor grid with its
 //!   distance labels and pads, and the ruler.
 //! - [`light`]: the lightmap page, computed from the layout's lights: flat
@@ -37,6 +40,7 @@
 //! the map is built.
 #![forbid(unsafe_code)]
 
+pub mod brushed;
 pub mod data;
 pub mod fits;
 pub mod kit;

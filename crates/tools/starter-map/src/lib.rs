@@ -10,6 +10,10 @@
 //!    the structure BSP (floor render mesh, collision from the collision
 //!    compiler with its MOPP, one cluster), the lightmap from the bay's
 //!    sun and sky fill, and the sky, over the base's globals and shaders.
+//!    A template with a `structure` (`blockout_build::Document`, docs/apps/studio/blockout.md)
+//!    has its brushes as that structure BSP in place of the bay's floor
+//!    (`content_kit::stage::brushed`); the bay still gives the lights and
+//!    the sky, and the document is saved as `sources/<map>/blockout.yaml`.
 //!    A campaign map first empties the base's AI, script and object-name
 //!    blocks the template lists, and gets one squad, one zone of firing
 //!    positions and an order ([`ai`]).
@@ -38,15 +42,23 @@ pub mod build;
 pub mod coverage;
 pub mod template;
 
-pub use build::{Built, Request, Written, build, write};
+pub use build::{BLOCKOUT_FILE, Built, Request, Written, build, open, write};
 pub use coverage::Census;
 pub use template::{FlagKind, Kind, Mode, Template};
 
 /// The starter map's build version: part of every build key.
 pub const VERSION: u32 = 1;
 
-/// The template shipped with the repository.
+/// The template shipped with the repository: the courtyard, walls, a ramp
+/// and a platform as structure and cover as crates.
 pub const SOURCE: &str = include_str!("../../../../content/new-map/courtyard.yaml");
+
+/// The empty template: a floor plate under the sky, and the spawns and
+/// flags of every mode.
+pub const EMPTY: &str = include_str!("../../../../content/new-map/empty.yaml");
+
+/// The templates `map.new {template}` names, by name.
+pub const TEMPLATES: [(&str, &str); 2] = [("courtyard", SOURCE), ("empty", EMPTY)];
 
 /// What can go wrong making a new map.
 #[derive(Debug, thiserror::Error)]
@@ -67,6 +79,9 @@ pub enum Error {
     /// The block-out pieces did not install.
     #[error("new map pieces: {0}")]
     Pieces(String),
+    /// The brushes of the structure did not build.
+    #[error("new map structure: {0}")]
+    Structure(String),
     /// A placement was refused.
     #[error("new map placements: {0}")]
     Place(String),
@@ -81,5 +96,7 @@ pub enum Error {
 /// Result for new maps.
 pub type Result<T> = std::result::Result<T, Error>;
 
+#[cfg(test)]
+mod structure_tests;
 #[cfg(test)]
 mod tests;

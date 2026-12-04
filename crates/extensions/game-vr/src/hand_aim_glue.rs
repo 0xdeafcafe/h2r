@@ -184,6 +184,14 @@ struct State {
     gun: Option<input::gun_aim::Gun>,
     /// The left hand's grip position in LOCAL when it may steady the gun.
     support: Option<[f32; 3]>,
+    /// Whether the right hand is at rest (`input::hand_rest`): while it is,
+    /// hand aim is let go and the head aims.
+    rest: input::hand_rest::HandRest,
+    /// How far the gun is blended from the hand's pose to retail's (0..1),
+    /// and the pose it was last drawn at, held while it blends out.
+    rest_blend: f32,
+    #[cfg(feature = "gpu")]
+    held_pose: Option<native_render::hand_pose::GunHand>,
     /// The loaded map's weapon tag names, for the grip data of the held gun.
     #[cfg(feature = "gpu")]
     names: Option<(String, std::collections::HashMap<u32, String>)>,
@@ -264,6 +272,12 @@ fn sim_chase(m: &dyn guest_layout::GuestMemory) -> bool {
 }
 
 fn release(st: &mut State, live: &AtomicBool) {
+    release_with(st, live, true);
+}
+
+/// [`release`]; `pose` false leaves the gun drawn at the hand (it is
+/// blending to retail's pose, `input::hand_rest::blend_step`).
+fn release_with(st: &mut State, live: &AtomicBool, pose: bool) {
     sim_bridge::sim_weapon_fire::set_offhand_aim(None);
     st.gun = None;
     st.support = None;
@@ -277,7 +291,11 @@ fn release(st: &mut State, live: &AtomicBool) {
     #[cfg(feature = "gpu")]
     native_render::immersive::set_aim_point_left(None);
     #[cfg(feature = "gpu")]
-    native_render::hand_pose::set_gun_hand(None);
+    if pose {
+        native_render::hand_pose::set_gun_hand(None);
+    }
+    #[cfg(not(feature = "gpu"))]
+    let _ = pose;
     input::hand_aim::set_pad(None, Instant::now());
 }
 
@@ -519,11 +537,44 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
     let (Some(head), Some(camera), Some(hand), Some(pc), true) = (head, camera, hand, pc, gates.live()) else {
         hand_off(camera);
         note(shut(false));
+        st.rest.reset();
+        st.rest_blend = 0.0;
+        #[cfg(feature = "gpu")]
+        native_render::hand_pose::set_gun_blend(0.0);
         if st.last.is_some() {
             release(st, live);
         }
         return;
     };
+    // A hand at rest (still, below the waist, not raised to aim) lets go of
+    // hand aim: the gun is retail's lowered pose and head aim drives the
+    // reticle until the hand moves to aim.
+    let resting = st.rest.step(&input::hand_rest::Sample { dt: TICK, grip: hand.grip.p, head: head.1, v: hand.v, w: hand.w });
+    // The gun blends between the hand's pose and retail's over `blend_s`,
+    // so neither edge of rest pops.
+    st.rest_blend = input::hand_rest::blend_step(st.rest_blend, resting, TICK, frame_types::vr_tuning::get().rest.blend_s);
+    #[cfg(feature = "gpu")]
+    native_render::hand_pose::set_gun_blend(st.rest_blend);
+    if resting {
+        hand_off(Some(camera));
+        note(shut(false));
+        if st.last.is_some() {
+            // Aim is let go at once; the gun stays at its last pose until the
+            // blend has carried it to retail's.
+            let done = st.rest_blend >= 1.0;
+            release_with(st, live, done);
+        }
+        #[cfg(feature = "gpu")]
+        {
+            if st.rest_blend >= 1.0 {
+                native_render::hand_pose::set_gun_hand(None);
+                st.held_pose = None;
+            } else if let Some(p) = st.held_pose {
+                native_render::hand_pose::set_gun_hand(Some(p));
+            }
+        }
+        return;
+    }
     let unit = guest_layout::DatumHandle(m.u32(pc + crate::touch_glue::PC_UNIT).unwrap_or(u32::MAX));
     let Ok(Some(eye)) = crate::weapon_origin::eye(&*m, unit) else {
         hand_off(Some(camera));
@@ -606,7 +657,9 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
             note(Last { shot: crate::aim_hit::shot(&*m, 0).ok().flatten(), ..record });
             let held = input::gun_aim::aim_q(st.gun.as_ref(), hand.grip.p, hand.aim.q, st.support);
             let (offset, forward, up) = input::hand_limits::gun_frame(out.rig, Some(head), hand.grip.p, held);
-            native_render::hand_pose::set_gun_hand(Some(native_render::hand_pose::GunHand { offset, forward, up }));
+            let pose = native_render::hand_pose::GunHand { offset, forward, up };
+            st.held_pose = Some(pose);
+            native_render::hand_pose::set_gun_hand(Some(pose));
             live.store(true, Ordering::Relaxed);
             immersive::set_rig(Some(out.rig));
             input::hand_aim::set_pad(Some(input::hand_aim::PadAdjust { rotate: out.rotate }), now);

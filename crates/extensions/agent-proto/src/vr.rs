@@ -641,6 +641,50 @@ pub struct VrStreamStatus {
     /// What the eye stream holds, to watch for growth.
     #[serde(default)]
     pub stream: VrStreamSizes,
+    /// Where a frame's time goes, stage by stage, over the last completed
+    /// once-a-second window (all `None` before one exists).
+    #[serde(default)]
+    pub timing: VrStreamTiming,
+}
+
+/// Median and 95th percentile, milliseconds, of one stage over a window's frames.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct VrStageMs {
+    pub p50: Option<f32>,
+    pub p95: Option<f32>,
+}
+
+/// `vr.stream.status`'s per-stage timing: each stage is the time between
+/// two stamps of one frame, so they add up to `total` (medians only
+/// approximately). The stages run in order: `draw` (pose receipt to the
+/// stereo draw submitted), `gpu` (to the GPU finishing the draw and the
+/// readback copy), `readback` (to the readback buffer mapped), `copy` (to
+/// the rows unpadded and handed to the encoder), `encode` (to the encoded
+/// unit out of the encoder), `send` (to the unit on the socket). A stage
+/// whose stamp a frame lacks is left out of that frame's sample.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct VrStreamTiming {
+    /// Milliseconds since the window completed; `None` while there is none.
+    pub window_age_ms: Option<u64>,
+    /// Frames that reached the socket in the window, about the stream's
+    /// frames a second.
+    pub frames: usize,
+    pub draw: VrStageMs,
+    pub gpu: VrStageMs,
+    pub readback: VrStageMs,
+    pub copy: VrStageMs,
+    pub encode: VrStageMs,
+    pub send: VrStageMs,
+    /// Pose receipt to the unit on the socket.
+    pub total: VrStageMs,
+    /// Frames the encoder's one-slot inbox replaced, and units the ring
+    /// skipped, in the window: the encoder or the socket falling behind.
+    pub encoder_slot_replaced: u64,
+    pub ring_skipped: u64,
+    /// The headset's decode and display times for its newest
+    /// acknowledged unit, when its app reports them; `None` otherwise.
+    pub client_decode_ms: Option<f32>,
+    pub client_display_ms: Option<f32>,
 }
 
 /// What the eye stream holds now, with each queue's cap. A count that

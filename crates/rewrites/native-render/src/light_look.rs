@@ -393,6 +393,11 @@ pub const FRAME_DWORDS: usize = 36;
 pub struct LightProgram {
     /// The linked module (`vs_main`, `fs_main`).
     pub wgsl: String,
+    /// The `vs_stereo` and `fs_stereo` entries appended where the device
+    /// draws multiview (`crate::stereo::single_pass::program_source`):
+    /// the pass compiled in a [`crate::program::stereo_scope`] reads the
+    /// view's registers from the eye block in them.
+    pub stereo_entry: Option<String>,
     pub words: Vec<u32>,
     pub inputs: u16,
     pub def: shaders::psh::PixelShaderDef,
@@ -521,6 +526,20 @@ fn compile(
     // A frustum light's gel and a sphere's volume project from the light:
     // a fragment behind it reads the border, not the mirrored texture.
     let _behind = crate::program::behind_scope();
+    // The pass may draw both eyes in one multiview pass
+    // (docs/rewrites/native-render/stereo-single-pass.md); `vs_main` is as
+    // it was.
+    let _stereo = crate::program::stereo_scope();
+    // A stage on render target 1 peeks a target the run holds as two
+    // layers: it samples as an array at the eye's layer
+    // ([`crate::program::layered_scope`]).
+    let peeks = look
+        .textures
+        .iter()
+        .enumerate()
+        .filter(|(_, stage)| **stage == LightStage::Target1)
+        .fold(0u8, |mask, (n, _)| mask | 1 << n);
+    let _layered = crate::program::layered_scope(peeks);
     let t = translate_pass(&PassParts {
         microcode,
         pixel_shader: &look.pixel_shader,
@@ -595,6 +614,7 @@ fn compile(
         fog: look.fog,
         reads_c18: false,
         animation: None,
+        stereo_entry: t.vertex_shader.stereo_entry,
         wgsl: t.wgsl,
         stages: look.textures,
         samplers: t.samplers,

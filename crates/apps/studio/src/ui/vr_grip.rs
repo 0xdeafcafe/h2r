@@ -1,14 +1,19 @@
 //! The native editor for a weapon's authored first-person VR pose.
 use agent_proto::vr_grip::VrGripArm;
 use dear_imgui_rs::Ui;
+use dear_imgui_wgpu::ExternalTextureId;
+use serde_json::json;
 
+use crate::app::bench_stage::StageView;
 use crate::app::{Action, App, Doc};
+use crate::ui::controls;
+use crate::viewport::Gpu;
 use crate::play::{
     Play,
     grip::{CM_PER_UNIT, Outcome},
 };
 
-pub(super) fn draw(ui: &Ui, app: &mut App, doc: Doc, actions: &mut Vec<Action>, play: &mut Play) {
+pub(super) fn draw(ui: &Ui, app: &mut App, doc: Doc, actions: &mut Vec<Action>, play: &mut Play, view: &GripView) {
     let Some(grip) = app.vr_grip(doc) else { return };
     let mut draft = grip.draft.clone();
     let local = grip.local();
@@ -81,6 +86,8 @@ pub(super) fn draw(ui: &Ui, app: &mut App, doc: Doc, actions: &mut Vec<Action>, 
         if let Some(why) = &invalid {
             ui.text_wrapped(why);
         }
+        ui.separator();
+        stage(ui, app, play, view);
         let preview_blocked = play.grip_preview_blocked(app);
         {
             let _disabled =
@@ -100,6 +107,161 @@ pub(super) fn draw(ui: &Ui, app: &mut App, doc: Doc, actions: &mut Vec<Action>, 
             }
         }
     });
+}
+
+/// The stage: Draft, Game or Diff of the grip, and the picture of the one
+/// chosen. Draft is the default and needs no game; Game and Diff are for a
+/// paired game and say why they are off when there is none.
+fn stage(ui: &Ui, app: &mut App, play: &Play, view: &GripView) {
+    ui.text("Stage");
+    let paired = play.is_paired();
+    const VIEWS: [StageView; 3] = [StageView::Draft, StageView::Game, StageView::Diff];
+    let on = VIEWS.iter().position(|v| *v == app.bench_stage.view).unwrap_or(0);
+    let none = (!paired).then_some("Needs a paired game: Draft is Studio's own render.");
+    if let Some(i) = controls::segmented_off(ui, &["Draft", "Game", "Diff"], &[None, none, none], "grip-stage", on) {
+        app.bench_stage.view = VIEWS[i];
+    }
+    if let Some(why) = &view.note {
+        ui.text_disabled(why);
+    }
+    if let Some(why) = &view.error {
+        ui.text_wrapped(why);
+    }
+    if let Some((_, _, id, size)) = &view.shown {
+        let width = ui.content_region_avail()[0].clamp(160.0, size[0] as f32);
+        ui.image(id.texture_id(), [width, width * size[1] as f32 / size[0] as f32]);
+        ui.text_disabled("Side (left) and top (right). Axis, muzzle, hand box and thumb, contact.");
+    }
+}
+
+/// What the stage shows: the picture on the GPU, and what is asked of it.
+#[derive(Default)]
+pub(crate) struct GripView {
+    /// The picture's key, its texture, its id and its size.
+    shown: Option<(String, wgpu::Texture, ExternalTextureId, [u32; 2])>,
+    /// The grip, as text, and the view the picture was asked for.
+    asked: Option<String>,
+    note: Option<String>,
+    error: Option<String>,
+}
+
+impl GripView {
+    /// Once a frame, before the windows: draws the open grip's Draft again
+    /// when it changed (through `model.grip_draft`, the renderer of
+    /// `model.render`), or asks for and follows the game's capture for Game
+    /// and Diff (`bench.stage`, which is the same call an agent makes).
+    pub(crate) fn service(&mut self, app: &mut App, api: &mut crate::api::Api, gpu: &mut Gpu<'_>, paired: bool) {
+        let Some(grip) = app.front_doc().and_then(|d| app.vr_grip(d)) else { return };
+        let draft = grip.draft.clone();
+        if !paired && app.bench_stage.view != StageView::Draft {
+            app.bench_stage.view = StageView::Draft;
+        }
+        let view = app.bench_stage.view;
+        let text = serde_json::to_string(&draft).unwrap_or_default();
+        let key = format!("{}|{text}", view.id());
+        let out = studio_proto::output_dir().join("bench").join("inline_vr_grip_draft.png");
+        let (params, from) = match view {
+            StageView::Draft => {
+                if self.asked.as_deref() == Some(key.as_str()) {
+                    return;
+                }
+                (
+                    json!({"view": "draft", "tool": "vr_grip", "out": out.display().to_string()}),
+                    "draft",
+                )
+            }
+            StageView::Game | StageView::Diff => {
+                // One capture a press: a change of the grip does not ask for another.
+                let ask = format!("{}|{}", view.id(), draft.weapon);
+                if self.asked.as_deref() == Some(ask.as_str()) && app.bench_stage.job.is_none() {
+                    return;
+                }
+                self.asked = Some(ask);
+                let diff = studio_proto::output_dir().join("bench").join("inline_vr_grip_diff.png");
+                (
+                    json!({
+                        "view": view.id(),
+                        "tool": "vr_grip",
+                        "out": out.display().to_string(),
+                        "preview": {"what": "weapon", "target": draft.weapon},
+                        "compare": {"out": diff.display().to_string()},
+                    }),
+                    "stage",
+                )
+            }
+        };
+        if from == "draft" {
+            self.asked = Some(key);
+        }
+        self.note = None;
+        let answer = match api.call(app, studio_proto::method::BENCH_STAGE, params) {
+            Ok(a) => a,
+            Err(e) => {
+                self.error = Some(format!("No {} picture: {}", view.id(), e.message));
+                return;
+            }
+        };
+        self.error = None;
+        let path = match view {
+            StageView::Draft => answer["draft"]["path"].as_str(),
+            StageView::Game => answer["capture"].as_str(),
+            StageView::Diff => answer["diff"]["out"].as_str(),
+        };
+        match (path, answer["state"].as_str()) {
+            (Some(path), _) => self.show(gpu, path, format!("{}|{path}|{}", view.id(), app.bench_stage.asked)),
+            (None, Some(state)) => self.note = Some(format!("The game's capture is {state}.")),
+            (None, None) => {}
+        }
+    }
+
+    fn show(&mut self, gpu: &mut Gpu<'_>, path: &str, key: String) {
+        let shown_key = self.shown.as_ref().map(|s| s.0.as_str());
+        // A Draft is drawn again over the same path: its key is the grip.
+        let key = if path.ends_with("inline_vr_grip_draft.png") { format!("{key}|{:?}", self.asked) } else { key };
+        if shown_key == Some(key.as_str()) {
+            return;
+        }
+        let decoded = std::fs::read(path)
+            .map_err(|e| e.to_string())
+            .and_then(|b| bitmap_edit::decode_png(&b).map_err(|e| e.to_string()));
+        let (w, h, rgba) = match decoded {
+            Ok(d) => d,
+            Err(e) => {
+                self.error = Some(format!("{path}: {e}"));
+                return;
+            }
+        };
+        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("vr grip stage"),
+            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        gpu.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &rgba,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(4 * w),
+                rows_per_image: Some(h),
+            },
+            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        );
+        let view = texture.create_view(&Default::default());
+        match gpu.renderer.register_external_texture(&view) {
+            Ok(id) => self.shown = Some((key, texture, id, [w, h])),
+            Err(e) => self.error = Some(format!("vr grip picture: {e}")),
+        }
+    }
 }
 
 fn centimetres(ui: &Ui, label: &str, position: &mut [f32; 3]) -> bool {

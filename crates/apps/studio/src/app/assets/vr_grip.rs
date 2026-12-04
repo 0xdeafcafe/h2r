@@ -68,6 +68,27 @@ impl App {
         }
     }
 
+    /// The draft of the open grip `id` names (a tab id), or of the first open
+    /// grip: what `bench.stage`'s Draft draws, edits not yet saved included.
+    pub(crate) fn grip_draft_doc(&self, id: Option<&str>) -> Result<(String, VrGripDoc), String> {
+        let grip = match id {
+            Some(id) => {
+                let doc = self.find_doc(id).ok_or_else(|| format!("no open tab {id:?}"))?;
+                self.vr_grip(doc).ok_or_else(|| format!("{id:?} is not a VR grip"))?
+            }
+            None => self
+                .source_assets
+                .iter()
+                .flatten()
+                .find_map(|a| match &a.view {
+                    SourceView::VrGrip(grip) => Some(&**grip),
+                    _ => None,
+                })
+                .ok_or("no VR grip is open (open a vr-grip item)")?,
+        };
+        Ok((grip.source_name().to_owned(), grip.draft.clone()))
+    }
+
     pub(crate) fn vr_grip_mut(&mut self, doc: Doc) -> Option<&mut GripSource> {
         let Doc::SourceAsset(index) = doc else {
             return None;

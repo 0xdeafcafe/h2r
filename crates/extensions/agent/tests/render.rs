@@ -101,7 +101,11 @@ fn render_frame_and_stats_through_the_socket() {
                 w.refused.insert("ocean_occluded".into(), 2);
                 Some(w)
             }),
+            vr_cull: Box::new(|| Some(agent_proto::VrCullStats { clusters_dropped: 3, ..Default::default() })),
             uploads: Box::new(|| Some(agent_proto::UploadStats { writes: 12, bytes: 4096 })),
+            targets: Box::new(|| {
+                Some([("game".to_string(), agent_proto::TargetKindStats { count: 3, bytes: 1 << 20 })].into())
+            }),
         },
     );
     let server = Server::listen(&path, a.clone()).unwrap();
@@ -126,6 +130,7 @@ fn render_frame_and_stats_through_the_socket() {
     assert_eq!(s["ui"]["anchor"], "pinned");
     assert_eq!(s["ui"]["atlas_scale"], 3);
     assert_eq!((&s["uploads"]["writes"], &s["uploads"]["bytes"]), (&json!(12), &json!(4096)));
+    assert_eq!((&s["targets"]["game"]["count"], &s["targets"]["game"]["bytes"]), (&json!(3), &json!(1 << 20)));
     let e = &s["effects"];
     assert_eq!((&e["views"], &e["system_updates"]), (&json!(4), &json!(9)));
     assert_eq!((&e["systems"], &e["unseen"]), (&json!(11), &json!(2)));

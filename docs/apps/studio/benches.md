@@ -1,6 +1,6 @@
 # Benches: HUD, screens, cutscenes, motion, lip sync, effects and light
 
-Status: B0, B1 and B2 are built (the shared registry, the stage switch and the diff, the host reloads); the seven bench bodies and the slices of each are design. Seven Bench bodies for the frame of [frame.md](frame.md). Each re-homes a tool that is built; the **Have** rows name it and the slices name what is not built.
+Status: B0, B1 and B2 are built (the shared registry, the stage switch and the diff, the host reloads). Written, not yet compiled or run: the HUD and Screen benches' frame lens (`ui/frame/stage_lens.rs`: the Draft | Game | Diff strip, Draft by default, and the `nhdt`, `wgit`, `hud:` and `screen:` arms of `link_body` and `sync_bench`); the old HUD and UI screens entries of the View menu are gone; HUD edits as patches (H1, `App::hud_sync_patches`; `hud.save_as` is removed); the kit methods `hud.kit.list`, `read`, `set`, `new` and `render` and the `differs` and `why` check (H2); `hud.state`; and, from the Screen bench, `ui.open`, `hud.inputs.set`, `ui.setting.list`, `ui.screen.new`, `ui.flow`, `ui.rule.check` and `ui.rule.fix`. Not built: Game and Diff start no job from the strip (`bench.stage` does), `ui.screenshot`, `h2 ui compare` and `ui.data` (U5), the Draft of what hud-editor.md's "Not modelled" lists (H4), generated icons into a sprite (H5), and the old HUD and UI Screens tools' windows, which the benches still use for their pictures and rails
 Code: `crates/apps/studio/src/ui/` (`hud.rs`, `ui_screens/`, `cinematics.rs`, `anim/`, `sound.rs`, `voices/`, `sky.rs`, `layers.rs`, `modeling/`, `image_gen/`, `vr_grip.rs`), `app/frame.rs` (`NodeType::of_group`), `app/live.rs` (`Fanout`), `app/bench_stage.rs`, `api/preview.rs` (`game.preview`, `bench.stage`), `api/bench_compare.rs` (`bench.compare`), `game-core/src/ui_reload.rs` and `hud_kit.rs` (the reloads). Tests: each slice names its proof.
 Switch: none.
 
@@ -38,6 +38,7 @@ Mockups use invented names, counts and values.
 | No save | no bench writes a map: `hud.save_as`, the retail arm of `ui.save` and the sound's map patch go. A source file is written as it is edited |
 | Class | Field, Raw, Shape or Host decides the delivery (`app::live::route`); the patch row reads `live` or `reload` |
 | Compare | the stage draws Draft (Studio's render), Game (the capture `game.preview` took) or Diff. Where they differ the game is right |
+| Draft first | every tool that previews in the game also draws a Draft inline, from its open document, with no game, and redraws it on every edit. The stage control is Draft, Game, Diff: Draft is the default, and Game and Diff are off, with a line saying why, until a game is paired. `bench.stage {view: "draft", tool}` writes the Draft as a PNG, so an agent captures it headless (`api::bench_draft`). A tool with no Draft of its own has a hole in the table below, not a Game-only button |
 | Picks | a tag, state, bitmap, string or template is chosen in the pick dialog (`fields::picker`). No row cycles its values with arrows |
 | AI | a generator is an AI job ([agent-api-media.md](agent-api/agent-api-media.md#ai-jobs): policy, cache, budget, provenance). Its output is a Review item; Accept is one undo step and one patch. A disc file that is not pixels never leaves the machine (`ai/policy.rs`) |
 | API | every control is a method in `session.methods`; Chat's tools are those methods |
@@ -63,6 +64,7 @@ The preview method is `game.preview` with `game.result` (`studio_proto::GAME_PRE
 |---|---|---|
 | B0 | Built. The bench registry. `NodeType::of_group` takes the groups of the table above, in either form `fourcc_text` writes (`sky ` also arrives as its hex). `U` has two destinations, HUD and Screen, and `L` two types, Level and Light. `hud:<package>/<name>` and `screen:<package>/<name>` are addresses, so host content has a chain link. `lens_ok` takes a type's own lenses (`mouth`, `rig`, `light`, `own_lenses`) | `app::frame::tests`: every group resolves to its destination, a type takes its own lenses and no others; `api::tests::chain_tests`: `chain.open` on each address kind |
 | B1 | Built. The stage's Draft, Game and Diff switch over one preview job (`bench.stage`, `app::bench_stage`): Game and Diff share one capture, one `game.preview` job a preview asked. `bench.compare {draft, game, out?, parts?}` answers the diff per part and writes the difference picture. The stage's own control, in the bench body, is the benches' to draw | `app::bench_stage::tests`; `api::bench_compare::tests`: two known PNGs give the known diff by part; `api::preview::tests`: one job a press on the fake game, then the diff |
+| B1a | Built. The Drafts of tools that had only the game: the VR grip. `model.grip_draft` (`api/models/grip.rs`) draws the weapon's own model as `model.render` does, the first-person model and hands (or a biped's hand, `scene: third_person`), from a side camera and a top camera in one PNG; `app::grip_draft` marks the barrel axis, the muzzle on the model, the hand box and thumb (the roll), the contact and the arms over each, through that camera's projection. The tool draws the same PNG inline (`ui/vr_grip.rs`, `GripView`) under a Draft, Game, Diff control, and `bench.stage {tool: "vr_grip", doc?, out?, map?}` writes it, or uses it as the Diff's draft. It needs a map with the weapon, as `model.render` does, and says so when there is none | `app::grip_draft::tests` (an edit to the contact, roll, muzzle, axis or an arm changes the marks); `api::models::tests`: the PNG from the socket with no game shows model pixels and an edit changes it (skipped without a GPU); `api::tests::doc_save_tests`: no grip, no map and an unknown tool are named |
 | B2 | Built. Host reloads in the game: `ui.reload {screens}` (screen docs swapped in whole or not at all) and `hud.kit.reload` (the kit installed again over the loaded map). `app::live::Host::method` names them, and `Host::NO_RELOAD` is left for host sounds | `game_core::ui_reload::tests`; `play::tag_sync::tests`: a Ui change and a HUD kit change are one reload call each on the fake game. Not run on a game: `hud.kit.reload` over a loaded map, and an open screen taking a reloaded doc |
 
 ## 1. HUD
@@ -120,7 +122,7 @@ same inputs in the own game (`hud.inputs.set`, which touches no sim state); `gam
 | API | Methods |
 |---|---|
 | Have | `hud.list`, `hud.read`, `hud.set`, `hud.move`, `hud.render`, `hud.check`, `check.run` (`hud`, `hud.kit`), `game.preview {what: "hud"}`, `image.*` |
-| Add to Studio | `hud.kit.list`, `hud.kit.read`, `hud.kit.set`, `hud.kit.new {template}`, `hud.state`, `bench.compare` |
+| Add to Studio | Built: `hud.kit.list`, `hud.kit.read`, `hud.kit.set`, `hud.kit.new {template}`, `hud.kit.render`, `hud.state`, `bench.compare` |
 | Add to the game | `hud.kit.reload`, `hud.inputs.set` |
 
 | Slice | What | Proof |
@@ -194,7 +196,7 @@ capture. Diff is per widget, from the rectangles `ui.screenshot` writes
 |---|---|
 | Have | `ui.screens`, `ui.widgets`, `ui.render`, `ui.sheet`, `ui.check`, `ui.consistency`, `ui.select`, `ui.move`, `ui.set_rect`, `ui.set_text`, `ui.set_string`, `ui.set_image`, `ui.set_skin`, `ui.hide`, `ui.duplicate`, `ui.animate`, `ui.undo`, `ui.redo`, `ui.edits`, `ui.apply_edits`, `ui.export_edits`, `ui.save` (ours), `ui.setting.add`, `ui.press`, `ui.pick`, `package.check`, `game.preview {what: "ui"}` |
 | Add to Studio | `ui.screen.new`, `ui.setting.list`, `ui.flow`, `ui.rule.fix` |
-| Add to the game | `ui.open`, `ui.reload`, `ui.screenshot`, `ui.data` |
+| Add to the game | Built: `ui.open`, `ui.reload`. Not built: `ui.screenshot`, `ui.data` |
 
 | Slice | What | Proof |
 |---|---|---|

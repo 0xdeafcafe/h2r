@@ -198,6 +198,7 @@ pub fn exists(app: &mut App, a: &Address) -> Option<bool> {
             "place" => Some(matches!(find(app, rest), Ok(Some(_)))),
             "cine" => Some(find_cine(app, rest).is_some()),
             "game" => Some(find_object(app, rest).is_some()),
+            "brush" => Some(super::blockout_bench::parse(rest).is_some_and(|(m, id)| app.blockout.has(m, id))),
             _ => None,
         },
         _ => None,
