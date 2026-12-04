@@ -74,5 +74,12 @@ cp "$BUILD/libh2quest.so" "$BUILD/openxr/src/loader/libopenxr_loader.so" \
   --out "$PACKAGE/h2quest.apk" "$PACKAGE/h2quest.aligned.apk"
 "$BT/apksigner" verify "$PACKAGE/h2quest.apk"
 mv -f "$PACKAGE/h2quest.apk" "$OUT/h2quest.apk"
+# apksigner writes the v4 signature beside the APK; `adb install` streams an
+# incremental install against it, so it must be this build's, never an older one.
+if [ -f "$PACKAGE/h2quest.apk.idsig" ]; then
+	mv -f "$PACKAGE/h2quest.apk.idsig" "$OUT/h2quest.apk.idsig"
+else
+	rm -f "$OUT/h2quest.apk.idsig"
+fi
 
 echo "== done: $OUT/h2quest.apk"
