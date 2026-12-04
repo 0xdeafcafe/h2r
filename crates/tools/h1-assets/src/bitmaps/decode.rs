@@ -13,7 +13,7 @@
 use assets::Level;
 use gfx::texture::TextureDesc;
 use h1map::H1Map;
-use h1map::bitmap::{Bitmap, FLAG_LINEAR, FLAG_SWIZZLED, Image, ImageKind};
+use h1map::bitmap::{Bitmap, FLAG_EXTERNAL, FLAG_LINEAR, FLAG_SWIZZLED, Image, ImageKind};
 use tags::records::BitmapImage;
 use tags::wire::{BinaryRecord, Flags16};
 
@@ -38,7 +38,7 @@ pub struct Rgba8Image {
 pub fn h2_image(img: &Image) -> Result<tags::Image> {
     // A packed image (see [`packed`]) is sized as a swizzled one: both store
     // each level tightly, one after the other.
-    let flags = if packed(img) { img.flags | FLAG_SWIZZLED } else { img.flags };
+    let flags = if packed(img) && !img.format.is_dxt() { img.flags | FLAG_SWIZZLED } else { img.flags };
     let kind = match img.kind {
         ImageKind::D2 => tags::TextureKind::D2,
         ImageKind::D3 => tags::TextureKind::D3,
@@ -65,22 +65,57 @@ pub fn texture_desc(img: &Image) -> Result<TextureDesc> {
     Ok(assets::texture_desc(&h2_image(img)?, 0)?)
 }
 
-/// Whether this is a Custom Edition (PC) uncompressed image: neither
-/// swizzled, linear nor block-compressed. The PC build stores each mip level
-/// as tight row-major rows, one level after the other, each cube face after
-/// the one before with no alignment. Xbox images are always one of the three.
+/// Whether this is a Custom Edition (PC) image: its pixels are in
+/// `bitmaps.map` ([`FLAG_EXTERNAL`]), or it is uncompressed and neither
+/// swizzled nor linear. The PC build stores every mip level down to 1x1 (a
+/// DXT level below 4x4 is one block), tight, one level after the other, and
+/// each cube face's whole chain after the one before, with no row pad and no
+/// face alignment (V: all 1467 images of `bitmaps.map`, DXT and not).
+/// Xbox images are swizzled, linear or compressed without the external flag.
 pub fn packed(img: &Image) -> bool {
-    !img.format.is_dxt() && !img.swizzled() && !img.linear()
+    img.flags & FLAG_EXTERNAL != 0 || (!img.format.is_dxt() && !img.swizzled() && !img.linear())
+}
+
+/// One level of a [packed] image's chain: `(level, width, height, depth,
+/// bytes)`.
+fn packed_levels(img: &Image) -> Result<Vec<(u32, u32, u32, u32, usize)>> {
+    let bytes_per_texel = if img.format.is_dxt() {
+        None
+    } else {
+        let mut plain = img.clone();
+        plain.flags = (img.flags & !FLAG_LINEAR) | FLAG_SWIZZLED;
+        plain.mip_count = 0;
+        plain.kind = ImageKind::D2;
+        plain.depth = 1;
+        let desc = texture_desc(&plain)?;
+        Some(desc.format.bytes_per_texel().ok_or_else(|| Error::Unsupported("texel size".into()))? as usize)
+    };
+    let depth = if img.kind == ImageKind::D3 { u32::from(img.depth).max(1) } else { 1 };
+    let mut out = Vec::new();
+    for level in 0..=u32::from(img.mip_count) {
+        let w = (u32::from(img.width) >> level).max(1);
+        let h = (u32::from(img.height) >> level).max(1);
+        let d = (depth >> level).max(1);
+        let size = match bytes_per_texel {
+            Some(b) => w as usize * h as usize * d as usize * b,
+            None => {
+                let block = if img.format == h1map::bitmap::PixelFormat::Dxt1 { 8 } else { 16 };
+                w.div_ceil(4) as usize * h.div_ceil(4) as usize * block
+            }
+        };
+        out.push((level, w, h, d, size));
+    }
+    Ok(out)
 }
 
 /// Bytes the descriptor's layout covers (for a [packed] image, its tight
 /// chain of every face).
 pub fn layout_len(img: &Image) -> Result<usize> {
-    let layout = texture_desc(img)?.layout()?;
     if packed(img) {
-        return Ok(layout.levels.iter().map(|l| l.size).sum::<usize>() * layout.faces as usize);
+        let faces = if img.kind == ImageKind::Cube { 6 } else { 1 };
+        return Ok(packed_levels(img)?.iter().map(|l| l.4).sum::<usize>() * faces);
     }
-    Ok(layout.total_size)
+    Ok(texture_desc(img)?.layout()?.total_size)
 }
 
 /// Decodes an image's stored chain from its pixel bytes: every face, then
@@ -101,44 +136,56 @@ pub fn decode_image(img: &Image, pixels: &[u8]) -> Result<Vec<Level>> {
     Ok(assets::bitmap::decode_bytes(&desc, &pixels[..need])?)
 }
 
-/// Decodes a [packed] image: each level is a linear image of its own size,
-/// read from the tight chain, face by face.
+/// Decodes a [packed] image: each level is an image of its own size, read
+/// from the tight chain, face by face.
 fn decode_packed(img: &Image, pixels: &[u8]) -> Result<Vec<Level>> {
-    let layout = texture_desc(img)?.layout()?;
-    let chain: usize = layout.levels.iter().map(|l| l.size).sum();
-    let need = chain * layout.faces as usize;
+    let levels = packed_levels(img)?;
+    let faces = if img.kind == ImageKind::Cube { 6 } else { 1 };
+    let chain: usize = levels.iter().map(|l| l.4).sum();
+    let need = chain * faces as usize;
     if pixels.len() < need {
         return Err(Error::Invalid(format!(
             "{} pixel bytes, the layout needs {need}",
             pixels.len()
         )));
     }
+    let dxt = img.format.is_dxt();
     let mut out = Vec::new();
-    for face in 0..layout.faces {
-        let base = face as usize * chain;
-        for lv in &layout.levels {
-            // A level is one linear image `depth` slices tall.
-            let rows = (lv.height * lv.depth) as usize;
-            let mut level_img = img.clone();
-            level_img.flags = (img.flags & !FLAG_SWIZZLED) | FLAG_LINEAR;
-            level_img.kind = ImageKind::D2;
-            level_img.width = lv.width as u16;
-            level_img.height = rows as u16;
-            level_img.depth = 1;
-            level_img.mip_count = 0;
-            let pitch = texture_desc(&level_img)?.pitch as usize;
-            // Linear rows pad to 64 bytes; the level is tight, so repad.
-            let row = lv.size / rows;
-            let src = &pixels[base + lv.offset..base + lv.offset + lv.size];
-            let mut padded = vec![0u8; pitch * rows];
-            for y in 0..rows {
-                padded[y * pitch..y * pitch + row].copy_from_slice(&src[y * row..(y + 1) * row]);
+    for face in 0..faces {
+        let mut at = face as usize * chain;
+        for &(level, w, h, d, size) in &levels {
+            let src = &pixels[at..at + size];
+            at += size;
+            // A level is one 2D image `depth` slices tall.
+            let rows = h * d;
+            let mut one = img.clone();
+            one.kind = ImageKind::D2;
+            one.width = w as u16;
+            one.height = rows as u16;
+            one.depth = 1;
+            one.mip_count = 0;
+            one.flags &= !(FLAG_EXTERNAL | FLAG_SWIZZLED | FLAG_LINEAR);
+            let data: std::borrow::Cow<[u8]> = if dxt {
+                src.into()
+            } else {
+                // Linear rows pad to 64 bytes; the level is tight, so repad.
+                one.flags |= FLAG_LINEAR;
+                let pitch = texture_desc(&one)?.pitch as usize;
+                let row = size / rows as usize;
+                let mut padded = vec![0u8; pitch * rows as usize];
+                for y in 0..rows as usize {
+                    padded[y * pitch..y * pitch + row].copy_from_slice(&src[y * row..(y + 1) * row]);
+                }
+                padded.into()
+            };
+            if dxt {
+                one.flags |= 0x2;
             }
-            for mut l in decode_image(&level_img, &padded)? {
+            for mut l in decode_image(&one, &data)? {
                 l.face = face;
-                l.level = lv.level;
-                l.height = lv.height;
-                l.depth = lv.depth;
+                l.level = level;
+                l.height = h;
+                l.depth = d;
                 out.push(l);
             }
         }

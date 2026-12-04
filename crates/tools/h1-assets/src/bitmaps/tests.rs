@@ -235,6 +235,13 @@ fn a_custom_edition_image_is_tight_rows_level_after_level() {
     assert_eq!(l[5].rgba[2], 50);
     // Too few bytes are refused.
     assert!(decode_image(&img, &px[..19]).is_err());
+    // An external DXT cube keeps every level down to 1x1 (one block each),
+    // tight, with no face alignment: 4x4 with two mips is 3 blocks a face.
+    let dxt = image(14, 2, [4, 4, 1], 2, DXT | 0x100);
+    assert_eq!(layout_len(&dxt).unwrap(), 6 * 3 * 8);
+    let l = decode_image(&dxt, &vec![0u8; 6 * 3 * 8]).unwrap();
+    assert_eq!(l.len(), 18);
+    assert_eq!((l[2].level, l[2].width, l[2].face), (2, 1, 0));
 }
 
 #[test]
