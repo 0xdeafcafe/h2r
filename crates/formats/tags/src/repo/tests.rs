@@ -2382,3 +2382,29 @@ fn compile_prepares_the_map_packs_maps_and_refuses_one_name_for_two_maps() {
         .to_string();
     assert!(e.contains("alpha.map") && e.contains("one name cannot be two maps"), "{e}");
 }
+
+#[test]
+fn h2x_set_names_orders_and_round_trips() {
+    use super::store::{Manifest, extraction_key};
+    assert_eq!(MapSet::H2x.name(), "h2x");
+    assert_eq!(MapSet::parse("h2x"), Some(MapSet::H2x));
+    assert_eq!(MapSet::parse("h2x2"), None);
+    // Disc, then the Map Pack, then h2x, whatever the names sort as.
+    let mut keys = vec![
+        extraction_key(MapSet::H2x, "aaa"),
+        extraction_key(MapSet::MapPack, "zzz"),
+        extraction_key(MapSet::Disc, "mmm"),
+    ];
+    keys.sort();
+    assert_eq!(
+        keys.iter().map(|k| k.0).collect::<Vec<_>>(),
+        [MapSet::Disc, MapSet::MapPack, MapSet::H2x]
+    );
+    let m = Manifest {
+        map: "derelict".into(),
+        set: MapSet::H2x,
+        ..Default::default()
+    };
+    assert!(m.to_text().contains("set\th2x\n"));
+    assert_eq!(Manifest::parse(&m.to_text()).unwrap().set, MapSet::H2x);
+}

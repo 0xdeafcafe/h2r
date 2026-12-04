@@ -49,7 +49,7 @@ pub struct TagRepo {
 
 /// Which disc a map was extracted from. The Halo 2 disc's maps come
 /// first in extraction order, so their contents are the main files of the
-/// keys they share with the Map Pack's maps.
+/// keys they share with the Map Pack's and `h2x/`'s maps (in that order).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum MapSet {
     /// The Halo 2 disc (and a lone map file given in its place).
@@ -57,6 +57,10 @@ pub enum MapSet {
     Disc,
     /// The Multiplayer Map Pack disc (its shared caches are the disc's).
     MapPack,
+    /// Xbox-format maps beside the Halo 2 disc (`h2x/`, Xbox builds of
+    /// levels the disc and the Map Pack lack); they read the disc's shared
+    /// caches too.
+    H2x,
 }
 
 impl MapSet {
@@ -66,6 +70,7 @@ impl MapSet {
         match self {
             MapSet::Disc => "disc",
             MapSet::MapPack => "mappack",
+            MapSet::H2x => "h2x",
         }
     }
 
@@ -74,6 +79,7 @@ impl MapSet {
         match name {
             "disc" => Some(MapSet::Disc),
             "mappack" => Some(MapSet::MapPack),
+            "h2x" => Some(MapSet::H2x),
             _ => None,
         }
     }
