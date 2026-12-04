@@ -542,6 +542,9 @@ pub(crate) static ONE_CONTEXT: std::sync::Mutex<()> = std::sync::Mutex::new(());
 #[cfg(all(test, unix))]
 mod gate;
 
+#[cfg(all(test, unix))]
+mod frame_shots;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2269,7 +2272,7 @@ mod tests {
     /// own bitmap named `objects\\pixels` (a variant of it), and a local
     /// package `kit-test` edits the rifle. Placeholder bytes: the browser
     /// never decodes them.
-    fn browser_tree(data: &std::path::Path) -> std::path::PathBuf {
+    pub(super) fn browser_tree(data: &std::path::Path) -> std::path::PathBuf {
         use map::FourCC;
         use tags::repo::store::Manifest;
         use tags::repo::{TagKey, TagRepo};
