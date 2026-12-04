@@ -158,7 +158,7 @@ pub const LOD_HIGHEST: u32 = 9;
 pub static LOD_DISTANCE: Def = Def {
     key: "graphics.lod_distance",
     label: "LOD Distance",
-    help: "Highest selects the finest model detail at any distance. 1x matches the rendering resolution.",
+    help: "How far detail reaches before it pops in. Model detail follows the rendering resolution: 1x matches it, Highest picks the finest at any distance. From 1.5x up, objects and foliage also draw out to farther distances (up to 4x and 2x). Retail is the original game.",
     kind: Kind::Choice(&[
         Choice { value: 0, name: "retail", label: "Retail" },
         Choice { value: 1, name: "0.5", label: "0.5x" },

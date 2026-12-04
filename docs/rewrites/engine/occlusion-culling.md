@@ -177,6 +177,37 @@ are the retail ones. The one exception is a legacy film's recorded
 multiplier, which takes the guest word so the playback reproduces the walk that
 recorded it.
 
+### Reach
+
+One row, LOD Distance, sets how far each distance limit of the display
+passes reaches. A level is a factor per limit (`frame_types::draw_reach`,
+`Reach::for_level`); `LodDistance::detail` publishes it at each sample,
+and the walks that own a limit read it. Retail is 1 for every limit, and
+a level never reaches less than retail.
+
+| Limit | Retail value | Level factor | Where |
+|---|---|---|---|
+| Model tier | `hlmt +0x34` cutoffs, tier limit `[0x004ba01c]` | pixel multiplier (resolution-adjusted); Highest the finest tier | `choose_lod` |
+| Object disappear and begin-fade distance, and the range the tier fades over | `hlmt +0x28`, `+0x2c` | distance divided by the factor | `native_scene_lists::setup::model_records` |
+| Decorator draw box | `0x00525930` around the camera | times the factor | `layout::decorators::cells::build_view` |
+| Decorator group distance per detail level | `0x00525980` + 4 per level | times the factor | `layout::decorators::placements::in_range` |
+| Decorator shader level | projected size against the template's thresholds | size times the factor | `placements::shader_level` |
+
+| Level | 0.5x, 1x | 1.5x | 2x | 3x | 4x | Highest (default) |
+|---|---|---|---|---|---|---|
+| Objects | 1 | 1.5 | 2 | 3 | 4 | 4 |
+| Decorators | 1 | 1.5 | 2 | 2 | 2 | 2 |
+
+Retail is 1 for both. Decorators stop at 2: a group's cost follows the area
+it covers, and the grid keeps 256 cells, so a wider box would drop near cells
+for far ones. The decorator limits apply to one_frame's walk only; the walk
+compared with the guest's own list (`Grid::Guest`) stays retail.
+
+Not reached: the far plane and fog distances (guest words the projection and
+the W-buffer scale are built from), and particle and lens flare culling
+(the simulation's effects phase decides it, and the lockstep and film digests
+include it).
+
 Choose Profile and Appearance reach the world reset caller
 `0x00031ef5` through `0x0002bcd0` and `0x00031c80`. The Rust light frame
 body identifies that caller through `light_gather::frame::call_site`.

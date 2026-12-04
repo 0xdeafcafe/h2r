@@ -37,7 +37,7 @@ impl ModelItem {
 
 // 0x0001bf50 takes the first threshold the projected size reaches,
 // clamping to the last level if the size falls below every threshold.
-fn shader_level(mem: &dyn GuestRead, shader: u32) -> Result<(u8, u32), Refusal> {
+fn shader_level(mem: &dyn GuestRead, shader: u32, reach: f32) -> Result<(u8, u32), Refusal> {
     let pp = template_postprocess(mem, shader)?;
     let count = word(mem, pp, 0)?;
     if count == 0 || count > 256 {
@@ -48,6 +48,7 @@ fn shader_level(mem: &dyn GuestRead, shader: u32) -> Result<(u8, u32), Refusal> 
         size *= float(mem, OVERRIDE_SCALE, 0)?;
     }
     size *= float(mem, SIZE_SCALE, 0)?;
+    size *= reach;
     let levels = word(mem, pp, POSTPROCESS_LODS)?;
     for level in 0..count {
         let at = levels
@@ -60,7 +61,10 @@ fn shader_level(mem: &dyn GuestRead, shader: u32) -> Result<(u8, u32), Refusal> 
     unreachable!()
 }
 
-fn in_range(camera: [f32; 3], centre: [f32; 3], radius: f32, far: f32) -> bool {
+/// Whether a group is within its detail level's distance, `far` widened
+/// by `reach` (1 is retail).
+fn in_range(camera: [f32; 3], centre: [f32; 3], radius: f32, far: f32, reach: f32) -> bool {
+    let far = far * reach;
     let [x, y, z] = [0, 1, 2].map(|i| f64::from(centre[i]) - f64::from(camera[i]));
     ((x * x + y * y) + z * z).sqrt() - f64::from(radius) < f64::from(far)
 }
@@ -110,6 +114,13 @@ pub(crate) fn model_items(
     if block == 0 {
         return Ok(items);
     }
+    // LOD Distance's reach (`frame_types::draw_reach`) applies to one_frame's
+    // walk only: the guest arm is compared with the guest's own cells and
+    // list, so it stays retail.
+    let reach = match grid {
+        Grid::Guest => 1.0,
+        Grid::View { .. } => frame_types::draw_reach::decorators(),
+    };
     let cells = match grid {
         Grid::Guest => {
             let cells = cells::build(mem, block, camera)?;
@@ -119,7 +130,7 @@ pub(crate) fn model_items(
             cells
         }
         Grid::View { frustum, .. } => {
-            cells::build_view(mem, block, camera, frustum.bounds, frustum.planes)?
+            cells::build_view(mem, block, camera, frustum.bounds, frustum.planes, reach)?
         }
     };
     for (slot, visible) in cells.into_iter().enumerate() {
@@ -186,7 +197,7 @@ pub(crate) fn model_items(
             if lod > 3 {
                 return Err(Refusal::Unread);
             }
-            if !in_range(camera, centre, radius, float(mem, LOD_DISTANCES, 4 * lod)?) {
+            if !in_range(camera, centre, radius, float(mem, LOD_DISTANCES, 4 * lod)?, reach) {
                 continue;
             }
             let record = half(mem, group, PLACEMENT_GEOMETRY)?;
@@ -207,7 +218,7 @@ pub(crate) fn model_items(
             let (variant, mask) = match levels.entry(shader) {
                 std::collections::hash_map::Entry::Occupied(e) => *e.get(),
                 std::collections::hash_map::Entry::Vacant(e) => {
-                    *e.insert(shader_level(mem, shader)?)
+                    *e.insert(shader_level(mem, shader, reach)?)
                 }
             };
             if mask & (1 << layer) != 0 {
@@ -223,4 +234,21 @@ pub(crate) fn model_items(
         }
     }
     Ok(items)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_group_stays_within_its_detail_distance_scaled_by_reach() {
+        let camera = [0.0; 3];
+        // 60 away, radius 10, a retail distance of 40: out at retail (reach 1) and in at 2x.
+        let far = |reach| in_range(camera, [60.0, 0.0, 0.0], 10.0, 40.0, reach);
+        assert!(!far(1.0));
+        assert!(far(2.0));
+        // Retail is the original test: 50 < 40 is false, 30 < 40 is true.
+        assert!(in_range(camera, [30.0, 0.0, 0.0], 0.0, 40.0, 1.0));
+        assert!(!in_range(camera, [40.0, 0.0, 0.0], 0.0, 40.0, 1.0));
+    }
 }

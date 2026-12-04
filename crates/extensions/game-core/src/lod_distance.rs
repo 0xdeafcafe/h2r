@@ -11,6 +11,7 @@
 use std::sync::{Arc, OnceLock};
 
 use crate::setting_defs::{GUEST_FRAME, LOD_DISTANCE, LOD_HIGHEST, lod_pixel_multiplier};
+use frame_types::draw_reach::{self, Reach};
 use hooks::{BuildError, Builder, Feature, Flow, Manifest, SnapshotPolicy, points};
 use render_bridge::native_scene_lists::{LodDetail, ViewLodScale};
 use runtime::{Guest, GuestFault, guest::Permissions};
@@ -73,9 +74,25 @@ impl LodDistance {
         Arc::new(move || setting.detail())
     }
 
-    /// Sample the display geometry once at the view boundary.
+    /// The chosen level, in half units.
+    fn level(&self) -> u32 {
+        self.distance.as_ref().map_or(self.startup_distance, settings::Setting::get)
+    }
+
+    /// The distance limits the chosen level widens, one factor each: 1
+    /// at Retail (`frame_types::draw_reach`). Not resolution-adjusted, as
+    /// a distance does not depend on the raster.
+    fn reach(&self) -> Reach {
+        Reach::for_level(self.level())
+    }
+
+    /// Sample the display geometry once at the view boundary, and publish
+    /// the level's distance limits for the walks that own them (the object
+    /// fades, the decorator grid).
     fn detail(&self) -> LodDetail {
-        match self.distance.as_ref().map_or(self.startup_distance, settings::Setting::get) {
+        let level = self.level();
+        draw_reach::set_level(level);
+        match level {
             LOD_HIGHEST => LodDetail::Highest,
             units => scaled(lod_pixel_multiplier(self.output_height(), units)),
         }
@@ -260,6 +277,32 @@ mod tests {
         assert_eq!(sample(), LodDetail::Scaled(1600.0 / 480.0));
         store.set(LOD_DISTANCE.key, LOD_DISTANCE.parse("retail").unwrap()).unwrap();
         assert_eq!(sample(), LodDetail::Retail);
+    }
+
+    /// Each level widens each distance limit by its factor, Retail by none
+    /// (`frame_types::draw_reach`), whatever the raster.
+    #[test]
+    fn each_level_scales_each_distance_limit_and_retail_is_unchanged() {
+        let store = settings::Store::defaults(crate::setting_defs::ALL);
+        let output: crate::run_opts::NativeSize = Arc::new(|| (2560, 1600));
+        let lod = LodDistance::new(Some(&store), Some(output), None).unwrap();
+        assert_eq!(draw_reach::HIGHEST_LEVEL, LOD_HIGHEST);
+        for (choice, objects, decorators) in [
+            ("retail", 1.0, 1.0),
+            ("0.5", 1.0, 1.0),
+            ("1.0", 1.0, 1.0),
+            ("1.5", 1.5, 1.5),
+            ("2.0", 2.0, 2.0),
+            ("3.0", 3.0, 2.0),
+            ("4.0", 4.0, 2.0),
+            ("highest", 4.0, 2.0),
+        ] {
+            store.set(LOD_DISTANCE.key, LOD_DISTANCE.parse(choice).unwrap()).unwrap();
+            let reach = lod.reach();
+            assert_eq!((reach.objects, reach.decorators), (objects, decorators), "{choice}");
+        }
+        store.set(LOD_DISTANCE.key, LOD_DISTANCE.parse("retail").unwrap()).unwrap();
+        assert_eq!(lod.reach(), Reach::RETAIL);
     }
 
     #[test]

@@ -304,7 +304,7 @@ Display's rows:
 | Frame Rate | 30, 60, 120, Uncapped | `[graphics] fps` | at once | `--fps`, `H2_FPS` |
 | Field of View | 70 to 120 in steps of 5 | `[graphics] fov` | at once | `H2_FOV` |
 | HUD Position | Pinned (default), Centred (drawn as `Centered`) | `[graphics] hud_position` (`"pinned"`, `"centered"`) | live | `H2_HUD_POSITION` |
-| LOD Distance | Retail, 0.5x, 1x, 1.5x, 2x, 3x, 4x, Highest (default) | `[graphics] lod_distance` (number, `"retail"` or `"highest"`) | next view | `H2_LOD_DISTANCE` |
+| LOD Distance | Retail, 0.5x, 1x, 1.5x, 2x, 3x, 4x, Highest (default) | `[graphics] lod_distance` (number, `"retail"` or `"highest"`); also sets the reach of [object and decorator distances](../../rewrites/engine/occlusion-culling.md#reach) | next view | `H2_LOD_DISTANCE` |
 
 A on any Display row opens a select dialog, as a Graphics row with three or more values does; no row steps with arrows. A confirms the
 highlighted option and saves it to `<data>/settings.toml`. B cancels. Native

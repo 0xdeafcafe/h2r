@@ -100,13 +100,13 @@ pub fn build(mem: &dyn GuestRead, block: u32, camera: [f32; 3]) -> Result<Vec<Ce
                 .ok_or(Refusal::Unread)?,
         )?;
     }
-    build_view(mem, block, camera, bounds, planes)
+    build_view(mem, block, camera, bounds, planes, 1.0)
 }
 
-pub(super) fn build_view(mem: &dyn GuestRead, block: u32, camera: [f32; 3], mut bounds: [f32; 6],
-    planes: [[f32; 4]; 6]) -> Result<Vec<Cell>, Refusal> {
-    let count = word(mem, block, 0x20)? as i32;
-    let distance = float(mem, DRAW_DISTANCE, 0)?;
+/// `reach` widens the camera's draw distance box (`draw_reach::decorators`;
+/// 1 is retail, the guest comparison arm's).
+/// The view's bounds cut to the box `distance` around the camera.
+fn limit_bounds(bounds: &mut [f32; 6], camera: [f32; 3], distance: f32) {
     for (axis, position) in camera.into_iter().enumerate() {
         let min = position - distance;
         let max = position + distance;
@@ -117,6 +117,12 @@ pub(super) fn build_view(mem: &dyn GuestRead, block: u32, camera: [f32; 3], mut 
             bounds[2 * axis + 1] = max;
         }
     }
+}
+
+pub(super) fn build_view(mem: &dyn GuestRead, block: u32, camera: [f32; 3], mut bounds: [f32; 6],
+    planes: [[f32; 4]; 6], reach: f32) -> Result<Vec<Cell>, Refusal> {
+    let count = word(mem, block, 0x20)? as i32;
+    limit_bounds(&mut bounds, camera, float(mem, DRAW_DISTANCE, 0)? * reach);
     if count <= 0 {
         return Ok(Vec::new());
     }
@@ -158,4 +164,21 @@ pub fn matches(mem: &dyn GuestRead, cells: &[Cell]) -> Result<bool, Refusal> {
         }
     }
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_draw_distance_box_widens_with_reach_and_retail_is_unchanged() {
+        let boxed = |distance: f32| {
+            let mut bounds = [-1000.0, 1000.0, -1000.0, 1000.0, -1000.0, 1000.0];
+            limit_bounds(&mut bounds, [10.0, 0.0, 0.0], distance);
+            bounds
+        };
+        // A retail distance of 40: the box is 40 each way; a reach of 2 makes it 80.
+        assert_eq!(boxed(40.0 * 1.0), [-30.0, 50.0, -40.0, 40.0, -40.0, 40.0]);
+        assert_eq!(boxed(40.0 * 2.0), [-70.0, 90.0, -80.0, 80.0, -80.0, 80.0]);
+    }
 }

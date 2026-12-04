@@ -15,6 +15,7 @@ pub(crate) use viewmodels::append as append_viewmodels;
 pub use explain::{NoRecords, ObjectFacts, SCENE_LIGHT_WORDS, object_facts, scene_lights, why_no_records};
 pub use lighting::{SAMPLE_FRAME_DEPTH, sample_first_person, sample_roots};
 
+use frame_types::draw_reach;
 use records::ObjectRecord;
 use sections::Prepared;
 pub(super) use sections::{HIGHEST_LOD, LOD_FRACTION_MAX};
@@ -119,6 +120,12 @@ fn fades(
         one
     };
     (visible, detail)
+}
+
+/// A camera distance as the display passes' object fades see it: the
+/// distance over `reach` (1, retail, is the distance itself).
+fn reach_distance(distance: f32, reach: f32) -> f32 {
+    if reach == 1.0 { distance } else { distance / reach }
 }
 
 fn lod_bytes(
@@ -613,7 +620,10 @@ fn model_records(
         kind: 0, retry: false, lod, private: true, geometry,
     };
     let tags = scene.tags;
-    let (opacity, _) = lod_bytes(m, scene.tags, handle, body, distance, radius)?;
+    // LOD Distance's reach carries the disappear and fade distances out
+    // (`frame_types::draw_reach`); the guest's own setup call above keeps
+    // the retail ones.
+    let (opacity, _) = lod_bytes(m, scene.tags, handle, body, reach_distance(distance, draw_reach::objects()), radius)?;
     // The display gather supplies the object set, without the optional
     // secondary clipping plane, restriction list, or cluster subpart mask.
     if opacity == 0 {
@@ -1014,6 +1024,18 @@ mod tests {
         assert_eq!(eye_origin([1.0, 2.0, 3.0], None), [1.0, 2.0, 3.0]);
         assert_eq!(eye_origin([1.0, 2.0, 3.0], Some([4.0, 5.0, 6.0])), [4.0, 5.0, 6.0]);
         assert_eq!(eye_origin([1.0, 2.0, 3.0], Some([f32::NAN, 0.0, 0.0])), [1.0, 2.0, 3.0]);
+    }
+
+    /// A reach of 2 puts an object at half its distance for the fades: gone
+    /// at 25 at retail (disappear 20), fading at 2x; retail is the distance itself.
+    #[test]
+    fn the_object_reach_widens_the_disappear_distance() {
+        let visible = |distance: f32, reach: f32| fades(reach_distance(distance, reach), 10.0, 50.0, 0.001, 20.0, 10.0, 1.0).0;
+        assert_eq!(reach_distance(25.0, 1.0), 25.0);
+        assert_eq!(visible(25.0, 1.0), 0.0);
+        assert_eq!(visible(25.0, 2.0), 0.75);
+        assert_eq!(visible(35.0, 2.0), 0.25);
+        assert_eq!(visible(45.0, 2.0), 0.0);
     }
 
     #[test]

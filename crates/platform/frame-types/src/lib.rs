@@ -11,6 +11,7 @@
 pub mod camera;
 pub mod carried;
 pub mod display;
+pub mod draw_reach;
 pub mod keys;
 pub mod sky_clouds;
 pub mod vr_resolution;

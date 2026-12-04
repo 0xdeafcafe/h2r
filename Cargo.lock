@@ -7567,6 +7567,7 @@ dependencies = [
  "bytemuck",
  "engine",
  "frame-scene",
+ "frame-types",
  "guest-layout",
  "hud-kit-core",
  "ir",
