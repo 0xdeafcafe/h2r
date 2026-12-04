@@ -14,7 +14,7 @@
 //!
 //! 1. changes of the game's yaw that this module did not write (a teleport,
 //!    a lunge, a biped reseed, a mouse) turn the rig by the same amount;
-//! 2. the right stick turns the rig (snap or smooth);
+//! 2. the right stick turns the rig at a rate ([`StickTurn`]);
 //! 3. the hand's aim direction is smoothed (One Euro) and cast from the
 //!    hand by the caller; the hit distance is low-passed in 1/d and floored
 //!    at [`MIN_DISTANCE`] so a gun poked at a wall does not cross the eyes;
@@ -46,25 +46,64 @@ const CONVERGE_TAU: f32 = 0.08;
 /// by the next write, never turned into the rig, or the view would drift.
 pub const ABSORB_EPS: f32 = 0.35;
 
-/// Stick past this turns a snap; back under [`SNAP_REARM`] arms the next.
-const SNAP_PRESS: f32 = 0.7;
-const SNAP_REARM: f32 = 0.3;
-/// Smooth turn: dead zone and full-deflection rate (radians a second).
-const SMOOTH_DEAD: f32 = 0.15;
-const SMOOTH_RATE: f32 = 2.1;
+/// The right stick's dead zone (the rest is rescaled to 0..1) and the turn
+/// rate at full deflection, radians a second.
+const TURN_DEAD: f32 = 0.15;
+const TURN_RATE: f32 = 2.1;
+/// After a deflection ends (the stick centred or crossed past centre), a
+/// push the other way turns nothing until this long (seconds) has passed,
+/// so the flick of a release never turns the view back.
+pub const TURN_GRACE: f32 = 0.125;
+/// A deflection that falls by less than this between two ticks is steady.
+const TURN_EPS: f32 = 1e-3;
 
-/// How the right stick turns the rig.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Turn {
-    /// A fixed step per push, in degrees (30 by default).
-    Snap(f32),
-    /// A rate with the stick.
-    Smooth,
+/// The right stick as a turn rate. The rate follows the deflection now, with
+/// no momentum; while the deflection falls it is cut in proportion to how
+/// far it has fallen from where the fall began; a push the other way turns
+/// nothing until [`TURN_GRACE`] has passed since the stick last pushed the
+/// first way. Time is the tick's `dt`, so the turn does not depend on the
+/// tick rate.
+#[derive(Clone, Copy, Debug, Default)]
+struct StickTurn {
+    /// Last tick's shaped deflection (-1..1, dead zone removed).
+    prev: f32,
+    /// The deflection when the current fall began.
+    peak: f32,
+    /// The side (-1, 0, +1) the stick last pushed.
+    dir: f32,
+    /// Seconds since the stick last pushed `dir`.
+    quiet: f32,
 }
 
-impl Default for Turn {
-    fn default() -> Self {
-        Turn::Snap(30.0)
+impl StickTurn {
+    /// The rig's turn this tick (radians, +left) from stick x `rx`.
+    fn step(&mut self, rx: f32, dt: f32) -> f32 {
+        let rx = if rx.is_finite() { rx.clamp(-1.0, 1.0) } else { 0.0 };
+        let mag = (rx.abs() - TURN_DEAD).max(0.0) / (1.0 - TURN_DEAD);
+        let side = if mag > 0.0 { rx.signum() } else { 0.0 };
+        let m = side * mag;
+        let prev = std::mem::replace(&mut self.prev, m);
+        if side == 0.0 || (self.dir != 0.0 && side != self.dir) {
+            self.quiet = (self.quiet + dt).min(10.0);
+            if side == 0.0 || self.quiet < TURN_GRACE {
+                // Centred, or held: the other way is not turned yet.
+                if side != 0.0 {
+                    self.prev = 0.0;
+                }
+                return 0.0;
+            }
+        }
+        self.dir = side;
+        self.quiet = 0.0;
+        let falling = prev != 0.0 && prev.signum() == side && mag < prev.abs() - TURN_EPS;
+        let factor = if falling {
+            mag / self.peak.max(mag)
+        } else {
+            self.peak = mag;
+            1.0
+        };
+        // Stick right turns right: the game's yaw falls.
+        -m * TURN_RATE * factor * dt
     }
 }
 
@@ -178,13 +217,12 @@ pub struct HandAim {
     /// The aim minus the hand (azimuth, elevation): what a zoomed gain
     /// below 1 has left behind, decaying once unzoomed.
     offset: (f32, f32),
-    armed: bool,
+    stick: StickTurn,
     /// The heading the left stick walks along, relative to the rig: the
     /// head's, held inside [`WALK_DEADBAND_DEG`].
     walk: Option<f32>,
     /// Whether the rig is turning toward the head ([`head_turn`]).
     head_turning: bool,
-    pub turn: Turn,
 }
 
 /// The walk heading follows the head only once the head has turned more
@@ -244,7 +282,7 @@ impl HandAim {
     /// Hand aim ends (vehicle, chase camera, cinematic, hands gone): the
     /// next [`step`](Self::step) reseeds the rig from the game's yaw.
     pub fn stop(&mut self) {
-        *self = Self { turn: self.turn, ..Self::default() };
+        *self = Self::default();
     }
 
     /// One tick. `trace` casts the hand's ray `(origin, direction)` in the
@@ -258,10 +296,8 @@ impl HandAim {
             if change.abs() > ABSORB_EPS {
                 rig += change;
             }
-        } else {
-            self.armed = true;
         }
-        rig += self.stick_turn(f.rx, dt);
+        rig += self.stick.step(f.rx, dt);
         if let Some(h) = head_heading(f.head_q) {
             let d = head_turn(h, dt, &mut self.head_turning);
             rig += d;
@@ -327,27 +363,6 @@ impl HandAim {
             return hand;
         }
         from_local_angles(at.0 + self.offset.0, (at.1 + self.offset.1).clamp(-1.5, 1.5))
-    }
-
-    /// The rig's turn this tick from the right stick.
-    fn stick_turn(&mut self, rx: f32, dt: f32) -> f32 {
-        let rx = if rx.is_finite() { rx.clamp(-1.0, 1.0) } else { 0.0 };
-        match self.turn {
-            Turn::Snap(deg) => {
-                if rx.abs() < SNAP_REARM {
-                    self.armed = true;
-                } else if rx.abs() > SNAP_PRESS && self.armed {
-                    self.armed = false;
-                    // Stick right turns right: the game's yaw falls.
-                    return -rx.signum() * deg.to_radians();
-                }
-                0.0
-            }
-            Turn::Smooth => {
-                let m = (rx.abs() - SMOOTH_DEAD).max(0.0) / (1.0 - SMOOTH_DEAD);
-                -rx.signum() * m * SMOOTH_RATE * dt
-            }
-        }
     }
 }
 
@@ -724,35 +739,141 @@ mod tests {
         assert!(close(c.rig, b.rig));
     }
 
+    /// Every tick of `rx` at `dt`, the turns.
+    fn turns(t: &mut StickTurn, rx: &[f32], dt: f32) -> Vec<f32> {
+        rx.iter().map(|&x| t.step(x, dt)).collect()
+    }
+
+    const DT: f32 = 1.0 / 30.0;
+
     #[test]
-    fn a_snap_turns_once_per_push_and_right_is_clockwise() {
+    fn a_stick_turn_goes_with_the_stick_and_right_turns_right() {
         let mut h = HandAim::new();
         let mut f = frame();
         let base = go(&mut h, &mut f, |_, _| None).rig;
         f.rx = 1.0;
         let a = go(&mut h, &mut f, |_, _| None);
-        assert!(close(wrap(a.rig - base), -30f32.to_radians()), "right turns right");
+        assert!(close(wrap(a.rig - base), -TURN_RATE * DT), "{}", a.rig - base);
         let b = go(&mut h, &mut f, |_, _| None);
-        assert!(close(b.rig, a.rig), "held: no second snap");
-        f.rx = 0.0;
-        go(&mut h, &mut f, |_, _| None);
-        f.rx = -1.0;
+        assert!(close(wrap(b.rig - a.rig), -TURN_RATE * DT), "held: the same rate, no momentum");
+        f.rx = 0.1;
         let c = go(&mut h, &mut f, |_, _| None);
-        assert!(close(wrap(c.rig - a.rig), 30f32.to_radians()), "left turns left");
+        assert!(close(c.rig, b.rig), "inside the dead zone");
     }
 
     #[test]
-    fn a_smooth_turn_goes_with_the_stick() {
-        let mut h = HandAim { turn: Turn::Smooth, ..HandAim::new() };
-        let mut f = frame();
-        let base = go(&mut h, &mut f, |_, _| None).rig;
-        f.rx = 1.0;
-        f.dt = 0.1;
-        let a = go(&mut h, &mut f, |_, _| None);
-        assert!(close(wrap(a.rig - base), -SMOOTH_RATE * 0.1), "{}", a.rig - base);
-        f.rx = 0.1;
-        let b = go(&mut h, &mut f, |_, _| None);
-        assert!(close(wrap(b.rig - a.rig), 0.0), "inside the dead zone");
+    fn a_steady_push_turns_at_the_rate_of_the_deflection() {
+        let mut t = StickTurn::default();
+        let full = turns(&mut t, &[1.0; 30], DT);
+        assert!(full.iter().all(|d| close(*d, -TURN_RATE * DT)), "{full:?}");
+        let mut t = StickTurn::default();
+        // 0.575 is half deflection once the dead zone is gone.
+        let half = turns(&mut t, &[0.575; 10], DT);
+        assert!(half.iter().all(|d| close(*d, -0.5 * TURN_RATE * DT)), "{half:?}");
+        let mut t = StickTurn::default();
+        let left = turns(&mut t, &[-1.0; 3], DT);
+        assert!(left.iter().all(|d| close(*d, TURN_RATE * DT)), "{left:?}");
+    }
+
+    #[test]
+    fn a_falling_deflection_slows_at_once_in_proportion() {
+        let mut t = StickTurn::default();
+        turns(&mut t, &[1.0; 5], DT);
+        // Pulled back to half: the first falling tick is already half of the
+        // stick's own rate.
+        let a = t.step(0.575, DT);
+        assert!(close(a, -0.5 * 0.5 * TURN_RATE * DT), "{a}");
+        // Still falling, to a quarter of the peak.
+        let b = t.step(0.3625, DT);
+        assert!(close(b, -0.25 * 0.25 * TURN_RATE * DT), "{b}");
+        // Held there the stick's own rate returns.
+        let c = t.step(0.3625, DT);
+        assert!(close(c, -0.25 * TURN_RATE * DT), "{c}");
+        // Pushed out again: back to the stick.
+        let d = t.step(1.0, DT);
+        assert!(close(d, -TURN_RATE * DT), "{d}");
+        // No tick of an easing back ever turns the other way.
+        let mut t = StickTurn::default();
+        let all = turns(&mut t, &[1.0, 0.9, 0.7, 0.5, 0.3, 0.2, 0.1, 0.0], DT);
+        assert!(all.iter().all(|d| *d <= 0.0), "{all:?}");
+    }
+
+    #[test]
+    fn past_centre_the_turn_stops_dead_and_holds_the_grace_before_reversing() {
+        let mut t = StickTurn::default();
+        turns(&mut t, &[1.0; 5], DT);
+        // The stick goes straight across: nothing for the grace window, then
+        // the other way at the stick's rate.
+        let across = turns(&mut t, &[-1.0; 8], DT);
+        let held = across.iter().take_while(|d| **d == 0.0).count();
+        assert!((3..=4).contains(&held), "{across:?}");
+        assert!(held as f32 * DT > 0.09 && held as f32 * DT <= TURN_GRACE + DT, "{held}");
+        assert!(across[held..].iter().all(|d| close(*d, TURN_RATE * DT)), "{across:?}");
+        // The same the other way round.
+        let mut t = StickTurn::default();
+        turns(&mut t, &[-1.0; 5], DT);
+        let back = turns(&mut t, &[1.0; 8], DT);
+        assert_eq!(back.iter().take_while(|d| **d == 0.0).count(), held);
+        assert!(back[held..].iter().all(|d| close(*d, -TURN_RATE * DT)));
+    }
+
+    #[test]
+    fn a_release_flick_never_turns_you_back() {
+        // Right, then a release that rebounds half way left for two ticks,
+        // then centre.
+        let mut t = StickTurn::default();
+        turns(&mut t, &[1.0; 10], DT);
+        let flick = turns(&mut t, &[0.0, -0.5, -0.5, 0.0, 0.0], DT);
+        assert!(flick.iter().all(|d| *d == 0.0), "{flick:?}");
+        // The same flick straight from full deflection, no centre tick.
+        let mut t = StickTurn::default();
+        turns(&mut t, &[1.0; 10], DT);
+        let flick = turns(&mut t, &[-0.5, -0.5, -0.5, 0.0], DT);
+        assert!(flick.iter().all(|d| *d == 0.0), "{flick:?}");
+        // After a rest a deliberate push the other way turns at once.
+        let mut t = StickTurn::default();
+        turns(&mut t, &[1.0; 10], DT);
+        turns(&mut t, &[0.0; 6], DT);
+        assert!(close(t.step(-1.0, DT), TURN_RATE * DT));
+        // Pushing the same way again is never held.
+        let mut t = StickTurn::default();
+        turns(&mut t, &[1.0; 3], DT);
+        turns(&mut t, &[0.0], DT);
+        assert!(close(t.step(1.0, DT), -TURN_RATE * DT), "same side, straight after centre");
+    }
+
+    #[test]
+    fn the_stick_turn_does_not_depend_on_the_tick_rate() {
+        // One second of full push, 0.3 s of a pull back to half, then a
+        // reversal: the same angle (within a tick) at 30, 60 and 120 ticks a
+        // second, and the grace the same length.
+        let run = |hz: usize| {
+            let dt = 1.0 / hz as f32;
+            let mut t = StickTurn::default();
+            let mut sum = 0.0;
+            let mut held = 0.0;
+            for _ in 0..hz {
+                sum += t.step(1.0, dt);
+            }
+            for _ in 0..(hz * 3 / 10) {
+                sum += t.step(0.575, dt);
+            }
+            for _ in 0..(hz / 2) {
+                let d = t.step(-1.0, dt);
+                if d == 0.0 {
+                    held += dt;
+                }
+                sum += d;
+            }
+            (sum, held)
+        };
+        let (a, ha) = run(30);
+        for hz in [60, 120] {
+            let (b, hb) = run(hz);
+            assert!((a - b).abs() < 0.08, "{hz} Hz: {a} vs {b}");
+            assert!((ha - hb).abs() <= 1.0 / 30.0 + 1e-3, "{hz} Hz grace {ha} vs {hb}");
+            assert!((0.1..=0.15).contains(&hb), "{hb}");
+        }
     }
 
     #[test]
