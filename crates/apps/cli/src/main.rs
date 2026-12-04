@@ -175,6 +175,8 @@ mod play_cloud;
 #[cfg(feature = "desktop")]
 mod play_cmd;
 #[cfg(feature = "desktop")]
+mod vr_cmd;
+#[cfg(feature = "desktop")]
 mod play_session;
 #[cfg(all(feature = "desktop", target_os = "macos"))]
 mod mac_app;
@@ -217,6 +219,8 @@ const USAGE: &str = "usage: h2 <command> [disc]
   build <disc> [--arch TARGET]  lift, emit and compile the whole XBE (docs/runtime/boot.md)
   run <disc>              build if needed, then boot it natively on the kernel HLE
   play <disc>             build if needed, then play it in a window (docs/apps/app/app.md)
+  vr [--level MAP] [--range]  VR play: play with the VR defaults, the headset route and the
+                          motion recording saved on exit (docs/extensions/game/vr-head-look.md)
   mem postmortem [--pid N | FILE]  explain a recorded process memory increase
   server-map strip|verify ORIGINAL.map SERVER.map
   serve <disc>            run headless with the agent API; --system-link [--host-light]
@@ -525,6 +529,10 @@ fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Resul
     }
     if cmd == "play" {
         return play_cmd::run(args.collect());
+    }
+    #[cfg(feature = "desktop")]
+    if cmd == "vr" {
+        return vr_cmd::run(args.collect());
     }
     if cmd == "settings" {
         return settings_cmd::run(args.collect());
