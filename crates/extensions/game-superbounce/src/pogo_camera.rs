@@ -103,7 +103,7 @@ pub fn pull_in(pivot: Vec3, offset: Vec3, clear: &dyn Fn(Vec3, Vec3) -> bool) ->
 
 /// The eye's pose moved back by `share` of its boom. The camera looks
 /// the way the eye does.
-pub(crate) fn chase(eye: Pose, share: f32) -> Pose {
+pub fn chase(eye: Pose, share: f32) -> Pose {
     let o = offset(eye.yaw, eye.pitch);
     let share = if share.is_finite() {
         share.clamp(0.0, 1.0)
@@ -224,14 +224,14 @@ pub fn reset() {
 
 /// The body's eye: `EYE` above its origin, looking along its aim. `None`
 /// for a body or aim that is not finite, or no aim at all.
-pub(crate) fn body_eye(position: Vec3, aim: Vec3) -> Option<Pose> {
+pub fn body_eye(position: Vec3, aim: Vec3) -> Option<Pose> {
     Pose::looking([position[0], position[1], position[2] + EYE], aim)
 }
 
 /// One tick, from the superbounce mode: `held` is whether the first
 /// local player holds a stick, `position` and `aim` that player's body
 /// origin and aim, `clear` the level's line of sight.
-pub(crate) fn on_tick(
+pub fn on_tick(
     held: bool,
     position: Option<Vec3>,
     aim: Option<Vec3>,

@@ -85,7 +85,7 @@ the game would, but the primed ending: its state is the arm's ending at
 a full charge, so the moment takes 0.67 of the charge left (six
 of nine lit) to show the wipe-back.
 
-**The runtime.** `crates/extensions/game/src/superbounce_readout.rs`
+**The runtime.** `crates/extensions/game-superbounce/src/superbounce_readout.rs`
 registers it after the superbounce HUD, so that HUD's navpoint is the
 kit's first and the readout's three follow, and feeds it each tick
 through `superbounce_readout::view`:

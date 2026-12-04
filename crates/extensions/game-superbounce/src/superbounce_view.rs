@@ -935,7 +935,7 @@ impl TrackerPlace {
     }
 }
 
-pub(crate) fn ring(centre: [f32; 2], radius: f32, sides: usize) -> Vec<[f32; 2]> {
+pub fn ring(centre: [f32; 2], radius: f32, sides: usize) -> Vec<[f32; 2]> {
     (0..sides)
         .map(|i| {
             let a = std::f32::consts::TAU * i as f32 / sides as f32;
@@ -1241,7 +1241,7 @@ pub fn current() -> Option<Arc<Frame>> {
 }
 
 /// The first local player's flashlight action.
-pub(crate) fn flashlight_down(m: &dyn GuestMemory) -> bool {
+pub fn flashlight_down(m: &dyn GuestMemory) -> bool {
     crate::skulls_custom::local_units(m)
         .ok()
         .and_then(|u| u.first().map(|u| u.body))
@@ -1524,7 +1524,7 @@ mod gpu {
 
     /// Hands a [`Shape`] (already in the window's HUD space) to the
     /// window as the [`HudMark`] it is.
-    pub(crate) fn emit(shape: &Shape, visitor: &mut dyn FnMut(HudMark<'_>)) {
+    pub fn emit(shape: &Shape, visitor: &mut dyn FnMut(HudMark<'_>)) {
         match shape {
             Shape::Path {
                 points,

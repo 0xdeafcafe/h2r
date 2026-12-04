@@ -75,6 +75,7 @@ private `use game_core::*;` at its root and a `pub use` in the `game` façade:
 |---|---|
 | `game-vr` | the headset: head pose and eye stream, hand aim, grip and interact hooks, VR capture |
 | `game-h1` | Halo 1: command atoms, conversations, flags, glow, lightning, particle physics, recordings, squads, HUD text (`h1_script_builtins` waits in `game` for `game-render`) |
+| `game-superbounce` | the Superbounce mode, the Pogo Stick, the practice bot and teabag |
 
 Each refused reference belongs to one open break (B1 to B18 in
 `SPLIT_BREAKS` in the script), and the report counts the module edges per

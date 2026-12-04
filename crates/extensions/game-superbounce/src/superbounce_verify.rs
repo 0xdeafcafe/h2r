@@ -73,7 +73,7 @@ fn unavailable(msg: impl Into<String>) -> RpcError {
 
 /// The game's calls queue, once agent_methods has set it (`player.goto`'s
 /// turn uses it too).
-pub(crate) fn calls() -> Option<&'static Shared> {
+pub fn calls() -> Option<&'static Shared> {
     CALLS.get()
 }
 
@@ -178,7 +178,7 @@ pub use crate::sim_drops::stick_for;
 
 /// What seat `index` reads now, and its unit's handle (`player.goto`
 /// reads `player.0` with it too).
-pub(crate) fn read_seat(m: &dyn GuestMemory, index: u32) -> Option<(Read, u32)> {
+pub fn read_seat(m: &dyn GuestMemory, index: u32) -> Option<(Read, u32)> {
     use live_telemetry::layout::{
         BIPED_FLAGS, BODY_VELOCITY, UNIT_AIM, UNIT_CROUCH, UNIT_FLAG_CROUCH, UNIT_FLAGS,
     };
@@ -697,7 +697,7 @@ fn report_now(brief: bool) -> VerifyReport {
 
 /// Whether a batch is running (its trials' bounces are recorded as ghost
 /// runs, `superbounce_ghost`).
-pub(crate) fn running() -> bool {
+pub fn running() -> bool {
     lock(&JOB)
         .as_ref()
         .is_some_and(|j| j.state == JobState::Running)
@@ -705,7 +705,7 @@ pub(crate) fn running() -> bool {
 
 /// Whether a running batch drives `player.0`'s pad (`player.goto` waits
 /// for it).
-pub(crate) fn drives_pad() -> bool {
+pub fn drives_pad() -> bool {
     lock(&JOB)
         .as_ref()
         .is_some_and(|j| j.state == JobState::Running && matches!(j.seat, Seat::Pad { .. }))

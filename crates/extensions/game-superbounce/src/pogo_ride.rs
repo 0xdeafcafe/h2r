@@ -161,7 +161,7 @@ fn read(m: &dyn GuestMemory, placed: Option<&Placed>, seen: &Seen) -> Read {
 /// One tick, from the superbounce mode: `players` and `awards` are the
 /// medal chain's of this tick, `map` the loaded map's name. Gives the
 /// local players' cues.
-pub(crate) fn on_tick(
+pub fn on_tick(
     m: &dyn GuestMemory,
     map: Option<&str>,
     players: &[Seen],

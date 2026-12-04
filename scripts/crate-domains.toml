@@ -78,7 +78,7 @@ crates = [
 about = "Features we add to the game: menus and settings screens, skulls, the campaign picker, Halo 1 in game, Live and bots in game, theater, the agent API, the debug menu"
 uses = ["formats", "runtime", "platform", "hooking", "rewrites", "live"]
 crates = [
-    "agent", "agent-proto", "bot-glue", "debug-menu", "game", "game-core", "game-h1", "game-vr", "h1-runtime",
+    "agent", "agent-proto", "bot-glue", "debug-menu", "game", "game-core", "game-h1", "game-superbounce", "game-vr", "h1-runtime",
     "hot-tags", "lockstep", "net-glue", "theater", "ui-kit",
 ]
 # Crates here that the Live owner's session owns.

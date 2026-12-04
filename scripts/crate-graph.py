@@ -423,7 +423,8 @@ def game_edges():
 # declared in another crate's lib.rs than its table crate is misplaced.
 # Modules that wait in `game` for a crate that does not exist yet.
 SPLIT_WAITING = {"h1_script_builtins": "calls h1_cinematics, which goes to game-render"}
-SPLIT_HOMES = {"game-core": "core", "game-vr": "vr", "game-h1": "h1"}
+SPLIT_HOMES = {"game-core": "core", "game-vr": "vr", "game-h1": "h1",
+              "game-superbounce": "superbounce"}
 
 
 def split_misplaced():

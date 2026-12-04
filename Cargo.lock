@@ -2932,6 +2932,7 @@ dependencies = [
  "game-core",
  "game-h1",
  "game-markers",
+ "game-superbounce",
  "game-vr",
  "gfx",
  "guest-layout",
@@ -3114,6 +3115,43 @@ dependencies = [
 [[package]]
 name = "game-markers"
 version = "0.1.0"
+
+[[package]]
+name = "game-superbounce"
+version = "0.1.0"
+dependencies = [
+ "agent",
+ "agent-proto",
+ "anyhow",
+ "audio",
+ "background",
+ "bots",
+ "engine",
+ "font",
+ "frame-scene",
+ "game-core",
+ "gfx",
+ "guest-layout",
+ "hooks",
+ "hud-kit-core",
+ "input",
+ "live-proto",
+ "live-telemetry",
+ "logging",
+ "map",
+ "pogo",
+ "runtime",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "settings",
+ "sim-bench",
+ "superbounce",
+ "tags",
+ "timeline",
+ "variants",
+ "xapi",
+]
 
 [[package]]
 name = "game-vr"

@@ -1,9 +1,9 @@
 # Teabags and the Incel medal
 
 Status: Built. No HUD line shows the medal in the game.
-Code: `crates/extensions/game/src/teabag.rs` (`Watch::step`, the feature
+Code: `crates/extensions/game-superbounce/src/teabag.rs` (`Watch::step`, the feature
 `TeabagWatch`); the medal in `crates/live/live-proto/src/film/events/medals.rs`
-(`Incel`). Tests: `crates/extensions/game/src/teabag_tests.rs`, the
+(`Incel`). Tests: `crates/extensions/game-superbounce/src/teabag_tests.rs`, the
 `incel` tests in `live-proto`'s `film::events` and `medals`.
 Switch: the `teabag` feature (on), listed in [switches.md](../../runtime/switches.md).
 

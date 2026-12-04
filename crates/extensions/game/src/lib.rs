@@ -8,6 +8,8 @@
 pub use game_core::*;
 // The VR modules answer to `game::x` too.
 pub use game_vr::*;
+// The Superbounce and Pogo Stick modules (docs/dev/crate-structure.md); they answer to `game::x` through `pub use game_superbounce::*`.
+pub use game_superbounce::*;
 // The Halo 1 modules (docs/dev/crate-structure.md); they answer to `game::x` through `pub use game_h1::*`.
 pub use game_h1::*;
 
@@ -169,39 +171,10 @@ static INSTALL_LEAVES_FOR_TESTS: extern "C" fn() = {
     install
 };
 pub mod plan;
-pub mod player_bot;
-pub mod player_goto;
 pub mod snapshot_probe;
-pub mod pogo;
-pub mod pogo_agent;
-pub mod pogo_camera;
-pub mod pogo_mode;
-pub mod pogo_pose;
-pub mod pogo_pose_glue;
-pub mod pogo_ride;
-pub mod pogo_sound;
 // `audio.meter`: the host mixer's output level (docs/platform/audio/audio.md).
 pub mod mixer_meter;
-pub mod pogo_skeleton;
-pub mod superbounce_assist;
-pub mod superbounce_capsule;
-pub mod superbounce_charge;
-pub mod superbounce_flight;
-pub mod superbounce_ghost;
-pub mod superbounce_guide;
 pub mod objective_hud;
-pub mod superbounce_hud;
-pub mod superbounce_prompts;
-pub mod superbounce_readout;
-pub mod superbounce_reload;
-pub mod superbounce_seams;
-pub mod superbounce_second;
-pub mod superbounce_targets;
-pub mod superbounce_world;
-pub mod superbounce_mode;
-pub mod superbounce_verify;
-pub mod superbounce_view;
-pub mod teabag;
 pub mod theater;
 pub mod theater_ui;
 #[path = "actor_net/link.rs"]

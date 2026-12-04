@@ -856,4 +856,4 @@ pub fn pose(
 
 #[cfg(test)]
 #[path = "pogo_pose_tests.rs"]
-pub(crate) mod tests;
+pub mod tests;

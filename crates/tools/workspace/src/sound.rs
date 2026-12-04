@@ -4,7 +4,7 @@
 //! feature could not play is refused by name at `h2 package check`). With no
 //! `tag` it adds nothing to a map: the feature that plays it reads the file
 //! from the package, as the Pogo Stick's clips do
-//! (`crates/extensions/game/src/pogo_sound.rs`). With a `tag` it is written
+//! (`crates/extensions/game-superbounce/src/pogo_sound.rs`). With a `tag` it is written
 //! as a `snd!` of that path: resampled, encoded as Xbox ADPCM and merged into
 //! the map's gestalt ([`crate::import`]), in its sound class (the `class` of its sidecar, `<source>.sound.yaml`, a
 //! `data` item beside it; the default of [`crate::import::DEFAULT_CLASS`] with

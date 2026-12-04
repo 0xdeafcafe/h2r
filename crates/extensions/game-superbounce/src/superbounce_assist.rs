@@ -917,7 +917,7 @@ pub fn marked() -> Option<Vec3> {
 
 /// The choice for `body` on the loaded map: the scan's spots and collision
 /// (`superbounce_mode`), the HUD's mark, and `kept` from the last read.
-pub(crate) fn choose_now(body: &Body, kept: Option<Vec3>) -> Choice {
+pub fn choose_now(body: &Body, kept: Option<Vec3>) -> Choice {
     use superbounce::view::LineOfSight;
     let room = superbounce_mode::current_room();
     let floor = |xy: [f32; 2], top: f32| room.floor_at(xy, top);
@@ -1105,7 +1105,7 @@ impl GuestMemory for Mem<'_> {
 
 /// The body of the local player on controller `port`, its stick none
 /// (the tap sets the pad's, [`pad_stick`]).
-pub(crate) fn read_body(m: &dyn GuestMemory, port: u32) -> Option<Body> {
+pub fn read_body(m: &dyn GuestMemory, port: u32) -> Option<Body> {
     use crate::telemetry::layout;
     let unit = crate::skulls_custom::local_units(m)
         .ok()?

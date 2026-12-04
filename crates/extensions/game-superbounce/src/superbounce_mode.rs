@@ -762,14 +762,14 @@ pub fn for_player(spots: &Arc<Vec<Spot>>, at: Option<Vec3>) -> Arc<Vec<Spot>> {
 }
 
 /// The loaded map's name, once the mode has asked for its scan.
-pub(crate) fn current_map() -> Option<String> {
+pub fn current_map() -> Option<String> {
     lock(scans()).current.as_ref().map(|k| k.map.clone())
 }
 
 /// Applies the bots' files to the mode's scan of `map` now, when `map`
 /// is the current one and its scan is ready (`superbounce.reload`;
 /// otherwise the tick does it on the generation change). Whether it did.
-pub(crate) fn refresh(map: &str) -> bool {
+pub fn refresh(map: &str) -> bool {
     let mut s = lock(scans());
     let Some(key) = s
         .current
@@ -790,7 +790,7 @@ pub(crate) fn refresh(map: &str) -> bool {
 
 /// `map`'s scan as the bots keep it with its verified and learned files
 /// applied, and the ones the mode marks.
-pub(crate) fn applied(map: &str) -> (Arc<Vec<Spot>>, Arc<Vec<Spot>>) {
+pub fn applied(map: &str) -> (Arc<Vec<Spot>>, Arc<Vec<Spot>>) {
     with_verified(map, &bots::spots::scanned(map))
 }
 

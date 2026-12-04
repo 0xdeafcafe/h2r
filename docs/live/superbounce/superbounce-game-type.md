@@ -58,7 +58,7 @@ superbounce bit (bit 2 is reserved and reads as off), the variant's name
 turns nothing on, and no switch does. An agent can force the mode off in
 any game with `superbounce.set`; it cannot force it on
 ([agent-api.md](../../extensions/agent/agent-api-world.md#superbounce-the-superbounce-game-type)). It is
-`crates/extensions/game/src/superbounce_mode.rs`.
+`crates/extensions/game-superbounce/src/superbounce_mode.rs`.
 
 Each tick, what the medal chain saw of each player's physics goes to a
 running rules script first: `on touchdown(p, down, up)` for a landing,
@@ -121,7 +121,7 @@ of (crouch)", "Walk out to stand up"); and the game's navpoint over a
 crouch spot while not primed, with the distance in metres, and over the
 chosen strip while primed, with the drop in metres
 ([Floor marks](superbounce-landings.md#floor-marks)).
-`crates/extensions/game/src/superbounce_hud.rs` registers it with the
+`crates/extensions/game-superbounce/src/superbounce_hud.rs` registers it with the
 kit and feeds it each tick from the mode's state (`view`); with the mode
 off every element is hidden. Launch and drop are on the strips' labels
 in the world and in the agent API, not on the HUD.
@@ -129,7 +129,7 @@ in the world and in the agent API, not on the HUD.
 **The readout.** Three rows right of the motion tracker and a fourth
 over the arming bar, a second HUD on
 the kit ([hud-kit.md](../../tools/hud-kit/hud-kit.md#the-superbounce-readout);
-`crates/extensions/game/src/superbounce_readout.rs`), fullscreen only:
+`crates/extensions/game-superbounce/src/superbounce_readout.rs`), fullscreen only:
 
 | Row | Shows when | Says |
 |---|---|---|
@@ -178,7 +178,7 @@ game's own takes the box while it shows. Closing the last step sets the
 drawn by the window's world-line pass with no depth test (the styles are
 described in
 [the agent API](../../extensions/agent/agent-api-edit.md#drawing-world-space-lines-over-the-frame)),
-from `crates/extensions/game/src/superbounce_world.rs` (`frame`,
+from `crates/extensions/game-superbounce/src/superbounce_world.rs` (`frame`,
 `targets`, `figures`, and the lock-on's `LockMarks`): a bold ring on the
 floor with a pin standing over it and a short label at the pin's top, as
 [Floor marks](superbounce-landings.md#floor-marks) and
@@ -241,7 +241,7 @@ the navpoint and the tutorial step (`superbounce_hud::in_air`); the
 readout's target navpoints and charge segments stay. The
 world keeps the chosen strip's rings and line and the lock-on, and no
 label. The mode draws no prompt over a strip:
-`crates/extensions/game/src/superbounce_prompts.rs` keeps `prompt_for`'s
+`crates/extensions/game-superbounce/src/superbounce_prompts.rs` keeps `prompt_for`'s
 table (`Hold X`, `Guiding`, `Jump`, `Drop 3 m`) and its label rules,
 which nothing draws.
 
@@ -253,7 +253,7 @@ measured landing, a learned line's aim, else the scan's point on the
 collision edge) with the waypoint marker above it. A navpoint off screen is
 kept at the edge of the waypoint area by the game, so a target is found
 from any height or facing; nothing fades with distance.
-`crates/extensions/game/src/superbounce_targets.rs` says where they go;
+`crates/extensions/game-superbounce/src/superbounce_targets.rs` says where they go;
 the readout's three navpoints draw them
 ([hud-kit.md](../../tools/hud-kit/hud-kit.md#the-superbounce-readout)).
 
@@ -316,7 +316,7 @@ While primed, every seam of the targets' set has a line on the map,
 drawn on its collision edge from vertex to vertex, 0.02 over it: the
 edge the bounce happens on, to the float the map stores
 ([the target](superbounce-spots.md#the-target-the-collision-edge)). The rules are
-`crates/extensions/game/src/superbounce_seams.rs` (`lines`, `segments`),
+`crates/extensions/game-superbounce/src/superbounce_seams.rs` (`lines`, `segments`),
 pure; `superbounce_world::frame` draws them (`seam_callouts`) in the
 HUD's colour through the world-line pass, with the sight test the other
 marks have (a line behind the level is dim).
@@ -377,7 +377,7 @@ marked points as `targets`
 
 In the flight after a bounce the readout shows where that flight can
 bounce again, the best seam first
-(`crates/extensions/game/src/superbounce_second.rs`).
+(`crates/extensions/game-superbounce/src/superbounce_second.rs`).
 
 **When.** The first local player is in the air and their
 [chain](superbounce-ghosts-medals.md#medals) is live (`window`): from the launch to the next

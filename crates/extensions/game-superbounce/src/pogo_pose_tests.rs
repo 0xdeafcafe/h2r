@@ -10,7 +10,7 @@ use crate::pogo::Phase;
 /// A millimetre, in world units.
 const MM: f32 = 0.0003;
 
-pub(crate) fn keys() -> &'static Keys {
+pub fn keys() -> &'static Keys {
     super::keys().expect("the embedded keys parse")
 }
 
@@ -65,14 +65,14 @@ fn bones(rename: &dyn Fn(&str) -> String) -> Vec<Bone> {
         .collect()
 }
 
-pub(crate) fn spartan() -> Skeleton {
+pub fn spartan() -> Skeleton {
     let s = Skeleton::new(bones(&|n| n.to_owned()), keys());
     s.roles().expect("the made-up skeleton has every role");
     s
 }
 
 /// The rows of `sk` standing at rest at `at`, facing `yaw`.
-pub(crate) fn standing(sk: &Skeleton, yaw: f32, at: V3) -> Vec<NodeMatrix> {
+pub fn standing(sk: &Skeleton, yaw: f32, at: V3) -> Vec<NodeMatrix> {
     sk.bones()
         .iter()
         .map(|b| {
@@ -85,12 +85,12 @@ pub(crate) fn standing(sk: &Skeleton, yaw: f32, at: V3) -> Vec<NodeMatrix> {
 }
 
 /// A stick in the hand: somewhere by the body, leaning.
-pub(crate) fn carried_stick(at: V3) -> [NodeMatrix; 2] {
+pub fn carried_stick(at: V3) -> [NodeMatrix; 2] {
     let frame = row(m_mul(rz(0.7), ry(0.9)), add(at, [0.1, -0.2, 0.3]));
     [frame, piston_row(&frame, &RIG, 0.0)]
 }
 
-pub(crate) fn sample(
+pub fn sample(
     mounted: f32,
     compress: f32,
     tuck: f32,
