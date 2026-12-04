@@ -46,6 +46,8 @@ const TAG_DATA: u32 = 0x004e_3b44;
 /// resume after the string copy, the lookup key and which registers the
 /// tag walk uses.
 struct Template {
+    /// Where the template starts in the XBE; it names the row.
+    #[allow(dead_code)]
     entry: u32,
     join: u32,
     copied: u32,

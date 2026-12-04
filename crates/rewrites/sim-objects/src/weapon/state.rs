@@ -246,7 +246,7 @@ async fn heat<H: WeaponHost>(
         let rate = if hot && def.cool_overheated > 0.0 { def.cool_overheated } else { def.cool };
         let mut cool = k.tick * rate;
         if def.cool_scale > 0.0 {
-            cool = (1.0 - body.bf(HEAT_BONUS) * def.cool_scale) * cool;
+            cool *= 1.0 - body.bf(HEAT_BONUS) * def.cool_scale;
         }
         let heat = body.bf(HEAT) - cool;
         body.putf(HEAT, if 0.0 > heat { 0.0 } else { heat });

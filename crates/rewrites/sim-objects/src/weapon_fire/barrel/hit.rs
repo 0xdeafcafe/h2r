@@ -21,7 +21,7 @@ use guest_layout::entry::GuestCall;
 
 use super::call;
 use crate::callout::Callout;
-use crate::damage::guest::{GuestMem, ONE};
+use crate::damage::guest::ONE;
 use crate::weapon_fire::NONE;
 
 /// The damage record, after the projectiles of one marker.

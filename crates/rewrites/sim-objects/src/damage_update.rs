@@ -590,7 +590,7 @@ async fn shield<H: DamageHost>(
     let mut step = h.dt() * rate;
     if unit {
         let team = h.body().team();
-        step = h.team_rate(team).await * step;
+        step *= h.team_rate(team).await;
     }
     let word = h.body().flags();
     if word & flags::SHIELD_EFFECT != 0 {
@@ -646,7 +646,7 @@ async fn body_regeneration<H: DamageHost>(
         let mut step = h.dt() * rate;
         if unit {
             let team = h.body().team();
-            step = h.team_rate(team).await * step;
+            step *= h.team_rate(team).await;
         }
         let now = h.body().flags();
         h.set_flags(now | flags::BODY_RECHARGING);

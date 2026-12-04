@@ -25,7 +25,6 @@ use guest_layout::entry::GuestCall;
 
 use super::{NONE, addr, body};
 use crate::callout::{Callout, bit};
-use crate::damage::guest::GuestMem;
 
 /// The globals `15cca0` reads.
 pub mod globals {

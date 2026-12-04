@@ -182,6 +182,7 @@ pub(crate) fn cmd(ws: &Workspace, root: Option<&Path>, dry_run: bool) -> Result<
     let now = SystemTime::now();
     let verb = if dry_run { "would free" } else { "freed" };
     let mut total = 0u64;
+    let orphaned: BTreeSet<PathBuf> = orphans(&root, &live).into_iter().collect();
     let mut dirs: Vec<PathBuf> = std::fs::read_dir(&root)?.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
     dirs.sort();
     for d in dirs {
@@ -189,7 +190,7 @@ pub(crate) fn cmd(ws: &Workspace, root: Option<&Path>, dry_run: bool) -> Result<
         if deleting(&name) {
             continue;
         }
-        if !live.contains(&name) {
+        if orphaned.contains(&d) {
             let (_, freed) = superseded::sizes(&d);
             if dry_run || clean(&script, &d) {
                 total += freed;

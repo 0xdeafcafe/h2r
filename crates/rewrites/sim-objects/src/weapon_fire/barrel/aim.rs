@@ -20,7 +20,7 @@ use guest_layout::{Datum, Unit};
 
 use super::{R, call, sext16};
 use crate::callout::Callout;
-use crate::damage::guest::{GuestMem, ZERO};
+use crate::damage::guest::ZERO;
 use crate::weapon_fire::aim_source::{self, Args as AimArgs};
 use crate::weapon_fire::origin::{self, CARRIER, SEGMENT_CLIP};
 use crate::weapon_fire::{NONE, eye, leaves, support};
@@ -221,7 +221,7 @@ fn unit_direction(v: [f32; 3]) -> Option<[f32; 3]> {
 
 /// `1047a8..104890`: the root has a seat link: the seat's aim.
 #[allow(clippy::too_many_arguments)]
-async fn seated_aim<H: Callout>(h: &mut H, s: u32, rec: u32, weapon: u32, barrel_arg: u32, unit: u32, ub: u32, ebp: u32, ebx: u32) -> bool {
+async fn seated_aim<H: Callout>(h: &mut H, s: u32, rec: u32, weapon: u32, barrel_arg: u32, _unit: u32, ub: u32, ebp: u32, ebx: u32) -> bool {
     let at = |n: u32| s.wrapping_add(n);
     let slot = h.read_u8(ub.wrapping_add(0x212)) as i8 as i16;
     let held = if slot as u16 == 0xffff {

@@ -22,7 +22,6 @@ use guest_layout::entry::GuestCall;
 
 use super::{NONE, addr, body};
 use crate::callout::Callout;
-use crate::damage::guest::GuestMem;
 
 /// The jump table at `105a50`: the animation selector of each state.
 pub const SELECTORS: [u32; 11] = [
@@ -53,7 +52,7 @@ pub async fn set_state<H: Callout>(h: &mut H, weapon: u32, state: u32, force: u8
     if force == 0 {
         let current = h.read_u32(b.wrapping_add(body::STATE)) as i32;
         if current != 0 {
-            if current < 0 || current > 2 {
+            if !(0..=2).contains(&current) {
                 return false;
             }
             if (state as i32) < current {

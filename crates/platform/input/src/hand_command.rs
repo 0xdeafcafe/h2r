@@ -1394,7 +1394,7 @@ mod tests {
         lost.hands = None;
         for id in 4..12 {
             lost.id = id;
-            step(&mut auth, lost.clone(), &mut cmds);
+            step(&mut auth, lost, &mut cmds);
         }
         assert_eq!(auth.owner(0, Side::Left), Owner::Shield);
         assert!(auth.lost_ticks(0, Side::Left) > FREEZE_TICKS);

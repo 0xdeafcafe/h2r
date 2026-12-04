@@ -50,7 +50,7 @@ use std::pin::Pin;
 
 use guest_layout::Datum;
 
-use super::guest::{GuestMem, MODE_SILENT, ONE, SMALL, ZERO};
+use super::guest::{MODE_SILENT, ONE, SMALL, ZERO};
 use super::report_build::{self, REPORT_BYTES, ReportHost};
 use super::scale::{self, ScaleHost};
 
@@ -236,7 +236,7 @@ async fn sections<H: ApplyHost + Send>(
                 let (a, b) = (h.read_u32(row.wrapping_add(0x10)), h.read_u32(row.wrapping_add(0x14)));
                 let (c, d) = (h.read_u32(block.wrapping_add(0x40)), h.read_u32(block.wrapping_add(0x44)));
                 let r = h.effect_scale(c, d, a, b).await;
-                amount = r * amount;
+                amount *= r;
             }
         }
     }
@@ -248,7 +248,7 @@ async fn sections<H: ApplyHost + Send>(
     let factor = inverse * amount;
     let mut sum = 0.0f32;
     for l in &links {
-        sum = l.weight + sum;
+        sum += l.weight;
     }
     let small = h.f32_at(SMALL);
     for l in &links {

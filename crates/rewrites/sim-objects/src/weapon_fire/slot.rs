@@ -24,7 +24,6 @@ use guest_layout::entry::GuestCall;
 
 use super::NONE;
 use crate::callout::Callout;
-use crate::damage::guest::GuestMem;
 
 /// The pushes of the entry: `ecx`, `ebx`, `ebp`, `esi`, `edi`.
 pub const FRAME: u32 = 0x14;

@@ -488,7 +488,7 @@ fn query_once(address: SocketAddrV4, kid: [u8; 8], probes: u16, local: u16) -> i
         let len = socket.recv(&mut response)?;
         &response[..len]
     };
-    decode_reply(&reply, nonce, probes, local)
+    decode_reply(reply, nonce, probes, local)
 }
 
 pub(crate) fn decode_reply(response: &[u8], nonce: [u8; 8], probes: u16, local: u16) -> io::Result<Info> {

@@ -80,7 +80,7 @@ pub fn loose_gestalt(tag: &LooseTag) -> Result<Loose> {
     if root.bytes.len() != HEADER_LEN {
         return Err(bad("the header is not 0x58 bytes"));
     }
-    let child = |node: &'_ Node, at: usize| child_of(tree, node, at).map_err(|why| bad(why));
+    let child = |node: &'_ Node, at: usize| child_of(tree, node, at).map_err(&bad);
     let mut out = Loose::default();
     // The handle of a raw resource: an index for a local one, the stored
     // pointer word for one in a shared cache.

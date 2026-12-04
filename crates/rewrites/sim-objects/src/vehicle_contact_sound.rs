@@ -29,7 +29,7 @@ use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
 
 use crate::callout::Callout;
-use crate::damage::guest::{GuestMem, ONE};
+use crate::damage::guest::ONE;
 use crate::sse::Sse;
 
 const NONE: u32 = u32::MAX;

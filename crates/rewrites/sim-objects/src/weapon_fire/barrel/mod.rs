@@ -40,7 +40,7 @@ use guest_layout::entry::GuestCall;
 
 use super::{NONE, addr, eye, leaves, shots};
 use crate::callout::Callout;
-use crate::damage::guest::{GuestMem, ONE};
+use crate::damage::guest::ONE;
 
 pub mod aim;
 pub mod error;
@@ -288,9 +288,9 @@ fn mean_position<H: Callout>(h: &mut H, s: u32, count: i32) {
     if count > 0 {
         for i in 0..(count as u16 as u32) {
             let p = at(0x308).wrapping_add(i.wrapping_mul(RECORD));
-            sx = h.f32_at(p) + sx;
-            sy = h.f32_at(p.wrapping_add(4)) + sy;
-            sz = h.f32_at(p.wrapping_add(8)) + sz;
+            sx += h.f32_at(p);
+            sy += h.f32_at(p.wrapping_add(4));
+            sz += h.f32_at(p.wrapping_add(8));
         }
     }
     let inv = h.f32_at(ONE) / (count as f32);

@@ -173,7 +173,7 @@ pub async fn post_update<H: BipedHost>(host: &mut H, object: u32) {
     if part(host, object, BipedPart::STATE) == 1 && host.read8(at(out, 4)) & 2 != 0 {
         let mut speed = core(host, object, tail::SPEED);
         if host.landing_gate(component, speed.to_bits()).await {
-            speed = f(host, at(component, 0x14)) + speed;
+            speed += f(host, at(component, 0x14));
         }
         landing_update(host, object, speed);
     }

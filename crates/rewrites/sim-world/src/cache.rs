@@ -267,7 +267,7 @@ impl Cache {
         for h in self.entries.handles() {
             if let Some(e) = self.entries.get_mut(h) {
                 let span = AGE_MAX.wrapping_sub(e.age);
-                e.age = if span > 0x100 { 0 } else { 0x100 - span };
+                e.age = 0x100_u32.saturating_sub(span);
             }
         }
     }

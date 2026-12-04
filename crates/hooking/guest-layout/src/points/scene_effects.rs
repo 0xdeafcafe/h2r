@@ -224,7 +224,8 @@ mod tests {
         assert_eq!(leaf.begin.base, begin, "{leaf:?}");
         assert!(leaf.begin.base < end_call && end_call < leaf.end.base, "{leaf:?}");
         let entries: std::collections::HashSet<u32> = super::instruction_entries().collect();
-        for end_call in [0x0003_8342] {
+        {
+            let end_call = 0x0003_8342;
             assert!(!entries.contains(&end_call), "{end_call:#010x}");
         }
     }

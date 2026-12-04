@@ -230,7 +230,7 @@ pub fn tally(a: &Analysis, keep: impl Fn(u32) -> bool) -> Tally {
         let esp_sites = r.sites.iter().filter(|s| verdict(s) == Verdict::Residue(Reason::EspNotStatic)).count();
         if esp_sites > 0 {
             let mut kinds: BTreeSet<&'static str> = BTreeSet::new();
-            for (_, why) in &r.esp_lost {
+            for why in r.esp_lost.values() {
                 kinds.insert(match why {
                     EspLoss::Aligned => "an aligned frame (`and esp, -n`)",
                     EspLoss::Arithmetic => "an instruction computing ESP (`sub esp, eax`)",

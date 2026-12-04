@@ -62,7 +62,7 @@ mod fl {
     /// `test r16, r16`: the flags of a word result.
     pub fn logic16(c: &mut CpuAbi, v: u32) {
         logic_flags(c, v & 0xffff);
-        c.eflags = (c.eflags & !SF) | (v & 0x8000 != 0).then_some(SF).unwrap_or(0);
+        c.eflags = (c.eflags & !SF) | if v & 0x8000 != 0 { SF } else { 0 };
     }
 
     /// `dec r32`: CF is kept.

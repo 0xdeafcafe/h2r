@@ -48,9 +48,9 @@ pub fn world_position(read: Read, object: u32) -> [u32; 3] {
     let scale = float(m);
     if scale != f32::from_bits(read(ONE, 4)) {
         // `mulss xmm3, xmmN` with `xmm3` the scale, then the scale again.
-        x = scale * x;
-        y = float(m) * y;
-        z = float(m) * z;
+        x *= scale;
+        y *= float(m);
+        z *= float(m);
     }
     let row = |tz: u32, ty: u32, tx: u32, tt: u32| (float(at(m, tz)) * z + float(at(m, ty)) * y) + float(at(m, tx)) * x + float(at(m, tt));
     [row(0x1c, 0x10, 0x04, 0x28), row(0x20, 0x14, 0x08, 0x2c), row(0x24, 0x18, 0x0c, 0x30)].map(f32::to_bits)

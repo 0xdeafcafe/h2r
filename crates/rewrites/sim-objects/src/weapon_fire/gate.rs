@@ -45,7 +45,7 @@ pub fn gate<H: GuestMem + ?Sized>(h: &mut H, barrel: u32, object: u32, first: u3
     let mut x = if period > small { f32::from(h.read_u16(h.read_u32(CLOCK).wrapping_add(2)) as i16) / period } else { 0.0 };
     let cooling = h.f32_at(def.wrapping_add(0x258));
     if cooling > 0.0 {
-        x = (h.f32_at(body.wrapping_add(0x184)) * cooling + one) * x;
+        x *= h.f32_at(body.wrapping_add(0x184)) * cooling + one;
     }
     let (mut ok, mut other_busy) = (0u8, 0u8);
     let bit9 = (flags >> 9) & 1 != 0;
