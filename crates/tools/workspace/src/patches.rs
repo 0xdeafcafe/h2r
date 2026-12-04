@@ -45,7 +45,8 @@ use serde::{Deserialize, Serialize};
 use tags::repo::TagKey;
 
 use crate::edit::{BlockLine, SetLine, TagEdit, edits_text};
-use crate::edits::{parse_group_ref, parse_key};
+use crate::edit::parse_group_ref;
+use crate::edits::parse_key;
 
 /// The patch list's file in a package.
 pub const FILE: &str = "patches.yaml";

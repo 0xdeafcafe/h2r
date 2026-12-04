@@ -76,7 +76,9 @@ pub(super) fn section(ui: &Ui, app: &mut App) {
     }
     if let Some(id) = open_picker {
         match app.open_picker_for(&view.package, &id) {
-            Ok(()) => ui.open_popup(PICKER),
+            Ok(()) => {
+                ui.open_popup(PICKER);
+            }
             Err(e) => app.error(e),
         }
     }
