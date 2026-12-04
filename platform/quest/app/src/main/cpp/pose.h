@@ -64,8 +64,6 @@ struct h2_immersive {
     uint32_t extent[2]; // the swapchain's per-eye width, height
     uint64_t id;  // rising sample id
     uint32_t epoch; // bumped on every recentre
-    bool has_shown; // a stereo picture is on display (its record is latched)
-    uint64_t shown; // that picture's frame id, echoed so the host knows the rig yaw it was drawn under
     float origin_yaw, origin_p[3]; // the recentre origin of this epoch
     struct h2_hand hands[2]; // [0] left, [1] right
     struct h2_pad pad;

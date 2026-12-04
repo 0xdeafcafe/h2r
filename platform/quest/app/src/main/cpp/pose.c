@@ -34,9 +34,6 @@ int pose_json(const struct h2_immersive *i, char *out, size_t cap) {
         snprintf(ptr[h], sizeof ptr[h], "{\"pos\":%s,\"down\":%s,\"pressed\":%s}",
                  pos, v->down ? "true" : "false", v->pressed ? "true" : "false");
     }
-    char shown[40] = "";
-    if (i->has_shown)
-        snprintf(shown, sizeof shown, "\"shown\":%llu,", (unsigned long long)i->shown);
     int n = snprintf(out, cap,
         "{\"mode\":\"immersive\","
         "\"head\":{\"q\":[%.6f,%.6f,%.6f,%.6f],\"p\":[%.5f,%.5f,%.5f]},"
@@ -44,7 +41,7 @@ int pose_json(const struct h2_immersive *i, char *out, size_t cap) {
         "{\"q\":[%.6f,%.6f,%.6f,%.6f],\"p\":[%.5f,%.5f,%.5f],\"fov\":[%.5f,%.5f,%.5f,%.5f]},"
         "{\"q\":[%.6f,%.6f,%.6f,%.6f],\"p\":[%.5f,%.5f,%.5f],\"fov\":[%.5f,%.5f,%.5f,%.5f]}],"
         "\"extent\":[%u,%u],"
-        "\"time\":%lld,\"id\":%llu,\"epoch\":%u,%s"
+        "\"time\":%lld,\"id\":%llu,\"epoch\":%u,"
         "\"origin\":{\"yaw\":%.6f,\"p\":[%.5f,%.5f,%.5f]},"
         "\"hands\":[%s,%s],\"pointers\":[%s,%s],"
         "\"pad\":{\"b\":%u,\"edge\":%u,\"lx\":%.4f,\"ly\":%.4f,\"rx\":%.4f,\"ry\":%.4f,"
@@ -58,7 +55,7 @@ int pose_json(const struct h2_immersive *i, char *out, size_t cap) {
         i->eye_p[1][0], i->eye_p[1][1], i->eye_p[1][2],
         i->eye_fov[1][0], i->eye_fov[1][1], i->eye_fov[1][2], i->eye_fov[1][3],
         i->extent[0], i->extent[1],
-        (long long)i->time, (unsigned long long)i->id, i->epoch, shown,
+        (long long)i->time, (unsigned long long)i->id, i->epoch,
         i->origin_yaw, i->origin_p[0], i->origin_p[1], i->origin_p[2],
         l, r, ptr[0], ptr[1],
         p->b, p->edge, p->lx, p->ly, p->rx, p->ry, p->lt, p->rt, p->lg, p->rg);
