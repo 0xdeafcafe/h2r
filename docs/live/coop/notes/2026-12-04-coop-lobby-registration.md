@@ -3,8 +3,8 @@
 Evidence for [live-coop-crate.md](../live-coop-crate.md#112-what-the-hooks-do)
 (what `coop_live::lobby` answers) and for
 [live-coop-test.md](../live-coop-test.md#123-the-checklist) (which lines the
-checklist reads). Read from the code at commit `e4240c5196` and from the
-host's log of one run on 2026-12-03.
+checklist reads). Read from the code at origin/master `3503b513f3` (which
+holds the `OnceLock`) and from the host's log of one run on 2026-12-03.
 
 ## 2026-12-03: a co-op lobby that hosts nobody
 
@@ -144,5 +144,5 @@ h2 coop test --players 2 --root <dir> --dry-run
 
 prints each game's `h2 play` line, variables included. Run the host's, pick
 Xbox Live and Co-op Campaign, and look for `the lobby holds ... ;
-advertised`. At `e4240c5196` the line never comes and nothing is said under
-`coop-probe`; with the fix both come.
+advertised`. At origin/master `3503b513f3` the line never comes and nothing
+is said under `coop-probe`; with the fix both come.

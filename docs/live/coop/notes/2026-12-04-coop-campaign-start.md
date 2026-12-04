@@ -1,13 +1,15 @@
 # Co-op over Live: the first campaign start, the options check, and a restart at the cinematic's end
 
 Evidence for [live-coop-crate.md](../live-coop-crate.md#91-what-it-changes)
-(the options check's rule, the zone revert and the lines),
+(the options check's rule, the revert's line and the lines),
 [live-coop-join.md](../live-coop-join.md#131-where-the-game-assumes-two) (the
 second limit of two) and
 [level-boot.md](../../../apps/app/level-boot.md) (the session game start asks
-the check). Three harness runs on 2026-12-04 with one human at the host and
-the menus driven through the agent API: run 4 at commit `6ff303905c`, run 5
-on the working tree after it, both under `h2 coop test --players 2 --auto`.
+the check). Runs 4 to 11 on 2026-12-04, one human at the host and the menus
+driven through the agent API: runs 4 to 6 on the lane's first base, run 4
+with the lobby fix (this lane's `80dbb5a79b`), and runs 7 to 11 after the
+lane moved onto origin/master (`3503b513f3`).
+
 Before them no campaign had been started on the retail synchronous path: the
 probe and the solo start were built on tests only.
 
@@ -105,18 +107,72 @@ unit out of the map, dying: the reverts are the lost game's, on a unit that
 should not be there. Run 5's reverts came at tick 6416 each time, the end
 of the cinematic by the script, and the cinematic then played again.
 
-**Not known yet.** Why the unit is out of the map (the stash a cinematic
-puts players in, a start location, or the synchronous server's handling of
-the local player), and why the restarted game does not skip the cutscene.
-The owner's direction: rebase onto origin/master first, then the co-op
-spawn points (more of them, none blocked), then boot as a campaign again.
+## After the rebase: the unit lives, and the cutscene replays
+
+**Run 8** (the fast tier, the host alone, `sim.view` sampled twice a
+second): the unit lands at tick 10 on `(60.49, -9.18, 7.01)` and stands
+there with health and shield full through the cinematic. At the cinematic's
+end:
+
+```
+coop-probe: checkpoint revert at tick 6416
+coop-probe: checkpoint revert: flags now 1, kinds 11, pending 0; lost 0, its countdown 0; players dead: all 0, some 0
+```
+
+Kinds 11 is the script's `game_revert` and nobody is dead: the reverts are
+retail's own, and run 6's death is gone. The cinematic then played again,
+four times before the window was closed.
+
+**Run.** A campaign started from the Campaign menu on the guest window of
+the same build (The Heretic, Normal): its opening cinematic ended and the
+game was in gameplay from tick 3186 on. The skip works for a campaign that
+did not come from a co-op session.
+
+**Run 11** (the host alone, A pressed at tick 41 to skip the cinematic; the
+revert came at tick 44):
+
+```
+coop-probe: tick 1: scripts: tick 1, reverted tick -1; save level 0, save tick 0
+coop-probe: checkpoint save at tick 1
+coop-probe: checkpoint revert at tick 44
+coop-probe: checkpoint revert: flags now 1, kinds 10, pending 0; lost 0, its countdown 0; players dead: all 0, some 0
+coop-probe: tick 1: scripts: tick 1, reverted tick -1; save level 0, save tick 0
+coop-probe: checkpoint save at tick 1
+```
+
+**Run.** `hs.calls` on the restarted game lists its startup script from the
+first call: `cinematic_skip_start_internal` and `game_save_cinematic_skip`
+at tick 0, then `game_saving` false and `game_reverted` false at tick 1.
+After the revert the map's scripts run again from their start, they save
+again, and `game_reverted` answers false.
+
+**Code.** `game_reverted` (`0x2a9d40`, `sim_script::natives::game::reverted`)
+is true while `0x4e6090` equals the scripts' tick (`[0x510c54] + 8`). Retail
+writes the scripts' tick to `0x4e6090` in the callback at `0x124620`, which
+a table of callbacks at `0x47a1f8` holds (its neighbours `0x155360`,
+`0x24c829`, `0x1c3590`); the save at tick 1 leaves the word at -1.
+
+**S.** In a campaign from a co-op session that callback does not run after
+the revert, or what it writes is replaced after it; from the menu it does.
+Two readings would settle it: the same `tick N: scripts:` lines from a
+menu-started campaign (the probe forced with `H2_COOP_PROBE=1`), and `h2
+disasm 0x123f60` for the walk over the table and what the `ECX` argument
+selects (`0x12ba68` passes the kinds, `0x12420f` passes 0).
 
 ## Also seen
 
 - `feature plan: coop-players: off: PLAYER_UPDATE has no generated original`.
   The feature that gives a third player a starting spot hooks the player
-  update `0x14d3a0`, and the image has no original for it, so the feature
-  is off in every game: a third player never gets a unit. Open.
+  update `0x14d3a0`, and the tick driver runs that phase in Rust
+  ([sim-rewrite-tick.md](../../../rewrites/sim-bridge/sim-rewrite-tick.md),
+  phase 1), so there is no original to hook and the feature is off in every
+  game: a third player never gets a unit. It has to be expressed on the
+  Rust phase. Open.
+- Run 7, the clang tier (what `.claude/settings.json` sets on master):
+  with three other builds on the machine, the main menu ran at 2 to 4 fps
+  on both windows and the lobby's countdown did not finish in nine minutes.
+  The fast tier ran the same screens at 30 to 60 fps. Not measured again
+  with the machine quiet.
 - The checklist's merged log read `coop-live15 campaign levels`: the
   harness's spelling fix had lost its `: ` for lines the game logs under
   `coop_live`, `coop_probe` and `coop_players`. Fixed
@@ -124,6 +180,10 @@ spawn points (more of them, none blocked), then boot as a campaign again.
 
 ## To reproduce
 
-Section 12.3's dry run prints each game's command. Run the harness, walk the
-host in (Xbox Live, Co-op Campaign), `bots.add` for two in the lobby, Start
-Game, and read the host's log for `options check` and `checkpoint revert`.
+Section 12.3's dry run prints each game's command. Run the harness muted
+(a trailing `-- --no-audio`), walk the host in (Xbox Live, Co-op Campaign),
+`bots.add` for two in the lobby, Start Game, and read the host's log for
+`options check`, `checkpoint revert` and the `tick N: scripts:` lines. A
+pressed about 40 ticks into the cinematic skips it, and the same revert
+ends it in seconds. Close the windows once the lines are in: the cinematic
+replays until then.

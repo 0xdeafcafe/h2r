@@ -1176,3 +1176,25 @@ fn a_checkpoint_revert_says_what_asked_for_it() {
          players dead: all ?, some ?"
     );
 }
+
+/// What a script's `game_reverted` goes by: the scripts' tick against the
+/// reverted tick, with the save request's level and tick; each unreadable
+/// word a question mark.
+#[test]
+fn the_scripts_tick_and_the_reverted_tick_are_said_for_the_first_ticks() {
+    const T: u32 = 0x5000;
+    let mut m = Fake::default();
+    m.set_u32(TIME, T);
+    m.set_u32(T + 8, 7);
+    m.set_u32(REVERTED_TICK, 7);
+    m.set_u32(SAVE_LEVEL, 4);
+    m.set_u32(SAVE_TICK, 6);
+    assert_eq!(
+        reverted_line(&m),
+        "scripts: tick 7, reverted tick 7; save level 4, save tick 6"
+    );
+    assert_eq!(
+        reverted_line(&Fake::default()),
+        "scripts: tick ?, reverted tick ?; save level ?, save tick ?"
+    );
+}
