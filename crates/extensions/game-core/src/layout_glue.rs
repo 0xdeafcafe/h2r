@@ -232,6 +232,10 @@ pub fn apply_action_table<M: Gm>(m: &mut M, player: u32) -> bool {
     let Some(byte) = m.u8(SETTINGS_BASE + SETTINGS_STRIDE.wrapping_mul(player) + 4) else {
         return false;
     };
+    if player == 0 {
+        // The headset's pad presses the button this layout gives each action.
+        input::backend::headset::Headset::global().set_layout(Layout::from_preset(byte).unwrap_or(Layout::Default));
+    }
     match Layout::from_preset(byte) {
         Some(l) if !l.is_retail() => m.wr(
             TABLE_BASE + TABLE_STRIDE.wrapping_mul(player) + TABLE_SLOTS,

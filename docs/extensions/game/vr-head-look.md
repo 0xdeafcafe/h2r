@@ -806,17 +806,17 @@ extensions. Each profile binds the same sticks, buttons and hand poses.
 | Bit | Value | Button | Xbox |
 |---|---|---|---|
 | 0 | 1 | right A | A |
-| 1 | 2 | right B | B |
+| 1 | 2 | right B | left stick click (crouch) |
 | 2 | 4 | left X | White |
 | 3 | 8 | left Y | Black |
 | 4 | 16 | left grip | Y |
 | 5 | 32 | right grip | X (or Grunt grab) |
 | 6 | 64 | Menu tap | Start |
 | 7 | 128 | left grip + Menu | Back |
-| 8 | 256 | left stick click | left click |
-| 9 | 512 | right stick click | right click |
+| 8 | 256 | left stick click | left click (crouch) |
+| 9 | 512 | right stick click | B (melee) |
 
-B is melee. The right grip uses the normal reload and interaction button
+B is crouch and right stick click is melee. The right grip uses the normal reload and interaction button
 or takes a reachable Grunt. See the [control mapping](../../platform/input/input.md#headset-controllers-backendheadsetrs-handsrs).
 The triggers ride `lt` and `rt` only (no bits). Grips press at 0.6 and
 release at 0.4 (`pad_hysteresis`). Start is sent when Menu is released

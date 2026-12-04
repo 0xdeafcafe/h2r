@@ -27,21 +27,22 @@ use crate::gamepad::Rumble;
 use crate::gestures::Fired;
 use crate::hands::HELD_FOR;
 use crate::host::{HostButton, HostPad, HostPadId, HostPadState};
+use crate::layouts::{Action, Button, Layout};
 
 /// The bit layout of `pad.b` and `pad.edge` (one bit per Touch button;
 /// the headset app packs them, `platform/quest/app/src/main/cpp/h2quest.h`).
 pub mod bit {
     /// Right A: jump.
     pub const A: u16 = 1;
-    /// Right B: melee (Xbox B).
+    /// Right B: crouch (Xbox left stick click).
     pub const B: u16 = 2;
     /// Left X: flashlight or camo (White).
     pub const X: u16 = 4;
     /// Left Y: switch grenade type (Black).
     pub const Y: u16 = 8;
-    /// Left stick click: crouch.
+    /// Left stick click: crouch too (Xbox left stick click).
     pub const LEFT_STICK: u16 = 256;
-    /// Right stick click: zoom.
+    /// Right stick click: melee (Xbox B).
     pub const RIGHT_STICK: u16 = 512;
     /// Menu tap: Start.
     pub const START: u16 = 64;
@@ -52,6 +53,97 @@ pub mod bit {
     /// Right grip: reload, use, pick up (Xbox X), or grab a Grunt.
     pub const RIGHT_GRIP: u16 = 32;
 }
+
+/// One row of the headset's control map: the single list the pad state, the
+/// tests and the table in docs/platform/input/input.md ("Headset
+/// controllers") are all made from. A Touch input drives a game *action*,
+/// not an Xbox button: the button is the one the player's layout gives that
+/// action ([`Layout::button`]), so Jump is the A button only in the Default
+/// layout. `bit` is 0 for the triggers (they ride `lt` and `rt`, not bits).
+pub struct Binding {
+    pub bit: u16,
+    pub touch: &'static str,
+    pub action: Action,
+    pub game: &'static str,
+}
+
+const fn row(bit: u16, touch: &'static str, action: Action, game: &'static str) -> Binding {
+    Binding { bit, touch, action, game }
+}
+
+/// The control map, in the order the doc table lists it. A grip is never the
+/// flashlight: the grips are the hands' (grab, reload, shield, weapon swap).
+pub const BINDINGS: &[Binding] = &[
+    row(bit::A, "A", Action::Jump, "jump"),
+    row(bit::B, "B", Action::Crouch, "crouch"),
+    row(0, "Right trigger", Action::Fire, "fire"),
+    row(bit::RIGHT_GRIP, "Right grip", Action::ActionReload, "reload, use, pick up or grab a Grunt"),
+    row(bit::RIGHT_STICK, "Right stick click", Action::Melee, "melee"),
+    row(0, "Left trigger", Action::Grenade, "throw grenade or fire the left weapon while dual wielding"),
+    row(bit::LEFT_GRIP, "Left grip", Action::SwitchWeapon, "switch weapons, hold to pick up a second weapon or take a shield"),
+    row(bit::X, "X", Action::Flashlight, "flashlight or active camo in campaign"),
+    row(bit::Y, "Y", Action::SwitchGrenades, "change grenade type"),
+    row(bit::LEFT_STICK, "Left stick click", Action::Crouch, "crouch"),
+    row(bit::START, "Menu tap", Action::Pause, "pause"),
+    row(bit::BACK, "Left grip then Menu", Action::Score, "Back"),
+];
+
+fn button_name(b: Button) -> &'static str {
+    match b {
+        Button::A => "A",
+        Button::B => "B",
+        Button::X => "X",
+        Button::Y => "Y",
+        Button::Black => "Black",
+        Button::White => "White",
+        Button::LeftTrigger => "left trigger",
+        Button::RightTrigger => "right trigger",
+        Button::DpadUp => "d-pad up",
+        Button::DpadDown => "d-pad down",
+        Button::DpadLeft => "d-pad left",
+        Button::DpadRight => "d-pad right",
+        Button::Start => "Start",
+        Button::Back => "Back",
+        Button::LeftThumb => "left stick click",
+        Button::RightThumb => "right stick click",
+    }
+}
+
+/// The markdown table of [`BINDINGS`] that docs/platform/input/input.md
+/// holds, with the Xbox button each action has in the Default layout.
+pub fn bindings_table() -> String {
+    let mut t = String::from("| Touch | Xbox (Default layout) | Halo 2 default |\n|---|---|---|\n");
+    for b in BINDINGS {
+        t.push_str(&format!("| {} | {} | {} |\n", b.touch, button_name(Layout::Default.button(b.action)), b.game));
+    }
+    t
+}
+
+/// One Touch input followed from the headset to the pad bit: the OpenXR
+/// binding and read in `platform/quest/app/src/main/cpp/xr.c`, the line in
+/// `pose.c` that sets the bit, the `PAD_*` name in `pose.h`, and the bit the
+/// host decodes. A test reads those files for each row.
+pub struct Wire {
+    pub touch: &'static str,
+    pub xr_bind: &'static str,
+    pub xr_read: &'static str,
+    pub pose_set: &'static str,
+    pub pad_name: &'static str,
+    pub bit: u16,
+}
+
+pub const WIRE: &[Wire] = &[
+    Wire { touch: "A", xr_bind: "BIND(g_btn_a, \"/user/hand/right/input/a/click\")", xr_read: "in.a = bool_of(g_btn_a,", pose_set: "if (in->a) b |= PAD_A;", pad_name: "PAD_A", bit: bit::A },
+    Wire { touch: "B", xr_bind: "BIND(g_btn_b, \"/user/hand/right/input/b/click\")", xr_read: "in.b = bool_of(g_btn_b,", pose_set: "if (in->b) b |= PAD_B;", pad_name: "PAD_B", bit: bit::B },
+    Wire { touch: "X", xr_bind: "BIND(g_btn_x, \"/user/hand/left/input/x/click\")", xr_read: "in.x = bool_of(g_btn_x,", pose_set: "if (in->x) b |= PAD_X;", pad_name: "PAD_X", bit: bit::X },
+    Wire { touch: "Y", xr_bind: "BIND(g_btn_y, \"/user/hand/left/input/y/click\")", xr_read: "in.y = bool_of(g_btn_y,", pose_set: "if (in->y) b |= PAD_Y;", pad_name: "PAD_Y", bit: bit::Y },
+    Wire { touch: "Left grip", xr_bind: "BIND(g_squeeze_v, \"/user/hand/%s/input/squeeze/value\"", xr_read: "in.lg = float_of(g_squeeze_v, L);", pose_set: "if (st->lgrip) b |= PAD_LEFT_GRIP;", pad_name: "PAD_LEFT_GRIP", bit: bit::LEFT_GRIP },
+    Wire { touch: "Right grip", xr_bind: "BIND(g_squeeze_v, \"/user/hand/%s/input/squeeze/value\"", xr_read: "in.rg = float_of(g_squeeze_v, R);", pose_set: "if (st->rgrip) b |= PAD_RIGHT_GRIP;", pad_name: "PAD_RIGHT_GRIP", bit: bit::RIGHT_GRIP },
+    Wire { touch: "Left stick click", xr_bind: "BIND(g_stick_click, \"/user/hand/%s/input/thumbstick/click\"", xr_read: "in.lclick = bool_of(g_stick_click, L);", pose_set: "if (in->lclick) b |= PAD_LCLICK;", pad_name: "PAD_LCLICK", bit: bit::LEFT_STICK },
+    Wire { touch: "Right stick click", xr_bind: "BIND(g_stick_click, \"/user/hand/%s/input/thumbstick/click\"", xr_read: "in.rclick = bool_of(g_stick_click, R);", pose_set: "if (in->rclick) b |= PAD_RCLICK;", pad_name: "PAD_RCLICK", bit: bit::RIGHT_STICK },
+    Wire { touch: "Menu tap", xr_bind: "BIND(g_btn_menu, \"/user/hand/left/input/menu/click\")", xr_read: "in.menu = bool_of(g_btn_menu,", pose_set: "b |= PAD_START;", pad_name: "PAD_START", bit: bit::START },
+    Wire { touch: "Left grip then Menu", xr_bind: "BIND(g_btn_menu, \"/user/hand/left/input/menu/click\")", xr_read: "in.menu = bool_of(g_btn_menu,", pose_set: "b |= PAD_BACK;", pad_name: "PAD_BACK", bit: bit::BACK },
+];
 
 /// The `pad` object: button bits, the presses since the last sample sent,
 /// both sticks (+y up), both triggers and both grips as 0 to 1.
@@ -104,6 +196,8 @@ struct Inner {
     /// A short pulse on the right controller: the level (the motor, 0 to
     /// 65535) and when it ends ([`Headset::pulse_right`]).
     pulse_right: Option<(u16, Instant)>,
+    /// The player's button layout number (`Layout::preset`).
+    layout: u8,
 }
 
 /// The shared half: the producer ([`Headset::push`]) and the backend
@@ -207,6 +301,13 @@ impl Headset {
         self.inner().pulse_right = (motor > 0 && ticks > 0).then_some((motor, now + span));
     }
 
+    /// The local player's button layout (the profile's layout byte, set when
+    /// the game builds its action table): the pad presses the button that
+    /// layout gives each action.
+    pub fn set_layout(&self, layout: Layout) {
+        self.inner().layout = layout.preset();
+    }
+
     /// Whether any sample has arrived.
     pub fn spoken(&self) -> bool {
         self.inner().sample.is_some()
@@ -262,6 +363,7 @@ impl Headset {
             grunt_grip: s.grunt_grip || s.grunt_claimed,
             pickup: s.tick < s.pickup_until,
             no_fire: s.grunt_held || s.tick < s.fire_off_until,
+            layout: Layout::from_preset(s.layout),
         };
         let state = state_with(&sample, s.pending, pulses);
         adjusted(state, crate::hand_aim::pad_adjust(now))
@@ -303,12 +405,14 @@ fn neutral() -> HostPadState {
 /// The sim’s contextual button overrides.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Pulses {
-    /// The nearby or held Grunt takes the right grip instead of X.
+    /// The nearby or held Grunt takes the right grip instead of reload.
     pub grunt_grip: bool,
-    /// A hand grab's pickup: Xbox X, held.
+    /// A hand grab's pickup: the action button, held.
     pub pickup: bool,
     /// The right trigger reads released.
     pub no_fire: bool,
+    /// The player's button layout (the Default one when unknown).
+    pub layout: Option<Layout>,
 }
 
 /// `sample` with the held `edge` presses as a normalised pad.
@@ -317,41 +421,59 @@ pub fn state_of(sample: &PadSample, edge: u16) -> HostPadState {
 }
 
 /// `sample` with the held `edge` presses and the sim’s button overrides:
-/// the Touch buttons onto the Xbox pad (the table in
-/// docs/platform/input/input.md, "Headset controllers").
+/// each Touch input is a game action ([`BINDINGS`]), pressed on the
+/// physical button the player's layout gives that action. Without this a
+/// player on Bumper Jumper pressed A for switch grenades and the right grip
+/// for the flashlight.
 pub fn state_with(sample: &PadSample, edge: u16, pulses: Pulses) -> HostPadState {
     let bits = sample.b | edge;
-    let down = |b: u16| bits & b != 0;
-    let mut state = neutral();
-    let a = down(bit::A);
-    let b = down(bit::B);
-    let x = (down(bit::RIGHT_GRIP) && !pulses.grunt_grip) || pulses.pickup;
-    let y = down(bit::LEFT_GRIP);
-    let black = down(bit::Y);
-    let white = down(bit::X);
-    let pairs = [
-        (a, HostButton::South),
-        (b, HostButton::East),
-        (x, HostButton::West),
-        (y, HostButton::North),
-        (down(bit::LEFT_STICK), HostButton::LeftStick),
-        (down(bit::RIGHT_STICK), HostButton::RightStick),
-        (down(bit::START), HostButton::Start),
-        (down(bit::BACK), HostButton::Back),
-        (black, HostButton::RightBumper),
-        (white, HostButton::LeftBumper),
-    ];
-    for (on, host) in pairs {
-        state.buttons.set(host, on);
+    let layout = pulses.layout.unwrap_or(Layout::Default);
+    // Pressure per physical button, in `Button` order.
+    let mut p = [0.0f32; 16];
+    let mut press = |action: Action, v: f32| {
+        let i = usize::from(layout.button(action).index());
+        p[i] = p[i].max(v);
+    };
+    for r in BINDINGS {
+        let v = match r.action {
+            Action::Fire if r.bit == 0 => if pulses.no_fire { 0.0 } else { sample.rt.clamp(0.0, 1.0) },
+            Action::Grenade if r.bit == 0 => sample.lt.clamp(0.0, 1.0),
+            _ if r.bit == 0 => 0.0,
+            Action::ActionReload if r.bit == bit::RIGHT_GRIP && pulses.grunt_grip => 0.0,
+            _ => if bits & r.bit != 0 { 1.0 } else { 0.0 },
+        };
+        press(r.action, v);
     }
-    let on = |v: bool| if v { 1.0 } else { 0.0 };
+    if pulses.pickup {
+        press(Action::ActionReload, 1.0);
+    }
+    let mut state = neutral();
+    let down = |b: Button| p[usize::from(b.index())] > 0.0;
+    let pairs = [
+        (Button::A, HostButton::South),
+        (Button::B, HostButton::East),
+        (Button::X, HostButton::West),
+        (Button::Y, HostButton::North),
+        (Button::Black, HostButton::RightBumper),
+        (Button::White, HostButton::LeftBumper),
+        (Button::DpadUp, HostButton::DpadUp),
+        (Button::DpadDown, HostButton::DpadDown),
+        (Button::DpadLeft, HostButton::DpadLeft),
+        (Button::DpadRight, HostButton::DpadRight),
+        (Button::Start, HostButton::Start),
+        (Button::Back, HostButton::Back),
+        (Button::LeftThumb, HostButton::LeftStick),
+        (Button::RightThumb, HostButton::RightStick),
+    ];
+    for (b, host) in pairs {
+        state.buttons.set(host, down(b));
+    }
     // `bAnalogButtons` order: A, B, X, Y, Black, White.
-    state.analog_buttons = Some([on(a), on(b), on(x), on(y), on(black), on(white)]);
+    state.analog_buttons = Some([p[0], p[1], p[2], p[3], p[4], p[5]]);
     state.left_stick = (sample.lx.clamp(-1.0, 1.0), sample.ly.clamp(-1.0, 1.0));
     state.right_stick = (sample.rx.clamp(-1.0, 1.0), sample.ry.clamp(-1.0, 1.0));
-    // The left trigger: a grenade, or the left weapon when dual wielding.
-    state.left_trigger = sample.lt.clamp(0.0, 1.0);
-    state.right_trigger = if pulses.no_fire { 0.0 } else { sample.rt.clamp(0.0, 1.0) };
+    state.left_trigger = p[usize::from(Button::LeftTrigger.index())];
+    state.right_trigger = p[usize::from(Button::RightTrigger.index())];
     state
 }
 
@@ -473,13 +595,13 @@ mod tests {
         let g = pad(&mut h, t);
         assert_eq!(g.analog(AnalogButton::A), 255);
         assert_eq!(g.analog(AnalogButton::Y), 255);
-        assert_eq!(g.analog(AnalogButton::B), 0);
+        assert_eq!(g.analog(AnalogButton::B), 255, "right stick click is melee");
         assert_eq!(g.analog(AnalogButton::Black), 255, "left Y switches grenades");
         assert_eq!(g.analog(AnalogButton::X), 255, "right grip is action");
         assert_eq!(g.analog(AnalogButton::White), 0, "no grip is White");
         assert_eq!(g.analog(AnalogButton::LeftTrigger), 255);
         assert_eq!(g.analog(AnalogButton::RightTrigger), 128);
-        assert!(g.buttons.contains(Buttons::START) && g.buttons.contains(Buttons::RIGHT_THUMB));
+        assert!(g.buttons.contains(Buttons::START) && !g.buttons.contains(Buttons::RIGHT_THUMB));
         assert!(!g.buttons.contains(Buttons::BACK) && !g.buttons.contains(Buttons::LEFT_THUMB));
         assert_eq!((g.thumb_lx, g.thumb_ly), (32767, -32768));
         assert_eq!(g.thumb_rx, 16384);
@@ -508,12 +630,12 @@ mod tests {
         let t = Instant::now();
         shared.push(PadSample { edge: bit::A, ..PadSample::default() }, t, true);
         let _ = pad(&mut h, t);
-        // B arrives between that poll and the read of the state it made.
-        shared.push(PadSample { edge: bit::B, ..PadSample::default() }, t, true);
+        // Melee arrives between that poll and the read of the state it made.
+        shared.push(PadSample { edge: bit::RIGHT_STICK, ..PadSample::default() }, t, true);
         h.state_read(HostPadId(1));
         let g = pad(&mut h, t);
         assert_eq!(g.analog(AnalogButton::A), 0, "A was read");
-        assert_eq!(g.analog(AnalogButton::B), 255, "B was not yet read");
+        assert_eq!(g.analog(AnalogButton::B), 255, "melee was not yet read");
     }
 
     #[test]
@@ -534,7 +656,7 @@ mod tests {
         let mut h = HeadsetPads::new(shared.clone());
         let t = Instant::now();
         shared.push(
-            PadSample { b: bit::A, edge: bit::B, rt: 1.0, lx: 1.0, ..PadSample::default() },
+            PadSample { b: bit::A, edge: bit::RIGHT_STICK, rt: 1.0, lx: 1.0, ..PadSample::default() },
             t,
             true,
         );
@@ -592,6 +714,113 @@ mod tests {
     }
 
     #[test]
+    fn a_is_jump_and_no_grip_is_the_flashlight() {
+        let row = |touch: &str| BINDINGS.iter().find(|r| r.touch == touch).unwrap();
+        assert_eq!((row("A").action, row("A").game), (Action::Jump, "jump"));
+        let flash = |r: &&Binding| r.game.contains("flashlight") || r.action == Action::Flashlight;
+        assert!(BINDINGS.iter().any(|r| flash(&r)), "the flashlight has a button");
+        for r in BINDINGS.iter().filter(flash) {
+            assert!(r.bit != bit::LEFT_GRIP && r.bit != bit::RIGHT_GRIP, "{} is a grip", r.touch);
+        }
+        for r in BINDINGS.iter().filter(|r| r.touch.contains("grip")) {
+            assert_ne!(r.action, Action::Flashlight, "{}", r.touch);
+        }
+        let mut seen = 0u16;
+        for r in BINDINGS.iter().filter(|r| r.bit != 0) {
+            assert_eq!(seen & r.bit, 0, "{} bit used twice", r.touch);
+            seen |= r.bit;
+        }
+    }
+
+    /// The observed fault: on Bumper Jumper the layout puts Jump on White,
+    /// grenade switch on A and the flashlight on X, so a pad that pressed
+    /// the Default buttons made A switch grenades and the right grip (X)
+    /// the flashlight. Each Touch input must press its action's button.
+    #[test]
+    fn every_layout_presses_the_button_of_each_actions_touch_input() {
+        use Button::*;
+        const ALL: [Button; 16] = [A, B, X, Y, Black, White, LeftTrigger, RightTrigger, DpadUp, DpadDown, DpadLeft, DpadRight, Start, Back, LeftThumb, RightThumb];
+        for layout in Layout::ALL {
+            for r in BINDINGS.iter().filter(|r| r.bit != 0) {
+                let sample = PadSample { b: r.bit, ..PadSample::default() };
+                let pulses = Pulses { layout: Some(layout), ..Pulses::default() };
+                let g = state_with(&sample, 0, pulses).to_gamepad(&ConvertConfig::default(), false);
+                let want = layout.button(r.action);
+                for b in ALL {
+                    let on = match b.index() {
+                        0..=7 => g.analog[usize::from(b.index())] == 255,
+                        8..=11 => false,
+                        12 => g.buttons.contains(Buttons::START),
+                        13 => g.buttons.contains(Buttons::BACK),
+                        14 => g.buttons.contains(Buttons::LEFT_THUMB),
+                        _ => g.buttons.contains(Buttons::RIGHT_THUMB),
+                    };
+                    let expected = layout.button(r.action) == b;
+                    assert_eq!(on, expected, "{layout:?}: {} should press {want:?}, {b:?} read {on}", r.touch);
+                }
+            }
+        }
+        let bj = Pulses { layout: Some(Layout::BumperJumper), ..Pulses::default() };
+        let a = state_with(&PadSample { b: bit::A, ..PadSample::default() }, 0, bj)
+            .to_gamepad(&ConvertConfig::default(), false);
+        assert_eq!((a.analog(AnalogButton::White), a.analog(AnalogButton::A)), (255, 0), "A jumps on White");
+        let grip = state_with(&PadSample { b: bit::RIGHT_GRIP, ..PadSample::default() }, 0, bj)
+            .to_gamepad(&ConvertConfig::default(), false);
+        assert_eq!((grip.analog(AnalogButton::B), grip.analog(AnalogButton::X)), (255, 0), "grip reloads on B, not the flashlight");
+        // Southpaw swaps the triggers.
+        let sp = Pulses { layout: Some(Layout::Southpaw), ..Pulses::default() };
+        let t = state_with(&PadSample { rt: 1.0, ..PadSample::default() }, 0, sp)
+            .to_gamepad(&ConvertConfig::default(), false);
+        assert_eq!((t.analog(AnalogButton::LeftTrigger), t.analog(AnalogButton::RightTrigger)), (255, 0), "fire is the left trigger");
+        // The sim's pickup and Grunt reserve ride the layout's action button.
+        let pick = Pulses { pickup: true, layout: Some(Layout::BumperJumper), ..Pulses::default() };
+        let g = state_with(&PadSample::default(), 0, pick).to_gamepad(&ConvertConfig::default(), false);
+        assert_eq!(g.analog(AnalogButton::B), 255, "pickup holds the action button");
+    }
+
+    /// Each Touch input, from the OpenXR binding to the bit the host decodes.
+    #[test]
+    fn each_touch_input_reaches_the_bit_the_host_decodes() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../platform/quest/app/src/main/cpp/");
+        let read = |f: &str| std::fs::read_to_string(format!("{dir}{f}")).unwrap();
+        let (xr, pose_c, pose_h) = (read("xr.c"), read("pose.c"), read("pose.h"));
+        let squash = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
+        let (xr, pose_c) = (squash(&xr), squash(&pose_c));
+        let mut seen = 0u16;
+        for w in WIRE {
+            assert!(xr.contains(w.xr_bind), "{}: xr.c does not bind {}", w.touch, w.xr_bind);
+            assert!(xr.contains(w.xr_read), "{}: xr.c does not read {}", w.touch, w.xr_read);
+            assert!(pose_c.contains(w.pose_set), "{}: pose.c does not set {}", w.touch, w.pose_set);
+            let value = pose_h
+                .lines()
+                .find_map(|l| {
+                    let l = l.trim_start();
+                    let rest = l.strip_prefix(w.pad_name)?.trim_start().strip_prefix('=')?;
+                    let shift = rest.split("<<").nth(1)?;
+                    shift.trim().trim_end_matches([',', ' ']).split(|c: char| !c.is_ascii_digit()).next()?.parse::<u32>().ok()
+                })
+                .unwrap_or_else(|| panic!("{}: pose.h has no {}", w.touch, w.pad_name));
+            assert_eq!(1u32 << value, u32::from(w.bit), "{}: {} is not the host bit", w.touch, w.pad_name);
+            assert_eq!(seen & w.bit, 0, "{}: bit shared", w.touch);
+            seen |= w.bit;
+        }
+        // Every bit the host knows is on the wire.
+        assert_eq!(seen, 1023);
+        // The wire fields the host reads.
+        assert!(pose_c.contains("\"pad\":{\"b\":%u,\"edge\":%u"), "pose.c posts b and edge");
+        for w in WIRE {
+            assert!(BINDINGS.iter().any(|r| r.bit == w.bit), "{} has no binding row", w.touch);
+        }
+    }
+
+    #[test]
+    fn the_doc_table_is_the_binding_list() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../docs/platform/input/input.md");
+        let doc = std::fs::read_to_string(path).unwrap();
+        assert!(doc.contains(&bindings_table()), "docs/platform/input/input.md: the Headset controllers table must equal headset::bindings_table()");
+    }
+
+    #[test]
     fn the_mapping_table() {
         use AnalogButton::*;
         let none = Pulses::default();
@@ -599,15 +828,17 @@ mod tests {
             [A, B, X, Y, Black, White].into_iter().filter(|b| g.analog(*b) == 255).collect::<Vec<_>>()
         };
         assert_eq!(lit(&bits_of(bit::A, none)), [A], "right A: jump");
-        assert_eq!(lit(&bits_of(bit::B, none)), [B], "right B: melee");
+        assert!(lit(&bits_of(bit::B, none)).is_empty(), "right B: no face button");
+        assert!(bits_of(bit::B, none).buttons.contains(Buttons::LEFT_THUMB), "right B: crouch");
         assert_eq!(lit(&bits_of(bit::Y, none)), [Black], "left Y: switch grenades");
         assert_eq!(lit(&bits_of(bit::X, none)), [White], "left X: flashlight or camo");
         assert_eq!(lit(&bits_of(bit::LEFT_GRIP, none)), [Y], "left grip: swap or pick up a second weapon");
         assert_eq!(lit(&bits_of(bit::RIGHT_GRIP, none)), [X], "right grip: action or reload");
         assert_eq!(bits_of(bit::RIGHT_GRIP, none).analog(LeftTrigger), 0, "right grip: not the left trigger");
-        let g = bits_of(bit::LEFT_STICK | bit::RIGHT_STICK | bit::START, none);
+        let g = bits_of(bit::LEFT_STICK | bit::START, none);
         assert!(g.buttons.contains(Buttons::LEFT_THUMB), "left stick click: crouch");
-        assert!(g.buttons.contains(Buttons::RIGHT_THUMB), "right stick click: zoom");
+        assert_eq!(lit(&bits_of(bit::RIGHT_STICK, none)), [B], "right stick click: melee");
+        assert!(!bits_of(bit::RIGHT_STICK, none).buttons.contains(Buttons::RIGHT_THUMB), "right stick click: no zoom click");
         assert!(g.buttons.contains(Buttons::START), "menu: start");
         let trig = state_with(&PadSample { lt: 1.0, rt: 1.0, ..PadSample::default() }, 0, none)
             .to_gamepad(&ConvertConfig::default(), false);
