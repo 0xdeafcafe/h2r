@@ -250,7 +250,7 @@ A hand that holds a world interaction (`hand_command`, [Hand interactions](../..
 | Gesture | Fires when | Button |
 |---|---|---|
 | Melee | either hand moves horizontally (forward or sideways, not up or down) faster than `MELEE_SPEED` (2.2 m/s) over `MELEE_DISTANCE` (0.12 m); `MELEE_REFRACTORY` (0.5 s) before the next | B |
-| Reload, grab | the left grip is pressed with the left grip pose within `GRAB_DISTANCE` (0.15 m) of the right's | X tap |
+| Reload, grab | a new left grip press within `GRAB_DISTANCE` (0.15 m) of the right grip | X tap |
 | Reload, flick | the right aim points down past `FLICK_DOWN_DEG` (60) and comes back above `FLICK_UP_DEG` (30) below the horizon within `FLICK_WITHIN` (0.4 s) | X tap |
 
 The Touch buttons onto the Xbox pad (`headset::state_with`):

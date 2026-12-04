@@ -53,7 +53,7 @@ pub struct Gestures {
     /// Each hand's position where its current fast run began.
     run: [Option<[f32; 3]>; 2],
     last_melee: Option<Duration>,
-    grabbing: bool,
+    left_grip: bool,
     /// When the right aim crossed down, while it is down.
     flick_down: Option<Duration>,
 }
@@ -106,9 +106,8 @@ impl Gestures {
 
         let both = hands.iter().all(|h| h.ok & OK_POSITION != 0);
         let near = both && dist(hands[0].grip.p, hands[1].grip.p) < GRAB_DISTANCE;
-        let grab = left_grip && near && !owned[0];
-        fired.reload |= grab && !self.grabbing;
-        self.grabbing = grab;
+        fired.reload |= left_grip && !self.left_grip && near && !owned[0];
+        self.left_grip = left_grip;
 
         let right = &hands[1];
         if right.ok & OK_ORIENTATION != 0 && !owned[1] {
@@ -231,6 +230,11 @@ mod tests {
         // Grip pressed far from the gun: nothing.
         let mut g = Gestures::default();
         assert!(!g.step(&rest(), true, t0).reload);
+        assert!(!g.step(&near, true, t0 + Duration::from_millis(14)).reload,
+                "moving a held grip to the gun is not a press");
+        assert!(!g.step(&near, false, t0 + Duration::from_millis(28)).reload);
+        assert!(g.step(&near, true, t0 + Duration::from_millis(42)).reload,
+                "releasing and pressing at the gun rearms it");
     }
 
     fn flick(g: &mut Gestures, t0: Duration, down_ms: u64, back_ms: u64) -> bool {
