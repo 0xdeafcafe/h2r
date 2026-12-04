@@ -13,7 +13,7 @@
 use assets::Level;
 use gfx::texture::TextureDesc;
 use h1map::H1Map;
-use h1map::bitmap::{Bitmap, FLAG_EXTERNAL, FLAG_LINEAR, FLAG_SWIZZLED, Image, ImageKind};
+use h1map::bitmap::{Bitmap, FLAG_EXTERNAL, FLAG_LINEAR, FLAG_SWIZZLED, Image, ImageKind, PixelFormat};
 use tags::records::BitmapImage;
 use tags::wire::{BinaryRecord, Flags16};
 
@@ -170,6 +170,11 @@ fn decode_packed(img: &Image, pixels: &[u8]) -> Result<Vec<Level>> {
             } else {
                 // Linear rows pad to 64 bytes; the level is tight, so repad.
                 one.flags |= FLAG_LINEAR;
+                // P8 bump has no linear twin; as on the Xbox path (swizzled
+                // `L8`), its index is read as luminance.
+                if one.format == PixelFormat::P8Bump {
+                    one.format = PixelFormat::Y8;
+                }
                 let pitch = texture_desc(&one)?.pitch as usize;
                 let row = size / rows as usize;
                 let mut padded = vec![0u8; pitch * rows as usize];

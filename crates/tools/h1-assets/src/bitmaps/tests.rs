@@ -235,6 +235,10 @@ fn a_custom_edition_image_is_tight_rows_level_after_level() {
     assert_eq!(l[5].rgba[2], 50);
     // Too few bytes are refused.
     assert!(decode_image(&img, &px[..19]).is_err());
+    // P8 bump, packed: the index as luminance, as on Xbox.
+    let bump = image(17, 0, [2, 1, 1], 0, PACKED);
+    let l = decode_image(&bump, &[0x10, 0x20]).unwrap();
+    assert_eq!((l[0].rgba[0], l[0].rgba[4]), (0x10, 0x20));
     // An external DXT cube keeps every level down to 1x1 (one block each),
     // tight, with no face alignment: 4x4 with two mips is 3 blocks a face.
     let dxt = image(14, 2, [4, 4, 1], 2, DXT | 0x100);
