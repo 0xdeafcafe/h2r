@@ -1016,7 +1016,7 @@ mod tests {
         #[cfg(feature = "gpu")]
         {
             use native_render::immersive::{Scope, set_scopes};
-            let ring = Scope { centre: [0.0, 0.0], radius: [0.2, 0.2], zoom: 8.0 };
+            let ring = Scope::ring([0.0, 0.0], [0.2, 0.2], 8.0);
             set_scopes([Some(ring), Some(ring)]);
             assert_eq!(run_ticks(&stream(0..120)), want, "a drawn scope ring at 8x changes nothing");
             set_scopes([None; 2]);

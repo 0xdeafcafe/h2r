@@ -1,0 +1,19 @@
+# The sniper_rifle's scope as a sight (crates/rewrites/native-render/src/sight.rs).
+# Root-local, world units: the eyepiece's rear lens at centimetres (-6, 0, 14) divided by 304.8,
+# looking down the root's +x. Estimated from the grip table; to be measured against the drawn model with vr.rig.
+format: 1
+weapon: objects\weapons\rifle\sniper_rifle\sniper_rifle
+eyepiece:
+  from: root
+  p:
+  - -0.01968504
+  - 0.0
+  - 0.04593176
+  axis:
+  - 1.0
+  - 0.0
+  - 0.0
+  radius_m: 0.015
+zoom: 5.0
+engage_m: 0.08
+release_m: 0.3

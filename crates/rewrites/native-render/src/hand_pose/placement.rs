@@ -139,6 +139,10 @@ pub enum Kind {
 pub struct Placement {
     pub x: NodeMatrix,
     pub retail_grip: NodeMatrix,
+    /// The weapon's contact anchor (its root) as drawn at the hand: root-local
+    /// points of the weapon's data (a muzzle, an eyepiece) stand at
+    /// `root.point(p)` in the world.
+    pub root: NodeMatrix,
     pub grip: [f32; 3],
     pub barrel_direction: [f32; 3],
     pub muzzle: Option<[f32; 3]>,
@@ -213,6 +217,7 @@ pub fn place(
     Some(Placement {
         x,
         retail_grip: g,
+        root: x.compose(contact),
         grip: x.point(point),
         barrel_direction: x.vector(g.forward),
         muzzle: grip.tip.map(|p| x.point(barrel.point(p))),

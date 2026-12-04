@@ -1,0 +1,19 @@
+# The covenant_carbine's scope as a sight (crates/rewrites/native-render/src/sight.rs).
+# Root-local, world units: the eyepiece's rear lens at centimetres (0, 0, 4) divided by 304.8,
+# looking down the root's +x. Estimated from the grip table; to be measured against the drawn model with vr.rig.
+format: 1
+weapon: objects\weapons\rifle\covenant_carbine\covenant_carbine
+eyepiece:
+  from: root
+  p:
+  - 0.0
+  - 0.0
+  - 0.01312336
+  axis:
+  - 1.0
+  - 0.0
+  - 0.0
+  radius_m: 0.012
+zoom: 2.0
+engage_m: 0.06
+release_m: 0.25

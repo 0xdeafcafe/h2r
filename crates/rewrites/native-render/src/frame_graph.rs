@@ -1261,7 +1261,9 @@ fn draw_scope(
     ring: &crate::immersive::Scope,
     contact_pipes: Option<&std::sync::Arc<crate::contact_ao::Pipes>>,
 ) {
-    let scale = eye.scale();
+    // A sight's lens is drawn smaller than the eye (`sight.lens_scale`): it
+    // is a small part of the view, sampled linearly into the ring.
+    let scale = eye.scale().scaled_by(ring.lens_scale);
     let scratch = gear.targets.get_or_insert_with(|| Targets::new(scale));
     scratch.set_scale(scale);
     walk_with(gpu, scratch, frame, cameras, options, gfx::timing::Source::Private, contact_pipes);
@@ -1282,13 +1284,15 @@ fn draw_scope(
     // The world outside the lens keeps `SCOPE_DIM` of its brightness,
     // easing back to full at the lens's edge: black over the eye outside
     // the ellipse, from `SCOPE_FEATHER` lens radii out.
-    let shade = gfx::blit::BlitOptions {
-        dst_rect: Some([0, 0, dst.size.0, dst.size.1]),
-        ring: Some(ellipse),
-        shade: Some((1.0 - frame_types::vr_tuning::get().scope.dim, frame_types::vr_tuning::get().scope.feather)),
-        ..Default::default()
-    };
-    gear.blitter.blit_on(gpu.device, &mut encoder, &src.view, &dst.view, dst.format, shade);
+    if ring.dims {
+        let shade = gfx::blit::BlitOptions {
+            dst_rect: Some([0, 0, dst.size.0, dst.size.1]),
+            ring: Some(ellipse),
+            shade: Some((1.0 - frame_types::vr_tuning::get().scope.dim, frame_types::vr_tuning::get().scope.feather)),
+            ..Default::default()
+        };
+        gear.blitter.blit_on(gpu.device, &mut encoder, &src.view, &dst.view, dst.format, shade);
+    }
     gpu.queue.submit([encoder.finish()]);
 }
 

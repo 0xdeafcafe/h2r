@@ -63,6 +63,31 @@ impl RenderScale {
             self.edge(y.saturating_add(h), 1) - top]
     }
 
+    /// This grid drawn at `factor` (0 to 1] of its size on each axis, in
+    /// 64ths, and never below the guest's own size (a grid that minifies is
+    /// not one a scene replays on, [`Self::replayable`]). A factor of 1 or
+    /// more, or one that is not a number, is `self`.
+    pub fn scaled_by(self, factor: f32) -> Self {
+        fn gcd(mut a: u32, mut b: u32) -> u32 {
+            while b != 0 {
+                (a, b) = (b, a % b);
+            }
+            a
+        }
+        if !(factor > 0.0 && factor < 1.0) {
+            return self;
+        }
+        const STEPS: u32 = 64;
+        let n = ((factor * STEPS as f32).round() as u32).clamp(1, STEPS);
+        let mut out = self;
+        for i in 0..2 {
+            let (num, den) = (self.numer[i] * n, self.denom[i] * STEPS);
+            let g = gcd(num, den).max(1);
+            (out.numer[i], out.denom[i]) = if num < den { (1, 1) } else { (num / g, den / g) };
+        }
+        out
+    }
+
     pub fn shift(self) -> [f32; 2] {
         std::array::from_fn(|i| window_shift(self.denom[i], self.numer[i]))
     }
@@ -139,6 +164,21 @@ mod tests {
             assert_eq!(grid.rect(0, 0, 640, 480), [0, 0, w, h]);
             assert_eq!(grid.inverse().size(w, h), (640, 480));
         }
+    }
+
+    #[test]
+    fn a_scaled_grid_is_a_fraction_of_the_size_and_never_under_the_guests() {
+        let grid = RenderScale::for_output(1920, 1440).unwrap();
+        assert_eq!(grid.size(640, 480), (1920, 1440));
+        let half = grid.scaled_by(0.5);
+        assert_eq!(half.size(640, 480), (960, 720));
+        assert!(half.replayable(8));
+        assert_eq!(grid.scaled_by(1.0), grid);
+        assert_eq!(grid.scaled_by(2.0), grid);
+        assert_eq!(grid.scaled_by(f32::NAN), grid);
+        assert_eq!(grid.scaled_by(0.0), grid);
+        // Below the guest's own size it stops at the guest's.
+        assert_eq!(RenderScale::from(2).scaled_by(0.25), RenderScale::ONE);
     }
 
     #[test]

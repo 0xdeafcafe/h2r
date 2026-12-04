@@ -82,6 +82,7 @@ pub mod head_seal;
 pub mod hand_pose;
 pub mod rig_probe;
 pub mod immersive;
+pub mod sight;
 #[cfg(feature = "gpu")]
 pub mod hud_layer;
 pub mod stereo;

@@ -457,6 +457,57 @@ Backdrop. A fill in the HUD slot that covers 90 percent or more of the
 canvas on both axes is a backdrop of the flat screen, not HUD art;
 `ui_fit::place_hud` sets its alpha to 0 so the plane shows only the art.
 
+### The scope as a sight
+
+Raise a scoped gun until its eyepiece is near an eye and lined up with it,
+and that eye sees the zoomed view down the barrel through a lens at the
+eyepiece. The other eye, and the rest of the eye's view, stay as they are.
+The lens is a [`Scope`](../../../crates/rewrites/native-render/src/immersive.rs)
+(`native_render::sight`), so it is drawn the zoom ring's way, not by a
+pipeline of its own.
+
+| Piece | Where | What |
+| --- | --- | --- |
+| Per-weapon data | `content/vr/sights/*.sight.yaml` (`SightSpec`) | the eyepiece's centre and look axis in the weapon root's frame (the grips' units), its radius in metres, the zoom, `engage_m` and `release_m` |
+| Shared tunables | `sight` of the tuning item (`frame_types::vr_tuning::Sight`) | `enabled`, `align_full_deg`, `align_zero_deg`, `lens_scale`, `min_iris`, `floor` |
+| Eyepiece pose | `hand_pose::placed_root` | the root frame the newest extract drew at the hand; the eyepiece is `root.point(p)`, the axis `root.vector(axis)` |
+| Engagement | `sight::engagement` | distance term (1 within `engage_m`, 0 at `release_m`, smoothstep between) times alignment term (1 within `align_full_deg` between the axis and the eye-to-eyepiece line, 0 at `align_zero_deg`); an eye in front of the eyepiece is 0 |
+| The lens | `sight::sight_scope` | the ring at the eyepiece's clip point, its radius the eyepiece's size at its depth, opened from `min_iris` to 1 of it with the engagement; `look` is the axis's clip point, `zoom` the spec's, `dims` false |
+| Into the walk | `immersive::scopes` calls `sight::over` | an engaged eye's scope is the sight's; an unengaged eye keeps its zoom ring or none |
+
+The lens maps `ndc' = c + zoom * (ndc - look)`: the barrel's direction
+stands at the ring's centre whatever the eye's own direction, so the view
+down the barrel is seen through the eyepiece from off its axis too
+(`Scope::lens`; a zoom ring has `look` equal to its centre and is unchanged).
+Each eye is its own engagement, so the lens opens in one eye, as the gun
+is raised to it, and the other sees the plain view. The fade is the iris
+opening with the engagement, not a blend: the blit has no alpha.
+
+Cost is bounded. A lens costs one more walk of the eye on the scratch
+targets, only for an eye that has one. `draw_scope` makes that walk at
+`sight.lens_scale` of the eye's size (`RenderScale::scaled_by`, never below
+the guest's own size) and samples it linearly into the ring. A sight puts no
+dimming around its ring (`Scope::dims`), so the second blit a zoom ring
+makes is skipped. A frame with a scope has no HUD layer
+(`layers_for`, as for a zoom ring).
+
+A weapon with no `sight` item has no lens: `sight::spec_for` takes the
+weapon in the right hand (`hand_pose::grip_status`) by its tag path. The
+shipped items are the battle rifle (2x), the sniper rifle (5x), the
+carbine (2x) and the beam rifle (5x). A new scoped weapon is one more item
+in `sight::ITEMS` and one in `content/vr/sights`. The items are compiled
+in, as the table of measured grips was; they are not yet a package item
+kind (`vr-grip` and `vr-tuning` are). The eyepiece positions are
+estimated from the grip table, to be measured against the drawn model with
+`vr.rig`.
+
+The retail scope's art (the reticle widget the guest draws when the weapon
+is zoomed) is confined to the ring (`confine_scope_art`) while the weapon is
+zoomed by its button. The sight does not zoom the weapon: that is
+simulation state, which the sight never touches, so a sight alone shows the
+lens and the zoom label, and the retail reticle stands at the aim point
+inside it.
+
 ### The main menu, Pause and cinematics
 
 The main menu's 3D backdrop uses the retail director's position and
