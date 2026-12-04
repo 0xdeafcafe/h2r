@@ -289,11 +289,23 @@ fn program_eyes() -> EyeViews {
 /// `program` drawn for both eyes on a two-layer target, and for each eye
 /// alone; each read back by layer.
 fn program_stereo_and_mono(ctx: &gfx::GfxContext, program: &native_render::program::MaterialProgram) -> ([Vec<u8>; 2], [Vec<u8>; 2]) {
+    drawn_stereo_and_mono(ctx, &program.wgsl, program.stereo_entry.as_deref(), &program.vertex, &program.pixel)
+}
+
+/// [`program_stereo_and_mono`] of a translated program's module and
+/// uniform blocks, whichever pass compiled it.
+fn drawn_stereo_and_mono(
+    ctx: &gfx::GfxContext,
+    wgsl: &str,
+    stereo_entry: Option<&str>,
+    vertex_block: &shaders::vsh::VertexUniforms,
+    pixel_block: &shaders::psh::PixelUniforms,
+) -> ([Vec<u8>; 2], [Vec<u8>; 2]) {
     use native_render::stereo::single_pass::{eye_buffer, eye_layout_entry, program_source, write_eyes};
     use wgpu::util::DeviceExt;
     let device = &ctx.device;
-    assert!(program.stereo_entry.is_some(), "compiled in a stereo scope, the program has its stereo entry");
-    let source = program_source(device, &program.wgsl, program.stereo_entry.as_deref());
+    assert!(stereo_entry.is_some(), "compiled in a stereo scope, the program has its stereo entry");
+    let source = program_source(device, wgsl, stereo_entry);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("stereo program test"),
         source: wgpu::ShaderSource::Wgsl(source.as_ref().into()),
@@ -346,14 +358,14 @@ fn program_stereo_and_mono(ctx: &gfx::GfxContext, program: &native_render::progr
     write_eyes(device, &ctx.queue, &eyes);
     let pixel = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: None,
-        contents: &program.pixel.to_bytes(),
+        contents: &pixel_block.to_bytes(),
         usage: wgpu::BufferUsages::UNIFORM,
     });
     let eye_block = eye_buffer(device);
     // The vertex block with eye `eye`'s rows in the view's registers, as
     // its walk stages them (the stereo pass stages the left eye's).
     let group = |eye: usize| {
-        let mut vertex = program.vertex.clone();
+        let mut vertex = vertex_block.clone();
         vertex.constants[..VIEW_CONSTANTS].copy_from_slice(&eyes.0[eye]);
         vertex.surface = [640.0, 480.0];
         vertex.z_max = 16_777_215.0;
@@ -471,6 +483,43 @@ fn a_program_outside_a_stereo_scope_is_mono() {
     assert!(stereo.wgsl.contains("fn xps_fragment(") && stereo.wgsl.contains("fn fs_main("));
     assert!(stereo.stereo_entry.as_deref().is_some_and(|e| e.contains("fn fs_stereo(") && e.contains("@builtin(view_index)")));
     assert!(!program.wgsl.contains("xps_fragment"), "a mono program's fragment is as it was");
+}
+
+/// A light pass at layer 12 with no textures and the default combiners.
+fn plain_light() -> native_render::light_look::LightLook {
+    use native_render::light_look::{LightLook, LightStage};
+    LightLook {
+        layer: 12,
+        pass: map::TagId(0xe000_0001),
+        implementation: 1,
+        vertex_shader: map::TagId(0xe000_0002),
+        textures: [LightStage::Empty; 4],
+        stage_states: Vec::new(),
+        pixel_shader: shaders::PixelShaderDef::default().to_bytes(),
+        vertex_constants: Vec::new(),
+        vertex_defaults: Vec::new(),
+        vector_bindings: Vec::new(),
+        state: native_render::base_look::state(),
+        inherits_cull: false,
+        copies_target: false,
+        fog: Default::default(),
+    }
+}
+
+/// A light draw (`RunPass`, docs/rewrites/native-render/stereo-single-pass.md):
+/// the pass as `light_look::compile_light` translates it, which compiles
+/// in a stereo scope, drawn for both eyes by its multiview pipeline and
+/// against each eye drawn alone, as the light passes' draws are.
+#[test]
+fn a_light_draw_in_stereo_equals_two_single_eye_draws() {
+    let Some(ctx) = context() else { return };
+    let program = native_render::light_look::compile_light(&plain_light(), &placing_program()).expect("the light pass compiles");
+    assert!(
+        program.stereo_entry.as_deref().is_some_and(|e| e.contains("fn vs_stereo(") && e.contains("fn fs_stereo(")),
+        "a light pass compiled for the run has both stereo entries"
+    );
+    assert!(!program.wgsl.contains("eye_views"), "the mono text never names the eye block");
+    assert_stereo_equals_mono("lights", drawn_stereo_and_mono(&ctx, &program.wgsl, program.stereo_entry.as_deref(), &program.vertex, &program.pixel));
 }
 
 // A Dynamic-lit world draw (docs/rewrites/native-render/lighting/dynamic-lighting.md):

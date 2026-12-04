@@ -13,6 +13,12 @@
 //! the right eye's, the run (submitted), then the left eye's rest
 //! (submitted) and the right eye's. Every stage still records and submits
 //! the left eye before the right, so its queue writes stay in eye order.
+//!
+//! A frame has more than one run where stages that stay per eye sit
+//! between stages that do not (the light passes come after the decals and
+//! the layers the opaque block draws): each run copies the eyes' targets
+//! in and out, so the ops between two runs are walked by each eye in turn
+//! on its own targets before the next run starts.
 
 use std::ops::Range;
 
@@ -53,47 +59,83 @@ impl Eyes {
     }
 }
 
-/// The ops of `frame` drawn once for both eyes: the first stage of game
-/// view `view` on the scene's targets that can be ([`Stage::stereo`] on
-/// the scene's formats), and every such stage after it up to the first op
-/// that is not one (a bind of the scene's targets continues the run).
-/// `None` when no stage can.
-pub(super) fn run(frame: &mut Frame, view: u8, device: &wgpu::Device, options: &RenderOptions) -> Option<Range<usize>> {
+/// The fewest stages a run after the first has: each run copies both
+/// eyes' scene colour and depth into the layers and back, which a run of a
+/// few light passes over small scissors does not earn back.
+const MIN_LATER_RUN: usize = 3;
+
+/// The runs of `frame` drawn once for both eyes, in order: the stages of
+/// game view `view` on the scene's targets that can be ([`Stage::stereo`]
+/// on the scene's formats), each run a stage that can and every such stage
+/// after it up to the first op that is not one (a bind of the scene's
+/// targets continues it; a stage this walk does not draw, for another
+/// lighting or cone setting, is passed over). Empty when no stage can.
+pub(super) fn run(frame: &mut Frame, view: u8, device: &wgpu::Device, options: &RenderOptions) -> Vec<Range<usize>> {
     let formats = (targets::COLOUR_FORMAT, targets::DEPTH_FORMAT);
+    let sharp = matches!(options.shadows, crate::options::Shadows::High | crate::options::Shadows::Ultra);
     // The world stage that writes the Dynamic sun's block for both eyes
     // says so as it joins ([`Stage::stereo`]); the stages after it read it.
     crate::stereo::single_pass::set_sun_block_stereo(false);
+    enum Op {
+        Joins,
+        Passed,
+        Ends,
+    }
     let mut bound = FRAME_TARGETS;
-    let mut start = None;
+    let mut runs: Vec<(usize, Range<usize>)> = Vec::new();
+    let mut start: Option<(usize, usize)> = None;
     for (i, op) in frame.ops.iter_mut().enumerate() {
-        let joins = match op {
+        let state = match op {
             FrameOp::Bind { colour, depth } => {
                 bound = (*colour, *depth);
-                bound == FRAME_TARGETS
+                if bound == FRAME_TARGETS { Op::Joins } else { Op::Ends }
             }
             FrameOp::Stage { slot, stage } => {
-                slot.view == view
+                let skipped = stage.lighting_only().is_some_and(|m| m != options.lighting)
+                    || stage.cones().is_some_and(|c| (c == Cones::Shadowed) != options.cones_shadowed());
+                if skipped {
+                    Op::Passed
+                } else if slot.view == view
                     && slot.slot.in_game_view()
                     && bound == FRAME_TARGETS
-                    && stage.lighting_only().is_none()
                     && stage.cones().is_none()
-                    && stage.stereo(device, formats, options.lighting)
+                    && stage.stereo(device, formats, options.lighting, sharp)
+                {
+                    Op::Joins
+                } else {
+                    Op::Ends
+                }
             }
-            _ => false,
+            _ => Op::Ends,
         };
-        match (start, joins) {
-            (None, true) if matches!(op, FrameOp::Stage { .. }) => start = Some(i),
-            (Some(s), false) => return Some(s..i),
+        let is_stage = matches!(op, FrameOp::Stage { .. });
+        match state {
+            Op::Joins if is_stage => match &mut start {
+                Some((_, stages)) => *stages += 1,
+                None => start = Some((i, 1)),
+            },
+            Op::Ends => {
+                if let Some((s, stages)) = start.take() {
+                    runs.push((stages, s..i));
+                }
+            }
             _ => {}
         }
     }
-    start.map(|s| s..frame.ops.len())
+    if let Some((s, stages)) = start {
+        runs.push((stages, s..frame.ops.len()));
+    }
+    runs.into_iter()
+        .enumerate()
+        .filter(|(n, (stages, _))| *n == 0 || *stages >= MIN_LATER_RUN)
+        .map(|(_, (_, range))| range)
+        .collect()
 }
 
-/// `frame` drawn for both eyes with the ops `run` ([`run`]) recorded once:
-/// what `frame_graph::walk_eyes`'s per-eye loop draws, with the run's
-/// stages on the two-layer targets. Returns the right eye's report, which
-/// counts the run.
+/// `frame` drawn for both eyes with the ops of each of `runs` ([`run`])
+/// recorded once: what `frame_graph::walk_eyes`'s per-eye loop draws, with
+/// the runs' stages on the two-layer targets. Returns the right eye's
+/// report, which counts the runs.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn walk(
     gpu: &Gpu<'_>,
@@ -104,8 +146,9 @@ pub(super) fn walk(
     options: RenderOptions,
     source: gfx::timing::Source,
     contact_pipes: Option<&std::sync::Arc<crate::contact_ao::Pipes>>,
-    run: Range<usize>,
+    runs: Vec<Range<usize>>,
 ) -> (FrameReport, Option<gfx::timing::ActiveFrame>) {
+    use crate::stereo::single_pass::{set_second_eye, stash_sun, write_both_sun, write_right_sun};
     let [left, right] = eyes;
     let layers = left.stereo_layers(gpu.device);
     let scene = |t: &mut Targets| {
@@ -120,41 +163,64 @@ pub(super) fn walk(
     drawn.enter(1);
     let mut second = Stepped::begin(gpu, &mut *right, frame, &drawn.cameras[1], options, source, contact_pipes, true);
     // The graph's own stages (the contact shadows, the reflections' copy,
-    // the edge pass) are each eye's: the run ends at the first op one
+    // the edge pass) are each eye's: a run ends at the first op one
     // follows.
-    let end = (run.start..run.end - 1)
-        .find(|&i| first.follows(i) || second.follows(i))
-        .map_or(run.end, |i| i + 1);
-    let run = run.start..end;
-    // Nothing drawn before the run: the layers start from the frame's
-    // clear, as the eyes' targets did.
-    let fresh = frame.ops[..run.start].iter().all(|op| matches!(op, FrameOp::Bind { .. } | FrameOp::Cone(_)));
+    let runs: Vec<Range<usize>> = runs
+        .into_iter()
+        .map(|run| {
+            let end = (run.start..run.end - 1)
+                .find(|&i| first.follows(i) || second.follows(i))
+                .map_or(run.end, |i| i + 1);
+            run.start..end
+        })
+        .collect();
+    // Nothing drawn before the first run: its layers start from the
+    // frame's clear, as the eyes' targets did.
+    let fresh = frame.ops[..runs[0].start].iter().all(|op| matches!(op, FrameOp::Bind { .. } | FrameOp::Cone(_)));
     let clear = Clear { color: frame.scene.clear_colour.or(FRAME_CLEAR.color), ..FRAME_CLEAR };
-    let FrameOp::Stage { slot, .. } = &frame.ops[run.start] else { unreachable!("a run starts at a stage") };
-    let slot = *slot;
-    let eye_views = EyeViews::of([
-        &view_inputs(&drawn.cameras[0], slot, size),
-        &view_inputs(&drawn.cameras[1], slot, size),
-    ]);
 
-    drawn.enter(0);
-    first.ops(frame, &drawn.cameras[0], 0..run.start);
-    first.walk.submit();
-    drawn.enter(1);
-    second.ops(frame, &drawn.cameras[1], 0..run.start);
-    write_eyes(gpu.device, gpu.queue, &eye_views);
-    // The sun's block takes the right eye's rows from here.
-    crate::stereo::single_pass::set_second_eye(Some(view_inputs(&drawn.cameras[1], slot, size)));
-    second.stereo(frame, &drawn.cameras[0], run.clone(), &layers, &targets, fresh.then_some(clear));
-    // The left eye's rest reads what the run left in its targets.
-    second.walk.submit();
-    crate::stereo::single_pass::set_second_eye(None);
+    // The ops before `at` are walked by both eyes.
+    let mut at = 0;
+    for (n, run) in runs.iter().enumerate() {
+        let FrameOp::Stage { slot, .. } = &frame.ops[run.start] else { unreachable!("a run starts at a stage") };
+        let slot = *slot;
+        let eye_views = EyeViews::of([
+            &view_inputs(&drawn.cameras[0], slot, size),
+            &view_inputs(&drawn.cameras[1], slot, size),
+        ]);
+        drawn.enter(0);
+        if n > 0 {
+            first.after_op(frame, &drawn.cameras[0], at - 1);
+        }
+        first.ops(frame, &drawn.cameras[0], at..run.start);
+        first.walk.submit();
+        drawn.enter(1);
+        if n > 0 {
+            // The ops between two runs walk the right eye with its rows
+            // first in the sun's block; the run takes both back.
+            write_right_sun(gpu.queue);
+            second.after_op(frame, &drawn.cameras[1], at - 1);
+        }
+        second.ops(frame, &drawn.cameras[1], at..run.start);
+        if n > 0 {
+            second.walk.submit();
+            write_both_sun(gpu.queue);
+        }
+        write_eyes(gpu.device, gpu.queue, &eye_views);
+        // The sun's block takes the right eye's rows from here.
+        set_second_eye(Some(view_inputs(&drawn.cameras[1], slot, size)));
+        second.stereo(frame, &drawn.cameras[0], run.clone(), &layers, &targets, (n == 0 && fresh).then_some(clear));
+        // The left eye's rest reads what the run left in its targets.
+        second.walk.submit();
+        set_second_eye(None);
+        at = run.end;
+    }
 
     let len = frame.ops.len();
-    let last = run.end - 1;
+    let last = at - 1;
     drawn.enter(0);
     first.after_op(frame, &drawn.cameras[0], last);
-    first.ops(frame, &drawn.cameras[0], run.end..len);
+    first.ops(frame, &drawn.cameras[0], at..len);
     first.finish(frame);
     if let Some((ring, zoomed)) = &drawn.scopes[0] {
         crate::immersive::set_walk_camera(Some(ring.camera(&drawn.pair[0])));
@@ -163,15 +229,16 @@ pub(super) fn walk(
     // The stages that walk the right eye read the sun's block with that
     // eye's rows first: written after the left eye's submits, before the
     // right's.
-    crate::stereo::single_pass::write_right_sun(gpu.queue);
+    write_right_sun(gpu.queue);
     drawn.enter(1);
     second.after_op(frame, &drawn.cameras[1], last);
-    second.ops(frame, &drawn.cameras[1], run.end..len);
+    second.ops(frame, &drawn.cameras[1], at..len);
     let report = second.finish(frame);
     if let Some((ring, zoomed)) = &drawn.scopes[1] {
         crate::immersive::set_walk_camera(Some(ring.camera(&drawn.pair[1])));
         draw_scope(gpu, right, scope, frame, zoomed, options, ring, contact_pipes);
     }
+    stash_sun(None);
     report
 }
 

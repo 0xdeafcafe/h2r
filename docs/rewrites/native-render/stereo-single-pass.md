@@ -1,7 +1,7 @@
 # Single-pass stereo
 
-Status: Partly built. `world` and `objects` draw both eyes in one multiview pass on a device with `MULTIVIEW`, under Retail, Vibey and Dynamic lighting; every other stage walks each eye. Not yet run on a headset.
-Code: `crates/rewrites/native-render/src/stereo/single_pass.rs` (`multiview`, `EyeViews`, `eye_views_wgsl`, `Layered`, `program_source`, the sun's per-eye block helpers), `crates/formats/shaders/src/vsh/wgsl.rs` (`VertexOptions::stereo_rows`, `vs_stereo`), `crates/formats/shaders/src/psh/wgsl.rs` (`SUN_WGSL`'s `xps_eye` and the second eye's rows), `crates/rewrites/native-render/src/program.rs` (`stereo_fragment`), `crates/rewrites/native-render/src/sun_world.rs` (`SunBlock::with_right`), `crates/rewrites/native-render/src/frame_graph/stereo_run.rs` (the run), `Stage::stereo` / `Stage::record_stereo` in `native_world_glue.rs` and `native_objects_glue.rs`, `crates/platform/gfx/src/context.rs` (the feature and view count). Tests: `crates/rewrites/native-render/tests/stereo_gpu.rs`, `crates/formats/shaders/tests/vsh.rs`, `stereo::single_pass::tests`.
+Status: Partly built. `world`, `objects` and the `lights` stage's unshadowed passes draw both eyes in one multiview pass on a device with `MULTIVIEW`, under Retail, Vibey and Dynamic lighting; every other stage walks each eye. Not yet run on a headset.
+Code: `crates/rewrites/native-render/src/stereo/single_pass.rs` (`multiview`, `EyeViews`, `eye_views_wgsl`, `Layered`, `program_source`, the sun's per-eye block helpers), `crates/formats/shaders/src/vsh/wgsl.rs` (`VertexOptions::stereo_rows`, `vs_stereo`), `crates/formats/shaders/src/psh/wgsl.rs` (`SUN_WGSL`'s `xps_eye` and the second eye's rows), `crates/rewrites/native-render/src/program.rs` (`stereo_fragment`), `crates/rewrites/native-render/src/sun_world.rs` (`SunBlock::with_right`), `crates/rewrites/native-render/src/frame_graph/stereo_run.rs` (the runs), `Stage::stereo` / `Stage::record_stereo` in `native_world_glue.rs`, `native_objects_glue.rs` and `native_lights_glue.rs` (`RunPass`), `light_gpu.rs` (`LightGpu::stereo_ready`, `stereo_uniforms_layout`), `crates/platform/gfx/src/context.rs` (the feature and view count). Tests: `crates/rewrites/native-render/tests/stereo_gpu.rs`, `crates/formats/shaders/tests/vsh.rs`, `stereo::single_pass::tests`.
 Switch: none.
 
 The stereo draw ([vr-head-look.md](../../extensions/game/vr-head-look.md), "The stereo draw") walks the whole frame once per eye (`frame_graph::walk_eyes`): every stage records, encodes and draws twice. A multiview pass draws both eyes from one recording: one draw call reaches both layers of a two-layer target, and the program picks its eye's camera by `@builtin(view_index)`. The rule: a stereo layer is texel for texel what the eye drawn alone gives.
@@ -55,7 +55,7 @@ A stereo program's fragment reads its eye for one thing: the Dynamic sun's block
 
 `SunBlock` (`XpsSun`) carries the fragment-to-world rows of two eyes: `inverse`, `offset`, `pixel` for view 0 and `right_*` for view 1. `xps_sun_world` picks by `xps_eye`; the cascades, splits and light are the eyes' shared ones (fitted to the cover, `GpuWorld::sun_frame`). The world stage's `record_stereo` builds the block from the left eye's view and the right's (`single_pass::set_second_eye`, set by the run), written once ahead of the run's draws. The objects' `sun_receive` and the world's lightmap stage read the same block.
 
-The light passes after the run (`lights`, Dynamic's local-light receivers) walk each eye with `xps_eye` 0, so the right eye's walk needs its rows first: `sun_frame` stashes the block with the eyes swapped (`stash_right_sun`) and the run writes it with `write_right_sun` after the left eye's submits, before the right eye's.
+The stages that stay per eye and read the block (the shadowed light passes, Dynamic's local-light receivers that cannot join) walk each eye with `xps_eye` 0, so the right eye's walk needs its rows first: `sun_frame` stashes the block both ways (`stash_sun`: both eyes with the left's first, and the eyes swapped). The walk writes the swapped one (`write_right_sun`) after the left eye's submits and before the right eye's, and the both-eyes one (`write_both_sun`) before each run after the first, which reads it again.
 
 ## What can go single-pass, and what blocks it
 
@@ -65,14 +65,18 @@ A stage can join a multiview pass when everything it reads per eye comes from `E
 |---|---|---|
 | `world` (`native_world_glue::WorldPass`) | view rows: read from the eye block by `vs_stereo`; the Dynamic sun's rows by `fs_stereo`; cull: once against the eyes' union (`immersive::stereo_cull_camera`), no occlusion pyramid in the run | single-pass under Retail, Vibey and Dynamic lighting. Per eye with texaccum |
 | `objects` (`ObjectsPass`, `object_program_gpu::issued`) | `c[0..18]` read from the eye block by `vs_stereo`; the sun's rows by `fs_stereo` | single-pass (`LitObjects::stereo_ready`), under Dynamic lighting when the run's world stage wrote the sun's block (`single_pass::sun_block_stereo`). Per eye with a first-person aux depth, texaccum, a scene copy, a camera draw, or Dynamic lighting with no world stage in the run |
-| `lights` (Vibey's local lights, Dynamic's receivers and their shadow lookups) | the eye's depth and colour, `xps_sun`'s rows by `xps_eye` 0 | per eye: the passes sample the scene depth as a 2D texture and compile outside a stereo scope |
-| `layers`, `lights`, `decals`, `fog`, `water` | as `objects`; several take `t.depth.texture()` and make their own views or copies | each texture peek made layer-aware |
+| `lights` (`RunPass`: Vibey's local lights, Dynamic's receivers) | `c[0..18]` read from the eye block by `vs_stereo` (the passes compile in a stereo scope, `light_look::compile`, `shadow_look::compile`); the sun's rows by `fs_stereo` (`xps_eye`) for a local receiver | single-pass (`RunPass::stereo`) when every pass has its multiview pipeline (`LightGpu::stereo_ready`) and, for a Dynamic receiver, the run's world stage wrote the sun's block. The passes sample no scene depth: the light's volume is drawn against the attachment's own depth. Per eye with render target 1 sampled in place, a shader gel's target, a shadow sequence (its caster run draws on target 9, its receivers compare the map it froze), the light probe, or a first-person part (its auxiliary depth puts its own `c[0..3]` in the uniforms) |
+| `layers`, `decals`, `fog`, `water` | as `objects`; several take `t.depth.texture()` and make their own views or copies | each texture peek made layer-aware |
 | `contact occlusion`, `smaa`, `glamour`, reflections' march | screen space over the eye's own colour and depth | stay per eye, on `Layered::layers[n]` |
 | HUD overlay | each eye's HUD placement | already drawn once into the HUD layer when the HUD is its own layer |
 
 ### The frame graph's run
 
-On a `MULTIVIEW` device, `walk_eyes` asks `stereo_run::run` for the run: the first stage of the first game view on the scene targets whose `Stage::stereo` says yes, and the stages after it that do too (a bind of the scene targets continues it). No run means the per-eye walk, the fallback on every device without the feature. The capability picks it; there is no switch.
+On a `MULTIVIEW` device, `walk_eyes` asks `stereo_run::run` for the runs: each run is a stage of the first game view on the scene targets whose `Stage::stereo` says yes and the stages after it that do too (a bind of the scene targets continues it; a stage this walk does not draw, for another lighting or cone setting, is passed over).
+
+A frame has several runs where stages that stay per eye sit between the stages that join: the light passes come after the decals and the layers of the opaque block, so they are a run of their own. A run after the first needs `MIN_LATER_RUN` stages, since each run copies both eyes' colour and depth in and out.
+
+No run means the per-eye walk, the fallback on every device without the feature. The capability picks it; there is no switch.
 
 ```
  left eye  ── ops before ──▶ submit
@@ -80,11 +84,14 @@ On a `MULTIVIEW` device, `walk_eyes` asks `stereo_run::run` for the run: the fir
                              (or the frame's clear, nothing drawn yet)
                              run: one multiview pass per stage
                              copy each layer back to its eye ─▶ submit
+ per later run:
+ left eye  ── ops between ─▶ submit
+ right eye ── ops between ─▶ submit, then the run as above
  left eye  ── ops after ───▶ finish
- right eye ── ops after ───▶ finish (its report counts the run)
+ right eye ── ops after ───▶ finish (its report counts the runs)
 ```
 
-The left eye's scene targets hold the run's two layers (`Targets::stereo_layers`). Every stage after the run reads its eye's own colour and depth as before, so the stages that stay per eye need no layer views. The run ends at the first op the graph's own work follows (contact shadows, the reflections' copy, the edge pass).
+The left eye's scene targets hold the runs' two layers (`Targets::stereo_layers`). Every stage between and after the runs reads its eye's own colour and depth as before, so the stages that stay per eye need no layer views. A run ends at the first op the graph's own work follows (contact shadows, the reflections' copy, the edge pass).
 
 ## Computed once per two-eye draw
 
@@ -105,4 +112,5 @@ Before `take_offer` kept the draw's offer, the first eye took it and the second 
 
 - The multiview pass on the M1 Max and the Quest stream: the GPU tests run where the adapter offers `MULTIVIEW`.
 - The Dynamic sun in the multiview pass (`fs_stereo`, the two-eye block, the right-first write): written against `tests/stereo_gpu.rs` (`a_dynamic_lit_world_draw_in_stereo_equals_two_single_eye_draws`), not yet run on a GPU.
+- The lights stage's run (`RunPass::stereo`, the second run, the both-eyes sun write between runs) and `a_light_draw_in_stereo_equals_two_single_eye_draws`: written without a GPU run.
 - The saving of a stage moved to the multiview pass. The 1080p and 4K stage times ([notes/2026-12-03-gpu-stage-times.md](notes/2026-12-03-gpu-stage-times.md)) have `world` and `objects` scaling little with pixels, so their second-eye time is the candidate: about 2.3 ms and 1.6 ms a frame at 4K.

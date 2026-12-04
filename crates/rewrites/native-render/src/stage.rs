@@ -371,10 +371,17 @@ pub trait Stage: Send {
     /// Whether the stage can draw both eyes of a stereo draw in one
     /// multiview pass ([`Stage::record_stereo`],
     /// docs/rewrites/native-render/stereo-single-pass.md) on attachments of
-    /// `formats` (colour, depth) on `device`, under `lighting`: every
-    /// per-eye input it reads is in the eye block. Asked before the frame
-    /// is walked; a stage that says no is walked once per eye.
-    fn stereo(&mut self, _device: &wgpu::Device, _formats: (wgpu::TextureFormat, wgpu::TextureFormat), _lighting: Lighting) -> bool {
+    /// `formats` (colour, depth) on `device`, under `lighting` (with the
+    /// Sharp shadow edge when `sharp_shadows`): every per-eye input it
+    /// reads is in the eye block. Asked before the frame is walked; a stage
+    /// that says no is walked once per eye.
+    fn stereo(
+        &mut self,
+        _device: &wgpu::Device,
+        _formats: (wgpu::TextureFormat, wgpu::TextureFormat),
+        _lighting: Lighting,
+        _sharp_shadows: bool,
+    ) -> bool {
         false
     }
 

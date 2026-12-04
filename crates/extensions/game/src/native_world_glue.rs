@@ -1116,7 +1116,7 @@ impl native_render::stage::Stage for WorldPass {
     /// is, the eyes are walked apart.
     fn stereo(
         &mut self, device: &wgpu::Device, (color, depth): (wgpu::TextureFormat, wgpu::TextureFormat),
-        lighting: native_render::lighting::Lighting,
+        lighting: native_render::lighting::Lighting, _sharp_shadows: bool,
     ) -> bool {
         if self.selection.texaccum.is_some() {
             return false;

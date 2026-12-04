@@ -1608,6 +1608,60 @@ impl Stage for RunPass {
         self.cones
     }
 
+    /// Both eyes in one multiview pass (docs/rewrites/native-render/stereo-single-pass.md)
+    /// when every pass of the light reads its eye through the eye block and
+    /// its multiview pipelines are made: until then the eyes are walked
+    /// apart. A local receiver under Dynamic lighting also reads the sun's
+    /// block, which the run's world stage writes for both eyes
+    /// ([`native_render::stereo::single_pass::sun_block_stereo`]). Stays per
+    /// eye: render target 1 sampled in place, a shader gel's target, a
+    /// shadow sequence (its caster run draws on target 9, its receivers
+    /// compare the map it froze), the light probe, and a first-person part
+    /// (its auxiliary depth puts its own `c[0..3]` in the uniforms).
+    fn stereo(
+        &mut self, device: &wgpu::Device, (color, depth): (wgpu::TextureFormat, wgpu::TextureFormat),
+        lighting: native_render::lighting::Lighting, sharp_shadows: bool,
+    ) -> bool {
+        let light = &self.light;
+        if light.draws.is_empty()
+            || light.samples_target1()
+            || light.binding.is_some()
+            || light.caster_map.is_some()
+            || light.frozen.is_some()
+            || native_render::light_probe::armed()
+            || light.draws.iter().any(|p| p.model.as_ref().is_some_and(|m| m.aux_depth.is_some()))
+        {
+            return false;
+        }
+        let receiving = light.local.is_some();
+        let sun = lighting == native_render::lighting::Lighting::Dynamic && native_render::stereo::single_pass::sun_block_stereo();
+        let _multiview = native_render::program::multiview_scope();
+        light.draws.iter().all(|p| {
+            let compiled = match p.compiled.local.as_ref().filter(|_| receiving) {
+                Some(local) if sun => &**local,
+                Some(_) => return false,
+                None => &**p.compiled.edge(sharp_shadows),
+            };
+            let layout = match &p.model {
+                Some(m) => match m.geometry(device) {
+                    Some(geometry) => Some(geometry.layout),
+                    None => return false,
+                },
+                None => None,
+            };
+            let Ok(mut gpu) = compiled.gpu.try_lock() else { return false };
+            gpu.stereo_ready(device, color, depth, p.cull(), layout)
+        })
+    }
+
+    /// [`Self::record`] for both eyes: the same packets, drawn by the
+    /// multiview pipelines in the pass the frame graph opens on the
+    /// two-layer targets.
+    fn record_stereo(&mut self, t: &gfx::external::ExternalAttachments, view: &native_render::program::ViewInputs) -> StageWork {
+        let _multiview = native_render::program::multiview_scope();
+        self.record(t, view)
+    }
+
     fn record(&mut self, t: &gfx::external::ExternalAttachments, view: &native_render::program::ViewInputs) -> StageWork {
         match self.draws(t, view) {
             Ok(draws) => self.probed(t, view, draws),

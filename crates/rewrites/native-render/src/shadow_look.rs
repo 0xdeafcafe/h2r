@@ -293,6 +293,9 @@ fn compile(
     sharp: bool,
     view: ViewGiven,
 ) -> Result<LightProgram, String> {
+    // The receivers draw both eyes in one multiview pass where the run
+    // takes them (docs/rewrites/native-render/stereo-single-pass.md).
+    let _stereo = crate::program::stereo_scope();
     let t = translate_pass(&PassParts {
         microcode,
         pixel_shader: &look.pixel_shader,
@@ -391,6 +394,7 @@ fn compile(
         fog: look.fog,
         reads_c18,
         animation: None,
+        stereo_entry: t.vertex_shader.stereo_entry,
         wgsl: t.wgsl,
         stages: look.textures,
         samplers: t.samplers,

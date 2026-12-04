@@ -2714,7 +2714,7 @@ impl native_render::stage::Stage for ObjectsPass {
     /// apart.
     fn stereo(
         &mut self, device: &wgpu::Device, (color, depth): (wgpu::TextureFormat, wgpu::TextureFormat),
-        lighting: native_render::lighting::Lighting,
+        lighting: native_render::lighting::Lighting, _sharp_shadows: bool,
     ) -> bool {
         let sun_unshared = lighting == native_render::lighting::Lighting::Dynamic
             && !native_render::stereo::single_pass::sun_block_stereo();

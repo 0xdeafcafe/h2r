@@ -290,6 +290,9 @@ pub struct LightGpu {
     shared_views: bool,
     pub program: Arc<LightProgram>,
     archive: crate::pipelines::Pipelines,
+    /// The module has the `vs_stereo` entry: its multiview pipelines can be
+    /// made.
+    stereo: bool,
     textures_layout: wgpu::BindGroupLayout,
     samplers: [wgpu::Sampler; 4],
     stage_views: [Option<wgpu::TextureView>; 4],
@@ -317,6 +320,8 @@ type PipelineFor = (
     wgpu::TextureFormat,
     Option<Cull>,
     Option<u64>,
+    // Both eyes in one multiview pass ([`crate::program::multiview_scope`]).
+    bool,
 );
 
 /// A model section's vertex buffer layout for the light passes: each
@@ -484,10 +489,14 @@ impl LightGpu {
                 stage_views[n] = Some(texture(device, queue, &image, "native light stage"));
             }
         }
+        // Where the device draws multiview the module also has the stereo
+        // entries (docs/rewrites/native-render/stereo-single-pass.md).
+        let source = crate::stereo::single_pass::program_source(device, &program.wgsl, program.stereo_entry.as_deref());
+        let stereo = program.stereo_entry.is_some() && crate::stereo::single_pass::multiview(device);
         let module = gfx::program::validated_resource(device, || {
             device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("native light pass"),
-                source: wgpu::ShaderSource::Wgsl(program.wgsl.clone().into()),
+                source: wgpu::ShaderSource::Wgsl(source.as_ref().into()),
             })
         })?;
         let mut entries = Vec::new();
@@ -546,13 +555,13 @@ impl LightGpu {
             vs_entry: "vs_main".into(),
             fs_entry: "fs_main".into(),
         };
-        let archive =
-            crate::pipelines::Pipelines::new(device, &program.wgsl, shader, "native light pass");
+        let archive = crate::pipelines::Pipelines::new(device, &source, shader, "native light pass");
         Some(Self {
             retained: None,
             shared_views: false,
             program,
             archive,
+            stereo,
             textures_layout,
             samplers,
             stage_views,
@@ -632,6 +641,27 @@ impl LightGpu {
         })
     }
 
+    /// Whether the pass's multiview pipeline for these target formats, cull
+    /// and vertex layout is made (requested if not): the stereo run takes the
+    /// pass only then ([`crate::stage::Stage::stereo`]); until then its eyes
+    /// are walked apart.
+    pub fn stereo_ready(
+        &mut self,
+        device: &wgpu::Device,
+        color: wgpu::TextureFormat,
+        depth: wgpu::TextureFormat,
+        cull: Option<Cull>,
+        model: Option<&ModelLayout>,
+    ) -> bool {
+        let _multiview = crate::program::multiview_scope();
+        self.stereo
+            && self
+                .pipeline(device, color, depth, cull, model)
+                .1
+                .previous_frame()
+                .is_some_and(|pipeline| pipeline.is_some())
+    }
+
     /// Makes the pipeline for these target formats, with the pass's own
     /// blend, depth and cull state, over the world's vertices or a
     /// model's (`model`), once; with the state a packet describes it by.
@@ -644,8 +674,9 @@ impl LightGpu {
         model: Option<&ModelLayout>,
     ) -> &(Arc<PipelineKey>, Arc<PendingPipeline>) {
         let s = self.program.state;
+        let multiview = crate::program::drawing_multiview();
         self.pipelines
-            .entry((color, depth, cull, model.map(|m| m.id)))
+            .entry((color, depth, cull, model.map(|m| m.id), multiview))
             .or_insert_with(|| {
                 let (stride, attributes) = match model {
                     Some(m) => (m.stride, m.attributes.clone()),
@@ -688,7 +719,7 @@ impl LightGpu {
                     depth_stencil: Some(depth_stencil),
                     color_target,
                     samples: 1,
-                    multiview: false,
+                    multiview,
                 };
                 let pipeline = self.archive.request(device, &key);
                 (Arc::new(key), pipeline)
@@ -726,6 +757,18 @@ pub fn uniforms_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("native light uniforms"),
         entries: &uniforms_layout_entries(),
+    })
+}
+
+/// The light passes' uniforms group: [`uniforms_layout`]'s blocks and the
+/// stereo eye block, which only a program's `vs_stereo` reads
+/// (docs/rewrites/native-render/stereo-single-pass.md). Every run's group
+/// binds the device's eye buffer ([`LightSet::draws`]).
+pub fn stereo_uniforms_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    let [vertex, pixel] = uniforms_layout_entries();
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("native light uniforms"),
+        entries: &[vertex, pixel, crate::stereo::single_pass::eye_layout_entry()],
     })
 }
 
@@ -939,7 +982,7 @@ impl LightSet {
                 normalization: normalization.map(|i| i.view(device, queue)),
                 attenuation: attenuation.map(|i| i.view(device, queue)),
             },
-            uniforms_layout: uniforms_layout(device),
+            uniforms_layout: stereo_uniforms_layout(device),
             gels: HashMap::new(),
         }
     }
@@ -1122,9 +1165,13 @@ impl LightSet {
             let mut resident = true;
             let mut pass = if self.retained { d.gpu.lock().ok()? } else { d.gpu.try_lock().ok()? };
             let model = d.model.as_ref().map(|m| m.layout);
+            let multiview = crate::program::drawing_multiview();
+            if multiview && !pass.stereo {
+                return None;
+            }
             resident &= pass
                 .pipelines
-                .contains_key(&(color, depth, d.cull, model.map(|m| m.id)));
+                .contains_key(&(color, depth, d.cull, model.map(|m| m.id), multiview));
             let pipeline = pass.pipeline(device, color, depth, d.cull, model).clone();
             pipeline.1.previous_frame()?.as_ref()?;
             let (textures, made) = self.texture_group(device, d, &mut pass)?;
@@ -1137,12 +1184,14 @@ impl LightSet {
             });
         }
         // Pooled per submission slot: steady frames copy only changed rows.
-        let uniforms = uploads.resident_uniform_run(
+        let eyes = crate::stereo::single_pass::eye_buffer(device);
+        let uniforms = uploads.resident_uniform_run_with(
             device,
             queue,
             &self.uniforms_layout,
             [VertexUniforms::SIZE, PixelUniforms::SIZE],
             ready.len(),
+            Some((crate::stereo::single_pass::EYE_VIEWS_BINDING, &eyes)),
             |i, v, p| {
                 let (vertex, pixel) = ready[i].draw.uniforms(view);
                 vertex.write_bytes(v);
@@ -1405,6 +1454,7 @@ mod tests {
         assert_eq!(set.textures.attenuation, other_view.textures.attenuation);
 
         let program = LightProgram {
+            stereo_entry: None,
             wgsl: "
                 @vertex fn vs_main() -> @builtin(position) vec4f { return vec4f(0.0, 0.0, 0.0, 1.0); }
                 @fragment fn fs_main() -> @location(0) vec4f { return vec4f(1.0); }
@@ -1552,6 +1602,7 @@ mod tests {
         let mut pixel = PixelUniforms::default();
         pixel.c0[0] = colour;
         LightProgram {
+            stereo_entry: None,
             wgsl: "
                 struct P { c: vec4f }
                 @group(0) @binding(1) var<uniform> u: P;
@@ -2028,6 +2079,7 @@ mod tests {
         const SIZE: u32 = 4;
         let set = LightSet::new(device, queue, None, None);
         let program = LightProgram {
+            stereo_entry: None,
             wgsl: "
                 @group(1) @binding(0) var map: texture_2d<f32>;
                 @group(1) @binding(1) var map_sampler: sampler;
