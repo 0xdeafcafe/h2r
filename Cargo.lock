@@ -2929,6 +2929,7 @@ dependencies = [
  "audio",
  "background",
  "bink-hle",
+ "blockout-build",
  "bots",
  "canvas-fit",
  "chrono",

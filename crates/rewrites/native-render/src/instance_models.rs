@@ -192,7 +192,7 @@ mod tests {
     #[test]
     fn each_material_is_a_draw_and_names_are_shared_across_instances() {
         let mut faces = box_faces("a");
-        faces[0].material = "b".into();
+        faces[5].material = "b".into();
         let built = build(&[Solid { faces }, Solid { faces: box_faces("b") }]);
         assert_eq!(built.materials, ["a", "b"]);
         let mut by: Vec<_> = built.model.draws.iter().map(|d| (d.material, d.index_count)).collect();

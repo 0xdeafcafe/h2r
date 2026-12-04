@@ -129,7 +129,7 @@ fn moving_or_resizing_a_built_brush_is_an_instance_and_its_old_collision_going()
         let mut after = before.clone();
         let i = first_structure(&after);
         if resize {
-            after.brushes[i].size[0] += 16;
+            after.brushes[i].size[0] -= 16;
         } else {
             after.brushes[i].at[0] += 1.0;
         }

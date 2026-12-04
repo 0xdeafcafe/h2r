@@ -163,7 +163,9 @@ fn a_local_provider_runs_one_job_at_a_time() {
     h.add_provider(Arc::new(p));
     let a = h.submit(Request::new(Kind::Speech, "local", "one"), false).unwrap();
     let b = h.submit(Request::new(Kind::Speech, "local", "two"), false).unwrap();
-    until("first running", || h.job(a).unwrap().state == JobState::Running);
+    // The jobs' threads race for the one slot: whichever wins runs, the other waits.
+    until("one running", || [a, b].iter().any(|id| h.job(*id).unwrap().state == JobState::Running));
+    let (a, b) = if h.job(a).unwrap().state == JobState::Running { (a, b) } else { (b, a) };
     assert_eq!(h.job(b).unwrap().state, JobState::Queued);
     // A queued job is cancelled at once.
     assert!(h.cancel(b).unwrap());

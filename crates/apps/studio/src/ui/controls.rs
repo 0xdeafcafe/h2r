@@ -571,6 +571,11 @@ pub fn check_glyphs(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String
 mod tests {
     use super::*;
 
+    /// A rect as (x, y, w, h); the right and bottom edges are the sums.
+    fn rect(x: f32, y: f32, w: f32, h: f32) -> [f32; 4] {
+        [x, y, x + w, y + h]
+    }
+
     fn d(kind: Kind, label: &str, window: &str) -> Drawn {
         Drawn { kind, label: label.into(), shown: visible(label).into(), window: window.into() }
     }
@@ -612,7 +617,7 @@ mod tests {
     fn a_handle_under_a_label_is_found_but_two_handles_are_not() {
         let r = |x: f32, y: f32| [x, y, x + 8.0, y + 8.0];
         let handle = |rect| OverlayText { text: format!("{BLOCK}face handle"), rect };
-        let label = OverlayText { text: "stand 72 u".into(), rect: [0.0, 0.0, 60.0, 14.0] };
+        let label = OverlayText { text: "stand 72 u".into(), rect: rect(0.0, 0.0, 60.0, 14.0) };
         assert_eq!(check_overlay(&[label.clone(), handle(r(20.0, 4.0))], None).len(), 1);
         assert!(check_overlay(&[handle(r(0.0, 0.0)), handle(r(2.0, 2.0))], None).is_empty());
     }
