@@ -1,0 +1,437 @@
+//! The Halo 1 store on invented maps and tags: one test per row of
+//! "Sources and dedup" (docs/tools/h1/asset-store.md), level entries, the
+//! revision. No game data.
+
+use std::collections::BTreeMap;
+use std::io::Cursor;
+use std::path::Path;
+
+use h1map::testing::{Opts, build, campaign_disc};
+use h1store::sources::{ce_sources, disc_sources, plan};
+use h1store::{
+    Action, Error, Inputs, InputsHash, LevelEntry, LevelKind, Outcome, Source, SourceKind, Store,
+    key,
+};
+use map::FourCC;
+use tags::repo::{Body, LooseTag, Node, TagKey, Tree, Value};
+
+fn g(s: &[u8; 4]) -> FourCC {
+    FourCC(*s)
+}
+
+/// A tag whose one element holds `marker` and names `refs`.
+fn tag(k: &TagKey, marker: u8, refs: &[&TagKey]) -> LooseTag {
+    let mut bytes = vec![0u8; 4 * refs.len() + 4];
+    let last = bytes.len() - 1;
+    bytes[last] = marker;
+    LooseTag {
+        key: k.clone(),
+        body: Body::Tree(Tree {
+            nodes: vec![Node {
+                bytes,
+                count: 1,
+                size: 4 * refs.len() as u32 + 4,
+                align: 4,
+                fields: refs
+                    .iter()
+                    .enumerate()
+                    .map(|(i, r)| (4 * i as u32, Value::Ref((*r).clone())))
+                    .collect(),
+            }],
+            ..Tree::default()
+        }),
+    }
+}
+
+fn src(kind: SourceKind, stem: &str) -> Source {
+    Source {
+        kind,
+        stem: stem.into(),
+        level: LevelKind::Multiplayer,
+        file: None,
+    }
+}
+
+fn h(n: u8) -> InputsHash {
+    Inputs::new(1).source(&[n]).finish()
+}
+
+fn open() -> (tempfile::TempDir, Store) {
+    let d = tempfile::tempdir().unwrap();
+    let s = Store::open(d.path()).unwrap();
+    (d, s)
+}
+
+fn k(p: &str) -> TagKey {
+    key::key(g(b"bitm"), p).unwrap()
+}
+
+// ---- tag paths -----------------------------------------------------------
+
+#[test]
+fn keys_follow_the_tag_path_table() {
+    let k = key::key(g(b"bitm"), "levels\\a10\\bitmaps\\sky").unwrap();
+    assert_eq!(k.path, "halo1\\levels\\a10\\bitmaps\\sky");
+    assert!(key::is_halo1(&k));
+    assert_eq!(key::source_path(&k), Some("levels\\a10\\bitmaps\\sky"));
+    let p = key::part(g(b"mode"), "vehicles\\x\\x", "lod1").unwrap();
+    assert_eq!(p.path, "halo1\\vehicles\\x\\x\\lod1");
+    // The same path in two groups is two keys: one file per group.
+    assert_ne!(key::key(g(b"mode"), "a\\b").unwrap(), key::key(g(b"coll"), "a\\b").unwrap());
+    for bad in ["", "A\\b", "a/b", "halo1\\a", "a\\\\b", "a\\..\\b", "a\tb"] {
+        assert!(
+            matches!(key::key(g(b"bitm"), bad), Err(Error::BadPath { .. })),
+            "{bad:?}"
+        );
+    }
+}
+
+#[test]
+fn a_key_outside_halo1_is_refused() {
+    let (_d, mut s) = open();
+    let h2 = TagKey::new(g(b"bitm"), "globals\\x");
+    let e = s
+        .put(&src(SourceKind::Disc, "a10"), 1, &tag(&h2, 1, &[]), h(1))
+        .unwrap_err();
+    assert!(matches!(e, Error::NotHalo1(_)), "{e}");
+}
+
+// ---- sources and order ---------------------------------------------------
+
+fn invented_disc() -> h1map::disc::Disc {
+    let mut iso = xiso::Xiso::open(Cursor::new(campaign_disc())).unwrap();
+    h1map::disc::Disc::open(&mut iso).unwrap()
+}
+
+fn write_ce(dir: &Path, name: &str, multiplayer: bool) {
+    let mut file = build(&Opts {
+        ce: true,
+        ..Opts::default()
+    })
+    .file;
+    file[0x60] = u8::from(multiplayer);
+    std::fs::write(dir.join(name), file).unwrap();
+}
+
+#[test]
+fn source_order_is_disc_campaign_then_multiplayer_then_ce_by_name() {
+    let disc = disc_sources(&invented_disc()).unwrap();
+    let d = tempfile::tempdir().unwrap();
+    write_ce(d.path(), "zeta.map", true);
+    write_ce(d.path(), "alpha.map", true);
+    // The disc has bloodgulch; a CE map of that name is skipped and reported.
+    write_ce(d.path(), "bloodgulch.map", true);
+    // Resource maps and the UI map are not levels.
+    std::fs::write(d.path().join("bitmaps.map"), b"not read").unwrap();
+    std::fs::write(d.path().join("loc.map"), b"not read").unwrap();
+    std::fs::write(d.path().join("readme.txt"), b"x").unwrap();
+    let ce = ce_sources(d.path()).unwrap();
+    assert_eq!(ce.len(), 3);
+    let p = plan(disc.clone(), ce);
+    let order: Vec<String> = p
+        .sources
+        .iter()
+        .map(|s| format!("{}:{}", s.kind.as_str(), s.stem))
+        .collect();
+    let mut want: Vec<String> = h1map::disc::CAMPAIGN_LEVELS
+        .iter()
+        .map(|l| format!("disc:{l}"))
+        .collect();
+    want.extend(["disc:bloodgulch".into(), "ce:alpha".into(), "ce:zeta".into()]);
+    assert_eq!(order, want);
+    assert_eq!(p.skipped.len(), 1);
+    assert_eq!(p.skipped[0].stem, "bloodgulch");
+    assert!(p.skipped[0].why.contains("disc"), "{}", p.skipped[0].why);
+    assert!(p.sources[..10].iter().all(|s| s.level == LevelKind::Campaign));
+}
+
+#[test]
+fn a_file_that_is_not_custom_edition_is_a_named_error() {
+    let d = tempfile::tempdir().unwrap();
+    let mut file = build(&Opts::default()).file;
+    file[0x60] = 1;
+    std::fs::write(d.path().join("xbox.map"), file).unwrap();
+    let e = ce_sources(d.path()).unwrap_err();
+    assert!(matches!(&e, Error::NotCustomEdition { file, .. } if file == "xbox.map"), "{e}");
+}
+
+#[test]
+fn a_disc_without_a_campaign_map_is_a_named_error() {
+    let mut disc = invented_disc();
+    disc.maps.retain(|m| h1map::disc::map_stem(m) != "c20");
+    let e = disc_sources(&disc).unwrap_err();
+    assert!(matches!(&e, Error::NoCampaignMap(l) if l == "c20"), "{e}");
+}
+
+// ---- dedup rows ----------------------------------------------------------
+
+#[test]
+fn row_a_key_seen_before_with_the_same_inputs_is_not_converted_again() {
+    let (_d, mut s) = open();
+    let a = src(SourceKind::Disc, "a10");
+    let b = src(SourceKind::Disc, "a30");
+    let key = k("shared\\sky");
+    assert_eq!(s.decide(&key, &a, h(1)).unwrap(), Action::Convert);
+    assert_eq!(s.put(&a, 1, &tag(&key, 1, &[]), h(1)).unwrap(), Outcome::New);
+    assert_eq!(
+        s.decide(&key, &b, h(1)).unwrap(),
+        Action::Reuse { variant: None }
+    );
+    assert_eq!(
+        s.put(&b, 1, &tag(&key, 1, &[]), h(1)).unwrap(),
+        Outcome::Reused { variant: None }
+    );
+    assert_eq!(s.entries(&key).len(), 1);
+    assert_eq!(s.entries(&key)[0].map, "a10");
+}
+
+#[test]
+fn row_same_kind_other_inputs_is_a_variant_named_for_that_level() {
+    let (_d, mut s) = open();
+    let a = src(SourceKind::Disc, "a10");
+    let b = src(SourceKind::Disc, "a30");
+    let key = k("shared\\sky");
+    s.put(&a, 1, &tag(&key, 1, &[]), h(1)).unwrap();
+    let Outcome::Variant(v) = s.put(&b, 1, &tag(&key, 2, &[]), h(2)).unwrap() else {
+        panic!("want a variant");
+    };
+    let main = s.repo().path_of(&key, None);
+    let var = s.repo().path_of(&key, Some(&v));
+    assert!(main.exists() && var.exists() && main != var);
+    assert!(var.to_string_lossy().contains('~'));
+    // Met again with those inputs: reused, naming the variant.
+    assert_eq!(
+        s.decide(&key, &b, h(2)).unwrap(),
+        Action::Reuse { variant: Some(v) }
+    );
+}
+
+#[test]
+fn row_a_key_the_disc_holds_met_in_a_ce_map_is_the_discs() {
+    let (_d, mut s) = open();
+    let disc = src(SourceKind::Disc, "bloodgulch");
+    let ce = src(SourceKind::CustomEdition, "timberland");
+    let key = k("shared\\sky");
+    s.put(&disc, 1, &tag(&key, 1, &[]), h(1)).unwrap();
+    // Whatever the inputs: Xbox and CE bytes differ, the disc wins by key.
+    assert_eq!(s.decide(&key, &ce, h(9)).unwrap(), Action::DiscWins);
+    assert_eq!(
+        s.put(&ce, 1, &tag(&key, 9, &[]), h(9)).unwrap(),
+        Outcome::DiscWins
+    );
+    assert_eq!(s.disc_wins("timberland"), 2);
+    assert_eq!(s.entries(&key).len(), 1);
+    assert_eq!(s.entries(&key)[0].source, SourceKind::Disc);
+    // The stored tag is still the disc's.
+    let stored = tags::repo::TagSource::read(s.repo(), &key).unwrap().unwrap();
+    assert_eq!(stored, tag(&key, 1, &[]));
+}
+
+#[test]
+fn row_a_key_only_ce_holds_is_converted_and_stored_as_main() {
+    let (_d, mut s) = open();
+    let ce = src(SourceKind::CustomEdition, "timberland");
+    let key = k("levels\\timberland\\sky");
+    assert_eq!(s.decide(&key, &ce, h(5)).unwrap(), Action::Convert);
+    assert_eq!(s.put(&ce, 1, &tag(&key, 5, &[]), h(5)).unwrap(), Outcome::New);
+    assert!(s.repo().path_of(&key, None).exists());
+    assert_eq!(s.entries(&key)[0].source, SourceKind::CustomEdition);
+    assert_eq!(s.entries(&key)[0].variant, None);
+    // A second CE map reaching it with the same inputs reuses it.
+    let ce2 = src(SourceKind::CustomEdition, "dangercanyon");
+    assert_eq!(
+        s.decide(&key, &ce2, h(5)).unwrap(),
+        Action::Reuse { variant: None }
+    );
+}
+
+#[test]
+fn the_disc_after_ce_is_a_named_order_error() {
+    let (_d, mut s) = open();
+    let key = k("only\\ce");
+    s.put(&src(SourceKind::CustomEdition, "x"), 1, &tag(&key, 1, &[]), h(1))
+        .unwrap();
+    let e = s.decide(&key, &src(SourceKind::Disc, "a10"), h(1)).unwrap_err();
+    assert!(matches!(e, Error::SourceOrder { .. }), "{e}");
+    assert!(e.to_string().contains("a10") && e.to_string().contains("only\\ce"), "{e}");
+}
+
+#[test]
+fn the_inputs_hash_moves_with_each_part() {
+    let t = TagKey::new(g(b"shad"), "shaders\\template");
+    let base = || Inputs::new(1).source(b"abc").inlined("p\\q", b"def").template(&t, &[7; 32]);
+    assert_eq!(base().finish(), base().finish());
+    assert_ne!(base().finish(), Inputs::new(2).source(b"abc").inlined("p\\q", b"def").template(&t, &[7; 32]).finish());
+    assert_ne!(base().finish(), Inputs::new(1).source(b"abd").inlined("p\\q", b"def").template(&t, &[7; 32]).finish());
+    assert_ne!(base().finish(), Inputs::new(1).source(b"abc").inlined("p\\q", b"deg").template(&t, &[7; 32]).finish());
+    assert_ne!(base().finish(), Inputs::new(1).source(b"abc").inlined("p\\q", b"def").template(&t, &[8; 32]).finish());
+    // Framing: moving a byte between parts is a different hash.
+    assert_ne!(
+        Inputs::new(1).source(b"ab").inlined("p", b"c").finish(),
+        Inputs::new(1).source(b"a").inlined("p", b"bc").finish()
+    );
+    let x = base().finish();
+    assert_eq!(InputsHash::parse(&x.hex()), Some(x));
+}
+
+// ---- level entries -------------------------------------------------------
+
+fn entry(stem: &str, scenario: &TagKey) -> LevelEntry {
+    LevelEntry {
+        stem: stem.into(),
+        kind: LevelKind::Multiplayer,
+        source: SourceKind::Disc,
+        sandbox: "halo1".into(),
+        scenario: scenario.clone(),
+        variants: BTreeMap::new(),
+    }
+}
+
+/// A scenario naming a sky and a shared bitmap.
+fn level(s: &mut Store, stem: &str, source: &Source, n: u8) -> (TagKey, TagKey, TagKey) {
+    let scnr = key::key(g(b"scnr"), &format!("levels\\{stem}\\{stem}")).unwrap();
+    let sky = k(&format!("levels\\{stem}\\sky"));
+    let shared = k("shared\\bitmap");
+    s.put(source, 1, &tag(&shared, 1, &[]), h(1)).unwrap();
+    s.put(source, 1, &tag(&sky, n, &[&shared]), h(10 + n)).unwrap();
+    s.put(source, 1, &tag(&scnr, n, &[&sky]), h(20 + n)).unwrap();
+    (scnr, sky, shared)
+}
+
+#[test]
+fn a_level_entry_is_refused_while_a_key_of_its_closure_is_missing() {
+    let (_d, mut s) = open();
+    let a = src(SourceKind::Disc, "a10");
+    let scnr = key::key(g(b"scnr"), "levels\\a10\\a10").unwrap();
+    let sky = k("levels\\a10\\sky");
+    s.put(&a, 1, &tag(&scnr, 1, &[&sky]), h(1)).unwrap();
+    let e = s.add_level(entry("a10", &scnr)).unwrap_err();
+    let Error::Missing { map, keys } = &e else {
+        panic!("{e}");
+    };
+    assert_eq!(map, "a10");
+    assert_eq!(keys, &[(sky.clone(), scnr.clone())]);
+    assert!(e.to_string().contains("levels\\a10\\sky"), "{e}");
+    assert!(s.level("a10").is_none());
+    assert!(!s.root().join("halo1/levels/a10.toml").exists());
+    // The missing tag arrives: now it enters.
+    s.put(&a, 1, &tag(&sky, 1, &[]), h(2)).unwrap();
+    s.add_level(entry("a10", &scnr)).unwrap();
+    assert_eq!(s.level("a10").unwrap().scenario, scnr);
+    assert!(s.root().join("halo1/levels/a10.toml").exists());
+}
+
+#[test]
+fn a_level_whose_closure_reaches_an_errored_key_is_listed_and_others_import() {
+    let (_d, mut s) = open();
+    let a = src(SourceKind::Disc, "a10");
+    let b = src(SourceKind::Disc, "a30");
+    let (scnr_b, ..) = level(&mut s, "a30", &b, 2);
+    // a10's scenario names a tag no converter handles: recorded, not stored.
+    let scnr_a = key::key(g(b"scnr"), "levels\\a10\\a10").unwrap();
+    let sk = k("levels\\a10\\weird");
+    s.put(&a, 1, &tag(&scnr_a, 9, &[&sk]), h(99)).unwrap();
+    let err = s.record_unhandled("a10", &sk).unwrap();
+    assert_eq!(
+        err.to_string(),
+        "map a10: no converter handles halo1\\levels\\a10\\weird.bitm"
+    );
+    let e = s.add_level(entry("a10", &scnr_a)).unwrap_err();
+    assert!(matches!(&e, Error::Errored { map, keys } if map == "a10" && keys == &[sk.clone()]), "{e}");
+    s.add_level(entry("a30", &scnr_b)).unwrap();
+    assert!(s.level("a10").is_none());
+    assert!(s.level("a30").is_some());
+    assert!(s.is_errored(&sk));
+    let text = std::fs::read_to_string(s.root().join("halo1/errors.txt")).unwrap();
+    assert!(text.contains("error\ta10\tbitm\thalo1\\levels\\a10\\weird"), "{text}");
+    assert!(text.contains("refused\ta10\tbitm\thalo1\\levels\\a10\\weird"), "{text}");
+    assert_eq!(s.refused_levels()["a10"], vec![sk.clone()]);
+    // Reopening reads it all back.
+    let root = s.root().to_path_buf();
+    let s2 = Store::open(&root).unwrap();
+    assert_eq!(s2.refused_levels(), s.refused_levels());
+    assert!(s2.level("a30").is_some() && s2.level("a10").is_none());
+    assert_eq!(s2.revision(), s.revision());
+}
+
+#[test]
+fn a_level_entry_needs_its_scenario() {
+    let (_d, mut s) = open();
+    let scnr = key::key(g(b"scnr"), "levels\\a10\\a10").unwrap();
+    let e = s.add_level(entry("a10", &scnr)).unwrap_err();
+    assert!(matches!(e, Error::NoScenario { .. }), "{e}");
+}
+
+#[test]
+fn a_level_entry_names_its_variants_and_reads_them() {
+    let (_d, mut s) = open();
+    let a = src(SourceKind::Disc, "a10");
+    let b = src(SourceKind::Disc, "a30");
+    let (_, _, shared) = level(&mut s, "a10", &a, 1);
+    // a30 has its own bitmap by the same key: a variant, which names a
+    // key only the variant reaches.
+    let extra = k("shared\\only_in_variant");
+    let scnr = key::key(g(b"scnr"), "levels\\a30\\a30").unwrap();
+    s.put(&b, 1, &tag(&scnr, 1, &[&shared]), h(40)).unwrap();
+    let Outcome::Variant(v) = s.put(&b, 1, &tag(&shared, 7, &[&extra]), h(41)).unwrap() else {
+        panic!("variant");
+    };
+    // With the main file only, the level is fine; with the variant it misses `extra`.
+    let mut e = entry("a30", &scnr);
+    s.add_level(e.clone()).unwrap();
+    e.variants.insert(shared.clone(), v.clone());
+    let err = s.add_level(e.clone()).unwrap_err();
+    assert!(matches!(&err, Error::Missing { keys, .. } if keys[0].0 == extra), "{err}");
+    s.put(&b, 1, &tag(&extra, 3, &[]), h(42)).unwrap();
+    s.add_level(e.clone()).unwrap();
+    let again = Store::open(s.root()).unwrap();
+    assert_eq!(again.level("a30"), Some(&e));
+    assert_eq!(again.level("a30").unwrap().variants[&shared], v);
+}
+
+// ---- revision ------------------------------------------------------------
+
+#[test]
+fn revision_moves_when_a_tag_or_an_entry_changes_and_not_otherwise() {
+    let (_d, mut s) = open();
+    let a = src(SourceKind::Disc, "a10");
+    let b = src(SourceKind::Disc, "a30");
+    let r0 = s.revision().to_string();
+    let (scnr, ..) = level(&mut s, "a10", &a, 1);
+    s.commit().unwrap();
+    let r1 = s.revision().to_string();
+    assert_ne!(r0, r1, "new tags");
+    s.add_level(entry("a10", &scnr)).unwrap();
+    let r2 = s.revision().to_string();
+    assert_ne!(r1, r2, "a new entry");
+    // Reuse of every key, errors and sources: no change.
+    level(&mut s, "a10", &b, 1);
+    s.record_error("a30", &k("x\\y"), "boom").unwrap();
+    s.add_source(&b, "a30.map", &[3; 32], &["a30".into()]).unwrap();
+    s.commit().unwrap();
+    assert_eq!(s.revision(), r2);
+    assert_eq!(std::fs::read_to_string(s.root().join("halo1/revision")).unwrap(), r2);
+    // An edited entry moves it.
+    let mut e = entry("a10", &scnr);
+    e.sandbox = "halo2".into();
+    s.add_level(e).unwrap();
+    let r3 = s.revision().to_string();
+    assert_ne!(r2, r3);
+    // A changed tag (same key, other inputs) moves it.
+    let (_, sky, _) = level(&mut s, "a10", &b, 1);
+    s.put(&b, 1, &tag(&sky, 50, &[]), h(50)).unwrap();
+    s.commit().unwrap();
+    assert_ne!(s.revision(), r3);
+    // Reopened, the same.
+    assert_eq!(Store::open(s.root()).unwrap().revision(), s.revision());
+}
+
+#[test]
+fn sources_are_recorded_with_hash_and_levels() {
+    let (_d, mut s) = open();
+    let a = src(SourceKind::CustomEdition, "timberland");
+    s.add_source(&a, "timberland.map", &[0xab; 32], &["timberland".into()])
+        .unwrap();
+    let text = std::fs::read_to_string(s.root().join("halo1/sources.txt")).unwrap();
+    assert_eq!(text, format!("ce\t{}\ttimberland.map\ttimberland\n", "ab".repeat(32)));
+}

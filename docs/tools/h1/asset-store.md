@@ -1,7 +1,7 @@
 # Halo 1 in the tag store: assets once, levels built on load
 
-Status: Design. Nothing here is built; "What it replaces" names the code that does the job today, and "Slices" is the build order.
-Code: none yet. It stands on `crates/formats/tags/src/repo/` (`TagRepo`, `closure`, `build::to_tag_set`), `crates/tools/workspace/src/level.rs` (`assemble`, images by `LevelId`) and `crates/tools/h1map` (`H1Map`, Xbox and Custom Edition).
+Status: Design, slice 1 built. The store layout, source order, dedup rules, inputs hash, level entries and revision are `crates/tools/h1store`; the converters, sandbox table, build on load and settings are not. "What it replaces" names the code that does the job today, and "Slices" is the build order.
+Code: `crates/tools/h1store`. It stands on `crates/formats/tags/src/repo/` (`TagRepo`, `closure`, `build::to_tag_set`), `crates/tools/workspace/src/level.rs` (`assemble`, images by `LevelId`) and `crates/tools/h1map` (`H1Map`, Xbox and Custom Edition).
 Switch: none. One setting, `game.sandbox` ("Settings").
 
 ```text
@@ -341,10 +341,14 @@ two at a time.
 
 ### 1. Store layout and sources
 
-- **Files:** new crate `crates/tools/h1store` (`key.rs` path scheme,
-  `sources.rs` discovery and order over `h1map`, `index.rs` the
-  `<store>/halo1/` files, `inputs.rs` the inputs hash, `put.rs` storing a
-  `LooseTag` as main, reused or variant).
+- **Files:** crate `crates/tools/h1store` (`key.rs` path scheme,
+  `sources.rs` discovery and order over `h1map`, `inputs.rs` the inputs
+  hash, `store.rs` the `<store>/halo1/` files, `put`, `decide` and
+  `add_level`, `level.rs` the level entry file). The inputs hash frames
+  and hashes address-free bytes the converter hands it; taking addresses
+  out is the converter's step (slice 3). `put` stores through `TagRepo::put`
+  (main, same or variant) and `decide` answers the dedup row before a
+  converter runs.
 - **Accept:** `cargo xtask test -p h1store`: one test per row of "Sources
   and dedup" on invented maps; a level entry is refused while a key of
   its closure is missing or errored; `revision` moves when a tag or an
