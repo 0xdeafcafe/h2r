@@ -31,7 +31,7 @@ pub struct Builder {
     pub check: fn(&Job<'_>) -> Result<(), Failure>,
 }
 
-static REGISTRY: [Builder; 24] = [
+static REGISTRY: [Builder; 25] = [
     Builder {
         kind: Kind::Tag,
         name: "tag",
