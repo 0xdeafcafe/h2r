@@ -100,7 +100,7 @@ mod tests {
         let loaded = install(&dir);
         assert_eq!(loaded.problems, Vec::<String>::new());
         assert_eq!(vr_tuning::get().hud.distance_m, 3.0);
-        assert_eq!(vr_tuning::get().hud.width_m, 1.6, "what the item leaves out stays default");
+        assert_eq!(vr_tuning::get().hud.width_deg, 70.0, "what the item leaves out stays default");
         std::fs::write(
             dir.join(MANIFEST_FILE),
             "[package]\nformat = 1\nid = \"t\"\nname = \"T\"\n\n[credit]\nauthors = [\"t\"]\n",

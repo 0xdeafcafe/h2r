@@ -1026,7 +1026,7 @@ fn conjugate(q: [f32; 4]) -> [f32; 4] {
 
 /// Where the HUD plane stands in `eye`'s view: `[left, right, bottom, top]`
 /// in the eye's clip space. The plane is `hud_width_m` by
-/// `hud_height_m`, `hud_distance_m` ahead of `head` and facing it; its
+/// `hud_height_m` (its angles, `hud.width_deg` by `hud.height_deg`), `hud_distance_m` ahead of `head` and facing it; its
 /// four corners go through the eye's pose and its own field of view, so
 /// the two eyes see it with the disparity of a surface at that distance.
 /// `None` when a corner is not in front of the eye or the field is
@@ -1038,7 +1038,7 @@ pub fn hud_plane(head: &Placed, eye: &EyePose) -> Option<[f32; 4]> {
     }
     let (mut x0, mut x1, mut y0, mut y1) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
     for (sx, sy) in [(-0.5, -0.5), (0.5, -0.5), (-0.5, 0.5), (0.5, 0.5)] {
-        let on_head = rotate(head.0, [sx * hud_t().width_m, sy * hud_t().height_m, -hud_t().distance_m]);
+        let on_head = rotate(head.0, [sx * hud_t().width_m(), sy * hud_t().height_m(), -hud_t().distance_m]);
         let world = [0, 1, 2].map(|i| head.1[i] + on_head[i]);
         let v = rotate(conjugate(eye.0), [0, 1, 2].map(|i| world[i] - eye.1[i]));
         if v[2] > -1e-3 {
@@ -1778,7 +1778,7 @@ mod tests {
         assert!(centre(left)[0] > 0.0 && centre(right)[0] < 0.0);
         // Same height, and the plane spans HUD_WIDTH_M at that distance.
         assert!((centre(left)[1] - centre(right)[1]).abs() < 1e-6);
-        assert!(((left[1] - left[0]) - hud_t().width_m / hud_t().distance_m).abs() < 1e-5);
+        assert!(((left[1] - left[0]) - hud_t().width_m() / hud_t().distance_m).abs() < 1e-5);
         // It is head-locked: turn the head 90 degrees and the plane stays put in the view.
         let h = std::f32::consts::FRAC_1_SQRT_2;
         let turned = ([0.0, h, 0.0, h], [0.0; 3]);
@@ -1876,6 +1876,29 @@ mod tests {
         let (ia, ib) = at(f32::INFINITY);
         assert!((ia[0] - ib[0]).abs() < 1e-6 && (ia[0] + ox).abs() < 1e-6, "{ia:?} {ib:?}");
         assert!((a[1] - b[1]).abs() < 1e-6);
+    }
+
+    /// The reticle is the hit point's own projection in each eye, at any
+    /// range: no fixed depth, and the shot's ray, not the camera's (a shot
+    /// starting off the camera and bent off its axis, as an assist bends it).
+    #[test]
+    fn the_reticle_is_the_hit_points_projection_in_each_eye_at_any_range() {
+        let eyes = eyes(&retail(), &pose());
+        let origin = [1.2, 1.9, 3.1];
+        let dir = norm([1.0, 0.07, 0.04]).unwrap();
+        for metres in [1.0f32, 10.0, 100.0] {
+            let distance = metres / WORLD_UNIT_M;
+            let aim = AimPoint { origin, dir, distance };
+            let world = [0, 1, 2].map(|i| origin[i] + dir[i] * distance);
+            for (n, eye) in eyes.iter().enumerate() {
+                let got = reticle_ndc(eye, &aim).unwrap();
+                let want = project(eye, world);
+                assert!((got[0] - want[0]).abs() < 1e-4 && (got[1] - want[1]).abs() < 1e-4, "eye {n} at {metres} m: {got:?} vs {want:?}");
+            }
+            // Each eye sees the point where the other does not: the parallax is real.
+            let (l, r) = (reticle_ndc(&eyes[0], &aim).unwrap(), reticle_ndc(&eyes[1], &aim).unwrap());
+            assert!(l[0] > r[0], "{metres} m: left eye's point is right of the right eye's");
+        }
     }
 
     #[test]

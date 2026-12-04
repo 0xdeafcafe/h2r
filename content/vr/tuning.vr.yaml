@@ -8,12 +8,25 @@ format: 1
 # ray the reticle stands at until the shot's landing point is known, and the
 # field of view and distance the headset's HUD layer is sized for.
 hud:
-  distance_m: 2.0
-  width_m: 1.6
-  height_m: 1.2
+  distance_m: 0.6
+  width_deg: 70.0
+  height_deg: 55.8
   aim_stub: 30.0
   layer_fov_deg: 70.0
-  layer_distance_m: 1.2
+  layer_distance_m: 0.6
+  alpha_gain: 1.5
+
+# Hands at rest: still, below the waist and not raised to aim for dwell_s
+# lets go of hand aim (the gun is held in retail's lowered pose, the head
+# aims); the hand leaves rest as it moves to aim.
+rest:
+  dwell_s: 0.5
+  still_mps: 0.08
+  still_dps: 12.0
+  raise_dps: 40.0
+  raise_above_waist_m: 0.10
+  waist_below_head_m: 0.60
+  leave_mps: 0.2
 
 # The zoomed scope: the lens, the dimming outside it, the art and the label.
 scope:
