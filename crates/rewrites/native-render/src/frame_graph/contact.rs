@@ -539,6 +539,9 @@ mod tests {
             ambient_occlusion: AmbientOcclusion::Contact,
             glamour: crate::options::Glamour::Off,
             clouds: crate::options::Clouds::Off,
+            sun_glare: crate::options::SunGlare::Off,
+            lightmap_filtering: crate::options::LightmapFiltering::Retail,
+            sharpen: crate::options::Sharpen::Off,
         };
         let c = camera();
         let pixel = |p: [f32; 3]| {

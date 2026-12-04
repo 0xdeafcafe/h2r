@@ -672,7 +672,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             .and_then(|(slot, to_sun)| crate::glamour::sun_uv(&view(slot, scene.size).constants, to_sun));
         let lens = camera.and_then(|c| crate::glamour::Lens::of(&c, texel_viewport(guest_rect(&c)?, scene.size)));
         let scope = self.open(gfx::timing::StageKey::frame("glamour"));
-        let look = crate::glamour::Look::GLAMOUR;
+        let look = crate::glamour::Look::GLAMOUR.with(self.options.sun_glare == crate::options::SunGlare::On, self.options.sharpen == crate::options::Sharpen::On);
         let passes = self.targets.glamour(self.gpu.device).apply(
             self.gpu.device,
             &mut self.encoder,
@@ -1447,6 +1447,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
             logging::error_once!(target: "native_render", "frame graph: {what}");
         }
         crate::options::set_texture_filtering(options.texture_filtering);
+        crate::options::set_lightmap_filtering(options.lightmap_filtering);
         // The Dynamic lighting's world stage notes the sun again in this walk,
         // so a walk with none draws no glare.
         crate::glamour::note_sun(None);

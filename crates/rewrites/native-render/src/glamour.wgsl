@@ -21,7 +21,7 @@ struct Params {
     sun: vec4f,    // sun uv, 1 when the sun is ahead of the eye, width / height
     glare: vec4f,  // sun tint rgb, glare radius (of the height)
     cavity: vec4f, // crease, ridge, tap radius (world units), reach (radii)
-    lens: vec4f,   // far, pixels per world unit at depth 1, 1 when drawn, unused
+    lens: vec4f,   // far, pixels per world unit at depth 1, 1 when drawn, sharpen strength
 };
 @group(0) @binding(0) var<uniform> p: Params;
 @group(0) @binding(1) var smp: sampler;
@@ -188,5 +188,19 @@ fn blur(pos: vec4f, axis: vec2f) -> vec4f {
     let s = c * c * (vec3f(3.) - 2. * c);
     c = mix(c, s, p.grade.y);
     c = mix(vec3f(luma(c)), c, p.grade.z);
+
+    // Sharpen, on luma only: the pixel's luma less its four neighbours'
+    // mean, clamped so a hard edge does not ring, added to every channel
+    // (the colour's chroma is not touched).
+    if p.lens.w > 0. {
+        let d = 1. / vec2f(textureDimensions(tex_a));
+        let around = 0.25 * (
+            luma(textureSampleLevel(tex_a, smp, uv + vec2f(d.x, 0.), 0.).rgb) +
+            luma(textureSampleLevel(tex_a, smp, uv - vec2f(d.x, 0.), 0.).rgb) +
+            luma(textureSampleLevel(tex_a, smp, uv + vec2f(0., d.y), 0.).rgb) +
+            luma(textureSampleLevel(tex_a, smp, uv - vec2f(0., d.y), 0.).rgb));
+        let detail = clamp(luma(scene.rgb) - around, -0.12, 0.12);
+        c += vec3f(detail * p.lens.w);
+    }
     return vec4f(clamp(c, vec3f(0.), vec3f(1.)), scene.a);
 }

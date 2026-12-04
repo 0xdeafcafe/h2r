@@ -15,7 +15,7 @@ settings:
     default: 0
     options:
       - { value: 0, label: "Retail" }
-      - { value: 1, label: "Enhanced" }  # writes Shadows High, Reflections Planar, Edge, 16x; Lighting Retail, Ambient Occlusion Off, Glamour On
+      - { value: 1, label: "Enhanced" }  # writes Shadows High, Reflections Planar, Edge, 16x; Lighting Retail, Ambient Occlusion Off, Glamour On, Sun Glare On, Lightmap Bicubic, Sharpen On
       - { value: 2, label: "Custom" }
   - key: lighting
     number: 4608
@@ -51,8 +51,8 @@ settings:
     number: 4611
     feed: store.graphics.anti_aliasing
     title: Anti-Aliasing
-    help: Off draws as the game does, at no extra cost.
-    default: 0
+    help: Off draws as the game does, at no extra cost. Edge smooths jagged edges with one pass before the HUD, about 0.5 ms more.
+    default: 1
     options:
       - { value: 0, label: "Off" }
       - { value: 1, label: "Edge" }
@@ -60,8 +60,8 @@ settings:
     number: 4612
     feed: store.graphics.texture_filtering
     title: Texture Filtering
-    help: Retail is the game's own filtering, at no extra cost.
-    default: 0
+    help: Retail is the game's own filtering, at no extra cost. 4x to 16x keep textures sharp at a slant on the world and on objects, 0.3 to 1 ms more.
+    default: 3
     options:
       - { value: 0, label: "Retail" }
       - { value: 1, label: "4x" }   # sharper at a slant, +0.3 to 1 ms
@@ -94,6 +94,33 @@ settings:
     options:
       - { value: 0, label: "Off" }
       - { value: 1, label: "On" }  # volumetric clouds over open skies; +2 to 3 ms at 4K per eye
+  - key: sun_glare
+    number: 4618
+    feed: store.graphics.sun_glare
+    title: Sun Glare
+    help: Off leaves the sun as the game drew it. On adds a warm glare around it when it is in view, with Glamour on, about 0.1 ms.
+    default: 1
+    options:
+      - { value: 0, label: "Off" }
+      - { value: 1, label: "On" }  # glamour glare around the sun; +0.1 ms
+  - key: lightmap_filtering
+    number: 4619
+    feed: store.graphics.lightmap_filtering
+    title: Lightmap Filtering
+    help: Retail is the game's own filter. Bicubic smooths the world's baked light so it shows no blocks up close, about 0.2 ms more.
+    default: 1
+    options:
+      - { value: 0, label: "Retail" }
+      - { value: 1, label: "Bicubic" }  # four bilinear taps; +0.2 ms
+  - key: sharpen
+    number: 4620
+    feed: store.graphics.sharpen
+    title: Sharpen
+    help: Off leaves the picture as it is. On sharpens fine detail a little, on brightness only, with Glamour on, about 0.1 ms.
+    default: 1
+    options:
+      - { value: 0, label: "Off" }
+      - { value: 1, label: "On" }  # luma-only sharpen in the glamour composite; +0.1 ms
   - key: vr_resolution
     number: 4617
     feed: store.graphics.vr_resolution

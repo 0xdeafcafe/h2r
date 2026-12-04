@@ -92,6 +92,24 @@ row_values!(
     Clouds, "H2_CLOUDS", [Off = "off", On = "on"]
 );
 
+row_values!(
+    /// The Sun Glare row: On adds the glare around the sun to Glamour's
+    /// post layer (`crate::glamour`); it has no effect with Glamour Off.
+    SunGlare, "H2_SUN_GLARE", [Off = "off", On = "on"]
+);
+row_values!(
+    /// The Lightmap Filtering row: Bicubic reads the world's lightmap with
+    /// four bilinear taps in place of one (`shaders::psh::PixelOptions::bicubic`),
+    /// the same colours without the texel blocks.
+    LightmapFiltering, "H2_LIGHTMAP", [Retail = "retail", Bicubic = "bicubic"]
+);
+row_values!(
+    /// The Sharpen row: On adds a mild luma-only sharpen to Glamour's
+    /// composite (`glamour.wgsl`, `fs_composite`); it has no effect with
+    /// Glamour Off.
+    Sharpen, "H2_SHARPEN", [Off = "off", On = "on"]
+);
+
 impl TextureFiltering {
     /// The anisotropy clamp the row raises plain fetches to (`None`: the
     /// guest's own).
@@ -127,14 +145,41 @@ pub fn texture_filtering_clamp() -> Option<u16> {
     .clamp()
 }
 
+/// The Lightmap Filtering row of the frame being drawn, set by
+/// `frame_graph::walk` and written into each material's pixel block per
+/// frame (`program::frame_pixel`): a change reaches the next frame and
+/// recompiles nothing.
+static LIGHTMAP_BICUBIC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Makes `value` the row the next frame's blocks carry.
+pub fn set_lightmap_filtering(value: LightmapFiltering) {
+    LIGHTMAP_BICUBIC.store(value == LightmapFiltering::Bicubic, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// 1 when the row now drawing is Bicubic, else 0.
+pub fn lightmap_bicubic() -> u8 {
+    u8::from(LIGHTMAP_BICUBIC.load(std::sync::atomic::Ordering::Relaxed))
+}
+
 /// The variable of the Lighting row (`H2_LIGHTING`): its review values
 /// `relight-on` and `relight-off` stay launch values with no row.
 pub const LIGHTING_VAR: &str = "H2_LIGHTING";
 
 /// The keys a row is named by in [`RenderOptions::apply`] and
 /// `render.capture {options}`, in the page's order.
-pub const FIELDS: [&str; 8] =
-    ["lighting", "shadows", "reflections", "anti_aliasing", "texture_filtering", "ambient_occlusion", "glamour", "clouds"];
+pub const FIELDS: [&str; 11] = [
+    "lighting",
+    "shadows",
+    "reflections",
+    "anti_aliasing",
+    "texture_filtering",
+    "ambient_occlusion",
+    "glamour",
+    "clouds",
+    "sun_glare",
+    "lightmap_filtering",
+    "sharpen",
+];
 
 /// What the render thread draws a frame with: one value per Graphics row.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -147,6 +192,9 @@ pub struct RenderOptions {
     pub ambient_occlusion: AmbientOcclusion,
     pub glamour: Glamour,
     pub clouds: Clouds,
+    pub sun_glare: SunGlare,
+    pub lightmap_filtering: LightmapFiltering,
+    pub sharpen: Sharpen,
 }
 
 impl RenderOptions {
@@ -161,6 +209,9 @@ impl RenderOptions {
         ambient_occlusion: AmbientOcclusion::Off,
         glamour: Glamour::On,
         clouds: Clouds::Off,
+        sun_glare: SunGlare::On,
+        lightmap_filtering: LightmapFiltering::Bicubic,
+        sharpen: Sharpen::On,
     };
 
     /// Sets the row named `field` (one of [`FIELDS`]) to the value `text`
@@ -182,6 +233,11 @@ impl RenderOptions {
             }
             "glamour" => self.glamour = pick(field, text, Glamour::parse(text), Glamour::expected())?,
             "clouds" => self.clouds = pick(field, text, Clouds::parse(text), Clouds::expected())?,
+            "sun_glare" => self.sun_glare = pick(field, text, SunGlare::parse(text), SunGlare::expected())?,
+            "lightmap_filtering" => {
+                self.lightmap_filtering = pick(field, text, LightmapFiltering::parse(text), LightmapFiltering::expected())?
+            }
+            "sharpen" => self.sharpen = pick(field, text, Sharpen::parse(text), Sharpen::expected())?,
             _ => return Err(format!("no render option {field:?}; one of {}", FIELDS.join(", "))),
         }
         Ok(())
@@ -193,7 +249,7 @@ impl RenderOptions {
         let var = |name: &str| var(name).map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
         let mut o = Self::default();
         o.lighting = lighting_from(var(LIGHTING_VAR).as_deref())?;
-        let rows: [(&str, &str); 7] = [
+        let rows: [(&str, &str); 10] = [
             (Shadows::VAR, "shadows"),
             (Reflections::VAR, "reflections"),
             (AntiAliasing::VAR, "anti_aliasing"),
@@ -201,6 +257,9 @@ impl RenderOptions {
             (AmbientOcclusion::VAR, "ambient_occlusion"),
             (Glamour::VAR, "glamour"),
             (Clouds::VAR, "clouds"),
+            (SunGlare::VAR, "sun_glare"),
+            (LightmapFiltering::VAR, "lightmap_filtering"),
+            (Sharpen::VAR, "sharpen"),
         ];
         for (name, field) in rows {
             if let Some(text) = var(name) {
@@ -232,12 +291,15 @@ impl RenderOptions {
             "ambient_occlusion" => self.ambient_occlusion.name(),
             "glamour" => self.glamour.name(),
             "clouds" => self.clouds.name(),
+            "sun_glare" => self.sun_glare.name(),
+            "lightmap_filtering" => self.lightmap_filtering.name(),
+            "sharpen" => self.sharpen.name(),
             _ => return None,
         })
     }
 
     /// Each row and the name it holds, in [`FIELDS`] order.
-    pub fn names(&self) -> [(&'static str, &'static str); 8] {
+    pub fn names(&self) -> [(&'static str, &'static str); 11] {
         FIELDS.map(|f| (f, self.name_of(f).expect("a field of FIELDS")))
     }
 
@@ -319,6 +381,9 @@ mod tests {
             ("H2_AO", " contact "),
             ("H2_GLAMOUR", "On"),
             ("H2_CLOUDS", "on"),
+            ("H2_SUN_GLARE", "on"),
+            ("H2_LIGHTMAP", "bicubic"),
+            ("H2_SHARPEN", "on"),
         ];
         let o = RenderOptions::from_vars(&vars(&all)).unwrap();
         assert_eq!(
@@ -332,6 +397,9 @@ mod tests {
                 ambient_occlusion: AmbientOcclusion::Contact,
                 glamour: Glamour::On,
                 clouds: Clouds::On,
+                sun_glare: SunGlare::On,
+                lightmap_filtering: LightmapFiltering::Bicubic,
+                sharpen: Sharpen::On,
             }
         );
         for (name, _) in all {
@@ -363,7 +431,10 @@ mod tests {
                 "texture_filtering" => TextureFiltering::ALL.iter().map(|v| v.name()).collect(),
                 "ambient_occlusion" => AmbientOcclusion::ALL.iter().map(|v| v.name()).collect(),
                 "glamour" => Glamour::ALL.iter().map(|v| v.name()).collect(),
-                _ => Clouds::ALL.iter().map(|v| v.name()).collect(),
+                "clouds" => Clouds::ALL.iter().map(|v| v.name()).collect(),
+                "sun_glare" => SunGlare::ALL.iter().map(|v| v.name()).collect(),
+                "lightmap_filtering" => LightmapFiltering::ALL.iter().map(|v| v.name()).collect(),
+                _ => Sharpen::ALL.iter().map(|v| v.name()).collect(),
             };
             for name in names {
                 o.apply(field, name).unwrap();
@@ -421,6 +492,24 @@ mod tests {
         assert_eq!(o.name_of("clouds"), Some("on"));
         assert_eq!(Preset::of(&o), Preset::Custom);
         assert_eq!(o.unbuilt(), None, "On has its stage (clouds)");
+    }
+
+    #[test]
+    fn the_crisp_set_is_off_in_the_launch_options_and_on_in_enhanced() {
+        let launch = RenderOptions::default();
+        assert_eq!((launch.sun_glare, launch.lightmap_filtering, launch.sharpen), (SunGlare::Off, LightmapFiltering::Retail, Sharpen::Off));
+        let e = RenderOptions::ENHANCED;
+        assert_eq!((e.sun_glare, e.lightmap_filtering, e.sharpen), (SunGlare::On, LightmapFiltering::Bicubic, Sharpen::On));
+        assert_eq!((e.anti_aliasing, e.texture_filtering), (AntiAliasing::Edge, TextureFiltering::X16));
+        let mut o = RenderOptions::default();
+        o.apply("lightmap_filtering", "BICUBIC").unwrap();
+        assert_eq!(o.name_of("lightmap_filtering"), Some("bicubic"));
+        assert!(o.apply("sharpen", "max").unwrap_err().contains("expected off or on"));
+        assert_eq!(o.unbuilt(), None);
+        set_lightmap_filtering(LightmapFiltering::Bicubic);
+        assert_eq!(lightmap_bicubic(), 1);
+        set_lightmap_filtering(LightmapFiltering::Retail);
+        assert_eq!(lightmap_bicubic(), 0);
     }
 
     #[test]

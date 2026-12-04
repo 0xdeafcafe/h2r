@@ -40,6 +40,9 @@ pub fn names(options: &RenderOptions) -> CaptureOptions {
         ambient_occlusion: name("ambient_occlusion"),
         glamour: name("glamour"),
         clouds: name("clouds"),
+        sun_glare: name("sun_glare"),
+        lightmap_filtering: name("lightmap_filtering"),
+        sharpen: name("sharpen"),
     }
 }
 

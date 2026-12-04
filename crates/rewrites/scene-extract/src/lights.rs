@@ -199,6 +199,15 @@ fn candidate(
     })
 }
 
+/// The colour `[0x00468710]` points at, as bits: engine vector 3 of a
+/// light pass, which draws with no current lighting
+/// (`crate::layout::object_lighting::vector_input`).
+fn default_colour(m: &dyn GuestMemory) -> Option<[u32; 3]> {
+    let at = m.u32(crate::layout::object_lighting::DEFAULT_COLOUR).ok()?;
+    let word = |i: u32| m.u32(at.checked_add(4 * i)?).ok();
+    Some([word(0)?, word(1)?, word(2)?])
+}
+
 fn variants(
     m: &dyn GuestMemory,
     call: &lc::Call,
@@ -223,6 +232,7 @@ fn variants(
         definition_8a: m.u16(definition.checked_add(0x8a)?).ok()?,
         definition_80: m.u16(definition.checked_add(0x80)?).ok()?,
         falloff_0: g.falloff[0],
+        default_colour: default_colour(m)?,
         gel: None,
         animated_gel: gel_shader != u32::MAX,
     };

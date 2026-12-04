@@ -683,7 +683,7 @@ mod tests {
         let (send, recv) = mpsc::sync_channel(1);
         let key = |layer| Variant {
             shader: TagId(9),
-            inputs: Some(InputKey([0; 5])),
+            inputs: Some(InputKey([0; 8])),
             layer,
             implementation: 0,
             vertex_class: 0,
@@ -699,6 +699,7 @@ mod tests {
             definition_80: 0,
             definition_flags: 0,
             falloff_0: 0.,
+            default_colour: [0.; 3],
         };
         let mut variants = Variants::default();
         let request = |v: &mut Variants, layer| {

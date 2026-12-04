@@ -206,6 +206,11 @@ pub struct LightConstants {
     pub definition_80: u16,
     /// Falloff word 0 (`[0x00485a30]`, scalar 16).
     pub falloff_0: u32,
+    /// The default colour `[0x00468710]` points at (engine vector 3): the
+    /// light passes draw with no current lighting
+    /// (`0x0003a587`, `xor eax,eax` then `0x0001bd50`), so the colour slot
+    /// input `0x00033980` evaluates for vector 3 is this default.
+    pub default_colour: [u32; 3],
     /// The `bitm` datum engine texture 10 (the gel) binds, image 0
     /// (`engine::light_passes::gel`). A shader-driven gel uses the live
     /// target-13 binding supplied separately by its producer.

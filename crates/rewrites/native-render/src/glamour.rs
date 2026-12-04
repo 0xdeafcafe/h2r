@@ -73,6 +73,10 @@ pub struct Look {
     pub shadow_cap: f32,
     /// The Contact row's strength is scaled by this ([`contact_strength`]).
     pub contact: f32,
+    /// The luma-only sharpen's strength (`glamour.wgsl`, `fs_composite`):
+    /// the pixel's luma less its four neighbours' mean, times this, added
+    /// to every channel. 0 draws none ([`Look::with`] turns it on).
+    pub sharpen: f32,
 }
 
 impl Look {
@@ -83,8 +87,8 @@ impl Look {
         near_gain: 0.35,
         far_gain: 0.45,
         shoulder: 0.78,
-        contrast: 0.18,
-        saturation: 1.12,
+        contrast: 0.0,
+        saturation: 1.0,
         glare: 0.55,
         glare_tint: [1.0, 0.82, 0.55],
         glare_radius: 0.22,
@@ -97,7 +101,40 @@ impl Look {
         shadow: 0.8,
         shadow_cap: 0.85,
         contact: 1.5,
+        sharpen: 0.0,
     };
+
+    /// The sharpen's strength under the Sharpen row's On: mild, so a
+    /// texture edge gains about a tenth of its contrast.
+    pub const SHARPEN: f32 = 0.35;
+
+    /// This look under the Sun Glare and Sharpen rows: no glare when
+    /// `glare` is off, [`Self::SHARPEN`] when `sharpen` is on.
+    pub fn with(self, glare: bool, sharpen: bool) -> Self {
+        Self {
+            glare: if glare { self.glare } else { 0.0 },
+            sharpen: if sharpen { Self::SHARPEN } else { 0.0 },
+            ..self
+        }
+    }
+}
+
+/// The shoulder, contrast and saturation of `glamour.wgsl`'s composite on
+/// one colour already clamped to 0..1 (bloom and glare added): the WGSL
+/// reads the same.
+pub fn grade(look: &Look, c: [f32; 3]) -> [f32; 3] {
+    let start = look.shoulder;
+    let luma = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    let c = c.map(|v| {
+        let above = (v - start).max(0.0);
+        (v.min(start) + (1.0 - start) * (1.0 - (-above / (1.0 - start)).exp())).clamp(0.0, 1.0)
+    });
+    let c = c.map(|v| {
+        let s = v * v * (3.0 - 2.0 * v);
+        v + (s - v) * look.contrast
+    });
+    let l = luma(c);
+    c.map(|v| (l + (v - l) * look.saturation).clamp(0.0, 1.0))
 }
 
 /// What the cavity needs of the view drawn last: its far plane and how many
@@ -199,7 +236,7 @@ pub struct Params {
     /// Crease, ridge, tap radius (world units), reach (radii).
     pub cavity: [f32; 4],
     /// Far plane, pixels per world unit at depth 1, 1 when the cavity
-    /// draws, unused.
+    /// draws, the sharpen's strength.
     pub lens: [f32; 4],
 }
 
@@ -212,6 +249,7 @@ impl Params {
         let (u, v, ahead) = sun.map_or((0.5, 0.5, 0.0), |[u, v]| (u, v, 1.0));
         let shows = look.crease > 0.0 || look.ridge > 0.0;
         let lens = lens.filter(|_| shows).map_or([0.0; 4], |l| [l.far, l.pixels_per_unit, 1.0, 0.0]);
+        let lens = [lens[0], lens[1], lens[2], look.sharpen];
         Self {
             bloom: [look.threshold, look.knee, look.near_gain, look.far_gain],
             grade: [look.shoulder, look.contrast, look.saturation, look.glare],
@@ -649,6 +687,38 @@ mod tests {
     fn glamour_strengthens_contact_occlusion() {
         assert_eq!(contact_strength(false), crate::contact_ao::STRENGTH);
         assert_eq!(contact_strength(true), crate::contact_ao::STRENGTH * Look::GLAMOUR.contact);
+    }
+
+    #[test]
+    fn the_grade_is_retails_below_the_shoulder() {
+        let l = Look::GLAMOUR;
+        assert_eq!((l.contrast, l.saturation), (0.0, 1.0), "toned to retail: no S curve, no saturation lift");
+        // A mid-grey ramp (below the shoulder) and a grey one past it,
+        // with no bloom, glare or cavity, is returned unchanged.
+        for i in 0..=70 {
+            let v = i as f32 / 100.0;
+            let out = grade(&l, [v, v, v]);
+            assert!(out.iter().all(|o| (o - v).abs() < 1e-6), "{v}: {out:?}");
+            let tint = grade(&l, [v, v * 0.5, v * 0.25]);
+            assert!(tint.iter().zip([v, v * 0.5, v * 0.25]).all(|(o, e)| (o - e).abs() < 1e-5), "{v}: {tint:?}");
+        }
+        // Past the shoulder it only rolls the highlight off.
+        let hot = grade(&l, [1.0, 1.0, 1.0]);
+        assert!(hot[0] < 1.0 && hot[0] > l.shoulder);
+    }
+
+    #[test]
+    fn the_glare_and_sharpen_rows_set_the_look() {
+        let l = Look::GLAMOUR;
+        assert_eq!(l.sharpen, 0.0);
+        assert!(l.glare > 0.0, "the glare is the look's own, on");
+        assert_eq!(l.with(true, true).sharpen, Look::SHARPEN);
+        assert_eq!((l.with(false, false).glare, l.with(false, false).sharpen), (0.0, 0.0));
+        assert_eq!(l.with(true, false).glare, l.glare);
+        let p = Params::new(&l.with(false, true), (1920, 1080), Some([0.5, 0.5]), None);
+        assert_eq!(p.grade[3], 0.0, "no glare gain with Sun Glare off");
+        assert_eq!(p.lens[3], Look::SHARPEN);
+        assert_eq!(Params::new(&l, (8, 8), None, None).lens[3], 0.0);
     }
 
     #[test]

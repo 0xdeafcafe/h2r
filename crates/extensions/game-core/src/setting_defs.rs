@@ -907,6 +907,9 @@ pub static ALL: &[&Def] = &[
     &crate::graphics_options::AMBIENT_OCCLUSION,
     &crate::graphics_options::GLAMOUR,
     &crate::graphics_options::CLOUDS,
+    &crate::graphics_options::SUN_GLARE,
+    &crate::graphics_options::LIGHTMAP_FILTERING,
+    &crate::graphics_options::SHARPEN,
     &crate::graphics_options::VR_RESOLUTION,
     &PAD_SPEAKER,
     &PAD_LIGHTBAR,
@@ -1093,12 +1096,17 @@ mod tests {
                 assert_eq!(store.get(d.key), Some(Value::Int(100)));
                 continue;
             }
-            // Glamour is the one enhancement that starts On (the preset then reads Custom).
-            let start = i64::from(d.key == crate::graphics_options::GLAMOUR.key);
+            // Glamour and the crisp set start On (Texture Filtering at 16x); the preset then reads Custom.
+            use crate::graphics_options as g;
+            let start = if d.key == g::TEXTURE_FILTERING.key {
+                3
+            } else {
+                i64::from([g::GLAMOUR.key, g::ANTI_ALIASING.key, g::SUN_GLARE.key, g::LIGHTMAP_FILTERING.key, g::SHARPEN.key].contains(&d.key))
+            };
             assert_eq!(d.default, Value::Int(start), "{}", d.key);
             let shown = if d.key == PRESET.key { 2 } else { start };
             assert_eq!(store.get(d.key), Some(Value::Int(shown)), "{}", d.key);
-            assert!(matches!(choice_name(d, start), Some("retail" | "off" | "on")), "{}", d.key);
+            assert!(matches!(choice_name(d, start), Some("retail" | "off" | "on" | "16x" | "bicubic" | "edge")), "{}", d.key);
         }
         assert_eq!(store.get(PRESET.key), Some(Value::Int(2)));
     }
@@ -1235,6 +1243,9 @@ mod tests {
                 ("H2_AO", "off"),
                 ("H2_GLAMOUR", "off"),
                 ("H2_CLOUDS", "off"),
+                ("H2_SUN_GLARE", "off"),
+                ("H2_LIGHTMAP", "retail"),
+                ("H2_SHARPEN", "off"),
                 ("H2_VR_RESOLUTION", "75"),
                 ("H2_PAD_SPEAKER", "0"),
                 ("H2_PAD_MUTE", "0"),

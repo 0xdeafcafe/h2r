@@ -51,6 +51,11 @@ pub struct LightInputs {
     /// Falloff word 0 (`[0x00485a30]`): scalar 16 (`0x000336fb`) is it
     /// when below 1, else 1.
     pub falloff_0: f32,
+    /// Vector 3 (`0x00033980`'s colour slot 0): a light pass draws with no
+    /// current lighting (`0x0003a587` makes it null), so the input is the
+    /// default colour `[0x00468710]` points at
+    /// (`scene_extract::layout::object_lighting::vector_input`).
+    pub default_colour: [f32; 3],
 }
 
 impl LightInputs {
@@ -65,6 +70,7 @@ impl LightInputs {
             definition_80: c.definition_80 as i16,
             definition_flags: c.definition_flags,
             falloff_0: f32::from_bits(c.falloff_0),
+            default_colour: f(c.default_colour),
         }
     }
 
@@ -79,6 +85,9 @@ impl LightInputs {
             self.definition_80 as u16 as u32,
             self.definition_flags & 2,
             scalar_16(self.falloff_0).to_bits(),
+            self.default_colour[0].to_bits(),
+            self.default_colour[1].to_bits(),
+            self.default_colour[2].to_bits(),
         ])
     }
 
@@ -95,7 +104,7 @@ impl LightInputs {
 
 /// [`LightInputs::key`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct InputKey(pub [u32; 5]);
+pub struct InputKey(pub [u32; 8]);
 
 /// Resolved light passes by (shader, layer, implementation, inputs), so a
 /// material is resolved once per distinct light rather than once per
@@ -147,7 +156,7 @@ impl<V: Clone> LookCache<V> {
 /// The inputs [`engine_inputs`] fills, beyond the instance's own.
 /// Scalar 17 (`0x00033781`) is falloff word 0 raw; 16 clamps it to 1.
 pub const LIGHT_SCALARS: u64 = 1 << 16 | 1 << 17;
-pub const LIGHT_VECTORS: u64 = 1 << 5 | 1 << 6;
+pub const LIGHT_VECTORS: u64 = 1 << 3 | 1 << 5 | 1 << 6;
 /// Integer 6 (`0x0003409f`) is not here: it tests a bit of an argument not
 /// traced yet.
 pub const LIGHT_INTS: u32 = 0b1111 | 1 << 7;
@@ -155,6 +164,7 @@ pub const LIGHT_INTS: u32 = 0b1111 | 1 << 7;
 /// The instance's inputs (`EngineInputs::for_shader`) with the light's.
 pub fn engine_inputs(instance: &EngineInputs, l: &LightInputs) -> EngineInputs {
     let mut e = instance.clone();
+    e.vectors[3] = l.default_colour;
     e.vectors[5] = l.colour_a;
     e.vectors[6] = l.colour_b;
     e.ints[0] = l.mode;
@@ -834,10 +844,12 @@ pub(crate) mod tests {
             definition_80: 3,
             definition_flags: 2,
             falloff_0: 0.75,
+            default_colour: [0.5, 0.5, 0.5],
         };
         let e = engine_inputs(&instance, &l);
         assert_eq!((e.ints[4], e.scalars[21]), (1, 0.3), "the instance's kept");
         assert_eq!((e.vectors[5], e.vectors[6]), (l.colour_a, l.colour_b));
+        assert_eq!(e.vectors[3], l.default_colour, "vector 3 is the default colour (no current lighting)");
         assert_eq!(&e.ints[..4], &[2, 2, -1, 3]);
         assert_eq!(e.ints[7], 0, "definition bit 1 set");
         assert_eq!((e.scalars[16], e.scalars[17]), (0.75, 0.75));
@@ -980,6 +992,46 @@ pub(crate) mod tests {
                 ints: 1 << 6
             })
         );
+    }
+
+    /// A light material reading engine vector 3 (colour slot 0 of the
+    /// current lighting) is no longer dropped: a light pass draws with no
+    /// current lighting (`0x0003a587`), so the input is the default colour
+    /// `[0x00468710]` points at, which [`engine_inputs`] supplies and
+    /// [`LightInputs::key`] tells apart.
+    #[test]
+    fn a_light_pass_reading_vector_3_is_not_dropped_and_gets_the_default_colour() {
+        assert_ne!(LIGHT_VECTORS & (1 << 3), 0);
+        let mut imp = implementation(1, TextureSource::Engine(9));
+        imp.input_reads = InputReads { scalars: 0, vectors: 1 << 3 | 1 << 5, ints: 0 };
+        assert!(light_look(&material(DIFFUSE_LAYER, vec![imp.clone()]), DIFFUSE_LAYER, 1).is_ok());
+        // Another colour slot or a lighting vector is still refused, named.
+        imp.input_reads.vectors = 1 << 3 | 1 << 4;
+        assert_eq!(
+            light_look(&material(DIFFUSE_LAYER, vec![imp]), DIFFUSE_LAYER, 1).unwrap_err(),
+            LightRefusal::Reads(InputReads { scalars: 0, vectors: 1 << 4, ints: 0 })
+        );
+        let c = LightConstants {
+            frame: [0; 36],
+            flags: 1,
+            colour_a: [0; 3],
+            colour_b: [0; 3],
+            mode: 0,
+            definition_flags: 0,
+            definition_8a: 0,
+            definition_80: 0,
+            falloff_0: 0,
+            default_colour: [0.25f32.to_bits(), 0.5f32.to_bits(), 1.0f32.to_bits()],
+            gel: None,
+            animated_gel: false,
+        };
+        let l = LightInputs::from_constants(&c);
+        assert_eq!(l.default_colour, [0.25, 0.5, 1.0]);
+        let e = engine_inputs(&EngineInputs::default(), &l);
+        assert_eq!(e.vectors[3], [0.25, 0.5, 1.0]);
+        let other = LightInputs { default_colour: [1.0; 3], ..l };
+        assert_ne!(l.key(), other.key(), "a different default resolves differently");
+        assert_eq!(l.without_colours().default_colour, l.default_colour, "kept: it is not a per-light colour");
     }
 
     /// Engine textures 2 and 3 are render target 1, which the draw samples
@@ -1342,6 +1394,7 @@ pub(crate) mod tests {
             definition_8a: 0xffff,
             definition_80: 3,
             falloff_0: 2.0f32.to_bits(),
+            default_colour: [0.5f32.to_bits(); 3],
             gel: None,
             animated_gel: false,
         };

@@ -404,6 +404,12 @@ fn compile_with_sun(
         // functions, lighting, time) are not evaluated here.
         return Err("per-draw engine inputs".into());
     }
+    // The lightmap stage reads the smooth fetch where the Lightmap
+    // Filtering row says (`xps.alpha_ref.y`, set per frame by
+    // [`frame_pixel`]).
+    let _lightmap = lightmap_scope(
+        (0..4).filter(|&n| look.textures[n] == Stage::Lightmap).fold(0, |m, n| m | (1 << n)),
+    );
     let parts = PassParts {
         microcode,
         pixel_shader: &look.pixel_shader,
@@ -1126,6 +1132,29 @@ pub(crate) fn layered_scope(mask: u8) -> LayeredScope {
     LayeredScope(LAYERED.replace(mask))
 }
 
+thread_local! {
+    /// The stages (bit `n` for stage `n`) of the passes this thread now
+    /// compiles that fetch the world's lightmap ([`lightmap_scope`]).
+    static LIGHTMAP: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+}
+
+/// Holds [`lightmap_scope`]'s value until it is dropped.
+pub(crate) struct LightmapScope(u8);
+
+impl Drop for LightmapScope {
+    fn drop(&mut self) {
+        LIGHTMAP.set(self.0);
+    }
+}
+
+/// Until the result is dropped, the passes this thread compiles take the
+/// stages in `mask` as the lightmap
+/// (`shaders::psh::PixelOptions::bicubic`): the Lightmap Filtering row's
+/// Bicubic reads them with four bilinear taps.
+pub(crate) fn lightmap_scope(mask: u8) -> LightmapScope {
+    LightmapScope(LIGHTMAP.replace(mask))
+}
+
 /// The view dimension a bound texture layout declares for stage `n` of a
 /// program translated with `layered`: `D2Array` for a layered stage, else
 /// `dim`'s own.
@@ -1331,6 +1360,7 @@ fn translate_program(
         // the view's copies for its reflections.
         ssr: if MARCH.get() { psh::ssr::reflection_stages(&def, p.dims) } else { 0 },
         layered: (0..4).filter(|&n| p.dims[n] == Some(psh::TextureDim::D2)).fold(0, |m, n| m | (LAYERED.get() & (1 << n))),
+        bicubic: (0..4).filter(|&n| p.dims[n] == Some(psh::TextureDim::D2)).fold(0, |m, n| m | (LIGHTMAP.get() & (1 << n))),
         ..Default::default()
     };
     let mut signed = [[false; 4]; 4];
@@ -2031,6 +2061,8 @@ pub fn frame_pixel(base: &PixelUniforms, view: &ViewInputs) -> PixelUniforms {
     PixelUniforms {
         // y and z: the pass's polygon offset (`pass_state::DepthOffset`).
         depth: [view.z_scale, base.depth[1], base.depth[2], 1.0],
+        // y: the Lightmap Filtering row's Bicubic (`PixelOptions::bicubic`).
+        alpha_ref: [base.alpha_ref[0], f32::from(crate::options::lightmap_bicubic()), base.alpha_ref[2], base.alpha_ref[3]],
         depth_range: view.w_clip.map_or([0.0, view.z_scale], |(range, _)| range),
         stipple_scale: PixelUniforms::stipple_grid(view.guest_size, view.size),
         ..*base

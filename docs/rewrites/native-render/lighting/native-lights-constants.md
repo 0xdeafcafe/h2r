@@ -179,7 +179,17 @@ The per-layer path draws the world's lit parts with their materials' layer-12 an
   texture id 10 then samples. The engine inputs the light passes can
   bind (`0x0001b2c0`): vector 5 (`0x00033a0b`) and 6 (`0x00033a25`)
   are the frame's words 24..26 and 28..30, colours A and B scaled and
-  clamped (`LightGlobals::colour_a_input`, `colour_b_input`); integers
+  clamped (`LightGlobals::colour_a_input`, `colour_b_input`); vector 3
+  (`0x00033980`, colour slot 0 of the current lighting) is the default
+  colour `[[0x00468710]]`: the constants call makes the current lighting
+  null (`0x0003a587`, `xor eax,eax` then `0x0001bd50`, before the gel's
+  draw), and the evaluator answers a null lighting's colour slot with the
+  default (`scene_extract::layout::object_lighting::vector_input`;
+  `LightConstants::default_colour`, `LightInputs::default_colour`,
+  `LIGHT_VECTORS`). Another colour slot or a lighting vector is still
+  refused, named; the shadow passes (`shadow_look`) draw their border
+  stages as the lights' do (`border_scope`, `behind_scope`), so a gel or
+  volume stage that addresses the border is no longer refused; integers
   0 and 1 are the colour scale mode `[0x00485a2c]`, 2 and 3 the
   definition's words `+0x8a` and `+0x80`; scalar 16 reads falloff word
   0 (`0x000336fb`) and scalar 17 the same word unclamped (`0x00033781`,
