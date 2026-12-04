@@ -1957,7 +1957,7 @@ mod encoder {
             assert_eq!(arg_after(&args, "-g"), "72");
             assert_eq!(arg_after(&args, "-flags"), "+low_delay");
             assert_eq!(arg_after(&args, "-b:v"), "100M");
-            assert_eq!([default_mbps_at(50), default_mbps_at(100), default_mbps_at(125)], [40, 100, 150]);
+            assert_eq!([crate::head_eyes::default_mbps_at(50), crate::head_eyes::default_mbps_at(100), crate::head_eyes::default_mbps_at(125)], [40, 100, 150]);
             let adaptive = immersive_args((4096, 2304), 45);
             assert_eq!(arg_after(&adaptive, "-b:v"), "45M");
             assert!(!args.contains(&"-level".to_owned()), "VideoToolbox picks the HEVC level");
