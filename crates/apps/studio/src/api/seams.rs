@@ -226,6 +226,9 @@ pub fn register(api: &mut Api) {
     // blockout.*: a block-out definition drawn with its dev plates, the
     // contact sheet of every shape, and a definition described.
     api.register(Box::new(super::blockout::Blockout::default()));
+    // blockout.gauges, .measure, .get and .build: a level's brushes judged
+    // against the base's gauges and built into its map.
+    api.register(Box::new(super::blockout_doc::BlockoutDoc));
     // anim.*: a jmad's animations listed and one posed on the model that
     // uses it (app::anim), the Animation window's own path.
     api.register(Box::new(super::anim::Anim::default()));

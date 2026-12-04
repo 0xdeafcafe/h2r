@@ -308,6 +308,14 @@ pub struct Template {
     pub description: String,
     /// A stage layout of one bay (`content_kit::stage::layout`).
     pub ground: serde_yaml_ng::Value,
+    /// The level's brushes (`blockout-build`): structure, clip and cut
+    /// brushes are the level's structure BSP in place of the ground's floor
+    /// (the ground still gives the sun, the sky and the lightmap's lights);
+    /// a `piece` brush is a crate like those of `pieces`.
+    #[serde(default)]
+    pub structure: Option<blockout_build::Document>,
+    /// Crates beside the structure: pieces a Forge session can move.
+    #[serde(default)]
     pub pieces: Vec<Piece>,
     pub multiplayer: Multiplayer,
     pub campaign: Campaign,
@@ -429,17 +437,52 @@ impl Template {
         }
     }
 
-    /// The pieces' definitions, once each, in name order.
+    /// Every crate the map places: `pieces`, then the structure's `piece`
+    /// brushes (named by their ids, facing by their yaw).
+    pub fn crates(&self) -> Vec<Piece> {
+        let mut out = self.pieces.clone();
+        if let Some(doc) = &self.structure {
+            out.extend(blockout_build::build::pieces(doc).into_iter().map(|b| Piece {
+                name: b.id.clone(),
+                shape: b.shape,
+                size: b.size,
+                param: b.param,
+                at: b.at,
+                facing: b.yaw,
+            }));
+        }
+        out
+    }
+
+    /// The same template with `doc` as its structure.
+    pub fn with_structure(mut self, doc: blockout_build::Document) -> Template {
+        self.structure = Some(doc);
+        self
+    }
+
+    /// The template `name` of [`crate::TEMPLATES`].
+    pub fn named(name: &str) -> Result<Template> {
+        let (_, yaml) = crate::TEMPLATES
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name.trim()))
+            .ok_or_else(|| {
+                let names: Vec<&str> = crate::TEMPLATES.iter().map(|(n, _)| *n).collect();
+                Error::Template(format!("template {name:?}: one of {}", names.join(", ")))
+            })?;
+        Self::parse(yaml)
+    }
+
+    /// The crates' definitions, once each, in name order.
     pub fn defs(&self) -> Vec<PieceDef> {
         let mut by_name = std::collections::BTreeMap::new();
-        for p in &self.pieces {
+        for p in &self.crates() {
             let d = p.def();
             by_name.entry(d.name()).or_insert(d);
         }
         by_name.into_values().collect()
     }
 
-    fn check(&self) -> Result<()> {
+    pub(crate) fn check(&self) -> Result<()> {
         if !plain(&self.name) {
             return Err(Error::Template(format!("name {:?} is not a plain name", self.name)));
         }
@@ -447,11 +490,22 @@ impl Template {
             return Err(Error::Template("title is empty".into()));
         }
         self.layout(STAND_IN)?;
-        if self.pieces.is_empty() {
-            return Err(Error::Template("no pieces".into()));
+        match &self.structure {
+            Some(doc) => {
+                doc.check().map_err(|e| Error::Template(e.to_string()))?;
+                if !doc.has_structure() {
+                    return Err(Error::Template(
+                        "structure: no structure or clip brush".into(),
+                    ));
+                }
+            }
+            None if self.pieces.is_empty() => {
+                return Err(Error::Template("no pieces".into()));
+            }
+            None => {}
         }
         let mut names = BTreeSet::new();
-        for p in &self.pieces {
+        for p in &self.crates() {
             if !names.insert(p.name.as_str()) {
                 return Err(Error::Template(format!("two pieces are named {:?}", p.name)));
             }

@@ -798,6 +798,7 @@ pub fn build(src: &mut dyn TagSource, base: &Base, project: &Project) -> Result<
             scenario_edit,
             roots: Vec::new(),
             key,
+            brushed: None,
         },
     )
 }
@@ -831,6 +832,9 @@ pub struct Over {
     /// reaches. A root the base does not hold is an error naming it.
     pub roots: Vec<TagKey>,
     pub key: String,
+    /// A structure of brushes in place of the layout's floor
+    /// ([`crate::stage::brushed`]); the base shaders it names are roots.
+    pub brushed: Option<crate::stage::brushed::Brushed>,
 }
 
 /// Steps 3 to 5 of the module docs over a prepared scenario ([`Over`]).
@@ -846,9 +850,14 @@ pub fn build_over(
         keys,
         scenario: scnr,
         scenario_edit,
-        roots: extra_roots,
+        roots: mut extra_roots,
         key,
+        brushed,
     } = over;
+    if let Some(b) = &brushed {
+        b.check()?;
+        extra_roots.extend(b.base_keys());
+    }
     let held: HashSet<&TagKey> = base.keys.iter().collect();
     if let Some(k) = extra_roots.iter().find(|k| !held.contains(k)) {
         return Err(Error::Base(format!("{}: the base has no {k}", base.map)));
@@ -946,7 +955,7 @@ pub fn build_over(
         )));
     }
 
-    let installed = kit::install(&mut set, &layout, &facts, &keys)?;
+    let installed = kit::install_with(&mut set, &layout, &facts, &keys, brushed.as_ref())?;
     attach_bsp(&mut set, installed.section)?;
     if set.bsps.len() != 1 {
         return Err(Error::Build(format!(

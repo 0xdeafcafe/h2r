@@ -312,12 +312,12 @@ boots and plays at once: a derived package (`[base] derived = true`) in
 `starter_map` crate. The window runs it on a thread
 (`app/new_map.rs`) and opens the map when it is done.
 
-The template is data, not code: `content/new-map/courtyard.yaml`.
+The template is data, not code: `content/new-map/courtyard.yaml` (and `empty.yaml`, a floor plate alone). Its `structure` is a block-out document ([blockout.md](blockout.md)); its `pieces` are crates.
 
 | Step | What it makes | Code |
 |---|---|---|
-| Floor | a 32 m lit floor: render mesh, collision from the collision compiler with its MOPP, the lightmap from the sun and sky fill, the sky | `content_kit::stage::map::build_over` |
-| Pieces | 4 walls, a ramp, a platform, 3 cover blocks, 2 pillars: block-out pieces, each with its `bloc`, render model, `coll` and `phmo`, placed as crates | `forge_build::blockout::install` ([forge-blockout.md](../../extensions/forge/forge-blockout.md)) |
+| Structure | the template's brushes (a floor plate, 4 walls, a ramp, a platform, 2 pillars): render mesh, collision from the collision compiler with its MOPP, the lightmap from the sun and sky fill, the sky | `content_kit::stage::map::build_over` |
+| Pieces | 3 cover blocks: block-out pieces, each with its `bloc`, render model, `coll` and `phmo`, placed as crates | `forge_build::blockout::install` ([forge-blockout.md](../../extensions/forge/forge-blockout.md)) |
 | Placements | spawns, netgame flags, equipment, through a scenario-edit recipe, each checked as the editor checks it | `starter_map::build::place` |
 | Check | the scenario read back starts every mode the template claims | `starter_map::coverage` |
 | Package | the built map as layer 1, the placements as layer 2, `report.json` | `starter_map::write` |

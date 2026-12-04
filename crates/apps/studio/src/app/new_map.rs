@@ -39,10 +39,14 @@ impl App {
     /// Why a new map can't start, if it can't: it takes its tags from the
     /// open Halo 2 source, which must hold the template's base map.
     pub fn new_map_refusal(&self, kind: Kind) -> Option<String> {
-        let template = match Template::builtin() {
-            Ok(t) => t,
-            Err(e) => return Some(e.to_string()),
-        };
+        match Template::builtin() {
+            Ok(t) => self.new_map_refusal_for(&t, kind),
+            Err(e) => Some(e.to_string()),
+        }
+    }
+
+    /// [`Self::new_map_refusal`] for a given template.
+    pub fn new_map_refusal_for(&self, template: &Template, kind: Kind) -> Option<String> {
         let base = template.common(kind).base;
         let Some(source) = self.source.as_ref() else {
             return Some(format!(
@@ -57,15 +61,27 @@ impl App {
     /// Start building a new map called `title`. `replace` overwrites a
     /// package of the same name; without it one is refused.
     pub fn start_new_map(&mut self, title: &str, kind: Kind, replace: bool) -> Result<(), String> {
+        let template = Template::builtin().map_err(|e| e.to_string())?;
+        self.start_new_map_with(title, kind, replace, template)
+    }
+
+    /// [`Self::start_new_map`] from `template`: `map.new {template}`, and
+    /// `blockout.build`, which builds a package's own `blockout.yaml`.
+    pub fn start_new_map_with(
+        &mut self,
+        title: &str,
+        kind: Kind,
+        replace: bool,
+        template: Template,
+    ) -> Result<(), String> {
         if self.new_map.is_some() {
             return Err("a new map is already building".into());
         }
         let mut req = Request::new(title, kind).map_err(|e| e.to_string())?;
-        if let Some(why) = self.new_map_refusal(kind) {
+        if let Some(why) = self.new_map_refusal_for(&template, kind) {
             self.new_map_error = Some(why.clone());
             return Err(why);
         }
-        let template = Template::builtin().map_err(|e| e.to_string())?;
         let source = self.source.as_ref().expect("new_map_refusal checks the source");
         req.shared = Some(source.path().to_path_buf());
         // Where each map the build may read is: the base, and the shared
@@ -106,6 +122,39 @@ impl App {
             rx,
         });
         Ok(())
+    }
+
+    /// A reader of the maps of the open source, by file stem: `base` and the
+    /// shared caches it leans on (what [`starter_map::open`] takes). Err
+    /// when no source is open or it lacks `base`.
+    pub fn base_disc(
+        &self,
+        base: &str,
+    ) -> Result<Box<dyn Fn(&str) -> Result<Vec<u8>, String> + Send>, String> {
+        let source = self
+            .source
+            .as_ref()
+            .ok_or_else(|| format!("Open your Halo 2 disc first: the gauges are read from {base}."))?;
+        let names = source.map_names();
+        let mut locations = Vec::new();
+        for stem in std::iter::once(base).chain(SHARED.iter().map(|(s, _)| *s)) {
+            if let Some(n) = names.iter().find(|n| n.eq_ignore_ascii_case(stem)) {
+                let at = source.location(n).map_err(|e| format!("{n}: {e:#}"))?;
+                locations.push((stem.to_owned(), at));
+            }
+        }
+        if !locations.iter().any(|(s, _)| s == base) {
+            return Err(format!("The open source has no {base}."));
+        }
+        Ok(Box::new(move |stem: &str| {
+            let (_, (path, region)) = locations
+                .iter()
+                .find(|(s, _)| s == stem)
+                .ok_or_else(|| format!("the open source has no {stem}"))?;
+            scenario_edit::MapSource::region(path.clone(), *region)
+                .read_base()
+                .map_err(|e| format!("reading {stem}: {e}"))
+        }))
     }
 
     /// Pick up a finished new map (each frame).

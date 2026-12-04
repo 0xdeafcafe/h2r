@@ -32,6 +32,7 @@ mod interact;
 mod assets;
 mod bitmaps;
 pub(crate) mod blockout;
+mod blockout_doc;
 pub(crate) mod checks;
 mod problems;
 mod projects;

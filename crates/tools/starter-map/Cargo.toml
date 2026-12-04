@@ -20,6 +20,8 @@ thiserror.workspace = true
 content-kit = { path = "../content-kit" }
 # The pieces: definitions, and their install as tags with crate rows.
 forge-shapes = { path = "../../formats/forge-shapes" }
+# The structure: brushes built to faces, materials and collision.
+blockout-build = { path = "../blockout-build" }
 forge-build = { path = "../forge-build" }
 # The placements and the derived package.
 scenario-edit = { path = "../scenario-edit", default-features = false }

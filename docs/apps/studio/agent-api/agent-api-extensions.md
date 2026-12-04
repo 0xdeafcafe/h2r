@@ -443,7 +443,7 @@ side is `REFUSED`, no map `NO_DOCUMENT`. Tests: `api/tests/siege_tests.rs`.
 
 ## New maps
 
-`map.new {name, kind?, replace?}` (`api/new_map.rs`) is File > New map
+`map.new {name, kind?, template?, replace?}` (`api/new_map.rs`) is File > New map
 ([editor.md](../editor.md), "New maps"). It builds a starter map over the open
 Halo 2 source and writes it as a derived package, waits for the build, then
 opens the map.
@@ -452,6 +452,7 @@ opens the map.
 |---|---|
 | `name` | the title; the map name is its lowercase form, `_` for spaces (`Big Yard` is `big_yard`) |
 | `kind` | `multiplayer` (default) or `campaign` |
+| `template` | `courtyard` (default) or `empty`: a template of `content/new-map`; its `structure` is the block-out document built into the level, its `pieces` are placed crates |
 | `replace` | overwrite a package of that name |
 
 It answers `{name, kind, dir, map_id, scenario, opened}`. Pass `map_id`
@@ -469,6 +470,21 @@ Boot check for a multiplayer map, on the game's agent API:
 h2 studio map.new '{"name":"Courtyard"}'      # answers map_id
 h2 agent maps.load '{"map_id":"<map_id>"}'    # a Slayer game on it
 ```
+
+The block-out document is saved as `sources/<map>/blockout.yaml`.
+
+### Block-out
+
+Provider `api/blockout_doc.rs` (feature `blockout-build`). Tests: `api/tests/blockout_doc_tests.rs`.
+
+| Method | Answers |
+|---|---|
+| `blockout.gauges {at?}` | the figures read from the base map's biped and vehicles (jump velocity, stand and crouch height, radius, slope, max speed), what jump and Warthog sizes they allow, and the overlay at `at`; gravity, step and vehicle width, height and turn are null with `needs` until `blockout.measure` is given them |
+| `blockout.measure {...}` | records measured gravity, step and vehicle sizes for the session |
+| `blockout.get` | the open map's block-out document |
+| `blockout.build {doc?}` | builds the document to a brushed structure and collision and answers the report (faces, buried faces, problems) |
+
+A bad document is `INVALID_PARAMS`, an unpicked `starter/<name>` material or no source is `REFUSED`, no map `NO_DOCUMENT`, a failed build `FAILED`.
 
 Tests: `starter-map/src/tests.rs` (the template, the coverage of every
 mode, each piece's collision, the placements on an invented map, the

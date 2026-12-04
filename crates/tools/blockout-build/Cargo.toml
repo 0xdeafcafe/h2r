@@ -1,0 +1,29 @@
+[package]
+name = "blockout-build"
+description = "Block-out: the gauges read from a base map's tags, the blockout.yaml document, and its build to a brushed structure (render faces, materials, collision) for the content stage's fresh build"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["editor/blockout.md"]
+status = "in progress"
+
+[dependencies]
+# The brushes: definitions, shells and convex hulls.
+forge-shapes = { path = "../../formats/forge-shapes" }
+# The level's collision: each solid compiled, then merged into the level.
+collision-build = { path = "../collision-build" }
+# The structure's faces and materials (`stage::brushed`).
+content-kit = { path = "../content-kit" }
+# The gauges read the base's tags.
+tags.workspace = true
+map.workspace = true
+serde.workspace = true
+serde_yaml_ng.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
