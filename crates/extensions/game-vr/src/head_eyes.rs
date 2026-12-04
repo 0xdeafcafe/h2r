@@ -264,7 +264,59 @@ pub fn attach() {
 /// Counts one `/eyes` connection out; stops at zero, so an extra
 /// detach for a connection that never attached does not go negative.
 pub fn detach() {
-    let _ = CLIENTS.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1));
+    let before = CLIENTS.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1));
+    // The last client gone: the encoder thread ends its sidecar and
+    // session, which would otherwise hold the pool's pictures, the
+    // sidecar's process and its pipes until the process ends.
+    if before == Ok(1) {
+        encoder::reap();
+    }
+}
+
+/// Pushes `item` on `queue`, dropping the oldest first when it holds `cap`.
+/// The queues the encoder feeds one entry to per frame and drains one per
+/// unit are bounded this way: a unit the encoder drops or a session that
+/// fails never answers its entry, and without a bound the queue grew a
+/// frame at a time for the rest of the stream. Returns how many it dropped.
+fn push_capped<T>(queue: &mut VecDeque<T>, item: T, cap: usize) -> usize {
+    let mut dropped = 0;
+    while queue.len() >= cap.max(1) {
+        queue.pop_front();
+        dropped += 1;
+    }
+    queue.push_back(item);
+    dropped
+}
+
+/// What the eye stream holds, for `vr.stream.status` (the growth to watch
+/// in a long session: each count stays at or under its cap).
+#[cfg(feature = "head-eyes")]
+pub fn sizes() -> agent_proto::VrStreamSizes {
+    let (ring_units, ring_bytes) = {
+        let ring = RING.lock().unwrap_or_else(|e| e.into_inner());
+        (ring.queue.len(), ring.bytes)
+    };
+    let live = encoder::live();
+    agent_proto::VrStreamSizes {
+        clients: CLIENTS.load(Ordering::Relaxed),
+        ring_units,
+        ring_bytes,
+        ring_cap_bytes: CAP,
+        pending_records: live.pending,
+        pending_cap: encoder::PENDING_CAP,
+        latency_stages: latency::stages(),
+        latency_stages_cap: latency::IN_FLIGHT,
+        sidecars: live.sidecars,
+        sessions: live.sessions,
+        hud_held: HUD.lock().unwrap_or_else(|e| e.into_inner()).held.len(),
+        hud_held_cap: HUD_HELD,
+        encoder_slot_replaced: REPLACED.load(Ordering::Relaxed),
+    }
+}
+
+#[cfg(not(feature = "head-eyes"))]
+pub fn sizes() -> agent_proto::VrStreamSizes {
+    agent_proto::VrStreamSizes::default()
 }
 
 /// A client is on the stream. The frame writer asks this of every
@@ -631,7 +683,7 @@ mod latency {
     }
 
     /// Frames kept while their units are in flight.
-    const IN_FLIGHT: usize = 256;
+    pub const IN_FLIGHT: usize = 256;
 
     type Columns = [Option<f32>; 6];
 
@@ -640,6 +692,27 @@ mod latency {
     /// since the last line, and the newest frame's.
     static DONE: Mutex<(Vec<Columns>, Option<(u64, u64, Columns)>)> =
         Mutex::new((Vec::new(), None));
+    /// Finished frames kept between two lines: a second at 72 fps with
+    /// room; a stream that stalls after `sent` stops the line taking them.
+    const DONE_KEPT: usize = 512;
+
+    /// Frames in flight now.
+    pub fn stages() -> usize {
+        STAGES.lock().unwrap_or_else(|e| e.into_inner()).len()
+    }
+
+    #[cfg(test)]
+    pub fn keep_done_for_test(done: &mut Vec<Columns>, at: f32, cap: usize) {
+        keep_done(done, [Some(at), None, None, None, None, None], cap);
+    }
+
+    /// Adds a finished frame to `done`, dropping the oldest at the cap.
+    fn keep_done(done: &mut Vec<Columns>, columns: Columns, cap: usize) {
+        if done.len() >= cap {
+            done.remove(0);
+        }
+        done.push(columns);
+    }
     /// Once-per-second completed windows exposed to the read-only agent API.
     const HISTORY: usize = 120;
     static WINDOWS: Mutex<VecDeque<VrStreamMetricsWindow>> = Mutex::new(VecDeque::new());
@@ -682,7 +755,7 @@ mod latency {
         drop(stages);
         let columns = columns(&stage, now);
         let mut done = DONE.lock().unwrap_or_else(|e| e.into_inner());
-        done.0.push(columns);
+        keep_done(&mut done.0, columns, DONE_KEPT);
         done.1 = Some((frame, stage.pose_id, columns));
     }
 
@@ -1061,6 +1134,62 @@ mod encoder {
     /// yet answered, oldest first.
     static PENDING: Mutex<VecDeque<RenderRecord>> = Mutex::new(VecDeque::new());
 
+    /// Records kept at once. The encoder is a frame or two behind the
+    /// feed (the sidecar holds one input frame, VideoToolbox its low-delay
+    /// few); a unit the encoder dropped, or an encode that failed, never
+    /// pops its record, and an unbounded queue grew by one per such frame
+    /// and stamped every later unit with the wrong frame's record.
+    pub const PENDING_CAP: usize = 32;
+
+    /// Queues `record` for the next unit out of the encoder.
+    fn keep_pending(record: RenderRecord) {
+        let mut pending = PENDING.lock().unwrap_or_else(|e| e.into_inner());
+        super::push_capped(&mut pending, record, PENDING_CAP);
+    }
+
+    /// Live sidecar processes (an ffmpeg and its reader thread).
+    static SIDECARS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    /// Counts one [`Sidecar`] while it lives.
+    struct SidecarCount;
+
+    impl SidecarCount {
+        fn new() -> Self {
+            SIDECARS.fetch_add(1, Ordering::Relaxed);
+            Self
+        }
+    }
+
+    impl Drop for SidecarCount {
+        fn drop(&mut self) {
+            SIDECARS.fetch_sub(1, Ordering::Relaxed);
+        }
+    }
+
+    /// What the encoder holds now.
+    pub struct Live {
+        pub pending: usize,
+        pub sidecars: usize,
+        pub sessions: usize,
+    }
+
+    pub fn live() -> Live {
+        Live {
+            pending: PENDING.lock().unwrap_or_else(|e| e.into_inner()).len(),
+            sidecars: SIDECARS.load(Ordering::Relaxed),
+            #[cfg(target_os = "macos")]
+            sessions: super::vt::live_sessions(),
+            #[cfg(not(target_os = "macos"))]
+            sessions: 0,
+        }
+    }
+
+    /// The last client left: the encoder thread drops its sidecar and
+    /// session at its next wake.
+    pub fn reap() {
+        INBOX.reap();
+    }
+
     /// The encoder thread's inbox: one slot. The encode is handed off
     /// the render thread entirely; a frame arriving before the thread
     /// took the last one replaces it (and counts in
@@ -1071,24 +1200,40 @@ mod encoder {
     static INBOX: Inbox = Inbox {
         slot: Mutex::new(None),
         arrived: std::sync::Condvar::new(),
+        reap: AtomicBool::new(false),
     };
     static THREAD: std::sync::Once = std::sync::Once::new();
 
     struct Inbox {
         slot: Mutex<Option<Job>>,
         arrived: std::sync::Condvar,
+        /// The last client left ([`reap`]).
+        reap: AtomicBool,
     }
 
     impl Inbox {
-        /// Takes the slot's frame, waiting for one.
-        fn take(&self) -> Job {
+        /// Takes the slot's frame, waiting for one; `None` when the last
+        /// client left and the thread is to drop its encoders.
+        fn take(&self) -> Option<Job> {
             let mut slot = self.slot.lock().unwrap_or_else(|e| e.into_inner());
             loop {
                 if let Some(job) = slot.take() {
-                    return job;
+                    return Some(job);
+                }
+                if self.reap.swap(false, Ordering::AcqRel) && !super::wants() {
+                    return None;
                 }
                 slot = self.arrived.wait(slot).unwrap_or_else(|e| e.into_inner());
             }
+        }
+
+        /// Wakes the thread to drop its encoders.
+        fn reap(&self) {
+            self.reap.store(true, Ordering::Release);
+            // Under the slot's lock, so the wake cannot fall between the
+            // thread's check and its wait.
+            let _slot = self.slot.lock().unwrap_or_else(|e| e.into_inner());
+            self.arrived.notify_one();
         }
 
         /// Puts a frame in the slot; the frame it replaces is dropped.
@@ -1133,6 +1278,17 @@ mod encoder {
         size: (u32, u32),
         profile: Profile,
         settings: ImmersiveSettings,
+        _count: SidecarCount,
+    }
+
+    /// Ends the live sidecar, if any: its process, then its reader.
+    fn stop_sidecar(sidecar: &mut Option<Sidecar>) {
+        if let Some(mut dead) = sidecar.take() {
+            dead.stopped.store(true, Ordering::Release);
+            let _ = dead.child.kill();
+            let _ = dead.child.wait();
+            let _ = dead.reader.join();
+        }
     }
 
     /// Whether `ffmpeg` is on the PATH; looked up once.
@@ -1199,7 +1355,7 @@ mod encoder {
                 return None;
             }
         };
-        Some(Sidecar { child, stdin, reader, stopped, size, profile, settings })
+        Some(Sidecar { child, stdin, reader, stopped, size, profile, settings, _count: SidecarCount::new() })
     }
 
     /// The bitstream filter that inserts the access-unit delimiter and
@@ -1468,7 +1624,16 @@ mod encoder {
         #[cfg(target_os = "macos")]
         let mut direct: Option<super::vt::Session> = None;
         loop {
-            let Job { size, profile, record, pixels, landed, gap } = INBOX.take();
+            let Some(Job { size, profile, record, pixels, landed, gap }) = INBOX.take() else {
+                // Nobody is watching: no process, no session, no pool.
+                stop_sidecar(&mut sidecar);
+                #[cfg(target_os = "macos")]
+                {
+                    direct = None;
+                }
+                PENDING.lock().unwrap_or_else(|e| e.into_inner()).clear();
+                continue;
+            };
             #[cfg(not(target_os = "macos"))]
             let _ = landed;
             let settings = *IMMERSIVE_SETTINGS.lock().unwrap_or_else(|e| e.into_inner());
@@ -1478,7 +1643,13 @@ mod encoder {
                     direct = None;
                 } else if !DIRECT_OFF.load(Ordering::Relaxed) {
                     match feed_direct(&mut direct, size, settings, gap, &pixels, landed, record) {
-                        Ok(()) => continue,
+                        Ok(()) => {
+                            // The session has the stream: a sidecar left
+                            // from a preview or an earlier fallback is an
+                            // idle ffmpeg for the rest of the process.
+                            stop_sidecar(&mut sidecar);
+                            continue;
+                        }
                         Err(why) => {
                             // The one named fallback: the sidecar takes this
                             // frame and every one after it.
@@ -1507,12 +1678,7 @@ mod encoder {
                     || (profile == Profile::Immersive && (gap > GAP || live.settings != settings))
             };
             if sidecar.as_ref().is_none_or(stale) {
-                if let Some(mut dead) = sidecar.take() {
-                    dead.stopped.store(true, Ordering::Release);
-                    let _ = dead.child.kill();
-                    let _ = dead.child.wait();
-                    let _ = dead.reader.join();
-                }
+                stop_sidecar(&mut sidecar);
                 match spawn(size, profile, settings) {
                     Some(live) => sidecar = Some(live),
                     None => {
@@ -1524,10 +1690,7 @@ mod encoder {
             }
             let live = sidecar.as_mut().expect("just made");
             if profile == Profile::Immersive {
-                PENDING
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .push_back(record);
+                keep_pending(record);
             }
             if live.stdin.write_all(&pixels).is_err() || live.stdin.flush().is_err() {
                 eprintln!("head eyes: the encoder went away mid-stream");
@@ -1566,7 +1729,7 @@ mod encoder {
             let Some(live) = direct.as_mut().filter(|live| live.size == size && live.mbps == settings.mbps && live.epoch == settings.epoch) else {
                 return Ok(());
             };
-            PENDING.lock().unwrap_or_else(|e| e.into_inner()).push_back(record);
+            keep_pending(record);
             return live.encode_picture(landed.0, gap > GAP);
         }
         let mut force_key = gap > GAP;
@@ -1598,7 +1761,7 @@ mod encoder {
         if let Ok(lender) = live.lend() {
             super::lend(lender);
         }
-        PENDING.lock().unwrap_or_else(|e| e.into_inner()).push_back(record);
+        keep_pending(record);
         live.encode(pixels, force_key)
     }
 
@@ -1751,6 +1914,8 @@ mod encoder {
         false
     }
 
+    pub fn reap() {}
+
     pub fn encode(
         _size: (u32, u32),
         _pixels: super::Pixels,
@@ -1770,6 +1935,42 @@ mod tests {
 
     fn push_h264(bytes: Vec<u8>) {
         push_as(bytes, Codec::H264, 0);
+    }
+
+    #[test]
+    fn a_queue_the_encoder_feeds_stays_at_its_cap_over_many_frames() {
+        // A record per frame fed, a pop only for the units that come out:
+        // one frame in four never comes out (a dropped sample, a failed
+        // encode), for ten thousand frames and a hundred reconnects.
+        let mut queue = VecDeque::new();
+        let mut dropped = 0;
+        for reconnect in 0..100 {
+            queue.clear();
+            for frame in 0..100u64 {
+                dropped += push_capped(&mut queue, frame + reconnect, 8);
+                if frame % 4 != 0 {
+                    queue.pop_front();
+                }
+                assert!(queue.len() <= 8, "{} records after frame {frame}", queue.len());
+            }
+        }
+        assert!(dropped > 0, "the cap was reached and the oldest went first");
+        // The newest is always kept, and the oldest goes.
+        let mut queue: VecDeque<u32> = (0..4).collect();
+        assert_eq!(push_capped(&mut queue, 9, 4), 1);
+        assert_eq!(queue, [1, 2, 3, 9]);
+        assert_eq!(push_capped(&mut queue, 10, 0), 4, "a zero cap keeps the one");
+        assert_eq!(queue, [10]);
+    }
+
+    #[test]
+    fn the_latency_samples_between_two_lines_are_bounded() {
+        let mut done = Vec::new();
+        for n in 0..10_000 {
+            latency::keep_done_for_test(&mut done, n as f32, 512);
+        }
+        assert_eq!(done.len(), 512);
+        assert_eq!(done[0][0], Some(9_488.0), "the oldest went first");
     }
 
     #[test]

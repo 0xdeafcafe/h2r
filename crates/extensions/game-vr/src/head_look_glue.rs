@@ -476,6 +476,7 @@ fn vr_stream_status() -> VrStreamStatus {
         pose_held: crate::head_pose_server::immersive_pose().is_some(),
         since_ms: service.map(|s| s.since.as_millis() as u64),
         pid: std::process::id(),
+        stream: crate::head_eyes::sizes(),
     }
 }
 

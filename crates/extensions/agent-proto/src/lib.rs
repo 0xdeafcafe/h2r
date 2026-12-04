@@ -75,7 +75,7 @@ pub use vr::{
     VrHandsReply, VrHandsSetParams, VrInstance, VrPad, VrPose, VrPoseSetParams, VrPoseSetReply, VrRigHand,
     VrInteract, VrPickup, VrProjectionGeneration, VrProjectionReply, VrProjectionSetParams,
     VrRigParams, VrRigReply, VrScaleReply, VrScaleSetParams, VR_STREAM_PORT, VrStreamDelayStats,
-    VrStreamMetricsParams, VrStreamMetricsReply, VrStreamMetricsWindow, VrStreamStartParams, VrStreamStatus,
+    VrStreamMetricsParams, VrStreamMetricsReply, VrStreamMetricsWindow, VrStreamSizes, VrStreamStartParams, VrStreamStatus,
 };
 pub use vr_grip::{VrGripDoc, VrGripReply, VrGripResetParams, VrGripSetParams, VrGripState};
 pub use render_effects::{RenderEffect, RenderEffects, RenderEffectsParams};

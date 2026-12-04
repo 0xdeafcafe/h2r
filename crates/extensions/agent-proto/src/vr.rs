@@ -638,6 +638,37 @@ pub struct VrStreamStatus {
     pub since_ms: Option<u64>,
     /// The game's process id: the same before and after an enable or disable.
     pub pid: u32,
+    /// What the eye stream holds, to watch for growth.
+    #[serde(default)]
+    pub stream: VrStreamSizes,
+}
+
+/// What the eye stream holds now, with each queue's cap. A count that
+/// climbs past its cap, or `sidecars` or `sessions` above one, is growth.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct VrStreamSizes {
+    /// `/eyes` connections on the stream.
+    pub clients: usize,
+    /// Encoded units in the ring, and their bytes (cap `ring_cap_bytes`).
+    pub ring_units: usize,
+    pub ring_bytes: usize,
+    pub ring_cap_bytes: usize,
+    /// Render records waiting for their unit (cap `pending_cap`).
+    pub pending_records: usize,
+    pub pending_cap: usize,
+    /// Frames in the latency tracker (cap `latency_stages_cap`).
+    pub latency_stages: usize,
+    pub latency_stages_cap: usize,
+    /// Live ffmpeg sidecars and in-process VideoToolbox sessions: at most
+    /// one of the two while a client is on, none once the last left.
+    pub sidecars: usize,
+    pub sessions: usize,
+    /// HUD layers held for their frames (cap `hud_held_cap`).
+    pub hud_held: usize,
+    pub hud_held_cap: usize,
+    /// Frames the encoder's one-slot inbox replaced since the last
+    /// latency line.
+    pub encoder_slot_replaced: u64,
 }
 
 /// `vr.stream.metrics`: how many completed pose-to-picture windows to return.
