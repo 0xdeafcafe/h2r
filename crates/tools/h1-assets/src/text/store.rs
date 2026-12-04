@@ -56,6 +56,33 @@ pub fn rows_of(payload: &[u8]) -> Option<Vec<(String, String)>> {
     (at == payload.len()).then_some(rows)
 }
 
+/// Places a stored string list in a map being built: each row of `rows`
+/// ([`rows_of`] of the stored tag's payload) is minted into `locales`
+/// (its name interned into `set` as a string ID, its text appended), and the
+/// English range of `unic`, the built `unic` block of the stored tag, moves to
+/// the rows' place in the table. This is the per-build half of
+/// [`ustr_to_store`] and [`hmt_to_store`].
+pub fn place(
+    rows: &[(String, String)],
+    locales: &mut crate::text::convert::Locales,
+    set: &mut map::build::TagSet,
+    unic: &mut map::build::Block,
+) -> crate::text::Result<()> {
+    let start = locales.len();
+    for (name, text) in rows {
+        locales.add(set, name, text)?;
+    }
+    let c = unic_range(start, rows.len())?;
+    let n = crate::text::convert::UNIC_SIZE;
+    if unic.bytes.len() < n || c.root.bytes.len() < n {
+        return Err(crate::text::Error::Invalid(
+            "a stored unic is shorter than its tag".into(),
+        ));
+    }
+    unic.bytes[..n].copy_from_slice(&c.root.bytes[..n]);
+    Ok(())
+}
+
 fn put_rows(ctx: &mut Ctx<'_>, tag: &Tag, rows: Vec<(String, String)>) -> Result<Stored> {
     let key = ctx.key(tag, b"unic")?;
     if rows.iter().any(|(_, t)| t.chars().any(|c| c as u32 > 0xffff)) {

@@ -1,0 +1,276 @@
+//! Levels served by (level, sandbox) (docs/tools/h1/asset-store.md, slice 6):
+//! an invented store and an invented disc whose map holds other bytes, so a
+//! byte from the disc shows.
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+use tags::repo::TagRepo;
+use tags::repo::skeleton::{Extent, Extents, Skeleton};
+use vfs::level_map::{ActiveSandbox, LevelBuilds, LevelMapBackend, SharedBuilds};
+use vfs::store_map::LevelImage;
+use vfs::*;
+
+struct TempDir(PathBuf);
+impl TempDir {
+    fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "h2-level-map-it-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+}
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn bytes(seed: u8, len: usize) -> Vec<u8> {
+    (0..len)
+        .map(|i| (i.wrapping_mul(37) as u8) ^ (i >> 9) as u8 ^ seed)
+        .collect()
+}
+
+fn meta(len: u64, dir: bool) -> Metadata {
+    Metadata {
+        basic: BasicInfo {
+            attributes: ATTR_READONLY | if dir { ATTR_DIRECTORY } else { 0 },
+            ..Default::default()
+        },
+        end_of_file: len,
+        allocation_size: len.div_ceil(2048) * 2048,
+    }
+}
+
+/// A disc of one map.
+struct Disc(String, Vec<u8>);
+impl Backend for Disc {
+    fn read_only(&self) -> bool {
+        true
+    }
+    fn stat(&mut self, path: &str) -> Result<Metadata> {
+        if path.eq_ignore_ascii_case("maps") {
+            return Ok(meta(0, true));
+        }
+        if path.eq_ignore_ascii_case(&self.0) {
+            return Ok(meta(self.1.len() as u64, false));
+        }
+        Err(Error::ObjectNameNotFound)
+    }
+    fn read_directory(&mut self, _path: &str) -> Result<Vec<DirectoryEntry>> {
+        Ok(vec![DirectoryEntry {
+            name: "level.map".into(),
+            metadata: meta(self.1.len() as u64, false),
+        }])
+    }
+    fn read_at(&mut self, path: &str, offset: u64, buffer: &mut [u8]) -> Result<usize> {
+        if !path.eq_ignore_ascii_case(&self.0) {
+            return Err(Error::ObjectNameNotFound);
+        }
+        let start = (offset as usize).min(self.1.len());
+        let n = (self.1.len() - start).min(buffer.len());
+        buffer[..n].copy_from_slice(&self.1[start..start + n]);
+        Ok(n)
+    }
+    fn volume_info(&mut self) -> Result<VolumeInfo> {
+        Err(Error::NotSupported)
+    }
+}
+
+const LEN: usize = 0x3000;
+const RAW: (u64, u64) = (0x1000, 0x400);
+
+/// An image of `data` under `dir`, its extent at `RAW` a raw file of `store`.
+fn image(dir: &Path, store: &Path, id: &str, data: &[u8]) -> LevelImage {
+    let len = data.len() as u64;
+    let (o, l) = RAW;
+    let end = o + l;
+    TagRepo::create(store)
+        .unwrap()
+        .put_raw(&data[o as usize..end as usize])
+        .unwrap();
+    let mut skel = Skeleton {
+        len,
+        ranges: vec![(0, o), (end, len - end)],
+        bytes: Vec::new(),
+    };
+    skel.bytes.extend_from_slice(&data[..o as usize]);
+    skel.bytes.extend_from_slice(&data[end as usize..]);
+    let ext = Extents {
+        file: tags::repo::hex(&tags::repo::sha256(data)),
+        len,
+        extents: vec![Extent {
+            offset: o,
+            len: l,
+            hash: tags::repo::hex(&tags::repo::sha256(&data[o as usize..end as usize])),
+        }],
+    };
+    let img = LevelImage {
+        id: id.to_owned(),
+        skeleton: dir.join(format!("{id}.img")),
+        extents: dir.join(format!("{id}.extents")),
+    };
+    std::fs::write(&img.skeleton, skel.encode().unwrap()).unwrap();
+    std::fs::write(&img.extents, ext.to_text()).unwrap();
+    img
+}
+
+type Answer = std::result::Result<Option<LevelImage>, String>;
+
+/// (level, sandbox) to its answer; a pair with none is native.
+#[derive(Default)]
+struct Fake(HashMap<(String, String), Answer>);
+impl Fake {
+    fn answer(&self, level: &str, sandbox: &str) -> Answer {
+        self.0
+            .get(&(level.to_owned(), sandbox.to_owned()))
+            .cloned()
+            .unwrap_or(Ok(None))
+    }
+}
+impl LevelBuilds for Fake {
+    fn id(&mut self, level: &str, sandbox: &str) -> std::result::Result<Option<String>, String> {
+        self.answer(level, sandbox).map(|a| a.map(|i| i.id))
+    }
+    fn image(&mut self, level: &str, sandbox: &str) -> Answer {
+        self.answer(level, sandbox)
+    }
+}
+
+struct Rig {
+    dir: TempDir,
+    fake: Arc<Mutex<Fake>>,
+    active: ActiveSandbox,
+    backend: LevelMapBackend<Disc>,
+    disc: Vec<u8>,
+}
+
+fn rig() -> Rig {
+    let dir = TempDir::new();
+    let disc = bytes(0xff, LEN);
+    let fake = Arc::new(Mutex::new(Fake::default()));
+    let active = ActiveSandbox::default();
+    let shared = SharedBuilds(fake.clone() as Arc<Mutex<dyn LevelBuilds>>);
+    let backend = LevelMapBackend::new(
+        Disc("maps\\level.map".into(), disc.clone()),
+        &dir.0,
+        shared,
+        active.clone(),
+    );
+    Rig {
+        dir,
+        fake,
+        active,
+        backend,
+        disc,
+    }
+}
+
+impl Rig {
+    fn give(&self, level: &str, sandbox: &str, a: Answer) {
+        self.fake
+            .lock()
+            .unwrap()
+            .0
+            .insert((level.to_owned(), sandbox.to_owned()), a);
+    }
+    fn read(&mut self, n: usize) -> Vec<u8> {
+        let mut buf = vec![0u8; n];
+        let got = self.backend.read_at("maps\\level.map", 0, &mut buf).unwrap();
+        buf.truncate(got);
+        buf
+    }
+}
+
+const PATH: &str = "maps\\level.map";
+
+/// The native sandbox is the inner backend's file; another is its image,
+/// built for that pair.
+#[test]
+fn level_map_serves_native_from_the_disc_and_a_sandbox_from_its_image() {
+    let mut r = rig();
+    let built = bytes(3, LEN + 0x40);
+    let img = image(&r.dir.0, &r.dir.0, "aaaa", &built);
+    r.give("level", "halo1", Ok(Some(img)));
+    assert_eq!(r.backend.stat(PATH).unwrap().end_of_file, LEN as u64);
+    assert_eq!(r.read(LEN), r.disc);
+    assert_eq!(r.backend.level_of("level"), None);
+
+    r.active.set("halo1");
+    assert!(r.backend.map_changed(PATH), "native to halo1 is a change");
+    r.backend.opened(PATH);
+    assert_eq!(r.backend.stat(PATH).unwrap().end_of_file, built.len() as u64);
+    assert_eq!(r.read(built.len()), built);
+    assert_eq!(r.backend.level_of("level"), Some("aaaa"));
+    assert_eq!(r.backend.sandbox_of("level"), Some("halo1"));
+    let listed = r.backend.read_directory("maps").unwrap();
+    assert_eq!(listed[0].metadata.end_of_file, built.len() as u64);
+}
+
+/// A file open keeps its image when the sandbox changes; `map_changed`
+/// reports the change once; the next open has the other image.
+#[test]
+fn level_map_an_open_file_keeps_its_image_when_the_sandbox_changes() {
+    let mut r = rig();
+    let one = bytes(1, LEN);
+    let two = bytes(2, LEN + 0x10);
+    let a = image(&r.dir.0, &r.dir.0, "aaaa", &one);
+    let b = image(&r.dir.0, &r.dir.0, "bbbb", &two);
+    r.give("level", "halo1", Ok(Some(a)));
+    r.give("level", "halo2", Ok(Some(b)));
+    r.active.set("halo1");
+    r.backend.opened(PATH);
+    assert_eq!(r.read(LEN), one);
+    assert!(!r.backend.map_changed(PATH));
+
+    r.active.set("halo2");
+    assert!(r.backend.map_changed(PATH), "the sandbox moved");
+    assert_eq!(r.read(LEN), one, "the open handle keeps what it opened");
+    assert!(!r.backend.map_changed(PATH), "reported once");
+    r.backend.closed(PATH);
+    r.backend.opened(PATH);
+    assert_eq!(r.read(LEN + 0x10), two);
+    assert_eq!(r.backend.stat(PATH).unwrap().end_of_file, (LEN + 0x10) as u64);
+    assert_eq!(r.backend.level_of("level"), Some("bbbb"));
+    assert!(!r.backend.map_changed(PATH));
+}
+
+/// The same sandbox over a store that changed (another `LevelId`) is a
+/// changed map too; with nothing open it is taken at once.
+#[test]
+fn level_map_a_new_image_id_under_the_same_sandbox_is_a_changed_map() {
+    let mut r = rig();
+    let one = bytes(1, LEN);
+    let two = bytes(5, LEN);
+    r.give("level", "halo1", Ok(Some(image(&r.dir.0, &r.dir.0, "aaaa", &one))));
+    r.active.set("halo1");
+    assert_eq!(r.read(LEN), one);
+    assert!(!r.backend.map_changed(PATH));
+    r.give("level", "halo1", Ok(Some(image(&r.dir.0, &r.dir.0, "cccc", &two))));
+    assert!(r.backend.map_changed(PATH));
+    assert!(!r.backend.map_changed(PATH));
+    assert_eq!(r.read(LEN), two);
+}
+
+/// A build that fails refuses the open, and never serves the disc's file
+/// in its place.
+#[test]
+fn level_map_a_failed_build_refuses_the_open() {
+    let mut r = rig();
+    r.give("level", "halo1", Err("a key is missing: halo1\\x.weap".into()));
+    r.active.set("halo1");
+    assert!(r.backend.stat(PATH).is_err());
+    let mut buf = [0u8; 16];
+    assert!(r.backend.read_at(PATH, 0, &mut buf).is_err());
+    // Back to native: the disc's.
+    r.active.set("native");
+    assert!(r.backend.map_changed(PATH));
+    assert_eq!(r.read(LEN), r.disc);
+}

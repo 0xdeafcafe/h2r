@@ -68,6 +68,20 @@ pub(crate) fn parse_key(s: &str) -> Option<TagKey> {
 }
 
 impl LevelEntry {
+    /// The entry of level `stem` in the store at `root`, read with nothing
+    /// opened or created; `None` when the store has no such level.
+    pub fn read(root: &std::path::Path, stem: &str) -> Result<Option<Self>> {
+        let file = root.join("halo1").join("levels").join(format!("{stem}.toml"));
+        match std::fs::read_to_string(&file) {
+            Ok(text) => Self::from_toml(&file.display().to_string(), &text).map(Some),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(Error::Corrupt {
+                file: file.display().to_string(),
+                why: e.to_string(),
+            }),
+        }
+    }
+
     pub(crate) fn to_toml(&self) -> String {
         let f = File {
             stem: self.stem.clone(),

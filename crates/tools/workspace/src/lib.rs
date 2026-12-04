@@ -116,6 +116,8 @@ pub mod project;
 pub mod project_build;
 mod recipe;
 pub mod sandbox;
+pub mod sandbox_source;
+pub mod level_sandbox;
 mod rewrite;
 mod sound;
 pub mod stage;
@@ -162,6 +164,8 @@ mod project_tests;
 mod recipe_tests;
 #[cfg(test)]
 mod sandbox_tests;
+#[cfg(test)]
+mod level_sandbox_tests;
 #[cfg(test)]
 mod rewrite_tests;
 #[cfg(test)]

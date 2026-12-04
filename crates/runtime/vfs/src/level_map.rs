@@ -1,0 +1,411 @@
+//! Levels served by (level, sandbox) (docs/tools/h1/asset-store.md, "Build
+//! on load").
+//!
+//! [`LevelMapBackend`] serves `maps\<level>.map` for the level the game
+//! opens under the sandbox in force ([`ActiveSandbox`]). The caller's
+//! [`LevelBuilds`] (`workspace::level_sandbox::SandboxLevels`) gives the
+//! image for the pair, building it when the store has none:
+//!
+//! | Answer | Served as |
+//! |---|---|
+//! | `Ok(Some(image))` | the image, through [`StoreFile`] over the store's `raw/` |
+//! | `Ok(None)` | native: the inner backend's own file (the disc's bytes for a retail level) |
+//! | `Err(why)` | refused, with `why` on stderr once; the open fails and the game returns to the menu |
+//!
+//! A level changing sandbox, or an image's identity changing under the same
+//! sandbox (the store's revision moved), is a changed map
+//! ([`Backend::map_changed`]): reported once, and served from the next open
+//! with no handle on the old one. A file open keeps the image it opened.
+//! Everything that is not `maps\*.map` is the inner backend's.
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
+
+use tags::repo::StoreFile;
+
+use crate::store_map::{LevelImage, open_image};
+use crate::{
+    ATTR_READONLY, Backend, BasicInfo, DirectoryEntry, Error, HostFile, Metadata, Result,
+    VolumeInfo,
+    map_override::{is_map_path, resize},
+};
+
+/// The sandbox id meaning "the level's own game".
+pub const NATIVE: &str = "native";
+
+/// The sandbox in force: set by the game's `game.sandbox`, read at each
+/// open. Cheap to clone; every clone is the same setting.
+#[derive(Clone, Debug)]
+pub struct ActiveSandbox(Arc<Mutex<String>>);
+
+impl Default for ActiveSandbox {
+    fn default() -> Self {
+        Self(Arc::new(Mutex::new(NATIVE.to_owned())))
+    }
+}
+
+impl ActiveSandbox {
+    /// The sandbox id in force.
+    pub fn get(&self) -> String {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Put `id` in force: the next open of each level reads it.
+    pub fn set(&self, id: &str) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = id.to_owned();
+    }
+}
+
+/// Gives the image of a level under a sandbox.
+pub trait LevelBuilds: Send {
+    /// The identity (`LevelId`, hex) of the image for (`level`, `sandbox`)
+    /// without building it; `Ok(None)` when the pair is native.
+    fn id(&mut self, level: &str, sandbox: &str) -> std::result::Result<Option<String>, String>;
+    /// The image for the pair, built when the store has none; `Ok(None)`
+    /// when the pair is native.
+    fn image(
+        &mut self,
+        level: &str,
+        sandbox: &str,
+    ) -> std::result::Result<Option<LevelImage>, String>;
+}
+
+/// [`LevelBuilds`] as the backend holds it.
+#[derive(Clone)]
+pub struct SharedBuilds(pub Arc<Mutex<dyn LevelBuilds>>);
+
+impl std::fmt::Debug for SharedBuilds {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SharedBuilds")
+    }
+}
+
+impl SharedBuilds {
+    fn with<T>(&self, f: impl FnOnce(&mut dyn LevelBuilds) -> T) -> T {
+        f(&mut *self.0.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+}
+
+enum Loaded {
+    /// The inner backend's file.
+    Native,
+    Image(Box<StoreFile>),
+    /// The image could not be built or read: why.
+    Failed(String),
+}
+
+struct Held {
+    loaded: Loaded,
+    /// The sandbox it was loaded under.
+    sandbox: String,
+    /// The image's `LevelId`, when it is one.
+    id: Option<String>,
+    opens: usize,
+    /// The pair a change was last reported for, so it is said once.
+    reported: Option<(String, Option<String>)>,
+    told: bool,
+}
+
+/// Serves `maps\<level>.map` by (level, sandbox) over `inner`.
+pub struct LevelMapBackend<B> {
+    inner: B,
+    /// The store's `raw/` parent: images read their extents from `<root>/raw`.
+    root: PathBuf,
+    builds: SharedBuilds,
+    active: ActiveSandbox,
+    /// By lower-case level name (no extension).
+    held: HashMap<String, Held>,
+}
+
+impl<B: Backend> LevelMapBackend<B> {
+    /// Serve the levels of the store at `root` over `inner`, each under the
+    /// sandbox `active` holds, from the images `builds` gives.
+    pub fn new(inner: B, root: impl Into<PathBuf>, builds: SharedBuilds, active: ActiveSandbox) -> Self {
+        Self {
+            inner,
+            root: root.into(),
+            builds,
+            active,
+            held: HashMap::new(),
+        }
+    }
+
+    fn load(&self, level: &str) -> Held {
+        let sandbox = self.active.get();
+        let got = self.builds.with(|b| b.image(level, &sandbox));
+        let (loaded, id) = match got {
+            Ok(None) => (Loaded::Native, None),
+            Ok(Some(img)) => match open_image(level, &img, self.root.join("raw")) {
+                Ok(f) => {
+                    eprintln!(
+                        "level maps: maps\\{level}.map under sandbox {sandbox} from its image {} ({} bytes: {} in the image, {} extents)",
+                        img.id,
+                        f.len(),
+                        f.skeleton_bytes(),
+                        f.extent_count()
+                    );
+                    (Loaded::Image(Box::new(f)), Some(img.id))
+                }
+                Err(e) => (
+                    Loaded::Failed(format!("its image {} does not read: {e}", img.id)),
+                    Some(img.id),
+                ),
+            },
+            Err(e) => (Loaded::Failed(e), None),
+        };
+        Held {
+            loaded,
+            sandbox,
+            id,
+            opens: 0,
+            reported: None,
+            told: false,
+        }
+    }
+
+    /// The level of a map path, loaded; `None` for any other path.
+    fn ensure(&mut self, path: &str) -> Option<String> {
+        let name = is_map_path(path)?;
+        let key = name[..name.len() - 4].to_ascii_lowercase();
+        if !self.held.contains_key(&key) {
+            let held = self.load(&key);
+            self.held.insert(key.clone(), held);
+        }
+        Some(key)
+    }
+
+    /// The pair the level would be served under now.
+    fn target(&self, key: &str) -> (String, Option<String>) {
+        let sandbox = self.active.get();
+        let id = self
+            .builds
+            .with(|b| b.id(key, &sandbox))
+            .unwrap_or(None);
+        (sandbox, id)
+    }
+
+    fn stale(&self, key: &str) -> bool {
+        let Some(h) = self.held.get(key) else {
+            return false;
+        };
+        let (sandbox, id) = self.target(key);
+        sandbox != h.sandbox || id != h.id
+    }
+
+    fn refuse(&mut self, path: &str, key: &str) -> Error {
+        let h = self.held.get_mut(key).expect("ensured");
+        let Loaded::Failed(why) = &h.loaded else {
+            unreachable!("served")
+        };
+        if !h.told {
+            eprintln!(
+                "level maps: {path} under sandbox {}: {why}; the disc's file is not served",
+                h.sandbox
+            );
+            h.told = true;
+        }
+        Error::FileCorrupt
+    }
+
+    fn is_native(&self, key: &str) -> bool {
+        matches!(self.held.get(key).map(|h| &h.loaded), Some(Loaded::Native))
+    }
+
+    /// The `LevelId` of the image `maps\<name>.map` is served from, once it
+    /// has been opened; `None` for a native level.
+    pub fn level_of(&self, name: &str) -> Option<&str> {
+        let key = name
+            .strip_suffix(".map")
+            .unwrap_or(name)
+            .to_ascii_lowercase();
+        self.held.get(&key)?.id.as_deref()
+    }
+
+    /// The sandbox the level was loaded under, once it has been opened.
+    pub fn sandbox_of(&self, name: &str) -> Option<&str> {
+        let key = name
+            .strip_suffix(".map")
+            .unwrap_or(name)
+            .to_ascii_lowercase();
+        self.held.get(&key).map(|h| h.sandbox.as_str())
+    }
+}
+
+fn file_meta(len: u64) -> Metadata {
+    let mut m = Metadata {
+        basic: BasicInfo {
+            attributes: ATTR_READONLY,
+            ..Default::default()
+        },
+        end_of_file: 0,
+        allocation_size: 0,
+    };
+    resize(&mut m, len);
+    m
+}
+
+impl<B: Backend> Backend for LevelMapBackend<B> {
+    fn snapshot_map_bindings(
+        &self,
+    ) -> std::result::Result<Vec<(String, String)>, crate::StateError> {
+        self.inner.snapshot_map_bindings()
+    }
+    fn opened(&mut self, path: &str) {
+        let Some(key) = self.ensure(path) else {
+            return self.inner.opened(path);
+        };
+        let idle = self.held.get(&key).is_some_and(|h| h.opens == 0);
+        if idle && self.stale(&key) {
+            let held = self.load(&key);
+            self.held.insert(key.clone(), held);
+        }
+        if let Some(h) = self.held.get_mut(&key) {
+            h.opens += 1;
+        }
+        if self.is_native(&key) {
+            self.inner.opened(path);
+        }
+    }
+    fn closed(&mut self, path: &str) {
+        let Some(key) = self.ensure(path) else {
+            return self.inner.closed(path);
+        };
+        let native = self.is_native(&key);
+        if let Some(h) = self.held.get_mut(&key) {
+            h.opens = h.opens.saturating_sub(1);
+        }
+        if native {
+            self.inner.closed(path);
+        }
+    }
+    fn rescan(&mut self) {
+        self.inner.rescan()
+    }
+    fn read_only(&self) -> bool {
+        true
+    }
+    fn stat(&mut self, path: &str) -> Result<Metadata> {
+        let Some(key) = self.ensure(path) else {
+            return self.inner.stat(path);
+        };
+        let len = match &self.held[&key].loaded {
+            Loaded::Native => return self.inner.stat(path),
+            Loaded::Image(f) => f.len(),
+            Loaded::Failed(_) => return Err(self.refuse(path, &key)),
+        };
+        match self.inner.stat(path) {
+            Ok(mut m) => {
+                resize(&mut m, len);
+                Ok(m)
+            }
+            Err(_) => Ok(file_meta(len)),
+        }
+    }
+    fn read_directory(&mut self, path: &str) -> Result<Vec<DirectoryEntry>> {
+        let mut entries = self.inner.read_directory(path)?;
+        if path.eq_ignore_ascii_case("maps") {
+            for e in &mut entries {
+                if e.metadata.is_directory() || is_map_path(&format!("maps\\{}", e.name)).is_none()
+                {
+                    continue;
+                }
+                let key = e.name[..e.name.len() - 4].to_ascii_lowercase();
+                if let Some(Held {
+                    loaded: Loaded::Image(f),
+                    ..
+                }) = self.held.get(&key)
+                {
+                    resize(&mut e.metadata, f.len());
+                }
+            }
+        }
+        Ok(entries)
+    }
+    fn read_at(&mut self, path: &str, offset: u64, buffer: &mut [u8]) -> Result<usize> {
+        let Some(key) = self.ensure(path) else {
+            return self.inner.read_at(path, offset, buffer);
+        };
+        let r = match &mut self.held.get_mut(&key).expect("ensured").loaded {
+            Loaded::Native => return self.inner.read_at(path, offset, buffer),
+            Loaded::Image(f) => f.read_at(offset, buffer),
+            Loaded::Failed(_) => return Err(self.refuse(path, &key)),
+        };
+        r.map_err(|e| {
+            eprintln!("level maps: {path}: {e}");
+            Error::FileCorrupt
+        })
+    }
+    fn volume_info(&mut self) -> Result<VolumeInfo> {
+        self.inner.volume_info()
+    }
+    /// An image is not one host region.
+    fn host_file(&mut self, path: &str) -> Option<HostFile> {
+        if let Some(key) = self.ensure(path)
+            && !self.is_native(&key)
+        {
+            return None;
+        }
+        self.inner.host_file(path)
+    }
+    fn file_source(&mut self, path: &str) -> Option<crate::FileSource> {
+        if let Some(key) = self.ensure(path)
+            && !self.is_native(&key)
+        {
+            return None;
+        }
+        self.inner.file_source(path)
+    }
+    fn film_source(&mut self, path: &str) -> Result<Option<crate::FilmMapSource>> {
+        if let Some(key) = self.ensure(path)
+            && !self.is_native(&key)
+        {
+            return Ok(None);
+        }
+        self.inner.film_source(path)
+    }
+    fn map_ranges(&mut self, path: &str) -> Option<Vec<(u64, u64)>> {
+        if let Some(key) = self.ensure(path)
+            && !self.is_native(&key)
+        {
+            return None;
+        }
+        self.inner.map_ranges(path)
+    }
+    fn map_id(&mut self, path: &str) -> Option<content::MapId> {
+        if let Some(key) = self.ensure(path)
+            && !self.is_native(&key)
+        {
+            return None;
+        }
+        self.inner.map_id(path)
+    }
+    fn resolves_on_use(&mut self, path: &str) -> bool {
+        is_map_path(path).is_none() && self.inner.resolves_on_use(path)
+    }
+    /// A level whose (sandbox, image) pair is not the one it was loaded
+    /// under. Reported once per pair; with no handle open it is loaded
+    /// again at once, so the next open serves the new image.
+    fn map_changed(&mut self, path: &str) -> bool {
+        let Some(key) = self.ensure(path) else {
+            return self.inner.map_changed(path);
+        };
+        let now = self.target(&key);
+        let h = &self.held[&key];
+        let same = now.0 == h.sandbox && now.1 == h.id;
+        if same {
+            return self.is_native(&key) && self.inner.map_changed(path);
+        }
+        if h.reported.as_ref() == Some(&now) {
+            return false;
+        }
+        if h.opens == 0 {
+            let held = self.load(&key);
+            self.held.insert(key, held);
+        } else if let Some(h) = self.held.get_mut(&key) {
+            h.reported = Some(now);
+        }
+        true
+    }
+}

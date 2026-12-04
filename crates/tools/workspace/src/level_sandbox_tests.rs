@@ -1,0 +1,692 @@
+//! Slice 6 of docs/tools/h1/asset-store.md, "Build on load": levels built
+//! from the store for a sandbox, on an invented store. Two invented sandboxes
+//! (`aa`, Halo 2's shape; `bb`, Halo 1's) over invented tags; no game data.
+use std::collections::BTreeSet;
+use std::io::Cursor;
+use std::path::PathBuf;
+
+use map::build::Block;
+use map::{FourCC, Map};
+use tags::defs::{Record, StructDef, Target, Val, default_record, encode};
+use tags::repo::{Body, LooseTag, Node, Region, TagKey, Tree, Value};
+
+use crate::edit::def_of;
+use crate::level_sandbox::*;
+use content::LevelId;
+use crate::level_tests::temp;
+use crate::sandbox::{Resolved, Sandbox, resolve};
+
+const AA: &str = r"
+sandbox: aa
+name: A
+prefix: ''
+health: halo2
+hud: halo2
+player:
+  multiplayer: { group: bipd, path: 'a\mp' }
+  campaign:    { group: bipd, path: 'a\camp' }
+roles:
+  rifle: { group: weap, path: 'a\smg' }
+  extra: { group: weap, path: 'a\extra' }
+  gone:  none
+  car:   { group: vehi, path: 'a\car' }
+characters:
+  elite: { biped: 'a\elite', char: 'a\ai\elite' }
+starting: [rifle]
+keep: [scripted]
+";
+
+const BB: &str = r"
+sandbox: bb
+name: B
+prefix: 'b\'
+health: halo1
+hud: halo1
+player:
+  multiplayer: { group: bipd, path: 'b\mp' }
+  campaign:    { group: bipd, path: 'b\camp' }
+roles:
+  rifle: { group: weap, path: 'b\ar' }
+  gone:  { group: weap, path: 'b\health' }
+  car:   { group: vehi, path: 'b\hog' }
+characters:
+  elite: { biped: 'b\elite' }
+starting: [rifle]
+keep: [scripted]
+";
+
+fn k(group: &str, path: &str) -> TagKey {
+    TagKey::new(group.parse::<FourCC>().unwrap(), path)
+}
+
+/// A tag with nothing in it but references.
+fn plain(key: &TagKey, refs: &[&TagKey]) -> LooseTag {
+    let n = refs.len().max(1);
+    LooseTag {
+        key: key.clone(),
+        body: Body::Tree(Tree {
+            region: Region::Metadata,
+            nodes: vec![Node {
+                bytes: vec![0; 4 * n],
+                count: 1,
+                size: 4 * n as u32,
+                align: 4,
+                fields: refs
+                    .iter()
+                    .enumerate()
+                    .map(|(i, r)| (4 * i as u32, Value::Ref((*r).clone())))
+                    .collect(),
+            }],
+            raws: Vec::new(),
+            losses: Vec::new(),
+        }),
+    }
+}
+
+fn as_ref(key: &TagKey) -> Val {
+    Val::Ref {
+        group: key.group.as_u32(),
+        target: Target::Key(key.clone()),
+    }
+}
+
+/// `n` default elements of the block `field` of `def`, each set by `f`.
+fn block(def: &StructDef, field: &str, n: usize, mut f: impl FnMut(usize, &mut Record)) -> Val {
+    let el = def.child(field).unwrap_or_else(|| panic!("no block {field}"));
+    Val::Block(
+        (0..n)
+            .map(|i| {
+                let mut r = default_record(el);
+                f(i, &mut r);
+                r
+            })
+            .collect(),
+    )
+}
+
+fn place(r: &mut Record, palette: i64, name: i64) {
+    let Some(Val::Struct(p)) = r.get_mut("placement") else {
+        panic!("no placement struct");
+    };
+    p.set("palette_index", Val::Int(palette)).unwrap();
+    p.set("name_index", Val::Int(name)).unwrap();
+}
+
+fn tag_of(key: &TagKey, rec: &Record) -> LooseTag {
+    encode(def_of(key.group).unwrap(), key.clone(), rec, Region::Metadata).unwrap()
+}
+
+struct Fx {
+    root: PathBuf,
+    images: PathBuf,
+    set: Resolved,
+}
+
+impl Drop for Fx {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(self.root.parent().unwrap());
+    }
+}
+
+/// Every key the store holds, as the sandbox resolution needs it.
+fn keys(root: &std::path::Path) -> BTreeSet<TagKey> {
+    tags::repo::TagRepo::open(root)
+        .unwrap()
+        .scan()
+        .unwrap()
+        .into_iter()
+        .collect()
+}
+
+const A10: &str = "halo1\\levels\\a10\\a10";
+
+/// An invented store: the sandboxes' tags; Halo 2's globals (the units of
+/// both modes, the multiplayer globals' lists); a Halo 1 level `a10`
+/// (weapons, a vehicle, a biped, one scripted weapon, a sky), a level `mix`
+/// that places a Halo 2 item `bb` has no row for, and a level `bad` whose
+/// weapon is missing from the store.
+fn fixture(name: &str) -> Fx {
+    let dir = temp(name);
+    let root = dir.join("tags");
+    let mut store = h1store::Store::open(&root).unwrap();
+    let repo = store.repo();
+    for (g, p) in [
+        ("weap", "a\\smg"),
+        ("weap", "a\\extra"),
+        ("vehi", "a\\car"),
+        ("bipd", "a\\mp"),
+        ("bipd", "a\\camp"),
+        ("bipd", "a\\elite"),
+        ("char", "a\\ai\\elite"),
+        ("bipd", "a\\mpa"),
+        ("bipd", "a\\mpb"),
+        ("weap", "b\\health"),
+        ("vehi", "b\\hog"),
+        ("bipd", "b\\mp"),
+        ("bipd", "b\\camp"),
+        ("bipd", "b\\elite"),
+    ] {
+        repo.put(&plain(&k(g, p), &[])).unwrap();
+    }
+    // `b\ar` names a sound, a string list and the level's BSP, so the
+    // closure reaches them; the BSP's bounds give the sky its scale.
+    let snd = k("snd!", "halo1\\sound\\boom");
+    let unic = k("unic", "halo1\\text\\hello");
+    let sbsp = k("sbsp", "halo1\\levels\\a10\\a10");
+    repo.put(&plain(&k("weap", "b\\ar"), &[&snd, &unic, &sbsp]))
+        .unwrap();
+    let sbsp_def = def_of(sbsp.group).unwrap();
+    let mut rec = default_record(sbsp_def);
+    for (field, hi) in [("x_bounds", 100.0), ("y_bounds", 100.0), ("z_bounds", 0.0)] {
+        rec.set(field, Val::floats(&[0.0, hi])).unwrap();
+    }
+    repo.put(&tag_of(&sbsp, &rec)).unwrap();
+    // The stored sound, string list and sky carry their payloads.
+    let sound = h1_assets::sounds::convert::ConvertedSound {
+        header: [0; 20],
+        playback: [0; 0x38],
+        scale: [0; 0x14],
+        ranges: vec![h1_assets::sounds::convert::RangeOut {
+            name: "r".into(),
+            parameters: [0; 10],
+            permutations: vec![h1_assets::sounds::convert::PermutationOut {
+                name: "p".into(),
+                skip_fraction: 0,
+                gain: 0,
+                time_ms: 100,
+                mouth: Vec::new(),
+                chunks: vec![vec![7; 0x48]],
+            }],
+        }],
+        promotion: None,
+    };
+    let payloads = [
+        (snd.clone(), Block::new(vec![0; 20]), sound.to_payload()),
+        (
+            unic.clone(),
+            Block::new(vec![0; 0x34]),
+            h1_assets::text::store::rows_payload(&[(
+                "halo1\\text\\hello\\0".into(),
+                "hello".into(),
+            )]),
+        ),
+        (
+            k("sky ", "halo1\\sky\\a10"),
+            Block::new(vec![0; 0xac]),
+            h1_assets::sky::store::nearest_payload(Some(10.0)),
+        ),
+    ];
+    for (key, root_block, payload) in payloads {
+        let built = h1store::Built::new(key, &root_block, &[], None, &h1store::Refs::new(), Some(&payload))
+            .unwrap();
+        for r in &built.raws {
+            repo.put_raw(r).unwrap();
+        }
+        repo.put(&built.tag).unwrap();
+    }
+    // The multiplayer globals' lists name Halo 2's rifle and vehicle.
+    let mulg = k("mulg", "globals\\multiplayer_globals");
+    let list = |bytes: Vec<u8>, refs: &[&TagKey]| Node {
+        count: refs.len() as u32,
+        size: 8,
+        align: 4,
+        bytes,
+        fields: refs
+            .iter()
+            .enumerate()
+            .map(|(i, r)| (8 * i as u32 + 4, Value::Ref((*r).clone())))
+            .collect(),
+    };
+    let word = |g: FourCC| g.as_u32().to_le_bytes();
+    let mut universal = vec![0u8; 0x568];
+    universal[0x68..0x6c].copy_from_slice(&1u32.to_le_bytes());
+    universal[0x70..0x74].copy_from_slice(&1u32.to_le_bytes());
+    let mut root_bytes = vec![0u8; 0x10];
+    root_bytes[8..12].copy_from_slice(&1u32.to_le_bytes());
+    let (smg, car) = (k("weap", "a\\smg"), k("vehi", "a\\car"));
+    let mut weapons = vec![0u8; 8];
+    weapons[..4].copy_from_slice(&word(smg.group));
+    let mut vehicles = vec![0u8; 8];
+    vehicles[..4].copy_from_slice(&word(car.group));
+    repo.put(&LooseTag {
+        key: mulg.clone(),
+        body: Body::Tree(Tree {
+            region: Region::Metadata,
+            nodes: vec![
+                Node {
+                    bytes: root_bytes,
+                    count: 1,
+                    size: 0x10,
+                    align: 4,
+                    fields: vec![(0x8, Value::Block(1))],
+                },
+                Node {
+                    bytes: universal,
+                    count: 1,
+                    size: 0x568,
+                    align: 4,
+                    fields: vec![(0x68, Value::Block(2)), (0x70, Value::Block(3))],
+                },
+                list(weapons, &[&smg]),
+                list(vehicles, &[&car]),
+            ],
+            raws: Vec::new(),
+            losses: Vec::new(),
+        }),
+    })
+    .unwrap();
+    // Halo 2's globals: the units of the campaign (0, 1) and multiplayer (2, 3).
+    let matg = k("matg", "globals\\globals");
+    let def = def_of(matg.group).unwrap();
+    let mut rec = default_record(def);
+    let units = [None, None, Some(k("bipd", "a\\mpa")), Some(k("bipd", "a\\mpb"))];
+    rec.set(
+        "player_representations",
+        block(def, "player_representations", 4, |i, r| {
+            if let Some(u) = &units[i] {
+                r.set("unit", as_ref(u)).unwrap();
+            }
+        }),
+    )
+    .unwrap();
+    rec.set("multiplayer_globals", as_ref(&mulg)).unwrap();
+    repo.put(&tag_of(&matg, &rec)).unwrap();
+    // The scenarios.
+    let scnr_def = def_of(FourCC(*b"scnr")).unwrap();
+    let scenario = |path: &str, weapons: &[&str], extra: &dyn Fn(&mut Record)| {
+        let key = k("scnr", path);
+        let mut rec = default_record(scnr_def);
+        rec.set("scenario_type", Val::Int(1)).unwrap();
+        rec.set(
+            "weapons_palette",
+            block(scnr_def, "weapons_palette", weapons.len(), |i, r| {
+                r.set("object", as_ref(&k("weap", weapons[i]))).unwrap();
+            }),
+        )
+        .unwrap();
+        extra(&mut rec);
+        tag_of(&key, &rec)
+    };
+    let a10 = scenario(A10, &["halo1\\weapons\\x"], &|_| {});
+    drop(a10);
+    let a10 = scenario(A10, &["b\\ar", "b\\health"], &|rec| {
+        // Weapons: three of `b\ar` (the second named), one of `b\health`.
+        let table = [(0, -1), (0, 3), (1, -1), (0, -1)];
+        rec.set(
+            "weapons",
+            block(scnr_def, "weapons", table.len(), |i, r| {
+                place(r, table[i].0, table[i].1)
+            }),
+        )
+        .unwrap();
+        rec.set(
+            "vehicles_palette",
+            block(scnr_def, "vehicles_palette", 1, |_, r| {
+                r.set("object", as_ref(&k("vehi", "b\\hog"))).unwrap()
+            }),
+        )
+        .unwrap();
+        rec.set(
+            "vehicles",
+            block(scnr_def, "vehicles", 1, |_, r| place(r, 0, -1)),
+        )
+        .unwrap();
+        rec.set(
+            "bipeds_palette",
+            block(scnr_def, "bipeds_palette", 1, |_, r| {
+                r.set("object", as_ref(&k("bipd", "b\\elite"))).unwrap()
+            }),
+        )
+        .unwrap();
+        rec.set("bipeds", block(scnr_def, "bipeds", 1, |_, r| place(r, 0, -1)))
+            .unwrap();
+        rec.set(
+            "character_palette",
+            block(scnr_def, "character_palette", 1, |_, r| {
+                r.set("character", as_ref(&k("char", "a\\ai\\elite"))).unwrap()
+            }),
+        )
+        .unwrap();
+        rec.set(
+            "object_names",
+            block(scnr_def, "object_names", 1, |_, r| {
+                r.set("object_type", Val::Int(2)).unwrap();
+                r.set("placement_index", Val::Int(1)).unwrap();
+            }),
+        )
+        .unwrap();
+        rec.set(
+            "skies",
+            block(scnr_def, "skies", 1, |_, r| {
+                r.set("sky", as_ref(&k("sky ", "halo1\\sky\\a10"))).unwrap()
+            }),
+        )
+        .unwrap();
+    });
+    repo.put(&a10).unwrap();
+    let mix = scenario("halo1\\levels\\mix\\mix", &["a\\extra"], &|rec| {
+        rec.set(
+            "weapons",
+            block(scnr_def, "weapons", 1, |_, r| place(r, 0, -1)),
+        )
+        .unwrap();
+    });
+    repo.put(&mix).unwrap();
+    let bad = scenario("halo1\\levels\\bad\\bad", &["b\\broken"], &|_| {});
+    repo.put(&bad).unwrap();
+    repo.put(&plain(&k("weap", "b\\broken"), &[])).unwrap();
+    for (stem, scenario) in [
+        ("a10", A10),
+        ("mix", "halo1\\levels\\mix\\mix"),
+        ("bad", "halo1\\levels\\bad\\bad"),
+    ] {
+        store
+            .add_level(h1store::LevelEntry {
+                stem: stem.into(),
+                kind: h1store::LevelKind::Multiplayer,
+                source: h1store::SourceKind::Disc,
+                sandbox: "bb".into(),
+                scenario: k("scnr", scenario),
+                variants: Default::default(),
+            })
+            .unwrap();
+    }
+    // `bad`'s weapon goes missing after the import.
+    let gone = store.repo().path_of(&k("weap", "b\\broken"), None);
+    std::fs::remove_file(gone).unwrap();
+    let set = resolve(
+        vec![
+            Sandbox::parse("aa.sandbox.yaml", AA).unwrap(),
+            Sandbox::parse("bb.sandbox.yaml", BB).unwrap(),
+        ],
+        &keys(&root),
+    )
+    .unwrap();
+    Fx {
+        images: dir.join("images"),
+        root,
+        set,
+    }
+}
+
+impl Fx {
+    fn request<'a>(&'a self, level: &'a str, sandbox: &'a str) -> Request<'a> {
+        Request {
+            store: &self.root,
+            images: &self.images,
+            level,
+            sandbox,
+            sandboxes: &self.set,
+            packages: &[],
+        }
+    }
+
+    fn assemble(&self, level: &str, sandbox: &str) -> Result<Assembled, String> {
+        assemble_sandbox(&self.request(level, sandbox))
+    }
+
+    /// The built map of an image, parsed.
+    fn map(&self, a: &Assembled) -> Map<Cursor<Vec<u8>>> {
+        use std::io::Read;
+        let (_, mut f) = crate::level::open_image(&self.images, &self.root.join("raw"), &a.id)
+            .expect("the image opens");
+        let mut bytes = Vec::new();
+        f.read_to_end(&mut bytes).unwrap();
+        Map::from_reader(Cursor::new(bytes)).expect("a map")
+    }
+}
+
+fn names(m: &Map<Cursor<Vec<u8>>>) -> BTreeSet<String> {
+    m.tags()
+        .iter()
+        .filter_map(|t| t.name.clone())
+        .collect()
+}
+
+#[test]
+fn level_sandbox_a_miss_builds_and_a_hit_is_the_same_image() {
+    let fx = fixture("hit");
+    let first = fx.assemble("a10", NATIVE).unwrap();
+    assert!(first.built, "the first open builds");
+    assert!(first.image.is_some() && first.map_id.is_none());
+    assert_eq!(first.sandbox, "bb", "native is the level's own game");
+    let entry = first.entry.clone().unwrap();
+    assert_eq!((entry.health.as_str(), entry.hud.as_str()), ("halo1", "halo1"));
+    assert_eq!(entry.level, "a10");
+    let second = fx.assemble("a10", NATIVE).unwrap();
+    assert!(!second.built, "the second open is a hit");
+    assert_eq!(second.id, first.id);
+    assert_eq!(second.entry, first.entry);
+    // Asking for the sandbox by name is the same pair.
+    assert_eq!(fx.assemble("a10", "bb").unwrap().id, first.id);
+    // The map has the level's own Halo 1 weapons, the Halo 1 player for the
+    // mode (the globals were Halo 2's), and the globals' lists as Halo 1's.
+    let m = fx.map(&first);
+    let n = names(&m);
+    for want in ["b\\ar", "b\\health", "b\\hog", "b\\elite", "b\\mp"] {
+        assert!(n.contains(want), "{want} in {n:?}");
+    }
+    assert!(!n.contains("a\\mpa") && !n.contains("a\\mpb"), "{n:?}");
+    assert!(!n.contains("a\\smg"), "the list's rifle became b\\ar: {n:?}");
+    assert_eq!(first.applied.players, 2);
+    assert_eq!(first.applied.list_entries, 2);
+}
+
+#[test]
+fn level_sandbox_halo2_swaps_replace_drop_and_keep_scripted() {
+    let fx = fixture("swap");
+    let a = fx.assemble("a10", "aa").unwrap();
+    assert!(a.built);
+    assert_eq!(a.sandbox, "aa");
+    let e = a.entry.clone().unwrap();
+    assert_eq!((e.health.as_str(), e.hud.as_str()), ("halo2", "halo2"));
+    // Three `b\ar` (one named: kept), one `b\health` (aa: none, dropped),
+    // one vehicle, one biped.
+    assert_eq!(a.applied.swapped, 2 + 1 + 1, "rifles, vehicle, biped");
+    assert_eq!(a.applied.dropped, 1);
+    assert_eq!(a.applied.kept, 1);
+    assert_eq!(a.applied.characters, 0, "a\\ai\\elite is aa's own");
+    assert_eq!(a.applied.players, 0, "the units are aa's already");
+    let m = fx.map(&a);
+    let n = names(&m);
+    for want in ["a\\smg", "a\\car", "a\\elite", "b\\ar"] {
+        assert!(n.contains(want), "{want} in {n:?}");
+    }
+    for gone in ["b\\health", "b\\hog", "b\\elite"] {
+        assert!(!n.contains(gone), "{gone} still in {n:?}");
+    }
+}
+
+#[test]
+fn level_sandbox_character_palette_takes_the_targets_char() {
+    let fx = fixture("chars");
+    // `a\ai\elite` under bb is the elite role: bb has a biped and no char,
+    // so the palette keeps the level's own.
+    let a = fx.assemble("a10", "bb").unwrap();
+    assert_eq!(a.applied.characters, 0);
+    assert!(names(&fx.map(&a)).contains("a\\ai\\elite"));
+}
+
+#[test]
+fn level_sandbox_a_role_with_no_row_names_role_and_file() {
+    let fx = fixture("norow");
+    let why = fx.assemble("mix", "bb").unwrap_err();
+    assert!(why.contains("extra"), "{why}");
+    assert!(why.contains("bb.sandbox.yaml"), "{why}");
+    assert!(
+        std::fs::read_dir(&fx.images).map(|d| d.count()).unwrap_or(0) == 0,
+        "no image kept"
+    );
+}
+
+#[test]
+fn level_sandbox_a_missing_key_fails_with_its_name() {
+    let fx = fixture("missing");
+    let why = fx.assemble("bad", "bb").unwrap_err();
+    assert!(why.contains("b\\broken.weap"), "{why}");
+    assert!(why.contains("halo1\\levels\\bad\\bad"), "names who needs it: {why}");
+    assert!(std::fs::read_dir(&fx.images).map(|d| d.count()).unwrap_or(0) == 0);
+    let unknown = fx.assemble("nope", "bb").unwrap_err();
+    assert!(unknown.contains("nope"), "{unknown}");
+    let sandbox = fx.assemble("a10", "cc").unwrap_err();
+    assert!(sandbox.contains("cc"), "{sandbox}");
+}
+
+#[test]
+fn level_sandbox_each_key_input_moves_the_id() {
+    let fx = fixture("id");
+    let id = |level: &str, sandbox: &str, packages: &[crate::Loaded]| {
+        let l = level_ref(&fx.root, level).unwrap();
+        let target = target_of(sandbox, &l, &fx.set).unwrap();
+        let inputs = built_inputs(&fx.root, &fx.set, &l, &target).unwrap();
+        built_id(&l, inputs, packages)
+    };
+    let base = id("a10", "bb", &[]);
+    assert_eq!(base, id("a10", NATIVE, &[]), "native is the level's own game");
+    assert_eq!(base, id("a10", "bb", &[]), "stable");
+    let mut seen = vec![base];
+    let mut moved = |what: &str, v: LevelId| {
+        assert!(!seen.contains(&v), "{what} did not move the id");
+        seen.push(v);
+    };
+    moved("the sandbox", id("a10", "aa", &[]));
+    moved("the scenario and level", id("mix", "bb", &[]));
+    moved(
+        "the package set",
+        id("a10", "bb", &[crate::tests::pkg("p", &[], &[], &[])]),
+    );
+    // A sandbox tag's content (a row).
+    let mut repo = tags::repo::TagRepo::open(&fx.root).unwrap();
+    let smg = k("weap", "a\\smg");
+    let extra = k("weap", "a\\extra");
+    let mut t = plain(&smg, &[&extra]);
+    if let Body::Tree(tr) = &mut t.body {
+        tr.nodes[0].bytes[3] = 9;
+    }
+    std::fs::remove_file(repo.path_of(&smg, None)).unwrap();
+    repo.put(&t).unwrap();
+    moved("a row's tag", id("a10", "bb", &[]));
+    // The store's Halo 1 revision.
+    std::fs::write(fx.root.join("halo1").join("revision"), "another\n").unwrap();
+    moved("the revision", id("a10", "bb", &[]));
+    // Halo 2 extracted again.
+    repo.put_extract_record(&tags::repo::ExtractRecord {
+        extractor: 7,
+        format: 1,
+        maps: Default::default(),
+    })
+    .unwrap();
+    moved("extract.toml", id("a10", "bb", &[]));
+    repo.put_extract_record(&tags::repo::ExtractRecord {
+        extractor: 8,
+        format: 1,
+        maps: Default::default(),
+    })
+    .unwrap();
+    moved("extract.toml's versions", id("a10", "bb", &[]));
+}
+
+#[test]
+fn level_sandbox_sound_gestalt_locale_and_sky_scale_are_made_per_build() {
+    let fx = fixture("parts");
+    let l = level_ref(&fx.root, "a10").unwrap();
+    let built = build_file(&fx.root, &fx.set, &l, "bb").unwrap();
+    assert_eq!((built.sounds, built.strings, built.skies), (1, 1, 1));
+    let mut m = Map::from_reader(Cursor::new(built.bytes)).unwrap();
+    let n = names(&m);
+    assert!(
+        m.tags().iter().any(|t| t.group == FourCC(*b"ugh!")),
+        "a sound gestalt over the reached sounds: {n:?}"
+    );
+    assert!(
+        m.strings()
+            .iter()
+            .flatten()
+            .any(|s| s == "halo1\\text\\hello\\0"),
+        "the row's string ID is minted"
+    );
+    // The globals' English locale descriptor counts the minted rows.
+    let globals = m.read_tag_bytes("globals\\globals").unwrap();
+    let rows = u32::from_le_bytes(globals[0x190..0x194].try_into().unwrap());
+    assert_eq!(rows, 1);
+    // The sky's scale: the nearest surface 10 over a level 100 by 100 wide.
+    let sky = m.read_tag_bytes("halo1\\sky\\a10").unwrap();
+    let scale = f32::from_le_bytes(sky[0x14..0x18].try_into().unwrap());
+    let want = h1_assets::sky::convert::model_scale(Some(10.0), (2.0f32 * 100.0 * 100.0).sqrt());
+    assert!((scale - want).abs() < 1e-3 && scale > 14.0, "{scale} vs {want}");
+}
+
+#[test]
+fn level_sandbox_a_native_retail_level_is_the_discs_bytes() {
+    let s = crate::level_tests::store("retail-sandbox");
+    let set = resolve(
+        vec![Sandbox::parse("aa.sandbox.yaml", AA).unwrap()],
+        &keys(&s.tags),
+    );
+    // The store has none of aa's tags: nothing is offered by prefix, but a
+    // set with an empty prefix always is, so resolution refuses by row.
+    drop(set);
+    let aa = Sandbox::parse(
+        "own.sandbox.yaml",
+        &AA.replace("sandbox: aa", "sandbox: own")
+            .replace("a\\", "invented\\")
+            .replace("name: A", "name: Own"),
+    )
+    .unwrap();
+    let mut store = tags::repo::TagRepo::create(&s.tags).unwrap();
+    for (_, key) in aa.named() {
+        store.put(&plain(&key, &[])).unwrap();
+    }
+    let set = resolve(vec![aa], &keys(&s.tags)).unwrap();
+    let req = Request {
+        store: &s.tags,
+        images: &s.images,
+        level: "Tiny",
+        sandbox: NATIVE,
+        sandboxes: &set,
+        packages: &[],
+    };
+    let a = assemble_sandbox(&req).unwrap();
+    assert!(a.image.is_none() && !a.built);
+    let map_id = a.map_id.expect("the retail identity");
+    assert_eq!(map_id, content::MapId::retail("tiny", content::Sha256::of(&s.bytes)));
+    // Its own game by name is the same.
+    let own = assemble_sandbox(&Request { sandbox: "own", ..req }).unwrap();
+    assert_eq!(own.id, a.id);
+}
+
+#[test]
+fn level_sandbox_sweep_drops_images_of_another_revision() {
+    let fx = fixture("sweep");
+    let a = fx.assemble("a10", "bb").unwrap();
+    let h2 = fx.assemble("a10", "aa").unwrap();
+    assert_eq!(a.entry.as_ref().unwrap().revision.len(), 64, "{:?}", a.entry);
+    // The current revision keeps both.
+    let rev = h1store::Store::read_revision(&fx.root);
+    assert!(sweep(&fx.images, rev.as_deref()).is_empty());
+    // Another revision drops the images built from the old one.
+    let gone = sweep(&fx.images, Some("not the revision"));
+    assert_eq!(gone.len(), 2, "{gone:?} for {:?} and {:?}", a.id, h2.id);
+    assert!(read_entry(&fx.images, &a.id).is_none());
+    assert!(fx.assemble("a10", "bb").unwrap().built, "rebuilt");
+}
+
+#[test]
+fn level_sandbox_the_vfs_builds_give_the_ids_they_build() {
+    use vfs::level_map::LevelBuilds as _;
+    let fx = fixture("vfs");
+    let mut levels = SandboxLevels::new(
+        fx.root.clone(),
+        fx.images.clone(),
+        fx.set.clone(),
+        Vec::<crate::Loaded>::new(),
+    );
+    let id = levels.id("a10", "aa").unwrap().unwrap();
+    assert!(!fx.images.exists() || std::fs::read_dir(&fx.images).unwrap().count() == 0);
+    let img = levels.image("a10", "aa").unwrap().unwrap();
+    assert_eq!(img.id, id);
+    assert_eq!(levels.id("a10", "aa").unwrap().unwrap(), id);
+    let other = levels.id("a10", "bb").unwrap().unwrap();
+    assert_ne!(other, id);
+    assert!(levels.image("bad", "bb").is_err());
+}

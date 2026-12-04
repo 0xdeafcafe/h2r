@@ -157,6 +157,27 @@ pub struct LevelInputs {
     pub assets: Vec<(String, Sha256)>,
     /// The packages laid over the level, in load order.
     pub packages: Vec<PackageId>,
+    /// What a level built from loose tags adds (docs/tools/h1/asset-store.md,
+    /// "Build on load"); `None` for a level over a retail skeleton, whose
+    /// identity is then as it was.
+    pub built: Option<BuiltInputs>,
+}
+
+/// The inputs of a level built from the tag store for one sandbox.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BuiltInputs {
+    /// The scenario's key, `<group>:<path>`.
+    pub scenario: String,
+    /// The sandbox's id.
+    pub sandbox: String,
+    /// The SHA-256 of the sandbox's resolved rows (each row's key and the
+    /// content hash of its tag).
+    pub rows: Sha256,
+    /// `<store>/halo1/revision`, for a level or a sandbox of Halo 1; empty
+    /// when the build reads no Halo 1 tag.
+    pub revision: String,
+    /// The identity and versions of `extract.toml` (Halo 2 extracted).
+    pub extract: String,
 }
 
 /// The SHA-256 of a level's [`LevelInputs`] in canonical JSON (RFC 8785):
@@ -189,7 +210,7 @@ impl LevelId {
             .map(|(k, h)| (k.as_str(), h.to_string()))
             .collect();
         assets.sort();
-        let value = serde_json::json!({
+        let mut value = serde_json::json!({
             "assets": assets,
             "builders": inputs.builders,
             "format": LEVEL_FORMAT,
@@ -197,6 +218,15 @@ impl LevelId {
             "packages": inputs.packages.iter().map(|p| p.to_string()).collect::<Vec<_>>(),
             "skeleton": inputs.skeleton.map(|s| s.to_string()),
         });
+        if let Some(b) = &inputs.built {
+            value["built"] = serde_json::json!({
+                "extract": b.extract,
+                "revision": b.revision,
+                "rows": b.rows.to_string(),
+                "sandbox": b.sandbox,
+                "scenario": b.scenario,
+            });
+        }
         crate::canonical::canonicalize(&value).expect("identity holds no floats")
     }
 }
@@ -480,6 +510,7 @@ mod tests {
                 ("bitm:invented\\pic".into(), h(0x33)),
             ],
             packages: vec![PackageId([0x44; 32]), PackageId([0x55; 32])],
+            built: None,
         };
         assert_eq!(
             LevelId::of(&layered).to_string(),
@@ -491,6 +522,7 @@ mod tests {
             skeleton: None,
             assets: Vec::new(),
             packages: vec![PackageId([0x44; 32])],
+            built: None,
         };
         assert_eq!(
             LevelId::canonical(&whole),
@@ -503,6 +535,40 @@ mod tests {
     }
 
     #[test]
+    fn every_built_input_moves_the_level_id() {
+        let built = BuiltInputs {
+            scenario: "scnr:halo1\\levels\\a10\\a10".into(),
+            sandbox: "halo1".into(),
+            rows: h(0x66),
+            revision: "r1".into(),
+            extract: "e1".into(),
+        };
+        let base = LevelInputs {
+            builders: 7,
+            level: "a10".into(),
+            built: Some(built.clone()),
+            ..Default::default()
+        };
+        let id = LevelId::of(&base);
+        assert_ne!(id, LevelId::of(&LevelInputs { built: None, ..base.clone() }));
+        let mut moved = Vec::new();
+        for edit in 0..5 {
+            let mut b = built.clone();
+            match edit {
+                0 => b.scenario.push('x'),
+                1 => b.sandbox = "halo2".into(),
+                2 => b.rows = h(0x67),
+                3 => b.revision = "r2".into(),
+                _ => b.extract = "e2".into(),
+            }
+            moved.push(LevelId::of(&LevelInputs { built: Some(b), ..base.clone() }));
+        }
+        for (i, m) in moved.iter().enumerate() {
+            assert_ne!(*m, id, "built input {i} moves the id");
+        }
+    }
+
+    #[test]
     fn every_input_moves_the_level_id() {
         let base = LevelInputs {
             builders: 7,
@@ -510,6 +576,7 @@ mod tests {
             skeleton: Some(h(0x11)),
             assets: vec![("jpt!:a".into(), h(0x22))],
             packages: vec![PackageId([0x44; 32]), PackageId([0x55; 32])],
+            built: None,
         };
         let id = LevelId::of(&base);
         let mut v = Vec::new();

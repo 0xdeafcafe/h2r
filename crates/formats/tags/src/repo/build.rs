@@ -367,7 +367,20 @@ pub fn from_repo(
         low_detail,
         index_word_14: m.index_word_14,
     };
-    let closure = super::closure(&mut repo, &[globals, scenario])?;
+    let (set, report, closure) = from_source(&mut repo, &[globals, scenario], &opts)?;
+    Ok((set, report, closure))
+}
+
+/// The closure of `roots` through `src`, laid out from scratch by `opts`:
+/// the build of a map from any [`TagSource`] and explicit options, with no
+/// retail manifest. A key a tag names that `src` does not hold fails the
+/// build, naming each key and the tag that names it (the first eight).
+pub fn from_source(
+    src: &mut dyn TagSource,
+    roots: &[TagKey],
+    opts: &BuildOptions,
+) -> Result<(TagSet, BuildReport, super::Closure)> {
+    let closure = super::closure(src, roots)?;
     if !closure.missing.is_empty() {
         let list: Vec<String> = closure
             .missing
@@ -381,7 +394,7 @@ pub fn from_repo(
             list.join(", ")
         )));
     }
-    let (set, report) = to_tag_set(&mut repo, &closure.tags, &opts)?;
+    let (set, report) = to_tag_set(src, &closure.tags, opts)?;
     Ok((set, report, closure))
 }
 

@@ -333,3 +333,25 @@ impl Store {
         self.put(source, converter, &built.tag, inputs)
     }
 }
+
+/// The payload of a stored tag: its one raw resource no field names
+/// ([`Built::new`]'s `payload`), which the build on load reads. `None` for a
+/// tag without one.
+pub fn payload_of(tag: &LooseTag) -> Option<&RawRes> {
+    let tree = tag.tree()?;
+    let named: std::collections::HashSet<u32> = tree
+        .nodes
+        .iter()
+        .flat_map(|n| n.fields.iter())
+        .filter_map(|(_, v)| match v {
+            Value::Raw(i) => Some(*i),
+            _ => None,
+        })
+        .collect();
+    tree.raws
+        .iter()
+        .enumerate()
+        .rev()
+        .find(|(i, _)| !named.contains(&(*i as u32)))
+        .map(|(_, r)| r)
+}

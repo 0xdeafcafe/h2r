@@ -229,7 +229,14 @@ only counted (`count_raw`) skips the read-back.
 ```sh
 h2 tags reassemble [--repo REPO] MAP --out FILE.map
 h2 tags reassemble [--repo REPO] --all [--compare disc/halo2.iso]
+h2 tags build ~/h2-data/tags a10 --sandbox halo2 [--sandboxes DIR] --out a10.map
 ```
+
+`--sandbox ID` builds a level for that sandbox from the store alone (no
+retail manifest), through `build::from_source`; `native` is the level's own
+game ([asset-store.md](../../tools/h1/asset-store.md), "Build on load").
+`--sandboxes` defaults to `content/core/sandboxes` and
+`content/halo1/sandboxes` found upward from the working directory.
 
 `reassemble` writes one map from the store, or reads every map the
 record names back and checks its SHA-256 against `extract.toml` and, with

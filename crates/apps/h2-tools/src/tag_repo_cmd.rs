@@ -30,14 +30,20 @@ const USAGE: &str = "usage:
       each group's layout hash; --update extracts only what moved (a new
       or changed map, a map an interrupted run did not finish, the groups
       whose layout changed) and does nothing when nothing did
-  h2 tags build REPO SCENARIO --out FILE.map [--map NAME] [--compare disc.iso] [--onto disc.iso] [--force]
+  h2 tags build REPO SCENARIO --out FILE.map [--map NAME] [--compare disc.iso] [--onto disc.iso] [--sandbox ID [--sandboxes DIR]] [--force]
       the map of SCENARIO (e.g. scenarios\\multi\\lockout\\lockout) from REPO
       alone, by closure from the scenario and the globals; header values,
       variants and the low-detail region come from map NAME's manifest
       (default: the map whose scenario it is); --compare reads the result
       back and compares every tag with the disc's map; --onto keeps the
       disc map's file, BSP regions and the tags the repository cannot give
-      exactly, and builds every other tag from REPO (a safer load test)
+      exactly, and builds every other tag from REPO (a safer load test);
+      --sandbox ID builds the level for that sandbox from REPO's store (a
+      Halo 1 level from its entry; `native` is the level's own game):
+      objects, characters, the player and the globals' lists swap to the
+      sandbox's rows, and the sound gestalt, locale and sky scale are made
+      for the build; --sandboxes DIR holds the *.sandbox.yaml files (default:
+      content/core/sandboxes and content/halo1/sandboxes found upward)
   h2 tags reassemble [--repo REPO] MAP --out FILE.map [--force]
       the map file from REPO's skeleton and extent table, byte for byte
   h2 tags reassemble [--repo REPO] --all [--compare disc.iso]
@@ -409,6 +415,92 @@ fn extract(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// `h2 tags build --sandbox`: the level for a sandbox, from the store's tags
+/// (docs/tools/h1/asset-store.md, "Build on load").
+fn build_sandbox(
+    repo_dir: &Path,
+    scenario: &str,
+    id: &str,
+    dir: Option<&Path>,
+    out: &Path,
+    force: bool,
+) -> Result<()> {
+    use workspace::level_sandbox::{NATIVE, build_file, level_ref, level_ref_of, target_of};
+    use workspace::sandbox::{SUFFIX, Sandbox, resolve};
+    let dirs: Vec<PathBuf> = match dir {
+        Some(d) => vec![d.to_owned()],
+        None => {
+            let cwd = std::env::current_dir()?;
+            let root = cwd
+                .ancestors()
+                .find(|d| d.join("content/core/sandboxes").is_dir())
+                .context("no content/core/sandboxes above here; pass --sandboxes DIR")?;
+            vec![
+                root.join("content/core/sandboxes"),
+                root.join("content/halo1/sandboxes"),
+            ]
+        }
+    };
+    let mut files = Vec::new();
+    for d in &dirs {
+        for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name.ends_with(SUFFIX) {
+                files.push((name, e.path()));
+            }
+        }
+    }
+    files.sort();
+    let mut parsed = Vec::new();
+    for (name, path) in &files {
+        let text = std::fs::read_to_string(path).with_context(|| path.display().to_string())?;
+        parsed.push(Sandbox::parse(name, &text).map_err(|e| anyhow::anyhow!("{e}"))?);
+    }
+    let keys: std::collections::BTreeSet<_> = tags::repo::TagRepo::open(repo_dir)?
+        .scan()?
+        .into_iter()
+        .collect();
+    let set = resolve(parsed, &keys).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let level = level_ref_of(repo_dir, scenario)
+        .or_else(|_| level_ref(repo_dir, scenario))
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
+    let target = if id == NATIVE {
+        target_of(id, &level, &set).map_err(|e| anyhow::anyhow!("{e}"))?
+    } else {
+        id.to_owned()
+    };
+    let started = std::time::Instant::now();
+    let built = build_file(repo_dir, &set, &level, &target).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let name = out
+        .file_name()
+        .context("--out names a file")?
+        .to_string_lossy()
+        .into_owned();
+    let parent = out
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let path = OutDir::new(parent, force)?.write(&[name], &built.bytes)?;
+    let a = &built.applied;
+    println!(
+        "{}: {} bytes, {} tags for sandbox {target}: {} swapped, {} dropped, {} kept, {} characters, {} player units, {} list entries; {} sounds, {} strings, {} skies, {:.1?}",
+        path.display(),
+        built.bytes.len(),
+        built.tags,
+        a.swapped,
+        a.dropped,
+        a.kept,
+        a.characters,
+        a.players,
+        a.list_entries,
+        built.sounds,
+        built.strings,
+        built.skies,
+        started.elapsed()
+    );
+    Ok(())
+}
+
 fn build(args: &[String]) -> Result<()> {
     if args.iter().any(|a| a == "--project") {
         return build_project(args);
@@ -419,10 +511,16 @@ fn build(args: &[String]) -> Result<()> {
     let mut against = None;
     let mut onto = None;
     let mut force = false;
+    let mut sandbox = None;
+    let mut sandboxes = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--out" => out = Some(PathBuf::from(it.next().context("--out needs a file")?)),
+            "--sandbox" => sandbox = Some(it.next().context("--sandbox needs an id")?.clone()),
+            "--sandboxes" => {
+                sandboxes = Some(PathBuf::from(it.next().context("--sandboxes needs a directory")?))
+            }
             "--map" => map = Some(it.next().context("--map needs a name")?.clone()),
             "--compare" => {
                 against = Some(PathBuf::from(it.next().context("--compare needs a disc")?))
@@ -443,6 +541,9 @@ fn build(args: &[String]) -> Result<()> {
     let out = out.context(format!("--out is required\n{USAGE}"))?;
     let repo_dir = Path::new(repo_dir);
     let started = std::time::Instant::now();
+    if let Some(id) = sandbox {
+        return build_sandbox(repo_dir, scenario, &id, sandboxes.as_deref(), &out, force);
+    }
     if let Some(disc) = onto {
         return build_onto(repo_dir, scenario, map, &disc, &out, force);
     }
