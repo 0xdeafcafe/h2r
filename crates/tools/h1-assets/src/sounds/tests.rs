@@ -895,7 +895,7 @@ fn custom_edition_sounds_read_their_samples_from_sounds_map() {
     use crate::sounds::h1::{SND, SampleSource};
     let dir = std::env::var_os("H1_CE_DIR").expect("H1_CE_DIR names the Custom Edition maps");
     let dir = std::path::Path::new(&dir);
-    for name in ["bloodgulch.map", "dangercanyon.map"] {
+    for name in ["dangercanyon.map", "timberland.map"] {
         let map = h1map::H1Map::open(dir.join(name)).unwrap();
         let (mut sounds, mut perms, mut bytes) = (0, 0, 0usize);
         for tag in map.tags().iter().filter(|t| t.group == SND) {

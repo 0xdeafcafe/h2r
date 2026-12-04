@@ -16,6 +16,10 @@ Evidence labels, as in map-format.md:
 - **S - unverified:** not independently checked here.
 - **Design:** an implementation choice.
 
+- **CE-V:** checked on the owner's Custom Edition maps (`dangercanyon`,
+  `timberland`, `$H1_CE_DIR`) by the ignored test
+  `custom_edition_text_reads_from_loc_map`.
+
 No game text, string dumps or community definition files are included in
 the crate or its tests; the tests build invented string lists in memory.
 
@@ -363,6 +367,22 @@ evidence here comes from static inspection of the two discs and XBEs.
 The campaign import installs the converted lists. `h2 h1 tags` lists
 source `ustr` and `hmt ` tags. `h2 strings` reads the localized lists
 in the converted map.
+
+## Custom Edition text
+
+On a Custom Edition (v609) map the `ustr`, `font` and `hmt ` tags are not
+in the map's tag data: they are resources in the shared `loc.map`
+(`Tag::resource`). The readers take the tag's bytes with `tag_data` and
+resolve every block and data-reference address through `tag_view`, whose
+space is the resource itself with addresses as offsets from its start; on
+an Xbox map the same call is the tag data. The layouts above are
+otherwise unchanged. **CE-V:** every `ustr` and `hmt ` of `dangercanyon` and
+`timberland` reads, with non-empty lists and messages. There is no `font`
+reader; the test checks only that each resolves.
+
+```
+H1_CE_DIR=/path/to/halo1-ce/maps cargo xtask test -p h1-assets --disc -E 'test(custom_edition_text)'
+```
 
 ## Verifying on the disc
 

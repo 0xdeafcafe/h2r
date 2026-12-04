@@ -1,6 +1,10 @@
 //! Reading Halo 1 `ustr` and `hmt ` tags, and the scenario's text
 //! references.
 //!
+//! Both Xbox maps (block and data addresses in the tag data) and Custom
+//! Edition maps (the text tags live in `loc.map`; addresses are offsets
+//! in the tag's resource) read through [`H1Map::tag_view`].
+//!
 //! Layouts and evidence: `docs/tools/h1/campaign/text.md`. Every field this module
 //! reads was checked on the owner's retail disc (every map: ten campaign
 //! levels, thirteen multiplayer maps and `ui.map`) by the ignored
@@ -94,10 +98,11 @@ impl Ustr {
         if tag.group != Group::new(b"ustr") {
             return Err(Error::WrongGroup(tag.group.to_string(), "ustr"));
         }
+        let (space, _) = map.tag_view(tag)?;
         let bytes = map.tag_data(tag)?;
         let block = Block::read(bytes, 0)
             .ok_or_else(|| Error::Invalid("ustr tag shorter than its block".into()))?;
-        let elements = map.block(block, DATA_REF)?;
+        let elements = space.block(block, DATA_REF)?;
         let mut strings = Vec::with_capacity(block.count as usize);
         for e in elements.as_chunks::<DATA_REF>().0 {
             let size = u32::from_le_bytes(e[0..4].try_into().unwrap()) as usize;
@@ -107,8 +112,8 @@ impl Ustr {
                     "ustr string size {size:#x} is not an even byte count with its NUL"
                 )));
             }
-            let data = map
-                .read(address, size)
+            let data = space
+                .at(address, size)
                 .map_err(|e| Error::Invalid(format!("ustr string: {e}")))?;
             let units = u16s(data);
             if *units.last().expect("size >= 2") != 0 {
@@ -130,10 +135,11 @@ impl Hmt {
     /// included; the lengths of all text elements in tag order sum to
     /// exactly the blob, so the messages consume it in order.
     pub fn read(map: &H1Map, tag: &Tag) -> Result<Self> {
-        let bytes = map.tag_data(tag)?;
         if tag.group != Group::new(b"hmt ") {
             return Err(Error::WrongGroup(tag.group.to_string(), "hmt "));
         }
+        let (space, _) = map.tag_view(tag)?;
+        let bytes = map.tag_data(tag)?;
         if bytes.len() < 0x2c {
             return Err(Error::Invalid("hmt tag shorter than its layout".into()));
         }
@@ -145,11 +151,12 @@ impl Hmt {
             ));
         }
         let blob = u16s(
-            map.read(blob_address, blob_size)
+            space
+                .at(blob_address, blob_size)
                 .map_err(|e| Error::Invalid(format!("hmt string blob: {e}")))?,
         );
         let elements = Block::read(bytes, 0x14).expect("length checked");
-        let element_bytes = map.block(elements, 2)?;
+        let element_bytes = space.block(elements, 2)?;
         let pairs: Vec<(u8, u8)> = element_bytes
             .as_chunks::<2>()
             .0
@@ -157,7 +164,7 @@ impl Hmt {
             .map(|c| (c[0], c[1]))
             .collect();
         let messages = Block::read(bytes, 0x20).expect("length checked");
-        let message_bytes = map.block(messages, 0x40)?;
+        let message_bytes = space.block(messages, 0x40)?;
 
         let mut out = Vec::with_capacity(messages.count as usize);
         let mut blob_at = 0usize;

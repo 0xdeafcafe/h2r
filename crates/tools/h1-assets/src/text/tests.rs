@@ -933,3 +933,42 @@ fn mission_hud_rebuild_links_text_and_extends_pinned_locales() {
         Some("Try \u{e451} next"),
     );
 }
+
+/// Every `ustr` and `hmt ` of the owner's Custom Edition maps (`$H1_CE_DIR`),
+/// stored in `loc.map`, reads: lists have strings, and the messages have text
+/// or glyphs. `font` tags have no reader here; they only resolve.
+#[test]
+#[ignore = "needs the Custom Edition maps in $H1_CE_DIR"]
+fn custom_edition_text_reads_from_loc_map() {
+    let dir = std::env::var_os("H1_CE_DIR").expect("H1_CE_DIR names the Custom Edition maps");
+    let dir = std::path::Path::new(&dir);
+    for name in ["dangercanyon.map", "timberland.map"] {
+        let map = H1Map::open(dir.join(name)).unwrap();
+        let (mut lists, mut strings, mut hmts, mut parts, mut fonts) = (0, 0, 0, 0, 0);
+        for tag in map.tags() {
+            match tag.group.to_string().as_str() {
+                "ustr" => {
+                    let u = Ustr::read(&map, tag).unwrap_or_else(|e| panic!("{}: {e}", tag.name));
+                    assert!(!u.strings.is_empty(), "{}", tag.name);
+                    assert!(u.strings.iter().any(|s| !s.is_empty()), "{}", tag.name);
+                    lists += 1;
+                    strings += u.strings.len();
+                }
+                "hmt " => {
+                    let h = Hmt::read(&map, tag).unwrap_or_else(|e| panic!("{}: {e}", tag.name));
+                    assert!(!h.messages.is_empty(), "{}", tag.name);
+                    assert!(h.messages.iter().all(|m| !m.parts.is_empty()), "{}", tag.name);
+                    hmts += 1;
+                    parts += h.messages.iter().map(|m| m.parts.len()).sum::<usize>();
+                }
+                "font" => {
+                    assert!(!map.tag_data(tag).unwrap().is_empty(), "{}", tag.name);
+                    fonts += 1;
+                }
+                _ => {}
+            }
+        }
+        assert!(lists > 0 && strings > 0 && hmts > 0 && parts > 0, "{name}");
+        eprintln!("{name}: {lists} ustr ({strings} strings), {hmts} hmt ({parts} parts), {fonts} font");
+    }
+}

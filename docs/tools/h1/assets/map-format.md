@@ -21,8 +21,8 @@ Evidence labels, as in map-format.md:
 - **S - unverified:** the reader relies on this, but it is not
   checked on the disc.
 - **Design:** an implementation choice, not a format fact.
-- **CE-V:** checked against the owner's Custom Edition maps (`bloodgulch`,
-  `dangercanyon`, version `0x261`) and their `bitmaps.map`, `sounds.map` and
+- **CE-V:** checked against the owner's Custom Edition maps (`dangercanyon`,
+  `timberland`, version `0x261`) and their `bitmaps.map`, `sounds.map` and
   `loc.map`, by the ignored tests in `ce_tests.rs` (`$H1_CE_DIR`).
 
 **Status:** Built. The multiplayer parts and the collision BSP are checked
@@ -384,15 +384,15 @@ are inside the file.
 (`<name>`). A `bitm` resource is the `0x6c`-byte header, the sequences, then
 the image elements, `0xdc` bytes for a one-image bitmap.
 
-Read on `bloodgulch` and `dangercanyon`: every tag is read (the structure
-BSPs through the scenario), 448 and 461 `bitm` tags whose every image is
-external, 333 and 340 `snd!` tags with 951 and 981 permutations (all
-flagged external, none with subtitles, 59 with mouth data) and 104 text
-tags each. The resource name of every indexed tag equals its tag name.
+Read on `dangercanyon` and `timberland` (the PC-exclusive maps): every tag
+is read (the structure BSPs through the scenario), every `bitm` image is
+external, every permutation is flagged external. On `dangercanyon`: 461
+`bitm` tags, 340 `snd!` tags with 981 permutations and 104 text tags. The resource name of every indexed tag equals its tag name.
 
-**Not read:** the `ustr`, `font` and `hmt ` readers in `h1-assets` resolve
-block addresses in the tag data, so they do not yet read a Custom Edition
-map's text tags; `tag_data` returns the resource's bytes.
+The `ustr` and `hmt ` readers in `h1-assets` read a CE text tag through
+`tag_view`: block and data addresses are offsets in the tag's `loc.map`
+resource. Their ignored test reads every `ustr`, `hmt ` and `font` of both
+maps.
 
 ## Commands
 
@@ -420,7 +420,7 @@ H1_CE_DIR=/path/to/halo1-ce/maps cargo xtask test -p h1map --disc -E 'test(/ce_t
 ```
 
 `H1_CE_DIR` holds the Custom Edition maps; the three ignored `ce_tests`
-open `bloodgulch.map` and `dangercanyon.map` with their resource maps, walk
+open `dangercanyon.map` and `timberland.map` with their resource maps, walk
 every tag, read every `bitm` image's pixels and every `snd!` permutation's
 samples and mouth data, and assert the counts are non-zero. The Xbox checks:
 
