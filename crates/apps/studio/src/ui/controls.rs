@@ -595,7 +595,7 @@ mod tests {
     #[cfg(feature = "native")]
     #[test]
     fn text_with_a_glyph_the_font_lacks_is_found() {
-        let t = |text: &str| OverlayText { text: text.into(), rect: [0.0, 0.0, 10.0, 10.0] };
+        let t = |text: &str| OverlayText { text: text.into(), rect: [0.0, 0.0, 10.0, 0.0 + 10.0] };
         assert!(check_overlay(&[t("Grid 1 u")], None).is_empty());
         assert!(check_overlay(&[t(&format!("name{CUT}"))], None).is_empty(), "the cut mark is in the font");
         assert_eq!(check_overlay(&[t("cut\u{2025}")], None).len(), 1);
