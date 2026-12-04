@@ -69,7 +69,7 @@ pub(crate) fn put_field_patch(
                 && line.tag == edit.tag
                 && line.was.is_none()
                 && line.block.is_empty()
-                && matches!(line.set.as_slice(), [set] if set.path == *field && set.from.is_none())
+                && matches!(line.set.as_slice(), [set] if set.path == *field)
             {
                 origin = Some(dir.join(source));
             }

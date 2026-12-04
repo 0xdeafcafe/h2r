@@ -2956,10 +2956,11 @@ fn outputs_stay_out_of_git_and_off_the_source() {
         std::fs::read(t.path("example.map")).unwrap(),
         fixture::fixture()
     );
-    assert_eq!(
-        code_of(api.call(&mut app, m::DOC_SAVE, json!({"doc": "map"}))),
-        code::NO_TARGET
-    );
+    // With no write target a save goes to the local `scratch` package, whose
+    // data root is never the checkout, and the source map is left alone.
+    let saved = call(&mut api, &mut app, m::DOC_SAVE, json!({"doc": "map"}));
+    assert_eq!(saved["edit_target"], json!("scratch"), "{saved}");
+    assert!(!app.data_root().starts_with(env!("CARGO_MANIFEST_DIR")));
     assert_eq!(std::fs::read(t.path("example.map")).unwrap(), fixture::fixture());
     let first = crate::app::UiScreens::tree()[0].0;
     call(&mut api, &mut app, m::UI_PICK, json!({"screen": first}));
