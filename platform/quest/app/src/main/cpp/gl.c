@@ -183,7 +183,8 @@ void gl_draw_eye(const int32_t viewport[4], const float pos[3],
                  const float quat[4], const float fov[4], float near_z,
                  float far_z, const float screen_pos[3],
                  const float screen_quat[4], float width, float height,
-                 float half, const float tex_matrix[16]) {
+                 float half, const float tex_matrix[16],
+                 const struct fov_axis warp[2]) {
     glViewport(viewport[0], viewport[1], (GLsizei)viewport[2], (GLsizei)viewport[3]);
 
     mat4 mvp, identity;
@@ -195,8 +196,8 @@ void gl_draw_eye(const int32_t viewport[4], const float pos[3],
     glUniformMatrix4fv(g_model, 1, GL_FALSE, identity);
     glUniformMatrix4fv(g_tex, 1, GL_FALSE, tex_matrix);
     glUniform4f(g_rect, half, half + 0.5f, 0.0f, 1.0f);
-    glUniform4f(g_fov_x, 1.0f, 1.0f, 1.0f, 0.0f); // the floating screen: no foveation
-    glUniform4f(g_fov_y, 1.0f, 1.0f, 1.0f, 0.0f);
+    glUniform4f(g_fov_x, warp[0].scale, warp[0].centre, warp[0].edge, warp[0].ramp);
+    glUniform4f(g_fov_y, warp[1].scale, warp[1].centre, warp[1].edge, warp[1].ramp);
     glDrawArrays(GL_TRIANGLES, 0, 6);
 }
 

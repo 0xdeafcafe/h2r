@@ -1,8 +1,10 @@
 // pose.h's host-testable half: the JSON, the newest-sample slot and the
 // pad's button logic.
 #include "pose.h"
+#include "xrmath.h"
 
 #include <stdio.h>
+#include <math.h>
 #include <string.h>
 
 static int hand_json(const struct h2_hand *h, char *out, size_t cap) {
@@ -23,6 +25,15 @@ int pose_json(const struct h2_immersive *i, char *out, size_t cap) {
         hand_json(&i->hands[1], r, sizeof r) >= (int)sizeof r)
         return -1;
     const struct h2_pad *p = &i->pad;
+    char ptr[2][128];
+    for (int h = 0; h < 2; h++) {
+        const struct h2_pointer *v = &i->pointers[h];
+        char pos[64];
+        if (v->valid) snprintf(pos, sizeof pos, "[%.5f,%.5f]", v->pos[0], v->pos[1]);
+        else snprintf(pos, sizeof pos, "null");
+        snprintf(ptr[h], sizeof ptr[h], "{\"pos\":%s,\"down\":%s,\"pressed\":%s}",
+                 pos, v->down ? "true" : "false", v->pressed ? "true" : "false");
+    }
     int n = snprintf(out, cap,
         "{\"mode\":\"immersive\","
         "\"head\":{\"q\":[%.6f,%.6f,%.6f,%.6f],\"p\":[%.5f,%.5f,%.5f]},"
@@ -32,7 +43,7 @@ int pose_json(const struct h2_immersive *i, char *out, size_t cap) {
         "\"extent\":[%u,%u],"
         "\"time\":%lld,\"id\":%llu,\"epoch\":%u,"
         "\"origin\":{\"yaw\":%.6f,\"p\":[%.5f,%.5f,%.5f]},"
-        "\"hands\":[%s,%s],"
+        "\"hands\":[%s,%s],\"pointers\":[%s,%s],"
         "\"pad\":{\"b\":%u,\"edge\":%u,\"lx\":%.4f,\"ly\":%.4f,\"rx\":%.4f,\"ry\":%.4f,"
         "\"lt\":%.4f,\"rt\":%.4f,\"lg\":%.4f,\"rg\":%.4f}}",
         i->head_q[0], i->head_q[1], i->head_q[2], i->head_q[3],
@@ -46,7 +57,7 @@ int pose_json(const struct h2_immersive *i, char *out, size_t cap) {
         i->extent[0], i->extent[1],
         (long long)i->time, (unsigned long long)i->id, i->epoch,
         i->origin_yaw, i->origin_p[0], i->origin_p[1], i->origin_p[2],
-        l, r,
+        l, r, ptr[0], ptr[1],
         p->b, p->edge, p->lx, p->ly, p->rx, p->ry, p->lt, p->rt, p->lg, p->rg);
     return n > 0 && (size_t)n < cap ? n : -1;
 }
@@ -74,7 +85,18 @@ void pose_slot_put(struct pose_slot *slot, const struct h2_immersive *s) {
     uint32_t edge = slot->carry;
     if (slot->pending)
         edge |= slot->s.pad.edge;
+    bool carry[2];
+    for (int h = 0; h < 2; h++)
+        carry[h] = s->pointers[h].valid && (slot->pointer_carry[h] ||
+            (slot->pending && slot->s.pointers[h].pressed));
+    for (int h = 0; h < 2; h++)
+        if (!s->pointers[h].valid) slot->pointer_generation[h]++;
     slot->s = *s;
+    memcpy(slot->s.pointer_generation, slot->pointer_generation, sizeof slot->pointer_generation);
+    for (int h = 0; h < 2; h++) {
+        slot->s.pointers[h].pressed |= carry[h];
+        slot->pointer_carry[h] = false;
+    }
     slot->s.pad.edge |= edge;
     slot->carry = 0;
     slot->pending = true;
@@ -89,6 +111,12 @@ bool pose_slot_take(struct pose_slot *slot, struct h2_immersive *out) {
 }
 
 void pose_slot_failed(struct pose_slot *slot, const struct h2_immersive *lost) {
+    for (int h = 0; h < 2; h++) {
+        if (lost->pointer_generation[h] != slot->pointer_generation[h]) continue;
+        if (slot->pending) {
+            if (slot->s.pointers[h].valid) slot->s.pointers[h].pressed |= lost->pointers[h].pressed;
+        } else slot->pointer_carry[h] |= lost->pointers[h].pressed;
+    }
     if (slot->pending)
         slot->s.pad.edge |= lost->pad.edge;
     else
@@ -152,4 +180,47 @@ bool pad_step(struct pad_state *st, const struct pad_in *in, int64_t now,
     out->lx = in->lx; out->ly = in->ly; out->rx = in->rx; out->ry = in->ry;
     out->lt = in->lt; out->rt = in->rt; out->lg = in->lg; out->rg = in->rg;
     return recentre;
+}
+
+void pointer_step(struct h2_pointer *out, bool *trigger, bool active,
+                  const struct h2_hand *hand, float value,
+                  const float screen_pos[3], const float screen_quat[4],
+                  float width, float height) {
+    memset(out, 0, sizeof *out);
+    bool old = *trigger;
+    *trigger = pad_hysteresis(old, value);
+    if (!active || hand->ok != 3 || !(width > 0) || !(height > 0)) return;
+
+    // The same space and basis as the screen draw. OpenXR aim is the
+    // negative Z column of the controller's pose.
+    mat4 aim, screen;
+    xm_pose_model(hand->aim_p, hand->aim_q, aim);
+    xm_pose_model(screen_pos, screen_quat, screen);
+    float denom = 0, numer = 0;
+    for (int i = 0; i < 3; i++) {
+        denom -= aim[8 + i] * screen[8 + i];
+        numer += (screen_pos[i] - hand->aim_p[i]) * screen[8 + i];
+    }
+    if (!isfinite(denom) || denom >= -1e-6f) return;
+
+    float t = numer / denom;
+    if (!isfinite(t) || t <= 0) return;
+
+    float x = 0, y = 0;
+    for (int i = 0; i < 3; i++) {
+        float delta = hand->aim_p[i] - t * aim[8 + i] - screen_pos[i];
+        x += delta * screen[i];
+        y += delta * screen[4 + i];
+    }
+    float u = 0.5f + x / width, v = 0.5f - y / height;
+    if (!isfinite(u) || !isfinite(v) || u < 0 || u > 1 || v < 0 || v > 1) return;
+    *out = (struct h2_pointer){
+        .pos = {u, v}, .valid = true, .down = *trigger, .pressed = *trigger && !old,
+    };
+}
+
+void pose_slot_clear_pointers(struct pose_slot *slot) {
+    for (int h = 0; h < 2; h++) slot->pointer_generation[h]++;
+    memset(slot->pointer_carry, 0, sizeof slot->pointer_carry);
+    memset(slot->s.pointers, 0, sizeof slot->s.pointers);
 }

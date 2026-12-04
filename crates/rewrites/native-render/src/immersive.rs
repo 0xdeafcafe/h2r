@@ -441,10 +441,10 @@ pub fn latch() -> Option<ImmersivePose> {
 }
 
 /// Copy one sample, extent and draw mode for both eyes and their readback.
-pub fn latch_for_draw() -> Option<Drawn> {
+/// A menu that owns the display pointer takes the floating screen.
+pub(crate) fn latch_for_draw(menu_up: bool) -> Option<Drawn> {
     let mut state = lock();
-    // The main menu uses the cinematic camera and the floating screen.
-    let cinematic = state.cinematic || state.menu;
+    let cinematic = state.cinematic || state.menu || menu_up;
     state.drawn_cinematic = cinematic;
     state.sample.map(|sample| Drawn { sample, at: std::time::Instant::now(), cinematic, #[cfg(feature = "gpu")] warped: None })
 }
@@ -2032,7 +2032,7 @@ mod tests {
     }
 
     #[test]
-    fn the_main_menu_draws_as_a_cinematic_for_the_floating_screen() {
+    fn menus_draw_as_cinematics_for_the_floating_screen() {
         set_cinematic(false);
         set_sample(Some(Sample {
             draw_pose: pose(),
@@ -2044,12 +2044,17 @@ mod tests {
             received_at: std::time::Instant::now(),
         }));
         set_menu(true);
-        let drawn = latch_for_draw().unwrap();
+        let drawn = latch_for_draw(false).unwrap();
         assert!(drawn_cinematic());
         assert!(drawn.cinematic, "the record goes floating");
         set_menu(false);
-        latch_for_draw();
+        let pause = latch_for_draw(true).unwrap();
+        assert!(drawn_cinematic(), "the pause menu uses the floating camera");
+        assert!(pause.cinematic, "the pause menu's record goes floating");
+        let resumed = latch_for_draw(false).unwrap();
         assert!(!drawn_cinematic());
+        assert!(!resumed.cinematic, "the next draw goes immersive");
+        assert!(pause.cinematic, "readback keeps its own draw's mode");
         set_sample(None);
     }
 

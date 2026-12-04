@@ -78,6 +78,7 @@ void stream_send_pose(float dyaw, float dpitch);
 void stream_send_recenter(void);
 /// Non-blocking: keeps only the newest sample; the poster sends it as
 /// POST /pose {"mode":"immersive", ...} on its persistent connection.
+void stream_clear_pointers(void);
 void stream_send_immersive(const struct h2_immersive *s);
 /// The rumble the game last asked for (the 204 answer'"'"'s `x-h2-rumble`
 /// header: left u16, right u16; an answer without it is 0, 0).

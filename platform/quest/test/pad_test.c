@@ -237,7 +237,42 @@ static void eyes_feedback(void) {
     CHECK(pose_json_ack(&s, &ack, body, strlen(plain) + 1) == -1);
 }
 
+static void pointers(void) {
+    struct h2_hand h = {.ok=3, .aim_q={0,0,0,1}};
+    float sp[3]={0,0,-2}, sq[4]={0,0,0,1};
+    struct h2_pointer p; bool trigger=false;
+    pointer_step(&p, &trigger, true, &h, 0.6f, sp, sq, 4, 2);
+    CHECK(p.valid && p.pos[0] == 0.5f && p.pos[1] == 0.5f && p.down && p.pressed);
+    pointer_step(&p, &trigger, true, &h, 0.5f, sp, sq, 4, 2);
+    CHECK(p.valid && p.down && !p.pressed);
+    h.aim_p[0]=1; h.aim_p[1]=0.5f;
+    pointer_step(&p, &trigger, true, &h, 0.5f, sp, sq, 4, 2);
+    CHECK(p.valid && p.pos[0] == 0.75f && p.pos[1] == 0.25f);
+    pointer_step(&p, &trigger, false, &h, 0.8f, sp, sq, 4, 2);
+    CHECK(!p.valid && trigger);
+    pointer_step(&p, &trigger, true, &h, 0.8f, sp, sq, 4, 2);
+    CHECK(p.valid && p.down && !p.pressed);
+    h.aim_p[1]=0; h.aim_p[0]=3;
+    pointer_step(&p, &trigger, true, &h, 0.4f, sp, sq, 4, 2);
+    CHECK(!p.valid && !trigger);
+    h.aim_p[0]=0; h.aim_q[1]=1; h.aim_q[3]=0;
+    pointer_step(&p, &trigger, true, &h, 1, sp, sq, 4, 2);
+    CHECK(!p.valid);
+    struct pose_slot slot={0}; struct h2_immersive a=sample(1,0), b=sample(2,0), out;
+    a.pointers[0]=(struct h2_pointer){.valid=true,.pressed=true,.down=true,.pos={0.25f,0.75f}};
+    b.pointers[0]=a.pointers[0]; b.pointers[0].pressed=false;
+    pose_slot_put(&slot,&a); pose_slot_put(&slot,&b);
+    CHECK(pose_slot_take(&slot,&out) && out.pointers[0].pressed);
+    pose_slot_failed(&slot,&out); pose_slot_put(&slot,&b);
+    CHECK(pose_slot_take(&slot,&out) && out.pointers[0].pressed);
+    pose_slot_clear_pointers(&slot); pose_slot_failed(&slot,&out); pose_slot_put(&slot,&b);
+    CHECK(pose_slot_take(&slot,&out) && !out.pointers[0].pressed);
+    char json[2048]; CHECK(pose_json(&a,json,sizeof json)>0);
+    CHECK(strstr(json,"\"pointers\":[{\"pos\":[0.25000,0.75000],\"down\":true,\"pressed\":true},{\"pos\":null"));
+}
+
 int main(void) {
+    pointers();
     grip_hysteresis();
     buttons_and_edges();
     menu_tap_hold_chord();

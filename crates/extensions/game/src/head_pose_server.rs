@@ -119,6 +119,8 @@ struct ImmersiveBody {
     pose: ImmersivePose,
     #[serde(default)]
     eyes_ack: Option<Ack>,
+    #[serde(default)]
+    pointers: Option<[input::pointer::HandSample; input::pointer::HANDS]>,
 }
 
 impl ImmersivePose {
@@ -206,6 +208,13 @@ pub fn immersive_pose() -> Option<ImmersivePose> {
 pub const HELD_FOR: std::time::Duration = input::hands::HELD_FOR;
 
 pub fn apply_immersive(next: ImmersivePose) -> bool {
+    apply_immersive_sample(next, None)
+}
+
+fn apply_immersive_sample(
+    next: ImmersivePose,
+    pointers: Option<[input::pointer::HandSample; input::pointer::HANDS]>,
+) -> bool {
     let now = std::time::Instant::now();
     #[cfg(feature = "gpu")]
     let projection = crate::xr_projection::project(next.eyes.map(|eye| eye.fov));
@@ -226,6 +235,12 @@ pub fn apply_immersive(next: ImmersivePose) -> bool {
     }
     if took {
         state.last_taken = Some(state.last_taken.map_or(now, |last| last.max(now)));
+        let menu = input::pointer::menu_up();
+        input::pointer::global().set_hand_samples(if menu {
+            pointers.unwrap_or_default()
+        } else {
+            Default::default()
+        });
         // Hands, head and right stick go to the sim as one admitted sample
         // (`input::hand_admit`); the hands latch below is the renderer's
         // (the gun's drawn prediction) and the agent's read, nothing aims
@@ -434,6 +449,7 @@ pub fn clear_immersive() {
     state.last_taken = None;
     state.cleared_at = Some(std::time::Instant::now());
     input::hands::clear();
+    input::pointer::global().set_hand_samples(Default::default());
     input::hand_admit::clear();
     input::backend::headset::Headset::global().clear();
     #[cfg(feature = "gpu")]
@@ -768,7 +784,7 @@ fn serve(mut stream: TcpStream) {
                         if let Some(ack) = body.eyes_ack {
                             acknowledge_eyes(ack);
                         }
-                        apply_immersive(body.pose);
+                        apply_immersive_sample(body.pose, body.pointers);
                         ("HTTP/1.1 204 No Content", "text/plain", Vec::new())
                     }
                     None => (
@@ -1227,6 +1243,27 @@ pub(crate) mod tests {
         let body = format!("{pose},{receipt}}}");
         assert_eq!(parse_immersive_body(body.as_bytes()).unwrap().eyes_ack, Some(expected));
         assert_eq!(chunk_with_seq(b"frame", Some(23)), b"5;seq=23\r\nframe\r\n");
+    }
+
+    #[test]
+    fn menu_rays_use_the_accepted_pose_and_clear_on_disconnect() {
+        use input::pointer::{self, PointerId};
+        let _guard = IMMERSIVE_TEST.lock().unwrap();
+        clear_immersive();
+        let old_menu = pointer::set_menu_up(true);
+        let pose = BODY.trim_end().strip_suffix('}').unwrap();
+        let body = format!(
+            r#"{pose},"pointers":[{{"pos":[0.25,0.75],"down":false,"pressed":true}},{{"pos":null,"down":false,"pressed":false}}]}}"#
+        );
+        let rays = parse_immersive_body(body.as_bytes()).unwrap().pointers;
+        assert!(apply_immersive_sample(sample(2, 0), rays));
+        assert_eq!(pointer::pos(PointerId::Hand(0)), Some([0.25, 0.75]));
+        assert!(pointer::take_edges(PointerId::Hand(0)).primary_pressed);
+        assert!(!apply_immersive_sample(sample(1, 0), rays));
+        assert!(!pointer::take_edges(PointerId::Hand(0)).primary_pressed);
+        clear_immersive();
+        assert_eq!(pointer::pos(PointerId::Hand(0)), None);
+        pointer::set_menu_up(old_menu);
     }
 
     #[test]

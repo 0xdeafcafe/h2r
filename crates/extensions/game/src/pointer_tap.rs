@@ -96,7 +96,11 @@ impl PointerSource for InputPointer {
     }
 
     fn output(&self) -> (u32, u32) {
-        self.output.as_ref().map_or((640, 480), |f| f())
+        self.output.as_ref().map_or((640, 480), |fallback| {
+            // The UI can be fitted to a display whose aspect differs from
+            // its render target. Each headset eye inherits the same fit.
+            crate::render_aspect::layout_report().map_or_else(|| fallback(), |(size, _, _)| size)
+        })
     }
 
     fn publish_menu_up(&mut self, up: bool) {
@@ -395,7 +399,7 @@ impl PointerTap {
                 self.queued = Some(if p.scroll > 0 { Dir::Up } else { Dir::Down }.bits());
             }
             let under = p.pos.and_then(|pos| hit(m, pos, output));
-            if p.moved {
+            if p.moved && self.goal.as_ref().is_none_or(|goal| goal.click_at.is_none()) {
                 self.goal = under.as_ref().map(|u| Self::goal_of(u, None));
             }
             if p.primary_edge == Some(true) {

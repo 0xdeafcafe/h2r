@@ -53,6 +53,15 @@ pub enum Button {
     Secondary,
 }
 
+/// One controller's menu ray and trigger from a headset pose.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Deserialize)]
+pub struct HandSample {
+    pub pos: Option<[f32; 2]>,
+    pub down: bool,
+    /// The trigger was pulled, even if it was released before this sample.
+    pub pressed: bool,
+}
+
 impl Button {
     const fn bit(self) -> u8 {
         match self {
@@ -148,12 +157,18 @@ impl<const N: usize> Pointers<N> {
     /// the last makes it the active pointer. Non-finite positions are
     /// ignored; others are clamped to the frame.
     pub fn set_pos(&self, id: PointerId, pos: Option<[f32; 2]>) {
-        let Some(s) = self.slot(id) else { return };
+        if self.write_pos(id, pos) && pos.is_some() {
+            self.active.store(id.slot(), Relaxed);
+        }
+    }
+
+    fn write_pos(&self, id: PointerId, pos: Option<[f32; 2]>) -> bool {
+        let Some(s) = self.slot(id) else { return false };
         let bits = match pos {
             None => OFF,
             Some([x, y]) => {
                 if !(x.is_finite() && y.is_finite()) {
-                    return;
+                    return false;
                 }
                 (u64::from(x.clamp(0.0, 1.0).to_bits()) << 32)
                     | u64::from(y.clamp(0.0, 1.0).to_bits())
@@ -162,9 +177,50 @@ impl<const N: usize> Pointers<N> {
         let was = s.pos.swap(bits, Relaxed);
         if was != bits {
             s.seq.fetch_add(1, Relaxed);
-            if pos.is_some() {
+        }
+        was != bits
+    }
+
+    /// Publishes both rays without letting small tracking movements from
+    /// the other hand steal focus. A trigger press always selects its ray.
+    pub fn set_hand_samples(&self, samples: [HandSample; HANDS]) {
+        let before = self.active();
+        let mut entered = false;
+        let visible = samples.map(|s| s.pos.filter(|xy| xy.iter().all(|v| (0.0..=1.0).contains(v))));
+        for (i, pos) in visible.iter().copied().enumerate() {
+            let id = PointerId::Hand(i as u8);
+            entered |= pos.is_some() && self.pos(id).is_none();
+            self.write_pos(id, pos);
+            if let Some(slot) = self.slot(id) {
+                let bit = Button::Primary.bit();
+                if pos.is_none() {
+                    slot.held.fetch_and(!bit, Relaxed);
+                    slot.pressed.fetch_and(!bit, Relaxed);
+                    slot.released.fetch_and(!bit, Relaxed);
+                } else if samples[i].down {
+                    slot.held.fetch_or(bit, Relaxed);
+                } else {
+                    slot.held.fetch_and(!bit, Relaxed);
+                }
+            }
+        }
+        let live = |i: usize| visible[i].is_some() && self.slot(PointerId::Hand(i as u8)).is_some();
+        let press = |i: usize| live(i) && samples[i].pressed;
+        let current = match before {
+            PointerId::Hand(h) if usize::from(h) < HANDS => Some(usize::from(h)),
+            _ => None,
+        };
+        let hit = current.filter(|&i| press(i)).or_else(|| (0..HANDS).rev().find(|&i| press(i)));
+        if let Some(i) = hit {
+            let id = PointerId::Hand(i as u8);
+            if let Some(slot) = self.slot(id) {
+                slot.pressed.fetch_or(Button::Primary.bit(), Relaxed);
                 self.active.store(id.slot(), Relaxed);
             }
+        } else if !current.is_some_and(live) && (entered || current.is_some()) {
+            let next = (0..HANDS).rev().find(|&i| live(i))
+                .map_or(PointerId::Mouse, |i| PointerId::Hand(i as u8));
+            let _ = self.active.compare_exchange(before.slot(), next.slot(), Relaxed, Relaxed);
         }
     }
 
@@ -317,6 +373,30 @@ mod tests {
         // Leaving the screen does not take over.
         p.set_pos(Hand(1), None);
         assert_eq!(p.active(), Hand(0));
+    }
+
+    #[test]
+    fn both_menu_rays_move_but_the_trigger_owns_the_click() {
+        let p = Pointers::<SLOTS>::new();
+        let left = HandSample { pos: Some([0.25, 0.4]), down: false, pressed: true };
+        let right = HandSample { pos: Some([0.75, 0.4]), ..HandSample::default() };
+        p.set_hand_samples([left, right]);
+        assert_eq!(p.active(), Hand(0));
+        assert_eq!(p.pos(Hand(1)), right.pos);
+        assert!(p.take_edges(Hand(0)).primary_pressed);
+        assert!(!p.held(Hand(0), Button::Primary));
+
+        p.set_hand_samples([
+            HandSample { pressed: false, ..left },
+            HandSample { pos: Some([0.8, 0.3]), ..right },
+        ]);
+        assert_eq!(p.active(), Hand(0));
+        assert!(!p.take_edges(Hand(0)).primary_pressed);
+        p.set_hand_samples([HandSample::default(), right]);
+        assert_eq!(p.active(), Hand(1));
+        p.set_hand_samples([HandSample::default(); HANDS]);
+        assert_eq!(p.active(), Mouse);
+        assert_eq!(p.pos(Hand(1)), None);
     }
 
     #[test]

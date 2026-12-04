@@ -190,8 +190,9 @@ impl Renderer {
         // A frame drawn and never presented resolves its timestamps alone.
         self.resolve_timing(None);
         self.targets.begin_scene(&f.scene);
-        // One pose per present, for both eyes (`crate::immersive`).
-        let draw = crate::immersive::latch_for_draw();
+        // Both eyes and the stream record use the same pose and menu mode.
+        let menu_up = self.cursor.as_ref().is_some_and(crate::cursor::Cursor::menu_up);
+        let draw = crate::immersive::latch_for_draw(menu_up);
         let pose = draw.map(|draw| draw.sample.draw_pose);
         let blended = from.map(|(a, alpha)| frame_scene::blend::blend(a, &f.scene, alpha));
         let mut cameras = Cameras::blended(&f.scene, blended.as_ref());

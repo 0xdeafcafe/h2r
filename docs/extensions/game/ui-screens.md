@@ -440,6 +440,11 @@ bits, so each screen's own handlers run unchanged. It reads the pointer
 (`input::pointer`: a frame position, a moved flag, button edges, wheel
 notches) and publishes `menu_up`, true while a screen takes the pad.
 
+In Quest, aim either controller at the floating menu and pull its
+trigger. The visible ray keeps control until it leaves the panel or the
+other hand clicks. The cursor is drawn into both eyes at the same spot.
+[Quest pose and menu input](vr-head-look.md#immersive-pose)
+
 ```
 pointer -> hit(frame pos) -> widget under it
              focus == widget? -- no -> d-pad step, release, re-read

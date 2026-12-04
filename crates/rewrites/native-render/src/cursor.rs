@@ -44,6 +44,11 @@ pub struct CursorNow {
 
 /// What the display's draw asks for a cursor.
 pub trait CursorSource: Send {
+    /// An interactive menu owns the pointer, even if it has no position yet.
+    fn menu_up(&self) -> bool {
+        false
+    }
+
     /// The cursor to draw this frame; `None` draws none.
     fn now(&mut self) -> Option<CursorNow>;
     /// The art for a variant, `None` when it cannot be had (the source says
@@ -66,6 +71,10 @@ pub struct Cursor {
 impl Cursor {
     pub fn new(source: Box<dyn CursorSource>) -> Self {
         Self { source, art: Default::default(), gpu: Arc::default() }
+    }
+
+    pub(crate) fn menu_up(&self) -> bool {
+        self.source.menu_up()
     }
 
     /// The op that draws the cursor over the frame's colour target, or

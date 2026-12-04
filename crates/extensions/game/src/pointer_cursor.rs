@@ -63,6 +63,10 @@ pub struct GameCursor;
 
 #[cfg(feature = "gpu")]
 impl native_render::cursor::CursorSource for GameCursor {
+    fn menu_up(&self) -> bool {
+        input::pointer::menu_up()
+    }
+
     fn now(&mut self) -> Option<native_render::cursor::CursorNow> {
         use input::pointer::{self, Button};
         if !pointer::menu_up() {

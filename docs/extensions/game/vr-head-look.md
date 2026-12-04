@@ -454,10 +454,11 @@ Backdrop. A fill in the HUD slot that covers 90 percent or more of the
 canvas on both axes is a backdrop of the flat screen, not HUD art;
 `ui_fit::place_hud` sets its alpha to 0 so the plane shows only the art.
 
-Cinematics and the main menu. While the cinematic byte is set
+Cinematics and menus. While the cinematic byte is set
 (`immersive::cinematic`) or retail's game mode is the main menu
 (`immersive::set_menu`, from `level_boot::active_mode` in
-`head_look_glue::view_state`) the eyes are `cinematic_eyes` on the game
+`head_look_glue::view_state`), or an interactive menu such as Pause owns
+the pointer, the eyes are `cinematic_eyes` on the game
 camera: the retail camera's position and orientation, each eye offset only
 by the head-frame IPD and drawn through the headset's field of view. The
 head is ignored, `base_camera` is the retail camera as is, and no scope
@@ -668,6 +669,8 @@ persistent connection (`platform/quest/app/src/main/cpp/xr.c`, `stream.c`):
  "origin":{"yaw":<rad>,"p":[x,y,z]},
  "hands":[{"grip":{"q":[..],"p":[..]}, "aim":{"q":[..],"p":[..]},
            "v":[x,y,z], "w":[x,y,z], "ok":3}, {..}],
+ "pointers":[{"pos":[u,v],"down":false,"pressed":false},
+             {"pos":null,"down":false,"pressed":false}],
  "pad":{"b":<bits>, "edge":<bits>, "lx":f,"ly":f,"rx":f,"ry":f,
         "lt":f,"rt":f,"lg":f,"rg":f}}
 ```
@@ -711,6 +714,14 @@ grip is released; Menu pressed first is a plain Menu. The app
 (`platform/quest/app/src/main/cpp/pose.c`, `xr.c`) reads the
 controllers each frame after `xrSyncActions`; with no focus the sample
 is not sent and the Mac sees silence.
+
+On the floating screen, each controller's aim ray hits the same panel
+the Quest draws (`pose.c::pointer_step`). Its per-eye coordinates start
+at the top left. Either trigger clicks, and B goes back. Trigger presses
+survive a replaced or failed pose send while that ray stays on the panel.
+
+The host only applies the rays on an accepted pose while a menu owns the
+pad. Leaving the panel or disconnecting clears the ray.
 
 The answer to each post may carry `x-h2-rumble: <left u16>,<right u16>`;
 the app applies it to the controllers' motors every frame it lasts

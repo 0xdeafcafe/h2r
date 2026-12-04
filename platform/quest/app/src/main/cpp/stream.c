@@ -611,6 +611,12 @@ void stream_send_pose(float dyaw, float dpitch) {
     pthread_mutex_unlock(&g_queue_lock);
 }
 
+void stream_clear_pointers(void) {
+    pthread_mutex_lock(&g_queue_lock);
+    pose_slot_clear_pointers(&g_slot);
+    pthread_mutex_unlock(&g_queue_lock);
+}
+
 void stream_send_immersive(const struct h2_immersive *s) {
     pthread_mutex_lock(&g_queue_lock);
     pose_slot_put(&g_slot, s);

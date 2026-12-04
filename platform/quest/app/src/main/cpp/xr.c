@@ -49,7 +49,8 @@ void gl_draw_eye(const int32_t viewport[4], const float pos[3],
                  const float quat[4], const float fov[4], float near_z,
                  float far_z, const float screen_pos[3],
                  const float screen_quat[4], float width, float height,
-                 float half, const float tex_matrix[16]);
+                 float half, const float tex_matrix[16],
+                 const struct fov_axis warp[2]);
 
 static XrInstance g_instance;
 static XrSession g_session;
@@ -755,6 +756,8 @@ int xr_run(void) {
 
     float last_yaw = 0, last_pitch = 0;
     bool have_pose = false, screen_placed = false, running = false;
+    bool pointer_trigger[2] = {false, false};
+    bool pointer_live = false;
 
     while (!g.quit) {
         // The session's events come first: READY is answered with the
@@ -765,6 +768,10 @@ int xr_run(void) {
                 XrEventDataSessionStateChanged *s =
                     (XrEventDataSessionStateChanged *)&ev;
                 g_state = s->state;
+                if (g_state != XR_SESSION_STATE_FOCUSED && pointer_live) {
+                    stream_clear_pointers();
+                    pointer_live = false;
+                }
                 LOGI("xr: session state %u", g_state);
                 if (g_state == XR_SESSION_STATE_READY && !running) {
                     XrResult r = xrBeginSession(g_session,
@@ -817,6 +824,10 @@ int xr_run(void) {
                 &vstate, 2, &nviews, views));
             if (nviews != 2 ||
                 !(vstate.viewStateFlags & XR_VIEW_STATE_POSITION_VALID_BIT)) {
+                if (pointer_live) {
+                    stream_clear_pointers();
+                    pointer_live = false;
+                }
                 // the frame stays open until xrEndFrame: end it empty
                 CHK(xrEndFrame(g_session,
                     &(XrFrameEndInfo){
@@ -876,13 +887,61 @@ int xr_run(void) {
                 LOGW("xrSyncActions: %d %s", (int)sr, xrstr(sr));
             }
 
+            float yaw, pitch;
+            head_angles(&views[0].pose, &yaw, &pitch);
+            last_yaw = yaw;
+            last_pitch = pitch;
+            have_pose = true;
+            if (!screen_placed) {
+                screen_ahead(&views[0].pose, 2.4f);
+                screen_placed = true;
+            }
+
+            // the newest decoded frame into the texture
+            float tex_matrix[16] = {
+                1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+            codec_update_texture(tex_matrix);
+
+            // the screen's size follows the frame's aspect
+            unsigned cw = codec_width(), ch = codec_height();
+            float height = cw > 0 && ch > 0 ? 2.0f * g_screen_width * (float)ch / (float)cw
+                                  : g_screen_width / 2.0f;
+
+            // The latched picture's record decides the submission. An
+            // immersive picture of this epoch is blitted per eye and
+            // submitted with the poses and fovs it was drawn from, so
+            // the compositor timewarps from them to the display pose;
+            // one of another epoch (drawn before a recentre) is dropped.
+            // Floating (mode 0, or no record) is the world-locked screen.
+            struct render_record rec;
+            bool have_rec = codec_latched_record(&rec);
+            bool immersive = have_rec && rec.mode == 1;
+            // The floating screen appears where the head looks whenever it
+            // comes back (the first picture, a menu, a cutscene), never
+            // where LOCAL happened to face when the app started.
+            static bool was_immersive = true;
+            if (!immersive && was_immersive && head_ok)
+                screen_ahead(&views[0].pose, 2.4f);
+            was_immersive = immersive;
+            bool pointer_active = !immersive && head_ok &&
+                g_state == XR_SESSION_STATE_FOCUSED && sr == XR_SUCCESS;
+            if (pointer_live && !pointer_active)
+                stream_clear_pointers();
+            pointer_live = pointer_active;
+            if (immersive && rec.epoch != g_epoch) {
+                static uint32_t last_dropped = UINT32_MAX;
+                if (last_dropped != rec.epoch) {
+                    LOGW("xr: dropping a picture of epoch %u (now %u)",
+                         rec.epoch, g_epoch);
+                    last_dropped = rec.epoch;
+                }
+                goto empty_frame;
+            }
             // The immersive sample, newest only. The head-look deltas
             // are not sent: an immersive pose is view-only, and the
             // game never turns the player's facing from it.
-            float yaw, pitch;
-            head_angles(&views[0].pose, &yaw, &pitch);
             if (head_ok && g_state == XR_SESSION_STATE_FOCUSED) {
-                struct h2_immersive s;
+                struct h2_immersive s = {0};
                 const XrPosef *hp = &head_loc.pose;
                 s.head_q[0] = hp->orientation.x; s.head_q[1] = hp->orientation.y;
                 s.head_q[2] = hp->orientation.z; s.head_q[3] = hp->orientation.w;
@@ -908,50 +967,11 @@ int xr_run(void) {
                 memcpy(s.origin_p, g_origin_p, sizeof(s.origin_p));
                 locate_hands(frame.predictedDisplayTime, s.hands);
                 s.pad = pad;
+                for (int h = 0; h < 2; h++)
+                    pointer_step(&s.pointers[h], &pointer_trigger[h], pointer_active,
+                                 &s.hands[h], h == 0 ? pad.lt : pad.rt,
+                                 g_screen_pos, g_screen_quat, g_screen_width, height);
                 stream_send_immersive(&s);
-            }
-            last_yaw = yaw;
-            last_pitch = pitch;
-            have_pose = true;
-            if (!screen_placed) {
-                screen_ahead(&views[0].pose, 2.4f);
-                screen_placed = true;
-            }
-
-            // the newest decoded frame into the texture
-            float tex_matrix[16] = {
-                1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
-            codec_update_texture(tex_matrix);
-
-            // the screen's size follows the frame's aspect
-            unsigned cw = codec_width(), ch = codec_height();
-            float height = ch > 0 ? g_screen_width * (float)ch / (float)cw
-                                  : g_screen_width / 2.0f;
-
-            // The latched picture's record decides the submission. An
-            // immersive picture of this epoch is blitted per eye and
-            // submitted with the poses and fovs it was drawn from, so
-            // the compositor timewarps from them to the display pose;
-            // one of another epoch (drawn before a recentre) is dropped.
-            // Floating (mode 0, or no record) is the world-locked screen.
-            struct render_record rec;
-            bool have_rec = codec_latched_record(&rec);
-            bool immersive = have_rec && rec.mode == 1;
-            // The floating screen appears where the head looks whenever it
-            // comes back (the first picture, a menu, a cutscene), never
-            // where LOCAL happened to face when the app started.
-            static bool was_immersive = true;
-            if (!immersive && was_immersive && head_ok)
-                screen_ahead(&views[0].pose, 2.4f);
-            was_immersive = immersive;
-            if (immersive && rec.epoch != g_epoch) {
-                static uint32_t last_dropped = UINT32_MAX;
-                if (last_dropped != rec.epoch) {
-                    LOGW("xr: dropping a picture of epoch %u (now %u)",
-                         rec.epoch, g_epoch);
-                    last_dropped = rec.epoch;
-                }
-                goto empty_frame;
             }
             unsigned pw = cw ? cw : 3840, ph = ch ? ch : 1920;
             // Once a second: how old the shown picture's pose is at
@@ -1033,9 +1053,14 @@ int xr_run(void) {
                                  views[e].pose.orientation.y,
                                  views[e].pose.orientation.z,
                                  views[e].pose.orientation.w};
+                struct fov_axis warp[2] = {{1, 1, 1, 0}, {1, 1, 1, 0}};
+                if (have_rec)
+                    for (int a = 0; a < 2; a++)
+                        record_fov_axis(rec.fov_scale[a], rec.fov_centre,
+                                        rec.fov_edge_ratio, &warp[a]);
                 gl_draw_eye(viewport, pos, quat, fov, 0.05f, 100.0f,
                             g_screen_pos, g_screen_quat, g_screen_width,
-                            height, e == 0 ? 0.0f : 0.5f, tex_matrix);
+                            height, e == 0 ? 0.0f : 0.5f, tex_matrix, warp);
             }
 
             CHK(xrReleaseSwapchainImage(g_swapchain, NULL));

@@ -46,6 +46,8 @@ struct h2_pad {
 
 /// One immersive pose sample, all in LOCAL space, metres, quaternions
 /// x y z w, fov = left right up down in radians (left and down negative).
+struct h2_pointer { float pos[2]; bool valid, down, pressed; };
+
 struct h2_immersive {
     float head_q[4], head_p[3];
     float eye_q[2][4], eye_p[2][3], eye_fov[2][4];
@@ -56,6 +58,8 @@ struct h2_immersive {
     float origin_yaw, origin_p[3]; // the recentre origin of this epoch
     struct h2_hand hands[2]; // [0] left, [1] right
     struct h2_pad pad;
+    struct h2_pointer pointers[2];
+    uint64_t pointer_generation[2]; // local queue invalidation, not sent
 };
 
 /// The POST /pose body for a sample. Returns its length, or -1 when it
@@ -71,12 +75,20 @@ int pose_json_ack(const struct h2_immersive *s, const struct eyes_ack *ack,
 struct pose_slot {
     struct h2_immersive s;
     bool pending;
+    uint64_t pointer_generation[2];
+    bool pointer_carry[2];
     uint32_t carry; // edge bits of samples that never reached the game
 };
+void pose_slot_clear_pointers(struct pose_slot *slot);
 void pose_slot_put(struct pose_slot *slot, const struct h2_immersive *s);
 bool pose_slot_take(struct pose_slot *slot, struct h2_immersive *out);
 /// The sample just taken did not get through: its edge presses go on.
 void pose_slot_failed(struct pose_slot *slot, const struct h2_immersive *lost);
+
+void pointer_step(struct h2_pointer *out, bool *trigger, bool active,
+                  const struct h2_hand *hand, float value,
+                  const float screen_pos[3], const float screen_quat[4],
+                  float width, float height);
 
 // ---- the pad's inputs to bits ----
 

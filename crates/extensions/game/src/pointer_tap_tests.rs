@@ -269,6 +269,8 @@ fn a_click_holds_a_only_when_the_focus_is_on_the_widget() {
         seen.push(r.read(&m));
     }
     focus(&mut m, row_at(1));
+    // The hand keeps moving slightly while the menu's focus catches up.
+    r.feed(on(319.0, 241.0));
     seen.push(r.pulse(&m));
     focus(&mut m, row_at(2));
     assert!(seen.iter().all(|b| b & A == 0), "{seen:?}");
@@ -323,6 +325,7 @@ fn unused_dir_constant_matches_the_pad() {
 #[test]
 fn input_pointer_drives_the_pad_bits() {
     use input::pointer::{self, Button, PointerId};
+    let _guard = crate::head_pose_server::tests::IMMERSIVE_TEST.lock().unwrap();
     let (m, _) = fixture();
     let mut tap = PointerTap::new(None, Box::new(InputPointer::new(None)));
     // The first read learns the motion count and finds nothing to do.
@@ -337,4 +340,8 @@ fn input_pointer_drives_the_pad_bits() {
     assert!(!source.read().unwrap().moved);
     assert_eq!(source.read().unwrap().primary_edge, None);
     assert_eq!(source.output(), (640, 480));
+    pointer::set_button(PointerId::Mouse, Button::Primary, false);
+    pointer::take_edges(PointerId::Mouse);
+    pointer::set_pos(PointerId::Mouse, None);
+    pointer::set_menu_up(false);
 }
