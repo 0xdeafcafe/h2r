@@ -253,7 +253,7 @@ pub fn current_grip(camera: &Camera, weapon_root: Option<&NodeMatrix>, grip: &Gr
         // The retail gun's own motion (recoil, melee, switch) laid on the
         // tracked grip; with no weapon root there is no retail gun.
         let dt = layers.dt;
-        if weapon_root.is_some_and(|r| r.is_finite()) { layered(camera, &p, &mut layers.gun, dt) } else { p }
+        if weapon_root.is_some_and(|r| r.is_finite()) { layered(camera, weapon_root, &p, &mut layers.gun, dt) } else { p }
     });
     s.last = placed.map(|p| p.x);
     s.camera = placed.map(|_| *camera);
@@ -282,17 +282,24 @@ pub fn current_left_grip(camera: &Camera, weapon_root: Option<&NodeMatrix>, grip
     let mut s = lock();
     let layers = s.layers.get_or_insert_with(Layers::default);
     let dt = layers.dt;
-    Some(layered(camera, &placed, &mut layers.left_gun, dt))
+    Some(layered(camera, weapon_root, &placed, &mut layers.left_gun, dt))
 }
 
-/// `p` with its retail gun's motion laid on: the grip frame in the retail
-/// camera's frame, against its rest ([`arms::Layer`]), weighted by
-/// `arm_ik.gun_layer`.
-fn layered(camera: &Camera, p: &Placement, layer: &mut arms::Layer, dt: f32) -> Placement {
+/// `p` with its retail gun's motion laid on: the weapon root's frame in the
+/// retail camera's frame, against its rest ([`arms::Layer`]), weighted by
+/// `arm_ik.gun_layer`, turned into the grip's frame by the grip's fixed
+/// offset from the root. The root is read, not the grip, so a live grip edit
+/// (`vr.grip.set`) is not a motion of the gun: it draws at once and a reset
+/// leaves no trace.
+fn layered(camera: &Camera, weapon_root: Option<&NodeMatrix>, p: &Placement, layer: &mut arms::Layer, dt: f32) -> Placement {
     let t = frame_types::vr_tuning::get().arm_ik;
-    let Some(c) = camera_frame(camera).filter(|_| t.enabled) else { return *p };
-    let (_, motion) = layer.step(&inverse(&c).compose(&p.retail_grip), dt, t.gun_layer, &t);
-    arms::layer_gun(p, &motion)
+    let (Some(c), Some(root)) = (camera_frame(camera).filter(|_| t.enabled), retail_grip(camera, weapon_root)) else { return *p };
+    let (_, motion) = layer.step(&inverse(&c).compose(&root), dt, t.gun_layer, &t);
+    if arms::is_identity(&motion) {
+        return *p;
+    }
+    let offset = inverse(&root).compose(&p.retail_grip);
+    arms::layer_gun(p, &inverse(&offset).compose(&motion).compose(&offset))
 }
 
 /// Poses the arms model's `nodes` (retail space, the dual wield's left arm

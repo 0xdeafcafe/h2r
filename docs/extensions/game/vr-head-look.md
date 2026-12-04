@@ -1273,7 +1273,7 @@ motion is weighted and capped at `layer_max` of travel.
 
 | Layer | Retail frame | Laid on | Weight |
 |---|---|---|---|
-| Gun | each gun's grip frame (`Placement::retail_grip`) | the placed gun about its tracked grip (`arms::layer_gun`); the arms, muzzle and `last_gun` move with it | `gun_layer` |
+| Gun | each gun's weapon root, not its grip, so a live grip edit is no motion; the motion is turned into the grip's frame by the grip's offset from the root | the placed gun about its tracked grip (`arms::layer_gun`); the arms, muzzle and `last_gun` move with it | `gun_layer` |
 | Off hand | the `l_hand` node | the free hand at its controller | `hand_layer` |
 
 Reload, pump and fore-grip motions need no layer: the hands ride the gun.
