@@ -424,8 +424,8 @@ they land one after another.
 
 ## Evidence
 
-- **Code**: the screens' docs and the baked data path,
-  `crates/extensions/game-core/src/ui_kit/data.rs`; the injected tags,
+- **Code**: the screens' docs and the package data path,
+  `crates/extensions/game-core/src/ui_kit/data.rs`, `data/docs.rs`; the injected tags,
   `ui_kit/inject/`; the Forge sheets,
   `forge_screens/sheet.rs`.
 - **Code**: world marks, their shapes, styles and check,

@@ -22,11 +22,17 @@ use tags::wire::StringId;
 
 const USAGE: &str = "usage: h2 ui <map-name-or-file> <screen tag> [--disc disc.iso]\n       h2 ui preview <screen|list> [--state NAME|all] [--focus N] [--press up,a,...] [--animation all|in:TICK|out:TICK] [--synthetic] [--strict] [--disc disc.iso] [--out DIR]\n       h2 ui sheet [--synthetic] [--disc disc.iso] [--out DIR]\n       h2 ui export-yaml [--out content/ui]\n       h2 ui inject [--map mainmenu|shared|single_player_shared] [--disc disc.iso] [--data DIR]\n       h2 ui --all <map-name-or-file|all> [--disc disc.iso]\n\nPrints the widget tree of a wgit screen: widget kinds, rectangles as\n[top left bottom right] in UI units (origin at the screen centre, Y up),\nbitmap tag paths and string IDs. Localized text is never printed.\nWith --all, decodes every wgit, wgtz, wigl and skin tag of the map (or of\nevery disc map with `all`) and runs the engine index cross-checks; prints\ncounts and exits non-zero on any failure, on a map without UI tags, or on a\nmap that does not hold exactly one wigl.";
 
+/// The UI docs for the subcommands that run without boot: the checkout's
+/// `ui` package, else boot's (`boot::packages::install_ui_docs_for_tool`).
+fn checkout_docs() -> Result<()> {
+    boot::packages::install_ui_docs_for_tool().map_err(|e| anyhow!(e))
+}
+
 pub(super) fn run(args: Vec<String>) -> Result<()> {
     match args.first().map(String::as_str) {
-        Some("preview") => return preview(args[1..].to_vec()),
-        Some("sheet") => return sheet(args[1..].to_vec()),
-        Some("export-yaml") => return export_yaml(&args[1..]),
+        Some("preview") => return checkout_docs().and_then(|()| preview(args[1..].to_vec())),
+        Some("sheet") => return checkout_docs().and_then(|()| sheet(args[1..].to_vec())),
+        Some("export-yaml") => return checkout_docs().and_then(|()| export_yaml(&args[1..])),
         Some("inject") => return inject(&args[1..]),
         _ => {}
     }

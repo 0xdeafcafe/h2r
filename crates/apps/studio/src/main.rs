@@ -310,6 +310,11 @@ fn main() -> Result<()> {
     }
     // The leaf features' screens, in the UI kit's registry (the Screens page and its checks).
     boot::registration::register_screens();
+    // The UI screens' docs are the checkout's `ui` package's (boot installs
+    // the loaded set's when it runs a game).
+    if let Err(e) = boot::packages::install_ui_docs_for_tool() {
+        eprintln!("h2-editor: the ui package's docs: {e}");
+    }
     let args = args()?;
     let data = args
         .data

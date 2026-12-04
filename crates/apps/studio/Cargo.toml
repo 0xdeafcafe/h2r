@@ -199,6 +199,9 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 libc = { workspace = true }
 
 [dev-dependencies]
+# The UI screens' tests read the checkout's `ui` package docs
+# (game_core::ui_kit::data::docs, behind `testing`).
+game-core = { path = "../../extensions/game-core", default-features = false, features = ["testing"] }
 # ground.*'s tests build on the kit's invented court (api/tests/ground_tests.rs).
 firefight-kit = { path = "../../tools/firefight-kit", features = ["testkit"] }
 # The HUD tool's tests draw the invented HUD map.

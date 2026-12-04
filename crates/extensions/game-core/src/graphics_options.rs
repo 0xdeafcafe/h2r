@@ -183,10 +183,13 @@ pub static DEFS: [&Def; 8] = [
     &GLAMOUR,
 ];
 
-/// The Graphics page's file: its rows in order, each with the values whose
-/// stage is built (docs/rewrites/native-render/post/graphics-options.md, "Menu, schema and
+/// The Graphics page's file, `settings/graphics.yaml` of the `ui` package:
+/// its rows in order, each with the values whose stage is built
+/// (docs/rewrites/native-render/post/graphics-options.md, "Menu, schema and
 /// variables").
-const PAGE_FILE: &str = include_str!("../../../../content/ui/settings/graphics.yaml");
+fn page_file() -> &'static str {
+    crate::ui_kit::data::docs::page("graphics")
+}
 
 /// A row of the Graphics page: its setting and the values the page offers
 /// (the `Def` holds every value, so a variable or `h2 settings set` can
@@ -200,7 +203,7 @@ pub struct PageRow {
 /// The Graphics page's rows, in the file's order, the preset first. An
 /// error names what the file got wrong.
 pub fn page() -> Result<&'static [PageRow], String> {
-    static PAGE: LazyLock<Result<Vec<PageRow>, String>> = LazyLock::new(|| page_of(PAGE_FILE));
+    static PAGE: LazyLock<Result<Vec<PageRow>, String>> = LazyLock::new(|| page_of(page_file()));
     PAGE.as_deref().map_err(Clone::clone)
 }
 
@@ -382,7 +385,7 @@ mod tests {
     /// (`native_render::frame_graph::reflections`).
     #[test]
     fn the_page_offers_planar_and_full() {
-        let page = include_str!("../../../../content/ui/settings/graphics.yaml");
+        let page = page_file();
         let offered = |label: &str| page.lines().any(|l| l.trim_start().starts_with("- {") && l.contains(&format!("label: \"{label}\"")));
         assert_eq!(choice_name(&REFLECTIONS, 1), Some("planar"));
         assert!(offered("Planar"));
@@ -402,14 +405,14 @@ mod tests {
         assert_eq!(offered(&REFLECTIONS), [0, 1, 2], "Retail, Planar and Full");
         assert_eq!(offered(&TEXTURE_FILTERING), [0, 1, 2, 3]);
         assert_eq!(offered(&AMBIENT_OCCLUSION), [0, 1], "Off and Contact");
-        let doc = SettingsDoc::parse("graphics", PAGE_FILE).unwrap();
+        let doc = SettingsDoc::parse("graphics", page_file()).unwrap();
         for (row, s) in rows.iter().zip(&doc.settings) {
             for o in &s.options {
                 assert_eq!(row.def.label(Value::Int(o.value.into())), o.label, "{}", row.def.key);
             }
         }
-        assert!(page_of(&PAGE_FILE.replace("store.graphics.shadows", "store.graphics.fog")).unwrap_err().contains("not a Graphics setting"));
-        assert!(page_of(&PAGE_FILE.replace("{ value: 1, label: \"High\" }", "{ value: 9, label: \"High\" }")).unwrap_err().contains("9 is not a value"));
+        assert!(page_of(&page_file().replace("store.graphics.shadows", "store.graphics.fog")).unwrap_err().contains("not a Graphics setting"));
+        assert!(page_of(&page_file().replace("{ value: 1, label: \"High\" }", "{ value: 9, label: \"High\" }")).unwrap_err().contains("9 is not a value"));
     }
 
     #[test]

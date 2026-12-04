@@ -84,6 +84,9 @@ live-proto.workspace = true
 # An invented font the `glyphs` kit's test patches.
 font = { path = "../../formats/font" }
 game = { package = "game-core", path = "../../extensions/game-core", default-features = false, features = ["ui-fixture"] }
+# The leaves' screens (Forge, Theater) the package build injects, registered
+# as `h2` and Studio do at start (`game::registration::register_screens`).
+game-facade = { package = "game", path = "../../extensions/game", default-features = false, features = ["ui-fixture", "rules"] }
 # An invented multiplayer map and the kit built on it (PK4's test).
 content-kit = { path = "../content-kit", features = ["fixture"] }
 

@@ -397,3 +397,118 @@ pub fn baked(files: &[(&str, &[(&str, &[u8])])]) -> (Vec<Loaded>, Vec<String>) {
     }
     (out, problems)
 }
+
+/// One package read from disk: its folder name and `(path in the package,
+/// bytes)` for each file.
+pub type LoosePackage = (String, Vec<(String, Vec<u8>)>);
+
+/// Every package folder under `root` (one with a `package.toml`), read from
+/// disk into the table [`baked`] takes: the same `(folder, [(path in the
+/// package, bytes)])`, files in path order, hidden names skipped. The
+/// non-release builds read `content/` this way, so an edit needs no
+/// rebuild. A `root` that cannot be read is an error that names it.
+pub fn read_loose(root: &Path) -> Result<Vec<LoosePackage>, String> {
+    fn walk(base: &Path, dir: &Path, out: &mut Vec<(String, Vec<u8>)>) -> Result<(), String> {
+        let rd = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let mut entries: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
+        entries.sort();
+        for p in entries {
+            if p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with('.')) {
+                continue;
+            }
+            if p.is_dir() {
+                walk(base, &p, out)?;
+            } else {
+                let rel = p
+                    .strip_prefix(base)
+                    .expect("under the package")
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                let bytes = std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+                out.push((rel, bytes));
+            }
+        }
+        Ok(())
+    }
+    let rd = std::fs::read_dir(root)
+        .map_err(|e| format!("the content folder {} cannot be read: {e}", root.display()))?;
+    let mut dirs: Vec<PathBuf> = rd
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.join(MANIFEST_FILE).is_file())
+        .collect();
+    dirs.sort();
+    let mut out = Vec::new();
+    for dir in dirs {
+        let name = dir
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| format!("{}: a package folder's name is not text", dir.display()))?
+            .to_owned();
+        let mut files = Vec::new();
+        walk(&dir, &dir, &mut files)?;
+        out.push((name, files));
+    }
+    Ok(out)
+}
+
+/// [`baked`] over the packages [`read_loose`] read: the same loader.
+pub fn loose(root: &Path) -> Result<(Vec<Loaded>, Vec<String>), String> {
+    let table = read_loose(root)?;
+    let files: Vec<Vec<(&str, &[u8])>> = table
+        .iter()
+        .map(|(_, fs)| fs.iter().map(|(p, b)| (p.as_str(), b.as_slice())).collect())
+        .collect();
+    let refs: Vec<(&str, &[(&str, &[u8])])> = table
+        .iter()
+        .zip(&files)
+        .map(|((n, _), v)| (n.as_str(), v.as_slice()))
+        .collect();
+    Ok(baked(&refs))
+}
+
+#[cfg(test)]
+mod loose_tests {
+    use super::*;
+
+    fn fixture(tag: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("h2-loose-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let pkg = root.join("tiny");
+        std::fs::create_dir_all(pkg.join("sub")).unwrap();
+        std::fs::write(pkg.join(MANIFEST_FILE), "[package]\nformat = 1\nid = \"tiny\"\nname = \"Tiny\"\n").unwrap();
+        std::fs::write(pkg.join("sub/note.txt"), b"hello").unwrap();
+        std::fs::write(pkg.join(".hidden"), b"skip").unwrap();
+        root
+    }
+
+    #[test]
+    fn loose_and_baked_read_the_same_packages() {
+        let root = fixture("same");
+        let table = read_loose(&root).unwrap();
+        assert_eq!(table.len(), 1);
+        assert_eq!(table[0].0, "tiny");
+        let paths: Vec<&str> = table[0].1.iter().map(|(p, _)| p.as_str()).collect();
+        assert_eq!(paths, [MANIFEST_FILE, "sub/note.txt"], "hidden files are skipped");
+
+        let manifest = table[0].1[0].1.clone();
+        let static_table: &[(&str, &[(&str, &[u8])])] = &[(
+            "tiny",
+            &[(MANIFEST_FILE, manifest.as_slice()), ("sub/note.txt", b"hello")],
+        )];
+        let (from_baked, bp) = baked(static_table);
+        let (from_loose, lp) = loose(&root).unwrap();
+        assert_eq!(bp, lp, "the same problems, if any");
+        assert_eq!(from_baked.len(), from_loose.len());
+        for (a, b) in from_baked.iter().zip(&from_loose) {
+            assert_eq!(a.package.name(), b.package.name());
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_missing_content_folder_is_a_named_error() {
+        let e = loose(Path::new("/nonexistent/h2-content")).unwrap_err();
+        assert!(e.contains("/nonexistent/h2-content"), "{e}");
+    }
+}

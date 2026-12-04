@@ -14,6 +14,9 @@ use vfs::Rewrite as _;
 use super::*;
 
 fn ui_package() -> Loaded {
+    // The package build injects every screen, the leaves' too; `h2` and
+    // Studio register them at start, so the tests do the same here.
+    game_facade::registration::register_screens();
     Loaded::from_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/ui")).unwrap()
 }
 
