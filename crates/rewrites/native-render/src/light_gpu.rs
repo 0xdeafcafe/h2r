@@ -1525,6 +1525,7 @@ mod tests {
             wgpu::TextureFormat::Depth32Float,
             None,
             None,
+            false,
         );
         let ready = {
             let mut pass = gpu.lock().unwrap();

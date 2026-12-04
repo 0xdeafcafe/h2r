@@ -293,7 +293,12 @@ impl Renderer {
             }
             walked
         } else {
-            self.release_eyes();
+            // `release_eyes`, by field: `gpu` borrows `self.ctx`.
+            self.flat_draws += 1;
+            if self.flat_draws > EYES_GRACE_DRAWS && (self.eyes.is_some() || self.scope.is_some()) {
+                self.eyes = None;
+                self.scope = None;
+            }
             let walked = frame_graph::walk(&gpu, &mut self.targets, f, &cameras, self.options, gfx::timing::Source::Display);
             self.targets.end_draw();
             walked

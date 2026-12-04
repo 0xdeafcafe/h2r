@@ -77,7 +77,7 @@ pub fn install(agent: &Agent, calls: Option<calls::Shared>) {
         let dialog = loader.is_some_and(|l| crate::ui_kit::dialog_tag::by_loader(l).is_some());
         let mut ingame = false;
         let read = ctx.reader.with_guest(&mut |g| {
-            ingame = crate::list_class::ingame(&ReadGm(&*g)).unwrap_or(false);
+            ingame = crate::list_class::ingame(&*g).unwrap_or(false);
         });
         if !read {
             return Err(unavailable("guest memory unavailable"));
