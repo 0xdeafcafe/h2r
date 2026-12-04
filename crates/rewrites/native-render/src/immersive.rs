@@ -485,10 +485,10 @@ pub fn latch() -> Option<ImmersivePose> {
 /// Copy one sample, extent and draw mode for both eyes and their readback.
 pub(crate) fn latch_for_draw(menu_up: bool, main_menu_scene: bool) -> Option<Drawn> {
     let mut state = lock();
-    let main_menu = state.sample.is_some() && main_menu_scene && !state.cinematic;
-    // The main menu's pointer is active too. A UI-only scene in main-menu
-    // mode (loading, movies) still belongs on the floating screen.
-    let cinematic = state.cinematic || (!main_menu && (state.menu || menu_up));
+    let main_menu = state.sample.is_some() && main_menu_scene;
+    // The retail menu runs its director with the cinematic bit set. Its
+    // world view owns immersion, while UI-only menu scenes stay floating.
+    let cinematic = !main_menu && (state.cinematic || state.menu || menu_up);
     state.drawn_cinematic = cinematic;
     state.drawn_main_menu = main_menu;
     state.sample.map(|sample| Drawn {
@@ -2124,6 +2124,7 @@ mod tests {
             received_at: std::time::Instant::now(),
         }));
         set_menu(true);
+        set_cinematic(true);
         let drawn = latch_for_draw(true, true).unwrap();
         assert!(drawn.main_menu, "the menu owns the pointer and draws immersive");
         assert!(!drawn.cinematic);
@@ -2134,6 +2135,7 @@ mod tests {
         assert_eq!(drawn_eyes(&base, &pose()), eyes(&camera, &pose()));
         assert!(latch_for_draw(false, false).unwrap().cinematic, "loading stays floating");
         set_menu(false);
+        set_cinematic(false);
         let pause = latch_for_draw(true, false).unwrap();
         assert!(pause.cinematic, "Pause stays floating");
         assert!(!pause.main_menu);
