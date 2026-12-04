@@ -7,7 +7,9 @@ license.workspace = true
 
 [dependencies]
 # The core every VR module reads (docs/dev/crate-structure.md); its modules answer to `crate::x` here through a private glob.
-game-core = { path = "../game-core", default-features = false }
+# `rules`: every mode runs on the rules engine, and game-core does not
+# build without it, so `-p game-vr` alone asks for it too.
+game-core = { path = "../game-core", default-features = false, features = ["rules"] }
 agent = { path = "../agent", default-features = false }
 agent-proto = { path = "../agent-proto" }
 anyhow.workspace = true
