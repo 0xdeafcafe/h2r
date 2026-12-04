@@ -193,7 +193,7 @@ pub fn low_detail<R: Read + Seek>(base: &mut Map<R>) -> Result<Option<Vec<u8>>> 
         .transpose()?)
 }
 
-fn key_of(set: &TagSet, id: TagId) -> Option<TagKey> {
+pub(crate) fn key_of(set: &TagSet, id: TagId) -> Option<TagKey> {
     let s = set.slots.get(id.index())?;
     let t = s.tag.as_ref().filter(|t| t.id == id)?;
     Some(TagKey::new(t.group, s.name.clone().unwrap_or_default()))
@@ -226,7 +226,7 @@ fn ref_words(b: &Block, s: &Struct) -> Vec<usize> {
 /// table); elsewhere the schema's reference words (`s`) and every word
 /// laid out as a reference, the group of the tag it names just before it.
 /// A bare word match would take a BSP's vertex index pairs for datums.
-fn datum_words(b: &Block, s: Option<&Struct>, set: &TagSet, untyped: bool) -> Vec<usize> {
+pub(crate) fn datum_words(b: &Block, s: Option<&Struct>, set: &TagSet, untyped: bool) -> Vec<usize> {
     let all = (0..b.bytes.len() / 4 * 4).step_by(4);
     if untyped {
         return all.collect();
@@ -248,7 +248,7 @@ fn datum_words(b: &Block, s: Option<&Struct>, set: &TagSet, untyped: bool) -> Ve
 }
 
 /// The layout of the child block at `offset` of a block of `s` elements.
-fn child_struct(s: &Struct, offset: u32) -> Option<&Struct> {
+pub(crate) fn child_struct(s: &Struct, offset: u32) -> Option<&Struct> {
     match s.fields.get(&(offset % s.size.max(1)))? {
         Field::Block(c) => Some(c),
         _ => None,

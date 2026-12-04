@@ -477,12 +477,24 @@ pub fn convert<R: Read + Seek>(h1: &H1Map, base: &mut Map<R>, opts: &Options) ->
     }
 }
 
-fn convert_with<R: Read + Seek>(
+/// What a conversion has made when its scenario is written.
+struct Assembled {
+    level: String,
+    report: Report,
+    set: TagSet,
+    loops: Vec<TagId>,
+    pathfinding: Vec<tags::pathfinding::PathfindingData>,
+    scenario_path: String,
+}
+
+/// The level's tags in a set: every BSP, the objects, the AI and the
+/// scenario, written onto the base's set. Nothing is built.
+fn assemble<R: Read + Seek>(
     h1: &H1Map,
     base: &mut Map<R>,
     opts: &Options,
     lean: Lean,
-) -> Result<Converted> {
+) -> Result<Assembled> {
     let level = h1.header().name.to_ascii_lowercase();
     let mut report = Report {
         lean,
@@ -616,6 +628,55 @@ fn convert_with<R: Read + Seek>(
         locales.install_pinned(&mut set)
             .map_err(|e| invalid(format!("installing level text: {e}")))?;
     }
+
+    Ok(Assembled {
+        level,
+        report,
+        set,
+        loops,
+        pathfinding,
+        scenario_path,
+    })
+}
+
+/// The level's own tags as a set for the tag store
+/// ([`h1convert::level::to_loose`]), everything [`convert`] writes before it
+/// builds a map: no tag memory or file bound applies, so nothing is left
+/// out for size. The Halo 1 assets are the level's own.
+pub fn convert_set<R: Read + Seek>(
+    h1: &H1Map,
+    base: &mut Map<R>,
+    opts: &Options,
+) -> Result<h1convert::level::LevelSet> {
+    let a = assemble(h1, base, opts, Lean::Everything)?;
+    let from_level = h1convert::scratch::changed(base, &a.set);
+    let scenario = h1
+        .tags()
+        .iter()
+        .find(|t| t.group == h1map::Group::new(b"scnr"))
+        .map(|t| t.name.to_ascii_lowercase())
+        .ok_or_else(|| invalid(format!("{}: the map holds no scenario", a.level)))?;
+    Ok(h1convert::level::LevelSet {
+        set: a.set,
+        from_level,
+        scenario,
+    })
+}
+
+fn convert_with<R: Read + Seek>(
+    h1: &H1Map,
+    base: &mut Map<R>,
+    opts: &Options,
+    lean: Lean,
+) -> Result<Converted> {
+    let Assembled {
+        level,
+        mut report,
+        mut set,
+        loops,
+        pathfinding,
+        scenario_path,
+    } = assemble(h1, base, opts, lean)?;
 
     // Built without the bound, so an overflow can say by how much and
     // where the bytes went.

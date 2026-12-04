@@ -102,9 +102,57 @@ pub struct Fresh {
     pub hud: Vec<[TagId; 3]>,
 }
 
+/// The conversion before any map is written: the pinned set and its map's
+/// bytes, and the fresh set pruned to what the scenario reaches.
+struct Parts {
+    pinned: TagSet,
+    bytes: Vec<u8>,
+    fresh: TagSet,
+    report: FreshReport,
+    keep: Vec<TagId>,
+    huds: Vec<[TagId; 3]>,
+}
+
 impl Prepared {
+    /// The level's own tags as a set, for the tag store
+    /// ([`crate::level::to_loose`]): what [`Prepared::build_fresh`] gives
+    /// its from-scratch build, without building any map. `scenario` is the
+    /// Halo 1 scenario's path.
+    pub fn level_set<R: Read + Seek>(
+        &self,
+        base: &mut Map<R>,
+        mopp: &[u8],
+        scenario: &str,
+    ) -> Result<crate::level::LevelSet> {
+        let p = self.parts(base, mopp)?;
+        let from_level = crate::scratch::changed(base, &p.pinned);
+        Ok(crate::level::LevelSet {
+            set: p.fresh,
+            from_level,
+            scenario: scenario.to_owned(),
+        })
+    }
+
     /// The converted map with nothing pinned (see the module docs).
     pub fn build_fresh<R: Read + Seek>(&self, base: &mut Map<R>, mopp: &[u8]) -> Result<Fresh> {
+        let Parts {
+            pinned,
+            bytes,
+            fresh,
+            report,
+            keep,
+            huds,
+        } = self.parts(base, mopp)?;
+        // Then from scratch: the base's tags by path, only what is reached,
+        // on a dense index. The pruned set gives the scenario and BSP; it is
+        // never written, so a map that cannot be built from scratch fails.
+        let (set, r) = from_scratch(base, &pinned, &bytes, &fresh, &keep).map_err(|e| {
+            Error::Fresh(format!("{}: not built from scratch: {e}", self.h1_name))
+        })?;
+        self.finish_fresh(set, r, &fresh, huds, report)
+    }
+
+    fn parts<R: Read + Seek>(&self, base: &mut Map<R>, mopp: &[u8]) -> Result<Parts> {
         let (pinned, bytes, section, pinned_pruned) = self.assemble(base, mopp, true)?;
         let mut src = Map::from_reader(Cursor::new(&bytes[..]))?;
         let mut fresh = unpinned_copy(&pinned);
@@ -136,12 +184,24 @@ impl Prepared {
         report.pruned = prune(&mut fresh, base.index_slots() as usize, &keep);
         check_refused(&mut fresh, &report)?;
         drop(src);
-        // Then from scratch: the base's tags by path, only what is reached,
-        // on a dense index. The pruned set gives the scenario and BSP; it is
-        // never written, so a map that cannot be built from scratch fails.
-        let (set, r) = from_scratch(base, &pinned, &bytes, &fresh, &keep).map_err(|e| {
-            Error::Fresh(format!("{}: not built from scratch: {e}", self.h1_name))
-        })?;
+        Ok(Parts {
+            pinned,
+            bytes,
+            fresh,
+            report,
+            keep,
+            huds,
+        })
+    }
+
+    fn finish_fresh(
+        &self,
+        set: TagSet,
+        r: crate::scratch::ScratchReport,
+        fresh: &TagSet,
+        huds: Vec<[TagId; 3]>,
+        mut report: FreshReport,
+    ) -> Result<Fresh> {
         // The swaps' datums, in the new index (the manifest's).
         let key = |s: &TagSet, d: TagId| {
             let slot = s.slots.get(d.index())?;
@@ -153,7 +213,7 @@ impl Prepared {
             .iter()
             .filter_map(|s| s.tag.as_ref().map(|t| ((t.group, s.name.clone()), t.id)))
             .collect();
-        let new = |d: TagId| key(&fresh, d).and_then(|k| by_key.get(&k).copied());
+        let new = |d: TagId| key(fresh, d).and_then(|k| by_key.get(&k).copied());
         let precision = self
             .applied
             .precision

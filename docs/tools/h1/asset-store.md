@@ -1,7 +1,7 @@
 # Halo 1 in the tag store: assets once, levels built on load
 
-Status: Design, slices 1, 2, 3, 4 and 6 built. The store layout, source order, dedup rules, inputs hash, level entries and revision are `crates/tools/h1store`; the sandbox table is `crates/tools/workspace/src/sandbox.rs`; the per-asset converters of "Assets into the store" are the `store` modules of `h1-assets` and `h1convert`; objects reach the store through `crates/tools/h1objects/src/to_store.rs`. The build on load is `crates/tools/workspace/src/level_sandbox.rs` and `sandbox_source.rs`, with the vfs backend `crates/runtime/vfs/src/level_map.rs`. The levels and settings are not built. "What it replaces" names the code that does the job today, and "Slices" is the build order.
-Code: `crates/tools/h1store`, `crates/tools/workspace/src/{sandbox,level_sandbox,sandbox_source}.rs`, `crates/tools/h1-assets/src/**/store.rs`, `crates/tools/h1convert/src/store.rs`, `crates/tools/h1objects/src/to_store.rs`, `crates/runtime/vfs/src/level_map.rs`. It stands on `crates/formats/tags/src/repo/` (`TagRepo`, `closure`, `build::to_tag_set`), `crates/tools/workspace/src/level.rs` (`assemble`, images by `LevelId`) and `crates/tools/h1map` (`H1Map`, Xbox and Custom Edition).
+Status: Built through slice 6; slice 7 (settings, health, deletions, parity) is not. The store layout, source order, dedup rules, inputs hash, level entries and revision are `crates/tools/h1store`; the sandbox table is `crates/tools/workspace/src/sandbox.rs`; the per-asset converters of "Assets into the store" are the `store` modules of `h1-assets` and `h1convert`; objects reach the store through `crates/tools/h1objects/src/to_store.rs`; levels through `crates/tools/h1convert/src/level.rs` and the import `crates/apps/cli/src/h1_store_import.rs` ([asset-store-levels.md](asset-store-levels.md)). The build on load is `crates/tools/workspace/src/level_sandbox.rs` and `sandbox_source.rs`, with the vfs backend `crates/runtime/vfs/src/level_map.rs`. "What it replaces" names the code that does the job today, and "Slices" is the build order.
+Code: `crates/tools/h1store`, `crates/tools/workspace/src/{sandbox,level_sandbox,sandbox_source}.rs`, `crates/tools/h1-assets/src/**/store.rs`, `crates/tools/h1convert/src/{store,level}.rs`, `crates/tools/h1objects/src/to_store.rs`, `crates/apps/cli/src/h1_store_import.rs`, `crates/runtime/vfs/src/level_map.rs`. It stands on `crates/formats/tags/src/repo/` (`TagRepo`, `closure`, `build::to_tag_set`), `crates/tools/workspace/src/level.rs` (`assemble`, images by `LevelId`) and `crates/tools/h1map` (`H1Map`, Xbox and Custom Edition).
 Switch: none. One setting, `game.sandbox` ("Settings").
 
 ```text
@@ -103,6 +103,7 @@ weapon on a Halo 2 map is the disc's.
 <store>/halo1/levels/<stem>.toml   scenario key, kind (campaign | multiplayer), native sandbox, variants by key
 <store>/halo1/errors.txt           per level: its named conversion errors
 <store>/halo1/revision             SHA-256 over the index and the level entries
+<store>/halo1/converter            the converters' version the sources were imported under
 ```
 
 **Errors.** A Halo 1 tag no converter handles is an error naming the
@@ -300,8 +301,9 @@ things a sandbox changes beside its tags.
 ## Import CLI
 
 ```sh
-h2 import halo1 [iso] [--ce DIR]... [--data DIR] [--disc H2ISO] [--force] [--only <level>]...
-h2 h1 store status [--data DIR]      # sources, levels, keys per group, variants, CE keys skipped
+h2 import halo1 [iso] [--ce DIR]... [--data DIR] [--disc H2ISO] [--force] [--only <level>]... [--dry-run] [--no-halo2-check]
+h2 import halo1 --maps [iso] ...     # the per-map import slice 7 deletes
+h2 h1 store status [--data DIR]      # sources, levels, keys per group, variant files, errors
 h2 h1 store errors [--data DIR]      # errors.txt, by level
 h2 tags build <store> <scenario> --sandbox <id> [--sandboxes DIR] --out <map>   # the load path's build, to a file
 ```
@@ -309,15 +311,28 @@ h2 tags build <store> <scenario> --sandbox <id> [--sandboxes DIR] --out <map>   
 | Part | Behaviour |
 |---|---|
 | `[iso]` | default `disc/halo1.iso`; absent is allowed when `--ce` is given |
-| `--ce DIR` | a folder of the user's CE maps with their resource maps. Default: `halo1-ce/` beside the Halo 2 disc, when present |
-| needs | Halo 2 extracted to the store first (templates are read by key); the import says so and stops otherwise |
-| rerun | a source whose SHA-256 is in `sources.txt` under the current converter version is skipped; `--force` converts all |
-| output | per source: levels imported, keys new, reused, variant, skipped for the disc's; then the error count |
-| exit | non-zero when any level has errors |
+| `--ce DIR` | a folder of the user's CE maps with their resource maps, or its `maps/` folder. Default: `halo1-ce/` beside the Halo 2 disc, when present |
+| needs | Halo 2 extracted to the store first (`extract.toml`; templates are read by key); the import says so and stops otherwise. `--no-halo2-check` imports without it, and no level is listed |
+| `--disc` | the Halo 2 disc, whose maps are the bases the conversions read: `$H2_DISC`, else `halo2.iso` beside the Halo 1 disc, else `disc/halo2.iso` |
+| rerun | a source whose SHA-256 is in `sources.txt` under the current converters' version (`halo1/converter`, recorded by a run without `--only`) is skipped; `--force` converts all |
+| output | per source: keys new, reused, variant, skipped for the disc's; the conversion error count; whether the level is listed, then its errors |
+| exit | non-zero when any level is not listed |
 
-`h2 play`, `run` and `serve` run it before boot through the `halo1`
-package's `convert` item, as today. `content/halo1/convert/halo1.convert.toml`
-loses `halo2_assets` and `sandboxes`.
+`h2 import halo1` runs the three steps of [asset-store-levels.md](asset-store-levels.md)
+per source, in the order of "Sources and dedup". `h2 play`, `run` and `serve` run the
+`--maps` import before boot through the `halo1` package's `convert` item
+(`crates/apps/cli/src/h1_import.rs`) until slice 7.
+`content/halo1/convert/halo1.convert.toml` names `campaign` and
+`multiplayer`; it holds no `halo2_assets` or `sandboxes`.
+
+## Levels into the store
+
+Each level is a scenario, its BSPs and lightmaps, and the few tags only it
+has, as loose tags that name `halo1\` keys
+([asset-store-levels.md](asset-store-levels.md)). The import converts a
+source's assets, then its objects, then its level, in the order of "Sources
+and dedup". A level whose closure reaches an errored or missing key is not
+listed and the import names the error.
 
 ## What it replaces
 
@@ -428,7 +443,9 @@ a multiplayer map is a variant by the dedup rules.
 | sandbox parse, resolve, each "Placed object" row, both shipped files parse | `crates/tools/workspace/src/sandbox_tests.rs` | invented store |
 | build for (level, sandbox): closure holds no key outside what the scenario and globals reach; the key moves with each input in "Build on load" | `crates/tools/workspace/tests/level_sandbox.rs` | invented store |
 | a retail level with the native sandbox is still the disc's bytes | the existing `level` tests | invented store |
-| import of the disc and of CE maps: every level has an entry or named errors; a second import converts nothing | `#[ignore]` tests in `crates/apps/cli/src/h1_import_tests.rs` | owner's disc and maps |
+| a level's closure from its scenario holds no key outside `halo1\` and the listed Halo 2 templates; a BSP is a region tag; a script word is a `Ref`; an unknown datum is a named error | `crates/tools/h1convert/src/level_tests.rs` | invented set |
+| the import: a level that cannot convert is listed with its error, a rerun skips the source, `--force` converts again, Halo 2 missing stops the import, `status` and `errors` text | `crates/apps/cli/src/h1_store_import_tests.rs` | invented maps |
+| import of the disc and of CE maps: every level has an entry or named errors; a second import converts nothing | `#[ignore]` tests in `crates/apps/cli/src/h1_import_tests.rs` (`store_import`) | owner's disc and maps |
 | behaviour parity | `h2 parity`, `scripts/h1-parity.sh` ([parity.md](../../extensions/h1-runtime/parity.md)) | owner's disc |
 
 The parity suite is kept whole. Its runner opens a level by stem with
@@ -560,18 +577,20 @@ two at a time.
 
 ### 5. Levels into the store, the import command
 
-- **Files:** `crates/tools/h1convert/src/structure.rs`, `collision.rs`,
-  `clusters.rs`, `placements.rs`, `ambience.rs`,
-  `crates/tools/h1campaign/src/scenario.rs`, `ai/`, `scripts/`,
-  `cutscenes.rs`, `recordings.rs` (scenario and BSP as loose tags naming
-  `halo1\` keys), `crates/apps/cli/src/h1_import.rs` (per source, the CLI
-  of "Import CLI", `h2 h1 store status|errors`),
-  `content/halo1/convert/halo1.convert.toml`.
-- **Accept:** synthetic: a level's closure from its scenario holds no key
-  outside `halo1\` and the listed Halo 2 templates. `#[ignore]` in
-  `h1_import_tests.rs`: the disc imports with an entry or named errors per
-  level; CE maps add the PC-only levels and skip the rest; a second import
-  converts nothing.
+- **Files:** `h1convert/src/level.rs` (`LevelSet`, `to_loose`),
+  `Prepared::level_set` in `fresh.rs` and `h1campaign::convert_set` (the
+  structure, collision, cluster, placement and ambience writers and the
+  campaign scenario, AI, scripts, cutscenes and recordings still make the
+  trees `to_loose` reads), the `Bsp` field of `h1store::bridge`, the
+  `Store` source, refusal and error readers, `cli/src/h1_store_import.rs`
+  and the arguments in `h1_cmd.rs`, `halo1.convert.toml`
+  ([asset-store-levels.md](asset-store-levels.md)).
+- **Accept:** `cargo xtask test -p h1convert -E 'test(level::)'`: a level's
+  closure from its scenario holds no key outside `halo1\` and the listed
+  Halo 2 templates. `-p cli -E 'test(h1_store_import)'`: the import on
+  invented maps. `#[ignore]` in `h1_import_tests.rs`: the disc imports with
+  an entry or named errors per level; CE maps add the PC-only levels and
+  skip the rest; a second import converts nothing.
 
 ### 6. Build on load (built)
 

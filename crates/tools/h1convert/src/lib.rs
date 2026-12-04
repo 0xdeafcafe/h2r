@@ -33,6 +33,7 @@ pub mod flood;
 pub mod fresh;
 pub mod globals;
 pub mod lens;
+pub mod level;
 pub mod materials;
 pub mod placements;
 pub mod query;
