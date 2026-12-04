@@ -214,6 +214,7 @@ pub struct Studio {
     anim: anim::AnimUi,
     /// The voice document (`Doc::Voice`): the announcer and the clones.
     voices: voices::VoicesUi,
+    playtest_ui: playtest::PlaytestUi,
     /// The Forge map variant document (`Doc::Forge`).
     forge_variant: forge_variant::ForgeVariantUi,
     forge_palette: forge_palette::Palette,
@@ -378,6 +379,7 @@ impl Studio {
             sound: sound::SoundUi::new(),
             anim: anim::AnimUi::default(),
             voices: voices::VoicesUi::default(),
+            playtest_ui: playtest::PlaytestUi::default(),
             forge_variant: Default::default(),
             forge_palette: Default::default(),
             workspace: workspace::WorkspaceUi::default(),
@@ -545,7 +547,9 @@ impl Studio {
                 }
                 {
                     let _t = span("ui.playtest");
-                    ui.window(&self.keys.playtest).build(|| playtest::draw(ui, app, &mut actions));
+                    ui.window(&self.keys.playtest).build(|| {
+                        playtest::draw(ui, app, &mut self.playtest_ui, &mut actions);
+                    });
                 }
                 {
                     let _t = span("ui.render_passes");

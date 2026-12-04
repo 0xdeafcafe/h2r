@@ -12,6 +12,8 @@ use sim_bench::spatial::{
 use crate::app::playtest_shown::Shown;
 use crate::app::{Action, App};
 use crate::app::panel_state::Panel;
+use crate::app::bot_nav::BotNavState;
+use crate::app::playtest_static::Report;
 use crate::ui::states;
 use crate::theme;
 use crate::viewport::playtest::{count_shown, refused_shown};
@@ -54,17 +56,7 @@ fn bar(n: u32, max: u32) -> String {
 /// The panel's lines for the result on show.
 pub fn rows(shown: &Shown) -> Vec<Row> {
     if !shown.is_shown() {
-        return vec![
-            row(Tone::Plain, "No playtest yet."),
-            row(
-                Tone::Dim,
-                "Getting started: use the agent API playtest.static to check map readiness and see what each game type needs.",
-            ),
-            row(
-                Tone::Warn,
-                "playtest.run is not available yet: the simulation source is not connected.",
-            ),
-        ];
+        return vec![row(Tone::Dim, "Bot matches require a connected simulation runner.")];
     }
     let mut o = vec![row(
         Tone::Plain,
@@ -265,8 +257,69 @@ fn measure_rows(m: &Measures, o: &mut Vec<Row>) {
     }
 }
 
+#[derive(Default)]
+pub(super) struct PlaytestUi {
+    checked: Option<(String, u64, u64)>,
+    report: Option<Result<Report, String>>,
+    waiting: bool,
+}
+
+fn static_checks(ui: &Ui, app: &mut App, st: &mut PlaytestUi) {
+    let Some(map) = app.session.map_name().map(str::to_owned) else {
+        states::empty(ui, "Open a level to check its spawns and objectives.");
+        return;
+    };
+    let key = (map, app.session.world_rev(), app.session.markers_rev());
+    if st.checked.as_ref() != Some(&key) {
+        *st = PlaytestUi::default();
+    }
+    if ui.button("Check level readiness") {
+        st.checked = Some(key);
+        app.want_bot_nav();
+        st.waiting = true;
+        st.report = None;
+    }
+    if st.waiting {
+        if app.bot_nav_state() == BotNavState::Loading {
+            states::loading_step(ui, "Loading the navigation mesh");
+        } else {
+            st.report = app.playtest_static(false);
+            st.waiting = false;
+        }
+    }
+    theme::panel_body(ui, "##playtest-readiness", || {
+        match &st.report {
+            Some(Ok(report)) => {
+                ui.separator_with_text("Game types");
+                for ready in &report.ready {
+                    if ready.ok {
+                        ui.text_colored(theme::OK, format!("{} · ready", ready.game_type));
+                    } else {
+                        ui.text_wrapped(format!("{} needs {}", ready.game_type, ready.missing.join(", ")));
+                    }
+                }
+                if !report.problems.is_empty() {
+                    ui.separator_with_text("Level findings");
+                    for problem in &report.problems {
+                        ui.text_wrapped(&problem.text);
+                    }
+                }
+            }
+            Some(Err(error)) => states::failed(ui, "Level check failed", error),
+            None if !st.waiting => {
+                ui.text_wrapped("Check the open level's spawns, objectives and routes before running a match.");
+            }
+            None => {}
+        }
+    });
+}
+
 /// Draw the panel.
-pub fn draw(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
+pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut PlaytestUi, actions: &mut Vec<Action>) {
+    if !app.playtest.is_shown() {
+        static_checks(ui, app, st);
+        return;
+    }
     let mut layers = app.layers.clone();
     let mut changed = false;
     if ui.button("Show playtest##playtest-show") {

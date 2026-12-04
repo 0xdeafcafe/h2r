@@ -111,7 +111,8 @@ Scene, viewport, inspector, Log and status bar.*
   the Edit switch as they become available.
 - **Level workspace** opens the **Scene** outliner and a shared
   **Viewport / Game** surface. **Level tools** opens Cinematics,
-  Playtest, Pending changes or Render passes. The Scene contains
+  Playtest, Pending changes or Render passes. In **Playtest**, **Check level
+  readiness** checks spawns, objectives and routes. The Scene contains
   placements specific to the level. The Content library groups reusable
   tags by kind and path, with **Open on map** and **Where used** on each tag.
   Point at a result for its details and available thumbnail. Click once to keep
