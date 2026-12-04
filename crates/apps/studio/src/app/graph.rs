@@ -630,6 +630,7 @@ pub struct GraphState {
 }
 
 /// The Index is not ready: `index_status` says how far it is.
+#[derive(Debug)]
 pub struct NotReady(pub Value);
 
 impl App {

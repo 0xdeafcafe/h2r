@@ -235,6 +235,8 @@ mod tests {
             reach: 50.0,
             rx: 0.0,
             zoom: 1.0,
+            pose_lag: 0.0,
+            shown_rig: None,
         }
     }
 

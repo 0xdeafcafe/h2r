@@ -339,8 +339,10 @@ fn next_record(
     // the one it displays and hand aim reads the yaw back
     // (`input::hand_aim::shown_rig`).
     #[cfg(feature = "gpu")]
-    if let Some(rig) = native_render::immersive::rig() {
-        input::hand_aim::note_frame_rig(frame_id, rig);
+    {
+        if let Some(rig) = native_render::immersive::rig() {
+            input::hand_aim::note_frame_rig(frame_id, rig);
+        }
     }
     let record = RenderRecord {
         frame_id,

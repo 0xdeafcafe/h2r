@@ -243,46 +243,6 @@ pub struct Targets {
     unbound_depth: std::collections::HashMap<(u32, u32), Target>,
     /// Anti-Aliasing: Edge's pipelines and textures, made at its first use.
     smaa: Option<crate::smaa::Smaa>,
-    /// What a frame with Glamour on and Reflections below Full binds in the
-    /// march's group: one-texel colour and depth, never read (the view is
-    /// written with no march steps), and the view uniform the copy stage
-    /// fills for the glass boost ([`super::reflections`]).
-    pub(crate) fn glass_view(&mut self, device: &wgpu::Device) -> gfx::external::ReflectionCopies {
-        self.glass_view
-            .get_or_insert_with(|| {
-                let texture = |label, format| {
-                    device.create_texture(&wgpu::TextureDescriptor {
-                        label: Some(label),
-                        size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
-                        mip_level_count: 1,
-                        sample_count: 1,
-                        dimension: wgpu::TextureDimension::D2,
-                        format,
-                        usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                        view_formats: &[],
-                    })
-                };
-                let colour_texture = texture("glass view colour", COLOUR_FORMAT);
-                let depth_texture = texture("glass view depth", DEPTH_FORMAT);
-                gfx::external::ReflectionCopies {
-                    colour: colour_texture.create_view(&Default::default()),
-                    depth: depth_texture.create_view(&wgpu::TextureViewDescriptor {
-                        aspect: wgpu::TextureAspect::DepthOnly,
-                        ..Default::default()
-                    }),
-                    colour_texture,
-                    depth_texture,
-                    view: device.create_buffer(&wgpu::BufferDescriptor {
-                        label: Some("glass view"),
-                        size: shaders::psh::ssr::UNIFORM_SIZE as u64,
-                        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                        mapped_at_creation: false,
-                    }),
-                }
-            })
-            .clone()
-    }
-
     /// The Glamour post layer, made at its first use.
     glamour: Option<crate::glamour::Glamour>,
     /// Reflections: Full's colour and depth copies at the scene's size,
@@ -435,6 +395,46 @@ impl Targets {
         };
         self.reflection = Some((size, copies.clone()));
         copies
+    }
+
+    /// What a frame with Glamour on and Reflections below Full binds in the
+    /// march's group: one-texel colour and depth, never read (the view is
+    /// written with no march steps), and the view uniform the copy stage
+    /// fills for the glass boost ([`super::reflections`]).
+    pub(crate) fn glass_view(&mut self, device: &wgpu::Device) -> gfx::external::ReflectionCopies {
+        self.glass_view
+            .get_or_insert_with(|| {
+                let texture = |label, format| {
+                    device.create_texture(&wgpu::TextureDescriptor {
+                        label: Some(label),
+                        size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format,
+                        usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                        view_formats: &[],
+                    })
+                };
+                let colour_texture = texture("glass view colour", COLOUR_FORMAT);
+                let depth_texture = texture("glass view depth", DEPTH_FORMAT);
+                gfx::external::ReflectionCopies {
+                    colour: colour_texture.create_view(&Default::default()),
+                    depth: depth_texture.create_view(&wgpu::TextureViewDescriptor {
+                        aspect: wgpu::TextureAspect::DepthOnly,
+                        ..Default::default()
+                    }),
+                    colour_texture,
+                    depth_texture,
+                    view: device.create_buffer(&wgpu::BufferDescriptor {
+                        label: Some("glass view"),
+                        size: shaders::psh::ssr::UNIFORM_SIZE as u64,
+                        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    }),
+                }
+            })
+            .clone()
     }
 
     /// The Glamour post layer, made at its first use.

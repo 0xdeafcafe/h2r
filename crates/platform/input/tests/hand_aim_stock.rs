@@ -29,6 +29,8 @@ fn frame(i: u32, game_yaw: f32) -> Frame {
         reach: 50.0,
         rx: 0.0,
         zoom: if (30..60).contains(&i) { 4.0 } else { 1.0 },
+        pose_lag: 0.0,
+        shown_rig: None,
     }
 }
 
