@@ -1,0 +1,156 @@
+//! Step 6 of the bake (docs/rewrites/native-render/lighting/gpu-lightmaps.md,
+//! "The bake" and "The layout"): the paths' samples of a texel, summed in
+//! f32 into the layers a page stores.
+//!
+//! A sample is radiance `L` along a cosine-distributed direction `w` in
+//! the texel's tangent frame, so with `N` samples:
+//!
+//! - `ambient_c = pi * mean(L_c)`, the irradiance on the flat normal;
+//! - `vec_c = g_c / ambient_c`, with `g_c = pi * mean(L_c * w / max(w.z, FLOOR))`,
+//!   the gradient of the irradiance in the normal's neighbourhood
+//!   (`E(n) = ambient * (1 + dot(vec, n - z))`, the layout's arm). The
+//!   `FLOOR` bounds the weight of a grazing ray at a small bias. Stored
+//!   `vec / SH_SCALE`, so snorm8 holds `|vec| <= SH_SCALE`; `w` is spare.
+//!
+//! The luminance of `pi * L` gives the standard error that decides when a
+//! texel is done.
+use crate::paths::{Sample, frame_of};
+use crate::receivers::Page;
+use crate::{V3, add, dot, luminance, scale, unit};
+
+/// Least samples before a texel can be done.
+pub const MIN_SAMPLES: u32 = 4;
+/// Bound on `1 / cos` in the gradient's weight.
+pub const COSINE_FLOOR: f32 = 0.1;
+/// The scale of the stored vectors: the layout's `s`.
+pub const SH_SCALE: f32 = 4.0;
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Sums {
+    n: u32,
+    radiance: V3,
+    /// `L_c * w / max(w.z, FLOOR)` per channel.
+    flux: [V3; 3],
+    /// Sum and sum of squares of the irradiance sample's luminance.
+    lum: f64,
+    lum2: f64,
+}
+
+/// A page's texels as the paths come in.
+#[derive(Clone, Debug)]
+pub struct Accumulator {
+    sums: Vec<Sums>,
+}
+
+/// The sun layer's inputs: the direction to it in world space and its
+/// baked visibility at every texel, row-major.
+#[derive(Clone, Copy, Debug)]
+pub struct SunInput<'a> {
+    pub direction: V3,
+    pub visibility: &'a [f32],
+}
+
+/// A page's layers, ready for `content::lightmap_bundle`: `ambient` for
+/// `rgb9e5_pack`, `sh` and `sun` for `snorm8_pack`. An uncovered texel
+/// is zero.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BakedPage {
+    pub ambient: Vec<[f32; 3]>,
+    /// Red, green, blue: `[vec.x, vec.y, vec.z, 0] / SH_SCALE`, in `[-1, 1]`.
+    pub sh: [Vec<[f32; 4]>; 3],
+    /// The direction to the sun in the tangent frame, and its `V`.
+    pub sun: Vec<[f32; 4]>,
+}
+
+impl Accumulator {
+    pub fn new(texels: usize) -> Self {
+        Self {
+            sums: vec![Sums::default(); texels],
+        }
+    }
+
+    pub fn add(&mut self, i: usize, s: &Sample) {
+        let a = &mut self.sums[i];
+        a.n += 1;
+        a.radiance = add(a.radiance, s.radiance);
+        let w = scale(s.dir, 1.0 / s.dir[2].max(COSINE_FLOOR));
+        for c in 0..3 {
+            a.flux[c] = add(a.flux[c], scale(w, s.radiance[c]));
+        }
+        let e = (std::f32::consts::PI * luminance(s.radiance)) as f64;
+        a.lum += e;
+        a.lum2 += e * e;
+    }
+
+    pub fn count(&self, i: usize) -> u32 {
+        self.sums[i].n
+    }
+
+    /// The irradiance on the flat normal so far.
+    pub fn ambient(&self, i: usize) -> V3 {
+        let a = &self.sums[i];
+        if a.n == 0 {
+            return [0.0; 3];
+        }
+        scale(a.radiance, std::f32::consts::PI / a.n as f32)
+    }
+
+    /// The standard error of the irradiance's luminance; infinite before
+    /// two samples.
+    pub fn standard_error(&self, i: usize) -> f32 {
+        let a = &self.sums[i];
+        if a.n < 2 {
+            return f32::INFINITY;
+        }
+        let n = a.n as f64;
+        let mean = a.lum / n;
+        let var = ((a.lum2 / n - mean * mean) * n / (n - 1.0)).max(0.0);
+        (var / n).sqrt() as f32
+    }
+
+    /// The texel has [`MIN_SAMPLES`] and its standard error is within
+    /// `bar`. A negative bar is never met.
+    pub fn done(&self, i: usize, bar: f32) -> bool {
+        self.sums[i].n >= MIN_SAMPLES && self.standard_error(i) <= bar
+    }
+
+    /// The page's layers. `sun` is `None` for a page the sun does not
+    /// light; its layer is then zero.
+    pub fn finish(&self, page: &Page, sun: Option<SunInput>) -> BakedPage {
+        let n = self.sums.len();
+        let mut out = BakedPage {
+            ambient: vec![[0.0; 3]; n],
+            sh: std::array::from_fn(|_| vec![[0.0; 4]; n]),
+            sun: vec![[0.0; 4]; n],
+        };
+        for i in 0..n {
+            let texel = &page.texels[i];
+            if !texel.covered() {
+                continue;
+            }
+            let a = &self.sums[i];
+            let ambient = self.ambient(i);
+            out.ambient[i] = ambient;
+            for c in 0..3 {
+                if a.n == 0 || !(ambient[c] > 1e-6) {
+                    continue;
+                }
+                let g = scale(a.flux[c], std::f32::consts::PI / a.n as f32);
+                let v = scale(g, 1.0 / (ambient[c] * SH_SCALE));
+                out.sh[c][i] = [
+                    v[0].clamp(-1.0, 1.0),
+                    v[1].clamp(-1.0, 1.0),
+                    v[2].clamp(-1.0, 1.0),
+                    0.0,
+                ];
+            }
+            if let Some(s) = sun {
+                let (t, b, nrm) = frame_of(texel);
+                let d = unit(s.direction).unwrap_or([0.0, 0.0, 1.0]);
+                let vis = s.visibility.get(i).copied().unwrap_or(0.0);
+                out.sun[i] = [dot(d, t), dot(d, b), dot(d, nrm), vis];
+            }
+        }
+        out
+    }
+}

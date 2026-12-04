@@ -36,6 +36,8 @@ light-bake = { workspace = true, optional = true }
 scenario-edit = { path = "../../tools/scenario-edit", default-features = false, optional = true }
 # `h2 vr --range`: the weapon range map, built headless from the template Studio's map.new takes.
 starter-map = { path = "../../tools/starter-map", optional = true }
+# `h2 vr --range`: the Slayer record with no time limit or score to win.
+variants = { path = "../../formats/variants", optional = true }
 # The built-in Firefight kits build themselves at start (firefight_kits.rs), the Elite from the tag tree.
 firefight-kit = { path = "../../tools/firefight-kit", optional = true }
 content-kit = { path = "../../tools/content-kit", optional = true }
@@ -211,6 +213,7 @@ desktop = [
     "dep:h1convert",
     "dep:scenario-edit",
     "dep:starter-map",
+    "dep:variants",
     "dep:firefight-kit",
     "host-data/firefight",
     "dep:content-kit",

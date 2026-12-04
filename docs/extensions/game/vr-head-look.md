@@ -200,8 +200,9 @@ map it holds, so for the run the game's `coagulation` is the range. An `H2_MAP_D
 |---|---|
 | Floor | three plates, 20.48 u wide, 61.44 u long, lit by the sun and sky fill; walls 0.64 u high along the sides, 0.96 u behind the spawn, 2.56 u at the far end |
 | Spawn | four Slayer spawns at the south end, facing down the range, around the origin |
+| Round | Slayer with no time limit (setting 10 is 0) and no score to win (setting 2 is 0), so the round never ends and the game never drops to the main menu: `h2 vr` writes the record (`GameVariant::stock(GameType::Slayer)`, `portable::export`) to `<data>/range-map/range.h2variant` and passes it as `--game-variant`; a `--game-variant` the caller gives is kept instead |
 | Bench | a block 0.6 u deep, 9.6 u across the lane and 0.34 u high (about a metre), 2 u ahead of the spawn |
-| Weapons | netgame equipment on the bench: every multiplayer weapon the base's tag list holds that a player picks up (14: battle rifle, SMG, magnum, shotgun, sniper rifle, rocket launcher, brute shot, plasma pistol, plasma rifle, brute plasma rifle, needler, carbine, beam rifle, energy sword), 0.6 u apart along y, centred on the lane, the first at the player's left |
+| Weapons | netgame equipment on the bench: every multiplayer weapon the base's tag list holds that a player picks up (14: battle rifle, SMG, magnum, shotgun, sniper rifle, rocket launcher, brute shot, plasma pistol, plasma rifle, brute plasma rifle, needler, carbine, beam rifle, energy sword), 0.6 u apart along y, centred on the lane, the first at the player's left; each entry's four game-type slots are 12 (every engine) and each weapon's respawn time is 3 s, so a weapon that is picked up, dropped away or deleted by the item garbage timer (body `+0x12e`, `sim_objects::item`) comes back to the bench |
 | Targets | at 10, 25 and 45 u from the spawn, a wall between two pillars each |
 | Cover and vehicle | four crates a Forge session can move; a Warthog at 51 u (a multiplayer map needs a vehicle) |
 | Enemies | none: a multiplayer map has no squads, and the Firefight kit's `place_squad` places into a Firefight game's zones, which this Slayer game has none of |

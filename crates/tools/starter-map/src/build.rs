@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use content::manifest::{ListInfo, MANIFEST_FILE};
+use map::scenario_layout::game_types;
 use map::{FourCC, Map, ResourceFile};
 use scenario_edit::recipe::{self, Anchor, Builder, Clear as Blocks, Fidelity, Place, Recipe};
 use scenario_edit::{PackageForm, Session};
@@ -393,6 +394,10 @@ fn at(block: &str, at: [f32; 3], facing: f32) -> Place {
     }
 }
 
+/// The names of a netgame equipment entry's four game-type slots
+/// (`scenario_layout`'s `NetgameEquipment` fields).
+const ITEM_SLOTS: [&str; 4] = ["game type 1", "game type 2", "game type 3", "game type 4"];
+
 /// The recipe that places the template's pieces and spawns for `kind`,
 /// from the world origin, every point as the template gives it.
 pub fn recipe(template: &Template, req: &Request) -> Result<Recipe> {
@@ -421,6 +426,15 @@ pub fn recipe(template: &Template, req: &Request) -> Result<Recipe> {
                 let (_, path) = it.key()?;
                 let mut x = at("netgame_equipment", it.at, it.facing);
                 x.tag = Some(path.to_owned());
+                // The four game-type slots hold 12 (every engine): an entry
+                // is a copy of the base's first, whose slots name another
+                // engine (`map::scenario_layout::game_types::slot_matches`).
+                for slot in ITEM_SLOTS {
+                    x.fields.insert(slot.into(), serde_json::json!(game_types::ALL));
+                }
+                if let Some(secs) = it.respawn {
+                    x.fields.insert("respawn time".into(), serde_json::json!(secs));
+                }
                 place.push(x);
             }
         }

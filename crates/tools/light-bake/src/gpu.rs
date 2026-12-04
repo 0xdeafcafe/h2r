@@ -251,15 +251,16 @@ impl Tracer {
     }
 }
 
-/// A buffer holding `bytes`; an empty one holds 16 zero bytes, since a
-/// binding may not be empty.
+/// A buffer holding `bytes`; an empty one holds 64 zero bytes, since a
+/// binding may not be empty and must hold one of its largest entries
+/// (a triangle is 48 bytes, a node 32).
 fn buffer(
     device: &wgpu::Device,
     label: &str,
     bytes: &[u8],
     usage: wgpu::BufferUsages,
 ) -> wgpu::Buffer {
-    let zeros = [0u8; 16];
+    let zeros = [0u8; 64];
     device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some(label),
         contents: if bytes.is_empty() { &zeros[..] } else { bytes },

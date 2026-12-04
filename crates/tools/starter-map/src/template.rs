@@ -196,6 +196,10 @@ pub struct Item {
     pub at: [f32; 3],
     #[serde(default)]
     pub facing: f32,
+    /// Seconds until the spawner puts the object back once it is gone;
+    /// the collection's own when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub respawn: Option<i16>,
 }
 
 impl Item {

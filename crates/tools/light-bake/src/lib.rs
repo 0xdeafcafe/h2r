@@ -8,15 +8,19 @@
 //! masks and receivers, so its tests build invented rooms (`rooms`). The
 //! CLI reads a BSP into those inputs (`h2 lighting bake`) and times the
 //! tracer (`h2 lighting rays`). Nothing here draws or runs at play time.
+pub mod accumulate;
 pub mod bvh;
 pub mod cache;
 pub mod fit;
 pub mod flat;
 pub mod gpu;
 pub mod mask;
+pub mod paths;
 pub mod rays;
+pub mod receivers;
 pub mod rooms;
 pub mod solve;
+pub mod sun;
 pub mod transport;
 
 #[cfg(test)]

@@ -901,14 +901,19 @@ pub fn build(s: &mut Session, recipe: &Recipe) -> Result<Built> {
                 removed = n - specs.len();
             }
         }
-        // A copy of a starting location, flag or netgame item keeps the
-        // base's other fields; an object starts zeroed, so it carries no
-        // scenario object name.
-        let like = (layout::block(k).object_type.is_none() && len(s, k) > 0).then_some(0);
+        // A copy of entry 0 keeps the base's other fields: the tail of an
+        // object placement (its unique id, bsp and pathfinding policies)
+        // as a placement the engine creates carries it, not zeroes. A
+        // copied object takes no scenario object name: its name index is
+        // set to -1 below.
+        let object = layout::block(k).object_type.is_some();
+        let like = (len(s, k) > 0).then_some(0);
         for spec in &specs[reuse..] {
-            let i = s
-                .add_entry(k, like)
-                .map_err(|e| bad(format!("{name}: adding an entry: {e}")))?;
+            let added = match like {
+                Some(l) if object => s.add_unnamed_copy(k, l),
+                _ => s.add_entry(k, like),
+            };
+            let i = added.map_err(|e| bad(format!("{name}: adding an entry: {e}")))?;
             indices.push((i, write(s, k, i, spec).map_err(|e| bad(format!("{name} {i}: {e}")))?));
         }
         b.done.push(format!(

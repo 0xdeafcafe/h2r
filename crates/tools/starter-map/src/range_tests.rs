@@ -195,3 +195,84 @@ fn nothing_stands_in_a_spawn_or_overlaps_another() {
         }
     }
 }
+
+#[test]
+fn every_equipment_entry_is_in_every_game_type_and_the_weapons_respawn() {
+    use crate::build::{self, Request};
+    use crate::template::Kind;
+    use map::scenario_layout::game_types;
+
+    let t = range();
+    let req = Request::new("Weapon range", Kind::Multiplayer).unwrap();
+    let r = build::recipe(&t, &req).unwrap();
+    let items: Vec<_> = r.place.iter().filter(|p| p.block == "netgame_equipment").collect();
+    assert_eq!(items.len(), t.multiplayer.items.len());
+    for p in &items {
+        let slots: Vec<i16> = (1..=4)
+            .map(|k| p.fields[&format!("game type {k}")].as_i64().expect("an integer") as i16)
+            .collect();
+        assert_eq!(slots, [game_types::ALL; 4], "{:?}", p.tag);
+        // Slayer (2), the range's mode, and King of the Hill (0) both match.
+        for engine in [2, 0, 1, 3] {
+            assert!(game_types::first_match(&slots, Some(engine)).is_some(), "engine {engine}");
+        }
+    }
+    // Weapons come back soon after one is taken or lost.
+    for w in t.multiplayer.items.iter().filter(|i| i.tag.starts_with("weap:")) {
+        assert!(matches!(w.respawn, Some(1..=10)), "{} respawns in {:?} s", w.tag, w.respawn);
+    }
+}
+
+type Face = content_kit::stage::mesh::Face;
+
+fn lies_at(f: &Face, z: f32) -> bool {
+    f.points.iter().all(|p| (p[2] - z).abs() < 1e-4)
+}
+
+#[test]
+fn the_bench_and_walls_stand_above_the_floors_top_in_the_built_structure() {
+    let t = range();
+    let all = brushes(&t);
+    let doc = t.structure.clone().expect("a structure");
+    let built = blockout_build::build(&doc, &blockout_build::Starter::builtin().unwrap())
+        .expect("the range builds");
+    let faces = &built.brushed.mesh.faces;
+
+    // The floor's top is the plane z = 0: the three plates, drawn face up.
+    let tops = faces.iter().filter(|f| f.normal[2] > 0.99 && lies_at(f, 0.0)).count();
+    assert!(tops >= 3, "the plates' tops are drawn at z 0: {tops}");
+
+    // The bench's top face is drawn at 0.34 u, over the floor's top.
+    let b = named(&all, "bench").bounds();
+    let top = faces
+        .iter()
+        .find(|f| {
+            f.normal[2] > 0.99
+                && lies_at(f, b[2][1])
+                && f.points.iter().all(|p| {
+                    (b[0][0] - 1e-4..=b[0][1] + 1e-4).contains(&p[0])
+                        && (b[1][0] - 1e-4..=b[1][1] + 1e-4).contains(&p[1])
+                })
+        })
+        .expect("the bench's top face is drawn");
+    assert!((top.points[0][2] - 0.34).abs() < 1e-4, "the bench top is at z {}", top.points[0][2]);
+
+    // Below the floor's top there is only the plates (0.16 thick): no face
+    // is lower than the underside, and every face that dips under z 0 is
+    // flat in a plate's own span (its side or underside), never a wall's.
+    for f in faces {
+        let low = f.points.iter().map(|p| p[2]).fold(f32::MAX, f32::min);
+        let high = f.points.iter().map(|p| p[2]).fold(f32::MIN, f32::max);
+        assert!(low >= -0.16 - 1e-4, "a face below the plates' underside: {:?}", f.points);
+        if low < -1e-4 {
+            assert!(high <= 1e-4, "a face through the floor's top: {:?}", f.points);
+        }
+    }
+    let highest = faces.iter().flat_map(|f| f.points.iter().map(|p| p[2])).fold(f32::MIN, f32::max);
+    assert!((highest - 3.2).abs() < 1e-4, "target-45, the tallest brush, reaches 3.2 u: {highest}");
+
+    // The collision agrees: lowest the plates' underside, highest the target.
+    let zs = built.brushed.collision.vertices.iter().map(|v| v.point[2]);
+    let (lo, hi) = zs.fold((f32::MAX, f32::MIN), |(l, h), z| (l.min(z), h.max(z)));
+    assert!((lo + 0.16).abs() < 1e-4 && (hi - 3.2).abs() < 1e-4, "collision z from {lo} to {hi}");
+}
