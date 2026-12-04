@@ -44,6 +44,8 @@ pub struct NativeSet {
     /// Retail VR measurements by weapon definition index and arm membership by model node.
     pub weapon_grips: HashMap<u16, native_render::hand_pose::Grip>,
     pub arm_sides: HashMap<u32, Vec<Option<native_render::hand_pose::Side>>>,
+    /// Each arms model's left finger bones, by node, for the middle-finger pose.
+    pub arm_fingers: HashMap<u32, Vec<Option<native_render::hand_pose::FingerBone>>>,
     /// The first-person item's section geometry from that same mount.
     pub section_parts: engine::render::light_gather::first_person_items::MountedParts,
 }

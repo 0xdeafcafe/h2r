@@ -158,14 +158,14 @@ fn write_node(scratch: &mut Staged<'_>, address: u32, node: &frame_scene::NodeMa
 /// (`hand_pose::pose_arms`), writing the nodes it moved, and marks
 /// `placement`'s posed sides. The whole pose when an arm was posed.
 fn pose_arms(scratch: &mut Staged<'_>, camera: &frame_scene::Camera, pose: u32, sides: &[Option<hand_pose::Side>],
-             placement: &mut hand_pose::Placement, dual: bool) -> Result<Option<Vec<frame_scene::NodeMatrix>>> {
+             bones: &[Option<hand_pose::FingerBone>], placement: &mut hand_pose::Placement, dual: bool) -> Result<Option<Vec<frame_scene::NodeMatrix>>> {
     if sides.len() > 64 { return Err(Refusal::Layout) }
     const MATRIX_SIZE: u32 = frame_scene::NODE_MATRIX_SIZE as u32;
     let mem: &Staged<'_> = scratch;
     let read = (0..sides.len() as u32).map(|i| palette::matrix(mem, at(pose, i * MATRIX_SIZE)?, i, false))
         .collect::<Result<Vec<_>>>()?;
     let mut nodes = read.clone();
-    let posed = hand_pose::pose_arms(camera, placement, &mut nodes, sides, dual);
+    let posed = hand_pose::pose_arms(camera, placement, &mut nodes, sides, bones, dual);
     if !(posed.left || posed.right) {
         return Ok(None);
     }
@@ -260,10 +260,11 @@ fn extract(
     if let (Some(placement), Some(set)) = (gun.as_mut(), set) {
         for arms in roots.iter().filter(|row| row.moved && row.owner == owner) {
             if let Some(sides) = set.arm_sides.get(&arms.model) {
+                let bones = set.arm_fingers.get(&arms.model).map_or(&[][..], Vec::as_slice);
                 if let Some(delta) = &left_arm_delta {
                     split_arm_pose(&mut scratch, arms.pose, sides, delta)?;
                 }
-                if let Some(nodes) = pose_arms(&mut scratch, &camera, arms.pose, sides, placement, left_arm_delta.is_some())? {
+                if let Some(nodes) = pose_arms(&mut scratch, &camera, arms.pose, sides, bones, placement, left_arm_delta.is_some())? {
                     posed_arms.push((arms.model, nodes));
                 }
                 mask_arm_pose(&mut scratch, arms.pose, sides, placement)?;

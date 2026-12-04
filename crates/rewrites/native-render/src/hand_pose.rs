@@ -3,10 +3,12 @@
 pub mod arms;
 mod defaults;
 mod edit;
+pub mod fingers;
 pub mod package;
 mod placement;
 pub use defaults::{ALIASED_WEAPONS, MEASURED_WEAPONS, UNMEASURED_WEAPONS, measured_grip, set_packaged_grips, stock_grip, stock_or_typical, typical_grip};
 pub use edit::{Applied, Refusal, Request, Status, applied as grip_applied, pin as pin_grip, publish_map as publish_weapons, reset as reset_grip, set as set_grip, status as grip_status};
+pub use fingers::FingerBone;
 pub use placement::{place, Anchors, ArmPolicy, Grip, Kind, LeftGun, Placement, Side};
 
 use std::sync::Mutex;
@@ -56,6 +58,8 @@ struct Layers {
     gun: arms::Layer,
     left_gun: arms::Layer,
     left_hand: arms::Layer,
+    /// How far the left hand's fingers are in the middle-finger pose, 0 to 1.
+    finger: f32,
     at: Option<std::time::Instant>,
     /// Seconds from the extract before the newest one.
     dt: f32,
@@ -74,6 +78,8 @@ struct State {
     applied_head: Option<GunHand>,
     support_engaged: bool,
     support_blocked: bool,
+    /// The middle-finger gesture is held ([`set_middle_finger`]).
+    middle_finger: bool,
     layers: Option<Layers>,
     provider: Option<Provider>,
     /// The transform the newest first-person extract applied.
@@ -96,6 +102,7 @@ static STATE: Mutex<State> =
         applied_head: None,
         support_engaged: false,
         support_blocked: false,
+        middle_finger: false,
         layers: None,
         provider: None,
         last: None,
@@ -149,6 +156,18 @@ fn lock() -> std::sync::MutexGuard<'static, State> {
 /// (docs/extensions/game/vr-head-look.md, "Hands at rest").
 pub fn set_gun_blend(blend: f32) {
     lock().blend = if blend.is_finite() { blend.clamp(0.0, 1.0) } else { 0.0 };
+}
+
+/// Whether the middle-finger gesture is held: the free left hand's fingers
+/// blend into the pose of [`fingers`] while it is, and out when it is not
+/// (docs/extensions/game/vr-head-look.md, "The middle finger").
+pub fn set_middle_finger(held: bool) {
+    lock().middle_finger = held;
+}
+
+/// How far the left hand's fingers are in the middle-finger pose (0 to 1).
+pub fn middle_finger_weight() -> f32 {
+    lock().layers.as_ref().map_or(0.0, |l| l.finger)
 }
 
 /// `x` moved `blend` of the way to the identity (the retail viewmodel's own
@@ -282,6 +301,7 @@ pub fn current_grip(camera: &Camera, weapon_root: Option<&NodeMatrix>, grip: &Gr
         None => (published, None, None),
     };
     let mut s = lock();
+    let held = s.middle_finger;
     s.applied = hand;
     s.applied_left = left;
     s.applied_head = head;
@@ -296,6 +316,8 @@ pub fn current_grip(camera: &Camera, weapon_root: Option<&NodeMatrix>, grip: &Gr
         // The retail gun's own motion (recoil, melee, switch) laid on the
         // tracked grip; with no weapon root there is no retail gun.
         let dt = layers.dt;
+        let tuning = frame_types::vr_tuning::get().middle_finger;
+        layers.finger = fingers::step_weight(layers.finger, held, dt, tuning.blend_in_s, tuning.blend_out_s);
         if weapon_root.is_some_and(|r| r.is_finite()) { layered(camera, weapon_root, &p, &mut layers.gun, dt) } else { p }
     });
     let blend = s.blend;
@@ -354,11 +376,11 @@ fn layered(camera: &Camera, weapon_root: Option<&NodeMatrix>, p: &Placement, lay
 /// already at its gun) from this extract's tracked hands and head
 /// ([`arms::pose_with`]), and marks `placement`'s posed sides so their upper
 /// arms draw. Call after [`current_grip`], once an extract.
-pub fn pose_arms(camera: &Camera, placement: &mut Placement, nodes: &mut [NodeMatrix], sides: &[Option<Side>], dual: bool) -> arms::Posed {
+pub fn pose_arms(camera: &Camera, placement: &mut Placement, nodes: &mut [NodeMatrix], sides: &[Option<Side>], bones: &[Option<FingerBone>], dual: bool) -> arms::Posed {
     let t = frame_types::vr_tuning::get().arm_ik;
-    let (left, head, right, engaged, blocked) = {
+    let (left, head, right, engaged, blocked, finger) = {
         let s = lock();
-        (s.applied_left, s.applied_head, s.applied.or(s.hand), s.support_engaged, s.support_blocked)
+        (s.applied_left, s.applied_head, s.applied.or(s.hand), s.support_engaged, s.support_blocked, s.layers.as_ref().map_or(0.0, |l| l.finger))
     };
     let Some(c) = camera_frame(camera) else { return arms::Posed::default() };
     // The free left hand's retail rest and motion: `l_hand` in the retail
@@ -394,6 +416,13 @@ pub fn pose_arms(camera: &Camera, placement: &mut Placement, nodes: &mut [NodeMa
         right_drawn: placement.arm_drawn(false),
     };
     let posed = arms::pose_with(&scene, &t, nodes, sides);
+    // The free left hand shows the gesture's fingers over the arm solve's
+    // hand: not a hand on a gun, not a dual-wielded one.
+    if finger > 0.0 && posed.left && posed.left_hold == arms::Hold::Free && !dual {
+        if let Some(hand) = sides.iter().position(|s| *s == Some(Side::LeftHand)) {
+            fingers::blend(nodes, bones, hand, finger);
+        }
+    }
     placement.set_arm_ik(posed.left, posed.right);
     posed
 }
@@ -753,7 +782,8 @@ mod tests {
         let at = |w: [f32; 3]| back.compose(&NodeMatrix { position: w, ..NodeMatrix::IDENTITY });
         let mut nodes = [at([0.0, 0.0, 0.9]), at([0.0, -0.06, 0.85]), at([0.04, -0.1, 0.78]), at([0.15, -0.06, 0.92]), at([0.0, 0.06, 0.85])];
         let hand = p.x.compose(&nodes[3]).position;
-        let posed = pose_arms(&cam, &mut p, &mut nodes, &sides, false);
+        let bones = names.map(FingerBone::from_node_name);
+        let posed = pose_arms(&cam, &mut p, &mut nodes, &sides, &bones, false);
         assert!(posed.right && !posed.left, "{posed:?}: the left arm has no chain");
         assert!(!p.hides_arm_node(sides[1]) && p.hides_arm_node(sides[0]) && p.hides_arm_node(sides[4]));
         let w = |i: usize| p.x.compose(&nodes[i]).position;
