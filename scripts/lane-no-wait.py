@@ -12,15 +12,15 @@ Refused in a lane:
   `rush watch` or a `while`/`until` polling loop.
 - The Monitor, ScheduleWakeup and TaskOutput tools.
 - Any compile or run: cargo (build, clippy, run, a bare test), rustc,
-  clang, make, buck, and `h2 build/emit/run/sim/serve/lab`, except the two
-  lane forms below. The coordinator builds, boots and runs the full tests.
+  clang, make, buck, `cargo xtask test`, and `h2 build/emit/run/sim/serve/lab`,
+  except the lane form below. The coordinator builds, boots and runs the
+  tests: a lane's test binaries linked 30 GB or more per lane target and
+  filled the Builds volume.
 
 Allowed in a lane, alone in its command (`ALLOWED`):
 
 - `cargo check -p <crate>...` with `--tests`, `--all-features`,
   `--no-default-features` or `--features <list>`.
-- `cargo xtask test -p <crate>... -E '<filter>'`: the lane's own tests,
-  by filter (a run with no `-E` filter is refused).
 
 A main session is never a lane. Exit 2 blocks the call and shows the reason.
 """
@@ -43,10 +43,8 @@ _PREFIX = r"^\s*(?:cd\s+\S+\s*&&\s*)?(?:\w+=\S*\s+)*(?:nice\s+-n\s+\d+\s+)?(?:rt
 _SUFFIX = r"(?:\s+2>&1)?(?:\s*\|\s*(?:tail|head|grep|rg)\b[^;&|`$()]*)*\s*$"
 # `-p <crate>` and the flags in any order.
 _CHECK_ARGS = r"(?:\s+(?:-p\s+[\w-]+|--tests|--all-features|--no-default-features|--features[ =][\w,-]+|--quiet|-q))+"
-_TEST_ARGS = r"(?:\s+(?:-p\s+[\w-]+|--disc|-E\s+(?:'[^']*'|\"[^\"]*\")))+"
 ALLOWED = [
     re.compile(_PREFIX + r"cargo\s+check" + _CHECK_ARGS + _SUFFIX),
-    re.compile(_PREFIX + r"cargo\s+xtask\s+test" + _TEST_ARGS + _SUFFIX),
 ]
 
 
@@ -72,8 +70,8 @@ def code_only(cmd: str) -> str:
 def allowed(cmd: str) -> bool:
     if "\n" in cmd.strip() or not any(a.match(cmd) for a in ALLOWED):
         return False
-    # Both forms name their crates; a test run names its filter.
-    return " -p " in cmd and ("xtask" not in cmd or " -E " in cmd)
+    # The form names its crates.
+    return " -p " in cmd
 
 
 WAIT = re.compile(
@@ -85,11 +83,10 @@ WAIT = re.compile(
 REASON = (
     "refused: lanes never wait (no background commands, sleep, wait, polling "
     "loops, Monitor, ScheduleWakeup or TaskOutput) and compile only through "
-    "the two allowed forms, each ALONE in its own Bash command, nothing "
-    "chained before it: `cargo check -p <crate> [--tests]` and `cargo xtask "
-    "test -p <crate> [--disc] -E '<filter>'` (optionally `cd <dir> &&` first "
-    "and `2>&1 | tail -N` after). Run your other commands separately; a "
-    "refused compound command does not mean cargo is refused\n"
+    "`cargo check -p <crate> [--tests]`, ALONE in its own Bash command "
+    "(optionally `cd <dir> &&` first and `2>&1 | tail -N` after). Lanes run "
+    "no tests: write them and name them in the report; the coordinator runs "
+    "them (test binaries filled the shared build disk)\n"
 )
 
 

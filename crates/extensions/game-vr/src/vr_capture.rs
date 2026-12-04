@@ -23,7 +23,14 @@ pub struct Ask {
     view: View,
     path: PathBuf,
     slot: Slot,
+    /// Frames already tried whose read a newer one overtook.
+    tries: u32,
 }
+
+/// How many overtaken reads a capture rides on to the next frame before it
+/// answers the error. The eye stream reads every frame through the same
+/// three-deep ring, so a capture's read is often overtaken.
+pub const MAX_TRIES: u32 = 8;
 
 /// Which part of the side-by-side eye targets is kept.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,7 +73,7 @@ pub fn arm(view: View, path: PathBuf) -> Result<Slot, String> {
         return Err("a vr.capture is already waiting for its frame".into());
     }
     let slot = Slot::default();
-    *ask = Some(Ask { view, path, slot: Arc::clone(&slot) });
+    *ask = Some(Ask { view, path, slot: Arc::clone(&slot), tries: 0 });
     Ok(slot)
 }
 
@@ -111,8 +118,20 @@ pub fn crop(view: View, (w, h): (u32, u32), rgba: &[u8]) -> Option<((u32, u32), 
 
 impl Ask {
     /// The frame read back for present `present`: crops, encodes, writes
-    /// the PNG and fills the slot.
-    pub fn answer(self, present: u64, result: &ReadbackResult) {
+    /// the PNG and fills the slot. A read a newer one overtook puts the ask
+    /// back for the next frame, up to [`MAX_TRIES`] times.
+    pub fn answer(mut self, present: u64, result: &ReadbackResult) {
+        if let Err(why) = result
+            && why.contains("newer picture")
+            && self.tries < MAX_TRIES
+        {
+            self.tries += 1;
+            let mut ask = held();
+            if ask.is_none() {
+                *ask = Some(self);
+                return;
+            }
+        }
         let done = (|| {
             let (size, rgba) = result.as_ref().map_err(Clone::clone)?;
             let ((w, h), pixels) = crop(self.view, *size, rgba)
@@ -186,5 +205,18 @@ mod tests {
         let slot = arm(View::Eyes, PathBuf::from("/nonexistent/x.png")).unwrap();
         cancel(&slot);
         assert!(!pending());
+
+        // A read the eye stream overtook rides on to the next frame, up to
+        // MAX_TRIES times, then answers the error.
+        let slot = arm(View::Eyes, PathBuf::from("/nonexistent/y.png")).unwrap();
+        let stale: ReadbackResult = Err("a newer picture was read first".into());
+        for _ in 0..MAX_TRIES {
+            take().expect("still armed").answer(9, &stale);
+            assert!(pending(), "an overtaken read waits for the next frame");
+            assert!(slot.lock().unwrap().is_none());
+        }
+        take().unwrap().answer(10, &stale);
+        assert!(!pending());
+        assert!(slot.lock().unwrap().take().unwrap().unwrap_err().contains("newer picture"));
     }
 }
