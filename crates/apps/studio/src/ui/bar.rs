@@ -40,6 +40,7 @@ pub(super) fn draw(
     app: &mut App,
     play: &mut PlayUi,
     fonts: &Fonts,
+    dialogs: bool,
     actions: &mut Vec<Action>,
 ) -> Option<Command> {
     let mut command = None;
@@ -86,7 +87,8 @@ pub(super) fn draw(
             let style = ui.clone_style();
             let spacing = style.item_spacing()[0];
             let pad = style.frame_padding()[0] * 2.0;
-            let nav_width: f32 = NAV.iter().map(|label| ui.calc_text_size(label)[0] + pad + spacing).sum();
+            let nav_width: f32 = NAV.iter().map(|label| ui.calc_text_size(label)[0] + pad + spacing).sum::<f32>()
+                + super::package_bar::width(ui, app);
             let link_width = link_width(ui, &view, pill_width);
             let show_link = width - link_width - nav_width > 2.0 * EDGE;
             let link_start = width - EDGE - if show_link { link_width } else { 0.0 };
@@ -127,6 +129,7 @@ pub(super) fn draw(
             ) {
                 command = Some(Command::Game);
             }
+            super::package_bar::draw(ui, app, play, &view, dialogs, actions);
             if !show_link {
                 ui.set_item_tooltip(&view.text);
                 return;

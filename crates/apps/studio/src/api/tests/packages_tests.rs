@@ -601,3 +601,56 @@ fn package_export_writes_only_the_manifest_lock_and_named_sources() {
     assert!(api.call(&mut app, m::PACKAGE_EXPORT, args).is_err());
     assert!(out.join("note.txt").is_file());
 }
+
+#[test]
+fn an_archive_goes_between_two_data_roots_by_the_api() {
+    let (t, mut a, mut api) = setup("pkg-h2pkg-a");
+    new_package(&mut api, &mut a, "mine");
+    std::fs::write(t.path("data/packages/mine/note.txt"), "invented content").unwrap();
+    call(
+        &mut api,
+        &mut a,
+        m::PACKAGE_ITEM_ADD,
+        json!({"id": "mine", "item": {"kind": "data", "source": "note.txt"}}),
+    );
+    let file = t.path("out/mine.h2pkg");
+    let sent = call(&mut api, &mut a, m::PACKAGE_EXPORT, json!({"id": "mine", "out": file}));
+    assert!(sent["bytes"].as_u64().unwrap() < 4096, "{sent}");
+    assert!(sent["files"].as_u64().unwrap() >= 3, "{sent}");
+
+    // Another data root: the stack names scratch, the archive is read first.
+    let mut b = App::new();
+    b.set_data_root(t.path("other"));
+    let stack = call(&mut api, &mut b, m::PACKAGE_STACK, json!({}));
+    assert_eq!(stack["write_target"], "scratch");
+    assert_eq!(stack["waiting_count"], 0);
+    let checked = call(&mut api, &mut b, m::PACKAGE_IMPORT_CHECK, json!({"path": file}));
+    assert_eq!(checked["package"]["id"], "mine");
+    assert_eq!(checked["summary"], "no patches");
+    assert!(!t.path("other/packages/mine").exists());
+    let done = call(&mut api, &mut b, m::PACKAGE_IMPORT, json!({}));
+    assert_eq!(done["on"], false);
+    let list = call(&mut api, &mut b, m::PACKAGE_LIST, json!({}));
+    let row = list["packages"].as_array().unwrap().iter().find(|p| p["id"] == "mine").unwrap().clone();
+    assert_eq!(row["on"], false);
+    assert_eq!(
+        std::fs::read_to_string(t.path("other/packages/mine/note.txt")).unwrap(),
+        "invented content"
+    );
+    // The same id again is refused until it replaces.
+    let (c, why) = message(api.call(&mut b, m::PACKAGE_IMPORT, json!({"path": file})));
+    assert_eq!(c, code::REFUSED);
+    assert!(why.contains("already here"), "{why}");
+    call(&mut api, &mut b, m::PACKAGE_IMPORT, json!({"path": file, "replace": true}));
+    // Ticking it is an ordinary enable, with its effect.
+    let on = call(&mut api, &mut b, m::PACKAGE_ENABLE, json!({"id": "mine", "on": true}));
+    assert_eq!(on["effect"]["live"], 0);
+    // A file that is not an archive, and one that is not there.
+    std::fs::write(t.path("out/bad.h2pkg"), b"nope").unwrap();
+    assert_eq!(code_of(api.call(&mut b, m::PACKAGE_IMPORT_CHECK, json!({"path": t.path("out/bad.h2pkg")}))), code::REFUSED);
+    assert_eq!(code_of(api.call(&mut b, m::PACKAGE_IMPORT_CHECK, json!({"path": t.path("out/none.h2pkg")}))), code::REFUSED);
+    // Import with nothing read is refused.
+    let mut c2 = App::new();
+    c2.set_data_root(t.path("third"));
+    assert_eq!(code_of(api.call(&mut c2, m::PACKAGE_IMPORT, json!({}))), code::REFUSED);
+}

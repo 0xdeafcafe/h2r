@@ -90,6 +90,9 @@ pub struct Readback {
     eyes: Option<EyeAnswer>,
     /// What the eye stream asks its answer in ([`EyeFormat`]).
     eyes_want: EyeFormat,
+    /// Where an NV12 eye read writes its rows instead of a `Vec` (an
+    /// encoder's pool buffer), if the asker gave one.
+    eyes_sink: Option<Box<dyn gfx::readback::RowSink>>,
 }
 
 type Answer = Box<dyn FnOnce(ReadbackResult) + Send>;
@@ -120,18 +123,31 @@ pub type EyeAnswer = Box<dyn FnOnce(ReadbackResult, EyeFormat) + Send>;
 
 impl Readback {
     pub fn new(answer: impl FnOnce(ReadbackResult) + Send + 'static) -> Self {
-        Self { window: Some(Box::new(answer)), eyes: None, eyes_want: EyeFormat::Rgba }
+        Self { window: Some(Box::new(answer)), eyes: None, eyes_want: EyeFormat::Rgba, eyes_sink: None }
     }
 
     /// A readback only the eye stream asks.
     pub fn eyes(answer: impl FnOnce(ReadbackResult) + Send + 'static) -> Self {
-        Self { window: None, eyes: Some(Box::new(move |r, _| answer(r))), eyes_want: EyeFormat::Rgba }
+        Self { window: None, eyes: Some(Box::new(move |r, _| answer(r))), eyes_want: EyeFormat::Rgba, eyes_sink: None }
     }
 
     /// A readback only the eye stream asks, in `want`: the answer is told
     /// the format it got.
     pub fn eyes_in(want: EyeFormat, answer: impl FnOnce(ReadbackResult, EyeFormat) + Send + 'static) -> Self {
-        Self { window: None, eyes: Some(Box::new(answer)), eyes_want: want }
+        Self { window: None, eyes: Some(Box::new(answer)), eyes_want: want, eyes_sink: None }
+    }
+
+    /// Has an NV12 eye read write its rows into `sink` (the answer then
+    /// carries an empty `Vec`) when the sink takes them
+    /// ([`gfx::readback::RowSink::take`]); an RGBA read ignores it.
+    pub fn with_eyes_sink(mut self, sink: Box<dyn gfx::readback::RowSink>) -> Self {
+        self.eyes_sink = Some(sink);
+        self
+    }
+
+    /// Takes the eye stream's row sink, if any.
+    pub fn take_eyes_sink(&mut self) -> Option<Box<dyn gfx::readback::RowSink>> {
+        self.eyes_sink.take()
     }
 
     /// The format the eye stream asks for.
@@ -405,6 +421,26 @@ mod tests {
         fn record(&mut self, _: &ExternalAttachments, _: &ViewInputs) -> StageWork {
             unimplemented!("test: record")
         }
+    }
+
+    struct Counting(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+    impl gfx::readback::RowSink for Counting {
+        fn take(&mut self, mapped: &[u8], _: (u32, u32)) -> bool {
+            self.0.store(mapped.len(), std::sync::atomic::Ordering::Relaxed);
+            true
+        }
+    }
+
+    /// An eye read's row sink rides the readback to the frame owner, which
+    /// takes it once.
+    #[test]
+    fn a_readback_carries_the_eye_streams_row_sink_once() {
+        let seen = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let mut readback = Readback::eyes_in(EyeFormat::Nv12, |_, _| {}).with_eyes_sink(Box::new(Counting(seen.clone())));
+        let mut sink = readback.take_eyes_sink().expect("the sink given");
+        assert!(readback.take_eyes_sink().is_none());
+        assert!(sink.take(&[0; 12], (4, 2)));
+        assert_eq!(seen.load(std::sync::atomic::Ordering::Relaxed), 12);
     }
 
     #[test]

@@ -138,6 +138,10 @@ pub mod method {
     pub const PACKAGE_CHECK: &str = "package.check";
     pub const PACKAGE_BUILD: &str = "package.build";
     pub const PACKAGE_EXPORT: &str = "package.export";
+    pub const PACKAGE_STACK: &str = "package.stack";
+    pub const PACKAGE_MOVE: &str = "package.move";
+    pub const PACKAGE_IMPORT_CHECK: &str = "package.import.check";
+    pub const PACKAGE_IMPORT: &str = "package.import";
     pub const PACKAGE_PLAY: &str = "package.play";
     pub const PACKAGE_DIFF: &str = "package.diff";
     // The Problems panel (docs/apps/studio/studio-redesign.md; api/problems.rs).

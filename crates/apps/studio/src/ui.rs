@@ -33,6 +33,7 @@ mod palette;
 mod menu_commands;
 mod history;
 mod package;
+mod package_bar;
 mod patches;
 mod perf_overlay;
 mod play;
@@ -477,7 +478,7 @@ impl Studio {
         self.focus_game |= std::mem::take(&mut app.preview.focus_game);
         let focus_game = self.focus_game;
         let bar_span = span("ui.bar");
-        let bar_command = bar::draw(ui, app, &mut self.play, &self.fonts, &mut actions);
+        let bar_command = bar::draw(ui, app, &mut self.play, &self.fonts, self.dialogs, &mut actions);
         bar::chain(ui, app, &self.fonts);
         drop(bar_span);
         let reset = self.dockspace(ui, bar::height());

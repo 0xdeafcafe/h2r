@@ -174,7 +174,8 @@ impl FrameOwner {
                 && let want = readback.eyes_want()
                 && let Some(answer) = readback.take_eyes()
             {
-                self.renderer.read_eyes_async(answer, want);
+                let sink = readback.take_eyes_sink();
+                self.renderer.read_eyes_async_into(answer, want, sink);
             }
             if readback.wants_window() || readback.wants_eyes() {
                 let result = if shown {

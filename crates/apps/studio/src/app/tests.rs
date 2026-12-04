@@ -698,7 +698,7 @@ fn save_rewrites_the_package_the_map_came_from() {
 }
 
 #[test]
-fn save_asks_for_an_edit_target_for_a_read_only_base_map() {
+fn save_records_a_read_only_base_maps_edits_in_scratch() {
     let t = Temp::new("save-read-only");
     let map = t.map("example", &fixture::fixture());
     let mut permissions = std::fs::metadata(&map).unwrap().permissions();
@@ -708,9 +708,9 @@ fn save_asks_for_an_edit_target_for_a_read_only_base_map() {
     assert_eq!(app.save_target(), SaveTarget::Nothing);
     app.dispatch(Action::OpenSource(map));
     move_flag(&mut app, 7.0);
-    assert_eq!(app.save_target(), SaveTarget::EditTarget(None));
+    assert_eq!(app.save_target(), SaveTarget::EditTarget(Some("scratch".into())));
     app.dispatch(Action::Save);
-    assert!(app.edits.picker.is_some());
+    assert!(app.edits.picker.is_none(), "nothing was asked");
     assert!(app.is_dirty());
     assert!(!app.session.maps_dir().exists());
 }

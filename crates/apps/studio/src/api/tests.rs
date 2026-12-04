@@ -336,6 +336,14 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             call(api, app, m::TAG_SET, json!({"tag":"weap", "path":"speed", "value":4.0}));
         }
         m::PACKAGE_EXPORT => c(m::PACKAGE_NEW, json!({"id": "export-example", "name": "Export example"})),
+        // An archive of a package this data root does not have.
+        m::PACKAGE_IMPORT_CHECK | m::PACKAGE_IMPORT => {
+            call(api, app, m::PACKAGE_NEW, json!({"id": "import-example", "name": "Import example"}));
+            let out = t.path("out/import-example.h2pkg");
+            call(api, app, m::PACKAGE_EXPORT, json!({"id": "import-example", "out": out}));
+            std::fs::remove_dir_all(t.path("data/packages/import-example")).unwrap();
+            app.packages_changed();
+        }
         n if n.starts_with("package.") => {
             // The invented package `kit-test`, and the file its example adds.
             let dir = t.path("data/packages/kit-test");
@@ -2948,10 +2956,11 @@ fn outputs_stay_out_of_git_and_off_the_source() {
         std::fs::read(t.path("example.map")).unwrap(),
         fixture::fixture()
     );
-    assert_eq!(
-        code_of(api.call(&mut app, m::DOC_SAVE, json!({"doc": "map"}))),
-        code::NO_TARGET
-    );
+    // With no write target a save goes to the local `scratch` package, whose
+    // data root is never the checkout, and the source map is left alone.
+    let saved = call(&mut api, &mut app, m::DOC_SAVE, json!({"doc": "map"}));
+    assert_eq!(saved["edit_target"], json!("scratch"), "{saved}");
+    assert!(!app.data_root().starts_with(env!("CARGO_MANIFEST_DIR")));
     assert_eq!(std::fs::read(t.path("example.map")).unwrap(), fixture::fixture());
     let first = crate::app::UiScreens::tree()[0].0;
     call(&mut api, &mut app, m::UI_PICK, json!({"screen": first}));

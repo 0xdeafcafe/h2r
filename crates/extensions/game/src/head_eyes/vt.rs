@@ -1,0 +1,626 @@
+//! The immersive stream's in-process encoder: a `VTCompressionSession`
+//! for HEVC, fed NV12 pictures through `CVPixelBuffer`s from the
+//! session's own pool, with the encoded samples framed as Annex-B access
+//! units ([`super::hevc_units`]) and handed to a sink from VideoToolbox's
+//! output callback (docs/extensions/game/vr-head-look.md, "The immersive
+//! encoder"). Plain C FFI to the system frameworks; no crate wraps them.
+//!
+//! A session that cannot be made, or that fails a frame (the game
+//! process's `kVTVideoEncoderMalfunctionErr`,
+//! docs/rewrites/native-render/notes/2026-12-01-vt-poisoned-in-game.md),
+//! answers an error and the caller falls back to the ffmpeg sidecar.
+
+#![allow(non_snake_case, non_upper_case_globals, non_camel_case_types)]
+
+use std::ffi::c_void;
+use std::ptr;
+use std::sync::{Arc, Mutex};
+
+use super::hevc_units::{self, Colour, Key, Value};
+
+type CFTypeRef = *const c_void;
+type CFStringRef = *const c_void;
+type OSStatus = i32;
+type CMSampleBufferRef = *const c_void;
+
+#[repr(C)]
+struct Opaque {
+    _private: [u8; 0],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct CMTime {
+    value: i64,
+    timescale: i32,
+    flags: u32,
+    epoch: i64,
+}
+
+/// `kCMTimeFlags_Valid`.
+const VALID: u32 = 1;
+const INVALID_TIME: CMTime = CMTime { value: 0, timescale: 0, flags: 0, epoch: 0 };
+
+/// `kCMVideoCodecType_HEVC`, 'hvc1'.
+const CODEC_HEVC: u32 = 0x6876_6331;
+/// `kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange`, '420v': NV12, limited range.
+const NV12_VIDEO_RANGE: i32 = 0x3432_3076;
+/// `kCFNumberSInt64Type` and `kCFNumberSInt32Type`.
+const NUMBER_I64: i32 = 4;
+const NUMBER_I32: i32 = 3;
+/// `kCVAttachmentMode_ShouldPropagate`.
+const PROPAGATE: u32 = 1;
+
+type OutputCallback = extern "C" fn(*mut c_void, *mut c_void, OSStatus, u32, CMSampleBufferRef);
+
+#[link(name = "CoreFoundation", kind = "framework")]
+unsafe extern "C" {
+    static kCFBooleanTrue: CFTypeRef;
+    static kCFBooleanFalse: CFTypeRef;
+    static kCFTypeDictionaryKeyCallBacks: Opaque;
+    static kCFTypeDictionaryValueCallBacks: Opaque;
+    fn CFRelease(value: CFTypeRef);
+    fn CFRetain(value: CFTypeRef) -> CFTypeRef;
+    fn CFNumberCreate(allocator: CFTypeRef, kind: i32, value: *const c_void) -> CFTypeRef;
+    fn CFDictionaryCreate(
+        allocator: CFTypeRef,
+        keys: *const CFTypeRef,
+        values: *const CFTypeRef,
+        count: isize,
+        key_callbacks: *const c_void,
+        value_callbacks: *const c_void,
+    ) -> CFTypeRef;
+    fn CFDictionaryGetValue(dictionary: CFTypeRef, key: CFTypeRef) -> CFTypeRef;
+    fn CFArrayGetCount(array: CFTypeRef) -> isize;
+    fn CFArrayGetValueAtIndex(array: CFTypeRef, index: isize) -> CFTypeRef;
+    fn CFStringCreateWithCString(allocator: CFTypeRef, text: *const u8, encoding: u32) -> CFTypeRef;
+}
+
+#[link(name = "CoreVideo", kind = "framework")]
+unsafe extern "C" {
+    static kCVPixelBufferPixelFormatTypeKey: CFStringRef;
+    static kCVPixelBufferWidthKey: CFStringRef;
+    static kCVPixelBufferHeightKey: CFStringRef;
+    static kCVPixelBufferIOSurfacePropertiesKey: CFStringRef;
+    static kCVImageBufferColorPrimariesKey: CFStringRef;
+    static kCVImageBufferTransferFunctionKey: CFStringRef;
+    static kCVImageBufferYCbCrMatrixKey: CFStringRef;
+    fn CVPixelBufferPoolCreatePixelBuffer(allocator: CFTypeRef, pool: CFTypeRef, out: *mut CFTypeRef) -> i32;
+    fn CVPixelBufferLockBaseAddress(buffer: CFTypeRef, flags: u64) -> i32;
+    fn CVPixelBufferUnlockBaseAddress(buffer: CFTypeRef, flags: u64) -> i32;
+    fn CVPixelBufferGetBaseAddressOfPlane(buffer: CFTypeRef, plane: usize) -> *mut u8;
+    fn CVPixelBufferGetBytesPerRowOfPlane(buffer: CFTypeRef, plane: usize) -> usize;
+    fn CVBufferSetAttachment(buffer: CFTypeRef, key: CFStringRef, value: CFTypeRef, mode: u32);
+}
+
+#[link(name = "CoreMedia", kind = "framework")]
+unsafe extern "C" {
+    static kCMFormatDescriptionColorPrimaries_ITU_R_709_2: CFStringRef;
+    static kCMFormatDescriptionTransferFunction_sRGB: CFStringRef;
+    static kCMFormatDescriptionYCbCrMatrix_ITU_R_709_2: CFStringRef;
+    static kCMSampleAttachmentKey_NotSync: CFStringRef;
+    fn CMSampleBufferGetFormatDescription(sample: CMSampleBufferRef) -> CFTypeRef;
+    fn CMSampleBufferGetDataBuffer(sample: CMSampleBufferRef) -> CFTypeRef;
+    fn CMSampleBufferGetSampleAttachmentsArray(sample: CMSampleBufferRef, create: u8) -> CFTypeRef;
+    fn CMBlockBufferGetDataLength(buffer: CFTypeRef) -> usize;
+    fn CMBlockBufferCopyDataBytes(buffer: CFTypeRef, offset: usize, length: usize, dest: *mut c_void) -> OSStatus;
+    fn CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(
+        description: CFTypeRef,
+        index: usize,
+        set: *mut *const u8,
+        size: *mut usize,
+        count: *mut usize,
+        nal_length: *mut i32,
+    ) -> OSStatus;
+}
+
+#[link(name = "VideoToolbox", kind = "framework")]
+unsafe extern "C" {
+    static kVTCompressionPropertyKey_RealTime: CFStringRef;
+    static kVTCompressionPropertyKey_AllowFrameReordering: CFStringRef;
+    static kVTCompressionPropertyKey_MaxFrameDelayCount: CFStringRef;
+    static kVTCompressionPropertyKey_AverageBitRate: CFStringRef;
+    static kVTCompressionPropertyKey_ExpectedFrameRate: CFStringRef;
+    static kVTCompressionPropertyKey_MaxKeyFrameInterval: CFStringRef;
+    static kVTCompressionPropertyKey_ProfileLevel: CFStringRef;
+    static kVTCompressionPropertyKey_ColorPrimaries: CFStringRef;
+    static kVTCompressionPropertyKey_TransferFunction: CFStringRef;
+    static kVTCompressionPropertyKey_YCbCrMatrix: CFStringRef;
+    static kVTProfileLevel_HEVC_Main_AutoLevel: CFStringRef;
+    static kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder: CFStringRef;
+    static kVTVideoEncoderSpecification_EnableLowLatencyRateControl: CFStringRef;
+    static kVTEncodeFrameOptionKey_ForceKeyFrame: CFStringRef;
+    fn VTCompressionSessionCreate(
+        allocator: CFTypeRef,
+        width: i32,
+        height: i32,
+        codec: u32,
+        encoder_specification: CFTypeRef,
+        source_attributes: CFTypeRef,
+        compressed_allocator: CFTypeRef,
+        callback: OutputCallback,
+        refcon: *mut c_void,
+        session: *mut CFTypeRef,
+    ) -> OSStatus;
+    fn VTSessionSetProperty(session: CFTypeRef, key: CFStringRef, value: CFTypeRef) -> OSStatus;
+    fn VTCompressionSessionPrepareToEncodeFrames(session: CFTypeRef) -> OSStatus;
+    fn VTCompressionSessionGetPixelBufferPool(session: CFTypeRef) -> CFTypeRef;
+    fn VTCompressionSessionEncodeFrame(
+        session: CFTypeRef,
+        image: CFTypeRef,
+        pts: CMTime,
+        duration: CMTime,
+        frame_properties: CFTypeRef,
+        source_refcon: *mut c_void,
+        info_flags: *mut u32,
+    ) -> OSStatus;
+    fn VTCompressionSessionInvalidate(session: CFTypeRef);
+}
+
+/// What the output callback needs: where the units go, and the first
+/// failure it saw.
+struct Ctx {
+    sink: Box<dyn Fn(Vec<u8>) + Send + Sync>,
+    failed: Mutex<Option<String>>,
+}
+
+impl Ctx {
+    fn fail(&self, why: String) {
+        self.failed.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert(why);
+    }
+}
+
+/// VideoToolbox's output callback, on its own thread: frame the sample
+/// and give it to the sink.
+extern "C" fn output(refcon: *mut c_void, _frame: *mut c_void, status: OSStatus, _flags: u32, sample: CMSampleBufferRef) {
+    // SAFETY: `refcon` is the `Ctx` `Session::new` leaked and frees only
+    // after the session is invalidated, which waits out this callback.
+    let ctx = unsafe { &*(refcon as *const Ctx) };
+    if status != 0 || sample.is_null() {
+        // A dropped frame has a null sample and no error; a failed one has a status.
+        if status != 0 {
+            ctx.fail(format!("a frame failed with OSStatus {status}"));
+        }
+        return;
+    }
+    match unsafe { unit_of(sample) } {
+        Ok(unit) => (ctx.sink)(unit),
+        Err(why) => ctx.fail(why),
+    }
+}
+
+/// The Annex-B access unit of an HEVC sample.
+unsafe fn unit_of(sample: CMSampleBufferRef) -> Result<Vec<u8>, String> {
+    unsafe {
+        let block = CMSampleBufferGetDataBuffer(sample);
+        if block.is_null() {
+            return Err("a sample with no data".to_owned());
+        }
+        let mut bytes = vec![0u8; CMBlockBufferGetDataLength(block)];
+        let status = CMBlockBufferCopyDataBytes(block, 0, bytes.len(), bytes.as_mut_ptr().cast());
+        if status != 0 {
+            return Err(format!("copying a sample's bytes: OSStatus {status}"));
+        }
+        // A sample without the NotSync attachment is a sync (key) one.
+        let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, 0);
+        let key = attachments.is_null()
+            || CFArrayGetCount(attachments) == 0
+            || CFDictionaryGetValue(CFArrayGetValueAtIndex(attachments, 0), kCMSampleAttachmentKey_NotSync)
+                != kCFBooleanTrue;
+        let description = CMSampleBufferGetFormatDescription(sample);
+        let mut sets: Vec<&[u8]> = Vec::new();
+        let mut nal_length = 4;
+        if key && !description.is_null() {
+            let mut count = 0usize;
+            let mut at = 0usize;
+            while at == 0 || at < count {
+                let (mut data, mut size) = (ptr::null(), 0usize);
+                let status = CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(
+                    description,
+                    at,
+                    &mut data,
+                    &mut size,
+                    &mut count,
+                    &mut nal_length,
+                );
+                if status != 0 || data.is_null() {
+                    return Err(format!("reading parameter set {at}: OSStatus {status}"));
+                }
+                // The sets live as long as the format description, which
+                // the sample (alive for this call) holds.
+                sets.push(std::slice::from_raw_parts(data, size));
+                at += 1;
+            }
+        } else if !description.is_null() {
+            let (mut data, mut size, mut count) = (ptr::null(), 0usize, 0usize);
+            CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(
+                description,
+                0,
+                &mut data,
+                &mut size,
+                &mut count,
+                &mut nal_length,
+            );
+        }
+        hevc_units::annexb_unit(&bytes, nal_length.clamp(1, 4) as usize, &sets, key)
+    }
+}
+
+unsafe fn release(value: CFTypeRef) {
+    if !value.is_null() {
+        unsafe { CFRelease(value) };
+    }
+}
+
+unsafe fn number(value: i64, kind: i32) -> CFTypeRef {
+    let n = value;
+    match kind {
+        NUMBER_I32 => {
+            let small = value as i32;
+            unsafe { CFNumberCreate(ptr::null(), kind, (&raw const small).cast()) }
+        }
+        _ => unsafe { CFNumberCreate(ptr::null(), kind, (&raw const n).cast()) },
+    }
+}
+
+unsafe fn dictionary(entries: &[(CFTypeRef, CFTypeRef)]) -> CFTypeRef {
+    let keys: Vec<CFTypeRef> = entries.iter().map(|e| e.0).collect();
+    let values: Vec<CFTypeRef> = entries.iter().map(|e| e.1).collect();
+    unsafe {
+        CFDictionaryCreate(
+            ptr::null(),
+            keys.as_ptr(),
+            values.as_ptr(),
+            entries.len() as isize,
+            (&raw const kCFTypeDictionaryKeyCallBacks).cast(),
+            (&raw const kCFTypeDictionaryValueCallBacks).cast(),
+        )
+    }
+}
+
+fn key_of(key: Key) -> CFStringRef {
+    unsafe {
+        match key {
+            Key::RealTime => kVTCompressionPropertyKey_RealTime,
+            Key::AllowFrameReordering => kVTCompressionPropertyKey_AllowFrameReordering,
+            Key::MaxFrameDelayCount => kVTCompressionPropertyKey_MaxFrameDelayCount,
+            Key::AverageBitRate => kVTCompressionPropertyKey_AverageBitRate,
+            Key::ExpectedFrameRate => kVTCompressionPropertyKey_ExpectedFrameRate,
+            Key::MaxKeyFrameInterval => kVTCompressionPropertyKey_MaxKeyFrameInterval,
+            Key::ProfileLevel => kVTCompressionPropertyKey_ProfileLevel,
+            Key::ColorPrimaries => kVTCompressionPropertyKey_ColorPrimaries,
+            Key::TransferFunction => kVTCompressionPropertyKey_TransferFunction,
+            Key::YCbCrMatrix => kVTCompressionPropertyKey_YCbCrMatrix,
+            // Not in every SDK's headers: made from its documented name.
+            Key::ReferenceBufferCount => {
+                static NAME: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+                // 0x08000100: kCFStringEncodingUTF8.
+                *NAME.get_or_init(|| CFStringCreateWithCString(ptr::null(), c"ReferenceBufferCount".as_ptr().cast(), 0x0800_0100) as usize)
+                    as CFStringRef
+            }
+        }
+    }
+}
+
+fn colour_of(colour: Colour) -> CFStringRef {
+    unsafe {
+        match colour {
+            Colour::Primaries709 => kCMFormatDescriptionColorPrimaries_ITU_R_709_2,
+            Colour::TransferSrgb => kCMFormatDescriptionTransferFunction_sRGB,
+            Colour::Matrix709 => kCMFormatDescriptionYCbCrMatrix_ITU_R_709_2,
+        }
+    }
+}
+
+/// One live compression session for one picture size and bitrate.
+pub(super) struct Session {
+    raw: CFTypeRef,
+    ctx: *mut Ctx,
+    force_key: CFTypeRef,
+    pub(super) size: (u32, u32),
+    pub(super) mbps: u32,
+    frame: i64,
+    /// The pool handle given out to the readback, withdrawn on drop.
+    lent: Option<Arc<Lender>>,
+}
+
+impl Session {
+    /// A session for even `size` NV12 pictures at `mbps`; each encoded
+    /// access unit goes to `sink`.
+    pub(super) fn new(
+        size: (u32, u32),
+        mbps: u32,
+        sink: Box<dyn Fn(Vec<u8>) + Send + Sync>,
+    ) -> Result<Session, String> {
+        let ctx = Box::into_raw(Box::new(Ctx { sink, failed: Mutex::new(None) }));
+        // SAFETY: plain framework calls; every object made here is
+        // released on both the error and the success paths.
+        unsafe {
+            let spec = dictionary(&[
+                (kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder, kCFBooleanTrue),
+                (kVTVideoEncoderSpecification_EnableLowLatencyRateControl, kCFBooleanTrue),
+            ]);
+            let (width, height) = (number(i64::from(size.0), NUMBER_I32), number(i64::from(size.1), NUMBER_I32));
+            let format = number(i64::from(NV12_VIDEO_RANGE), NUMBER_I32);
+            let io_surface = dictionary(&[]);
+            let attributes = dictionary(&[
+                (kCVPixelBufferPixelFormatTypeKey, format),
+                (kCVPixelBufferWidthKey, width),
+                (kCVPixelBufferHeightKey, height),
+                (kCVPixelBufferIOSurfacePropertiesKey, io_surface),
+            ]);
+            let mut raw: CFTypeRef = ptr::null();
+            let status = VTCompressionSessionCreate(
+                ptr::null(),
+                size.0 as i32,
+                size.1 as i32,
+                CODEC_HEVC,
+                spec,
+                attributes,
+                ptr::null(),
+                output,
+                ctx.cast(),
+                &mut raw,
+            );
+            for made in [spec, width, height, format, io_surface, attributes] {
+                release(made);
+            }
+            if status != 0 || raw.is_null() {
+                drop(Box::from_raw(ctx));
+                return Err(format!("VTCompressionSessionCreate: OSStatus {status}"));
+            }
+            let force_key = dictionary(&[(kVTEncodeFrameOptionKey_ForceKeyFrame, kCFBooleanTrue)]);
+            let mut session = Session { raw, ctx, force_key, size, mbps, frame: 0, lent: None };
+            for (key, value, essential) in hevc_units::properties(mbps) {
+                let status = session.set(key, value);
+                if status != 0 && essential {
+                    return Err(format!("setting {key:?}: OSStatus {status}"));
+                }
+            }
+            let status = VTCompressionSessionPrepareToEncodeFrames(raw);
+            if status != 0 {
+                return Err(format!("VTCompressionSessionPrepareToEncodeFrames: OSStatus {status}"));
+            }
+            Ok(session)
+        }
+    }
+
+    unsafe fn set(&mut self, key: Key, value: Value) -> OSStatus {
+        unsafe {
+            let (value, owned) = match value {
+                Value::Bool(true) => (kCFBooleanTrue, false),
+                Value::Bool(false) => (kCFBooleanFalse, false),
+                Value::Int(n) => (number(n, NUMBER_I64), true),
+                Value::Colour(colour) => (colour_of(colour), false),
+                Value::MainAutoLevel => (kVTProfileLevel_HEVC_Main_AutoLevel, false),
+            };
+            let status = VTSessionSetProperty(self.raw, key_of(key), value);
+            if owned {
+                release(value);
+            }
+            status
+        }
+    }
+
+    /// The first failure the output callback or an encode call saw.
+    pub(super) fn failure(&self) -> Option<String> {
+        // SAFETY: `ctx` lives until `drop`.
+        unsafe { (*self.ctx).failed.lock().unwrap_or_else(|e| e.into_inner()).clone() }
+    }
+
+    /// Encodes one NV12 picture (`size` tightly packed: luma, then
+    /// interleaved chroma) from a pool buffer the rows are written into.
+    /// `force_key` makes it a key picture.
+    pub(super) fn encode(&mut self, nv12: &[u8], force_key: bool) -> Result<(), String> {
+        if let Some(why) = self.failure() {
+            return Err(why);
+        }
+        let (width, height) = (self.size.0 as usize, self.size.1 as usize);
+        if nv12.len() < width * height * 3 / 2 {
+            return Err(format!("{} NV12 bytes for {width}x{height}", nv12.len()));
+        }
+        // SAFETY: the buffer is locked while written and released after
+        // the encode call, which retains it.
+        unsafe {
+            let pool = VTCompressionSessionGetPixelBufferPool(self.raw);
+            if pool.is_null() {
+                return Err("the session has no pixel buffer pool".to_owned());
+            }
+            let mut buffer: CFTypeRef = ptr::null();
+            let status = CVPixelBufferPoolCreatePixelBuffer(ptr::null(), pool, &mut buffer);
+            if status != 0 || buffer.is_null() {
+                return Err(format!("CVPixelBufferPoolCreatePixelBuffer: CVReturn {status}"));
+            }
+            let result = self.fill_and_encode(buffer, nv12, width, height, force_key);
+            release(buffer);
+            result
+        }
+    }
+
+    unsafe fn fill_and_encode(
+        &mut self,
+        buffer: CFTypeRef,
+        nv12: &[u8],
+        width: usize,
+        height: usize,
+        force_key: bool,
+    ) -> Result<(), String> {
+        unsafe {
+            let status = CVPixelBufferLockBaseAddress(buffer, 0);
+            if status != 0 {
+                return Err(format!("CVPixelBufferLockBaseAddress: CVReturn {status}"));
+            }
+            let (luma, chroma) = nv12.split_at(width * height);
+            for (plane, rows, source) in [(0usize, height, luma), (1, height / 2, chroma)] {
+                let base = CVPixelBufferGetBaseAddressOfPlane(buffer, plane);
+                let stride = CVPixelBufferGetBytesPerRowOfPlane(buffer, plane);
+                if base.is_null() || stride < width {
+                    CVPixelBufferUnlockBaseAddress(buffer, 0);
+                    return Err(format!("plane {plane} of the pool buffer: stride {stride}"));
+                }
+                if stride == width {
+                    ptr::copy_nonoverlapping(source.as_ptr(), base, width * rows);
+                } else {
+                    for row in 0..rows {
+                        ptr::copy_nonoverlapping(source[row * width..].as_ptr(), base.add(row * stride), width);
+                    }
+                }
+            }
+            CVPixelBufferUnlockBaseAddress(buffer, 0);
+            self.submit(buffer, force_key)
+        }
+    }
+
+    /// Encodes a pool buffer the readback already wrote ([`Picture`]):
+    /// no copy. An error when it is not of this session's size.
+    pub(super) fn encode_picture(&mut self, picture: Picture, force_key: bool) -> Result<(), String> {
+        if let Some(why) = self.failure() {
+            return Err(why);
+        }
+        if picture.size != self.size {
+            return Err(format!("a {}x{} picture for a {}x{} session", picture.size.0, picture.size.1, self.size.0, self.size.1));
+        }
+        // SAFETY: the picture's buffer is live and unlocked; the encode
+        // call retains it past the picture's drop.
+        unsafe { self.submit(picture.buffer, force_key) }
+    }
+
+    /// The pool buffer `lend` gave out, for the readback to write rows
+    /// into on its own thread. Made once per session.
+    pub(super) fn lend(&mut self) -> Result<Arc<Lender>, String> {
+        if let Some(lent) = &self.lent {
+            return Ok(lent.clone());
+        }
+        // SAFETY: the pool belongs to the session; the lender holds its own
+        // reference to it.
+        let pool = unsafe { VTCompressionSessionGetPixelBufferPool(self.raw) };
+        if pool.is_null() {
+            return Err("the session has no pixel buffer pool".to_owned());
+        }
+        let lender = Arc::new(Lender { pool: unsafe { CFRetain(pool) }, size: self.size });
+        self.lent = Some(lender.clone());
+        Ok(lender)
+    }
+
+    /// Tags `buffer` and hands it to the session.
+    unsafe fn submit(&mut self, buffer: CFTypeRef, force_key: bool) -> Result<(), String> {
+        unsafe {
+            for (key, value) in [
+                (kCVImageBufferColorPrimariesKey, colour_of(Colour::Primaries709)),
+                (kCVImageBufferTransferFunctionKey, colour_of(Colour::TransferSrgb)),
+                (kCVImageBufferYCbCrMatrixKey, colour_of(Colour::Matrix709)),
+            ] {
+                CVBufferSetAttachment(buffer, key, value, PROPAGATE);
+            }
+            let pts = CMTime { value: self.frame, timescale: hevc_units::FRAME_RATE, flags: VALID, epoch: 0 };
+            self.frame += 1;
+            let mut flags = 0u32;
+            let status = VTCompressionSessionEncodeFrame(
+                self.raw,
+                buffer,
+                pts,
+                INVALID_TIME,
+                if force_key { self.force_key } else { ptr::null() },
+                ptr::null_mut(),
+                &mut flags,
+            );
+            if status != 0 {
+                return Err(format!("VTCompressionSessionEncodeFrame: OSStatus {status}"));
+            }
+            Ok(())
+        }
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        // SAFETY: invalidating waits out the output callback, so the
+        // context is free to go after it.
+        unsafe {
+            VTCompressionSessionInvalidate(self.raw);
+            release(self.raw);
+            release(self.force_key);
+            drop(Box::from_raw(self.ctx));
+        }
+        if let Some(lent) = self.lent.take() {
+            super::withdraw(&lent);
+        }
+    }
+}
+
+/// A session's pixel buffer pool, lent to the readback worker: each
+/// [`Self::borrow`] is a buffer the rows are written into, then encoded
+/// ([`Session::encode_picture`]). `CVPixelBufferPool` is thread-safe.
+pub(super) struct Lender {
+    pool: CFTypeRef,
+    pub(super) size: (u32, u32),
+}
+
+// SAFETY: a retained CVPixelBufferPool, whose calls are thread-safe.
+unsafe impl Send for Lender {}
+unsafe impl Sync for Lender {}
+
+impl Lender {
+    /// A free buffer from the pool; an error when the pool has none.
+    pub(super) fn borrow(&self) -> Result<Picture, String> {
+        let mut buffer: CFTypeRef = ptr::null();
+        // SAFETY: the pool is retained for the lender's life.
+        let status = unsafe { CVPixelBufferPoolCreatePixelBuffer(ptr::null(), self.pool, &mut buffer) };
+        if status != 0 || buffer.is_null() {
+            return Err(format!("CVPixelBufferPoolCreatePixelBuffer: CVReturn {status}"));
+        }
+        Ok(Picture { buffer, size: self.size })
+    }
+}
+
+impl Drop for Lender {
+    fn drop(&mut self) {
+        // SAFETY: the reference taken in `Session::lend`.
+        unsafe { release(self.pool) }
+    }
+}
+
+/// One pool buffer, owned until it is encoded or dropped.
+pub(super) struct Picture {
+    buffer: CFTypeRef,
+    pub(super) size: (u32, u32),
+}
+
+// SAFETY: a retained CVPixelBuffer, used by one thread at a time.
+unsafe impl Send for Picture {}
+
+impl Picture {
+    /// Writes a tightly packed NV12 picture of the buffer's size into its
+    /// two planes, at their own strides ([`gfx::readback::copy_nv12`]).
+    pub(super) fn fill(&self, mapped: &[u8]) -> Result<(), String> {
+        // SAFETY: the buffer is locked while its planes are written; each
+        // plane is `stride * rows` bytes.
+        unsafe {
+            let status = CVPixelBufferLockBaseAddress(self.buffer, 0);
+            if status != 0 {
+                return Err(format!("CVPixelBufferLockBaseAddress: CVReturn {status}"));
+            }
+            let height = self.size.1 as usize;
+            let plane = |at: usize, rows: usize| {
+                let base = CVPixelBufferGetBaseAddressOfPlane(self.buffer, at);
+                let stride = CVPixelBufferGetBytesPerRowOfPlane(self.buffer, at);
+                (!base.is_null()).then(|| (std::slice::from_raw_parts_mut(base, stride * rows), stride))
+            };
+            let result = match (plane(0, height), plane(1, height / 2)) {
+                (Some((luma, luma_stride)), Some((chroma, chroma_stride))) => {
+                    gfx::readback::copy_nv12(mapped, self.size, luma, luma_stride, chroma, chroma_stride)
+                }
+                _ => Err("a plane of the pool buffer has no base address".to_owned()),
+            };
+            CVPixelBufferUnlockBaseAddress(self.buffer, 0);
+            result
+        }
+    }
+}
+
+impl Drop for Picture {
+    fn drop(&mut self) {
+        // SAFETY: the reference `Lender::borrow` made.
+        unsafe { release(self.buffer) }
+    }
+}

@@ -247,6 +247,45 @@ Every edit of the document is written through the same journal
 always a patch in a package; there is no project the edits go to quietly,
 and no File > Save or Export map for it.
 
+The journal writes each `set` line with a `from`: the value the file held
+(`edit_lines::Walk::element`, read from the tag document's source bytes), so
+a map that holds another value keeps it and the receipt says why. The write
+target is one package; with none chosen it is `scratch`, made on the first
+write (`App::patch_package`), and no picker asks first. Saving a variant, a
+script or a voice line still asks for a package.
+
+#### Packages: the stack, toggles, `.h2pkg`
+
+A package is a folder (`package.toml`, `patches.yaml`, `sources/`). The set
+(`<data>/packages/set.toml`) holds what is off and the load order; a later
+package wins a field, and two packages that set the same field over maps
+they share are listed on both patches (`package_stack::overrides`). Turning
+a package or a patch on or off rewrites the set (or the patch's `on`),
+rebuilds what its patches lower to, and answers which maps it reaches and
+how many of its patches are `live` and how many `reload`
+(`App::changed_package`). The game keeps what it has until its map is read
+again, so each changed patch waits (`PatchState::waiting`) and the bar's
+**Reload map** clears them.
+
+A package travels as a folder, a `.h2pkg` or through Live. The archive
+(`workspace::h2pkg`) is `H2PKG 1` then, per file, `file <bytes> <sha256>
+<path>` and the bytes: the manifest, the lock, `patches.yaml` and the
+files the manifest names. It holds text and our own sources only: a path
+out of the package, a cache map, a `.h2tag`, disc files, model weights or
+a voice dataset is refused both when it is made and when it is read, and so
+is a file the tag store holds (`package_doc::exportable`).
+
+Receiving is a preflight before anything is written
+(`archive::read`, `App::patch_preflight`). It refuses an archive that is not
+one, fails a hash, has a lock that is not for its files, a patch list that
+does not read, or the id of a built-in package; and it says, over this
+tree's maps, the patches that apply, are skipped by their guard (`from`) or
+lack their tag, what it requires that is missing, and whether it replaces a
+package. The write (`archive::install`) goes through a staging folder, reads
+the package back and compares the lock, then moves it in and switches it
+off in the set: it is on only when ticked. With the tree's maps present the
+patches are lowered again over them.
+
 ### Projects
 
 A project is a package ([studio-redesign.md](../../apps/studio/studio-redesign.md),

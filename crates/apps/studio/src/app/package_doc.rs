@@ -32,6 +32,8 @@ use super::assets::read_set;
 mod field_patch;
 pub(crate) use field_patch::put_field_patch;
 
+pub(crate) mod archive;
+
 /// The edit target's file under `<data>/packages/`: the package id and a
 /// newline.
 pub const TARGET_FILE: &str = "target.txt";
@@ -1368,8 +1370,10 @@ pub fn build(
     Ok(rows)
 }
 
-/// Export the manifest and only its named files, with a lock for these bytes.
-pub(crate) fn export(data: &Path, store: &Path, id: &str, out: &Path) -> Res {
+/// The local package `id` and its folder, when it may be sent: no file a
+/// package may not hold, nothing the store holds, every named file inside
+/// the folder.
+pub(crate) fn exportable(data: &Path, store: &Path, id: &str) -> Res<(Loaded, PathBuf)> {
     if !valid_slug(id) {
         return Err(Params(format!("invalid package id {id:?}")));
     }
@@ -1389,6 +1393,12 @@ pub(crate) fn export(data: &Path, store: &Path, id: &str, out: &Path) -> Res {
             return Err(Refused(format!("{name:?} is not an exportable package source")));
         }
     }
+    Ok((loaded, dir))
+}
+
+/// Export the manifest and only its named files, with a lock for these bytes.
+pub(crate) fn export(data: &Path, store: &Path, id: &str, out: &Path) -> Res {
+    let (loaded, _dir) = exportable(data, store, id)?;
     let failed = |e: std::io::Error| Failed(format!("{}: {e}", out.display()));
     std::fs::create_dir(out).map_err(failed)?;
     let write = || -> std::io::Result<()> {

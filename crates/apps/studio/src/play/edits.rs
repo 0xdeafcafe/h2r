@@ -979,6 +979,8 @@ impl Play {
                         self.own_game(),
                     );
                     self.reload_for_play(app, route)?;
+                    // The map is read again with the packages as they are.
+                    app.map_reloaded();
                 }
             }
             Apply::Keep | Apply::Confirm(_) => unreachable!(),

@@ -103,6 +103,7 @@ mod maps;
 mod model;
 mod modes;
 mod onto;
+pub mod h2pkg;
 pub mod patches;
 pub mod pogo_kit;
 mod primitives;

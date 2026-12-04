@@ -397,6 +397,20 @@ impl Renderer {
     /// the CPU); a size the pass cannot take is read as RGBA. The answer
     /// is told which it got.
     pub fn read_eyes_async(&mut self, answer: crate::stage::EyeAnswer, want: crate::stage::EyeFormat) {
+        self.read_eyes_async_into(answer, want, None);
+    }
+
+    /// [`Self::read_eyes_async`] with a `sink` the NV12 rows are written
+    /// into on the readback worker, straight from the mapped buffer (the
+    /// encoder's pool buffer: no `Vec` between). When it takes them the
+    /// answer carries an empty `Vec`; when it declines, or the read is
+    /// RGBA, the rows are in the `Vec` as ever.
+    pub fn read_eyes_async_into(
+        &mut self,
+        answer: crate::stage::EyeAnswer,
+        want: crate::stage::EyeFormat,
+        sink: Option<Box<dyn gfx::readback::RowSink>>,
+    ) {
         use crate::stage::EyeFormat;
         if self.eyes_ready()
             && self.eyes_reader.as_ref().is_some_and(gfx::readback::PipelinedReader::is_full)
@@ -453,7 +467,7 @@ impl Renderer {
         if format == EyeFormat::Nv12 {
             let pass = self.nv12.get_or_insert_with(|| gfx::nv12::Nv12Pass::new(&self.ctx.device));
             match pass.convert(&self.ctx, stream, &warp) {
-                Ok((buffer, bytes)) => reader.start_buffer_tagged(&self.ctx, buffer, bytes, pose_tag, arrive),
+                Ok((buffer, bytes)) => reader.start_buffer_into(&self.ctx, buffer, bytes, pose_tag, sink.map(|s| (s, read_size)), arrive),
                 Err(e) => arrive(Err(e)),
             }
         } else {
