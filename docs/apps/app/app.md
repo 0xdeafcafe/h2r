@@ -194,14 +194,15 @@ How it is wired (all through `boot::run_hosted` and `boot::Host`, docs/runtime/b
    written.
 
 Bindings are input's defaults plus Enter for A and Backspace for B, so the
-menus work with arrows and Enter. Escape is START.
+menus work with arrows and Enter. Escape is START in gameplay and B (back)
+in a menu ([input.md](../../platform/input/input.md), "Menu keys").
 
 | Key | Pad |
 | --- | --- |
 | Enter or Space | A |
 | Backspace or V | B |
 | E / Q | X / Y |
-| Escape / Tab | Start / Back |
+| Escape / Tab | Start / Back (in a menu Escape is B) |
 | Arrows | D-pad |
 | WASD, mouse (click to capture) | Left stick, look |
 

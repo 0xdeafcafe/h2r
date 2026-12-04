@@ -309,6 +309,31 @@ aim-by-position scheme. Gentler options if it feels bad: smoothing across
 frames, or an acceleration curve. Neither is implemented. There is also no "walk" modifier for half stick
 deflection yet.
 
+#### Menu keys
+
+While a menu owns the pad (`pointer::menu_up`, below) and no text field is
+focused, the keyboard pad (`backend/keyboard.rs`) gives three keys their
+menu meaning in place of their bindings (`bindings::MENU_KEYS`):
+
+| Key | In a menu | In gameplay |
+|---|---|---|
+| Escape | B (back); not Start | its binding (Start by default) |
+| Backspace | B (back) | its binding (none by default; `h2 play` binds it to B) |
+| Enter | A (select) | its binding (none by default; `h2 play` binds it to A) |
+
+Every other key keeps its binding in menus too, so V still goes back and
+Space still selects. A key's meaning is fixed when it goes down and kept
+until it comes up, autorepeat included. Escape held while it opens the
+pause menu stays Start and does not also go back; Escape held while a
+menu closes stays B and does not pause.
+
+A menu key counts as keyboard activity, so it switches the icons to the
+keyboard set, which shows Back as ESC while a menu owns the pad
+([button-icons.md](button-icons.md), "Menu keys"). A focused text field
+(the virtual keyboard, `set_text_target`) takes Enter, Escape and
+Backspace first. `press_control` (a host's own Start or Back button) has
+no menu meaning: Start stays Start.
+
 ### Menu pointer (`pointer.rs`)
 
 Pointers over the game's menus: the host mouse and VR hands, as state the
@@ -322,7 +347,7 @@ window feed writes and the pad read reads. Lock-free (atomics), no backend.
 | scroll | `add_scroll` accumulates notches; `take_scroll` returns and clears them |
 | `motion_seq` | counts position changes |
 | `active()` | the pointer that last moved or was pressed |
-| `menu_up` | a menu owns the screen; set by the pad read, read by the window |
+| `menu_up` | a menu owns the screen; set by the pad read, read by the window, the keyboard pad's menu keys and the button icons |
 
 The window (`apps/app/src/shell.rs`) feeds the mouse only while `menu_up` is
 set, no debug menu is open and the theater player is not playing (Forge and
@@ -394,6 +419,11 @@ motion sees it, that deflection is proportional to mouse speed at 60, 30 and
 --example pads` prints live state for every connected pad, one line per port,
 whenever it changes (`-- --rumble` attempts one rumble on the first pad;
 gilrs on macOS rejects it as unsupported).
+
+`backend::keyboard::menu_tests` covers the menu keys: Escape is B and not
+Start in a menu and Start in gameplay, Enter is A in a menu and counts as
+activity, a key held across a menu change keeps its meaning, a focused
+text field wins, and a host's Start button stays Start.
 
 ## Campaign host configuration
 
