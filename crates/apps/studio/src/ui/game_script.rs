@@ -194,11 +194,15 @@ fn toolbar(ui: &Ui, app: &mut App, dialogs: bool) {
     states::help(
         ui,
         "rules-external",
-        "Each save in VS Code or Zed comes back here, and into the paired game while Reload on \
+        "Each save in VS Code, Cursor or Zed comes back here, and into the paired game while Reload on \
          save is ticked. Edits made here go to the file once you pause. The extension adds \
          checks, completion and the Reload and Run scenario commands; install it with \
          h2 rules editors install.",
     );
+    ui.same_line();
+    if ui.button("Open in Cursor") {
+        open_in_editor(app, Some("cursor"));
+    }
     ui.same_line();
     if ui.button("Open in Zed") {
         open_in_editor(app, Some("zed"));
@@ -307,7 +311,7 @@ fn open_in_editor(app: &mut App, only: Option<&'static str>) {
             app.rules.launched = Some(rules_edit::launch(launches));
             let extension = match only {
                 Some(e) => rules_edit::extension_installed_here(e),
-                None => ["code", "zed"].into_iter().any(rules_edit::extension_installed_here),
+                None => ["code", "cursor", "zed"].into_iter().any(rules_edit::extension_installed_here),
             };
             if extension {
                 app.info(format!("Opening {}", path.display()));

@@ -33,10 +33,10 @@ pub const ZED_EXTENSION: &str = "h2-rules";
 const LSP_TIMEOUT: Duration = Duration::from_secs(10);
 
 const USAGE: &str = "usage: h2 rules editors [status]
-       h2 rules editors install [vscode|zed] [--build]
-  status says whether VS Code and Zed have the extension and whether
+       h2 rules editors install [vscode|cursor|zed] [--build]
+  status says whether VS Code, Cursor and Zed have the extension and whether
   h2 rules lsp and h2 hs lsp start.
-  install puts the extension in VS Code with code --install-extension: the
+  install puts the extension in VS Code and Cursor with --install-extension: the
   newest .vsix in editors/vscode/, else the editors-latest release's, else
   one built there with npm (--build builds first). For Zed it prints the
   steps: Zed installs a dev extension from its command palette.";
@@ -53,7 +53,9 @@ pub fn run(words: &[String]) -> Result<()> {
             }
             "--build" => build = true,
             "status" | "install" if sub.is_none() => sub = Some(w.as_str()),
-            "vscode" | "code" | "zed" if sub == Some("install") && which.is_none() => which = Some(w.as_str()),
+            "vscode" | "code" | "cursor" | "zed" if sub == Some("install") && which.is_none() => {
+                which = Some(if w == "code" { "vscode" } else { w.as_str() });
+            }
             _ => bail!("{USAGE}"),
         }
     }
@@ -61,16 +63,32 @@ pub fn run(words: &[String]) -> Result<()> {
     match sub.unwrap_or("status") {
         "status" => {
             let code_ext = env.code.as_deref().and_then(|c| list_extensions(c).ok());
+            let cursor_ext = env.cursor.as_deref().and_then(|c| list_extensions(c).ok());
             let exe = std::env::current_exe().map_err(|e| e.to_string());
             let lsp = exe.clone().and_then(|exe| lsp_starts(&exe, "rules"));
-            print!("{}", status_text(&env, code_ext.as_deref(), &lsp));
+            print!("{}", status_text(&env, code_ext.as_deref(), cursor_ext.as_deref(), &lsp));
             let hs = exe.and_then(|exe| lsp_starts(&exe, "hs"));
             print!("{}", server_line("h2 hs lsp", &hs));
             Ok(())
         }
         _ => {
-            if which != Some("zed") {
-                install_vscode(&env, build)?;
+            let mut vsix = None;
+            for (name, label, command) in [
+                ("vscode", "VS Code", env.code.as_deref()),
+                ("cursor", "Cursor", env.cursor.as_deref()),
+            ] {
+                if which.is_some_and(|w| w != name) {
+                    continue;
+                }
+                let Some(command) = command else {
+                    println!("{label}: command not found on PATH or in /Applications.");
+                    continue;
+                };
+                let package = match &vsix {
+                    Some(path) => path,
+                    None => vsix.insert(resolve_vsix(&env, build)?),
+                };
+                install_vsix(command, label, package)?;
             }
             if which.is_none_or(|w| w == "zed") {
                 print!("{}", zed_steps(&env));
@@ -87,6 +105,8 @@ pub(crate) struct Env {
     pub editors: Option<PathBuf>,
     /// VS Code's command line.
     pub code: Option<PathBuf>,
+    /// Cursor's command line.
+    pub cursor: Option<PathBuf>,
     /// Zed's command line.
     pub zed: Option<PathBuf>,
     /// Whether Zed has the extension installed.
@@ -106,6 +126,7 @@ impl Env {
         Env {
             editors: editors.canonicalize().ok().filter(|d| d.is_dir()),
             code: find_editor("code", path.as_deref(), home.as_deref(), macos, is_file),
+            cursor: find_editor("cursor", path.as_deref(), home.as_deref(), macos, is_file),
             zed: find_editor("zed", path.as_deref(), home.as_deref(), macos, is_file),
             zed_extension: zed_installed_dir
                 .as_deref()
@@ -137,6 +158,7 @@ pub(crate) fn find_editor(
     if macos {
         let inside = match name {
             "code" => Some("Visual Studio Code.app/Contents/Resources/app/bin/code"),
+            "cursor" => Some("Cursor.app/Contents/Resources/app/bin/cursor"),
             "zed" => Some("Zed.app/Contents/MacOS/cli"),
             _ => None,
         };
@@ -238,42 +260,38 @@ fn download_vsix() -> Result<PathBuf> {
     Ok(path)
 }
 
-fn install_vscode(env: &Env, build: bool) -> Result<()> {
-    let Some(code) = &env.code else {
-        println!(
-            "VS Code: not found (no `code` on PATH or in /Applications). Install it, or run\n  \
-             \"Shell Command: Install 'code' command in PATH\" from its command palette."
-        );
-        return Ok(());
-    };
+fn resolve_vsix(env: &Env, build: bool) -> Result<PathBuf> {
     let dir = env.editors.as_ref().map(|e| e.join("vscode"));
-    let vsix = match (&dir, build) {
-        (Some(dir), true) => build_vsix(dir)?,
+    match (&dir, build) {
+        (Some(dir), true) => build_vsix(dir),
         _ => match dir.as_deref().and_then(local_vsix) {
-            Some(v) => v,
+            Some(v) => Ok(v),
             None => match download_vsix() {
-                Ok(v) => v,
+                Ok(v) => Ok(v),
                 Err(e) => match &dir {
                     Some(dir) => {
                         println!("{e:#}; building it instead");
-                        build_vsix(dir)?
+                        build_vsix(dir)
                     }
-                    None => return Err(e),
+                    None => Err(e),
                 },
             },
         },
-    };
+    }
+}
+
+fn install_vsix(code: &Path, label: &str, vsix: &Path) -> Result<()> {
     println!("{} --install-extension {}", code.display(), vsix.display());
     let status = Command::new(code)
         .args(["--install-extension"])
-        .arg(&vsix)
+        .arg(vsix)
         .arg("--force")
         .status()
         .with_context(|| format!("running {}", code.display()))?;
     if !status.success() {
         bail!("{} --install-extension failed", code.display());
     }
-    println!("VS Code: installed {VSCODE_EXTENSION}. Reload its window to start it.");
+    println!("{label}: installed {VSCODE_EXTENSION}. Reload its window to start it.");
     Ok(())
 }
 
@@ -307,7 +325,12 @@ pub(crate) fn zed_steps(env: &Env) -> String {
 
 /// What `status` prints: each editor and its extension, and the language
 /// server's start.
-pub(crate) fn status_text(env: &Env, code_listing: Option<&str>, lsp: &Result<String, String>) -> String {
+pub(crate) fn status_text(
+    env: &Env,
+    code_listing: Option<&str>,
+    cursor_listing: Option<&str>,
+    lsp: &Result<String, String>,
+) -> String {
     let mut s = String::new();
     match (&env.code, code_listing.and_then(extension_version)) {
         (None, _) => s.push_str("VS Code: not found\n"),
@@ -315,6 +338,17 @@ pub(crate) fn status_text(env: &Env, code_listing: Option<&str>, lsp: &Result<St
         (Some(code), None) => s.push_str(&format!(
             "VS Code: no extension ({}); run h2 rules editors install\n",
             code.display()
+        )),
+    }
+    match (&env.cursor, cursor_listing.and_then(extension_version)) {
+        (None, _) => s.push_str("Cursor: not found\n"),
+        (Some(cursor), Some(v)) => s.push_str(&format!(
+            "Cursor: {VSCODE_EXTENSION} {v} ({})\n",
+            cursor.display()
+        )),
+        (Some(cursor), None) => s.push_str(&format!(
+            "Cursor: no extension ({}); run h2 rules editors install cursor\n",
+            cursor.display()
         )),
     }
     match (&env.zed, env.zed_extension) {
@@ -443,6 +477,7 @@ mod tests {
         Env {
             editors: Some(PathBuf::from("/src/h2recomp/editors")),
             code: code.then(|| PathBuf::from("/usr/local/bin/code")),
+            cursor: None,
             zed: zed.then(|| PathBuf::from("/usr/local/bin/zed")),
             zed_extension,
             zed_installed_dir: Some(PathBuf::from("/home/me/.local/share/zed/extensions/installed")),
@@ -487,19 +522,20 @@ mod tests {
     #[test]
     fn status_says_what_is_installed_and_whether_the_server_starts() {
         let ok = Ok("h2 rules lsp 0.1.0".to_string());
-        let s = status_text(&env(true, true, true), Some("h2recomp.h2-rules@0.1.0\n"), &ok);
+        let s = status_text(&env(true, true, true), Some("h2recomp.h2-rules@0.1.0\n"), None, &ok);
         assert_eq!(
             s,
             "VS Code: h2recomp.h2-rules 0.1.0 (/usr/local/bin/code)\n\
+             Cursor: not found\n\
              Zed: h2-rules installed (/home/me/.local/share/zed/extensions/installed/h2-rules)\n\
              h2 rules lsp: starts (h2 rules lsp 0.1.0)\n"
         );
-        let s = status_text(&env(true, true, false), Some(""), &Err("no answer".into()));
+        let s = status_text(&env(true, true, false), Some(""), None, &Err("no answer".into()));
         assert!(s.contains("VS Code: no extension (/usr/local/bin/code); run h2 rules editors install\n"), "{s}");
         assert!(s.contains("Zed: no extension; run h2 rules editors install zed\n"), "{s}");
         assert!(s.ends_with("h2 rules lsp: does not start: no answer\n"), "{s}");
-        let s = status_text(&env(false, false, false), None, &ok);
-        assert!(s.starts_with("VS Code: not found\nZed: not found\n"), "{s}");
+        let s = status_text(&env(false, false, false), None, None, &ok);
+        assert!(s.starts_with("VS Code: not found\nCursor: not found\nZed: not found\n"), "{s}");
         assert_eq!(server_line("h2 hs lsp", &Ok("h2 hs lsp 0.1.0".into())), "h2 hs lsp: starts (h2 hs lsp 0.1.0)\n");
     }
 

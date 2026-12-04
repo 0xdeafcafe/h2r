@@ -1,4 +1,4 @@
-# Game type scripts in VS Code and Zed
+# Game type scripts in VS Code, Cursor and Zed
 
 Status: Built. The extensions have not been through a person's install
 on a clean machine; see "Not verified".
@@ -19,14 +19,14 @@ out as a working copy (see "HaloScript"), and their commands talk to a
 running Studio (see "Commands that talk to Studio").
 
 A game type script (a `.rules` file in the
-[rules language](rules-engine.md#the-language)) is written in VS
-Code or Zed. Both start our language server, `h2 rules lsp`, which answers
-every request from `rules::ide`, the same module Studio's script window and
-Live's `POST /v1/rules/ide` use. Each extension also highlights on its own,
-so a file reads well before the server starts. Studio's **Open in VS
-Code** and **Open in Zed** open the script there, each save comes back
-into Studio and the paired game, and Studio's edits go to the file
-([editor-guide.md, "Scripts in VS Code and Zed"](../../apps/studio/guide/editor-guide.md#scripts-in-vs-code-and-zed)).
+[rules language](rules-engine.md#the-language)) can be written in VS Code,
+Cursor or Zed. Each starts `h2 rules lsp`, which uses the same `rules::ide`
+module as Studio's script window and Live's `POST /v1/rules/ide`. The
+extensions highlight code before the server starts.
+
+Studio opens scripts in any of the three editors. Each save comes back into
+Studio and the paired game, and Studio's edits go to the file.
+[Studio editor guide](../../apps/studio/guide/editor-guide-variants.md#scripts-in-vs-code-and-zed)
 
 ## Install
 
@@ -40,13 +40,16 @@ into Studio and the paired game, and Studio's edits go to the file
      `editors-latest` release (`EDITORS_RELEASE`), else builds one there
      with npm, and runs `code --install-extension <vsix> --force`.
      `--build` builds with npm first (`npm ci`, then `vsce package`).
+   - **Cursor**: the same VSIX is installed with `cursor --install-extension`;
+     `h2 rules editors install cursor` selects it alone. Cursor starts both
+     language servers for `.rules` and `.hsc`.
    - **Zed**: Zed installs a dev extension from its command palette only,
      so the command prints the steps: install Rust with rustup (Zed builds
      the extension itself, for WebAssembly), run **zed: install dev
      extension**, and pick `editors/zed`.
    - `h2 rules editors install vscode` or `install zed` does one.
-3. Run `h2 rules editors status`: whether VS Code has
-   `h2recomp.h2-rules` (from `code --list-extensions --show-versions`),
+3. Run `h2 rules editors status`: whether VS Code and Cursor have
+   `h2recomp.h2-rules` (from each editor's `--list-extensions --show-versions`),
    whether Zed has `h2-rules` (in `extensions/installed/` under Zed's data
    directory), and whether `h2 rules lsp` and `h2 hs lsp` each answer
    `initialize` within ten seconds.
@@ -133,7 +136,7 @@ and the Zed queries.
 
 ## HaloScript
 
-Studio's **Open in VS Code** and **Open in Zed** on the Scripts tab write
+Studio's **Open in VS Code**, **Open in Cursor** and **Open in Zed** on the Scripts tab write
 the open map's globals and scripts to `<data>/scripts/<map>/<map>.hsc`,
 with a context file, `h2hs.json`, beside it
 ([editor-guide.md, "Scripts in VS Code and Zed"](../../apps/studio/guide/editor-guide.md#scripts-in-vs-code-and-zed)).

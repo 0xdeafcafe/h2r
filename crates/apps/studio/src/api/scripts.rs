@@ -94,9 +94,9 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SCRIPT_EXTERNAL,
-        "Write every script and global of the open map to the working copy (<data root>/scripts/<map>/<map>.hsc, with the h2hs.json context h2 hs lsp checks it against; a copy holding edits is kept) and open it in VS Code (editor code), Zed (zed) or any editor (auto, the default) at definition name (default: the one shown). launch false only answers the file and the commands that would open it. REFUSED when launching and no such editor is found",
-        r#"{"name?":"string","editor?":"code|zed|auto","launch?":"boolean"}"#,
-        r#"{"path":"string","context":"string","line":"integer","editor":"code|zed|auto","commands":"[{program,args,line}]","launched":"boolean","working":"object (script.working's answer)"}"#,
+        "Write every script and global of the open map to the working copy (<data root>/scripts/<map>/<map>.hsc, with the h2hs.json context h2 hs lsp checks it against; a copy holding edits is kept) and open it in VS Code (editor code), Cursor (cursor), Zed (zed) or any editor (auto, the default) at definition name (default: the one shown). launch false only answers the file and the commands that would open it. REFUSED when launching and no such editor is found",
+        r#"{"name?":"string","editor?":"code|cursor|zed|auto","launch?":"boolean"}"#,
+        r#"{"path":"string","context":"string","line":"integer","editor":"code|cursor|zed|auto","commands":"[{program,args,line}]","launched":"boolean","working":"object (script.working's answer)"}"#,
         r#"{"name":"main","launch":false}"#,
     ),
     def(

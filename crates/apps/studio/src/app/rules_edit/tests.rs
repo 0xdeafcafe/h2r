@@ -436,6 +436,7 @@ fn open_in_editor_tries_an_editor_with_the_extension_then_the_users_editors() {
             "subl -w /s/x.rules",
             // vim needs a terminal: passed over.
             "/bin/code /s/x.rules",
+            "/bin/cursor /s/x.rules",
             "open -t /s/x.rules",
         ]
     );
@@ -444,7 +445,7 @@ fn open_in_editor_tries_an_editor_with_the_extension_then_the_users_editors() {
     let got = editor_launches(file, env, bin, |_| false, true);
     assert_eq!(
         describe(got),
-        ["subl -w /s/x.rules", "/bin/code /s/x.rules", "/bin/zed /s/x.rules", "open -t /s/x.rules"]
+        ["subl -w /s/x.rules", "/bin/code /s/x.rules", "/bin/cursor /s/x.rules", "/bin/zed /s/x.rules", "open -t /s/x.rules"]
     );
 
     // An extension in an editor that is not found counts for nothing;
@@ -458,7 +459,7 @@ fn open_in_editor_tries_an_editor_with_the_extension_then_the_users_editors() {
     let got = editor_launches(file, env, bin, |e| e == "code", true);
     assert_eq!(
         describe(got),
-        ["/bin/code /s/x.rules", "code --wait /s/x.rules", "/bin/zed /s/x.rules", "open -t /s/x.rules"]
+        ["/bin/code /s/x.rules", "code --wait /s/x.rules", "/bin/cursor /s/x.rules", "/bin/zed /s/x.rules", "open -t /s/x.rules"]
     );
 
     // Where each editor keeps the extension.
@@ -471,6 +472,9 @@ fn open_in_editor_tries_an_editor_with_the_extension_then_the_users_editors() {
         }
     };
     assert!(extension_installed("code", home, true, |_| false, vscode));
+    assert!(extension_installed("cursor", home, true, |_| false, |dir| {
+        if dir == Path::new("/home/me/.cursor/extensions") { vec!["h2recomp.h2-rules-0.1.0".into()] } else { Vec::new() }
+    }));
     assert!(!extension_installed("code", home, true, |_| false, |_| Vec::new()));
     let zed_mac = |p: &Path| p == Path::new("/home/me/Library/Application Support/Zed/extensions/installed/h2-rules");
     assert!(extension_installed("zed", home, true, zed_mac, |_| Vec::new()));
@@ -675,6 +679,7 @@ fn vs_code_and_zed_open_the_file_at_the_line() {
         [
             "/bin/code -g /s/x.rules:12:3",
             "subl -w /s/x.rules",
+            "/bin/cursor -g /s/x.rules:12:3",
             "/bin/zed /s/x.rules:12:3",
             "open -t /s/x.rules",
         ]
@@ -693,6 +698,8 @@ fn vs_code_and_zed_open_the_file_at_the_line() {
     assert_eq!(goto_args("code", "/f", None), ["/f"]);
     assert_eq!(goto_args("vim", "/f", Some((2, 1))), ["/f"]);
     assert_eq!(editor_param("vscode"), Ok(Some("code")));
+    assert_eq!(editor_param("cursor"), Ok(Some("cursor")));
+    assert_eq!(goto_args("cursor", "/f", Some((2, 1))), ["-g", "/f:2:1"]);
     assert_eq!(editor_param("zed"), Ok(Some("zed")));
     assert_eq!(editor_param("auto"), Ok(None));
     assert!(editor_param("emacs").is_err());
