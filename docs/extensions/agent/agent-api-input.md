@@ -739,6 +739,46 @@ h2 agent vr.rig
 h2 agent vr.capture '{"view":"left","out":"/tmp/left.png"}'
 ```
 
+#### `vr.cull_snapshot`: the eyes, the cull camera and the counts of one draw
+
+`vr.cull_snapshot {frames?, count?}` (read) answers the newest two-eye draws
+from a ring of the last 120 (`native_render::cull_snapshot`, written by
+`frame_graph::walk_eyes` for every stereo and headset draw), newest first,
+so a call just after a glitch still holds it. `frames` is how many (default
+8). `count: true` turns on the per-eye object counts for the draws that
+follow, `false` turns them off, absent leaves them; draws made before
+counting began carry no counts. Without counting, a draw costs the ring's
+copy of a few cameras and nothing more. The reply is `{counting, held,
+capacity, frames}`; each frame holds, for one draw:
+
+| field | meaning |
+|---|---|
+| `seq`, `map_epoch`, `frame`, `tick` | draw number since start; the scene's id (`frame` is the presents before it) |
+| `pose_epoch`, `pose_id`, `pose_time`, `head_q`, `head_p` | the headset pose drawn (null in a stereo draw derived from the camera) |
+| `eyes[0..2]` | left, right: `camera` (position, forward, up, vertical `fov`, near, far), `xr_fov` (the headset's `[left, right, up, down]`), `counts` |
+| `scene_camera`, `sealed_camera` | the camera the eyes stand on; the one the scene was sealed with |
+| `gather_eyes` | the eyes the scene's gather was made from, when it carries them |
+| `cull_camera`, `cull_is_cover` | the camera every frustum test of the draw read; the cover of both eyes in a headset draw |
+| `visibility` | `rust` or `guest`: who made the gather's lists |
+
+`counts` is a CPU recount over the view's instances: `objects` the scene
+carries, `in_eye` the eye's own frustum sees, `kept` the cull camera keeps
+(`culled` is the rest), `wrongly_culled` seen by the eye and dropped by the
+cull camera (0 when the cull is right), and the view's visible `clusters`
+and `gathered_objects`. It is not the GPU's cull (which reads back only by
+blocking), so it names an eye/cull-camera mismatch, not the GPU's own
+occlusion.
+
+```sh
+h2 agent vr.cull_snapshot '{"count":true,"frames":1}'   # turn counting on
+h2 agent vr.cull_snapshot '{"frames":20}'               # after the glitch
+```
+
+Types `VrCullSnapshotParams`, `VrCullSnapshotReply`, `VrCullFrame` in
+`crates/extensions/agent-proto/src/vr.rs`; the method in
+`crates/extensions/game/src/head_look_glue.rs`, the wire assembly in
+`crates/extensions/game/src/vr_cull_snapshot.rs`.
+
 #### `vr.scale` and `vr.scale.set`: the VR world scale
 
 `vr.scale` (read-only, no params) answers `{scale, unit_m, min, max}`: the

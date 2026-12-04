@@ -92,6 +92,92 @@ pub struct VrHandsReply {
     pub rumble: [u16; 2],
 }
 
+/// `vr.cull_snapshot`'s params.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct VrCullSnapshotParams {
+    /// How many of the newest draws to return, newest first; 0 is 8, and
+    /// more than the ring (120) is the ring.
+    pub frames: usize,
+    /// `true` starts counting each eye's objects on the draws that follow
+    /// (a CPU recount over the view's instances), `false` stops it; absent
+    /// leaves it as it is. Draws made before counting began carry no counts.
+    pub count: Option<bool>,
+}
+
+/// One eye of a recorded draw.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct VrCullEye {
+    /// The eye as drawn (`reticle_ndc` is not tracked here and is null).
+    pub camera: VrEyeCamera,
+    /// The headset's field of view for the eye, `[left, right, up, down]`
+    /// radians; null in a stereo draw derived from the camera.
+    pub xr_fov: Option<[f32; 4]>,
+    /// Null when counting was off for the draw.
+    pub counts: Option<VrCullCounts>,
+}
+
+/// What an eye's cull did to the view's objects.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct VrCullCounts {
+    /// Objects the view's scene carries.
+    pub objects: u32,
+    /// Of those, the ones the eye's own frustum sees.
+    pub in_eye: u32,
+    /// The ones the draw's cull camera keeps (drawn).
+    pub kept: u32,
+    /// `objects - kept`.
+    pub culled: u32,
+    /// Seen by the eye and dropped by the cull camera: should be 0.
+    pub wrongly_culled: u32,
+    /// The view's visible clusters, and the objects of its gather.
+    pub clusters: u32,
+    pub gathered_objects: u32,
+}
+
+/// One two-eye draw.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct VrCullFrame {
+    /// Two-eye draws since the process started, from 1.
+    pub seq: u64,
+    pub map_epoch: u64,
+    /// The scene's frame (the presents before it) and tick.
+    pub frame: u64,
+    pub tick: u32,
+    /// The headset pose drawn (epoch, id, time); null in a stereo draw.
+    pub pose_epoch: Option<u32>,
+    pub pose_id: Option<u64>,
+    pub pose_time: Option<i64>,
+    /// The head's orientation `[x, y, z, w]` and position, metres.
+    pub head_q: Option<[f32; 4]>,
+    pub head_p: Option<[f32; 3]>,
+    /// The camera the eyes stand on, and the one the scene was sealed with.
+    pub scene_camera: VrEyeCamera,
+    pub sealed_camera: Option<VrEyeCamera>,
+    /// The eyes the scene's gather was made from, when it carries them.
+    pub gather_eyes: Option<[VrEyeCamera; 2]>,
+    /// The camera every frustum test of the draw read.
+    pub cull_camera: VrEyeCamera,
+    /// The cull camera is the cover of both eyes (headset draws).
+    pub cull_is_cover: bool,
+    /// Who made the gather's lists: `rust` or `guest`; null without one.
+    pub visibility: Option<String>,
+    /// Left, then right.
+    pub eyes: Vec<VrCullEye>,
+}
+
+/// `vr.cull_snapshot`'s reply.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct VrCullSnapshotReply {
+    /// Counting is on for the draws that follow.
+    pub counting: bool,
+    /// Draws the ring holds, and its capacity.
+    pub held: u32,
+    pub capacity: u32,
+    /// The newest draws, newest first.
+    pub frames: Vec<VrCullFrame>,
+}
+
 /// `vr.scale.set`: set the VR world scale. Values outside 0.5 to 2 are
 /// clamped; the reply says what is in force.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
