@@ -1418,8 +1418,8 @@ struct Stepped<'a, 'g> {
     smooth_after: Option<usize>,
     grade_after: Option<usize>,
     /// The map's cloud layer, and the game views it draws over (by their last op).
-    clouds: Option<<CLOUDTY>>,
-    cloud_views: Vec<(usize, <VIEWTY>)>,
+    clouds: Option<frame_types::sky_clouds::SkyClouds>,
+    cloud_views: Vec<(usize, u8)>,
 }
 
 impl<'a, 'g> Stepped<'a, 'g> {
