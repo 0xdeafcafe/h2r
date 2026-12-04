@@ -6,6 +6,7 @@
 //! back to [`App`] as [`Action`]s.
 
 mod bar;
+mod chain_row;
 mod console;
 pub mod interact;
 pub mod browser;
@@ -469,6 +470,7 @@ impl Studio {
         let focus_game = self.focus_game;
         let bar_span = span("ui.bar");
         let bar_command = bar::draw(ui, app, &mut self.play, &self.fonts, &mut actions);
+        bar::chain(ui, app, &self.fonts);
         drop(bar_span);
         let reset = self.dockspace(ui, bar::height());
         self.hint = None;

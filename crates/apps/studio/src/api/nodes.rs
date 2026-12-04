@@ -4,13 +4,16 @@
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
-use super::{P, Reply, err};
+use std::sync::Arc;
+
+use super::{P, Reply, RpcError, err};
 use crate::app::App;
+use crate::app::frame;
 use crate::app::graph::{Address, DEFAULT_LIMIT, Index};
 
-pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
-    let address = Address::parse(p.str("address")?).map_err(|e| err(code::INVALID_PARAMS, e))?;
-    let index = app.index().map_err(|n| {
+/// The Index, or the NOT_YET that says how far its build is.
+pub(super) fn index_of(app: &mut App) -> Result<Arc<Index>, RpcError> {
+    app.index().map_err(|n| {
         let mut e = err(
             code::NOT_YET,
             match n.0["state"].as_str() {
@@ -24,11 +27,17 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
         );
         e.data = Some(json!({"index": n.0}));
         e
-    })?;
+    })
+}
+
+pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
+    let address = Address::parse(p.str("address")?).map_err(|e| err(code::INVALID_PARAMS, e))?;
+    let index = index_of(app)?;
     match method {
         m::NODE_RESOLVE => Ok(resolve(&index, &address)),
         m::NODE_LINKS => links(&index, &address, p),
         m::NODE_REACH => Ok(reach(&index, &address)),
+        m::NODE_PEEK => peek(app, &index, &address, p),
         _ => Err(err(code::METHOD_NOT_FOUND, format!("no method {method}"))),
     }
 }
@@ -150,4 +159,22 @@ fn reach(ix: &Index, a: &Address) -> Value {
         v["variants"] = variants(ix, key);
     }
     v
+}
+
+/// `node.peek`: what a click would open, with the edit scope the chain (or
+/// `from`) gives it. The chain does not move.
+fn peek(app: &App, ix: &Index, a: &Address, p: &P) -> Reply {
+    let from = p.opt_str("from")?;
+    if let Some(f) = from
+        && !matches!(f, "level" | "repository")
+    {
+        return Err(err(
+            code::INVALID_PARAMS,
+            format!("from: {f:?} is not level or repository"),
+        ));
+    }
+    let level = app.loaded_map();
+    let scope = frame::scope_for(&app.frame.chain, level, from);
+    let package = app.edit_target();
+    Ok(frame::peek(a, Some(ix), &scope, package.as_deref(), level))
 }
