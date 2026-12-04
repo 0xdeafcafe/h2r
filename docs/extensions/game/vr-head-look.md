@@ -227,12 +227,12 @@ Every decision a frame makes about what is in view, and the camera it
 reads while a headset pose is held. Two volumes serve them: the gather's
 cover, taken when the scene is built from the pose latched then and
 widened by the head margin (`HEAD_MARGIN`, 10 degrees) for the turn
-until the present; and the walk's cover (`immersive::WalkEyes::cull`, made once a draw by
+until the present, plus the reprojection margin (below); and the walk's cover (`immersive::WalkEyes::cull`, made once a draw by
 `immersive::begin_eye_draw` in `frame_graph::walk_eyes`, beside the
 unwidened cover the cascades fit, and read through
 `immersive::cull_camera_or`), the cover of the eyes as drawn (their
-tracked poses and overscanned fields) widened by `CULL_MARGIN` (2
-degrees). Each cover's near plane goes through the nearer eye
+tracked poses and overscanned fields) widened by the reprojection margin.
+Each cover's near plane goes through the nearer eye
 (`immersive::cover`, never nearer than `COVER_NEAR_FLOOR`), so nothing
 between the eyes and the retail near distance is cut.
 
@@ -243,10 +243,30 @@ between the eyes and the retail near distance is cut.
 | Nearby shadow casters (`nearby_casters::extract`, `scene_step::caster_camera`) | the gather's cover; flat play keeps the view's camera |
 | The world's parts chosen on the CPU (`native_world_glue::display_section_parts`, the `select` camera `scene_step::game_record` hands `native_world::draw_scene`) | the gather's cover |
 | The world's GPU frustum cull (`WorldPass::record`) and the decorators' (`DecoratorPass::encoded`) | the walk's cover |
+| The fixed stage's and the guest parts' cull (`GpuWorld::prepare`, `select_parts`, `culled_selection_draws`), the layer cull (`culled_layer_draws`) and the decorator dispatch (`culled_decorators`) | `GpuWorld::cull_frustum`: the walk's cover for an eye's camera (`immersive::cull_camera_for`), the camera's own for any other; the occlusion test keeps the eye's view projection |
 | Their occlusion test against the depth pyramid | the walking eye's camera (`immersive::walking_camera`, the eye or scope ring being drawn): the pyramid is that eye's depth, and its rows are the eye camera's with no display factor |
 | The sun's cascades (`GpuWorld::sun_frame`) | the walking eye's camera: the cascades are fitted to the depth slices that eye's pixels pick |
-| The models' instance cull (`model_gpu::prepare`), lights' passes, particles, ribbons, reflections | the eye's camera from the walk's camera table: each draws with that camera, so its own frustum is exact |
+| The models' instance cull (`model_gpu::prepare`) | the walk's cover for an eye's camera (`immersive::cull_camera_for`) |
+| Lights' passes, particles, ribbons, reflections | the eye's camera from the walk's camera table: a light's choice ranks by the eyes' projected size and no frustum drops a light, and the rest draw with that camera |
 | Decorator distance (`in_range`) and sun tile size (`view_diameter`) | the sealed camera's position: a distance measure, not a view test |
+
+The reprojection margin. The headset shows each picture at a head pose
+newer than the one it was drawn from (timewarp, 60 to 100 ms on the
+Quest), which reveals the area just past the drawn frustum. The margin
+is the head's angular speed times `cull.latency_ms`, within
+`cull.floor_deg` and `cull.ceiling_deg` (`vr_tuning::Cull`;
+`content/vr/tuning.vr.yaml`; 100 ms, 2 and 25 degrees):
+`immersive::reprojection_margin`. The speed is the turn between the
+last two published poses (`immersive::HeadSpeed`, read at `set_sample`
+from `Sample::received_at`), held at its peak and let go over 150 ms, so
+a flick keeps its margin through the pause after it. `begin_eye_draw`
+widens the walk's cover by it (`camera::margin_camera_clamped`, which
+holds a large margin short of 88 degrees a side instead of refusing it),
+and `game_record` adds it to `HEAD_MARGIN` for the gather, so the
+clusters, portals and objects listed hold what the eyes turned that far
+would show. The cull cover contains both eyes' frusta exactly, whatever
+their asymmetric fields and eye separation (`cover`, pinned by
+`the_cover_holds_both_asymmetric_eye_frusta_to_their_corners`).
 
 No headset test reads the retail camera: it is the unit's eye, which
 hand aim turns with the hand, not where the head looks. Flat play reads
@@ -1209,6 +1229,7 @@ runs unchanged.
 | `haptics` | the pitch band, gate, rumble tones and floor | `input::haptics` |
 | `bench` | the desktop test headset's eye separation and field of view | `game_vr::head_pose_server` |
 | `chase_look` | a chase camera's deadzone and swing | `game_vr::head_pose_server` |
+| `cull` | the reprojection latency and the floor and ceiling of the cull margin | `native_render::immersive` (`reprojection_margin`) |
 | `hand_pose` | the grip's place with no weapon root, the fist of a weapon with no grip | `native_render::hand_pose` |
 
 Each reader calls `vr_tuning::get()` where it uses a value, so a change reaches

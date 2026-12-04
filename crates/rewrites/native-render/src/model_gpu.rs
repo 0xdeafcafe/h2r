@@ -416,7 +416,8 @@ impl GpuModels {
         objects: &[ObjectInput<'_>],
     ) -> &FrameObjects {
         let view_proj = camera.view_projection();
-        let frustum = Frustum::from_view_projection(&view_proj);
+        // An eye's objects are kept by the draw's cull cover, not the eye alone.
+        let frustum = Frustum::from_view_projection(&crate::immersive::cull_camera_for(*camera).view_projection());
         let models = &self.models;
         self.current = pack(&|i: u32| models.get(i as usize).map(|m| &m.model), objects, Some(&frustum));
         let l = self.lighting;

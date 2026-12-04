@@ -449,7 +449,16 @@ pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera,
         };
         // The head's motion since the seal (`head_present`) draws within a
         // margin: the gather covers whatever turn the presents may take.
-        let gather_camera = if head_view || cover.is_some() {
+        // A headset's gather adds the reprojection margin (head speed times
+        // the timewarp's latency, `immersive::current_margin`) to the
+        // present's own, so the clusters, portals and objects it lists hold
+        // what the eyes turned that far would show.
+        let gather_camera = if cover.is_some() {
+            native_render::camera::margin_camera_clamped(
+                gather_camera,
+                native_render::camera::HEAD_MARGIN + native_render::immersive::current_margin(),
+            )
+        } else if head_view {
             native_render::camera::margin_camera(gather_camera, native_render::camera::HEAD_MARGIN)
         } else {
             gather_camera

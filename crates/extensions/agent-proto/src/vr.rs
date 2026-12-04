@@ -128,7 +128,11 @@ pub struct VrCullCounts {
     pub kept: u32,
     /// `objects - kept`.
     pub culled: u32,
-    /// Seen by the eye and dropped by the cull camera: should be 0.
+    /// Of those, the ones the eye shows or the headset's reprojection may
+    /// reveal within the draw's margin.
+    pub in_margin: u32,
+    /// Shown by the eye or revealable within the margin, and dropped by the
+    /// cull camera: should be 0.
     pub wrongly_culled: u32,
     /// The view's visible clusters, and the objects of its gather.
     pub clusters: u32,
@@ -160,6 +164,10 @@ pub struct VrCullFrame {
     pub cull_camera: VrEyeCamera,
     /// The cull camera is the cover of both eyes (headset draws).
     pub cull_is_cover: bool,
+    /// The reprojection margin the cull cover was widened by (radians) and
+    /// the head speed it came from (radians a second); 0 in a stereo draw.
+    pub margin_rad: f32,
+    pub head_speed_rad_s: f32,
     /// Who made the gather's lists: `rust` or `guest`; null without one.
     pub visibility: Option<String>,
     /// Left, then right.

@@ -758,13 +758,15 @@ capacity, frames}`; each frame holds, for one draw:
 | `eyes[0..2]` | left, right: `camera` (position, forward, up, vertical `fov`, near, far), `xr_fov` (the headset's `[left, right, up, down]`), `counts` |
 | `scene_camera`, `sealed_camera` | the camera the eyes stand on; the one the scene was sealed with |
 | `gather_eyes` | the eyes the scene's gather was made from, when it carries them |
-| `cull_camera`, `cull_is_cover` | the camera every frustum test of the draw read; the cover of both eyes in a headset draw |
+| `cull_camera`, `cull_is_cover` | the camera every frustum test of the draw read; the cover of both eyes, widened by the reprojection margin, in a headset draw |
+| `margin_rad`, `head_speed_rad_s` | the reprojection margin the cover was widened by and the head speed it came from (0 in a stereo draw) |
 | `visibility` | `rust` or `guest`: who made the gather's lists |
 
 `counts` is a CPU recount over the view's instances: `objects` the scene
 carries, `in_eye` the eye's own frustum sees, `kept` the cull camera keeps
-(`culled` is the rest), `wrongly_culled` seen by the eye and dropped by the
-cull camera (0 when the cull is right), and the view's visible `clusters`
+(`culled` is the rest), `in_margin` those the eye shows or the headset's reprojection may reveal
+(the eye turned by up to `margin_rad`), `wrongly_culled` the ones of
+`in_margin` the cull camera dropped (0 when the cull is right), and the view's visible `clusters`
 and `gathered_objects`. It is not the GPU's cull (which reads back only by
 blocking), so it names an eye/cull-camera mismatch, not the GPU's own
 occlusion.

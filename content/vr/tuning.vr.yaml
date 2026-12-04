@@ -88,6 +88,15 @@ bench:
   ipd_m: 0.064
   fov: [-0.92, 0.92, 0.85, -0.85]
 
+# How far past the drawn eyes every cull reaches. The headset shows a picture
+# at a head pose latency_ms newer than the one it was drawn from, so the cover
+# of both eyes grows by head turn speed x latency_ms, within floor_deg and
+# ceiling_deg.
+cull:
+  latency_ms: 100.0
+  floor_deg: 2.0
+  ceiling_deg: 25.0
+
 # A chase camera's look from the head's yaw.
 chase_look:
   deadzone_deg: 15.0

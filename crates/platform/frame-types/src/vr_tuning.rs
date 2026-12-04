@@ -36,6 +36,7 @@ pub struct VrTuning {
     pub bench: Bench,
     pub chase_look: ChaseLook,
     pub hand_pose: HandPose,
+    pub cull: Cull,
 }
 
 impl Default for VrTuning {
@@ -51,6 +52,7 @@ impl Default for VrTuning {
             bench: Bench::default(),
             chase_look: ChaseLook::default(),
             hand_pose: HandPose::default(),
+            cull: Cull::default(),
         }
     }
 }
@@ -97,6 +99,9 @@ impl VrTuning {
             ("haptics.min_freq", self.haptics.min_freq),
             ("haptics.max_freq", self.haptics.max_freq),
             ("bench.ipd_m", self.bench.ipd_m),
+            ("cull.latency_ms", self.cull.latency_ms),
+            ("cull.floor_deg", self.cull.floor_deg),
+            ("cull.ceiling_deg", self.cull.ceiling_deg),
         ];
         for (name, v) in positive {
             if !(v.is_finite() && v > 0.0) {
@@ -117,6 +122,12 @@ impl VrTuning {
         }
         if !(a.beta.is_finite() && a.beta >= 0.0) {
             return Err(format!("hand_aim.beta must be 0 or more, not {}", a.beta));
+        }
+        if self.cull.floor_deg > self.cull.ceiling_deg {
+            return Err("cull.floor_deg is above ceiling_deg".into());
+        }
+        if self.cull.ceiling_deg >= 60.0 {
+            return Err(format!("cull.ceiling_deg must be under 60, not {}", self.cull.ceiling_deg));
         }
         if self.haptics.min_freq > self.haptics.max_freq {
             return Err("haptics.min_freq is above max_freq".into());
@@ -344,6 +355,27 @@ impl Default for Bench {
     }
 }
 
+/// How far past the drawn eyes the draw's culls reach: the headset shows
+/// the picture at a head pose newer than the one drawn
+/// (`native_render::immersive::reprojection_margin`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Cull {
+    /// Milliseconds between the pose a picture is drawn from and the one the
+    /// headset's timewarp shows it at.
+    pub latency_ms: f32,
+    /// The least margin, degrees, on every side: the box tests' rounding.
+    pub floor_deg: f32,
+    /// The most margin, degrees, however fast the head turns.
+    pub ceiling_deg: f32,
+}
+
+impl Default for Cull {
+    fn default() -> Self {
+        Self { latency_ms: 100.0, floor_deg: 2.0, ceiling_deg: 25.0 }
+    }
+}
+
 /// A chase camera's look from the head's yaw.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -429,6 +461,7 @@ mod tests {
         assert_eq!((h.heavy_freq, h.light_freq, h.rumble_floor), (35.0, 90.0, 0.02));
         assert_eq!((t.bench.ipd_m, t.bench.fov), (0.064, [-0.92, 0.92, 0.85, -0.85]));
         assert_eq!((t.chase_look.deadzone_deg, t.chase_look.k), (15.0, 0.3));
+        assert_eq!((t.cull.latency_ms, t.cull.floor_deg, t.cull.ceiling_deg), (100.0, 2.0, 25.0));
         assert_eq!(t.hand_pose.grip_in_camera, [0.13, -0.05, -0.06]);
         assert_eq!(t.hand_pose.typical_fist_cm, [-1, -4, -3]);
     }

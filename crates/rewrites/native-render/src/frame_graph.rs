@@ -1190,10 +1190,11 @@ fn record_cull_snapshot(
     let scene = &frame.scene;
     let cull = crate::immersive::cull_camera_or(*camera);
     let counting = armed();
+    let margin = crate::immersive::walk_eyes().map_or(0.0, |w| w.margin);
     let eye = |n: usize| EyeRecord {
         camera: pair[n],
         xr_fov: immersive.map(|p| p.eyes[n].2),
-        counts: counting.then(|| count_view(scene, view, &pair[n], &cull)).flatten(),
+        counts: counting.then(|| count_view(scene, view, &pair[n], &cull, margin)).flatten(),
     };
     let v = scene.views.iter().enumerate().find(|(_, v)| v.key.kind == ViewKind::Game && v.key.view == view);
     push(Record {
@@ -1208,6 +1209,8 @@ fn record_cull_snapshot(
         gather_eyes: v.and_then(|(_, v)| v.eyes),
         cull_camera: cull,
         cull_is_cover: immersive.is_some(),
+        margin,
+        head_speed: crate::immersive::head_angular_speed(),
         visibility: v.and_then(|(i, _)| scene.cluster_gathers.get(i)?.as_ref()).map(|g| g.source.name()),
         eyes: [eye(0), eye(1)],
     });
