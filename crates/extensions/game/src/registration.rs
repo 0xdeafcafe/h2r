@@ -35,6 +35,14 @@ use crate::{
     skulls_mp, snapshot_probe, telemetry, touch_glue, ui, ui_back, ui_watch, variant_ext, variant_page, variant_weapons, xapi_glue,
 };
 
+/// Registers the leaf features' screens with the kit's registry
+/// (`crate::ui_kit::screens::register`), so the kit names none of them.
+/// [`register_core_film`] calls it before any screen is looked up.
+pub fn register_screens() {
+    crate::theater_ui::register_screens();
+    crate::forge_screens::register_screens();
+}
+
 /// The light host's switch defaults.
 pub fn profile_switches(mut switches: hooks::Switches, light: bool) -> hooks::Switches {
     if light {
@@ -198,6 +206,7 @@ pub fn register_core_film(
     let sources = editor.zip(i.vfs.as_ref()).map(|(handle, vfs)| {
         Arc::new(crate::loaded_map::EditorSources::new(vfs, handle))
     });
+    register_screens();
     let rt: &Runtime = i.rt;
     // These runtime overrides are installed outside the hook plan, but
     // their guest callees must be visible to the image lift.

@@ -22,7 +22,7 @@ use crate::ui_kit::view::{Art, Kind, Layer, View, Widget};
 /// over a kit screen that isn't here and draws its text over that
 /// screen's pictures, status or roster is a [`Issue::CoversUnder`].
 pub const COVERS: &[(&str, &str)] = &[(
-    crate::theater_ui::PAUSE_MENU,
+    crate::ui_kit::screen_ids::PAUSE_MENU,
     "its value pickers open over the pause menu and its scoreboard as \
      retail's Game Setup dialog (squad_settings_dialog, screen 23) opens \
      over the pregame lobby and its player list",
@@ -34,13 +34,13 @@ pub const COVERS: &[(&str, &str)] = &[(
 /// here is a [`Issue::PanelShared`].
 pub const SHARED_PANELS: &[(&str, &str)] = &[
     (
-        crate::theater_ui::DETAIL,
+        crate::ui_kit::screen_ids::DETAIL,
         "the film's actions and its details table share the lobby's panel \
          as retail's pregame lobby holds Start Game, Game Setup and its \
          status lines in one pane",
     ),
     (
-        crate::theater_ui::OVERLAY,
+        crate::ui_kit::screen_ids::OVERLAY,
         "the playback panel's rows and its table share the lobby's panel \
          as retail's pregame lobby holds its list and status lines in one pane",
     ),

@@ -733,7 +733,7 @@ impl ScreenDoc {
             if let Some(k) = p.on.iter().find(|k| !PROP_KINDS.contains(&k.as_str())) {
                 return err(at("on"), format!("{k:?} is not one of {PROP_KINDS:?}"));
             }
-            let screen = crate::forge_screens::sheet::Kind::of_screen(&p.open).is_some();
+            let screen = crate::ui_kit::screen_registry::is_sheet_screen(&p.open);
             if !screen && !matches!(p.open.as_str(), "picker" | "keyboard" | "act") {
                 return err(at("open"), format!("{:?} is neither picker, keyboard, act nor a Forge screen", p.open));
             }
