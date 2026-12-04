@@ -277,8 +277,8 @@ fn grab_carry_and_throw_suspend_the_actor_until_it_lands_and_settles() {
 
 #[test]
 fn a_squeeze_released_between_ticks_still_claims_the_grunt_once() {
-    let at = [0.3, 0.0, 0.0];
-    let mut r = Run::new(vec![grunt(at)]);
+    let mut r = Run::new(vec![grunt([0.3, 0.0, 0.0])]);
+    let at = harness(&r.cands[0]);
     r.tick(1, at, false);
     let claim = r.tick_batch(2, at, &[true, false]);
     assert!(effects(&[claim]).contains(&Effect::Suspend { biped: GRUNT }));
