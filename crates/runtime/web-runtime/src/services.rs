@@ -249,6 +249,13 @@ mod enabled {
         let agent = AGENT_WANTED.with(std::cell::Cell::get);
         let (plan, game) = install_plan(&runtime, &kernel, &xapi, settings, presents, view, live.clone(), agent)?;
         let agent = game.late.agent.as_ref().map(|glue| agent::relay::Relay::new(glue.agent.clone()));
+        // The localized-string lookup's providers and the variant list's
+        // additions, as boot installs them after its plan: our strings
+        // (the keyboard's title prompt, game::title_prompt; the variants'
+        // names, the matchmaking status, the layout pages' texts) are
+        // answered only through this hook on 0x1a0180.
+        game::community_variants::install_with_live(&runtime, live.clone())
+            .map_err(|e| format!("community variants and strings: {e:#}"))?;
         // The prompts follow the device in use, as boot's do.
         game::icons::install(&runtime, page_icons()).map_err(|e| format!("icons: {e}"))?;
         // With a renderer, the page's `draw::PageDraw` keeps what installed it.
