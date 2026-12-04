@@ -1900,8 +1900,10 @@ fn the_base_displacement_rule_drops_only_the_named_functions() {
         .map(|f| format!("{f:#x} ({})", analyze::prune::why(&graph, &before, *f)))
         .collect();
     assert!(unnamed.is_empty(), "the rule drops functions not named in EXPECTED: {unnamed:?}");
+    // Each named function is out of the kept set with the rule: by the rule
+    // itself, or (the blit) by its own declaration, which cuts it either way.
     for (entry, why) in EXPECTED {
-        assert!(left.contains(entry), "{entry:#x} ({why}) is still kept");
+        assert!(!after.kept.contains(entry), "{entry:#x} ({why}) is still kept");
     }
     assert!(after.kept.difference(&before.kept).next().is_none(), "the rule only removes");
     // The D3D library is outside the rule (`OWN_CODE_SECTION`): 0x3ff240's
