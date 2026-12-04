@@ -203,12 +203,15 @@ fn a_level_puts_the_shaders_the_asset_stage_left_to_it() {
 #[test]
 fn a_level_puts_the_collections_its_spawns_name() {
     // Halo 1 has no tag a collection converts from: the level builds it.
-    for g in [b"itmc", b"vehc", b"hmt "] {
+    for g in [b"itmc", b"vehc", b"hmt ", b"char"] {
         assert!(level_made(&k(g, "h1\\item collections\\single weapons\\pistol"), false));
         // Another level's error for it refuses nothing before this one runs.
         assert!(only_level_made(FourCC(*g)));
     }
     assert!(!only_level_made(FourCC(*b"bitm")));
+    // An effect only a script names is the level's while nothing holds it.
+    assert!(level_made(&k(b"effe", "h1\\effects\\explosions\\large explosion no objects"), false));
+    assert!(!only_level_made(FourCC(*b"effe")));
 }
 
 #[test]
