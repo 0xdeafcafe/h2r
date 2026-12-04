@@ -17,13 +17,13 @@ const SCNR_ID: u32 = testing::SCNR_ID;
 
 /// One invented tag. `build` gets the tag's own data address and returns
 /// its bytes, so address fields can be filled in consistently.
-struct SynthTag {
+pub(crate) struct SynthTag {
     group: &'static [u8; 4],
     name: &'static str,
     build: Box<dyn Fn(u32) -> Vec<u8>>,
 }
 
-fn tag(
+pub(crate) fn tag(
     group: &'static [u8; 4],
     name: &'static str,
     build: impl Fn(u32) -> Vec<u8> + 'static,
@@ -41,7 +41,7 @@ fn put(b: &mut [u8], at: usize, v: u32) {
 
 /// A decompressed map: index header, tag array, names, then each tag's
 /// data (4-aligned). The scenario is tag 0.
-fn synth_map(tags: Vec<SynthTag>) -> H1Map {
+pub(crate) fn synth_map(tags: Vec<SynthTag>) -> H1Map {
     let index_len = 0x24;
     let base = testing::BASE;
     // Pass 1 measures every tag; pass 2 builds each at its real address.
@@ -98,7 +98,7 @@ fn synth_map(tags: Vec<SynthTag>) -> H1Map {
 
 /// A scenario long enough for its text fields, every tag reference null
 /// (`ffffffff`, as a null reference's ID is stored).
-fn scenario() -> Vec<u8> {
+pub(crate) fn scenario() -> Vec<u8> {
     let mut s = vec![0u8; 0x5b0];
     for at in [0x574, 0x584, 0x594] {
         put(&mut s, at + 0xc, u32::MAX);
@@ -108,7 +108,7 @@ fn scenario() -> Vec<u8> {
 
 /// A `ustr` tag's bytes at address `at`: block, 20-byte elements, then the
 /// strings packed, as the disc lays them out.
-fn ustr_tag(strings: &[&str], at: u32) -> Vec<u8> {
+pub(crate) fn ustr_tag(strings: &[&str], at: u32) -> Vec<u8> {
     let mut elements = Vec::new();
     let mut units = Vec::new();
     let mut offsets = Vec::new();
@@ -186,7 +186,7 @@ fn hmt_raw(
 
 /// One message per string, one text element per message, each message
 /// named after its string.
-fn hmt_simple(strings: &[&str], at: u32) -> Vec<u8> {
+pub(crate) fn hmt_simple(strings: &[&str], at: u32) -> Vec<u8> {
     let elements: Vec<(u8, u8)> = strings
         .iter()
         .map(|s| (0, (s.encode_utf16().count() + 1) as u8))
@@ -199,7 +199,7 @@ fn hmt_simple(strings: &[&str], at: u32) -> Vec<u8> {
     hmt_raw(strings, &elements, &messages, at)
 }
 
-fn find<'a>(map: &'a H1Map, group: &[u8; 4]) -> &'a Tag {
+pub(crate) fn find<'a>(map: &'a H1Map, group: &[u8; 4]) -> &'a Tag {
     map.tags()
         .iter()
         .find(|t| t.group == Group::new(group))

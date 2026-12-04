@@ -23,6 +23,7 @@ pub mod atmosphere;
 pub mod convert;
 pub mod h1;
 pub mod h2;
+pub mod store;
 
 #[cfg(test)]
 mod tests;

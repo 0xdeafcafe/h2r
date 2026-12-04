@@ -15,6 +15,8 @@ use h1store::{
 use map::FourCC;
 use tags::repo::{Body, LooseTag, Node, TagKey, Tree, Value};
 
+mod bridge;
+
 fn g(s: &[u8; 4]) -> FourCC {
     FourCC(*s)
 }

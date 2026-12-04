@@ -43,6 +43,7 @@ pub mod shad;
 pub mod sky;
 pub mod sky_shaders;
 pub mod slots;
+pub mod store;
 pub mod structure;
 pub mod surface_query;
 pub mod textures;

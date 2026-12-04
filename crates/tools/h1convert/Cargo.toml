@@ -10,6 +10,7 @@ autotests = false
 # The package manifest of a converted map.
 content.workspace = true
 h1map = { path = "../h1map" }
+h1store = { path = "../h1store" }
 # The structure's lightmap pages, converted to a Halo 2 bitmap.
 h1-assets = { path = "../h1-assets" }
 # The level's own sky.
@@ -32,6 +33,7 @@ shaders = { path = "../../formats/shaders" }
 # Converted maps' bitmaps decoded against the base's (tests/disc_maps.rs).
 assets.workspace = true
 xiso.workspace = true
+tempfile = "3"
 # The player representation reader, checked in the retail XBE (tests/h2_globals.rs).
 xbe.workspace = true
 iced-x86 = { version = "1", default-features = false, features = ["std", "decoder"] }

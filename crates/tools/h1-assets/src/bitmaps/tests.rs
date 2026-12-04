@@ -11,12 +11,12 @@ use map::{CacheType, Map, ResourceFile};
 use crate::bitmaps::convert::{IMAGE_CACHED, IMAGE_NONE_WORDS, LOD_ALIGN, convert_with};
 use crate::bitmaps::decode::{decode_image, layout_len, stack};
 
-const SWZ: u16 = 0x9;
+pub(in crate::bitmaps) const SWZ: u16 = 0x9;
 const LIN: u16 = 0x11;
-const DXT: u16 = 0x3;
+pub(in crate::bitmaps) const DXT: u16 = 0x3;
 const P8: u16 = 0xd;
 
-fn image(format: u16, kind: u16, [w, h, d]: [u16; 3], mips: u16, flags: u16) -> Image {
+pub(in crate::bitmaps) fn image(format: u16, kind: u16, [w, h, d]: [u16; 3], mips: u16, flags: u16) -> Image {
     let mut e = [0u8; IMAGE_LEN];
     e[0..4].copy_from_slice(&BITM.0.to_le_bytes());
     for (at, v) in [

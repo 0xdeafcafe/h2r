@@ -19,6 +19,7 @@ pub mod multiplayer;
 pub mod scenario;
 mod scenario_help;
 mod silhouettes;
+pub mod store;
 
 /// Conversion failures.
 #[derive(Debug, thiserror::Error)]

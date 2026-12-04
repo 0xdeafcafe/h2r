@@ -1,6 +1,7 @@
 //! The Halo 1 side of the tag store (docs/tools/h1/asset-store.md, "Tag
 //! paths", "Sources and dedup").
 //!
+//! - [`bridge`]: a converted block tree as a stored tag.
 //! - [`key`]: the `halo1\` path scheme.
 //! - [`sources`]: which maps are imported, and in what order.
 //! - [`inputs`]: the inputs hash of a converted key.
@@ -11,6 +12,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod bridge;
 mod error;
 pub mod inputs;
 pub mod key;
@@ -18,6 +20,7 @@ mod level;
 pub mod sources;
 mod store;
 
+pub use bridge::{Built, Refs};
 pub use error::{Error, Result};
 pub use inputs::{Inputs, InputsHash};
 pub use level::LevelEntry;

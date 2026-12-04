@@ -28,6 +28,22 @@ pub enum Error {
         /// What is wrong.
         why: &'static str,
     },
+    /// A converted tag has something a stored tag cannot hold.
+    #[error("{key}: {what} cannot be stored")]
+    Unsupported {
+        /// The tag.
+        key: TagKey,
+        /// What it holds.
+        what: String,
+    },
+    /// A converted tag names a datum no key stands for.
+    #[error("{key}: datum {datum:#x} is not a key the converter named")]
+    Unresolved {
+        /// The tag.
+        key: TagKey,
+        /// The datum.
+        datum: u32,
+    },
     /// A tag handed to the store is not under `halo1\`.
     #[error("{0} is not a halo1\\ key")]
     NotHalo1(TagKey),
