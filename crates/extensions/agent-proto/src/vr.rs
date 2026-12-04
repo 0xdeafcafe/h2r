@@ -674,6 +674,11 @@ pub struct VrStreamTiming {
     pub readback: VrStageMs,
     pub copy: VrStageMs,
     pub encode: VrStageMs,
+    /// `encode` in two parts: `encode_queue`, the frame waiting for the
+    /// encoder thread to submit it, and `encode_work`, the encoder from
+    /// submit to its unit out.
+    pub encode_queue: VrStageMs,
+    pub encode_work: VrStageMs,
     pub send: VrStageMs,
     /// Pose receipt to the unit on the socket.
     pub total: VrStageMs,

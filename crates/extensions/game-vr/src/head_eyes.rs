@@ -728,6 +728,8 @@ mod latency {
         gpu_done: Option<Instant>,
         mapped: Option<Instant>,
         fed: Instant,
+        /// The encoder thread handed the frame to the encoder.
+        submitted: Option<Instant>,
         encoded: Option<Instant>,
     }
 
@@ -763,6 +765,8 @@ mod latency {
         done.push(columns);
     }
     /// The last window's per-stage timing, with the time it completed.
+    /// Finished frames' encode `(queue, work)` ms since the last line.
+    static SPLITS: Mutex<Vec<(f32, f32)>> = Mutex::new(Vec::new());
     static TIMING: Mutex<Option<(Instant, VrStreamTiming)>> = Mutex::new(None);
 
     /// One stage's median and p95 over the samples' differences between
@@ -783,8 +787,18 @@ mod latency {
         VrStageMs { p50: Some(quantile(&values, 0.5)), p95: Some(quantile(&values, 0.95)) }
     }
 
+    /// A median and p95 over one part of the encode split.
+    fn split_ms(splits: &[(f32, f32)], part: impl Fn(&(f32, f32)) -> f32) -> VrStageMs {
+        let mut values: Vec<f32> = splits.iter().map(|s| part(s).max(0.0)).collect();
+        if values.is_empty() {
+            return VrStageMs::default();
+        }
+        values.sort_by(f32::total_cmp);
+        VrStageMs { p50: Some(quantile(&values, 0.5)), p95: Some(quantile(&values, 0.95)) }
+    }
+
     /// The window's stage times (see `VrStreamTiming`).
-    fn timing_of(samples: &[Columns], encoder_slot_replaced: u64, ring_skipped: u64) -> VrStreamTiming {
+    fn timing_of(samples: &[Columns], splits: &[(f32, f32)], encoder_slot_replaced: u64, ring_skipped: u64) -> VrStreamTiming {
         VrStreamTiming {
             window_age_ms: None,
             frames: samples.len(),
@@ -793,6 +807,8 @@ mod latency {
             readback: stage_ms(samples, Some(1), 2),
             copy: stage_ms(samples, Some(2), 3),
             encode: stage_ms(samples, Some(3), 4),
+            encode_queue: split_ms(splits, |s| s.0),
+            encode_work: split_ms(splits, |s| s.1),
             send: stage_ms(samples, Some(4), 5),
             total: stage_ms(samples, None, 5),
             encoder_slot_replaced,
@@ -829,7 +845,18 @@ mod latency {
         if stages.len() >= IN_FLIGHT {
             stages.pop_front();
         }
-        stages.push_back(Stage { frame, pose_id, pose, drawn, gpu_done: read.0, mapped: read.1, fed, encoded: None });
+        stages.push_back(Stage { frame, pose_id, pose, drawn, gpu_done: read.0, mapped: read.1, fed, submitted: None, encoded: None });
+    }
+
+    /// The encoder thread is about to hand the frame to the encoder:
+    /// `fed` to here is the wait in the inbox and behind the thread's
+    /// previous frame, here to `encoded` the encoder's own work.
+    pub fn submitted(frame: u64) {
+        let now = Instant::now();
+        let mut stages = STAGES.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(stage) = stages.iter_mut().rev().find(|s| s.frame == frame) {
+            stage.submitted = Some(now);
+        }
     }
 
     /// The frame's unit left the sidecar.
@@ -851,9 +878,25 @@ mod latency {
         let stage = stages.remove(at).expect("found");
         drop(stages);
         let columns = columns(&stage, now);
+        if let Some(split) = encode_split(&stage) {
+            let mut splits = SPLITS.lock().unwrap_or_else(|e| e.into_inner());
+            if splits.len() >= DONE_KEPT {
+                splits.remove(0);
+            }
+            splits.push(split);
+        }
         let mut done = DONE.lock().unwrap_or_else(|e| e.into_inner());
         keep_done(&mut done.0, columns, DONE_KEPT);
         done.1 = Some((frame, stage.pose_id, columns));
+    }
+
+    /// The encode stage's two parts in ms, `(queue, work)`: `fed` to
+    /// `submitted` (the inbox and the encoder thread's previous frame) and
+    /// `submitted` to `encoded` (the encoder). None for a frame without
+    /// both stamps.
+    fn encode_split(stage: &Stage) -> Option<(f32, f32)> {
+        let (submitted, encoded) = (stage.submitted?, stage.encoded?);
+        Some((elapsed_ms(stage.fed, submitted), elapsed_ms(submitted, encoded)))
     }
 
     /// One frame's columns, ms from the pose: each stage is clamped to
@@ -916,8 +959,9 @@ mod latency {
             encoder_slot_replaced: super::REPLACED.swap(0, Ordering::Relaxed),
             ring_skipped: super::SKIPPED.swap(0, Ordering::Relaxed),
         };
+        let splits = std::mem::take(&mut *SPLITS.lock().unwrap_or_else(|e| e.into_inner()));
         *TIMING.lock().unwrap_or_else(|e| e.into_inner()) =
-            Some((Instant::now(), timing_of(&samples, window.encoder_slot_replaced, window.ring_skipped)));
+            Some((Instant::now(), timing_of(&samples, &splits, window.encoder_slot_replaced, window.ring_skipped)));
         {
             let mut windows = WINDOWS.lock().unwrap_or_else(|e| e.into_inner());
             push_history(&mut windows, window);
@@ -992,7 +1036,7 @@ mod latency {
             let a: Columns = [Some(2.0), Some(5.0), Some(6.0), Some(8.0), Some(20.0), Some(21.0)];
             // a frame with no GPU or map stamp: the stages either side of them are left out
             let b: Columns = [Some(4.0), None, None, Some(10.0), Some(14.0), Some(15.0)];
-            let t = timing_of(&[a, b], 3, 1);
+            let t = timing_of(&[a, b], &[(1.0, 3.0), (3.0, 9.0)], 3, 1);
             assert_eq!(t.frames, 2);
             assert_eq!(t.draw.p50, Some(2.0));
             assert_eq!((t.gpu.p50, t.gpu.p95), (Some(3.0), Some(3.0)));
@@ -1000,10 +1044,13 @@ mod latency {
             assert_eq!(t.copy.p50, Some(2.0));
             assert_eq!(t.encode.p50, Some(4.0));
             assert_eq!(t.encode.p95, Some(12.0));
+            // The encode stage split: the wait to be submitted, the encoder's work.
+            assert_eq!((t.encode_queue.p50, t.encode_queue.p95), (Some(1.0), Some(3.0)));
+            assert_eq!((t.encode_work.p50, t.encode_work.p95), (Some(3.0), Some(9.0)));
             assert_eq!(t.send.p50, Some(1.0));
             assert_eq!(t.total.p95, Some(21.0));
             assert_eq!((t.encoder_slot_replaced, t.ring_skipped), (3, 1));
-            assert_eq!(timing_of(&[], 0, 0).draw, VrStageMs::default());
+            assert_eq!(timing_of(&[], &[], 0, 0).encode_work, VrStageMs::default());
         }
 
         #[test]
@@ -1034,9 +1081,13 @@ mod latency {
                 gpu_done: Some(at(50)),
                 mapped: Some(at(52)),
                 fed: at(60),
+                submitted: Some(at(64)),
                 encoded: Some(at(70)),
             };
             let got = columns(&stage, at(80));
+            let split = encode_split(&stage).unwrap();
+            assert!((split.0 - 4.0).abs() < 0.01 && (split.1 - 6.0).abs() < 0.01, "{split:?}");
+            assert_eq!(encode_split(&Stage { submitted: None, ..stage }), None);
             let want = [5.0, 50.0, 52.0, 60.0, 70.0, 80.0];
             for (got, want) in got.iter().zip(want) {
                 assert!((got.unwrap() - want).abs() < 0.01, "{got:?} vs {want}");
@@ -1855,6 +1906,7 @@ mod encoder {
                 return Ok(());
             };
             keep_pending(record);
+            super::latency::submitted(record.frame_id);
             return live.encode_picture(landed.0, gap > GAP);
         }
         let mut force_key = gap > GAP;
@@ -1887,6 +1939,7 @@ mod encoder {
             super::lend(lender);
         }
         keep_pending(record);
+        super::latency::submitted(record.frame_id);
         live.encode(pixels, force_key)
     }
 

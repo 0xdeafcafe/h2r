@@ -62,7 +62,7 @@ pub fn properties(mbps: u32) -> Vec<(Key, Value, bool)> {
     vec![
         (Key::RealTime, Value::Bool(true), true),
         (Key::AllowFrameReordering, Value::Bool(false), true),
-        (Key::MaxFrameDelayCount, Value::Int(1), false),
+        (Key::MaxFrameDelayCount, Value::Int(0), false),
         (Key::AverageBitRate, Value::Int(i64::from(mbps) * 1_000_000), true),
         (Key::ExpectedFrameRate, Value::Int(i64::from(FRAME_RATE)), false),
         (Key::MaxKeyFrameInterval, Value::Int(KEY_INTERVAL), true),
@@ -132,7 +132,7 @@ mod tests {
         assert_eq!(get(Key::RealTime), Value::Bool(true));
         assert_eq!(get(Key::PrioritizeSpeed), Value::Bool(true));
         assert_eq!(get(Key::AllowFrameReordering), Value::Bool(false));
-        assert_eq!(get(Key::MaxFrameDelayCount), Value::Int(1));
+        assert_eq!(get(Key::MaxFrameDelayCount), Value::Int(0));
         assert_eq!(get(Key::AverageBitRate), Value::Int(60_000_000));
         assert_eq!(get(Key::MaxKeyFrameInterval), Value::Int(72));
         assert_eq!(get(Key::ProfileLevel), Value::MainAutoLevel);

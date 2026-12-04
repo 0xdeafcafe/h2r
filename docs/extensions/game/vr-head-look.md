@@ -1461,7 +1461,7 @@ replaced by a new size is dropped, not encoded.
 |---|---|
 | Codec, profile | HEVC, Main, level chosen by the encoder |
 | Encoder specification | hardware encoder enabled, low-latency rate control |
-| Real time, reordering, delay | RealTime true, AllowFrameReordering false, MaxFrameDelayCount 1 (best effort) |
+| Real time, reordering, delay | RealTime true, AllowFrameReordering false, MaxFrameDelayCount 0 (best effort), and `VTCompressionSessionCompleteFrames` after each submit, so a frame is out when its encode is done and not when the next one arrives |
 | Rate | AverageBitRate = the stream's Mbps (60 by default, the adaptive rate when the app asks), ExpectedFrameRate 72 |
 | Key picture | every 72 frames (MaxKeyFrameInterval), the first frame, and the first after a feed gap of 250 ms (ForceKeyFrame) |
 | Speed | PrioritizeEncodingSpeedOverQuality true where the OS has it (the sidecar's `-prio_speed 1`) |
@@ -1711,8 +1711,7 @@ Mbit/s"), and the sidecar's pipe, which carries NV12 (1.0 GB/s at 72 fps, where
 RGBA's 2.7 GB/s was past the 2.4 GB/s the pipe moved) and no longer runs
 swscale, is not a limit ahead of it.
 One session encodes both eyes as one picture, and that is the stream's
-limit on an M1 Max: encode p50 33 ms at 2 x 2064x2208 (a live session,
-about 20 fps). The M1 Max has two media engines; a session per eye (each
+limit on an M1 Max only if `encode_work` (`vr.stream.status` timing: `encode` is `encode_queue`, the wait to be submitted, plus `encode_work`, submit to unit out) is high: the bench puts the encoder at about 10 ms a frame, so an `encode` of 33 ms was most likely a frame delay of 1 holding each frame for the next submit. The M1 Max has two media engines; a session per eye (each
 2064x2208, one per engine) would use both, but it is a wire change, not
 a setting. It needs a second ring and unit stream per eye with the render
 record and HUD SEI on each, a second `MediaCodec` and GL texture per eye

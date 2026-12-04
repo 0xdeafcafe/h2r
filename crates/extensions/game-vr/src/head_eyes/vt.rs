@@ -154,6 +154,7 @@ unsafe extern "C" {
         source_refcon: *mut c_void,
         info_flags: *mut u32,
     ) -> OSStatus;
+    fn VTCompressionSessionCompleteFrames(session: CFTypeRef, complete_until: CMTime) -> OSStatus;
     fn VTCompressionSessionInvalidate(session: CFTypeRef);
 }
 
@@ -554,6 +555,11 @@ impl Session {
             if status != 0 {
                 return Err(format!("VTCompressionSessionEncodeFrame: OSStatus {status}"));
             }
+            // Emit the frame now, not when the next one arrives: whatever
+            // the encoder's delay setting, this frame's output is out
+            // (the callback has run) when the call returns. A failure only
+            // means the frame may come later.
+            let _ = VTCompressionSessionCompleteFrames(self.raw, pts);
             Ok(())
         }
     }
