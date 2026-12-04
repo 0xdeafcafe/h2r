@@ -49,15 +49,19 @@ pub fn wanted(line: &str) -> bool {
 }
 
 /// A game's line as the steps, the driver and the docs write it. The game
-/// logs its co-op lines under its log target, `coop_live: ...`
-/// (`logging::info!(target: "coop_live", ..)`), and prints a few by hand
-/// as `coop-live: ...`; every step waits for the latter spelling, so the
-/// harness writes each game line this way as it reads it.
+/// logs its co-op lines under its log targets, `coop_live: ...`,
+/// `coop_probe: ...` and `coop_players: ...` (`logging::info!(target:
+/// "coop_probe", ..)`), and prints a few by hand as `coop-live: ...`; the
+/// filter, every step and the driver wait for the hyphenated spelling, so
+/// the harness writes each game line this way as it reads it.
 pub fn as_step_spelled(line: &str) -> String {
-    match line.strip_prefix("coop_live: ") {
-        Some(rest) => format!("coop-live: {rest}"),
-        None => line.to_owned(),
+    const TARGETS: [&str; 3] = ["coop_live", "coop_probe", "coop_players"];
+    for target in TARGETS {
+        if let Some(rest) = line.strip_prefix(target).and_then(|r| r.strip_prefix(": ")) {
+            return format!("coop-{}: {rest}", &target["coop_".len()..]);
+        }
     }
+    line.to_owned()
 }
 
 /// One merged line.
@@ -1174,6 +1178,22 @@ mod tests {
         assert!(wanted(&as_step_spelled(
             "coop_live: the lobby holds Outskirts on Heroic; advertised"
         )));
+        // The probe's and the players' lines are logged under their targets
+        // too: steps 14 and 17 wait for them, and the filter keeps them.
+        assert_eq!(
+            as_step_spelled("coop_probe: joinable: true (retail false; players 1 of 16)"),
+            "coop-probe: joinable: true (retail false; players 1 of 16)"
+        );
+        assert!(wanted(&as_step_spelled(
+            "coop_probe: simulation mode sync-server (2) at tick 0"
+        )));
+        assert!(wanted(&as_step_spelled(
+            "coop_players: player 2 placed at starting location 3, ring 1 (1 2 3)"
+        )));
+        assert_eq!(
+            as_step_spelled("coop_roster: body not set"),
+            "coop_roster: body not set"
+        );
     }
 
     #[test]
