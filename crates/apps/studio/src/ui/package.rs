@@ -14,8 +14,59 @@ use crate::app::edit_target::slug_of;
 #[derive(Default)]
 pub(super) struct PackageUi {
     new_name: String,
-    map: Option<String>,
+    map_choices: std::collections::BTreeMap<String, Option<String>>,
     name: String,
+}
+
+/// Prefer the current level unless every applicable item names other maps.
+fn initial_map<'a>(
+    maps: impl Iterator<Item = &'a String> + Clone,
+    open: Option<&str>,
+    items: &[Value],
+) -> Option<&'a str> {
+    let changes = items.iter().filter(|item| item["changes_map"] == true);
+    let named = |map: &str| changes.clone().any(|item| {
+        item["maps"].as_array().is_some_and(|names| names.iter()
+            .filter_map(Value::as_str).any(|n| map.eq_ignore_ascii_case(n)))
+    });
+    if let Some(current) = open.and_then(|open| maps.clone().find(|m| m.eq_ignore_ascii_case(open)))
+        && (named(current) || changes.clone().any(|i| i["maps"].is_string()))
+    {
+        return Some(current);
+    }
+    maps.clone().find(|m| named(m)).map(String::as_str)
+}
+
+fn patch_row(ui: &Ui, item: &Value, asset: &str, tag: &str) -> bool {
+    let open = ui.small_button(format!("Open tag##{asset}"));
+    ui.same_line();
+    ui.text_wrapped(tag);
+    for edit in item["edits"].as_array().into_iter().flatten() {
+        for field in edit["set"].as_array().into_iter().flatten() {
+            if let Some(path) = field["path"].as_str() {
+                ui.text_wrapped(format!("{path} = {}", field["value"]));
+            }
+        }
+        for block in edit["block"].as_array().into_iter().flatten() {
+            if let (Some(op), Some(path)) = (block["op"].as_str(), block["path"].as_str()) {
+                ui.text_wrapped(format!("{op} {path}"));
+            }
+        }
+    }
+    if let Some(why) = item["edits_error"].as_str() {
+        ui.text_wrapped(why);
+    }
+    let maps = &item["maps"];
+    let scope = match maps.as_str() {
+        Some("all") => "Every map that uses this tag".to_owned(),
+        Some(class) => format!("{class} maps that use this tag"),
+        None => {
+            let names = maps.as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>();
+            format!("Selected maps: {}", names.join(", "))
+        }
+    };
+    ui.text_wrapped(scope);
+    open
 }
 
 fn command(actions: &mut Vec<Action>, method: &'static str, params: Value) {
@@ -129,18 +180,26 @@ pub(super) fn window(
         }
         let pack_maps = app.mappack_maps();
         let maps = app.maps().iter().chain(pack_maps.iter().filter(|name| !app.maps().contains(name)));
-        let map = st.map.as_deref().filter(|map| maps.clone().any(|m| m.as_str() == *map));
+        let items = read["items"].as_array().map_or(&[][..], Vec::as_slice);
+        let selected = |choices: &std::collections::BTreeMap<String, Option<String>>| {
+            match choices.get(id) {
+                Some(Some(name)) => maps.clone().find(|m| m.eq_ignore_ascii_case(name)).map(String::as_str),
+                Some(None) => None,
+                None => initial_map(maps.clone(), app.loaded_map(), items),
+            }
+        };
+        let map = selected(&st.map_choices);
         if let Some(_combo) = ui.begin_combo("Map", map.unwrap_or("All applicable maps")) {
             if ui.menu_item("All applicable maps") {
-                st.map = None;
+                st.map_choices.insert(id.to_owned(), None);
             }
             for name in maps.clone() {
                 if ui.menu_item(name) {
-                    st.map = Some(name.clone());
+                    st.map_choices.insert(id.to_owned(), Some(name.clone()));
                 }
             }
         }
-        let map = st.map.as_deref().filter(|map| maps.clone().any(|m| m.as_str() == *map));
+        let map = selected(&st.map_choices);
         if super::doc_header::button(ui, "Build", app.source().is_some(), "Open a map source first") {
             let mut params = json!({"id": id});
             if let Some(map) = map {
@@ -183,13 +242,26 @@ pub(super) fn window(
         new_package(ui, &mut st.new_name, actions);
         ui.separator();
 
-        let items = read["items"].as_array().map_or(&[][..], Vec::as_slice);
         ui.text(format!("Items ({})", items.len()));
         for item in items {
             let Some(asset) = item["asset"].as_str() else { continue };
             let source = item["source"].as_str().unwrap_or(asset);
             let kind = item["kind"].as_str().unwrap_or_default();
-            if ui.selectable_config(format!("{source}  ({kind})##{asset}")).build() {
+            let open = if kind == "edits" && let Some(tag) = item["tag"].as_str() {
+                patch_row(ui, item, asset, tag)
+            } else {
+                let open = ui.selectable_config(format!("{source}  ({kind})##{asset}")).build();
+                if ui.is_item_hovered() {
+                    ui.tooltip(|| {
+                        ui.text(format!("Kind: {kind}"));
+                        ui.text(format!("Maps: {}", item["maps"]));
+                        ui.text(format!("Scope: {}", item["scope"]));
+                        ui.text(format!("Builds: {}", item["builds"]));
+                    });
+                }
+                open
+            };
+            if open {
                 let maps = item["maps"].as_array();
                 let map = maps
                     .and_then(|names| {
@@ -203,14 +275,6 @@ pub(super) fn window(
                     })
                     .map(str::to_owned);
                 actions.push(Action::OpenAsset { asset: asset.to_owned(), map });
-            }
-            if ui.is_item_hovered() {
-                ui.tooltip(|| {
-                    ui.text(format!("Kind: {kind}"));
-                    ui.text(format!("Maps: {}", item["maps"]));
-                    ui.text(format!("Scope: {}", item["scope"]));
-                    ui.text(format!("Builds: {}", item["builds"]));
-                });
             }
         }
         if let Some(_manifest) = ui.tree_node("Manifest") {
@@ -248,4 +312,22 @@ pub(super) fn window(
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preview_prefers_the_open_map_when_its_scope_allows_it() {
+        let maps = ["alpha".to_owned(), "beta".to_owned()];
+        let open = Some("ALPHA");
+        let everywhere = json!({"changes_map":true, "maps":"all"});
+        let beta = json!({"changes_map":true, "maps":["BETA"]});
+        let data = json!({"changes_map":false, "maps":"all"});
+        assert_eq!(initial_map(maps.iter(), open, &[beta.clone(), everywhere]), Some("alpha"));
+        assert_eq!(initial_map(maps.iter(), open, &[data, beta]), Some("beta"));
+        let absent = json!({"changes_map":true, "maps":["gamma"]});
+        assert_eq!(initial_map(maps.iter(), open, &[absent]), None);
+    }
 }

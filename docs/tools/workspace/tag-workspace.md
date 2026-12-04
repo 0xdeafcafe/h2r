@@ -141,8 +141,15 @@ Its edit lines must address that tag. The builder checks the item's map
 selection, then looks up the tag in the current map index. Only maps
 with a local copy receive the patch.
 
-An `edits` item without a tag marker expects every tag in its source
+A bare tag path is item metadata. An `edits` item without a
+group-qualified marker expects every tag in its source
 to exist on each selected map. Both forms report invalid fields.
+
+For **Play**, Studio builds the package and its required packages into
+a private map override. The `studio-package-map` file beside that map
+names its resolved level. The game's package rewrite serves those
+bytes directly and passes them to its observers. Other maps use the
+enabled package set as usual.
 
 A change to a tag that exists (a retail weapon's field, a placement, a
 HUD widget) is a line in an edit file, not a patched map and not a copy

@@ -249,7 +249,7 @@ pub fn check(job: &Job<'_>) -> Result<(), Failure> {
 /// manifest even when the map has no such tag.
 fn entries(job: &Job<'_>) -> Result<Vec<(TagEdit, usize)>, Failure> {
     let entries = parse_edits(text_of(job.source)?)?;
-    if let Some(tag) = &job.item.tag {
+    if let Some(tag) = crate::edits::scoped_tag(job.item) {
         let expected = crate::edits::parse_key(tag)?;
         for (entry, line) in &entries {
             if crate::edits::key_of(entry).map_err(|why| Failure::at(*line, why))? != expected {

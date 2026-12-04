@@ -58,6 +58,21 @@ fn all_on(_: &str) -> bool {
 const PATH: &str = "maps\\tiny.map";
 
 #[test]
+fn a_package_preview_skips_enabled_rewrites_only_for_its_map() {
+    let dir = temp("preview-map");
+    let bytes = base_map();
+    std::fs::write(dir.join("tiny.map"), &bytes).unwrap();
+    assert!(crate::serve::preview_map(&dir).is_none());
+    crate::serve::mark_preview_map(&dir, "tiny").unwrap();
+    let mut rewrite = PackageRewrite::new(vec![adds("another", D)])
+        .with_preview_map(crate::serve::preview_map(&dir));
+    assert!(rewrite.wants(PATH));
+    assert!(rewrite.rewrite(PATH, &bytes).is_none());
+    assert!(rewrite.rewrite("maps\\other.map", &bytes).is_some());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn the_rewrites_bytes_equal_the_builds() {
     let original = base_map();
     let packages = vec![adds("c", C), adds("d", D)];

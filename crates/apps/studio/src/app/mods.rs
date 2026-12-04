@@ -20,6 +20,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use ::workspace::edits::scoped_tag;
 use ::workspace::{
     GameSet, Loaded, SetLine, TagEdit, Target, added_tag, build_map_settled, changes_map,
     edits_text, group_of_source, parse_edits,
@@ -63,7 +64,7 @@ pub fn applies(maps: &Maps, map: Option<&str>, scope: Option<MapScope>) -> bool 
 }
 
 /// The entries of an `edits` item's file.
-fn edits_of(loaded: &Loaded, item: &Item) -> Result<Vec<TagEdit>, String> {
+pub(super) fn edits_of(loaded: &Loaded, item: &Item) -> Result<Vec<TagEdit>, String> {
     let source = item
         .source
         .as_deref()
@@ -493,16 +494,17 @@ fn conflicts_of(map: &str, report: &::workspace::Report) -> Vec<Conflict> {
 }
 
 /// Item indices that reach this map, in manifest order. Declared assets
-/// from earlier enabled packages and earlier items are available to a patch.
+/// from required packages and earlier items are available to a patch.
 fn items_for_map(
     base: &BaseMap,
     package: &Loaded,
     preceding: &[Loaded],
 ) -> Result<(MapScope, BTreeSet<usize>), String> {
     let items = &package.package.manifest.items;
-    let index = if items.iter().any(|i| {
-        i.kind == Kind::Edits && i.tag.is_some() && applies(&i.maps, Some(&base.name), None)
-    }) {
+    let index = if items
+        .iter()
+        .any(|i| scoped_tag(i).is_some() && applies(&i.maps, Some(&base.name), None))
+    {
         Some(
             scenario_edit::MapSource::region(&base.path, base.region)
                 .open()
@@ -531,9 +533,7 @@ fn items_for_map(
         .enumerate()
         .filter(|(_, i)| target.takes(&i.maps))
     {
-        if item.kind == Kind::Edits
-            && let Some(tag) = &item.tag
-        {
+        if let Some(tag) = scoped_tag(item) {
             let key = ::workspace::edits::parse_key(tag)?;
             if !added.contains(&key)
                 && !index.as_ref().is_some_and(|map| {
@@ -576,18 +576,15 @@ pub fn diff(
     let manifest = &loaded.package.manifest;
     let base = map.and_then(|m| bases.iter().find(|b| b.name.eq_ignore_ascii_case(m)));
     let mut problems: Vec<String> = Vec::new();
-    let scoped = manifest
-        .items
-        .iter()
-        .any(|i| i.kind == Kind::Edits && i.tag.is_some());
-    let packages = if map.is_some() || (scoped && !bases.is_empty()) {
-        doc::in_order(data)
+    let scoped = manifest.items.iter().any(|i| scoped_tag(i).is_some());
+    let build_packages = if scoped && !bases.is_empty() {
+        doc::build_packages(data, id)
             .map_err(|e| problems.push(e.to_string()))
             .ok()
     } else {
         None
     };
-    let ordered = packages.as_deref().unwrap_or_default();
+    let ordered = build_packages.as_deref().unwrap_or_default();
     let preceding = ordered
         .iter()
         .position(|p| p.package.name() == id)
@@ -631,7 +628,7 @@ pub fn diff(
                             .map(|k| tag_id(&k))
                             .unwrap_or_else(|| format!("tag:{}", edit.tag));
                         let mut r = common(asset, "edit");
-                        if item.tag.is_some() && !bases.is_empty() {
+                        if scoped_tag(item).is_some() && !bases.is_empty() {
                             r["levels"] = json!(
                                 bases
                                     .iter()
@@ -714,7 +711,7 @@ pub fn diff(
     let levels: Vec<String> = if bases.is_empty() {
         let mut names: BTreeSet<String> = BTreeSet::new();
         for item in manifest.items.iter().filter(|i| changes_map(i)) {
-            if !(item.kind == Kind::Edits && item.tag.is_some())
+            if scoped_tag(item).is_none()
                 && let Maps::Names(n) = &item.maps
             {
                 names.extend(n.iter().cloned());
@@ -734,7 +731,9 @@ pub fn diff(
     };
     let mut conflicts: Vec<Conflict> = Vec::new();
     let mut built = false;
-    if let (Some(base), Some(scope), Some(packages)) = (base, scope, packages) {
+    if let (Some(base), Some(scope)) = (base, scope)
+        && let Ok(packages) = doc::in_order(data).map_err(|e| problems.push(e.to_string()))
+    {
         let bytes = scenario_edit::MapSource::region(&base.path, base.region)
             .read_base()
             .map_err(|e| format!("{}: {e}", base.path.display()));

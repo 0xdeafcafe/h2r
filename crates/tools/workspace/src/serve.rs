@@ -12,6 +12,7 @@
 //! [`GameSet::baked_only`]), the kits' inputs, and whether the rewrite keeps
 //! its built maps under `<data>/packages/cache/`.
 use std::collections::BTreeSet;
+use std::path::Path;
 use std::sync::Arc;
 
 use crate::{GameSet, KitInputs, Loaded, Origin, PackageRewrite};
@@ -48,6 +49,32 @@ pub fn install_entries(loaded: &[Loaded]) {
     forge::files::variants::install_packaged(packaged_variants(loaded));
 }
 
+/// Studio owns this directory for one preview. The marker names the final
+/// map override, after the editor resolves its disc slot.
+const PREVIEW_MAP: &str = "studio-package-map";
+
+pub fn mark_preview_map(dir: &Path, stem: &str) -> std::io::Result<()> {
+    if !valid_preview_stem(stem) || !dir.join(format!("{stem}.map")).is_file() {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "expected a built preview map"));
+    }
+    std::fs::write(dir.join(PREVIEW_MAP), stem)
+}
+
+fn valid_preview_stem(stem: &str) -> bool {
+    !stem.is_empty() && stem.len() < 256 && !matches!(stem, "." | "..")
+        && !stem.contains(['/', '\\', ':']) && !stem.chars().any(char::is_control)
+}
+
+pub(crate) fn preview_map(dir: &Path) -> Option<String> {
+    let path = dir.join(PREVIEW_MAP);
+    if std::fs::metadata(&path).ok()?.len() >= 256 {
+        return None;
+    }
+    let stem = std::fs::read_to_string(path).ok()?;
+    (valid_preview_stem(&stem) && dir.join(format!("{stem}.map")).is_file())
+        .then(|| stem.to_ascii_lowercase())
+}
+
 /// The rewrite of `loaded` (on, in load order) that the game's files go
 /// through: the set's per-map items, its kits run on `kits`, and the
 /// observers that read the pogo stick's weapons from each map and the
@@ -57,6 +84,7 @@ pub fn install_entries(loaded: &[Loaded]) {
 pub fn rewrite(loaded: Arc<[Loaded]>, strict: BTreeSet<String>, kits: KitInputs) -> PackageRewrite {
     PackageRewrite::new(loaded)
         .strict(strict)
+        .with_preview_map(::game::map_override::dir().as_deref().and_then(preview_map))
         .with_kits(kits)
         .observing_fonts(::game::superbounce_font::Capture::keep)
         .observed(|stem, map| {

@@ -108,6 +108,15 @@ pub fn key_text(key: &TagKey) -> String {
     format!("{}:{}", tags::defs::fourcc_text(key.group), key.path)
 }
 
+/// A group-qualified tag on a package edits item limits it to maps holding
+/// that tag. A plain path is ordinary manifest metadata for an edit file.
+pub fn scoped_tag(item: &content::package::Item) -> Option<&str> {
+    if item.kind != content::package::Kind::Edits {
+        return None;
+    }
+    item.tag.as_deref().filter(|tag| tag.contains(':'))
+}
+
 /// The tag `<group>:<path>` names.
 pub fn parse_key(text: &str) -> Result<TagKey, String> {
     let (group, path) = parse_group_ref(text)?;

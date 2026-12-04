@@ -182,6 +182,8 @@ pub struct PackageRewrite {
     /// The maps come from the tag store with the set already laid over
     /// them ([`crate::level::StoreLevels`]): no map is rebuilt here.
     levels: bool,
+    /// A final Studio package build supplied by the editor override.
+    preview_map: Option<String>,
     /// The packages that are ours: one of them refused stops a map's build
     /// instead of being left out.
     strict: BTreeSet<String>,
@@ -222,6 +224,7 @@ impl PackageRewrite {
             inputs: KitInputs::default(),
             fonts: None,
             levels: false,
+            preview_map: None,
             strict: BTreeSet::new(),
             settled: BTreeMap::new(),
         }
@@ -240,6 +243,11 @@ impl PackageRewrite {
     /// still runs the kits and the observers on what the game is handed.
     pub fn levels_from_store(mut self) -> Self {
         self.levels = true;
+        self
+    }
+
+    pub(crate) fn with_preview_map(mut self, preview: Option<String>) -> Self {
+        self.preview_map = preview;
         self
     }
 
@@ -622,16 +630,15 @@ pub(crate) fn applied_to<R: std::io::Read + std::io::Seek>(
         // sources also go through the build for their normal diagnostics.
         if !index_may_change
             && items.iter().all(|i| {
-                i.kind == Kind::Edits
-                    && i.tag.as_deref().is_some_and(|tag| {
-                        crate::edits::parse_key(tag).is_ok_and(|key| {
-                            !map.tags().iter().any(|t| {
-                                t.group == key.group
-                                    && t.name.as_deref() == Some(key.path.as_str())
-                                    && t.location.is_some_and(|loc| loc.size != 0)
-                            })
+                crate::edits::scoped_tag(i).is_some_and(|tag| {
+                    crate::edits::parse_key(tag).is_ok_and(|key| {
+                        !map.tags().iter().any(|t| {
+                            t.group == key.group
+                                && t.name.as_deref() == Some(key.path.as_str())
+                                && t.location.is_some_and(|loc| loc.size != 0)
                         })
                     })
+                })
             })
             && crate::check_package(p).is_empty()
         {
@@ -706,6 +713,14 @@ impl vfs::Rewrite for PackageRewrite {
         let Some(stem) = stem_of(path) else {
             return Ok(None);
         };
+        // A Studio package preview already contains the chosen package and
+        // its dependencies. Observers still receive exactly what the game reads.
+        if self.preview_map.as_deref() == Some(&stem) {
+            if let Some(observe) = &self.observer {
+                observe(&stem, source);
+            }
+            return Ok(None);
+        }
         // The level pictures first, on the whole map (mainmenu), then the
         // set's items on that map.
         let carded = if self.cards_for(path) {

@@ -798,9 +798,7 @@ fn run(
                 source,
                 files: &loaded.files,
             };
-            if item.kind == Kind::Edits
-                && let Some(tag) = &item.tag
-            {
+            if let Some(tag) = crate::edits::scoped_tag(item) {
                 let key =
                     crate::edits::parse_key(tag).map_err(|why| Stopped::Failed(fail(None, why)))?;
                 let local = cx

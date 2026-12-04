@@ -558,6 +558,28 @@ fn the_new_package_command_opens_a_tab_and_sets_the_target() {
 }
 
 #[test]
+fn package_read_shows_the_saved_fields_and_scope_of_an_imported_patch() {
+    let (t, mut app, mut api) = setup("pkg-read-fields");
+    new_package(&mut api, &mut app, "mine");
+    let tag = "weap:invented\\blaster";
+    let edits = json!([{
+        "tag": tag, "set": [{"path":"speed","value":2.5}, {"path":"weight","value":42}]
+    }]);
+    let path = t.path("data/packages/mine/imported.yaml");
+    std::fs::write(&path, edits.to_string()).unwrap();
+    call(&mut api, &mut app, m::PACKAGE_ITEM_ADD, json!({
+        "id":"mine", "item":{"kind":"edits","tag":tag,"source":"imported.yaml","maps":["example"]}
+    }));
+    let read = call(&mut api, &mut app, m::PACKAGE_READ, json!({"id":"mine"}));
+    assert_eq!(read["items"][0]["edits"], edits);
+    assert_eq!(read["items"][0]["maps"], json!(["example"]));
+
+    std::fs::write(path, "[").unwrap();
+    let read = call(&mut api, &mut app, m::PACKAGE_READ, json!({"id":"mine"}));
+    assert!(read["items"][0]["edits_error"].as_str().unwrap().contains("imported.yaml"));
+}
+
+#[test]
 fn package_export_writes_only_the_manifest_lock_and_named_sources() {
     let (t, mut app, mut api) = setup("pkg-export");
     new_package(&mut api, &mut app, "mine");

@@ -41,16 +41,22 @@ impl PackageMap {
     }
 
     pub(super) fn launch_level(&self, disc: &Path, data: &Path) -> Result<String, String> {
-        let level = boot::level_boot::resolve_in(disc, Some(data), &self.level, Default::default())
-            .map_err(|e| e.to_string())?.name;
         let built = self.dir().join(format!("{}.map", self.level));
-        if !built.is_file() {
-            return Err(format!("missing built package map {}", built.display()));
-        }
+        let header = {
+            let failed = |e| format!("reading {}: {e}", built.display());
+            let mut file = std::fs::File::open(&built).map_err(failed)?;
+            let size = file.metadata().map_err(failed)?.len();
+            map::Header::read_region(&mut file, 0, size)
+                .map_err(|e| format!("reading the built package map {}: {e}", built.display()))?
+        };
+        let level =
+            resolve_launch_level(disc, data, &self.level, &header.name, &header.scenario_path)?.name;
         if level != self.level {
             std::fs::rename(&built, self.dir().join(format!("{level}.map")))
                 .map_err(|e| format!("preparing the override for {level}: {e}"))?;
         }
+        workspace::serve::mark_preview_map(self.dir(), &level)
+            .map_err(|e| format!("marking the built package map {level}: {e}"))?;
         Ok(level)
     }
 }
@@ -145,6 +151,23 @@ pub(super) fn write_launch_copy(
 ) -> Result<String, String> {
     let document = session.map_name().ok_or("open a map first")?;
     let (cache, scenario) = session.source_identity().ok_or("no map source")?;
+    let mut level = resolve_launch_level(disc, data, document, cache, scenario)?;
+    if let Some(text) = variant {
+        level.set_variant(text).map_err(|e| e.to_string())?;
+    }
+    write_copy(session, &level.name, dir)?;
+    Ok(level.name)
+}
+
+/// Prefer the name the document was opened with. For a renamed file, both
+/// identities in the header must agree if both identify a launchable level.
+fn resolve_launch_level(
+    disc: &Path,
+    data: &Path,
+    document: &str,
+    cache: &str,
+    scenario: &str,
+) -> Result<boot::level_boot::Request, String> {
     let names = [document, cache, scenario];
     let mut reason = String::new();
     let mut level: Option<boot::level_boot::Request> = None;
@@ -159,7 +182,7 @@ pub(super) fn write_launch_copy(
                 {
                     return Err(format!(
                         "{document} identifies two launch levels ({} and {}). \
-                         Save it as a package and load it from the game's map list.",
+                         Open the intended level from the game's map list.",
                         other.name, request.name
                     ));
                 }
@@ -174,17 +197,12 @@ pub(super) fn write_launch_copy(
             Err(_) => {}
         }
     }
-    let mut level = level.ok_or_else(|| {
+    level.ok_or_else(|| {
         format!(
             "cannot launch {document} from the disc or an installed campaign ({reason}). \
-             Save the map as a package and load it from the game's map list, or open a map from the disc."
+             Choose a level from the game's map list or open a map from the disc."
         )
-    })?;
-    if let Some(text) = variant {
-        level.set_variant(text).map_err(|e| e.to_string())?;
-    }
-    write_copy(session, &level.name, dir)?;
-    Ok(level.name)
+    })
 }
 
 /// Write a play copy from the document, including its unsaved edits. Both
@@ -432,10 +450,11 @@ mod tests {
         std::fs::create_dir_all(&maps).unwrap();
         std::fs::copy(t.map("base"), maps.join("Fixture.map")).unwrap();
         let preview = PackageMap::new("fixture").unwrap();
-        std::fs::write(preview.dir().join("fixture.map"), b"built package").unwrap();
+        let built = scenario_edit::fixture::fixture_with_volumes();
+        std::fs::write(preview.dir().join("fixture.map"), &built).unwrap();
         let level = preview.launch_level(&disc, &t.0).unwrap();
         assert_eq!(level, "Fixture");
-        assert_eq!(std::fs::read(preview.dir().join(format!("{level}.map"))).unwrap(), b"built package");
+        assert_eq!(std::fs::read(preview.dir().join(format!("{level}.map"))).unwrap(), built);
         let second = PackageMap::new("fixture").unwrap();
         assert_ne!(preview.dir(), second.dir());
         assert!(second.launch_level(&disc, &t.0).is_err());
@@ -452,7 +471,7 @@ mod tests {
         bytes[0x1bc..0x1bc + scenario.len()].copy_from_slice(scenario);
         std::fs::write(maps.join("slot.map"), &bytes).unwrap();
         let source = t.0.join("private-edit.map");
-        std::fs::write(&source, bytes).unwrap();
+        std::fs::write(&source, &bytes).unwrap();
         let mut session = scenario_edit::Session::new();
         session.open(scenario_edit::MapSource::file(source)).unwrap();
 
@@ -460,6 +479,12 @@ mod tests {
         let name = write_launch_copy(&session, &t.0.join("disc"), &t.0, &dir, None).unwrap();
         assert_eq!(name, "slot");
         assert!(dir.join("slot.map").is_file());
+
+        let preview = PackageMap::new("renamed").unwrap();
+        std::fs::write(preview.dir().join("renamed.map"), &bytes).unwrap();
+        assert_eq!(preview.launch_level(&t.0.join("disc"), &t.0).unwrap(), "slot");
+        assert!(!preview.dir().join("renamed.map").exists());
+        assert_eq!(std::fs::read(preview.dir().join("slot.map")).unwrap(), bytes);
 
         // The header's short name also exists as a different boot level.
         // Neither cache alias is strong enough to choose between them.

@@ -181,6 +181,27 @@ fn scoped_edits_apply_only_to_their_tag_in_the_selected_maps() {
 }
 
 #[test]
+fn plain_tag_metadata_keeps_the_edit_files_own_targets() {
+    // Older manifests could put a bare path in tag; the YAML still names
+    // every tag to edit, including paths other than the manifest's.
+    let package = |edited| {
+        pkg(
+            "patch",
+            &[],
+            &[("edits", "fields.yaml", Some(C), "all")],
+            &[("fields.yaml", edit_text(edited, 5.0).as_bytes())],
+        )
+    };
+    let patch = package(A);
+    assert!(check_package(&patch).is_empty());
+    let mut set = base();
+    build(&mut set, &[patch], &target(), None).unwrap();
+    assert_eq!(field(&set, A, "damage_lower_bound"), float(5.0));
+    let err = build(&mut set, &[package(C)], &target(), None).unwrap_err();
+    assert!(err.why.contains("no tag"), "{err}");
+}
+
+#[test]
 fn a_scoped_edits_item_checks_its_tag_and_field_paths() {
     let wrong = edit_text(A, 1.0);
     let typo = edit_text(C, 1.0).replace("damage_lower_bound", "damge_lower_bound");

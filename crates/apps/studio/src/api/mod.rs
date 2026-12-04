@@ -329,9 +329,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::PACKAGE_READ,
-        "One package: its manifest (`package`, `credit`), each item with what it builds (`builder`, `builds`, `scope`, `changes_map`, `asset`), its lock and its findings (what package.check says)",
+        "One package: its manifest (`package`, `credit`), each item with what it builds (`builder`, `builds`, `scope`, `changes_map`, `asset`), a scoped item's saved tag fields in `edits`, its lock and its findings (what package.check says)",
         r#"{"id":"string"}"#,
-        r#"{"id":"string","package_id":"string","origin":"baked|local","dir":"string|null","editable":"boolean","on":"boolean","why":"string|null","target":"boolean","package":"object","credit":"object","items":"[{index,asset,kind,source?,inputs?,tag?,maps,builder,builds,scope,changes_map}]","lock":"[{file,sha256}]","problems":"[{kind,message,item?,file?,line?}]"}"#,
+        r#"{"id":"string","package_id":"string","origin":"baked|local","dir":"string|null","editable":"boolean","on":"boolean","why":"string|null","target":"boolean","package":"object","credit":"object","items":"[{index,asset,kind,source?,inputs?,tag?,maps,edits?,edits_error?,builder,builds,scope,changes_map}]","lock":"[{file,sha256}]","problems":"[{kind,message,item?,file?,line?}]"}"#,
         r#"{"id":"kit-test"}"#,
     ),
     def(

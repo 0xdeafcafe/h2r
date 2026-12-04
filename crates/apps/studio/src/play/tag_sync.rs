@@ -1469,8 +1469,6 @@ mod fan_out_tests {
             .collect()
     }
 
-    /// A field write to the own game is one `edit.batch`, sent with no
-    /// click, and one Preview re-read.
     #[test]
     fn a_package_preview_keeps_draft_fields_and_host_changes_out_of_the_game() {
         let (_t, game, mut app, mut play, reloads) = paired("package-fields", true);
@@ -1484,6 +1482,8 @@ mod fan_out_tests {
         assert!(delivered(&app, View::Game, Class::Field).is_empty());
     }
 
+    /// A field write to the own game is one `edit.batch`, sent with no
+    /// click, and one Preview re-read.
     #[test]
     fn a_field_write_is_one_batch_in_the_own_game() {
         let (_t, game, mut app, mut play, _) = paired("fan-field-own", true);

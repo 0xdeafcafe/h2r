@@ -107,7 +107,7 @@ that package. The breadcrumb is the bar's.
 1. Open a placement’s source tag or open a tag from the Browser. Change a named field in its tag document. Without an edit target the change stays in the open map.
 2. Choose **Package field...**, select the changed field and review its value. Choose **Every map that uses this tag** or **Selected maps**.
 3. Pick a local package or enter a new package name and choose **Add patch**. Each field has its own scope inside the package. When a project or edit target already records the change, **Copy field to package...** saves an independent copy with the selected scope.
-4. The package opens with the new item. **Build** checks its changes against the chosen map. **Play** starts Studio’s game with the built map. With an external game paired, it loads the level using that game’s matching package set. The **Enabled** control toggles the package. **Export...** writes the package sources and lock for transfer.
+4. The package opens with the saved tag, field, value and map scope. **Build** checks its changes against the chosen map. **Play** starts Studio’s game with the built map. With an external game paired, it loads the level using that game’s matching package set. The **Enabled** control toggles the package. **Export...** writes the package sources and lock for transfer.
 
 The window and `package.patch.add` read the same changed fields from
 `app/edit_lines.rs`. A patch identifies its tag by group and path. A

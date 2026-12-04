@@ -359,6 +359,14 @@ pub fn read_with(data: &Path, id: &str, store: Option<&Path>) -> Res {
             v["builds"] = json!(builds(item));
             v["scope"] = json!(scope_word(item.kind.scope()));
             v["changes_map"] = json!(changes_map(item));
+            if ::workspace::edits::scoped_tag(item).is_some() {
+                match super::mods::edits_of(loaded, item)
+                    .and_then(|edits| serde_json::to_value(edits).map_err(|e| e.to_string()))
+                {
+                    Ok(edits) => v["edits"] = edits,
+                    Err(why) => v["edits_error"] = Value::String(why),
+                }
+            }
             v
         })
         .collect();
@@ -1131,6 +1139,10 @@ pub fn in_order(data: &Path) -> Res<Vec<Loaded>> {
         .iter()
         .filter_map(|p| k.get(p.name()).map(|(l, _)| l.clone()))
         .collect())
+}
+
+pub(super) fn build_packages(data: &Path, id: &str) -> Res<Vec<Loaded>> {
+    closure(data, &known(data), id)
 }
 
 /// The packages a build of `id` applies, in load order: `id` and what it
