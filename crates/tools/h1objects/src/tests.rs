@@ -2574,6 +2574,47 @@ fn h1_trigger(flags: u32, charging: f32) -> Vec<u8> {
     t
 }
 
+/// Custom Edition sets trigger flag 13 (`projectile is client side only`,
+/// a netcode hint with no Halo 2 barrel flag) on almost every weapon: it is
+/// dropped from the barrel flags, not refused, and bit 14 still is.
+#[test]
+fn a_custom_edition_trigger_client_side_flag_is_dropped_not_refused() {
+    use crate::arsenal::{H1_TRIGGER_CLIENT_SIDE_ONLY, check_trigger_flags};
+    // The vehicle gun triggers of dangercanyon: 0x3020, 0x2020, 0x2000.
+    for flags in [0, 0x2000, 0x2008, 0x3020, 0x2408, 0x1020, 0x2028] {
+        check_trigger_flags(0, flags).unwrap();
+    }
+    for flags in [0x4000, 0x4020, 0x10, 0x8000] {
+        let e = check_trigger_flags(1, flags).unwrap_err().to_string();
+        assert!(e.contains(&format!("unsupported flags {flags:#x} on trigger 1")), "{e}");
+    }
+    // The Halo 2 trigger does not change with it.
+    let plain = crate::arsenal::h2_triggers(&[h1_trigger(0x1020, 0.0)]);
+    let ce = crate::arsenal::h2_triggers(&[h1_trigger(0x1020 | H1_TRIGGER_CLIENT_SIDE_ONLY, 0.0)]);
+    assert_eq!(plain, ce);
+}
+
+/// Every weapon trigger of the Custom Edition maps in `$H1_CE_DIR` passes
+/// the flag check.
+#[test]
+#[ignore = "reads Custom Edition maps ($H1_CE_DIR)"]
+fn every_custom_edition_weapon_trigger_has_supported_flags() {
+    let dir = std::path::PathBuf::from(std::env::var("H1_CE_DIR").expect("set H1_CE_DIR"));
+    let mut seen = 0;
+    for name in ["dangercanyon", "deathisland", "gephyrophobia", "icefields", "infinity", "timberland"] {
+        let map = h1map::H1Map::open_ce(dir.join(format!("{name}.map")), &dir).unwrap();
+        for t in map.tags().iter().filter(|t| t.group == h1map::Group::new(b"weap")) {
+            let b = crate::h1::tag_bytes(&map, t, b"weap", crate::h1::WEAP_SIZE).unwrap();
+            for (i, trigger) in crate::h1::elements(&map, b, 0x4fc, crate::h1::TRIGGER_SIZE).unwrap().iter().enumerate() {
+                let flags = u32::from_le_bytes(trigger[..4].try_into().unwrap());
+                crate::arsenal::check_trigger_flags(i, flags).unwrap_or_else(|e| panic!("{name}: {}: {e}", t.name));
+                seen += 1;
+            }
+        }
+    }
+    assert!(seen > 100, "{seen} triggers");
+}
+
 #[test]
 fn every_halo1_trigger_gets_a_halo2_trigger_naming_its_barrel() {
     use crate::arsenal::{TriggerWords, h2_triggers};

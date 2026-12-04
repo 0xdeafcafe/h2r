@@ -462,7 +462,10 @@ duration and 0.5° rotational shake. H1 spin crossover, per-shot battery
 cost and age-dependent cadence, cooling and misfire fields also survive
 conversion. Barrel flags for partial ammunition, muzzle origins, zoom error,
 aiming direction and shared projectile direction move from H1 bits
-2/5/10/11/12 to H2 bits 2/3/5/6/7. The direct barrel damage reference at
+2/5/10/11/12 to H2 bits 2/3/5/6/7. Custom Edition's bit 13 (`projectile is client side only`, a
+netcode hint with no H2 barrel flag; 139 of the 148 weapon triggers of the
+seven CE maps set it) is dropped (`H1_TRIGGER_CLIENT_SIDE_ONLY`); any other
+bit is a named error (`check_trigger_flags`). The direct barrel damage reference at
 `+94` has a null datum. H2 checks for `-1` after the projectile loop at
 `0x1053f6`.
 

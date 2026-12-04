@@ -418,6 +418,23 @@ fn behaviour_pair(behaviour: i16) -> i16 {
 /// H1's once-per-press flag, used by the rocket launcher, sniper rifle
 /// and Scorpion cannon on Blood Gulch. The shotgun has its own weapon type.
 pub const H1_TRIGGER_ONE_PER_PRESS: u32 = 0x8;
+
+/// Custom Edition trigger flag bit 13, `projectile is client side only`
+/// (E: the MCC Custom Edition `weap` definition's flag names, bit 12 `projectiles
+/// have identical error`, 13 this, 14 `use original unit adjust projectile
+/// ray`). V: the seven Custom Edition maps' 148 weapon triggers: 139 set it
+/// (every pistol, rifle, shotgun, rocket launcher, vehicle gun and both
+/// Warthog guns); the 9 that do not are the gravity rifle's (flags 0) and the
+/// C gun turret's older copy (`0x1020`). It tells PC's netcode where the
+/// projectile is simulated; Halo 2 has no such barrel flag, and the rebuilt weapons'
+/// projectiles are made by Halo 2's own replication, so it is dropped, not
+/// converted. Bit 14 is still refused.
+pub const H1_TRIGGER_CLIENT_SIDE_ONLY: u32 = 0x2000;
+
+/// Every trigger flag the rebuild reads or knowingly drops: partial ammo (2),
+/// one per press (3), weapon origin (5), zoom error (10), fixed ray (11),
+/// identical error (12), and [`H1_TRIGGER_CLIENT_SIDE_ONLY`] (13).
+pub const H1_TRIGGER_SUPPORTED: u32 = 0x1c2c | H1_TRIGGER_CLIENT_SIDE_ONLY;
 /// Halo 1 trigger `+0x48` f32: seconds to charge (V: 0.6 on the plasma
 /// pistol's first trigger, the only nonzero one on Blood Gulch, and Halo
 /// 2's plasma pistol charges for 0.6 at trigger `+0x1c`).
@@ -477,6 +494,15 @@ fn weapon_triggers(weapon_type: i16, h1: &[Vec<u8>]) -> Vec<TriggerWords> {
 /// between engines (docs/tools/h1/objects/objects.md, "Firing a rebuilt weapon").
 fn barrel_flags(flags: u32) -> u32 {
     (flags & 0x4) | ((flags & 0x20) >> 2) | ((flags & 0x1c00) >> 5)
+}
+
+/// Refuses a trigger with a flag the rebuild neither reads nor knowingly
+/// drops ([`H1_TRIGGER_SUPPORTED`]).
+pub fn check_trigger_flags(trigger: usize, flags: u32) -> Result<()> {
+    if flags & !H1_TRIGGER_SUPPORTED != 0 {
+        return Err(Error::Invalid(format!("unsupported flags {flags:#x} on trigger {trigger}")));
+    }
+    Ok(())
 }
 
 /// Halo 2 caches inverse seconds. Its two error profiles share H1's
@@ -609,9 +635,7 @@ pub fn weapon(w: &h1::Weapon, b: &[u8], parts: &WeaponParts) -> Result<Block> {
         }
         barrel_rates(&mut e, &trig[i])?;
         let flags = u32_at(&trig[i], 0);
-        if flags & !0x1c2c != 0 {
-            return Err(Error::Invalid(format!("unsupported flags {flags:#x} on trigger {i}")));
-        }
+        check_trigger_flags(i, flags)?;
         word(&mut e, "flags", barrel_flags(flags))?;
         let single = single_shot(w.weapon_type, flags, i);
         if single || charging {

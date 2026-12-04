@@ -49,6 +49,11 @@ exactly. Halo 2's DXT rule (stop at one block, 128-byte faces) gives 16808 for
 holds 16464. `h1_assets::bitmaps::decode::packed` tells the layout and
 `decode_image` decodes each level as an image of its size. The `#[ignore]`
 test `ce_models_read_and_ce_bitmaps_are_tight_chains` checks it per map.
+An image the converter derives from a packed one (the reflection-mask,
+brightness, change-colour and cut-out-bump DXT5 copies of `mask`, the HUD's
+linear A8R8G8B8) is laid out the Halo 2 way, so its flags drop
+`FLAG_EXTERNAL`: a 256x256 DXT5 copy is 87376 bytes (stop at the first
+one-block level), not the 87408 of a tight chain.
 
 ## `bitm` header (`0x6c` bytes)
 

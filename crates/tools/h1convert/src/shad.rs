@@ -2035,6 +2035,45 @@ pub fn read_h1(h1: &h1map::H1Map, tag: &h1map::Tag) -> Option<H1Shader> {
     if s.maps.is_empty() { None } else { Some(s) }
 }
 
+/// Why [`read_h1`] gives no shader for `tag`, for an error. A `soso` with
+/// no base map has no proven Halo 2 counterpart besides the fully map-less
+/// one ([`textureless_layout`]): one that tints by a change colour or has
+/// a multipurpose map (the `obj-light lock` and `obj-shield charge` of
+/// `a10`) is named with what it holds, and stays an error until its Halo 1
+/// draw is read from the engine.
+pub fn unsupported_definition(h1: &h1map::H1Map, tag: &h1map::Tag) -> String {
+    let what = format!("unsupported shader definition (group {})", tag.group);
+    if tag.group != h1map::Group::new(b"soso") {
+        return what;
+    }
+    let Ok(d) = h1.tag_data(tag) else { return what };
+    let base = crate::textures::h1_maps_of(h1, tag).and_then(|m| m.base);
+    if base.is_some() {
+        return what;
+    }
+    let change = d
+        .get(SOSO_CHANGE_COLOUR..SOSO_CHANGE_COLOUR + 2)
+        .map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
+    let mp = soso_multipurpose(h1, tag).map(|id| h1.tag(id).map_or_else(|_| String::new(), |t| t.name.clone()));
+    format!("{what}: {}", soso_without_base(change, mp.as_deref()))
+}
+
+/// What a base-less `soso` holds: its change colour source and multipurpose
+/// map, the two things it has that [`textureless_layout`] does not take.
+fn soso_without_base(change: u16, multipurpose: Option<&str>) -> String {
+    let mut held = Vec::new();
+    if change != 0 {
+        held.push(format!("change colour source {change} and no map to tint"));
+    }
+    if let Some(name) = multipurpose {
+        held.push(format!("only the multipurpose map {name}"));
+    }
+    if held.is_empty() {
+        held.push("no map at all".into());
+    }
+    format!("a soso with no base map, {}", held.join(", "))
+}
+
 /// Match the source draw, including its absent layers. Bad references or
 /// additional sampled maps must still go through the full material reader.
 pub fn textureless_layout(group: h1map::Group, bytes: &[u8]) -> Option<&'static Layout> {
@@ -3367,12 +3406,8 @@ pub fn to_store(
         // that use it (`textures::drop_no_draw_meshes`).
         return Ok(Vec::new());
     }
-    let s = read_h1(ctx.map, tag).ok_or_else(|| {
-        ctx.fail(
-            tag,
-            format!("unsupported shader definition (group {})", tag.group),
-        )
-    })?;
+    let s = read_h1(ctx.map, tag)
+        .ok_or_else(|| ctx.fail(tag, unsupported_definition(ctx.map, tag)))?;
     if s.layout.stem == program::glass::CLEAR.stem || uses_detail_program(s.layout, &s.extras) {
         // The stem is generated with the structure the shader is drawn on
         // (`Library::build_surface` writes it into the level's set): the
@@ -3401,6 +3436,20 @@ pub fn to_store(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_soso_with_no_base_map_is_named_by_what_it_holds() {
+        assert_eq!(
+            super::soso_without_base(1, None),
+            "a soso with no base map, change colour source 1 and no map to tint"
+        );
+        assert_eq!(
+            super::soso_without_base(0, Some("levels\\a10\\bitmaps\\charge")),
+            "a soso with no base map, only the multipurpose map levels\\a10\\bitmaps\\charge"
+        );
+        assert!(super::soso_without_base(3, Some("m")).contains("source 3"));
+        assert!(super::soso_without_base(0, None).ends_with("no map at all"));
+    }
 
     #[test]
     fn rebuilt_emblem_binds_the_player_inputs_at_the_native_pass() {

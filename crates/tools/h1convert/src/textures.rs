@@ -313,9 +313,7 @@ pub fn plan<R: Read + Seek>(
             out.native_materials.push((*i, name.clone(), n));
             continue;
         }
-        let s = shad::read_h1(h1, tag).ok_or_else(|| {
-            fail(&format!("unsupported shader definition (group {})", tag.group))
-        })?;
+        let s = shad::read_h1(h1, tag).ok_or_else(|| fail(&shad::unsupported_definition(h1, tag)))?;
         if !out.library.has(s.layout) {
             return Err(fail(s.layout.stem));
         }
