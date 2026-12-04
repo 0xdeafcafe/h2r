@@ -50,7 +50,7 @@ pub fn guest_words(m: &dyn GuestMemory) -> Result<[u32; 2], String> {
 }
 
 /// Shared random words for the invented games of tests.
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 pub mod testing {
     use guest_layout::testing::FakeGuest;
 

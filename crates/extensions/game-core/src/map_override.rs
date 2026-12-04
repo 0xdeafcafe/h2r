@@ -465,7 +465,7 @@ fn finish<B: vfs::Backend + 'static, R: vfs::Rewrite + 'static>(
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 pub mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU64, Ordering};

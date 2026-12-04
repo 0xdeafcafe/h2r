@@ -186,7 +186,7 @@ fn a_card_takes_the_template_s_frame_pixel_by_pixel() {
 #[test]
 fn native_bitmap_reads_mainmenu_resources_with_the_cards() {
     use crate::native_map::open_from_vfs;
-    use crate::native_world_glue::decode_first;
+    use native_render::load::decode_first;
 
     /// Serves mainmenu with the cards, as the `campaign-cards` kit of the
     /// game's rewrite does (`workspace::kits`).

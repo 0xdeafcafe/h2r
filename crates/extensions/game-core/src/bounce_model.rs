@@ -32,6 +32,8 @@ use hud_kit_core::views::superbounce::{MEDALS, Medal};
 use superbounce::{Spot, Vec3};
 
 pub mod landing;
+#[cfg(feature = "rules")]
+pub mod vm_input;
 
 use landing::{
     LAUNCH_TICKS, LandingResult, OBJECT_POSITION, Pending, TOUCHDOWN_VZ, Through, judge, primed,

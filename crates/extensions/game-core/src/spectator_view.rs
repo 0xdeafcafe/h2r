@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 pub const PITCH_LIMIT: f32 = 1.55;
 const RENDER_CAMERA_BYTES: usize = 0x74;
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 pub const WORLD_VIEW_RETURN: u32 = 0x0022_3719;
 /// The game's view records, `VIEW_STRIDE` each, one per local screen
 /// (docs/rewrites/native-render/world/native-visibility.md, "The view records"): `+0` is
@@ -244,7 +244,7 @@ pub fn draw_world_view<M: GuestMemory>(
     drawn
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 pub fn replace_world_view<M: GuestMemory>(
     guest: &mut M,
     esp: u32,

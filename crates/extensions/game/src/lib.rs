@@ -220,3 +220,8 @@ pub mod theater;
 pub mod theater_ui;
 #[path = "actor_net/link.rs"]
 pub mod actor_net_link;
+
+// The announcer against the superbounce HUD: both crates, so the test lives here.
+#[cfg(test)]
+#[path = "medal_announcer_tests.rs"]
+mod medal_announcer_tests;

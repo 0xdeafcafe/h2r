@@ -26,38 +26,11 @@ use ::rules::Input;
 use guest_layout::GuestMemory;
 use guest_layout::entry::Cx;
 
-use super::objects::to_fixed;
 use crate::rules::census::Table;
 use crate::bounce_model::{Body, Physics};
 
-/// A speed (units/s) as a `fixed` rounded up to the next 1/65536: for any
-/// constant `c` a script can write, `speed > c` reads as `v > c` does. A
-/// speed that is not finite reads 0.
-pub fn to_fixed_up(v: f32) -> i32 {
-    if !v.is_finite() {
-        return 0;
-    }
-    (f64::from(v) * 65536.0)
-        .ceil()
-        .clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32
-}
-
-/// The VM's input for player `slot`'s physics event `p`.
-pub fn input(slot: u8, p: Physics) -> Input {
-    match p {
-        Physics::Touchdown { down, up } => Input::Touchdown {
-            player: slot,
-            down: to_fixed(down),
-            up: to_fixed(up),
-        },
-        Physics::Launch { spot, speed } => Input::Launch {
-            player: slot,
-            spot,
-            speed: to_fixed_up(speed),
-        },
-        Physics::Grounded => Input::Grounded(slot),
-    }
-}
+// The event conversion lives beside the medal chain (`bounce_model::vm_input`).
+pub use crate::bounce_model::vm_input::{input, to_fixed_up};
 
 /// The answer to a biped read (`entry`) for player `slot`: false
 /// for a player with no body in `bodies`, and for any other entry.

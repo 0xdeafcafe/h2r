@@ -328,7 +328,7 @@ pub struct MixerSpeaker {
     current: Option<audio::BufferId>,
     /// Each clip read once: its format and bytes, or why it does not play
     /// (said once, when first asked for).
-    clips: BTreeMap<&'static str, Option<(audio::WaveFormat, Vec<u8>)>>,
+    pub clips: BTreeMap<&'static str, Option<(audio::WaveFormat, Vec<u8>)>>,
 }
 
 impl MixerSpeaker {
@@ -492,10 +492,6 @@ pub fn install(registry: &mut hooks::Registry) -> anyhow::Result<()> {
         .map_err(|e| anyhow::anyhow!("medal announcer: {e}"))
 }
 
-#[cfg(test)]
-#[path = "medal_announcer_tests.rs"]
-mod tests;
-
 /// Queue clip `id` as an announcer line, when the announcer is on and
 /// the clip exists. The Firefight HUD's lines come here
 /// (`firefight::hud::banners::lines`).
@@ -508,7 +504,7 @@ pub fn announce_id(id: &str) {
 /// The lines waiting in the process's announcer, oldest first, with the
 /// announcer on; they are taken. A test that uses it holds
 /// `rules::world::audio::SERIAL`.
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 pub fn take_waiting() -> Vec<&'static str> {
     let mut a = lock(&ANNOUNCER);
     a.on = true;

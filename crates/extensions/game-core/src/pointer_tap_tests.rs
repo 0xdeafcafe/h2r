@@ -325,7 +325,10 @@ fn unused_dir_constant_matches_the_pad() {
 #[test]
 fn input_pointer_drives_the_pad_bits() {
     use input::pointer::{self, Button, PointerId};
-    let _guard = crate::head_pose_server::tests::IMMERSIVE_TEST.lock().unwrap();
+    // The VR tests that share the immersive pointer state run in `game`'s test
+    // binary; within this one, this lock serialises the pointer tests.
+    static IMMERSIVE_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = IMMERSIVE_TEST.lock().unwrap_or_else(|e| e.into_inner());
     let (m, _) = fixture();
     let mut tap = PointerTap::new(None, Box::new(InputPointer::new(None)));
     // The first read learns the motion count and finds nothing to do.

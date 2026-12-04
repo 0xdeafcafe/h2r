@@ -345,7 +345,7 @@ pub fn running() -> Option<Picked> {
 }
 
 /// The running pick set directly, for tests of what plays from it.
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 pub fn set_running(picked: Option<Picked>) {
     *run_cell().lock().unwrap_or_else(|e| e.into_inner()) = picked;
 }

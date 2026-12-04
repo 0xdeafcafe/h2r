@@ -79,7 +79,7 @@ impl Chain {
             .rust
             .physics()
             .iter()
-            .map(|p| crate::rules::world::physics::input(SLOT, *p))
+            .map(|p| crate::bounce_model::vm_input::input(SLOT, *p))
             .collect();
         if let Some(Event::Bounced { .. }) = event {
             inputs.push(Input::Bounced(SLOT));

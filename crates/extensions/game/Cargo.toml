@@ -178,6 +178,8 @@ rules = ["game-core/rules", "dep:rules"]
 head-eyes = []
 
 [dev-dependencies]
+# Core's shared test helpers for the leaf modules' tests.
+game-core = { path = "../game-core", default-features = false, features = ["testing"] }
 # The fixture generated module, for hooks run through the real Runner.
 runtime-test-probe = { path = "../../runtime/runtime/test-probe" }
 

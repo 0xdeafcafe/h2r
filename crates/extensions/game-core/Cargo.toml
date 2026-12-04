@@ -126,6 +126,9 @@ serde_json.workspace = true
 perf = { path = "../../tools/perf", optional = true }
 
 [features]
+# The shared test helpers (`match_seed::testing`, `map_override::tests`, ...)
+# for `game`'s tests, which build this crate without `cfg(test)`.
+testing = []
 # Invented UI map templates for the package parity tests.
 ui-fixture = []
 default = ["gpu", "movie-playback", "local-io", "test-maps", "rules"]

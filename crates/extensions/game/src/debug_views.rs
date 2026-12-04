@@ -33,18 +33,22 @@ mod gpu {
     pub fn register(host: &mut crate::Host) {
         if host.debug_views.is_none() {
             let controls = Arc::new(DebugViews::default());
-            host.add_world_line_source(controls.clone());
+            host.add_world_line_source(Arc::new(Lines(controls.clone())));
             host.debug_views = Some(controls);
         }
     }
 
-    impl WorldLineSource for DebugViews {
+    /// The debug views as a world-line source. The trait lives in `game-core`
+    /// and `DebugViews` in `agent`, so the impl goes on this local wrapper.
+    struct Lines(Arc<DebugViews>);
+
+    impl WorldLineSource for Lines {
         fn active(&self) -> bool {
-            DebugViews::active(self)
+            self.0.active()
         }
 
         fn capture(&self, guest: &dyn GuestMemory) -> Option<Arc<dyn ImageMarks>> {
-            Some(Arc::new(Sample(DebugViews::capture(self, guest)?)))
+            Some(Arc::new(Sample(self.0.capture(guest)?)))
         }
     }
 
@@ -120,8 +124,6 @@ mod gpu {
             register(&mut host);
             register(&mut host);
             assert_eq!(host.world_line_sources.len(), 1);
-            let rpc: Arc<dyn WorldLineSource> = host.debug_views.as_ref().unwrap().clone();
-            assert!(Arc::ptr_eq(&rpc, &host.world_line_sources[0]));
             assert!(!host.world_line_sources[0].active());
         }
     }
