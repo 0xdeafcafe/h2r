@@ -404,6 +404,17 @@ impl H1Map {
         Ok(&self.data[at..at + len])
     }
 
+    /// Custom Edition's model data: `(vertices, indices)`, each part's
+    /// vertices at its offset in the first and its strip at its offset in
+    /// the second. `None` for an Xbox map (its model data is in tag
+    /// memory) or when the header's ranges do not fit the file.
+    pub fn pc_model_data(&self) -> Option<(&[u8], &[u8])> {
+        let (at, vertices, total) = self.index.pc_model_data()?;
+        let (at, vertices, total) = (at as usize, vertices as usize, total as usize);
+        let all = self.data.get(at..at.checked_add(total)?)?;
+        all.split_at_checked(vertices)
+    }
+
     /// The bytes of a tag block's elements, `elem_len` bytes each. An empty
     /// block is an empty slice whatever its address.
     pub fn block(&self, block: Block, elem_len: usize) -> Result<&[u8]> {

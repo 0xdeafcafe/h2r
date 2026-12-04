@@ -10,7 +10,7 @@ use super::{
 use anyhow::{Context, Result, bail, ensure};
 use assets::ResourceFiles;
 use bvh::{Bvh, Triangle};
-use h1_assets::sky::h2::Sky;
+use h1_assets::sky::h2::{LightParams, Sky};
 use map::{Map, TagId};
 use mask::{Coverage, Materials};
 use scenario_edit::{
@@ -132,12 +132,30 @@ fn lighting_sky(
     bsp.filter(|&i| sky_flags.get(i).is_some_and(Option::is_some))
 }
 
-fn select_light<R: Read + Seek>(
+/// One light of a sky some cluster of a BSP lights by.
+pub(in crate::lighting) struct SkyRecord {
+    /// The sky's index in the scenario's `skies`.
+    pub sky_index: usize,
+    /// The light's index within its sky.
+    pub within: usize,
+    pub name: String,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub params: Option<LightParams>,
+}
+
+/// The lights a BSP's clusters use, in scenario sky order, and each
+/// cluster's lighting sky.
+pub(in crate::lighting) struct BspSkies {
+    pub lights: Vec<SkyRecord>,
+    pub cluster_skies: Vec<Option<usize>>,
+}
+
+pub(in crate::lighting) fn bsp_sky_lights<R: Read + Seek>(
     map: &mut Map<R>,
     bsp: &StructureRender,
     bsp_index: usize,
-    index: usize,
-) -> Result<(Light, Vec<bool>)> {
+) -> Result<BspSkies> {
     let tag = map.scenario().context("no scenario")?.clone();
     let address = tag.location.context("no scenario payload")?.address;
     let bytes = map.read_tag_bytes(tag.id)?;
@@ -166,7 +184,7 @@ fn select_light<R: Read + Seek>(
         .iter()
         .map(|c| lighting_sky(c.raw[0x6c] as i8, c.raw[0x6e] as i8, bsp_sky, &sky_flags))
         .collect();
-    let mut count = 0;
+    let mut lights = Vec::new();
     for (sky_index, sky) in skies.iter().enumerate() {
         if !cluster_skies.contains(&Some(sky_index)) {
             continue;
@@ -174,46 +192,71 @@ fn select_light<R: Read + Seek>(
         let Some(sky) = sky else {
             continue;
         };
+        let name = map
+            .tag(scenario_skies[sky_index])?
+            .name
+            .clone()
+            .unwrap_or_else(|| "unnamed sky".into());
         for (within, light) in sky.lights.iter().enumerate() {
-            if count == index {
-                let params = light
-                    .params
-                    .as_ref()
-                    .context("sky light has no parameters")?;
-                ensure!(
-                    light.yaw.is_finite()
-                        && light.pitch.is_finite()
-                        && params.cutoff_angle.is_finite(),
-                    "nonfinite sky light"
-                );
-                let name = map
-                    .tag(scenario_skies[sky_index])?
-                    .name
-                    .as_deref()
-                    .unwrap_or("unnamed sky");
-                let direction = receiver_to_sky(light.yaw, light.pitch);
-                // The tag's cutoff is not identified as the sun's disc size.
-                let cutoff = 0.27f32.to_radians();
-                let description = format!(
-                    "{name}, sky {sky_index}, record {within}, direction {direction:.4?} (lighting record), assumed disc radius 0.27°, authored cutoff {:.2}°",
-                    params.cutoff_angle.to_degrees()
-                );
-                return Ok((
-                    Light {
-                        direction,
-                        cutoff,
-                        description,
-                    },
-                    cluster_skies
-                        .iter()
-                        .map(|&s| s == Some(sky_index))
-                        .collect(),
-                ));
-            }
-            count += 1;
+            lights.push(SkyRecord {
+                sky_index,
+                within,
+                name: name.clone(),
+                yaw: light.yaw,
+                pitch: light.pitch,
+                params: light.params.clone(),
+            });
         }
     }
-    bail!("BSP {bsp_index} has {count} sky lights; requested zero-based ID {index}")
+    Ok(BspSkies {
+        lights,
+        cluster_skies,
+    })
+}
+
+fn select_light<R: Read + Seek>(
+    map: &mut Map<R>,
+    bsp: &StructureRender,
+    bsp_index: usize,
+    index: usize,
+) -> Result<(Light, Vec<bool>)> {
+    let BspSkies {
+        lights,
+        cluster_skies,
+    } = bsp_sky_lights(map, bsp, bsp_index)?;
+    let count = lights.len();
+    let Some(record) = lights.into_iter().nth(index) else {
+        bail!("BSP {bsp_index} has {count} sky lights; requested zero-based ID {index}");
+    };
+    let params = record
+        .params
+        .as_ref()
+        .context("sky light has no parameters")?;
+    ensure!(
+        record.yaw.is_finite() && record.pitch.is_finite() && params.cutoff_angle.is_finite(),
+        "nonfinite sky light"
+    );
+    let direction = receiver_to_sky(record.yaw, record.pitch);
+    // The tag's cutoff is not identified as the sun's disc size.
+    let cutoff = 0.27f32.to_radians();
+    let description = format!(
+        "{}, sky {}, record {}, direction {direction:.4?} (lighting record), assumed disc radius 0.27°, authored cutoff {:.2}°",
+        record.name,
+        record.sky_index,
+        record.within,
+        params.cutoff_angle.to_degrees()
+    );
+    Ok((
+        Light {
+            direction,
+            cutoff,
+            description,
+        },
+        cluster_skies
+            .iter()
+            .map(|&s| s == Some(record.sky_index))
+            .collect(),
+    ))
 }
 
 fn world_geometry<R: Read + Seek>(

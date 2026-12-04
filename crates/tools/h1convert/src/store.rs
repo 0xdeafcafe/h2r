@@ -68,9 +68,8 @@ pub fn h2_group_in(g: Group, native: &[ShaderGroup]) -> Option<[u8; 4]> {
         "snd!" => *b"snd!",
         "lsnd" => *b"lsnd",
         "snde" => *b"snde",
-        // A Custom Edition model has a key (the one a `mode` of its path
-        // would have) so what names it is refused by name; nothing reads
-        // its layout yet.
+        // A Custom Edition model (`mod2`) is stored as the `mode` of its
+        // path.
         "mode" | "mod2" => *b"mode",
         "antr" => *b"jmad",
         "sky " => *b"sky ",
@@ -102,7 +101,7 @@ fn convert(ctx: &mut Ctx<'_>, tag: &Tag, env: &Env) -> Result<Vec<Stored>> {
         "snd!" => vec![sounds::store::to_store(ctx, tag)?],
         "lsnd" => vec![sounds::store::looping_to_store(ctx, tag)?],
         "snde" => vec![sounds::store::environment_to_store(ctx, tag)?],
-        "mode" => vec![models::store::model_to_store(
+        "mode" | "mod2" => vec![models::store::model_to_store(
             ctx,
             tag,
             env.sky.models.contains(&tag.id),
@@ -136,7 +135,6 @@ fn convert(ctx: &mut Ctx<'_>, tag: &Tag, env: &Env) -> Result<Vec<Stored>> {
                 shad::to_store(ctx, tag, &env.templates)?
             }
         }
-        // "mod2": Custom Edition's render model, a layout no converter reads.
         _ => return Err(ctx.unhandled(tag)),
     })
 }

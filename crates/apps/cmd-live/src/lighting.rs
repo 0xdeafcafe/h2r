@@ -32,6 +32,7 @@ const USAGE: &str = "usage: h2 lighting <map> [--bsp N] [--disc ISO]
        h2 lighting split --help
        h2 lighting bake --help
        h2 lighting rays --help
+       h2 lighting lightmaps --help
 Summary only by default. --all validates reviewed metadata, references, bitmap
 pages and bucket resources, and reports page sizes, world texel density,
 cluster skies, sky light flags and incident-vector alignment per scenario BSP,
@@ -168,6 +169,9 @@ pub fn run(args: Vec<String>) -> Result<()> {
     }
     if args.first().is_some_and(|a| a == "rays") {
         return gi::rays::run(args.into_iter().skip(1));
+    }
+    if args.first().is_some_and(|a| a == "lightmaps") {
+        return gi::lightmaps::run(args.into_iter().skip(1));
     }
     let o = Options::parse(args)?;
     if o.help {

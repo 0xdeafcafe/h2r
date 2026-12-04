@@ -1,7 +1,7 @@
 # GPU lightmaps: a bake of our own, and lights you can edit
 
-Status: Design. Slice 1 (Rays) is built and its ray rate is not yet measured: run `h2 lighting rays` on the M1 Max ("The tracer"). Slices 2 to 8 are not built. The CPU transport, solve, fit and fill it reuses are built and not yet run on the owner's disc ([live-gi.md](live-gi.md), slice G1).
-Code: `crates/tools/light-bake` (`bvh.rs`, `flat.rs` the storage buffers, `mask.rs` the alpha test, `gpu.rs` and `trace.wgsl` the compute tracer, `rays.rs`, `rooms.rs` the invented levels, and the CPU core `transport.rs`, `solve.rs`, `fit.rs`, `cache.rs`), `crates/apps/cmd-live/src/lighting/gi/rays.rs` (the bench). Planned: the compute passes in `crates/tools/light-bake`, `crates/formats/content/src/lightmap.rs` (the bundle), `crates/extensions/game-render/src/relight.rs` (the loader), `crates/formats/shaders/src/psh/wgsl.rs` (the layer-3 arm) and `crates/apps/studio/src/api/lighting.rs`.
+Status: Design. Slice 1 (Rays) is built and its ray rate is not yet measured: run `h2 lighting rays` on the M1 Max ("The tracer"). Slice 2 is started: steps 2 (Receivers) and 4 (Sun) of "The bake" are built and tested on invented levels; the rest of slices 2 to 8 is not built. The CPU transport, solve, fit and fill it reuses are built and not yet run on the owner's disc ([live-gi.md](live-gi.md), slice G1).
+Code: `crates/tools/light-bake` (`bvh.rs`, `flat.rs` the storage buffers, `mask.rs` the alpha test, `gpu.rs` and `trace.wgsl` the compute tracer, `rays.rs`, `rooms.rs` the invented levels, `receivers.rs` and `receivers.wgsl` the lightmap-space raster and its CPU reference, `sun.rs` the sun's visibility, `paths.rs` the paths, `accumulate.rs` the sums, and the CPU core `transport.rs`, `solve.rs`, `fit.rs`, `cache.rs`), `crates/apps/cmd-live/src/lighting/gi/rays.rs` (the bench). Planned: the compute passes in `crates/tools/light-bake`, `crates/formats/content/src/lightmap.rs` (the bundle), `crates/extensions/game-render/src/relight.rs` (the loader), `crates/formats/shaders/src/psh/wgsl.rs` (the layer-3 arm) and `crates/apps/studio/src/api/lighting.rs`. `crates/formats/content/src/lightmap_bundle.rs` (the `.h2lm` writer and reader).
 Switch: none built. The design adds a Lightmaps row to the Graphics page ([graphics-options.md](../post/graphics-options.md)).
 
 A bake that runs on the GPU in seconds and writes a new set of lightmaps
@@ -96,6 +96,14 @@ bundle keeps what makes a page findable and replaces what it stores:
 - **File.** `<data>/lightmaps/<map>-bsp<N>/<state hash>.h2lm`, beside the
   BSP's `transport.h2gi`. Both hold pixels derived from the owner's disc
   and stay out of Git and out of packages.
+- **Built.** `content::lightmap_bundle` (`crates/formats/content/src/lightmap_bundle.rs`)
+  writes and reads the file: the magic `H2LM`, a version, the manifest as
+  TOML (checksums, BSP, state hash, tier, scale 1, 2 or 4, each sun's sky,
+  light and direction, and every layer's name, size and SHA-256), then the
+  layer blobs. `Bundle::read` refuses a wrong magic, version, size or digest,
+  each with its own `BundleError`. `rgb9e5_pack` and `snorm8_pack` store the
+  layers; `path_for` gives the file's path. The vertex streams are not in it
+  yet.
 
 ### What layer 3 draws
 
@@ -128,11 +136,11 @@ instead of the retail page.
 | Step | On | Does | Rays at the cap, 1x |
 |---|---|---|---:|
 | 1 Scene | CPU, once per BSP | triangles, materials and the BVH (`light_bake::bvh`), flattened into storage buffers (`flat::Scene`); base maps, alpha and glow in one atlas | |
-| 2 Receivers | GPU raster | each page drawn in lightmap space: position, normal, tangent frame and chart per texel; 16 footprint positions | |
+| 2 Receivers (built, `receivers.rs`) | GPU raster | each page drawn in lightmap space in two passes: position, flat normal, tangent frame, triangle and chart per texel; 16 footprint positions, the triangle's plane at the texel's 4 by 4 cell centres | |
 | 3 Transport | GPU, once per BSP | live-gi.md's surfels, receivers and links, traced by the compute tracer with the CPU's ray set | 170 M |
-| 4 Sun | compute | `sun.xyz` from the frame; `V` from rays over the footprint and the sun's disc | 4 to 64 a texel |
-| 5 Paths | compute, one sample a texel a pass | a cosine ray; at the hit, a ray to each sun and one chosen light, the atlas's albedo and glow; one more bounce; then the surfel solve's radiance ends the path | 6 a sample |
-| 6 Accumulate | compute | linear SH per channel in the tangent frame, and the luminance's variance | |
+| 4 Sun (built, `sun.rs`) | compute | `sun.xyz` from the frame; `V` from rays over the footprint and the sun's disc | 1 (draft), 16, 64 a texel |
+| 5 Paths (built, `paths.rs`, on the CPU) | one sample a texel a pass | a cosine ray from a footprint point; at each of two hits, a ray to each sun (a point of the disc) and one chosen light, the material's albedo and glow (a per-material table for now); a bounce; then the surfel solve's radiance at the third hit (`Tail`) or the sky ends the path. The sun's direct light at the texel is not added | 7 a sample |
+| 6 Accumulate (built, `accumulate.rs`) | CPU, f32 | per texel and channel, `ambient` (pi times the mean radiance) and the linear SH's gradient over it in the tangent frame, stored over `SH_SCALE`; the luminance's standard error, and `done` when it is under the bar. `BakedPage` holds `ambient`, `sh` and `sun` as the bundle's writers take them | |
 | 7 Finish | compute | sample on where a texel is over the noise bar; denoise `ambient` within a chart; stitch seams; fill buried texels and gutters; mips; encode | |
 
 Nothing is random: sample `i` of texel `t` is a point of a fixed
@@ -264,6 +272,7 @@ Where near-instant does not hold:
 | The state hash | the recipe resolved over the stack; the BSP's sky lights, fixtures and their `ligh` fields after patches; the glow inputs of its materials; map and structure checksums; the bake's version |
 | The cache | the bundle under its hash. A `.h2pkg` refuses it (`package_doc::exportable`): the receiver's machine bakes from its own disc |
 | Who bakes | Studio (`lighting.bake`), the CLI (`h2 lighting lightmaps <map> [--bsp N \| --all] [--tier T]`), and the game: a queue that runs in menus and loads, the map being loaded first |
+| The verb's state | `h2 lighting lightmaps <map> [--bsp N]` reads the BSP into the receivers' mesh and the suns (`gi/receivers_mesh.rs`: triangles on the retail pages, `1f` coordinates and charts, page sizes, each sky light's direction, colour times power and cutoff angle) and prints a census. It bakes nothing yet; the verb above is its target |
 
 At BSP load the game takes the first that holds:
 

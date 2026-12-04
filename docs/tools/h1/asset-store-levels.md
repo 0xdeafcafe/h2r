@@ -42,14 +42,15 @@ listed in `errors.txt` with the keys, the report names each error, and the
 conversion does not run. Past that test a conversion that fails records its
 error on the scenario's key (`Store::record_error`, `Store::refuse_level`).
 A `bitm` or `unic` the level's tags name that the store does not hold (the
-lightmap's pages, the level's own text), and the `itmc` and `vehc`
-collections its spawns name (Halo 1 has no tag they convert from), are put
-with the level (`level_made`); any other key
+lightmap's pages, the level's own text), and the `hmt ` pickup text and the
+`itmc` and `vehc` collections its spawns name (Halo 1 has no tag they
+convert from), are put with the level (`level_made`). An error recorded for
+one of those three, by any level, does not refuse a level before its
+conversion runs (`only_level_made`); any other key
 the level names that nothing put is a named error, and `Store::add_level`
 refuses a closure that names a key the store lacks (a Halo 2 template when
 Halo 2 is not extracted). No Halo 2 tag stands in for any of them.
 
 A Custom Edition map is converted by the multiplayer path with the Halo 1
-sandbox. Its `mod2` models are the named error of "Assets into the store"
-until a reader exists, so the PC-only levels are not listed yet; a Custom
-Edition campaign map is a named error.
+sandbox. Its `mod2` models and its bitmaps convert like the disc's `mode` and
+`bitm`; a Custom Edition campaign map is a named error.

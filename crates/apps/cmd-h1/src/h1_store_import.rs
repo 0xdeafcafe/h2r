@@ -776,7 +776,8 @@ impl Cx<'_> {
 }
 
 /// Whether a tag the level conversion built is put with the level: the
-/// bitmaps and text only this level has, the item and vehicle collections
+/// bitmaps and text only this level has (its pickup text, `hmt `
+/// included), the item and vehicle collections
 /// its netgame equipment and vehicle spawns name (no Halo 1 asset gives
 /// them), and the shaders the asset stage leaves to the structure they are
 /// drawn on (a layout whose stem the build generates: the glass's clear
@@ -787,8 +788,15 @@ fn level_made(k: &TagKey, held: bool) -> bool {
     !held
         && matches!(
             &k.group.0,
-            b"bitm" | b"unic" | b"shad" | b"stem" | b"spas" | b"itmc" | b"vehc"
+            b"bitm" | b"unic" | b"shad" | b"stem" | b"spas" | b"hmt " | b"itmc" | b"vehc"
         )
+}
+
+/// Groups only the level stage makes (no Halo 1 asset converts to them):
+/// an error recorded for one is the level's own to find again, never a
+/// reason to refuse the level before it runs.
+fn only_level_made(g: FourCC) -> bool {
+    matches!(&g.0, b"hmt " | b"itmc" | b"vehc")
 }
 
 fn note_variant(variants: &mut BTreeMap<TagKey, String>, k: &TagKey, out: &Outcome) {
@@ -813,6 +821,7 @@ fn errored_in_closure<'m>(h1: &'m H1Map, root: &'m Tag, store: &Store) -> Vec<(&
         }
         let g = h2_group(t.group).unwrap_or(t.group.0.to_be_bytes());
         if let Ok(k) = key::key(FourCC(g), &t.name.to_ascii_lowercase())
+            && !only_level_made(k.group)
             && store.is_errored(&k)
         {
             out.push((t, k));

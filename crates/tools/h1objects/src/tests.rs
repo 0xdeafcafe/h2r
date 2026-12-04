@@ -2103,6 +2103,7 @@ fn h1_function(k: u16, bounds_mode: u16, bounds: [f32; 2]) -> crate::h1::Functio
         scale_result_by: 0,
         step_count: 0,
         sawtooth_count: 0,
+        step_scale: 0.0,
         bounds_mode,
         bounds,
         turn_off_with: -1,
@@ -2135,9 +2136,9 @@ fn halo1_functions_become_halo2_functions_by_their_inputs() {
     let mut notes = Vec::new();
     let got = convert(&fs, &inputs, &mut notes);
     assert_eq!(got.len(), 4, "A to D only");
-    // D's input is unset: not converted, and said so.
-    assert!(got[3].is_err());
-    assert_eq!(notes.len(), 1, "{notes:?}");
+    // D's input is object source 0, which Halo 1 never sets: it reads 0,
+    // Halo 2's `zero`.
+    assert_eq!(got[3].as_ref().unwrap().import, "zero");
     let s: Vec<_> = got.iter().flatten().collect();
     assert_eq!(
         s.iter().map(|s| (s.import.as_str(), s.export.as_str(), s.turn_off_with.as_str(), s.flags)).collect::<Vec<_>>(),
@@ -2145,6 +2146,7 @@ fn halo1_functions_become_halo2_functions_by_their_inputs() {
             ("driver_seat_power", "a_out", "", 0),
             ("jump", "b_out", "", 0),
             ("engine_hack", "c_out", "a_out", 4),
+            ("zero", "d_out", "", 0),
         ]
     );
     // Each blob, mapped onto its range, is Halo 1's bounding.
@@ -2168,7 +2170,7 @@ fn halo1_functions_become_halo2_functions_by_their_inputs() {
     // Attachments name the outputs that converted; one naming an output
     // whose function did not convert, or that has none, is an error.
     assert_eq!(primary_scale(3, &got).unwrap(), "c_out");
-    assert!(primary_scale(4, &got).is_err());
+    assert_eq!(primary_scale(4, &got).unwrap(), "d_out");
     assert_eq!(primary_scale(0, &got).unwrap(), "");
     assert!(primary_scale(4, &got[..3]).is_err());
 }
@@ -2330,6 +2332,75 @@ fn halo1_periodic_functions_match_halo1_through_halo2s_evaluator() {
             }
         }
     }
+}
+
+/// A wave of two steps (a30's holo control indicator: a cosine, period
+/// 0.75, two steps, step scale 1, bounds 0 to 1) is 0 below a wave value
+/// of one half and 1 from one half up, as Halo 1's `floor(2 * wave)` is
+/// (`0x8bed2..0x8beff`, clipped to 1 at the peak). Its blob reads the
+/// same wave as the unstepped function, so the two agree on which side of
+/// one half every sampled time falls, exactly.
+#[test]
+fn a_wave_of_two_steps_is_a_square_wave_on_the_same_wave() {
+    let tables = wave_slab();
+    let inputs = crate::h1::FunctionInputs::default();
+    for kind in 2..=11u16 {
+        let plain = h1_periodic(kind, 0, 0, [0.0, 1.0], 0.0);
+        let stepped = crate::h1::Function { step_count: 2, step_scale: 1.0, ..plain.clone() };
+        let convert = |f: &crate::h1::Function| {
+            crate::functions::convert(std::slice::from_ref(f), &inputs, &mut Vec::new()).remove(0).unwrap()
+        };
+        let (plain, stepped) = (convert(&plain), convert(&stepped));
+        assert_eq!(stepped.import, "one");
+        let mut seen = [false; 2];
+        for step in 0..4000 {
+            let t = step as f32 * 0.0123;
+            let w = h2_periodic_value(&plain, t, 1.0, &tables);
+            let got = h2_periodic_value(&stepped, t, 1.0, &tables);
+            let want = if w >= 0.5 { 1.0 } else { 0.0 };
+            assert_eq!(got, want, "kind {kind} at {t}: wave {w}");
+            seen[want as usize] = true;
+        }
+        assert_eq!(seen, [true, true], "kind {kind} never swings");
+    }
+}
+
+/// Two steps are converted only as the retail function has them: other
+/// counts, a step scale, a scaled wave, other bounds and a non-wave stay
+/// named refusals.
+#[test]
+fn other_steps_stay_named_refusals() {
+    let inputs = crate::h1::FunctionInputs { unit: [1, 0, 0, 0], ..Default::default() };
+    let base = crate::h1::Function { step_count: 2, step_scale: 1.0, ..h1_periodic(2, 0, 0, [0.0, 1.0], 0.0) };
+    let refuse = |f: crate::h1::Function, why: &str| {
+        let got = crate::functions::convert(&[f], &inputs, &mut Vec::new());
+        let e = got[0].as_ref().unwrap_err();
+        assert!(e.contains(why), "{e}");
+    };
+    assert!(crate::functions::convert(std::slice::from_ref(&base), &inputs, &mut Vec::new())[0].is_ok());
+    refuse(crate::h1::Function { step_count: 3, ..base.clone() }, "a shape past a wave");
+    refuse(crate::h1::Function { step_scale: 0.5, ..base.clone() }, "step scale 0.5");
+    refuse(crate::h1::Function { scale_function_by: 1, ..base.clone() }, "threshold moves");
+    refuse(crate::h1::Function { bounds_mode: 1, ..base.clone() }, "only clip to 0 to 1");
+    refuse(crate::h1::Function { function: 0, ..base.clone() }, "only a wave's two steps");
+}
+
+/// Halo 1 never writes a source-0 input (`0x0008b680`) and an object's
+/// datum is zero-filled at creation (`0x0008b8df`), so a function scaled
+/// by one imports Halo 2's `zero` and reads 0, as hunters' lights and the
+/// Monitor's and Sentinel's looping sounds do.
+#[test]
+fn a_source_0_input_imports_zero() {
+    let inputs = crate::h1::FunctionInputs::default();
+    assert_eq!(crate::functions::input_import(&inputs, 0), Some("zero"));
+    let got = crate::functions::convert(&[h1_function(1, 0, [0.0, 1.0])], &inputs, &mut Vec::new());
+    assert_eq!(got[0].as_ref().unwrap().import, "zero");
+    let tables = wave_slab();
+    let f = h1_periodic(7, 4, 0, [0.0, 1.0], 0.0);
+    let got = crate::functions::convert(&[f.clone(), f.clone(), f.clone(), f], &inputs, &mut Vec::new());
+    let spec = got[3].as_ref().unwrap();
+    assert_eq!(spec.import, "zero");
+    assert_eq!(h2_periodic_value(spec, 0.7, 0.0, &tables), 0.0);
 }
 
 /// What a periodic blob can't hold is refused by name, never stood in
