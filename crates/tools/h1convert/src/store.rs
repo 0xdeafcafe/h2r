@@ -54,7 +54,10 @@ pub fn h2_group(g: Group) -> Option<[u8; 4]> {
         "snd!" => *b"snd!",
         "lsnd" => *b"lsnd",
         "snde" => *b"snde",
-        "mode" => *b"mode",
+        // A Custom Edition model has a key (the one a `mode` of its path
+        // would have) so what names it is refused by name; nothing reads
+        // its layout yet.
+        "mode" | "mod2" => *b"mode",
         "antr" => *b"jmad",
         "sky " => *b"sky ",
         "ustr" | "hmt " => *b"unic",
@@ -100,6 +103,7 @@ fn convert(ctx: &mut Ctx<'_>, tag: &Tag, env: &Env) -> Result<Vec<Stored>> {
                 shad::to_store(ctx, tag, &env.templates)?
             }
         }
+        // "mod2": Custom Edition's render model, a layout no converter reads.
         _ => return Err(ctx.unhandled(tag)),
     })
 }

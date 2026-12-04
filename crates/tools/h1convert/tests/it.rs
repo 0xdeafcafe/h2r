@@ -39,5 +39,7 @@ mod render_fields;
 mod shad_rebuild;
 #[path = "sky_pictures_disc.rs"]
 mod sky_pictures_disc;
+#[path = "store.rs"]
+mod store;
 
 include!("../../../../scripts/it_guard.rs");

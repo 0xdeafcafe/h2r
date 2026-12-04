@@ -1,7 +1,7 @@
 # Halo 1 in the tag store: assets once, levels built on load
 
-Status: Design, slice 1 built. The store layout, source order, dedup rules, inputs hash, level entries and revision are `crates/tools/h1store`; the converters, sandbox table, build on load and settings are not. "What it replaces" names the code that does the job today, and "Slices" is the build order.
-Code: `crates/tools/h1store`. It stands on `crates/formats/tags/src/repo/` (`TagRepo`, `closure`, `build::to_tag_set`), `crates/tools/workspace/src/level.rs` (`assemble`, images by `LevelId`) and `crates/tools/h1map` (`H1Map`, Xbox and Custom Edition).
+Status: Design, slices 1 and 3 built. The store layout, source order, dedup rules, inputs hash, level entries and revision are `crates/tools/h1store`; the per-asset converters of "Assets into the store" are the `store` modules of `h1-assets` and `h1convert`; the objects, levels, sandbox table, build on load and settings are not. "What it replaces" names the code that does the job today, and "Slices" is the build order.
+Code: `crates/tools/h1store`, `crates/tools/h1-assets/src/**/store.rs`, `crates/tools/h1convert/src/store.rs`. It stands on `crates/formats/tags/src/repo/` (`TagRepo`, `closure`, `build::to_tag_set`), `crates/tools/workspace/src/level.rs` (`assemble`, images by `LevelId`) and `crates/tools/h1map` (`H1Map`, Xbox and Custom Edition).
 Switch: none. One setting, `game.sandbox` ("Settings").
 
 ```text
@@ -83,12 +83,15 @@ maps by name.
 | a key the disc holds, met again in a CE map | the disc's tag. The CE content is not converted; the report counts the keys |
 | a key only CE holds | converted and stored as the key's main file |
 
-The **inputs hash** of a key is the SHA-256 of the converter version, the
-source tag's bytes with addresses taken out (block addresses as offsets,
-raw data by its own hash) and the same for each tag the conversion inlines
-and each Halo 2 template it reads. Xbox and CE bytes of one tag differ by
-build (vertex and resource layout), so their hashes never match: the
-"disc wins by key" row is what dedups across the two, not the hash.
+The **inputs hash** of a key is the SHA-256 of the converter version and
+the tag as converted: its tree (block addresses as offsets, references as
+keys) and the hash of each raw resource. Halo 1 tags have no layout the
+converters could take addresses out of the source bytes with, so what the
+source gave is read off what it became (`Store::put_built`): a tag is
+converted in every map that holds it and stored once. Xbox and CE bytes of
+one tag differ by build (vertex and resource layout), so their hashes never
+match: the "disc wins by key" row is what dedups across the two, not the
+hash.
 
 Sandbox lookups ("The sandbox table") read main files only, so a Halo 1
 weapon on a Halo 2 map is the disc's.
@@ -275,6 +278,69 @@ for the Map Pack install. The per-tag converters stay (`h1-assets`,
 `ai`, `scripts`): each writes loose tags into the store in place of
 editing a base map's set.
 
+## Assets into the store
+
+`h1convert::store::to_store(ctx, tag, env)` is the one call per Halo 1 tag
+of a map. `Ctx` holds the `h1store::Store`, the `Source` and the `H1Map`
+(Xbox or CE: pixels and samples come through its resource reads); `Env`
+holds the Halo 2 templates and which of the map's models and shaders a sky
+names. A converter builds the Halo 2 tag as a block tree whose datums are
+stand-ins from `h1store::Refs`; `h1store::Built::new` lays it out as a
+`LooseTag` (`Ref(key)` for each stand-in, the own datum the tag's key) and
+`Store::put_built` puts it, its raw bytes first.
+
+| Halo 1 group | Entry | Key | Names |
+|---|---|---|---|
+| `bitm` | `h1_assets::bitmaps::store::to_store` | `.bitm` | itself |
+| `snd!` | `h1_assets::sounds::store::to_store` | `.snd!` | a promotion's target `snd!` |
+| `lsnd`, `snde` | `h1_assets::sounds::store` | `.lsnd`, `.snde` | its `snd!`s |
+| `mode` | `h1_assets::models::store::model_to_store` | `.mode` | one `.shad` per material |
+| `antr` | `h1_assets::models::store::graph_to_store` | `.jmad` | nothing |
+| `sky ` | `h1_assets::sky::store::to_store` | `.sky ` | its `.mode`, each light's `.lens` |
+| `ustr`, `hmt ` | `h1_assets::text::store` | `.unic` | nothing |
+| `lens` | `h1convert::lens::to_store` | `.lens` | its `.bitm` |
+| shaders | `h1convert::shad::to_store`, `sky_shaders::to_store` | `.shad` | its `.bitm`s; Halo 2 `stem` and default `bitm` templates |
+
+Halo 2 templates are the only Halo 2 keys a stored tag names: a shader's
+stem (`stem` group, at the retail path of its layout), its default bitmaps
+(`bitm`) and the glass vertex shader (`vrtx`). `Built::templates` lists
+them. A bitmap a shader derives (a plasma's brightness mask, a sky picture
+drawn opaque) is a part of the source bitmap
+(`halo1\<path>\brightness_<gain>.bitm`, `halo1\<path>\opaque.bitm`), put by
+the shader that needs it.
+
+**Per-map coupling.** What the old per-map path built from the whole map
+is one of these per asset:
+
+| Coupled to the map | In the store |
+|---|---|
+| a `snd!`'s indices into the map's `ugh!` gestalt | the stored `snd!` is its header with no indices, and the sound as a raw resource no field names (`ConvertedSound::to_payload`: tables and samples); the map build makes the gestalt from each reached sound (slice 6) |
+| a `unic`'s row range in the map's locale table | the stored `unic` has range `[0, n)` and its rows (name, text) as such a resource (`text::store::rows_of`); the build mints the string IDs and moves the range (slice 6). A level's own `hmt ` messages, with their controller glyphs, convert with the scenario (slice 5) |
+| a sky's model scale from the level's size | the stored sky has scale 1 and the model's nearest surface as such a resource (`sky::store::nearest_of`); the build picks `sky::convert::model_scale` (slice 6) |
+| an atlas of the level's lightmap pages | not an asset: converted with the level (slice 5) |
+| a sky's model and shaders (strips, edge-on triangles, sky stems) | the model and shaders a sky names (`SkyUse`) take the sky route, in every map |
+
+The inputs hash covers a tag as converted, so a block kept sorted by
+string ID at build (an animation graph's modes, classes, types and
+actions) and a block's address phase are a line in `Tree::losses`, for the
+build to redo.
+
+**Named errors**, each recorded for the key (`Store::record_error`) so
+every level reaching it is refused, and none replaced by a Halo 2 tag:
+
+| Error | Where it comes from |
+|---|---|
+| no converter handles `<group> <path>` | any group not in the table, and CE `mod2` (its layout has no reader) |
+| a shader Halo 1 draws as nothing | `shad::to_store`: no `shad` is made |
+| a layout whose stem the build generates | the terrain detail program and glass's clear stem, written into the set with the structure (slice 5) |
+| a graph with no node block of its own | `antr` of a vehicle or scenery: converted with its object, which passes the model's skeleton (slice 4) |
+| a CE `bitm` image with neither the swizzled nor the linear flag | the PC raster layout, which the decoder refuses |
+| a `snd!` whose uncompressed samples are not whole blocks | a few CE dialogue sounds |
+
+A graph's role (campaign player, player, sentinel, biped) is read from the
+source map, so a graph of one path that differs between a campaign map and
+a multiplayer map is a variant by the dedup rules.
+
 ## Rules and limits
 
 - No silent fallback to a Halo 2 tag: an unhandled Halo 1 tag is a named
@@ -313,14 +379,16 @@ cases before the old path is deleted (slice 7).
 - **S** A disc tag serves a CE level that names the same key (the CE
   build of a shared tag has no behaviour the PC-only maps rely on).
   Verify: the six maps load and the parity cases that apply pass.
-- **S** A loose `snd!` in the store carries what the per-build gestalt
-  needs. Verify: a round trip of one converted sound through
-  `to_tag_set` in slice 3.
+- **S** A stored `snd!` carries what the per-build gestalt needs. The
+  payload round trip is tested (`ConvertedSound::to_payload`); the gestalt
+  is built in slice 6. Verify: a built map's sound reads back through
+  `tags::DecodedTag` with its samples.
+- **S** A stored `unic` and `sky ` carry what the build needs for the
+  locale table and the model scale; slice 6 builds both. Verify: a built
+  map's text reads back through `tags::localization`.
 - **S** Build time on a miss is short enough to sit behind the loading
   screen. Verify: time the first load of the largest campaign level, as a
   note under `notes/`.
-- The CE text readers (`ustr`, `font`, `hmt `) do not read resource-map
-  tags ([map-format.md](assets/map-format.md), "Custom Edition").
 - Halo 1 AI characters stay retail Halo 2 `char` tags in every sandbox;
   roles for characters are not designed here.
 
@@ -345,8 +413,8 @@ two at a time.
   `sources.rs` discovery and order over `h1map`, `inputs.rs` the inputs
   hash, `store.rs` the `<store>/halo1/` files, `put`, `decide` and
   `add_level`, `level.rs` the level entry file). The inputs hash frames
-  and hashes address-free bytes the converter hands it; taking addresses
-  out is the converter's step (slice 3). `put` stores through `TagRepo::put`
+  and hashes the bytes the caller hands it (`put_built` hands the tag as
+  converted, "Sources and dedup"). `put` stores through `TagRepo::put`
   (main, same or variant) and `decide` answers the dedup row before a
   converter runs.
 - **Accept:** `cargo xtask test -p h1store`: one test per row of "Sources
@@ -368,14 +436,19 @@ two at a time.
 
 ### 3. Assets into the store
 
-- **Files:** `crates/tools/h1-assets` (`bitmaps`, `sounds`, `models`,
-  `sky`, `text`), `crates/tools/h1convert/src/shad.rs`, `sky_shaders.rs`,
-  `textures.rs`, `lens.rs`: each gains a `to_store` entry returning
-  `LooseTag`s with `halo1\` refs, written through `h1store::put`.
-- **Accept:** synthetic tests per kind: output keys follow "Tag paths",
-  every `Ref` is a `halo1\` key or a listed Halo 2 template, an unhandled
-  group is the named error. `#[ignore]`: one disc map's assets convert,
-  and a second map adds only its new keys.
+- **Files:** `crates/tools/h1store/src/bridge.rs` (`Refs`, `Built`,
+  `Store::put_built`), `crates/tools/h1-assets` (`store.rs` and the
+  `store.rs` of `bitmaps`, `sounds`, `models`, `sky`, `text`),
+  `crates/tools/h1convert` (`store.rs` the dispatch, and the `to_store` of
+  `shad.rs`, `sky_shaders.rs`, `lens.rs`, with `textures::bind_to_store`),
+  "Assets into the store".
+- **Accept:** `cargo xtask test -p h1store -E 'test(bridge)'`, `-p h1-assets`
+  and `-p h1convert -E 'test(store::)'`: each field kind of a block tree,
+  a stored bitmap built into the bitmap it was converted to, the payload
+  round trips, keys following "Tag paths", every `Ref` a `halo1\` key or a
+  listed Halo 2 template, an unhandled group the named error. `#[ignore]`
+  (`H1_ISO`; `H1_CE_DIR` for the Custom Edition one): two maps' assets
+  convert, and the second adds only its new keys.
 
 ### 4. Objects into the store
 

@@ -36,6 +36,10 @@ pub fn used_by_skies(ctx: &Ctx<'_>) -> Result<SkyUse> {
             continue;
         }
         let model = ctx.map.tag(sky.model.id).map_err(|e| ctx.fail(t, e))?;
+        if model.group != Group::new(b"mode") {
+            // A Custom Edition `mod2`: not converted, so nothing to classify.
+            continue;
+        }
         let at = crate::models::tag_address(ctx.map, model, b"mode").map_err(|e| ctx.fail(model, e))?;
         let m = Model::read(ctx.map, at).map_err(|e| ctx.fail(model, e))?;
         out.models.insert(sky.model.id);
@@ -80,6 +84,12 @@ pub fn to_store(ctx: &mut Ctx<'_>, tag: &Tag) -> Result<Stored> {
         None
     } else {
         let model = ctx.map.tag(sky.model.id).map_err(|e| ctx.fail(tag, e))?;
+        if model.group != Group::new(b"mode") {
+            return Err(ctx.fail(
+                tag,
+                format!("its model {} is a {}, which no converter reads", model.name, model.group),
+            ));
+        }
         let at = crate::models::tag_address(ctx.map, model, b"mode").map_err(|e| ctx.fail(tag, e))?;
         let mut m = Model::read(ctx.map, at).map_err(|e| ctx.fail(tag, e))?;
         drop_edge_on(&mut m);
