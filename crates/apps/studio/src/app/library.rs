@@ -191,6 +191,7 @@ impl App {
             LayerId::Live => self.pairing.shown.as_ref()
                 .filter(|s| self.pairing.matches_sample(self, s))
                 .map_or(0, |s| s.objects.len()),
+            LayerId::Blockout => self.blockout.doc().map_or(0, |d| d.brushes.len()),
         }
     }
 

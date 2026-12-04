@@ -158,6 +158,8 @@ pub struct Studio {
     log_seen: usize,
     /// The trigger volume the Scene tab last brought into view.
     volume_shown: Option<usize>,
+    /// The block-out brush the Outline last opened its kind for.
+    blockout_shown: Option<String>,
     /// Native file dialogs. Off in headless renders and tests.
     pub dialogs: bool,
     /// Hold a slow command back a frame behind a notice ([`Held`]). Off
@@ -332,6 +334,7 @@ impl Studio {
             hint: None,
             log_seen: 0,
             volume_shown: None,
+            blockout_shown: None,
             dialogs: true,
             defer_slow: true,
             held: None,
@@ -1163,6 +1166,7 @@ impl Studio {
             let (toggle, range) = (io.key_ctrl() || io.key_super(), io.key_shift());
             let mut place = None;
             let mut label_place = None;
+            let mut brush_pick = None;
             theme::panel_body(ui, "##outliner-body", || {
                 for b in &scenario.blocks {
                     let kind = b.def.kind;
@@ -1297,8 +1301,12 @@ impl Studio {
                     }
                 }
                 volume_outliner(ui, session, &filter, &mut self.volume_shown, actions);
+                blockout::outline(ui, &app.blockout, &filter, &mut self.blockout_shown, &mut brush_pick);
                 label_place = ground_outliner(ui, session, &filter, ground_state, actions);
         });
+                if let Some(id) = brush_pick {
+                    app.blockout_pick(&id);
+                }
                 if let Some((kind, like)) = place {
                     self.viewport.arm_place(kind, like);
                 }
@@ -1340,7 +1348,6 @@ impl Studio {
                     viewport.draw(ui, app, gpu, actions);
                     play.overlay(ui, app, viewport.shown().map(|(r, _)| r));
                     tool_options::footer(ui, app, viewport.shown().map(|(r, _)| r));
-                    blockout::strip(ui, app, viewport.shown().map(|(r, _)| r));
                     if viewport.hovered() || viewport.looking() {
                         self.hint = Some(viewport.tool_hint().unwrap_or_else(|| {
                             "RMB look and fly · Alt+LMB orbit · MMB pan · Wheel dolly".into()

@@ -265,6 +265,8 @@ pub struct ViewportView {
     native_models: Option<std::sync::Arc<scenario_edit::native_view::NativeModels>>,
     linked: BTreeSet<(BlockKind, usize)>,
     overlay_rev: Option<u64>,
+    /// The block-out preview last uploaded: its revision and whether the mode shows it.
+    blockout_rev: Option<(u64, bool)>,
     /// The playtest result and whether the bots' mesh was there when the
     /// playtest layers last uploaded.
     playtest_rev: Option<(u64, bool)>,
@@ -331,6 +333,7 @@ impl ViewportView {
             native_models: None,
             linked: BTreeSet::new(),
             overlay_rev: None,
+            blockout_rev: None,
             playtest_rev: None,
             layers: None,
             labels: Vec::new(),
@@ -503,6 +506,12 @@ impl ViewportView {
         if self.overlay_rev != Some(app.overlay_rev()) {
             upload_overlays(vp, gpu.device, app);
             self.overlay_rev = Some(app.overlay_rev());
+        }
+        // Block-out mode's Draft: the built brushes, drawn by this renderer.
+        let blockout_rev = (app.blockout.preview_rev(), app.blockout.on);
+        if self.blockout_rev != Some(blockout_rev) {
+            blockout::upload(vp, gpu.device, &app.blockout);
+            self.blockout_rev = Some(blockout_rev);
         }
         let resized = vp.render(gpu.device, gpu.queue, camera, size_px);
         let view = vp.ui_view()?;

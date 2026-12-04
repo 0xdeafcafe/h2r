@@ -1,79 +1,99 @@
-//! The block-out strip over the World's top-left corner while the mode is on
-//! (docs/apps/studio/blockout.md, "The block-out tools"): the package, the
-//! grid, the Cut toggle and the picked brush's verdict rows. Every control
-//! is one of the shared kinds (`ui::controls`, docs/apps/studio/frame.md,
-//! "Controls"); the picture itself (grid, gauges, preview, handles) is
-//! `viewport/blockout.rs`.
+//! Block-out mode's kind in the Outline (docs/apps/studio/blockout.md, "The
+//! block-out tools"): the package's brushes under one **Block-out** header,
+//! beside Volumes and AI and objectives, in the Outline's own shape. The
+//! header is the type, so a row carries no type chip: its name and its size.
+//!
+//! A click picks the brush (`Blockout::selected`, the pick the World makes),
+//! and the pick is a hop to its bench (`app::frame::sync`). The picture, the
+//! grid, the gauges and the handles are `viewport/blockout.rs`; the brush's
+//! settings are the bench, `ui/frame/brush_lens.rs`; the grid size is in the
+//! World's Show popover (`ui/layers.rs`).
 
-use blockout_build::Form;
-use dear_imgui_rs::{Condition, Ui, WindowFlags};
-use forge_shapes::units::GRIDS;
+use dear_imgui_rs::{Condition, Ui};
 
-use super::controls;
-use crate::app::App;
+use super::outliner;
+use crate::app::blockout::Blockout;
+use crate::theme::icon;
 
-/// The strip, at the top-left of the picture `rect` (x, y, width, height).
-pub(super) fn strip(ui: &Ui, app: &mut App, rect: Option<[f32; 4]>) {
-    let Some([x, y, _, _]) = rect else { return };
-    let b = &app.blockout;
-    if !b.on {
+/// A brush's row: its id and its size in block-out units.
+pub(crate) fn caption(id: &str, size: [u16; 3]) -> String {
+    format!("{id}  {}x{}x{} u", size[0], size[1], size[2])
+}
+
+/// The brushes that show under `filter`, by index in the document.
+pub(crate) fn shown(b: &Blockout, filter: &str) -> Vec<usize> {
+    let Some(doc) = b.doc().filter(|_| b.on) else { return Vec::new() };
+    (0..doc.brushes.len())
+        .filter(|&i| outliner::matches(filter, "Block-out", &caption(&doc.brushes[i].id, doc.brushes[i].size), i))
+        .collect()
+}
+
+/// The Block-out kind: a header that opens to the brushes. `pick` is the
+/// brush a click chose. Nothing is drawn while the mode is off.
+pub(crate) fn outline(ui: &Ui, b: &Blockout, filter: &str, revealed: &mut Option<String>, pick: &mut Option<String>) {
+    let Some(doc) = b.doc().filter(|_| b.on) else { return };
+    let rows = shown(b, filter);
+    if !filter.is_empty() && rows.is_empty() {
         return;
     }
-    let Some(doc) = b.doc() else { return };
-    let grid = doc.grid;
-    let map = b.map().unwrap_or_default().to_owned();
-    let picked = b.selected.as_deref().and_then(|id| doc.brush(id)).cloned();
-    let verdicts = picked.as_ref().map(|br| b.verdicts(br.shape, br.size)).unwrap_or_default();
-    let mut cut = picked.as_ref().map_or(b.new_cut, |br| br.form == Form::Cut);
-
-    let mut grid_pick = None;
-    let mut cut_flip = false;
-    ui.window("Block-out###blockout-strip")
-        .position([x + 8.0, y + 8.0], Condition::Always)
-        .flags(
-            WindowFlags::NO_TITLE_BAR
-                | WindowFlags::NO_RESIZE
-                | WindowFlags::NO_MOVE
-                | WindowFlags::NO_SCROLLBAR
-                | WindowFlags::NO_SAVED_SETTINGS
-                | WindowFlags::ALWAYS_AUTO_RESIZE,
-        )
-        .build(|| {
-            controls::readout(ui, &format!("BLOCK-OUT {map}"), None);
-            if let Some(_list) = controls::menu(
-                ui,
-                &format!("Grid {grid} u"),
-                "blockout-grid",
-                "Every tool rounds positions and sizes to the grid",
-            ) {
-                for g in GRIDS {
-                    if ui.selectable_config(format!("{g} u")).selected(g == grid).build() {
-                        grid_pick = Some(g);
-                    }
-                }
-            }
-            ui.same_line();
-            cut_flip = controls::toggle(ui, "Cut", "blockout-cut", &mut cut);
-            if let Some(br) = &picked {
-                controls::readout(ui, &format!("{} {} {}x{}x{} u", br.id, br.shape, br.size[0], br.size[1], br.size[2]), None);
-                for v in &verdicts {
-                    let colour = match v.ok {
-                        Some(true) => Some(crate::theme::OK),
-                        Some(false) => Some(crate::theme::ERROR),
-                        None => None,
-                    };
-                    controls::readout(ui, &v.row, colour);
-                }
-            }
-        });
-
-    if let Some(g) = grid_pick.filter(|g| *g != grid) {
-        app.blockout_set_grid(g);
+    let total = doc.brushes.len();
+    let count = if filter.is_empty() { total.to_string() } else { format!("{} of {total}", rows.len()) };
+    let reveal = b.selected.is_some() && b.selected != *revealed;
+    *revealed = b.selected.clone();
+    let mut node = ui
+        .tree_node_config("block-blockout")
+        .label(format!("{}  Block-out  ({count})", icon::BOX))
+        .span_avail_width(true);
+    if !filter.is_empty() || reveal {
+        node = node.opened(true, Condition::Always);
     }
-    if cut_flip {
-        match picked {
-            Some(br) => app.blockout_set_form(&br.id, if cut { Form::Cut } else { Form::Structure }),
-            None => app.blockout.new_cut = cut,
+    let Some(_node) = node.push() else { return };
+    for i in rows {
+        let brush = &doc.brushes[i];
+        let selected = b.selected.as_deref() == Some(brush.id.as_str());
+        let clicked = ui
+            .selectable_config(format!("{}###brush-{}", caption(&brush.id, brush.size), brush.id))
+            .selected(selected)
+            .build();
+        if reveal && selected {
+            ui.set_scroll_here_y(0.5);
         }
+        if clicked {
+            *pick = Some(brush.id.clone());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mode() -> Blockout {
+        let doc = blockout_build::Document::parse(
+            "map: yard\nbase: coagulation\ngrid: 16\nbrushes:\n  - {id: floor, shape: floor_plate, size: [1000, 1000, 16], at: [-5, -5, -0.16]}\n  - {id: ramp, kind: ramp, shape: ramp, size: [512, 256, 128], at: [0, 0, 0]}\n",
+        )
+        .unwrap();
+        let mut b = Blockout::default();
+        b.open_in_memory("yard", doc, None);
+        b
+    }
+
+    #[test]
+    fn the_outline_lists_the_brushes_with_no_type_chip() {
+        let b = mode();
+        assert_eq!(shown(&b, ""), vec![0, 1]);
+        assert_eq!(caption("ramp", [512, 256, 128]), "ramp  512x256x128 u");
+        // The header names the type, so a filter on a brush's name finds it and
+        // the header's own name finds every brush.
+        assert_eq!(shown(&b, "ramp"), vec![1]);
+        assert_eq!(shown(&b, "block-out"), vec![0, 1]);
+        assert!(shown(&b, "nothing").is_empty());
+    }
+
+    #[test]
+    fn the_kind_is_only_there_while_the_mode_is_on() {
+        let mut b = mode();
+        b.on = false;
+        assert!(shown(&b, "").is_empty());
     }
 }

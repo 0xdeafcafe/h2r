@@ -37,6 +37,7 @@ pub(crate) const PANE: WindowFlags = WindowFlags::NO_TITLE_BAR
     .union(WindowFlags::NO_SAVED_SETTINGS)
     .union(WindowFlags::NO_BRING_TO_FRONT_ON_FOCUS);
 
+pub(crate) mod brush_lens;
 pub(crate) mod stage_lens;
 
 /// The gap between two parts.
@@ -598,6 +599,7 @@ impl Studio {
             }
             (Address::Tag { .. }, lens) if lens != "vr" => self.fields_window(ui, app, gpu, r, actions),
             (Address::Other { kind, .. }, _) if kind == "place" => self.place_window(ui, app, gpu, r, actions),
+            (Address::Other { kind, rest }, "primary") if kind == "brush" => brush_lens::window(ui, app, r, rest),
             (Address::Other { kind, .. }, "passes") if kind == "game" => {
                 let window = pinned(ui.window(&self.keys.render_passes), r, WindowFlags::empty());
                 window.build(|| super::render_passes::draw(ui, app, &mut self.play.play));

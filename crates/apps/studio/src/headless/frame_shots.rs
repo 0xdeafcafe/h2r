@@ -116,15 +116,16 @@ fn the_frame_screens_render_with_one_shape() {
     assert!(rect(&h, "viewport").is_some(), "Here is the map");
 
     // Block-out mode (blockout.md, "The block-out tools"): the courtyard's
-    // brushes with the ramp picked, over the grid, with the gauges stood at
-    // the origin and the Draft preview built. Example gauges: no disc here.
+    // brushes over the grid, with the gauges stood at the origin and the
+    // Draft built (drawn by the viewport's renderer). Nothing is picked: the
+    // Outline has its Block-out kind and the Bench stays on the level.
+    // Example gauges: no disc here.
     {
         let doc = starter_map::Template::named("courtyard")
             .expect("the courtyard template")
             .structure
             .expect("a structure");
         app.blockout.open_in_memory("yard", doc, Some(example_gauges()));
-        app.blockout.selected = Some("ramp".into());
         *app.session.camera_mut() = scenario_edit::geometry::Camera {
             target: [0.0, 0.0, 0.0],
             distance: 26.0,
@@ -136,16 +137,36 @@ fn the_frame_screens_render_with_one_shape() {
             "the courtyard builds for the Draft preview: {:?}",
             app.blockout.preview.error
         );
-        for id in ["blockout-mode", "blockout-grid", "blockout-cut"] {
-            assert!(
-                h.scene.items.iter().any(|i| i.label.contains(id)),
-                "block-out mode draws {id}: {:?}",
-                h.scene.items.iter().filter(|i| i.label.contains("blockout")).map(|i| &i.label).collect::<Vec<_>>()
-            );
-        }
+        let labels = |h: &Headless, what: &str| -> Vec<String> {
+            h.scene.items.iter().filter(|i| i.label.contains(what)).map(|i| i.label.clone()).collect()
+        };
+        assert!(!labels(&h, "blockout-mode").is_empty(), "the tool strip has the mode");
+        assert!(!labels(&h, "blockout-cut").is_empty(), "and the Cut tool");
+        assert!(labels(&h, "blockout-strip").is_empty(), "no strip over the World");
+        assert!(rect(&h, "bench-brush").is_none(), "nothing picked, no brush bench");
         assert!(rect(&h, "viewport").is_some(), "the World is still drawn");
-        app.blockout.on = false;
-        app.blockout.selected = None;
+
+        // The ramp picked: a hop to its node, whose bench holds its form,
+        // material and size, and whose row the Outline marks.
+        app.blockout.selected = Some("ramp".into());
+        shot(&mut h, &mut app, &dir, "0c-block-out-brush");
+        assert_eq!(
+            app.frame.chain.current().map(|l| l.address.clone()),
+            Some(crate::app::blockout_bench::address("yard", "ramp")),
+            "a picked brush is a hop to its node"
+        );
+        assert!(rect(&h, "bench-brush").is_some(), "the brush's bench");
+        for id in ["brush-form", "brush-material", "brush-size-0", "brush-size-2"] {
+            assert!(!labels(&h, id).is_empty(), "the brush bench draws {id}: {:?}", labels(&h, "brush"));
+        }
+        assert!(!labels(&h, "brush-ramp").is_empty(), "the Outline lists the ramp under Block-out");
+        assert!(rect(&h, "viewport").is_some(), "the World is still drawn");
+
+        // Leaving the mode drops the pick and the bench goes back to the level.
+        app.blockout_set_mode(false, None).expect("the mode turns off");
+        shot(&mut h, &mut app, &dir, "0d-block-out-off");
+        assert!(rect(&h, "bench-brush").is_none(), "leaving the mode leaves the brush's bench");
+        assert!(rect(&h, "bench-scenario").is_some(), "the level's own lens is back");
     }
 
     // Placing, Here at 75 %: a placement picked in Here is a hop from the

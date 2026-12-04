@@ -122,6 +122,7 @@ pub struct Blockout {
     pub gauges_error: Option<String>,
     gauges_tried: bool,
     pub preview: Preview,
+    preview_rev: u64,
     open: Option<Open>,
 }
 
@@ -138,6 +139,7 @@ impl Default for Blockout {
             gauges_error: None,
             gauges_tried: false,
             preview: Preview::default(),
+            preview_rev: 0,
             open: None,
         }
     }
@@ -245,8 +247,15 @@ impl Blockout {
         Ok(Some(what))
     }
 
+    /// Changes whenever the preview was built again: the viewport uploads
+    /// the Draft's vertices when it moves.
+    pub fn preview_rev(&self) -> u64 {
+        self.preview_rev
+    }
+
     /// Builds the document for the Draft preview.
     pub fn rebuild(&mut self) {
+        self.preview_rev += 1;
         self.preview = match &self.open {
             None => Preview::default(),
             Some(o) => {
