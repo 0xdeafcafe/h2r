@@ -127,6 +127,12 @@ fn add_pass_methods(agent: &agent::Agent) {
         pass_tree::pass_set(&p).map_err(|m| RpcError::new(agent_proto::code::INVALID_PARAMS, m))
     });
     agent.add_method(method::RENDER_PASS_RESET, Access::Act, |_| Ok(pass_tree::pass_reset()));
+    // The view's debug mode (docs/extensions/agent/agent-api-render-passes.md,
+    // "render.mode"): the fixed passes read it where they write their frame
+    // uniform, so it is as private as a pass switch.
+    agent.add_method(method::RENDER_MODE, Access::Act, |p| {
+        native_render::debug_mode::mode_call(&p).map_err(|m| RpcError::new(agent_proto::code::INVALID_PARAMS, m))
+    });
 }
 
 /// The layers whose structure parts the native stages draw, each a listed

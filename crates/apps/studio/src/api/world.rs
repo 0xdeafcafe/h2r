@@ -16,7 +16,7 @@ use crate::App;
 use crate::app::graph::Address;
 use crate::app::places;
 use crate::app::world::{self, Source};
-use crate::play::engine::Ask;
+use crate::play::engine::{Ask, PROJECTIONS, projection_of};
 
 const GET: MethodDef = def(
     m::WORLD_GET,
@@ -50,11 +50,19 @@ const ENGINE: MethodDef = def(
     "{}",
 );
 
+const INSPECT_MODE: MethodDef = def(
+    m::INSPECT_MODE,
+    "The World's projection of the game's picture (docs/apps/studio/inspect.md, \"Views\"): `Preview | Lighting & art | Full` and each one's fold of modes. With no `name` it reads; `name` sets the paired game's view mode through `render.mode` (`wireframe`, `normals`, `depth`, `overdraw`, `lightmap`, `lightmap_density`, `lightmap_seams`, `lights`; `lit` or null resets). A private view override of the game: no package, tag or sim state changes. REFUSED with no game paired; the game refuses a mode it cannot draw (`lights`) and says why in `bench.engine`'s `note`",
+    r#"{"name?":"string|null"}"#,
+    r#"{"paired":"boolean","mode":"string","projection":"preview|lighting_art|full","modes":"[{name,projection}]"}"#,
+    r#"{"name":"wireframe"}"#,
+);
+
 pub struct WorldApi;
 
 impl Provider for WorldApi {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![GET, SOURCE, MOVE, ENGINE]
+        vec![GET, SOURCE, MOVE, ENGINE, INSPECT_MODE]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -64,6 +72,7 @@ impl Provider for WorldApi {
             m::WORLD_SOURCE => Some(source(app, &p)),
             m::WORLD_MOVE => Some(place_move(app, &p)),
             m::BENCH_ENGINE => Some(engine(app, &p)),
+            m::INSPECT_MODE => Some(inspect_mode(app, &p)),
             _ => None,
         }
     }
@@ -128,6 +137,36 @@ fn place_move(app: &mut App, p: &P) -> Reply {
 /// writes it: the World's drag ends here (`App::world_drag_ended`).
 pub(crate) fn move_place(app: &mut App, address: &str, to: [f32; 3]) -> Reply {
     place_move(app, &P(&json!({"address": address, "to": to})))
+}
+
+/// `inspect.mode`: the World's view mode (`render.mode` on the paired game,
+/// asked once a frame by `Play::engine_pump`).
+fn inspect_mode(app: &mut App, p: &P) -> Reply {
+    let paired = app.pairing.published.is_some();
+    // A null name is the reset, which `P::get` would read as absent.
+    if let Some(name) = p.0.get("name") {
+        let name = match name {
+            Value::Null => "lit",
+            Value::String(s) => s.as_str(),
+            _ => return Err(err(code::INVALID_PARAMS, "name is a mode name or null")),
+        };
+        if !PROJECTIONS.iter().any(|(_, modes)| modes.contains(&name)) {
+            return Err(err(code::INVALID_PARAMS, format!("no mode {name:?}")));
+        }
+        if !paired {
+            return Err(err(code::REFUSED, "no game is paired (game.status says why)"));
+        }
+        app.pairing.engine.asks.push(Ask::Mode(name.to_owned()));
+        app.pairing.engine.mode = (name != "lit").then(|| name.to_owned());
+    }
+    let mode = app.pairing.engine.mode.as_deref().unwrap_or("lit");
+    let slug = |i: usize| ["preview", "lighting_art", "full"][i];
+    let modes: Vec<Value> = PROJECTIONS
+        .iter()
+        .enumerate()
+        .flat_map(|(i, (_, modes))| modes.iter().map(move |n| json!({"name": n, "projection": slug(i)})))
+        .collect();
+    Ok(json!({"paired": paired, "mode": mode, "projection": slug(projection_of(mode)), "modes": modes}))
 }
 
 fn engine(app: &mut App, p: &P) -> Reply {

@@ -1,7 +1,7 @@
 # Agent API: the render pass tree and its private switches
 
 Status: Built (R1 of the Studio render workbench). Part of the [agent API](agent-api.md), which holds the wire, the method index and the rules.
-Code: `crates/rewrites/native-render/src/pass_tree.rs`, the walk in `crates/rewrites/native-render/src/frame_graph.rs`, the methods in `crates/extensions/game-core/src/hot_glue.rs` (`add_pass_methods`), names in `crates/extensions/agent-proto/src/hot.rs`.
+Code: `crates/rewrites/native-render/src/pass_tree.rs`, `crates/rewrites/native-render/src/debug_mode.rs` (`render.mode`), the walk in `crates/rewrites/native-render/src/frame_graph.rs`, the methods in `crates/extensions/game-core/src/hot_glue.rs` (`add_pass_methods`), names in `crates/extensions/agent-proto/src/hot.rs`.
 Switch: none. The overrides start empty and are never saved.
 
 "Which pass made this change?" is answered by drawing the frame without one
@@ -23,6 +23,7 @@ Overrides  <--- render.pass.set / reset          pass_tree::latest
 | `render.passes` | read | none | the newest walked frame as a tree (below). The first call asks the renderer to record for five seconds and answers `tree: null` with a `note`; call again. |
 | `render.pass.set` | act | `{id, mode}` | `mode` is `off`, `solo` or `on` (`on` releases the id). `id` is an op's id or a pass group (`pass.post`). A mandatory op, or an id the last frame did not run, is refused with `INVALID_PARAMS` and its reason. |
 | `render.pass.reset` | act | none | releases every override |
+| `render.mode` | act | none lists; `{name}` sets; `{name: null}` or `{name: "lit"}` resets | `{mode, projection, modes: [{name, projection, about, why?}]}`: the view's debug mode (below) |
 
 ## The tree
 
@@ -70,7 +71,38 @@ They never touch the sim, a package, a tag or the scene: a skipped stage is
 a stage the walk does not record, so `sim.hashes` are the same with the
 overrides held or released. Freeze and step are not part of this page.
 
+## The view's debug mode
+
+`render.mode` draws the frame as geometry instead of lit
+([Studio's Views](../../apps/studio/inspect.md#views)). Like a pass switch it
+is private and unsaved, and the sim does not see it.
+
+| Mode | Projection | Draws |
+|---|---|---|
+| `lit` | `full` | the game as it draws it (the default) |
+| `wireframe` | `preview` | triangle edges (barycentric, in the fragment shader) over the frame dimmed to a quarter |
+| `normals` | `preview` | the shaded normal as a colour |
+| `depth` | `preview` | the view's linear depth, near is bright |
+| `overdraw` | `preview` | red is the write count times 16 (255 reads 15 and over) |
+| `lightmap` | `lighting_art` | the lightmap alone |
+| `lightmap_density` | `lighting_art` | lightmap texels a world unit, a log ramp blue to red, the texel grid near the camera |
+| `lightmap_seams` | `lighting_art` | as `lightmap`; the seam lines are Studio's findings |
+| `lights` | `lighting_art` | refused by name (`why`): no light count is summed into a view yet |
+
+In a mode other than `lit` the world's fixed pass (`world.wgsl`) draws every
+batch in place of its material program, the objects' fixed pass
+(`models.wgsl`) takes the mode through the frame uniform's `depth.w`
+(`DebugMode::code`), and `overdraw` clears the colour before the world's
+first pass and counts with an additive, depth-free pipeline of the same
+shaders. Later stages (layers, transparents, fog, effects, post) still draw
+over it. An unknown or refused name answers `INVALID_PARAMS` and changes
+nothing.
+
 ## Limits
+
+- `wireframe` takes a triangle's corner from the vertex's index
+  (`vertex_index % 3`): its edges are exact where the triangle list does not
+  share vertices, and partial on welded meshes.
 
 - A stage whose result a later stage samples from another target (the object
   shadows' map) is skipped on its own, and the later stage reads that target

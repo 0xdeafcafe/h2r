@@ -112,6 +112,23 @@ pub enum Ask {
     Set { id: String, mode: String },
     /// `render.pass.reset`.
     Reset,
+    /// `render.mode`: the mode's name (`lit` resets).
+    Mode(String),
+}
+
+/// The World's projections of the game's picture and each one's fold of
+/// modes, base mode first (docs/apps/studio/inspect.md, "Views"). `Full`
+/// has one mode and so no fold.
+pub const PROJECTIONS: [(&str, &[&str]); 3] = [
+    ("Preview", &["wireframe", "normals", "depth", "overdraw"]),
+    ("Lighting & art", &["lightmap", "lightmap_density", "lightmap_seams", "lights"]),
+    ("Full", &["lit"]),
+];
+
+/// The index in [`PROJECTIONS`] of the projection `mode` belongs to
+/// (`Full` for `lit` and for a name no projection lists).
+pub fn projection_of(mode: &str) -> usize {
+    PROJECTIONS.iter().position(|(_, modes)| modes.contains(&mode)).unwrap_or(2)
 }
 
 /// What the bench holds of the game, as the last answers left it.
@@ -123,8 +140,11 @@ pub struct Engine {
     pub capture: Option<Value>,
     /// The game's note or refusal, when a call did not answer.
     pub note: Option<String>,
-    /// Left by `bench.engine`, taken by [`Play::engine_pump`].
+    /// Left by `bench.engine` and `inspect.mode`, taken by [`Play::engine_pump`].
     pub asks: Vec<Ask>,
+    /// The view's mode as the game last answered it (`render.mode`); `None`
+    /// is `lit`.
+    pub mode: Option<String>,
     /// Set by a read of the bench (the window drawing it, `bench.engine`)
     /// and taken by the next pump: the game is asked only for a bench
     /// someone looks at.
@@ -192,6 +212,7 @@ impl Play {
             match ask {
                 Ask::Set { id, mode } => self.render_pass_set(&id, &mode),
                 Ask::Reset => self.render_pass_reset(),
+                Ask::Mode(name) => self.call(method::RENDER_MODE, json!({"name": name}), Purpose::Engine),
             }
         }
         let e = &mut app.pairing.engine;
@@ -220,6 +241,11 @@ impl Play {
                 e.in_flight = false;
                 e.capture = Some(v);
             }
+            (method::RENDER_MODE, Ok(v)) => {
+                e.note = None;
+                e.mode = v["mode"].as_str().filter(|m| *m != "lit").map(str::to_owned);
+            }
+            (method::RENDER_MODE, Err(why)) => e.note = Some(why.message),
             (_, Err(why)) => {
                 e.in_flight = false;
                 e.note = Some(why.message);

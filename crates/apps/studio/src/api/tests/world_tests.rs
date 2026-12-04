@@ -134,3 +134,28 @@ fn the_engine_bench_reads_the_games_rows_and_leaves_switches_for_the_game() {
     let bad = api.call(&mut app, m::BENCH_ENGINE, json!({"pass": {"id": "pass.post", "mode": "dim"}}));
     assert_eq!(code_of(bad), code::INVALID_PARAMS);
 }
+
+#[test]
+fn inspect_mode_forwards_the_view_mode_to_the_game_and_reads_it_back() {
+    let t = Temp::new("world-inspect-mode");
+    let (mut app, mut api) = ready(&t);
+
+    let v = call(&mut api, &mut app, m::INSPECT_MODE, json!({}));
+    assert_eq!((v["paired"].as_bool(), v["mode"].as_str(), v["projection"].as_str()), (Some(false), Some("lit"), Some("full")));
+    assert_eq!(v["modes"].as_array().unwrap().len(), 9, "the two folds of four, and lit");
+    assert_eq!(code_of(api.call(&mut app, m::INSPECT_MODE, json!({"name": "normals"}))), code::REFUSED);
+
+    game_on(&mut app, "example");
+    let v = call(&mut api, &mut app, m::INSPECT_MODE, json!({"name": "wireframe"}));
+    assert_eq!((v["mode"].as_str(), v["projection"].as_str()), (Some("wireframe"), Some("preview")));
+    let v = call(&mut api, &mut app, m::INSPECT_MODE, json!({"name": "lightmap_density"}));
+    assert_eq!(v["projection"], "lighting_art");
+    // A null name resets; the game is asked for each, in order.
+    let v = call(&mut api, &mut app, m::INSPECT_MODE, json!({"name": null}));
+    assert_eq!((v["mode"].as_str(), v["projection"].as_str()), (Some("lit"), Some("full")));
+    assert_eq!(
+        app.pairing.engine.asks,
+        [Ask::Mode("wireframe".into()), Ask::Mode("lightmap_density".into()), Ask::Mode("lit".into())]
+    );
+    assert_eq!(code_of(api.call(&mut app, m::INSPECT_MODE, json!({"name": "sepia"}))), code::INVALID_PARAMS);
+}

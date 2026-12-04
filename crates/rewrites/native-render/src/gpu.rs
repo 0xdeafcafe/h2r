@@ -13,6 +13,7 @@ use crate::cull::{CullStats, Frustum};
 use crate::cull_gpu::{DepthModel, GpuCull, GuestDispatch, OcclusionSkips, SLOT_SIZE, ScreenMap};
 use crate::fog_gpu::FogSet;
 use crate::light_gpu::{LightDraw, LightSet, LightTarget};
+use crate::debug_mode::{self, DebugMode};
 use crate::program::{MaterialUse, PipelineUse, ProgramSet, ViewInputs, WorldPipelines};
 use crate::world::{LightmapKey, Owner, World, WorldDraw, WorldVertex};
 
@@ -166,6 +167,29 @@ impl Image {
             mips.push(bytes);
         }
         Some(Self::from_rgba(width, height, rgba, mips))
+    }
+}
+
+/// The fixed pass in [`DebugMode::Overdraw`]: every write adds to the
+/// target, whatever the depth says, and none writes depth.
+fn overdraw_state() -> crate::pass_state::PassState {
+    crate::pass_state::PassState {
+        blend: Some(wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::One,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
+            alpha: wgpu::BlendComponent::REPLACE,
+        }),
+        blend_constant: wgpu::Color::BLACK,
+        color_writes: wgpu::ColorWrites::ALL,
+        depth_write: false,
+        depth_compare: wgpu::CompareFunction::Always,
+        primitive: wgpu::PrimitiveState::default(),
+        alpha_test: None,
+        stencil: None,
+        depth_offset: None,
     }
 }
 
@@ -364,6 +388,9 @@ pub struct GpuWorld {
     frame_group: wgpu::BindGroup,
     batch_groups: Vec<wgpu::BindGroup>,
     fixed: WorldPipelines,
+    /// The fixed pass's overdraw variant (every write counted: additive,
+    /// no depth test), drawn in [`DebugMode::Overdraw`].
+    fixed_overdraw: WorldPipelines,
     /// Materials drawn with their own programs ([`crate::program`]); the
     /// rest draw with stage 1's.
     programs: Option<ProgramSet>,
@@ -1003,6 +1030,10 @@ impl GpuWorld {
             immediate_size: 0,
         });
         let attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32x2, 3 => Float32x3];
+        let fixed_overdraw = WorldPipelines::new(
+            device, SHADER, shader.clone(), layout.clone(), gfx::pipeline::ShaderId(u32::MAX - 8), "native world overdraw",
+            attributes.to_vec(),
+        );
         let fixed = WorldPipelines::new(device, SHADER, shader, layout, gfx::pipeline::ShaderId(0), "native world", attributes.to_vec());
         let part_slots = world.draws.iter().enumerate().map(|(i, d)| ((d.owner, d.part), i)).collect();
         static GEOMETRY: mem_watch::Counter = mem_watch::Counter::new("native.world_cpu_geometry_bytes");
@@ -1025,6 +1056,7 @@ impl GpuWorld {
             frame_group,
             batch_groups,
             fixed,
+            fixed_overdraw,
             programs,
             fog: None,
             layers: HashMap::new(),
@@ -2008,7 +2040,21 @@ impl GpuWorld {
             p.refilter(device);
             p.pipelines(device, color, depth, &self.stencil.state, self.inherited_cull);
         } else {
-            self.fixed.prepare(device, color, depth, None, None, &wgpu::StencilState::default(), PipelineUse::Direct);
+            self.prepare_fixed(device, color, depth);
+        }
+        if debug_mode::current().replaces_programs() {
+            self.prepare_fixed(device, color, depth);
+        }
+    }
+
+    /// The fixed pass's pipeline for the view's debug mode.
+    fn prepare_fixed(&mut self, device: &wgpu::Device, color: wgpu::TextureFormat, depth: wgpu::TextureFormat) {
+        let stencil = wgpu::StencilState::default();
+        if debug_mode::current() == DebugMode::Overdraw {
+            let state = overdraw_state();
+            self.fixed_overdraw.prepare(device, color, depth, Some(&state), None, &stencil, PipelineUse::Direct);
+        } else {
+            self.fixed.prepare(device, color, depth, None, None, &stencil, PipelineUse::Direct);
         }
     }
 
@@ -2060,7 +2106,7 @@ impl GpuWorld {
     fn write_frame(&self, uploads: &mut gfx::ring::EncoderUploads<'_>, camera: &RenderCamera, depth: DepthRule) {
         let u = FrameUniform {
             view_proj: camera.view_projection(),
-            depth: [depth.full_scale, 1.0 / camera.far, f32::from(u8::from(depth.floor)), 0.0],
+            depth: [depth.full_scale, 1.0 / camera.far, f32::from(u8::from(depth.floor)), debug_mode::current().code()],
         };
         uploads.write(&self.frame, 0, bytemuck::bytes_of(&u));
     }
@@ -2414,6 +2460,7 @@ impl GpuWorld {
         spans: &[(usize, usize, usize)], slots: Slots, lighting: crate::lighting::Lighting,
     ) -> usize {
         let has_stencil = depth_format.has_stencil_aspect();
+        let mode = debug_mode::current();
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("native world"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -2421,7 +2468,12 @@ impl GpuWorld {
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
+                    // A count starts from nothing at the first pass.
+                    load: if mode.clears() && matches!(slots, Slots::Early) {
+                        wgpu::LoadOp::Clear(wgpu::Color::BLACK)
+                    } else {
+                        wgpu::LoadOp::Load
+                    },
                     store: wgpu::StoreOp::Store,
                 },
             })],
@@ -2470,7 +2522,7 @@ impl GpuWorld {
         };
         for &(i, first, last) in spans {
             let b = &self.world.batches[i];
-            if let Some(p) = &self.programs {
+            if let Some(p) = self.programs.as_ref().filter(|_| !mode.replaces_programs()) {
                 let Some(textures) = p.lit_batch_textures(i, lighting) else {
                     unbound += 1;
                     continue;
@@ -2547,7 +2599,8 @@ impl GpuWorld {
                 if own != Some(false) {
                     pass.set_viewport(viewport.x, viewport.y, viewport.width, viewport.height, 0.0, 1.0);
                     pass.set_vertex_buffer(0, self.vertices.slice(..));
-                    let Some(pipeline) = self.fixed.get(color_format, depth_format, &wgpu::StencilState::default(), None) else {
+                    let fixed = if mode == DebugMode::Overdraw { &self.fixed_overdraw } else { &self.fixed };
+                    let Some(pipeline) = fixed.get(color_format, depth_format, &wgpu::StencilState::default(), None) else {
                         return 0;
                     };
                     pass.set_pipeline(pipeline);

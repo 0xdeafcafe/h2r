@@ -105,6 +105,12 @@ pub mod method {
     pub const RENDER_PASS_SET: &str = "render.pass.set";
     /// Releases every `render.pass.set` override.
     pub const RENDER_PASS_RESET: &str = "render.pass.reset";
+    /// The view's debug mode (docs/apps/studio/inspect.md, "Views"): no
+    /// params lists the modes; `{"name"}` draws the frame in one
+    /// (`wireframe`, `normals`, `depth`, `overdraw`, `lightmap`,
+    /// `lightmap_density`, `lightmap_seams`, `lights`); `{"name": null}` or
+    /// `"lit"` resets. A private view override: the sim never sees it.
+    pub const RENDER_MODE: &str = "render.mode";
 
     /// Every hot method.
     pub const ALL: &[&str] = &[
@@ -136,6 +142,7 @@ pub mod method {
         RENDER_PASSES,
         RENDER_PASS_SET,
         RENDER_PASS_RESET,
+        RENDER_MODE,
     ];
 }
 

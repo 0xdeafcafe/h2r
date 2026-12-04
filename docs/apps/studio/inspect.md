@@ -1,6 +1,6 @@
 # Inspect: why the running game looks and acts as it does
 
-Status: Design. Nothing here is built. What exists is the game's methods marked "has" below, and in Studio the transport actions, the Render passes tree, the debug-view overlays, the Free camera and the live picture.
+Status: Design, with the Views switch built (`render.mode`, `inspect.mode`, the `Preview | Lighting & art | Full` control; the Targets lens and the Draft's modes are not). What else exists is the game's methods marked "has" below, and in Studio the transport actions, the Render passes tree, the debug-view overlays, the Free camera and the live picture.
 Code: planned in `crates/apps/studio/src/ui/inspect/` and `api/inspect.rs` (Studio), `crates/extensions/agent/src/` and `crates/extensions/game/src/` (the game's methods), `crates/rewrites/native-render/src/` (the probes). Tests: each slice names its proof.
 Switch: none. Every probe is armed by a call and costs nothing unarmed.
 
@@ -384,21 +384,21 @@ is the one list of modes: there is no separate Views lens.
 
 | Method | Access | Params | Result |
 |---|---|---|---|
-| `render.mode` | act | none lists; `{name}` sets; `{name: null}` or `{name: "lit"}` resets | `{mode, projection, modes: [{name, projection, about, why?}]}` |
+| `render.mode` | act, built | none lists; `{name}` sets; `{name: null}` or `{name: "lit"}` resets | `{mode, projection, modes: [{name, projection, about, why?}]}` |
 | `render.targets` | read | none | `{frame, targets: [{name, width, height, format, kind: colour or depth, written_by: [op]}]}` |
 | `render.target` | read | has; grows to take depth targets and `Rgba16Float` | adds `range: [min, max]` when the PNG is a remapped depth or float target |
 
 | Mode | Shows | How it is drawn |
 |---|---|---|
-| `lit` | the game | |
-| `wireframe` | every drawn triangle's edges over a dimmed frame, structure and objects in two colours | the world, instance and object stages drawn again with a line pipeline over the frame's depth (`world.rs`, `model_gpu.rs`); a new debug stage at the end of the walk |
-| `normals` | the shaded normal as a colour | a fragment variant of `world.wgsl` and `models.wgsl` chosen by a uniform |
-| `lightmap` | the lightmap alone, no base map, no dynamic lights | the same variant |
-| `lightmap_density` | texels a world unit as a colour ramp, with the texel grid drawn near the camera | the variant, from the lightmap UV's screen derivatives and the page's size |
-| `lightmap_seams` | the findings of [A face](#a-face) as lines, and the edges where neighbouring triangles sample lightmap texels further apart than a threshold | world lines from Studio's findings; the game needs no analysis of its own |
-| `overdraw` | how many times each pixel was written, as a ramp | an additive count target every colour-writing stage also writes while the mode is on; read by the debug stage |
-| `lights` | how many dynamic lights touched each pixel | the light probe's scratch target, summed |
-| `depth` | the view's depth, linear | the debug stage |
+| `lit` | the game | built |
+| `wireframe` | every drawn triangle's edges over a dimmed frame, structure and objects in two colours | built: barycentric edges in the fragment shaders of `world.wgsl` and `models.wgsl`, the frame dimmed to a quarter; the corner is the vertex's index mod 3, exact only where triangles share no vertices |
+| `normals` | the shaded normal as a colour | built: a branch of both fragment shaders chosen by the frame uniform's `depth.w` (`debug_mode::DebugMode::code`) |
+| `lightmap` | the lightmap alone, no base map, no dynamic lights | built: the same branch; objects have no lightmap and draw grey |
+| `lightmap_density` | texels a world unit as a colour ramp, with the texel grid drawn near the camera | built: the branch, from the lightmap UV's and the world position's screen derivatives and the page's size (a log ramp, 1/4 to 16 texels a unit) |
+| `lightmap_seams` | the findings of [A face](#a-face) as lines, and the edges where neighbouring triangles sample lightmap texels further apart than a threshold | the game draws `lightmap`; the lines are world lines from Studio's findings, not drawn yet |
+| `overdraw` | how many times each pixel was written, as a ramp | built for the world's and the objects' fixed passes: an additive, depth-free pipeline of the same shaders counts into the colour, cleared before the world's first pass; red is the count times 16, not a ramp |
+| `lights` | how many dynamic lights touched each pixel | not built: `render.mode` refuses it by name |
+| `depth` | the view's depth, linear | built: the branch, near is bright |
 
 The mode draws in the window's picture: the owner looks at the World, and
 the game is Studio's own. In Draft the same switch drives Studio's own
