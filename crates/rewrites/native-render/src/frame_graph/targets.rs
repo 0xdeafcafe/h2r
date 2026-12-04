@@ -118,6 +118,9 @@ pub const TARGET3_SLOT: u32 = 0x0050_9370;
 pub struct Target {
     pub texture: wgpu::Texture,
     pub view: wgpu::TextureView,
+    /// The same level as a one-layer `D2Array` view, for a program that
+    /// peeks it as a layered stage (`shaders::psh::PixelOptions::layered`).
+    pub layers: wgpu::TextureView,
     pub format: wgpu::TextureFormat,
     /// The level's size in texels.
     pub size: (u32, u32),
@@ -141,7 +144,8 @@ impl Target {
             view_formats: &[],
         });
         let view = level_view(&texture, 0);
-        Self { texture, view, format, size, level: 0 }
+        let layers = layers_view(&texture, 0);
+        Self { texture, view, layers, format, size, level: 0 }
     }
 
     /// The same texture's `level`.
@@ -149,6 +153,7 @@ impl Target {
         Self {
             texture: self.texture.clone(),
             view: level_view(&self.texture, level),
+            layers: layers_view(&self.texture, level),
             format: self.format,
             size: level_size(self.size, level),
             level,
@@ -164,6 +169,18 @@ impl Target {
             aspect: wgpu::TextureAspect::All,
         }
     }
+}
+
+/// `level` of a one-layer texture as a one-layer `D2Array` view.
+fn layers_view(texture: &wgpu::Texture, level: u32) -> wgpu::TextureView {
+    texture.create_view(&wgpu::TextureViewDescriptor {
+        dimension: Some(wgpu::TextureViewDimension::D2Array),
+        base_mip_level: level,
+        mip_level_count: Some(1),
+        base_array_layer: 0,
+        array_layer_count: Some(1),
+        ..Default::default()
+    })
 }
 
 fn level_view(texture: &wgpu::Texture, level: u32) -> wgpu::TextureView {
@@ -258,6 +275,9 @@ pub struct Targets {
     /// A stereo draw's two-layer scene colour and depth, kept with the
     /// left eye's targets ([`Self::stereo_layers`]).
     stereo: Option<(crate::stereo::single_pass::Layered, crate::stereo::single_pass::Layered)>,
+    /// The two-layer copies of the targets a stereo run's stages peek, by
+    /// target ([`Self::stereo_peek`]); kept and freed with `stereo`.
+    stereo_peeks: Vec<(TargetRef, crate::stereo::single_pass::Layered)>,
     /// Draws ended on this set ([`Self::end_draw`]).
     tick: u64,
     /// The draw the reflection copies and the stereo layers were last used
@@ -273,7 +293,7 @@ pub const IDLE_DRAWS: u64 = 1800;
 
 impl Targets {
     pub fn new(scale: RenderScale) -> Self {
-        Self { scale, shadow_floor: 1, colour: None, previous_colour: None, scene: Default::default(), depth: None, game: Default::default(), unbound_depth: Default::default(), smaa: None, glamour: None, clouds: None, reflection: None, glass_view: None, stereo: None, tick: 0, reflection_used: 0, stereo_used: 0, last_used: 0 }
+        Self { scale, shadow_floor: 1, colour: None, previous_colour: None, scene: Default::default(), depth: None, game: Default::default(), unbound_depth: Default::default(), smaa: None, glamour: None, clouds: None, reflection: None, glass_view: None, stereo: None, stereo_peeks: Vec::new(), tick: 0, reflection_used: 0, stereo_used: 0, last_used: 0 }
     }
 
     /// The two display buffers at 0x00509354 alternate on a game present.
@@ -500,6 +520,28 @@ impl Targets {
         made
     }
 
+    /// The two-layer copy of target `r` (`size`, `format`) a stereo run's
+    /// peeking stages sample both eyes' picture of at once
+    /// (`super::stereo_run`, layer `n` eye `n`): made at the first use and
+    /// again when the target's size or format changes.
+    pub(crate) fn stereo_peek(
+        &mut self,
+        device: &wgpu::Device,
+        r: TargetRef,
+        size: (u32, u32),
+        format: wgpu::TextureFormat,
+    ) -> crate::stereo::single_pass::Layered {
+        self.stereo_used = self.tick;
+        self.last_used = self.tick;
+        if let Some((_, l)) = self.stereo_peeks.iter().find(|(held, l)| *held == r && l.size == size && l.format == format) {
+            return l.clone();
+        }
+        self.stereo_peeks.retain(|(held, _)| *held != r);
+        let made = crate::stereo::single_pass::Layered::new(device, "stereo peek", size, format);
+        self.stereo_peeks.push((r, made.clone()));
+        made
+    }
+
     /// The Glamour post layer, made at its first use.
     pub(crate) fn glamour(&mut self, device: &wgpu::Device) -> &mut crate::glamour::Glamour {
         self.glamour.get_or_insert_with(|| crate::glamour::Glamour::new(device))
@@ -540,6 +582,7 @@ impl Targets {
         }
         if !live(self.stereo_used) {
             self.stereo = None;
+            self.stereo_peeks.clear();
         }
     }
 

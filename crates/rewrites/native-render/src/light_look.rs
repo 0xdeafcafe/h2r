@@ -530,6 +530,16 @@ fn compile(
     // (docs/rewrites/native-render/stereo-single-pass.md); `vs_main` is as
     // it was.
     let _stereo = crate::program::stereo_scope();
+    // A stage on render target 1 peeks a target the run holds as two
+    // layers: it samples as an array at the eye's layer
+    // ([`crate::program::layered_scope`]).
+    let peeks = look
+        .textures
+        .iter()
+        .enumerate()
+        .filter(|(_, stage)| **stage == LightStage::Target1)
+        .fold(0u8, |mask, (n, _)| mask | 1 << n);
+    let _layered = crate::program::layered_scope(peeks);
     let t = translate_pass(&PassParts {
         microcode,
         pixel_shader: &look.pixel_shader,

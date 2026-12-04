@@ -5,6 +5,8 @@
 use native_render::program::VIEW_CONSTANTS;
 use native_render::stereo::single_pass::{EyeViews, Layered, MULTIVIEW_MASK, eye_views_wgsl, multiview};
 
+mod peek;
+
 const SIZE: u32 = 32;
 const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 

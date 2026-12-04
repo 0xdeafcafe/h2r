@@ -30,13 +30,56 @@ use crate::stereo::single_pass::{EyeViews, Layered, write_eyes};
 pub(super) struct Attachments {
     pub colour: Target,
     pub depth: Target,
+    /// The targets the run's stages peek, each as the two-layer copy of
+    /// both eyes' ([`peek_layers`]).
+    pub peeks: Vec<(TargetRef, Layered)>,
 }
 
 impl Attachments {
-    fn of(colour: &Layered, depth: &Layered) -> Self {
-        let whole = |l: &Layered| Target { texture: l.texture.clone(), view: l.array.clone(), format: l.format, size: l.size, level: 0 };
-        Self { colour: whole(colour), depth: whole(depth) }
+    fn of(colour: &Layered, depth: &Layered, peeks: Vec<(TargetRef, Layered)>) -> Self {
+        let whole = |l: &Layered| Target {
+            texture: l.texture.clone(),
+            view: l.array.clone(),
+            layers: l.array.clone(),
+            format: l.format,
+            size: l.size,
+            level: 0,
+        };
+        Self { colour: whole(colour), depth: whole(depth), peeks }
     }
+}
+
+/// The two-layer copies of the targets the stages of `run` peek
+/// ([`Stage::samples`]), each eye's target copied into its layer: the
+/// layered peek a stage's program reads at the eye's layer
+/// (`shaders::psh::PixelOptions::layered`). Encoded on `right`'s walk, after
+/// both eyes' ops before the run; the left eye's were submitted. A target
+/// the eyes hold at different sizes or formats, or one that is not made, is
+/// left out: its stage then finds the right eye's own.
+fn peek_layers(left: &mut Walk<'_, '_>, right: &mut Walk<'_, '_>, frame: &Frame, run: &Range<usize>) -> Vec<(TargetRef, Layered)> {
+    let mut refs: Vec<TargetRef> = Vec::new();
+    for op in &frame.ops[run.clone()] {
+        let FrameOp::Stage { stage, .. } = op else { continue };
+        for r in stage.samples() {
+            if !matches!(r, TargetRef::None | TargetRef::SceneColour | TargetRef::SceneDepth) && !refs.contains(&r) {
+                refs.push(r);
+            }
+        }
+    }
+    let mut peeks = Vec::new();
+    for r in refs {
+        let (Some(l), Some(rt)) = (left.target(r), right.target(r)) else { continue };
+        if l.size != rt.size || l.format != rt.format {
+            continue;
+        }
+        let layered = left.targets.stereo_peek(left.gpu.device, r, l.size, l.format);
+        let extent = wgpu::Extent3d { width: l.size.0, height: l.size.1, depth_or_array_layers: 1 };
+        for (n, target) in [&l, &rt].into_iter().enumerate() {
+            right.encoder.copy_texture_to_texture(target.image_copy(), layered.layer_copy(n as u32), extent);
+        }
+        peeks.push((r, layered));
+    }
+    peeks
 }
 
 /// What a two-eye draw walks each eye with: the eye's camera table and
@@ -216,7 +259,10 @@ pub(super) fn walk(
         write_eyes(gpu.device, gpu.queue, &eye_views);
         // The sun's block takes the right eye's rows from here.
         set_second_eye(Some(view_inputs(&drawn.cameras[1], slot, size)));
-        second.stereo(frame, &drawn.cameras[0], run.clone(), &layers, &targets, (n == 0 && fresh).then_some(clear));
+        // What the run's stages peek, both eyes' picture of it: after the
+        // ops before the run, which draw it.
+        let peeks = peek_layers(&mut first.walk, &mut second.walk, frame, &run);
+        second.stereo(frame, &drawn.cameras[0], run.clone(), &layers, &targets, peeks, (n == 0 && fresh).then_some(clear));
         // The left eye's rest reads what the run left in its targets.
         second.walk.submit();
         set_second_eye(None);
@@ -261,6 +307,7 @@ impl Stepped<'_, '_> {
     /// [`Stage::record_stereo`] with the left eye's inputs (`cameras`): the
     /// layers first take each eye's scene targets (`eyes`), or `clear`, and
     /// are copied back into them after.
+    #[allow(clippy::too_many_arguments)]
     fn stereo(
         &mut self,
         frame: &mut Frame,
@@ -268,6 +315,7 @@ impl Stepped<'_, '_> {
         run: Range<usize>,
         layers: &(Layered, Layered),
         eyes: &[(Target, Target); 2],
+        peeks: Vec<(TargetRef, Layered)>,
         clear: Option<Clear>,
     ) {
         let (colour, depth) = layers;
@@ -275,7 +323,7 @@ impl Stepped<'_, '_> {
             Some(clear) => clear_layers(&mut self.walk.encoder, colour, depth, clear),
             None => copy(&mut self.walk.encoder, eyes, layers, true),
         }
-        self.walk.stereo = Some(Attachments::of(colour, depth));
+        self.walk.stereo = Some(Attachments::of(colour, depth, peeks));
         {
             let _drawing = crate::stage::Drawing::enter(frame);
             let Frame { scene, ops, .. } = frame;

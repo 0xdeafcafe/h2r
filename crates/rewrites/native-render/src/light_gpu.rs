@@ -507,7 +507,7 @@ impl LightGpu {
                 visibility: wgpu::ShaderStages::FRAGMENT,
                 ty: wgpu::BindingType::Texture {
                     sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: view_dimension(*d),
+                    view_dimension: crate::program::peek_dimension(&program.pixel_options, n, view_dimension(*d)),
                     multisampled: false,
                 },
                 count: None,
@@ -864,7 +864,10 @@ pub struct LightDraw<'a> {
     pub gel_view: Option<&'a wgpu::TextureView>,
     pub gel_scale: Option<[f32; 4]>,
     /// Render target 1 sampled in place, for a pass with a
-    /// [`LightStage::Target1`] stage ([`crate::stage::Stage::samples`]).
+    /// [`LightStage::Target1`] stage ([`crate::stage::Stage::samples`]),
+    /// as a `D2Array` view: the target's own one layer, or the two layers
+    /// of a stereo run's copy (`gfx::external::SampledLevel::layers`),
+    /// which the pass's layered stage reads at the eye's layer.
     pub target_view: Option<&'a wgpu::TextureView>,
     /// The receiver's frozen depth or colour-mask map.
     pub shadow_map: Option<&'a crate::shadow_gpu::SampledMap>,
