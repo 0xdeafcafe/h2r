@@ -298,10 +298,9 @@ Input goes to a launched game only, and only while the panel holds it.
 
 ### Editing in the panel
 
-The own game plays inside Studio's window. When it starts, the Game
-panel joins the viewport's dock node as a tab beside it, in front
-(`layout::GameDock`, `layout::dock_beside` in `ui.rs`'s frame). Dear
-ImGui's settings keep where it is docked; each new start brings it back.
+The own game plays inside the level's viewport. A new game or pairing
+switches the surface to **Game**. Use **Viewport** or **Game** on the
+surface to switch views (`ui/play.rs`, `level_view_switch`).
 
 With the Free or Editor camera, the picture is edited like the
 viewport: the viewport's toolbar sits over it, and its tools take the
@@ -330,8 +329,8 @@ picture is only shown and its toolbar is off.
 
 ### Render passes
 
-The Render Passes panel (`ui::render_passes`, tab beside Game in a level's
-bottom dock) answers "which pass made this change?" for the paired game. It
+**Level tools → Render passes** (`ui::render_passes`) shows what the paired
+game drew. It
 reads `render.passes` once a second while it is drawn and lists the pass
 groups, then each view with its slots and ops in the frame's order, then the
 graph's own commands ([render pass tree](../../extensions/agent/agent-api-render-passes.md)).
