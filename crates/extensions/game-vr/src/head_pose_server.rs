@@ -962,6 +962,7 @@ fn serve_eyes(stream: &mut TcpStream, immersive: bool, feedback: bool) {
     // stealing frames from the live one.
     let ticket = EYES_TICKET.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
     let opened_in = generation();
+    let _open = crate::head_pose_adb::EyesGuard::new();
     let _reader = EYES_READER.lock().unwrap_or_else(|e| e.into_inner());
     if eyes_end(ticket, opened_in).is_some() {
         return;

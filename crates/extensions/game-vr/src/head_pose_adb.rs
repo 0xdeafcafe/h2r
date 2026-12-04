@@ -15,13 +15,112 @@
 
 use std::net::TcpListener;
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+/// `/eyes` streams being served now (see [`EyesGuard`]).
+static EYES_OPEN: AtomicUsize = AtomicUsize::new(0);
+
+/// Held by `serve_eyes` for the life of one stream: the route keeper
+/// counts the streams to know when the headset has no way in.
+pub struct EyesGuard;
+
+impl EyesGuard {
+    pub fn new() -> Self {
+        EYES_OPEN.fetch_add(1, Ordering::SeqCst);
+        EyesGuard
+    }
+}
+
+impl Drop for EyesGuard {
+    fn drop(&mut self) {
+        EYES_OPEN.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// How long the stream has had no client before the route is checked,
+/// and the least time between two checks.
+const ROUTE_IDLE: Duration = Duration::from_secs(2);
+const ROUTE_EVERY: Duration = Duration::from_secs(2);
+
+/// Whether the keeper should ask adb about the reverse mapping now:
+/// the stream has had no client for [`ROUTE_IDLE`] (`idle_since` is
+/// `None` while a client is connected) and the last check was at least
+/// [`ROUTE_EVERY`] ago.
+pub fn should_reassert(
+    now: Instant,
+    idle_since: Option<Instant>,
+    last_check: Option<Instant>,
+) -> bool {
+    idle_since.is_some_and(|since| now.saturating_duration_since(since) >= ROUTE_IDLE)
+        && last_check.is_none_or(|last| now.saturating_duration_since(last) >= ROUTE_EVERY)
+}
+
+/// Whether `adb reverse --list` output names the mapping for `port`.
+pub fn reverse_listed(list: &str, port: u16) -> bool {
+    let want = format!("tcp:{port}");
+    list.lines().any(|line| {
+        let mut parts = line.split_whitespace().rev();
+        parts.next() == Some(want.as_str()) && parts.next() == Some(want.as_str())
+    })
+}
+
+/// Keeps the reverse mapping in place for the life of the process:
+/// adbd drops it when the USB link resets or the headset sleeps, and the
+/// app is left with no route to the stream.
+fn keep_route(port: u16) {
+    let spawned = std::thread::Builder::new()
+        .name("head-pose-adb-route".to_owned())
+        .spawn(move || {
+            let mut idle_since = None;
+            let mut last_check = None;
+            loop {
+                std::thread::sleep(Duration::from_millis(500));
+                let now = Instant::now();
+                if EYES_OPEN.load(Ordering::SeqCst) > 0 {
+                    idle_since = None;
+                    continue;
+                }
+                let since = *idle_since.get_or_insert(now);
+                if !should_reassert(now, Some(since), last_check) {
+                    continue;
+                }
+                last_check = Some(now);
+                let listed = Command::new("adb")
+                    .args(["reverse", "--list"])
+                    .stderr(std::process::Stdio::null())
+                    .output()
+                    .ok()
+                    .filter(|out| out.status.success())
+                    .map(|out| String::from_utf8_lossy(&out.stdout).into_owned());
+                // No adb or no device: nothing to restore, try again later.
+                let Some(list) = listed else { continue };
+                if reverse_listed(&list, port) {
+                    continue;
+                }
+                let spec = format!("tcp:{port}");
+                let restored = Command::new("adb")
+                    .args(["reverse", &spec, &spec])
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status()
+                    .is_ok_and(|status| status.success());
+                if restored {
+                    eprintln!("head pose: adb reverse {spec} was gone; restored");
+                }
+            }
+        });
+    if spawned.is_err() {
+        eprintln!("head pose: no adb route thread");
+    }
+}
 
 /// The port the browser's DevTools socket lands on, on this machine.
 const DEVTOOLS_PORT: u16 = 9222;
 
-/// Tries the USB route for `port`: the reverse mapping at every boot
-/// that finds a device, and the browser intent when
-/// `H2_HEAD_POSE_ADB` asks for it.
+/// Tries the USB route for `port` when `H2_HEAD_POSE_ADB` asks for it:
+/// the reverse mapping (then kept by a background thread), the DevTools
+/// forward and the browser intent, the last two at boot only.
 pub fn offer(port: u16) {
     if std::env::var_os("H2_HEAD_POSE_ADB").is_none() {
         // The reverse mapping alone is worth trying: a headset plugged
@@ -43,6 +142,7 @@ pub fn offer(port: u16) {
         return;
     }
     eprintln!("head pose: the headset's localhost:{port} is this server");
+    keep_route(port);
     offer_devtools(&quiet);
     if !quiet(&[
         "shell",
@@ -116,6 +216,30 @@ mod tests {
     /// Without `H2_HEAD_POSE_ADB` nothing runs: no adb spawn at all
     /// (a machine with adb and a device must not see the game boot as
     /// a reason to touch either).
+    #[test]
+    fn the_route_is_checked_only_after_two_idle_seconds_and_two_between_checks() {
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        // A client is connected: never.
+        assert!(!should_reassert(at(10), None, None));
+        // Idle for under 2 s: not yet.
+        assert!(!should_reassert(at(1), Some(t0), None));
+        // Idle for 2 s, never checked: yes.
+        assert!(should_reassert(at(2), Some(t0), None));
+        // Checked 1 s ago: wait.
+        assert!(!should_reassert(at(5), Some(t0), Some(at(4))));
+        // Checked 2 s ago: yes.
+        assert!(should_reassert(at(6), Some(t0), Some(at(4))));
+    }
+
+    #[test]
+    fn the_listing_names_the_mapping_or_does_not() {
+        assert!(reverse_listed("host-19 tcp:8771 tcp:8771\n", 8771));
+        assert!(reverse_listed("UsbFfs tcp:8771 tcp:8771\n", 8771));
+        assert!(!reverse_listed("", 8771));
+        assert!(!reverse_listed("UsbFfs tcp:8772 tcp:8772\n", 8771));
+    }
+
     #[test]
     fn without_the_switch_nothing_is_asked_of_adb() {
         // The switch is unset in tests; offer must return before any
