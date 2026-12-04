@@ -36,6 +36,7 @@ pub struct VrTuning {
     pub bench: Bench,
     pub chase_look: ChaseLook,
     pub hand_pose: HandPose,
+    pub arm_ik: ArmIk,
 }
 
 impl Default for VrTuning {
@@ -51,6 +52,7 @@ impl Default for VrTuning {
             bench: Bench::default(),
             chase_look: ChaseLook::default(),
             hand_pose: HandPose::default(),
+            arm_ik: ArmIk::default(),
         }
     }
 }
@@ -92,6 +94,9 @@ impl VrTuning {
             ("haptics.min_freq", self.haptics.min_freq),
             ("haptics.max_freq", self.haptics.max_freq),
             ("bench.ipd_m", self.bench.ipd_m),
+            ("arm_ik.two_hand_span", self.arm_ik.two_hand_span),
+            ("arm_ik.layer_settle_s", self.arm_ik.layer_settle_s),
+            ("arm_ik.layer_max", self.arm_ik.layer_max),
         ];
         for (name, v) in positive {
             if !(v.is_finite() && v > 0.0) {
@@ -109,6 +114,97 @@ impl VrTuning {
         }
         if self.haptics.min_freq > self.haptics.max_freq {
             return Err("haptics.min_freq is above max_freq".into());
+        }
+        self.arm_ik.check()
+    }
+}
+
+/// The first-person arms posed from the tracked hands
+/// (`native_render::hand_pose::arms`): two-bone IK from a shoulder the head
+/// sets to the hand, with the retail animation layered on. World units
+/// (10 ft) unless named; frames are (forward, out, up), `out` away from the
+/// body's midline on each side.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ArmIk {
+    /// Pose the arms by IK. Off: the shoulders and upper arms are hidden
+    /// and the forearms ride the gun rigidly.
+    pub enabled: bool,
+    /// Each shoulder in the head's levelled (yaw only) frame.
+    pub shoulder_in_head: [f32; 3],
+    /// How far behind the eye plane a shoulder is kept, whatever the head's
+    /// pitch, so a shoulder never stands in view.
+    pub shoulder_behind_eye: f32,
+    /// The elbow's pole in the levelled body frame: down, out and a little back.
+    pub elbow_pole: [f32; 3],
+    /// How much the pole turns toward the hand's own down (0: the body pole only, 1: the hand's).
+    pub pole_bias: f32,
+    /// The share of the arm's full length a solved arm reaches (below 1 keeps the elbow from locking).
+    pub max_reach: f32,
+    /// How far the bones may lengthen (a factor, 1 or more) before an
+    /// out-of-reach hand is pulled back toward the shoulder.
+    pub stretch_max: f32,
+    /// The retail left hand within this of the right hand marks a two-handed
+    /// hold: the off hand goes to the fore-grip.
+    pub two_hand_span: f32,
+    /// A tracked left controller within this of the fore-grip takes it;
+    /// farther, the left hand follows the controller.
+    pub fore_grip_reach: f32,
+    /// The wrist of a free (gunless) hand from the controller's grip, in the
+    /// controller's frame.
+    pub wrist_from_grip: [f32; 3],
+    /// The share of the retail weapon's own motion (recoil, melee, switch) laid onto the tracked gun.
+    pub gun_layer: f32,
+    /// The share of the retail off hand's own motion (grenade throw, melee) laid onto a free hand.
+    pub hand_layer: f32,
+    /// Seconds the layers' rest pose takes to follow the retail pose: a
+    /// motion shorter than this shows, a held pose fades out.
+    pub layer_settle_s: f32,
+    /// The farthest a layer moves the hand or gun from the tracked pose.
+    pub layer_max: f32,
+}
+
+impl Default for ArmIk {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            shoulder_in_head: [-0.03, 0.065, -0.085],
+            shoulder_behind_eye: 0.02,
+            elbow_pole: [-0.2, 0.6, -1.0],
+            pole_bias: 0.3,
+            max_reach: 0.995,
+            stretch_max: 1.1,
+            two_hand_span: 0.18,
+            fore_grip_reach: 0.06,
+            wrist_from_grip: [-0.025, 0.0, 0.0],
+            gun_layer: 0.6,
+            hand_layer: 1.0,
+            layer_settle_s: 0.6,
+            layer_max: 0.08,
+        }
+    }
+}
+
+impl ArmIk {
+    fn check(&self) -> Result<(), String> {
+        let unit = [("arm_ik.pole_bias", self.pole_bias), ("arm_ik.gun_layer", self.gun_layer), ("arm_ik.hand_layer", self.hand_layer)];
+        for (name, v) in unit {
+            if !(0.0..=1.0).contains(&v) {
+                return Err(format!("{name} must be in 0..1, not {v}"));
+            }
+        }
+        if !(self.max_reach > 0.0 && self.max_reach <= 1.0) {
+            return Err(format!("arm_ik.max_reach must be above 0 and at most 1, not {}", self.max_reach));
+        }
+        if !(self.stretch_max >= 1.0 && self.stretch_max.is_finite()) {
+            return Err(format!("arm_ik.stretch_max must be 1 or more, not {}", self.stretch_max));
+        }
+        if !(self.shoulder_behind_eye >= 0.0 && self.fore_grip_reach >= 0.0) {
+            return Err("arm_ik.shoulder_behind_eye and fore_grip_reach must be 0 or more".into());
+        }
+        let vectors = [self.shoulder_in_head, self.elbow_pole, self.wrist_from_grip];
+        if !vectors.iter().flatten().all(|v| v.is_finite()) {
+            return Err("arm_ik's points must be numbers".into());
         }
         Ok(())
     }
@@ -400,6 +496,12 @@ mod tests {
         assert_eq!((t.chase_look.deadzone_deg, t.chase_look.k), (15.0, 0.3));
         assert_eq!(t.hand_pose.grip_in_camera, [0.13, -0.05, -0.06]);
         assert_eq!(t.hand_pose.typical_fist_cm, [-1, -4, -3]);
+        let k = t.arm_ik;
+        assert!(k.enabled);
+        assert_eq!((k.shoulder_in_head, k.shoulder_behind_eye, k.elbow_pole), ([-0.03, 0.065, -0.085], 0.02, [-0.2, 0.6, -1.0]));
+        assert_eq!((k.pole_bias, k.max_reach, k.stretch_max), (0.3, 0.995, 1.1));
+        assert_eq!((k.two_hand_span, k.fore_grip_reach, k.wrist_from_grip), (0.18, 0.06, [-0.025, 0.0, 0.0]));
+        assert_eq!((k.gun_layer, k.hand_layer, k.layer_settle_s, k.layer_max), (0.6, 1.0, 0.6, 0.08));
     }
 
     #[test]
@@ -418,6 +520,9 @@ mod tests {
         assert!(VrTuning::parse("hud:\n  distance_m: 0\n").unwrap_err().contains("hud.distance_m"));
         assert!(VrTuning::parse("hand_aim:\n  turn_dead: 1.0\n").is_err());
         assert!(VrTuning::parse("snap:\n  cone_deg: .nan\n").is_err());
+        assert!(VrTuning::parse("arm_ik:\n  max_reach: 1.2\n").unwrap_err().contains("arm_ik.max_reach"));
+        assert!(VrTuning::parse("arm_ik:\n  stretch_max: 0.9\n").is_err());
+        assert!(VrTuning::parse("arm_ik:\n  gun_layer: 2\n").is_err());
     }
 
     /// A value `set` puts in force is the one `get` reads, and `reset` undoes it.
