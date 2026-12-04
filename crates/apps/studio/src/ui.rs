@@ -604,11 +604,9 @@ impl Studio {
                     let _t = span("ui.viewport");
                     self.viewport_window(ui, app, gpu, &mut actions);
                 }
-                {
+                if matches!(app.front_doc(), Some(Doc::Tag(_))) || app.browsing().is_some() {
                     let _t = span("ui.inspector");
                     self.inspector_window(ui, app, gpu, &mut actions);
-                }
-                {
                     let _t = span("ui.bytes");
                     ui.window(&self.keys.bytes).build(|| {
                         tags::hex(ui, app, &self.tags, &self.fonts, gpu, &mut self.map_list, &mut actions);

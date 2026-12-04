@@ -224,7 +224,7 @@ impl Keys {
         };
         DockLayout::split(
             DockSplit::Down,
-            0.16,
+            if scope == Scope::Level { 0.27 } else { 0.11 },
             DockLayout::tabs(std::iter::once(super::console::key(scope)).chain(bottom)),
             workbench,
         )

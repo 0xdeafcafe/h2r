@@ -1,10 +1,8 @@
 //! The tag workspace's window pieces (docs/tools/workspace/tag-workspace.md,
 //! "First start"): the start page of a first run — choose the disc, see
 //! the size and the time, extract every map — and the bar the status
-//! line shows while an extraction runs in the background. The page is
-//! one floating window that takes focus once and goes when the
-//! extraction begins (the status line has the bar); the shell around it
-//! is another lane's, so nothing of this docks or adds tabs.
+//! line shows while an extraction runs in the background. Home shows
+//! the setup under Content index until extraction starts.
 use std::path::PathBuf;
 
 use dear_imgui_rs::Ui;
@@ -52,18 +50,14 @@ pub fn start_page(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, fonts: &Fonts, d
             st.disc = p.display().to_string();
         }
     }
+    let Some(_details) = ui.tree_node("Build the Content library") else {
+        return;
+    };
     ui.group(|| {
         let _title = ui.push_font(fonts.title);
-        ui.text_colored(theme::TEXT, format!("{} First start", icon::MAP));
+        ui.text_colored(theme::TEXT, format!("{} Index disc tags", icon::MAP));
         drop(_title);
-        ui.text_wrapped(format!(
-            "Every tag of your Halo 2 disc is kept as a tree of loose \
-                 files under {}, and every map is built from it. The tree is \
-                 game data: about 2.65 GB for the retail disc, written once in \
-                 about a minute and a half, never committed, and taken again \
-                 when our knowledge of the formats grows.",
-            app.tags_root().display()
-        ));
+        ui.text_wrapped("Extract your disc to search and compare tags across levels. The index stays on this Mac.");
         ui.separator();
         ui.set_next_item_width(-150.0);
         ui.input_text("##workspace-disc", &mut st.disc)
@@ -89,16 +83,6 @@ pub fn start_page(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, fonts: &Fonts, d
             }
         }
         // The offered discs, as one-click choices.
-        for (label, p) in &offered {
-            let same = p.display().to_string() == st.disc;
-            if ui
-                .selectable_config(format!("{label}: {}", p.display()))
-                .selected(same)
-                .build()
-            {
-                st.disc = p.display().to_string();
-            }
-        }
         // What the disc holds: the maps and the bytes to read.
         let path = PathBuf::from(st.disc.trim());
         if !st.disc.trim().is_empty() {
@@ -117,10 +101,9 @@ pub fn start_page(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, fonts: &Fonts, d
             {
                 Some(Ok((maps, bytes))) => {
                     ui.text_disabled(format!(
-                        "{} maps, {:.1} GB to read: {}",
+                        "{} maps · {:.1} GB to read",
                         maps.len(),
-                        *bytes as f64 / 1_073_741_824.0,
-                        maps.join(", ")
+                        *bytes as f64 / 1_073_741_824.0
                     ));
                 }
                 Some(Err(e)) => {
