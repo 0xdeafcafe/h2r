@@ -62,7 +62,11 @@ pub fn preview(app: &App, tag: TagId, group: H1Group, shape: &str, time: f64) ->
         "refusals": refusals,
         "base": null,
         "unresolved": [],
-        "notes": ["a Halo 1 shader tag: its look is the family's (h1-shaders.md), read here without a picture; the level draws it in the world pass"],
+        "notes": [if group == H1Group::Spla {
+            "a Halo 1 plasma: its look is the family's (h1-shaders.md), read here without a picture; an object part draws it, so render a model that carries it (model.render)"
+        } else {
+            "a Halo 1 shader tag: its look is the family's (h1-shaders.md), read here without a picture; the level draws it in the world pass"
+        }],
         "h1": look_json(&s),
     })
 }

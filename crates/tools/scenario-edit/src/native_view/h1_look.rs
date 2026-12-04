@@ -37,12 +37,17 @@ impl Summary {
 
 /// The look of a tag of `group` in the world, in words.
 pub fn summary(group: H1Group, tag: TagId) -> Summary {
-    let l = look::look(group, tag, Origin::World, false);
+    // A plasma draws on objects; every other group is described in the world.
+    let l = match group {
+        H1Group::Spla => native_render::h1::plasma::blank_look(tag, Origin::Object, false),
+        _ => look::look(group, tag, Origin::World, false),
+    };
     let placeholder = matches!(l.family, Family::Placeholder);
     Summary {
         group: group.name(),
         family: match l.family {
             Family::Placeholder => "placeholder",
+            Family::Plasma => "plasma",
         },
         placeholder,
         slot: format!("{:?}", l.slot),
@@ -69,8 +74,12 @@ mod tests {
         let opaque: Vec<_> = all.iter().filter(|s| s.sort.is_none()).map(|s| s.group).collect();
         assert_eq!(opaque, ["senv", "soso"]);
         for s in &all {
-            assert!(s.placeholder && s.gap().is_some(), "{}", s.group);
+            // Plasma is the one family built so far.
+            assert_eq!(s.placeholder, s.group != "spla", "{}", s.group);
+            assert_eq!(s.gap().is_some(), s.group != "spla", "{}", s.group);
             assert_eq!(s.depth_write, s.sort.is_none(), "{}", s.group);
         }
+        let plasma = all.iter().find(|s| s.group == "spla").unwrap();
+        assert_eq!((plasma.family, plasma.blend.as_deref()), ("plasma", Some("AlphaMultiplyAdd")));
     }
 }

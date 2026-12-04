@@ -159,6 +159,12 @@ pub fn build_with(
 ) -> wgpu::RenderPipeline {
     let source = match key.family {
         Family::Placeholder => super::source(super::PLACEHOLDER),
+        // A plasma draws on object parts (`super::plasma::Pipelines`); this
+        // builder makes the structure's pipelines.
+        Family::Plasma => {
+            logging::warn_once!(target: "native_render", "halo 1 spla on structure geometry draws as the placeholder; the plasma draws on objects");
+            super::source(super::PLACEHOLDER)
+        }
     };
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("h1 placeholder"),

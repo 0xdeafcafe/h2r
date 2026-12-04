@@ -39,7 +39,7 @@
 //!   a scrolling map ([`TextureScroll`]) and a weapon's ammunition
 //!   counter digit ([`counter_properties`]).
 
-use h1_contract::shaders::{chicago, environment, generic, glass, model, plasma, water};
+use h1_contract::shaders::{chicago, environment, generic, glass, model, water};
 use std::collections::HashMap;
 use std::io::{Read, Seek};
 
@@ -1983,8 +1983,6 @@ pub const SENV_PRIMARY: usize = environment::PRIMARY;
 pub const SENV_SECONDARY: usize = environment::SECONDARY;
 /// `senv` micro detail map (`+0xfc`, scale before it).
 pub const SENV_MICRO: usize = environment::MICRO;
-/// `spla` base map (`+0xd4`, `editor_core::halo1_art`).
-pub const SPLA_MAP: usize = plasma::MAP;
 
 /// Reads the Halo 1 shader `tag` (any of [`H1_GROUPS`]). `None` for
 /// another group or one with no map this reads. Each map goes where its
@@ -2011,7 +2009,6 @@ pub const SPLA_MAP: usize = plasma::MAP;
 ///   back to [`ONE_ALPHA_ENV`] with the base map, as without one.
 /// - `sgla`: [`ONE_ALPHA_ENV`] with the base map.
 /// - `smet`: [`ILLUM`] with its map.
-/// - `spla`: [`ONE_ADD_ILLUM`] with its map.
 /// - `schi`, `scex` additive with maps multiplied together
 ///   ([`multiply_chain`]): [`TWO_ADD_CLOUDS`] (two maps, one scrolling,
 ///   the rest folded into the tint), falling back to [`ONE_ADD_ILLUM`].
@@ -2282,12 +2279,6 @@ fn read_h1_maps(h1: &h1map::H1Map, tag: &h1map::Tag) -> Option<H1Shader> {
         }
         "sgla" => one(&ONE_ALPHA_ENV, crate::textures::h1_maps_of(h1, tag)?.base),
         "smet" => one(&ILLUM, crate::textures::h1_maps_of(h1, tag)?.base),
-        "spla" => {
-            let d = h1.tag_data(tag).ok()?;
-            let r = h1map::TagRef::read(d, SPLA_MAP)?;
-            let id = (r.group == h1map::Group::new(b"bitm") && !r.id.is_none()).then_some(r.id);
-            one(&ONE_ADD_ILLUM, id)
-        }
         "schi" | "scex" | "sotr" => {
             let s = crate::sky_shaders::read_h1(h1, tag.id)?;
             let k = match crate::sky_shaders::recipe(&s)? {
