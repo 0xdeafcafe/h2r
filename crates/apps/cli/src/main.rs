@@ -19,59 +19,40 @@ use cli_common::{default_disc, is_disc, load_xbe, open_iso, repo_root, safe_out}
 #[global_allocator]
 static ALLOCATOR: mem_watch::TaggedAllocator = mem_watch::TaggedAllocator;
 
-mod agent_cmd;
-mod agent_ui_crawl;
-mod agent_flight;
-mod agent_maps;
-#[cfg(feature = "desktop")]
-mod agent_picture;
-mod agent_hot_cmd;
-mod agent_raw;
-mod agent_run;
-mod agent_sim;
+use cmd_dev::agent_cmd;
 mod sim_cmd;
-mod sim_store_cmd;
-mod film_cmd;
+use cmd_dev::sim_store_cmd;
+use cmd_dev::film_cmd;
 mod theater_cmd;
 mod tools;
 #[cfg(feature = "desktop")]
 mod completion;
 #[cfg(feature = "desktop")]
-mod bitmap;
+use cmd::bitmap;
 #[cfg(feature = "desktop")]
 mod render_census;
 mod boot_cmd;
-mod mem_cmd;
+use cmd_dev::mem_cmd;
 #[cfg(feature = "desktop")]
-mod bots_drive;
+use cmd_drive::bots_nav;
 #[cfg(feature = "desktop")]
-mod bots_nav;
+use cmd_drive::bots_test_cmd;
 #[cfg(feature = "desktop")]
-mod bots_progress;
+use cmd_drive::coop_probe_cmd;
 #[cfg(feature = "desktop")]
-mod bots_test_cmd;
+use cmd_drive::coop_test_cmd;
 #[cfg(feature = "desktop")]
-mod bots_verdict;
+use cmd_dev::emit_cache;
 #[cfg(feature = "desktop")]
-mod coop_drive;
-#[cfg(feature = "desktop")]
-mod coop_probe_cmd;
-#[cfg(feature = "desktop")]
-mod coop_test_cmd;
-#[cfg(feature = "desktop")]
-mod coop_verdict;
-#[cfg(feature = "desktop")]
-mod emit_cache;
-#[cfg(feature = "desktop")]
-mod emit_output;
+use cmd_dev::emit_output;
 #[cfg(feature = "desktop")]
 mod pogo_cmd;
 #[cfg(feature = "desktop")]
 mod flood_pod_cmd;
 #[cfg(all(unix, feature = "desktop"))]
-mod follow;
+use cmd_drive::follow;
 #[cfg(all(unix, feature = "desktop"))]
-mod watch;
+use cmd_drive::watch;
 #[cfg(feature = "desktop")]
 mod fonts;
 #[cfg(feature = "desktop")]
@@ -81,85 +62,39 @@ mod graph;
 #[cfg(feature = "desktop")]
 mod port;
 #[cfg(feature = "desktop")]
-mod h1_cmd;
+use cmd_h1::h1_cmd;
 #[cfg(feature = "desktop")]
-mod parity;
+use cmd_dev::parity;
 #[cfg(feature = "desktop")]
-mod h1_import;
-#[cfg(feature = "desktop")]
-mod h1_store_import;
-mod host_cmd;
+use cmd_h1::h1_import;
+use cmd_host::host_cmd;
 #[cfg(all(unix, feature = "desktop"))]
-mod lab;
+use cmd_dev::lab;
 #[cfg(feature = "desktop")]
-mod lighting;
-mod live_accounts;
+use cmd_live::lighting;
+use cmd::live_accounts;
 #[cfg(feature = "desktop")]
-mod live_admin;
+use cmd_live::live_admin;
 #[cfg(feature = "desktop")]
-mod live_art;
+use cmd_live::live_art;
 #[cfg(feature = "desktop")]
-mod live_basemap;
+use cmd_live::live_cmd;
 #[cfg(feature = "desktop")]
-mod live_catalog;
+use cmd_live::live_halo1;
 #[cfg(feature = "desktop")]
-mod live_cmd;
+use cmd_live::live_mappack;
 #[cfg(feature = "desktop")]
-mod live_features;
+use cmd_live::live_mod_capture;
 #[cfg(feature = "desktop")]
-mod live_frames;
+use cmd_live::live_mods;
 #[cfg(feature = "desktop")]
-mod live_geometry;
+use cmd_live::live_query;
 #[cfg(feature = "desktop")]
-mod live_halo1;
+use cmd_live::live_recovery;
 #[cfg(feature = "desktop")]
-mod live_hosts;
+use cmd_dev::lockstep_cmd;
 #[cfg(feature = "desktop")]
-mod live_layers;
-#[cfg(feature = "desktop")]
-mod live_looks;
-#[cfg(feature = "desktop")]
-mod live_mappack;
-#[cfg(feature = "desktop")]
-mod live_maps;
-#[cfg(feature = "desktop")]
-mod live_maps_details;
-#[cfg(feature = "desktop")]
-mod live_mod_capture;
-#[cfg(feature = "desktop")]
-mod live_mod_contents;
-#[cfg(feature = "desktop")]
-mod live_mod_features;
-#[cfg(feature = "desktop")]
-mod live_mod_import;
-#[cfg(feature = "desktop")]
-mod live_models;
-#[cfg(feature = "desktop")]
-mod live_mods;
-#[cfg(feature = "desktop")]
-mod live_pack_import;
-#[cfg(feature = "desktop")]
-mod live_plasma;
-#[cfg(feature = "desktop")]
-mod live_query;
-#[cfg(feature = "desktop")]
-mod live_recovery;
-#[cfg(feature = "desktop")]
-mod live_render;
-#[cfg(feature = "desktop")]
-mod live_scenario;
-#[cfg(feature = "desktop")]
-mod live_scripted;
-#[cfg(feature = "desktop")]
-mod live_sky;
-#[cfg(feature = "desktop")]
-mod live_weapons;
-#[cfg(feature = "desktop")]
-mod live_weather;
-#[cfg(feature = "desktop")]
-mod lockstep_cmd;
-#[cfg(feature = "desktop")]
-mod mappack_cmd;
+use cmd_live::mappack_cmd;
 #[cfg(feature = "desktop")]
 mod maps;
 #[cfg(feature = "desktop")]
@@ -167,11 +102,11 @@ mod firefight_kits;
 #[cfg(feature = "desktop")]
 mod package_prepare;
 #[cfg(feature = "desktop")]
-mod store_prepare;
+use cmd_dev::store_prepare;
 #[cfg(feature = "desktop")]
-mod server_map;
+use cmd_host::server_map;
 #[cfg(feature = "desktop")]
-mod movies_cmd;
+use cmd_dev::movies_cmd;
 #[cfg(feature = "desktop")]
 mod play_cloud;
 #[cfg(feature = "desktop")]
@@ -179,7 +114,7 @@ mod play_cmd;
 #[cfg(feature = "desktop")]
 mod vr_cmd;
 #[cfg(feature = "desktop")]
-mod play_session;
+use cmd::play_session;
 #[cfg(all(feature = "desktop", target_os = "macos"))]
 mod mac_app;
 #[cfg(feature = "desktop")]
@@ -187,13 +122,13 @@ mod play_live;
 #[cfg(feature = "desktop")]
 mod settings_cmd;
 #[cfg(feature = "desktop")]
-mod forge_looks;
+use cmd_live::forge_looks;
 #[cfg(feature = "desktop")]
-mod tunnel;
+use cmd::tunnel;
 #[cfg(feature = "desktop")]
 mod ui;
 #[cfg(feature = "desktop")]
-mod web_build;
+use cmd::web_build;
 
 #[cfg(not(feature = "desktop"))]
 const USAGE: &str = "usage: h2 <command>
@@ -426,6 +361,7 @@ static ALLOC: dhat::Alloc = dhat::Alloc;
 fn main() -> Result<()> {
     // The game's map bases for `h2 live mod-capture`, which reaches them
     // without depending on the game.
+    #[cfg(feature = "desktop")]
     let _ = live_mod_capture::MAP_BASES.set(live_mod_capture::MapBases {
         map_pack_file: boot::map_bases::map_pack_file,
         gate: boot::map_bases::gate,

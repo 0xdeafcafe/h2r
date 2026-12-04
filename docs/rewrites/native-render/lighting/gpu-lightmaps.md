@@ -1,7 +1,7 @@
 # GPU lightmaps: a bake of our own, and lights you can edit
 
 Status: Design. Slice 1 (Rays) is built and its ray rate is not yet measured: run `h2 lighting rays` on the M1 Max ("The tracer"). Slices 2 to 8 are not built. The CPU transport, solve, fit and fill it reuses are built and not yet run on the owner's disc ([live-gi.md](live-gi.md), slice G1).
-Code: `crates/tools/light-bake` (`bvh.rs`, `flat.rs` the storage buffers, `mask.rs` the alpha test, `gpu.rs` and `trace.wgsl` the compute tracer, `rays.rs`, `rooms.rs` the invented levels, and the CPU core `transport.rs`, `solve.rs`, `fit.rs`, `cache.rs`), `crates/apps/cli/src/lighting/gi/rays.rs` (the bench). Planned: the compute passes in `crates/tools/light-bake`, `crates/formats/content/src/lightmap.rs` (the bundle), `crates/extensions/game-render/src/relight.rs` (the loader), `crates/formats/shaders/src/psh/wgsl.rs` (the layer-3 arm) and `crates/apps/studio/src/api/lighting.rs`.
+Code: `crates/tools/light-bake` (`bvh.rs`, `flat.rs` the storage buffers, `mask.rs` the alpha test, `gpu.rs` and `trace.wgsl` the compute tracer, `rays.rs`, `rooms.rs` the invented levels, and the CPU core `transport.rs`, `solve.rs`, `fit.rs`, `cache.rs`), `crates/apps/cmd-live/src/lighting/gi/rays.rs` (the bench). Planned: the compute passes in `crates/tools/light-bake`, `crates/formats/content/src/lightmap.rs` (the bundle), `crates/extensions/game-render/src/relight.rs` (the loader), `crates/formats/shaders/src/psh/wgsl.rs` (the layer-3 arm) and `crates/apps/studio/src/api/lighting.rs`.
 Switch: none built. The design adds a Lightmaps row to the Graphics page ([graphics-options.md](../post/graphics-options.md)).
 
 A bake that runs on the GPU in seconds and writes a new set of lightmaps
@@ -152,7 +152,7 @@ same inputs on the same GPU give the same bundle.
 ### What is reused
 
 In `crates/tools/light-bake/src/` unless the path says `cli`
-(`crates/apps/cli/src/lighting/`):
+(`crates/apps/cmd-live/src/lighting/`):
 
 | Existing | Use |
 |---|---|

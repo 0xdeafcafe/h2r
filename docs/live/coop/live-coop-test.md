@@ -3,7 +3,7 @@
 ## 12. One command on one Mac: `h2 coop test`
 
 Section 10.4 takes three terminals and a list of variables. `h2 coop test`
-(`crates/apps/cli/src/coop_test_cmd.rs`) does all of it and reads the logs back:
+(`crates/apps/cmd-drive/src/coop_test_cmd.rs`) does all of it and reads the logs back:
 
 ```sh
 h2 coop test --disc disc/halo2.iso --auto
@@ -203,7 +203,7 @@ bar) and places it there (`app::tile`).
 ### 12.3 The checklist
 
 `h2 coop verdict <coop.log> [--auto]` prints it again
-(`crates/apps/cli/src/coop_verdict.rs`). Each step is seen when every game it
+(`crates/apps/cmd-drive/src/coop_verdict.rs`). Each step is seen when every game it
 is for printed its line, and where a step counts, the count is N (the games in the lobby, host included):
 
 | # | Step | Game | Line |
@@ -278,7 +278,7 @@ without a press. The three parts of 12.5:
    not been seen in a run. The focused row is not read: list focus goes
    through widget virtual calls (`0x24c447` → `0x24bae6` → `0x22ed7a`).
    The driver counts its own moves from the restored row instead.
-3. **The script** (`crates/apps/cli/src/coop_drive.rs`). There is one driver
+3. **The script** (`crates/apps/cmd-drive/src/coop_drive.rs`). There is one driver
    per game. Each reads its game's `ui: screen` lines and every game's
    co-op lines, and asks for one press at a time, at least 0.7 s apart.
    A press happens only once a screen has held for 1.5 s, or after a line

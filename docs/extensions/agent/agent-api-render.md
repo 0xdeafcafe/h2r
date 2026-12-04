@@ -876,7 +876,7 @@ the pictures, the worker, the scaling and the JPEG are in
 and the stream codec in `crates/extensions/agent-proto/src/picture.rs`.
 The window shell and a headless app host attach the frame source at
 `agent_proto::picture::hub` (`crates/apps/app/src/picture.rs`). The client
-is `crates/apps/cli/src/agent_picture.rs`.
+is `crates/apps/cmd-dev/src/agent_picture.rs`.
 
 ### `render.marks`
 

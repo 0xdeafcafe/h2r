@@ -1,0 +1,38 @@
+[package]
+name = "cmd"
+description = "The shared h2 command modules: bitmap export, play sessions, the tunnel, the web build and the Live account store (docs/dev/crate-structure.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+# The default disc, opening it and its maps, and no-clobber output: `crate::default_disc` and its siblings.
+cli-common = { path = "../cli-common", optional = true }
+mem-watch.workspace = true
+# The app data, cache and config directories (coop, Live, lab, follow).
+host-dirs.workspace = true
+tags = { workspace = true, optional = true }
+assets = { workspace = true, optional = true }
+map = { workspace = true, optional = true }
+xiso = { workspace = true, optional = true }
+anyhow.workspace = true
+timeline = { path = "../../runtime/timeline" }
+# Structured logging (docs/runtime/logging/logging.md).
+logging.workspace = true
+app = { path = "../app", optional = true }
+live-proto.workspace = true
+live-server.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+
+[features]
+# The windowed client's commands, as the `h2` bin's `desktop` feature has them.
+default = ["desktop"]
+desktop = ["dep:tags", "dep:assets", "dep:map", "dep:xiso", "dep:app", "dep:cli-common"]
+
+[lints]
+workspace = true

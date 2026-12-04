@@ -305,7 +305,7 @@ the same release again reuses members the uploader already published.
 Many old mods are whole modded `.map` files: they hold the retail map's
 bytes and may not be shared. `h2 live maps import FILE [--base MAP]
 [--disc ISO] [--mappack ISO] [--out DIR] [--name NAME] [--info mod.toml]
-[--category C] [--no-publish]` (`crates/apps/cli/src/live_mod_import.rs`) makes
+[--category C] [--no-publish]` (`crates/apps/cmd-live/src/live_mod_import.rs`) makes
 a package that shares only the difference:
 
 1. The base map (`--base`, else `base_map` in the sidecar) is read from

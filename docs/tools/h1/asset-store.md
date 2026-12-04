@@ -350,7 +350,7 @@ listed and the import names the error.
 | `crates/extensions/game-core/src/h1_variants.rs` | `game_core::sandbox` |
 | settings `multiplayer.halo1_sandbox`, `campaign.halo1_assets`; `H2_HALO1_SANDBOX`, `H2_HALO1_ASSETS` | `game.sandbox` |
 | `tags::repo::converted::halo1_mp_stem`, `halo1_campaign_stem`, `halo1_metadata` | `<store>/halo1/levels/` |
-| `crates/apps/cli/src/h1_import.rs` `Job`, `SANDBOXES`, the per-variant stamp | the per-source import and `sources.txt` |
+| `crates/apps/cmd-h1/src/h1_import.rs` `Job`, `SANDBOXES`, the per-variant stamp | the per-source import and `sources.txt` |
 | the two-variant registration in `boot::new_maps` | one level per map |
 
 `workspace::converted::store_converted` and the `.converted` markers stay

@@ -1,7 +1,7 @@
 //! `store.status` on the agent: the tag store at `<data>/tags`, the maps it
 //! can serve and whether this boot serves them (`store-maps`;
 //! docs/tools/workspace/asset-store.md, docs/extensions/agent/agent-api.md "The tag store").
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use agent::{Access, Agent};
 use agent_proto::method;
@@ -109,6 +109,8 @@ pub fn report(root: &Path, images: &Path, served: bool) -> Value {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
 
     fn scratch(name: &str) -> PathBuf {

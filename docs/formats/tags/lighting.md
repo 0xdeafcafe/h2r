@@ -236,7 +236,7 @@ pixel decoding, bucket framing and stream conversions. It reports absent
 local payloads separately and counts opaque blocks/streams. `gldf` and `weat`
 are inventoried. `--all` exits nonzero if a map, tag or BSP census fails.
 
-For each scenario BSP, `crates/apps/cli/src/lighting/census.rs` counts clusters with a resolved
+For each scenario BSP, `crates/apps/cmd-live/src/lighting/census.rs` counts clusters with a resolved
 sky and the lights from those distinct skies. A cluster's signed sky index
 at `+6e` selects a scenario sky. The sentinel -1 selects the first sky only
 when scenario byte `+12` bit 1 is set. Empty sky slots and out-of-range

@@ -1,0 +1,62 @@
+[package]
+name = "cmd-h1"
+description = "H2's Halo 1 commands: h1 and the Halo 1 import and its package (docs/dev/crate-structure.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+# The default disc, opening it and its maps, and no-clobber output: `crate::default_disc` and its siblings.
+cli-common = { path = "../cli-common", optional = true }
+# The lower command crate whose modules answer to `crate::x` here.
+cmd = { path = "../cmd", default-features = false }
+# The default data root (`content::store::default_data_root`).
+content.workspace = true
+hs = { workspace = true, optional = true }
+assets = { workspace = true, optional = true }
+map = { workspace = true, optional = true }
+xiso = { workspace = true, optional = true }
+# Halo 1 maps and disc (`h2 h1`, `h2 import halo1`).
+h1map = { path = "../../tools/h1map", optional = true }
+# Halo 1 multiplayer maps converted (`h2 h1 convert`).
+h1convert = { path = "../../tools/h1convert", optional = true }
+# Halo 1 campaign levels converted (`h2 h1 convert <iso> a30`).
+h1campaign = { path = "../../tools/h1campaign", optional = true }
+h1-assets = { path = "../../tools/h1-assets", optional = true }
+# Halo 1 objects for the Halo 1 sandbox (`h2 h1 convert --sandbox h1`).
+# The Halo 1 levels' sources and their store plan (`h2 import halo1` into the tag store, h1_store_import.rs).
+h1store = { path = "../../tools/h1store", optional = true }
+# The tag store's keys (h1_store_import.rs).
+tags = { workspace = true, optional = true }
+h1objects = { path = "../../tools/h1objects", optional = true }
+anyhow.workspace = true
+sha2 = { workspace = true, optional = true }
+# `h2 package prepare`: the convert items of the game's packages, run with
+# the Halo 1 and Map Pack converters (docs/apps/studio/studio-redesign.md).
+workspace = { path = "../../tools/workspace" }
+timeline = { path = "../../runtime/timeline" }
+vfs.workspace = true
+# Sim configuration and `h2 live maps import` read TOML.
+toml = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+# Enable runtime-detected ARM SHA instructions for full-image cache
+# validation. sha2-asm has no MSVC build; Windows uses the portable code.
+sha2 = { workspace = true, features = ["asm"], optional = true }
+
+[features]
+# The windowed client's commands, as the `h2` bin's `desktop` feature has them.
+default = ["desktop"]
+desktop = ["dep:h1store", "dep:tags", "dep:hs", "dep:assets", "dep:map", "dep:xiso", "dep:h1map", "dep:h1convert", "dep:h1campaign", "dep:h1-assets", "dep:h1objects", "dep:sha2", "dep:sha2", "dep:cli-common", "cmd/desktop"]
+
+[dev-dependencies]
+# The game's map store and campaigns, for the tests that read what an import installed.
+boot = { path = "../boot", default-features = false, features = ["gpu", "rules"] }
+
+[lints]
+workspace = true

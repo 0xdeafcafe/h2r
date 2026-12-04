@@ -185,7 +185,7 @@ cargo run --release -p cli --features perf -- profile hot-loop/memory --seconds 
 `h2 build` extracts the disc into the asset store after it has built the
 image: `tags::repo::compile::prepare` on `<data>/tags`, with progress on
 stderr, then the disc's files that are not maps copied to `<data>/disc/`
-once per image (`crates/apps/cli/src/store_prepare.rs`). `h2 package prepare` runs it too, before the packages' convert items.
+once per image (`crates/apps/cmd-dev/src/store_prepare.rs`). `h2 package prepare` runs it too, before the packages' convert items.
 `h2 play`, `h2 run` and `h2 serve` only look before they boot
 (`store_prepare::plan_only`, `compile::Options::plan_only`): a stale store
 or a map not converted is one line naming `h2 package prepare`, nothing is

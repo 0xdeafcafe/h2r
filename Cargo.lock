@@ -1214,6 +1214,12 @@ dependencies = [
  "bots",
  "cli-common",
  "cloud-saves",
+ "cmd",
+ "cmd-dev",
+ "cmd-drive",
+ "cmd-h1",
+ "cmd-host",
+ "cmd-live",
  "content",
  "content-kit",
  "debug-menu",
@@ -1353,6 +1359,205 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c0f78a02292a74a88ac736019ab962ece0bc380e3f977bf72e376c5d78ff0678"
 dependencies = [
  "cc",
+]
+
+[[package]]
+name = "cmd"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "app",
+ "assets",
+ "cli-common",
+ "host-dirs",
+ "libc",
+ "live-proto",
+ "live-server",
+ "logging",
+ "map",
+ "mem-watch",
+ "serde",
+ "serde_json",
+ "tags",
+ "timeline",
+ "xiso",
+]
+
+[[package]]
+name = "cmd-dev"
+version = "0.1.0"
+dependencies = [
+ "agent",
+ "agent-proto",
+ "anyhow",
+ "app",
+ "bots",
+ "cli-common",
+ "cmd",
+ "cmd-drive",
+ "cmd-h1",
+ "cmd-live",
+ "content",
+ "emit",
+ "film",
+ "h1-assets",
+ "h1convert",
+ "h1map",
+ "h1objects",
+ "host-dirs",
+ "image",
+ "libc",
+ "live-hle",
+ "live-proto",
+ "lockstep",
+ "map",
+ "mem-watch",
+ "movies",
+ "ring",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sim-bench",
+ "subtle",
+ "tags",
+ "time",
+ "toml 0.9.12+spec-1.1.0",
+ "vfs",
+ "xiso",
+]
+
+[[package]]
+name = "cmd-drive"
+version = "0.1.0"
+dependencies = [
+ "agent-proto",
+ "anyhow",
+ "app",
+ "boot",
+ "bots",
+ "cli-common",
+ "cmd",
+ "cmd-h1",
+ "cmd-live",
+ "content",
+ "host-dirs",
+ "libc",
+ "live-hle",
+ "live-proto",
+ "live-server",
+ "lockstep",
+ "logging",
+ "map",
+ "notify",
+ "recomp",
+ "rules",
+ "serde_json",
+ "settings",
+ "toml 0.9.12+spec-1.1.0",
+ "xiso",
+]
+
+[[package]]
+name = "cmd-h1"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "assets",
+ "boot",
+ "cli-common",
+ "cmd",
+ "content",
+ "h1-assets",
+ "h1campaign",
+ "h1convert",
+ "h1map",
+ "h1objects",
+ "h1store",
+ "hs",
+ "libc",
+ "map",
+ "sha2 0.10.9",
+ "tags",
+ "timeline",
+ "toml 0.9.12+spec-1.1.0",
+ "vfs",
+ "windows-sys 0.61.2",
+ "workspace",
+ "xiso",
+]
+
+[[package]]
+name = "cmd-host"
+version = "0.1.0"
+dependencies = [
+ "agent-proto",
+ "anyhow",
+ "bots",
+ "cli-common",
+ "cmd",
+ "film",
+ "firefight-kit",
+ "h1campaign",
+ "host-data",
+ "libc",
+ "live-proto",
+ "map",
+ "recomp",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sim-bench",
+ "tags",
+ "ureq",
+ "vfs",
+]
+
+[[package]]
+name = "cmd-live"
+version = "0.1.0"
+dependencies = [
+ "agent-proto",
+ "anyhow",
+ "assets",
+ "boot",
+ "cli-common",
+ "cmd",
+ "cmd-h1",
+ "content",
+ "flate2",
+ "font",
+ "forge",
+ "forge-doc",
+ "gfx",
+ "gltf",
+ "h1-assets",
+ "h1objects",
+ "hs",
+ "input",
+ "kernel",
+ "light-bake",
+ "live-hle",
+ "live-proto",
+ "live-server",
+ "map",
+ "png",
+ "rules",
+ "scenario-edit",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "shaders",
+ "tags",
+ "time",
+ "tokio",
+ "toml 0.9.12+spec-1.1.0",
+ "tungstenite 0.26.2",
+ "ureq",
+ "vfs",
+ "workspace",
+ "xbe",
+ "xiso",
 ]
 
 [[package]]

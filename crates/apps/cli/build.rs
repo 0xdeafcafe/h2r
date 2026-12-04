@@ -155,6 +155,10 @@ fn main() {
     let out = env::var_os("OUT_DIR").unwrap();
     let mut forms = Forms::new();
     read(Path::new("src"), &mut forms, None);
+    // The command crates hold most commands' usage tables (docs/dev/crate-structure.md).
+    for krate in ["cmd", "cmd-h1", "cmd-host", "cmd-live", "cmd-drive", "cmd-dev"] {
+        read(&Path::new("..").join(krate).join("src"), &mut forms, None);
+    }
     // `main.rs` declares the tools' modules. Watch it and the completion
     // inputs individually so the tools' implementation-only edits can leave
     // h2 fresh. Sound and animation keep their usage literals in *_usage.rs.

@@ -35,7 +35,7 @@ the hosted run's:
 The fast tier cuts its module in the play process, so order 1 runs there;
 the clang tier's module is cut elsewhere, so an owner's run has order 2
 alone, which is why the recorded runs
-(`crates/apps/cli/src/coop_drive/run-023244.log`) pass.
+(`crates/apps/cmd-drive/src/coop_drive/run-023244.log`) pass.
 
 The row and the tabs reach the lobby through `coop_live::lobby()`, so the
 Co-op Campaign row hosted the first lobby: it armed the first
@@ -77,7 +77,7 @@ coop_live: Live menu row 3 opens the custom game lobby (row 2) in co-op mode
 ```
 
 and no line under `coop-probe` follows. The older host log the tests keep
-(`crates/apps/cli/src/coop_verdict/host-at-menu.log`) has one registration
+(`crates/apps/cmd-drive/src/coop_verdict/host-at-menu.log`) has one registration
 before its `live: signing in`.
 
 ## The checklist was blind to it
@@ -91,7 +91,7 @@ driver's `starts_with("coop-live: ")` never matched the first, so step 2
 and every step after it that waits on a logged line reported "not seen",
 and `--drive` would wait for lines that never came.
 
-**Code.** `Supervisor::pump` (`crates/apps/cli/src/coop_test_cmd.rs`)
+**Code.** `Supervisor::pump` (`crates/apps/cmd-drive/src/coop_test_cmd.rs`)
 writes each game line as `coop_verdict::as_step_spelled(without_level(..))`:
 the level dropped, and `coop_live: ` written `coop-live: `. The merged log,
 the driver and the checklist read one spelling.

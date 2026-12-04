@@ -249,7 +249,7 @@ A host film's picture gains effects, sky, transparents and a HUD when the native
   mark unpaced with a frame sink that receives every presented frame and
   the mixer's tapped audio. Frames go to a PNG sequence, or to the user's
   own ffmpeg for an MP4, the way `h2 movies` runs it
-  (`crates/apps/cli/src/movies_cmd.rs`). The export carries the rig.
+  (`crates/apps/cmd-dev/src/movies_cmd.rs`). The export carries the rig.
 - A clip on Live is a tick range of its film; a video file is a local
   export.
 
