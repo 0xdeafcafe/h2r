@@ -487,8 +487,36 @@ grenades left from its origin (inferred: the lookup's fallback).
 | Modes tree | mode -> class -> type -> actions from the mapped names; action graph index -1. **Every level in ascending string-ID order**, laid out so when the map is built (`map::build::Block::sorted_by_string_id`): the engine finds a mode, class, type and action by binary search over signed string IDs (E `0x001dd560`, from the graph lookup `0x001db170`; every retail graph on Coagulation is so ordered, V). Levels in name order would hide names from the search: the cyborg's graph would find `combat:<class>:<type>:idle` for none of the Halo 1 weapons, so the player could neither start with nor pick up any of them ([objects.md](objects.md), "Holding is finding"). The cyborg's bindings come directly from the source slot tables (Multiplayer cyborg, above). Campaign bipeds bind their resting poses, locomotion and talk overlays by slot. |
 | Resource (`0x14`) | the tag's datum, size, local raw pointer, `ffffffff`, 0 |
 
+**Inheritance (cinematic graphs).** A cinematic graph
+(`cinematics\animations\<character>\...`, one per scene and character)
+holds only its scene's clips. `custom_animation` binds it to the unit
+(E `0x0011b520`, `0x001101e0`: the graph goes to the manager's `+0x68`,
+and the character's own graph is never restored), and the engine looks
+actions and overlays up on the bound graph only (E `0x001cb520`,
+`0x001dbc80`, `0x001db170`; the inheritance loops preload resources, they
+do not search). A cinematic graph with no idle or talk action left a
+talking character in the T-pose of the model: the idle and the `talk`
+overlay (the lip-sync aperture) were in a graph that was no longer bound.
+Retail cinematic graphs name the character's graph as a parent
+(`jmad +0x4c`; V on 01b, 03a and 07a: 15, 3 and 13 graphs, each holding
+every action of the parent as an entry of graph index 0, the parent's
+place in the list). `h1_assets::models::graph_parent` finds the parent of a
+cinematic graph: the `antr` `characters\<character>\<character>` of the
+same node list checksum and node count, with nodes of its own. The
+converter writes one element per parent (`+0` the parent's `jmad`, `+8`
+an identity `i16` node map, `+0x10` one all-set `u32` flag word per 32
+nodes, `+0x18` 1.0, `+0x1c` 0) and adds every action and overlay of the
+parent's tree that the child does not hold under that name, as an entry
+with graph index 0 and the parent's animation index; the child's own
+entries win (`jmad::inherit`). A graph with no such parent inherits
+nothing. Tests: `a_graph_inherits_its_parents_actions_that_it_lacks`
+(layout and precedence) and
+`a10_cutscene_animation_calls_resolve_in_the_converted_graphs` (disc: every
+clip a10's scripts name resolves by the engine's lookup, has Halo 1's
+frames, and the cinematic graph reaches its parent's `idle` and `talk`).
+
 Animation sounds (first-person graphs): see
 "Animation sounds" below. Left empty: effect references and events,
-inheritance, static poses and the header word at `+8`. Cyborg and vehicle
+static poses and the header word at `+8`. Cyborg and vehicle
 graphs carry their blend screens and weapon pairs. First-person graphs
 carry the single pair (`any`, `any`).

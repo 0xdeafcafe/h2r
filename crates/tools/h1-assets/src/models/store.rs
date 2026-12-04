@@ -47,7 +47,19 @@ pub fn graph_to_store(
     opts: &jmad::GraphOptions,
 ) -> Result<Stored> {
     let key = ctx.key(tag, b"jmad")?;
+    let mut refs = Refs::new();
+    let mut opts = opts.clone();
+    if let Some(parent) = crate::models::graph_parent(ctx.map, tag).map_err(|e| ctx.fail(tag, e))? {
+        let (_, report, _) =
+            graph_from_map_with(ctx.map, &parent, None, &jmad::GraphOptions::default())
+                .map_err(|e| ctx.fail(&parent, e))?;
+        let parent_key = ctx.key(&parent, b"jmad")?;
+        opts.parents.push(jmad::Parent {
+            id: refs.id(&parent_key),
+            report,
+        });
+    }
     let (_, _, converted) =
-        graph_from_map_with(ctx.map, tag, model, opts).map_err(|e| ctx.fail(tag, e))?;
-    ctx.put_converted(tag, key, &converted, &Refs::new(), None)
+        graph_from_map_with(ctx.map, tag, model, &opts).map_err(|e| ctx.fail(tag, e))?;
+    ctx.put_converted(tag, key, &converted, &refs, None)
 }

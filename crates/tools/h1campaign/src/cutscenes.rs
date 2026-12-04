@@ -143,7 +143,21 @@ pub(crate) fn install_graph_hooks<'a>(
                 .and_then(|a| model_by_checksum(h1, a.node_list_checksum)),
             false => None,
         };
-        match h1_assets::models::graph_from_map(h1, tag, model) {
+        let mut opts = h1_assets::models::jmad::GraphOptions::default();
+        if let Some(parent) = h1_assets::models::graph_parent(h1, tag)
+            .map_err(|e| invalid(format!("{name}: {e}")))?
+        {
+            let (_, report, conv) = h1_assets::models::graph_from_map(h1, &parent, None)
+                .map_err(|e| invalid(format!("{}: {e}", parent.name)))?;
+            let id = match set.converted(jmad, &parent.name) {
+                Some(id) => id,
+                None => conv
+                    .install(set, &parent.name)
+                    .map_err(|e| invalid(format!("{}: {e}", parent.name)))?,
+            };
+            opts.parents.push(h1_assets::models::jmad::Parent { id, report });
+        }
+        match h1_assets::models::graph_from_map_with(h1, tag, model, &opts) {
             Ok((g, _, conv)) => {
                 out.raw_bytes += conv.raw.iter().map(|r| r.0.len()).sum::<usize>();
                 conv.install(set, &name)
