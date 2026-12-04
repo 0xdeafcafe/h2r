@@ -783,6 +783,15 @@ impl ShaderLibrary {
         self.group_of(id).and_then(H1Group::from_fourcc)
     }
 
+    /// The first `len` bytes of a Halo 1 shader tag's root, as the map holds
+    /// them (its layout is `h1_contract::shaders`'s); `None` for a tag of
+    /// another group or one the metadata does not cover.
+    pub fn h1_bytes(&self, id: TagId, len: usize) -> Option<&[u8]> {
+        self.h1_group(id)?;
+        let &(_, address) = self.tags.get(&id)?;
+        self.meta.bytes(address, len).ok()
+    }
+
     /// What a material's shader tag draws as: a Halo 1 group by its tag
     /// group alone, else [`Self::drawn_shader`]. A Halo 2 tag never takes
     /// the Halo 1 arm and a Halo 1 tag never takes the translated one.

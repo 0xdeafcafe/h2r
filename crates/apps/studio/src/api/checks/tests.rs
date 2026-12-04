@@ -290,7 +290,10 @@ fn the_shaders_area_and_view_stats_answer_for_the_nine_groups() {
     let groups = stats["groups"].as_array().unwrap();
     let names: Vec<&str> = groups.iter().map(|g| g["group"].as_str().unwrap()).collect();
     assert_eq!(names, ["senv", "soso", "sotr", "schi", "scex", "swat", "sgla", "smet", "spla"]);
-    assert!(groups.iter().all(|g| g["family"] == "placeholder" && g["tags"] == 0));
+    // Plasma is the one family built so far.
+    assert!(groups.iter().all(|g| g["tags"] == 0));
+    assert!(groups.iter().all(|g| (g["family"] == "placeholder") == (g["group"] != "spla")));
+    assert_eq!((groups[8]["family"].as_str(), groups[8]["blend"].as_str()), (Some("plasma"), Some("AlphaMultiplyAdd")));
     assert_eq!(groups[0]["slot"], "Opaque");
     assert_eq!(groups[3]["slot"], "Transparents");
     assert_eq!(groups[3]["blend"], "AlphaBlend");

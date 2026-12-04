@@ -5510,6 +5510,7 @@ dependencies = [
  "frame-scene",
  "frame-types",
  "gfx",
+ "h1-contract",
  "ir",
  "lift",
  "lifted",

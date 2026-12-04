@@ -37,10 +37,9 @@ use map::TagId;
 use map::build::{Block, FixupKind};
 
 /// The groups whose shaders are stored as they are, and that model and
-/// structure materials name by that key. Empty until a family is built;
-/// each family slice adds its group here and deletes its group's old
-/// conversion.
-pub const NATIVE_GROUPS: &[Group] = &[];
+/// structure materials name by that key. Each family slice adds its group
+/// here and deletes its group's old conversion: `spla` so far.
+pub const NATIVE_GROUPS: &[Group] = &[Group::Plasma];
 
 /// Whether `code` is a group in `native`.
 pub fn is_native_in(native: &[Group], code: &[u8; 4]) -> bool {
