@@ -556,6 +556,7 @@ impl PlayUi {
                 self.play.request(R::Vr(VrOp::Capture(view.into())));
             }
         }
+        self.vr_replay(ui);
         if let Some(shot) = self.play.vr.shot.as_ref()
             && let Some(tex) = self.game_view.vr_shot(shot, gpu)
         {
@@ -563,6 +564,60 @@ impl PlayUi {
             let [w, h] = shot.size;
             ui.image(tex, [wide, wide * h as f32 / w.max(1) as f32]);
             ui.text_disabled(format!("{} {}x{}", shot.view, w, h));
+        }
+    }
+
+    /// The owner's headset motion replayed through the game's pose path
+    /// (docs/apps/studio/game-view.md, "Rig controls"): a recordings picker
+    /// and a Replay action on Studio's own game.
+    fn vr_replay(&mut self, ui: &Ui) {
+        use play::pair::Request as R;
+        use play::vr::VrOp;
+        let picked = self.play.vr.picked.clone();
+        let label = picked.as_deref().unwrap_or("Recordings");
+        if super::controls::picker(ui, label, "vr-recordings") {
+            self.play.request(R::Vr(VrOp::Recordings));
+            ui.open_popup("vr-recordings-list");
+        }
+        if let Some(_popup) = ui.begin_popup("vr-recordings-list") {
+            if self.play.vr.recordings.is_empty() {
+                super::controls::readout(ui, "No recordings yet", None);
+            }
+            for f in self.play.vr.recordings.clone() {
+                let line = format!("{}  {:.0} s  {} samples", f.name, f.span_s, f.samples);
+                if ui
+                    .selectable_config(format!("{line}##{}", f.name))
+                    .selected(picked.as_deref() == Some(f.name.as_str()))
+                    .build()
+                {
+                    self.play.vr.picked = Some(f.name);
+                }
+            }
+        }
+        ui.same_line();
+        let off = match &picked {
+            None => Some("Pick a recording first"),
+            Some(_) if self.play.vr.busy() => Some("Waiting for the game"),
+            _ => None,
+        };
+        if super::controls::action_off(ui, "Replay", "vr-replay", off)
+            && let Some(file) = picked
+        {
+            self.play.request(R::Vr(VrOp::Replay(file)));
+        }
+        ui.same_line();
+        if super::controls::action(ui, "Stop replay", "vr-replay-stop") {
+            self.play.request(R::Vr(VrOp::ReplayStop));
+        }
+        if let Some(r) = &self.play.vr.replay {
+            super::controls::readout(
+                ui,
+                &format!(
+                    "Aim error: mean {:.2} deg, max {:.2} deg over {} ticks",
+                    r.aim.mean_deg, r.aim.max_deg, r.aim.n
+                ),
+                None,
+            );
         }
     }
 

@@ -506,6 +506,7 @@ fn vr_stream_stop() -> VrStreamStatus {
 /// The agent API's two methods, on the tick boundary: setting the offset
 /// between ticks keeps a scene's views agreed on one pose.
 fn install_methods(agent: &agent::Agent) {
+    crate::vr_record::install(agent);
     agent.add_game_method(method::RENDER_HEAD, agent::Access::Act, |params, _| {
         let request = serde_json::from_value::<HeadParams>(params)
             .map_err(|err| invalid(err.to_string()))?

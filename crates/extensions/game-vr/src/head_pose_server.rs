@@ -792,6 +792,7 @@ impl PosterGuard {
 impl Drop for PosterGuard {
     fn drop(&mut self) {
         if self.0 && POSTERS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst) == 1 {
+            crate::vr_record::save_session();
             clear_immersive();
         }
     }
@@ -851,6 +852,7 @@ fn serve(mut stream: TcpStream) {
                         if let Some(ack) = body.eyes_ack {
                             acknowledge_eyes(ack);
                         }
+                        crate::vr_record::record(&body.pose);
                         apply_immersive_sample(body.pose, &body.motion);
                         ("HTTP/1.1 204 No Content", "text/plain", Vec::new())
                     }
