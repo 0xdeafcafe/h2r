@@ -19,6 +19,7 @@ The aim is retail's look drawn with a modern pipeline: each option keeps the mat
 | Anti-Aliasing | Off, Edge | `graphics.anti_aliasing` | `H2_AA` | nothing | Edge: one morphological pass (SMAA 1x) on the scene before the HUD | +0.5 | Built |
 | Texture Filtering | Retail, 4x, 8x, 16x | `graphics.texture_filtering` | `H2_ANISO` | nothing | raises the anisotropy clamp on plain image fetches | +0.3 to 1.0 | Built |
 | Ambient Occlusion | Off, Contact | `graphics.ambient_occlusion` | `H2_AO` | nothing | screen-space occlusion around objects only, multiplied into the colour after layers 1 to 5 | +1 to 1.5 | Built |
+| Glamour | Off, On (the player setting starts On; see "The preset") | `graphics.glamour` | `H2_GLAMOUR` | nothing | On: bloom, sun glare, highlight shoulder and a mild grade over the scene before the HUD, per eye ([glamour.md](glamour.md)). Off: the retail look | +0.5 | Built |
 
 The costs column holds **Estimate** or **Guess** per display frame at 2560x1920 (4.92 M pixels) on a base M3, against 16.7 ms at 60 fps, from the notes in "Evidence". Measured GPU time per stage and per row at 1080p and 4K on an M3 Pro, 06b at the spawn, is in [2026-12-03-gpu-stage-times.md](../notes/2026-12-03-gpu-stage-times.md): at 4K, Reflections Full adds 4.6 ms (`reflection_march`), Contact 2.5 ms (`contact occlusion`, its two passes `contact occlusion` and `contact apply`), Edge 1.0 ms (`smaa`), 16x 0.3 ms, and Vibey and Ultra add no stage at that spot. `profile.gpu` measures a window ([agent-api-render.md](../../../extensions/agent/agent-api-render.md)).
 
@@ -185,8 +186,9 @@ Graphics is a row of its own at the page's top. Choosing Retail or Enhanced writ
 | Anti-Aliasing | Off | Edge |
 | Texture Filtering | Retail | 16x |
 | Ambient Occlusion | Off | Off |
+| Glamour | Off | On |
 
-Enhanced keeps Bungie's lighting and changes only how sharply and how faithfully it is drawn; Vibey, Dynamic, Ultra, Full and Contact are the user's own choices ("Decisions" 1). Every row's default is the Retail column (`graphics_options::RETAIL`; `setting_defs::tests::every_graphics_row_defaults_to_retail`), and the page offers all three preset values.
+Enhanced keeps Bungie's lighting and changes only how sharply and how faithfully it is drawn; Vibey, Dynamic, Ultra, Full and Contact are the user's own choices ("Decisions" 1). Every row's default is the Retail column (`graphics_options::RETAIL`; `setting_defs::tests::every_graphics_row_defaults_to_retail`) except Glamour, an enhancement the player gets unasked: its setting starts On, so a fresh install reads Custom, and the Retail preset writes it Off, and the page offers all three preset values.
 
 Enhanced's added cost, summed from the rows' estimates, is 2.2 to 4.9 ms a display frame at 4x on a base M3 (High 0.4, Planar 1 to 3 on ocean views, Edge 0.5, 16x 0.3 to 1.0): needs measuring. Each row's cost is the same: needs measuring.
 

@@ -103,6 +103,7 @@ mod maps;
 mod model;
 mod modes;
 mod onto;
+pub mod patches;
 pub mod pogo_kit;
 mod primitives;
 pub mod vr_grip;
@@ -143,6 +144,8 @@ mod kit_tests;
 mod level_tests;
 #[cfg(test)]
 mod mod_tests;
+#[cfg(test)]
+mod patches_tests;
 #[cfg(test)]
 mod pogo_tests;
 #[cfg(test)]

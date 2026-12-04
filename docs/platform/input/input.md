@@ -238,6 +238,15 @@ No pad exists before the first sample. The pad is not physical (no host
 deadzone) and prefiltered; `supports_rumble` is true and `set_rumble` keeps
 the motors for the pose server's answer. Silent for 1 s it reads neutral.
 
+While hand aim is live the right stick is a turn rate, not a game input:
+`input::hand_aim::StickTurn` turns the rig with the deflection (no momentum),
+slows in proportion the moment the deflection falls, and holds a 125 ms grace
+(`TURN_GRACE`) before a push the other way turns, so a release flick never
+turns the view back. It runs on the game tick's `dt`, so it does not depend
+on the host frame rate
+([vr-head-look.md](../../extensions/game/vr-head-look.md#hand-aim)); the
+game itself reads a centred right stick.
+
 The Touch buttons map onto the Xbox pad through `headset::state_with`.
 
 | Touch | Xbox | Halo 2 default |
@@ -260,7 +269,11 @@ The right trigger reads released while the Grunt is held. Motion
 detections from `gestures.rs` are reported in diagnostics.
 
 A press that fits between two samples arrives in `edge`, and is held until
-the game has read the pad once (`state_read`). `hands.rs` is the controllers'
+the game has read the pad once (`state_read`). The sim's grips follow the
+same rule: a sample's grip level is `b | edge`, and a grip that rose and fell
+inside one tick's admitted batch is `Admitted::left_tap` / `right_tap`
+(`hand_admit.rs`). `Commands::make_side` turns it into one `Press` on that
+tick, against that tick's target, and the `Release` on the next. `hands.rs` is the controllers'
 grip and aim poses, a process-wide slot with `set`, `current`, `at` and `clear`.
 
 ### Keyboard and mouse (`backend/keyboard.rs`)

@@ -195,7 +195,13 @@ pub fn frame(result: ReadbackResult, nv12: bool) {
         record.hud = true;
         HUD.lock().unwrap_or_else(|e| e.into_inner()).keep(record.frame_id, hud);
     }
-    latency::fed(record.frame_id, record.pose.pose_id, pose_at, drawn_at, fed_at);
+    #[cfg(feature = "gpu")]
+    let read = native_render::immersive::answered_draw()
+        .map(|draw| native_render::immersive::take_read_times(draw.sample.local_pose.id))
+        .map_or((None, None), |t| (t.gpu_done, t.mapped));
+    #[cfg(not(feature = "gpu"))]
+    let read = (None, None);
+    latency::fed(record.frame_id, record.pose.pose_id, pose_at, drawn_at, read, fed_at);
     encoder::encode(size, pixels, record);
 }
 
@@ -328,8 +334,9 @@ fn next_record(
     let half = (size.0 / 2) as u16;
     let high = size.1 as u16;
     let immersive = pose.is_some() && profile() == Profile::Immersive && !flat;
+    let frame_id = FRAME_ID.fetch_add(1, Ordering::Relaxed);
     let record = RenderRecord {
-        frame_id: FRAME_ID.fetch_add(1, Ordering::Relaxed),
+        frame_id,
         mode: if immersive { Mode::Immersive } else { Mode::Floating },
         pose: pose.unwrap_or_default(),
         rects: [
@@ -470,8 +477,12 @@ pub(crate) fn sent(entry: &Entry) {
 /// the picture drawn from it, per frame id, summed up once a second in
 /// the `head eyes: latency` line. Every column counts from the moment
 /// the game received the pose (the pose server's latch): `drawn` is when
-/// the renderer latched it for the frame, `fed` when the readback handed
-/// the frame over (draw, present and the GPU readback in between),
+/// the renderer latched it for the frame, `gpu_done` when the GPU finished
+/// the frame's stereo submission and its readback copy (the queue's
+/// submitted-work-done callback, seen on the readback worker's poll, so
+/// within a poll's wait of the truth), `mapped` when the readback buffer's
+/// map callback fired, `fed` when the readback handed
+/// the frame over (rows unpadded, the answer thread's turn),
 /// `encoded` when the encoder's unit for it left the sidecar and `sent`
 /// when the writer had put it on the socket. What follows `sent` (adb
 /// reverse, the app's splitter, MediaCodec, the swapchain) is the app's
@@ -488,6 +499,8 @@ mod latency {
         pose_id: u64,
         pose: Instant,
         drawn: Option<Instant>,
+        gpu_done: Option<Instant>,
+        mapped: Option<Instant>,
         fed: Instant,
         encoded: Option<Instant>,
     }
@@ -495,10 +508,10 @@ mod latency {
     /// Frames kept while their units are in flight.
     const IN_FLIGHT: usize = 256;
 
-    type Columns = [Option<f32>; 4];
+    type Columns = [Option<f32>; 6];
 
     static STAGES: Mutex<VecDeque<Stage>> = Mutex::new(VecDeque::new());
-    /// Finished frames' columns (`drawn`, `fed`, `encoded`, `sent`, ms)
+    /// Finished frames' columns (`drawn`, `gpu_done`, `mapped`, `fed`, `encoded`, `sent`, ms)
     /// since the last line, and the newest frame's.
     static DONE: Mutex<(Vec<Columns>, Option<(u64, u64, Columns)>)> =
         Mutex::new((Vec::new(), None));
@@ -513,6 +526,7 @@ mod latency {
         pose_id: u64,
         pose: Option<Instant>,
         drawn: Option<Instant>,
+        read: (Option<Instant>, Option<Instant>),
         fed: Instant,
     ) {
         let Some(pose) = pose else { return };
@@ -520,7 +534,7 @@ mod latency {
         if stages.len() >= IN_FLIGHT {
             stages.pop_front();
         }
-        stages.push_back(Stage { frame, pose_id, pose, drawn, fed, encoded: None });
+        stages.push_back(Stage { frame, pose_id, pose, drawn, gpu_done: read.0, mapped: read.1, fed, encoded: None });
     }
 
     /// The frame's unit left the sidecar.
@@ -541,15 +555,28 @@ mod latency {
         };
         let stage = stages.remove(at).expect("found");
         drop(stages);
-        let columns = [
-            stage.drawn.map(|at| elapsed_ms(stage.pose, at)),
-            Some(elapsed_ms(stage.pose, stage.fed)),
-            stage.encoded.map(|at| elapsed_ms(stage.pose, at)),
-            Some(elapsed_ms(stage.pose, now)),
-        ];
+        let columns = columns(&stage, now);
         let mut done = DONE.lock().unwrap_or_else(|e| e.into_inner());
         done.0.push(columns);
         done.1 = Some((frame, stage.pose_id, columns));
+    }
+
+    /// One frame's columns, ms from the pose: each stage is clamped to
+    /// no earlier than the one before it (the GPU and map callbacks are
+    /// seen on a poll, so one can be stamped just after the next), and a
+    /// stage the frame has no stamp for stays `None`.
+    fn columns(stage: &Stage, sent: Instant) -> Columns {
+        let mut floor = stage.pose;
+        let mut column = |at: Option<Instant>| {
+            at.map(|at| {
+                floor = floor.max(at);
+                elapsed_ms(stage.pose, floor)
+            })
+        };
+        let drawn = column(stage.drawn);
+        let gpu_done = column(stage.gpu_done);
+        let mapped = column(stage.mapped);
+        [drawn, gpu_done, mapped, column(Some(stage.fed)), column(stage.encoded), column(Some(sent))]
     }
 
     fn quantile(sorted: &[f32], q: f32) -> f32 {
@@ -586,9 +613,11 @@ mod latency {
             frame_id: last_frame,
             pose_id: last_pose,
             drawn: stage(&samples, last, 0),
-            fed: stage(&samples, last, 1),
-            encoded: stage(&samples, last, 2),
-            sent: stage(&samples, last, 3),
+            gpu_done: stage(&samples, last, 1),
+            mapped: stage(&samples, last, 2),
+            fed: stage(&samples, last, 3),
+            encoded: stage(&samples, last, 4),
+            sent: stage(&samples, last, 5),
             encoder_slot_replaced: super::REPLACED.swap(0, Ordering::Relaxed),
             ring_skipped: super::SKIPPED.swap(0, Ordering::Relaxed),
         };
@@ -602,6 +631,8 @@ mod latency {
         );
         for (name, stats) in [
             ("drawn", window.drawn),
+            ("gpu_done", window.gpu_done),
+            ("mapped", window.mapped),
             ("fed", window.fed),
             ("encoded", window.encoded),
             ("sent", window.sent),
@@ -615,8 +646,10 @@ mod latency {
             ));
         }
         out.push_str(&format!(
-            "; frame {last_frame} (pose {last_pose}): {:.0}/{:.0}/{:.0}/{:.0}; encoder slot replaced {} frames, ring skipped {} units",
+            "; frame {last_frame} (pose {last_pose}): {:.0}/{:.0}/{:.0}/{:.0}/{:.0}/{:.0}; encoder slot replaced {} frames, ring skipped {} units",
             window.drawn.latest_ms.unwrap_or(0.0),
+            window.gpu_done.latest_ms.unwrap_or(0.0),
+            window.mapped.latest_ms.unwrap_or(0.0),
             window.fed.latest_ms.unwrap_or(0.0),
             window.encoded.latest_ms.unwrap_or(0.0),
             window.sent.latest_ms.unwrap_or(0.0),
@@ -673,8 +706,44 @@ mod latency {
         }
 
         #[test]
+        fn the_gpu_and_map_stages_sit_between_drawn_and_fed() {
+            let pose = Instant::now();
+            let at = |ms: u64| pose + std::time::Duration::from_millis(ms);
+            let stage = Stage {
+                frame: 1,
+                pose_id: 1,
+                pose,
+                drawn: Some(at(5)),
+                gpu_done: Some(at(50)),
+                mapped: Some(at(52)),
+                fed: at(60),
+                encoded: Some(at(70)),
+            };
+            let got = columns(&stage, at(80));
+            let want = [5.0, 50.0, 52.0, 60.0, 70.0, 80.0];
+            for (got, want) in got.iter().zip(want) {
+                assert!((got.unwrap() - want).abs() < 0.01, "{got:?} vs {want}");
+            }
+            // The GPU callback stamped after the map callback is clamped up
+            // to it, never earlier than `drawn`; a frame with no read stamps
+            // keeps those columns null.
+            let late = Stage { gpu_done: Some(at(55)), mapped: Some(at(53)), ..stage };
+            let got = columns(&late, at(80));
+            assert_eq!(got[2], got[1]);
+            assert!(got[1].unwrap() <= got[3].unwrap());
+            let none = Stage { gpu_done: None, mapped: None, ..stage };
+            let got = columns(&none, at(80));
+            assert_eq!((got[1], got[2]), (None, None));
+            assert!((got[3].unwrap() - 60.0).abs() < 0.01);
+            // p50 over frames counts only the frames that have the stage.
+            let rows = [columns(&stage, at(80)), columns(&none, at(80))];
+            assert_eq!(super::stage(&rows, rows[1], 1).count, 1);
+            assert_eq!(super::stage(&rows, rows[1], 3).count, 2);
+        }
+
+        #[test]
         fn stream_metrics_keep_missing_stages_null() {
-            let rows = [[None, Some(12.0), None, Some(20.0)]];
+            let rows = [[None, None, None, Some(12.0), None, Some(20.0)]];
             let missing = stage(&rows, rows[0], 0);
             assert_eq!(missing.count, 0);
             assert_eq!((missing.p50_ms, missing.p95_ms, missing.latest_ms), (None, None, None));
@@ -1011,6 +1080,9 @@ mod encoder {
     /// (BT.709), limited range.
     pub(super) const IMMERSIVE_BSF: &str = "hevc_mp4toannexb,hevc_metadata=aud=insert:video_full_range_flag=0:colour_primaries=1:transfer_characteristics=13:matrix_coefficients=1";
 
+    /// The sidecar's input queue, in frames ([`immersive_args`]).
+    pub(super) const THREAD_QUEUE_SIZE: &str = "1";
+
     /// The immersive sidecar's arguments: the NV12 frame in as it is (the
     /// renderer's compute pass made it from the full-range, sRGB-encoded
     /// RGBA with the BT.709 matrix and limited range, which is what the
@@ -1034,6 +1106,15 @@ mod encoder {
             &format!("{}x{}", size.0, size.1),
             "-framerate",
             "72",
+            // ffmpeg's demuxer thread reads ahead of the encoder into a
+            // queue of whole frames (8 by default, 14 MB each at the
+            // stream's size). The queue is a second inbox that keeps the
+            // oldest frames and hides the encoder's backlog from
+            // [`INBOX`], which keeps the newest: with one slot the write
+            // on stdin blocks while the encoder is busy and the stale
+            // frame is the one replaced here.
+            "-thread_queue_size",
+            THREAD_QUEUE_SIZE,
             "-i",
             "pipe:0",
             "-c:v",
@@ -1319,6 +1400,16 @@ mod encoder {
         fn arg_after<'a>(args: &'a [String], flag: &str) -> &'a str {
             let at = args.iter().position(|a| a == flag).expect(flag);
             &args[at + 1]
+        }
+
+        #[test]
+        fn the_immersive_sidecar_queues_one_input_frame_so_the_newest_wins_in_the_inbox() {
+            let args = immersive_args((4128, 2304), crate::head_eyes::DEFAULT_IMMERSIVE_MBPS);
+            let queue = args.iter().position(|a| a == "-thread_queue_size").expect("queue size");
+            let input = args.iter().position(|a| a == "-i").expect("input");
+            assert!(queue < input, "an input option goes before -i: {args:?}");
+            assert_eq!(args[queue + 1], THREAD_QUEUE_SIZE);
+            assert_eq!(THREAD_QUEUE_SIZE, "1", "the demuxer must not hold stale frames");
         }
 
         #[test]
@@ -1729,11 +1820,11 @@ mod tests {
         let frame = 0xfeed;
         let pose_id = 0xbeef;
         let pose_at = Instant::now();
-        latency::fed(frame, pose_id, Some(pose_at), Some(pose_at), Instant::now());
+        latency::fed(frame, pose_id, Some(pose_at), Some(pose_at), (Some(pose_at), Some(pose_at)), Instant::now());
         latency::encoded(frame);
         latency::sent(frame);
         // A floating frame (no pose) is not measured.
-        latency::fed(8, 0, None, None, Instant::now());
+        latency::fed(8, 0, None, None, (None, None), Instant::now());
         latency::sent(8);
         let line = latency::line().expect("one frame finished");
         assert!(line.contains("over 1 frames"), "{line}");
@@ -1741,7 +1832,9 @@ mod tests {
         let snapshot = latency::metrics(Some(1));
         let window = snapshot.windows.iter().find(|window| window.frame_id == frame).unwrap();
         assert_eq!((window.count, window.pose_id), (1, pose_id));
-        assert!(window.drawn.p50_ms.unwrap() <= window.fed.p50_ms.unwrap());
+        assert!(window.drawn.p50_ms.unwrap() <= window.gpu_done.p50_ms.unwrap());
+        assert!(window.gpu_done.p50_ms.unwrap() <= window.mapped.p50_ms.unwrap());
+        assert!(window.mapped.p50_ms.unwrap() <= window.fed.p50_ms.unwrap());
         assert!(window.fed.p50_ms.unwrap() <= window.encoded.p50_ms.unwrap());
         assert!(window.encoded.p50_ms.unwrap() <= window.sent.p50_ms.unwrap());
         assert!(latency::line().is_none(), "the second's frames are taken");

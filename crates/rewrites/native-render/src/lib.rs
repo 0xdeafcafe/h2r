@@ -39,6 +39,7 @@ pub mod camera;
 pub mod cone_shadows;
 pub mod contrail_material;
 pub mod cull;
+pub mod cull_snapshot;
 #[cfg(feature = "gpu")]
 pub mod cull_gpu;
 pub mod decal;
@@ -50,6 +51,8 @@ pub mod weather_place;
 pub mod weather_quad;
 #[cfg(feature = "gpu")]
 pub mod cinematic_gpu;
+#[cfg(feature = "gpu")]
+pub mod glamour;
 #[cfg(feature = "gpu")]
 pub mod smaa;
 #[cfg(feature = "gpu")]

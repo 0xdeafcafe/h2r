@@ -350,8 +350,8 @@ fn vr_hands_set(params: VrHandsSetParams, now: std::time::Instant) -> Result<(),
     }
     // The sim takes the injected sample in like a posted one, after
     // everything posted so far (`input::hand_admit`).
-    let left_grip = pad.is_some_and(|p| p.b & input::backend::headset::bit::LEFT_GRIP != 0);
-    let right_grip = pad.is_some_and(|p| p.b & input::backend::headset::bit::RIGHT_GRIP != 0);
+    let left_grip = pad.is_some_and(|p| (p.b | p.edge) & input::backend::headset::bit::LEFT_GRIP != 0);
+    let right_grip = pad.is_some_and(|p| (p.b | p.edge) & input::backend::headset::bit::RIGHT_GRIP != 0);
     input::hand_admit::submit_next(
         0,
         input::hand_admit::Sample { epoch: 0, id: 0, head: None, hands, left_grip, right_grip, rx: pad.map(|p| p.rx) },
@@ -566,6 +566,23 @@ fn install_methods(agent: &agent::Agent) {
             let _ = ctx;
             encode(crate::vr_rig::reply(None))
         }
+    });
+    // Read: the only state it can change is the count switch, which costs a
+    // CPU recount per eye and alters no output.
+    agent.add_method(method::VR_CULL_SNAPSHOT, agent::Access::Read, |params| {
+        let params = if params.is_null() {
+            agent_proto::VrCullSnapshotParams::default()
+        } else {
+            serde_json::from_value::<agent_proto::VrCullSnapshotParams>(params).map_err(|err| invalid(err.to_string()))?
+        };
+        #[cfg(feature = "gpu")]
+        let reply = crate::vr_cull_snapshot::reply(params);
+        #[cfg(not(feature = "gpu"))]
+        let reply = {
+            let _ = params;
+            agent_proto::VrCullSnapshotReply::default()
+        };
+        serde_json::to_value(reply).map_err(|err| RpcError::new(code::UNAVAILABLE, err.to_string()))
     });
     agent.add_game_method(method::VR_CAPTURE, agent::Access::Act, |params, ctx| {
         let params = if params.is_null() {

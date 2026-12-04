@@ -620,7 +620,7 @@ game's rate (50 ms at 20 fps), so the design keeps none in a queue.
 | Stage | Where | Frames held |
 |---|---|---|
 | Pose to the next draw | the renderer latches the pose at the start of each draw (`native_render::immersive::latch_for_draw`); a post that lands mid-draw waits for the next | up to one draw, average half |
-| Readback | `Renderer::read_eyes_async` queues the copy behind the draw. A `gfx-readback` worker (`gfx::readback::PipelinedReader`, 3 staging buffers) waits for the submission and answers. When all staging buffers are busy, the renderer drops the read before composing the eyes or converting to NV12 | 0 (the render thread does not stall) |
+| Readback | `Renderer::read_eyes_async` queues the copy behind the draw and tags it with the draw's pose id. A `gfx-readback` worker (`gfx::readback::PipelinedReader`, 3 staging buffers, bookkeeping in `gfx::inflight::Ring`) watches every read in flight: a read whose mapping is ready is handed over without waiting for an older one, and a read with an older pose id than one already handed over is answered with an error (dropped as stale). Answers run on a `gfx-readback-answer` thread, so the pack and encoder hand-off never delay the next mapping. When all staging buffers are busy, the renderer drops the read before composing the eyes or converting to NV12 | 0 (the render thread does not stall) |
 | Encoder inbox | one slot (`head_eyes::encoder::Inbox`): a frame the encoder thread has not taken yet is replaced by the newer one, never queued behind it | 0 (the newest wins) |
 | ffmpeg and VideoToolbox | `-flags +low_delay` and `-max_ref_frames 1`; without low delay the sidecar holds about 4 frames between stdin and stdout | 0 (4 without the flag) |
 | Unit end | the immersive FFmpeg sidecar sends each encoded packet's length on a control pipe, then the Annex-B bytes on stdout. The reader sends the picture as soon as all of its bytes arrive (`head_eyes::packet_pipe`) | 0 |
@@ -635,16 +635,22 @@ stream it logs once a second, from the pose-received instant of each
 frame's pose:
 
 ```
-head eyes: latency, pose received to (ms, median/p95 over N frames): drawn A/B fed A/B encoded A/B sent A/B; frame F (pose P): d/f/e/s; encoder slot replaced R frames, ring skipped S units
+head eyes: latency, pose received to (ms, median/p95 over N frames): drawn A/B gpu_done A/B mapped A/B fed A/B encoded A/B sent A/B; frame F (pose P): d/g/m/f/e/s; encoder slot replaced R frames, ring skipped S units
 ```
 
 `drawn` is the renderer's latch of the frame's pose (the pose is found
 by id, so the render record carries the pose the picture was drawn from,
-not a newer one that arrived during the readback), `fed` the readback's
-hand-over, `encoded` the unit leaving the sidecar, `sent` its chunk on
-the socket (`head_eyes::latency`). `fed` includes the pipelined read's
-wait for the GPU to finish the draw, which the render thread no longer
-spends. The numbers behind the sidecar
+not a newer one that arrived during the readback), `gpu_done` the GPU
+finishing the frame's stereo submission and its readback copy
+(`Queue::on_submitted_work_done`, tagged with the pose id by
+`gfx::readback::PipelinedReader::set_observer`, seen on the readback
+worker's poll, so up to its 2 ms wait late), `mapped` the staging buffer's
+map callback, `fed` the readback's hand-over (rows unpadded, the answer
+thread's turn), `encoded` the unit leaving the sidecar, `sent` its chunk on
+the socket (`head_eyes::latency`). `drawn` to `gpu_done` is the GPU finishing the frame, `gpu_done` to
+`mapped` the driver's map, `mapped` to `fed` the row copy and the hand-off. A
+stage is clamped to no earlier than the one before it, and a frame without the
+GPU stamp (a ring-full or untagged read) leaves those columns null. The numbers behind the sidecar
 options are in
 [the latency note](notes/2026-12-03-eye-stream-latency.md).
 
@@ -682,6 +688,7 @@ persistent connection (`platform/quest/app/src/main/cpp/xr.c`, `stream.c`):
  "head":{"q":[x,y,z,w],"p":[x,y,z]},
  "eyes":[{"q":[..],"p":[..],"fov":[l,r,u,d]}, {..}],
  "extent":[w,h], "time":<XrTime ns>, "id":<n>, "epoch":<n>,
+ "shown":<frame id>,
  "origin":{"yaw":<rad>,"p":[x,y,z]},
  "hands":[{"grip":{"q":[..],"p":[..]}, "aim":{"q":[..],"p":[..]},
            "v":[x,y,z], "w":[x,y,z], "ok":3}, {..}],
@@ -705,6 +712,10 @@ triggers and grips 0..1. `pad.b` holds the buttons now and `pad.edge`
 the presses since the last sample that reached the game (the app ORs a
 replaced or failed sample's presses into the next), so a tap cannot
 vanish in the newest-sample-only slot (`pose.c`, `pose_slot_put`).
+
+The Quest app's pose post also carries `shown`, the `frame_id` of the picture
+on display; the host does not read it (nothing turns the rig from the head, so
+nothing needs the rig yaw a picture was drawn under).
 
 The Quest app suggests bindings for Oculus Touch and enables the Touch Plus
 and Touch Pro profiles when the runtime advertises their OpenXR 1.0 instance
@@ -835,18 +846,18 @@ tick row (after touch_glue and the head-look overtake):
 |---|---|
 | Convergence | the hit distance is low-passed in 1/d (80 ms) and floored at 0.5 world units, so a gun poked at a wall does not cross the eyes; a miss converges at the shot's reach |
 | Hand filter | One Euro on the aim direction at tick rate (2 Hz cutoff, beta 0.6; 40 percent of the cutoff while zoomed, [Zoomed aim](#zoomed-aim)) |
-| Rig heading | the heading the eyes face. Seeded from the game's yaw when hand aim turns on; the right stick and the head (below) turn it; a change of the game's yaw that hand aim did not write and that is larger than `ABSORB_EPS` (20 degrees: a teleport, a respawn, a scripted turn) turns it by the same amount (`HandAim::step`); smaller ones (aim assist's pull, turn limits) are overwritten by the next write and never turn the view |
+| Rig heading | the heading the eyes face. Seeded from the game's yaw when hand aim turns on; the right stick turns it (the head never does); a change of the game's yaw that hand aim did not write and that is larger than `ABSORB_EPS` (20 degrees: a teleport, a respawn, a scripted turn) turns it by the same amount (`HandAim::step`); smaller ones (aim assist's pull, turn limits) are overwritten by the next write and never turn the view |
+| Body facing | the sim does not clamp the control's yaw, but the unit's aim is: retail's aim clamp (`cba50`, `unit_update::clamp`, limits record flag bit 5) turns the aim into the body's frame and limits its yaw, and the facing update (`e01d0`) turns the body toward the control's facing at its own rate. A head or hand 90 degrees or more from the rig would show as a lagging body or a clamped shot. After writing the facing, the row sets the unit body's forward to that yaw at once (`hand_aim_glue::face_body`, level, perpendicular to the body's up), so the aim stays inside the body's frame and the arms and the third-person model face the shot. Test: `the_yaw_and_body_follow_a_head_at_any_offset_from_the_rig` (0, 90, 170 and -170 degrees) |
 | Eyes | `immersive::base_camera` takes the retail camera's position at the rig heading, level; the head supplies pitch and roll. The retail camera is then the gun's line, so the reticle, markers and scope are seen along it (`immersive::sight_camera`) |
-| Right stick | snap turn of 30 degrees per push (armed again under 0.3), x only; the game reads a centred right stick (`headset::adjusted`) |
+| Right stick | turns the rig at a rate, x only (`hand_aim::StickTurn`); the game reads a centred right stick (`headset::adjusted`). Dead zone 0.15, the rest rescaled; 2.1 rad/s (120 degrees a second) at full deflection; stick right turns right. The rate is the deflection now: no momentum, no spring-back. While the deflection falls (a pull back toward centre) the rate is cut at once by the deflection over the deflection where the fall began; held steady, or pushed out again, it is the stick's own rate. A push the other way turns nothing until `TURN_GRACE` (125 ms) has passed since the stick last pushed the first way, whether it crossed past centre or rested at it first, so a release flick never turns back; a push the same way again is never held. Time is the tick's `dt` (the game tick, never the host frame), so the same stick path turns the same angle at any tick rate, within a tick. Tests: `hand_aim.rs` `a_steady_push_*`, `a_falling_deflection_*`, `past_centre_*`, `a_release_flick_*`, `the_stick_turn_does_not_depend_on_the_tick_rate`. The stick drives yaw only; pitch is the hand's |
 | Left stick | walks where the head looks: rotated by (walk heading minus aim heading) before the game reads it. The walk heading trails the head with a 5 degree dead band (`WALK_DEADBAND_DEG`, `walk_heading`), so small head motions never swing it. The body does not turn after the hand |
-| Head | turns the rig for seated play (`head_turn`): once the head is more than 30 degrees off the rig's forward (`HEAD_TURN_START_DEG`), the rig turns toward it at 1.5 times the offset a second, at most 90 degrees a second, until the head is back within 5 degrees (`HEAD_TURN_STOP_DEG`). A player who looks down a side hall and keeps it in view ends facing their real-world forward and, in game, down the hall. The walk heading keeps its world direction while the rig turns |
+| Head | never turns the rig: the view moves only by the player's own head and the right stick (`StickTurn`), so the world does not rotate under a player who looks to the side and holds. The head sets the move direction instead: the left stick is rotated by the walk heading minus the aim heading (`Output::rotate`, the row above), so the player walks where the head points while the rig stays fixed. Tests: `hand_aim.rs` `a_head_held_ninety_left_never_turns_the_rig_and_the_walk_follows_it`, `the_output_rotation_is_head_minus_aim` |
 | Off | no hands or an unusable right hand, no headset pose, a vehicle seat, a chase camera, a cinematic, or look locked: the rig and the pad adjustment are released and today's behaviour returns; turning on again reseeds |
 | Gun | drawn at the right hand ([The gun at the hand](#the-gun-at-the-hand)); the arms are rigid with it |
 | Determinism | the game's input is the pad (centred right stick) and the yaw/pitch write, both ahead of the action, from the admitted inputs ([Admitted inputs](#admitted-inputs)); the hand ray's cast is read-only (its own `CollisionWorld`); with no hands posted nothing is written. A snapshot is refused while hand aim is live (the admission state is outside the pad record) |
 
-Not built here (later stages of the design): a VR aim-assist level, smooth
-turn and move-by-hand settings (`input::hand_aim::Turn::Smooth` exists, with
-no row).
+Not built here (later stages of the design): a VR aim-assist level and
+move-by-hand settings.
 
 Why the reticle, the bullet and the gun agree. The bullet leaves the unit's
 eye along the facing hand aim writes, bent by the assist; the reticle is the
@@ -1082,7 +1093,7 @@ entering and leaving, a steadier zoomed aim), `input::hand_snap::tests`
 | Input | Frame and units |
 |---|---|
 | Right weapon | Slot 0 is the weapon object at the unit’s held inventory index (`Unit::held_weapon`). The first-person row with that owner and flag bit 0 supplies posed node 0. Crossing the two weapons preserves their identities. |
-| Retail grip | `hand_pose::measured_grip` resolves the full weapon tag path. Each of the 20 disc defaults supplies the idle fist in root-local world units. The physical muzzle is a separate point where a marker exists. The authored node scale applies to both points. Unknown definitions use an identity grip. With no weapon row, the camera frame at `GRIP_IN_CAMERA` supplies the grip. |
+| Retail grip | `hand_pose::measured_grip` resolves the full weapon tag path. Each of the 20 disc defaults supplies the idle fist in root-local world units, matched without case and with either slash; the silenced SMG takes the SMG's (`ALIASED_WEAPONS`). The physical muzzle is a separate point where a marker exists. The authored node scale applies to both points. A weapon with no entry (the gravity hammer and the spiker, `UNMEASURED_WEAPONS`, and any other `weap`) takes `hand_pose::typical_grip`: the median fist of the measured guns (`TYPICAL_FIST_CM`, -1, -4, -3 cm), not node 0, which is the fist on only half the models. `game::vr_grip_package` test `every_carried_weapon_has_a_grip_entry` fails for a host weapon in neither set. With no weapon row, the camera frame at `GRIP_IN_CAMERA` supplies the grip. |
 | Live grip | `vr.grip.set` pins one contact for the weapon in the right hand ([Editing the grip live](#editing-the-grip-live)). |
 | Controller | `input::hand_limits::gun_frame` applies the [head-relative limits](#limits-on-the-gun), then converts the grip position from LOCAL metres using rig yaw and world scale. The retail camera origin is added once. Aim orientation supplies forward and roll. |
 | Eyes | Each LOCAL eye already contains the head pose. `immersive::eyes_at_scale` maps each eye through the rig base once. The present uses the same latched headset sample to suppress the flat head-look turn. |
@@ -1102,6 +1113,7 @@ The transform moves the skinned palette before layer 1 and layer 3 copy it.
 | Part or state | Draw |
 |---|---|
 | Two-handed weapon | Both arms keep their retail pose relative to the gun, including the support arm with left tracking lost. |
+| Body parts | With the rig at the hand, the arms model's `base` and `*_upperarm` nodes (`Side::is_body`) are always collapsed, whatever the arm override or arm pose: the shoulders and sleeves never show, the forearms, hands and fingers do. The elbow ring of a blended vertex is pulled toward the grip point, so the forearm ends a little short. A fp arms model whose nodes are not named `base`, `l_/r_*upperarm` is not covered. |
 | Arm override | `Hide` and `HideUntracked` collapse the selected arm nodes to one point. The left set is `l_*` (graph flag `0x20`). The Chief’s left region also contains right fingers. The private pose feeds the inverse bind, blends and section remaps. |
 | Dual wield | Each gun follows its controller by weapon identity, so crossing hands preserves ownership. The left gun uses its own mirrored grip. Its transform moves the authored left-arm nodes before inverse bind and blending. With left tracking lost or `LeftGun::WithRight` set, the left gun and arms use the right placement. The local player's left shot and reticle take their direction from the admitted left controller ([Dual wield](#dual-wield)). |
 | Look-down body | Hidden during placement. Releasing the right hand restores the retail body and rows together. |
@@ -1186,6 +1198,14 @@ tunnel carries without queueing; the encoder picks the level and tier):
 `-realtime 0 -bf 0 -flags +low_delay -max_ref_frames 1`, no lookahead, a
 key every 72 frames, an access-unit delimiter (HEVC type 35) ahead of every
 frame from `hevc_metadata=aud=insert`, `-fps_mode passthrough`, `-f hevc`.
+`-thread_queue_size 1` goes ahead of `-i`: ffmpeg's demuxer thread otherwise
+reads up to 8 whole frames (14 MB each) ahead of the encoder, a queue of the
+oldest frames behind the encoder thread's newest-wins inbox
+(`head_eyes::encoder::INBOX`), so a busy encoder showed as fed-to-sent delay
+instead of as a replaced frame. With one slot the stdin write blocks while the
+encoder is busy and the stale frame is the one the inbox replaces. The
+encoder's other latency options are in the
+[latency note](notes/2026-12-03-eye-stream-latency.md).
 `-realtime 0` sustained 72 fps at 3840x1920 on the first bench (103 fps for
 HEVC, 107 for H.264, against 59 for H.264 with `-realtime 1`); the numbers
 at the stream's own sizes are in the bench note's "HEVC at 150 Mbit/s"

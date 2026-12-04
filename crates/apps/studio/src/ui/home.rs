@@ -3,7 +3,9 @@
 use dear_imgui_rs::Ui;
 use editor_core::map_groups::MapGroup;
 
+use crate::app::panel_state::Panel;
 use crate::app::{Action, App};
+use crate::ui::states;
 use crate::theme::{self, Fonts, icon};
 use crate::viewport::Gpu;
 
@@ -80,12 +82,17 @@ pub fn draw(
                         || entry.label.to_lowercase().contains(&needle))
             });
             if maps.is_empty() {
-                let message = if needle.is_empty() {
-                    "Open a disc or folder to find levels"
-                } else {
-                    "No levels match your search"
-                };
-                theme::empty_card(ui, fonts, message, || {});
+                // With nothing open the panel's own state says so, with
+                // its way to fix it.
+                let stated = needle.is_empty() && !states::panel(ui, app, Panel::Levels);
+                if !stated {
+                    let message = if needle.is_empty() {
+                        "Open a disc or folder to find levels"
+                    } else {
+                        "No levels match your search"
+                    };
+                    theme::empty_card(ui, fonts, message, || {});
+                }
             } else {
                 let columns = (ui.content_region_avail()[0] / 210.0).floor().clamp(1.0, 4.0);
                 for entries in maps.chunk_by(|a, b| a.group == b.group && a.halo1 == b.halo1) {

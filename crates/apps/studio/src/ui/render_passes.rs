@@ -35,7 +35,7 @@ pub fn draw(ui: &Ui, app: &App, play: &mut Play) {
         ui.text_disabled("no overrides");
     } else {
         ui.text_disabled(format!("{} override(s)", held.len()));
-        ui.set_item_tooltip(held.join("\n"));
+        ui.set_item_tooltip(held.join(", "));
     }
     if let Some(why) = play.render_passes.refusal.clone() {
         let _c = ui.push_style_color(StyleColor::Text, theme::WARN);

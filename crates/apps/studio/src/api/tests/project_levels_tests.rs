@@ -95,29 +95,3 @@ fn project_list_names_the_levels_and_build_reports_each_one() {
     assert_eq!(e.code, code::INVALID_PARAMS);
     assert!(e.message.contains("levels/east, levels/west"), "{}", e.message);
 }
-
-#[test]
-fn doc_open_takes_a_level_and_a_package_of_several_asks_for_one() {
-    let t = Temp::new("project-levels-open");
-    let (mut app, mut api) = project_tree(&t);
-    two_levels(&t);
-    let e = api
-        .call(&mut app, m::DOC_OPEN, json!({"project": "levels"}))
-        .unwrap_err();
-    assert_eq!(e.code, code::INVALID_PARAMS);
-    assert!(e.message.contains("name the level"), "{}", e.message);
-
-    let opened = call(
-        &mut api,
-        &mut app,
-        m::DOC_OPEN,
-        json!({"project": "levels", "level": "west"}),
-    );
-    assert_eq!(opened["doc"], "map", "{opened}");
-    assert_eq!(opened["project"]["name"], "west", "{opened}");
-    assert!(
-        opened["project"]["edit_file"].as_str().unwrap().ends_with("workspace/edits/west.yaml"),
-        "{opened}"
-    );
-    assert_eq!(app.edit_project().map(|(n, _)| n), Some("west"));
-}

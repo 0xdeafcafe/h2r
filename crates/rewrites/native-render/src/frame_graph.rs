@@ -30,7 +30,7 @@ use gfx::Clear;
 use gfx::external::{ExternalAttachments, ExternalDraws, TargetCopy};
 
 use crate::masked_clear;
-use crate::options::{AmbientOcclusion, AntiAliasing, Reflections, RenderOptions};
+use crate::options::{AmbientOcclusion, AntiAliasing, Glamour, Reflections, RenderOptions};
 use crate::program::ViewInputs;
 use crate::stage::{ConeMark, Cones, Frame, FrameOp, Stage, StageWork};
 pub use observe::{DrawNote, Observe, Snapshot, WalkObserver};
@@ -612,6 +612,24 @@ impl<'a, 'g> Walk<'a, 'g> {
         self.report.render_passes += passes;
     }
 
+    /// Glamour ([`crate::glamour`]) on the scene's colour: bloom, the sun's
+    /// glare where `slot`'s view shows the sun, the shoulder and the grade.
+    fn glamour(&mut self, slot: Option<SlotAt>, view: &dyn Fn(SlotAt, (u32, u32)) -> ViewInputs) {
+        let Some(scene) = self.target(TargetRef::SceneColour) else { return };
+        let sun = slot
+            .zip(crate::glamour::sun())
+            .and_then(|(slot, to_sun)| crate::glamour::sun_uv(&view(slot, scene.size).constants, to_sun));
+        let scope = self.open(gfx::timing::StageKey::frame("glamour"));
+        let look = crate::glamour::Look::GLAMOUR;
+        let passes = self.targets.glamour(self.gpu.device).apply(self.gpu.device, &mut self.encoder, &scene, &look, sun);
+        if let Some(scope) = scope {
+            scope.close(None);
+        }
+        self.report.stages += 1;
+        self.report.draws += passes;
+        self.report.render_passes += passes;
+    }
+
     fn copy(&mut self, from_ref: TargetRef, to_ref: TargetRef) {
         let (Some(from), Some(to)) = (self.target(from_ref), self.target(to_ref)) else {
             return;
@@ -771,10 +789,15 @@ impl<'a, 'g> Walk<'a, 'g> {
         let sampled = self.sampled(&*stage, (colour, depth));
         // Reflections: Full's copies are the scene's: a stage on another
         // target of another size has none.
-        let reflections = (self.options.reflections == Reflections::Full
-            && colour == TargetRef::SceneColour
-            && c.size == self.targets.size())
-        .then(|| self.targets.reflection(self.gpu.device));
+        let scene_view = colour == TargetRef::SceneColour && c.size == self.targets.size();
+        let reflections = if !scene_view {
+            None
+        } else if self.options.reflections == Reflections::Full {
+            Some(self.targets.reflection(self.gpu.device))
+        } else {
+            // Glamour's glass boost reads the view uniform alone.
+            (self.options.glamour == Glamour::On).then(|| self.targets.glass_view(self.gpu.device))
+        };
         let attachments = ExternalAttachments {
             uploads: self.arena.clone(),
             device: self.gpu.device.clone(),
@@ -1118,6 +1141,7 @@ pub(crate) fn walk_eyes(
         Some(pose) => crate::immersive::drawn_eyes(&crate::immersive::drawn_base_camera(&sealed), pose),
         None => crate::stereo::eyes(&sealed),
     });
+    record_cull_snapshot(frame, view, &camera, cameras.sealed(view), &pair, immersive);
     for (n, (eye, targets)) in pair.into_iter().zip(eyes.iter_mut()).enumerate() {
         crate::immersive::set_eye(immersive.map(|_| n));
         crate::pass_tree::set_eye(Some(n));
@@ -1149,6 +1173,44 @@ pub(crate) fn walk_eyes(
     crate::immersive::end_eye_draw();
     crate::immersive::end_layered();
     report.unwrap()
+}
+
+/// Records this two-eye draw in the cull snapshot ring
+/// ([`crate::cull_snapshot`], `vr.cull_snapshot`): the cameras it stands
+/// on and culls by, and while counting is armed each eye's object counts.
+fn record_cull_snapshot(
+    frame: &Frame,
+    view: u8,
+    camera: &RenderCamera,
+    sealed: Option<RenderCamera>,
+    pair: &[RenderCamera; 2],
+    immersive: Option<&crate::immersive::ImmersivePose>,
+) {
+    use crate::cull_snapshot::{EyeRecord, PoseId, Record, armed, count_view, push};
+    let scene = &frame.scene;
+    let cull = crate::immersive::cull_camera_or(*camera);
+    let counting = armed();
+    let eye = |n: usize| EyeRecord {
+        camera: pair[n],
+        xr_fov: immersive.map(|p| p.eyes[n].2),
+        counts: counting.then(|| count_view(scene, view, &pair[n], &cull)).flatten(),
+    };
+    let v = scene.views.iter().enumerate().find(|(_, v)| v.key.kind == ViewKind::Game && v.key.view == view);
+    push(Record {
+        seq: 0,
+        map_epoch: scene.id.map_epoch,
+        frame: scene.id.frame,
+        tick: scene.id.tick,
+        pose: immersive.map(|p| PoseId { epoch: p.epoch, id: p.id, time: p.time }),
+        head: immersive.map(|p| p.head),
+        scene_camera: *camera,
+        sealed_camera: sealed,
+        gather_eyes: v.and_then(|(_, v)| v.eyes),
+        cull_camera: cull,
+        cull_is_cover: immersive.is_some(),
+        visibility: v.and_then(|(i, _)| scene.cluster_gathers.get(i)?.as_ref()).map(|g| g.source.name()),
+        eyes: [eye(0), eye(1)],
+    });
 }
 
 /// What `frame` holds above the game that keeps the HUD from being its own
@@ -1245,6 +1307,10 @@ fn walk_with(
         logging::error_once!(target: "native_render", "frame graph: {what}");
     }
     crate::options::set_texture_filtering(options.texture_filtering);
+    // The Dynamic lighting's world stage notes the sun again in this walk,
+    // so a walk with none draws no glare.
+    crate::glamour::note_sun(None);
+    crate::glamour::note_enabled(options.glamour == Glamour::On);
     // The guest's shadow maps are tiles at `shadow_scale` of the guest's
     // size ("Shadows"): the map target is made at least that big.
     // A frame that shadows cones makes it at least the flashlight's tile.
@@ -1279,6 +1345,10 @@ fn walk_with(
     let smooth_after = (options.anti_aliasing == AntiAliasing::Edge)
         .then(|| last_stages(ops, Slot::in_game_view).into_iter().map(|(i, _)| i).max())
         .flatten();
+    // Glamour grades the scene after that, at the same place.
+    let grade_after = (options.glamour == Glamour::On)
+        .then(|| last_stages(ops, Slot::in_game_view).into_iter().map(|(i, _)| i).max())
+        .flatten();
     for i in 0..ops.len() {
         if let FrameOp::Mirror { view: mirrored, words, height } = &ops[i] {
             let (mirrored, words, height) = (*mirrored, **words, *height);
@@ -1297,6 +1367,13 @@ fn walk_with(
         }
         if smooth_after == Some(i) {
             walk.anti_alias();
+        }
+        if grade_after == Some(i) {
+            let slot = match &ops[i] {
+                FrameOp::Stage { slot, .. } => Some(*slot),
+                _ => None,
+            };
+            walk.glamour(slot, &view);
         }
     }
     walk.finish(scene)

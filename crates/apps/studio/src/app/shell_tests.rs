@@ -565,6 +565,11 @@ fn every_undo_button_runs_undo_doc() {
             if !label.contains("Undo") && !label.contains("Redo") {
                 continue;
             }
+            // The grip inspector's Undo puts the dragged contact back at
+            // the stock one (vr.grip.reset); it is no document's edit.
+            if label.ends_with("##grip") {
+                continue;
+            }
             *buttons += 1;
             // What the `if` that draws it does, to the line that closes it.
             let line = source[..at].rfind('\n').map_or(0, |n| n + 1);

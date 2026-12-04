@@ -170,6 +170,11 @@ pub struct Commands {
     /// Each hand's newest tick and the edge made for it: a second command
     /// for the same tick (another feature's) sees the same edge.
     seen: [Option<(u64, Edge)>; 2],
+    /// A press that came and went between two ticks while the grip was
+    /// still held at the earlier one: its release was made, and the press
+    /// is owed to the next tick (never lost, never made against the old
+    /// tick's target).
+    owed: [bool; 2],
 }
 
 impl Commands {
@@ -205,10 +210,24 @@ impl Commands {
             Side::Left => adm.left_grip,
             Side::Right => adm.right_grip,
         };
-        let grip = adm.hands.is_some() && level;
+        let tap = adm.hands.is_some()
+            && match side {
+                Side::Left => adm.left_tap,
+                Side::Right => adm.right_tap,
+            };
+        let level = adm.hands.is_some() && level;
         let edge = match self.seen[side.index()] {
             Some((t, edge)) if t == tick => edge,
             _ => {
+                // A tap (pressed and released between two ticks) is a
+                // press now and, with the level kept up, its release on
+                // the next tick: once, against this tick's target.
+                // A tap over a still-held grip makes the release now and
+                // owes its press to the next tick.
+                let owed = std::mem::take(&mut self.owed[side.index()]);
+                let held_before = self.grip[side.index()];
+                self.owed[side.index()] = tap && held_before && !level && !owed;
+                let grip = level || owed || (tap && !held_before);
                 let was = std::mem::replace(&mut self.grip[side.index()], grip);
                 let edge = match (was, grip) {
                     (false, true) => Edge::Press,
@@ -219,6 +238,7 @@ impl Commands {
                 edge
             }
         };
+        let grip = level || edge == Edge::Press;
         let pose = held
             .filter(|_| valid)
             .map_or_else(QPose::default, |h| QPose::new(h.grip.p, h.grip.q));
@@ -860,6 +880,64 @@ mod tests {
     }
 
     #[test]
+    fn a_grip_pressed_and_released_between_ticks_is_one_press_then_its_release() {
+        let mut adm = Admission::default();
+        let mut cmds = Commands::default();
+        let mut at = |tick: u64, batch: Vec<Sample>| {
+            let a = adm.step(tick, batch);
+            cmds.make(0, tick, &a, Some(BOX))
+        };
+        let c1 = at(1, vec![sample(0, 1, [0.0; 3], false)]);
+        assert_eq!(c1.edge, Edge::None);
+        let c2 = at(2, vec![sample(0, 2, [0.0; 3], true), sample(0, 3, [0.0; 3], false)]);
+        assert_eq!((c2.edge, c2.grip, c2.target), (Edge::Press, true, Some(BOX)));
+        let c3 = at(3, vec![sample(0, 4, [0.0; 3], false)]);
+        assert_eq!((c3.edge, c3.grip), (Edge::Release, false));
+        let c4 = at(4, vec![sample(0, 5, [0.0; 3], false)]);
+        assert_eq!(c4.edge, Edge::None, "one press only");
+    }
+
+    #[test]
+    fn a_grip_released_and_pressed_again_between_ticks_is_its_release_then_a_press() {
+        let mut adm = Admission::default();
+        let mut cmds = Commands::default();
+        let mut at = |tick: u64, batch: Vec<Sample>| {
+            let a = adm.step(tick, batch);
+            cmds.make(0, tick, &a, Some(BOX))
+        };
+        let c1 = at(1, vec![sample(0, 1, [0.0; 3], true)]);
+        assert_eq!(c1.edge, Edge::Press);
+        let c2 = at(
+            2,
+            vec![
+                sample(0, 2, [0.0; 3], false),
+                sample(0, 3, [0.0; 3], true),
+                sample(0, 4, [0.0; 3], false),
+            ],
+        );
+        assert_eq!((c2.edge, c2.grip), (Edge::Release, false));
+        let c3 = at(3, vec![sample(0, 5, [0.0; 3], false)]);
+        assert_eq!((c3.edge, c3.grip, c3.target), (Edge::Press, true, Some(BOX)));
+        let c4 = at(4, vec![sample(0, 6, [0.0; 3], false)]);
+        assert_eq!((c4.edge, c4.grip), (Edge::Release, false));
+        let c5 = at(5, vec![sample(0, 7, [0.0; 3], false)]);
+        assert_eq!(c5.edge, Edge::None, "one press only");
+    }
+
+    #[test]
+    fn a_held_grip_is_one_press_and_no_repeat() {
+        let mut adm = Admission::default();
+        let mut cmds = Commands::default();
+        let mut edges = Vec::new();
+        for (tick, ids) in [(1, 1..3), (2, 3..5), (3, 5..7)] {
+            let batch = ids.map(|id| sample(0, id, [0.0; 3], true)).collect();
+            let a = adm.step(tick, batch);
+            edges.push(cmds.make(0, tick, &a, Some(BOX)).edge);
+        }
+        assert_eq!(edges, [Edge::Press, Edge::None, Edge::None]);
+    }
+
+    #[test]
     fn quantised_poses_round_trip_to_a_centimetre_and_a_fraction_of_a_degree() {
         let q = [0.1, -0.5, 0.3, 0.8];
         let len = q.iter().map(|c| c * c).sum::<f32>().sqrt();
@@ -886,7 +964,7 @@ mod tests {
                 let mut v: Vec<Sample> = (0..2)
                     .map(|k| Sample {
                         id: t as u64 * 3 + k,
-                        ..sample(0, 0, [9.0, 9.0, 9.0], !last.left_grip)
+                        ..sample(0, 0, [9.0, 9.0, 9.0], last.left_grip)
                     })
                     .collect();
                 v.push(Sample {

@@ -112,9 +112,19 @@ impl Run {
     }
 
     fn tick(&mut self, tick: u64, at: V, grip: bool) -> Plan {
+        self.tick_batch(tick, at, &[grip])
+    }
+
+    /// A tick that admits one sample per entry of `grips`, in order.
+    fn tick_batch(&mut self, tick: u64, at: V, grips: &[bool]) -> Plan {
+        let batch = grips
+            .iter()
+            .enumerate()
+            .map(|(i, &g)| sample(tick * 10 + i as u64, local_of(at), g))
+            .collect();
         let adm = self.admission.step_masked(
             tick,
-            vec![sample(tick, local_of(at), grip)],
+            batch,
             self.state.authority.owned(0),
         );
         let admit = Admit {
@@ -263,6 +273,18 @@ fn grab_carry_and_throw_suspend_the_actor_until_it_lands_and_settles() {
         (v[0] - carry::THROW_CAP / carry::METRES_PER_UNIT).abs() < 0.02,
         "{v:?}"
     );
+}
+
+#[test]
+fn a_squeeze_released_between_ticks_still_claims_the_grunt_once() {
+    let mut r = Run::new(vec![grunt([0.3, 0.0, 0.0])]);
+    let at = harness(&r.cands[0]);
+    r.tick(1, at, false);
+    let claim = r.tick_batch(2, at, &[true, false]);
+    assert!(effects(&[claim]).contains(&Effect::Suspend { biped: GRUNT }));
+    assert_ne!(r.state.authority.owned(0), [false, false], "claimed on the tick");
+    r.tick(3, at, false);
+    assert_eq!(r.state.authority.owned(0), [false, false], "its release follows");
 }
 
 #[test]

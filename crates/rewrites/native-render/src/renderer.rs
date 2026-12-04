@@ -418,6 +418,9 @@ impl Renderer {
             EyeFormat::Rgba
         };
         let mut drawn = self.eye_draw;
+        // The pose the picture was drawn from orders the reads in flight:
+        // an older pose's picture is dropped once a newer one is handed over.
+        let pose_tag = drawn.map_or(0, |d| d.sample.local_pose.id);
         if let Some(d) = drawn.as_mut() {
             d.warped = (format == EyeFormat::Nv12).then_some(warp.foveation);
         }
@@ -432,13 +435,17 @@ impl Renderer {
                 .hud_reader
                 .get_or_insert_with(|| gfx::readback::PipelinedReader::new(self.ctx.device.clone()));
             let join = join.clone();
-            reader.start(&self.ctx, &hud, wgpu::TextureAspect::All, 4, crate::hud_layer::SIZE, Box::new(move |rows| {
+            reader.start_tagged(&self.ctx, &hud, wgpu::TextureAspect::All, 4, crate::hud_layer::SIZE, pose_tag, Box::new(move |rows| {
                 Join::arrive(&join, |j| j.hud = Some(rows.ok()));
             }));
         }
         let reader = self
             .eyes_reader
-            .get_or_insert_with(|| gfx::readback::PipelinedReader::new(self.ctx.device.clone()));
+            .get_or_insert_with(|| {
+                let mut reader = gfx::readback::PipelinedReader::new(self.ctx.device.clone());
+                reader.set_observer(std::sync::Arc::new(crate::immersive::note_read_stage));
+                reader
+            });
         let Some(stream) = self.stream.as_ref() else { return };
         let arrive = Box::new(move |rows: Result<Vec<u8>, String>| {
             Join::arrive(&join, |j| j.eyes = Some(rows.map(|bytes| (read_size, bytes))));
@@ -446,11 +453,11 @@ impl Renderer {
         if format == EyeFormat::Nv12 {
             let pass = self.nv12.get_or_insert_with(|| gfx::nv12::Nv12Pass::new(&self.ctx.device));
             match pass.convert(&self.ctx, stream, &warp) {
-                Ok((buffer, bytes)) => reader.start_buffer(&self.ctx, buffer, bytes, arrive),
+                Ok((buffer, bytes)) => reader.start_buffer_tagged(&self.ctx, buffer, bytes, pose_tag, arrive),
                 Err(e) => arrive(Err(e)),
             }
         } else {
-            reader.start(&self.ctx, stream, wgpu::TextureAspect::All, 4, size, arrive);
+            reader.start_tagged(&self.ctx, stream, wgpu::TextureAspect::All, 4, size, pose_tag, arrive);
         }
     }
 

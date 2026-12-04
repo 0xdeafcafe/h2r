@@ -79,6 +79,8 @@ pub mod frame_writer;
 pub mod vr_capture;
 pub mod vr_rig;
 #[cfg(feature = "gpu")]
+pub mod vr_cull_snapshot;
+#[cfg(feature = "gpu")]
 pub mod vr_grip;
 #[cfg(feature = "gpu")]
 pub mod vr_grip_package;

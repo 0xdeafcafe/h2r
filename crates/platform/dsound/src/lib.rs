@@ -14,6 +14,7 @@
 //! - [`register`]: installs [`overrides`] into a runtime `Dispatch`.
 //! - [`padroute`]: recognising sounds by their bytes and routing chosen ones to a controller speaker.
 //! - [`output`]: the output thread, the one consumer that takes the mixer to a sink.
+//! - [`timing`]: the output thread's lock-wait, prepare and completion windows.
 //! - [`testing`]: a synthetic guest memory for tests.
 //! - [`voice_rings`]: the XHV per-port voice effects: remote voice into the headset rings.
 //! - [`xwma`]: the native WMA decoder at the game's codec boundary (`0x38a0c5`).
@@ -27,6 +28,7 @@ pub mod padroute;
 pub mod register;
 pub mod state;
 pub mod testing;
+pub mod timing;
 pub mod voice_rings;
 pub mod xwma;
 

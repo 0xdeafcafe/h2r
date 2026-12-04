@@ -1060,7 +1060,7 @@ impl super::Play {
                 && self.reload_copy.is_none()
                 && let Err(why) = self.reload_for_play(app, playtest::Reload::Method)
             {
-                app.error(format!("the layout change stays in Pending: {why}"));
+                app.error(format!("the layout change stays in Patches: {why}"));
             }
         }
         publish_held(app);

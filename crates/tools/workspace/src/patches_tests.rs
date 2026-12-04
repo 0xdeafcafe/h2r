@@ -1,0 +1,412 @@
+//! Scoped patches: the file, scope resolution, the counts the picker shows,
+//! the lowering, the receipt, rescope, revert and the window's journal.
+use std::collections::{BTreeMap, BTreeSet};
+
+use content::package::{Kind, MapScope, Maps};
+use map::FourCC;
+use tags::repo::TagKey;
+
+use crate::edit::{SetLine, TagEdit};
+use crate::patches::{
+    self, DIR, MapInfo, Outcome, Patch, TAKE_WHY, World, derived_source, is_derived, journal,
+    lower, next_id, parse, resolve, rescope, revert, text, toggle,
+};
+
+const BR: &str = "weap:objects\\weapons\\rifle\\battle_rifle\\battle_rifle";
+
+fn key() -> TagKey {
+    TagKey::new(
+        FourCC(*b"weap"),
+        "objects\\weapons\\rifle\\battle_rifle\\battle_rifle",
+    )
+}
+
+/// `lockout` and `midship` (multiplayer, the tag as variant A), `05a` and
+/// `05b` (campaign, variant B), `01a` (campaign, no tag), `zanzibar`
+/// (multiplayer, no tag).
+fn world() -> World {
+    let mut maps = BTreeMap::new();
+    let mut add = |name: &str, class: MapScope, variant: Option<Option<&str>>| {
+        let mut tags = BTreeMap::new();
+        if let Some(v) = variant {
+            tags.insert(key(), v.map(str::to_owned));
+        }
+        maps.insert(name.to_owned(), MapInfo { class, tags });
+    };
+    add("lockout", MapScope::Multiplayer, Some(None));
+    add("midship", MapScope::Multiplayer, Some(None));
+    add("05a", MapScope::Campaign, Some(Some("b")));
+    add("05b", MapScope::Campaign, Some(Some("b")));
+    add("01a", MapScope::Campaign, None);
+    add("zanzibar", MapScope::Multiplayer, None);
+    World { maps }
+}
+
+fn line(from: Option<f64>, value: f64) -> SetLine {
+    SetLine {
+        path: "barrels[0].rounds_per_second.upper".into(),
+        from: from.map(Into::into),
+        value: value.into(),
+    }
+}
+
+fn patch(id: &str, maps: Maps) -> Patch {
+    Patch::set(id, BR, maps, line(Some(8.0), 10.0))
+}
+
+/// Variant A holds 8.0; variant B holds 6.0.
+fn guard(
+    _: &TagKey,
+    variant: Option<&str>,
+    l: &SetLine,
+) -> Result<Option<String>, String> {
+    let held = if variant == Some("b") { 6.0 } else { 8.0 };
+    match l.from.as_ref().and_then(|f| f.as_f64()) {
+        Some(f) if f == held => Ok(None),
+        Some(_) => Ok(Some(format!("{held:.1}"))),
+        None => Ok(None),
+    }
+}
+
+fn names(v: &[&str]) -> Maps {
+    Maps::Names(v.iter().map(|s| (*s).to_owned()).collect())
+}
+
+#[test]
+fn a_patch_file_reads_back_to_the_same_patches() {
+    let mut a = patch("p-0001", Maps::Scope(MapScope::Multiplayer));
+    a.label = Some("BR fires faster".into());
+    let mut b = patch("p-0002", names(&["lockout", "midship"]));
+    b.on = false;
+    let t = text(&[a, b]).unwrap();
+    assert!(t.contains("maps: multiplayer"), "{t}");
+    let back = parse(&t).unwrap();
+    assert_eq!(back.len(), 2);
+    assert_eq!(back[0].label.as_deref(), Some("BR fires faster"));
+    assert_eq!(back[1].maps, names(&["lockout", "midship"]));
+    assert!(!back[1].on && back[0].on);
+    assert_eq!(parse("").unwrap().len(), 0);
+    assert_eq!(text(&[]).unwrap(), "");
+}
+
+#[test]
+fn a_patch_is_one_op_with_a_tag_and_a_plain_id() {
+    let mut p = patch("p-0001", Maps::default());
+    p.block.push(crate::edit::BlockLine {
+        path: "parts".into(),
+        op: crate::edit::Op::Remove,
+        like: None,
+        index: Some(0),
+    });
+    assert!(p.op().unwrap_err().contains("one patch is one op"));
+    let none = Patch {
+        set: Vec::new(),
+        ..patch("p-0001", Maps::default())
+    };
+    assert!(none.op().unwrap_err().contains("holds no op"));
+    let bad_id = patch("P 1", Maps::default());
+    assert!(bad_id.check().unwrap_err().contains("not letters"));
+    let raw_on_weapon = Patch {
+        set: Vec::new(),
+        raw: Some(patches::RawOp {
+            image: None,
+            source: "sources/a.png".into(),
+            was: None,
+        }),
+        ..patch("p-0003", Maps::default())
+    };
+    assert!(raw_on_weapon.check().unwrap_err().contains("not a bitm"));
+    let twice = format!("{}{}", text(&[patch("p-0001", Maps::default())]).unwrap(), text(&[patch("p-0001", Maps::default())]).unwrap());
+    assert!(parse(&twice).unwrap_err().contains("used twice"));
+    assert_eq!(next_id(&[patch("p-0007", Maps::default()), patch("x", Maps::default())]), "p-0008");
+    assert_eq!(next_id(&[]), "p-0001");
+}
+
+#[test]
+fn every_map_that_has_it_does_not_count_the_maps_without() {
+    let w = world();
+    let r = resolve(&patch("p-0001", Maps::default()), &w, &mut guard).unwrap();
+    // 05a and 05b hold 6.0: skipped. lockout and midship apply. 01a and
+    // zanzibar do not hold the tag and are not counted under `all`.
+    assert_eq!(r.applying(), ["lockout", "midship"]);
+    assert_eq!(
+        r.skipped().iter().map(|(m, _)| m.as_str()).collect::<Vec<_>>(),
+        ["05a", "05b"]
+    );
+    assert!(r.lacking().is_empty());
+    assert_eq!(r.total(), 4);
+    assert_eq!(r.variants, 2);
+    assert_eq!(r.summary(), "2 of 4, 2 variants, skipped 05a, 05b: was 6.0");
+}
+
+#[test]
+fn a_class_counts_the_maps_that_lack_the_tag() {
+    let w = world();
+    let r = resolve(&patch("p-0001", Maps::Scope(MapScope::Multiplayer)), &w, &mut guard).unwrap();
+    assert_eq!(r.applying(), ["lockout", "midship"]);
+    assert_eq!(r.lacking(), ["zanzibar"]);
+    assert_eq!(r.summary(), "2 of 2, not in 1 map");
+    assert_eq!(r.variants, 1);
+    let c = resolve(&patch("p-0001", Maps::Scope(MapScope::Campaign)), &w, &mut guard).unwrap();
+    assert!(c.applying().is_empty());
+    assert_eq!(c.lacking(), ["01a"]);
+    assert_eq!(c.summary(), "0 of 2, skipped 05a, 05b: was 6.0, not in 1 map");
+}
+
+#[test]
+fn a_list_names_its_maps_whatever_their_case_and_counts_the_absent() {
+    let w = world();
+    let r = resolve(&patch("p-0001", names(&["LOCKOUT", "midship", "nowhere", "lockout"])), &w, &mut guard).unwrap();
+    assert_eq!(r.applying(), ["lockout", "midship"]);
+    assert_eq!(r.lacking(), ["nowhere"]);
+    assert_eq!(r.summary(), "2 of 2, not in 1 map");
+}
+
+#[test]
+fn a_guard_that_fails_skips_the_map_and_never_changes_it() {
+    let w = world();
+    let mut reads = 0;
+    let mut counted = |k: &TagKey, v: Option<&str>, l: &SetLine| {
+        reads += 1;
+        guard(k, v, l)
+    };
+    let r = resolve(&patch("p-0001", names(&["lockout", "05a", "05b"])), &w, &mut counted).unwrap();
+    assert_eq!(r.maps["05a"], Outcome::Skipped("was 6.0".into()));
+    assert_eq!(r.maps["lockout"], Outcome::Applies);
+    // The guard is read once per variant, not once per map.
+    assert_eq!(reads, 2);
+    // A line with no `from` has nothing to hold.
+    let free = Patch::set("p-0002", BR, names(&["05a"]), line(None, 10.0));
+    let r = resolve(&free, &w, &mut guard).unwrap();
+    assert_eq!(r.applying(), ["05a"]);
+    // A guard that cannot read says why.
+    let mut broken = |_: &TagKey, _: Option<&str>, _: &SetLine| Err("no such field".to_owned());
+    let r = resolve(&patch("p-0001", names(&["lockout"])), &w, &mut broken).unwrap();
+    assert_eq!(r.maps["lockout"], Outcome::Skipped("no such field".into()));
+}
+
+#[test]
+fn a_take_is_skipped_on_every_map_with_its_reason() {
+    let mut p = patch("p-0001", names(&["zanzibar"]));
+    p.set.clear();
+    p.take = Some(patches::TakeOp {
+        from: "lockout".into(),
+        hash: None,
+    });
+    let r = resolve(&p, &world(), &mut guard).unwrap();
+    assert_eq!(r.maps["zanzibar"], Outcome::Skipped(TAKE_WHY.into()));
+    let (lowered, receipt) = lower(&[p], &world(), &mut guard).unwrap();
+    assert!(lowered.items.is_empty());
+    assert_eq!(receipt.maps["zanzibar"].skips[0].why, TAKE_WHY);
+}
+
+#[test]
+fn a_set_lowers_to_an_edits_item_for_the_maps_that_apply() {
+    let w = world();
+    let (lowered, receipt) = lower(
+        &[patch("p-0001", Maps::Scope(MapScope::Multiplayer))],
+        &w,
+        &mut guard,
+    )
+    .unwrap();
+    assert_eq!(lowered.items.len(), 1);
+    let item = &lowered.items[0];
+    assert_eq!(item.kind, Kind::Edits);
+    assert_eq!(item.source.as_deref(), Some(derived_source("p-0001").as_str()));
+    assert!(is_derived(item));
+    assert_eq!(item.tag.as_deref(), Some(BR));
+    assert_eq!(item.maps, names(&["lockout", "midship"]));
+    let file = String::from_utf8(lowered.files[&derived_source("p-0001")].clone()).unwrap();
+    let entries = crate::edit::parse_edits(&file).unwrap();
+    assert_eq!(entries[0].0.tag, BR);
+    assert_eq!(entries[0].0.set[0].value.as_f64(), Some(10.0));
+    assert_eq!(entries[0].0.set[0].from.as_ref().and_then(|v| v.as_f64()), Some(8.0));
+    assert_eq!(receipt.maps["lockout"].applies, ["p-0001"]);
+    assert_eq!(receipt.maps["zanzibar"].lacks, ["p-0001"]);
+    assert!(DIR.len() > 0);
+}
+
+#[test]
+fn a_raw_scoped_to_some_maps_lowers_to_an_item_for_those_maps_only() {
+    // A resource several maps share: each map is built from its own file,
+    // so the item names the chosen maps and the others keep the shared one.
+    let mut w = world();
+    let bitmap = TagKey::new(FourCC(*b"bitm"), "objects\\gear\\crate_diffuse");
+    for m in ["lockout", "midship", "05a"] {
+        w.maps
+            .get_mut(m)
+            .unwrap()
+            .tags
+            .insert(bitmap.clone(), None);
+    }
+    let raw = Patch {
+        id: "p-0002".into(),
+        label: None,
+        tag: "bitm:objects\\gear\\crate_diffuse".into(),
+        maps: names(&["lockout"]),
+        on: true,
+        block: Vec::new(),
+        set: Vec::new(),
+        raw: Some(patches::RawOp {
+            image: Some(0),
+            source: "sources/crate_diffuse.png".into(),
+            was: Some("9b".repeat(32)),
+        }),
+        new: None,
+        take: None,
+    };
+    let (lowered, receipt) = lower(&[raw], &w, &mut guard).unwrap();
+    let item = &lowered.items[0];
+    assert_eq!(item.kind, Kind::Bitmap);
+    assert_eq!(item.maps, names(&["lockout"]));
+    assert_eq!(item.tag.as_deref(), Some("objects\\gear\\crate_diffuse"));
+    assert_eq!(item.replaces.as_deref(), Some("9b".repeat(32).as_str()));
+    assert_eq!(item.source.as_deref(), Some("sources/crate_diffuse.png"));
+    assert!(!is_derived(item), "a raw's source is the author's file");
+    assert!(lowered.files.is_empty());
+    assert!(receipt.maps.contains_key("lockout"));
+    assert!(!receipt.maps.contains_key("midship"));
+}
+
+#[test]
+fn a_patch_that_is_off_lowers_to_nothing_and_is_listed() {
+    let mut p = patch("p-0001", Maps::default());
+    p.on = false;
+    let (lowered, receipt) = lower(&[p], &world(), &mut guard).unwrap();
+    assert!(lowered.items.is_empty() && lowered.files.is_empty());
+    assert_eq!(receipt.off, ["p-0001"]);
+    assert!(receipt.maps.is_empty());
+}
+
+#[test]
+fn a_receipt_lists_applies_and_skips_per_map() {
+    let w = world();
+    let list = vec![
+        patch("p-0001", Maps::default()),
+        Patch::set("p-0002", BR, names(&["05a", "lockout"]), line(None, 11.0)),
+    ];
+    let (lowered, receipt) = lower(&list, &w, &mut guard).unwrap();
+    assert_eq!(lowered.items.len(), 2);
+    assert_eq!(receipt.maps["lockout"].applies, ["p-0001", "p-0002"]);
+    assert_eq!(receipt.maps["05a"].applies, ["p-0002"]);
+    assert_eq!(receipt.maps["05a"].skips.len(), 1);
+    assert_eq!(receipt.maps["05a"].skips[0].patch, "p-0001");
+    assert_eq!(receipt.maps["05a"].skips[0].why, "was 6.0");
+    let json = serde_json::to_value(&receipt).unwrap();
+    assert_eq!(json["maps"]["05b"]["skips"][0]["patch"], "p-0001");
+}
+
+#[test]
+fn rescope_rewrites_maps_and_the_edit_is_not_redone() {
+    let w = world();
+    let mut list = vec![patch("p-0001", Maps::Scope(MapScope::Multiplayer))];
+    let value_before = list[0].set[0].value.clone();
+    rescope(&mut list, "p-0001", names(&["lockout"])).unwrap();
+    assert_eq!(list[0].maps, names(&["lockout"]));
+    assert_eq!(list[0].set[0].value, value_before);
+    let (lowered, receipt) = lower(&list, &w, &mut guard).unwrap();
+    assert_eq!(lowered.items[0].maps, names(&["lockout"]));
+    // midship returned to what the layers give: nothing applies there.
+    assert!(!receipt.maps.contains_key("midship"));
+    assert!(rescope(&mut list, "p-0001", names(&[])).is_err());
+    assert!(rescope(&mut list, "p-9", Maps::default()).unwrap_err().contains("no patch"));
+}
+
+#[test]
+fn revert_takes_a_patch_out_and_the_maps_go_back() {
+    let w = world();
+    let mut list = vec![patch("p-0001", Maps::default()), patch("p-0002", names(&["lockout"]))];
+    let gone = revert(&mut list, "p-0001").unwrap();
+    assert_eq!(gone.id, "p-0001");
+    let (lowered, _) = lower(&list, &w, &mut guard).unwrap();
+    assert_eq!(lowered.items.len(), 1);
+    assert!(revert(&mut list, "p-0001").is_err());
+    toggle(&mut list, "p-0002", false).unwrap();
+    let (lowered, receipt) = lower(&list, &w, &mut guard).unwrap();
+    assert!(lowered.items.is_empty());
+    assert_eq!(receipt.off, ["p-0002"]);
+}
+
+fn entry(tag: &str, sets: &[(&str, f64, Option<f64>)]) -> TagEdit {
+    TagEdit {
+        tag: tag.into(),
+        was: None,
+        block: Vec::new(),
+        set: sets
+            .iter()
+            .map(|(p, v, f)| SetLine {
+                path: (*p).into(),
+                from: f.map(Into::into),
+                value: (*v).into(),
+            })
+            .collect(),
+    }
+}
+
+#[test]
+fn the_journal_makes_updates_and_takes_out_the_windows_lines() {
+    let touched: BTreeSet<String> = [BR.to_owned()].into();
+    let reaches = |_: &Maps| true;
+    let maps_for = |_: &str| names(&["lockout"]);
+    let mut list: Vec<Patch> = Vec::new();
+
+    // A first edit makes a patch scoped as the strip says.
+    let now = vec![entry(BR, &[("speed", 4.0, Some(2.0))])];
+    assert!(journal(&mut list, &touched, &now, &reaches, &maps_for));
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].id, "p-0001");
+    assert_eq!(list[0].maps, names(&["lockout"]));
+    assert_eq!(list[0].set[0].from.as_ref().and_then(|v| v.as_f64()), Some(2.0));
+
+    // The same edit again changes nothing.
+    assert!(!journal(&mut list, &touched, &now, &reaches, &maps_for));
+
+    // A new value updates the patch; its maps (rescoped) stay.
+    rescope(&mut list, "p-0001", Maps::Scope(MapScope::Multiplayer)).unwrap();
+    let now = vec![entry(BR, &[("speed", 6.0, Some(2.0))])];
+    assert!(journal(&mut list, &touched, &now, &reaches, &maps_for));
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].set[0].value.as_f64(), Some(6.0));
+    assert_eq!(list[0].maps, Maps::Scope(MapScope::Multiplayer));
+
+    // A second field is a second patch.
+    let now = vec![entry(BR, &[("speed", 6.0, Some(2.0)), ("rounds", 48.0, Some(36.0))])];
+    assert!(journal(&mut list, &touched, &now, &reaches, &maps_for));
+    assert_eq!(list.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["p-0001", "p-0002"]);
+
+    // An undo to the file's bytes takes its patch out; another tag's stays.
+    let other = Patch::set("p-0009", "weap:other", names(&["lockout"]), line(None, 1.0));
+    list.push(other);
+    let now = vec![entry(BR, &[("rounds", 48.0, Some(36.0))])];
+    assert!(journal(&mut list, &touched, &now, &reaches, &maps_for));
+    let ids: Vec<&str> = list.iter().map(|p| p.id.as_str()).collect();
+    assert_eq!(ids, ["p-0002", "p-0009"]);
+    assert!(journal(&mut list, &touched, &[], &reaches, &maps_for));
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].id, "p-0009");
+}
+
+#[test]
+fn the_journal_leaves_patches_that_do_not_reach_the_open_map() {
+    let touched: BTreeSet<String> = [BR.to_owned()].into();
+    let mut list = vec![Patch::set("p-0001", BR, names(&["midship"]), line(None, 3.0))];
+    let reaches = |m: &Maps| *m != names(&["midship"]);
+    let now = vec![entry(BR, &[("speed", 4.0, None)])];
+    journal(&mut list, &touched, &now, &reaches, &|_| names(&["lockout"]));
+    // midship's patch is untouched, and the open map's edit is its own.
+    assert_eq!(list.len(), 2);
+    assert_eq!(list[0].set[0].value.as_f64(), Some(3.0));
+    assert_eq!(list[1].maps, names(&["lockout"]));
+}
+
+#[test]
+fn maps_come_from_the_apis_words() {
+    use serde_json::json;
+    assert_eq!(
+        patches::maps_from_json(&json!("multiplayer")).unwrap(),
+        Maps::Scope(MapScope::Multiplayer)
+    );
+    assert_eq!(patches::maps_from_json(&json!(["a", "b"])).unwrap(), names(&["a", "b"]));
+    assert!(patches::maps_from_json(&json!([])).is_err());
+    assert!(patches::maps_from_json(&json!("everywhere")).is_err());
+}

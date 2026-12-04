@@ -314,7 +314,7 @@ impl Headless {
         self.ctx.io_mut().add_mouse_button_event(b, down);
     }
 
-    fn step(&mut self, app: &mut App, step: &Step) -> Result<()> {
+    pub(crate) fn step(&mut self, app: &mut App, step: &Step) -> Result<()> {
         use dear_imgui_rs::MouseButton as M;
         match step {
             Step::Hover(t) => {
@@ -636,7 +636,7 @@ mod tests {
                 "game link missing in {tool:?}",
             );
             assert!(
-                h.scene.items.iter().any(|i| i.window == "##studio-bar" && i.label == "Game"),
+                h.scene.items.iter().any(|i| i.window == "##studio-bar" && i.label == "Game###workbench-game"),
                 "Game destination missing in {tool:?}",
             );
             // No map is open, so F5 reaches Play and reports the missing map.
@@ -687,8 +687,10 @@ mod tests {
         let mut app = App::new();
         app.set_data_root(source.0.join("data"));
         let workspaces = [
-            (ToolKind::Scenario, ["level-browser", "viewport", "inspector"]),
-            (ToolKind::Tags, ["tags", "disc-viewport", "disc-inspector"]),
+            (ToolKind::Scenario, ["scripts", "viewport", "inspector"]),
+            // The Disc's Tags and Inspector tabs show behind the Content
+            // browser and with a tag in front: the tag tests draw them.
+            (ToolKind::Tags, ["disc-browser", "disc-viewport", "disc-viewport"]),
             (ToolKind::Scripts, ["scripts", "viewport", "inspector"]),
             (ToolKind::Variants, ["variants-list", "variants-settings", "variants-inspector"]),
             (ToolKind::Playlists, ["playlists-list", "playlists-entries", "playlists-inspector"]),
@@ -707,6 +709,15 @@ mod tests {
         let mut regions = None;
         let mut workspace_keys = std::collections::HashSet::new();
         for (tool, keys) in workspaces {
+            if tool == ToolKind::Tags {
+                // Two windows: the Inspector comes with a tag in front.
+                app.dispatch(Action::SetTool(tool));
+                h.frames(&mut app, 4).unwrap();
+                let browser = h.scene.find("win:###disc-browser").unwrap().0;
+                let viewport = h.scene.find("win:###disc-viewport").unwrap().0;
+                assert!(browser[2] < viewport[0]);
+                continue;
+            }
             if tool != ToolKind::Scripts {
                 assert!(keys.iter().all(|key| workspace_keys.insert(*key)));
             }
@@ -949,8 +960,8 @@ mod tests {
             h.frames(&mut app, 4).unwrap();
             assert_eq!(app.front_doc(), Some(doc));
             assert!(h.scene.find("##studio-bar>###doc-tab-").is_ok(), "the tab strip");
-            // The strip: the state chip and the preview switch.
-            for label in ["###doc-chip", "###doc-preview", "###doc-in-game"] {
+            // The strip: the state chip and the one-session In game button.
+            for label in ["###doc-chip", "###doc-in-game"] {
                 assert!(h.scene.find(label).is_ok(), "{} missing {label}", app.doc_id(doc));
             }
             check(&h, &app.doc_id(doc));
@@ -1399,6 +1410,10 @@ mod tests {
     }
 
     fn pick_disc_blaster(h: &mut Headless, app: &mut App, button: Button) {
+        // The Content browser is the front tab of the left node; the disc's
+        // tag list is the Tags tab behind it.
+        h.studio.bring_tags_forward();
+        h.frames(app, 3).unwrap();
         for dir in ["objects  (", "test  ("] {
             h.step(app, &Step::Click(dir.into(), Button::Left)).unwrap();
             h.frames(app, 2).unwrap();
@@ -1406,6 +1421,13 @@ mod tests {
         let row = app.disc_index.borrow_mut().index(app)
             .row_for("example", crate::app::tag_tests::weap_id().0).unwrap();
         h.step(app, &Step::Click(format!("###disc-tag-{row}"), button)).unwrap();
+        // The Inspector and the bytes show for a tag in front: a double
+        // click opens it, and a single click only picks it.
+        let weapon = crate::app::Doc::Tag(crate::app::tag_tests::weap_id());
+        if app.front_doc() != Some(weapon) {
+            app.dispatch(Action::OpenDoc(weapon));
+        }
+        h.frames(app, 3).unwrap();
     }
 
     /// The Tags tool through its widgets: open the weapon folder in the
@@ -1758,7 +1780,7 @@ mod tests {
         let viewing = header(&mut api, &h, &mut app);
         assert_eq!(
             viewing[2..],
-            ["Game connected, viewing. Changes wait in Pending until you turn Edit on."]
+            ["Game connected, viewing. Changes wait in Patches until you turn Edit on."]
         );
         assert_eq!(chip(&h, "speed"), None, "an unchanged not_known field has no chip");
         set_speed(&mut app, 3.0);
@@ -1862,7 +1884,7 @@ mod tests {
         h.frames(&mut app, 3).unwrap();
         h.step(
             &mut app,
-            &Step::Click("##map-grid>The Pier##map-02_pier".into(), Button::Left),
+            &Step::Click("The Pier##map-02_pier".into(), Button::Left),
         )
         .unwrap();
         h.frames(&mut app, 2).unwrap();
@@ -1968,11 +1990,16 @@ mod tests {
             items.sort_by(|a, b| a.0.total_cmp(&b.0));
             items.into_iter().map(|(_, l)| l).collect()
         };
+        // The bar is two rows: destinations, then the documents, whose
+        // tabs and close buttons all sit in the second.
         let one_row = |h: &Headless| {
             h.scene
                 .items
                 .iter()
-                .all(|i| i.window != "##studio-bar" || i.rect[1] < top(h) + crate::theme::BAR)
+                .filter(|i| i.window == "##studio-bar" && i.label.contains("###doc-"))
+                .all(|i| {
+                    i.rect[1] >= top(h) + crate::theme::BAR && i.rect[1] < top(h) + 2.0 * crate::theme::BAR
+                })
         };
         // Nothing open: Home alone, and no scope button or breadcrumb.
         let shown = tabs(&h);
@@ -2030,6 +2057,11 @@ mod tests {
                     continue;
                 }
                 seen.push((scope, panel));
+                // The Disc's asset preview says "Choose an asset in Content"
+                // in a card of its own, not the viewport's state.
+                if scope == Scope::Disc && panel == Panel::Viewport {
+                    continue;
+                }
                 let state = app.panel_state(panel);
                 let drawn: Vec<_> = h.studio.states.iter().filter(|s| s.window == id).collect();
                 if state == State::Ready {
@@ -2054,8 +2086,8 @@ mod tests {
             (Scope::Project, Panel::Levels, Kind::Empty),
             (Scope::Level, Panel::Viewport, Kind::Empty),
             (Scope::Level, Panel::Inspector, Kind::Empty),
-            (Scope::Level, Panel::Game, Kind::Stale),
-            (Scope::Disc, Panel::Viewport, Kind::Empty),
+            // The Level's Game is a view of its viewport, not a window of
+            // its own.
             (Scope::Package, Panel::Package, Kind::Empty),
         ] {
             assert!(seen.contains(&(scope, panel)), "{panel:?} did not draw in {}", scope.id());
@@ -2378,7 +2410,8 @@ mod tests {
     fn the_browser_lists_the_tree_and_a_double_click_opens_its_editor() {
         use crate::app::Doc;
         use crate::script::{Button, Step};
-        let Some((_turn, mut h)) = headless() else { return };
+        // Tall enough that the list's last row shows above the drawer.
+        let Some((_turn, mut h)) = headless_sized([1280.0, 1100.0]) else { return };
         let t = crate::app::map_cards_tests::Temp::new("browser-panel");
         let data = t.0.join("data");
         browser_tree(&data);
@@ -2449,7 +2482,8 @@ mod tests {
         use crate::api::checks::Severity;
         use crate::app::problems::{Problem, Problems, SOURCES};
         use crate::script::{Button, Step};
-        let Some((_turn, mut h)) = headless() else { return };
+        // Tall enough for the drawer under the bar's three rows to show a row.
+        let Some((_turn, mut h)) = headless_sized([1280.0, 1100.0]) else { return };
         let t = crate::app::map_cards_tests::Temp::new("problems-panel");
         let data = t.0.join("data");
         browser_tree(&data);

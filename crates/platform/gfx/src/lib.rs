@@ -48,6 +48,7 @@ pub mod format;
 pub mod foveation;
 pub mod guest_program;
 pub mod guest_projection;
+pub mod inflight;
 pub mod nv12;
 pub mod pass_state;
 #[cfg(feature = "gpu")]

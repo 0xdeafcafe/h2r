@@ -38,6 +38,7 @@ fn a_sun_stage_adds_the_direct_page_and_the_cascade_lookup() {
     }
     assert!(text.contains("xps_frag = v.position;"));
     assert!(text.contains("indirect.rgb + direct.rgb * lit"));
+    assert!(text.contains("xps_sun_boost("), "the Glamour boost scales the direct page");
     assert_eq!(ps.textures, [Some(TextureDim::D2), None, None, None]);
 }
 

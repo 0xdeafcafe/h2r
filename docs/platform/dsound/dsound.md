@@ -784,6 +784,30 @@ underrun, discontinuity or drop at 48 kHz or 44.1 kHz, with a mean fill
 under 50 ms. With a 100 ms hitch every 4 s it costs at most two clean gaps
 before the target covers the hitch.
 
+### Output thread timing
+
+`Hle::host_call` (`crates/platform/dsound/src/register.rs`) times every
+host call the `dsound-output` thread makes (`do_work`, the real-time
+render) and records three windows in `crate::timing::AudioTimes`. Calls
+from a guest thread or the runner are not timed.
+
+| Window | From | To |
+|---|---|---|
+| `lock_wait` | the call starts | the guest memory, `DirectSound` and arena locks are all held |
+| `prepare` | the locks are held | the guest memory lock is released (the work on guest buffers, the mix state and the event batch) |
+| `completion` | the locks are released | the call returns (event delivery, callbacks queued) |
+
+Each window keeps its last 1024 samples (about 5 s of 5 ms wakes) and
+reports `count`, `p50`, `p95` and `max` in microseconds, nearest rank
+(`timing::Window::stats`). Reading is not destructive. A window costs
+three clock reads and one uncontended lock per call. Nothing in the
+mixer changes. A spike in `lock_wait` with a small `prepare` is
+contention with the guest; a large `prepare` is the work itself.
+
+They are `OutputHealth::timing` and the `output.timing` object of
+`audio.loops`
+([agent-api-input.md](../../extensions/agent/agent-api-input.md#audioloops)).
+
 ### Audio stats
 
 `H2_AUDIO_STATS=1` (`boot::dsound_glue::AudioReport`) prints one line every

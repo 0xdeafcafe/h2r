@@ -55,6 +55,175 @@ keeping what a tag file or a manifest names); the API's tests
 (`api/tests.rs`) do the same through the dispatcher, and every method's
 example runs in `every_method_in_methods_has_a_test`.
 
+`workspace.status` also carries `index`, the state of the graph's Index
+("The graph"): `none` (no tree), `building` with `maps_done` of
+`maps_total`, `ready` with its counts of `maps`, `tags`, `files` and
+`problems`, or `failed` with the `error`. Status starts the Index when
+there is a tree and none yet; a finished extraction starts it again.
+
+## The graph
+
+Everything that can be clicked is a node with one address
+(`app/graph.rs`, `api/nodes.rs`):
+
+| Address | Node |
+|---|---|
+| `map:lockout` | a level of the tree |
+| `tag:weap:<path>` | a tag, in every map that holds it |
+| `tag:weap:<path>@lockout` | one map's copy of the tag |
+| `tag:bitm:<path>#image/0` | a part of a tag; named, not looked up (`part_checked: false`) |
+| `raw:<sha256>` | a raw resource, once a tag holds it |
+| `place:lockout/weapons/7` | a placement of the open level: its map, its list (the list's label as a word) and its index; read from the open map, not the Index (`indexed: false`) |
+| `cine:lockout/c03_outro` | a cutscene of the open level (the Cinematics tool's rows) |
+| `game:object/<handle>` | an object of the paired game's stream, as `mirror.objects` writes the handle |
+| `script:`, `rules:`, `pkg:`, `patch:` | parse; not held yet (`indexed: false`) |
+
+The Index is derived from the tags tree alone: each map's manifest says
+which tag files the map reads, and each distinct tag file is read once for
+the tags it references and the raw resources it holds. It is kept as
+`<data>/workspace/index/index.txt`, stamped with the hash of the manifests
+and `extract.toml`, and read again only when the tree changed; otherwise a
+thread builds it (`workspace.status` `index`, per map). While it is not
+ready the three methods answer `NOT_YET` with `data.index`. A tag file that
+does not decode is a line in the Index's problems and a node with no edges.
+
+The edges the Index holds, each walked both ways:
+
+| Edge | From > to | Read from |
+|---|---|---|
+| `uses` | tag > tag | the tag file's references |
+| `holds` | tag > raw | the tag file's raw resources |
+| `in` | tag > map | the manifests |
+
+`node.resolve {address}` answers `{address, kind, exists, indexed}` with
+the canonical address, and by kind: a map's `tags`, `set` and `scenario`; a
+tag's `group`, `path`, `reach` and `variants` (`[{variant, maps}]`, the
+variant the file's name or null for the main file); `map` and `in_map` for
+`@map`; a raw's `held_by`. A well formed address that is not in the tree
+answers `exists: false`; text that is no address is `INVALID_PARAMS`.
+
+`node.links {address, direction?, edge?, limit?}` answers `uses` (out) and
+`used_by` (in) as `{edge: {type: {count, items}}}`: grouped by edge, then
+by the type of the other end (a tag's group, `raw`, `map`), with the first
+`limit` (default 50) addresses of each and the full `count`. A `@map`
+address is that map's copy: its own file's edges, and only the referrers
+the map holds. A map's `used_by.in` is its tags; a raw's `used_by.holds` is
+the tags holding it. A node not in the tree is `REFUSED`.
+
+`node.reach {address}` answers `{exists, maps, count, total}` and, for a
+tag, `variants`: which maps hold it. A map reaches itself; a raw reaches
+the maps of the tags holding it.
+
+```sh
+h2 studio node.resolve '{"address":"tag:weap:objects\\weapons\\battle_rifle\\battle_rifle"}'
+h2 studio node.links '{"address":"map:lockout","limit":5}'
+h2 studio node.reach '{"address":"tag:bitm:objects\\pixels"}'
+```
+
+`node.peek {address, from?}` reads what a click would open
+([frame.md](../frame.md)): the chip, `opens_in`, `in` (maps and variants),
+`here` (`{map, holds}` for the open level, else null), `changed_by`, `edit`,
+`edit_strip` (`{package, maps, scope, level_scoped, applies, of, text}`),
+`actions`. `from` is `level` or `repository`; without it the chain's scope
+(else the open level's) applies. It does not move the chain.
+
+`chain.get` answers `{here, links, cursor, bench, can_back, can_forward,
+global}`: each link has its `chip`, `lens`, `selection` and `scope`; chips
+have no reach while the Index builds. `chain.open {address, lens?,
+selection?, scope?}` is one hop (`REFUSED` for an address not in the tree,
+`INVALID_PARAMS` for a lens the node lacks); `chain.back {to?}` moves back
+one link or to link `to` (`-1`: Here) and closes nothing, `REFUSED` at
+Here; `chain.forward` returns along the links a hop has not dropped.
+
+```sh
+h2 studio chain.open '{"address":"tag:bitm:objects\\pixels","lens":"bytes"}'
+h2 studio chain.back '{}'
+h2 studio node.peek '{"address":"tag:weap:objects\\weapons\\rifle","from":"repository"}'
+```
+
+`node.resolve` and `chain.open` read a `place:`, `cine:` or `game:` address
+from the open level and the paired game (`app/places.rs`): well formed and
+absent (another level, an index past the list, no game) answers
+`exists: false`, and `chain.open` refuses it.
+
+## The test, read-only
+
+Four reads over the nodes above, none of which writes
+([frame.md](../frame.md), "The test"). Each answers a node that is not there
+with `exists: false`; the Index-backed ones answer `NOT_YET` while it builds.
+
+| Method | Answers |
+|---|---|
+| `node.column {address, limit?}` | the Links column: `groups: [{edge, type?, count, items}]`, `items` being chips. Edges: `is a`, `uses`, `holds`, `used by`, `held by`, `in maps`, `placed as`, `live`, `seen in`, `names` |
+| `library.list {text?, type?, map?, origin?, changed?, limit?, offset?}` | every tag of every map, a row each in key order: `address, mark, type, name, group, path, opens_in, maps, variants, in_maps, origin, changed_by, here, actions, chip`; `total` counts the matches. `type` is a mark letter or a group, `origin` is `disc` or `map pack`, `changed` is `none` or `any` |
+| `bench.live {address, limit?}` | the Live lens: `paired`, `tick`, `epoch`, `stale`, `count`, `objects` |
+| `bench.timeline {address, place?}` | one cutscene by `tracks` of calls with ticks, `camera_points`, `titles`, `places` it names, and with `place` the calls that name it in `lit` |
+
+What the Links column holds by node:
+
+| Node | Edges |
+|---|---|
+| tag | the Index's `uses`, `holds`, `used by`, `in maps`; `placed as` (the open level's placements made of it); `live` (the paired game's objects of it) |
+| map | `holds`: its tags, by group |
+| placement | `is a` (its palette tag); `live` (its object in the stream); `seen in` (cutscenes whose calls name it by a scenario object name) |
+| cutscene | `names`: the placements its calls name |
+| live object | `is a`, `placed as`, `held by` (its parent) |
+
+`bench.live` reads the sample the paired session's stream shows (the one
+`mirror.objects` serves), never game memory. A placement answers its object
+(`position`, `forward`, `up`, `velocity`, `speed`, `health: {body, shield}`,
+`parent`, `held_by` the players holding it, `flags`); a tag, every live
+object made from it; a level, `summary: {players, by_type}`; a cutscene,
+whether Studio sent it (`playing`, `playhead`). With no game paired, or one
+on another level (`on_other_level`), `objects` is empty and `note` says why.
+The stream carries no AI state: each object has `ai: null` and
+`missing: ["ai"]`. A node whose live side needs a game method the API lacks (a
+bitmap or material's binding, a sound's instances, an animation's frame, a
+package's patches) answers `supported: false` and `needs` names it. There are
+no acts yet: the lens is read-only.
+
+```sh
+h2 studio node.column '{"address":"place:lockout/weapons/0"}'
+h2 studio library.list '{"type":"B","map":"lockout","limit":20}'
+h2 studio bench.live '{"address":"tag:weap:objects\\weapons\\rifle"}'
+h2 studio bench.timeline '{"address":"cine:lockout/c_intro","place":"place:lockout/weapons/0"}'
+```
+
+Tests: `app::graph::tests` (addresses, resolve, links both ways, reach, the
+Index kept and read again, an unreadable tag),
+`api::tests::nodes_tests`, `chain_tests` and `bench_tests` over an invented
+tree of three maps and of two maps with the invented map open (J1's hops as
+calls, the Live lens over a stubbed stream and cutscene); each method's
+example runs in `every_method_in_methods_has_a_test`.
+
+## Patches
+
+An edit is a patch in the write target's package, else `scratch`
+(docs/tools/workspace/tag-workspace.md, "Patches"; code
+`workspace::patches`, `api/patches.rs`). Nothing here builds.
+
+| Method | Does | Answers |
+|---|---|---|
+| `patches.list {package?}` | the package's patches with where each stands over the maps | `{package, patches: [{id, tag, op, maps, maps_text, on, effect, resolution}], receipt}` |
+| `patches.picker {tag, patch?, maps?}` | the scopes the maps picker offers for a tag (this level, every map that has it, multiplayer, campaign, a list), each with its count, before any is chosen | `{rows: [{key, label, maps, summary, applies, skipped, lacks, variants}], variants, chosen, patch}` |
+| `patches.add {tag, path, value, from?, maps?, package?}` | writes a `set` patch, or updates the one for the same field and maps | `{package, patch, receipt}` |
+| `patches.rescope {id, maps, package?}` | rewrites `maps` | `{package, patch, receipt}` |
+| `patches.revert {id, package?}` | removes the patch | `{reverted, left, receipt}` |
+| `patches.toggle {id, on, package?}` | turns the patch on or off | `{package, patch, receipt}` |
+| `patches.receipt {package?}` | what a build gets, per map: applies, skips, lacks, and the patches that are off | `{receipt, counts}` |
+
+A bad `maps`, a field the tag lacks or a missing param is `INVALID_PARAMS`;
+a patch that is not in the package is `REFUSED`. `node.peek` and the
+bench carry `changed_by` (`pkg (maps)`) and the edit strip's `edited`,
+`live` and `reload`. Tests: `api::tests::patches_tests` over an invented
+tree, and `workspace`'s `patches_tests.rs`.
+
+```sh
+h2 studio patches.add '{"tag":"jpt!:objects\\weapons\\rifle\\damage","path":"damage_lower_bound","value":12.5,"maps":"multiplayer"}'
+h2 studio patches.picker '{"tag":"jpt!:objects\\weapons\\rifle\\damage"}'
+h2 studio patches.rescope '{"id":"p-0001","maps":["lockout"]}'
+```
+
 ## Projects and edit files
 
 A project is a package's `map` item: one map to build from the tree, its
@@ -71,7 +240,6 @@ the data root and the checkout Studio was built from.
 | `project.read {project, closure?}` | resolves a project (a map's name, or a package directory with one map item) without building it or writing anything | `{project, file, package, item, origin, layers, authored, edit_files, edited, kits, scenario_from, lossy, problems}` |
 | `project.build {project}` | builds and writes the map package `<data>/maps/<name>/` with `receipt.json`; the authored layer is kept under `<data>/workspace/generated/` | `{dir, map_id, file, unchanged, took_ms, receipt, cache}`; `cache` is the build cache's `{reused, rebuilt, dropped, changed, laid_out, laid_reused, output_reused}` ([tag-workspace.md](../../../tools/workspace/tag-workspace.md#build-speed)) |
 | `project.play {project}` | refused (`REFUSED`) with no paired game, before anything is built; builds and writes as `project.build`, then calls the paired game's `maps.load {map_id}` | `{dir, map_id, file, unchanged, took_ms, game}` (`game`: `maps.load`'s answer) |
-| `doc.open {project, level?, discard?}` | builds and writes as `project.build`, opens the output as the map; each edit, undo and `doc.save` then writes the map's changes as lines in the project's own edit file, over the lines the build was made with (docs/tools/workspace/tag-workspace.md, "Edits are data") | `{doc, name, log, project: {name, edit_file, dir, map_id, file, unchanged}}`; `doc.save` answers `{saved, project, path, log}` |
 | `edits.list` | every `assets/tag-edits/*.yaml`, then `<data>/workspace/edits/*.yaml` | `{files: [{name, origin, path, entries, tags, problems}]}` |
 | `edits.check {project}` | applies every edit of the project once over its layers | `{project, files, edited, problems: [{file, line, tag, why}], overrides}` |
 | `edits.set {file, tag, path, value, project?}` | writes one `set` line into local file `file`; `project` records the tag's hash as `was` | `{file, path, line, replaced, was}` |
@@ -93,7 +261,6 @@ h2 studio project.read '{"project":"stage","closure":true}'
 h2 studio edits.set '{"file":"tuning","tag":"jpt!:objects\\weapons\\rifle\\damage","path":"damage_lower_bound","value":12.5,"project":"stage"}'
 h2 studio edits.check '{"project":"stage"}'
 h2 studio project.build '{"project":"stage"}'
-h2 studio doc.open '{"project":"stage"}'
 h2 studio project.play '{"project":"stage"}'
 ```
 
@@ -105,7 +272,6 @@ package directory or the id of one under `<data>/packages/`; a tag
 repository is refused by name. Tests: `workspace`'s `edits_tests.rs` and
 `project_tests.rs` (invented trees), and
 `projects_and_edit_files_resolve_over_an_invented_tree`,
-`doc_open_project_opens_the_build_and_edits_are_its_edit_lines` and
 `project_play_needs_a_game_and_loads_the_build_by_its_map_id` in
 `api/tests.rs`; every example runs in
 `every_method_in_methods_has_a_test`, where `project.build` and

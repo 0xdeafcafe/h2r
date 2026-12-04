@@ -122,6 +122,31 @@ fn read_yaw<M: Gm>(m: &M, pc: u32) -> Option<f32> {
     m.u32(pc.wrapping_add(crate::touch_glue::PC_YAW)).map(f32::from_bits).filter(|v| v.is_finite())
 }
 
+/// The biped's body forward for facing `yaw`: level, then made
+/// perpendicular to `up` (a slope) and normalised. Level when `up` is not a
+/// usable vector.
+pub fn body_forward(yaw: f32, up: [f32; 3]) -> [f32; 3] {
+    let level = [yaw.cos(), yaw.sin(), 0.0];
+    let d = level[0] * up[0] + level[1] * up[1] + level[2] * up[2];
+    let f = [level[0] - d * up[0], level[1] - d * up[1], level[2] - d * up[2]];
+    let len = (f[0] * f[0] + f[1] * f[1] + f[2] * f[2]).sqrt();
+    if up.iter().all(|v| v.is_finite()) && len > 1e-3 { [f[0] / len, f[1] / len, f[2] / len] } else { level }
+}
+
+/// Turns the unit's body to face `yaw` at once, at any angle from where it
+/// stood. Retail's facing update turns the body toward the control's facing
+/// at its own rate, and the aim clamp (`cba50`) limits the aim to the body's
+/// frame, so a head or hand yaw far from the body would lag or be clamped;
+/// with the body's forward at the player's yaw the shot goes where the
+/// player looks. `body` is the unit object's body address.
+pub fn face_body<M: Gm>(m: &mut M, body: u32, yaw: f32) -> bool {
+    use guest_layout::object::Object;
+    let (at_up, at_fwd) = (body.wrapping_add(Object::UP.offset), body.wrapping_add(Object::FORWARD.offset));
+    let up = [0, 4, 8].map(|k| m.u32(at_up + k).map_or(f32::NAN, f32::from_bits));
+    let f = body_forward(yaw, up);
+    f.iter().enumerate().all(|(k, v)| m.wr(at_fwd + 4 * k as u32, &v.to_le_bytes()))
+}
+
 /// One live tick against player control record `pc`: reads the game's yaw,
 /// steps `aim`, writes the facing. `None` (and nothing written) when the
 /// record does not read or the write fails.
@@ -488,6 +513,12 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
     crate::grunt_carry_glue::admit(crate::grunt_carry_glue::Admit { tick, adm, rig: out.map(|o| o.rig), camera: Some(camera) });
     let limits = crate::touch_glue::pitch_limits(&*m, pc);
     let out = out.filter(|out| crate::touch_glue::face(&mut *m, pc, out.yaw, out.pitch));
+    // The body follows the facing in the sim, not only the view.
+    if let Some(out) = out
+        && let Ok(Some((_, body))) = guest_layout::view::objects::get(&*m, unit)
+    {
+        face_body(&mut *m, body.addr, out.yaw);
+    }
     let record = Last {
         ticks,
         at: now,
@@ -612,6 +643,44 @@ mod tests {
         assert!((f32_at(&f, crate::touch_glue::PC_YAW) - 1.0).abs() < 1e-3, "seeded from the game's yaw: straight ahead");
         assert_eq!(f32_at(&f, crate::touch_glue::PC_PITCH), 1.0, "clamped to the unit's limit");
         assert!(out.pitch > 1.2, "the raw direction is what the hand asked");
+    }
+
+    /// A head or hand turned `deg` left of the rig (a turn about y, the
+    /// test frame's up).
+    fn turned_about_up(deg: f32) -> [f32; 4] {
+        let a = deg.to_radians() / 2.0;
+        [0.0, a.sin(), 0.0, a.cos()]
+    }
+
+    #[test]
+    fn the_yaw_and_body_follow_a_head_at_any_offset_from_the_rig() {
+        use guest_layout::object::Object;
+        const BODY: u32 = 0x8000;
+        for deg in [0.0f32, 90.0, 170.0, -170.0] {
+            let mut f = record(0.0, 0.0);
+            for (k, v) in [0.0f32, 0.0, 1.0].iter().enumerate() {
+                f.set_u32(BODY + Object::UP.offset + 4 * k as u32, v.to_bits());
+            }
+            let q = turned_about_up(deg);
+            let mut aim = HandAim::new();
+            let out = apply(&mut f, &mut aim, PC, Frame { aim_q: q, head_q: q, ..frame() }, |_, _| None).unwrap();
+            assert!(face_body(&mut f, BODY, out.yaw));
+            let wrote = f32_at(&f, crate::touch_glue::PC_YAW);
+            let pi = std::f32::consts::PI;
+            let off = (wrote + pi).rem_euclid(std::f32::consts::TAU) - pi;
+            assert!((off.abs() - deg.abs().to_radians()).abs() < 1e-2, "{deg}: wrote {wrote}");
+            let g = |k: u32| f32::from_bits(f.u32(BODY + Object::FORWARD.offset + 4 * k).unwrap());
+            let want = crate::aim_hit::facing_dir(wrote, 0.0);
+            assert!((g(0) - want[0]).abs() < 1e-3 && (g(1) - want[1]).abs() < 1e-3 && g(2).abs() < 1e-3, "{deg}: body forward");
+        }
+    }
+
+    #[test]
+    fn a_sloped_body_keeps_its_forward_perpendicular_to_up() {
+        let up = [0.0, -0.5f32.sqrt(), 0.5f32.sqrt()];
+        let f = body_forward(0.0, up);
+        assert!((f[0] * up[0] + f[1] * up[1] + f[2] * up[2]).abs() < 1e-5);
+        assert_eq!(body_forward(1.0, [f32::NAN; 3]), [1f32.cos(), 1f32.sin(), 0.0]);
     }
 
     #[test]

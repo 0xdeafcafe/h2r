@@ -278,8 +278,8 @@ fn apply_immersive_sample(
         }
         let current = input::hand_admit::Sample {
             epoch: next.epoch, id: next.id, head: Some(head), hands,
-            left_grip: next.pad.is_some_and(|p| p.b & input::backend::headset::bit::LEFT_GRIP != 0),
-            right_grip: next.pad.is_some_and(|p| p.b & input::backend::headset::bit::RIGHT_GRIP != 0),
+            left_grip: next.pad.is_some_and(|p| (p.b | p.edge) & input::backend::headset::bit::LEFT_GRIP != 0),
+            right_grip: next.pad.is_some_and(|p| (p.b | p.edge) & input::backend::headset::bit::RIGHT_GRIP != 0),
             rx: next.pad.map(|p| p.rx),
         };
         if motion.is_empty() {

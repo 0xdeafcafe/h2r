@@ -156,6 +156,8 @@ impl Hle {
             tracing_voices: _,
             // Test hook.
             mix_probe: _,
+            // Output thread timing windows: diagnostics, not state.
+            audio_times: _,
         } = self;
         let ds = lock(ds);
         let mut w = Writer::new();

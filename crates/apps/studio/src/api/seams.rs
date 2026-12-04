@@ -123,6 +123,8 @@ pub fn register(api: &mut Api) {
     // and spots, and a pick.
     api.register(Box::new(super::nav_mesh::NavMesh));
     api.register(Box::new(super::jobs::JobApi));
+    // The Links column, the Library, the Live lens and the Timeline (read-only).
+    api.register(Box::new(super::bench::Bench));
     // studio.perf: the window's frame timing (crate::perf).
     api.register(Box::new(super::perf::Perf));
     // ground.status and ground.build: the open map's AI ground

@@ -6,6 +6,7 @@
 //! back to [`App`] as [`Action`]s.
 
 mod bar;
+mod chain_row;
 mod console;
 pub mod interact;
 pub mod browser;
@@ -32,6 +33,7 @@ mod palette;
 mod menu_commands;
 mod history;
 mod package;
+mod patches;
 mod perf_overlay;
 mod play;
 mod playlists;
@@ -248,6 +250,13 @@ impl Studio {
     /// The fonts the shell pushes.
     pub(crate) fn fonts(&self) -> Fonts {
         self.fonts
+    }
+
+    /// Bring the Tags tab in front of the Content browser, as a tag in
+    /// front does (tests reach the disc's tag list through it).
+    #[cfg(test)]
+    pub(crate) fn bring_tags_forward(&mut self) {
+        self.want_tab = Some((MapTab::Tags, MapTab::TRIES));
     }
 
     /// The step of the notice on show, while a slow command is held.
@@ -469,6 +478,7 @@ impl Studio {
         let focus_game = self.focus_game;
         let bar_span = span("ui.bar");
         let bar_command = bar::draw(ui, app, &mut self.play, &self.fonts, &mut actions);
+        bar::chain(ui, app, &self.fonts);
         drop(bar_span);
         let reset = self.dockspace(ui, bar::height());
         self.hint = None;
@@ -524,7 +534,7 @@ impl Studio {
         // hidden, so "shows" is the window's own Hidden flag, not whether
         // its contents ran.
         let want = self.want_tab.map(|(tab, _)| tab);
-        let pending = (scope == Scope::Level).then(|| panels.pending_edits.clone());
+        let pending = (scope == Scope::Level).then(|| panels.patches.clone());
         match scope {
             Scope::Project => {
                 let _t = span("ui.home");
@@ -644,7 +654,7 @@ impl Studio {
             self.want_tab = (!done && tries > 1).then_some((tab, tries - 1));
         }
         if let Some(pending) = &pending {
-            self.play.pending_window(ui, app, pending);
+            self.play.patches_window(ui, app, pending);
         }
         self.previous_surface = Some(surface);
         self.previous_scope = Some(scope);
@@ -856,7 +866,7 @@ impl Studio {
     /// pressed runs the row of the nearest context that has it. A row a
     /// panel runs itself (the nudge keys, edit mode's keymap, a text
     /// field's) is not run here.
-    fn shortcuts(&mut self, ui: &Ui, app: &App, actions: &mut Vec<Action>) {
+    fn shortcuts(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         use shortcuts::Command as C;
         // The game has the keyboard: only the release (the Game panel's
         // Escape) is Studio's (docs/apps/studio/game-view.md, "Input").
@@ -939,6 +949,24 @@ impl Studio {
                 C::Redo => actions.push(Action::Redo),
                 C::Home => actions.push(Action::ShowHome),
                 C::PreviewInGame => actions.push(Action::PreviewInGame(None)),
+                C::Peek => {
+                    app.frame.peek = match app.frame.peek {
+                        Some(_) => None,
+                        None => app
+                            .frame
+                            .hovered
+                            .clone()
+                            .or_else(|| app.frame.chain.current().map(|l| l.address.clone())),
+                    };
+                }
+                // The chain's own hops; a refusal (nothing behind, nothing
+                // ahead) leaves it where it is.
+                C::ChainBack => {
+                    let _ = app.frame.chain.back(None);
+                }
+                C::ChainForward => {
+                    let _ = app.frame.chain.forward();
+                }
                 C::NavBack | C::NavForward => {
                     if app.session.is_open() {
                         actions.push(Action::Navigate(if command == C::NavBack {
@@ -967,6 +995,10 @@ impl Studio {
                     });
                 }
                 C::StepOut => {
+                    // A peek is the innermost thing: Esc closes it first.
+                    if app.frame.peek.take().is_some() {
+                        continue;
+                    }
                     if context == Context::Fields && app.surface() == Surface::Tags {
                         if app.session.is_open() {
                             actions.push(Action::Navigate(NavAction::Back));
@@ -1077,7 +1109,6 @@ impl Studio {
             ) {
                 actions.extend(save);
             }
-            self.window_menu_item(ui, app, ExportMap, actions);
             self.window_menu_item(ui, app, OpenPackage, actions);
             ui.separator();
             menu_action(ui, app, MenuCommand::Quit, None, false, actions);
@@ -1330,7 +1361,7 @@ impl Studio {
     fn tool_file_menu(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         use WindowItem::*;
         let items: &[WindowItem] = match app.surface() {
-            Surface::Hud => &[ExportHud],
+            Surface::Hud => &[],
             Surface::Textures => &[ImportPng, ExportPng],
             Surface::Variants => &[ImportVariant],
             Surface::Playlists => {
@@ -1755,7 +1786,7 @@ impl Studio {
                             for (label, panel) in [
                                 ("Cinematics", "cinematics"),
                                 ("Playtest", "playtest"),
-                                ("Pending changes", "pending_edits"),
+                                ("Patches", "patches"),
                                 ("Render passes", "render-passes"),
                             ] {
                                 if ui.menu_item(label) {
@@ -2085,7 +2116,7 @@ impl Studio {
             match tool {
                 Surface::Scene => {
                     ui.same_line();
-                    if matches!(app.save_target(), SaveTarget::File(_) | SaveTarget::Package(_) | SaveTarget::EditTarget(Some(_)) | SaveTarget::Project { .. }) {
+                    if matches!(app.save_target(), SaveTarget::File(_) | SaveTarget::Package(_) | SaveTarget::EditTarget(Some(_))) {
                         if ui.button(format!("{} Save", icon::SAVE)) {
                             answer = Some(Answer::Save);
                         }

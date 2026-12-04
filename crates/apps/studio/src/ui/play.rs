@@ -852,12 +852,13 @@ pub fn link_icon(tone: LinkTone) -> &'static str {
 }
 
 impl PlayUi {
-    pub fn pending_window(&mut self, ui: &Ui, app: &mut App, key: &WindowKey) {
+    pub fn patches_window(&mut self, ui: &Ui, app: &mut App, key: &WindowKey) {
         use crate::play::Apply;
         let p = &mut self.play;
         let mut action = None;
         let focus = std::mem::take(&mut app.pairing.open_pending);
         ui.window(key).focused(focus).build(|| {
+            super::patches::section(ui, app);
             if !app.pairing.journal.is_empty() {
                 ui.separator_with_text("Already in the game");
                 for c in &app.pairing.journal {
@@ -935,7 +936,7 @@ impl PlayUi {
                 }
             }
             if app.pairing.pending.is_empty() && move_refusal.is_none() {
-                states::panel(ui, app, Panel::Pending);
+                states::panel(ui, app, Panel::Patches);
             }
         });
         const LEAVE: &str = "Unpair from the game?";

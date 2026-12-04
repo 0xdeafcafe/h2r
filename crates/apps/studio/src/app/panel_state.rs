@@ -286,7 +286,7 @@ pub enum Panel {
     Inspector,
     Game,
     RenderPasses,
-    Pending,
+    Patches,
     Log,
     Problems,
     Playtest,
@@ -322,7 +322,7 @@ impl Panel {
         Panel::Inspector,
         Panel::Game,
         Panel::RenderPasses,
-        Panel::Pending,
+        Panel::Patches,
         Panel::Log,
         Panel::Problems,
         Panel::Playtest,
@@ -360,7 +360,7 @@ impl Panel {
             Panel::Inspector => "inspector",
             Panel::Game => "game",
             Panel::RenderPasses => "render-passes",
-            Panel::Pending => "pending_edits",
+            Panel::Patches => "patches",
             Panel::Log => "log",
             Panel::Problems => "problems",
             Panel::Playtest => "playtest",
@@ -403,7 +403,7 @@ impl Panel {
             | Panel::TextureInspector => "Inspector",
             Panel::Game => "Game",
             Panel::RenderPasses => "Render passes",
-            Panel::Pending => "Pending",
+            Panel::Patches => "Patches",
             Panel::Log => "Log",
             Panel::Problems => "Problems",
             Panel::Playtest => "Playtest",
@@ -433,7 +433,7 @@ impl Panel {
                 | Panel::Viewport
                 | Panel::Inspector
                 | Panel::Game
-                | Panel::Pending
+                | Panel::Patches
                 | Panel::Log
                 | Panel::Problems
         )
@@ -454,12 +454,12 @@ impl Panel {
     }
 
     /// Whether a state of `kind` takes the place of the panel's content.
-    /// An empty state does, but for Pending, whose commands stay; so does
+    /// An empty state does, but for Patches, whose commands stay; so does
     /// loading what the variant panels read. A banner (an error, a stale
     /// source, work beside the content) sits above the content.
     pub fn blocked_by(self, kind: Kind) -> bool {
         match kind {
-            Kind::Empty => self != Panel::Pending,
+            Kind::Empty => self != Panel::Patches,
             Kind::Loading => matches!(
                 self,
                 Panel::VariantList | Panel::VariantSettings | Panel::VariantInspector
@@ -475,7 +475,7 @@ impl Panel {
             self,
             Panel::Game
                 | Panel::RenderPasses
-                | Panel::Pending
+                | Panel::Patches
                 | Panel::Log
                 | Panel::Problems
                 | Panel::Playtest
@@ -499,7 +499,7 @@ impl App {
                 } else {
                     vec![P::Browser, P::Scripts, P::Scene, P::Viewport, P::Inspector]
                 };
-                v.extend([P::Playtest, P::Cinematics, P::Pending, P::Game, P::RenderPasses]);
+                v.extend([P::Playtest, P::Cinematics, P::Patches, P::Game, P::RenderPasses]);
                 v
             }
             Scope::Engine => {
@@ -519,7 +519,7 @@ impl App {
                     Surface::Hud => vec![P::HudList, P::HudPreview, P::HudInspector],
                     _ => Vec::new(),
                 };
-                v.extend([P::Pending, P::Game]);
+                v.extend([P::Patches, P::Game]);
                 v
             }
             Scope::Disc => vec![
@@ -528,7 +528,7 @@ impl App {
                 P::Viewport,
                 P::Inspector,
                 P::Bytes,
-                P::Pending,
+                P::Patches,
                 P::Game,
             ],
             Scope::Package => vec![P::Browser, P::Package],
@@ -621,13 +621,16 @@ impl App {
             // The running game's frame graph: the Game panel's link; the
             // panel's own lines cover a game with no tree yet.
             P::RenderPasses => self.panel_state(P::Game),
-            P::Pending => {
-                if !self.pairing.pending.is_empty() || !self.pairing.journal.is_empty() {
+            P::Patches => {
+                if !self.pairing.pending.is_empty()
+                    || !self.pairing.journal.is_empty()
+                    || self.patch_state.shown > 0
+                {
                     State::Ready
-                } else if self.link_paired() {
-                    State::empty("No pending edits: an edit the game has not taken waits here")
                 } else {
-                    State::stale("No game paired: edits wait here once one is")
+                    State::empty(
+                        "No patches: an edit made with a package chosen is a patch here, scoped to the maps it applies to",
+                    )
                 }
             }
             P::Log => {

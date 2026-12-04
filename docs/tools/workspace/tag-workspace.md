@@ -202,22 +202,50 @@ entry made on another hash is refused. A local file is written whole, so
 comments are for files in Git.
 
 Studio's document stays what it is, an open map with a journal and
-undo. What changes is what a save writes: the journal as edit lines in
-the project's edit file, then a build. The scenario tool's placement
-edits are edit lines on the `scnr`.
+undo. What changes is what a save writes: the journal as patches in the
+write target's package (below). The scenario tool's placement edits are
+edit lines on the `scnr`.
 
-`doc.open {project}` builds and writes the project, opens the output as
-the map, and sends the map's edits to the project's own edit file
-(`<data>/workspace/edits/<name>.yaml`, `app/edit_target.rs`):
+### Patches
 
-| Tag | Its lines in the file after each edit, undo and save |
+An edit made with a package chosen is a **patch** in that package's
+`patches.yaml` (`workspace::patches`, `app/patch_store.rs`; the package
+`scratch` takes edits when none is chosen). A patch holds `id` (`p-NNNN`),
+`label`, `tag` (`group:path`), `maps`, `on` and one op: `set` (with the
+`from` it was made over, a guard), `block`, `raw`, `new` or `take`.
+
+`maps` is a class word (`all`, `multiplayer`, `campaign`, `mainmenu`,
+`shared`) or a list of map names, as a package item's `maps`. An edit made
+from the repository applies to every map that has the tag (`all`); one made
+from a level applies to that map, and its row is drawn in the warning
+colour. A patch's scope resolves over the tree before anything is built
+(`patches::resolve`):
+
+| Outcome | When |
 |---|---|
-| not changed in this session | as the file has them |
-| changed | the file's lines from when the build opened, with the document's `set` lines in place of those for the same fields |
+| applies | the map holds the tag and the guard reads as the patch expects |
+| skipped | the map holds the tag but its value is not the `from` (a variant): named with what it holds |
+| lacks | the map has no such tag; counted for a class word or a list, not for `all` |
 
-The build already holds the file's lines, so an undo back to the build's
-bytes leaves the lines it was made with. Opening another map ends it. A
-save writes the lines; it does not build yet.
+The count reads `21 of 23, 2 variants, skipped 05a, 05b: was 6, not in 3
+maps`, and the maps picker shows it for each scope before one is chosen. A
+skip is decided per patch, because the builder's own refusal would turn a
+whole package off for a map. **Rescope** rewrites `maps`; **Revert**
+removes the patch; a patch that is off (`on: false`) lowers to nothing.
+
+`patches::lower` turns the applying patches into the package's items
+(`patches/<id>.yaml`, each with its `maps` and `tag`), and `patches::receipt`
+lists for each map the patches that apply, are skipped or lack the tag, and
+the patches that are off. A `raw` patch scoped to some maps works on a
+resource several maps share because a build is per map: its item names the
+maps, and the build of another map never reads it. A `set`, and a `block`
+on a `scnr`, takes effect live; the other ops need a reload.
+
+Every edit of the document is written through the same journal
+(`edit_target::sync_edit_lines`): the tag's touched lines update or create
+`set` patches, and an undo back to the original removes them. An edit is
+always a patch in a package; there is no project the edits go to quietly,
+and no File > Save or Export map for it.
 
 ### Projects
 

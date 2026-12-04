@@ -233,6 +233,12 @@ pub enum Command {
     Home,
     NavBack,
     NavForward,
+    /// Peek the chip under the mouse (the bench in front's when none is):
+    /// a card, the chain does not move.
+    Peek,
+    /// Back and forward along the chain (docs/apps/studio/frame.md, "Keys").
+    ChainBack,
+    ChainForward,
     PreviewInGame,
     /// The previous or next row of the Scene list.
     RowUp,
@@ -288,11 +294,13 @@ pub const TABLE: &[Shortcut] = &[
     shell(cmd("F"), X::Global, C::Find, "Search the focused panel"),
     shell(cmd("1"), X::Global, C::Home, "Home"),
     shell(cmd("Enter"), X::Global, C::PreviewInGame, "Preview in game"),
+    shell(key("Space"), X::Global, C::Peek, "Peek the chip under the mouse"),
+    shell(cmd("["), X::Global, C::ChainBack, "Back along the chain"),
+    shell(cmd("]"), X::Global, C::ChainForward, "Forward along the chain"),
     panel(key("F5"), X::Global, "Play"),
     panel(shift("F5"), X::Global, "Stop the game"),
     panel(cmd("R"), X::Global, "Run a console command"),
     // A level.
-    shell(shift_cmd("S"), X::Scene, C::ExportMap, "Export the map"),
     shell(alt("Left"), X::Scene, C::NavBack, "Back"),
     shell(alt("Right"), X::Scene, C::NavForward, "Forward"),
     shell(cmd("C"), X::Scene, C::Copy, "Copy the selected placements"),

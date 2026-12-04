@@ -286,6 +286,11 @@ pub fn install(
                 })),
                 "dropped_frames": output.dropped_frames,
                 "last_drop_us": output.last_drop_us,
+                "timing": {
+                    "lock_wait_us": window_json(output.timing.lock_wait),
+                    "prepare_us": window_json(output.timing.prepare),
+                    "completion_us": window_json(output.timing.completion),
+                },
                 "stream": {
                     "starves": stream.starves, "starve_frames": stream.starve_frames,
                     "last_starve_us": last_stream_starve_us
@@ -298,6 +303,10 @@ pub fn install(
         }))
     });
     Ok(())
+}
+
+fn window_json(w: dsound::timing::WindowStats) -> Value {
+    json!({ "count": w.count, "p50": w.p50_us, "p95": w.p95_us, "max": w.max_us })
 }
 
 fn validate_params(params: &Value) -> Result<(), RpcError> {

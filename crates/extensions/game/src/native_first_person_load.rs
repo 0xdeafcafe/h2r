@@ -172,7 +172,7 @@ pub fn spawn_worker(
                 crate::vr_grip_package::install(std::path::Path::new(crate::vr_grip_package::DIR));
                 Arc::make_mut(&mut set).weapon_grips = opened.map.tags().iter()
                     .filter(|t| t.group.0 == *b"weap")
-                    .filter_map(|t| Some((t.id.0 as u16, native_render::hand_pose::stock_grip(t.name.as_deref()?)?)))
+                    .filter_map(|t| Some((t.id.0 as u16, native_render::hand_pose::stock_or_typical(t.name.as_deref()?))))
                     .collect();
                 // The weapons this load names, for the live grip edit
                 // (`vr.grip.set`): the path resolves to the datum here.

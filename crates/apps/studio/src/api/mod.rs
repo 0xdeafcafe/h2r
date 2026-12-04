@@ -58,6 +58,7 @@ mod slot_art;
 mod markers;
 mod tool_options;
 mod markers_check;
+mod bench;
 mod mirror;
 pub(crate) mod models;
 mod nav;
@@ -102,6 +103,9 @@ mod variants;
 mod view;
 mod voice;
 mod voice_clone;
+mod nodes;
+mod chain;
+mod patches;
 mod workspace;
 
 #[cfg(test)]
@@ -436,7 +440,7 @@ pub const METHODS: &[MethodDef] = &[
         m::WORKSPACE_STATUS,
         "The tag workspace: the tree (root, maps, lossy counts), the plan's stale parts, an extraction in progress, the last one's outcome, the sizes of everything it holds, and whether the start page shows",
         "{}",
-        r#"{"root":"path","has_tree":"boolean","tree":"{maps,mappack_maps,tags,lossy,refused,variants,extractor,format}|null","disc":"path|null","mappack":"path|null","stale":"{reset,maps:[{map,set,why,groups}]}|null","extracting":"{disc,mappack,root,maps_total,maps_done,last}|null","last":"object|{error}|null","sizes":"{tree,layers,projects,outputs,total}","start_page":"boolean"}"#,
+        r#"{"root":"path","has_tree":"boolean","tree":"{maps,mappack_maps,tags,lossy,refused,variants,extractor,format}|null","disc":"path|null","mappack":"path|null","stale":"{reset,maps:[{map,set,why,groups}]}|null","extracting":"{disc,mappack,root,maps_total,maps_done,last}|null","last":"object|{error}|null","sizes":"{tree,layers,projects,outputs,total}","index":"{state:none|building|ready|failed,maps_done?,maps_total?,maps?,tags?,files?,problems?,error?}","start_page":"boolean"}"#,
         "null",
     ),
     def(
@@ -454,6 +458,111 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"dry_run": true}"#,
     ),
     def(
+        m::NODE_RESOLVE,
+        "The graph's node at an address (docs/apps/studio/agent-api/agent-api-workspace.md, \"The graph\"): `map:<stem>`, `tag:<group>:<path>`, `tag:<group>:<path>@<map>` (one map's copy), `tag:<group>:<path>#<part>`, `raw:<sha256>`. Read from the Index over the tags tree, which is built on a thread on first use (NOT_YET with its progress until it is ready; workspace.status has it under `index`). An address that is well formed and not in the tree answers `exists: false`; text that is no address is INVALID_PARAMS. `address` is the canonical text. A tag answers its `variants` (each copy, as the file name or null, with the maps reading it); `place:`, `cine:`, `script:`, `rules:`, `pkg:`, `patch:` and `game:` parse, answer `indexed: false` and are not held yet",
+        r#"{"address":"string"}"#,
+        r#"{"address":"string","kind":"map|tag|resource|raw|place|cine|script|rules|pkg|patch|game","exists":"boolean","indexed":"boolean","group?":"string","path?":"string","map?":"string","part?":"string","part_checked?":"boolean","in_map?":"boolean","variants?":"[{variant,maps}]","reach?":"integer","tags?":"integer","scenario?":"string|null","set?":"string","held_by?":"integer","note?":"string"}"#,
+        r#"{"address":"map:alpha"}"#,
+    ),
+    def(
+        m::NODE_LINKS,
+        "A node's edges, both ways (docs/apps/studio/agent-api/agent-api-workspace.md, \"The graph\"): `uses` is what it points at, `used_by` what points at it, each grouped by edge (`uses` tag to tag, `holds` tag to raw resource, `in` tag to map) then by the type of the other end (a tag's group, `raw`, `map`), as `{count, items}` with the first `limit` addresses of each. A tag address with `@<map>` is that map's copy: its own file's edges, and the referrers that map holds. A map's `used_by.in` is its tags; a raw's `used_by.holds` is the tags holding it",
+        r#"{"address":"string","direction?":"uses|used_by|both","edge?":"uses|holds|in","limit?":"integer (per group; default 50)"}"#,
+        r#"{"address":"string","uses?":"{edge:{type:{count,items:[address]}}}","used_by?":"{edge:{type:{count,items:[address]}}}"}"#,
+        r#"{"address":"map:alpha","limit":5}"#,
+    ),
+    def(
+        m::NODE_REACH,
+        "Which maps hold a node (docs/apps/studio/agent-api/agent-api-workspace.md, \"The graph\"): a tag's maps, with its copies (`variants`: the file as its name or null for the main file, and the maps reading it); a map is its own reach; a raw resource's maps are those of the tags holding it. `count` of `total` maps in the tree. A node not in the tree is `exists: false` with no maps",
+        r#"{"address":"string"}"#,
+        r#"{"address":"string","exists":"boolean","maps":"[string]","count":"integer","total":"integer","variants?":"[{variant,maps}]"}"#,
+        r#"{"address":"tag:weap:objects\\weapons\\rifle"}"#,
+    ),
+    def(
+        m::NODE_PEEK,
+        "What a click on a node would open, read without moving the chain (docs/apps/studio/frame.md, \"Peek\"): its chip, the bench it opens in, where it is (`in`: maps and variants), whether the open level holds it (`here`), who changes it, and the edit strip an edit would use. `from` is `level` or `repository` (the chain's own scope when omitted). Needs the Index like node.resolve (NOT_YET while it builds); a node that is well formed and not in the tree peeks with `reach: null`",
+        r#"{"address":"string","from?":"level|repository"}"#,
+        r#"{"address":"string","mark":"string","type":"string","name":"string","path":"string|null","group":"string|null","opens_in":"string","in":"string","here":"{map,holds}|null","origin":"string","changed_by":"[string]","edit":"string|null","edit_strip":"{package,maps,scope,level_scoped,applies,of,text}|null","chip":"Chip","actions":"[string]","thumb":"boolean"}"#,
+        r#"{"address":"tag:bitm:objects\\pixels"}"#,
+    ),
+    def(
+        m::CHAIN_GET,
+        "The chain (docs/apps/studio/frame.md, \"Chain\"): Here (the open level, or none) then each hop with its chip, bench lens, selection and edit scope; `cursor` is the link whose bench shows (null: Here alone). Chips carry no reach until the Index is ready; the global bar's parts are under `global`",
+        "{}",
+        r#"{"here":"{map|null}","links":"[{index,address,chip,lens,selection,scope}]","cursor":"integer|null","bench":"{index,address,chip,lens,selection,scope,edit_strip}|null","can_back":"boolean","can_forward":"boolean","global":"{edit_target,package_default,game}"}"#,
+        "{}",
+    ),
+    def(
+        m::PATCHES_LIST,
+        "The write target's patches (docs/apps/studio/tag-workspace.md, \"Patches\"): each with its id, label, tag, op, `maps` (a class word or a list), `on`, whether it is `live` or needs a `reload`, and where it stands over the maps (`resolution`: how many apply, the variants, the maps its guard skips with why, the maps that lack the tag, and the count line). `package` is the write target, else `scratch`",
+        r#"{"package?":"string"}"#,
+        r#"{"package":"string","patches":"[{id,label,tag,op,maps,maps_text,on,effect,resolution?:{applies,of,variants,skipped:[{map,why}],lacks,summary,effect}}]"}"#,
+        r#"{"package":"kit-test"}"#,
+    ),
+    def(
+        m::PATCHES_PICKER,
+        "The maps picker's counts for a tag, computed before anything is written: one row each for this level (when one is open), every map that has the tag, multiplayer and campaign, and the list in `maps` (as `choose`): how many maps apply, how many variants, the maps the guard skips (and the field's value there), the maps that lack the tag. The counts are for `patch`, else the write target's first patch of the tag, else a probe with no guard. Needs the Index (NOT_YET while it builds)",
+        r#"{"tag":"string","package?":"string","patch?":"string","maps?":"string|[string]"}"#,
+        r#"{"tag":"string","package":"string","patch":"string|null","rows":"[{key,label,maps,applies,of,variants,skipped,lacks,summary,effect}]","chosen":"string|null","variants":"[{variant,count,maps}]","effect":"string"}"#,
+        r#"{"tag":"weap:objects\\weapons\\rifle","package":"kit-test"}"#,
+    ),
+    def(
+        m::PATCHES_ADD,
+        "Write one field as a `set` patch in the write target (else `scratch`), over `maps` (a class word or a list of map names; omitted: the bench's scope, the open level only, else every map that has the tag). The same field of the same maps updates its patch. `from` is the value the field must hold for the patch to apply (a map that holds another value keeps it, and the receipt says why). REFUSED for a field the tag's definition lacks; the package's items are rebuilt behind",
+        r#"{"tag":"string","path":"string","value":"any","from?":"any","maps?":"string|[string]","package?":"string","label?":"string"}"#,
+        r#"{"package":"string","patch":"{id,tag,op,maps,on,effect,resolution}|null","receipt":"{maps,applies,skips,off}"}"#,
+        r#"{"tag":"itmc:objects\\test\\example_kit","path":"respawn_time","value":12,"maps":["alpha"],"package":"kit-test"}"#,
+    ),
+    def(
+        m::PATCHES_RESCOPE,
+        "Rewrite the `maps` of a patch: widen or narrow it later. The edit is not redone; the maps it leaves return to what the layers below give, and the package's items are rebuilt behind",
+        r#"{"id":"string","maps":"string|[string]","package?":"string"}"#,
+        r#"{"package":"string","patch":"{id,tag,op,maps,on,effect,resolution}|null","receipt":"{maps,applies,skips,off}"}"#,
+        r#"{"id":"p-0001","maps":["beta"],"package":"kit-test"}"#,
+    ),
+    def(
+        m::PATCHES_REVERT,
+        "Take a patch out of the write target: its maps return to what the layers below give. Any patch reverts at any time",
+        r#"{"id":"string","package?":"string"}"#,
+        r#"{"package":"string","reverted":"{id,tag,op,maps,on,effect}|null","left":"integer","receipt":"{maps,applies,skips,off}"}"#,
+        r#"{"id":"p-0001","package":"kit-test"}"#,
+    ),
+    def(
+        m::PATCHES_TOGGLE,
+        "Turn a patch on or off; off, it applies to no map and the receipt lists it under `off`",
+        r#"{"id":"string","on":"boolean","package?":"string"}"#,
+        r#"{"package":"string","patch":"{id,tag,op,maps,on,effect,resolution}|null","receipt":"{maps,applies,skips,off}"}"#,
+        r#"{"id":"p-0001","on":false,"package":"kit-test"}"#,
+    ),
+    def(
+        m::PATCHES_RECEIPT,
+        "The build receipt of a package's patches: for each map the patches that apply (`applies`), those its guard skips (`skips`, with why) and those whose tag it lacks (`lacks`), and the patches that are off. Computed from the same resolution the items are lowered from, so it lists what the build gets",
+        r#"{"package?":"string"}"#,
+        r#"{"package":"string","counts":"{maps,applies,skips,off}","receipt":"{maps:{map:{applies:[string],skips:[{patch,why}],lacks:[string]}},off:[string]}"}"#,
+        r#"{"package":"kit-test"}"#,
+    ),
+    def(
+        m::CHAIN_OPEN,
+        "One hop: add a link for `address` and show its bench (the same address as the bench shows only updates its `lens` and `selection`). `lens` is `primary` or, on a tag, fields, bytes, live, patches. The scope of the link's edits is `scope` (`level`: the open level only, `repository`: every map), else the bench in front's, else the open level's when the hop starts at Here. REFUSED for an address not in the tree (an address of a kind the Index does not hold yet is taken as is); needs the Index (NOT_YET while it builds)",
+        r#"{"address":"string","lens?":"string","selection?":"string","scope?":"level|repository"}"#,
+        r#"{"hopped":"boolean","cursor":"integer","link":"{index,address,chip,lens,selection,scope}"}"#,
+        r#"{"address":"tag:weap:objects\\weapons\\rifle"}"#,
+    ),
+    def(
+        m::CHAIN_BACK,
+        "Back along the chain: one link, or to link `to` (-1 for Here). Nothing closes: the links stay and chain.forward returns; the bench of the link reached shows with the lens and selection it was left in. REFUSED at Here",
+        r#"{"to?":"integer (a link index behind the cursor, or -1 for Here)"}"#,
+        r#"{"cursor":"integer|null","bench":"link|null"}"#,
+        "{}",
+    ),
+    def(
+        m::CHAIN_FORWARD,
+        "One link forward after a back (Cmd+]). REFUSED with none ahead",
+        "{}",
+        r#"{"cursor":"integer","bench":"link"}"#,
+        "{}",
+    ),
+    def(
         m::DOC_LIST,
         "Every document: each tool's, then each open tag tab's (its own undo stack); open, its name, dirty, undo and redo",
         "{}",
@@ -462,16 +571,16 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::DOC_OPEN,
-        "Open a document: a map of the source (or a .map path), a package, a project (built and written as project.build does, then its output opened; the map's edits are then lines in the project's own edit file <data>/workspace/edits/<name>.yaml), a variant (built-in, saved or new) or a playlist file (a path, default or blank). Refused over unsaved edits unless discard",
-        r#"{"map?":"string","path?":"string","package?":"string","project?":"string (a map's name, <package>/<level>, or a package directory with one map item)","level?":"string (with project: the package's level, a map item's name)","variant?":{"builtin?":"integer","saved?":"integer","new?":"string (slayer, ctf, ...)","script?":"string (a starter's name from rules.get, or open)"},"playlists?":"string (a path, default or blank)","discard?":"boolean"}"#,
-        r#"{"doc":"string","name":"string|null","log":"[string]","project?":"{name,edit_file,dir,map_id,file,unchanged}"}"#,
+        "Open a document: a map of the source (or a .map path), a package, a variant (built-in, saved or new) or a playlist file (a path, default or blank). Refused over unsaved edits unless discard",
+        r#"{"map?":"string","path?":"string","package?":"string","variant?":{"builtin?":"integer","saved?":"integer","new?":"string (slayer, ctf, ...)","script?":"string (a starter's name from rules.get, or open)"},"playlists?":"string (a path, default or blank)","discard?":"boolean"}"#,
+        r#"{"doc":"string","name":"string|null","log":"[string]"}"#,
         r#"{"map":"example"}"#,
     ),
     def(
         m::DOC_SAVE,
-        "Save a variant, rules script or playlist as an item of the edit target (NO_TARGET when unset). Save a map to its destination or record its edit lines in the edit target (a project's build: in the project's own edit file)",
+        "Save a variant, rules script or playlist as an item of the edit target (NO_TARGET when unset). Save a map to its destination or record its edits in the edit target as patches",
         r#"{"doc?":"map|variant|rules|playlists (default: the tool shown)"}"#,
-        r#"{"saved":"boolean","path?":"string","bytes?":"integer","edit_target?":"string","project?":"string","log?":"[string]","reload?":"object|null"}"#,
+        r#"{"saved":"boolean","path?":"string","bytes?":"integer","edit_target?":"string","log?":"[string]","reload?":"object|null"}"#,
         r#"{"doc":"map"}"#,
     ),
     def(
@@ -1156,6 +1265,9 @@ impl Api {
             }
             "ui" => ui_screens::call(app, method, &p),
             "workspace" => workspace::call(app, method, &p),
+            "node" => nodes::call(app, method, &p),
+            "chain" => chain::call(app, method, &p),
+            "patches" => patches::call(app, method, &p),
             "view" => self.view(app, method, &p),
             _ => Err(err(code::METHOD_NOT_FOUND, format!("no method {method}"))),
         }

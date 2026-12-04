@@ -148,6 +148,33 @@ pub mod method {
     pub const WORKSPACE_EXTRACT: &str = "workspace.extract";
     pub const WORKSPACE_IMPORT: &str = "workspace.import";
     pub const WORKSPACE_PRUNE: &str = "workspace.prune";
+    // The graph: node addresses and the Index over the tree (api/nodes.rs).
+    pub const NODE_RESOLVE: &str = "node.resolve";
+    pub const NODE_LINKS: &str = "node.links";
+    pub const NODE_REACH: &str = "node.reach";
+    // The frame: the chain of hops, and what a click would open (api/chain.rs,
+    // api/nodes.rs; docs/apps/studio/frame.md).
+    pub const NODE_PEEK: &str = "node.peek";
+    pub const CHAIN_GET: &str = "chain.get";
+    pub const CHAIN_OPEN: &str = "chain.open";
+    pub const CHAIN_BACK: &str = "chain.back";
+    pub const CHAIN_FORWARD: &str = "chain.forward";
+    // The test, read-only: a node's Links column, the Library, the Live lens
+    // and the Timeline (api/bench.rs; docs/apps/studio/frame.md).
+    pub const NODE_COLUMN: &str = "node.column";
+    pub const LIBRARY_LIST: &str = "library.list";
+    pub const BENCH_LIVE: &str = "bench.live";
+    pub const BENCH_TIMELINE: &str = "bench.timeline";
+    // Scoped patches: the write target's list, the maps picker's counts,
+    // rescope, revert, toggle and the build receipt (api/patches.rs;
+    // docs/apps/studio/tag-workspace.md, "Patches").
+    pub const PATCHES_LIST: &str = "patches.list";
+    pub const PATCHES_PICKER: &str = "patches.picker";
+    pub const PATCHES_ADD: &str = "patches.add";
+    pub const PATCHES_RESCOPE: &str = "patches.rescope";
+    pub const PATCHES_REVERT: &str = "patches.revert";
+    pub const PATCHES_TOGGLE: &str = "patches.toggle";
+    pub const PATCHES_RECEIPT: &str = "patches.receipt";
     // The workspace's projects and edit files (docs/tools/workspace/tag-workspace.md,
     // "Projects", "Edits are data"; api/projects.rs).
     pub const PROJECT_LIST: &str = "project.list";

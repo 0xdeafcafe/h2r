@@ -136,6 +136,32 @@ pub fn loose_hash(tag: &LooseTag) -> Sha256 {
     Sha256::of(&tags::defs::canonical(tag))
 }
 
+/// A `set` line for `path` of `tag` (`<group>:<path>`), checked as
+/// [`set_line`] checks it: the group has a definition, the path is one of
+/// its fields and, when it names no element, the value is one the field
+/// takes.
+pub fn checked_line(tag: &str, path: &str, value: &serde_json::Value) -> Result<SetLine, String> {
+    let (group, _) = parse_group_ref(tag)?;
+    let def = def_of(group)?;
+    field_of(def, path).map_err(|why| format!("set {path:?}: {why}"))?;
+    let line = SetLine::from_json(path, value)?;
+    if !path.contains('[') {
+        let mut rec = default_record(def);
+        change(def, &mut rec, &[], &[(path, &line.value)])?;
+    }
+    Ok(line)
+}
+
+/// Whether `tag` holds the value `line`'s `from` names: `Ok(None)` when it
+/// does (or the line names none), `Ok(Some(text))` with what the field
+/// holds when it does not. The guard of a patch's `set`
+/// ([`crate::patches`]).
+pub fn guard(tag: &LooseTag, line: &SetLine) -> Result<Option<String>, String> {
+    let def = def_of(tag.key.group)?;
+    let rec = decode(def, tag).map_err(|e| format!("reading the tag: {e}"))?;
+    crate::edit::guard_value(def, &rec, line)
+}
+
 /// Whether `name` can name a local edit file (or a project): letters,
 /// digits, `_` and `-`, at most 64.
 pub fn is_plain_name(name: &str) -> bool {

@@ -384,10 +384,8 @@ pub fn fields(
     if let Some(map) = app.shown_map_name().or_else(|| app.session.map_name()) {
         ui.label_text("Reading from", map);
         if app.browsing().is_none() {
-            if let Some((project, _)) = app.edit_project() {
-                ui.text_wrapped(format!("Edits go to {project}."));
-            } else if let Some(package) = app.edit_target() {
-                ui.text_wrapped(format!("Field edits go to {package} for {map} only."));
+            if let Some(package) = app.edit_target() {
+                ui.text_wrapped(format!("Field edits go to {package} as patches for {map}: the Patches list rescopes them."));
             } else {
                 ui.text_wrapped("Choose a local package when you make your first field edit.");
             }
@@ -761,7 +759,7 @@ pub(crate) fn link_lines(link: fields::Link) -> &'static [&'static str] {
     match link {
         fields::Link::Off => &["Changes are saved with the map."],
         fields::Link::Viewing => {
-            &["Game connected, viewing. Changes wait in Pending until you turn Edit on."]
+            &["Game connected, viewing. Changes wait in Patches until you turn Edit on."]
         }
         fields::Link::Editing => &[
             "Game connected. Changes are sent as you make them.",

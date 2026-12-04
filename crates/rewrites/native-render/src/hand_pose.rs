@@ -4,7 +4,7 @@ mod defaults;
 mod edit;
 pub mod package;
 mod placement;
-pub use defaults::{MEASURED_WEAPONS, measured_grip, set_packaged_grips, stock_grip};
+pub use defaults::{ALIASED_WEAPONS, MEASURED_WEAPONS, TYPICAL_FIST_CM, UNMEASURED_WEAPONS, measured_grip, set_packaged_grips, stock_grip, stock_or_typical, typical_grip};
 pub use edit::{Applied, Refusal, Request, Status, applied as grip_applied, pin as pin_grip, publish_map as publish_weapons, reset as reset_grip, set as set_grip, status as grip_status};
 pub use placement::{place, Anchors, ArmPolicy, Grip, Kind, LeftGun, Placement, Side};
 
@@ -505,6 +505,54 @@ mod tests {
             }
             assert!(Kind::Body.drawn(place(&cam, Anchors::root(Some(&source)), None, tracked, &grip).as_ref()));
         }
+    }
+
+    #[test]
+    fn the_shoulders_and_base_are_hidden_for_any_arm_pose_and_the_forearms_and_hands_stay() {
+        let cam = camera([0.; 3], [1., 0., 0.]);
+        let names = ["base", "l_upperarm", "l_forearm", "l_hand", "r_upperarm", "r_forearm", "r_hand", "r_finger_low", "camera_control"];
+        let sides = names.map(Side::from_node_name);
+        let body = [true, true, false, false, true, false, false, false, false];
+        assert_eq!(sides[8], None);
+        let section: Vec<u8> = (0..names.len() as u8).collect();
+        let one = [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.]];
+        // Whatever the controller does (aimed up, behind, rolled over) and
+        // whichever arm policy the grip has, the body never draws.
+        for forward in [[1., 0., 0.], [0., 0., 1.], [-1., 0., 0.], [0., -1., 0.2]] {
+            for up in [[0., 0., 1.], [0., 1., 0.], [0., 0., -1.]] {
+                for policy in [ArmPolicy::Rigid, ArmPolicy::Hide, ArmPolicy::HideUntracked] {
+                    let hand = GunHand { offset: [0.1, -0.2, 0.3], forward, up };
+                    let grip = Grip { left_arm: policy, right_arm: policy, ..Grip::default() };
+                    let p = place(&cam, Anchors::root(Some(&NodeMatrix::IDENTITY)), Some(&hand), true, &grip);
+                    let Some(p) = p else { continue };
+                    let mut nodes = [NodeMatrix::IDENTITY; 9];
+                    p.move_nodes(Kind::Arms, &mut nodes, &sides);
+                    let mut rows = one.repeat(9);
+                    p.move_rows(Kind::Arms, &mut rows, &sides, &section);
+                    // Both hands are tracked here, so only `Hide` hides an arm.
+                    for i in 0..9 {
+                        let hidden = body[i] || (sides[i].is_some() && policy == ArmPolicy::Hide);
+                        assert_eq!(nodes[i].scale == 0., hidden, "{} {policy:?}", names[i]);
+                        assert_eq!(rows[3 * i] == [0., 0., 0., p.grip[0]], hidden, "{} {policy:?}", names[i]);
+                    }
+                    // The weapon and other bodies are not arms nodes.
+                    let mut gun = [NodeMatrix::IDENTITY];
+                    p.move_nodes(Kind::RightWeapon, &mut gun, &[Some(Side::LeftUpper)]);
+                    assert_ne!(gun[0].scale, 0.);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn upperarm_and_base_names_are_body_and_the_rest_keep_their_side() {
+        assert_eq!(Side::from_node_name("l_upperarm"), Some(Side::LeftUpper));
+        assert_eq!(Side::from_node_name("r_upperarm"), Some(Side::RightUpper));
+        assert_eq!(Side::from_node_name("base"), Some(Side::Base));
+        assert_eq!(Side::from_node_name("l_forearm"), Some(Side::Left));
+        assert_eq!(Side::from_node_name("r_hand"), Some(Side::Right));
+        assert!(Side::LeftUpper.is_left() && !Side::RightUpper.is_left());
+        assert!(Side::Base.is_body() && !Side::Left.is_body());
     }
 
     #[test]

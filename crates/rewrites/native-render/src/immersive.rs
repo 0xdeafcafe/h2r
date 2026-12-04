@@ -511,6 +511,52 @@ pub fn stream_warp(sample: &Sample, render: (u32, u32)) -> gfx::foveation::Warp 
     gfx::foveation::Warp::new(render, encoded)
 }
 
+/// When the GPU finished and the map callback fired for the eye readback
+/// of one pose id, as `gfx::readback::ReadStage`s the eye reader reports.
+#[cfg(feature = "gpu")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ReadTimes {
+    pub gpu_done: Option<std::time::Instant>,
+    pub mapped: Option<std::time::Instant>,
+}
+
+#[cfg(feature = "gpu")]
+static READ_TIMES: Mutex<std::collections::VecDeque<(u64, ReadTimes)>> = Mutex::new(std::collections::VecDeque::new());
+
+/// Reads whose times are kept until taken.
+#[cfg(feature = "gpu")]
+const READ_TIMES_KEPT: usize = 16;
+
+/// Notes one stage of the eye read for `pose_id` ([`take_read_times`]).
+#[cfg(feature = "gpu")]
+pub(crate) fn note_read_stage(stage: gfx::readback::ReadStage, pose_id: u64, at: std::time::Instant) {
+    use gfx::readback::ReadStage;
+    let mut times = READ_TIMES.lock().unwrap_or_else(|e| e.into_inner());
+    let at_pose = match times.iter().position(|(id, _)| *id == pose_id) {
+        Some(at) => at,
+        None => {
+            if times.len() >= READ_TIMES_KEPT {
+                times.pop_front();
+            }
+            times.push_back((pose_id, ReadTimes::default()));
+            times.len() - 1
+        }
+    };
+    let entry = &mut times[at_pose].1;
+    match stage {
+        ReadStage::GpuDone => entry.gpu_done = Some(at),
+        ReadStage::Mapped => entry.mapped = Some(at),
+    }
+}
+
+/// The stage times of the eye read for `pose_id`, once (the frame writer's
+/// answer asks as the frame is fed).
+#[cfg(feature = "gpu")]
+pub fn take_read_times(pose_id: u64) -> ReadTimes {
+    let mut times = READ_TIMES.lock().unwrap_or_else(|e| e.into_inner());
+    times.iter().position(|(id, _)| *id == pose_id).and_then(|at| times.remove(at)).map(|(_, t)| t).unwrap_or_default()
+}
+
 /// The exact draw a readback is answering on this worker.
 pub fn answered_draw() -> Option<Drawn> {
     ANSWERING.with(std::cell::Cell::get)

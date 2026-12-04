@@ -1,0 +1,140 @@
+//! `chain.get`, `chain.open`, `chain.back`, `chain.forward` and `node.peek`
+//! over the graph's invented tree of three maps (`app::graph::tests`).
+
+use super::*;
+use crate::app::graph::tests::{Temp as GraphTemp, tree};
+
+fn ready(t: &GraphTemp) -> (App, Api) {
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    tree(&app.tags_root());
+    app.start_index();
+    app.wait_index();
+    (app, Api::new())
+}
+
+const RIFLE: &str = "tag:weap:objects\\weapons\\rifle";
+const PIXELS: &str = "tag:bitm:objects\\pixels";
+
+#[test]
+fn the_chain_starts_at_here_and_grows_one_hop_at_a_time() {
+    let t = GraphTemp::new("chain-grow");
+    let (mut app, mut api) = ready(&t);
+    let v = call(&mut api, &mut app, m::CHAIN_GET, json!({}));
+    assert_eq!(v["links"], json!([]));
+    assert_eq!((v["cursor"].clone(), v["bench"].clone()), (Value::Null, Value::Null));
+    assert_eq!(v["here"]["map"], Value::Null);
+    assert_eq!(v["global"]["package_default"], "scratch");
+
+    let v = call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": RIFLE}));
+    assert_eq!((v["hopped"].clone(), v["cursor"].clone()), (json!(true), json!(0)));
+    assert_eq!(v["link"]["chip"]["mark"], "T");
+    call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": PIXELS, "lens": "bytes", "selection": "image/0"}));
+
+    let v = call(&mut api, &mut app, m::CHAIN_GET, json!({}));
+    assert_eq!(v["links"].as_array().unwrap().len(), 2);
+    assert_eq!(v["cursor"], 1);
+    assert_eq!(v["bench"]["address"], PIXELS);
+    assert_eq!(v["bench"]["lens"], "bytes");
+    assert_eq!(v["bench"]["chip"]["text"], "[B] pixels > Pixels  3 maps  disc  changed by: none");
+    assert_eq!(v["bench"]["edit_strip"]["of"], 3);
+    assert_eq!((v["can_back"].clone(), v["can_forward"].clone()), (json!(true), json!(false)));
+
+    // The same address again updates the bench and adds no link.
+    let v = call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": PIXELS, "lens": "fields"}));
+    assert_eq!((v["hopped"].clone(), v["cursor"].clone()), (json!(false), json!(1)));
+
+    // Refusals: not in the tree, no such lens, a lens a tag-less node lacks.
+    assert_eq!(
+        api.call(&mut app, m::CHAIN_OPEN, json!({"address": "map:nowhere"})).unwrap_err().code,
+        code::REFUSED
+    );
+    assert_eq!(
+        code_of(api.call(&mut app, m::CHAIN_OPEN, json!({"address": PIXELS, "lens": "x"}))),
+        code::INVALID_PARAMS
+    );
+    assert_eq!(
+        code_of(api.call(&mut app, m::CHAIN_OPEN, json!({"address": "map:alpha", "lens": "bytes"}))),
+        code::INVALID_PARAMS
+    );
+}
+
+#[test]
+fn back_restores_the_link_as_it_was_left_and_forward_returns() {
+    let t = GraphTemp::new("chain-back");
+    let (mut app, mut api) = ready(&t);
+    call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": RIFLE, "lens": "fields", "selection": "magazine"}));
+    call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": PIXELS}));
+
+    let v = call(&mut api, &mut app, m::CHAIN_BACK, json!({}));
+    assert_eq!(v["cursor"], 0);
+    assert_eq!(v["bench"]["address"], RIFLE);
+    assert_eq!((v["bench"]["lens"].clone(), v["bench"]["selection"].clone()), (json!("fields"), json!("magazine")));
+    // Nothing closed.
+    let g = call(&mut api, &mut app, m::CHAIN_GET, json!({}));
+    assert_eq!(g["links"].as_array().unwrap().len(), 2);
+    assert_eq!(g["can_forward"], true);
+
+    // Back to Here, by index; then there is nothing behind.
+    let v = call(&mut api, &mut app, m::CHAIN_BACK, json!({"to": -1}));
+    assert_eq!((v["cursor"].clone(), v["bench"].clone()), (Value::Null, Value::Null));
+    assert_eq!(api.call(&mut app, m::CHAIN_BACK, json!({})).unwrap_err().code, code::REFUSED);
+
+    let v = call(&mut api, &mut app, m::CHAIN_FORWARD, json!({}));
+    assert_eq!(v["cursor"], 0);
+    call(&mut api, &mut app, m::CHAIN_FORWARD, json!({}));
+    assert_eq!(api.call(&mut app, m::CHAIN_FORWARD, json!({})).unwrap_err().code, code::REFUSED);
+
+    // A hop from a link behind the end drops what lay past it.
+    call(&mut api, &mut app, m::CHAIN_BACK, json!({"to": 0}));
+    call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": "map:gamma"}));
+    let g = call(&mut api, &mut app, m::CHAIN_GET, json!({}));
+    let addresses: Vec<&str> = g["links"].as_array().unwrap().iter().map(|l| l["address"].as_str().unwrap()).collect();
+    assert_eq!(addresses, [RIFLE, "map:gamma"]);
+}
+
+#[test]
+fn node_peek_reads_without_moving_the_chain() {
+    let t = GraphTemp::new("chain-peek");
+    let (mut app, mut api) = ready(&t);
+    let v = call(&mut api, &mut app, m::NODE_PEEK, json!({"address": PIXELS}));
+    assert_eq!(v["type"], "BITMAP");
+    assert_eq!(v["opens_in"], "Pixels");
+    assert_eq!(v["in"], "3 maps, 2 variants");
+    assert_eq!(v["here"], Value::Null);
+    assert_eq!(v["edit_strip"]["level_scoped"], false);
+    let g = call(&mut api, &mut app, m::CHAIN_GET, json!({}));
+    assert_eq!((g["links"].clone(), g["cursor"].clone()), (json!([]), Value::Null));
+
+    // With a level in Here a peek is level-scoped, unless asked otherwise.
+    app.show_level_for_test("alpha");
+    let v = call(&mut api, &mut app, m::NODE_PEEK, json!({"address": RIFLE}));
+    assert_eq!(v["here"], json!({"map": "alpha", "holds": true}));
+    assert_eq!(v["edit_strip"]["scope"], json!({"kind": "level", "map": "alpha"}));
+    assert_eq!(v["edit_strip"]["maps"], "This level: alpha");
+    let v = call(&mut api, &mut app, m::NODE_PEEK, json!({"address": RIFLE, "from": "repository"}));
+    assert_eq!(v["edit_strip"]["scope"], json!({"kind": "everywhere"}));
+    assert_eq!((v["edit_strip"]["applies"].clone(), v["edit_strip"]["of"].clone()), (json!(2), json!(2)));
+    assert_eq!(
+        code_of(api.call(&mut app, m::NODE_PEEK, json!({"address": RIFLE, "from": "x"}))),
+        code::INVALID_PARAMS
+    );
+    // A hop from Here keeps the level's scope down the chain.
+    call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": RIFLE}));
+    let v = call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": PIXELS}));
+    assert_eq!(v["link"]["scope"], json!({"kind": "level", "map": "alpha"}));
+}
+
+#[test]
+fn chain_get_answers_while_there_is_no_tree() {
+    let t = GraphTemp::new("chain-notree");
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    let mut api = Api::new();
+    let v = call(&mut api, &mut app, m::CHAIN_GET, json!({}));
+    assert_eq!(v["links"], json!([]));
+    assert_eq!(
+        code_of(api.call(&mut app, m::CHAIN_OPEN, json!({"address": RIFLE}))),
+        code::NOT_YET
+    );
+}
