@@ -1,7 +1,7 @@
 # GPU lightmaps: a bake of our own, and lights you can edit
 
 Status: Design. Slice 1 (Rays) is built and its ray rate is not yet measured: run `h2 lighting rays` on the M1 Max ("The tracer"). Slices 2 to 8 are not built. The CPU transport, solve, fit and fill it reuses are built and not yet run on the owner's disc ([live-gi.md](live-gi.md), slice G1).
-Code: `crates/tools/light-bake` (`bvh.rs`, `flat.rs` the storage buffers, `mask.rs` the alpha test, `gpu.rs` and `trace.wgsl` the compute tracer, `rays.rs`, `rooms.rs` the invented levels, and the CPU core `transport.rs`, `solve.rs`, `fit.rs`, `cache.rs`), `crates/apps/cmd-live/src/lighting/gi/rays.rs` (the bench). Planned: the compute passes in `crates/tools/light-bake`, `crates/formats/content/src/lightmap.rs` (the bundle), `crates/extensions/game-render/src/relight.rs` (the loader), `crates/formats/shaders/src/psh/wgsl.rs` (the layer-3 arm) and `crates/apps/studio/src/api/lighting.rs`.
+Code: `crates/tools/light-bake` (`bvh.rs`, `flat.rs` the storage buffers, `mask.rs` the alpha test, `gpu.rs` and `trace.wgsl` the compute tracer, `rays.rs`, `rooms.rs` the invented levels, and the CPU core `transport.rs`, `solve.rs`, `fit.rs`, `cache.rs`), `crates/apps/cmd-live/src/lighting/gi/rays.rs` (the bench). `crates/formats/content/src/lightmap_bundle.rs` (the `.h2lm` writer and reader). Planned: the compute passes in `crates/tools/light-bake`, `crates/extensions/game-render/src/relight.rs` (the loader), `crates/formats/shaders/src/psh/wgsl.rs` (the layer-3 arm) and `crates/apps/studio/src/api/lighting.rs`.
 Switch: none built. The design adds a Lightmaps row to the Graphics page ([graphics-options.md](../post/graphics-options.md)).
 
 A bake that runs on the GPU in seconds and writes a new set of lightmaps
@@ -96,6 +96,14 @@ bundle keeps what makes a page findable and replaces what it stores:
 - **File.** `<data>/lightmaps/<map>-bsp<N>/<state hash>.h2lm`, beside the
   BSP's `transport.h2gi`. Both hold pixels derived from the owner's disc
   and stay out of Git and out of packages.
+- **Built.** `content::lightmap_bundle` (`crates/formats/content/src/lightmap_bundle.rs`)
+  writes and reads the file: the magic `H2LM`, a version, the manifest as
+  TOML (checksums, BSP, state hash, tier, scale 1, 2 or 4, each sun's sky,
+  light and direction, and every layer's name, size and SHA-256), then the
+  layer blobs. `Bundle::read` refuses a wrong magic, version, size or digest,
+  each with its own `BundleError`. `rgb9e5_pack` and `snorm8_pack` store the
+  layers; `path_for` gives the file's path. The vertex streams are not in it
+  yet.
 
 ### What layer 3 draws
 
