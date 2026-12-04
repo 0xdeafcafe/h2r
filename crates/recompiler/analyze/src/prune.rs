@@ -167,10 +167,24 @@ impl Keep {
 /// address, operand value): the graph does not read them as a held code
 /// address ([`Node::refs`]). Each is one instruction proved a data offset.
 ///
-/// | Instruction | Operand | Why it is not code |
+/// All are `[reg + disp32]` field accesses in the AI routine `0x272020`
+/// (`sim-ai/src/path/region.rs`), none a call, jump or push; the
+/// displacements land on instruction starts inside the present `0x13f10`:
+///
+/// | Instruction | Bytes | Operand |
 /// |---|---|---|
-/// | `0x002724f4` `mov ecx, [ecx+0x140bc]` in the AI routine `0x272020` | `0x140bc`, an instruction start inside the present `0x13f10` | an actor movement field (`sim-ai/src/path/region.rs`), read through the actor pointer loaded at `0x2724f0` |
-pub const NOT_CODE_REFS: &[(u32, u32)] = &[(0x0027_24f4, 0x0001_40bc)];
+/// | `0x0027208a` `test [edx+0x140b8], eax` | `85 82 b8 40 01 00` | `0x140b8` |
+/// | `0x002721b7` `mov al, [edx+0x140c4]` | `8a 82 c4 40 01 00` | `0x140c4` |
+/// | `0x002721c5` `test [edx+0x140c0], eax` | `85 82 c0 40 01 00` | `0x140c0` |
+/// | `0x002722bd` `test [ecx+0x140c0], edi` | `85 b9 c0 40 01 00` | `0x140c0` |
+/// | `0x002724f4` `mov ecx, [ecx+0x140bc]` | `8b 89 bc 40 01 00` | `0x140bc` |
+pub const NOT_CODE_REFS: &[(u32, u32)] = &[
+    (0x0027_208a, 0x0001_40b8),
+    (0x0027_21b7, 0x0001_40c4),
+    (0x0027_21c5, 0x0001_40c0),
+    (0x0027_22bd, 0x0001_40c0),
+    (0x0027_24f4, 0x0001_40bc),
+];
 
 impl Graph {
     /// The graph of every function `analysis` found in `xbe`, less

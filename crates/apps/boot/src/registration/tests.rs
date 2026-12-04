@@ -1825,8 +1825,9 @@ fn the_present_and_its_blit_have_no_other_holders() {
     let words: Vec<u32> =
         graph.stored_at.iter().filter(|&(_, &v)| v == 0x0001_3d80 || v == 0x0001_3f10).map(|(&at, _)| at).collect();
     assert_eq!(words, [0x0043_c298], "stored words naming the entries");
-    // The one false hold is ignored: the AI routine's `mov ecx, [ecx+0x140bc]`.
-    assert!(!graph.functions[&0x0027_2020].refs.contains(&0x0001_40bc));
+    // The false holds are ignored: the AI routine's `[reg+0x140b8..0x140c4]` fields.
+    let held: Vec<u32> = graph.functions[&0x0027_2020].refs.iter().copied().filter(|v| present.contains(v)).collect();
+    assert!(held.is_empty(), "0x272020 still holds {held:x?}");
 }
 
 /// The render front-end entries the GPU stages replace are replaced in the
