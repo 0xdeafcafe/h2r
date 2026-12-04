@@ -1,7 +1,7 @@
 # Single-pass stereo
 
-Status: Partly built. The device, the eye block and the two-layer target are built and tested; no game stage draws both eyes in one pass yet, and the frame graph still walks the frame once per eye.
-Code: `crates/rewrites/native-render/src/stereo/single_pass.rs` (`multiview`, `EyeViews`, `eye_views_wgsl`, `Layered`), `crates/platform/gfx/src/context.rs` (the feature and view count). Tests: `crates/rewrites/native-render/tests/stereo_gpu.rs`, `stereo::single_pass::tests`.
+Status: Partly built. `world` and `objects` draw both eyes in one multiview pass on a device with `MULTIVIEW`; every other stage walks each eye. Not yet run on a headset.
+Code: `crates/rewrites/native-render/src/stereo/single_pass.rs` (`multiview`, `EyeViews`, `eye_views_wgsl`, `Layered`, `program_source`), `crates/formats/shaders/src/vsh/wgsl.rs` (`VertexOptions::stereo_rows`, `vs_stereo`), `crates/rewrites/native-render/src/frame_graph/stereo_run.rs` (the run), `Stage::stereo` / `Stage::record_stereo` in `native_world_glue.rs` and `native_objects_glue.rs`, `crates/platform/gfx/src/context.rs` (the feature and view count). Tests: `crates/rewrites/native-render/tests/stereo_gpu.rs`, `crates/formats/shaders/tests/vsh.rs`, `stereo::single_pass::tests`.
 Switch: none.
 
 The stereo draw ([vr-head-look.md](../../extensions/game/vr-head-look.md), "The stereo draw") walks the whole frame once per eye (`frame_graph::walk_eyes`): every stage records, encodes and draws twice. A multiview pass draws both eyes from one recording: one draw call reaches both layers of a two-layer target, and the program picks its eye's camera by `@builtin(view_index)`. The rule: a stereo layer is texel for texel what the eye drawn alone gives.
@@ -33,19 +33,47 @@ Instanced stereo (an instance per eye, a viewport or layer each) is not needed w
 - `eye_views_wgsl(group, binding)` declares the block, `eye_row(eye, i)` and `mono_eye()`. One module serves both pipelines: the multiview one passes `view_index`, a per-eye one passes `mono_eye()` (its `STEREO_EYE` pipeline constant), so there is no second program.
 - `Layered` is a two-layer target: `array` for the multiview pass, `layers[n]` for a pass that stays per eye, `layer_copy(n)` for a copy.
 
+### The translated programs
+
+A program translated in a `program::stereo_scope` (the world's sections, `compile_object_pass`) gets `VertexOptions::stereo_rows = 18`. Its `vs_main` text is the mono one, unchanged; the body moves into `xvs_vertex`, whose constant reads go through `xvs_c(i)`. The stereo entry, kept apart in `stereo_entry`, declares the eye block at `@group(0) @binding(2)` and is:
+
+```
+@vertex fn vs_stereo(@builtin(view_index) view, ...) {
+    xvs_views[i] = eye_row(view, i)   for i in 0..18
+    xvs_stereo = true                 xvs_c(i < 18) reads xvs_views
+    return xvs_vertex(...)
+}
+```
+
+`single_pass::program_source` appends the entry only on a `MULTIVIEW` device (naga rejects `view_index` otherwise). A `PipelineKey::multiview` pipeline draws with `vs_stereo` and mask `0b11`; the program's uniforms group binds `single_pass::eye_buffer`, which `write_eyes` fills once per run. There is one module per program and no second pipeline set: only the multiview variant of each.
+
 ## What can go single-pass, and what blocks it
 
 A stage can join a multiview pass when everything it reads per eye comes from `EyeViews` and everything it writes is the bound colour and depth. The audit of the stages a VR frame draws:
 
 | Stage | Per-eye inputs | Blocker |
 |---|---|---|
-| `world` (`native_world_glue::WorldPass`) | view rows staged per draw (`program::view_bytes`); GPU cull and two-phase occlusion against the eye's own depth pyramid | the pyramid and the late cull per layer, or a union cull |
-| `objects` (`ObjectsPass`, `object_program_gpu::issued`) | `c[0..18]` written into every draw's 3 KB vertex block; first-person aux rows per eye (`aux_at_eye`) | the vertex translation (`shaders::vsh::wgsl`) reading view registers through `eye_row`; aux rows per eye |
+| `world` (`native_world_glue::WorldPass`) | view rows: read from the eye block by `vs_stereo`; cull: once against the eyes' union (`immersive::stereo_cull_camera`), no occlusion pyramid in the run | single-pass. Per eye with Dynamic lighting or texaccum |
+| `objects` (`ObjectsPass`, `object_program_gpu::issued`) | `c[0..18]` read from the eye block by `vs_stereo` | single-pass (`LitObjects::stereo_ready`). Per eye with a first-person aux depth, texaccum, a scene copy, a camera draw or Dynamic lighting |
 | `layers`, `lights`, `decals`, `fog`, `water` | as `objects`; several take `t.depth.texture()` and make their own views or copies | each texture peek made layer-aware |
 | `contact occlusion`, `smaa`, `glamour`, reflections' march | screen space over the eye's own colour and depth | stay per eye, on `Layered::layers[n]` |
 | HUD overlay | each eye's HUD placement | already drawn once into the HUD layer when the HUD is its own layer |
 
-Two frame-graph pieces are needed before the first stage moves: the eye targets' scene colour and depth as `Layered` (each eye's `Targets` on its layer, `Target::image_copy` at the layer), and a walk that draws a run of stereo stages once between the eyes' per-eye runs, submitting each eye's run so a stage's queue writes stay in eye order.
+### The frame graph's run
+
+On a `MULTIVIEW` device, `walk_eyes` asks `stereo_run::run` for the run: the first stage of the first game view on the scene targets whose `Stage::stereo` says yes, and the stages after it that do too (a bind of the scene targets continues it). No run means the per-eye walk, the fallback on every device without the feature. The capability picks it; there is no switch.
+
+```
+ left eye  ── ops before ──▶ submit
+ right eye ── ops before ──▶ copy both eyes' scene colour+depth ─▶ Layered
+                             (or the frame's clear, nothing drawn yet)
+                             run: one multiview pass per stage
+                             copy each layer back to its eye ─▶ submit
+ left eye  ── ops after ───▶ finish
+ right eye ── ops after ───▶ finish (its report counts the run)
+```
+
+The left eye's scene targets hold the run's two layers (`Targets::stereo_layers`). Every stage after the run reads its eye's own colour and depth as before, so the stages that stay per eye need no layer views. The run ends at the first op the graph's own work follows (contact shadows, the reflections' copy, the edge pass).
 
 ## Computed once per two-eye draw
 

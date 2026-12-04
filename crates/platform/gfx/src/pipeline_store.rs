@@ -549,6 +549,7 @@ mod tests {
                 write_mask: wgpu::ColorWrites::ALL,
             },
             samples: 1,
+            multiview: false,
         }
     }
 

@@ -225,6 +225,7 @@ mod tests {
                 format: wgpu::TextureFormat::Rgba8Unorm, blend: None, write_mask: wgpu::ColorWrites::ALL,
             },
             samples: 1,
+            multiview: false,
         };
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
         let path = std::env::temp_dir().join(format!("h2-native-archive-limit-{}-{stamp}", std::process::id()));
@@ -255,6 +256,7 @@ mod tests {
                 format: wgpu::TextureFormat::Rgba8Unorm, blend: None, write_mask: wgpu::ColorWrites::ALL,
             },
             samples: 1,
+            multiview: false,
         };
         let original = program(&ctx.device);
         assert!(original.request(&ctx.device, &key).get().is_some());

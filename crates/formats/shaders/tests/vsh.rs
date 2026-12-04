@@ -719,3 +719,47 @@ fn every_input_fetch_kind_validates() {
         common::check(&t.module());
     }
 }
+
+/// A stereo program (`VertexOptions::stereo_rows`): `vs_main` stays a mono
+/// entry that validates without multiview, and with `stereo_entry`
+/// appended the module validates under naga's `MULTIVIEW` and lowers to
+/// MSL, for a program that reads constants and one that writes them.
+#[test]
+fn a_stereo_program_validates_with_and_without_its_entry() {
+    let writes = program(&[
+        Inst::mac(MacOp::Dp4, Some(O::v(0)), Some(O::c(3)), None).to_out(false, OutReg::Pos, X),
+        Inst::mac(MacOp::Mov, Some(O::v(0)), None, None).to_const(false, 4, XYZW),
+        Inst::mac(MacOp::Dp4, Some(O::v(0)), Some(O::c(4)), None).to_out(false, OutReg::Pos, Y),
+        Inst::mac(MacOp::Mov, Some(O::c_rel(2)), None, None).to_out(false, OutReg::D0, XYZW),
+    ]);
+    for words in [transform_program(), writes] {
+        let p = Program::parse(&words).unwrap();
+        let opts = vsh::VertexOptions { stereo_rows: 18, ..Default::default() };
+        let t = vsh::translate(&p, &opts).unwrap();
+        let mono = t.module();
+        assert!(mono.contains("fn xvs_vertex(") && !mono.contains("vs_stereo"));
+        let module = common::check(&mono);
+        assert!(module.entry_points.iter().any(|e| e.name == "vs_main"));
+        let stereo = mono + t.stereo_entry.as_deref().expect("a stereo entry");
+        let parsed = naga::front::wgsl::parse_str(&stereo).unwrap_or_else(|e| panic!("{}\n{stereo}", e.emit_to_string(&stereo)));
+        let info = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::MULTIVIEW)
+            .validate(&parsed)
+            .unwrap_or_else(|e| panic!("{}\n{stereo}", e.emit_to_string(&stereo)));
+        let names: Vec<_> = parsed.entry_points.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names.len(), 2, "{names:?}");
+        let options = naga::back::msl::Options { lang_version: (2, 3), ..Default::default() };
+        naga::back::msl::write_string(&parsed, &info, &options, &naga::back::msl::PipelineOptions::default())
+            .unwrap_or_else(|e| panic!("MSL: {e:?}\n{stereo}"));
+    }
+}
+
+/// Without `stereo_rows` the module is what it always was: no eye block,
+/// no second entry.
+#[test]
+fn a_mono_program_has_no_eye_block() {
+    let p = Program::parse(&transform_program()).unwrap();
+    let t = vsh::translate(&p, &vsh::VertexOptions::default()).unwrap();
+    assert!(t.stereo_entry.is_none());
+    assert!(!t.body.contains("eye_views") && !t.body.contains("xvs_c("));
+    assert!(t.body.contains("@vertex\nfn vs_main("));
+}

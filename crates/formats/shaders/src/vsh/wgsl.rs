@@ -26,6 +26,15 @@ pub struct VertexOptions {
     /// are.
     #[serde(default)]
     pub input_fetch: [InputFetch; INPUT_COUNT],
+    /// Above 0, the program can draw both eyes of a multiview pass
+    /// (docs/rewrites/native-render/stereo-single-pass.md):
+    /// [`VertexShader::stereo_entry`] is the eye block ([`eye_views_wgsl`]
+    /// at group 0, [`EYE_VIEWS_BINDING`]) and the `vs_stereo` entry point,
+    /// whose reads of `c[0..stereo_rows]` (the view's registers) come from
+    /// its `@builtin(view_index)` eye's rows. `vs_main` reads them from
+    /// `xvs.c` as a mono program does, and never the eye block.
+    #[serde(default)]
+    pub stereo_rows: u8,
 }
 
 impl Default for VertexOptions {
@@ -34,8 +43,37 @@ impl Default for VertexOptions {
             provided_inputs: 0xFFFF,
             flat_shading: false,
             input_fetch: [InputFetch::Float; INPUT_COUNT],
+            stereo_rows: 0,
         }
     }
+}
+
+/// The binding of the eye block in group 0 (beside `xvs` at 0 and the
+/// pixel uniforms at 1) in a program translated with
+/// [`VertexOptions::stereo_rows`].
+pub const EYE_VIEWS_BINDING: u32 = 2;
+
+/// The eye block's WGSL: both eyes' first `rows` vertex registers at
+/// `group`/`binding`, `eye_row(eye, i)` (register `i` of `eye`'s view)
+/// and `mono_eye()`, the eye a pipeline made for one eye draws (its
+/// `STEREO_EYE` override, 0 unless set). A multiview entry point passes
+/// its `@builtin(view_index)`.
+pub fn eye_views_wgsl(group: u32, binding: u32, rows: usize) -> String {
+    format!(
+        r#"
+struct EyeViews {{
+    rows: array<array<vec4f, {rows}>, 2>,
+}}
+@group({group}) @binding({binding}) var<uniform> eye_views: EyeViews;
+override STEREO_EYE: u32 = 0u;
+fn eye_row(eye: u32, i: u32) -> vec4f {{
+    return eye_views.rows[min(eye, 1u)][i];
+}}
+fn mono_eye() -> u32 {{
+    return STEREO_EYE;
+}}
+"#
+    )
 }
 
 /// What a vertex input location holds and how the entry point turns it
@@ -99,6 +137,10 @@ pub struct VertexShader {
     pub locations: u16,
     /// Whether [`VertexOptions::flat_shading`] was set.
     pub flat_shading: bool,
+    /// With [`VertexOptions::stereo_rows`]: the `vs_stereo` entry point,
+    /// appended to the module only where the device draws multiview
+    /// (`@builtin(view_index)` needs the capability).
+    pub stereo_entry: Option<String>,
 }
 
 impl VertexShader {
@@ -363,6 +405,13 @@ pub enum TranslateError {
     StateProgram,
 }
 
+/// How the program reads a constant: `xvs.c[i]`, the vertex's own copy
+/// `cw[i]` (a program that writes constants), or `xvs_c(i)` (a stereo
+/// program, whose view registers come from the eye drawn).
+fn const_read(consts: &str, i: &str) -> String {
+    if consts == "xvs_c" { format!("xvs_c({i})") } else { format!("{consts}[{i}]") }
+}
+
 fn src_expr(s: &Source, consts: &str) -> String {
     let base = match s.reg {
         SrcReg::Temp(12) => "o.pos".to_string(),
@@ -371,11 +420,11 @@ fn src_expr(s: &Source, consts: &str) -> String {
         SrcReg::Const {
             index,
             relative: false,
-        } => format!("{consts}[{index}]"),
+        } => const_read(consts, &index.to_string()),
         SrcReg::Const {
             index,
             relative: true,
-        } => format!("{consts}[clamp(a0 + {index}, 0, 191)]"),
+        } => const_read(consts, &format!("clamp(a0 + {index}, 0, 191)")),
         SrcReg::Unused => "vec4f(0.0)".to_string(),
     };
     let names = b"xyzw";
@@ -440,10 +489,33 @@ pub fn translate(
     }
     let reads = program.inputs_read();
     let local_consts = program.writes_constants();
-    let consts = if local_consts { "cw" } else { "xvs.c" };
+    let stereo = options.stereo_rows > 0;
+    let consts = match (local_consts, stereo) {
+        (true, _) => "cw",
+        (false, true) => "xvs_c",
+        (false, false) => "xvs.c",
+    };
 
     let mut s = String::new();
     s.push_str(PRELUDE);
+    if stereo {
+        // `vs_stereo` copies its eye's rows here and sets the flag;
+        // `vs_main` leaves it clear and reads every constant from `xvs.c`.
+        // Only `vs_stereo` reads the eye block, so a mono pipeline's layout
+        // needs no binding for it.
+        let rows = options.stereo_rows;
+        let _ = write!(
+            s,
+            r#"
+var<private> xvs_stereo: bool = false;
+var<private> xvs_views: array<vec4f, {rows}>;
+fn xvs_c(i: i32) -> vec4f {{
+    if (xvs_stereo && i < {rows}) {{ return xvs_views[i]; }}
+    return xvs.c[i];
+}}
+"#
+        );
+    }
 
     // The program function.
     let params: Vec<String> = (0..16)
@@ -464,6 +536,13 @@ pub fn translate(
     if local_consts {
         // Constant writes stay within this vertex; see docs/formats/shaders/shaders.md.
         s.push_str("    var cw = xvs.c;\n");
+        if stereo {
+            let _ = writeln!(
+                s,
+                "    if (xvs_stereo) {{ for (var i = 0; i < {}; i++) {{ cw[i] = xvs_views[i]; }} }}",
+                options.stereo_rows
+            );
+        }
     }
     for (i, inst) in program.instructions.iter().enumerate() {
         let _ = writeln!(
@@ -561,11 +640,44 @@ pub fn translate(
             }
         })
         .collect();
+    // A stereo program's two entry points share the body: `vs_stereo`
+    // takes its eye's rows from the eye block, then both run `xvs_vertex`.
+    let entry = if stereo {
+        let names: Vec<String> = (0..16)
+            .filter(|n| provided & (1 << n) != 0)
+            .map(|n| format!("v{n}"))
+            .collect();
+        let _ = writeln!(
+            s,
+            "\n@vertex\nfn vs_main({}) -> XboxVaryings {{\n    return xvs_vertex({});\n}}",
+            entry_params.join(", "),
+            names.join(", ")
+        );
+        let mut stereo_params = vec!["@builtin(view_index) xvs_view: u32".to_string()];
+        stereo_params.extend(entry_params.iter().cloned());
+        let rows = options.stereo_rows;
+        let stereo_entry = format!(
+            "{}\n@vertex\nfn vs_stereo({}) -> XboxVaryings {{\n    for (var i = 0u; i < {rows}u; i++) {{ xvs_views[i] = eye_row(xvs_view, i); }}\n    xvs_stereo = true;\n    return xvs_vertex({});\n}}\n",
+            eye_views_wgsl(0, EYE_VIEWS_BINDING, usize::from(rows)),
+            stereo_params.join(", "),
+            names.join(", ")
+        );
+        let params: Vec<String> = (0..16)
+            .filter(|n| provided & (1 << n) != 0)
+            .map(|n| format!("v{n}: {}", options.input_fetch[n].wgsl_type()))
+            .collect();
+        Some((format!("fn xvs_vertex({})", params.join(", ")), stereo_entry))
+    } else {
+        None
+    };
+    let signature = match &entry {
+        Some((signature, _)) => signature.clone(),
+        None => format!("@vertex\nfn vs_main({})", entry_params.join(", ")),
+    };
     let _ = writeln!(
         s,
         r#"
-@vertex
-fn vs_main({}) -> XboxVaryings {{
+{} -> XboxVaryings {{
     let o = xvs_program({});
     var out: XboxVaryings;
     out.position = xvs_fixup(o.pos);
@@ -580,12 +692,13 @@ fn vs_main({}) -> XboxVaryings {{
     out.fog = o.fog.x;
     return out;
 }}"#,
-        entry_params.join(", "),
+        signature,
         args.join(", ")
     );
     Ok(VertexShader {
         body: s,
         locations: provided,
         flat_shading: options.flat_shading,
+        stereo_entry: entry.map(|(_, stereo)| stereo),
     })
 }

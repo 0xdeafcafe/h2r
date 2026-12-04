@@ -251,11 +251,14 @@ pub struct Targets {
     /// One-texel copies and the view uniform for a frame whose glass boost
     /// is on without Reflections: Full ([`Self::glass_view`]).
     glass_view: Option<gfx::external::ReflectionCopies>,
+    /// A stereo draw's two-layer scene colour and depth, kept with the
+    /// left eye's targets ([`Self::stereo_layers`]).
+    stereo: Option<(crate::stereo::single_pass::Layered, crate::stereo::single_pass::Layered)>,
 }
 
 impl Targets {
     pub fn new(scale: RenderScale) -> Self {
-        Self { scale, shadow_floor: 1, colour: None, previous_colour: None, scene: Default::default(), depth: None, game: Default::default(), unbound_depth: Default::default(), smaa: None, glamour: None, reflection: None, glass_view: None }
+        Self { scale, shadow_floor: 1, colour: None, previous_colour: None, scene: Default::default(), depth: None, game: Default::default(), unbound_depth: Default::default(), smaa: None, glamour: None, reflection: None, glass_view: None, stereo: None }
     }
 
     /// The two display buffers at 0x00509354 alternate on a game present.
@@ -435,6 +438,27 @@ impl Targets {
                 }
             })
             .clone()
+    }
+
+    /// The two-layer scene colour and depth a stereo draw's multiview run
+    /// draws both eyes on (`super::stereo_run`, layer `n` eye `n`), at the
+    /// scene's size and formats: made at the first use and again when the
+    /// size changes.
+    pub(crate) fn stereo_layers(
+        &mut self,
+        device: &wgpu::Device,
+    ) -> (crate::stereo::single_pass::Layered, crate::stereo::single_pass::Layered) {
+        use crate::stereo::single_pass::Layered;
+        let size = self.size();
+        if let Some(layers) = self.stereo.as_ref().filter(|(colour, _)| colour.size == size) {
+            return layers.clone();
+        }
+        let made = (
+            Layered::new(device, "stereo scene colour", size, COLOUR_FORMAT),
+            Layered::new(device, "stereo scene depth", size, DEPTH_FORMAT),
+        );
+        self.stereo = Some(made.clone());
+        made
     }
 
     /// The Glamour post layer, made at its first use.

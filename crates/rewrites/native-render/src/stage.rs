@@ -367,6 +367,27 @@ pub trait Stage: Send {
         logging::error_once!(target: "native_render", "stage {}: it does not draw in the ocean's mirror; it draws nothing there", self.name());
         StageWork::Encoded(ExternalEncoded { ranges: 0, draws: 0, passes: 0, commands: Box::new(|_| {}) })
     }
+
+    /// Whether the stage can draw both eyes of a stereo draw in one
+    /// multiview pass ([`Stage::record_stereo`],
+    /// docs/rewrites/native-render/stereo-single-pass.md) on attachments of
+    /// `formats` (colour, depth) on `device`, under `lighting`: every
+    /// per-eye input it reads is in the eye block. Asked before the frame
+    /// is walked; a stage that says no is walked once per eye.
+    fn stereo(&mut self, _device: &wgpu::Device, _formats: (wgpu::TextureFormat, wgpu::TextureFormat), _lighting: Lighting) -> bool {
+        false
+    }
+
+    /// The stage's work for both eyes at once: `t`'s colour and depth are
+    /// the two-layer targets' `D2Array` views, `view` the left eye's inputs
+    /// (the right eye's registers are in the eye block), and the draws'
+    /// pipelines are the multiview ones (`crate::program::multiview_scope`
+    /// is held). A pass the stage begins itself takes
+    /// `crate::stereo::single_pass::MULTIVIEW_MASK`. Its frustum tests take
+    /// the eyes' cover ([`crate::immersive::stereo_cull_camera`]).
+    fn record_stereo(&mut self, _t: &ExternalAttachments, _view: &ViewInputs) -> StageWork {
+        unimplemented!("stage {}: recorded for both eyes but it said it could not be", self.name())
+    }
 }
 
 /// What a [`Stage`] records.

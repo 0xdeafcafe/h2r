@@ -366,6 +366,7 @@ impl MaterialGpu {
                 }),
                 color_target: wgpu::ColorTargetState { format: color, blend: state.blend, write_mask: state.color_writes },
                 samples: 1,
+                multiview: false,
             };
             self.pipelines.request(device, &key)
         }))

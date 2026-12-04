@@ -747,6 +747,7 @@ impl LightTiles {
                 write_mask: s.color_writes,
             },
             samples: 1,
+            multiview: false,
         };
         let program = ShaderProgram {
             module,

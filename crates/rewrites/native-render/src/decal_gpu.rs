@@ -905,6 +905,7 @@ impl DecalCache {
             depth_stencil: Some(depth),
             color_target,
             samples: 1,
+            multiview: false,
         };
         let pipeline = match self.pipelines.get(&described) {
             Some(found) => found.clone(),

@@ -235,3 +235,235 @@ fn the_stereo_pass_equals_two_mono_eye_draws() {
         assert!(stereo[eye] == mono[eye], "eye {eye}: the stereo layer differs from the eye drawn alone");
     }
 }
+
+// A world draw and an object draw: the programs as the world's layer-3
+// sections and the objects compile them (`program::stereo_scope`), each
+// drawn for both eyes by its multiview pipeline (`PipelineKey::multiview`,
+// `vs_stereo` reading the eye block) and against each eye drawn alone by
+// its mono pipeline with the eye's view rows staged in `c[0..18]`, as the
+// per-eye walk draws them.
+
+const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth24PlusStencil8;
+/// What the targets are cleared to: blue, which the default combiners
+/// never write.
+const CLEAR: wgpu::Color = wgpu::Color { r: 0.0, g: 0.0, b: 1.0, a: 1.0 };
+
+/// A pass with no textures and the default combiners.
+fn plain_look() -> native_render::look::PassLook {
+    native_render::look::PassLook {
+        pass: map::TagId(0xe000_0001),
+        implementation: 0,
+        vertex_shader: map::TagId(0xe000_0002),
+        textures: [native_render::look::Stage::Empty; 4],
+        stage_states: Vec::new(),
+        pixel_shader: shaders::PixelShaderDef::default().to_bytes(),
+        vertex_constants: Vec::new(),
+        vertex_defaults: Vec::new(),
+        per_draw_inputs: false,
+    }
+}
+
+/// `dp4 oPos, v0, c[0..3]`: the view's rows place the vertex.
+fn placing_program() -> Vec<u8> {
+    use shaders::vsh::encode::{Inst, Operand as O, program};
+    use shaders::vsh::{MacOp, OutReg};
+    let row = |c, mask| Inst::mac(MacOp::Dp4, Some(O::v(0)), Some(O::c(c)), None).to_out(false, OutReg::Pos, mask);
+    program(&[row(0, 8), row(1, 4), row(2, 2), row(3, 1)])
+}
+
+/// Each eye's view registers: `c[0..3]` the rows into the guest's
+/// 640x480 window, the triangle half the screen left for the left eye and
+/// right for the right; the rest zero.
+fn program_eyes() -> EyeViews {
+    let eye = |shift: f32| {
+        let mut rows = [[0.0f32; 4]; VIEW_CONSTANTS];
+        rows[0] = [320.0, 0.0, 0.0, 320.0 + shift];
+        rows[1] = [0.0, -240.0, 0.0, 240.0];
+        rows[2] = [0.0, 0.0, 0.0, 0.5 * 16_777_215.0];
+        rows[3] = [0.0, 0.0, 0.0, 1.0];
+        rows
+    };
+    EyeViews([eye(-160.0), eye(160.0)])
+}
+
+/// `program` drawn for both eyes on a two-layer target, and for each eye
+/// alone; each read back by layer.
+fn program_stereo_and_mono(ctx: &gfx::GfxContext, program: &native_render::program::MaterialProgram) -> ([Vec<u8>; 2], [Vec<u8>; 2]) {
+    use native_render::stereo::single_pass::{eye_buffer, eye_layout_entry, program_source, write_eyes};
+    use wgpu::util::DeviceExt;
+    let device = &ctx.device;
+    assert!(program.stereo_entry.is_some(), "compiled in a stereo scope, the program has its stereo entry");
+    let source = program_source(device, &program.wgsl, program.stereo_entry.as_deref());
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("stereo program test"),
+        source: wgpu::ShaderSource::Wgsl(source.as_ref().into()),
+    });
+    let uniform = |binding| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+        ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+        count: None,
+    };
+    let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: None,
+        entries: &[uniform(0), uniform(1), eye_layout_entry()],
+    });
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: None,
+        bind_group_layouts: &[Some(&bgl)],
+        immediate_size: 0,
+    });
+    let shader = gfx::pipeline::ShaderProgram { module, layout, vs_entry: "vs_main".into(), fs_entry: "fs_main".into() };
+    let pipeline = |multiview: bool| {
+        let key = gfx::pipeline::PipelineKey {
+            shader: gfx::pipeline::ShaderId(1),
+            vertex_buffers: vec![gfx::vertex::OwnedVertexBufferLayout {
+                stride: 12,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: vec![wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 0, shader_location: 0 }],
+            }],
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            color_target: wgpu::ColorTargetState { format: COLOR, blend: None, write_mask: wgpu::ColorWrites::ALL },
+            samples: 1,
+            multiview,
+        };
+        gfx::pipeline::create_render_pipeline(device, &key, &shader, "stereo program test")
+    };
+    let positions: [f32; 9] = [-0.4, -0.6, 0.0, 0.4, -0.6, 0.0, 0.0, 0.6, 0.0];
+    let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: None,
+        contents: bytemuck::cast_slice(&positions),
+        usage: wgpu::BufferUsages::VERTEX,
+    });
+    let eyes = program_eyes();
+    write_eyes(device, &ctx.queue, &eyes);
+    let pixel = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: None,
+        contents: &program.pixel.to_bytes(),
+        usage: wgpu::BufferUsages::UNIFORM,
+    });
+    let eye_block = eye_buffer(device);
+    // The vertex block with eye `eye`'s rows in the view's registers, as
+    // its walk stages them (the stereo pass stages the left eye's).
+    let group = |eye: usize| {
+        let mut vertex = program.vertex.clone();
+        vertex.constants[..VIEW_CONSTANTS].copy_from_slice(&eyes.0[eye]);
+        vertex.surface = [640.0, 480.0];
+        vertex.z_max = 16_777_215.0;
+        vertex.w_clip = None;
+        vertex.shift = [0.0, 0.0];
+        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: None,
+            contents: &vertex.to_bytes(),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &bgl,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: pixel.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: eye_block.as_entire_binding() },
+            ],
+        })
+    };
+    let draw = |pipeline: &wgpu::RenderPipeline, group: &wgpu::BindGroup, colour: &wgpu::TextureView, depth: &wgpu::TextureView, stereo: bool| {
+        let mut encoder = device.create_command_encoder(&Default::default());
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: None,
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: colour,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(CLEAR), store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: depth,
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                    stencil_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0), store: wgpu::StoreOp::Store }),
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: stereo.then_some(MULTIVIEW_MASK),
+            });
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, group, &[]);
+            pass.set_vertex_buffer(0, vertices.slice(..));
+            pass.draw(0..3, 0..1);
+        }
+        ctx.queue.submit([encoder.finish()]);
+    };
+    let colour = Layered::new(device, "stereo program colour", (SIZE, SIZE), COLOR);
+    let depth = Layered::new(device, "stereo program depth", (SIZE, SIZE), DEPTH);
+    draw(&pipeline(true), &group(0), &colour.array, &depth.array, true);
+    let stereo = [read_layer(ctx, &colour, 0), read_layer(ctx, &colour, 1)];
+    let mono_pipeline = pipeline(false);
+    let mono = [0, 1].map(|eye| {
+        let target = single(ctx);
+        let depth = Layered::new(device, "mono program depth", (SIZE, SIZE), DEPTH);
+        draw(&mono_pipeline, &group(eye), &target.create_view(&Default::default()), &depth.layers[0], false);
+        read(ctx, &target)
+    });
+    (stereo, mono)
+}
+
+/// Each eye's layer is texel for texel its mono draw, and the eyes differ
+/// where the triangles stand: the left eye's left of centre, the right
+/// eye's right.
+fn assert_stereo_equals_mono(what: &str, (stereo, mono): ([Vec<u8>; 2], [Vec<u8>; 2])) {
+    for eye in 0..2 {
+        assert!(stereo[eye] == mono[eye], "{what}, eye {eye}: the stereo layer differs from the eye drawn alone");
+    }
+    let (left_x, right_x, y) = (SIZE / 4, 3 * SIZE / 4, SIZE / 2);
+    let blue = [0, 0, 255, 255];
+    assert_ne!(pixel(&stereo[0], left_x, y), blue, "{what}: the left eye's triangle is left of centre");
+    assert_eq!(pixel(&stereo[0], right_x, y), blue, "{what}: nothing right of centre in the left eye");
+    assert_ne!(pixel(&stereo[1], right_x, y), blue, "{what}: the right eye's triangle is right of centre");
+    assert_eq!(pixel(&stereo[1], left_x, y), blue, "{what}: nothing left of centre in the right eye");
+}
+
+/// A world draw: the program as layer 3's sections compile it.
+#[test]
+fn a_world_draw_in_stereo_equals_two_single_eye_draws() {
+    let Some(ctx) = context() else { return };
+    let program = {
+        let _stereo = native_render::program::stereo_scope();
+        native_render::program::compile(&plain_look(), &placing_program()).expect("the world program compiles")
+    };
+    assert_stereo_equals_mono("world", program_stereo_and_mono(&ctx, &program));
+}
+
+/// An object draw: the program as the objects compile it.
+#[test]
+fn an_object_draw_in_stereo_equals_two_single_eye_draws() {
+    let Some(ctx) = context() else { return };
+    let program = {
+        let _stereo = native_render::program::stereo_scope();
+        native_render::object_program::compile_object(&plain_look(), &placing_program(), None, native_render::program::INPUT_MASK)
+            .expect("the object program compiles")
+    };
+    assert_stereo_equals_mono("objects", program_stereo_and_mono(&ctx, &program));
+}
+
+/// A program compiled outside a stereo scope has no stereo entry and its
+/// module reads no eye block: the per-eye walk's programs are as they were.
+#[test]
+fn a_program_outside_a_stereo_scope_is_mono() {
+    let program = native_render::program::compile(&plain_look(), &placing_program()).expect("compiles");
+    assert!(program.stereo_entry.is_none());
+    assert!(!program.wgsl.contains("eye_views"));
+    let stereo = {
+        let _stereo = native_render::program::stereo_scope();
+        native_render::program::compile(&plain_look(), &placing_program()).expect("compiles")
+    };
+    assert!(!stereo.wgsl.contains("eye_views"), "the mono text never names the eye block");
+    assert!(stereo.stereo_entry.as_deref().is_some_and(|e| e.contains("fn vs_stereo(") && e.contains("eye_views")));
+}
