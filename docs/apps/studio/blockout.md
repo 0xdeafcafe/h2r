@@ -379,7 +379,7 @@ the World flies to. It runs after every generation and on demand.
 | Balance | travel along the mesh from each base (new) | a power weapon or the middle over 15 % nearer one team |
 | Bounds | a drop from every edge cell (new) | a fall that meets no floor and no kill volume |
 | Budget | the build's counts | terrain over 16,000 triangles; collision near its limits; a flood over 200 nodes; pieces over the object budget |
-| Collision | `collision_build::verify::check` | the compiler's own sentence |
+| Collision | `collision_build::verify::check` | the compiler's own sentence; each solid passes it whole, the merged level all but the path rule (a merged copy carries its host leaves' references, merge.rs) |
 
 `playtest.run` (bot matches, heat layers) is the second pass once its
 real source is built ([playtest.md](playtest.md)); the static list does
