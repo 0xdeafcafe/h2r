@@ -257,6 +257,8 @@ between the eyes and the retail near distance is cut.
 | The sun's cascades (`GpuWorld::sun_frame`) | the walking eye's camera: the cascades are fitted to the depth slices that eye's pixels pick |
 | The models' instance cull (`model_gpu::prepare`) | the walk's cover for an eye's camera (`immersive::cull_camera_for`) |
 | Lights' passes, particles, ribbons, reflections | the eye's camera from the walk's camera table: a light's choice ranks by the eyes' projected size and no frustum drops a light, and the rest draw with that camera |
+| The sun tiles' offscreen count (`shadows::offscreen`) | the two drawn eyes' own frusta, unwidened: it counts casters drawn only for their shadow (`SunWork::sun_tiles_offscreen`) and drops none |
+| Weather plates, nearby decals (`decals::extract_clusters`) | the gather's clusters: they take no frustum of their own |
 | Decorator distance (`in_range`) and sun tile size (`view_diameter`) | the sealed camera's position: a distance measure, not a view test |
 
 The reprojection margin. The headset shows each picture at a head pose
