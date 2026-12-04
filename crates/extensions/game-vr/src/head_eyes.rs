@@ -1247,6 +1247,23 @@ fn has_slice(bytes: &[u8], codec: Codec) -> bool {
         .any(|w| w[..3] == [0, 0, 1] && codec.is_slice(codec.nal_type(w[3])))
 }
 
+/// A stand-in for the encoder thread, for the stream's tests: one HEVC unit
+/// a call, a key (VPS and IDR) when a key was requested or the epoch moved
+/// since its last unit, a delta otherwise, tagged with the epoch in force.
+#[cfg(test)]
+pub(crate) fn fake_encode(session_epoch: &mut Option<u64>) {
+    let epoch = IMMERSIVE_SETTINGS.lock().unwrap_or_else(|e| e.into_inner()).epoch;
+    let key = KEY.take() || *session_epoch != Some(epoch);
+    *session_epoch = Some(epoch);
+    let mut unit = vec![0, 0, 0, 1, 0x46, 0x01, 0x50];
+    if key {
+        unit.extend_from_slice(&[0, 0, 0, 1, 0x40, 0x01, 0x0c, 0, 0, 0, 1, 0x26, 0x01, 0xaf]);
+    } else {
+        unit.extend_from_slice(&[0, 0, 0, 1, 0x02, 0x01, 0xd0]);
+    }
+    push_as(unit, Codec::Hevc, epoch);
+}
+
 /// The pinned key access unit: what a client joining between key frames
 /// starts at ([`crate::head_pose_server::serve_eyes`] writes it first).
 pub fn last_key() -> Option<Entry> {
