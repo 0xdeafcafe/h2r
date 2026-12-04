@@ -166,16 +166,6 @@ pub(crate) fn map_match(app: &crate::App, game: Option<&str>) -> MapMatch {
     }
 }
 
-/// How a game's map compares with the editor's, in words.
-pub fn relation_text(m: MapMatch, game: Option<&str>, open: Option<&str>) -> String {
-    match (m, game, open) {
-        (MapMatch::Same, Some(g), _) => format!("same map as the one open here ({g})"),
-        (MapMatch::Different, Some(g), Some(o)) => format!("{g}; the editor has {o} open"),
-        (_, Some(g), _) => g.to_owned(),
-        (_, None, _) => "no map yet".to_owned(),
-    }
-}
-
 /// What the editor tells the user about a game it can pair with.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Notice {
@@ -183,8 +173,7 @@ pub struct Notice {
     pub short: String,
     /// The relationship between the game's map and the editor's.
     pub text: String,
-    /// The socket the Pair button pairs with; `None` with several games
-    /// (the user picks one).
+    /// The one running game's socket; `None` with several games.
     pub socket: Option<PathBuf>,
     pub map: Option<String>,
     pub matches: MapMatch,
@@ -219,7 +208,7 @@ pub fn notice(games: &[&Found], app: &crate::App) -> Option<Notice> {
         }
         many => Some(Notice {
             short: format!("{} games are running", many.len()),
-            text: format!("{} Halo 2 games are running: pick one under Pair.", many.len()),
+            text: format!("{} Halo 2 games are running.", many.len()),
             socket: None,
             map: None,
             matches: MapMatch::Unknown,

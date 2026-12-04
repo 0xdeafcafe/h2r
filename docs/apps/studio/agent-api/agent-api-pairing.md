@@ -3,15 +3,16 @@
 Status: Built. Code: `crates/apps/studio/src/api`, `crates/apps/studio-proto/src`. Tests: in-source unit tests.
 Switch: `H2_STUDIO` (the socket path).
 
-One game session per Studio instance, launched or connected ([game-view.md](../game-view.md), "The one session"): playtest, live tag editing, the mirror, viewport layers, volumes, collision, navigation, renders, and content previews in the session's game. The index is [agent-api.md](agent-api.md).
+One game session per Studio instance, launched (the UI) or connected (agents only, no UI) ([game-view.md](../game-view.md), "The one session"): playtest, live tag editing, the mirror, viewport layers, volumes, collision, navigation, renders, and content previews in the session's game. The index is [agent-api.md](agent-api.md).
 
   is full and the map editor can't grow it safely (the same
   `GROWTH_REFUSAL` the window shows; `data` has the count and capacity);
   `.delete` where something refers to entries by index. A new entry goes
   to `position`, else the camera focus, in one undo step.
 - **Session.** Studio holds one game session. It is obtained by launching
-  (`game.start`, F5) or by connecting (`game.list`, `game.connect`,
-  `game.disconnect`); there is no panel mode, no second game and no
+  (`game.start`, F5) or, for an agent, by connecting (`game.list`,
+  `game.connect`, `game.disconnect`); the UI has no game list, Connect or
+  Disconnect, and there is no panel mode, no second game and no
   auto-pairing. [Editor guide](../guide/editor-guide.md#play-from-the-editor)
   `game.list` looks at the games now: the sockets in the agents directory
   where `h2 play` listens by default (`agent_proto::discover`), plus the
@@ -23,7 +24,7 @@ One game session per Studio instance, launched or connected ([game-view.md](../g
   `game.connect {socket?}` takes the one game running (or the socket
   given) in View mode, and `game.disconnect` releases it, leaving the game
   running (`api/game_link.rs`, through `play::pair::Bridge` on the app).
-  `game.connect` is `REFUSED` while another session is live (disconnect it,
+  Connecting is agent-only. `game.connect` is `REFUSED` while another session is live (disconnect it,
   or `game.stop` Studio's own, first), for a batch playtest worker, and
   with none or several games running when no `socket` is given.
   The window runs it each frame and `h2-editor --serve` between requests

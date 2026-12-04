@@ -4,7 +4,6 @@ mod toasts;
 
 use std::path::PathBuf;
 
-use agent_proto::Endpoint;
 use agent_proto::debug::View;
 use dear_imgui_rs::{Key, Ui, WindowKey};
 
@@ -12,7 +11,7 @@ use crate::app::App;
 use crate::app::world::Source;
 use crate::play::camera;
 use crate::play::mode::Mode;
-use crate::play::pair::{Request, relation_text};
+use crate::play::pair::Request;
 use crate::play::{self, LinkState, LinkTone, LinkView, Play, Spawn, launch, phase_label};
 use crate::app::panel_state::Panel;
 use crate::ui::states;
@@ -42,10 +41,7 @@ pub(super) fn pop_out_item(ui: &Ui) {
 /// The panel's state around [`Play`].
 pub struct PlayUi {
     pub play: Play,
-    sockets: Vec<PathBuf>,
     step_ticks: i32,
-    open_link_popup: bool,
-    picking_game: bool,
     /// The mode picker's file box (`play::mode`).
     mode_file: String,
     pub game_view: GameViewUi,
@@ -60,10 +56,7 @@ impl Default for PlayUi {
     fn default() -> Self {
         Self {
             play: Play::discovering(),
-            sockets: launch::discover(),
             step_ticks: 1,
-            open_link_popup: false,
-            picking_game: false,
             mode_file: String::new(),
             game_view: GameViewUi::default(),
             level_game: false,
@@ -91,31 +84,10 @@ impl PlayUi {
         });
     }
 
-    pub(super) fn pair_with_game(&mut self, app: &App) {
-        if !self.pair_offer(self.play.notice(app)) {
-            self.open_link_popup = true;
-        }
-    }
-
-    /// Pair immediately when there is a single offer. With several games
-    /// the popover lets the user choose.
-    fn pair_offer(&mut self, offer: Option<play::pair::Notice>) -> bool {
-        if let Some(socket) = offer.and_then(|n| n.socket) {
-            self.play.request(Request::Pair(Endpoint::Unix(socket)));
-            true
-        } else {
-            false
-        }
-    }
-
     pub fn bar_pill(&mut self, ui: &Ui, app: &mut App, view: &LinkView, clicked: bool) {
-        let pick = self.play.picking_game();
-        let open = std::mem::take(&mut self.open_link_popup) || (pick && !self.picking_game);
-        self.picking_game = pick;
-        self.link_popup(ui, app, view, open, clicked);
-        if pick && !open && !ui.is_popup_open(LINK_POPUP) {
-            self.play.cancel_picker();
-        }
+        // Studio launches its own game only: no picker for a running one.
+        self.play.cancel_picker();
+        self.link_popup(ui, app, view, clicked);
         const ASK: &str = "Playtest";
         if app.pairing.prompt.is_some() && !ui.is_popup_open(ASK) {
             ui.open_popup(ASK);
@@ -150,10 +122,10 @@ impl PlayUi {
         }
     }
 
-    fn link_popup(&mut self, ui: &Ui, app: &mut App, view: &LinkView, open: bool, clicked: bool) {
+    fn link_popup(&mut self, ui: &Ui, app: &mut App, view: &LinkView, clicked: bool) {
         // The pill is a menu (docs/apps/studio/frame.md, "Controls"): a
         // click opens this list, never acts by itself.
-        if open || clicked {
+        if clicked {
             ui.open_popup(LINK_POPUP);
         }
         let Some(_popup) = ui.begin_popup(LINK_POPUP) else {
@@ -176,14 +148,6 @@ impl PlayUi {
                 self.play.request(Request::Unpair);
                 ui.close_current_popup();
             }
-            LinkState::Lost { .. } => {
-                if let Some(endpoint) = self.play.retry_endpoint().cloned()
-                    && ui.button("Pair again")
-                {
-                    self.play.request(Request::PairSocket(endpoint));
-                    ui.close_current_popup();
-                }
-            }
             LinkState::OtherMap { game, .. } if ui.button(format!("Open {game}")) => {
                 self.play.open_game_map(app);
                 ui.close_current_popup();
@@ -193,51 +157,6 @@ impl PlayUi {
 
         for reason in &view.unavailable {
             ui.text_wrapped(reason);
-        }
-
-        let games = self.play.finder.running();
-        if games.is_empty() && self.play.endpoint().is_none() {
-            ui.text_disabled("No games found");
-        }
-        let mut selected = None;
-        for game in games {
-            let Some(status) = &game.status else { continue };
-            let socket = game.path.to_string_lossy();
-            let _id = ui.push_id(socket.as_ref());
-            let endpoint = game.endpoint();
-            let current = self.play.endpoint() == Some(&endpoint);
-            let map = status.at.map.as_deref().unwrap_or("No map yet");
-            ui.text(format!(
-                "{map} · {}",
-                phase_label(status.at.phase, status.at.paused)
-            ));
-            ui.set_item_tooltip(format!(
-                "{socket}: {}",
-                relation_text(
-                    play::pair::map_match(app, game.map()),
-                    game.map(),
-                    app.loaded_map()
-                ),
-            ));
-            ui.same_line();
-            if current {
-                ui.text_disabled(if view.paired {
-                    "Connected"
-                } else {
-                    "Connecting"
-                });
-            } else if ui.small_button("Connect") {
-                selected = Some(endpoint);
-            }
-        }
-        if let Some(endpoint) = selected {
-            self.play.request(Request::Pair(endpoint));
-            ui.close_current_popup();
-        }
-        ui.separator();
-        if view.paired && ui.button("Disconnect") {
-            self.play.request(Request::Unpair);
-            ui.close_current_popup();
         }
     }
 
@@ -275,7 +194,7 @@ impl PlayUi {
         if self.play.displayed_link(app).paired {
             self.vr(ui, gpu);
         } else {
-            ui.text_wrapped("Start or pair with a game (the game pill) to send poses and capture the VR eyes.");
+            ui.text_wrapped("Start a game (the game pill) to send poses and capture the VR eyes.");
         }
     }
 
@@ -323,10 +242,6 @@ impl PlayUi {
         viewport.hide_surface();
         let view = self.play.displayed_link(app);
         if !view.paired {
-            if super::controls::action(ui, "Pair with game", "level-pair") {
-                self.pair_with_game(app);
-            }
-            ui.same_line();
             self.start_bar(ui, app, &view);
         }
         if let Some(own) = &view.own {
@@ -677,29 +592,6 @@ impl PlayUi {
 
     fn advanced(&mut self, ui: &Ui, app: &mut App) {
         let p = &mut self.play;
-        ui.set_next_item_width(-1.0);
-        ui.input_text("##agent-socket", &mut p.socket_text)
-            .hint("socket path or tcp://HOST:PORT")
-            .build();
-        if ui.button("Pair") {
-            p.pair_socket_text(app);
-        }
-        ui.same_line();
-        if ui.button(format!("{} Find", icon::SEARCH)) {
-            self.sockets = launch::discover();
-            p.finder.look_again();
-        }
-        for socket in &self.sockets {
-            let path = socket.to_string_lossy();
-            if ui
-                .selectable_config(path.as_ref())
-                .selected(p.socket_text == path.as_ref())
-                .build()
-            {
-                p.socket_text = path.into_owned();
-            }
-        }
-
         let found = launch::find_h2(Some(PathBuf::from(p.h2_path.trim())).as_deref());
         ui.set_next_item_width(-1.0);
         ui.input_text("##h2-binary", &mut p.h2_path)

@@ -35,10 +35,6 @@ impl Studio {
             }
             Play => self.play.play.displayed_link(app).can_play,
             Stop => self.play.play.displayed_link(app).can_stop,
-            Pair => {
-                self.play.play.notice(app).is_some() || self.play.play.retry_endpoint().is_some()
-            }
-            Unpair => self.play.play.displayed_link(app).paired,
             AimSelect => crate::play::Play::can_aim_select(app),
             Pause | Resume => {
                 let view = self.play.play.displayed_link(app);
@@ -131,8 +127,6 @@ impl Studio {
             SnapAngles => self.viewport.snap.angle = !self.viewport.snap.angle,
             Play => self.play.play.request(Request::Play),
             Stop => self.play.play.request(Request::Stop),
-            Pair => self.play.pair_with_game(app),
-            Unpair => self.play.play.request(Request::Unpair),
             PauseEditing => app.pairing.pause_while_editing = !app.pairing.pause_while_editing,
             AimSelect => {
                 let aim = app.pairing.selection.enabled;
@@ -180,7 +174,6 @@ impl Studio {
         };
         for group in [
             &[Play, Stop][..],
-            &[Pair, Unpair],
             &[PauseEditing, AimSelect, pause, Step, Edit],
         ] {
             if group[0] != Play {

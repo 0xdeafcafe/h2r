@@ -1,7 +1,7 @@
 # Inspect: why the running game looks and acts as it does
 
 Status: Design. Nothing here is built. What exists is the game's methods marked "has" below, and in Studio the transport actions, the Render passes tree, the debug-view overlays, the Free camera and the live picture.
-Code: planned in `crates/apps/studio/src/ui/inspect/` and `api/inspect.rs` (Studio), `crates/extensions/agent/src/` and `crates/extensions/game/src/` (the game's methods), `crates/rewrites/native-render/src/` (the probes), `crates/rewrites/engine/src/ai_update/` (the AI recorder). Tests: each slice names its proof.
+Code: planned in `crates/apps/studio/src/ui/inspect/` and `api/inspect.rs` (Studio), `crates/extensions/agent/src/` and `crates/extensions/game/src/` (the game's methods), `crates/rewrites/native-render/src/` (the probes). Tests: each slice names its proof.
 Switch: none. Every probe is armed by a call and costs nothing unarmed.
 
 | The owner asks | Answered by | Where in the frame |
@@ -12,11 +12,13 @@ Switch: none. Every probe is armed by a call and costs nothing unarmed.
 | Why is this AI doing that? | [An AI](#an-ai) | a pick in the World, the **Mind** lens |
 | Can I turn each pass, layer and light off or solo it? | [Layers](#layers) | the game's **Layers** lens |
 | Can I tweak exposure, the sun, the fog, the lights? | [Live values](#live-values) | the game's **Values** lens, the picked thing's rail |
-| Can I see wireframe, normals, lightmap UVs, overdraw, the targets? | [Views](#views) | the World's view menu, the **Targets** lens |
+| Can I see wireframe, normals, lightmap UVs, overdraw, the targets? | [Views](#views) | the World's `Preview \| Lighting & art \| Full` switch, the **Targets** lens |
 | Physics bodies, contacts, scripts, timers? | [Sim](#sim) | the game's **Sim** lens, a body's **Contacts** lens |
 
-Inspect is a capability of the frame, not a window. A pick in the game's
-picture is a hop to a `game:` address, and the Bench explains the link in
+Inspect is a capability of the frame, not a window. The World has one
+game view, and every inspection is that view in a different projection:
+`Preview`, `Lighting & art` or `Full` ([Views](#views)). A pick in the
+game's picture is a hop to a `game:` address, and the Bench explains the link in
 front, in the [one shape](benches.md#one-shape) every bench has. The rule
 that must hold: an inspection reads the game or switches a private view of
 the drawn frame, and never changes what the simulation computes
@@ -32,7 +34,7 @@ Mockups use invented names, counts and values.
 | Go to… | Writes to scratch ▾                 • game ▾   > || Step   Aim Edit |
 | Here: example  Levels ▾ > [G] game > [G] pixel 640,300 @ 9120                |
 +---------------------------+---+----------------------------------------------+
-| Game Draft   Lit ▾  tools | | | [G] PIXEL 640,300  tick 9120  view 0  live   |
+| Game Draft  Preview|Lit&art|Full | | [G] PIXEL 640,300  tick 9120  view 0  live   |
 | World: the game's picture | | | Why  Face  Fields  Live                      |
 |   + pick marker           | | +---------------------------+------------------+
 |   + the picked face,      | | | STAGE the pixel, 32x zoom | RAIL             |
@@ -48,7 +50,7 @@ Mockups use invented names, counts and values.
 | Global bar | the transport actions that are there: `>`, `||`; **Step** joins them | **Step** | action |
 | Chain row | `game:` links, as any other link | none | tab |
 | World tool strip | **Inspect**: a click picks instead of selecting | one tool | tool |
-| World head | the view mode beside **Game** and **Draft** | **Lit ▾** | menu |
+| World head | the projection beside **Game** and **Draft** | `Preview \| Lighting & art \| Full` | segmented |
 | Bench header | the link's facts, then its lenses | lenses only | segmented |
 | Bench body | stage, rail, strip, checks, cost, links | rows of the kinds below | toggle, segmented, action, picker |
 | Drawer | **Problems** lists the findings | none | |
@@ -59,7 +61,7 @@ takes these addresses. `game:object/<handle>` exists; the rest are added to
 
 | Address | Made by | Primary lens | Other lenses |
 |---|---|---|---|
-| `game:` (the session's game) | the game pill, **Go to…** | Layers | Values, Views, Targets, Sim, Perf (the Engine bench's rows) |
+| `game:` (the session's game) | the game pill, **Go to…** | Layers | Values, Targets, Sim, Perf (the Engine bench's rows) |
 | `game:pixel/<view>/<x>,<y>@<tick>` | an Inspect click | Why | Face (the face under it) |
 | `game:face/<bsp>/<cluster or instance>/<part>/<triangle>` | an Inspect click, a finding's row | Face | Why (the pixel at its centre) |
 | `game:object/<handle>` | an Inspect click, the Live rows | Live | Contacts when it has a body, Mind when an actor drives it |
@@ -89,9 +91,9 @@ pixel.
 | Bench rule | How Inspect keeps it |
 |---|---|
 | An edit is a patch | Inspect edits nothing itself. A value shown in a rail that is a tag field is edited through its tag's Fields path (`patches.add`); a scratch value is a `render.param` until **Bake into tags** ([Live values](#live-values)) |
-| Draft first | Face, Views (wireframe, normals, lightmap density and seams) and the seam checks have a Draft from the open level, with no game. Why, Mind, Contacts, Layers and Targets are the game's own state: their stage is **Game** only, a declared hole, and with no game the Bench says `No game is paired` and offers **Start game** |
+| Draft first | Face, the projections' Draft modes (wireframe, normals, lightmap, lightmap density and seams) and the seam checks have a Draft from the open level, with no game. Why, Mind, Contacts, Layers and Targets are the game's own state: their stage is **Game** only, a declared hole, and with no game the Bench says `No game is paired` and offers **Start game** |
 | API | every row is a Studio method (`inspect.*`), which forwards the game's method named beside it |
-| Attached game | reads and picks work. Pause, step, speed, overrides and values are off with the reason `Studio did not start this game` unless the **Edit** switch holds the lease |
+| Own game only | Studio launches its game and never attaches to another in its UI, so every read, pick, pause, override and value acts on a game Studio started. `game.connect` and `game.list` are agent API only ([game-view.md](game-view.md#the-one-session)) |
 
 ```mermaid
 flowchart LR
@@ -100,7 +102,7 @@ flowchart LR
   H --> B["Bench lens"]
   B -- Why --> X["render.explain"]
   B -- Face --> F["Studio: the level's own mesh"]
-  B -- Mind --> A["ai.actor, ai.decisions"]
+  B -- Mind --> A["ai.actor"]
   B -- Contacts --> K["havok.contacts"]
   X --> L["rows link to game:light, tags"]
 ```
@@ -112,7 +114,7 @@ flowchart LR
 | Pause, resume | global bar, the transport actions | `host.pause {on}` | has; Studio's `game.control` |
 | **Step** (1 tick; the strip sets 1, 5, 30) | global bar; the strip | `host.step {ticks}` | has |
 | Speed `1x  1/2  1/4  1/10` | the strip, a segmented control | `cheat.set {name: "game_speed", value}` | has; Studio sends it only to its own game |
-| Hold on a condition: **Pause when…** (an actor's behaviour changes, a script wakes, a contact starts) | the strip, a picker | `host.pause.when {on: [{kind, id}], once?}` → `{armed}`; the hold answers as `host.pause` does, with `why` | new |
+| Hold on a condition: **Pause when…** (a script wakes, a contact starts, a timer ends) | the strip, a picker | `host.pause.when {on: [{kind, id}], once?}` → `{armed}`; the hold answers as `host.pause` does, with `why` | new |
 | The ring: scrub the last N seconds | the strip | `time.ring`, `time.seek` (below) | new |
 
 A paused game keeps drawing its last frame, so picks, probes and private
@@ -190,7 +192,7 @@ the same frame.
 | Why is this face lit? | `lights[]` names each dynamic light with its share; `lightmap.rgb` is the baked share; a light's row hops to `game:light/<n>`, whose stage is `render.lights.mask` |
 | Why is it lit only up to a line? | the light whose mask has that edge; its lens shows the light's volume and its shadow casters |
 | Which pass made it this colour? | the largest `delta` in `passes[]`; **Solo** on the row redraws the picture with that op alone |
-| Is it the lightmap or the texture? | **Lit ▾ → Lightmap only** ([Views](#views)) and the `lightmap` row's texel |
+| Is it the lightmap or the texture? | **Lighting & art**, its `lightmap` mode ([Views](#views)), and the `lightmap` row's texel |
 
 Cost: one extra texel copy an op and the light probe's second draw of each
 light, for one frame, armed by the call. An object hit is tested against
@@ -236,6 +238,11 @@ in the game's picture what the findings list.
 
 ### An AI
 
+Pause the game in Studio and each actor's internal state is drawn in the
+World, next to its unit. The Mind lens shows the same state for the picked
+actor. The state is what the actor holds at the tick it is paused on:
+step, and it is read again.
+
 ```text
 [G] ACTOR 0x2f1a  elite_major  squad bridge_guard  team covenant    Mind | Live
 +-----------------------------+-----------------------------------------------+
@@ -245,22 +252,20 @@ in the game's picture what the findings list.
 | each known prop             |  [G] player 0      *        9118    visible   |
 |                             |  [G] marine 0x2e   .        9002    inferred  |
 |                             | PATH   goal firing point 14   6 points  ok    |
-|                             | DECISIONS                                     |
-|                             |  9108 engage: guard > fight_ranged            |
-|                             |       target visible since 9104; range 8.2    |
-|                             |  9040 combat: idle > guard                    |
-|                             |       heard weapon 9038 at 12 wu              |
 +-----------------------------+-----------------------------------------------+
 ```
 
-`world.ai` has the actor's datum, unit, squad, team, top behaviour, combat
-status, sector and focus object. Three methods add the rest.
+| Where | Draws |
+|---|---|
+| The World, per actor | beside its unit: the behaviour stack, the target, the known props (a line to each, coloured by status) and the path with its goal and firing position, as world lines and a plate |
+| The Mind lens | the same rows for the picked actor, its stage the route from above with the `nav` debug view's sectors under it |
+
+`world.ai` lists the actors with datum, unit, squad, team, top behaviour,
+combat status, sector and focus object. One method reads the rest.
 
 | Method | Access | Params | Result |
 |---|---|---|---|
 | `ai.actor` | read | `{actor}` (a datum) or `{unit}` | `{at, actor, unit, character, squad, team, combat_status, stack: [{layer, id, name, since}], target: {object, prop, status}, props: [{prop, object, class, status, last_seen, last_position, distance, selected}], firing_position: {index, position}, path: {status, goal, points[], age}, orders: {squad_order, zone}, script: {slot}}` |
-| `ai.trace` | act | `{actors: [datum] or "all", on, depth?}` | `{tracing, depth, bytes}` |
-| `ai.decisions` | read | `{actor, since?, limit?}` | `{events: [{tick, kind, layer?, from, to, inputs}], next}` |
 
 | Field group | Read from | Owner |
 |---|---|---|
@@ -270,28 +275,15 @@ status, sector and focus object. Three methods add the rest.
 | `path` | the actor's path record and its points (`sim-ai/src/path/`) | Rust |
 | `orders`, `script` | the squad's order record and the actor's command-script thread | retail code, read as records |
 
-#### The decision trace
-
 The behaviours themselves are retail code
 ([ai-boundary.md](../../rewrites/sim-ai/ai-boundary.md): Rust owns what an
-actor knows and where it can go; retail keeps how it decides). The trace is
-recorded in two steps, and the first needs no hook in the behaviour code.
-
-| Step | Records | Where | Cost |
-|---|---|---|---|
-| 1. The diff recorder | per traced actor, after the AI row of the tick, a compact state is compared with the last tick's: the four behaviour frames, the selected prop and its status, the firing position, the path's goal and status, the combat status, the squad order. Each difference is an event (`behaviour`, `target`, `position`, `path`, `status`, `order`). `inputs` carries what Rust knew at that tick: the prop's status change and tick, distances, damage taken (`sim.events`), the order change | `crates/rewrites/engine/src/ai_update/row.rs`, after row 3; a ring of `depth` events an actor (default 64) in the agent extension, outside the guest arena | reads only; about 100 bytes compared an actor a tick; nothing when no actor is traced. **S**: under 1 % of the AI row with every actor traced, to be measured |
-| 2. The candidates | for a traced actor, each behaviour the dispatcher asks and the answer it gets, so an event also says what was considered and refused | observers on the behaviour table's entry and return, as the `traces` debug view observes the collision query (`debug_views`); the table is `sim-ai/src/behaviour/table.rs`' window | an observer call a candidate a tick for traced actors only; needs the table's entry layout as named research points (**S**: one decision entry a behaviour, verified with `h2 disasm`) |
-
-Step 1 answers "what changed, when, and what did it know". Its reasons are
-the facts beside the change, stated as facts ("target visible since 9104"),
-not the retail condition that fired. Step 2 gives the conditions. The trace
-is outside the hashed state and reads guest records only, so a traced run
-and an untraced one have equal `sim.hashes`.
-
-The stage draws from `ai.actor`: the path's points and goal, the firing
-position, a line to each prop coloured by status, and the `nav` debug
-view's sectors under it. **Pause when…** on a behaviour change
-([Time](#time)) holds the game at the tick of the next event.
+actor knows and where it can go; retail keeps how it decides). Inspect
+shows the state a decision was made from, not the decision's reasons: no
+trace is recorded, and nothing hooks the behaviour code. The reads happen
+only in Studio's own game, and a read is outside the hashed state, so
+`sim.hashes` are equal with the plates drawn or not. **Pause when…**
+([Time](#time)) holds the game on a script's wake, a contact or a timer,
+so the plates are there at the moment that matters.
 
 ## Layers
 
@@ -374,13 +366,25 @@ The listing grows so a client can draw a row without a table of its own:
 
 ## Views
 
-A view mode redraws the game's frame in a diagnostic form. It is a private
-view override like a pass switch: nothing is saved and the sim does not see
-it.
+The World has one game view. `Preview | Lighting & art | Full` on its head
+picks the projection of it, so wireframe, normals, lightmap UVs and
+overdraw are the same picture drawn differently, not another window. A
+projection is a private view override like a pass switch: nothing is saved
+and the sim does not see it.
+
+| Projection | Draws | Its modes (a fold under the switch) |
+|---|---|---|
+| `Preview` | the frame's shape: geometry and depth, no lighting judgement | `wireframe` (its base), `normals`, `depth`, `overdraw` |
+| `Lighting & art` | the frame's light and surface: the lightmap, the lights and the textures | `lightmap` (its base), `lightmap_density`, `lightmap_seams`, `lights` |
+| `Full` | the game as it draws it, every pass on | `lit` |
+
+`Full` is the default, and the only projection with no fold. Picking a
+projection draws its base mode; a row of its fold picks another. The fold
+is the one list of modes: there is no separate Views lens.
 
 | Method | Access | Params | Result |
 |---|---|---|---|
-| `render.mode` | act | none lists; `{name}` sets; `{name: null}` or `{name: "lit"}` resets; `{name, capture: true}` draws it into a private capture and leaves the window's picture alone | `{mode, modes: [{name, about, why?}], path?}` |
+| `render.mode` | act | none lists; `{name}` sets; `{name: null}` or `{name: "lit"}` resets | `{mode, projection, modes: [{name, projection, about, why?}]}` |
 | `render.targets` | read | none | `{frame, targets: [{name, width, height, format, kind: colour or depth, written_by: [op]}]}` |
 | `render.target` | read | has; grows to take depth targets and `Rgba16Float` | adds `range: [min, max]` when the PNG is a remapped depth or float target |
 
@@ -396,11 +400,12 @@ it.
 | `lights` | how many dynamic lights touched each pixel | the light probe's scratch target, summed |
 | `depth` | the view's depth, linear | the debug stage |
 
-The World's head carries the mode as **Lit ▾** beside **Game** and
-**Draft**. In Draft the same menu drives Studio's own render for
-`wireframe`, `normals`, `lightmap`, `lightmap_density` and `lightmap_seams`;
-the others are greyed with `needs the game`. The Views lens's stage has
-Draft, Game and Diff for those five, through `bench.stage`.
+The mode draws in the window's picture: the owner looks at the World, and
+the game is Studio's own. In Draft the same switch drives Studio's own
+render for `wireframe`, `normals`, `lightmap`, `lightmap_density` and
+`lightmap_seams`; the other modes are greyed with `needs the game`, and
+`Full` draws the Draft as it is. Those five modes have Draft, Game and Diff
+on the stage, through `bench.stage`.
 
 The Targets lens is the render-target browser: `render.targets` as the
 rail's list, the picked target's `render.target` PNG on the stage, and a
@@ -447,8 +452,8 @@ with the slice that adds each.
 | `render.pick` gains `bary`, `vertices` | read | I1 | [A face](#a-face) |
 | `render.layers`; `render.pass.set` takes `structure.*` and `light.*` | read, act | I3 | [Layers](#layers) |
 | `render.param` rows gain `kind`, range and `source`; `render.params.reset`; the declared params | act | I4 | [Live values](#live-values) |
-| `ai.actor`, `ai.trace`, `ai.decisions` | read, act, read | I5, I8 | [An AI](#an-ai) |
-| `render.mode`, `render.targets`; `render.target` takes depth and float | act, read, read | I6 | [Views](#views) |
+| `ai.actor` | read | I5 | [An AI](#an-ai) |
+| `render.mode` (with its projection), `render.targets`; `render.target` takes depth and float | act, read, read | I6 | [Views](#views) |
 | `debug.view` names `havok_bodies`, `havok_contacts`; `sim.timers` | act, read | I7 | [Sim](#sim) |
 | `host.pause.when` | act | I5 | [Time](#time) |
 | `time.ring`, `time.seek` | act | I9 | [The ring](#the-ring) |
@@ -456,7 +461,7 @@ with the slice that adds each.
 Studio's methods ([agent-api.md](agent-api/agent-api.md)): `inspect.pick {x, y}`
 (the hop a click makes), `inspect.get {address, lens}` (the lens's rows as
 the Bench shows them), `inspect.face`, `inspect.layers.set`,
-`inspect.value.set`, `inspect.value.bake`, `inspect.mode` and
+`inspect.value.set`, `inspect.value.bake`, `inspect.mode {projection?, name?}` and
 `inspect.time {pause?, step?, speed?, seek?}`. Each forwards the game's
 method and adds the chips, so Chat and agents get the Bench's answer.
 
@@ -471,14 +476,13 @@ is whole by itself.
 | I2 | Why: `render.explain`, the pixel bench, light rows that hop to `game:light/` with the mask on the stage | `render.explain`, the per-op texel tap | the Why and Light lenses | native-render GPU test: a frame of three known ops answers three deltas that sum to the final colour, and the lightmap texel of a known UV; a frame shot of the Why lens; on a game: the shot of one wall pixel with its rows, attached to the lane report |
 | I3 | Layers: one tree with `On Off Solo`, lights and structure included; the Render passes panel is removed | `render.layers`, Solo for `light.*` and `structure.*` | the Layers lens | `pass_tree` tests: a solo light skips the others and nothing else; `sim.hashes` equal with overrides held; the UI gate over the lens's four fixtures |
 | I4 | Live values: the declared params, the Values lens, undo, **Bake into tags** | the params and their reads; the listing's new fields | the Values lens, the rail's tag-field editors | hot-render test: the listing's fields; one GPU test a param (the uniform changes, default draws the same hash as no param); `api::tests`: bake writes one patch and resets the param, undo restores both |
-| I5 | Mind, step 1: `ai.actor`, the diff recorder, `ai.decisions`, **Pause when…** | the three methods, the recorder after row 3, `host.pause.when` | the Mind lens and its stage | engine test over invented actor records: a behaviour, target and path change yield three events with the tick and inputs; `sim.hashes` equal traced and untraced over 900 ticks; a frame shot of the Mind lens; the recorder's cost in a note |
-| I6 | Views: `render.mode`, the **Lit ▾** menu, the Draft modes, the Targets lens | `render.mode`, `render.targets`, depth and float target reads | the menu, the Views and Targets lenses | GPU tests: `wireframe` over one triangle lights its edges only, `overdraw` of two stacked quads reads 2; `bench.compare` of Draft and Game `normals` on the content stage under a threshold; frame shots of each mode |
+| I5 | Mind: `ai.actor`, each actor's state drawn in the World at a pause, **Pause when…** | `ai.actor`, `host.pause.when` | the Mind lens, its stage and the World's plates | `ai.actor` over invented actor records: the stack, target, props and path read back; `sim.hashes` equal with the plates drawn or not over 900 ticks; a frame shot of the World at a pause and of the Mind lens |
+| I6 | Views: `render.mode`, the `Preview \| Lighting & art \| Full` switch with its folds, the Draft modes, the Targets lens | `render.mode`, `render.targets`, depth and float target reads | the switch and the Targets lens | GPU tests: `wireframe` over one triangle lights its edges only, `overdraw` of two stacked quads reads 2; `bench.compare` of Draft and Game `normals` on the content stage under a threshold; frame shots of each mode |
 | I7 | Sim: the Sim lens, Contacts, Thread, the two debug views, `sim.timers` | the debug-view names, `sim.timers` | the lenses | `debug_views` test: a body and a contact from invented reads give the expected lines; `sim.timers` over invented state, soonest first; a frame shot |
-| I8 | Mind, step 2: the candidates each behaviour layer considered | observers on the behaviour table's entries | a fold under each decision | the entry layout as research points with their `h2 disasm` evidence; a differential run: the observed winner equals the stack's next top on every traced tick |
 | I9 | The ring: picture scrub first, then `time.ring` and `time.seek` | the session ring on a live game | the strip's ring | a seek to each kept tick replays to the hash kept for it; the refusals by name; ring bytes a second in a note |
 
 I1 needs nothing. I2 to I7 need I1 and are independent of each other.
-I8 needs I5. I9 needs nothing of the others and is last because it is the
+I9 needs nothing of the others and is last because it is the
 largest and the least certain.
 
 ## Rules and limits
@@ -487,16 +491,16 @@ largest and the least certain.
   [Controls](frame.md#controls), drawn by its helper, and the UI gate
   checks every lens.
 - An inspection never writes the sim. `render.param`, `render.mode`,
-  `render.pass.set` and the probes are read by render stages only; the AI
-  trace and the ring's keyframes live outside the hashed state.
+  `render.pass.set` and the probes are read by render stages only; the ring's
+  keyframes live outside the hashed state, and `ai.actor` reads guest records only.
 - A probe is armed by a call and released by its answer, a reset or a map
   load. The Cost rows name every armed probe, and closing the lens
   releases its own.
 - The shared `h2 serve` a user started is never paused, slowed or
   overridden by an agent's Studio. Those calls go to a game Studio
-  launched, or to an attached game under the Edit lease.
-- Game data stays out of the repository: explain and target PNGs, traces
-  and ring keyframes live under the cache directory.
+  launched.
+- Game data stays out of the repository: explain and target PNGs and ring
+  keyframes live under the cache directory.
 - A pixel of the HUD or a menu is not explained: the pick says `HUD` or
   `screen <name>` and hops to that bench.
 
@@ -511,7 +515,7 @@ largest and the least certain.
 - The renderer has no exposure term: `display.exposure` is a value of ours
   (**Design**; **Code**, no such name under `crates/rewrites/native-render/src`).
 - The behaviour table module holds no ported function, so decisions are
-  retail code (**Code**, `crates/rewrites/sim-ai/src/behaviour/table.rs`;
+  retail code and Inspect shows state, not reasons (**Code**, `crates/rewrites/sim-ai/src/behaviour/table.rs`;
   [ai-boundary.md](../../rewrites/sim-ai/ai-boundary.md)).
 - The world pass samples one lightmap page a batch at an interpolated UV
   (**Code**, `crates/rewrites/native-render/src/world.wgsl`).
@@ -526,10 +530,7 @@ largest and the least certain.
 - That `game_speed` changes pacing only and leaves a tick's results equal.
 - That the window redraws a held scene under `host.pause`, so a probe
   armed in a pause is answered without a step.
-- The diff recorder's cost with every actor traced, and that four frames
-  are the whole behaviour stack for every character.
-- That the behaviour table has one decision entry a behaviour that an
-  observer can read the answer of.
+- That four frames are the whole behaviour stack for every character.
 - That a keyframe taken during live play loads and replays to the same
   hash outside film playback, and what a ring of 30 s holds in bytes.
 - That a line pipeline is available on every GPU target the game runs on;
@@ -537,18 +538,18 @@ largest and the least certain.
 
 ## Decisions
 
-| # | Question | Options | Recommended |
-|---|---|---|---|
-| 1 | Where does Inspect live? | (a) lenses of the `G` type, picks as `game:` hops; (b) a new Inspect bar or window | (a): the frame's rules allow nothing else, and a pick gets Back, Forward and Links for free |
-| 2 | Who explains a face? | (a) Studio, from the open level, with the game only naming the triangle; (b) a `render.face` method in the game | (a): it works with no game, runs as a whole-level check, and adds almost nothing to the game |
-| 3 | How deep is the AI "why" at first? | (a) step 1 only, the diff recorder; (b) wait for the behaviour-table observers | (a) first, then (b) as I8: step 1 is days, reads only, and answers most "why did it stop shooting" questions |
-| 4 | Is the trace always on? | (a) armed by an actor's Mind lens or `ai.trace`; (b) on for every actor | (a), with **Trace all** as a toggle, until the cost note says (b) is free |
-| 5 | Where is a value with no tag (exposure, glow, shadow darkness) saved? | (a) nowhere: a scratch value, lost with the session; (b) a `look` section of the package, read at map load | (a) for I4. (b) is a real feature (a level's grade) that wants its own design |
-| 6 | Do the Layers lens and the Render passes panel both stay? | (a) the lens replaces the panel; (b) both | (a): one tree, one name |
-| 7 | On an attached game, what may Inspect do? | (a) reads and picks always, overrides and time only under the Edit lease; (b) reads only, ever | (a) |
-| 8 | Scrub: how much? | (a) picture scrub in I1's strip, the real ring last (I9); (b) the ring first; (c) no ring, use `state.save` by hand | (a): the ring is the largest and least proven piece |
-| 9 | What does **Resume** at a past tick do? | (a) ask each time; (b) always return to live; (c) always branch | (a) |
-| 10 | Does a view mode change the window's picture or a private capture? | (a) the window on Studio's own game, a capture on an attached one; (b) always a capture | (a): the owner looks at the World, and an attached player's picture is theirs |
+| # | Question | Pick |
+|---|---|---|
+| 1 | Where does Inspect live? | In the World's one game view: a `Preview \| Lighting & art \| Full` segmented switch on its head, and every inspection is a projection of that view. Picks hop as `game:` addresses and the lenses are the `G` type's |
+| 2 | Who explains a face? | Studio, from the open level (2a): it works with no game, runs as a whole-level check, and adds almost nothing to the game |
+| 3 | How deep is the AI "why"? | Pause in Studio and see each actor's internal state (behaviour stack, target, known props, path) drawn next to its unit in the World, and the same in the Mind lens. `ai.actor` is the one method; there is no `ai.trace`, `ai.decisions`, diff recorder or behaviour-table observer |
+| 4 | Is there a trace switch? | No. The AI reads happen only in Studio's own game, at a pause |
+| 5 | Where is a value with no tag (exposure, glow, shadow darkness) saved? | Nowhere (5a): a scratch value, lost with the session. A level's grade would be its own design |
+| 6 | Do the Layers lens and the Render passes panel both stay? | The lens replaces the panel (6a): one tree, one name |
+| 7 | Can Studio attach to a game in its UI? | No. Studio launches its own game and nothing else; `game.connect` and `game.list` remain agent API only. There are no attached-game cases: no Edit lease, no read-only Inspect |
+| 8 | Scrub: how much? | Picture scrub in I1's strip, the real ring last (8a, I9): the ring is the largest and least proven piece |
+| 9 | What does **Resume** at a past tick do? | Asks each time (9a): return to live, or play on from here |
+| 10 | Does a view mode change the window's picture or a private capture? | The window's picture, on Studio's own game; there is no capture |
 
 ## Related
 

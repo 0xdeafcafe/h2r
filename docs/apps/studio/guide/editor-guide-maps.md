@@ -391,25 +391,13 @@ While the game runs, the editor stays paired with it:
   and a geometry edit the save refuses,
   wait for **Play** again.
 
-A game you started yourself is found without any setup. `h2 play` opens
-an agent socket of its own (in the `agents` folder of the h2recomp cache;
-`H2_AGENT=off` closes it), and the editor looks for those every second:
+Play starts a game of Studio's own, and the editor pairs with it at once.
 
-- With one game running, the pill says "Halo 2 is running" with the
-  map name. Click it to pair. If the game is on another map, click
-  the pill and choose **Open** with the game's map name to switch maps.
-- Nothing connects on its own: discovery offers a game and you choose
-  it. Studio holds one session at a time, so a second game is refused
-  until you click the pill and choose **Disconnect**. A game you connect
-  to opens read-only; one Studio starts opens editable.
-- With several games, open the pill's list and choose **Pair** beside
-  the map and phase you want.
-- A game started another way (`h2 serve`, or `H2_AGENT=<path> h2 play`)
-  is listed too when its socket is the default one or in the cache; any
-  other socket goes under **Advanced** in the Game tab. **Find** refreshes
-  the list.
+- Studio's UI starts its own game and does not connect to one that is
+  already running; an agent does that with `game.list` and `game.connect`.
+  A connected game opens read-only; one Studio starts opens editable.
 
-Pairing with an already-running game starts in View. Turn **Edit** on
+A game an agent connected starts in View. Turn **Edit** on
 when you're ready to send tag and placement edits. Open **Pending** to see
 when each edit takes effect, resolve a conflict, or reload the play copy
 for structural edits. **Send**, **Reload map** and **Respawn now** are at
@@ -420,9 +408,7 @@ game actions also appear in the viewport for four seconds. If a co-op session or
 another restriction prevents writes, the pill says "Edits stay here"
 and the frame and **Live** pill turn amber. Hover the pill for the
 reason. If the connection drops while the game is still present, the editor
-retries for 30 seconds. The same retry window applies to a socket you
-named under **Advanced**. Click **Cancel** to stay unpaired or **Pair again**
-after the retry window ends.
+retries for 30 seconds. Click **Cancel** to stop retrying.
 
 An agent drives the same with `game.list`, `game.status`, `game.connect`,
 `game.disconnect`, `game.play`, `game.settings`, `game.stop`, `game.control`

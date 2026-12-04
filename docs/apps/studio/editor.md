@@ -92,8 +92,8 @@ no menu bar of its own: the menus are the system's
   delete, allow growing full blocks), View (frame the map, frame the
   selection, **Editors** (start the map, variant, playlist, UI screen,
   HUD or Textures editor), gizmo mode (move, rotate, scale) and local or
-  world axes, grid and angle snapping), and Game (Play, Stop, Pair,
-  Unpair, Pause, Step, Resume and Edit).
+  world axes, grid and angle snapping), and Game (Play, Stop,
+  Pause, Step, Resume and Edit).
 - **The global bar and the chain row** (`ui/bar.rs`, `ui/chain_row.rs`):
   **Go to…**, **Writes to ▾** and the game, then Here and the chain of
   links. Their controls follow [frame.md](frame.md#controls).

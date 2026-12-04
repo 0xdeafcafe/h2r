@@ -45,8 +45,6 @@ menu_items! {
     SnapAngles => ("snap-angles", "View", "Snap angles", ""),
     Play => ("play", "View / Game", "Play", "F5"),
     Stop => ("stop", "View / Game", "Stop", "Shift+F5"),
-    Pair => ("pair", "View / Game", "Pair with the running game", ""),
-    Unpair => ("unpair", "View / Game", "Unpair", ""),
     PauseEditing => ("pause-while-editing", "View / Game", "Pause the game while I edit", ""),
     AimSelect => ("aim-select", "View / Game", "Aim select", ""),
     Pause => ("pause", "View / Game", "Pause", ""),

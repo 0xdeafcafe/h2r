@@ -66,7 +66,7 @@ impl GameViewUi {
         if app.pairing.picture.is_none() {
             self.line.clear();
             self.uploaded = None;
-            ui.text_disabled("Pair with a game to see its picture.");
+            ui.text_disabled("Start a game to see its picture.");
             return;
         }
         ui.text(header);

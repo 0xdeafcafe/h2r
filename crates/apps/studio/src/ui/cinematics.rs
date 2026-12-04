@@ -30,7 +30,6 @@ pub struct Bar {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GameRequest {
     Start,
-    Pair,
 }
 
 /// The tracks of `timeline` that have a call, in [`Track::ALL`]'s order.
@@ -176,16 +175,12 @@ fn transport(ui: &Ui, app: &App, tool: &CinematicsTool, actions: &mut Vec<Action
         ui.text_disabled("Select a cutscene to enable Play");
     } else if !paired {
         ui.same_line();
-        ui.text_disabled("Pair with a game to enable Play");
+        ui.text_disabled("Start a game to enable Play");
     }
     let mut request = None;
     if !paired {
         if ui.button(format!("{} Start game##cine-start", icon::RUN)) {
             request = Some(GameRequest::Start);
-        }
-        ui.same_line();
-        if ui.button("Pair with running game##cine-pair") {
-            request = Some(GameRequest::Pair);
         }
     }
     ui.same_line();

@@ -8,7 +8,8 @@ Studio has a **Game** panel that shows a running game's own frames, live.
 Studio holds **one game session** at a time. A session is a game process
 Studio acts on, obtained one of two ways: **launched** (Studio starts a
 game of its own in editor mode on the map open in Studio) or **connected**
-(Studio attaches to a game someone else started). Either way the panel,
+(an agent attaches Studio to a game someone else started, with
+`game.connect`: the UI has no control for it). Either way the panel,
 F5, edits, the camera, Stage, the mirror and `vr.*` all resolve the same
 session. The game is always another process; only its frames and Studio's
 input cross. The rule that must hold: process origin decides what Studio
@@ -21,12 +22,12 @@ watches it, edits it only under the pairing's existing consent
 
 | Part | Contract |
 |---|---|
-| Resolver | `play::session::Resolver`, on the app's bridge. One `Session {origin, endpoint, pid, nonce}` or none. `game.start`, `game.connect` and F5 begin it; a disconnect, a lost link that cannot reconnect or the game's exit end it. Everything that acts on "the game" reads it from here |
-| Launch or connect | `game.start` and F5 launch (`Origin::Launched`). `game.list` and `game.connect` connect (`Origin::Connected`). A launch replaces a game Studio launched before. Nothing replaces a live session otherwise: `game.connect` while any session is live, and `game.start` while connected to another's game, are `REFUSED` with the method that releases it (`game.disconnect`, `game.stop`). Discovery lists and offers; it never takes a target |
+| Resolver | `play::session::Resolver`, on the app's bridge. One `Session {origin, endpoint, pid, nonce}` or none. `game.start`, `game.connect` (agents only) and F5 begin it; a disconnect, a lost link that cannot reconnect or the game's exit end it. Everything that acts on "the game" reads it from here |
+| Launch or connect | `game.start` and F5 launch (`Origin::Launched`). `game.list` and `game.connect` connect (`Origin::Connected`); they are agent methods, and the UI has no game list, Connect or Disconnect. A launch replaces a game Studio launched before. Nothing replaces a live session otherwise: `game.connect` while any session is live, and `game.start` while connected to another's game, are `REFUSED` with the method that releases it (`game.disconnect`, `game.stop`). Discovery lists and offers; it never takes a target |
 | Lifecycle rights | `Rights {stop, replace_map, edit_at_start}`: all true for a launched game, all false for a connected one. `game.stop` ends only a launched game. Stage and a map switch use the map authority of a launched game; a connected game keeps its map, and the user opens its map in Studio or ends the connection and starts a managed game. Closing Studio follows the same rule: it stops what it launched and releases what it connected to |
 | Instance | the `nonce` names one process lifetime in this Studio. A new link is a new nonce; a reconnect of the dropped link keeps it only when the process behind the socket is the same (`Resolver::same_process`: the pid from `<pid>.sock` or the child Studio holds). A socket answering from another process ends the session |
 | Stamps | work queued for a session (a preview job, pending writes) carries a `Stamp {nonce}`; `Resolver::admits` refuses it once the session ended or became another. A reconnect to a different process therefore cannot retarget what was queued for the old one |
-| F5 | `Resolver::play_route`: a connected session is focused or resumed; a starting or reconnecting one absorbs the press (a second F5 is refused as "wait for the game link"); with none, a running game is offered (the notice and `game.connect`) or this document's game starts |
+| F5 | `Resolver::play_route`: a connected session is focused or resumed; a starting or reconnecting one absorbs the press (a second F5 is refused as "wait for the game link"); with none, this document's game starts |
 | Access | a launched game opens in Edit; a connected game opens read-only (View). `game.edit {enabled: true}` grants the solo edit lease once; the document can change locally in View and nothing is sent. Edit starts with the selected draft operation and never drains unrelated pending edits ([realtime-edits.md](realtime-edits.md)) |
 | Batch workers | a `playtest.*` worker (`h2 sim batch`) is never the interactive game: `Resolver::mark_worker` names its pid or socket and the finder, `game.list`, F5's pairing step and `game.connect` skip it |
 | One picture | the Game panel, `game.snapshot` and a later pop-out read one `render.picture` ring subscription (`Bridge.picture`). Moving the panel between the dock and a window keeps the session, its camera, pause and stream; only the surface changes |
@@ -241,7 +242,7 @@ document only: they are not sent.
 
 ### The connected game's picture
 
-A connected game is the session like any other. When it offers
+A game an agent connected is the session like any other. When it offers
 `render.picture.open`, the session opens its
 picture (`Bridge.picture`, `play::picture::Picture`): a connection of its
 own asks for the ring, and the panel maps it. The panel polls the ring once
@@ -259,8 +260,8 @@ maps into it; what F5 may do to a foreign game is unchanged
 ([editor.md](editor.md#play-and-pair)).
 
 Studio holds one link. A launch while connected, and a connect while
-launched, are refused rather than switching: the user ends the session
-first.
+launched, are refused rather than switching: the agent ends the session
+first (`game.disconnect`, `game.stop`).
 
 ### Input
 

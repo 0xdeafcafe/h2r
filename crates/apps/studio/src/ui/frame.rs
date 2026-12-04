@@ -554,11 +554,10 @@ impl Studio {
         }
     }
 
-    fn cinematic_request(&mut self, app: &mut App, request: Option<super::cinematics::GameRequest>) {
+    fn cinematic_request(&mut self, request: Option<super::cinematics::GameRequest>) {
         use crate::play::pair::Request;
         match request {
             Some(super::cinematics::GameRequest::Start) => self.play.play.request(Request::Play),
-            Some(super::cinematics::GameRequest::Pair) => self.play.pair_with_game(app),
             None => {}
         }
     }

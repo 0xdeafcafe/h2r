@@ -231,10 +231,6 @@ pub(super) enum Destination {
 }
 
 impl Play {
-    pub fn picking_game(&self) -> bool {
-        self.waiting == Waiting::Pick
-    }
-
     pub fn cancel_picker(&mut self) {
         if self.waiting == Waiting::Pick {
             self.waiting = Waiting::Idle;

@@ -32,7 +32,7 @@ own, and is shown in the Game panel ([game-view.md](game-view.md), "Own
 mode").
 
 **Stop** (Shift+F5) closes the game the editor started; it is refused for a
-connected game, which **Disconnect** releases. With no game,
+connected game, which `game.disconnect` releases. With no game,
 Play launches the copy in editor mode, with no window of its own:
 
 ```
@@ -77,20 +77,16 @@ H2_AGENT=<cache>/h2recomp/editor-<pid>-<n>.sock H2_MAP_DIR=$TMPDIR/h2-editor-pla
   Game > Advanced shows the path. The editor waits up to 20 minutes for
   the socket because `h2 play` may build its image first.
 
-**Pair** attaches to a running game: one it found, or a path typed (or
-`tcp://HOST:PORT`). `play::pair::Finder` looks every second on its
-own thread: the agents directory (`agent_proto::discover`, where `h2 play`
-opens `<pid>.sock` unless `H2_AGENT` is set; leftover sockets nothing
-answers on are removed) and the sockets **Find** lists (`$H2_AGENT`, the
-default socket, and every socket in the agent's cache directory, where
-Play puts its own). Each is asked `session.status`. Click the game link
-pill to connect to the single discovered game or choose from the list
-when several are running. The list shows each game's map and phase.
-It also offers **Disconnect**. Discovery only offers: nothing connects on
-its own, and nothing replaces a live session (Studio holds one,
-[game-view.md](game-view.md), "The one session"). A batch playtest worker is never
-listed. An empty path in Game > Advanced connects to the default socket.
-The game is taken to hold the map as the editor shows it at that moment.
+**Connecting** to a running game is for agents: `game.list` finds games and
+`game.connect {socket?}` takes one (`api/game_link.rs`). Studio's UI has no
+game list, Connect, Disconnect or socket box, and only launches its own
+game. `play::pair::Finder` looks every second on its own thread: the agents
+directory (`agent_proto::discover`, where `h2 play` opens `<pid>.sock`
+unless `H2_AGENT` is set; leftover sockets nothing answers on are removed)
+and the sockets `launch::discover` lists. Each is asked `session.status`.
+Nothing connects on its own, and nothing replaces a live session (Studio
+holds one, [game-view.md](game-view.md), "The one session"). A batch
+playtest worker is never listed. The game is taken to hold the map as the editor shows it at that moment.
 
 `Play::link_view` supplies the pill in the bar and the Game panel, and
 the `link` in `game.status`.
