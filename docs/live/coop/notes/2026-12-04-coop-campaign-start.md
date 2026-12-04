@@ -208,6 +208,17 @@ ticks once; and the return address the check's line names is a lifted
 frame's, not a retail address. The answer and where it lands in the log
 are what carry the point.)
 
+**Run.** One human and two Clankers (`bots.add` in the lobby, the host's
+`coop.max_players` at 3: the lobby's start check counts consoles, and the
+phantom peers count), the same build. The start's check was shown the
+first two listed players, the campaign started as the synchronous server,
+the skip's revert was taken (`reverted tick 1, refused 0`), and the game
+ran in gameplay to tick 1000 and on: both Clankers bound (`player.1`,
+`player.2`), each pad gathered every tick (`gather.tick` advancing). No
+Clanker has a unit: `gather.outcome` stays `round_closed`, with `no_unit`
+counting. That is `coop-players` being off (above), not the revert: the
+players exist, the starting spots do not.
+
 ## Also seen
 
 - `feature plan: coop-players: off: PLAYER_UPDATE has no generated original`.
