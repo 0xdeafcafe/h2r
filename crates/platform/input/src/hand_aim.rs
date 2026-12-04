@@ -904,7 +904,7 @@ mod tests {
             assert!(close(last.rig, first.rig), "the rig turned: {} vs {}", last.rig, first.rig);
         }
         // The move direction is the head's, the view is not.
-        assert!(close(last.rotate, 90f32.to_radians()), "{}", last.rotate);
+        assert!((last.rotate - 90f32.to_radians()).abs() < 0.01, "{}", last.rotate);
         // The stick alone still turns it.
         f.rx = 1.0;
         for _ in 0..30 {
