@@ -191,7 +191,7 @@ strings are for:
 ### Text layout
 
 A text widget draws its string in its rectangle (E; `text_layout` in
-`crates/extensions/game/src/ui_kit/preview/` implements this):
+`crates/extensions/game-core/src/ui_kit/preview/` implements this):
 
 - **A clear wrap bit never breaks.** A glyph that does not fit is passed over: it stays on the line, out of its width (`0x0013f061` skips the break and `0x0013f089` scans on; `text_layout::Frame::wrap`). The rest of this section is the wrap bit set.
 - **It wraps.** The widget's text request is made with its wrap word

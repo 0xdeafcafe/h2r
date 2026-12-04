@@ -169,7 +169,7 @@ it is. This is the rule the server and the game apply:
 - The party privacy (Open, Friends Only, Invite Only) reaches the server as
   the session's `visibility` (`public`, `friends`, `invite`): the title's
   privacy screen and its squad session's privacy at `+0x498c` drive the HLE
-  (`crates/extensions/game/src/custom_games.rs` `visibility_of_privacy`,
+  (`crates/extensions/game-core/src/custom_games.rs` `visibility_of_privacy`,
   `squad_visibility`, `install_privacy`), which sends it in the
   advertisement and its updates (`crates/live/live-hle/src/sessions.rs`
   `set_visibility`). The site reads it as `Session.visibility`

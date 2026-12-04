@@ -61,7 +61,7 @@ The value is for display only and the game never reads it.
 runs ([cranelift-tier.md](../../recompiler/clif/cranelift-tier.md)): clang's
 full-speed module, or the Cranelift fast tier (`--tier fast`, or
 `bridge` while clang builds the full-speed one in the background). Host method,
-`crates/extensions/game/src/game_code.rs`; `h2 play` supplies it, other
+`crates/extensions/game-core/src/game_code.rs`; `h2 play` supplies it, other
 hosts don't have it.
 
 ```json
@@ -95,7 +95,7 @@ tick the agent's guest calls retire the network sessions
 (`LEAVE_SESSIONS`) and call `request_mainmenu(0)`, so the return-to-menu
 picture and the menu's load run as they do for a player
 ([level-boot.md](../../apps/app/level-boot.md#returning-to-the-main-menu)). Host method,
-`crates/extensions/game/src/game_menu.rs`; it needs the `agent-calls`
+`crates/extensions/game-core/src/game_menu.rs`; it needs the `agent-calls`
 feature.
 
 The answer comes once the calls are made: `{"from": <mode>, "queued":
@@ -127,7 +127,7 @@ local game on that game type's default variant, built by
 are the level boot's ([level-boot.md](../../apps/app/level-boot.md)), made by the
 agent's guest calls at the next tick (`Call::QueueGame`), as
 `maps.test.load` queues a test map. Host method,
-`crates/extensions/game/src/game_load.rs`; it needs the `agent-calls`
+`crates/extensions/game-core/src/game_load.rs`; it needs the `agent-calls`
 feature.
 
 The answer comes after the next tick: `{name, scenario, kind, difficulty?,
@@ -239,7 +239,7 @@ The newest host perf line (`boot::host_perf`): `{line, age_ms}`;
 `h2 agent hostmetrics`; no parameters. It reports the latest complete
 window of 30 intervals between returns from `GAME_TICK` (`0x00137fe0`).
 The first reading is available after 31 tick returns; until then it
-answers `UNAVAILABLE` ([`crates/extensions/game/src/host_metrics.rs`](../../../crates/extensions/game/src/host_metrics.rs)).
+answers `UNAVAILABLE` ([`crates/extensions/game-core/src/host_metrics.rs`](../../../crates/extensions/game-core/src/host_metrics.rs)).
 
 | Field | Meaning |
 |---|---|
@@ -408,7 +408,7 @@ before the climb to name the growing tag or GPU count, then restart with
 ### `host.audit`
 
 Set `H2_HOST_AUDIT=/path/to/audit.json` before boot to register this
-method (`crates/extensions/game/src/host_audit.rs`). `h2 agent hostaudit` takes no
+method (`crates/extensions/game-core/src/host_audit.rs`). `h2 agent hostaudit` takes no
 parameters. It writes a snapshot to the configured path and returns the
 path, ticks, observed and registered function counts, tag range count and
 inclusive CPU timing. Each snapshot also flushes any enabled map read
@@ -420,7 +420,7 @@ Report fields and corpus: [sim.md](../../live/sim-bench/sim.md#host-audit-corpus
 ### `host.lobby`
 
 A System Link light host started with `H2_HOST_LOBBY=1` registers these
-four game methods (`crates/extensions/game/src/host_lobby.rs`, types
+four game methods (`crates/extensions/game-core/src/host_lobby.rs`, types
 `crates/extensions/agent-proto/src/host_lobby.rs`). Each result also carries `at`.
 
 | Method | Parameters | Result |
@@ -530,7 +530,7 @@ or the game's UI state without UI watch. All are read-only except
   `ui.stack` is available without UI watch.
 - **`ui.campaign`** (`h2 agent ui.campaign`, no parameters): a tick-boundary
   read of the campaign menu from the guest screen and focus, without UI
-  watch (`crates/extensions/game/src/campaign_menu.rs`). With no installed Halo 1
+  watch (`crates/extensions/game-core/src/campaign_menu.rs`). With no installed Halo 1
   campaign it returns `{"installed":false}`. With one it reports `page`
   (`picker`, `options`, `levels`, `difficulty`, `dialog` or `other`),
   `game` (the selected campaign key on the three game-specific pages),
@@ -575,7 +575,7 @@ or the game's UI state without UI watch. All are read-only except
 - **`ui.lobby_options`** (`h2 agent ui.lobby_options`, no parameters):
   `{"lines":[...]}` with the active custom game panel's visible Quick
   Options lines in display order, up to six. This reads the lobby's text
-  widgets at a game boundary (`crates/extensions/game/src/lobby_options.rs`).
+  widgets at a game boundary (`crates/extensions/game-core/src/lobby_options.rs`).
   It returns `UNAVAILABLE` when the custom game pane is unavailable.
   Open a pregame custom lobby to read its retail lines and any Clankers,
   Halo 1 Options and Skulls summaries. After changing the settings,
@@ -591,7 +591,7 @@ or the game's UI state without UI watch. All are read-only except
 
 - **`ui.lobby.players`** (`h2 agent ui.lobby.players`, no parameters):
   reads the pregame player list on a game boundary without UI watch
-  (`crates/extensions/game/src/lobby_quality.rs`). Each entry has its
+  (`crates/extensions/game-core/src/lobby_quality.rs`). Each entry has its
   membership `slot`, console `peer`, `name`, `bars` (1 to 6) and `rtt_ms`
   (milliseconds, or null when there is no network sample). Split-screen
   players on a console share its peer and bar count. Local players and
@@ -603,7 +603,7 @@ or the game's UI state without UI watch. All are read-only except
 
 - **`ui.lobby.tabs`** (`h2 agent ui.lobby.tabs`, no parameters): the
   pregame lobby's modes ([party-lobby.md](../game/party-lobby.md)),
-  read on a game boundary (`crates/extensions/game/src/lobby_tabs/header.rs`).
+  read on a game boundary (`crates/extensions/game-core/src/lobby_tabs/header.rs`).
   The result is `{place, leader, selected, header, tabs, clanker, notice}`:
   `place` is `split_screen`, `system_link` or `xbox_live`; `leader` is
   whether this console leads the party (a member has no prompt line and
@@ -623,7 +623,7 @@ or the game's UI state without UI watch. All are read-only except
 
 Screens already moved to Rust (the Video screen, the skulls page, the
 account, co-op and sign-in screens; [feature-engine.md](../../hooking/hooks/feature-engine.md))
-share one list-screen implementation (`crates/extensions/game/src/list_class.rs`).
+share one list-screen implementation (`crates/extensions/game-core/src/list_class.rs`).
 
 ### Menu inspection and navigation
 
@@ -646,7 +646,7 @@ distinct statuses. The list's `item_count` includes off-screen items.
 Rows describe the materialized viewport. Moving focus exposes the other
 rows of a scrolling list. The Y menu exposes its materialized tabs and
 marks the selected pane. Source and widget layout are in
-[`ui_audit.rs`](../../../crates/extensions/game/src/ui_audit.rs) and
+[`ui_audit.rs`](../../../crates/extensions/game-core/src/ui_audit.rs) and
 [User-interface tags](../../formats/tags/ui.md).
 
 `issues` identifies affected surfaces, panes and rows. It includes
@@ -661,7 +661,7 @@ produce `stuck_transition`. `stuck_fade` means audits sampled the same
 unfinished main-menu startup fade and clock reading at least 150 game ticks
 apart. Unknown backdrop accessors give `requests_backdrop: null`.
 These diagnostics describe compositor inputs. The final image still
-requires a rendering check. [Transition reader](../../../crates/extensions/game/src/ui_transition.rs)
+requires a rendering check. [Transition reader](../../../crates/extensions/game-core/src/ui_transition.rs)
 
 `ui.press` accepts `{target, action, row?, phase?}`. Copy the token from
 the latest audit. Actions are `up`, `down`, `left`, `right`, `choose` (A),

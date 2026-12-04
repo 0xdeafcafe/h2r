@@ -11,7 +11,7 @@ and lines over the map. It is listed under **Party Games**, one of our rows at
 the bottom of the game type list (after Territories), and not under Slayer; underneath
 it is a Slayer variant ([community-gametypes.md](../../formats/variants/community-gametypes.md#tweakers)).
 Its entry is built from its script, one of `rules::builtin::LISTED`
-(`crates/extensions/game/src/community_variants.rs`,
+(`crates/extensions/game-core/src/community_variants.rs`,
 [rules-variants.md](../../formats/variants/rules-variants.md#built-in-list-entries)): the
 script's record names it (mode 2, the script's hash prefix and default
 options), and `community_variants::write_blocks` writes that block into
@@ -199,7 +199,7 @@ while falling the [lock-on](superbounce-landings.md#lock-on), the slot's outline
 - The marker does not fade with distance: it shows from across the map,
   under the HUD's navpoint.
 - Lines are in the user's HUD colour and labels in the HUD's font
-  (`crates/extensions/game/src/superbounce_font.rs`, below). The lock is
+  (`crates/extensions/game-core/src/superbounce_font.rs`, below). The lock is
   the one exception: red, as the game's reticle is over an enemy in
   range.
 - The marks are rebuilt each guest tick (30 Hz); what moves between

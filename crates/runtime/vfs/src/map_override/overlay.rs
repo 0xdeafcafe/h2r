@@ -8,7 +8,7 @@
 //! [`crate::Vfs::read`] and the aliases the hot-edit glue sets
 //! ([`RawOverlay::alias`]); and the native loaders, which read the map
 //! itself through `assets::ResourceFiles`
-//! (`crates/extensions/game/src/native_map.rs`). Nothing here touches a
+//! (`crates/extensions/game-core/src/native_map.rs`). Nothing here touches a
 //! file on disk: a slot file, a cache template and a play copy's private
 //! generation never hold an overlay byte.
 

@@ -5,12 +5,12 @@ the game ("Not verified").
 Code: `crates/runtime/snapshot` (container, RAM page codec, store, guest sections),
 `crates/runtime/runtime` (`Guest::layout`, `restore_with`, continuations),
 `crates/runtime/kernel/src/snapshot.rs`, `quiesce.rs`, `crates/hooking/hooks/src/snapshot.rs`,
-`crates/extensions/game/src/snapshot_glue.rs`, `snapshot_probe.rs`,
+`crates/extensions/game-core/src/snapshot_glue.rs`, `snapshot_probe.rs`,
 `crates/extensions/agent/src/exec/snap.rs`, `crates/extensions/agent-proto/src/state.rs`.
 Tests: `crates/runtime/snapshot/tests/machine.rs`, `crates/runtime/kernel/tests/snapshot.rs`,
 `crates/runtime/kernel/tests/quiesce.rs`, `crates/platform/audio/tests/snapshot.rs`, `crates/platform/dsound/tests/snapshot.rs`,
 `crates/platform/xapi/tests/snapshot.rs`, `crates/extensions/agent/src/exec/snap/tests.rs`,
-`crates/extensions/game/src/snapshot_glue/tests.rs`.
+`crates/extensions/game-core/src/snapshot_glue/tests.rs`.
 Switch: `H2_SNAPSHOTS` (store root), `H2_SNAPSHOT_PROBE` (off), listed in
 [switches.md](../switches.md).
 

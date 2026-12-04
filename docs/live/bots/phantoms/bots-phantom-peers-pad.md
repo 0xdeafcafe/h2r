@@ -2,7 +2,7 @@
 
 Status: part of [bots-phantom-peers.md](bots-phantom-peers.md); see there for status, labels and the index. This page: phantom audio, the action from a pad and ping.
 
-**Phantom audio.** `crates/extensions/game/src/bot_glue/audio.rs` uses the
+**Phantom audio.** `crates/extensions/game-core/src/bot_glue/audio.rs` uses the
 Phantom machine ID on the player datum to exclude any Phantom entry from the
 local-user map while `SOUND_OWNER_USER`, `SOUND_LISTENERS_UPDATE` and
 `SOUND_UPDATE` run. It restores the map on return. Human slots keep their

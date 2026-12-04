@@ -18,12 +18,7 @@ crate_tree(
     name = "lib-tree",
     files = [
         ":src",
-        "//:Cargo.lock",
-        "//:art",
-        "//:assets",
         "//:content",
-        "//crates/formats/map:src",
-        "//crates/formats/tags:src",
     ],
 )
 
@@ -31,40 +26,12 @@ crate_tree(
     name = "test-tree",
     files = [
         ":all",
-        "//:Cargo.lock",
-        "//:art",
-        "//:assets",
         "//:content",
-        "//crates/formats/map:src",
-        "//crates/formats/tags:src",
     ],
-)
-
-workspace_buildscript(
-    name = "build-script",
-    features = [
-        "default",
-        "desktop-runtime",
-        "gpu",
-        "head-eyes",
-        "local-io",
-        "movie-playback",
-        "movie-player",
-        "perf",
-        "rules",
-        "test-maps",
-        "ui-fixture",
-    ],
-    manifest = "crates/extensions/game",
-    package = "game",
-    tree = ":lib-tree",
-    version = "0.1.0",
-    deps = [],
 )
 
 workspace_library(
     name = "game",
-    buildscript = ":build-script",
     crate = "game",
     crate_root = "crates/extensions/game/src/lib.rs",
     description = "Our additions to the game: menus and settings screens, skulls, variants, the campaign picker, gameplay hooks and the glue to the platform crates (docs/formats/settings/settings-menu.md)",
@@ -79,7 +46,6 @@ workspace_library(
         "perf",
         "rules",
         "test-maps",
-        "ui-fixture",
     ],
     manifest = "crates/extensions/game",
     package = "game",
@@ -90,6 +56,7 @@ workspace_library(
         "//crates/extensions/agent:agent",
         "//crates/extensions/debug-menu:debug-menu",
         "//crates/extensions/forge:forge",
+        "//crates/extensions/game-core:game-core",
         "//crates/extensions/h1-runtime:h1-runtime",
         "//crates/extensions/hot-tags:hot-tags",
         "//crates/extensions/lockstep:lockstep",
@@ -148,6 +115,7 @@ workspace_library(
         "//crates/rewrites/sim-bridge:sim-bridge",
         "//crates/rewrites/sim-collision:sim-collision",
         "//crates/rewrites/sim-effects:sim-effects",
+        "//crates/rewrites/sim-objects:sim-objects",
         "//crates/rewrites/sim-sound:sim-sound",
         "//crates/rewrites/sim-state:sim-state",
         "//crates/rewrites/sim-world:sim-world",
@@ -189,7 +157,6 @@ workspace_library(
 
 workspace_test(
     name = "unit-tests",
-    buildscript = ":build-script",
     crate = "game",
     crate_root = "crates/extensions/game/src/lib.rs",
     description = "Our additions to the game: menus and settings screens, skulls, variants, the campaign picker, gameplay hooks and the glue to the platform crates (docs/formats/settings/settings-menu.md)",
@@ -204,7 +171,6 @@ workspace_test(
         "perf",
         "rules",
         "test-maps",
-        "ui-fixture",
     ],
     manifest = "crates/extensions/game",
     package = "game",
@@ -215,6 +181,7 @@ workspace_test(
         "//crates/extensions/agent:agent",
         "//crates/extensions/debug-menu:debug-menu",
         "//crates/extensions/forge:forge",
+        "//crates/extensions/game-core:game-core",
         "//crates/extensions/h1-runtime:h1-runtime",
         "//crates/extensions/hot-tags:hot-tags",
         "//crates/extensions/lockstep:lockstep",
@@ -273,6 +240,7 @@ workspace_test(
         "//crates/rewrites/sim-bridge:sim-bridge",
         "//crates/rewrites/sim-collision:sim-collision",
         "//crates/rewrites/sim-effects:sim-effects",
+        "//crates/rewrites/sim-objects:sim-objects",
         "//crates/rewrites/sim-sound:sim-sound",
         "//crates/rewrites/sim-state:sim-state",
         "//crates/rewrites/sim-world:sim-world",
@@ -315,7 +283,6 @@ workspace_test(
 
 workspace_test(
     name = "join_link_agent",
-    buildscript = ":build-script",
     crate = "join_link_agent",
     crate_root = "crates/extensions/game/tests/join_link_agent.rs",
     description = "Our additions to the game: menus and settings screens, skulls, variants, the campaign picker, gameplay hooks and the glue to the platform crates (docs/formats/settings/settings-menu.md)",
@@ -330,7 +297,6 @@ workspace_test(
         "perf",
         "rules",
         "test-maps",
-        "ui-fixture",
     ],
     manifest = "crates/extensions/game",
     package = "game",
@@ -341,6 +307,7 @@ workspace_test(
         "//crates/extensions/agent:agent",
         "//crates/extensions/debug-menu:debug-menu",
         "//crates/extensions/forge:forge",
+        "//crates/extensions/game-core:game-core",
         "//crates/extensions/h1-runtime:h1-runtime",
         "//crates/extensions/hot-tags:hot-tags",
         "//crates/extensions/lockstep:lockstep",
@@ -399,6 +366,7 @@ workspace_test(
         "//crates/rewrites/sim-bridge:sim-bridge",
         "//crates/rewrites/sim-collision:sim-collision",
         "//crates/rewrites/sim-effects:sim-effects",
+        "//crates/rewrites/sim-objects:sim-objects",
         "//crates/rewrites/sim-sound:sim-sound",
         "//crates/rewrites/sim-state:sim-state",
         "//crates/rewrites/sim-world:sim-world",

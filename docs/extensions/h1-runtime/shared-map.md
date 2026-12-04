@@ -44,7 +44,7 @@ file plus the layer.
   absolute 520 MiB, and each slot has a capacity in a table the
   allocator and the slot selector read. Converted campaign levels
   already raise both for slots 4 and 5
-  (`crates/extensions/game/src/campaign_cache.rs`;
+  (`crates/extensions/game-core/src/campaign_cache.rs`;
   [sounds.md](../../tools/h1/assets/sounds.md), "Campaign loops and cache slots").
 - **Dependents check identity.** A map's header carries the identities
   of the caches it was built against, compared with the loaded caches'
@@ -106,7 +106,7 @@ What each concern says:
   the appendix): `crates/tools/editor-core/src/source.rs`,
   `crates/apps/studio/src/app/shared_refs.rs`,
   `crates/apps/cli/src/bitmap.rs`, `crates/apps/h2-tools/src/sound.rs`,
-  `crates/extensions/game/src/pad_speaker.rs`,
+  `crates/extensions/game-core/src/pad_speaker.rs`,
   `crates/formats/tags/src/repo/extract.rs`, the viewers and
   `h2 live assets extract`.
 
@@ -200,14 +200,14 @@ raised.
   with Halo 1's arms, so the Elite choice draws the cyborg.
 - **Health, precision and the HUD follow the sandbox, not the map
   name.** `health::model_for_map` and `hud::style_for_map` key on the
-  `h1_` prefix today (`crates/extensions/game/src/health.rs`,
-  `crates/extensions/game/src/hud.rs`); they take the served view. The
+  `h1_` prefix today (`crates/extensions/game-core/src/health.rs`,
+  `crates/extensions/game-core/src/hud.rs`); they take the served view. The
   HUD pairs `hud_swap` reads come from the layer's manifest entry. The
   health model, Halo 2's physics and the health pack's powerup type are
   as decided in [health.md](health.md) and campaign.md §6.
 - **The options row.** "Halo 1 Options" shows on every multiplayer map
   that has a Halo 1 view, not only on converted maps
-  (`crates/extensions/game/src/h1_options_row.rs`).
+  (`crates/extensions/game-core/src/h1_options_row.rs`).
 - **The session.** The host's view is the map the session advertises;
   a guest resolves the same `MapId`, builds the layer if it has the
   pack, and otherwise is refused with the reason.
@@ -266,7 +266,7 @@ In order. Slices 3 and 4 are independent of each other; both need 2.
 - **V** Four selectors, four slots: `crates/runtime/kernel/tests/cache_slots.rs`.
 - **Code** Per-type file limits and the tag memory bound:
   `crates/formats/map/src/writer.rs`. Slot growth for converted
-  campaign levels: `crates/extensions/game/src/campaign_cache.rs`.
+  campaign levels: `crates/extensions/game-core/src/campaign_cache.rs`.
 - **Code** The overlay that grows a file and repairs its checksum:
   `crates/formats/content` ([maps.md](../../formats/content/maps.md), "Applying layers at load").
 - **V** Sizes, repeats and room: [notes/shared-map.md](notes/shared-map.md).

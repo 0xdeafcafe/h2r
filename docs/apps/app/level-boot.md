@@ -1,7 +1,7 @@
 # Level boot: start a level directly
 
 Status: Built.
-Code: `crates/extensions/game/src/level_boot.rs`. Tests: its unit tests over a fake guest, and the ignored `level_boot::tests::every_disc_level_resolves`.
+Code: `crates/extensions/game-core/src/level_boot.rs`. Tests: its unit tests over a fake guest, and the ignored `level_boot::tests::every_disc_level_resolves`.
 Switch: `H2_LEVEL`, `H2_DIFFICULTY` (unset), listed in [switches.md](../../runtime/switches.md).
 
 `h2 play disc/halo2.iso --level 03a_oldmombasa [--difficulty heroic]`, or
@@ -21,7 +21,7 @@ the default player.
 
 `h2 play --editor` uses the default player and routes Start to the editor.
 [Loading screen](../../rewrites/native-render/ui/native-menus-overlay.md#the-loading-screen-in-rust).
-Code: `crates/extensions/game/src/level_boot.rs`.
+Code: `crates/extensions/game-core/src/level_boot.rs`.
 
 A multiplayer map from the disc (`--level ascension`, `H2_LEVEL=ascension`)
 starts a local game instead: one player, the game's default Slayer

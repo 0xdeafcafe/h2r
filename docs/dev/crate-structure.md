@@ -74,7 +74,7 @@ break. `--check` exits 1 on a refused reference that no break explains, and
 on an allowlisted edge that is gone: a landed break loses its entry.
 
 Core reaches the modes through two tables their installs fill, both put in
-by `registration::register_mode_hooks`: `crates/extensions/game/src/mode_hooks.rs`
+by `registration::register_mode_hooks`: `crates/extensions/game-core/src/mode_hooks.rs`
 holds what core calls on Firefight, the Superbounce mode and its verifier,
 the Forge's staged nav and the rules runtime (its census, install state,
 local script blobs, the bounce feed, map tags and scores; the compiled-in

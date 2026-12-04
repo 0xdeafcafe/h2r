@@ -231,7 +231,7 @@ it occupies row 4, after System Link, and Settings moves to row 5.
   (each retail row 2's press, the lobby in its mode), Custom Game
   Browser 7, Mods 8 (retail's Content Download). Rows close up by one
   without co-op. Seven show at once; the list scrolls.
-- `crates/extensions/game/src/custom_games.rs` adds our rows: row text `0x230f36`, row
+- `crates/extensions/game-core/src/custom_games.rs` adds our rows: row text `0x230f36`, row
   chosen `0x230f92`, last row `0x510a18`.
 
 **Matchmaking** ([live-matchmaking.md](../../live/live-hle/live-matchmaking.md)).
@@ -248,7 +248,7 @@ it occupies row 4, after System Link, and Settings moves to row 5.
 `0x2bb801`, jump table `0x2bb884`) already carries our **Halo 1 Options**
 row. That row opens the shared settings dialog `h1-options` (Sandbox and
 HUD; docs/extensions/game/ui-builder.md "The settings dialog"), whose values are
-kept in the settings store (`crates/extensions/game/src/h1_options.rs`).
+kept in the settings store (`crates/extensions/game-core/src/h1_options.rs`).
 
 ### 3.1 Perception: inputs list and line of sight detail
 
@@ -3052,7 +3052,7 @@ The custom lobby's status line passes a countdown string to `TEXT_SET`
 at `0x25012a`. While the host's countdown is active at zero, pending
 phantoms or seated phantoms in the load and simulation-start stages
 select **Setting up bots…** through the shared string table
-(`crates/extensions/game/src/lobby_status.rs`, `layout_glue.rs`). The
+(`crates/extensions/game-core/src/lobby_status.rs`, `layout_glue.rs`). The
 asynchronous nav cache load can finish after play starts.
 
 So the earlier reading, that a bot with a profile but no Live sign-in
@@ -3559,7 +3559,7 @@ no run yet).
 
 ### 5.1 Phantom audio
 
-**Phantom audio.** `crates/extensions/game/src/bot_glue/audio.rs` uses the
+**Phantom audio.** `crates/extensions/game-core/src/bot_glue/audio.rs` uses the
 Phantom machine ID on the player datum to exclude any Phantom entry from the local-user map
 while `SOUND_OWNER_USER`, `SOUND_LISTENERS_UPDATE` and `SOUND_UPDATE`
 run. It restores the map on return. Human slots keep their original user
@@ -3918,7 +3918,7 @@ pad at once.
 ### 6. Phantom players in the game record: connection bars detail
 
 RTT and three traffic metrics, so a zeroed rate field can give one red
-bar even at low latency. `crates/extensions/game/src/lobby_quality.rs`
+bar even at low latency. `crates/extensions/game-core/src/lobby_quality.rs`
 keeps the game's badge visibility and uses the player's session peer for
 its bar count. The local console and phantom machines get six bars.
 Remote peers use the last acknowledged round trip from the game's
@@ -5352,8 +5352,8 @@ can also be checked with `h2 bots test` (§13).
      both read like the dialog's other "...Options..." rows.
    - **Seats.** Clanker Options configures the requested phantom roster.
      The match host creates the peers as the hosted game starts
-     (`crates/extensions/game/src/clankers.rs`,
-     `crates/extensions/game/src/bot_glue.rs`). See §5 for peer admission
+     (`crates/extensions/game-core/src/clankers.rs`,
+     `crates/extensions/game-core/src/bot_glue.rs`). See §5 for peer admission
      and §9.1 for the Live roster. The page's bots sit only in a custom
      game's lobby (retail mode 2: the party lobby's CUSTOM GAMES, FORGE
      and FIREFIGHT modes, `clankers::admits_page`). In the co-op and the

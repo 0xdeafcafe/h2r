@@ -1,7 +1,7 @@
 # Expanded settings menu
 
 Status: Built. Video, Voice, Player Settings and the extra Controls rows use native game screens driven by `settings::Def`s.
-Code: `crates/extensions/game/src/video_screen.rs`, `crates/extensions/game/src/pause_menu.rs`, `crates/extensions/game/src/voice_settings.rs`, `crates/extensions/game/src/fov_row.rs`, `crates/extensions/game/src/setting_defs.rs`, `crates/formats/settings`, `crates/apps/cli/src/settings_cmd.rs`. Tests: in those files.
+Code: `crates/extensions/game-core/src/video_screen.rs`, `crates/extensions/game-core/src/pause_menu.rs`, `crates/extensions/game-core/src/voice_settings.rs`, `crates/extensions/game-core/src/fov_row.rs`, `crates/extensions/game-core/src/setting_defs.rs`, `crates/formats/settings`, `crates/apps/cli/src/settings_cmd.rs`. Tests: in those files.
 Switch: see [switches.md](../../runtime/switches.md).
 
 The screens are the game's own list class with our rows, so they look native and
@@ -395,7 +395,7 @@ it for the first offered value. Tests:
 `graphics_options::tests::the_page_lists_every_setting_with_the_values_it_offers`,
 `video_screen::tests::rows_follow_the_settings_and_switches`.
 
-Code: the rows are `Def`s in `crates/extensions/game/src/setting_defs.rs` with a `menu` naming
+Code: the rows are `Def`s in `crates/extensions/game-core/src/setting_defs.rs` with a `menu` naming
 the screen; `game::video_screen::model` builds Video as two rows
 (`ui::Row::open(DISPLAY_SCREEN)`, `ui::Row::open(GRAPHICS_SCREEN)`), Display as
 `ui::Screen::new("video.display").rows_from_menu(.., "video")`, Graphics as

@@ -419,7 +419,7 @@ setter as the Quick Options dialog changes it.
 `crates/extensions/agent/src/variants.rs` checks the params, holds the
 wire types and calls the game's rows and changes
 (`game::variant_quick::AgentSource`, over
-`crates/extensions/game/src/variant_quick.rs` and
+`crates/extensions/game-core/src/variant_quick.rs` and
 `variant_quick/page.rs`).
 
 | Method and access | Parameters | Result |

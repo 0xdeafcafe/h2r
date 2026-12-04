@@ -957,7 +957,7 @@ game's own takes the box while it shows. Closing the last step sets the
 - The marker does not fade with distance: it shows from across the map,
   under the HUD's navpoint.
 - Lines are in the user's HUD colour and labels in the HUD's font
-  (`crates/extensions/game/src/superbounce_font.rs`, below). The lock is
+  (`crates/extensions/game-core/src/superbounce_font.rs`, below). The lock is
   the one exception: red, as the game's reticle is over an enemy in
   range.
 - The marks are rebuilt each guest tick (30 Hz); what moves between
@@ -2504,8 +2504,8 @@ Single lines whose names or values the page no longer carries.
 | `pogo` | bool, on | no Pogo Stick: the secondary weapon is the variant's own ([pogo-stick.md](../../live/superbounce/pogo-stick.md)) |
 | `pogo_style` | `unsc`, `covenant` or `forerunner`; `unsc` | picks the stick's look; it has no off |
 - (`superbounce.fall_assist`, off by default, a row at the end of the
-- Controls list that a press turns on or off; `crates/extensions/game/src/setting_defs.rs`,
-- `crates/extensions/game/src/video_screen.rs`), holding X in the air
+- Controls list that a press turns on or off; `crates/extensions/game-core/src/setting_defs.rs`,
+- `crates/extensions/game-core/src/video_screen.rs`), holding X in the air
 - asks for X. The setting is read live (`follow_setting`); the
 - `superbounce-assist` feature in `H2_FEATURES` stays the kill switch, which
 - is `crates/extensions/game/src/superbounce_assist.rs`; `superbounce.assist`

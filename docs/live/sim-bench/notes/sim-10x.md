@@ -49,7 +49,7 @@ its state hashes equal job 0056's for all eight seeds (`h2 sim diff`:
   The build is 22% of the tick; the copy-on-write snapshots are only a
   tenth of it, about one per tick, all remapped. The rest is the guest
   calls, reverts and view writes in `Builder::sample`
-  (`crates/extensions/game/src/bot_glue/retail_input.rs`).
+  (`crates/extensions/game-core/src/bot_glue/retail_input.rs`).
 - **The census confirms the title already skips the presentation work:**
   local users 0 and the local visibility set empty on every tick; decals
   and particles 0; effects mean 8 (peak 11); lights mean 30 (peak 37);

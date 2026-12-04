@@ -109,7 +109,7 @@ frame.
 The title passes zero slot counts to `XOnlineMatchSessionCreate` for its
 co-op lobby. Its join uses the host's QoS reply for admission. For a web
 [join link](../live-custom-games.md#join-in-halo-2), the host's lobby pinger
-in `crates/extensions/game/src/coop_live.rs` publishes the observed player
+in `crates/extensions/game-core/src/coop_live.rs` publishes the observed player
 count and available seats on the current Live advertisement.
 
 A new console

@@ -89,21 +89,21 @@ starts lowers itself.
 
 | Thread | Code | Work |
 |---|---|---|
-| `bots-nav` and its build workers | `crates/extensions/game/src/bots_nav_auto.rs`, `bots::vis::Threads::background` | nav meshes and visibility grids requested for boot, lobby selection or play ([bots.md](../../live/bots/bots.md) section 10) |
-| `bots-map-data` | `crates/extensions/game/src/bot_glue.rs` (`load_map_data`) | a service that releases retired meshes and reads manually built or sim maps, the newest request of each batch |
-| `native-map retire` | `crates/extensions/game/src/native_map.rs` | a service releasing world and object resources, including first-person models, after their last queued pass finishes; a map load's fence (`begin_load`) waits on it with `background::recv` |
+| `bots-nav` and its build workers | `crates/extensions/game-core/src/bots_nav_auto.rs`, `bots::vis::Threads::background` | nav meshes and visibility grids requested for boot, lobby selection or play ([bots.md](../../live/bots/bots.md) section 10) |
+| `bots-map-data` | `crates/extensions/game-core/src/bot_glue.rs` (`load_map_data`) | a service that releases retired meshes and reads manually built or sim maps, the newest request of each batch |
+| `native-map retire` | `crates/extensions/game-core/src/native_map.rs` | a service releasing world and object resources, including first-person models, after their last queued pass finishes; a map load's fence (`begin_load`) waits on it with `background::recv` |
 | `native-world load` | `crates/extensions/game/src/native_world_glue.rs` | retiring BSP resources, reading and uploading world, lights, fog, water, scene layers and decorator looks; a failed load sends its reason down the stage channel, so the frame that finds no world stops with it ([web-runtime.md](../web-runtime/web-runtime.md)) |
 | `native-objects load`, `native-first-person load`, `native-lights models` | `crates/extensions/game/src/native_objects_glue.rs`, `native_first_person_load.rs`, `native_lights_glue/models.rs` | model geometry and materials for object, arm and light draws |
 | `native light materials` | `crates/extensions/game/src/native_lights_glue/materials.rs` | translating runtime light shaders, uploading their images and evicting cached materials |
 | `native-decorators load` | `crates/extensions/game/src/native_decorators_glue.rs` | translating and uploading resident decorator materials |
 | `native pipeline N`, `native pipeline archive` | `crates/rewrites/native-render/src/pipelines.rs` | compile native shader variants and persist observed descriptors. The workers sleep on their queues between requests. The browser has neither: its pipelines build inline, and it keeps no archive |
-| `pad-speaker-index` | `crates/extensions/game/src/pad_speaker.rs` | the controller speaker's sound index |
+| `pad-speaker-index` | `crates/extensions/game-core/src/pad_speaker.rs` | the controller speaker's sound index |
 | `film-map-hash` | `crates/extensions/game/src/theater/metadata.rs` | the film's map digest |
 | `film-upload` | `crates/extensions/game/src/theater.rs` | a host film's upload |
-| `h2-mods` | `crates/extensions/game/src/mods_screen.rs` | the mod list reader ([maps.md](../../formats/content/maps.md)) |
+| `h2-mods` | `crates/extensions/game-core/src/mods_screen.rs` | the mod list reader ([maps.md](../../formats/content/maps.md)) |
 | `cloud-saves` | `crates/live/cloud-saves/src/engine.rs` (`Worker::spawn`) | pushing changed saves |
 | `forge-relay` | `crates/extensions/game/src/forge_glue/link.rs` (`start_relay`) | connecting the Live session's co-op relay for the Forge lanes: a job that waits for each answer natively, an `every` job of one try each 500 ms in the browser |
-| `h2-coop-ping`, `h2-coop-watch`, `h2-game-variants-live` (browser) | `crates/extensions/game/src/coop_live.rs` (`start_watchers`), `game_variants/mod.rs` (`start_refresh`) | `every` jobs in the browser only; natively these are threads of their own at the default priority |
+| `h2-coop-ping`, `h2-coop-watch`, `h2-game-variants-live` (browser) | `crates/extensions/game-core/src/coop_live.rs` (`start_watchers`), `game_variants/mod.rs` (`start_refresh`) | `every` jobs in the browser only; natively these are threads of their own at the default priority |
 | `h2-live-setup` (browser) | `crates/live/live-hle/src/account_setup.rs` (`Job::spawn`) | a sign-in screen's account call; natively a thread of its own |
 
 ## Rules and limits

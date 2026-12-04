@@ -1,6 +1,6 @@
 # Bink HLE
 
-Status: Built. Code: `crates/platform/bink-hle/src`, `crates/extensions/game/src/movies_glue.rs`, `crates/runtime/web-runtime/src/services.rs` (the browser). Tests: `crates/platform/bink-hle` (`xbe_pins` is ignored; `tests/bik.rs` reads the retail disc when it is present).
+Status: Built. Code: `crates/platform/bink-hle/src`, `crates/extensions/game-core/src/movies_glue.rs`, `crates/runtime/web-runtime/src/services.rs` (the browser). Tests: `crates/platform/bink-hle` (`xbe_pins` is ignored; `tests/bik.rs` reads the retail disc when it is present).
 Switch: `--movies`, `--no-movies`, `--no-bink` (command-line flags).
 
 `crates/platform/bink-hle` replaces the Bink 1.x player that Halo 2 links statically
@@ -13,7 +13,7 @@ transcode installed by `h2 movies` ([movies.md](../../formats/movies/movies.md))
 the disc does not have, on the native hosts.
 
 Every host (`h2 run`, `h2 serve`, `h2 play`, the apps) makes the same choice
-at startup (`crates/extensions/game/src/movies_glue.rs`), and the browser's
+at startup (`crates/extensions/game-core/src/movies_glue.rs`), and the browser's
 runtime plays the disc's movies through the same player
 (`movies_glue::install_from_disc`, [web-runtime.md](../../runtime/web-runtime/web-runtime.md),
 "Services"). No ffmpeg and no install step are needed.
@@ -238,7 +238,7 @@ Its input skip and end-of-movie paths close Bink and reset idle time at
 `0x1565a0`. The next eligible UI update opens the music gate and the
 controller restarts the intro.
 
-The `attract` feature (`crates/extensions/game/src/attract.rs`) observes
+The `attract` feature (`crates/extensions/game-core/src/attract.rs`) observes
 the gate before the timer and checks the decoder when the timer first
 closes it. `BinkHle::prepare` opens the disc's `attract_60.bik` (or its
 transcode), decodes its first frame and keeps that stream for `BinkOpen`.

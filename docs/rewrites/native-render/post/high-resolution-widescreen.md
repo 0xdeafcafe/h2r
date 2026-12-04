@@ -1,7 +1,7 @@
 # High resolution: widescreen projection and the display fit
 
 Status: Built. The window's aspect drives the projection and the UI fit; the gather lens and display supplement keep every window up to 12:5 (and wider with the supplement) showing the same objects.
-Code: `crates/extensions/game/src/render_aspect.rs`, `crates/rewrites/render-bridge/src/ui_layout.rs`. Tests: named per section.
+Code: `crates/extensions/game-core/src/render_aspect.rs`, `crates/rewrites/render-bridge/src/ui_layout.rs`. Tests: named per section.
 Switch: HUD layout (`Centered` or `Pinned`), listed in [switches.md](../../../runtime/switches.md#settings).
 
 This page is the detail behind "Widescreen projection" in [high-resolution.md](high-resolution.md). The guest builds its camera for 640x480. The host widens the horizontal terms to the window's aspect, so the picture is Hor+ at any window shape, and fits menus and HUD inside a uniform safe area.

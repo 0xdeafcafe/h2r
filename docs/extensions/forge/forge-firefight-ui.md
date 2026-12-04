@@ -30,7 +30,7 @@ Evidence labels are those of [docs-style.md](../../meta/docs-style.md), plus
   message, prompt, training and navpoint channels) into records of the
   game's own HUD format; the game's HUD code draws them with the map's
   bitmaps, shaders and fonts. Its model is `crates/rewrites/hud-kit-core`,
-  its runtime `crates/extensions/game/src/hud_kit.rs`, its preview
+  its runtime `crates/extensions/game-core/src/hud_kit.rs`, its preview
   `h2 hud preview`, and its page `docs/tools/hud-kit/hud-kit.md`. All four are on
   the branch `sb4-integ` and not on `master`; every HUD slice below needs
   that branch landed first.

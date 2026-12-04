@@ -874,7 +874,7 @@ marks stay on the world at 60 fps, turn at a steady rate with a mark in
 view and read twice: an anchor's `x` steps by a similar amount on every
 present, genuine and synthetic alike
 (`crates/platform/gfx/src/world_lines/probe.rs`,
-`crates/apps/app/src/shell.rs`, `crates/extensions/game/src/world_lines.rs`).
+`crates/apps/app/src/shell.rs`, `crates/extensions/game-core/src/world_lines.rs`).
 
 ```sh
 h2 agent render.marks
@@ -933,7 +933,7 @@ A row is `agent_proto::MarkerRow`.
 - With no Forge session (or the monitor off), no flag shown, no wall shown
   and no present since, `shown` is 0 and `markers` is empty. A headless host has no window and draws none.
 
-The method is the host's (`crates/extensions/game/src/markers_world.rs`,
+The method is the host's (`crates/extensions/game-core/src/markers_world.rs`,
 `add_method`; the name is `agent_proto::method::RENDER_MARKERS`).
 
 ```sh
@@ -989,7 +989,7 @@ h2 agent render.particles.refusals
 ### `render.coop_look`
 
 A read-only host method registered with the Live co-op prediction
-feature (`crates/extensions/game/src/coop_look.rs`). With no parameters it returns
+feature (`crates/extensions/game-core/src/coop_look.rs`). With no parameters it returns
 the most recent 256 rendered local views, oldest first; `{"after":123}`
 returns samples newer than that cursor. `latest` is the most recent
 sample number, initially zero; a gap in sample numbers means the reader

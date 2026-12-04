@@ -78,7 +78,7 @@ crates = [
 about = "Features we add to the game: menus and settings screens, skulls, the campaign picker, Halo 1 in game, Live and bots in game, theater, the agent API, the debug menu"
 uses = ["formats", "runtime", "platform", "hooking", "rewrites", "live"]
 crates = [
-    "agent", "agent-proto", "bot-glue", "debug-menu", "game", "h1-runtime",
+    "agent", "agent-proto", "bot-glue", "debug-menu", "game", "game-core", "h1-runtime",
     "hot-tags", "lockstep", "net-glue", "theater", "ui-kit",
 ]
 # Crates here that the Live owner's session owns.
@@ -135,8 +135,13 @@ to = "perf"
 until = "the sampler is a hook boot installs: sampling.rs reaches the profiler behind `perf`, and agent_methods answers profile.sample.* with it"
 
 [[exception]]
+from = "game-core"
+to = "perf"
+until = "the sampler is a hook boot installs: sampling.rs reaches the profiler behind `perf`, and agent_methods answers profile.sample.* with it"
+
+[[exception]]
 from = "workspace"
-to = "game"
+to = "game-core"
 until = "the screen document parser, layout resolver and tag generator can be shared without constructing a game UI sample (docs/apps/studio/studio-redesign.md, PK5)"
 
 [[exception]]

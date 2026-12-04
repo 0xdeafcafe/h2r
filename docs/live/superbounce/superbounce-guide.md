@@ -315,8 +315,8 @@ guest memory alone ([pogo-stick.md](pogo-stick.md#the-loadout)).
 
 An opt-in help: with the player's **Fall Assist** setting on
 (`superbounce.fall_assist`, off by default, a row at the end of the
-Controls list that a press turns on or off; `crates/extensions/game/src/setting_defs.rs`,
-`crates/extensions/game/src/video_screen.rs`), holding X in the air
+Controls list that a press turns on or off; `crates/extensions/game-core/src/setting_defs.rs`,
+`crates/extensions/game-core/src/video_screen.rs`), holding X in the air
 steers the player onto a bounce strip, so the landing is on the strip,
 moving slowly along its drift, the way every traced bounce came in. Off,
 the tap never reads X, nothing steers, and nothing on the map or the HUD

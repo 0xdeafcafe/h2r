@@ -1,0 +1,160 @@
+[package]
+name = "game-core"
+description = "The core of our additions to the game: menus and settings screens, skulls, variants, the campaign picker, settings, lobbies and the glue to the platform crates, below the leaf crates (docs/formats/settings/settings-menu.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+mem-watch.workspace = true
+forge.workspace = true
+forge-doc.workspace = true
+# The shapes Forge draws for a game type's parts (markers_world.rs).
+game-markers = { path = "../../formats/game-markers" }
+# The Firefight director and its host log (firefight/host.rs).
+firefight = { path = "../../formats/firefight" }
+# Rules scripts: the verifier and VM the host runtime runs (rules/).
+rules = { workspace = true, optional = true }
+# The RULES record the rules runtime keeps in the SimExt blob.
+sim-world.workspace = true
+guest-layout = { path = "../../hooking/guest-layout" }
+# Build and load (docs/dev/crate-structure.md, S4).
+recomp = { path = "../../runtime/recomp" }
+# The native renderer's and the native simulation's guest halves
+# (docs/dev/crate-structure.md, S3).
+render-bridge = { path = "../../rewrites/render-bridge", default-features = false }
+# The data-point registry and the UI primitives (docs/rewrites/ui-prim/ui-primitives.md).
+ui-prim = { path = "../../rewrites/ui-prim" }
+canvas-fit = { path = "../../platform/canvas-fit" }
+sim-bridge = { path = "../../rewrites/sim-bridge" }
+# The loop pool `audio.loops` reads (audio_loops.rs).
+sim-sound.workspace = true
+film = { path = "../../live/film" }
+xbe.workspace = true
+xiso.workspace = true
+runtime.workspace = true
+kernel.workspace = true
+vfs.workspace = true
+# Map packages under <data>/maps (docs/formats/content/maps.md).
+content.workspace = true
+# The controller-speaker sound index reads the player's map files (pad_speaker).
+tags.workspace = true
+hs.workspace = true
+# The Grunt carry's machine (grunt_carry_glue.rs, sim_objects::biped::carry).
+sim-objects.workspace = true
+coop = { path = "../../live/coop" }
+map.workspace = true
+# What the Halo 1 converters write and the Halo 1 hooks read (h1_*.rs);
+# no converter crate.
+h1-contract.workspace = true
+# Our settings (setting_defs, the ui model).
+settings = { path = "../../formats/settings" }
+hooks = { path = "../../hooking/hooks", default-features = false }
+engine = { path = "../../rewrites/engine", features = ["runtime-glue"] }
+toml = { workspace = true }
+font = { path = "../../formats/font" }
+ui-raster = { path = "../../formats/ui-raster" }
+# Our added game variant choices (variant_options, docs/extensions/game/game-options.md).
+variants = { path = "../../formats/variants" }
+anyhow.workspace = true
+gfx = { path = "../../platform/gfx", default-features = false }
+# The frame's view and stage types the glue hands the native renderer.
+frame-types = { path = "../../platform/frame-types" }
+png = { workspace = true }
+# The native post's A/B readback (native_post_glue).
+wgpu = { version = "30", optional = true }
+# New maps' list previews from mainmenu.map's level pictures (new_maps).
+assets = { path = "../../platform/assets" }
+native-render = { path = "../../rewrites/native-render", optional = true }
+# The frame step's scene (docs/rewrites/frame-scene/frame-scene.md); pure, no GPU.
+frame-scene = { path = "../../rewrites/frame-scene" }
+# Widget rectangles as the UI draw reads them (the pointer's hit test, pointer_tap.rs).
+scene-extract = { path = "../../rewrites/scene-extract" }
+shaders = { path = "../../formats/shaders", optional = true }
+serde.workspace = true
+# Screens' presentation in YAML (ui_kit::data).
+serde_yaml_ng.workspace = true
+indexmap.workspace = true
+dsound = { path = "../../platform/dsound", default-features = false }
+# Voice chat's media objects (voice_glue); devices come from the host.
+voice = { workspace = true, optional = true }
+audio = { path = "../../platform/audio", default-features = false }
+# The sound table's clips (sound_feed.rs).
+sound-clips = { path = "../../platform/sound-clips" }
+wma = { path = "../../platform/wma" }
+bink-hle = { path = "../../platform/bink-hle", default-features = false }
+# Where `h2 movies` installs (movies_glue's transcode fallback).
+movies = { workspace = true, optional = true }
+xapi = { path = "../../platform/xapi" }
+live-hle = { path = "../../live/live-hle" }
+live-telemetry = { path = "../../live/live-telemetry" }
+# The superbounce game type's spot scan (superbounce_mode).
+superbounce = { path = "../../live/superbounce" }
+# The Pogo Stick's styles and where the map rewrite placed its tags
+# (pogo_loadout; docs/live/superbounce/pogo-stick.md).
+pogo = { path = "../../formats/pogo" }
+# The HUD kit's model, templates and record compiler (hud_kit,
+# superbounce_hud; docs/tools/hud-kit/hud-kit.md).
+hud-kit-core.workspace = true
+live-proto.workspace = true
+input = { path = "../../platform/input", default-features = false }
+# Phantom bots (docs/live/bots/bots.md).
+bots = { path = "../../live/bots" }
+# Threads below the game's priority for background work
+# (docs/runtime/background/background-work.md).
+background.workspace = true
+# Sim mode's match, tuning and report files (docs/live/sim-bench/sim.md).
+sim-bench = { path = "../../live/sim-bench" }
+timeline = { path = "../../runtime/timeline" }
+# Structured logging (docs/runtime/logging/logging.md).
+logging.workspace = true
+# The determinism harness (H2_LOCKSTEP, H2_INPUT_RECORD, H2_INPUT_REPLAY).
+lockstep = { path = "../lockstep" }
+# Machine snapshots: feature sections' codec (docs/runtime/snapshot/snapshots.md).
+snapshot = { path = "../../runtime/snapshot" }
+# The agent API (H2_AGENT; docs/extensions/agent/agent-api.md).
+agent = { path = "../agent", default-features = false }
+agent-proto = { path = "../agent-proto" }
+# Our debug menu (debug_menu_glue.rs, docs/extensions/debug-menu/debug-menu.md).
+debug-menu = { path = "../debug-menu" }
+# Hot iteration on the agent (src/hot_glue.rs, docs/platform/hot-render/hot-iteration.md).
+hot-render = { path = "../../platform/hot-render", optional = true }
+hot-tags = { path = "../hot-tags" }
+# The agent glue's host methods (input.pad, profile.sample.*).
+serde_json.workspace = true
+# `H2_PERF_FROM`: a profiler/timeline session over part of a run.
+perf = { path = "../../tools/perf", optional = true }
+
+[features]
+# Invented UI map templates for the package parity tests.
+ui-fixture = []
+default = ["gpu", "movie-playback", "local-io", "test-maps", "rules"]
+desktop-runtime = ["render-bridge/native-render", "recomp/desktop-runtime"]
+gpu = ["desktop-runtime", "gfx/gpu", "agent/render-overrides", "dep:wgpu", "dep:native-render", "dep:shaders", "dep:hot-render"]
+# The disc's movies played (movies_glue.rs, docs/platform/bink-hle/bink-hle.md): the
+# Bink HLE's player and its .bik decoder, which build for wasm32 too. The
+# decoder is GPL-3.0-or-later (crates/platform/bink-hle/Cargo.toml).
+movie-player = ["bink-hle/playback"]
+# The native hosts' movies: the player, and transcodes installed by
+# `h2 movies` as the fallback for a movie the disc lacks.
+movie-playback = ["desktop-runtime", "movie-player", "bink-hle/transcode", "dep:movies"]
+local-io = ["desktop-runtime", "dep:voice", "dsound/playback"]
+perf = ["dep:perf"]
+# maps.test.* on the agent: test maps built from recipes (test_maps.rs,
+# docs/tools/scenario-edit/test-maps.md). The recipes come from the caller (`Recipes`);
+# boot supplies the scenario editor's.
+test-maps = []
+# The rules host runtime (src/rules/, docs/formats/rules/rules-engine.md): compiled
+# in; the `rules` entry of H2_FEATURES turns it on.
+rules = ["dep:rules"]
+
+[dev-dependencies]
+# The fixture generated module, for hooks run through the real Runner.
+runtime-test-probe = { path = "../../runtime/runtime/test-probe" }
+
+
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+
+[lints]
+workspace = true

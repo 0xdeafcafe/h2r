@@ -1,7 +1,7 @@
 # Headless sim: work nobody consumes, and what may be skipped
 
 Status: Partly built. Lane H0's measurements are built (the sim report's `wall.phantom_*` fields and `guest_census` block, [sim.md §6](sim.md#6-metrics)); no skip is. Row 1 and the census are measured; every other ms figure is supposed.
-Code: H0's, `crates/extensions/game/src/sim_census.rs` and `bot_glue/retail_input.rs`; each other lane below names its files. Tests: named per lane.
+Code: H0's, `crates/extensions/game-core/src/sim_census.rs` and `bot_glue/retail_input.rs`; each other lane below names its files. Tests: named per lane.
 Switch: none here. Row 1's is proposed in [sim-phantom-build.md](sim-phantom-build.md).
 
 A headless bot match ([sim.md](sim.md)) has no screen, no
@@ -73,7 +73,7 @@ are gathered once per frame and the sound service keeps its own cadence,
 so that is a different match ([sim.md](sim-determinism.md#per-tick-work)).
 
 **The phantoms' action build (ours).** At the remote gather
-(`SIMULATION_SLOT_ACTION`, `crates/extensions/game/src/bot_glue.rs`) each
+(`SIMULATION_SLOT_ACTION`, `crates/extensions/game-core/src/bot_glue.rs`) each
 phantom's pad goes through retail's own local action builder in a private
 view where the phantom is local user zero
 (`bot_glue/retail_input.rs`, `Builder::action`). Per tick the first seat
@@ -198,7 +198,7 @@ the model's (sim-10x.md, "The budget", scaled to 3.3 ms) or unmeasured.
 
 | Lane | Scope | Files | Switch | Proof |
 |---|---|---|---|---|
-| **H0** census (built) | The sim report has `wall.phantom_build_ms_per_tick` and `wall.phantom_snapshot_ms_per_tick` (game-thread time in `retail_input::gather` and in `SecondExecutor::snapshot`), the snapshot's `CopyKind`, and a `guest_census` block read once a tick by the sim's tick observer: the local-user count, whether the local visibility set `[0x4e6948] + 0x1178` is empty, and the live counts of the effect, particle-system, particle, decal and light arrays (their globals, read with `h2 disasm`, are in sim.md §6) as mean and peak. The same block is an agent method, `sim.guest_census` | `crates/extensions/game/src/bot_glue/retail_input.rs`, `crates/extensions/game/src/sim_glue.rs`, `crates/live/sim-bench/src/metrics.rs`, [sim.md](sim.md), [agent-api.md](../../extensions/agent/agent-api.md) | none | metrics unit tests on the JSON; a fake-guest test of the census reads |
+| **H0** census (built) | The sim report has `wall.phantom_build_ms_per_tick` and `wall.phantom_snapshot_ms_per_tick` (game-thread time in `retail_input::gather` and in `SecondExecutor::snapshot`), the snapshot's `CopyKind`, and a `guest_census` block read once a tick by the sim's tick observer: the local-user count, whether the local visibility set `[0x4e6948] + 0x1178` is empty, and the live counts of the effect, particle-system, particle, decal and light arrays (their globals, read with `h2 disasm`, are in sim.md §6) as mean and peak. The same block is an agent method, `sim.guest_census` | `crates/extensions/game-core/src/bot_glue/retail_input.rs`, `crates/extensions/game-core/src/sim_glue.rs`, `crates/live/sim-bench/src/metrics.rs`, [sim.md](sim.md), [agent-api.md](../../extensions/agent/agent-api.md) | none | metrics unit tests on the JSON; a fake-guest test of the census reads |
 | **P0**, **P1**, **P2** the action build | Row 1: the split of the build's cost, then the alias view with its undo journal, then the small calls. The design, files and proofs are in [sim-phantom-build.md](sim-phantom-build.md#interfaces) | there | `impl.sim.phantom-alias` (proposed) | there |
 
 **Order.** H0 measured row 1 at 1.15 ms, so its lanes run: P0 and P1
@@ -235,7 +235,7 @@ kernel's remap and fault frames. Rows 2 to 12 get no lane.
 | Decal placement tests an enable byte | E | `0x17e67a` |
 | `0x137ed0` calls its eight updates behind a `dt` test only | E | `0x137ee2`..`0x137f48` |
 | The other gates of the first table; the part switch; particle draws from word +4; the network loops | E | the addresses given; read once for this page, not rechecked |
-| Two copies per tick, one revert per later seat, six guest calls per seat | Code | `crates/extensions/game/src/bot_glue/retail_input.rs` (`Builder::action`), `crates/runtime/runtime/src/executor.rs` (`snapshot`) |
+| Two copies per tick, one revert per later seat, six guest calls per seat | Code | `crates/extensions/game-core/src/bot_glue/retail_input.rs` (`Builder::action`), `crates/runtime/runtime/src/executor.rs` (`snapshot`) |
 | The bots timer does not cover the build | Code | `crates/live/bots/src/think.rs` (`GameThreadTimer`), started only in `think.rs` and `phantom/action.rs` |
 | Copy and fault unit costs | Run | [second-executor.md](../../runtime/second-executor.md#2-guest-memory-view) |
 | A film's switches must equal the player's | Code | `crates/extensions/game/src/theater.rs` ("film boot facts differ") |

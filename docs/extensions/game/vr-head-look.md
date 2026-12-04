@@ -1599,7 +1599,7 @@ built.
 - **Test** `head_present.rs` (`native-render`): the motion since the
   seal turns the sealed view, clamps to the margin, and no live offset
   turns nothing; `camera.rs`'s `the_margin_lens_holds_the_turned_frustums_edges`.
-- **Code** `crates/extensions/game/src/coop_look.rs`: the co-op
+- **Code** `crates/extensions/game-core/src/coop_look.rs`: the co-op
   prediction turns the same views through its own copy of the guest
   record; the two offsets never meet.
 - **Run** An Ascension local game through the pose server's own route

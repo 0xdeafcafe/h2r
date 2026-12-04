@@ -154,9 +154,9 @@ and `write_surface` if the first frame after a load matters to
 ## Wiring: `state.*`
 
 Code: `crates/extensions/agent-proto/src/state.rs`, `crates/extensions/agent/src/exec/snap.rs`,
-`crates/extensions/game/src/snapshot_glue.rs`. Tests: `crates/extensions/agent/src/exec/snap/tests.rs`
+`crates/extensions/game-core/src/snapshot_glue.rs`. Tests: `crates/extensions/agent/src/exec/snap/tests.rs`
 (a save waits for a tick; retries per tick then `BUSY`; load, fork, drop;
-name checks; a paused game; exit) and `crates/extensions/game/src/snapshot_glue/tests.rs`
+name checks; a paused game; exit) and `crates/extensions/game-core/src/snapshot_glue/tests.rs`
 (through the agent over fake parts: save and load orders, the file in the
 store and its header, a RAM hash mismatch naming the MiB, blockers by owner,
 a blocker that appears during the save, the build key).

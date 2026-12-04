@@ -133,7 +133,7 @@ AI-generated placeholders (`art/announcer`); how they queue with the
 game's own announcer is in [audio.md](../../platform/audio/audio.md#our-medals-announcer-lines),
 and `H2_FEATURES=-medal-announcer` turns them off.
 
-Code: the game's `crates/extensions/game/src/bounce_model.rs` (the chain, the
+Code: the game's `crates/extensions/game-core/src/bounce_model.rs` (the chain, the
 table, the reads), stepped from `superbounce_mode`'s tick; tests in
 `bounce_model_tests.rs`.
 The record and the counts: `live_proto::film::events::medals`, the

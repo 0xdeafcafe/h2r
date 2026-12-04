@@ -1,7 +1,7 @@
 # Light sims: RAM, disk and setup per match
 
 Status: Design, with lane L2 built and not yet measured; the other lanes below build the rest.
-Code: `crates/apps/cli/src/sim_cmd.rs` (`batch`), `crates/apps/cli/src/sim_cmd/cache_template.rs`, `crates/runtime/vfs/src/lib.rs` (`Vfs::try_map_read`), `crates/extensions/game/src/map_copy.rs`, `crates/live/sim-bench/src/diff.rs` (`Recorder`). Tests: named in each lane.
+Code: `crates/apps/cli/src/sim_cmd.rs` (`batch`), `crates/apps/cli/src/sim_cmd/cache_template.rs`, `crates/runtime/vfs/src/lib.rs` (`Vfs::try_map_read`), `crates/extensions/game-core/src/map_copy.rs`, `crates/live/sim-bench/src/diff.rs` (`Recorder`). Tests: named in each lane.
 Switch: `H2_SIM_CACHE_TEMPLATE`, `map-copy.lobby` and `impl.sim.mapped-reads` exist ([switches.md](../../runtime/switches.md)); each lane lists the switch it adds there.
 
 A batch of headless matches (`h2 sim batch`, [sim.md](sim.md))
@@ -107,7 +107,7 @@ grain. That number sizes rows 6 and 7.
 
 One process boots, opens the lobby, seats the roster, loads the map and
 stops at the first `GAME_TICK` of the game, before `sim: match seed`
-writes the seed (`crates/extensions/game/src/sim_glue.rs`). It forks
+writes the seed (`crates/extensions/game-core/src/sim_glue.rs`). It forks
 once per match; the child takes its seed, bot parameters and report
 path, writes the seed and spawn words as a booted run does, and plays.
 Guest RAM, the heap and the module tables are shared copy-on-write.
@@ -223,7 +223,7 @@ Measurement for all three: the batch of the 2026-11-22 throughput entry
 
 - **Files**: `crates/live/sim-bench/src/diff.rs` (`Recorder`),
   `crates/live/sim-bench/src/metrics.rs`, `crates/live/sim-bench/src/config.rs`,
-  `crates/extensions/game/src/sim_glue.rs`, `crates/extensions/game/src/host_mem.rs`,
+  `crates/extensions/game-core/src/sim_glue.rs`, `crates/extensions/game-core/src/host_mem.rs`,
   `crates/apps/cli/src/sim_cmd.rs`, [sim.md §6](sim.md#6-metrics).
 - **Work**: (a) `Recorder` stores interned component ids and `u64`
   values and serialises without cloning; the JSON is byte-identical.
@@ -257,7 +257,7 @@ which the Z: template therefore carries. The warm Z: measured in job
 - **Files**: `crates/apps/cli/src/sim_cmd/cache_template.rs`,
   `crates/apps/cli/src/sim_cmd.rs`, `crates/runtime/vfs/src/lib.rs`
   (`Config`), `crates/platform/xapi/src/vfs_storage.rs` (`mount_cache`),
-  `crates/extensions/game/src/map_copy.rs`,
+  `crates/extensions/game-core/src/map_copy.rs`,
   [cache-slots.md](../../runtime/cache-slots.md), [switches.md](../../runtime/switches.md).
 - **First**: read the slot-open path with `h2 disasm` and confirm a slot
   file with a valid header on N: is accepted at boot as on Z:. If the

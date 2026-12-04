@@ -9,7 +9,7 @@ from this API. `content/modes/rules/firefight.rules` holds the Firefight
 director. `firefight::script::load` loads it and `FirefightHost` runs it with the selected wave
 set's tables and preserves the host's `Command` stream. The Superbounce script keeps
 the medal chain's count and scores on the host's physics events and
-matches the Rust chain (`crates/extensions/game/src/bounce_model.rs`)
+matches the Rust chain (`crates/extensions/game-core/src/bounce_model.rs`)
 on every tick of its test scenarios ("Physics" above); the Rust chain
 still judges each landing against the scan's strips and feeds the HUD's
 medals and the records. Engine code is deleted only when its script

@@ -445,7 +445,7 @@ The end and the size occur in the image only as two immediates in
 `0x12b400` (`mov eax,3145000h` at `0x12b41d`, `push 30E4000h` at
 `0x12b423`); no other code names them, and no code masks addresses to
 64 MiB (searched by immediate: no `and` with `0x3ffffff`, no compare with
-`0x84000000`). The `tag-arena` feature (`crates/extensions/game/src/tag_arena.rs`)
+`0x84000000`). The `tag-arena` feature (`crates/extensions/game-core/src/tag_arena.rs`)
 makes the two patches at run time:
 
 | Patch | Hook | Retail | Ours |
@@ -460,7 +460,7 @@ times the largest DLC map's excess over retail (Turf, about 380 KB), while
 the extra guest RAM stays small for snapshots and forks.
 
 **Test:** `crates/formats/map/src/arena.rs` (layout: page alignment, fixed
-base, room after the arena), `crates/extensions/game/src/tag_arena.rs`
+base, room after the arena), `crates/extensions/game-core/src/tag_arena.rs`
 (only the retail request and cursors are patched).
 
 ### Growing the metadata

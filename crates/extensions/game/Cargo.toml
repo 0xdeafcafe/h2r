@@ -6,6 +6,8 @@ version.workspace = true
 license.workspace = true
 
 [dependencies]
+# The core every leaf shares (docs/dev/crate-structure.md); its modules answer to `game::x` through `pub use game_core::*`.
+game-core = { path = "../game-core", default-features = false }
 mem-watch.workspace = true
 forge.workspace = true
 forge-doc.workspace = true
@@ -146,27 +148,28 @@ serde_json.workspace = true
 perf = { path = "../../tools/perf", optional = true }
 
 [features]
+# Each feature turns on the same feature of the core, and the leaves' own deps.
 # Invented UI map templates for the package parity tests.
-ui-fixture = []
+ui-fixture = ["game-core/ui-fixture"]
 default = ["gpu", "movie-playback", "local-io", "test-maps", "rules"]
-desktop-runtime = ["render-bridge/native-render", "recomp/desktop-runtime"]
-gpu = ["desktop-runtime", "gfx/gpu", "agent/render-overrides", "dep:wgpu", "dep:native-render", "dep:shaders", "dep:hot-render", "dep:hud-edit", "head-eyes"]
+desktop-runtime = ["game-core/desktop-runtime", "render-bridge/native-render", "recomp/desktop-runtime"]
+gpu = ["game-core/gpu", "desktop-runtime", "gfx/gpu", "agent/render-overrides", "dep:wgpu", "dep:native-render", "dep:shaders", "dep:hot-render", "dep:hud-edit", "head-eyes"]
 # The disc's movies played (movies_glue.rs, docs/platform/bink-hle/bink-hle.md): the
 # Bink HLE's player and its .bik decoder, which build for wasm32 too. The
 # decoder is GPL-3.0-or-later (crates/platform/bink-hle/Cargo.toml).
-movie-player = ["bink-hle/playback"]
+movie-player = ["game-core/movie-player", "bink-hle/playback"]
 # The native hosts' movies: the player, and transcodes installed by
 # `h2 movies` as the fallback for a movie the disc lacks.
-movie-playback = ["desktop-runtime", "movie-player", "bink-hle/transcode", "dep:movies"]
-local-io = ["desktop-runtime", "dep:voice", "dsound/playback"]
-perf = ["dep:perf"]
+movie-playback = ["game-core/movie-playback", "desktop-runtime", "movie-player", "bink-hle/transcode", "dep:movies"]
+local-io = ["game-core/local-io", "desktop-runtime", "dep:voice", "dsound/playback"]
+perf = ["game-core/perf", "dep:perf"]
 # maps.test.* on the agent: test maps built from recipes (test_maps.rs,
 # docs/tools/scenario-edit/test-maps.md). The recipes come from the caller (`Recipes`);
 # boot supplies the scenario editor's.
-test-maps = []
-# The rules host runtime (src/rules/, docs/formats/rules/rules-engine.md): compiled
+test-maps = ["game-core/test-maps"]
+# The rules host runtime (rules/, docs/formats/rules/rules-engine.md): compiled
 # in; the `rules` entry of H2_FEATURES turns it on.
-rules = ["dep:rules"]
+rules = ["game-core/rules", "dep:rules"]
 # The eye stream's H.264 encode of the presented frame (head_eyes.rs,
 # docs/extensions/game/vr-head-look.md "The eye stream"): a sidecar
 # ffmpeg, raw RGBA in on its stdin and Annex-B out on its stdout (the

@@ -170,7 +170,7 @@ ends the game.
 **Connection bars.** The Live match scoreboard draws the connection
 badge with `0x1634d0`. Retail's `0x68a90` takes the lowest score across RTT
 and three traffic metrics, so a zeroed rate field can give one red bar even
-at low latency. `crates/extensions/game/src/lobby_quality.rs` keeps the
+at low latency. `crates/extensions/game-core/src/lobby_quality.rs` keeps the
 game's badge visibility and uses the player's session peer for its bar
 count. The local console and phantom machines get six bars.
 
@@ -223,7 +223,7 @@ seats, so the browser's **Clankers** filter can find games with or without
 them. [Browser controls](../../live-custom-games.md#filter-games)
 
 The page is a native ui_kit page: a `ListPage` or a `Page` impl
-(`crates/extensions/game/src/ui_kit/page.rs`). That gives it the kit's preview, its
+(`crates/extensions/game-core/src/ui_kit/page.rs`). That gives it the kit's preview, its
 layout checks and the `Page` table tests. These are its rows:
 
 | Row | Values | Setting |

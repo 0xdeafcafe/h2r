@@ -47,7 +47,7 @@ An editor does not copy: it decodes the block to `variants::ext::Ext`
 and encodes it again, and `Ext::encode` writes the reserved bytes as
 zero and an all-zero block for default extras (**Code**,
 `crates/formats/variants/src/ext.rs`; the in-game page in
-`crates/extensions/game/src/variant_page.rs` and `VariantEditor::set_ext`
+`crates/extensions/game-core/src/variant_page.rs` and `VariantEditor::set_ext`
 in `crates/formats/variants/src/panel.rs` both write through it). So
 `Ext` carries the reference: a `script` field (mode, hash prefix, option
 bits) that `decode` reads and `encode` writes, with `is_default` false

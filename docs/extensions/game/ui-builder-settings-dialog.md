@@ -440,7 +440,7 @@ The next widget sits below the Quick Options box and is excluded from
 the summary. `ui.screen` checks both the five rows and the spare widget
 against the Quick Options box when they are visible.
 
-`crates/extensions/game/src/lobby_options.rs` adds the enabled options in
+`crates/extensions/game-core/src/lobby_options.rs` adds the enabled options in
 this order: Clankers with the configured count and difficulty on the
 hosting console, Halo 1 Options when either multiplayer choice uses
 Halo 1 on a converted map, and the multiplayer skull count. Hosted games

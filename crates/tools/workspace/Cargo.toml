@@ -67,8 +67,9 @@ h1convert = { path = "../h1convert" }
 # Firefight's wave sets: the `rules` items the director script is built from.
 firefight = { path = "../../formats/firefight" }
 
-# The UI screen tag generator and retail edit format.
-game = { path = "../../extensions/game", default-features = false, features = ["rules"] }
+# The UI screen tag generator and retail edit format. The crate is `game-core`; the code
+# keeps naming it `game` (the façade `game` re-exports all of it).
+game = { package = "game-core", path = "../../extensions/game-core", default-features = false, features = ["rules"] }
 
 # The `vr-grip` builder's document (`agent_proto::VrGripDoc`).
 agent-proto = { path = "../../extensions/agent-proto" }
@@ -79,7 +80,7 @@ live-proto.workspace = true
 [dev-dependencies]
 # An invented font the `glyphs` kit's test patches.
 font = { path = "../../formats/font" }
-game = { path = "../../extensions/game", default-features = false, features = ["ui-fixture"] }
+game = { package = "game-core", path = "../../extensions/game-core", default-features = false, features = ["ui-fixture"] }
 # An invented multiplayer map and the kit built on it (PK4's test).
 content-kit = { path = "../content-kit", features = ["fixture"] }
 

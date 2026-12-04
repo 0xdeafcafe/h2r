@@ -315,7 +315,7 @@ The custom lobby's status line passes a countdown string to `TEXT_SET`
 at `0x25012a`. While the host's countdown is active at zero, pending
 phantoms or seated phantoms in the load and simulation-start stages
 select **Setting up bots…** through the shared string table
-(`crates/extensions/game/src/lobby_status.rs`, `layout_glue.rs`). The
+(`crates/extensions/game-core/src/lobby_status.rs`, `layout_glue.rs`). The
 asynchronous nav cache load can finish after play starts.
 
 So the earlier reading, that a bot with a profile but no Live sign-in

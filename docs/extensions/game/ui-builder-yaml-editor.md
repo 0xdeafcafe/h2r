@@ -186,11 +186,11 @@ Code: `crates/apps/studio/src/app/ui_screens/edit.rs` (`edit/ours.rs`,
 `crates/apps/studio/src/ui/ui_screens/transport.rs`,
 `crates/apps/studio/src/api/ui_edit.rs`,
 `crates/apps/studio/src/api/ui_retail.rs`,
-`crates/extensions/game/src/ui_kit/preview.rs` (`Disc::retail_view`,
+`crates/extensions/game-core/src/ui_kit/preview.rs` (`Disc::retail_view`,
 `RetailPlaces`, `retail_field`, `filmstrip`),
-`crates/extensions/game/src/ui_kit/preview/retail_edit.rs`
+`crates/extensions/game-core/src/ui_kit/preview/retail_edit.rs`
 (`RetailEdits`, `RetailBlocks`, `parked`),
-`crates/extensions/game/src/ui_kit/animation.rs` (`Transition`).
+`crates/extensions/game-core/src/ui_kit/animation.rs` (`Transition`).
 Tests: `app::ui_screens::edit::tests`,
 `app::ui_screens::edit::retail_tag::tests`, the `ui_edit` and
 `ui_retail` tests in `crates/apps/studio/src/api/tests.rs`,
@@ -356,7 +356,7 @@ and a phase that is neither `open` nor `close` answer `INVALID_PARAMS`.
 Status: Built, not compiled or run in the editor yet.
 Code: `crates/apps/studio/src/app/ui_screens/edit/retail_tag.rs`,
 `crates/apps/studio/src/api/ui_retail.rs`,
-`crates/extensions/game/src/ui_kit/preview/retail_edit.rs`,
+`crates/extensions/game-core/src/ui_kit/preview/retail_edit.rs`,
 `crates/formats/tags/src/ui.rs` (`TextBlock::from_element`,
 `Button::from_element`, `BitmapBlock::from_element`).
 
@@ -405,11 +405,11 @@ repeated, and named by a string of ours.
 ## Retail screens in a believable state
 
 Status: Built. Not measured against the game (see "The fidelity loop").
-Code: `crates/extensions/game/src/ui_kit/preview.rs`
+Code: `crates/extensions/game-core/src/ui_kit/preview.rs`
 (`Disc::render_retail_edited`, `Disc::retail_view_edited`,
 `Canvas::text_boxed`),
-`crates/extensions/game/src/ui_kit/preview/retail_sample.rs`,
-`crates/extensions/game/src/ui_kit/preview/text_layout.rs`,
+`crates/extensions/game-core/src/ui_kit/preview/retail_sample.rs`,
+`crates/extensions/game-core/src/ui_kit/preview/text_layout.rs`,
 `assets/ui/retail-samples/`.
 
 A retail screen's tag lays out every block the game might show. The

@@ -8,7 +8,7 @@ text runs, and `backdrop`, the blur the game draws under a dialog.
 
 Domain `formats`. Depends on `font` (glyph rasteriser), `tags` (`Rect`) and
 `png`; none on `game`. The screen logic (what to draw, from which tag) stays in
-`crates/extensions/game/src/ui_kit/preview.rs`, which calls it. The crate is
+`crates/extensions/game-core/src/ui_kit/preview.rs`, which calls it. The crate is
 built at `opt-level = 2` in the dev profile (root `Cargo.toml`), because the
 tests that render every UI screen state spend their time here.
 

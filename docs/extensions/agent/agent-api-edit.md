@@ -93,7 +93,7 @@ A stage names its pass with `Stage::pass`
 it (`frame_graph.rs`, `Walk::stage_with`). The switches are bits in
 `crates/rewrites/native-render/src/passes.rs`; the game declares the
 toggles with `Hub::declare_toggle_with` in
-`crates/extensions/game/src/hot_glue.rs`. A layer stage that mixes
+`crates/extensions/game-core/src/hot_glue.rs`. A layer stage that mixes
 structure and object runs drops only the object runs.
 
 ```sh
@@ -149,7 +149,7 @@ words) was first drawn; the game logs `light N at (x, y, z)` (target
 `render.toggle` that names it (`Hub::declare_toggle_family`). The switches
 are `crates/rewrites/native-render/src/light_toggles.rs`, read in
 `RunPass::draws` (`native_lights_glue.rs`); the toggles are declared in
-`crates/extensions/game/src/hot_glue.rs`. The light tiles
+`crates/extensions/game-core/src/hot_glue.rs`. The light tiles
 (`light_tiles_gpu`) are not drawn by the game, so they have no toggle.
 
 ```sh
@@ -167,7 +167,7 @@ design is [realtime-edits.md](../../apps/studio/realtime-edits.md). The methods
 are in `crates/extensions/agent/src/hot.rs`, the editor half in
 `crates/extensions/hot-tags/src/raw.rs`, the overlay in
 `crates/runtime/vfs/src/map_override/overlay.rs` and the game's glue in
-`crates/extensions/game/src/hot_glue.rs`.
+`crates/extensions/game-core/src/hot_glue.rs`.
 
 | Method | Access | Params | Result |
 |---|---|---|---|
@@ -254,7 +254,7 @@ the HLE reservation as the arena grows. The design is
 allocator is `crates/extensions/hot-tags/src/arena.rs`, the batch half
 `crates/extensions/hot-tags/src/batch.rs`, the methods
 `crates/extensions/agent/src/hot.rs` and the pages
-`crates/extensions/game/src/hot_glue.rs`.
+`crates/extensions/game-core/src/hot_glue.rs`.
 
 | Method | Access | Params | Result |
 |---|---|---|---|
@@ -416,7 +416,7 @@ the methods it added beside the agent's own are in
 | `settings.list` | read | `{prefix?}` | settings (`settings.toml`) and how each applies (`crates/extensions/agent/src/menu.rs`) |
 | `settings.set` | act | `{key, value}` | saves the value and applies it as the setting applies; `UNAVAILABLE` when something else set it for this run |
 | `perf.overlay` | act | `{}` reads, `{on}` sets | the perf overlay (the watermark) |
-| `cheat.list` | read | `{}` | `{refused, pending, cheats}`: each cheat's `name`, `label`, `about`, `kind` (`bool`, or `choice` with `choices`), `value`, `refused` (why the session refuses it) and `pending` (why it does nothing yet: on while no campaign or multiplayer game runs; it takes hold when one starts); the top-level `pending` says the same with no game running (`crates/extensions/game/src/cheats.rs`) |
+| `cheat.list` | read | `{}` | `{refused, pending, cheats}`: each cheat's `name`, `label`, `about`, `kind` (`bool`, or `choice` with `choices`), `value`, `refused` (why the session refuses it) and `pending` (why it does nothing yet: on while no campaign or multiplayer game runs; it takes hold when one starts); the top-level `pending` says the same with no game running (`crates/extensions/game-core/src/cheats.rs`) |
 | `cheat.set` | act | `{name, value}` | sets one, for example `{"name":"hide_hud","value":true}` or `{"name":"game_speed","value":0.1}`; answers with `cheat.list`'s answer. Cheats: `god`, `infinite_ammo`, `bottomless_clip`, `game_speed` (0.1, 0.25, 0.5, 1, 1.5, 2, 4), `fly`, `noclip` (the unit itself through geometry), `hide_hud`, `ai_off`, `hidden` (the AI disregards the local players, as `ai_disregard` does) ([debug-menu.md](../debug-menu/debug-menu.md#cheats)) |
 
 ### World debug views
@@ -560,8 +560,8 @@ its image or carry its own lease. Only the editor sample contributes
 to `editor.marks` status. The superbounce game type is another source, and
 its bounce view a third; their samples stay image-lived (`crates/extensions/game/src/superbounce_mode.rs`,
 `crates/extensions/game/src/superbounce_view.rs`;
-`crates/extensions/game/src/run_opts.rs`,
-`crates/extensions/game/src/world_lines.rs`,
+`crates/extensions/game-core/src/run_opts.rs`,
+`crates/extensions/game-core/src/world_lines.rs`,
 `crates/platform/gfx/src/world_lines.rs`).
 
 A group's `LineStyle` (`crates/platform/gfx/src/world_lines.rs`) sets
@@ -625,5 +625,5 @@ inactive, there is no capture, guest read for the overlay, or sample
 allocation. The inline collection holds two additional samples
 before growing. Active sources read only the supplied guest view
 and shared host data
-(`crates/extensions/game/src/world_lines.rs`,
+(`crates/extensions/game-core/src/world_lines.rs`,
 `crates/rewrites/render-bridge/src/scene_step.rs`).

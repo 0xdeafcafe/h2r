@@ -1,7 +1,7 @@
 # The call and data graph
 
 Status: Built; the last changes (weights, splitting, library marking, tick edges, pointer hop) are written but not yet compiled or run (see "Not verified").
-Code: `crates/recompiler/analyze/src/access.rs` (the facts), `crates/recompiler/analyze/src/tables.rs` (table and declared edges), `crates/apps/cli/src/graph/` (`build.rs`, `model.rs`, `query.rs`, `analysis.rs`, `brief.rs`, `ran.rs`), `crates/extensions/game/src/coverage_ledger.rs` (the ledger). Tests: `access.rs` and `tables.rs` (`mod tests`), `crates/apps/cli/src/graph/tests.rs`, `coverage_ledger.rs` (`mod tests`).
+Code: `crates/recompiler/analyze/src/access.rs` (the facts), `crates/recompiler/analyze/src/tables.rs` (table and declared edges), `crates/apps/cli/src/graph/` (`build.rs`, `model.rs`, `query.rs`, `analysis.rs`, `brief.rs`, `ran.rs`), `crates/extensions/game-core/src/coverage_ledger.rs` (the ledger). Tests: `access.rs` and `tables.rs` (`mod tests`), `crates/apps/cli/src/graph/tests.rs`, `coverage_ledger.rs` (`mod tests`).
 Switch: none for the graph; `H2_COVERAGE` writes the ledger it reads for `ran` ([Coverage](#coverage)). The `sqlite3` tool must be on `PATH` (it ships with macOS).
 
 `h2 graph` maps every function of the retail XBE to the functions it calls and the globals it reads and writes, then answers what is vital to port to Rust and what stays lifted behind generated interop.

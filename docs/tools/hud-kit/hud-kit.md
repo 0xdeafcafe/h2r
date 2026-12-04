@@ -1,7 +1,7 @@
 # The HUD kit: HUD elements of ours, drawn by Halo 2's own HUD
 
 Status: In progress. Built: the model, the compiler, the preview and the checks, the widget runtime (install, gate, inputs, string, crop), the prompt, message (notification), training, banner and navpoint channels, the superbounce HUD on them with its medals ("The medals"), the Firefight HUD ([firefight.md](../../formats/firefight/firefight.md), "The HUD") and the display HUDs of the scripted game types ([game-types-without-carriers.md](../../formats/rules/game-types-without-carriers.md), "The display"; `views/objective.rs`, their feed from the script's replicated state not built). Not built: the colour hook and the flash, the pointer's turn, and the `hud.kit` agent method (build plan). Nothing of the runtime has been run in a game ("Not verified").
-Code: `crates/rewrites/hud-kit-core` (the model, the HUDs' states, `data` which reads a HUD's YAML, the templates, the record compiler), `content/{superbounce,forge,modes,core}/huds/` (the HUDs' elements as YAML), `crates/tools/hud-kit` (the preview, the checks), `crates/extensions/game/src/hud_kit.rs` (the runtime), `crates/extensions/game/src/superbounce_hud.rs` (the superbounce HUD's feed), `crates/apps/h2-tools/src/hud_cmd.rs` (`h2 hud`). Tests: `crates/rewrites/hud-kit-core/src/tests.rs`, `crates/tools/hud-kit/src/tests.rs`, `crates/tools/hud-kit/tests/disc.rs`, `crates/extensions/game/src/hud_kit_tests.rs`, `crates/extensions/game/src/superbounce_hud_tests.rs`.
+Code: `crates/rewrites/hud-kit-core` (the model, the HUDs' states, `data` which reads a HUD's YAML, the templates, the record compiler), `content/{superbounce,forge,modes,core}/huds/` (the HUDs' elements as YAML), `crates/tools/hud-kit` (the preview, the checks), `crates/extensions/game-core/src/hud_kit.rs` (the runtime), `crates/extensions/game/src/superbounce_hud.rs` (the superbounce HUD's feed), `crates/apps/h2-tools/src/hud_cmd.rs` (`h2 hud`). Tests: `crates/rewrites/hud-kit-core/src/tests.rs`, `crates/tools/hud-kit/src/tests.rs`, `crates/tools/hud-kit/tests/disc.rs`, `crates/extensions/game-core/src/hud_kit_tests.rs`, `crates/extensions/game/src/superbounce_hud_tests.rs`.
 Switch: none (the runtime is the feature `hud-kit`).
 
 A feature of ours that wants something on the in-game HUD describes it as
@@ -48,7 +48,7 @@ of the fields. What the kit depends on:
 - **The root is read every frame.** The draw takes the count and the
   address of each widget block from the loaded tag, and the unit's and
   weapon's `nhdt` datums from their tags (E `0x0013a532`, `0x0013b071`;
-  Code `crates/extensions/game/src/hud_swap.rs`, "Why a swap works").
+  Code `crates/extensions/game-core/src/hud_swap.rs`, "Why a swap works").
 - **A widget is a bitmap, a shader and four inputs.** The inputs are one
   byte each (`+0x04`); `0x0013ad48` (`points::HUD_WIDGET_INPUTS`) turns
   them into four floats the shader reads as `hud_input1`..`4` (16 shield,
@@ -219,7 +219,7 @@ disc or the running game.
 | Text shadow | the four floats `[0x004686d4]` points at | E `0x0024d3ab` |
 | Prompt and help text | `hudg +0xa4`, packed ARGB | E `0x0024d0a6` |
 | Flash records | `hudg +0xa4`..`+0xbc` (help), `+0xcc`..`+0xe4` (objective), `+0x318`, `+0x338` (timer): a rest colour, a peak colour, period, delay, count, flags, duration | Code `defs/hudg.txt`; E the help and objective reads above |
-| A team's colour | the loaded map's `matg +0x16c` is the datum of its `mulg`; the `mulg`'s first `universal` record (block at `+0`, element address at `+4`) has the team colour block at `+0x10`: one `real_rgb_color` of 12 bytes per team, 8 teams. `0x0007f720` is the game's lookup of it (`0x0007f790` gives it a player's slot 0 in a team game). `pad_lightbar::team_rgb` reads it; `Style::Team(n)` draws in it | E `0x0007f720` ([objects.md](../h1/objects/objects.md), "Change colours"); Code `crates/extensions/game/src/pad_lightbar.rs` (`team_palette`, synthetic-guest tests) |
+| A team's colour | the loaded map's `matg +0x16c` is the datum of its `mulg`; the `mulg`'s first `universal` record (block at `+0`, element address at `+4`) has the team colour block at `+0x10`: one `real_rgb_color` of 12 bytes per team, 8 teams. `0x0007f720` is the game's lookup of it (`0x0007f790` gives it a player's slot 0 in a team game). `pad_lightbar::team_rgb` reads it; `Style::Team(n)` draws in it | E `0x0007f720` ([objects.md](../h1/objects/objects.md), "Change colours"); Code `crates/extensions/game-core/src/pad_lightbar.rs` (`team_palette`, synthetic-guest tests) |
 | Widget art | the widget's shader: a meter's fill and a panel's tint are shader colours | [health.md](../../extensions/h1-runtime/health.md) |
 | Text widget colour | the text draw hands `0x0013edb0` (`HUD_TEXT_SETUP`) the static colour `[0x004686d4]` points at, the one the message draw copies as its shadow, and the static `[0x004686cc]` as the shadow; `0x0013edb0` copies the colour to `0x004e73c4`..`0x004e73d0` and sets `0x004e73c0`. So the widget's own colour is not set at that call: the HUD material it binds (`0x00131bb0` on `0x004e6950`, `0x0022aabb`) gives it (S) | E `0x0022aa5b`..`0x0022aa6e`, `0x0013edcb`..`0x0013edf7`; decoding needed (4) |
 
@@ -374,7 +374,7 @@ See [HUD kit: how it works](hud-kit-how-it-works.md#huds-as-data).
 
 See [HUD kit: how it works](hud-kit-how-it-works.md#world-marks).
 
-### The runtime (`crates/extensions/game/src/hud_kit.rs`)
+### The runtime (`crates/extensions/game-core/src/hud_kit.rs`)
 
 See [HUD kit: how it works](hud-kit-how-it-works.md#the-runtime-cratesextensionsgamesrchud_kitrs).
 

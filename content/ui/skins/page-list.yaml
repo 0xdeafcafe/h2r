@@ -1,5 +1,5 @@
 # The list skin of the Display, Graphics and Voice pages
-# (crates/extensions/game/src/video_screen.rs, PAGE_SKIN; found by this name): the Controls
+# (crates/extensions/game-core/src/video_screen.rs, PAGE_SKIN; found by this name): the Controls
 # list's own skin with its scroll arrows moved onto the list. Each arrow is
 # 37 by 23, right of the rows (the rows end at x 508, their highlight at
 # 521): the up arrow in the first row's band and the down arrow in the

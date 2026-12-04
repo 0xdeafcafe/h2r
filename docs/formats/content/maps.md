@@ -1,7 +1,7 @@
 # Maps: new, edited, patched and shared
 
 Status: Partly built. The package loader, the editor's package tools, the multiplayer slots, Live sharing and the in-game Mods screens are built; SPPF imports convert to standard patch layers. Applying `map-variant` content packs and decoding Serenity deltas remain open.
-Code: `crates/formats/content` (manifest, `MapId`, patch readers, resolver), `crates/runtime/vfs/src/packages.rs`, `crates/extensions/game/src/new_maps.rs`, `crates/live/live-hle/src/maps.rs`, `crates/extensions/game/src/mods_screen.rs`. Tests: `crates/formats/content`, `crates/runtime/vfs/tests/packages.rs`, `crates/extensions/game/src/new_maps/tests.rs`.
+Code: `crates/formats/content` (manifest, `MapId`, patch readers, resolver), `crates/runtime/vfs/src/packages.rs`, `crates/extensions/game-core/src/new_maps.rs`, `crates/live/live-hle/src/maps.rs`, `crates/extensions/game-core/src/mods_screen.rs`. Tests: `crates/formats/content`, `crates/runtime/vfs/tests/packages.rs`, `crates/extensions/game-core/src/new_maps/tests.rs`.
 Switch: `H2_MAP_DIR` (developer override for `\maps\<name>.map`), listed in [switches.md](../../runtime/switches.md).
 
 A map is a base plus layers, held as a package under `<data>/maps/`. A

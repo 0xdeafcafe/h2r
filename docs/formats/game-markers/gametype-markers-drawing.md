@@ -41,7 +41,7 @@ lengths and a `Place` at the box's middle on the volume's axes.
 ### The game
 
 The markers are a world-line source
-(`crates/extensions/game/src/world_lines.rs`, `WorldLineSource`), as the
+(`crates/extensions/game-core/src/world_lines.rs`, `WorldLineSource`), as the
 HUD kit's world marks and the superbounce guide are:
 `markers_world` turns the session's things
 (`Session::things`), its ground labels and the problems of the last

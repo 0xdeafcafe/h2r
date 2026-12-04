@@ -1,7 +1,7 @@
 # Multiplayer map selection
 
 Status: Built. The category dialog, the separate mod slots, the live refresh, the pane's list of modes and a map's page of variants are in the code; the game checks under "Game verification" are open.
-Code: `crates/extensions/game/src/map_select.rs` (`map_select::MapSelect`, `Catalogue`, `page`), `crates/extensions/game/src/map_modes.rs` (the modes each map and map variant supports). Tests: `crates/extensions/game/src/map_select/tests.rs`, `crates/extensions/game/src/map_modes/tests.rs`.
+Code: `crates/extensions/game-core/src/map_select.rs` (`map_select::MapSelect`, `Catalogue`, `page`), `crates/extensions/game-core/src/map_modes.rs` (the modes each map and map variant supports). Tests: `crates/extensions/game-core/src/map_select/tests.rs`, `crates/extensions/game-core/src/map_modes/tests.rs`.
 Switch: none.
 
 Game Setup's **Change Map** uses the game's Select Map dialog to show
@@ -67,7 +67,7 @@ A map that supports neither mode has no list. The text is
 `map_modes::View::pane`.
 
 The support comes from data, one function a mode
-(`crates/extensions/game/src/map_modes.rs`):
+(`crates/extensions/game-core/src/map_modes.rs`):
 
 | Mode | A map supports it when | A variant supports it when |
 |---|---|---|
@@ -154,7 +154,7 @@ keep their original slots. Choose **Mod Downloader** → **Use original maps**
 to clear the pack for subsequent selections. A member can still be
 played individually when only part of its pack is installed.
 
-`crates/extensions/game/src/map_select/packs.rs` keeps the pack IDs,
+`crates/extensions/game-core/src/map_select/packs.rs` keeps the pack IDs,
 base names and member content IDs in `<data>/live-mod-packs.json` so
 folders work offline. In the pause menu the value picker expands each pack in place
 and labels each member with its pack and map name. Each content rescan matches them to the offers'

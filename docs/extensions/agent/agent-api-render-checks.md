@@ -89,7 +89,7 @@ h2 agent render.parity '{"arm": true}'
   the next game activation. A new selection interrupts a pending request.
   An invalid index gives `INVALID_PARAMS`, a missing or unreadable start
   gives `UNAVAILABLE`, and a session that draws no world frames times out.
-  `crates/extensions/game/src/agent_spawn_view.rs` shares Theater's
+  `crates/extensions/game-core/src/agent_spawn_view.rs` shares Theater's
   playerless world view in `spectator_view.rs`.
 - **`render.view`.** Places the same private camera at an explicit eye
   in world units. `yaw` is the heading about +z in radians, from +x
@@ -129,7 +129,7 @@ h2 agent render.parity '{"arm": true}'
   reported: the reply is the underlying game view. Types:
   `CurrentViewParams` and `CurrentView` in
   `crates/extensions/agent-proto/src/render.rs`, the method in
-  `crates/extensions/game/src/agent_spawn_view.rs`. The private camera is a spectator view: a pose replayed from the player's eye also draws that player's own body, which can cover part of the picture.
+  `crates/extensions/game-core/src/agent_spawn_view.rs`. The private camera is a spectator view: a pose replayed from the player's eye also draws that player's own body, which can cover part of the picture.
 - **`render.head`.** Turns the drawn camera of local player `player`
   (0 to 3, default 0) by a view-only head-look offset: `yaw` and
   `pitch` in radians, in `render.view`'s conventions (yaw about +z from

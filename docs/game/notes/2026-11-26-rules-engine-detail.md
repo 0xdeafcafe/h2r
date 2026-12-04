@@ -12,7 +12,7 @@ An editor does not copy: it decodes the block to `variants::ext::Ext`
 and encodes it again, and `Ext::encode` writes the reserved bytes as
 zero and an all-zero block for default extras (**Code**,
 `crates/formats/variants/src/ext.rs`; the in-game page in
-`crates/extensions/game/src/variant_page.rs` and `VariantEditor::set_ext`
+`crates/extensions/game-core/src/variant_page.rs` and `VariantEditor::set_ext`
 in `crates/formats/variants/src/panel.rs` both write through it). So
 `Ext` carries the reference: a `script` field (mode, hash prefix, option
 bits) that `decode` reads and `encode` writes, with `is_default` false
@@ -621,7 +621,7 @@ first; the host puts the running blob's full hash on its session
 
 ### Live game variants in the game: tests
 
-The tests (`crates/extensions/game/src/game_variants/tests.rs`) cover the
+The tests (`crates/extensions/game-core/src/game_variants/tests.rs`) cover the
 bundle's checks, the store's folders and prefix index, porting a fake
 save directory once (and again after an edit) without touching it, the
 merged block of retail, community and store entries with their ids and
@@ -1287,7 +1287,7 @@ state (film-format.md "Objective and power-up events").
 | `end_round(winner)` | `GAME_END` `0x1389c0` ends the game; advancing a round and naming a winner are not traced (winner storage is not recovered, live-gamestate.md) | named; untraced | core |
 | lives | player `+0x1ac` and `PLAYER_ENTITY_DIRTY` `0xa7840`; gates `PLAYER_OUT_OF_LIVES` `0x15db30`, `PLAYER_RESPAWN_READY` `0x15dd40` | named | core |
 | `respawn(p)` | `PLAYER_SPAWN` `0x14f2e0` | named | core |
-| `set_gravity(g)`: the match's gravity, `g` a `fixed` | `variant_ext` hooks (`crates/extensions/game/src/variant_ext.rs`); the host runtime does not make the call yet | named | `game.traits` |
+| `set_gravity(g)`: the match's gravity, `g` a `fixed` | `variant_ext` hooks (`crates/extensions/game-core/src/variant_ext.rs`); the host runtime does not make the call yet | named | `game.traits` |
 | traits for the match: damage, shield, health | `variant_ext` hooks, as gravity | named | `game.traits` |
 | traits per player; movement speed | traits answer `ENGINE_TRAIT_QUERY` `0x24dda0` (vtable `+0x8c`; every engine's own `+0x8c` falls back to it); the match's speed is `variant_ext::Speed` on the speed step `0x15c000` (player `+0x19c`), per player none yet (game-options.md "Movement speed") | named point | `player.traits` |
 | `set_team(p, t)` | no entry known; the field is player `+0xc0` | untraced | `player.team` |
