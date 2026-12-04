@@ -16,6 +16,7 @@ fn floor() -> Vec<Triangle> {
                 position: uv.map(|[u, v]| [8. * u, 4. * v, 0.]),
                 uv,
                 chart: 11,
+                normal: None,
             }
         })
         .to_vec()

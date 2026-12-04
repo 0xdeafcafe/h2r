@@ -9,7 +9,7 @@ use anyhow::{Context, Result, bail, ensure};
 pub const MAGIC: &[u8; 4] = b"H2GI";
 /// Bumped whenever the trace or the layout changes; a cache of another
 /// version is refused by name and baked again.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 pub const FILE: &str = "transport.h2gi";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -58,6 +58,7 @@ pub fn write(key: &Key, t: &Transport, b: &Baseline) -> Vec<u8> {
     for r in &t.receivers {
         w.v3(r.position);
         w.v3(r.normal);
+        w.v3(r.geometric);
         w.u32(r.cluster);
         w.u32(r.chart);
         match r.at {
@@ -94,7 +95,9 @@ pub fn write(key: &Key, t: &Transport, b: &Baseline) -> Vec<u8> {
             w.f32(v);
         }
     }
-    w.0.extend_from_slice(&t.back_rays.to_le_bytes());
+    for n in t.back_by_origin {
+        w.0.extend_from_slice(&n.to_le_bytes());
+    }
     w.0.extend_from_slice(&t.lost_rays.to_le_bytes());
     w.0.push(u8::from(b.transfer_gamma));
     w.u32(b.surfels.len() as u32);
@@ -149,7 +152,8 @@ pub fn read(bytes: &[u8]) -> Result<(Key, Transport, Baseline)> {
     })?;
     let surfel_links = r.links()?;
     let receivers = r.many(|r| {
-        let (position, normal, cluster, chart) = (r.v3()?, r.v3()?, r.u32()?, r.u32()?);
+        let (position, normal, geometric, cluster, chart) =
+            (r.v3()?, r.v3()?, r.v3()?, r.u32()?, r.u32()?);
         let at = match r.take(1)?[0] {
             0 => {
                 let page = r.u32()?;
@@ -169,6 +173,7 @@ pub fn read(bytes: &[u8]) -> Result<(Key, Transport, Baseline)> {
         Ok(Receiver {
             position,
             normal,
+            geometric,
             cluster,
             chart,
             at,
@@ -202,7 +207,11 @@ pub fn read(bytes: &[u8]) -> Result<(Key, Transport, Baseline)> {
         let entries = r.many(|r| Ok((r.u32()?, r.f32()?)))?;
         Ok(Footprint { light, entries })
     })?;
-    let back_rays = u64::from_le_bytes(r.take(8)?.try_into()?);
+    let mut back_by_origin = [0u64; 3];
+    for n in &mut back_by_origin {
+        *n = u64::from_le_bytes(r.take(8)?.try_into()?);
+    }
+    let back_rays = back_by_origin.iter().sum();
     let lost_rays = u64::from_le_bytes(r.take(8)?.try_into()?);
     let transfer_gamma = r.take(1)?[0] != 0;
     let baseline = Baseline {
@@ -234,6 +243,7 @@ pub fn read(bytes: &[u8]) -> Result<(Key, Transport, Baseline)> {
         sky_dirs,
         footprints,
         back_rays,
+        back_by_origin,
         lost_rays,
         cell,
     };

@@ -109,6 +109,13 @@ pub(in crate::lighting) fn run(mut args: impl Iterator<Item = String>) -> Result
             format!("{} / {}", t.back_rays, t.lost_rays),
         ),
         (
+            "rays back-facing, by origin",
+            format!(
+                "{} surfels, {} receivers, {} probes",
+                t.back_by_origin[0], t.back_by_origin[1], t.back_by_origin[2]
+            ),
+        ),
+        (
             "sources",
             format!(
                 "{} sun, {} sky, {} glow, {} light definitions",

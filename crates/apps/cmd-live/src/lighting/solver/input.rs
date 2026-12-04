@@ -107,6 +107,9 @@ impl Bucket {
 
 struct Mesh {
     positions: Vec<[f32; 3]>,
+    /// The tangent-frame stream's normals, as the renderer decodes them;
+    /// empty when the section has no such stream.
+    normals: Vec<[f32; 3]>,
     uv: Vec<[f32; 2]>,
     faces: Vec<[u16; 3]>,
 }
@@ -126,6 +129,7 @@ impl Mesh {
             .collect();
         Ok(Self {
             positions: v.positions,
+            normals: v.normals,
             uv: v.lightmap_texcoords,
             faces,
         })
@@ -266,6 +270,8 @@ pub(super) fn load<R: Read + Seek>(
     };
     let mut raw = Raw(files);
     let mut next_chart = 0;
+    // Triangles with no vertex normals take their winding normal.
+    let mut unnormalled = 0usize;
     for (i, c) in bsp.clusters.iter().enumerate() {
         if !selected_clusters[i] {
             continue;
@@ -295,8 +301,10 @@ pub(super) fn load<R: Read + Seek>(
             charts.entry(key).or_default(),
             &mesh.positions,
             &mesh.uv,
+            &mesh.normals,
             &mesh.faces,
             &mut next_chart,
+            &mut unnormalled,
         )?;
     }
     let mut buckets: Vec<_> = group
@@ -326,8 +334,14 @@ pub(super) fn load<R: Read + Seek>(
         &mut charts,
         &mut inputs,
         &mut next_chart,
+        &mut unnormalled,
         &selected,
     )?;
+    if unnormalled > 0 {
+        inputs.warnings.push(format!(
+            "{unnormalled} lit triangles have no vertex normals; they take their winding normal"
+        ));
+    }
     objects::append_objects(
         group,
         &TagView::new(&bytes, address),
@@ -385,6 +399,7 @@ fn append_instances(
     charts: &mut BTreeMap<PageKey, Vec<Triangle>>,
     inputs: &mut Inputs,
     next_chart: &mut u32,
+    unnormalled: &mut usize,
     selected: &dyn Fn([f32; 3]) -> bool,
 ) -> Result<()> {
     let defs = bsp
@@ -424,6 +439,7 @@ fn append_instances(
             .iter()
             .map(|&p| placed_position(inst, p))
             .collect();
+        let normals: Vec<_> = mesh.normals.iter().map(|&n| inst.rotate(n)).collect();
         let n = usize::from(bsp.instance_definitions[di].geometry.info.unknown_0c);
         ensure!(
             n <= positions.len(),
@@ -496,8 +512,10 @@ fn append_instances(
             charts.entry(key).or_default(),
             &positions,
             uv,
+            &normals,
             &faces,
             next_chart,
+            unnormalled,
         )
         .with_context(|| format!("instance {i}"))?;
     }

@@ -87,6 +87,7 @@ fn floor(lo: [f32; 2], hi: [f32; 2], z: f32, n: u16, cluster: u32) -> Vec<Receiv
             out.push(Receiver {
                 position: [f(x, lo[0], hi[0]), f(y, lo[1], hi[1]), z],
                 normal: [0.0, 0.0, 1.0],
+                geometric: [0.0, 0.0, 1.0],
                 cluster,
                 chart: u32::from(x / 3),
                 at: At::Texel { page: 0, x, y },
@@ -136,6 +137,7 @@ fn a_point_under_a_square_lamp_sees_the_closed_form_factor() {
     let receiver = Receiver {
         position: [0.0; 3],
         normal: [0.0, 0.0, 1.0],
+        geometric: [0.0, 0.0, 1.0],
         cluster: 0,
         chart: 0,
         at: At::Vertex { run: 0, index: 0 },
@@ -188,6 +190,7 @@ fn a_red_wall_tints_the_floor_beside_it() {
     let near = Receiver {
         position: [0.2, 2.0, 0.0],
         normal: [0.0, 0.0, 1.0],
+        geometric: [0.0, 0.0, 1.0],
         cluster: 0,
         chart: 0,
         at: At::Vertex { run: 0, index: 0 },

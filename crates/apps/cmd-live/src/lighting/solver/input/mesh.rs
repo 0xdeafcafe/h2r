@@ -87,12 +87,32 @@ fn edges([a, b, c]: [u16; 3]) -> [[usize; 2]; 3] {
     [[a, b], [b, c], [c, a]].map(|[i, j]| [usize::from(i.min(j)), usize::from(i.max(j))])
 }
 
+/// The unit vertex normals of a face from the structure's tangent-frame
+/// stream (`tags::geometry::Vertices::normals`, the decode the renderer
+/// draws with). `None` when the stream is absent or a vertex's normal is
+/// not a finite non-zero vector.
+fn face_normals(normals: &[[f32; 3]], face: [u16; 3]) -> Option<[[f32; 3]; 3]> {
+    let mut out = [[0.0; 3]; 3];
+    for (slot, &j) in out.iter_mut().zip(&face) {
+        let n = *normals.get(usize::from(j))?;
+        let len = dot(n, n).sqrt();
+        if !(len.is_finite() && len > 0.0) {
+            return None;
+        }
+        *slot = n.map(|v| v / len);
+    }
+    Some(out)
+}
+
+/// `missing` counts the triangles that take no vertex normals.
 pub(super) fn append_triangles(
     out: &mut Vec<Triangle>,
     positions: &[[f32; 3]],
     uv: &[[f32; 2]],
+    normals: &[[f32; 3]],
     faces: &[[u16; 3]],
     next_chart: &mut u32,
+    missing: &mut usize,
 ) -> Result<()> {
     let mut parents: Vec<_> = (0..faces.len()).collect();
     let mut first = HashMap::new();
@@ -120,10 +140,13 @@ pub(super) fn append_triangles(
             *next_chart += 1;
             chart
         });
+        let normal = face_normals(normals, face);
+        *missing += usize::from(normal.is_none());
         out.push(Triangle {
             position: face.map(|j| positions[usize::from(j)]),
             uv: face.map(|j| uv[usize::from(j)]),
             chart,
+            normal,
         });
     }
     Ok(())
@@ -223,13 +246,41 @@ mod tests {
             &mut out,
             &positions,
             &uv,
+            &[],
             &[[0, 1, 2], [1, 3, 2], [4, 5, 6]],
             &mut 7,
+            &mut 0,
         )
         .unwrap();
         assert_eq!(out[0].chart, 7);
         assert_eq!(out[0].chart, out[1].chart);
         assert_ne!(out[0].chart, out[2].chart);
+    }
+
+    #[test]
+    fn packed_vertex_normals_reach_the_triangles_and_gaps_are_counted() {
+        // The tangent-frame fixture's +z normal (structure_tests.rs): z = 511
+        // in the top ten bits of the first packed word.
+        let up = tags::geometry::unpack_normpacked3(511 << 22);
+        assert_eq!(up, [0.0, 0.0, 1.0]);
+        let p = [[0., 0., 0.], [1., 0., 0.], [0., 1., 0.], [1., 1., 0.]];
+        let uv = [[0., 0.], [1., 0.], [0., 1.], [1., 1.]];
+        // Vertex 3 has a zero normal, so only the second face lacks normals.
+        let normals = [up, up, [0., 2., 0.], [0.; 3]];
+        let (mut out, mut missing) = (Vec::new(), 0);
+        append_triangles(
+            &mut out,
+            &p,
+            &uv,
+            &normals,
+            &[[0, 1, 2], [1, 3, 2]],
+            &mut 0,
+            &mut missing,
+        )
+        .unwrap();
+        assert_eq!(out[0].normal, Some([up, up, [0., 1., 0.]]));
+        assert_eq!(out[1].normal, None);
+        assert_eq!(missing, 1);
     }
 
     #[test]

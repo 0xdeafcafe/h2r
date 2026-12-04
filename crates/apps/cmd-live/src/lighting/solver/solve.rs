@@ -15,6 +15,9 @@ pub(super) struct Triangle {
     pub position: [V3; 3],
     pub uv: [[f32; 2]; 3],
     pub chart: u32,
+    /// The structure's unit vertex normals; `None` where the part has none
+    /// (the triangle then shades with its winding normal).
+    pub normal: Option<[V3; 3]>,
 }
 
 #[derive(Clone, Copy, Debug)]
