@@ -346,7 +346,7 @@ pub fn running() -> Option<Picked> {
 
 /// The running pick set directly, for tests of what plays from it.
 #[cfg(test)]
-pub(crate) fn set_running(picked: Option<Picked>) {
+pub fn set_running(picked: Option<Picked>) {
     *run_cell().lock().unwrap_or_else(|e| e.into_inner()) = picked;
 }
 
@@ -524,7 +524,7 @@ pub fn clear() {
 
 /// The lobby's pick, but not the id `lobby_start` holds: the lobby was left
 /// (`lobby_start::clear` resets that itself).
-pub(crate) fn forget() {
+pub fn forget() {
     with_pick(|p| *p = None);
 }
 

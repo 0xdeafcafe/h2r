@@ -498,17 +498,17 @@ pub struct Selection {
     /// campaign's first level's picture (`bitm` datum) in the loaded map.
     seen: Mutex<Seen>,
     /// Most recent picker press on this visit and its observed screen request.
-    pub(super) pick: Mutex<Option<Pick>>,
+    pub pick: Mutex<Option<Pick>>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]
-pub(super) struct Pick {
+pub struct Pick {
     pub campaign: u32,
     pub request: Option<OptionsRequest>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]
-pub(super) struct OptionsRequest {
+pub struct OptionsRequest {
     pub mask: u16,
     pub window: u32,
     pub slot: u32,
@@ -971,7 +971,7 @@ pub fn halo2_maps(data_root: &Path) -> BTreeMap<String, vfs::MapSource> {
 }
 
 #[cfg(test)]
-pub(crate) fn store_fixture(root: &Path, stem: &str, bytes: &[u8]) {
+pub fn store_fixture(root: &Path, stem: &str, bytes: &[u8]) {
     use tags::repo::skeleton::{EXTENTS_EXT, Extents, SKEL_EXT, Skeleton};
     let maps = root.join("maps");
     std::fs::create_dir_all(&maps).unwrap();

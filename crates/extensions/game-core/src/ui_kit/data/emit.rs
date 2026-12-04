@@ -17,7 +17,7 @@ use std::fmt::Write;
 use super::{Glyphs, PropDoc, RowDoc, ScreenDoc, SettingsDoc, WidgetDoc};
 
 /// `s` double-quoted, YAML-escaped.
-pub(super) fn quoted(s: &str) -> String {
+pub fn quoted(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
     for c in s.chars() {

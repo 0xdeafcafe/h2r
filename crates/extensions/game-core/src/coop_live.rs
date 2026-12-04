@@ -1196,7 +1196,7 @@ impl Lobby {
     pub fn ping(&self) -> Option<u16> {
         self.lock().ping
     }
-    pub(crate) fn friend_row_has_action(&self, row: i16) -> bool {
+    pub fn friend_row_has_action(&self, row: i16) -> bool {
         self.friend(row).is_some_and(|friend| friend.online)
     }
 

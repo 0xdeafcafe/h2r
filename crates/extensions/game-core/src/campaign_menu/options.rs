@@ -22,12 +22,12 @@ pub const GUEST_CALLS: &[u32] = &[
 ];
 
 const IDS: ids::Family = ids::family("campaign actions");
-pub(super) const STRINGS: [(u32, &str); 3] = [
+pub const STRINGS: [(u32, &str); 3] = [
     (IDS.id(0), "New Game"),
     (IDS.id(1), "Select Level"),
     (IDS.id(2), "Resume"),
 ];
-pub(super) const RESTORE_CHECKPOINT: u32 = 0x0054_e7cc;
+pub const RESTORE_CHECKPOINT: u32 = 0x0054_e7cc;
 const DIFFICULTY: u32 = 0x0054_e7c8;
 const DIFFICULTY_LOADER: u32 = 0x002b_b3ed;
 const START_LOADER: u32 = 0x002b_1467;
@@ -129,7 +129,7 @@ fn solo_route(
     }
 }
 
-pub(super) fn action(m: &dyn GuestMemory, list: u32, row: i16) -> Result<Option<u16>, MemFault> {
+pub fn action(m: &dyn GuestMemory, list: u32, row: i16) -> Result<Option<u16>, MemFault> {
     let array = DatumArray::at(m.u32(list + 0x70)?);
     array
         .get_absolute(m, i32::from(row))?
@@ -137,7 +137,7 @@ pub(super) fn action(m: &dyn GuestMemory, list: u32, row: i16) -> Result<Option<
         .transpose()
 }
 
-pub(super) fn label(action: u16) -> Option<&'static str> {
+pub fn label(action: u16) -> Option<&'static str> {
     match action {
         CHECKPOINT | LAST_LEVEL => Some("resume"),
         NEW => Some("new_game"),
@@ -147,7 +147,7 @@ pub(super) fn label(action: u16) -> Option<&'static str> {
     }
 }
 
-pub(super) fn checkpoint_selection(
+pub fn checkpoint_selection(
     c: &mut hooks::Call,
     s: &State,
 ) -> Result<(), runtime::GuestFault> {
@@ -182,7 +182,7 @@ fn fill(m: &mut dyn GuestMemory, list: u32, rows: &[u16]) -> Result<(), MemFault
     Ok(())
 }
 
-pub(super) fn hooks(b: &mut Builder, state: &Arc<State>) {
+pub fn hooks(b: &mut Builder, state: &Arc<State>) {
     let s = Arc::clone(state);
     b.raw().after(
         &points::CAMPAIGN_OPTIONS_LIST,

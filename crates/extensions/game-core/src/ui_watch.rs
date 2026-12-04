@@ -80,8 +80,8 @@ const STRIDE_5: u32 = 0x40;
 /// The shared slot.
 pub const SHARED: u32 = 4;
 /// A channel's fields.
-pub(crate) const ACTIVE: u32 = 8;
-pub(crate) const PENDING: u32 = 0xc;
+pub const ACTIVE: u32 = 8;
+pub const PENDING: u32 = 0xc;
 const LIST: u32 = 0x34;
 /// A screen's fields.
 const MASK: u32 = 8;
@@ -94,7 +94,7 @@ pub const MAIN_MENU: u32 = 9;
 /// The players' screen (constructor `0x2524cc`, vtable `0x45a490`) and
 /// its mode word.
 pub const JOIN_SCREEN: u32 = 0x1e;
-pub(crate) const JOIN_MODE: u32 = 0x610;
+pub const JOIN_MODE: u32 = 0x610;
 /// No real list is longer; a cycle in a torn read stops here.
 const MAX_LIST: usize = 32;
 
@@ -150,7 +150,7 @@ impl Top {
 }
 
 /// The channel of `window` for `slot`, if that window has one there.
-pub(crate) fn channel(window: u32, slot: u32) -> Option<u32> {
+pub fn channel(window: u32, slot: u32) -> Option<u32> {
     if slot > SHARED {
         return None;
     }
@@ -171,7 +171,7 @@ fn occupied<M: Gm + ?Sized>(m: &M, ch: u32) -> bool {
 }
 
 /// Whether the shared or the controller's own channels can take input.
-pub(crate) fn controller_has_screen<M: Gm + ?Sized>(m: &M, controller: u32) -> bool {
+pub fn controller_has_screen<M: Gm + ?Sized>(m: &M, controller: u32) -> bool {
     [SHARED, controller]
         .into_iter()
         .flat_map(|slot| (0..6).filter_map(move |window| channel(window, slot)))

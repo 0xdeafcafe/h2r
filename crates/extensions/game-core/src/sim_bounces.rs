@@ -53,7 +53,7 @@ pub fn in_fork() -> bool {
 
 /// Runs `work` as a fork's save or load: the parts serialise what only a
 /// whole-machine fork may ([`in_fork`]).
-pub(crate) fn fork_scope<T>(work: impl FnOnce() -> T) -> T {
+pub fn fork_scope<T>(work: impl FnOnce() -> T) -> T {
     struct Restore(bool);
     impl Drop for Restore {
         fn drop(&mut self) {

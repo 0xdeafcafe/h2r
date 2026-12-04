@@ -7,7 +7,7 @@ use live_proto::host_pack::memory::ResidentMemory;
 use sim_bench::metrics::MemoryUsage;
 
 /// The Linux split is read only on demand because smaps walks the mappings.
-pub(super) fn resident_split() -> Option<ResidentMemory> {
+pub fn resident_split() -> Option<ResidentMemory> {
     #[cfg(target_os = "linux")]
     {
         ResidentMemory::from_rollup(&std::fs::read_to_string("/proc/self/smaps_rollup").ok()?)
@@ -85,7 +85,7 @@ fn peak_rss_mib() -> u64 {
 
 /// Returns a snapshot of the calling process's resource use.
 #[cfg(target_os = "macos")]
-pub(super) fn process_rusage() -> Option<libc::rusage_info_v4> {
+pub fn process_rusage() -> Option<libc::rusage_info_v4> {
     mem_watch::process_rusage(std::process::id())
 }
 

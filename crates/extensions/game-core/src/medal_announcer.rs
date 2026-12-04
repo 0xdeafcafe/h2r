@@ -423,7 +423,7 @@ pub fn announce(text: &str) {
 }
 
 /// Queue the script type's start line on this console.
-pub(crate) fn announce_clip(id: &'static str) {
+pub fn announce_clip(id: &'static str) {
     let mut a = lock(&ANNOUNCER);
     if a.on {
         a.queue.push(id);
@@ -509,7 +509,7 @@ pub fn announce_id(id: &str) {
 /// announcer on; they are taken. A test that uses it holds
 /// `rules::world::audio::SERIAL`.
 #[cfg(test)]
-pub(crate) fn take_waiting() -> Vec<&'static str> {
+pub fn take_waiting() -> Vec<&'static str> {
     let mut a = lock(&ANNOUNCER);
     a.on = true;
     let out: Vec<_> = a.queue.waiting().collect();

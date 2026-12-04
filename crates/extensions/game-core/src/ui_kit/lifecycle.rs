@@ -272,7 +272,7 @@ pub async fn hand_down(cx: &Cx, to: u32, ev: u32) -> Result<u32, EntryError> {
 
 /// The row handle on the channel's focused widget path for `list`, as
 /// LIST_FOCUSED_ROW finds it via the focused item's membership in that path.
-pub(crate) fn focused_row_handle(
+pub fn focused_row_handle(
     m: &dyn guest_layout::GuestMemory,
     channel: u32,
     list: u32,

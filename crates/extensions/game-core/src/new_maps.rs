@@ -500,7 +500,7 @@ struct Marker {
 }
 
 /// The full package identity of the offer whose record names `file`.
-pub(super) fn package_id(dir: &Path, file: &str) -> Option<MapId> {
+pub fn package_id(dir: &Path, file: &str) -> Option<MapId> {
     let marker = std::fs::read_to_string(dir.join(MARKER)).ok()?;
     let marker: Marker = toml::from_str(&marker).ok()?;
     marker.map.eq_ignore_ascii_case(file).then_some(marker.map_id)
@@ -757,4 +757,4 @@ impl Disc for IsoDisc {
 }
 
 #[cfg(test)]
-pub(crate) mod tests;
+pub mod tests;

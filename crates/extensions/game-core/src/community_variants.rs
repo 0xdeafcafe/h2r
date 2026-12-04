@@ -385,7 +385,7 @@ pub fn filed_type(name: &str, block: &[u8; ext::LEN], engine: GameType) -> Optio
 }
 
 #[cfg(test)]
-pub(crate) fn row_of(name: &str, block: &[u8; ext::LEN]) -> Option<Row> {
+pub fn row_of(name: &str, block: &[u8; ext::LEN]) -> Option<Row> {
     script_type(name, block).and_then(Row::of_type)
 }
 
@@ -760,7 +760,7 @@ pub fn write_blocks(
 
 /// Finish the record built from the goof template. Keep the loader's
 /// name, flags and selected settings, including the built-in icon.
-pub(crate) fn restore_script_record(
+pub fn restore_script_record(
     m: &mut dyn guest_layout::memory::GuestMemory,
     record: u32,
     ty: GameType,
@@ -777,7 +777,7 @@ pub(crate) fn restore_script_record(
     Ok(true)
 }
 
-pub(crate) fn finish_record(
+pub fn finish_record(
     raw: &mut [u8; variants::record::RECORD_SIZE],
     ty: GameType,
     block: &[u8; ext::LEN],

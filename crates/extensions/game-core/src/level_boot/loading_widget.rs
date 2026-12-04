@@ -9,7 +9,7 @@ use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points;
 use hooks::{BuildError, Builder, Feature, Flow, Manifest, SnapshotPolicy};
 
-pub(super) const ARMED: u8 = 2;
+pub const ARMED: u8 = 2;
 const SHOWING: u8 = 3;
 const SPENT: u8 = 1;
 const LOADER: u32 = points::UI_LOADING_WIDGET_LOAD.base;
@@ -30,12 +30,12 @@ const OPTIONS_PLAYER_RECORDS: u32 = BUFFER + 0x2d4;
 
 /// Keep these callees in the shared image even when a plan has no concrete
 /// level request and therefore cannot install the loading widget.
-pub(super) fn declare_profile_calls(b: &mut Builder) {
+pub fn declare_profile_calls(b: &mut Builder) {
     b.calls_guest_at(CAMPAIGN_PLAYERS, "build players from signed-in campaign profiles");
     b.calls_guest_slice(profile::GUEST_CALLS);
 }
 
-pub(super) fn eligible(req: &Request, rendered: bool) -> bool {
+pub fn eligible(req: &Request, rendered: bool) -> bool {
     rendered
         && req.kind == Kind::Campaign
         && req.options.is_none()
@@ -44,7 +44,7 @@ pub(super) fn eligible(req: &Request, rendered: bool) -> bool {
 }
 
 /// The latch's name, for the widget's log lines.
-pub(super) fn latch_name(latch: u8) -> &'static str {
+pub fn latch_name(latch: u8) -> &'static str {
     match latch {
         0 => "unset (the guest page was reset or never armed)",
         SPENT => "spent",
@@ -86,7 +86,7 @@ fn clear_temporary_sign_in(mem: &mut dyn GuestMemory) -> Result<(), MemFault> {
     Ok(())
 }
 
-pub(super) fn awaiting_campaign(mem: &runtime::Guest) -> bool {
+pub fn awaiting_campaign(mem: &runtime::Guest) -> bool {
     matches!(mem.u8(REQUEST_TAKEN), Ok(ARMED | SHOWING))
 }
 
@@ -206,7 +206,7 @@ async fn start_campaign(cx: Cx, writes: Writes, local_profile: bool) -> Result<R
     Ok(Ret::new(0, 0))
 }
 
-pub(super) struct CampaignWidget(pub Arc<Request>, pub bool);
+pub struct CampaignWidget(pub Arc<Request>, pub bool);
 
 impl Feature for CampaignWidget {
     fn manifest(&self) -> Manifest {

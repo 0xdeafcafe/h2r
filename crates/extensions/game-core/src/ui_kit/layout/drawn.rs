@@ -84,7 +84,7 @@ fn is_picture(w: &Widget) -> bool {
 }
 
 /// The checks on `v`'s footprints, leaving out what `already` reports.
-pub(super) fn check(v: &View, src: &dyn Source, rules: &Rules, already: &[Issue]) -> Vec<Issue> {
+pub fn check(v: &View, src: &dyn Source, rules: &Rules, already: &[Issue]) -> Vec<Issue> {
     let traced = render_traced(v, src);
     let drawn: HashMap<&str, &Footprint> = traced
         .footprints

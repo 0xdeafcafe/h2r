@@ -9,7 +9,7 @@ const SKINS: usize = 64;
 const ANIMATIONS: usize = 40;
 
 /// The retail screens' ids the plan takes templates from, in the fixture.
-pub(super) const TEMPLATES: [i16; 4] = [39, 222, 223, 240];
+pub const TEMPLATES: [i16; 4] = [39, 222, 223, 240];
 
 fn add(set: &mut TagSet, group: &[u8; 4], name: &str, block: Block) -> TagId {
     set.add_group(FourCC(*group), None, None);

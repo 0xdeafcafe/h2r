@@ -8,7 +8,7 @@ fn corrupt(reason: &str) -> snapshot::Error {
 }
 
 impl Machine {
-    pub(in crate::host_lobby) fn save(&self) -> Vec<u8> {
+    pub fn save(&self) -> Vec<u8> {
         let mut w = Writer::new();
         w.u8(2).bool(self.owned.is_some());
         if let Some(o) = &self.owned {
@@ -49,7 +49,7 @@ impl Machine {
         w.into_bytes()
     }
 
-    pub(in crate::host_lobby) fn load(
+    pub fn load(
         bytes: &[u8],
         m: &dyn guest_layout::GuestMemory,
     ) -> Result<Self, snapshot::Error> {

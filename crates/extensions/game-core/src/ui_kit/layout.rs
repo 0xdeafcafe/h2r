@@ -338,11 +338,11 @@ impl fmt::Display for Note {
 }
 
 /// `r`'s area, Y up.
-pub(crate) fn area(r: Rect) -> i32 {
+pub fn area(r: Rect) -> i32 {
     (r.right - r.left).max(0) as i32 * (r.top - r.bottom).max(0) as i32
 }
 
-pub(crate) fn intersect(a: Rect, b: Rect) -> Rect {
+pub fn intersect(a: Rect, b: Rect) -> Rect {
     Rect {
         top: a.top.min(b.top),
         left: a.left.max(b.left),
@@ -359,7 +359,7 @@ fn inside(inner: Rect, outer: Rect) -> bool {
 }
 
 /// Shared limits for authored and instantiated widget rectangles.
-pub(crate) fn bounds_issues<'a>(
+pub fn bounds_issues<'a>(
     id: impl Fn() -> String,
     rect: Rect,
     safe: Rect,
@@ -452,7 +452,7 @@ pub fn ink(w: &Widget, m: &dyn Metrics) -> Option<Rect> {
 
 /// The row or entry cell a widget belongs to (`row.3.label` is row 3's,
 /// `cell.2.text` cell 2's).
-pub(crate) fn row_of(id: &str) -> Option<&str> {
+pub fn row_of(id: &str) -> Option<&str> {
     let n = ["row.", "cell."].iter().find_map(|p| {
         id.strip_prefix(p)
             .map(|rest| p.len() + rest.find('.').unwrap_or(rest.len()))

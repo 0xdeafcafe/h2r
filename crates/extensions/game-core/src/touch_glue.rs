@@ -243,7 +243,7 @@ pub fn on_target<M: Gm>(m: &M, pc: u32) -> bool {
 }
 
 /// The record's live pitch limits, the engine's own bound when unreadable.
-pub(crate) fn pitch_limits<M: Gm>(m: &M, pc: u32) -> (f32, f32) {
+pub fn pitch_limits<M: Gm>(m: &M, pc: u32) -> (f32, f32) {
     let limit = |o: u32, d: f32| {
         f32_at(m, pc.wrapping_add(o))
             .filter(|v| v.is_finite() && v.abs() <= PITCH_LIMIT + 1e-3)

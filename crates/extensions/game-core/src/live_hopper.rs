@@ -28,7 +28,7 @@ type Pending = Mutex<BTreeMap<u32, Read>>;
 /// Last block failure per descriptor (and one slot for invalid indices).
 /// Kept for the agent after a dialog has replaced the playlist screen.
 #[derive(Clone, serde::Serialize)]
-pub(crate) struct Failure {
+pub struct Failure {
     hopper: u32,
     caller: u32,
     message: String,
@@ -36,7 +36,7 @@ pub(crate) struct Failure {
 
 static FAILURES: Mutex<BTreeMap<u32, Failure>> = Mutex::new(BTreeMap::new());
 
-pub(crate) fn failures() -> Vec<Failure> {
+pub fn failures() -> Vec<Failure> {
     FAILURES.lock().unwrap_or_else(|e| e.into_inner()).values().cloned().collect()
 }
 

@@ -40,7 +40,7 @@ pub const GUEST_CALLS: &[u32] = &[
     points::TEXT_SET.base,
 ];
 
-pub(crate) const SCREEN: u32 = 14;
+pub const SCREEN: u32 = 14;
 const CUSTOM_PANE: u32 = 0x142c;
 const FIRST_OPTION_TEXT: usize = 6;
 const FIRST_OPTION_BLOCK: usize = 4;
@@ -81,7 +81,7 @@ fn clankers_id(count: usize, difficulty: usize) -> u32 {
     IDS.id(((count - 1) * difficulties().len() + difficulty) as u32)
 }
 
-pub(crate) fn strings() -> Vec<(u32, String)> {
+pub fn strings() -> Vec<(u32, String)> {
     let mut strings = Vec::new();
     for count in 1..=MAX_CLANKERS {
         for (i, choice) in difficulties().iter().enumerate() {
@@ -183,7 +183,7 @@ fn visible(m: &dyn GuestMemory, widget: u32) -> bool {
 
 /// The content box for the five option texts and the spare widget below
 /// them. Check the spare too so a future write beyond the box is reported.
-pub(crate) fn container(
+pub fn container(
     m: &dyn GuestMemory,
     screen: u32,
     widget: u32,
@@ -235,7 +235,7 @@ fn widgets(m: &dyn GuestMemory, screen: u32) -> Option<[u32; PANEL_ROWS]> {
     None
 }
 
-pub(crate) fn inspect(m: &dyn GuestMemory) -> Option<Vec<String>> {
+pub fn inspect(m: &dyn GuestMemory) -> Option<Vec<String>> {
     let top = crate::ui_watch::read(&ReadGm(m)).top?;
     if top.id != SCREEN {
         return None;

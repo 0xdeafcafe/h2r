@@ -202,27 +202,27 @@ const PANE_BITMAPS: u32 = 0x24;
 const LIST_SKIN: u32 = 0x04;
 const LIST_VISIBLE: u32 = 0x06;
 const LIST_ANCHOR: u32 = 0x08;
-pub(crate) const LIST_ANIMATION: u32 = 0x0c;
-pub(crate) const PANE_ANIMATION: u32 = 0x02;
+pub const LIST_ANIMATION: u32 = 0x0c;
+pub const PANE_ANIMATION: u32 = 0x02;
 const BLOCK_ANIMATION: usize = 0x04;
 
 /// Animation collection slots as native text, bitmap and list definitions
 /// store them (docs/formats/tags/ui.md "Animations and transitions").
 #[derive(Clone, Copy)]
-pub(crate) struct PaneTracks {
-    pub(crate) pane: u16,
-    pub(crate) rows: u16,
+pub struct PaneTracks {
+    pub pane: u16,
+    pub rows: u16,
 }
 
 impl PaneTracks {
-    pub(crate) fn inherited(pane: u16, rows: u16) -> Self {
+    pub fn inherited(pane: u16, rows: u16) -> Self {
         Self {
             pane: if pane != 0 { pane } else { rows },
             rows: if rows != 0 { rows } else { pane },
         }
     }
 
-    pub(crate) fn for_style(m: &dyn GuestMemory, style: TransitionStyle) -> Option<Self> {
+    pub fn for_style(m: &dyn GuestMemory, style: TransitionStyle) -> Option<Self> {
         let count = match style {
             TransitionStyle::Retail { .. } => animation_count(m),
             _ => None,
@@ -230,7 +230,7 @@ impl PaneTracks {
         Self::override_style(style, count)
     }
 
-    pub(crate) fn override_style(style: TransitionStyle, count: Option<u32>) -> Option<Self> {
+    pub fn override_style(style: TransitionStyle, count: Option<u32>) -> Option<Self> {
         let (pane, rows) = match style {
             TransitionStyle::Off => (0, 0),
             TransitionStyle::Retail { pane, rows }
@@ -252,7 +252,7 @@ fn pane_tracks(m: &dyn GuestMemory, pane: u32, list: u32) -> Result<PaneTracks, 
 }
 
 /// The default references of a retail template from the current interface.
-pub(crate) fn tag_tracks(m: &dyn GuestMemory, tag: u32) -> Result<Option<PaneTracks>, MemFault> {
+pub fn tag_tracks(m: &dyn GuestMemory, tag: u32) -> Result<Option<PaneTracks>, MemFault> {
     if m.u32(tag + list_class::SCREEN_PANES)? == 0 {
         return Ok(None);
     }
@@ -268,7 +268,7 @@ pub(crate) fn tag_tracks(m: &dyn GuestMemory, tag: u32) -> Result<Option<PaneTra
 }
 
 /// The widget collection selected by the current scenario (0x1482e8).
-pub(crate) fn interface_widgets(m: &dyn GuestMemory) -> Option<u32> {
+pub fn interface_widgets(m: &dyn GuestMemory) -> Option<u32> {
     let scenario = points::SCENARIO.pointer(m).ok()??;
     let globals = points::GLOBALS_TAG.pointer(m).ok()??;
     if m.u32(globals.checked_add(0x110)?).ok()? == 0 {
@@ -650,7 +650,7 @@ fn strings_of(m: &dyn GuestMemory, tag: u32) -> Result<Option<[u8; 8]>, MemFault
     Ok((reference[4..] != u32::MAX.to_le_bytes()).then_some(reference))
 }
 
-pub(crate) async fn screen_tag(cx: &Cx, id: u32) -> Result<Option<u32>, EntryError> {
+pub async fn screen_tag(cx: &Cx, id: u32) -> Result<Option<u32>, EntryError> {
     let handle = cx
         .call(GuestCall::new(points::SCREEN_TAG_BY_ID.base).args([id]))
         .await?

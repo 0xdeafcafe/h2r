@@ -152,7 +152,7 @@ fn current(
 
 /// The loaded scenario's player starting locations: the same block the
 /// scenario editor calls StartingLocations.
-pub(crate) struct Starts {
+pub struct Starts {
     scenario: u32,
     count: u32,
     data: u32,
@@ -160,7 +160,7 @@ pub(crate) struct Starts {
 
 impl Starts {
     /// The loaded scenario's starts, if it has a readable, nonempty block.
-    pub(crate) fn read(m: &dyn GuestMemory) -> Option<Self> {
+    pub fn read(m: &dyn GuestMemory) -> Option<Self> {
         let scenario = loaded_scenario(m)?;
         let block = scenario.checked_add(SCENARIO_STARTS)?;
         let count = m.u32(block).ok().filter(|&n| n > 0)?;
@@ -171,7 +171,7 @@ impl Starts {
     /// The standing eye at start `index`: 0.64 above it, level, along its
     /// facing. `None` for an index outside the block or an unreadable or
     /// non-finite start.
-    pub(crate) fn eye(&self, m: &dyn GuestMemory, index: u32) -> Option<Pose> {
+    pub fn eye(&self, m: &dyn GuestMemory, index: u32) -> Option<Pose> {
         if index >= self.count || self.data == 0 {
             return None;
         }
@@ -210,7 +210,7 @@ fn spawn(m: &dyn GuestMemory, index: u32, yaw_offset: f32) -> Result<View, RpcEr
 }
 
 #[derive(Default)]
-pub(crate) struct SpawnViews {
+pub struct SpawnViews {
     active: AtomicBool,
     selected: Mutex<Option<Arc<View>>>,
 }
@@ -228,7 +228,7 @@ impl SpawnViews {
         *selected = view;
     }
 
-    pub(crate) fn install_hooks(
+    pub fn install_hooks(
         self: &Arc<Self>,
         b: &mut Builder,
     ) -> Result<(), hooks::BuildError> {
@@ -302,7 +302,7 @@ impl SpawnViews {
         Ok(())
     }
 
-    pub(crate) fn install_method(self: &Arc<Self>, agent: &agent::Agent) {
+    pub fn install_method(self: &Arc<Self>, agent: &agent::Agent) {
         self.install_current(agent);
         let views = self.clone();
         agent.add_game_method(
@@ -348,7 +348,7 @@ impl SpawnViews {
     }
 
     /// `render.view.current`: read-only, at the tick boundary.
-    pub(crate) fn install_current(self: &Arc<Self>, agent: &agent::Agent) {
+    pub fn install_current(self: &Arc<Self>, agent: &agent::Agent) {
         let views = self.clone();
         agent.add_game_method(
             method::RENDER_VIEW_CURRENT,

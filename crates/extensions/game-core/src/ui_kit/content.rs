@@ -41,13 +41,13 @@ impl fmt::Display for Finding {
 static ROWS: Mutex<BTreeMap<u32, Weak<dyn Rows>>> = Mutex::new(BTreeMap::new());
 
 /// A class's authored rows, indexed by the vtable used by its live screen.
-pub(crate) fn register_rows(vtable: u32, rows: Arc<dyn Rows>) {
+pub fn register_rows(vtable: u32, rows: Arc<dyn Rows>) {
     let mut registry = ROWS.lock().unwrap_or_else(|e| e.into_inner());
     registry.retain(|_, rows| rows.strong_count() > 0);
     registry.insert(vtable, Arc::downgrade(&rows));
 }
 
-pub(crate) fn runtime_spec(vtable: u32, focus: Option<usize>) -> Option<ScreenSpec> {
+pub fn runtime_spec(vtable: u32, focus: Option<usize>) -> Option<ScreenSpec> {
     let rows = ROWS
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -145,7 +145,7 @@ fn bad_spacing(line: &str) -> bool {
 
 /// Checks copy before wrapping, so padding and unresolved tokens cannot
 /// disappear when a preview splits a paragraph into lines.
-pub(crate) fn check_text(id: &str, text: &str, required: bool) -> Vec<Finding> {
+pub fn check_text(id: &str, text: &str, required: bool) -> Vec<Finding> {
     if text.trim().is_empty() {
         return if required {
             vec![Finding::new("empty_text", id, "Required text is empty")]
@@ -227,7 +227,7 @@ fn label_case(label: &str) -> Option<LetterCase> {
     }
 }
 
-pub(crate) fn case_findings(labels: impl IntoIterator<Item = (String, String)>) -> Vec<Finding> {
+pub fn case_findings(labels: impl IntoIterator<Item = (String, String)>) -> Vec<Finding> {
     let labels: Vec<_> = labels
         .into_iter()
         .filter_map(|(id, label)| label_case(&label).map(|case| (id, case)))

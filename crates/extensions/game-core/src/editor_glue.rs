@@ -9,7 +9,7 @@ use agent_proto::editor::MarkStyle;
 use guest_layout::GuestMemory;
 use gfx::world_lines::{ImageMarks, ImageValidity, WorldLine};
 
-pub(crate) fn capture(link: &EditorLink, guest: &dyn GuestMemory) -> Option<Arc<dyn ImageMarks>> {
+pub fn capture(link: &EditorLink, guest: &dyn GuestMemory) -> Option<Arc<dyn ImageMarks>> {
     let frame = link.capture_marks(guest, Instant::now)?;
     Some(Arc::new(EditorSample { link: link.clone(), frame }))
 }

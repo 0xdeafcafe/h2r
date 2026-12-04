@@ -29,7 +29,7 @@
 //! read again when a package is installed while the game runs
 //! ([`packages_changed`]), and the game refreshes its content slots.
 
-pub(crate) mod packs;
+pub mod packs;
 pub use packs::remember_packs;
 use packs::{InstalledPack, PackIndex};
 use std::collections::BTreeMap;
@@ -258,7 +258,7 @@ impl Catalogue {
     }
 
     /// Take one snapshot for the whole picker, including its submenus.
-    pub(crate) fn for_variant(self: &Arc<Self>, mode: crate::lobby_start::Mode, variant: Option<&variants::GameVariant>) -> Arc<Self> {
+    pub fn for_variant(self: &Arc<Self>, mode: crate::lobby_start::Mode, variant: Option<&variants::GameVariant>) -> Arc<Self> {
         if mode == crate::lobby_start::Mode::Forge {
             return self.clone();
         }
@@ -284,7 +284,7 @@ impl Catalogue {
 
     /// The catalogue with `modes`: what a lobby's picker lists first, describes
     /// and refuses.
-    pub(crate) fn with_modes(&self, modes: crate::map_modes::View) -> Catalogue {
+    pub fn with_modes(&self, modes: crate::map_modes::View) -> Catalogue {
         Catalogue { modes, ..self.clone() }
     }
 
@@ -295,7 +295,7 @@ impl Catalogue {
 
     /// The pause dialog uses one value list. Walk the same selectable rows
     /// as the pregame dialog, expanding each pack where its folder appears.
-    pub(crate) fn playable_maps(&self, category: Category) -> Vec<Map> {
+    pub fn playable_maps(&self, category: Category) -> Vec<Map> {
         let mode = Mode::Maps(category);
         let mut maps = Vec::new();
         let mut add = |mode, id, folder: Option<&str>| {
@@ -900,7 +900,7 @@ struct OpenedList {
 
 /// The flow over Select Map screens. Metadata follows each list's lifetime.
 #[derive(Default)]
-pub(crate) struct Flow {
+pub struct Flow {
     next: Mutex<Option<OpenList>>,
     screens: Mutex<Vec<OpenedList>>,
     /// The list handler whose rows are being drawn.
@@ -942,7 +942,7 @@ impl Flow {
         lock(&self.next).take()
     }
 
-    pub(crate) fn built(&self, handler: u32, mode: Mode, focus_id: Option<u32>, from_setup: bool) {
+    pub fn built(&self, handler: u32, mode: Mode, focus_id: Option<u32>, from_setup: bool) {
         let mut screens = lock(&self.screens);
         screens.retain(|list| list.handler != handler);
         screens.push(OpenedList {
@@ -960,11 +960,11 @@ impl Flow {
             .copied()
     }
 
-    pub(crate) fn mode_of(&self, handler: u32) -> Option<Mode> {
+    pub fn mode_of(&self, handler: u32) -> Option<Mode> {
         self.list(handler).map(|list| list.mode)
     }
 
-    pub(crate) fn maps_from_setup(&self, handler: u32) -> bool {
+    pub fn maps_from_setup(&self, handler: u32) -> bool {
         self.list(handler).is_some_and(|list| list.from_setup)
     }
 
@@ -1738,7 +1738,7 @@ static WATCHED: Mutex<Option<(crate::map_modes::Played, u32)>> = Mutex::new(None
 /// else the first the picker lists. Decides once for each game type and
 /// map the lobby is seen on; it also notes a supported map as the one last
 /// used. `None` when nothing moves.
-pub(crate) fn auto_pick(
+pub fn auto_pick(
     state: &crate::lobby_start::State,
     map: Option<u32>,
     record: Option<&variants::GameVariant>,
@@ -1825,12 +1825,12 @@ pub fn short_name_of(id: u32) -> Option<String> {
     Some(cat.all().find(|map| map.id == id)?.short_name())
 }
 
-pub(super) fn opened_pack_name(id: u32) -> Option<String> {
+pub fn opened_pack_name(id: u32) -> Option<String> {
     Some(PREPARED.get()?.catalogue().pack_row(id)?.name.clone())
 }
 
 /// The name of the map whose page ([`Mode::Variants`]) is open.
-pub(super) fn opened_map_name(id: u32) -> Option<String> {
+pub fn opened_map_name(id: u32) -> Option<String> {
     let cat = PREPARED.get()?.picker_catalogue();
     let named = cat.all().find(|m| cat.modes.row_id(m.id) == id)?;
     Some(named.name.clone())
@@ -1838,7 +1838,7 @@ pub(super) fn opened_map_name(id: u32) -> Option<String> {
 
 /// The category of the selected map, using the catalogue kept at boot
 /// and refreshed as content packages change.
-pub(crate) fn selected_category(id: u32) -> Option<Category> {
+pub fn selected_category(id: u32) -> Option<Category> {
     let cat = PREPARED.get()?.catalogue();
     let map = cat.all().find(|map| map.id == id)?;
     Some(map.category())
@@ -2078,7 +2078,7 @@ fn slug(c: Category) -> &'static str {
 }
 
 /// A director variant selects kit maps inside Custom Games.
-pub(crate) fn variant_mode(mode: crate::lobby_start::Mode, variant: Option<&variants::GameVariant>) -> crate::lobby_start::Mode {
+pub fn variant_mode(mode: crate::lobby_start::Mode, variant: Option<&variants::GameVariant>) -> crate::lobby_start::Mode {
     use crate::lobby_start::Mode;
     if mode == Mode::Multiplayer && variant.is_some_and(|v| v.ext().script.mode == variants::ext::Mode::Firefight) {
         Mode::Firefight

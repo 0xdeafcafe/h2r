@@ -759,7 +759,7 @@ impl KitScreen {
         Ok(())
     }
 
-    pub(super) fn bare(feature: &'static str, name: &'static str, ids: Family, title: &str) -> Self {
+    pub fn bare(feature: &'static str, name: &'static str, ids: Family, title: &str) -> Self {
         KitScreen {
             feature,
             name,
@@ -1000,7 +1000,7 @@ impl KitScreen {
     /// Sets text slot `slot` of the screen's family, one past its own
     /// ([`KitScreen::slots`]) for a class that draws more than its rows
     /// (`crate::ui_kit::card_screen`'s stats and count). Its string id.
-    pub(super) fn set_text(&self, slot: u32, text: &str) -> u32 {
+    pub fn set_text(&self, slot: u32, text: &str) -> u32 {
         self.texts.set(slot, text)
     }
     /// Its screen's name in [`crate::ui_kit::screens::NAMES`].
@@ -1008,7 +1008,7 @@ impl KitScreen {
         self.name
     }
     /// The family the screen's text slots are in.
-    pub(super) fn family(&self) -> Family {
+    pub fn family(&self) -> Family {
         self.texts.family
     }
     fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {

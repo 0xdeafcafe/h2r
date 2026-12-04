@@ -166,7 +166,7 @@ pub fn vfs_source(vfs: &SharedVfs, key: &str, path: &str) -> Option<Box<dyn Sour
     )))
 }
 
-pub(crate) fn host_region(key: &str, file: vfs::HostFile) -> Box<dyn Source> {
+pub fn host_region(key: &str, file: vfs::HostFile) -> Box<dyn Source> {
     Box::new(Region::new(key, file.offset, file.len, Box::new(move || {
         let pinned = &file;
         Ok(Box::new(std::io::BufReader::new(std::fs::File::open(&pinned.path)?)))

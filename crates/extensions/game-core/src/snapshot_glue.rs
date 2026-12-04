@@ -458,7 +458,7 @@ pub struct BootMachine<'a> {
 }
 
 impl BootMachine<'_> {
-    pub(crate) fn film_snapshot_writer(&self, tick: u64) -> SnapshotWriter {
+    pub fn film_snapshot_writer(&self, tick: u64) -> SnapshotWriter {
         SnapshotWriter::new(Header {
             build: self.shelf.build().clone(),
             name: format!("film-{tick}"),
@@ -470,7 +470,7 @@ impl BootMachine<'_> {
 
     /// Complete a fork's in-memory save. RAM belongs to the page pool
     /// (`sim_bounces/ring.rs`).
-    pub(crate) fn save_ring_sections(&mut self, mut out: SnapshotWriter) -> Result<Vec<u8>, String> {
+    pub fn save_ring_sections(&mut self, mut out: SnapshotWriter) -> Result<Vec<u8>, String> {
         let rt = self.rt.ok_or("ring capture needs a running guest")?;
         check_names(&self.parts)?;
         for name in SAVE_ORDER {
@@ -488,7 +488,7 @@ impl BootMachine<'_> {
 
     /// The same load order as state.load. At the guest part, apply the pool's
     /// page changes and saved layout, then restore the logical TSC.
-    pub(crate) fn load_ring_sections(
+    pub fn load_ring_sections(
         &mut self,
         snap: &Snapshot<'_>,
         mut restore_ram: impl FnMut(&mut runtime::Guest, &runtime::guest::GuestLayout) -> Result<(), String>,

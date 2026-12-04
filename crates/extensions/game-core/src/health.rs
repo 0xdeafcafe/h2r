@@ -149,7 +149,7 @@ pub fn loaded_map_name(m: &dyn GuestMemory) -> Result<String, MemFault> {
 }
 
 /// Read the resident cache identity for a draw without allocating an owned name.
-pub(crate) fn read_map_name<'a>(
+pub fn read_map_name<'a>(
     m: &dyn GuestMemory, field: &'a mut [u8; 32],
 ) -> Result<std::borrow::Cow<'a, str>, MemFault> {
     let len = if m.read(CACHE_MAP_NAME, field).is_ok() {

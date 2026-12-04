@@ -17,13 +17,13 @@ const ANIMATION_DATA_RETURN: u32 = 0x1dd830;
 const CACHE_ENTRIES: u32 = 0x4e3b48;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct AnimationRead {
+pub struct AnimationRead {
     pub record: u32,
     animation: u32,
     owner: DatumHandle,
 }
 
-pub(super) type ColdRead = Arc<Mutex<Option<AnimationRead>>>;
+pub type ColdRead = Arc<Mutex<Option<AnimationRead>>>;
 
 // The resident branch of 0x1237e0 uses the low index of the record's
 // handle to find a 16-byte entry. At 0x1237a0 only an outstanding job
@@ -39,7 +39,7 @@ fn needs_worker(m: &Guest, record: u32) -> Result<bool, GuestFault> {
     Ok(m.u32(entry.wrapping_add(8))? != u32::MAX && m.u8(entry.wrapping_add(4))? == 0)
 }
 
-pub(super) fn intercept_cold_reads(rt: &Runtime) -> ColdRead {
+pub fn intercept_cold_reads(rt: &Runtime) -> ColdRead {
     let cold = ColdRead::default();
     let point = engine::sim_anim::manager::bodies()
         .find(|b| b.entry == ANIMATION_DATA)
@@ -81,7 +81,7 @@ pub(super) fn intercept_cold_reads(rt: &Runtime) -> ColdRead {
 impl AnimationRead {
     /// Reconstruct both arguments from the live jmad. A stale owner, an
     /// animation outside the graph, or a different resource gets no live call.
-    pub(super) fn live_call(self, m: &dyn GuestMemory) -> Option<GuestCall> {
+    pub fn live_call(self, m: &dyn GuestMemory) -> Option<GuestCall> {
         let graph = tag_get_checked(m, self.owner, GroupTag::from_chars(*b"jmad")).ok()??;
         let animations = m.u32(graph.checked_add(0x30)?).ok()?;
         let offset = self.animation.checked_sub(animations)?;

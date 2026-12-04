@@ -13,7 +13,7 @@ use phantom::session::{self, at::*};
 
 const SETUP_TEXT: &str = "Setting up bots…";
 const SETTING_UP_BOTS: u32 = crate::ui_kit::ids::family("lobby status").id(0);
-pub(crate) const STRINGS: [(u32, &str); 1] = [(SETTING_UP_BOTS, SETUP_TEXT)];
+pub const STRINGS: [(u32, &str); 1] = [(SETTING_UP_BOTS, SETUP_TEXT)];
 
 /// The status widget write at the end of `0x24ffc9`. These IDs carry
 /// the countdown token (U+E413). The other status IDs describe separate
@@ -25,7 +25,7 @@ fn countdown_text(seconds: i32, setting_up: bool) -> Option<u32> {
     (seconds == 0 && setting_up).then_some(SETTING_UP_BOTS)
 }
 
-pub(crate) fn custom_game_text(m: &mut dyn GuestMemory, return_pc: u32, id: u32) -> Option<u32> {
+pub fn custom_game_text(m: &mut dyn GuestMemory, return_pc: u32, id: u32) -> Option<u32> {
     if return_pc != CUSTOM_STATUS_RETURN {
         return None;
     }
@@ -115,7 +115,7 @@ fn has_match_countdown(m: &dyn GuestMemory, text: u32, capacity: u32) -> bool {
     false
 }
 
-pub(crate) struct MatchCountdown;
+pub struct MatchCountdown;
 
 impl hooks::Feature for MatchCountdown {
     fn manifest(&self) -> hooks::Manifest {

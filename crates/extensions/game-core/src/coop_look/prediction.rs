@@ -6,12 +6,12 @@ use std::f32::consts::{PI, TAU};
 
 use serde::{Deserialize, Serialize};
 
-pub(super) const MAX_PENDING: usize = 64;
+pub const MAX_PENDING: usize = 64;
 const MAX_UPDATE_AGE: u32 = 30;
 const SNAP: f32 = PI / 6.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub(super) struct Aim {
+pub struct Aim {
     pub yaw: f32,
     pub pitch: f32,
 }
@@ -60,7 +60,7 @@ fn newer(n: u32, old: u32) -> bool {
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
-pub(super) struct Prediction {
+pub struct Prediction {
     queue: VecDeque<Sent>,
     pub update: Option<u32>,
     pub confirmed: Option<Aim>,

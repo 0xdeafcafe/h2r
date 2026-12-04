@@ -174,7 +174,7 @@ pub async fn sign_in(cx: &Cx, scratch: u32) -> Result<SignedIn, EntryError> {
 
 /// Signs controller 0's local profile in. An already signed-in profile
 /// takes precedence over the saved profiles and the supplied new name.
-pub(crate) async fn sign_in_local(
+pub async fn sign_in_local(
     cx: &Cx,
     scratch: u32,
     default_name: &str,

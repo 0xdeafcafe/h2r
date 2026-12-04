@@ -99,8 +99,8 @@ pub const MODE_MULTIPLAYER: u32 = 2;
 pub const MODE_MAINMENU: u32 = 3;
 /// `goof` game type 0, Slayer (docs/formats/variants/community-gametypes.md).
 pub const GAME_TYPE_SLAYER: u32 = 0;
-pub(crate) const GLOBALS_OPTIONS: u32 = 0x8;
-pub(crate) const GLOBALS_ACTIVE: u32 = 0x1120;
+pub const GLOBALS_OPTIONS: u32 = 0x8;
+pub const GLOBALS_ACTIVE: u32 = 0x1120;
 
 /// The globals tag's campaign level list, as `0x19c270` reads it:
 /// `matg +0x170` is a block whose element 0 starts with a `(count,
@@ -1190,7 +1190,7 @@ mod tests {
         }
     }
 
-    pub(super) fn request(difficulty: Difficulty) -> Request {
+    pub fn request(difficulty: Difficulty) -> Request {
         Request {
             name: "03a_oldmombasa".into(),
             scenario: r"scenarios\solo\03a_oldmombasa\03a_oldmombasa".into(),
@@ -1203,7 +1203,7 @@ mod tests {
         }
     }
 
-    pub(super) fn mp_request() -> Request {
+    pub fn mp_request() -> Request {
         Request {
             name: "ascension".into(),
             scenario: r"scenarios\multi\ascension\ascension".into(),

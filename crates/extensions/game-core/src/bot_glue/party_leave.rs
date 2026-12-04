@@ -73,7 +73,7 @@ fn retire(m: &mut dyn GuestMemory, phantoms: &Phantoms, target_only: bool) {
     }
 }
 
-pub(super) fn install(b: &mut Builder, phantoms: &Phantoms) {
+pub fn install(b: &mut Builder, phantoms: &Phantoms) {
     b.raw()
         .before(
             &points::PARTY_PEER_COUNT,

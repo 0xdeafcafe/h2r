@@ -25,13 +25,13 @@ pub type NativeMap = Map<Box<dyn MapReader>>;
 /// A queued GPU pass can hold the last reference to an old map after
 /// its replacement has started drawing. Its final release sends the
 /// resources here to be destroyed away from the render thread.
-pub(crate) type RetireQueue = mpsc::Sender<(timeline::setup::Stage, Box<dyn Send>)>;
+pub type RetireQueue = mpsc::Sender<(timeline::setup::Stage, Box<dyn Send>)>;
 
 thread_local! {
     static RETIRING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-pub(crate) fn retire_queue() -> std::io::Result<RetireQueue> {
+pub fn retire_queue() -> std::io::Result<RetireQueue> {
     static QUEUE: Mutex<Option<RetireQueue>> = Mutex::new(None);
     let mut queue = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(send) = queue.as_ref() {
@@ -65,7 +65,7 @@ fn tracked_retirement(payload: impl Send + 'static) -> Box<dyn Send> {
 
 /// Call from Drop after detaching the payload's sender so the worker
 /// destroys the payload directly.
-pub(crate) fn retire<T: Default + Send + 'static>(send: RetireQueue, stage: timeline::setup::Stage, payload: &mut T) {
+pub fn retire<T: Default + Send + 'static>(send: RetireQueue, stage: timeline::setup::Stage, payload: &mut T) {
     if !RETIRING.try_with(std::cell::Cell::get).unwrap_or(false) {
         let _ = send.send((stage, tracked_retirement(std::mem::take(payload))));
     }
@@ -73,7 +73,7 @@ pub(crate) fn retire<T: Default + Send + 'static>(send: RetireQueue, stage: time
 
 /// Disconnects a map slot on activation and destroys its payload on the
 /// retire worker. Passes already handed to the renderer keep their own pins.
-pub(crate) fn retire_owned(stage: timeline::setup::Stage, payload: impl Send + 'static) {
+pub fn retire_owned(stage: timeline::setup::Stage, payload: impl Send + 'static) {
     if let Ok(send) = retire_queue() {
         let _ = send.send((stage, tracked_retirement(payload)));
     }
@@ -93,7 +93,7 @@ impl Drop for RetireFence {
 /// first-person models and light models, so a long object preload does not
 /// keep the level on D3D. Waits on a loader thread for an older build in
 /// the same lane to leave and for detached resources to be destroyed.
-pub(crate) fn begin_load(
+pub fn begin_load(
     stage: timeline::setup::Stage,
     current: impl Fn() -> bool,
 ) -> Option<MutexGuard<'static, ()>> {
@@ -181,7 +181,7 @@ pub fn mount(vfs: Arc<Mutex<Vfs>>, rebind: Option<vfs::MapRebind>, data_root: &s
 }
 
 /// The active boot's data root, including a command-line override.
-pub(crate) fn data_root() -> Option<std::path::PathBuf> {
+pub fn data_root() -> Option<std::path::PathBuf> {
     let sources = SOURCES.lock().unwrap_or_else(|e| e.into_inner()).upgrade()?;
     Some(sources.data_root.clone())
 }
@@ -218,7 +218,7 @@ fn read_source(source: FileSource) -> Option<Vec<u8>> {
 }
 
 /// Only the editor's activation observer publishes a private generation.
-pub(crate) fn set_active_source(name: &str, path: Option<String>, generation: Option<vfs::HostFile>) {
+pub fn set_active_source(name: &str, path: Option<String>, generation: Option<vfs::HostFile>) {
     let Some(sources) = SOURCES.lock().unwrap_or_else(|e| e.into_inner()).upgrade() else {
         return;
     };
@@ -230,7 +230,7 @@ pub(crate) fn set_active_source(name: &str, path: Option<String>, generation: Op
 /// Publishes the file the game loaded `name` from, at each game start, so
 /// every native reader opens that file rather than a path guessed from the
 /// name. `None` when the slot's source is not a map path.
-pub(crate) fn set_loaded_slot(name: &str, path: Option<String>) {
+pub fn set_loaded_slot(name: &str, path: Option<String>) {
     let Some(sources) = SOURCES.lock().unwrap_or_else(|e| e.into_inner()).upgrade() else {
         return;
     };
@@ -250,7 +250,7 @@ pub(crate) fn set_loaded_slot(name: &str, path: Option<String>) {
 
 /// The running map's name, set at each game start: `None` before the
 /// first or without a mount.
-pub(crate) fn running_name() -> Option<String> {
+pub fn running_name() -> Option<String> {
     let sources = SOURCES.lock().unwrap_or_else(|e| e.into_inner()).upgrade()?;
     sources.running.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }

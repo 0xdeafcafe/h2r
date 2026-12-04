@@ -5,7 +5,7 @@
 //! here by name ([`bindings`]), and X CLEAR FILTERS. It is in the
 //! lobby-dialog window, leaving the higher dialogs window for each picker.
 
-pub(crate) mod guest;
+pub mod guest;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -402,7 +402,7 @@ fn page(browser: Arc<Browser>, samples: Vec<String>) -> KitScreen {
         .unwrap_or_else(|e| panic!("{e}"))
 }
 
-pub(crate) fn sample_page() -> ListPage {
+pub fn sample_page() -> ListPage {
     let s = Arc::new(page(
         Arc::new(Browser::new(BrowserFilters::default(), None, None)),
         vec!["Team Slayer".into(), "One Flag".into()],
@@ -410,7 +410,7 @@ pub(crate) fn sample_page() -> ListPage {
     ListPage::new(s.class(), described(&s))
 }
 
-pub(crate) use guest::handle_event;
+pub use guest::handle_event;
 
 #[cfg(test)]
 mod tests;

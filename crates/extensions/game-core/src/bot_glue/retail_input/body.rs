@@ -20,18 +20,18 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Seat segments that declined and ran the original.
-pub(super) static DECLINED: AtomicU64 = AtomicU64::new(0);
+pub static DECLINED: AtomicU64 = AtomicU64::new(0);
 /// Calls made in place that came back to their site.
-pub(super) static RETURNED: AtomicU64 = AtomicU64::new(0);
+pub static RETURNED: AtomicU64 = AtomicU64::new(0);
 /// Calls left to the runner, by `Fallback::index`.
-pub(super) static HANDED: [AtomicU64; Fallback::ALL.len()] =
+pub static HANDED: [AtomicU64; Fallback::ALL.len()] =
     [const { AtomicU64::new(0) }; Fallback::ALL.len()];
 
 /// The (seat, point) declines already said.
 static SAID: Mutex<BTreeSet<(&'static str, u32)>> = Mutex::new(BTreeSet::new());
 
 /// Install every phantom seat in `d`, after `prefer_generated`.
-pub(super) fn install(d: &mut Dispatch) {
+pub fn install(d: &mut Dispatch) {
     for seat in sim_seats::phantom_body() {
         let run = move |cpu: &mut CpuAbi, ctx: &mut ExecCtx, pc: u32| drive(seat, cpu, ctx, pc);
         let _ = d.register_override(seat.point.base, format!("phantom body: {}", seat.name), run);

@@ -68,13 +68,13 @@ pub fn bik_source(files: &[(String, vfs::FileSource)]) -> bink_hle::BikSource {
 
 /// Availability before asking the decoder to prepare the movie.
 #[derive(Clone)]
-pub(crate) struct AttractAsset(Arc<Mutex<AssetStatus>>);
+pub struct AttractAsset(Arc<Mutex<AssetStatus>>);
 
 #[derive(Clone, serde::Serialize)]
 #[serde(tag = "state", content = "reason", rename_all = "snake_case")]
 // Only the native hosts' install finds an attract movie ready.
 #[cfg_attr(not(feature = "movie-playback"), allow(dead_code))]
-pub(crate) enum AssetStatus {
+pub enum AssetStatus {
     Ready,
     Unavailable(String),
 }
@@ -84,7 +84,7 @@ impl AttractAsset {
         Self(Arc::new(Mutex::new(status)))
     }
 
-    pub(crate) fn status(&self) -> AssetStatus {
+    pub fn status(&self) -> AssetStatus {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 }

@@ -30,7 +30,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use timeline::host_clock::Instant;
 
-pub(crate) mod animation;
+pub mod animation;
 mod body;
 use animation::AnimationRead;
 
@@ -93,7 +93,7 @@ fn elapsed_ns(since: Instant) -> u64 {
 
 /// The phantoms' action-build totals since the process began, for the
 /// sim report's `wall.phantom_*` fields.
-pub(crate) fn build_costs() -> sim_bench::metrics::PhantomCosts {
+pub fn build_costs() -> sim_bench::metrics::PhantomCosts {
     sim_bench::metrics::PhantomCosts {
         build_ns: BUILD_NS.load(Ordering::Relaxed),
         snapshot_ns: SNAPSHOT_NS.load(Ordering::Relaxed),
@@ -123,7 +123,7 @@ fn note_snapshot(since: Instant, kind: CopyKind) {
 
 /// How a seat's build reaches guest RAM.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Path {
+pub enum Path {
     /// On live RAM ([`SecondExecutor::alias`]), every store journaled and
     /// undone before the seat's gather returns.
     Alias,
@@ -133,7 +133,7 @@ pub(super) enum Path {
 }
 
 /// The path `impl.sim.phantom-alias` picks: the alias unless it is off.
-pub(super) fn path_for(switches: &hooks::Switches) -> Path {
+pub fn path_for(switches: &hooks::Switches) -> Path {
     if switches.implementation("sim.phantom-alias", true) {
         Path::Alias
     } else {
@@ -144,7 +144,7 @@ pub(super) fn path_for(switches: &hooks::Switches) -> Path {
 /// Who runs the input stage: the four entries `0x1872d0`, `0x190c34`,
 /// `0x124c00` and `0x217c40`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Stage {
+pub enum Stage {
     /// `engine::sim_seats::input`, each piece falling back to its guest
     /// entry when it refuses.
     Rust,
@@ -183,7 +183,7 @@ fn stack_window(m: &Guest, esp: u32) -> Vec<(u32, Box<[u8; STACK_PAGE as usize]>
         .collect()
 }
 
-pub(super) const WORK_BYTES: u32 = 0x1000;
+pub const WORK_BYTES: u32 = 0x1000;
 const RAW: u32 = 0x4e61dc;
 const OBSERVER: u32 = 0x4e9c8c;
 const DIRECTOR: u32 = 0x4e8c44;
@@ -221,7 +221,7 @@ struct History {
     latch: u8,
 }
 
-pub(super) struct Builder {
+pub struct Builder {
     exec: SecondExecutor,
     workspace: u32,
     tick: Option<u32>,
@@ -243,7 +243,7 @@ pub(super) struct Builder {
 
 /// The seat's action, built with the input stage and the builder body in
 /// Rust ([`gather_with`]).
-pub(super) async fn gather(
+pub async fn gather(
     input: &Mutex<Option<Builder>>,
     main: &Runtime,
     workspace: u32,
@@ -258,7 +258,7 @@ pub(super) async fn gather(
 /// [`gather`] with the stage and body named: the tests build on the lifted
 /// stage as their reference. Only the live animation cache may submit or wait for a resource read.
 /// Retry the pad against fresh RAM once after a synchronous cache fill.
-pub(super) async fn gather_with(
+pub async fn gather_with(
     input: &Mutex<Option<Builder>>,
     main: &Runtime,
     workspace: u32,

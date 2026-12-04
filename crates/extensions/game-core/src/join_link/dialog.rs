@@ -7,7 +7,7 @@ use crate::list_class::{ListClass, Panel, PanelText, Rows, TextBlock};
 use crate::ui::{Chosen, LABEL_SLOT};
 use crate::ui_kit::{dialog::DialogBase, dialog_tag, ids, screen::SlotTexts};
 
-pub(super) const SCREEN: &str = "live.join";
+pub const SCREEN: &str = "live.join";
 const IDS: ids::Family = ids::family("join link");
 
 #[derive(Default)]
@@ -17,8 +17,8 @@ struct Choice {
     closed: bool,
 }
 
-pub(super) struct Dialog {
-    pub(super) texts: SlotTexts,
+pub struct Dialog {
+    pub texts: SlotTexts,
     choice: Mutex<Choice>,
 }
 
@@ -36,7 +36,7 @@ impl Dialog {
         self.choice.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub(super) fn prepare(&self, confirm: bool, body: &str) {
+    pub fn prepare(&self, confirm: bool, body: &str) {
         *self.choice() = Choice {
             confirm,
             ..Default::default()
@@ -54,17 +54,17 @@ impl Dialog {
         self.texts.set(3, "Join game");
     }
 
-    pub(super) fn closed(&self) {
+    pub fn closed(&self) {
         self.choice().closed = true;
     }
 
     /// Ignore a selection until the dialog has actually left the screen.
-    pub(super) fn answer(&self) -> Option<bool> {
+    pub fn answer(&self) -> Option<bool> {
         let choice = self.choice();
         choice.closed.then_some(choice.join_selected)
     }
 
-    pub(super) fn class(self: &Arc<Self>) -> ListClass {
+    pub fn class(self: &Arc<Self>) -> ListClass {
         let closed = self.clone();
         let base = DialogBase::Large;
         let mut layout = dialog_tag::base_layout(base, 2);

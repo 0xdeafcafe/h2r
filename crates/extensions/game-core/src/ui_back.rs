@@ -20,36 +20,36 @@ pub const GUEST_CALLS: &[u32] = &[
 ];
 
 pub const FEATURE: &str = "ui-back";
-pub(crate) const LOBBY_DIALOG: u32 = 3;
-pub(crate) const GAME_SETUP_ID: u32 = 23;
-pub(crate) const SELECT_MAP_ID: u32 = 0xce;
-pub(crate) const SCREEN_ID: u32 = 0x70;
-pub(crate) const CATEGORY_ID: u32 = 207;
+pub const LOBBY_DIALOG: u32 = 3;
+pub const GAME_SETUP_ID: u32 = 23;
+pub const SELECT_MAP_ID: u32 = 0xce;
+pub const SCREEN_ID: u32 = 0x70;
+pub const CATEGORY_ID: u32 = 207;
 const VARIANTS_ID: u32 = 208;
 const CONTROLLER_MASK: u32 = 8;
 const REQUEST_LOADER: u32 = 0x1c;
-pub(crate) const REQUEST_FOCUS: u32 = 0x18;
+pub const REQUEST_FOCUS: u32 = 0x18;
 const BACK_SOUND: u32 = 4;
 
 /// Each entry belongs to one constructed screen until the channel frees it.
 #[derive(Default)]
 pub struct Navigation {
-    pub(crate) maps: crate::map_select::Flow,
+    pub maps: crate::map_select::Flow,
     categories: Mutex<BTreeMap<u32, CategoryReturn>>,
     game_setup: Mutex<BTreeMap<u32, SetupReturn>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct SetupReturn {
+pub struct SetupReturn {
     mask: u16,
     action: Option<i16>,
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct CategoryReturn {
+pub struct CategoryReturn {
     mask: u16,
     focus: Option<i16>,
-    pub(crate) setup: Option<SetupReturn>,
+    pub setup: Option<SetupReturn>,
 }
 
 impl Navigation {
@@ -57,11 +57,11 @@ impl Navigation {
         self.game_setup.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub(crate) fn setup_parent(&self, child: u32) -> Option<SetupReturn> {
+    pub fn setup_parent(&self, child: u32) -> Option<SetupReturn> {
         self.game_setup().get(&child).copied()
     }
 
-    pub(crate) fn category_parent(&self, screen: u32) -> Option<CategoryReturn> {
+    pub fn category_parent(&self, screen: u32) -> Option<CategoryReturn> {
         self.categories.lock().unwrap_or_else(|e| e.into_inner()).get(&screen).copied()
     }
 
@@ -125,10 +125,10 @@ impl Navigation {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct DialogChannel {
-    pub(crate) window: u32,
-    pub(crate) slot: u32,
-    pub(crate) mask: u16,
+pub struct DialogChannel {
+    pub window: u32,
+    pub slot: u32,
+    pub mask: u16,
 }
 
 impl DialogChannel {
@@ -145,7 +145,7 @@ impl DialogChannel {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Back {
+pub enum Back {
     Retail,
     Wait,
     Reopen,
@@ -163,7 +163,7 @@ fn back_target(input: Option<Input>, active: bool, pending: bool, closing: bool)
 
 /// Gate a return owned by us on the same channel and active screen that
 /// retail Back would close. A second Back during its transition is consumed.
-pub(crate) fn back(m: &impl Gm, screen: u32, input: Option<Input>) -> (Back, Option<DialogChannel>) {
+pub fn back(m: &impl Gm, screen: u32, input: Option<Input>) -> (Back, Option<DialogChannel>) {
     let Some((source, ch)) = DialogChannel::of(m, screen) else {
         return (Back::Retail, None);
     };
@@ -173,14 +173,14 @@ pub(crate) fn back(m: &impl Gm, screen: u32, input: Option<Input>) -> (Back, Opt
     (back_target(input, active, pending, closing), Some(source))
 }
 
-pub(crate) fn request_input(m: &impl Gm, event: u32) -> Option<Input> {
+pub fn request_input(m: &impl Gm, event: u32) -> Option<Input> {
     Input::from_event(m.u32(event)?, m.u32(event.wrapping_add(8))?)
 }
 
 /// The channel applies this request after initializing the incoming
 /// screen's widgets. Bit 0 restores focus and closes the outgoing
 /// screen with message 2, the same message as retail B.
-pub(crate) async fn reopen(
+pub async fn reopen(
     cx: &Cx,
     at: u32,
     source: DialogChannel,

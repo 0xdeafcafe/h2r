@@ -346,7 +346,7 @@ thread_local! {
     static BUILDING_CATEGORY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-pub(crate) fn list_capacity(count: u32) -> u32 {
+pub fn list_capacity(count: u32) -> u32 {
     if BUILDING_CATEGORY.get() && count == 9 {
         (GAME_TYPE_WORDS.len() + Row::ALL.len()) as u32
     } else {

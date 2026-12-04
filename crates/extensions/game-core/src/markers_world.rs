@@ -804,7 +804,7 @@ fn fade_factor(fade: Option<(f32, f32)>, depth: f32) -> f32 {
 /// Poses for the object stage's layer-21 records, drawn only while the monitor
 /// shows real spawn entries. Problem markers use their orange overlay alone.
 #[cfg(feature = "gpu")]
-pub(crate) fn spawn_holograms(eye: [f32; 3]) -> Vec<(Place, f32)> {
+pub fn spawn_holograms(eye: [f32; 3]) -> Vec<(Place, f32)> {
     published().map_or_else(Vec::new, |p| spawn_places(&p, eye, BUDGET))
 }
 
@@ -1081,11 +1081,11 @@ mod gpu {
 
     /// What the window's world-line pass draws of the markers.
     #[derive(Debug)]
-    pub(super) struct Sample {
-        pub(super) groups: Vec<Group>,
-        pub(super) face: LabelFace,
+    pub struct Sample {
+        pub groups: Vec<Group>,
+        pub face: LabelFace,
         /// The native renderer draws the lines: only the labels are left.
-        pub(super) native_lines: bool,
+        pub native_lines: bool,
     }
 
     impl ImageMarks for Sample {

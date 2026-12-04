@@ -261,7 +261,7 @@ fn begin_click<'a>(
     Ok((click, Held { slots, id, button }))
 }
 
-pub(crate) fn install(agent: &Agent) {
+pub fn install(agent: &Agent) {
     let shared = TapShared::global();
     let slots = input::pointer::global();
     {

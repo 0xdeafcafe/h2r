@@ -493,7 +493,7 @@ impl Row {
 }
 
 /// The displayed menu owns the salted handles passed to its press callback.
-pub(crate) fn press_handle(m: &runtime::Guest, receiver: u32, player: u32, row: i16) -> Option<u32> {
+pub fn press_handle(m: &runtime::Guest, receiver: u32, player: u32, row: i16) -> Option<u32> {
     let list = if m.u32(receiver).ok() == Some(HANDLER_VTABLE) {
         receiver
     } else {

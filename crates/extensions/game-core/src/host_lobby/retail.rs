@@ -33,18 +33,18 @@ pub const GUEST_CALLS: &[u32] = &[
 
 const CREATE_SQUAD: u32 = 0x0005_9890;
 /// Retail lifecycle teardown, also used before a checkpoint scenario load.
-pub(crate) const LEAVE_SESSIONS: u32 = guest_layout::game::LEAVE_SESSIONS;
+pub const LEAVE_SESSIONS: u32 = guest_layout::game::LEAVE_SESSIONS;
 /// The lobby variant setter (`points::LOBBY_SET_VARIANT`): stack the
 /// `0x130`-byte record; AL nonzero when taken. The pause menu's Change
 /// Rules and Quick Options set the next game's variant with it
 /// (`crate::pause_change_map`), and so does the lobby's Quick Options for
 /// a script variant (`crate::variant_quick::page`).
-pub(crate) static SET_VARIANT: &points::Point = &points::LOBBY_SET_VARIANT;
+pub static SET_VARIANT: &points::Point = &points::LOBBY_SET_VARIANT;
 /// The controller countdown (`0x19a78e`): EAX the pressing controller's
 /// port, stack 10 and 3 as the lobby's Start Game asks; AL nonzero when the
 /// countdown started. The pause menu's Game Setup starts the next game
 /// with it (`crate::pause_change_map`).
-pub(crate) const CONTROLLER_COUNTDOWN: u32 = 0x0019_a78e;
+pub const CONTROLLER_COUNTDOWN: u32 = 0x0019_a78e;
 /// The pregame stage change the countdown finisher (`0x6e410`) makes once
 /// every peer has loaded the map: `0x6e4d7` calls it with the session in
 /// ESI and the new stage in EDI, and it returns with a plain `ret`.
@@ -53,7 +53,7 @@ const MACHINE_LOAD_REQUEST: u32 = 0x0005_a220;
 const STAGE_LOAD: u32 = 2;
 const WORLD_SYNC_SERVER: u32 = 2;
 
-pub(super) enum Progress {
+pub enum Progress {
     Done(Value),
     Wait(&'static str),
 }
@@ -88,7 +88,7 @@ enum Setup {
 /// The title reuses its squad allocation after leave. The incarnation
 /// changes on teardown, even when the next squad has the same address.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
-pub(crate) struct SquadId {
+pub struct SquadId {
     addr: u32,
     incarnation: u32,
     class: u32,
@@ -96,7 +96,7 @@ pub(crate) struct SquadId {
 
 impl SquadId {
     /// A failed read leaves ownership unknown until the next tick.
-    pub(crate) fn is_current(self, m: &dyn GuestMemory) -> Option<bool> {
+    pub fn is_current(self, m: &dyn GuestMemory) -> Option<bool> {
         if squad(m).ok()? != Some(self.addr) {
             return Some(false);
         }
@@ -107,13 +107,13 @@ impl SquadId {
         )
     }
 
-    pub(super) fn playerless_host(self, m: &dyn GuestMemory) -> bool {
+    pub fn playerless_host(self, m: &dyn GuestMemory) -> bool {
         self.hosted_here(m) && profiles(m).is_ok()
     }
 
     /// The squad is still ours, live (state 5) and hosted by this machine,
     /// with or without a local profile.
-    pub(super) fn hosted_here(self, m: &dyn GuestMemory) -> bool {
+    pub fn hosted_here(self, m: &dyn GuestMemory) -> bool {
         self.is_current(m) == Some(true)
             && m.u32(self.addr + STATE) == Ok(session::STATE_LIVE)
             && m.u32(self.addr + LOCAL_PEER).is_ok_and(|local| {
@@ -393,7 +393,7 @@ pub fn sim_blocker(lobby: Option<String>, players: usize, seats: usize) -> Optio
 
 /// Milestones acknowledged by retail while opening a playerless lobby.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum SimOpen {
+pub enum SimOpen {
     Wait(&'static str),
     SquadCreated,
     SessionStarted,
@@ -447,7 +447,7 @@ impl Machine {
     /// a session player on this machine's peer, beside the phantoms
     /// (Studio's game with bots, `crate::editor_bots::host`). The
     /// playerless lobby ([`Machine::default`]) refuses both.
-    pub(crate) fn seated() -> Machine {
+    pub fn seated() -> Machine {
         Machine {
             owned: None,
             seated: true,
@@ -460,7 +460,7 @@ impl Machine {
         if seated { Ok(()) } else { profiles(m) }
     }
 
-    pub(crate) fn owned_squad(&self) -> Option<SquadId> {
+    pub fn owned_squad(&self) -> Option<SquadId> {
         self.owned.as_ref().filter(|o| !o.closing).map(|o| SquadId {
             addr: o.addr,
             incarnation: o.incarnation,
@@ -468,7 +468,7 @@ impl Machine {
         })
     }
 
-    pub(super) fn advertisement(
+    pub fn advertisement(
         &self,
         cmd: &Command,
         live: Option<&live_hle::Hle>,
@@ -491,7 +491,7 @@ impl Machine {
 
     /// The previous RPC ended before retail acknowledged teardown. A new
     /// close can issue it again after checking the current squad's identity.
-    pub(super) fn retry_close(&mut self) {
+    pub fn retry_close(&mut self) {
         if let Some(owner) = &mut self.owned {
             owner.closing = false;
         }
@@ -500,7 +500,7 @@ impl Machine {
     /// Read membership and lifecycle at an agent boundary, including a slice
     /// during a map load. Only an otherwise eligible lobby needs a guest call
     /// to distinguish retail's team/readiness checks from ready-to-start.
-    pub(super) fn observe(
+    pub fn observe(
         &self,
         m: &dyn GuestMemory,
     ) -> Result<(StateResult, Option<String>), RpcError> {
@@ -586,7 +586,7 @@ impl Machine {
         ))
     }
 
-    pub(super) async fn state(&self, cx: &Cx) -> Result<StateResult, RpcError> {
+    pub async fn state(&self, cx: &Cx) -> Result<StateResult, RpcError> {
         let (mut state, blocker) = cx.read(|m| self.observe(m))?;
         if blocker.is_none() {
             state.ready = start_state(cx).await? == lobby::READY;
@@ -594,7 +594,7 @@ impl Machine {
         Ok(state)
     }
 
-    pub(super) async fn advance(
+    pub async fn advance(
         &mut self,
         cx: &Cx,
         cmd: &Command,
@@ -633,7 +633,7 @@ impl Machine {
         Ok(self.advance_sim_open(cx, map, matched, scratch).await? == SimOpen::Ready)
     }
 
-    pub(crate) async fn advance_sim_open(
+    pub async fn advance_sim_open(
         &mut self,
         cx: &Cx,
         map: u32,
@@ -654,7 +654,7 @@ impl Machine {
     /// `crate::editor_bots::host`): a System Link lobby on `map` with room
     /// for 16 players, so `bots.add` can seat more later, on the level's
     /// variant (`variant`, a record's `0x130` bytes) or retail's Slayer.
-    pub(crate) async fn advance_editor_open(
+    pub async fn advance_editor_open(
         &mut self,
         cx: &Cx,
         map: u32,

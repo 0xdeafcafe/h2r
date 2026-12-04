@@ -6,10 +6,10 @@ use engine::render_loop::{occlusion::guest::VIEW_PLAYER, views::VIEW_STRIDE};
 use hooks::{BuildError, Builder, Feature, Flow, Manifest};
 use serde::{Deserialize, Serialize};
 
-pub(crate) const PITCH_LIMIT: f32 = 1.55;
+pub const PITCH_LIMIT: f32 = 1.55;
 const RENDER_CAMERA_BYTES: usize = 0x74;
 #[cfg(test)]
-pub(crate) const WORLD_VIEW_RETURN: u32 = 0x0022_3719;
+pub const WORLD_VIEW_RETURN: u32 = 0x0022_3719;
 /// The game's view records, `VIEW_STRIDE` each, one per local screen
 /// (docs/rewrites/native-render/world/native-visibility.md, "The view records"): `+0` is
 /// nonzero for a cinematic view, `+8` the local player (`-1` for none), and
@@ -30,7 +30,7 @@ static PRIVATE_VIEW: AtomicBool = AtomicBool::new(false);
 /// local player's death or spawn fade; a private view (the agent camera,
 /// the Pogo chase camera, Theater's cameras) has none,
 /// and a player's own view keeps its index, so the retail fade stays.
-pub(crate) fn skips_black_overlay(m: &dyn GuestMemory) -> bool {
+pub fn skips_black_overlay(m: &dyn GuestMemory) -> bool {
     PRIVATE_VIEW.load(Ordering::Relaxed) && m.u32(VIEW_PLAYER).is_ok_and(|user| user == u32::MAX)
 }
 
@@ -78,14 +78,14 @@ impl Feature for PrivateViewOverlay {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
-pub(crate) struct Pose {
-    pub(crate) position: [f32; 3],
-    pub(crate) yaw: f32,
-    pub(crate) pitch: f32,
+pub struct Pose {
+    pub position: [f32; 3],
+    pub yaw: f32,
+    pub pitch: f32,
 }
 
 impl Pose {
-    pub(crate) fn looking(position: [f32; 3], direction: [f32; 3]) -> Option<Self> {
+    pub fn looking(position: [f32; 3], direction: [f32; 3]) -> Option<Self> {
         let [x, y, z] = direction;
         let planar = x.hypot(y);
         (position.into_iter().chain(direction).all(f32::is_finite) && planar.hypot(z) > 0.0001)
@@ -96,19 +96,19 @@ impl Pose {
             })
     }
 
-    pub(crate) fn rotate(&mut self, look: [f32; 2]) {
+    pub fn rotate(&mut self, look: [f32; 2]) {
         self.yaw = (self.yaw + look[0]).rem_euclid(std::f32::consts::TAU);
         self.pitch = (self.pitch + look[1]).clamp(-PITCH_LIMIT, PITCH_LIMIT);
     }
 
-    pub(crate) fn axes(self) -> ([f32; 3], [f32; 3]) {
+    pub fn axes(self) -> ([f32; 3], [f32; 3]) {
         let (sy, cy) = self.yaw.sin_cos();
         let (sp, cp) = self.pitch.sin_cos();
         ([cy * cp, sy * cp, sp], [-cy * sp, -sy * sp, cp])
     }
 }
 
-pub(crate) fn put_view(record: &mut [u8; VIEW_STRIDE as usize], pose: Pose, clip: [f32; 2]) {
+pub fn put_view(record: &mut [u8; VIEW_STRIDE as usize], pose: Pose, clip: [f32; 2]) {
     let (forward, up) = pose.axes();
     let put = |bytes: &mut [u8], at: usize, values: &[f32]| {
         for (slot, value) in bytes[at..].chunks_exact_mut(4).zip(values) {
@@ -124,7 +124,7 @@ pub(crate) fn put_view(record: &mut [u8; VIEW_STRIDE as usize], pose: Pose, clip
     }
 }
 
-pub(crate) fn blank_view() -> [u8; VIEW_STRIDE as usize] {
+pub fn blank_view() -> [u8; VIEW_STRIDE as usize] {
     // View kind and slot are zero. The player index must be -1: the
     // retail view reader otherwise indexes the local player's object.
     let mut record = [0u8; VIEW_STRIDE as usize];
@@ -154,22 +154,22 @@ fn clip_distances(guest: &dyn GuestMemory) -> [f32; 2] {
     }
 }
 
-pub(crate) fn vertical_fov(horizontal_degrees: f32) -> f32 {
+pub fn vertical_fov(horizontal_degrees: f32) -> f32 {
     2.0 * ((horizontal_degrees.to_radians() * 0.5).tan() * 0.75).atan()
 }
 
-pub(crate) fn horizontal_fov(vertical_radians: f32) -> f32 {
+pub fn horizontal_fov(vertical_radians: f32) -> f32 {
     (2.0 * ((vertical_radians * 0.5).tan() / 0.75).atan()).to_degrees()
 }
 
-pub(crate) fn put_fov(record: &mut [u8; VIEW_STRIDE as usize], vertical: f32) {
+pub fn put_fov(record: &mut [u8; VIEW_STRIDE as usize], vertical: f32) {
     for at in [0x0c, 0x80] {
         record[at + 0x28..at + 0x2c].copy_from_slice(&vertical.to_le_bytes());
     }
 }
 
 /// Retail cameras carry a vertical lens and the complete view basis.
-pub(crate) fn retail_view(guest: &dyn GuestMemory, view: u32) -> Option<(Pose, f32)> {
+pub fn retail_view(guest: &dyn GuestMemory, view: u32) -> Option<(Pose, f32)> {
     view.checked_add(VIEW_STRIDE)?;
     let camera = view + 0x0c;
     let pose = Pose::looking(guest.vec3(camera).ok()?, guest.vec3(camera + 0x0c).ok()?)?;
@@ -180,7 +180,7 @@ pub(crate) fn retail_view(guest: &dyn GuestMemory, view: u32) -> Option<(Pose, f
 /// The pose of the view record the game draws for local player `seat`: the
 /// render camera's position, forward and vertical lens, as
 /// `render.view` takes them. A cinematic or unused record is not a seat's.
-pub(crate) fn drawn_view(guest: &dyn GuestMemory, seat: u8) -> Option<agent_proto::CurrentView> {
+pub fn drawn_view(guest: &dyn GuestMemory, seat: u8) -> Option<agent_proto::CurrentView> {
     (0..VIEW_RECORD_COUNT).find_map(|i| {
         let record = VIEW_RECORDS + VIEW_STRIDE * i;
         (guest.u32(record).ok()? == 0 && guest.u32(record + 8).ok()? == u32::from(seat))
@@ -199,7 +199,7 @@ pub(crate) fn drawn_view(guest: &dyn GuestMemory, seat: u8) -> Option<agent_prot
 }
 
 /// Selects a private record for this frame's extraction.
-pub(crate) fn draw_world_view<M: GuestMemory>(
+pub fn draw_world_view<M: GuestMemory>(
     guest: &mut M,
     records: &mut hooks::render_rows::Records,
     scratch: u32,
@@ -245,7 +245,7 @@ pub(crate) fn draw_world_view<M: GuestMemory>(
 }
 
 #[cfg(test)]
-pub(crate) fn replace_world_view<M: GuestMemory>(
+pub fn replace_world_view<M: GuestMemory>(
     guest: &mut M,
     esp: u32,
     count: u32,

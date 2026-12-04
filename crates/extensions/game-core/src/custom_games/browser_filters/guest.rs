@@ -49,7 +49,7 @@ fn event(m: &impl Gm, at: u32, filtered: bool) -> Option<Event> {
     }
 }
 
-pub(crate) fn handle_event(
+pub fn handle_event(
     cpu: &mut CpuAbi,
     ctx: &mut ExecCtx,
 ) -> Option<Result<TransferAbi, GuestFault>> {
@@ -186,13 +186,13 @@ impl Chrome {
 
 /// The retail browser's header and footer while Live browses: its own
 /// texts (the "browser chrome" family), over the filters in force.
-pub(super) struct Presentation {
+pub struct Presentation {
     browser: Arc<Browser>,
     texts: Arc<SlotTexts>,
 }
 
 impl Presentation {
-    pub(super) fn new(browser: Arc<Browser>) -> Self {
+    pub fn new(browser: Arc<Browser>) -> Self {
         Presentation {
             browser,
             texts: Arc::new(SlotTexts::new(CHROME)),

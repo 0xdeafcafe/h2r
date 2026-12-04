@@ -290,7 +290,7 @@ pub fn map_filter(record: &variants::GameVariant) -> Option<impl Fn(u32) -> bool
     map_filter_using(record, SOURCES.get()?.as_ref())
 }
 
-pub(crate) fn map_filter_using<'a>(
+pub fn map_filter_using<'a>(
     record: &variants::GameVariant,
     sources: &'a dyn Sources,
 ) -> Option<impl Fn(u32) -> bool + use<'a>> {
@@ -433,7 +433,7 @@ pub fn layout_doc(
 
 /// Drops `doc`'s label ops on base entries a map of block counts `counts`
 /// lacks, and sets the format the rest need.
-pub(crate) fn retain_present(doc: &mut forge_doc::ForgeDoc, counts: &std::collections::BTreeMap<forge_doc::BlockKind, u32>) {
+pub fn retain_present(doc: &mut forge_doc::ForgeDoc, counts: &std::collections::BTreeMap<forge_doc::BlockKind, u32>) {
     use forge_doc::{Edit, Endpoint, Forge};
     doc.ops.retain(|op| match &op.edit {
         Edit::Forge(Forge::Label { target: Endpoint::Base { block, index, .. }, .. }) => {

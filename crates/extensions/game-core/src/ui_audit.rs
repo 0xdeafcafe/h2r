@@ -9,10 +9,10 @@ use serde_json::{Value, json};
 
 use crate::{list_class, ui_kit::dialog_tag, ui_watch};
 
-pub(crate) const LIST: u32 = 1;
-pub(crate) const ITEM: u32 = 2;
-pub(crate) const BUTTON: u32 = 3;
-pub(crate) const TABS: u32 = 5;
+pub const LIST: u32 = 1;
+pub const ITEM: u32 = 2;
+pub const BUTTON: u32 = 3;
+pub const TABS: u32 = 5;
 const TEXT: u32 = 6;
 const SHADER_BITMAP: u32 = 9;
 const RECENT_PLAYERS: u32 = 0x0045_b4a0; // 0x2b3968
@@ -124,7 +124,7 @@ fn profile_navigation(
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct Target {
+pub struct Target {
     pub token: String,
     pub focused_row: Option<u32>,
     pub id: u32,
@@ -197,21 +197,21 @@ fn owner(m: &dyn GuestMemory, closing: Option<u32>) -> Option<Owner> {
     receiver
 }
 
-pub(crate) fn target(m: &dyn GuestMemory) -> Option<Target> {
+pub fn target(m: &dyn GuestMemory) -> Option<Target> {
     owner(m, None).map(|o| o.target)
 }
 
 /// The receiver and where its focus sits, for the pointer
 /// (`crate::pointer_tap`): the focused leaf, the list it is a row of and
 /// the row's index, as `ui.audit` reads them.
-pub(crate) struct Pointed {
+pub struct Pointed {
     pub target: Target,
     pub leaf: u32,
     pub list: Option<u32>,
     pub row: Option<u32>,
 }
 
-pub(crate) fn pointed(m: &dyn GuestMemory) -> Option<Pointed> {
+pub fn pointed(m: &dyn GuestMemory) -> Option<Pointed> {
     owner(m, None).map(|o| Pointed {
         leaf: o.focus.widget,
         list: o.focus.list,
@@ -221,11 +221,11 @@ pub(crate) fn pointed(m: &dyn GuestMemory) -> Option<Pointed> {
 }
 
 /// The settled receiver exposed when a kit value picker dismisses its overlay.
-pub(crate) fn target_beneath(m: &dyn GuestMemory, closing: u32) -> Option<Target> {
+pub fn target_beneath(m: &dyn GuestMemory, closing: u32) -> Option<Target> {
     owner(m, Some(closing)).map(|o| o.target)
 }
 
-pub(crate) struct Widget {
+pub struct Widget {
     pub at: u32,
     pub kind: u32,
     pub enabled: bool,
@@ -242,7 +242,7 @@ impl Widget {
     }
 
     // A damaged hierarchy must not monopolize a tick or recurse forever.
-    pub(crate) fn read(
+    pub fn read(
         m: &dyn GuestMemory,
         at: u32,
         seen: &mut HashSet<u32>,
@@ -291,7 +291,7 @@ fn rect(m: &dyn GuestMemory, widget: u32) -> Option<tags::ui::Rect> {
 /// Live findings for one active screen. Resolve declared content after
 /// dropping the guest guard: row models can read settings or Live state.
 #[derive(Clone, Default)]
-pub(crate) struct ObservedFindings {
+pub struct ObservedFindings {
     pub layout: Vec<Value>,
     pub content: Vec<Value>,
     authored: [Option<Authored>; 2],
@@ -336,7 +336,7 @@ impl ObservedFindings {
 
 /// Bounds and resolved text from the active UI tree, sampled at the end
 /// of the update. The caller resolves host-authored metadata separately.
-pub(crate) fn observe(
+pub fn observe(
     m: &dyn GuestMemory,
     screen: u32,
     id: Option<u32>,
@@ -855,7 +855,7 @@ fn inspect(m: &dyn GuestMemory) -> Value {
         "focused_widget":owner.as_ref().map(|o| o.focus.widget)})
 }
 
-pub(crate) fn install(agent: &agent::Agent) {
+pub fn install(agent: &agent::Agent) {
     let mut history = crate::ui_transition::History::default();
     agent.add_game_method(method::UI_AUDIT, agent::Access::Read, move |params, ctx| {
         if !params.is_null() && !params.as_object().is_some_and(|p| p.is_empty()) {

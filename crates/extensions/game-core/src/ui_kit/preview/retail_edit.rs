@@ -104,7 +104,7 @@ impl RetailEdits {
 
     /// `pane` as edited, and the header's string ID (`header` is the
     /// disc's).
-    pub(super) fn apply(&self, pane: &mut tui::Pane, header: u32) -> u32 {
+    pub fn apply(&self, pane: &mut tui::Pane, header: u32) -> u32 {
         let header = match &self.blocks {
             Some(b) => {
                 pane.text_blocks = b.text_blocks.clone();

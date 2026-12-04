@@ -22,7 +22,7 @@ use std::sync::Mutex;
 
 #[derive(Default)]
 pub struct AgentFrames {
-    pub(crate) views: std::sync::Arc<crate::agent_spawn_view::SpawnViews>,
+    pub views: std::sync::Arc<crate::agent_spawn_view::SpawnViews>,
 }
 
 impl hooks::Feature for AgentFrames {

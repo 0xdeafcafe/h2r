@@ -109,15 +109,15 @@ fn book() -> MutexGuard<'static, Accuracy> {
     BOOK.get_or_init(Mutex::default).lock().unwrap_or_else(|e| e.into_inner())
 }
 
-pub(crate) fn rows(handle: PhantomHandle) -> Vec<WeaponAccuracy> {
+pub fn rows(handle: PhantomHandle) -> Vec<WeaponAccuracy> {
     book().rows(handle)
 }
 
-pub(crate) fn reset() {
+pub fn reset() {
     *book() = Accuracy::default();
 }
 
-pub(crate) fn install(b: &mut hooks::Builder, phantoms: Phantoms) {
+pub fn install(b: &mut hooks::Builder, phantoms: Phantoms) {
     b.game().on_start("start phantom shot counts", |_| reset());
     b.raw().observe_before(
         &guest_layout::points::WEAPON_STAT_BUCKET,

@@ -12,7 +12,7 @@ use super::{Catalogue, Category, Map, PREPARED, SOURCES, lock};
 const INDEX: &str = "live-mod-packs.json";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct PackIndex(BTreeMap<String, Pack>);
+pub struct PackIndex(BTreeMap<String, Pack>);
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct Pack {
@@ -21,7 +21,7 @@ struct Pack {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct InstalledPack {
+pub struct InstalledPack {
     pub key: String,
     pub name: String,
     // Slot and base in the order the player sees.
@@ -70,7 +70,7 @@ impl PackIndex {
         true
     }
 
-    pub(super) fn installed(&self, cat: &Catalogue) -> Vec<InstalledPack> {
+    pub fn installed(&self, cat: &Catalogue) -> Vec<InstalledPack> {
         self.0
             .iter()
             .filter_map(|(key, pack)| {
@@ -95,11 +95,11 @@ impl PackIndex {
 }
 
 impl InstalledPack {
-    pub(super) fn representative(&self) -> u32 {
+    pub fn representative(&self) -> u32 {
         self.members[0].0
     }
 
-    pub(super) fn slot_for(&self, map: &Map) -> Option<u32> {
+    pub fn slot_for(&self, map: &Map) -> Option<u32> {
         let base = map.short_name();
         let mut ids = self.members.iter().filter(|(_, name)| *name == base);
         let (slot, _) = ids.next()?;
@@ -132,19 +132,19 @@ pub fn remember_packs(items: &[ModEntry]) {
     std::sync::Arc::make_mut(&mut *cat).packs = packs;
 }
 
-pub(crate) fn active(key: &str) -> bool {
+pub fn active(key: &str) -> bool {
     PREPARED
         .get()
         .is_some_and(|sel| sel.catalogue().active_pack.as_deref() == Some(key))
 }
 
-pub(crate) fn playable(key: &str) -> bool {
+pub fn playable(key: &str) -> bool {
     PREPARED
         .get()
         .is_some_and(|sel| sel.catalogue().packs.iter().any(|p| p.key == key))
 }
 
-pub(crate) fn toggle(key: &str) -> Option<bool> {
+pub fn toggle(key: &str) -> Option<bool> {
     let sel = PREPARED.get()?;
     let mut cat = lock(&sel.catalogue);
     let cat = std::sync::Arc::make_mut(&mut *cat);

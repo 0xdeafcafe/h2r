@@ -26,14 +26,14 @@ use sim_bridge::sim_frame::{Addrs, FrameKind, frame_kind, idle_after};
 /// The words before a world frame, until it ends; and the count of words
 /// the settle had to move, by [`Word::ALL`] order.
 #[derive(Default)]
-pub(crate) struct Counters {
+pub struct Counters {
     before: Mutex<Option<Words>>,
     moved: [std::sync::atomic::AtomicU64; 3],
 }
 
 impl Counters {
     /// The frame about to run: read the words when it is a world frame.
-    pub(crate) fn enter(&self, a: &Addrs, g: &dyn GuestMemory) {
+    pub fn enter(&self, a: &Addrs, g: &dyn GuestMemory) {
         let words = (frame_kind(a, g) == FrameKind::World)
             .then(|| Words::read(&a.ticks, g).ok())
             .flatten();
@@ -42,7 +42,7 @@ impl Counters {
 
     /// The frame ended: when it presented, the words are the tick driver's.
     /// Returns the words the frame had moved from them.
-    pub(crate) fn leave(&self, a: &Addrs, g: &mut dyn GuestMemory) -> Vec<Word> {
+    pub fn leave(&self, a: &Addrs, g: &mut dyn GuestMemory) -> Vec<Word> {
         let Some(before) = self.before.lock().unwrap_or_else(|e| e.into_inner()).take() else {
             return Vec::new();
         };
@@ -60,7 +60,7 @@ impl Counters {
 
     /// Frames each word had to be put right in, by [`Word::ALL`] order.
     #[allow(dead_code)]
-    pub(crate) fn moved(&self) -> [u64; 3] {
+    pub fn moved(&self) -> [u64; 3] {
         std::array::from_fn(|i| self.moved[i].load(std::sync::atomic::Ordering::Relaxed))
     }
 }

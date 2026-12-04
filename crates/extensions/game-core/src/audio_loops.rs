@@ -10,7 +10,7 @@ use sim_sound::looping::{LoopTag, Segment as Stage};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum Segment {
+pub enum Segment {
     In,
     Loop,
     Out,
@@ -61,21 +61,21 @@ impl Segment {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub(crate) struct Track {
-    pub(crate) loop_datum: u32,
-    pub(crate) tag_datum: u32,
-    pub(crate) track: u8,
-    pub(crate) segment: Segment,
-    pub(crate) sound_instance: u32,
-    pub(crate) sound_datum: u32,
-    pub(crate) pitch_range: Option<u8>,
-    pub(crate) permutation: Option<u8>,
-    pub(crate) chunk: Option<u16>,
+pub struct Track {
+    pub loop_datum: u32,
+    pub tag_datum: u32,
+    pub track: u8,
+    pub segment: Segment,
+    pub sound_instance: u32,
+    pub sound_datum: u32,
+    pub pitch_range: Option<u8>,
+    pub permutation: Option<u8>,
+    pub chunk: Option<u16>,
 }
 
 /// Every sound of every track of every loop, in loop slot, track and link
 /// order. `definition` reads a looping sound tag's tracks.
-pub(crate) fn rows(
+pub fn rows(
     sounds: &Sounds,
     mut definition: impl FnMut(TagIndex) -> Option<LoopTag>,
 ) -> Vec<Track> {
@@ -107,7 +107,7 @@ pub(crate) fn rows(
 }
 
 /// The process's table, with each loop's tag read from the map in `m`.
-pub(crate) fn read(m: &dyn GuestMemory) -> Vec<Track> {
+pub fn read(m: &dyn GuestMemory) -> Vec<Track> {
     let table = lock(&SHARED);
     rows(&table.sounds, |tag| {
         Snapshot::of_loop(m, tag)

@@ -96,7 +96,7 @@ impl LocalUsers {
     }
 }
 
-pub(super) fn install(b: &mut Builder) {
+pub fn install(b: &mut Builder) {
     // A positioned weapon or object sound can become plain at the owner
     // lookup. Listener refresh also runs from the effect update, outside
     // the sound frame. Each body has its own saved map for nested calls.
@@ -134,7 +134,7 @@ pub(super) fn install(b: &mut Builder) {
 }
 
 #[cfg(feature = "local-io")]
-pub(crate) fn add_agent_method(agent: &agent::Agent) {
+pub fn add_agent_method(agent: &agent::Agent) {
     agent.add_game_method(
         agent_proto::method::AUDIO_LISTENERS,
         agent::Access::Read,

@@ -116,7 +116,7 @@ fn peer_rtt(m: &dyn GuestMemory, session: u32, peer: u32) -> Option<u32> {
 
 /// The active pregame membership, in slot order. A matchmaking search
 /// starts with the party and displays the target session once it exists.
-pub(crate) fn inspect(m: &dyn GuestMemory) -> Result<Value, RpcError> {
+pub fn inspect(m: &dyn GuestMemory) -> Result<Value, RpcError> {
     let rows = Vec::<Value>::new();
     if !m.u8(lobby::NETWORKING).is_ok_and(|on| on != 0)
         || !m.u8(lobby::LOBBY_ON).is_ok_and(|on| on != 0)
@@ -165,7 +165,7 @@ fn membership_rows(m: &dyn GuestMemory, s: &Membership) -> Result<Value, RpcErro
 
 /// Per-player reliable RTT from the active simulation membership. No peer
 /// addresses are exposed; an unsampled route stays null.
-pub(crate) fn match_peer_rtts(m: &dyn GuestMemory) -> Result<Value, RpcError> {
+pub fn match_peer_rtts(m: &dyn GuestMemory) -> Result<Value, RpcError> {
     let session = m.u32(MACHINES).ok().filter(|&p| p != 0)
         .and_then(|p| p.checked_add(0xc))
         .and_then(|p| m.u32(p).ok()).and_then(|p| Membership::read(m, p))
@@ -198,7 +198,7 @@ fn scoreboard_bars(m: &dyn GuestMemory, stats: u32) -> Option<u8> {
     s.quality(m, peer).map(|q| q.bars)
 }
 
-pub(crate) struct ConnectionBars;
+pub struct ConnectionBars;
 
 impl hooks::Feature for ConnectionBars {
     fn manifest(&self) -> hooks::Manifest {

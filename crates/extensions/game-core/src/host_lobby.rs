@@ -16,10 +16,10 @@ use serde_json::{Value, json};
 use crate::map_select::Catalogue;
 use crate::new_maps::{Disc, IsoDisc};
 
-pub(crate) mod retail;
-pub(crate) use retail::{CONTROLLER_COUNTDOWN, LEAVE_SESSIONS, SET_VARIANT};
+pub mod retail;
+pub use retail::{CONTROLLER_COUNTDOWN, LEAVE_SESSIONS, SET_VARIANT};
 pub use retail::{Machine as PlayerlessLobby, SimStart};
-pub(crate) use retail::{SimOpen, SquadId};
+pub use retail::{SimOpen, SquadId};
 mod variants;
 use self::variants::Variants;
 #[cfg(test)]
@@ -236,7 +236,7 @@ pub fn exclude_local_profiles(b: &mut Builder) {
         });
 }
 
-pub(crate) fn playerless_hooks(
+pub fn playerless_hooks(
     b: &mut Builder,
     owner: impl Fn() -> Option<SquadId> + Clone + Send + Sync + 'static,
 ) {
@@ -265,7 +265,7 @@ pub(crate) fn playerless_hooks(
 /// profile signs in and its menu follows the lobby as a person's does, so
 /// only the title screen's reset is kept from leaving the squad this
 /// machine hosts.
-pub(crate) fn seated_hooks(
+pub fn seated_hooks(
     b: &mut Builder,
     owner: impl Fn() -> Option<SquadId> + Clone + Send + Sync + 'static,
 ) {

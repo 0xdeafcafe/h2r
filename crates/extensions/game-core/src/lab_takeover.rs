@@ -460,7 +460,7 @@ fn parse<T: DeserializeOwned>(params: Value) -> Result<T, RpcError> {
     serde_json::from_value(params).map_err(|e| RpcError::new(code::INVALID_PARAMS, e.to_string()))
 }
 
-pub(crate) fn add_info(agent: &agent::Agent, window: bool) {
+pub fn add_info(agent: &agent::Agent, window: bool) {
     agent.add_method(takeover::INFO, Access::Read, move |params| {
         if !params.is_null() && !params.as_object().is_some_and(|fields| fields.is_empty()) {
             return Err(RpcError::new(
@@ -679,12 +679,12 @@ pub fn install(registry: &mut hooks::Registry, agent: &agent::Agent, accept: boo
     Ok(())
 }
 
-pub(crate) fn sample_page() -> ListPage {
+pub fn sample_page() -> ListPage {
     sample(sample_request(), &START)
 }
 
 /// The start question with Start alongside, for the screen audit.
-pub(crate) fn sample_alongside_page() -> ListPage {
+pub fn sample_alongside_page() -> ListPage {
     sample(
         Request {
             alongside: true,
@@ -695,7 +695,7 @@ pub(crate) fn sample_alongside_page() -> ListPage {
 }
 
 /// The question a game asks while a lab job runs, for the screen audit.
-pub(crate) fn sample_running_page() -> ListPage {
+pub fn sample_running_page() -> ListPage {
     sample(
         Request {
             ask: Ask::Running,

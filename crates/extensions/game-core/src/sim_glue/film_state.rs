@@ -62,7 +62,7 @@ impl Playing {
     }
 }
 
-pub(super) fn policy(sim: &Arc<Inner>, playback: bool) -> hooks::SnapshotPolicy {
+pub fn policy(sim: &Arc<Inner>, playback: bool) -> hooks::SnapshotPolicy {
     let check = sim.clone();
     let save = sim.clone();
     let load = sim.clone();

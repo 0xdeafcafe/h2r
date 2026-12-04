@@ -27,7 +27,7 @@ pub fn inspect(m: &dyn GuestMemory) -> Value {
 
 /// The options request actually constructed after the pick. Store only scalar
 /// arguments: the request itself lives on the guest stack.
-pub(super) fn observe_options_request(m: &dyn GuestMemory, s: &State, esp: u32) {
+pub fn observe_options_request(m: &dyn GuestMemory, s: &State, esp: u32) {
     let mut pick = s.selection.pick.lock().unwrap_or_else(|e| e.into_inner());
     let Some(pick) = pick.as_mut().filter(|p| p.request.is_none()) else {
         return;

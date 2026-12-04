@@ -450,7 +450,7 @@ impl Model {
         Ok(m)
     }
 
-    pub(crate) fn with_native_target(mut self, native: NativeTarget) -> Self {
+    pub fn with_native_target(mut self, native: NativeTarget) -> Self {
         self.native_target = native;
         self
     }
@@ -461,7 +461,7 @@ impl Model {
     }
 
     /// Where this model's mutable locale slot was placed in this guest.
-    pub(crate) fn bind_resolution_slot(&self, addresses: &[(u32, u32)]) {
+    pub fn bind_resolution_slot(&self, addresses: &[(u32, u32)]) {
         let slot = self.id(resolution::VALUE_SLOT);
         if let Some((_, address)) = addresses.iter().find(|(id, _)| *id == slot) {
             let _ = self.resolution_address.set(*address);
@@ -471,13 +471,13 @@ impl Model {
     /// The text of string `id` when it changes while a screen is open: the
     /// Resolution value's current label. The string lookup serves it from
     /// here, as it serves the model's other ids.
-    pub(crate) fn live_text(&self, id: u32) -> Option<String> {
+    pub fn live_text(&self, id: u32) -> Option<String> {
         let slot = self.id(resolution::VALUE_SLOT);
         if slot != 0 && id == slot { self.resolution_label() } else { None }
     }
 
     /// The changing Resolution text for the main menu's two-column skin.
-    pub(crate) fn resolution_write(&self) -> Option<(u32, Vec<u8>)> {
+    pub fn resolution_write(&self) -> Option<(u32, Vec<u8>)> {
         let addr = *self.resolution_address.get()?;
         let mut bytes = self.resolution_label()?.into_bytes();
         debug_assert!(bytes.len() <= resolution::VALUE_SLOT.len());

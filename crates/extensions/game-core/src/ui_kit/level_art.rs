@@ -6,14 +6,14 @@ use std::collections::BTreeMap;
 use guest_layout::memory::GuestMemory;
 use tags::ui_levels::{self, CampaignLevel, MpLevel};
 
-pub(crate) fn stem(path: &str) -> String {
+pub fn stem(path: &str) -> String {
     let file = ui_levels::stem(path.trim())
         .unwrap_or("")
         .to_ascii_lowercase();
     file.strip_suffix(".map").unwrap_or(&file).to_owned()
 }
 
-pub(crate) fn pictures(
+pub fn pictures(
     mp: Vec<MpLevel>,
     campaign: Vec<CampaignLevel>,
     unknown_map: Option<u32>,
@@ -38,7 +38,7 @@ pub(crate) fn pictures(
     pictures
 }
 
-pub(crate) fn loaded(m: &dyn GuestMemory, unknown_map: u32) -> BTreeMap<String, u32> {
+pub fn loaded(m: &dyn GuestMemory, unknown_map: u32) -> BTreeMap<String, u32> {
     let mut matg = [0; ui_levels::MATG_LEVELS + 8];
     let globals = m.u32(crate::mod_slots::GLOBALS_TAG).unwrap_or(0);
     if globals == 0 || m.read(globals, &mut matg).is_err() {

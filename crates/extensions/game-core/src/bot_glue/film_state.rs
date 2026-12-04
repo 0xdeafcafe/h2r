@@ -25,7 +25,7 @@ struct State {
     frame: u64,
 }
 
-pub(super) fn install(b: &mut Builder, frame: &Arc<AtomicU64>) {
+pub fn install(b: &mut Builder, frame: &Arc<AtomicU64>) {
     let (save, load) = (frame.clone(), frame.clone());
     b.snapshot(hooks::SnapshotPolicy::section(
         move || {

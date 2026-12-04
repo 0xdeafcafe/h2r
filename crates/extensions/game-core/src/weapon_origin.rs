@@ -8,7 +8,7 @@ use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::tags::GroupTag;
 use guest_layout::view::{Tags, objects};
 
-pub(crate) fn position(
+pub fn position(
     mem: &dyn GuestMemory,
     target: objects::Body,
 ) -> Result<Option<[f32; 3]>, MemFault> {
@@ -26,7 +26,7 @@ pub(crate) fn position(
 // H1 0x3e480 measures from the unit's sight point, even when a vehicle's
 // third-person camera is behind the player. H2 0xcafc0 identifies the same
 // biped heights, seat marker and body-marker paths in the native records.
-pub(crate) fn eye(mem: &dyn GuestMemory, unit: DatumHandle) -> Result<Option<[f32; 3]>, MemFault> {
+pub fn eye(mem: &dyn GuestMemory, unit: DatumHandle) -> Result<Option<[f32; 3]>, MemFault> {
     let Some((kind, body)) = objects::get(mem, unit)? else {
         return Ok(None);
     };
@@ -83,7 +83,7 @@ fn biped_eye(mem: &dyn GuestMemory, body: objects::Body, def: u32) -> Result<[f3
 
 const HEAD: u32 = 0x0400_0095; // H2 0xcb378
 
-pub(crate) fn tag(mem: &dyn GuestMemory, datum: u32, group: [u8; 4]) -> Result<Option<u32>, MemFault> {
+pub fn tag(mem: &dyn GuestMemory, datum: u32, group: [u8; 4]) -> Result<Option<u32>, MemFault> {
     Tags.get(
         mem,
         DatumHandle(mem.u32(datum)?),
@@ -121,7 +121,7 @@ fn marker_position(
 /// Where the model's marker `name` stands in the world: `None` when the
 /// model has no such marker for its active permutation (no fallback to node
 /// zero, as [`marker_position`] makes).
-pub(crate) fn named_marker(
+pub fn named_marker(
     mem: &dyn GuestMemory,
     body: objects::Body,
     def: u32,

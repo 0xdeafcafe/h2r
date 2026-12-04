@@ -358,7 +358,7 @@ impl PointerTap {
     }
 
     /// The pad bits to add at this read.
-    pub(crate) fn bits(&mut self, m: &dyn GuestMemory) -> u16 {
+    pub fn bits(&mut self, m: &dyn GuestMemory) -> u16 {
         crate::pointer_cursor::note_species(m);
         let bits = self.step(m);
         let s = &self.shared;
@@ -617,4 +617,4 @@ pub fn install_tap<S: xapi::Storage>(
 
 #[cfg(test)]
 #[path = "pointer_tap_tests.rs"]
-pub(crate) mod tests;
+pub mod tests;

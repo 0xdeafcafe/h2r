@@ -151,7 +151,7 @@ fn brain_view(view: bots::BrainView) -> BotBrain {
 }
 
 /// Read a snapshot of the brain-driven phantom seats, including those waiting to join.
-pub(crate) fn stats(
+pub fn stats(
     params: serde_json::Value,
     phantoms: &bots::phantom::Phantoms,
 ) -> Result<serde_json::Value, agent_proto::RpcError> {
@@ -185,12 +185,12 @@ pub(crate) fn stats(
 /// body (`live_telemetry::havok_agents`), which a forced crouch leaves at
 /// -3 (docs/live/superbounce/superbounce.md, "The pair word"). `None` when the unit
 /// has no single such pair.
-pub(crate) fn read_pair_word(m: &dyn guest_layout::GuestMemory, unit: u32) -> Option<u32> {
+pub fn read_pair_word(m: &dyn guest_layout::GuestMemory, unit: u32) -> Option<u32> {
     live_telemetry::havok_agents::fixed_pair_word(m, unit).ok().flatten()
 }
 
 /// Gives the bots the pair-word reader (once; idempotent).
-pub(crate) fn install_pair_reader() {
+pub fn install_pair_reader() {
     bots::set_pair_reader(read_pair_word);
 }
 
@@ -207,7 +207,7 @@ fn params<T: serde::de::DeserializeOwned>(
 
 /// `superbounce.spots`: the spots the bots know for a map (the measured
 /// ones, then the nav worker's scan).
-pub(crate) fn spots(raw: serde_json::Value) -> Result<serde_json::Value, agent_proto::RpcError> {
+pub fn spots(raw: serde_json::Value) -> Result<serde_json::Value, agent_proto::RpcError> {
     use agent_proto::superbounce::{SpotRecord, Spots, SpotsParams};
     let p: SpotsParams = if raw.is_null() {
         SpotsParams::default()
@@ -306,7 +306,7 @@ fn seat(
 
 /// `bots.bounce_to`: asks a brain-driven bot for a bounce route to a
 /// point (`bots::bounce_route`).
-pub(crate) fn bounce_to(
+pub fn bounce_to(
     raw: serde_json::Value,
     phantoms: &bots::phantom::Phantoms,
 ) -> Result<serde_json::Value, agent_proto::RpcError> {
@@ -337,7 +337,7 @@ pub(crate) fn bounce_to(
 }
 
 /// `bots.bounce_status`: where a bot's bounce route stands.
-pub(crate) fn bounce_status(
+pub fn bounce_status(
     raw: serde_json::Value,
     phantoms: &bots::phantom::Phantoms,
 ) -> Result<serde_json::Value, agent_proto::RpcError> {

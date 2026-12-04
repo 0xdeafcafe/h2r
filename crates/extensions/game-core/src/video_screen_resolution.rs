@@ -5,9 +5,9 @@ use settings::{NativeTarget, Resolution};
 
 /// Space in the model's locale table for the current row value and its NUL.
 /// The row rewrites this slot when the drawable or selection changes.
-pub(crate) const VALUE_SLOT: &str = "                                ";
+pub const VALUE_SLOT: &str = "                                ";
 
-pub(crate) fn label(choice: Resolution, native: NativeTarget) -> String {
+pub fn label(choice: Resolution, native: NativeTarget) -> String {
     match choice {
         Resolution::Native => {
             let (w, h) = choice.size(native);
@@ -18,7 +18,7 @@ pub(crate) fn label(choice: Resolution, native: NativeTarget) -> String {
 }
 
 /// Explain the full-size alternative when Native uses the fullscreen budget.
-pub(crate) fn help(native: NativeTarget) -> String {
+pub fn help(native: NativeTarget) -> String {
     let (w, h) = Resolution::Native.size(native);
     let (full_w, full_h) = native.viewport;
     if (w, h) == native.viewport {
@@ -29,7 +29,7 @@ pub(crate) fn help(native: NativeTarget) -> String {
     )
 }
 
-pub(crate) fn choices(native: NativeTarget, current: Resolution) -> Vec<Resolution> {
+pub fn choices(native: NativeTarget, current: Resolution) -> Vec<Resolution> {
     let (w, h) = native.viewport;
     let mut sizes = Vec::new();
     if w > 0 && h > 0 {

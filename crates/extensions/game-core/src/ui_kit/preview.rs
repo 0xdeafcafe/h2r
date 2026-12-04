@@ -78,7 +78,7 @@ pub struct Fonts {
 
 impl Fonts {
     /// Loads the installed fonts for diagnostics without decoding menu art.
-    pub(crate) fn open(iso: &Path) -> Result<Self> {
+    pub fn open(iso: &Path) -> Result<Self> {
         let mut disc = xiso::Xiso::open(BufReader::new(
             File::open(iso).with_context(|| iso.display().to_string())?,
         ))?;
@@ -1690,7 +1690,7 @@ pub struct Retail<'a> {
 /// A list whose rows our hooks add: the screen's tag has the retail four,
 /// the game shows [`crate::custom_games::Menu::layout`]'s.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct HookList {
+pub struct HookList {
     pub rows: Vec<String>,
     /// Rows shown at once, and the pitch between them: the game's
     /// ([`crate::custom_games::Menu::shape`]).
@@ -1702,7 +1702,7 @@ pub(crate) struct HookList {
 /// the whole Live menu (every row on) for the Xbox Live screen's first
 /// list. The rows shown at once are the menu's ([`Menu::visible`]: the
 /// game makes the tag's list hold them), or `edits.list_rows`.
-pub(crate) fn hook_list(
+pub fn hook_list(
     tag: &str,
     list: usize,
     edits: &RetailEdits,
@@ -2621,7 +2621,7 @@ impl From<'_> {
         self.view_with_metrics(s, state, self.source())
     }
 
-    pub(crate) fn view_with_metrics(
+    pub fn view_with_metrics(
         &self,
         s: &ScreenSpec,
         state: &str,

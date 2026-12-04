@@ -51,14 +51,14 @@ pub fn guest_words(m: &dyn GuestMemory) -> Result<[u32; 2], String> {
 
 /// Shared random words for the invented games of tests.
 #[cfg(test)]
-pub(crate) mod testing {
+pub mod testing {
     use guest_layout::testing::FakeGuest;
 
     /// Where an invented game keeps its shared random words.
-    pub(crate) const WORDS_AT: u32 = 0x1009_0000;
+    pub const WORDS_AT: u32 = 0x1009_0000;
 
     /// Puts `words` where the guest keeps its shared random words.
-    pub(crate) fn put_words(m: &mut FakeGuest, words: [u32; 2]) {
+    pub fn put_words(m: &mut FakeGuest, words: [u32; 2]) {
         m.put_u32(crate::sim_glue::RANDOM_SEED_PTR, WORDS_AT)
             .put_u32(WORDS_AT, words[0])
             .put_u32(WORDS_AT + 4, words[1]);

@@ -370,7 +370,7 @@ pub fn set_live(hle: Option<Arc<live_hle::Hle>>) {
     *LIVE.lock().unwrap_or_else(|e| e.into_inner()) = hle;
 }
 
-pub(crate) fn clanker_playlist(hopper: u32) -> bool {
+pub fn clanker_playlist(hopper: u32) -> bool {
     LIVE.lock()
         .unwrap_or_else(|e| e.into_inner())
         .as_ref()

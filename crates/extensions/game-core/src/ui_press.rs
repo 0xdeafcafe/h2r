@@ -151,7 +151,7 @@ impl Press {
     }
 }
 
-pub(crate) fn install(agent: &Agent, pad: agent::MenuPad) {
+pub fn install(agent: &Agent, pad: agent::MenuPad) {
     agent.add_game_method(method::UI_PRESS, Access::Act, move |params, ctx| {
         let p: Press = serde_json::from_value(params)
             .map_err(|e| RpcError::new(code::INVALID_PARAMS, e.to_string()))?;

@@ -16,13 +16,13 @@ struct Read {
 }
 
 #[derive(Default)]
-pub(super) struct Outcome {
+pub struct Outcome {
     active: AtomicBool,
     read: Mutex<Read>,
 }
 
 impl Outcome {
-    pub(super) fn begin(&self, target: [u8; 8]) {
+    pub fn begin(&self, target: [u8; 8]) {
         *self.read.lock().unwrap_or_else(|e| e.into_inner()) = Read {
             target,
             ..Default::default()
@@ -30,11 +30,11 @@ impl Outcome {
         self.active.store(true, Ordering::Release);
     }
 
-    pub(super) fn clear(&self) {
+    pub fn clear(&self) {
         self.active.store(false, Ordering::Release);
     }
 
-    pub(super) fn take(&self) -> Option<Result<(), String>> {
+    pub fn take(&self) -> Option<Result<(), String>> {
         self.read
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -85,7 +85,7 @@ impl Outcome {
         };
     }
 
-    pub(super) fn observe(self: &Arc<Self>, b: &mut Builder) {
+    pub fn observe(self: &Arc<Self>, b: &mut Builder) {
         let entry = self.clone();
         b.raw()
             .observe_before(

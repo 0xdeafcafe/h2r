@@ -251,7 +251,7 @@ pub fn tag_datum_named(vfs: &std::sync::Mutex<vfs::Vfs>, name: &str, tag: &str) 
 }
 
 /// The internal name in the header of a file as the VFS serves it.
-pub(crate) fn source_header_name(source: &vfs::FileSource) -> Option<String> {
+pub fn source_header_name(source: &vfs::FileSource) -> Option<String> {
     match source {
         vfs::FileSource::Memory(bytes) => header_name_of(bytes),
         vfs::FileSource::Spliced(file) => {
@@ -269,7 +269,7 @@ pub(crate) fn source_header_name(source: &vfs::FileSource) -> Option<String> {
 }
 
 /// Candidate DVD paths for a map whose on-disc filename differs from its header.
-pub(crate) fn disc_map_paths(vfs: &mut vfs::Vfs, dir: &str) -> Vec<String> {
+pub fn disc_map_paths(vfs: &mut vfs::Vfs, dir: &str) -> Vec<String> {
     vfs.list_directory(dir)
         .unwrap_or_default()
         .into_iter()
@@ -470,9 +470,9 @@ pub mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU64, Ordering};
 
-    pub(crate) struct Temp(pub(crate) PathBuf);
+    pub struct Temp(pub PathBuf);
     impl Temp {
-        pub(crate) fn new() -> Self {
+        pub fn new() -> Self {
             static NEXT: AtomicU64 = AtomicU64::new(0);
             let base = std::env::var_os("TMPDIR")
                 .map(PathBuf::from)
@@ -630,7 +630,7 @@ pub mod tests {
     }
 
     /// A synthetic scenario and globals tag in a map whose header names it `name`.
-    pub(crate) fn named_map(name: &str) -> Vec<u8> {
+    pub fn named_map(name: &str) -> Vec<u8> {
         use map::build::{Block, TagPayload, TagSet};
         let mut set = TagSet::new(map::CacheType::Multiplayer, name, "test");
         let globals = map::FourCC(*b"matg");

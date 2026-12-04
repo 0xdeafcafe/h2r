@@ -12,7 +12,7 @@
 //! [`prepare`] runs before the layouts install (which serve the picker's
 //! strings and register its class) and [`install`] after.
 
-pub(crate) mod options;
+pub mod options;
 mod inspect;
 pub use inspect::inspect;
 pub use options::options_capacity;

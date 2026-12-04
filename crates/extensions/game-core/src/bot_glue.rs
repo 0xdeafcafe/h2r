@@ -555,9 +555,9 @@ pub fn install_for_maps(
     Ok(added)
 }
 
-pub(crate) mod audio;
-pub(crate) mod retail_input;
-pub(crate) use retail_input::build_costs as phantom_build_costs;
+pub mod audio;
+pub mod retail_input;
+pub use retail_input::build_costs as phantom_build_costs;
 
 mod film_state;
 mod party_leave;

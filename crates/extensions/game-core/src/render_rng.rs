@@ -30,7 +30,7 @@ const THEATER_CAMERA: &str = "theater-camera";
 
 /// The shared seed's save and the private stream.
 #[derive(Default)]
-pub(crate) struct Seeds {
+pub struct Seeds {
     restore: Option<(u32, [u8; 8])>,
     private: Option<[u8; 8]>,
 }
@@ -39,7 +39,7 @@ impl Seeds {
     /// Put the private stream in the seed, keeping the simulation's for
     /// [`Seeds::leave`]. The first enter starts the private stream from
     /// the simulation's seed. Entered already: nothing.
-    pub(crate) fn enter(&mut self, guest: &mut dyn GuestMemory) {
+    pub fn enter(&mut self, guest: &mut dyn GuestMemory) {
         if self.restore.is_some() {
             return;
         }
@@ -61,7 +61,7 @@ impl Seeds {
 
     /// Keep where the private stream got to and put the simulation's seed
     /// back. Not entered: nothing.
-    pub(crate) fn leave(&mut self, guest: &mut dyn GuestMemory) {
+    pub fn leave(&mut self, guest: &mut dyn GuestMemory) {
         let Some((addr, original)) = self.restore.take() else {
             return;
         };
@@ -74,7 +74,7 @@ impl Seeds {
 }
 
 /// The process's render stream, shared by every feature that enters it.
-pub(crate) fn shared() -> Arc<Mutex<Seeds>> {
+pub fn shared() -> Arc<Mutex<Seeds>> {
     static SHARED: OnceLock<Arc<Mutex<Seeds>>> = OnceLock::new();
     SHARED.get_or_init(Default::default).clone()
 }
@@ -89,7 +89,7 @@ const VALID_MACHINES: u32 = 0x2c;
 /// cameras, so it keeps the retail lens (the random stream does not
 /// depend on it).
 /// Unreadable globals count as networked; none yet (the menus) does not.
-pub(crate) fn networked(mem: &dyn GuestMemory) -> bool {
+pub fn networked(mem: &dyn GuestMemory) -> bool {
     let Ok(globals) = mem.u32(PLAYER_GLOBALS) else { return true };
     if globals == 0 {
         return false;
@@ -103,7 +103,7 @@ pub(crate) fn networked(mem: &dyn GuestMemory) -> bool {
 /// Whether a frame takes the private stream: every world frame, whatever
 /// the number of machines. The stream is render-only, so peers that render
 /// differently still draw the same simulation random numbers.
-pub(crate) fn private_frame(mem: &dyn GuestMemory) -> bool {
+pub fn private_frame(mem: &dyn GuestMemory) -> bool {
     sim_bridge::sim_frame::frame_kind(&sim_bridge::sim_frame::Addrs::HALO2, mem)
         == sim_bridge::sim_frame::FrameKind::World
 }

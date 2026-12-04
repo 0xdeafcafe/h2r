@@ -27,7 +27,7 @@ impl Digest {
     }
 }
 
-pub(super) fn gameplay(s: &Snapshot, rng: Option<u32>) -> u64 {
+pub fn gameplay(s: &Snapshot, rng: Option<u32>) -> u64 {
     let mut h = Digest(0xcbf29ce484222325);
     h.word(s.tick);
     h.optional(rng, |h, r| h.word(r.into()));
@@ -107,7 +107,7 @@ pub(super) fn gameplay(s: &Snapshot, rng: Option<u32>) -> u64 {
 /// RNG seed, tick counter and team scores, for `h2 sim diff`. Values are
 /// plain decimal text (floats print so they read back exactly) so a report
 /// shows both sides. The checkpoint arena's blocks are added by the caller.
-pub(super) fn components(s: &Snapshot, rng: Option<u32>) -> Vec<(String, String)> {
+pub fn components(s: &Snapshot, rng: Option<u32>) -> Vec<(String, String)> {
     use std::fmt::Write as _;
 
     fn v3(v: [f64; 3]) -> String {

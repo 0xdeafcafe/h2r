@@ -42,7 +42,7 @@ impl Network {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Step {
+pub enum Step {
     Create,
     SquadCreated,
     SessionStarted,
@@ -52,18 +52,18 @@ pub(crate) enum Step {
 
 /// A sample at the same guest boundary that supplied the wait or acknowledgement.
 #[derive(Default)]
-pub(crate) struct Facts {
+pub struct Facts {
     main_menu: bool,
     networking: bool,
     lobby_on: bool,
-    pub(crate) session_type: Option<u32>,
+    pub session_type: Option<u32>,
     squad: Option<u32>,
     squad_state: Option<u32>,
     network_class: Option<u32>,
 }
 
 impl Facts {
-    pub(crate) fn read(m: &impl Gm) -> Self {
+    pub fn read(m: &impl Gm) -> Self {
         let networking = m.u8(points::NETWORK_READY.base).is_some_and(|r| r != 0);
         let squad = networking
             .then(|| m.u32(points::SQUAD_SESSION.base))
@@ -97,7 +97,7 @@ impl Facts {
         }
     }
 
-    pub(crate) fn wait(&self) -> Option<&'static str> {
+    pub fn wait(&self) -> Option<&'static str> {
         if !self.main_menu {
             Some("waiting for the main menu")
         } else if !self.networking {
@@ -111,7 +111,7 @@ impl Facts {
 
     /// An allocated menu object may remain at the same address after teardown.
     /// A replacement releases ownership too, even if its address was reused.
-    pub(crate) fn lost_after(&self, step: Step, current: Option<bool>) -> bool {
+    pub fn lost_after(&self, step: Step, current: Option<bool>) -> bool {
         matches!(
             step,
             Step::SquadCreated | Step::SessionStarted | Step::Start
@@ -122,11 +122,11 @@ impl Facts {
     }
 }
 
-pub(super) struct LobbyState {
+pub struct LobbyState {
     step: Step,
     in_tick: bool,
     playerless: Option<PlayerlessLobby>,
-    pub(super) owned_squad: Option<SquadId>,
+    pub owned_squad: Option<SquadId>,
     waiting: Option<String>,
     facts: Facts,
 }
@@ -149,7 +149,7 @@ impl Default for LobbyState {
 /// player per seat and one peer per machine (this host's own and each
 /// phantom's). `None`: ready to try. The same for a playerless host and a
 /// mixed roster.
-pub(crate) fn start_gate(
+pub fn start_gate(
     s: Option<&coop_probe::Session>,
     cycle: Option<u32>,
     map: u32,
@@ -208,7 +208,7 @@ impl LobbyState {
         self.facts = facts;
     }
 
-    pub(super) fn status(&self) -> serde_json::Value {
+    pub fn status(&self) -> serde_json::Value {
         serde_json::json!({
             "step": format!("{:?}", self.step),
             "wait": self.waiting,
@@ -217,11 +217,11 @@ impl LobbyState {
         })
     }
 
-    pub(super) fn setup_complete(&self) -> bool {
+    pub fn setup_complete(&self) -> bool {
         self.step == Step::Loading && !self.in_tick
     }
 
-    pub(super) fn resume_match(&mut self, owner: Option<SquadId>) {
+    pub fn resume_match(&mut self, owner: Option<SquadId>) {
         self.owned_squad = owner;
         self.playerless = None;
         self.step = Step::Loading;
@@ -231,7 +231,7 @@ impl LobbyState {
     }
 }
 
-pub(super) fn install(b: &mut hooks::Builder, sim: Arc<Inner>) -> Result<(), hooks::BuildError> {
+pub fn install(b: &mut hooks::Builder, sim: Arc<Inner>) -> Result<(), hooks::BuildError> {
     b.calls_guest_slice(GUEST_CALLS);
     b.calls_guest_slice(crate::host_lobby::retail::GUEST_CALLS);
     let buffer = b.guest_alloc(0x1000, runtime::guest::Permissions::RW)?;
@@ -374,7 +374,7 @@ fn result_stage(next: Step, why: Option<&str>) -> Option<SetupStage> {
     }
 }
 
-pub(crate) fn open_step(step: Step, progress: SimOpen) -> (Step, Option<String>) {
+pub fn open_step(step: Step, progress: SimOpen) -> (Step, Option<String>) {
     match progress {
         SimOpen::Wait(why) => (step, Some(why.into())),
         SimOpen::SquadCreated => (Step::SquadCreated, None),

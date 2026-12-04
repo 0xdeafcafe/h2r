@@ -12,14 +12,14 @@ use super::{Variant, invalid};
 use crate::new_maps::Disc;
 
 #[derive(Default)]
-pub(super) struct Variants {
+pub struct Variants {
     // Keep duplicates: two variants with the same name but different rules
     // must not silently select whichever save directory was read first.
     named: Vec<(String, VariantRecord)>,
 }
 
 impl Variants {
-    pub(super) fn load(disc: &mut dyn Disc, data_root: &Path) -> anyhow::Result<Self> {
+    pub fn load(disc: &mut dyn Disc, data_root: &Path) -> anyhow::Result<Self> {
         let mut out = Self::default();
         let file = disc
             .map_file("mainmenu")?
@@ -57,7 +57,7 @@ impl Variants {
         }
     }
 
-    pub(super) fn resolve(&self, name: Option<&str>) -> Result<Variant, agent_proto::RpcError> {
+    pub fn resolve(&self, name: Option<&str>) -> Result<Variant, agent_proto::RpcError> {
         let Some(name) = name else {
             return Ok(Variant::Stock(sim_bench::config::GameType::Slayer));
         };

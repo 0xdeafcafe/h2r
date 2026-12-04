@@ -166,7 +166,7 @@ fn scaled(multiplier: f32) -> LodDetail {
     if multiplier == 1.0 { LodDetail::Retail } else { LodDetail::Scaled(multiplier) }
 }
 
-pub(super) fn reset_view(
+pub fn reset_view(
     mem: &mut Guest, saved: u32, caller: u32, display: LodDetail, reference: Option<f32>,
 ) -> Result<(), GuestFault> {
     // A prior walk may have exited before OBJECT_RENDER_RECORDS restored the projection.

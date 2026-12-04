@@ -27,7 +27,7 @@ pub mod account_screen;
 pub mod agent_frames;
 pub mod coverage_ledger;
 pub mod profile_entries;
-mod agent_spawn_view;
+pub mod agent_spawn_view;
 pub mod spectator_view;
 pub mod tag_arena;
 pub mod agent_glue;
@@ -37,8 +37,8 @@ pub mod feature_ids;
 pub mod forge_view;
 pub mod aim_assist;
 pub mod attract;
-mod audio_loop_agent;
-mod audio_loops;
+pub mod audio_loop_agent;
+pub mod audio_loops;
 pub mod campaign_cache;
 pub mod campaign_cards;
 pub mod campaign_info;
@@ -65,7 +65,7 @@ pub mod frame_sink;
 pub mod vr_cull_snapshot;
 pub mod debug_readout;
 pub mod dsound_glue;
-mod editor_glue;
+pub mod editor_glue;
 // The Game Setup row and page, below the Firefight runtime (docs/formats/firefight/firefight.md).
 pub mod firefight_options;
 /// The match seed the rules VMs start with (`film::start::match_seed`).
@@ -130,14 +130,14 @@ pub mod map_variant;
 pub mod list_class;
 #[cfg(feature = "gpu")]
 pub mod lod_distance;
-mod lobby_quality;
-mod lobby_status;
+pub mod lobby_quality;
+pub mod lobby_status;
 pub mod live_glue;
 pub mod live_appearance;
 pub mod live_hopper;
 pub mod live_notice;
 pub mod lobby_options;
-mod menu_music;
+pub mod menu_music;
 pub mod loaded_map;
 pub mod lockstep_glue;
 pub mod map_bases;
@@ -193,7 +193,7 @@ pub mod sim_drops;
 pub mod sim_glue;
 pub mod sim_rounds;
 pub mod sim_rules;
-mod sim_pages;
+pub mod sim_pages;
 pub mod skull_glyphs;
 pub mod skulls;
 pub mod skulls_custom;
@@ -219,16 +219,16 @@ pub mod touch_glue;
 pub mod trace;
 pub mod tweakers;
 pub mod ui;
-mod ui_audit;
-pub(crate) mod pointer_agent;
-pub(crate) mod pointer_cursor;
-pub(crate) mod pointer_tap;
+pub mod ui_audit;
+pub mod pointer_agent;
+pub mod pointer_cursor;
+pub mod pointer_tap;
 pub mod ui_art;
 pub mod ui_back;
 pub mod ui_kit;
-mod ui_press;
+pub mod ui_press;
 pub mod ui_stack;
-mod ui_transition;
+pub mod ui_transition;
 pub mod ui_watch;
 pub mod variant_ext;
 pub mod variant_options;
@@ -248,4 +248,4 @@ pub mod run_opts;
 /// What a unit test of a core module calls where the façade would have registered the leaves' screens
 /// and the modes' hooks: core names no leaf, so a core test sees no leaf registered.
 #[cfg(test)]
-pub(crate) fn register_leaf_screens() {}
+pub fn register_leaf_screens() {}

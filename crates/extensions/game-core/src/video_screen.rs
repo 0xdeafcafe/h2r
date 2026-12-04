@@ -348,7 +348,7 @@ pub fn page_class(class: ListClass) -> ListClass {
 }
 
 #[path = "video_screen_resolution.rs"]
-pub(crate) mod resolution;
+pub mod resolution;
 
 use crate::run_opts::NativeTarget;
 

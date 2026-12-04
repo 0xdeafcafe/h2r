@@ -446,7 +446,7 @@ impl hooks::Feature for Options {
     }
 }
 
-pub(crate) const EMBLEM_RECT: [i16; 4] = [30, 120, -50, 200];
+pub const EMBLEM_RECT: [i16; 4] = [30, 120, -50, 200];
 
 // Skin 6 is the Live players list in both interfaces. Its first table's
 // skin (player_skin_ymenu) contains the retail medium emblem shader.
@@ -549,7 +549,7 @@ fn card_screen(current: &Current) -> KitScreen {
     .description_animation(PICKER_ANIMATION)
 }
 
-pub(crate) fn page_sample() -> ListPage {
+pub fn page_sample() -> ListPage {
     let card = Card::new("Rusty Bolt".into(), Some(Skill::Heroic), None);
     let current = Arc::new(Mutex::new(Some(Arc::new(Mutex::new(card)))));
     let screen = Arc::new(card_screen(&current));

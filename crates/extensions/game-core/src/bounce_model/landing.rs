@@ -132,7 +132,7 @@ pub fn need_of(spot: &Spot) -> f32 {
 }
 
 /// Where along `edge` (0 to 1) the point nearest `xy` is, horizontally.
-pub(crate) fn segment_t_xy([a, b]: [Vec3; 2], xy: [f32; 2]) -> f32 {
+pub fn segment_t_xy([a, b]: [Vec3; 2], xy: [f32; 2]) -> f32 {
     let (ex, ey) = (b[0] - a[0], b[1] - a[1]);
     let len2 = ex * ex + ey * ey;
     if len2 > 0.0 {
@@ -160,7 +160,7 @@ pub fn slot_miss(spot: &Spot, xy: [f32; 2]) -> f32 {
     superbounce::catch_miss(spot.edge, xy)
 }
 
-pub(crate) fn distance(a: Vec3, b: Vec3) -> f32 {
+pub fn distance(a: Vec3, b: Vec3) -> f32 {
     let d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
     (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
 }

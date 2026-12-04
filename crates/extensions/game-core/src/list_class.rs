@@ -80,7 +80,7 @@ pub const GUEST_CALLS: &[u32] = &[
 pub const CONTROLS_ROW_CHOSEN: u32 = 0x002c_8719;
 /// Select a list row by index. The list address goes in EAX and the index
 /// on the stack, as in the retail Live menu's cursor restore.
-pub(crate) const LIST_SET_ROW: u32 = 0x0024_c591;
+pub const LIST_SET_ROW: u32 = 0x0024_c591;
 
 /// Screen vtable slot 10: the event handler (thiscall, the event, `ret 4`;
 /// the Controls one is the generic `0x2300ea`, which closes the screen on
@@ -1694,13 +1694,13 @@ pub fn loader_of(screen: &str) -> Option<u32> {
 }
 
 /// A kit screen can replace Game Setup on its single-screen lobby channel.
-pub(crate) fn owns_loader(vtable: u32, loader: u32) -> bool {
+pub fn owns_loader(vtable: u32, loader: u32) -> bool {
     vtable != 0 && LOADERS.lock().unwrap_or_else(|e| e.into_inner())
         .values().any(|&entry| entry == (loader, vtable))
 }
 
 /// The runtime class of a screen, even when its retail base id is shared.
-pub(crate) fn class_name(vtable: u32) -> Option<&'static str> {
+pub fn class_name(vtable: u32) -> Option<&'static str> {
     if vtable == 0 {
         return None;
     }
@@ -1712,7 +1712,7 @@ pub(crate) fn class_name(vtable: u32) -> Option<&'static str> {
 }
 
 /// The tag copy already built for a class with a custom layout.
-pub(crate) fn built_tag(m: &dyn GuestMemory, vtable: u32) -> Option<u32> {
+pub fn built_tag(m: &dyn GuestMemory, vtable: u32) -> Option<u32> {
     if crate::ui_kit::dialog_tag::by_vtable(vtable).is_some() {
         return crate::ui_kit::dialog_tag::served(m, vtable).ok().flatten();
     }
@@ -1850,7 +1850,7 @@ impl ListClass {
         self
     }
 
-    pub(crate) fn animation_style(&self) -> TransitionStyle {
+    pub fn animation_style(&self) -> TransitionStyle {
         self.animation
     }
     /// With a description text: the focused row's [`Rows::description`].
@@ -2354,7 +2354,7 @@ pub async fn push(cx: &Cx, chain: u32, over: u32, screen: &str) -> Result<(), En
 
 /// Opens a loader above `over` on the same window and slot. Used for
 /// native loaders as well as our own list classes.
-pub(crate) async fn push_loader(cx: &Cx, chain: u32, over: u32, loader: u32) -> Result<(), EntryError> {
+pub async fn push_loader(cx: &Cx, chain: u32, over: u32, loader: u32) -> Result<(), EntryError> {
     let Some(mask) = cx.read(|m| player_mask(m, chain))? else {
         logging::warn!(target: "ui", "no local player for the press; loader {loader:#x} not opened");
         return Ok(());
@@ -2897,7 +2897,7 @@ const FIRST_CHILD: u32 = 0x14;
 const NEXT_SIBLING: u32 = 0x18;
 
 /// The raw index a shader bitmap's constructor copies without adjustment.
-pub(crate) fn widget_animation_index(m: &dyn GuestMemory, addr: u32) -> Result<u16, MemFault> {
+pub fn widget_animation_index(m: &dyn GuestMemory, addr: u32) -> Result<u16, MemFault> {
     m.u16(addr + WIDGET_ANIMATION)
 }
 

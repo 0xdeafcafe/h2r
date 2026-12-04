@@ -19,7 +19,7 @@ const GRACE_MS: u32 = 1000;
 const HOLD_TICKS: u64 = 150;
 
 #[derive(Default)]
-pub(crate) struct History {
+pub struct History {
     first: Option<(u64, u32, u32, u64)>,
 }
 
@@ -41,7 +41,7 @@ impl History {
         false
     }
 
-    pub(crate) fn read(
+    pub fn read(
         &mut self,
         m: &dyn GuestMemory,
         at: &At,

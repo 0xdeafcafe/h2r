@@ -29,8 +29,8 @@ use crate::ui_kit::view::{
 /// layout.
 pub const LARGE_SCREEN_ID: i16 = 240;
 /// The upper-left and lower-right corner bitmap blocks in pane 0.
-pub(crate) const FRAME_CORNERS: [u16; 2] = [0, 1];
-pub(crate) const FRAME_CORNER_SIZE: u16 = 128;
+pub const FRAME_CORNERS: [u16; 2] = [0, 1];
+pub const FRAME_CORNER_SIZE: u16 = 128;
 /// `dialog_live_password`'s screen id, and its first `password` cell's
 /// bitmap index in pane 0.
 pub const PASSWORD_SCREEN_ID: i16 = 21;
@@ -75,7 +75,7 @@ impl DialogBase {
     }
     /// Usable content inside the frame. The backing textures include
     /// transparent padding beyond the visible panel.
-    pub(crate) fn content_area(self) -> Rect {
+    pub fn content_area(self) -> Rect {
         match self {
             Self::QuickOptions => rect(200, -272, LAYOUT1_FOOTER.bottom, 272),
             Self::Large | Self::ValuePicker => rect(109, -272, LARGE_FOOTER.bottom, 272),

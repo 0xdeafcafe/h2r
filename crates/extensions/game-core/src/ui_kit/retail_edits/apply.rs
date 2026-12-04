@@ -41,7 +41,7 @@ const LIST_ROWS: usize = 6;
 /// A list's skin index (`tags::ui::List::skin`).
 const LIST_SKIN: usize = 4;
 /// A bitmap block's image index (docs/formats/tags/ui.md, "Bitmap block").
-pub(crate) const BITMAP_IMAGE: usize = 0x0a;
+pub const BITMAP_IMAGE: usize = 0x0a;
 
 /// What one file did.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -241,7 +241,7 @@ fn pane_block(root: &mut Block, pane: usize, kind: BlockKind) -> Result<(&mut u3
 
 /// The place of element `e` of `kind` as a rect (a point gives its
 /// top-left twice).
-pub(crate) fn place_of(kind: BlockKind, e: &[u8]) -> Rect {
+pub fn place_of(kind: BlockKind, e: &[u8]) -> Rect {
     match kind.place() {
         Place::Rect(at) => [
             i16_at(e, at),
@@ -273,7 +273,7 @@ fn put_place(kind: BlockKind, e: &mut [u8], rect: Rect) {
 
 /// `rect` parked off screen: a rect keeps its left and right, a point
 /// goes to (PARKED, PARKED).
-pub(crate) fn parked(kind: BlockKind, rect: Rect) -> Rect {
+pub fn parked(kind: BlockKind, rect: Rect) -> Rect {
     match kind.place() {
         Place::Rect(_) => [PARKED, rect[1], PARKED, rect[3]],
         Place::Point(_) => [PARKED; 4],
@@ -281,7 +281,7 @@ pub(crate) fn parked(kind: BlockKind, rect: Rect) -> Rect {
 }
 
 /// Whether element `e` of `kind` is parked ([`parked`]).
-pub(crate) fn is_parked(kind: BlockKind, e: &[u8]) -> bool {
+pub fn is_parked(kind: BlockKind, e: &[u8]) -> bool {
     let r = place_of(kind, e);
     r[0] == PARKED && r[2] == PARKED && (matches!(kind.place(), Place::Rect(_)) || r[1] == PARKED)
 }

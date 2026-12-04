@@ -111,7 +111,7 @@ fn slots_block<M: Gm>(m: &M) -> Option<(u32, u32)> {
 }
 
 /// Map ids available to the retail hopper validator in the current menu.
-pub(crate) fn listed_ids<M: Gm>(m: &M) -> Option<std::collections::BTreeSet<u32>> {
+pub fn listed_ids<M: Gm>(m: &M) -> Option<std::collections::BTreeSet<u32>> {
     let (count, base) = slots_block(m)?;
     let mut ids = std::collections::BTreeSet::new();
     for i in 0..count {
@@ -124,7 +124,7 @@ pub(crate) fn listed_ids<M: Gm>(m: &M) -> Option<std::collections::BTreeSet<u32>
 }
 
 /// A selected level's scenario path in the title's active multiplayer slots.
-pub(crate) fn selected_path<M: Gm>(m: &M, id: u32) -> Option<String> {
+pub fn selected_path<M: Gm>(m: &M, id: u32) -> Option<String> {
     if id == FREE {
         return None;
     }

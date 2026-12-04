@@ -38,7 +38,7 @@ pub struct DataError {
 }
 
 impl DataError {
-    pub(crate) fn new(file: &str, at: &str, what: impl Into<String>) -> Self {
+    pub fn new(file: &str, at: &str, what: impl Into<String>) -> Self {
         DataError {
             file: file.into(),
             at: at.into(),
@@ -595,7 +595,7 @@ pub fn glyph_named(name: &str) -> Option<Glyph> {
 }
 
 /// A name YAML reads as itself unquoted.
-pub(crate) fn plain(s: &str) -> bool {
+pub fn plain(s: &str) -> bool {
     !s.is_empty()
         && s.chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '-' | '_'))
@@ -1157,12 +1157,12 @@ thread_local! {
 }
 
 /// The design used by a screen sample during a package build, or the baked design.
-pub(crate) fn active_design() -> impl std::ops::Deref<Target = DesignDoc> {
+pub fn active_design() -> impl std::ops::Deref<Target = DesignDoc> {
     SCOPED_DESIGN.with(|d| d.borrow().clone()).unwrap_or_else(|| Arc::clone(&DESIGN))
 }
 
 /// Runs a screen sample with the design supplied by the package.
-pub(crate) fn with_design<R>(design: DesignDoc, f: impl FnOnce() -> R) -> R {
+pub fn with_design<R>(design: DesignDoc, f: impl FnOnce() -> R) -> R {
     struct Restore(Option<Arc<DesignDoc>>);
     impl Drop for Restore {
         fn drop(&mut self) {

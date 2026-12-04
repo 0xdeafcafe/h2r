@@ -467,7 +467,7 @@ impl hooks::Feature for SetupRow {
 /// The Halo 1 Options page over a store at its defaults, for the tests
 /// that put the row on a plan.
 #[cfg(test)]
-pub(crate) fn test_page() -> Arc<KitScreen> {
+pub fn test_page() -> Arc<KitScreen> {
     let store = Arc::new(settings::Store::defaults(crate::setting_defs::ALL));
     Arc::new(h1_options::page(store))
 }

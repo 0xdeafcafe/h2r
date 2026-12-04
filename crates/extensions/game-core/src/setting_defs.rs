@@ -80,7 +80,7 @@ pub static FPS: Def = Def {
 /// "Terms" and "Prior art"), so no video mode changes it.
 pub const GUEST_FRAME: (u32, u32) = (640, 480);
 
-pub(crate) const LEGACY_SCALE: settings::LegacyScale = settings::LegacyScale {
+pub const LEGACY_SCALE: settings::LegacyScale = settings::LegacyScale {
     key: "graphics.render_scale",
     env: "H2_RENDER_SCALE",
     frame: GUEST_FRAME,

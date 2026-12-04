@@ -28,7 +28,7 @@ pub fn mode(m: &dyn GuestMemory) -> Option<u32> {
 }
 
 /// The facing of a record entry (`+4` yaw, `+8` pitch), when it is one.
-pub(super) fn entry_aim(entry: &[u8; sim_world::ENTRY_BYTES]) -> Option<Aim> {
+pub fn entry_aim(entry: &[u8; sim_world::ENTRY_BYTES]) -> Option<Aim> {
     let word = |at: usize| f32::from_le_bytes([entry[at], entry[at + 1], entry[at + 2], entry[at + 3]]);
     aim_of(word(4), word(8))
 }
@@ -38,7 +38,7 @@ fn aim_of(yaw: f32, pitch: f32) -> Option<Aim> {
         .then_some(Aim { yaw, pitch })
 }
 
-pub(super) fn angles(m: &dyn GuestMemory, at: u32) -> Option<Aim> {
+pub fn angles(m: &dyn GuestMemory, at: u32) -> Option<Aim> {
     let yaw = m.f32(at).ok()?;
     let pitch = m.f32(at.checked_add(4)?).ok()?;
     aim_of(yaw, pitch)
@@ -142,7 +142,7 @@ fn vector(record: &[u8], at: usize) -> [f32; 3] {
     })
 }
 
-pub(super) fn facing(v: [f32; 3]) -> Option<Aim> {
+pub fn facing(v: [f32; 3]) -> Option<Aim> {
     let [x, y, z] = v;
     let length = x * x + y * y + z * z;
     (0.96..=1.04).contains(&length).then(|| Aim {
@@ -176,7 +176,7 @@ fn rotate(record: &mut [u8], camera: usize, offset: Aim) -> Option<()> {
     Some(())
 }
 
-pub(super) fn draw_copy(
+pub fn draw_copy(
     m: &mut dyn GuestMemory,
     original: u32,
     private: u32,

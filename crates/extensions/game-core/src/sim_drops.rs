@@ -116,16 +116,16 @@ pub fn error() -> Option<String> {
 }
 
 /// What a seat's unit reads.
-pub(crate) struct Body {
-    pub(crate) unit: u32,
-    pub(crate) base: u32,
-    pub(crate) pos: Option<[f32; 3]>,
-    pub(crate) vel: Option<[f32; 3]>,
-    pub(crate) yaw: Option<f32>,
-    pub(crate) airborne: bool,
+pub struct Body {
+    pub unit: u32,
+    pub base: u32,
+    pub pos: Option<[f32; 3]>,
+    pub vel: Option<[f32; 3]>,
+    pub yaw: Option<f32>,
+    pub airborne: bool,
 }
 
-pub(crate) fn body(m: &dyn GuestMemory, index: u32) -> Option<Body> {
+pub fn body(m: &dyn GuestMemory, index: u32) -> Option<Body> {
     use live_telemetry::layout::{BIPED_FLAGS, BODY_VELOCITY, UNIT_AIM};
     let unit = agent::sim::state::unit_handle(m, index).ok()?;
     let p = agent::sim::state::player(m, index).ok()?;
@@ -154,7 +154,7 @@ pub(crate) fn body(m: &dyn GuestMemory, index: u32) -> Option<Body> {
 }
 
 /// Zeroes the object's velocity and each of its Havok motions'.
-pub(crate) fn stop(m: &mut dyn GuestMemory, b: &Body) {
+pub fn stop(m: &mut dyn GuestMemory, b: &Body) {
     use live_telemetry::layout::{BODY_VELOCITY, MOTION_VELOCITY, RIGID_MOTION};
     let zero = [0u8; 12];
     let _ = m.write(b.base.wrapping_add(BODY_VELOCITY), &zero);
@@ -172,7 +172,7 @@ pub(crate) fn stop(m: &mut dyn GuestMemory, b: &Body) {
 
 /// Writes the object's horizontal velocity and each of its Havok
 /// motions' to `xy`, the vertical (the third float) left as it is.
-pub(crate) fn level(m: &mut dyn GuestMemory, b: &Body, xy: [f32; 2]) {
+pub fn level(m: &mut dyn GuestMemory, b: &Body, xy: [f32; 2]) {
     use live_telemetry::layout::{BODY_VELOCITY, MOTION_VELOCITY, RIGID_MOTION};
     let mut v = [0u8; 8];
     v[..4].copy_from_slice(&xy[0].to_bits().to_le_bytes());
@@ -225,7 +225,7 @@ pub fn stick_for(walk: [f32; 2], yaw: f32) -> [f32; 2] {
     if n > 1.0 { [x / n, y / n] } else { [x, y] }
 }
 
-pub(crate) fn pad(walk: [f32; 2], yaw: Option<f32>) -> input::host::HostPadState {
+pub fn pad(walk: [f32; 2], yaw: Option<f32>) -> input::host::HostPadState {
     let stick = stick_for(walk, yaw.unwrap_or(0.0));
     let mut h = input::host::HostPadState::default();
     h.left_stick = (stick[0], stick[1]);

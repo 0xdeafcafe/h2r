@@ -91,7 +91,7 @@ static NOTED: Mutex<Option<Noted>> = Mutex::new(None);
 
 /// Tests that note a picture hold this: [`NOTED`] is one per process.
 #[cfg(test)]
-pub(crate) static TEST_SERIAL: Mutex<()> = Mutex::new(());
+pub static TEST_SERIAL: Mutex<()> = Mutex::new(());
 
 /// Screen `screen`'s picture widget `widget` (its block `block`) shows
 /// `look`; `None` (a row with no skull, an unreadable block) shows the

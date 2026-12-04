@@ -71,7 +71,7 @@ struct Entry<T> {
     entry_bytes: usize,
 }
 
-pub(crate) struct Ring<T> {
+pub struct Ring<T> {
     entries: VecDeque<Entry<T>>,
     pool: Pool,
     cap: usize,
@@ -89,7 +89,7 @@ fn dirty_pages(ranges: &[DirtyRange]) -> impl Iterator<Item = usize> + '_ {
 }
 
 impl<T> Ring<T> {
-    pub(crate) fn new(cap: usize) -> Self {
+    pub fn new(cap: usize) -> Self {
         Self {
             entries: VecDeque::new(),
             pool: Pool::default(),
@@ -100,23 +100,23 @@ impl<T> Ring<T> {
     }
 
     #[cfg(test)]
-    pub(crate) fn cap(&self) -> usize {
+    pub fn cap(&self) -> usize {
         self.cap
     }
 
-    pub(crate) fn bytes(&self) -> usize {
+    pub fn bytes(&self) -> usize {
         self.pool.bytes() + self.entries.iter().map(|e| e.entry_bytes).sum::<usize>()
     }
 
     #[cfg(test)]
-    pub(crate) fn ticks(&self) -> Vec<u64> {
+    pub fn ticks(&self) -> Vec<u64> {
         let mut ticks: Vec<_> = self.entries.iter().map(|entry| entry.tick).collect();
         ticks.sort_unstable();
         ticks
     }
 
     #[cfg(test)]
-    pub(crate) fn closest(&self, target: u64) -> Option<u64> {
+    pub fn closest(&self, target: u64) -> Option<u64> {
         self.entries
             .iter()
             .map(|e| e.tick)
@@ -128,12 +128,12 @@ impl<T> Ring<T> {
         self.entries.iter().find(|e| e.tick == tick)
     }
 
-    pub(crate) fn get(&self, tick: u64) -> Option<&T> {
+    pub fn get(&self, tick: u64) -> Option<&T> {
         self.entry(tick).map(|entry| &entry.data)
     }
 
     #[cfg(test)]
-    pub(crate) fn clear(&mut self, guest: &mut Guest) {
+    pub fn clear(&mut self, guest: &mut Guest) {
         if let Some(watch) = self.watch {
             guest.unsubscribe_writes(watch);
         }
@@ -157,7 +157,7 @@ impl<T> Ring<T> {
     }
 
     /// Refusing a capture too large to keep never consumes the guest's dirt.
-    pub(crate) fn capture(
+    pub fn capture(
         &mut self,
         tick: u64,
         guest: &mut Guest,
@@ -230,7 +230,7 @@ impl<T> Ring<T> {
     /// Restore only pages which can differ from the target. `restore_with`
     /// validates the guest layout first and invalidates the other consumers'
     /// memory caches after the copy.
-    pub(crate) fn restore_ram(
+    pub fn restore_ram(
         &mut self,
         tick: u64,
         guest: &mut Guest,

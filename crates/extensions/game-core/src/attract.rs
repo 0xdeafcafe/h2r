@@ -158,7 +158,7 @@ impl State {
 }
 
 impl Attract {
-    pub(crate) fn new(hle: Arc<bink_hle::BinkHle>, asset: AttractAsset) -> Self {
+    pub fn new(hle: Arc<bink_hle::BinkHle>, asset: AttractAsset) -> Self {
         Self {
             hle,
             asset,

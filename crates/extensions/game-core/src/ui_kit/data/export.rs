@@ -512,7 +512,7 @@ fn screen_doc(name: &str, states: &[(String, ScreenSpec)], design: &mut Design) 
 /// dialog's, a code entry's and a picker's title in capitals (its slots
 /// as they are). A screen whose Rust still carries its presentation is
 /// fixed in its Rust, so its doc and its Rust agree.
-pub(crate) fn house_rules(doc: &mut ScreenDoc) {
+pub fn house_rules(doc: &mut ScreenDoc) {
     if !super::FROM_DOC.contains(&doc.screen.as_str()) {
         return;
     }
@@ -588,7 +588,7 @@ const FOUND: &str = ", as the converter found it";
 /// the converter made ([`FOUND`]) that no screen names, then palette
 /// entries it named after a screen (`<screen>.<n>`) that no component
 /// names. The design system's own entries always stay.
-pub(crate) fn prune(design: &mut DesignDoc, docs: &[ScreenDoc]) {
+pub fn prune(design: &mut DesignDoc, docs: &[ScreenDoc]) {
     let used: std::collections::HashSet<&str> = docs
         .iter()
         .flat_map(|d| d.widgets.values().filter_map(|w| w.component.as_deref()))

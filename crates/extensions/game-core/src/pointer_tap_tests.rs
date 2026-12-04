@@ -8,9 +8,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const SCREEN: u32 = 0x1000;
-pub(crate) const LIST_AT: u32 = 0x2000;
+pub const LIST_AT: u32 = 0x2000;
 const ARRAY: u32 = 0x5000;
-pub(crate) const BUTTON_AT: u32 = 0x9000;
+pub const BUTTON_AT: u32 = 0x9000;
 const DIALOG: u32 = 0x7000;
 const DIALOG_BUTTON: u32 = 0x8000;
 const FULL: (u32, u32) = (640, 480);
@@ -48,11 +48,11 @@ fn focus(m: &mut FakeGuest, leaf: u32) {
 }
 
 /// Row i spans canvas y 140+40i to 180+40i, x 220 to 420.
-pub(crate) fn row_at(i: u32) -> u32 {
+pub fn row_at(i: u32) -> u32 {
     0x3000 + i * 0x800
 }
 
-pub(crate) fn fixture() -> (FakeGuest, Vec<DatumHandle>) {
+pub fn fixture() -> (FakeGuest, Vec<DatumHandle>) {
     let mut m = FakeGuest::new();
     widget(&mut m, SCREEN, 0, 0);
     m.put_u16(SCREEN + 0x70, 91);

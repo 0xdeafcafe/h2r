@@ -14,7 +14,7 @@ use runtime::{
 pub const FEATURE: &str = "replication-admission";
 
 /// The title's existing incompatible-build reason in the joining context.
-pub(crate) const JOIN_REASON_INCOMPATIBLE: u32 = 9;
+pub const JOIN_REASON_INCOMPATIBLE: u32 = 9;
 /// The host's join-refuse message carries a four-bit reason. Value 15 is
 /// reserved here for replication incompatibility.
 const REFUSE_REPLICATION_VERSION: u32 = 15;

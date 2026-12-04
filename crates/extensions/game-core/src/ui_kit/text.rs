@@ -2,7 +2,7 @@
 
 /// Joins non-empty sentences with one space. Fold whitespace within
 /// each sentence to spaces so the guest widget can wrap the prose.
-pub(crate) fn join_sentences(parts: impl IntoIterator<Item = impl AsRef<str>>) -> String {
+pub fn join_sentences(parts: impl IntoIterator<Item = impl AsRef<str>>) -> String {
     let mut text = String::new();
     for part in parts {
         let part = part.as_ref().trim();

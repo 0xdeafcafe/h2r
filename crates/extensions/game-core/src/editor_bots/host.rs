@@ -100,7 +100,7 @@ fn seats() -> usize {
 }
 
 /// The lobby's players at the start: controller 0's and one per bot.
-pub(super) fn players(seats: usize) -> usize {
+pub fn players(seats: usize) -> usize {
     seats + 1
 }
 
@@ -202,7 +202,7 @@ impl Feature for EditorHost {
 /// One step of the host on a menu tick. At Create, controller 0 signs a
 /// profile in first, on a tick of its own; Create follows on the next.
 /// `seats` is the bots'.
-pub(super) async fn advance(
+pub async fn advance(
     cx: &Cx,
     level: &level_boot::Request,
     step: Step,

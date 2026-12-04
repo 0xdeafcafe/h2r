@@ -236,7 +236,7 @@ pub fn offer(p: Pick) -> Option<&'static str> {
 
 /// A named list (for example the Theater map filter) always opens a
 /// dialog, even when its only entry is "All". The guest row index is i16.
-pub(crate) fn offer_list(p: Pick) -> Option<&'static str> {
+pub fn offer_list(p: Pick) -> Option<&'static str> {
     if p.values.is_empty() || p.values.len() > i16::MAX as usize {
         return None;
     }
@@ -246,7 +246,7 @@ pub(crate) fn offer_list(p: Pick) -> Option<&'static str> {
 
 /// The picker's screen, from its pane being built to its free: for a
 /// caller that opened it and closes it or moves its cursor itself.
-pub(crate) fn screen() -> Option<u32> {
+pub fn screen() -> Option<u32> {
     with_offer(|offer| offer.screen)
 }
 
@@ -520,11 +520,11 @@ impl Describe for Picker {
 
 /// Playback owns the dialog and its selection while the replayed guest
 /// remains paused. Use the same in-game picker geometry and legend.
-pub(crate) fn playback_spec(title: &str, values: &[String], focus: usize, help: &str) -> ScreenSpec {
+pub fn playback_spec(title: &str, values: &[String], focus: usize, help: &str) -> ScreenSpec {
     picker_spec(GAME_NAME, DialogBase::Large, title, values, focus, help, Opener::MAIN_MENU)
 }
 
-pub(crate) fn picker_spec(
+pub fn picker_spec(
     name: &str,
     base: DialogBase,
     title: &str,
