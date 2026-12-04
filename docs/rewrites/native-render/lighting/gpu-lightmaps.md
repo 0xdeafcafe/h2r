@@ -1,7 +1,7 @@
 # GPU lightmaps: a bake of our own, and lights you can edit
 
-Status: Design. Slice 1 (Rays) is built and its ray rate is not yet measured: run `h2 lighting rays` on the M1 Max ("The tracer"). Slices 2 to 8 are not built. The CPU transport, solve, fit and fill it reuses are built and not yet run on the owner's disc ([live-gi.md](live-gi.md), slice G1).
-Code: `crates/tools/light-bake` (`bvh.rs`, `flat.rs` the storage buffers, `mask.rs` the alpha test, `gpu.rs` and `trace.wgsl` the compute tracer, `rays.rs`, `rooms.rs` the invented levels, and the CPU core `transport.rs`, `solve.rs`, `fit.rs`, `cache.rs`), `crates/apps/cmd-live/src/lighting/gi/rays.rs` (the bench). `crates/formats/content/src/lightmap_bundle.rs` (the `.h2lm` writer and reader). Planned: the compute passes in `crates/tools/light-bake`, `crates/extensions/game-render/src/relight.rs` (the loader), `crates/formats/shaders/src/psh/wgsl.rs` (the layer-3 arm) and `crates/apps/studio/src/api/lighting.rs`.
+Status: Design. Slice 1 (Rays) is built and its ray rate is not yet measured: run `h2 lighting rays` on the M1 Max ("The tracer"). Slice 2 is started: steps 2 (Receivers) and 4 (Sun) of "The bake" are built and tested on invented levels; the rest of slices 2 to 8 is not built. The CPU transport, solve, fit and fill it reuses are built and not yet run on the owner's disc ([live-gi.md](live-gi.md), slice G1).
+Code: `crates/tools/light-bake` (`bvh.rs`, `flat.rs` the storage buffers, `mask.rs` the alpha test, `gpu.rs` and `trace.wgsl` the compute tracer, `rays.rs`, `rooms.rs` the invented levels, `receivers.rs` and `receivers.wgsl` the lightmap-space raster and its CPU reference, `sun.rs` the sun's visibility, and the CPU core `transport.rs`, `solve.rs`, `fit.rs`, `cache.rs`), `crates/apps/cmd-live/src/lighting/gi/rays.rs` (the bench). Planned: the compute passes in `crates/tools/light-bake`, `crates/formats/content/src/lightmap.rs` (the bundle), `crates/extensions/game-render/src/relight.rs` (the loader), `crates/formats/shaders/src/psh/wgsl.rs` (the layer-3 arm) and `crates/apps/studio/src/api/lighting.rs`. `crates/formats/content/src/lightmap_bundle.rs` (the `.h2lm` writer and reader).
 Switch: none built. The design adds a Lightmaps row to the Graphics page ([graphics-options.md](../post/graphics-options.md)).
 
 A bake that runs on the GPU in seconds and writes a new set of lightmaps
@@ -136,9 +136,9 @@ instead of the retail page.
 | Step | On | Does | Rays at the cap, 1x |
 |---|---|---|---:|
 | 1 Scene | CPU, once per BSP | triangles, materials and the BVH (`light_bake::bvh`), flattened into storage buffers (`flat::Scene`); base maps, alpha and glow in one atlas | |
-| 2 Receivers | GPU raster | each page drawn in lightmap space: position, normal, tangent frame and chart per texel; 16 footprint positions | |
+| 2 Receivers (built, `receivers.rs`) | GPU raster | each page drawn in lightmap space in two passes: position, flat normal, tangent frame, triangle and chart per texel; 16 footprint positions, the triangle's plane at the texel's 4 by 4 cell centres | |
 | 3 Transport | GPU, once per BSP | live-gi.md's surfels, receivers and links, traced by the compute tracer with the CPU's ray set | 170 M |
-| 4 Sun | compute | `sun.xyz` from the frame; `V` from rays over the footprint and the sun's disc | 4 to 64 a texel |
+| 4 Sun (built, `sun.rs`) | compute | `sun.xyz` from the frame; `V` from rays over the footprint and the sun's disc | 1 (draft), 16, 64 a texel |
 | 5 Paths | compute, one sample a texel a pass | a cosine ray; at the hit, a ray to each sun and one chosen light, the atlas's albedo and glow; one more bounce; then the surfel solve's radiance ends the path | 6 a sample |
 | 6 Accumulate | compute | linear SH per channel in the tangent frame, and the luminance's variance | |
 | 7 Finish | compute | sample on where a texel is over the noise bar; denoise `ambient` within a chart; stitch seams; fill buried texels and gutters; mips; encode | |

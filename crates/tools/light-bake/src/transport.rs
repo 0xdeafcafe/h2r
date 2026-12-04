@@ -660,12 +660,12 @@ fn basis(n: V3) -> (V3, V3, V3) {
     )
 }
 
-fn radical(mut i: u32) -> f32 {
+pub(crate) fn radical(mut i: u32) -> f32 {
     i = i.reverse_bits();
     i as f32 * (1.0 / 4_294_967_296.0)
 }
 
-fn hash01(mut x: u32) -> f32 {
+pub(crate) fn hash01(mut x: u32) -> f32 {
     x ^= x >> 16;
     x = x.wrapping_mul(0x7feb_352d);
     x ^= x >> 15;

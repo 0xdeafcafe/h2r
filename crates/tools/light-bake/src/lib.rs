@@ -15,8 +15,10 @@ pub mod flat;
 pub mod gpu;
 pub mod mask;
 pub mod rays;
+pub mod receivers;
 pub mod rooms;
 pub mod solve;
+pub mod sun;
 pub mod transport;
 
 #[cfg(test)]
