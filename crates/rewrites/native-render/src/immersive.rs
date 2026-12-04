@@ -20,7 +20,7 @@
 //!   like the right stick (the game side turns the aim), so the view is
 //!   the chase camera's plus the head's.
 //! - **The size.** [`eye_scale`] makes the eye targets the headset's
-//!   per-eye extent ([`set_sample`], 1920x1920), not the window's.
+//!   per-eye extent ([`set_sample`], 2064x2208 until it says), not the window's.
 //! - **The HUD.** [`hud_plane`]: the retail HUD art on a head-locked plane
 //!   `hud_distance_m` ahead, each eye projecting it through its own lens
 //!   and pose; [`reticle_ndc`]: the reticle at the world point the shot
@@ -64,8 +64,12 @@ pub fn zoom_label(zoom: f32) -> String {
     if tenths % 10 == 0 { format!("{}x", tenths / 10) } else { format!("{}.{}x", tenths / 10, tenths % 10) }
 }
 
-/// The default per-eye extent in pixels.
-pub const DEFAULT_EXTENT: (u32, u32) = (1920, 1920);
+/// The default per-eye extent in pixels: a Quest 3's recommended one
+/// (`frame_types::vr_resolution::RECOMMENDED_EYE`), until a headset says its own.
+pub const DEFAULT_EXTENT: (u32, u32) = (
+    frame_types::vr_resolution::RECOMMENDED_EYE[0],
+    frame_types::vr_resolution::RECOMMENDED_EYE[1],
+);
 
 /// One tracked pose: an OpenXR quaternion `[x, y, z, w]` and metres.
 pub type Placed = ([f32; 4], [f32; 3]);
@@ -1758,7 +1762,8 @@ mod tests {
     #[cfg(feature = "gpu")]
     #[test]
     fn the_eye_extent_is_its_own_size() {
-        assert_eq!(eye_scale(DEFAULT_EXTENT), RenderScale::between((640, 480), (1920, 1920)).unwrap());
+        assert_eq!(DEFAULT_EXTENT, (2064, 2208));
+        assert_eq!(eye_scale(DEFAULT_EXTENT), RenderScale::between((640, 480), (2064, 2208)).unwrap());
     }
 
     fn centre(p: [f32; 4]) -> [f32; 2] {

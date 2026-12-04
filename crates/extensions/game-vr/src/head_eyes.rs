@@ -194,7 +194,25 @@ static CLIENTS: AtomicUsize = AtomicUsize::new(0);
 /// The encoder failed to start and will not retry.
 static BROKEN: AtomicBool = AtomicBool::new(false);
 
-pub const DEFAULT_IMMERSIVE_MBPS: u32 = 60;
+/// The stream's rate at the headset's recommended eye (VR Resolution 100):
+/// two 2064x2208 eyes at 72 fps, under the 150 the encoder bench held
+/// (docs/extensions/game/notes/2026-12-02-immersive-encoder-bench.md) and
+/// the Quest decoder's 160.
+pub const DEFAULT_IMMERSIVE_MBPS: u32 = 100;
+/// The least and most the default takes when the VR Resolution row moves.
+const MIN_DEFAULT_MBPS: u32 = 40;
+const MAX_DEFAULT_MBPS: u32 = 150;
+
+/// The default rate at a VR Resolution of `percent`: [`DEFAULT_IMMERSIVE_MBPS`]
+/// scaled by the pixels (the percentage squared), within 40 and 150.
+pub fn default_mbps_at(percent: u32) -> u32 {
+    (DEFAULT_IMMERSIVE_MBPS * percent * percent / 10_000).clamp(MIN_DEFAULT_MBPS, MAX_DEFAULT_MBPS)
+}
+
+/// The default rate for the VR Resolution in force.
+pub fn default_mbps() -> u32 {
+    default_mbps_at(frame_types::vr_resolution::get())
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct ImmersiveSettings {
@@ -219,10 +237,11 @@ pub fn restart_immersive(mbps: u32) -> u64 {
 
 pub fn restore_immersive_rate() {
     let mut settings = IMMERSIVE_SETTINGS.lock().unwrap_or_else(|e| e.into_inner());
-    if settings.mbps != DEFAULT_IMMERSIVE_MBPS {
+    let default = default_mbps();
+    if settings.mbps != default {
         KEY.request();
         settings.epoch += 1;
-        settings.mbps = DEFAULT_IMMERSIVE_MBPS;
+        settings.mbps = default;
     }
 }
 
@@ -318,6 +337,36 @@ pub fn sizes() -> agent_proto::VrStreamSizes {
 pub fn sizes() -> agent_proto::VrStreamSizes {
     agent_proto::VrStreamSizes::default()
 }
+
+/// The last window's per-stage timing, for `vr.stream.status`, with the
+/// headset's own decode and display times when its app reports them.
+#[cfg(feature = "head-eyes")]
+pub fn timing() -> agent_proto::VrStreamTiming {
+    let mut timing = latency::timing();
+    let client = *CLIENT_MS.lock().unwrap_or_else(|e| e.into_inner());
+    (timing.client_decode_ms, timing.client_display_ms) = client;
+    timing
+}
+
+#[cfg(not(feature = "head-eyes"))]
+pub fn timing() -> agent_proto::VrStreamTiming {
+    agent_proto::VrStreamTiming::default()
+}
+
+/// The headset's newest reported decode and display milliseconds.
+#[cfg(feature = "head-eyes")]
+static CLIENT_MS: Mutex<(Option<f32>, Option<f32>)> = Mutex::new((None, None));
+
+/// Records what the headset's app reported for an acknowledged unit.
+#[cfg(feature = "head-eyes")]
+pub fn note_client(decode_ms: Option<f32>, display_ms: Option<f32>) {
+    if decode_ms.is_some() || display_ms.is_some() {
+        *CLIENT_MS.lock().unwrap_or_else(|e| e.into_inner()) = (decode_ms, display_ms);
+    }
+}
+
+#[cfg(not(feature = "head-eyes"))]
+pub fn note_client(_decode_ms: Option<f32>, _display_ms: Option<f32>) {}
 
 /// A client is on the stream. The frame writer asks this of every
 /// sealed frame: one relaxed load when the stream is off.
@@ -669,7 +718,7 @@ mod latency {
     use std::sync::Mutex;
     use std::sync::atomic::Ordering;
     use std::time::Instant;
-    use agent_proto::{VrStreamDelayStats, VrStreamMetricsReply, VrStreamMetricsWindow};
+    use agent_proto::{VrStageMs, VrStreamDelayStats, VrStreamMetricsReply, VrStreamMetricsWindow, VrStreamTiming};
 
     struct Stage {
         frame: u64,
@@ -713,6 +762,54 @@ mod latency {
         }
         done.push(columns);
     }
+    /// The last window's per-stage timing, with the time it completed.
+    static TIMING: Mutex<Option<(Instant, VrStreamTiming)>> = Mutex::new(None);
+
+    /// One stage's median and p95 over the samples' differences between
+    /// column `to` and the column before it (`to` 0 is from the pose).
+    fn stage_ms(samples: &[Columns], from: Option<usize>, to: usize) -> VrStageMs {
+        let mut values: Vec<f32> = samples
+            .iter()
+            .filter_map(|s| {
+                let end = s[to]?;
+                Some(end - from.map_or(Some(0.0), |f| s[f])?)
+            })
+            .map(|v| v.max(0.0))
+            .collect();
+        values.sort_by(f32::total_cmp);
+        if values.is_empty() {
+            return VrStageMs::default();
+        }
+        VrStageMs { p50: Some(quantile(&values, 0.5)), p95: Some(quantile(&values, 0.95)) }
+    }
+
+    /// The window's stage times (see `VrStreamTiming`).
+    fn timing_of(samples: &[Columns], encoder_slot_replaced: u64, ring_skipped: u64) -> VrStreamTiming {
+        VrStreamTiming {
+            window_age_ms: None,
+            frames: samples.len(),
+            draw: stage_ms(samples, None, 0),
+            gpu: stage_ms(samples, Some(0), 1),
+            readback: stage_ms(samples, Some(1), 2),
+            copy: stage_ms(samples, Some(2), 3),
+            encode: stage_ms(samples, Some(3), 4),
+            send: stage_ms(samples, Some(4), 5),
+            total: stage_ms(samples, None, 5),
+            encoder_slot_replaced,
+            ring_skipped,
+            client_decode_ms: None,
+            client_display_ms: None,
+        }
+    }
+
+    /// The last window's timing, aged to now; empty before the first.
+    pub fn timing() -> VrStreamTiming {
+        match TIMING.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            Some((at, timing)) => VrStreamTiming { window_age_ms: Some(at.elapsed().as_millis() as u64), ..timing.clone() },
+            None => VrStreamTiming::default(),
+        }
+    }
+
     /// Once-per-second completed windows exposed to the read-only agent API.
     const HISTORY: usize = 120;
     static WINDOWS: Mutex<VecDeque<VrStreamMetricsWindow>> = Mutex::new(VecDeque::new());
@@ -819,6 +916,8 @@ mod latency {
             encoder_slot_replaced: super::REPLACED.swap(0, Ordering::Relaxed),
             ring_skipped: super::SKIPPED.swap(0, Ordering::Relaxed),
         };
+        *TIMING.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some((Instant::now(), timing_of(&samples, window.encoder_slot_replaced, window.ring_skipped)));
         {
             let mut windows = WINDOWS.lock().unwrap_or_else(|e| e.into_inner());
             push_history(&mut windows, window);
@@ -886,6 +985,26 @@ mod latency {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn a_windows_stages_are_the_gaps_between_a_frames_stamps() {
+            // pose -> drawn 2, gpu_done 5, mapped 6, fed 8, encoded 20, sent 21
+            let a: Columns = [Some(2.0), Some(5.0), Some(6.0), Some(8.0), Some(20.0), Some(21.0)];
+            // a frame with no GPU or map stamp: the stages either side of them are left out
+            let b: Columns = [Some(4.0), None, None, Some(10.0), Some(14.0), Some(15.0)];
+            let t = timing_of(&[a, b], 3, 1);
+            assert_eq!(t.frames, 2);
+            assert_eq!(t.draw.p50, Some(2.0));
+            assert_eq!((t.gpu.p50, t.gpu.p95), (Some(3.0), Some(3.0)));
+            assert_eq!(t.readback.p50, Some(1.0));
+            assert_eq!(t.copy.p50, Some(2.0));
+            assert_eq!(t.encode.p50, Some(4.0));
+            assert_eq!(t.encode.p95, Some(12.0));
+            assert_eq!(t.send.p50, Some(1.0));
+            assert_eq!(t.total.p95, Some(21.0));
+            assert_eq!((t.encoder_slot_replaced, t.ring_skipped), (3, 1));
+            assert_eq!(timing_of(&[], 0, 0).draw, VrStageMs::default());
+        }
 
         #[test]
         fn stream_metrics_history_returns_the_newest_bounded_windows() {
@@ -1837,7 +1956,8 @@ mod encoder {
             assert_eq!(arg_after(&args, "-max_ref_frames"), "1");
             assert_eq!(arg_after(&args, "-g"), "72");
             assert_eq!(arg_after(&args, "-flags"), "+low_delay");
-            assert_eq!(arg_after(&args, "-b:v"), "60M");
+            assert_eq!(arg_after(&args, "-b:v"), "100M");
+            assert_eq!([default_mbps_at(50), default_mbps_at(100), default_mbps_at(125)], [40, 100, 150]);
             let adaptive = immersive_args((4096, 2304), 45);
             assert_eq!(arg_after(&adaptive, "-b:v"), "45M");
             assert!(!args.contains(&"-level".to_owned()), "VideoToolbox picks the HEVC level");

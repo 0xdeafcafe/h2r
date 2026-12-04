@@ -150,6 +150,24 @@ pub static CLOUDS: Def = row!(
     [choice(0, "off", "Off"), choice(1, "on", "On")]
 );
 
+/// VR Resolution: the headset eye's size as a percentage of the headset's
+/// recommended per-eye size (a Quest 3's 2064x2208), and with it the stream's
+/// bitrate (`frame_types::vr_resolution`, docs/extensions/game/vr-head-look.md,
+/// "Resolution"). Not one of the preset's rows: it costs pixels on the
+/// headset and the encoder, not a look, so the presets leave it.
+pub static VR_RESOLUTION: Def = Def {
+    default: Value::Int(100),
+    ..row!(
+        "graphics.vr_resolution",
+        "VR Resolution",
+        "How many pixels each eye of the headset stream has, against the headset's own recommended size. \
+         Lower is lighter on the Mac and the Wi-Fi; above 100 is untested on the encoder. Live.",
+        "H2_VR_RESOLUTION",
+        None,
+        [choice(50, "50", "50%"), choice(75, "75", "75%"), choice(100, "100", "100%"), choice(125, "125", "125%")]
+    )
+};
+
 pub static AMBIENT_OCCLUSION: Def = row!(
     "graphics.ambient_occlusion",
     "Ambient Occlusion",
@@ -186,7 +204,7 @@ pub static ROWS: [(&str, &Def); 8] = [
 ];
 
 /// Every Graphics setting, the preset first (for `setting_defs::ALL`).
-pub static DEFS: [&Def; 9] = [
+pub static DEFS: [&Def; 10] = [
     &PRESET,
     &LIGHTING,
     &SHADOWS,
@@ -196,6 +214,7 @@ pub static DEFS: [&Def; 9] = [
     &AMBIENT_OCCLUSION,
     &GLAMOUR,
     &CLOUDS,
+    &VR_RESOLUTION,
 ];
 
 /// The Graphics page's file, `settings/graphics.yaml` of the `ui` package:
@@ -379,18 +398,22 @@ mod tests {
     fn every_row_defaults_to_retail_and_is_render_only() {
         let s = store();
         for def in DEFS {
-            // Glamour alone defaults to On.
-            let default = if def.key == GLAMOUR.key { 1 } else { 0 };
+            // Glamour alone defaults to On; VR Resolution is a size, 100 percent, and a row of its own.
+            let default = match def.key {
+                k if k == GLAMOUR.key => 1,
+                k if k == VR_RESOLUTION.key => 100,
+                _ => 0,
+            };
             assert_eq!(def.default, Value::Int(default), "{}", def.key);
             assert_eq!((def.scope, def.tier, def.apply), (Scope::View, Tier::User, Apply::Live), "{}", def.key);
             assert!(def.env.is_some() && def.menu.is_none(), "{}", def.key);
-            assert!(def.help.contains("ms") || def.key == PRESET.key, "{} names its cost", def.key);
+            assert!(def.help.contains("ms") || def.key == PRESET.key || def.key == VR_RESOLUTION.key, "{} names its cost", def.key);
             // The preset reads Custom while Glamour is on with the rest at Retail.
             assert_eq!(get(&s, def), if def.key == PRESET.key { 2 } else { default });
         }
         assert_eq!(
             DEFS.map(|d| d.env.unwrap()),
-            ["H2_GRAPHICS", "H2_LIGHTING", "H2_SHADOWS", "H2_REFLECTIONS", "H2_AA", "H2_ANISO", "H2_AO", "H2_GLAMOUR", "H2_CLOUDS"]
+            ["H2_GRAPHICS", "H2_LIGHTING", "H2_SHADOWS", "H2_REFLECTIONS", "H2_AA", "H2_ANISO", "H2_AO", "H2_GLAMOUR", "H2_CLOUDS", "H2_VR_RESOLUTION"]
         );
         assert_eq!(names(&s).unwrap()[1], ("shadows", "retail"));
     }
@@ -421,6 +444,7 @@ mod tests {
         assert_eq!(offered(&TEXTURE_FILTERING), [0, 1, 2, 3]);
         assert_eq!(offered(&AMBIENT_OCCLUSION), [0, 1], "Off and Contact");
         assert_eq!(offered(&CLOUDS), [0, 1], "Off and On");
+        assert_eq!(offered(&VR_RESOLUTION), [50, 75, 100, 125]);
         let doc = SettingsDoc::parse("graphics", page_file()).unwrap();
         for (row, s) in rows.iter().zip(&doc.settings) {
             for o in &s.options {

@@ -94,3 +94,14 @@ settings:
     options:
       - { value: 0, label: "Off" }
       - { value: 1, label: "On" }  # volumetric clouds over open skies; +2 to 3 ms at 4K per eye
+  - key: vr_resolution
+    number: 4617
+    feed: store.graphics.vr_resolution
+    title: VR Resolution
+    help: How many pixels each eye of the headset stream has, against the headset's own recommended size (a Quest 3's is 2064 by 2208). Lower is lighter on the Mac and the Wi-Fi. Above 100 is untested on the encoder.
+    default: 100
+    options:
+      - { value: 50, label: "50%" }
+      - { value: 75, label: "75%" }
+      - { value: 100, label: "100%" }
+      - { value: 125, label: "125%" }  # beyond the encoder bench's 9.5 megapixels a frame

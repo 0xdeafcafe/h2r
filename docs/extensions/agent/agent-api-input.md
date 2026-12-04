@@ -801,14 +801,26 @@ Types `VrScaleReply`, `VrScaleSetParams` in
 the running game (default port 8771, loopback; `lan: true` binds every
 interface) and answers the status. `vr.stream.stop` closes it, releases the
 headset's pose, hands and pad and ends its streams; `vr.stream.status` reads
-`{on, opened_by, port, lan, stereo, pose_held, since_ms, pid, stream}`. `pid` is the
+`{on, opened_by, port, lan, stereo, pose_held, since_ms, pid, stream, timing}`. `pid` is the
 game's process id, the same before and after. `stream` is what the eye
 stream holds, each queue beside its cap, to watch a long session for
 growth: `clients`, `ring_units`/`ring_bytes`/`ring_cap_bytes`,
 `pending_records`/`pending_cap`, `latency_stages`/`latency_stages_cap`,
 `hud_held`/`hud_held_cap`, `sidecars` and `sessions` (live ffmpeg sidecars
 and VideoToolbox sessions: at most one in all while a client is on, none
-once the last has left), `encoder_slot_replaced`. A different port while open,
+once the last has left), `encoder_slot_replaced`. `timing` is where a frame's
+time goes over the last completed once-a-second window, in milliseconds
+(`p50`/`p95` each), the gaps between one frame's stamps: `draw` (pose receipt
+to the stereo draw submitted), `gpu` (to the GPU finishing the draw and the
+readback copy), `readback` (to the buffer mapped), `copy` (to the rows
+handed to the encoder), `encode` (to the encoded unit out), `send` (to the
+unit on the socket) and `total`, with `frames` (the window's frames, about
+the stream's rate), `window_age_ms`, `encoder_slot_replaced` and
+`ring_skipped` (the encoder or the socket falling behind), and
+`client_decode_ms`/`client_display_ms`, the headset's own decode and display
+times for its newest acknowledged unit when its app puts `decode_ms` and
+`display_ms` on its `eyes_ack` (null until it does). A stage no frame had a
+stamp for is null. A different port while open,
 or a port held by another process, is refused by name
 ([vr-head-look.md, "Enabling VR on the running game"](../game/vr-head-look.md#enabling-vr-on-the-running-game)).
 Types `VrStreamStartParams`, `VrStreamStatus` in

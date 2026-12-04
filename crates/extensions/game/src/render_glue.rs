@@ -304,6 +304,7 @@ pub fn render_options(settings: Option<&Arc<settings::Store>>) -> Result<LiveOpt
     };
     crate::graphics_options::install(store);
     install_vr_world_scale(store);
+    install_vr_resolution(store);
     let rows = graphics_rows(store);
     Ok(Box::new(move || rows(launch)))
 }
@@ -316,6 +317,23 @@ fn install_vr_world_scale(store: &Arc<settings::Store>) {
     let apply = |v: &settings::Value| {
         if let Some(p) = v.as_int() {
             frame_types::world_scale::set(p as f32 / 100.0);
+        }
+    };
+    if let Some(v) = store.get(ROW.key) {
+        apply(&v);
+    }
+    store.on_change(ROW.key, move |v| apply(v));
+}
+
+#[cfg(feature = "gpu")]
+/// The VR Resolution row (`crate::graphics_options::VR_RESOLUTION`, percent
+/// of the headset's recommended eye) into `frame_types::vr_resolution`, now
+/// and on each change; the stream's next eye size and rate follow it.
+fn install_vr_resolution(store: &Arc<settings::Store>) {
+    use crate::graphics_options::VR_RESOLUTION as ROW;
+    let apply = |v: &settings::Value| {
+        if let Some(p) = v.as_int() {
+            frame_types::vr_resolution::set(p.max(0) as u32);
         }
     };
     if let Some(v) = store.get(ROW.key) {
