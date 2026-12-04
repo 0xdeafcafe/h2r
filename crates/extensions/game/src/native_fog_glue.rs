@@ -373,6 +373,29 @@ impl native_render::Stage for FogViewPass {
 
     fn pass(&self) -> Option<native_render::passes::Pass> { Some(native_render::passes::Pass::Fog) }
 
+    /// Both eyes in one multiview pass (docs/rewrites/native-render/stereo-single-pass.md):
+    /// the fog's passes read their view registers from the eye block
+    /// (compiled in a stereo scope, `FogProgram::compile`) and sample
+    /// nothing of the eye's own, so each draws once for both eyes once its
+    /// multiview pipelines are made; until then the eyes are walked apart.
+    fn stereo(
+        &mut self, device: &wgpu::Device, (color, depth): (wgpu::TextureFormat, wgpu::TextureFormat),
+        _lighting: native_render::lighting::Lighting, _sharp_shadows: bool,
+    ) -> bool {
+        let mut guard = self.ready.gpu();
+        let Some(gpu) = guard.as_mut() else { return false };
+        let _multiview = native_render::program::multiview_scope();
+        gpu.prewarm_fog(device, color, depth)
+    }
+
+    /// [`Self::record`] for both eyes: the same packets, drawn by the
+    /// multiview pipelines in the pass the frame graph opens on the
+    /// two-layer targets.
+    fn record_stereo(&mut self, t: &gfx::external::ExternalAttachments, view: &ViewInputs) -> native_render::StageWork {
+        let _multiview = native_render::program::multiview_scope();
+        self.record(t, view)
+    }
+
     /// The fog's draws join the render pass open on the attachments,
     /// their uniforms written ahead of them (`ExternalDraws::writes`).
     fn record(&mut self, t: &gfx::external::ExternalAttachments, view: &ViewInputs) -> native_render::StageWork {

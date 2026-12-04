@@ -367,6 +367,33 @@ impl FrameStage for WaterViewPass {
         self.targets.clone()
     }
 
+    /// Both eyes in one multiview pass (docs/rewrites/native-render/stereo-single-pass.md)
+    /// when the water samples nothing of the eye's own: no render target
+    /// ([`WaterViewPass::targets`], each eye's own) and not the view
+    /// (a copy of the eye's colour). Its passes read their view registers
+    /// from the eye block (`FogProgram::compile`), and draw once their
+    /// multiview pipelines are made; until then the eyes are walked apart.
+    fn stereo(
+        &mut self, device: &wgpu::Device, (color, depth): (wgpu::TextureFormat, wgpu::TextureFormat),
+        _lighting: native_render::lighting::Lighting, _sharp_shadows: bool,
+    ) -> bool {
+        if self.samples_view || !self.targets.is_empty() {
+            return false;
+        }
+        let mut guard = self.ready.gpu();
+        let Some(gpu) = guard.as_mut() else { return false };
+        let _multiview = native_render::program::multiview_scope();
+        gpu.prewarm_water(device, color, depth)
+    }
+
+    /// [`Self::record`] for both eyes: the same packets, drawn by the
+    /// multiview pipelines in the pass the frame graph opens on the
+    /// two-layer targets.
+    fn record_stereo(&mut self, t: &gfx::external::ExternalAttachments, view: &ViewInputs) -> StageWork {
+        let _multiview = native_render::program::multiview_scope();
+        self.record(t, view)
+    }
+
     /// The water's draws join the render pass open on the attachments; a
     /// set that samples the view's own target copies it first, so it
     /// records encoded commands.

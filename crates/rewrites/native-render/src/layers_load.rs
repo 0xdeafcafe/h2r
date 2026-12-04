@@ -427,6 +427,10 @@ fn compile<R: std::io::Read + std::io::Seek>(
         }
         // The marched layer's cube reflections are marked for the march.
         let _march = program::march_scope(layer);
+        // The structure's passes may draw both eyes in one multiview pass
+        // (docs/rewrites/native-render/stereo-single-pass.md), their rigid
+        // programs too.
+        let _stereo = program::stereo_scope();
         // A flagged shader's draw uploads the structure's parameter block:
         // its `c[21..26]` rows a program reads are the upload's
         // (`FogProgram::structure_reads`). The fog layer's own glue does not
@@ -781,6 +785,9 @@ fn compile_layer3<R: std::io::Read + std::io::Seek>(
         // The device's default is the pass's own here.
         inherits_cull: false,
     };
+    // The fog's rigid program too reads the eye block with the main one
+    // ([`FogProgram::compile`] holds the scope for its own).
+    let _stereo = program::stereo_scope();
     let mut p = FogProgram::compile(&fog_pass, &code)?;
     if let Some(rigid) = look::rigid_program(map, lib.metadata(), fog_pass.look.vertex_shader)
         && given.is_none_or(|g| program::ungiven_view_read(&rigid, g).is_none())

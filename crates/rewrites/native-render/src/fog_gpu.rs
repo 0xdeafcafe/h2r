@@ -766,6 +766,12 @@ impl FogProgram {
         dims: [Option<shaders::psh::TextureDim>; 4],
         structure: bool,
     ) -> Result<Self, String> {
+        // The pass may draw both eyes in one multiview pass
+        // (docs/rewrites/native-render/stereo-single-pass.md): the fog's,
+        // the water's and the layers' passes read the view's registers
+        // from the eye block in `vs_stereo`, as the world's sections do;
+        // `vs_main` draws as it did.
+        let _stereo = crate::program::stereo_scope();
         let structure_reads = crate::program::world_constants_read_structure(&pass.look, microcode, structure)?;
         let mut program = crate::program::compile_pass_dims(&pass.look, microcode, pass.state.alpha_test, dims)?;
         // The pass's polygon offset is its fragments' (`frame_pixel` keeps
@@ -1060,7 +1066,9 @@ impl FogMaterial {
 /// The fog materials the native pass draws, and each part's index range
 /// (the glue's parts list, in the world's draw order).
 pub struct FogSet {
-    ready_formats: HashSet<(wgpu::TextureFormat, wgpu::TextureFormat, wgpu::StencilState)>,
+    /// The formats whose pipelines an admission check found made, and
+    /// whether they were the multiview ones ([`crate::program::multiview_scope`]).
+    ready_formats: HashSet<(wgpu::TextureFormat, wgpu::TextureFormat, wgpu::StencilState, bool)>,
     materials: HashMap<u16, FogMaterial>,
     /// Index range, lightmap page and material for each eligible part.
     parts: HashMap<(Owner, u8), (u32, u32, Option<LightmapKey>, u16)>,
@@ -1616,7 +1624,8 @@ impl FogSet {
         // Every draw makes its pipelines first: a change of the Texture
         // Filtering row binds the groups again here.
         self.refilter(device);
-        if self.ready_formats.contains(&(color, depth, stencil.clone())) { return true; }
+        let multiview = crate::program::drawing_multiview();
+        if self.ready_formats.contains(&(color, depth, stencil.clone(), multiview)) { return true; }
         let stencil = stencil.clone();
         let met = self.met_culls();
         let mut ready = true;
@@ -1635,7 +1644,7 @@ impl FogSet {
         // Only an admission check observes the frame boundary. Direct rendering
         // can use a pipeline as soon as the compiler finishes.
         if ready && matches!(usage, PipelineUse::Preflight) {
-            self.ready_formats.insert((color, depth, stencil));
+            self.ready_formats.insert((color, depth, stencil, multiview));
         }
         ready
     }

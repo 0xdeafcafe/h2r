@@ -106,6 +106,13 @@ pub(super) fn run(frame: &mut Frame, view: u8, device: &wgpu::Device, options: &
                     Op::Ends
                 }
             }
+            // A cone's bookkeeping, and the cone shadows' ops in a frame
+            // that does not shadow cones (the walk skips them), touch no
+            // target: the run carries on across them, which keeps the
+            // light passes and the stages after them in one run, one
+            // copy in and out for the lot.
+            FrameOp::Cone(_) => Op::Passed,
+            FrameOp::OnCones(_) if !options.cones_shadowed() => Op::Passed,
             _ => Op::Ends,
         };
         let is_stage = matches!(op, FrameOp::Stage { .. });
