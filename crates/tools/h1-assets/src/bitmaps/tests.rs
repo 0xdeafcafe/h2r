@@ -248,6 +248,39 @@ fn a_custom_edition_image_is_tight_rows_level_after_level() {
     assert_eq!((l[2].level, l[2].width, l[2].face), (2, 1, 0));
 }
 
+/// An image derived from a Custom Edition one (DXT5 re-encoded by `mask`)
+/// is laid out the Halo 2 way, so it is not [`packed`]: its flags no longer
+/// say "external", and `lod_bytes` takes the bytes the encoder made. Kept
+/// external, a 256x256 chain's 87376 bytes were refused against the 87408 of
+/// a tight chain (every derived shader bitmap of a CE map).
+#[test]
+fn a_bitmap_derived_from_a_custom_edition_image_is_not_a_tight_chain() {
+    use crate::bitmaps::convert::lod_bytes;
+    use crate::bitmaps::decode::packed;
+    use crate::bitmaps::mask::{brightest_into_alpha, channel_into, cutout_bump, red_into_alpha};
+    let src = image(14, 0, [256, 256, 1], 8, DXT | 0x100);
+    assert!(packed(&src));
+    // 256x256 DXT1 down to 1x1, a block each below 4x4.
+    let tight = layout_len(&src).unwrap();
+    assert_eq!(tight, (4096 + 1024 + 256 + 64 + 16 + 4 + 1 + 1 + 1) * 8);
+    let px = vec![0x55u8; tight];
+    let derived = [
+        red_into_alpha(&src, &px, &src, &px).unwrap(),
+        brightest_into_alpha(&src, &px, 1.0).unwrap(),
+        cutout_bump(&src, &px).unwrap(),
+        channel_into(&src, &px, 0, 2).unwrap(),
+    ];
+    for (img, bytes) in derived {
+        assert!(!packed(&img), "{:?}", img.flags);
+        assert_eq!(img.flags & 0x100, 0);
+        // Halo 2's DXT5 rule stops at the first one-block level: 87376 bytes.
+        assert_eq!(bytes.len(), 87376);
+        assert_eq!(layout_len(&img).unwrap(), bytes.len());
+        let (out, _) = lod_bytes(&img, bytes).unwrap();
+        assert_eq!(out.len(), 87376usize.next_multiple_of(LOD_ALIGN));
+    }
+}
+
 #[test]
 fn a_conversion_reads_back_through_halo_2s_decoders() {
     let cube = image(14, 2, [8, 8, 1], 1, DXT);

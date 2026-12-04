@@ -1233,7 +1233,10 @@ pub fn alpha_scaled_argb(
         .ok_or_else(|| h1_assets::bitmaps::Error::Invalid("no top level".into()))?;
     let mut argb = img.clone();
     argb.format = PixelFormat::A8R8G8B8;
-    argb.flags = (img.flags & !(b::FLAG_COMPRESSED | b::FLAG_PALETTIZED | b::FLAG_SWIZZLED))
+    // The rows below are laid out as Halo 2's linear image, so the Custom
+    // Edition external flag (a tight chain in `bitmaps.map`) goes too.
+    argb.flags = (img.flags
+        & !(b::FLAG_COMPRESSED | b::FLAG_PALETTIZED | b::FLAG_SWIZZLED | b::FLAG_EXTERNAL))
         | b::FLAG_LINEAR;
     argb.mip_count = 0;
     argb.depth = 1;

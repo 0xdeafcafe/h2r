@@ -47,127 +47,176 @@ pub(in crate::lighting) fn gi_receivers<R: Read + Seek>(
     ltmp: TagId,
 ) -> Result<GiReceivers> {
     let inputs = input::load(map, files, bsp, ltmp, &vec![true; bsp.clusters.len()], &[])?;
-    let mut out = GiReceivers {
-        receivers: Vec::new(),
-        pages: Vec::new(),
-        runs: Vec::new(),
-        warnings: inputs.warnings,
-    };
-    for page in inputs.pages.iter().filter(|p| p.group == 0) {
-        let Some(mip) = page.mips.iter().find(|m| m.level == 0) else {
-            continue;
+    // A BSP over the receiver cap takes its pages' level 1, a quarter of
+    // the texels (docs/rewrites/native-render/lighting/live-gi.md, "Receivers").
+    for level in [0u32, 1] {
+        let mut out = GiReceivers {
+            receivers: Vec::new(),
+            pages: Vec::new(),
+            runs: Vec::new(),
+            warnings: inputs.warnings.clone(),
         };
-        let index = out.pages.len() as u32;
-        out.pages.push(GiPage {
-            image: page.image as u32,
-            palette: page.palette as u32,
-            width: mip.width,
-            height: mip.height,
-        });
-        let (w, h) = (mip.width as usize, mip.height as usize);
-        let mut taken = vec![false; w * h];
-        for pass in 0..2 {
-            for tri in &page.triangles {
-                let [p, q, r] = tri.position;
-                let (pq, pr) = (sub(q, p), sub(r, p));
-                let n = cross(pq, pr);
-                let len = dot(n, n).sqrt();
-                if !(len > 0.0 && len.is_finite()) {
-                    continue;
+        for page in inputs.pages.iter().filter(|p| p.group == 0) {
+            // A page with no mip at `level` takes its base halved
+            // `level` times, each texel the mean of the 2 by 2 under it.
+            let halved;
+            let mip = match page.mips.iter().find(|m| m.level == level) {
+                Some(m) => m,
+                None => {
+                    let Some(base) = page.mips.iter().find(|m| m.level == 0) else {
+                        continue;
+                    };
+                    halved = (0..level).fold(None::<input::Mip>, |m, _| {
+                        Some(halve(m.as_ref().unwrap_or(base)))
+                    });
+                    match &halved {
+                        Some(m) => m,
+                        None => base,
+                    }
                 }
-                let normal = n.map(|x| x / len);
-                let uv = tri.uv.map(|[u, v]| [u * w as f32, v * h as f32]);
-                let ab = [uv[1][0] - uv[0][0], uv[1][1] - uv[0][1]];
-                let ac = [uv[2][0] - uv[0][0], uv[2][1] - uv[0][1]];
-                let det = ab[0] * ac[1] - ab[1] * ac[0];
-                if det.abs() < 1e-10 {
-                    continue;
-                }
-                let span = |k: usize, limit: usize| {
-                    let v = uv.map(|p| p[k]);
-                    let lo = v
-                        .iter()
-                        .copied()
-                        .fold(f32::INFINITY, f32::min)
-                        .floor()
-                        .max(0.0) as usize;
-                    let hi = v
-                        .iter()
-                        .copied()
-                        .fold(f32::NEG_INFINITY, f32::max)
-                        .ceil()
-                        .max(0.0) as usize;
-                    lo.min(limit)..hi.min(limit)
-                };
-                for y in span(1, h) {
-                    for x in span(0, w) {
-                        if taken[y * w + x] {
-                            continue;
-                        }
-                        // Pass 0: the texel centre; pass 1: any sub-sample.
-                        let samples: Vec<[f32; 2]> = if pass == 0 {
-                            vec![[0.5, 0.5]]
-                        } else {
-                            (0..SIDE * SIDE)
-                                .map(|i| {
-                                    [
-                                        ((i % SIDE) as f32 + 0.5) / SIDE as f32,
-                                        ((i / SIDE) as f32 + 0.5) / SIDE as f32,
-                                    ]
-                                })
-                                .collect()
-                        };
-                        for s in samples {
-                            let d = [x as f32 + s[0] - uv[0][0], y as f32 + s[1] - uv[0][1]];
-                            let b = (d[0] * ac[1] - d[1] * ac[0]) / det;
-                            let c = (ab[0] * d[1] - ab[1] * d[0]) / det;
-                            if b < 0.0 || c < 0.0 || b + c > 1.0 {
+            };
+            let index = out.pages.len() as u32;
+            out.pages.push(GiPage {
+                image: page.image as u32,
+                palette: page.palette as u32,
+                width: mip.width,
+                height: mip.height,
+            });
+            let (w, h) = (mip.width as usize, mip.height as usize);
+            let mut taken = vec![false; w * h];
+            for pass in 0..2 {
+                for tri in &page.triangles {
+                    let [p, q, r] = tri.position;
+                    let (pq, pr) = (sub(q, p), sub(r, p));
+                    let n = cross(pq, pr);
+                    let len = dot(n, n).sqrt();
+                    if !(len > 0.0 && len.is_finite()) {
+                        continue;
+                    }
+                    let normal = n.map(|x| x / len);
+                    let uv = tri.uv.map(|[u, v]| [u * w as f32, v * h as f32]);
+                    let ab = [uv[1][0] - uv[0][0], uv[1][1] - uv[0][1]];
+                    let ac = [uv[2][0] - uv[0][0], uv[2][1] - uv[0][1]];
+                    let det = ab[0] * ac[1] - ab[1] * ac[0];
+                    if det.abs() < 1e-10 {
+                        continue;
+                    }
+                    let span = |k: usize, limit: usize| {
+                        let v = uv.map(|p| p[k]);
+                        let lo = v
+                            .iter()
+                            .copied()
+                            .fold(f32::INFINITY, f32::min)
+                            .floor()
+                            .max(0.0) as usize;
+                        let hi = v
+                            .iter()
+                            .copied()
+                            .fold(f32::NEG_INFINITY, f32::max)
+                            .ceil()
+                            .max(0.0) as usize;
+                        lo.min(limit)..hi.min(limit)
+                    };
+                    for y in span(1, h) {
+                        for x in span(0, w) {
+                            if taken[y * w + x] {
                                 continue;
                             }
-                            taken[y * w + x] = true;
-                            let rgb = mip.retail[y * w + x];
-                            out.receivers.push(GiReceiver {
-                                position: std::array::from_fn(|k| p[k] + b * pq[k] + c * pr[k]),
-                                normal,
-                                chart: tri.chart,
-                                place: Place::Texel {
-                                    page: index,
-                                    x: x as u16,
-                                    y: y as u16,
-                                },
-                                retail: rgb.map(f32::from),
-                            });
-                            break;
+                            // Pass 0: the texel centre; pass 1: any sub-sample.
+                            let samples: Vec<[f32; 2]> = if pass == 0 {
+                                vec![[0.5, 0.5]]
+                            } else {
+                                (0..SIDE * SIDE)
+                                    .map(|i| {
+                                        [
+                                            ((i % SIDE) as f32 + 0.5) / SIDE as f32,
+                                            ((i / SIDE) as f32 + 0.5) / SIDE as f32,
+                                        ]
+                                    })
+                                    .collect()
+                            };
+                            for s in samples {
+                                let d = [x as f32 + s[0] - uv[0][0], y as f32 + s[1] - uv[0][1]];
+                                let b = (d[0] * ac[1] - d[1] * ac[0]) / det;
+                                let c = (ab[0] * d[1] - ab[1] * d[0]) / det;
+                                if b < 0.0 || c < 0.0 || b + c > 1.0 {
+                                    continue;
+                                }
+                                taken[y * w + x] = true;
+                                let rgb = mip.retail[y * w + x];
+                                out.receivers.push(GiReceiver {
+                                    position: std::array::from_fn(|k| p[k] + b * pq[k] + c * pr[k]),
+                                    normal,
+                                    chart: tri.chart,
+                                    place: Place::Texel {
+                                        page: index,
+                                        x: x as u16,
+                                        y: y as u16,
+                                    },
+                                    retail: rgb.map(f32::from),
+                                });
+                                break;
+                            }
                         }
                     }
                 }
             }
         }
-    }
-    let mut next_chart = out.receivers.iter().map(|r| r.chart + 1).max().unwrap_or(0);
-    for (run, vertices) in inputs.vertices.iter().enumerate() {
-        out.runs.push(vertices.label.clone());
-        for (index, v) in vertices.vertices.iter().enumerate() {
-            // A zero normal marks a vertex outside the receiver set.
-            if v.normal == [0.0; 3] {
-                continue;
+        let mut next_chart = out.receivers.iter().map(|r| r.chart + 1).max().unwrap_or(0);
+        for (run, vertices) in inputs.vertices.iter().enumerate() {
+            out.runs.push(vertices.label.clone());
+            for (index, v) in vertices.vertices.iter().enumerate() {
+                // A zero normal marks a vertex outside the receiver set.
+                if v.normal == [0.0; 3] {
+                    continue;
+                }
+                out.receivers.push(GiReceiver {
+                    position: v.position,
+                    normal: v.normal,
+                    // Vertices take charts of their own, in runs of 16, so the
+                    // hold-out spreads over them.
+                    chart: next_chart + index as u32 / 16,
+                    place: Place::Vertex {
+                        run: run as u32,
+                        index: index as u32,
+                    },
+                    retail: v.retail.map(f32::from),
+                });
             }
-            out.receivers.push(GiReceiver {
-                position: v.position,
-                normal: v.normal,
-                // Vertices take charts of their own, in runs of 16, so the
-                // hold-out spreads over them.
-                chart: next_chart + index as u32 / 16,
-                place: Place::Vertex {
-                    run: run as u32,
-                    index: index as u32,
-                },
-                retail: v.retail.map(f32::from),
-            });
+            next_chart += vertices.vertices.len() as u32 / 16 + 1;
         }
-        next_chart += vertices.vertices.len() as u32 / 16 + 1;
+        if out.receivers.len() <= light_bake::transport::MAX_RECEIVERS || level == 1 {
+            if level == 1 {
+                out.warnings.push(format!(
+                    "over the {} receiver cap at page level 0: receivers from level 1",
+                    light_bake::transport::MAX_RECEIVERS
+                ));
+            }
+            return Ok(out);
+        }
     }
-    Ok(out)
+    unreachable!("level 1 always returns")
+}
+
+/// `mip` at half its size, each texel the mean of the 2 by 2 under it
+/// (an odd last row or column is its own pair).
+fn halve(mip: &input::Mip) -> input::Mip {
+    let (w, h) = (mip.width as usize, mip.height as usize);
+    let (hw, hh) = (w.div_ceil(2).max(1), h.div_ceil(2).max(1));
+    let mut retail = Vec::with_capacity(hw * hh);
+    let mut alpha = Vec::with_capacity(hw * hh);
+    for y in 0..hh {
+        for x in 0..hw {
+            let taps = [(0, 0), (1, 0), (0, 1), (1, 1)]
+                .map(|(dx, dy)| ((2 * x + dx).min(w - 1), (2 * y + dy).min(h - 1)))
+                .map(|(tx, ty)| ty * w + tx);
+            retail.push(std::array::from_fn(|c| {
+                (taps.iter().map(|&i| u32::from(mip.retail[i][c])).sum::<u32>() / 4) as u8
+            }));
+            alpha.push((taps.iter().map(|&i| u32::from(mip.alpha[i])).sum::<u32>() / 4) as u8);
+        }
+    }
+    input::Mip { level: mip.level + 1, width: hw as u32, height: hh as u32, retail, alpha }
 }
 
 fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
@@ -257,4 +306,25 @@ pub(in crate::lighting) fn gi_mesh_input<R: Read + Seek>(
         per_vertex,
         warnings: inputs.warnings,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_halved_page_is_the_mean_of_each_two_by_two() {
+        // 3 by 2: the odd last column pairs with itself.
+        let mip = input::Mip {
+            level: 0,
+            width: 3,
+            height: 2,
+            retail: vec![[0, 0, 0], [4, 8, 12], [100, 0, 0], [8, 0, 4], [0, 4, 0], [200, 0, 0]],
+            alpha: vec![0, 4, 255, 8, 0, 255],
+        };
+        let half = halve(&mip);
+        assert_eq!((half.level, half.width, half.height), (1, 2, 1));
+        assert_eq!(half.retail, vec![[3, 3, 4], [150, 0, 0]]);
+        assert_eq!(half.alpha, vec![3, 255]);
+    }
 }
