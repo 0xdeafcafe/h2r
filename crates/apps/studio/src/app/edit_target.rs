@@ -14,10 +14,11 @@
 //! tag it has changed are the document's, so undoing to the file's bytes
 //! removes them.
 //!
-//! Without a target, field writes stay in the document. Structural edits ask for one: the window's change is
-//! held, the picker offers the local packages and **New package...**, and
-//! the choice sets the target and runs the held change. The agent API
-//! answers `NO_TARGET` instead of asking.
+//! Without a target, edits to the map's tags go to the local package
+//! `scratch` (`App::patch_package`), made on the first write and named in
+//! the global bar all the same; nothing asks first. Saving an item (a
+//! variant, a script, a voice line) with no target still asks for a package
+//! in the picker, and the agent API answers `NO_TARGET` for those.
 use std::collections::{BTreeMap, BTreeSet};
 
 use ::workspace::TagEdit;
@@ -105,15 +106,6 @@ pub fn slug_of(name: &str) -> String {
     }
 }
 
-fn needs_target(action: &TagAction) -> bool {
-    matches!(
-        action,
-        TagAction::SetPhysicsShape { .. }
-            | TagAction::Block { .. }
-            | TagAction::ResizeData { .. }
-    )
-}
-
 impl App {
     /// Make edits go to the edit target: the Studio's setting.
     pub fn edits_to_target(&mut self) {
@@ -125,11 +117,10 @@ impl App {
         package_doc::target(&self.data_root())
     }
 
-    /// Why an edit cannot be made: with the target on and none set. An open
-    /// project build has its edit file for a target.
+    /// Why an edit cannot be made. An edit with no write target goes to the
+    /// local `scratch` package, so there is none.
     pub fn edit_refusal(&self) -> Option<&'static str> {
-        (self.edits.armed && self.edit_target().is_none())
-            .then_some(NO_TARGET)
+        None
     }
 
     /// The local packages the picker lists: `(id, name)`.
@@ -143,16 +134,11 @@ impl App {
             .collect()
     }
 
-    /// A change of the tag editor on its way in: held and the picker
-    /// opened when there is no target, else handed back to run.
+    /// A change of the tag editor on its way in: handed back to run. With no
+    /// write target it is written to `scratch` (`App::patch_package`); no
+    /// picker is asked first.
     pub(super) fn gate_tag_action(&mut self, action: TagAction) -> Option<TagAction> {
-        if !needs_target(&action) || self.edit_refusal().is_none() {
-            return Some(action);
-        }
-        self.edits.held = Some(action);
-        self.edits.picker.get_or_insert_with(Picker::default);
-        self.error(NO_TARGET);
-        None
+        Some(action)
     }
 
     pub(super) fn hold_target_save(&mut self, action: Action) {
@@ -186,6 +172,7 @@ impl App {
         let set = picked.and_then(|id| package_doc::edit_target(&data, Some(id.as_str()), false).map(|_| id));
         match set {
             Ok(id) => {
+                self.packages_changed();
                 self.edits.picker = None;
                 self.info(format!("edits go to {id}"));
                 if let Some(save) = self.edits.held_save.take() {
@@ -216,12 +203,10 @@ impl App {
         if !self.tags.is_open() || !self.edits.armed {
             return;
         }
-        let (Some(id), Some(map)) = (
-            self.edit_target(),
-            self.session.map_name().map(str::to_owned),
-        ) else {
+        let Some(map) = self.session.map_name().map(str::to_owned) else {
             return;
         };
+        let id = self.patch_package(None);
         let now = self.doc_lines();
         let mut list = match self.patches_read(&id) {
             Ok(list) => list,

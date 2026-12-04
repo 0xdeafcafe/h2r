@@ -7,9 +7,8 @@
 use std::path::{Path, PathBuf};
 
 use super::*;
-use crate::app::edit_target::NO_TARGET;
 use crate::app::tag_tests::{app as tags_app, weap_id};
-use crate::app::{EditChoice, package_doc};
+use crate::app::package_doc;
 
 fn weap_ref(app: &App) -> String {
     let t = app.tags.tag(weap_id()).unwrap();
@@ -158,19 +157,26 @@ fn field_patch_add_preserves_each_scope_without_an_edit_target() {
 }
 
 #[test]
-fn structural_edits_still_ask_for_a_target() {
-    let t = Temp::new("structural-target");
+fn an_edit_with_no_write_target_goes_to_scratch_and_asks_nothing() {
+    let t = Temp::new("scratch-target");
     let mut app = open(&t, false);
-    let tag = weap_ref(&app);
-    let error = Api::new().call(&mut app, m::TAG_BLOCK_REMOVE,
-        json!({"tag": tag, "path": "parts", "index": 0})).unwrap_err();
-    assert_eq!(error.code, code::NO_TARGET);
-    assert_eq!(error.message, NO_TARGET);
-    let action = crate::app::tag_api::block(&app.tags, weap_id(), "parts", crate::app::BlockOp::Remove(0)).unwrap();
-    app.dispatch(Action::Tag(action));
-    assert!(app.edits.picker.is_some());
-    app.dispatch(Action::ChooseEditTarget(EditChoice::Cancel));
-    assert!(!app.tags.has_edits());
+    assert!(app.edit_refusal().is_none());
+    assert_eq!(app.patch_package(None), "scratch");
+    window_set_speed(&mut app, 4.0);
+    assert!(app.edits.picker.is_none(), "nothing was asked");
+    assert!(app.edit_target().is_none());
+    let scratch = app.data_root().join("packages/scratch/patches.yaml");
+    let list = ::workspace::patches::parse(&read(&scratch)).unwrap();
+    assert_eq!(list.len(), 1, "{list:?}");
+    assert_eq!(list[0].tag, weap_ref(&app));
+    // The guard: the value the file held, so a map that holds another keeps it.
+    assert!(list[0].set[0].from.is_some(), "{:?}", list[0].set[0]);
+    assert_eq!(list[0].set[0].value.as_f64(), Some(4.0));
+    // The API takes the same edit without NO_TARGET.
+    api_set_speed(&mut app, 6.0).unwrap();
+    let list = ::workspace::patches::parse(&read(&scratch)).unwrap();
+    assert_eq!(list[0].set[0].value.as_f64(), Some(6.0));
+    assert!(list[0].set[0].from.is_some());
 }
 
 #[test]

@@ -384,11 +384,8 @@ pub fn fields(
     if let Some(map) = app.shown_map_name().or_else(|| app.session.map_name()) {
         ui.label_text("Reading from", map);
         if app.browsing().is_none() {
-            if let Some(package) = app.edit_target() {
-                ui.text_wrapped(format!("Field edits go to {package} as patches for {map}: the Patches list rescopes them."));
-            } else {
-                ui.text_wrapped("Choose a local package when you make your first field edit.");
-            }
+            let package = app.patch_package(None);
+            ui.text_wrapped(format!("Field edits go to {package} as patches for {map}: the Patches list rescopes them."));
         }
     }
     if let Some(_history) = ui.tree_node("History") {

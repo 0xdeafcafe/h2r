@@ -336,6 +336,14 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             call(api, app, m::TAG_SET, json!({"tag":"weap", "path":"speed", "value":4.0}));
         }
         m::PACKAGE_EXPORT => c(m::PACKAGE_NEW, json!({"id": "export-example", "name": "Export example"})),
+        // An archive of a package this data root does not have.
+        m::PACKAGE_IMPORT_CHECK | m::PACKAGE_IMPORT => {
+            call(api, app, m::PACKAGE_NEW, json!({"id": "import-example", "name": "Import example"}));
+            let out = t.path("out/import-example.h2pkg");
+            call(api, app, m::PACKAGE_EXPORT, json!({"id": "import-example", "out": out}));
+            std::fs::remove_dir_all(t.path("data/packages/import-example")).unwrap();
+            app.packages_changed();
+        }
         n if n.starts_with("package.") => {
             // The invented package `kit-test`, and the file its example adds.
             let dir = t.path("data/packages/kit-test");

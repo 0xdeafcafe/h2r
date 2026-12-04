@@ -174,7 +174,18 @@ impl Walk<'_> {
                     };
                     let value = tag_api::value_of(self.doc, self.tag, at, f, &bytes);
                     match SetLine::from_json(&label, &value) {
-                        Ok(line) => self.sets.push(line),
+                        Ok(mut line) => {
+                            // The guard: the value the file holds, which the
+                            // line replaces. A map that holds another value
+                            // keeps it (`workspace::edits::guard`).
+                            line.from = self
+                                .doc
+                                .read_source(self.tag, a, w)
+                                .map(|then| tag_api::value_of(self.doc, self.tag, at, f, then))
+                                .and_then(|v| SetLine::from_json(&label, &v).ok())
+                                .map(|l| l.value);
+                            self.sets.push(line);
+                        }
                         Err(why) => self.skip(&label, &why),
                     }
                 }

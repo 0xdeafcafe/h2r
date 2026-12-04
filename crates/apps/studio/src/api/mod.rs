@@ -389,9 +389,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::PACKAGE_ENABLE,
-        "Switch a package on or off in <data>/packages/set.toml. `core` and `ui` are always on: turning one off is refused by name. The answer lists the packages the change leaves out because they require this one",
+        "Switch a package on or off in <data>/packages/set.toml. `core` and `ui` are always on: turning one off is refused by name. The answer lists the packages the change leaves out because they require this one, and `effect`: the maps the package's patches reach and how many are `live` and how many `reload`. The running game keeps what it has until its map is reloaded, so each of those patches waits (`package.stack` `waiting`)",
         r#"{"id":"string","on":"boolean"}"#,
-        r#"{"id":"string","on":"boolean","off":"[string]","left_out":"[{package,why}]","order":"[string]"}"#,
+        r#"{"id":"string","on":"boolean","off":"[string]","left_out":"[{package,why}]","order":"[string]","effect":"{live,reload,maps}"}"#,
         r#"{"id":"kit-test","on":false}"#,
     ),
     def(
@@ -424,10 +424,38 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::PACKAGE_EXPORT,
-        "Export a local package manifest, lock, and named files to a new folder",
+        "Export a local package manifest, lock, and named files to a new folder; an `out` that ends in `.h2pkg` is one archive file instead (its manifest, lock, patch list and named files: text and our own sources, a few KB), written outside any Git checkout and replaced if it is there. Refused for a file a package may not hold or a file the tag store holds",
         r#"{"id":"string","out":"string"}"#,
-        r#"{"id":"string","out":"string","files":"integer"}"#,
+        r#"{"id":"string","out":"string","files":"integer","bytes?":"integer"}"#,
         r#"{"id":"export-example","out":"$OUT/export-example"}"#,
+    ),
+    def(
+        m::PACKAGE_STACK,
+        "The package stack of the global bar: every package in load order (the ones that are on first, then those that are off) with its switch, why it is off, whether it is built in, always on or the write target, and how many of its patches are on; the fields two packages set over maps they share (`overrides`: the later package wins, the loser is named on both patches); and the changes the running game does not have until its map is reloaded (`waiting`: a package or patch turned on or off, or a patch that is `reload`). `write_target` is the package edits go to, `scratch` when none is chosen",
+        "{}",
+        r#"{"write_target":"string","packages":"[{id,name,on,why,builtin,always_on,target,patches:{on,total}}]","overrides":"[{tag,path,winner:{package,patch},loser:{package,patch}}]","waiting":"[{package,patch,effect}]","waiting_count":"integer"}"#,
+        "{}",
+    ),
+    def(
+        m::PACKAGE_MOVE,
+        "Move a package `by` places in the load order (negative: earlier; later packages win a field). An order that puts a package before one it requires is REFUSED naming both. The answer is `package.order`'s with `effect`: the maps the package's patches reach, how many are `live` and how many `reload`; each waits on a reload of the map",
+        r#"{"id":"string","by":"integer"}"#,
+        r#"{"order":"[string]","loaded":"[string]","left_out":"[{package,why}]","effect":"{live,reload,maps}"}"#,
+        r#"{"id":"kit-test","by":-1}"#,
+    ),
+    def(
+        m::PACKAGE_IMPORT_CHECK,
+        "Read a `.h2pkg` and say what turning it on would do, writing nothing (the preflight): the package, the patches that apply, are skipped by their guard (`skipped`: map, patch, the value the map holds) or lack their tag (`lacking`) over this tree's maps, the packages it requires that are not here, and whether it replaces a package of that id. REFUSED for a file that is not an archive, fails a hash, holds a path out of the package or a kind a package may not hold, has a lock that is not for its files, a patch list that does not read, or an id that is a built-in package. The archive then waits for `package.import`",
+        r#"{"path":"string"}"#,
+        r#"{"path":"string","package":"{id,name,files,patches,requires,exists}","summary":"string","tree":"boolean","patches":"integer","maps_applied":"integer","skipped":"[{map,patch,why}]","lacking":"[{map,patch}]","requires_missing":"[string]","replaces":"boolean"}"#,
+        r#"{"path":"$OUT/import-example.h2pkg"}"#,
+    ),
+    def(
+        m::PACKAGE_IMPORT,
+        "Write the archive `package.import.check` read as a local package. It is off in the set until `package.enable` turns it on. A package of the same id is replaced only with `replace`. With the tree's maps present its patches are built again over them (`relower` says when that failed)",
+        r#"{"path?":"string","replace?":"boolean"}"#,
+        r#"{"id":"string","name":"string","on":"boolean","dir":"string","relower?":"string"}"#,
+        r#"{"path":"$OUT/import-example.h2pkg"}"#,
     ),
     def(
         m::PROBLEMS_LIST,
@@ -489,7 +517,7 @@ pub const METHODS: &[MethodDef] = &[
         m::CHAIN_GET,
         "The chain (docs/apps/studio/frame.md, \"Chain\"): Here (the open level, or none) then each hop with its chip, bench lens, selection and edit scope; `cursor` is the link whose bench shows (null: Here alone). Chips carry no reach until the Index is ready; the global bar's parts are under `global`",
         "{}",
-        r#"{"here":"{map|null}","links":"[{index,address,chip,lens,selection,scope}]","cursor":"integer|null","bench":"{index,address,chip,lens,selection,scope,edit_strip}|null","can_back":"boolean","can_forward":"boolean","global":"{edit_target,package_default,game}"}"#,
+        r#"{"here":"{map|null}","links":"[{index,address,chip,lens,selection,scope}]","cursor":"integer|null","bench":"{index,address,chip,lens,selection,scope,edit_strip}|null","can_back":"boolean","can_forward":"boolean","global":"{edit_target,package_default,write_target,waiting,game}"}"#,
         "{}",
     ),
     def(

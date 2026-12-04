@@ -410,3 +410,41 @@ fn maps_come_from_the_apis_words() {
     assert!(patches::maps_from_json(&json!([])).is_err());
     assert!(patches::maps_from_json(&json!("everywhere")).is_err());
 }
+
+#[test]
+fn a_preflight_counts_the_maps_a_guard_holds_on_and_the_ones_it_skips() {
+    use crate::patches::preflight;
+    let w = world();
+    let held = vec![
+        Patch::set("p-0001", BR, names(&["lockout", "midship"]), line(Some(8.0), 10.0)),
+        Patch::set("p-0002", BR, names(&["lockout"]), line(None, 11.0)),
+    ];
+    let p = preflight(&held, &w, &mut guard).unwrap();
+    assert_eq!(p.summary, "2 patches, 2 maps, every guard holds");
+    assert!(p.skipped.is_empty() && p.lacking.is_empty());
+
+    let mixed = vec![patch("p-0001", names(&["lockout", "05a", "05b", "zanzibar"]))];
+    let p = preflight(&mixed, &w, &mut guard).unwrap();
+    assert_eq!(p.maps_applied, 1);
+    assert_eq!(
+        p.skipped,
+        [
+            ("05a".to_owned(), "p-0001".to_owned(), "was 6.0".to_owned()),
+            ("05b".to_owned(), "p-0001".to_owned(), "was 6.0".to_owned()),
+        ]
+    );
+    assert_eq!(p.lacking, [("zanzibar".to_owned(), "p-0001".to_owned())]);
+    assert_eq!(
+        p.summary,
+        "1 patch, 1 map, skipped 05a, 05b: was 6.0, the tag is not in 1 map"
+    );
+}
+
+#[test]
+fn a_preflight_leaves_off_patches_out_of_the_counts() {
+    use crate::patches::preflight;
+    let mut off = patch("p-0001", Maps::default());
+    off.on = false;
+    let p = preflight(&[off, patch("p-0002", names(&["lockout"]))], &world(), &mut guard).unwrap();
+    assert_eq!((p.patches, p.off, p.maps_applied), (1, 1, 1));
+}

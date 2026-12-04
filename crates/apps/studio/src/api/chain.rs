@@ -79,6 +79,9 @@ fn get(app: &mut App) -> Value {
             "edit_target": app.edit_target(),
             // Edits with no package chosen go to `scratch`.
             "package_default": "scratch",
+            // The package edits go to now, `scratch` named when none is chosen.
+            "write_target": app.patch_package(None),
+            "waiting": app.waiting_count(),
             "game": app.pairing.link.as_ref().map(|l| l.text.clone()),
         },
     })

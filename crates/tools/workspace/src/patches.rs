@@ -652,6 +652,69 @@ pub fn lower(
     Ok((out, receipt))
 }
 
+// ---- the preflight of a package that was sent ---------------------------------
+
+/// What a package's patches would do over a tree's maps, before the package
+/// is turned on (docs/apps/studio/tag-workspace.md, "Packages"): per map the
+/// patches that apply, skip (their guard fails) or lack their tag.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Preflight {
+    /// Patches that are on.
+    pub patches: usize,
+    /// Patches that are off.
+    pub off: usize,
+    /// Maps at least one patch applies to.
+    pub maps_applied: usize,
+    /// Maps where a guard fails: `(map, patch, why)`.
+    pub skipped: Vec<(String, String, String)>,
+    /// Maps that lack a tag a patch names: `(map, patch)`.
+    pub lacking: Vec<(String, String)>,
+    pub receipt: Receipt,
+    /// `2 patches, 14 maps, every guard holds`.
+    pub summary: String,
+}
+
+/// `list` over `world`: the receipt of what each map would get, in words.
+pub fn preflight(list: &[Patch], world: &World, guard: &mut Guard<'_>) -> Result<Preflight, String> {
+    let (_, receipt) = lower(list, world, guard)?;
+    let on = list.iter().filter(|p| p.on).count();
+    let maps_applied = receipt.maps.values().filter(|m| !m.applies.is_empty()).count();
+    let mut skipped = Vec::new();
+    let mut lacking = Vec::new();
+    for (map, r) in &receipt.maps {
+        for s in &r.skips {
+            skipped.push((map.clone(), s.patch.clone(), s.why.clone()));
+        }
+        for id in &r.lacks {
+            lacking.push((map.clone(), id.clone()));
+        }
+    }
+    let count = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    let mut summary = format!("{}, {}", count(on, "patch", "patches"), count(maps_applied, "map", "maps"));
+    if skipped.is_empty() {
+        summary.push_str(", every guard holds");
+    } else {
+        let mut names: Vec<&str> = skipped.iter().map(|(m, _, _)| m.as_str()).collect();
+        names.dedup();
+        let (_, _, why) = &skipped[0];
+        summary.push_str(&format!(", skipped {}: {why}", names.join(", ")));
+    }
+    if !lacking.is_empty() {
+        let mut names: Vec<&str> = lacking.iter().map(|(m, _)| m.as_str()).collect();
+        names.dedup();
+        summary.push_str(&format!(", the tag is not in {}", count(names.len(), "map", "maps")));
+    }
+    Ok(Preflight {
+        patches: on,
+        off: list.len() - on,
+        maps_applied,
+        skipped,
+        lacking,
+        receipt,
+        summary,
+    })
+}
+
 // ---- the window's journal -------------------------------------------------
 
 /// The window's edit lines for the tags it changed this session
