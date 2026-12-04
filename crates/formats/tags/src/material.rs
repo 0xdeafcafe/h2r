@@ -358,6 +358,79 @@ pub struct DrawnShader {
     pub inputs: EngineInputs,
 }
 
+/// The nine Halo 1 shader tag groups. A material is Halo 1's by its tag
+/// group alone (docs/rewrites/native-render/h1-shaders.md, "The nine
+/// groups"); the Xbox type word at `+0x24` is never read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum H1Group {
+    Senv,
+    Soso,
+    Sotr,
+    Schi,
+    Scex,
+    Swat,
+    Sgla,
+    Smet,
+    Spla,
+}
+
+impl H1Group {
+    /// The nine, in the page's table order.
+    pub const ALL: [H1Group; 9] = [
+        H1Group::Senv, H1Group::Soso, H1Group::Sotr, H1Group::Schi, H1Group::Scex,
+        H1Group::Swat, H1Group::Sgla, H1Group::Smet, H1Group::Spla,
+    ];
+
+    pub const fn fourcc(self) -> FourCC {
+        FourCC(match self {
+            H1Group::Senv => *b"senv",
+            H1Group::Soso => *b"soso",
+            H1Group::Sotr => *b"sotr",
+            H1Group::Schi => *b"schi",
+            H1Group::Scex => *b"scex",
+            H1Group::Swat => *b"swat",
+            H1Group::Sgla => *b"sgla",
+            H1Group::Smet => *b"smet",
+            H1Group::Spla => *b"spla",
+        })
+    }
+
+    /// The group a tag group names, or `None` for any other (a Halo 2
+    /// group never maps to one).
+    pub fn from_fourcc(group: FourCC) -> Option<H1Group> {
+        Self::ALL.into_iter().find(|g| g.fourcc() == group)
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            H1Group::Senv => "senv",
+            H1Group::Soso => "soso",
+            H1Group::Sotr => "sotr",
+            H1Group::Schi => "schi",
+            H1Group::Scex => "scex",
+            H1Group::Swat => "swat",
+            H1Group::Sgla => "sgla",
+            H1Group::Smet => "smet",
+            H1Group::Spla => "spla",
+        }
+    }
+
+    /// Whether the group draws in the transparents (everything but `senv`
+    /// and `soso`).
+    pub const fn transparent(self) -> bool {
+        !matches!(self, H1Group::Senv | H1Group::Soso)
+    }
+}
+
+/// What a material's shader tag draws as: Halo 2's translated programs, or
+/// one of Halo 1's nine groups ([`ShaderLibrary::drawn`]). This is the one
+/// place a tag's group is tested.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Drawn {
+    Translated(DrawnShader),
+    Halo1 { group: H1Group, tag: TagId },
+}
+
 /// A selected tag binding and its position within the layer.
 pub struct SelectedImplementation {
     /// Ordered fixed render-state setters when resolving over live state.
@@ -705,6 +778,21 @@ impl ShaderLibrary {
         self.select(shader.template.id, shader.compiled()?, selection, inputs, state)
     }
 
+    /// The Halo 1 group of the tag `id`, when it is one of the nine.
+    pub fn h1_group(&self, id: TagId) -> Option<H1Group> {
+        self.group_of(id).and_then(H1Group::from_fourcc)
+    }
+
+    /// What a material's shader tag draws as: a Halo 1 group by its tag
+    /// group alone, else [`Self::drawn_shader`]. A Halo 2 tag never takes
+    /// the Halo 1 arm and a Halo 1 tag never takes the translated one.
+    pub fn drawn(&self, id: TagId) -> Result<Drawn> {
+        match self.h1_group(id) {
+            Some(group) => Ok(Drawn::Halo1 { group, tag: id }),
+            None => self.drawn_shader(id).map(Drawn::Translated),
+        }
+    }
+
     /// What the shader begin draws for the tag `id`: a `shad`, or the
     /// particle tags a particle draw passes in its place
     /// ([`DrawnShader`]).
@@ -727,6 +815,7 @@ impl ShaderLibrary {
                 let postprocess = ShaderPostprocess::decode_particle(&self.meta, self.address(id, PRT3)?)?;
                 Ok(DrawnShader { shader: id, template: postprocess.template, postprocess, inputs: EngineInputs::default() })
             }
+            Some(g) if H1Group::from_fourcc(g).is_some() => Err(Error::Invalid("tag is a Halo 1 shader (ShaderLibrary::drawn)")),
             Some(_) => Err(Error::Invalid("tag is not a shader or a particle")),
             None => Err(Error::Invalid("tag reference does not resolve")),
         }

@@ -55,6 +55,8 @@ timeline = { path = "../../runtime/timeline" }
 gfx = { path = "../../platform/gfx" }
 pollster = "1"
 xiso.workspace = true
+# Validates the Halo 1 family's WGSL without a device (tests/h1_foundation.rs).
+naga = { version = "30", features = ["wgsl-in"] }
 
 [[test]]
 name = "it"

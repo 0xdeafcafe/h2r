@@ -1514,6 +1514,14 @@ fn load_ready(
     let covered = native.len() + absent_opaque.len();
     let prepared_parts = out.parts;
     let palettized = out.palettized;
+    let h1_looks = out.h1_looks;
+    if !h1_looks.is_empty() && hooks::native_verbose() {
+        let mut by_group = BTreeMap::<&str, usize>::new();
+        for look in h1_looks.values() {
+            *by_group.entry(look.group.name()).or_default() += 1;
+        }
+        logging::info!(target: "native_world", "{} BSP {}: {} materials name Halo 1 shader groups: {by_group:?}", key.map, key.index, h1_looks.len());
+    }
     let rigid_refused = out.rigid_refused;
     let (programs, mut stage_images, refused) = (out.programs, out.images, out.refused);
     let accepts = |d: &WorldDraw| prepared_parts.contains(&(d.owner, d.part));
@@ -1878,6 +1886,9 @@ struct Programs {
     rigid_refused: Refused,
     /// Materials with a palettized stage bitmap.
     palettized: Vec<u16>,
+    /// The materials whose shader tag is one of Halo 1's nine groups, by
+    /// the look the family gives them (never in `programs`).
+    h1_looks: HashMap<u16, native_render::h1::look::H1Look>,
 }
 
 /// The world's layer-3 programs, the parts that supply their inputs
@@ -1906,6 +1917,7 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
         refused,
         rigid_refused,
         palettized,
+        h1_looks,
     } = &mut out;
     let placed: HashSet<u16> = world
         .draws
@@ -1934,6 +1946,17 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
             refused.entry("no layer 3 material slot".into()).or_default().push(m);
             continue;
         };
+        // A Halo 1 shader tag by its group alone (h1-shaders.md): its look
+        // is the family's, never a translated program. Until the look is
+        // bound to the world pass the guest keeps the parts, said by name.
+        if let Ok(tags::material::Drawn::Halo1 { group, tag }) = lib.drawn(shader) {
+            let look = native_render::h1::look::placeholder(group, tag, native_render::h1::look::Origin::World, false);
+            refused.entry(format!("halo 1 {}: family look ({:?}) not yet bound to the world pass", group.name(), look.family))
+                .or_default()
+                .push(m);
+            h1_looks.insert(m, look);
+            continue;
+        }
         // An animated pass compiles at clock 0 and keeps its animation,
         // sampled at the render clock each frame (`GpuWorld::animate_selection`).
         if let Ok(instance) = lib.shader(shader)
