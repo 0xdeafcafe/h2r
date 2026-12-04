@@ -4,6 +4,59 @@
 
 use crate::context::GfxContext;
 
+/// Where a pipelined buffer read puts its rows instead of a `Vec`: the
+/// caller's own destination (a video encoder's pool buffer), written on
+/// the readback worker straight from the mapped bytes.
+pub trait RowSink: Send {
+    /// Takes the mapped bytes of a read of a picture of `size`. `true`:
+    /// the rows are written, and the answer carries an empty `Vec`.
+    /// `false`: the sink could not take them (a size it was not made
+    /// for, no free buffer); the worker copies them to a `Vec` as if
+    /// there were no sink.
+    fn take(&mut self, mapped: &[u8], size: (u32, u32)) -> bool;
+}
+
+/// Copies `rows` rows of `row_bytes` from `src` (rows `src_stride` apart)
+/// to `dst` (rows `dst_stride` apart). Both strides are at least
+/// `row_bytes`, and each slice holds its last row; the whole block is one
+/// copy when both strides equal the row.
+pub fn copy_strided(src: &[u8], src_stride: usize, dst: &mut [u8], dst_stride: usize, row_bytes: usize, rows: usize) -> Result<(), String> {
+    if rows == 0 || row_bytes == 0 {
+        return Ok(());
+    }
+    if src_stride < row_bytes || dst_stride < row_bytes {
+        return Err(format!("a stride of {src_stride} or {dst_stride} is under the {row_bytes} byte row"));
+    }
+    let (src_need, dst_need) = ((rows - 1) * src_stride + row_bytes, (rows - 1) * dst_stride + row_bytes);
+    if src.len() < src_need || dst.len() < dst_need {
+        return Err(format!("{} source and {} destination bytes for {rows} rows of {row_bytes}", src.len(), dst.len()));
+    }
+    if src_stride == row_bytes && dst_stride == row_bytes {
+        dst[..row_bytes * rows].copy_from_slice(&src[..row_bytes * rows]);
+        return Ok(());
+    }
+    for row in 0..rows {
+        dst[row * dst_stride..][..row_bytes].copy_from_slice(&src[row * src_stride..][..row_bytes]);
+    }
+    Ok(())
+}
+
+/// Writes a tightly packed NV12 picture of `size` (even sides: the luma
+/// plane, then the interleaved chroma at half the rows) into two planes
+/// whose rows are `luma_stride` and `chroma_stride` apart.
+pub fn copy_nv12(mapped: &[u8], size: (u32, u32), luma: &mut [u8], luma_stride: usize, chroma: &mut [u8], chroma_stride: usize) -> Result<(), String> {
+    let (w, h) = (size.0 as usize, size.1 as usize);
+    if w == 0 || h == 0 || w % 2 != 0 || h % 2 != 0 {
+        return Err(format!("NV12 of {w}x{h}"));
+    }
+    if mapped.len() < w * h * 3 / 2 {
+        return Err(format!("{} NV12 bytes for {w}x{h}", mapped.len()));
+    }
+    let (y, uv) = mapped.split_at(w * h);
+    copy_strided(y, w, luma, luma_stride, w, h)?;
+    copy_strided(uv, w, chroma, chroma_stride, w, h / 2)
+}
+
 /// Copies one aspect of a 2D texture's base level to the CPU as tightly
 /// packed rows of `bytes_per_pixel` bytes.
 ///
@@ -143,6 +196,8 @@ struct PipelinedJob {
     padded: usize,
     unpadded: usize,
     rows: usize,
+    /// The destination of the rows, and the size they are a picture of.
+    sink: Option<(Box<dyn RowSink>, (u32, u32))>,
     answer: PipelinedAnswer,
 }
 
@@ -209,7 +264,7 @@ impl PipelinedReader {
                 let mut at = 0;
                 while at < pending.len() {
                     let outcome = match pending[at].mapped.try_recv() {
-                        Ok(Ok(())) => Some(copy_rows(&pending[at])),
+                        Ok(Ok(())) => Some(copy_rows(&mut pending[at])),
                         Ok(Err(e)) => Some(Err(e.to_string())),
                         Err(mpsc::TryRecvError::Disconnected) => Some(Err("the readback mapping was dropped".into())),
                         Err(mpsc::TryRecvError::Empty) if pending[at].started.elapsed() > Duration::from_secs(5) => {
@@ -306,7 +361,7 @@ impl PipelinedReader {
             wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
         );
         let index = ctx.queue.submit([enc.finish()]);
-        self.queue(ctx, seq, tag, buffer, index, padded as usize, unpadded as usize, h as usize, answer);
+        self.queue(ctx, seq, tag, buffer, index, padded as usize, unpadded as usize, h as usize, None, answer);
     }
 
     /// [`Self::start`] for a buffer (`COPY_SRC`) the caller's own pass
@@ -318,12 +373,28 @@ impl PipelinedReader {
 
     /// [`Self::start_buffer`] with a pose `tag` ([`Self::start_tagged`]).
     pub fn start_buffer_tagged(&self, ctx: &crate::context::GfxContext, source: &wgpu::Buffer, bytes: u64, tag: u64, answer: PipelinedAnswer) {
+        self.start_buffer_into(ctx, source, bytes, tag, None, answer);
+    }
+
+    /// [`Self::start_buffer_tagged`] with the rows written by `sink` (and
+    /// the `size` of the picture they are) on the worker, straight from
+    /// the mapped bytes, when it takes them: the answer then carries an
+    /// empty `Vec`. A sink that declines leaves the rows in the `Vec`.
+    pub fn start_buffer_into(
+        &self,
+        ctx: &crate::context::GfxContext,
+        source: &wgpu::Buffer,
+        bytes: u64,
+        tag: u64,
+        sink: Option<(Box<dyn RowSink>, (u32, u32))>,
+        answer: PipelinedAnswer,
+    ) {
         let Some((seq, answer)) = self.admit(tag, answer) else { return };
         let buffer = self.staging(ctx, bytes);
         let mut enc = ctx.device.create_command_encoder(&Default::default());
         enc.copy_buffer_to_buffer(source, 0, &buffer, 0, bytes);
         let index = ctx.queue.submit([enc.finish()]);
-        self.queue(ctx, seq, tag, buffer, index, bytes as usize, bytes as usize, 1, answer);
+        self.queue(ctx, seq, tag, buffer, index, bytes as usize, bytes as usize, 1, sink, answer);
     }
 
     /// A staging buffer of `bytes`, reused when one is free; buffers of
@@ -345,7 +416,7 @@ impl PipelinedReader {
 
     /// Hands a submitted copy into `buffer` to the worker.
     #[allow(clippy::too_many_arguments)]
-    fn queue(&self, ctx: &crate::context::GfxContext, seq: u64, tag: u64, buffer: wgpu::Buffer, index: wgpu::SubmissionIndex, padded: usize, unpadded: usize, rows: usize, answer: PipelinedAnswer) {
+    fn queue(&self, ctx: &crate::context::GfxContext, seq: u64, tag: u64, buffer: wgpu::Buffer, index: wgpu::SubmissionIndex, padded: usize, unpadded: usize, rows: usize, sink: Option<(Box<dyn RowSink>, (u32, u32))>, answer: PipelinedAnswer) {
         let (tx, mapped) = std::sync::mpsc::channel();
         let seen = self.observer.clone().filter(|_| tag != 0);
         if let Some(observer) = &seen {
@@ -358,7 +429,7 @@ impl PipelinedReader {
             }
             let _ = tx.send(r);
         });
-        let job = PipelinedJob { seq, buffer, index, mapped, started: std::time::Instant::now(), padded, unpadded, rows, answer };
+        let job = PipelinedJob { seq, buffer, index, mapped, started: std::time::Instant::now(), padded, unpadded, rows, sink, answer };
         if let Err(gone) = self.jobs.send(job) {
             let job = gone.0;
             self.ring
@@ -372,13 +443,25 @@ impl PipelinedReader {
 
 /// Copies the mapped rows out, without their padding.
 #[cfg(not(target_arch = "wasm32"))]
-fn copy_rows(job: &PipelinedJob) -> Result<Vec<u8>, String> {
+fn copy_rows(job: &mut PipelinedJob) -> Result<Vec<u8>, String> {
     let data = job.buffer.slice(..).get_mapped_range().map_err(|e| e.to_string())?;
-    let mut out = Vec::with_capacity(job.unpadded * job.rows);
-    for row in data.chunks(job.padded).take(job.rows) {
-        out.extend_from_slice(&row[..job.unpadded]);
+    Ok(deliver(&data, job.padded, job.unpadded, job.rows, job.sink.take()))
+}
+
+/// The mapped bytes as the answer's rows: handed to the sink when it takes
+/// them (an empty `Vec`), else copied out without their padding.
+#[cfg(not(target_arch = "wasm32"))]
+fn deliver(data: &[u8], padded: usize, unpadded: usize, rows: usize, sink: Option<(Box<dyn RowSink>, (u32, u32))>) -> Vec<u8> {
+    if let Some((mut sink, size)) = sink
+        && sink.take(data, size)
+    {
+        return Vec::new();
     }
-    Ok(out)
+    let mut out = Vec::with_capacity(unpadded * rows);
+    for row in data.chunks(padded).take(rows) {
+        out.extend_from_slice(&row[..unpadded]);
+    }
+    out
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -484,5 +567,64 @@ mod pipelined_tests {
         assert_eq!((first.0, first.1.unwrap()), (9, vec![1; 64]));
         assert_eq!(second.0, 5);
         assert!(second.1.is_err());
+    }
+
+    struct Landing {
+        seen: std::sync::Arc<std::sync::Mutex<Vec<(usize, (u32, u32))>>>,
+        accept: bool,
+    }
+
+    impl RowSink for Landing {
+        fn take(&mut self, mapped: &[u8], size: (u32, u32)) -> bool {
+            self.seen.lock().unwrap().push((mapped.len(), size));
+            self.accept
+        }
+    }
+
+    /// A sink that takes the mapped bytes leaves the answer empty and sees
+    /// the whole read; one that declines leaves the rows in the `Vec`.
+    #[test]
+    fn a_sink_takes_the_mapped_bytes_or_the_rows_stay_in_the_vec() {
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let data: Vec<u8> = (0..24).collect();
+        let sink = |accept| Some((Box::new(Landing { seen: seen.clone(), accept }) as Box<dyn RowSink>, (4, 4)));
+        assert!(deliver(&data, 24, 24, 1, sink(true)).is_empty());
+        assert_eq!(deliver(&data, 24, 24, 1, sink(false)), data);
+        assert_eq!(deliver(&data, 24, 24, 1, None), data);
+        assert_eq!(*seen.lock().unwrap(), vec![(24, (4, 4)), (24, (4, 4))]);
+    }
+
+    /// Padded rows lose their padding when no sink takes them.
+    #[test]
+    fn rows_without_a_sink_lose_their_padding() {
+        assert_eq!(deliver(&[1, 2, 9, 9, 3, 4, 9, 9], 4, 2, 2, None), vec![1, 2, 3, 4]);
+    }
+
+    /// Rows go to a destination with a wider stride, leaving its padding
+    /// alone; equal strides are one block copy; a short slice is an error.
+    #[test]
+    fn rows_copy_between_strides() {
+        let src = [1u8, 2, 3, 4, 5, 6];
+        let mut wide = [0u8; 10];
+        copy_strided(&src, 3, &mut wide, 5, 3, 2).unwrap();
+        assert_eq!(wide, [1, 2, 3, 0, 0, 4, 5, 6, 0, 0]);
+        let mut tight = [0u8; 6];
+        copy_strided(&src, 3, &mut tight, 3, 3, 2).unwrap();
+        assert_eq!(tight, src);
+        let mut short = [0u8; 7];
+        assert!(copy_strided(&src, 3, &mut short, 5, 3, 2).is_err());
+        assert!(copy_strided(&src, 2, &mut tight, 3, 3, 2).is_err());
+    }
+
+    /// An NV12 picture lands in its two planes at their own strides.
+    #[test]
+    fn nv12_lands_in_planes_with_their_strides() {
+        let mapped: Vec<u8> = (1..=12).collect(); // 4x2: luma 8, chroma 4
+        let (mut luma, mut chroma) = ([0u8; 12], [0u8; 6]);
+        copy_nv12(&mapped, (4, 2), &mut luma, 6, &mut chroma, 6).unwrap();
+        assert_eq!(luma, [1, 2, 3, 4, 0, 0, 5, 6, 7, 8, 0, 0]);
+        assert_eq!(chroma, [9, 10, 11, 12, 0, 0]);
+        assert!(copy_nv12(&mapped[..11], (4, 2), &mut luma, 6, &mut chroma, 6).is_err());
+        assert!(copy_nv12(&mapped, (3, 2), &mut luma, 6, &mut chroma, 6).is_err());
     }
 }

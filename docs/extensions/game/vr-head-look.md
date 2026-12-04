@@ -615,7 +615,7 @@ game's rate (50 ms at 20 fps), so the design keeps none in a queue.
 | Stage | Where | Frames held |
 |---|---|---|
 | Pose to the next draw | the renderer latches the pose at the start of each draw (`native_render::immersive::latch_for_draw`); a post that lands mid-draw waits for the next | up to one draw, average half |
-| Readback | `Renderer::read_eyes_async` queues the copy behind the draw and tags it with the draw's pose id. A `gfx-readback` worker (`gfx::readback::PipelinedReader`, 3 staging buffers, bookkeeping in `gfx::inflight::Ring`) watches every read in flight: a read whose mapping is ready is handed over without waiting for an older one, and a read with an older pose id than one already handed over is answered with an error (dropped as stale). Answers run on a `gfx-readback-answer` thread, so the pack and encoder hand-off never delay the next mapping. When all staging buffers are busy, the renderer drops the read before composing the eyes or converting to NV12 | 0 (the render thread does not stall) |
+| Readback | `Renderer::read_eyes_async` queues the copy behind the draw and tags it with the draw's pose id. An NV12 read given a `RowSink` (the in-process encoder's pool buffer, [the in-process encoder](#the-in-process-encoder)) has the worker write the mapped rows into it with no `Vec`; otherwise the worker copies them unpadded into one. A `gfx-readback` worker (`gfx::readback::PipelinedReader`, 3 staging buffers, bookkeeping in `gfx::inflight::Ring`) watches every read in flight: a read whose mapping is ready is handed over without waiting for an older one, and a read with an older pose id than one already handed over is answered with an error (dropped as stale). Answers run on a `gfx-readback-answer` thread, so the pack and encoder hand-off never delay the next mapping. When all staging buffers are busy, the renderer drops the read before composing the eyes or converting to NV12 | 0 (the render thread does not stall) |
 | Encoder inbox | one slot (`head_eyes::encoder::Inbox`): a frame the encoder thread has not taken yet is replaced by the newer one, never queued behind it | 0 (the newest wins) |
 | ffmpeg and VideoToolbox | `-flags +low_delay` and `-max_ref_frames 1`; without low delay the sidecar holds about 4 frames between stdin and stdout | 0 (4 without the flag) |
 | Unit end | the immersive FFmpeg sidecar sends each encoded packet's length on a control pipe, then the Annex-B bytes on stdout. The reader sends the picture as soon as all of its bytes arrive (`head_eyes::packet_pipe`) | 0 |
@@ -1196,11 +1196,25 @@ On macOS the encode is a `VTCompressionSession` in the game's process
 instead of a pipe to ffmpeg, which cost a 14 MB write and ffmpeg's own copy
 into VideoToolbox on every frame (fed to sent 40 to 50 ms). The encoder
 thread (`head_eyes::encoder::run`) takes the newest frame from the inbox
-and writes its NV12 rows into a `CVPixelBuffer` from the session's own pool
-(IOSurface-backed, 420v, limited range), which the session encodes without
-another copy. The readback's `Vec` to the pool buffer is the one copy left;
-writing the readback's mapped rows straight into the buffer is a
-`native-render` change not yet made.
+and encodes a `CVPixelBuffer` from the session's own pool (IOSurface-backed,
+420v, limited range) without another copy.
+
+The readback writes that buffer itself, so no `Vec` of the picture exists
+on this path:
+
+| Step | Where |
+|---|---|
+| The live session lends its pool (`vt::Session::lend`, kept in `head_eyes::LENDER` until the session drops) | encoder thread |
+| The frame writer asks `head_eyes::landing()` for a `gfx::readback::RowSink` and a slot, and gives the sink to the `Readback` (`with_eyes_sink`) for an NV12 read | render thread |
+| `Renderer::read_eyes_async_into` hands the sink and the read's size to `PipelinedReader::start_buffer_into` | render thread |
+| On the mapping the `gfx-readback` worker calls `RowSink::take` with the mapped bytes: a pool buffer is borrowed, locked and filled per plane at its own stride (`gfx::readback::copy_nv12`, `copy_strided`), and left in the slot as `head_eyes::Landed`; the answer carries an empty `Vec` | `gfx-readback` |
+| `head_eyes::frame_in` takes the picture from the slot (`Pixels::Landed`); the encoder passes it to `vt::Session::encode_picture` | answer thread, encoder thread |
+
+The sink declines (the rows then stay in the `Vec`, as before) for a size
+other than the session's, a short read, or an exhausted pool. With no live
+session (the ffmpeg sidecar, the preview, an RGBA read for `vr.capture`) no
+sink is given, and the rows are a `Vec`. A landed picture whose session was
+replaced by a new size is dropped, not encoded.
 
 | Setting | Value (`head_eyes/hevc_units.rs::properties`) |
 |---|---|

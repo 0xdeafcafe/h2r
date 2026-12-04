@@ -137,11 +137,17 @@ fn readback_for(
     } else {
         native_render::EyeFormat::Rgba
     };
+    // The NV12 read of the immersive stream writes its rows straight into
+    // a pool buffer of the in-process encoder when one is live
+    // ([`crate::head_eyes::landing`]); the answer then finds the picture
+    // in the slot.
+    let landing = if want == native_render::EyeFormat::Nv12 { crate::head_eyes::landing() } else { None };
+    let (sink, slot) = landing.unzip();
     let eye_answer = move |result: native_render::ReadbackResult, format: native_render::EyeFormat| {
         if let Some(ask) = ask {
             ask.answer(n, &result);
         }
-        crate::head_eyes::frame(result, format == native_render::EyeFormat::Nv12);
+        crate::head_eyes::frame_in(result, format == native_render::EyeFormat::Nv12, slot);
     };
     // The eye stream is its own asker: with a headset pose it is answered
     // with the two eye targets side by side at their own size, and its
@@ -150,7 +156,11 @@ fn readback_for(
     // frame was read costs nothing. A capture and `H2_BOOT_GFX` keep the
     // window's frame.
     if write.is_none() && shot.is_none() {
-        return Some(native_render::Readback::eyes_in(want, eye_answer));
+        let readback = native_render::Readback::eyes_in(want, eye_answer);
+        return Some(match sink {
+            Some(sink) => readback.with_eyes_sink(sink),
+            None => readback,
+        });
     }
     let window = native_render::Readback::new(move |result| {
         let png = result.and_then(|((w, h), rgba)| {

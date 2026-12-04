@@ -14,7 +14,7 @@
 
 use std::ffi::c_void;
 use std::ptr;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use super::hevc_units::{self, Colour, Key, Value};
 
@@ -60,6 +60,7 @@ unsafe extern "C" {
     static kCFTypeDictionaryKeyCallBacks: Opaque;
     static kCFTypeDictionaryValueCallBacks: Opaque;
     fn CFRelease(value: CFTypeRef);
+    fn CFRetain(value: CFTypeRef) -> CFTypeRef;
     fn CFNumberCreate(allocator: CFTypeRef, kind: i32, value: *const c_void) -> CFTypeRef;
     fn CFDictionaryCreate(
         allocator: CFTypeRef,
@@ -319,6 +320,8 @@ pub(super) struct Session {
     pub(super) size: (u32, u32),
     pub(super) mbps: u32,
     frame: i64,
+    /// The pool handle given out to the readback, withdrawn on drop.
+    lent: Option<Arc<Lender>>,
 }
 
 impl Session {
@@ -367,7 +370,7 @@ impl Session {
                 return Err(format!("VTCompressionSessionCreate: OSStatus {status}"));
             }
             let force_key = dictionary(&[(kVTEncodeFrameOptionKey_ForceKeyFrame, kCFBooleanTrue)]);
-            let mut session = Session { raw, ctx, force_key, size, mbps, frame: 0 };
+            let mut session = Session { raw, ctx, force_key, size, mbps, frame: 0, lent: None };
             for (key, value, essential) in hevc_units::properties(mbps) {
                 let status = session.set(key, value);
                 if status != 0 && essential {
@@ -464,6 +467,44 @@ impl Session {
                 }
             }
             CVPixelBufferUnlockBaseAddress(buffer, 0);
+            self.submit(buffer, force_key)
+        }
+    }
+
+    /// Encodes a pool buffer the readback already wrote ([`Picture`]):
+    /// no copy. An error when it is not of this session's size.
+    pub(super) fn encode_picture(&mut self, picture: Picture, force_key: bool) -> Result<(), String> {
+        if let Some(why) = self.failure() {
+            return Err(why);
+        }
+        if picture.size != self.size {
+            return Err(format!("a {}x{} picture for a {}x{} session", picture.size.0, picture.size.1, self.size.0, self.size.1));
+        }
+        // SAFETY: the picture's buffer is live and unlocked; the encode
+        // call retains it past the picture's drop.
+        unsafe { self.submit(picture.buffer, force_key) }
+    }
+
+    /// The pool buffer `lend` gave out, for the readback to write rows
+    /// into on its own thread. Made once per session.
+    pub(super) fn lend(&mut self) -> Result<Arc<Lender>, String> {
+        if let Some(lent) = &self.lent {
+            return Ok(lent.clone());
+        }
+        // SAFETY: the pool belongs to the session; the lender holds its own
+        // reference to it.
+        let pool = unsafe { VTCompressionSessionGetPixelBufferPool(self.raw) };
+        if pool.is_null() {
+            return Err("the session has no pixel buffer pool".to_owned());
+        }
+        let lender = Arc::new(Lender { pool: unsafe { CFRetain(pool) }, size: self.size });
+        self.lent = Some(lender.clone());
+        Ok(lender)
+    }
+
+    /// Tags `buffer` and hands it to the session.
+    unsafe fn submit(&mut self, buffer: CFTypeRef, force_key: bool) -> Result<(), String> {
+        unsafe {
             for (key, value) in [
                 (kCVImageBufferColorPrimariesKey, colour_of(Colour::Primaries709)),
                 (kCVImageBufferTransferFunctionKey, colour_of(Colour::TransferSrgb)),
@@ -501,5 +542,85 @@ impl Drop for Session {
             release(self.force_key);
             drop(Box::from_raw(self.ctx));
         }
+        if let Some(lent) = self.lent.take() {
+            super::withdraw(&lent);
+        }
+    }
+}
+
+/// A session's pixel buffer pool, lent to the readback worker: each
+/// [`Self::borrow`] is a buffer the rows are written into, then encoded
+/// ([`Session::encode_picture`]). `CVPixelBufferPool` is thread-safe.
+pub(super) struct Lender {
+    pool: CFTypeRef,
+    pub(super) size: (u32, u32),
+}
+
+// SAFETY: a retained CVPixelBufferPool, whose calls are thread-safe.
+unsafe impl Send for Lender {}
+unsafe impl Sync for Lender {}
+
+impl Lender {
+    /// A free buffer from the pool; an error when the pool has none.
+    pub(super) fn borrow(&self) -> Result<Picture, String> {
+        let mut buffer: CFTypeRef = ptr::null();
+        // SAFETY: the pool is retained for the lender's life.
+        let status = unsafe { CVPixelBufferPoolCreatePixelBuffer(ptr::null(), self.pool, &mut buffer) };
+        if status != 0 || buffer.is_null() {
+            return Err(format!("CVPixelBufferPoolCreatePixelBuffer: CVReturn {status}"));
+        }
+        Ok(Picture { buffer, size: self.size })
+    }
+}
+
+impl Drop for Lender {
+    fn drop(&mut self) {
+        // SAFETY: the reference taken in `Session::lend`.
+        unsafe { release(self.pool) }
+    }
+}
+
+/// One pool buffer, owned until it is encoded or dropped.
+pub(super) struct Picture {
+    buffer: CFTypeRef,
+    pub(super) size: (u32, u32),
+}
+
+// SAFETY: a retained CVPixelBuffer, used by one thread at a time.
+unsafe impl Send for Picture {}
+
+impl Picture {
+    /// Writes a tightly packed NV12 picture of the buffer's size into its
+    /// two planes, at their own strides ([`gfx::readback::copy_nv12`]).
+    pub(super) fn fill(&self, mapped: &[u8]) -> Result<(), String> {
+        // SAFETY: the buffer is locked while its planes are written; each
+        // plane is `stride * rows` bytes.
+        unsafe {
+            let status = CVPixelBufferLockBaseAddress(self.buffer, 0);
+            if status != 0 {
+                return Err(format!("CVPixelBufferLockBaseAddress: CVReturn {status}"));
+            }
+            let height = self.size.1 as usize;
+            let plane = |at: usize, rows: usize| {
+                let base = CVPixelBufferGetBaseAddressOfPlane(self.buffer, at);
+                let stride = CVPixelBufferGetBytesPerRowOfPlane(self.buffer, at);
+                (!base.is_null()).then(|| (std::slice::from_raw_parts_mut(base, stride * rows), stride))
+            };
+            let result = match (plane(0, height), plane(1, height / 2)) {
+                (Some((luma, luma_stride)), Some((chroma, chroma_stride))) => {
+                    gfx::readback::copy_nv12(mapped, self.size, luma, luma_stride, chroma, chroma_stride)
+                }
+                _ => Err("a plane of the pool buffer has no base address".to_owned()),
+            };
+            CVPixelBufferUnlockBaseAddress(self.buffer, 0);
+            result
+        }
+    }
+}
+
+impl Drop for Picture {
+    fn drop(&mut self) {
+        // SAFETY: the reference `Lender::borrow` made.
+        unsafe { release(self.buffer) }
     }
 }
