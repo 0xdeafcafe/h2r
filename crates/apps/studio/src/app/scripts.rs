@@ -177,7 +177,8 @@ impl Loaded {
         let xbe = xbe::Xbe::parse(&bytes)
             .map_err(|e| format!("{NO_EXECUTABLE} {at} is not an executable: {e}"))?;
         let mut catalog = Catalog::from_xbe(&xbe)
-            .map_err(|e| format!("{NO_EXECUTABLE} {at} is not the supported one: {e}"))?;
+            .map_err(|e| format!("{NO_EXECUTABLE} {at} is not the supported one: {e}"))?
+            .with_host_builtins();
         let tables =
             hs::Scenario::read(map).map_err(|e| format!("the scripts do not read: {e}"))?;
         catalog

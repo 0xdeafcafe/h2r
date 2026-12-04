@@ -61,6 +61,22 @@ pub fn register_frame_sink() {
     crate::frame_sink::set_sink(&Writer);
 }
 
+/// Points the script builtins `sun_set`, `sun_sweep`, `sun_strength` and
+/// `sun_reset` at the render-only live sun (`native_render::sun_live`;
+/// docs/formats/hs/haloscript.md, "Host builtins"). Script angles are
+/// degrees; the live sun's are radians. Nothing here reaches sim state.
+#[cfg(feature = "gpu")]
+pub fn register_sun_hook() {
+    use engine::hs_runtime::render_calls::{SunCall, set_sun_hook};
+    use native_render::sun_live;
+    set_sun_hook(|call| match call {
+        SunCall::Set { yaw, pitch } => sun_live::set(yaw.to_radians(), pitch.to_radians()),
+        SunCall::Sweep { from, to, seconds } => sun_live::sweep(from.to_radians(), to.to_radians(), seconds),
+        SunCall::Strength(scale) => sun_live::set_scale(scale),
+        SunCall::Reset => sun_live::reset(),
+    });
+}
+
 /// Puts each mode's functions where core asks for them, so core names no
 /// mode (`crate::mode_hooks`, `crate::forge_view`). Each block is beside
 /// where the mode installs: Firefight at `install_with`, the Superbounce
@@ -276,6 +292,8 @@ pub fn register_core_film(
     register_mode_hooks();
     #[cfg(feature = "gpu")]
     register_frame_sink();
+    #[cfg(feature = "gpu")]
+    register_sun_hook();
     let rt: &Runtime = i.rt;
     // These runtime overrides are installed outside the hook plan, but
     // their guest callees must be visible to the image lift.

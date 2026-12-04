@@ -339,6 +339,12 @@ Any other miss is a named gap (`builtins::gap`, `logging::gap!`): it logs
 script runs on. It never runs the lifted evaluator. `H2_GAPS=panic` (set by
 `cargo xtask test`) makes it a panic. The gaps a map logs are the next ports.
 
+The host builtins (`sun_set`, `sun_sweep`, `sun_strength`, `sun_reset`;
+[haloscript.md](haloscript.md#host-builtins)) have no evaluator. The runtime
+binds them as `sim_script::Native`s by builtin name
+(`engine::hs_runtime::render_calls::natives`); `Vm::binding` answers
+`Override` for a bound host builtin and `Null` for an unbound one.
+
 A body answers the value the evaluator hands to its return cast, at the
 descriptor's return type, and the VM casts it as the guest does. The key is
 the evaluator address, so builtins that share one (`object_get_health` and
