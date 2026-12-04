@@ -73,6 +73,22 @@ pub mod web;
 #[cfg(feature = "native")]
 pub use app::{Action, Answer, App, ToolKind};
 
+/// Registers the leaves' screens (Forge, Theater) when this crate's test
+/// binary starts, before any test, as `main` does at start
+/// (`boot::registration::register_screens`): the UI Screens tool and
+/// `ui.*` list and draw them. A start-up entry, as the `ctor` crate makes,
+/// without the dependency (the same as `game`'s `INSTALL_LEAVES_FOR_TESTS`).
+#[cfg(all(test, feature = "native"))]
+#[used]
+#[cfg_attr(target_vendor = "apple", unsafe(link_section = "__DATA,__mod_init_func"))]
+#[cfg_attr(target_os = "linux", unsafe(link_section = ".init_array"))]
+static REGISTER_LEAF_SCREENS_FOR_TESTS: extern "C" fn() = {
+    extern "C" fn register() {
+        boot::registration::register_screens();
+    }
+    register
+};
+
 use dear_imgui_rs::{ConfigFlags, Context};
 
 /// A Dear ImGui context set up the studio's way: docking on, the theme
