@@ -141,12 +141,12 @@ scan `0x8a090`, the sixteen player records of `0x69a00` and `0x69b50`.
 ([film-format.md](../film/film-format.md)). The recorder reads the action
 block before `SIM_UPDATE_APPLY` and the gameplay digest every tick; it
 reads no camera, HUD, effect, particle, light or sound state
-(`crates/extensions/game/src/theater/actions.rs`, `record.rs`). Three
+(`crates/extensions/game-theater/src/theater/actions.rs`, `record.rs`). Three
 consequences (**Code**):
 
 - The player refuses a film whose switch spec differs from its own:
   `h.features == switches.spec()` or "film boot facts differ"
-  (`crates/extensions/game/src/theater.rs`). A film recorded with a skip
+  (`crates/extensions/game-theater/src/theater.rs`). A film recorded with a skip
   switch on plays only with it on. With it off it does not start; if it
   did, an arena-exact skip would verify and any other would stop at the
   next arena check.
@@ -238,7 +238,7 @@ kernel's remap and fault frames. Rows 2 to 12 get no lane.
 | Two copies per tick, one revert per later seat, six guest calls per seat | Code | `crates/extensions/game-core/src/bot_glue/retail_input.rs` (`Builder::action`), `crates/runtime/runtime/src/executor.rs` (`snapshot`) |
 | The bots timer does not cover the build | Code | `crates/live/bots/src/think.rs` (`GameThreadTimer`), started only in `think.rs` and `phantom/action.rs` |
 | Copy and fault unit costs | Run | [second-executor.md](../../runtime/second-executor.md#2-guest-memory-view) |
-| A film's switches must equal the player's | Code | `crates/extensions/game/src/theater.rs` ("film boot facts differ") |
+| A film's switches must equal the player's | Code | `crates/extensions/game-theater/src/theater.rs` ("film boot facts differ") |
 | Frame fields and their sources | Code | `crates/live/live-telemetry/src/memory.rs`, `hooks.rs`, `session.rs` |
 | 3.3 ms a tick, bots 0.24 ms | Run | [notes/sim-10x.md](notes/sim-10x.md) |
 | The build 1.15 of 5.19 ms, snapshots 0.12, one a tick, remapped; local users 0, the local set empty, the array counts | Run | [notes/sim-10x.md](notes/sim-10x.md), lab job 0060 |

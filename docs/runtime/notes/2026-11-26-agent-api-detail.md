@@ -2640,7 +2640,7 @@ main menu and the game returns to it. A co-op or networked session refuses
 ### Theater transport: start point methods prose
 
 The start point methods are in `crates/extensions/agent-proto/src/theater.rs`
-and `crates/extensions/game/src/theater/start_point_agent.rs`, over the
+and `crates/extensions/game-theater/src/theater/start_point_agent.rs`, over the
 envelope in `theater/start_point.rs` and the state read and write in
 `theater/start_point_state.rs`. They serve the experiments of slice 15 in
 [theater-design.md](../../live/theater-state/theater-design.md): capture at tick N, run on,

@@ -98,8 +98,8 @@ starts lowers itself.
 | `native-decorators load` | `crates/extensions/game/src/native_decorators_glue.rs` | translating and uploading resident decorator materials |
 | `native pipeline N`, `native pipeline archive` | `crates/rewrites/native-render/src/pipelines.rs` | compile native shader variants and persist observed descriptors. The workers sleep on their queues between requests. The browser has neither: its pipelines build inline, and it keeps no archive |
 | `pad-speaker-index` | `crates/extensions/game-core/src/pad_speaker.rs` | the controller speaker's sound index |
-| `film-map-hash` | `crates/extensions/game/src/theater/metadata.rs` | the film's map digest |
-| `film-upload` | `crates/extensions/game/src/theater.rs` | a host film's upload |
+| `film-map-hash` | `crates/extensions/game-theater/src/theater/metadata.rs` | the film's map digest |
+| `film-upload` | `crates/extensions/game-theater/src/theater.rs` | a host film's upload |
 | `h2-mods` | `crates/extensions/game-core/src/mods_screen.rs` | the mod list reader ([maps.md](../../formats/content/maps.md)) |
 | `cloud-saves` | `crates/live/cloud-saves/src/engine.rs` (`Worker::spawn`) | pushing changed saves |
 | `forge-relay` | `crates/extensions/game-forge/src/forge_glue/link.rs` (`start_relay`) | connecting the Live session's co-op relay for the Forge lanes: a job that waits for each answer natively, an `every` job of one try each 500 ms in the browser |

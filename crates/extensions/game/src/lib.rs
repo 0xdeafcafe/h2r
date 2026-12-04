@@ -13,6 +13,8 @@ pub use game_vr::*;
 pub use game_rules::*;
 // The Forge's modules answer to `game::x` too.
 pub use game_forge::*;
+// Theater's modules answer to `game::x` too.
+pub use game_theater::*;
 
 pub mod agent_methods;
 mod agent_route;
@@ -200,8 +202,6 @@ pub mod superbounce_mode;
 pub mod superbounce_verify;
 pub mod superbounce_view;
 pub mod teabag;
-pub mod theater;
-pub mod theater_ui;
 
 // The announcer against the superbounce HUD: both crates, so the test lives here.
 #[cfg(test)]

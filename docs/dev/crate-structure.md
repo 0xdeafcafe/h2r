@@ -70,9 +70,10 @@ the top crate uses anything.
 
 The crates cut so far are `game-core`, `game-vr`, `game-rules` (the rules
 runtime, the Firefight host, `actor_net` and `objective_hud`; `game` takes it
-behind its `rules` feature) and `game-forge` (the `forge_*` modules and
-`monitor_model`; it reads `game-rules` through a second private glob), listed
-in `SPLIT_HOMES` in the script. Each sits
+behind its `rules` feature), `game-forge` (the `forge_*` modules and
+`monitor_model`; it reads `game-rules` through a second private glob) and
+`game-theater` (`theater` and `theater_ui`, which read both), listed in
+`SPLIT_HOMES` in the script. Each sits
 at `crates/extensions/<name>/src`, reads the core through a private
 `use game_core::*;` at its root, and is re-exported by `game` with
 `pub use <crate>::*`, so `game::x` paths do not change. `game-split --check`

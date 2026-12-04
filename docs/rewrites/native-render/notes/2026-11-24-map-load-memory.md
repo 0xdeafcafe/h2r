@@ -56,7 +56,7 @@ has no allocation stacks or subsystem byte counts to apportion either total.
 activation and releases the displaced mesh on the map-data worker
 (`game/src/bot_glue.rs`, `bots/src/autonav.rs`). An active mesh build can
 still overlap rendering. Theater builds keyframes and keeps an anchor
-for deltas (`game/src/theater/record.rs`). The report records a tape-size
+for deltas (`game-theater/src/theater/record.rs`). The report records a tape-size
 error at tick 1,448. Its timing alone does not establish which allocations
 caused the load peak.
 
