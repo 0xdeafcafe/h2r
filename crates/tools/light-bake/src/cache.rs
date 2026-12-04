@@ -6,14 +6,14 @@ use super::V3;
 use super::transport::{At, Cell, Footprint, Links, Probe, Receiver, Surfel, Transport};
 use anyhow::{Context, Result, bail, ensure};
 
-pub(super) const MAGIC: &[u8; 4] = b"H2GI";
+pub const MAGIC: &[u8; 4] = b"H2GI";
 /// Bumped whenever the trace or the layout changes; a cache of another
 /// version is refused by name and baked again.
-pub(super) const VERSION: u32 = 1;
-pub(super) const FILE: &str = "transport.h2gi";
+pub const VERSION: u32 = 1;
+pub const FILE: &str = "transport.h2gi";
 
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Key {
+pub struct Key {
     pub map: String,
     pub map_checksum: u32,
     pub bsp: u32,
@@ -22,14 +22,14 @@ pub(super) struct Key {
 
 /// The converged solve with the fitted static sources and the fill.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(super) struct Baseline {
+pub struct Baseline {
     pub transfer_gamma: bool,
     pub surfels: Vec<V3>,
     pub receivers: Vec<V3>,
     pub probes: Vec<[V3; 9]>,
 }
 
-pub(super) fn write(key: &Key, t: &Transport, b: &Baseline) -> Vec<u8> {
+pub fn write(key: &Key, t: &Transport, b: &Baseline) -> Vec<u8> {
     let mut w = Writer(Vec::new());
     w.0.extend_from_slice(MAGIC);
     w.u32(VERSION);
@@ -107,7 +107,7 @@ pub(super) fn write(key: &Key, t: &Transport, b: &Baseline) -> Vec<u8> {
     w.0
 }
 
-pub(super) fn read(bytes: &[u8]) -> Result<(Key, Transport, Baseline)> {
+pub fn read(bytes: &[u8]) -> Result<(Key, Transport, Baseline)> {
     let mut r = Reader { b: bytes, at: 0 };
     ensure!(r.take(4)? == MAGIC, "not a live GI transport cache");
     let version = r.u32()?;

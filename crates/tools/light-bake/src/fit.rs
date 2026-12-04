@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashMap};
 
 /// The transfer from the solve's linear light to the lightmap's stored value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-pub(super) enum Transfer {
+pub enum Transfer {
     Linear,
     Gamma22,
 }
@@ -29,11 +29,11 @@ const OVER_COST: f32 = 4.0;
 const IRLS_PASSES: usize = 8;
 const FILL_PASSES: usize = 4;
 /// Every third chart is held out of the fit.
-pub(super) fn held_out(chart: u32) -> bool {
+pub fn held_out(chart: u32) -> bool {
     chart % 3 == 2
 }
 
-pub(super) struct Config {
+pub struct Config {
     pub gains: Vec<f32>,
     pub transfers: Vec<Transfer>,
 }
@@ -48,7 +48,7 @@ impl Default for Config {
 }
 
 #[derive(Clone, Debug, Default, serde::Serialize)]
-pub(super) struct Errors {
+pub struct Errors {
     /// Of the retail lightmap's luminance, the share the fitted sources
     /// give without the fill.
     pub explained: f32,
@@ -60,14 +60,14 @@ pub(super) struct Errors {
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
-pub(super) struct ClusterRow {
+pub struct ClusterRow {
     pub cluster: u32,
     pub explained: f32,
     pub receivers: usize,
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
-pub(super) struct Report {
+pub struct Report {
     pub gain: f32,
     pub transfer: Transfer,
     pub scales: Vec<(Group, V3)>,
@@ -82,7 +82,7 @@ pub(super) struct Report {
 }
 
 /// The fitted level: the report and the baseline the cache keeps.
-pub(super) struct Fitted {
+pub struct Fitted {
     pub report: Report,
     /// Per receiver: the fitted sources' light without the sun's direct
     /// term (the shader adds that), plus the fill.
@@ -105,7 +105,7 @@ struct Candidate {
 
 /// Fits every source group of `sources` to `targets` (the retail value
 /// of each receiver in stored units; `None` where there is none).
-pub(super) fn fit(
+pub fn fit(
     world: &World,
     t: &Transport,
     sources: &Sources,
@@ -332,7 +332,7 @@ fn scales(bases: &[Solved], target: &[Option<V3>], rows: &[usize]) -> Vec<V3> {
 
 /// Non-negative solution of the normal equations `G s = h` by projected
 /// coordinate descent.
-pub(super) fn nnls(g: &[f64], h: &[f64], k: usize) -> Vec<f64> {
+pub fn nnls(g: &[f64], h: &[f64], k: usize) -> Vec<f64> {
     let mut s = vec![0.0f64; k];
     for _ in 0..5000 {
         let mut moved = 0.0f64;
@@ -404,7 +404,7 @@ fn explained(model: &[V3], target: &[Option<V3>], keep: impl Fn(usize) -> bool) 
     if all > 0.0 { (got / all) as f32 } else { 0.0 }
 }
 
-pub(super) struct Fill {
+pub struct Fill {
     /// Per receiver: the fill's direct term plus its bounce.
     pub receivers: Vec<V3>,
     pub surfels: Vec<V3>,
@@ -415,7 +415,7 @@ pub(super) struct Fill {
 /// receivers take the gap less the bounce; the surfels emit the mean of
 /// their receivers' term, low-passed over neighbouring cells, so the fill
 /// bounces and reaches probes.
-pub(super) fn fill(t: &Transport, rho: &[V3], gap: &[V3]) -> Fill {
+pub fn fill(t: &Transport, rho: &[V3], gap: &[V3]) -> Fill {
     let index = t.cell_index();
     let owner: Vec<Option<u32>> = t
         .receivers

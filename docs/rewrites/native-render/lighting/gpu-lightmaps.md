@@ -1,7 +1,7 @@
 # GPU lightmaps: a bake of our own, and lights you can edit
 
-Status: Design. Nothing here is built. The CPU transport, solve, fit and fill it reuses are built and not yet run on the owner's disc ([live-gi.md](live-gi.md), slice G1).
-Code: planned in `crates/tools/light-bake` (the core of `crates/apps/cli/src/lighting/gi/` moved out of the CLI, and the compute passes), `crates/formats/content/src/lightmap.rs` (the bundle), `crates/extensions/game/src/relight.rs` (the loader), `crates/formats/shaders/src/psh/wgsl.rs` (the layer-3 arm) and `crates/apps/studio/src/api/lighting.rs`.
+Status: Design. Slice 1 (Rays) is built and its ray rate is not yet measured: run `h2 lighting rays` on the M1 Max ("The tracer"). Slices 2 to 8 are not built. The CPU transport, solve, fit and fill it reuses are built and not yet run on the owner's disc ([live-gi.md](live-gi.md), slice G1).
+Code: `crates/tools/light-bake` (`bvh.rs`, `flat.rs` the storage buffers, `mask.rs` the alpha test, `gpu.rs` and `trace.wgsl` the compute tracer, `rays.rs`, `rooms.rs` the invented levels, and the CPU core `transport.rs`, `solve.rs`, `fit.rs`, `cache.rs`), `crates/apps/cli/src/lighting/gi/rays.rs` (the bench). Planned: the compute passes in `crates/tools/light-bake`, `crates/formats/content/src/lightmap.rs` (the bundle), `crates/extensions/game/src/relight.rs` (the loader), `crates/formats/shaders/src/psh/wgsl.rs` (the layer-3 arm) and `crates/apps/studio/src/api/lighting.rs`.
 Switch: none built. The design adds a Lightmaps row to the Graphics page ([graphics-options.md](../post/graphics-options.md)).
 
 A bake that runs on the GPU in seconds and writes a new set of lightmaps
@@ -127,7 +127,7 @@ instead of the retail page.
 
 | Step | On | Does | Rays at the cap, 1x |
 |---|---|---|---:|
-| 1 Scene | CPU, once per BSP | triangles, materials and the BVH (`gi::bvh`), flattened into storage buffers; base maps, alpha and glow in one atlas | |
+| 1 Scene | CPU, once per BSP | triangles, materials and the BVH (`light_bake::bvh`), flattened into storage buffers (`flat::Scene`); base maps, alpha and glow in one atlas | |
 | 2 Receivers | GPU raster | each page drawn in lightmap space: position, normal, tangent frame and chart per texel; 16 footprint positions | |
 | 3 Transport | GPU, once per BSP | live-gi.md's surfels, receivers and links, traced by the compute tracer with the CPU's ray set | 170 M |
 | 4 Sun | compute | `sun.xyz` from the frame; `V` from rays over the footprint and the sun's disc | 4 to 64 a texel |
@@ -136,7 +136,7 @@ instead of the retail page.
 | 7 Finish | compute | sample on where a texel is over the noise bar; denoise `ambient` within a chart; stitch seams; fill buried texels and gutters; mips; encode | |
 
 Nothing is random: sample `i` of texel `t` is a point of a fixed
-low-discrepancy set turned by a hash of `t`, as `gi::transport` does. The
+low-discrepancy set turned by a hash of `t`, as `light_bake::transport` does. The
 same inputs on the same GPU give the same bundle.
 
 ### Technique choice
@@ -151,20 +151,62 @@ same inputs on the same GPU give the same bundle.
 
 ### What is reused
 
-| Existing (`crates/apps/cli/src/lighting/`) | Use |
+In `crates/tools/light-bake/src/` unless the path says `cli`
+(`crates/apps/cli/src/lighting/`):
+
+| Existing | Use |
 |---|---|
-| `gi/bvh.rs` (`Bvh::new`, `closest`) | the build, flattened for the GPU; `closest` is the oracle the compute tracer is tested against |
-| `gi/disc.rs`, `solver/scene.rs` (`gi_geometry`, `covers`), `solver/lamp.rs` | the BSP's triangles, materials, alpha tests, scenery and placed lamps |
-| `solver/gi_inputs.rs` | the CPU receivers, as the oracle for step 2 |
-| `gi/transport.rs` (`build`, the ray sets, `sun_share`, `point_share`) | step 3 behind the same `Inputs`, with a GPU tracer; the links end step 5's paths and drive the Drag tier |
-| `gi/solve.rs` | the reference for the GPU's surfel solve, which is live-gi.md's passes 1 and 2 |
-| `gi/fit.rs` (`fit`, `fill`) | the default look: source strengths fitted to the retail lightmap, and the fill |
-| `gi/cache.rs` (`transport.h2gi`, `Key`) | unchanged: the transport does not depend on the lights, so one file serves every edit |
-| `split.rs` (`publish`) | the atomic directory write for the bundle and the report |
+| `bvh.rs` (`Bvh::new`, `closest`) | the build, flattened for the GPU (`flat.rs`); `closest` is the oracle the compute tracer is tested against |
+| cli `gi/disc.rs`, `solver/scene.rs` (`gi_geometry`, `covers`), `solver/lamp.rs` | the BSP's triangles, materials, alpha tests, scenery and placed lamps |
+| cli `solver/gi_inputs.rs` | the CPU receivers, as the oracle for step 2 |
+| `transport.rs` (`build`, the ray sets, `sun_share`, `point_share`) | step 3 behind the same `Inputs`, with a GPU tracer; the links end step 5's paths and drive the Drag tier |
+| `solve.rs` | the reference for the GPU's surfel solve, which is live-gi.md's passes 1 and 2 |
+| `fit.rs` (`fit`, `fill`) | the default look: source strengths fitted to the retail lightmap, and the fill |
+| `cache.rs` (`transport.h2gi`, `Key`) | unchanged: the transport does not depend on the lights, so one file serves every edit |
+| cli `split.rs` (`publish`) | the atomic directory write for the bundle and the report |
 
 The compute passes are new, in the bake's crate. Drawing changes are arms
 of existing stages and translator options, and the bake uses the
 renderer's device, meshes and texture uploads.
+
+### The tracer
+
+`light_bake::gpu::Tracer` runs `trace.wgsl`, one ray an invocation, over
+the buffers `flat::Scene` packs from the CPU BVH. The walk and the
+arithmetic are `Bvh::closest`'s: the nearest covered hit in `(0, limit]`,
+both faces, ties to the lower triangle index.
+
+| Buffer | Entry | Holds |
+|---|---|---|
+| nodes | 32 B | box; inner: two children; leaf: first triangle and count, flag bit 31 |
+| triangles | 48 B | a corner, its two edges, input index, material; in leaf order |
+| UVs | 24 B | the material UV at the three corners |
+| materials | 16 B | `[kind, first bit, width, height]`: solid, empty or mask |
+| masks | 4 B | coverage bits, 32 a word |
+| rays, hits | 32 B, 16 B | origin, limit, direction; triangle (bit 31 the front face), `t`, barycentrics |
+
+The alpha test reads one texel, nearest, of a mask that repeats every UV
+unit (`mask.rs`). The disc's cutouts run a pixel shader, so the bench
+samples each BSP material's coverage on a 32 by 32 grid; the atlas that
+carries real alpha is step 1's, built with slice 2.
+
+| Proof | Test |
+|---|---|
+| the flat walk on the CPU hits what `Bvh::closest` hits, exactly | `flat::tests::the_flat_walk_hits_what_the_bvh_hits` |
+| a million rays through invented rooms (grates, leaves, ghost panels) hit on the GPU what `Bvh::closest` hits; at most one in 10,000 may part at an edge or a texel border, as Metal compiles with fast math; skips with no device | `gpu::tests::a_million_rays_hit_on_the_gpu_what_the_bvh_hits` |
+
+To measure the rate, from the checkout on the M1 Max:
+
+```
+cargo run --profile play -p cli -- lighting rays
+```
+
+It traces 4 M incoherent rays (cosine, from the front faces) eight times
+through 20 by 20 invented rooms (229,920 triangles), checks 100,000
+against the CPU, and adds a dated entry to
+[gpu-ray-rate.md](../notes/gpu-ray-rate.md). `--map NAME --bsp N` runs a
+disc BSP instead; `--no-note` only prints. Metal ray queries are not
+timed.
 
 ### Quality targets
 
@@ -190,8 +232,9 @@ renderer's device, meshes and texture uploads.
 | The disc, 78 BSPs (**V**, [mopp.md](../../../formats/mopp/mopp.md)) | queue | | | | | 3 minutes at Standard, under 45 at Final |
 
 All **Estimate**, at the 500,000-receiver cap, on an M1 Max, at a planning
-rate of 100 M incoherent rays a second. Slice 1 measures the rate and
-every time scales with it.
+rate of 100 M incoherent rays a second. `h2 lighting rays` measures the
+rate ([gpu-ray-rate.md](../notes/gpu-ray-rate.md)) and every time scales
+with it.
 
 The rate's basis: one coherent ray a pixel takes a base M2, which has no
 ray tracing hardware, 25.20 ms (**P**, dynamic-lighting.md, "Approaches"),
@@ -394,8 +437,8 @@ The game ([agent-api.md](../../../extensions/agent/agent-api.md)):
 
 | | Slice | Proof |
 |---|---|---|
-| 1 | **Rays.** The `light-bake` crate from `gi/`'s core; the BVH in storage buffers; the compute tracer with alpha tests; a bench verb | The same million rays on invented rooms hit what `Bvh::closest` hits. The M1 Max's ray rate in `notes/`. Go at 50 M rays a second or more |
-| 2 | **The bake.** Receivers by raster, the sun layer, paths with transport tails, SH, the noise bar, denoise, seams, mips, the bundle; the tiers; the CLI verb | Invented rooms: a closed white box's irradiance within 1% of the closed form; a penumbra as wide as the disc; the GPU within 3% of `gi::solve`. Time per tier on three owner BSPs in `notes/` |
+| 1 | **Rays** (built, `h2 lighting rays`; the rate not yet measured). The `light-bake` crate from `gi/`'s core; the BVH in storage buffers; the compute tracer with alpha tests; a bench verb | The same million rays on invented rooms hit what `Bvh::closest` hits. The M1 Max's ray rate in `notes/`. Go at 50 M rays a second or more |
+| 2 | **The bake.** Receivers by raster, the sun layer, paths with transport tails, SH, the noise bar, denoise, seams, mips, the bundle; the tiers; the CLI verb | Invented rooms: a closed white box's irradiance within 1% of the closed form; a penumbra as wide as the disc; the GPU within 3% of `light_bake::solve`. Time per tier on three owner BSPs in `notes/` |
 | 3 | **The game reads it.** The loader and its order, the layer-3 arm under Retail, Vibey and Dynamic, vertex streams, the object query, the Lightmaps row | GPU tests on an invented wall, occluder and bump: the draw equals the layers' sum; Dynamic with `S = V` equals Retail; a refused bundle draws retail, named once. `render.capture` pairs on three levels; `sim.hashes` equal across the row |
 | 4 | **The item and the queue.** `Kind::Lightmap`, the recipe, the state hash, the cache, `content/lighting`, the game's bake queue | Workspace tests: an item scoped to one map reaches only it; a patched sky changes the hash; a `.h2pkg` carries the recipe and refuses a bundle; a second data root bakes to the same hash |
 | 5 | **Edits as patches.** `lighting.sun.set`, light add and remove, baked fixtures, the Outline rows, the gizmos, the inspector | Socket tests: each edit's patch (op, tag, `from`, scope); undo removes it; a sky held by two maps is patched for the level and the other map is not stale |
