@@ -525,7 +525,15 @@ pub const SYSTEMS: &[System] = &[
         set(&[S::Physics, S::Players, S::Game]),
         set(&[S::Objects, S::Effects, S::Lights, S::Rng, S::Physics]),
     ),
-    rust(crate::tick_phases::object_walks::FINALIZE, "objects_final", NONE, set(&[S::Objects])),
+    // The delete's tree pass `b8460` runs `bee60` on each object: its attachment table's
+    // effects are asked to end (`177610`, which marks, detaches or frees them in the
+    // guest's array) and its lights deleted (`c3260`), so the seam imports both.
+    rust(
+        crate::tick_phases::object_walks::FINALIZE,
+        "objects_final",
+        NONE,
+        set(&[S::Objects, S::Effects, S::Lights]),
+    ),
     // crate::tick_phases::physics_activity.
     rust(0x0022_68e0, "game_save_update", set(&[S::Players]), set(&[S::Physics])),
     // The effect walk, a World row (crate::effects_seam, docs/rewrites/sim-effects/effects-parts.md):
@@ -1441,6 +1449,18 @@ mod tests {
             ]
         );
         assert!(SYSTEMS.iter().all(|p| !p.name.starts_with("unknown_")));
+    }
+
+    /// `objects_final` runs `b8460` on each deleted object, whose `bee60` ends the object's
+    /// effects (`177610`) and deletes its lights in the guest's arrays; the seam must import
+    /// them, or the held effects table keeps an effect the guest has stopped or freed, and a
+    /// later scatter writes the stale flags (without bits 2 and 6) back over it.
+    #[test]
+    fn the_finalize_row_imports_the_effects_and_lights_its_deletes_write() {
+        let row = SYSTEMS.iter().find(|p| p.name == "objects_final").unwrap();
+        for store in [StoreId::Objects, StoreId::Effects, StoreId::Lights] {
+            assert!(row.writes.contains(store), "{store:?}");
+        }
     }
 
     #[test]
