@@ -285,7 +285,7 @@ impl Request {
                 Self::StartOwn.refusal(link)
             }
             Self::Stop if !link.can_stop => Some("the editor has no game of its own to stop"),
-            Self::Vr(_) if !link.state.can_edit() => Some("pair with a game first"),
+            Self::Vr(_) if !link.paired => Some("pair with a game first"),
             Self::Edit(_) if !link.state.can_edit() => Some("pair with a game first"),
             Self::Pause => link.controls.pause,
             Self::Resume => link.controls.resume,

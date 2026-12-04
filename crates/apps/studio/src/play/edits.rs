@@ -356,18 +356,19 @@ impl Play {
         if let Err(why) = self.require_method(hot::EDIT_MAP) {
             return Some(why);
         }
-        let open = app.loaded_map();
-        if open.is_none() {
+        let Some(open) = app.loaded_map() else {
             return Some("no map is open".into());
+        };
+        match self.map_match(app) {
+            MapMatch::Different => return Some(format!("the game runs {}, the editor has {open}", self.map().unwrap_or("?"))),
+            MapMatch::Unknown => return Some("waiting for the game's map name".into()),
+            MapMatch::Same => {}
         }
-        if self.map_match(app) != MapMatch::Same
-            || pair::map_match(app, self.edits.name.as_deref()) != MapMatch::Same
-        {
-            return Some(format!(
-                "the game runs {}, the editor has {}",
-                self.map().unwrap_or("?"),
-                open.unwrap()
-            ));
+        match pair::map_match(app, self.edits.name.as_deref()) {
+            MapMatch::Different => return Some(format!("the editable tag index is for {}, the editor has {open}",
+                self.edits.name.as_deref().unwrap_or("?"))),
+            MapMatch::Unknown => return Some("waiting for the game's editable tag index".into()),
+            MapMatch::Same => {}
         }
         let expected = app
             .pairing

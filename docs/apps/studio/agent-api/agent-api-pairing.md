@@ -87,7 +87,7 @@ One game session per Studio instance, launched or connected ([game-view.md](../g
   (`vr.stream.start`/`stop`), `pose {yaw_deg?, pitch_deg?, head?: [x, y, z],
   hands?}` (`vr.pose.set`), `capture {view?: eyes|left|right}` (`vr.capture`)
   and `status`, which reads `{on, status, line, error, usb, busy, pose,
-  shot}`. Steps answer `{"requested":true}`; `REFUSED` without a pairing.
+  shot}`. Steps answer `{"requested":true}` on a connected session. VR stays available while live tag editing waits for the map identity or checksum.
 - **Grip inspector.** `game.grip {op}` queues one step of the Game panel's
   Grip section ([game-view.md](../game-view.md#the-grip-edit)): `open {path?}`
   reads a `vr-grip` file (default `content/vr/grips/shotgun.grip.yaml` found

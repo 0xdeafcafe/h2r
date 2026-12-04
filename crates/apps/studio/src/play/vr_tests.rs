@@ -80,6 +80,24 @@ fn names(fake: &Shared) -> Vec<String> {
 }
 
 #[test]
+fn game_vr_enable_uses_the_connected_game_while_its_tag_index_is_pending() {
+    let (_t, _game, mut app, mut play, fake) = setup("vr-edit-index");
+    play.edit_map(&mut app, Ok(json!({"epoch":1, "checksum":0})));
+    play.publish(&mut app);
+    let mut api = crate::api::Api::new();
+    let status = api.call(&mut app, studio_proto::method::GAME_STATUS, json!({})).unwrap();
+    assert_eq!(status["state"], "connected");
+    assert_eq!(status["matches"], "same");
+    assert_eq!(status["link"]["state"], "blocked");
+    assert_eq!(status["link"]["why"], "waiting for the game's editable tag index");
+    let reply = api.call(&mut app, studio_proto::method::GAME_VR,
+        json!({"op":"enable", "lan":true})).unwrap();
+    assert_eq!(reply["requested"], true);
+    until(&mut play, &mut app, "the connected game's VR service", |p, _| p.vr.on());
+    assert!(names(&fake).contains(&method::VR_STREAM_START.to_owned()));
+}
+
+#[test]
 fn enable_and_disable_keep_the_process_and_the_map() {
     let (_t, _game, mut app, mut play, fake) = setup("vr-enable");
     let map = play.map().map(str::to_owned);
