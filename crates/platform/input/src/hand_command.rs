@@ -853,7 +853,7 @@ impl Authority {
         let hand = &mut self.hands[c.seat as usize][c.hand.index()];
         hand.owner = owner;
         hand.target = Some(target);
-        hand.history = vec![(c.tick, c.pose.p)];
+        hand.history = vec![(c.tick, c.pose.p, c.pose.q)];
         self.reserved.insert(target.datum, (c.seat, c.hand));
         Some(Outcome::Accepted {
             owner,
