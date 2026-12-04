@@ -69,6 +69,10 @@ pub mod method {
     /// Frame timing: frame ms, p95, max, the costliest stages, the
     /// allocations per frame and the redraw mode (studio's `perf`).
     pub const STUDIO_PERF: &str = "studio.perf";
+    /// Whether a newer Studio or game is on disk, and what waits on a restart.
+    pub const STUDIO_UPDATE: &str = "studio.update";
+    /// Restart Studio, or the game it started.
+    pub const STUDIO_RESTART: &str = "studio.restart";
 
     pub const JOB_LIST: &str = "job.list";
     pub const JOB_START: &str = "job.start";

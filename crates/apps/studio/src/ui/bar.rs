@@ -11,6 +11,7 @@ use crate::app::{Action, App};
 use crate::play::LinkView;
 use crate::play::pair::Request;
 use crate::theme::{self, Fonts, TransportIcon};
+use crate::update::Restart;
 
 /// The window's padding at its left and right edges.
 const EDGE: f32 = 10.0;
@@ -88,7 +89,14 @@ pub(super) fn draw(
             let nav_width: f32 = NAV.iter().map(|label| ui.calc_text_size(label)[0] + pad + spacing).sum::<f32>()
                 + super::package_bar::width(ui, app);
             let link_width = link_width(ui, &view, pill_width);
-            let show_link = width - link_width - nav_width > 2.0 * EDGE;
+            // "Update ready", "Game out of date", "Restart needed": at the
+            // link's left (`update::Update::bar_items`).
+            let update_items = app.update.bar_items();
+            let update_width: f32 = update_items
+                .iter()
+                .map(|item| ui.calc_text_size(item.label)[0] + pad + spacing)
+                .sum();
+            let show_link = width - link_width - update_width - nav_width > 2.0 * EDGE;
             let link_start = width - EDGE - if show_link { link_width } else { 0.0 };
             ui.set_cursor_pos([EDGE, row]);
             let home = app.home_front();
@@ -137,6 +145,26 @@ pub(super) fn draw(
             if !show_link {
                 ui.set_item_tooltip(&view.text);
                 return;
+            }
+
+            let mut restart = None;
+            let mut x = link_start - update_width;
+            for item in &update_items {
+                ui.set_cursor_pos([x, row]);
+                x += ui.calc_text_size(item.label)[0] + pad + spacing;
+                let _tone = ui.push_style_color(StyleColor::Button, theme::ACCENT);
+                if ui.button(format!("{}###update-{:?}", item.label, item.kind)) {
+                    restart = Some(item.kind);
+                }
+                ui.set_item_tooltip(&item.tip);
+            }
+            match restart {
+                Some(Restart::Studio) => actions.push(Action::RestartStudio),
+                Some(Restart::Game) => {
+                    play.play.request(Request::Stop);
+                    play.play.request(Request::StartOwn);
+                }
+                None => {}
             }
 
             let clicked = {

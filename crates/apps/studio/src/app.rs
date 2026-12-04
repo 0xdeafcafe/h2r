@@ -21,6 +21,7 @@ mod favourites;
 pub(crate) mod convert;
 pub(crate) mod new_map;
 pub mod history;
+mod restore;
 pub mod hud;
 pub mod kinds;
 pub mod live;
@@ -588,6 +589,9 @@ pub enum Action {
     /// Edit the open playlist file, as one undo step.
     EditPlaylist(PlaylistEdit),
 
+    /// Quit the app, and start it again on the same level and chain
+    /// (`update::Update`, docs/apps/studio/update.md).
+    RestartStudio,
     /// Quit the app.
     Quit,
 }
@@ -599,7 +603,9 @@ impl Action {
         // Another map drops the open map's edits and its bitmaps' alike.
         let dirty_map = || dirty(ToolKind::Scenario).or_else(|| dirty(ToolKind::Textures));
         match self {
-            Action::Quit => ToolKind::ALL.into_iter().find(|t| app.tool_dirty(*t)),
+            Action::Quit | Action::RestartStudio => {
+                ToolKind::ALL.into_iter().find(|t| app.tool_dirty(*t))
+            }
             Action::OpenSource(_) => dirty_map(),
             // A dropped file that is no source file opens as a source.
             Action::DropFile { file, .. } if assets::DropKind::of(file).is_none() => dirty_map(),
@@ -711,6 +717,8 @@ pub struct App {
     logged: u64,
     started: std::time::Instant,
     quit: bool,
+    /// Whether a newer Studio or game is on disk, and what waits on a restart.
+    pub update: crate::update::Update,
     /// The outliner's filter text.
     pub filter: String,
     /// Where edits go and what waits for it (`app::edit_target`).
@@ -904,6 +912,7 @@ impl App {
             logged: 0,
             started: std::time::Instant::now(),
             quit: false,
+            update: Default::default(),
             filter: String::new(),
             edits: EditState::default(),
             packages: Vec::new(),
@@ -1612,6 +1621,10 @@ impl App {
                 self.follow_tool(tool);
             }
             Action::Quit => self.quit = true,
+            Action::RestartStudio => {
+                self.update.request_relaunch();
+                self.quit = true;
+            }
             Action::UiPick(pick) => {
                 self.sync_ui_disc();
                 if let Err(e) = self.ui_screens.select(pick) {

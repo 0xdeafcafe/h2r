@@ -15,9 +15,6 @@ use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 
-#[cfg(any(not(debug_assertions), test))]
-mod release_notice;
-
 // Counted for `studio.perf`'s allocations per frame (studio::perf).
 #[global_allocator]
 static ALLOCATOR: studio::perf::Counting<mem_watch::TaggedAllocator> =
@@ -96,6 +93,8 @@ struct Args {
     socket: Option<PathBuf>,
     /// The window does not listen.
     no_listen: bool,
+    /// The level and chain a restart kept (`studio::update`).
+    restore: Option<PathBuf>,
 }
 
 fn args() -> Result<Args> {
@@ -142,6 +141,7 @@ fn args() -> Result<Args> {
         serve: false,
         socket: None,
         no_listen: false,
+        restore: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -152,6 +152,7 @@ fn args() -> Result<Args> {
         match flag.as_str() {
             "--disc" | "--map" | "--folder" => a.source = Some(value()?.into()),
             "--data" => a.data = Some(value()?.into()),
+            "--restore" => a.restore = Some(value()?.into()),
             "--halo1" => a.halo1 = Some(value()?.into()),
             "--mappack" => a.mappack = Some(value()?.into()),
             "--halo1-map" => a.halo1_map = Some(value()?),
@@ -307,8 +308,6 @@ fn main() -> Result<()> {
     if std::env::args().nth(1).as_deref() == Some("call") {
         return studio_proto::cli::run("h2-editor call", std::env::args().skip(2).collect());
     }
-    #[cfg(not(debug_assertions))]
-    let release_notice = release_notice::Watcher::from_current_exe();
     // The leaf features' screens, in the UI kit's registry (the Screens page and its checks).
     boot::registration::register_screens();
     let args = args()?;
@@ -350,6 +349,17 @@ fn main() -> Result<()> {
         .filter(|_| !args.no_disc)
     {
         app.dispatch(Action::OpenSource(src));
+    }
+    if let Some(file) = &args.restore {
+        // The level and chain the Studio before this restart kept.
+        match std::fs::read_to_string(file)
+            .map_err(|e| e.to_string())
+            .and_then(|text| serde_json::from_str(&text).map_err(|e| e.to_string()))
+        {
+            Ok(snapshot) => app.apply_restore(&snapshot),
+            Err(e) => app.error(format!("restart: {} was not read: {e}", file.display())),
+        }
+        let _ = std::fs::remove_file(file);
     }
     if let Some(name) = &args.pick {
         app.dispatch(Action::SelectMap(name.clone()));
@@ -529,6 +539,9 @@ fn main() -> Result<()> {
     };
     let mut api = studio::api::Api::new();
     api.window = true;
+    // The window watches its own executable, and can start itself again.
+    app.update.watch_studio(studio::update::Watch::from_current_exe());
+    app.update.set_can_relaunch(true);
     let event_loop = EventLoop::new()?;
     event_loop.set_control_flow(ControlFlow::Poll);
     // An agent request wakes an idle window (studio::perf::Redraw).
@@ -544,12 +557,21 @@ fn main() -> Result<()> {
         api,
         listening,
         redraw,
-        #[cfg(not(debug_assertions))]
-        release_notice,
         keys: Default::default(),
         buttons: Default::default(),
     };
     event_loop.run_app(&mut runner)?;
+    // A restart: the level and chain wait in a file for the next Studio,
+    // which starts once this one has let go of its window and socket.
+    if runner.app.update.relaunch_requested() {
+        let restore = studio::update::restore_path();
+        let written = std::fs::write(&restore, runner.app.restore_snapshot().to_string());
+        drop(runner);
+        if let Err(e) = written {
+            eprintln!("h2-editor: restart: the level and chain were not kept: {e}");
+        }
+        studio::update::relaunch(&restore)?;
+    }
     Ok(())
 }
 
@@ -573,9 +595,6 @@ struct Runner {
     app: App,
     win: Option<Win>,
     api: studio::api::Api,
-    /// Watches the running release's executable path for a newer build.
-    #[cfg(not(debug_assertions))]
-    release_notice: Option<release_notice::Watcher>,
     /// The agent API's socket and its queue (none when it could not bind).
     listening: Option<(
         studio::api::server::Listener,
@@ -795,7 +814,11 @@ impl ApplicationHandler for Runner {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.win.is_none() {
             match Win::new(event_loop, self.app.title()) {
-                Ok(w) => self.win = Some(w),
+                Ok(mut w) => {
+                    // macOS draws its menus in the system menu bar.
+                    w.studio.install_native_menu(&self.app);
+                    self.win = Some(w);
+                }
                 Err(e) => {
                     eprintln!("h2-editor: {e:#}");
                     event_loop.exit();
@@ -878,16 +901,14 @@ impl ApplicationHandler for Runner {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        #[cfg(not(debug_assertions))]
-        if self
-            .release_notice
-            .as_mut()
-            .is_some_and(release_notice::Watcher::updated)
-        {
+        if self.app.update.poll() {
             self.app
-                .info("Studio update ready. Save your work and reopen Studio to use it.");
+                .info("Studio update ready. Restart from the bar to use it.");
             self.redraw
                 .wake(std::time::Instant::now(), "release update");
+        }
+        if self.win.as_ref().is_some_and(|w| w.studio.native_menu_picked()) {
+            self.redraw.wake(std::time::Instant::now(), "menu");
         }
         // Agent calls run between frames, on the app the window draws.
         let served = {

@@ -189,6 +189,10 @@ web-sys = { version = "0.3.107", optional = true, features = [
 [target.'cfg(target_os = "macos")'.dependencies]
 # term-keys uses Carbon for ASCII keyboard layout lookup.
 term-keys = { git = "https://github.com/0xdeafcafe/terminal-decline", rev = "266927935de5af0205e710078cbb9f81bc571e95", optional = true }
+# The system menu bar (src/ui/native_menu/appkit.rs): NSMenu reached by name
+# with msg_send!. The same objc2 versions app-icon pulls in.
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSObject", "NSString"] }
 
 [target.'cfg(unix)'.dependencies]
 # Check the lifetime of a discovered game after a deliberate Unpair.

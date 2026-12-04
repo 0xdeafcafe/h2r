@@ -11,7 +11,7 @@ use crate::theme::icon;
 use crate::viewport::GizmoOp;
 
 impl Studio {
-    fn item_enabled(&self, item: WindowItem, app: &App) -> bool {
+    pub(super) fn item_enabled(&self, item: WindowItem, app: &App) -> bool {
         match item {
             OpenSource | OpenFolder => self.dialogs,
             ExportMap => self.dialogs && app.session.is_open(),
@@ -54,7 +54,7 @@ impl Studio {
         }
     }
 
-    fn item_checked(&self, item: WindowItem, app: &App) -> bool {
+    pub(super) fn item_checked(&self, item: WindowItem, app: &App) -> bool {
         match item {
             Move => self.viewport.op == GizmoOp::Translate,
             Rotate => self.viewport.op == GizmoOp::Rotate,

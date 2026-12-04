@@ -79,6 +79,16 @@ the redraw mode, as View > Performance shows them:
 [agent-api-perf.md](agent-api-perf.md). Measure with
 `h2 studio studio.perf '{"reset":true}'`, act, then `h2 studio studio.perf`.
 
+## studio.update and studio.restart
+
+Whether Studio's own executable, or the `h2` of the game it started, is
+newer on disk, and the restart that answers it
+([update.md](../update.md)). `h2 studio studio.update` lists what the bar
+shows; `h2 studio studio.restart '{"what":"studio"}'` closes Studio and
+starts it again on the same level and chain (`held: true` when the save
+prompt is waiting; refused in `--serve`), `{"what":"game"}` stops the game
+Studio started and starts it again.
+
 ## The command layer
 
 Every edit the window makes is an `Action` on the `App`

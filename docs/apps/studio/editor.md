@@ -1,7 +1,7 @@
 # h2-editor
 
 Status: Built.
-Code: `crates/apps/studio/src/main.rs`, `crates/apps/studio/src/release_notice.rs`, `crates/apps/studio/src/ui.rs`, `crates/apps/studio/src/app.rs`.
+Code: `crates/apps/studio/src/main.rs`, `crates/apps/studio/src/update.rs`, `crates/apps/studio/src/ui.rs`, `crates/apps/studio/src/app.rs`.
 Switch: none.
 
 Studio is the native Rust editor for maps, tags, voices, scripts, game
@@ -75,14 +75,16 @@ layout restores the default). The file's `[Studio][Tags]` section, after
 Dear ImGui's own, keeps the field panel's **Show unnamed fields** and
 **Show as** choices (`fields::Settings`, written on quit by `main.rs`).
 
-Save and reopen Studio when its [release update notice](guide/editor-guide.md#studio-release-updates) appears.
+Restart Studio from the bar when its [update item](guide/editor-guide.md#studio-release-updates) appears.
 
 ## The window
 
 ![The editor window over Ascension with seven regions boxed and numbered in orange: 1 the menu bar, 2 document tabs and game link, 3 Scene, 4 Viewport, 5 Inspector, 6 Log, 7 the status bar](../../images/editor/layout-regions.jpg)
 
 *The headless renderer's `--callout` labels the menu bar, document bar,
-Scene, viewport, inspector, Log and status bar.*
+Scene, viewport, inspector, Log and status bar. On macOS the window has
+no menu bar of its own: the menus are the system's
+([native-menu.md](native-menu.md)).*
 
 - **Main menu**: File (open a disc or map, open a folder of maps, **Save**,
   **Export map...**, open a package, the front editor's file

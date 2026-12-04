@@ -60,6 +60,8 @@ pub mod theme;
 #[cfg(feature = "native")]
 pub mod ui;
 #[cfg(feature = "native")]
+pub mod update;
+#[cfg(feature = "native")]
 pub mod viewport;
 #[cfg(feature = "native")]
 pub mod voice;

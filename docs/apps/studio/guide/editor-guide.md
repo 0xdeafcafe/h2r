@@ -203,9 +203,14 @@ cargo run --release -p studio -- --disc disc/halo2.iso
 
 ### Studio release updates
 
-When a build replaces the running release's executable, Studio shows
-**Studio update ready** in the status bar and Log. Save your work and
-reopen Studio to pick up the build. The notice runs in windowed releases.
+When a build replaces the running executable, the bar shows **Update
+ready · Restart** left of the game link. Restart closes Studio (after the
+save prompt, if something is unsaved) and opens it again with the same
+options, on the same level and chain. When the `h2` of the game Studio
+started is rebuilt, **Game out of date · Restart game** stops that game and
+starts it again. **Restart needed** marks a setting that applies only after
+a restart. See [update.md](../update.md); agents use `studio.update` and
+`studio.restart`.
 
 Options:
 

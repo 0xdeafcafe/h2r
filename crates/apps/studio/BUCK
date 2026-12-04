@@ -118,6 +118,8 @@ workspace_library(
         ],
         "config//os:macos": [
             "//third-party/rust:libc",
+            "//third-party/rust:objc2",
+            "//third-party/rust:objc2-foundation",
             "//third-party/rust:term-keys",
         ],
         "DEFAULT": [],
@@ -214,6 +216,8 @@ workspace_test(
         ],
         "config//os:macos": [
             "//third-party/rust:libc",
+            "//third-party/rust:objc2",
+            "//third-party/rust:objc2-foundation",
             "//third-party/rust:term-keys",
         ],
         "DEFAULT": [],
@@ -309,6 +313,8 @@ workspace_binary(
         ],
         "config//os:macos": [
             "//third-party/rust:libc",
+            "//third-party/rust:objc2",
+            "//third-party/rust:objc2-foundation",
             "//third-party/rust:term-keys",
         ],
         "DEFAULT": [],
@@ -406,6 +412,8 @@ workspace_test(
         ],
         "config//os:macos": [
             "//third-party/rust:libc",
+            "//third-party/rust:objc2",
+            "//third-party/rust:objc2-foundation",
             "//third-party/rust:term-keys",
         ],
         "DEFAULT": [],

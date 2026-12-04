@@ -73,6 +73,7 @@ mod nav_mesh;
 mod game_link;
 mod params;
 mod perf;
+mod update;
 pub(crate) mod packages;
 mod preview;
 mod playlists;

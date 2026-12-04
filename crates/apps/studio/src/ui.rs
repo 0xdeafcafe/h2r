@@ -30,6 +30,7 @@ mod uv;
 mod outliner;
 mod palette;
 mod menu_commands;
+mod native_menu;
 mod history;
 mod package;
 mod package_bar;
@@ -155,6 +156,10 @@ pub struct Studio {
     /// them; the bottom drawer holds the Log, Problems and Console.
     show_review: bool,
     show_chat: bool,
+    /// The menus are the system menu bar's, not the window's (macOS).
+    native_menu: bool,
+    /// What each item of the system menu runs, by tag (`native_menu`).
+    native_entries: Vec<native_menu::Entry>,
     fonts: Fonts,
     pub viewport: ViewportView,
     show_open_package: bool,
@@ -348,6 +353,8 @@ impl Studio {
             project_name: (0, None),
             show_review: false,
             show_chat: false,
+            native_menu: false,
+            native_entries: Vec::new(),
             fonts,
             viewport: ViewportView::new(),
             show_open_package: false,
@@ -1096,6 +1103,11 @@ impl Studio {
 
     fn menu_bar(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         use WindowItem::*;
+        // macOS: the system menu bar holds the menus (`native_menu`).
+        if self.native_menu {
+            self.native_menu_frame(ui, app, actions);
+            return;
+        }
         let Some(_bar) = ui.begin_main_menu_bar() else {
             return;
         };
@@ -2076,6 +2088,7 @@ impl Studio {
         {
             let what = match app.pending() {
                 Some(Action::Quit) => "quitting",
+                Some(Action::RestartStudio) => "restarting",
                 Some(
                     Action::SelectMap(_)
                     | Action::OpenMapPack(_)

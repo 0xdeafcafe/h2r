@@ -293,6 +293,9 @@ pub struct Play {
     /// The launched game, its log, and the spawn it waits for.
     child: Option<Child>,
     child_endpoint: Option<Endpoint>,
+    /// The `h2` the launched game runs, watched for a rebuild
+    /// (`crate::update`: "Game out of date").
+    launched_h2: Option<crate::update::Watch>,
     /// The launched game's level and whether it runs in editor mode.
     own_game: Option<(String, bool)>,
     /// The launched game boots in Forge (`h2 play --forge`).
@@ -373,6 +376,7 @@ impl Play {
             paused: false,
             child: None,
             child_endpoint: None,
+            launched_h2: None,
             own_game: None,
             own_forge: false,
             package_preview: None,
@@ -877,6 +881,7 @@ impl Play {
                 self.last_command = Some(line.clone());
                 let endpoint = Endpoint::Unix(l.socket.clone());
                 self.child_endpoint = Some(endpoint.clone());
+                self.launched_h2 = crate::update::Watch::new(l.h2.clone());
                 self.own_game = Some((l.level.clone(), l.editor));
                 self.own_forge = l.forge;
                 self.package_preview = package;
@@ -926,6 +931,8 @@ impl Play {
     }
 
     fn child_gone(&mut self, app: &mut App) {
+        self.launched_h2 = None;
+        app.update.set_game_stale(false);
         self.own_game = None;
         self.own_forge = false;
         self.package_preview = None;
@@ -970,6 +977,12 @@ impl Play {
             if let Some(pid) = self.endpoint().and_then(|ep| self.pid_for(ep)) {
                 self.paired_pid = Some(pid);
             }
+        }
+        if let Some(watch) = &mut self.launched_h2
+            && self.child.is_some()
+            && watch.updated()
+        {
+            app.update.set_game_stale(true);
         }
         if let Some(c) = &mut self.child
             && let Ok(Some(code)) = c.try_wait()
