@@ -567,6 +567,23 @@ fn install_methods(agent: &agent::Agent) {
             encode(crate::vr_rig::reply(None))
         }
     });
+    // Read: the only state it can change is the count switch, which costs a
+    // CPU recount per eye and alters no output.
+    agent.add_method(method::VR_CULL_SNAPSHOT, agent::Access::Read, |params| {
+        let params = if params.is_null() {
+            agent_proto::VrCullSnapshotParams::default()
+        } else {
+            serde_json::from_value::<agent_proto::VrCullSnapshotParams>(params).map_err(|err| invalid(err.to_string()))?
+        };
+        #[cfg(feature = "gpu")]
+        let reply = crate::vr_cull_snapshot::reply(params);
+        #[cfg(not(feature = "gpu"))]
+        let reply = {
+            let _ = params;
+            agent_proto::VrCullSnapshotReply::default()
+        };
+        serde_json::to_value(reply).map_err(|err| RpcError::new(code::UNAVAILABLE, err.to_string()))
+    });
     agent.add_game_method(method::VR_CAPTURE, agent::Access::Act, |params, ctx| {
         let params = if params.is_null() {
             VrCaptureParams::default()

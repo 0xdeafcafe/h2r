@@ -1118,6 +1118,7 @@ pub(crate) fn walk_eyes(
         Some(pose) => crate::immersive::drawn_eyes(&crate::immersive::drawn_base_camera(&sealed), pose),
         None => crate::stereo::eyes(&sealed),
     });
+    record_cull_snapshot(frame, view, &camera, cameras.sealed(view), &pair, immersive);
     for (n, (eye, targets)) in pair.into_iter().zip(eyes.iter_mut()).enumerate() {
         crate::immersive::set_eye(immersive.map(|_| n));
         crate::pass_tree::set_eye(Some(n));
@@ -1149,6 +1150,44 @@ pub(crate) fn walk_eyes(
     crate::immersive::end_eye_draw();
     crate::immersive::end_layered();
     report.unwrap()
+}
+
+/// Records this two-eye draw in the cull snapshot ring
+/// ([`crate::cull_snapshot`], `vr.cull_snapshot`): the cameras it stands
+/// on and culls by, and while counting is armed each eye's object counts.
+fn record_cull_snapshot(
+    frame: &Frame,
+    view: u8,
+    camera: &RenderCamera,
+    sealed: Option<RenderCamera>,
+    pair: &[RenderCamera; 2],
+    immersive: Option<&crate::immersive::ImmersivePose>,
+) {
+    use crate::cull_snapshot::{EyeRecord, PoseId, Record, armed, count_view, push};
+    let scene = &frame.scene;
+    let cull = crate::immersive::cull_camera_or(*camera);
+    let counting = armed();
+    let eye = |n: usize| EyeRecord {
+        camera: pair[n],
+        xr_fov: immersive.map(|p| p.eyes[n].2),
+        counts: counting.then(|| count_view(scene, view, &pair[n], &cull)).flatten(),
+    };
+    let v = scene.views.iter().enumerate().find(|(_, v)| v.key.kind == ViewKind::Game && v.key.view == view);
+    push(Record {
+        seq: 0,
+        map_epoch: scene.id.map_epoch,
+        frame: scene.id.frame,
+        tick: scene.id.tick,
+        pose: immersive.map(|p| PoseId { epoch: p.epoch, id: p.id, time: p.time }),
+        head: immersive.map(|p| p.head),
+        scene_camera: *camera,
+        sealed_camera: sealed,
+        gather_eyes: v.and_then(|(_, v)| v.eyes),
+        cull_camera: cull,
+        cull_is_cover: immersive.is_some(),
+        visibility: v.and_then(|(i, _)| scene.cluster_gathers.get(i)?.as_ref()).map(|g| g.source.name()),
+        eyes: [eye(0), eye(1)],
+    });
 }
 
 /// What `frame` holds above the game that keeps the HUD from being its own

@@ -70,7 +70,8 @@ pub use endpoint::Endpoint;
 pub use load::{LoadParams, LoadRecord, LoadSegment, Loads};
 pub use pad::{AtTick, Now, PAD_BUTTONS, PadParams, PadStep};
 pub use vr::{
-    VrAimPoint, VrAngles, VrCaptureParams, VrCaptureReply, VrEye, VrEyeCamera, VrFrame, VrGates, VrGun, VrHand,
+    VrAimPoint, VrAngles, VrCaptureParams, VrCullCounts, VrCullEye, VrCullFrame, VrCullSnapshotParams,
+    VrCullSnapshotReply, VrCaptureReply, VrEye, VrEyeCamera, VrFrame, VrGates, VrGun, VrHand,
     VrHandsReply, VrHandsSetParams, VrInstance, VrPad, VrPose, VrPoseSetParams, VrPoseSetReply, VrRigHand,
     VrInteract, VrPickup, VrProjectionGeneration, VrProjectionReply, VrProjectionSetParams,
     VrRigParams, VrRigReply, VrScaleReply, VrScaleSetParams, VR_STREAM_PORT, VrStreamDelayStats,
@@ -397,6 +398,9 @@ pub mod method {
     /// What hand aim decided and how the eyes and gun were drawn
     /// ([`crate::VrRigParams`], [`crate::VrRigReply`]).
     pub const VR_RIG: &str = "vr.rig";
+    /// The ring of recent two-eye draws: pose, eyes, cull camera and counts
+    /// ([`crate::VrCullSnapshotParams`], [`crate::VrCullSnapshotReply`]).
+    pub const VR_CULL_SNAPSHOT: &str = "vr.cull_snapshot";
     /// The VR world scale ([`crate::VrScaleReply`]).
     pub const VR_SCALE: &str = "vr.scale";
     /// Set the VR world scale, clamped to 0.5 to 2 ([`crate::VrScaleSetParams`]).
