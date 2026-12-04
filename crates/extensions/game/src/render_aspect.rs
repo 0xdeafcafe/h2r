@@ -1838,12 +1838,16 @@ mod tests {
             }
             for (anchor, point) in [(4, [320., 280.]), (5, [74., 315.])] {
                 let xy = physical(canvas.fit(Some((anchor, point))), output, point);
+                // Each axis moves by its own lens term from the view's centre.
+                let lens = canvas_fit::Lens::from_factor(canvas.projection_factor);
                 close(
                     xy[0],
-                    (320.0 + (point[0] - 320.0) * canvas.projection_factor)
-                        * (output.0 as f32 / 640.0),
+                    (320.0 + (point[0] - 320.0) * lens.x) * (output.0 as f32 / 640.0),
                 );
-                close(xy[1], point[1] * (output.1 as f32 / 480.0));
+                close(
+                    xy[1],
+                    (240.0 + (point[1] - 240.0) * lens.y) * (output.1 as f32 / 480.0),
+                );
             }
         }
     }

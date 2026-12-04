@@ -284,7 +284,7 @@ mod tests {
         assert_eq!((shown.present, shown.tick, shown.backend_draws, shown.submits), (41, 7, 5, 2));
         assert_eq!(shown.lighting, CaptureLighting::Retail);
         // The report names every row the frame was drawn with.
-        assert_eq!(shown.options.named().len(), 6);
+        assert_eq!(shown.options.named().len(), 7);
         assert_eq!(shown.options.shadows.as_deref(), Some("retail"));
         assert_eq!(shown.vibey, None, "retail reports no Vibey section");
     }

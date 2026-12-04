@@ -234,7 +234,7 @@ pub static GRAPHICS_HELP: [(&str, &str); 8] = [
     ),
     (
         "graphics.glamour",
-        "Off draws as the game does. On blooms bright highlights and adds sun glare and a gentle grade, 0.5 ms.",
+        "Off is the game as it shipped. On adds bloom, sun glare and a gentle grade, 0.5 ms.",
     ),
 ];
 

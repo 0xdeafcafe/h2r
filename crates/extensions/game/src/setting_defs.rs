@@ -1088,7 +1088,8 @@ mod tests {
             // Glamour is the one enhancement that starts On (the preset then reads Custom).
             let start = i64::from(d.key == crate::graphics_options::GLAMOUR.key);
             assert_eq!(d.default, Value::Int(start), "{}", d.key);
-            assert_eq!(store.get(d.key), Some(Value::Int(start)), "{}", d.key);
+            let shown = if d.key == PRESET.key { 2 } else { start };
+            assert_eq!(store.get(d.key), Some(Value::Int(shown)), "{}", d.key);
             assert!(matches!(choice_name(d, start), Some("retail" | "off" | "on")), "{}", d.key);
         }
         assert_eq!(store.get(PRESET.key), Some(Value::Int(2)));
@@ -1224,6 +1225,7 @@ mod tests {
                 ("H2_AA", "off"),
                 ("H2_ANISO", "retail"),
                 ("H2_AO", "off"),
+                ("H2_GLAMOUR", "off"),
                 ("H2_PAD_SPEAKER", "0"),
                 ("H2_PAD_MUTE", "0"),
                 ("H2_LIVE_VISIBILITY", "friends"),

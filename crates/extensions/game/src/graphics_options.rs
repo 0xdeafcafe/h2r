@@ -367,7 +367,8 @@ mod tests {
             assert_eq!((def.scope, def.tier, def.apply), (Scope::View, Tier::User, Apply::Live), "{}", def.key);
             assert!(def.env.is_some() && def.menu.is_none(), "{}", def.key);
             assert!(def.help.contains("ms") || def.key == PRESET.key, "{} names its cost", def.key);
-            assert_eq!(get(&s, def), default);
+            // The preset reads Custom while Glamour is on with the rest at Retail.
+            assert_eq!(get(&s, def), if def.key == PRESET.key { 2 } else { default });
         }
         assert_eq!(
             DEFS.map(|d| d.env.unwrap()),
