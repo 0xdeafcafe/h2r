@@ -9,7 +9,8 @@ mod editing;
 pub mod gizmo;
 pub mod ground;
 mod link;
-pub mod markers_world;
+// Moved down to `crate::markers_world`; the path stays for the Forge modules.
+pub use crate::markers_world;
 pub mod nav;
 pub mod nav_world;
 pub mod net;

@@ -315,7 +315,7 @@ fn superbounce_is_filed_under_party_games_by_its_script() {
     assert_eq!(ext.script.options, ir.default_options());
     let found = crate::rules::runtime::compiled_in(ext.script.prefix).unwrap();
     assert_eq!(found.id, ir.id());
-    assert!(crate::rules::header::script_asks_superbounce(ext.script));
+    assert!(crate::rules_header::script_asks_superbounce(ext.script));
     // Its block files a renamed copy under Party Games through the script's
     // header, and its list name files the built-in before its block.
     let none = [0; ext::LEN];

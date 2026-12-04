@@ -371,7 +371,7 @@ impl AgentGlue {
             },
         );
         // A bounce at a chain count for the first local player, as a real
-        // one shows (superbounce_chain.rs, docs/live/superbounce/superbounce.md,
+        // one shows (bounce_model.rs, docs/live/superbounce/superbounce.md,
         // "Medals").
         agent.add_game_method(
             agent_proto::superbounce::MEDAL_TEST,

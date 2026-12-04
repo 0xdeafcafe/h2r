@@ -396,13 +396,13 @@ mod tests {
     #[test]
     fn the_drops_thresholds_are_the_huds_and_the_speed_models() {
         use sim_bench::drops as d;
-        assert_eq!(d::TOUCHDOWN_VZ, crate::superbounce_charge::TOUCHDOWN_VZ);
-        assert_eq!(d::LANDED_VZ, crate::superbounce_charge::LANDED_VZ);
+        assert_eq!(d::TOUCHDOWN_VZ, crate::bounce_model::landing::TOUCHDOWN_VZ);
+        assert_eq!(d::LANDED_VZ, crate::bounce_model::landing::LANDED_VZ);
         assert_eq!(d::GRAVITY, superbounce::speed::GRAVITY);
         assert_eq!(d::PRIMED, crate::superbounce_verify::trial::PRIMED);
         // Settled well before a body sleeps and its pair is rebuilt.
-        assert!(d::SETTLE_STILL < crate::superbounce_charge::SLEEP_TICKS);
-        assert!(d::STILL_SPEED > crate::superbounce_charge::STILL_SPEED);
+        assert!(d::SETTLE_STILL < crate::bounce_model::landing::SLEEP_TICKS);
+        assert!(d::STILL_SPEED > crate::bounce_model::landing::STILL_SPEED);
         // The control's heights land clearly over the speed that bounces
         // (sim-bench's control test names 5.4).
         assert_eq!(superbounce::speed::BOUNCE_SPEED, 5.4);

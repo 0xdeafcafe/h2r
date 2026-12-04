@@ -370,7 +370,7 @@ pub fn goof_type(ty: GameType) -> Option<u32> {
 pub fn script_type(name: &str, block: &[u8; ext::LEN]) -> Option<Type> {
     let script = Ext::in_effect(block).script;
     match script.mode {
-        ext::Mode::Rules => crate::rules::header::script_type(script),
+        ext::Mode::Rules => crate::rules_header::script_type(script),
         ext::Mode::Firefight => Some(Type::Firefight),
         ext::Mode::None => listed_by_display(name).map(|l| l.game_type),
         ext::Mode::Unknown(_) => None,

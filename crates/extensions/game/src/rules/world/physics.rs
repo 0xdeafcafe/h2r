@@ -1,6 +1,6 @@
 //! Physics events on the host (docs/formats/rules/rules-world-api.md, "Physics"):
 //! what the superbounce medal chain saw of each player's physics this
-//! tick (`superbounce_chain::Physics`, from `Medals::step`), as the VM's
+//! tick (`bounce_model::Physics`, from `Medals::step`), as the VM's
 //! inputs.
 //!
 //! - A touchdown is `Input::Touchdown`, the fall before and the vertical
@@ -11,7 +11,7 @@
 //! - The end of a run of bounces is `Input::Grounded`.
 //!
 //! `p.airborne`, `p.crouching` and `p.primed` read the chain's view of each
-//! player's biped on its last step ([`crate::superbounce_chain::Body`]):
+//! player's biped on its last step ([`crate::bounce_model::Body`]):
 //! the runtime keeps the latest set ([`crate::rules::runtime::Runtime::bodies`])
 //! and the game answers from it ([`read`]). A player with no unit in the
 //! snapshot reads false.
@@ -28,7 +28,7 @@ use guest_layout::entry::Cx;
 
 use super::objects::to_fixed;
 use crate::rules::census::Table;
-use crate::superbounce_chain::{Body, Physics};
+use crate::bounce_model::{Body, Physics};
 
 /// A speed (units/s) as a `fixed` rounded up to the next 1/65536: for any
 /// constant `c` a script can write, `speed > c` reads as `v > c` does. A

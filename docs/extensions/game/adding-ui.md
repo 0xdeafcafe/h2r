@@ -330,7 +330,7 @@ draws and rows added to retail lists by hooks. About 92 files use
 | 26 | Theater | `theater_ui/pages.rs`, `theater_ui/pause_screen.rs` | films, film detail, Theater pause menu |
 | 27 | More Options | `variant_page.rs` | row on screen 178 and the extension-block page |
 | 28 | Quick Options | `variant_quick/` | the lobby's Quick Options page |
-| 29 | Firefight options | `firefight/options.rs` | wave set, teams, lives |
+| 29 | Firefight options | `firefight_options.rs` | wave set, teams, lives |
 | 30 | Halo 1 options row | `h1_options_row.rs`, `h1_options.rs` | row on Game Setup and its page |
 | 31 | Clanker screens | `clankers.rs`, `clanker_card.rs` | Clanker options, player card |
 | 32 | browser filters | `custom_games/browser_filters/` | the custom games browser's filter page |

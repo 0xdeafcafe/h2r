@@ -27,7 +27,7 @@ methods are `crates/extensions/agent/src/firefight.rs`. The HUD is
 `firefight/hud.rs` (the blob, the view and the feed) and
 `crates/rewrites/hud-kit-core/src/views/firefight.rs` (its states) and
 `content/modes/huds/firefight.hud.yaml` (its kit elements),
-the Game Setup row and options page `firefight/options.rs`.
+the Game Setup row and options page `firefight_options.rs`.
 Live carries the match in the session data, seats Clankers on player
 teams and takes the built-in sets in hoppers ("Live"); the slice table
 lists the rest of the planned Live code. Tests use invented data.
@@ -1401,7 +1401,7 @@ not hold (the Multiplayer Map Pack's) is left to the user's own kit.
 ### Game Setup
 
 A custom game's Game Setup gets a **Firefight Options...** row
-(`firefight/options.rs`, `ROW_ACTION` 13; the row is added the way
+(`firefight_options.rs`, `ROW_ACTION` 13; the row is added the way
 [bots.md](../../live/bots/bots.md)'s Clanker Options row is, to every list that has Change
 Map). `lobby_mode::arrange` keeps it only in the lobby's Firefight mode,
 where it follows Change Map; Multiplayer and Forge modes hide it

@@ -8,7 +8,7 @@
 //! them as "Label: value" lines through [`panel_ids`], in place of the
 //! formatter's; `variants.quick` ([`AgentSource`]) reads them. The script
 //! is the one the record's block names, when this machine has it
-//! (`crate::rules::header::block_script`). A record that names no script
+//! (`crate::rules_header::block_script`). A record that names no script
 //! has no rows here, and keeps retail's Quick Options.
 //!
 //! Labels and value texts are ours: a setting's from
@@ -100,7 +100,7 @@ impl QuickRow {
 /// is built from one of our entries (`game_variants::inject::bundle_block`,
 /// as the lobby's start gate reads it), else its own.
 pub fn block_of(record: &GameVariant) -> [u8; ext::LEN] {
-    let name = &record.bytes()[NAME_AT..NAME_AT + crate::rules::gate::RECORD_NAME_LEN];
+    let name = &record.bytes()[NAME_AT..NAME_AT + crate::rules_gate::RECORD_NAME_LEN];
     let engine = record.game_type().engine();
     crate::game_variants::inject::bundle_block(name, engine).unwrap_or(*record.ext_block())
 }
@@ -125,7 +125,7 @@ pub fn script_for(record: &GameVariant) -> Option<Arc<Ir>> {
         return Some(Arc::clone(ir));
     }
     // Found without the cache held: the lookup takes the store's lock.
-    let ir = Arc::new(crate::rules::header::block_script(&block)?);
+    let ir = Arc::new(crate::rules_header::block_script(&block)?);
     *last() = Some((script.prefix, Arc::clone(&ir)));
     Some(ir)
 }

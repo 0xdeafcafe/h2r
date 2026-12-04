@@ -48,7 +48,7 @@
 //! and the panel ([`firefight_map_lines`]) say why it cannot start.
 //!
 //! **Start Game on a blocked pair.** The same `after` holds the start
-//! while the lobby's start gate (`crate::rules::gate`) finds the map lacks
+//! while the lobby's start gate (`crate::rules_gate`) finds the map lacks
 //! what the variant's script needs, outside Forge mode; the status line
 //! names the first problem ([`gate_text_id`]). The party lobby's `before`
 //! on the panel update refreshes the gate's verdict: a changed map, Forge
@@ -70,7 +70,7 @@ use runtime::GuestFault;
 use runtime::guest::Permissions;
 use settings::Store;
 
-use crate::firefight::options as ff;
+use crate::firefight_options as ff;
 use crate::h1_options_row::{self as h1row, CHANGE_MAP};
 use crate::lobby_start::{self, KitBuild, KitMaps, Mode, Offer};
 use crate::lobby_tabs::Reason;
@@ -653,12 +653,12 @@ pub fn refusal(mode: Mode, remote: Option<u32>, kit: KitMaps) -> Option<Reason> 
 }
 
 /// The problems the lobby's start gate holds Start Game on
-/// (`crate::rules::gate::blocked`); none in Forge mode, and none without
+/// (`crate::rules_gate::blocked`); none in Forge mode, and none without
 /// the rules runtime compiled in.
 pub fn gate_blocked() -> Option<Vec<String>> {
     #[cfg(feature = "rules")]
     {
-        crate::rules::gate::blocked()
+        crate::rules_gate::blocked()
     }
     #[cfg(not(feature = "rules"))]
     {
@@ -948,7 +948,7 @@ fn load_state(bytes: &[u8]) -> Result<(), String> {
     TEXTS.rewrite_all();
     // The start gate checks the restored lobby again at its next refresh.
     #[cfg(feature = "rules")]
-    crate::rules::gate::clear();
+    crate::rules_gate::clear();
     Ok(())
 }
 
@@ -1075,7 +1075,7 @@ impl hooks::Feature for LobbyMode {
                     crate::lobby_tabs::clear_notice();
                     crate::lobby_tabs::switch::forget_playlists();
                     #[cfg(feature = "rules")]
-                    crate::rules::gate::clear();
+                    crate::rules_gate::clear();
                     Ok(Flow::Continue)
                 },
             )
@@ -1085,7 +1085,7 @@ impl hooks::Feature for LobbyMode {
         // The start gate's sources: the lobby's map file through the VFS,
         // and the saved Forge maps under the data directory.
         #[cfg(feature = "rules")]
-        crate::rules::gate::install(Box::new(crate::rules::gate::InGame {
+        crate::rules_gate::install(Box::new(crate::rules_gate::InGame {
             vfs: self.vfs.clone(),
             data: self.data.clone(),
         }));
@@ -1104,9 +1104,9 @@ impl hooks::Feature for LobbyMode {
                     let input = variant.and_then(|v| {
                         let rt = Arc::clone(c.ctx.runtime());
                         let mem = rt.memory();
-                        crate::rules::gate::read(&*mem, v)
+                        crate::rules_gate::read(&*mem, v)
                     });
-                    crate::rules::gate::refresh(input);
+                    crate::rules_gate::refresh(input);
                 }
                 crate::lobby_tabs::header::panel(c, store.clone())
             })

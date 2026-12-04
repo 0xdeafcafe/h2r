@@ -17,6 +17,11 @@ pub fn ptr(m: &dyn GuestMemory, at: u32) -> Option<u32> {
     m.u32(at).ok().filter(|p| *p != 0 && *p != u32::MAX)
 }
 
+/// Simulation world modes (docs/live/coop/live-coop.md): the synchronous
+/// client and the distributed client.
+pub const WORLD_SYNC_CLIENT: u32 = 3;
+pub const WORLD_DIST_CLIENT: u32 = 5;
+
 pub fn mode(m: &dyn GuestMemory) -> Option<u32> {
     m.u32(ptr(m, points::SIM_GLOBALS.base)?.checked_add(8)?)
         .ok()

@@ -509,17 +509,17 @@ players").
 | Script | Entry | Engine | Status |
 |---|---|---|---|
 | `o.velocity`, `o.speed` | as "Objects" | the object datum | named |
-| `p.airborne`, `p.crouching` | `airborne`, `crouching`, reads of a player | the biped's airborne bit and the unit's crouch request (including forced crouch), read by `superbounce_chain::read_players` | named |
-| `on touchdown(p, down, up)`: a landing, with the fall speed before and the vertical speed after, `fixed` world units a second (`down` positive for a fall, `up` positive for rising), each rounded to the nearest `fixed` | `ir::Event::Touchdown`, `Input::Touchdown`, at most 16 a tick | the touchdown rule of `superbounce_charge::touchdown`, run for every player by the medal chain (`superbounce_chain::Physics::Touchdown`); none while a touchdown's launch window is open or under a strip's floor after a fall through it | named; the host delivers it while the superbounce mode runs; the fake lands the player |
-| `on launch(p, spot, speed)`: a landing the host judged a superbounce, on the tick its launch window closes (three ticks after the touchdown). `spot` is the strip (`zone?`, the chain's `spot_id`; `none` for a seam no marked strip accounts for), `speed` the best vertical speed of the window, rounded **up** to the next `fixed`, so `speed > 16.0` holds exactly when the host's float comparison does | `ir::Event::Launch`, `Input::Launch`, at most 16 a tick | the chain's verdict (`superbounce_charge::judge` on a primed touchdown; `superbounce_chain::Physics::Launch`) | named; the host delivers it while the superbounce mode runs; the fake puts the player in the air |
-| `on grounded(p)`: the player's run of bounces with no ground between them ended: a landing that did not bounce, the ground from the third tick after a bounce, a teleport, a new unit or a fall through a strip's floor. It follows the last `launch` of the run, before the next one | `ir::Event::Grounded`, `Input::Grounded`, at most 16 a tick | the chain's `live` going false (`superbounce_chain::Physics::Grounded`) | named; the host delivers it while the superbounce mode runs |
+| `p.airborne`, `p.crouching` | `airborne`, `crouching`, reads of a player | the biped's airborne bit and the unit's crouch request (including forced crouch), read by `bounce_model::read_players` | named |
+| `on touchdown(p, down, up)`: a landing, with the fall speed before and the vertical speed after, `fixed` world units a second (`down` positive for a fall, `up` positive for rising), each rounded to the nearest `fixed` | `ir::Event::Touchdown`, `Input::Touchdown`, at most 16 a tick | the touchdown rule of `superbounce_charge::touchdown`, run for every player by the medal chain (`bounce_model::Physics::Touchdown`); none while a touchdown's launch window is open or under a strip's floor after a fall through it | named; the host delivers it while the superbounce mode runs; the fake lands the player |
+| `on launch(p, spot, speed)`: a landing the host judged a superbounce, on the tick its launch window closes (three ticks after the touchdown). `spot` is the strip (`zone?`, the chain's `spot_id`; `none` for a seam no marked strip accounts for), `speed` the best vertical speed of the window, rounded **up** to the next `fixed`, so `speed > 16.0` holds exactly when the host's float comparison does | `ir::Event::Launch`, `Input::Launch`, at most 16 a tick | the chain's verdict (`superbounce_charge::judge` on a primed touchdown; `bounce_model::Physics::Launch`) | named; the host delivers it while the superbounce mode runs; the fake puts the player in the air |
+| `on grounded(p)`: the player's run of bounces with no ground between them ended: a landing that did not bounce, the ground from the third tick after a bounce, a teleport, a new unit or a fall through a strip's floor. It follows the last `launch` of the run, before the next one | `ir::Event::Grounded`, `Input::Grounded`, at most 16 a tick | the chain's `live` going false (`bounce_model::Physics::Grounded`) | named; the host delivers it while the superbounce mode runs |
 | `p.primed`: the player's level pair is in the state a landing bounces from | `primed`, a read of a player | the pair word of the biped's one pair against the level (`live_telemetry::havok_agents::fixed_pair`, **Code**) | named; its meaning is **Trace** in superbounce.md; the host answers from the chain's view of the biped (below): the level pair's word is the primed one |
 | `sees(a, b)`: nothing solid between two objects | `sees`, a VM read of the sight table (`RulesExt::sight`) | `AI_LINE_OF_SIGHT` (`0x29dd50`) over the collision query `0x1697c0`, awaited in `rules::runtime::run_work` via `rules::world::physics::trace_sight` and `firefight::guest::line_of_sight` | named; the host answers at the next tick boundary |
 | `touching(a, b)`, a contact's normal and impulse | reads | Havok's contact constraints (havok-runtime.md "Contacts"), read statically and never in a run | traced |
 | `set_velocity(o, v)`, `push(o, v)`; `launch(p, v)` | `set_velocity`, `push`; `launch` | `OBJECT_SET_VELOCITY` (`0xb7740`), `quiet` clear | named; **S** for a client's own predicted biped |
 
 **The physics events on the host.** The superbounce mode's medal chain
-(`superbounce_chain::Chain::step`, every listed player, bots included)
+(`bounce_model::Chain::step`, every listed player, bots included)
 says what it saw of each player's physics on each step
 (`Chain::physics`, `Medals::physics`): a touchdown, a landing judged a
 bounce with its launch, the end of a run. Each player gives at most one
@@ -533,12 +533,12 @@ them as the Rust chain does: a launch while the run is live adds one,
 any other starts at 1, and `on grounded` ends the run. The Superbounce
 script does exactly that (`content/modes/rules/superbounce.rules`), and
 its scores and counts are checked against the Rust chain on every tick
-of every chain scenario (`superbounce_chain_twin.rs`, run by
-`superbounce_chain_tests.rs`).
+of every chain scenario (`bounce_model_twin.rs`, run by
+`bounce_model_tests.rs`).
 
 **The biped reads on the host.** `p.airborne`, `p.crouching` and
 `p.primed` read the medal chain's latest biped snapshot
-(`superbounce_chain::PlayerTick`, `Medals::bodies`). The mode hands
+(`bounce_model::PlayerTick`, `Medals::bodies`). The mode hands
 the snapshot to the runtime on every step (`rules::feature::bounces`,
 `Runtime::bodies`), and the game answers from it
 (`rules::world::physics::read`). The reads return false until the first

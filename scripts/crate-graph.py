@@ -307,27 +307,22 @@ SPLIT_BREAKS = {
         "hand_aim_glue>h1_hud_text head_look_glue>h1_hud_text",
     "B8 forge view": "native_hud_glue>forge_controls native_hud_glue>forge_hud native_hud_glue>monitor_model "
         "native_objects_glue>forge_controls native_objects_glue>forge_glue",
-    "B9 rules gate/header": "lobby_mode>rules map_modes>rules map_select>rules lobby_tabs>rules "
-        "variant_quick>rules community_variants>rules variant_ext>rules superbounce_options>rules "
+    "B9 rules gate/header": "lobby_mode>rules rules_gate>rules rules_header>rules "
+        "community_variants>rules "
         "superbounce_mode>rules game_variants>rules variant_page>rules live_glue>rules loaded_map>rules "
         "sim_rounds>rules",
-    "B10 firefight options": "clankers>firefight setting_defs>firefight ui_kit>firefight "
-        "lobby_options>firefight lobby_tabs>firefight lobby_mode>firefight variant_quick>firefight "
-        "ui_back>firefight",
-    "B11 mode hooks": "sim_glue>firefight pause_change_map>firefight skull_glyphs>firefight "
+    "B10 firefight options": "clankers>firefight",
+    "B11 mode hooks": "bounce_model>superbounce_mode sim_glue>firefight pause_change_map>firefight skull_glyphs>firefight "
         "sim_rounds>firefight sim_glue>superbounce_mode sim_glue>superbounce_verify "
         "sim_drops>superbounce_verify hud_kit>superbounce_mode hud_kit>superbounce_readout "
-        "hud_kit>h1_particle_physics bot_glue>forge_glue loaded_map>forge_glue",
+        "hud_kit>h1_particle_physics bot_glue>forge_glue ",
     "B12 screen registry": "ui_kit>theater_ui ui_kit>forge_screens layout_glue>theater_ui "
         "lobby_mode>theater_ui lobby_mode>forge_screens pause_menu>forge_screens "
         "pause_change_map>forge_screens",
     "B13 theater api": "run_opts>theater run_opts>theater_ui run_plan>theater bot_glue>theater",
-    "B14 bounce consts": "sim_drops>superbounce_charge superbounce_chain>superbounce_charge "
-        "superbounce_chain>superbounce_mode",
-    "B15 markers_world": "rules>forge_glue",
+    "B15 markers_world": "markers_world>forge_glue markers_world>rules",
     "B16 forge film flag": "forge_glue>theater",
     "B17 firefight forge state": "firefight>forge_controls firefight>forge_hud",
-    "B18 chain film take": "superbounce_chain>firefight",
 }
 
 
@@ -355,7 +350,7 @@ def split_crate(mod):
         return "core"
     if mod.startswith("h1_") or mod == "hs_runtime":
         return "h1"
-    if mod in ("superbounce_font", "superbounce_chain", "superbounce_options", "pogo_loadout"):
+    if mod in ("superbounce_font", "bounce_model", "superbounce_options", "pogo_loadout"):
         return "core"
     if mod.startswith(("superbounce_", "pogo")):
         return "superbounce"
@@ -483,11 +478,12 @@ def game_split(args):
 
 
 def main(argv):
-    if len(argv) < 2 or argv[1] not in ("sizes", "closure", "modules", "layers"):
+    if len(argv) < 2 or argv[1] not in ("sizes", "closure", "modules", "layers", "game-split"):
         sys.exit(__doc__)
     cmd, rest = argv[1], argv[2:]
     return {"sizes": lambda: sizes(), "closure": lambda: closure(rest),
-            "modules": lambda: modules(rest), "layers": lambda: layers(rest)}[cmd]()
+            "modules": lambda: modules(rest), "layers": lambda: layers(rest),
+            "game-split": lambda: game_split(rest)}[cmd]()
 
 
 if __name__ == "__main__":

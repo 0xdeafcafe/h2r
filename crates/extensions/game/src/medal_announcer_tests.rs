@@ -5,7 +5,7 @@ use guest_layout::memory::{FlatMemory, GuestMemory};
 use hud_kit_core::views::superbounce::{MEDALS, Medal};
 
 use super::*;
-use crate::superbounce_chain::{Award, bounce_medals_with};
+use crate::bounce_model::{Award, bounce_medals_with};
 use crate::superbounce_hud::Sent;
 use crate::superbounce_mode::{ScanState, State};
 

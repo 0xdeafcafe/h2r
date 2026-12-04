@@ -33,6 +33,8 @@ pub mod tag_arena;
 pub mod agent_glue;
 pub mod forge_controls;
 pub mod forge_glue;
+// The markers Forge and the rules runtime draw, below both.
+pub mod markers_world;
 pub mod forge_hud;
 pub mod forge_readout;
 pub mod forge_screens;
@@ -79,11 +81,18 @@ pub mod debug_views;
 pub mod dsound_glue;
 mod editor_glue;
 pub mod firefight;
+// The Game Setup row and page, below the Firefight runtime (docs/formats/firefight/firefight.md).
+pub mod firefight_options;
 /// The match seed the rules VMs start with (`film::start::match_seed`).
 pub mod match_seed;
 // Rules scripts on the authoritative machine (docs/formats/rules/rules-engine.md).
 #[cfg(feature = "rules")]
 pub mod rules;
+// The lobby's start gate and what a script's header asks, below the lobby modules that read them.
+#[cfg(feature = "rules")]
+pub mod rules_gate;
+#[cfg(feature = "rules")]
+pub mod rules_header;
 pub mod fov_row;
 pub mod render_counters;
 pub mod render_rng;
@@ -369,7 +378,7 @@ pub mod mixer_meter;
 pub mod pogo_skeleton;
 pub mod superbounce_assist;
 pub mod superbounce_capsule;
-pub mod superbounce_chain;
+pub mod bounce_model;
 pub mod superbounce_charge;
 pub mod superbounce_font;
 pub mod superbounce_flight;

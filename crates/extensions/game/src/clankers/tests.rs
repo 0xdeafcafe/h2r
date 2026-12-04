@@ -1374,8 +1374,8 @@ fn a_rostered_phantom_uses_the_same_profile_as_every_other_seat_with_its_name() 
 // --- Firefight seats -------------------------------------------------------
 
 fn firefight_store(teams: i64) -> Arc<Store> {
-    let s = Arc::new(Store::defaults(&crate::firefight::options::DEFS));
-    s.set(crate::firefight::options::TEAMS.key, Value::Int(teams))
+    let s = Arc::new(Store::defaults(&crate::firefight_options::DEFS));
+    s.set(crate::firefight_options::TEAMS.key, Value::Int(teams))
         .unwrap();
     s
 }
@@ -1387,7 +1387,7 @@ fn firefight_store(teams: i64) -> Arc<Store> {
 fn clankers_never_take_the_ai_team() {
     use crate::lobby_start::Mode;
     let one = firefight_store(1);
-    let read = |s: &Arc<Store>| crate::firefight::options::Options::read(s);
+    let read = |s: &Arc<Store>| crate::firefight_options::Options::read(s);
     assert_eq!(firefight_seat_teams(Mode::Firefight, || read(&one)), Some(1));
     assert_eq!(
         firefight_seat_teams(Mode::Firefight, || Err("unreadable".into())),
@@ -1421,17 +1421,17 @@ fn two_team_firefight_balances_clankers() {
     use crate::lobby_start::Mode;
     let two = firefight_store(2);
     let teams = firefight_seat_teams(Mode::Firefight, || {
-        crate::firefight::options::Options::read(&two)
+        crate::firefight_options::Options::read(&two)
     });
     assert_eq!(teams, Some(2));
     // Crossfire's own two teams seat the same way.
-    let crossfire = firefight_store(crate::firefight::options::DEFAULT_TEAMS);
+    let crossfire = firefight_store(crate::firefight_options::DEFAULT_TEAMS);
     crossfire
-        .set(crate::firefight::options::WAVE_SET.key, Value::Int(3))
+        .set(crate::firefight_options::WAVE_SET.key, Value::Int(3))
         .unwrap();
     assert_eq!(
         firefight_seat_teams(Mode::Firefight, || {
-            crate::firefight::options::Options::read(&crossfire)
+            crate::firefight_options::Options::read(&crossfire)
         }),
         Some(2)
     );

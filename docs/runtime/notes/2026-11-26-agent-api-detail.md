@@ -3404,7 +3404,7 @@ Single lines whose names or values the page no longer carries.
 - The tick's on/off check runs every 30 ticks, so `superbounce.state` shows
 - `superbounce.medal_test {"chain": N}` or `{"bounced": true}` (access: act)
 - files a bounce at chain count `N` (1 and up), or a Bounced, for the first
-- (`superbounce_chain::bounce_medals_with`); `"monster": true` with `chain`
+- (`bounce_model::bounce_medals_with`); `"monster": true` with `chain`
 - files it as a Monster Bounce. The chain is left at `N` and live,
 - medal line and notification) and `superbounce.state`'s `medals` as a real
 - one does. The answer is `{"player", "chain", "medals", "line"}`: the slot,
@@ -3629,7 +3629,7 @@ Single lines whose names or values the page no longer carries.
 - The walls a running rules script shows in play (`show_area`) are rows
 - too: `kind` is `wall`, `thing` is `zone:<hex of the zone object>` and
 - `team` the colour of its wall; they count in `shown`, are not held to
-- The method is the host's (`crates/extensions/game/src/forge_glue/markers_world.rs`,
+- The method is the host's (`crates/extensions/game/src/markers_world.rs`,
 - `add_method`; the name is `agent_proto::method::RENDER_MARKERS`).
 - `render.particles.refusals` says why the native particle path left draws to
 - log also carries (`Particle/Geometry/primitive=428`). The answer keeps, per

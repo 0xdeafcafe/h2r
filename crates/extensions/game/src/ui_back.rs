@@ -444,11 +444,11 @@ mod tests {
 
     #[test]
     fn kit_options_replacing_setup_return_on_the_same_channel() {
-        use crate::{firefight, list_class::ListClass, variant_quick::page};
+        use crate::{firefight_options, list_class::ListClass, variant_quick::page};
         let store = Arc::new(settings::Store::defaults(crate::setting_defs::ALL));
         let quick = page::page(&Arc::new(page::Dialog::new(Arc::default())));
         let pages = [
-            ("test-lobby-firefight", firefight::options::page(store)),
+            ("test-lobby-firefight", firefight_options::page(store)),
             ("test-lobby-quick", quick),
         ];
         let mut registry = hooks::Registry::new(hooks::Switches::defaults());

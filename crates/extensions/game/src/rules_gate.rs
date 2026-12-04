@@ -182,7 +182,7 @@ pub fn check(key: &Key, sources: &dyn Sources) -> Verdict {
         return Verdict::Clear;
     }
     let siege = is_siege(prefix);
-    let census = match sources.census(key.map, key.forge_map.as_deref(), super::census::layout_script(&ir)) {
+    let census = match sources.census(key.map, key.forge_map.as_deref(), crate::rules::census::layout_script(&ir)) {
         Ok(c) => c,
         Err(e) if siege => return Verdict::Blocked(vec![format!("Siege cannot read this map's objectives: {e}")]),
         Err(e) => {
@@ -247,7 +247,7 @@ fn siege_census(map: u32, file: Option<&str>) -> Option<bool> {
     let sources = SOURCES.get()?.as_ref();
     let prefix = crate::community_variants::listed_named("Siege")?.ext().script.prefix;
     let (ir, _) = ::rules::verify::load(&sources.blob(prefix)?).ok()?;
-    let census = sources.census(map, file, super::census::layout_script(&ir)).ok()?;
+    let census = sources.census(map, file, crate::rules::census::layout_script(&ir)).ok()?;
     Some(siege_objectives(&census))
 }
 
@@ -301,7 +301,7 @@ pub(crate) fn map_filter_using<'a>(
     }
     let teams = if record.team_play() { TEAMS } else { &[] };
     let siege = is_siege(prefix);
-    let layout = super::census::layout_script(&ir);
+    let layout = crate::rules::census::layout_script(&ir);
     Some(move |id| sources.census(id, None, layout).is_ok_and(|census|
         map_problems(&ir, &census, teams, siege).is_empty()
     ))
@@ -309,14 +309,14 @@ pub(crate) fn map_filter_using<'a>(
 
 /// The script prefix a record's block names: a `Rules` block's prefix, or
 /// for a record with no mode its type's built-in's, which the start moves
-/// it onto the script index to run (`super::record::move_onto_script_index`).
+/// it onto the script index to run (`crate::rules::record::move_onto_script_index`).
 pub fn script_of(block: &[u8; ext::LEN], engine: i32) -> Option<[u8; 8]> {
     let script = Ext::in_effect(block).script;
     match script.mode {
         Mode::Rules => Some(script.prefix),
         Mode::None => {
             let e = u8::try_from(engine).ok()?;
-            let b = super::runtime::builtins().iter().find(|b| b.engine == e)?;
+            let b = crate::rules::runtime::builtins().iter().find(|b| b.engine == e)?;
             let mut p = [0; 8];
             p.copy_from_slice(&b.id.0[..8]);
             Some(p)
@@ -347,7 +347,7 @@ pub fn key_of(map: u32, forge_map: Option<String>, record: Option<&[u8; RECORD_L
         forge_map,
         script: script_of(&block, engine),
         engine,
-        team_play: word(RECORD_FLAGS) & super::guest::TEAM_PLAY != 0,
+        team_play: word(RECORD_FLAGS) & crate::rules::guest::TEAM_PLAY != 0,
     }
 }
 
@@ -442,11 +442,11 @@ pub fn refresh(input: Option<Input>) {
     let Some(sources) = SOURCES.get() else {
         return;
     };
-    if !super::feature::installed() {
+    if !crate::rules::feature::installed() {
         clear();
         return;
     }
-    let host = super::feature::blocked();
+    let host = crate::rules::feature::blocked();
     with_lobby(|g| g.refresh(input, host, &**sources));
 }
 
@@ -495,7 +495,7 @@ impl Sources for InGame {
         let layout = match doc {
             Some(_) => None,
             None => crate::map_select::short_name_of(map_id)
-                .and_then(|name| super::census::layout_doc(script, &name, &rows.counts)),
+                .and_then(|name| crate::rules::census::layout_doc(script, &name, &rows.counts)),
         };
         let mut census = Census::of_game(&rows, doc.as_ref().or(layout.as_ref())).map_err(|e| format!("{path}: {e}"))?;
         census.sounds = rows.sounds.clone();
@@ -503,6 +503,6 @@ impl Sources for InGame {
     }
 
     fn blob(&self, prefix: [u8; 8]) -> Option<Vec<u8>> {
-        super::feature::local_blob(prefix)
+        crate::rules::feature::local_blob(prefix)
     }
 }

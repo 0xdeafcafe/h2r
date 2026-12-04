@@ -222,7 +222,7 @@ impl Changes {
             let outcome = if taken {
                 if r.record.ext_block() != r.was.ext_block() {
                     let name =
-                        &r.record.bytes()[NAME_AT..NAME_AT + crate::rules::gate::RECORD_NAME_LEN];
+                        &r.record.bytes()[NAME_AT..NAME_AT + crate::rules_gate::RECORD_NAME_LEN];
                     let engine = r.record.game_type().engine();
                     crate::game_variants::inject::retarget(name, engine, *r.record.ext_block());
                 }
@@ -552,7 +552,7 @@ impl hooks::Feature for SetupRow {
             .after_feature(crate::clankers::ROW_FEATURE)
             .after_feature(crate::clankermatch::SWITCH_FEATURE)
             .after_feature(h1row::ROW_FEATURE)
-            .after_feature(crate::firefight::options::ROW_FEATURE)
+            .after_feature(crate::firefight_options::ROW_FEATURE)
             .after_feature(crate::lobby_mode::FEATURE);
 
         let (changes, dialog) = (Arc::clone(&self.changes), Arc::clone(&self.dialog));

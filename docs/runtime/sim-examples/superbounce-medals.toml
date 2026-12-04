@@ -5,7 +5,7 @@
 #  - a second bounce: `totals.chains` has a "2" or more, `best_chain`;
 #  - what ends a chain: `chains` against `chain_bounces`, `bounced_deaths`;
 #  - the launch the Monster test reads: `launch.best` against 16
-#    (superbounce_chain::MONSTER_VZ);
+#    (bounce_model::MONSTER_VZ);
 #  - the awards themselves: the log's `bounce` and `bounced` lines.
 # Not answered here (they need the airborne bit, host and guest, or the HUD
 # line): the rest of that lab list.

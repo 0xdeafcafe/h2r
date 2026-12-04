@@ -35,7 +35,7 @@ use settings::{Store, Value};
 
 use super::{Place, Reason, RetailMode, Tab, notice};
 use crate::clankermatch::{self, Scope};
-use crate::firefight::options as ff;
+use crate::firefight_options as ff;
 use crate::lobby_start::{self, Mode};
 use crate::map_select::Catalogue;
 

@@ -262,11 +262,11 @@ impl Recorder for live_telemetry::Telemetry {
 }
 
 /// Records `teabags` (one tick's, from [`Watch::step`]) to `to`, when this
-/// console records the game (`superbounce_chain::records`: not a
+/// console records the game (`bounce_model::records`: not a
 /// synchronous or distributed client of the simulation, whose players'
 /// teabags the host records).
 pub fn record(to: &dyn Recorder, guest: &runtime::Guest, teabags: &[Teabag]) {
-    if teabags.is_empty() || !crate::superbounce_chain::records(crate::coop_look::view::mode(guest))
+    if teabags.is_empty() || !crate::bounce_model::records(crate::coop_look::view::mode(guest))
     {
         return;
     }

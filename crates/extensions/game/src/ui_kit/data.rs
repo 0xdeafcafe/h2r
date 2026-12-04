@@ -1123,7 +1123,7 @@ pub const FROM_DOC: [&str; 11] = [
     "kit.dialog",
     "kit.dialog.large",
     crate::clankers::SCREEN,
-    crate::firefight::options::SCREEN,
+    crate::firefight_options::SCREEN,
     crate::clanker_card::SCREEN,
     crate::h1_options::SCREEN,
     crate::custom_games::browser_filters::SCREEN,

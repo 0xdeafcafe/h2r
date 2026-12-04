@@ -933,7 +933,7 @@ A row is `agent_proto::MarkerRow`.
 - With no Forge session (or the monitor off), no flag shown, no wall shown
   and no present since, `shown` is 0 and `markers` is empty. A headless host has no window and draws none.
 
-The method is the host's (`crates/extensions/game/src/forge_glue/markers_world.rs`,
+The method is the host's (`crates/extensions/game/src/markers_world.rs`,
 `add_method`; the name is `agent_proto::method::RENDER_MARKERS`).
 
 ```sh

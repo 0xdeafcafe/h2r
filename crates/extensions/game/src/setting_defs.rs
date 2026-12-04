@@ -989,14 +989,14 @@ pub static ALL: &[&Def] = &[
     &crate::clankers::TAUNTS,
     &crate::clankers::GLITCHES,
     // The Firefight page of a custom game's Game Setup
-    // (crate::firefight::options, docs/formats/firefight/firefight.md).
-    &crate::firefight::options::ENABLED,
-    &crate::firefight::options::WAVE_SET,
-    &crate::firefight::options::TEAMS,
-    &crate::firefight::options::DIFFICULTY,
-    &crate::firefight::options::LIVES,
-    &crate::firefight::options::SKULLS,
-    &crate::firefight::options::PODS,
+    // (crate::firefight_options, docs/formats/firefight/firefight.md).
+    &crate::firefight_options::ENABLED,
+    &crate::firefight_options::WAVE_SET,
+    &crate::firefight_options::TEAMS,
+    &crate::firefight_options::DIFFICULTY,
+    &crate::firefight_options::LIVES,
+    &crate::firefight_options::SKULLS,
+    &crate::firefight_options::PODS,
 ];
 
 /// Every setting of this run: [`ALL`], with the voice device settings

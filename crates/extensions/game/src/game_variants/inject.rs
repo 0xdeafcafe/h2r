@@ -391,7 +391,7 @@ pub fn apply_block<M: Mem>(m: &mut M, options: u32) -> Option<String> {
 /// The bundle's block [`apply_block`] writes at activation into a record
 /// with this name field (`+4`, 0x40 bytes) and engine; `None` when the
 /// record is not built from one of our entries. The lobby's start gate
-/// reads the script the game will run from it (`crate::rules::gate`).
+/// reads the script the game will run from it (`crate::rules_gate`).
 pub fn bundle_block(name_field: &[u8], engine: i32) -> Option<[u8; variants::ext::LEN]> {
     listed()
         .iter()

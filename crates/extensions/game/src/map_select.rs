@@ -265,8 +265,8 @@ impl Catalogue {
         #[cfg(feature = "rules")]
         // Siege keeps every map: the ones without its objectives are marked.
         if let Some(accepts) = variant
-            .filter(|v| !crate::rules::gate::is_siege_record(v))
-            .and_then(crate::rules::gate::map_filter)
+            .filter(|v| !crate::rules_gate::is_siege_record(v))
+            .and_then(crate::rules_gate::map_filter)
         {
             let mut view = (**self).clone();
             for (_, maps) in &mut view.groups {
@@ -542,7 +542,7 @@ impl Selection {
         let index = lock(&self.pack_index);
         let mut current = lock(&self.catalogue);
         #[cfg(feature = "rules")]
-        crate::rules::gate::forget_siege_maps();
+        crate::rules_gate::forget_siege_maps();
         catalogue.packs = index.installed(&catalogue);
         catalogue.active_pack.clone_from(&current.active_pack);
         *current = Arc::new(catalogue);

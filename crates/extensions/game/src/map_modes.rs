@@ -289,7 +289,7 @@ pub fn played(lobby: lobby_start::Mode, record: Option<&variants::GameVariant>) 
         return Played::Firefight;
     }
     #[cfg(feature = "rules")]
-    if record.is_some_and(crate::rules::gate::is_siege_record) {
+    if record.is_some_and(crate::rules_gate::is_siege_record) {
         return Played::Siege;
     }
     let _ = record;
@@ -300,7 +300,7 @@ pub fn played(lobby: lobby_start::Mode, record: Option<&variants::GameVariant>) 
 fn siege_in_game(map: &Map) -> bool {
     #[cfg(feature = "rules")]
     {
-        crate::rules::gate::siege_supports(map.id).unwrap_or(false)
+        crate::rules_gate::siege_supports(map.id).unwrap_or(false)
     }
     #[cfg(not(feature = "rules"))]
     {
@@ -317,7 +317,7 @@ fn variants_in_game(data: &std::path::Path, map: &Map) -> Vec<Variant> {
         .into_iter()
         .map(|v| {
             #[cfg(feature = "rules")]
-            let siege = crate::rules::gate::siege_supports_variant(map.id, &v.file, &format!("{:?}", v.id))
+            let siege = crate::rules_gate::siege_supports_variant(map.id, &v.file, &format!("{:?}", v.id))
                 .unwrap_or(false);
             #[cfg(not(feature = "rules"))]
             let siege = false;

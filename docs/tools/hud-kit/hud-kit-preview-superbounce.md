@@ -352,7 +352,7 @@ screen each view gets its own; a bot's or a remote player's award is
 recorded and not shown. A bounce shows the highest medal it earned and
 no other line (a bounce's landing has none of its own); a Bounced shows
 its own line. Each award is sent once, by its number
-(`superbounce_chain::Award::seq`; `superbounce_hud::Sent`).
+(`bounce_model::Award::seq`; `superbounce_hud::Sent`).
 
 **The sound.** As a retail medal's line comes with its announcer sound
 ("Game events and medals"), each medal line sent is handed to

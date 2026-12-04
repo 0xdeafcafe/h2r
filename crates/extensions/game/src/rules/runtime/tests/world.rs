@@ -77,7 +77,7 @@ fn global(s: &Arc<Shared>, name: &str) -> i32 {
 
 #[test]
 fn crouching_reads_the_living_bipeds_crouch_request() {
-    use crate::superbounce_chain::{Medals, read_players};
+    use crate::bounce_model::{Medals, read_players};
     use live_telemetry::layout::{UNIT_FLAG_CROUCH, UNIT_FLAGS};
 
     let ir = ::rules::compile(r#"

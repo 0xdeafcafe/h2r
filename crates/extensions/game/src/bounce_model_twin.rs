@@ -1,5 +1,5 @@
 //! The Superbounce script beside the Rust chain: every chain scenario of
-//! `superbounce_chain_tests.rs` steps a [`Chain`] of this module, which
+//! `bounce_model_tests.rs` steps a [`Chain`] of this module, which
 //! steps the Rust chain, hands what it saw of the player's physics
 //! (`Chain::physics`) to the built-in Superbounce script as the host does
 //! (`rules::world::physics::input`, then `on bounced` for a Bounced), and
@@ -16,7 +16,7 @@ use ::rules::ir::{Ir, OptionValue};
 use ::rules::vm::{Arg, Input, Vm};
 use superbounce::Spot;
 
-use crate::superbounce_chain::{self as chain, Event, Physics, PlayerTick};
+use crate::bounce_model::{self as chain, Event, Physics, PlayerTick};
 
 /// The player the scenarios step.
 const SLOT: u8 = 0;

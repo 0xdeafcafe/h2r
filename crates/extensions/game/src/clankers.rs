@@ -1587,7 +1587,7 @@ static STORE: Mutex<Option<std::sync::Weak<Store>>> = Mutex::new(None);
 
 /// The player teams new Clankers are seated on in a lobby in `mode`
 /// ([`bots::firefight::set_seat_teams`]): Firefight's
-/// ([`crate::firefight::options::Options::player_teams`], one when the
+/// ([`crate::firefight_options::Options::player_teams`], one when the
 /// options cannot be read), none in any other mode. The phantom session
 /// then puts each new Clanker on a player team, the one with fewer
 /// players with two ([`bots::firefight::seat_team`]), never the AI's
@@ -1595,7 +1595,7 @@ static STORE: Mutex<Option<std::sync::Weak<Store>>> = Mutex::new(None);
 /// (docs/formats/firefight/firefight.md).
 pub fn firefight_seat_teams(
     mode: crate::lobby_start::Mode,
-    options: impl FnOnce() -> Result<crate::firefight::options::Options, String>,
+    options: impl FnOnce() -> Result<crate::firefight_options::Options, String>,
 ) -> Option<u8> {
     (mode == crate::lobby_start::Mode::Firefight)
         .then(|| options().map_or(1, |o| o.player_teams()))
@@ -1641,7 +1641,7 @@ pub fn frame(
     bots::firefight::set_seat_teams(firefight_seat_teams(
         crate::lobby_start::state().mode,
         || match &store {
-            Some(store) => crate::firefight::options::Options::read(store),
+            Some(store) => crate::firefight_options::Options::read(store),
             None => Err("no settings store".into()),
         },
     ));

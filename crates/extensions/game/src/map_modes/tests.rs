@@ -60,13 +60,13 @@ fn siege_is_a_site_a_territory_a_goal_or_the_defenders_flag_stand() {
         c.labels.insert(label.into(), vec![Member { class: Class::Flag, number: None, team }]);
         c
     };
-    assert!(crate::rules::gate::siege_objectives(&census("siege_site", None)));
-    assert!(crate::rules::gate::siege_objectives(&census("territory", None)));
-    assert!(crate::rules::gate::siege_objectives(&census("siege_goal", None)));
-    assert!(crate::rules::gate::siege_objectives(&census("ctf_flag_spawn", Some(1))));
-    assert!(!crate::rules::gate::siege_objectives(&census("ctf_flag_spawn", Some(0))), "the attackers' stand is not a defence");
-    assert!(!crate::rules::gate::siege_objectives(&census("siege_line", None)));
-    assert!(!crate::rules::gate::siege_objectives(&Census::default()));
+    assert!(crate::rules_gate::siege_objectives(&census("siege_site", None)));
+    assert!(crate::rules_gate::siege_objectives(&census("territory", None)));
+    assert!(crate::rules_gate::siege_objectives(&census("siege_goal", None)));
+    assert!(crate::rules_gate::siege_objectives(&census("ctf_flag_spawn", Some(1))));
+    assert!(!crate::rules_gate::siege_objectives(&census("ctf_flag_spawn", Some(0))), "the attackers' stand is not a defence");
+    assert!(!crate::rules_gate::siege_objectives(&census("siege_line", None)));
+    assert!(!crate::rules_gate::siege_objectives(&Census::default()));
 }
 
 fn variant(file: &str, name: &str, firefight: bool, siege: bool) -> Variant {

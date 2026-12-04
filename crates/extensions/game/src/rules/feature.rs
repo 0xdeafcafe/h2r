@@ -603,16 +603,16 @@ pub fn network_roles(m: &dyn GuestMemory) -> Option<crate::actor_net::roles::Sta
     (state.mask != 0).then_some(state)
 }
 
-/// One tick of the superbounce medal chain (`superbounce_chain::Medals::step`):
+/// One tick of the superbounce medal chain (`bounce_model::Medals::step`):
 /// what it saw of the players' physics, as the running script's `on
 /// touchdown`, `on launch` and `on grounded` ([`Runtime::physics`]), then
 /// its awards, as `on bounce` and `on bounced` ([`Runtime::bounces`]).
 /// Nothing without the feature.
 pub fn bounces(
     m: &dyn GuestMemory,
-    bodies: &[crate::superbounce_chain::Body],
-    physics: &[(u8, crate::superbounce_chain::Physics)],
-    awards: &[crate::superbounce_chain::Award],
+    bodies: &[crate::bounce_model::Body],
+    physics: &[(u8, crate::bounce_model::Physics)],
+    awards: &[crate::bounce_model::Award],
 ) {
     if let Some(s) = SHARED.get() {
         let mut rt = s.lock();

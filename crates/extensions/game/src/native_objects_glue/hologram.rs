@@ -317,7 +317,7 @@ pub(super) fn prepare(
         return None;
     }
     let key = view.key;
-    let spawns = crate::forge_glue::markers_world::spawn_holograms(view.camera.position);
+    let spawns = crate::markers_world::spawn_holograms(view.camera.position);
     let ghost = crate::forge_glue::placement_ghost();
     if spawns.is_empty() && ghost.is_none() {
         return None;

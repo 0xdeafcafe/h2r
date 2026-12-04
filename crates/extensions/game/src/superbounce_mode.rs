@@ -6,7 +6,7 @@
 //! **When it is on.** Only when the rules script the active variant's
 //! extension block names requires `hud.superbounce` (through
 //! [`crate::variant_ext::Decision::superbounce`] and
-//! [`crate::rules::header::script_asks_superbounce`]); nothing else turns
+//! [`crate::rules_header::script_asks_superbounce`]); nothing else turns
 //! it on, and `superbounce.set` can only force it off. The built-in "Superbounce" variant's
 //! record names the Superbounce script from the list's load
 //! (`crate::community_variants::write_blocks`), so a game on it, or on a
@@ -34,7 +34,7 @@
 //! scan reads.
 //!
 //! **The medals** (docs/live/superbounce/superbounce.md, "Medals") are on it too:
-//! every player's chain of bounces ([`crate::superbounce_chain`]), stepped
+//! every player's chain of bounces ([`crate::bounce_model`]), stepped
 //! each tick for every listed player, bots included, published as
 //! [`State::medals`]. What they see of each player's physics goes to the
 //! running rules script as `on touchdown`, `on launch` and `on grounded`,
@@ -53,7 +53,7 @@ use guest_layout::GuestMemory;
 use superbounce::{Kind, Spot, Vec3};
 
 use crate::superbounce_capsule::Room;
-use crate::superbounce_chain::{self as chain, Medals};
+use crate::bounce_model::{self as chain, Medals};
 pub use crate::superbounce_charge::{
     Charge, ChargePhase, Course, Landing, LandingResult, Lost, LostReason, NavKind, NavTarget,
     OffSpot, Predicted, Verb,
@@ -207,7 +207,7 @@ pub struct State {
     /// ([`crate::superbounce_capsule`]); `None` before the scan is ready.
     pub standing_fits: Option<bool>,
     /// Every player's medals this game: the records and the last awards
-    /// ([`crate::superbounce_chain`]).
+    /// ([`crate::bounce_model`]).
     pub medals: chain::View,
 }
 
@@ -1690,7 +1690,7 @@ impl hooks::Feature for SuperbounceMode {
 }
 
 /// Live telemetry, which records the medals' events
-/// (`superbounce_chain::record`); `None` without Live.
+/// (`bounce_model::record`); `None` without Live.
 static TELEMETRY: Mutex<Option<Arc<live_telemetry::Telemetry>>> = Mutex::new(None);
 
 /// Adds the feature to `registry`, recording the bounces to `telemetry`.

@@ -861,7 +861,7 @@ mod gate {
     use variants::ext::{AT, Ext, Mode as ScriptMode, Script};
 
     use super::*;
-    use crate::rules::gate::{self as g, Input, Sources, Verdict};
+    use crate::rules_gate::{self as g, Input, Sources, Verdict};
 
     const POINTS: &str = "rules \"Double Points\" 1\ntype slayer\n\non kill(victim, killer) { if killer != none { score(killer, 2) } }\n";
     const SLAYER: u32 = 2;

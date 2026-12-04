@@ -484,7 +484,7 @@ pub fn bound(name: &str) -> Option<Vec<Card>> {
         "firefight.wavesets" => {
             let map = crate::lobby_start::kit_map();
             let classes = crate::lobby_start::kit_classes();
-            Some(crate::firefight::options::wave_cards(
+            Some(crate::firefight_options::wave_cards(
                 map.as_deref().or(SAMPLE_MAP),
                 classes.as_deref(),
             ))

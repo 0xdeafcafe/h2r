@@ -7,7 +7,7 @@ use ::rules::ir::Ir;
 use ::rules::types::Type;
 use variants::ext::{Ext, LEN, Mode, Script};
 
-use super::runtime;
+use crate::rules::runtime;
 
 /// The capability a script requires for the superbounce mode: its HUD,
 /// its marks over the map and its medals.

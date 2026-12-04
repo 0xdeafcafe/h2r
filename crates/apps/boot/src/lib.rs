@@ -1567,7 +1567,7 @@ fn run_configured(
         #[cfg(feature = "gpu")]
         world_lines::add_marks_method(&a.agent);
         // render.markers: the Forge game type markers the last present drew
-        // (forge_glue/markers_world.rs).
+        // (markers_world.rs).
         forge_glue::markers_world::add_method(&a.agent);
         // sim.give and sim.spawn find tags as edit.* does (agent_glue.rs).
         if let Some(sim) = &a.sim {

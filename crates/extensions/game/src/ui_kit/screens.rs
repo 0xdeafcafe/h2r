@@ -298,7 +298,7 @@ pub const NAMES: [&str; 91] = [
     crate::lab_takeover::ALONGSIDE_SCREEN,
     crate::lab_takeover::RUNNING_SCREEN,
     "clankers",
-    crate::firefight::options::SCREEN,
+    crate::firefight_options::SCREEN,
     crate::clanker_card::SCREEN,
     "mods",
     "mods.pack",
@@ -355,7 +355,7 @@ pub const NAMES: [&str; 91] = [
     "forge.wave-problems",
     "forge.enemy-types",
     "kit.cards",
-    crate::firefight::options::WAVE_SETS_SCREEN,
+    crate::firefight_options::WAVE_SETS_SCREEN,
     "siege.variants",
     crate::forge_screens::OBJECT_ACTIONS_SCREEN,
 ];
@@ -779,9 +779,9 @@ pub fn list_page(name: &str) -> Option<ListPage> {
             let s = Arc::new(crate::clankers::page(store));
             list(ListPage::new(s.class(), described(&s)))
         }
-        crate::firefight::options::SCREEN => {
-            let store = Arc::new(settings::Store::defaults(&crate::firefight::options::DEFS));
-            let s = Arc::new(crate::firefight::options::page(store));
+        crate::firefight_options::SCREEN => {
+            let store = Arc::new(settings::Store::defaults(&crate::firefight_options::DEFS));
+            let s = Arc::new(crate::firefight_options::page(store));
             list(ListPage::new(s.class(), described(&s)))
         }
         "mods" | "mods.pack" | "mods.detail" => {
@@ -895,7 +895,7 @@ mod tests {
     const QUICK_PAGES: [&str; 5] = [
         "clankers",
         "h1-options",
-        crate::firefight::options::SCREEN,
+        crate::firefight_options::SCREEN,
         crate::custom_games::browser_filters::SCREEN,
         crate::variant_quick::page::SCREEN,
     ];

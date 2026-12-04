@@ -462,7 +462,7 @@ pub fn practice_event(e: &bots::mind::PracticeEvent) -> (u32, sim_bench::bounce:
 /// A medal award as the sim's bounce tally takes it: the player (the
 /// award's slot), its game tick and the event. A Bounced award ends a
 /// chain; every other is a bounce `chain` into its chain.
-pub fn award_event(a: &crate::superbounce_chain::Award) -> (u8, u32, sim_bench::bounce::Event) {
+pub fn award_event(a: &crate::bounce_model::Award) -> (u8, u32, sim_bench::bounce::Event) {
     use hud_kit_core::views::superbounce::Medal;
     let e = if a.medals.contains(&Medal::Bounced) {
         sim_bench::bounce::Event::Bounced { chain: a.chain }
@@ -717,7 +717,7 @@ impl Sim {
             let store = Arc::new(firefight_store(f)?);
             shared
                 .lock()
-                .set_options(crate::firefight::options::source(&store));
+                .set_options(crate::firefight_options::source(&store));
             *lock_ended() = None;
         }
         // The match's script (docs/live/sim-bench/sim.md, "Rules scripts"): the
@@ -1351,10 +1351,10 @@ pub fn note_firefight(report: &crate::firefight::runtime::Report) {
 
 /// The Firefight page's choices for a match file's `[firefight]`, in a
 /// store of their own over the page's settings
-/// (`crate::firefight::options::DEFS`).
+/// (`crate::firefight_options::DEFS`).
 fn firefight_store(f: &sim_bench::firefight::Firefight) -> Result<settings::Store> {
     use sim_bench::firefight::Choice;
-    let store = settings::Store::defaults(&crate::firefight::options::DEFS[..]);
+    let store = settings::Store::defaults(&crate::firefight_options::DEFS[..]);
     for (key, choice) in f.settings() {
         if store.def(key).is_none() {
             // The set's own teams needs no setting.
@@ -2377,7 +2377,7 @@ mod tests {
             practice_event(&P::SteppedAside { tick: 11 }),
             (11, Event::SteppedAside)
         );
-        let award = |chain, medals: Vec<Medal>| crate::superbounce_chain::Award {
+        let award = |chain, medals: Vec<Medal>| crate::bounce_model::Award {
             seq: 1,
             slot: 3,
             user: None,
@@ -2390,7 +2390,7 @@ mod tests {
         assert_eq!(
             award_event(&award(
                 2,
-                crate::superbounce_chain::bounce_medals(2).to_vec()
+                crate::bounce_model::bounce_medals(2).to_vec()
             )),
             (3, 40, Event::Chain { chain: 2 })
         );
@@ -2711,7 +2711,7 @@ mod tests {
              [[bot]]\n[[bot]]\n",
         );
         let store = firefight_store(sim.matched().firefight.as_ref().unwrap()).unwrap();
-        let o = crate::firefight::options::Options::read(&store).unwrap();
+        let o = crate::firefight_options::Options::read(&store).unwrap();
         assert!(o.enabled);
         assert_eq!(o.wave_set, 1);
         assert_eq!(o.difficulty, ::firefight::Difficulty::Heroic);
@@ -2723,7 +2723,7 @@ mod tests {
                  [[bot]]\n[[bot]]\n"
             ));
             let store = firefight_store(sim.matched().firefight.as_ref().unwrap()).unwrap();
-            let o = crate::firefight::options::Options::read(&store).unwrap();
+            let o = crate::firefight_options::Options::read(&store).unwrap();
             assert_eq!(o.wave_set, wave_set, "{table}");
             let teams = if wave_set == 3 { None } else { Some(2) };
             assert_eq!(o.teams, teams, "{table}");

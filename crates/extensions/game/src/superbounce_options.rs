@@ -5,7 +5,7 @@
 //! variant record's option bits, and the host reads them by name through
 //! the path that turns the mode on: the active variant's extension block
 //! ([`crate::variant_ext::in_game`]), its script reference, the script's
-//! IR ([`crate::rules::header::superbounce_options`]).
+//! IR ([`crate::rules_header::superbounce_options`]).
 //!
 //! The Pogo Stick's two options (docs/live/superbounce/pogo-stick.md) are read the
 //! same way and kept with them: [`Options::pogo`] and
@@ -212,7 +212,7 @@ pub fn set(o: Options) {
 pub fn read(m: &dyn GuestMemory) -> Options {
     crate::variant_ext::in_game(&crate::layout_glue::ReadGm(m))
         .script()
-        .map_or(Options::DEFAULT, crate::rules::header::superbounce_options)
+        .map_or(Options::DEFAULT, crate::rules_header::superbounce_options)
 }
 
 #[cfg(test)]

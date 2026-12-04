@@ -371,7 +371,7 @@ pub struct Options {
     /// Each round switches on its skull.
     pub skulls: bool,
     /// Players fall to their spawns in drop pods, where the kit has them
-    /// (`super::pods`).
+    /// (`crate::firefight::pods`).
     pub pods: bool,
 }
 

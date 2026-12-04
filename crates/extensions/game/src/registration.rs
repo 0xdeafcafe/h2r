@@ -504,7 +504,7 @@ pub fn register_core_film(
     // entries; a default recording and its replay run the director.
     // Its Game Setup row and options page come with it, where there is a
     // settings store to keep the choices.
-    let firefight_options = i.settings.as_ref().map(crate::firefight::options::source);
+    let firefight_options = i.settings.as_ref().map(crate::firefight_options::source);
     // The host's scores and result go to Live and the film through
     // telemetry, and the result to a sim run's report (`sim_glue`).
     let firefight_telemetry = telemetry.clone();
@@ -540,7 +540,7 @@ pub fn register_core_film(
     )
         .context("installing Firefight")?;
     if firefight_on && let Some(store) = i.settings.as_ref() {
-        crate::firefight::options::install(features, store)
+        crate::firefight_options::install(features, store)
             .context("installing the Firefight options page")?;
     }
     // The party lobby: its GAME MODE picker and Multiplayer, Forge and

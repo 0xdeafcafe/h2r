@@ -2,7 +2,7 @@
 //! chain, the medals at each count, Bounced, and the bots.
 //!
 //! With the `rules` feature, every scenario's [`Chain`] is the twin of
-//! `superbounce_chain_twin.rs`: the Rust chain with the built-in
+//! `bounce_model_twin.rs`: the Rust chain with the built-in
 //! Superbounce script beside it, fed the chain's physics events, which
 //! must score and count as the chain does on every tick.
 
@@ -12,7 +12,7 @@ use superbounce::Kind;
 use super::*;
 
 #[cfg(feature = "rules")]
-#[path = "superbounce_chain_twin.rs"]
+#[path = "bounce_model_twin.rs"]
 mod twin;
 #[cfg(feature = "rules")]
 use twin::Chain;
@@ -562,7 +562,7 @@ fn every_award_is_recorded_once_by_its_kind() {
 /// The host and a local game record; a client of either kind does not.
 #[test]
 fn only_the_console_whose_simulation_is_the_games_records() {
-    use crate::firefight::runtime::{WORLD_DIST_CLIENT, WORLD_SYNC_CLIENT};
+    use crate::coop_look::view::{WORLD_DIST_CLIENT, WORLD_SYNC_CLIENT};
     assert!(records(None));
     assert!(records(Some(1)));
     assert!(!records(Some(WORLD_SYNC_CLIENT)));

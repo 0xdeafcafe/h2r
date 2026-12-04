@@ -48,7 +48,7 @@ Paths without a crate are under `crates/extensions/game/src/`.
 |---|---|---|
 | Main menu row Theater | the retail main menu list, grown from 5 rows to 6 with one added item widget | `theater_ui.rs` (`menu::Rows::count`), `layout_glue.rs` |
 | Forge and Firefight lobbies | the retail pregame lobby and its Game Setup, in the mode the lobby is in | `lobby_mode.rs`, `lobby_start.rs` (`Mode`), [party-lobby.md](../game/party-lobby.md) |
-| Firefight Options | the shared settings dialog on Quick Options over Game Setup, drawn by the game | `firefight/options.rs`, `content/ui/screens/firefight.yaml` |
+| Firefight Options | the shared settings dialog on Quick Options over Game Setup, drawn by the game | `firefight_options.rs`, `content/ui/screens/firefight.yaml` |
 | Forge HUD | the game's HUD: the HUD kit's `forge` HUD, fed from the session each tick ("The monitor HUD"); no reticle until `forge.reticle` is built | `hud_kit_core::views::forge`, `forge_hud.rs` |
 | Forge screens (object menu, Properties, Tools, Tool settings, Link, questions, the Forge menu, Controls) | the game's own widgets on retail tags ("The Forge screens") | `forge_screens.rs`, `forge_screens/` |
 | Gizmo | the HUD kit's `forge.gizmo` world marks | `forge_glue/gizmo.rs` |

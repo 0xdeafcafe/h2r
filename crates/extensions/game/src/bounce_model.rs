@@ -18,7 +18,7 @@
 //! launch, and the end of a run of bounces. A rules script hears them as
 //! `on touchdown`, `on launch` and `on grounded` (docs/formats/rules/rules-world-api.md,
 //! "Physics") and keeps its own chain on them; the Superbounce script's
-//! chain is this one's, step for step (`superbounce_chain_tests.rs`).
+//! chain is this one's, step for step (`bounce_model_tests.rs`).
 //!
 //! Each award of a tick is recorded for the film and Live through
 //! [`record`]: a bounce as `Telemetry::superbounce`, a Bounced as
@@ -31,7 +31,9 @@ use guest_layout::GuestMemory;
 use hud_kit_core::views::superbounce::{MEDALS, Medal};
 use superbounce::{Spot, Vec3};
 
-use crate::superbounce_charge::{
+pub mod landing;
+
+use landing::{
     LAUNCH_TICKS, LandingResult, Pending, TOUCHDOWN_VZ, Through, judge, strips_near, through,
     touchdown,
 };
@@ -57,7 +59,7 @@ pub const RECENT: usize = 8;
 /// those, not measured: no Monster has been traced.
 pub const MONSTER_VZ: f32 = 16.0;
 /// Game ticks a fall through a strip's floor keeps its Bounced armed
-/// (`superbounce_charge::through`): 10 s. The Guardians take a second or
+/// (`bounce_model::landing::through`): 10 s. The Guardians take a second or
 /// more to kill a player under the map, and a kill barrier or a fatal
 /// landing below can take longer; a player still alive after it dropped
 /// through to a floor below and lived.
@@ -148,7 +150,7 @@ pub enum Event {
     /// falling at [`TOUCHDOWN_VZ`] or faster, and either in a chain or
     /// primed: a fall out of the map during a bounce. Or it went within
     /// [`BOUNCED_TICKS`] of a fall through a strip's floor
-    /// (`superbounce_charge::through`) with no bounce since. `chain` is the
+    /// (`bounce_model::landing::through`) with no bounce since. `chain` is the
     /// count of the chain it was in, 0 if none.
     Bounced { chain: u32 },
 }
@@ -344,7 +346,7 @@ impl Chain {
     /// or not in the game). A touchdown is judged when its launch window
     /// closes ([`Pending`]), [`LAUNCH_TICKS`] after it; a window cut short
     /// (the unit gone, a new one, a teleport) is judged on what was seen.
-    /// A fall through a strip's floor (`superbounce_charge::through`) drops
+    /// A fall through a strip's floor (`bounce_model::landing::through`) drops
     /// the touchdown it follows, ends the chain and arms a Bounced for
     /// [`BOUNCED_TICKS`]; a bounce or a teleport disarms it.
     ///
@@ -724,7 +726,7 @@ impl Recorder for live_telemetry::Telemetry {
 /// console; a client's mode would see its players' bounces from its own
 /// simulation and record them twice.
 pub fn records(world_mode: Option<u32>) -> bool {
-    use crate::firefight::runtime::{WORLD_DIST_CLIENT, WORLD_SYNC_CLIENT};
+    use crate::coop_look::view::{WORLD_DIST_CLIENT, WORLD_SYNC_CLIENT};
     !matches!(world_mode, Some(WORLD_SYNC_CLIENT | WORLD_DIST_CLIENT))
 }
 
@@ -822,5 +824,5 @@ pub fn read_players(m: &dyn GuestMemory) -> Vec<Seen> {
 }
 
 #[cfg(test)]
-#[path = "superbounce_chain_tests.rs"]
+#[path = "bounce_model_tests.rs"]
 mod tests;

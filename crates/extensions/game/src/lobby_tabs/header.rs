@@ -168,7 +168,7 @@ fn game_line(m: &dyn GuestMemory, store: Option<&Store>) -> Option<(Option<Strin
     let record = crate::pause_change_map::lobby_variant(m)?;
     let lobby = crate::lobby_start::mode();
     #[cfg(feature = "rules")]
-    let siege = crate::rules::gate::is_siege_record(&record);
+    let siege = crate::rules_gate::is_siege_record(&record);
     #[cfg(not(feature = "rules"))]
     let siege = false;
     let waves = (lobby == Mode::Firefight)

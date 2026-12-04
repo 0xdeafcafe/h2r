@@ -515,7 +515,7 @@ mod tests {
         assert_eq!(all.len(), PANEL_ROWS);
         assert_eq!(all[..mode.len()], mode[..], "the mode's lines first");
         assert_eq!(panel(Vec::new(), options.clone()), options, "Multiplayer: as before");
-        let ff = crate::firefight::options::Options {
+        let ff = crate::firefight_options::Options {
             lives: Some(30),
             wave_set: 2,
             teams: Some(2),

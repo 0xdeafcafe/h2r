@@ -650,7 +650,7 @@ mod tests {
     /// where the zone does.
     #[test]
     fn a_turned_box_scores_inside_its_turned_corners_and_draws_them() {
-        use crate::forge_glue::markers_world::{Wall, draw_walls};
+        use crate::markers_world::{Wall, draw_walls};
         use crate::rules::census::Thing;
         use ::rules::labels::Class;
         let yaw = std::f32::consts::FRAC_PI_4;

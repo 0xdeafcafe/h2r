@@ -430,7 +430,7 @@ h2 agent superbounce.set '{"on":false}'
 `superbounce.medal_test {"chain": N}` or `{"bounced": true}` (access: act)
 files a bounce at chain count `N` (1 and up), or a Bounced, for the first
 local player with a unit, by the chain's rule
-(`superbounce_chain::bounce_medals_with`); `"monster": true` with `chain`
+(`bounce_model::bounce_medals_with`); `"monster": true` with `chain`
 files it as a Monster Bounce. The chain is left at `N` and live,
 as after a real bounce; a Bounced ends it. The award reaches the HUD (its
 medal line and notification) and `superbounce.state`'s `medals` as a real

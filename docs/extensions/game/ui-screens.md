@@ -287,7 +287,7 @@ states:
 | Screen | Cards | Opened by |
 |---|---|---|
 | `kit.cards` | six sample cards on a row | the preview only |
-| `firefight.wavesets` | the lobby map's wave sets (`firefight::options::wave_cards`): name, map picture, `3 rounds, 15 waves, 12 lives`, help | A on the Firefight page's Wave set row (`open: firefight.wavesets` on the value row; left and right still step it) |
+| `firefight.wavesets` | the lobby map's wave sets (`firefight_options::wave_cards`): name, map picture, `3 rounds, 15 waves, 12 lives`, help | A on the Firefight page's Wave set row (`open: firefight.wavesets` on the value row; left and right still step it) |
 | `siege.variants` | the map and its map variants | the preview only |
 
 **In the game** (`card_screen::screen`, `card_screen::class`) a carousel is
