@@ -56,12 +56,28 @@ pub fn should_reassert(
         && last_check.is_none_or(|last| now.saturating_duration_since(last) >= ROUTE_EVERY)
 }
 
-/// Whether `adb reverse --list` output names the mapping for `port`.
-pub fn reverse_listed(list: &str, port: u16) -> bool {
-    let want = format!("tcp:{port}");
+/// The port the Quest app connects to on the headset's own loopback
+/// (`H2QUEST_PORT` in platform/quest/app/src/main/cpp/stream.c).
+pub const APP_PORT: u16 = 8771;
+
+/// The reverse mappings (headset port, this machine's port) the route
+/// keeper holds for a pose server on `port`: the browser's own port, and
+/// the Quest app's [`APP_PORT`] onto the server when the two differ.
+pub fn routes(port: u16) -> Vec<(u16, u16)> {
+    let mut routes = vec![(port, port)];
+    if port != APP_PORT {
+        routes.push((APP_PORT, port));
+    }
+    routes
+}
+
+/// Whether `adb reverse --list` output names the mapping from the
+/// headset's `device` port to this machine's `host` port.
+pub fn reverse_listed(list: &str, device: u16, host: u16) -> bool {
+    let (device, host) = (format!("tcp:{device}"), format!("tcp:{host}"));
     list.lines().any(|line| {
         let mut parts = line.split_whitespace().rev();
-        parts.next() == Some(want.as_str()) && parts.next() == Some(want.as_str())
+        parts.next() == Some(host.as_str()) && parts.next() == Some(device.as_str())
     })
 }
 
@@ -95,18 +111,22 @@ fn keep_route(port: u16) {
                     .map(|out| String::from_utf8_lossy(&out.stdout).into_owned());
                 // No adb or no device: nothing to restore, try again later.
                 let Some(list) = listed else { continue };
-                if reverse_listed(&list, port) {
-                    continue;
-                }
-                let spec = format!("tcp:{port}");
-                let restored = Command::new("adb")
-                    .args(["reverse", &spec, &spec])
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .status()
-                    .is_ok_and(|status| status.success());
-                if restored {
-                    eprintln!("head pose: adb reverse {spec} was gone; restored");
+                for (device, host) in routes(port) {
+                    if reverse_listed(&list, device, host) {
+                        continue;
+                    }
+                    let (dev_spec, host_spec) = (format!("tcp:{device}"), format!("tcp:{host}"));
+                    let restored = Command::new("adb")
+                        .args(["reverse", &dev_spec, &host_spec])
+                        .stdout(std::process::Stdio::null())
+                        .stderr(std::process::Stdio::null())
+                        .status()
+                        .is_ok_and(|status| status.success());
+                    if restored {
+                        eprintln!(
+                            "head pose: adb reverse {dev_spec} {host_spec} was gone; restored"
+                        );
+                    }
                 }
             }
         });
@@ -137,11 +157,17 @@ pub fn offer(port: u16) {
             .status()
             .is_ok_and(|status| status.success())
     };
-    if !quiet(&["reverse", &format!("tcp:{port}"), &format!("tcp:{port}")]) {
-        eprintln!("head pose: no adb route (no adb, no device, or no USB debugging)");
-        return;
+    for (n, (device, host)) in routes(port).into_iter().enumerate() {
+        if !quiet(&["reverse", &format!("tcp:{device}"), &format!("tcp:{host}")]) {
+            if n == 0 {
+                eprintln!("head pose: no adb route (no adb, no device, or no USB debugging)");
+                return;
+            }
+            eprintln!("head pose: adb reverse tcp:{device} tcp:{host} failed");
+        } else {
+            eprintln!("head pose: the headset's localhost:{device} is this server");
+        }
     }
-    eprintln!("head pose: the headset's localhost:{port} is this server");
     keep_route(port);
     offer_devtools(&quiet);
     if !quiet(&[
@@ -234,10 +260,17 @@ mod tests {
 
     #[test]
     fn the_listing_names_the_mapping_or_does_not() {
-        assert!(reverse_listed("host-19 tcp:8771 tcp:8771\n", 8771));
-        assert!(reverse_listed("UsbFfs tcp:8771 tcp:8771\n", 8771));
-        assert!(!reverse_listed("", 8771));
-        assert!(!reverse_listed("UsbFfs tcp:8772 tcp:8772\n", 8771));
+        assert!(reverse_listed("host-19 tcp:8771 tcp:8771\n", 8771, 8771));
+        assert!(reverse_listed("UsbFfs tcp:8771 tcp:8765\n", 8771, 8765));
+        assert!(!reverse_listed("UsbFfs tcp:8771 tcp:8765\n", 8771, 8771));
+        assert!(!reverse_listed("", 8771, 8771));
+        assert!(!reverse_listed("UsbFfs tcp:8772 tcp:8772\n", 8771, 8771));
+    }
+
+    #[test]
+    fn the_app_port_is_routed_onto_the_server() {
+        assert_eq!(routes(8765), vec![(8765, 8765), (8771, 8765)]);
+        assert_eq!(routes(8771), vec![(8771, 8771)]);
     }
 
     #[test]

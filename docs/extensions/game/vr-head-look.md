@@ -144,7 +144,11 @@ itself and open the page on the headset (`head_pose_adb.rs`), and keep
 the mapping: adbd drops reverses when the USB link resets or the headset
 sleeps, so a `head-pose-adb-route` thread checks `adb reverse --list`
 whenever no `/eyes` stream has been open for 2 s (at most every 2 s)
-and re-adds a missing mapping, one log line when it does (the intent and
+and re-adds a missing mapping, one log line when it does. Two mappings
+are kept (`head_pose_adb::routes`): the pose server's own port, and the
+Quest app's port 8771 (`H2QUEST_PORT`, `stream.c`) onto the server when
+the server listens elsewhere (`adb reverse tcp:8771 tcp:8765` for
+`H2_HEAD_POSE=8765`). (The intent and
 the DevTools forward stay at boot only; the decision is
 `should_reassert`), and
 forward the browser's DevTools socket to the machine's 9222 when the
@@ -159,6 +163,39 @@ and the pose loop, no WebXR. A
 reader thread applies each pose straight to the atomics: the view turns
 at the next present and the tick's overtake lands as any producer's
 would.
+
+#### `h2 vr`
+
+`h2 vr [--level MAP] [--range] [--no-adb] [<h2 play arguments>]`
+(`crates/apps/cli/src/vr_cmd.rs`) is `h2 play` with the VR defaults
+filled in: `--data <app data>/data-vr`, `H2_HEAD_POSE=8765`,
+`H2_HEAD_POSE_ADB=1` and `H2_AGENT=<cache>/agent.sock`; a variable
+already set, or a `--data` given, wins. The disc is found as `h2 play`
+finds it (an argument, then `H2_DISC`). Before the game starts it asks
+`adb devices` (8 s at most) and stops with a message for a missing adb,
+no headset, an unaccepted USB prompt or an offline headset; `--no-adb`
+skips the check and the route. The Quest app's route (8771 onto 8765) is
+the route keeper's, above.
+
+The session's motion recording is saved as `vr-<unix s>` in
+`vr-recordings/` (as `vr.record.save {name}`) every 30 s, when the run
+ends and on Ctrl-C (the window closes, then the save), in the process,
+so it needs no agent socket. Nothing recorded saves nothing and says so.
+
+##### The weapon range
+
+`--range` boots `06b_floodzone` (or `--level`), the campaign map whose
+tag list holds the most `weap` tags (37; 05a_deltaapproach and
+03b_newmombasa hold 35), and in gameplay uses the agent API in the same
+process: `edit.tags {group: weap}`, `world.query` for the player's
+position and yaw, then `sim.spawn` for each weapon and `sim.ai.place` for
+the enemies. Every weapon tag, once by name in name order, lies in one
+row 2 units ahead, 0.6 apart, centred and facing the way the player
+does; the first is at the left. Up to four enemy squads, one per
+character and Covenant first, are placed 15 to 25 units ahead, two actors
+each. The terminal prints the weapons left to right and the enemies placed:
+the game has no label to draw in the world. The plan (`weapon_list`,
+`weapon_places`, `enemy_places`) is pure, in `vr_cmd/range.rs`.
 
 #### Enabling VR on the running game
 
