@@ -10,8 +10,7 @@
 //! Diff the difference picture `bench.compare` writes between the two.
 //! Where they differ the game is right.
 //!
-//! [`segmented`] is the strip's control. The shared control of
-//! `ui/controls.rs` replaces its body; its signature is the one to keep.
+//! The strip is the shared segmented control of `ui/controls.rs`.
 
 use std::path::{Path, PathBuf};
 
@@ -25,30 +24,8 @@ use crate::app::frame::{self, NodeType};
 use crate::app::graph::Address;
 use crate::app::{Action, App};
 use crate::theme;
-use crate::ui::{Studio, hud, ui_screens};
+use crate::ui::{Studio, controls, hud, ui_screens};
 use crate::viewport::Gpu;
-
-/// A segmented control: one of `labels` picked, side by side. `Some(i)` is
-/// the option picked this frame, when it is not the one `on`.
-pub(super) fn segmented(ui: &Ui, id: &str, labels: &[&str], on: usize) -> Option<usize> {
-    let mut picked = None;
-    for (i, label) in labels.iter().enumerate() {
-        if i > 0 {
-            ui.same_line();
-        }
-        let selected = i == on;
-        if ui
-            .selectable_config(format!("{label}##{id}-{i}"))
-            .selected(selected)
-            .size([ui.calc_text_size(label)[0] + 18.0, 0.0])
-            .build()
-            && !selected
-        {
-            picked = Some(i);
-        }
-    }
-    picked
-}
 
 const VIEWS: [StageView; 3] = [StageView::Draft, StageView::Game, StageView::Diff];
 const LABELS: [&str; 3] = ["Draft", "Game", "Diff"];
@@ -57,7 +34,7 @@ const LABELS: [&str; 3] = ["Draft", "Game", "Diff"];
 /// the capture is of (a change of it drops the capture).
 fn strip(ui: &Ui, app: &mut App, key: &str) -> StageView {
     let on = VIEWS.iter().position(|v| *v == app.bench_stage.view).unwrap_or(0);
-    if let Some(i) = segmented(ui, "stage-view", &LABELS, on) {
+    if let Some(i) = controls::segmented(ui, &LABELS, "stage-view", on) {
         // Game and Diff need a job of the game (`bench.stage` starts it).
         let _ = app.bench_stage.select(VIEWS[i], key);
     }

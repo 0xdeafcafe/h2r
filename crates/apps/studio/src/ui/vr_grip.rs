@@ -6,6 +6,7 @@ use serde_json::json;
 
 use crate::app::bench_stage::StageView;
 use crate::app::{Action, App, Doc};
+use crate::ui::controls;
 use crate::viewport::Gpu;
 use crate::play::{
     Play,
@@ -114,19 +115,13 @@ pub(super) fn draw(ui: &Ui, app: &mut App, doc: Doc, actions: &mut Vec<Action>, 
 fn stage(ui: &Ui, app: &mut App, play: &Play, view: &GripView) {
     ui.text("Stage");
     let paired = play.is_paired();
-    let mut chosen = app.bench_stage.view;
-    segmented(
-        ui,
-        "grip-stage",
-        &[
-            (StageView::Draft, "Draft", true),
-            (StageView::Game, "Game", paired),
-            (StageView::Diff, "Diff", paired),
-        ],
-        &mut chosen,
-    );
-    if chosen != app.bench_stage.view {
-        app.bench_stage.view = chosen;
+    const VIEWS: [StageView; 3] = [StageView::Draft, StageView::Game, StageView::Diff];
+    let on = VIEWS.iter().position(|v| *v == app.bench_stage.view).unwrap_or(0);
+    if let Some(i) = controls::segmented(ui, &["Draft", "Game", "Diff"], "grip-stage", on) {
+        // Game and Diff are for a paired game; Draft is always there.
+        if paired || VIEWS[i] == StageView::Draft {
+            app.bench_stage.view = VIEWS[i];
+        }
     }
     if !paired {
         ui.text_disabled("Game and Diff need a paired game: Draft is Studio's own render.");
@@ -141,26 +136,6 @@ fn stage(ui: &Ui, app: &mut App, play: &Play, view: &GripView) {
         let width = ui.content_region_avail()[0].clamp(160.0, size[0] as f32);
         ui.image(id.texture_id(), [width, width * size[1] as f32 / size[0] as f32]);
         ui.text_disabled("Side (left) and top (right). Axis, muzzle, hand box and thumb, contact.");
-    }
-}
-
-/// A row of exclusive choices, each a selectable; a choice that is `false`
-/// is greyed. Stands in for the shared segmented control, one call to swap.
-fn segmented<T: Copy + PartialEq>(ui: &Ui, id: &str, choices: &[(T, &str, bool)], chosen: &mut T) {
-    let _id = ui.push_id(id);
-    for (n, (value, label, enabled)) in choices.iter().enumerate() {
-        if n > 0 {
-            ui.same_line();
-        }
-        let _disabled = ui.begin_disabled_with_cond(!*enabled);
-        if ui
-            .selectable_config(*label)
-            .selected(*chosen == *value)
-            .size([72.0, 0.0])
-            .build()
-        {
-            *chosen = *value;
-        }
     }
 }
 
