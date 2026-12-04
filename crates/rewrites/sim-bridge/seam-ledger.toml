@@ -129,35 +129,37 @@
 # cache requests 0x1236f0 and 0x1237e0, and consumers called by the event
 # dispatcher (Rust, `engine::animation_manager::dispatch_events`) are nested calls.
 
+# The three object walks are Rust ports. They still exchange the
+# same stores at each phase boundary, so their counts move to port_rows.
 [port_rows]
-rng = 2
-objects = 3
-physics = 3
+rng = 3
+objects = 6
+physics = 5
 anim = 0
-players = 5
+players = 6
 sound = 0
-effects = 2
+effects = 3
 ai = 2
 scripts = 0
 ext = 0
-lights = 2
-game = 4
+lights = 3
+game = 5
 input = 0
 seats = 2
 
 [guest_rows]
-rng = 1
-objects = 3
-physics = 2
+rng = 0
+objects = 0
+physics = 0
 anim = 0
-players = 1
+players = 0
 sound = 0
-effects = 1
+effects = 0
 ai = 0
 scripts = 0
 ext = 0
-lights = 1
-game = 1
+lights = 0
+game = 0
 input = 0
 seats = 0
 

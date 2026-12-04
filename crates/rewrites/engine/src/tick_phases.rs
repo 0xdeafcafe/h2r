@@ -16,6 +16,7 @@ use guest_layout::entry::{Cx, EntryError};
 
 pub mod cluster_visibility;
 pub mod fpu;
+pub mod object_walks;
 pub mod physics_activity;
 pub mod recording_playback;
 pub mod screen_shake;
@@ -30,6 +31,9 @@ pub const ENTRIES: &[u32] = &[
     recording_playback::ENTRY,
     cluster_visibility::ENTRY,
     crate::game_shared::ENTRY,
+    object_walks::PRE,
+    object_walks::POST,
+    object_walks::FINALIZE,
 ];
 
 /// Whether `entry` is a phase this module runs.
@@ -41,7 +45,6 @@ pub fn owns(entry: u32) -> bool {
 /// entry `esp`; `record` is the update record (`EBX` in every phase after
 /// the first).
 pub async fn run(cx: &Cx, reserve: u32, record: u32, entry: u32) -> Result<(), EntryError> {
-    let _ = record;
     match entry {
         screen_shake::ENTRY => screen_shake::run(cx, reserve, record).await,
         physics_activity::ENTRY => physics_activity::run(cx, reserve, record).await,
@@ -49,6 +52,10 @@ pub async fn run(cx: &Cx, reserve: u32, record: u32, entry: u32) -> Result<(), E
         recording_playback::ENTRY => recording_playback::run(cx, reserve, record).await,
         cluster_visibility::ENTRY => cluster_visibility::run(cx, reserve, record).await,
         crate::game_shared::ENTRY => crate::game_shared::run(cx, reserve).await,
+        object_walks::PRE | object_walks::POST | object_walks::FINALIZE => {
+            object_walks::run(cx, reserve, record, entry).await;
+            Ok(())
+        }
         _ => panic!("tick_phases: phase {entry:#x} is not one of ENTRIES"),
     }
 }
@@ -65,4 +72,5 @@ pub(crate) fn idle(g: &mut guest_layout::testing::FakeGuest) {
     g.map(crate::game_seam::engine::SHOW & !0xfff, 0x1000);
     recording_playback::tests::idle(g);
     cluster_visibility::tests::idle(g);
+    object_walks::idle(g);
 }

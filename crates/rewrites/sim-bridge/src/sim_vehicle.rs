@@ -5,8 +5,8 @@
 //! channels `f0760` and `f06e0` ([`pose`]).
 //!
 //! The kernels are `sim_objects::vehicle::{update, gate, reset_contacts}`;
-//! [`VehicleCalls`] is the live host. The objects walk is a guest row, so
-//! the guest's objects array is the truth while it runs: the host reads the
+//! [`VehicleCalls`] is the live host. The object walk runs against the guest
+//! array between the tick's publish and import: the host reads the
 //! object's header and body into an [`ObjectRecord`], writes the bytes the
 //! kernel changed before each callout and reads the whole body again after
 //! it (a callee writes the body too).

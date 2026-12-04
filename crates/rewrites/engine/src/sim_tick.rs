@@ -419,10 +419,6 @@ impl System {
     }
 }
 
-const fn guest(entry: u32, name: &'static str, reads: StoreSet, writes: StoreSet) -> System {
-    System { entry, name, reads, writes, run: Run::Guest, form: Form::EbxRecord }
-}
-
 const fn rust(entry: u32, name: &'static str, reads: StoreSet, writes: StoreSet) -> System {
     System { entry, name, reads, writes, run: Run::Port, form: Form::EbxRecord }
 }
@@ -513,18 +509,23 @@ pub const SYSTEMS: &[System] = &[
     rust(0x0020_9310, "script_scheduler", EVERY, EVERY),
     // crate::tick_phases::cluster_visibility.
     rust(0x0013_8c10, "cluster_visibility", NONE, set(&[S::Players])),
-    guest(0x000b_6f10, "objects_before_physics", set(&[S::Physics]), set(&[S::Objects, S::Physics])),
+    rust(
+        crate::tick_phases::object_walks::PRE,
+        "objects_before_physics",
+        set(&[S::Physics]),
+        set(&[S::Objects, S::Physics]),
+    ),
     // The Havok step's shell, a World row (crate::havok_shell,
     // docs/engine/havok-world-design.md, HV2): the shell is Rust; the step,
     // the glue and the walk's leaves are its callees.
     world(0x001c_3d30, "havok_step", set(&[S::Objects]), set(&[S::Physics, S::Objects]), crate::havok_shell::ROW),
-    guest(
-        0x000b_7060,
+    rust(
+        crate::tick_phases::object_walks::POST,
         "objects_after_physics",
         set(&[S::Physics, S::Players, S::Game]),
         set(&[S::Objects, S::Effects, S::Lights, S::Rng, S::Physics]),
     ),
-    guest(0x000b_7150, "objects_final", NONE, set(&[S::Objects])),
+    rust(crate::tick_phases::object_walks::FINALIZE, "objects_final", NONE, set(&[S::Objects])),
     // crate::tick_phases::physics_activity.
     rust(0x0022_68e0, "game_save_update", set(&[S::Players]), set(&[S::Physics])),
     // The effect walk, a World row (crate::effects_seam, docs/rewrites/sim-effects/effects-parts.md):
@@ -1502,9 +1503,8 @@ mod tests {
             move |cx: Cx| -> EntryFuture { Box::pin(run_rows(cx, ledger, Present::Always, Bodies::ALL, &Rows::TESTS)) };
         crate::envelope::test_globals(&mut g);
         crate::envelope::test_run(&mut g, true);
-        let run = entry::testing::run(&f, g, Regs { esp: STACK, ..Default::default() }, |c, m| {
-            answer(c, m)
-        });
+        let entry_regs = Regs { esp: STACK, esi: 0x1122_3344, edi: 0x5566_7788, ..Default::default() };
+        let run = entry::testing::run(&f, g, entry_regs, answer);
         assert_eq!(run.result, Ok(Ret::new(0, 0)));
         let l = ledger.lock().unwrap();
         let effects = SYSTEMS.iter().position(|p| p.entry == EFFECTS).unwrap();
@@ -1526,6 +1526,21 @@ mod tests {
         assert_eq!(l.total_calls(), guest_phases() as u64);
         let targets: Vec<u32> = run.calls.iter().map(|c| c.target).collect();
         assert!(!targets.contains(&EFFECTS));
+        for point in [
+            &guest_layout::points::OBJECTS_PRE_PHYSICS,
+            &guest_layout::points::OBJECTS_POST_PHYSICS,
+            &guest_layout::points::OBJECTS_FINALIZE,
+        ] {
+            assert!(!targets.contains(&point.base), "the tick runs {} directly", point.name);
+        }
+        let walk_calls: Vec<_> = run.calls.iter().filter(|c| crate::tick_phases::object_walks::GUEST_CALLS.contains(&c.target)).collect();
+        assert_eq!(walk_calls.iter().map(|c| c.target).collect::<Vec<_>>(), [0x000f_d910, 0x000f_d910, 0x000b_f380]);
+        for call in walk_calls {
+            assert_eq!(call.ebx, Some(STACK - RECORD_SIZE));
+            assert_eq!(call.esi, Some(entry_regs.esi));
+            assert_eq!(call.edi, Some(entry_regs.edi));
+            assert_eq!(call.reserve, GUEST_RESERVE + size_of::<u32>() as u32);
+        }
         // The effects row is a World row over the lender's empty effects
         // store: it has nothing to walk, so it calls none of its callees
         // (`crate::effects_seam::tests` walks a populated store).

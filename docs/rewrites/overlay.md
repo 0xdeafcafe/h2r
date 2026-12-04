@@ -206,9 +206,9 @@ Each section: what Rust owns, what is still lifted, the seams, the gaps. Crate l
 | | |
 |---|---|
 | Rust owns | `sim-objects` (59,000 lines: core, walks, damage, lights, markers, functions, kinds for biped, projectile, weapon, creature, device, scenery, item), `engine::sim_objects` (17,000 lines of register-level ports), `sim_native` (7,000), `lights_seam`, `lifecycle_objects`. The `lights` row is a `World` row; the four object lifecycle slots are Rust over the table. 166 entries replaced, 69 hooked |
-| Still lifted | 968 functions, 283 KB: most unit, vehicle and device bodies. The three walks (`objects_before_physics`, `objects_after_physics`, `objects_final`) are the only `Guest` rows of the tick |
+| Still lifted | 968 functions, 283 KB: most unit, vehicle and device bodies. The three object walks run as direct Rust ports, with retail callouts inside each walk |
 | Pruned | 69 functions, 36 KB |
-| Seams | the hub: 403 ledger callout lines (the largest), 3 port and 3 guest row lines. Lifted AI, script and player code call object entries (replaced or hooked); `World` rows call lifted object leaves. Shared memory: the objects table is scattered and gathered at row seams |
+| Seams | the hub: 403 ledger callout lines (the largest) and 6 port row lines. Lifted AI, script and player code call object entries (replaced or hooked); `World` rows call lifted object leaves. Shared memory: the objects table is scattered and gathered at row seams |
 | Gaps | 2 (`sim-objects` 1, `engine::sim_objects/transform.rs` 1) |
 
 ### Collision

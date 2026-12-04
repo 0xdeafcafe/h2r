@@ -134,6 +134,9 @@ pub enum Subsystem {
     Bots,
     Telemetry,
     TelemetryWorker,
+    ObjectsPrePhysics,
+    ObjectsPostPhysics,
+    ObjectsFinalize,
 }
 
 impl Subsystem {
@@ -141,10 +144,16 @@ impl Subsystem {
         static BOTS: Gauge = Gauge::new();
         static TELEMETRY: Gauge = Gauge::new();
         static TELEMETRY_WORKER: Gauge = Gauge::new();
+        static OBJECTS_PRE_PHYSICS: Gauge = Gauge::new();
+        static OBJECTS_POST_PHYSICS: Gauge = Gauge::new();
+        static OBJECTS_FINALIZE: Gauge = Gauge::new();
         match self {
             Self::Bots => &BOTS,
             Self::Telemetry => &TELEMETRY,
             Self::TelemetryWorker => &TELEMETRY_WORKER,
+            Self::ObjectsPrePhysics => &OBJECTS_PRE_PHYSICS,
+            Self::ObjectsPostPhysics => &OBJECTS_POST_PHYSICS,
+            Self::ObjectsFinalize => &OBJECTS_FINALIZE,
         }
     }
 

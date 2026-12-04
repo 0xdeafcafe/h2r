@@ -1,0 +1,183 @@
+//! The object phases share one guest adapter between the direct tick path
+//! and the ABI entry points. The traversal and update order live in
+//! `sim_objects::object_walks`.
+
+use guest_layout::entry::{Cx, EntryResult, GuestCall, Regs, Ret};
+use guest_layout::points;
+use sim_objects::events::{self, SimEvent};
+use sim_objects::object_walks::{self, WalkHost};
+use timeline::host::Subsystem;
+
+pub const PRE: u32 = points::OBJECTS_PRE_PHYSICS.base;
+pub const POST: u32 = points::OBJECTS_POST_PHYSICS.base;
+pub const FINALIZE: u32 = points::OBJECTS_FINALIZE.base;
+
+const PRE_OBJECT: u32 = 0x000b_c470;
+const EARLY_MOVER: u32 = 0x0010_9580;
+const POST_OBJECT: u32 = 0x000b_c820;
+const POST_VISIT: u32 = 0x0010_9660;
+const DEFERRED_FIRE: u32 = 0x000f_d910;
+const DELETE_TREE: u32 = 0x000b_83b0;
+const DELETE_FINISH: u32 = 0x000b_8460;
+const COLLECT: u32 = 0x000b_f380;
+
+/// Every guest function the entries call; the type slots are indirect and
+/// are the type updates' own entries.
+pub const GUEST_CALLS: &[u32] =
+    &[PRE_OBJECT, EARLY_MOVER, POST_OBJECT, POST_VISIT, DEFERRED_FIRE, DELETE_TREE, DELETE_FINISH, COLLECT];
+
+/// The stack space the tick keeps live while a walk calls the guest.
+struct TickFrame {
+    record: u32,
+    reserve: u32,
+}
+
+struct WalkCalls<'a> {
+    cx: &'a Cx,
+    tick: Option<TickFrame>,
+}
+
+impl WalkCalls<'_> {
+    async fn call(&self, name: &str, mut call: GuestCall) -> Regs {
+        if let Some(tick) = &self.tick {
+            // The old outer call set EBX and the callbacks inherited the
+            // other non-volatile registers through that entry.
+            let entry = self.cx.entry();
+            call = call.ebx(tick.record).esi(entry.esi).edi(entry.edi)
+                .reserve(tick.reserve + size_of::<u32>() as u32);
+        }
+        self.cx.call_as(name, call).await.unwrap_or_else(|e| panic!("{name}: the guest call failed: {e}"))
+    }
+
+    async fn run(&mut self, entry: u32) -> u32 {
+        match entry {
+            PRE => object_walks::pre_physics(self).await,
+            POST => object_walks::post_physics(self).await,
+            FINALIZE => object_walks::finalize(self).await,
+            _ => panic!("object walks: unknown phase {entry:#x}"),
+        }
+    }
+}
+
+/// Run the phase within the tick's stack frame. The tick scatters and
+/// imports its stores around the phase so callbacks can see each other's
+/// writes in the arena without a table import between object visits.
+pub(super) async fn run(cx: &Cx, reserve: u32, record: u32, entry: u32) {
+    let subsystem = match entry {
+        PRE => Subsystem::ObjectsPrePhysics,
+        POST => Subsystem::ObjectsPostPhysics,
+        FINALIZE => Subsystem::ObjectsFinalize,
+        _ => panic!("object walks: unknown phase {entry:#x}"),
+    };
+    let _span = subsystem.span();
+    WalkCalls { cx, tick: Some(TickFrame { record, reserve }) }.run(entry).await;
+}
+
+fn fault<T>(what: &str, at: u32, r: Result<T, guest_layout::memory::MemFault>) -> T {
+    r.unwrap_or_else(|e| panic!("object walks: {what} at {at:#x}: {e:?}"))
+}
+
+impl WalkHost for WalkCalls<'_> {
+    fn u8(&self, at: u32) -> u8 {
+        fault("read", at, self.cx.read(|m| m.u8(at)))
+    }
+    fn u16(&self, at: u32) -> u16 {
+        fault("read", at, self.cx.read(|m| m.u16(at)))
+    }
+    fn u32(&self, at: u32) -> u32 {
+        fault("read", at, self.cx.read(|m| m.u32(at)))
+    }
+    fn set_u8(&mut self, at: u32, v: u8) {
+        fault("write", at, self.cx.write(|m| m.write(at, &[v])));
+    }
+
+    async fn pre_object(&mut self, handle: u32) {
+        self.call("object pre update bc470", GuestCall::new(PRE_OBJECT).args([handle])).await;
+    }
+
+    async fn early_mover(&mut self, handle: u32) {
+        self.call("early mover wake 109580", GuestCall::new(EARLY_MOVER).args([handle])).await;
+    }
+
+    async fn post_object(&mut self, handle: u32) {
+        self.call("object post update bc820", GuestCall::new(POST_OBJECT).args([handle])).await;
+    }
+
+    async fn post_visit(&mut self, handle: u32, index: u32) {
+        self.call("post list visit 109660", GuestCall::new(POST_VISIT).eax(handle).ecx(index)).await;
+    }
+
+    async fn deferred_fire(&mut self) -> u32 {
+        self.call("deferred fire fd910", GuestCall::new(DEFERRED_FIRE)).await.eax
+    }
+
+    async fn delete_tree(&mut self, handle: u32) {
+        self.call("delete tree b83b0", GuestCall::new(DELETE_TREE).args([handle, 1])).await;
+    }
+
+    async fn delete_finish(&mut self, handle: u32) {
+        self.call("delete finish b8460", GuestCall::new(DELETE_FINISH).args([handle, 1])).await;
+    }
+
+    async fn collect(&mut self) -> u32 {
+        self.call("collector bf380", GuestCall::new(COLLECT)).await.eax
+    }
+
+    fn deleted(&mut self, handle: u32, header: u32) {
+        // These reads enrich the deletion event. An unreadable field is
+        // recorded as unknown.
+        let kind = self.cx.read(|m| m.u8(header.wrapping_add(3))).unwrap_or(u8::MAX);
+        let definition = self
+            .cx
+            .read(|m| -> Result<u32, guest_layout::memory::MemFault> {
+                let body = m.u32(header.wrapping_add(8))?;
+                m.u32(body)
+            })
+            .unwrap_or(u32::MAX);
+        events::push(SimEvent::ObjectDeleted {
+            id: guest_layout::Datum(handle),
+            kind,
+            definition: guest_layout::Datum(definition),
+        });
+    }
+
+    async fn type_slot(&mut self, target: u32, object: u32) -> u32 {
+        self.call("object type slot", GuestCall::new(target).args([object])).await.eax
+    }
+}
+
+/// `b6f10 ()`; `ret`.
+pub async fn pre_entry(cx: Cx) -> EntryResult {
+    let eax = WalkCalls { cx: &cx, tick: None }.run(PRE).await;
+    Ok(Ret::new(eax, 0))
+}
+
+/// `b7060 ()`; `ret`.
+pub async fn post_entry(cx: Cx) -> EntryResult {
+    let eax = WalkCalls { cx: &cx, tick: None }.run(POST).await;
+    Ok(Ret::new(eax, 0))
+}
+
+/// `b7150 ()`; its last act is the jump to the collector `bf380`.
+pub async fn finalize_entry(cx: Cx) -> EntryResult {
+    let eax = WalkCalls { cx: &cx, tick: None }.run(FINALIZE).await;
+    Ok(Ret::new(eax, 0))
+}
+
+/// `108c60 (object: stack 0) -> al`; `ret 4`.
+pub async fn type_update_entry(cx: Cx) -> EntryResult {
+    let object = cx.arg(0)?;
+    let eax = object_walks::type_update(&mut WalkCalls { cx: &cx, tick: None }, object).await;
+    Ok(Ret::new(eax, 4))
+}
+
+#[cfg(test)]
+pub(super) fn idle(g: &mut guest_layout::testing::FakeGuest) {
+    const EMPTY_ARRAY: u32 = 0x006a_5000;
+    const EMPTY_MOVERS: u32 = 0x006a_6000;
+    const STATE: u32 = 0x006a_8000;
+    g.map(EMPTY_ARRAY, 0x1000).map(EMPTY_MOVERS, 0x2000).map(STATE, 4);
+    g.put_u32(object_walks::OBJECTS, EMPTY_ARRAY)
+        .put_u32(object_walks::LIST_OWNER, EMPTY_MOVERS)
+        .put_u32(object_walks::PHASE_STATE, STATE);
+}

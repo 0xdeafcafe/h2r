@@ -154,9 +154,13 @@ impl Audit {
             ("bots", Subsystem::Bots),
             ("telemetry", Subsystem::Telemetry),
             ("telemetry_worker", Subsystem::TelemetryWorker),
+            ("objects_pre_physics", Subsystem::ObjectsPrePhysics),
+            ("objects_post_physics", Subsystem::ObjectsPostPhysics),
+            ("objects_finalize", Subsystem::ObjectsFinalize),
         ] {
             let sample = system.reading();
-            report.timing.insert(name.into(), Cost {
+            // Direct walk spans supplement calls through the ABI hooks.
+            report.timing.entry(name.into()).or_default().add(&Cost {
                 calls: sample.n, cpu_ns: sample.sum_ns, max_ns: sample.max_ns,
             });
         }

@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::lifted_diff::{Case, Stub, check};
-use guest_layout::entry::Regs;
+use guest_layout::entry::{Cx, Regs};
 use guest_layout::object::header;
 
 const ARRAY: u32 = 0x0060_0000;

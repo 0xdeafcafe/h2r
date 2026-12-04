@@ -382,6 +382,7 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::tick_phases::physics_activity", engine::tick_phases::physics_activity::GUEST_CALLS),
     ("engine::tick_phases::sound_history", engine::tick_phases::sound_history::GUEST_CALLS),
     ("engine::tick_phases::recording_playback", engine::tick_phases::recording_playback::GUEST_CALLS),
+    ("engine::tick_phases::object_walks", engine::tick_phases::object_walks::GUEST_CALLS),
     ("engine::tick_phases::cluster_visibility", engine::tick_phases::cluster_visibility::GUEST_CALLS),
     ("sim_bridge::unit_mouth", crate::unit_mouth::GUEST_CALLS),
 ];
@@ -389,7 +390,8 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
 /// What the driver replaces and calls (docs/recompiler/emit/lift-pruning.md): the
 /// phases whose Rust body runs are replaced, with no hook at their entries
 /// (`SYSTEMS` rows owned by Rust), and the guest functions the driver and
-/// those bodies call stay in the lift.
+/// those bodies call stay in the lift. The object-walk entries declare
+/// their replacements when installing the ABI handlers.
 fn declare_guest(b: &mut Builder) {
     use engine::sim_tick::{Owner, SYSTEMS};
     let name = |prefix: &str, phase: &str| -> &'static str { Box::leak(format!("{prefix}{phase}").into_boxed_str()) };
@@ -397,7 +399,8 @@ fn declare_guest(b: &mut Builder) {
         // A row that is its own callee (the engine's update) keeps its
         // lifted body: the row's callout calls it.
         let own_callee = phase.callees().iter().any(|c| c.entry == phase.entry);
-        if matches!(phase.owner(), Owner::Rust) && !own_callee {
+        let has_entry = crate::sim_walks::REPLACED.iter().any(|point| point.base == phase.entry);
+        if matches!(phase.owner(), Owner::Rust) && !own_callee && !has_entry {
             b.replaces_guest_at(phase.entry, name("tick_phase_", phase.name));
         }
     }

@@ -223,9 +223,14 @@ pub async fn finalize<H: WalkHost>(h: &mut H) -> u32 {
         let header = h.u32(objects.wrapping_add(layout::DATA)).wrapping_add(stride.wrapping_mul(slot));
         let flags = h.u8(header + HEADER_FLAGS);
         let handle = handle_at(h, header, slot);
-        let flags = flags & !header::DEFER;
+        let cleared = flags & !header::DEFER;
         last = slot;
-        h.set_u8(header + HEADER_FLAGS, flags);
+        // The flag byte is ordinary pool memory. Preserve write-watch
+        // coverage for actual changes without dirtying idle header pages.
+        if cleared != flags {
+            h.set_u8(header + HEADER_FLAGS, cleared);
+        }
+        let flags = cleared;
         let due = header::NEW | header::ACTIVE | header::AWAKE;
         if flags & due != due || flags & header::DELETE != 0 {
             continue;
