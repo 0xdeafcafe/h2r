@@ -28,6 +28,7 @@ pub mod mode;
 pub mod names;
 mod out;
 pub mod sounds;
+pub mod store;
 
 pub use out::{Converted, SELF_ID};
 
@@ -50,7 +51,7 @@ pub enum Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
-fn tag_address(map: &h1map::H1Map, tag: &h1map::Tag, group: &'static [u8; 4]) -> Result<u32> {
+pub(crate) fn tag_address(map: &h1map::H1Map, tag: &h1map::Tag, group: &'static [u8; 4]) -> Result<u32> {
     if tag.group != h1map::Group::new(group) {
         return Err(Error::WrongGroup(
             tag.group.to_string(),

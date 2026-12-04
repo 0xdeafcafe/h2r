@@ -1,0 +1,53 @@
+//! Render models and animation graphs into the tag store
+//! (docs/tools/h1/asset-store.md, "Assets into the store").
+
+use h1map::Tag;
+use h1store::Refs;
+
+use crate::models::{Converted, graph_from_map_with, h1, jmad, mode, short_name, tag_address};
+use crate::store::{Ctx, Result, Stored, datum, ref_key};
+
+/// Converts the `mode` `tag` and puts it as `halo1\<path>.mode`, each
+/// material naming the `halo1\<shader path>.shad` of its Halo 1 shader.
+///
+/// `sky` is the model of a sky ([`crate::sky::store::SkyUse`]): drawn as
+/// strips, with the edge-on triangles dropped.
+pub fn model_to_store(ctx: &mut Ctx<'_>, tag: &Tag, sky: bool) -> Result<Stored> {
+    let key = ctx.key(tag, b"mode")?;
+    let at = tag_address(ctx.map, tag, b"mode").map_err(|e| ctx.fail(tag, e))?;
+    let mut model = h1::Model::read(ctx.map, at).map_err(|e| ctx.fail(tag, e))?;
+    let mut refs = Refs::new();
+    let mut shaders = Vec::new();
+    for s in &model.shaders {
+        let k = ref_key(ctx, tag, s.tag, b"shad")?;
+        shaders.push(datum(&mut refs, k.as_ref()));
+    }
+    let opts = mode::ModelOptions {
+        shaders,
+        strips: sky,
+    };
+    if sky {
+        crate::sky::convert::drop_edge_on(&mut model);
+    }
+    let converted: Converted = mode::convert_model(&model, short_name(&tag.name), &opts)
+        .map_err(|e| ctx.fail(tag, e))?;
+    ctx.put_converted(tag, key, &converted, &refs, None)
+}
+
+/// Converts the `antr` `tag` and puts it as `halo1\<path>.jmad`.
+///
+/// A graph with no node block of its own (a vehicle's or scenery's) takes
+/// its skeleton from the object's `model`; without one it is a named
+/// error, and the object's own entry (slice 4) passes it. The graph's role
+/// (campaign player, player, sentinel, biped) is read from the source map.
+pub fn graph_to_store(
+    ctx: &mut Ctx<'_>,
+    tag: &Tag,
+    model: Option<&Tag>,
+    opts: &jmad::GraphOptions,
+) -> Result<Stored> {
+    let key = ctx.key(tag, b"jmad")?;
+    let (_, _, converted) =
+        graph_from_map_with(ctx.map, tag, model, opts).map_err(|e| ctx.fail(tag, e))?;
+    ctx.put_converted(tag, key, &converted, &Refs::new(), None)
+}

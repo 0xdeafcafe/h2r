@@ -1,0 +1,129 @@
+//! Assets into the tag store: one entry for every group slice 3 converts
+//! (docs/tools/h1/asset-store.md, "Assets into the store").
+//!
+//! | Halo 1 group | Entry | Halo 2 key |
+//! |---|---|---|
+//! | `bitm` | `h1_assets::bitmaps::store::to_store` | `.bitm` |
+//! | `snd!`, `lsnd`, `snde` | `h1_assets::sounds::store` | `.snd!`, `.lsnd`, `.snde` |
+//! | `mode` | `h1_assets::models::store::model_to_store` | `.mode` |
+//! | `antr` | `h1_assets::models::store::graph_to_store` | `.jmad` |
+//! | `sky ` | `h1_assets::sky::store::to_store` | `.sky ` |
+//! | `ustr`, `hmt ` | `h1_assets::text::store` | `.unic` |
+//! | `lens` | [`crate::lens::to_store`] | `.lens` |
+//! | shaders ([`crate::shad::H1_GROUPS`]) | [`crate::shad::to_store`], or [`crate::sky_shaders::to_store`] for a sky's | `.shad` |
+//!
+//! [`to_store`] is the one call a driver makes per tag. A group nothing
+//! handles, and any conversion error, is recorded for the key
+//! ([`h1store::Store::record_error`]) and returned: a named error with the
+//! map, the group and the path, and no Halo 2 tag put in its place.
+
+use h1_assets::sky::store::{SkyUse, used_by_skies};
+use h1_assets::store::{Ctx, Error, Result, Stored};
+use h1map::{Group, Tag};
+use h1store::key;
+use map::FourCC;
+use tags::repo::TagKey;
+
+use crate::shad::{self, StoreTemplates};
+
+/// What a map's tags are converted against: the Halo 2 templates, and
+/// which of the map's models and shaders are a sky's.
+pub struct Env {
+    /// The Halo 2 templates.
+    pub templates: StoreTemplates,
+    /// The map's sky models and shaders.
+    pub sky: SkyUse,
+}
+
+impl Env {
+    /// The environment of the map `ctx` reads.
+    pub fn new(ctx: &Ctx<'_>, templates: StoreTemplates) -> Result<Self> {
+        Ok(Self {
+            templates,
+            sky: used_by_skies(ctx)?,
+        })
+    }
+}
+
+/// The Halo 2 group a Halo 1 tag of group `g` converts to, `None` for a
+/// group no converter of this slice handles.
+pub fn h2_group(g: Group) -> Option<[u8; 4]> {
+    let name = g.to_string();
+    Some(match name.as_str() {
+        "bitm" => *b"bitm",
+        "snd!" => *b"snd!",
+        "lsnd" => *b"lsnd",
+        "snde" => *b"snde",
+        "mode" => *b"mode",
+        "antr" => *b"jmad",
+        "sky " => *b"sky ",
+        "ustr" | "hmt " => *b"unic",
+        "lens" => *b"lens",
+        n if shad::H1_GROUPS.contains(&n) => *b"shad",
+        _ => return None,
+    })
+}
+
+fn sky_shader(g: Group) -> bool {
+    ["schi", "scex", "sotr", "swat"]
+        .iter()
+        .any(|n| g == Group::new(n.as_bytes().try_into().expect("4")))
+}
+
+fn convert(ctx: &mut Ctx<'_>, tag: &Tag, env: &Env) -> Result<Vec<Stored>> {
+    use h1_assets::{bitmaps, models, sky, sounds, text};
+    let name = tag.group.to_string();
+    Ok(match name.as_str() {
+        "bitm" => vec![bitmaps::store::to_store(ctx, tag)?],
+        "snd!" => vec![sounds::store::to_store(ctx, tag)?],
+        "lsnd" => vec![sounds::store::looping_to_store(ctx, tag)?],
+        "snde" => vec![sounds::store::environment_to_store(ctx, tag)?],
+        "mode" => vec![models::store::model_to_store(
+            ctx,
+            tag,
+            env.sky.models.contains(&tag.id),
+        )?],
+        "antr" => vec![models::store::graph_to_store(
+            ctx,
+            tag,
+            None,
+            &models::jmad::GraphOptions::default(),
+        )?],
+        "sky " => vec![sky::store::to_store(ctx, tag)?],
+        "ustr" => vec![text::store::ustr_to_store(ctx, tag)?],
+        "hmt " => vec![text::store::hmt_to_store(ctx, tag)?],
+        "lens" => vec![crate::lens::to_store(ctx, tag)?],
+        n if shad::H1_GROUPS.contains(&n) => {
+            if sky_shader(tag.group) && env.sky.shaders.contains(&tag.id) {
+                crate::sky_shaders::to_store(ctx, tag, &env.templates)?
+            } else {
+                shad::to_store(ctx, tag, &env.templates)?
+            }
+        }
+        _ => return Err(ctx.unhandled(tag)),
+    })
+}
+
+/// Converts the Halo 1 `tag` of the map `ctx` reads and puts what it gives.
+/// An error is recorded for the tag's key in the store (so every level
+/// reaching it is refused) and returned.
+pub fn to_store(ctx: &mut Ctx<'_>, tag: &Tag, env: &Env) -> Result<Vec<Stored>> {
+    match convert(ctx, tag, env) {
+        Ok(v) => Ok(v),
+        Err(e) => {
+            // The key the tag would have: its converted group, or its own
+            // when nothing converts it.
+            let group = h2_group(tag.group).unwrap_or(tag.group.0.to_be_bytes());
+            if let Ok(k) = key::key(FourCC(group), &tag.name.to_ascii_lowercase()) {
+                record(ctx, &k, &e)?;
+            }
+            Err(e)
+        }
+    }
+}
+
+fn record(ctx: &mut Ctx<'_>, k: &TagKey, e: &Error) -> Result<()> {
+    let level = ctx.source.stem.clone();
+    ctx.store.record_error(&level, k, &e.to_string())?;
+    Ok(())
+}

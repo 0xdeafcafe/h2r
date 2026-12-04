@@ -544,7 +544,7 @@ pub fn install_sounds(
     Ok(ids)
 }
 
-fn write_promotion(root: &mut Block, promotion: &Promotion, target: Option<TagId>) {
+pub(crate) fn write_promotion(root: &mut Block, promotion: &Promotion, target: Option<TagId>) {
     use h1_promotion::*;
     root.bytes.resize(SIZE as usize, 0);
     root.put_u32(SIGNATURE as usize, MAGIC);

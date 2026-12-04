@@ -325,6 +325,47 @@ pub fn plan<R: Read + Seek>(
     Ok(out)
 }
 
+/// Binds the maps of the shader `s` (read from `tag`) for a conversion
+/// into the store: each role names `halo1\<bitmap path>.bitm`, which is
+/// converted on its own; a plasma's mask is the one derived bitmap
+/// ([`shad::Extras::brightest_mask`]), put as `halo1\<bitmap
+/// path>\brightness_<gain>.bitm` and returned with the bindings.
+pub fn bind_to_store(
+    ctx: &mut h1_assets::store::Ctx<'_>,
+    tag: &h1map::Tag,
+    s: &shad::H1Shader,
+    refs: &mut h1store::Refs,
+) -> h1_assets::store::Result<(HashMap<shad::Role, shad::Bound>, Vec<h1_assets::store::Stored>)> {
+    let mut maps = HashMap::new();
+    let mut stored = Vec::new();
+    for (role, m) in &s.maps {
+        let bitmap = ctx.map.tag(m.bitmap).map_err(|e| ctx.fail(tag, e))?;
+        let gain = (*role == shad::Role::Mask)
+            .then_some(s.extras.brightest_mask)
+            .flatten();
+        let key = match gain {
+            Some(gain) => {
+                let part = format!("brightness_{}", (gain * 1000.0).round() as u32);
+                let key = ctx.part(bitmap, b"bitm", &part)?;
+                let c = h1_assets::bitmaps::mask::convert_brightest(ctx.map, bitmap, gain)
+                    .map_err(|e| ctx.fail(bitmap, e))?;
+                stored.push(ctx.put_converted(bitmap, key.clone(), &c, &h1store::Refs::new(), None)?);
+                key
+            }
+            None => ctx.key(bitmap, b"bitm")?,
+        };
+        maps.insert(
+            *role,
+            shad::Bound {
+                id: refs.id(&key),
+                scale: m.scale,
+                lod_offset: shad::h1_lod_offset(ctx.map, m.bitmap),
+            },
+        );
+    }
+    Ok((maps, stored))
+}
+
 /// The report line for a shader Halo 1 draws as nothing.
 pub fn no_draw_note(shader: &str) -> String {
     format!("{shader}: Halo 1 draws nothing (no stage has a map); its parts are left out")

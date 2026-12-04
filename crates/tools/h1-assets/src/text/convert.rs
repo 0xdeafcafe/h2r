@@ -214,21 +214,7 @@ impl Locales {
     /// The `unic` for a run of rows: 16 zero build bytes, then the English
     /// range `[start, start + ids.len())` and eight empty ranges.
     fn unic(&self, start: usize, ids: &[StringId]) -> Result<Converted> {
-        let start = i16::try_from(start)
-            .map_err(|_| Error::Invalid("too many locale rows for a unic range".into()))?;
-        let count = i16::try_from(ids.len())
-            .map_err(|_| Error::Invalid("too many strings for a unic range".into()))?;
-        let group = FourCC(*b"unic");
-        let def = tags::defs::Defs::builtin().group(group).expect("unic definition");
-        let root = &mut tags::defs::default_record(def);
-        root.set("english_start", tags::defs::Val::Int(i64::from(start)))?;
-        root.set("english_count", tags::defs::Val::Int(i64::from(count)))?;
-        let root = tags::defs::to_built(def, root, &mut |_| None)?;
-        Ok(Converted {
-            group,
-            root,
-            raw: Vec::new(),
-        })
+        unic_range(start, ids.len())
     }
 
     /// The global row index: `(string ID, blob offset)` pairs, 8 bytes each.
@@ -283,4 +269,23 @@ fn append_locale(prefix: &mut Vec<u8>, header_len: usize, bytes: &[u8]) -> Resul
     prefix.extend_from_slice(bytes);
     prefix.resize(end, 0);
     Ok(offset as u32)
+}
+
+/// The `unic` for `count` rows from row `start` of the English table.
+pub(crate) fn unic_range(start: usize, count: usize) -> Result<Converted> {
+    let start = i16::try_from(start)
+        .map_err(|_| Error::Invalid("too many locale rows for a unic range".into()))?;
+    let count = i16::try_from(count)
+        .map_err(|_| Error::Invalid("too many strings for a unic range".into()))?;
+    let group = FourCC(*b"unic");
+    let def = tags::defs::Defs::builtin().group(group).expect("unic definition");
+    let root = &mut tags::defs::default_record(def);
+    root.set("english_start", tags::defs::Val::Int(i64::from(start)))?;
+    root.set("english_count", tags::defs::Val::Int(i64::from(count)))?;
+    let root = tags::defs::to_built(def, root, &mut |_| None)?;
+    Ok(Converted {
+        group,
+        root,
+        raw: Vec::new(),
+    })
 }
