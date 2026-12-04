@@ -33,6 +33,7 @@ mod package;
 mod package_bar;
 mod patches;
 mod perf_overlay;
+mod pixels;
 mod play;
 mod playlists;
 pub mod cinematics;

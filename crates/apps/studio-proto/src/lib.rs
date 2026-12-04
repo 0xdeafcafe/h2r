@@ -280,6 +280,11 @@ pub mod method {
     pub const SOUND_FACE: &str = "sound.face";
     // Waveform edits and permutations of a package sound (api/sound_edit.rs).
     pub const SOUND_EDIT: &str = "sound.edit";
+    // The Pixels bench's paint document over a bitmap tag (api/pixels.rs).
+    pub const PIXELS_IMPORT: &str = "pixels.import";
+    pub const PIXELS_STROKE: &str = "pixels.stroke";
+    pub const PIXELS_MIPS: &str = "pixels.mips";
+    pub const PIXELS_SAVE: &str = "pixels.save";
     pub const SOUND_RENDER: &str = "sound.render";
     pub const SOUND_PERMUTATION: &str = "sound.permutation";
     // A WAV imported into a package as a `sound` item (api/import.rs).

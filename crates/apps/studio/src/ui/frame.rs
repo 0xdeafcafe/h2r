@@ -516,6 +516,11 @@ impl Studio {
                 next(r);
                 super::sound::window(ui, app, gpu, &mut self.sound);
             }
+            (Address::Tag { key, .. }, "primary") if t == NodeType::BITMAP => {
+                let tag = ::workspace::edits::key_text(key);
+                let window = pinned(ui.window("Pixels###bench-pixels"), r, WindowFlags::empty());
+                window.build(|| super::pixels::draw(ui, app, &tag));
+            }
             (Address::Tag { .. }, "primary") if t == NodeType::ANIMATION => {
                 next(r);
                 super::anim::window(ui, app, gpu, &mut self.anim);
