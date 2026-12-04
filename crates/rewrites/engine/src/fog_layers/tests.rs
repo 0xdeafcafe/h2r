@@ -87,12 +87,12 @@ fn the_first_update_of_a_still_camera_lays_the_layers_out() {
     assert_eq!(fog.layers.map(|l| l.image), [0, 6, 3, 5]);
     assert_eq!(
         fog.layers.map(|l| l.fraction),
-        [0.5, 0.20800018310546875, 0.23760008811950684, 0.13840007781982422]
+        [0.5, 0.208_000_18, 0.237_600_09, 0.138_400_08]
     );
     assert_eq!(fog.layers[0].colour, [0.0; 3]);
-    assert_eq!(fog.layers[1].colour, [0.4802487790584564, 0.25225216150283813, 0.033124059438705444]);
-    assert_eq!(fog.layers[2].colour, [0.5812536478042603, 0.3622925579547882, 0.056453801691532135]);
-    assert_eq!(fog.layers[3].colour, [0.5683651566505432, 0.1825946718454361, 0.014665227383375168]);
+    assert_eq!(fog.layers[1].colour, [0.480_248_78, 0.252_252_16, 0.033_124_06]);
+    assert_eq!(fog.layers[2].colour, [0.581_253_65, 0.362_292_56, 0.056_453_8]);
+    assert_eq!(fog.layers[3].colour, [0.568_365_16, 0.182_594_67, 0.014_665_227]);
     assert_eq!(fog.layers.map(|l| l.amount), [0.0, 0.25, 0.5, 0.75]);
     // The slot's first draws, two steps each from seed 0, are the offsets.
     let offsets = [0x3e8e_a08f, 0x3f2a_f9ab, 0x3f1f_2e9f, 0x3f23_d9a4].map(f32::from_bits);

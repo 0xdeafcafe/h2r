@@ -153,7 +153,7 @@ pub async fn refresh(cx: &impl Host, below: u32, user: u32, slot: u32) -> Result
 
 /// Steps 1 to 7: every early return of the guest is a return from here.
 async fn build(cx: &impl Host, below: u32, user: u32, slot: u32) -> Result<(), EntryError> {
-    let call = |target: u32| GuestCall::new(target).reserve(below);
+    let _call = |target: u32| GuestCall::new(target).reserve(below);
     let r32 = |a: u32| cx.read(|m| m.u32(a));
     let session = r32(SESSION)?;
     let ub = r32(BLOCK)?.wrapping_add(user.wrapping_mul(USER_SIZE));

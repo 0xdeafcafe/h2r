@@ -15,7 +15,7 @@ use crate::nav::Nav;
 use crate::records::{Actor, CommandScript};
 use crate::store::Ai;
 use crate::tags::{AiTags, StyleTag};
-use crate::tags_l2::{CHAR_BLOCKS, CharImage, Lane2Tags, RawBlock};
+use crate::tags_l2::{CHAR_BLOCKS, CharImage, RawBlock};
 use crate::top_tail::{self, NoiseRules};
 use crate::x::{Host, HostFuture, Stores};
 

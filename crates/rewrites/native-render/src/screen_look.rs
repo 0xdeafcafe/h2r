@@ -1275,7 +1275,7 @@ mod tests {
     #[test]
     fn a_screen_program_reading_a_view_constant_is_refused_named() {
         let code = strip_program_from(shaders::vsh::encode::Operand::c(0), 2);
-        let why = compile_screen(&look(false), &code).err().expect("refused");
+        let why = compile_screen(&look(false), &code).expect_err("refused");
         assert!(why.contains("screen passes: vertex program reads c[0].x, which the view does not give"), "{why}");
     }
 

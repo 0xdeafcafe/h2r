@@ -68,7 +68,7 @@ struct Frame<'a> {
 }
 
 impl Frame<'_> {
-    fn byte(&self, g: &impl Memory, pc: u32) -> Result<u32, GuestFault> {
+    fn byte(&self, _g: &impl Memory, pc: u32) -> Result<u32, GuestFault> {
         let offset = pc.wrapping_sub(self.base) as usize;
         let Some(&b) = self.bytecode.get(offset) else {
             return Err(GuestFault {
@@ -259,7 +259,7 @@ impl Frame<'_> {
         let (ebx, esi, ebp) = (self.c.ebx, self.c.esi, self.c.ebp);
         let offset_x = self.byte(g, ebx + 1)?.wrapping_add(self.u32(g, esi + 0x20)?) << k;
         g.set_u32(self.c.esp + 0x30, offset_x)?;
-        let mut edx = self.byte(g, ebx + 2)?.wrapping_add(self.u32(g, esi + 0x24)?) << k;
+        let edx = self.byte(g, ebx + 2)?.wrapping_add(self.u32(g, esi + 0x24)?) << k;
         g.set_u32(self.c.esp + 0x34, edx)?;
         let offset_z = self.byte(g, ebx + 3)?.wrapping_add(self.u32(g, esi + 0x28)?) << k;
         g.set_u32(self.c.esp + 0x38, offset_z)?;

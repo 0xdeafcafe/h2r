@@ -70,7 +70,7 @@ pub(super) fn f3010_world(seed: u32) -> Vec<(u32, Vec<u8>)> {
 
 mod f3010_case {
     use super::*;
-    use sim_objects::vehicle_physics::f3010::{FRAME_BYTES, addr as a};
+    use sim_objects::vehicle_physics::f3010::addr as a;
 
     async fn entry(cx: Cx) -> EntryResult {
         let e = cx.entry();
@@ -122,7 +122,7 @@ fn the_typed_f3010_matches_the_lifted_one() {
 
 mod f4800_case {
     use super::*;
-    use sim_objects::vehicle_physics::f4800::{FRAME_BYTES, addr as a};
+    use sim_objects::vehicle_physics::f4800::addr as a;
 
     async fn entry(cx: Cx) -> EntryResult {
         let e = cx.entry();

@@ -301,7 +301,7 @@ mod tests {
         };
         let (b, _) = run(STANDARD, DISC_DEGREES).unwrap();
         assert_eq!(a, b);
-        assert!(a.iter().any(|&v| v == 1.0) && a.iter().any(|&v| v == 0.0));
+        assert!(a.contains(&1.0) && a.contains(&0.0));
         // Every share is a count of the tier's rays.
         assert!(a.iter().all(|&v| (v * STANDARD as f32).fract() == 0.0));
         // A draft texel is lit or not.

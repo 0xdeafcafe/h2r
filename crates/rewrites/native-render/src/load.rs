@@ -11,7 +11,7 @@ use tags::structure::streams::baked_colors;
 pub use tags::structure::streams::{
     BucketStreams, bucket_slice, bucket_streams, instance_run, lighting_vectors, program_lighting_vector,
 };
-use tags::structure::{Lightmap, LightmapGroup, LightmapRenderInfo, StructureRender};
+use tags::structure::{Lightmap, LightmapRenderInfo, StructureRender};
 
 use crate::gpu::Image;
 use crate::world::{self, LightmapKey, Owner, PartInput, Placement, SectionInput, World, WorldBuilder};

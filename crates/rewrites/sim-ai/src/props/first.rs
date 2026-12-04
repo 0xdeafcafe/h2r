@@ -311,7 +311,7 @@ pub async fn f25e800(cx: &mut AiCx<'_>, _unread: u32, ctx: u32, n: i16, candidat
                 let record = x::ai::f262b40(cx, handle).await;
                 let high = if record != 0 { r16(cx, record + 0x10) } else { 0xffff };
                 if !(low == key_low && high == key_high) {
-                    let prop = l2::prop_ref(&cx.ai, reference).prop();
+                    let prop = l2::prop_ref(cx.ai, reference).prop();
                     memo = x::ai::f1b6070(cx, prop, low, high).await;
                     (key_low, key_high) = (low, high);
                 }
@@ -620,11 +620,10 @@ pub async fn f25eea0(cx: &mut AiCx<'_>, actor: u32, ctx: u32, n: i16, candidates
         if r8(cx, p - 8) == 0 {
             continue;
         }
-        let mut distance = ZERO;
         if r8(cx, ctx + 0x618) != 0 {
             let x = fp::x87();
             let root = x.sqrt(fp::ld(&x, rf(cx, p - 0x24)));
-            distance = f32::from_bits(x.store32(root));
+            let distance = f32::from_bits(x.store32(root));
             if reach > ZERO {
                 let ranged = reach * f32::from_bits(0x3f4c_cccd);
                 let add = if ranged > distance { TEN } else { ranged / distance * TEN };
@@ -761,7 +760,7 @@ pub async fn f25f290(cx: &mut AiCx<'_>, actor: u32, ctx: u32, n: i16, candidates
             break 'anchor;
         }
         let (scenario_squad, anchor) = {
-            let s = l2::squad(&cx.ai, squad);
+            let s = l2::squad(cx.ai, squad);
             (s.scenario_squad(), s.o80())
         };
         if scenario_squad == -1 {

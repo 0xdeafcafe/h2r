@@ -5,8 +5,8 @@
 //! (`B + 0xc + 0x1010 * slot`), `M = S + 8` its animation manager, `U` the
 //! slot's weapon handle (`S+4`), `W` the weapon object, `T` the weapon's
 //! tag data, `E2` the weapon model's tag data (the entry of `T+0x2ac` that
-//! [`weapon_model_index`] picks) and `E1` the selection's (`[session+0x13c]
-//! + 0xbc * selection`). `pal` is the slot's palette bank, `[0x4e9bc4] +
+//! [`weapon_model_index`] picks) and `E1` the selection's
+//! (`[session+0x13c] + 0xbc * selection`). `pal` is the slot's palette bank, `[0x4e9bc4] +
 //! ((slot + 2 user) << 12)`, `n` the node count `S+0x300`, `tmp` a scratch
 //! channel record and `matrix` a scratch 13-word matrix, both on the
 //! pose's frame. Read from `h2 disasm 0x16760c`:

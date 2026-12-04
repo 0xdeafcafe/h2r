@@ -323,7 +323,6 @@ fn the_typed_update_matches_the_lifted_one() {
 #[test]
 fn the_door_forward_callouts_zero_cl_and_edi() {
     use guest_layout::entry::testing;
-    use guest_layout::memory::GuestMemory as _;
     use guest_layout::testing::FakeGuest;
 
     let (_, s) = scenes()

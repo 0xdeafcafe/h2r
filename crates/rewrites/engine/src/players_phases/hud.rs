@@ -29,7 +29,7 @@ use guest_layout::memory::MemFault;
 use sim_world::{Access, StoreId, StoreSet, Tick};
 
 use super::USERS;
-use crate::sim_tick::{Callee, Callouts, GUEST_RESERVE, RowFuture, WorldRow};
+use crate::sim_tick::{Callee, Callouts, RowFuture, WorldRow};
 
 /// The phase's guest entry (the table's name for the row).
 pub const ENTRY: u32 = 0x0019_17b2;

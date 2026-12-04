@@ -324,7 +324,7 @@ impl H1Objects {
                         logging::warn_once!(target: "native_render", "halo 1 spla {:?} has no numbers: it draws nothing", look.tag);
                         continue;
                     };
-                    let inputs = plasma::Inputs { object: d.object.clone(), time: d.time, eye: d.eye, palette: &d.palette };
+                    let inputs = plasma::Inputs { object: d.object, time: d.time, eye: d.eye, palette: &d.palette };
                     let group = plasma::draw_group(&self.device, queue, &self.plasma.layouts, params, &inputs);
                     let Some(pipeline) = self.plasma.get(&self.device, &look, formats.0, formats.1).cloned() else { continue };
                     (pipeline, frames[1].clone(), group)

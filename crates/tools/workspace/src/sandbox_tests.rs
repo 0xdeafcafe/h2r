@@ -162,33 +162,44 @@ fn sandbox_shipped_rows_swap_as_the_words_tables_did() {
 }
 
 #[test]
-fn sandbox_path_row_missing_from_store_names_file_and_row() {
+fn sandbox_path_row_missing_from_store_is_dropped_and_named() {
     let mut store = small_store();
     store.remove(&k("weap", r"a\br"));
-    let e = resolve(small(), &store).unwrap_err();
+    let r = resolve(small(), &store).unwrap();
     assert_eq!(
-        e,
-        Error::Missing {
-            file: "a.sandbox.yaml".into(),
-            row: "roles.rifle.precision".into(),
-            key: k("weap", r"a\br")
-        }
+        r.unavailable,
+        vec![("a.sandbox.yaml".into(), "roles.rifle.precision".into(), k("weap", r"a\br"))]
     );
-    assert!(e.to_string().contains("a.sandbox.yaml: roles.rifle.precision"));
     let mut store = small_store();
     store.remove(&k("weap", r"b\ar"));
-    let e = resolve(small(), &store).unwrap_err();
-    assert!(matches!(&e, Error::Missing { row, .. } if row == "roles.rifle"), "{e}");
+    let r = resolve(small(), &store).unwrap();
+    assert!(r.unavailable.iter().any(|(_, row, _)| row == "roles.rifle"), "{:?}", r.unavailable);
 }
 
 #[test]
-fn sandbox_a_shipped_path_absent_from_the_store_is_refused_by_row() {
+fn sandbox_a_shipped_path_absent_from_the_store_drops_its_row() {
+    // A disc-only store has no Custom Edition rocket Warthog: the sandbox is
+    // still offered, the row named, and a placed object of that role takes
+    // the build error for a role with no row.
     let mut store = full_store();
-    let gone = k("weap", r"halo1\weapons\rocket launcher\rocket launcher");
+    let gone = k("vehi", r"halo1\vehicles\rwarthog\rwarthog");
+    assert!(store.remove(&gone));
+    let r = resolve(shipped(), &store).unwrap();
+    assert!(r.get("halo1").is_some());
+    assert_eq!(
+        r.unavailable,
+        vec![("halo1.sandbox.yaml".into(), "roles.vehicle.warthog.rocket".into(), gone)]
+    );
+}
+
+#[test]
+fn sandbox_a_missing_player_unit_refuses_the_set() {
+    let mut store = full_store();
+    let gone = k("bipd", r"halo1\characters\cyborg_mp\cyborg_mp");
     assert!(store.remove(&gone));
     let e = resolve(shipped(), &store).unwrap_err();
     assert!(matches!(&e, Error::Missing { file, row, .. }
-        if file == "halo1.sandbox.yaml" && row == "roles.weapon.rocket.launcher"), "{e}");
+        if file == "halo1.sandbox.yaml" && row == "player.multiplayer"), "{e}");
 }
 
 #[test]

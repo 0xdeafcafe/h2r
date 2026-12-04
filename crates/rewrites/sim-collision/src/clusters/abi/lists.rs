@@ -10,7 +10,6 @@
 //! retail's.
 use crate::glue::{Memory, Result, add_flags, call, logic_flags, pop, push, ret, sub_flags};
 use runtime::{CpuAbi, GuestFault};
-use std::cmp::Ordering;
 
 type Fault<T> = std::result::Result<T, GuestFault>;
 
@@ -39,9 +38,7 @@ pub(super) mod fl {
 
     const STATUS: u32 = 0x8d5;
     const CF: u32 = 0x1;
-    const PF: u32 = 0x4;
     const AF: u32 = 0x10;
-    const ZF: u32 = 0x40;
     const SF: u32 = 0x80;
     const OF: u32 = 0x800;
 
@@ -85,17 +82,6 @@ pub(super) mod fl {
         let over = u32::from(i64::from(r) != p);
         set(c, STATUS, over | (over << 11), CF | OF);
         r as u32
-    }
-
-    /// `comiss`: ZF, PF and CF from the order, OF, SF and AF clear.
-    pub fn comiss(c: &mut CpuAbi, order: Option<Ordering>) {
-        let value = match order {
-            None => ZF | PF | CF,
-            Some(Ordering::Less) => CF,
-            Some(Ordering::Equal) => ZF,
-            Some(Ordering::Greater) => 0,
-        };
-        set(c, STATUS, value, STATUS);
     }
 
     pub fn low8(reg: u32, v: u32) -> u32 {
@@ -447,7 +433,7 @@ pub mod prune {
     /// `movsx r, word [addr]; shl r, 16`: the node's salt in the handle's
     /// high half. The caller ORs the index in, which sets the flags.
     fn salted(g: &impl Memory, addr: u32) -> Fault<u32> {
-        Ok(((g.u16(addr)? as i16 as i32 as u32) << 16) as u32)
+        Ok((g.u16(addr)? as i16 as i32 as u32) << 16)
     }
 
     fn exit(c: &mut CpuAbi, g: &mut impl Memory) -> Result {

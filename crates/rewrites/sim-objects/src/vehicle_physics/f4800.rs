@@ -58,7 +58,7 @@ pub async fn f4800<H: Callout>(h: &mut H, entry: u32, object: u32, buffer: u32) 
         match pc {
             0xf4800 => {
                 ecx = h.read_u32(0x510c54);  // f4806
-                edx = (u32::from(h.read_u16(ecx.wrapping_add(0x2))) as u16 as i16 as i32 as u32);  // f480c
+                edx = u32::from(h.read_u16(ecx.wrapping_add(0x2))) as u16 as i16 as i32 as u32;  // f480c
                 h.write_u32(entry.wrapping_sub(0xdc), ebx);  // f4810
                 ebx = h.read_u32(0x4e0300);  // f4811
                 h.write_u32(entry.wrapping_sub(0xe0), ebp);  // f4817
@@ -228,7 +228,7 @@ pub async fn f4800<H: Callout>(h: &mut H, entry: u32, object: u32, buffer: u32) 
                 x.mul(0, x.r[3]);  // f497a
                 x.mul(0, h.f32_at(0x4678d8));  // f497e
                 x.mul(0, h.f32_at(0x45e5e0));  // f4986
-                let (r, nf) = x86::shr((eax & 0xff), 0x4, 8, fl); fl = nf;  // f498e
+                let (r, nf) = x86::shr(eax & 0xff, 0x4, 8, fl); fl = nf;  // f498e
                 eax = (eax & 0xffff_ff00) | ((r) & 0xff);  // f498e
                 let (r, nf) = x86::logic((eax & 0xff) & 0x1, 8); fl = nf;  // f4991
                 x.add(0, x.r[6]);  // f4993
@@ -292,7 +292,7 @@ pub async fn f4800<H: Callout>(h: &mut H, entry: u32, object: u32, buffer: u32) 
                 ecx = (ecx & 0xffff_ff00) | (((eax & 0xff)) & 0xff);  // f4a67
                 h.put_f32(entry.wrapping_sub(0x80), x.r[1]);  // f4a69
                 x.r[1] = h.f32_at(esi.wrapping_add(0x8));  // f4a6f
-                let (r, nf) = x86::shr((ecx & 0xff), 0x4, 8, fl); fl = nf;  // f4a74
+                let (r, nf) = x86::shr(ecx & 0xff, 0x4, 8, fl); fl = nf;  // f4a74
                 ecx = (ecx & 0xffff_ff00) | ((r) & 0xff);  // f4a74
                 let (r, nf) = x86::logic((ecx & 0xff) & 0x1, 8); fl = nf;  // f4a77
                 ecx = (ecx & 0xffff_ff00) | ((r) & 0xff);  // f4a77
@@ -307,7 +307,7 @@ pub async fn f4800<H: Callout>(h: &mut H, entry: u32, object: u32, buffer: u32) 
                 pc = if !fl.zf { 0xf4a9e } else { 0xf4a92 };
             }
             0xf4a92 => {
-                let (r, nf) = x86::shr((eax & 0xff), 0x3, 8, fl); fl = nf;  // f4a92
+                let (r, nf) = x86::shr(eax & 0xff, 0x3, 8, fl); fl = nf;  // f4a92
                 eax = (eax & 0xffff_ff00) | ((r) & 0xff);  // f4a92
                 let (r, nf) = x86::logic((eax & 0xff) & 0x1, 8); fl = nf;  // f4a95
                 pc = if !fl.zf { 0xf4a9e } else { 0xf4a99 };
@@ -487,7 +487,7 @@ pub async fn f4800<H: Callout>(h: &mut H, entry: u32, object: u32, buffer: u32) 
                 h.put_f32(entry.wrapping_sub(0x7c), x.r[0]);  // f4ca2
                 let (r, nf) = x86::logic(eax ^ eax, 32); fl = nf;  // f4ca8
                 eax = r;  // f4ca8
-                ebx = ebx;  // f4caa
+                // f4caa: mov ebx, ebx
                 pc = 0xf4cb0;
             }
             0xf4cb0 => {
@@ -518,7 +518,7 @@ pub async fn f4800<H: Callout>(h: &mut H, entry: u32, object: u32, buffer: u32) 
                 pc = 0xf4cd1;
             }
             0xf4cd1 => {
-                edx = (edx & 0xff);  // f4cd1
+                edx = edx & 0xff;  // f4cd1
                 let (r, nf) = x86::sub(ecx, edx, 32); fl = nf;  // f4cd4
                 pc = if !fl.zf { 0xf4ce0 } else { 0xf4cd8 };
             }
@@ -558,11 +558,11 @@ pub async fn f4800<H: Callout>(h: &mut H, entry: u32, object: u32, buffer: u32) 
             }
             0xf4d1d => {
                 eax = (eax & 0xffff_ff00) | ((u32::from(h.read_u8(ebp.wrapping_add(0x350)))) & 0xff);  // f4d1d
-                let (r, nf) = x86::sub((eax & 0xff), 0x1, 8); fl = nf;  // f4d23
+                let (r, nf) = x86::sub(eax & 0xff, 0x1, 8); fl = nf;  // f4d23
                 pc = if fl.zf { 0xf4d2b } else { 0xf4d27 };
             }
             0xf4d27 => {
-                let (r, nf) = x86::sub((eax & 0xff), 0x2, 8); fl = nf;  // f4d27
+                let (r, nf) = x86::sub(eax & 0xff, 0x2, 8); fl = nf;  // f4d27
                 pc = if !fl.zf { 0xf4d2f } else { 0xf4d2b };
             }
             0xf4d2b => {

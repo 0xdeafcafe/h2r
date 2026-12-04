@@ -366,7 +366,7 @@ fn an_idle_trigger_with_nothing_down_stops_its_barrel() {
     let mut host = Fake { def: with_trigger(t), ..Default::default() };
     run(&mut host, &mut weapon());
     assert_eq!(&after_state(&host)[..1], ["stop 2"]);
-    assert_eq!(body_bits_cleared(&host), true);
+    assert!(body_bits_cleared(&host));
 }
 
 fn body_bits_cleared(host: &Fake) -> bool {

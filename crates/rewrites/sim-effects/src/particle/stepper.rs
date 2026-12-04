@@ -355,19 +355,6 @@ impl Default for Stepper {
     }
 }
 
-#[cfg(test)]
-mod dt_tests {
-    use super::*;
-
-    /// The frame's clock carries the scene's tick length (`[0x510c54] + 4`), not a fixed 1/30.
-    #[test]
-    fn the_frame_clock_is_the_scenes_tick_length() {
-        let scene = Scene { dt: 0.05, ticks: 9, ..Scene::default() };
-        assert_eq!(frame(&scene).clock, (9, 0.05f32.to_bits()));
-        assert_eq!(frame(&Scene::default()).clock.1, TICK.to_bits());
-    }
-}
-
 fn frame(scene: &Scene) -> Frame {
     Frame {
         clock: (scene.ticks, scene.dt.to_bits()),
@@ -710,5 +697,18 @@ impl Stepper {
                 })
             })
         })
+    }
+}
+
+#[cfg(test)]
+mod dt_tests {
+    use super::*;
+
+    /// The frame's clock carries the scene's tick length (`[0x510c54] + 4`), not a fixed 1/30.
+    #[test]
+    fn the_frame_clock_is_the_scenes_tick_length() {
+        let scene = Scene { dt: 0.05, ticks: 9, ..Scene::default() };
+        assert_eq!(frame(&scene).clock, (9, 0.05f32.to_bits()));
+        assert_eq!(frame(&Scene::default()).clock.1, TICK.to_bits());
     }
 }

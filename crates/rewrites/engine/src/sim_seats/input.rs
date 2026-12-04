@@ -591,6 +591,24 @@ fn remap_port(fpu: &mut X87, k: &Constants, raw: &[u8; 0x48], rates: &[u8; 0x1c]
     Ok(())
 }
 
+/// Live control and cinematic script transitions that block local input.
+/// Sound uses the same gates to hold its cinematic fade.
+pub fn cinematic_barrier<E>(
+    mut flag: impl FnMut(u32) -> std::result::Result<u8, E>,
+    mut count: impl FnMut(u32) -> std::result::Result<u32, E>,
+) -> std::result::Result<bool, E> {
+    let flags = [
+        0x004e_d39d, 0x0054_7f73, 0x0054_7f6e, 0x0054_7f6f,
+        0x0054_7f72, 0x0054_7f70, 0x0054_7f71, 0x0054_7f76,
+    ];
+    for addr in flags {
+        if flag(addr)? != 0 {
+            return Ok(true);
+        }
+    }
+    Ok(count(0x004e_6470)? as i32 > 0 || count(0x004e_64a0)? as i32 > 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -620,22 +638,4 @@ mod tests {
         // The original compares the sum signed: a negative one is kept.
         assert_eq!(held(true, 0, 0x10, 0x8000_0000), (1, 0x0010));
     }
-}
-
-/// Live control and cinematic script transitions that block local input.
-/// Sound uses the same gates to hold its cinematic fade.
-pub fn cinematic_barrier<E>(
-    mut flag: impl FnMut(u32) -> std::result::Result<u8, E>,
-    mut count: impl FnMut(u32) -> std::result::Result<u32, E>,
-) -> std::result::Result<bool, E> {
-    let flags = [
-        0x004e_d39d, 0x0054_7f73, 0x0054_7f6e, 0x0054_7f6f,
-        0x0054_7f72, 0x0054_7f70, 0x0054_7f71, 0x0054_7f76,
-    ];
-    for addr in flags {
-        if flag(addr)? != 0 {
-            return Ok(true);
-        }
-    }
-    Ok(count(0x004e_6470)? as i32 > 0 || count(0x004e_64a0)? as i32 > 0)
 }

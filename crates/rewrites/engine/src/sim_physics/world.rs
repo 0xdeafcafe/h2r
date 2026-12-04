@@ -122,6 +122,30 @@ fn solve_island(c: &mut CpuAbi, g: &mut Guest) -> Result<TransferAbi> {
     call_arg(c, g, c.eax, 0x31c100, INTEGRATE_SITES[3])
 }
 
+fn finish_motion_pass(c: &mut CpuAbi, g: &Guest) -> Result<TransferAbi> {
+    c.edi = pop(c, g)?;
+    c.esi = pop(c, g)?;
+    c.ebp = pop(c, g)?;
+    c.ebx = pop(c, g)?;
+    c.ecx = pop(c, g)?;
+    g.ret(c, 4)
+}
+
+fn apply_motion(c: &mut CpuAbi, g: &mut Guest) -> Result<TransferAbi> {
+    // Entity membership and gravity are live across both virtuals.
+    let entities = g.u32(c.edi.wrapping_add(0x3c))?;
+    c.edx = g.u32(entities.wrapping_add(c.ebx.wrapping_mul(4)))?;
+    let world = g.u32(c.edi.wrapping_add(WORLD))?;
+    c.esi = g.u32(c.edx.wrapping_add(0x3c))?;
+    c.eax = g.u32(c.esi)?;
+    let gravity = arithmetic(c, world, GRAVITY, false);
+    push(c, g, gravity)?;
+    push(c, g, c.ebp)?;
+    c.ecx = c.esi;
+    let target = g.u32(c.eax.wrapping_add(8))?;
+    g.call(c, target, INTEGRATE_SITES[1])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -275,28 +299,4 @@ mod tests {
         let unmapped = Guest::new();
         assert!(!monitor_off(&unmapped));
     }
-}
-
-fn finish_motion_pass(c: &mut CpuAbi, g: &Guest) -> Result<TransferAbi> {
-    c.edi = pop(c, g)?;
-    c.esi = pop(c, g)?;
-    c.ebp = pop(c, g)?;
-    c.ebx = pop(c, g)?;
-    c.ecx = pop(c, g)?;
-    g.ret(c, 4)
-}
-
-fn apply_motion(c: &mut CpuAbi, g: &mut Guest) -> Result<TransferAbi> {
-    // Entity membership and gravity are live across both virtuals.
-    let entities = g.u32(c.edi.wrapping_add(0x3c))?;
-    c.edx = g.u32(entities.wrapping_add(c.ebx.wrapping_mul(4)))?;
-    let world = g.u32(c.edi.wrapping_add(WORLD))?;
-    c.esi = g.u32(c.edx.wrapping_add(0x3c))?;
-    c.eax = g.u32(c.esi)?;
-    let gravity = arithmetic(c, world, GRAVITY, false);
-    push(c, g, gravity)?;
-    push(c, g, c.ebp)?;
-    c.ecx = c.esi;
-    let target = g.u32(c.eax.wrapping_add(8))?;
-    g.call(c, target, INTEGRATE_SITES[1])
 }

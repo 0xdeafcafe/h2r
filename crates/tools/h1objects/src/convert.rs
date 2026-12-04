@@ -1896,7 +1896,9 @@ impl<'a> Converter<'a> {
                 },
                 _ => self.bitmap(m.bitmap),
             };
-            let id = id.ok_or_else(|| Error::Invalid(format!("cannot convert {role:?} bitmap {}", m.bitmap)))?;
+            let id = id.ok_or_else(|| {
+                Error::Invalid(format!("cannot convert {role:?} bitmap {}", self.bitmap_failure(m.bitmap)))
+            })?;
             maps.insert(
                 *role,
                 h1convert::shad::Bound {
@@ -2000,6 +2002,22 @@ impl<'a> Converter<'a> {
             h1convert::Error::no_rebuild(&self.h1.header().name, &t.name, "bitmap conversion")
                 .into()
         })
+    }
+
+    /// Why bitmap `id` does not convert, for an error: its name and the
+    /// reader's or converter's message, so a failure is never just an id.
+    fn bitmap_failure(&self, id: h1map::TagId) -> String {
+        let tag = match self.h1.tag(id) {
+            Ok(t) => t,
+            Err(e) => return format!("{id:?}: {e}"),
+        };
+        if tag.group != h1map::Group::new(b"bitm") {
+            return format!("{} ({}, not a bitm)", tag.name, tag.group);
+        }
+        match h1_assets::bitmaps::convert_bitmap(self.h1, tag) {
+            Ok(_) => format!("{}: the converted tag was refused by the tree", tag.name),
+            Err(e) => format!("{}: {e}", tag.name),
+        }
     }
 
     fn bitmap(&mut self, id: h1map::TagId) -> Option<TagId> {

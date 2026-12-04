@@ -130,6 +130,7 @@ macro_rules! with_cx {
         let mut game = Game::default();
         game.inputs.engine = Some(sim_game::engine::Env { mode: w.mode, ..Default::default() });
         let nav = Nav::default();
+        #[allow(unused_mut)]
         let mut $cx = AiCx {
             ai: &mut w.ai,
             objects: &mut w.objects,

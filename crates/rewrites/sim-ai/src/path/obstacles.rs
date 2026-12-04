@@ -26,7 +26,9 @@
 use std::cmp::Ordering;
 
 use super::discs::add_disc;
-use super::route::{BuildDiscs, DiscSet};
+use super::route::BuildDiscs;
+#[cfg(test)]
+use super::route::DiscSet;
 use crate::fp::{self, St, X87};
 use crate::x::obj::Marker;
 
@@ -40,8 +42,6 @@ const DEFINITIONS: u32 = 0x004e_3b44;
 const PROP_REFS: u32 = 0x0050_2418;
 /// `[0x51e9b8]`: the unit table (`+0x44`, `0xa0` bytes each).
 const UNITS: u32 = 0x0051_e9b8;
-/// The type mask `bb050` is asked for.
-const OBJECT_TYPES: u32 = 0x8c3;
 /// How many discs a set holds (`cmp cx, 0x40`).
 const DISC_LIMIT: usize = 64;
 /// How many markers a collector asks for (`mov eax, 0x20`).
@@ -160,9 +160,9 @@ pub fn apply_matrix(m: &[u32; 13], point: [f32; 3]) -> [f32; 3] {
     let [mut x, mut y, mut z] = point;
     if f(0) != 1.0 {
         let scale = f(0);
-        x = scale * x;
-        y = scale * y;
-        z = scale * z;
+        x *= scale;
+        y *= scale;
+        z *= scale;
     }
     [
         ((f(7) * z + f(4) * y) + f(1) * x) + f(10),

@@ -7,7 +7,7 @@
 //! offset, named for what they do when it is known and `o<offset>` when the
 //! function that reads one does not say.
 
-use guest_layout::RecordImage;
+
 
 /// Where the behaviour layers start in the record.
 pub const STACK: usize = 0x90;

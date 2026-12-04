@@ -359,7 +359,7 @@ pub async fn update<H: RecordHost, O: ObjectAccess>(
                     for i in 0..6 {
                         let p = at::COLOUR_A + 4 * i;
                         let v = f(r.u32(p));
-                        r.set_u32(p, b(if i < 4 { v * inv } else { inv * v }));
+                        r.set_u32(p, b(v * inv));
                     }
                 }
             }

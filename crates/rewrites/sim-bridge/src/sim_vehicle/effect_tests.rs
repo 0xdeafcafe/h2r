@@ -101,7 +101,7 @@ impl Fx {
 /// The frame's base `t` of each function (retail's `ESP` after its saved
 /// registers) for the harness's entry stack.
 fn base(frame: u32) -> u32 {
-    (STACK - 4 & !7) - frame
+    ((STACK - 4) & !7) - frame
 }
 
 /// The tables, constants and pointers both functions read.

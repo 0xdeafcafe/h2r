@@ -190,7 +190,6 @@ type Task = Box<dyn FnOnce() + Send>;
 struct PipelinedJob {
     seq: u64,
     buffer: wgpu::Buffer,
-    index: wgpu::SubmissionIndex,
     mapped: std::sync::mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>,
     started: std::time::Instant,
     padded: usize,
@@ -255,12 +254,17 @@ impl PipelinedReader {
                 while let Ok(job) = inbox.try_recv() {
                     pending.push(job);
                 }
-                // Wait (briefly) for the oldest read's submission; the poll
-                // runs every mapping callback that is due, so a younger read
-                // that is ready is seen below without waiting for it.
-                let oldest = pending[0].index.clone();
-                let _ = device.poll(wgpu::PollType::Wait { submission_index: Some(oldest), timeout: Some(Duration::from_millis(2)) });
-                let _ = device.poll(wgpu::PollType::Poll);
+                // Run every mapping callback that is due; the 1 ms inbox wait
+                // below paces the loop. No wait on a submission index: with
+                // another thread submitting at the same moment wgpu-core 30
+                // can see an empty queue under a stale fence and assert
+                // (device/resource.rs, "If the queue is empty, the current
+                // submission index ... should be at least the wait submission
+                // index"), and that panic ended this thread: no frame reached
+                // the eye stream's encoder again ("no unit from the encoder
+                // for 3 s" on loop). A panic in the poll is caught and logged
+                // so the worker outlives it.
+                poll_quietly(&device);
                 let mut at = 0;
                 while at < pending.len() {
                     let outcome = match pending[at].mapped.try_recv() {
@@ -360,8 +364,8 @@ impl PipelinedReader {
             },
             wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
         );
-        let index = ctx.queue.submit([enc.finish()]);
-        self.queue(ctx, seq, tag, buffer, index, padded as usize, unpadded as usize, h as usize, None, answer);
+        ctx.queue.submit([enc.finish()]);
+        self.queue(ctx, seq, tag, buffer, padded as usize, unpadded as usize, h as usize, None, answer);
     }
 
     /// [`Self::start`] for a buffer (`COPY_SRC`) the caller's own pass
@@ -393,8 +397,8 @@ impl PipelinedReader {
         let buffer = self.staging(ctx, bytes);
         let mut enc = ctx.device.create_command_encoder(&Default::default());
         enc.copy_buffer_to_buffer(source, 0, &buffer, 0, bytes);
-        let index = ctx.queue.submit([enc.finish()]);
-        self.queue(ctx, seq, tag, buffer, index, bytes as usize, bytes as usize, 1, sink, answer);
+        ctx.queue.submit([enc.finish()]);
+        self.queue(ctx, seq, tag, buffer, bytes as usize, bytes as usize, 1, sink, answer);
     }
 
     /// A staging buffer of `bytes`, reused when one is free; buffers of
@@ -416,7 +420,7 @@ impl PipelinedReader {
 
     /// Hands a submitted copy into `buffer` to the worker.
     #[allow(clippy::too_many_arguments)]
-    fn queue(&self, ctx: &crate::context::GfxContext, seq: u64, tag: u64, buffer: wgpu::Buffer, index: wgpu::SubmissionIndex, padded: usize, unpadded: usize, rows: usize, sink: Option<(Box<dyn RowSink>, (u32, u32))>, answer: PipelinedAnswer) {
+    fn queue(&self, ctx: &crate::context::GfxContext, seq: u64, tag: u64, buffer: wgpu::Buffer, padded: usize, unpadded: usize, rows: usize, sink: Option<(Box<dyn RowSink>, (u32, u32))>, answer: PipelinedAnswer) {
         let (tx, mapped) = std::sync::mpsc::channel();
         let seen = self.observer.clone().filter(|_| tag != 0);
         if let Some(observer) = &seen {
@@ -429,7 +433,7 @@ impl PipelinedReader {
             }
             let _ = tx.send(r);
         });
-        let job = PipelinedJob { seq, buffer, index, mapped, started: std::time::Instant::now(), padded, unpadded, rows, sink, answer };
+        let job = PipelinedJob { seq, buffer, mapped, started: std::time::Instant::now(), padded, unpadded, rows, sink, answer };
         if let Err(gone) = self.jobs.send(job) {
             let job = gone.0;
             self.ring
@@ -626,5 +630,19 @@ mod pipelined_tests {
         assert_eq!(chroma, [9, 10, 11, 12, 0, 0]);
         assert!(copy_nv12(&mapped[..11], (4, 2), &mut luma, 6, &mut chroma, 6).is_err());
         assert!(copy_nv12(&mapped, (3, 2), &mut luma, 6, &mut chroma, 6).is_err());
+    }
+}
+
+/// One non-blocking `device.poll` that a panic inside wgpu cannot take the
+/// readback worker down with: it is logged (the first, then every 1000th)
+/// and the loop goes on.
+fn poll_quietly(device: &wgpu::Device) {
+    static PANICS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let polled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| device.poll(wgpu::PollType::Poll)));
+    if polled.is_err() {
+        let n = PANICS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if n % 1000 == 0 {
+            eprintln!("gfx readback: a device poll panicked ({} so far); the worker carries on", n + 1);
+        }
     }
 }

@@ -92,18 +92,18 @@ pub async fn f26c240(cx: &mut AiCx<'_>, block: &mut [u8], object: u32) {
 /// Retail also asks `1fa7f0` for the structure bsp there and does not use it; the call is left out.
 pub async fn f26c2d0(cx: &mut AiCx<'_>, reference: u32) {
     let (kind, object) = {
-        let r = l2::prop_ref(&cx.ai, reference);
+        let r = l2::prop_ref(cx.ai, reference);
         (r.o24(), r.object())
     };
     let obs = perception::f25d690(cx, reference);
-    let taken = rd8(obs.bytes(&cx.ai), 0x58) != 0;
+    let taken = rd8(obs.bytes(cx.ai), 0x58) != 0;
     if (1..=2).contains(&kind) {
         if !perception::f26be90(cx, object) && taken {
             return;
         }
-        let mut block = obs.bytes(&cx.ai).to_vec();
+        let mut block = obs.bytes(cx.ai).to_vec();
         f26c240(cx, &mut block, object).await;
-        let b = obs.bytes_mut(&mut cx.ai);
+        let b = obs.bytes_mut(cx.ai);
         b[0x44..0x58].copy_from_slice(&block[0x44..0x58]);
         wr8(b, 0x58, 1);
         return;
@@ -112,11 +112,11 @@ pub async fn f26c2d0(cx: &mut AiCx<'_>, reference: u32) {
         return;
     }
     let (origin, out) = {
-        let b = obs.bytes(&cx.ai);
+        let b = obs.bytes(cx.ai);
         ([0, 4, 8].map(|o| rd32(b, 4 + o)), [0, 4, 8, 12].map(|o| rd32(b, 0x48 + o)))
     };
     let (sector, out) = cast(cx, UP, origin, Some(out)).await;
-    let b = obs.bytes_mut(&mut cx.ai);
+    let b = obs.bytes_mut(cx.ai);
     wr32(b, 0x44, sector);
     if let Some(out) = out {
         for (i, w) in out.iter().enumerate() {
@@ -436,7 +436,7 @@ pub async fn f26d3f0(cx: &mut AiCx<'_>, object: u32, word: u32) -> u32 {
     };
     let set = set.raw();
     {
-        let b = &mut l2::firing_set_mut(&mut cx.ai, set).bytes;
+        let b = &mut l2::firing_set_mut(cx.ai, set).bytes;
         wr32(b, 4, object);
         wr16(b, 8, 0);
         wr16(b, 0xa, 0);
@@ -446,7 +446,7 @@ pub async fn f26d3f0(cx: &mut AiCx<'_>, object: u32, word: u32) -> u32 {
     let (mut forward, mut up) = ([0f32; 3], [0f32; 3]);
     x::obj::fb9fc0(cx, Handle::from_raw(object), Some(&mut forward), Some(&mut up)).await;
     let tick = cx.tick.tick;
-    let b = &mut l2::firing_set_mut(&mut cx.ai, set).bytes;
+    let b = &mut l2::firing_set_mut(cx.ai, set).bytes;
     for (i, w) in point.iter().enumerate() {
         wr32(b, 0xc + 4 * i, *w);
     }
@@ -471,7 +471,7 @@ pub async fn f26d500(cx: &mut AiCx<'_>, object: u32) -> u32 {
     if set == NONE {
         return NONE;
     }
-    wr16(&mut l2::firing_set_mut(&mut cx.ai, set).bytes, 8, 0x20);
+    wr16(&mut l2::firing_set_mut(cx.ai, set).bytes, 8, 0x20);
     set
 }
 
@@ -514,7 +514,7 @@ pub async fn f26d570(cx: &mut AiCx<'_>, object: u32) -> u32 {
     if set == NONE {
         return NONE;
     }
-    let cluster = rd32(&l2::firing_set(&cx.ai, set).bytes, 0x34);
+    let cluster = rd32(&l2::firing_set(cx.ai, set).bytes, 0x34);
     let radius = l2::body_f32(cx, object, 0x3c);
     let mut f = Fx::new();
     f.fld(radius);
@@ -542,7 +542,7 @@ pub async fn f26d570(cx: &mut AiCx<'_>, object: u32) -> u32 {
             let direction = ring_direction(s, c);
             let bsp = cx.mem_u32(0x004e_0348);
             let world = if cx.mem_u32(bsp.wrapping_add(0xc4)) as i32 > 0 { cx.mem_u32(bsp.wrapping_add(0xc8)) } else { 0 };
-            let point = l2::rd_vec(&l2::firing_set(&cx.ai, set).bytes, 0xc);
+            let point = l2::rd_vec(&l2::firing_set(cx.ai, set).bytes, 0xc);
             let (stopped, trace) = x::path::f26c590_v(cx, cluster, world, point, NONE, direction, length, 0).await;
             if stopped || trace.hit {
                 continue;
@@ -555,19 +555,19 @@ pub async fn f26d570(cx: &mut AiCx<'_>, object: u32) -> u32 {
             ];
             let ends = [up[0] * HALF + reached[0], up[1] * HALF + reached[1], up[2] * HALF + reached[2]];
             let (n, sector) = {
-                let b = &l2::firing_set(&cx.ai, set).bytes;
+                let b = &l2::firing_set(cx.ai, set).bytes;
                 (i32::from(rd16(b, 8) as i16), rd16(b, 0x18) as i16)
             };
             let slot = POSITIONS + ((n << 5) as usize);
             let (_, moved) = crate::path::refs::f2104b0(cx, sector, ends).await;
             let first: [u32; 4] = {
-                let b = &l2::firing_set(&cx.ai, set).bytes;
+                let b = &l2::firing_set(cx.ai, set).bytes;
                 std::array::from_fn(|k| rd32(b, slot + 4 * k))
             };
             record[9] = record[9] & 0xffff_0000 | 0xffff;
             let (found, out) = cast_record(cx, up, moved.map(f32::to_bits), Some(first), &mut record).await;
             {
-                let b = &mut l2::firing_set_mut(&mut cx.ai, set).bytes;
+                let b = &mut l2::firing_set_mut(cx.ai, set).bytes;
                 for (k, w) in out.expect("an out asked for comes back").iter().enumerate() {
                     wr32(b, slot + 4 * k, *w);
                 }
@@ -581,9 +581,9 @@ pub async fn f26d570(cx: &mut AiCx<'_>, object: u32) -> u32 {
             let leaf = x::coll::f14a280(cx, above).await;
             if leaf != NONE {
                 let word = x::coll::bsp_leaf_cluster(cx, leaf);
-                wr16(&mut l2::firing_set_mut(&mut cx.ai, set).bytes, slot + 0x12, word);
+                wr16(&mut l2::firing_set_mut(cx.ai, set).bytes, slot + 0x12, word);
             }
-            let b = &mut l2::firing_set_mut(&mut cx.ai, set).bytes;
+            let b = &mut l2::firing_set_mut(cx.ai, set).bytes;
             if rd16(b, slot + 0x12) == 0xffff {
                 continue;
             }

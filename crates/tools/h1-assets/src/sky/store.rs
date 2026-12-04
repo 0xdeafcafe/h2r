@@ -97,7 +97,7 @@ pub fn to_store(ctx: &mut Ctx<'_>, tag: &Tag) -> Result<Stored> {
         None
     } else {
         let model = ctx.map.tag(sky.model.id).map_err(|e| ctx.fail(tag, e))?;
-        if model.group != Group::new(b"mode") {
+        if model.group != Group::new(b"mode") && model.group != Group::new(b"mod2") {
             return Err(ctx.fail(
                 tag,
                 format!("its model {} is a {}, which no converter reads", model.name, model.group),

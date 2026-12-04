@@ -259,7 +259,7 @@ fn draw_weapons() -> (Set, Vec<String>) {
             break;
         }
         let m = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap();
-        from(&m, &mut set, &mut said, &h1map::disc::map_stem(&e));
+        from(&m, &mut set, &mut said, h1map::disc::map_stem(&e));
     }
     if let Some(keep) = std::env::var_os("RUSH_KEEP") {
         let dir = PathBuf::from(keep).join("halo1-ce/maps");

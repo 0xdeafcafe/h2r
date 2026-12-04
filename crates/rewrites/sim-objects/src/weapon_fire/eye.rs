@@ -23,7 +23,7 @@ use guest_layout::entry::GuestCall;
 
 use super::{NONE, addr};
 use crate::callout::Callout;
-use crate::damage::guest::{GuestMem, ONE, ZERO};
+use crate::damage::guest::{ONE, ZERO};
 
 /// `sub esp, 0xa4` plus four pushes.
 pub const FRAME: u32 = 0xb4;

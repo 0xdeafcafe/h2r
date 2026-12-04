@@ -302,7 +302,7 @@ fn finish(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
     if pc == 0x1237a0 {
         push(c, g, c.esi)?;
         c.esi = g.u32(at(c.edi, 8))?;
-        c.eax = c.eax & !0xff;
+        c.eax &= !0xff;
         logic(c, 0, 0x80);
         sub_flags(c, c.esi, u32::MAX, 32);
         if c.esi == u32::MAX {

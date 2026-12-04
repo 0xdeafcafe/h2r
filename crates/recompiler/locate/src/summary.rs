@@ -455,8 +455,8 @@ fn sccs(succ: &BTreeMap<u32, Vec<u32>>) -> Vec<Vec<u32>> {
             if *i < s.len() {
                 let w = s[*i];
                 *i += 1;
-                if !index.contains_key(&w) {
-                    index.insert(w, next);
+                if let std::collections::btree_map::Entry::Vacant(e) = index.entry(w) {
+                    e.insert(next);
                     low.insert(w, next);
                     next += 1;
                     stack.push(w);

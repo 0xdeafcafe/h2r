@@ -111,13 +111,13 @@ pub async fn spawn_points<H: TrailHost>(h: &mut H, f: u32, effect: u32, count: u
     let mut l1c = h.f32_at(definition.wrapping_add(0x10));
     h.put_f32(f.wrapping_add(slot::L1C), l1c);
     if flags & 8 != 0 {
-        l1c = scale * l1c;
+        l1c *= scale;
         h.put_f32(f.wrapping_add(slot::L1C), l1c);
     }
     let mut l24 = h.f32_at(definition.wrapping_add(0x14));
     h.put_f32(f.wrapping_add(slot::L24), l24);
     if flags & 0x10 != 0 {
-        l24 = scale * l24;
+        l24 *= scale;
         h.put_f32(f.wrapping_add(slot::L24), l24);
     }
 
@@ -163,20 +163,20 @@ pub async fn spawn_points<H: TrailHost>(h: &mut H, f: u32, effect: u32, count: u
                     }
                     let place = point.wrapping_add(0x14);
                     let world = h.read_u16(WORLD_WORD);
-                    let cluster: u16;
-                    if world == 0xffff {
+                    
+                    let cluster: u16 = if world == 0xffff {
                         h.write_u32(place, u32::MAX);
-                        cluster = 0xffff;
+                        0xffff
                     } else {
                         let leaf = h.locate(point.wrapping_add(0x1c)).await;
                         h.write_u32(place, leaf);
-                        cluster = if leaf == u32::MAX {
+                        if leaf == u32::MAX {
                             0xffff
                         } else {
                             let rows = h.read_u32(h.read_u32(WORLD).wrapping_add(0x30));
                             h.read_u16(rows.wrapping_add(leaf.wrapping_mul(8)))
-                        };
-                    }
+                        }
+                    };
                     h.write_u16(place.wrapping_add(4), cluster);
                     h.write_u16(place.wrapping_add(6), world);
                     let who = h.read_u32(trail.wrapping_add(8));

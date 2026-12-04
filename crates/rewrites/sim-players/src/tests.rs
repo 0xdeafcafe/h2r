@@ -205,9 +205,9 @@ fn players_mem_reads_as_the_arena_does() {
     assert_eq!(array.active_count(&mem).unwrap(), 2);
     let p = View::at(array.data(&mem).unwrap() + 2 * PLAYER_SIZE);
     assert_eq!(p.salt(&mem).unwrap(), 0xec72);
-    assert_eq!(p.listed(&mem).unwrap(), true);
+    assert!(p.listed(&mem).unwrap());
     let free = View::at(array.data(&mem).unwrap() + PLAYER_SIZE);
-    assert_eq!(free.listed(&mem).unwrap(), false);
+    assert!(!free.listed(&mem).unwrap());
     let fp = guest_layout::global::FIRST_PERSON.pointer(&mem).unwrap().unwrap();
     let mut unit = [0u8; 4];
     mem.read_bytes(fp + 4, &mut unit).unwrap();

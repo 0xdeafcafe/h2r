@@ -188,7 +188,7 @@ fn name_hash(name: &str) -> Option<&str> {
 #[derive(Debug, Clone, Default)]
 pub struct Doomed {
     pub package: String,
-    pub dir_name: String,
+
     pub paths: Vec<PathBuf>,
     /// Bytes of every file.
     pub bytes: u64,
@@ -251,7 +251,7 @@ pub fn plan(profile: &Path, packages: &BTreeSet<String>, keep: &BTreeSet<String>
                 paths.push(profile.join("deps").join(n));
             }
             let (bytes, freed) = paths.iter().map(|p| sizes(p)).fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
-            Doomed { package: u.package.clone(), dir_name: u.dir_name.clone(), paths, bytes, freed }
+            Doomed { package: u.package.clone(), paths, bytes, freed }
         })
         .collect()
 }
@@ -441,7 +441,7 @@ mod tests {
     }
 
     fn names(p: &Path, keep: &BTreeSet<String>) -> Vec<String> {
-        let mut v: Vec<String> = plan(p, &packages(), keep, SystemTime::now()).iter().map(|d| d.dir_name.clone()).collect();
+        let mut v: Vec<String> = plan(p, &packages(), keep, SystemTime::now()).iter().map(|d| d.paths[0].file_name().unwrap().to_string_lossy().into_owned()).collect();
         v.sort();
         v
     }

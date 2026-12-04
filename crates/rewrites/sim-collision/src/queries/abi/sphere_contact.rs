@@ -387,7 +387,7 @@ impl<M: Memory> X<'_, M> {
                         continue;
                     }
                     let dl = self.g.u8(self.sp(0x13))?;
-                    self.c.edx = low8(self.c.edx, dl.into());
+                    self.c.edx = low8(self.c.edx, dl);
                     self.c.edi = self.rd(self.sp(0xb97c))?;
                     self.c.ebp = self.rd(self.sp(0xb98c))?;
                     self.ld(5, self.sp(0xb980))?;

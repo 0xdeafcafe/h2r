@@ -692,7 +692,6 @@ pub fn caster_meshes<'a>(
     map_epoch: u64,
     casters: impl IntoIterator<Item = &'a frame_scene::NearbyCaster>,
 ) -> Vec<SunMesh> {
-    use crate::sun_casters::CasterModels;
     let Some(models) = crate::sun_casters::models_for(map_epoch) else {
         return Vec::new();
     };

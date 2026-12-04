@@ -257,8 +257,8 @@ pub(crate) mod tests {
         }
     }
 
-    /// A local game at tick `tick`, every 30 ticks; one `snd!` tag (entry
-    /// 1) with `n` permutations, last entry `last`, its counter at bit
+    /// A local game at tick `tick`, every 30 ticks; one `snd!` tag
+    /// (entry 1) with `n` permutations, last entry `last`, its counter at bit
     /// `bits_for(n) + n + last` holding `counter`; entry 0 is the globals.
     fn guest(tick: u32, n: i16, last: u16, counter: u32) -> (FakeGuest, i32) {
         let mut g = FakeGuest::new();
@@ -323,9 +323,8 @@ pub(crate) mod tests {
         let h = run_step(&mut g);
         assert_eq!(counter(&g, b), 0b10101);
         assert_eq!(h.counter(b), 0b10101, "the store holds what the walk left");
-        assert_eq!(
-            bit(&g, HIST, b - 1).unwrap(),
-            false,
+        assert!(
+            !bit(&g, HIST, b - 1).unwrap(),
             "the bits around are untouched"
         );
     }

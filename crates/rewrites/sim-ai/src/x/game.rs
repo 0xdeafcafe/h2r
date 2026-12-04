@@ -206,11 +206,11 @@ mod tests {
     #[test]
     fn the_unit_control_gate_reads_the_session() {
         let mut m = Mem::default();
-        assert!(!with_cx(&mut m, |cx| net_unit_control_wanted(cx)));
+        assert!(!with_cx(&mut m, net_unit_control_wanted));
         session(&mut m, 2);
-        assert!(with_cx(&mut m, |cx| net_unit_control_wanted(cx)));
+        assert!(with_cx(&mut m, net_unit_control_wanted));
         m.write_mem(SESSION_HOLD, &[1]);
-        assert!(!with_cx(&mut m, |cx| net_unit_control_wanted(cx)));
+        assert!(!with_cx(&mut m, net_unit_control_wanted));
     }
 
     /// `690d0`: the slot's record takes the tick at `+0x10` and the 0x7c packet bytes at `+0x14`, unless the session's

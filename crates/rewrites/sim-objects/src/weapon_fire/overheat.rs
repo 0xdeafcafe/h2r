@@ -22,7 +22,6 @@ use guest_layout::entry::GuestCall;
 
 use super::NONE;
 use crate::callout::Callout;
-use crate::damage::guest::GuestMem;
 
 /// The entry's pushes and locals down to the lowest `esp` the calls keep.
 pub const FRAME: u32 = 0x24;

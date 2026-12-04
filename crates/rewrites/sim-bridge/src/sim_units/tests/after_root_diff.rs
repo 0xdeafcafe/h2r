@@ -78,7 +78,7 @@ fn the_typed_after_root_matches_112dc0() {
             w32(&mut m, STACK + 4, unit);
             w32(&mut m, STACK + 8, AFTER_MATRIX);
         }
-        typed_leaf(&mem, Regs { esp: STACK, eax: unit, ..Default::default() }, |cx| after_root::after_root_entry(cx));
+        typed_leaf(&mem, Regs { esp: STACK, eax: unit, ..Default::default() }, after_root::after_root_entry);
         let t = mem.lock().unwrap();
         assert_eq!(words(&lifted_g, AFTER_MATRIX, 13), words(&t, AFTER_MATRIX, 13), "seed {seed}: the composed matrix");
         assert!(objects(&lifted_g) == objects(&t), "seed {seed}: the objects");

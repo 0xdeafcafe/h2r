@@ -94,7 +94,7 @@ impl Record {
     };
 
     pub fn hit(&self) -> Option<Hit> {
-        (self.tri != MISS).then(|| Hit {
+        (self.tri != MISS).then_some(Hit {
             tri: self.tri & !FRONT,
             t: self.t,
             uv: self.uv,

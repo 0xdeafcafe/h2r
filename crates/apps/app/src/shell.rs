@@ -98,8 +98,8 @@ struct Status {
     guest: WindowedRate,
     /// In-between frames the render thread made (`FrameStats::made`).
     made: WindowedRate,
-    /// The game's frames the render thread drew and published (`published
-    /// - made`): below `guest` when it fell behind and drew only the
+    /// The game's frames the render thread drew and published
+    /// (`published - made`): below `guest` when it fell behind and drew only the
     /// newest of the frames sealed meanwhile.
     drawn: WindowedRate,
     shown: WindowedRate,

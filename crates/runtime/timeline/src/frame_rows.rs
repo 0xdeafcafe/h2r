@@ -238,7 +238,7 @@ mod tests {
         exit("outer");
         let d = drain();
         let outer = d.named.iter().find(|(_, k, _)| *k == "outer").unwrap().2;
-        assert!(outer >= 500_000 && outer < 8_000_000, "{outer}: the 8 ms less the 7.5 ms others took");
+        assert!((500_000..8_000_000).contains(&outer), "{outer}: the 8 ms less the 7.5 ms others took");
         assert_eq!(d.kernel, [(1, 1_000_000)]);
         step_open();
         kernel(1, 5);

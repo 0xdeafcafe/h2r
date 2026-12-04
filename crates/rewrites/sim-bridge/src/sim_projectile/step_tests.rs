@@ -153,7 +153,7 @@ fn image(seed: u64) -> Guest {
             flags |= 1 << bit;
         }
     }
-    g.set_u32(BODY + 0x12c, flags | 2 * (r.below(3) == 0) as u32).unwrap();
+    g.set_u32(BODY + 0x12c, flags | (2 * (r.below(3) == 0) as u32)).unwrap();
     g.set_u16(BODY + 0x130, [0u16, 0, 0, 1, 2][r.below(5) as usize]).unwrap();
     g.set_u32(BODY + 0x140, r.next()).unwrap();
     g.set_u32(BODY + 0x144, if r.below(3) == 0 { TARGET } else { NONE }).unwrap();

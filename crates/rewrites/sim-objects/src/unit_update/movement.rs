@@ -56,13 +56,7 @@ fn set_byte(r: &mut ObjectRecord, at: usize, v: u8) {
 
 /// A fraction clamped to 0..1 as retail does: a NaN stays.
 fn clamp01(f: f32) -> f32 {
-    if 0.0 > f {
-        0.0
-    } else if f > 1.0 {
-        1.0
-    } else {
-        f
-    }
+    f.clamp(0.0, 1.0)
 }
 
 /// The frame matrix of an aim or look update: scale 1, forward, left, up,

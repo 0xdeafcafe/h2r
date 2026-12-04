@@ -39,7 +39,7 @@ pub async fn launch(host: &mut impl JumpHost, object: u32) -> bool {
         let scale = f32::from_bits(host.read32(player_control.wrapping_add(0x7c)));
         let fraction = f32::from_bits(unit(host, object, UnitPart::TIMED_VALUE));
         let one = f32::from_bits(host.read32(post::K_45DBC0));
-        speed = (one - scale * fraction) * speed;
+        speed *= one - scale * fraction;
     }
 
     let linear = host.frame(12);

@@ -132,7 +132,7 @@ pub async fn control<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
     let [d4, d8, dc, de] = h.unit_ramp(def);
     let x2 = d8 + d4;
     if up {
-        a = dt + a;
+        a += dt;
         rec_mut(h.table_mut(), "control", u).set_unit_field(UnitPart::RAMP_A, a);
         if x2 > a {
             return true;

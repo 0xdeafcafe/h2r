@@ -183,7 +183,7 @@ pub async fn f270750(cx: &mut AiCx<'_>, p: u32, key: u32, b: u32, out_cost: u32,
             break if at == 0xffff { p } else { last + 0x18 };
         }
         last = record_at(b, at);
-        along = rf(cx, last + 0x28) + along;
+        along += rf(cx, last + 0x28);
         at = r16(cx, last);
         if at == 0xffff {
             break p;
@@ -634,7 +634,7 @@ mod tests {
 
     use super::*;
     use crate::cx::{Game, Objects, Players};
-    use crate::entry::{Args, Reg, Ret};
+    use crate::entry::{Args, Ret};
     use crate::nav::Nav;
     use crate::store::Ai;
     use crate::tags::AiTags;

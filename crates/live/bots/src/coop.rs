@@ -184,7 +184,7 @@ impl State {
     pub fn new(seed: u64) -> State {
         State {
             ctx: None,
-            fan: std::f32::consts::TAU * ((seed % 0x10_0000) as f32 * 0.61803398875),
+            fan: std::f32::consts::TAU * ((seed % 0x10_0000) as f32 * 0.618_034),
             returning: false,
         }
     }

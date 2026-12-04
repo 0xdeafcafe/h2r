@@ -33,7 +33,7 @@ pub fn step<H: GuestMem + ?Sized>(h: &H, index: u32, flags: u8) -> f32 {
         }
         let m = i.wrapping_sub(1);
         if m & 1 != 0 {
-            f32::from(((m as i16) >> 1) as i16)
+            f32::from((m as i16) >> 1)
         } else {
             let half = (m as i16) >> 1;
             f32::from(half.wrapping_neg())

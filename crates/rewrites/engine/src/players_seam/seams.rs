@@ -22,7 +22,7 @@ use sim_world::{Access, Handle, Rng, World};
 use super::calls as c;
 use super::spawn;
 use super::env::{self, HUD_FLAGS, SESSION, SLOT_RECORDS, read_entry, write_entry};
-use crate::sim_tick::{Callee, Callouts, GUEST_RESERVE};
+use crate::sim_tick::{Callee, Callouts};
 
 /// The scratch room under the tick record: the entry copy, the event and
 /// the reply.

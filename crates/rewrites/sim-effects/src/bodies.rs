@@ -188,9 +188,7 @@ pub async fn culled<H: CullHost>(host: &mut H) -> bool {
     let mut seen = true;
     let cluster = host.cluster();
     if cluster != 0xffff {
-        seen = if host.cluster_test(cluster).await && host.object() != NONE {
-            false
-        } else if host.split_hidden() {
+        seen = if (host.cluster_test(cluster).await && host.object() != NONE) || host.split_hidden() {
             false
         } else {
             let second = host.definition() & 4 != 0;

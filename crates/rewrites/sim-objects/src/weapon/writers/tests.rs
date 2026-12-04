@@ -88,7 +88,7 @@ fn marking_a_barrel_sets_its_bit_and_answers_its_state() {
 fn a_barrel_past_the_count_leaves_the_body_and_the_slot_times_three() {
     let mut b = body();
     let before = b.clone();
-    assert_eq!(mark_barrel(&mut b, 0x5000_0000, WEAPON, 2, 2, 4), 1 * 3 & !0xff);
+    assert_eq!(mark_barrel(&mut b, 0x5000_0000, WEAPON, 2, 2, 4), (1 * 3) & !0xff);
     assert_eq!(mark_barrel(&mut b, 0x5000_0000, 0xe200_0100, 0, 0, 4), 0x300 & !0xff);
     assert_eq!(b, before);
 }

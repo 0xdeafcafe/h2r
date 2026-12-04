@@ -18,7 +18,9 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use crate::frame_graph::Cameras;
-use crate::head_seal::{self, seal, seal_reset, set_live};
+use crate::head_seal;
+#[cfg(test)]
+use crate::head_seal::{seal, seal_reset, set_live};
 
 /// How far the drawn camera may turn from the sealed pose at a present
 /// (`camera::HEAD_MARGIN`, widened into the gather by

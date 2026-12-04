@@ -14,7 +14,7 @@
 
 use assets::Level;
 use h1map::bitmap::{
-    FLAG_COMPRESSED, FLAG_LINEAR, FLAG_PALETTIZED, FLAG_SWIZZLED, Image, ImageKind, PixelFormat,
+    FLAG_COMPRESSED, FLAG_EXTERNAL, FLAG_LINEAR, FLAG_PALETTIZED, FLAG_SWIZZLED, Image, ImageKind, PixelFormat,
 };
 
 use crate::bitmaps::decode::{decode_image, texture_desc};
@@ -50,7 +50,7 @@ pub fn red_into_alpha(
     let mut out_img = base.clone();
     out_img.format = PixelFormat::Dxt5;
     out_img.flags =
-        (base.flags & !(FLAG_PALETTIZED | FLAG_SWIZZLED | FLAG_LINEAR)) | FLAG_COMPRESSED;
+        (base.flags & !(FLAG_PALETTIZED | FLAG_SWIZZLED | FLAG_LINEAR | FLAG_EXTERNAL)) | FLAG_COMPRESSED;
     out_img.depth = 1;
     let layout = texture_desc(&out_img)?.layout()?;
     let mut out = vec![0u8; layout.total_size];
@@ -86,7 +86,7 @@ pub fn brightest_into_alpha(img: &Image, px: &[u8], gain: f32) -> Result<(Image,
     let mut out_img = img.clone();
     out_img.format = PixelFormat::Dxt5;
     out_img.flags =
-        (img.flags & !(FLAG_PALETTIZED | FLAG_SWIZZLED | FLAG_LINEAR)) | FLAG_COMPRESSED;
+        (img.flags & !(FLAG_PALETTIZED | FLAG_SWIZZLED | FLAG_LINEAR | FLAG_EXTERNAL)) | FLAG_COMPRESSED;
     out_img.depth = 1;
     let layout = texture_desc(&out_img)?.layout()?;
     let mut out = vec![0u8; layout.total_size];
@@ -226,7 +226,7 @@ pub fn channel_into(
     let mut out_img = mask.clone();
     out_img.format = PixelFormat::Dxt5;
     out_img.flags =
-        (mask.flags & !(FLAG_PALETTIZED | FLAG_SWIZZLED | FLAG_LINEAR)) | FLAG_COMPRESSED;
+        (mask.flags & !(FLAG_PALETTIZED | FLAG_SWIZZLED | FLAG_LINEAR | FLAG_EXTERNAL)) | FLAG_COMPRESSED;
     out_img.depth = 1;
     let layout = texture_desc(&out_img)?.layout()?;
     let mut out = vec![0u8; layout.total_size];
@@ -298,7 +298,7 @@ pub fn cutout_bump(base: &Image, base_px: &[u8]) -> Result<(Image, Vec<u8>)> {
     let mut out_img = base.clone();
     out_img.format = PixelFormat::Dxt5;
     out_img.flags =
-        (base.flags & !(FLAG_PALETTIZED | FLAG_SWIZZLED | FLAG_LINEAR)) | FLAG_COMPRESSED;
+        (base.flags & !(FLAG_PALETTIZED | FLAG_SWIZZLED | FLAG_LINEAR | FLAG_EXTERNAL)) | FLAG_COMPRESSED;
     out_img.depth = 1;
     let layout = texture_desc(&out_img)?.layout()?;
     let mut out = vec![0u8; layout.total_size];

@@ -287,7 +287,7 @@ pub async fn tag_event(cx: &impl Host, below: u32, list: u32, mode: u32) -> Resu
             }
         };
         // `bl` is 1 unless the case called; `al` is its answer.
-        let bl = al.map_or(true, |a| a & 0xff != 0);
+        let bl = al.is_none_or(|a| a & 0xff != 0);
         ok = ok && bl;
         i = i.wrapping_add(1);
         if (i as i32) >= r32(list)? as i32 {

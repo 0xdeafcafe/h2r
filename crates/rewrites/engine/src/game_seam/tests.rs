@@ -610,7 +610,6 @@ fn an_effect_near_a_players_unit_is_unsafe_with_no_guest_call() {
             })
         }
     };
-    let mut g = g;
     retail_globals(&mut g);
     let run = entry::testing::run(&f, g, Regs { esp: STACK, ..Default::default() }, |c, _| Regs { eax: safe_answers(c.target), ..Default::default() });
     assert_eq!(run.result, Ok(Ret::new(0, 0)));

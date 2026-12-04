@@ -389,7 +389,7 @@ pub fn with_blocks(image: Image, blocks: Option<assets::BlockLevels>) -> Image {
 pub fn stage_image(
     format: tags::PixelFormat,
     levels: Vec<assets::Level>,
-    stage: usize,
+    _stage: usize,
     palette: &Option<Vec<u32>>,
 ) -> Result<(Image, bool), StageRefusal> {
     let palette: Option<[u32; 256]> =
@@ -511,7 +511,7 @@ mod tests {
         let mut images = StageImages::new();
         let key = (TagId(0xe000_0050), 0);
         let decodes = std::cell::Cell::new(0);
-        let mut p8 = |stage: usize, d: &mut StageDecoder, images: &mut StageImages| {
+        let p8 = |stage: usize, d: &mut StageDecoder, images: &mut StageImages| {
             d.take(images, key, stage, &mut |pal| {
                 decodes.set(decodes.get() + 1);
                 stage_image(tags::PixelFormat::P8, indexed([1, 2, 3, 4]), stage, pal)

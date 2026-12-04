@@ -8,7 +8,7 @@
 //! its guest calls as call transfers resumed at the retail site after each
 //! (the pattern of [`super::bsp_switch`]).
 use crate::glue::{Memory, Result, add_flags, call, inc_flags, logic_flags, pop, push, ret, sub_flags};
-use runtime::{CpuAbi, GuestFault, TransferAbi};
+use runtime::{CpuAbi, GuestFault};
 
 type Fault<T> = std::result::Result<T, GuestFault>;
 

@@ -162,6 +162,22 @@ fn a_tag_decodes_and_encodes_back_exactly() {
 }
 
 #[test]
+fn a_data_reference_given_as_a_block_of_bytes_reads_as_its_data() {
+    // A converter's layout gives a data reference as a block of 1-byte
+    // elements; the definition reads the same bytes.
+    let d = defs();
+    let def = d.group(FourCC(*b"test")).unwrap();
+    let mut tag = sample();
+    let Body::Tree(t) = &mut tag.body else {
+        unreachable!()
+    };
+    t.nodes[0].fields.retain(|f| f.0 != 0x1c);
+    t.nodes[0].fields.push((0x1c, Value::Block(2)));
+    let rec = decode(def, &tag).unwrap();
+    assert_eq!(rec.at("blob"), Some(&Val::Data(vec![1, 2, 3])));
+}
+
+#[test]
 fn a_fixup_inside_a_plain_field_is_refused() {
     let d = defs();
     let def = d.group(FourCC(*b"test")).unwrap();

@@ -805,9 +805,9 @@ impl Forest {
         let raws: Vec<u32> = (0..FOREST).map(|_| table.alloc(ObjectRecord::with_core(0, 0, BODY as u16)).expect("room").raw()).collect();
         let pick = |rng: &mut Rng| if rng.next() % 4 == 0 { NONE } else { raws[rng.next() as usize % FOREST] };
         let parent: Vec<u32> = (0..FOREST).map(|i| if i > 0 && rng.next() % 3 != 0 { raws[rng.next() as usize % i] } else { NONE }).collect();
-        let mut child = vec![NONE; FOREST];
-        let mut sibling = vec![NONE; FOREST];
-        let mut last = vec![NONE; FOREST];
+        let mut child = [NONE; FOREST];
+        let mut sibling = [NONE; FOREST];
+        let mut last = [NONE; FOREST];
         for i in 0..FOREST {
             if parent[i] == NONE {
                 continue;

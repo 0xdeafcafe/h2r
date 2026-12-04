@@ -874,15 +874,6 @@ pub fn world_parity_with(look: &PassLook, border: bool) -> Result<(), String> {
     )
 }
 
-/// Pixel dependencies that neither the world nor the light pass supplies.
-pub(crate) fn pixel_parity(
-    def: &PixelShaderDef,
-    stages: &[StageStates],
-    sampled: [bool; 4],
-) -> Result<(), String> {
-    pixel_parity_with(def, stages, sampled, false)
-}
-
 /// The axes (bit 0 u, 1 v, 2 w) a stage addresses as `D3DTADDRESS_BORDER`.
 fn border_axes(s: &StageStates) -> u8 {
     [s.address_u, s.address_v, s.address_w]
@@ -891,7 +882,8 @@ fn border_axes(s: &StageStates) -> u8 {
         .fold(0, |m, (axis, &a)| m | u8::from(a == ADDRESS_BORDER) << axis)
 }
 
-/// [`pixel_parity`], with the border of a sampled stage supplied by the
+/// Pixel dependencies that neither the world nor the light pass supplies,
+/// with the border of a sampled stage supplied by the
 /// shader (`border`, [`border_scope`]) instead of refused.
 pub(crate) fn pixel_parity_with(
     def: &PixelShaderDef,
@@ -2040,6 +2032,7 @@ pub(crate) fn target_shift(guest: (u32, u32), host: (u32, u32)) -> [f32; 2] {
 }
 
 /// Clip a resolved draw's guest rectangle to this target copy in host pixels.
+#[cfg(test)]
 pub(crate) fn scaled_scissor(
     clip: &gfx::external::PixelRect,
     scale: crate::render_scale::RenderScale,
@@ -3542,10 +3535,10 @@ impl ProgramSet {
                 return Err("a world material that samples the lightmap also binds animated frames");
             }
             let key = batch.lightmap.ok_or("world batch has no lightmap key")?;
-            if !pages.contains_key(&key) {
+            if let std::collections::hash_map::Entry::Vacant(e) = pages.entry(key) {
                 let i = indirect.get(&key).ok_or("indirect lightmap page missing")?;
                 let d = direct.get(&key).ok_or("direct lightmap page missing")?;
-                pages.insert(key, (texture(device, queue, i, "sun indirect"), texture(device, queue, d, "sun direct")));
+                e.insert((texture(device, queue, i, "sun indirect"), texture(device, queue, d, "sun direct")));
             }
             let (i, d) = &pages[&key];
             let group = match groups.get(&(batch.material, key)) {
@@ -4604,7 +4597,7 @@ mod tests {
             Inst::mac(MacOp::Mov, Some(O::c_rel(3)), None, None).to_out(false, OutReg::Pos, 0xf),
             Inst::mac(MacOp::Mov, Some(O::v(1)), None, None).to_out(false, OutReg::T(0), 0xf),
         ]);
-        let why = compile(&plain_look(), &code).err().expect("refused");
+        let why = compile(&plain_look(), &code).expect_err("refused");
         assert!(why.contains("material pass: vertex program reads c[a0.x + 3], inside the view's constants"), "{why}");
     }
 

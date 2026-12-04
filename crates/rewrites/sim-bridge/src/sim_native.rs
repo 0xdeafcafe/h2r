@@ -380,7 +380,7 @@ fn install_anim_points(b: &mut Builder) {
                     outside(MARKER);
                 }
                 let mut mem = ctx.memory();
-                body(cpu, &mut *mem)
+                body(cpu, &mut mem)
             })
             .context_only()
             .replaces_guest();
@@ -590,7 +590,7 @@ fn install_collision(b: &mut Builder) {
                     return collision_unhandled(entry, Bail::Env, cpu, &mut mem);
                 }
                 let _ = sim_collision::take_bail();
-                if let Some(transfer) = body(cpu, &mut *mem, world)? {
+                if let Some(transfer) = body(cpu, &mut mem, world)? {
                     return Ok(transfer);
                 }
                 // A body that does not answer has recorded why.
@@ -637,7 +637,7 @@ fn bsp_switch(cpu: &mut CpuAbi, ctx: &mut ExecCtx, pc: u32) -> Result<TransferAb
         transfer,
         sim_collision::clusters::abi::bsp_switch::SITES,
         "BSP_SWITCH",
-        move |cpu, ctx, site| bsp_switch(cpu, ctx, site),
+        bsp_switch,
     )
 }
 
@@ -701,7 +701,7 @@ fn mopp_box_walk(cpu: &mut CpuAbi, ctx: &mut ExecCtx, pc: u32) -> Result<Transfe
         transfer,
         sim_collision::mopp::abi::walk_box::SITES,
         "SIM_MOPP_BOX",
-        move |cpu, ctx, site| mopp_box_walk(cpu, ctx, site),
+        mopp_box_walk,
     )
 }
 
@@ -898,7 +898,8 @@ mod tests {
             let entry = body.point.base;
             let hook = plan.chains[&entry].implement.as_ref().unwrap();
             let hooks::Run::Implement(run) = &hook.run else { unreachable!() };
-            for pc in [entry] {
+            {
+                let pc = entry;
                 let mut at = cpu;
                 let err = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     let _ = run(&mut at, &mut ctx, pc);

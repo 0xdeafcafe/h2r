@@ -215,7 +215,7 @@ fn set_shield_stun(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
 /// The x87 `fistp` to a 32-bit integer in the default rounding mode.
 pub(super) fn fistp(x: f32) -> i32 {
     let r = x.round_ties_even();
-    if r >= -2_147_483_648.0 && r < 2_147_483_648.0 { r as i32 } else { i32::MIN }
+    if (-2_147_483_648.0..2_147_483_648.0).contains(&r) { r as i32 } else { i32::MIN }
 }
 
 /// `0x002a2820` (`objects_distance_to_object`, `0x0029fad0`): the smallest
@@ -390,12 +390,8 @@ fn set_deleted_when_deactivated(h: &mut dyn Host, args: &[Cell]) -> HostResult<C
 fn object_set_shield(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
     let object = handle(args, 0);
     if object != NONE {
-        let mut fraction = args[1].real();
-        if 0.0 > fraction {
-            fraction = 0.0;
-        } else if fraction > 1.0 {
-            fraction = 1.0;
-        }
+        // `clamp` keeps a NaN, as the compares do.
+        let fraction = args[1].real().clamp(0.0, 1.0);
         let maximum = f32::from_bits(h.shield_maximum(object)?);
         h.set_shield(object, (maximum * fraction).to_bits())?;
     }

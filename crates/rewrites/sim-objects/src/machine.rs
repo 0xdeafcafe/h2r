@@ -380,13 +380,8 @@ async fn door<H: MachineHost>(h: &mut H, definition: &MachineDefinition, object:
         let scale = h.word_scale();
         for index in start..end {
             let value = (high - low) * h.power().power() + low;
-            let value = if 0.0 > value {
-                0.0
-            } else if value > ONE {
-                ONE
-            } else {
-                value
-            };
+            // `clamp` keeps a NaN, as the compares do.
+            let value = value.clamp(0.0, ONE);
             h.door_entry(index, set, value * scale);
         }
     }

@@ -929,15 +929,13 @@ impl Mind {
         // melee, until it is over or the bot is hurt.
         let warm_ticks = warmup::warmup_ticks(self.name_profile.map_or(self.seed, |n| n.seed));
         let warming = self.warmup.holding(p.tick, warm_ticks, took_damage);
-        if warming {
-            intent.chosen = None;
-        }
         // A co-op Clanker (crate::coop) leaves a person's fight to them:
         // no target this tick, so no shot, throw or melee at it either,
         // while it keeps its place and takes its own enemies.
-        else if intent
-            .chosen
-            .is_some_and(|o| self.coop.defers(&o, p, &me, weights))
+        if warming
+            || intent
+                .chosen
+                .is_some_and(|o| self.coop.defers(&o, p, &me, weights))
         {
             intent.chosen = None;
         }

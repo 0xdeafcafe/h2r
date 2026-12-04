@@ -155,7 +155,7 @@ impl Ops {
 }
 
 /// `0x0011d000`: a vector perpendicular to `v`, by its smallest component.
-pub fn perpendicular(s: &mut Sse, v: [f32; 3]) -> Result<[f32; 3], Error> {
+pub(crate) fn perpendicular(s: &mut Sse, v: [f32; 3]) -> Result<[f32; 3], Error> {
     let [x, y, z] = v;
     let (ax, ay, az) = (x.abs(), y.abs(), z.abs());
     let neg = |s: &mut Sse, v: f32| s.sub(0, v.to_bits()).map(f32::from_bits);

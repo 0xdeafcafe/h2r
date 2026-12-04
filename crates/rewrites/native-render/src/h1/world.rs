@@ -117,8 +117,8 @@ impl H1World {
                     .map_or_else(|| white.clone(), |i| texture(device, queue, &i, "h1 base"))
             });
             let page = b.lightmap.and_then(|k| {
-                if !pages.contains_key(&k) {
-                    pages.insert(k, texture(device, queue, &lightmap(k)?, "h1 lightmap"));
+                if let std::collections::hash_map::Entry::Vacant(e) = pages.entry(k) {
+                    e.insert(texture(device, queue, &lightmap(k)?, "h1 lightmap"));
                 }
                 pages.get(&k).cloned()
             });

@@ -20,7 +20,6 @@ use guest_layout::entry::GuestCall;
 
 use super::NONE;
 use crate::callout::Callout;
-use crate::damage::guest::GuestMem;
 
 /// The frame: `sub esp, b0` and the four pushes.
 pub const FRAME: u32 = 0xc0;

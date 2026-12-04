@@ -187,7 +187,7 @@ pub async fn f3010<H: Callout>(h: &mut H, entry: u32, object: u32, buffer: u32, 
                 ebx = (ebx & 0xffff_0000) | ((u32::from(h.read_u16(esi.wrapping_add(0x348)))) & 0xffff);  // f3225
                 x.r[6] = h.f32_at(0x45dbc0);  // f322c
                 eax = (eax & 0xffff_ff00) | (((ebx & 0xff)) & 0xff);  // f3234
-                let (r, nf) = x86::shr((eax & 0xff), 0x4, 8, fl); fl = nf;  // f3236
+                let (r, nf) = x86::shr(eax & 0xff, 0x4, 8, fl); fl = nf;  // f3236
                 eax = (eax & 0xffff_ff00) | ((r) & 0xff);  // f3236
                 let (r, nf) = x86::logic((eax & 0xff) & 0x1, 8); fl = nf;  // f3239
                 x.r[0] = x.r[6];  // f323b
@@ -383,7 +383,7 @@ pub async fn f3010<H: Callout>(h: &mut H, entry: u32, object: u32, buffer: u32, 
                 pc = 0xf33d6;
             }
             0xf33d6 => {
-                ecx = (ecx & 0xff);  // f33d6
+                ecx = ecx & 0xff;  // f33d6
                 let (r, nf) = x86::sub(ecx, eax, 32); fl = nf;  // f33d9
                 x.r[1] = x.r[6];  // f33db
                 pc = if fl.zf { 0xf33e8 } else { 0xf33e0 };
@@ -425,7 +425,7 @@ pub async fn f3010<H: Callout>(h: &mut H, entry: u32, object: u32, buffer: u32, 
                 pc = 0xf3425;
             }
             0xf3425 => {
-                edx = (edx & 0xff);  // f3425
+                edx = edx & 0xff;  // f3425
                 let (r, nf) = x86::sub(edx, eax, 32); fl = nf;  // f3428
                 x.r[1] = x.r[6];  // f342a
                 pc = if fl.zf { 0xf3437 } else { 0xf342f };
@@ -447,7 +447,7 @@ pub async fn f3010<H: Callout>(h: &mut H, entry: u32, object: u32, buffer: u32, 
             0xf3459 => {
                 x.mul(2, h.f32_at(entry.wrapping_sub(0x4c)));  // f3459
                 x.mul(7, h.f32_at(entry.wrapping_sub(0x58)));  // f345f
-                let (r, nf) = x86::shr((ebx & 0xff), 0x3, 8, fl); fl = nf;  // f3465
+                let (r, nf) = x86::shr(ebx & 0xff, 0x3, 8, fl); fl = nf;  // f3465
                 ebx = (ebx & 0xffff_ff00) | ((r) & 0xff);  // f3465
                 let (r, nf) = x86::logic((ebx & 0xff) & 0x1, 8); fl = nf;  // f3468
                 x.add(2, x.r[7]);  // f346b
@@ -564,7 +564,7 @@ pub async fn f3010<H: Callout>(h: &mut H, entry: u32, object: u32, buffer: u32, 
             }
             0xf35b5 => {
                 x.r[0] = h.f32_at(0x45dc9c);  // f35b5
-                eax = (eax & 0xff);  // f35bd
+                eax = eax & 0xff;  // f35bd
                 x.r[2] = (eax as i32) as f32;  // f35c0
                 x.mul(2, h.f32_at(0x45dc1c));  // f35c4
                 fl = Fl::from_compare(x.cmp(x.r[2], x.r[0]));  // f35cc
@@ -680,15 +680,15 @@ pub async fn f3010<H: Callout>(h: &mut H, entry: u32, object: u32, buffer: u32, 
             0xf3729 => {
                 ecx = h.read_u32(entry.wrapping_sub(0x74));  // f3729
                 eax = (eax & 0xffff_0000) | ((u32::from(h.read_u16(ecx.wrapping_add(0x218)))) & 0xffff);  // f372d
-                let (r, nf) = x86::sub((eax & 0xffff), 0x1, 16); fl = nf;  // f3734
+                let (r, nf) = x86::sub(eax & 0xffff, 0x1, 16); fl = nf;  // f3734
                 pc = if fl.zf { 0xf3791 } else { 0xf373a };
             }
             0xf373a => {
-                let (r, nf) = x86::sub((eax & 0xffff), 0x2, 16); fl = nf;  // f373a
+                let (r, nf) = x86::sub(eax & 0xffff, 0x2, 16); fl = nf;  // f373a
                 pc = if fl.zf { 0xf3791 } else { 0xf3740 };
             }
             0xf3740 => {
-                let (r, nf) = x86::sub((eax & 0xffff), 0x3, 16); fl = nf;  // f3740
+                let (r, nf) = x86::sub(eax & 0xffff, 0x3, 16); fl = nf;  // f3740
                 pc = if fl.zf { 0xf3791 } else { 0xf3746 };
             }
             0xf3746 => {
@@ -1213,7 +1213,7 @@ pub async fn f3010<H: Callout>(h: &mut H, entry: u32, object: u32, buffer: u32, 
             }
             0xf3d6d => {
                 ecx = (ecx & 0xffff_ff00) | ((u32::from(h.read_u8(esi.wrapping_add(0x348)))) & 0xff);  // f3d6d
-                let (r, nf) = x86::shr((ecx & 0xff), 0x3, 8, fl); fl = nf;  // f3d73
+                let (r, nf) = x86::shr(ecx & 0xff, 0x3, 8, fl); fl = nf;  // f3d73
                 ecx = (ecx & 0xffff_ff00) | ((r) & 0xff);  // f3d73
                 let (r, nf) = x86::logic((ecx & 0xff) & 0x1, 8); fl = nf;  // f3d76
                 pc = if fl.zf { 0xf401e } else { 0xf3d7f };
@@ -1336,7 +1336,7 @@ pub async fn f3010<H: Callout>(h: &mut H, entry: u32, object: u32, buffer: u32, 
             }
             0xf3f54 => {
                 x.r[0] = h.f32_at(0x45dbc0);  // f3f54
-                eax = (ebx & 0xff);  // f3f5c
+                eax = ebx & 0xff;  // f3f5c
                 x.r[2] = (eax as i32) as f32;  // f3f5f
                 x.mul(2, h.f32_at(entry.wrapping_sub(0x6c)));  // f3f63
                 x.r[1] = x.r[0];  // f3f69
@@ -1422,8 +1422,8 @@ pub async fn f3010<H: Callout>(h: &mut H, entry: u32, object: u32, buffer: u32, 
                 edx = h.read_u32(ecx.wrapping_add(0x44));  // f4086
                 eax = h.read_u32(entry.wrapping_sub(0x40));  // f4089
                 eax = h.read_u32(eax.wrapping_add(edx).wrapping_add(0x8));  // f408d
-                ecx = (u32::from(h.read_u16(eax.wrapping_add(0x11a))) as u16 as i16 as i32 as u32);  // f4091
-                edx = (u32::from(h.read_u16(eax.wrapping_add(0x118))) as u16 as i16 as i32 as u32);  // f4098
+                ecx = u32::from(h.read_u16(eax.wrapping_add(0x11a))) as u16 as i16 as i32 as u32;  // f4091
+                edx = u32::from(h.read_u16(eax.wrapping_add(0x118))) as u16 as i16 as i32 as u32;  // f4098
                 ebx = h.read_u32(entry.wrapping_sub(0x74));  // f409f
                 let (r, nf) = x86::add(ecx, eax, 32); fl = nf;  // f40a3
                 ecx = r;  // f40a3
@@ -1449,7 +1449,7 @@ pub async fn f3010<H: Callout>(h: &mut H, entry: u32, object: u32, buffer: u32, 
                 h.write_u32(entry.wrapping_sub(0x68), ebp);  // f40d0
                 let (r, nf) = x86::add(ecx, 0x130, 32); fl = nf;  // f40d4
                 ecx = r;  // f40d4
-                ebx = ebx;  // f40da
+                // f40da: mov ebx, ebx
                 pc = 0xf40e0;
             }
             0xf40e0 => {
@@ -1466,13 +1466,13 @@ pub async fn f3010<H: Callout>(h: &mut H, entry: u32, object: u32, buffer: u32, 
                 pc = if fl.jl() { 0xf411a } else { 0xf40fe };
             }
             0xf40fe => {
-                edx = ((edx & 0xffff) as u16 as i16 as i32 as u32);  // f40fe
+                edx = (edx & 0xffff) as u16 as i16 as i32 as u32;  // f40fe
                 let (r, nf) = x86::sub(edx, edi, 32); fl = nf;  // f4101
                 pc = if fl.jge() { 0xf411a } else { 0xf4105 };
             }
             0xf4105 => {
                 ebx = h.read_u32(entry.wrapping_sub(0x40));  // f4105
-                edx = (u32::from(h.read_u8(ebx.wrapping_add(edx.wrapping_mul(8)).wrapping_add(0x1))) as u8 as i8 as i32 as u32);  // f4109
+                edx = u32::from(h.read_u8(ebx.wrapping_add(edx.wrapping_mul(8)).wrapping_add(0x1))) as u8 as i8 as i32 as u32;  // f4109
                 eax = h.read_u32(eax.wrapping_add(edx.wrapping_mul(4)).wrapping_add(0x38));  // f410e
                 ebx = h.read_u32(entry.wrapping_sub(0x74));  // f4112
                 h.write_u32(ecx, eax);  // f4116

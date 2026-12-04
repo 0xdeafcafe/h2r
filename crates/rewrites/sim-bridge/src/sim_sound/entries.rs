@@ -22,7 +22,9 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use timeline::host_clock::Instant;
 
-use guest_layout::entry::{Cx, EntryError, EntryResult, GuestCall, Ret};
+use guest_layout::entry::{Cx, EntryError, EntryResult, Ret};
+#[cfg(test)]
+use guest_layout::entry::GuestCall;
 use guest_layout::points::{self, Point};
 use crate::sim_sound::clock::system_time;
 use crate::sim_sound::units;

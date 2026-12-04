@@ -1211,8 +1211,8 @@ mod reflections_full {
         let slice = out.slice(..);
         slice.map_async(wgpu::MapMode::Read, |r| r.expect("map"));
         ctx.device.poll(wgpu::PollType::wait_indefinitely()).expect("poll");
-        let data = slice.get_mapped_range().expect("mapped").to_vec();
-        data
+        
+        slice.get_mapped_range().expect("mapped").to_vec()
     }
 
     /// Retail and Planar give no stage copies and record two stages; Full

@@ -807,7 +807,7 @@ fn the_typed_state_update_matches_c58f0() {
     // animation step they call, `1d9240`, is a callout), as do the grenade
     // pick `cbec0` and the finish `d1540` with the hand test `101640`.
     let inline = [points::UNIT_IDLE_TEST.base, 0xe6fe0, 0x113da0, 0x113df0, 0x113d20, 0x113d60, 0xcbec0, 0xd1540, 0x101640];
-    body(&points::UNIT_UPDATE_STATE, &inline, 400, |cx| state_entry(cx));
+    body(&points::UNIT_UPDATE_STATE, &inline, 400, state_entry);
 }
 
 #[test]
@@ -818,7 +818,7 @@ fn the_typed_powered_seats_match_c5eb0() {
     // the marker frame, the positions, the state calls and the view test
     // are callouts in both.
     let inline = [0xd0c10, 0xce0c0, 0xd1080, 0xe6fe0, 0xe4050, 0x1469f0];
-    body(&points::UNIT_POWERED_SEATS, &inline, 400, |cx| seats_entry(cx));
+    body(&points::UNIT_POWERED_SEATS, &inline, 400, seats_entry);
 }
 
 #[test]
@@ -826,7 +826,7 @@ fn the_typed_timers_match_c6740() {
     // The delay `cffc0` is typed inside the timers and lifted in the
     // original: it runs inline there, its notice (`d6660`, `d7b80`)
     // a callout in both, and the wake `b7360` typed.
-    body(&points::UNIT_TIMERS, &[0xcffc0, 0xb7360], 400, |cx| timers_entry(cx));
+    body(&points::UNIT_TIMERS, &[0xcffc0, 0xb7360], 400, timers_entry);
 }
 
 #[test]
@@ -840,7 +840,7 @@ fn the_typed_control_update_matches_c49b0() {
     // The control read `d0d20` is typed too, with the player array's test
     // `16bae0` (the binding calls it makes are callouts).
     let inline = [0xf42f0, 0xcc380, 0x10f5f0, 0xc7070, 0x10f720, 0x1143d0, 0x1dae20, 0x1dae50, 0xd0d20, 0x16bae0];
-    body(&points::UNIT_UPDATE_CONTROL, &inline, 400, |cx| control_entry(cx));
+    body(&points::UNIT_UPDATE_CONTROL, &inline, 400, control_entry);
 }
 
 /// `_ftol2`, the x87 step the movement's bytes end in: typed in `fx`.
@@ -872,7 +872,7 @@ fn the_typed_movement_matches_c60c0() {
         0x11f0d0,
     ];
     inline.extend(AIM_CALLEES);
-    body(&points::UNIT_MOVEMENT, &inline, 400, |cx| movement_entry(cx));
+    body(&points::UNIT_MOVEMENT, &inline, 400, movement_entry);
 }
 
 /// What the lifted aim update runs inline: its three callees (`c7300`
@@ -893,7 +893,7 @@ const AIM_TICK: f32 = 1.0 / 30.0;
 /// two rates (returned).
 fn fill_aim(g: &mut Guest, seed: u64) -> (f32, f32) {
     let mut r = Rng(seed.wrapping_mul(0xa24b_aed4_963e_e407) | 1);
-    let unit = |r: &mut Rng| [0.0f32, 1.0, -1.0, 0.5, -0.5, 0.707_106_8, 0.25, -0.25][r.below(8) as usize].to_bits();
+    let unit = |r: &mut Rng| [0.0f32, 1.0, -1.0, 0.5, -0.5, std::f32::consts::FRAC_1_SQRT_2, 0.25, -0.25][r.below(8) as usize].to_bits();
     for k in 0..3 {
         w32(g, AIM_DESIRED + 4 * k, unit(&mut r));
         w32(g, AIM_CURRENT + 4 * k, unit(&mut r));
@@ -1051,7 +1051,7 @@ fn the_typed_idle_test_matches_c85c0() {
     // in both.
     // The weapon test sits behind the parent, flag and seven state tests, so
     // about one case in ten reaches it (43 of 400).
-    body_reaching(&points::UNIT_IDLE_TEST, &[0xe6fe0], 400, 16, |cx| idle_leaf(cx));
+    body_reaching(&points::UNIT_IDLE_TEST, &[0xe6fe0], 400, 16, idle_leaf);
 }
 
 /// The seat iterator's record, in the pool's free RAM.
@@ -1168,7 +1168,7 @@ fn the_typed_seat_iterator_matches_d0620_and_d0690() {
         }
         lifted_leaf(image, &mut lifted_g, points::UNIT_SEATS_BEGIN.base, unit, ITER, 0);
         let regs = Regs { esp: STACK, eax: unit, ebx: ITER, ..Default::default() };
-        typed_leaf(&mem, regs, |cx| begin_leaf(cx));
+        typed_leaf(&mem, regs, begin_leaf);
         let same = |lifted_g: &Guest, mem: &Arc<Mutex<Guest>>, what: &str| {
             let t = mem.lock().unwrap();
             assert_eq!(words(lifted_g, ITER, 6), words(&t, ITER, 6), "seed {seed}: the iterator after {what}");
@@ -1179,7 +1179,7 @@ fn the_typed_seat_iterator_matches_d0620_and_d0690() {
         for step in 0..12 {
             let l = lifted_leaf(image, &mut lifted_g, points::UNIT_SEATS_NEXT.base, 0, 0, ITER) as u8;
             let regs = Regs { esp: STACK, edx: ITER, ..Default::default() };
-            let t = typed_leaf(&mem, regs, |cx| next_leaf(cx)) as u8;
+            let t = typed_leaf(&mem, regs, next_leaf) as u8;
             assert_eq!(l, t, "seed {seed} step {step}: d0690's answer");
             same(&lifted_g, &mem, "d0690");
             if l == 0 {

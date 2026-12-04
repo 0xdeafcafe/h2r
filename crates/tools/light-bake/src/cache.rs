@@ -48,7 +48,7 @@ pub fn write(key: &Key, t: &Transport, b: &Baseline) -> Vec<u8> {
         w.f32(s.area);
         w.v3(s.albedo);
         w.v3(s.emission);
-        w.u32(s.glow.map_or(u32::MAX, |g| g));
+        w.u32(s.glow.unwrap_or(u32::MAX));
         w.u32(s.cluster);
         w.0.push(s.cell.facing);
         s.cell.at.iter().for_each(|&x| w.u32(x as u32));
