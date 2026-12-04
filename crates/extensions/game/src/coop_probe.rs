@@ -508,6 +508,12 @@ const REVERTED_TICK: u32 = 0x004e_6090;
 /// cinematic skip's.
 const SAVE_LEVEL: u32 = 0x0047_01ec;
 const SAVE_TICK: u32 = 0x0047_01f4;
+/// Set when `GAME_STATE_REVERT` returns without the slot restored: one of
+/// its checks refused it (the slot's own options check among them), and the
+/// game starts its map over instead.
+const REVERT_REFUSED: u32 = 0x0054_7f6e;
+/// Set by the revert that re-saves (`0x1240b0`), the full-restore path.
+const REVERT_RESAVED: u32 = 0x004e_6098;
 
 /// What a script's `game_reverted` goes by, for the log: the scripts' tick
 /// and the reverted tick, then the save request's level and tick.
@@ -519,6 +525,21 @@ pub fn reverted_line<M: Gm + ?Sized>(m: &M) -> String {
         signed(m.u32(REVERTED_TICK)),
         signed(m.u32(SAVE_LEVEL)),
         signed(m.u32(SAVE_TICK)),
+    )
+}
+
+/// Right after `GAME_STATE_REVERT`: whether it stamped the reverted tick
+/// (its revert-done callbacks ran, `0x124620` among them) or refused the
+/// slot and set the refused byte, and the re-save path's byte; each a
+/// question mark when it cannot be read.
+pub fn aftermath_line<M: Gm + ?Sized>(m: &M) -> String {
+    let signed = |v: Option<u32>| v.map_or_else(|| "?".to_owned(), |v| (v as i32).to_string());
+    let byte = |at: u32| m.u8(at).map_or_else(|| "?".to_owned(), |v| v.to_string());
+    format!(
+        "revert aftermath: reverted tick {}, refused {}, resaved {}",
+        signed(m.u32(REVERTED_TICK)),
+        byte(REVERT_REFUSED),
+        byte(REVERT_RESAVED),
     )
 }
 
@@ -940,6 +961,9 @@ struct State {
     starting: bool,
     /// What the options check's window hid, until the check has answered.
     options: Option<OptionsPatch>,
+    /// The last options-check lines said, so a revert's wait loop says them
+    /// once.
+    last_check: Option<String>,
     last_session: Option<String>,
     last_sim: Option<Sim>,
     last_join: Option<bool>,
@@ -1241,13 +1265,16 @@ impl hooks::Feature for Probe {
                 restore(&st, c, "before OPTIONS_NEW");
                 Ok(Flow::Continue)
             });
-        // The options check inside an armed session start: a campaign's
-        // options are shown the players its rule wants ([`hide_players`]),
-        // and get theirs back once it has answered.
+        // The options check: inside an armed session start, and again for
+        // as long as the hooks are armed — a campaign started from a co-op
+        // session saves options the check refuses, and GAME_STATE_REVERT
+        // asks it of the slot it reverts to (0x124520), so the same view is
+        // shown then or the revert is refused and the map starts over.
         let st = Arc::clone(&self.state);
+        let arm = Arc::clone(&self.arm);
         b.raw()
             .before(&points::OPTIONS_CHECK, "two players for the check", move |c| {
-                if !lock(&st).starting {
+                if !arm.active() {
                     return Ok(Flow::Continue);
                 }
                 let rt = Arc::clone(c.ctx.runtime());
@@ -1258,8 +1285,17 @@ impl hooks::Feature for Probe {
                 let Some((patch, lines)) = hide_players(&mut *mem, options) else {
                     return Ok(Flow::Continue);
                 };
-                for line in &lines {
-                    say(line);
+                {
+                    // The revert's wait loop asks again every pass; a line is
+                    // said once while it does not change.
+                    let mut s = lock(&st);
+                    let joined = lines.join("\n");
+                    if s.last_check.as_deref() != Some(&joined) {
+                        s.last_check = Some(joined);
+                        for line in &lines {
+                            say(line);
+                        }
+                    }
                 }
                 if let Some(patch) = patch
                     && apply_options_patch(&mut *mem, &patch)
@@ -1271,7 +1307,9 @@ impl hooks::Feature for Probe {
         let st = Arc::clone(&self.state);
         b.raw()
             .after(&points::OPTIONS_CHECK, "the players back", move |c| {
-                if let Some(patch) = lock(&st).options.take() {
+                let patched = lock(&st).options.take();
+                let was_patched = patched.is_some();
+                if let Some(patch) = patched {
                     let rt = Arc::clone(c.ctx.runtime());
                     let mut mem = rt.memory();
                     if !restore_options(&mut *mem, &patch) {
@@ -1280,10 +1318,15 @@ impl hooks::Feature for Probe {
                         );
                     }
                 }
-                if lock(&st).starting {
+                let starting = lock(&st).starting;
+                if starting || was_patched {
+                    let rt = Arc::clone(c.ctx.runtime());
+                    let mem = rt.memory();
+                    let from = Gm::u32(&*mem, c.cpu.esp)
+                        .map_or_else(|| "?".to_owned(), |ret| format!("{ret:#x}"));
                     say(&format!(
-                        "options check: answered {}",
-                        u8::from(c.cpu.eax & 0xff != 0)
+                        "options check: answered {} (from {from})",
+                        u8::from(c.cpu.eax & 0xff != 0),
                     ));
                 }
                 Ok(())
@@ -1462,6 +1505,17 @@ impl hooks::Feature for Probe {
                 })
                 .optional();
         }
+        // After the revert: whether its callbacks stamped the reverted tick
+        // or it refused the slot (the map starts over then).
+        let arm = Arc::clone(&self.arm);
+        b.raw()
+            .observe_after(&points::GAME_STATE_REVERT, "checkpoint revert aftermath", move |o| {
+                if !arm.active() {
+                    return;
+                }
+                say(&aftermath_line(&*o.guest()));
+            })
+            .optional();
         let (arm, st) = (Arc::clone(&self.arm), Arc::clone(&self.state));
         b.snapshot(hooks::SnapshotPolicy::forbid_while(move || probe_live(&arm, &st)));
         Ok(())

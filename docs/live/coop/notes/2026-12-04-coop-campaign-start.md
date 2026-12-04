@@ -159,6 +159,55 @@ menu-started campaign (the probe forced with `H2_COOP_PROBE=1`), and `h2
 disasm 0x123f60` for the walk over the table and what the `ECX` argument
 selects (`0x12ba68` passes the kinds, `0x12420f` passes 0).
 
+## Settled: the slot's own options check refuses the revert
+
+**Trace.** The callback `0x124620` is one of the twenty revert-done
+callbacks (the run of table entries at `0x47a1c8..0x47a214`, initial values
+of the runtime tables under `0x46e334`): `GAME_STATE_REVERT` (`0x123f60`)
+calls five of them (`0x199520`) with the kinds' flags before the restore and
+the twenty (`0x199540`) after it. Before any of that it validates the slot
+(`0x124520`): the slot's saved options are passed to the options check
+(`0x138180`), and a false answer ends the revert at `0x1240a0` with the
+refused byte `0x547f6e` set and nothing restored or stamped; the game then
+starts its map over, which is the replay seen above. The same check guards
+the re-save path (`0x1240b0`, from `0x18f0a0`).
+
+A co-op session's saved options are exactly the ones the start was shown
+around: the co-op byte set with one listed player, or three listed. The
+probe hid them only inside the session start (`State.starting`), so the
+start's own check passed and the revert's did not. A campaign from the
+Campaign menu holds one listed player and the byte clear: retail's own
+case, which the check passes.
+
+**Fix.** The check is shown the same view whenever the hooks are armed, not
+only inside the start (`coop_probe`'s `OPTIONS_CHECK` hooks;
+`hide_players` decides from the options, so a valid campaign still passes
+untouched). The probe also says the answer with the caller (`answered 1
+(from 0x…)`), and an observer after `GAME_STATE_REVERT` adds the
+`revert aftermath` line: the reverted tick, the refused byte and the
+re-save path's byte (`coop_probe::aftermath_line`).
+**Test.** `coop_probe::tests::a_reverts_aftermath_says_whether_the_slot_was_taken`.
+
+**Run.** One human alone, `h2 coop test --players 2 --auto --solo-start`
+on the fast tier, the cinematic skipped about 20 ticks in (kinds 10, the
+engine's). The revert's validation asked the check twice (the wait loop
+re-validates), answered 1 both times:
+
+```
+coop-probe: checkpoint revert at tick 23
+coop-probe: options check: answered 1 (from 0x4e6078)
+coop-probe: revert aftermath: reverted tick 1, refused 0, resaved 0
+coop-probe: tick 2: scripts: tick 2, reverted tick 1; save level 0, save tick 0
+```
+
+One revert, and no second `checkpoint save at tick 1`: the startup script
+did not begin again, so its `game_reverted` answered true at the restored
+tick 1 and it skipped the cutscene. (The probe's tick-1 line is not
+repeated after the revert, since the logger says each of a game's first
+ticks once; and the return address the check's line names is a lifted
+frame's, not a retail address. The answer and where it lands in the log
+are what carry the point.)
+
 ## Also seen
 
 - `feature plan: coop-players: off: PLAYER_UPDATE has no generated original`.

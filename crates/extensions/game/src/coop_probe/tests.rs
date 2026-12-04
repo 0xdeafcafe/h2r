@@ -1198,3 +1198,29 @@ fn the_scripts_tick_and_the_reverted_tick_are_said_for_the_first_ticks() {
         "scripts: tick ?, reverted tick ?; save level ?, save tick ?"
     );
 }
+
+/// Right after a revert: the reverted tick it stamped (or -1 while its
+/// callbacks never ran), the refused byte it sets when a check turns the
+/// slot down, and the re-save path's byte; each unreadable word a question
+/// mark.
+#[test]
+fn a_reverts_aftermath_says_whether_the_slot_was_taken() {
+    let mut m = Fake::default();
+    m.set_u32(REVERTED_TICK, 1);
+    m.0.insert(REVERT_REFUSED, 0);
+    m.0.insert(REVERT_RESAVED, 0);
+    assert_eq!(
+        aftermath_line(&m),
+        "revert aftermath: reverted tick 1, refused 0, resaved 0"
+    );
+    m.set_u32(REVERTED_TICK, u32::MAX);
+    m.0.insert(REVERT_REFUSED, 1);
+    assert_eq!(
+        aftermath_line(&m),
+        "revert aftermath: reverted tick -1, refused 1, resaved 0"
+    );
+    assert_eq!(
+        aftermath_line(&Fake::default()),
+        "revert aftermath: reverted tick ?, refused ?, resaved ?"
+    );
+}
