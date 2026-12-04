@@ -2930,9 +2930,12 @@ dependencies = [
  "frame-scene",
  "frame-types",
  "game-core",
+ "game-forge",
  "game-h1",
  "game-markers",
+ "game-rules",
  "game-superbounce",
+ "game-theater",
  "game-vr",
  "gfx",
  "guest-layout",
@@ -3089,6 +3092,51 @@ dependencies = [
 ]
 
 [[package]]
+name = "game-forge"
+version = "0.1.0"
+dependencies = [
+ "agent",
+ "agent-proto",
+ "anyhow",
+ "background",
+ "bots",
+ "content",
+ "coop",
+ "engine",
+ "film",
+ "forge",
+ "forge-doc",
+ "forge-shapes",
+ "frame-scene",
+ "frame-types",
+ "game-core",
+ "game-markers",
+ "game-rules",
+ "gfx",
+ "guest-layout",
+ "hooks",
+ "hot-tags",
+ "hud-kit-core",
+ "input",
+ "live-hle",
+ "live-proto",
+ "live-telemetry",
+ "logging",
+ "map",
+ "native-render",
+ "render-bridge",
+ "runtime",
+ "serde_json",
+ "settings",
+ "sim-state",
+ "tags",
+ "timeline",
+ "variants",
+ "vfs",
+ "wgpu",
+]
+
+[[package]]
 name = "game-h1"
 version = "0.1.0"
 dependencies = [
@@ -3115,6 +3163,49 @@ dependencies = [
 [[package]]
 name = "game-markers"
 version = "0.1.0"
+
+[[package]]
+name = "game-rules"
+version = "0.1.0"
+dependencies = [
+ "actor-net",
+ "agent",
+ "agent-proto",
+ "anyhow",
+ "audio",
+ "bots",
+ "content",
+ "engine",
+ "film",
+ "firefight",
+ "font",
+ "forge",
+ "forge-doc",
+ "game-core",
+ "game-markers",
+ "guest-layout",
+ "hooks",
+ "host-log",
+ "hud-kit-core",
+ "live-hle",
+ "live-proto",
+ "live-telemetry",
+ "lockstep",
+ "logging",
+ "map",
+ "recomp",
+ "rules",
+ "runtime",
+ "serde_json",
+ "settings",
+ "sim-state",
+ "sim-world",
+ "superbounce",
+ "tags",
+ "timeline",
+ "variants",
+ "vfs",
+]
 
 [[package]]
 name = "game-superbounce"
@@ -3151,6 +3242,62 @@ dependencies = [
  "timeline",
  "variants",
  "xapi",
+]
+
+[[package]]
+name = "game-theater"
+version = "0.1.0"
+dependencies = [
+ "agent",
+ "agent-proto",
+ "anyhow",
+ "background",
+ "bots",
+ "chrono",
+ "content",
+ "debug-menu",
+ "engine",
+ "film",
+ "font",
+ "forge",
+ "frame-scene",
+ "game-core",
+ "game-forge",
+ "game-rules",
+ "gfx",
+ "guest-layout",
+ "hooks",
+ "hud-kit-core",
+ "input",
+ "kernel",
+ "live-hle",
+ "live-proto",
+ "live-telemetry",
+ "lockstep",
+ "logging",
+ "map",
+ "native-render",
+ "png",
+ "recomp",
+ "render-bridge",
+ "runtime",
+ "serde",
+ "serde_json",
+ "settings",
+ "sim-bench",
+ "sim-bridge",
+ "sim-effects",
+ "sim-sound",
+ "sim-state",
+ "sim-world",
+ "tags",
+ "theater-state",
+ "timeline",
+ "variants",
+ "vfs",
+ "wgpu",
+ "xapi",
+ "zstd",
 ]
 
 [[package]]

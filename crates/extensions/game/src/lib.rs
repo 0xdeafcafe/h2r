@@ -12,29 +12,21 @@ pub use game_vr::*;
 pub use game_superbounce::*;
 // The Halo 1 modules (docs/dev/crate-structure.md); they answer to `game::x` through `pub use game_h1::*`.
 pub use game_h1::*;
+// The rules runtime, the Firefight host and the actors' net modules answer to `game::x` too.
+#[cfg(feature = "rules")]
+pub use game_rules::*;
+// The Forge's modules answer to `game::x` too.
+pub use game_forge::*;
+// Theater's modules answer to `game::x` too.
+pub use game_theater::*;
 
-pub mod actor_net;
 pub mod agent_methods;
-pub mod forge_controls;
-pub mod forge_glue;
-pub mod forge_hud;
-pub mod forge_readout;
-pub mod forge_screens;
-pub mod forge_place_at_start;
-pub mod forge_record;
-pub mod forge_spare_clips;
-pub mod forge_spawn_weight;
-mod forge_map;
 mod agent_route;
 pub mod render_glue;
 #[cfg(feature = "gpu")]
 pub mod vr_grip_package;
 pub mod vr_tuning_package;
 pub mod debug_views;
-pub mod firefight;
-// Rules scripts on the authoritative machine (docs/formats/rules/rules-engine.md).
-#[cfg(feature = "rules")]
-pub mod rules;
 pub mod render_scratch;
 // The flare state held by the render between frames (docs/rewrites/sim-bridge/sim-render-split.md, slice 6).
 pub mod flare_store;
@@ -49,7 +41,6 @@ pub mod hud_overlay;
 #[cfg(feature = "gpu")]
 pub mod loading_host;
 pub mod lights_agent;
-pub mod monitor_model;
 #[cfg(all(feature = "gpu", feature = "movie-player"))]
 pub mod movie_display_glue;
 #[cfg(feature = "gpu")]
@@ -174,11 +165,6 @@ pub mod plan;
 pub mod snapshot_probe;
 // `audio.meter`: the host mixer's output level (docs/platform/audio/audio.md).
 pub mod mixer_meter;
-pub mod objective_hud;
-pub mod theater;
-pub mod theater_ui;
-#[path = "actor_net/link.rs"]
-pub mod actor_net_link;
 
 // The announcer against the superbounce HUD: both crates, so the test lives here.
 #[cfg(test)]

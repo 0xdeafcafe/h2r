@@ -424,7 +424,8 @@ def game_edges():
 # Modules that wait in `game` for a crate that does not exist yet.
 SPLIT_WAITING = {"h1_script_builtins": "calls h1_cinematics, which goes to game-render"}
 SPLIT_HOMES = {"game-core": "core", "game-vr": "vr", "game-h1": "h1",
-              "game-superbounce": "superbounce"}
+              "game-superbounce": "superbounce", "game-rules": "rules",
+              "game-forge": "forge", "game-theater": "theater"}
 
 
 def split_misplaced():

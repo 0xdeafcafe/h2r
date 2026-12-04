@@ -1,7 +1,7 @@
 # Rules world API: a synced world for scripts
 
 Status: Design, with the first slices landing. Messages as cues (W1), the script HUD's declarations and show state (W2), objects in motion (W3), the physics events with their host half, the Superbounce chain as a script, and the host's `airborne`, `crouching`, `primed` and `sees` reads (W4), the `sound_to` audio entries (W5, partly), the bot orders (W7), vehicles (W8, on the fake with host hover and unload), the data reads with `on damage` (W9), modules (W10) and the System Link show carrier (W11, carrier only) are built; the rest extends the rules engine of [rules-engine.md](rules-engine.md) and is built after that page's host runtime runs in a game.
-Code: slice W1: `crates/formats/rules/src/show.rs` (the cue and its codec), `crates/extensions/game/src/rules/world/show.rs` (the host and client halves), `crates/live/actor-net/src/wire.rs` and `budget.rs` (the `Cue` record and its three-packet repeat), `crates/extensions/game/src/actor_net/host.rs` and `client.rs` (offered to every peer; shown once). Slice W2: `crates/formats/rules/src/show/state.rs` (the show state and `view`), the `hud`, `waypoint` and `section` declarations of `crates/formats/rules/src/lang`, the `hud_*`, `mark`, `unmark`, `side_of` and `slot_of` entries of `caps.rs`, `RulesExt::show` in `vm.rs`, `crates/extensions/game/src/rules/world/hud.rs` (the feed of the HUD kit's objective HUDs, `crates/rewrites/hud-kit-core/src/views/objective.rs`), and the state's halves of `crates/extensions/game/src/rules/world/show.rs` (the authority's offer and a `Viewer`'s hold and draw). Slice W9: the entries `object_health` to `squad_strength` of `crates/formats/rules/src/caps.rs`, `on damage` (`ir::Event::Damage`), `crates/formats/rules/src/fields.rs` (the tag read's field paths and load check), `crates/extensions/game/src/rules/world/data.rs`. Slice W7: the `bot_*` entries of `crates/formats/rules/src/caps.rs`, the dispatch in `crates/extensions/game/src/rules/runtime/guest_game.rs` (`act`) and `runtime/work.rs` (`make_calls`), `crates/extensions/game/src/rules/world/bots.rs`, `crates/live/bots/src/brain.rs` and `decisions.rs`. The plan names `crates/formats/rules/src/caps.rs` (the entries), `crates/formats/rules/src/world/` and `crates/extensions/game/src/rules/world/` (one module per capability group; `bots` and `show` are built), and `crates/live/actor-net/src/wire.rs` (two records, both built). Tests: named per slice in "Implementation plan".; shown once). Slice W2: `crates/formats/rules/src/show/state.rs` (the show state and `view`), the `hud`, `waypoint` and `section` declarations of `crates/formats/rules/src/lang`, the `hud_*`, `mark`, `unmark`, `side_of` and `slot_of` entries of `caps.rs`, `RulesExt::show` in `vm.rs`, `crates/extensions/game/src/rules/world/hud.rs` (the feed of the HUD kit's objective HUDs, `crates/rewrites/hud-kit-core/src/views/objective.rs`). Slice W9: the entries `object_health` to `squad_strength` of `crates/formats/rules/src/caps.rs`, `on damage` (`ir::Event::Damage`), `crates/formats/rules/src/fields.rs` (the tag read's field paths and load check), `crates/extensions/game/src/rules/world/data.rs`. Slice W4: `on touchdown`, `on launch` and `on grounded` (`ir::Event`), `crates/extensions/game-core/src/bounce_model.rs` (`Physics`, what the chain sees), `crates/extensions/game/src/rules/world/physics.rs` (the host's inputs), `content/modes/rules/superbounce.rules` (the chain as a script). Slice W7: the `bot_*` entries of `crates/formats/rules/src/caps.rs`, the dispatch in `crates/extensions/game/src/rules/runtime/guest_game.rs` (`act`) and `runtime/work.rs` (`make_calls`), `crates/extensions/game/src/rules/world/bots.rs`, `crates/live/bots/src/brain.rs` and `decisions.rs`. The plan names `crates/formats/rules/src/caps.rs` (the entries), `crates/formats/rules/src/world/` and `crates/extensions/game/src/rules/world/` (one module per capability group; `Cue` is built). Tests: named per slice in "Implementation plan".
+Code: slice W1: `crates/formats/rules/src/show.rs` (the cue and its codec), `crates/extensions/game-rules/src/rules/world/show.rs` (the host and client halves), `crates/live/actor-net/src/wire.rs` and `budget.rs` (the `Cue` record and its three-packet repeat), `crates/extensions/game-rules/src/actor_net/host.rs` and `client.rs` (offered to every peer; shown once). Slice W2: `crates/formats/rules/src/show/state.rs` (the show state and `view`), the `hud`, `waypoint` and `section` declarations of `crates/formats/rules/src/lang`, the `hud_*`, `mark`, `unmark`, `side_of` and `slot_of` entries of `caps.rs`, `RulesExt::show` in `vm.rs`, `crates/extensions/game-rules/src/rules/world/hud.rs` (the feed of the HUD kit's objective HUDs, `crates/rewrites/hud-kit-core/src/views/objective.rs`), and the state's halves of `crates/extensions/game-rules/src/rules/world/show.rs` (the authority's offer and a `Viewer`'s hold and draw). Slice W9: the entries `object_health` to `squad_strength` of `crates/formats/rules/src/caps.rs`, `on damage` (`ir::Event::Damage`), `crates/formats/rules/src/fields.rs` (the tag read's field paths and load check), `crates/extensions/game-rules/src/rules/world/data.rs`. Slice W7: the `bot_*` entries of `crates/formats/rules/src/caps.rs`, the dispatch in `crates/extensions/game-rules/src/rules/runtime/guest_game.rs` (`act`) and `runtime/work.rs` (`make_calls`), `crates/extensions/game-rules/src/rules/world/bots.rs`, `crates/live/bots/src/brain.rs` and `decisions.rs`. The plan names `crates/formats/rules/src/caps.rs` (the entries), `crates/formats/rules/src/world/` and `crates/extensions/game-rules/src/rules/world/` (one module per capability group; `bots` and `show` are built), and `crates/live/actor-net/src/wire.rs` (two records, both built). Tests: named per slice in "Implementation plan".; shown once). Slice W2: `crates/formats/rules/src/show/state.rs` (the show state and `view`), the `hud`, `waypoint` and `section` declarations of `crates/formats/rules/src/lang`, the `hud_*`, `mark`, `unmark`, `side_of` and `slot_of` entries of `caps.rs`, `RulesExt::show` in `vm.rs`, `crates/extensions/game-rules/src/rules/world/hud.rs` (the feed of the HUD kit's objective HUDs, `crates/rewrites/hud-kit-core/src/views/objective.rs`). Slice W9: the entries `object_health` to `squad_strength` of `crates/formats/rules/src/caps.rs`, `on damage` (`ir::Event::Damage`), `crates/formats/rules/src/fields.rs` (the tag read's field paths and load check), `crates/extensions/game-rules/src/rules/world/data.rs`. Slice W4: `on touchdown`, `on launch` and `on grounded` (`ir::Event`), `crates/extensions/game-core/src/bounce_model.rs` (`Physics`, what the chain sees), `crates/extensions/game-rules/src/rules/world/physics.rs` (the host's inputs), `content/modes/rules/superbounce.rules` (the chain as a script). Slice W7: the `bot_*` entries of `crates/formats/rules/src/caps.rs`, the dispatch in `crates/extensions/game-rules/src/rules/runtime/guest_game.rs` (`act`) and `runtime/work.rs` (`make_calls`), `crates/extensions/game-rules/src/rules/world/bots.rs`, `crates/live/bots/src/brain.rs` and `decisions.rs`. The plan names `crates/formats/rules/src/caps.rs` (the entries), `crates/formats/rules/src/world/` and `crates/extensions/game-rules/src/rules/world/` (one module per capability group; `Cue` is built). Tests: named per slice in "Implementation plan".
 Switch: none of its own; the `rules` feature of `H2_FEATURES` ([switches.md](../../runtime/switches.md)).
 
 A rules script moves objects, flies drop ships, orders AI squads and
@@ -58,11 +58,11 @@ its caps and its bench gates.
 **Code** (today): the start observer makes a runtime on every machine,
 and the first tick boundary drops it on a machine
 `GAME_ENGINE_AUTHORITATIVE` (`0x15b2f0`) answers false for
-(rules-engine.md "The host runtime", `crates/extensions/game/src/rules/runtime.rs`).
+(rules-engine.md "The host runtime", `crates/extensions/game-rules/src/rules/runtime.rs`).
 A guest is idle and learns the game from replicated state.
 
 **Design.** The runtime takes a role from the simulation world's mode,
-as Firefight's does (`crates/extensions/game/src/firefight/runtime.rs`;
+as Firefight's does (`crates/extensions/game-rules/src/firefight/runtime.rs`;
 modes 3 and 5 in [live-coop.md](../../live/coop/live-coop.md)):
 
 | Session | Machine | Role | Runs the VM | Makes world calls | Draws the script's HUD from |
@@ -139,7 +139,7 @@ engine does not replicate, is one of two things:
   from its own copy of the map (`rules/world/walls.rs`, `client`),
   draws the walls through the markers' world-line source and takes an
   older or repeated cue for nothing
-  (`crates/extensions/game/src/rules/world/show.rs`, `present_walls`).
+  (`crates/extensions/game-rules/src/rules/world/show.rs`, `present_walls`).
   The pickers' offer cue (`rules::show::Cue::Pick`, kind 4) holds each
   picker's offer the same way, for the players a client would ask
   ([Pickers](#pickers)).
@@ -158,7 +158,7 @@ works") carries both, with two more record tags:
 | `Cue` (8) (**Code**, `crates/live/actor-net/src/wire.rs`) | a cue for that peer's players, in three consecutive packets as `Line` is (**Code**, `crates/live/actor-net/src/budget.rs`) | cue tick (u32), sequence (u8), kind (u8), length (u8), at most 24 payload bytes |
 
 The `Show` record is built (**Code**, `crates/live/actor-net/src/wire.rs`,
-`budget.rs`, `game/src/actor_net/host.rs` and `client.rs`): the authority
+`budget.rs`, `game-rules/src/actor_net/host.rs` and `client.rs`): the authority
 offers the state it holds after each tick
 (`rules/world/show.rs::offer_state`), the budget coalesces the offers to
 at most 5 a second and one rides every key whole, an empty record
@@ -173,7 +173,7 @@ which players a tunnel peer has is not known to the channel, so the
 whole state goes to every peer until it is. A message cue carries its
 audience as a mask of player slots and goes to every peer; each peer
 shows it to its own players in the audience and to no one else (**Code**,
-`crates/extensions/game/src/rules/world/show.rs`).
+`crates/extensions/game-rules/src/rules/world/show.rs`).
 
 A round-start clip goes to every peer. The viewer accepts only a type
 with a custom start line that matches its running script or Firefight
@@ -212,9 +212,9 @@ that are sent anyway (**Code**, `crates/live/actor-net/src/budget.rs`).
 game tick and draws through `rules::show::view`, a pure function of the
 state bytes, the blob's tables and the local roster slot, the same
 function the `Authority` draws its own HUD with (the pattern of
-`crates/extensions/game/src/firefight/hud.rs`). Repeated cue copies are
+`crates/extensions/game-rules/src/firefight/hud.rs`). Repeated cue copies are
 dropped by (tick, sequence) (**Code**,
-`crates/extensions/game/src/actor_net/client.rs`).
+`crates/extensions/game-rules/src/actor_net/client.rs`).
 
 **System Link.** The actor channel rides the Live tunnel, and a System
 Link session has none (ai-networking.md "Decisions"). The show channel

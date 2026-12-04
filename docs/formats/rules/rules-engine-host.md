@@ -6,12 +6,12 @@ Code and evidence labels are those of the parent page and [docs-style.md](../../
 
 ## The host runtime
 
-**Code**, tests only (`crates/extensions/game/src/rules/`): `runtime`
+**Code**, tests only (`crates/extensions/game-rules/src/rules/`): `runtime`
 holds one game's script and implements `rules::vm::Game` over guest
 memory, `guest` the reads and engine calls behind the API entries (with
 `roles` and `objectives`), `scoring` the answers that keep the carrier's
 own scoring from running beside the script's, and `feature` the hooks. It follows Firefight's runtime
-(`crates/extensions/game/src/firefight/`, [firefight.md](../firefight/firefight.md#the-host-runtime)).
+(`crates/extensions/game-rules/src/firefight/`, [firefight.md](../firefight/firefight.md#the-host-runtime)).
 Boot installs the `rules` feature (`registration::register_core`), on
 by default (`H2_FEATURES=-rules` turns it off), and its hooks are on
 game-thread points only.
@@ -407,7 +407,7 @@ it (`Vm::resume`), and a record that is gone (a full restore) stops the
 script with a refusal. A snapshot is refused while calls wait for the
 next tick boundary.
 
-The tests (`crates/extensions/game/src/rules/runtime/tests.rs` and
+The tests (`crates/extensions/game-rules/src/rules/runtime/tests.rs` and
 `runtime/tests/hosted.rs`) drive the runtime over invented guest memory
 with fake engine callees: the
 built-in Slayer starting from a record and setting the record, a kill
@@ -450,7 +450,7 @@ The agent API's `rules.reload`
 ([agent-api.md](../../extensions/agent/agent-api-modes.md#rules-scripts)), and Studio's
 script editor through it
 ([editor-guide.md](../../apps/studio/guide/editor-guide.md#game-type-scripts)), put a
-new blob into the running game. `crates/extensions/game/src/rules/reload.rs`
+new blob into the running game. `crates/extensions/game-rules/src/rules/reload.rs`
 decides, purely (`reload::decide`):
 
 1. **Refused** in a Theater film's playback, in a matchmade Live game
@@ -493,7 +493,7 @@ settings; its runtime is dropped at the authority check either way.
 `rules.state`'s `last_reload` keeps the last outcome. The tests:
 `crates/formats/rules/src/reload.rs` (each shape change, and a swap
 that keeps the kills and runs the new handler),
-`crates/extensions/game/src/rules/reload/tests.rs` (refusals, the
+`crates/extensions/game-rules/src/rules/reload/tests.rs` (refusals, the
 decision by mode, the options block a restart writes) and
 `runtime/tests.rs` (an in-place swap over the fake game).
 

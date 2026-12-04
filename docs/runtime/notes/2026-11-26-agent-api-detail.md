@@ -2554,7 +2554,7 @@ path in offsets from `at`), `at` (the centre marker in world units) and
 `reports` (this zone reports its enters and leaves; a hill's other
 corners name the same zone and report none)
 ([gametype-markers.md](../../formats/game-markers/gametype-markers.md), "In a script";
-`Runtime::zones` in `crates/extensions/game/src/rules/runtime.rs`).
+`Runtime::zones` in `crates/extensions/game-rules/src/rules/runtime.rs`).
 
 ### Rules scripts: reload detail
 
@@ -2640,7 +2640,7 @@ main menu and the game returns to it. A co-op or networked session refuses
 ### Theater transport: start point methods prose
 
 The start point methods are in `crates/extensions/agent-proto/src/theater.rs`
-and `crates/extensions/game/src/theater/start_point_agent.rs`, over the
+and `crates/extensions/game-theater/src/theater/start_point_agent.rs`, over the
 envelope in `theater/start_point.rs` and the state read and write in
 `theater/start_point_state.rs`. They serve the experiments of slice 15 in
 [theater-design.md](../../live/theater-state/theater-design.md): capture at tick N, run on,
@@ -4255,7 +4255,7 @@ Single lines whose names or values the page no longer carries.
 | `rules.state` (read) | `{}` or omitted | `{running, refused?, script?, version?, hash?, source?, carrier?, scoring?, options?, authority?, stopped?, budget?, pending, errors, last_reload?, blocked?, labelled?}` |
 | `rules.zones` (read) | `{}` or omitted | `{zones: [{id, label, number?, shape: "area" \| "corners" \| "default", area, at, reports}]}` |
 | `rules.reload` (act) | `{ir_b64 \| source, mode?: auto \| in_place \| restart}` | `{mode: in_place \| restarted, hash, reasons, tick}` |
-- `crates/extensions/game/src/rules/reload.rs`). Give the blob
+- `crates/extensions/game-rules/src/rules/reload.rs`). Give the blob
 - (`ir_b64`, the IR's bytes in base64, as Studio sends it) or the
 - `crates/extensions/agent/src/variants.rs` checks the params, holds the
 - (`game::variant_quick::AgentSource`, over

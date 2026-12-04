@@ -222,7 +222,7 @@ The [Firefight](../../formats/firefight/firefight.md) runtime of the loaded map,
 driven at a tick boundary. `crates/extensions/agent/src/firefight.rs`
 checks the params and calls the game's runtime
 (`game::firefight::feature::AgentSource`, over
-`crates/extensions/game/src/firefight/runtime.rs`); the wire types are in
+`crates/extensions/game-rules/src/firefight/runtime.rs`); the wire types are in
 `crates/extensions/agent-proto/src/firefight.rs`. The methods are always
 registered; with the `firefight` feature off
 ([switches.md](../../runtime/switches.md)) `firefight.state` says so and
@@ -319,7 +319,7 @@ The [rules script](../../formats/rules/rules-engine.md#the-host-runtime) of the 
 running now, read at a tick boundary. `crates/extensions/agent/src/rules.rs`
 checks the params and calls the game's runtime
 (`game::rules::feature::AgentSource`, over
-`crates/extensions/game/src/rules/runtime.rs`); the wire types are in
+`crates/extensions/game-rules/src/rules/runtime.rs`); the wire types are in
 `crates/extensions/agent-proto/src/rules.rs`. The methods are registered in
 builds with the `rules` cargo feature; with the `rules` switch off
 ([switches.md](../../runtime/switches.md)) it says so.
@@ -385,11 +385,11 @@ above}`, a path in offsets from `at` on the world's axes, a box turned
 `reports` (this zone reports its enters and leaves; a hill's other
 corners name the same zone and report none)
 ([gametype-markers.md](../../formats/game-markers/gametype-markers.md), "In a script";
-`Runtime::zones` in `crates/extensions/game/src/rules/runtime.rs`).
+`Runtime::zones` in `crates/extensions/game-rules/src/rules/runtime.rs`).
 
 `rules.reload` puts a new script into the running game
 ([rules-engine.md](../../formats/rules/rules-engine.md#reloading-a-running-script);
-`crates/extensions/game/src/rules/reload.rs`). Give the blob
+`crates/extensions/game-rules/src/rules/reload.rs`). Give the blob
 (`ir_b64`, the IR's bytes in base64, as Studio sends it) or the
 `source` to compile; exactly one. With `mode` `auto` (the default) a
 script that keeps the running one's state shape goes in place between
@@ -500,7 +500,7 @@ H2_AGENT=/tmp/sim.sock h2 agent match.stop
 ## Theater transport
 
 The game agent lists these host methods in `session.methods`
-(`crates/extensions/agent-proto/src/theater.rs`, `crates/extensions/game/src/theater/controls.rs`).
+(`crates/extensions/agent-proto/src/theater.rs`, `crates/extensions/game-theater/src/theater/controls.rs`).
 From a signed-in local multiplayer lobby, `python3 scripts/theater-e2e.py` starts and ends a game, opens its Recent film from Game Setup, exercises both cameras and the transport, and closes the player. Pass the map’s display name if it differs from the recorded map filename.
 
 A game that records its own games plays a film in itself. `theater.watch`
@@ -547,7 +547,7 @@ directly on its own `--socket` (`H2_AGENT`, else the cache's `theater.sock`).
 | `theater.start_point.capture` | `{"path":"/tmp/a.sp","key":"text","ids":"0a0b"}`; `ids` is optional hex, at most 64 bytes | on the game agent, at a tick boundary: writes the arena and the extension records as a tagged start point and returns `{path, tick, arena_hash, arena_bytes, ext_bytes, stored_bytes}`. Refused with no arena or no tick |
 | `theater.start_point.load` | `{"path":"/tmp/a.sp","key":"text","film_hash":"<16 hex>"}`; `film_hash` is optional | on the game agent: checks the tag, digest, size and hash before touching the game, writes the arena and records back, then returns `{tick, arena_hash, loaded_hash, matches, error?}`. `matches` is `StartPoint::check_loaded`; a file that loads but hashes differently reports `matches:false` and the game keeps the loaded state. A refused file changes nothing |
 | `theater.status` | `{}` | `{default_recording, recording, in_game, films, last_discard, notes, failure, watch_failure}` on any game or playback agent: whether the session records every game by default, the film file being written (`null` outside a game), whether a game is in play, the films sealed so far (film file paths, oldest first), why the last game went without a film, the outside changes the recording carried on through, and the failure that stopped it. `watch_failure` is why the last film watched in this game stopped before the viewer left it (a start or digest divergence): the film is left like `theater.end`, the game goes on. A start that does not reproduce names the arena pages that differ and the data arrays that own them (`… 104 arena page(s) differ, at offsets 0x0 0x1000 …; in object ×40, players ×3`), and says first when the film was recorded by another build |
-| `theater.state_track` | `{}`, or `{"path":"/films/a.h2film","tick":900,"detail":true}` with `tick` and `detail` optional | on any game agent. Without `path`: the game being recorded's state track, `{recording, frames, held, blocks, open, next_tick, stopped, gaps: {unplaced_effects, clipped_nodes, no_stream}}` (`recording` is null outside a game; `held` counts ticks the views could not read, which repeat the frame before). With `path`: the film file's track, `{blocks, first, last, stored_bytes, frame}`, the frame at `tick` (the track's first when omitted) as counts of objects, events, effect and sound starts and its players, or, with `detail`, every object, player, event and start whole (`film::state::Frame`). A tick outside the track is refused with the track's range (`crates/extensions/game/src/theater/state_track.rs`) |
+| `theater.state_track` | `{}`, or `{"path":"/films/a.h2film","tick":900,"detail":true}` with `tick` and `detail` optional | on any game agent. Without `path`: the game being recorded's state track, `{recording, frames, held, blocks, open, next_tick, stopped, gaps: {unplaced_effects, clipped_nodes, no_stream}}` (`recording` is null outside a game; `held` counts ticks the views could not read, which repeat the frame before). With `path`: the film file's track, `{blocks, first, last, stored_bytes, frame}`, the frame at `tick` (the track's first when omitted) as counts of objects, events, effect and sound starts and its players, or, with `detail`, every object, player, event and start whole (`film::state::Frame`). A tick outside the track is refused with the track's range (`crates/extensions/game-theater/src/theater/state_track.rs`) |
 | `theater.measurements` | `{}` | timings and page counts from the instrumented recorder or playback child |
 | `theater.verify` | `{"from":1,"to":900}`, both optional | plays the film from its game start in an isolated, unpaced player and returns `{ticks, digests_checked, first_divergence}` |
 | `theater.screenshot` | `{"scale":2,"path":"/path/view.png"}`. Both fields are optional | `{path, width, height, tick}` for a clean PNG |
@@ -556,7 +556,7 @@ directly on its own `--socket` (`H2_AGENT`, else the cache's `theater.sock`).
 | `theater.clip.status` | `{"job":"<job>"}` | `{frames_done, frames_total, path, error, finished}` |
 
 The start point methods are in `crates/extensions/agent-proto/src/theater.rs`
-and `crates/extensions/game/src/theater/start_point_agent.rs`, over the
+and `crates/extensions/game-theater/src/theater/start_point_agent.rs`, over the
 envelope in `theater/start_point.rs` and the state read and write in
 `theater/start_point_state.rs`. They serve the experiments of slice 15 in
 [theater-design.md](../../live/theater-state/theater-design.md): capture at tick N, run on,

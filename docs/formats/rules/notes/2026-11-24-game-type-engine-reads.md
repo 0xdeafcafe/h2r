@@ -503,7 +503,7 @@ python3 -I words.py disc/default.xbe 0x7da38 9   # the decode's
 ## 2026-11-24: GE4, the engine object and the spawn gather
 
 The same image and tools, at `d2102d16c`.
-`crates/extensions/game/src/rules/engine_object.rs` is the object;
+`crates/extensions/game-rules/src/rules/engine_object.rs` is the object;
 `runtime/tests/script_index.rs` and the boot registration test
 `the_rules_runtime_puts_in_the_script_index_engine_object_unless_turned_off`
 check it.

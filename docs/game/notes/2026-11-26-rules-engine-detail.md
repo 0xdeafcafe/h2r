@@ -488,7 +488,7 @@ next tick boundary.
 
 ### The host runtime: tests
 
-The tests (`crates/extensions/game/src/rules/runtime/tests.rs` and
+The tests (`crates/extensions/game-rules/src/rules/runtime/tests.rs` and
 `runtime/tests/hosted.rs`) drive the runtime over invented guest memory
 with fake engine callees: the
 built-in Slayer starting from a record and setting the record, a kill
@@ -563,7 +563,7 @@ settings; its runtime is dropped at the authority check either way.
 `rules.state`'s `last_reload` keeps the last outcome. The tests:
 `crates/formats/rules/src/reload.rs` (each shape change, and a swap
 that keeps the kills and runs the new handler),
-`crates/extensions/game/src/rules/reload/tests.rs` (refusals, the
+`crates/extensions/game-rules/src/rules/reload/tests.rs` (refusals, the
 decision by mode, the options block a restart writes) and
 `runtime/tests.rs` (an in-place swap over the fake game).
 
@@ -1274,7 +1274,7 @@ state (film-format.md "Objective and power-up events").
 | netgame flags by type and team | `scnr+0x118` (`engine::objectives`); query `0x19ec40` | named; traced |
 | per-engine globals (`E+0xfc`): hill, bomb state, territories, Juggernaut mask | `engine::objectives`; `KOTH_GLOBALS` and its siblings in `global.rs` | named |
 | events of the tick | `PLAYER_KILLED` `0x15ce70` for `on kill`; the roster's units each tick for `on spawn` and `on death` (`runtime::tell`); `SimRead::events` once sim-rewrite section 7 exists | named |
-| squads: actors alive, `on squad_dead`, `on actor_kill`, `on actor_assist` | `actor_net::squads::count_by_squad` and the kill list Firefight's `Observed` carries (`crates/extensions/game/src/actor_net/squads.rs`, `crates/formats/firefight/src/director.rs`) | named |
+| squads: actors alive, `on squad_dead`, `on actor_kill`, `on actor_assist` | `actor_net::squads::count_by_squad` and the kill list Firefight's `Observed` carries (`crates/extensions/game-rules/src/actor_net/squads.rs`, `crates/formats/firefight/src/director.rs`) | named |
 | `zone_seen(z)`, `zone_distance(z)`, `zone_team_distance(z, team)`: Firefight's drop zones, the objects labelled `ff_drop` in kit order, and a zone's distance from one player team | the zone visibility and distance Firefight's `Observed` carries (`ZoneSeen`) | named |
 | `on bounce(p, spot, chain, monster)`, `on bounced(p)`; `on touchdown(p, down, up)`, `on launch(p, spot, speed)`, `on grounded(p)` | the superbounce mode's medal chain (`bounce_model.rs`): its awards, and what each step saw of the player's physics (`Physics`); the touchdown rule and the landing judge of [superbounce.md](../../live/superbounce/superbounce.md#medals) | named; delivered while the superbounce mode runs |
 | bounce and crouch spots, as zones | the scanner's spots per map and BSP (`crates/live/superbounce`); candidates, none traced as a real bounce | named |
@@ -2239,19 +2239,19 @@ Single lines whose names or values the page no longer carries.
 - (`web/src/admin/HopperBuilder.tsx`).
 - variant that `uses slayer`. Other variants retain their layout's retail
 - Index 6 (`rules::SCRIPT_INDEX`, `variants::GameType::Script`) uses a
-- Code**, tests only (`crates/extensions/game/src/rules/`): `runtime`
+- Code**, tests only (`crates/extensions/game-rules/src/rules/`): `runtime`
 - holds one game's script and implements `rules::vm::Game` over guest
 - memory, `guest` the reads and engine calls behind the API entries (with
 - `roles` and `objectives`), `scoring` the answers that keep the carrier's
 - own scoring from running beside the script's, and `feature` the hooks. It follows Firefight's runtime
-- (`crates/extensions/game/src/firefight/`, [firefight.md](../../formats/firefight/firefight.md#the-host-runtime)).
+- (`crates/extensions/game-rules/src/firefight/`, [firefight.md](../../formats/firefight/firefight.md#the-host-runtime)).
 - Boot installs the `rules` feature (`registration::register_core`), on
 - by default (`H2_FEATURES=-rules` turns it off), and its hooks are on
 - (`0x18f000`) reads the active record's block (`G+0x13c+0x10c`) and engine
 - index (`+0x44`):
 | mode 2 | the blob whose SHA-256 starts with the record's 8-byte prefix: a compiled-in script (a port or an example of `rules::builtin`, compiled once at first use, `runtime::compiled_in`), else the game-variant store's (source `local`), else Live's by the full hash a store bundle names for the prefix (below); a System Link game takes a built-in or the store's, never Live's |
 - The agent API's `rules.reload`
-- new blob into the running game. `crates/extensions/game/src/rules/reload.rs`
+- new blob into the running game. `crates/extensions/game-rules/src/rules/reload.rs`
 - decides, purely (`reload::decide`):
 - `type`, `uses`, `points`, `settings`, `quick` and `about` are header words only at the
 - start of a top-level line (`Parser::header_word` in `lang/parse.rs`), so

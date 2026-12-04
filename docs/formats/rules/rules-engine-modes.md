@@ -68,7 +68,7 @@ does, read from the disassembly, and what the script does with it:
 
 The scenarios are in `crates/formats/rules/tests/engines.rs` (the
 built-ins on the fake game) and the host's calls in
-`crates/extensions/game/src/rules/runtime/tests/hosted.rs`.
+`crates/extensions/game-rules/src/rules/runtime/tests/hosted.rs`.
 
 ## Infection: a team switch
 
@@ -131,7 +131,7 @@ The `ff_*` entries are queued calls (`firefight.director`); the host
 turns each into a host-log `Command` and applies it on every machine
 (firefight.md, "The host runtime"). The rules runtime runs the script:
 `Runtime::start_firefight` builds the VM from `firefight::script::load`,
-and `FirefightHost` (`crates/extensions/game/src/rules/firefight.rs`)
+and `FirefightHost` (`crates/extensions/game-rules/src/rules/firefight.rs`)
 steps it each tick over a `GameState` read from the game (players, squad
 slots, zones, kills, ship and pods). Each `ff_*` call becomes a host-log
 `Command`; a call with none panics by name. The host log, the HUD and the
@@ -142,7 +142,7 @@ agent API read the director's state, its pools and its counts from
 The scenarios are in `crates/formats/rules/tests/firefight.rs` (invented
 data, the script on a fake game: wave order, scoring, ships, shared and
 per-player lives, and a lost match) and
-`crates/extensions/game/src/rules/firefight/tests` (the director over real
+`crates/extensions/game-rules/src/rules/firefight/tests` (the director over real
 definitions: they need a `Def` and the host's command mapping, which the
 `rules` crate does not have).
 
@@ -312,7 +312,7 @@ HUD's (`meter`, `objective`, `countdown`).
 
 Tests: `hud-kit-core/src/views/objective.rs`
 (`the_siege_hud_reads_the_side_the_front_and_the_counts`),
-`game/src/rules/world/hud.rs`
+`game-rules/src/rules/world/hud.rs`
 (`the_built_in_siege_feeds_the_siege_hud_for_each_side`),
 `rules/tests/hud_marks.rs` (`the_siege_counts_*`, `the_siege_mark_*`).
 Not run in a game.
