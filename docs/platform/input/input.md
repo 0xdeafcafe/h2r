@@ -260,7 +260,11 @@ The right trigger reads released while the Grunt is held. Motion
 detections from `gestures.rs` are reported in diagnostics.
 
 A press that fits between two samples arrives in `edge`, and is held until
-the game has read the pad once (`state_read`). `hands.rs` is the controllers'
+the game has read the pad once (`state_read`). The sim's grips follow the
+same rule: a sample's grip level is `b | edge`, and a grip that rose and fell
+inside one tick's admitted batch is `Admitted::left_tap` / `right_tap`
+(`hand_admit.rs`). `Commands::make_side` turns it into one `Press` on that
+tick, against that tick's target, and the `Release` on the next. `hands.rs` is the controllers'
 grip and aim poses, a process-wide slot with `set`, `current`, `at` and `clear`.
 
 ### Keyboard and mouse (`backend/keyboard.rs`)

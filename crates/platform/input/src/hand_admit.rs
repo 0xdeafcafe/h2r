@@ -173,6 +173,11 @@ pub struct Admitted {
     pub left_grip: bool,
     /// The right grip's level, likewise.
     pub right_grip: bool,
+    /// The left grip was pressed and released inside this tick's batch, so
+    /// no level shows it: the command is one press, then its release.
+    pub left_tap: bool,
+    /// The right grip likewise.
+    pub right_tap: bool,
     /// The newest admitted sample's `(epoch, id)`: the command's sequence.
     pub newest: Option<(u32, u64)>,
     /// What fired on this tick's samples.
@@ -228,6 +233,7 @@ impl Admission {
         batch.sort_by_key(Sample::key);
         let mut out = Admitted::default();
         let now = tick_time(tick);
+        let mut rose = [false; 2];
         for s in batch {
             if self.newest.is_some_and(|n| s.key() <= n) {
                 out.dropped += 1;
@@ -247,6 +253,8 @@ impl Admission {
             }
             if let Some(hands) = s.hands {
                 self.hands = Some(hands);
+                rose[0] |= s.left_grip && !self.left_grip;
+                rose[1] |= s.right_grip && !self.right_grip;
                 self.left_grip = s.left_grip;
                 self.right_grip = s.right_grip;
                 let f = self.gestures.step_masked(&hands, s.left_grip, now, owned);
@@ -263,6 +271,8 @@ impl Admission {
             rx: if held { self.rx } else { 0.0 },
             left_grip: held && self.left_grip,
             right_grip: held && self.right_grip,
+            left_tap: held && rose[0] && !self.left_grip,
+            right_tap: held && rose[1] && !self.right_grip,
             newest: self.newest.filter(|_| held),
             ..out
         }

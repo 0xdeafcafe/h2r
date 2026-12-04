@@ -350,8 +350,8 @@ fn vr_hands_set(params: VrHandsSetParams, now: std::time::Instant) -> Result<(),
     }
     // The sim takes the injected sample in like a posted one, after
     // everything posted so far (`input::hand_admit`).
-    let left_grip = pad.is_some_and(|p| p.b & input::backend::headset::bit::LEFT_GRIP != 0);
-    let right_grip = pad.is_some_and(|p| p.b & input::backend::headset::bit::RIGHT_GRIP != 0);
+    let left_grip = pad.is_some_and(|p| (p.b | p.edge) & input::backend::headset::bit::LEFT_GRIP != 0);
+    let right_grip = pad.is_some_and(|p| (p.b | p.edge) & input::backend::headset::bit::RIGHT_GRIP != 0);
     input::hand_admit::submit_next(
         0,
         input::hand_admit::Sample { epoch: 0, id: 0, head: None, hands, left_grip, right_grip, rx: pad.map(|p| p.rx) },
