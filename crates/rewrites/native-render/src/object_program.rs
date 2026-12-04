@@ -1003,10 +1003,10 @@ pub fn stipple_module(module: &str, program: &MaterialProgram) -> Result<String,
 /// The stages (bit `n` for stage `n`) of an object pass that are layered
 /// peeks (`shaders::psh::PixelOptions::layered`,
 /// docs/rewrites/native-render/stereo-single-pass.md): the texture
-/// accumulation target's and the scene copy's. The host binds each as the
-/// picture's `D2Array` view ([`crate::object_program_gpu::Texaccum::layers`]).
+/// accumulation target's, the view's copy and the scene copy's. The host
+/// binds each as the picture's `D2Array` view ([`crate::object_program_gpu::Texaccum::layers`]).
 fn layered_engine_stages(engine: &EngineBound) -> u8 {
-    (0..4).filter(|&n| engine.texaccum[n] || engine.scene_copy[n]).fold(0, |mask, n| mask | 1 << n)
+    (0..4).filter(|&n| engine.texaccum[n] || engine.view[n] || engine.scene_copy[n]).fold(0, |mask, n| mask | 1 << n)
 }
 
 /// [`compile_object_stages`] for an object pass: with
@@ -1108,7 +1108,7 @@ fn compile_with_layer_constants(
     // peek a picture a stereo run holds as two layers (both eyes'): they
     // sample as arrays at the eye's layer ([`crate::program::layered_scope`]),
     // the one layer of the target or the copy otherwise. The view's copy
-    // stays a 2D stage: the ocean binds it as one.
+    // is one too: the ocean binds its targets as the level's array view.
     let _layered = crate::program::layered_scope(layered_engine_stages(&engine));
     let t = translate_object_pass(
         &PassParts {

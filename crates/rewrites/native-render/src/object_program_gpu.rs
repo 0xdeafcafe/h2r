@@ -1078,8 +1078,8 @@ fn framed_views(
 /// The texture accumulation level an encode binds: its view and its size
 /// in guest texels (the coordinates the programs give are texels of it).
 /// `layers` is the same picture as a `D2Array` view, the one the stages
-/// that peek it as a layered stage (the accumulation level's, the scene
-/// copy's; [`crate::object_program::ObjectPass::texaccum`]) bind: the
+/// that peek it as a layered stage (the accumulation level's, the view's
+/// copy and the scene copy's; [`crate::object_program::ObjectPass::texaccum`]) bind: the
 /// level's own layer, or the two layers of a stereo run's, each eye's.
 #[derive(Clone, Copy)]
 pub struct Texaccum<'a> {
@@ -1712,9 +1712,11 @@ impl LitObjects {
     }
 
     /// Whether `color` (`size` texels) can be copied for the view stages:
-    /// a single-sampled 2D texture of that size that allows copies from it.
+    /// a single-sampled 2D texture of that size that allows copies from it,
+    /// and in a stereo run (`program::drawing_multiview`) the two layers of
+    /// the run's colour, whose copy is a two-layer one.
     pub fn can_copy_view(color: &wgpu::TextureView, size: (u32, u32)) -> bool {
-        crate::snapshot_gpu::can_copy(color, size)
+        crate::snapshot_gpu::can_copy_layers(color, size, if crate::program::drawing_multiview() { 2 } else { 1 })
     }
 
     /// The copy of the bound colour `color` the view stages of this target
@@ -2466,14 +2468,14 @@ impl LitObjects {
     /// (docs/rewrites/native-render/stereo-single-pass.md): every draw's
     /// program has its `vs_stereo` entry on this device, and no draw takes
     /// a per-eye input the eye block does not carry: the first person's
-    /// auxiliary rows (`aux_depth`, the eye's own projection), a copy of
-    /// the eye's target (`view`) or the texture camera's picture. The
-    /// texture accumulation level and the scene copy are layered peeks
-    /// ([`Texaccum::layers`]): the two layers of the run's copy, each eye's.
+    /// auxiliary rows (`aux_depth`, the eye's own projection) or the texture
+    /// camera's picture. The texture accumulation level, the view's copy and
+    /// the scene copy are layered peeks ([`Texaccum::layers`]): the two layers
+    /// of the run's copy, each eye's (a stage that makes no view copy, the
+    /// objects', fails such a draw per eye as it does here).
     pub fn stereo_ready(&self, draws: &[(u32, PlannedDraw)]) -> bool {
         draws.iter().all(|(model, d)| {
             d.aux_depth.is_none()
-                && !d.view
                 && !d.camera
                 && self.models.get(model).and_then(|m| m.programs.get(d.program)).is_some_and(|p| p.stereo)
         })
@@ -2644,7 +2646,7 @@ impl LitObjects {
                         None
                     };
                     let copy = if p.pass.view.contains(&true) {
-                        Some(view_copy.as_ref().ok_or("object view copy unavailable")?.view)
+                        Some(view_copy.as_ref().ok_or("object view copy unavailable")?.layers)
                     } else {
                         None
                     };

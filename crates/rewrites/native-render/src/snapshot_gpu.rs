@@ -178,15 +178,25 @@ impl Snapshots {
     /// The snapshot of `color` into a guest render target's own colour
     /// `to` (of `format`) at its size: the copy a caller of `0x000352e0`
     /// makes into a target other samplers bind, such as `0x0003bea0`'s
-    /// into the refraction target `0x16`.
+    /// into the refraction target `0x16`. A two-layer `color` (a stereo
+    /// run's) goes into a two-layer `to` (the target's layered peek), each
+    /// eye's layer into its own; `layers` is then the peek's `D2Array` view.
     pub fn into_target(&self, color: &wgpu::TextureView, to: &wgpu::TextureView, format: wgpu::TextureFormat) -> ViewSnapshot {
         let t = to.texture();
         let layers = t.create_view(&wgpu::TextureViewDescriptor {
             dimension: Some(wgpu::TextureViewDimension::D2Array),
             ..Default::default()
         });
+        let source = color.texture();
+        let count = source.depth_or_array_layers();
+        assert!(
+            count == 1 || t.depth_or_array_layers() == count,
+            "a {count}-layer colour is copied into a target of {} layers",
+            t.depth_or_array_layers(),
+        );
+        let eyes = if count > 1 { (0..count).map(|n| (layer_view(source, n), layer_view(t, n))).collect() } else { Vec::new() };
         ViewSnapshot {
-            from: color.clone(), view: to.clone(), layers, format, extent: (t.width(), t.height()), eyes: Vec::new(),
+            from: color.clone(), view: to.clone(), layers, format, extent: (t.width(), t.height()), eyes,
             blitter: self.blitter.clone(),
         }
     }

@@ -394,7 +394,7 @@ impl OceanSet {
                 visibility: wgpu::ShaderStages::FRAGMENT,
                 ty: wgpu::BindingType::Texture {
                     sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: crate::light_gpu::view_dimension(dim),
+                    view_dimension: crate::program::peek_dimension(&p.pixel_options, n, crate::light_gpu::view_dimension(dim)),
                     multisampled: false,
                 },
                 count: None,
@@ -524,7 +524,7 @@ impl OceanSet {
             if texture == t.color.texture() || texture == t.depth.texture() {
                 return Err("target".into());
             }
-            views.push((n, level.view.clone()));
+            views.push((n, level.layers.clone()));
             sizes[n] = Some(draw.target_sizes[at]);
         }
         let view = ViewInputs {

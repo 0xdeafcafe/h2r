@@ -292,16 +292,7 @@ impl LayerViewPass {
     /// structure target copy: it is then recorded as commands
     /// ([`LayerViewPass::encoded`]).
     fn samples_view(&self) -> bool {
-        self.samples_eye() || self.object_draws().any(|d| d.scene_copy)
-    }
-
-    /// Whether the pass reads a copy of the view of the eye's own that a
-    /// stereo run cannot make once for both: a draw of the view's own target,
-    /// layer 1's accumulation target (copied between draws), or the frame's
-    /// structure target copy. The scene copy is not one: a stereo run makes
-    /// it as a two-layer copy ([`native_render::snapshot_gpu::Snapshots::take`]).
-    fn samples_eye(&self) -> bool {
-        self.accumulates() || self.world_view || self.copy_at.is_some() || self.object_draws().any(|d| d.view)
+        self.accumulates() || self.world_view || self.copy_at.is_some() || self.object_draws().any(|d| d.view || d.scene_copy)
     }
 
     /// Whether this is layer 1 and a draw samples the accumulation target
@@ -364,10 +355,13 @@ impl Stage for LayerViewPass {
     /// when nothing the layer draws reads the eye's own but layered peeks:
     /// the structure's render targets and the objects' accumulation target
     /// (the frame graph copies both eyes' into two layers,
-    /// [`native_render::fog_gpu::peeked_stages`]) and the scene copy (made
-    /// in the run as a two-layer copy of the two-layer colour, one layer
-    /// per eye's). Not a copy of the view, an accumulation made into
-    /// layer 1, a snapshot, nor a march of the reflections' copies. The structure's
+    /// [`native_render::fog_gpu::peeked_stages`]) and the copies of the
+    /// bound colour (made in the run as two-layer copies of the two-layer
+    /// colour, one layer per eye's): the view's, layer 1's accumulation
+    /// copies (between the draws) and the scene copy. Not the frame's
+    /// structure target copy (`copy_at`: its refraction target is not
+    /// the stage's to make a two-layer one of, see `encoded`), nor a march of the
+    /// reflections' copies. The structure's
     /// passes read their view registers from the eye block
     /// (`FogProgram::compile`) and the object draws as the objects stage's
     /// do (`LitObjects::stereo_ready`), under Dynamic lighting when the
@@ -381,7 +375,6 @@ impl Stage for LayerViewPass {
         if self.runs.is_empty()
             || self.copy_at.is_some()
             || self.marches()
-            || self.samples_eye()
         {
             return false;
         }
@@ -700,6 +693,8 @@ impl LayerViewPass {
             return Err("the bound colour cannot be sampled for a snapshot");
         }
         let target: Option<&gfx::external::ExternalColor> = match self.copy_at {
+            // A stereo run would hand a two-layer target (the peek's), into
+            // which `Snapshots::into_target` downsamples each eye's layer.
             Some(_) => unimplemented!("layers: refraction target from the frame graph"),
             None => None,
         };
