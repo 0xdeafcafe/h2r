@@ -160,7 +160,7 @@ zones: []
 
 | Part | Is | Limits (**Design**) |
 |---|---|---|
-| Brush | a `forge_shapes::PieceDef`, a position, a yaw, a form, a group. The `pieces` list of `content/new-map/courtyard.yaml` is this list | 4 to 2,048 u an axis; additive and convex, no carving |
+| Brush | a `forge_shapes::PieceDef`, a position, a yaw, a form, a group. The `pieces` list of `content/new-map/courtyard.yaml` is this list | 4 to 2,048 u an axis; convex; `add` or `cut` |
 | Terrain | a 16-bit greyscale PNG, one sample a cell corner, the value a height in units | cell 64 u; up to 257 x 257 samples (164 world units square) |
 | Materials | the level's defaults by role, and a brush's own by role; a name of the starter set or a `shad` key of the base | the slots are fixed at build |
 | Zone | a box and the doors that bound it | below, "Clusters and portals" |
@@ -472,7 +472,7 @@ A new map is a package, and the package is all that is shared.
 |---|---|
 | No disc byte in a package | a `Map` material and the base are keys; the receiver's tree supplies them |
 | The scope is fixed: this level | a structure is level-local ([frame.md](frame.md), "Scoped patches") |
-| `blockout-materials` is its own package | every block-out map shares one starter set; a look change is one package swap |
+| `blockout-materials` is its own package | every block-out map shares the Human, Covenant and Forerunner sets of disc shaders; a look change is one package swap |
 | On a retail map only `piece` and `clip` brushes exist | a retail structure is not rebuilt; the brushes are a Forge document's pieces, so the map is a Forge map |
 | A package built on another disc build is checked by the import preflight | the base's variant is named by hash in the receipt |
 
@@ -506,14 +506,16 @@ Slice 8 waits on [gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-li
 | Bots' mesh rejects generated ground | the checks cannot run | the stage's ramps and steps are the known shapes; slice 5 adds terrain fixtures to `forge-nav`'s tests |
 | Campaign maps need pathfinding the build does not make | AI stands still | multiplayer first; `pathfind::generate` from the collision is a later row |
 
-## Decisions for the owner
+## Decisions
 
-| # | Decision | This page assumes |
+The owner's picks, 2026-12-04.
+
+| # | Decision | Chosen |
 |---|---|---|
 | 1 | What a brush is on a map of ours | part of the structure (lit, one body with the level); a crate piece only where asked. The courtyard's pieces move to structure |
-| 2 | Where the starter textures come from | our own set, made once by an asset agent and reviewed, in `blockout-materials`; the disc's shaders are a rebind, never the default |
+| 2 | Where the starter textures come from | the disc's own shaders, picked into three sets: Human, Covenant and Forerunner. `blockout-materials` holds the picks by tag path, no pixels |
 | 3 | Who reads an image sketch | the skill's agent, which sends the picture to the model provider; drawing the plan in Studio sends nothing |
-| 4 | Carving | none: brushes add. A doorway is an Arch or two walls and a lintel |
+| 4 | Carving | subtracting brushes: a brush with `form: cut` removes its volume from the structure and the terrain before collision is built. Cuts apply in brush order |
 | 5 | Water | a flat tinted plane with no collision; real water is the base's shader by key, later |
 | 6 | Terrain blending | one material a triangle. Blended ground through a blend-map template is a later texture pass |
 | 7 | Which vehicles are gauges | Warthog, Ghost and Scorpion by default; the others on a menu |
