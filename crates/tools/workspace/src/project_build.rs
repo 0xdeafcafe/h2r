@@ -419,7 +419,7 @@ fn build_key(
         }
     }
     for l in &opened.layers {
-        if l.kind == "import" {
+        if l.kind == "import" || l.kind == "taken" {
             part(l.name.as_bytes());
         }
     }
@@ -595,6 +595,13 @@ pub fn build(roots: &Roots, file: &ProjectFile, tools: &Tools<'_>) -> Result<Bui
             let mut tree = TagRepo::for_map(&roots.tree, &project.base)?;
             let mut keys = changed(&mut opened.stack, &mut tree)?;
             let base_keys: BTreeSet<TagKey> = m.tags.iter().map(|(k, _)| k.clone()).collect();
+            // A taken tag is added whole, with what it reaches that the base
+            // lacks.
+            for k in opened.authored.iter().flat_map(|(_, ks)| ks) {
+                if !base_keys.contains(k) {
+                    keys.insert(k.clone());
+                }
+            }
             let add = to_add(&mut opened.stack, &base_keys, &keys)?;
             keys.extend(add.iter().cloned());
             let retail = map::Map::from_reader(Cursor::new(bytes))?;

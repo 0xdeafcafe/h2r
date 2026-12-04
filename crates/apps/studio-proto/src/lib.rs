@@ -236,6 +236,11 @@ pub mod method {
     pub const TAG_USES: &str = "tag.uses";
     pub const TAG_FOLLOW: &str = "tag.follow";
     pub const TAG_SET: &str = "tag.set";
+    // New and take: a copy of a tag as a new tag, and a tag brought into maps
+    // that lack it, each a patch with its closure counted first
+    // (api/patches.rs; docs/apps/studio/agent-api/agent-api-workspace.md).
+    pub const TAG_NEW_FROM: &str = "tag.new_from";
+    pub const TAG_TAKE: &str = "tag.take";
     pub const TAG_BLOCK_ADD: &str = "tag.block.add";
     pub const TAG_BLOCK_REMOVE: &str = "tag.block.remove";
     pub const TAG_BLOCK_DUPLICATE: &str = "tag.block.duplicate";

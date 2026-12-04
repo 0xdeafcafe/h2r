@@ -40,6 +40,9 @@ pub struct PatchState {
     /// until its map is reloaded: a toggle, or a write that is `reload`.
     /// Cleared by [`App::map_reloaded`].
     pub waiting: BTreeMap<(String, String), &'static str>,
+    /// The edit strip's "New from this" or "Bring into", asked and not yet
+    /// written ([`bring`]).
+    pub bring: Option<bring::BringOpen>,
     /// An archive read and waiting for **Import** (`app::package_stack`).
     pub import: Option<super::package_stack::ImportOpen>,
     /// The write target's name as the bar draws it, read again when a
@@ -471,6 +474,8 @@ impl App {
         out
     }
 }
+
+pub mod bring;
 
 #[cfg(test)]
 pub(crate) mod tests;

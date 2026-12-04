@@ -243,6 +243,30 @@ h2 studio patches.picker '{"tag":"jpt!:objects\\weapons\\rifle\\damage"}'
 h2 studio patches.rescope '{"id":"p-0001","maps":["lockout"]}'
 ```
 
+### New and take
+
+| Method | Does | Answers |
+|---|---|---|
+| `tag.new_from {tag, path, maps?, package?, label?, preflight?}` | copies `tag` as a new tag at `path` (same group), a `new` patch over `maps` (omitted: the open level; `INVALID_PARAMS` with none open) | `{package, patch, resolution, closure, ok, problems, text, wrote, receipt?}` |
+| `tag.take {tag, from?, maps?, package?, label?, preflight?}` | takes `tag` from map `from` (omitted: the first map that holds it as its main content) into `maps`, a `take` patch | the same |
+
+`closure` has a row per map the patch applies to: `added` and `held` (tags the
+write adds, tags the map holds and reuses), `raw_bytes` copied, a `summary`
+line, `blockers`, `notes` and every `tags` row with the tag that names it.
+`preflight: true` writes nothing. Without it the patch is written when `ok`
+is true; a blocker (a tag in no layer, one not held exactly, a `snd!`, a map
+that holds the tag already or a donor that holds only a variant, with no map
+left to apply to) is `REFUSED`, named, and nothing is written. Tests:
+`api::tests::bring_tests` over the patch store's invented tree (a tag only
+`05a` holds, taken into `lockout`; `check.run {asset: "item:br:0"}` finds
+nothing on the written item), `workspace::project_tests` (a campaign-only tag
+and what it reaches built into a multiplayer map) and `workspace::reach`.
+
+```sh
+h2 studio tag.take '{"tag":"jpt!:invented\\camp\\only","from":"05a","maps":["lockout"],"preflight":true}'
+h2 studio tag.new_from '{"tag":"jpt!:invented\\dmg\\a","path":"invented\\dmg\\a_copy","maps":["lockout"]}'
+```
+
 ## Projects and edit files
 
 A project is a package's `map` item: one map to build from the tree, its

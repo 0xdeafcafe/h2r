@@ -158,7 +158,10 @@ the open level (its palettes, object names and the Cinematics tool's rows),
 The Links column's edges are the table in the agent API's "The test,
 read-only" ([agent-api-workspace.md](agent-api/agent-api-workspace.md#the-test-read-only)).
 `library.list` offers `place` on a row the open level holds and `bring` on one
-it lacks; neither acts yet (scoped patches and `take` come later). The Live
+it lacks; neither acts yet. The edit strip of a tag offers **New from this** and
+**Bring into** (`ui/bring.rs`): a path or a donor map, **Count**, which lists
+the closure each map would get and what blocks it, and **Write**, offered only
+when nothing blocks it (`tag.new_from`, `tag.take`). The Live
 lens has no acts either, and names what the stream lacks (an AI state, a
 bitmap's binding, a sound's instances) as a method the game's agent API would
 need.
