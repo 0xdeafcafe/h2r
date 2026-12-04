@@ -43,8 +43,8 @@ const KINDS: MethodDef = def(
 
 const OPEN: MethodDef = def(
     m::TAG_OPEN,
-    "Open a tag in its editor and make it the subject: the own game stands it where its kind says, and plays a sound",
-    r#"{"tag":"string|integer"}"#,
+    "Open a tag in its editor and make it the subject: the own game stands it where its kind says, and plays a sound. On the content stage, bay (its lighting: flat, day or dark), pad (0 the subject pad, 1 to 8 the numbered row) and yaw (degrees from +x, default facing the player's spawn) say where it stands; without them it is the flat bay's subject pad. A stand already made is taken off and made again where asked",
+    r#"{"tag":"string|integer","bay?":"flat|day|dark","pad?":"integer 0-8","yaw?":"number"}"#,
     r#"{"tag":"string","group":"string","name":"string","kind":"string","editor":"string","preview":"string","subject":"{rule,show,scene,at,yaw,note}","front":"string|null"}"#,
     r#"{"tag":"scnr"}"#,
 );
@@ -124,7 +124,18 @@ fn kinds_list(app: &App, params: &Value) -> Reply {
 fn open(app: &mut App, p: &P) -> Reply {
     use crate::app::kinds;
     let tag = super::nav::open_tag(app, p)?;
+    let stand = if p.has("bay") || p.has("pad") || p.has("yaw") {
+        let pad = p.opt_u64("pad")?.unwrap_or(0) as u32;
+        let yaw = p.opt_f32("yaw")?;
+        Some(
+            crate::app::subject::Scene::stage_at(p.opt_str("bay")?.unwrap_or("flat"), pad, yaw)
+                .map_err(|why| err(code::INVALID_PARAMS, why))?,
+        )
+    } else {
+        None
+    };
     super::shell::call(app, m::SHELL_OPEN, p)?;
+    app.pairing.stand = stand;
     let entry = app
         .tags
         .tag(tag)
@@ -139,7 +150,12 @@ fn open(app: &mut App, p: &P) -> Reply {
         "kind": row.label,
         "editor": row.editor.id(),
         "preview": row.preview.id(),
-        "subject": app.place_of(tag).json(),
+        "subject": match (&app.pairing.stand, &app.pairing.scene) {
+            (Some(stand), crate::app::subject::Scene::Stage { .. }) => {
+                crate::app::subject::place(app.subject_rule(tag), stand).json()
+            }
+            _ => app.place_of(tag).json(),
+        },
         "front": app.front_doc().map(|d| app.doc_id(d)),
     }))
 }
@@ -1101,6 +1117,42 @@ mod tests {
             .unwrap();
         assert_eq!(unknown["default"], true);
         assert!(api.call(&mut app, m::TAG_KINDS, json!({"group": 3})).is_err());
+    }
+
+    /// `tag.open {bay, pad, yaw}` records where on the stage the subject
+    /// stands (the scene's pad point and facing), refuses a bay or a pad
+    /// the layout lacks without opening, and a plain `tag.open` clears it.
+    #[test]
+    fn tag_open_takes_a_bay_a_pad_and_a_yaw_for_the_stage() {
+        use crate::app::subject::Scene;
+        let mut f = fixture();
+        let mut api = Api::new();
+        let id = tag_id(f.weapon);
+        for bad in [
+            json!({"tag": id, "bay": "attic"}),
+            json!({"tag": id, "pad": 99}),
+            json!({"tag": id, "pad": "two"}),
+            json!({"tag": id, "yaw": "north"}),
+        ] {
+            let e = api.call(&mut f.app, m::TAG_OPEN, bad.clone()).unwrap_err();
+            assert_eq!(e.code, code::INVALID_PARAMS, "{bad}: {}", e.message);
+        }
+        assert!(f.app.pairing.stand.is_none(), "a refused open stands nothing");
+        api.call(&mut f.app, m::TAG_OPEN, json!({"tag": id, "bay": "day", "pad": 2, "yaw": 90}))
+            .unwrap();
+        let Some(Scene::Stage { bay, pad, yaw }) = f.app.pairing.stand.clone() else {
+            panic!("a stage stand")
+        };
+        let layout = crate::play::stage::layout().unwrap();
+        let b = layout.bays.iter().find(|b| b.name == "day").unwrap();
+        assert_eq!((bay.as_str(), yaw), ("day", 90.0));
+        assert_eq!(pad, b.pads.iter().find(|p| p.number == 2).unwrap().point);
+        assert_ne!(pad, b.subject.point);
+        api.call(&mut f.app, m::TAG_OPEN, json!({"tag": id, "bay": "dark"})).unwrap();
+        let Some(Scene::Stage { pad, .. }) = f.app.pairing.stand.clone() else { panic!() };
+        assert_eq!(pad, layout.bays.iter().find(|b| b.name == "dark").unwrap().subject.point);
+        api.call(&mut f.app, m::TAG_OPEN, json!({"tag": id})).unwrap();
+        assert!(f.app.pairing.stand.is_none());
     }
 
     /// `tag.open` opens the tag in its kind's editor, names the editor,

@@ -379,7 +379,12 @@ impl<'a> Vm<'a> {
             return Binding::Null;
         };
         if f.evaluate == 0 {
-            return Binding::Null;
+            // A host builtin has no evaluator: only its body runs it.
+            return if f.is_host() && self.bindings.is_bound(index) {
+                Binding::Override
+            } else {
+                Binding::Null
+            };
         }
         if let Some(n) = Native::at(f.evaluate) {
             return Binding::Native(n);

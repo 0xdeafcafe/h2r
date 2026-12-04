@@ -58,6 +58,14 @@ const LIGHTING: MethodDef = def(
     r#"{"mode":"vibey"}"#,
 );
 
+const SUN: MethodDef = def(
+    m::WORLD_SUN,
+    "The live sun of Studio's own game (docs/apps/studio/game-view.md, \"Sun\"), the Sun strip under the Lighting menu's Dynamic: `yaw` and `pitch` in degrees (pitch -10 to 90), `scale` (0 to 2), `sweep` (seconds one day takes, `true` for the chosen speed, `false` to stop; the time of day advances each frame) and `reset` (the tag's sun at scale 1, applied first). With no params it reads. The values go to the paired game as one `render.sun` a frame while the Lighting choice is Dynamic; they are kept for the session and sent again to each game Studio starts. A private render override: no package, tag or sim state changes. `tag` is the sky's own sun once the game has said it",
+    r#"{"yaw?":"number","pitch?":"number","scale?":"number","sweep?":"number|boolean","reset?":"boolean"}"#,
+    r#"{"shown":"boolean","paired":"boolean","tag":"{yaw,pitch}|null","time":"number","yaw":"number","pitch":"number","scale":"number","sweeping":"boolean","seconds":"number"}"#,
+    r#"{"pitch":35,"scale":1.2}"#,
+);
+
 const INSPECT_MODE: MethodDef = def(
     m::INSPECT_MODE,
     "The World's projection of the game's picture (docs/apps/studio/inspect.md, \"Views\"): `Preview | Lighting & art | Full` and each one's fold of modes. With no `name` it reads; `name` sets the paired game's view mode through `render.mode` (`wireframe`, `normals`, `depth`, `overdraw`, `lightmap`, `lightmap_density`, `lightmap_seams`, `lights`; `lit` or null resets). A private view override of the game: no package, tag or sim state changes. REFUSED with no game paired; the game refuses a mode it cannot draw (`lights`) and says why in `bench.engine`'s `note`",
@@ -70,7 +78,7 @@ pub struct WorldApi;
 
 impl Provider for WorldApi {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![GET, SOURCE, MOVE, ENGINE, INSPECT_MODE, LIGHTING]
+        vec![GET, SOURCE, MOVE, ENGINE, INSPECT_MODE, LIGHTING, SUN]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -82,6 +90,7 @@ impl Provider for WorldApi {
             m::BENCH_ENGINE => Some(engine(app, &p)),
             m::INSPECT_MODE => Some(inspect_mode(app, &p)),
             m::WORLD_LIGHTING => Some(lighting(app, &p)),
+            m::WORLD_SUN => Some(sun(app, &p)),
             _ => None,
         }
     }
@@ -192,6 +201,55 @@ fn lighting(app: &mut App, p: &P) -> Reply {
         .collect();
     let mode = app.pairing.engine.lighting.map(Lighting::name);
     Ok(json!({"mode": mode, "paired": app.pairing.published.is_some(), "modes": modes}))
+}
+
+/// `world.sun`: the Sun strip's values; `Play::engine_pump` sends them as
+/// one `render.sun` a frame while the lighting is Dynamic.
+fn sun(app: &mut App, p: &P) -> Reply {
+    let yaw = p.opt_f32("yaw")?;
+    let pitch = p.opt_f32("pitch")?;
+    let scale = p.opt_f32("scale")?;
+    if scale.is_some_and(|s| s < 0.0) {
+        return Err(err(code::INVALID_PARAMS, "scale is at least 0"));
+    }
+    // None: untouched; Some(None): stop; Some(Some(s)): run, s > 0 a new day length.
+    let sweep = match p.get("sweep") {
+        None => None,
+        Some(Value::Bool(on)) => Some(on.then_some(0.0)),
+        Some(v) => match v.as_f64() {
+            Some(s) if s.is_finite() && s > 0.0 => Some(Some(s as f32)),
+            _ => return Err(err(code::INVALID_PARAMS, format!("sweep is seconds above 0, true or false, not {v}"))),
+        },
+    };
+    let reset = p.bool("reset")?;
+    let sun = &mut app.pairing.engine.sun;
+    if reset {
+        sun.reset();
+    }
+    if let Some(yaw) = yaw {
+        sun.set_yaw(yaw);
+    }
+    if let Some(pitch) = pitch {
+        sun.set_pitch(pitch);
+    }
+    if let Some(scale) = scale {
+        sun.set_scale(scale);
+    }
+    match sweep {
+        Some(Some(s)) => {
+            if s > 0.0 {
+                sun.day_override(s);
+            }
+            sun.set_sweeping(true);
+        }
+        Some(None) => sun.set_sweeping(false),
+        None => {}
+    }
+    let shown = app.pairing.engine.lighting == Some(Lighting::Dynamic);
+    let mut v = app.pairing.engine.sun.json();
+    v["shown"] = json!(shown);
+    v["paired"] = json!(app.pairing.published.is_some());
+    Ok(v)
 }
 
 fn engine(app: &mut App, p: &P) -> Reply {

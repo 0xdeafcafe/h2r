@@ -159,9 +159,11 @@ tool's):
 |---|---|---|---|
 | `stage.status` | read | none | the package (`absent`, `building`, `ready`, its key and report), the game link, whether the stage is the loaded map, the last run |
 | `stage.open` | act | `{content?: [{kit, source?}], bay?, rules?}` | builds if the key changed, starts the own game if needed, loads, waits for gameplay, places the player in `bay` (`flat` by default). `{map_id, activation, bay, placed: [{item, pad, tag, point}], costs, took_ms}` |
-| `stage.shoot` | act | `{shots?, bay?, out?}` | pauses at a fixed tick, takes each named shot (every camera and `first` when none is named). `{shots: [{name, path, size, tick, camera}]}`; PNGs under `<cache>/stage/runs/<run>/`, refused in a Git checkout |
+| `stage.shoot` | act | `{shots?, bay?, out?, frames?, every?, camera?, object?, node?}` | pauses at a fixed tick, takes each named shot (every camera and `first` when none is named). `{shots: [{name, path, size, tick, camera}]}`; PNGs under `<cache>/stage/runs/<run>/`, refused in a Git checkout |
 | `stage.listen` | act | `{cue}` | starts one of our host cues and meters it through the mixer (`audio.meter {play}`). `{levels: [{cue, at, peak_db, rms_db, lufs, clipped}], reference, loud}`; `at` is null, as host cues play unplaced. `tag` and `at` (a sound tag at 1, 5 and 20 units) are refused until the game has a method that plays a sound tag at a point |
 | `stage.run` | act | `{content?, bays?, golden?}` | `open`, `shoot` in each bay (`first` in the first), `listen` for each host cue under the content's kit names (`pogo/...`), the checks. `{ok, checks: [{name, ok, value, bar, shot?, over, failed, advisory?}], shots, levels, reference, fits, skipped, content, key, tier}` |
+| `stage.act` | act | `{action, object?, ...}` | acts on the standing object ("Looking at one object") |
+| `stage.camera` | act | `{preset \| at, look?, fov?, bay?}` | the private view on a camera of the bay or an eye |
 | `stage.golden` | act | `{accept \| clear, content}` | keeps the last run's shots as the local references for that content, stage key and tier, or drops every reference of the content |
 
 A lane's last step is one call:
@@ -244,6 +246,30 @@ file, `loud` measures against a stand-in of -20 LUFS, 6 dB above and
 - `golden` is advisory by default (`stage.run {golden: "strict"}` makes
   it fail the run). The absolute checks carry the verdict, so a lane on
   a machine with no references still gets one.
+
+## Looking at one object
+
+To watch one object (an animation, a shader, a body's physics, a device)
+with no level, the content stage is the room and Studio's subject is the
+way in. Nothing here is a second stage:
+
+| Step | Method | Does |
+|---|---|---|
+| Stand it | `tag.open {tag, bay?, pad?, yaw?}` | the subject stands on the pad of the lighting asked (`flat`, `day`, `dark`), facing `yaw`; `tag.subject` says its object id and what refuses |
+| Time | `inspect.time {speed, step}`, or `stage.act {action: "time", scale}` | the game's speed (1, 0.5, 0.25, 0.1) |
+| Camera | `stage.camera {preset \| at, look?, fov?}` | `render.view`: one of the bay's cameras, or an eye and the point it looks at |
+| Act | `stage.act {action, ...}` | `animation {name}` (`world.object.animate`), `fire {trigger}` (`probe.weapon`); `device`, `function`, `seat` and `drive` are checked and refused naming the game method they wait for |
+| Watch | `stage.shoot {frames, every, camera?, object?, node?}` | a PNG a frame, a contact sheet and each frame's `world.object` state (position, velocity, functions, animation, the node asked for) |
+| Pick | `inspect.pick`, `render.pick`, `model.render`, `shader.preview` | what is under a pixel, and the Draft of the same tag |
+
+The code is `play::stage_act` (parsing, refusals, the camera, the film and
+its contact sheet) with `api/stage_act.rs`, tested over the invented game
+(`play::stage_act::tests`, `api::tests::stage_tests`). An action does
+nothing the game cannot do: a clip is the graph's own and plays once
+(`loop` is refused, as `world.object.animate` has no loop), and the state a
+frame reports names what `world.object` did not give. Halo 1 tags
+(`halo1\...` keys of the asset store) are not stood here: the stage's map
+does not hold them, so `tag.open` of one is the level's route.
 
 ## Interfaces
 

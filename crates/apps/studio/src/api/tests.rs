@@ -1654,6 +1654,8 @@ fn every_method_in_methods_has_a_test() {
                         | m::STAGE_RUN
                         // No stage.run to accept.
                         | m::STAGE_GOLDEN
+                        | m::STAGE_ACT
+                        | m::STAGE_CAMERA
                         | m::GAME_CAMERA
                         | m::PACKAGE_PLAY
                         | m::PROJECT_PLAY

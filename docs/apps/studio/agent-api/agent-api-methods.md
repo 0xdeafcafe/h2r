@@ -531,9 +531,15 @@ Notes on some:
   `group` (up to four characters, as `tag.list` writes it) the reply is
   that group's line alone; a group no row names gets the default. It
   needs no open map.
-- **Subject.** `tag.open {tag}` opens the tag in the editor its kind
+- **Subject.** `tag.open {tag, bay?, pad?, yaw?}` opens the tag in the editor its kind
   gets (as `shell.open` does) and makes it the subject
-  ([live-editors.md](../live-editors.md), "The subject"). It returns `tag`,
+  ([live-editors.md](../live-editors.md), "The subject"). On the content
+  stage `bay` (`flat`, `day`, `dark`: the lighting), `pad` (0 the subject
+  pad, 1 to 8 the numbered row) and `yaw` (degrees from +x, default facing
+  the player's spawn) say where it stands; a bay or pad the layout lacks
+  is `INVALID_PARAMS`, and an object already standing is taken off and
+  made again where asked. A `tag.open` without them clears the choice
+  ([content-stage.md](../content-stage.md), "Looking at one object"). It returns `tag`,
   `group`, `name`, `kind`, `editor`, `preview`, `front` and `subject`,
   the place the subject has in the scene Studio's play last saw:
   `{rule, show, scene, at, yaw, note}`. `scene` is `level` (an own game
