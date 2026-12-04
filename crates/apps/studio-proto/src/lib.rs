@@ -491,6 +491,9 @@ pub mod method {
     pub const BLOCKOUT_ADD: &str = "blockout.add";
     pub const BLOCKOUT_SET: &str = "blockout.set";
     pub const BLOCKOUT_REMOVE: &str = "blockout.remove";
+    pub const BLOCKOUT_PLACE: &str = "blockout.place";
+    pub const BLOCKOUT_GROUP: &str = "blockout.group";
+    pub const BLOCKOUT_MOVE: &str = "blockout.move";
     // Picking a BSP area (docs/tools/mesh-edit/modeling.md, "Picking an area").
     pub const AREA_LIST: &str = "area.list";
     pub const AREA_SELECT: &str = "area.select";

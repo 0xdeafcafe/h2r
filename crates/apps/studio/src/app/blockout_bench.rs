@@ -14,6 +14,7 @@ use forge_shapes::units::{MAX, MIN};
 
 use super::App;
 use super::blockout::{Blockout, Change, set};
+use super::blockout_tools::{self, Snaps};
 use super::graph::Address;
 
 /// The address kind of a brush.
@@ -44,6 +45,10 @@ pub struct Settings {
     pub size: [u16; 3],
     pub grid: u16,
     pub verdicts: Vec<Verdict>,
+    /// The group the brush is in, and every group the document has.
+    pub group: Option<String>,
+    pub groups: Vec<String>,
+    pub snaps: Snaps,
 }
 
 /// The material a brush's walls take: its own, else the level's, else `dev`.
@@ -94,6 +99,9 @@ impl Blockout {
             size: b.size,
             grid: doc.grid,
             verdicts: self.verdicts(b.shape, b.size),
+            group: b.group.clone(),
+            groups: blockout_tools::groups(doc).into_iter().map(|g| g.0).collect(),
+            snaps: self.snaps,
         })
     }
 
@@ -119,6 +127,19 @@ impl App {
         if let Err(e) = self.blockout_edit(|d| set(d, &name, change).map(|(n, b)| (n, what, b))) {
             self.error(e);
         }
+    }
+
+    /// Brush `id` joins `group`, or leaves its group with `None`: one undo step.
+    pub fn blockout_set_group(&mut self, id: &str, group: Option<&str>) {
+        if let Err(e) = self.blockout_group(&[id.to_owned()], group) {
+            self.error(e);
+        }
+    }
+
+    /// Brush `id` starts a group of its own.
+    pub fn blockout_new_group(&mut self, id: &str) {
+        let Some(name) = self.blockout.doc().map(|d| blockout_tools::new_group(d, "group")) else { return };
+        self.blockout_set_group(id, Some(&name));
     }
 
     /// Sets axis `axis` (0 x, 1 y, 2 z) of brush `id`'s size, in units.

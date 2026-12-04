@@ -48,7 +48,7 @@ pub(crate) fn outline(ui: &Ui, b: &Blockout, filter: &str, revealed: &mut Option
         node = node.opened(true, Condition::Always);
     }
     let Some(_node) = node.push() else { return };
-    for i in rows {
+    let row = |i: usize, pick: &mut Option<String>| {
         let brush = &doc.brushes[i];
         let selected = b.selected.as_deref() == Some(brush.id.as_str());
         let clicked = ui
@@ -61,7 +61,51 @@ pub(crate) fn outline(ui: &Ui, b: &Blockout, filter: &str, revealed: &mut Option
         if clicked {
             *pick = Some(brush.id.clone());
         }
+    };
+    let (alone, grouped) = split_groups(doc, &rows);
+    for i in alone {
+        row(i, pick);
     }
+    // A group is a node of its own: its header picks the group (as picking any
+    // member does), and it opens to the members.
+    for (name, members) in grouped {
+        let holds_pick = b.selected.as_deref().is_some_and(|s| members.iter().any(|&i| doc.brushes[i].id == s));
+        let mut node = ui
+            .tree_node_config(format!("block-group-{name}"))
+            .label(format!("{name}  ({})", members.len()))
+            .open_on_arrow(true)
+            .selected(holds_pick)
+            .span_avail_width(true);
+        if !filter.is_empty() || (reveal && holds_pick) {
+            node = node.opened(true, Condition::Always);
+        }
+        let open = node.push();
+        if ui.is_item_clicked() && !ui.is_item_toggled_open() {
+            *pick = members.first().map(|&i| doc.brushes[i].id.clone());
+        }
+        if open.is_some() {
+            for i in members {
+                row(i, pick);
+            }
+        }
+    }
+}
+
+/// The shown brushes split into those in no group and, in the order each
+/// group first shows, the groups with their brushes.
+pub(crate) fn split_groups(doc: &blockout_build::Document, rows: &[usize]) -> (Vec<usize>, Vec<(String, Vec<usize>)>) {
+    let mut alone = Vec::new();
+    let mut grouped: Vec<(String, Vec<usize>)> = Vec::new();
+    for &i in rows {
+        match &doc.brushes[i].group {
+            None => alone.push(i),
+            Some(g) => match grouped.iter_mut().find(|(n, _)| n == g) {
+                Some((_, m)) => m.push(i),
+                None => grouped.push((g.clone(), vec![i])),
+            },
+        }
+    }
+    (alone, grouped)
 }
 
 #[cfg(test)]
@@ -88,6 +132,21 @@ mod tests {
         assert_eq!(shown(&b, "ramp"), vec![1]);
         assert_eq!(shown(&b, "block-out"), vec![0, 1]);
         assert!(shown(&b, "nothing").is_empty());
+    }
+
+    #[test]
+    fn grouped_brushes_are_nodes_in_the_order_each_group_first_shows() {
+        let doc = blockout_build::Document::parse(
+            "map: yard\nbase: coagulation\ngrid: 16\nbrushes:\n  - {id: a, shape: block, size: [64, 64, 64], at: [0, 0, 0], group: red}\n  - {id: b, shape: block, size: [64, 64, 64], at: [1, 0, 0]}\n  - {id: c, shape: block, size: [64, 64, 64], at: [2, 0, 0], group: blue}\n  - {id: d, shape: block, size: [64, 64, 64], at: [3, 0, 0], group: red}\n",
+        )
+        .unwrap();
+        let (alone, grouped) = split_groups(&doc, &[0, 1, 2, 3]);
+        assert_eq!(alone, vec![1]);
+        assert_eq!(grouped, vec![("red".to_owned(), vec![0, 3]), ("blue".to_owned(), vec![2])]);
+        // A filter that hides a member leaves it out of its group's node.
+        let (alone, grouped) = split_groups(&doc, &[3]);
+        assert!(alone.is_empty());
+        assert_eq!(grouped, vec![("red".to_owned(), vec![3])]);
     }
 
     #[test]

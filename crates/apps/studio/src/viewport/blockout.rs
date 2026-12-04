@@ -19,6 +19,7 @@ use scenario_edit::render::Vertex;
 use super::{Pointer, Press};
 use crate::app::App;
 use crate::app::blockout::{self as bo, Drag};
+use crate::app::blockout_tools::{self as tools, Gesture};
 
 const GRID: [f32; 4] = [1.0, 1.0, 1.0, 0.07];
 const GRID_MAJOR: [f32; 4] = [1.0, 1.0, 1.0, 0.16];
@@ -108,6 +109,7 @@ pub(crate) fn input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, hov
                 start,
                 original: b.clone(),
                 current: b,
+                note: None,
             })
         });
         let hit = app.blockout.doc().and_then(|d| bo::pick(d, &pointer.ray));
@@ -118,14 +120,33 @@ pub(crate) fn input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, hov
         let ended = press.released || !down;
         app.blockout.drag = match drag {
             Drag::Pending { ground: from, screen, hit } => {
+                let tool = app.blockout.tool.clone();
+                let click = tools::gesture(&tool) == Some(Gesture::Click);
                 if ended {
-                    app.blockout.selected = hit;
+                    // A click on bare ground with a click tool makes its brush;
+                    // any other click picks (a group is picked with its brushes).
+                    match from {
+                        Some(g) if click && hit.is_none() => {
+                            if let Err(e) = app.blockout_place(&tool, [g[0], g[1]], [g[0], g[1]]) {
+                                app.error(e);
+                            }
+                        }
+                        _ => app.blockout.selected = hit,
+                    }
                     None
                 } else if dist(mouse, screen) > DRAG_START
                     && let Some(g) = from
                 {
-                    let to = ground.unwrap_or(g);
-                    Some(Drag::Box { from: [g[0], g[1]], to: [to[0], to[1]] })
+                    let carries = hit.as_ref().is_some_and(|h| app.blockout_picked().contains(h));
+                    if carries {
+                        // The picked brush, with its group, is carried over the grid.
+                        Some(Drag::Move { from: [g[0], g[1]], by: [0.0, 0.0] })
+                    } else if click {
+                        Some(Drag::Pending { ground: from, screen, hit })
+                    } else {
+                        let to = ground.unwrap_or(g);
+                        Some(Drag::Box { from: [g[0], g[1]], to: [to[0], to[1]] })
+                    }
                 } else {
                     Some(Drag::Pending { ground: from, screen, hit })
                 }
@@ -133,18 +154,49 @@ pub(crate) fn input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, hov
             Drag::Box { from, to } => {
                 let to = ground.map_or(to, |g| [g[0], g[1]]);
                 if ended {
-                    app.blockout_place_box(from, to);
+                    let tool = app.blockout.tool.clone();
+                    if let Err(e) = app.blockout_place(&tool, from, to) {
+                        app.error(e);
+                    }
                     None
                 } else {
                     Some(Drag::Box { from, to })
                 }
             }
-            Drag::Face { axis, high, centre, dir, start, original, current } => {
+            Drag::Move { from, by } => {
                 let grid = app.blockout.doc().map_or(16, |d| d.grid);
-                let current = match bo::axis_param(&pointer.ray, centre, dir) {
-                    Some(now) => bo::resize_face(&original, axis, high, now - start, grid)
-                        .unwrap_or_else(|| original.clone()),
-                    None => current,
+                let by = ground.map_or(by, |g| [bo::snap(g[0] - from[0], grid), bo::snap(g[1] - from[1], grid)]);
+                if ended {
+                    if by != [0.0, 0.0] {
+                        let ids = app.blockout_picked();
+                        if let Err(e) = app.blockout_move(&ids, [by[0], by[1], 0.0]) {
+                            app.error(e);
+                        }
+                    }
+                    None
+                } else {
+                    Some(Drag::Move { from, by })
+                }
+            }
+            Drag::Face { axis, high, centre, dir, start, original, current, note } => {
+                let (current, note) = match bo::axis_param(&pointer.ray, centre, dir) {
+                    Some(now) => {
+                        let doc = app.blockout.doc().cloned();
+                        let (n, note) = match doc {
+                            Some(d) => tools::resize_snapped(
+                                &d,
+                                &original,
+                                axis,
+                                high,
+                                now - start,
+                                app.blockout.snaps,
+                                app.blockout.gauges.as_ref(),
+                            ),
+                            None => (None, None),
+                        };
+                        (n.unwrap_or_else(|| original.clone()), note)
+                    }
+                    None => (current, note),
                 };
                 if ended {
                     if current != original {
@@ -152,7 +204,7 @@ pub(crate) fn input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, hov
                     }
                     None
                 } else {
-                    Some(Drag::Face { axis, high, centre, dir, start, original, current })
+                    Some(Drag::Face { axis, high, centre, dir, start, original, current, note })
                 }
             }
         };
@@ -333,10 +385,44 @@ pub(crate) fn overlay(ui: &Ui, app: &App, camera: &Camera, origin: [f32; 2], siz
             }
         }
     }
+    // The rest of a picked group is outlined with it; a move shows them carried.
+    let group: Vec<_> = b
+        .selected
+        .as_deref()
+        .map(|id| tools::picked(doc, id))
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|id| doc.brush(&id))
+        .filter(|g| Some(g.id.as_str()) != picked.map(|p| p.id.as_str()))
+        .collect();
+    let carried = match &b.drag {
+        Some(Drag::Move { by, .. }) => *by,
+        _ => [0.0, 0.0],
+    };
+    for g in group.iter().copied().chain(picked.filter(|_| carried != [0.0, 0.0])) {
+        let mut moved = g.clone();
+        moved.at[0] += carried[0];
+        moved.at[1] += carried[1];
+        let colour = if carried == [0.0, 0.0] { ACCENT } else { GHOST };
+        wire_box(&list, &s, brush_corners(&moved), colour, if carried == [0.0, 0.0] { 1.0 } else { 2.0 });
+    }
+    // The tool's brushes as they would be made, and what their sizes stopped on.
     if let Some(Drag::Box { from, to }) = &b.drag {
-        let (lo, sz) = bo::box_from_drag(*from, *to, doc.grid, b.height);
-        let hi = [lo[0] + f32::from(sz[0]) / 100.0, lo[1] + f32::from(sz[1]) / 100.0, f32::from(sz[2]) / 100.0];
-        wire_box(&list, &s, box_corners(lo, hi), if b.new_cut { CUT } else { GHOST }, 2.0);
+        let (ghosts, notes) = tools::preview(b, *from, *to);
+        for g in &ghosts {
+            wire_box(&list, &s, brush_corners(g), if b.new_cut { CUT } else { GHOST }, 2.0);
+        }
+        if let (Some(first), false) = (ghosts.first(), notes.is_empty())
+            && let Some(p) = s.at(brush_corners(first)[7])
+        {
+            list.add_text([p[0] + 6.0, p[1] - 16.0], GHOST, notes.join(", "));
+        }
+    }
+    // What a dragged face stopped on.
+    if let Some(Drag::Face { current, note: Some(n), .. }) = &b.drag
+        && let Some(p) = s.at(brush_corners(current)[7])
+    {
+        list.add_text([p[0] + 6.0, p[1] - 16.0], GHOST, n);
     }
 
     let chip = |at: [f32; 2], text: &str| {
@@ -356,8 +442,8 @@ pub(crate) fn overlay(ui: &Ui, app: &App, camera: &Camera, origin: [f32; 2], siz
     let text = match &b.preview.error {
         Some(e) => format!("Draft: {}", e.chars().take(110).collect::<String>()),
         None => format!(
-            "Block-out: drag on the grid to place a box, click a brush to pick it, drag a handle to push or pull a face. Grid {} u",
-            doc.grid
+            "Block-out: the {} tool; click a brush to pick it (a group with it), drag it to move, drag a handle to push or pull a face. Grid {} u",
+            b.tool, doc.grid
         ),
     };
     chip([origin[0] + 10.0, y], &text);

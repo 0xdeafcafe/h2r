@@ -1719,6 +1719,9 @@ fn every_method_in_methods_has_a_test() {
                         | m::BLOCKOUT_ADD
                         | m::BLOCKOUT_SET
                         | m::BLOCKOUT_REMOVE
+                        | m::BLOCKOUT_PLACE
+                        | m::BLOCKOUT_GROUP
+                        | m::BLOCKOUT_MOVE
                 ) && matches!(e.code, code::REFUSED | code::NO_DOCUMENT) => {}
             (None, Err(e)) => panic!("{} {params}: {e}", d.name),
             (None, Ok(v)) => {

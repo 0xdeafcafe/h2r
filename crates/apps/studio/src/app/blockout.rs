@@ -28,11 +28,12 @@ use serde_json::{Value, json};
 use super::App;
 
 /// What a tool of the strip makes: its name, shape, size in units and param.
-const KINDS: [(&str, Shape, [u16; 3], u16); 10] = [
+const KINDS: [(&str, Shape, [u16; 3], u16); 11] = [
     ("box", Shape::Block, [128, 128, 128], 0),
     ("floor", Shape::FloorPlate, [512, 512, 16], 0),
     ("wall", Shape::Wall, [512, 32, 256], 0),
     ("ramp", Shape::Ramp, [512, 256, 128], 0),
+    ("wedge", Shape::Wedge, [256, 256, 128], 0),
     ("stairs", Shape::Stairs, [512, 256, 128], 8),
     ("platform", Shape::Block, [384, 256, 128], 0),
     ("cover", Shape::Block, [192, 64, 72], 0),
@@ -74,7 +75,13 @@ pub enum Drag {
         start: f32,
         original: Brush,
         current: Brush,
+        /// What the face stopped on (a face of another brush, a gauge), for the readout.
+        note: Option<String>,
     },
+    /// The picked brush, with its group, being carried over the grid:
+    /// `from` is where the press was on the ground, `by` the move so far
+    /// in world units (on the grid).
+    Move { from: [f32; 2], by: [f32; 2] },
 }
 
 /// What the document builds to, or why it does not.
@@ -110,8 +117,15 @@ pub struct Blockout {
     pub selected: Option<String>,
     /// New brushes are cuts.
     pub new_cut: bool,
+    /// The brush tool the next gesture draws with (a name of
+    /// `blockout_tools::TOOLS`).
+    pub tool: String,
+    /// Which snaps are on (`blockout_tools`).
+    pub snaps: super::blockout_tools::Snaps,
     /// A new box's height, units.
     pub height: u16,
+    /// A new wall's height, units: the last used.
+    pub wall_height: u16,
     pub drag: Option<Drag>,
     /// Where the cursor meets the grid, world units, while it is over the
     /// World.
@@ -132,7 +146,10 @@ impl Default for Blockout {
             on: false,
             selected: None,
             new_cut: false,
+            tool: "box".into(),
+            snaps: super::blockout_tools::Snaps::default(),
             height: DEFAULT_HEIGHT,
+            wall_height: 256,
             drag: None,
             cursor: None,
             gauges: None,
@@ -500,13 +517,13 @@ pub fn box_from_drag(a: [f32; 2], b: [f32; 2], grid: u16, height: u16) -> ([f32;
     ([lo[0], lo[1], 0.0], [side(0), side(1), height])
 }
 
-fn rot(yaw_degrees: f32, v: [f32; 2]) -> [f32; 2] {
+pub(super) fn rot(yaw_degrees: f32, v: [f32; 2]) -> [f32; 2] {
     let (s, c) = yaw_degrees.to_radians().sin_cos();
     [v[0] * c - v[1] * s, v[0] * s + v[1] * c]
 }
 
 /// The middle of the brush's plan before it is turned.
-fn plan_centre(b: &Brush) -> [f32; 2] {
+pub(super) fn plan_centre(b: &Brush) -> [f32; 2] {
     [b.at[0] + f32::from(b.size[0]) / 200.0, b.at[1] + f32::from(b.size[1]) / 200.0]
 }
 
@@ -624,7 +641,13 @@ pub fn ground_hit(ray: &Ray, z: f32) -> Option<Vec3> {
 /// direction (snapped to `grid`), the opposite face staying where it is
 /// in the world. `None` when nothing moves.
 pub fn resize_face(b: &Brush, axis: usize, high: bool, delta: f32, grid: u16) -> Option<Brush> {
-    let units = (snap(delta, grid) * 100.0).round() as i32;
+    resize_units(b, axis, high, (snap(delta, grid) * 100.0).round() as i32)
+}
+
+/// `b` with one face moved by `units` along its outward direction, the
+/// opposite face staying where it is in the world. `None` when nothing
+/// moves. The size stays within the document's limits.
+pub fn resize_units(b: &Brush, axis: usize, high: bool, units: i32) -> Option<Brush> {
     let size = (i32::from(b.size[axis]) + units).clamp(i32::from(MIN), i32::from(MAX));
     let applied = (size - i32::from(b.size[axis])) as f32 / 100.0;
     if applied == 0.0 {
@@ -704,29 +727,6 @@ impl App {
         match self.blockout.step(undo) {
             Ok(Some(what)) => self.info(format!("{} {what} in the block-out", if undo { "undid" } else { "redid" })),
             Ok(None) => self.info(if undo { "nothing to undo" } else { "nothing to redo" }),
-            Err(e) => self.error(e),
-        }
-    }
-
-    /// The box the tool drew, added as a `box` brush: a cut when the
-    /// strip's Cut is on. The new brush is picked.
-    pub fn blockout_place_box(&mut self, from: [f32; 2], to: [f32; 2]) {
-        let Some(grid) = self.blockout.doc().map(|d| d.grid) else { return };
-        let (at, size) = box_from_drag(from, to, grid, self.blockout.height);
-        let form = if self.blockout.new_cut { Form::Cut } else { Form::Structure };
-        let spec = Spec {
-            kind: Some("box".into()),
-            shape: Some(Shape::Block),
-            size: Some(size),
-            at,
-            form,
-            ..Spec::default()
-        };
-        match self.blockout_edit(|d| add(d, spec).map(|(n, id)| (n, format!("add {id}"), id))) {
-            Ok(id) => {
-                self.blockout.height = size[2];
-                self.blockout.selected = Some(id);
-            }
             Err(e) => self.error(e),
         }
     }

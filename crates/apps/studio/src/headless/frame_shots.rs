@@ -161,6 +161,37 @@ fn the_frame_screens_render_with_one_shape() {
         }
         assert!(!labels(&h, "brush-ramp").is_empty(), "the Outline lists the ramp under Block-out");
         assert!(rect(&h, "viewport").is_some(), "the World is still drawn");
+        for id in ["brush-group", "brush-snap-face", "brush-snap-gauge"] {
+            assert!(!labels(&h, id).is_empty(), "the brush bench draws {id}: {:?}", labels(&h, "brush"));
+        }
+        assert!(!labels(&h, "blockout-brush").is_empty(), "the tool strip has the brush tool's list");
+
+        // Each brush tool made its brush by its gesture (the same function
+        // the pointer calls), picked it, and the frame still passes the gate.
+        let tools: [(&str, [f32; 2], [f32; 2], &str); 11] = [
+            ("floor", [-6.0, -6.0], [-3.0, -3.0], "floor_plate"),
+            ("wall", [-6.0, 4.0], [-2.0, 4.0], "wall"),
+            ("ramp", [2.0, -8.0], [6.0, -8.0], "ramp"),
+            ("wedge", [2.0, -5.0], [4.0, -5.0], "wedge"),
+            ("stairs", [2.0, 6.0], [6.0, 6.0], "stairs"),
+            ("platform", [-2.0, 6.0], [0.0, 8.0], "block"),
+            ("cover", [-6.0, 7.0], [-6.0, 7.0], "block"),
+            ("pillar", [8.0, 0.0], [8.0, 0.0], "cylinder"),
+            ("arch", [8.0, 3.0], [8.0, 3.0], "arch"),
+            ("rock", [8.0, 6.0], [8.0, 6.0], "boulder"),
+            ("bridge", [-8.0, -1.0], [-4.0, -1.0], "block"),
+        ];
+        for (tool, from, to, shape) in tools {
+            let (ids, _) = app.blockout_place(tool, from, to).unwrap_or_else(|e| panic!("{tool}: {e}"));
+            let made = app.blockout.doc().and_then(|d| d.brush(&ids[0])).expect("the brush is in the document");
+            assert_eq!(made.shape.name(), shape, "{tool}");
+            assert_eq!(app.blockout.selected.as_deref(), Some(ids[0].as_str()));
+            shot(&mut h, &mut app, &dir, &format!("0e-block-out-{tool}"));
+            assert!(rect(&h, "bench-brush").is_some(), "{tool}: the new brush's bench");
+            assert!(app.blockout.preview.built.is_some(), "{tool}: still builds: {:?}", app.blockout.preview.error);
+        }
+        // The bridge is a group of three: the Outline has its node and the bench its name.
+        assert!(!labels(&h, "bridge-1  (3)").is_empty(), "the bridge is a group node in the Outline");
 
         // Leaving the mode drops the pick and the bench goes back to the level.
         app.blockout_set_mode(false, None).expect("the mode turns off");

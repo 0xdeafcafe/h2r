@@ -22,6 +22,12 @@ enum Edit {
     Form(Form),
     Material(String),
     Size(usize, u16),
+    /// The brush joins a group (named) or leaves its group (`None`).
+    Group(Option<String>),
+    /// The brush starts a group of its own.
+    NewGroup,
+    FaceSnap(bool),
+    GaugeSnap(bool),
 }
 
 /// The bench of brush `rest` (`<map>/<id>`) in `r`.
@@ -41,6 +47,10 @@ pub(super) fn window(ui: &Ui, app: &mut App, r: Rect, rest: &str) {
             Some(Edit::Form(f)) => app.blockout_set_form(id, f),
             Some(Edit::Material(m)) => app.blockout_set_material(id, &m),
             Some(Edit::Size(axis, units)) => app.blockout_set_size(id, axis, units),
+            Some(Edit::Group(g)) => app.blockout_set_group(id, g.as_deref()),
+            Some(Edit::NewGroup) => app.blockout_new_group(id),
+            Some(Edit::FaceSnap(on)) => app.blockout.snaps.face = on,
+            Some(Edit::GaugeSnap(on)) => app.blockout.snaps.gauge = on,
             None => {}
         }
     });
@@ -79,6 +89,34 @@ fn body(ui: &Ui, s: &Settings) -> Option<Edit> {
                 }
             }
         }
+    }
+    theme::section(ui, "GROUP");
+    let group_name = s.group.as_deref().unwrap_or("none");
+    if let Some(_list) = controls::menu(
+        ui,
+        &format!("Group {group_name}"),
+        "brush-group",
+        "Grouped brushes are picked and moved as one",
+    ) {
+        if ui.selectable_config("none").selected(s.group.is_none()).build() {
+            edit = Some(Edit::Group(None));
+        }
+        for g in &s.groups {
+            if ui.selectable_config(g.clone()).selected(s.group.as_ref() == Some(g)).build() {
+                edit = Some(Edit::Group(Some(g.clone())));
+            }
+        }
+        if ui.selectable_config("new group").build() {
+            edit = Some(Edit::NewGroup);
+        }
+    }
+    theme::section(ui, "SNAP");
+    let (mut face, mut gauge) = (s.snaps.face, s.snaps.gauge);
+    if controls::toggle(ui, "Face snap", "brush-snap-face", &mut face) {
+        edit = Some(Edit::FaceSnap(face));
+    }
+    if controls::toggle(ui, "Gauge snap", "brush-snap-gauge", &mut gauge) {
+        edit = Some(Edit::GaugeSnap(gauge));
     }
     if !s.verdicts.is_empty() {
         theme::section(ui, "THIS BRUSH");
