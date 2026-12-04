@@ -49,6 +49,23 @@ fn firefight_end_game(cx: &guest_layout::entry::Cx) -> crate::mode_hooks::EndGam
     Box::pin(crate::firefight::guest::end_game(cx))
 }
 
+/// Puts the frame writer where the render glue and the presents ask for it
+/// (`crate::frame_sink`). [`register_core_film`] calls it before the first
+/// present.
+#[cfg(feature = "gpu")]
+pub fn register_frame_sink() {
+    struct Writer;
+    impl crate::frame_sink::FrameSink for Writer {
+        fn readback(&self, n: u64) -> Option<native_render::Readback> {
+            crate::frame_writer::readback(n)
+        }
+        fn present(&self, n: u64) {
+            crate::frame_writer::present(n);
+        }
+    }
+    crate::frame_sink::set_sink(&Writer);
+}
+
 /// Puts each mode's functions where core asks for them, so core names no
 /// mode (`crate::mode_hooks`, `crate::forge_view`). Each block is beside
 /// where the mode installs: Firefight at `install_with`, the Superbounce
@@ -268,6 +285,8 @@ pub fn register_core_film(
     });
     register_screens();
     register_mode_hooks();
+    #[cfg(feature = "gpu")]
+    register_frame_sink();
     let rt: &Runtime = i.rt;
     // These runtime overrides are installed outside the hook plan, but
     // their guest callees must be visible to the image lift.

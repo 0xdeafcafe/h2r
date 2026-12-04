@@ -73,6 +73,8 @@ pub mod png_out;
 pub mod presents;
 pub mod render_glue;
 #[cfg(feature = "gpu")]
+pub mod frame_sink;
+#[cfg(feature = "gpu")]
 pub mod frame_writer;
 pub mod vr_capture;
 pub mod vr_rig;
