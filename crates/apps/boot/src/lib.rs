@@ -781,6 +781,10 @@ fn run_configured(
         workspace::KitInputs {
             cards,
             icons: font_icons,
+            weapon_glyphs: font::h1_weapons::Set::read(&content::store::h1_weapon_glyphs(
+                &opts.data_root,
+            ))
+            .map(Arc::new),
         },
         cfg.store_maps.as_deref(),
     );

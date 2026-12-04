@@ -273,3 +273,83 @@ fn the_last_runs_failed_checks_are_findings_an_advisory_one_a_warning() {
     assert!(found[0].message.contains("flat-ground-retail"), "{}", found[0].message);
     assert!(crate::api::stage_checks::findings(&last, Some("hud")).is_empty());
 }
+
+#[test]
+fn act_refuses_by_name_what_is_wrong_before_any_game() {
+    let t = Temp::new("stage-act");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let mut code_for = |params: Value| code_of(api.call(&mut app, m::STAGE_ACT, params));
+    assert_eq!(code_for(json!({})), code::INVALID_PARAMS);
+    assert_eq!(code_for(json!({"action": "dance"})), code::INVALID_PARAMS);
+    assert_eq!(code_for(json!({"action": "fire", "trigger": 900})), code::INVALID_PARAMS);
+    assert_eq!(code_for(json!({"action": "device", "position": 2})), code::INVALID_PARAMS);
+    assert_eq!(code_for(json!({"action": "time", "scale": 0.3})), code::INVALID_PARAMS);
+    // Valid, but what the game lacks is refused with no game and no object.
+    for a in [
+        json!({"action": "device", "position": 1}),
+        json!({"action": "function", "name": "open", "value": 1}),
+        json!({"action": "seat", "seat": "driver"}),
+        json!({"action": "drive", "throttle": 1, "steer": 0, "ticks": 30}),
+    ] {
+        let r = api.call(&mut app, m::STAGE_ACT, a.clone());
+        let why = r.as_ref().expect_err("refused").message.clone();
+        assert_eq!(code_of(r), code::REFUSED, "{a}");
+        assert!(why.contains("no method"), "{why}");
+    }
+    // A clip with nothing standing says so, and says how to stand something.
+    let r = api.call(&mut app, m::STAGE_ACT, json!({"action": "animation", "name": "idle"}));
+    let why = r.as_ref().expect_err("refused").message.clone();
+    assert_eq!(code_of(r), code::REFUSED);
+    assert!(why.contains("tag.open"), "{why}");
+    // With an object named but no game: the game is what is missing.
+    let r = api.call(
+        &mut app,
+        m::STAGE_ACT,
+        json!({"action": "animation", "name": "idle", "object": "scenery.e1230001"}),
+    );
+    let why = r.as_ref().expect_err("refused").message.clone();
+    assert_eq!(code_of(r), code::REFUSED);
+    assert!(why.contains("stage.open"), "{why}");
+}
+
+#[test]
+fn camera_and_film_are_checked_before_the_game_is_asked() {
+    let t = Temp::new("stage-camera");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    for bad in [
+        json!({}),
+        json!({"preset": "attic"}),
+        json!({"preset": "front", "at": [0, 0, 1]}),
+        json!({"at": [0, 0]}),
+        json!({"at": [0, 0, 1], "fov": 400}),
+    ] {
+        assert_eq!(code_of(api.call(&mut app, m::STAGE_CAMERA, bad.clone())), code::INVALID_PARAMS, "{bad}");
+    }
+    // A good camera with no own game: REFUSED naming stage.open.
+    let r = api.call(&mut app, m::STAGE_CAMERA, json!({"preset": "orbit-2"}));
+    let why = r.as_ref().expect_err("refused").message.clone();
+    assert_eq!(code_of(r), code::REFUSED);
+    assert!(why.contains("stage.open"), "{why}");
+
+    let out = t.path("film").display().to_string();
+    for bad in [
+        json!({"frames": 0, "out": out}),
+        json!({"frames": 65, "out": out}),
+        json!({"frames": 3, "every": 0, "out": out}),
+        json!({"frames": 3, "every": 601, "out": out}),
+        json!({"frames": 3, "shots": ["ground"], "out": out}),
+        json!({"frames": 3, "camera": {"preset": "attic"}, "out": out}),
+        json!({"frames": 3, "camera": {"at": [0, 0, 1], "look": [0, 0, 1]}, "out": out}),
+    ] {
+        assert_eq!(code_of(api.call(&mut app, m::STAGE_SHOOT, bad.clone())), code::INVALID_PARAMS, "{bad}");
+    }
+    let inside = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("film-shots");
+    let r = api.call(&mut app, m::STAGE_SHOOT, json!({"frames": 3, "out": inside.display().to_string()}));
+    assert_eq!(code_of(r), code::REFUSED);
+    let r = api.call(&mut app, m::STAGE_SHOOT, json!({"frames": 3, "out": out}));
+    let why = r.as_ref().expect_err("refused").message.clone();
+    assert_eq!(code_of(r), code::REFUSED);
+    assert!(why.contains("stage.open"), "{why}");
+}

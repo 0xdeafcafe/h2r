@@ -23,6 +23,8 @@ mod h1_plasma;
 mod h1_foundation;
 #[path = "h1_world.rs"]
 mod h1_world;
+#[path = "h1_objects.rs"]
+mod h1_objects;
 #[path = "gpu.rs"]
 mod gpu;
 #[path = "markers_gpu.rs"]

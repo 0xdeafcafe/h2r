@@ -47,6 +47,7 @@ pub mod engine;
 pub mod sun;
 pub mod inspect;
 pub mod stage;
+pub mod stage_act;
 mod subject;
 pub use edits::Apply;
 #[cfg(test)]

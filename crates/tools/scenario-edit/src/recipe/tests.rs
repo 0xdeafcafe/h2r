@@ -265,6 +265,25 @@ fn each_places_one_item_per_matching_tag_of_the_map() {
 }
 
 #[test]
+fn an_object_added_past_the_base_copies_entry_0s_tail_and_takes_no_name() {
+    let d = dir("copy");
+    let mut s = session(&d);
+    let r = recipe(
+        "allow_growth = true\nclear = [\"weapons\"]\n[[place]]\nblock = \"weapons\"\ntag = \"BLASTER\"\ngrid = { rows = 1, cols = 3, spacing = 1 }",
+    );
+    build(&mut s, &r).unwrap();
+    let sc = s.scenario().unwrap();
+    assert_eq!(sc.block(BlockKind::Weapons).len(), 3);
+    let first = sc.block(BlockKind::Weapons).entry(0).unwrap().to_vec();
+    let added = sc.block(BlockKind::Weapons).entry(2).unwrap().to_vec();
+    assert_eq!(sc.get(BlockKind::Weapons, 2, "name index").unwrap(), Value::Int(-1));
+    // Past the head (palette, name, flags, position, rotation, scale) it is
+    // the base's own, not zeroes.
+    assert_eq!(added[0x24..], first[0x24..]);
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+#[test]
 fn a_tag_picks_a_palette_entry_and_fields_are_set_by_name() {
     let d = dir("tag");
     let mut s = session(&d);

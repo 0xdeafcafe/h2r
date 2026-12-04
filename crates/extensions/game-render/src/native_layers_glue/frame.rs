@@ -546,7 +546,10 @@ fn supplied(layer: u8, engine: u8) -> Option<TargetRef> {
 /// Slot 9's layer 15: the structure's `world` parts (with their `keys`)
 /// and the objects' entries in the sorted list's order, entered in that
 /// order (the structure's records come before the objects' in the walk,
-/// `0x00044ac0`), one stage of runs.
+/// `0x00044ac0`), one stage of runs. The Halo 1 object parts sort in the
+/// same list by the same key; where one falls, the layer's stage is cut
+/// and the family's stage (`native_render::h1::objects::ObjectStage`)
+/// draws it there ([`pieces`]). Without one the layer is one stage.
 #[allow(clippy::too_many_arguments)]
 fn push_transparents(
     view: u8,
@@ -565,49 +568,125 @@ fn push_transparents(
         "one_frame: object transparents of another view"
     );
     keys.extend(objects.entries.iter().map(|e| e.key));
+    keys.extend(objects.h1.iter().map(|e| e.key));
     let order = transparent_order(&keys, camera);
-    let runs: Vec<LayerRun> = sorted_runs(&order, &world, objects.entries)
-        .into_iter()
-        .filter_map(|run| match run {
-            Sorted::World(parts) => Some(LayerRun::World(parts)),
-            Sorted::Objects(entries) => {
-                let draws: Vec<_> = entries
-                    .into_iter()
-                    .flat_map(|e| {
-                        let model = e.model;
-                        e.draws.into_iter().map(move |d| (model, d))
-                    })
-                    .collect();
-                (!draws.is_empty()).then_some(LayerRun::Objects(draws))
-            }
-        })
+    let entries = objects.entries.into_iter().map(Entry::Halo2)
+        .chain(objects.h1.into_iter().map(|e| Entry::Halo1(e.draw)))
         .collect();
-    if runs.is_empty() {
-        return;
+    let slot = SlotAt { slot: Slot::Transparents, view };
+    for piece in pieces(sorted_runs(&order, &world, entries)) {
+        let runs = match piece {
+            Piece::Halo1(draws) => {
+                let Some(shared) = objects.h1_objects.as_ref() else {
+                    render_bridge::gap::once("one_frame: halo 1 transparents queued without their parts");
+                    continue;
+                };
+                frame_builder().push(FrameOp::Stage {
+                    slot,
+                    stage: Box::new(native_render::h1::objects::ObjectStage {
+                        objects: Arc::clone(shared),
+                        draws,
+                        pass: native_render::passes::Pass::TransparentObjects,
+                    }),
+                });
+                continue;
+            }
+            Piece::Layer(runs) => runs,
+        };
+        let runs: Vec<LayerRun> = runs
+            .into_iter()
+            .filter_map(|run| match run {
+                Sorted::World(parts) => Some(LayerRun::World(parts)),
+                Sorted::Objects(entries) => {
+                    let draws: Vec<_> = entries
+                        .into_iter()
+                        .flat_map(|e| {
+                            let model = e.model;
+                            e.draws.into_iter().map(move |d| (model, d))
+                        })
+                        .collect();
+                    (!draws.is_empty()).then_some(LayerRun::Objects(draws))
+                }
+            })
+            .collect();
+        if runs.is_empty() {
+            continue;
+        }
+        frame_builder().push(FrameOp::Stage {
+            slot,
+            stage: Box::new(LayerViewPass {
+                ready: ready.clone(),
+                objects: objects.models.clone(),
+                texaccum: objects.texaccum,
+                layer: 15,
+                runs,
+                samples: samples.clone(),
+                fogs: fogs.clone(),
+                stencil: gfx::state::StencilState::default(),
+                copy_at: None,
+                camera: None,
+                token,
+                targets: targets.clone(),
+                engines: engines.clone(),
+                world_view,
+                objects_pass: native_render::passes::Pass::TransparentObjects,
+            }),
+        });
     }
-    frame_builder().push(FrameOp::Stage {
-        slot: SlotAt {
-            slot: Slot::Transparents,
-            view,
-        },
-        stage: Box::new(LayerViewPass {
-            ready,
-            objects: objects.models,
-            texaccum: objects.texaccum,
-            layer: 15,
-            runs,
-            samples,
-            fogs,
-            stencil: gfx::state::StencilState::default(),
-            copy_at: None,
-            camera: None,
-            token,
-            targets,
-            engines,
-            world_view,
-            objects_pass: native_render::passes::Pass::TransparentObjects,
-        }),
-    });
+}
+
+/// An object entry of the sorted list: Halo 2's (its layer-15 pass draws)
+/// or a Halo 1 part's (the family's draw).
+#[derive(Debug, PartialEq)]
+pub(crate) enum Entry<O, H> {
+    Halo2(O),
+    Halo1(H),
+}
+
+/// One stage of slot 9's layer 15: a run of the layer's own (structure
+/// parts and Halo 2 object entries), or the Halo 1 draws between them.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Piece<W, O, H> {
+    Layer(Vec<Sorted<W, O>>),
+    Halo1(Vec<H>),
+}
+
+/// The sorted list's runs cut where a Halo 1 entry falls: each stretch of
+/// structure runs and Halo 2 entries is one [`Piece::Layer`] (its runs as
+/// they were), each stretch of Halo 1 entries one [`Piece::Halo1`], in the
+/// list's order. A list without a Halo 1 entry is one piece of the runs
+/// given.
+pub(crate) fn pieces<W, O, H>(runs: Vec<Sorted<W, Entry<O, H>>>) -> Vec<Piece<W, O, H>> {
+    let mut out: Vec<Piece<W, O, H>> = Vec::new();
+    for run in runs {
+        match run {
+            Sorted::World(parts) => match out.last_mut() {
+                Some(Piece::Layer(layer)) => layer.push(Sorted::World(parts)),
+                _ => out.push(Piece::Layer(vec![Sorted::World(parts)])),
+            },
+            Sorted::Objects(entries) => {
+                // The run's first entry starts a run of its own, as it did.
+                let mut fresh = true;
+                for entry in entries {
+                    match entry {
+                        Entry::Halo2(o) => match out.last_mut() {
+                            Some(Piece::Layer(layer)) => match layer.last_mut() {
+                                Some(Sorted::Objects(run)) if !fresh => run.push(o),
+                                _ => layer.push(Sorted::Objects(vec![o])),
+                            },
+                            _ => out.push(Piece::Layer(vec![Sorted::Objects(vec![o])])),
+                        },
+                        Entry::Halo1(h) => match out.last_mut() {
+                            Some(Piece::Halo1(run)) => run.push(h),
+                            _ => out.push(Piece::Halo1(vec![h])),
+                        },
+                    }
+                    fresh = false;
+                }
+            }
+        }
+    }
+    out
 }
 
 /// One run of the sorted list: structure parts, or object entries.
@@ -698,6 +777,45 @@ mod tests {
                 Sorted::Objects(vec!["x"]),
                 Sorted::World(vec!['c', 'a']),
                 Sorted::Objects(vec!["y"]),
+            ]
+        );
+    }
+
+    /// Without a Halo 1 entry the layer is one stage of the runs as they
+    /// were: Halo 2's output is the same list.
+    #[test]
+    fn a_list_without_halo_1_entries_is_one_piece_of_its_runs() {
+        let world = ['a', 'b', 'c'];
+        let keys = [key(-1.0), key(-8.0), key(-3.0), key(-5.0), key(-0.5)];
+        let order = transparent_order(&keys, [0.0; 3]);
+        let plain = sorted_runs(&order, &world, vec!["x", "y"]);
+        let tagged = sorted_runs(&order, &world, vec![Entry::<_, ()>::Halo2("x"), Entry::Halo2("y")]);
+        let got = pieces(tagged);
+        assert_eq!(got.len(), 1);
+        let Piece::Layer(runs) = &got[0] else { panic!("{got:?}") };
+        assert_eq!(*runs, plain);
+    }
+
+    /// A Halo 1 transparent between a structure part and a Halo 2 object
+    /// part in depth draws between them: the layer's stage is cut there,
+    /// and the family's stage stands in the gap.
+    #[test]
+    fn a_halo_1_entry_cuts_the_layer_at_its_depth() {
+        let world = ['a', 'b'];
+        // a -1, b -8; Halo 2 x -5; Halo 1 h -3, g -6.
+        let keys = [key(-1.0), key(-8.0), key(-5.0), key(-3.0), key(-6.0)];
+        let order = transparent_order(&keys, [0.0; 3]);
+        assert_eq!(order, [1, 4, 2, 3, 0]);
+        let entries = vec![Entry::Halo2("x"), Entry::Halo1('h'), Entry::Halo1('g')];
+        let got = pieces(sorted_runs(&order, &world, entries));
+        assert_eq!(
+            got,
+            [
+                Piece::Layer(vec![Sorted::World(vec!['b'])]),
+                Piece::Halo1(vec!['g']),
+                Piece::Layer(vec![Sorted::Objects(vec!["x"])]),
+                Piece::Halo1(vec!['h']),
+                Piece::Layer(vec![Sorted::World(vec!['a'])]),
             ]
         );
     }

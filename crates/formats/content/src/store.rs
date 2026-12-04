@@ -39,6 +39,14 @@ pub fn tags_root(data_root: &Path) -> PathBuf {
     data_root.join("tags")
 }
 
+/// The Halo 1 weapon glyphs `h2 import halo1` draws from the weapons' models,
+/// `<data>/h1/weapon-glyphs.h1wg` (`font::h1_weapons::Set`'s file; the
+/// `glyphs` kit adds them to every font, docs/platform/input/button-icons.md,
+/// "Halo 1 weapon glyphs").
+pub fn h1_weapon_glyphs(data_root: &Path) -> PathBuf {
+    data_root.join("h1").join("weapon-glyphs.h1wg")
+}
+
 /// `<data>/maps`.
 pub fn maps_dir(data_root: &Path) -> PathBuf {
     data_root.join(MAPS_DIR)

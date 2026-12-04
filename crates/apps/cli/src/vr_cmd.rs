@@ -63,6 +63,9 @@ struct Options {
     /// `--range` with no `--level`: the range map is played ([`range_map`]),
     /// its level the base the map stands in for.
     range_map: bool,
+    /// The game variant the range map plays (`--game-variant`): Slayer with
+    /// no time limit or score to win ([`range_map::write_variant`]).
+    variant: Option<PathBuf>,
     no_adb: bool,
     data: Option<PathBuf>,
     /// Arguments for `h2 play`, in order (the disc among them).
@@ -102,6 +105,10 @@ impl Options {
             args.push("--level".into());
             args.push(level.clone());
         }
+        if let Some(variant) = &self.variant {
+            args.push("--game-variant".into());
+            args.push(variant.display().to_string());
+        }
         args
     }
 }
@@ -135,6 +142,15 @@ fn prepare_range_map(opts: &mut Options, data: &Path) {
             // own; the build's workers are idle.
             unsafe { std::env::set_var("H2_MAP_DIR", &s.dir) };
             opts.level = Some(s.level);
+            // A variant the caller gave wins; else the round never ends.
+            if !opts.play.iter().any(|a| a == "--game-variant") {
+                match range_map::write_variant(&s.dir) {
+                    Ok(file) => opts.variant = Some(file),
+                    Err(e) => eprintln!(
+                        "h2 vr: the range's game variant was not written ({e:#}); Slayer ends on its time limit"
+                    ),
+                }
+            }
         }
         Err(e) => {
             eprintln!(

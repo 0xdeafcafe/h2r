@@ -52,7 +52,10 @@ pub fn rewrite(set: &workspace::GameSet, icons: Option<Arc<game::icons::Icons>>)
     workspace::serve::rewrite(
         set.loaded().into(),
         workspace::serve::strict(set),
-        workspace::KitInputs { cards: None, icons },
+        workspace::KitInputs {
+            icons,
+            ..Default::default()
+        },
     )
 }
 

@@ -81,8 +81,9 @@ order (`script::BLOCKS`):
   contains, case-insensitive, sorted by path);
 - a cleared block's entries are reused for its placements (the base's
   other fields kept), the rest removed from the end; more are added as
-  copies of entry 0 (starting locations, flags, netgame items) or as zeroed
-  entries (objects, so a copy carries no scenario object name). Adding past
+  copies of entry 0 (starting locations, flags, netgame items, and objects,
+  whose copy keeps the tail but takes name index -1, so it carries no
+  scenario object name). Adding past
   the base's size needs `allow_growth`, as in the editor.
 
 ## Interfaces

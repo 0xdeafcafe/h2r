@@ -61,6 +61,10 @@ pub(crate) struct StageGame {
     pub holds: bool,
     /// Whether a spawned object is found by a world query.
     pub finds: bool,
+    /// The clips the invented object's graph has.
+    pub clips: Vec<&'static str>,
+    /// The tick the invented game is at after steps.
+    pub ticks: u64,
     captures: u64,
 }
 
@@ -79,6 +83,8 @@ impl StageGame {
             ],
             holds: true,
             finds: true,
+            clips: vec!["idle", "open"],
+            ticks: 91,
             captures: 0,
         }
     }
@@ -151,6 +157,27 @@ impl crate::play::stage::Link for StageGame {
                 json!({"total": total, "objects": vec![json!({"pos": params["near"]["point"]}); total as usize]})
             }
             "sim.give" => json!({"held": self.holds, "mode": 2}),
+            "session.step" => {
+                self.ticks += params["ticks"].as_u64().unwrap_or(1);
+                json!({"at": {"tick": self.ticks, "paused": true}})
+            }
+            "world.object.animate" => {
+                let name = params["animation"].as_str().unwrap_or_default();
+                if !self.clips.contains(&name) {
+                    return Err(format!("world.object.animate: no animation {name} in the graph"));
+                }
+                json!({"object": params["id"], "graph": "0xe1000003", "animation": name,
+                       "index": 4, "frames": 30, "frame": 0, "session": 1})
+            }
+            "probe.weapon" => json!({"rows": params["ticks"], "shots": 3}),
+            "world.object" => {
+                json!({"at": {"tick": self.ticks}, "object": {
+                    "pos": [3.0, 0.0, 0.1 * self.ticks as f64],
+                    "velocity": [0.0, 0.0, 0.1],
+                    "functions": {"open": 0.5},
+                    "nodes": [{"name": "root"}, {"name": "door", "rot": [0, 0, 1, 0]}],
+                }})
+            }
             "audio.meter" => match params["play"].as_str() {
                 Some(clip) => {
                     let peak = -9.0 + self.gain_db;

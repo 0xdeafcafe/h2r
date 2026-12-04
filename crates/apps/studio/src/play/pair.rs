@@ -402,6 +402,9 @@ pub struct Bridge {
     /// Left by `tag.open`: the tag to stand (and, for a sound, play) in
     /// the own game, taken once a frame.
     pub opened: Option<map::TagId>,
+    /// Left by `tag.open {bay, pad, yaw}`: where on the stage the subject
+    /// stands instead of the flat bay's subject pad.
+    pub stand: Option<crate::app::subject::Scene>,
     /// The Engine bench's passes and timing (`play::engine`).
     pub engine: super::engine::Engine,
     /// Inspect's pick, speed and step (`play::inspect`).
@@ -451,6 +454,7 @@ impl Default for Bridge {
             scene: crate::app::subject::Scene::Nowhere,
             subject: Value::Null,
             opened: None,
+            stand: None,
             engine: Default::default(),
             inspect: Default::default(),
         }

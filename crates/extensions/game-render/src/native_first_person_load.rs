@@ -515,6 +515,9 @@ fn load_model(opened: &mut Opened, definition: u32) -> Result<CpuModel, load::Er
                 first_subpart: p.first_subpart as i16,
                 subpart_count: p.subpart_count as i16,
                 size: u32::from_le_bytes(p.raw[0x2c..0x30].try_into().expect("mode part is 0x48 bytes")),
+                // A Halo 1 shader is never read as a `shad` by the walk.
+                native: geometry.materials.get(usize::from(p.material))
+                    .is_some_and(|m| crate::native_objects_glue::is_halo1(&opened.lib, m.shader.id)),
             }).collect(),
         }).collect(),
         lit: input,
