@@ -351,6 +351,66 @@ impl Stage for LayerViewPass {
         layer_samples(&self.targets, self.texaccum.is_some(), self.accumulates())
     }
 
+    /// Both eyes in one multiview pass (docs/rewrites/native-render/stereo-single-pass.md)
+    /// when nothing the layer draws reads the eye's own: no render target,
+    /// no accumulation target, no copy of the view or the scene, no
+    /// snapshot, no march of the reflections' copies. The structure's
+    /// passes read their view registers from the eye block
+    /// (`FogProgram::compile`) and the object draws as the objects stage's
+    /// do (`LitObjects::stereo_ready`), under Dynamic lighting when the
+    /// run's world stage wrote the sun's block for both eyes. Every pass
+    /// needs its multiview pipeline made; until then the eyes are walked
+    /// apart.
+    fn stereo(
+        &mut self, device: &wgpu::Device, (color, depth): (wgpu::TextureFormat, wgpu::TextureFormat),
+        lighting: native_render::lighting::Lighting, _sharp_shadows: bool,
+    ) -> bool {
+        if self.runs.is_empty()
+            || self.texaccum.is_some()
+            || self.copy_at.is_some()
+            || self.marches()
+            || self.samples_view()
+            || !self.samples().is_empty()
+        {
+            return false;
+        }
+        let _multiview = native_render::program::multiview_scope();
+        if self.world_runs().next().is_some() {
+            let Some(ready) = self.ready.as_ref() else { return false };
+            let mut guard = ready.gpu();
+            let Some(gpu) = guard.as_mut() else { return false };
+            let bound = gpu.layer(self.layer).is_some_and(|set| {
+                self.world_runs().flatten().all(|&(owner, part)| set.draws_part(owner, part))
+            });
+            if !bound || !gpu.prewarm_layer(self.layer, device, color, depth, &self.stencil) {
+                return false;
+            }
+        }
+        if self.object_draws().next().is_some() {
+            let sun_unshared = lighting == native_render::lighting::Lighting::Dynamic
+                && !native_render::stereo::single_pass::sun_block_stereo();
+            let Some(models) = self.objects.as_ref().filter(|_| !sun_unshared) else { return false };
+            let mut lit = models.lit().lock().unwrap_or_else(|e| e.into_inner());
+            let Some(lit) = lit.as_mut() else { return false };
+            for run in &self.runs {
+                if let LayerRun::Objects(draws) = run
+                    && !(lit.stereo_ready(draws) && lit.prewarm_draws(device, color, depth, draws))
+                {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    /// [`Self::record`] for both eyes: the same draws, by the multiview
+    /// pipelines in the passes drawn on the two-layer targets, the
+    /// structure culled once against both eyes' cover with no pyramid.
+    fn record_stereo(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
+        let _multiview = native_render::program::multiview_scope();
+        self.record(t, view)
+    }
+
     /// The layer's draws appended to the pass open on these attachments,
     /// run by run in the list's order; a layer that samples the view or
     /// culls on the GPU as commands ([`LayerViewPass::encoded`]).
@@ -439,6 +499,7 @@ pub(crate) fn layer_segments(units: impl IntoIterator<Item = (bool, bool)>) -> V
 /// stored.
 fn load_pass<'a>(
     encoder: &'a mut wgpu::CommandEncoder, color: &'a wgpu::TextureView, depth: &'a wgpu::TextureView, stencil: bool,
+    multiview: Option<std::num::NonZeroU32>,
 ) -> wgpu::RenderPass<'a> {
     fn keep<V>() -> wgpu::Operations<V> {
         wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }
@@ -458,7 +519,7 @@ fn load_pass<'a>(
         }),
         timestamp_writes: gfx::timing::pass_stamps("native layer segment").render(),
         occlusion_query_set: None,
-        multiview_mask: None,
+        multiview_mask: multiview,
     })
 }
 
@@ -741,6 +802,9 @@ impl LayerViewPass {
         let stencil = t.depth_format.has_stencil_aspect();
         let device = t.device.clone();
         let copy = copy.map(|c| (c.from, c.to, c.extent));
+        // Both eyes in one multiview pass: the commands run after the
+        // stage's record, so the scope's answer is taken now.
+        let multiview = native_render::program::drawing_multiview().then_some(native_render::stereo::single_pass::MULTIVIEW_MASK);
         let commands = move |encoder: &mut wgpu::CommandEncoder| {
             for (src, at, dst, offset, len) in &writes {
                 encoder.copy_buffer_to_buffer(src, *at, dst, *offset, *len);
@@ -758,7 +822,7 @@ impl LayerViewPass {
                 if *copies_target && let Some(structure) = &structure {
                     structure.record(&device, encoder);
                 }
-                let mut pass = load_pass(encoder, &color, &depth, stencil);
+                let mut pass = load_pass(encoder, &color, &depth, stencil, multiview);
                 // Checked when the packets were made: every pipeline
                 // built, no counted draw.
                 let _ = gfx::renderer::encode_in_pass(&mut pass, packets);

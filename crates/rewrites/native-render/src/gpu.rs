@@ -1338,6 +1338,12 @@ impl GpuWorld {
         occlusion: Option<(&wgpu::Texture, &RenderCamera, PassViewport, u64)>,
         sampled: &HashMap<u8, wgpu::TextureView>,
     ) -> Result<(Vec<gfx::external::ExternalDraws>, GuestDispatch), &'static str> {
+        // A multiview run draws both eyes (docs/rewrites/native-render/stereo-single-pass.md):
+        // its cull keeps what either shows, and no eye's pyramid is read.
+        let stereo = crate::program::drawing_multiview();
+        let covered = if stereo { crate::immersive::stereo_cull_camera(*camera) } else { *camera };
+        let camera = &covered;
+        let occlusion = occlusion.filter(|_| !stereo);
         let Self { layers, packet_pipelines, program_vertices, indices, part_slots, layer_cull, guest_cull, world, .. } = self;
         let set = layers.get_mut(&layer).ok_or("layer materials unavailable")?;
         for selected in runs {

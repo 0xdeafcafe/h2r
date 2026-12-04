@@ -421,6 +421,30 @@ impl Stage for DecalPass {
         "decals"
     }
 
+    /// Both eyes in one multiview pass (docs/rewrites/native-render/stereo-single-pass.md)
+    /// when every item's program has its `vs_stereo` entry: a decal
+    /// samples only its own bitmap, so the eyes differ in the view
+    /// registers the eye block carries.
+    fn stereo(
+        &mut self, device: &wgpu::Device, _formats: (wgpu::TextureFormat, wgpu::TextureFormat),
+        _lighting: native_render::lighting::Lighting, _sharp_shadows: bool,
+    ) -> bool {
+        if self.draws.is_empty() || !native_render::stereo::single_pass::multiview(device) {
+            return false;
+        }
+        let mut caches = self.caches.lock().unwrap_or_else(|e| e.into_inner());
+        let cache = caches.entry(device.clone()).or_default();
+        self.draws.iter().all(|draw| cache.stereo_ready(device, &draw.prepared.shader))
+    }
+
+    /// [`Self::record`] for both eyes: the same packets, drawn by the
+    /// multiview pipelines in the pass the frame graph opens on the
+    /// two-layer targets.
+    fn record_stereo(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
+        let _multiview = native_render::program::multiview_scope();
+        self.record(t, view)
+    }
+
     /// The items' packets appended to the pass open on these attachments,
     /// from the cache's program and pipeline.
     fn record(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {

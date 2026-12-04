@@ -351,12 +351,20 @@ fn vertex_attributes(packed: u32) -> [wgpu::VertexAttribute; 2] {
     ]
 }
 
+/// The program's module text, its `vs_stereo` and `fs_stereo` entries
+/// when it is translated for both eyes of a multiview pass (`stereo`,
+/// docs/rewrites/native-render/stereo-single-pass.md; `None` when the
+/// module has no stereo entry), whether it samples stage 0 and whether it
+/// discards.
+type Translated = (String, Option<String>, bool, bool);
+
 fn translate_program(
     microcode: &[u8],
     provided_inputs: u16,
     def: &PixelShaderDef,
     options: &PixelOptions,
-) -> Result<(String, bool, bool), &'static str> {
+    stereo: bool,
+) -> Result<Translated, &'static str> {
     check_combiner_state(def)?;
     let program = vsh::Program::parse(microcode).map_err(|_| "vertex program")?;
     packed_location(provided_inputs)?;
@@ -368,6 +376,7 @@ fn translate_program(
         &VertexOptions {
             provided_inputs,
             flat_shading: options.flat_shading,
+            stereo_rows: if stereo { program::VIEW_CONSTANTS as u8 } else { 0 },
             ..Default::default()
         },
     )
@@ -382,8 +391,20 @@ fn translate_program(
     {
         return Err("pixel translation");
     }
-    let wgsl = shaders::link(&vs, &ps).map_err(|_| "shader link")?;
-    Ok((wgsl, ps.textures[0].is_some(), ps.discards))
+    let mut wgsl = shaders::link(&vs, &ps).map_err(|_| "shader link")?;
+    // The fragment reads its eye too: `fs_stereo` beside the vertex entry,
+    // or no stereo program at all.
+    let mut stereo_entry = vs.stereo_entry.clone();
+    if let Some(entry) = stereo_entry.as_mut() {
+        match program::stereo_fragment(&wgsl) {
+            Some((mono, multiview)) => {
+                wgsl = mono;
+                entry.push_str(&multiview);
+            }
+            None => stereo_entry = None,
+        }
+    }
+    Ok((wgsl, stereo_entry, ps.textures[0].is_some(), ps.discards))
 }
 
 fn compile(
@@ -394,11 +415,12 @@ fn compile(
     check_state(mode, &shader.render, &shader.extras)?;
     let caps = Capabilities::from_features(device.features());
     let options = pixel_options(shader, caps);
-    let (wgsl, sampled, _) = translate_program(
+    let (wgsl, _, sampled, _) = translate_program(
         &shader.microcode,
         shader.provided_inputs,
         &shader.combiner,
         &options,
+        false,
     )?;
     let module = crate::shader_cache::module(device, "native decal program", &wgsl).ok_or("shader validation")?;
     let uniform = |binding| program::uniform_entry(binding, wgpu::ShaderStages::VERTEX_FRAGMENT);
@@ -741,6 +763,12 @@ struct CachedProgram {
     id: ShaderId,
     module: wgpu::ShaderModule,
     layout: wgpu::PipelineLayout,
+    /// The uniforms group's layout the program's pipelines take: the
+    /// vertex and pixel blocks, and the eye block for a stereo program.
+    uniforms: wgpu::BindGroupLayout,
+    /// The module has the `vs_stereo` entry on this device: its multiview
+    /// pipelines can be made, and its group binds the eye block.
+    stereo: bool,
     textures: wgpu::BindGroupLayout,
     /// The group of a program that samples nothing.
     unsampled: Option<wgpu::BindGroup>,
@@ -782,6 +810,8 @@ pub struct PacketTarget<'a> {
 /// texture group lasts while draws use it ([`crate::texture_groups`]).
 pub struct DecalCache {
     uniforms: Option<wgpu::BindGroupLayout>,
+    /// [`Self::uniforms`] with the eye block, for a stereo program.
+    stereo_uniforms: Option<wgpu::BindGroupLayout>,
     programs: HashMap<ProgramKey, Result<Arc<CachedProgram>, &'static str>>,
     pipelines: HashMap<PipelineKey, CachedPipeline>,
     samplers: HashMap<SamplerKey, wgpu::Sampler>,
@@ -793,6 +823,7 @@ impl Default for DecalCache {
     fn default() -> Self {
         Self {
             uniforms: None,
+            stereo_uniforms: None,
             programs: HashMap::new(),
             pipelines: HashMap::new(),
             samplers: HashMap::new(),
@@ -830,16 +861,30 @@ impl DecalCache {
             .uniforms
             .get_or_insert_with(|| crate::light_gpu::uniforms_layout(device))
             .clone();
+        let stereo_uniforms = self
+            .stereo_uniforms
+            .get_or_insert_with(|| crate::light_gpu::stereo_uniforms_layout(device))
+            .clone();
         self.created.programs += 1;
         let made = build_program(
             device,
             &key,
-            &uniforms,
+            (&uniforms, &stereo_uniforms),
             ShaderId(u32::MAX - 2 - self.created.programs as u32),
         )
         .map(Arc::new);
         self.programs.insert(key, made.clone());
         made
+    }
+
+    /// Whether `shader`'s program draws both eyes in one multiview pass
+    /// (docs/rewrites/native-render/stereo-single-pass.md): the device
+    /// draws multiview and the program has its `vs_stereo` entry. Makes
+    /// the program, as its first draw would.
+    pub fn stereo_ready(&mut self, device: &wgpu::Device, shader: &ShaderSnapshot) -> bool {
+        let caps = Capabilities::from_features(device.features());
+        let key = program_key(shader, pixel_options(shader, caps));
+        self.program(device, key).is_ok_and(|p| p.stereo)
     }
 
     /// One packet per clip rectangle for the D3D pass open on the
@@ -875,20 +920,13 @@ impl DecalCache {
         let depth = depth_state(&shader.render, shader.w_buffered, t.depth_format);
         let options = pixel_options(shader, caps);
         let border = options.border[0];
-        let mut combiner = shader.combiner.clone();
-        combiner.constant0 = [0; 8];
-        combiner.constant1 = [0; 8];
-        combiner.final_constant0 = 0;
-        combiner.final_constant1 = 0;
-        let program = self.program(
-            device,
-            ProgramKey {
-                microcode: shader.microcode.clone(),
-                provided_inputs: shader.provided_inputs,
-                combiner,
-                options,
-            },
-        )?;
+        let program = self.program(device, program_key(shader, options))?;
+        // Both eyes in one multiview pass ([`crate::program::multiview_scope`]):
+        // only a program with its `vs_stereo` entry has the pipeline.
+        let multiview = program::drawing_multiview();
+        if multiview && !program.stereo {
+            return Err("stereo program");
+        }
         let color_target = wgpu::ColorTargetState {
             format: t.color_format,
             blend: gfx::translate::blend_state(&shader.render),
@@ -905,7 +943,7 @@ impl DecalCache {
             depth_stencil: Some(depth),
             color_target,
             samples: 1,
-            multiview: false,
+            multiview,
         };
         let pipeline = match self.pipelines.get(&described) {
             Some(found) => found.clone(),
@@ -970,14 +1008,17 @@ impl DecalCache {
             clip,
             reference,
         );
-        let layout = self.uniforms.as_ref().ok_or("uniforms layout")?;
+        // A stereo program's group binds the device's eye block, which only
+        // its `vs_stereo` reads.
+        let eyes = program.stereo.then(|| crate::stereo::single_pass::eye_buffer(device));
         let run = uploads
-            .uniform_run(
+            .uniform_run_with(
                 device,
                 queue,
-                layout,
+                &program.uniforms,
                 [VertexUniforms::SIZE, PixelUniforms::SIZE],
                 1,
+                eyes.as_ref().map(|b| (crate::stereo::single_pass::EYE_VIEWS_BINDING, b)),
                 |_, v, p| {
                     vertex.write_bytes(v);
                     pixel.write_bytes(p);
@@ -1019,19 +1060,45 @@ impl DecalCache {
     }
 }
 
+/// What `shader`'s program is made from (the combiner's constants are
+/// uniforms, not part of the translation), with `options` its pixel options.
+fn program_key(shader: &ShaderSnapshot, options: PixelOptions) -> ProgramKey {
+    let mut combiner = shader.combiner.clone();
+    combiner.constant0 = [0; 8];
+    combiner.constant1 = [0; 8];
+    combiner.final_constant0 = 0;
+    combiner.final_constant1 = 0;
+    ProgramKey {
+        microcode: shader.microcode.clone(),
+        provided_inputs: shader.provided_inputs,
+        combiner,
+        options,
+    }
+}
+
+/// `uniforms` is the group layout of a mono program and the stereo one's
+/// beside it ([`crate::light_gpu::stereo_uniforms_layout`]): the program
+/// takes the second when it is translated for both eyes.
 fn build_program(
     device: &wgpu::Device,
     key: &ProgramKey,
-    uniforms: &wgpu::BindGroupLayout,
+    (uniforms, stereo_uniforms): (&wgpu::BindGroupLayout, &wgpu::BindGroupLayout),
     id: ShaderId,
 ) -> Result<CachedProgram, &'static str> {
-    let (wgsl, sampled, discards) = translate_program(
+    // Where the device draws multiview the program has a `vs_stereo` entry
+    // (docs/rewrites/native-render/stereo-single-pass.md); otherwise it is
+    // the mono program it always was.
+    let (wgsl, stereo_entry, sampled, discards) = translate_program(
         &key.microcode,
         key.provided_inputs,
         &key.combiner,
         &key.options,
+        crate::stereo::single_pass::multiview(device),
     )?;
-    let module = crate::shader_cache::module(device, "native decal program", &wgsl).ok_or("shader validation")?;
+    let stereo = stereo_entry.is_some();
+    let source = crate::stereo::single_pass::program_source(device, &wgsl, stereo_entry.as_deref());
+    let module = crate::shader_cache::module(device, "native decal program", &source).ok_or("shader validation")?;
+    let uniforms = if stereo { stereo_uniforms } else { uniforms };
     let entries: Vec<_> = if sampled {
         vec![
             wgpu::BindGroupLayoutEntry {
@@ -1077,6 +1144,8 @@ fn build_program(
         id,
         module,
         layout,
+        uniforms: uniforms.clone(),
+        stereo: stereo && crate::stereo::single_pass::multiview(device),
         textures,
         unsampled,
         sampled,
@@ -1099,7 +1168,7 @@ fn decal_pipeline(
                 layout: Some(&program.layout),
                 vertex: wgpu::VertexState {
                     module: &program.module,
-                    entry_point: Some("vs_main"),
+                    entry_point: Some(if key.multiview { gfx::pipeline::STEREO_VS_ENTRY } else { "vs_main" }),
                     compilation_options: Default::default(),
                     buffers: &[Some(wgpu::VertexBufferLayout {
                         array_stride: std::mem::size_of::<Vertex>() as u64,
@@ -1112,11 +1181,11 @@ fn decal_pipeline(
                 multisample: wgpu::MultisampleState::default(),
                 fragment: Some(wgpu::FragmentState {
                     module: &program.module,
-                    entry_point: Some("fs_main"),
+                    entry_point: Some(if key.multiview { gfx::pipeline::STEREO_FS_ENTRY } else { "fs_main" }),
                     compilation_options: Default::default(),
                     targets: &[Some(key.color_target.clone())],
                 }),
-                multiview_mask: None,
+                multiview_mask: key.multiview.then_some(gfx::pipeline::MULTIVIEW_MASK),
                 cache: None,
             },
         )

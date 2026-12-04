@@ -122,7 +122,8 @@ pub fn supply_of(stage: Stage) -> Option<Supply> {
 /// The water materials the native pass draws, their parts' index ranges,
 /// and the copy of the bound colour the view stages sample.
 pub struct WaterSet {
-    ready_formats: HashSet<(wgpu::TextureFormat, wgpu::TextureFormat)>,
+    /// As `FogSet::ready_formats`: the formats and whether multiview.
+    ready_formats: HashSet<(wgpu::TextureFormat, wgpu::TextureFormat, bool)>,
     materials: HashMap<u16, WaterMaterial>,
     /// Each water part, by owner and part index: its index range,
     /// lightmap page and material.
@@ -289,7 +290,8 @@ impl WaterSet {
     pub(crate) fn prepare_pipelines(
         &mut self, device: &wgpu::Device, color: wgpu::TextureFormat, depth: wgpu::TextureFormat, usage: PipelineUse,
     ) -> bool {
-        if self.ready_formats.contains(&(color, depth)) { return true; }
+        let multiview = crate::program::drawing_multiview();
+        if self.ready_formats.contains(&(color, depth, multiview)) { return true; }
         let stencil = wgpu::StencilState::default();
         let met = crate::fog_gpu::met_culls(self.materials.values().flat_map(|m| m.passes.iter().map(|(g, state, _)| (g, state))));
         let mut ready = true;
@@ -306,7 +308,7 @@ impl WaterSet {
         // Only an admission check observes the frame boundary. Direct rendering
         // can use a pipeline as soon as the compiler finishes.
         if ready && matches!(usage, PipelineUse::Preflight) {
-            self.ready_formats.insert((color, depth));
+            self.ready_formats.insert((color, depth, multiview));
         }
         ready
     }

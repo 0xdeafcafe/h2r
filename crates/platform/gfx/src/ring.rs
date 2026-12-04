@@ -390,7 +390,20 @@ impl SubmissionUploads {
     /// submission. A pooled backing buffer keeps its bind group across submissions.
     pub fn uniform_run(
         &self, device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout,
-        sizes: [usize; 2], count: usize, mut fill: impl FnMut(usize, &mut [u8], &mut [u8]),
+        sizes: [usize; 2], count: usize, fill: impl FnMut(usize, &mut [u8], &mut [u8]),
+    ) -> Option<UniformRun> {
+        self.uniform_run_with(device, queue, layout, sizes, count, None, fill)
+    }
+
+    /// [`Self::uniform_run`] whose group also binds `extra`, a whole buffer
+    /// at its binding, the same for every draw of the run (the stereo eye
+    /// block, docs/rewrites/native-render/stereo-single-pass.md). `layout`
+    /// declares that binding exactly when `extra` is given.
+    #[allow(clippy::too_many_arguments)]
+    pub fn uniform_run_with(
+        &self, device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout,
+        sizes: [usize; 2], count: usize, extra: Option<(u32, &wgpu::Buffer)>,
+        mut fill: impl FnMut(usize, &mut [u8], &mut [u8]),
     ) -> Option<UniformRun> {
         let limits = device.limits();
         if count == 0 || sizes.iter().any(|&n| n == 0 || n as u64 > limits.max_uniform_buffer_binding_size) {
@@ -427,9 +440,13 @@ impl SubmissionUploads {
                     size: wgpu::BufferSize::new(sizes[binding as usize] as u64),
                 }),
             };
+            let mut entries = vec![entry(0), entry(1)];
+            if let Some((binding, buffer)) = extra {
+                entries.push(wgpu::BindGroupEntry { binding, resource: buffer.as_entire_binding() });
+            }
             let group = crate::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
                 label: Some("native submission uniforms"), layout,
-                entries: &[entry(0), entry(1)],
+                entries: &entries,
             });
             // A ring can serve interleaved object and world programs. Bound the
             // retired layouts retained when maps or renderers change.

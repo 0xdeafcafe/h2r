@@ -748,3 +748,306 @@ fn a_dynamic_lit_world_draw_in_stereo_equals_two_single_eye_draws() {
     }
     assert!(stereo[0] != stereo[1], "the eyes are 2 units apart: the shadow stands on different texels");
 }
+
+// A decal and a fog draw (`native_decals_glue::DecalPass`, `FogViewPass`):
+// each recorded as the frame graph records it, its packets drawn for both
+// eyes by one multiview pass on a two-layer target (`program::multiview_scope`
+// held as the packets are made, the eye block holding both eyes' rows) and
+// for each eye alone as the per-eye walk draws them (that eye's rows in the
+// view registers).
+
+const PACKET_DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+
+/// `packets` drawn in one pass over cleared `colour` and `depth` (both eyes'
+/// layers when `multiview`), the arena's front writes submitted first.
+fn draw_packets(
+    ctx: &gfx::GfxContext,
+    arena: &gfx::ring::SubmissionUploads,
+    packets: &[gfx::RecordedDraw],
+    colour: &wgpu::TextureView,
+    depth: &wgpu::TextureView,
+    multiview: bool,
+) {
+    let mut encoder = ctx.device.create_command_encoder(&Default::default());
+    {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: None,
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: colour,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: depth,
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: multiview.then_some(MULTIVIEW_MASK),
+        });
+        gfx::renderer::encode_in_pass(&mut pass, packets).expect("the packets draw");
+    }
+    let front = arena.upload_commands(&ctx.queue);
+    ctx.queue.submit(front.into_iter().chain([encoder.finish()]));
+}
+
+/// Each eye's layer is texel for texel its mono draw, drew something, and
+/// the eyes differ.
+fn assert_packets_stereo_equals_mono(what: &str, (stereo, mono): ([Vec<u8>; 2], [Vec<u8>; 2])) {
+    let black = [0u8, 0, 0, 255];
+    for eye in 0..2 {
+        assert!(stereo[eye] == mono[eye], "{what}, eye {eye}: the stereo layer differs from the eye drawn alone");
+        assert!(stereo[eye].chunks_exact(4).any(|p| p != black), "{what}, eye {eye}: something is drawn");
+    }
+    assert!(stereo[0] != stereo[1], "{what}: each eye's rows place the draw apart");
+}
+
+/// Both eyes' view registers for the decal: `c[0]` the shift the decal's
+/// vertex program adds to its window position, in guest pixels, the left
+/// eye's left and the right's right.
+fn decal_eyes() -> EyeViews {
+    let eye = |shift: f32| {
+        let mut rows = [[0.0f32; 4]; VIEW_CONSTANTS];
+        rows[0] = [shift, 0.0, 0.0, 0.0];
+        rows
+    };
+    EyeViews([eye(-6.0), eye(6.0)])
+}
+
+/// An opaque decal over `[10, 22] x [8, 24]`, its vertex program placing
+/// `v0 + c[0]`.
+fn shifted_decal() -> native_render::decal_gpu::Prepared {
+    use gfx::state::{ColorWriteMask, DepthBufferMode, RenderState, TextureStageState};
+    use native_render::decal::{Mode, Vertex};
+    use native_render::decal_gpu::{ClipRect, Prepared, ShaderSnapshot, StageExtras};
+    use shaders::psh;
+    use shaders::vsh::encode::{Inst, Operand as O, program};
+    use shaders::vsh::{self, VertexUniforms};
+    let render = RenderState {
+        color_write: ColorWriteMask::from_xbox(0x0001_0101),
+        depth_mode: DepthBufferMode::Disabled,
+        cull_mode: gfx::state::CullMode::None,
+        ..Default::default()
+    };
+    let combiner = psh::PixelShaderDef {
+        final_inputs_abcd: psh::bits::REG_V0 as u32,
+        final_inputs_efg: ((psh::bits::REG_V0 | psh::bits::CHAN_ALPHA) as u32) << 8,
+        ..Default::default()
+    };
+    let insts = [
+        Inst::mac(vsh::MacOp::Add, Some(O::v(0)), None, Some(O::c(0))).to_out(false, vsh::OutReg::Pos, 15),
+        Inst::mac(vsh::MacOp::Mov, Some(O::v(9)), None, None).to_out(false, vsh::OutReg::D0, 15),
+    ];
+    let vertex = VertexUniforms { surface: [SIZE as f32; 2], z_max: 1.0, ..Default::default() };
+    let corners = [[10.0, 8.0], [22.0, 8.0], [22.0, 24.0], [10.0, 24.0]];
+    Prepared {
+        mode: Mode::Opaque,
+        vertices: corners.map(|[x, y]| Vertex { position: [x, y, 0.5], diffuse: [1.0, 0.5, 0.25] }).to_vec(),
+        shader: ShaderSnapshot {
+            render,
+            stages: std::array::from_fn(|n| TextureStageState::default_for_stage(n as u32)),
+            extras: [StageExtras::default(); 4],
+            combiner,
+            microcode: program(&insts),
+            provided_inputs: 1 | (1 << 9),
+            two_sided_lighting: false,
+            stipple: None,
+            vertex,
+            w_buffered: false,
+            integer_depth: true,
+            tex_scale: None,
+        },
+        clips: vec![ClipRect { x: 0, y: 0, width: SIZE, height: SIZE }],
+        reference: None,
+    }
+}
+
+/// A decal draw: the program as the decal cache translates it for a device
+/// that draws multiview, drawn for both eyes by its multiview pipeline
+/// (`vs_stereo` reading `c[0]` from the eye block) and for each eye alone
+/// with that eye's `c[0]` in its vertex uniforms.
+#[test]
+fn a_decal_draw_in_stereo_equals_two_single_eye_draws() {
+    use gfx::external::TargetCopy;
+    use native_render::decal_gpu::{DecalCache, DecalClip, PacketTarget};
+    use native_render::stereo::single_pass::write_eyes;
+    let Some(ctx) = context() else { return };
+    let eyes = decal_eyes();
+    let pool = gfx::ring::UploadPool::default();
+    let mut cache = DecalCache::default();
+    let clip = DecalClip { range: [0.0, 1.0], clamp: false, w_buffered: Some(false) };
+    let target = PacketTarget {
+        color_format: COLOR,
+        depth_format: PACKET_DEPTH,
+        guest_size: (SIZE, SIZE),
+        size: (SIZE, SIZE),
+        z_scale: 1.0,
+        stage0: None,
+        copy: TargetCopy::Display,
+    };
+    let prepared = shifted_decal();
+    assert!(cache.stereo_ready(&ctx.device, &prepared.shader), "a decal program has its stereo entry on a multiview device");
+
+    // The multiview pass.
+    let arena = pool.begin();
+    let packets = {
+        let _multiview = native_render::program::multiview_scope();
+        cache
+            .draws(&ctx.device, &ctx.queue, &arena, &prepared, clip, &target)
+            .expect("the decal draws")
+            .expect("something to draw")
+            .0
+    };
+    write_eyes(&ctx.device, &ctx.queue, &eyes);
+    let colour = Layered::new(&ctx.device, "stereo decal colour", (SIZE, SIZE), COLOR);
+    let depth = Layered::new(&ctx.device, "stereo decal depth", (SIZE, SIZE), PACKET_DEPTH);
+    draw_packets(&ctx, &arena, &packets, &colour.array, &depth.array, true);
+    let stereo = [read_layer(&ctx, &colour, 0), read_layer(&ctx, &colour, 1)];
+
+    // Each eye alone: its row in the view registers, as the walk stages them.
+    let mono = [0usize, 1].map(|eye| {
+        let mut prepared = shifted_decal();
+        prepared.shader.vertex.constants[0] = eyes.0[eye][0];
+        let arena = pool.begin();
+        let packets = cache
+            .draws(&ctx.device, &ctx.queue, &arena, &prepared, clip, &target)
+            .expect("the decal draws")
+            .expect("something to draw")
+            .0;
+        let target = single(&ctx);
+        let depth = Layered::new(&ctx.device, "mono decal depth", (SIZE, SIZE), PACKET_DEPTH);
+        draw_packets(&ctx, &arena, &packets, &target.create_view(&Default::default()), &depth.layers[0], false);
+        read(&ctx, &target)
+    });
+    // The left eye's decal spans x 4..16 and the right's 16..28.
+    let (left_x, right_x, y) = (8, 24, SIZE / 2);
+    let black = [0, 0, 0, 255];
+    assert_ne!(pixel(&stereo[0], left_x, y), black, "the left eye's decal is left of centre");
+    assert_eq!(pixel(&stereo[0], right_x, y), black, "nothing right of centre in the left eye");
+    assert_ne!(pixel(&stereo[1], right_x, y), black, "the right eye's decal is right of centre");
+    assert_eq!(pixel(&stereo[1], left_x, y), black, "nothing left of centre in the right eye");
+    assert_packets_stereo_equals_mono("decal", (stereo, mono));
+}
+
+/// Both eyes' view registers for the fog: `c[0..3]` the rows into a 32
+/// pixel window, the wall at x = 10 a 10 pixel square centred 5 pixels
+/// left of centre for the left eye and 5 right for the right.
+fn fog_eyes() -> EyeViews {
+    let eye = |shift: f32| {
+        let mut rows = [[0.0f32; 4]; VIEW_CONSTANTS];
+        rows[0] = [0.0, -25.0, 0.0, 160.0 + 10.0 * shift];
+        rows[1] = [0.0, 0.0, -25.0, 160.0];
+        rows[2] = [0.5, 0.0, 0.0, 0.0];
+        rows[3] = [1.0, 0.0, 0.0, 0.0];
+        rows
+    };
+    EyeViews([eye(-5.0), eye(5.0)])
+}
+
+/// A fog draw: the layer set's passes as `FogProgram::compile` makes them
+/// (a stereo scope held), drawn for both eyes by the multiview pipelines of
+/// `GpuWorld::fog_draws` and for each eye alone.
+#[test]
+fn a_fog_draw_in_stereo_equals_two_single_eye_draws() {
+    use native_render::fog_gpu::{FogPass, FogProgram, FogSet, FogWords, LayerSamples};
+    use native_render::gpu::{GpuWorld, Image};
+    use native_render::look::Stage;
+    use native_render::program::ViewInputs;
+    use native_render::stereo::single_pass::write_eyes;
+    use native_render::world::{Owner, PartInput, Placement, SectionInput, WorldBuilder};
+    use shaders::vsh::encode::{Inst, Operand as O, program};
+    use shaders::vsh::{MacOp, OutReg};
+    let Some(ctx) = context() else { return };
+    // `dp4 oPos, v0, c[0..3]; mov oT0, v1`.
+    let row = |c, mask| Inst::mac(MacOp::Dp4, Some(O::v(0)), Some(O::c(c)), None).to_out(false, OutReg::Pos, mask);
+    let code = program(&[
+        row(0, 8),
+        row(1, 4),
+        row(2, 2),
+        row(3, 1),
+        Inst::mac(MacOp::Mov, Some(O::v(1)), None, None).to_out(false, OutReg::T(0), 0xf),
+    ]);
+    let mut look = plain_look();
+    look.textures[0] = Stage::Bitmap { bitmap: map::TagId(7), image: 1 };
+    let state = native_render::base_look::state();
+    let pass = FogPass { look, state, fog: FogWords::default(), planar: None, frames: [None; 4], inherits_cull: false };
+    let fog = FogProgram::compile(&pass, &code).expect("the fog pass compiles");
+    assert!(fog.program.stereo_entry.is_some(), "a fog pass compiles with its stereo entry");
+
+    // A wall at x = 10 facing the camera.
+    let wall = SectionInput {
+        positions: vec![[10.0, 2.0, -2.0], [10.0, -2.0, -2.0], [10.0, 2.0, 2.0], [10.0, -2.0, 2.0]],
+        uvs: vec![[0.5; 2]; 4],
+        normals: vec![[-1.0, 0.0, 0.0]; 4],
+        parts: vec![PartInput { material: 0, transparent: false, triangles: vec![[0, 1, 2], [1, 3, 2]] }],
+        ..Default::default()
+    };
+    let mut builder = WorldBuilder::new();
+    builder.add_section(Owner::Cluster(0), &wall, &Placement::IDENTITY, None);
+    let world = builder.finish();
+    let parts: Vec<_> = world
+        .draws
+        .iter()
+        .map(|d| ((d.owner, d.part), (d.first_index, d.index_count, d.lightmap, d.material)))
+        .collect();
+    let mut gpu = GpuWorld::new(&ctx.device, &ctx.queue, world, &mut |_| None, &mut |_| None);
+    let set = FogSet::new(
+        &ctx.device,
+        &ctx.queue,
+        gpu.world(),
+        parts,
+        [(0, vec![fog])].into(),
+        &mut |_| Some(Image::solid([200, 100, 50, 255])),
+        &mut |_| None,
+    );
+    assert_eq!(set.len(), 1);
+    gpu.set_fog(set);
+
+    let eyes = fog_eyes();
+    let view = |eye: usize| ViewInputs {
+        eye_view: false,
+        constants: eyes.0[eye],
+        guest_size: (SIZE, SIZE),
+        size: (SIZE, SIZE),
+        z_scale: 16_777_215.0,
+        w_clip: None,
+    };
+    let selected = [(Owner::Cluster(0), 0u8)];
+    let fogs: std::collections::HashMap<u16, (shaders::psh::fog::Fog, [f32; 4])> =
+        [(0, (shaders::psh::fog::Fog::OFF, [0.2, 0.4, 0.6, 1.0]))].into();
+    let viewport = gfx::external::external_viewport((0, 0, SIZE, SIZE), (SIZE, SIZE), (SIZE, SIZE));
+    let pool = gfx::ring::UploadPool::default();
+    let packets_of = |gpu: &mut GpuWorld, eye: usize| {
+        let arena = pool.begin();
+        let draws = gpu
+            .fog_draws(&ctx.device, COLOR, PACKET_DEPTH, (SIZE, SIZE), viewport, &selected, &view(eye), &fogs, &LayerSamples::new())
+            .expect("the fog draws");
+        for (buffer, offset, bytes) in &draws.writes {
+            arena.write_front(&ctx.device, &ctx.queue, buffer, *offset, bytes);
+        }
+        (arena, draws.packets)
+    };
+
+    // The multiview pass: the eye block holds both eyes' rows.
+    let (arena, packets) = {
+        let _multiview = native_render::program::multiview_scope();
+        packets_of(&mut gpu, 0)
+    };
+    write_eyes(&ctx.device, &ctx.queue, &eyes);
+    let colour = Layered::new(&ctx.device, "stereo fog colour", (SIZE, SIZE), COLOR);
+    let depth = Layered::new(&ctx.device, "stereo fog depth", (SIZE, SIZE), PACKET_DEPTH);
+    draw_packets(&ctx, &arena, &packets, &colour.array, &depth.array, true);
+    let stereo = [read_layer(&ctx, &colour, 0), read_layer(&ctx, &colour, 1)];
+
+    // Each eye alone: its rows in the view registers.
+    let mono = [0usize, 1].map(|eye| {
+        let (arena, packets) = packets_of(&mut gpu, eye);
+        let target = single(&ctx);
+        let depth = Layered::new(&ctx.device, "mono fog depth", (SIZE, SIZE), PACKET_DEPTH);
+        draw_packets(&ctx, &arena, &packets, &target.create_view(&Default::default()), &depth.layers[0], false);
+        read(&ctx, &target)
+    });
+    assert_packets_stereo_equals_mono("fog", (stereo, mono));
+}
