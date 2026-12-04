@@ -1,0 +1,700 @@
+# Halo 1's shaders, native
+
+Status: Design. Nothing here is built; "Slices" is the build order.
+Code: `crates/rewrites/native-render/src/h1/` (the family), `crates/formats/h1-contract/src/shaders/` (the tag layouts), `crates/tools/h1convert/src/h1_shaders.rs` (the store entry). Tests: `crates/rewrites/native-render/tests/h1_*.rs`, `crates/formats/h1-contract/src/shaders/tests.rs`.
+Switch: none.
+
+```text
+ halo1.iso / CE map                    tag store                         native renderer
+ senv soso schi scex sotr  ─ import ─► halo1\<path>.<h1 group>  ─ build ─► material names an H1 group
+ swat sgla smet spla         as-is     (Halo 1's bytes, refs keyed)        │
+                                                                           ▼
+                             tags::material::drawn_shader ── H1 group ──► h1::look ─► hand-written
+                                             │                                        Rust + WGSL
+                                             └──── shad / prtm / prt3 ──► translated NV2A (unchanged)
+```
+
+Halo 1 content draws with Halo 1's own shader maths: nine tag groups, one
+material family, written by hand in Rust and WGSL from the Xbox
+executable's draw code. Everything else keeps Halo 2's translated
+programs ([native-world-materials.md](world/native-world-materials.md)).
+No Halo 1 code is lifted, recompiled or shipped. The rule that must hold:
+a Halo 1 shader tag reaches the renderer as Halo 1 wrote it, and no Halo 2
+`shad` stands in for it.
+
+## The nine groups
+
+| Group | Halo 1 name | Xbox type (`+0x24`) | On the Xbox disc | Draws in |
+|---|---|---|---|---|
+| `senv` | environment | 3 | yes | opaque, lit by lightmap |
+| `soso` | model | 4 | yes | opaque (objects), vertex lit |
+| `sotr` | transparent generic | 5 | yes | transparents |
+| `schi` | transparent chicago | 6 | yes | transparents |
+| `scex` | transparent chicago extended | none | no tag, no draw code | transparents |
+| `swat` | transparent water | 7 | yes | transparents |
+| `sgla` | transparent glass | 8 | yes | transparents |
+| `smet` | transparent meter | 9 | yes | transparents |
+| `spla` | transparent plasma | 10 | yes | transparents (objects) |
+
+- **V** the type column and the absence of `scex`: the `u16` at `+0x24` of
+  every shader tag of the ten campaign maps, the menu map and three
+  multiplayer maps of the owner's disc, by a scratch script (inflate the
+  map, walk the tag index, read the word). The layouts slice's disc test
+  repeats it over every map.
+- **E** `0x66974`: the transparent draw switches on that word, cases 1 to
+  10, and case 7 calls the water draw. The executable has no chicago
+  extended path.
+- `scex` is a PC group. It arrives only from Custom Edition maps, with the
+  PC type numbering (7 is `scex`, water and later are one higher). The
+  family therefore dispatches on the tag group and never reads `+0x24`.
+
+## Where the family plugs in
+
+```text
+ mesh part ─► material ─► shader tag
+                             │ tags::material::ShaderLibrary::drawn_shader
+              ┌──────────────┴───────────────┐
+        DrawnShader::Shad/Prtm/Prt3     DrawnShader::Halo1 { group, tag }
+              │                               │ h1_contract::shaders::<Group>::read
+        look::implementation_look             │ h1::look(&shader, origin) -> H1Look
+        program::compile (NV2A -> WGSL)       │ h1::pipeline(H1Look.key) -> wgpu pipeline (cached)
+              └──────────────┬───────────────┘
+                 one batch list per slot, one sort, one frame graph
+```
+
+| Piece | Where | What it is |
+|---|---|---|
+| Group switch | `crates/formats/tags/src/material.rs`, `drawn_shader` | a fourth arm for the nine groups; the only place a group is tested |
+| Layouts | `crates/formats/h1-contract/src/shaders/` | one typed reader per group over Halo 1's bytes: fields, enums, blocks. No GPU, no workspace dependency. The converter, the renderer and Studio share it |
+| Look | `crates/rewrites/native-render/src/h1/look.rs` | `H1Look`: the family variant, its `PassState` (blend, cull, alpha test, depth write, depth bias), the slot, the sort class, the bitmaps by role, the uniform block |
+| Reference maths | `crates/rewrites/native-render/src/h1/reference/<family>.rs` | each family's pixel maths as plain Rust over `[f32; 4]`, the thing tests and the WGSL are checked against |
+| WGSL | `crates/rewrites/native-render/src/h1/<family>.wgsl`, `h1/common.wgsl` | one fragment and vertex pair per family; `common.wgsl` holds fog, the detail functions, the fade and the vertex unpack |
+| World glue | `crates/extensions/game-core/src/native_world_glue.rs`, `material_programs` | builds an `H1Look` where it builds a `MaterialProgram`, same batch keys |
+| Objects | `crates/rewrites/native-render/src/object_program.rs`, `object_streams.rs` | the object path asks the same switch; an H1 look takes the section's streams through the game's declaration as a translated program does |
+
+The translated path has no family enum: a Halo 2 material is its template's
+layers, each a translated pass (**Code** `look.rs`, `program.rs`). The H1
+look sits beside it as a second kind of material at the point a batch gets
+its pipeline. It reuses `pass_state::PassState`, the batch and lightmap
+binding of `ProgramSet`, the frame uniforms and the slot order. It does not
+go through `PassLook`, `Stage` or the PSDEF translator, except `sotr`
+(below).
+
+### Pass table
+
+Halo 1 draws an environment surface in many additive and multiplicative
+passes. The family folds each surface's passes into one fragment program
+with the same arithmetic, because every blend between them is a fixed
+multiply or add of terms the program can hold at once.
+
+| Halo 1 pass, in the executable's order | Ours | Slot (`frame_types::Slot`) |
+|---|---|---|
+| lightmap (with bump attenuation, self-illumination) | `senv` fragment, term `L` | `Opaque` |
+| shadows | Halo 2's shadow layers 10, 11, 14 through `shadow_look.rs`; the H1 look gives depth and alpha test | shadow stages |
+| diffuse lights | Halo 2's light layers 12 and 13; the H1 look gives albedo, normal and specular mask to `light_look.rs` | `AfterOpaque` |
+| diffuse textures (base, details, micro) | `senv` fragment, term `A`, multiplied into `L` | `Opaque` |
+| decals | Halo 2's decal path, unchanged | as today |
+| specular lights, specular lightmaps | `senv` fragment, term `S`, added | `Opaque` |
+| reflection lightmap mask, mirrors, reflections | `senv` fragment, term `R`, added under the mask | `Opaque` |
+| model draw (`soso`, `senv` on a model) | `soso` fragment, one pass | `Opaque` (objects) |
+| transparents (`schi`, `scex`, `sotr`, `sgla`, `smet`, `swat`, `spla`) | one fragment per group; `sgla` keeps its passes as draws of one batch | `Transparents`; `AfterLights` for a shader flagged to draw before water |
+| fog, fog screen | Halo 2's fog for the level (below) | as today |
+
+**E** the pass order: the order of the per-pass debug switches in the
+executable's console table (`0x21f870` on), and the environment draw
+routines `0x75640` to `0x78a70` behind the API stubs `0x627b0` to `0x62980`.
+
+Opaque result for `senv`: `colour = A * (L + D) + S + R`, where `D` is the
+dynamic diffuse light Halo 2's light layers add. A surface that has no
+term skips its code by a pipeline key bit, not by a zero uniform.
+
+### Sorting and transparency
+
+| Question | Answer |
+|---|---|
+| Which list | the existing transparent list: `render_bridge::native_scene_lists::transparents`, GPU sort `transparent_sort.rs`, keys `(class, depth, tie)` ([native-transparents.md](world/native-transparents.md)) |
+| Who is transparent | every look of `schi`, `scex`, `sotr`, `swat`, `sgla`, `smet`, `spla`; `soso` and `senv` are opaque with an alpha test |
+| Sort class | Halo 2's class for a world transparent or an object transparent, chosen by where the part is, so H1 and H2 transparents interleave by depth |
+| Blend | Halo 1's eight framebuffer blend functions (alpha blend, multiply, double multiply, add, subtract, component min, component max, alpha-multiply add) as `wgpu::BlendState` in one table, `h1::blend::state` |
+| Fade | Halo 1's framebuffer fade (none, when perpendicular, when parallel) times the fade source, applied the way each blend needs: to alpha, towards white, towards grey or to colour |
+| Depth | read, never written; a decal flag adds the depth bias |
+| Two-sided | cull off |
+| Mirrors | `sgla` and `senv` mirror reflection types follow Settings > Video > Reflections (`graphics.reflections`): at Planar and Full they draw the planar reflection target the ocean uses ([native-water-fog.md](world/native-water-fog.md)); at Retail they draw as their flat cube-map type |
+
+### Lightmaps
+
+| Input | Source | Used by |
+|---|---|---|
+| lightmap colour | the level's pages through `Stage::Lightmap`'s binding (`world::LightmapKey`, palette -1 colour pages, **Code** `load.rs`) | `senv` term `L`, `sgla` lit diffuse |
+| incident light direction | `WorldVertex.lighting`, written from Halo 1's lightmap vertices (**Code** `h1convert/src/structure.rs`, stream `0x38`) | `senv` bump attenuation and specular |
+| lightmap UV | `WorldVertex.lightmap_uv` | the same |
+| relit and sun alternates | `lightmap_scope` of the batch, as for Halo 2 | the same |
+
+A part with no lightmap (a device machine's `senv`, a model drawn with an
+environment shader) takes the object lighting below in place of `L`.
+
+### Model lighting
+
+Halo 1 lights a model in its vertex program: ambient, two distant lights,
+then point lights, into the diffuse colour; the reflection tint and
+brightness into the specular colour (**E** vertex program index `0x0a`
+set by `0x6f860` and `0x70110`). The family's model vertex stage does the
+same sum from Halo 2's object lighting record
+(`scene_extract::layout::object_lighting`, `look::object_lighting_input`),
+so a Halo 1 model stands in the same light as a Halo 2 one beside it.
+Halo 2's per-light layers still add their dynamic lights on top.
+
+| Halo 1 input | From Halo 2's record |
+|---|---|
+| ambient | ambient |
+| distant light 1 and 2 (direction, colour) | primary and secondary directional |
+| point lights | none in the vertex stage; the light layers draw them |
+| reflection tint, perpendicular and parallel brightness | the tag's own fields and the view angle |
+
+### Fog
+
+Halo 1 fogs an opaque surface in a later screen pass and a transparent one
+in its own program. The level that reaches the renderer carries Halo 2 fog
+converted from Halo 1's ([sky.md](../../tools/h1/assets/sky.md)), so the
+family applies that:
+
+- Atmospheric fog: `common.wgsl` computes the same factor the translated
+  programs compute from the fog registers (`frame_graph.rs`,
+  `fog_registers`) and mixes it last. Blend functions that are not alpha
+  blends fade the colour by the factor as Halo 1 does (towards black for
+  add, white for multiply, grey for double multiply).
+- Planar fog: Halo 2's layer 16 and fog quads draw over the family's
+  output unchanged ([native-water-fog.md](world/native-water-fog.md)).
+
+### Vertex formats
+
+| Geometry | Layout | Has |
+|---|---|---|
+| structure (`sbsp` clusters) | `world::WorldVertex` | position, UV, lightmap UV, normal, binormal, tangent, incident direction, baked colour |
+| objects | the section's own streams through `object_streams.rs` | position, UV, normal, binormal, tangent, up to four node indices and weights (Halo 1 uses two) |
+| water | the structure's vertices | the ripple UVs are computed in the vertex stage from position UV, angle, scale and velocity |
+
+The H1 vertex stages are WGSL written for these two layouts. They read the
+packed words `program::INPUTS` names, through one unpack in `common.wgsl`.
+
+## Halo 1 shader tags in the store
+
+| | Converted `shad` (what this replaces) | As-is |
+|---|---|---|
+| Key | `halo1\<path>.shad` | `halo1\<path>.<h1 group>` |
+| Body | a Halo 2 `shad` on a retail `stem` | Halo 1's tag bytes, field for field |
+| Blocks | Halo 2 blocks | Halo 1's 12-byte block fields, laid out by a schema entry per group |
+| References | `stem`, default `bitm`, glass `vrtx` templates | only `Ref(halo1\<bitmap>.bitm)` in Halo 1's 16-byte reference fields |
+| Derived bitmaps | brightness masks, `opaque.bitm` | none |
+| Names from Halo 2 | templates | none |
+
+`h1convert::h1_shaders::to_store` reads the tag, checks it with the
+`h1_contract::shaders` reader (a tag the reader refuses is a named error
+for the key), rewrites each bitmap reference to its store key and puts the
+bytes. It changes two things and nothing else:
+
+1. **Origin bit.** A `soso` from an Xbox map gets the "multipurpose map
+   uses Xbox channel order" flag set, so the stored tag says which order
+   its map uses ("Multipurpose channel order"). A CE tag keeps its flag.
+2. **Type word.** `+0x24` is zeroed. It differs between Xbox and PC and
+   nothing reads it.
+
+A model's materials and a structure's materials name the `halo1\...<h1 group>`
+key. `tags::repo` gets a schema entry per group so `closure` follows the
+bitmap references and the build relocates the blocks.
+
+### What the converter stops doing
+
+A group moves from the old route to the as-is route when its family slice
+lands (`h1convert::h1_shaders::NATIVE_GROUPS`), and that slice deletes the
+group's conversion code:
+
+| Deleted | Where |
+|---|---|
+| stem choice per shader type and flag, `LAYOUTS`, `fit_kinds`, `read_h1`, `read_h1_maps` | `crates/tools/h1convert/src/shad.rs` |
+| the chicago multiply chain, the tint fold, the view-angle fade on a tint | `shad.rs` (`multiply_chain`, `Tint::faded`) |
+| plasma recognition and brightness masks | `shad.rs` (`is_plasma`, `plasma_glow`, `plasma_shader`) |
+| `swat` on `water_pool`, `senv` on `tex_bump_detail_blend_detail` and `tex_bump_env`, `soso` on the change-colour and reflection stems | `shad.rs` (`swat_water`, `senv_blend`, `senv_reflection`, `soso_*`) |
+| the sky route's shader recipes | `crates/tools/h1convert/src/sky_shaders.rs` |
+| the model reflection marker and its reader | `h1_contract::shader::MODEL_REFLECTION_SIGNATURE`, `crates/extensions/game/src/h1_cinematics.rs` |
+| template shader lists a model or structure plan carries | `textures.rs` (`h1_maps_of`, `h1_scales_of`, `model_template`) |
+
+Kept: `textures::drop_no_draw_meshes` (a `schi`, `scex` or `sotr` with no
+map and no stage draws nothing in Halo 1 and its parts are dropped), the
+bitmap conversion, and `textureless_layout`'s facts, which become the
+family's white and neutral defaults.
+
+The losses the old route lists
+([campaign.md](../../tools/h1/campaign/campaign.md), section 2;
+[multiplayer-sandbox.md](../../tools/h1/multiplayer/multiplayer-sandbox.md))
+end with their group's slice: a `soso`'s self-illumination, detail mask and
+cut-out reflection, water's extra ripple layers, base map and tints, a
+plasma's animated glow and per-texel hue, every `sotr` stage, and a
+blended `senv`'s reflection.
+
+## Reading the executable
+
+Halo 1's `default.xbe` is the specification. The recompiler's read-only
+tools take any XBE (**V**, run on the owner's disc):
+
+| Step | Command |
+|---|---|
+| Take the XBE off the disc into a scratch folder | `h2 extract-xbe disc/halo1.iso <scratch>/h1.xbe` (never `disc/default.xbe`, which is Halo 2's) |
+| Function starts | `h2 analyze <scratch>/h1.xbe --functions <scratch>/functions.txt` |
+| XDK library names (D3D 3911) | `h2 symbols <scratch>/h1.xbe --list --no-xcheck` |
+| Disassemble | `h2 disasm <scratch>/h1.xbe <addr> <count>` |
+| Not usable | `h2 graph`: its cache holds one graph, Halo 2's. Do not rebuild it over Halo 1 |
+
+How a lane finds a family's draw code:
+
+| Anchor | Address (**E**) | Use |
+|---|---|---|
+| pixel program scratch | `0x2fce60`, `0xf0` bytes | every draw routine stores a `D3DPIXELSHADERDEF` here field by field, as immediates and a few computed words. The stores before a call to the setter are the combiner program |
+| set pixel program | `0x7e5d0` (takes the scratch in `eax`) | 57 call sites in 39 functions: the complete list of places a combiner program is chosen |
+| set vertex program | `0x658d0` (index, vertex type, flag) | the index pushed last names the vertex program |
+| vertex program table | `0x1f91e4`, 67 entries of 16 bytes (microcode, handle, size, 0) | the microcode is in `.rdata`; `shaders::vsh::Program::parse` and `vsh::disasm` read it |
+| draw primitives | `0x66390` | the call after a program is set: one pass ends here |
+| transparent draw | `0x66510` to `0x694b8`, type switch at `0x66974` | the per-group code below |
+| API stubs | `0x62240` to `0x629b3` | one jump per public rasterizer routine (**S** in header order), reached through a pointer table; helps name the environment passes |
+| D3D state | `D3DDevice_SetRenderState_*`, `SetTextureState_*` by library name | blend, cull, depth bias, address modes and filters around each pass |
+
+The executable keeps its error strings, each naming the routine that
+raises it, grouped by source file in `.data`. Nothing references them, so
+they order the files but do not name an address.
+
+A combiner program is read with `shaders::psh` (`PixelShaderDef`,
+`psh::disasm`): input registers and mappings, the dot and mux flags, the
+output shift and bias, the final combiner. The spec tool (slice 3) prints
+both kinds for an address range.
+
+## Per-family specification
+
+Formulas are ours, in the order the executable evaluates them. `sat` is a
+clamp to 0..1. Each lane completes its family's table from the addresses
+before writing code; a row marked **S** is from the public tag definitions
+or from research and is not yet read in the executable.
+
+### Detail functions (shared)
+
+| Function | Formula (`x` the colour, `d` the detail) | Neutral `n` |
+|---|---|---|
+| double biased multiply | `2 * x * d` | 0.5 |
+| multiply | `x * d` | 1 |
+| double biased add | `x + 2 * d - 1` | 0.5 |
+
+A mask `m` weakens a detail to its neutral first: `d' = n * (1 - m) + d * m`
+(**E** `0x6f3ae` to `0x6f3dd`, the model program's fourth combiner).
+
+### `soso`, model
+
+**E** combiner builder `0x6f340` (arguments: self-illumination colour,
+change colour, detail mask choice, detail function, the detail-after-reflection
+flag, the fog kind); callers `0x6f860` and `0x70110` (the model draw, API
+stub `0x62960`); vertex program `0x0a`. Texture stages: base, detail,
+multipurpose, reflection cube. `M` is the multipurpose texel in Xbox order,
+`light` the vertex-lit diffuse, `tint` and `k` the specular colour and
+alpha from the vertex stage.
+
+| Step | Formula |
+|---|---|
+| 1 | `light = light + M.g * self_illumination_colour` |
+| 2 | `light = light * (1 - M.b + M.b * change_colour)` |
+| 3 | `refl = cube.rgb * tint`, `mask = M.r * k` |
+| 4 | `d' =` masked detail by the tag's detail mask choice |
+| 5, detail before reflection | `out = sat(detail(base, d')) * light + refl * mask` |
+| 5, detail after reflection (flag set) | `out = detail(sat(base * light + refl * mask), d')` |
+| 6, plain fog | `out = mix(out, fog_colour, f)` |
+| 6, planar fog | `out = mix(out * c.a, c.rgb, f) + sat(c1 - f * c0)` |
+| alpha | `base.a`, alpha test unless the tag says not |
+
+| Detail mask choice | Mask |
+|---|---|
+| none | 1 |
+| reflection mask, and its inverse | `M.r`, `1 - M.r` |
+| self-illumination mask, and its inverse | `M.g`, `1 - M.g` |
+| change-colour mask, and its inverse | `M.b`, `1 - M.b` |
+| multipurpose alpha, and its inverse | `M.a`, `1 - M.a` |
+
+A second model path, `0x7d490` (case 4 of the transparent switch, vertex
+programs `0x0d` and `0x40`), draws a model shader queued as a transparent:
+a plain pass, the model draw, then a reflection pass over a dot-product
+texture chain. **S** which tags take it; the lane reads `0x7d490`.
+
+### Multipurpose channel order
+
+| Channel | Xbox (**E** `0x6f4d5` to `0x6f557`) | PC (**S**, public tag definition and research) |
+|---|---|---|
+| R | reflection (specular) mask | auxiliary: detail mask |
+| G | self-illumination | self-illumination |
+| B | change colour | reflection (specular) mask |
+| A | auxiliary: the "multipurpose alpha" detail mask | change colour |
+
+The Xbox executable has one order and reads no flag: the first combiner
+splits the texel with two constant dot products and the later stages use
+the parts as the table says. The flag "multipurpose map uses Xbox channel
+order" is a later PC tag flag (**S** bit 6 of the `soso` flags). The
+converter sets it on every Xbox-origin tag, and the family picks the order
+from that one bit: set, the texel is used as stored; clear, it is
+reordered `(b, g, a, r)` into Xbox order first.
+
+### `schi` and `scex`, chicago
+
+**E** `schi` is case 6 of the transparent switch: `0x679ec` to `0x68265`,
+vertex program `0x18`, an eight-way switch at `0x68188` (**S** the
+framebuffer blend function), the pixel program set at `0x6824c`. `scex`
+has no Xbox code or tag; it draws with `schi`'s maths over its four-stage
+map block (**S**, the PC tag definition).
+
+| Part | Rule (**S** until read at the addresses above) |
+|---|---|
+| Maps | up to four, each with its own UV scale, offset, rotation and U, V, rotation animation; the first can be a cube map (reflection, object centred, viewer centred) or screen space, or scale with distance |
+| Colour function, per map into the next | current, next map, multiply, double multiply, add, add signed, add signed doubled, add smooth, subtract, dot product, blend by current alpha, blend by next alpha and their inverses |
+| Alpha function | the same list, on alpha |
+| Flags | alpha tested, decal, two-sided, first map in screen space, draw before water, ignore effect, scale first map with distance, numeric |
+| Extra layers | each a further shader drawn over the same triangles |
+| Numeric | a counter selects digits by a UV offset (the weapon ammunition readouts) |
+
+### `sotr`, transparent generic
+
+**E** case 5: `0x6706e` to `0x679ec`, vertex program `0x18`, switch at
+`0x67801`, sharing `schi`'s pixel program set. The stage validation and
+combiner build is `0x64070` (called from `0x97a80`, **S** the tag's
+post-load, and from `0x60560` and `0x606b0`), which is where a stage's inputs,
+mappings and outputs become combiner words.
+
+A generic shader is a register-combiner program written in a tag: up to
+four maps and seven stages, each stage choosing A, B, C, D inputs with
+mappings for colour and for alpha, an output function (multiply or dot
+product), AB, CD and sum or mux destinations, an output mapping, and two
+constants with animation sources.
+
+The port is `h1::generic::combiners(&Generic) -> shaders::psh::PixelShaderDef`,
+a hand-written Rust twin of `0x64070`, and the fragment comes from
+`shaders::psh::wgsl`, the combiner translator Halo 2's shaders use. The
+tag's stages are data and the translator is ours. The stage enum values
+and their combiner encodings are read at `0x64070` (**S** until then).
+`0x64070` also refuses a stage that writes the fog register, or pairs a
+dot product with a sum or a mux; the port keeps those as named errors.
+
+### `swat`, water
+
+**E** water draw `0x64f90` (case 7; four programs set; vertex programs
+`0x14` and `0x17`); ripple build `0x64a20` (called from the draw; vertex
+program `0x26`, four 2D maps, four combiners).
+
+| Pass | Formula (**S**, research, until read at the addresses) |
+|---|---|
+| Ripple build, to a target | the four ripple layers unpacked to signed, mixed in pairs by the per-layer weights, repacked |
+| Opacity | `alpha = mix(parallel.a, perpendicular.a, facing) * base.a`, or the base colour multiplied into the scene, by the flag |
+| Reflection | the built ripple as a normal, rotated to world, `r = reflect(eye, n)`; `colour = mix(cube^8, cube, tint)` with `tint` and brightness between parallel and perpendicular by `facing` |
+
+The ripple target is a small offscreen texture built once per frame per
+water shader; it is a `FrameOp` of its own before the transparents.
+
+### `spla`, plasma
+
+**E** `0x6d4a0` (case 10; vertex program `0x0f`; two volume maps, four
+combiners).
+
+| Step | Formula (**S**, research) |
+|---|---|
+| noise | `p1 = sat(a.b + 0.5 - b.b)`, `p2 = sat(b.a + 0.5 - a.a)`, `p = p1 < 0.5 ? p1 : p2`, `p = sat(4 * p * p)` |
+| glow | `g = p < 0.5 ? 0 : (2 * p - 1)^2` |
+| colour | `sat(p * colour + 0.5 * g) * p * p`, `colour` and alpha from the vertex stage (intensity, offset, the primary and secondary colours by their sources) |
+
+### `sgla`, glass
+
+**E** case 8: `0x68274` to `0x68e88`; three programs set (`0x684f5`,
+`0x68b02`, `0x68e68`); vertex programs `0x2e`, `0x2b`, `0x19`; reads the
+reflection type at tag `+0x8a` first and leaves when a mirror has no
+target.
+
+| Pass | Blend | Formula (**S**, research) |
+|---|---|---|
+| Background tint | multiply | `a * (tint_map * tint) + (1 - a)` |
+| Reflection (bumped cube, flat cube, mirror) | add | the `senv` reflection maths, masked by the bump map or the vertex alpha |
+| Diffuse | alpha blend | `sat(2 * diffuse * detail) * (lightmap + light)` |
+| Specular | add | `specular_map * detail`, by the view angle |
+
+### `senv`, environment
+
+**E** the environment routines `0x75640` to `0x78770`, those that set a
+pixel program: `0x75780`, `0x75c10`, `0x76200`, `0x76780`, `0x769d0`,
+`0x76d00`, `0x76f50`, `0x77480`, `0x77d80`, `0x77fe0`, `0x78770`. Texture
+mode shapes seen: a bump map with dot-product reflection (bumped cube
+reflection), three cube maps (flat reflection with normalisers), four 2D
+maps (the diffuse textures). **S** which routine is which pass: the lane
+names them from the API stub order and the pass table.
+
+| Term | Formula (**S**, public tag definition and research) |
+|---|---|
+| `A`, normal type | `detail = mix(secondary, primary, secondary.a)`; `x = sat(f1(base, detail))`; `A = sat(f2(x, micro))` |
+| `A`, blended | `detail = mix(primary, secondary, base.a)` (base alpha 0 is primary, 1 is secondary; **V** on Blood Gulch's ground, `shad.rs` `SENV_TYPE`), then as normal |
+| `A`, blended base specular | as blended, the base alpha also the specular mask |
+| `L` | `lightmap * material_colour * bump`, `bump = mix(1, sat(dot(n_bump, incident)), accuracy)`, plus self-illumination |
+| self-illumination | `primary * map.r + secondary * map.g + plasma(map.b, map.a)`, each colour animated by its function |
+| `R`, bumped or flat cube | `f = dot(n, eye)^2`; `tint = mix(parallel, perpendicular, f)`; `R = mix(cube^8, cube, tint.rgb) * tint.a * mask` |
+| `S` | the same shape from the incident direction: `sat(dot(reflect, incident))^8 * colour` |
+| alpha test | base alpha, by the flag |
+
+### `smet`, meter
+
+**E** case 9: `0x68e88` to `0x693de`, vertex program `0x16`, one program
+set at `0x693ba`.
+
+| Part | Rule (**S**, public tag definition) |
+|---|---|
+| Value | the meter map's alpha is a threshold field: a texel shows where its alpha is under the value |
+| Colour | a gradient from the minimum to the maximum colour across the shown part, the background colour elsewhere, the flash colour over the flash extension past the value |
+| Sources | value, gradient and flash each from an object function |
+| Flags | decal, two-sided, flash colour is negative, tint mode 2, unfiltered |
+
+## PC and Xbox differences
+
+Research only. The PC port's shaders differ from the Xbox's; a PC
+reconstruction is evidence for a formula's shape and never the authority.
+
+| Subject | PC | Xbox (what we build) |
+|---|---|---|
+| `sotr` | absent, its tags converted to chicago | present, a combiner program per tag |
+| `scex` | present | absent |
+| Type numbering | `scex` is 7, water 8, glass 9, meter 10, plasma 11 | water 7, glass 8, meter 9, plasma 10 |
+| Multipurpose order | R auxiliary, G self-illumination, B reflection, A change colour | R reflection, G self-illumination, B change colour, A auxiliary |
+| Detail after reflection | reversed | the builder's argument set means after (**E** `0x6f3e3`); **S** that the caller passes the tag flag unchanged |
+| Bumped cube reflection | no tint, brightness ignores the angle | tinted between parallel and perpendicular |
+| Bump lighting | only near dynamic lights | always, from the lightmap's incident direction |
+| Glass bumped reflection | wrong cube map | the shader's own |
+| Water ripple mips | reversed | as authored |
+| Chicago multiply and double multiply | broken on some decals | work |
+| Meter | no flash when drained, wrong blend | flash and blend as authored |
+| Plasma | wrong on some hardware | as authored |
+| `senv` on a model | specular not masked | masked |
+
+## Checks
+
+| Check | How | Shows |
+|---|---|---|
+| Reference maths | `cargo xtask test -p native-render h1_` on invented texels and invented tags | each formula table above, row by row (**Test**) |
+| WGSL against reference | the GPU test pattern of `crates/formats/shaders/tests/gpu.rs`: render a grid of inputs, compare with the Rust reference | the shader is the reference |
+| Layouts | `cargo xtask test -p h1-contract shaders` on invented bytes; an `#[ignore]` disc test reads every shader tag of every map and expects no refusal | field offsets and enum ranges (**V**) |
+| Combiner oracle | `#[ignore]`, needs the owner's XBE: run a leaf combiner builder (`0x6f340`) in `ir::interp` up to its call to the setter, read the scratch program, run `shaders::psh::interp` on a grid and compare with the reference | the reference is the executable's arithmetic (**V**) |
+| One shader | Studio `shader.preview {tag, shape, time, out}` accepts the nine groups; answers `passes_drawn`, `refusals`, `covered` | a lane's render of each tag it touched |
+| One object | Studio `model.render {tag, view, out}` | `soso`, `spla`, `smet` on the objects that carry them |
+| A level view | Studio `view.snapshot {camera, out}`, `view.stats` (per-material family and blend, `parts_refused`) | `senv`, water, glass in place, with lightmaps and fog |
+| Health | `check.run {what: "models"}` and a new area `shaders`: every H1 material of the open map has a look, no gap logged | nothing draws on the placeholder |
+| Running game | `h2 agent`, `pair.preview` from Studio | the owner's view, in the bay and on a level |
+
+A family lane's report attaches the render paths, the `check.run` output
+and the `shader.preview` answers
+([Studio content skill](../../../.claude/skills/h2-studio-content/SKILL.md),
+[agent-api.md](../../apps/studio/agent-api/agent-api.md)).
+
+## Rules and limits
+
+- No Halo 1 code in the game: no lifted routine, no microcode, no combiner
+  word. The combiner oracle runs only in an ignored test on the owner's
+  disc.
+- No game data in git: no bytes, strings or tables of the executable or
+  the tags. Addresses and offsets only.
+- Research sources are read, never copied. The PC shader reconstruction
+  consulted is GPL-3.0; no line of it is in this repository, and a formula
+  taken from it is marked **S** until the executable confirms it. No
+  leak-derived source is used.
+- No quiet fallback: a family not yet built draws the placeholder (base
+  map times lightmap or vertex light) and logs once per group; a tag the
+  reader refuses is a named error for its key.
+- A material is Halo 1's by its tag group alone. A Halo 2 tag never takes
+  the H1 path and an H1 tag never takes the translated one, in either
+  sandbox.
+
+## Not verified
+
+- Which environment routine is which pass, and every **S** row above.
+- What guest code still reads a material's shader as a `shad` (sound
+  material lookups, effects on impact, decal placement). The foundation
+  slice boots a level whose materials name H1 groups and fixes what faults.
+- That `tags::repo` can lay out Halo 1's 12-byte blocks and 16-byte
+  references from a schema entry without a new field kind.
+- That CE tags of these groups have the Xbox layout past the type word.
+- The `scex` maths: no Xbox reference exists for it.
+- The object lighting mapping (Halo 2's record to Halo 1's two distant
+  lights) against a Halo 1 capture.
+- Mirror reflection types, drawn as flat cube maps.
+- Whether the transparent-queue model path (`0x7d490`) is reached by any
+  disc tag.
+- The two offset tables for `schi` and `sotr` maps disagree
+  (`h1convert/src/textures.rs` `h1_maps_of`, `editor-core/src/halo1_art.rs`);
+  the layouts slice settles each from the disc.
+
+## Owner's decisions
+
+| Topic | Decision |
+|---|---|
+| `scex` | built on `schi`'s maths, so Custom Edition maps keep their look |
+| Oracle | an ignored, disc-only test may run a Halo 1 combiner builder in `ir::interp`; nothing ships from it |
+| `sotr` | a hand-written Rust twin of the builder emitting a `PixelShaderDef` through `shaders::psh::wgsl` is a hand port |
+| Fog | Halo 2's fog, dynamic lights and shadows on Halo 1 surfaces: Halo 2 has the same atmospheric and planar fog at higher fidelity |
+| Mirrors | follow the Reflections setting ("Sorting and transparency") |
+
+## Related
+
+[native-renderer.md](native-renderer.md),
+[native-world-materials.md](world/native-world-materials.md),
+[native-transparents.md](world/native-transparents.md),
+[native-water-fog.md](world/native-water-fog.md),
+[native-objects-programs.md](objects/native-objects-programs.md),
+[asset-store.md](../../tools/h1/asset-store.md),
+[shaders.md](../../formats/shaders/shaders.md).
+
+## Slices
+
+Each slice is one lane. A family slice reads its addresses, completes its
+table above (**S** to **E**), writes the reference, the WGSL and the
+tests, moves its group to `NATIVE_GROUPS`, deletes that group's conversion
+code and its row of losses in the Halo 1 docs, and attaches Studio renders.
+
+| # | Slice | Needs | Runs with |
+|---|---|---|---|
+| 1 | Foundation | - | 2, 3 |
+| 2 | Layouts and store | - | 1, 3 |
+| 3 | Spec tool and oracle | - | 1, 2 |
+| 4 | `schi` and `scex` | 1, 2 | 5 |
+| 5 | `sotr` | 1, 2, 3 | 4 |
+| 6 | `swat` | 1, 2 | 7 |
+| 7 | `spla` | 1, 2 | 6 |
+| 8 | `soso` | 1, 2, 3 | 9 |
+| 9 | `sgla` | 1, 2 | 8 |
+| 10 | `senv` | 1, 2 | 11 |
+| 11 | `smet` | 1, 2 | 10 |
+| 12 | Sweep | 4 to 11 | - |
+
+### 1. Foundation
+
+- **Files:** `crates/formats/tags/src/material.rs` (`DrawnShader::Halo1`),
+  `crates/rewrites/native-render/src/h1/{mod,look,blend,pipeline}.rs`,
+  `h1/common.wgsl`, `h1/placeholder.wgsl`,
+  `crates/extensions/game-core/src/native_world_glue.rs`
+  (`material_programs`), `crates/rewrites/native-render/src/object_program.rs`,
+  Studio's `shader.preview` and `view.stats` for the nine groups, `check.run`
+  area `shaders`.
+- **Does:** the group switch, `H1Look` and its pipeline cache, the eight
+  blend states and the fade, fog and vertex unpack in `common.wgsl`, the
+  transparent list entry, the placeholder look with its once-per-group log.
+- **Accept:** `cargo xtask test -p tags -p native-render h1_foundation` on
+  an invented map whose materials name each of the nine groups: every part
+  gets a look, the slot and blend match the table, a Halo 2 material is
+  untouched (byte-equal `MaterialProgram`). A headless boot of that map
+  logs no guest fault. `shader.preview` answers for an H1 group.
+
+### 2. Layouts and store
+
+- **Files:** `crates/formats/h1-contract/src/shaders/{mod,environment,model,chicago,generic,water,glass,meter,plasma,tests}.rs`,
+  `crates/tools/h1convert/src/h1_shaders.rs` (`to_store`, `NATIVE_GROUPS`,
+  empty), `crates/tools/h1convert/src/store.rs`, the schema entries in
+  `crates/formats/tags/src/schema/`, `docs/tools/h1/asset-store.md`
+  ("Assets into the store").
+- **Does:** one reader per group replacing the offset constants in
+  `shad.rs`, `sky_shaders.rs`, `textures.rs` and `halo1_art.rs` (which
+  then read through it); the as-is store entry with the origin bit and the
+  zeroed type word; model and structure materials name the as-is key for a
+  group in `NATIVE_GROUPS`.
+- **Accept:** `cargo xtask test -p h1-contract -p h1convert h1_shaders` on
+  invented tags: a round trip keeps every byte but the two named changes,
+  the closure reaches each bitmap, a refused tag is a named error. The
+  ignored disc test reads every shader tag of the disc with no refusal.
+
+### 3. Spec tool and oracle
+
+- **Files:** `crates/apps/cli/src/h1_xbe.rs` (`h2 h1 xbe-shaders <xbe>
+  [--vertex N] [--pixel <from> <to>]`), `crates/rewrites/native-render/tests/h1_oracle.rs`,
+  `docs/tools/h1/assets/` (one reference page for the command).
+- **Does:** prints a vertex program of the table through `shaders::vsh::disasm`,
+  and the scratch-program stores of an address range decoded through
+  `shaders::psh`; the ignored oracle test for a leaf builder.
+- **Accept:** on the owner's disc the command prints all 67 vertex programs
+  and the model builder's program; the oracle test passes for `0x6f340`
+  against a hand-typed copy of the `soso` table. Without the disc both
+  pass with a notice.
+
+### 4. `schi` and `scex`
+
+- **Files:** `h1/chicago.wgsl`, `h1/chicago.rs`, `h1/reference/chicago.rs`,
+  `tests/h1_chicago.rs`; deletes the chicago chain in `shad.rs` and the
+  `schi` half of `sky_shaders.rs`.
+- **Accept:** every colour and alpha function, blend, fade mode and
+  first-map type has a reference test; the WGSL matches the reference;
+  `shader.preview` of a teleporter cone, a light shaft and a sky layer
+  shader at two times shows the animation; a CE map's `scex` draws.
+
+### 5. `sotr`
+
+- **Files:** `h1/generic.rs` (`combiners`), `tests/h1_generic.rs`; deletes
+  the `sotr` stage reads, the plasma recognition and the brightness masks
+  in `shad.rs`, the `sotr` half of `sky_shaders.rs`.
+- **Accept:** each stage input, mapping, output function and destination
+  has a test against `shaders::psh::interp`; the three refusals are named
+  errors; the ignored disc test builds a program for every `sotr` of the
+  disc; `shader.preview` of a shield and a hologram shader.
+
+### 6. `swat`
+
+- **Files:** `h1/water.wgsl`, `h1/water_ripple.wgsl`, `h1/water.rs`,
+  `h1/reference/water.rs`, `tests/h1_water.rs`; deletes `swat_water`.
+- **Accept:** ripple build, opacity and reflection match the reference;
+  the ripple target is built once per shader per frame (`view.stats`);
+  `view.snapshot` of a level with water at two times.
+
+### 7. `spla`
+
+- **Files:** `h1/plasma.wgsl`, `h1/plasma.rs`, `h1/reference/plasma.rs`,
+  `tests/h1_plasma.rs`; deletes the `spla` arm of `read_h1_maps`.
+- **Accept:** the noise curve and colour match the reference;
+  `model.render` of an object carrying a plasma shader at two times.
+
+### 8. `soso`
+
+- **Files:** `h1/model.wgsl`, `h1/model.rs`, `h1/reference/model.rs`,
+  `tests/h1_model.rs`; deletes `soso_*`, the reflection marker and its
+  reader in `h1_cinematics.rs`.
+- **Accept:** the step table and both channel orders have reference tests;
+  the oracle test of slice 3 passes against `reference::model`;
+  `model.render` of a biped (change colour, self-illumination), a weapon
+  (reflection, detail mask) and a cut-out scenery model; the transparent
+  model path is read and either built or shown unreachable.
+
+### 9. `sgla`
+
+- **Files:** `h1/glass.wgsl`, `h1/glass.rs`, `h1/reference/glass.rs`,
+  `tests/h1_glass.rs`; deletes the `sgla` arm and the glass vertex template.
+- **Accept:** each pass and its blend has a reference test; a batch draws
+  its passes in order; `shader.preview` and a `view.snapshot` through a
+  window.
+
+### 10. `senv`
+
+- **Files:** `h1/environment.wgsl`, `h1/environment.rs`,
+  `h1/reference/environment.rs`, `tests/h1_environment.rs`; deletes
+  `senv_blend`, `senv_reflection`, the terrain detail program and
+  `textureless_layout`'s `senv` arm (its defaults move to the look).
+- **Accept:** the three types, nine detail function pairs, bump
+  attenuation, self-illumination, both cube reflection types and the alpha
+  test have reference tests; the light and shadow layers take the look's
+  albedo and normal; `view.snapshot` of an outdoor ground (blended), an
+  indoor wall (bumped, reflective) and a lit panel (self-illumination).
+
+### 11. `smet`
+
+- **Files:** `h1/meter.wgsl`, `h1/meter.rs`, `h1/reference/meter.rs`,
+  `tests/h1_meter.rs`; deletes the `smet` arm.
+- **Accept:** threshold, gradient, flash and each flag have reference
+  tests; `model.render` of a first-person weapon with a gauge at three
+  values.
+
+### 12. Sweep
+
+- **Files:** `crates/tools/h1convert/src/{shad.rs,sky_shaders.rs,textures.rs}`,
+  `shad/{program,detail}.rs`, `h1/placeholder.wgsl`, the Halo 1 docs.
+- **Accept:** no Halo 1 group reaches `shad::to_store`; `NATIVE_GROUPS` and
+  the placeholder are gone; a fresh import of the disc stores no
+  `halo1\...shad`; `python3 scripts/docs-check.py` is clean on the pages
+  touched.

@@ -842,3 +842,132 @@ fn shared_reads_change_no_byte() {
         eprintln!("{}: {} bytes, the same", job.key(), with.len());
     }
 }
+
+// ---- the tag store import (docs/tools/h1/asset-store.md, slice 5) ----
+
+mod store_import {
+    use crate::h1_store_import::{LevelResult, Request, errors_text, import};
+    use std::path::{Path, PathBuf};
+
+    /// The data root of the real-data tests: `$H1_IMPORT_DATA` (a data root
+    /// with Halo 2 extracted into its store, imported into), else a
+    /// temporary one with no Halo 2, where every level's Halo 2 templates
+    /// are missing keys and so named errors.
+    fn data_root(name: &str) -> (PathBuf, bool) {
+        match std::env::var_os("H1_IMPORT_DATA") {
+            Some(d) => (PathBuf::from(d), true),
+            None => (super::scratch(name), false),
+        }
+    }
+
+    fn h2_disc() -> PathBuf {
+        PathBuf::from(std::env::var("H2_DISC").expect("H2_DISC names the Halo 2 disc"))
+    }
+
+    /// Every level is listed or named: an entry in the store, or its error
+    /// in `errors.txt` and in the report.
+    fn every_level_is_entered_or_named(data: &Path, sum: &crate::h1_store_import::Summary) {
+        let store = h1store::Store::open(boot::store_status::root(data)).unwrap();
+        for s in &sum.sources {
+            match &s.result {
+                LevelResult::Entered => assert!(store.level(&s.stem).is_some(), "{}", s.stem),
+                LevelResult::Refused(why) => {
+                    assert!(!why.is_empty(), "{}: refused with no error named", s.stem);
+                    assert!(store.level(&s.stem).is_none(), "{}", s.stem);
+                    assert!(
+                        store.refused_levels().contains_key(&s.stem)
+                            || errors_text(&store).contains(&s.stem),
+                        "{} is not in errors.txt",
+                        s.stem
+                    );
+                }
+                LevelResult::Skipped(_) => {}
+            }
+        }
+    }
+
+    /// Custom Edition maps (`$H1_CE_DIR`, with `bitmaps.map`, `sounds.map`
+    /// and `loc.map` beside them): each level is entered or named, the
+    /// PC-only maps' `mod2` models are named errors, and a second import
+    /// converts nothing.
+    ///
+    /// `H1_CE_DIR=.../halo1-ce/maps H2_DISC=disc/halo2.iso cargo xtask test
+    /// -p cli --disc -E 'test(store_import::ce)'`
+    #[test]
+    #[ignore = "reads Custom Edition maps ($H1_CE_DIR) and the Halo 2 disc ($H2_DISC)"]
+    fn ce_levels_are_entered_or_named_and_a_second_import_converts_nothing() {
+        let dir = PathBuf::from(std::env::var("H1_CE_DIR").expect("H1_CE_DIR"));
+        let (data, halo2) = data_root("store-ce");
+        let h2 = h2_disc();
+        let ce = [dir];
+        let req = Request {
+            iso: None,
+            ce: &ce,
+            data: &data,
+            h2_disc: &h2,
+            force: false,
+            only: &[],
+            need_halo2: halo2,
+            dry_run: false,
+        };
+        let sum = import(&req, &mut |s| println!("{s}")).unwrap();
+        assert!(!sum.sources.is_empty());
+        every_level_is_entered_or_named(&data, &sum);
+        // The PC-only maps' models are `mod2` tags no converter reads yet:
+        // named, never replaced.
+        let store = h1store::Store::open(boot::store_status::root(&data)).unwrap();
+        let text = errors_text(&store);
+        println!("{text}");
+        assert!(text.contains("mod2"), "the mod2 gap is named: {text}");
+        drop(store);
+        let again = import(&req, &mut |_| {}).unwrap();
+        for s in &again.sources {
+            assert_eq!(s.counts, crate::h1_store_import::Counts::default(), "{}", s.stem);
+            assert!(matches!(s.result, LevelResult::Skipped(_)), "{}: {:?}", s.stem, s.result);
+        }
+    }
+
+    /// The disc, then the Custom Edition maps: the disc imports with an
+    /// entry or named errors per level, the CE maps add the PC-only levels
+    /// and skip the rest, a second import converts nothing.
+    ///
+    /// `H1_ISO=disc/halo1.iso H1_CE_DIR=... H2_DISC=disc/halo2.iso cargo
+    /// xtask test -p cli --disc -E 'test(store_import::disc)'`
+    #[test]
+    #[ignore = "reads the Halo 1 disc ($H1_ISO), Custom Edition maps ($H1_CE_DIR) and the Halo 2 disc ($H2_DISC)"]
+    fn disc_then_ce_levels_are_entered_or_named_and_a_second_import_converts_nothing() {
+        let iso = PathBuf::from(std::env::var("H1_ISO").expect("H1_ISO"));
+        let ce = [PathBuf::from(std::env::var("H1_CE_DIR").expect("H1_CE_DIR"))];
+        let (data, halo2) = data_root("store-disc");
+        let h2 = h2_disc();
+        let req = Request {
+            iso: Some(&iso),
+            ce: &ce,
+            data: &data,
+            h2_disc: &h2,
+            force: false,
+            only: &[],
+            need_halo2: halo2,
+            dry_run: false,
+        };
+        let sum = import(&req, &mut |s| println!("{s}")).unwrap();
+        every_level_is_entered_or_named(&data, &sum);
+        let disc = sum
+            .sources
+            .iter()
+            .filter(|s| s.kind == h1store::SourceKind::Disc)
+            .count();
+        assert!(disc >= 10, "the disc's ten campaign levels and its multiplayer maps");
+        assert!(
+            sum.sources
+                .iter()
+                .all(|s| s.kind != h1store::SourceKind::CustomEdition
+                    || !sum.skipped.iter().any(|k| k.stem == s.stem)),
+            "a CE map the disc has is skipped, not imported"
+        );
+        let again = import(&req, &mut |_| {}).unwrap();
+        for s in &again.sources {
+            assert!(matches!(s.result, LevelResult::Skipped(_)), "{}: {:?}", s.stem, s.result);
+        }
+    }
+}
