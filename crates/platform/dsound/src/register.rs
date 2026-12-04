@@ -394,12 +394,17 @@ impl Hle {
     ) -> Result<T, Stop> {
         let (result, finished) = {
             let mut guard = runtime.memory();
+            let hold = timeline::span(timeline::Cat::Lock, timeline::Track::Host, "DirectSound host memory hold");
             let mut ds = lock(&self.ds);
             let mut arena = lock(&self.arena);
             let mut bridge = Bridge::new(&mut guard, &mut arena);
             let r = f(&mut ds, &mut bridge);
             let mut finished = bridge.finish();
             self.publish(std::mem::take(&mut finished.ops));
+            drop(arena);
+            drop(ds);
+            drop(guard);
+            drop(hold);
             (r, finished)
         };
         self.drain();

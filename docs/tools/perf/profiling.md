@@ -240,6 +240,7 @@ on the row of the host thread that recorded them (process "host").
 | `kernel` | `idle: clock to deadline` carries arg `ticks`: the logical time the advance skipped | `Machine::run` |
 | `sched` | `schedule` span per `Machine::run` iteration (the slice or DPC nests inside, so its self time is scheduler work); `pacer wait`; counter `logical us` (the logical clock, after every charge and idle advance) | `kernel/src/threads.rs` |
 | `lock` | `memory lock wait`: a wait for the guest memory lock while another thread held it, on the waiting thread's row. Uncontended locks record nothing; `Runtime::memory_contention()` counts waits and their total length whatever is recording | `runtime/src/services.rs` |
+| `lock` | `DirectSound host memory hold` spans the audio thread's guest-memory access. `DirectSound voice preparation` and `DirectSound completion service` show the two stages inside that hold for deferred mixing. Compare their timestamps with guest lock waits in the same trace | `dsound/src/register.rs`, `dsound/src/state.rs` |
 
 `hle` is off by default because it fires on every kernel, XAPI and D3D call.
 

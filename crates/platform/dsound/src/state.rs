@@ -2692,9 +2692,17 @@ impl DirectSound {
             return Ok(None);
         }
         let playing = self.playing_for_trace(&mixer);
-        let job = mixer.prepare_job(frames, side);
+        let job = {
+            let _span = timeline::span(
+                timeline::Cat::Lock, timeline::Track::Host, "DirectSound voice preparation",
+            );
+            mixer.prepare_job(frames, side)
+        };
         self.trace_render(&mixer, playing, frames as u64);
         drop(mixer);
+        let _span = timeline::span(
+            timeline::Cat::Lock, timeline::Track::Host, "DirectSound completion service",
+        );
         self.service_all(h)?;
         Ok(Some(job))
     }
