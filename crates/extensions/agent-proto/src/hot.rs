@@ -111,6 +111,12 @@ pub mod method {
     /// `lightmap_density`, `lightmap_seams`, `lights`); `{"name": null}` or
     /// `"lit"` resets. A private view override: the sim never sees it.
     pub const RENDER_MODE: &str = "render.mode";
+    /// The live sun (docs/extensions/agent/agent-api-render-passes.md,
+    /// "render.sun"): optional `{yaw, pitch}` (degrees; null: the tag's),
+    /// `scale`, `sweep: {from, to, seconds}` and `reset`; answers `{tag:
+    /// {yaw, pitch} | null, live: {yaw, pitch, scale, sweeping}}`. A private
+    /// render override: the sim never sees it.
+    pub const RENDER_SUN: &str = "render.sun";
 
     /// Every hot method.
     pub const ALL: &[&str] = &[
@@ -143,6 +149,7 @@ pub mod method {
         RENDER_PASS_SET,
         RENDER_PASS_RESET,
         RENDER_MODE,
+        RENDER_SUN,
     ];
 }
 
