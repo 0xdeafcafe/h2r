@@ -73,6 +73,35 @@ off without a restart (`play::vr`, `game.vr`).
 of the Game panel, so it is drawn under the panel's four gate fixtures
 ([ui-quality-gate.md](ui-quality-gate.md)); it shows only while paired.
 
+### VR bench
+
+The Game panel's **VR bench** section tunes how a weapon is held while the
+screen shows the body holding it, with no test cycle (`play::vr_bench`,
+`vr.bench.*`). It shows while paired, under **Player**. It sends through the
+one session and never builds anything.
+
+| Part | Contract |
+|---|---|
+| Weapon | A picker of the weapons in `content/vr/grips` (the item's file name, with its class: one hand, two hands, or shoulder when its grip has a shoulder contact). A pick is `sim.give` to `player.0`; the pick's class is the class every hold below applies to |
+| Mirror camera | A switch. On, a `render.view` follows the player's unit, 2.5 m away and 35 degrees left of where the player faces, 1.5 m up, looking at the chest, so the picture shows the body and both hands on the gun. It is re-sent at most every 50 ms and only when the player moved. While it is on the panel's own camera sends nothing. Off sends `render.view {reset: true}` |
+| Motion | Live headset, Recording (`replay` on the wire) or None. A recording is picked from `vr.recordings`, with a speed (0.1 to 8) and **Play recording** and **Stop recording** (`vr.replay {file, speed}`, `vr.replay.stop`). Leaving Replay stops a running one |
+| Hold | Sliders for the support hand's reach (`hand_aim.fore_grip_in_m`, `fore_grip_out_m`), the shoulder (`arm_ik.shoulder_in_head`) and the aim filter (`hand_aim.min_cutoff`, `beta`). Each change is `vr.tuning.set` of the whole tuning: the one the game held when the bench first read it (`vr.tuning`) with these five fields replaced. A value the game cannot run on (`in` above `out`, a cutoff of 0) is refused in the section before it is sent |
+| Save | Writes the set in force into `content/vr/tuning.vr.yaml` (`workspace::vr_tuning::set_fields`): the five values change, every other line and comment stays, and the result must still read as a `vr-tuning`. The item holds one set, so saving another class replaces these values |
+| A/B | Each class keeps two sets, **A** and **B**, both starting as the game's tuning, and one is in force. The A/B control puts one in force and sends it; **Copy to the other set** makes B a copy of A or the reverse. The sliders edit the set in force |
+| Verdict | **Better**, **Same** and **Worse** judge the set in force against the other. Each appends one line to `content/vr/bench/verdicts.jsonl`: `{weapon, class, a, b, active, choice, note?, recording, t}`, `a` and `b` the two sets, `recording` the replayed file or null, `t` milliseconds since the epoch |
+
+The hold is global in the game: the tuning has no weapon-class field, so the
+bench keeps one pair of sets per class and sends the equipped class's
+whenever the weapon or the set changes. The grip item's own support palm,
+shoulder contact and settle time (`vr-grip`) are not live and are not on the
+bench.
+
+`vr.bench.*` drives it for agents ([agent-api-pairing.md](agent-api/agent-api-pairing.md)):
+`status`, `weapons`, `give`, `mirror`, `source`, `replay`, `hold`, `save`,
+`ab`, `verdict` and `verdicts`. An agent runs a round with `hold {slot: "b",
+...}`, `ab {op: "toggle"}`, a `replay {op: "play"}` and `verdict`, and reads the
+outcome from `verdicts`.
+
 On a level, use **Viewport** or **Game** above the same picture area.
 **Game** has the camera and Play controls and a **Controls ▾** menu for the
 session. The synthetic rig and eye captures are the **VR poses** lens of a

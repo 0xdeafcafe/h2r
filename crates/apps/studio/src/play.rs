@@ -42,6 +42,7 @@ mod feedback;
 mod forge;
 pub mod grip;
 pub mod vr;
+pub mod vr_bench;
 pub mod render_passes;
 pub mod engine;
 pub mod inspect;
@@ -56,6 +57,8 @@ mod reload_tests;
 mod grip_tests;
 #[cfg(all(test, unix))]
 mod vr_tests;
+#[cfg(all(test, unix))]
+mod vr_bench_tests;
 #[cfg(test)]
 mod tests;
 
@@ -345,6 +348,8 @@ pub struct Play {
     pub grip: grip::State,
     /// The VR section's state (`play::vr`).
     pub vr: vr::State,
+    /// The VR bench's state (`play::vr_bench`).
+    pub bench: vr_bench::State,
     /// The Render Passes panel's tree and switches (`play::render_passes`).
     pub render_passes: render_passes::State,
 }
@@ -415,6 +420,7 @@ impl Play {
             subject: Default::default(),
             grip: Default::default(),
             vr: Default::default(),
+            bench: Default::default(),
             render_passes: Default::default(),
         }
     }
@@ -1056,6 +1062,7 @@ impl Play {
         self.engine_pump(app, now);
         self.inspect_pump(app);
         self.vr_tick(now);
+        self.bench_tick(app, now);
         self.remember_place(app);
         self.maybe_spawn(app);
         self.continue_playtest(app);
@@ -1168,6 +1175,7 @@ impl Play {
                 }
                 Request::Grip(op) => self.grip_request(app, op),
                 Request::Vr(op) => self.vr_request(app, op),
+                Request::Bench(op) => self.bench_request(app, op),
                 Request::Pause => self.pause(),
                 Request::Resume => self.resume(),
                 Request::Step(ticks) => self.step(ticks),
@@ -1330,6 +1338,7 @@ impl Play {
             "playtest_busy": link.playtest_busy,
             "grip": self.grip.view(),
             "vr": self.vr.view(),
+            "vr_bench": self.bench.view(),
         });
         app.pairing.published = Some(published);
         app.pairing.link = Some(link.into());
@@ -1524,6 +1533,7 @@ impl Play {
             (Purpose::Subject(ticket), result) => self.subject_answer(app, ticket, result),
             (Purpose::Grip(id), result) => self.grip_answer(app, id, result),
             (Purpose::Vr(what), result) => self.vr_answer(app, what, result),
+            (Purpose::Bench(what), result) => self.bench_answer(app, what, result),
             (Purpose::RenderPasses, result) => self.render_passes_answer(app, &method, result),
             (Purpose::Engine, result) => self.engine_answer(app, &method, result),
             (Purpose::Inspect, result) => self.inspect_answer(app, &method, result),

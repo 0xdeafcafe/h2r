@@ -267,6 +267,8 @@ pub enum Request {
     Grip(GripOp),
     /// The VR section (`game.vr`).
     Vr(super::vr::VrOp),
+    /// The VR bench (`vr.bench.*`).
+    Bench(super::vr_bench::BenchOp),
     Pause,
     Resume,
     Step(u64),

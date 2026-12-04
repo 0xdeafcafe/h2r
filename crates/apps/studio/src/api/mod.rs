@@ -79,6 +79,7 @@ mod jobs;
 mod siege;
 mod nav_mesh;
 mod game_link;
+mod vr_bench;
 mod params;
 mod perf;
 mod update;

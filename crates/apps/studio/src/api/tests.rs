@@ -799,6 +799,9 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         }
         // The window's pairing, as its first frame publishes it.
         m::GAME_LIST | m::GAME_CONNECT | m::GAME_DISCONNECT | m::GAME_PLAY | m::GAME_EDIT | m::GAME_CONTROL | m::GAME_SETTINGS | m::GAME_GRIP | m::GAME_VR
+        | m::VR_BENCH_STATUS | m::VR_BENCH_WEAPONS | m::VR_BENCH_VERDICTS
+        | m::VR_BENCH_GIVE | m::VR_BENCH_MIRROR | m::VR_BENCH_SOURCE | m::VR_BENCH_REPLAY
+        | m::VR_BENCH_HOLD | m::VR_BENCH_SAVE | m::VR_BENCH_AB | m::VR_BENCH_VERDICT
         | m::GAME_PREVIEW | m::GAME_AUDIO | m::GAME_RESULT | m::GAME_STATUS | m::BENCH_STAGE => {
             crate::play::Play::new().update(app);
         }
@@ -1636,6 +1639,15 @@ fn every_method_in_methods_has_a_test() {
                         | m::GAME_EDIT
                         | m::GAME_CONTROL
                         | m::GAME_VR
+                        // The bench's controls need a game session; its reads do not.
+                        | m::VR_BENCH_GIVE
+                        | m::VR_BENCH_MIRROR
+                        | m::VR_BENCH_SOURCE
+                        | m::VR_BENCH_REPLAY
+                        | m::VR_BENCH_HOLD
+                        | m::VR_BENCH_SAVE
+                        | m::VR_BENCH_AB
+                        | m::VR_BENCH_VERDICT
                         | m::MIRROR_APPLY
                         | m::MIRROR_PLAYER
                         | m::MIRROR_CONTROL

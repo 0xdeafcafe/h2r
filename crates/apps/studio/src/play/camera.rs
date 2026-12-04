@@ -247,6 +247,10 @@ impl Play {
     /// own game paired that offers `render.view` there is nothing to send,
     /// and the next one is told the camera again.
     pub(super) fn drive_camera(&mut self, app: &mut App) {
+        // The VR bench's mirror camera owns `render.view` while it is on.
+        if self.bench.mirror {
+            return;
+        }
         let up = self.is_paired()
             && self.child_endpoint.is_some()
             && self.endpoint() == self.child_endpoint.as_ref()

@@ -1,6 +1,7 @@
 //! The Game panel and the controls shared with the bar and Game menu.
 
 mod toasts;
+mod vr_bench;
 
 use std::path::PathBuf;
 
@@ -353,6 +354,10 @@ impl PlayUi {
         bots_picker(ui, &mut self.play);
         theme::section(ui, "Player");
         self.player(ui, app, view);
+        if view.paired {
+            theme::section(ui, "VR bench");
+            self.vr_bench(ui);
+        }
         if theme::fold(ui, "Advanced", false) {
             self.advanced(ui, app);
         }
