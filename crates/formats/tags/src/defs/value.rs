@@ -632,10 +632,22 @@ impl Decoder<'_> {
             },
             Kind::Data { .. } => match mine {
                 Some(Value::Data(c)) => Val::Data(self.tree.nodes[*c as usize].bytes.clone()),
+                // A converter's layout (`schema/layouts.txt`) gives a data
+                // reference as a block of 1-byte elements: the same bytes.
+                Some(Value::Block(c)) if self.tree.nodes[*c as usize].size == 1 => {
+                    Val::Data(self.tree.nodes[*c as usize].bytes.clone())
+                }
                 None => match (u32_at(b, a), u32_at(b, a + 4)) {
                     (0, 0) => Val::Data(Vec::new()),
                     (count, address) => Val::Unresolved { count, address },
                 },
+                Some(Value::Block(c)) => {
+                    let n = &self.tree.nodes[*c as usize];
+                    return fail(
+                        path,
+                        format!("data reference holds a block of {:#x}-byte elements", n.size),
+                    );
+                }
                 Some(v) => return fail(path, format!("data reference holds {v:?}")),
             },
             Kind::Struct(s) => Val::Struct(self.fields(s, node, at, path)?),

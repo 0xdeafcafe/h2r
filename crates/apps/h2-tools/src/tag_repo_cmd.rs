@@ -461,6 +461,9 @@ fn build_sandbox(
         .into_iter()
         .collect();
     let set = resolve(parsed, &keys).map_err(|e| anyhow::anyhow!("{e}"))?;
+    for (file, row, key) in &set.unavailable {
+        eprintln!("{file}: {row}: {key} is not in the store; the row is dropped");
+    }
     let level = level_ref_of(repo_dir, scenario)
         .or_else(|_| level_ref(repo_dir, scenario))
         .map_err(|e| anyhow::anyhow!("{e}"))?;

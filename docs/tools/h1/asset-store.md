@@ -181,10 +181,13 @@ file, so it fills no role and is itself.
 
 **Resolution (`workspace::sandbox::resolve`).** The sandboxes of the set
 are checked against the store. One whose `prefix` has no tag in the store
-is not offered. Every path a row names (`player`, `roles`, `precision`,
-`characters`) must be a tag of the store, or the set is refused with the
-file and the row, as in `halo1.sandbox.yaml: roles.weapon.sniper: <key> is
-not in the store`.
+is not offered. A `roles` or `characters` row whose tag the store lacks (a
+Custom Edition item on a disc-only store, a campaign character no level
+gave yet) is dropped and named in `Resolved::unavailable`; a `precision`
+tag the store lacks drops only the precision. A placed object of a dropped
+role takes its alias, `none`, or the build error below. A `player` unit
+the store lacks refuses the set with the file and the row, as in
+`halo1.sandbox.yaml: player.multiplayer: <key> is not in the store`.
 
 A placed object's role is the role whose tag it is, in whichever file
 holds it. The target sandbox's row for that role (or its alias) gives the
