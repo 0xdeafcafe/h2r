@@ -324,10 +324,9 @@ SPLIT_BREAKS = {
         "sim_rounds>firefight sim_glue>superbounce_mode sim_glue>superbounce_verify "
         "sim_drops>superbounce_verify hud_kit>superbounce_mode hud_kit>superbounce_readout "
         "hud_kit>h1_particle_physics bot_glue>forge_glue loaded_map>forge_glue",
-    "B12 screen registry": "ui_kit>theater_ui ui_kit>forge_screens layout_glue>theater_ui "
-        "lobby_mode>theater_ui lobby_mode>forge_screens pause_menu>forge_screens "
-        "pause_change_map>forge_screens",
-    "B13 theater api": "run_opts>theater run_opts>theater_ui run_plan>theater bot_glue>theater",
+    "B12 screen registry": "pause_menu>forge_screens pause_change_map>forge_screens",
+    "B13 theater api": "run_opts>theater run_opts>theater_ui run_plan>theater bot_glue>theater "
+        "layout_glue>theater_ui lobby_mode>theater_ui",
     "B14 bounce consts": "sim_drops>superbounce_charge superbounce_chain>superbounce_charge "
         "superbounce_chain>superbounce_mode",
     "B15 markers_world": "rules>forge_glue",

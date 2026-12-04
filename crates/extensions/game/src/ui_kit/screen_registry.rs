@@ -51,7 +51,7 @@ pub fn register_variant_detail(f: VariantDetail) {
 #[cfg(test)]
 fn installed() {
     static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(crate::registration::register_screens);
+    ONCE.call_once(crate::register_leaf_screens);
 }
 
 /// What `name`'s feature registered for it.
