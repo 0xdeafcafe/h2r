@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 pub mod bitmaps;
+pub mod glyphs;
 pub mod models;
 pub mod sky;
 pub mod sounds;

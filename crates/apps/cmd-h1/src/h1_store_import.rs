@@ -338,6 +338,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
     };
     let mut scripting: Option<Result<Option<h1campaign::Scripting>, String>> = None;
     let mut donors: Option<Result<h1campaign::donor::Donors, String>> = None;
+    let mut glyphs = WeaponGlyphs::start(r.data, r.force);
     for s in wanted {
         let opened = match open_source(disc.as_mut(), s) {
             Ok(o) => o,
@@ -355,6 +356,8 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
                 continue;
             }
         };
+        // Imported already or not, the map's weapons are drawn if the set lacks them.
+        glyphs.draw(&opened.h1, &s.stem, say);
         if !r.force && !stale && store.source_done(s.kind, &opened.sha, &version) {
             let line = SourceReport {
                 stem: s.stem.clone(),
@@ -393,11 +396,68 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
             .add_source(s, &opened.name, &opened.sha, std::slice::from_ref(&s.stem))
             .map_err(|e| anyhow!("{e}"))?;
     }
+    glyphs.finish(say)?;
     if r.only.is_empty() {
         store.set_converter(&version).map_err(|e| anyhow!("{e}"))?;
     }
     store.commit().map_err(|e| anyhow!("{e}"))?;
     Ok(sum)
+}
+
+/// The Halo 1 weapon glyphs, drawn from the weapons' own models as the
+/// sources are opened and kept at [`content::store::h1_weapon_glyphs`]
+/// (docs/platform/input/button-icons.md, "Halo 1 weapon glyphs"). A weapon a
+/// source has that cannot be drawn is said once, by name; the glyphs of the
+/// other weapons stay.
+struct WeaponGlyphs {
+    file: PathBuf,
+    before: h1_assets::glyphs::Set,
+    set: h1_assets::glyphs::Set,
+    said: BTreeSet<usize>,
+}
+
+impl WeaponGlyphs {
+    /// The set kept from earlier imports, or none with `force`.
+    fn start(data: &Path, force: bool) -> Self {
+        let file = content::store::h1_weapon_glyphs(data);
+        let before = if force {
+            Default::default()
+        } else {
+            h1_assets::glyphs::Set::read(&file).unwrap_or_default()
+        };
+        Self {
+            file,
+            set: before.clone(),
+            before,
+            said: BTreeSet::new(),
+        }
+    }
+
+    fn draw(&mut self, map: &H1Map, stem: &str, say: &mut dyn FnMut(String)) {
+        for d in h1_assets::glyphs::add_to(&mut self.set, map) {
+            if let Err(e) = d.result
+                && self.said.insert(d.slot)
+            {
+                say(format!("{stem}: no weapon glyph: {e}"));
+            }
+        }
+    }
+
+    /// The grenades added, the set written if it changed.
+    fn finish(self, say: &mut dyn FnMut(String)) -> Result<()> {
+        let set = h1_assets::glyphs::with_grenades(self.set);
+        if set == self.before {
+            return Ok(());
+        }
+        set.write(&self.file)
+            .with_context(|| format!("writing {}", self.file.display()))?;
+        say(format!(
+            "{} weapon glyphs written to {}",
+            set.len(),
+            self.file.display()
+        ));
+        Ok(())
+    }
 }
 
 /// One source being imported.

@@ -1,9 +1,11 @@
 //! Bind native event slots to the Halo 1 message templates and their inputs.
 
+use font::h1_weapons;
 use h1map::{Group, H1Map, Tag, TagRef};
 use map::build::{FixupKind, TagPayload, TagSet};
 use map::{FourCC, TagId};
 
+use crate::glyphs;
 use crate::text::h1::{Hmt, HudMessage, MessagePart, Ustr};
 use crate::text::silhouettes::{Atlas, Silhouette};
 use crate::text::{Error, Result};
@@ -243,9 +245,15 @@ pub(crate) fn read(map: &H1Map, scope: Scope) -> Result<Events> {
                 if group == *b"weap"
                     && let Some((_, pickup)) = pickup
                 {
-                    let sprite = match &mut atlas {
-                        Some(atlas) => atlas.weapon(map, bytes, &mut silhouettes)?,
-                        None => None,
+                    // The weapon's Halo 2-style glyph, when the import
+                    // draws one (`crate::glyphs`, in every font through
+                    // the `glyphs` kit); else its authored silhouette.
+                    let sprite = match glyphs::drawable(map, b"weap", &tag.name) {
+                        Some(slot) => char::from_u32(u32::from(h1_weapons::unit(slot))),
+                        None => match &mut atlas {
+                            Some(atlas) => atlas.weapon(map, bytes, &mut silhouettes)?,
+                            None => None,
+                        },
                     };
                     let arg = b.text(&weapon_argument(scope, pickup, name, sprite));
                     for (field, template) in [

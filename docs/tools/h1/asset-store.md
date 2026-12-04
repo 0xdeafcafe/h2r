@@ -320,6 +320,7 @@ h2 tags build <store> <scenario> --sandbox <id> [--sandboxes DIR] --out <map>   
 | `--disc` | the Halo 2 disc, whose maps are the bases the conversions read: `$H2_DISC`, else `halo2.iso` beside the Halo 1 disc, else `disc/halo2.iso` |
 | rerun | a source whose SHA-256 is in `sources.txt` under the current converters' version (`halo1/converter`, recorded by a run without `--only`) is skipped; `--force` converts all |
 | output | per source: keys new, reused, variant, skipped for the disc's; the conversion error count; whether the level is listed, then its errors |
+| weapon glyphs | every source opened (skipped or not) has its weapons drawn into `<data>/h1/weapon-glyphs.h1wg` when the set lacks them (`h1_assets::glyphs`; [button-icons.md](../../platform/input/button-icons.md), "Halo 1 weapon glyphs"); `--force` draws them all again; a weapon that cannot be drawn is named in the output |
 | exit | non-zero when any level is not listed |
 
 `h2 import halo1` runs the three steps of [asset-store-levels.md](asset-store-levels.md)

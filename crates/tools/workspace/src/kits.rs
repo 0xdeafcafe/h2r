@@ -7,7 +7,7 @@
 //! | Kit | Adds | Where |
 //! |---|---|---|
 //! | `campaign-cards` | our campaigns' level pictures, as new `bitm` tags in mainmenu's level select (`game::campaign_cards`) | the file `maps\mainmenu.map` |
-//! | `glyphs` | the bot mark's gear, the Mods list's marks, the HUD's arrows and rings and the superbounce medals in every font file (`game::bot_mark`), after the button icon sets when the boot has them | the files `maps\fonts\*` |
+//! | `glyphs` | the bot mark's gear, the Mods list's marks, the HUD's arrows and rings and the superbounce medals in every font file (`game::bot_mark`), after the button icon sets when the boot has them, then the Halo 1 weapons' pickup glyphs when the import drew them (`font::h1_weapons`) | the files `maps\fonts\*` |
 //!
 //! Neither changes a map the way a tag item does: a kit's input is the
 //! user's own data (the cards found under the data root, the icon choice),
@@ -20,7 +20,7 @@
 //! | Kit | Step | Skipped when | Cached |
 //! |---|---|---|---|
 //! | `campaign-cards` | [`add_cards`] on mainmenu, before the set's items | mainmenu holds every card's `bitm` ([`cards_held`]) | in the rewrite's cache, under [`cards_key`], with the datum table in the receipt |
-//! | `glyphs` | [`glyphs`] on each font file: the icon sets, then the gear and the marks | the font draws them all | no: a font is small |
+//! | `glyphs` | [`glyphs`] on each font file: the icon sets, then the gear and the marks, then the weapon glyphs | the font draws them all | no: a font is small |
 use std::collections::{BTreeMap, BTreeSet};
 
 use ::game::bot_mark;
@@ -213,8 +213,15 @@ pub(crate) fn add_cards(mainmenu: &[u8], cards: &[Card]) -> Option<Added> {
 
 /// `glyphs` on the font file `path`: the button icon sets when the boot
 /// has them ([`Icons::patch_font`]), then the gear and the other marks
-/// ([`bot_mark::patch`]). `None` when the font has them all already.
-pub(crate) fn glyphs(path: &str, original: &[u8], icons: Option<&Icons>) -> Option<Vec<u8>> {
+/// ([`bot_mark::patch`]), then the Halo 1 weapons' pickup glyphs when
+/// `h2 import halo1` drew them ([`font::h1_weapons::Set::patch`]). `None`
+/// when the font has them all already.
+pub(crate) fn glyphs(
+    path: &str,
+    original: &[u8],
+    icons: Option<&Icons>,
+    weapons: Option<&font::h1_weapons::Set>,
+) -> Option<Vec<u8>> {
     let mut out = None;
     if let Some(icons) = icons {
         out = icons.patch_font(original);
@@ -224,12 +231,17 @@ pub(crate) fn glyphs(path: &str, original: &[u8], icons: Option<&Icons>) -> Opti
     }
     let bytes = out.as_deref().unwrap_or(original);
     match bot_mark::patch(path, bytes) {
-        Some(gear) => Some(gear),
-        None => {
-            ::game::log::note(&format!(
-                "bot mark: {path} left as it is (a bot's mark draws as a box there)"
-            ));
-            out
+        Some(gear) => out = Some(gear),
+        None => ::game::log::note(&format!(
+            "bot mark: {path} left as it is (a bot's mark draws as a box there)"
+        )),
+    }
+    if let Some(set) = weapons {
+        let bytes = out.as_deref().unwrap_or(original);
+        match set.patch(bytes) {
+            Some(with) => out = Some(with),
+            None => ::game::log::note(&format!("weapon glyphs: {path} left as it is")),
         }
     }
+    out
 }

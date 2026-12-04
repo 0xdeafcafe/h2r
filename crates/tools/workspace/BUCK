@@ -45,6 +45,7 @@ workspace_library(
         "//crates/extensions/forge:forge",
         "//crates/formats/content:content",
         "//crates/formats/firefight:firefight",
+        "//crates/formats/font:font",
         "//crates/formats/forge-doc:forge-doc",
         "//crates/formats/map:map",
         "//crates/formats/rules:rules",

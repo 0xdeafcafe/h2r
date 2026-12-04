@@ -260,10 +260,15 @@ The existing `boot::h1_hud_text` hook expands the selected template,
 and the stock renderer substitutes the player's actual button glyph.
 
 In the Halo 1 sandbox, the weapon name comes from the source
-`item +0x180` pickup row and the silhouette from its `wphi +0x13c`
-(E `0xe0147`, `0xe2ed5`, `0xe2f5e`). The MP weapon argument shows
-the name and the authored icon inline. Weapons without a source
-silhouette show their name. The Halo 2 sandbox's equivalent weapons
+`item +0x180` pickup row. The weapon's picture is its Halo 2-style glyph
+when `h2 import halo1` drew one from the weapon's model, a private-use
+character at U+E700 + slot that the `glyphs` kit adds to every font as
+Halo 2's rows name the battle rifle's U+E112
+([button-icons.md](../../../platform/input/button-icons.md), "Halo 1 weapon
+glyphs"); otherwise it is the authored silhouette from `wphi +0x13c`
+(E `0xe0147`, `0xe2ed5`, `0xe2f5e`). The MP weapon argument shows the
+name and the picture inline; the campaign's shows the picture alone.
+Weapons with neither show their name. The Halo 2 sandbox's equivalent weapons
 use the retail localized rows. The retained Halo 1 overshield,
 camouflage and health pack use their original named pickup notification
 in either sandbox. Halo 1's Xbox power-ups are automatic and have text
