@@ -44,6 +44,7 @@ pub mod grip;
 pub mod vr;
 pub mod render_passes;
 pub mod engine;
+pub mod sun;
 pub mod inspect;
 pub mod stage;
 mod subject;
