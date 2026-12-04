@@ -111,10 +111,43 @@ fn the_radio_reads_its_filter_and_its_distortion() {
     assert_eq!(fx.pitch_lfo, None);
     let send = fx.effect.expect("an effect");
     assert_eq!(send.bin, 0xd, "sfx_mono_distortion's input bin (0x1914f0)");
+    assert!(!send.radio_3d);
     assert_eq!(
         send.effect,
         DspEffectParams::MonoDistortion([0.25, 120.0, -30.0, 0.5, 80.0, -30.0, 0.5])
     );
+}
+
+#[test]
+fn positioned_radio_keeps_distortion_with_a_rolloff_curve() {
+    use tags::effects::function::FunctionType;
+
+    const CURVE: u32 = 0x0060_5500;
+    const DATA: u32 = 0x0060_5600;
+    let mut g = radio();
+    let size = FunctionType::Spline.blob_len().unwrap() as u32;
+    g.put_u32(BANKS + 8, 1)
+        .put_u32(OWN, 1)
+        .put_u32(OWN + 4, CURVE)
+        .put_u8(DESC, 1)
+        .put_u16(CURVE, 3)
+        .put_u32(CURVE + 4, size)
+        .put_u32(CURVE + 8, DATA);
+    g.map(DATA, size)
+        .put_u8(DATA, FunctionType::Spline.to_byte())
+        .put_f32(DATA + 8, 0.25)
+        .put_f32(DATA + 0x14 + 4 * 11, 0.8);
+
+    let fx = playback_fx(&g, TAG, u32::MAX, 7).unwrap().unwrap();
+    let effect = fx.effect.unwrap();
+    assert!(effect.radio_3d);
+    let DspEffectParams::MonoDistortion(params) = effect.effect;
+    assert_eq!(params, [0.2, 120.0, -30.0, 0.5, 80.0, -30.0, 0.5]);
+    // The effect needs both the radio flag and the expected input.
+    g.put_u32(BANKS + 8, 0);
+    assert!(playback_fx(&g, TAG, u32::MAX, 7).unwrap().unwrap().effect.is_none());
+    g.put_u32(BANKS + 8, 1).put_u16(CURVE, 2);
+    assert!(playback_fx(&g, TAG, u32::MAX, 7).unwrap().unwrap().effect.is_none());
 }
 
 #[test]

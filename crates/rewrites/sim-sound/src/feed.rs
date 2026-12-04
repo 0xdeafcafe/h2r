@@ -298,6 +298,8 @@ pub enum DspEffectParams {
 pub struct EffectSend {
     pub bin: u32,
     pub effect: DspEffectParams,
+    /// The playback row's 3D radio flag selects a listener-relative send.
+    pub radio_3d: bool,
 }
 
 /// A sound's custom playback (`0x222770`): the rows its tag's playback and

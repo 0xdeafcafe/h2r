@@ -60,7 +60,7 @@ From `sound\global_fx` and the gestalt rows:
 | filter rows (EQ, DLS2, both) | radio (`radio_default`: 1200 Hz DLS2 + 150 Hz −64 dB), heretic grunt and elite, the gestalt's scale-swept filters | yes |
 | pitch and filter LFOs | heretic grunt and elite; nine gestalt rows carry a pitch LFO | yes |
 | `sfx_mono_distortion` (DSP effect 1, input bin 13) | `radio_default` and the radio rows | yes, constants only |
-| `radio_3d`, `radio_covy_3d` | a function override (input 3, rolloff) and the flag "use 3d radio hack" | no: the function's inputs are not read, so the voice plays with its filter and no effect |
+| `radio_3d`, `radio_covy_3d` | a function override (input 3, distance gain) and the flag "use 3d radio hack" | the distortion level uses the remote end of the tag's spline and the radio send plays at the listener |
 | `global_speaker_chorus` (effects 4 to 7, mask `0xf0`) | `global_test` only | no |
 | `controller_0..3_headset` (bins 27 to 30) | the headset outputs | no |
 
@@ -70,6 +70,10 @@ From `sound\global_fx` and the gestalt rows:
   it gets no filter, as in `0x2201f0`.
 - The effect is shared: the last start's parameters stand, as each
   `XAudioSetEffectData` replaces the last.
+- For the 3D radio presets, the channel's authored gain and fades feed
+  the radio bus. Camera distance and direction do not change the radio
+  send. Retail's `0x21fd3e` calculates a radio send from four speaker
+  gains. The host uses a centred send.
 - A read fault in the rows counts `sound.playback_faults` and the voice
   plays dry.
 - The right pair of a stereo voice's filter (`c2`, `c3` in modes 1 and 2)

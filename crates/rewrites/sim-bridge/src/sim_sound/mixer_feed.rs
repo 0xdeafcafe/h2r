@@ -804,9 +804,10 @@ impl<C: Clips> MixerHost<C> {
                 None => 0.0,
             };
             let heard = scene.heard(&v.source);
+            let radio = v.playback.and_then(|fx| fx.effect).is_some_and(|send| send.radio_3d);
             let at = match heard {
-                Heard::At(p) => Some(p),
-                Heard::Flat | Heard::Silent => None,
+                Heard::At(p) if !radio => Some(p),
+                _ => None,
             };
             let invert_distance = v.source.0[0] & (1 << 9) != 0;
             let distance = at.map_or(0.0, |p| distance_db(p, v.distance, invert_distance));

@@ -803,7 +803,7 @@ fn radio() -> PlaybackFx {
     PlaybackFx {
         seed: 3,
         filter: Some(FilterRow { kind: 2, width: 1, params: [p(1200.0, 2400.0), p(3.0, 3.0), p(150.0, 150.0), p(-64.0, -64.0)] }),
-        effect: Some(EffectSend { bin: 0xd, effect: DspEffectParams::MonoDistortion([0.25, 120.0, -30.0, 0.5, 80.0, -30.0, 0.5]) }),
+        effect: Some(EffectSend { bin: 0xd, effect: DspEffectParams::MonoDistortion([0.25, 120.0, -30.0, 0.5, 80.0, -30.0, 0.5]), radio_3d: false }),
         ..PlaybackFx::default()
     }
 }
@@ -844,6 +844,42 @@ fn a_playback_filters_its_voice_and_sends_it_to_its_effect() {
     h.clear();
     assert!(lock(&mixer).mix_in(bus).is_none());
     assert!(h.effects.is_empty());
+}
+
+#[test]
+fn positioned_radio_uses_authored_gain_at_any_camera_distance() {
+    let (mut h, fake, mixer) = host();
+    let radio_handle = handle(1);
+    let world_handle = handle(2);
+    let radio_key = clip_key(TAG, 0, 0);
+    fake.set(radio_key, Answer::Chunks(vec![vec![1000; RATE as usize]]));
+    fake.codec(radio_key);
+    fake.set(clip_key(TAG, 0, 1), Answer::Ready(clip(1000)));
+    for (hnd, perm) in [(radio_handle, 0), (world_handle, 1)] {
+        let mut event = started(hnd, (0, perm), 0);
+        if let TableEvent::Started { level, distance, .. } = &mut event {
+            *level = -6.0;
+            *distance = [2.0, 10.0];
+        }
+        fixture_event(&mut h, &event);
+    }
+    let mut playback = radio();
+    playback.effect.as_mut().unwrap().radio_3d = true;
+    h.playback(radio_handle, &playback);
+    for (front, world_mb) in [(2.0, -600), (30.0, -6400)] {
+        let mut frame = scene(0);
+        frame.ears[0] = Some(EAR);
+        frame.sources = [radio_handle, world_handle].map(|hnd| (hnd, world_at(0.0, 0.0, front))).to_vec();
+        h.frame(&frame);
+        assert_eq!(h.voice(radio_handle).unwrap().volume_mb, -600);
+        assert_eq!(h.voice(world_handle).unwrap().volume_mb, world_mb);
+        let Plays::Track(track) = h.voices[&radio_handle.raw()].plays else { panic!("a codec stream") };
+        let id = lock_tracks(&h.tracks).map[&track].stream;
+        assert_eq!(lock(&mixer).stream(id).unwrap().params().mix_bins, Some(vec![(0xd, 0)]));
+    }
+    h.event(&TableEvent::Stopped { handle: radio_handle, fade_ticks: 2, tick: 0 });
+    h.frame(&Scene { ears: [Some(EAR), None, None, None], ..scene(1) });
+    assert_eq!(h.voice(radio_handle).unwrap().volume_mb, -1202);
 }
 
 #[test]

@@ -108,7 +108,9 @@ pub fn playback_fx(
     // 0x222880 takes the effect from the custom row once either row has one.
     if has_effect && custom_row != 0 {
         if let Some(effect) = element(m, custom_row.wrapping_add(0x2c))? {
-            fx.effect = effect_send(m, effect)?;
+            // `0x21d19c` reads bit 0 of the selected playback row's flags.
+            let radio_3d = m.u32(custom_row.wrapping_add(8))? & 1 != 0;
+            fx.effect = effect_send(m, effect, radio_3d)?;
         }
     }
     Ok((!fx.is_empty()).then_some(fx))
@@ -117,7 +119,11 @@ pub fn playback_fx(
 /// The DSP effect an effect (`0x28` bytes) names: its template's platform
 /// collection (`<fx>` `+0x14`), whose input name gives the bin
 /// (`0x2226b0`), and the parameters of the template the mixer runs.
-fn effect_send(m: &dyn GuestMemory, effect: u32) -> Result<Option<EffectSend>, MemFault> {
+fn effect_send(
+    m: &dyn GuestMemory,
+    effect: u32,
+    radio_3d: bool,
+) -> Result<Option<EffectSend>, MemFault> {
     let template = m.u32(effect.wrapping_add(4))?;
     if template == u32::MAX {
         return Ok(None);
@@ -126,9 +132,11 @@ fn effect_send(m: &dyn GuestMemory, effect: u32) -> Result<Option<EffectSend>, M
     let Some(platform) = element(m, def.wrapping_add(0x14))? else {
         return Ok(None);
     };
-    let Some(bin) = effect_bin(m.u32(platform.wrapping_add(8))?) else {
+    let input_effect = m.u32(platform.wrapping_add(8))?;
+    let Some(bin) = effect_bin(input_effect) else {
         return Ok(None);
     };
+    let radio_3d = radio_3d && input_effect == MONO_DISTORTION;
     let collection = element(m, effect.wrapping_add(0x20))?;
     let count = m.u32(platform)? as i32;
     let templates = m.u32(platform.wrapping_add(4))?;
@@ -148,7 +156,7 @@ fn effect_send(m: &dyn GuestMemory, effect: u32) -> Result<Option<EffectSend>, M
             None
         };
         if m.u32(t)? == MONO_DISTORTION {
-            let Some(values) = effect_params(m, t, own)? else {
+            let Some(values) = effect_params(m, t, own, radio_3d)? else {
                 return Ok(None);
             };
             let Ok(params) = <[f32; 7]>::try_from(values.as_slice()) else {
@@ -157,6 +165,7 @@ fn effect_send(m: &dyn GuestMemory, effect: u32) -> Result<Option<EffectSend>, M
             return Ok(Some(EffectSend {
                 bin,
                 effect: DspEffectParams::MonoDistortion(params),
+                radio_3d,
             }));
         }
     }
@@ -169,13 +178,14 @@ fn effect_send(m: &dyn GuestMemory, effect: u32) -> Result<Option<EffectSend>, M
 /// names a constant (`+0xc`, index `byte >> 1`), an odd one a function.
 /// Then limited to the component's minimum (`+8`) and maximum (`+0xc`).
 ///
-/// `None` when a parameter is a function: its inputs (time, scale,
-/// rolloff, `0x222250`) are not read here, and no campaign effect but the
-/// positioned radios (`radio_3d`, `radio_covy_3d`) has one.
+/// The positioned radios use a rolloff curve for the distortion level.
+/// Read its remote endpoint for the listener-relative radio send. Other
+/// function-driven effects need a live input and are unsupported.
 pub fn effect_params(
     m: &dyn GuestMemory,
     template: u32,
     own: Option<u32>,
+    radio_3d: bool,
 ) -> Result<Option<Vec<f32>>, MemFault> {
     let count = m.u32(template.wrapping_add(0x10))? as i32;
     let components = m.u32(template.wrapping_add(0x14))?;
@@ -189,10 +199,20 @@ pub fn effect_params(
                 let byte = m.u8(m.u32(e.wrapping_add(0x14))?.wrapping_add(n))? as i8;
                 n += 1;
                 if byte & 1 != 0 {
-                    return Ok(None);
+                    if !radio_3d || j != 0 {
+                        return Ok(None);
+                    }
+                    let Ok(index) = u32::try_from(byte >> 1) else {
+                        return Ok(None);
+                    };
+                    let Some(level) = radio_level(m, e, index)? else {
+                        return Ok(None);
+                    };
+                    v = level;
+                } else {
+                    let constants = m.u32(e.wrapping_add(0xc))?;
+                    v = m.f32(constants.wrapping_add((i32::from(byte >> 1) * 4) as u32))?;
                 }
-                let constants = m.u32(e.wrapping_add(0xc))?;
-                v = m.f32(constants.wrapping_add((i32::from(byte >> 1) * 4) as u32))?;
             }
         }
         let (min, max) = (m.f32(c.wrapping_add(8))?, m.f32(c.wrapping_add(0xc))?);
@@ -204,6 +224,30 @@ pub fn effect_params(
         out.push(v);
     }
     Ok(Some(out))
+}
+
+/// The remote end of the preset's rolloff curve supplies the radio level.
+fn radio_level(m: &dyn GuestMemory, own: u32, index: u32) -> Result<Option<f32>, MemFault> {
+    use tags::effects::function::{Function, FunctionType};
+
+    if index >= m.u32(own)? {
+        return Ok(None);
+    }
+    let row = m.u32(own.wrapping_add(4))?.wrapping_add(0x10 * index);
+    let size = m.u32(row.wrapping_add(4))? as usize;
+    if m.u16(row)? != 3 || Some(size) != FunctionType::Spline.blob_len() {
+        return Ok(None);
+    }
+    let data = m.bytes(m.u32(row.wrapping_add(8))?, size)?;
+    let Ok(curve) = Function::parse(&data) else {
+        return Ok(None);
+    };
+    if curve.kind != FunctionType::Spline || curve.is_ranged() || curve.is_raw_output() {
+        return Ok(None);
+    }
+    let [lo, hi] = curve.range;
+    let level = lo + (hi - lo) * curve.evaluate(0.0, 0.0);
+    Ok(level.is_finite().then_some(level))
 }
 
 /// `0x219880`: a parameter at `scale`, drawing its variance from `seed`

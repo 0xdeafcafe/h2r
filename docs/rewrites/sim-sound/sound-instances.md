@@ -472,7 +472,9 @@ The listener's sound environment sets the reverb that mix bin 10 (the I3DL2 send
 
 A started sound's playback rows (`0x222770`, `0x2201f0`: the filter, the pitch and filter LFOs, the DSP effect) are read after its `Started` event (`voice_fx::playback_fx`, `TableHost::playback`; a read fault counts `sound.playback_faults` and the voice plays dry). The mixer host sets them on the voice and sends a sound with an effect to the effect's mix-in ([dsp-effects.md](../../platform/audio/dsp-effects.md)).
 
-Retail effects on a voice that the feed still does not apply: a function-driven effect parameter (`radio_3d`), the chorus and headset effects, the 3D submix's I3DL2 source (`0x2211e0`: obstruction and occlusion) and its room send. See "Deletions".
+The positioned radio presets route to the listener with their filter and distortion. The radio send uses the authored channel level and fades independently of the camera's distance to the speaker.
+
+The feed leaves out the chorus and headset effects, the 3D submix's I3DL2 source (`0x2211e0`: obstruction and occlusion) and its room send. See "Deletions".
 
 ## Frames without a tick
 

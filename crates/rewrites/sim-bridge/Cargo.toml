@@ -53,6 +53,7 @@ audio = { path = "../../platform/audio", default-features = false }
 # The clips the mixer feed plays, by the map's tag id (sim_sound/mixer_feed.rs).
 sound-clips = { path = "../../platform/sound-clips" }
 map.workspace = true
+tags.workspace = true
 
 [dev-dependencies]
 # The reference for the typed callout differentials (lifted_diff.rs).
