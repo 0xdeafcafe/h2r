@@ -1,0 +1,174 @@
+//! Single-pass stereo (docs/rewrites/native-render/stereo-single-pass.md):
+//! both eyes drawn by one multiview pass on a two-layer target, the
+//! program picking its eye's camera by `@builtin(view_index)`.
+//!
+//! - [`multiview`]: whether the device draws two views in a pass (wgpu's
+//!   `MULTIVIEW`, which Metal gives through vertex amplification; `gfx`
+//!   asks for it and the view count at device creation).
+//! - [`EyeViews`]: both eyes' view registers (`c[0..18]`,
+//!   [`ViewInputs::constants`]), the block a stereo program reads.
+//! - [`eye_views_wgsl`]: the block's declaration and `eye_row(eye, i)`;
+//!   `mono_eye()` is the eye a pipeline made for one eye draws (the
+//!   `STEREO_EYE` override), so one module serves both.
+//! - [`Layered`]: a two-layer target, the whole array for the multiview
+//!   pass and each eye's layer for the passes that stay per eye.
+
+use std::num::NonZeroU32;
+
+use crate::program::{VIEW_CONSTANTS, ViewInputs};
+
+/// The eyes a stereo pass draws.
+pub const EYES: u32 = 2;
+
+/// A multiview pass's and pipeline's views: layer 0 the left eye, layer 1
+/// the right.
+pub const MULTIVIEW_MASK: NonZeroU32 = NonZeroU32::new(0b11).unwrap();
+
+/// Whether `device` draws both eyes in one pass: the `MULTIVIEW` feature
+/// and a view count of at least [`EYES`].
+pub fn multiview(device: &wgpu::Device) -> bool {
+    device.features().contains(wgpu::Features::MULTIVIEW) && device.limits().max_multiview_view_count >= EYES
+}
+
+/// Both eyes' view registers, left then right: what `eye_row` reads.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EyeViews(pub [[[f32; 4]; VIEW_CONSTANTS]; 2]);
+
+impl EyeViews {
+    /// The block's size in bytes.
+    pub const SIZE: u64 = (2 * VIEW_CONSTANTS * 16) as u64;
+
+    /// The eyes' view registers as each eye's walk would have given them.
+    pub fn of(eyes: [&ViewInputs; 2]) -> Self {
+        Self([eyes[0].constants, eyes[1].constants])
+    }
+
+    /// The uniform's bytes: the WGSL layout (`array<array<vec4f, 18>, 2>`)
+    /// is the array's own.
+    pub fn as_bytes(&self) -> &[u8] {
+        bytemuck::bytes_of(&self.0)
+    }
+}
+
+/// The WGSL a stereo program includes: the [`EyeViews`] block at
+/// `group`/`binding`, `eye_row(eye, i)` (register `i` of `eye`'s view)
+/// and `mono_eye()`. A multiview entry point passes its
+/// `@builtin(view_index)`; an entry point for one eye passes
+/// `mono_eye()`, the pipeline's `STEREO_EYE` (0 unless set).
+pub fn eye_views_wgsl(group: u32, binding: u32) -> String {
+    format!(
+        r#"
+struct EyeViews {{
+    rows: array<array<vec4f, {VIEW_CONSTANTS}>, 2>,
+}}
+@group({group}) @binding({binding}) var<uniform> eye_views: EyeViews;
+override STEREO_EYE: u32 = 0u;
+fn eye_row(eye: u32, i: u32) -> vec4f {{
+    return eye_views.rows[min(eye, 1u)][i];
+}}
+fn mono_eye() -> u32 {{
+    return STEREO_EYE;
+}}
+"#
+    )
+}
+
+/// One two-layer target of a stereo draw.
+#[derive(Clone, Debug)]
+pub struct Layered {
+    pub texture: wgpu::Texture,
+    /// Both layers, for the multiview pass ([`MULTIVIEW_MASK`]).
+    pub array: wgpu::TextureView,
+    /// Each eye's layer alone, for a pass drawn per eye.
+    pub layers: [wgpu::TextureView; 2],
+    pub format: wgpu::TextureFormat,
+    pub size: (u32, u32),
+}
+
+impl Layered {
+    /// A two-layer `format` target of `size` per eye.
+    pub fn new(device: &wgpu::Device, label: &str, size: (u32, u32), format: wgpu::TextureFormat) -> Self {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d { width: size.0.max(1), height: size.1.max(1), depth_or_array_layers: EYES },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let array = texture.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            base_array_layer: 0,
+            array_layer_count: Some(EYES),
+            ..Default::default()
+        });
+        let layer = |n: u32| {
+            texture.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D2),
+                base_array_layer: n,
+                array_layer_count: Some(1),
+                ..Default::default()
+            })
+        };
+        let layers = [layer(0), layer(1)];
+        Self { texture, array, layers, format, size }
+    }
+
+    /// Layer `eye` as a copy's source or destination.
+    pub fn layer_copy(&self, eye: u32) -> wgpu::TexelCopyTextureInfo<'_> {
+        wgpu::TexelCopyTextureInfo {
+            texture: &self.texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d { x: 0, y: 0, z: eye },
+            aspect: wgpu::TextureAspect::All,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn view(first: f32) -> ViewInputs {
+        ViewInputs {
+            eye_view: true,
+            constants: std::array::from_fn(|i| [first + i as f32, 0.0, 0.0, 1.0]),
+            guest_size: (640, 480),
+            size: (1280, 960),
+            z_scale: 1.0,
+            w_clip: None,
+        }
+    }
+
+    /// The block holds the left eye's registers, then the right's, each
+    /// register a vec4 at 16 bytes: `eye_row(eye, i)` is register `i` of
+    /// `eye`'s own walk.
+    #[test]
+    fn eye_row_reads_each_eyes_own_registers_in_order() {
+        let (left, right) = (view(100.0), view(200.0));
+        let block = EyeViews::of([&left, &right]);
+        let bytes = block.as_bytes();
+        assert_eq!(bytes.len() as u64, EyeViews::SIZE);
+        let register = |eye: usize, i: usize| -> f32 {
+            let at = (eye * VIEW_CONSTANTS + i) * 16;
+            f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())
+        };
+        for i in 0..VIEW_CONSTANTS {
+            assert_eq!(register(0, i), 100.0 + i as f32, "left eye, c[{i}]");
+            assert_eq!(register(1, i), 200.0 + i as f32, "right eye, c[{i}]");
+        }
+    }
+
+    #[test]
+    fn the_wgsl_declares_the_block_where_asked() {
+        let wgsl = eye_views_wgsl(2, 5);
+        assert!(wgsl.contains("@group(2) @binding(5) var<uniform> eye_views: EyeViews;"));
+        assert!(wgsl.contains(&format!("array<array<vec4f, {VIEW_CONSTANTS}>, 2>")));
+        assert!(wgsl.contains("fn eye_row(eye: u32, i: u32) -> vec4f"));
+    }
+}

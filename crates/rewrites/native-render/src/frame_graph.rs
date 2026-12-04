@@ -1019,7 +1019,7 @@ pub(crate) fn walk(
 ) -> (FrameReport, Option<gfx::timing::ActiveFrame>) {
     let contact_pipes = (options.ambient_occlusion == AmbientOcclusion::Contact)
         .then(|| contact::frame_override(gpu.device)).flatten();
-    walk_with(gpu, targets, frame, cameras, options, source, contact_pipes.as_ref())
+    walk_with(gpu, targets, frame, cameras, options, source, contact_pipes.as_ref(), true)
 }
 
 /// Draws `frame` once per eye (the stereo draw, [`crate::stereo`]): the
@@ -1056,8 +1056,8 @@ pub(crate) fn walk_eyes(
     crate::immersive::set_layered(crate::immersive::Layered::NONE);
     let Some((view, camera)) = cameras.views.first().copied() else {
         let [left, right] = eyes;
-        walk_with(gpu, left, frame, cameras, options, gfx::timing::Source::Private, contact_pipes);
-        return walk_with(gpu, right, frame, cameras, options, source, contact_pipes);
+        walk_with(gpu, left, frame, cameras, options, gfx::timing::Source::Private, contact_pipes, false);
+        return walk_with(gpu, right, frame, cameras, options, source, contact_pipes, true);
     };
     let mut report = None;
     let pair = match immersive {
@@ -1160,7 +1160,7 @@ pub(crate) fn walk_eyes(
         // the caller's source, so the frame's timing is the last eye's.
         let eye_source = if n == 0 { gfx::timing::Source::Private } else { source };
         crate::immersive::set_walk_camera(Some(eye));
-        report = Some(walk_with(gpu, targets, frame, &table_of(eye), options, eye_source, contact_pipes));
+        report = Some(walk_with(gpu, targets, frame, &table_of(eye), options, eye_source, contact_pipes, n == 1));
         if let Some(ring) = scopes[n] {
             let zoomed = ring.camera(&eye);
             crate::immersive::set_walk_camera(Some(zoomed));
@@ -1269,7 +1269,7 @@ fn draw_scope(
     let scale = eye.scale().scaled_by(ring.lens_scale);
     let scratch = gear.targets.get_or_insert_with(|| Targets::new(scale));
     scratch.set_scale(scale);
-    walk_with(gpu, scratch, frame, cameras, options, gfx::timing::Source::Private, contact_pipes);
+    walk_with(gpu, scratch, frame, cameras, options, gfx::timing::Source::Private, contact_pipes, false);
     let (Some(src), Some(dst)) = (scratch.get(gpu.device, TargetRef::SceneColour), eye.get(gpu.device, TargetRef::SceneColour)) else {
         return;
     };
@@ -1300,6 +1300,11 @@ fn draw_scope(
 }
 
 /// One walk of `frame` onto `targets`: [`walk`], or one stereo eye's.
+/// `reported`: the walk's report is the draw's (a flat walk, the second
+/// eye's); a walk whose report is dropped (the first eye's, a scope
+/// ring's) and that no observer watches leaves Vibey's choice of lights,
+/// which only the report counts, to the reported one.
+#[allow(clippy::too_many_arguments)]
 fn walk_with(
     gpu: &Gpu<'_>,
     targets: &mut Targets,
@@ -1308,6 +1313,7 @@ fn walk_with(
     options: RenderOptions,
     source: gfx::timing::Source,
     contact_pipes: Option<&std::sync::Arc<crate::contact_ao::Pipes>>,
+    reported: bool,
 ) -> (FrameReport, Option<gfx::timing::ActiveFrame>) {
     // A value whose stage is not built is named, never drawn as retail.
     if let Some(what) = options.unbuilt() {
@@ -1330,10 +1336,12 @@ fn walk_with(
     let mut extra = graph_stages(frame, cameras, &options, contact_pipes);
     let Frame { scene, ops, .. } = frame;
     let view = |slot: SlotAt, size: (u32, u32)| view_inputs(cameras, slot, size);
+    // A walk an observer watches keeps its counts whatever its report.
+    let reported = reported || observer.is_some();
     let mut walk = Walk::new(gpu, targets, options, scene.id, observer, source);
     // Vibey chooses its lights from every view's candidates, as the stages
     // beyond the guest's were chosen when the frame was built.
-    walk.report.vibey = (options.lighting == crate::lighting::Lighting::Vibey)
+    walk.report.vibey = (reported && options.lighting == crate::lighting::Lighting::Vibey)
         .then(|| {
             let lit = crate::light_choice::choose(scene);
             let counts = VibeyCounts::of(&lit);

@@ -400,7 +400,7 @@ struct SunState {
     /// ([`GpuWorld::sun_frame`]).
     local: std::sync::Mutex<crate::local_shadows::LocalShadowMaps>,
     device: wgpu::Device,
-    /// The two-eye draw whose cascades were last drawn
+    /// The two-eye draw whose cascades and local faces were last drawn
     /// ([`crate::immersive::WalkEyes::draw`]): its other walks reuse them.
     cascades_drawn_for: std::sync::Mutex<Option<u64>>,
 }
@@ -419,8 +419,11 @@ struct SunPass {
     casters: Vec<crate::sun_tiles_gpu::SunMesh>,
     /// The view's local-light faces and the device that draws them.
     local: Option<(crate::local_shadows::LocalPass, wgpu::Device)>,
-    /// The cascades are the two-eye draw's an earlier walk drew: only the
-    /// local faces are drawn.
+    /// The cascades and the local faces are the two-eye draw's an earlier
+    /// walk drew (the first eye's): this walk draws neither. Both are fitted
+    /// and planned from what is the same for both eyes (the eyes' cover,
+    /// the draw's one offer, `local_shadows::take_offer`), so the second
+    /// eye and a scope ring read the maps the first eye drew.
     cascades_drawn: bool,
 }
 
@@ -432,20 +435,29 @@ impl SunFrame {
     /// Records the cascades: the static world, then the scene's casters.
     pub fn record(&self, encoder: &mut wgpu::CommandEncoder) {
         let p = &self.pass;
-        if !p.cascades_drawn {
-            p.depth_draws.record(encoder, &p.shared, &p.geometry, &p.casters);
+        if p.cascades_drawn {
+            return;
         }
+        p.depth_draws.record(encoder, &p.shared, &p.geometry, &p.casters);
         if let Some((local, device)) = &p.local {
             local.record(device, encoder, &p.depth_draws, &p.geometry, &p.casters);
         }
     }
 
-    /// Cascade draws the pass makes (the casters count once a cascade).
+    /// Cascade and local-face draws the pass makes (the casters count once
+    /// a cascade or face).
     pub fn draws(&self) -> usize {
         let per = usize::from(!self.pass.geometry.ranges.is_empty()) + self.pass.casters.len();
-        let cascades = if self.pass.cascades_drawn { 0 } else { crate::sun_world::CASCADES };
-        (cascades + self.pass.local.as_ref().map_or(0, |(l, _)| l.faces())) * per
+        let faces = self.pass.local.as_ref().map_or(0, |(l, _)| l.faces());
+        shadow_map_draws(per, faces, self.pass.cascades_drawn)
     }
+}
+
+/// The depth draws a view's sun pass makes: `per` for each cascade and
+/// each of the `faces` local-light faces, none where an earlier walk of
+/// the two-eye draw drew them (`drawn`).
+fn shadow_map_draws(per: usize, faces: usize, drawn: bool) -> usize {
+    if drawn { 0 } else { (crate::sun_world::CASCADES + faces) * per }
 }
 
 const SHADER: &str = include_str!("world.wgsl");
@@ -2656,7 +2668,17 @@ fn append_triangles(
 
 #[cfg(test)]
 mod tests {
-    use super::{Blocks, Image, PassStencil, append_triangles, block_bytes};
+    use super::{Blocks, Image, PassStencil, append_triangles, block_bytes, shadow_map_draws};
+
+    /// A two-eye draw draws its cascades and local faces on the first
+    /// eye's walk only: the second eye and a scope ring record none.
+    #[test]
+    fn a_later_walk_of_a_two_eye_draw_draws_no_shadow_maps() {
+        let cascades = crate::sun_world::CASCADES;
+        assert_eq!(shadow_map_draws(3, 6, false), (cascades + 6) * 3, "the first walk: every cascade and face");
+        assert_eq!(shadow_map_draws(3, 6, true), 0, "a later walk: none, the faces included");
+        assert_eq!(shadow_map_draws(2, 0, false), cascades * 2);
+    }
 
     #[test]
     fn consecutive_triangles_merge_without_losing_repeated_or_disjoint_draws() {

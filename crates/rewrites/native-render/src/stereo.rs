@@ -10,8 +10,14 @@
 //! turns the mode on for the renderer's draw
 //! (`frame_graph::Renderer::draw` walks the frame once per eye), and the
 //! glue publishes it from `H2_HEAD_STEREO`.
+//!
+//! [`single_pass`] is what a stage draws both eyes in one multiview pass
+//! with (docs/rewrites/native-render/stereo-single-pass.md).
 
 use std::sync::atomic::{AtomicBool, Ordering};
+
+#[cfg(feature = "gpu")]
+pub mod single_pass;
 
 use frame_scene::RenderCamera;
 

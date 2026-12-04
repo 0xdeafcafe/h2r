@@ -204,6 +204,15 @@ on the screen's plane; a frame with no game view (a movie, a menu
 without a scene) draws whole on both eyes. The first game view is the one that draws
 twice; a split-screen game with stereo is not built.
 
+Eye-independent work is done once a draw, on the first eye's walk: the
+sun's cascades and the local-light faces (both from the eyes' cover and
+the draw's one light offer, `local_shadows::take_offer`), the object
+shadows' sun tiles and the particle kernels. Drawing both eyes in one
+multiview pass is
+[stereo-single-pass.md](../../rewrites/native-render/stereo-single-pass.md):
+the device, the eye block and the two-layer target are built, and no
+stage draws through them yet.
+
 ### Immersive cameras
 
 With a headset pose held (`native_render::immersive::set_pose`, an
