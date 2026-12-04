@@ -220,7 +220,7 @@ same bytes, as `forge-shapes` promises for a definition.
 | Lightmap | below, "Lighting" | |
 | Sky | the stage's dome, or the base's sky by key | |
 | Pieces | `forge_build::blockout::install` for each `piece` brush, with a crate palette row | as File > New map |
-| Placements | a scenario-edit recipe through a `Session` (`starter_map::build::place`) | spawns, flags, items, vehicles |
+| Placements | a scenario-edit recipe through a `Session` (`starter_map::build::place`) | spawns, flags, items, vehicles. A brush's `at` is its lowest corner (`blockout_build::solid::Placement`): a floor plate at z -0.16, 0.16 thick, has its top at z 0, and a bench at z 0 stands on it. Every netgame equipment entry the recipe writes has its four game-type slots at 12, which matches every engine (`map::scenario_layout::game_types::ALL`), and an item's `respawn` (seconds) is the entry's respawn time; a crate or other object added past the base's entries is a copy of the base's first, keeping its tail and taking no scenario object name (`Session::add_unnamed_copy`) |
 | Bots' mesh | `forge_nav` over the built map | pieces are solids of it already |
 
 **The terrain's triangles.** A height grid of 256 x 256 cells is

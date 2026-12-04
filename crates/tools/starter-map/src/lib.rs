@@ -47,7 +47,7 @@ pub use coverage::Census;
 pub use template::{FlagKind, Kind, Mode, Template};
 
 /// The starter map's build version: part of every build key.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// The template shipped with the repository: the courtyard, walls, a ramp
 /// and a platform as structure and cover as crates.

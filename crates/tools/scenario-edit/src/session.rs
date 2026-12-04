@@ -1141,6 +1141,28 @@ impl Session {
         Ok(index)
     }
 
+    /// [`Session::add_entry`] for an object placement as a copy of element
+    /// `like`, which keeps its tail (unique id, bsp and pathfinding
+    /// policies) but not its scenario object name: the copy's name index
+    /// is -1, so two placements never share a name.
+    pub fn add_unnamed_copy(&mut self, kind: BlockKind, like: usize) -> Result<usize> {
+        if let Some(why) = self.add_refusal(kind) {
+            return Err(Error::Refused(why));
+        }
+        let s = self.scenario().ok_or(Error::Save("no map is open"))?;
+        let mut entry = s.new_entry(kind, Some(like), Some(self.camera.target))?;
+        if let Some(f) = crate::layout::block(kind).field("name index") {
+            let o = f.offset as usize;
+            entry[o..o + 2].copy_from_slice(&(-1i16).to_le_bytes());
+        }
+        let index = s.block(kind).len();
+        let mut command = Command::add(kind, entry);
+        command.label = format!("duplicate {kind:?} {like}");
+        self.apply(command)?;
+        self.select(Some((kind, index)));
+        Ok(index)
+    }
+
     /// A fresh merge key: edits made with it merge into one undo step.
     pub fn new_key(&mut self) -> u64 {
         let key = self.next_key;
