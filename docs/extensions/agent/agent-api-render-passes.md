@@ -1,7 +1,7 @@
 # Agent API: the render pass tree and its private switches
 
 Status: Built (R1 of the Studio render workbench). Part of the [agent API](agent-api.md), which holds the wire, the method index and the rules.
-Code: `crates/rewrites/native-render/src/pass_tree.rs`, `crates/rewrites/native-render/src/debug_mode.rs` (`render.mode`), the walk in `crates/rewrites/native-render/src/frame_graph.rs`, the methods in `crates/extensions/game-core/src/hot_glue.rs` (`add_pass_methods`), names in `crates/extensions/agent-proto/src/hot.rs`.
+Code: `crates/rewrites/native-render/src/pass_tree.rs`, `crates/rewrites/native-render/src/debug_mode.rs` (`render.mode`), `crates/rewrites/native-render/src/sun_live.rs` (`render.sun`), the walk in `crates/rewrites/native-render/src/frame_graph.rs`, the methods in `crates/extensions/game-core/src/hot_glue.rs` (`add_pass_methods`), names in `crates/extensions/agent-proto/src/hot.rs`.
 Switch: none. The overrides start empty and are never saved.
 
 "Which pass made this change?" is answered by drawing the frame without one
@@ -24,6 +24,7 @@ Overrides  <--- render.pass.set / reset          pass_tree::latest
 | `render.pass.set` | act | `{id, mode}` | `mode` is `off`, `solo` or `on` (`on` releases the id). `id` is an op's id or a pass group (`pass.post`). A mandatory op, or an id the last frame did not run, is refused with `INVALID_PARAMS` and its reason. |
 | `render.pass.reset` | act | none | releases every override |
 | `render.mode` | act | none lists; `{name}` sets; `{name: null}` or `{name: "lit"}` resets | `{mode, projection, modes: [{name, projection, about, why?}]}`: the view's debug mode (below) |
+| `render.sun` | act | all optional: `yaw`, `pitch` (degrees; null: the tag's), `scale` (at least 0), `sweep: {from, to, seconds}` (degrees), `reset` | `{tag: {yaw, pitch} or null, live: {yaw, pitch, scale, sweeping}}`: the live sun (below) |
 
 ## The tree
 
@@ -113,3 +114,24 @@ nothing.
 
 See also: [Pass toggles](agent-api-edit.md#pass-toggles), [Studio's Render
 passes panel](../../apps/studio/game-view.md#render-passes).
+
+## The live sun
+
+`render.sun` overrides the world sun's direction and strength for the view
+(`native_render::sun_live`). `GpuWorld::sun_frame` reads it every frame: the
+tag's direction goes through `sun_live::direction`, and `sun_live::scale`
+multiplies the direct light's factor in the sun block. With nothing set the
+block is the tag's, bit for bit. It is private like a pass switch: no tag,
+scene or sim state changes, and `reset` gives the tag's sun back.
+
+| Param | Does |
+|---|---|
+| `yaw`, `pitch` | degrees, z up, yaw about z from +x; a missing one keeps the tag's; null clears it. Setting `yaw` stops a sweep |
+| `scale` | the sun's strength multiplier (default 1) |
+| `sweep` | the yaw runs linearly from `from` to `to` over `seconds` from the call, then holds at `to`; the pitch stays the override's or the tag's |
+| `reset` | the tag's direction at scale 1 first, then the other params apply |
+
+`tag` is the sky's own sun (null until a frame has drawn a world with one);
+`live` is the sun drawn now. The `sun.yaw`, `sun.pitch` (degrees; NaN, their
+default, is the tag's) and `sun.scale` params of `render.param` write the
+same state; `render.sun` does not update their listed values.

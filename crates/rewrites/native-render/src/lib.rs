@@ -231,6 +231,7 @@ pub mod showcase_gpu;
 #[cfg(feature = "gpu")]
 pub mod stage_images;
 pub mod sun_casters;
+pub mod sun_live;
 pub mod sun_tiles;
 #[cfg(feature = "gpu")]
 pub mod sun_tiles_gpu;

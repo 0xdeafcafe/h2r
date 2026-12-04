@@ -28,7 +28,6 @@ fn launch_with(variant_file: Option<PathBuf>) -> Launch {
         map_variant_file: None,
         size: None,
         hold: false,
-        lighting: None,
     }
 }
 

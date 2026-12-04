@@ -314,10 +314,6 @@ pub struct Launch {
     /// is told it runs (docs/apps/studio/game-view.md, "Own mode"). Only
     /// with `editor`.
     pub hold: bool,
-    /// `H2_LIGHTING`: `dynamic`, the one lighting that is launch only
-    /// (docs/apps/studio/game-view.md, "Lighting"). A live mode is a
-    /// setting sent once the game pairs.
-    pub lighting: Option<String>,
 }
 
 impl Launch {
@@ -369,9 +365,6 @@ impl Launch {
         )];
         if let Some(d) = &self.map_dir {
             env.push(("H2_MAP_DIR".to_owned(), d.display().to_string()));
-        }
-        if let Some(l) = &self.lighting {
-            env.push(("H2_LIGHTING".to_owned(), l.clone()));
         }
         (self.h2.clone(), args, env)
     }
@@ -631,7 +624,6 @@ mod tests {
             map_variant_file: None,
             size: None,
             hold: false,
-            lighting: None,
         };
         let (prog, args, env) = l.command();
         assert_eq!(prog, PathBuf::from("/home/u/.cargo/bin/h2"));
@@ -676,7 +668,6 @@ mod tests {
             map_variant_file: None,
             size: None,
             hold: false,
-            lighting: None,
         };
         let (_, args, env) = l.command();
         assert_eq!(args.last().map(String::as_str), Some("--no-audio"));
@@ -688,31 +679,6 @@ mod tests {
             "--game-variant".into(),
             "/scratch/invented.h2variant".into(),
         ]));
-    }
-
-    #[test]
-    fn a_dynamic_lighting_launches_with_the_env_and_a_live_one_does_not() {
-        let l = Launch {
-            h2: "/h2".into(),
-            disc: "/d.iso".into(),
-            data: "/data".into(),
-            level: "ascension".into(),
-            socket: "/c/editor-1-4.sock".into(),
-            map_dir: None,
-            editor: true,
-            variant_file: None,
-            bots: None,
-            forge: false,
-            map_variant_file: None,
-            size: None,
-            hold: false,
-            lighting: Some("dynamic".into()),
-        };
-        let (_, _, env) = l.command();
-        assert!(env.contains(&("H2_LIGHTING".into(), "dynamic".into())));
-        assert!(l.shell_line().starts_with("H2_AGENT=/c/editor-1-4.sock H2_LIGHTING=dynamic "), "{}", l.shell_line());
-        let (_, _, env) = Launch { lighting: None, ..l }.command();
-        assert!(env.iter().all(|(k, _)| k != "H2_LIGHTING"));
     }
 
     #[test]
@@ -731,7 +697,6 @@ mod tests {
             map_variant_file: None,
             size: Some([1280, 720]),
             hold: false,
-            lighting: None,
         };
         let args = l.command().1;
         // No audio device, the World view's size, straight to the level.
@@ -765,7 +730,6 @@ mod tests {
             map_variant_file: None,
             size: None,
             hold: false,
-            lighting: None,
         };
         let (_, args, _) = l.command();
         assert!(args.ends_with(&[
@@ -800,7 +764,6 @@ mod tests {
             map_variant_file: None,
             size: Some([1280, 720]),
             hold: true,
-            lighting: None,
         };
         assert!(l.command().1.ends_with(&["--editor-size".into(), "1280x720".into(), "--editor-hold".into()]));
         assert!(l.shell_line().ends_with(" --editor-hold"));
@@ -827,7 +790,6 @@ mod tests {
             map_variant_file: None,
             size: None,
             hold: false,
-            lighting: None,
         };
         let args = l.command().1;
         assert!(args.ends_with(&["--no-audio".into(), "--forge".into()]), "{args:?}");

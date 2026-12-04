@@ -169,6 +169,8 @@ impl FrameOwner {
             // The read is pipelined: the copy queues behind this frame's
             // draw and the answer comes from a worker, so this thread
             // does not wait for the GPU.
+            // The eye stream (a headset's, off the web).
+            #[cfg(not(target_arch = "wasm32"))]
             if readback.wants_eyes()
                 && self.renderer.eyes_ready()
                 && let want = readback.eyes_want()

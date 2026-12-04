@@ -550,14 +550,13 @@ pub fn pass_memo_counters() -> impl Iterator<Item = (&'static str, u64)> {
 }
 
 /// Whether an object's pass takes the live sun's shadow
-/// (docs/rewrites/native-render/lighting/dynamic-lighting.md, slice 5): the launch's Lighting is
-/// Dynamic, the pass is a base layer-3 pass (the one that binds the
+/// (docs/rewrites/native-render/lighting/dynamic-lighting.md, slice 5): the pass is a base layer-3 pass (the one that binds the
 /// lightmap, drawn opaque), and its implementation reads the object's
 /// lighting, so the diffuse the vertex program builds from the record is
 /// what the shadow scales. Passes of other layers and unlit passes are
 /// retail's program.
 fn receives_sun(imp: &ResolvedImplementation, lightmap: bool, blends: bool) -> bool {
-    if !lightmap || blends || !crate::sun_world::receive_enabled() {
+    if !lightmap || blends {
         return false;
     }
     let vector = imp.vector_bindings.iter().any(|b| b.source < 64 && LIGHTING_VECTORS >> b.source & 1 != 0);

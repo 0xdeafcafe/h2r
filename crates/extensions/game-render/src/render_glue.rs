@@ -361,9 +361,9 @@ pub fn graphics_rows(
         for (field, def, value) in &rows {
             let value = i64::from(value.get());
             let name = crate::graphics_options::name_or_default(def, value);
-            // The relight arms and Dynamic are launch values with no row:
-            // the Lighting row stays at Retail beside them.
-            if *field == "lighting" && (launch.lighting.is_relight() || launch.lighting == native_render::Lighting::Dynamic) {
+            // The relight arms are launch values with no row: the Lighting
+            // row stays at Retail beside them.
+            if *field == "lighting" && launch.lighting.is_relight() {
                 continue;
             }
             if let Err(e) = options.apply(field, name) {

@@ -389,14 +389,12 @@ row "Lighting"):
 |---|---|
 | Retail | `settings.set {"key":"graphics.lighting","value":"retail"}`, live |
 | Vibey | the same with `vibey`, live |
-| Dynamic | launch only: Studio's own game starts again with `H2_LIGHTING=dynamic` (`Launch::lighting`, `Launch::command`) |
+| Dynamic | the same with `dynamic`, live |
 
 The choice is the session's (`Engine::lighting`, `Engine::choose_lighting`) and
 applies to each game Studio starts: the pump sends a live choice once per
-launch (`Play::engine_pump`), and a Dynamic choice rides on the launch line.
-Under `H2_LIGHTING=dynamic` the row is locked, so a live choice after Dynamic
-starts the game again without the env first. A game Studio did not start is
-never relaunched; the menu's choice waits for the next own start. With no
+launch (`Play::engine_pump`, `engine::lighting_params`), Dynamic included. A game
+Studio did not start is sent nothing until the next own start. With no
 game the choice waits too. `world.lighting {mode?}` does the same for agents
 ([agent API](agent-api/agent-api-workspace.md), "One World"); it is not
 `view.lighting`, the Draft's own view.
