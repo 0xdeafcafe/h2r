@@ -9,6 +9,7 @@
 // one /pose connection, reused until it breaks.
 #include "h2quest.h"
 #include "pose_http.h"
+#include "view.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -45,6 +46,8 @@ static volatile bool g_connected;
 static struct pose_slot g_slot;
 static bool g_panel_valid; // the newest 204's x-h2-panel, under g_queue_lock
 static float g_panel[12];
+static uint64_t g_panel_at_ms; // when the newest accepted answer came, 0 for none
+static bool g_answered;        // the newest answer was accepted
 static uint16_t g_rumble[2]; // the newest 204's x-h2-rumble, under g_queue_lock
 // The eyes reader publishes both fields together; the pose poster snapshots them.
 static struct eyes_ack g_eyes_ack;
@@ -484,6 +487,8 @@ static void *pose_loop(void *unused) {
                     g_rumble[1] = accepted ? response.rumble[1] : 0;
                     g_panel_valid = accepted && response.panel_valid;
                     if (g_panel_valid) memcpy(g_panel, response.panel, sizeof g_panel);
+                    g_answered = accepted;
+                    g_panel_at_ms = accepted ? view_now_ms() : 0;
                     pthread_mutex_unlock(&g_queue_lock);
                     if (accepted)
                         sent_ack = ack;
@@ -556,6 +561,13 @@ static void *pose_loop(void *unused) {
 int stream_start(void) {
     pthread_mutex_lock(&g_queue_lock);
     memset(&g_slot, 0, sizeof g_slot);
+    // What the last run's answers said is not this run's: a panel, a
+    // rumble or an "answered" left over would show the old menu (the 2D
+    // screen) on a return to the app.
+    g_panel_valid = false;
+    g_answered = false;
+    g_panel_at_ms = 0;
+    g_rumble[0] = g_rumble[1] = 0;
     pthread_mutex_unlock(&g_queue_lock);
     g_running = true;
     if (pthread_create(&g_thread, NULL, eyes_loop, NULL) == 0)
@@ -574,6 +586,12 @@ void stream_stop(void) {
     // process sat idle can fail before stream_start, and joining a
     // zero handle aborts the process.
     g_running = false;
+    pthread_mutex_lock(&g_queue_lock);
+    g_panel_valid = false;
+    g_answered = false;
+    g_panel_at_ms = 0;
+    g_rumble[0] = g_rumble[1] = 0;
+    pthread_mutex_unlock(&g_queue_lock);
     if (g_thread_created) {
         pthread_join(g_thread, NULL);
         g_thread_created = false;
@@ -614,9 +632,16 @@ void stream_rumble(uint16_t out[2]) {
     pthread_mutex_unlock(&g_queue_lock);
 }
 
+bool stream_answered(void) {
+    pthread_mutex_lock(&g_queue_lock);
+    bool answered = g_answered;
+    pthread_mutex_unlock(&g_queue_lock);
+    return answered;
+}
+
 bool stream_panel(float out[12]) {
     pthread_mutex_lock(&g_queue_lock);
-    bool valid = g_panel_valid;
+    bool valid = g_panel_valid && view_panel_fresh(view_now_ms(), g_panel_at_ms);
     if (valid) memcpy(out, g_panel, sizeof g_panel);
     pthread_mutex_unlock(&g_queue_lock);
     return valid;

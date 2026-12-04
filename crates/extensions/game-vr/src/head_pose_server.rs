@@ -265,7 +265,7 @@ fn apply_immersive_sample(next: ImmersivePose, motion: &[MotionEvidence]) -> boo
         // (`crate::menu_panel`). The panel is placed from this sample's head
         // when the menu opens and when the epoch turns over.
         input::pointer::global().set_hand_samples(crate::menu_panel::drive(
-            input::pointer::menu_up(),
+            crate::menu_panel::screen_now(),
             next.epoch,
             (next.head.p, next.head.q),
             next.extent,
@@ -511,6 +511,7 @@ pub fn clear_immersive() {
     state.cleared_at = Some(std::time::Instant::now());
     input::hands::clear();
     input::pointer::global().set_hand_samples(Default::default());
+    crate::menu_panel::reset();
     input::hand_admit::clear();
     input::backend::headset::Headset::global().clear();
     #[cfg(feature = "gpu")]
@@ -898,7 +899,7 @@ fn serve(mut stream: TcpStream) {
         let (status, kind, body) = answer;
         let rumble = if request.method == "POST" && request.path == "/pose" && is_immersive(&request.body) {
             // The menu panel's placement rides the same answer
-            // (`x-h2-panel`, absent with no menu up).
+            // (`x-h2-panel`, absent unless a menu is up or a cutscene plays now).
             rumble_header(input::backend::headset::Headset::global().rumble()) + &crate::menu_panel::header()
         } else {
             String::new()
@@ -1401,8 +1402,11 @@ pub mod tests {
         // A stale sample changes nothing.
         assert!(!apply_immersive_sample(with(1, 0, 0.0, [0.0, 1.6, 0.0]), &[]));
         assert_eq!(pointer::pos(PointerId::Hand(1)), Some(at));
-        // A menu that closes drops the panel; a disconnect the rays.
+        // A menu that closes drops the panel, even before a sample lands
+        // (the answer to a rejected sample must not show a stale panel); a
+        // disconnect the rays.
         pointer::set_menu_up(false);
+        assert_eq!(crate::menu_panel::header(), "", "no menu up, no panel in the answer");
         assert!(apply_immersive_sample(with(4, 0, 0.0, [0.0, 1.6, 0.0]), &[]));
         assert_eq!(crate::menu_panel::header(), "");
         pointer::set_menu_up(true);
@@ -1410,7 +1414,7 @@ pub mod tests {
         clear_immersive();
         assert_eq!(pointer::pos(PointerId::Hand(1)), None);
         pointer::set_menu_up(old_menu);
-        let _ = crate::menu_panel::drive(false, 0, ([0.0; 3], [0.0, 0.0, 0.0, 1.0]), [0, 0], None, [0.0; 2]);
+        let _ = crate::menu_panel::drive(None, 0, ([0.0; 3], [0.0, 0.0, 0.0, 1.0]), [0, 0], None, [0.0; 2]);
     }
 
     #[test]

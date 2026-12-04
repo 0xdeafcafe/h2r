@@ -174,7 +174,10 @@ grunt_throw:
 # wide (width_m), drop_m below eye height; the laser comes from the right
 # controller, or the left with dominant_left, drawn ray_width_m thick with a
 # dot_m dot; the trigger clicks at trigger_press and lets go at
-# trigger_release.
+# trigger_release. A panel (or a cutscene's screen) that stays outside
+# follow_view_deg of where the head faces for follow_delay_s glides back in
+# front over follow_glide_s. A cutscene plays on a screen cinema_distance_m
+# ahead at eye height, cinema_width_m wide.
 menu:
   panel: true
   distance_m: 2.0
@@ -185,6 +188,11 @@ menu:
   dot_m: 0.025
   trigger_press: 0.6
   trigger_release: 0.4
+  follow_delay_s: 1.5
+  follow_glide_s: 0.4
+  follow_view_deg: 35.0
+  cinema_distance_m: 3.0
+  cinema_width_m: 5.0
 
 # The eye stream's draw size: each eye is drawn render_scale times the encoded
 # eye on each axis (1 to 2). 1 draws what is encoded and sends it unwarped,
