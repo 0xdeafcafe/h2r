@@ -229,7 +229,7 @@ impl native_render::Stage for Pass {
         };
         let (device, color, color_format) = (t.device.clone(), t.color.clone(), t.color_format);
         drop(guard);
-        crate::native_targets_glue::encoded(move |encoder| {
+        crate::preview_targets::encoded(move |encoder| {
             let mut r = renderer.lock().unwrap_or_else(|e| e.into_inner());
             let Some((_, showcase)) = r.showcase.as_mut() else { return };
             if showcase.draw(&device, encoder, fit.width, fit.height, &look) {
@@ -318,7 +318,7 @@ pub fn appearance_view(
         seconds: f64::from(seconds),
         renderer: Arc::clone(&RENDERER),
     };
-    crate::native_targets_glue::push(&*mem, frame_types::Slot::Overlay, pass);
+    crate::preview_targets::push(&*mem, frame_types::Slot::Overlay, pass);
 }
 
 #[cfg(test)]

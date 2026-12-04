@@ -284,6 +284,8 @@ pub mod native_world_glue;
 #[cfg(feature = "gpu")]
 pub mod world_read;
 #[cfg(feature = "gpu")]
+pub mod preview_targets;
+#[cfg(feature = "gpu")]
 pub mod render_census;
 #[cfg(feature = "gpu")]
 pub(crate) mod relight;

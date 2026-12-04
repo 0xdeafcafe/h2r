@@ -6,29 +6,19 @@
 //! ([`render_state`], [`constant`], [`stage_palette`]).
 //!
 //! The stage glue's shared steps live here too: [`push`] places a typed
-//! stage at its slot, [`encoded`] wraps encoder commands as stage work and
-//! [`target_ref`] names a guest surface header as a frame target.
+//! stage at its slot and [`encoded`] wraps encoder commands as stage work
+//! (both in `crate::preview_targets`, where the models that are not render
+//! glue put their frame stages) and [`target_ref`] names a guest surface
+//! header as a frame target.
 
 use std::sync::{Arc, Mutex};
 
 use guest_layout::memory::GuestMemory;
-use frame_types::{Slot, SlotAt, TargetRef};
-use native_render::{FrameOp, Stage, StageWork, frame_builder};
+use frame_types::TargetRef;
+use native_render::{FrameOp, frame_builder};
 use render_bridge::native_targets::{self, Bind, Host};
 
-/// `stage` at `slot` of the guest view the frame step is in
-/// (`engine::render_loop::occlusion::guest::VIEW_INDEX`, 0 outside one).
-pub fn push(mem: &dyn GuestMemory, slot: Slot, stage: impl Stage + 'static) {
-    let view = mem.u32(engine::render_loop::occlusion::guest::VIEW_INDEX).map_or(0, |v| u8::try_from(render_bridge::one_frame::scene_view(v)).unwrap_or(0));
-    frame_builder().push(FrameOp::Stage { slot: SlotAt { slot, view }, stage: Box::new(stage) });
-}
-
-/// Commands for the frame's encoder as stage work: one range, one draw in
-/// one pass. `commands` runs twice (once under validation, once for real),
-/// so it records only.
-pub fn encoded(commands: impl Fn(&mut wgpu::CommandEncoder) + Send + 'static) -> StageWork {
-    StageWork::Encoded(gfx::external::ExternalEncoded { ranges: 1, draws: 1, passes: 1, commands: Box::new(commands) })
-}
+pub use crate::preview_targets::{encoded, push};
 
 /// The frame target behind guest surface `header`: 0 is none; a header
 /// with no game role (`native_targets::role`) is the device's own back
