@@ -286,6 +286,7 @@ pub enum Panel {
     Inspector,
     Game,
     RenderPasses,
+    Bench,
     Patches,
     Log,
     Problems,
@@ -312,7 +313,7 @@ pub enum Panel {
 }
 
 impl Panel {
-    pub const ALL: [Panel; 32] = [
+    pub const ALL: [Panel; 33] = [
         Panel::Browser,
         Panel::Levels,
         Panel::Scene,
@@ -322,6 +323,7 @@ impl Panel {
         Panel::Inspector,
         Panel::Game,
         Panel::RenderPasses,
+        Panel::Bench,
         Panel::Patches,
         Panel::Log,
         Panel::Problems,
@@ -360,6 +362,7 @@ impl Panel {
             Panel::Inspector => "inspector",
             Panel::Game => "game",
             Panel::RenderPasses => "render-passes",
+            Panel::Bench => "bench",
             Panel::Patches => "patches",
             Panel::Log => "log",
             Panel::Problems => "problems",
@@ -403,6 +406,7 @@ impl Panel {
             | Panel::TextureInspector => "Inspector",
             Panel::Game => "Game",
             Panel::RenderPasses => "Render passes",
+            Panel::Bench => "Bench",
             Panel::Patches => "Patches",
             Panel::Log => "Log",
             Panel::Problems => "Problems",
@@ -475,6 +479,7 @@ impl Panel {
             self,
             Panel::Game
                 | Panel::RenderPasses
+                | Panel::Bench
                 | Panel::Patches
                 | Panel::Log
                 | Panel::Problems
@@ -499,7 +504,7 @@ impl App {
                 } else {
                     vec![P::Browser, P::Scripts, P::Scene, P::Viewport, P::Inspector]
                 };
-                v.extend([P::Playtest, P::Cinematics, P::Patches, P::Game, P::RenderPasses]);
+                v.extend([P::Playtest, P::Cinematics, P::Patches, P::Game, P::RenderPasses, P::Bench]);
                 v
             }
             Scope::Engine => {
@@ -620,7 +625,7 @@ impl App {
             },
             // The running game's frame graph: the Game panel's link; the
             // panel's own lines cover a game with no tree yet.
-            P::RenderPasses => self.panel_state(P::Game),
+            P::RenderPasses | P::Bench => self.panel_state(P::Game),
             P::Patches => {
                 if !self.pairing.pending.is_empty()
                     || !self.pairing.journal.is_empty()

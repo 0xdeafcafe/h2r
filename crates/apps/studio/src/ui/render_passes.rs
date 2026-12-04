@@ -26,8 +26,6 @@ pub fn draw(ui: &Ui, app: &mut App, play: &mut Play) {
         ui.text_disabled("The paired game does not offer render.passes");
         return;
     }
-    // The Engine bench's boxes and timing rows (`bench.engine`) come first.
-    crate::ui::engine::draw(ui, app);
     if ui.button("Reset all##render-passes-reset") {
         play.render_pass_reset();
     }

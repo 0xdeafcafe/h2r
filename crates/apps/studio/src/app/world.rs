@@ -115,6 +115,32 @@ impl super::App {
     }
 }
 
+impl App {
+    /// The World's gizmo was let go after a move: the selected placement's
+    /// position is written as `world.move` writes it, a `set` patch over the
+    /// level Here in the write target. The Index not built yet leaves the
+    /// edit to the session alone.
+    pub fn world_drag_ended(&mut self) {
+        use studio_proto::code;
+        let Some((kind, index)) = self.session.selected() else { return };
+        let Some(transform) = self.session.selected_transform() else { return };
+        let Some(map) = places::here_map(self) else { return };
+        let Some(place) = self.session.scenario().and_then(|s| {
+            places::places(&map, s)
+                .into_iter()
+                .find(|p| p.kind == kind && p.index == index)
+        }) else {
+            return;
+        };
+        let address = place.address().to_string();
+        match crate::api::world_move(self, &address, transform.position) {
+            Ok(_) => {}
+            Err(e) if e.code == code::NOT_YET => {}
+            Err(e) => self.info(format!("{address} is not written as a patch: {}", e.message)),
+        }
+    }
+}
+
 /// The tag field path a gizmo move of `place` writes: the placement's element
 /// in the scenario's list, and the position field its block defines (through
 /// the `placement` struct for object placements). `None` when the block has

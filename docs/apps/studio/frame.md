@@ -1,8 +1,8 @@
 # The frame: Here, Chain, Bench
 
-Status: partly built. Built: the chain model, the chip, the peek, the edit strip's scope, the chain row of the bar, `chain.*`, `node.peek`, the Links column, the Library, the Live lens and the Timeline as reads (`node.column`, `library.list`, `bench.live`, `bench.timeline`), and the chain keys, scoped patches (the edit strip writes them; the Patches window lists, rescopes and reverts them), the World's Game or Draft source with the gizmo move as a level patch, and the Engine bench's rows. Not built: the World as Here's own picture (the Game panel still draws the game's picture, with the source choice at its head; Forge variant documents remain), Here and the Bench as the two halves of the window, the drawer, and the removal of the document tabs, per-surface dock layouts and inspectors (the panels are still where they were).
-Code: `crates/apps/studio/src/app/frame.rs`, `app/places.rs`, `api/chain.rs`, `api/nodes.rs` (`node.peek`), `api/bench.rs`, `app/world.rs`, `api/world.rs`, `play/engine.rs`, `ui/engine.rs`, `ui/chain_row.rs`, `ui/bar.rs`, `app/shortcuts.rs`.
-Tests: `app::frame::tests`, `api::tests::chain_tests`, `api::tests::bench_tests`, `api::tests::world_tests`, `app::world::tests`, `play::engine::tests`.
+Status: partly built. Built: the chain model, the chip, the peek, the edit strip's scope, the chain row of the bar, `chain.*`, `node.peek`, the Links column, the Library, the Live lens and the Timeline as reads (`node.column`, `library.list`, `bench.live`, `bench.timeline`), and the chain keys, scoped patches (the edit strip writes them; the Patches window lists, rescopes and reverts them), the World's Game or Draft source with the gizmo move as a level patch, and the Engine bench's rows. Built since: the World as Here's own picture (the Level's World window draws the game's picture or the Draft, with **Game** and **Draft** at its head, and a gizmo drag writes `world.move`'s patch), the Engine bench as its own Bench window, and the removal of the document tab strip (the bar's **Home** and the chain row replace it); the Forge variant window sits beside the inspector. Not built: Here and the Bench as the two halves of the window, the drawer, and the removal of per-surface dock layouts, inspectors, browser roots and the Forge variant document (the panels are still where they were).
+Code: `crates/apps/studio/src/app/frame.rs`, `app/places.rs`, `api/chain.rs`, `api/nodes.rs` (`node.peek`), `api/bench.rs`, `app/world.rs`, `api/world.rs`, `play/engine.rs`, `ui/engine.rs`, `ui/bench.rs`, `ui/chain_row.rs`, `ui/bar.rs`, `app/shortcuts.rs`.
+Tests: `app::frame::tests`, `api::tests::chain_tests`, `api::tests::bench_tests`, `api::tests::world_tests` (the drag included), `app::world::tests`, `play::engine::tests`.
 Switch: none.
 
 One window shape for every asset: a global bar, **Here** (the level you
@@ -161,11 +161,13 @@ the paired game's own frames, or Studio's Draft render. The choice is
 | Game | on another level | Draft | `Game is on <map>`; **Bring the game here** is offered only when Studio started the game (`rights.stop`) |
 | Draft | any | Draft | |
 
-The radio at the head of the Game panel (`ui/game_view.rs`) and
-`world.source` set it; `world.get` reads it with `why`, `bring` and the
+The **Game** and **Draft** radios at the head of the World window
+(`PlayUi::level_view_switch`, `ui/play.rs`) and `world.source` set it; `world.get` reads it with `why`, `bring` and the
 game's map.
 
-A gizmo move of a placement writes the same patch the edit strip does:
+A gizmo drag of a placement ends in `App::world_drag_ended`, which makes the
+same `world.move` call (the viewport's Translate gizmo, on the Draft or on the
+game's picture). A gizmo move of a placement writes the same patch the edit strip does:
 `world.move {address, to}` sets `<list>[<index>].position` of the level's
 scenario over that level only, through `patches.add`, in the write target
 (else `scratch`). The same placement moved again updates its patch; a
@@ -175,7 +177,7 @@ the same gizmo, so both write this patch.
 ## The game (Engine bench)
 
 `play/engine.rs` holds what the paired game answered and
-`ui/engine.rs` shows it at the head of the Render Passes window:
+`ui/engine.rs` shows it in the Bench window (`ui/bench.rs`), beside Render passes, which keeps the pass tree:
 
 | Rows | Read from the game | Shown |
 |---|---|---|

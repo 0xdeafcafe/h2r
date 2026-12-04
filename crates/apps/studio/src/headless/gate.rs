@@ -59,6 +59,7 @@ fn fixtures(panel: Panel) -> [Kind; 4] {
         P::Inspector => [E, E, E, E],
         P::Game => [T, T, T, T],
         P::RenderPasses => [T, T, T, T],
+        P::Bench => [T, T, T, T],
         P::Patches => [E, E, E, E],
         P::Log => [E, R, R, R],
         P::Problems => [E, E, E, E],

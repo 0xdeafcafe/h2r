@@ -15,7 +15,7 @@
 //! made. Closing a tag tab keeps its edits: they are the map's, saved or
 //! dropped with it.
 //!
-//! The window's tab strip and `shell.*` both run [`Action::OpenDoc`],
+//! The window's commands and `shell.*` both run [`Action::OpenDoc`],
 //! [`Action::FocusDoc`], [`Action::CloseDoc`], [`Action::UndoDoc`] and
 //! [`Action::RedoDoc`], so they leave the same state. The editors' own
 //! Undo and Redo buttons, and the Cmd+Z of the window, run the same two

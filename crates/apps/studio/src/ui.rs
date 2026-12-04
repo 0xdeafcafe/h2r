@@ -1,6 +1,6 @@
 //! The Dear ImGui shell (docs/apps/studio/studio-redesign.md, "The shell"):
-//! the menu with the project chip, the bar with the tab strip (Home and the
-//! open documents), the dockspace, the status line and the modals. The tab
+//! the menu with the project chip, the bar (the global row over the chain
+//! row), the dockspace, the status line and the modals. The tab
 //! in front picks the layout (`layout`, [`App::scope`]), which has its own
 //! dock tree and windows; a frame draws the panels of one. Document edits go
 //! back to [`App`] as [`Action`]s.
@@ -13,7 +13,6 @@ pub mod browser;
 pub mod forge_variant;
 pub(crate) mod forge_palette;
 mod forge_thumbnails;
-mod doc_tabs;
 mod doc_header;
 #[cfg(test)]
 pub(crate) use doc_header::crumbs as doc_header_crumbs;
@@ -41,6 +40,7 @@ mod playlists;
 pub mod cinematics;
 pub mod playtest;
 pub mod render_passes;
+pub mod bench;
 pub mod engine;
 pub mod problems;
 pub mod review;
@@ -493,7 +493,7 @@ impl Studio {
             && scope == Scope::Level
         {
             self.game_dock.done();
-            self.play.focus_level_game();
+            self.play.focus_level_game(app);
         }
         // The left node's tab to bring forward: the scene of a level that
         // opened, the scripts or the tags when their surface is asked for,
@@ -571,6 +571,10 @@ impl Studio {
                 {
                     let _t = span("ui.render_passes");
                     ui.window(&self.keys.render_passes).build(|| render_passes::draw(ui, app, &mut self.play.play));
+                }
+                {
+                    let _t = span("ui.bench");
+                    ui.window(&self.keys.bench).build(|| bench::draw(ui, app));
                 }
                 {
                     let _t = span("ui.cinematics");
@@ -689,7 +693,7 @@ impl Studio {
         if focus_game && self.want_tab.is_none() {
             self.focus_game = false;
             if scope == Scope::Level {
-                self.play.focus_level_game();
+                self.play.focus_level_game(app);
                 ui.set_window_focus(Some(layout::focus_name(&self.keys.panels(scope).viewport).as_str()));
             } else {
                 open_panel(app, "game");
@@ -718,10 +722,10 @@ impl Studio {
                 self.browser.show_vr_poses();
                 id = "disc-browser".into();
             } else if id == "live-vr-poses" {
-                self.play.open_vr_poses();
+                self.play.open_vr_poses(app);
                 id = self.keys.panels(Scope::Level).viewport.stable_id().to_owned();
             } else if id == "game" {
-                self.play.focus_level_game();
+                self.play.focus_level_game(app);
                 id = self.keys.panels(Scope::Level).viewport.stable_id().to_owned();
             }
             self.want_tab = None;
@@ -1790,6 +1794,7 @@ impl Studio {
                                 ("Playtest", "playtest"),
                                 ("Patches", "patches"),
                                 ("Render passes", "render-passes"),
+                                ("Bench", "bench"),
                             ] {
                                 if ui.menu_item(label) {
                                     open_panel(app, panel);

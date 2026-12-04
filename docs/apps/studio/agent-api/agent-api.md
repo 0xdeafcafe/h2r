@@ -158,8 +158,9 @@ its id is a `doc`, and `doc.list` lists it after the tools' documents.
 
 ### Document tabs
 
-Every open document is a tab in the bar, after the Home tab (`app/shell.rs`,
-`ui/doc_tabs.rs`). A tool's document (`map`, `variant`, `playlists`,
+Every open document is a tab of the shell's state (`app/shell.rs`), listed
+by `shell.tabs`; the window draws no strip of them (the chain row names the
+node in front, and the bar's **Home** is the Home tab). A tool's document (`map`, `variant`, `playlists`,
 `ui`, `hud`) gets its tab when its tool opens it and loses it when the
 tool closes it. A tag of the open map gets a tab from `shell.open` or a
 double-click in the Tags tree; its id is its `group:path`, as `tag.*`
@@ -186,7 +187,7 @@ Each tab has its own undo stack:
 | `shell.focus {doc}` | brings a tab forward: its document shows in its editor |
 | `shell.close {doc, discard?}` | closes a tab: a tool's document closes (`UNSAVED` over edits unless `discard`), a tag's tab closes keeping its edits; the nearest tab left open, to its left first, comes forward |
 
-The tab strip's clicks run the same commands (`Action::OpenDoc`,
+The window's commands run the same ones (`Action::OpenDoc`,
 `FocusDoc`, `CloseDoc`, `UndoDoc`, `RedoDoc`), so the window and the API
 leave the same tabs
 (`api::tests::shell_tests::the_window_commands_and_shell_calls_leave_the_same_state`,
