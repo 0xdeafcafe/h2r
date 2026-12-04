@@ -159,6 +159,20 @@ they load. Held games are the ones `world_live_wanted` starts.
 build ([tag-workspace.md](../../tools/workspace/tag-workspace.md), "Projects"): a package by its
 id, or a play copy for a disc level, as Play does now.
 
+**Which level the game opens.** `launch::write_launch_copy` resolves the
+open document against the disc's levels and the installed campaigns
+(`level_boot::resolve_in`); a disc that cannot be read, or lists no campaign
+or multiplayer map, is an error that names the disc path. A level that is
+neither (a map made in Studio, a derived package's sources, a loose
+scenario) starts from its tags as they are (`launch::tags_launch`): the
+play copy, unsaved edits included, is written under the document's own name
+in the map override folder, and the game resolves that name from the copy's
+header (`level_boot::tags_request`, which also resolves a map of the tag
+store by its manifest). No package is made and no build step is asked for;
+the panel shows "Starting <level>..." while the level loads. The level boots
+straight in (no main menu, attract or sign-in, above). The game's agent
+`game.load` resolves names the same way.
+
 **Cameras.** The panel's toolbar picks one:
 
 - **Player**: the game's own first-person view, with the HUD.

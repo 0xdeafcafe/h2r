@@ -151,12 +151,40 @@ pub(super) fn write_launch_copy(
 ) -> Result<String, String> {
     let document = session.map_name().ok_or("open a map first")?;
     let (cache, scenario) = session.source_identity().ok_or("no map source")?;
-    let mut level = resolve_launch_level(disc, data, document, cache, scenario)?;
+    let mut level = match find_launch_level(disc, data, document, cache, scenario)? {
+        Ok(level) => {
+            write_copy(session, &level.name, dir)?;
+            level
+        }
+        Err(why) => tags_launch(session, data, dir, document).ok_or(why)?,
+    };
     if let Some(text) = variant {
         level.set_variant(text).map_err(|e| e.to_string())?;
     }
-    write_copy(session, &level.name, dir)?;
     Ok(level.name)
+}
+
+/// A level that is not the disc's or an installed campaign's (a map made
+/// in Studio, a derived package's sources, a loose scenario) opens from its
+/// tags as they are: the play copy, edits included, is written under the
+/// document's own name in `dir` (the game's map override), and the game
+/// resolves that name from the copy's header
+/// (`level_boot::tags_request`). No package is built. `None` when the copy's
+/// header is not a campaign or multiplayer map. The copy goes to a probe
+/// folder first, so a refused level leaves the running copy alone.
+fn tags_launch(
+    session: &scenario_edit::Session,
+    data: &Path,
+    dir: &Path,
+    document: &str,
+) -> Option<boot::level_boot::Request> {
+    let probe = dir.join(".tags-probe");
+    let file = write_copy(session, document, &probe).ok()?;
+    let level = boot::level_boot::tags_request(Some(&probe), Some(data), document, Default::default());
+    let target = dir.join(format!("{document}.map"));
+    let moved = level.filter(|_| std::fs::create_dir_all(dir).is_ok() && std::fs::rename(&file, &target).is_ok());
+    let _ = std::fs::remove_dir_all(&probe);
+    moved
 }
 
 /// Prefer the name the document was opened with. For a renamed file, both
@@ -168,6 +196,28 @@ fn resolve_launch_level(
     cache: &str,
     scenario: &str,
 ) -> Result<boot::level_boot::Request, String> {
+    find_launch_level(disc, data, document, cache, scenario)?
+}
+
+/// [`resolve_launch_level`], with a level that is not the disc's or an
+/// installed campaign's kept apart (the inner `Err`, with its reason) from a
+/// disc that cannot answer or two levels that disagree (the outer `Err`).
+fn find_launch_level(
+    disc: &Path,
+    data: &Path,
+    document: &str,
+    cache: &str,
+    scenario: &str,
+) -> Result<Result<boot::level_boot::Request, String>, String> {
+    let levels = boot::level_boot::disc_levels(disc)
+        .map_err(|e| format!("cannot read the disc at {}: {e:#}", disc.display()))?;
+    if levels.is_empty() {
+        return Err(format!(
+            "the disc at {} has no campaign or multiplayer maps, so {document} cannot start from it. \
+             Open the disc image or its extracted maps folder, or set H2_DISC",
+            disc.display()
+        ));
+    }
     let names = [document, cache, scenario];
     let mut reason = String::new();
     let mut level: Option<boot::level_boot::Request> = None;
@@ -192,17 +242,24 @@ fn resolve_launch_level(
                 }
             }
             Err(e) if reason.is_empty() => {
-                reason = e.to_string().lines().next().unwrap_or_default().to_owned();
+                // The error's own list of levels is long; the count says the
+                // disc was read.
+                reason = format!(
+                    "{}; the disc at {} has {} levels",
+                    e.to_string().lines().next().unwrap_or_default().trim_end_matches(['.', ':', ';']),
+                    disc.display(),
+                    levels.len()
+                );
             }
             Err(_) => {}
         }
     }
-    level.ok_or_else(|| {
+    Ok(level.ok_or_else(|| {
         format!(
             "cannot launch {document} from the disc or an installed campaign ({reason}). \
              Choose a level from the game's map list or open a map from the disc."
         )
-    })
+    }))
 }
 
 /// Write a play copy from the document, including its unsaved edits. Both
@@ -536,12 +593,26 @@ mod tests {
         let path = dir.join("invented.map");
         std::fs::write(&path, b"running copy").unwrap();
 
+        // An empty disc list is an error that names the disc, not a launch.
         let why = write_launch_copy(&session, &disc, &t.0, &dir, None).unwrap_err();
         assert!(
-            why.contains("invented") && why.contains("game's map list"),
+            why.contains(&disc.display().to_string()) && why.contains("no campaign or multiplayer maps"),
             "{why}"
         );
         assert_eq!(std::fs::read(path).unwrap(), b"running copy");
+    }
+
+    #[test]
+    fn a_level_whose_header_names_no_scenario_is_not_a_tags_launch() {
+        let t = Temp::new("tags-launch");
+        let mut session = scenario_edit::Session::new();
+        session.open(scenario_edit::MapSource::file(t.map("gapeland"))).unwrap();
+        let dir = t.0.join("override");
+        std::fs::create_dir(&dir).unwrap();
+        // The invented map's header names no scenario, so the game could not
+        // open it: refused, and the override folder stays empty.
+        assert!(tags_launch(&session, &t.0, &dir, "gapeland").is_none());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
     }
 
     #[test]

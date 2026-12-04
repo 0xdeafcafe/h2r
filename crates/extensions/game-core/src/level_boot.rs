@@ -487,6 +487,12 @@ pub fn resolve_in(disc: &Path, data_root: Option<&Path>, name: &str, difficulty:
             if let Some(r) = data_root.and_then(|d| installed_request(d, disc, name, difficulty)) {
                 return Ok(r);
             }
+            // A level of the tags: a play copy in the map override folder
+            // (Studio's open map, edits included) or a map of the tag store.
+            let local = std::env::var_os("H2_MAP_DIR").map(std::path::PathBuf::from);
+            if let Some(r) = tags_request(local.as_deref(), data_root, name, difficulty) {
+                return Ok(r);
+            }
             return Err(e);
         }
     };
@@ -544,6 +550,65 @@ fn installed_request(data_root: &Path, disc: &Path, name: &str, difficulty: Diff
     let (ms, _) = crate::campaigns::installed(data_root, &|m| names.iter().any(|n| n == m));
     let built = cl::build(&ms, &campaigns, &maps).ok()?;
     campaign_request(&built, name, difficulty)
+}
+
+fn kind_of(cache: map::CacheType) -> Option<Kind> {
+    match cache {
+        map::CacheType::Campaign => Some(Kind::Campaign),
+        map::CacheType::Multiplayer => Some(Kind::Multiplayer),
+        _ => None,
+    }
+}
+
+/// A level the disc does not list, opened from its tags: `<name>.map` in
+/// `map_dir` (the override folder: its header names the scenario), else a
+/// map of the tag store at `<data>/tags` (its manifest names the scenario).
+/// The game opens `d:\maps\<name>.map` by that name and the map override or
+/// the store serves it; the campaign and map ids are the options' default
+/// (`u32::MAX`), as for a level the globals' list does not name.
+pub fn tags_request(
+    map_dir: Option<&Path>,
+    data_root: Option<&Path>,
+    name: &str,
+    difficulty: Difficulty,
+) -> Option<Request> {
+    let stem = name.trim().trim_end_matches(".map");
+    if stem.is_empty() || stem.contains(['/', '\\', ':']) {
+        return None;
+    }
+    let (scenario, kind) = map_dir
+        .and_then(|dir| {
+            let file = std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).find(|p| {
+                p.extension().is_some_and(|x| x.eq_ignore_ascii_case("map"))
+                    && p.file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case(stem))
+            })?;
+            let mut f = std::fs::File::open(&file).ok()?;
+            let size = f.metadata().ok()?.len();
+            let h = map::Header::read_region(&mut f, 0, size).ok()?;
+            Some((h.scenario_path.clone(), kind_of(h.cache_type)?))
+        })
+        .or_else(|| {
+            let repo = tags::repo::TagRepo::open(data_root?.join("tags")).ok()?;
+            let key = stem.to_ascii_lowercase();
+            if !repo.has_manifest(&key) {
+                return None;
+            }
+            let m = repo.manifest(&key).ok()?;
+            Some((m.scenario.as_ref()?.path.clone(), kind_of(m.cache_type())?))
+        })?;
+    if scenario.is_empty() || scenario.len() >= OPT_PATH_LEN as usize {
+        return None;
+    }
+    Some(Request {
+        name: stem.to_owned(),
+        scenario,
+        campaign: u32::MAX,
+        map: u32::MAX,
+        difficulty,
+        kind,
+        variant: None,
+        options: None,
+    })
 }
 
 /// `H2_LEVEL` and `H2_DIFFICULTY`, resolved against `disc` (and the
@@ -1570,6 +1635,17 @@ mod tests {
         assert_eq!(pick(&l, r"scenarios\solo\01a_tutorial\01a_tutorial").unwrap().name, "01a_tutorial");
         let a = pick(&l, "Ascension").unwrap();
         assert_eq!((a.name.as_str(), a.kind), ("ascension", Kind::Multiplayer));
+    }
+
+    #[test]
+    fn a_tags_level_needs_a_map_or_a_store_manifest_under_a_plain_name() {
+        let dir = std::env::temp_dir().join(format!("h2-tags-request-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let none = |name| tags_request(Some(&dir), Some(&dir), name, Difficulty::default());
+        assert_eq!(none("gapeland"), None);
+        assert_eq!(none(""), None);
+        assert_eq!(none(r"..\gapeland"), None);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

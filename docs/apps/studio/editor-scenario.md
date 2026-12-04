@@ -333,6 +333,9 @@ The template is data, not code: `content/new-map/courtyard.yaml` (and `empty.yam
 | Multiplayer | `coagulation` | 16 respawns (8 a team); CTF flag and return, assault bomb and return for each team; an oddball; a 4-corner hill; 4 territories; a battle rifle and a Warthog. Every retail mode starts |
 | Campaign | `05a_deltaapproach` | the player start; one squad of two Elites in a zone of 6 firing positions under one order. The base's AI, scripts and object names are cleared first |
 
+A new map plays from its tags as they are: the Game tab starts it by name with
+no package or build step ([game-view.md](game-view.md), "Which level the game opens").
+
 The pieces are the Forge block-out set, so the map is edited later with
 the same pieces. A piece that does not install, a tag the template names
 that the base lacks, or a mode it does not cover stops the build and

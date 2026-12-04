@@ -23,6 +23,10 @@ the default player.
 [Loading screen](../../rewrites/native-render/ui/native-menus-overlay.md#the-loading-screen-in-rust).
 Code: `crates/extensions/game-core/src/level_boot.rs`.
 
+A level the disc does not list opens from its tags when `H2_MAP_DIR` holds
+`<name>.map` or the tag store (`<data>/tags`) has a manifest for it
+(`level_boot::tags_request`; ids unset, as for a level the globals do not name).
+
 A multiplayer map from the disc (`--level ascension`, `H2_LEVEL=ascension`)
 starts a local game instead: one player, the game's default Slayer
 variant. `--difficulty` does not apply to it. Map-pack maps (installed into
