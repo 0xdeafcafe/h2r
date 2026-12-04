@@ -1,0 +1,34 @@
+# A map's volumetric cloud layer (docs/rewrites/native-render/post/clouds.md,
+# "The content item"). Lengths are world units (z up, about 3 m each).
+# Leave a field out to keep its default; the renderer reads a change at the
+# next map load.
+format: 1
+
+# How much of the sky is cloud (0 clear, 1 overcast), where the layer's base
+# is, how deep it is, and how thick a full cloud is per world unit.
+coverage: 0.42
+altitude: 140.0
+thickness: 70.0
+density: 0.12
+
+# Drift across the weather map (world units a second, x and y) and how much
+# the detail noise erodes the edges.
+wind: [2.5, 0.8]
+detail: 0.35
+
+# The world units one tile of each noise spans.
+shape_size: 170.0
+detail_size: 30.0
+weather_size: 2400.0
+
+# The sun on the clouds and the sky's fill. The sun's direction is the
+# Dynamic lighting's when it runs, else this azimuth and elevation (degrees).
+sun_tint: [1.0, 0.95, 0.88]
+sun_strength: 1.0
+ambient: [0.52, 0.58, 0.68]
+sun_azimuth_deg: 40.0
+sun_elevation_deg: 45.0
+
+# How far the march goes, and the stored depth that counts as sky.
+max_distance: 3000.0
+sky_depth: 0.999

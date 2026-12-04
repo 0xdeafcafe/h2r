@@ -1,0 +1,194 @@
+//! The cloud layer (`native_render::clouds`) on a headless device (skips
+//! without an adapter): the noise the compute passes make is the CPU's, the
+//! layer draws over the sky and not over a near surface, and two eyes 6.4 cm
+//! apart see the same clouds.
+#![cfg(feature = "gpu")]
+use frame_types::RenderCamera;
+use frame_types::sky_clouds::SkyClouds;
+use native_render::clouds::{Clock, Clouds, DETAIL_SIZE, SHAPE_SIZE, WEATHER_SIZE, noise};
+use native_render::frame_graph::targets::COLOUR_FORMAT;
+
+const W: u32 = 64;
+const H: u32 = 48;
+const SKY: [f64; 4] = [0.3, 0.5, 0.8, 1.0];
+
+/// Every texel of `texture` (4 bytes a texel), rows unpadded.
+fn read(ctx: &gfx::GfxContext, texture: &wgpu::Texture) -> Vec<u8> {
+    let size = texture.size();
+    let row = size.width * 4;
+    let padded = row.div_ceil(256) * 256;
+    let buffer = ctx.device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: u64::from(padded * size.height * size.depth_or_array_layers),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut enc = ctx.device.create_command_encoder(&Default::default());
+    enc.copy_texture_to_buffer(
+        texture.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(padded),
+                rows_per_image: Some(size.height),
+            },
+        },
+        size,
+    );
+    ctx.queue.submit([enc.finish()]);
+    buffer.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+    ctx.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    let bytes = buffer.slice(..).get_mapped_range().unwrap().to_vec();
+    bytes.chunks(padded as usize).flat_map(|r| r[..row as usize].to_vec()).collect()
+}
+
+#[test]
+fn the_gpu_noise_is_the_cpu_noise() {
+    let Ok(ctx) = gfx::GfxContext::headless() else {
+        eprintln!("no wgpu adapter; skipping");
+        return;
+    };
+    let mut clouds = Clouds::new(&ctx.device);
+    let mut enc = ctx.device.create_command_encoder(&Default::default());
+    assert_eq!(clouds.make_noise(&mut enc, &ctx.device), 3);
+    assert_eq!(clouds.make_noise(&mut enc, &ctx.device), 0, "made once");
+    ctx.queue.submit([enc.finish()]);
+    let [shape, detail, weather] = clouds.noise();
+    let near = |got: &[u8], want: [f32; 4], at: &str| {
+        for (g, w) in got.iter().zip(want) {
+            assert!((f32::from(*g) / 255.0 - w).abs() <= 1.5 / 255.0, "{at}: {got:?} against {want:?}");
+        }
+    };
+    let volume = |texture: &wgpu::Texture, n: u32, texel: fn([f32; 3]) -> [f32; 4]| {
+        let bytes = read(&ctx, texture);
+        assert_eq!(bytes.len(), (n * n * n * 4) as usize);
+        for i in 0..97u32 {
+            let (x, y, z) = ((i * 37) % n, (i * 53 + 7) % n, (i * 11 + 3) % n);
+            let at = (((z * n + y) * n + x) * 4) as usize;
+            let p = [noise::centre(x, n), noise::centre(y, n), noise::centre(z, n)];
+            near(&bytes[at..at + 4], texel(p), &format!("{x} {y} {z}"));
+        }
+    };
+    volume(shape, SHAPE_SIZE, noise::shape_texel);
+    volume(detail, DETAIL_SIZE, noise::detail_texel);
+    let bytes = read(&ctx, weather);
+    let n = WEATHER_SIZE;
+    for i in 0..97u32 {
+        let (x, y) = ((i * 37) % n, (i * 53 + 7) % n);
+        let at = ((y * n + x) * 4) as usize;
+        near(&bytes[at..at + 4], noise::weather_texel([noise::centre(x, n), noise::centre(y, n)]), &format!("{x} {y}"));
+    }
+}
+
+/// Looking up at 40 degrees from the origin, the layer 60 to 140 units up.
+fn camera(offset: f32) -> RenderCamera {
+    RenderCamera {
+        position: [0.0, offset, 0.0],
+        forward: [1.0, 0.0, 0.84],
+        up: [0.0, 0.0, 1.0],
+        fov: 70f32.to_radians(),
+        projection_xy: None,
+        viewport: [0, 0, H as i16, W as i16],
+        near: 0.06,
+        far: 1000.0,
+    }
+}
+
+fn look() -> SkyClouds {
+    SkyClouds { coverage: 0.95, altitude: 60.0, thickness: 80.0, density: 0.5, ..Default::default() }
+}
+
+/// The scene's colour after one cloud frame over a sky-blue scene whose
+/// depth is `stored` everywhere, drawn by `clouds` for `camera`.
+fn draw(ctx: &gfx::GfxContext, clouds: &mut Clouds, camera: &RenderCamera, stored: f32) -> Vec<u8> {
+    let texture = |format, usage| {
+        ctx.device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage,
+            view_formats: &[],
+        })
+    };
+    let attach = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+    let colour = texture(COLOUR_FORMAT, attach | wgpu::TextureUsages::COPY_SRC);
+    let depth = texture(wgpu::TextureFormat::Depth24PlusStencil8, attach);
+    let colour_view = colour.create_view(&Default::default());
+    let depth_view = depth.create_view(&Default::default());
+    let mut enc = ctx.device.create_command_encoder(&Default::default());
+    {
+        let [r, g, b, a] = SKY;
+        enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("clear"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &colour_view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }), store: wgpu::StoreOp::Store },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &depth_view,
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(stored), store: wgpu::StoreOp::Store }),
+                stencil_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0), store: wgpu::StoreOp::Store }),
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+    }
+    let clock = Clock { seconds: 4.0, frame: 9 };
+    let rect = [0.0, 0.0, W as f32, H as f32];
+    let passes = clouds.apply(&ctx.device, &mut enc, &colour_view, (W, H), &depth, 0, rect, camera, &look(), look().fallback_sun(), clock);
+    assert!(passes >= 3);
+    ctx.queue.submit([enc.finish()]);
+    read(ctx, &colour)
+}
+
+/// The mean distance of `pixels` from the sky's colour, per channel in 0..1.
+fn from_sky(pixels: &[u8]) -> f64 {
+    let sky = SKY.map(|c| (c * 255.0).round());
+    let total: f64 = pixels.chunks(4).map(|p| (0..3).map(|i| (f64::from(p[i]) - sky[i]).abs()).sum::<f64>()).sum();
+    total / (pixels.len() / 4 * 3) as f64 / 255.0
+}
+
+fn mean_difference(a: &[u8], b: &[u8]) -> f64 {
+    let total: f64 = a.iter().zip(b).map(|(x, y)| (f64::from(*x) - f64::from(*y)).abs()).sum();
+    total / a.len() as f64 / 255.0
+}
+
+#[test]
+fn the_layer_draws_over_the_sky_and_not_over_a_near_surface() {
+    let Ok(ctx) = gfx::GfxContext::headless() else {
+        eprintln!("no wgpu adapter; skipping");
+        return;
+    };
+    let mut clouds = Clouds::new(&ctx.device);
+    let sky = draw(&ctx, &mut clouds, &camera(0.0), 1.0);
+    assert!(from_sky(&sky) > 0.05, "the clouds change the sky: {}", from_sky(&sky));
+    // A surface one unit away (W-buffer depth 1 / far) stands in front of
+    // every cloud.
+    let wall = draw(&ctx, &mut clouds, &camera(0.0), 1.0 / 1000.0);
+    assert!(from_sky(&wall) < 1.0 / 255.0, "nothing over a near surface: {}", from_sky(&wall));
+}
+
+/// Each eye has its own targets and so its own `Clouds`; 6.4 cm apart they
+/// draw the same layer (the volume is in world space, the clock and the
+/// frame are shared, and the dither follows the ray's direction).
+#[test]
+fn two_eyes_see_the_same_clouds() {
+    let Ok(ctx) = gfx::GfxContext::headless() else {
+        eprintln!("no wgpu adapter; skipping");
+        return;
+    };
+    let half = 0.064 / 3.048 / 2.0;
+    let left = draw(&ctx, &mut Clouds::new(&ctx.device), &camera(-half), 1.0);
+    let right = draw(&ctx, &mut Clouds::new(&ctx.device), &camera(half), 1.0);
+    let signal = from_sky(&left);
+    let apart = mean_difference(&left, &right);
+    assert!(signal > 0.05, "{signal}");
+    assert!(apart < signal * 0.1, "the eyes differ by {apart} against a signal of {signal}");
+}

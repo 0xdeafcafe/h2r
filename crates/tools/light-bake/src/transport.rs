@@ -7,37 +7,37 @@ use anyhow::{Result, ensure};
 use std::collections::{BTreeMap, HashMap};
 
 /// Surfel grid cell, world units.
-pub(super) const CELL: f32 = 0.3;
+pub const CELL: f32 = 0.3;
 /// Rays per surfel, receiver and probe.
-pub(super) const RAYS: u32 = 256;
+pub const RAYS: u32 = 256;
 /// Links kept per point; the weakest are dropped and their weight shared.
-pub(super) const MAX_LINKS: usize = 48;
-pub(super) const SKY_BINS: usize = 32;
-pub(super) const MAX_SURFELS: usize = 150_000;
-pub(super) const MAX_RECEIVERS: usize = 500_000;
-pub(super) const MAX_PROBES: usize = 8_000;
-pub(super) const PROBE_SPACING: f32 = 1.0;
+pub const MAX_LINKS: usize = 48;
+pub const SKY_BINS: usize = 32;
+pub const MAX_SURFELS: usize = 150_000;
+pub const MAX_RECEIVERS: usize = 500_000;
+pub const MAX_PROBES: usize = 8_000;
+pub const PROBE_SPACING: f32 = 1.0;
 /// Ray origins leave the surface by this much (world units).
 const LIFT: f32 = 1e-3;
 const SENDER_BITS: u32 = 20;
 
 /// One link: a sender, a weight in 1/256 steps and a gate, in 32 bits.
-pub(super) fn pack(sender: u32, units: u32, gate: u8) -> u32 {
+pub fn pack(sender: u32, units: u32, gate: u8) -> u32 {
     debug_assert!(sender < 1 << SENDER_BITS && (1..=256).contains(&units) && gate < 16);
     sender | (units - 1) << SENDER_BITS | u32::from(gate) << 28
 }
-pub(super) fn sender(link: u32) -> usize {
+pub fn sender(link: u32) -> usize {
     (link & ((1 << SENDER_BITS) - 1)) as usize
 }
-pub(super) fn weight(link: u32) -> f32 {
+pub fn weight(link: u32) -> f32 {
     (((link >> SENDER_BITS) & 0xff) + 1) as f32 / RAYS as f32
 }
-pub(super) fn gate(link: u32) -> u8 {
+pub fn gate(link: u32) -> u8 {
     (link >> 28) as u8
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Surfel {
+pub struct Surfel {
     pub position: V3,
     pub normal: V3,
     pub area: f32,
@@ -51,7 +51,7 @@ pub(super) struct Surfel {
 /// A surfel's grid cell: cluster, facing (the normal's major axis and
 /// sign, 0..6) and the integer cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(super) struct Cell {
+pub struct Cell {
     pub cluster: u32,
     pub facing: u8,
     pub at: [i32; 3],
@@ -74,13 +74,13 @@ impl Cell {
 /// Where a receiver's result is read: a texel of a lightmap page, or a
 /// vertex lit per vertex.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(super) enum At {
+pub enum At {
     Texel { page: u32, x: u16, y: u16 },
     Vertex { run: u32, index: u32 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Receiver {
+pub struct Receiver {
     pub position: V3,
     pub normal: V3,
     pub cluster: u32,
@@ -89,7 +89,7 @@ pub(super) struct Receiver {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Probe {
+pub struct Probe {
     pub position: V3,
     pub cluster: u32,
     /// Mean hit distance in 16 octahedral bins (4 by 4).
@@ -98,7 +98,7 @@ pub(super) struct Probe {
 
 /// Links in compressed rows: point `i`'s are `packed[offsets[i]..offsets[i + 1]]`.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(super) struct Links {
+pub struct Links {
     pub offsets: Vec<u32>,
     pub packed: Vec<u32>,
 }
@@ -126,13 +126,13 @@ impl Links {
 /// Per placed light, the surfels it reaches and the share of its unit
 /// strength each takes (falloff times facing, shadowed by the level).
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Footprint {
+pub struct Footprint {
     pub light: u32,
     pub entries: Vec<(u32, f32)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Transport {
+pub struct Transport {
     pub surfels: Vec<Surfel>,
     pub surfel_links: Links,
     pub receivers: Vec<Receiver>,
@@ -207,14 +207,14 @@ fn nearest_surfel(
 
 /// What the bake needs to trace: the level, its sources and receivers,
 /// and where a point's cluster is (for probes; `None` takes every point).
-pub(super) struct Inputs<'a, 'w> {
+pub struct Inputs<'a, 'w> {
     pub world: &'a World<'w>,
     pub sources: &'a Sources,
     pub receivers: Vec<Receiver>,
     pub cluster_of: Option<&'a (dyn Fn(V3) -> Option<u32> + Sync)>,
 }
 
-pub(super) fn build(inputs: Inputs<'_, '_>) -> Result<Transport> {
+pub fn build(inputs: Inputs<'_, '_>) -> Result<Transport> {
     let Inputs {
         world,
         sources,
@@ -379,7 +379,7 @@ fn point(t: &Tri, b1: f32, b2: f32) -> V3 {
 
 /// Rays from one point, their hits merged by sender.
 #[derive(Default)]
-pub(super) struct Gathered {
+pub struct Gathered {
     senders: BTreeMap<u32, (u32, V3)>,
     back: u32,
     lost: u32,
@@ -625,7 +625,7 @@ fn footprints(world: &World, sources: &Sources, surfels: &[Surfel]) -> Vec<Footp
 
 /// A point light's unit-strength share at a surface point: linear radial
 /// falloff times facing, zero where the level is in the way.
-pub(super) fn point_share(world: &World, light: V3, radius: f32, p: V3, n: V3) -> Option<f32> {
+pub fn point_share(world: &World, light: V3, radius: f32, p: V3, n: V3) -> Option<f32> {
     let o = add(p, scale(n, LIFT));
     let d = sub(light, o);
     let distance = length(d);
@@ -639,7 +639,7 @@ pub(super) fn point_share(world: &World, light: V3, radius: f32, p: V3, n: V3) -
 
 /// The sun's unit-strength share at a surface point: facing, zero where
 /// the level is in the way.
-pub(super) fn sun_share(world: &World, direction: V3, p: V3, n: V3) -> f32 {
+pub fn sun_share(world: &World, direction: V3, p: V3, n: V3) -> f32 {
     let facing = dot(n, direction);
     if facing <= 0.0 || world.blocked(add(p, scale(n, LIFT)), direction, f32::INFINITY) {
         0.0
@@ -675,7 +675,7 @@ fn hash01(mut x: u32) -> f32 {
 }
 
 /// `n` directions spread evenly over the sphere.
-pub(super) fn fibonacci(n: usize) -> Vec<V3> {
+pub fn fibonacci(n: usize) -> Vec<V3> {
     (0..n)
         .map(|i| {
             let z = 1.0 - (2.0 * i as f32 + 1.0) / n as f32;
@@ -701,11 +701,11 @@ fn oct_bin(d: V3) -> usize {
     v * 4 + u
 }
 
-pub(super) fn oct_encode(d: V3) -> [i16; 2] {
+pub fn oct_encode(d: V3) -> [i16; 2] {
     oct(d).map(|x| (x.clamp(-1.0, 1.0) * 32767.0).round() as i16)
 }
 
-pub(super) fn oct_decode(e: [i16; 2]) -> V3 {
+pub fn oct_decode(e: [i16; 2]) -> V3 {
     let [x, y] = e.map(|v| f32::from(v) / 32767.0);
     let z = 1.0 - x.abs() - y.abs();
     let (x, y) = if z < 0.0 {
@@ -717,7 +717,7 @@ pub(super) fn oct_decode(e: [i16; 2]) -> V3 {
 }
 
 /// `f(0..n)` over the machine's cores, in order.
-pub(super) fn par_map<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
+pub fn par_map<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
     let threads = std::thread::available_parallelism()
         .map_or(1, |n| n.get())
         .min(n.max(1));

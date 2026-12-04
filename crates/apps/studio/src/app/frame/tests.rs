@@ -47,6 +47,67 @@ fn a_group_has_one_type_and_one_destination() {
     assert_eq!(NodeType::of(&tag("pkg:br-tuning")), NodeType::PACKAGE);
 }
 
+/// Every group the table of docs/apps/studio/benches.md names resolves to
+/// its bench's type and destination, and one the table does not name is Tag
+/// data. A `prt3` and a `deca` are Effects; `sky ` arrives as the hex
+/// `fourcc_text` writes for a group with a space in it.
+#[test]
+fn every_group_of_the_bench_table_resolves_to_its_destination() {
+    for (groups, mark, dest) in [
+        (&["nhdt", "hudg"][..], 'U', "HUD"),
+        (&["wgit", "wgtz", "wigl", "skin", "unic"][..], 'U', "Screen"),
+        (&["snd!", "lsnd", "udlg"][..], 'S', "Wave"),
+        (&["jmad"][..], 'A', "Motion"),
+        (
+            &["effe", "prt3", "PRTM", "pmov", "cont", "deca", "lens", "MGS2", "tdtl", "egor"][..],
+            'F',
+            "Effect",
+        ),
+        (&["ltmp", "sky ", "fog ", "fpch", "ligh", "736b7920", "666f6720"][..], 'L', "Light"),
+        (&["scnr", "sbsp"][..], 'L', "World"),
+        (&["hlmt", "mode", "coll", "phmo"][..], 'M', "Model"),
+        (&["weap", "part", "decs", "zzzz"][..], 'T', "Fields"),
+    ] {
+        for g in groups {
+            let t = NodeType::of_group(g);
+            assert_eq!((t.mark, t.destination), (mark, dest), "{g:?}");
+        }
+    }
+    // The same through an address, as the chain reads it.
+    assert_eq!(NodeType::of(&tag("tag:sky :ui\\sky")), NodeType::LIGHT);
+    assert_eq!(NodeType::of(&tag("hud:my-hud/trooper")), NodeType::HUD);
+    assert_eq!(NodeType::of(&tag("screen:my-hud/lobby")), NodeType::SCREEN);
+    assert_eq!(short_name(&tag("hud:my-hud/trooper")), "trooper");
+    assert_eq!(short_name(&tag("screen:my-hud/lobby")), "lobby");
+    assert_eq!(tag("hud:my-hud/trooper").to_string(), "hud:my-hud/trooper");
+}
+
+/// A type's own lenses are taken beside `primary` and a tag's four, and
+/// on no other type.
+#[test]
+fn a_type_takes_its_own_lenses_and_no_others() {
+    for (text, lens, ok) in [
+        ("tag:snd!:sound\\line", "mouth", true),
+        ("tag:udlg:dialog\\line", "mouth", true),
+        ("tag:bitm:objects\\pixels", "mouth", false),
+        ("tag:mode:objects\\body", "rig", true),
+        ("tag:hlmt:objects\\body", "rig", true),
+        ("tag:jmad:objects\\body", "rig", true),
+        ("tag:snd!:sound\\line", "rig", false),
+        ("map:alpha", "light", true),
+        ("tag:sbsp:levels\\alpha", "light", true),
+        ("tag:ligh:levels\\lamp", "light", true),
+        ("tag:weap:objects\\rifle", "light", false),
+        // The tag's four stay, the level's do not.
+        ("tag:snd!:sound\\line", "bytes", true),
+        ("map:alpha", "bytes", false),
+        ("hud:my-hud/trooper", "light", false),
+        ("hud:my-hud/trooper", "primary", true),
+    ] {
+        assert_eq!(lens_ok(&tag(text), lens), ok, "{text} {lens}");
+    }
+}
+
 #[test]
 fn a_hop_adds_a_link_back_keeps_them_and_a_new_hop_drops_the_forward_ones() {
     let mut c = Chain::default();

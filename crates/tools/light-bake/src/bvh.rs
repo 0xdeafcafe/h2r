@@ -4,7 +4,7 @@
 use super::{Cutout, Tri, V3, cross, dot, sub};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(in crate::lighting) struct Hit {
+pub struct Hit {
     pub tri: u32,
     pub t: f32,
     /// Barycentrics of `p[1]` and `p[2]`.
@@ -13,17 +13,17 @@ pub(in crate::lighting) struct Hit {
     pub front: bool,
 }
 
-struct Node {
-    lo: V3,
-    hi: V3,
+pub(crate) struct Node {
+    pub(crate) lo: V3,
+    pub(crate) hi: V3,
     /// Leaf: `count > 0`, triangles `first..first + count` of `order`.
     /// Inner: `count == 0`, children `first` and `second`.
-    first: u32,
-    second: u32,
-    count: u32,
+    pub(crate) first: u32,
+    pub(crate) second: u32,
+    pub(crate) count: u32,
 }
 
-pub(in crate::lighting) struct Bvh {
+pub struct Bvh {
     nodes: Vec<Node>,
     order: Vec<u32>,
 }
@@ -42,6 +42,12 @@ impl Bvh {
             build(tris, &centroids, &mut order, 0, &mut nodes);
         }
         Self { nodes, order }
+    }
+
+    /// The nodes, root first, and the triangle order the leaves index:
+    /// what [`crate::flat`] packs for the GPU.
+    pub(crate) fn parts(&self) -> (&[Node], &[u32]) {
+        (self.nodes.as_slice(), self.order.as_slice())
     }
 
     /// The nearest hit in `(0, limit)`, nearest first; ties keep the lower

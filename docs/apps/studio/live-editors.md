@@ -97,10 +97,12 @@ delivery or one Pending row:
 | Shape | that send, then one play-copy reload (`map.reload`) when a row of class `shape` stays After reload | a Pending row | a Pending row |
 | Host | the source's reload method | the same | a Pending row, sent when Edit turns on |
 
-A Host source the game has no reload for (the UI, the HUD kit and host
-sounds have none in the game's agent API) is a Pending row in every
-game, saying so (`app::live::Host::NO_RELOAD`). No tool emits a Host
-change yet: the Rules tool keeps its own `rules.reload` button.
+Each Host source has the game method that reloads it (`app::live::Host::method`):
+`rules.reload`, `render.reload`, `ui.reload` (the screens' YAML) and
+`hud.kit.reload`. A Host source the game has no reload for (host sounds) is a
+Pending row in every game, saying so (`app::live::Host::NO_RELOAD`). No tool
+emits a Ui or HUD kit change yet: the benches of [benches.md](benches.md) do;
+the Rules tool keeps its own `rules.reload` button.
 
 Every Pending row carries its `class` beside its `effect`
 (`play::tag_sync::row`): `raw` for `geometry`, `bitmaps` and

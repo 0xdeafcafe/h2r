@@ -966,6 +966,8 @@ pub fn add_host_methods(agent: &agent::Agent) {
         },
     );
     crate::ui_audit::install(agent);
+    crate::ui_reload::install(agent);
+    crate::hud_kit::install_methods(agent);
     agent.add_game_method(method::UI_CAMPAIGN, Access::Read, |_, ctx| {
         ctx.read_guest(crate::campaign_menu::inspect)
     });

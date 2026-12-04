@@ -1397,7 +1397,7 @@ fn translate_program(
 /// (appended where the device draws multiview) which sets `xps_eye` from
 /// `@builtin(view_index)` first, for the sun's block to read its eye's
 /// rows. `None` when the module has no `fs_main` of the translator's.
-fn stereo_fragment(wgsl: &str) -> Option<(String, String)> {
+pub(crate) fn stereo_fragment(wgsl: &str) -> Option<(String, String)> {
     const HEAD: &str = "@fragment\nfn fs_main(v: XboxVaryings, @builtin(front_facing) front: bool) -> ";
     // The entry's return type, and the helper's (a plain function's
     // result carries no `@location`).

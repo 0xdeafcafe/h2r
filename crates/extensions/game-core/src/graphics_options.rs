@@ -1,5 +1,5 @@
 //! The Graphics page's settings (docs/rewrites/native-render/post/graphics-options.md, "The
-//! rows" and "The preset"): the Defs of the seven rows, the preset kept
+//! rows" and "The preset"): the Defs of the eight rows, the preset kept
 //! equal to what the rows below it make, and the names the renderer's
 //! options are read from (`render_glue::render_options`).
 //!
@@ -137,6 +137,19 @@ pub static GLAMOUR: Def = Def {
     )
 };
 
+/// Clouds: the volumetric cloud layer (docs/rewrites/native-render/post/clouds.md)
+/// over the sky of a map whose content names one. An experiment: Off by
+/// default and in both presets.
+pub static CLOUDS: Def = row!(
+    "graphics.clouds",
+    "Clouds",
+    "On draws a layer of volumetric clouds over the open sky of maps that have one: about 2 to 3 ms \
+     a frame at 4K, per eye in a headset (an estimate). An experiment. Off is the game as it shipped.",
+    "H2_CLOUDS",
+    None,
+    [choice(0, "off", "Off"), choice(1, "on", "On")]
+);
+
 pub static AMBIENT_OCCLUSION: Def = row!(
     "graphics.ambient_occlusion",
     "Ambient Occlusion",
@@ -161,7 +174,7 @@ fn lighting_env(text: &str) -> Result<Value, String> {
 
 /// The rows below the preset, in the page's order: each is the field of
 /// `native_render::options::RenderOptions` it feeds and its `Def`.
-pub static ROWS: [(&str, &Def); 7] = [
+pub static ROWS: [(&str, &Def); 8] = [
     ("lighting", &LIGHTING),
     ("shadows", &SHADOWS),
     ("reflections", &REFLECTIONS),
@@ -169,10 +182,11 @@ pub static ROWS: [(&str, &Def); 7] = [
     ("texture_filtering", &TEXTURE_FILTERING),
     ("ambient_occlusion", &AMBIENT_OCCLUSION),
     ("glamour", &GLAMOUR),
+    ("clouds", &CLOUDS),
 ];
 
 /// Every Graphics setting, the preset first (for `setting_defs::ALL`).
-pub static DEFS: [&Def; 8] = [
+pub static DEFS: [&Def; 9] = [
     &PRESET,
     &LIGHTING,
     &SHADOWS,
@@ -181,6 +195,7 @@ pub static DEFS: [&Def; 8] = [
     &TEXTURE_FILTERING,
     &AMBIENT_OCCLUSION,
     &GLAMOUR,
+    &CLOUDS,
 ];
 
 /// The Graphics page's file, `settings/graphics.yaml` of the `ui` package:
@@ -228,11 +243,11 @@ fn page_of(text: &str) -> Result<Vec<PageRow>, String> {
 
 /// The rows' values under each preset, in [`ROWS`] order
 /// (`native_render::options::RenderOptions::default` and `ENHANCED`).
-pub const RETAIL: [i64; 7] = [0, 0, 0, 0, 0, 0, 0];
-pub const ENHANCED: [i64; 7] = [0, 1, 1, 1, 3, 0, 1];
+pub const RETAIL: [i64; 8] = [0, 0, 0, 0, 0, 0, 0, 0];
+pub const ENHANCED: [i64; 8] = [0, 1, 1, 1, 3, 0, 1, 0];
 
 /// The preset's value for rows holding `values`.
-pub fn preset_of(values: [i64; 7]) -> i64 {
+pub fn preset_of(values: [i64; 8]) -> i64 {
     if values == RETAIL {
         0
     } else if values == ENHANCED {
@@ -243,8 +258,8 @@ pub fn preset_of(values: [i64; 7]) -> i64 {
 }
 
 /// The values the rows show now.
-fn shown(store: &Store) -> Option<[i64; 7]> {
-    let mut out = [0; 7];
+fn shown(store: &Store) -> Option<[i64; 8]> {
+    let mut out = [0; 8];
     for (slot, (_, def)) in out.iter_mut().zip(ROWS) {
         *slot = store.state(def.key)?.shown.as_int()?;
     }
@@ -325,8 +340,8 @@ pub fn name_or_default(def: &Def, value: i64) -> &'static str {
 
 /// Each row's field and the name of the value `store` holds, for
 /// `RenderOptions::apply`.
-pub fn names(store: &Store) -> Result<[(&'static str, &'static str); 7], String> {
-    let mut out = [("", ""); 7];
+pub fn names(store: &Store) -> Result<[(&'static str, &'static str); 8], String> {
+    let mut out = [("", ""); 8];
     for (slot, (field, def)) in out.iter_mut().zip(ROWS) {
         let value = store
             .get(def.key)
@@ -375,7 +390,7 @@ mod tests {
         }
         assert_eq!(
             DEFS.map(|d| d.env.unwrap()),
-            ["H2_GRAPHICS", "H2_LIGHTING", "H2_SHADOWS", "H2_REFLECTIONS", "H2_AA", "H2_ANISO", "H2_AO", "H2_GLAMOUR"]
+            ["H2_GRAPHICS", "H2_LIGHTING", "H2_SHADOWS", "H2_REFLECTIONS", "H2_AA", "H2_ANISO", "H2_AO", "H2_GLAMOUR", "H2_CLOUDS"]
         );
         assert_eq!(names(&s).unwrap()[1], ("shadows", "retail"));
     }
@@ -393,7 +408,7 @@ mod tests {
         assert!(offered("Full"));
     }
 
-    /// The page's rows are the seven settings, the preset first, each
+    /// The page's rows are the eight settings, the preset first, each
     /// offering the file's values under the `Def`'s own labels.
     #[test]
     fn the_page_lists_every_setting_with_the_values_it_offers() {
@@ -405,6 +420,7 @@ mod tests {
         assert_eq!(offered(&REFLECTIONS), [0, 1, 2], "Retail, Planar and Full");
         assert_eq!(offered(&TEXTURE_FILTERING), [0, 1, 2, 3]);
         assert_eq!(offered(&AMBIENT_OCCLUSION), [0, 1], "Off and Contact");
+        assert_eq!(offered(&CLOUDS), [0, 1], "Off and On");
         let doc = SettingsDoc::parse("graphics", page_file()).unwrap();
         for (row, s) in rows.iter().zip(&doc.settings) {
             for o in &s.options {
@@ -557,7 +573,7 @@ mod tests {
         // The next run reads every row back, and the renderer gets them.
         let (s, _) = load();
         let values: Vec<i64> = ROWS.iter().map(|(_, d)| get(&s, d)).collect();
-        assert_eq!(values, [1, 2, 0, 0, 3, 1, 1]);
+        assert_eq!(values, [1, 2, 0, 0, 3, 1, 1, 0]);
         let names = names(&s).unwrap();
         assert_eq!(names[0], ("lighting", "vibey"));
         assert_eq!(names[5], ("ambient_occlusion", "contact"));
@@ -597,7 +613,7 @@ mod tests {
     fn the_rows_and_presets_are_the_renderers_options() {
         use native_render::options::{FIELDS, Preset, RenderOptions};
         assert_eq!(ROWS.map(|(f, _)| f), FIELDS);
-        let apply = |values: [i64; 7]| {
+        let apply = |values: [i64; 8]| {
             let mut o = RenderOptions::default();
             for ((field, def), v) in ROWS.iter().zip(values) {
                 o.apply(field, choice_name(def, v).unwrap()).unwrap();

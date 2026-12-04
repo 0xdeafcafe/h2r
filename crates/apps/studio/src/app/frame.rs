@@ -37,7 +37,11 @@ impl NodeType {
     pub const ANIMATION: NodeType = nt('A', "Animation", "Motion");
     pub const EFFECT: NodeType = nt('F', "Effect", "Effect");
     pub const CINEMATIC: NodeType = nt('C', "Cinematic", "Timeline");
-    pub const SCREEN: NodeType = nt('U', "Screen, HUD", "Screen");
+    /// `U` has two destinations: a HUD and a Screen.
+    pub const HUD: NodeType = nt('U', "HUD", "HUD");
+    pub const SCREEN: NodeType = nt('U', "Screen", "Screen");
+    /// A light source or the lighting of a level; `L` as the Level's mark.
+    pub const LIGHT: NodeType = nt('L', "Light", "Light");
     pub const SCRIPT: NodeType = nt('R', "Script, rules", "Script");
     pub const PACKAGE: NodeType = nt('K', "Package, patch", "Packages");
     pub const GAME: NodeType = nt('G', "Game, live object", "Engine");
@@ -45,16 +49,24 @@ impl NodeType {
     pub const RAW: NodeType = nt('X', "Raw resource", "Bytes");
 
     /// The type of a tag group; a group the table does not list is Tag data.
+    /// `group` is the four characters of the group, or the eight hex digits
+    /// a group with a space or a control byte is written in
+    /// ([`tags::defs::fourcc_text`], so `sky ` arrives as `736b7920`).
     pub fn of_group(group: &str) -> NodeType {
-        match group {
-            "scnr" | "sbsp" | "ltmp" => Self::LEVEL,
+        match group_name(group).as_str() {
+            "scnr" | "sbsp" => Self::LEVEL,
+            "ltmp" | "sky " | "fog " | "fpch" | "ligh" => Self::LIGHT,
             "hlmt" | "mode" | "coll" | "phmo" => Self::MODEL,
             "shad" | "stem" | "spas" => Self::MATERIAL,
             "bitm" => Self::BITMAP,
-            "snd!" | "lsnd" => Self::SOUND,
+            // A line of dialogue is a sound; its mouth is a lens of it.
+            "snd!" | "lsnd" | "udlg" => Self::SOUND,
             "jmad" => Self::ANIMATION,
-            "effe" | "part" | "decs" => Self::EFFECT,
-            "wgit" | "nhdt" | "unic" => Self::SCREEN,
+            "effe" | "prt3" | "PRTM" | "pmov" | "cont" | "deca" | "lens" | "MGS2" | "tdtl" | "egor" => {
+                Self::EFFECT
+            }
+            "nhdt" | "hudg" => Self::HUD,
+            "wgit" | "wgtz" | "wigl" | "skin" | "unic" => Self::SCREEN,
             _ => Self::TAG,
         }
     }
@@ -70,6 +82,9 @@ impl NodeType {
                 "cine" => Self::CINEMATIC,
                 "script" | "rules" => Self::SCRIPT,
                 "pkg" | "patch" => Self::PACKAGE,
+                // Content of a package: `hud:<package>/<name>`, `screen:<package>/<name>`.
+                "hud" => Self::HUD,
+                "screen" => Self::SCREEN,
                 _ => Self::GAME,
             },
         }
@@ -97,12 +112,44 @@ impl NodeType {
     }
 }
 
+/// A group as four characters: the eight hex digits `fourcc_text` writes for
+/// a group with a space in it are read back.
+fn group_name(group: &str) -> String {
+    match tags::defs::parse_fourcc(group) {
+        Some(g) if group.len() == 8 => String::from_utf8_lossy(&g.0).into_owned(),
+        _ => group.to_owned(),
+    }
+}
+
 /// The lenses after a tag's primary lens, in order.
 pub const TAG_LENSES: [&str; 4] = ["fields", "bytes", "live", "patches"];
 
-/// The lens names a bench takes: `primary` and, on a tag, the four after it.
+/// The lenses a type has of its own, beside `primary` and a tag's four
+/// (docs/apps/studio/benches.md): `mouth` on a sound or a line of dialogue,
+/// `rig` on a model or an animation, `light` on a level and on a light's
+/// documents.
+pub fn own_lenses(a: &Address) -> &'static [&'static str] {
+    match a {
+        Address::Map(_) => &["light"],
+        Address::Tag { key, .. } => {
+            let group = fourcc_text(key.group);
+            match group_name(&group).as_str() {
+                "snd!" | "udlg" => &["mouth"],
+                "hlmt" | "mode" | "jmad" => &["rig"],
+                "scnr" | "sbsp" | "ltmp" | "sky " | "fog " | "fpch" | "ligh" => &["light"],
+                _ => &[],
+            }
+        }
+        _ => &[],
+    }
+}
+
+/// The lens names a bench takes: `primary`, the type's own lenses
+/// ([`own_lenses`]) and, on a tag, the four after them.
 pub fn lens_ok(a: &Address, lens: &str) -> bool {
-    lens == "primary" || (matches!(a, Address::Tag { .. }) && TAG_LENSES.contains(&lens))
+    lens == "primary"
+        || own_lenses(a).contains(&lens)
+        || (matches!(a, Address::Tag { .. }) && TAG_LENSES.contains(&lens))
 }
 
 /// The groups a placement can be made of (the peek's **P place**).
@@ -126,7 +173,7 @@ pub fn short_name(a: &Address) -> String {
                     None => rest.clone(),
                 }
             }
-            "cine" => rest.rsplit('/').next().unwrap_or(rest).to_owned(),
+            "cine" | "hud" | "screen" => rest.rsplit('/').next().unwrap_or(rest).to_owned(),
             _ => rest.clone(),
         },
     }
@@ -376,6 +423,7 @@ pub fn chip_with(a: &Address, ix: Option<&Index>, changed_by: Vec<String>) -> Va
     let reach_text = match (reach, ix) {
         _ if is_level_local(a) => "this level".to_owned(),
         _ if is_live(a) => "live".to_owned(),
+        _ if is_host_content(a) => "in its package".to_owned(),
         (Some(_), _) if matches!(a, Address::Map(_)) => "this level".to_owned(),
         (Some((n, _)), _) => plural(n, "map", "maps"),
         (None, Some(_)) => "not in the tree".to_owned(),
@@ -406,6 +454,12 @@ fn is_level_local(a: &Address) -> bool {
     matches!(a, Address::Other { kind, .. } if kind == "place" || kind == "cine")
 }
 
+/// A HUD or a screen of a package's own source (`hud:<package>/<name>`,
+/// `screen:<package>/<name>`): the package holds it, the Index does not.
+fn is_host_content(a: &Address) -> bool {
+    matches!(a, Address::Other { kind, .. } if kind == "hud" || kind == "screen")
+}
+
 /// A live object of the running game.
 fn is_live(a: &Address) -> bool {
     matches!(a, Address::Other { kind, .. } if kind == "game")
@@ -419,6 +473,9 @@ fn origin(a: &Address, ix: Option<&Index>) -> String {
     }
     if is_live(a) {
         return "game".into();
+    }
+    if is_host_content(a) {
+        return "package".into();
     }
     let Some(ix) = ix else { return "unknown".into() };
     let Some(maps) = ix.reach(a) else { return "unknown".into() };

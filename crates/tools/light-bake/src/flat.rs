@@ -1,0 +1,331 @@
+//! The scene flattened into the tracer's storage buffers
+//! (gpu-lightmaps.md, "The bake", step 1): the BVH's nodes root first,
+//! the triangles in leaf order with their edges, their UVs, the
+//! materials' coverage rows and the mask bits.
+//!
+//! [`Scene::closest`] walks these buffers on the CPU exactly as
+//! `trace.wgsl` does, so the packing is proved against `Bvh::closest`
+//! without a GPU.
+use crate::bvh::{Bvh, Hit};
+use crate::mask::{self, Masks};
+use crate::{Tri, V3, cross, dot, sub};
+use bytemuck::{Pod, Zeroable};
+
+/// `Node::b`'s flag on a leaf: `a` is the first triangle, the low bits of
+/// `b` the count. An inner node's `a` and `b` are its children.
+pub const LEAF: u32 = 1 << 31;
+/// `Record::tri` of a ray that hit nothing.
+pub const MISS: u32 = u32::MAX;
+/// `Record::tri`'s flag when the ray met the triangle's front face.
+pub const FRONT: u32 = 1 << 31;
+/// The longest ray: limits are clamped to it, so no infinity reaches the
+/// GPU.
+pub const FAR: f32 = 1e30;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+pub struct Node {
+    pub lo: [f32; 3],
+    pub a: u32,
+    pub hi: [f32; 3],
+    pub b: u32,
+}
+
+/// A triangle as Möller–Trumbore reads it: a corner and the two edges
+/// from it (the same `f32` subtractions `bvh::intersect` makes), the
+/// triangle's index in the input and its material.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+pub struct Triangle {
+    pub a: [f32; 3],
+    pub index: u32,
+    pub e: [f32; 3],
+    pub material: u32,
+    pub f: [f32; 3],
+    pub pad: u32,
+}
+
+/// A triangle's material UVs at its three corners.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+pub struct Uvs {
+    pub uv: [[f32; 2]; 3],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+pub struct Ray {
+    pub origin: [f32; 3],
+    /// Hits are in `(0, limit]`.
+    pub limit: f32,
+    pub dir: [f32; 3],
+    pub pad: u32,
+}
+
+impl Ray {
+    /// Direction components under 1e-20 become zero: the ray is parallel
+    /// to that axis, as `bvh::slab` takes a component whose reciprocal is
+    /// infinite, and no reciprocal on the GPU overflows.
+    pub fn new(origin: V3, dir: V3, limit: f32) -> Self {
+        Self {
+            origin,
+            limit: limit.min(FAR),
+            dir: dir.map(|x| if x.abs() < 1e-20 { 0.0 } else { x }),
+            pad: 0,
+        }
+    }
+}
+
+/// The tracer's answer for one ray: the input triangle (with [`FRONT`])
+/// or [`MISS`], the distance and the barycentrics of `p[1]` and `p[2]`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+pub struct Record {
+    pub tri: u32,
+    pub t: f32,
+    pub uv: [f32; 2],
+}
+
+impl Record {
+    pub const MISS: Self = Self {
+        tri: MISS,
+        t: 0.0,
+        uv: [0.0; 2],
+    };
+
+    pub fn hit(&self) -> Option<Hit> {
+        (self.tri != MISS).then(|| Hit {
+            tri: self.tri & !FRONT,
+            t: self.t,
+            uv: self.uv,
+            front: self.tri & FRONT != 0,
+        })
+    }
+}
+
+/// The flattened scene.
+#[derive(Clone, Debug, Default)]
+pub struct Scene {
+    pub nodes: Vec<Node>,
+    pub tris: Vec<Triangle>,
+    pub uvs: Vec<Uvs>,
+    /// [`Masks::materials`].
+    pub materials: Vec<[u32; 4]>,
+    /// [`Masks::words`].
+    pub words: Vec<u32>,
+}
+
+impl Scene {
+    /// `bvh` is `Bvh::new(tris)`.
+    pub fn new(tris: &[Tri], bvh: &Bvh, masks: &Masks) -> Self {
+        assert!(tris.len() < LEAF as usize, "under 2 G triangles");
+        let (nodes, order) = bvh.parts();
+        let nodes = nodes
+            .iter()
+            .map(|n| {
+                let (a, b) = if n.count > 0 {
+                    (n.first, n.count | LEAF)
+                } else {
+                    (n.first, n.second)
+                };
+                Node {
+                    lo: n.lo,
+                    a,
+                    hi: n.hi,
+                    b,
+                }
+            })
+            .collect();
+        let (flat, uvs) = order
+            .iter()
+            .map(|&i| {
+                let t = &tris[i as usize];
+                let [a, b, c] = t.p;
+                (
+                    Triangle {
+                        a,
+                        index: i,
+                        e: sub(b, a),
+                        material: t.material,
+                        f: sub(c, a),
+                        pad: 0,
+                    },
+                    Uvs { uv: t.uv },
+                )
+            })
+            .unzip();
+        Self {
+            nodes,
+            tris: flat,
+            uvs,
+            materials: masks.materials().to_vec(),
+            words: masks.words().to_vec(),
+        }
+    }
+
+    /// Bytes the buffers hold.
+    pub fn bytes(&self) -> usize {
+        use std::mem::size_of_val;
+        size_of_val(self.nodes.as_slice())
+            + size_of_val(self.tris.as_slice())
+            + size_of_val(self.uvs.as_slice())
+            + size_of_val(self.materials.as_slice())
+            + size_of_val(self.words.as_slice())
+    }
+
+    fn covers(&self, material: u32, uv: [f32; 2]) -> bool {
+        let Some(&[kind, first, width, height]) = self.materials.get(material as usize) else {
+            return false;
+        };
+        match kind {
+            mask::SOLID => true,
+            mask::MASK => {
+                let bit = first + mask::texel(uv[1], height) * width + mask::texel(uv[0], width);
+                self.words[(bit / 32) as usize] & (1 << (bit % 32)) != 0
+            }
+            _ => false,
+        }
+    }
+
+    /// `trace.wgsl`'s walk on the CPU: the nearest covered hit in
+    /// `(0, limit]`, ties to the lower input index.
+    pub fn closest(&self, ray: &Ray) -> Record {
+        if self.nodes.is_empty() {
+            return Record::MISS;
+        }
+        let (o, d) = (ray.origin, ray.dir);
+        let inv = d.map(|x| 1.0 / x);
+        let mut best = Record::MISS;
+        let mut far = ray.limit;
+        let mut stack = vec![0u32];
+        while let Some(id) = stack.pop() {
+            let n = &self.nodes[id as usize];
+            if slab(n, o, d, inv, far) < 0.0 {
+                continue;
+            }
+            if n.b & LEAF != 0 {
+                for k in n.a..n.a + (n.b & !LEAF) {
+                    let tri = &self.tris[k as usize];
+                    let p = cross(d, tri.f);
+                    let det = dot(tri.e, p);
+                    if det.abs() < 1e-12 {
+                        continue;
+                    }
+                    let r = 1.0 / det;
+                    let s = sub(o, tri.a);
+                    let u = dot(s, p) * r;
+                    if !(0.0..=1.0).contains(&u) {
+                        continue;
+                    }
+                    let q = cross(s, tri.e);
+                    let v = dot(d, q) * r;
+                    if v < 0.0 || u + v > 1.0 {
+                        continue;
+                    }
+                    let t = dot(tri.f, q) * r;
+                    if t <= 0.0 || t > far {
+                        continue;
+                    }
+                    // `best.tri` is MISS (above every index) until a hit.
+                    if !(t < far || tri.index < best.tri & !FRONT || best.tri == MISS) {
+                        continue;
+                    }
+                    let [ua, ub, uc] = self.uvs[k as usize].uv;
+                    let w = 1.0 - u - v;
+                    let uv = std::array::from_fn(|j| ua[j] * w + ub[j] * u + uc[j] * v);
+                    if !self.covers(tri.material, uv) {
+                        continue;
+                    }
+                    far = t;
+                    best = Record {
+                        tri: tri.index | if det > 0.0 { FRONT } else { 0 },
+                        t,
+                        uv: [u, v],
+                    };
+                }
+            } else {
+                let ta = slab(&self.nodes[n.a as usize], o, d, inv, far);
+                let tb = slab(&self.nodes[n.b as usize], o, d, inv, far);
+                // The farther goes on first, so the nearer is walked first.
+                match (ta >= 0.0, tb >= 0.0) {
+                    (true, true) if ta <= tb => stack.extend([n.b, n.a]),
+                    (true, true) => stack.extend([n.a, n.b]),
+                    (true, false) => stack.push(n.a),
+                    (false, true) => stack.push(n.b),
+                    (false, false) => {}
+                }
+            }
+        }
+        best
+    }
+}
+
+/// The box's entry distance along the ray, or -1 when it is missed or
+/// beyond `far`. An axis the ray is parallel to keeps the box only when
+/// the origin is within it (`bvh::slab`).
+fn slab(n: &Node, o: V3, d: V3, inv: V3, far: f32) -> f32 {
+    let (mut near, mut top) = (0.0f32, far);
+    for k in 0..3 {
+        if d[k] == 0.0 {
+            if o[k] < n.lo[k] || o[k] > n.hi[k] {
+                return -1.0;
+            }
+            continue;
+        }
+        let t0 = (n.lo[k] - o[k]) * inv[k];
+        let t1 = (n.hi[k] - o[k]) * inv[k];
+        near = near.max(t0.min(t1));
+        top = top.min(t0.max(t1));
+        if near > top {
+            return -1.0;
+        }
+    }
+    near
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rays;
+    use crate::rooms;
+
+    #[test]
+    fn the_flat_walk_hits_what_the_bvh_hits() {
+        let level = rooms::level([4, 3], 3, 11);
+        let masks = Masks::new(&level.coverage);
+        let bvh = Bvh::new(&level.tris);
+        let scene = Scene::new(&level.tris, &bvh, &masks);
+        let rays = rays::proof(&level.tris, 100_000, 5);
+        let mut hits = 0;
+        for r in &rays {
+            let cpu = bvh.closest(&level.tris, &masks, r.origin, r.dir, r.limit);
+            let flat = scene.closest(r).hit();
+            assert_eq!(flat, cpu, "{r:?}");
+            hits += cpu.is_some() as usize;
+        }
+        // Only the short rays (one in 16) may stop short of the shell.
+        assert!(hits > rays.len() * 9 / 10, "{hits} of {} hit", rays.len());
+    }
+
+    #[test]
+    fn a_leaf_carries_its_count_and_the_triangles_their_input_index() {
+        let level = rooms::level([1, 1], 1, 3);
+        let bvh = Bvh::new(&level.tris);
+        let scene = Scene::new(&level.tris, &bvh, &Masks::new(&level.coverage));
+        assert_eq!(scene.tris.len(), level.tris.len());
+        let leaves: u32 = scene
+            .nodes
+            .iter()
+            .filter(|n| n.b & LEAF != 0)
+            .map(|n| n.b & !LEAF)
+            .sum();
+        assert_eq!(leaves as usize, level.tris.len());
+        let mut seen: Vec<u32> = scene.tris.iter().map(|t| t.index).collect();
+        seen.sort_unstable();
+        assert!(seen.iter().copied().eq(0..level.tris.len() as u32));
+        assert_eq!(
+            scene.closest(&Ray::new([0.0; 3], [0.0; 3], 0.0)),
+            Record::MISS
+        );
+    }
+}

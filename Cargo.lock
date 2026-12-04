@@ -1230,6 +1230,7 @@ dependencies = [
  "kernel",
  "libc",
  "lift",
+ "light-bake",
  "live-hle",
  "live-proto",
  "live-server",
@@ -4865,6 +4866,17 @@ dependencies = [
  "lift",
  "runtime",
  "xbe",
+]
+
+[[package]]
+name = "light-bake"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "gfx",
+ "serde",
+ "wgpu",
 ]
 
 [[package]]

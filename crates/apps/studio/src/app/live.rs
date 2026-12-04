@@ -83,9 +83,9 @@ pub enum Host {
     Rules,
     /// A shader override: `render.reload`.
     Shader,
-    /// Our screens' YAML.
+    /// Our screens' YAML: `ui.reload`, its params `{screens: {<name>: "<yaml>"}}`.
     Ui,
-    /// HUD kit records.
+    /// HUD kit records: `hud.kit.reload`.
     HudKit,
     /// A host sound.
     Sound,
@@ -103,13 +103,15 @@ impl Host {
     }
 
     /// The game's method that reloads this source, when it has one. The
-    /// UI, HUD kit and host sound reloads are not in the game's agent API
-    /// yet: those changes wait in Pending with [`Host::NO_RELOAD`].
+    /// host sound has none yet: its changes wait in Pending with
+    /// [`Host::NO_RELOAD`].
     pub fn method(self) -> Option<&'static str> {
         match self {
             Self::Rules => Some(agent_proto::rules::method::RELOAD),
             Self::Shader => Some(agent_proto::hot::method::RENDER_RELOAD),
-            Self::Ui | Self::HudKit | Self::Sound => None,
+            Self::Ui => Some(agent_proto::method::UI_RELOAD),
+            Self::HudKit => Some(agent_proto::method::HUD_KIT_RELOAD),
+            Self::Sound => None,
         }
     }
 

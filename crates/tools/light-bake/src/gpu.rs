@@ -1,0 +1,359 @@
+//! The compute tracer (gpu-lightmaps.md, slice 1): a [`Scene`]'s buffers
+//! on the device and `trace.wgsl` run over batches of rays, one ray an
+//! invocation. [`Tracer::trace`] reads the hits back; [`Tracer::time`]
+//! times the dispatches alone, which is the rate `h2 lighting rays`
+//! writes to the notes.
+use crate::flat::{Ray, Record, Scene};
+use std::time::{Duration, Instant};
+use wgpu::util::DeviceExt;
+
+const SHADER: &str = include_str!("trace.wgsl");
+/// `trace.wgsl`'s workgroup size.
+const GROUP: u32 = 64;
+/// Workgroups along x; more go on along y.
+const GROUPS_X: u32 = 32_768;
+/// Rays a dispatch traces: 32 MB of rays in and 16 MB of hits out.
+pub const BATCH: usize = 1 << 20;
+
+/// The scene's buffers and the pipeline, on one device.
+pub struct Tracer {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    pipeline: wgpu::ComputePipeline,
+    layout: wgpu::BindGroupLayout,
+    nodes: wgpu::Buffer,
+    tris: wgpu::Buffer,
+    uvs: wgpu::Buffer,
+    materials: wgpu::Buffer,
+    words: wgpu::Buffer,
+    node_count: u32,
+    material_count: u32,
+}
+
+/// One dispatch's rays, hits and bindings.
+struct Batch {
+    count: u32,
+    groups: [u32; 2],
+    hits: wgpu::Buffer,
+    group: wgpu::BindGroup,
+}
+
+impl Tracer {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, scene: &Scene) -> Self {
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("light bake trace"),
+            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+        });
+        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::COMPUTE,
+            ty,
+            count: None,
+        };
+        let storage = |read_only| wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Storage { read_only },
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        };
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("light bake trace"),
+            entries: &[
+                entry(
+                    0,
+                    wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                ),
+                entry(1, storage(true)),
+                entry(2, storage(true)),
+                entry(3, storage(true)),
+                entry(4, storage(true)),
+                entry(5, storage(true)),
+                entry(6, storage(true)),
+                entry(7, storage(false)),
+            ],
+        });
+        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("light bake trace"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("light bake trace"),
+            layout: Some(&pl),
+            module: &module,
+            entry_point: Some("main"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        Self {
+            nodes: buffer(
+                device,
+                "light bake nodes",
+                bytemuck::cast_slice(&scene.nodes),
+                wgpu::BufferUsages::STORAGE,
+            ),
+            tris: buffer(
+                device,
+                "light bake triangles",
+                bytemuck::cast_slice(&scene.tris),
+                wgpu::BufferUsages::STORAGE,
+            ),
+            uvs: buffer(
+                device,
+                "light bake uvs",
+                bytemuck::cast_slice(&scene.uvs),
+                wgpu::BufferUsages::STORAGE,
+            ),
+            materials: buffer(
+                device,
+                "light bake materials",
+                bytemuck::cast_slice(&scene.materials),
+                wgpu::BufferUsages::STORAGE,
+            ),
+            words: buffer(
+                device,
+                "light bake masks",
+                bytemuck::cast_slice(&scene.words),
+                wgpu::BufferUsages::STORAGE,
+            ),
+            node_count: u32::try_from(scene.nodes.len()).expect("under 4 G nodes"),
+            material_count: u32::try_from(scene.materials.len()).expect("under 4 G materials"),
+            device: device.clone(),
+            queue: queue.clone(),
+            pipeline,
+            layout,
+        }
+    }
+
+    fn batch(&self, rays: &[Ray]) -> Batch {
+        let count = u32::try_from(rays.len()).expect("a batch is under 4 G rays");
+        let groups = count.div_ceil(GROUP).max(1);
+        let x = groups.min(GROUPS_X);
+        let params = [count, x, self.node_count, self.material_count];
+        let params = self
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("light bake trace params"),
+                contents: bytemuck::cast_slice(&params),
+                usage: wgpu::BufferUsages::UNIFORM,
+            });
+        let input = buffer(
+            &self.device,
+            "light bake rays",
+            bytemuck::cast_slice(rays),
+            wgpu::BufferUsages::STORAGE,
+        );
+        let hits = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("light bake hits"),
+            size: (rays.len().max(1) * std::mem::size_of::<Record>()) as u64,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
+        let resources = [
+            &params,
+            &self.nodes,
+            &self.tris,
+            &self.uvs,
+            &self.materials,
+            &self.words,
+            &input,
+            &hits,
+        ];
+        let entries: Vec<wgpu::BindGroupEntry> = resources
+            .iter()
+            .enumerate()
+            .map(|(i, b)| wgpu::BindGroupEntry {
+                binding: i as u32,
+                resource: b.as_entire_binding(),
+            })
+            .collect();
+        let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("light bake trace"),
+            layout: &self.layout,
+            entries: &entries,
+        });
+        Batch {
+            count,
+            groups: [x, groups.div_ceil(x)],
+            hits,
+            group,
+        }
+    }
+
+    fn record(&self, encoder: &mut wgpu::CommandEncoder, batch: &Batch) {
+        if batch.count == 0 {
+            return;
+        }
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("light bake trace"),
+            timestamp_writes: None,
+        });
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, &batch.group, &[]);
+        pass.dispatch_workgroups(batch.groups[0], batch.groups[1], 1);
+    }
+
+    fn wait(&self) {
+        self.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("wait for the light bake trace");
+    }
+
+    /// Each ray's nearest covered hit, in order.
+    pub fn trace(&self, rays: &[Ray]) -> Vec<Record> {
+        let mut out = Vec::with_capacity(rays.len());
+        for chunk in rays.chunks(BATCH) {
+            let batch = self.batch(chunk);
+            let size = (chunk.len() * std::mem::size_of::<Record>()) as u64;
+            let read = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("light bake hits read back"),
+                size,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            let mut encoder = self.device.create_command_encoder(&Default::default());
+            self.record(&mut encoder, &batch);
+            encoder.copy_buffer_to_buffer(&batch.hits, 0, &read, 0, size);
+            self.queue.submit([encoder.finish()]);
+            read.slice(..)
+                .map_async(wgpu::MapMode::Read, |r| r.expect("map the light bake hits"));
+            self.wait();
+            out.extend(bytemuck::pod_collect_to_vec::<u8, Record>(
+                &read.slice(..).get_mapped_range().expect("mapped"),
+            ));
+            read.unmap();
+        }
+        out
+    }
+
+    /// The time the device takes to trace `rays` `repeats` times over:
+    /// the rays are uploaded and traced once to warm up first, then every
+    /// round's dispatches go in one submission, waited for.
+    pub fn time(&self, rays: &[Ray], repeats: u32) -> Duration {
+        let batches: Vec<Batch> = rays.chunks(BATCH).map(|c| self.batch(c)).collect();
+        let run = |rounds: u32| {
+            let mut encoder = self.device.create_command_encoder(&Default::default());
+            for _ in 0..rounds {
+                for b in &batches {
+                    self.record(&mut encoder, b);
+                }
+            }
+            self.queue.submit([encoder.finish()]);
+            self.wait();
+        };
+        run(1);
+        let started = Instant::now();
+        run(repeats.max(1));
+        started.elapsed()
+    }
+}
+
+/// A buffer holding `bytes`; an empty one holds 16 zero bytes, since a
+/// binding may not be empty.
+fn buffer(
+    device: &wgpu::Device,
+    label: &str,
+    bytes: &[u8],
+    usage: wgpu::BufferUsages,
+) -> wgpu::Buffer {
+    let zeros = [0u8; 16];
+    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some(label),
+        contents: if bytes.is_empty() { &zeros[..] } else { bytes },
+        usage,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bvh::{Bvh, Hit};
+    use crate::mask::Masks;
+    use crate::transport::par_map;
+    use crate::{rays, rooms};
+
+    /// The GPU's hit and the CPU's agree: both miss, or both hit at the
+    /// same distance (to 1e-4 of it). A different triangle at the same
+    /// distance is a shared edge or corner, which either may take. The
+    /// front flag must agree where the triangle does.
+    fn agree(cpu: Option<Hit>, gpu: Option<Hit>) -> bool {
+        match (cpu, gpu) {
+            (None, None) => true,
+            (Some(c), Some(g)) => {
+                (c.t - g.t).abs() <= 1e-4 * c.t.max(1.0) && (c.tri != g.tri || c.front == g.front)
+            }
+            _ => false,
+        }
+    }
+
+    /// The slice's proof (gpu-lightmaps.md, "Slices", 1): a million rays
+    /// through invented rooms with grates, leaves and ghost panels hit on
+    /// the GPU what `Bvh::closest` hits. Metal compiles WGSL with fast
+    /// math (an approximate divide, fused multiplies), so a ray that
+    /// grazes a triangle's edge or a hit on a mask's texel border may go
+    /// the other way: at most one ray in 10,000 may disagree. Skips with
+    /// no GPU device.
+    #[test]
+    fn a_million_rays_hit_on_the_gpu_what_the_bvh_hits() {
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            eprintln!("skipped: no GPU device");
+            return;
+        };
+        let level = rooms::level([8, 6], 4, 21);
+        let masks = Masks::new(&level.coverage);
+        let bvh = Bvh::new(&level.tris);
+        let scene = Scene::new(&level.tris, &bvh, &masks);
+        let rays = rays::proof(&level.tris, 1_000_000, 17);
+        assert_eq!(rays.len(), 1_000_000);
+        // Over one batch, so the batches' seam is crossed.
+        let gpu = Tracer::new(&ctx.device, &ctx.queue, &scene).trace(&rays);
+        assert_eq!(gpu.len(), rays.len());
+        let cpu = par_map(rays.len(), |i| {
+            let r = &rays[i];
+            bvh.closest(&level.tris, &masks, r.origin, r.dir, r.limit)
+        });
+        let (mut same, mut through, mut back) = (0, 0, 0);
+        let mut wrong = Vec::new();
+        for (i, (c, g)) in cpu.iter().zip(&gpu).enumerate() {
+            let g = g.hit();
+            if !agree(*c, g) {
+                wrong.push((i, *c, g));
+                continue;
+            }
+            same += (c.map(|h| h.tri) == g.map(|h| h.tri)) as usize;
+            through +=
+                c.is_some_and(|h| level.tris[h.tri as usize].material != rooms::WALL) as usize;
+            back += c.is_some_and(|h| !h.front) as usize;
+        }
+        eprintln!(
+            "{} rays: {same} on the same triangle, {} disagree; {through} hits on masks, {back} on back faces",
+            rays.len(),
+            wrong.len()
+        );
+        assert!(
+            wrong.len() <= rays.len() / 10_000,
+            "{} disagree, first {:?}",
+            wrong.len(),
+            &wrong[..wrong.len().min(8)]
+        );
+        assert!(same >= rays.len() * 999 / 1000);
+        // The alpha tests and both faces were exercised.
+        assert!(through > rays.len() / 20 && back > rays.len() / 50);
+    }
+
+    #[test]
+    fn an_empty_scene_misses_on_the_gpu() {
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            eprintln!("skipped: no GPU device");
+            return;
+        };
+        let scene = Scene::new(&[], &Bvh::new(&[]), &Masks::default());
+        let tracer = Tracer::new(&ctx.device, &ctx.queue, &scene);
+        let hits = tracer.trace(&[Ray::new([0.0; 3], [0.0, 0.0, 1.0], 10.0)]);
+        assert_eq!(hits, [Record::MISS]);
+        assert!(tracer.trace(&[]).is_empty());
+    }
+}

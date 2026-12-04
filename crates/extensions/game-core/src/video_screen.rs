@@ -203,7 +203,7 @@ pub static DISPLAY_HELP: [(&str, &str); 5] = [
 /// What each Graphics row says under the list, by its setting's key: what
 /// the values the page offers do and cost (docs/rewrites/native-render/post/graphics-options.md,
 /// "The rows"; the costs are that page's estimates).
-pub static GRAPHICS_HELP: [(&str, &str); 8] = [
+pub static GRAPHICS_HELP: [(&str, &str); 9] = [
     (
         "graphics.preset",
         "Retail is the game as it shipped. Enhanced sharpens it. Custom shows when a row below was changed.",
@@ -235,6 +235,10 @@ pub static GRAPHICS_HELP: [(&str, &str); 8] = [
     (
         "graphics.glamour",
         "Off is the game as it shipped. On adds bloom, sun glare and a gentle grade, 0.5 ms.",
+    ),
+    (
+        "graphics.clouds",
+        "Off is the game as it shipped. On draws soft 3D clouds over open skies, 2 to 3 ms. An experiment.",
     ),
 ];
 

@@ -85,3 +85,12 @@ settings:
     options:
       - { value: 0, label: "Off" }
       - { value: 1, label: "On" }  # bloom, sun glare, highlight shoulder, grade; +0.5 ms
+  - key: clouds
+    number: 4616
+    feed: store.graphics.clouds
+    title: Clouds
+    help: Off draws as the game did. On draws a layer of soft 3D clouds over the open sky of maps that have one, about 2 to 3 ms a frame at 4K. An experiment.
+    default: 0
+    options:
+      - { value: 0, label: "Off" }
+      - { value: 1, label: "On" }  # volumetric clouds over open skies; +2 to 3 ms at 4K per eye

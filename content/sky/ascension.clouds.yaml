@@ -1,0 +1,19 @@
+# Ascension (docs/rewrites/native-render/post/clouds.md, "Levels"): the map
+# stands on a spire above the cloud sea, so a broad layer sits below the
+# play space and thins out towards the horizon.
+format: 1
+coverage: 0.6
+altitude: -60.0
+thickness: 45.0
+density: 0.1
+wind: [3.0, 1.0]
+detail: 0.45
+shape_size: 220.0
+detail_size: 32.0
+weather_size: 3200.0
+sun_tint: [1.0, 0.92, 0.82]
+sun_strength: 1.1
+ambient: [0.55, 0.6, 0.7]
+sun_azimuth_deg: 210.0
+sun_elevation_deg: 30.0
+max_distance: 3500.0

@@ -783,8 +783,16 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         }
         // The window's pairing, as its first frame publishes it.
         m::GAME_LIST | m::GAME_CONNECT | m::GAME_DISCONNECT | m::GAME_PLAY | m::GAME_EDIT | m::GAME_CONTROL | m::GAME_SETTINGS | m::GAME_GRIP | m::GAME_VR
-        | m::GAME_PREVIEW | m::GAME_AUDIO | m::GAME_RESULT | m::GAME_STATUS => {
+        | m::GAME_PREVIEW | m::GAME_AUDIO | m::GAME_RESULT | m::GAME_STATUS | m::BENCH_STAGE => {
             crate::play::Play::new().update(app);
+        }
+        // Two pictures of one size, the right half of the game's 50 off in red.
+        m::BENCH_COMPARE => {
+            let draft = super::stage_checks::Picture::filled(8, 4, [100, 100, 100, 255]);
+            let mut game = draft.clone();
+            game.paint(4, 0, 8, 4, [150, 100, 100, 255]);
+            draft.write(&t.path("out/draft.png")).unwrap();
+            game.write(&t.path("out/game.png")).unwrap();
         }
         // The Pogo kit's invented map with the kit in it, as court.map.
         m::MODEL_LIST | m::MODEL_READ | m::MODEL_RENDER | m::MODEL_CHECK => {
@@ -1612,6 +1620,8 @@ fn every_method_in_methods_has_a_test() {
                         | m::GAME_PREVIEW
                         | m::GAME_AUDIO
                         | m::GAME_RESULT
+                        // The stage's Game and Diff ask a preview of the game.
+                        | m::BENCH_STAGE
                         // No game, so no picture to save.
                         | m::GAME_SNAPSHOT
                         | m::GAME_START

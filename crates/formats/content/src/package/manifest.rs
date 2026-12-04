@@ -166,6 +166,10 @@ pub enum Kind {
     /// Changes no map; the game reads the doc, and nothing the simulation
     /// reads is in it.
     VrTuning,
+    /// A map's volumetric cloud layer: a `sky-clouds` YAML, scoped to the
+    /// maps it names (docs/rewrites/native-render/post/clouds.md, "The
+    /// content item"). Changes no map; the game reads the doc.
+    SkyClouds,
 }
 
 /// Who needs an item: the builder's choice, not the author's.
@@ -187,7 +191,7 @@ impl Kind {
         match self {
             Tag | Edits | Model | Animation | Rules | Variant | MapVariant | Map | MapPatch
             | Convert | TagDelta => ItemScope::Sim,
-            Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings | Primitives | VrGrip | VrTuning => ItemScope::Client,
+            Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings | Primitives | VrGrip | VrTuning | SkyClouds => ItemScope::Client,
             Playlist => ItemScope::Live,
             Data | Kit => ItemScope::PerFeature,
         }

@@ -1,7 +1,7 @@
 # Live GI: the bounce computed every frame
 
 Status: Partly built. G0's census and G1 (the offline transport, CPU solve, fit, fill and report) have implementations and unit tests on invented rooms, not yet run; `gilab` and G0's M3 numbers are not built, and no runtime slice (G2 on) is. The checkpoint has not been run.
-Code: `crates/apps/cli/src/lighting/gi/` (`transport.rs` the trace and products, `bvh.rs`, `solve.rs` the CPU solve, `fit.rs` calibration and fill, `cache.rs` the file, `disc.rs` the BSP's inputs, `bake.rs` the verb), `crates/apps/cli/src/lighting/solver/gi_inputs.rs` (receivers), `solver/scene.rs` (`gi_geometry`), `solver/lamp.rs` (`baked`), the census in `crates/apps/cli/src/lighting/census.rs`. Tests: `gi/tests.rs`, and the unit tests in `gi/bvh.rs`, `gi/transport.rs`, `gi/disc.rs` and `census.rs`.
+Code: `crates/tools/light-bake/src/` (`transport.rs` the trace and products, `bvh.rs`, `solve.rs` the CPU solve, `fit.rs` calibration and fill, `cache.rs` the file), `crates/apps/cli/src/lighting/gi/` (`disc.rs` the BSP's inputs, `bake.rs` the verb), `crates/apps/cli/src/lighting/solver/gi_inputs.rs` (receivers), `solver/scene.rs` (`gi_geometry`), `solver/lamp.rs` (`baked`), the census in `crates/apps/cli/src/lighting/census.rs`. Tests: `light-bake/src/tests.rs`, and the unit tests in `light-bake/src/bvh.rs`, `light-bake/src/transport.rs`, `gi/disc.rs` and `census.rs`.
 Switch: none. It is what the `dynamic` value of the Lighting row (`H2_LIGHTING`, listed in [switches.md](../../../runtime/switches.md)) computes for indirect light.
 
 The indirect light of the opt-in `dynamic` lighting mode, solved every
@@ -112,7 +112,7 @@ choices"; the rest is the design, in the present tense.
 
 `h2 lighting bake <map> --bsp N --out DIR` reads the owner's disc and
 writes one transport cache per BSP (`transport.h2gi`, keyed by map, map
-checksum, BSP, structure checksum and bake version, `gi::cache::VERSION`),
+checksum, BSP, structure checksum and bake version, `light_bake::cache::VERSION`),
 with `fit.json` and `report.md`, to a directory outside Git; slice G3
 installs it into the cache directory.
 
@@ -137,7 +137,7 @@ the owner's machine (**Guess**; G1 measures it).
 
 ### The bake's choices
 
-How `crates/apps/cli/src/lighting/gi/` makes each product, and what it
+How `crates/tools/light-bake` makes each product, and what it
 does not do yet:
 
 | Part | Choice | Not done |

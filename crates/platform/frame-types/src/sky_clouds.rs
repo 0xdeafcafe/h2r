@@ -1,0 +1,193 @@
+//! A map's volumetric cloud layer, as data a content package's `sky-clouds`
+//! item sets per map (docs/rewrites/native-render/post/clouds.md, "The
+//! content item").
+//!
+//! A map whose package names no item has no clouds: [`get`] is `None` and the
+//! renderer's cloud passes draw nothing even with the Graphics row on. Every
+//! field shapes what one player sees, none is read by the simulation, so the
+//! item has client scope. The loader (`game::sky_clouds_package`) installs the
+//! map's item with [`set`] at a map load; the renderer reads [`get`] once a
+//! frame, so a changed value reaches it at its next frame.
+//!
+//! Lengths are world units (z up; one unit is about 3 m).
+
+use std::sync::RwLock;
+
+use serde::{Deserialize, Serialize};
+
+/// The first and only `sky-clouds` format.
+pub const FORMAT: u32 = 1;
+
+/// Every tunable of a map's cloud layer.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SkyClouds {
+    /// [`FORMAT`].
+    pub format: u32,
+    /// How much of the sky the layer covers, 0 (clear) to 1 (overcast).
+    pub coverage: f32,
+    /// The world z of the layer's base.
+    pub altitude: f32,
+    /// The layer's depth above its base.
+    pub thickness: f32,
+    /// Extinction per world unit inside a full cloud.
+    pub density: f32,
+    /// The wind's drift across the weather map, world units a second (x, y).
+    pub wind: [f32; 2],
+    /// How much the detail noise erodes the shapes' edges, 0 to 1.
+    pub detail: f32,
+    /// The world units one tile of the shape noise, the detail noise and the
+    /// weather map spans.
+    pub shape_size: f32,
+    pub detail_size: f32,
+    pub weather_size: f32,
+    /// The sun's light on the clouds: a tint and a strength.
+    pub sun_tint: [f32; 3],
+    pub sun_strength: f32,
+    /// The sky's light on the clouds, the bottom's share of it, and the top's.
+    pub ambient: [f32; 3],
+    /// Where the sun is when the frame has none of its own (the Dynamic
+    /// lighting's sun is used when it runs): azimuth from +x towards +y and
+    /// elevation above the horizon, degrees.
+    pub sun_azimuth_deg: f32,
+    pub sun_elevation_deg: f32,
+    /// How far the march goes; the layer fades out over its last third.
+    pub max_distance: f32,
+    /// The stored depth at and above which a pixel is sky (no surface stops
+    /// the march).
+    pub sky_depth: f32,
+}
+
+impl Default for SkyClouds {
+    fn default() -> Self {
+        Self {
+            format: FORMAT,
+            coverage: 0.45,
+            altitude: 120.0,
+            thickness: 60.0,
+            density: 0.12,
+            wind: [2.0, 0.6],
+            detail: 0.35,
+            shape_size: 160.0,
+            detail_size: 28.0,
+            weather_size: 2400.0,
+            sun_tint: [1.0, 0.96, 0.9],
+            sun_strength: 1.0,
+            ambient: [0.5, 0.56, 0.66],
+            sun_azimuth_deg: 45.0,
+            sun_elevation_deg: 40.0,
+            max_distance: 3000.0,
+            sky_depth: 0.999,
+        }
+    }
+}
+
+impl SkyClouds {
+    /// Reads one `sky-clouds` item's text: every field known by name, a field
+    /// left out keeps its default, and the values pass [`Self::check`].
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let c: Self = serde_yaml_ng::from_str(text).map_err(|e| e.to_string())?;
+        c.check()?;
+        Ok(c)
+    }
+
+    /// Whether the values are ones the march can run on.
+    pub fn check(&self) -> Result<(), String> {
+        if self.format != FORMAT {
+            return Err(format!("format {} is not {FORMAT}", self.format));
+        }
+        let positive = [
+            ("thickness", self.thickness),
+            ("density", self.density),
+            ("shape_size", self.shape_size),
+            ("detail_size", self.detail_size),
+            ("weather_size", self.weather_size),
+            ("max_distance", self.max_distance),
+            ("sky_depth", self.sky_depth),
+        ];
+        for (name, v) in positive {
+            if !(v.is_finite() && v > 0.0) {
+                return Err(format!("{name} must be a number above 0, not {v}"));
+            }
+        }
+        let unit = [("coverage", self.coverage), ("detail", self.detail), ("sky_depth", self.sky_depth)];
+        for (name, v) in unit {
+            if !(0.0..=1.0).contains(&v) {
+                return Err(format!("{name} must be in 0..=1, not {v}"));
+            }
+        }
+        let finite = [self.altitude, self.wind[0], self.wind[1], self.sun_azimuth_deg];
+        if finite.iter().any(|v| !v.is_finite()) {
+            return Err("altitude, wind and sun_azimuth_deg must be finite".into());
+        }
+        if !(-90.0..=90.0).contains(&self.sun_elevation_deg) {
+            return Err(format!("sun_elevation_deg must be in -90..=90, not {}", self.sun_elevation_deg));
+        }
+        let light = self.sun_tint.iter().chain(&self.ambient).chain([&self.sun_strength]);
+        if light.copied().any(|v| !(v.is_finite() && v >= 0.0)) {
+            return Err("sun_tint, sun_strength and ambient must be finite and not below 0".into());
+        }
+        Ok(())
+    }
+
+    /// The unit vector towards the fallback sun ([`Self::sun_azimuth_deg`],
+    /// [`Self::sun_elevation_deg`]), z up.
+    pub fn fallback_sun(&self) -> [f32; 3] {
+        let (a, e) = (self.sun_azimuth_deg.to_radians(), self.sun_elevation_deg.to_radians());
+        [e.cos() * a.cos(), e.cos() * a.sin(), e.sin()]
+    }
+}
+
+/// The layer of the map loaded now; `None`: the map has no clouds.
+static CURRENT: RwLock<Option<SkyClouds>> = RwLock::new(None);
+
+/// The layer in force.
+pub fn get() -> Option<SkyClouds> {
+    *CURRENT.read().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Makes `clouds` the layer in force (`None`: no clouds); the renderer sees
+/// it at its next frame.
+pub fn set(clouds: Option<SkyClouds>) {
+    *CURRENT.write().unwrap_or_else(|e| e.into_inner()) = clouds;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_defaults_check_and_a_field_left_out_keeps_its_default() {
+        assert_eq!(SkyClouds::default().check(), Ok(()));
+        let c = SkyClouds::parse("format: 1\ncoverage: 0.7\n").unwrap();
+        assert_eq!(c.coverage, 0.7);
+        assert_eq!(c.altitude, SkyClouds::default().altitude);
+        assert_eq!(SkyClouds::parse("").unwrap_or_default(), SkyClouds::default());
+    }
+
+    #[test]
+    fn a_bad_value_or_an_unknown_field_is_refused_by_name() {
+        assert!(SkyClouds::parse("coverag: 0.5\n").is_err());
+        assert!(SkyClouds::parse("coverage: 1.5\n").unwrap_err().contains("coverage"));
+        assert!(SkyClouds::parse("thickness: 0\n").unwrap_err().contains("thickness"));
+        assert!(SkyClouds::parse("format: 2\n").unwrap_err().contains("format"));
+        assert!(SkyClouds::parse("sun_elevation_deg: 120\n").unwrap_err().contains("sun_elevation_deg"));
+        assert!(SkyClouds::parse("ambient: [0.5, -1, 0.5]\n").unwrap_err().contains("ambient"));
+    }
+
+    #[test]
+    fn the_fallback_sun_is_a_unit_vector_up_by_its_elevation() {
+        let c = SkyClouds { sun_azimuth_deg: 90.0, sun_elevation_deg: 30.0, ..Default::default() };
+        let s = c.fallback_sun();
+        assert!((s.iter().map(|v| v * v).sum::<f32>() - 1.0).abs() < 1e-6);
+        assert!(s[0].abs() < 1e-6 && (s[2] - 0.5).abs() < 1e-6 && s[1] > 0.0, "{s:?}");
+    }
+
+    #[test]
+    fn set_and_get_round_trip_and_none_is_no_clouds() {
+        set(Some(SkyClouds::default()));
+        assert_eq!(get(), Some(SkyClouds::default()));
+        set(None);
+        assert_eq!(get(), None);
+    }
+}

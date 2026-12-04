@@ -1,0 +1,1068 @@
+//! Clouds (docs/rewrites/native-render/post/clouds.md): a raymarched layer
+//! of volumetric cloud over the open sky, in the post slot after the last
+//! game view's last op, before Edge anti-aliasing and Glamour, so both
+//! smooth and bloom it. The Graphics row Clouds turns it on; a map draws
+//! clouds only when its content names a `sky-clouds` item
+//! ([`frame_types::sky_clouds`]).
+//!
+//! The technique is the one Horizon Zero Dawn and Frostbite describe: a
+//! weather map (coverage and cloud type), a shape volume (Perlin-Worley and
+//! Worley octaves) and a detail volume, made once on the GPU by compute
+//! passes ([`Clouds::make_noise`]); a march of the view ray through the
+//! layer's slab with Beer-Powder light from the sun, a two-lobe phase and
+//! energy-conserving steps ([`light`]); a quarter of the pixels marched,
+//! blended with last frame's result reprojected, then upsampled over the
+//! scene with the W-buffer's depth hiding what a surface stands in front of.
+//!
+//! It reads the scene's depth and writes the scene's colour only, so the
+//! walk's hashes and the simulation do not move with it. Each eye of a
+//! stereo draw has its own targets and so its own history; the volume is in
+//! world space, both eyes share the clock and the frame's dither
+//! ([`clock`], keyed by the eye draw), and the dither is keyed by the ray's
+//! world direction ([`light::dither`]), so a cloud reads the same in both.
+
+use bytemuck::{Pod, Zeroable};
+use frame_types::sky_clouds::SkyClouds;
+use frame_types::{Mat4, RenderCamera};
+use wgpu::util::DeviceExt;
+
+use crate::frame_graph::targets::COLOUR_FORMAT;
+
+/// Texels a side of the shape volume, the detail volume and the weather map.
+pub const SHAPE_SIZE: u32 = 128;
+pub const DETAIL_SIZE: u32 = 32;
+pub const WEATHER_SIZE: u32 = 256;
+
+/// Passes a frame records: march, resolve, composite.
+pub const PASSES: u64 = 3;
+/// Passes the noise is made with, once: shape, detail, weather.
+pub const NOISE_PASSES: u64 = 3;
+
+/// The current march's share of a resolved texel; the rest is history.
+pub const HISTORY_WEIGHT: f32 = 0.12;
+
+const NOISE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+const CLOUD_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+const FRONT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
+
+const IDENTITY: Mat4 = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
+
+/// The render module: the shared noise, then the passes.
+pub fn render_source() -> String {
+    format!("{}\n{}", include_str!("clouds_noise.wgsl"), include_str!("clouds.wgsl"))
+}
+
+/// The noise-making module: the shared noise, then the compute passes.
+pub fn make_source() -> String {
+    format!("{}\n{}", include_str!("clouds_noise.wgsl"), include_str!("clouds_make.wgsl"))
+}
+
+/// The CPU twin of `clouds_noise.wgsl`, function for function: the GPU test
+/// compares the volumes the compute passes make with these.
+pub mod noise {
+    pub fn hash_u32(v: u32) -> u32 {
+        let mut x = v;
+        x ^= x >> 16;
+        x = x.wrapping_mul(0x7feb_352d);
+        x ^= x >> 15;
+        x = x.wrapping_mul(0x846c_a68b);
+        x ^= x >> 16;
+        x
+    }
+
+    pub fn hash3(c: [u32; 3], seed: u32) -> u32 {
+        hash_u32(c[0] ^ hash_u32(c[1] ^ hash_u32(c[2] ^ seed)))
+    }
+
+    /// The top 24 bits as a number in 0..1.
+    pub fn unit(h: u32) -> f32 {
+        (h >> 8) as f32 / 16_777_216.0
+    }
+
+    fn wrap_cell(c: [i32; 3], cells: i32) -> [u32; 3] {
+        c.map(|v| v.rem_euclid(cells) as u32)
+    }
+
+    fn mix(a: f32, b: f32, t: f32) -> f32 {
+        a * (1.0 - t) + b * t
+    }
+
+    fn split(p: [f32; 3], cells: u32) -> ([i32; 3], [f32; 3]) {
+        let q = p.map(|v| v * cells as f32);
+        (q.map(|v| v.floor() as i32), q.map(|v| v - v.floor()))
+    }
+
+    /// Worley noise, inverted: 1 at a feature point, 0 a cell away.
+    pub fn worley(p: [f32; 3], cells: u32, seed: u32) -> f32 {
+        let n = cells as i32;
+        let (id, f) = split(p, cells);
+        let mut best = 1e9_f32;
+        for z in -1..=1 {
+            for y in -1..=1 {
+                for x in -1..=1 {
+                    let d = [x, y, z];
+                    let h = hash3(wrap_cell([id[0] + x, id[1] + y, id[2] + z], n), seed);
+                    let h2 = hash_u32(h);
+                    let h3 = hash_u32(h2);
+                    let r = [unit(h), unit(h2), unit(h3)];
+                    let v: [f32; 3] = std::array::from_fn(|k| d[k] as f32 + r[k] - f[k]);
+                    best = best.min(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+                }
+            }
+        }
+        1.0 - best.sqrt().clamp(0.0, 1.0)
+    }
+
+    fn fade(t: f32) -> f32 {
+        t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+    }
+
+    fn grad(h: u32, v: [f32; 3]) -> f32 {
+        let [x, y, z] = v;
+        match h % 12 {
+            0 => x + y,
+            1 => -x + y,
+            2 => x - y,
+            3 => -x - y,
+            4 => x + z,
+            5 => -x + z,
+            6 => x - z,
+            7 => -x - z,
+            8 => y + z,
+            9 => -y + z,
+            10 => y - z,
+            _ => -y - z,
+        }
+    }
+
+    /// Gradient (Perlin) noise, about -1..1, tileable over `cells` a side.
+    pub fn perlin(p: [f32; 3], cells: u32, seed: u32) -> f32 {
+        let n = cells as i32;
+        let (i, f) = split(p, cells);
+        let u = f.map(fade);
+        let corner = |c: [i32; 3]| {
+            let h = hash3(wrap_cell([i[0] + c[0], i[1] + c[1], i[2] + c[2]], n), seed);
+            grad(h, [f[0] - c[0] as f32, f[1] - c[1] as f32, f[2] - c[2] as f32])
+        };
+        let x00 = mix(corner([0, 0, 0]), corner([1, 0, 0]), u[0]);
+        let x10 = mix(corner([0, 1, 0]), corner([1, 1, 0]), u[0]);
+        let x01 = mix(corner([0, 0, 1]), corner([1, 0, 1]), u[0]);
+        let x11 = mix(corner([0, 1, 1]), corner([1, 1, 1]), u[0]);
+        mix(mix(x00, x10, u[1]), mix(x01, x11, u[1]), u[2])
+    }
+
+    pub fn perlin_fbm(p: [f32; 3], cells: u32, octaves: u32, seed: u32) -> f32 {
+        let (mut sum, mut total, mut amp, mut c) = (0.0f32, 0.0f32, 1.0f32, cells);
+        for o in 0..octaves {
+            sum += amp * perlin(p, c, seed + o);
+            total += amp;
+            amp *= 0.5;
+            c *= 2;
+        }
+        (sum / total * 0.5 + 0.5).clamp(0.0, 1.0)
+    }
+
+    pub fn worley_fbm(p: [f32; 3], cells: u32, seed: u32) -> f32 {
+        worley(p, cells, seed) * 0.625 + worley(p, cells * 2, seed + 1) * 0.25 + worley(p, cells * 4, seed + 2) * 0.125
+    }
+
+    pub fn remap(x: f32, a: f32, b: f32, c: f32, d: f32) -> f32 {
+        c + (x - a) / (b - a).max(1e-6) * (d - c)
+    }
+
+    pub fn shape_texel(p: [f32; 3]) -> [f32; 4] {
+        let pf = perlin_fbm(p, 4, 4, 1);
+        let wf = worley_fbm(p, 4, 10);
+        let r = remap(pf, 0.0, 1.0, wf, 1.0).clamp(0.0, 1.0);
+        [r, worley_fbm(p, 4, 20), worley_fbm(p, 8, 30), worley_fbm(p, 16, 40)]
+    }
+
+    pub fn detail_texel(p: [f32; 3]) -> [f32; 4] {
+        [worley_fbm(p, 2, 50), worley_fbm(p, 4, 60), worley_fbm(p, 8, 70), 1.0]
+    }
+
+    pub fn weather_texel(uv: [f32; 2]) -> [f32; 4] {
+        let p = [uv[0], uv[1], 0.0];
+        let cover = (perlin_fbm(p, 4, 3, 80) * 0.75 + worley_fbm(p, 4, 90) * 0.35 - 0.1).clamp(0.0, 1.0);
+        [cover, perlin_fbm(p, 2, 2, 100), 0.0, 1.0]
+    }
+
+    /// The centre of texel `i` of `n` a side, in 0..1.
+    pub fn centre(i: u32, n: u32) -> f32 {
+        (i as f32 + 0.5) / n as f32
+    }
+}
+
+/// The CPU twin of the lighting and density in `clouds.wgsl`.
+pub mod light {
+    use std::f32::consts::PI;
+
+    use super::noise::{hash3, remap, unit};
+
+    pub fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
+        let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    }
+
+    fn mix(a: f32, b: f32, t: f32) -> f32 {
+        a * (1.0 - t) + b * t
+    }
+
+    /// Beer's law: what survives optical depth `d`.
+    pub fn beer(d: f32) -> f32 {
+        (-d).exp()
+    }
+
+    /// The powder term: a thin edge scatters little back towards the eye.
+    pub fn powder(d: f32) -> f32 {
+        1.0 - (-2.0 * d).exp()
+    }
+
+    /// The sun's light reaching a point under optical depth `d`, seen along a
+    /// view whose cosine to the sun is `cos_sun`: Beer with a floor for
+    /// multiple scattering, times the powder term faded out towards the sun.
+    pub fn beer_powder(d: f32, cos_sun: f32) -> f32 {
+        let scattered = beer(d).max(0.7 * beer(0.25 * d));
+        scattered * mix(powder(d), 1.0, 0.5 + 0.5 * cos_sun)
+    }
+
+    pub fn henyey_greenstein(c: f32, g: f32) -> f32 {
+        let g2 = g * g;
+        (1.0 - g2) / (4.0 * PI * (1.0 + g2 - 2.0 * g * c).max(1e-6).powf(1.5))
+    }
+
+    /// The two-lobe phase over the isotropic one (1 for isotropic light).
+    pub fn phase(c: f32) -> f32 {
+        4.0 * PI * mix(henyey_greenstein(c, 0.6), henyey_greenstein(c, -0.3), 0.3)
+    }
+
+    /// Density by height `h` (0 base, 1 top) for cloud type `kind` (0
+    /// stratus, 0.5 cumulus, 1 cumulonimbus).
+    pub fn height_gradient(h: f32, kind: f32) -> f32 {
+        let stratus = smoothstep(0.0, 0.1, h) * (1.0 - smoothstep(0.2, 0.35, h));
+        let cumulus = smoothstep(0.0, 0.2, h) * (1.0 - smoothstep(0.45, 0.8, h));
+        let nimbus = smoothstep(0.0, 0.1, h) * (1.0 - smoothstep(0.7, 1.0, h));
+        let a = mix(stratus, cumulus, (kind * 2.0).clamp(0.0, 1.0));
+        mix(a, nimbus, (kind * 2.0 - 1.0).clamp(0.0, 1.0))
+    }
+
+    /// The layer's coverage varied by the weather map's.
+    pub fn coverage(layer: f32, weather: f32) -> f32 {
+        (layer * (0.6 + 0.8 * weather)).clamp(0.0, 1.0)
+    }
+
+    /// The cloud from a shape texel `s`, its coverage, type and height.
+    pub fn shape_cloud(s: [f32; 4], cover: f32, kind: f32, h: f32) -> f32 {
+        let low = s[1] * 0.625 + s[2] * 0.25 + s[3] * 0.125;
+        let base = remap(s[0], low - 1.0, 1.0, 0.0, 1.0).clamp(0.0, 1.0) * height_gradient(h, kind);
+        remap(base, 1.0 - cover, 1.0, 0.0, 1.0).clamp(0.0, 1.0) * cover
+    }
+
+    /// A cloud `c` eroded by a detail texel `d` at height `h`.
+    pub fn erode(c: f32, d: [f32; 4], h: f32, strength: f32) -> f32 {
+        let f = d[0] * 0.625 + d[1] * 0.25 + d[2] * 0.125;
+        let m = mix(f, 1.0 - f, (h * 10.0).clamp(0.0, 1.0));
+        remap(c, m * strength, 1.0, 0.0, 1.0).clamp(0.0, 1.0)
+    }
+
+    /// The `t` range of a ray from height `z` with slope `dz` inside the slab
+    /// between `bottom` and `top`; `None` when it misses.
+    pub fn slab(z: f32, dz: f32, bottom: f32, top: f32) -> Option<(f32, f32)> {
+        if dz.abs() < 1e-6 {
+            return (bottom..=top).contains(&z).then_some((0.0, f32::INFINITY));
+        }
+        let (a, b) = ((bottom - z) / dz, (top - z) / dz);
+        let range = (a.min(b).max(0.0), a.max(b));
+        (range.0 < range.1).then_some(range)
+    }
+
+    /// One step's light: what a step of transmittance `tr` scatters of
+    /// source `s` (albedo 1), so a thick step never gives more than `s`.
+    pub fn step_scatter(s: f32, tr: f32) -> f32 {
+        s * (1.0 - tr)
+    }
+
+    /// The march's dither for a ray along world direction `dir` in frame
+    /// `frame`: keyed by the direction, so both eyes, which see a distant
+    /// cloud point along almost one direction, step it alike.
+    pub fn dither(dir: [f32; 3], frame: f32) -> f32 {
+        let cell = dir.map(|v| (v * 512.0).floor() as i32 as u32);
+        (unit(hash3(cell, 7)) + frame * 0.618_034).fract()
+    }
+}
+
+/// A frame's time for the wind and its index for the dither, shared by both
+/// eyes of one stereo draw.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Clock {
+    pub seconds: f32,
+    pub frame: u32,
+}
+
+struct ClockState {
+    start: Option<timeline::host_clock::Instant>,
+    draw: Option<u64>,
+    now: Clock,
+}
+
+static CLOCK: std::sync::Mutex<ClockState> =
+    std::sync::Mutex::new(ClockState { start: None, draw: None, now: Clock { seconds: 0.0, frame: 0 } });
+
+/// The clock of the walk drawing now: `draw` is the stereo eye draw's
+/// number (`immersive::walk_eyes`), and a second walk of the same draw gets
+/// the first's clock, so both eyes drift and dither alike; `None` (a flat
+/// draw) reads the clock afresh.
+pub fn clock(draw: Option<u64>) -> Clock {
+    let mut s = CLOCK.lock().unwrap_or_else(|e| e.into_inner());
+    if draw.is_some() && draw == s.draw {
+        return s.now;
+    }
+    let start = *s.start.get_or_insert_with(timeline::host_clock::Instant::now);
+    let seconds = timeline::host_clock::Instant::now().saturating_duration_since(start).as_secs_f32();
+    s.now = Clock { seconds, frame: s.now.frame.wrapping_add(1) };
+    s.draw = draw;
+    s.now
+}
+
+/// The march target's size for a scene of `size`: half each way.
+pub fn march_size(size: (u32, u32)) -> (u32, u32) {
+    (size.0.max(1).div_ceil(2), size.1.max(1).div_ceil(2))
+}
+
+fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn normalised(a: [f32; 3]) -> [f32; 3] {
+    let l = dot(a, a).sqrt();
+    if l > 1e-6 { a.map(|v| v / l) } else { [0.0, 0.0, 1.0] }
+}
+
+/// The camera's rays as the shader rebuilds them: through ndc (0, 0), and
+/// the change per ndc x and y, each scaled to a unit component along
+/// `forward`, so a ray's `t` is view depth.
+pub fn rays(camera: &RenderCamera) -> [[f32; 3]; 3] {
+    let f = normalised(camera.forward);
+    let along = |ndc: [f32; 2]| {
+        let (_, d) = camera.ray(ndc);
+        let k = dot(d, f);
+        d.map(|v| v / k)
+    };
+    let r0 = along([0.0, 0.0]);
+    let (rx, ry) = (along([1.0, 0.0]), along([0.0, 1.0]));
+    [r0, std::array::from_fn(|i| rx[i] - r0[i]), std::array::from_fn(|i| ry[i] - r0[i])]
+}
+
+/// The block the shader reads (`clouds.wgsl`, `Params`): 13 vectors and a
+/// matrix.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+pub struct Params {
+    pub eye: [f32; 4],
+    pub ray0: [f32; 4],
+    pub ray_x: [f32; 4],
+    pub ray_y: [f32; 4],
+    pub rect: [f32; 4],
+    pub sizes: [f32; 4],
+    pub depth: [f32; 4],
+    pub layer: [f32; 4],
+    pub scale: [f32; 4],
+    pub wind: [f32; 4],
+    pub sun: [f32; 4],
+    pub sun_light: [f32; 4],
+    pub ambient: [f32; 4],
+    pub prev: [[f32; 4]; 4],
+}
+
+fn v4(v: [f32; 3], w: f32) -> [f32; 4] {
+    [v[0], v[1], v[2], w]
+}
+
+impl Params {
+    /// The block for `look` seen by `camera` over the scene texels `rect` of
+    /// a `scene`-sized target, marched at `march`, the sun towards `to_sun`;
+    /// `history` is this eye's last world-to-clip when its history holds.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        look: &SkyClouds,
+        camera: &RenderCamera,
+        rect: [f32; 4],
+        march: (u32, u32),
+        scene: (u32, u32),
+        to_sun: [f32; 3],
+        clock: Clock,
+        history: Option<Mat4>,
+    ) -> Self {
+        let [r0, rx, ry] = rays(camera);
+        let t = f64::from(clock.seconds);
+        let tint = look.sun_tint.map(|c| c * look.sun_strength);
+        Self {
+            eye: v4(camera.position, 0.0),
+            ray0: v4(r0, 0.0),
+            ray_x: v4(rx, 0.0),
+            ray_y: v4(ry, 0.0),
+            rect,
+            sizes: [march.0 as f32, march.1 as f32, scene.0 as f32, scene.1 as f32],
+            depth: [camera.far, look.sky_depth, look.max_distance, (clock.frame % 4096) as f32],
+            layer: [look.altitude, look.altitude + look.thickness, look.coverage, look.density],
+            scale: [1.0 / look.shape_size, 1.0 / look.detail_size, 1.0 / look.weather_size, look.detail],
+            wind: [
+                (f64::from(look.wind[0]) * t) as f32,
+                (f64::from(look.wind[1]) * t) as f32,
+                HISTORY_WEIGHT,
+                if history.is_some() { 1.0 } else { 0.0 },
+            ],
+            sun: v4(normalised(to_sun), 0.0),
+            sun_light: v4(tint, 0.0),
+            ambient: v4(look.ambient, 0.0),
+            prev: history.unwrap_or(IDENTITY),
+        }
+    }
+}
+
+/// The pipelines and the noise, made once, and the textures of the size
+/// last drawn with this eye's history.
+pub struct Clouds {
+    noise: [wgpu::Texture; 3],
+    noise_views: [wgpu::TextureView; 3],
+    make: [wgpu::ComputePipeline; 3],
+    made: bool,
+    inputs: wgpu::BindGroupLayout,
+    pair: wgpu::BindGroupLayout,
+    march: wgpu::RenderPipeline,
+    resolve: wgpu::RenderPipeline,
+    composite: wgpu::RenderPipeline,
+    tile: wgpu::Sampler,
+    edge: wgpu::Sampler,
+    sized: Option<Sized>,
+}
+
+/// What depends on the scene's size, and the history.
+struct Sized {
+    scene: (u32, u32),
+    march: (u32, u32),
+    colour: wgpu::TextureView,
+    front: wgpu::TextureView,
+    history: [wgpu::TextureView; 2],
+    /// The history texture the next resolve writes.
+    next: usize,
+    /// This eye's world-to-clip at the last resolve.
+    prev: Option<Mat4>,
+    /// The game view last drawn: another view's history is not this one's.
+    view: Option<u8>,
+}
+
+fn attach(view: &wgpu::TextureView, load: wgpu::LoadOp<wgpu::Color>) -> Option<wgpu::RenderPassColorAttachment<'_>> {
+    Some(wgpu::RenderPassColorAttachment {
+        view,
+        depth_slice: None,
+        resolve_target: None,
+        ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
+    })
+}
+
+fn entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::FRAGMENT, ty, count: None }
+}
+
+fn sampled(dimension: wgpu::TextureViewDimension, filterable: bool) -> wgpu::BindingType {
+    wgpu::BindingType::Texture {
+        sample_type: wgpu::TextureSampleType::Float { filterable },
+        view_dimension: dimension,
+        multisampled: false,
+    }
+}
+
+fn texture(
+    device: &wgpu::Device,
+    label: &str,
+    size: (u32, u32, u32),
+    dimension: wgpu::TextureDimension,
+    format: wgpu::TextureFormat,
+    usage: wgpu::TextureUsages,
+) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d { width: size.0.max(1), height: size.1.max(1), depth_or_array_layers: size.2.max(1) },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension,
+        format,
+        usage,
+        view_formats: &[],
+    })
+}
+
+impl Clouds {
+    pub fn new(device: &wgpu::Device) -> Self {
+        let made_with = wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC;
+        let d3 = wgpu::TextureDimension::D3;
+        let noise = [
+            texture(device, "clouds shape", (SHAPE_SIZE, SHAPE_SIZE, SHAPE_SIZE), d3, NOISE_FORMAT, made_with),
+            texture(device, "clouds detail", (DETAIL_SIZE, DETAIL_SIZE, DETAIL_SIZE), d3, NOISE_FORMAT, made_with),
+            texture(device, "clouds weather", (WEATHER_SIZE, WEATHER_SIZE, 1), wgpu::TextureDimension::D2, NOISE_FORMAT, made_with),
+        ];
+        let noise_views = std::array::from_fn(|i| noise[i].create_view(&Default::default()));
+        let make_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("Clouds noise"),
+            source: wgpu::ShaderSource::Wgsl(make_source().into()),
+        });
+        let make = ["cs_shape", "cs_detail", "cs_weather"].map(|entry| {
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(entry),
+                layout: None,
+                module: &make_module,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                cache: None,
+            })
+        });
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("Clouds"),
+            source: wgpu::ShaderSource::Wgsl(render_source().into()),
+        });
+        let filtering = || wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering);
+        let inputs = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("Clouds inputs"),
+            entries: &[
+                entry(
+                    0,
+                    wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                ),
+                entry(1, filtering()),
+                entry(2, filtering()),
+                entry(3, sampled(wgpu::TextureViewDimension::D3, true)),
+                entry(4, sampled(wgpu::TextureViewDimension::D3, true)),
+                entry(5, sampled(wgpu::TextureViewDimension::D2, true)),
+                entry(
+                    6,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
+            ],
+        });
+        let pair = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("Clouds pair"),
+            entries: &[
+                entry(0, sampled(wgpu::TextureViewDimension::D2, true)),
+                entry(1, sampled(wgpu::TextureViewDimension::D2, true)),
+                entry(2, sampled(wgpu::TextureViewDimension::D2, false)),
+            ],
+        });
+        let layout = |label: &str, groups: &[Option<&wgpu::BindGroupLayout>]| {
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(label), bind_group_layouts: groups, immediate_size: 0 })
+        };
+        let march_layout = layout("Clouds march", &[Some(&inputs)]);
+        let pair_layout = layout("Clouds resolve", &[Some(&inputs), Some(&pair)]);
+        let pipe = |label: &str, layout: &wgpu::PipelineLayout, entry: &str, targets: &[Option<wgpu::ColorTargetState>]| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(layout),
+                vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), buffers: &[], compilation_options: Default::default() },
+                fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some(entry), compilation_options: Default::default(), targets }),
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let plain = |format| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL });
+        // Over the scene: scene * transmittance + scattered light; the
+        // scene's alpha is kept.
+        let over = wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::One,
+                dst_factor: wgpu::BlendFactor::SrcAlpha,
+                operation: wgpu::BlendOperation::Add,
+            },
+            alpha: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::Zero,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
+        };
+        let sampler = |label: &str, mode: wgpu::AddressMode| {
+            device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some(label),
+                address_mode_u: mode,
+                address_mode_v: mode,
+                address_mode_w: mode,
+                min_filter: wgpu::FilterMode::Linear,
+                mag_filter: wgpu::FilterMode::Linear,
+                ..Default::default()
+            })
+        };
+        Self {
+            march: pipe("Clouds march", &march_layout, "fs_march", &[plain(CLOUD_FORMAT), plain(FRONT_FORMAT)]),
+            resolve: pipe("Clouds resolve", &pair_layout, "fs_resolve", &[plain(CLOUD_FORMAT)]),
+            composite: pipe(
+                "Clouds composite",
+                &pair_layout,
+                "fs_composite",
+                &[Some(wgpu::ColorTargetState { format: COLOUR_FORMAT, blend: Some(over), write_mask: wgpu::ColorWrites::ALL })],
+            ),
+            tile: sampler("Clouds tile", wgpu::AddressMode::Repeat),
+            edge: sampler("Clouds edge", wgpu::AddressMode::ClampToEdge),
+            noise,
+            noise_views,
+            make,
+            made: false,
+            inputs,
+            pair,
+            sized: None,
+        }
+    }
+
+    /// The shape volume, the detail volume and the weather map.
+    pub fn noise(&self) -> &[wgpu::Texture; 3] {
+        &self.noise
+    }
+
+    /// Records the compute passes that make the noise, the first time only.
+    /// Returns the passes recorded.
+    pub fn make_noise(&mut self, encoder: &mut wgpu::CommandEncoder, device: &wgpu::Device) -> u64 {
+        if self.made {
+            return 0;
+        }
+        for (i, pipeline) in self.make.iter().enumerate() {
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("Clouds noise"),
+                layout: &pipeline.get_bind_group_layout(0),
+                entries: &[wgpu::BindGroupEntry {
+                    binding: i as u32,
+                    resource: wgpu::BindingResource::TextureView(&self.noise_views[i]),
+                }],
+            });
+            let size = self.noise[i].size();
+            let (gx, gy, gz) = if i == 2 {
+                (size.width.div_ceil(8), size.height.div_ceil(8), 1)
+            } else {
+                (size.width.div_ceil(4), size.height.div_ceil(4), size.depth_or_array_layers.div_ceil(4))
+            };
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("Clouds noise"),
+                timestamp_writes: gfx::timing::pass_stamps("Clouds noise").compute(),
+            });
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, &group, &[]);
+            pass.dispatch_workgroups(gx, gy, gz);
+        }
+        self.made = true;
+        NOISE_PASSES
+    }
+
+    fn sized(&mut self, device: &wgpu::Device, scene: (u32, u32)) -> &mut Sized {
+        if self.sized.as_ref().is_none_or(|s| s.scene != scene) {
+            let march = march_size(scene);
+            let at = (march.0, march.1, 1);
+            let d2 = wgpu::TextureDimension::D2;
+            let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+            let view = |t: wgpu::Texture| t.create_view(&Default::default());
+            self.sized = Some(Sized {
+                scene,
+                march,
+                colour: view(texture(device, "clouds march", at, d2, CLOUD_FORMAT, usage)),
+                front: view(texture(device, "clouds front", at, d2, FRONT_FORMAT, usage)),
+                history: [
+                    view(texture(device, "clouds history", at, d2, CLOUD_FORMAT, usage)),
+                    view(texture(device, "clouds history", at, d2, CLOUD_FORMAT, usage)),
+                ],
+                next: 0,
+                prev: None,
+                view: None,
+            });
+        }
+        self.sized.as_mut().expect("sized above")
+    }
+
+    /// Forgets the history: the next frame resolves from its own march alone
+    /// (a cut, a map load).
+    pub fn forget(&mut self) {
+        if let Some(s) = self.sized.as_mut() {
+            s.prev = None;
+        }
+    }
+
+    /// Records the cloud passes over `scene` (the scene's colour, of
+    /// `scene_size` texels), reading `depth` (the scene's W-buffer depth),
+    /// for game view `view`'s `camera` drawing the texels `rect` (x, y,
+    /// width, height), the sun towards `to_sun`. Makes the noise first if
+    /// it is not made yet. The history holds while the same view is drawn
+    /// at the same size. Returns the passes recorded.
+    #[allow(clippy::too_many_arguments)]
+    pub fn apply(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        scene: &wgpu::TextureView,
+        scene_size: (u32, u32),
+        depth: &wgpu::Texture,
+        view: u8,
+        rect: [f32; 4],
+        camera: &RenderCamera,
+        look: &SkyClouds,
+        to_sun: [f32; 3],
+        clock: Clock,
+    ) -> u64 {
+        if !depth.format().has_depth_aspect() || scene_size.0 == 0 || scene_size.1 == 0 {
+            return 0;
+        }
+        // The composite's scissor, in whole texels.
+        let x0 = (rect[0].floor().max(0.0) as u32).min(scene_size.0);
+        let y0 = (rect[1].floor().max(0.0) as u32).min(scene_size.1);
+        let x1 = ((rect[0] + rect[2]).ceil().max(0.0) as u32).min(scene_size.0);
+        let y1 = ((rect[1] + rect[3]).ceil().max(0.0) as u32).min(scene_size.1);
+        if x1 <= x0 || y1 <= y0 {
+            return 0;
+        }
+        let mut passes = self.make_noise(encoder, device);
+        self.sized(device, scene_size);
+        let sized = self.sized.as_mut().expect("sized above");
+        if sized.view != Some(view) {
+            sized.prev = None;
+            sized.view = Some(view);
+        }
+        let params = Params::new(look, camera, rect, sized.march, scene_size, to_sun, clock, sized.prev);
+        let block = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Clouds params"),
+            contents: bytemuck::bytes_of(&params),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        let depth_only = depth.create_view(&wgpu::TextureViewDescriptor {
+            label: Some("clouds depth"),
+            aspect: wgpu::TextureAspect::DepthOnly,
+            ..Default::default()
+        });
+        let [shape, detail, weather] = &self.noise_views;
+        let inputs = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Clouds inputs"),
+            layout: &self.inputs,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: block.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.tile) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.edge) },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(shape) },
+                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(detail) },
+                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(weather) },
+                wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&depth_only) },
+            ],
+        });
+        let pair = |a: &wgpu::TextureView, b: &wgpu::TextureView, front: &wgpu::TextureView| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("Clouds pair"),
+                layout: &self.pair,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(a) },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(b) },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(front) },
+                ],
+            })
+        };
+        let clear = wgpu::LoadOp::Clear(wgpu::Color::BLACK);
+        let (next, last) = (sized.next, 1 - sized.next);
+
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("Clouds march"),
+                color_attachments: &[attach(&sized.colour, clear), attach(&sized.front, clear)],
+                depth_stencil_attachment: None,
+                timestamp_writes: gfx::timing::pass_stamps("Clouds march").render(),
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.march);
+            pass.set_bind_group(0, &inputs, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        {
+            let group = pair(&sized.colour, &sized.history[last], &sized.front);
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("Clouds resolve"),
+                color_attachments: &[attach(&sized.history[next], clear)],
+                depth_stencil_attachment: None,
+                timestamp_writes: gfx::timing::pass_stamps("Clouds resolve").render(),
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.resolve);
+            pass.set_bind_group(0, &inputs, &[]);
+            pass.set_bind_group(1, &group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        {
+            // Binding 1 is not read by the composite; it holds the other
+            // history, which no pass here writes.
+            let group = pair(&sized.history[next], &sized.history[last], &sized.front);
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("Clouds composite"),
+                color_attachments: &[attach(scene, wgpu::LoadOp::Load)],
+                depth_stencil_attachment: None,
+                timestamp_writes: gfx::timing::pass_stamps("Clouds composite").render(),
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.composite);
+            pass.set_bind_group(0, &inputs, &[]);
+            pass.set_bind_group(1, &group, &[]);
+            pass.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
+            pass.draw(0..3, 0..1);
+        }
+        sized.prev = Some(camera.view_projection());
+        sized.next = last;
+        passes += PASSES;
+        passes
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::light::*;
+    use super::noise::*;
+    use super::*;
+
+    fn validate(source: &str) {
+        let module = wgpu::naga::front::wgsl::parse_str(source).unwrap_or_else(|e| panic!("{}", e.emit_to_string(source)));
+        wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::empty())
+            .validate(&module)
+            .unwrap();
+    }
+
+    #[test]
+    fn both_modules_validate() {
+        validate(&render_source());
+        validate(&make_source());
+    }
+
+    #[test]
+    fn the_block_is_the_shaders_seventeen_vectors() {
+        assert_eq!(std::mem::size_of::<Params>(), 17 * 16);
+    }
+
+    #[test]
+    fn the_hash_is_the_lowbias32_hash() {
+        // Zero is lowbias32's fixed point; any other input spreads its bits.
+        assert_eq!(hash_u32(0), 0);
+        assert_ne!(hash_u32(1), hash_u32(2));
+        let ones: u32 = (0..1024u32).map(|i| hash_u32(i).count_ones()).sum();
+        let mean = ones as f32 / 1024.0;
+        assert!((mean - 16.0).abs() < 0.5, "an even spread of bits: {mean}");
+        assert!((0..1000).all(|i| (0.0..1.0).contains(&unit(hash_u32(i)))));
+    }
+
+    /// Every volume tiles: the value at a face is the value at the opposite
+    /// one, so the repeat sampler shows no seam.
+    #[test]
+    fn the_noise_tiles_across_every_face() {
+        for (x, y, z) in [(0.1, 0.37, 0.8), (0.55, 0.02, 0.31), (0.9, 0.6, 0.0)] {
+            for cells in [2, 4, 8] {
+                let a = worley([x, y, z], cells, 3);
+                assert!((a - worley([x + 1.0, y, z], cells, 3)).abs() < 1e-4);
+                assert!((a - worley([x, y + 1.0, z], cells, 3)).abs() < 1e-4);
+                assert!((a - worley([x, y, z + 1.0], cells, 3)).abs() < 1e-4);
+                let b = perlin([x, y, z], cells, 3);
+                assert!((b - perlin([x - 1.0, y, z], cells, 3)).abs() < 1e-4);
+                assert!((b - perlin([x, y, z + 1.0], cells, 3)).abs() < 1e-4);
+            }
+        }
+    }
+
+    #[test]
+    fn worley_is_one_at_a_feature_point_and_falls_away_from_it() {
+        // The feature point of cell (1, 2, 3) of a 4-cell tile.
+        let h = hash3([1, 2, 3], 9);
+        let (h2, h3) = (hash_u32(h), hash_u32(hash_u32(h)));
+        let at = [(1.0 + unit(h)) / 4.0, (2.0 + unit(h2)) / 4.0, (3.0 + unit(h3)) / 4.0];
+        assert!((worley(at, 4, 9) - 1.0).abs() < 1e-5);
+        let off = [at[0] + 0.02, at[1], at[2]];
+        assert!(worley(off, 4, 9) < 1.0);
+    }
+
+    #[test]
+    fn noise_stays_in_range_and_varies() {
+        let mut seen = (f32::MAX, f32::MIN);
+        for i in 0..200u32 {
+            let p = [centre(i % 13, 13), centre(i % 7, 7), centre(i % 29, 29)];
+            for v in [worley(p, 4, 1), perlin_fbm(p, 4, 4, 1), worley_fbm(p, 4, 2)] {
+                assert!((0.0..=1.0).contains(&v), "{v}");
+                seen = (seen.0.min(v), seen.1.max(v));
+            }
+            assert!(perlin(p, 4, 1).abs() <= 1.2);
+            let s = shape_texel(p);
+            assert!(s.iter().all(|v| (0.0..=1.0).contains(v)), "{s:?}");
+        }
+        assert!(seen.1 - seen.0 > 0.5, "the noise varies: {seen:?}");
+    }
+
+    #[test]
+    fn gradient_noise_is_zero_on_the_lattice() {
+        for (i, j, k) in [(0, 0, 0), (1, 2, 3), (3, 3, 1)] {
+            assert!(perlin([i as f32 / 4.0, j as f32 / 4.0, k as f32 / 4.0], 4, 5).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn beer_powder_is_bounded_and_darkens_thin_edges_only_away_from_the_sun() {
+        for d in [0.0, 0.1, 0.5, 1.0, 3.0, 10.0] {
+            for c in [-1.0, -0.3, 0.0, 0.6, 1.0] {
+                let e = beer_powder(d, c);
+                assert!((0.0..=1.0).contains(&e), "{d} {c}: {e}");
+            }
+        }
+        assert_eq!(beer_powder(0.0, 1.0), 1.0, "towards the sun a thin edge is lit");
+        assert_eq!(beer_powder(0.0, -1.0), 0.0, "away from the sun a thin edge is dark");
+        assert!(beer_powder(0.5, -1.0) > beer_powder(0.05, -1.0), "the powder rises inside");
+        assert!(beer_powder(8.0, 0.0) < beer_powder(2.0, 0.0), "deep inside the light falls");
+        // The multiple-scattering floor keeps a deep cloud from going black.
+        assert!(beer_powder(8.0, 1.0) > beer(8.0) * 10.0);
+    }
+
+    #[test]
+    fn the_phase_integrates_to_isotropic_and_peaks_forward() {
+        // The integral of a phase over the sphere is 1: of `phase` (over
+        // isotropic) it is 4 pi.
+        let n = 20_000;
+        let (mut hg, mut ph) = (0.0f64, 0.0f64);
+        for i in 0..n {
+            let theta = (i as f64 + 0.5) / n as f64 * std::f64::consts::PI;
+            let w = 2.0 * std::f64::consts::PI * theta.sin() * std::f64::consts::PI / n as f64;
+            hg += f64::from(henyey_greenstein(theta.cos() as f32, 0.6)) * w;
+            ph += f64::from(phase(theta.cos() as f32)) * w;
+        }
+        assert!((hg - 1.0).abs() < 1e-3, "{hg}");
+        assert!((ph / (4.0 * std::f64::consts::PI) - 1.0).abs() < 1e-3, "{ph}");
+        assert!(phase(1.0) > phase(0.0) && phase(-1.0) > phase(0.0), "a forward and a back lobe");
+        assert!(phase(1.0) > phase(-1.0));
+    }
+
+    #[test]
+    fn density_is_zero_at_the_base_and_top_and_follows_coverage() {
+        for kind in [0.0, 0.5, 1.0] {
+            assert_eq!(height_gradient(0.0, kind), 0.0);
+            assert!(height_gradient(1.0, kind).abs() < 1e-6);
+            assert!((0.0..=1.0).contains(&height_gradient(0.3, kind)));
+        }
+        assert!(height_gradient(0.75, 1.0) > height_gradient(0.75, 0.0), "cumulonimbus towers");
+        let s = [0.8, 0.6, 0.5, 0.4];
+        assert_eq!(shape_cloud(s, 0.0, 0.5, 0.3), 0.0, "no coverage, no cloud");
+        let (thin, thick) = (shape_cloud(s, 0.4, 0.5, 0.3), shape_cloud(s, 0.9, 0.5, 0.3));
+        assert!(thick > thin && thin >= 0.0, "{thin} {thick}");
+        assert!(erode(thick, [1.0, 1.0, 1.0, 1.0], 0.0, 1.0) < thick, "the detail eats the edge");
+        assert_eq!(erode(thick, [0.0, 0.0, 0.0, 1.0], 0.0, 1.0), thick);
+        assert_eq!(coverage(0.0, 1.0), 0.0);
+        assert_eq!(coverage(1.0, 1.0), 1.0);
+    }
+
+    #[test]
+    fn a_ray_meets_the_slab_from_below_inside_and_above() {
+        assert_eq!(slab(0.0, 1.0, 100.0, 160.0), Some((100.0, 160.0)));
+        assert_eq!(slab(130.0, 1.0, 100.0, 160.0), Some((0.0, 30.0)), "from inside");
+        assert_eq!(slab(200.0, -2.0, 100.0, 160.0), Some((20.0, 50.0)), "from above, looking down");
+        assert_eq!(slab(0.0, -1.0, 100.0, 160.0), None, "looking away");
+        assert_eq!(slab(0.0, 0.0, 100.0, 160.0), None, "level, below");
+        assert_eq!(slab(120.0, 0.0, 100.0, 160.0), Some((0.0, f32::INFINITY)), "level, inside");
+    }
+
+    #[test]
+    fn a_step_never_scatters_more_than_its_source() {
+        for tr in [0.0, 0.3, 0.99, 1.0] {
+            let s = step_scatter(2.0, tr);
+            assert!((0.0..=2.0).contains(&s));
+        }
+        // Two half steps scatter what one whole one does, transmittance
+        // carried between them.
+        let (sigma, len, src) = (0.2f32, 3.0f32, 1.0f32);
+        let whole = step_scatter(src, (-sigma * len).exp());
+        let t1 = (-sigma * len / 2.0).exp();
+        let halves = step_scatter(src, t1) + t1 * step_scatter(src, t1);
+        assert!((whole - halves).abs() < 1e-5, "{whole} {halves}");
+    }
+
+    /// Both eyes look at a cloud 200 units away from 6.4 cm apart (0.021
+    /// units): their rays differ by about 1e-4 radians, and the dither,
+    /// keyed by the direction, is the same for nearly every texel.
+    #[test]
+    fn the_eyes_share_the_dither() {
+        let ipd = 0.064 / 3.048;
+        let mut same = 0;
+        let n = 2000;
+        for i in 0..n {
+            let a = i as f32 * 0.01;
+            let target = [200.0 * a.cos(), 200.0 * a.sin(), 60.0 + (i % 17) as f32];
+            let dir = |eye: [f32; 3]| normalised([target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]]);
+            let (l, r) = (dir([0.0, -ipd / 2.0, 0.0]), dir([0.0, ipd / 2.0, 0.0]));
+            if dither(l, 3.0) == dither(r, 3.0) {
+                same += 1;
+            }
+        }
+        assert!(same * 10 > n * 8, "{same} of {n}");
+    }
+
+    #[test]
+    fn the_second_eye_of_a_draw_reads_the_first_eyes_clock() {
+        let first = clock(Some(u64::MAX - 1));
+        assert_eq!(clock(Some(u64::MAX - 1)), first, "the second eye");
+        let next = clock(Some(u64::MAX));
+        assert_ne!(next.frame, first.frame, "the next draw");
+        assert!(next.seconds >= first.seconds);
+        let flat = clock(None);
+        assert_ne!(clock(None).frame, flat.frame, "a flat draw reads afresh");
+    }
+
+    fn camera() -> RenderCamera {
+        RenderCamera {
+            position: [1.0, 2.0, 3.0],
+            forward: [1.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            fov: 70f32.to_radians(),
+            projection_xy: None,
+            viewport: [0, 0, 480, 640],
+            near: 0.06,
+            far: 1000.0,
+        }
+    }
+
+    /// The rays the shader rebuilds are the camera's own, scaled to a unit
+    /// component along forward, and project back to their ndc.
+    #[test]
+    fn the_rays_are_the_cameras_and_t_is_view_depth() {
+        let c = camera();
+        let [r0, rx, ry] = rays(&c);
+        assert!((r0[0] - 1.0).abs() < 1e-6 && r0[1].abs() < 1e-6 && r0[2].abs() < 1e-6);
+        let vp = c.view_projection();
+        for ndc in [[0.5f32, -0.25f32], [-0.9, 0.8]] {
+            let d: [f32; 3] = std::array::from_fn(|i| r0[i] + ndc[0] * rx[i] + ndc[1] * ry[i]);
+            assert!((dot(d, normalised(c.forward)) - 1.0).abs() < 1e-5);
+            let w = 37.0;
+            let p = [c.position[0] + d[0] * w, c.position[1] + d[1] * w, c.position[2] + d[2] * w, 1.0];
+            let clip = frame_types::transform(&vp, p);
+            assert!((clip[3] - w).abs() < 1e-3, "t is the view depth: {}", clip[3]);
+            assert!((clip[0] / clip[3] - ndc[0]).abs() < 1e-4 && (clip[1] / clip[3] - ndc[1]).abs() < 1e-4);
+        }
+    }
+
+    #[test]
+    fn the_block_carries_the_layer_and_the_history() {
+        let look = SkyClouds::default();
+        let clock = Clock { seconds: 10.0, frame: 5 };
+        let p = Params::new(&look, &camera(), [0.0, 0.0, 640.0, 480.0], (320, 240), (640, 480), [0.0, 0.0, 2.0], clock, None);
+        assert_eq!(p.layer, [look.altitude, look.altitude + look.thickness, look.coverage, look.density]);
+        assert_eq!(p.wind, [look.wind[0] * 10.0, look.wind[1] * 10.0, HISTORY_WEIGHT, 0.0]);
+        assert_eq!(p.sun, [0.0, 0.0, 1.0, 0.0], "the sun is a unit vector");
+        assert_eq!(p.depth, [1000.0, look.sky_depth, look.max_distance, 5.0]);
+        assert_eq!(p.prev, IDENTITY);
+        let vp = camera().view_projection();
+        let held = Params::new(&look, &camera(), [0.0; 4], (1, 1), (2, 2), [1.0, 0.0, 0.0], clock, Some(vp));
+        assert_eq!((held.wind[3], held.prev), (1.0, vp));
+    }
+
+    #[test]
+    fn the_march_is_a_quarter_of_the_pixels() {
+        assert_eq!(march_size((3840, 2160)), (1920, 1080));
+        assert_eq!(march_size((3, 1)), (2, 1));
+        assert_eq!(march_size((0, 0)), (1, 1));
+    }
+}

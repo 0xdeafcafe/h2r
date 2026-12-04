@@ -1,0 +1,37 @@
+[package]
+format = 1
+id = "sky"
+name = "Sky"
+description = "Volumetric cloud layers over the open skies of Halo 2's levels, drawn when the Graphics row Clouds is On."
+
+[credit]
+authors = ["Alexander Forbes-Reed"]
+notes = "Tuned by eye per level; an experiment (docs/rewrites/native-render/post/clouds.md)."
+
+# A map takes the last item whose `maps` name it; a map no item takes draws
+# no clouds. Each file is a `sky-clouds` document
+# (frame_types::sky_clouds::SkyClouds).
+
+# Open multiplayer skies: fair-weather cumulus well above the play space.
+[[item]]
+kind = "sky-clouds"
+source = "multiplayer.clouds.yaml"
+maps = ["ascension", "coagulation", "burial_mounds", "zanzibar", "headlong", "beavercreek", "dune", "deltatap", "containment", "terminal"]
+
+# Ascension stands on a tower in the sky: the layer sits under and around it.
+[[item]]
+kind = "sky-clouds"
+source = "ascension.clouds.yaml"
+maps = ["ascension"]
+
+# Earth's cities: hazy, flatter cloud over Outskirts and Metropolis.
+[[item]]
+kind = "sky-clouds"
+source = "earth.clouds.yaml"
+maps = ["03a_oldmombasa", "03b_newmombasa"]
+
+# Delta Halo: towering cumulus over the lake and the cliffs.
+[[item]]
+kind = "sky-clouds"
+source = "delta.clouds.yaml"
+maps = ["05a_deltaapproach", "05b_deltatowers", "06b_floodzone", "08a_deltacliffs", "08b_deltacontrol"]

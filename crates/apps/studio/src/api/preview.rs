@@ -24,6 +24,7 @@ use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
+use crate::app::bench_stage::{Need, StageView};
 use crate::app::{preview_switch::Route, rules_edit::reload_params};
 use crate::play::pair::Request;
 
@@ -82,6 +83,13 @@ const METHODS: &[MethodDef] = &[
         r#"{"seconds":3,"call":{"method":"pogo.test","params":{"trick":"backflip"}}}"#,
     ),
     def(
+        m::BENCH_STAGE,
+        "The Bench stage's Draft, Game and Diff switch (docs/apps/studio/benches.md, B1). `draft` needs no game. `game` and `diff` need `preview`, the game.preview params of the bench's content, and share one capture of it: the first press for a preview starts one game.preview job (`started`), a press while it runs or after it is done starts none, and a press for other `preview` params starts one again. `diff` with `draft` (a PNG path) also compares the Draft with the capture as bench.compare does (`compare` params: `out`, `noise`, `parts`) and answers its result as `diff`. A refused preview (no game paired) leaves nothing started; the next press asks again",
+        r#"{"view":"draft|game|diff","preview?":"object (the game.preview params; needed for game and diff)","draft?":"string (PNG path; diff compares it with the capture)","compare?":"{out?,noise?,parts?} (bench.compare's)"}"#,
+        r#"{"view":"draft|game|diff","started":"boolean","job?":"integer","state?":"sending|running|done|failed","capture?":"string|null","why?":"string","diff?":"object (bench.compare's answer)"}"#,
+        r#"{"view":"diff","preview":{"what":"hud","target":"pogo"},"draft":"$OUT/draft.png"}"#,
+    ),
+    def(
         m::GAME_RESULT,
         "A game.preview or game.audio job: its state, the calls made so far and, once done, the game's answers, the capture and its brightness, and warnings",
         r#"{"id?":"integer"}"#,
@@ -102,6 +110,7 @@ impl Provider for Preview {
             m::GAME_PREVIEW if p.has("doc") => Err(err(code::INVALID_PARAMS, "use doc or what")),
             m::GAME_PREVIEW => self.preview(app, &p),
             m::GAME_AUDIO => self.audio(app, &p),
+            m::BENCH_STAGE => self.stage(app, &p),
             m::GAME_RESULT => self.result(app, &p),
             _ => return None,
         })
@@ -443,6 +452,64 @@ impl Preview {
             self.jobs.remove(0);
         }
         Ok(json!({"id": id, "state": state_name}))
+    }
+
+    /// `bench.stage`: selects the view; Game and Diff share one capture
+    /// ([`crate::app::bench_stage`]), one job for each preview asked.
+    fn stage(&mut self, app: &mut App, p: &P) -> Reply {
+        let view = StageView::parse(p.str("view")?)
+            .ok_or_else(|| err(code::INVALID_PARAMS, "view: draft, game or diff"))?;
+        let preview = p.get("preview").filter(|v| !v.is_null()).cloned();
+        if view != StageView::Draft && !preview.as_ref().is_some_and(|v| v.is_object()) {
+            return Err(err(
+                code::INVALID_PARAMS,
+                "game and diff need preview: the game.preview params of the bench's content",
+            ));
+        }
+        let key = preview.as_ref().map(Value::to_string).unwrap_or_default();
+        let mut started = false;
+        if app.bench_stage.select(view, &key) == Need::Job {
+            let started_job = self.preview(app, &P(preview.as_ref().expect("checked above")))?;
+            let id = started_job["id"]
+                .as_u64()
+                .ok_or_else(|| err(code::FAILED, "game.preview answered no job id"))?;
+            app.bench_stage.started(id);
+            started = true;
+        }
+        let mut out = json!({"view": view.id(), "started": started});
+        if let Some(id) = app.bench_stage.job {
+            // The job's end, if it has come.
+            let report = self.result(app, &P(&json!({"id": id}))).ok();
+            out["job"] = json!(id);
+            match report {
+                Some(r) if r["state"] == "done" || r["state"] == "failed" => {
+                    let capture = r["capture"]["path"].as_str().map(PathBuf::from);
+                    if capture.is_none() {
+                        out["why"] = r["why"].clone();
+                    }
+                    out["state"] = r["state"].clone();
+                    app.bench_stage.finished(id, capture);
+                }
+                Some(r) => out["state"] = r["state"].clone(),
+                None => {
+                    out["state"] = json!("failed");
+                    out["why"] = json!("the job is no longer kept (the last few are)");
+                    app.bench_stage.finished(id, None);
+                }
+            }
+        }
+        if view != StageView::Draft {
+            out["capture"] = json!(app.bench_stage.capture.as_ref().map(|c| c.display().to_string()));
+        }
+        if let (StageView::Diff, Some(draft), Some(capture)) =
+            (view, p.opt_str("draft")?, app.bench_stage.capture.clone())
+        {
+            let mut params = p.get("compare").cloned().filter(Value::is_object).unwrap_or_else(|| json!({}));
+            params["draft"] = json!(draft);
+            params["game"] = json!(capture.display().to_string());
+            out["diff"] = super::bench_compare::call(&P(&params))?;
+        }
+        Ok(out)
     }
 
     fn result(&mut self, app: &mut App, p: &P) -> Reply {

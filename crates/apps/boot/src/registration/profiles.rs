@@ -549,6 +549,10 @@ impl Case {
 /// The registry boot would hand the plan for `case`, from the same
 /// registration functions.
 pub(crate) fn registry(case: &Case) -> hooks::Registry {
+    // Registering reads settings pages from the `ui` package's docs
+    // (`game_core::h1_options::page`); a plan made before the boot reads
+    // the package set (`h2 play`'s prune plan) installs the same docs first.
+    crate::packages::install_set_ui_docs();
     registry_for_profile(case, super::compiled_render_hooks())
 }
 
