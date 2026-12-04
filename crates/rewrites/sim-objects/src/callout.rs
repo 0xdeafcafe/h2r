@@ -14,6 +14,12 @@ pub trait Callout: GuestMem {
     /// Calls the guest function `c.target` with the registers and stack
     /// arguments of `c`; the registers it answers in.
     fn call(&mut self, what: &'static str, c: GuestCall) -> impl Future<Output = Regs> + Send;
+
+    /// A port-provided aim direction for this weapon, when it belongs to a
+    /// locally controlled offhand. The default keeps retail aim unchanged.
+    fn offhand_aim(&self, _player: u32, _unit: u32, _weapon: u32) -> Option<[f32; 3]> {
+        None
+    }
 }
 
 /// The `f64` an x87 register holds, for a value that fits one: the result

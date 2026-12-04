@@ -373,16 +373,19 @@ plane, another line is not, a wide line is held to the canvas),
 ### Dual wield
 
 With a left weapon (`Unit::LEFT_WEAPON_INDEX` names a weapon in the unit's
-slots) the reticle is drawn twice. `aim_hit::left_shot` is the right shot's
-aim (one aiming vector, one assist bend) from the left weapon object's own
-position (`origin::position`), cast as the right is (`aim_hit::left_point`,
-`immersive::set_aim_point_left`, written beside the right point by hand aim
-and by the head-look row). `hud_placements_dual` projects it per eye
-(`HudPlacement::reticle_left`); the overlay copies the reticle items by the
-difference of the two shifts (`ui_fit::add_second_reticle`, after
-`place_hud`), and the layered eye pass keeps both. One weapon has no left
-point and one reticle, as before. The two points differ by the weapons'
-spacing, so they part at close range and meet at distance.
+slots) the reticle is drawn twice. The left shot uses the admitted left
+controller direction in local play while hand aim is live and the
+local player's current unit and left weapon match. Network sessions and
+desktop play use the game's aim. A lost hand, changed weapon or closed
+gate restores the game's aim.
+
+Each prediction casts from its weapon's own position (`origin::position`);
+`aim_hit::left_shot` and `aim_hit::left_point` provide the left cast. Hand
+aim writes that point with `immersive::set_aim_point_left` beside the right
+point. `hud_placements_dual` projects both per eye
+(`HudPlacement::reticle_left`), and the overlay copies reticle items by the
+difference of the two shifts (`ui_fit::add_second_reticle`). One weapon has
+one reticle. Two weapons show one point for each weapon's aim.
 
 Markers. A navpoint's arrow and outline and a waypoint marker are guest
 quads (`OverlayKind::Navpoint`, `Waypoint`); `HudTagQuad::tracked` marks
@@ -1017,8 +1020,8 @@ bend, so the bullet goes where the reticle is.
 | Friction | while the raw aim is inside the cone the aim follows only part of the hand's angular motion: `friction_gain(angle)` is `FRICTION_GAIN` (0.55) at the centre, easing by smoothstep to 1 at the edge, so the reticle lingers on a target the hand sweeps over. The motion held back is a lag added to the aim; it relaxes with a 0.3 s time constant (`FRICTION_RELAX`) and is held within the cone, so the aim never parts far from the hand. No target, or outside the cone, gain 1 |
 | Spring | per axis, a critically damped spring on the lean toward `pull * (target - raw)`, `TIME_CONSTANT` 80 ms, integrated exactly per tick: no overshoot from rest, and the lean decays to 0 the same way once the target is gone or the hand leaves the cone |
 | Zoomed | `step_zoomed`: the cone is `ZOOM_CONE_SCALE` (1.5) times wider (9 degrees) and the spring `ZOOM_PULL_SCALE` (1.5) times quicker, a soft lock ([Zoomed aim](#zoomed-aim)) |
-| Per hand | `SoftSnap` is one hand's spring; hand aim holds the right hand's (the left weapon's shot shares the right aim, [Dual wield](#dual-wield)), reset when hand aim releases |
-| Retail's bend | the shot aim's own blend toward the target by the assist score stays on top, and the reticle (`aim_hit::point`) shows both |
+| Per hand | `SoftSnap` is one hand's spring; hand aim holds the right hand's, reset when hand aim releases |
+| Retail's bend | the right shot keeps the shot aim's blend toward the target by the assist score; a left shot directed by its controller clears that right-side aim bend |
 
 ### Limits on the gun
 

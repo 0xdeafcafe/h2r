@@ -226,6 +226,10 @@ impl Callout for Rt {
     async fn call(&mut self, what: &'static str, c: GuestCall) -> Regs {
         self.go(what, c).await
     }
+
+    fn offhand_aim(&self, _player: u32, unit: u32, weapon: u32) -> Option<[f32; 3]> {
+        crate::sim_weapon_fire::offhand_aim_for(unit, weapon)
+    }
 }
 
 /// `b9b90 (dl: keep; stack: object)`; `ret 4`. `eax` is whatever the last

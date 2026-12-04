@@ -219,11 +219,10 @@ pub fn shot(mem: &dyn GuestMemory, user: u32) -> Result<Option<Shot>, MemFault> 
     Ok(Some(Shot { origin, dir, assisted: false }))
 }
 
-/// The left weapon's shot when dual wielding: the right shot's aim (the
-/// unit's one aiming vector and its assist bend) from the left weapon
-/// object's own position, as the weapon fires from where it is held, so its
-/// landing point is its own. `None` with one weapon, no unit, or a left
-/// weapon that does not read.
+/// The left weapon's shot when dual wielding: the admitted controller aim
+/// when the local offhand override is live, otherwise the retail shot aim,
+/// from the left weapon object's own position. `None` with one weapon, no
+/// unit, or a left weapon that does not read.
 pub fn left_shot(mem: &dyn GuestMemory, user: u32) -> Result<Option<Shot>, MemFault> {
     let Some(right) = shot(mem, user)? else { return Ok(None) };
     let base = mem.u32(crate::touch_glue::PLAYER_CONTROL)?;
@@ -234,7 +233,11 @@ pub fn left_shot(mem: &dyn GuestMemory, user: u32) -> Result<Option<Shot>, MemFa
     let Some(weapon) = Unit::at(body.addr).weapon(mem, slot).ok().flatten() else { return Ok(None) };
     let Some((_, held)) = objects::get(mem, DatumHandle(weapon.0))? else { return Ok(None) };
     let Some(origin) = crate::h1_hud_text::weapon::origin::position(mem, held)? else { return Ok(None) };
-    Ok(Some(left_of(right, origin)))
+    let dir = sim_bridge::sim_weapon_fire::offhand_aim_for(unit_handle.0, weapon.0);
+    Ok(Some(match dir {
+        Some(dir) => Shot { origin, dir, assisted: false },
+        None => left_of(right, origin),
+    }))
 }
 
 /// The left weapon's shot from the right's aim and the left weapon's `origin`.

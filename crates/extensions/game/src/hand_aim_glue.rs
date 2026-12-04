@@ -225,6 +225,7 @@ fn sim_chase(m: &dyn guest_layout::GuestMemory) -> bool {
 }
 
 fn release(st: &mut State, live: &AtomicBool) {
+    sim_bridge::sim_weapon_fire::set_offhand_aim(None);
     st.aim.stop();
     st.snap.reset();
     st.last = None;
@@ -308,6 +309,33 @@ pub fn left_gun_hand_at(
     Some(input::hand_limits::gun_frame(rig, head, hand.grip.p, hand.aim.q))
 }
 
+/// The admitted left controller's shot direction in game-world axes.
+/// `None` when the left hand or head pose was not admitted and usable.
+fn offhand_direction(
+    rig: f32,
+    head: Option<([f32; 4], [f32; 3])>,
+    hands: Option<[input::hands::Hand; 2]>,
+) -> Option<[f32; 3]> {
+    let (head_q, _) = head?;
+    let hand = left_hand_usable(hands)?;
+    let aim_q = input::hand_limits::limit_ray(head_q, hand.aim.q);
+    let (_, direction, _) = input::hand_aim::gun_frame(rig, hand.grip.p, aim_q);
+    let length = direction.iter().map(|v| v * v).sum::<f32>().sqrt();
+    (direction.iter().all(|v| v.is_finite()) && length.is_finite() && length > 1e-6)
+        .then(|| direction.map(|v| v / length))
+}
+
+fn offhand_weapon(mem: &dyn guest_layout::GuestMemory, pc: u32) -> Option<(u32, u32)> {
+    use guest_layout::{DatumHandle, Unit, view::objects};
+
+    let unit = DatumHandle(mem.u32(pc + crate::touch_glue::PC_UNIT).ok()?);
+    let (_, body) = objects::get(mem, unit).ok()??;
+    let slot = mem.u8(body.addr + Unit::LEFT_WEAPON_INDEX.offset).ok()? as i8;
+    let weapon = Unit::at(body.addr).weapon(mem, slot).ok()??;
+    objects::get(mem, DatumHandle(weapon.0)).ok()??;
+    Some((unit.0, weapon.0))
+}
+
 /// What the first person's extract asks per draw
 /// (`native_render::hand_pose::set_provider`): the gun moves with every
 /// frame, not once a tick.
@@ -328,6 +356,10 @@ fn draw_hand() -> Option<native_render::hand_pose::DrawHands> {
 fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
     use native_render::immersive;
 
+    // The fire phase precedes this row, so this publication is consumed by
+    // the next tick. Clear first so every closed gate and early return falls
+    // back to the retail/right aim.
+    sim_bridge::sim_weapon_fire::set_offhand_aim(None);
     let now = Instant::now();
     let mut m = c.memory();
     let game = crate::coop_players::game_tick(&*m).map(u64::from);
@@ -474,6 +506,15 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
     match out {
         Some(out) => {
             st.last = Some(tick);
+            if in_game
+                && !crate::aim_assist::active_networked(&*m)
+                && let Some(direction) = offhand_direction(out.rig, Some(head), adm.hands)
+                && let Some((unit, weapon)) = offhand_weapon(&*m, pc)
+            {
+                sim_bridge::sim_weapon_fire::set_offhand_aim(Some(sim_bridge::sim_weapon_fire::OffhandAim {
+                    unit, weapon, direction,
+                }));
+            }
             // The shot's landing point from the facing just written (the
             // head-look row earlier this tick cast the previous one).
             immersive::set_aim_point(crate::aim_hit::point(&mut m, 0));
@@ -622,6 +663,19 @@ mod tests {
         assert!(left_gun_hand_at(0.0, None, Some([hand(OK_POSITION), right])).is_none(), "a lost left hand gives none");
         assert!(gun_hand_at(0.0, None, Some([hand(0), right])).is_some(), "and leaves the right gun");
         assert!(left_gun_hand_at(0.0, None, None).is_none());
+    }
+
+    #[test]
+    fn offhand_direction_uses_the_admitted_left_aim_and_requires_head_tracking() {
+        let left_pose = Pose { q: [0.0, 0.0, 0.0, 1.0], p: [-0.2, 0.0, -0.4] };
+        let right_pose = Pose { q: [0.0, 0.70710677, 0.0, 0.70710677], p: [0.2, 0.0, -0.4] };
+        let left = Hand { grip: left_pose, aim: left_pose, ok: 3, ..Hand::default() };
+        let right = Hand { grip: right_pose, aim: right_pose, ok: 3, ..Hand::default() };
+        let head = Some(([0.0, 0.0, 0.0, 1.0], [0.0; 3]));
+        let direction = offhand_direction(0.0, head, Some([left, right])).unwrap();
+        assert!(direction[0] > 0.999 && direction[1].abs() < 1e-5, "left pose aims along +x: {direction:?}");
+        assert!(offhand_direction(0.0, head, Some([hand(OK_POSITION), right])).is_none(), "missing left orientation falls back");
+        assert!(offhand_direction(0.0, None, Some([left, right])).is_none(), "missing admitted head falls back");
     }
 
     #[test]

@@ -45,6 +45,29 @@ use sim_objects::weapon_fire::{addr, aim_source, ammo, barrel as barrel_kernel, 
 
 use crate::sim_damage_appliers::callees::Rt;
 
+/// A tick-admitted offhand aim, tied to local user 0's exact unit and left
+/// weapon. It is host input and is cleared by the hand-aim tick when its
+/// gates close.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OffhandAim {
+    pub unit: u32,
+    pub weapon: u32,
+    pub direction: [f32; 3],
+}
+
+static OFFHAND_AIM: std::sync::Mutex<Option<OffhandAim>> = std::sync::Mutex::new(None);
+
+/// Publishes the currently admitted local offhand aim, or clears it.
+pub fn set_offhand_aim(aim: Option<OffhandAim>) {
+    *OFFHAND_AIM.lock().unwrap_or_else(|e| e.into_inner()) = aim;
+}
+
+/// The aim applies only to the exact unit and weapon that were admitted.
+pub fn offhand_aim_for(unit: u32, weapon: u32) -> Option<[f32; 3]> {
+    let aim = *OFFHAND_AIM.lock().unwrap_or_else(|e| e.into_inner());
+    aim.filter(|a| a.unit == unit && a.weapon == weapon).map(|a| a.direction)
+}
+
 /// The label of the entries.
 pub const LABEL: &str = "weapon fire: typed";
 

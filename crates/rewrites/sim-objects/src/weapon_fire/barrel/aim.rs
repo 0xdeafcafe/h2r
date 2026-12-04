@@ -14,8 +14,9 @@
 //! | `+8c` | the velocity's dot with the direction, not below zero |
 //! | `+26`, `+27`, `+84`, `+c0`, `+c4` | flags: the root has a seat link, the support answered, the shot is aimed, the weapon is the unit's current one, the unit's definition flag |
 
-use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
+use guest_layout::unit::WEAPON_SLOTS;
+use guest_layout::{Datum, Unit};
 
 use super::{R, call, sext16};
 use crate::callout::Callout;
@@ -131,15 +132,8 @@ async fn with_unit<H: Callout>(h: &mut H, s: u32, rec: u32, weapon: u32, barrel_
     // Six pushed words, then the return address.
     origin::shot_origin(h, s.wrapping_sub(28), at(0x28), at(0x48), a).await;
     let ok = support::support_velocity(h, s.wrapping_sub(16), root, at(0xec), 1).await;
-    // The velocity's dot with the direction, `(x * vx + z * vz) + y * vy`, not below zero.
-    let mut x0 = h.f32_at(at(0x28)) * h.f32_at(at(0xb4));
-    x0 += h.f32_at(at(0x30)) * h.f32_at(at(0xbc));
-    x0 += h.f32_at(at(0x2c)) * h.f32_at(at(0xb8));
     h.write_u8(at(0x27), u8::from(ok));
-    h.put_f32(at(0x8c), x0);
-    if 0.0 > x0 {
-        h.put_f32(at(0x8c), 0.0);
-    }
+    project_velocity(h, s);
     if (h.read_u32(rec) >> 3) & 1 != 0 {
         // `104713`: the point again from the record, the eye, and a clip from the eye to it.
         let off = h.read_u32(at(0x20));
@@ -169,6 +163,20 @@ async fn with_unit<H: Callout>(h: &mut H, s: u32, rec: u32, weapon: u32, barrel_
     let reference = if (h.read_u32(rec) >> 8) & 1 != 0 { at(0x78) } else { at(0x48) };
     let args = AimArgs { aim: at(0x64), angle: at(0x54), id: at(0x40) };
     let al = aim_source::aim_source(h, s.wrapping_sub(16), player, at(0x28), reference, args).await;
+    if al != 0
+        && let Some(direction) = h.offhand_aim(player, root, weapon).and_then(unit_direction)
+        && is_left_weapon(h, root, weapon)
+    {
+        for (i, component) in direction.into_iter().enumerate() {
+            h.put_f32(at(0x28 + 4 * i as u32), component);
+        }
+        // The left controller supplies the direction and has no right-hand assist.
+        h.put_f32(at(0x54), 0.0);
+        h.put_f32(at(0x64), 0.0);
+        h.write_u32(at(0x40), NONE);
+        project_velocity(h, s);
+        return true;
+    }
     if (h.read_u32(rec) >> 13) & 1 != 0 {
         let id = h.read_u32(at(0x40));
         if id != NONE {
@@ -182,6 +190,33 @@ async fn with_unit<H: Callout>(h: &mut H, s: u32, rec: u32, weapon: u32, barrel_
         }
     }
     al != 0
+}
+
+fn is_left_weapon<H: Callout>(h: &H, unit: u32, weapon: u32) -> bool {
+    let body = h.body(Datum(unit));
+    let slot = h.read_u8(body.wrapping_add(Unit::LEFT_WEAPON_INDEX.offset)) as i8;
+    (0..WEAPON_SLOTS as i8).contains(&slot)
+        && h.read_u32(body.wrapping_add(Unit::WEAPONS.offset).wrapping_add((slot as u32) * 4)) == weapon
+}
+
+fn project_velocity<H: Callout>(h: &mut H, frame: u32) {
+    let at = |offset| frame.wrapping_add(offset);
+    // Keep retail's operation order and its treatment of NaN.
+    let mut velocity = h.f32_at(at(0x28)) * h.f32_at(at(0xb4));
+    velocity += h.f32_at(at(0x30)) * h.f32_at(at(0xbc));
+    velocity += h.f32_at(at(0x2c)) * h.f32_at(at(0xb8));
+    h.put_f32(at(0x8c), velocity);
+    if 0.0 > velocity {
+        h.put_f32(at(0x8c), 0.0);
+    }
+}
+
+fn unit_direction(v: [f32; 3]) -> Option<[f32; 3]> {
+    if !v.iter().all(|x| x.is_finite()) {
+        return None;
+    }
+    let len = v.iter().map(|x| x * x).sum::<f32>().sqrt();
+    (len.is_finite() && len > 1e-6).then(|| v.map(|x| x / len))
 }
 
 /// `1047a8..104890`: the root has a seat link: the seat's aim.

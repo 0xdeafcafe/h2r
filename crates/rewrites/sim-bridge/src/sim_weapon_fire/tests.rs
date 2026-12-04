@@ -94,3 +94,16 @@ pub(super) fn run(name: &str, point: u32, w: &Writes, regs: Regs, stack: &[u32],
 }
 
 pub(super) const ANSWER_NONE: Answer = Answer { eax: 0, effect: None };
+#[test]
+fn offhand_aim_requires_the_published_local_unit_and_weapon() {
+    super::set_offhand_aim(Some(super::OffhandAim {
+        unit: 0x10002,
+        weapon: 0x20003,
+        direction: [0.0, 1.0, 0.0],
+    }));
+    assert_eq!(super::offhand_aim_for(0x10002, 0x20003), Some([0.0, 1.0, 0.0]));
+    assert_eq!(super::offhand_aim_for(0x10004, 0x20003), None, "another player's unit keeps retail aim");
+    assert_eq!(super::offhand_aim_for(0x10002, 0x20005), None, "the right or stale weapon keeps retail aim");
+    super::set_offhand_aim(None);
+    assert_eq!(super::offhand_aim_for(0x10002, 0x20003), None, "missing admitted hand clears override");
+}
