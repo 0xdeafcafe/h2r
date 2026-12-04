@@ -4,14 +4,17 @@
 //! builds, the picked brush with its face handles, and the pointer's tools:
 //! drag on the grid to place a box, click a brush to pick it, drag a face
 //! handle to push or pull it. The state and the edits are
-//! `app::blockout`; the strip with the grid and Cut is `ui/blockout.rs`.
+//! `app::blockout`; the Outline's kind and the brush's bench are
+//! `ui/blockout.rs` and `ui/frame/brush_lens.rs`.
 //!
-//! The Draft preview is the built structure's faces painted over the
-//! picture, back to front, lit by their normals: what `blockout_build::build`
-//! made of the document at the last edit, with no map load and no game.
+//! The Draft preview is not painted here: [`draft_vertices`] turns what
+//! `blockout_build::build` made of the document at the last edit into the
+//! Draft renderer's vertices, which the viewport uploads as the
+//! [`LayerId::Blockout`] overlay (`viewport.rs`), with no map load and no game.
 
 use dear_imgui_rs::{DrawListMut, Key, MouseButton, Ui};
 use scenario_edit::geometry::{Camera, Vec3};
+use scenario_edit::render::Vertex;
 
 use super::{Pointer, Press};
 use crate::app::App;
@@ -19,7 +22,6 @@ use crate::app::blockout::{self as bo, Drag};
 
 const GRID: [f32; 4] = [1.0, 1.0, 1.0, 0.07];
 const GRID_MAJOR: [f32; 4] = [1.0, 1.0, 1.0, 0.16];
-const EDGE: [f32; 4] = [0.0, 0.0, 0.0, 0.35];
 const ACCENT: [f32; 4] = [0.30, 0.62, 1.0, 1.0];
 const GHOST: [f32; 4] = [1.0, 1.0, 1.0, 0.9];
 const CUT: [f32; 4] = [1.0, 0.45, 0.35, 0.95];
@@ -193,30 +195,20 @@ fn brush_corners(b: &blockout_build::Brush) -> [Vec3; 8] {
     c.map(|p| bo::to_world(b, p))
 }
 
-/// The built structure's faces, back to front.
-fn paint_mesh(list: &DrawListMut<'_>, s: &Screen<'_>, built: &blockout_build::Built) {
-    let eye = s.camera.eye();
-    let light = {
-        let l = [-0.35f32, -0.25, 0.9];
-        let n = (l[0] * l[0] + l[1] * l[1] + l[2] * l[2]).sqrt();
-        [l[0] / n, l[1] / n, l[2] / n]
-    };
-    let faces = &built.brushed.mesh.faces;
-    let mut order: Vec<(f32, usize)> = faces
-        .iter()
-        .enumerate()
-        .map(|(i, f)| {
-            let n = f.points.len().max(1) as f32;
-            let c = f.points.iter().fold([0.0f32; 3], |a, p| [a[0] + p[0], a[1] + p[1], a[2] + p[2]]);
-            let d = [c[0] / n - eye[0], c[1] / n - eye[1], c[2] / n - eye[2]];
-            (d[0] * d[0] + d[1] * d[1] + d[2] * d[2], i)
-        })
-        .collect();
-    order.sort_by(|a, b| b.0.total_cmp(&a.0));
-    for (_, i) in order {
-        let f = &faces[i];
-        let pts: Option<Vec<[f32; 2]>> = f.points.iter().map(|p| s.at(*p)).collect();
-        let Some(pts) = pts.filter(|p| p.len() >= 3) else { continue };
+/// The sun the Draft shades by, the way the stage's Draft light does: every
+/// face one flat level by its angle to it.
+const SUN: Vec3 = [-0.35, -0.25, 0.9];
+
+/// The Draft renderer's vertices for the built structure: `(faces, edges)`,
+/// each face fanned into triangles and lit by its normal, each edge a line.
+pub(crate) fn draft_vertices(built: &blockout_build::Built) -> (Vec<Vertex>, Vec<Vertex>) {
+    let len = (SUN[0] * SUN[0] + SUN[1] * SUN[1] + SUN[2] * SUN[2]).sqrt();
+    let light = SUN.map(|c| c / len);
+    let (mut tris, mut lines) = (Vec::new(), Vec::new());
+    for f in &built.brushed.mesh.faces {
+        if f.points.len() < 3 {
+            continue;
+        }
         let n = f.normal;
         let lit = 0.42 + 0.58 * (n[0] * light[0] + n[1] * light[1] + n[2] * light[2]).max(0.0);
         let base = if n[2] > 0.5 {
@@ -226,14 +218,30 @@ fn paint_mesh(list: &DrawListMut<'_>, s: &Screen<'_>, built: &blockout_build::Bu
         } else {
             [0.60, 0.56, 0.50]
         };
-        let fill = [base[0] * lit, base[1] * lit, base[2] * lit, 1.0];
-        for k in 1..pts.len() - 1 {
-            list.add_triangle(pts[0], pts[k], pts[k + 1], fill).filled(true).build();
+        let vertex = |p: Vec3, color: [f32; 3]| Vertex { position: p, normal: n, color, alpha: 1.0, center: p };
+        let color = base.map(|c| c * lit);
+        for k in 1..f.points.len() - 1 {
+            for p in [f.points[0], f.points[k], f.points[k + 1]] {
+                tris.push(vertex(p, color));
+            }
         }
-        for k in 0..pts.len() {
-            list.add_line(pts[k], pts[(k + 1) % pts.len()], EDGE).thickness(1.0).build();
+        let edge = [0.05, 0.05, 0.06];
+        for k in 0..f.points.len() {
+            lines.push(vertex(f.points[k], edge));
+            lines.push(vertex(f.points[(k + 1) % f.points.len()], edge));
         }
     }
+    (tris, lines)
+}
+
+/// Uploads the preview as the Block-out layer: the built faces and their
+/// edges, or nothing while the mode is off or the document does not build.
+pub(crate) fn upload(vp: &mut scenario_edit::render::Viewport, device: &wgpu::Device, b: &bo::Blockout) {
+    let (tris, lines) = match &b.preview.built {
+        Some(built) if b.on => draft_vertices(built),
+        _ => (Vec::new(), Vec::new()),
+    };
+    vp.set_layer_overlay(device, scenario_edit::layers::LayerId::Blockout, &tris, &lines);
 }
 
 /// The block-out grid on the ground under the level.
@@ -302,9 +310,6 @@ pub(crate) fn overlay(ui: &Ui, app: &App, camera: &Camera, origin: [f32; 2], siz
     let list = ui.get_window_draw_list();
     let _clip = list.push_clip_rect(origin, [origin[0] + size[0], origin[1] + size[1]], true);
 
-    if let Some(built) = &b.preview.built {
-        paint_mesh(&list, &s, built);
-    }
     paint_grid(&list, &s, doc);
     if let Some(g) = &b.gauges {
         paint_gauges(&list, &s, g, b.cursor.unwrap_or([0.0; 3]));
@@ -356,4 +361,41 @@ pub(crate) fn overlay(ui: &Ui, app: &App, camera: &Camera, origin: [f32; 2], siz
         ),
     };
     chip([origin[0] + 10.0, y], &text);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn built() -> blockout_build::Built {
+        let doc = starter_map::Template::named("courtyard")
+            .expect("the courtyard template")
+            .structure
+            .expect("a structure");
+        let starter = blockout_build::Starter::builtin().expect("the starter set");
+        blockout_build::build(&doc, &starter).expect("the courtyard builds")
+    }
+
+    #[test]
+    fn the_draft_gets_the_built_faces_as_triangles_and_edges() {
+        let built = built();
+        let (tris, lines) = draft_vertices(&built);
+        assert_eq!(tris.len() % 3, 0);
+        assert_eq!(tris.len() / 3, built.report.triangles, "every triangle the build counted");
+        assert_eq!(lines.len() % 2, 0);
+        assert!(tris.iter().all(|v| v.alpha == 1.0), "opaque, like the structure it stands for");
+        // A face turned up is lit and one turned from the sun is not black.
+        let lightest = |up: bool| {
+            tris.iter().filter(|v| (v.normal[2] > 0.5) == up).map(|v| v.color[1]).fold(0.0f32, f32::max)
+        };
+        assert!(lightest(true) > 0.0 && lightest(false) > 0.0);
+    }
+
+    #[test]
+    fn a_degenerate_face_draws_nothing() {
+        let mut built = built();
+        built.brushed.mesh.faces.iter_mut().for_each(|f| f.points.truncate(2));
+        let (tris, lines) = draft_vertices(&built);
+        assert!(tris.is_empty() && lines.is_empty());
+    }
 }

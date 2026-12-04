@@ -122,6 +122,41 @@ impl App {
                 _ => {}
             }
         }
+        // A brush picked in the World or the Outline: a hop to its node, as a
+        // placement's. Cleared, the bench goes back to the scenario.
+        let picked = self.blockout.on.then(|| self.blockout.selected.clone()).flatten();
+        if picked != self.frame.blockout_seen {
+            self.frame.blockout_seen = picked.clone();
+            match (picked, self.blockout.map().map(str::to_owned), places::here_map(self)) {
+                (Some(id), Some(package), Some(map)) => {
+                    let address = super::super::blockout_bench::address(&package, &id);
+                    let showing = self.frame.chain.current().map(|l| &l.address);
+                    if showing != Some(&address) {
+                        let from = self.scenario_link();
+                        self.frame.chain.restore(from);
+                        self.frame.chain.hop(Link {
+                            address: address.clone(),
+                            lens: "primary".into(),
+                            selection: None,
+                            scope: Scope::Level(map),
+                        });
+                    }
+                    self.frame.synced = Some(address);
+                }
+                (None, ..) => {
+                    let brush = self
+                        .frame
+                        .chain
+                        .current()
+                        .is_some_and(|l| matches!(&l.address, Address::Other { kind, .. } if kind == "brush"));
+                    if brush {
+                        let to = self.scenario_link();
+                        self.frame.chain.restore(to);
+                    }
+                }
+                _ => {}
+            }
+        }
         // The link in front brought the app to it, once per arrival.
         let current = self.frame.chain.current().map(|l| l.address.clone());
         if current == self.frame.synced {
@@ -144,6 +179,13 @@ impl App {
                 if let Some(states) = states {
                     let state = states.first().cloned().unwrap_or_default();
                     self.dispatch(crate::app::Action::UiPick(crate::app::Pick::Native { screen: name, state }));
+                }
+            }
+            // A hop to a brush picks it.
+            Some(Address::Other { kind, rest }) if kind == "brush" => {
+                if let Some((_, id)) = super::super::blockout_bench::parse(&rest) {
+                    self.frame.blockout_seen = Some(id.to_owned());
+                    self.blockout_pick(id);
                 }
             }
             Some(Address::Other { kind, rest }) if kind == "place" => {

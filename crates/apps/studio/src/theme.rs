@@ -265,6 +265,7 @@ pub fn layer_color(id: scenario_edit::layers::LayerId) -> [f32; 3] {
         LayerId::Playtest(layer) => playtest_color(layer),
         LayerId::Halo1 => [1.0, 0.55, 0.15],
         LayerId::Live => [0.42, 0.8, 0.55],
+        LayerId::Blockout => [0.55, 0.62, 0.50],
     }
 }
 
