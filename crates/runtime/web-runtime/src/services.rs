@@ -693,9 +693,12 @@ mod enabled {
 
     /// The game's Live client, as `h2 play --live` makes it
     /// (`game::live_glue::install_configured`): signed in to `live.server`
-    /// as the page's accounts, over the page's network (`crate::net`), at
-    /// 127.0.0.1:3074 as a native host with no LAN address is. The XNet
-    /// random source is the page's seed.
+    /// as the page's accounts, held in memory (`crate::page_accounts`),
+    /// over the page's network (`crate::net`), at 127.0.0.1:3074 as a
+    /// native host with no LAN address is. Sign-in lists "New Account"
+    /// beside them, as the app builds do: an account made or recovered
+    /// there goes back to the page (`h2rt_live_account`). The XNet random
+    /// source is the page's seed.
     fn install_live(
         rt: &Arc<Runtime>,
         k: &kernel::Kernel,
@@ -705,9 +708,9 @@ mod enabled {
         let config = live_hle::LiveConfig {
             enabled: true,
             accounts_path: None,
-            accounts_json: (!live.accounts.is_empty()).then(|| live_hle::AccountsJson(live.accounts.clone())),
+            accounts_json: Some(crate::page_accounts::accounts(&live.accounts)),
             server_url: Some(live.server.clone()),
-            offer_new_account: false,
+            offer_new_account: true,
         };
         let network = live_hle::NetworkConfig::new(std::net::SocketAddrV4::new(std::net::Ipv4Addr::LOCALHOST, 3074));
         game::live_glue::install_configured(rt, k, &config, Some(network), None, None).map_err(|e| format!("live: {e:#}"))

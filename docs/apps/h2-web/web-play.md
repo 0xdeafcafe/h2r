@@ -416,13 +416,26 @@ options (`live`, `live_accounts`, `live_seed`;
 | Option | Value |
 |---|---|
 | `live` | `location.origin` |
-| `live_accounts` | the account signed in for that origin (`h2live.active` in localStorage, the record in IndexedDB `h2live`, `web/src/state/identity.ts`) as the accounts file `h2` reads (`accountsFile`, `web/src/state/account.ts`), in hex; left out when no one is signed in, and the game then lists no account |
+| `live_accounts` | the account signed in for that origin (`h2live.active` in localStorage, the record in IndexedDB `h2live`, `web/src/state/identity.ts`) as the accounts file `h2` reads (`accountsFile`, `web/src/state/account.ts`), in hex; left out when no one is signed in, and the game then lists only "New Account" |
 | `live_seed` | 32 bytes from `crypto.getRandomValues`, in hex: XNet's random source |
 
 `LiftedGame.tsx` reads them as it starts the worker. The runtime installs
 the Live client with them (`services::install_live`), and the game signs in
 through the page's network ([web-network.md](../../runtime/web-runtime/web-network.md)): each request a synchronous one in the game's worker, so a
 frame waits for its round trip.
+
+**An account made in game.** The game's sign-in lists "New Account" beside
+the page's account ([live-client-hle-offline.md](../../live/live-hle/live-client-hle-offline.md),
+"A new account in game"). An account the visitor makes there, or recovers
+with its code, is saved into the accounts the game holds in memory, so it
+signs in at once. After each step the worker asks for such accounts
+(`h2rt_live_account`, `web_runtime::page_accounts::take`) and posts each
+batch to the page as `{ kind: "account", file }`, the accounts file `h2`
+reads. `LiftedGame.tsx` reads it into the site's records
+(`accountsFromFile`, `web/src/halo2/gameLive.ts`) and keeps each as the
+site's own sign-up does (`identity.add`: saved in IndexedDB `h2live` and
+signed in for its server), so the site and the next game start sign in as
+it. The file holds the private key; neither side logs it.
 
 Sign-in, presence, friends, messages, invites, stats, the message of the
 day, the hopper files and session lists go over HTTP and need nothing more

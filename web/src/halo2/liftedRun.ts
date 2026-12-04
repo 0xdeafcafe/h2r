@@ -96,6 +96,8 @@ export type GameReply =
   | { kind: "picture"; frame: ImageBitmap }
   /** The first frame drawn at the size the page last sent (`size`), or at once when the canvas has it already: the canvas is ready to show. */
   | { kind: "sized"; width: number; height: number }
+  /** Live accounts made or recovered in the game's own sign-in, as an accounts file (`h2rt_live_account`; ./gameLive.ts `accountsFromFile`): the page keeps them and signs in as the newest. Holds private keys: never logged. */
+  | { kind: "account"; file: string }
   /** A WebRTC link's message for the page, which owns the RTCPeerConnection (./rtcPage.ts): a worker has none. */
   | { kind: "rtc"; msg: RtcToPage };
 
