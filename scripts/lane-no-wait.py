@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """PreToolUse hook: lane agents never wait.
 
-A lane (a subagent, or any agent in a `.claude/worktrees/<lane>` worktree
-other than the coordinator's) writes code and reports. It does not start
+A lane (a subagent) writes code and reports. It does not start
 background work and then sit idle for the notification, poll, sleep, or
 watch: each wake-up reloads its whole context, and the coordinator
 compiles and runs everything in one batch anyway.
@@ -23,16 +22,13 @@ Allowed in a lane, alone in its command (`ALLOWED`):
 - `cargo xtask test -p <crate>... -E '<filter>'`: the lane's own tests,
   by filter (a run with no `-E` filter is refused).
 
-The coordinator's worktree is named in COORDINATOR_WORKTREES; the main
-checkout is never a lane. Exit 2 blocks the call and shows the reason.
+A main session is never a lane. Exit 2 blocks the call and shows the reason.
 """
 
 import json
 import os
 import re
 import sys
-
-COORDINATOR_WORKTREES = {"d3d-frame-tail", "coord-integ", "6e6d380b"}
 
 BUILD = re.compile(
     r"(?:^|[;&|(\n]|\$\()\s*(?:\w+=\S*\s+)*(?:rtk\s+(?:proxy\s+)?)?"
@@ -98,11 +94,11 @@ REASON = (
 
 
 def is_lane(data: dict) -> bool:
-    if data.get("agent_id") or data.get("agent_type"):
-        return True
-    cwd = data.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR", "")
-    m = re.search(r"/\.claude/worktrees/([^/]+)", cwd)
-    return bool(m) and m.group(1) not in COORDINATOR_WORKTREES
+    # Only a subagent is a lane: Claude Code names it in the hook's input.
+    # A main session is never one, whatever worktree it runs in (a
+    # coordinator in `.claude/worktrees/<name>` was refused builds, runs
+    # and waits it needed).
+    return bool(data.get("agent_id") or data.get("agent_type"))
 
 
 def main() -> int:
