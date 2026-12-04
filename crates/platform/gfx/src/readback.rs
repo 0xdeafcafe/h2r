@@ -117,6 +117,12 @@ impl PipelinedReader {
     /// Reads in flight at once.
     pub const RING: usize = 3;
 
+    /// Whether a new read would be dropped. Producers that prepare their own
+    /// GPU copy sources can use this before submitting that work.
+    pub fn is_full(&self) -> bool {
+        self.in_flight.load(std::sync::atomic::Ordering::Acquire) >= Self::RING
+    }
+
     pub fn new(device: wgpu::Device) -> Self {
         use std::sync::{Arc, Mutex, atomic::AtomicUsize, mpsc};
         let (jobs, inbox) = mpsc::channel::<PipelinedJob>();
@@ -305,7 +311,9 @@ mod pipelined_tests {
     fn a_read_with_the_ring_full_is_answered_with_an_error() {
         let Ok(ctx) = GfxContext::headless() else { return };
         let reader = PipelinedReader::new(ctx.device.clone());
+        assert!(!reader.is_full());
         reader.in_flight.store(PipelinedReader::RING, std::sync::atomic::Ordering::Relaxed);
+        assert!(reader.is_full());
         let t = texture(&ctx, (4, 4), 9);
         let (tx, rx) = mpsc::channel();
         reader.start(&ctx, &t, wgpu::TextureAspect::All, 4, (4, 4), Box::new(move |r| tx.send(r).unwrap()));

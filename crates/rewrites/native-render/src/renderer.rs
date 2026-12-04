@@ -398,6 +398,12 @@ impl Renderer {
     /// is told which it got.
     pub fn read_eyes_async(&mut self, answer: crate::stage::EyeAnswer, want: crate::stage::EyeFormat) {
         use crate::stage::EyeFormat;
+        if self.eyes_ready()
+            && self.eyes_reader.as_ref().is_some_and(gfx::readback::PipelinedReader::is_full)
+        {
+            answer(Err("the readback ring is full".into()), want);
+            return;
+        }
         let Some(size) = self.compose_eyes() else {
             answer(Err("the last draw was not the immersive one".into()), EyeFormat::Rgba);
             return;

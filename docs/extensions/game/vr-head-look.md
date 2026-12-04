@@ -620,7 +620,7 @@ game's rate (50 ms at 20 fps), so the design keeps none in a queue.
 | Stage | Where | Frames held |
 |---|---|---|
 | Pose to the next draw | the renderer latches the pose at the start of each draw (`native_render::immersive::latch_for_draw`); a post that lands mid-draw waits for the next | up to one draw, average half |
-| Readback | `Renderer::read_eyes_async` queues the copy behind the draw and returns; a `gfx-readback` worker (`gfx::readback::PipelinedReader`, a ring of 3 staging buffers) waits for that one submission and answers, so the render thread never waits for the GPU. A full ring answers an error and the frame is dropped | 0 (the render thread does not stall) |
+| Readback | `Renderer::read_eyes_async` queues the copy behind the draw. A `gfx-readback` worker (`gfx::readback::PipelinedReader`, 3 staging buffers) waits for the submission and answers. When all staging buffers are busy, the renderer drops the read before composing the eyes or converting to NV12 | 0 (the render thread does not stall) |
 | Encoder inbox | one slot (`head_eyes::encoder::Inbox`): a frame the encoder thread has not taken yet is replaced by the newer one, never queued behind it | 0 (the newest wins) |
 | ffmpeg and VideoToolbox | `-flags +low_delay` and `-max_ref_frames 1`; without low delay the sidecar holds about 4 frames between stdin and stdout | 0 (4 without the flag) |
 | Unit end | the immersive FFmpeg sidecar sends each encoded packet's length on a control pipe, then the Annex-B bytes on stdout. The reader sends the picture as soon as all of its bytes arrive (`head_eyes::packet_pipe`) | 0 |
