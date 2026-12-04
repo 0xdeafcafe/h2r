@@ -985,12 +985,18 @@ pub fn stipple_wgsl(program: &MaterialProgram) -> Result<String, String> {
 /// pixel half).
 pub fn stipple_module(module: &str, program: &MaterialProgram) -> Result<String, String> {
     use shaders::psh::{PixelOptions, translate_with_default_final_uniform as translate};
-    let plain = translate(&program.def, &program.pixel_options);
+    // A stereo program's fragment is `xps_fragment` under thin `fs_main`
+    // ([`crate::program::stereo_fragment`]): its module ends with that split.
+    let split = |body: String| match program.stereo_entry {
+        Some(_) => crate::program::stereo_fragment(&body).map_or(body, |(mono, _)| mono),
+        None => body,
+    };
+    let plain = split(translate(&program.def, &program.pixel_options).body);
     let head = module
-        .strip_suffix(plain.body.as_str())
+        .strip_suffix(plain.as_str())
         .ok_or("the module does not end with its pixel shader")?;
-    let stippled = translate(&program.def, &PixelOptions { stipple: true, ..program.pixel_options });
-    Ok(format!("{head}{}", stippled.body))
+    let stippled = split(translate(&program.def, &PixelOptions { stipple: true, ..program.pixel_options }).body);
+    Ok(format!("{head}{stippled}"))
 }
 
 /// [`compile_object_stages`] for an object pass: with
@@ -2176,7 +2182,7 @@ pub(crate) mod tests {
         shaders::validate(&stippled).unwrap_or_else(|e| panic!("{e:?}"));
         assert!(!p.wgsl.contains("xps.stipple["), "the compiled module has no stipple test");
         assert!(stippled.contains("xps.stipple["), "the variant reads the rows");
-        let vertex = p.wgsl.find("fn fs_main").unwrap();
+        let vertex = p.wgsl.find("fn xps_fragment").or_else(|| p.wgsl.find("fn fs_main")).unwrap();
         assert_eq!(stippled[..vertex], p.wgsl[..vertex], "the vertex half is the module's own");
         let edited = MaterialProgram { wgsl: format!("{}// edited", p.wgsl), ..p };
         assert!(stipple_wgsl(&edited).is_err(), "a module not ending with its pixel shader is refused");
@@ -2188,8 +2194,12 @@ pub(crate) mod tests {
     #[test]
     fn another_module_over_the_same_pixel_shader_takes_the_stipple_half() {
         let p = frame_pass(3).program;
-        let pixel = shaders::psh::translate_with_default_final_uniform(&p.def, &p.pixel_options);
-        let other = format!("// another vertex half\n{}", pixel.body);
+        let pixel = shaders::psh::translate_with_default_final_uniform(&p.def, &p.pixel_options).body;
+        let pixel = match p.stereo_entry {
+            Some(_) => crate::program::stereo_fragment(&pixel).map_or(pixel, |(mono, _)| mono),
+            None => pixel,
+        };
+        let other = format!("// another vertex half\n{pixel}");
         let stippled = stipple_module(&other, &p).unwrap();
         assert!(stippled.starts_with("// another vertex half\n"), "its own vertex half is kept");
         assert!(stippled.contains("xps.stipple["));
