@@ -35,6 +35,7 @@ pub mod map_cards;
 pub mod map_pack;
 pub mod blockout;
 pub mod blockout_bench;
+pub mod blockout_tools;
 pub mod bsp_areas;
 pub mod mesh_tool;
 pub mod modeling;
