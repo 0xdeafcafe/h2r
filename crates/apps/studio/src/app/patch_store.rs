@@ -36,6 +36,15 @@ pub struct PatchState {
     pub shown: usize,
     /// The maps picker while it is open.
     pub picker: Option<PickerOpen>,
+    /// Patches `(package, id)` whose change the running game does not have
+    /// until its map is reloaded: a toggle, or a write that is `reload`.
+    /// Cleared by [`App::map_reloaded`].
+    pub waiting: BTreeMap<(String, String), &'static str>,
+    /// An archive read and waiting for **Import** (`app::package_stack`).
+    pub import: Option<super::package_stack::ImportOpen>,
+    /// The write target's name as the bar draws it, read again when a
+    /// package was written (`App::write_target_name`).
+    target_name: std::cell::RefCell<Option<(u64, String)>>,
 }
 
 impl PatchState {
@@ -235,6 +244,21 @@ impl App {
             .unwrap_or_else(|| SCRATCH.to_owned())
     }
 
+    /// [`Self::patch_package`] for the bar's every frame: read again only
+    /// when a package or the target was written.
+    pub fn write_target_name(&self) -> String {
+        let rev = self.package_sets.rev();
+        let mut slot = self.patch_state.target_name.borrow_mut();
+        if let Some((r, n)) = slot.as_ref()
+            && *r == rev
+        {
+            return n.clone();
+        }
+        let name = self.patch_package(None);
+        *slot = Some((rev, name.clone()));
+        name
+    }
+
     /// The patches of package `pkg`.
     pub fn patches_read(&self, pkg: &str) -> Result<Vec<Patch>, String> {
         package_doc::read_patches(&self.data_root(), pkg).map_err(|e| e.to_string())
@@ -243,6 +267,7 @@ impl App {
     /// Write `list` to package `pkg` with what it lowers to (`scratch` is
     /// made when it is not there), and answer the build receipt.
     pub fn patches_write(&mut self, pkg: &str, list: &[Patch]) -> Result<Receipt, String> {
+        let before = self.patches_read(pkg).unwrap_or_default();
         let (world, tree) = self.patch_world(list);
         let mut guard = self.guard_for(tree);
         let (lowered, receipt) = patches::lower(list, &world, &mut *guard)?;
@@ -253,7 +278,49 @@ impl App {
         }
         package_doc::put_patches(&data, pkg, list, &lowered).map_err(|e| e.to_string())?;
         self.packages_changed();
+        self.note_waiting(pkg, &before, list);
         Ok(receipt)
+    }
+
+    /// The changes the running game does not have until its map is
+    /// reloaded: a patch turned on or off (its class says whether the game
+    /// could take the value without a reload), and a patch that is new or
+    /// changed or one that left, when its op is `reload`.
+    fn note_waiting(&mut self, pkg: &str, before: &[Patch], list: &[Patch]) {
+        let same = |a: &Patch, b: &Patch| {
+            serde_json::to_string(a).ok() == serde_json::to_string(b).ok()
+        };
+        for p in list {
+            let held = before.iter().find(|b| b.id == p.id);
+            if held.is_some_and(|b| same(b, p)) {
+                continue;
+            }
+            let toggled = held.is_some_and(|b| b.on != p.on);
+            if toggled || p.effect() == "reload" {
+                self.patch_state
+                    .waiting
+                    .insert((pkg.to_owned(), p.id.clone()), p.effect());
+            }
+        }
+        for b in before {
+            if !list.iter().any(|p| p.id == b.id) && b.on && b.effect() == "reload" {
+                self.patch_state
+                    .waiting
+                    .insert((pkg.to_owned(), b.id.clone()), "reload");
+            }
+        }
+    }
+
+    /// The patch list of an archive over the tree's maps, before it is
+    /// written: what each map would get (applies, skipped by a guard, lacks
+    /// the tag) and whether the tree was there to say.
+    pub fn patch_preflight(
+        &mut self,
+        list: &[Patch],
+    ) -> Result<(patches::Preflight, bool), String> {
+        let (world, tree) = self.patch_world(list);
+        let mut guard = self.guard_for(tree);
+        patches::preflight(list, &world, &mut *guard).map(|p| (p, tree))
     }
 
     /// Change package `pkg`'s patches with `f` and write them: one path for

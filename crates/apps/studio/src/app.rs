@@ -60,6 +60,7 @@ pub mod links;
 pub mod edit_lines;
 mod doc_save;
 pub mod edit_target;
+pub mod package_stack;
 pub mod patch_store;
 pub mod mods;
 pub mod package_doc;
@@ -1047,7 +1048,7 @@ impl App {
         } else if let Some(dir) = self.session.package_dir() {
             SaveTarget::Package(self.session.maps_dir().join(dir))
         } else {
-            SaveTarget::EditTarget(self.edit_target())
+            SaveTarget::EditTarget(Some(self.patch_package(None)))
         }
     }
 

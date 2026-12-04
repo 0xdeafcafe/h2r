@@ -221,7 +221,7 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
             method,
             m::PACKAGE_NEW | m::PACKAGE_SET | m::PACKAGE_PATCH_ADD | m::PACKAGE_ITEM_ADD | m::PACKAGE_ITEM_SET
                 | m::PACKAGE_ITEM_REMOVE | m::PACKAGE_TARGET | m::PACKAGE_ENABLE | m::PACKAGE_ORDER
-                | m::PACKAGE_CHECK
+                | m::PACKAGE_CHECK | m::PACKAGE_MOVE | m::PACKAGE_IMPORT
         )
     {
         app.refresh_package_document();
@@ -276,14 +276,40 @@ fn handle(app: &mut App, method: &str, p: &P) -> Reply {
             doc::item_remove(&data, &id, p.usize("index")?).map_err(refuse)
         }
         m::PACKAGE_TARGET => {
-            doc::edit_target(&data, p.opt_str("id")?, p.bool("clear")?).map_err(refuse)
+            let r = doc::edit_target(&data, p.opt_str("id")?, p.bool("clear")?).map_err(refuse);
+            app.packages_changed();
+            r
         }
         m::PACKAGE_ENABLE => {
             let on = p
                 .get("on")
                 .and_then(Value::as_bool)
                 .ok_or_else(|| err(code::INVALID_PARAMS, "on is true or false"))?;
-            doc::enable(&data, p.str("id")?, on).map_err(refuse)
+            let id = p.str("id")?;
+            let mut v = doc::enable(&data, id, on).map_err(refuse)?;
+            app.packages_changed();
+            v["effect"] = app.changed_package(id);
+            Ok(v)
+        }
+        m::PACKAGE_MOVE => {
+            let by = p
+                .get("by")
+                .and_then(Value::as_i64)
+                .and_then(|n| i32::try_from(n).ok())
+                .ok_or_else(|| err(code::INVALID_PARAMS, "by is a whole number of places"))?;
+            app.stack_move(p.str("id")?, by).map_err(|e| err(code::REFUSED, e))
+        }
+        m::PACKAGE_STACK => Ok(app.stack_json()),
+        m::PACKAGE_IMPORT_CHECK => app
+            .import_read(std::path::Path::new(p.str("path")?))
+            .map_err(|e| err(code::REFUSED, e)),
+        m::PACKAGE_IMPORT => {
+            if let Some(path) = p.opt_str("path")? {
+                app.import_read(std::path::Path::new(path))
+                    .map_err(|e| err(code::REFUSED, e))?;
+            }
+            let replace = p.get("replace").and_then(Value::as_bool).unwrap_or(false);
+            app.import_apply(replace).map_err(|e| err(code::REFUSED, e))
         }
         m::PACKAGE_ORDER => {
             let ids: Vec<String> = p
@@ -312,6 +338,13 @@ fn handle(app: &mut App, method: &str, p: &P) -> Reply {
         m::PACKAGE_EXPORT => {
             let out = std::path::Path::new(p.str("out")?);
             super::docs::outside_git(out)?;
+            if out.extension().is_some_and(|x| x.eq_ignore_ascii_case(::workspace::h2pkg::EXT)) {
+                let id = p.str("id")?;
+                let path = app.export_h2pkg(id, Some(out)).map_err(|e| err(code::REFUSED, e))?;
+                let read = std::fs::read(&path).unwrap_or_default();
+                let files = ::workspace::h2pkg::unpack(&read).map_or(0, |f| f.len());
+                return Ok(json!({"id": id, "out": path, "files": files, "bytes": read.len()}));
+            }
             doc::export(&data, &app.tags_root(), p.str("id")?, out).map_err(refuse)
         }
         _ => Err(err(code::METHOD_NOT_FOUND, format!("no method {method}"))),

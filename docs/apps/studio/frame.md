@@ -12,7 +12,7 @@ adds a link; nothing closes.
 
 | Part | Scope | State |
 |---|---|---|
-| Global bar | global | the bar's destinations, the edit target and the game link as before; `chain.get` `global` names the edit target and the game |
+| Global bar | global | the bar's destinations, **Writes to**, **Packages**, the changes that wait on a reload and the game link; `chain.get` `global` names the write target, the waiting count and the game |
 | Chain | your path | the third row of the bar (`ui/chain_row.rs`) |
 | Here, Bench, Drawer | level, one asset, global | today's panels; they become Bench lenses and the Drawer when the per-surface layouts go |
 
@@ -128,3 +128,21 @@ target's patches with an on box, the op, the effect, the count over the
 maps, a maps picker that shows the counts of each scope before one is
 chosen, and Revert. The patch model is in
 [tag-workspace.md](../../tools/workspace/tag-workspace.md#patches).
+
+## The package stack
+
+The global bar (`ui/package_bar.rs`) carries the package part of the frame:
+
+| Control | Does |
+|---|---|
+| **Writes to `<package>`** | names the package every edit is written to. With none chosen it is the local package `scratch`, made on the first write; nothing asks first. The menu lists the local packages, `scratch (default)` and **New package...** |
+| **Packages (n on)** | the stack in load order: a box per package (`core` and `ui` are always on), Up and Down, Export, how many of its patches are on, and which fields it overrides or is overridden in (the later package wins). **Import...** reads a `.h2pkg` |
+| N changes wait on a reload | a package or patch turned on or off, or a patch whose op is `reload`, is not in the running game until its map is read again. **Reload map** reads it again and clears the count; it is off with no paired game |
+| Import dialog | the archive's preflight, before anything is written: patches that apply, are skipped by their guard or lack their tag over this tree's maps, what it requires that is missing, and whether it replaces a package. **Import** writes it off in the set; it runs once ticked |
+
+A toggle rebuilds only the maps the package's patches reach
+(`App::changed_package`). `package.stack`, `package.move`,
+`package.import.check` and `package.import` do the same without the window;
+see [agent-api-workspace.md](agent-api/agent-api-workspace.md#packages).
+The state is `app/package_stack.rs`; a patch toggle made in the Patches
+window waits the same way (`App::patches_write`).
