@@ -129,9 +129,16 @@ fn keys_follow_the_tag_path_scheme() {
             "halo1\\invented\\c.weap"
         ]
     );
+    // Halo 1 paths are case-insensitive: one key whatever the spelling.
+    let mut t = tree(&b);
+    t.tags[0].0 = "Invented\\Upper_permutation_0_Base".into();
+    assert_eq!(
+        tree_keys(&t).unwrap()[0].to_string(),
+        "halo1\\invented\\upper_permutation_0_base.mode"
+    );
     // A name that is no Halo 1 path is the store's named error.
     let mut t = tree(&b);
-    t.tags[0].0 = "Invented\\Upper".into();
+    t.tags[0].0 = "invented/slash".into();
     assert!(matches!(
         tree_keys(&t),
         Err(Error::Store(h1store::Error::BadPath { .. }))
@@ -324,4 +331,50 @@ impl Templates for Fixed {
     fn hash(&mut self, _: &TagKey) -> Result<Option<[u8; 32]>> {
         Ok(Some([1; 32]))
     }
+}
+
+/// A graph with no nodes of its own is stored with the object that
+/// animates it (the asset stage cannot convert it without that model's
+/// skeleton); a model of the tree stays the asset stage's.
+#[test]
+fn a_nodeless_graph_is_stored_by_the_object_stage() {
+    use h1map::testing::{Spec, build_with_extra_tags};
+    let name = "Vehicles\\Warthog\\Warthog";
+    let f = build_with_extra_tags(
+        &Opts::default(),
+        vec![Spec {
+            group: b"antr",
+            parent: None,
+            name,
+            data: Some(vec![0; 0x100]),
+        }],
+    );
+    let h = H1Map::from_decompressed(f.file).unwrap();
+    let b = base();
+    let tree = Tree {
+        tags: vec![
+            (name.into(), converted(b"jmad", |_| {})),
+            (name.into(), converted(b"mode", |_| {})),
+        ],
+        ..Tree::default()
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path()).unwrap();
+    let report = put_tree(
+        &h,
+        &b,
+        &mut Fixed,
+        &mut store,
+        &src(h1store::SourceKind::Disc, "mapx"),
+        &[],
+        &[],
+        tree,
+    )
+    .unwrap();
+    let stored: Vec<String> = report.tags.iter().map(|(k, _)| k.to_string()).collect();
+    assert_eq!(stored, ["halo1\\vehicles\\warthog\\warthog.jmad"]);
+    assert_eq!(
+        report.assets.iter().map(|k| k.to_string()).collect::<Vec<_>>(),
+        ["halo1\\vehicles\\warthog\\warthog.mode"]
+    );
 }

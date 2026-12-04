@@ -1,6 +1,8 @@
 //! Keys of the `halo1\` prefix ("Tag paths").
 //!
-//! The path is Halo 1's own, lower case, as the source map names it.
+//! Halo 1 tag paths are case-insensitive, so a key holds the path lower
+//! case: [`key`] and [`part`] fold it, in this one place. The path as the
+//! source map spells it stays with the caller, for display.
 
 use map::FourCC;
 use tags::repo::TagKey;
@@ -13,7 +15,10 @@ pub const PREFIX: &str = "halo1\\";
 /// The key of Halo 1 tag `path` converted to Halo 2 group `group`.
 pub fn key(group: FourCC, path: &str) -> Result<TagKey> {
     check(path)?;
-    Ok(TagKey::new(group, format!("{PREFIX}{path}")))
+    Ok(TagKey::new(
+        group,
+        format!("{PREFIX}{}", path.to_ascii_lowercase()),
+    ))
 }
 
 /// The key of one of several tags of one group a source tag gives:
@@ -21,7 +26,10 @@ pub fn key(group: FourCC, path: &str) -> Result<TagKey> {
 pub fn part(group: FourCC, path: &str, part: &str) -> Result<TagKey> {
     check(path)?;
     check(part)?;
-    Ok(TagKey::new(group, format!("{PREFIX}{path}\\{part}")))
+    Ok(TagKey::new(
+        group,
+        format!("{PREFIX}{}\\{}", path.to_ascii_lowercase(), part.to_ascii_lowercase()),
+    ))
 }
 
 /// Whether the key is under `halo1\`.
@@ -44,14 +52,11 @@ fn check(path: &str) -> Result<()> {
     if path.is_empty() {
         return bad("empty");
     }
-    if path.starts_with(PREFIX) {
+    if path.to_ascii_lowercase().starts_with(PREFIX) {
         return bad("already has the halo1\\ prefix");
     }
     if path.contains(['/', '\t', '\n']) {
         return bad("separators are backslashes; no tabs or newlines");
-    }
-    if path != path.to_ascii_lowercase() {
-        return bad("not lower case");
     }
     if path.split('\\').any(|p| p.is_empty() || p == "." || p == "..") {
         return bad("empty or dot segment");

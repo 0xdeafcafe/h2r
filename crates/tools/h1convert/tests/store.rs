@@ -209,6 +209,33 @@ fn sounds_lens_and_the_named_errors() {
     assert!(e.to_string().contains("senv"), "{e}");
 }
 
+/// Two tags that give nothing are not errors: a shader Halo 1 draws as
+/// nothing makes no `shad`, and a graph with no nodes of its own is left to
+/// the object that animates it (it needs that model's skeleton).
+#[test]
+fn a_shader_that_draws_nothing_and_a_nodeless_graph_are_not_errors() {
+    let names = ["Levels\\Test\\Tiny\\Shaders\\Glass Tint", "Vehicles\\Warthog\\Warthog"];
+    let fixture = build_with_extra_tags(
+        &Default::default(),
+        vec![spec(b"sotr", names[0], 0x100), spec(b"antr", names[1], 0x100)],
+    );
+    let map = H1Map::from_decompressed(fixture.file).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path()).unwrap();
+    let src = source("tiny");
+    let mut ctx = Ctx {
+        store: &mut store,
+        source: &src,
+        map: &map,
+    };
+    let env = Env::new(&ctx, StoreTemplates::default()).unwrap();
+    for name in names {
+        let put = to_store(&mut ctx, by_name(&map, name), &env).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(put.is_empty(), "{name}: no tag is made");
+    }
+    assert!(store.errors_in("tiny").is_empty(), "{:?}", store.errors_in("tiny"));
+}
+
 // ---- the owner's maps ---------------------------------------------------
 
 /// Converts every tag of `map` the slice handles. Returns the outcomes by

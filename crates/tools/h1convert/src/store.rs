@@ -6,7 +6,7 @@
 //! | `bitm` | `h1_assets::bitmaps::store::to_store` | `.bitm` |
 //! | `snd!`, `lsnd`, `snde` | `h1_assets::sounds::store` | `.snd!`, `.lsnd`, `.snde` |
 //! | `mode` | `h1_assets::models::store::model_to_store` | `.mode` |
-//! | `antr` | `h1_assets::models::store::graph_to_store` | `.jmad` |
+//! | `antr` | `h1_assets::models::store::graph_to_store` (a graph with no nodes of its own: the object stage, `h1objects::to_store`) | `.jmad` |
 //! | `sky ` | `h1_assets::sky::store::to_store` | `.sky ` |
 //! | `ustr`, `hmt ` | `h1_assets::text::store` | `.unic` |
 //! | `lens` | [`crate::lens::to_store`] | `.lens` |
@@ -86,12 +86,21 @@ fn convert(ctx: &mut Ctx<'_>, tag: &Tag, env: &Env) -> Result<Vec<Stored>> {
             tag,
             env.sky.models.contains(&tag.id),
         )?],
-        "antr" => vec![models::store::graph_to_store(
-            ctx,
-            tag,
-            None,
-            &models::jmad::GraphOptions::default(),
-        )?],
+        "antr" => {
+            // A graph with no nodes of its own takes its skeleton (and a
+            // vehicle's mass point markers) from the object that animates
+            // it: `h1objects::to_store` converts and stores it, with that
+            // object. It is not an error here, and no Halo 2 tag stands in.
+            if models::graph_needs_skeleton(ctx.map, tag).map_err(|e| ctx.fail(tag, e))? {
+                return Ok(Vec::new());
+            }
+            vec![models::store::graph_to_store(
+                ctx,
+                tag,
+                None,
+                &models::jmad::GraphOptions::default(),
+            )?]
+        }
         "sky " => vec![sky::store::to_store(ctx, tag)?],
         "ustr" => vec![text::store::ustr_to_store(ctx, tag)?],
         "hmt " => vec![text::store::hmt_to_store(ctx, tag)?],

@@ -604,9 +604,7 @@ impl Cx<'_> {
         };
         let store = &*self.store;
         let held = |k: &TagKey| !store.entries(k).is_empty() || store.is_errored(k);
-        let tags = match h1convert::level::to_loose(&set, &|k| {
-            matches!(&k.group.0, b"bitm" | b"unic") && !held(k)
-        }) {
+        let tags = match h1convert::level::to_loose(&set, &|k| level_made(k, held(k))) {
             Ok(t) => t,
             Err(e) => return self.refuse(&stem, Some(&scenario_key), e.to_string()),
         };
@@ -712,6 +710,16 @@ impl Cx<'_> {
         }
         LevelResult::Refused(vec![text])
     }
+}
+
+/// Whether a tag the level conversion built is put with the level: the
+/// bitmaps and text only this level has, and the shaders the asset stage
+/// leaves to the structure they are drawn on (a layout whose stem the build
+/// generates: the glass's clear stem, the terrain's detail program), with
+/// the generated stems and passes they name. `held`: the store has the key
+/// (or its error) already, so an asset converter made it.
+fn level_made(k: &TagKey, held: bool) -> bool {
+    !held && matches!(&k.group.0, b"bitm" | b"unic" | b"shad" | b"stem" | b"spas")
 }
 
 fn note_variant(variants: &mut BTreeMap<TagKey, String>, k: &TagKey, out: &Outcome) {

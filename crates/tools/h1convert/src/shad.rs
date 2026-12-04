@@ -3350,10 +3350,11 @@ impl Library {
 /// ([`Library::for_store`]). Returns the shader and any derived bitmap it
 /// needed ([`crate::textures::bind_to_store`]).
 ///
-/// Named errors: a shader Halo 1 draws as nothing has no `shad`; a layout
-/// whose stem the build generates (the terrain's detail program, the
-/// glass's clear stem) is converted with the structure it is drawn on
-/// (`Library::build_surface` writes the stem into the set).
+/// A shader Halo 1 draws as nothing has no `shad`, and a layout whose stem
+/// the build generates (the terrain's detail program, the glass's clear
+/// stem) is converted with the structure it is drawn on
+/// (`Library::build_surface` writes the stem into the set): neither gives
+/// a tag here, and neither is an error.
 pub fn to_store(
     ctx: &mut h1_assets::store::Ctx<'_>,
     tag: &h1map::Tag,
@@ -3361,7 +3362,9 @@ pub fn to_store(
 ) -> h1_assets::store::Result<Vec<h1_assets::store::Stored>> {
     let key = ctx.key(tag, b"shad")?;
     if crate::sky_shaders::draws_nothing(ctx.map, tag) {
-        return Err(ctx.fail(tag, "Halo 1 draws nothing (no stage has a map): no shad is made"));
+        // Not an error: no `shad` is made, and a level drops the meshes
+        // that use it (`textures::drop_no_draw_meshes`).
+        return Ok(Vec::new());
     }
     let s = read_h1(ctx.map, tag).ok_or_else(|| {
         ctx.fail(
@@ -3370,10 +3373,11 @@ pub fn to_store(
         )
     })?;
     if s.layout.stem == program::glass::CLEAR.stem || uses_detail_program(s.layout, &s.extras) {
-        return Err(ctx.fail(
-            tag,
-            format!("layout {} needs a stem the structure build generates", s.layout.stem),
-        ));
+        // The stem is generated with the structure the shader is drawn on
+        // (`Library::build_surface` writes it into the level's set): the
+        // level puts this `shad` and its stems (`h1_store_import`), so no
+        // tag is made here, and none is an error.
+        return Ok(Vec::new());
     }
     let mut refs = h1store::Refs::new();
     let library = Library::for_store(&mut refs, templates);

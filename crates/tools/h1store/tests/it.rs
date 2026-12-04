@@ -80,7 +80,16 @@ fn keys_follow_the_tag_path_table() {
     assert_eq!(p.path, "halo1\\vehicles\\x\\x\\lod1");
     // The same path in two groups is two keys: one file per group.
     assert_ne!(key::key(g(b"mode"), "a\\b").unwrap(), key::key(g(b"coll"), "a\\b").unwrap());
-    for bad in ["", "A\\b", "a/b", "halo1\\a", "a\\\\b", "a\\..\\b", "a\tb"] {
+    // Halo 1 paths are case-insensitive: one key whatever the spelling.
+    assert_eq!(
+        key::key(g(b"shad"), "Characters\\Grunt\\grunt torso_permutation_0_Base").unwrap(),
+        key::key(g(b"shad"), "characters\\grunt\\grunt torso_permutation_0_base").unwrap()
+    );
+    assert_eq!(
+        key::part(g(b"mode"), "A\\X", "LOD1").unwrap().path,
+        "halo1\\a\\x\\lod1"
+    );
+    for bad in ["", "HALO1\\a", "a/b", "halo1\\a", "a\\\\b", "a\\..\\b", "a\tb"] {
         assert!(
             matches!(key::key(g(b"bitm"), bad), Err(Error::BadPath { .. })),
             "{bad:?}"

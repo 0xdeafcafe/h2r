@@ -96,6 +96,16 @@ pub fn graph_from_map(
     graph_from_map_with(map, tag, model, &jmad::GraphOptions::default())
 }
 
+/// Whether the `antr` `tag` has no node block of its own: it takes its
+/// skeleton from the model of the object that animates it, so only that
+/// object's conversion can convert it ([`graph_from_map_with`]).
+pub fn graph_needs_skeleton(map: &h1map::H1Map, tag: &h1map::Tag) -> Result<bool> {
+    let graph = h1::Graph::read(map, tag_address(map, tag, b"antr")?).map_err(|e| {
+        Error::Invalid(format!("{}: {}: {e}", map.header().name, tag.name))
+    })?;
+    Ok(graph.nodes.is_empty())
+}
+
 /// The weapon types Halo 1's slot tables list in the graph `tag`, as
 /// `(type, class)`: a weapon is held by its label as a type of a class
 /// even where no animation is named for it (V: the warthog's `fixed`

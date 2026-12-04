@@ -190,6 +190,17 @@ fn only_picks_levels_and_a_dry_run_writes_nothing() {
 }
 
 #[test]
+fn a_level_puts_the_shaders_the_asset_stage_left_to_it() {
+    // The glass shader and the stems it generates are the level's, while
+    // nothing holds them; an asset the store has (or errored) is not.
+    for g in [b"shad", b"stem", b"spas", b"bitm", b"unic"] {
+        assert!(level_made(&k(g, "h1\\transparent\\glass_background_tint"), false));
+        assert!(!level_made(&k(g, "h1\\transparent\\glass_background_tint"), true));
+    }
+    assert!(!level_made(&k(b"matg", "globals\\globals"), false));
+}
+
+#[test]
 fn a_ce_folder_may_hold_its_maps_in_a_maps_folder() {
     let d = tempfile::tempdir().unwrap();
     assert_eq!(ce_dir(d.path()), d.path());

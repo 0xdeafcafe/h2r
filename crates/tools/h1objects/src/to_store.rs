@@ -51,6 +51,17 @@ pub fn is_asset_group(g: FourCC) -> bool {
         || matches!(&g.0, b"shad" | b"sky " | b"scnr" | b"sbsp" | b"ltmp")
 }
 
+/// Whether the tree tag `name` of `group` is an animation graph with no
+/// nodes of its own. The asset stage cannot convert it (it needs the
+/// skeleton of the model of the object that animates it), so the object
+/// stage, which converted it with that model, stores it.
+fn object_graph(h1: &H1Map, group: FourCC, name: &str) -> bool {
+    &group.0 == b"jmad"
+        && h1
+            .find(h1map::Group::new(b"antr"), name)
+            .is_some_and(|t| h1_assets::models::graph_needs_skeleton(h1, t).unwrap_or(false))
+}
+
 /// Where the Halo 2 templates a conversion names come from. The key is
 /// looked up and its content is counted in the inputs hash of every key
 /// that names it.
@@ -197,7 +208,7 @@ fn put_tree(
     let mut closure_cache = HashMap::new();
     for (k, (name, conv)) in tree.tags.iter().enumerate() {
         let me = &keys[k];
-        if is_asset_group(conv.group) {
+        if is_asset_group(conv.group) && !object_graph(h1, conv.group, name) {
             report.assets.insert(me.clone());
             continue;
         }

@@ -467,7 +467,9 @@ pub fn to_store(
 ) -> h1_assets::store::Result<Vec<h1_assets::store::Stored>> {
     let key = ctx.key(tag, b"shad")?;
     if draws_nothing(ctx.map, tag) {
-        return Err(ctx.fail(tag, "Halo 1 draws nothing (no stage has a map): no shad is made"));
+        // Not an error: no `shad` is made, and a level drops the meshes
+        // that use it (`textures::drop_no_draw_meshes`).
+        return Ok(Vec::new());
     }
     let s = read_h1(ctx.map, tag.id)
         .ok_or_else(|| ctx.fail(tag, format!("not a sky shader this reads (group {})", tag.group)))?;
