@@ -251,7 +251,7 @@ fn every_brush_tool_makes_its_brush_through_the_socket_as_one_undo_step() {
     let r = api
         .call(&mut app, m::BLOCKOUT_PLACE, json!({"tool": "bridge", "from": [0.0, 30.0], "to": [5.12, 30.0]}))
         .unwrap();
-    assert_eq!(r["ids"], json!(["bridge-1", "bridge-2", "bridge-3"]));
+    assert_eq!(r["ids"], json!(["floor-2", "wall-3", "wall-4"]), "a deck and two rails, named by their kinds");
     assert_eq!(r["brushes"][0]["size"], json!([512, 288, 16]));
     assert!(r["brushes"].as_array().unwrap().iter().all(|b| b["group"] == json!("bridge-1")));
     assert_eq!(on_disk(&file).brushes.len(), before + 3);

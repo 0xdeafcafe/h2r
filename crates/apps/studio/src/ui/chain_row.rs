@@ -62,7 +62,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
             app.frame.hovered = Some(link.address.clone());
             let p = frame::peek(&link.address, ix, &link.scope, package.as_deref(), here.as_deref());
             let peek = frame::peek_text(&p);
-            ui.set_item_tooltip(if text == full { peek } else { format!("{full}\n{peek}") });
+            ui.set_item_tooltip(if text == full { peek } else { format!("{full} · {peek}") });
         }
     }
 }

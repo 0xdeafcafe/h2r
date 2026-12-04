@@ -367,10 +367,10 @@ pub fn tool_specs(doc: &Document, tool: &str, a: [f32; 2], b: [f32; 2], c: &Ctx<
             let width = c.vehicle_width().map_or(288, |w| (u32::from(w) * 3 / 2).min(u32::from(MAX)) as u16);
             let rail = c.named("crouch").unwrap_or(50);
             let group = new_group(doc, "bridge");
-            specs.push(spec(tool, Shape::Block, [len, width, 16], 0, along(start, len, width, yaw, 0.0, 0.0), yaw, form));
+            specs.push(spec("floor", Shape::Block, [len, width, 16], 0, along(start, len, width, yaw, 0.0, 0.0), yaw, form));
             for side in [-1.0f32, 1.0] {
                 let off = side * (f32::from(width) - 16.0) / 2.0;
-                specs.push(spec(tool, Shape::Block, [len, 16, rail], 0, along(start, len, 16, yaw, off, 0.16), yaw, form));
+                specs.push(spec("wall", Shape::Block, [len, 16, rail], 0, along(start, len, 16, yaw, off, 0.16), yaw, form));
             }
             for s in &mut specs {
                 s.group = Some(group.clone());

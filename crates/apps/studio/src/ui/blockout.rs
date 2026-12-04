@@ -140,7 +140,7 @@ mod tests {
             "map: yard\nbase: coagulation\ngrid: 16\nbrushes:\n  - {id: a, shape: block, size: [64, 64, 64], at: [0, 0, 0], group: red}\n  - {id: b, shape: block, size: [64, 64, 64], at: [1, 0, 0]}\n  - {id: c, shape: block, size: [64, 64, 64], at: [2, 0, 0], group: blue}\n  - {id: d, shape: block, size: [64, 64, 64], at: [3, 0, 0], group: red}\n",
         )
         .unwrap();
-        let (alone, grouped) = split_groups(&doc, &[0, 1, 2, 3]);
+        let (alone, grouped) = split_groups(&doc, &(0..4).collect::<Vec<usize>>());
         assert_eq!(alone, vec![1]);
         assert_eq!(grouped, vec![("red".to_owned(), vec![0, 3]), ("blue".to_owned(), vec![2])]);
         // A filter that hides a member leaves it out of its group's node.
