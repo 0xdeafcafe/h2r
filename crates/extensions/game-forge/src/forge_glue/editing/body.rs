@@ -20,7 +20,7 @@ use serde_json::Value;
 use super::Editor;
 
 /// The local player's unit as the swap sees it.
-pub(crate) enum Swap {
+pub enum Swap {
     /// In their own biped.
     Biped,
     /// Enter is queued.
@@ -35,7 +35,7 @@ pub(crate) enum Swap {
 }
 
 /// A body the player is in.
-pub(crate) struct Flying {
+pub struct Flying {
     pub body: Body,
     /// The body's unit.
     pub unit: u32,
@@ -48,7 +48,7 @@ pub(crate) struct Flying {
 
 impl Swap {
     /// The kept biped while the player is in a body, for the park.
-    pub(crate) fn parked(&self) -> Option<u32> {
+    pub fn parked(&self) -> Option<u32> {
         match self {
             Swap::In(f) | Swap::Leaving { flying: f, .. } => Some(f.biped),
             Swap::Biped | Swap::Entering { .. } => None,
@@ -56,7 +56,7 @@ impl Swap {
     }
 
     /// The body the player is in, with its unit.
-    pub(crate) fn flying(&self) -> Option<(Body, u32)> {
+    pub fn flying(&self) -> Option<(Body, u32)> {
         match self {
             Swap::In(f) | Swap::Leaving { flying: f, .. } => Some((f.body, f.unit)),
             Swap::Biped | Swap::Entering { .. } => None,
@@ -66,7 +66,7 @@ impl Swap {
 
 /// The local player (local user 0): its handle, its unit and the unit's
 /// position and forward.
-pub(crate) fn local_player(m: &dyn GuestMemory) -> Option<(u32, u32, [f32; 3], [f32; 3])> {
+pub fn local_player(m: &dyn GuestMemory) -> Option<(u32, u32, [f32; 3], [f32; 3])> {
     let array = players::array(m).ok()??;
     let (handle, player) = array
         .live(m, 16)
@@ -79,7 +79,7 @@ pub(crate) fn local_player(m: &dyn GuestMemory) -> Option<(u32, u32, [f32; 3], [
 }
 
 /// A camera looking along `forward` from `position`.
-pub(crate) fn camera_along(position: [f32; 3], forward: [f32; 3]) -> Camera {
+pub fn camera_along(position: [f32; 3], forward: [f32; 3]) -> Camera {
     let [x, y, z] = forward;
     Camera {
         position,
@@ -102,7 +102,7 @@ impl Editor {
     /// D-pad Up: into the chosen body, or back into the biped. A body the
     /// map's kit lacks is refused by name, and with it Forge, when it is
     /// the Monitor; nothing is swapped for another body.
-    pub(super) fn toggle_body(&mut self, m: &dyn GuestMemory) -> Result<(), String> {
+    pub fn toggle_body(&mut self, m: &dyn GuestMemory) -> Result<(), String> {
         match std::mem::replace(&mut self.swap, Swap::Biped) {
             Swap::Biped => self.enter_body(m),
             Swap::In(flying) => match self.leave_body(m, &flying) {
@@ -169,7 +169,7 @@ impl Editor {
 
     /// How the queued step came out. Entering puts the tool in the
     /// monitor at the body's camera; leaving takes it out.
-    pub(super) fn poll_body(&mut self, tick: u32) {
+    pub fn poll_body(&mut self, tick: u32) {
         match std::mem::replace(&mut self.swap, Swap::Biped) {
             Swap::Biped => {}
             Swap::Entering { body, camera, call } => match call.outcome() {
@@ -235,7 +235,7 @@ impl Editor {
 
     /// The body follows the tool's camera: one Fly at a time, and only for
     /// a camera that moved.
-    pub(super) fn fly_body(&mut self) {
+    pub fn fly_body(&mut self) {
         let Swap::In(flying) = &mut self.swap else { return };
         let Some(camera) = self.tool.camera else { return };
         if flying.fly.is_some() || flying.sent == Some(camera) {

@@ -12,6 +12,8 @@ game-core = { path = "../game-core", default-features = false }
 game-vr = { path = "../game-vr", default-features = false }
 # The rules runtime, the Firefight host and the actors' net modules (docs/dev/crate-structure.md); they answer to `game::x` through `pub use game_rules::*`.
 game-rules = { path = "../game-rules", default-features = false, optional = true }
+# The Forge's modules (docs/dev/crate-structure.md); they answer to `game::x` through `pub use game_forge::*`.
+game-forge = { path = "../game-forge", default-features = false }
 mem-watch.workspace = true
 forge.workspace = true
 forge-doc.workspace = true
@@ -156,8 +158,8 @@ perf = { path = "../../tools/perf", optional = true }
 # Invented UI map templates for the package parity tests.
 ui-fixture = ["game-core/ui-fixture"]
 default = ["gpu", "movie-playback", "local-io", "test-maps", "rules"]
-desktop-runtime = ["game-core/desktop-runtime", "game-vr/desktop-runtime", "game-rules?/desktop-runtime", "render-bridge/native-render", "recomp/desktop-runtime"]
-gpu = ["game-core/gpu", "game-vr/gpu", "game-rules?/gpu", "desktop-runtime", "gfx/gpu", "agent/render-overrides", "dep:wgpu", "dep:native-render", "dep:shaders", "dep:hot-render", "dep:hud-edit", "head-eyes"]
+desktop-runtime = ["game-core/desktop-runtime", "game-vr/desktop-runtime", "game-rules?/desktop-runtime", "game-forge/desktop-runtime", "render-bridge/native-render", "recomp/desktop-runtime"]
+gpu = ["game-core/gpu", "game-vr/gpu", "game-rules?/gpu", "game-forge/gpu", "desktop-runtime", "gfx/gpu", "agent/render-overrides", "dep:wgpu", "dep:native-render", "dep:shaders", "dep:hot-render", "dep:hud-edit", "head-eyes"]
 # The disc's movies played (movies_glue.rs, docs/platform/bink-hle/bink-hle.md): the
 # Bink HLE's player and its .bik decoder, which build for wasm32 too. The
 # decoder is GPL-3.0-or-later (crates/platform/bink-hle/Cargo.toml).

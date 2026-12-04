@@ -13,7 +13,7 @@ use serde_json::json;
 const RENDER_MODEL_DATUM: u32 = 4;
 
 /// The shared dev twin of a block-out model path.
-pub(crate) fn dev_model_path(path: &str) -> Option<String> {
+pub fn dev_model_path(path: &str) -> Option<String> {
     let name = ParsedName::parse(path.strip_prefix(r"forge\blockout\")?).ok()?;
     Some(PieceDef::dev(name.shape, name.size, name.param).tag_path())
 }
@@ -26,14 +26,14 @@ struct Pair {
 }
 
 #[derive(Default)]
-pub(crate) struct DevView {
+pub struct DevView {
     pairs: Vec<Pair>,
     current: bool,
-    pub(super) respawn: BTreeSet<String>,
+    pub respawn: BTreeSet<String>,
 }
 
 impl DevView {
-    pub(crate) fn new(names: &BTreeMap<u32, TagKey>) -> Self {
+    pub fn new(names: &BTreeMap<u32, TagKey>) -> Self {
         let modes: BTreeMap<_, _> = names
             .iter()
             .filter(|(_, key)| key.group == "mode")
@@ -62,11 +62,11 @@ impl DevView {
         }
     }
 
-    pub(super) fn needs_apply(&self, on: bool) -> bool {
+    pub fn needs_apply(&self, on: bool) -> bool {
         self.current != on || !self.respawn.is_empty()
     }
 
-    pub(super) fn apply(
+    pub fn apply(
         &mut self,
         guest: &mut runtime::Guest,
         editor: &mut hot_tags::Editor,

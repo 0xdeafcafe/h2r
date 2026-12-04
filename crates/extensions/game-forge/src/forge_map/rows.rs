@@ -30,11 +30,11 @@ const NULL_DATUM: u32 = u32::MAX;
 const ROW_LIMIT: u32 = i16::MAX as u32 + 1;
 
 /// A tag's key from the salted datum a scenario row holds.
-pub(crate) type Names<'a> = &'a dyn Fn(u32) -> Option<TagKey>;
+pub type Names<'a> = &'a dyn Fn(u32) -> Option<TagKey>;
 
 /// One entry of a block as the loaded scenario holds it.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Row {
+pub struct Row {
     /// The entry's index in the block, as the disc has it.
     pub index: u32,
     /// The entry's bytes, the layout's stride of them.
@@ -47,7 +47,7 @@ pub(crate) struct Row {
 
 /// One block's rows and where the loaded scenario keeps them.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct BlockRows {
+pub struct BlockRows {
     /// The guest address of the first row.
     pub address: u32,
     pub stride: u32,
@@ -56,7 +56,7 @@ pub(crate) struct BlockRows {
 
 /// Every block that read.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct MapRows {
+pub struct MapRows {
     pub blocks: BTreeMap<BlockKind, BlockRows>,
     /// Each block that did not read, as `block: reason`.
     pub left_out: Vec<String>,
@@ -64,12 +64,12 @@ pub(crate) struct MapRows {
 
 /// What a thing is to a player: the session's own kinds
 /// (docs/extensions/forge/forge-map-variants.md, "Things").
-pub(crate) use forge::ThingKind;
+pub use forge::ThingKind;
 
 /// One thing of the loaded map: an entry of a block, named by its index
 /// and its print, with the layout's fields by name.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct MapThing {
+pub struct MapThing {
     pub block: BlockKind,
     pub index: u32,
     pub kind: ThingKind,
@@ -80,7 +80,7 @@ pub(crate) struct MapThing {
 impl MapRows {
     /// Every thing of every block that read, in the layout's block order
     /// and then the block's index order.
-    pub(crate) fn things(&self) -> Vec<MapThing> {
+    pub fn things(&self) -> Vec<MapThing> {
         let mut out = Vec::new();
         for def in layout::BLOCKS {
             let Some(block) = self.blocks.get(&def.kind) else {
@@ -108,12 +108,12 @@ impl MapRows {
     }
 
     /// The row at `index` of `block`, when that block read.
-    pub(crate) fn row(&self, block: BlockKind, index: u32) -> Option<&Row> {
+    pub fn row(&self, block: BlockKind, index: u32) -> Option<&Row> {
         self.blocks.get(&block)?.rows.get(index as usize)
     }
 
     /// The rows as the session keeps them (`forge::Session::with_base`).
-    pub(crate) fn into_base(self) -> forge::BaseRows {
+    pub fn into_base(self) -> forge::BaseRows {
         forge::BaseRows {
             rows: self
                 .blocks
@@ -135,7 +135,7 @@ impl MapRows {
 
 /// Read every block of the scenario at `scenario` (the loaded scenario's
 /// root address). `names` gives a tag's key from the datum a row holds.
-pub(crate) fn read(m: &dyn GuestMemory, scenario: u32, names: Names<'_>) -> MapRows {
+pub fn read(m: &dyn GuestMemory, scenario: u32, names: Names<'_>) -> MapRows {
     let mut out = MapRows::default();
     for def in layout::BLOCKS {
         match read_block(m, scenario, def, names) {

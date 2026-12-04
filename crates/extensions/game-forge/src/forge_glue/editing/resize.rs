@@ -13,7 +13,7 @@ use sheet::PieceField;
 
 impl Editor {
     /// The piece `id` names, or why it is not one.
-    pub(super) fn piece_of(&self, id: OpId) -> Result<PieceInfo, String> {
+    pub fn piece_of(&self, id: OpId) -> Result<PieceInfo, String> {
         self.session
             .piece(Endpoint::Added(id))
             .ok_or_else(|| "Aim at a block-out piece.".to_string())
@@ -21,7 +21,7 @@ impl Editor {
 
     /// What a piece's Properties rows are built from: none for a thing that
     /// is not a piece.
-    pub(super) fn piece_facts(&self, id: Endpoint) -> Option<blockout::PieceFacts> {
+    pub fn piece_facts(&self, id: Endpoint) -> Option<blockout::PieceFacts> {
         let piece = self.session.piece(id)?;
         Some(blockout::PieceFacts {
             id: piece.id,
@@ -31,12 +31,12 @@ impl Editor {
     }
 
     /// **Resize**: the draft of the piece begins.
-    pub(super) fn begin_resize(&mut self, id: OpId) -> Result<(), String> {
+    pub fn begin_resize(&mut self, id: OpId) -> Result<(), String> {
         self.tool.begin_resize(&self.session, id)
     }
 
     /// The readout's line for a draft: the aimed face and the size.
-    pub(super) fn resize_line(&self, draft: &Draft) -> String {
+    pub fn resize_line(&self, draft: &Draft) -> String {
         match draft.face {
             Some(face) => format!(
                 "Resize {} {} units, {}",
@@ -66,14 +66,14 @@ impl Editor {
     }
 
     /// X on the draft: the Size page.
-    pub(super) fn open_size(&mut self) -> Result<(), String> {
+    pub fn open_size(&mut self) -> Result<(), String> {
         let draft = self.tool.draft.as_ref().ok_or("No piece is being resized.")?;
         screens::open(blockout::size_sheet(&draft.def))
     }
 
     /// A number typed on the Size page, in units. A refused size is the
     /// definition's sentence and leaves the draft as it was.
-    pub(super) fn size_number(&mut self, field: PieceField, text: &str) -> Result<(), String> {
+    pub fn size_number(&mut self, field: PieceField, text: &str) -> Result<(), String> {
         let draft = self.size_draft()?;
         match field {
             PieceField::Axis(axis) => {
@@ -90,7 +90,7 @@ impl Editor {
 
     /// Left or right on a Size row: the size by one block-out grid, or the
     /// param by one.
-    pub(super) fn nudge_size(&mut self, field: PieceField, right: bool) -> Result<(), String> {
+    pub fn nudge_size(&mut self, field: PieceField, right: bool) -> Result<(), String> {
         let grid = i32::from(self.tool.block_grid.max(1));
         let draft = self.size_draft()?;
         match field {
@@ -110,7 +110,7 @@ impl Editor {
 
     /// Give the piece `id` the definition `def` (a material or a reroll):
     /// one `Forge::Piece`, the piece staying where it is.
-    pub(super) fn write_piece(
+    pub fn write_piece(
         &mut self,
         tick: u32,
         id: OpId,
@@ -124,7 +124,7 @@ impl Editor {
     /// The pieces the world draws for the markers' pass: what is pending,
     /// the piece in hand and, with the overlay on, the barriers and
     /// `Nodraw` faces ([`super::super::pieces_world`]).
-    pub(crate) fn piece_draws(&self) -> Vec<super::super::pieces_world::Draw> {
+    pub fn piece_draws(&self) -> Vec<super::super::pieces_world::Draw> {
         let overlay = self.tool.monitor && self.overlay(forge::tool::Overlay::Blockout);
         let ghost = match (&self.tool.draft, &self.tool.placing_piece, self.tool.ghost) {
             (Some(draft), _, _) => Some((draft.def.clone(), draft.frame)),
@@ -138,7 +138,7 @@ impl Editor {
     }
 
     /// Sync the block-out settings from the profile's store.
-    pub(crate) fn set_block_settings(&mut self, grid: Option<u16>, dev_view: Option<bool>) {
+    pub fn set_block_settings(&mut self, grid: Option<u16>, dev_view: Option<bool>) {
         if let Some(grid) = grid {
             self.tool.set_block_grid(grid);
         }
@@ -149,13 +149,13 @@ impl Editor {
 
     /// The settings the player changed on a screen since the last call: the
     /// driver writes them to the profile's store.
-    pub(crate) fn take_setting_writes(&mut self) -> Vec<(&'static str, settings::Value)> {
+    pub fn take_setting_writes(&mut self) -> Vec<(&'static str, settings::Value)> {
         std::mem::take(&mut self.setting_writes)
     }
 
     /// The map's surfaces for the Material picker, as shader paths.
     #[expect(dead_code, reason = "the driver does not read the map's surfaces yet")]
-    pub(crate) fn set_surfaces(&mut self, surfaces: Vec<String>) {
+    pub fn set_surfaces(&mut self, surfaces: Vec<String>) {
         self.surfaces = surfaces;
     }
 }

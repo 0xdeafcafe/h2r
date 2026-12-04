@@ -89,7 +89,7 @@ fn body_block() -> PanelText {
 pub struct ForgeScreen {
     kind: Kind,
     sheet: Arc<Mutex<Sheet>>,
-    pub(super) texts: SlotTexts,
+    pub texts: SlotTexts,
     outbox: Outbox,
     /// A press left the screen to close: its action closes it.
     closing: AtomicBool,

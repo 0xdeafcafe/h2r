@@ -58,7 +58,7 @@ pub struct MonitorStart {
 }
 
 /// A shared session's network half.
-pub(super) struct Net {
+pub struct Net {
     node: Node<SessionAdmit, Wire>,
     replies: Replies,
     /// Items the node released that the session has yet to apply.
@@ -157,7 +157,7 @@ impl Editor {
     }
 
     /// The agent API's status, as a shared session's when it is one.
-    pub(super) fn shared_status(&self, status: Value) -> Value {
+    pub fn shared_status(&self, status: Value) -> Value {
         match &self.net {
             Some(net) => agent_net::status(status, &net.node.report()),
             None => status,
@@ -179,7 +179,7 @@ impl Editor {
 
     /// `forge.propose` on a shared session: sent to the host, answered
     /// when the stream carries the entry or the host refuses it.
-    pub(super) fn propose_shared(
+    pub fn propose_shared(
         &mut self,
         op: Op,
         was: Option<Sha256>,
@@ -206,7 +206,7 @@ impl Editor {
     /// One game tick of the network half: send what the editor proposed,
     /// run the node, and apply what it released. Called before the
     /// editor's own work.
-    pub(super) fn net_tick(&mut self, tick: u32) {
+    pub fn net_tick(&mut self, tick: u32) {
         self.film_tick(tick);
         // The monitor channel beside the edit log: poses and looks, first
         // (it ends nothing, so a dead session still drains its lane).
@@ -513,7 +513,7 @@ impl Editor {
     }
 
     /// The staged items applied: they are the film's records.
-    pub(super) fn shared_applied(&mut self, items: &[Stamped]) {
+    pub fn shared_applied(&mut self, items: &[Stamped]) {
         for item in items {
             if let Ok(Some(payload)) = film::item_payload(item) {
                 glue::record_edit(payload);

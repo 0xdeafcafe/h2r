@@ -36,7 +36,7 @@ pub fn sample_items() -> Vec<Item> {
     .collect()
 }
 
-pub(super) fn sample_thing(block: forge::BlockKind, kind: forge::ThingKind) -> forge::Thing {
+pub fn sample_thing(block: forge::BlockKind, kind: forge::ThingKind) -> forge::Thing {
     forge::Thing {
         id: forge::Endpoint::Base {
             block,
@@ -335,7 +335,7 @@ pub fn samples(kind: Kind) -> Vec<(&'static str, Sheet)> {
 
 /// Sample map variants: two saved (the second is the open one), one from
 /// Xbox Live and one that fails a check.
-pub(super) fn sample_variants() -> Vec<super::variants::Row> {
+pub fn sample_variants() -> Vec<super::variants::Row> {
     use super::variants::Row;
     let row = |file: &str, name: &str, saved, sentence: Option<String>| Row {
         file: file.into(),

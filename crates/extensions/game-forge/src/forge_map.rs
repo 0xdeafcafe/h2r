@@ -20,7 +20,7 @@ use crate::{layout_glue::ReadGm, map_slots};
 
 /// Replay is a host property and is checked separately by the installer.
 /// The active game session (including the matchmaking target) must be offline.
-pub(crate) fn admitted(m: &dyn GuestMemory) -> bool {
+pub fn admitted(m: &dyn GuestMemory) -> bool {
     use bots::lobby;
     let offline = || -> Option<bool> {
         if m.u8(lobby::NETWORKING).ok()? == 0 {
@@ -58,7 +58,7 @@ pub(crate) fn admitted(m: &dyn GuestMemory) -> bool {
 /// A synchronous network game (co-op host or guest) on a multiplayer map,
 /// in which a shared Forge session may run
 /// (docs/extensions/forge/forge-design.md, F5).
-pub(crate) fn admitted_shared(m: &dyn GuestMemory) -> bool {
+pub fn admitted_shared(m: &dyn GuestMemory) -> bool {
     GameGlobals::current(m).ok().flatten().is_some_and(|g| {
         g.map_active(m) == Ok(1)
             && g.game_ended(m) == Ok(0)
@@ -74,12 +74,12 @@ pub(crate) fn admitted_shared(m: &dyn GuestMemory) -> bool {
 /// Where Forge may run: an offline local game, or a synchronous network
 /// game whose link has a Forge channel waiting
 /// ([`crate::forge_glue::net::pending`], re-offered each tick).
-pub(crate) fn admitted_session(m: &dyn GuestMemory) -> bool {
+pub fn admitted_session(m: &dyn GuestMemory) -> bool {
     admitted(m) || (admitted_shared(m) && crate::forge_glue::net::pending())
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct Loaded {
+pub struct Loaded {
     pub scenario: u32,
     pub name: String,
     pub checksum: u32,
@@ -90,7 +90,7 @@ pub(crate) struct Loaded {
 }
 
 impl Loaded {
-    pub(crate) fn read(m: &dyn GuestMemory, replaying: bool) -> Result<Self, String> {
+    pub fn read(m: &dyn GuestMemory, replaying: bool) -> Result<Self, String> {
         if replaying {
             return Err("Forge is unavailable during Theater playback.".into());
         }
@@ -124,14 +124,14 @@ impl Loaded {
         })
     }
 
-    pub(crate) fn matches(&self, m: &dyn GuestMemory) -> bool {
+    pub fn matches(&self, m: &dyn GuestMemory) -> bool {
         admitted_session(m)
             && global::SCENARIO.pointer(m) == Ok(Some(self.scenario))
             && cache_checksum(m) == Ok(self.checksum)
     }
 }
 
-pub(crate) struct Opened {
+pub struct Opened {
     pub session: Session,
     /// Salted definition tag datums in exactly the session's palette order.
     pub tags: Vec<u32>,
@@ -155,7 +155,7 @@ pub(crate) struct Opened {
 
 /// Read the selected slot's logical bytes, including package layers and
 /// storage padding. Hash and decode the snapshot outside the foreground VFS lock.
-pub(crate) fn open(vfs: &Arc<Mutex<vfs::Vfs>>, loaded: &Loaded) -> Result<Opened, String> {
+pub fn open(vfs: &Arc<Mutex<vfs::Vfs>>, loaded: &Loaded) -> Result<Opened, String> {
     open_checked(vfs, loaded).map_err(|e| e.to_string())
 }
 
@@ -337,7 +337,7 @@ fn decode(bytes: &[u8], loaded: &Loaded, base: Option<Sha256>) -> anyhow::Result
 /// is among `names`, by datum, and the reasons the map's Forge record
 /// gives for those its kit build left out. A map with no record gives no
 /// reasons: its bodies are refused as a map not built with the kit.
-pub(crate) fn kit_bodies(names: &BTreeMap<u32, TagKey>, bytes: &[u8]) -> forge::body::Kit {
+pub fn kit_bodies(names: &BTreeMap<u32, TagKey>, bytes: &[u8]) -> forge::body::Kit {
     use forge_doc::bodies::Body;
     let carried = Body::ALL
         .into_iter()
@@ -368,7 +368,7 @@ const COLLECTION_ENTRY_GROUP: usize = 0x4;
 
 /// Whether the item collection whose payload is `root` at `address` names
 /// a weapon (`weap`) among its entries. A mixed collection does.
-pub(crate) fn holds_weapon(root: &[u8], address: u32) -> anyhow::Result<bool> {
+pub fn holds_weapon(root: &[u8], address: u32) -> anyhow::Result<bool> {
     let view = TagView::new(root, address);
     Ok(view
         .block(root, COLLECTION_ENTRIES, COLLECTION_ENTRY_LEN)?
@@ -578,7 +578,7 @@ fn geometry<R: Read + Seek>(
 /// them once when it opens (docs/extensions/forge/forge-map-variants.md, "Applying an
 /// edit in a session"), and the Things list is built from them.
 #[allow(dead_code)]
-pub(crate) mod rows;
+pub mod rows;
 
 #[cfg(test)]
 mod rows_tests;

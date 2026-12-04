@@ -75,7 +75,7 @@ pub fn can_build() -> bool {
 }
 
 /// Build a copy with the installed builder.
-pub(super) fn build(doc: &ForgeDoc) -> Result<Vec<u8>, String> {
+pub fn build(doc: &ForgeDoc) -> Result<Vec<u8>, String> {
     let mut guard = BUILDER.lock().unwrap_or_else(|e| e.into_inner());
     guard.as_mut().ok_or(NO_BUILDER)?.build(doc)
 }
@@ -85,7 +85,7 @@ pub fn reloads() -> bool {
     RELOADS.load(std::sync::atomic::Ordering::Acquire)
 }
 
-pub(super) fn set_reloads(yes: bool) {
+pub fn set_reloads(yes: bool) {
     RELOADS.store(yes, std::sync::atomic::Ordering::Release);
 }
 
@@ -96,18 +96,18 @@ pub fn keep_ground_copy(bytes: Vec<u8>) {
 }
 
 /// The map the last ground build made, once.
-pub(super) fn take_ground_copy() -> Option<Vec<u8>> {
+pub fn take_ground_copy() -> Option<Vec<u8>> {
     GROUND_COPY.lock().unwrap_or_else(|e| e.into_inner()).take()
 }
 
 /// Where the copy of the running map `cache` is written: named for the
 /// cache, as a reload's file must be.
-pub(super) fn copy_path(data: &Path, cache: &str) -> PathBuf {
+pub fn copy_path(data: &Path, cache: &str) -> PathBuf {
     data.join("cache").join("forge-play").join(format!("{cache}.map"))
 }
 
 /// Write a copy's bytes to `path`, whole or not at all.
-pub(super) fn write_copy(path: &Path, bytes: &[u8]) -> Result<(), String> {
+pub fn write_copy(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let fail = |e: std::io::Error| format!("The rebuilt map was not written ({e}).");
     let dir = path.parent().ok_or("The rebuilt map has no folder.")?;
     std::fs::create_dir_all(dir).map_err(fail)?;
@@ -118,7 +118,7 @@ pub(super) fn write_copy(path: &Path, bytes: &[u8]) -> Result<(), String> {
 
 /// A play copy written and waiting for the reload.
 #[derive(Clone, Debug)]
-pub(super) struct PlayCopy {
+pub struct PlayCopy {
     pub file: PathBuf,
     /// The form it was built from, which the session reopens over.
     pub built: ForgeDoc,
@@ -136,12 +136,12 @@ impl PlayCopy {
 }
 
 /// A reload the game is carrying out: its checksum once known, or why not.
-pub(super) trait Ticket: Send {
+pub trait Ticket: Send {
     fn poll(&mut self) -> Option<Result<u32, String>>;
 }
 
 /// The reload of the running map onto a copy.
-pub(super) trait Reloader: Send {
+pub trait Reloader: Send {
     fn request(
         &mut self,
         m: &dyn guest_layout::GuestMemory,
@@ -169,7 +169,7 @@ impl Ticket for agent::sim::MapReload {
 
 /// A reload of ours under way, and the editor it carries across the map's
 /// activation.
-pub(super) struct Carry {
+pub struct Carry {
     pub copy: PlayCopy,
     pub ticket: Option<Box<dyn Ticket>>,
     /// The copy's checksum, once the game queued the reload onto it.
@@ -180,7 +180,7 @@ pub(super) struct Carry {
 
 /// What the driver does with a reload as the game's map changes.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Step {
+pub enum Step {
     /// Still waiting for the game to take it.
     Wait,
     /// The game refused it: the editor goes on over the map it has, and
@@ -229,7 +229,7 @@ impl Carry {
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+pub mod tests {
     use super::*;
 
     struct Answer(Option<Result<u32, String>>);

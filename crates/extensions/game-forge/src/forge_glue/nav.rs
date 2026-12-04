@@ -21,7 +21,7 @@ pub const NO_GENERATOR: &str = agent::forge::nav::NO_GENERATOR;
 
 /// Tests that install the process-wide generator run one at a time.
 #[cfg(test)]
-pub(super) static TEST_GUARD: Mutex<()> = Mutex::new(());
+pub static TEST_GUARD: Mutex<()> = Mutex::new(());
 
 type Builder = Box<dyn NavBuilder + Send>;
 
@@ -87,14 +87,14 @@ pub fn offer(map: &str) -> bool {
 }
 
 /// **Generate nav** on the worker's copy of the session.
-pub(super) fn run(session: &mut Session) -> Result<(), String> {
+pub fn run(session: &mut Session) -> Result<(), String> {
     let mut guard = BUILDER.lock().unwrap_or_else(|e| e.into_inner());
     let builder = guard.as_mut().ok_or(NO_GENERATOR)?;
     session.generate_nav(&mut **builder).map(|_| ())
 }
 
 /// The sentence the HUD says when a generation is done.
-pub(super) fn notice(report: Option<&NavReport>) -> String {
+pub fn notice(report: Option<&NavReport>) -> String {
     let Some(report) = report else {
         return "Nav generated.".into();
     };

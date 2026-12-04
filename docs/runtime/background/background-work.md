@@ -102,7 +102,7 @@ starts lowers itself.
 | `film-upload` | `crates/extensions/game/src/theater.rs` | a host film's upload |
 | `h2-mods` | `crates/extensions/game-core/src/mods_screen.rs` | the mod list reader ([maps.md](../../formats/content/maps.md)) |
 | `cloud-saves` | `crates/live/cloud-saves/src/engine.rs` (`Worker::spawn`) | pushing changed saves |
-| `forge-relay` | `crates/extensions/game/src/forge_glue/link.rs` (`start_relay`) | connecting the Live session's co-op relay for the Forge lanes: a job that waits for each answer natively, an `every` job of one try each 500 ms in the browser |
+| `forge-relay` | `crates/extensions/game-forge/src/forge_glue/link.rs` (`start_relay`) | connecting the Live session's co-op relay for the Forge lanes: a job that waits for each answer natively, an `every` job of one try each 500 ms in the browser |
 | `h2-coop-ping`, `h2-coop-watch`, `h2-game-variants-live` (browser) | `crates/extensions/game-core/src/coop_live.rs` (`start_watchers`), `game_variants/mod.rs` (`start_refresh`) | `every` jobs in the browser only; natively these are threads of their own at the default priority |
 | `h2-live-setup` (browser) | `crates/live/live-hle/src/account_setup.rs` (`Job::spawn`) | a sign-in screen's account call; natively a thread of its own |
 

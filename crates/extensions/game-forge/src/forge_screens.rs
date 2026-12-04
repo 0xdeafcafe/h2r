@@ -26,7 +26,7 @@
 
 pub mod blockout;
 pub mod games;
-pub(crate) mod map_limits;
+pub mod map_limits;
 pub mod object_menu;
 pub mod menu;
 pub mod pages;
@@ -115,7 +115,7 @@ pub struct Facts {
     /// The active groups, listed first by the browser
     /// ([`sheet::folder_rows`]).
     pub folders: Vec<sheet::Folder>,
-    pub(crate) map_limits: map_limits::Usage,
+    pub map_limits: map_limits::Usage,
     /// A wave test runs or is starting: the Forge menu's Test waves row
     /// reads Stop waves.
     pub testing: bool,
@@ -301,7 +301,7 @@ pub fn requested() -> Option<Kind> {
 /// Drops the screen asked for: a test's stand-in for its opening and
 /// closing.
 #[cfg(test)]
-pub(crate) fn take_request() -> Option<Kind> {
+pub fn take_request() -> Option<Kind> {
     lock(&hub().request).take()
 }
 
@@ -340,7 +340,7 @@ pub fn open(sheet: Sheet) -> Result<(), String> {
 /// Shows the question `sheet` over the screen that is up, ours or the
 /// game's: a Waves page's Start from asks over WAVES. Refused by name while
 /// a question is up or a screen is about to open.
-pub(crate) fn ask_over(sheet: Sheet) -> Result<(), String> {
+pub fn ask_over(sheet: Sheet) -> Result<(), String> {
     usable()?;
     let question = screen(Kind::Question);
     if question.is_up() || requested().is_some() {
@@ -352,7 +352,7 @@ pub(crate) fn ask_over(sheet: Sheet) -> Result<(), String> {
 }
 
 /// Shows `sheet` above the screen beneath: B comes back to it.
-pub(crate) fn push(sheet: Sheet) -> Result<crate::ui::Chosen, String> {
+pub fn push(sheet: Sheet) -> Result<crate::ui::Chosen, String> {
     usable()?;
     let kind = sheet.kind;
     screen(kind).show(sheet)?;
@@ -382,7 +382,7 @@ pub fn request(kind: Kind) -> Result<(), String> {
 
 /// The sheet of a screen this module builds, from the session's facts,
 /// shown on its screen. The others come from the session, refused by name.
-pub(crate) fn prepare(kind: Kind) -> Result<(), String> {
+pub fn prepare(kind: Kind) -> Result<(), String> {
     let f = facts();
     let sheet = match kind {
         Kind::Tools => blockout::with_volumes(
@@ -465,12 +465,12 @@ fn send(c: Choice) {
 
 /// The string id of text `i` of the Forge menu's strip, reading `text`
 /// ([`menu::strip`]).
-pub(crate) fn tab_text(i: usize, text: &str) -> u32 {
+pub fn tab_text(i: usize, text: &str) -> u32 {
     hub().tab_texts.set(i as u32, text)
 }
 
 /// Writes the strip's texts that changed.
-pub(crate) fn write_tab_texts(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
+pub fn write_tab_texts(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
     hub().tab_texts.write(m)
 }
 
@@ -541,7 +541,7 @@ fn ask_keyboard(spec: TypeSpec) -> crate::ui::Chosen {
 /// The Forge menu's Save as (and Save, for a session with no name) asks
 /// for the game's keyboard on a map variant's name. Refused by name while
 /// a keyboard is open.
-pub(crate) fn ask_name() -> Result<(), String> {
+pub fn ask_name() -> Result<(), String> {
     if hub().typing.load(Ordering::SeqCst) {
         return Err("A keyboard is already open.".into());
     }

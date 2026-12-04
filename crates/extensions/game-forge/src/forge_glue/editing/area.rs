@@ -14,7 +14,7 @@ use crate::forge_controls::AreaMode;
 use sheet::AreaField;
 
 /// Minimum upward normal of a surface accepted as a floor.
-pub(super) const FLOOR_NORMAL: f32 = 0.5;
+pub const FLOOR_NORMAL: f32 = 0.5;
 const POINT_AIM: f32 = 0.09;
 const DRAG_THRESHOLD: f32 = 0.025;
 const STICK_REPEAT: f32 = 0.18;
@@ -26,7 +26,7 @@ const NO_AREA: &str = "Aim at a goal with an area: a hill, territory, site, flag
 /// a hill's, a territory's and a site's default circle, the capture plate
 /// of a flag return, a bomb goal and a siege goal ([`Area::plate`]). `None`
 /// for a label whose marker has no area.
-pub(super) fn default_area(text: &str) -> Option<Area> {
+pub fn default_area(text: &str) -> Option<Area> {
     if text == "hill_corner" {
         return Some(Area::default());
     }
@@ -41,7 +41,7 @@ struct Drag {
     moved: bool,
 }
 
-pub(super) struct Draft {
+pub struct Draft {
     pub id: Endpoint,
     pub centre: [f32; 3],
     /// The marker's facing, which a box turns with.
@@ -57,7 +57,7 @@ pub(super) struct Draft {
     drag: Option<Drag>,
 }
 
-pub(super) enum Next {
+pub enum Next {
     Keep,
     Cancel,
     Save,
@@ -314,7 +314,7 @@ impl Draft {
         Ok(Next::Keep)
     }
 
-    pub(super) fn input(
+    pub fn input(
         &mut self,
         camera: &mut Option<Camera>,
         input: Input,
@@ -379,12 +379,12 @@ fn distance(a: [f32; 2], b: [f32; 2]) -> f32 {
 impl Editor {
     /// The area a goal's Edit area starts from when it has none stored;
     /// `None` for a thing that has no area.
-    pub(super) fn area_default(&self, thing: &Thing) -> Option<Area> {
+    pub fn area_default(&self, thing: &Thing) -> Option<Area> {
         let labels = self.session.labels().ok()?;
         default_area(&forge::flag_label(thing, &labels)?.text)
     }
 
-    pub(super) fn begin_area(&mut self, id: Endpoint) -> Result<(), String> {
+    pub fn begin_area(&mut self, id: Endpoint) -> Result<(), String> {
         let thing = self.session.thing(id).ok_or("The goal is gone.")?;
         let labels = self.session.labels()?;
         let label = forge::flag_label(&thing, &labels).ok_or(NO_AREA)?;
@@ -418,13 +418,13 @@ impl Editor {
         Ok(())
     }
 
-    pub(super) fn area_number(&mut self, field: AreaField, text: &str) -> Result<(), String> {
+    pub fn area_number(&mut self, field: AreaField, text: &str) -> Result<(), String> {
         let draft = self.area.as_mut().ok_or("Edit area is not open.")?;
         draft.number(field, text)?;
         screens::screen(Kind::Properties).show(sheet::area_fields(&draft.area))
     }
 
-    pub(super) fn apply_area_input(&mut self, tick: u32, next: Next) -> Result<(), String> {
+    pub fn apply_area_input(&mut self, tick: u32, next: Next) -> Result<(), String> {
         let draft = self.area.as_ref().expect("area input needs a draft");
         match next {
             Next::Keep => Ok(()),

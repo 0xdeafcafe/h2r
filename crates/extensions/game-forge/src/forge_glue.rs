@@ -4,7 +4,7 @@
 //! session, but for a reload of the session's own (**Rebuild map**, the
 //! reload after **Build AI ground**): the driver carries the editor across
 //! it and the session goes on over the reloaded map ([`reload`]).
-pub(crate) mod dev_view;
+pub mod dev_view;
 mod editing;
 pub mod gizmo;
 pub mod ground;
@@ -98,10 +98,10 @@ fn current() -> Option<Shared> {
 }
 
 #[cfg(any(feature = "gpu", test))]
-pub(crate) use crate::forge_view::PlacementGhost;
+pub use crate::forge_view::PlacementGhost;
 
 #[cfg(feature = "gpu")]
-pub(crate) fn placement_ghost() -> Option<PlacementGhost> {
+pub fn placement_ghost() -> Option<PlacementGhost> {
     current()?.lock().unwrap_or_else(|e| e.into_inner()).placement_ghost
 }
 

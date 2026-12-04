@@ -35,7 +35,7 @@ pub const NOT_LOADED: &str = "The running map does not hold the AI ground, so th
 
 /// The wave set **Test waves** plays: the session's own
 /// ([`forge::Session::waves_or_default`]), else Holdout.
-pub(super) fn waves_or_default(session: &Session) -> ::firefight::Def {
+pub fn waves_or_default(session: &Session) -> ::firefight::Def {
     session.waves_or_default()
 }
 
@@ -43,7 +43,7 @@ pub(super) fn waves_or_default(session: &Session) -> ::firefight::Def {
 /// picker offers: the last build's (`GroundReport::classes`), and before a
 /// build the Elite and the classes the recipe asks for
 /// ([`Session::ground_built_classes`]).
-pub(super) fn wave_classes(session: &Session) -> Vec<String> {
+pub fn wave_classes(session: &Session) -> Vec<String> {
     session.ground_built_classes()
 }
 
@@ -52,7 +52,7 @@ pub(super) fn wave_classes(session: &Session) -> Vec<String> {
 /// On when the session asks for it, with its cost from the last build as
 /// the line ("Grunt. 212 KB.", "Hunter. Cut, no room."). The Elite is
 /// always built and has no row.
-pub(super) fn enemy_types(session: &Session) -> Vec<crate::forge_screens::waves::EnemyType> {
+pub fn enemy_types(session: &Session) -> Vec<crate::forge_screens::waves::EnemyType> {
     use crate::forge_screens::waves::{class_title, EnemyType};
     let asked = session.ground_classes();
     let report = session.ground_report();
@@ -82,7 +82,7 @@ pub(super) fn enemy_types(session: &Session) -> Vec<crate::forge_screens::waves:
 /// An Enemy types row's choice: ask the recipe for `class`, or not, which
 /// marks the ground stale ([`Session::set_ground_classes`], which keeps
 /// the table's order). A class the table lacks is refused by name.
-pub(super) fn set_enemy_type(session: &mut Session, class: &str, on: bool) -> Result<(), String> {
+pub fn set_enemy_type(session: &mut Session, class: &str, on: bool) -> Result<(), String> {
     let mut names = session.ground_classes();
     names.retain(|n| n != class);
     if on {
@@ -93,7 +93,7 @@ pub(super) fn set_enemy_type(session: &mut Session, class: &str, on: bool) -> Re
 
 /// Tests that install the process-wide builder run one at a time.
 #[cfg(test)]
-pub(super) static TEST_GUARD: Mutex<()> = Mutex::new(());
+pub static TEST_GUARD: Mutex<()> = Mutex::new(());
 
 type Builder = Box<dyn GroundBuilder + Send>;
 
@@ -125,14 +125,14 @@ fn with<T>(f: impl FnOnce(&mut Builder) -> Result<T, String>) -> Result<T, Strin
 }
 
 /// **Build AI ground**: build now, current or not.
-pub(super) fn build(session: &mut Session) -> Result<(), String> {
+pub fn build(session: &mut Session) -> Result<(), String> {
     with(|b| session.build_ground(&mut **b).map(|_| ()))
 }
 
 /// **Test waves**: build when the ground is stale or never built, or, in a
 /// game that reloads the map, when the running map does not have it.
 /// Whether it built.
-pub(super) fn test_waves(session: &mut Session) -> Result<bool, String> {
+pub fn test_waves(session: &mut Session) -> Result<bool, String> {
     with(|b| {
         if super::reload::reloads() && !session.ground_loaded() {
             return session.build_ground(&mut **b).map(|_| true);
@@ -143,7 +143,7 @@ pub(super) fn test_waves(session: &mut Session) -> Result<bool, String> {
 
 /// The build a worker runs on its copy of the session: **Test waves** when
 /// `if_stale`, else **Build AI ground**. Whether it built.
-pub(super) fn run(session: &mut Session, if_stale: bool) -> Result<bool, String> {
+pub fn run(session: &mut Session, if_stale: bool) -> Result<bool, String> {
     if if_stale {
         test_waves(session)
     } else {
@@ -153,7 +153,7 @@ pub(super) fn run(session: &mut Session, if_stale: bool) -> Result<bool, String>
 
 /// The sentence the HUD says when a build is done, from the session the
 /// worker gave back.
-pub(super) fn notice(report: Option<&GroundReport>, built: bool) -> String {
+pub fn notice(report: Option<&GroundReport>, built: bool) -> String {
     let Some(report) = report.filter(|_| built) else {
         return "AI ground is current.".into();
     };

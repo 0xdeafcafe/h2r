@@ -133,19 +133,19 @@ pub fn pending() -> bool {
 }
 
 /// The session takes the offer as it opens.
-pub(super) fn take() -> Option<Offer> {
+pub fn take() -> Option<Offer> {
     CHANGES.lock().unwrap_or_else(|e| e.into_inner()).clear();
     OFFER.lock().unwrap_or_else(|e| e.into_inner()).take()
 }
 
 /// The lane changes waiting for the session's next tick, in order.
-pub(super) fn take_changes() -> Vec<Change> {
+pub fn take_changes() -> Vec<Change> {
     std::mem::take(&mut *CHANGES.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
 /// The game ended: the offer, its changes and the session's claim on the
 /// network go.
-pub(super) fn clear() {
+pub fn clear() {
     *OFFER.lock().unwrap_or_else(|e| e.into_inner()) = None;
     CHANGES.lock().unwrap_or_else(|e| e.into_inner()).clear();
     OFFERED.store(false, Ordering::Release);
@@ -164,7 +164,7 @@ pub const MAX_WAITING: usize = 4096;
 /// A record of the session's edits, which the film keeps as its extension
 /// records (`theater::extension::FORGE`): the welcome the session joined by,
 /// then each stream item applied, at the tick the machine applied it.
-pub(super) fn record_edit(payload: Vec<u8>) {
+pub fn record_edit(payload: Vec<u8>) {
     let mut edits = EDITS.lock().unwrap_or_else(|e| e.into_inner());
     if edits.len() >= MAX_WAITING {
         edits.remove(0);
@@ -198,7 +198,7 @@ pub fn take_played() -> Vec<Vec<u8>> {
 
 /// A record for the film's Forge entries (`live_proto::film::stream::FORGE`):
 /// the monitor looks and poses.
-pub(super) fn record(payload: Vec<u8>) {
+pub fn record(payload: Vec<u8>) {
     FILM.lock().unwrap_or_else(|e| e.into_inner()).push(payload);
 }
 
@@ -213,7 +213,7 @@ static PRESENCE: Mutex<Recorder> = Mutex::new(Recorder::new());
 
 /// A seat's accepted look, as this machine applies it: a film record when
 /// the table changed.
-pub(super) fn record_look(seat: u8, look: &MonitorLook, source: Option<Source>) {
+pub fn record_look(seat: u8, look: &MonitorLook, source: Option<Source>) {
     let payload = PRESENCE
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -224,7 +224,7 @@ pub(super) fn record_look(seat: u8, look: &MonitorLook, source: Option<Source>) 
 }
 
 /// A seat's monitor pose at `tick`: a film record at most 15 a second.
-pub(super) fn record_pose(tick: u32, seat: u8, pose: Pose, monitor: bool) {
+pub fn record_pose(tick: u32, seat: u8, pose: Pose, monitor: bool) {
     let payload = PRESENCE
         .lock()
         .unwrap_or_else(|e| e.into_inner())

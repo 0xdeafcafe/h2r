@@ -590,14 +590,14 @@ pub struct SheetRow {
     /// buttons).
     pub value: Option<String>,
     /// Whether this row's source could not supply its value.
-    pub(super) value_unavailable: bool,
+    pub value_unavailable: bool,
     /// The focused row's line in the description block.
     pub description: Option<String>,
     pub act: Act,
 }
 
 impl SheetRow {
-    pub(super) fn new(label: &str, act: Act) -> Self {
+    pub fn new(label: &str, act: Act) -> Self {
         SheetRow {
             label: label.into(),
             value: None,
@@ -606,17 +606,17 @@ impl SheetRow {
             act,
         }
     }
-    pub(super) fn value(mut self, v: &str) -> Self {
+    pub fn value(mut self, v: &str) -> Self {
         self.value = Some(v.into());
         self.value_unavailable = false;
         self
     }
-    pub(super) fn unavailable(mut self) -> Self {
+    pub fn unavailable(mut self) -> Self {
         self.value = Some("Unavailable".into());
         self.value_unavailable = true;
         self
     }
-    pub(super) fn describe(mut self, d: &str) -> Self {
+    pub fn describe(mut self, d: &str) -> Self {
         self.description = Some(d.into());
         self
     }
@@ -1113,7 +1113,7 @@ pub fn with_kit(s: Option<Sheet>, kit: &KitMenu) -> Sheet {
 /// `group`'s row, making the row where the map has none: in the table's
 /// order among the groups, before the AI and objectives page and the
 /// prefabs.
-pub(super) fn add_pick_rows(sheet: &mut Sheet, group: Group, rows: Vec<(String, String, Choice)>) {
+pub fn add_pick_rows(sheet: &mut Sheet, group: Group, rows: Vec<(String, String, Choice)>) {
     if rows.is_empty() {
         return;
     }
@@ -1225,7 +1225,7 @@ pub fn degrees(angle: f32) -> String {
 }
 
 /// The heading of [`HEADINGS`] nearest `degrees` (0 to 360).
-pub(super) fn nearest_heading(deg: f32) -> usize {
+pub fn nearest_heading(deg: f32) -> usize {
     let d = deg.rem_euclid(360.);
     (0..HEADINGS.len())
         .min_by(|&a, &b| {
@@ -1239,7 +1239,7 @@ pub(super) fn nearest_heading(deg: f32) -> usize {
 }
 
 /// A value row: its value shown, A opening the picker on its values.
-pub(super) fn value_row(
+pub fn value_row(
     label: &str,
     description: &str,
     prop: Prop,
@@ -1261,7 +1261,7 @@ pub(super) fn value_row(
         .describe(description)
 }
 
-pub(super) fn int_of(thing: &Thing, name: &str) -> i64 {
+pub fn int_of(thing: &Thing, name: &str) -> i64 {
     thing
         .fields
         .iter()
@@ -1330,7 +1330,7 @@ pub fn properties_sheet_with(
     })
 }
 
-pub(crate) fn number(v: f32) -> String {
+pub fn number(v: f32) -> String {
     let text = format!("{v:.4}");
     text.trim_end_matches('0').trim_end_matches('.').into()
 }
@@ -1467,7 +1467,7 @@ fn snap_text(v: f32, unit: &str) -> String {
     }
 }
 
-pub(super) fn text_value_row(
+pub fn text_value_row(
     label: &str,
     description: &str,
     prop: Prop,

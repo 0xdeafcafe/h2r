@@ -7,7 +7,7 @@ use agent::forge::local::OBJECT_GONE;
 use forge::{BlockKind, Frame, TagKey};
 use forge_doc::{BuilderVersions, ForgeDoc, Limits, MapRef, WorldBounds};
 
-pub(super) fn editor() -> Editor {
+pub fn editor() -> Editor {
     editor_in(Path::new("."))
 }
 
@@ -18,7 +18,7 @@ fn editor_in(data: &Path) -> Editor {
 /// The Firefight runtime as Test waves sees it: what it was asked to play
 /// and how often it was stopped, with the events the real one gives.
 #[derive(Default)]
-pub(super) struct FakeTests {
+pub struct FakeTests {
     pub asked: std::sync::Mutex<Vec<String>>,
     pub stops: std::sync::atomic::AtomicUsize,
     running: std::sync::atomic::AtomicBool,
@@ -65,7 +65,7 @@ impl FakeTests {
 }
 
 /// `e` with a fake runtime for its wave tests.
-pub(super) fn with_tests(e: &mut Editor) -> Arc<FakeTests> {
+pub fn with_tests(e: &mut Editor) -> Arc<FakeTests> {
     let tests = Arc::new(FakeTests::default());
     e.wave_tests = Some(tests.clone());
     tests

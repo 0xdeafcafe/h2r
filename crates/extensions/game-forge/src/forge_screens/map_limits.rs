@@ -17,13 +17,13 @@ const BLOCKS: [(BlockKind, &str); 6] = [
 type Count = (u32, Option<u32>);
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Usage {
+pub struct Usage {
     objects: Option<Count>,
     blocks: [Option<Count>; BLOCKS.len()],
 }
 
 impl Usage {
-    pub(crate) fn read(memory: &dyn GuestMemory, scenario: u32) -> Self {
+    pub fn read(memory: &dyn GuestMemory, scenario: u32) -> Self {
         Self {
             objects: agent::forge::object_pool(memory)
                 .ok()
@@ -34,7 +34,7 @@ impl Usage {
         }
     }
 
-    pub(super) fn sample() -> Self {
+    pub fn sample() -> Self {
         Self {
             objects: Some((12, Some(24))),
             blocks: [
@@ -49,7 +49,7 @@ impl Usage {
     }
 }
 
-pub(super) fn sheet(usage: &Usage) -> Sheet {
+pub fn sheet(usage: &Usage) -> Sheet {
     let rows = std::iter::once(("Objects", usage.objects))
         .chain(
             BLOCKS

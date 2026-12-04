@@ -47,6 +47,7 @@ const ROOTS: &[&str] = &[
     "extensions/game-core/src",
     "extensions/game-vr/src",
     "extensions/game-rules/src",
+    "extensions/game-forge/src",
 ];
 
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {

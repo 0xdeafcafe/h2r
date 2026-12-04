@@ -34,7 +34,7 @@ mod body;
 mod net;
 mod resize;
 
-pub(crate) use net::MonitorStart;
+pub use net::MonitorStart;
 
 enum After {
     Tool(Command),
@@ -108,7 +108,7 @@ const MARKER_REACH: f32 = 3.;
 /// world units.
 const FLY_DISTANCE: f32 = 5.;
 
-pub(super) struct Editor {
+pub struct Editor {
     pub session: Arc<Session>,
     tags: Arc<[u32]>,
     piece_tags: Arc<BTreeMap<String, u32>>,
@@ -608,7 +608,7 @@ impl Editor {
     /// frame until the drop or cancellation. Markers and block-out drafts
     /// publish their geometry through their respective world sources.
     #[cfg(any(feature = "gpu", test))]
-    pub(super) fn placement_ghost(
+    pub fn placement_ghost(
         &self,
         memory: &dyn guest_layout::GuestMemory,
     ) -> Option<super::PlacementGhost> {
@@ -1316,7 +1316,7 @@ impl Editor {
     /// collection (`itmc`) that holds a weapon has the row, a mixed one
     /// too; a collection of equipment, a vehicle's or any other thing's has
     /// none (`forge_map::holds_weapon`).
-    pub(crate) fn spare_clips_row(&self, id: Endpoint) -> Option<Option<u8>> {
+    pub fn spare_clips_row(&self, id: Endpoint) -> Option<Option<u8>> {
         let thing = self.session.thing(id)?;
         let armed = thing.kind == forge::ThingKind::ItemSpawner
             && thing.fields.iter().any(|(name, value)| {
@@ -1674,7 +1674,7 @@ impl Editor {
     /// What a snapshot would lose of this session: edits not saved as a
     /// variant (the log and undo), a file job, an edit or reload under way,
     /// or a shared session. None for a session nothing has changed.
-    pub(super) fn snapshot_blocker(&self) -> Option<&'static str> {
+    pub fn snapshot_blocker(&self) -> Option<&'static str> {
         if self.is_shared() {
             Some("a shared session")
         } else if self.busy() {
@@ -1832,7 +1832,7 @@ impl Editor {
         }
     }
 
-    pub(super) fn apply_dev_view(&mut self, guest: &mut runtime::Guest, tick: u32) {
+    pub fn apply_dev_view(&mut self, guest: &mut runtime::Guest, tick: u32) {
         if self.busy() || !self.dev_models.needs_apply(self.dev_view) {
             return;
         }
@@ -3420,6 +3420,6 @@ fn forge_readout_hold(
 
 /// The test room's editor (`tests::editor`), for the driver's tests.
 #[cfg(test)]
-pub(super) fn test_editor() -> Editor {
+pub fn test_editor() -> Editor {
     tests::editor()
 }

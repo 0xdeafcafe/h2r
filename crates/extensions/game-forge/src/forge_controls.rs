@@ -92,13 +92,13 @@ pub fn publish(state: State) {
 }
 
 /// UI updates continue while a paused match has no simulation ticks.
-pub(crate) fn publish_screen(screen: bool) {
+pub fn publish_screen(screen: bool) {
     lock().publish_screen(screen);
 }
 
 /// The biped whose HUD kit widgets the current Forge body uses.
 #[cfg(feature = "gpu")]
-pub(crate) fn hud_biped(unit: u32) -> Option<u32> {
+pub fn hud_biped(unit: u32) -> Option<u32> {
     let state = lock().state;
     state.parked.filter(|_| state.body == Some(unit))
 }
@@ -539,7 +539,7 @@ impl PadGate for Gate {
 }
 
 #[cfg(test)]
-pub(crate) fn test_pad_samples() -> impl FnMut(&mut [GatedPad], State) -> Input {
+pub fn test_pad_samples() -> impl FnMut(&mut [GatedPad], State) -> Input {
     let mut gate = Gate::default();
     let mut bridge = Bridge::default();
     move |pads, state| {

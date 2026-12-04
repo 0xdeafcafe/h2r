@@ -30,7 +30,7 @@ fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 }
 
 /// The object's axes in the scene, using the same turn as a Forge move.
-pub(super) fn object_place(frame: forge::Frame) -> game_markers::Place {
+pub fn object_place(frame: forge::Frame) -> game_markers::Place {
     let (forward, up) = live_telemetry::rotation_axes(frame.rotation.map(f64::from));
     let left = cross(up, forward);
     game_markers::Place {

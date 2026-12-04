@@ -1313,7 +1313,7 @@ pub fn stale() {
 }
 
 /// Whether an edit was refused since the last ask.
-pub(crate) fn take_stale() -> bool {
+pub fn take_stale() -> bool {
     hub().waves_stale.swap(false, Ordering::SeqCst)
 }
 

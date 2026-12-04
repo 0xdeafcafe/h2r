@@ -15,9 +15,9 @@ Code: `crates/formats/forge-doc` defines the document and log.
 `crates/tools/forge-build` materialises it. `crates/extensions/forge`
 owns the local session and its tools ([forge-editing.md](forge-editing.md)), and its
 `net` module the synchronous protocol. The host is
-`crates/extensions/game/src/forge_glue.rs`, the screens are in
-`crates/extensions/game/src/forge_screens.rs`, the monitor HUD's feed is
-`crates/extensions/game/src/forge_hud.rs`, and the game calls and API
+`crates/extensions/game-forge/src/forge_glue.rs`, the screens are in
+`crates/extensions/game-forge/src/forge_screens.rs`, the monitor HUD's feed is
+`crates/extensions/game-forge/src/forge_hud.rs`, and the game calls and API
 are in `crates/extensions/agent/src/forge`.
 Switch: `forge`, listed in [switches.md](../../runtime/switches.md).
 

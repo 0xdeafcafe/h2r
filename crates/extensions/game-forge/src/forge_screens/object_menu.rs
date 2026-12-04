@@ -99,7 +99,7 @@ fn publish(menu: &Menu, point: Option<[f32; 2]>, output: (u32, u32), labels: Opt
 
 /// Places the list of the menu about to open, of `rows` rows, at the
 /// object's point.
-pub(super) fn place(rows: usize) {
+pub fn place(rows: usize) {
     let Some(menu) = menu() else {
         return;
     };
@@ -119,7 +119,7 @@ pub(super) fn place(rows: usize) {
 /// How far the open menu's list is from where it opened, for a menu of
 /// `rows` rows (`x, y`, Y up): the object's point moved, or the window
 /// changed shape. `None` while no menu has been placed.
-pub(super) fn follow(rows: usize) -> Option<[f32; 2]> {
+pub fn follow(rows: usize) -> Option<[f32; 2]> {
     let menu = menu()?;
     let h = *held();
     let opened = h.opened?;
@@ -138,7 +138,7 @@ pub(super) fn follow(rows: usize) -> Option<[f32; 2]> {
 }
 
 /// The menu's screen was freed.
-pub(super) fn closed() {
+pub fn closed() {
     held().opened = None;
     floating::publish(None);
 }

@@ -11,18 +11,10 @@ pub use game_vr::*;
 // The rules runtime, the Firefight host and the actors' net modules answer to `game::x` too.
 #[cfg(feature = "rules")]
 pub use game_rules::*;
+// The Forge's modules answer to `game::x` too.
+pub use game_forge::*;
 
 pub mod agent_methods;
-pub mod forge_controls;
-pub mod forge_glue;
-pub mod forge_hud;
-pub mod forge_readout;
-pub mod forge_screens;
-pub mod forge_place_at_start;
-pub mod forge_record;
-pub mod forge_spare_clips;
-pub mod forge_spawn_weight;
-mod forge_map;
 mod agent_route;
 pub mod render_glue;
 #[cfg(feature = "gpu")]
@@ -55,7 +47,6 @@ pub mod hud_overlay;
 pub mod loading_host;
 pub mod h1_hud_text;
 pub mod lights_agent;
-pub mod monitor_model;
 #[cfg(all(feature = "gpu", feature = "movie-player"))]
 pub mod movie_display_glue;
 #[cfg(feature = "gpu")]
