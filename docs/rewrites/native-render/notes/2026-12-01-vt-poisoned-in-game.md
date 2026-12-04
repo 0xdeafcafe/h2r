@@ -35,7 +35,7 @@ test lacks is the loaded, running recompiled guest (the `libh2game`
 dylib and its boot). The mechanism is unidentified.
 
 The eye stream therefore encodes through a sidecar `ffmpeg`
-(`crates/extensions/game/src/head_eyes.rs`), which runs in a clean
+(`crates/extensions/game-vr/src/head_eyes.rs`), which runs in a clean
 process. When someone next wants VideoToolbox (hardware encode, no
 external binary), the cheapest next bisect is a binary that dlopens the
 guest dylib and boots it no further than the pose server's install,

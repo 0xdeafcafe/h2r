@@ -10,10 +10,10 @@ const MAX_PACKET_BYTES: usize = 4 << 20;
 /// The two tee outputs see the same encoded packet. The data muxer writes
 /// the packet verbatim. Each slave flushes so the reader can take a
 /// complete packet as soon as the encoder produces it.
-pub(super) const TEE_OUTPUT: &str =
+pub const TEE_OUTPUT: &str =
     "[f=framecrc:flush_packets=1]pipe:2|[f=data:flush_packets=1]pipe:1";
 
-pub(super) fn read_packets(
+pub fn read_packets(
     mut rows: impl BufRead,
     mut video: impl Read,
     mut present: impl FnMut(Vec<u8>),

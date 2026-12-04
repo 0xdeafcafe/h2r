@@ -7,7 +7,7 @@
 
 /// A session property's value.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) enum Value {
+pub enum Value {
     Bool(bool),
     Int(i64),
     /// A colour tag the stream means (BT.709 matrix and primaries, the
@@ -18,7 +18,7 @@ pub(super) enum Value {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) enum Colour {
+pub enum Colour {
     Primaries709,
     TransferSrgb,
     Matrix709,
@@ -26,7 +26,7 @@ pub(super) enum Colour {
 
 /// The VideoToolbox compression properties the immersive session sets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Key {
+pub enum Key {
     RealTime,
     AllowFrameReordering,
     MaxFrameDelayCount,
@@ -44,8 +44,8 @@ pub(super) enum Key {
 
 /// The stream's frame rate, and the key interval in frames: one a second
 /// at the headset's rate (the sidecar's `-g 72`).
-pub(super) const FRAME_RATE: i32 = 72;
-pub(super) const KEY_INTERVAL: i64 = 72;
+pub const FRAME_RATE: i32 = 72;
+pub const KEY_INTERVAL: i64 = 72;
 
 /// The session's settings for a stream of `mbps`: real-time, no frame
 /// reordering, one frame of encoder delay, the sidecar's bitrate and key
@@ -53,7 +53,7 @@ pub(super) const KEY_INTERVAL: i64 = 72;
 /// whether the session cannot run without the property. The encoder
 /// specification (hardware, low-latency rate control) is fixed where the
 /// session is made (`vt`).
-pub(super) fn properties(mbps: u32) -> Vec<(Key, Value, bool)> {
+pub fn properties(mbps: u32) -> Vec<(Key, Value, bool)> {
     vec![
         (Key::RealTime, Value::Bool(true), true),
         (Key::AllowFrameReordering, Value::Bool(false), true),
@@ -71,7 +71,7 @@ pub(super) fn properties(mbps: u32) -> Vec<(Key, Value, bool)> {
 
 /// The HEVC access-unit delimiter, `pic_type` 2 (any slice type): the NAL
 /// ffmpeg's `hevc_metadata=aud=insert` put ahead of every frame.
-pub(super) const AUD: [u8; 7] = [0, 0, 0, 1, 0x46, 0x01, 0x50];
+pub const AUD: [u8; 7] = [0, 0, 0, 1, 0x46, 0x01, 0x50];
 
 const START: [u8; 4] = [0, 0, 0, 1];
 
@@ -79,7 +79,7 @@ const START: [u8; 4] = [0, 0, 0, 1];
 /// then (on a key picture) the parameter sets the format description
 /// holds (VPS, SPS, PPS), then each of the sample's `nal_len`-byte
 /// length-prefixed NAL units behind a four-byte start code.
-pub(super) fn annexb_unit(
+pub fn annexb_unit(
     sample: &[u8],
     nal_len: usize,
     params: &[&[u8]],

@@ -1253,7 +1253,7 @@ fn run_configured(
     #[cfg(feature = "local-io")]
     if let Some(audio) = &mut ds {
         let film = host.film_capture.clone();
-        // The headset's /audio stream (game/src/head_audio.rs) labels its
+        // The headset's /audio stream (game-vr/src/head_audio.rs) labels its
         // samples with the rate the tap hands them over at.
         let rate = audio.output.tap_rate();
         audio.output.tap_samples(move |pcm| {

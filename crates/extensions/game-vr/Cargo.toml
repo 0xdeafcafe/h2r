@@ -1,0 +1,55 @@
+[package]
+name = "game-vr"
+description = "The headset's side of our additions to the game: the head pose and eye stream, the hand aim, grip and interact hooks, the reticle's cast and the VR capture, above game-core and below game (docs/extensions/game/vr-head-look.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+# The core every VR module reads (docs/dev/crate-structure.md); its modules answer to `crate::x` here through a private glob.
+game-core = { path = "../game-core", default-features = false }
+agent = { path = "../agent", default-features = false }
+agent-proto = { path = "../agent-proto" }
+anyhow.workspace = true
+audio = { path = "../../platform/audio", default-features = false }
+engine = { path = "../../rewrites/engine", features = ["runtime-glue"] }
+frame-scene = { path = "../../rewrites/frame-scene" }
+frame-types = { path = "../../platform/frame-types" }
+gfx = { path = "../../platform/gfx", default-features = false }
+guest-layout = { path = "../../hooking/guest-layout" }
+hooks = { path = "../../hooking/hooks", default-features = false }
+input = { path = "../../platform/input", default-features = false }
+live-proto.workspace = true
+live-telemetry = { path = "../../live/live-telemetry" }
+logging.workspace = true
+map.workspace = true
+native-render = { path = "../../rewrites/native-render", optional = true }
+png = { workspace = true }
+render-bridge = { path = "../../rewrites/render-bridge", default-features = false }
+runtime.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml_ng.workspace = true
+sim-bridge = { path = "../../rewrites/sim-bridge" }
+sim-collision = { workspace = true, features = ["runtime-glue"] }
+sim-objects.workspace = true
+xr-projection = { path = "../../platform/xr-projection" }
+
+[features]
+# Each feature turns on the same feature of the core, and this crate's own deps.
+desktop-runtime = ["game-core/desktop-runtime", "render-bridge/native-render"]
+gpu = ["game-core/gpu", "desktop-runtime", "gfx/gpu", "dep:native-render", "head-eyes"]
+# The eye stream's H.264 encode of the presented frame (head_eyes.rs,
+# docs/extensions/game/vr-head-look.md "The eye stream"): a sidecar ffmpeg.
+# The feature only gates the module; the binary is the user's own.
+head-eyes = []
+
+[dev-dependencies]
+# Core's shared test helpers for the VR modules' tests.
+game-core = { path = "../game-core", default-features = false, features = ["testing"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libloading = { workspace = true }
+
+[lints]
+workspace = true

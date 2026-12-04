@@ -7,7 +7,7 @@ browser's WebCodecs path hung on this stream with no way to debug it
 from outside).
 
 It is a plain client of the game's pose server
-(`crates/extensions/game/src/head_pose_server.rs`, `H2_HEAD_POSE`):
+(`crates/extensions/game-vr/src/head_pose_server.rs`, `H2_HEAD_POSE`):
 
 - `GET /eyes` - the Annex-B HEVC stream, read over the headset's own
   loopback (`adb reverse tcp:8771 tcp:8771`, which the game sets up with

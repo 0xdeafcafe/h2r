@@ -344,7 +344,7 @@ pub fn encode_sei(record: &RenderRecord, codec: Codec) -> Vec<u8> {
 
 /// The NALs of an Annex-B access unit: `(start of the start code, start
 /// of the NAL header, end)`, the start code of either length.
-pub(crate) fn nals(au: &[u8]) -> Vec<(usize, usize, usize)> {
+pub fn nals(au: &[u8]) -> Vec<(usize, usize, usize)> {
     let mut marks = Vec::new();
     let mut at = 0;
     while at + 3 <= au.len() {
@@ -424,7 +424,7 @@ pub fn parse_sei(au: &[u8], codec: Codec) -> Option<RenderRecord> {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+pub mod tests {
     use super::*;
 
     fn sample() -> RenderRecord {
@@ -458,7 +458,7 @@ pub(crate) mod tests {
     /// A unit as the sidecar writes it in `codec`: the delimiter, the
     /// parameter sets of a key unit, then a short-start-code slice (an
     /// IDR when `key`).
-    pub(crate) fn unit(codec: Codec, key: bool) -> Vec<u8> {
+    pub fn unit(codec: Codec, key: bool) -> Vec<u8> {
         let (aud, sets, slice): (&[u8], &[&[u8]], &[u8]) = match (codec, key) {
             (Codec::H264, true) => (&[9, 0xf0], &[&[7, 0x64], &[8, 0xee]], &[0x65]),
             (Codec::H264, false) => (&[9, 0xf0], &[], &[0x41]),
@@ -478,7 +478,7 @@ pub(crate) mod tests {
     }
 
     /// The NAL types of a unit's NALs, by `codec`.
-    pub(crate) fn kinds(au: &[u8], codec: Codec) -> Vec<u8> {
+    pub fn kinds(au: &[u8], codec: Codec) -> Vec<u8> {
         nals(au).iter().map(|&(_, h, _)| codec.nal_type(au[h])).collect()
     }
 

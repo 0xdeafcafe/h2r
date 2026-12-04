@@ -142,8 +142,8 @@ h2 agent render.parity '{"arm": true}'
   or `pitch`, a non-finite angle, a `player` outside 0 to 3, or `reset`
   with other params give `INVALID_PARAMS`. Types: `HeadParams` and its
   `check` in `crates/extensions/agent-proto/src/render.rs`, the method
-  in `crates/extensions/game/src/head_look_glue.rs`.
-- **`head.testcard`.** Sends a known colour, grey and resolution card through the real eye encoder in place of the eyes while a headset is on the `/eyes` stream, at the size the eyes were read at; `{on: false}` returns the eyes. The card and how to read a headset screenshot against it: [vr-head-look.md, "Colour and the test card"](../game/vr-head-look.md#colour-and-the-test-card). In `crates/extensions/game/src/head_look_glue.rs`.
+  in `crates/extensions/game-vr/src/head_look_glue.rs`.
+- **`head.testcard`.** Sends a known colour, grey and resolution card through the real eye encoder in place of the eyes while a headset is on the `/eyes` stream, at the size the eyes were read at; `{on: false}` returns the eyes. The card and how to read a headset screenshot against it: [vr-head-look.md, "Colour and the test card"](../game/vr-head-look.md#colour-and-the-test-card). In `crates/extensions/game-vr/src/head_look_glue.rs`.
 - **`render.head.current`.** Reads the head-look offset a producer set
   and what the last scene did with it: `enabled`, `player`, the
   offset's `yaw` and `pitch` (already clamped), the clamps `yaw_limit`
@@ -155,7 +155,7 @@ h2 agent render.parity '{"arm": true}'
   producer speaks; after a recenter the offset is enabled at (0, 0).
   Types: `HeadCurrent` and `HeadAppliedView` in
   `crates/extensions/agent-proto/src/render.rs`, the method in
-  `crates/extensions/game/src/head_look_glue.rs`.
+  `crates/extensions/game-vr/src/head_look_glue.rs`.
 - **`render.capture`.** With `lighting: "retail" | "vibey" | "relight-on" |
   "relight-off"` or `options: {lighting, shadows, reflections,
   anti_aliasing, texture_filtering, ambient_occlusion}` (each a row's value
@@ -206,7 +206,7 @@ h2 agent render.parity '{"arm": true}'
   renderer presented it, at the presenter's size (the window's drawable,
   or the resolution setting's size headless), before the display's gamma
   ramp. The sealed frame of that present carries a readback
-  (`crates/extensions/game/src/frame_writer.rs`); the frame owner reads
+  (`crates/extensions/game-vr/src/frame_writer.rs`); the frame owner reads
   the presenter back right after presenting it
   (`crates/rewrites/native-render/src/frame_owner.rs`) and writes
   `frames/capture-<pid>-<seq>-tick-<tick>.png` under the cache directory.
