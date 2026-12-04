@@ -43,6 +43,8 @@ static volatile bool g_connected;
 
 // the newest immersive sample, overwritten in place (never queued)
 static struct pose_slot g_slot;
+static bool g_panel_valid; // the newest 204's x-h2-panel, under g_queue_lock
+static float g_panel[12];
 static uint16_t g_rumble[2]; // the newest 204's x-h2-rumble, under g_queue_lock
 // The eyes reader publishes both fields together; the pose poster snapshots them.
 static struct eyes_ack g_eyes_ack;
@@ -480,6 +482,8 @@ static void *pose_loop(void *unused) {
                     pthread_mutex_lock(&g_queue_lock);
                     g_rumble[0] = accepted ? response.rumble[0] : 0;
                     g_rumble[1] = accepted ? response.rumble[1] : 0;
+                    g_panel_valid = accepted && response.panel_valid;
+                    if (g_panel_valid) memcpy(g_panel, response.panel, sizeof g_panel);
                     pthread_mutex_unlock(&g_queue_lock);
                     if (accepted)
                         sent_ack = ack;
@@ -608,6 +612,14 @@ void stream_rumble(uint16_t out[2]) {
     out[0] = g_rumble[0];
     out[1] = g_rumble[1];
     pthread_mutex_unlock(&g_queue_lock);
+}
+
+bool stream_panel(float out[12]) {
+    pthread_mutex_lock(&g_queue_lock);
+    bool valid = g_panel_valid;
+    if (valid) memcpy(out, g_panel, sizeof g_panel);
+    pthread_mutex_unlock(&g_queue_lock);
+    return valid;
 }
 
 void stream_send_recenter(void) {

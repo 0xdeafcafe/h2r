@@ -83,6 +83,10 @@ void stream_send_immersive(const struct h2_immersive *s);
 /// The rumble the game last asked for (the 204 answer'"'"'s `x-h2-rumble`
 /// header: left u16, right u16; an answer without it is 0, 0).
 void stream_rumble(uint16_t out[2]);
+/// The menu panel the game's newest answer placed (`x-h2-panel`: centre 3,
+/// orientation x y z w, width, height, laser thickness, dot diameter, laser
+/// hand 0 left 1 right); false when the answer named none.
+bool stream_panel(float out[12]);
 /// Whether a /eyes connection is live right now.
 bool stream_connected(void);
 

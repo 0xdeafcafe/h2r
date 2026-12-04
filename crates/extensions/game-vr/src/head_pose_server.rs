@@ -120,8 +120,6 @@ struct ImmersiveBody {
     #[serde(default)]
     eyes_ack: Option<Ack>,
     #[serde(default)]
-    pointers: Option<[input::pointer::HandSample; input::pointer::HANDS]>,
-    #[serde(default)]
     motion: Vec<MotionEvidence>,
 }
 
@@ -233,14 +231,10 @@ pub fn immersive_pose() -> Option<ImmersivePose> {
 pub const HELD_FOR: std::time::Duration = input::hands::HELD_FOR;
 
 pub fn apply_immersive(next: ImmersivePose) -> bool {
-    apply_immersive_sample(next, None, &[])
+    apply_immersive_sample(next, &[])
 }
 
-fn apply_immersive_sample(
-    next: ImmersivePose,
-    pointers: Option<[input::pointer::HandSample; input::pointer::HANDS]>,
-    motion: &[MotionEvidence],
-) -> bool {
+fn apply_immersive_sample(next: ImmersivePose, motion: &[MotionEvidence]) -> bool {
     let now = std::time::Instant::now();
     #[cfg(feature = "gpu")]
     let projection = crate::xr_projection::project(next.eyes.map(|eye| eye.fov));
@@ -261,12 +255,18 @@ fn apply_immersive_sample(
     }
     if took {
         state.last_taken = Some(state.last_taken.map_or(now, |last| last.max(now)));
-        let menu = input::pointer::menu_up();
-        input::pointer::global().set_hand_samples(if menu {
-            pointers.unwrap_or_default()
-        } else {
-            Default::default()
-        });
+        // A menu is a panel in the world: the dominant controller's ray
+        // against it is the pointer, the trigger its click
+        // (`crate::menu_panel`). The panel is placed from this sample's head
+        // when the menu opens and when the epoch turns over.
+        input::pointer::global().set_hand_samples(crate::menu_panel::drive(
+            input::pointer::menu_up(),
+            next.epoch,
+            (next.head.p, next.head.q),
+            next.extent,
+            next.hands.as_ref(),
+            next.pad.map_or([0.0; 2], |p| [p.lt, p.rt]),
+        ));
         // Hands, head and right stick go to the sim as one admitted sample
         // (`input::hand_admit`); the hands latch below is the renderer's
         // (the gun's drawn prediction) and the agent's read, nothing aims
@@ -846,7 +846,7 @@ fn serve(mut stream: TcpStream) {
                         if let Some(ack) = body.eyes_ack {
                             acknowledge_eyes(ack);
                         }
-                        apply_immersive_sample(body.pose, body.pointers, &body.motion);
+                        apply_immersive_sample(body.pose, &body.motion);
                         ("HTTP/1.1 204 No Content", "text/plain", Vec::new())
                     }
                     None => (
@@ -890,7 +890,9 @@ fn serve(mut stream: TcpStream) {
         };
         let (status, kind, body) = answer;
         let rumble = if request.method == "POST" && request.path == "/pose" && is_immersive(&request.body) {
-            rumble_header(input::backend::headset::Headset::global().rumble())
+            // The menu panel's placement rides the same answer
+            // (`x-h2-panel`, absent with no menu up).
+            rumble_header(input::backend::headset::Headset::global().rumble()) + &crate::menu_panel::header()
         } else {
             String::new()
         };
@@ -1353,24 +1355,43 @@ pub mod tests {
     }
 
     #[test]
-    fn menu_rays_use_the_accepted_pose_and_clear_on_disconnect() {
+    fn a_menu_is_a_panel_and_the_dominant_ray_on_it_is_the_pointer() {
+        use input::hands::{Hand, Pose};
         use input::pointer::{self, PointerId};
         let _guard = IMMERSIVE_TEST.lock().unwrap();
         clear_immersive();
         let old_menu = pointer::set_menu_up(true);
-        let pose = BODY.trim_end().strip_suffix('}').unwrap();
-        let body = format!(
-            r#"{pose},"pointers":[{{"pos":[0.25,0.75],"down":false,"pressed":true}},{{"pos":null,"down":false,"pressed":false}}]}}"#
-        );
-        let rays = parse_immersive_body(body.as_bytes()).unwrap().pointers;
-        assert!(apply_immersive_sample(sample(2, 0), rays, &[]));
-        assert_eq!(pointer::pos(PointerId::Hand(0)), Some([0.25, 0.75]));
-        assert!(pointer::take_edges(PointerId::Hand(0)).primary_pressed);
-        assert!(!apply_immersive_sample(sample(1, 0), rays, &[]));
-        assert!(!pointer::take_edges(PointerId::Hand(0)).primary_pressed);
+        let aim = |p: [f32; 3]| Hand { aim: Pose { q: [0.0, 0.0, 0.0, 1.0], p }, ok: 3, ..Hand::untracked() };
+        let with = |id, epoch, rt: f32, right: [f32; 3]| ImmersivePose {
+            hands: Some([aim([-0.2, 1.2, 0.0]), aim(right)]),
+            pad: Some(input::backend::headset::PadSample { rt, ..Default::default() }),
+            ..sample(id, epoch)
+        };
+        // The panel is placed 2 m ahead of the head (1.6 m up) on the first
+        // sample; the right hand's ray straight ahead lands on its centre,
+        // 0.4 m left of centre lands left of the middle.
+        assert!(apply_immersive_sample(with(2, 0, 0.9, [0.0, 1.6, 0.0]), &[]));
+        assert_eq!(pointer::pos(PointerId::Hand(1)), Some([0.5, 0.5]));
+        assert!(pointer::take_edges(PointerId::Hand(1)).primary_pressed);
+        assert_eq!(pointer::pos(PointerId::Hand(0)), None, "the left hand has no laser");
+        assert!(crate::menu_panel::header().starts_with("x-h2-panel: 0.00000,1.60000,-2.00000,"));
+        assert!(apply_immersive_sample(with(3, 0, 0.9, [-0.4, 1.6, 0.0]), &[]));
+        let at = pointer::pos(PointerId::Hand(1)).unwrap();
+        assert!(at[0] < 0.3 && (at[1] - 0.5).abs() < 1e-4, "{at:?}");
+        assert!(!pointer::take_edges(PointerId::Hand(1)).primary_pressed, "a held trigger is one click");
+        // A stale sample changes nothing.
+        assert!(!apply_immersive_sample(with(1, 0, 0.0, [0.0, 1.6, 0.0]), &[]));
+        assert_eq!(pointer::pos(PointerId::Hand(1)), Some(at));
+        // A menu that closes drops the panel; a disconnect the rays.
+        pointer::set_menu_up(false);
+        assert!(apply_immersive_sample(with(4, 0, 0.0, [0.0, 1.6, 0.0]), &[]));
+        assert_eq!(crate::menu_panel::header(), "");
+        pointer::set_menu_up(true);
+        assert!(apply_immersive_sample(with(5, 0, 0.0, [0.0, 1.6, 0.0]), &[]));
         clear_immersive();
-        assert_eq!(pointer::pos(PointerId::Hand(0)), None);
+        assert_eq!(pointer::pos(PointerId::Hand(1)), None);
         pointer::set_menu_up(old_menu);
+        let _ = crate::menu_panel::drive(false, 0, ([0.0; 3], [0.0, 0.0, 0.0, 1.0]), [0, 0], None, [0.0; 2]);
     }
 
     #[test]

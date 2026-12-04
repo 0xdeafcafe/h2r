@@ -17,6 +17,11 @@ typedef ssize_t (*pose_http_read_fn)(void *ctx, uint8_t *out, size_t n);
 struct pose_http_response {
     int status;
     uint16_t rumble[2];
+    /// `x-h2-panel`: the menu panel the game placed (centre 3, orientation
+    /// x y z w, width, height, laser thickness, dot diameter, laser hand),
+    /// valid when the header named all twelve numbers.
+    bool panel_valid;
+    float panel[12];
     char error[256];
 };
 
@@ -57,6 +62,14 @@ static inline bool pose_http_read_response(pose_http_line_fn read_line,
             if (sscanf(line + 12, " %u , %u", &left, &right) == 2) {
                 out->rumble[0] = left > 65535 ? 65535 : (uint16_t)left;
                 out->rumble[1] = right > 65535 ? 65535 : (uint16_t)right;
+            }
+        } else if (strncasecmp(line, "x-h2-panel:", 11) == 0) {
+            float v[12];
+            if (sscanf(line + 11, " %f , %f , %f , %f , %f , %f , %f , %f , %f , %f , %f , %f",
+                       &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7], &v[8],
+                       &v[9], &v[10], &v[11]) == 12) {
+                for (int i = 0; i < 12; i++) out->panel[i] = v[i];
+                out->panel_valid = true;
             }
         }
     }
