@@ -122,7 +122,7 @@ impl GameViewUi {
             } else {
                 ui.image(texture, size);
                 let hovered = ui.is_item_hovered();
-                if !play_input(ui, app, hovered) {
+                if !play_input(ui, app, hovered, origin, size) {
                     edit(ui, app, viewport, origin, size, hovered, stats.tick);
                 }
             }
@@ -391,7 +391,16 @@ fn sample(ui: &Ui) -> Frame {
 /// window's focus) releases; released, a click on a Player picture (which
 /// has no pose to edit from) captures. Returns true when the input is held,
 /// so the picture is not also edited.
-fn play_input(ui: &Ui, app: &mut App, hovered: bool) -> bool {
+fn play_input(ui: &Ui, app: &mut App, hovered: bool, origin: [f32; 2], size: [f32; 2]) -> bool {
+    // The Inspect tool: a click picks what is under it, in any camera.
+    if app.pairing.inspect.on && !app.pairing.input.captured() {
+        if hovered && ui.is_mouse_clicked(MouseButton::Left) {
+            let m = ui.io().mouse_pos();
+            let uv = [(m[0] - origin[0]) / size[0].max(1.0), (m[1] - origin[1]) / size[1].max(1.0)];
+            super::inspect::click(app, uv, ui.io().key_shift());
+        }
+        return true;
+    }
     let player = app.pairing.view.mode() == Mode::Player && !palette_on_game(app);
     let input = &mut app.pairing.input;
     if input.captured() {

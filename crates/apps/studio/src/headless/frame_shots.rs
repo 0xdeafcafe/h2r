@@ -336,6 +336,31 @@ fn the_frame_screens_render_with_one_shape() {
     shot(&mut h, &mut app, &dir, "9-generate-drawer");
     assert!(rect(&h, "drawer-generate").is_some());
 
+    // The Face lens (inspect.md, "A face"): a pick's face explained from an
+    // invented level, its seam finding, the other hit as a rail row, and the
+    // strip, with the Inspect tool on. The level's own sbsp is not read here:
+    // the explanation is the one `app::inspect::tests::level` makes.
+    let level = crate::app::inspect::tests::level();
+    let face = crate::app::inspect::FaceAddr {
+        bsp: 0,
+        area: crate::app::inspect::Area::Cluster(4),
+        part: 1,
+        triangle: 0,
+    };
+    let explained = crate::app::inspect::explain(&level, &face, None).unwrap();
+    assert!(!explained.findings.is_empty(), "the seam is on the face");
+    app.seed_face(explained);
+    app.pairing.inspect.on = true;
+    app.pairing.inspect.rail = vec![crate::app::places::game_address(0x0001_0007)];
+    app.frame.chain.restore(None);
+    hop(&mut app, face.address(), "primary", Scope::Everywhere);
+    shot(&mut h, &mut app, &dir, "10-face-lens");
+    assert!(rect(&h, "bench-face").is_some(), "the Face lens is the bench");
+    assert!(
+        h.controls.iter().any(|c| c.label.starts_with("1/10")),
+        "the strip's speed is a segmented control of the helpers"
+    );
+
     drop(game);
     drop(turn);
 }

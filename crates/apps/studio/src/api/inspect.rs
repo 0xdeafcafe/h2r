@@ -1,0 +1,186 @@
+//! `inspect.pick`, `inspect.face`, `inspect.time` and `check.run
+//! geometry.seams` (docs/apps/studio/inspect.md, "Pick anything", "A face"
+//! and "Time"): what a click of the Inspect tool does, the Face lens's
+//! Draft read from the open level, and the strip's speed and step.
+//!
+//! The face is explained from the level, never from the game
+//! (`app::inspect`); a pick and the speed go to the paired game once a
+//! frame (`play::inspect`), the speed to Studio's own game only.
+use serde_json::{Value, json};
+use studio_proto::{code, method as m};
+
+use agent_proto::RpcError;
+
+use super::{MethodDef, P, Provider, Reply, def, err};
+use crate::App;
+use crate::app::inspect::{Area, FaceAddr, finding_json};
+use crate::play::inspect::{Ask, SPEEDS, STEPS};
+
+const PICK: MethodDef = def(
+    m::INSPECT_PICK,
+    "What a click of the Inspect tool does (docs/apps/studio/inspect.md, \"Pick anything\"): `render.pick` at a point of the World's picture, sent to the paired game once a frame; its answer hops the chain to the nearest hit's `game:` address (a structure hit `game:face/<bsp>/<c cluster or i placement>/<part>/<triangle>`, an object `game:object/<handle>`) and leaves the other hits as the rail's rows. `shift` hops to the pixel (`game:pixel/<view>/<x>,<y>@<frame>`) instead. `x` and `y` are fractions of the picture, 0 to 1. Answers what the last pick did (`landed`, `rail`, `note`); REFUSED with no game paired",
+    r#"{"x":"number","y":"number","shift?":"boolean"}"#,
+    r#"{"asked":"boolean","on":"boolean","speed":"number","step":"integer","landed":"string|null","rail":"[string]","note":"string|null"}"#,
+    r#"{"x":0.5,"y":0.5}"#,
+);
+
+const FACE: MethodDef = def(
+    m::INSPECT_FACE,
+    "The Face lens's Draft (docs/apps/studio/inspect.md, \"A face\"): one triangle of the open level explained from its `sbsp`, with no game. `address` is `game:face/<bsp>/<c cluster or i placement>/<part>/<triangle>`, or the same four as `bsp`, `cluster` or `instance`, `part`, `triangle`; `vertices` (the pick's three section vertex indices) finds the triangle whatever the index order. The answer is the triangle (positions, normals, uvs, lightmap_uvs, area), its face normal, material, lightmap rect, the three neighbours (`shared`: welded, coincident or none, with the normal angle and the uv and lightmap gaps) and the seam findings on it. `shader`, `lightmap.page` and `texels_per_unit` are null and named in `missing`: the Draft does not read them yet",
+    r#"{"address?":"string","bsp?":"integer","cluster?":"integer","instance?":"integer","part?":"integer","triangle?":"integer","vertices?":"[integer,integer,integer]"}"#,
+    r#"{"address":"string","source":"draft","triangle":"object","face_normal":"[x,y,z]","material":"integer|null","shader":"null","lightmap":"{page,rect}","neighbours":"[{edge,triangle,shared,normal_angle,uv_gap,lightmap_gap}]","findings":"[{kind,severity,at,size,edge,why}]","missing":"[string]"}"#,
+    r#"{"address":"game:face/0/c0/0/0"}"#,
+);
+
+const TIME: MethodDef = def(
+    m::INSPECT_TIME,
+    "The strip's time controls (docs/apps/studio/inspect.md, \"Time\"): `speed` is `game_speed` (`cheat.set`; 1, 0.5, 0.25 or 0.1), sent to Studio's own game only, and `step` the strip's step size in ticks (1, 5 or 30) that the global bar's Step takes. Without params it reads. REFUSED when a speed is asked with no game paired",
+    r#"{"speed?":"number","step?":"integer"}"#,
+    r#"{"speed":"number","step":"integer","speeds":"[number]","steps":"[integer]","note":"string|null"}"#,
+    r#"{"speed":0.5}"#,
+);
+
+pub struct InspectApi;
+
+impl Provider for InspectApi {
+    fn methods(&self) -> Vec<MethodDef> {
+        vec![PICK, FACE, TIME]
+    }
+
+    fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
+        let p = P(params);
+        match method {
+            m::INSPECT_PICK => Some(pick(app, &p)),
+            m::INSPECT_FACE => Some(face(app, &p)),
+            m::INSPECT_TIME => Some(time(app, &p)),
+            _ => None,
+        }
+    }
+}
+
+fn num(p: &P, k: &str) -> Result<f32, RpcError> {
+    p.opt_f32(k)?.ok_or_else(|| err(code::INVALID_PARAMS, format!("{k} is required")))
+}
+
+fn pick(app: &mut App, p: &P) -> Reply {
+    let (x, y) = (num(p, "x")?, num(p, "y")?);
+    if !(0.0..=1.0).contains(&x) || !(0.0..=1.0).contains(&y) {
+        return Err(err(code::INVALID_PARAMS, "x and y are fractions of the picture, 0 to 1"));
+    }
+    if app.pairing.published.is_none() {
+        return Err(err(code::REFUSED, "no game is paired (game.status says why)"));
+    }
+    let shift = p.get("shift").and_then(Value::as_bool).unwrap_or(false);
+    app.pairing.inspect.asks.push(Ask::Pick { at: [x, y], shift });
+    let mut v = app.pairing.inspect.json();
+    v["asked"] = json!(true);
+    Ok(v)
+}
+
+fn face(app: &mut App, p: &P) -> Reply {
+    let rest = match p.opt_str("address")? {
+        Some(a) => a.strip_prefix("game:").unwrap_or(a).to_owned(),
+        None => {
+            let area = match (p.opt_u64("cluster")?, p.opt_u64("instance")?) {
+                (Some(c), None) => Area::Cluster(c as u16),
+                (None, Some(i)) => Area::Instance(i as u16),
+                _ => {
+                    return Err(err(
+                        code::INVALID_PARAMS,
+                        "address, or bsp with one of cluster or instance, part and triangle",
+                    ));
+                }
+            };
+            FaceAddr {
+                bsp: p.u64("bsp")? as u16,
+                area,
+                part: p.u64("part")? as u8,
+                triangle: p.u64("triangle")? as u32,
+            }
+            .rest()
+        }
+    };
+    if let Some(v) = p.get("vertices") {
+        if !v.as_array().is_some_and(|a| a.len() == 3 && a.iter().all(Value::is_u64)) {
+            return Err(err(code::INVALID_PARAMS, "vertices: three whole numbers"));
+        }
+        app.explain_face_with(&rest, Some(json!({"vertices": v})))
+    } else {
+        app.explain_face(&rest)
+    }
+    .map(|e| e.json())
+    .map_err(|why| err(code::FAILED, why))
+}
+
+fn time(app: &mut App, p: &P) -> Reply {
+    if let Some(speed) = p.opt_f32("speed")? {
+        let Some(i) = SPEEDS.iter().position(|(_, s)| (*s as f32 - speed).abs() < 1e-6) else {
+            return Err(err(code::INVALID_PARAMS, "speed is 1, 0.5, 0.25 or 0.1"));
+        };
+        if app.pairing.published.is_none() {
+            return Err(err(code::REFUSED, "no game is paired (game.status says why)"));
+        }
+        app.pairing.inspect.asks.push(Ask::Speed(i));
+        app.pairing.inspect.speed = i;
+    }
+    if let Some(step) = p.opt_u64("step")? {
+        let Some(i) = STEPS.iter().position(|s| *s == step) else {
+            return Err(err(code::INVALID_PARAMS, "step is 1, 5 or 30"));
+        };
+        app.pairing.inspect.step = i;
+    }
+    let s = &app.pairing.inspect;
+    Ok(json!({
+        "speed": SPEEDS[s.speed.min(SPEEDS.len() - 1)].1,
+        "step": s.step_ticks(),
+        "speeds": SPEEDS.iter().map(|s| s.1).collect::<Vec<_>>(),
+        "steps": STEPS,
+        "note": s.note,
+    }))
+}
+
+/// `check.run {what: "geometry.seams", target?}`: the seam findings of the
+/// open level. `target` is empty (every BSP), `bsp:<n>` or `bsp:<n>/c<cluster>`.
+pub fn seams_run(app: &mut App, target: Option<&str>) -> Reply {
+    let bad = || err(code::INVALID_PARAMS, "target: none, bsp:<n> or bsp:<n>/c<cluster>");
+    let (bsp, area) = match target {
+        None => (None, None),
+        Some(t) => {
+            let rest = t.strip_prefix("bsp:").ok_or_else(bad)?;
+            let (n, area) = match rest.split_once('/') {
+                Some((n, a)) => (n, Some(a)),
+                None => (rest, None),
+            };
+            let area = area
+                .map(|a| FaceAddr::parse(&format!("face/0/{a}/0/0")).map(|f| f.area).map_err(|_| bad()))
+                .transpose()?;
+            (Some(n.parse::<u16>().map_err(|_| bad())?), area)
+        }
+    };
+    let rows = app.level_seams(bsp, area).map_err(|why| err(code::NO_DOCUMENT, why))?;
+    let findings: Vec<Value> = rows
+        .iter()
+        .map(|(f, at)| {
+            let mut v = finding_json(f, at.clone());
+            v["area"] = json!("geometry");
+            v["code"] = json!(format!("geometry.seams.{}", f.kind.name()));
+            v["message"] = json!(f.why);
+            v["target"] = json!(at);
+            v
+        })
+        .collect();
+    let n = |s: &str| findings.iter().filter(|f| f["severity"] == s).count();
+    let mut by_kind = serde_json::Map::new();
+    for (f, _) in &rows {
+        let e = by_kind.entry(f.kind.name().to_owned()).or_insert(json!(0));
+        *e = json!(e.as_u64().unwrap_or(0) + 1);
+    }
+    Ok(json!({
+        "findings": findings,
+        "counts": {"error": 0, "warning": n("warning"), "note": n("note"), "total": findings.len(),
+                   "by_area": {"geometry": findings.len()}, "by_kind": by_kind},
+        "ran": [{"area": "geometry", "check": "geometry.seams", "findings": findings.len()}],
+        "skipped": [{"area": "geometry", "check": "geometry.seams.instance_gap",
+                     "why": "the placements' transforms are not read for the level check yet: instance_gap runs in mesh-edit only"}],
+    }))
+}

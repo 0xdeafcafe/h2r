@@ -105,6 +105,17 @@ wgpu. It sits in `tools` with the other UI-free editor cores
 not in `formats`. It holds one type, `Mesh`, its operations, and
 `MeshOp`, the operations as values.
 
+### Seam analysis
+
+`seams.rs` finds what shows in the game as a crack, a sparkling line, a hard
+shading line or a lightmap step, over the vertex and index streams of a
+section (`Source`), with no `Mesh`: open edges, T-junctions, cracks, normal
+splits, lightmap seams and bleeds, degenerate triangles and instance gaps,
+each a `Finding` with a point, a size and a reason. It also answers what
+lies across each edge of one face (`neighbours`). Studio's Face lens and
+`check.run geometry.seams` call it
+([inspect.md](../../apps/studio/inspect.md#a-face)).
+
 ### Representation
 
 A radial-edge mesh (Blender's BMesh shape) in index arenas, not a plain

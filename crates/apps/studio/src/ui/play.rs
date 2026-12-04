@@ -175,6 +175,11 @@ impl PlayUi {
         self.play.request(Request::Step(self.step_ticks as u64));
     }
 
+    /// Step the strip's size of ticks (`play::inspect::STEPS`).
+    pub fn step_by(&mut self, ticks: u64) {
+        self.play.request(Request::Step(ticks));
+    }
+
     /// The World draws the game's picture (`World`'s Game source asked).
     pub(super) fn focus_level_game(&mut self, app: &mut App) {
         self.level_game = true;

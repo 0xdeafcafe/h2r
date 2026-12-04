@@ -67,6 +67,8 @@ pub enum Purpose {
     RenderPasses,
     /// The Engine bench's reads (`play::engine`).
     Engine,
+    /// Inspect's `render.pick` and `cheat.set game_speed` (`play::inspect`).
+    Inspect,
     /// A call the user asked for by hand.
     Other,
 }

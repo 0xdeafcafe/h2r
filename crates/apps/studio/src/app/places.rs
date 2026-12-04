@@ -197,7 +197,11 @@ pub fn exists(app: &mut App, a: &Address) -> Option<bool> {
         Address::Other { kind, rest } => match kind.as_str() {
             "place" => Some(matches!(find(app, rest), Ok(Some(_)))),
             "cine" => Some(find_cine(app, rest).is_some()),
-            "game" => Some(find_object(app, rest).is_some()),
+            "game" => Some(match super::inspect::place_of(rest) {
+                super::inspect::Place::Other => find_object(app, rest).is_some(),
+                // A face is of the level and a pixel of the game's last frame.
+                _ => true,
+            }),
             "brush" => Some(super::blockout_bench::parse(rest).is_some_and(|(m, id)| app.blockout.has(m, id))),
             _ => None,
         },

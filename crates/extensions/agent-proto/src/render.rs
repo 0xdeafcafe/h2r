@@ -1381,6 +1381,14 @@ pub struct PickHit {
     pub part: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub triangle: Option<u32>,
+    /// A structure hit's barycentric weights of the point in the triangle,
+    /// in `vertices` order (they sum to 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bary: Option<[f32; 3]>,
+    /// A structure hit's three vertex indices in its section's vertex
+    /// stream, so a reader finds the same triangle whatever the index order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vertices: Option<[u32; 3]>,
     /// A structure hit's shader tag name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shader: Option<String>,

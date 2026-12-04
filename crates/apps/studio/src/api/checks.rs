@@ -128,8 +128,8 @@ pub struct Checks;
 
 const RUN: MethodDef = def(
     m::CHECK_RUN,
-    "Run every registered content check (or one area's: models, sounds, ui, hud, markers, stage) over the open map and document and our own content, in one list: each finding's area, code, severity (error, warning, note), message, target and file. `target` narrows each check to one thing (an object tag, a clip id or prefix, a snd! tag, a screen, a HUD). `asset` (an asset id) reads the Problems list again and answers only the rows about that asset, as the header's Check count and `problems.list {asset}` do (`what` and `target` are then not used). For a package item it refreshes package checks and open-script diagnostics. The stage source is the last stage.run's failed checks; with no disc, no h2 image or no own game it is skipped with why. A check that cannot run says why under `skipped`",
-    r#"{"what?":"all|models|sounds|ui|hud|markers|stage","target?":"string","asset?":"string"}"#,
+    "Run every registered content check (or one area's: models, sounds, ui, hud, markers, stage; or `geometry.seams`, the open level's seam findings, which `all` does not run: `target` is empty, `bsp:<n>` or `bsp:<n>/c<cluster>`) over the open map and document and our own content, in one list: each finding's area, code, severity (error, warning, note), message, target and file. `target` narrows each check to one thing (an object tag, a clip id or prefix, a snd! tag, a screen, a HUD). `asset` (an asset id) reads the Problems list again and answers only the rows about that asset, as the header's Check count and `problems.list {asset}` do (`what` and `target` are then not used). For a package item it refreshes package checks and open-script diagnostics. The stage source is the last stage.run's failed checks; with no disc, no h2 image or no own game it is skipped with why. A check that cannot run says why under `skipped`",
+    r#"{"what?":"all|models|sounds|ui|hud|markers|stage|geometry.seams","target?":"string","asset?":"string"}"#,
     r#"{"findings":"[{area,code,severity,message,target,path?}]","counts":"{error,warning,note,total,by_area:{area:integer}}","ran":"[{area,check,findings}]","skipped":"[{area,check?,why}]"}"#,
     r#"{"what":"ui","target":"$SCREEN"}"#,
 );
@@ -147,6 +147,10 @@ impl Provider for Checks {
 /// `check.run` over `checks`.
 pub fn run(app: &mut App, p: &P, checks: &[ContentCheck]) -> Reply {
     let what = p.opt_str("what")?.unwrap_or("all");
+    // The level's seams are not an area of `all`: they read every cluster.
+    if what == "geometry.seams" || what == "geometry" {
+        return super::inspect::seams_run(app, p.opt_str("target")?);
+    }
     if what != "all" && !AREAS.contains(&what) {
         return Err(err(
             code::INVALID_PARAMS,

@@ -38,6 +38,7 @@ pub mod blockout_bench;
 pub mod blockout_live;
 pub mod blockout_tools;
 pub mod bsp_areas;
+pub mod inspect;
 pub mod mesh_tool;
 pub mod modeling;
 pub mod playtest;
@@ -823,6 +824,8 @@ pub struct App {
     pub modeling: modeling::Modeling,
     /// Which BSP area the viewport hovers, selects and edits.
     pub areas: bsp_areas::BspAreas,
+    /// Inspect's soups and face explanations of the open level (`app::inspect`).
+    pub inspect_cache: inspect::Cache,
     /// The World's block-out mode: the level's brushes (`app::blockout`).
     pub blockout: blockout::Blockout,
     /// The Textures tool: the open map's bitmaps and their edits.
@@ -974,6 +977,7 @@ impl App {
             live: Default::default(),
             modeling: Default::default(),
             areas: Default::default(),
+            inspect_cache: Default::default(),
             blockout: Default::default(),
             textures: Default::default(),
             pixels: Default::default(),
