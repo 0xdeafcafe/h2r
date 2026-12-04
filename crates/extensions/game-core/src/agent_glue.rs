@@ -12,9 +12,7 @@ use std::path::PathBuf;
 use agent_proto::Endpoint;
 use anyhow::{Context, Result};
 
-/// Optional second listener, supplied by the dedicated-host supervisor
-/// as a TCP address (without the tcp:// prefix).
-pub const HOST_TCP_ENV: &str = "H2_HOST_AGENT_TCP";
+pub use agent_proto::HOST_TCP_ENV;
 
 /// The agent attached to one run.
 pub struct AgentGlue {

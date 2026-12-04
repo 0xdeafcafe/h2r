@@ -105,7 +105,7 @@ What each concern says:
   pointer learns one rule (an offset at or past the appendix base is in
   the appendix): `crates/tools/editor-core/src/source.rs`,
   `crates/apps/studio/src/app/shared_refs.rs`,
-  `crates/apps/cli/src/bitmap.rs`, `crates/apps/h2-tools/src/sound.rs`,
+  `crates/apps/cmd/src/bitmap.rs`, `crates/apps/h2-tools/src/sound.rs`,
   `crates/extensions/game-core/src/pad_speaker.rs`,
   `crates/formats/tags/src/repo/extract.rs`, the viewers and
   `h2 live assets extract`.

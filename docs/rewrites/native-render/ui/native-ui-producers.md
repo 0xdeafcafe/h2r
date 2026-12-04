@@ -1,7 +1,7 @@
 # Native UI: the guest's draws and where Rust takes them
 
 Status: Partly built. Supported UI and HUD draws go to the overlay at their producers; widgets the overlay does not read keep the guest's draw packets.
-Code: `crates/rewrites/render-bridge/src/native_hud.rs`, `native_hud/`, `crates/extensions/game/src/native_hud_glue.rs`, `crates/rewrites/native-render/src/hud.rs`, `ui_gpu.rs`. Tests: `crates/rewrites/render-bridge/tests/native_hud.rs`.
+Code: `crates/rewrites/render-bridge/src/native_hud.rs`, `native_hud/`, `crates/extensions/game-render/src/native_hud_glue.rs`, `crates/rewrites/native-render/src/hud.rs`, `ui_gpu.rs`. Tests: `crates/rewrites/render-bridge/tests/native_hud.rs`.
 Switch: `impl.render.native` (on), listed in [switches.md](../../../runtime/switches.md).
 
 The guest selects the visible screens and widgets, sorts them, and sets up layout, animation, text shaping, bitmap selection and shaders. Rust takes the draws at the producers below, and the overlay stage draws them. [native-hud-overlay.md](native-hud-overlay.md) covers the HUD, [native-menus-overlay.md](native-menus-overlay.md) the menus, the fade and the blur.

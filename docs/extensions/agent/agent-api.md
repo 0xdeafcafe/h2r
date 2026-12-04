@@ -1,7 +1,7 @@
 # Agent API: driving the running game without pixels
 
 Status: Built. Every method below is registered by the code; the ones no run has exercised are named under "Not verified".
-Code: `crates/extensions/agent-proto` (wire types, blocking client), `crates/extensions/agent` (server, tick-boundary executor, most methods), `crates/extensions/game/src/agent_methods.rs` (the methods the host answers) and `agent_glue.rs` (the handle and the socket choice), `crates/apps/cli/src/agent_cmd.rs` (`h2 agent`). Tests: `crates/extensions/agent/src/exec/tests.rs`, `crates/extensions/agent/src/sim/tests.rs`, `crates/extensions/agent/src/trace/tests.rs`, `crates/apps/boot/tests/feature_plan.rs`.
+Code: `crates/extensions/agent-proto` (wire types, blocking client), `crates/extensions/agent` (server, tick-boundary executor, most methods), `crates/extensions/game/src/agent_methods.rs` (the methods the host answers) and `agent_glue.rs` (the handle and the socket choice), `crates/apps/cmd-dev/src/agent_cmd.rs` (`h2 agent`). Tests: `crates/extensions/agent/src/exec/tests.rs`, `crates/extensions/agent/src/sim/tests.rs`, `crates/extensions/agent/src/trace/tests.rs`, `crates/apps/boot/tests/feature_plan.rs`.
 Switch: `agent` feature (`H2_FEATURES=-agent` removes the tick hooks), `H2_AGENT` (the socket), listed in [switches.md](../../runtime/switches.md).
 
 An agent, a script or a test reads and drives a running Halo 2 through one
@@ -76,7 +76,7 @@ connection to hold `session.claim`.
 | `render.overrides`, `render.programs` | read | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
 | `render.reload`, `render.dump`, `render.param`, `render.toggle` | act | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
 | `render.passes` | read | [Render pass tree](agent-api-render-passes.md) |
-| `render.pass.set`, `render.pass.reset`, `render.mode` | act | [Render pass tree](agent-api-render-passes.md) |
+| `render.pass.set`, `render.pass.reset`, `render.mode`, `render.sun` | act | [Render pass tree](agent-api-render-passes.md) |
 | `edit.map`, `edit.tags`, `edit.get`, `edit.changes` | read | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
 | `edit.set`, `edit.batch`, `edit.revert` | act | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
 | `edit.arena` | read | [Block moves](agent-api-edit.md#block-moves) |

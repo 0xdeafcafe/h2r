@@ -66,6 +66,7 @@ fn install_overrides(agent: &agent::Agent, watch: bool) {
     declare_pass_toggles(hub);
     declare_structure_toggles(hub);
     declare_light_toggles(hub);
+    declare_sun_params(hub);
     #[cfg(not(target_arch = "wasm32"))]
     {
         use native_render::contact_ao::{OVERRIDE_FILE, install_reload};
@@ -133,6 +134,27 @@ fn add_pass_methods(agent: &agent::Agent) {
     agent.add_method(method::RENDER_MODE, Access::Act, |p| {
         native_render::debug_mode::mode_call(&p).map_err(|m| RpcError::new(agent_proto::code::INVALID_PARAMS, m))
     });
+    // The live sun (`native_render::sun_live`): read where the sun's frame
+    // builds its block, private like the mode.
+    agent.add_method(method::RENDER_SUN, Access::Act, |p| {
+        native_render::sun_live::call(&p).map_err(|m| RpcError::new(agent_proto::code::INVALID_PARAMS, m))
+    });
+}
+
+/// The `sun.*` params (docs/apps/studio/inspect.md, "Values"): the live sun's
+/// yaw and pitch in degrees (NaN, the default: the tag's) and its strength
+/// multiplier, each written to `native_render::sun_live`, which the sun's
+/// frame reads.
+#[cfg(feature = "gpu")]
+fn declare_sun_params(hub: &hot_render::Hub) {
+    use native_render::sun_live;
+    hub.declare_param_with("sun.yaw", f32::NAN, "the sun's yaw in degrees (NaN: the tag's)", |v| {
+        sun_live::set_yaw(v.is_finite().then(|| v.to_radians()));
+    });
+    hub.declare_param_with("sun.pitch", f32::NAN, "the sun's pitch in degrees (NaN: the tag's)", |v| {
+        sun_live::set_pitch(v.is_finite().then(|| v.to_radians()));
+    });
+    hub.declare_param_with("sun.scale", 1.0, "the sun's strength multiplier (1: the tag's)", sun_live::set_scale);
 }
 
 /// The layers whose structure parts the native stages draw, each a listed

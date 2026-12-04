@@ -1,7 +1,7 @@
 # Halo 1 levels in the tag store
 
 Status: Built (slice 5 of [asset-store.md](asset-store.md)); the Xbox disc import is written and not run on real data, the Custom Edition import is run.
-Code: `crates/tools/h1convert/src/level.rs`, `crates/tools/h1convert/src/fresh.rs` (`Prepared::level_set`), `crates/tools/h1campaign/src/lib.rs` (`convert_set`), `crates/apps/cli/src/h1_store_import.rs`.
+Code: `crates/tools/h1convert/src/level.rs`, `crates/tools/h1convert/src/fresh.rs` (`Prepared::level_set`), `crates/tools/h1campaign/src/lib.rs` (`convert_set`), `crates/apps/cmd-h1/src/h1_store_import.rs`.
 Switch: none.
 
 A level is a scenario, its BSPs and lightmaps, and the few tags only it has.

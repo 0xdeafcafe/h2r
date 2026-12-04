@@ -142,6 +142,10 @@ pub struct ParamInfo {
 /// its new state.
 pub type ToggleSetter = std::sync::Arc<dyn Fn(bool) + Send + Sync>;
 
+/// What a param declared with [`Hub::declare_param_with`] calls with its
+/// new value (its default after a reset).
+pub type ParamSetter = std::sync::Arc<dyn Fn(f32) + Send + Sync>;
+
 /// What a toggle family calls with a full toggle name it has not seen and
 /// the state asked for: `Ok` makes the toggle exist (and keeps the state it
 /// was set to), `Err` says why the name is none of its.
@@ -251,6 +255,7 @@ struct Inner {
     params: BTreeMap<String, ParamInfo>,
     toggles: BTreeMap<String, ToggleInfo>,
     setters: BTreeMap<String, ToggleSetter>,
+    param_setters: BTreeMap<String, ParamSetter>,
     families: Vec<(String, String, ToggleFamily)>,
     programs: BTreeMap<u64, ProgramInfo>,
     dumps: Vec<DumpRequest>,
@@ -593,6 +598,26 @@ impl Hub {
         });
     }
 
+    /// Declares a host parameter whose value `set` keeps: called now with the
+    /// parameter's value (an existing one's, or `default`) and again on every
+    /// [`set_param`](Self::set_param), with the default after a reset. The
+    /// default may be NaN ("none": the host's own); a set value is finite. A
+    /// second declaration replaces the setter and keeps the value.
+    pub fn declare_param_with(&self, name: &str, default: f32, about: &str, set: impl Fn(f32) + Send + Sync + 'static) {
+        let set: ParamSetter = std::sync::Arc::new(set);
+        let value = {
+            let mut inner = self.lock();
+            inner.param_setters.insert(name.into(), set.clone());
+            inner
+                .params
+                .entry(name.into())
+                .or_insert(ParamInfo { name: name.into(), value: default, default, about: about.into(), set: false })
+                .value
+        };
+        // Outside the lock: a setter may read the hub.
+        set(value);
+    }
+
     /// A parameter's value now.
     pub fn param(&self, name: &str) -> Option<f32> {
         self.lock().params.get(name).map(|p| p.value)
@@ -624,6 +649,11 @@ impl Hub {
             .any(|o| o.params.iter().any(|n| n == name));
         if used {
             self.bump(&inner);
+        }
+        let setter = inner.param_setters.get(name).cloned();
+        drop(inner);
+        if let Some(set) = setter {
+            set(p.value);
         }
         Ok(p)
     }

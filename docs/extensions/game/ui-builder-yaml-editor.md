@@ -497,7 +497,7 @@ item's shader bitmap up by its own height, as it does an item's bitmap
 (docs/formats/tags/ui.md "Screen and list classes (code, not tags)"), so the lobby's 32 by 32 rectangle has its
 top on the bar's top. The art is the top-left 19 by 19 of its 32 by 32
 image, which is the bar's height. Each layer is two masks, red and blue
-(`emblem_rules` in `crates/apps/cli/src/live_art.rs`): the layer's
+(`emblem_rules` in `crates/apps/cmd-live/src/live_art.rs`): the layer's
 colour is its first colour by red plus its second by blue, and the
 foreground covers the background by the larger of its masks
 (`preview.rs` `emblem`). A pixel no mask covers is left clear. That last

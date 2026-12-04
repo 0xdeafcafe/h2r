@@ -1,7 +1,7 @@
 # Play sessions: what `h2 play` leaves behind
 
 Status: Built. The summary maths, pruning and the fetch are tested; the console copy has not been run in a window.
-Code: `crates/apps/cli/src/play_session.rs` (tests in `play_session/tests.rs`), started from `play_cmd.rs`; the shell's hook is `app::observe_frames` (`crates/apps/app/src/pacing.rs`).
+Code: `crates/apps/cmd/src/play_session.rs` (tests in `play_session/tests.rs`), started from `play_cmd.rs`; the shell's hook is `app::observe_frames` (`crates/apps/app/src/pacing.rs`).
 Switch: `H2_PLAY_LOG=0` turns it off ([switches.md](../../runtime/switches.md)).
 
 After the owner closes a game, "check out the data" needs the console log and the frame timing as well as the memory recorder. Every windowed `h2 play` writes both under its data root:

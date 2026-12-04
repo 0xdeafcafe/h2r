@@ -257,7 +257,7 @@ Each part is found through the one before it ([havok-runtime.md](../../rewrites/
 32-bit words that differ, with their offset from the part's base, and
 both as floats where they read as ones. A part on one side only, or whose
 base moved, is listed, not compared. It reads what `h2 agent raw` prints,
-or a `-` script's last line (`crates/apps/cli/src/agent_raw.rs`).
+or a `-` script's last line (`crates/apps/cmd-dev/src/agent_raw.rs`).
 
 ```sh
 h2 agent raw player.0 > before.json             # world.raw {"id":"player.0"}

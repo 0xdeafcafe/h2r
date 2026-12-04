@@ -1596,7 +1596,7 @@ for each step a missing press explains (3: no Live menu, no co-op row,
 another row, hooks off; 5; 7: a guest not in Xbox Live; 8; 9 with and
 without `--auto`; 11; 1); the filter over the host's log of the
 2026-11-17 three-game run, cut to its main menu
-(`crates/apps/cli/src/coop_verdict/host-at-menu.log`, our own lines, paths
+(`crates/apps/cmd-drive/src/coop_verdict/host-at-menu.log`, our own lines, paths
 shortened): only the co-op lines kept, no feature plan; the next-steps
 line; the wait for the main menu against a stand-in agent socket;
 `H2_LIVE_DIR`; the automatic invite and acceptance between two HLEs
@@ -2362,7 +2362,7 @@ Single lines whose names or values the page no longer carries.
 | Sound | The guests run `--no-audio`. |
 | Map pack, Halo 1 | Not installed into the games' data (`--no-mappack --no-halo1`) unless `--extras`. |
 - `h2 coop verdict <coop.log> [--auto]` prints it again
-- (`crates/apps/cli/src/coop_verdict.rs`). Each step is seen when every game it
+- (`crates/apps/cmd-drive/src/coop_verdict.rs`). Each step is seen when every game it
 | 1 | signed in to Live | each | `live: playing as <tag>` |
 | 2 | the disc's campaign levels read | each | `coop-live: N campaign levels (` |
 | 3 | Co-op Campaign opens the game's own lobby | host | `coop-live: Live menu row ... in co-op mode` |
@@ -2377,7 +2377,7 @@ Single lines whose names or values the page no longer carries.
 - 2. **Screens.** With `H2_UI_WATCH=1` (which `--drive` sets), a game prints
 - `ui: screen 0x09 (window 5, slot 4)` whenever the screen that takes
 - socket (`h2 agent --socket <path> ui`). On the Xbox Live menu the line
-- 3. **The script** (`crates/apps/cli/src/coop_drive.rs`). There is one driver
+- 3. **The script** (`crates/apps/cmd-drive/src/coop_drive.rs`). There is one driver
 - per game. Each reads its game's `ui: screen` lines and every game's
 - `coop-drive: Alpha: press a on screen 0xba row 3 (Co-op Campaign)`.
 - [local]** read in `h2 disasm`, counted on the disc, or in this repo;

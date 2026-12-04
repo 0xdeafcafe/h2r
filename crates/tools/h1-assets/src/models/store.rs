@@ -5,21 +5,23 @@ use h1map::Tag;
 use h1store::Refs;
 
 use crate::models::{Converted, graph_from_map_with, h1, jmad, mode, short_name, tag_address};
-use crate::store::{Ctx, Result, Stored, datum, ref_key};
+use crate::store::{Ctx, Result, Stored, datum, shader_key};
 
 /// Converts the `mode` `tag` and puts it as `halo1\<path>.mode`, each
 /// material naming the `halo1\<shader path>.shad` of its Halo 1 shader.
 ///
 /// `sky` is the model of a sky ([`crate::sky::store::SkyUse`]): drawn as
-/// strips, with the edge-on triangles dropped.
-pub fn model_to_store(ctx: &mut Ctx<'_>, tag: &Tag, sky: bool) -> Result<Stored> {
+/// strips, with the edge-on triangles dropped. `native` are the shader
+/// group codes stored as they are: a material whose shader is of one names
+/// `halo1\<shader path>.<its group>` ([`shader_key`]).
+pub fn model_to_store(ctx: &mut Ctx<'_>, tag: &Tag, sky: bool, native: &[[u8; 4]]) -> Result<Stored> {
     let key = ctx.key(tag, b"mode")?;
     let at = tag_address(ctx.map, tag, b"mode").map_err(|e| ctx.fail(tag, e))?;
     let mut model = h1::Model::read(ctx.map, at).map_err(|e| ctx.fail(tag, e))?;
     let mut refs = Refs::new();
     let mut shaders = Vec::new();
     for s in &model.shaders {
-        let k = ref_key(ctx, tag, s.tag, b"shad")?;
+        let k = shader_key(ctx, tag, s.tag, native)?;
         shaders.push(datum(&mut refs, k.as_ref()));
     }
     let opts = mode::ModelOptions {

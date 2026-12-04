@@ -101,3 +101,22 @@ workspace_test(
         ":lowering",
     ],
 )
+
+workspace_test(
+    name = "sse",
+    crate = "sse",
+    crate_root = "crates/recompiler/lowering/tests/sse.rs",
+    description = "The lowering decisions every code generator shares: guest memory in place and direct calls, as one description each backend translates (docs/recompiler/lowering/lowering.md)",
+    features = [
+        "default",
+        "ir",
+    ],
+    manifest = "crates/recompiler/lowering",
+    package = "lowering",
+    tree = ":test-tree",
+    version = "0.1.0",
+    deps = [
+        "//crates/recompiler/ir:ir",
+        ":lowering",
+    ],
+)

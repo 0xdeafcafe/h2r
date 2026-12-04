@@ -18,6 +18,8 @@ crate_tree(
     name = "lib-tree",
     files = [
         ":src",
+        "//:docs",
+        "//:platform",
     ],
 )
 
@@ -25,6 +27,8 @@ crate_tree(
     name = "test-tree",
     files = [
         ":all",
+        "//:docs",
+        "//:platform",
     ],
 )
 
@@ -44,6 +48,7 @@ workspace_library(
     tree = ":lib-tree",
     version = "0.1.0",
     deps = [
+        "//crates/platform/frame-types:frame-types",
         "//crates/runtime/mem-watch:mem-watch",
         "//crates/runtime/timeline:timeline",
         "//third-party/rust:gilrs",
@@ -81,12 +86,52 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//crates/platform/frame-types:frame-types",
         "//crates/runtime/mem-watch:mem-watch",
         "//crates/runtime/timeline:timeline",
         "//third-party/rust:gilrs",
         "//third-party/rust:serde",
         "//third-party/rust:thiserror",
         "//third-party/rust:toml",
+    ] + select({
+        "config//os:macos": [
+            "//third-party/rust:block2",
+            "//third-party/rust:dispatch2",
+            "//third-party/rust:objc2",
+            "//third-party/rust:objc2-core-foundation",
+            "//third-party/rust:objc2-core-haptics",
+            "//third-party/rust:objc2-foundation",
+            "//third-party/rust:objc2-game-controller",
+            "//third-party/rust:objc2-io-kit",
+        ],
+        "DEFAULT": [],
+    }),
+)
+
+workspace_test(
+    name = "hand_aim_stock",
+    crate = "hand_aim_stock",
+    crate_root = "crates/platform/input/tests/hand_aim_stock.rs",
+    description = "Xbox gamepad model (XINPUT_GAMEPAD), 4-port device model and host backends for h2recomp",
+    features = [
+        "default",
+        "game-controller",
+        "gilrs",
+        "hid",
+    ],
+    manifest = "crates/platform/input",
+    package = "input",
+    tree = ":test-tree",
+    version = "0.1.0",
+    deps = [
+        "//crates/platform/frame-types:frame-types",
+        "//crates/runtime/mem-watch:mem-watch",
+        "//crates/runtime/timeline:timeline",
+        "//third-party/rust:gilrs",
+        "//third-party/rust:serde",
+        "//third-party/rust:thiserror",
+        "//third-party/rust:toml",
+        ":input",
     ] + select({
         "config//os:macos": [
             "//third-party/rust:block2",
@@ -118,6 +163,46 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//crates/platform/frame-types:frame-types",
+        "//crates/runtime/mem-watch:mem-watch",
+        "//crates/runtime/timeline:timeline",
+        "//third-party/rust:gilrs",
+        "//third-party/rust:serde",
+        "//third-party/rust:thiserror",
+        "//third-party/rust:toml",
+        ":input",
+    ] + select({
+        "config//os:macos": [
+            "//third-party/rust:block2",
+            "//third-party/rust:dispatch2",
+            "//third-party/rust:objc2",
+            "//third-party/rust:objc2-core-foundation",
+            "//third-party/rust:objc2-core-haptics",
+            "//third-party/rust:objc2-foundation",
+            "//third-party/rust:objc2-game-controller",
+            "//third-party/rust:objc2-io-kit",
+        ],
+        "DEFAULT": [],
+    }),
+)
+
+workspace_test(
+    name = "vr_tuning_reaches",
+    crate = "vr_tuning_reaches",
+    crate_root = "crates/platform/input/tests/vr_tuning_reaches.rs",
+    description = "Xbox gamepad model (XINPUT_GAMEPAD), 4-port device model and host backends for h2recomp",
+    features = [
+        "default",
+        "game-controller",
+        "gilrs",
+        "hid",
+    ],
+    manifest = "crates/platform/input",
+    package = "input",
+    tree = ":test-tree",
+    version = "0.1.0",
+    deps = [
+        "//crates/platform/frame-types:frame-types",
         "//crates/runtime/mem-watch:mem-watch",
         "//crates/runtime/timeline:timeline",
         "//third-party/rust:gilrs",

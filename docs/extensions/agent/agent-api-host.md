@@ -337,7 +337,7 @@ Every watched process (`h2 play`, `run`, `serve`, `h2 lab host` and
   data dir (`<cache>/data/current`) is emptied at every launch, the
   child's report directory is `<cache>/data/mem` unless
   `H2_MEM_REPORT_DIR` is set, so a game the watchdog stopped leaves its
-  evidence for `h2 mem postmortem <file>` (`crates/apps/cli/src/follow.rs`).
+  evidence for `h2 mem postmortem <file>` (`crates/apps/cmd-drive/src/follow.rs`).
 - **Recovery.** A starting recorder checks the directory for streams
   whose owner lock is free. A stream without the footer, or whose last
   row is over the soft limit, moves to `reports/mem-<pid>-<nanos>/` and
@@ -735,7 +735,7 @@ unreached card fails the run. The JSON verdict lists visited paths,
 findings, skipped actions, Clanker cards and navigation errors. Findings
 or a failed traversal produce a nonzero exit. Save the report outside the
 repository because resolved text can contain profile names and disc strings.
-[CLI implementation](../../../crates/apps/cli/src/agent_ui_crawl.rs)
+[CLI implementation](../../../crates/apps/cmd-dev/src/agent_ui_crawl.rs)
 
 ### `ui.attract`
 

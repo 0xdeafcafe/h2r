@@ -63,7 +63,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
     }
     if args.first().map(String::as_str) == Some("looks") {
         // It reads the disc the way Live's art extractor does
-        // (crates/apps/cli/src/forge_looks.rs), so it runs in h2.
+        // (crates/apps/cmd-live/src/forge_looks.rs), so it runs in h2.
         bail!("h2 forge looks runs in h2 itself: h2 forge looks [--disc <iso>] [--json]");
     }
     let args = parse(args)?;

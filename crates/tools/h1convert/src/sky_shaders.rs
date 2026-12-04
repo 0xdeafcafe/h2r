@@ -81,6 +81,7 @@
 use std::collections::HashMap;
 use std::io::{Read, Seek};
 
+use h1_contract::shaders::{chicago, generic};
 use h1map::{Group, H1Map, TagRef};
 use map::build::Block;
 use map::{Map, TagId};
@@ -88,16 +89,19 @@ use map::{Map, TagId};
 use crate::shad;
 use crate::textures::h1_maps_of;
 
-/// Halo 1 sky shader fields (module docs).
-pub const BLEND: usize = 0x2c;
+/// Halo 1 sky shader fields (module docs): the layouts are
+/// `h1_contract::shaders::{chicago, generic}`'s.
+pub const BLEND: usize = chicago::BLEND;
 pub const BLEND_ADD: u16 = 3;
-pub const MAPS: usize = 0x54;
+pub const MAPS: usize = chicago::MAPS;
 /// (element size, bitmap reference, u scale) of `schi` and `sotr` maps.
-pub const SCHI_MAP: (usize, usize, usize) = (0xdc, 0x6c, 0x54);
-pub const SOTR_MAP: (usize, usize, usize) = (0x64, 0x1c, 0x04);
+pub const SCHI_MAP: (usize, usize, usize) =
+    (chicago::MAP_STRIDE, chicago::MAP_BITMAP, chicago::MAP_U_SCALE);
+pub const SOTR_MAP: (usize, usize, usize) =
+    (generic::MAP_STRIDE, generic::MAP_BITMAP, generic::MAP_SCALE);
 /// A map's u animation run (`schi`, `sotr`); v follows `0x10` later.
-pub const SCHI_ANIMATION: usize = 0xa4;
-pub const SOTR_ANIMATION: usize = 0x2c;
+pub const SCHI_ANIMATION: usize = chicago::MAP_ANIMATION;
+pub const SOTR_ANIMATION: usize = generic::MAP_ANIMATION;
 /// Halo 1's slide (sawtooth) animation function.
 pub const SLIDE: u16 = 6;
 
@@ -130,7 +134,7 @@ pub struct SkyMap {
 /// after a detail map), 2 multiplies (stars by their mask, a cloud tile by
 /// its `A8` mask, colour and alpha), 3 is a doubled multiply (detail
 /// ground on horizon land) and 4 adds (the stars onto a dome).
-pub const SCHI_FUNCTIONS: usize = 0x2c;
+pub const SCHI_FUNCTIONS: usize = chicago::MAP_COLOR_FUNCTION;
 pub const FUNCTION_CURRENT: u16 = 0;
 pub const FUNCTION_NEXT: u16 = 1;
 
@@ -204,17 +208,23 @@ pub fn maps_draw_nothing(elements: &[u8], size: usize, bitmap: usize) -> bool {
 /// `sotr` with no stage or only null maps ([`maps_draw_nothing`]). A shader
 /// of another group, or one whose maps fail to read, is not.
 pub fn draws_nothing(h1: &H1Map, tag: &h1map::Tag) -> bool {
-    let (size, bitmap, _) = if tag.group == Group::new(b"schi") || tag.group == Group::new(b"scex") {
-        SCHI_MAP
-    } else if tag.group == Group::new(b"sotr") {
-        SOTR_MAP
-    } else {
+    use h1_contract::shaders::Group as Shader;
+    let Some(group @ (Shader::Chicago | Shader::ChicagoExtended | Shader::Generic)) =
+        crate::h1_shaders::group_of(tag)
+    else {
         return false;
     };
     let Ok(d) = h1.tag_data(tag) else { return false };
-    let Some(block) = h1map::Block::read(d, MAPS) else { return false };
-    h1.block(block, size)
-        .is_ok_and(|bytes| maps_draw_nothing(bytes, size, bitmap))
+    let resolve = crate::h1_shaders::resolver(h1);
+    if group == Shader::Generic {
+        generic::Generic::read(d)
+            .and_then(|g| g.maps_list(&resolve))
+            .is_ok_and(|maps| maps.iter().all(|m| m.bitmap.is_none()))
+    } else {
+        chicago::Chicago::read(group, d)
+            .and_then(|c| c.maps_list(&resolve))
+            .is_ok_and(|maps| maps.iter().all(|m| m.bitmap.is_none()))
+    }
 }
 
 /// A Halo 1 sky shader, as the conversion needs it.

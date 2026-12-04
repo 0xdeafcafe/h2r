@@ -1,7 +1,7 @@
 # Native world: display lightmaps and live edits
 
 Status: Built. Part of [native-world.md](native-world.md).
-Code: `crates/rewrites/render-bridge/src/native_edits.rs`, `crates/extensions/game/src/native_world_glue.rs` (`refresh_world`, `refresh_shaders`), `crates/rewrites/native-render/src/{gpu,program,load}.rs`. Tests: `crates/rewrites/native-render/tests/edits_gpu.rs`.
+Code: `crates/rewrites/render-bridge/src/native_edits.rs`, `crates/extensions/game-render/src/native_world_glue.rs` (`refresh_world`, `refresh_shaders`), `crates/rewrites/native-render/src/{gpu,program,load}.rs`. Tests: `crates/rewrites/native-render/tests/edits_gpu.rs`.
 
 Two ways the loaded world changes after the load: a reconstructed lightmap atlas replaces the retail pages on the display copy, and a paired editor's edits patch the resident world.
 

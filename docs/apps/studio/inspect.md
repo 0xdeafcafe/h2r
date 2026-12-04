@@ -178,7 +178,7 @@ the same frame.
 
 | Result field | Holds | Read from |
 |---|---|---|
-| `frame`, `view`, `hit` | the frame and `render.pick`'s nearest structure or object hit, with `bary` (the point's barycentrics in the triangle) | `crates/extensions/game/src/render_pick.rs`, `native_render::world_pick::pick` |
+| `frame`, `view`, `hit` | the frame and `render.pick`'s nearest structure or object hit, with `bary` (the point's barycentrics in the triangle) | `crates/extensions/game-render/src/render_pick.rs`, `native_render::world_pick::pick` |
 | `final` | the displayed colour at the point, and the target's format | the display target, one texel |
 | `passes[]` | `{op, pass, stage, before, after, delta, wrote}` for every op of the walk that had the view's colour target bound, in the walk's order; `op` is a `render.passes` id, so each row has its **Off** and **Solo** | a one-texel read of the target after each op: `target_tap` generalised from one `{stage, nth}` to every op of one walk (`frame_graph.rs`, `Walk::tap`) |
 | `lights[]` | as `render.pick`'s: `{n, position, layer, contribution, rgb}` | `native_render::light_probe` |
@@ -334,9 +334,9 @@ Two kinds of value, and only one is new.
 | A tag field that fed the picked thing | the fog tag's density and colour, a `ligh` tag's colour and intensity, the sky's sun, a shader's parameters | the field's own editor in the rail, the same write path as the Fields lens (class Field: the game takes it next frame) | a patch at once, in the write target; undo removes it |
 | A scratch value | a `render.param`: a multiplier or override the renderer reads each frame, for looking before deciding | a slider row in the Values lens | nothing until **Bake into tags**, then one patch a source field |
 
-`render.param` exists (`Hub::declare_param`, `crates/platform/hot-render/src/lib.rs`)
-and no production code declares one. The game declares these in
-`crates/extensions/game-core/src/hot_glue.rs`, each read once a frame where
+`render.param` exists (`Hub::declare_param` and `Hub::declare_param_with`,
+`crates/platform/hot-render/src/lib.rs`). The game declares these in
+`crates/extensions/game-core/src/hot_glue.rs` (so far the `sun.*` rows), each read once a frame where
 the named stage builds its uniforms.
 
 | Param | Default | Scales or sets | Read in | Bakes into |
@@ -345,7 +345,7 @@ the named stage builds its uniforms.
 | `lightmap.scale` | 1 | the lightmap sample of the world pass | `world.wgsl`'s uniform | the level's lightmap recipe ([gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-lightmaps.md)) once it exists; else nothing |
 | `light.scale`, `light.specular` | 1 | every dynamic light's layer 12 and layer 13 colour | `native_lights_glue.rs` | each `ligh` tag's intensity, on request |
 | `light.<n>.scale` | 1 | one light, made by the first call that names it, as `light.skip<N>` is | the same | that light's `ligh` tag |
-| `sun.scale`, `sun.yaw`, `sun.pitch` | 1, tag, tag | the sun's colour and direction where the frame has one (`program.rs`, `sun_direction`; `sun_casters.rs`) | the sun's uniforms | the `sky ` tag's light |
+| `sun.scale`, `sun.yaw`, `sun.pitch` (built; degrees, NaN is the tag's) | 1, tag, tag | the sun's strength and direction where the frame has one (`sun_live.rs`, read by `GpuWorld::sun_frame`; `render.sun` sets the same state) | the sun's uniforms | the `sky ` tag's light |
 | `fog.density`, `fog.colour` | 1, tag | the frame's fog item | `native_render::fog`, `fog_gpu.rs` | the `fog ` or `fpch` tag |
 | `glow.scale` | 1 | the post glow | `glow.rs` | nothing |
 | `shadow.darkness` | 1 | object shadows | `shadow_filter_gpu.rs` | nothing |
@@ -423,7 +423,7 @@ that hops to its address. The same rows appear for one picked object.
 | Rows | Method | State | A row's lens shows |
 |---|---|---|---|
 | Bodies | `havok.bodies {near?, radius?, limit?}` | has | Contacts: the body's shape, mass, velocity, state, its `havok.contacts {object}` points with normal, distance and impulse, and its `havok.agents` pairs |
-| Bodies and contacts in the picture | `debug.view` names `havok_bodies` (shapes, coloured by `active`, `inactive`, `fixed`) and `havok_contacts` (a point and its normal, scaled by impulse) | new names on a built method | drawn in Here by the game's debug views (`crates/extensions/game/src/debug_views.rs`) from the same reads |
+| Bodies and contacts in the picture | `debug.view` names `havok_bodies` (shapes, coloured by `active`, `inactive`, `fixed`) and `havok_contacts` (a point and its normal, scaled by impulse) | new names on a built method | drawn in Here by the game's debug views (`crates/extensions/game-render/src/debug_views.rs`) from the same reads |
 | A ray | `collision.trace {start, delta, flags}` | has | the Inspect tool with Alt held traces from the camera through the click and lists what it hit |
 | Scripts | `hs.threads`, `hs.globals`, `hs.calls` | has | Thread: the script's name and kind, its wake tick, the calls it made since the bench opened, and a link to its source |
 | Actors and squads | `world.ai`, `sim.ai.squads` | has | Mind ([An AI](#an-ai)) |
@@ -511,8 +511,8 @@ largest and the least certain.
 - The pick, the light probe, the target tap, the pass tree and its
   overrides, the debug views, the Havok and script reads and the pause are
   built (**Code**, the pages under [agent-api.md](../../extensions/agent/agent-api.md)).
-- No production code declares a `render.param`: the only `declare_param`
-  calls are in tests (**Code**, `crates/platform/hot-render/src/tests.rs`,
+- Only the `sun.*` rows are declared in production
+  (`declare_sun_params`); the other `declare_param` calls are in tests (**Code**, `crates/platform/hot-render/src/tests.rs`,
   `crates/extensions/agent/src/menu/tests.rs`).
 - The renderer has no exposure term: `display.exposure` is a value of ours
   (**Design**; **Code**, no such name under `crates/rewrites/native-render/src`).

@@ -642,7 +642,7 @@ of the same name. Accept is oracle level 3 for the cases listed.
 
 ### 18. Parity checks
 
-- **Files:** `crates/apps/cli/src/parity/{vehicle.rs,movement.rs}`,
+- **Files:** `crates/apps/cmd-dev/src/parity/{vehicle.rs,movement.rs}`,
   `crates/tools/h1objects/src/parity.rs`, `scripts/h1-parity.sh`,
   [parity.md](../extensions/h1-runtime/parity.md).
 - **Does:** the "Parity cases" rows as `h2 parity` checks on a converted

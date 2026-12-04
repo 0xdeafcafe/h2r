@@ -10,7 +10,7 @@ Slice 5, objects receive the sun's shadow:
 
 | Piece | How |
 |---|---|
-| Which passes | an object's base layer-3 pass whose implementation reads the object's lighting, translated with `PixelOptions::sun_receive` (`sun_world::receive_enabled` reads `H2_LIGHTING` once; other layers and unlit passes stay retail's program) |
+| Which passes | an object's base layer-3 pass whose implementation reads the object's lighting, translated with `PixelOptions::sun_receive` (the pass compiles whatever the row holds and a draw takes the shadow only in a Dynamic view; other layers and unlit passes stay retail's program) |
 | The shadow | the pixel program rebuilds the fragment's world position as the world's does and scales the diffuse `v0` by `xps_sun_receive`, `1 - share * (1 - S)`, `S` the same cascade lookup |
 | The share | `sun_world::direct_share`: the luma of the record's `+0x30` colour over the luma of it and the `+0x10` colour, packed per object into `PixelUniforms::eye[3]` by `object_pixel_uniforms` |
 | The resources | the sun's block, cascades and sampler as bind group 3 of the object pipeline (`SUN_RECEIVE_GROUP`), the buffer the world stage writes before its draws, so an object's shadow and the world's agree |

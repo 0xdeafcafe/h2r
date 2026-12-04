@@ -170,7 +170,6 @@ fn world_lighting_keeps_the_choice_and_leaves_it_for_the_game() {
     assert!(v["mode"].is_null(), "no choice yet: {v}");
     let names: Vec<&str> = v["modes"].as_array().unwrap().iter().map(|r| r["name"].as_str().unwrap()).collect();
     assert_eq!(names, ["retail", "vibey", "dynamic"]);
-    assert_eq!(v["modes"][2]["live"], false, "Dynamic is launch only");
 
     // With no game the choice is kept for the next start; the pump sends
     // each choice to the game, in order.

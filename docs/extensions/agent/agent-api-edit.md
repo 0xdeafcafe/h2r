@@ -496,7 +496,7 @@ Changing a switch, range or lifetime affects subsequent genuine images.
 A captured image keeps its geometry, including the object poses and
 traces sampled for it. The overlay projects the sample with the image's
 split-screen cameras and draws hidden edges at full strength. The source
-and capture code live in `crates/extensions/game/src/debug_views.rs` and
+and capture code live in `crates/extensions/game-render/src/debug_views.rs` and
 `crates/extensions/agent/src/debug_views/mod.rs`. See
 [Drawing world-space lines over the frame](#drawing-world-space-lines-over-the-frame).
 

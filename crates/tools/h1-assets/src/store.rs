@@ -147,6 +147,25 @@ pub fn ref_key(
     ctx.key(t, group).map(Some)
 }
 
+/// The key of the shader `target`, which a tag of this map names: Halo 1's
+/// own `halo1\<path>.<group>` when its group is one of `native` (the
+/// shaders stored as they are, `h1convert::h1_shaders`), else the converted
+/// `halo1\<path>.shad`. `None` for a null reference.
+pub fn shader_key(
+    ctx: &Ctx<'_>,
+    tag: &Tag,
+    target: h1map::TagId,
+    native: &[[u8; 4]],
+) -> Result<Option<TagKey>> {
+    if target.is_none() {
+        return Ok(None);
+    }
+    let t = ctx.map.tag(target).map_err(|e| ctx.fail(tag, e))?;
+    let code = t.group.0.to_be_bytes();
+    let group = if native.contains(&code) { code } else { *b"shad" };
+    ctx.key(t, &group).map(Some)
+}
+
 /// `refs.id(key)`, or the null datum.
 pub fn datum(refs: &mut Refs, key: Option<&TagKey>) -> TagId {
     key.map_or(TagId::NULL, |k| refs.id(k))

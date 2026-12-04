@@ -173,6 +173,29 @@ fn values(def: &Def) -> String {
 mod tests {
     use super::*;
 
+    /// Every `--set` the bots test passes the game, for a plain run and a
+    /// clankermatch, is a setting the game accepts.
+    #[test]
+    fn the_bots_test_sets_are_settings() {
+        use crate::bots_test_cmd::{Cmd, parse, plan};
+        let env = |k: &str| match k {
+            "TMPDIR" => Some("/tmp/t".to_string()),
+            "H2_DISC" => Some("/discs/halo2.iso".to_string()),
+            _ => None,
+        };
+        for args in [&["test", "--count", "4"][..], &["test", "--clankermatch", "--wait-clang"]] {
+            let Cmd::Test(o) = parse(args.iter().map(|s| s.to_string()).collect(), env).unwrap() else {
+                panic!("{args:?}")
+            };
+            let g = plan(&o, "http://s", Path::new("/r"), Path::new("/a.sock"));
+            let sets: Vec<_> = g.args.windows(2).filter(|w| w[0] == "--set").map(|w| w[1].clone()).collect();
+            assert!(!sets.is_empty(), "{args:?}");
+            for s in sets {
+                set_flag(&s).unwrap();
+            }
+        }
+    }
+
     fn tmp(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("h2-settings-cmd-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);

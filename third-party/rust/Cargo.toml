@@ -57,6 +57,7 @@ iced-x86 = { version = "=1.22.0", default-features = false, features = ["block_e
 image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 indexmap = { version = "=2.14.2", default-features = false, features = ["default", "serde", "std"] }
 infinitier_bik_decoder = { version = "=0.1.0", default-features = false }
+jobserver = { version = "=0.1.35", default-features = false }
 libc = { version = "=0.2.191", default-features = false, features = ["default", "extra_traits", "std"] }
 libloading = { version = "=0.8.9", default-features = false }
 libm = { version = "=0.2.16", default-features = false, features = ["arch", "default"] }
@@ -127,6 +128,7 @@ windows-sys = { version = "=0.61.2", default-features = false, features = ["Wdk"
 
 [target."cfg(not(target_arch = \"wasm32\"))".dependencies]
 polling = { version = "=3.11.0", default-features = false }
+str0m = { version = "=0.26.0", default-features = false, features = ["rust-crypto"] }
 webpki-roots = { version = "=1.0.12", default-features = false }
 
 [target."cfg(target_arch = \"wasm32\")".dependencies]
@@ -167,7 +169,7 @@ objc2-game-controller = { version = "=0.3.2", default-features = false, features
 [target."cfg(unix)".dependencies]
 ring = { version = "=0.17.14", default-features = false, features = ["alloc", "default", "dev_urandom_fallback", "std"] }
 rustix = { version = "=1.1.6", default-features = false, features = ["alloc", "default", "event", "fs", "net", "param", "pipe", "process", "shm", "std", "system", "thread", "time"] }
-subtle = { version = "=2.6.1", default-features = false, features = ["default", "i128", "std"] }
+subtle = { version = "=2.6.1", default-features = false, features = ["const-generics", "default", "i128", "std"] }
 
 [target."cfg(windows)".dependencies]
 socket2 = { version = "=0.6.5", default-features = false, features = ["all"] }

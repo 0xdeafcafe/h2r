@@ -1,0 +1,79 @@
+[package]
+name = "cmd-dev"
+description = "H2's developer commands: the agent client, emit, films, the lab, lockstep, memory, movies, parity and the store (docs/dev/crate-structure.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+# The default disc, opening it and its maps, and no-clobber output: `crate::default_disc` and its siblings.
+cli-common = { path = "../cli-common", optional = true }
+# The lower command crate whose modules answer to `crate::x` here.
+cmd = { path = "../cmd", default-features = false }
+# The lower command crate whose modules answer to `crate::x` here.
+cmd-h1 = { path = "../cmd-h1", default-features = false }
+# The lower command crate whose modules answer to `crate::x` here.
+cmd-live = { path = "../cmd-live", default-features = false }
+# The lower command crate whose modules answer to `crate::x` here.
+cmd-drive = { path = "../cmd-drive", default-features = false }
+mem-watch.workspace = true
+film = { path = "../../live/film" }
+# The default data root (`content::store::default_data_root`).
+content.workspace = true
+# The app data, cache and config directories (coop, Live, lab, follow).
+host-dirs.workspace = true
+tags = { workspace = true, optional = true }
+map = { workspace = true, optional = true }
+xiso = { workspace = true, optional = true }
+# Halo 1 maps and disc (`h2 h1`, `h2 import halo1`).
+h1map = { path = "../../tools/h1map", optional = true }
+# Halo 1 multiplayer maps converted (`h2 h1 convert`).
+h1convert = { path = "../../tools/h1convert", optional = true }
+h1-assets = { path = "../../tools/h1-assets", optional = true }
+# Halo 1 objects for the Halo 1 sandbox (`h2 h1 convert --sandbox h1`).
+h1objects = { path = "../../tools/h1objects", optional = true }
+movies = { workspace = true, optional = true }
+emit = { workspace = true, optional = true }
+anyhow.workspace = true
+sha2 = { workspace = true, optional = true }
+# Bots for sim runs and `h2 bots nav` (docs/live/bots/bots.md).
+bots = { path = "../../live/bots" }
+# h2 sim: match, batch and report files, the comparison (docs/live/sim-bench/sim.md).
+sim-bench = { path = "../../live/sim-bench" }
+# `h2 agent` and `h2 serve` (docs/extensions/agent/agent-api.md).
+agent-proto = { path = "../../extensions/agent-proto" }
+# `h2 agent frame compare`: render.compare run locally, with no game.
+agent = { path = "../../extensions/agent", default-features = false }
+app = { path = "../app", optional = true }
+lockstep = { path = "../../extensions/lockstep", optional = true }
+vfs.workspace = true
+live-hle = { path = "../../live/live-hle", optional = true }
+live-proto.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# Sim configuration and `h2 live maps import` read TOML.
+toml = { workspace = true }
+# map.glb's surface pictures are JPEG where opaque (live_looks.rs).
+image = { version = "0.25", default-features = false, features = ["jpeg"], optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+# Paired LAN lab connections (TLS 1.3 and HMAC).
+ring = { version = "0.17", optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"], optional = true }
+subtle = { version = "2", optional = true }
+# Enable runtime-detected ARM SHA instructions for full-image cache
+# validation. sha2-asm has no MSVC build; Windows uses the portable code.
+sha2 = { workspace = true, features = ["asm"], optional = true }
+
+[features]
+# The windowed client's commands, as the `h2` bin's `desktop` feature has them.
+default = ["desktop"]
+desktop = ["dep:tags", "dep:map", "dep:xiso", "dep:h1map", "dep:h1convert", "dep:h1-assets", "dep:h1objects", "dep:movies", "dep:emit", "dep:sha2", "dep:app", "dep:lockstep", "dep:live-hle", "dep:image", "dep:ring", "dep:rustls", "dep:subtle", "dep:sha2", "dep:cli-common", "cmd/desktop", "cmd-h1/desktop", "cmd-live/desktop", "cmd-drive/desktop"]
+
+[dev-dependencies]
+time = "0.3"
+
+[lints]
+workspace = true

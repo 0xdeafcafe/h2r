@@ -11,17 +11,17 @@ server runs with `--share-game-art`.
 Nothing derived from the
 disc is in the repository: the tests build invented tag data.
 
-Code: `crates/apps/cli/src/live_geometry.rs` (extraction, mesh, glTF, files),
-`crates/apps/cli/src/live_looks.rs` (surface pictures),
-`crates/apps/cli/src/live_basemap.rs` (which bitmap a shader draws as its base),
-`crates/apps/cli/src/live_mappack.rs` (map pack maps),
-`crates/apps/cli/src/live_scenario.rs` (placed objects),
-`crates/apps/cli/src/live_layers.rs` (decals and effects), `live_sky.rs` (the sky),
+Code: `crates/apps/cmd-live/src/live_geometry.rs` (extraction, mesh, glTF, files),
+`crates/apps/cmd-live/src/live_looks.rs` (surface pictures),
+`crates/apps/cmd-live/src/live_basemap.rs` (which bitmap a shader draws as its base),
+`crates/apps/cmd-live/src/live_mappack.rs` (map pack maps),
+`crates/apps/cmd-live/src/live_scenario.rs` (placed objects),
+`crates/apps/cmd-live/src/live_layers.rs` (decals and effects), `live_sky.rs` (the sky),
 `live_weather.rs` (weather volumes), `live_models.rs` (player, weapon and
 vehicle models), `live_weapons.rs` (weapon ballistics), `live_features.rs`
 (teleporters and lifts), `live_catalog.rs` (the playlist builder's catalogue) and
-`crates/apps/cli/src/live_render.rs` (the software renderer). Tests:
-`crates/apps/cli/src/live_geometry_tests.rs` and the modules' own.
+`crates/apps/cmd-live/src/live_render.rs` (the software renderer). Tests:
+`crates/apps/cmd-live/src/live_geometry_tests.rs` and the modules' own.
 
 ## Files
 

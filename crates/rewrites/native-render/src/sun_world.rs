@@ -221,6 +221,17 @@ impl SunBlock {
         self
     }
 
+    /// The block with the live sun's strength `scale`
+    /// ([`crate::sun_live::scale`]) on the direct light: the programs'
+    /// factor `1 + light.w` times `scale`. 1 is the block itself, bit for
+    /// bit; below 1 the factor may fall to 0 but never below.
+    pub fn scaled(mut self, scale: f32) -> Self {
+        if scale != 1.0 && scale.is_finite() {
+            self.light[3] = ((1.0 + self.light[3]) * scale.max(0.0) - 1.0).max(-1.0);
+        }
+        self
+    }
+
     /// The block for a multiview pass: this block's eye is view 0, `right`'s
     /// (made for the other eye from the same cascades) view 1. The
     /// cascades, splits and light are this block's.
@@ -400,15 +411,24 @@ impl SunShared {
     }
 }
 
-/// Whether the launch's Lighting is Dynamic, read once from `H2_LIGHTING`
-/// ([`crate::lighting::lighting`]): the objects' lit passes then compile
-/// with `shaders::psh::PixelOptions::sun_receive`
-/// ([`crate::object_program`]), and their draws bind the sun's group. The
-/// value is a launch one with no row, so a pass compiled while it is off
-/// stays retail's for the process.
+static RECEIVE_LIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Records whether the frame being built has Lighting Dynamic
+/// ([`receive_enabled`]); the frame graph sets it once a frame from the
+/// live options (`frame_graph`).
+pub fn set_receive_live(on: bool) {
+    RECEIVE_LIVE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the live Lighting row is Dynamic, as of the last frame built
+/// ([`set_receive_live`]); the guest-light hook reads it to offer local
+/// shadows. It does not gate any compile: the objects' lit passes always
+/// compile with `shaders::psh::PixelOptions::sun_receive`
+/// ([`crate::object_program`]) and a draw takes the shadow only while its
+/// view is Dynamic ([`crate::object_program_gpu::LitObjects::set_sun_live`]),
+/// so switching the row needs no recompile.
 pub fn receive_enabled() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| crate::lighting::lighting().is_ok_and(|l| l == crate::lighting::Lighting::Dynamic))
+    RECEIVE_LIVE.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// The share of an object's lighting record that is direct light, `0..1`:
@@ -742,6 +762,16 @@ mod tests {
         let on = b.boosted(0.35);
         assert_eq!((on.light[..3].to_vec(), on.light[3]), (vec![0.0, 0.0, 1.0], 0.35));
         assert_eq!(b.boosted(-1.0).light[3], 0.0, "never a dimmer sun");
+    }
+
+    #[test]
+    fn the_live_scale_multiplies_the_direct_factor_and_one_is_the_block() {
+        let b = SunBlock { light: [0.0, 0.0, 1.0, 0.0], ..Default::default() }.boosted(0.35);
+        assert_eq!(b.scaled(1.0), b);
+        let twice = b.scaled(2.0).light[3];
+        assert!((1.0 + twice - 2.0 * 1.35).abs() < 1e-5);
+        assert_eq!(b.scaled(0.0).light[3], -1.0, "a factor of 0 is no direct light");
+        assert_eq!(b.scaled(f32::NAN), b);
     }
 
     #[test]

@@ -21,7 +21,7 @@
 use std::collections::HashMap;
 use std::io::{Read, Seek};
 
-use h1map::{Group, H1Map, TagRef};
+use h1map::{H1Map, TagRef};
 use map::build::{Block, TagPayload, TagSet};
 use map::{Map, TagId};
 use tags::shader::SHAD;
@@ -51,44 +51,34 @@ pub fn h1_maps(h1: &H1Map, name: &str) -> Option<H1Maps> {
     h1_maps_of(h1, tag)
 }
 
-/// The bitmaps of the Halo 1 shader `tag`, by role. D (every shader on
-/// the 13 multiplayer maps): `senv` base `+0x88`, primary detail `+0xb8`
-/// (else micro detail `+0xfc`), bump `+0x128`; `swat` base `+0x4c`;
-/// `soso` (model shaders) base `+0xa4`, detail `+0xdc`; `schi` first map
-/// `+0xd8`; `sotr` first map `+0x88`; `sgla` diffuse `+0xac`; `smet` map
-/// `+0x4c`. `None` for any other group.
+/// The bitmaps of the Halo 1 shader `tag`, by role, through
+/// `h1_contract::shaders::maps`: `senv` base, primary detail (else micro
+/// detail) and bump; `swat` and `smet` their map; `soso` base and detail;
+/// `schi` and `sotr` the first element of their maps block (the bitmap of
+/// the first map, wherever extra layers put it); `sgla` its diffuse map.
+/// `None` for any other group (`scex` and `spla` too: the sky and
+/// plasma routes read them) and for a tag the contract refuses.
 pub fn h1_maps_of(h1: &H1Map, tag: &h1map::Tag) -> Option<H1Maps> {
-    let group = tag.group.to_string();
-    if !matches!(
-        group.as_str(),
-        "senv" | "swat" | "soso" | "schi" | "sotr" | "sgla" | "smet"
-    ) {
+    use h1_contract::shaders::{self as c, Group as G};
+    let group = crate::h1_shaders::group_of(tag)?;
+    if matches!(group, G::ChicagoExtended | G::Plasma) {
         return None;
     }
     let d = h1.tag_data(tag).ok()?;
-    let at = |o: usize| -> Option<h1map::TagId> {
-        let r = TagRef::read(d, o)?;
-        (r.group == Group::new(b"bitm") && !r.id.is_none()).then_some(r.id)
+    let m = if group == G::Glass {
+        // The first diffuse map only.
+        c::Maps {
+            base: c::glass::Glass::read(d).ok()?.maps[1],
+            ..c::Maps::default()
+        }
+    } else {
+        c::maps(group, d, &crate::h1_shaders::resolver(h1)).ok()?
     };
-    let base = |o: usize| H1Maps {
-        base: at(o),
-        ..H1Maps::default()
-    };
-    Some(match group.as_str() {
-        "senv" => H1Maps {
-            base: at(0x88),
-            detail: at(0xb8).or_else(|| at(0xfc)),
-            bump: at(0x128),
-        },
-        "soso" => H1Maps {
-            base: at(0xa4),
-            detail: at(0xdc),
-            bump: None,
-        },
-        "swat" | "smet" => base(0x4c),
-        "schi" => base(0xd8),
-        "sotr" => base(0x88),
-        _ => base(0xac),
+    let id = |r: Option<c::Ref>| r.map(|r| h1map::TagId(r.id));
+    Some(H1Maps {
+        base: id(m.base),
+        detail: id(m.detail),
+        bump: id(m.bump),
     })
 }
 
@@ -108,8 +98,8 @@ pub struct H1Scales {
 /// on the cyborg's armour, 12 on the boulders; the v multiplier 1 on
 /// every one read. Halo 1 tiles the detail by the scale in u and by the
 /// scale times the multiplier in v.
-pub const SOSO_DETAIL_SCALE: usize = 0xd8;
-pub const SOSO_DETAIL_V_SCALE: usize = 0xec;
+pub const SOSO_DETAIL_SCALE: usize = h1_contract::shaders::model::DETAIL_SCALE;
+pub const SOSO_DETAIL_V_SCALE: usize = h1_contract::shaders::model::DETAIL_V_SCALE;
 
 /// The tiling of the Halo 1 shader `tag`'s detail and bump maps
 /// ([`scales_from`] on its bytes). A shader whose bytes do not read is an
@@ -141,19 +131,21 @@ pub fn scales_from(group: &str, d: &[u8]) -> H1Scales {
             .unwrap_or(1.0)
     };
     let set = |o: usize| TagRef::read(d, o).is_some_and(|r| !r.id.is_none());
+    use h1_contract::shaders::{environment as senv, model};
+    // A scale is the `f32` before its map's reference.
     match group {
         "senv" => {
-            let detail = if set(0xb8) {
-                scale(0xb4)
-            } else if set(0xfc) {
-                scale(0xf8)
+            let detail = if set(senv::PRIMARY) {
+                scale(senv::PRIMARY - 4)
+            } else if set(senv::MICRO) {
+                scale(senv::MICRO - 4)
             } else {
                 1.0
             };
             out.detail = [detail; 2];
-            out.bump = if set(0x128) { scale(0x124) } else { 1.0 };
+            out.bump = if set(senv::BUMP) { scale(senv::BUMP - 4) } else { 1.0 };
         }
-        "soso" if set(0xdc) => {
+        "soso" if set(model::DETAIL) => {
             let u = scale(SOSO_DETAIL_SCALE);
             out.detail = [u, u * scale(SOSO_DETAIL_V_SCALE)];
         }
@@ -220,6 +212,53 @@ pub struct Retexture {
     pub notes: Vec<String>,
     /// The base's stems and default bitmaps.
     pub library: shad::Library,
+    /// The shaders of groups in [`crate::h1_shaders::NATIVE_GROUPS`], as
+    /// they are, in dependency order (an extra layer's shader before the
+    /// shader that names it).
+    pub natives: Vec<NativeShader>,
+    /// Lens flares the natives name: (tag name, the lens, the index of
+    /// its bitmap in [`Retexture::bitmaps`]).
+    pub lenses: Vec<(String, crate::lens::H1Lens, Option<usize>)>,
+    /// Per planned material, (material, shader name, index in
+    /// [`Retexture::natives`]).
+    pub native_materials: Vec<(usize, String, usize)>,
+}
+
+/// What one reference of a [`NativeShader`] stands for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NativeRef {
+    /// A bitmap, by index in [`Retexture::bitmaps`].
+    Bitmap(usize),
+    /// A lens flare, by index in [`Retexture::lenses`].
+    Lens(usize),
+    /// Another native shader, by index in [`Retexture::natives`].
+    Shader(usize),
+}
+
+/// A shader stored as it is ([`crate::h1_shaders::as_is`]) for a structure
+/// or a collision material. Its datums are placeholders ([`NativeRef`]
+/// by datum) until [`Retexture::install`] has the set's own.
+#[derive(Debug, Clone)]
+pub struct NativeShader {
+    /// The Halo 1 shader's tag name (its name in the set).
+    pub name: String,
+    /// Its group.
+    pub group: h1_contract::shaders::Group,
+    /// Its tag as it is.
+    pub block: Block,
+    /// What each placeholder datum of the block stands for.
+    pub refs: Vec<(TagId, NativeRef)>,
+}
+
+/// The part kind a structure part drawn by a native shader of `group` has:
+/// the opaque groups draw as retail's opaque templates, the transparent
+/// ones as `shader_templates\transparent\`.
+pub fn native_part_kind(group: h1_contract::shaders::Group) -> u16 {
+    use h1_contract::shaders::Group;
+    match group {
+        Group::Environment | Group::Model => crate::structure::PART_KIND,
+        _ => crate::structure::PART_KIND_TRANSPARENT,
+    }
 }
 
 /// A role's name in reports.
@@ -269,6 +308,11 @@ pub fn plan<R: Read + Seek>(
             out.notes.push(no_draw_note(name));
             continue;
         }
+        if crate::h1_shaders::is_native(&tag.group.0.to_be_bytes()) {
+            let n = plan_native(h1, tag, &mut out, &mut converted, &mut Vec::new())?;
+            out.native_materials.push((*i, name.clone(), n));
+            continue;
+        }
         let s = shad::read_h1(h1, tag).ok_or_else(|| {
             fail(&format!("unsupported shader definition (group {})", tag.group))
         })?;
@@ -287,29 +331,7 @@ pub fn plan<R: Read + Seek>(
             let gain = (*role == shad::Role::Mask)
                 .then_some(chosen.extras.brightest_mask)
                 .flatten();
-            let key = (m.bitmap, gain.map(f32::to_bits));
-            let k = match converted.get(&key) {
-                Some(&k) => k,
-                None => {
-                    let bitmap = h1.tag(m.bitmap)?;
-                    let fail = |why: String| {
-                        crate::Error::no_rebuild(&h1.header().name, &bitmap.name, why)
-                    };
-                    let (name, image) = if let Some(gain) = gain {
-                        let image = h1_assets::bitmaps::mask::convert_brightest(h1, bitmap, gain)
-                            .map_err(|e| fail(e.to_string()))?;
-                        (shad::brightness_mask_name(&bitmap.name, gain), image)
-                    } else {
-                        let (_, image, _) = h1_assets::bitmaps::convert_bitmap(h1, bitmap)
-                            .map_err(|e| fail(e.to_string()))?;
-                        (bitmap.name.clone(), image)
-                    };
-                    let k = out.bitmaps.len();
-                    out.bitmaps.push((name, image));
-                    converted.insert(key, k);
-                    k
-                }
-            };
+            let k = bitmap_index(h1, &mut out, &mut converted, m.bitmap, gain)?;
             maps.push((*role, k, m.scale, shad::h1_lod_offset(h1, m.bitmap)));
             swapped.push((role_name(*role), out.bitmaps[k].0.clone()));
         }
@@ -323,6 +345,133 @@ pub fn plan<R: Read + Seek>(
         });
     }
     Ok(out)
+}
+
+/// Converts the Halo 1 bitmap `id` once for the set ([`Retexture::bitmaps`]),
+/// a plasma's brightness mask (`gain`) as its own copy, and returns its
+/// index.
+fn bitmap_index(
+    h1: &H1Map,
+    out: &mut Retexture,
+    converted: &mut HashMap<(h1map::TagId, Option<u32>), usize>,
+    id: h1map::TagId,
+    gain: Option<f32>,
+) -> Result<usize> {
+    let key = (id, gain.map(f32::to_bits));
+    if let Some(&k) = converted.get(&key) {
+        return Ok(k);
+    }
+    let bitmap = h1.tag(id)?;
+    let fail = |why: String| crate::Error::no_rebuild(&h1.header().name, &bitmap.name, why);
+    let (name, image) = if let Some(gain) = gain {
+        let image = h1_assets::bitmaps::mask::convert_brightest(h1, bitmap, gain)
+            .map_err(|e| fail(e.to_string()))?;
+        (shad::brightness_mask_name(&bitmap.name, gain), image)
+    } else {
+        let (_, image, _) =
+            h1_assets::bitmaps::convert_bitmap(h1, bitmap).map_err(|e| fail(e.to_string()))?;
+        (bitmap.name.clone(), image)
+    };
+    let k = out.bitmaps.len();
+    out.bitmaps.push((name, image));
+    converted.insert(key, k);
+    Ok(k)
+}
+
+/// The first datum of the placeholders a [`NativeShader`]'s block holds.
+const NATIVE_PLACEHOLDER: u32 = 0xfd00_0000;
+
+/// Plans the shader `tag`, of a native group, as it is ([`crate::h1_shaders::as_is`]):
+/// its bitmaps converted, its lens flare and its extra layers' shaders
+/// planned before it. Returns its index in [`Retexture::natives`].
+/// `stack` holds the shaders being planned, so a layer that names an
+/// ancestor is an error.
+pub fn plan_native(
+    h1: &H1Map,
+    tag: &h1map::Tag,
+    out: &mut Retexture,
+    converted: &mut HashMap<(h1map::TagId, Option<u32>), usize>,
+    stack: &mut Vec<h1map::TagId>,
+) -> Result<usize> {
+    use h1_contract::shaders::Group;
+    let group = crate::h1_shaders::group_of(tag).ok_or_else(|| {
+        crate::Error::no_rebuild(&h1.header().name, &tag.name, "not a shader group")
+    })?;
+    if let Some(i) = out
+        .natives
+        .iter()
+        .position(|n| n.name == tag.name && n.group == group)
+    {
+        return Ok(i);
+    }
+    let fail = |why: String| crate::Error::no_rebuild(&h1.header().name, &tag.name, why);
+    if stack.contains(&tag.id) {
+        return Err(fail("its extra layers name the shader itself".into()));
+    }
+    stack.push(tag.id);
+    let mut refs: Vec<(TagId, NativeRef)> = Vec::new();
+    let block = {
+        let mut target = |id: h1map::TagId, _named: [u8; 4]| -> std::result::Result<TagId, String> {
+            let t = h1.tag(id).map_err(|e| e.to_string())?;
+            let code = t.group.0.to_be_bytes();
+            let kind = match &code {
+                b"bitm" => NativeRef::Bitmap(
+                    bitmap_index(h1, out, converted, id, None).map_err(|e| e.to_string())?,
+                ),
+                b"lens" => {
+                    let at = match out.lenses.iter().position(|l| l.0 == t.name) {
+                        Some(i) => i,
+                        None => {
+                            let l = crate::lens::H1Lens::read(h1, t).map_err(|e| e.to_string())?;
+                            let bitmap = l
+                                .bitmap
+                                .map(|b| bitmap_index(h1, out, converted, b, None))
+                                .transpose()
+                                .map_err(|e| e.to_string())?;
+                            out.lenses.push((t.name.clone(), l, bitmap));
+                            out.lenses.len() - 1
+                        }
+                    };
+                    NativeRef::Lens(at)
+                }
+                c if Group::from_code(c).is_some() => NativeRef::Shader(
+                    plan_native(h1, t, out, converted, stack).map_err(|e| e.to_string())?,
+                ),
+                c => return Err(format!("names a `{}`", String::from_utf8_lossy(c))),
+            };
+            let datum = TagId(NATIVE_PLACEHOLDER + refs.len() as u32);
+            refs.push((datum, kind));
+            Ok(datum)
+        };
+        crate::h1_shaders::as_is(h1, tag, &mut target).map_err(fail)?
+    };
+    stack.pop();
+    out.natives.push(NativeShader {
+        name: tag.name.clone(),
+        group,
+        block,
+        refs,
+    });
+    Ok(out.natives.len() - 1)
+}
+
+/// Replaces each placeholder datum in `block` (and its children) by its
+/// entry of `ids`.
+fn substitute(block: &mut Block, ids: &HashMap<u32, TagId>) {
+    use map::build::FixupKind;
+    for f in &mut block.fixups {
+        match &mut f.kind {
+            FixupKind::TagId(id) | FixupKind::TagRef(id) => {
+                if let Some(r) = ids.get(&id.0) {
+                    *id = *r;
+                }
+            }
+            FixupKind::Block { child, .. } | FixupKind::Data(child) | FixupKind::Pointer(child) => {
+                substitute(child, ids)
+            }
+            _ => {}
+        }
+    }
 }
 
 /// Binds the maps of the shader `s` (read from `tag`) for a conversion
@@ -473,6 +622,61 @@ impl Retexture {
         set.add_group(SHAD, None, None);
         let mut out = templates.clone();
         let mut heads: HashMap<(usize, &str), usize> = HashMap::new();
+        // The shaders stored as they are: lens flares, then each shader
+        // after the ones it names.
+        let mut lens_ids = Vec::new();
+        for (name, lens, bitmap) in &self.lenses {
+            let root = crate::lens::rebuild(lens, bitmap.map(|k| ids[k]))?;
+            let c = h1_assets::models::Converted {
+                group: map::FourCC(*b"lens"),
+                root,
+                raw: Vec::new(),
+            };
+            lens_ids.push(match set.converted(c.group, name) {
+                Some(id) => id,
+                None => c.install(set, name)?,
+            });
+        }
+        let mut native_ids: Vec<TagId> = Vec::new();
+        for n in &self.natives {
+            let class = map::FourCC(n.group.code());
+            set.add_group(class, None, None);
+            let id = match set.converted(class, &n.name) {
+                Some(id) => id,
+                None => {
+                    let by_datum: HashMap<u32, TagId> = n
+                        .refs
+                        .iter()
+                        .map(|(d, r)| {
+                            (
+                                d.0,
+                                match *r {
+                                    NativeRef::Bitmap(k) => ids[k],
+                                    NativeRef::Lens(k) => lens_ids[k],
+                                    NativeRef::Shader(k) => native_ids[k],
+                                },
+                            )
+                        })
+                        .collect();
+                    let mut block = n.block.clone();
+                    substitute(&mut block, &by_datum);
+                    let id = set.add_tag(class, &n.name, TagPayload::Built(block))?;
+                    set.record_conversion(class, &n.name, id);
+                    id
+                }
+            };
+            native_ids.push(id);
+        }
+        for (material, name, at) in &self.native_materials {
+            let n = &self.natives[*at];
+            let mut head = [0u8; 16];
+            head[4..8].copy_from_slice(&TagId::NULL.0.to_le_bytes());
+            head[0x8..0xc].copy_from_slice(&map::FourCC(n.group.code()).as_u32().to_le_bytes());
+            head[0xc..0x10].copy_from_slice(&native_ids[*at].0.to_le_bytes());
+            out.material_heads.push(head);
+            out.part_kinds.push(native_part_kind(n.group));
+            heads.insert((*material, name.as_str()), out.material_heads.len() - 1);
+        }
         for c in &self.copies {
             let id = match set.converted(SHAD, &c.h1_shader) {
                 Some(id) => id,
@@ -511,9 +715,17 @@ impl Retexture {
         }
         for (name, global) in &self.collision {
             let id = match name {
-                Some(name) => set.converted(SHAD, name).ok_or_else(|| {
-                    crate::Error::no_rebuild(&set.name, name, "missing collision shader")
-                })?,
+                Some(name) => set
+                    .converted(SHAD, name)
+                    .or_else(|| {
+                        self.natives
+                            .iter()
+                            .position(|n| &n.name == name)
+                            .map(|i| native_ids[i])
+                    })
+                    .ok_or_else(|| {
+                        crate::Error::no_rebuild(&set.name, name, "missing collision shader")
+                    })?,
                 None => TagId::NULL, // Object collision materials have a substance and no shader.
             };
             let mut row = [0u8; crate::structure::COLLISION_MATERIAL];
@@ -580,6 +792,7 @@ impl ModelTemplate {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use h1map::Group;
     use tags::shader::{ImplementationBindings, IndexRange, ParameterBinding, TemplatePostprocess};
 
     #[test]

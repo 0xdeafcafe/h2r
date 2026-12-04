@@ -156,47 +156,19 @@ impl Lighting {
         match self {
             Self::Retail => "the game's own lights; changes live",
             Self::Vibey => "a live sun with shadows and the 16 best lights per pixel; changes live",
-            Self::Dynamic => "the live sun over split lightmaps; relaunches Studio's game",
+            Self::Dynamic => "the live sun over split lightmaps; changes live",
         }
     }
 
     pub fn parse(text: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|l| l.name().eq_ignore_ascii_case(text.trim()))
     }
-
-    /// Whether the running game takes it as a setting; Dynamic is launch only.
-    pub fn live(self) -> bool {
-        self != Self::Dynamic
-    }
-
-    /// The `H2_LIGHTING` value a launch carries: Dynamic only. A live
-    /// mode is sent as a setting once the game pairs.
-    pub fn launch_env(self) -> Option<&'static str> {
-        (!self.live()).then(|| self.name())
-    }
 }
 
-/// What the game gets for a chosen lighting.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LightingStep {
-    /// `settings.set graphics.lighting`.
-    Set(&'static str),
-    /// Start Studio's own game again with the launch env.
-    Relaunch,
-    /// Nothing to send: the game already runs it.
-    Hold,
-}
-
-/// How a choice reaches a game. `dynamic` is whether the running game was
-/// launched under `H2_LIGHTING=dynamic`, which locks the row, so leaving
-/// Dynamic is a relaunch too.
-pub fn lighting_step(choice: Lighting, dynamic: bool) -> LightingStep {
-    match (choice, dynamic) {
-        (Lighting::Dynamic, true) => LightingStep::Hold,
-        (Lighting::Dynamic, false) => LightingStep::Relaunch,
-        (_, true) => LightingStep::Relaunch,
-        (live, false) => LightingStep::Set(live.name()),
-    }
+/// The `settings.set` params that put `choice` on the running game: every
+/// lighting, Dynamic too, is the Lighting row's value.
+pub fn lighting_params(choice: Lighting) -> Value {
+    json!({"key": "graphics.lighting", "value": choice.name()})
 }
 
 /// The World's projections of the game's picture and each one's fold of
@@ -299,18 +271,8 @@ impl Play {
     /// and the last read is old.
     pub fn engine_pump(&mut self, app: &mut App, now: Instant) {
         if !self.engine_offered() {
-            // A lighting choice is Studio's, kept for the next game; one
-            // that needs the game relaunched still reaches Studio's own.
-            let relaunch = app
-                .pairing
-                .engine
-                .asks
-                .iter()
-                .any(|a| matches!(a, Ask::Lighting(l) if lighting_step(*l, self.launched_dynamic) == LightingStep::Relaunch));
+            // A lighting choice is Studio's, kept for the next game.
             app.pairing.engine.asks.clear();
-            if relaunch && self.child.is_some() {
-                self.relaunch_for_lighting(app);
-            }
             return;
         }
         for ask in std::mem::take(&mut app.pairing.engine.asks) {
@@ -318,27 +280,15 @@ impl Play {
                 Ask::Set { id, mode } => self.render_pass_set(&id, &mode),
                 Ask::Reset => self.render_pass_reset(),
                 Ask::Mode(name) => self.call(method::RENDER_MODE, json!({"name": name}), Purpose::Engine),
-                Ask::Lighting(choice) => match lighting_step(choice, self.launched_dynamic) {
-                    LightingStep::Set(name) => self.send_lighting(app, name),
-                    LightingStep::Relaunch if self.child.is_some() => {
-                        self.relaunch_for_lighting(app);
-                        break;
-                    }
-                    LightingStep::Relaunch => app.info(format!(
-                        "Lighting: {} applies to the game Studio starts; this one was not started here",
-                        choice.label()
-                    )),
-                    LightingStep::Hold => {}
-                },
+                Ask::Lighting(choice) => self.send_lighting(app, choice),
             }
         }
         // Each game Studio starts takes the chosen live lighting once.
         if let Some(choice) = app.pairing.engine.lighting
             && self.child.is_some()
             && app.pairing.engine.lighting_sent != self.launches
-            && let LightingStep::Set(name) = lighting_step(choice, self.launched_dynamic)
         {
-            self.send_lighting(app, name);
+            self.send_lighting(app, choice);
         }
         let e = &mut app.pairing.engine;
         let wanted = std::mem::take(&mut e.wanted);
@@ -351,18 +301,9 @@ impl Play {
         self.call("profile.capture", json!({"ticks": WINDOW_TICKS}), Purpose::Engine);
     }
 
-    fn send_lighting(&mut self, app: &mut App, name: &str) {
+    fn send_lighting(&mut self, app: &mut App, choice: Lighting) {
         app.pairing.engine.lighting_sent = self.launches;
-        self.call(SETTINGS_SET, json!({"key": "graphics.lighting", "value": name}), Purpose::Engine);
-    }
-
-    /// Start Studio's own game again; the launch carries the choice
-    /// (`Launch::lighting`).
-    fn relaunch_for_lighting(&mut self, app: &mut App) {
-        let started = if self.own_forge { self.start_own_forge(app) } else { self.start_own(app) };
-        if let Err(why) = started {
-            app.error(format!("Lighting: {why}"));
-        }
+        self.call(SETTINGS_SET, lighting_params(choice), Purpose::Engine);
     }
 
     /// The game's answer to one of the bench's two reads.
@@ -438,25 +379,15 @@ mod tests {
             assert!(!l.blurb().is_empty() && !l.blurb().contains('\n'));
             assert_eq!(Lighting::parse(l.name()), Some(l));
         }
-        assert!(Lighting::Dynamic.blurb().contains("relaunches"));
-        assert_eq!(Lighting::parse("e3"), None);
+                assert_eq!(Lighting::parse("e3"), None);
     }
 
     #[test]
-    fn a_live_lighting_is_one_settings_set_and_dynamic_is_a_relaunch() {
-        assert_eq!(lighting_step(Lighting::Vibey, false), LightingStep::Set("vibey"));
-        assert_eq!(lighting_step(Lighting::Retail, false), LightingStep::Set("retail"));
-        assert_eq!(lighting_step(Lighting::Dynamic, false), LightingStep::Relaunch);
-        // Under H2_LIGHTING=dynamic the row is locked: leaving it relaunches.
-        assert_eq!(lighting_step(Lighting::Vibey, true), LightingStep::Relaunch);
-        assert_eq!(lighting_step(Lighting::Dynamic, true), LightingStep::Hold);
-    }
-
-    #[test]
-    fn only_dynamic_sets_the_launch_env() {
-        assert_eq!(Lighting::Dynamic.launch_env(), Some("dynamic"));
-        assert_eq!(Lighting::Vibey.launch_env(), None);
-        assert_eq!(Lighting::Retail.launch_env(), None);
+    fn every_lighting_is_one_settings_set_dynamic_too() {
+        for l in Lighting::ALL {
+            assert_eq!(lighting_params(l), json!({"key": "graphics.lighting", "value": l.name()}));
+        }
+        assert_eq!(lighting_params(Lighting::Dynamic), json!({"key": "graphics.lighting", "value": "dynamic"}));
     }
 
     #[test]

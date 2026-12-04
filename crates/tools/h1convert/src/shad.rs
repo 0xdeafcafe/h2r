@@ -39,6 +39,7 @@
 //!   a scrolling map ([`TextureScroll`]) and a weapon's ammunition
 //!   counter digit ([`counter_properties`]).
 
+use h1_contract::shaders::{chicago, environment, generic, glass, model, plasma, water};
 use std::collections::HashMap;
 use std::io::{Read, Seek};
 
@@ -1924,7 +1925,7 @@ impl H1Shader {
 }
 
 /// `senv` flags (`+0x28`), bit 0 alpha-tested (`editor_core::halo1_art`).
-pub const SENV_FLAGS: usize = 0x28;
+pub const SENV_FLAGS: usize = environment::FLAGS;
 /// `soso` flags (`+0x28`, as [`SENV_FLAGS`]): bit 1 two-sided, bit 2
 /// not alpha-tested, bit 3 alpha-blended decal (S, the field's order in
 /// Halo 1's model shader). V (Blood Gulch's 106 `soso`): 0, 1, 2, 3 or
@@ -1932,7 +1933,7 @@ pub const SENV_FLAGS: usize = 0x28;
 /// map's alpha. The plants' and trees' leaves (two-sided, DXT3 bases
 /// three quarters clear) and the weapon and ammunition decals (bit 3,
 /// DXT3) cut out where their base is clear.
-pub const SOSO_NOT_ALPHA_TESTED: u16 = 1 << 2;
+pub const SOSO_NOT_ALPHA_TESTED: u16 = model::NOT_ALPHA_TESTED;
 
 /// Whether a `soso` with `flags` ([`SOSO_NOT_ALPHA_TESTED`]) draws with
 /// an alpha test: Halo 1 tests a model shader's base alpha unless the
@@ -1975,15 +1976,15 @@ pub fn h1_has_alpha(h1: &h1map::H1Map, id: h1map::TagId) -> bool {
 /// 80% of the texels, the grass, and 0 on 16%, the sand paths, so the
 /// secondary detail shows where the alpha is 1 (a real run with the
 /// primary there drew the canyon floor as sand).
-pub const SENV_TYPE: usize = 0x2a;
+pub const SENV_TYPE: usize = environment::KIND;
 /// `senv` primary detail map (`+0xb8`, its scale the f32 before it).
-pub const SENV_PRIMARY: usize = 0xb8;
+pub const SENV_PRIMARY: usize = environment::PRIMARY;
 /// `senv` secondary detail map (`+0xcc`, scale before it). V: set on 29.
-pub const SENV_SECONDARY: usize = 0xcc;
+pub const SENV_SECONDARY: usize = environment::SECONDARY;
 /// `senv` micro detail map (`+0xfc`, scale before it).
-pub const SENV_MICRO: usize = 0xfc;
+pub const SENV_MICRO: usize = environment::MICRO;
 /// `spla` base map (`+0xd4`, `editor_core::halo1_art`).
-pub const SPLA_MAP: usize = 0xd4;
+pub const SPLA_MAP: usize = plasma::MAP;
 
 /// Reads the Halo 1 shader `tag` (any of [`H1_GROUPS`]). `None` for
 /// another group or one with no map this reads. Each map goes where its
@@ -2052,9 +2053,17 @@ pub fn textureless_layout(group: h1map::Group, bytes: &[u8]) -> Option<&'static 
             .is_some_and(|b| b.iter().all(|v| *v == 0))
     };
     if group == h1map::Group::new(b"senv")
-        && zero(0x28, 4)
-        && null_maps(&[0x88, 0xb8, 0xcc, 0xfc, 0x128, 0x254, 0x324])
-        && zero(0x290, 4)
+        && zero(environment::FLAGS, 4)
+        && null_maps(&[
+            environment::BASE,
+            environment::PRIMARY,
+            environment::SECONDARY,
+            environment::MICRO,
+            environment::BUMP,
+            environment::ILLUMINATION,
+            environment::CUBE,
+        ])
+        && zero(environment::SPECULAR, 4)
     {
         // 0x774a2 / 0x77500 bind white and neutral detail respectively.
         return Some(&TEX_BUMP);
@@ -2064,17 +2073,17 @@ pub fn textureless_layout(group: h1map::Group, bytes: &[u8]) -> Option<&'static 
     // bind white and neutral as a map-less `senv`'s do, the white lit
     // surface `docs/tools/h1/objects/role-audit.md` gives the waterfall emitter.
     if group == h1map::Group::new(b"soso")
-        && zero(0x28, 2)
+        && zero(model::FLAGS, 2)
         && zero(SOSO_CHANGE_COLOUR, 2)
-        && null_maps(&[0xa4, SOSO_MULTIPURPOSE, 0xdc, SOSO_CUBE])
+        && null_maps(&[model::BASE, SOSO_MULTIPURPOSE, model::DETAIL, SOSO_CUBE])
         && zero(SOSO_PERPENDICULAR_BRIGHTNESS, 4)
         && zero(SOSO_PARALLEL_BRIGHTNESS, 4)
     {
         return Some(&TEX_BUMP);
     }
     if group == h1map::Group::new(b"sgla")
-        && zero(0x28, 2)
-        && null_maps(&[0x64, 0xac, 0xc0, 0x158, 0x16c, 0x1a0, 0x1b4])
+        && zero(glass::FLAGS, 2)
+        && null_maps(&glass::SLOTS)
         && zero(0x8a, 2)
         && zero(0x8c, 4)
         && zero(0x9c, 4)
@@ -2125,10 +2134,11 @@ fn read_h1_maps(h1: &h1map::H1Map, tag: &h1map::Tag) -> Option<H1Shader> {
             if group == "senv" && m.base.is_none() {
                 // Monitor glow has no diffuse texture. Its only sampled
                 // image is the illumination map, following its UV scale.
-                let light = h1map::TagRef::read(d, 0x254)?;
+                let at = environment::ILLUMINATION;
+                let light = h1map::TagRef::read(d, at)?;
                 if light.group == h1map::Group::new(b"bitm") && !light.id.is_none() {
                     let mut shader = one(&ILLUM, Some(light.id))?;
-                    let scale = f32::from_le_bytes(d.get(0x250..0x254)?.try_into().ok()?);
+                    let scale = f32::from_le_bytes(d.get(at - 4..at)?.try_into().ok()?);
                     shader.maps[0].1.scale = [scale; 2];
                     return Some(shader);
                 }
@@ -2382,19 +2392,19 @@ pub fn transparent_maps(
 }
 
 /// The framebuffer fade mode of `schi`, `scex` and `sotr` ([`Tint::faded`]).
-pub const TRANSPARENT_FADE: usize = 0x2e;
+pub const TRANSPARENT_FADE: usize = chicago::FADE;
 /// `schi` / `scex` flags byte: bit 3 the first map is in screen space.
-pub const CHICAGO_FLAGS: usize = 0x29;
-pub const CHICAGO_SCREENSPACE: u8 = 1 << 3;
+pub const CHICAGO_FLAGS: usize = chicago::FLAGS;
+pub const CHICAGO_SCREENSPACE: u8 = chicago::SCREENSPACE;
 /// `schi` flags bit 7: numeric, the shader draws one digit of a number
 /// (E, below).
-pub const CHICAGO_NUMERIC: u8 = 1 << 7;
+pub const CHICAGO_NUMERIC: u8 = chicago::NUMERIC;
 /// `schi` numeric counter limit (`u8`): the largest number counted.
-pub const CHICAGO_COUNTER_LIMIT: usize = 0x28;
+pub const CHICAGO_COUNTER_LIMIT: usize = chicago::COUNTER_LIMIT;
 /// `schi` extra flags (`u32`); bit 1 takes the engine's own number
 /// ([`H1Numeric::engine_number`]).
-pub const CHICAGO_EXTRA_FLAGS: usize = 0x60;
-pub const CHICAGO_ENGINE_NUMBER: u32 = 1 << 1;
+pub const CHICAGO_EXTRA_FLAGS: usize = chicago::EXTRA_FLAGS;
+pub const CHICAGO_ENGINE_NUMBER: u32 = chicago::ENGINE_NUMBER;
 
 /// A Halo 1 numeric `schi`: a counter digit. E, Halo 1's model draw
 /// (`0x00067ad1`..`0x00067c32` in Halo 1's XBE): a `schi` whose flags
@@ -2510,11 +2520,11 @@ pub fn counter_shader(name: &str, n: &H1Numeric, input: &'static str) -> H1Shade
 
 /// `schi` / `scex` first map type (`u16`): 0 a 2D map (the others are
 /// reflection cubes and object-centred maps).
-pub const CHICAGO_FIRST_MAP_TYPE: usize = 0x2a;
+pub const CHICAGO_FIRST_MAP_TYPE: usize = chicago::FIRST_MAP_TYPE;
 /// A `schi` map's colour function (`+0x2c`, `u16`): how this map and the
 /// next combine. D (`scenery\teleporter_base\shaders\teleporter_cone`):
 /// maps 0 and 1 hold 2, map 2 (the last) 0.
-pub const CHICAGO_MAP_FUNCTION: usize = 0x2c;
+pub const CHICAGO_MAP_FUNCTION: usize = chicago::MAP_COLOR_FUNCTION;
 /// Colour function "multiply": this map times the next.
 pub const CHICAGO_MULTIPLY: u16 = 2;
 /// "Double multiply": twice the product.
@@ -2701,7 +2711,7 @@ pub fn mean_rgb(rgba: &[u8]) -> [f32; 3] {
 
 /// `sotr` stages block (count, address), `0x70` per stage: Halo 1's
 /// transparent generic combiner program.
-pub const SOTR_STAGES: usize = 0x60;
+pub const SOTR_STAGES: usize = generic::STAGES;
 /// Stages of Halo 1's plasma programs ([`is_plasma`]).
 pub const SOTR_PLASMA_STAGES: usize = 7;
 
@@ -2794,7 +2804,7 @@ pub fn cutout_bump_name(name: &str) -> String {
 /// 5 to 8 `t0` to `t3`, 9 and 10 `v0` and `v1`, 11 and 12 `r0` and `r1`,
 /// 13 and 14 `c0` and `c1`, then the same 15 to 24 as alphas), mapping 0
 /// unsigned, output 1 `r0`.
-pub const SOTR_STAGE: usize = 0x70;
+pub const SOTR_STAGE: usize = generic::STAGE_STRIDE;
 /// See [`SOTR_STAGE`]: colour 0 runs between its bounds by the object's A
 /// output, not by the stage's own function. D (every `sotr` of five
 /// levels): set only on Halo 1's plasma stages whose bounds differ, the
@@ -2803,11 +2813,11 @@ pub const SOTR_STAGE: usize = 0x70;
 /// shield's spent look. An object exporting no A output (the
 /// teleporter's `teleporter_base`, which has no functions) holds it at
 /// the lower bound.
-pub const STAGE_A_OUT_COLOR0: u16 = 4;
-const STAGE_C0_LOWER: usize = 0x0c;
-const STAGE_C0_UPPER: usize = 0x1c;
-const STAGE_INPUTS: usize = 0x3c;
-const STAGE_SUM_OUT: usize = 0x54;
+pub const STAGE_A_OUT_COLOR0: u16 = generic::STAGE_A_OUT_COLOR0;
+const STAGE_C0_LOWER: usize = generic::STAGE_C0_LOWER;
+const STAGE_C0_UPPER: usize = generic::STAGE_C0_UPPER;
+const STAGE_INPUTS: usize = generic::STAGE_INPUTS;
+const STAGE_SUM_OUT: usize = generic::STAGE_SUM_OUT;
 /// The inputs (input, mapping) of a plasma's last stage that adds the
 /// picture's colour twice: `r0.a × t3 + c0 × t3`, into `r0`.
 const PICTURE_TIMES_BAND_PLUS_C0: [(u16, u16); 4] = [(21, 0), (8, 0), (13, 0), (8, 0)];
@@ -2961,20 +2971,20 @@ pub fn plasma_shader(
 
 /// `swat`'s reflection map (D: a cube on each of the eight distinct
 /// `swat` of the disc).
-pub const SWAT_REFLECTION: usize = 0x9c;
+pub const SWAT_REFLECTION: usize = water::REFLECTION;
 /// `swat`'s ripple animation: f32 angle (radians), f32 velocity, f32
 /// scale, then the ripple map. D (the eight `swat`): angles 0 to 3π/2,
 /// velocities 0 to 0.05, scales 4 to 220; the map a single-image 2D
 /// bump (P8 bump, or X8R8G8B8 on `c10`'s two); the four ripples of the
 /// block at `+0x124` (stride 0x4c) each scroll it again at their own
 /// angle and velocity, which `water_pool`'s one ripple sample can't.
-pub const SWAT_RIPPLE_ANGLE: usize = 0xbc;
+pub const SWAT_RIPPLE_ANGLE: usize = water::RIPPLE_ANGLE;
 /// See [`SWAT_RIPPLE_ANGLE`].
-pub const SWAT_RIPPLE_VELOCITY: usize = 0xc0;
+pub const SWAT_RIPPLE_VELOCITY: usize = water::RIPPLE_VELOCITY;
 /// See [`SWAT_RIPPLE_ANGLE`].
-pub const SWAT_RIPPLE_SCALE: usize = 0xc4;
+pub const SWAT_RIPPLE_SCALE: usize = water::RIPPLE_SCALE;
 /// See [`SWAT_RIPPLE_ANGLE`].
-pub const SWAT_RIPPLE_MAP: usize = 0xc8;
+pub const SWAT_RIPPLE_MAP: usize = water::RIPPLE_MAP;
 
 /// A `swat`'s ([`SWAT_RIPPLE_ANGLE`]; `d`, its data) maps for
 /// [`WATER_POOL`]: the ripple map as the bump, tiled by the ripple scale
@@ -3091,15 +3101,15 @@ fn senv_blend(
 /// `senv` specular brightness (`+0x290`) and its colours facing the eye
 /// and at a grazing angle (`+0x2a8`, `+0x2b4`, RGB f32). V (395 `senv`):
 /// brightness 0.125 to 1, colours in 0..1.
-pub const SENV_SPECULAR: usize = 0x290;
-pub const SENV_PERPENDICULAR_COLOR: usize = 0x2a8;
-pub const SENV_PARALLEL_COLOR: usize = 0x2b4;
+pub const SENV_SPECULAR: usize = environment::SPECULAR;
+pub const SENV_PERPENDICULAR_COLOR: usize = environment::PERPENDICULAR_COLOR;
+pub const SENV_PARALLEL_COLOR: usize = environment::PARALLEL_COLOR;
 /// `senv` reflection brightness facing the eye and grazing (`+0x2f4`,
 /// `+0x2f8`; V 0 to 1) and the reflection cube map (`+0x324`, V: a cube
 /// bitmap on 292 of 395).
-pub const SENV_PERPENDICULAR_BRIGHTNESS: usize = 0x2f4;
-pub const SENV_PARALLEL_BRIGHTNESS: usize = 0x2f8;
-pub const SENV_CUBE: usize = 0x324;
+pub const SENV_PERPENDICULAR_BRIGHTNESS: usize = environment::PERPENDICULAR_BRIGHTNESS;
+pub const SENV_PARALLEL_BRIGHTNESS: usize = environment::PARALLEL_BRIGHTNESS;
+pub const SENV_CUBE: usize = environment::CUBE;
 
 /// An `senv`'s reflection for [`TEX_BUMP_ENV`]: its cube map and the
 /// colours 1 to 4 (the tint facing the eye and grazing, each Halo 1's
@@ -3128,11 +3138,11 @@ fn senv_reflection(h1: &h1map::H1Map, d: &[u8]) -> Option<(H1Bound, Extras)> {
 /// (the assault rifle's and sniper rifle's metal 1 and white, the
 /// cyborg's visor 1 and a blue grazing tint); the two f32 before them
 /// (`+0x13c`, `+0x140`, 6 and 8 on the ammunition bag) are not read.
-pub const SOSO_PERPENDICULAR_BRIGHTNESS: usize = 0x144;
-pub const SOSO_PERPENDICULAR_COLOR: usize = 0x148;
-pub const SOSO_PARALLEL_BRIGHTNESS: usize = 0x154;
-pub const SOSO_PARALLEL_COLOR: usize = 0x158;
-pub const SOSO_CUBE: usize = 0x164;
+pub const SOSO_PERPENDICULAR_BRIGHTNESS: usize = model::PERPENDICULAR_BRIGHTNESS;
+pub const SOSO_PERPENDICULAR_COLOR: usize = model::PERPENDICULAR_COLOR;
+pub const SOSO_PARALLEL_BRIGHTNESS: usize = model::PARALLEL_BRIGHTNESS;
+pub const SOSO_PARALLEL_COLOR: usize = model::PARALLEL_COLOR;
+pub const SOSO_CUBE: usize = model::CUBE;
 
 /// `soso` multipurpose map (`+0xbc`, a `bitm` reference). On the Xbox disc
 /// its red channel masks the reflection (V: every weapon `soso` on Blood
@@ -3141,7 +3151,7 @@ pub const SOSO_CUBE: usize = 0x164;
 /// alpha (the base map's times the detail's), so a converted `soso` on it
 /// takes a base whose alpha is this map's red
 /// (`h1_assets::bitmaps::mask::red_into_alpha`).
-pub const SOSO_MULTIPURPOSE: usize = 0xbc;
+pub const SOSO_MULTIPURPOSE: usize = model::MULTIPURPOSE;
 
 /// The `soso` `tag`'s multipurpose map ([`SOSO_MULTIPURPOSE`]), if it names
 /// one that is in the map; `None` for another group.
@@ -3162,7 +3172,7 @@ pub fn soso_multipurpose(h1: &h1map::H1Map, tag: &h1map::Tag) -> Option<h1map::T
 /// vehicles, Covenant and doors that have one, 2 on the marines' faces and
 /// the Flood, 3 on the cyborg's armour, visor and first-person hands; no
 /// object's model reads two of A and C.
-pub const SOSO_CHANGE_COLOUR: usize = 0x4c;
+pub const SOSO_CHANGE_COLOUR: usize = model::CHANGE_COLOUR;
 
 /// The multipurpose channel holding the change-colour mask: blue.
 pub const SOSO_CHANGE_COLOUR_CHANNEL: usize = 2;

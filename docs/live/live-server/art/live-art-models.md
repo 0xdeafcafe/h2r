@@ -5,8 +5,8 @@ character, a model per multiplayer weapon and a model per vehicle, for the
 3D viewer's players and AI (the players contract, sections 2 and 5). Like the maps, everything comes from the owner's disc at run
 time; the tests build invented models.
 
-Code: `crates/apps/cli/src/live_models.rs`. Tests:
-`crates/apps/cli/src/live_models_tests.rs`.
+Code: `crates/apps/cmd-live/src/live_models.rs`. Tests:
+`crates/apps/cmd-live/src/live_models_tests.rs`.
 
 ## Files
 
@@ -43,7 +43,7 @@ none. `ballistics` (what the weapon fires: `kind` one of `bullet`,
 `plasma`, `needle`, `rocket`, `grenade`, `beam`, `melee`; `speed` and
 `final_speed` in world units a second; `rate` sustained rounds a second;
 each absent when unknown) comes from the weapon's barrel and its projectile
-tag (`crates/apps/cli/src/live_weapons.rs` has the offsets and how they were
+tag (`crates/apps/cmd-live/src/live_weapons.rs` has the offsets and how they were
 established) and drives the viewer's tracers, bolts and rockets. Version 1
 had none of these and unskinned bipeds; a version 1 reader that skips the
 version check still draws the version 2 files (below).

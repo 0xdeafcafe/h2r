@@ -294,7 +294,7 @@ beside it until it ends (`SlotClass::Whole`, `admit_class`; refusals
 vCPU. The pool routes it like any lease: a busy pack's refusal marks that
 pack full until one of its leases ends, and the lease lands in a new or
 empty pack.
-[Admission](../../../../crates/live/live-proto/src/host_pack.rs) · [Supervisor](../../../../crates/apps/cli/src/host_cmd/pack.rs)
+[Admission](../../../../crates/live/live-proto/src/host_pack.rs) · [Supervisor](../../../../crates/apps/cmd-host/src/host_cmd/pack.rs)
 
 Small packs admit up to five slots on one vCPU within 1,536 MiB. Large
 packs admit up to ten slots on two vCPUs within 3,072 MiB. Cloudflare

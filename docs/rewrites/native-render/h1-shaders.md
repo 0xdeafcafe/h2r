@@ -1,6 +1,6 @@
 # Halo 1's shaders, native
 
-Status: Slice 1 (foundation) is built: the group switch, `H1Look`, the blend table, the pipeline cache, the placeholder look, its binding to the world pass (a cluster part of a Halo 1 material draws through the placeholder), the object path's look and transparent-list entry, and Studio's `shader.preview`, `view.stats` and `check.run` area `shaders`. No family is built; the placeholder draws every group. Placements of a Halo 1 material and objects stay on the guest, refused by name. "Slices" is the build order.
+Status: Slices 1 (foundation) and 2 (layouts and store) are built. Slice 1: the group switch, `H1Look`, the blend table, the pipeline cache, the placeholder look, its binding to the world pass (a cluster part of a Halo 1 material draws through the placeholder), the object path's look and transparent-list entry, and Studio's `shader.preview`, `view.stats` and `check.run` area `shaders`. No family is built; the placeholder draws every group. Placements of a Halo 1 material and objects stay on the guest, refused by name. Slice 2: one reader per group in `h1_contract::shaders`, the as-is store entry for all nine groups and `NATIVE_GROUPS` (empty), so every shader still converts to a `shad` until its family slice lists it. "Slices" is the build order.
 Code: `crates/rewrites/native-render/src/h1/` (the family), `crates/formats/h1-contract/src/shaders/` (the tag layouts), `crates/tools/h1convert/src/h1_shaders.rs` (the store entry). Tests: `crates/rewrites/native-render/tests/h1_*.rs`, `crates/formats/h1-contract/src/shaders/tests.rs`.
 Switch: none.
 
@@ -39,14 +39,39 @@ a Halo 1 shader tag reaches the renderer as Halo 1 wrote it, and no Halo 2
 - **V** the type column and the absence of `scex`: the `u16` at `+0x24` of
   every shader tag of the ten campaign maps, the menu map and three
   multiplayer maps of the owner's disc, by a scratch script (inflate the
-  map, walk the tag index, read the word). The layouts slice's disc test
-  repeats it over every map.
+  map, walk the tag index, read the word). `h1-contract/tests/disc.rs`
+  repeats it over every map of the disc and every Custom Edition map.
 - **E** `0x66974`: the transparent draw switches on that word, cases 1 to
   10, and case 7 calls the water draw. The executable has no chicago
   extended path.
 - `scex` is a PC group. It arrives only from Custom Edition maps, with the
   PC type numbering (7 is `scex`, water and later are one higher). The
   family therefore dispatches on the tag group and never reads `+0x24`.
+
+The layouts, one module of `h1_contract::shaders` per row (**V**
+`h1-contract/tests/disc.rs`: every shader tag of the disc, 502 `schi`
+among them, and of the Custom Edition maps; the layout is the same in both
+past the type word):
+
+| Group | Root | Blocks (offset, bytes per element) | Bitmap, lens and shader references |
+|---|---|---|---|
+| `senv` | `0x344` | none | lens `+0x30`; base `+0x88`, primary detail `+0xb8`, secondary `+0xcc`, micro `+0xfc`, bump `+0x128`, `+0x254`, cube `+0x324` |
+| `soso` | `0x1b8` | none | base `+0xa4`, multipurpose `+0xbc`, detail `+0xdc`, cube `+0x164` |
+| `sotr` | `0x6c` | extra layers `+0x48` (16), maps `+0x54` (`0x64`), stages `+0x60` (`0x70`) | lens `+0x38`; a layer names a shader; a map's bitmap `+0x1c` |
+| `schi` | `0x6c` | extra layers `+0x48`, maps `+0x54` (`0xdc`) | lens `+0x38`; a map's bitmap `+0x6c` |
+| `scex` | `0x78` | as `schi`, and two-stage maps `+0x60` (`0xdc`) | as `schi` |
+| `swat` | `0x140` | ripples `+0x124` (`0x4c`) | base `+0x4c`, reflection `+0x9c`, ripple `+0xc8` |
+| `sgla` | `0x1e0` | none | `+0x64`, `+0xac`, `+0xc0`, `+0x158`, `+0x16c`, `+0x1a0`, `+0x1b4` |
+| `smet` | `0x104` | none | map `+0x4c` |
+| `spla` | `0x14c` | none | `+0xd4`, `+0x11c` |
+
+A block's elements follow the root, in field order, so a shader with no
+extra layer has its first map's element at `0x6c`, and the bitmap reference
+inside it at `0xd8` (`schi`) or `0x88` (`sotr`); an extra layer pushes both
+16 bytes later. That settles the two offset tables the old code kept for
+those maps (`+0xd8` and `+0x88` in `textures`, the block read in Studio's
+`halo1_art`): they name the same field, and only the block read is right
+with an extra layer.
 
 ## Where the family plugs in
 
@@ -191,25 +216,49 @@ first family that draws objects.
 |---|---|---|
 | Key | `halo1\<path>.shad` | `halo1\<path>.<h1 group>` |
 | Body | a Halo 2 `shad` on a retail `stem` | Halo 1's tag bytes, field for field |
-| Blocks | Halo 2 blocks | Halo 1's 12-byte block fields, laid out by a schema entry per group |
-| References | `stem`, default `bitm`, glass `vrtx` templates | only `Ref(halo1\<bitmap>.bitm)` in Halo 1's 16-byte reference fields |
+| Blocks | Halo 2 blocks | Halo 1's 12-byte block fields, each a `Value::Block` at its count |
+| References | `stem`, default `bitm`, glass `vrtx` templates | only `Ref(halo1\<path>.<group>)` (a `bitm`, a `lens`, or an extra layer's shader) in Halo 1's 16-byte reference fields, at the id word |
 | Derived bitmaps | brightness masks, `opaque.bitm` | none |
 | Names from Halo 2 | templates | none |
 
 `h1convert::h1_shaders::to_store` reads the tag, checks it with the
-`h1_contract::shaders` reader (a tag the reader refuses is a named error
-for the key), rewrites each bitmap reference to its store key and puts the
-bytes. It changes two things and nothing else:
+`h1_contract::shaders` reader (`check`: a tag the reader refuses is a named
+error for the key), keeps the root and the elements of each block of the
+group's shape, points each reference at its store key and puts the bytes.
+A reference names a `bitm`, a `lens` or, in an extra layer, another shader
+of the nine groups, which is put as it is too. Name addresses and lengths
+of the references are zeroed (a stored tag names its targets by key) and a
+block field keeps its count. It changes two things and nothing else:
 
 1. **Origin bit.** A `soso` from an Xbox map gets the "multipurpose map
-   uses Xbox channel order" flag set, so the stored tag says which order
-   its map uses ("Multipurpose channel order"). A CE tag keeps its flag.
-2. **Type word.** `+0x24` is zeroed. It differs between Xbox and PC and
-   nothing reads it.
+   uses Xbox channel order" flag
+   (`h1_contract::shaders::model::XBOX_CHANNEL_ORDER`) set, so the stored
+   tag says which order its map uses ("Multipurpose channel order"). A CE
+   tag keeps its flag.
+2. **Type word.** `+0x24` is zeroed. It differs between Xbox and PC
+   (`Group::xbox_type`, `Group::ce_type`) and nothing reads it.
 
-A model's materials and a structure's materials name the `halo1\...<h1 group>`
-key. `tags::repo` gets a schema entry per group so `closure` follows the
-bitmap references and the build relocates the blocks.
+The block fields (12 bytes: count, address, one more word) and the
+references (16 bytes: group, name address, name length, id) are laid out
+by the tag tree's own fields (`Value::Block` at the count, `Value::Ref` at
+the id word), so `tags::repo::closure` follows the references and the
+build relocates the blocks with no schema entry and no new field kind
+(`crates/tools/h1convert/tests/h1_shaders.rs`).
+
+**Where a group's key is chosen.** `h1convert::h1_shaders::NATIVE_GROUPS`
+lists the groups stored as they are; each of these reads it, so adding a
+group to the list is the only converter-side step a family slice takes:
+
+| Reader | What it names |
+|---|---|
+| `h1convert::store::h2_group_in`, `to_store` | the group of the stored tag, the dispatch and the key of an error |
+| `h1_assets::store::shader_key` (`models::store::model_to_store`) | a model's material shaders, `halo1\<path>.<h1 group>` or `.shad` |
+| `h1convert::textures::plan` and `Retexture::install` | a structure's and a collision material's shader: the tag as it is is added to the set under its group, its bitmaps, lens flare and extra layers with it, and the material takes the part kind of its group (`native_part_kind`) |
+| `h1campaign` `reference_group` | the group a script reference to a shader names |
+
+The object stage's own shader tags (`h1objects`: weapon HUD, effects) are
+built in its tree as Halo 2 `shad` and keep that key until a family slice
+needs them as Halo 1's.
 
 ### What the converter stops doing
 
@@ -225,7 +274,7 @@ group's conversion code:
 | `swat` on `water_pool`, `senv` on `tex_bump_detail_blend_detail` and `tex_bump_env`, `soso` on the change-colour and reflection stems | `shad.rs` (`swat_water`, `senv_blend`, `senv_reflection`, `soso_*`) |
 | the sky route's shader recipes | `crates/tools/h1convert/src/sky_shaders.rs` |
 | the model reflection marker and its reader | `h1_contract::shader::MODEL_REFLECTION_SIGNATURE`, `crates/extensions/game/src/h1_cinematics.rs` |
-| template shader lists a model or structure plan carries | `textures.rs` (`h1_maps_of`, `h1_scales_of`, `model_template`) |
+| template shader lists a model or structure plan carries | `textures.rs` (`h1_maps_of`, `h1_scales_of`, `model_template`, and the non-native branch of `plan` and `install`) |
 
 Kept: `textures::drop_no_draw_meshes` (a `schi`, `scex` or `sotr` with no
 map and no stage draws nothing in Halo 1 and its parts are dropped), the
@@ -521,18 +570,17 @@ and the `shader.preview` answers
 - What guest code still reads a material's shader as a `shad` (sound
   material lookups, effects on impact, decal placement). The foundation
   slice boots a level whose materials name H1 groups and fixes what faults.
-- That `tags::repo` can lay out Halo 1's 12-byte blocks and 16-byte
-  references from a schema entry without a new field kind.
-- That CE tags of these groups have the Xbox layout past the type word.
+- That the map build lays a stored as-is tag out in a Halo 2 map (its
+  12-byte block fields and 16-byte references): the tree holds them and
+  the closure follows them, but no level names a native group yet.
+- What the root's bytes of each group are, past the fields the layout
+  reads: each family slice names the ones it needs.
 - The `scex` maths: no Xbox reference exists for it.
 - The object lighting mapping (Halo 2's record to Halo 1's two distant
   lights) against a Halo 1 capture.
 - Mirror reflection types, drawn as flat cube maps.
 - Whether the transparent-queue model path (`0x7d490`) is reached by any
   disc tag.
-- The two offset tables for `schi` and `sotr` maps disagree
-  (`h1convert/src/textures.rs` `h1_maps_of`, `editor-core/src/halo1_art.rs`);
-  the layouts slice settles each from the disc.
 
 ## Owner's decisions
 
@@ -627,19 +675,33 @@ code and its row of losses in the Halo 1 docs, and attaches Studio renders.
 ### 2. Layouts and store
 
 - **Files:** `crates/formats/h1-contract/src/shaders/{mod,environment,model,chicago,generic,water,glass,meter,plasma,tests}.rs`,
-  `crates/tools/h1convert/src/h1_shaders.rs` (`to_store`, `NATIVE_GROUPS`,
-  empty), `crates/tools/h1convert/src/store.rs`, the schema entries in
-  `crates/formats/tags/src/schema/`, `docs/tools/h1/asset-store.md`
-  ("Assets into the store").
+  `crates/formats/h1-contract/tests/disc.rs`,
+  `crates/tools/h1convert/src/h1_shaders.rs` (`to_store`, `as_is`,
+  `NATIVE_GROUPS`, empty), `crates/tools/h1convert/src/store.rs`,
+  `crates/tools/h1convert/src/textures.rs`,
+  `crates/tools/h1-assets/src/store.rs` (`shader_key`),
+  `crates/tools/h1convert/tests/h1_shaders.rs`, `docs/tools/h1/asset-store.md`
+  ("Assets into the store"). No schema entry in `tags::repo`: the tree
+  carries the blocks and references ("Halo 1 shader tags in the store").
 - **Does:** one reader per group replacing the offset constants in
-  `shad.rs`, `sky_shaders.rs`, `textures.rs` and `halo1_art.rs` (which
-  then read through it); the as-is store entry with the origin bit and the
-  zeroed type word; model and structure materials name the as-is key for a
-  group in `NATIVE_GROUPS`.
-- **Accept:** `cargo xtask test -p h1-contract -p h1convert h1_shaders` on
-  invented tags: a round trip keeps every byte but the two named changes,
-  the closure reaches each bitmap, a refused tag is a named error. The
-  ignored disc test reads every shader tag of the disc with no refusal.
+  `shad.rs`, `sky_shaders.rs` (and its `draws_nothing`), `textures.rs`
+  (`h1_maps_of`, `scales_from`) and `halo1_art.rs`, which read through it;
+  the as-is store entry with the origin bit and the zeroed type word;
+  model and structure materials name the as-is key for a group in
+  `NATIVE_GROUPS`.
+- **Built:** all of it. `NATIVE_GROUPS` is empty, so no stored key and no
+  converted map changes; the as-is path is tested by passing the list.
+  `h1_maps_of` reads `schi` and `sotr` through the maps block (the same
+  field as before unless the shader has an extra layer) and refuses a tag
+  the reader refuses.
+- **Accept:** `cargo xtask test -p h1-contract -E 'test(shaders)'` and
+  `cargo xtask test -p h1convert -E 'test(h1_shaders)'` on invented tags: a
+  round trip keeps every byte but the two named changes, the closure
+  reaches each bitmap and extra layer, a refused tag is a named error, a
+  listed group moves its model, structure and script keys. The ignored disc
+  tests (`cargo xtask test -p h1-contract --disc -E 'test(shader)'`, with
+  `H1_CE_DIR` for the Custom Edition maps) read every shader tag with no
+  refusal and find no reference or block the layouts do not name.
 
 ### 3. Spec tool and oracle
 

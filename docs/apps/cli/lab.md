@@ -1,7 +1,7 @@
 # The lab: runs on another Mac over the LAN
 
 Status: Built. See [Not verified](#not-verified) for live Mac coverage.
-Code: `crates/apps/cli/src/lab/`. Tests: `crates/apps/cli/tests/lab.rs`.
+Code: `crates/apps/cmd-dev/src/lab/`. Tests: `crates/apps/cli/tests/lab.rs`.
 Switch: [Switches](../../runtime/switches.md#tools).
 
 `h2 lab` lets a driving Mac start levels on a second Mac, replay input
@@ -160,8 +160,8 @@ and note. A job using the host's own image shows `commit=current`. Host events
 use the `[host]` prefix and include pairing offers, successful pairings,
 revocations and updates. On attachment the watcher starts with up to 16
 KiB per log, then prints new lines as the files grow. Prefix
-colour is enabled on a terminal. See `crates/apps/cli/src/lab/watch.rs`
-and `crates/apps/cli/src/lab/service.rs`.
+colour is enabled on a terminal. See `crates/apps/cmd-dev/src/lab/watch.rs`
+and `crates/apps/cmd-dev/src/lab/service.rs`.
 
 On the driving Mac, use the paired connection:
 
@@ -177,8 +177,8 @@ that job finishes, fails, is skipped or is cancelled. Omit `--follow`
 for a snapshot of the current feed or a named job. Run the command again
 to resume following after a host restart. The stream uses the existing lab
 connection and transfer framing, with at most 64 KiB of payload per
-frame. See `crates/apps/cli/src/lab/proto.rs`,
-`crates/apps/cli/src/lab/host.rs` and `crates/apps/cli/src/lab/transfer.rs`.
+frame. See `crates/apps/cmd-dev/src/lab/proto.rs`,
+`crates/apps/cmd-dev/src/lab/host.rs` and `crates/apps/cmd-dev/src/lab/transfer.rs`.
 
 ## The agent's side
 
@@ -213,8 +213,8 @@ run. It can import a branch while a game job runs.
 For a commit, the host switches its detached `src/current/` worktree to
 the requested revision. Cargo and the image compiler run at nice level
 +15 with a worker budget of the available CPU count minus two (minimum
-one). Code: `ensure_image` in `crates/apps/cli/src/lab/host.rs` and
-`crates/apps/cli/src/lab/build_cache.rs`.
+one). Code: `ensure_image` in `crates/apps/cmd-dev/src/lab/host.rs` and
+`crates/apps/cmd-dev/src/lab/build_cache.rs`.
 
 **The Rust build.** Every build, and every host update, runs
 `cargo build --release -p cli --bin h2` in `src/current/` into the one
@@ -377,7 +377,7 @@ the host watches the run log for the shell's `app: guest thread exited:`
 line. A game still running 60 s after that line gets the same SIGTERM and
 SIGKILL as `h2 lab stop`, and the job ends with the outcome the line gave: `done` for `Returned`, else `failed` with exit 1.
 A note in the job's metadata and log records the stop (`wait_game`,
-`crates/apps/cli/src/lab/host.rs`).
+`crates/apps/cmd-dev/src/lab/host.rs`).
 
 `h2 lab runs` lists jobs with their name, state, exit, duration, commit, level
 and the frame stats report from the log: the last `frame stats:` line,

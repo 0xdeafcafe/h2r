@@ -36,6 +36,7 @@ workspace_library(
     crate_root = "crates/extensions/game-vr/src/lib.rs",
     description = "The headset's side of our additions to the game: the head pose and eye stream, the hand aim, grip and interact hooks, the reticle's cast and the VR capture, above game-core and below game (docs/extensions/game/vr-head-look.md)",
     features = [
+        "default",
         "desktop-runtime",
         "gpu",
         "head-eyes",
@@ -66,6 +67,7 @@ workspace_library(
         "//crates/rewrites/sim-collision:sim-collision",
         "//crates/rewrites/sim-objects:sim-objects",
         "//crates/runtime/logging:logging",
+        "//crates/runtime/mem-watch:mem-watch",
         "//crates/runtime/runtime:runtime",
         "//third-party/rust:anyhow",
         "//third-party/rust:png",
@@ -86,6 +88,7 @@ workspace_test(
     crate_root = "crates/extensions/game-vr/src/lib.rs",
     description = "The headset's side of our additions to the game: the head pose and eye stream, the hand aim, grip and interact hooks, the reticle's cast and the VR capture, above game-core and below game (docs/extensions/game/vr-head-look.md)",
     features = [
+        "default",
         "desktop-runtime",
         "gpu",
         "head-eyes",
@@ -116,6 +119,7 @@ workspace_test(
         "//crates/rewrites/sim-collision:sim-collision",
         "//crates/rewrites/sim-objects:sim-objects",
         "//crates/runtime/logging:logging",
+        "//crates/runtime/mem-watch:mem-watch",
         "//crates/runtime/runtime:runtime",
         "//third-party/rust:anyhow",
         "//third-party/rust:png",
