@@ -391,6 +391,14 @@ All **E** are read with `h2 disasm` and `h2 graph` on Halo 1's `default.xbe`
 - Ramming damage: whether Halo 1's own collision damage in `0x846e0` is
   ported or Halo 2's contact response supplies it.
 
+## Owner's decisions
+
+| Topic | Decision |
+|---|---|
+| Surface friction on Halo 2 maps | a data table in the sandbox content maps each Halo 2 material to the nearest Halo 1 surface type; tunable without code |
+| Ramming damage | Halo 1's own, from the same physics code (inside `0x846e0`) |
+| Online play | clients predict Halo 1 physics state too, so a driver's own vehicle responds at once; the per-object state is replicated, not only seeded from pose |
+
 ## Related
 
 - [sim-rewrite.md](sim-rewrite.md), [sim-world-design.md](sim-world/sim-world-design.md) (the schedule, stores, `World::save`)
