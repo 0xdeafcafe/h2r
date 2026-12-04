@@ -1274,6 +1274,7 @@ dependencies = [
  "sha2 0.10.9",
  "shaders",
  "sim-bench",
+ "starter-map",
  "studio-proto",
  "subtle",
  "symbols",

@@ -12,14 +12,17 @@ fn template() -> Template {
 }
 
 #[test]
-fn the_templates_are_named_and_both_start_every_mode() {
+fn the_templates_are_named_and_start_the_modes_they_claim() {
     for (name, _) in crate::TEMPLATES {
         let t = Template::named(name).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(t.name, name);
         assert!(t.structure.is_some(), "{name} has a structure");
+        // The range claims Slayer alone; the others, every retail mode.
+        let modes = if name == "range" { vec![Mode::Slayer] } else { Mode::ALL.to_vec() };
+        assert_eq!(t.multiplayer.modes, modes, "{name}");
         Census::of_template(&t.multiplayer)
             .unwrap()
-            .covers(&Mode::ALL)
+            .covers(&t.multiplayer.modes)
             .unwrap_or_else(|e| panic!("{name}: {e}"));
     }
     assert!(matches!(Template::named("palace"), Err(Error::Template(_))));

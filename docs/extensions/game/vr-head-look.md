@@ -184,9 +184,34 @@ so it needs no agent socket. Nothing recorded saves nothing and says so.
 
 ##### The weapon range
 
-`--range` boots `06b_floodzone` (or `--level`), the campaign map whose
-tag list holds the most `weap` tags (37; 05a_deltaapproach and
-03b_newmombasa hold 35), and in gameplay uses the agent API in the same
+`--range` plays the weapon range map: the `range` template
+(`content/new-map/range.yaml`) built by `starter_map::build`, the code
+Studio's `map.new {template: "range"}` runs, over the disc's
+`coagulation`. `h2 vr` builds it with no Studio (`vr_cmd/range_map.rs`):
+the base and the shared caches are read from the disc (the first
+argument, else `H2_DISC`), and the map is saved as
+`<data>/range-map/coagulation.map` with a stamp (the build version, the
+template's text and the disc's name, size and modification time). A
+missing or stale stamp rebuilds it. The run sets `H2_MAP_DIR` to that
+directory and boots `--level coagulation`, as Studio's play does for a
+map it holds, so for the run the game's `coagulation` is the range. An `H2_MAP_DIR` already set is replaced for the run.
+
+| Part | Is |
+|---|---|
+| Floor | three plates, 20.48 u wide, 61.44 u long, lit by the sun and sky fill; walls 0.64 u high along the sides, 0.96 u behind the spawn, 2.56 u at the far end |
+| Spawn | four Slayer spawns at the south end, facing down the range, around the origin |
+| Bench | a block 0.6 u deep, 9.6 u across the lane and 0.34 u high (about a metre), 2 u ahead of the spawn |
+| Weapons | netgame equipment on the bench: every multiplayer weapon the base's tag list holds that a player picks up (14: battle rifle, SMG, magnum, shotgun, sniper rifle, rocket launcher, brute shot, plasma pistol, plasma rifle, brute plasma rifle, needler, carbine, beam rifle, energy sword), 0.6 u apart along y, centred on the lane, the first at the player's left |
+| Targets | at 10, 25 and 45 u from the spawn, a wall between two pillars each |
+| Cover and vehicle | four crates a Forge session can move; a Warthog at 51 u (a multiplayer map needs a vehicle) |
+| Enemies | none: a multiplayer map has no squads, and the Firefight kit's `place_squad` places into a Firefight game's zones, which this Slayer game has none of |
+
+If the map cannot be built (no disc, a base missing a tag), `h2 vr` says
+why and plays the campaign level below instead.
+
+`--range --level MAP` plays that campaign level (`06b_floodzone` is the
+one whose tag list holds the most `weap` tags: 37; 05a_deltaapproach and
+03b_newmombasa hold 35) and in gameplay uses the agent API in the same
 process: `edit.tags {group: weap}`, `world.query` for the player's
 position and yaw, then `sim.spawn` for each weapon and `sim.ai.place` for
 the enemies. Every weapon tag, once by name in name order, lies in one

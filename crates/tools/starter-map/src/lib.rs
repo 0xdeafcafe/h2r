@@ -57,8 +57,12 @@ pub const SOURCE: &str = include_str!("../../../../content/new-map/courtyard.yam
 /// flags of every mode.
 pub const EMPTY: &str = include_str!("../../../../content/new-map/empty.yaml");
 
+/// The weapon range: a lane with a bench of weapons two units ahead of the
+/// spawn and targets at 10, 25 and 45 units (`h2 vr --range`).
+pub const RANGE: &str = include_str!("../../../../content/new-map/range.yaml");
+
 /// The templates `map.new {template}` names, by name.
-pub const TEMPLATES: [(&str, &str); 2] = [("courtyard", SOURCE), ("empty", EMPTY)];
+pub const TEMPLATES: [(&str, &str); 3] = [("courtyard", SOURCE), ("empty", EMPTY), ("range", RANGE)];
 
 /// What can go wrong making a new map.
 #[derive(Debug, thiserror::Error)]
@@ -96,6 +100,8 @@ pub enum Error {
 /// Result for new maps.
 pub type Result<T> = std::result::Result<T, Error>;
 
+#[cfg(test)]
+mod range_tests;
 #[cfg(test)]
 mod structure_tests;
 #[cfg(test)]
