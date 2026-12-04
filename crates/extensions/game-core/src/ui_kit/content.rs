@@ -11,7 +11,7 @@ use super::spec::{RowKind, ScreenSpec};
 use super::view::{Art, Kind, Metrics, View};
 use crate::list_class::Rows;
 
-mod controls;
+pub mod controls;
 pub use controls::Requirements;
 
 /// A problem in one authored or observed piece of UI.

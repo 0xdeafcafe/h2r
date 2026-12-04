@@ -222,7 +222,7 @@ A screen is data a check can read. `ui_kit::spec::ScreenSpec` says what a screen
    prints the log line and every check, then draws each state as a PNG
    with a JSON of its widget rects beside it; `h2 ui sheet` draws every
    screen in every state on one page ([ui-builder.md](ui-builder.md)). The test
-   `ui_kit::screens::tests::preview_and_check_against_the_disc` with
+   `game::core_whole_game_tests::ui_kit_screens::preview_and_check_against_the_disc` with
    `H2_UI_PREVIEW_DIR=<dir>` draws every screen at its first and last row.
    Previews go to a scratch or keep directory, never into git (they come from
    the disc).

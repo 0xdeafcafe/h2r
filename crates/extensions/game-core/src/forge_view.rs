@@ -86,7 +86,7 @@ pub fn set_film(f: Film) {
 }
 
 /// A unit test has no install: it puts the answers in as boot does.
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 fn installed() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(crate::register_leaf_screens);
@@ -94,21 +94,21 @@ fn installed() {
 
 /// Whether the local player flies their Forge body: false with no Forge.
 pub fn monitor() -> bool {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     installed();
     MONITOR.get().is_some_and(|f| f())
 }
 
 /// Whether any Block-out piece is drawn: false with no Forge.
 pub fn pieces_active() -> bool {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     installed();
     PIECES.get().is_some_and(|p| (p.active)())
 }
 
 /// The groups of the Forge's Block-out pieces; none with no Forge.
 pub fn pieces_published() -> Vec<crate::markers_world::Group> {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     installed();
     PIECES.get().map_or_else(Vec::new, |p| (p.published)())
 }
@@ -116,14 +116,14 @@ pub fn pieces_published() -> Vec<crate::markers_world::Group> {
 /// Whether a film's monitor records give bodies to draw: false with no
 /// film.
 pub fn film_active() -> bool {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     installed();
     FILM.get().is_some_and(|f| (f.active)())
 }
 
 /// The bodies a film's monitor records give now; none with no film.
 pub fn film_draws(bodies: &Bodies, rgb: &dyn Fn(u8) -> [u8; 3]) -> Vec<Draw> {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     installed();
     FILM.get().map_or_else(Vec::new, |f| (f.draws)(bodies, rgb))
 }
@@ -136,7 +136,7 @@ pub fn set_render(r: Render) {
 
 #[cfg(feature = "gpu")]
 fn render() -> Option<&'static Render> {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     installed();
     RENDER.get()
 }

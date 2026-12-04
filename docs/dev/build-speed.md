@@ -119,7 +119,7 @@ a second checkout can be served the first one's build.
   the classic 10 to 50 times slowdown at `opt-level = 0`.
 - `opt-level = 2` for `ui-raster`, the UI preview's canvas and blur
   (`crates/formats/ui-raster`). The tests that render every UI screen
-  state (`ui_kit::screens`' `every_state_draws_without_a_disc` and
+  state (`game::core_whole_game_tests::ui_kit_screens`' `every_state_draws_without_a_disc` and
   `preview_and_check_against_the_disc`) spend their time in its fills,
   blends and blur, which took minutes at `opt-level = 0` in `game`. The
   crate has no dependency on `game` and compiles in seconds, so the tests

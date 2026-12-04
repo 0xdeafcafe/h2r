@@ -59,7 +59,7 @@ legend, the kind, layout and opener, the description block, `scrolls`
 and the fixed rows' labels; docs/extensions/game/ui-screens.md "Adding a screen"),
 and the settings dialogs (`settings::screen`, "The settings dialog").
 Every other screen's doc is written from its Rust and held to it: the
-equivalence test (`data::tests::each_state_drawn_from_its_doc_is_the_view_rust_drew`)
+equivalence test (`game::core_whole_game_tests::ui_kit_data::each_state_drawn_from_its_doc_is_the_view_rust_drew`)
 draws each state of each screen from its Rust alone and with its doc laid
 over (`data::present`), and the two views must be equal.
 
