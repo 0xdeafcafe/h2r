@@ -35,6 +35,8 @@ mod particles_flash_disc;
 mod ribbons_gpu;
 #[path = "showcase_gpu.rs"]
 mod showcase_gpu;
+#[path = "stereo_gpu.rs"]
+mod stereo_gpu;
 #[path = "transparent_sort_gpu.rs"]
 mod transparent_sort_gpu;
 #[path = "world_layers_gpu.rs"]

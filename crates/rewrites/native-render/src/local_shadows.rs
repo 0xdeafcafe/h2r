@@ -341,14 +341,41 @@ pub fn offer(view: u8, candidates: Vec<Candidate>) {
     }
 }
 
+/// What the two-eye draw in progress took for each view, by its number
+/// ([`crate::immersive::WalkEyes::draw`]).
+static DRAW_OFFERS: Mutex<Vec<(u64, u8, Vec<Candidate>)>> = Mutex::new(Vec::new());
+
 /// Takes what was [`offer`]ed for game view `view`: nothing when its light
-/// stages offered nothing since the last take.
+/// stages offered nothing since the last take. Within a two-eye draw
+/// ([`crate::immersive::walk_eyes`]) the offer is taken once and every
+/// walk of the draw (each eye, a scope ring) gets the same lights, so the
+/// plan and its faces are the draw's, drawn once
+/// (`gpu::SunFrame::record`).
 pub fn take_offer(view: u8) -> Vec<Candidate> {
-    let mut all = OFFERS.lock().unwrap_or_else(|e| e.into_inner());
-    match all.iter().position(|(v, _)| *v == view) {
-        Some(i) => all.swap_remove(i).1,
-        None => Vec::new(),
+    take_offer_in(view, crate::immersive::walk_eyes().map(|w| w.draw))
+}
+
+/// [`take_offer`] in the two-eye draw numbered `draw` (`None`: a flat
+/// draw, whose take empties the offer).
+fn take_offer_in(view: u8, draw: Option<u64>) -> Vec<Candidate> {
+    let mut kept = DRAW_OFFERS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(draw) = draw
+        && let Some((_, _, lights)) = kept.iter().find(|(d, v, _)| *d == draw && *v == view)
+    {
+        return lights.clone();
     }
+    let taken = {
+        let mut all = OFFERS.lock().unwrap_or_else(|e| e.into_inner());
+        match all.iter().position(|(v, _)| *v == view) {
+            Some(i) => all.swap_remove(i).1,
+            None => Vec::new(),
+        }
+    };
+    kept.retain(|(d, v, _)| Some(*d) == draw && *v != view);
+    if let Some(draw) = draw {
+        kept.push((draw, view, taken.clone()));
+    }
+    taken
 }
 
 /// Each device's latest [`Published`].
@@ -575,6 +602,23 @@ impl LocalShadowMaps {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Both eyes of a two-eye draw (and a scope ring) plan from the one
+    /// offer: the first walk takes it, the later ones get the same lights;
+    /// the next draw, or a flat one, takes afresh.
+    #[test]
+    fn every_walk_of_a_two_eye_draw_gets_the_one_offer() {
+        // A view number no other test offers for.
+        const VIEW: u8 = 0xd7;
+        let lit = vec![Candidate { handle: 0xe1, source: Source::sphere([1.0, 2.0, 3.0], 4.0), brightness: 1.0 }];
+        offer(VIEW, lit.clone());
+        assert_eq!(take_offer_in(VIEW, Some(u64::MAX - 1)), lit, "the first eye takes it");
+        assert_eq!(take_offer_in(VIEW, Some(u64::MAX - 1)), lit, "the second eye gets the same lights");
+        assert_eq!(take_offer_in(VIEW, Some(u64::MAX)), Vec::new(), "the next draw: nothing offered since");
+        offer(VIEW, lit.clone());
+        assert_eq!(take_offer_in(VIEW, None), lit);
+        assert_eq!(take_offer_in(VIEW, None), Vec::new(), "a flat draw's take empties the offer");
+    }
 
     fn at(rows: [[f32; 4]; 4], p: [f32; 3]) -> [f32; 4] {
         let q = |r: [f32; 4]| r[0] * p[0] + r[1] * p[1] + r[2] * p[2] + r[3];
