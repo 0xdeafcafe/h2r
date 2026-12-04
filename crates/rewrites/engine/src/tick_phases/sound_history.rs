@@ -257,8 +257,8 @@ pub(crate) mod tests {
         }
     }
 
-    /// A local game at tick `tick`, every 30 ticks; one `snd!` tag (entry
-    /// 1) with `n` permutations, last entry `last`, its counter at bit
+    /// A local game at tick `tick`, every 30 ticks; one `snd!` tag
+    /// (entry 1) with `n` permutations, last entry `last`, its counter at bit
     /// `bits_for(n) + n + last` holding `counter`; entry 0 is the globals.
     fn guest(tick: u32, n: i16, last: u16, counter: u32) -> (FakeGuest, i32) {
         let mut g = FakeGuest::new();

@@ -1433,7 +1433,6 @@ mod tests {
         let (mut eax, mut blocks) = (0, 0);
         loop {
             let Step::Call(want) = pass.advance(&mut g, eax).unwrap() else { panic!("done early") };
-            eax = 0xdead_beef;
             match want.callee {
                 // `A`'s block, then `B`'s: the collector is over.
                 Callee::LifoBlock => {
