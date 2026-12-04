@@ -1391,12 +1391,18 @@ fn close3(a: Vec3, b: Vec3) -> bool {
     (0..3).all(|k| (a[k] - b[k]).abs() <= 1e-5)
 }
 
-/// What "frame the map" frames: the placements when there are a few (the
-/// playable space; distant scenery such as Ascension's canyon rocks, 300
-/// units out, would shrink the level to a speck), trimmed of outliers
-/// ([`trimmed_bounds`]: Lockout keeps a few placements far outside the
-/// level) and padded a little; else the opaque world.
-fn frame_bounds(world: &[Tri], markers: &[Marker]) -> Bounds {
+/// What "frame the map" frames: the whole structure when the level has
+/// one; else, with no structure, the placements when there are a few (trimmed
+/// of outliers, [`trimmed_bounds`], and padded a little), or a lone
+/// placement's surroundings.
+pub(crate) fn frame_bounds(world: &[Tri], markers: &[Marker]) -> Bounds {
+    let mut bounds = Bounds::EMPTY;
+    for t in world {
+        t.p.iter().for_each(|&p| bounds.add(p));
+    }
+    if !bounds.is_empty() {
+        return bounds;
+    }
     if markers.len() >= 4 {
         let points: Vec<Vec3> = markers.iter().map(|m| m.position).collect();
         let mut bounds = trimmed_bounds(&points, FRAME_TRIM);
@@ -1404,23 +1410,16 @@ fn frame_bounds(world: &[Tri], markers: &[Marker]) -> Bounds {
         bounds.add(geometry::add(bounds.max, [FRAME_PAD; 3]));
         return bounds;
     }
-    let mut bounds = Bounds::EMPTY;
-    for t in world {
-        t.p.iter().for_each(|&p| bounds.add(p));
-    }
-    if bounds.is_empty() {
-        // No structure: the placements' own bounds, padded so a lone one
-        // is not a point.
-        markers.iter().for_each(|m| bounds.add(m.position));
-        if !bounds.is_empty() {
-            bounds.add(geometry::sub(bounds.min, [FRAME_PAD; 3]));
-            bounds.add(geometry::add(bounds.max, [FRAME_PAD; 3]));
-            for k in 0..2 {
-                let short = FRAME_MIN - (bounds.max[k] - bounds.min[k]);
-                if short > 0.0 {
-                    bounds.min[k] -= short * 0.5;
-                    bounds.max[k] += short * 0.5;
-                }
+    // Few placements: their own bounds, padded so a lone one is not a point.
+    markers.iter().for_each(|m| bounds.add(m.position));
+    if !bounds.is_empty() {
+        bounds.add(geometry::sub(bounds.min, [FRAME_PAD; 3]));
+        bounds.add(geometry::add(bounds.max, [FRAME_PAD; 3]));
+        for k in 0..2 {
+            let short = FRAME_MIN - (bounds.max[k] - bounds.min[k]);
+            if short > 0.0 {
+                bounds.min[k] -= short * 0.5;
+                bounds.max[k] += short * 0.5;
             }
         }
     }

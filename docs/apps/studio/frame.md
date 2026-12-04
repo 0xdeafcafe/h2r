@@ -109,7 +109,7 @@ it (`  (0)`) while **Show empty kinds** is off (`controls::check_empty_kinds`).
 
 Opening a level is the way in to editing it (`App::open_level`,
 `app/frame/sync.rs`): Here is the whole map, the camera framed on the
-level's bounds from above at an angle (`Session::frame_all`, the moment the level is open, before its scenario is known), and the
+level's structure bounds (the trimmed placements when it has none) from above at an angle (`Session::frame_all`, the moment the level is open, before its scenario is known), and the
 chain's first link is the level's scenario (`scnr`) on the Bench. Its
 **Scenario** lens says what the Outline does not: spawns and objectives
 in a line, the scripts and cinematics counts, the level's size and its
