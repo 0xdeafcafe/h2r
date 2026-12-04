@@ -274,6 +274,214 @@ def layers(args):
     return 1 if "--check" in args and problems else 0
 
 
+# --- game-split -----------------------------------------------------------
+# Target crate of each top-level module of the `game` crate, by name, so the
+# table holds while modules move into crates/extensions/game*/src.
+SPLIT_TOP = "registration plan agent_glue agent_methods agent_route guest_calls snapshot_probe mixer_meter"
+SPLIT_VR = ("head_eyes head_pose_server head_pose_adb head_look_glue head_audio head_testcard "
+            "hand_aim_glue hand_authority hand_interact shield_hand xr_projection vr_rig vr_grip "
+            "vr_capture frame_writer aim_hit pickup_cue grunt_carry_glue render_record")
+SPLIT_RENDER = ("scene_glue relight hud_native hud_overlay modal_blur_glue movie_display_glue "
+                "loading_host flare_store lights_agent h1_cinematics vr_grip_package debug_views")
+SPLIT_RULES = "rules firefight actor_net actor_net_link objective_hud"
+SPLIT_SB = "teabag player_bot player_goto"
+# Leaf-to-leaf edges that stay (the leaf DAG); anything into core is allowed.
+SPLIT_ALLOW = {("forge", "rules"), ("theater", "rules"), ("theater", "forge"), ("h1", "render")}
+
+# Open breaks B1-B18 of the split design: id -> "src>dst" module edges still
+# present. Delete a break's entry when it lands.
+SPLIT_BREAKS = {
+    "B1 feature ids": "cheats>h1_hud_text hud_kit>h1_hud_text lobby_status>h1_hud_text "
+        "skulls_custom>h1_hud_text touch_glue>h1_hud_text firefight>h1_hud_text forge_glue>h1_hud_text "
+        "cheats>forge_glue grunt_carry_glue>forge_glue hand_aim_glue>forge_glue head_look_glue>forge_glue "
+        "variant_weapons>pogo_mode",
+    "B2 AgentGlue handle": "vr_grip>agent_glue theater>agent_glue forge_glue>agent_glue "
+        "hot_glue>agent_glue lab_takeover>agent_glue lobby_start>agent_glue",
+    "B3 world-read types": "skulls_model>native_world_glue monitor_model>native_world_glue "
+        "superbounce_mode>native_world_glue theater>native_world_glue "
+        "pogo_skeleton>native_world_glue",
+    "B4 encode_png": "frame_writer>render_glue vr_capture>render_glue theater>render_glue",
+    "B5 frame sink": "presents>frame_writer render_glue>frame_writer",
+    "B6 preview targets": "skulls_model>native_targets_glue monitor_model>native_targets_glue",
+    "B7 weapon origin": "aim_hit>h1_hud_text pickup_cue>h1_hud_text grunt_carry_glue>h1_hud_text "
+        "hand_aim_glue>h1_hud_text head_look_glue>h1_hud_text",
+    "B8 forge view": "native_hud_glue>forge_controls native_hud_glue>forge_hud native_hud_glue>monitor_model "
+        "native_objects_glue>forge_controls native_objects_glue>forge_glue",
+    "B9 rules gate/header": "lobby_mode>rules map_modes>rules map_select>rules lobby_tabs>rules "
+        "variant_quick>rules community_variants>rules variant_ext>rules superbounce_options>rules "
+        "superbounce_mode>rules game_variants>rules variant_page>rules live_glue>rules loaded_map>rules "
+        "sim_rounds>rules",
+    "B10 firefight options": "clankers>firefight setting_defs>firefight ui_kit>firefight "
+        "lobby_options>firefight lobby_tabs>firefight lobby_mode>firefight variant_quick>firefight "
+        "ui_back>firefight",
+    "B11 mode hooks": "sim_glue>firefight pause_change_map>firefight skull_glyphs>firefight "
+        "sim_rounds>firefight sim_glue>superbounce_mode sim_glue>superbounce_verify "
+        "sim_drops>superbounce_verify hud_kit>superbounce_mode hud_kit>superbounce_readout "
+        "hud_kit>h1_particle_physics bot_glue>forge_glue loaded_map>forge_glue",
+    "B12 screen registry": "ui_kit>theater_ui ui_kit>forge_screens layout_glue>theater_ui "
+        "lobby_mode>theater_ui lobby_mode>forge_screens pause_menu>forge_screens "
+        "pause_change_map>forge_screens",
+    "B13 theater api": "run_opts>theater run_opts>theater_ui run_plan>theater bot_glue>theater",
+    "B14 bounce consts": "sim_drops>superbounce_charge superbounce_chain>superbounce_charge "
+        "superbounce_chain>superbounce_mode",
+    "B15 markers_world": "rules>forge_glue",
+    "B16 forge film flag": "forge_glue>theater",
+    "B17 firefight forge state": "firefight>forge_controls firefight>forge_hud",
+    "B18 chain film take": "superbounce_chain>firefight",
+}
+
+
+def split_crate(mod):
+    """Target crate of a module of the game crate (split design 1.5)."""
+    if mod in SPLIT_TOP.split():
+        return "top"
+    if mod in SPLIT_VR.split():
+        return "vr"
+    if mod in SPLIT_RENDER.split():
+        return "render"
+    if mod in SPLIT_RULES.split():
+        return "rules"
+    if mod in SPLIT_SB.split():
+        return "superbounce"
+    if mod in ("theater", "theater_ui"):
+        return "theater"
+    if mod == "monitor_model" or mod.startswith("forge_"):
+        return "forge"
+    if mod in ("native_map", "render_counters", "render_rng", "render_aspect"):
+        return "core"
+    if mod.startswith(("native_", "render_")):
+        return "render"
+    if mod in ("h1_options", "h1_options_row", "h1_variants"):
+        return "core"
+    if mod.startswith("h1_") or mod == "hs_runtime":
+        return "h1"
+    if mod in ("superbounce_font", "superbounce_chain", "superbounce_options", "pogo_loadout"):
+        return "core"
+    if mod.startswith(("superbounce_", "pogo")):
+        return "superbounce"
+    return "core"
+
+
+def _group_heads(s, i):
+    """First identifier of each item at depth 1 of the `{` at s[i]."""
+    depth, out, expect, j = 0, [], True, i
+    while j < len(s):
+        c = s[j]
+        if c == "{":
+            depth += 1
+            if depth == 1:
+                expect = True
+        elif c == "}":
+            depth -= 1
+            if depth == 0:
+                break
+        elif c == "," and depth == 1:
+            expect = True
+        elif expect and depth == 1 and (c.isalpha() or c == "_"):
+            word = re.match(r"\w+", s[j:]).group(0)
+            out.append(word)
+            j += len(word)
+            expect = False
+            continue
+        j += 1
+    return out
+
+
+def game_edges():
+    """Module edges {(src, dst): references} over crates/extensions/game*/src."""
+    mods, files = [], {}
+    for src in sorted(glob.glob(os.path.join(ROOT, "crates/extensions/game*/src"))):
+        lib = os.path.join(src, "lib.rs")
+        if not os.path.exists(lib):
+            continue
+        text = open(lib, errors="replace").read()
+        here = re.findall(r"^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*[;{]", text, re.M)
+        mods += [m for m in dict.fromkeys(here) if m not in mods]
+        for m in here:
+            f = os.path.join(src, m + ".rs")
+            if os.path.exists(f):
+                files[f] = (m, [m])
+            d = os.path.join(src, m)
+            for dp, _, names in os.walk(d) if os.path.isdir(d) else []:
+                for n in names:
+                    if n.endswith(".rs"):
+                        p = os.path.join(dp, n)
+                        rel = os.path.relpath(p, src)[:-3].split(os.sep)
+                        files.setdefault(p, (m, rel[:-1] if rel[-1] == "mod" else rel))
+        for path, m in re.findall(
+                r'#\[path\s*=\s*"([^"]+)"\]\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)', text):
+            files[os.path.normpath(os.path.join(src, path))] = (m, [m])
+    modset = set(mods)
+    edges = collections.Counter()
+    for f, (m, mp) in files.items():
+        if not os.path.exists(f):
+            continue
+        txt = re.sub(r"//[^\n]*", "", open(f, errors="replace").read())
+        spans = []
+        for im in re.finditer(r"\bmod\s+\w+\s*\{", txt):
+            d = 0
+            for j in range(im.end() - 1, len(txt)):
+                d += (txt[j] == "{") - (txt[j] == "}")
+                if d == 0:
+                    break
+            spans.append((im.end(), j))
+        for mo in re.finditer(r"\b(crate|(?:super::)+)(\{|\w+)?", txt):
+            head = mo.group(1)
+            if head == "crate":
+                if txt[mo.end(1):mo.end(1) + 2] != "::":
+                    continue
+                k = mo.end(1) + 2
+            else:
+                nsup = head.count("super")
+                extra = sum(1 for a, b in spans if a <= mo.start() < b)
+                full = mp + ["_"] * extra
+                if nsup > len(full) or full[:len(full) - nsup]:
+                    continue  # stays inside this module
+                k = mo.end(1)
+            if k < len(txt) and txt[k] == "{":
+                heads = _group_heads(txt, k)
+            else:
+                w = re.match(r"\w+", txt[k:])
+                heads = [w.group(0)] if w else []
+            for t in heads:
+                if t in modset and t != m:
+                    edges[(m, t)] += 1
+    return edges
+
+
+def split_refused(a, b):
+    ca, cb = split_crate(a), split_crate(b)
+    return not (ca == cb or ca == "top" or cb == "core" or (ca, cb) in SPLIT_ALLOW)
+
+
+def game_split(args):
+    edges = game_edges()
+    broken = {}
+    for brk, pairs in SPLIT_BREAKS.items():
+        for p in pairs.split():
+            broken[tuple(p.split(">"))] = brk
+    per_break = collections.defaultdict(list)
+    forbidden = []
+    for (a, b), n in sorted(edges.items()):
+        if not split_refused(a, b):
+            continue
+        if (a, b) in broken:
+            per_break[broken[(a, b)]].append(f"{a}>{b}")
+        else:
+            forbidden.append((split_crate(a), split_crate(b), a, b, n))
+    stale = sorted(f"{a}>{b}" for (a, b) in broken
+                   if (a, b) not in edges or not split_refused(a, b))
+    for brk in SPLIT_BREAKS:
+        print(f"{brk:28} {len(per_break[brk]):3} module edges")
+    print(f"{'open breaks':28} {sum(len(v) for v in per_break.values()):3} module edges")
+    print(f"unexplained refused edges: {len(forbidden)}")
+    for ca, cb, a, b, n in forbidden:
+        print(f"  {ca} -> {cb}: {a} -> {b} ({n} references)")
+    if stale:
+        print(f"allowlist edges that no longer exist (remove them): {' '.join(stale)}")
+    return 1 if "--check" in args and (forbidden or stale) else 0
+
+
 def main(argv):
     if len(argv) < 2 or argv[1] not in ("sizes", "closure", "modules", "layers"):
         sys.exit(__doc__)
