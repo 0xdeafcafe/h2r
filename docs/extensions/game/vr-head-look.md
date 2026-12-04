@@ -140,7 +140,13 @@ motions, the pair on a floating screen in passthrough. On USB,
 `adb reverse tcp:<port> tcp:<port>` on the headset puts the page at
 `http://localhost:<port>/`, a secure context, so the immersive session
 starts; `H2_HEAD_POSE_ADB=1` has the game make the reverse mapping
-itself and open the page on the headset (`head_pose_adb.rs`), and
+itself and open the page on the headset (`head_pose_adb.rs`), and keep
+the mapping: adbd drops reverses when the USB link resets or the headset
+sleeps, so a `head-pose-adb-route` thread checks `adb reverse --list`
+whenever no `/eyes` stream has been open for 2 s (at most every 2 s)
+and re-adds a missing mapping, one log line when it does (the intent and
+the DevTools forward stay at boot only; the decision is
+`should_reassert`), and
 forward the browser's DevTools socket to the machine's 9222 when the
 browser's own remote debugging toggle is on (`chrome://inspect`
 watches the page live). The page also reports its own transitions
