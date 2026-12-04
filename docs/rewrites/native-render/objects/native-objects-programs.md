@@ -1,7 +1,7 @@
 # Native objects: shading, lighting and programs
 
 Status: Built. How the native object pass reproduces the game's own vertex programs, pixel shaders, lighting inputs, render state and streams. Part of stage 2 ([native-objects.md](native-objects.md)).
-Code: `crates/rewrites/native-render/src/{object_program,object_program_gpu,object_state,object_streams,object_lighting,object_nodes}.rs`, `crates/rewrites/render-bridge/src/native_objects.rs`, `crates/extensions/game/src/native_objects_glue.rs`. Tests: `crates/rewrites/native-render/tests/object_lighting_differential.rs`, `crates/rewrites/render-bridge/tests/native_objects.rs`.
+Code: `crates/rewrites/native-render/src/{object_program,object_program_gpu,object_state,object_streams,object_lighting,object_nodes}.rs`, `crates/rewrites/render-bridge/src/native_objects.rs`, `crates/extensions/game-render/src/native_objects_glue.rs`. Tests: `crates/rewrites/native-render/tests/object_lighting_differential.rs`, `crates/rewrites/render-bridge/tests/native_objects.rs`.
 Switch: `impl.render.native` (on), listed in [switches.md](../../../runtime/switches.md).
 
 | Constant block | Source | Where it lands |

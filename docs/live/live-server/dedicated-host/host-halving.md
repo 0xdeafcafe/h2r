@@ -1,7 +1,7 @@
 # Halving the dedicated host, and scaling it
 
 Status: Implementation and qualification. All-phantom sim matches run on Cloudflare hosts at 11 ms a tick ([notes](../notes/host-halving.md)); the per-match pack targets (**S**) still await a full-pack measurement.
-Code: `crates/apps/cli/src/host_cmd/pack.rs` (the pack supervisor), `crates/live/live-worker/src/hostroom.rs` and `crates/live/live-server/src/hosts/local_pack.rs` (the pool), `crates/live/live-server/src/hosts/lifecycle.rs` (leases and caps). Tests: `crates/apps/cli/src/host_cmd/pack_tests.rs`, `crates/live/live-worker/tests/hostroom.rs`, `crates/live/live-server/src/hosts/local_pack_tests.rs`.
+Code: `crates/apps/cmd-host/src/host_cmd/pack.rs` (the pack supervisor), `crates/live/live-worker/src/hostroom.rs` and `crates/live/live-server/src/hosts/local_pack.rs` (the pool), `crates/live/live-server/src/hosts/lifecycle.rs` (leases and caps). Tests: `crates/apps/cmd-host/src/host_cmd/pack_tests.rs`, `crates/live/live-worker/tests/hostroom.rs`, `crates/live/live-server/src/hosts/local_pack_tests.rs`.
 Controls and experimental profile settings are listed in [switches.md](../../../runtime/switches.md).
 
 A light match costs 6–10 ms of CPU per 33 ms tick and about 340 MB of

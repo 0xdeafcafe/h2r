@@ -5,7 +5,7 @@
 //! words, so `raw.render[index]` of a draw snapshot); the combiner is the
 //! 60-word pixel shader definition the wrapper builds at `0x00484f68` and
 //! hands to `0x0001ccf0`. Every scene decal takes its states and combiner
-//! from here (`game/src/native_decals_glue.rs`, `mode_state`).
+//! from here (`game-render/src/native_decals_glue.rs`, `mode_state`).
 //!
 //! Not here: the vertex program (engine vertex slot 3, `0x0001cc30`), read
 //! from the map's `vrtx` tag, and the constants, which are the view's

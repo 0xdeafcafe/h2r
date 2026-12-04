@@ -47,7 +47,7 @@ An `impl.` name is an implementation switch
 | `H2_MAP_DIR` | Startup directory for disc map overrides. The first lookup, including a directory listing, selects the source for each map. A paired editor can request a separate play copy. [Map overrides](vfs/storage.md#map-overrides) |
 | `H2_MAPPACK=0`, `H2_HALO1=0` | Leave the `map-pack` or `halo1` converter out of the prepare before boot and of `h2 package prepare`, so the adjacent Map Pack or Halo 1 disc is not imported ([map pack](../formats/content/map-pack.md), [Halo 1](../tools/h1/campaign/campaign.md), [conversions](../apps/studio/studio-redesign.md)). |
 | `H2_MAPPACK_ISO`, `H2_MAPPACK_DATA` | Editor Map Pack ISO override and installed Map Pack test-data root (`crates/tools/editor-core/src/mappack.rs`, `crates/apps/studio/src/app/map_pack_tests.rs`). |
-| `H2_IMPORT_JOBS` | Parallel jobs for Halo 1 import (`crates/apps/cli/src/h1_import.rs`). |
+| `H2_IMPORT_JOBS` | Parallel jobs for Halo 1 import (`crates/apps/cmd-h1/src/h1_import.rs`). |
 | `H2_CLOUD_SAVES=0` | Keep saves on this machine during Live play (`crates/apps/cli/src/play_cloud.rs`). |
 | `game-variants` | On by default; `-game-variants` turns it off. Writes a game-variant store variant's options and script reference on the game at its start ([Live game variants in the game](../formats/rules/rules-engine.md#live-game-variants-in-the-game)). |
 | `H2_LIVE_SERVER` | Service selected by `h2 play --live`. Use a URL or `off` ([app.md](../apps/app/app.md)). |
@@ -211,11 +211,11 @@ the final result through that directory.
 | `h2 live invite ungrant <gamertag>` | removes the explicit grant and closes a non-admin's open invites |
 | `H2_LIVE_SCREENSHOT_CLASSIFIER_URL` | optional native screenshot classifier at a literal loopback HTTP address. Unset holds captures for review when no classifier is installed ([Screenshot review](../live/live-server/admin/live-admin-moderation.md#screenshot-review)) |
 | `H2_NO_COOP_ROW` | If present, hides the co-op row (`crates/extensions/game/src/registration.rs`). |
-| `H2_HOST_*`, `H2_LEASE`, `H2_TOKEN`, `H2_LIVE`, `H2_DATA_*` | Dedicated host settings, leased credentials and bundle selection (`crates/apps/cli/src/host_cmd`, [host build](../live/live-server/dedicated-host/dedicated-host-build.md)). |
+| `H2_HOST_*`, `H2_LEASE`, `H2_TOKEN`, `H2_LIVE`, `H2_DATA_*` | Dedicated host settings, leased credentials and bundle selection (`crates/apps/cmd-host/src/host_cmd`, [host build](../live/live-server/dedicated-host/dedicated-host-build.md)). |
 | `H2_IMAGE` (`h2 play --out`, `h2 host run --out`) | the game module directory. Play defaults to `$TMPDIR/h2boot`. A dedicated host defaults to the verified host-data bundle's `image/` and checks the module stamp ([The game module](../live/live-server/dedicated-host/dedicated-host-build.md#the-game-module)). An explicit `--out` takes precedence. |
 | `H2_HOST_COVERAGE` | `deploy/host/build.sh --module`: the coverage list for a slim module ([slim host](../live/live-server/dedicated-host/dedicated-host-build.md#slim-host)) |
 | `H2_LIVE_*` | Live account, server and storage settings (`crates/apps/cli/src/play_live.rs`, `crates/live/live-server/src/standalone.rs`, `crates/live/live-worker/src/settings.rs`). |
-| `H2_XNET_*`, `H2_COOP_*` | XNet endpoint and network diagnostics, co-op overrides and test controls (`crates/live/live-hle/src/network_config.rs`, `crates/extensions/game-core/src/coop_live.rs`, `crates/apps/cli/src/coop_test_cmd.rs`). |
+| `H2_XNET_*`, `H2_COOP_*` | XNet endpoint and network diagnostics, co-op overrides and test controls (`crates/live/live-hle/src/network_config.rs`, `crates/extensions/game-core/src/coop_live.rs`, `crates/apps/cmd-drive/src/coop_test_cmd.rs`). |
 | `H2_DATA`, `H2_DISC`, `H2_XBE`, `H2_BENCH_*`, `H2_REPLACED_OUT`, `H2_DECLARED_OUT`, `H2_CENSUS_OUT` (the census test, lift-pruning.md) | Data directory, local disc and executable inputs, and parameters for individual test or benchmark harnesses. |
 | `H2_GUEST_LIVE_IN` | What a debug build does with a Rust call into a guest function that leaves a register the callee reads unset ([Live-in check](../recompiler/locate/locate.md#live-in-check)). Unset or `own`: panic when the callee's own code reads it, count the rest; `deep`: panic also when it passes the register to a callee that reads it; `strict`: panic on any register the analysis lists; `warn`: print each to stderr; `log:<path>`: append each to the file; `off`: nothing. Release builds check nothing. |
 | `H2_UPDATE_LIVE_IN=1` | The `guest_call_live_in` disc test (`crates/apps/boot`) writes the live-in check's table, `crates/hooking/guest-layout/src/entry/live_in/table.rs`, instead of failing when it is stale ([Live-in check](../recompiler/locate/locate.md#live-in-check)). |
@@ -312,7 +312,7 @@ Set by the platform scripts, the justfile and CI; the game reads none of them.
 | `H2_XBOX_AGENT_CMD`, `H2_XBOX_SYMBOLIZE_CMD`, `H2_XBOX_SYMBOLS`, `H2_XBOX_PROFILE_DIR` | `xbox.sh profile`: the agent and symbolizer commands, the symbol directory and where profiles are written. |
 | `H2_WORKER_HOME` | The Worker toolchain's home for `crates/live/live-worker/deploy.sh` and the deploy workflow, and `site-blobs/` there, the browser site's heavy files between the build's split and the R2 upload (default `~/.cache/h2-live-worker`; [web-play.md](../apps/h2-web/web-play.md#heavy-files)). |
 | `STUDIO_WEB_PROVIDER_DIR`, `STUDIO_WEB_SKIP_PROVIDER` | `scripts/studio-web.sh`: an existing dear-imgui-rs v0.23.0 checkout to build the `imgui-sys-v1` provider from (default: a clone in the target directory), and `1` to build only Studio's module and its glue ([web-editor.md](../apps/studio-web/web-editor.md)). |
-| `H2_CLOUDFLARED` | The `cloudflared` binary the tunnel helper starts (`crates/apps/cli/src/tunnel.rs`); default `cloudflared` on `PATH`. |
+| `H2_CLOUDFLARED` | The `cloudflared` binary the tunnel helper starts (`crates/apps/cmd/src/tunnel.rs`); default `cloudflared` on `PATH`. |
 
 ## Dedicated host, theater and sim plumbing
 
@@ -322,11 +322,11 @@ person reading a process environment can tell what set them.
 | Switch | What |
 |---|---|
 | `H2_PACK`, `H2_REGION` | `deploy/host/entrypoint.sh`: `1` starts the pack supervisor instead of a single host; the region passed to it as `--region`. |
-| `H2_PACK_CONTROL`, `H2_BASE_PORT`, `H2_PACK_DATA`, `H2_PACK_AGENT_PORT`, `H2_TUNNEL_LISTEN` | Environment form of the `h2 host pack` flags `--control-listen`, `--base-port`, `--data`, `--agent-port` and `--tunnel-listen`; a flag wins (`crates/apps/cli/src/host_cmd/pack.rs`). |
-| `H2_PUBLIC_ADDR` | The public IPv4 address or `ADDR:PORT` the host advertises for XNet (`crates/apps/cli/src/host_cmd/process.rs`). |
+| `H2_PACK_CONTROL`, `H2_BASE_PORT`, `H2_PACK_DATA`, `H2_PACK_AGENT_PORT`, `H2_TUNNEL_LISTEN` | Environment form of the `h2 host pack` flags `--control-listen`, `--base-port`, `--data`, `--agent-port` and `--tunnel-listen`; a flag wins (`crates/apps/cmd-host/src/host_cmd/pack.rs`). |
+| `H2_PUBLIC_ADDR` | The public IPv4 address or `ADDR:PORT` the host advertises for XNet (`crates/apps/cmd-host/src/host_cmd/process.rs`). |
 | `H2_TUNNEL_URL` | The public tunnel URL the supervisor passes to a packed child. The theater child drops both tunnel variables. |
 | `H2_TUNNEL_UDP_LISTEN`, `H2_TUNNEL_UDP_PUBLIC` | The host tunnel's datagram path: the UDP address it binds, and the IPv4 `ADDR:PORT` its hello offers clients (default: the bound address; `0.0.0.0` means the tunnel URL's host). Unset, the host offers no datagram path and every client stays on the WebSocket (`crates/live/live-hle/src/tunnel_host.rs`, [dedicated-host-ops.md](../live/live-server/dedicated-host/dedicated-host-ops.md#host-tunnel)). |
-| `H2_FILM_GAME_ID`, `H2_FILM_PENDING_RECEIPT` | A dedicated host child's game id and the path of its pending film receipt (`crates/apps/cli/src/host_cmd/process.rs`). |
+| `H2_FILM_GAME_ID`, `H2_FILM_PENDING_RECEIPT` | A dedicated host child's game id and the path of its pending film receipt (`crates/apps/cmd-host/src/host_cmd/process.rs`). |
 | `H2_THEATER_WORK`, `H2_THEATER_VIEW`, `H2_THEATER_RANGE`, `H2_THEATER_FILM_ID` | The watching Theater process starts a clip or replay child with a private work directory, a JSON initial view, a `start:end` tick range and the film id (`crates/apps/cli/src/theater_cmd.rs`). |
 | `H2_SIM_BATCH_ID`, `H2_SIM_BATCH_LOCKS` | `h2 sim batch` tells each child its batch id and the lock files its slots hold (`crates/apps/cli/src/sim_cmd.rs`). |
 | `H2_SIM_REPORT` | Path the sim's report is written to when a run finishes (`crates/live/sim-bench/src/lib.rs`). |

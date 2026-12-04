@@ -1,7 +1,7 @@
 # Native depth of field
 
 Status: Partly built. The state, the blur steps and the weights are retail's; the split by depth is a depth test on the scene, not retail's two renders. Not yet seen on a running game.
-Code: `crates/rewrites/engine/src/depth_of_field.rs`, `glow.rs` (`depth_of_field_combiner`); `crates/rewrites/render-bridge/src/native_post.rs` (`depth_of_field`), `one_frame/late.rs`; `crates/extensions/game/src/native_post_glue.rs` (`depth_plan`); `crates/rewrites/native-render/src/glow.rs` (`Draw::lerp`, `Draw::depth`). Tests: `engine::depth_of_field::tests`, `native_post_glue::tests::the_relax_shot_draws_a_far_blur_over_the_view_beyond_the_focus`, `native_post_glue::tests::each_side_blurs_only_its_own_half_of_the_depth`.
+Code: `crates/rewrites/engine/src/depth_of_field.rs`, `glow.rs` (`depth_of_field_combiner`); `crates/rewrites/render-bridge/src/native_post.rs` (`depth_of_field`), `one_frame/late.rs`; `crates/extensions/game-render/src/native_post_glue.rs` (`depth_plan`); `crates/rewrites/native-render/src/glow.rs` (`Draw::lerp`, `Draw::depth`). Tests: `engine::depth_of_field::tests`, `native_post_glue::tests::the_relax_shot_draws_a_far_blur_over_the_view_beyond_the_focus`, `native_post_glue::tests::each_side_blurs_only_its_own_half_of_the_depth`.
 Switch: `impl.render.native` (on), listed in [switches.md](../../../runtime/switches.md).
 
 A cutscene script's `cinematic_screen_effect_set_depth_of_field` blurs what is nearer or farther than a focus distance. The native post draws it after the view's scene, with the glow's blur.

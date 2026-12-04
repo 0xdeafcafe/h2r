@@ -12,7 +12,7 @@ use std::collections::VecDeque;
 use std::time::Duration;
 use timeline::host_clock::Instant;
 
-use agent_proto::{LoadParams, LoadRecord, LoadSegment};
+use agent_proto::{LoadParams, LoadRecord, LoadSegment, SetsMs};
 use timeline::phase::{Phase, Totals};
 
 /// A gap between ticks at least this long is a stall (the agent's
@@ -58,6 +58,25 @@ pub struct LoadTracker {
 
 fn ms(d: Duration) -> f64 {
     (d.as_secs_f64() * 1e5).round() / 100.0
+}
+
+/// `t` as the wire's per-set map.
+pub fn sets_ms(t: &render_bridge::load_progress::SetTimes) -> SetsMs {
+    SetsMs {
+        world: t.get("world"),
+        objects: t.get("objects"),
+        lights: t.get("lights"),
+        post: t.get("post"),
+    }
+}
+
+/// The stall segment, with the last map load's set times on it.
+fn stall_segment(d: Duration, a: Option<&Totals>, b: Option<&Totals>) -> LoadSegment {
+    let t = render_bridge::load_progress::set_times();
+    let mut s = segment("stall", d, a, b);
+    s.sets_ms = Some(sets_ms(&t));
+    s.finish_wait_ms = Some(t.finish_wait_ms);
+    s
 }
 
 fn segment(name: &str, d: Duration, a: Option<&Totals>, b: Option<&Totals>) -> LoadSegment {
@@ -166,7 +185,7 @@ impl LoadTracker {
                 bsp,
                 present,
                 stall_ms: ms(stall),
-                segments: vec![segment("stall", stall, before.as_ref(), totals.as_ref())],
+                segments: vec![stall_segment(stall, before.as_ref(), totals.as_ref())],
                 ..Default::default()
             };
             self.settling = Some(Settling {
@@ -208,7 +227,7 @@ impl LoadTracker {
                     from_map: l.map.clone(),
                     from_bsp: l.bsp,
                     stall_ms: ms(d),
-                    segments: vec![segment("stall", d, l.totals.as_ref(), totals.as_ref())],
+                    segments: vec![stall_segment(d, l.totals.as_ref(), totals.as_ref())],
                     ..Default::default()
                 })
             }
@@ -217,8 +236,7 @@ impl LoadTracker {
                 Some(LoadRecord {
                     kind: "boot".into(),
                     stall_ms: ms(d),
-                    segments: vec![segment(
-                        "stall",
+                    segments: vec![stall_segment(
                         d,
                         Some(&Totals::default()),
                         totals.as_ref(),
@@ -235,7 +253,10 @@ impl LoadTracker {
 /// `load.progress`'s answer: the host's progress through the map load
 /// (`render_bridge::load_progress`), which the guest thread writes as it
 /// passes the load's steps and nothing in the game reads.
-pub fn progress_reply(p: render_bridge::load_progress::Progress) -> serde_json::Value {
+pub fn progress_reply(
+    p: render_bridge::load_progress::Progress,
+    t: &render_bridge::load_progress::SetTimes,
+) -> serde_json::Value {
     serde_json::json!({
         "phase": p.phase.name(),
         "fraction": p.fraction,
@@ -244,6 +265,7 @@ pub fn progress_reply(p: render_bridge::load_progress::Progress) -> serde_json::
         "sets_total": p.sets_total,
         "elapsed_ms": p.elapsed_ms,
         "loads": p.loads,
+        "sets_ms": sets_ms(t),
     })
 }
 
@@ -253,7 +275,10 @@ impl crate::Agent {
     /// answer while the guest thread is still inside it.
     pub fn install_load_progress(&self) {
         self.add_connection_read(agent_proto::method::LOAD_PROGRESS, |_| {
-            Ok(progress_reply(render_bridge::load_progress::snapshot()))
+            Ok(progress_reply(
+                render_bridge::load_progress::snapshot(),
+                &render_bridge::load_progress::set_times(),
+            ))
         });
     }
 }
@@ -267,6 +292,10 @@ mod tests {
     #[test]
     fn the_progress_reply_names_the_phase_and_counts() {
         use render_bridge::load_progress::{Phase, Progress};
+        let times = render_bridge::load_progress::SetTimes {
+            sets: vec![("world", 4200), ("objects", 900)],
+            finish_wait_ms: 4300,
+        };
         let v = progress_reply(Progress {
             phase: Phase::Sets,
             fraction: 0.75,
@@ -275,11 +304,25 @@ mod tests {
             sets_total: 4,
             elapsed_ms: 1200,
             loads: 3,
-        });
+        }, &times);
         assert_eq!(v["phase"], "sets");
         assert_eq!(v["fraction"], 0.75);
         assert_eq!((v["sets_resident"].as_u64(), v["sets_total"].as_u64()), (Some(2), Some(4)));
         assert_eq!((v["elapsed_ms"].as_u64(), v["loads"].as_u64()), (Some(1200), Some(3)));
+        assert_eq!(v["sets_ms"], serde_json::json!({"world": 4200, "objects": 900, "lights": null, "post": null}));
+        let seg = LoadSegment {
+            sets_ms: Some(sets_ms(&times)),
+            finish_wait_ms: Some(times.finish_wait_ms),
+            ..Default::default()
+        };
+        let v = serde_json::to_value(&seg).unwrap();
+        assert_eq!(v["sets_ms"]["world"], 4200);
+        assert!(v["sets_ms"]["post"].is_null());
+        assert_eq!(v["finish_wait_ms"], 4300);
+        // The timeline's stall segment carries the same map and the wait.
+        let stall = stall_segment(Duration::from_millis(5), None, None);
+        assert_eq!(stall.name, "stall");
+        assert!(stall.sets_ms.is_some() && stall.finish_wait_ms.is_some());
     }
 
     fn totals(frames: u64, read: u64, shaders: u64) -> Option<Totals> {

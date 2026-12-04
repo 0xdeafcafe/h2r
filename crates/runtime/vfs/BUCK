@@ -126,6 +126,39 @@ workspace_test(
 )
 
 workspace_test(
+    name = "level_map",
+    crate = "level_map",
+    crate_root = "crates/runtime/vfs/tests/level_map.rs",
+    description = "",
+    features = [],
+    manifest = "crates/runtime/vfs",
+    package = "vfs",
+    tree = ":test-tree",
+    version = "0.1.0",
+    deps = [
+        "//crates/formats/content:content",
+        "//crates/formats/host-dirs:host-dirs",
+        "//crates/formats/tags:tags",
+        "//crates/formats/xiso:xiso",
+        "//crates/runtime/mem-watch:mem-watch",
+        "//crates/runtime/timeline:timeline",
+        "//third-party/rust:memmap2",
+        "//third-party/rust:thiserror",
+        ":vfs",
+    ] + select({
+        "config//os:linux": [
+            "//third-party/rust:libc",
+            "//third-party/rust:rustix",
+        ],
+        "config//os:macos": [
+            "//third-party/rust:libc",
+            "//third-party/rust:rustix",
+        ],
+        "DEFAULT": [],
+    }),
+)
+
+workspace_test(
     name = "map_override",
     crate = "map_override",
     crate_root = "crates/runtime/vfs/tests/map_override.rs",

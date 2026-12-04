@@ -1,7 +1,7 @@
 # Native screen effects
 
 Status: Partly built. The scenario screen effects draw natively, with their convolutions; pixel identity with D3D needs a live check.
-Code: `crates/rewrites/engine/src/screen_effects.rs`, `screen_effect.rs`, `function_eval.rs`, `glow.rs`, `screen_grid.rs`; `crates/rewrites/native-render/src/screen_look.rs`, `screen_gpu.rs`; `crates/extensions/game/src/native_post_glue.rs`, `native_post_load.rs`. Tests: `crates/rewrites/engine/tests/screen_effects_differential.rs`, `glow_differential.rs`, `screen_grid_differential.rs`.
+Code: `crates/rewrites/engine/src/screen_effects.rs`, `screen_effect.rs`, `function_eval.rs`, `glow.rs`, `screen_grid.rs`; `crates/rewrites/native-render/src/screen_look.rs`, `screen_gpu.rs`; `crates/extensions/game-render/src/native_post_glue.rs`, `native_post_load.rs`. Tests: `crates/rewrites/engine/tests/screen_effects_differential.rs`, `glow_differential.rs`, `screen_grid_differential.rs`.
 Switch: `impl.render.native` (on), listed in [switches.md](../../../runtime/switches.md).
 
 A scenario screen effect is an `egor` tag whose shader has layer-15 passes. The guest draws each one through `0x0002d140`; the host plans the same draws from the tag and the function values, and the native renderer draws them. The Rust body and its native pass are in [native-post.md](native-post.md#the-bodies); the call order is in [native-post-frame.md](native-post-frame.md).

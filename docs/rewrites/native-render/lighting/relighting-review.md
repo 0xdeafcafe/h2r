@@ -1,7 +1,7 @@
 # Reviewing one reconstructed room
 
 Status: Partly built. The native capture accepts both baked states. Selecting a suitable fixture and judging the images require the owner's disc.
-Code: `crates/apps/cli/src/lighting/split.rs`, `crates/rewrites/native-render/src/frame_owner.rs`.
+Code: `crates/apps/cmd-live/src/lighting/split.rs`, `crates/rewrites/native-render/src/frame_owner.rs`.
 Switch: the [Lighting setting](../../../runtime/switches.md).
 
 **Design.** Review Foundation, structure BSP 0, from the doorway of the fan

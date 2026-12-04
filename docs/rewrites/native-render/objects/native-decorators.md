@@ -1,7 +1,7 @@
 # Native decorators: the BSP's grass and rocks in layer 3
 
 Status: Implemented. Runtime verification is pending.
-Code: `crates/rewrites/scene-extract/src/layout/decorators.rs` (`read`, `registers`, `implementation`), `crates/rewrites/scene-extract/src/decorators.rs` (`extract`, `frame`, `clear_slots`), `crates/rewrites/frame-scene/src/decorator.rs`, `crates/rewrites/native-render/src/decorators.rs` (`plan`), `crates/rewrites/native-render/src/decorators_load.rs` (`decorator_look`, `skip_holds`, `compile`, `buffers`, `load_decorator_records`, `load_set_geometry`), `crates/rewrites/native-render/src/decorators_gpu.rs` (`MaterialGpu`, `bind`, `encode`), `crates/rewrites/render-bridge/src/native_decorators.rs` (the frame producer), `crates/extensions/game/src/native_decorators_glue.rs` (the host). Tests: the unit tests of those files.
+Code: `crates/rewrites/scene-extract/src/layout/decorators.rs` (`read`, `registers`, `implementation`), `crates/rewrites/scene-extract/src/decorators.rs` (`extract`, `frame`, `clear_slots`), `crates/rewrites/frame-scene/src/decorator.rs`, `crates/rewrites/native-render/src/decorators.rs` (`plan`), `crates/rewrites/native-render/src/decorators_load.rs` (`decorator_look`, `skip_holds`, `compile`, `buffers`, `load_decorator_records`, `load_set_geometry`), `crates/rewrites/native-render/src/decorators_gpu.rs` (`MaterialGpu`, `bind`, `encode`), `crates/rewrites/render-bridge/src/native_decorators.rs` (the frame producer), `crates/extensions/game-render/src/native_decorators_glue.rs` (the host). Tests: the unit tests of those files.
 Switch: `impl.render.native` (the stage; extraction runs with the frame step, `frame-scene`).
 
 ```mermaid

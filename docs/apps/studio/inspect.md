@@ -178,7 +178,7 @@ the same frame.
 
 | Result field | Holds | Read from |
 |---|---|---|
-| `frame`, `view`, `hit` | the frame and `render.pick`'s nearest structure or object hit, with `bary` (the point's barycentrics in the triangle) | `crates/extensions/game/src/render_pick.rs`, `native_render::world_pick::pick` |
+| `frame`, `view`, `hit` | the frame and `render.pick`'s nearest structure or object hit, with `bary` (the point's barycentrics in the triangle) | `crates/extensions/game-render/src/render_pick.rs`, `native_render::world_pick::pick` |
 | `final` | the displayed colour at the point, and the target's format | the display target, one texel |
 | `passes[]` | `{op, pass, stage, before, after, delta, wrote}` for every op of the walk that had the view's colour target bound, in the walk's order; `op` is a `render.passes` id, so each row has its **Off** and **Solo** | a one-texel read of the target after each op: `target_tap` generalised from one `{stage, nth}` to every op of one walk (`frame_graph.rs`, `Walk::tap`) |
 | `lights[]` | as `render.pick`'s: `{n, position, layer, contribution, rgb}` | `native_render::light_probe` |
@@ -423,7 +423,7 @@ that hops to its address. The same rows appear for one picked object.
 | Rows | Method | State | A row's lens shows |
 |---|---|---|---|
 | Bodies | `havok.bodies {near?, radius?, limit?}` | has | Contacts: the body's shape, mass, velocity, state, its `havok.contacts {object}` points with normal, distance and impulse, and its `havok.agents` pairs |
-| Bodies and contacts in the picture | `debug.view` names `havok_bodies` (shapes, coloured by `active`, `inactive`, `fixed`) and `havok_contacts` (a point and its normal, scaled by impulse) | new names on a built method | drawn in Here by the game's debug views (`crates/extensions/game/src/debug_views.rs`) from the same reads |
+| Bodies and contacts in the picture | `debug.view` names `havok_bodies` (shapes, coloured by `active`, `inactive`, `fixed`) and `havok_contacts` (a point and its normal, scaled by impulse) | new names on a built method | drawn in Here by the game's debug views (`crates/extensions/game-render/src/debug_views.rs`) from the same reads |
 | A ray | `collision.trace {start, delta, flags}` | has | the Inspect tool with Alt held traces from the camera through the click and lists what it hit |
 | Scripts | `hs.threads`, `hs.globals`, `hs.calls` | has | Thread: the script's name and kind, its wake tick, the calls it made since the bench opened, and a link to its source |
 | Actors and squads | `world.ai`, `sim.ai.squads` | has | Mind ([An AI](#an-ai)) |

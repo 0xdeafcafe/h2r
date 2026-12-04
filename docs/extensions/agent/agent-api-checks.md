@@ -101,7 +101,7 @@ subsystem is `clean` with `checked` large enough for the scenario.
 `sim.lights` (read, no parameters) lists the dynamic lights at the tick
 boundary, from the guest's lights array (`[0x4e030c]`, `0x110` bytes an
 element) beside the sim's light table (`sim_objects::store::LIGHTS`,
-the world's lights store). Code: `crates/extensions/game/src/lights_agent.rs`.
+the world's lights store). Code: `crates/extensions/game-render/src/lights_agent.rs`.
 
 | Field | Meaning |
 |---|---|
@@ -286,7 +286,7 @@ game or the client is busy. `trace.*` and `flight.*` take the rows inside
 the game, in the tick observer, before queued requests are served, so each
 tick gives exactly one row. Code: `crates/extensions/agent/src/trace.rs` (tests in
 `trace/tests.rs`), wire types and `show` in `crates/extensions/agent-proto/src/trace.rs`,
-CLI in `crates/apps/cli/src/agent_flight.rs`. File readback lives in
+CLI in `crates/apps/cmd-dev/src/agent_flight.rs`. File readback lives in
 `crates/extensions/agent/src/outputs.rs`.
 
 The game puts `traces/`, `flights/` and `inputs/` under the
@@ -403,7 +403,7 @@ X
 h2 agent run grenade.txt          # one JSON verdict; exit 1 unless it passed
 ```
 
-`h2 agent run <script|->` (`crates/apps/cli/src/agent_run.rs`) is the `h2
+`h2 agent run <script|->` (`crates/apps/cmd-dev/src/agent_run.rs`) is the `h2
 agent -` script on one connection, plus `expect <pointer> <op> [JSON]` on
 the last answer (a JSON pointer; ops `==`, `!=`, `<`, `<=`, `>`, `>=` on
 numbers, `contains` for a substring, an array element or an object key,
@@ -492,7 +492,7 @@ h2 agent maps load superbounce         # waits until the new map is in gameplay
 h2 agent sim expect '/player/0/pos near {"to":[-10.5,3.9,-3.15],"within":1.5}'
 ```
 
-`h2 agent maps` (`crates/apps/cli/src/agent_maps.rs`) reads a recipe file
+`h2 agent maps` (`crates/apps/cmd-dev/src/agent_maps.rs`) reads a recipe file
 (`.toml` or `.json`) on the client and sends it as the recipe object; its
 verbs work in `h2 agent -` and `h2 agent run` scripts.
 

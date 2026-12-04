@@ -6084,7 +6084,7 @@ Still open:
    the data root `h2 play` uses), so the window renders with the user's
    own video settings.
 3. Presses through the menus over the game's agent socket
-   (`crates/apps/cli/src/bots_drive.rs`). The game runs with `H2_UI_WATCH=1`, and
+   (`crates/apps/cmd-drive/src/bots_drive.rs`). The game runs with `H2_UI_WATCH=1`, and
    every press waits on a `ui: screen` line, a game line or the agent API's
    phase. A fresh data folder stops on the title screen and the new
    profile's dialogs: each gets A once it has held 4 s. The main menu is
@@ -6194,7 +6194,7 @@ fill seats bots.
 
 ### 13.1 Clankermatch: the drive
 
-**The drive** (`crates/apps/cli/src/bots_drive/clankermatch.rs`): boot, sign-in
+**The drive** (`crates/apps/cmd-drive/src/bots_drive/clankermatch.rs`): boot, sign-in
 and the Xbox Live menu as above, then row 2 (Clankermatch), A. The playlist
 list is the first settled screen after that A; its row is read off its
 list value (or counted from the DOWNs sent, when the value reads as no

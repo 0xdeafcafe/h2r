@@ -130,7 +130,7 @@ parted. It is off unless `H2_COOP_PROBE=1`.
 
 Code:
 `crates/extensions/game-core/src/coop_probe.rs`, `crates/extensions/lockstep/src/pools.rs`,
-`h2 coop-probe diff` (`crates/apps/cli/src/coop_probe_cmd.rs`).
+`h2 coop-probe diff` (`crates/apps/cmd-drive/src/coop_probe_cmd.rs`).
 
 ### 9.1 What it changes
 

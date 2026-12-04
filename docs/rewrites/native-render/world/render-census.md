@@ -9,8 +9,8 @@ and lists what it would leave to the guest or refuse by name. It exits
 non-zero when anything is refused or a step fails.
 
 Code: `crates/apps/cli/src/render_census.rs` (command, report),
-`crates/extensions/game/src/render_census.rs` (the per-map run),
-`crates/extensions/game/src/native_world_glue/census.rs` (the BSP half).
+`crates/extensions/game-render/src/render_census.rs` (the per-map run),
+`crates/extensions/game-render/src/native_world_glue/census.rs` (the BSP half).
 It lives in `h2`, not `h2-tools`, because `h2-tools` links no renderer
 (docs/apps/h2-tools/cli-tools.md); `h2 shader --all`, `h2 effect --all` and
 `h2 lights --all` check that tags decode and resolve, not that the renderer

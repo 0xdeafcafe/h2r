@@ -153,7 +153,7 @@ re-extracted once.
 ```
 
 All three lists come from the main menu map (code:
-`crates/apps/cli/src/live_catalog.rs`; the two level lists through
+`crates/apps/cmd-live/src/live_catalog.rs`; the two level lists through
 `tags::ui_levels`, the reader the boot's map select and the editor's Maps
 list share):
 
@@ -297,7 +297,7 @@ link that works from another machine would have to carry the key itself
 ## Wiring
 
 The admin module is self-contained (`crates/live/live-server/src/admin.rs`,
-`crates/apps/cli/src/live_admin.rs`, `live_proto::hopper`); the pieces other
+`crates/apps/cmd-live/src/live_admin.rs`, `live_proto::hopper`); the pieces other
 files own are small and listed in the lane report: module declarations,
 route registrations, the `Policy.admins`/`Live.admins` fields, the
 `admin` field on account reads, the CLI dispatch and the `--admin` flag,

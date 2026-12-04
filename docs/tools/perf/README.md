@@ -47,7 +47,7 @@ What is planned is in [../reviews/2026-11-20-architecture.md](../../reviews/2026
   Fallback analysis overlaps boot when a target list exists. Boot then mounts
   the VFS, prepares map offers and the campaign catalogue, and installs HLE
   and feature hooks. The bot nav scan already runs on a worker.
-  [Recorded startup log](../../../crates/apps/cli/src/coop_verdict/host-at-menu.log)
+  [Recorded startup log](../../../crates/apps/cmd-drive/src/coop_verdict/host-at-menu.log)
 - **First VFS access to mainmenu.** Boot reads installed campaign PNGs. The
   first stat, directory listing or read that needs the rewritten map builds
   its picture tags. The reported ten-card rebuild took about 1 s. Subsequent

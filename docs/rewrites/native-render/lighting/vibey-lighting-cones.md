@@ -1,7 +1,7 @@
 # Vibey lighting: shadows from local lights
 
 Status: Built; the live check is pending. The renderer chooses up to four cones of its own, including cones the content flagged no-shadow (`cone_shadows`), and draws each shadowed under Vibey lighting with Shadows Ultra.
-Code: `crates/rewrites/native-render/src/cone_shadows.rs` (the choice), `crates/rewrites/render-bridge/src/native_lights/chosen.rs` (`beyond_guest` marks the chosen cones), `crates/extensions/game/src/native_lights_glue/host.rs` (`cone_sequence`, `shadowed_light`) and `host/shadow.rs` (the sequence's parts), `crates/rewrites/native-render/src/frame_graph.rs` (`FrameOp::OnCones`, `FrameOp::Cone`, the counters). Tests: `cone_shadows.rs`, `chosen.rs`, `tests/world_layers_gpu/frame_graph.rs`.
+Code: `crates/rewrites/native-render/src/cone_shadows.rs` (the choice), `crates/rewrites/render-bridge/src/native_lights/chosen.rs` (`beyond_guest` marks the chosen cones), `crates/extensions/game-render/src/native_lights_glue/host.rs` (`cone_sequence`, `shadowed_light`) and `host/shadow.rs` (the sequence's parts), `crates/rewrites/native-render/src/frame_graph.rs` (`FrameOp::OnCones`, `FrameOp::Cone`, the counters). Tests: `cone_shadows.rs`, `chosen.rs`, `tests/world_layers_gpu/frame_graph.rs`.
 Switch: `H2_SHADOWS` (`ultra`) with `H2_LIGHTING` (`vibey`), listed in [switches.md](../../../runtime/switches.md).
 
 The section "Shadows from local lights" of [vibey-lighting.md](vibey-lighting.md) is the summary; this page is the design and what is built.

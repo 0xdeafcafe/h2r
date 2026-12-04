@@ -101,7 +101,7 @@ each mode's render states from `0x000222d0` calls and its 60-word combiner
 block from `0x00043a40`). Every scene decal takes its states and combiner
 from the mode's Rust material, its vertex program from the map's `vrtx`
 tag and its constants from the view (`mode_state`, `MapData` in
-`game/src/native_decals_glue.rs`); no draw is the guest's. A call of
+`game-render/src/native_decals_glue.rs`); no draw is the guest's. A call of
 `0x00044040` returns without its body: the scene's items are what draws
 ([retire-d3d-decals.md](retire-d3d-decals.md)).
 
@@ -129,7 +129,7 @@ from the setup's material, not from device state.
 ## R2's particle mirror
 
 Built (**Code**): `native_render::particle_mirror`, the host
-`game/src/native_particles_admission/mirror_host.rs`. The walk's
+`game-render/src/native_particles_admission/mirror_host.rs`. The walk's
 particles (`render_bridge::native_particle_walk`) are GPU particle
 systems' births; the guest still owns and simulates the particle, and
 the births are that frame's state alone (`GpuParticles::mirror`: nothing
@@ -170,7 +170,7 @@ Tests: `mirror_host.rs`
 Built (**Code**): the material each handler's setup leaves on the device,
 made in Rust as data (`native_render::effect_material::Material`): the
 state every cut setup's draws take
-(`game/src/native_particles_admission/material_proof.rs`). The routines: [notes/2026-11-28-particle-routines.md](../rewrites/native-render/notes/2026-11-28-particle-routines.md).
+(`game-render/src/native_particles_admission/material_proof.rs`). The routines: [notes/2026-11-28-particle-routines.md](../rewrites/native-render/notes/2026-11-28-particle-routines.md).
 
 | | Particles | Contrails |
 |---|---|---|

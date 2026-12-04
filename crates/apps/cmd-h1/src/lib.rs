@@ -1,0 +1,18 @@
+//! H2's Halo 1 commands: h1 and the Halo 1 import and its package. A library of the `h2` bin (`crates/apps/cli`),
+//! which names each module with a `use` in `main.rs`; it does not depend on `boot` or `game`.
+//!
+//! The shared helpers (`cli-common`) and the lower command crates answer to `crate::x` here
+//! through private globs, so a module names them as it did inside the bin.
+
+#[allow(unused_imports)]
+#[cfg(feature = "desktop")]
+use cli_common::*;
+#[allow(unused_imports)]
+use cmd::*;
+
+#[cfg(feature = "desktop")]
+pub mod h1_cmd;
+#[cfg(feature = "desktop")]
+pub mod h1_import;
+#[cfg(feature = "desktop")]
+pub mod h1_store_import;

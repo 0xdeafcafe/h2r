@@ -343,7 +343,7 @@ first simulation tick. A paused game needs a new present to complete the recorde
 The recorder reads the native frame graph's walk
 (`crates/rewrites/native-render/src/frame_graph/observe.rs`). Each sealed
 frame carries a `WalkObserver` made on the render thread
-(`crates/extensions/game/src/render_probe/frame.rs`); the walk reports each
+(`crates/extensions/game-render/src/render_probe/frame.rs`); the walk reports each
 attachment run, slot, typed stage, draw, clear, copy and snapshot, and
 the observer records them only while the recorder is armed. Unarmed, it
 publishes the walk's counters as `render.stats`' `display_frame` and
@@ -876,7 +876,7 @@ the pictures, the worker, the scaling and the JPEG are in
 and the stream codec in `crates/extensions/agent-proto/src/picture.rs`.
 The window shell and a headless app host attach the frame source at
 `agent_proto::picture::hub` (`crates/apps/app/src/picture.rs`). The client
-is `crates/apps/cli/src/agent_picture.rs`.
+is `crates/apps/cmd-dev/src/agent_picture.rs`.
 
 ### `render.marks`
 
@@ -1010,7 +1010,7 @@ params; any field is refused with `invalid params`.
   counted. Refusals of other kinds (target, state, shader) are only in the
   log.
 
-The method is the host's (`crates/extensions/game/src/native_particles_admission.rs`,
+The method is the host's (`crates/extensions/game-render/src/native_particles_admission.rs`,
 `add_refusals_method`; the name is `agent_proto::method::RENDER_PARTICLES_REFUSALS`).
 
 ```sh

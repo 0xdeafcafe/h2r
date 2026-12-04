@@ -1,7 +1,7 @@
 # Native renderer stage 1: the static world
 
 Status: Built. The static world draws natively in the default configuration.
-Code: `crates/rewrites/native-render/src/{world,load,camera,cull,cull_gpu,skip,gpu,program,look}.rs`, `crates/rewrites/native-render/src/{cull,cull_pyramid}.wgsl`, `crates/rewrites/render-bridge/src/{native_world,native_edits}.rs`, `crates/extensions/game/src/native_world_glue.rs`. Tests: `crates/rewrites/native-render/tests/gpu.rs`, `crates/rewrites/native-render/tests/cull_gpu.rs`, `crates/rewrites/native-render/tests/edits_gpu.rs`, `crates/rewrites/render-bridge/tests/native_world.rs`.
+Code: `crates/rewrites/native-render/src/{world,load,camera,cull,cull_gpu,skip,gpu,program,look}.rs`, `crates/rewrites/native-render/src/{cull,cull_pyramid}.wgsl`, `crates/rewrites/render-bridge/src/{native_world,native_edits}.rs`, `crates/extensions/game-render/src/native_world_glue.rs`. Tests: `crates/rewrites/native-render/tests/gpu.rs`, `crates/rewrites/native-render/tests/cull_gpu.rs`, `crates/rewrites/native-render/tests/edits_gpu.rs`, `crates/rewrites/render-bridge/tests/native_world.rs`.
 Switch: `impl.render.native` (on), listed in [switches.md](../../../runtime/switches.md).
 
 Stage 1 of [native-renderer.md](../native-renderer.md). The structure BSP's opaque geometry is read from the map's tags once, uploaded once, and drawn each frame from the game's render camera with frustum-culled indirect draws. The game skips its own layer-3 entries for the parts drawn natively. The rule that must hold: a part the native pass draws is exactly what the D3D path would have drawn, including depth, stencil and the state the layer leaves behind.
@@ -42,7 +42,7 @@ The load runs at map load and on a BSP switch. The active BSP is `0x004e0348` an
 The Rust game view floods the BSP portals and selects visible clusters and placements.
 The material producer appends their parts to the open scene and plans each loaded
 layer through `layer_pass::plan_item` and `LayerViewPass`
-(`crates/extensions/game/src/native_layers_glue/frame.rs`).
+(`crates/extensions/game-render/src/native_layers_glue/frame.rs`).
 
 Layer 1 draws to graph target 1. World materials sample that target at its guest
 extent even when the GPU renders at another scale. The structure's layer 15
@@ -277,7 +277,7 @@ It touches the guest memory its context sees (item masks, camera, active BSP, ma
 
 Tests are in `crates/rewrites/render-bridge/tests/native_world.rs`: the plan with `render-timing`, deep, and the layer-draw port all on; alone, the chain runs on a second executor; on by default; `impl.render.native=off` places nothing; the skip and its restore at the next layer draw on synthetic memory, a rebuilt list left alone, and a part left to D3D keeping its bit though its shader is drawn.
 
-**Boot glue** (`crates/extensions/game/src/native_world_glue.rs`). On a new (map name, active BSP address) a worker runs this sequence:
+**Boot glue** (`crates/extensions/game-render/src/native_world_glue.rs`). On a new (map name, active BSP address) a worker runs this sequence:
 
 1. Opens the loaded map through the VFS with its shared maps and picks the scenario BSP whose tag data sits at that address.
 2. Builds the world, decodes each lightmap page (with its mip chain) and translates each material's layer-3 pass.

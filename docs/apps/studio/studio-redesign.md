@@ -994,7 +994,7 @@ makes in Forge is shared as a Forge document, as today.
 A `convert` item holds the recipe only: which maps, which sandbox, which
 base. The Halo 1 or Map Pack bytes come from the user's disc at prepare
 time and the outputs stay under the data root. The converters stay Rust
-(`crates/tools/h1convert`, `crates/apps/cli/src/h1_import.rs`,
+(`crates/tools/h1convert`, `crates/apps/cmd-h1/src/h1_import.rs`,
 `mappack_cmd.rs`); the package is what names and orders them, and what
 other packages build on: an `edits` item whose `maps` names a converted
 map is the overlay [modeling.md](../../tools/mesh-edit/modeling.md), "Converted Halo 1 maps"
@@ -1651,7 +1651,7 @@ need only SH1 to open as documents.
   decoder reads its output (**Test**, `crates/tools/h1-assets/src/models/tests.rs`;
   [models.md](../../tools/h1/objects/models.md)).
 - Converted Halo 1 maps and Firefight's per-map builds are already map packages the
-  game loads by id (**Code**, `crates/apps/cli/src/h1_import.rs`,
+  game loads by id (**Code**, `crates/apps/cmd-h1/src/h1_import.rs`,
   `crates/tools/firefight-kit/src/lib.rs`).
 - That one rewrite over a pinned map gives the game what the four
   separate rewrites give it is **S**: PK4, PK5 and PK12 compare the

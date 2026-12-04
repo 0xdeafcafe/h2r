@@ -178,7 +178,7 @@ unknown bytes as hex.
 - `crates/extensions/agent/src/hot.rs`, `crates/extensions/agent-proto/src/hot.rs`: the methods.
 - `crates/extensions/game-core/src/hot_glue.rs`: installs them on the agent with the
   runtime's memory and the map file's names.
-- `crates/apps/cli/src/agent_hot_cmd.rs`: `h2 agent edit …`, `h2 agent render …`.
+- `crates/apps/cmd-dev/src/agent_hot_cmd.rs`: `h2 agent edit …`, `h2 agent render …`.
 
 ## What is left
 

@@ -11,6 +11,8 @@ license.workspace = true
 # build without it, so `-p game-h1` alone asks for it too.
 game-core = { path = "../game-core", default-features = false, features = ["rules"] }
 bots = { path = "../../live/bots" }
+# The cinematics the script builtins call (h1_script_builtins.rs -> h1_cinematics).
+game-render = { path = "../game-render", default-features = false }
 coop = { path = "../../live/coop" }
 engine = { path = "../../rewrites/engine", features = ["runtime-glue"] }
 guest-layout = { path = "../../hooking/guest-layout" }
@@ -34,8 +36,8 @@ tags.workspace = true
 # builds and tests what the game runs; `game` takes this crate with
 # default-features = false and passes its own.
 default = ["gpu"]
-desktop-runtime = ["game-core/desktop-runtime", "render-bridge/native-render"]
-gpu = ["game-core/gpu", "desktop-runtime"]
+desktop-runtime = ["game-core/desktop-runtime", "game-render/desktop-runtime", "render-bridge/native-render"]
+gpu = ["game-core/gpu", "game-render/gpu", "desktop-runtime"]
 
 [dev-dependencies]
 # Core's shared test helpers for the Halo 1 modules' tests.

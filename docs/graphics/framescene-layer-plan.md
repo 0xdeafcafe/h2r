@@ -2,7 +2,7 @@
 
 World layer draws use `FrameScene` inputs and native render stages. `scene-extract` records the visible layer items; `native-render` loads supported material programs; and `one_frame` schedules the native work alongside the guest calls that still own layer setup and unsupported draws. The path has no independent `frame-scene.layers` switch or editor `NativeLayers` preview.
 
-The current code is in `crates/rewrites/frame-scene`, `crates/rewrites/native-render/src/layers_load.rs`, `crates/rewrites/render-bridge/src/one_frame/`, and `crates/extensions/game/src/native_layers_glue.rs`. Layer admission follows the scene data and the device state at each call site.
+The current code is in `crates/rewrites/frame-scene`, `crates/rewrites/native-render/src/layers_load.rs`, `crates/rewrites/render-bridge/src/one_frame/`, and `crates/extensions/game-render/src/native_layers_glue.rs`. Layer admission follows the scene data and the device state at each call site.
 
 ## Layers 1, 5, 7, 8 and 20
 

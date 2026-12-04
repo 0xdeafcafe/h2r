@@ -173,7 +173,7 @@ to master ([Deploy from CI](../../live-worker/live-worker-deploy.md#deploy-from-
 `h2 host run` installs the verified bundle under `H2_HOST_CACHE`, then
 runs `<cache>/<bundle sha>/image` unless `--out` or `H2_IMAGE` names
 another module directory (`image_dir`,
-`crates/apps/cli/src/host_cmd/supervisor.rs`). Before it starts a child
+`crates/apps/cmd-host/src/host_cmd/supervisor.rs`). Before it starts a child
 it makes the check `h2 serve` makes (`boot::tier::plan_light`): the
 module's stamp must be the one this `h2` computes for the bundle's
 `default.xbe`, its generator sources, IR passes, code generation, ABI
@@ -487,7 +487,7 @@ month-to-date spend and the configured cap.
 
 `h2 host run --lease <id> --live <url> --data-sha <h> [--region r]`
 uses `H2_TOKEN` and `H2_DATA_URL` from the host environment
-(`crates/apps/cli/src/host_cmd.rs`, `dh-supervisor`).
+(`crates/apps/cmd-host/src/host_cmd.rs`, `dh-supervisor`).
 
 1. Provision the data (contract 7).
 2. Boot the light host: the same boot path as `h2 serve --system-link --host-light`, with no window and no local player.

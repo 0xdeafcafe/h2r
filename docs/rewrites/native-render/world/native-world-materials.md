@@ -1,7 +1,7 @@
 # Native world: material translation
 
 Status: Built. Part of [native-world.md](native-world.md); the section "Material translation" there points here.
-Code: `crates/extensions/game/src/native_world_glue.rs` (`material_programs`), `crates/rewrites/native-render/src/{program,look,pass_state,stage_images}.rs`.
+Code: `crates/extensions/game-render/src/native_world_glue.rs` (`material_programs`), `crates/rewrites/native-render/src/{program,look,pass_state,stage_images}.rs`.
 
 How a world material's layer-3 pass becomes a native program, and what it refuses. A refused material keeps its D3D draws, with the reason in the load's log.
 

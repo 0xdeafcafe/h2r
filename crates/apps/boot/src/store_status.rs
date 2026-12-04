@@ -1,16 +1,14 @@
 //! `store.status` on the agent: the tag store at `<data>/tags`, the maps it
 //! can serve and whether this boot serves them (`store-maps`;
 //! docs/tools/workspace/asset-store.md, docs/extensions/agent/agent-api.md "The tag store").
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use agent::{Access, Agent};
 use agent_proto::method;
 use serde_json::{Value, json};
 
 /// The tag store of a data root: Studio's default `tags_root`.
-pub fn root(data_root: &Path) -> PathBuf {
-    data_root.join("tags")
-}
+pub use content::store::tags_root as root;
 
 /// The maps the game opens before any level: the shared caches and the
 /// main menu (the cache slots 0 to 2, docs/runtime/cache-slots.md).
@@ -111,6 +109,8 @@ pub fn report(root: &Path, images: &Path, served: bool) -> Value {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
 
     fn scratch(name: &str) -> PathBuf {

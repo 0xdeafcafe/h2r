@@ -102,7 +102,7 @@ depend on the captured files and on the layer format preserving holes or
 compressing zeros.
 
 Use the provisional RSS allowance above until measured.
-[Stripper](../../../../crates/apps/cli/src/server_map.rs) · [Mount](../../../../crates/runtime/vfs/src/map_override.rs)
+[Stripper](../../../../crates/apps/cmd-host/src/server_map.rs) · [Mount](../../../../crates/runtime/vfs/src/map_override.rs)
 
 ### Measure before pruning
 
@@ -175,7 +175,7 @@ hosts, each lease's state, end reason, boot time and cost, and the month's
 spend against the budget) with an `admin.read` token.
 `h2 live hosts stop LEASE` stops one host with reason `stopped`. Both take
 the same `--live`, `--data` and `--as` flags as `start`
-([CLI](../../../../crates/apps/cli/src/live_hosts.rs)).
+([CLI](../../../../crates/apps/cmd-live/src/live_hosts.rs)).
 
 The manual container owns the same lifecycle as a launched one: it
 registers its endpoint with the token (moving the lease straight from
@@ -245,7 +245,7 @@ Phantoms are not players to the supervisor:
 it counts only lobby players whose name lacks the bot mark (U+2699), so
 phantoms alone never start a match, keep a lobby from going idle, or
 appear in the reported player counts.
-[`add_phantoms`](../../../../crates/apps/cli/src/host_cmd/supervisor.rs)
+[`add_phantoms`](../../../../crates/apps/cmd-host/src/host_cmd/supervisor.rs)
 
 When the supervisor receives a TCP `H2_AGENT` address, the child also
 binds that address to the same agent. Both listeners share the same

@@ -233,7 +233,7 @@ const EMBLEM_BACKGROUND: &str = r"ui\global_bitmaps\emblems\background_small";
 
 /// An emblem from its two layers in `colours` (the foreground's two,
 /// then the background's two). Each layer is two masks, one in red and
-/// one in blue (`emblem_rules` in `crates/apps/cli/src/live_art.rs`,
+/// one in blue (`emblem_rules` in `crates/apps/cmd-live/src/live_art.rs`,
 /// docs/live/live-server/api/live-api.md): a
 /// layer's colour is its first colour by red plus its second by blue,
 /// and the foreground covers the background by the larger of its masks.

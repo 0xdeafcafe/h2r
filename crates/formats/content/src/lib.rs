@@ -29,6 +29,9 @@ mod id;
 pub mod manifest;
 pub mod map_list;
 pub mod map_pack;
+/// The names a new map's package and a campaign's folder use on disk,
+/// shared by the game and the commands that write them.
+pub mod names;
 pub mod package;
 pub mod patch;
 pub mod patch_lvl;

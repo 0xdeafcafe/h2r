@@ -1,0 +1,62 @@
+[package]
+name = "cmd-drive"
+description = "H2's driven-game commands: the bots and co-op tests, their drives and verdicts, follow and watch (docs/dev/crate-structure.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+# The default disc, opening it and its maps, and no-clobber output: `crate::default_disc` and its siblings.
+cli-common = { path = "../cli-common", optional = true }
+# The lower command crate whose modules answer to `crate::x` here.
+cmd = { path = "../cmd", default-features = false }
+# The lower command crate whose modules answer to `crate::x` here.
+cmd-h1 = { path = "../cmd-h1", default-features = false }
+# The lower command crate whose modules answer to `crate::x` here.
+cmd-live = { path = "../cmd-live", default-features = false }
+# The default data root (`content::store::default_data_root`).
+content.workspace = true
+# The app data, cache and config directories (coop, Live, lab, follow).
+host-dirs.workspace = true
+map = { workspace = true, optional = true }
+xiso = { workspace = true, optional = true }
+anyhow.workspace = true
+# Build and load: the tiers, stamps and the module name the host supervisor reads (host_cmd).
+recomp = { path = "../../runtime/recomp" }
+# Bots for sim runs and `h2 bots nav` (docs/live/bots/bots.md).
+bots = { path = "../../live/bots" }
+# `h2 agent` and `h2 serve` (docs/extensions/agent/agent-api.md).
+agent-proto = { path = "../../extensions/agent-proto" }
+# Scripts in Live's map details and `h2 play --watch` (docs/formats/rules/rules-engine.md).
+rules.workspace = true
+# Our settings (play --set, h2 settings).
+settings = { path = "../../formats/settings" }
+# Structured logging (docs/runtime/logging/logging.md).
+logging.workspace = true
+app = { path = "../app", optional = true }
+lockstep = { path = "../../extensions/lockstep", optional = true }
+live-hle = { path = "../../live/live-hle", optional = true }
+live-proto.workspace = true
+live-server.workspace = true
+serde_json.workspace = true
+# Sim configuration and `h2 live maps import` read TOML.
+toml = { workspace = true }
+# `h2 play --watch` watches the checkout: FSEvents on macOS, inotify on
+# Linux (docs/apps/app/app.md, "Watching the checkout").
+notify = { version = "9", default-features = false, features = ["macos_fsevent"], optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+
+[features]
+# The windowed client's commands, as the `h2` bin's `desktop` feature has them.
+default = ["desktop"]
+desktop = ["dep:map", "dep:xiso", "dep:app", "dep:lockstep", "dep:live-hle", "dep:notify", "dep:cli-common", "cmd/desktop", "cmd-h1/desktop", "cmd-live/desktop"]
+
+[dev-dependencies]
+# The game's map store and campaigns, for the tests that read what an import installed.
+boot = { path = "../boot", default-features = false, features = ["gpu", "rules"] }
+
+[lints]
+workspace = true
