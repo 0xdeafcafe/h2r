@@ -31,7 +31,7 @@ const FORBIDDEN: &[&str] = &[
 /// a failure.
 const ALLOWED: &[(&str, usize)] = &[
     // The agent's `sim.lights` answer, between ticks, on the connection's thread.
-    ("extensions/game/src/lights_agent.rs", 2),
+    ("extensions/game-render/src/lights_agent.rs", 2),
     // The film recorder, on the game thread after the tick.
     ("extensions/game-theater/src/theater/record.rs", 2),
     // VR hand aim reads the active seat on the simulation tick.
@@ -51,6 +51,7 @@ const ROOTS: &[&str] = &[
     "extensions/game-rules/src",
     "extensions/game-forge/src",
     "extensions/game-theater/src",
+    "extensions/game-render/src",
 ];
 
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {

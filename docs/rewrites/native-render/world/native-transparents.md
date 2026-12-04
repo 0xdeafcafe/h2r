@@ -1,7 +1,7 @@
 # Native renderer stage 3: transparents
 
 Status: Built. Sorted transparent geometry entries are answered in Rust and the guest handler never runs (a refusal is a gap, logged once); the standard emitter submits full parts and selected subranges through the native indexed pipeline. Pixel parity and the time saved are not verified.
-Code: `crates/rewrites/render-bridge/src/native_transparents.rs`, `crates/rewrites/scene-extract/src/transparent.rs`, `crates/rewrites/native-render/src/transparent.rs`, `crates/extensions/game/src/native_layers_glue.rs`. Tests: `crates/rewrites/render-bridge/tests/native_transparents.rs`.
+Code: `crates/rewrites/render-bridge/src/native_transparents.rs`, `crates/rewrites/scene-extract/src/transparent.rs`, `crates/rewrites/native-render/src/transparent.rs`, `crates/extensions/game-render/src/native_layers_glue.rs`. Tests: `crates/rewrites/render-bridge/tests/native_transparents.rs`.
 Switch: `impl.render.native` (on), listed in [switches.md](../../../runtime/switches.md).
 
 After the opaque layers and late passes, `render_scene_passes` calls `SCENE_TRANSPARENTS` (`0x0001e370`). The call sorts its own list and invokes one handler per entry; the geometry handlers set up their layer-15 passes and depth-test against what the opaque layers left. The stage lets every handler run and offers each standard indexed range to the native renderer. Part of [native-renderer.md](../native-renderer.md).

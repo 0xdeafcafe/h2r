@@ -65,6 +65,34 @@ pub struct Progress {
     pub loads: u64,
 }
 
+/// What the last map load measured: for each set that turned resident,
+/// the ms from the start of the sets wait to its first resident poll, and
+/// the ms [`finish`] waited in all. A set with no work, or not yet in, has
+/// no entry. Read by the agent's `load.progress` and `load.timeline`
+/// (docs/extensions/agent/agent-api-host.md), display only.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SetTimes {
+    pub sets: Vec<(&'static str, u64)>,
+    pub finish_wait_ms: u64,
+}
+
+impl SetTimes {
+    /// The ms `name` took to turn resident, once it has.
+    pub fn get(&self, name: &str) -> Option<u64> {
+        self.sets.iter().find(|(n, _)| *n == name).map(|(_, ms)| *ms)
+    }
+}
+
+pub static TIMES: Mutex<SetTimes> = Mutex::new(SetTimes {
+    sets: Vec::new(),
+    finish_wait_ms: 0,
+});
+
+/// The sets' times for the load running now or the last one.
+pub fn set_times() -> SetTimes {
+    TIMES.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 /// The state behind [`snapshot`]; one per process ([`TRACKER`]), its own
 /// in tests.
 #[derive(Debug, Default)]

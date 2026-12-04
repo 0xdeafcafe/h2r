@@ -39,7 +39,7 @@ export const CLOUD_KINDS = [
 ] as const satisfies readonly { key: string; name: string; badge: string; glyph: Glyph; lines: readonly string[] }[];
 
 /** Each kind's picture from Halo 2's own menus, as the server's game art
- * keys it (crates/apps/cli/src/live_art.rs `MENU_PICTURES`): drawn on the
+ * keys it (crates/apps/cmd-live/src/live_art.rs `MENU_PICTURES`): drawn on the
  * kind's badges in place of its glyph when the server has the art. The
  * editor has no counterpart in the game's menus and keeps its glyph.
  * (docs/live/web/xdash/games.md, "The badges".) */
@@ -125,7 +125,7 @@ export function gamesModelFrom(input: {
   };
 }
 
-/** The disc's own tile (crates/apps/cli/src/live_art.rs `TITLE_IMAGES`). */
+/** The disc's own tile (crates/apps/cmd-live/src/live_art.rs `TITLE_IMAGES`). */
 const TITLE_IMAGE = "title/image";
 
 /** "18 Nov 2026" in the reader's own words. */

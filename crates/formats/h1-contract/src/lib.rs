@@ -19,6 +19,8 @@
 //!   campaigns (docs/extensions/h1-runtime/script-builtins.md).
 //! - [`script_fields`]: the Halo 2 scenario fields the script tables go in.
 //! - [`shader`]: object function names and the model reflection marker.
+//! - [`shaders`]: where Halo 1's nine shader groups lay their fields, blocks
+//!   and references (docs/rewrites/native-render/h1-shaders.md).
 //! - [`campaign`]: the campaign's levels in play order.
 //!
 //! No game data is in this crate.
@@ -30,4 +32,5 @@ pub mod hud;
 pub mod hud_builtins;
 pub mod script_fields;
 pub mod shader;
+pub mod shaders;
 pub mod unit_builtins;

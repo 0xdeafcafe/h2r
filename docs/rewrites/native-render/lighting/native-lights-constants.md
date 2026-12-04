@@ -1,7 +1,7 @@
 # Native lights: constants, engine inputs and the native look
 
 Status: Partly built. The constants, flag and chooser ports are built and tested against the lifted functions; the native look draws cluster-part lights. Pixel parity is not verified.
-Code: `crates/rewrites/engine/src/light_constants.rs`, `shadow_constants.rs`, `light_passes.rs`, `crates/rewrites/native-render/src/light_look.rs`, `light_list.rs`, `light_gpu.rs`, `crates/extensions/game/src/native_lights_glue.rs`, `native_lights_glue/materials.rs`. Tests: named per section.
+Code: `crates/rewrites/engine/src/light_constants.rs`, `shadow_constants.rs`, `light_passes.rs`, `crates/rewrites/native-render/src/light_look.rs`, `light_list.rs`, `light_gpu.rs`, `crates/extensions/game-render/src/native_lights_glue.rs`, `native_lights_glue/materials.rs`. Tests: named per section.
 Switch: `impl.render.native` (on), listed in [switches.md](../../../runtime/switches.md).
 
 Part of [native-lights.md](native-lights.md), which has the light path, the frame under the cut and the scene groups. This page holds what the guest's setup functions store for a light and how a light pass is translated.
@@ -229,7 +229,7 @@ The per-layer path draws the world's lit parts with their materials' layer-12 an
   definition from the tag table, the shadow word under scene flag bit
   10, `light_globals` without the screen bounds, `pass_flags`) into
   `Light::constants`. The BSP's material worker
-  (`crates/extensions/game/src/native_lights_glue/materials.rs`) resolves
+  (`crates/extensions/game-render/src/native_lights_glue/materials.rs`) resolves
   each requested shader, LOD, layer, pass, implementation, vertex class and set of light inputs,
   translates its program and uploads its stage textures. The map worker
   uploads the normalisation cube, attenuation volume and static gels.

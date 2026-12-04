@@ -1,7 +1,7 @@
 # Retiring D3D: R1, the decal call
 
 Status: Built from the scene; not verified in a run (no pixel check, and the decal vertex program's constants are the view's alone, see [Limits](#tests-and-limits)).
-Code: `crates/rewrites/render-bridge/src/native_decals.rs` (the frame producer and `Host`), `crates/extensions/game/src/native_decals_glue.rs` (the scene host, `MapData`, `mode_state`, `DecalPass`), `crates/rewrites/native-render/src/decal_scene.rs` (groups), `decal_material.rs` (material, `tint`), `decal_gpu.rs` (the draw). Tests: in those files.
+Code: `crates/rewrites/render-bridge/src/native_decals.rs` (the frame producer and `Host`), `crates/extensions/game-render/src/native_decals_glue.rs` (the scene host, `MapData`, `mode_state`, `DecalPass`), `crates/rewrites/native-render/src/decal_scene.rs` (groups), `decal_material.rs` (material, `tint`), `decal_gpu.rs` (the draw). Tests: in those files.
 
 A slice of [retire-d3d.md](retire-d3d.md); the callback and its records are in [native-decals-research.md](../rewrites/native-render/objects/native-decals.md).
 

@@ -1,0 +1,85 @@
+[package]
+name = "cmd-live"
+description = "H2's Live commands: accounts, admin, art, maps, mods and their captures, the Map Pack and lighting (docs/dev/crate-structure.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+# The default disc, opening it and its maps, and no-clobber output: `crate::default_disc` and its siblings.
+cli-common = { path = "../cli-common", optional = true }
+# The lower command crate whose modules answer to `crate::x` here.
+cmd = { path = "../cmd", default-features = false }
+# The lower command crate whose modules answer to `crate::x` here.
+cmd-h1 = { path = "../cmd-h1", default-features = false }
+# The default data root (`content::store::default_data_root`).
+content.workspace = true
+hs = { workspace = true, optional = true }
+tags = { workspace = true, optional = true }
+shaders = { path = "../../formats/shaders", optional = true }
+font = { path = "../../formats/font", optional = true }
+assets = { workspace = true, optional = true }
+map = { workspace = true, optional = true }
+xiso = { workspace = true, optional = true }
+# `h2 lighting split`: the solver's shadow mask uses the state tables (CPU only).
+gfx = { path = "../../platform/gfx", default-features = false, optional = true }
+# `h2 lighting bake` and `h2 lighting rays`: the light bake's core and GPU tracer.
+light-bake = { workspace = true, optional = true }
+scenario-edit = { path = "../../tools/scenario-edit", default-features = false, optional = true }
+# `h2 flood-pod`: Firefight's Flood pod put into a map to look at.
+forge = { workspace = true, optional = true }
+# `h2 live maps census`: the start gate's census of a map file.
+forge-doc = { workspace = true, optional = true }
+h1-assets = { path = "../../tools/h1-assets", optional = true }
+# Halo 1 objects for the Halo 1 sandbox (`h2 h1 convert --sandbox h1`).
+h1objects = { path = "../../tools/h1objects", optional = true }
+xbe = { workspace = true, optional = true }
+anyhow.workspace = true
+sha2 = { workspace = true, optional = true }
+# `h2 package prepare`: the convert items of the game's packages, run with
+# the Halo 1 and Map Pack converters (docs/apps/studio/studio-redesign.md).
+workspace = { path = "../../tools/workspace" }
+# `h2 agent` and `h2 serve` (docs/extensions/agent/agent-api.md).
+agent-proto = { path = "../../extensions/agent-proto" }
+# Scripts in Live's map details and `h2 play --watch` (docs/formats/rules/rules-engine.md).
+rules.workspace = true
+kernel = { workspace = true, optional = true }
+input = { path = "../../platform/input", default-features = false, optional = true }
+vfs.workspace = true
+live-hle = { path = "../../live/live-hle", optional = true }
+live-proto.workspace = true
+live-server.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+# Sim configuration and `h2 live maps import` read TOML.
+toml = { workspace = true }
+# map.glb.gz beside map.glb, for the art server to send compressed.
+flate2 = { version = "1", optional = true }
+# `h2 live account/motd` talk to the service over HTTP or HTTPS.
+ureq = { version = "2", default-features = false, features = ["tls"] }
+# `h2 live q events --follow` reads the event stream.
+tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
+
+[target.'cfg(unix)'.dependencies]
+# Enable runtime-detected ARM SHA instructions for full-image cache
+# validation. sha2-asm has no MSVC build; Windows uses the portable code.
+sha2 = { workspace = true, features = ["asm"], optional = true }
+
+[features]
+# The windowed client's commands, as the `h2` bin's `desktop` feature has them.
+default = ["desktop"]
+desktop = ["dep:hs", "dep:tags", "dep:shaders", "dep:font", "dep:assets", "dep:map", "dep:xiso", "dep:gfx", "dep:light-bake", "dep:scenario-edit", "dep:forge", "dep:forge-doc", "dep:h1-assets", "dep:h1objects", "dep:xbe", "dep:sha2", "dep:kernel", "dep:input", "dep:live-hle", "dep:flate2", "dep:sha2", "dep:cli-common", "cmd/desktop", "cmd-h1/desktop"]
+
+[dev-dependencies]
+# The game's map store and campaigns, for the tests that read what an import installed.
+boot = { path = "../boot", default-features = false, features = ["gpu", "rules"] }
+time = "0.3"
+# live_geometry tests: an independent glTF reader for map.glb, and PNG
+# decoding for the disc check's contact sheet.
+gltf = { version = "1", default-features = false, features = ["names"] }
+png = { workspace = true }
+
+[lints]
+workspace = true

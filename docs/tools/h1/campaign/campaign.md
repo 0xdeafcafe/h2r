@@ -396,7 +396,7 @@ converts what is missing: a map not in the stamp, or stamped done but
 whose store marker is gone. Everything is converted again when:
 
 - **the converter version changes**: `CONVERTER_VERSION` in
-  `crates/apps/cli/src/h1_import.rs`. **Bump it in the commit that changes what
+  `crates/apps/cmd-h1/src/h1_import.rs`. **Bump it in the commit that changes what
   the Halo 1 converters write** (`h1convert`, `h1campaign`, `h1objects`, `h1-assets`, or the map
   builder under them). `--follow` builds each new commit's `h2 play`, so
   after such a merge the next F5 converts again with the new code;

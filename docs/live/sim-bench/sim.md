@@ -373,7 +373,7 @@ Build the full clang image with the usual optimisation setting. Detail: [Sim mod
   reports, with per-arm medians and a state-hash comparison, for timings
   taken on the other Mac ([Sim benchmarks](../../apps/cli/lab.md#sim-benchmarks)).
 - `h2 sim run` makes a map's nav mesh and visibility grid in its data
-  before a run with bots (`crates/apps/cli/src/bots_nav.rs`, `ensure`);
+  before a run with bots (`crates/apps/cmd-drive/src/bots_nav.rs`, `ensure`);
   the game itself builds none in sim mode.
 - Each batch run has its own data directory (`<out>/runs/<id>/data`, its
   `bots/` linked to `--data`'s, Z:'s cache slots cloned from the image's

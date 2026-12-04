@@ -52,8 +52,8 @@ One depth map per caster replaces retail's object-shadow masks (**Design**). The
 
 | What | Built by | Offered as | Read by |
 |---|---|---|---|
-| Caster models | `crates/extensions/game/src/native_objects_glue.rs` (`CasterSet`), default variant via `model_load::default_model` (the rules `load_object_model` uses: one section per region, highest LOD, a run-time permutation refused) | `sun_casters::set_models` for the map's epoch | `sun_casters::models_for`, for a scene of that epoch only, keyed by object definition |
-| World receivers | `crates/extensions/game/src/native_world_glue.rs` (`load_ready`, building `sun_casters::SunWorld`): every opaque part of the BSP, placed, before the native layer-3 filter | `sun_casters::set_world` for the map's epoch | `sun_casters::world_for` (`WorldReceivers::current`) while the BSP it was loaded for is the guest's |
+| Caster models | `crates/extensions/game-render/src/native_objects_glue.rs` (`CasterSet`), default variant via `model_load::default_model` (the rules `load_object_model` uses: one section per region, highest LOD, a run-time permutation refused) | `sun_casters::set_models` for the map's epoch | `sun_casters::models_for`, for a scene of that epoch only, keyed by object definition |
+| World receivers | `crates/extensions/game-render/src/native_world_glue.rs` (`load_ready`, building `sun_casters::SunWorld`): every opaque part of the BSP, placed, before the native layer-3 filter | `sun_casters::set_world` for the map's epoch | `sun_casters::world_for` (`WorldReceivers::current`) while the BSP it was loaded for is the guest's |
 
 Retail never reads either. A BSP switch withdraws the world until the next one loads. A part's mesh is built at its first ask and kept; the frame graph uploads it once per device and drops the upload when its world is gone.
 

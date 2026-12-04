@@ -666,7 +666,7 @@ X
 h2 agent sim run bot-team.txt
 ```
 
-The verbs in `crates/apps/cli/src/agent_sim.rs`: `add phantom [source]
+The verbs in `crates/apps/cmd-dev/src/agent_sim.rs`: `add phantom [source]
 xuid=X gamertag=G [key=JSON...]`, `remove <sim.N|all>`, `list`, `pad
 <sim.N> <steps> [append]`, `set <player.N|sim.N> key=JSON...`, `give
 <player.N|sim.N> <weap tag> [loaded=N] [reserve=N] [keep]`, `spawn <tag>

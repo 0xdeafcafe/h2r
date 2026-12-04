@@ -2,7 +2,7 @@
 
 Status: Design. The player uses the retail 1.0 image. Address mapping and
 running another title image are proposed.
-Code: `crates/apps/cli/src/mappack_cmd.rs` copies the title update from the
+Code: `crates/apps/cmd-live/src/mappack_cmd.rs` copies the title update from the
 user's Multiplayer Map Pack disc into the data directory.
 Switch: none.
 
@@ -269,12 +269,12 @@ Bink, unnamed D3D or DSound internals, or XAPI helpers named by hand.
 | what | key | where | with an update XBE |
 |---|---|---|---|
 | dylib stamp | fnv64 of the XBE + generator hash + registered retail entries + passes + codegen + ABI + cflags | `crates/runtime/recomp/src/lib.rs` (`build_stamp`) | rebuilds, never reuses (safe) |
-| emit receipt | SHA-256 of the XBE + h2 binary + settings | `crates/apps/cli/src/emit_cache.rs:31-38` | safe |
+| emit receipt | SHA-256 of the XBE + h2 binary + settings | `crates/apps/cmd-dev/src/emit_cache.rs:31-38` | safe |
 | fallback unread-target cache | fnv64 of the XBE + source hash | `crates/runtime/recomp/src/fallback.rs:503-513` | safe |
 | object cache | per-source fnv64 | `crates/recompiler/emit/src/compile.rs:292` | safe to share between images |
 | default out dirs `$TMPDIR/h2gen`, `$TMPDIR/h2boot` | none | cli | two images thrash one dylib slot |
 | data root `~/Library/Application Support/h2recomp/data` (and `Config::for_title`) | title ID only | `boot/src/lib.rs:378`, `vfs` | 1.0 and the update share saves and the cache partition (see section 4) |
-| `h2 play --follow` caches | commit only | `crates/apps/cli/src/follow.rs:1091,1103` | stamp check still applies |
+| `h2 play --follow` caches | commit only | `crates/apps/cmd-drive/src/follow.rs:1091,1103` | stamp check still applies |
 | title ID + entry gates | `0x4d530064` + `0x2d0aee` | `analyze/dispatch.rs:35`, `lift/crt.rs`, `hs/catalog.rs` | probably excluded, since an update relinks and the entry moves. But a build that keeps the entry would be wrongly accepted |
 | exact 1.0 SHA-256 | `wma::RETAIL_SHA256` | `crates/platform/wma/src/lib.rs:20`; also `engine/tests/differential.rs:44` | **boot fails**: `boot/src/dsound_glue.rs:136` propagates the `from_xbe` error |
 | map header | version 8, build string `02.09.27.09809` | `crates/formats/map/src/reader.rs:54-66` | disc maps still open; any map the update ships with a new build string is refused loudly |

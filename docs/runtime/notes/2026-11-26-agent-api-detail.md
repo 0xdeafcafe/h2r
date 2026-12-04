@@ -1479,7 +1479,7 @@ scopes and can sample their allocation stacks.
   data dir (`<cache>/data/current`) is emptied at every launch, the
   child's report directory is `<cache>/data/mem` unless
   `H2_MEM_REPORT_DIR` is set, so a game the watchdog stopped leaves its
-  evidence for `h2 mem postmortem <file>` (`crates/apps/cli/src/follow.rs`).
+  evidence for `h2 mem postmortem <file>` (`crates/apps/cmd-drive/src/follow.rs`).
 - **Recovery.** A starting recorder checks the directory for streams
   whose owner lock is free. A stream without the footer, or whose last
   row is over the soft limit, moves to `reports/mem-<pid>-<nanos>/` and
@@ -1630,7 +1630,7 @@ unreached card fails the run. The JSON verdict lists visited paths,
 findings, skipped actions, Clanker cards and navigation errors. Findings
 or a failed traversal produce a nonzero exit. Save the report outside the
 repository because resolved text can contain profile names and disc strings.
-[CLI implementation](../../../crates/apps/cli/src/agent_ui_crawl.rs)
+[CLI implementation](../../../crates/apps/cmd-dev/src/agent_ui_crawl.rs)
 
 ### audio: voices spatial and routing detail
 
@@ -1919,7 +1919,7 @@ Changing a switch, range or lifetime affects subsequent genuine images.
 A captured image keeps its geometry, including the object poses and
 traces sampled for it. The overlay projects the sample with the image's
 split-screen cameras and draws hidden edges at full strength. The source
-and capture code live in `crates/extensions/game/src/debug_views.rs` and
+and capture code live in `crates/extensions/game-render/src/debug_views.rs` and
 `crates/extensions/agent/src/debug_views/mod.rs`. See
 [Drawing world-space lines over the frame](../../extensions/agent/agent-api-edit.md#drawing-world-space-lines-over-the-frame).
 
@@ -2949,7 +2949,7 @@ game or the client is busy. `trace.*` and `flight.*` take the rows inside
 the game, in the tick observer, before queued requests are served, so each
 tick gives exactly one row. Code: `crates/extensions/agent/src/trace.rs` (tests in
 `trace/tests.rs`), wire types and `show` in `crates/extensions/agent-proto/src/trace.rs`,
-CLI in `crates/apps/cli/src/agent_flight.rs`. File readback lives in
+CLI in `crates/apps/cmd-dev/src/agent_flight.rs`. File readback lives in
 `crates/extensions/agent/src/outputs.rs`.
 
 The game puts `traces/`, `flights/` and `inputs/` under the
@@ -3033,7 +3033,7 @@ failure on any mismatch ([shadow-exec.md](../lifted/shadow-exec.md)).
 
 ### Scripted scenarios with a verdict: verdict detail
 
-`h2 agent run <script|->` (`crates/apps/cli/src/agent_run.rs`) is the `h2
+`h2 agent run <script|->` (`crates/apps/cmd-dev/src/agent_run.rs`) is the `h2
 agent -` script on one connection, plus `expect <pointer> <op> [JSON]` on
 the last answer (a JSON pointer; ops `==`, `!=`, `<`, `<=`, `>`, `>=` on
 numbers, `contains` for a substring, an array element or an object key,
@@ -3346,7 +3346,7 @@ Single lines whose names or values the page no longer carries.
 | `peers` | on the host, each Live tunnel peer with the channel, in id order: `{peer, bytes_per_second, packets, bytes, keys, digests, records, dropped}`. `bytes_per_second` is the bytes charged in the last 30 host ticks, headers included; the rest count since the peer connected. `records` includes repeated copies of lines and cues; `dropped` counts offered records the budget left out. Empty on a client and on a System Link host |
 | `client` | on a client, `{actors, puppets, waiting, lines_waiting, mode_state_bytes, digest_misses, key_requested, diverged, host_log_head}`; null elsewhere |
 - base moved, is listed, not compared. It reads what `h2 agent raw` prints,
-- or a `-` script's last line (`crates/apps/cli/src/agent_raw.rs`).
+- or a `-` script's last line (`crates/apps/cmd-dev/src/agent_raw.rs`).
 - `world.poke {id, part?, offset, hex}` (access: claim) writes 1 to 64 bytes
 - at a tick boundary. `id` and `part` use `world.raw`'s names; `part`
 - defaults to `object`. `offset` is a nonnegative byte offset from the
@@ -3610,7 +3610,7 @@ Single lines whose names or values the page no longer carries.
 - `crates/extensions/agent/src/render/picture.rs`; the wire types, the ring
 - and the stream codec in `crates/extensions/agent-proto/src/picture.rs`.
 - `agent_proto::picture::hub` (`crates/apps/app/src/picture.rs`). The client
-- is `crates/apps/cli/src/agent_picture.rs`.
+- is `crates/apps/cmd-dev/src/agent_picture.rs`.
 - `render.marks` (no params) reads where the window drew the world marks
 - returns `armed: false` with no presents. Unarmed, the window pays one
 - atomic load a present. Each later call returns `armed: true` and
@@ -3647,7 +3647,7 @@ Single lines whose names or values the page no longer carries.
 - `count` totals the run, not one present; the per-window counters are in
 - the log. `producer` is the producer of the first draw (`Particle`,
 - `Dynamic`, `Immediate`).
-- The method is the host's (`crates/extensions/game/src/native_particles_admission.rs`,
+- The method is the host's (`crates/extensions/game-render/src/native_particles_admission.rs`,
 - `add_refusals_method`; the name is `agent_proto::method::RENDER_PARTICLES_REFUSALS`).
 - feature (`crates/extensions/game-core/src/coop_look.rs`). With no parameters it returns
 - the most recent 256 rendered local views, oldest first; `{"after":123}`
@@ -4291,7 +4291,7 @@ Single lines whose names or values the page no longer carries.
 | `shadow.status` | read | `{on, ready, every, step_limit, calls, checked, matched, mismatched, skipped, ports, mismatches, mismatches_dropped}`. Each port: `name`, `group`, `point`, `function`, `installed`, `on`, `calls`, `checked`, `matched`, `mismatched`, `skipped`, `skip_reasons`. Each mismatch (at most 64 kept): `port`, `group`, `point`, `function`, `pc` (entry or resume), `tick`, `call` (which call since `enable`), `kind` (`transfer`, `registers`, `memory`, `returned`, `nondeterministic`), `summary`, `transfer` (`port`, `original`), `registers` (`name`, `port`, `original`), `memory` (runs of bytes: `address` folded physical, `virtual_addresses`, `before`, `port`, `original`), `memory_bytes`, `steps`, `entry` (every register at entry, hex) |
 - `crates/extensions/game-core/src/test_maps.rs` (the `test-maps` cargo feature of
 - `boot`, which supplies the recipes in `crates/apps/boot/src/test_maps_recipes.rs`); wire types `agent_proto::test_maps`.
-- `h2 agent maps` (`crates/apps/cli/src/agent_maps.rs`) reads a recipe file
+- `h2 agent maps` (`crates/apps/cmd-dev/src/agent_maps.rs`) reads a recipe file
 - (`.toml` or `.json`) on the client and sends it as the recipe object; its
 - verbs work in `h2 agent -` and `h2 agent run` scripts.
 - changes `H2_OPT`. A client that needs new code writes a test instead.

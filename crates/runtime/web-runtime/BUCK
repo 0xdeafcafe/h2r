@@ -87,6 +87,7 @@ workspace_test(
     deps = [
         "//crates/formats/xbe:xbe",
         "//crates/hooking/guest-layout:guest-layout",
+        "//crates/live/live-proto:live-proto",
         "//crates/recompiler/ir:ir",
         "//crates/recompiler/wasmgen-abi:wasmgen-abi",
         "//crates/recompiler/wasmgen:wasmgen",
@@ -97,6 +98,7 @@ workspace_test(
         "//crates/runtime/runtime:runtime",
         "//crates/runtime/timeline:timeline",
         "//crates/runtime/vfs:vfs",
+        "//third-party/rust:serde_json",
         "//third-party/rust:wasmi",
     ],
 )
@@ -118,6 +120,7 @@ workspace_test(
     deps = [
         "//crates/formats/xbe:xbe",
         "//crates/hooking/guest-layout:guest-layout",
+        "//crates/live/live-proto:live-proto",
         "//crates/recompiler/ir:ir",
         "//crates/recompiler/wasmgen-abi:wasmgen-abi",
         "//crates/recompiler/wasmgen:wasmgen",
@@ -128,6 +131,7 @@ workspace_test(
         "//crates/runtime/runtime:runtime",
         "//crates/runtime/timeline:timeline",
         "//crates/runtime/vfs:vfs",
+        "//third-party/rust:serde_json",
         "//third-party/rust:wasmi",
         ":web-runtime",
     ],

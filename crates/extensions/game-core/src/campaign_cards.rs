@@ -47,8 +47,7 @@ pub const SOURCE_HASH: &str = env!("CAMPAIGN_CARDS_SOURCE_HASH");
 pub const MAINMENU: &str = "maps\\mainmenu.map";
 /// The retail level picture the cards are shaped like.
 pub const TEMPLATE: &str = "ui\\code_global_bitmaps\\campaign0";
-/// Where a campaign's cards are, under its folder.
-pub const CARDS_DIR: &str = "cards";
+pub use content::names::CARDS_DIR;
 
 /// Card datums in the rewritten mainmenu, by level map name (lower case).
 pub type Table = Arc<Mutex<BTreeMap<String, u32>>>;

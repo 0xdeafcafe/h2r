@@ -24,6 +24,7 @@ use timeline::host_clock::Instant;
 
 use guest_layout::memory::GuestMemory;
 
+use crate::load_progress::{SetTimes, TIMES};
 use crate::native_map_work::{bsp_generation, generation};
 
 /// Where one set is for the map the guest has loaded.
@@ -103,7 +104,8 @@ pub fn finish(runtime: &runtime::Runtime) {
         crate::load_progress::finished();
         return;
     }
-    let wait = wait_for(&sets, &|poll| poll(&*runtime.memory()), LIMIT);
+    *TIMES.lock().unwrap_or_else(|e| e.into_inner()) = SetTimes::default();
+    let wait = wait_for(&sets, &|poll| poll(&*runtime.memory()), LIMIT, &TIMES);
     if let Err(loading) = wait {
         panic!(
             "map load: {} still loading after {} s",
@@ -117,12 +119,14 @@ pub fn finish(runtime: &runtime::Runtime) {
 }
 
 /// Polls `sets` until none is loading: `Err` with the names of those still
-/// loading after `limit`.
+/// loading after `limit`. Each set's time to resident, and the whole wait,
+/// go to `times` as they happen.
 /// `with_memory` runs its argument with the guest's memory.
 fn wait_for(
     sets: &[Arc<dyn Set>],
     with_memory: &dyn Fn(&mut dyn FnMut(&dyn GuestMemory)),
     limit: Duration,
+    times: &Mutex<SetTimes>,
 ) -> Result<(), Vec<&'static str>> {
     // Read on the first poll that finds a set loading: a load with nothing
     // loading never reads the clock, which the web worker does not have
@@ -131,17 +135,32 @@ fn wait_for(
     loop {
         let mut loading = Vec::new();
         let mut resident = 0u32;
+        let mut now_resident = Vec::new();
         with_memory(&mut |mem| {
             loading.clear();
             resident = 0;
+            now_resident.clear();
             for set in sets {
                 match set.poll(mem) {
                     Poll::Loading => loading.push(set.name()),
-                    Poll::Resident => resident += 1,
+                    Poll::Resident => {
+                        resident += 1;
+                        now_resident.push(set.name());
+                    }
                     Poll::Idle => {}
                 }
             }
         });
+        let waited = start.map_or(0, |t: Instant| t.elapsed().as_millis() as u64);
+        {
+            let mut t = times.lock().unwrap_or_else(|e| e.into_inner());
+            for name in now_resident {
+                if t.get(name).is_none() {
+                    t.sets.push((name, waited));
+                }
+            }
+            t.finish_wait_ms = waited;
+        }
         // The host's progress (display only, `crate::load_progress`).
         crate::load_progress::sets(resident, resident + loading.len() as u32);
         if loading.is_empty() {
@@ -210,6 +229,7 @@ mod tests {
     /// each until it was.
     #[test]
     fn the_load_waits_for_every_set() {
+        let times = Mutex::new(SetTimes::default());
         let (objects, world, post) = (
             set("objects", 3, Poll::Resident),
             set("world", 7, Poll::Resident),
@@ -217,7 +237,7 @@ mod tests {
         );
         let sets: Vec<Arc<dyn Set>> = vec![objects.clone(), world.clone(), post.clone()];
         assert_eq!(
-            wait_for(&sets, &|poll| poll(&Flat), Duration::from_secs(10)),
+            wait_for(&sets, &|poll| poll(&Flat), Duration::from_secs(10), &times),
             Ok(())
         );
         assert_eq!(
@@ -229,6 +249,27 @@ mod tests {
         assert_eq!(post.seen.load(Ordering::Relaxed), 8);
     }
 
+    /// A set's time is recorded when it turns resident: the slow set later
+    /// than the quick one, an idle set not at all.
+    #[test]
+    fn a_set_records_its_time_when_it_turns_resident() {
+        let times = Mutex::new(SetTimes::default());
+        let sets: Vec<Arc<dyn Set>> = vec![
+            set("quick", 0, Poll::Resident),
+            set("slow", 8, Poll::Resident),
+            set("idle", 0, Poll::Idle),
+        ];
+        assert_eq!(
+            wait_for(&sets, &|poll| poll(&Flat), Duration::from_secs(10), &times),
+            Ok(())
+        );
+        let t = times.lock().unwrap().clone();
+        let (quick, slow) = (t.get("quick").unwrap(), t.get("slow").unwrap());
+        assert!(slow >= 10 && slow >= quick, "slow {slow} quick {quick}");
+        assert_eq!(t.get("idle"), None);
+        assert_eq!(t.finish_wait_ms, slow);
+    }
+
     /// A set that never publishes is named, not waited on for good.
     #[test]
     fn a_set_that_never_publishes_is_named() {
@@ -237,7 +278,7 @@ mod tests {
             set("world", u32::MAX, Poll::Resident),
         ];
         assert_eq!(
-            wait_for(&sets, &|poll| poll(&Flat), Duration::from_millis(20)),
+            wait_for(&sets, &|poll| poll(&Flat), Duration::from_millis(20), &Mutex::new(SetTimes::default())),
             Err(vec!["world"])
         );
     }

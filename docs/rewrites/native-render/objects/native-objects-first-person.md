@@ -3,7 +3,7 @@
 Status: The Rust game frame gathers each local player's pose and submits
 its opaque weapon, arm and body parts to the graph. Part of stage 2
 ([native-objects.md](native-objects.md)).
-Code: `crates/rewrites/render-bridge/src/native_first_person.rs` (`frame_prepare`, `frame_draw`), `crates/extensions/game/src/native_first_person_glue.rs`, `native_first_person_load.rs`, `crates/rewrites/engine/src/render/light_gather/{first_person_items,first_person_effects}.rs`. Tests: `crates/rewrites/render-bridge/tests/native_first_person.rs`, `crates/rewrites/engine/tests/light_gather_differential.rs`.
+Code: `crates/rewrites/render-bridge/src/native_first_person.rs` (`frame_prepare`, `frame_draw`), `crates/extensions/game-render/src/native_first_person_glue.rs`, `native_first_person_load.rs`, `crates/rewrites/engine/src/render/light_gather/{first_person_items,first_person_effects}.rs`. Tests: `crates/rewrites/render-bridge/tests/native_first_person.rs`, `crates/rewrites/engine/tests/light_gather_differential.rs`.
 Switch: `impl.render.native` (on), listed in [switches.md](../../../runtime/switches.md).
 
 | Piece | Value |

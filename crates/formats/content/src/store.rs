@@ -34,6 +34,11 @@ pub fn default_data_root() -> PathBuf {
     host_dirs::data().map_or_else(|| std::env::temp_dir().join("h2boot-data"), |b| b.join("data"))
 }
 
+/// The tag store of a data root, `<data>/tags`: Studio's default `tags_root`.
+pub fn tags_root(data_root: &Path) -> PathBuf {
+    data_root.join("tags")
+}
+
 /// `<data>/maps`.
 pub fn maps_dir(data_root: &Path) -> PathBuf {
     data_root.join(MAPS_DIR)

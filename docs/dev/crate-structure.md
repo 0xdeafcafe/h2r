@@ -68,13 +68,14 @@ new crate. Core uses no leaf, a leaf uses core and, among leaves, only
 `h1`→`render`, `forge`→`rules`, `theater`→`rules` and `theater`→`forge`;
 the top crate uses anything.
 
-Leaf crates so far, each a pure move of the modules the table gives it, with a
+The leaf crates, each a pure move of the modules the table gives it, with a
 private `use game_core::*;` at its root and a `pub use` in the `game` façade:
 
 | Crate | Holds |
 |---|---|
 | `game-vr` | the headset: head pose and eye stream, hand aim, grip and interact hooks, VR capture |
-| `game-h1` | Halo 1: command atoms, conversations, flags, glow, lightning, particle physics, recordings, squads, HUD text (`h1_script_builtins` waits in `game` for `game-render`) |
+| `game-render` | the render glue (`render_glue`, `scene_glue`, the `native_*` and `render_*` modules), HUD and overlay draws, the loading screen, relighting, the live instances' draws, the VR grip, VR tuning and sky clouds packages, the flare store, `h1_cinematics` and the debug views |
+| `game-h1` | Halo 1: command atoms, conversations, flags, glow, lightning, particle physics, recordings, squads, HUD text and the script builtins, which call `h1_cinematics` through a second private glob over `game-render` |
 | `game-superbounce` | the Superbounce mode, the Pogo Stick, the practice bot and teabag |
 | `game-rules` | the rules script runtime, the Firefight host, `actor_net` and `objective_hud`; `game` takes it behind its `rules` feature |
 | `game-forge` | the `forge_*` modules and `monitor_model`; it reads `game-rules` through a second private glob |
@@ -117,6 +118,36 @@ re-exports it as `origin`). `frame_sink.rs` is where the render glue reads a
 frame's readback and the presents begin a capture check: the frame writer
 puts itself in at `registration::register_frame_sink`, and with none in there
 is no consumer.
+
+### The `cli` split
+
+The `h2` bin keeps the commands that need `boot` or the game and dispatches
+the rest to six command crates beside it, none of which depends on `boot` or
+`game`. Each names the lower ones and `cli-common` through private globs, so
+`crate::default_disc` and `crate::live_cmd` resolve as they did in the bin;
+`main.rs` names a module it dispatches to with `use cmd_live::live_cmd;`.
+
+```text
+cli (bin: play, boot, sim, graph, completion, …) ──► boot ──► game
+ │
+ ├► cmd-dev ─► cmd-drive ─► cmd-live ─► cmd-h1 ─► cmd
+ └► cmd-host ────────────────────────────────────► cmd
+```
+
+| Crate | Holds |
+|---|---|
+| `cmd` | bitmap export, play sessions, the tunnel, the web build, the Live account store |
+| `cmd-h1` | `h2 h1` and the Halo 1 import |
+| `cmd-host` | the dedicated-host supervisor and the server's map |
+| `cmd-live` | `h2 live`, the Map Pack, lighting and forge looks |
+| `cmd-drive` | the bots and co-op drives, tests and verdicts, `follow`, `watch` |
+| `cmd-dev` | `h2 agent`, emit output, films, the lab, lockstep, memory, movies, parity, the store |
+
+The game reaches a command crate only through what the bin hands it: the
+Map Pack bases `live_mod_capture` installs over are `MAP_BASES`, filled in
+`main`. Tests that read what an import installed (`h1_import_tests.rs`)
+take `boot` as a dev-dependency. `build.rs` reads every command crate's
+usage tables for shell completion.
 
 ### W3. The Halo 1 merge
 

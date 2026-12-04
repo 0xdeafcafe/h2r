@@ -1,7 +1,7 @@
 # Native fog
 
 Status: Built. The quad has not been seen in a run.
-Code: `crates/rewrites/render-bridge/src/native_fog_quad.rs` (`draw_view`), `crates/rewrites/engine/src/planar_fog.rs` (`setup`, `draws`, `fan_rect`, `quad_in`, `other_in`), `crates/rewrites/native-render/src/fog_quad.rs` (`FogQuadDraw`, `FogOtherDraw`, `FogQuadGpu`), `crates/extensions/game/src/native_fog_quad_glue.rs` (the host). Tests: in those files.
+Code: `crates/rewrites/render-bridge/src/native_fog_quad.rs` (`draw_view`), `crates/rewrites/engine/src/planar_fog.rs` (`setup`, `draws`, `fan_rect`, `quad_in`, `other_in`), `crates/rewrites/native-render/src/fog_quad.rs` (`FogQuadDraw`, `FogOtherDraw`, `FogQuadGpu`), `crates/extensions/game-render/src/native_fog_quad_glue.rs` (the host). Tests: in those files.
 
 `one_frame` draws the planar fog in two parts: the screen quad of `0x00025d50` and the layer-16 materials ([native-water-fog.md](../rewrites/native-render/world/native-water-fog.md)). The quad is the atmosphere's haze: the view's fog block colour (`[0x004857a8]`) at its density (`[0x004857b4]`) blended over the finished world, so far geometry fades into it. A view without the quad draws crisp, dark distance.
 

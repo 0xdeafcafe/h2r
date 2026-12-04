@@ -27,7 +27,7 @@ work: `--tunnel`, `--tunnel-name NAME` for `--live-tunnel-name`,
 `--hostname HOST` for `--live-tunnel-url https://HOST`. The URL must be
 `https://HOST` with no port and no path beyond `/`.
 
-Implemented in `crates/apps/cli/src/tunnel.rs` (flags in `live_cmd.rs`,
+Implemented in `crates/apps/cmd/src/tunnel.rs` (flags in `live_cmd.rs`,
 `play_live.rs`); the server side is `crates/live/live-server/src/public.rs`.
 
 ## Quick tunnel (`--tunnel`)

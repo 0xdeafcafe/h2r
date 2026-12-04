@@ -78,7 +78,7 @@ fn the_json_has_the_schema_the_script_reads() {
     // A record of bytes names its size before its options, and one declared
     // with no fields yet (sim-ai's skeleton records) is that size, opaque.
     let named = |n: &str| k.structs.iter().find(|s| s.name == n).unwrap_or_else(|| panic!("{n}"));
-    assert_eq!((named("Clump").size, named("Clump").fields.len()), (0x50, 8));
+    assert_eq!((named("Clump").size, named("Clump").fields.len()), (0x50, 19));
     assert_eq!((named("DialogueGlobals").size, named("DialogueGlobals").fields.len()), (0xfb8, 0));
     // Every other struct has fields.
     let empty: Vec<_> = k

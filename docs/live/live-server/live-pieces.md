@@ -18,7 +18,7 @@
 
 ### 4.2 CLI
 
-Implemented (crates/apps/cli/src/live_cmd.rs, live_accounts.rs, live_query.rs,
+Implemented (crates/apps/cmd-live/src/live_cmd.rs, live_accounts.rs, live_query.rs,
 play_live.rs; `h2 live --help` has every flag):
 
 `h2 live --help` lists every flag.
@@ -169,7 +169,7 @@ points at a build of your own and skips this.
 
 `h2 live friend add|accept|decline|remove|list` act as a local account
 (`--as GAMERTAG`): each writes a signed friend event on that account's
-stream (`crates/apps/cli/src/live_cmd.rs`, `friend`).
+stream (`crates/apps/cmd-live/src/live_cmd.rs`, `friend`).
 
 #### Game art
 

@@ -429,7 +429,7 @@ commits) is another merge hot spot.
 
 31% of commits are merges. The most-changed files are `Cargo.lock` (270),
 `boot/src/lib.rs` (242), `docs/rewrites/native-render/native-renderer.md` (169),
-`cli/src/h1_import.rs` (145), `engine/src/points.rs` (123),
+`cmd-h1/src/h1_import.rs` (145), `engine/src/points.rs` (123),
 `d3d/src/device.rs` (121, and 6,657 lines), `cli/src/main.rs` (111),
 `boot/src/registration.rs` (67). Apart from the two real hot files, these
 are lists that every lane appends to. There are 14 commits whose subject

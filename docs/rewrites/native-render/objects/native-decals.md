@@ -1,7 +1,7 @@
 # Native decals
 
 Status: Built. All seven decal modes are admitted through `d3d::DrawAdmission`; pixel parity with D3D is not verified.
-Code: `crates/rewrites/render-bridge/src/decal_pool.rs` (creation), `crates/rewrites/render-bridge/src/native_decals.rs`, `crates/extensions/game/src/native_decals_glue.rs`, `crates/rewrites/native-render/src/decal.rs`, `decal_gpu.rs`. Tests: `crates/rewrites/render-bridge/tests/native_defaults.rs` (switch), `crates/rewrites/native-render/tests/decals_gpu.rs`.
+Code: `crates/rewrites/render-bridge/src/decal_pool.rs` (creation), `crates/rewrites/render-bridge/src/native_decals.rs`, `crates/extensions/game-render/src/native_decals_glue.rs`, `crates/rewrites/native-render/src/decal.rs`, `decal_gpu.rs`. Tests: `crates/rewrites/render-bridge/tests/native_defaults.rs` (switch), `crates/rewrites/native-render/tests/decals_gpu.rs`.
 Switch: `impl.render.native` (on), listed in [switches.md](../../../runtime/switches.md).
 
 The guest keeps the decal array and the wrapper's state. Where the guest callback runs, it keeps the per-record texture binds and duplicate markers and the stage replaces only the resolved `D3DDevice_DrawVertices` packet of each record; where the callback is cut, Rust walks it, writes its markers and draws each record from its mode's template ([retire-d3d-decals.md](../../../graphics/retire-d3d-decals.md)). Addresses and offsets below are research points from the guest code (**Code**, `h2 disasm`), not game data. Part of [native-renderer.md](../native-renderer.md).
@@ -10,7 +10,7 @@ The guest keeps the decal array and the wrapper's state. Where the guest callbac
 |---|---|
 | decal array, wrapper state, final solid-offset reset | guest |
 | texture binds, duplicate markers | none: the callback returns without its body ([retire-d3d-decals.md](../../../graphics/retire-d3d-decals.md)) |
-| the draw of each record | native stage from the scene's `DecalItem`s (`game/src/native_decals_glue.rs`) |
+| the draw of each record | native stage from the scene's `DecalItem`s (`game-render/src/native_decals_glue.rs`) |
 | modes 0 to 6 | one admission each; depth, bias and blend per [Effective render state](#effective-render-state) |
 
 ```mermaid
@@ -173,7 +173,7 @@ duplicate marker and runs the wrapper's final solid-offset reset.
 | `native-render/src/decal.rs` | shared mode, vertex and quad rules |
 | `native-render/src/decal_gpu.rs` | translation and encoding |
 | `render-bridge/src/native_decals.rs` | callback scope and tallies |
-| `game/src/native_decals_glue.rs` | resolved-draw admission |
+| `game-render/src/native_decals_glue.rs` | resolved-draw admission |
 
 All seven modes, with their depth, bias and blend configurations, are implemented. The vertex program, all 192 vertex constants, all 16 attribute defaults and the live 60-word combiner (including `PSTEXTUREMODES` and the final-combiner latch) come from the resolved draw and go through the shared NV2A compiler. Records and quad lists keep their order.
 

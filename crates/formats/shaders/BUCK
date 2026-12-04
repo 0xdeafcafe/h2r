@@ -70,6 +70,30 @@ workspace_test(
 )
 
 workspace_test(
+    name = "bicubic",
+    crate = "bicubic",
+    crate_root = "crates/formats/shaders/tests/bicubic.rs",
+    description = "Xbox (NV2A) vertex microcode and register-combiner translation to WGSL",
+    features = [],
+    manifest = "crates/formats/shaders",
+    package = "shaders",
+    tree = ":test-tree",
+    version = "0.1.0",
+    deps = [
+        "//crates/platform/gfx:gfx",
+        "//third-party/rust:bytemuck",
+        "//third-party/rust:naga",
+        "//third-party/rust:pollster",
+        "//third-party/rust:serde",
+        "//third-party/rust:serde_json",
+        "//third-party/rust:sha2-0_10",
+        "//third-party/rust:thiserror",
+        "//third-party/rust:wgpu",
+        ":shaders",
+    ],
+)
+
+workspace_test(
     name = "corpus",
     crate = "corpus",
     crate_root = "crates/formats/shaders/tests/corpus.rs",
@@ -97,6 +121,30 @@ workspace_test(
     name = "gpu",
     crate = "gpu",
     crate_root = "crates/formats/shaders/tests/gpu.rs",
+    description = "Xbox (NV2A) vertex microcode and register-combiner translation to WGSL",
+    features = [],
+    manifest = "crates/formats/shaders",
+    package = "shaders",
+    tree = ":test-tree",
+    version = "0.1.0",
+    deps = [
+        "//crates/platform/gfx:gfx",
+        "//third-party/rust:bytemuck",
+        "//third-party/rust:naga",
+        "//third-party/rust:pollster",
+        "//third-party/rust:serde",
+        "//third-party/rust:serde_json",
+        "//third-party/rust:sha2-0_10",
+        "//third-party/rust:thiserror",
+        "//third-party/rust:wgpu",
+        ":shaders",
+    ],
+)
+
+workspace_test(
+    name = "layered",
+    crate = "layered",
+    crate_root = "crates/formats/shaders/tests/layered.rs",
     description = "Xbox (NV2A) vertex microcode and register-combiner translation to WGSL",
     features = [],
     manifest = "crates/formats/shaders",

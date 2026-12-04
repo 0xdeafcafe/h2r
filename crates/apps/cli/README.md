@@ -8,14 +8,11 @@ The `h2` binary: building and running the game, the importers, the agent client,
 
 ## Layout
 
-- `src/main.rs`: the command table.
+- `src/main.rs`: the command table; it names each command crate's module with a `use`.
 - `src/tools.rs`: the commands `h2-tools` runs, and running it.
-- `src/play_cmd*`, `src/boot_cmd.rs`, `src/host_cmd*`, `src/theater_cmd.rs`: running the game.
-- `src/agent_*.rs`: the agent API client (`h2 agent`).
-- `src/sim_cmd*`, `src/lab/`, `src/bots_*`, `src/coop_*`: simulation, the bench lab, bot and co-op drivers.
-- `src/h1_*`, `src/maps.rs` (`h2 maps install`), `src/mappack_cmd.rs`: Halo 1 import and map packs.
-- `src/live_*.rs`: Live service commands.
-- `src/emit_cache.rs`, `src/emit_output.rs`: the build and emit output.
+- `src/play_cmd*`, `src/boot_cmd.rs`, `src/theater_cmd.rs`, `src/sim_cmd*`: running the game and the simulation.
+- `src/graph/`, `src/ghidra.rs`, `src/port.rs`, `src/fonts.rs`, `src/completion.rs`: the commands that need `boot` or the game, and shell completion (`build.rs` reads every command crate's usage tables).
+- The rest live in the command crates beside it: `cmd`, `cmd-h1`, `cmd-host`, `cmd-live`, `cmd-drive` and `cmd-dev`, none of which depends on `boot` or `game`.
 
 ## Features
 

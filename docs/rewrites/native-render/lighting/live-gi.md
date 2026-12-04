@@ -1,7 +1,7 @@
 # Live GI: the bounce computed every frame
 
 Status: Partly built. G0's census and G1 (the offline transport, CPU solve, fit, fill and report) have implementations and unit tests on invented rooms, not yet run; `gilab` and G0's M3 numbers are not built, and no runtime slice (G2 on) is. The checkpoint has not been run.
-Code: `crates/tools/light-bake/src/` (`transport.rs` the trace and products, `bvh.rs`, `solve.rs` the CPU solve, `fit.rs` calibration and fill, `cache.rs` the file), `crates/apps/cli/src/lighting/gi/` (`disc.rs` the BSP's inputs, `bake.rs` the verb), `crates/apps/cli/src/lighting/solver/gi_inputs.rs` (receivers), `solver/scene.rs` (`gi_geometry`), `solver/lamp.rs` (`baked`), the census in `crates/apps/cli/src/lighting/census.rs`. Tests: `light-bake/src/tests.rs`, and the unit tests in `light-bake/src/bvh.rs`, `light-bake/src/transport.rs`, `gi/disc.rs` and `census.rs`.
+Code: `crates/tools/light-bake/src/` (`transport.rs` the trace and products, `bvh.rs`, `solve.rs` the CPU solve, `fit.rs` calibration and fill, `cache.rs` the file), `crates/apps/cmd-live/src/lighting/gi/` (`disc.rs` the BSP's inputs, `bake.rs` the verb), `crates/apps/cmd-live/src/lighting/solver/gi_inputs.rs` (receivers), `solver/scene.rs` (`gi_geometry`), `solver/lamp.rs` (`baked`), the census in `crates/apps/cmd-live/src/lighting/census.rs`. Tests: `light-bake/src/tests.rs`, and the unit tests in `light-bake/src/bvh.rs`, `light-bake/src/transport.rs`, `gi/disc.rs` and `census.rs`.
 Switch: none. It is what the `dynamic` value of the Lighting row (`H2_LIGHTING`, listed in [switches.md](../../../runtime/switches.md)) computes for indirect light.
 
 The indirect light of the opt-in `dynamic` lighting mode, solved every

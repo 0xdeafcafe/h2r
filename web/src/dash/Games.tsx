@@ -23,7 +23,7 @@ import { ROOMS, STATS_ROOT } from "../routes";
  *  app's route (ROOMS, src/routes.ts). */
 export const PLAY_URL = ROOMS[0];
 
-/** The disc's own pictures (crates/apps/cli/src/live_art.rs `TITLE_IMAGES`): the
+/** The disc's own pictures (crates/apps/cmd-live/src/live_art.rs `TITLE_IMAGES`): the
  *  game's tile and the picture of a save without one of its own. Null
  *  without the server's game art; the screen then draws its own. */
 export const TITLE_IMAGE = "title/image";

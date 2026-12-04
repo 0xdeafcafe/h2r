@@ -99,7 +99,7 @@ A badge's picture is its kind's picture from Halo 2's own menus
 (`GamesItem.art`, set from `GLYPH_ART` in `web/src/dash/gamesModel.ts`): the
 line drawings the main menu map's screens show beside their lists. The
 server's game art carries them, extracted from the owner's own disc by `h2
-live assets extract` (`MENU_PICTURES` in `crates/apps/cli/src/live_art.rs`,
+live assets extract` (`MENU_PICTURES` in `crates/apps/cmd-live/src/live_art.rs`,
 the keys in [live-api-details.md](../../live-server/api/live-api-details.md#optional-game-art));
 none is in the repo, and the dashboard reads them with `gameImage`.
 

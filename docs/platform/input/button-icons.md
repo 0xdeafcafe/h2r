@@ -275,7 +275,7 @@ original function runs.
 
 The native text path has no guest lookup to hook. Menu and HUD strings are
 laid out and drawn from the fonts' records (`MenuText`,
-`crates/extensions/game/src/hud_overlay/menu_text.rs`), so it asks
+`crates/extensions/game-render/src/hud_overlay/menu_text.rs`), so it asks
 `icons::shown_unit_now` for each unit: a button's unit becomes the showing
 set's before the record (advance, size) and the glyph are looked up, and the
 page holds that unit's glyph. The string is checked as the game wrote it. The

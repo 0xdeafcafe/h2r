@@ -8,18 +8,17 @@ The façade over `game-core` and the leaf crates: `pub use game_core::*`, plus r
 
 ## Layout
 
-- `src/lib.rs`: the feature list and `RunOpts`.
-- Screens: `src/*_screen.rs`, `src/skulls*.rs`, `src/campaign_*`, `src/mods_screen/`, `src/pause_menu/`, `src/theater_ui/`.
-- Glue to a subsystem: `src/*_glue.rs` (`d3d`, `dsound`, `xapi`, `hot`, `live`, `lockstep`, `sim`, `snapshot`, `voice` and the `native_*` renderer layers).
-- Halo 1 in the game: `src/h1_*`.
-- Co-op, bots and hosting: `src/coop_*`, `src/bot_glue/`, `src/host_lobby/`.
-- `src/test_maps/`: maps built from recipes for `maps.test.*`.
+- `src/lib.rs`: `pub use` of `game-core` and every leaf crate (`game-vr`, `game-render`, `game-h1`, `game-superbounce`, `game-rules`, `game-forge`, `game-theater`), so `game::x` names any of their modules.
+- `src/registration.rs` and `src/registration/`: the feature registration boot and the browser share; `src/plan.rs`: the browser's plan over it.
+- `src/agent_methods.rs`, `src/agent_route.rs`: the agent's method dispatch.
+- `src/guest_calls.rs`, `src/snapshot_probe.rs`, `src/mixer_meter.rs`: the modules that enumerate every leaf.
+- `src/core_whole_game_tests/`, `src/medal_announcer_tests.rs`: core tests that need the leaves registered.
 
 ## Features
 
 - `default` = `gpu`, `movie-playback`, `local-io`, `test-maps`.
 - `desktop-runtime`: the desktop pieces of `recomp` and `render-bridge`.
-- `gpu`: wgpu back ends and the native renderer glue.
+- `gpu`: wgpu back ends and the native renderer glue (`game-render`'s `gpu`).
 - `movie-playback`: Bink movie playback.
 - `local-io`: host audio and voice.
 - `perf`: the sampling profiler.

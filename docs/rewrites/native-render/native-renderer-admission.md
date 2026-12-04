@@ -48,7 +48,7 @@ through to the original D3D draw.
 
 The decal callback at `0x00044040` owns list order, duplicate stamps, bitmap
 selection and attribute defaults. Each array draw enters
-`crates/extensions/game/src/native_decals_glue.rs` once through
+`crates/extensions/game-render/src/native_decals_glue.rs` once through
 `DrawAdmission`. An admitted packet uses the live depth comparison and write
 state, the resolved W clip and polygon offset, and the live sampler's border
 addressing. Reference and display copies select their own vertex constants,

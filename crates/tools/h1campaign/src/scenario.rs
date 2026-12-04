@@ -2371,6 +2371,13 @@ fn reference_group(group: h1map::Group) -> FourCC {
     FourCC(match &g {
         b"antr" => *b"jmad",
         b"mod2" | b"mode" => *b"mode",
+        // A shader stored as it is keeps its group (`h1convert::h1_shaders`).
+        b"senv" | b"soso" | b"sotr" | b"schi" | b"scex" | b"swat" | b"sgla" | b"smet"
+        | b"spla"
+            if h1convert::h1_shaders::is_native(&g) =>
+        {
+            g
+        }
         b"shdr" | b"senv" | b"soso" | b"sotr" | b"schi" | b"scex" | b"swat" | b"sgla"
         | b"smet" | b"spla" => *b"shad",
         _ => g,

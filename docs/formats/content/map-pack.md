@@ -6,7 +6,7 @@ To install it: put the map pack ISO next to `halo2.iso` as `mappack.iso`.
 Status: Partly built. `h2 import-mappack` and the automatic install are
 built; playing the maps in the game on 1.0 is open ([Not verified](#not-verified)),
 and running the title update is design only.
-Code: `crates/apps/cli/src/mappack_cmd.rs` (`h2 import-mappack`), `crates/formats/content/src/patch_lvl.rs` (`v2_from_v3`), `crates/runtime/kernel/src/content.rs` (`sign`). Tests: `mappack_cmd::tests`, `crates/runtime/kernel/tests/misc.rs`, `crates/runtime/vfs/tests/storage.rs`.
+Code: `crates/apps/cmd-live/src/mappack_cmd.rs` (`h2 import-mappack`), `crates/formats/content/src/patch_lvl.rs` (`v2_from_v3`), `crates/runtime/kernel/src/content.rs` (`sign`). Tests: `mappack_cmd::tests`, `crates/runtime/kernel/tests/misc.rs`, `crates/runtime/vfs/tests/storage.rs`.
 Switch: `H2_MAPPACK` (on) and `--no-mappack`, listed in [switches.md](../../runtime/switches.md).
 
 `h2 import-mappack` installs the nine maps as nine content packages, one
@@ -178,7 +178,7 @@ version, the ISO's size, its modification time and the base disc's
 certificate version. Each map must have a verified store marker and its
 retail content package. Replacing the ISO, changing the game disc
 version, or clearing the store's map records triggers conversion. A stamp with another format version
-(`STAMP_VERSION` in `crates/apps/cli/src/mappack_cmd.rs`) also installs again.
+(`STAMP_VERSION` in `crates/apps/cmd-live/src/mappack_cmd.rs`) also installs again.
 The current format signs `ContentMeta.xbx` and installs one package per
 map with our own `patch.lvl`; it removes disc-shaped packages from an
 older format, whose `patch.lvl` would take over the Lockout slot (8.5).

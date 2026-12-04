@@ -1,16 +1,17 @@
 //! Halo 1 in our additions to the game: the converted maps' command atoms, conversations,
 //! flags, glow, lightning, particle physics, recordings, squads, sound promotion and HUD
-//! text. It sits above `game-core` and below `game`, which re-exports it.
-//! (`h1_script_builtins` stays in `game` until `game-render` exists: it calls
-//! `h1_cinematics`.)
+//! text, and the script builtins. It sits above `game-core` and `game-render` (the builtins
+//! call `h1_cinematics`) and below `game`, which re-exports it.
 //!
-//! The core's modules answer to `crate::x` here through a private glob, so a Halo 1 module
+//! The core's and the render crate's modules answer to `crate::x` here through private globs, so a Halo 1 module
 //! names them as it did inside `game`.
 #![recursion_limit = "256"]
 
 use game_core::*;
+use game_render::*;
 
 pub mod h1_recordings;
+pub mod h1_script_builtins;
 pub mod h1_conversation;
 pub mod h1_particle_physics;
 pub mod h1_flag;

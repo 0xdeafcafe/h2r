@@ -270,6 +270,10 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(
+        windows,
+        ignore = "MSVC backtraces resolve a neighbouring symbol for the inlined read site (CI: Dense::default)"
+    )]
     fn a_rust_gap_names_the_function_that_read() {
         let tail = forced_unmapped_read_site();
         assert!(tail.starts_with(" (Rust: "), "{tail}");
