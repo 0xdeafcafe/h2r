@@ -102,7 +102,7 @@ pub struct TickPart {
 }
 
 /// Where the simulation's side of each tick mark comes from: the game's
-/// tick ledger and counters (`game::agent_glue`), a list in tests.
+/// tick ledger and counters (`game::agent_methods`), a list in tests.
 pub trait TickSimSource: Send {
     /// What changed since the last call; the first call starts from now.
     fn take(&mut self) -> Option<TickSim>;

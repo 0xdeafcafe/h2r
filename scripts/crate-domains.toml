@@ -132,7 +132,7 @@ until = "hud-edit's render module (Art, Fonts, sprite_at: the map's bitmaps and 
 [[exception]]
 from = "game"
 to = "perf"
-until = "the sampler is a hook boot installs: sampling.rs reaches the profiler behind `perf`, and agent_glue answers profile.sample.* with it"
+until = "the sampler is a hook boot installs: sampling.rs reaches the profiler behind `perf`, and agent_methods answers profile.sample.* with it"
 
 [[exception]]
 from = "workspace"

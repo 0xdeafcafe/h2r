@@ -9,7 +9,7 @@ The checks the native renderer's slices gate on
 methods; types in `crates/extensions/agent-proto/src/render.rs` and
 `crates/extensions/agent-proto/src/sim/hashes.rs`, logic in
 `crates/extensions/agent/src/compare.rs`, `crates/extensions/agent/src/render.rs` and
-`crates/extensions/agent/src/sim/hashes.rs`, host glue in boot's `agent_glue`,
+`crates/extensions/agent/src/sim/hashes.rs`, host glue in `game::agent_methods`,
 `agent_frames`, `d3d_diag`, `d3d_glue` and `scene_glue`. Tested in
 `crates/extensions/agent` over synthetic images, the frame recorder's rig and the
 sim report's tally.

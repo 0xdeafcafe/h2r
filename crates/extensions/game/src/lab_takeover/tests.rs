@@ -114,7 +114,12 @@ fn an_expired_dialog_cannot_grant_consent_and_clears_on_close() {
 
 #[test]
 fn agent_takeover_round_trip() {
-    let glue = crate::agent_glue::AgentGlue::local();
+    // The handle with the takeover's info alone, as `agent_methods::local`
+    // makes it with the host methods too.
+    let agent = agent::Agent::new();
+    add_info(&agent, false);
+    agent.set_no_tick_hook();
+    let glue = crate::agent_glue::AgentGlue::from_parts(agent, None, Vec::new());
     let dialog = Arc::new(Dialog::default());
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
     let conn = glue.agent.connect(tx);

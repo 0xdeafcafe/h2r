@@ -194,7 +194,7 @@ update's `result` (`3` while active), and the arbitration state and result.
 `result` `2` is a started match. Any other value but `3` sends the party
 back to its lobby with the title's matchmaking failure, and the game logs
 `live: matchmaking ended with result R: <reason> (arbitration state S,
-result A)` once, from `game::agent_glue::matchmaking::result_reason`:
+result A)` once, from `game::agent_methods::matchmaking::result_reason`:
 
 | `result` | set by | meaning |
 |---|---|---|
@@ -215,7 +215,7 @@ membership. Peers list their map, selected hopper and arbitration status
 and whether they are phantoms. Unavailable readings are null. The
 history contains no exchange keys, names or player IDs.
 
-`game::agent_glue::matchmaking` samples the lifecycle at `RENDER_FRAME`,
+`game::agent_methods::matchmaking` samples the lifecycle at `RENDER_FRAME`,
 the matchmaking result after `0x706f0`, and the target before the key
 cleanup at `0x5fb60`. The hosting update `0x71730` compares the target's
 player and roster counts and IDs at `0x71982` before checking map and

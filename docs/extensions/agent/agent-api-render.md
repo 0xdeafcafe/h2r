@@ -61,7 +61,7 @@ h2 agent profile.entries '{"ranges":[["0x337000","0x388000"]]}'   # the network 
   biggest phase. These are what the counters show, not a proof.
 - **Simulation in a spike.** Each spike also has `sim`, the game ticks
   that ended inside the frame, when the host reports them (the game does:
-  `game::agent_glue`, `TickSims`; `agent::TickSimSource`):
+  `game::agent_methods`, `TickSims`; `agent::TickSimSource`):
   `ticks` and `tick_ms`, the tick bodies' time from the tick driver's
   ledger (as `sim.ledger` reads it); `trips`, the runner's trips in the
   frame (`profile.trips`' trip kinds summed: transfers that came back to
@@ -272,7 +272,7 @@ h2 agent profile.entries '{"ranges":[["0x337000","0x388000"]]}'   # the network 
 - **Store seams.** `profile.stores {top, reset}` answers what each store
   seam cost since the process started or the last `reset: true` (which
   then starts from zero; `engine::store_stats`, answered by
-  `game::agent_glue`). A seam is a place where a store crosses between the
+  `game::agent_methods`). A seam is a place where a store crosses between the
   guest's memory and the Rust side. Each has `name`, `dir` (`read`, a whole
   import; `watched`, a read over a write watch; `write`, a scatter),
   `calls`, `ms` and `us_per_call`; `seams` lists the `top` (20 by default,

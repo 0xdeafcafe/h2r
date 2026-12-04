@@ -1,7 +1,7 @@
 //! `probe.*`: tick-boundary behaviour measurements (docs/extensions/agent/agent-api.md,
 //! "probe"; docs/extensions/h1-runtime/parity.md).
 //! Wire types only. Game methods: `session.methods` lists them where the
-//! game registered them (`game::agent_glue`).
+//! game registered them (`game::agent_methods`).
 
 use serde::{Deserialize, Serialize};
 
