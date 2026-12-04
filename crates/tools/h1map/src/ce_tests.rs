@@ -1,7 +1,8 @@
 //! Custom Edition maps: invented maps and resource maps built in memory,
 //! and `#[ignore]`d walks of the owner's maps in `$H1_CE_DIR`
-//! (`bloodgulch.map`, `dangercanyon.map` and the shared `bitmaps.map`,
-//! `sounds.map`, `loc.map`).
+//! (the PC-exclusive `dangercanyon.map` and `timberland.map`, and the
+//! shared `bitmaps.map`, `sounds.map`, `loc.map`). `bloodgulch.map` is not
+//! used: it is also a Halo 1 retail map.
 
 use crate::bitmap::*;
 use crate::testing::*;
@@ -392,8 +393,8 @@ fn walk(name: &str) {
 
 #[test]
 #[ignore = "needs the Custom Edition maps in $H1_CE_DIR"]
-fn bloodgulch_reads_every_tag_pixel_and_permutation() {
-    walk("bloodgulch.map");
+fn timberland_reads_every_tag_pixel_and_permutation() {
+    walk("timberland.map");
 }
 
 #[test]
@@ -406,7 +407,7 @@ fn dangercanyon_reads_every_tag_pixel_and_permutation() {
 #[ignore = "needs the Custom Edition maps in $H1_CE_DIR"]
 fn the_resource_maps_name_the_tags_that_point_into_them() {
     let dir = ce_dir();
-    let m = H1Map::open(dir.join("bloodgulch.map")).unwrap();
+    let m = H1Map::open(dir.join("dangercanyon.map")).unwrap();
     for t in m.tags().iter().filter(|t| t.resource.is_some()) {
         let kind = ResourceKind::of_group(t.group).unwrap();
         let map = m.resources().get(kind).unwrap();

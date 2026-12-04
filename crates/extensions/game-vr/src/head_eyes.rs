@@ -200,19 +200,19 @@ static CLIENTS: AtomicUsize = AtomicUsize::new(0);
 /// The encoder failed to start and will not retry.
 static BROKEN: AtomicBool = AtomicBool::new(false);
 
-/// The stream's rate at the headset's recommended eye (VR Resolution 100):
-/// two 2064x2208 eyes at 72 fps, under the 150 the encoder bench held
+/// The stream's rate at the default VR Resolution (125): two 2580x2760
+/// eyes at 72 fps, the 150 the encoder bench held
 /// (docs/extensions/game/notes/2026-12-02-immersive-encoder-bench.md) and
 /// the Quest decoder's 160.
-pub const DEFAULT_IMMERSIVE_MBPS: u32 = 100;
+pub const DEFAULT_IMMERSIVE_MBPS: u32 = 150;
 /// The least and most the default takes when the VR Resolution row moves.
 const MIN_DEFAULT_MBPS: u32 = 40;
 const MAX_DEFAULT_MBPS: u32 = 150;
 
 /// The default rate at a VR Resolution of `percent`: [`DEFAULT_IMMERSIVE_MBPS`]
-/// scaled by the pixels (the percentage squared), within 40 and 150.
+/// scaled by the pixels (the percentage over the default's, squared), within 40 and 150.
 pub fn default_mbps_at(percent: u32) -> u32 {
-    (DEFAULT_IMMERSIVE_MBPS * percent * percent / 10_000).clamp(MIN_DEFAULT_MBPS, MAX_DEFAULT_MBPS)
+    (DEFAULT_IMMERSIVE_MBPS * percent * percent / (frame_types::vr_resolution::DEFAULT * frame_types::vr_resolution::DEFAULT)).clamp(MIN_DEFAULT_MBPS, MAX_DEFAULT_MBPS)
 }
 
 /// The default rate for the VR Resolution in force.
@@ -2106,8 +2106,8 @@ mod encoder {
             assert_eq!(arg_after(&args, "-max_ref_frames"), "1");
             assert_eq!(arg_after(&args, "-g"), "72");
             assert_eq!(arg_after(&args, "-flags"), "+low_delay");
-            assert_eq!(arg_after(&args, "-b:v"), "100M");
-            assert_eq!([crate::head_eyes::default_mbps_at(50), crate::head_eyes::default_mbps_at(100), crate::head_eyes::default_mbps_at(125)], [40, 100, 150]);
+            assert_eq!(arg_after(&args, "-b:v"), "150M");
+            assert_eq!([crate::head_eyes::default_mbps_at(50), crate::head_eyes::default_mbps_at(100), crate::head_eyes::default_mbps_at(125)], [40, 96, 150]);
             let adaptive = immersive_args((4096, 2304), 45);
             assert_eq!(arg_after(&adaptive, "-b:v"), "45M");
             assert!(!args.contains(&"-level".to_owned()), "VideoToolbox picks the HEVC level");
