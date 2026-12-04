@@ -705,6 +705,7 @@ impl App {
     /// The tree changed: the Index is read again.
     pub fn invalidate_index(&mut self) {
         self.graph = GraphState::default();
+        self.patch_state.forget();
     }
 
     /// Pick up a finished Index job.

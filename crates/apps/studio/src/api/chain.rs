@@ -35,18 +35,20 @@ pub(super) fn link_json(i: usize, l: &Link, ix: Option<&Index>) -> Value {
 }
 
 /// The bench in front: its link and its edit strip.
-fn bench_json(app: &App, ix: Option<&Index>) -> Value {
-    let chain = &app.frame.chain;
-    match (chain.cursor, chain.current()) {
-        (Some(i), Some(l)) => {
-            let mut v = link_json(i, l, ix);
-            v["edit_strip"] =
-                frame::edit_strip(&l.address, ix, &l.scope, app.edit_target().as_deref())
-                    .unwrap_or(Value::Null);
-            v
-        }
-        _ => Value::Null,
-    }
+fn bench_json(app: &mut App, ix: Option<&Index>) -> Value {
+    let (Some(i), Some(l)) = (app.frame.chain.cursor, app.frame.chain.current().cloned()) else {
+        return Value::Null;
+    };
+    let package = app.patch_package(None);
+    let edited = match &l.address {
+        Address::Tag { key, .. } => app.edited_for(&::workspace::edits::key_text(key), &package),
+        _ => frame::Edited::default(),
+    };
+    let mut v = link_json(i, &l, ix);
+    v["chip"] = frame::chip_with(&l.address, ix, edited.changed_by(&package));
+    v["edit_strip"] =
+        frame::edit_strip_with(&l.address, ix, &l.scope, Some(&package), &edited).unwrap_or(Value::Null);
+    v
 }
 
 /// The Index when it is ready; never starts a wait.
@@ -64,13 +66,15 @@ fn get(app: &mut App) -> Value {
         .enumerate()
         .map(|(i, l)| link_json(i, l, ix))
         .collect();
+    let (cursor, can_back, can_forward) = (chain.cursor, chain.can_back(), chain.can_forward());
+    let bench = bench_json(app, ix);
     json!({
         "here": {"map": app.loaded_map()},
         "links": links,
-        "cursor": chain.cursor,
-        "bench": bench_json(app, ix),
-        "can_back": chain.can_back(),
-        "can_forward": chain.can_forward(),
+        "cursor": cursor,
+        "bench": bench,
+        "can_back": can_back,
+        "can_forward": can_forward,
         "global": {
             "edit_target": app.edit_target(),
             // Edits with no package chosen go to `scratch`.

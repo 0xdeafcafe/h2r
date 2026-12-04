@@ -301,7 +301,6 @@ pub const TABLE: &[Shortcut] = &[
     panel(shift("F5"), X::Global, "Stop the game"),
     panel(cmd("R"), X::Global, "Run a console command"),
     // A level.
-    shell(shift_cmd("S"), X::Scene, C::ExportMap, "Export the map"),
     shell(alt("Left"), X::Scene, C::NavBack, "Back"),
     shell(alt("Right"), X::Scene, C::NavForward, "Forward"),
     shell(cmd("C"), X::Scene, C::Copy, "Copy the selected placements"),

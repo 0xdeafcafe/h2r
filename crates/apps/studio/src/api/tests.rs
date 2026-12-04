@@ -28,6 +28,7 @@ mod script_variants_tests;
 mod assets_tests;
 mod nodes_tests;
 mod chain_tests;
+mod patches_tests;
 mod bench_tests;
 mod disc_tests;
 mod links_tests;
@@ -271,6 +272,22 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             // An invented tags tree of two maps and a package `kit-test`.
             assets_tests::tree(&app.tags_root());
             assets_tests::package(&t.path("data/packages/kit-test"));
+        }
+        m::PATCHES_LIST | m::PATCHES_PICKER | m::PATCHES_ADD | m::PATCHES_RESCOPE | m::PATCHES_REVERT | m::PATCHES_TOGGLE | m::PATCHES_RECEIPT => {
+            // The invented tree of two maps, its Index built, and the package
+            // `kit-test`; the calls that change a patch find `p-0001` there.
+            assets_tests::tree(&app.tags_root());
+            assets_tests::package(&t.path("data/packages/kit-test"));
+            app.start_index();
+            app.wait_index();
+            if !matches!(name, m::PATCHES_ADD | m::PATCHES_LIST | m::PATCHES_PICKER) {
+                call(
+                    api,
+                    app,
+                    m::PATCHES_ADD,
+                    json!({"tag": "itmc:objects\\test\\example_kit", "path": "respawn_time", "value": 12, "maps": ["alpha"], "package": "kit-test"}),
+                );
+            }
         }
         m::NODE_RESOLVE | m::NODE_LINKS | m::NODE_REACH | m::NODE_PEEK | m::NODE_COLUMN | m::LIBRARY_LIST | m::BENCH_LIVE | m::BENCH_TIMELINE | m::CHAIN_GET | m::CHAIN_OPEN | m::CHAIN_BACK | m::CHAIN_FORWARD => {
             // The invented tree of two maps, its Index built.
@@ -6328,94 +6345,6 @@ fn projects_and_edit_files_resolve_over_an_invented_tree() {
 
 /// The invented map's item collection, which the tree and the build hold.
 const KIT_TAG: &str = "itmc:objects\\test\\example_kit";
-
-/// The project's own edit file's entries.
-fn own_lines(t: &Temp) -> Vec<::workspace::TagEdit> {
-    let text = std::fs::read_to_string(t.path("data/workspace/edits/mine.yaml")).unwrap_or_default();
-    if text.trim().is_empty() {
-        return Vec::new();
-    }
-    ::workspace::parse_edits(&text)
-        .unwrap()
-        .into_iter()
-        .map(|(e, _)| e)
-        .collect()
-}
-
-/// `doc.open {project}` (docs/tools/workspace/tag-workspace.md, "Interfaces"): the
-/// project is built and its output opened; a field written as the Tags tool
-/// writes it is a line in the project's own edit file, over the line the
-/// build was made with; an undo to the build's bytes keeps that line, and
-/// the next build takes the file.
-#[test]
-fn doc_open_project_opens_the_build_and_edits_are_its_edit_lines() {
-    let t = Temp::new("project-open");
-    let (mut app, mut api) = project_tree(&t);
-    // A line the build is made with.
-    call(
-        &mut api,
-        &mut app,
-        m::EDITS_SET,
-        json!({"file": "mine", "tag": KIT_TAG, "path": "respawn_time", "value": 12}),
-    );
-    let opened = call(&mut api, &mut app, m::DOC_OPEN, json!({"project": "mine"}));
-    assert_eq!(opened["doc"], "map", "{opened}");
-    let project = &opened["project"];
-    assert_eq!(project["name"], "mine", "{opened}");
-    let own = "workspace/edits/mine.yaml";
-    assert!(project["edit_file"].as_str().unwrap().ends_with(own), "{opened}");
-    let map = Path::new(project["dir"].as_str().unwrap()).join(project["file"].as_str().unwrap());
-    assert!(map.is_file(), "{opened}");
-    assert_eq!(app.edit_project().map(|(n, _)| n), Some("mine"));
-    let read = call(&mut api, &mut app, m::TAG_READ, json!({"tag": KIT_TAG}));
-    assert_eq!(read["fields"]["respawn_time"], json!(12), "the build holds the line: {read}");
-
-    // A field written as the Tags tool writes it.
-    call(
-        &mut api,
-        &mut app,
-        m::TAG_SET,
-        json!({"tag": KIT_TAG, "path": "respawn_time", "value": 30}),
-    );
-    let lines = own_lines(&t);
-    assert_eq!(lines.len(), 1, "{lines:?}");
-    assert_eq!(lines[0].tag, KIT_TAG);
-    assert_eq!(lines[0].set.len(), 1, "{lines:?}");
-    assert_eq!(lines[0].set[0].path, "respawn_time");
-    assert_eq!(lines[0].set[0].value.as_i64(), Some(30));
-    let saved = call(&mut api, &mut app, m::DOC_SAVE, json!({"doc": "map"}));
-    assert_eq!(saved["project"], "mine", "{saved}");
-    assert!(saved["path"].as_str().unwrap().ends_with(own), "{saved}");
-    let checked = call(&mut api, &mut app, m::EDITS_CHECK, json!({"project": "mine"}));
-    assert_eq!(checked["problems"], json!([]), "{checked}");
-    assert_eq!(checked["files"], json!(["mine"]), "{checked}");
-    assert!(checked["edited"].to_string().contains("example_kit"), "{checked}");
-
-    // Undone to the build's bytes: the line the build was made with stays.
-    app.dispatch(Action::UndoIn(crate::app::ToolKind::Tags));
-    let lines = own_lines(&t);
-    assert_eq!(lines.len(), 1, "{lines:?}");
-    assert_eq!(lines[0].set[0].value.as_i64(), Some(12), "{lines:?}");
-
-    // Another map open is not the project's: its edits do not go there.
-    call(
-        &mut api,
-        &mut app,
-        m::DOC_OPEN,
-        json!({"path": t.path("disc/example.map").display().to_string(), "discard": true}),
-    );
-    assert_eq!(app.edit_project(), None);
-    // Two forms at once are refused.
-    let e = api
-        .call(&mut app, m::DOC_OPEN, json!({"project": "mine", "map": "example"}))
-        .unwrap_err();
-    assert_eq!(e.code, code::INVALID_PARAMS);
-    // An unknown project is a bad parameter, and nothing opens.
-    let e = api
-        .call(&mut app, m::DOC_OPEN, json!({"project": "nobody", "discard": true}))
-        .unwrap_err();
-    assert_eq!(e.code, code::INVALID_PARAMS);
-}
 
 /// `project.play` (docs/tools/workspace/tag-workspace.md, "Running built maps in
 /// the game"): refused by name with no paired game and nothing built;

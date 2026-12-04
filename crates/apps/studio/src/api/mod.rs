@@ -105,6 +105,7 @@ mod voice;
 mod voice_clone;
 mod nodes;
 mod chain;
+mod patches;
 mod workspace;
 
 #[cfg(test)]
@@ -492,6 +493,55 @@ pub const METHODS: &[MethodDef] = &[
         "{}",
     ),
     def(
+        m::PATCHES_LIST,
+        "The write target's patches (docs/apps/studio/tag-workspace.md, \"Patches\"): each with its id, label, tag, op, `maps` (a class word or a list), `on`, whether it is `live` or needs a `reload`, and where it stands over the maps (`resolution`: how many apply, the variants, the maps its guard skips with why, the maps that lack the tag, and the count line). `package` is the write target, else `scratch`",
+        r#"{"package?":"string"}"#,
+        r#"{"package":"string","patches":"[{id,label,tag,op,maps,maps_text,on,effect,resolution?:{applies,of,variants,skipped:[{map,why}],lacks,summary,effect}}]"}"#,
+        r#"{"package":"kit-test"}"#,
+    ),
+    def(
+        m::PATCHES_PICKER,
+        "The maps picker's counts for a tag, computed before anything is written: one row each for this level (when one is open), every map that has the tag, multiplayer and campaign, and the list in `maps` (as `choose`): how many maps apply, how many variants, the maps the guard skips (and the field's value there), the maps that lack the tag. The counts are for `patch`, else the write target's first patch of the tag, else a probe with no guard. Needs the Index (NOT_YET while it builds)",
+        r#"{"tag":"string","package?":"string","patch?":"string","maps?":"string|[string]"}"#,
+        r#"{"tag":"string","package":"string","patch":"string|null","rows":"[{key,label,maps,applies,of,variants,skipped,lacks,summary,effect}]","chosen":"string|null","variants":"[{variant,count,maps}]","effect":"string"}"#,
+        r#"{"tag":"weap:objects\\weapons\\rifle","package":"kit-test"}"#,
+    ),
+    def(
+        m::PATCHES_ADD,
+        "Write one field as a `set` patch in the write target (else `scratch`), over `maps` (a class word or a list of map names; omitted: the bench's scope, the open level only, else every map that has the tag). The same field of the same maps updates its patch. `from` is the value the field must hold for the patch to apply (a map that holds another value keeps it, and the receipt says why). REFUSED for a field the tag's definition lacks; the package's items are rebuilt behind",
+        r#"{"tag":"string","path":"string","value":"any","from?":"any","maps?":"string|[string]","package?":"string","label?":"string"}"#,
+        r#"{"package":"string","patch":"{id,tag,op,maps,on,effect,resolution}|null","receipt":"{maps,applies,skips,off}"}"#,
+        r#"{"tag":"itmc:objects\\test\\example_kit","path":"respawn_time","value":12,"maps":["alpha"],"package":"kit-test"}"#,
+    ),
+    def(
+        m::PATCHES_RESCOPE,
+        "Rewrite the `maps` of a patch: widen or narrow it later. The edit is not redone; the maps it leaves return to what the layers below give, and the package's items are rebuilt behind",
+        r#"{"id":"string","maps":"string|[string]","package?":"string"}"#,
+        r#"{"package":"string","patch":"{id,tag,op,maps,on,effect,resolution}|null","receipt":"{maps,applies,skips,off}"}"#,
+        r#"{"id":"p-0001","maps":["beta"],"package":"kit-test"}"#,
+    ),
+    def(
+        m::PATCHES_REVERT,
+        "Take a patch out of the write target: its maps return to what the layers below give. Any patch reverts at any time",
+        r#"{"id":"string","package?":"string"}"#,
+        r#"{"package":"string","reverted":"{id,tag,op,maps,on,effect}|null","left":"integer","receipt":"{maps,applies,skips,off}"}"#,
+        r#"{"id":"p-0001","package":"kit-test"}"#,
+    ),
+    def(
+        m::PATCHES_TOGGLE,
+        "Turn a patch on or off; off, it applies to no map and the receipt lists it under `off`",
+        r#"{"id":"string","on":"boolean","package?":"string"}"#,
+        r#"{"package":"string","patch":"{id,tag,op,maps,on,effect,resolution}|null","receipt":"{maps,applies,skips,off}"}"#,
+        r#"{"id":"p-0001","on":false,"package":"kit-test"}"#,
+    ),
+    def(
+        m::PATCHES_RECEIPT,
+        "The build receipt of a package's patches: for each map the patches that apply (`applies`), those its guard skips (`skips`, with why) and those whose tag it lacks (`lacks`), and the patches that are off. Computed from the same resolution the items are lowered from, so it lists what the build gets",
+        r#"{"package?":"string"}"#,
+        r#"{"package":"string","counts":"{maps,applies,skips,off}","receipt":"{maps:{map:{applies:[string],skips:[{patch,why}],lacks:[string]}},off:[string]}"}"#,
+        r#"{"package":"kit-test"}"#,
+    ),
+    def(
         m::CHAIN_OPEN,
         "One hop: add a link for `address` and show its bench (the same address as the bench shows only updates its `lens` and `selection`). `lens` is `primary` or, on a tag, fields, bytes, live, patches. The scope of the link's edits is `scope` (`level`: the open level only, `repository`: every map), else the bench in front's, else the open level's when the hop starts at Here. REFUSED for an address not in the tree (an address of a kind the Index does not hold yet is taken as is); needs the Index (NOT_YET while it builds)",
         r#"{"address":"string","lens?":"string","selection?":"string","scope?":"level|repository"}"#,
@@ -521,16 +571,16 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::DOC_OPEN,
-        "Open a document: a map of the source (or a .map path), a package, a project (built and written as project.build does, then its output opened; the map's edits are then lines in the project's own edit file <data>/workspace/edits/<name>.yaml), a variant (built-in, saved or new) or a playlist file (a path, default or blank). Refused over unsaved edits unless discard",
-        r#"{"map?":"string","path?":"string","package?":"string","project?":"string (a map's name, <package>/<level>, or a package directory with one map item)","level?":"string (with project: the package's level, a map item's name)","variant?":{"builtin?":"integer","saved?":"integer","new?":"string (slayer, ctf, ...)","script?":"string (a starter's name from rules.get, or open)"},"playlists?":"string (a path, default or blank)","discard?":"boolean"}"#,
-        r#"{"doc":"string","name":"string|null","log":"[string]","project?":"{name,edit_file,dir,map_id,file,unchanged}"}"#,
+        "Open a document: a map of the source (or a .map path), a package, a variant (built-in, saved or new) or a playlist file (a path, default or blank). Refused over unsaved edits unless discard",
+        r#"{"map?":"string","path?":"string","package?":"string","variant?":{"builtin?":"integer","saved?":"integer","new?":"string (slayer, ctf, ...)","script?":"string (a starter's name from rules.get, or open)"},"playlists?":"string (a path, default or blank)","discard?":"boolean"}"#,
+        r#"{"doc":"string","name":"string|null","log":"[string]"}"#,
         r#"{"map":"example"}"#,
     ),
     def(
         m::DOC_SAVE,
-        "Save a variant, rules script or playlist as an item of the edit target (NO_TARGET when unset). Save a map to its destination or record its edit lines in the edit target (a project's build: in the project's own edit file)",
+        "Save a variant, rules script or playlist as an item of the edit target (NO_TARGET when unset). Save a map to its destination or record its edits in the edit target as patches",
         r#"{"doc?":"map|variant|rules|playlists (default: the tool shown)"}"#,
-        r#"{"saved":"boolean","path?":"string","bytes?":"integer","edit_target?":"string","project?":"string","log?":"[string]","reload?":"object|null"}"#,
+        r#"{"saved":"boolean","path?":"string","bytes?":"integer","edit_target?":"string","log?":"[string]","reload?":"object|null"}"#,
         r#"{"doc":"map"}"#,
     ),
     def(
@@ -1217,6 +1267,7 @@ impl Api {
             "workspace" => workspace::call(app, method, &p),
             "node" => nodes::call(app, method, &p),
             "chain" => chain::call(app, method, &p),
+            "patches" => patches::call(app, method, &p),
             "view" => self.view(app, method, &p),
             _ => Err(err(code::METHOD_NOT_FOUND, format!("no method {method}"))),
         }

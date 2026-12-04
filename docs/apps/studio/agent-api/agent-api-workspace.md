@@ -196,6 +196,34 @@ tree of three maps and of two maps with the invented map open (J1's hops as
 calls, the Live lens over a stubbed stream and cutscene); each method's
 example runs in `every_method_in_methods_has_a_test`.
 
+## Patches
+
+An edit is a patch in the write target's package, else `scratch`
+(docs/tools/workspace/tag-workspace.md, "Patches"; code
+`workspace::patches`, `api/patches.rs`). Nothing here builds.
+
+| Method | Does | Answers |
+|---|---|---|
+| `patches.list {package?}` | the package's patches with where each stands over the maps | `{package, patches: [{id, tag, op, maps, maps_text, on, effect, resolution}], receipt}` |
+| `patches.picker {tag, patch?, maps?}` | the scopes the maps picker offers for a tag (this level, every map that has it, multiplayer, campaign, a list), each with its count, before any is chosen | `{rows: [{key, label, maps, summary, applies, skipped, lacks, variants}], variants, chosen, patch}` |
+| `patches.add {tag, path, value, from?, maps?, package?}` | writes a `set` patch, or updates the one for the same field and maps | `{package, patch, receipt}` |
+| `patches.rescope {id, maps, package?}` | rewrites `maps` | `{package, patch, receipt}` |
+| `patches.revert {id, package?}` | removes the patch | `{reverted, left, receipt}` |
+| `patches.toggle {id, on, package?}` | turns the patch on or off | `{package, patch, receipt}` |
+| `patches.receipt {package?}` | what a build gets, per map: applies, skips, lacks, and the patches that are off | `{receipt, counts}` |
+
+A bad `maps`, a field the tag lacks or a missing param is `INVALID_PARAMS`;
+a patch that is not in the package is `REFUSED`. `node.peek` and the
+bench carry `changed_by` (`pkg (maps)`) and the edit strip's `edited`,
+`live` and `reload`. Tests: `api::tests::patches_tests` over an invented
+tree, and `workspace`'s `patches_tests.rs`.
+
+```sh
+h2 studio patches.add '{"tag":"jpt!:objects\\weapons\\rifle\\damage","path":"damage_lower_bound","value":12.5,"maps":"multiplayer"}'
+h2 studio patches.picker '{"tag":"jpt!:objects\\weapons\\rifle\\damage"}'
+h2 studio patches.rescope '{"id":"p-0001","maps":["lockout"]}'
+```
+
 ## Projects and edit files
 
 A project is a package's `map` item: one map to build from the tree, its
@@ -212,7 +240,6 @@ the data root and the checkout Studio was built from.
 | `project.read {project, closure?}` | resolves a project (a map's name, or a package directory with one map item) without building it or writing anything | `{project, file, package, item, origin, layers, authored, edit_files, edited, kits, scenario_from, lossy, problems}` |
 | `project.build {project}` | builds and writes the map package `<data>/maps/<name>/` with `receipt.json`; the authored layer is kept under `<data>/workspace/generated/` | `{dir, map_id, file, unchanged, took_ms, receipt, cache}`; `cache` is the build cache's `{reused, rebuilt, dropped, changed, laid_out, laid_reused, output_reused}` ([tag-workspace.md](../../../tools/workspace/tag-workspace.md#build-speed)) |
 | `project.play {project}` | refused (`REFUSED`) with no paired game, before anything is built; builds and writes as `project.build`, then calls the paired game's `maps.load {map_id}` | `{dir, map_id, file, unchanged, took_ms, game}` (`game`: `maps.load`'s answer) |
-| `doc.open {project, level?, discard?}` | builds and writes as `project.build`, opens the output as the map; each edit, undo and `doc.save` then writes the map's changes as lines in the project's own edit file, over the lines the build was made with (docs/tools/workspace/tag-workspace.md, "Edits are data") | `{doc, name, log, project: {name, edit_file, dir, map_id, file, unchanged}}`; `doc.save` answers `{saved, project, path, log}` |
 | `edits.list` | every `assets/tag-edits/*.yaml`, then `<data>/workspace/edits/*.yaml` | `{files: [{name, origin, path, entries, tags, problems}]}` |
 | `edits.check {project}` | applies every edit of the project once over its layers | `{project, files, edited, problems: [{file, line, tag, why}], overrides}` |
 | `edits.set {file, tag, path, value, project?}` | writes one `set` line into local file `file`; `project` records the tag's hash as `was` | `{file, path, line, replaced, was}` |
@@ -234,7 +261,6 @@ h2 studio project.read '{"project":"stage","closure":true}'
 h2 studio edits.set '{"file":"tuning","tag":"jpt!:objects\\weapons\\rifle\\damage","path":"damage_lower_bound","value":12.5,"project":"stage"}'
 h2 studio edits.check '{"project":"stage"}'
 h2 studio project.build '{"project":"stage"}'
-h2 studio doc.open '{"project":"stage"}'
 h2 studio project.play '{"project":"stage"}'
 ```
 
@@ -246,7 +272,6 @@ package directory or the id of one under `<data>/packages/`; a tag
 repository is refused by name. Tests: `workspace`'s `edits_tests.rs` and
 `project_tests.rs` (invented trees), and
 `projects_and_edit_files_resolve_over_an_invented_tree`,
-`doc_open_project_opens_the_build_and_edits_are_its_edit_lines` and
 `project_play_needs_a_game_and_loads_the_build_by_its_map_id` in
 `api/tests.rs`; every example runs in
 `every_method_in_methods_has_a_test`, where `project.build` and

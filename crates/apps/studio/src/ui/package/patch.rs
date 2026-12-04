@@ -124,8 +124,7 @@ pub(in crate::ui) fn draw(
     actions: &mut Vec<Action>,
 ) {
     let _tag = ui.push_id(tag.0 as usize);
-    let project = app.edit_project().map(|(name, _)| name);
-    let copy = target.is_some() || project.is_some();
+    let copy = target.is_some();
     let label = if copy {
         "Copy field to package..."
     } else {
@@ -147,9 +146,7 @@ pub(in crate::ui) fn draw(
         return;
     };
     ui.text(&edit.tag);
-    if let Some(project) = project {
-        ui.text_disabled(format!("The original edit is in project {project}."));
-    } else if let (Some(target), Some(map)) = (target, app.loaded_map()) {
+    if let (Some(target), Some(map)) = (target, app.loaded_map()) {
         ui.text_disabled(format!("The original edit is in {target} for {map}."));
     }
     if !edit.set.iter().any(|line| line.path == st.path)

@@ -140,10 +140,10 @@ pub(super) fn draw(
                 theme::pill(ui, theme::link_colour(view.tone), link_icon(view.tone), label)
             };
             if issue_label.is_some() {
-                ui.set_item_tooltip("Show pending edits");
+                ui.set_item_tooltip("Show patches");
                 if clicked {
                     app.pairing.open_pending = true;
-                    super::open_panel(app, "pending_edits");
+                    super::open_panel(app, "patches");
                 }
             } else if let Some(why) = &view.why {
                 ui.set_item_tooltip(why);

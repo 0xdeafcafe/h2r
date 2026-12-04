@@ -407,7 +407,7 @@ impl Play {
             .or_else(|| (!self.edits.journal_ready).then(|| "checking the game journal".into()))
             .or_else(|| {
                 (!app.pairing.journal.is_empty())
-                    .then(|| "adopt or revert the game journal in Pending".into())
+                    .then(|| "adopt or revert the game journal in Patches".into())
             })
             .or_else(|| {
                 self.edits
@@ -415,7 +415,7 @@ impl Play {
                     .filter(|n| Some(*n) != self.edits.confirmed)
                     .map(|n| {
                         format!(
-                            "confirm host-only edits in Pending ({} other machines)",
+                            "confirm host-only edits in Patches ({} other machines)",
                             n - 1
                         )
                     })
@@ -738,7 +738,7 @@ impl Play {
                 if !playtest && self.edits.conflicts.is_empty() {
                     self.enter_view();
                 }
-                self.feedback.problem(app, "the game changed a field; resolve it in Pending".into());
+                self.feedback.problem(app, "the game changed a field; resolve it in Patches".into());
             }
             other => {
                 self.waiting = Waiting::Idle;

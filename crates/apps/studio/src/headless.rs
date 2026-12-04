@@ -1758,7 +1758,7 @@ mod tests {
         let viewing = header(&mut api, &h, &mut app);
         assert_eq!(
             viewing[2..],
-            ["Game connected, viewing. Changes wait in Pending until you turn Edit on."]
+            ["Game connected, viewing. Changes wait in Patches until you turn Edit on."]
         );
         assert_eq!(chip(&h, "speed"), None, "an unchanged not_known field has no chip");
         set_speed(&mut app, 3.0);

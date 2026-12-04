@@ -165,6 +165,16 @@ pub mod method {
     pub const LIBRARY_LIST: &str = "library.list";
     pub const BENCH_LIVE: &str = "bench.live";
     pub const BENCH_TIMELINE: &str = "bench.timeline";
+    // Scoped patches: the write target's list, the maps picker's counts,
+    // rescope, revert, toggle and the build receipt (api/patches.rs;
+    // docs/apps/studio/tag-workspace.md, "Patches").
+    pub const PATCHES_LIST: &str = "patches.list";
+    pub const PATCHES_PICKER: &str = "patches.picker";
+    pub const PATCHES_ADD: &str = "patches.add";
+    pub const PATCHES_RESCOPE: &str = "patches.rescope";
+    pub const PATCHES_REVERT: &str = "patches.revert";
+    pub const PATCHES_TOGGLE: &str = "patches.toggle";
+    pub const PATCHES_RECEIPT: &str = "patches.receipt";
     // The workspace's projects and edit files (docs/tools/workspace/tag-workspace.md,
     // "Projects", "Edits are data"; api/projects.rs).
     pub const PROJECT_LIST: &str = "project.list";

@@ -173,7 +173,7 @@ fn reach(ix: &Index, a: &Address) -> Value {
 
 /// `node.peek`: what a click would open, with the edit scope the chain (or
 /// `from`) gives it. The chain does not move.
-fn peek(app: &App, ix: &Index, a: &Address, p: &P) -> Reply {
+fn peek(app: &mut App, ix: &Index, a: &Address, p: &P) -> Reply {
     let from = p.opt_str("from")?;
     if let Some(f) = from
         && !matches!(f, "level" | "repository")
@@ -183,8 +183,12 @@ fn peek(app: &App, ix: &Index, a: &Address, p: &P) -> Reply {
             format!("from: {f:?} is not level or repository"),
         ));
     }
-    let level = app.loaded_map();
-    let scope = frame::scope_for(&app.frame.chain, level, from);
-    let package = app.edit_target();
-    Ok(frame::peek(a, Some(ix), &scope, package.as_deref(), level))
+    let level = app.loaded_map().map(str::to_owned);
+    let scope = frame::scope_for(&app.frame.chain, level.as_deref(), from);
+    let package = app.patch_package(None);
+    let edited = match a {
+        Address::Tag { key, .. } => app.edited_for(&::workspace::edits::key_text(key), &package),
+        _ => frame::Edited::default(),
+    };
+    Ok(frame::peek_with(a, Some(ix), &scope, Some(&package), level.as_deref(), &edited))
 }

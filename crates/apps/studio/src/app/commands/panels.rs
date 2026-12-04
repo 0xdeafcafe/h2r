@@ -88,7 +88,7 @@ impl Panel {
                     "vr-poses" => Scope::Disc,
                     "packages" => Scope::Package,
                     "live-vr-poses" => Scope::Level,
-                    "game" | "pending_edits" => Scope::Level,
+                    "game" | "patches" => Scope::Level,
                     "viewport" | "inspector" if !matches!(scope, Scope::Level | Scope::Disc) => {
                         Scope::Level
                     }
@@ -140,7 +140,7 @@ pub(crate) const PANELS: &[Panel] = &[
     Panel::new("viewport", "Viewport", Shared),
     Panel::new("inspector", "Inspector", Shared),
     Panel::new("game", "Game", Shared),
-    Panel::new("pending_edits", "Pending edits", Shared),
+    Panel::new("patches", "Patches", Shared),
     Panel::new("log", "Log", Shared),
     Panel::new("problems", "Problems", Shared),
     Panel::new("review", "Review", Shared),
