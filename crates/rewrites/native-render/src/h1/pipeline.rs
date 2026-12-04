@@ -145,6 +145,18 @@ pub fn build(
     color: wgpu::TextureFormat,
     depth: Option<wgpu::TextureFormat>,
 ) -> wgpu::RenderPipeline {
+    build_with(device, layouts, key, color, depth, &wgpu::StencilState::default())
+}
+
+/// [`build`] with the stencil state the world pass draws with.
+pub fn build_with(
+    device: &wgpu::Device,
+    layouts: &Layouts,
+    key: &PipelineKey,
+    color: wgpu::TextureFormat,
+    depth: Option<wgpu::TextureFormat>,
+    stencil: &wgpu::StencilState,
+) -> wgpu::RenderPipeline {
     let source = match key.family {
         Family::Placeholder => super::source(super::PLACEHOLDER),
     };
@@ -186,7 +198,7 @@ pub fn build(
             format,
             depth_write_enabled: Some(key.depth_write),
             depth_compare: Some(key.depth_compare),
-            stencil: Default::default(),
+            stencil: stencil.clone(),
             bias: Default::default(),
         }),
         multisample: wgpu::MultisampleState::default(),

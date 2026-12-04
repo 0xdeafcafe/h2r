@@ -492,7 +492,10 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   `emissive`, `base`, `details`, and `mask`: the coverage mask a
   see-through layer multiplies in, or null), the `sky` drawn and the `atmosphere`
   read from it (`sun` direction, colour and power; `fog` colour, density,
-  start and opaque distance; `fallback_rgb`). `{"scene": false}` while
+  start and opaque distance; `fallback_rgb`). `halo1` lists Halo 1's nine shader
+  groups: each one's `tags` in the shown map and its family look (`family`,
+  `placeholder`, `slot`, `sort`, `blend`, `fade`, `depth_write`), with the `tags` total and
+  those `on_placeholder`. `{"scene": false}` while
   the viewport shows the grey world (no art built). `native` is the
   level on the native renderer (`scenario_edit::native_view`): the
   `lighting` mode, each BSP's `bsp`, `draws`, `batches`, `materials`,

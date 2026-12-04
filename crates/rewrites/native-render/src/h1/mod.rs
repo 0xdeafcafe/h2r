@@ -8,6 +8,7 @@
 pub mod blend;
 pub mod look;
 pub mod pipeline;
+pub mod world;
 
 /// WGSL shared by every family program.
 pub const COMMON: &str = include_str!("common.wgsl");

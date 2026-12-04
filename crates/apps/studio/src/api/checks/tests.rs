@@ -106,7 +106,7 @@ fn every_check_runs_into_one_list_worst_first() {
     assert_eq!(
         r["counts"],
         json!({"error": 1, "warning": 1, "note": 1, "total": 3,
-               "by_area": {"models": 0, "sounds": 2, "ui": 1, "hud": 0, "markers": 0, "stage": 0}})
+               "by_area": {"models": 0, "sounds": 2, "ui": 1, "hud": 0, "markers": 0, "stage": 0, "shaders": 0}})
     );
     assert_eq!(
         r["ran"],
@@ -118,7 +118,8 @@ fn every_check_runs_into_one_list_worst_first() {
         json!([{"area": "models", "why": "no check is registered for models"},
                {"area": "hud", "check": "hud.check", "why": "no map is open in the HUD tool"},
                {"area": "markers", "why": "no check is registered for markers"},
-               {"area": "stage", "why": "no check is registered for stage"}])
+               {"area": "stage", "why": "no check is registered for stage"},
+               {"area": "shaders", "why": "no check is registered for shaders"}])
     );
 }
 
@@ -273,4 +274,25 @@ fn check_run_reports_the_stage_skipped_with_no_game() {
         why.contains("own game is not running") || why.contains("cannot run here"),
         "{why}"
     );
+}
+
+/// The `shaders` area runs over the open map (no Halo 1 tag in the sound
+/// map: no finding) and `view.stats` lists the nine groups with their looks.
+#[test]
+fn the_shaders_area_and_view_stats_answer_for_the_nine_groups() {
+    let t = Temp::new("shaders");
+    let mut app = open(&t);
+    let mut api = Api::new();
+    let r: Value = api.call(&mut app, m::CHECK_RUN, json!({"what": "shaders"})).unwrap();
+    assert_eq!(r["ran"], json!([{"area": "shaders", "check": "shaders.check", "findings": 0}]), "{r}");
+    assert_eq!(r["counts"]["by_area"]["shaders"], 0);
+    let stats = crate::api::h1_shaders::stats(&app);
+    let groups = stats["groups"].as_array().unwrap();
+    let names: Vec<&str> = groups.iter().map(|g| g["group"].as_str().unwrap()).collect();
+    assert_eq!(names, ["senv", "soso", "sotr", "schi", "scex", "swat", "sgla", "smet", "spla"]);
+    assert!(groups.iter().all(|g| g["family"] == "placeholder" && g["tags"] == 0));
+    assert_eq!(groups[0]["slot"], "Opaque");
+    assert_eq!(groups[3]["slot"], "Transparents");
+    assert_eq!(groups[3]["blend"], "AlphaBlend");
+    assert_eq!(stats["tags"], 0);
 }
