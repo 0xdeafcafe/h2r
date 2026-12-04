@@ -410,6 +410,10 @@ impl Shader {
         let shape = shape_of(app, p)?;
         let size = size(p)?;
         let time = clock(p)?;
+        // A tag of one of Halo 1's nine groups answers with its family's look.
+        if let Some(group) = super::h1_shaders::tag_group(app, tag) {
+            return Ok(super::h1_shaders::preview(app, tag, group, shape.id(), time));
+        }
         let read = app.shader_read(tag).map_err(failed)?;
         let out = match p.opt_str("out")? {
             Some(o) => PathBuf::from(o),

@@ -19,6 +19,8 @@ mod decals_gpu;
 mod edits_gpu;
 #[path = "h1_foundation.rs"]
 mod h1_foundation;
+#[path = "h1_world.rs"]
+mod h1_world;
 #[path = "gpu.rs"]
 mod gpu;
 #[path = "markers_gpu.rs"]

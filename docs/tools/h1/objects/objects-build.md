@@ -179,6 +179,29 @@ function whose range is Halo 1's bounds. Each attachment then names its
 output's export (tests:
 `crates/tools/h1objects/tests/object_functions_disc.rs`).
 
+**Weapon sources 6, 15 and 16.** Halo 1's weapon input evaluator
+(`0x000bec00`) jumps on `source - 1` through the table at `0x000bef24`.
+
+| Halo 1 source | Entry | What Halo 1 computes | Halo 2 import | Why |
+|---|---|---|---|---|
+| 6 (ready) | `0x000becae` | the constant 1.0 (`0x001f0a78`), whatever the weapon's state | `one` | Halo 2's `ready` (`0x000ff7e8`) tests a flag (`0x0010cf50`) and is 0 when the weapon is not ready |
+| 15, 16 (primary, secondary firing) | `0x000bee8a`, barrel `source - 15` | the barrel's value at `+0x220 + 0x24 * barrel` (what sources 4 and 5 read) if game tick minus the weapon's `+0x278` is at most 1, else 0 | `primary_firing`, `secondary_firing` | `0x000ff9c8` does the same on `+0x1b4 + 0x34 * barrel` (what `primary_rate_of_fire` reads, `0x000ffbb2`) and `+0x248`; both ticks are stored from the game tick in the fire routine (`0x000c0747`, `0x00103537`) |
+
+Halo 2 bounds the firing value to 0 to 1 (`0x000ffc16`); Halo 1 leaves it to
+the function's own bounds. The names are checked against the map's string
+table by `object_functions_disc::weapon_import_names`, the mapping by
+`weapon_sources_6_15_and_16_import_the_names_that_compute_the_same_number`.
+Weapon source 9 (overheated) has no proven Halo 2 name and stays an error.
+
+**Object source 0.** An input whose sources are all 0 is not read by Halo 1's
+evaluators: the object's (`0x0008b630`, `0x0008b686`) and the weapon's
+(`0x000bec8a`) skip the slot and leave the value in the object's input array
+(`+0xd4`, four floats) as it was. A function scaled by such an input
+(`input 1 (object source 0)`) therefore has no Halo 2 import: no source
+exists to name, and the converter refuses it. Its value would be the array's
+initial contents, which no evaluator writes; that they are 0 for every object
+is not established, so no `zero` import is written.
+
 **Periodic functions.** Halo 1's function kinds 2 to 11 are waves:
 cosine, diagonal wave and slide, each with a variable-period form, then
 noise, jitter, wander and spark. Halo 2's periodic blob has the same

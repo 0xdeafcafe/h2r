@@ -273,6 +273,7 @@ pub fn stats(app: &mut App, _p: &P) -> Reply {
         None => json!({ "scene": false }),
     };
     out["native"] = native_stats(app);
+    out["halo1"] = super::h1_shaders::stats(app);
     Ok(out)
 }
 

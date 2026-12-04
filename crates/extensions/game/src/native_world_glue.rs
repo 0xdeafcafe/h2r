@@ -1573,6 +1573,7 @@ fn load_ready(
     let gpu = {
         let mut set = ProgramSet::with_layered(&device, &queue, &world, programs, &mut |s| stage_bitmap(&stage_images, s),
             &mut |k| lightmaps.get(&k).cloned(), &layered_images);
+        set.install_h1(&device, &queue, &world, h1_looks, &mut |s| stage_bitmap(&stage_images, s), &mut |k| lightmaps.get(&k).cloned());
         if relight_requested {
             let header = map.header();
             let loaded = crate::relight::load(&header.name, key.index, checksum, header.checksum, &lightmaps)
@@ -1886,8 +1887,9 @@ struct Programs {
     rigid_refused: Refused,
     /// Materials with a palettized stage bitmap.
     palettized: Vec<u16>,
-    /// The materials whose shader tag is one of Halo 1's nine groups, by
-    /// the look the family gives them (never in `programs`).
+    /// The materials whose shader tag is one of Halo 1's nine groups and
+    /// have a part the look draws, by the look the family gives them (never
+    /// in `programs`).
     h1_looks: HashMap<u16, native_render::h1::look::H1Look>,
 }
 
@@ -1947,14 +1949,37 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
             continue;
         };
         // A Halo 1 shader tag by its group alone (h1-shaders.md): its look
-        // is the family's, never a translated program. Until the look is
-        // bound to the world pass the guest keeps the parts, said by name.
+        // is the family's, never a translated program. A cluster part
+        // draws through the look in the world pass (`ProgramSet::install_h1`);
+        // a placement of it and a part the look cannot read stay on the
+        // guest, said by name.
         if let Ok(tags::material::Drawn::Halo1 { group, tag }) = lib.drawn(shader) {
             let look = native_render::h1::look::placeholder(group, tag, native_render::h1::look::Origin::World, false);
-            refused.entry(format!("halo 1 {}: family look ({:?}) not yet bound to the world pass", group.name(), look.family))
-                .or_default()
-                .push(m);
-            h1_looks.insert(m, look);
+            let mut any = false;
+            let mut reasons = BTreeMap::<String, usize>::new();
+            for d in world.draws.iter().filter(|d| d.material == m) {
+                let fit = match d.owner {
+                    Owner::Instance(_) => Err("a placement of a halo 1 material stays on the guest".to_owned()),
+                    Owner::Cluster(_) if d.inputs & 0b11 != 0b11 => Err("a part has no positions or texture coordinates".to_owned()),
+                    Owner::Cluster(_) => d.lightmap.map_or(Ok(()), page_ready),
+                };
+                match fit {
+                    Ok(()) => { parts.insert((d.owner, d.part)); any = true; }
+                    Err(why) => *reasons.entry(why).or_default() += 1,
+                }
+            }
+            if any {
+                h1_looks.insert(m, look);
+                if hooks::native_verbose() {
+                    for (why, count) in reasons {
+                        logging::info!(target: "native_world", "halo 1 {} material {m} leaves {count} parts to the guest: {why}", group.name());
+                    }
+                }
+            } else {
+                for why in reasons.into_keys() {
+                    refused.entry(format!("halo 1 {}: {why}", group.name())).or_default().push(m);
+                }
+            }
             continue;
         }
         // An animated pass compiles at clock 0 and keeps its animation,

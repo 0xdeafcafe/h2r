@@ -294,7 +294,11 @@ Notes on some:
   vertex constants and vertex defaults sampled at that time. A bitmap
   frame change or a missing texture-transform input appears in `refusals`.
   With no renderer `png` is null and the counts
-  still answer.
+  still answer. A tag of one of Halo 1's nine shader groups answers with
+  its family's look in `h1` (`group`, `family`, `placeholder`, `slot`, `sort`,
+  `blend`, `fade`, `depth_write`) and no picture (`png` null): the level draws it in the
+  world pass, and a group still on the placeholder is one `refusals` row
+  ([h1-shaders.md](../../../rewrites/native-render/h1-shaders.md#checks)).
   `shader.code {tag, pass?, implementation?}` reads one pass's programs
   as text (`native_view::code`, the Shader tab's Code section): `pass`
   counts the passes across the layers of the first level of detail in

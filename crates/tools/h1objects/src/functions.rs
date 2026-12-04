@@ -129,6 +129,21 @@ pub fn vehicle_import(source: u16) -> Option<&'static str> {
 
 /// Halo 1's weapon input table (E 0x000beca7) and names recognised
 /// by Halo 2's weapon handler (E 0x000ff5f0).
+///
+/// Source 6 (Halo 1's "ready"): the table entry (`0x000becae`) loads the
+/// constant 1.0 (`0x001f0a78`) whatever the weapon's state, so it is
+/// Halo 2's `one`, not Halo 2's `ready` (`0x000ff7e8`, a flag test of
+/// `0x0010cf50`). Sources 15 and 16 (primary and secondary firing,
+/// entry `0x000bee8a`, barrel `source - 15`): the barrel's value
+/// (`+0x220 + 0x24 * barrel`, the one sources 4 and 5 read) when the
+/// weapon's last-fired tick (`+0x278`, stored from the game tick at
+/// `0x000c0747`) is at most one tick old, else 0. Halo 2's
+/// `primary_firing` and `secondary_firing` (`0x000ff9c8`, barrel 0 or 1)
+/// do the same on the barrel's value (`+0x1b4 + 0x34 * barrel`, the one
+/// `primary_rate_of_fire` reads, `0x000ffbb2`) and the last-fired tick
+/// (`+0x248`, stored from the game tick at `0x00103537`); Halo 2 then
+/// bounds the value to 0..1 (`0x000ffc16`). Source 9 (overheated) is
+/// not proven, so it stays unconverted.
 fn weapon_import(source: u16) -> Option<&'static str> {
     Some(match source {
         1 => "heat",
@@ -136,6 +151,7 @@ fn weapon_import(source: u16) -> Option<&'static str> {
         3 => "secondary_ammunition",
         4 => "primary_rate_of_fire",
         5 => "secondary_rate_of_fire",
+        6 => "one",
         7 => "primary_ejection_port",
         8 => "secondary_ejection_port",
         10 => "primary_charged",
@@ -143,6 +159,8 @@ fn weapon_import(source: u16) -> Option<&'static str> {
         12 => "illumination",
         13 => "age",
         14 => "integrated_light_power",
+        15 => "primary_firing",
+        16 => "secondary_firing",
         _ => return None,
     })
 }

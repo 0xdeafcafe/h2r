@@ -2407,6 +2407,8 @@ pub struct ProgramSet {
     /// ([`crate::options::texture_filtering_clamp`]) the groups' samplers
     /// were made for ([`ProgramSet::refilter`]).
     filtering: Option<u16>,
+    /// The level's Halo 1 materials, bound ([`ProgramSet::install_h1`]).
+    h1: Option<crate::h1::world::H1World>,
 }
 
 /// What [`ProgramSet::install_sun`] publishes.
@@ -3360,7 +3362,58 @@ impl ProgramSet {
             frame_groups,
             batch_keys,
             filtering,
+            h1: None,
         }
+    }
+
+    /// Binds the level's Halo 1 materials (`looks`, by material) to the
+    /// world's batches, so their parts draw with the family's look
+    /// ([`crate::h1::world::H1World`]). Without a batch of theirs it
+    /// holds nothing.
+    pub fn install_h1(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        world: &World,
+        looks: HashMap<u16, crate::h1::look::H1Look>,
+        stage_image: &mut dyn FnMut(Stage) -> Option<Image>,
+        lightmap: &mut dyn FnMut(LightmapKey) -> Option<Image>,
+    ) {
+        self.h1 = crate::h1::world::H1World::new(device, queue, world, looks, stage_image, lightmap);
+    }
+
+    /// Whether `material` draws as a Halo 1 look.
+    pub fn has_h1(&self, material: u16) -> bool {
+        self.h1.as_ref().is_some_and(|h| h.has(material))
+    }
+
+    /// Whether batch `index` is bound as a Halo 1 batch.
+    pub(crate) fn has_h1_batch(&self, index: usize) -> bool {
+        self.h1.as_ref().is_some_and(|h| h.has_batch(index))
+    }
+
+    /// Batch `index`'s Halo 1 pipeline, view group and own group.
+    pub(crate) fn h1_batch(
+        &self,
+        index: usize,
+        material: u16,
+        color: wgpu::TextureFormat,
+        depth: wgpu::TextureFormat,
+        stencil: &wgpu::StencilState,
+    ) -> Option<(&wgpu::RenderPipeline, &wgpu::BindGroup, &wgpu::BindGroup)> {
+        self.h1.as_ref()?.batch(index, material, color, depth, stencil)
+    }
+
+    /// Makes the Halo 1 pipelines for these formats and stencil state;
+    /// true when there is nothing to make or every one is made.
+    pub(crate) fn h1_pipelines(
+        &mut self,
+        device: &wgpu::Device,
+        color: wgpu::TextureFormat,
+        depth: wgpu::TextureFormat,
+        stencil: &wgpu::StencilState,
+    ) -> bool {
+        self.h1.as_mut().is_none_or(|h| h.pipelines(device, color, depth, stencil))
     }
 
     /// Binds the batch, frame, relit and sun groups again when the Texture
@@ -3808,6 +3861,7 @@ impl ProgramSet {
         cull: InheritedCull,
     ) {
         self.cull = cull;
+        self.h1_pipelines(device, color, depth, stencil);
         for (&material, g) in &mut self.materials {
             Self::material_pipelines(
                 g,
@@ -3907,6 +3961,10 @@ impl ProgramSet {
         for (buffer, offset, bytes) in self.sampled_writes(view, selection) {
             uploads.write(&buffer, offset, &bytes);
         }
+        if let Some(h) = &self.h1 {
+            let (buffer, offset, bytes) = h.frame_write(view);
+            uploads.write(&buffer, offset, &bytes);
+        }
         let bytes = view_bytes(view);
         for (buffer, offset, block) in self.stipple_writes(view, selection, &bytes[VIEW_PREFIX + 32..]) {
             uploads.write(&buffer, offset, &block);
@@ -3953,6 +4011,7 @@ impl ProgramSet {
         let (prefix, rest) = bytes.split_at(VIEW_PREFIX);
         let (viewport, pixel) = rest.split_at(32);
         let mut writes = self.sampled_writes(view, selection);
+        writes.extend(self.h1.as_ref().map(|h| h.frame_write(view)));
         writes.extend(self.stipple_writes(view, selection, pixel));
         for material in selection.materials.keys() {
             if selection.constants.contains_key(material) || self.materials[material].program.needs_texaccum() {
