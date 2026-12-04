@@ -16,6 +16,7 @@ mod anim_save_tests;
 mod bitmaps_tests;
 mod tool_options_tests;
 mod blockout_doc_tests;
+mod blockout_edit_tests;
 mod blockout_tests;
 mod game_tests;
 mod stage_tests;
@@ -1705,7 +1706,13 @@ fn every_method_in_methods_has_a_test() {
             (None, Err(e))
                 if matches!(
                     d.name,
-                    m::BLOCKOUT_GAUGES | m::BLOCKOUT_MEASURE | m::BLOCKOUT_GET | m::BLOCKOUT_BUILD
+                    m::BLOCKOUT_GAUGES
+                        | m::BLOCKOUT_MEASURE
+                        | m::BLOCKOUT_GET
+                        | m::BLOCKOUT_BUILD
+                        | m::BLOCKOUT_ADD
+                        | m::BLOCKOUT_SET
+                        | m::BLOCKOUT_REMOVE
                 ) && matches!(e.code, code::REFUSED | code::NO_DOCUMENT) => {}
             (None, Err(e)) => panic!("{} {params}: {e}", d.name),
             (None, Ok(v)) => {

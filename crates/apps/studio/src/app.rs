@@ -33,6 +33,7 @@ mod library;
 mod navigation;
 pub mod map_cards;
 pub mod map_pack;
+pub mod blockout;
 pub mod bsp_areas;
 pub mod mesh_tool;
 pub mod modeling;
@@ -817,6 +818,8 @@ pub struct App {
     pub modeling: modeling::Modeling,
     /// Which BSP area the viewport hovers, selects and edits.
     pub areas: bsp_areas::BspAreas,
+    /// The World's block-out mode: the level's brushes (`app::blockout`).
+    pub blockout: blockout::Blockout,
     /// The Textures tool: the open map's bitmaps and their edits.
     pub textures: textures::Textures,
     /// The Pixels bench's document (`app::pixels`).
@@ -966,6 +969,7 @@ impl App {
             live: Default::default(),
             modeling: Default::default(),
             areas: Default::default(),
+            blockout: Default::default(),
             textures: Default::default(),
             pixels: Default::default(),
             imagegen: Default::default(),
@@ -1114,6 +1118,9 @@ impl App {
         if let Some(doc) = self.undo_target() {
             return self.doc_can(doc).0;
         }
+        if self.tool == ToolKind::Scenario && self.blockout.takes_undo() {
+            return self.blockout.can_undo();
+        }
         match self.tool {
             ToolKind::Scenario if self.modeling.session.active.is_some() => {
                 self.modeling.session.can_undo()
@@ -1133,6 +1140,9 @@ impl App {
     pub fn can_redo(&self) -> bool {
         if let Some(doc) = self.undo_target() {
             return self.doc_can(doc).1;
+        }
+        if self.tool == ToolKind::Scenario && self.blockout.takes_undo() {
+            return self.blockout.can_redo();
         }
         match self.tool {
             ToolKind::Scenario if self.modeling.session.active.is_some() => {
@@ -1789,6 +1799,10 @@ impl App {
     }
 
     fn undo_redo(&mut self, tool: ToolKind, undo: bool) {
+        // Block-out mode's document keeps its own steps (app/blockout.rs).
+        if tool == ToolKind::Scenario && self.blockout.takes_undo() {
+            return self.blockout_undo_redo(undo);
+        }
         // A target in edit mode takes the map's undo (docs/tools/mesh-edit/modeling.md).
         if tool == ToolKind::Scenario && self.modeling.session.active.is_some() {
             return self.run_model(if undo {

@@ -102,6 +102,13 @@ fn read_gauges(app: &App, p: &P) -> Result<(Gauges, String, String), RpcError> {
     Ok((read.measured(measured), base, biped))
 }
 
+/// The gauges of the template's base and biped, with nothing measured
+/// (what block-out mode draws): the reason they cannot be read, as text.
+pub(crate) fn default_gauges(app: &App) -> Result<Gauges, String> {
+    let none = json!({});
+    read_gauges(app, &P(&none)).map(|(g, _, _)| g).map_err(|e| e.message)
+}
+
 fn gauges_call(app: &mut App, p: &P) -> Reply {
     let at = p.opt_vec3("at")?;
     let (g, base, biped) = read_gauges(app, p)?;
@@ -169,7 +176,7 @@ fn measure(app: &mut App, p: &P) -> Reply {
 
 /// The package named (default the open one), its directory and its
 /// document.
-fn load(app: &App, map: Option<&str>) -> Result<(String, PathBuf, Document), RpcError> {
+pub(crate) fn load(app: &App, map: Option<&str>) -> Result<(String, PathBuf, Document), RpcError> {
     let name = match map {
         Some(m) => m.to_owned(),
         None => app
