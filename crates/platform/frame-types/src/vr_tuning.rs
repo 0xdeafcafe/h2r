@@ -94,6 +94,7 @@ impl VrTuning {
             ("rest.still_dps", self.rest.still_dps),
             ("rest.raise_dps", self.rest.raise_dps),
             ("rest.leave_mps", self.rest.leave_mps),
+            ("rest.blend_s", self.rest.blend_s),
             ("hud.layer_fov_deg", self.hud.layer_fov_deg),
             ("hud.layer_distance_m", self.hud.layer_distance_m),
             ("scope.ring_deg", self.scope.ring_deg),
@@ -102,6 +103,8 @@ impl VrTuning {
             ("sight.align_zero_deg", self.sight.align_zero_deg),
             ("sight.lens_scale", self.sight.lens_scale),
             ("hand_aim.converge_tau", a.converge_tau),
+            ("hand_aim.jump_ratio", a.jump_ratio),
+            ("hand_aim.jump_tau", a.jump_tau),
             ("hand_aim.zoom_release_tau", a.zoom_release_tau),
             ("hand_aim.min_cutoff", a.min_cutoff),
             ("hand_aim.d_cutoff", a.d_cutoff),
@@ -367,6 +370,9 @@ pub struct Rest {
     /// A hand at rest that moves faster than this (metres a second) has left
     /// it; above `still_mps` so a hand's own tremor does not.
     pub leave_mps: f32,
+    /// Seconds the gun takes to blend between the hand's pose and the
+    /// retail viewmodel when rest starts or ends.
+    pub blend_s: f32,
 }
 
 impl Default for Rest {
@@ -379,6 +385,7 @@ impl Default for Rest {
             raise_above_waist_m: 0.10,
             waist_below_head_m: 0.60,
             leave_mps: 0.2,
+            blend_s: 0.15,
         }
     }
 }
@@ -445,8 +452,12 @@ impl Default for Sight {
 pub struct HandAim {
     /// The nearest the convergence point stands, world units.
     pub min_distance: f32,
-    /// Low-pass time of the convergence's 1/d, seconds.
+    /// Low-pass time of the convergence's 1/d on a miss, seconds.
     pub converge_tau: f32,
+    /// A hit is the aim point itself unless it jumps by more than this ratio
+    /// either way between two ticks; the jump eases over `jump_tau` seconds.
+    pub jump_ratio: f32,
+    pub jump_tau: f32,
     /// A game yaw change this large that was not written is a reseed.
     pub absorb_eps: f32,
     /// The right stick's dead zone.
@@ -489,8 +500,10 @@ pub struct HandAim {
 impl Default for HandAim {
     fn default() -> Self {
         Self {
-            min_distance: 0.5,
+            min_distance: 0.2,
             converge_tau: 0.08,
+            jump_ratio: 2.0,
+            jump_tau: 0.03,
             absorb_eps: 0.35,
             turn_dead: 0.15,
             turn_rate: 2.1,
@@ -739,14 +752,15 @@ mod tests {
         assert_eq!((t.hud.layer_fov_deg, t.hud.layer_distance_m, t.hud.alpha_gain), (70.0, 0.6, 1.5));
         let r = t.rest;
         assert_eq!((r.dwell_s, r.still_mps, r.still_dps, r.raise_dps), (0.5, 0.08, 12.0, 40.0));
-        assert_eq!((r.raise_above_waist_m, r.waist_below_head_m, r.leave_mps), (0.10, 0.60, 0.2));
+        assert_eq!((r.raise_above_waist_m, r.waist_below_head_m, r.leave_mps, r.blend_s), (0.10, 0.60, 0.2, 0.15));
         assert_eq!(t.scope.ring_deg * std::f32::consts::PI / 180.0, 9.0 * std::f32::consts::PI / 180.0);
         assert_eq!((t.scope.dim, t.scope.art_scale, t.scope.feather, t.scope.label_font), (0.35, 1.25, 0.35, 6));
         assert_eq!((t.sight.enabled, t.sight.align_full_deg, t.sight.align_zero_deg), (true, 6.0, 20.0));
         assert_eq!((t.sight.lens_scale, t.sight.min_iris, t.sight.floor), (0.5, 0.2, 0.02));
         assert_eq!((t.scope.label_right, t.scope.label_bottom, t.scope.label_height), (0.55, 0.82, 0.2));
         let a = t.hand_aim;
-        assert_eq!((a.min_distance, a.converge_tau, a.absorb_eps), (0.5, 0.08, 0.35));
+        assert_eq!((a.min_distance, a.converge_tau, a.absorb_eps), (0.2, 0.08, 0.35));
+        assert_eq!((a.jump_ratio, a.jump_tau), (2.0, 0.03));
         assert_eq!((a.turn_dead, a.turn_rate, a.turn_grace, a.turn_eps), (0.15, 2.1, 0.125, 1e-3));
         assert_eq!((a.min_cutoff, a.beta, a.d_cutoff), (2.0, 3.0, 1.0));
         assert_eq!((a.zoom_gain_max, a.zoom_gain_min, a.zoom_cutoff_scale, a.zoom_release_tau), (0.5, 1.0 / 6.0, 0.4, 0.4));

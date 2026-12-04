@@ -27,6 +27,7 @@ rest:
   raise_above_waist_m: 0.10
   waist_below_head_m: 0.60
   leave_mps: 0.2
+  blend_s: 0.15
 
 # The zoomed scope: the lens, the dimming outside it, the art and the label.
 scope:
@@ -55,8 +56,10 @@ sight:
 # cutoff, speed gain, speed smoothing), the zoomed aim and the left hand's
 # hold on a long gun's barrel.
 hand_aim:
-  min_distance: 0.5
+  min_distance: 0.2
   converge_tau: 0.08
+  jump_ratio: 2.0
+  jump_tau: 0.03
   absorb_eps: 0.35
   turn_dead: 0.15
   turn_rate: 2.1

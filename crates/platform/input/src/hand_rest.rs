@@ -28,6 +28,13 @@ fn len(v: [f32; 3]) -> f32 {
     v.iter().map(|x| x * x).sum::<f32>().sqrt()
 }
 
+/// The blend weight after `dt` seconds: toward 1 while `resting`, toward 0
+/// otherwise, over `blend_s` for the whole range.
+pub fn blend_step(blend: f32, resting: bool, dt: f32, blend_s: f32) -> f32 {
+    let step = if blend_s > 0.0 { dt / blend_s } else { 1.0 };
+    (blend + if resting { step } else { -step }).clamp(0.0, 1.0)
+}
+
 /// The rest state machine for one hand.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct HandRest {
@@ -100,6 +107,7 @@ mod tests {
         raise_above_waist_m: 0.10,
         waist_below_head_m: 0.60,
         leave_mps: 0.2,
+        blend_s: 0.15,
     };
 
     /// Head at 1.6 m: the waist line is 1.0 m.
@@ -146,6 +154,20 @@ mod tests {
             assert!(!r.at_rest(), "{name}");
             assert!(!run(&mut r, sample(0.8, 0.0, 0.0), 3), "{name}: rest needs the dwell again");
         }
+    }
+
+    #[test]
+    fn the_blend_takes_the_tuned_time_each_way_and_holds_at_its_ends() {
+        let mut b = 0.0;
+        for _ in 0..4 {
+            b = blend_step(b, true, 0.0375, 0.15);
+        }
+        assert!((b - 1.0).abs() < 1e-5, "{b}");
+        assert_eq!(blend_step(b, true, 0.1, 0.15), 1.0);
+        let half = blend_step(1.0, false, 0.075, 0.15);
+        assert!((half - 0.5).abs() < 1e-5);
+        assert_eq!(blend_step(0.0, false, 0.1, 0.15), 0.0);
+        assert_eq!(blend_step(0.0, true, 0.1, 0.0), 1.0, "no time is at once");
     }
 
     #[test]
