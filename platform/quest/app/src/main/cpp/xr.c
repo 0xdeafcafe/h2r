@@ -923,10 +923,13 @@ int xr_run(void) {
             if (!immersive && was_immersive && head_ok)
                 screen_ahead(&views[0].pose, 2.4f);
             was_immersive = immersive;
-            bool pointer_active = !immersive && head_ok &&
+            bool main_menu = immersive && (rec.flags & RECORD_FLAG_MAIN_MENU) && rec.epoch == g_epoch;
+            bool pointer_active = (!immersive || main_menu) && head_ok &&
                 g_state == XR_SESSION_STATE_FOCUSED && sr == XR_SUCCESS;
-            if (pointer_live && !pointer_active)
+            static bool pointer_was_main_menu;
+            if (pointer_live && (!pointer_active || pointer_was_main_menu != main_menu))
                 stream_clear_pointers();
+            pointer_was_main_menu = main_menu;
             pointer_live = pointer_active;
             if (immersive && rec.epoch != g_epoch) {
                 static uint32_t last_dropped = UINT32_MAX;
@@ -967,10 +970,19 @@ int xr_run(void) {
                 memcpy(s.origin_p, g_origin_p, sizeof(s.origin_p));
                 locate_hands(frame.predictedDisplayTime, s.hands);
                 s.pad = pad;
-                for (int h = 0; h < 2; h++)
-                    pointer_step(&s.pointers[h], &pointer_trigger[h], pointer_active,
-                                 &s.hands[h], h == 0 ? pad.lt : pad.rt,
-                                 g_screen_pos, g_screen_quat, g_screen_width, height);
+                for (int h = 0; h < 2; h++) {
+                    // The decoded record is also the compositor submission:
+                    // intersect each hand against that eye camera, not today's head pose. The host maps full unwarped eye UV to its UI fit.
+                    if (main_menu)
+                        pointer_eye_step(&s.pointers[h], &pointer_trigger[h], pointer_active,
+                                         &s.hands[h], h == 0 ? pad.lt : pad.rt,
+                                         rec.eye[h].pose.pos, rec.eye[h].pose.quat,
+                                         rec.eye[h].fov, 2.4f);
+                    else
+                        pointer_step(&s.pointers[h], &pointer_trigger[h], pointer_active,
+                                     &s.hands[h], h == 0 ? pad.lt : pad.rt,
+                                     g_screen_pos, g_screen_quat, g_screen_width, height);
+                }
                 stream_send_immersive(&s);
             }
             unsigned pw = cw ? cw : 3840, ph = ch ? ch : 1920;

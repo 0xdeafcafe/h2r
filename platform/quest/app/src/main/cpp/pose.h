@@ -90,6 +90,12 @@ void pointer_step(struct h2_pointer *out, bool *trigger, bool active,
                   const float screen_pos[3], const float screen_quat[4],
                   float width, float height);
 
+/// Hit the displayed eye's full projected image at a fixed depth in LOCAL.
+void pointer_eye_step(struct h2_pointer *out, bool *trigger, bool active,
+                      const struct h2_hand *hand, float value,
+                      const float eye_pos[3], const float eye_quat[4],
+                      const float fov[4], float depth);
+
 // ---- the pad's inputs to bits ----
 
 /// A grip or trigger as a button: presses at 0.6, releases at 0.4.

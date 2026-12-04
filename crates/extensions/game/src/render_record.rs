@@ -111,6 +111,8 @@ pub const VERSION: u8 = 3;
 /// its pixels are the unit's second SEI ([`crate::head_eyes::hud_tiles`]).
 /// The eyes then carry the reticle and tracked markers only.
 pub const FLAG_HUD: u16 = 1;
+/// The immersive world view is the interactive retail main menu.
+pub const FLAG_MAIN_MENU: u16 = 1 << 1;
 
 /// The fixed body's length in bytes.
 pub const BODY_LEN: usize = 180;
@@ -177,6 +179,8 @@ pub struct RenderRecord {
     pub rects: [Rect; 2],
     /// [`FLAG_HUD`]: the HUD is on the layer.
     pub hud: bool,
+    /// [`FLAG_MAIN_MENU`]: menu UI over the tracked stereo view.
+    pub main_menu: bool,
     /// The foveation the picture was squeezed with: the headset un-warps
     /// each eye's rect with it ([`gfx::foveation`]; `NONE` is a plain
     /// picture).
@@ -193,7 +197,7 @@ fn put_pose(out: &mut Vec<u8>, pose: &Pose) {
 ///
 /// | offset | field |
 /// |---|---|
-/// | 0 | version u8 (3), mode u8 (0 floating, 1 immersive), flags u16 (bit 0: HUD layer) |
+/// | 0 | version u8 (3), mode u8 (0 floating, 1 immersive), flags u16 (bit 0: HUD layer, bit 1: immersive main menu) |
 /// | 4 | epoch u32 |
 /// | 8 | frame id u64 |
 /// | 16 | pose id u64 |
@@ -206,7 +210,9 @@ pub fn encode_body(record: &RenderRecord) -> Vec<u8> {
     let mut out = Vec::with_capacity(BODY_LEN);
     out.push(VERSION);
     out.push(record.mode as u8);
-    out.extend_from_slice(&(if record.hud { FLAG_HUD } else { 0 }).to_le_bytes());
+    let flags = (u16::from(record.hud) * FLAG_HUD)
+        | (u16::from(record.main_menu) * FLAG_MAIN_MENU);
+    out.extend_from_slice(&flags.to_le_bytes());
     out.extend_from_slice(&record.pose.epoch.to_le_bytes());
     out.extend_from_slice(&record.frame_id.to_le_bytes());
     out.extend_from_slice(&record.pose.pose_id.to_le_bytes());
@@ -301,6 +307,7 @@ pub fn decode_body(body: &[u8]) -> Option<RenderRecord> {
         },
         rects,
         hud: flags & FLAG_HUD != 0,
+        main_menu: flags & FLAG_MAIN_MENU != 0,
         foveation,
     })
 }
@@ -443,6 +450,7 @@ pub(crate) mod tests {
                 Rect { x: 1920, y: 0, w: 1920, h: 1920 },
             ],
             hud: true,
+            main_menu: false,
             foveation: gfx::foveation::Foveation { scale: [1.4, 1.39], centre: 0.4, edge_ratio: 4.0 },
         }
     }
@@ -513,7 +521,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// The flags word is the HUD bit and nothing else, at body offset 2.
     /// The foveation rides at body offset 164, four f32s, and comes back
     /// exactly, so the headset un-warps with the frame's own parameters.
     #[test]
@@ -548,6 +555,15 @@ pub(crate) mod tests {
         assert_eq!(sei[6..9], [5, 0xc4, 0x68], "payload type 5, then its size and the UUID");
         sei[8 + 15] = 2; // another UUID version
         assert_eq!(parse_sei(&sei, Codec::Hevc), None);
+    }
+
+    #[test]
+    fn the_main_menu_flag_is_bit_one_of_the_flags_word() {
+        let record = RenderRecord { main_menu: true, hud: false, ..sample() };
+        assert_eq!(encode_body(&record)[2..4], [2, 0]);
+        for codec in [Codec::H264, Codec::Hevc] {
+            assert_eq!(parse_sei(&encode_sei(&record, codec), codec), Some(record));
+        }
     }
 
     #[test]

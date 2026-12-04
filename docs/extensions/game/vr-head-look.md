@@ -454,28 +454,29 @@ Backdrop. A fill in the HUD slot that covers 90 percent or more of the
 canvas on both axes is a backdrop of the flat screen, not HUD art;
 `ui_fit::place_hud` sets its alpha to 0 so the plane shows only the art.
 
-Cinematics and menus. While the cinematic byte is set
-(`immersive::cinematic`) or retail's game mode is the main menu
-(`immersive::set_menu`, from `level_boot::active_mode` in
-`head_look_glue::view_state`), or an interactive menu such as Pause owns
-the pointer, the eyes are `cinematic_eyes` on the game
-camera: the retail camera's position and orientation, each eye offset only
-by the head-frame IPD and drawn through the headset's field of view. The
-head is ignored, `base_camera` is the retail camera as is, and no scope
-draws.
+### The main menu, Pause and cinematics
 
-| Step | Code |
-|---|---|
-| Latch once per draw, for both eyes, the scope and the record | `latch_for_draw`, `drawn_cinematic` |
-| Record mode 0 (floating), so the headset shows the stereo pair on its world-locked screen, not fixed to the face | `head_eyes::next_record` |
+The main menu's 3D backdrop uses the retail director's position and
+orientation. The view hook in `head_look_glue` reads the active game mode,
+and `scene_step::game_record` stamps the VR main-menu world scene for
+display interpolation while simulation ticks are stopped. The same sealed
+camera blend as gameplay carries the director's motion between presents.
 
-Held fixed to the face, a full-view picture that ignores the head reads as
-a screen taped to the eyes; held at the drawn head pose, the compositor
-slides it as the head turns and snaps it back each picture. The floating
-screen avoids both.
-A shot cut (a camera that moves further than `MAX_MOVE` or turns past 120
-degrees between two scenes) is drawn at the new camera, never blended
+Map, BSP, load and view changes cut at the new scene. A camera that moves
+more than `MAX_MOVE` or turns past 120 degrees between scenes also cuts
 (`frame_scene::blend::camera_jumped`).
+
+Each draw latches both tracked eyes on the blended director camera, with
+their translations, rotations and asymmetric headset lenses. Hand aim's
+body heading, the vehicle chase anchor and the gameplay HUD are bypassed.
+The record uses mode 1 with `FLAG_MAIN_MENU` so the headset submits a
+projection layer and keeps the controller pointer active.
+
+While Pause owns the pointer or the cinematic byte is set, both eyes ride
+the retail camera with the head-frame IPD. UI-only scenes in the main-menu
+mode, such as loading, use the same floating presentation. The draw
+latches this mode once for both eyes and the stream record. Mode 0 displays
+the stereo pair on the headset's world-locked screen.
 
 Tests: `immersive::tests` (the plane's disparity at 2 m, head-locked, the
 canvas fit, reticle convergence at a hit distance and none at infinity,
@@ -1204,8 +1205,8 @@ Every access unit, keyframes included, carries the frame's render
 record as a UUID SEI NAL ahead of its first slice
 (`crates/extensions/game/src/render_record.rs`): the NAL is an HEVC prefix
 SEI (type 39, header `0x4e 0x01`), payload type 5, a 16-byte UUID (`h2recomp-render` and a version byte, 3)
-and a 180-byte little-endian body (version 3, mode, flags (bit 0: the HUD
-layer), epoch, frame id, pose
+and a 180-byte little-endian body (version 3, mode, flags (bit 0: HUD layer,
+bit 1: immersive main menu), epoch, frame id, pose
 id, XrTime in ns, the head pose, both eyes' poses and four fov angles,
 both eye rectangles, the foveation's four parameters; the offsets are on `render_record::encode_body`),
 emulation-prevented like any NAL. The sidecar emits one unit per frame

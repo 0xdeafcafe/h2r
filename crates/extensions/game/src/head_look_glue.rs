@@ -91,6 +91,21 @@ impl Feature for HeadLookGlue {
         // own state.
         .context_only()
         .optional();
+        #[cfg(feature = "gpu")]
+        b.render_row(
+            hooks::render_rows::At::View,
+            hooks::Kind::ObserveBefore,
+            "read the headset's menu mode",
+            |rt, _| {
+                if native_render::immersive::present() {
+                    native_render::immersive::set_menu(
+                        crate::level_boot::active_mode(&crate::layout_glue::ReadGm(&*rt.memory()))
+                            == Some(crate::level_boot::MODE_MAINMENU),
+                    );
+                }
+            },
+        )
+        .optional();
         b.tick()
             .after("overtake head look past the window's edge", move |c| {
                 overtake(&c.ctx);
@@ -202,9 +217,6 @@ fn view_state(c: &hooks::TickCtx) {
     }
     let m = c.memory();
     native_render::immersive::set_cinematic(crate::aim_hit::cinematic(&*m).unwrap_or(false));
-    native_render::immersive::set_menu(
-        crate::level_boot::active_mode(&crate::layout_glue::ReadGm(&*m)) == Some(crate::level_boot::MODE_MAINMENU),
-    );
     native_render::immersive::set_zoomed(crate::aim_hit::zoomed(&*m, 0).unwrap_or(false));
     // The zoom label's colour: the user's HUD text colour, named once when
     // the guest's cannot be read (the label is then white).

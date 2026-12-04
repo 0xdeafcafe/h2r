@@ -224,3 +224,22 @@ void pose_slot_clear_pointers(struct pose_slot *slot) {
     memset(slot->pointer_carry, 0, sizeof slot->pointer_carry);
     memset(slot->s.pointers, 0, sizeof slot->s.pointers);
 }
+
+void pointer_eye_step(struct h2_pointer *out, bool *trigger, bool active,
+                      const struct h2_hand *hand, float value,
+                      const float eye_pos[3], const float eye_quat[4],
+                      const float fov[4], float depth) {
+    float l=tanf(fov[0]), r=tanf(fov[1]), u=tanf(fov[2]), d=tanf(fov[3]);
+    mat4 eye;
+    xm_pose_model(eye_pos, eye_quat, eye);
+    float centre[3];
+    // The record eye is the source camera for the displayed, unwarped
+    // image. At depth, its asymmetric FOV spans the full eye texture.
+    for (int i=0; i<3; i++)
+        centre[i]=eye_pos[i]+depth*((l+r)*0.5f*eye[i]+
+                                   (u+d)*0.5f*eye[4+i]-eye[8+i]);
+    bool valid = isfinite(l) && isfinite(r) && isfinite(u) && isfinite(d) &&
+                 isfinite(depth) && depth > 0 && l < r && d < u;
+    pointer_step(out, trigger, active && valid, hand, value, centre, eye_quat,
+                 depth*(r-l), depth*(u-d));
+}

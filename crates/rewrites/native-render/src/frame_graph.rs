@@ -1043,11 +1043,15 @@ pub(crate) fn walk_eyes(
     // The HUD stands on a plane ahead of the head and the reticle at the
     // firing ray's hit, each eye placing them through its own pose
     // (`crate::immersive::hud_placement`, read by the overlay stage).
+    let main_menu = crate::immersive::drawn_main_menu();
     let mut scopes = [None; 2];
-    if immersive.is_none() {
+    if main_menu {
+        crate::immersive::set_hud([None; 2]);
+    }
+    if immersive.is_none() || main_menu {
         crate::immersive::set_scopes(scopes);
     }
-    if let Some(pose) = immersive {
+    if let Some(pose) = immersive.filter(|_| !main_menu) {
         // Reticle, markers and scope are seen along the retail camera.
         let base = crate::immersive::sight_camera(&camera);
         crate::immersive::set_hud(crate::immersive::hud_placements_dual(
@@ -1088,7 +1092,7 @@ pub(crate) fn walk_eyes(
         scope: scopes.iter().any(Option::is_some),
         ..facts
     });
-    if immersive.is_some() {
+    if immersive.is_some() && !main_menu {
         // The pickup's bracket stands in each eye unless a UI screen, a
         // fade or a zoom draws (`immersive::cue_hidden`).
         crate::immersive::place_pickup(

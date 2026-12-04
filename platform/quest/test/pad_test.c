@@ -2,7 +2,7 @@
 // tap, hold and chord), the edge accumulation of the newest-sample slot,
 // and the immersive post's JSON (hand-aim-design.md section 5).
 //
-//   cc -Wall -Wextra -I platform/quest/app/src/main/cpp platform/quest/app/src/main/cpp/{pose,eyes_feedback}.c platform/quest/test/pad_test.c -o "$TMPDIR/pad_test" && "$TMPDIR/pad_test"
+//   cc -Wall -Wextra -I platform/quest/app/src/main/cpp platform/quest/app/src/main/cpp/{pose,xrmath,eyes_feedback}.c platform/quest/test/pad_test.c -lm -o "$TMPDIR/pad_test" && "$TMPDIR/pad_test"
 #include "pose.h"
 
 #include <stdio.h>
@@ -271,7 +271,27 @@ static void pointers(void) {
     CHECK(strstr(json,"\"pointers\":[{\"pos\":[0.25000,0.75000],\"down\":true,\"pressed\":true},{\"pos\":null"));
 }
 
+static void immersive_menu_pointer(void) {
+    struct h2_hand h = {.ok=3, .aim_q={0,0,0,1}};
+    struct h2_pointer p; bool trigger=false;
+    float eye[3]={0,0,0}, q[4]={0,0,0,1};
+    float fov[4]={-0.7853981634f,0.7853981634f,0.7853981634f,-0.7853981634f};
+    pointer_eye_step(&p,&trigger,true,&h,0.7f,eye,q,fov,2);
+    CHECK(p.valid && p.pos[0] > 0.499f && p.pos[0] < 0.501f &&
+          p.pos[1] > 0.499f && p.pos[1] < 0.501f && p.pressed);
+    h.aim_p[0]=1; h.aim_p[1]=1;
+    pointer_eye_step(&p,&trigger,true,&h,0.5f,eye,q,fov,2);
+    CHECK(p.valid && p.pos[0] > 0.749f && p.pos[0] < 0.751f &&
+          p.pos[1] > 0.249f && p.pos[1] < 0.251f && !p.pressed);
+    pointer_eye_step(&p,&trigger,false,&h,1,eye,q,fov,2);
+    CHECK(!p.valid && trigger);
+    fov[0]=fov[1];
+    pointer_eye_step(&p,&trigger,true,&h,0,eye,q,fov,2);
+    CHECK(!p.valid && !trigger);
+}
+
 int main(void) {
+    immersive_menu_pointer();
     pointers();
     grip_hysteresis();
     buttons_and_edges();

@@ -409,6 +409,9 @@ pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera,
         let player_view = key.kind == ViewKind::Game && key.view == 0;
         if player_view {
             native_render::immersive::set_chase(chase_camera(&m, key));
+            // The director advances while no sim ticks run. Give these
+            // sealed world views the display planner's menu timing.
+            step.menu = pose.is_some() && native_render::immersive::main_menu();
         }
         let head_view = pose.is_none() && step.head.is_some_and(|head| head_own(head, key));
         let camera = match step.head {

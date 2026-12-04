@@ -310,35 +310,31 @@ fn next_record(
 ) -> (crate::render_record::RenderRecord, Option<Instant>, Option<Instant>) {
     use crate::render_record::{Mode, Rect, RenderRecord};
     #[cfg(feature = "gpu")]
-    let (pose, pose_at, drawn_at, flat) = native_render::immersive::answered_draw().map_or(
-        (None, None, None, false),
+    let (pose, pose_at, drawn_at, flat, main_menu) = native_render::immersive::answered_draw().map_or(
+        (None, None, None, false, false),
         |draw| (
             Some(record_pose(draw.sample.local_pose)),
             Some(draw.sample.received_at),
             Some(draw.at),
             draw.cinematic,
+            draw.main_menu,
         ),
     );
     #[cfg(not(feature = "gpu"))]
-    let (pose, pose_at, drawn_at, flat) = (None, None, None, false);
+    let (pose, pose_at, drawn_at, flat, main_menu) = (None, None, None, false, false);
     let half = (size.0 / 2) as u16;
     let high = size.1 as u16;
+    let immersive = pose.is_some() && profile() == Profile::Immersive && !flat;
     let record = RenderRecord {
         frame_id: FRAME_ID.fetch_add(1, Ordering::Relaxed),
-        // A cinematic or the main menu (drawn flat, the game's camera)
-        // goes on the floating screen: a world-locked stereo screen, not
-        // a picture fixed to the face.
-        mode: if pose.is_some() && profile() == Profile::Immersive && !flat {
-            Mode::Immersive
-        } else {
-            Mode::Floating
-        },
+        mode: if immersive { Mode::Immersive } else { Mode::Floating },
         pose: pose.unwrap_or_default(),
         rects: [
             Rect { x: 0, y: 0, w: half, h: high },
             Rect { x: half, y: 0, w: half, h: high },
         ],
         hud: false,
+        main_menu: immersive && main_menu,
         foveation: gfx::foveation::Foveation::NONE,
     };
     (record, pose_at, drawn_at)

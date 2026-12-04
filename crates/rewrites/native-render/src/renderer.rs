@@ -192,7 +192,10 @@ impl Renderer {
         self.targets.begin_scene(&f.scene);
         // Both eyes and the stream record use the same pose and menu mode.
         let menu_up = self.cursor.as_ref().is_some_and(crate::cursor::Cursor::menu_up);
-        let draw = crate::immersive::latch_for_draw(menu_up);
+        let main_menu_scene = f.scene.stamp.menu
+            && f.scene.views.iter().find(|view| view.key.kind == frame_scene::ViewKind::Game)
+                .is_some_and(|view| view.view_fog.is_some());
+        let draw = crate::immersive::latch_for_draw(menu_up, main_menu_scene);
         let pose = draw.map(|draw| draw.sample.draw_pose);
         let blended = from.map(|(a, alpha)| frame_scene::blend::blend(a, &f.scene, alpha));
         let mut cameras = Cameras::blended(&f.scene, blended.as_ref());
@@ -513,6 +516,7 @@ mod tests {
             sample: Sample { draw_pose: pose, local_pose: pose, extent: (1200, 1600), encoded: (1200, 1600), generation: 4, overscan_degrees: 9.0, received_at: now },
             at: now,
             cinematic: true,
+            main_menu: false,
             warped: None,
         };
         let (send, receive) = std::sync::mpsc::channel();

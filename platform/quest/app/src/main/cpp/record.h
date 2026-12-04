@@ -9,6 +9,8 @@
 #define RECORD_BODY_LEN 180
 /// `render_record.flags` bit 0: the unit also carries the HUD layer's SEI.
 #define RECORD_FLAG_HUD 1
+/// Immersive frame presents the interactive main-menu scene.
+#define RECORD_FLAG_MAIN_MENU 2
 
 /// A rigid pose in the stream's LOCAL space: metres, unit quaternion x y z w.
 struct record_pose {

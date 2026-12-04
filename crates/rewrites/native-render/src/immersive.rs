@@ -130,6 +130,8 @@ pub struct Drawn {
     pub sample: Sample,
     pub at: std::time::Instant,
     pub cinematic: bool,
+    /// The immersive main menu, with the tracked eyes on its retail camera.
+    pub main_menu: bool,
     /// The foveation the readback's NV12 was warped with (set by the
     /// renderer for an NV12 answer; `None` for RGBA rows, drawn size).
     #[cfg(feature = "gpu")]
@@ -140,8 +142,10 @@ struct State {
     sample: Option<Sample>,
     /// The cinematic state the last draw latched.
     drawn_cinematic: bool,
+    /// Whether that draw rode the main-menu director.
+    drawn_main_menu: bool,
     chase: bool,
-    /// The main menu is up: drawn like a cinematic, on the floating screen.
+    /// The retail main-menu mode is active.
     menu: bool,
     /// A cinematic is playing (retail's cinematic byte).
     cinematic: bool,
@@ -337,7 +341,7 @@ pub fn has_aim_point() -> bool {
 }
 
 static STATE: Mutex<State> =
-    Mutex::new(State { sample: None, drawn_cinematic: false, chase: false, menu: false, cinematic: false, zoomed: false, hud_colour: None, scopes: [None; 2], extent: DEFAULT_EXTENT, encoded: DEFAULT_EXTENT, aim: None, aim_left: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE, rig: None, retail_position: None, drawn_rig: None, walk_camera: None, walk_eyes: None, eye_draws: 0, pickup: None, pickup_drawn: PickupDrawn::NONE });
+    Mutex::new(State { sample: None, drawn_cinematic: false, drawn_main_menu: false, chase: false, menu: false, cinematic: false, zoomed: false, hud_colour: None, scopes: [None; 2], extent: DEFAULT_EXTENT, encoded: DEFAULT_EXTENT, aim: None, aim_left: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE, rig: None, retail_position: None, drawn_rig: None, walk_camera: None, walk_eyes: None, eye_draws: 0, pickup: None, pickup_drawn: PickupDrawn::NONE });
 
 /// Which parts of an immersive frame are drawn on layers of their own
 /// instead of into the eyes (docs/extensions/game/vr-head-look.md, "HUD in
@@ -441,12 +445,22 @@ pub fn latch() -> Option<ImmersivePose> {
 }
 
 /// Copy one sample, extent and draw mode for both eyes and their readback.
-/// A menu that owns the display pointer takes the floating screen.
-pub(crate) fn latch_for_draw(menu_up: bool) -> Option<Drawn> {
+pub(crate) fn latch_for_draw(menu_up: bool, main_menu_scene: bool) -> Option<Drawn> {
     let mut state = lock();
-    let cinematic = state.cinematic || state.menu || menu_up;
+    let main_menu = state.sample.is_some() && main_menu_scene && !state.cinematic;
+    // The main menu's pointer is active too. A UI-only scene in main-menu
+    // mode (loading, movies) still belongs on the floating screen.
+    let cinematic = state.cinematic || (!main_menu && (state.menu || menu_up));
     state.drawn_cinematic = cinematic;
-    state.sample.map(|sample| Drawn { sample, at: std::time::Instant::now(), cinematic, #[cfg(feature = "gpu")] warped: None })
+    state.drawn_main_menu = main_menu;
+    state.sample.map(|sample| Drawn {
+        sample,
+        at: std::time::Instant::now(),
+        cinematic,
+        main_menu,
+        #[cfg(feature = "gpu")]
+        warped: None,
+    })
 }
 
 /// The stream's warp for eyes drawn at `render` (each eye) under `sample`:
@@ -526,9 +540,20 @@ pub fn set_cinematic(cinematic: bool) {
 }
 
 /// Records whether the main menu is up (the game side reads retail's game
-/// mode each tick): it draws as a cinematic ([`latch_for_draw`]).
+/// mode at the view hook). Its world view places the eyes on the director.
 pub fn set_menu(menu: bool) {
     lock().menu = menu;
+}
+
+/// Whether the current world view is on the retail main-menu track.
+pub fn main_menu() -> bool {
+    let s = lock();
+    s.menu && !s.cinematic
+}
+
+/// Whether the draw in progress uses the immersive main-menu camera.
+pub fn drawn_main_menu() -> bool {
+    lock().drawn_main_menu
 }
 
 /// Whether a cinematic is playing.
@@ -723,20 +748,19 @@ pub fn cull_cover(eyes: &[RenderCamera; 2]) -> RenderCamera {
     crate::camera::margin_camera(cover(eyes), CULL_MARGIN)
 }
 
-/// The base camera for this present: `retail`, the rig heading while hand
-/// aim holds one, or while the director is a chase camera its levelled
-/// heading ([`chase_base`]).
+/// The gather base: the director in the main menu and cinematics.
+/// Gameplay uses the rig heading for hand aim, the levelled chase
+/// camera ([`chase_base`]) in vehicles, or the retail aim camera.
 pub fn base_camera(retail: &RenderCamera) -> RenderCamera {
     let mut s = lock();
     s.retail_position = Some(retail.position);
-    base_camera_in(retail, s.cinematic, s.chase, s.rig)
+    base_camera_in(retail, s.cinematic || s.menu, s.chase, s.rig)
 }
 
-/// [`base_camera`] for a given cinematic, chase and rig state: the retail
-/// camera as is in a cinematic (never the levelled chase base or the rig).
-pub fn base_camera_in(retail: &RenderCamera, cinematic: bool, chase: bool, rig: Option<f32>) -> RenderCamera {
+/// [`base_camera`] for a given director, chase and rig state.
+pub fn base_camera_in(retail: &RenderCamera, director: bool, chase: bool, rig: Option<f32>) -> RenderCamera {
     match rig {
-        _ if cinematic => *retail,
+        _ if director => *retail,
         Some(rig) if !chase => rig_base(retail, rig),
         _ if chase => chase_base(retail),
         _ => *retail,
@@ -747,7 +771,7 @@ pub fn base_camera_in(retail: &RenderCamera, cinematic: bool, chase: bool, rig: 
 pub fn drawn_base_camera(retail: &RenderCamera) -> RenderCamera {
     let mut s = lock();
     s.retail_position = Some(retail.position);
-    base_camera_in(retail, s.drawn_cinematic, s.chase, s.rig)
+    base_camera_in(retail, s.drawn_cinematic || s.drawn_main_menu, s.chase, s.rig)
 }
 
 /// [`eyes_in`] for the draw in progress ([`drawn_cinematic`]).
@@ -760,7 +784,7 @@ pub fn drawn_eyes(base: &RenderCamera, pose: &ImmersivePose) -> [RenderCamera; 2
 /// chase camera, where the levelled [`chase_base`] stands in.
 pub fn sight_camera(retail: &RenderCamera) -> RenderCamera {
     let s = lock();
-    if s.rig.is_some() && !s.chase && !s.drawn_cinematic {
+    if s.drawn_main_menu || (s.rig.is_some() && !s.chase && !s.drawn_cinematic) {
         *retail
     } else {
         base_camera_in(retail, s.drawn_cinematic, s.chase, None)
@@ -787,10 +811,10 @@ pub fn rig() -> Option<f32> {
     lock().rig
 }
 
-/// Whether the eyes ride the rig now (hand aim on, no chase camera, no cinematic).
+/// Whether the eyes ride the hand-aim rig during gameplay.
 pub fn rig_active() -> bool {
     let s = lock();
-    s.rig.is_some() && !s.chase && !s.cinematic
+    s.rig.is_some() && !s.chase && !s.cinematic && !s.menu
 }
 
 /// The retail camera's position the newest draw's base was taken from, in
@@ -2032,8 +2056,11 @@ mod tests {
     }
 
     #[test]
-    fn menus_draw_as_cinematics_for_the_floating_screen() {
+    fn only_the_main_menu_world_view_uses_tracked_eyes() {
+        let _guard = base_lock();
         set_cinematic(false);
+        set_rig(Some(1.0));
+        set_chase(true);
         set_sample(Some(Sample {
             draw_pose: pose(),
             local_pose: pose(),
@@ -2044,18 +2071,29 @@ mod tests {
             received_at: std::time::Instant::now(),
         }));
         set_menu(true);
-        let drawn = latch_for_draw(false).unwrap();
-        assert!(drawn_cinematic());
-        assert!(drawn.cinematic, "the record goes floating");
+        let drawn = latch_for_draw(true, true).unwrap();
+        assert!(drawn.main_menu, "the menu owns the pointer and draws immersive");
+        assert!(!drawn.cinematic);
+        let camera = RenderCamera { forward: [0.8, 0.0, 0.6], up: [-0.6, 0.0, 0.8], ..retail() };
+        assert_eq!(base_camera(&camera), camera, "the gather uses the director");
+        let base = drawn_base_camera(&camera);
+        assert_eq!(base, camera, "the draw uses the director");
+        assert_eq!(drawn_eyes(&base, &pose()), eyes(&camera, &pose()));
+        assert!(latch_for_draw(false, false).unwrap().cinematic, "loading stays floating");
         set_menu(false);
-        let pause = latch_for_draw(true).unwrap();
-        assert!(drawn_cinematic(), "the pause menu uses the floating camera");
-        assert!(pause.cinematic, "the pause menu's record goes floating");
-        let resumed = latch_for_draw(false).unwrap();
-        assert!(!drawn_cinematic());
-        assert!(!resumed.cinematic, "the next draw goes immersive");
-        assert!(pause.cinematic, "readback keeps its own draw's mode");
+        let pause = latch_for_draw(true, false).unwrap();
+        assert!(pause.cinematic, "Pause stays floating");
+        assert!(!pause.main_menu);
+        set_cinematic(true);
+        assert!(latch_for_draw(false, false).unwrap().cinematic, "a cutscene stays floating");
+        set_cinematic(false);
+        let play = latch_for_draw(false, false).unwrap();
+        assert!(!play.cinematic && !play.main_menu);
+        assert!(drawn.main_menu && pause.cinematic, "readback keeps its own draw's mode");
+        set_chase(false);
+        set_rig(None);
         set_sample(None);
+        assert!(latch_for_draw(true, true).is_none());
     }
 
     #[test]
