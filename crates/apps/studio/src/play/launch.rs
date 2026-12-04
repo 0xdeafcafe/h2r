@@ -603,20 +603,16 @@ mod tests {
     }
 
     #[test]
-    fn a_studio_made_level_launches_from_its_tags() {
+    fn a_level_whose_header_names_no_scenario_is_not_a_tags_launch() {
         let t = Temp::new("tags-launch");
         let mut session = scenario_edit::Session::new();
         session.open(scenario_edit::MapSource::file(t.map("gapeland"))).unwrap();
         let dir = t.0.join("override");
         std::fs::create_dir(&dir).unwrap();
-        let level = tags_launch(&session, &t.0, &dir, "gapeland").expect("a tags launch");
-        assert_eq!(level.name, "gapeland");
-        assert!(!level.scenario.is_empty());
-        // The play copy is the document's bytes under the level's name; no
-        // package or build is made, and the probe folder is gone.
-        assert!(dir.join("gapeland.map").is_file());
-        assert!(!dir.join(".tags-probe").exists());
-        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        // The invented map's header names no scenario, so the game could not
+        // open it: refused, and the override folder stays empty.
+        assert!(tags_launch(&session, &t.0, &dir, "gapeland").is_none());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
     }
 
     #[test]
