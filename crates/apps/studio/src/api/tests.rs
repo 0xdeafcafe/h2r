@@ -1623,6 +1623,8 @@ fn every_method_in_methods_has_a_test() {
                         | m::CINEMATIC_PLAY
                         | m::CINEMATIC_STOP
                         | m::SCRIPT_EVAL
+                        // No game session of Studio's own to stop.
+                        | m::STUDIO_RESTART
                         // The chain starts at Here: nothing behind it or
                         // ahead (api/tests/chain_tests.rs walks it).
                         | m::CHAIN_BACK
