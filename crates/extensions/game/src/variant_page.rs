@@ -452,7 +452,7 @@ pub fn option_rows(ir: &::rules::Ir) -> Vec<OptionRow> {
 /// lookup `rules::header` makes). `None` for a script it lacks.
 #[cfg(feature = "rules")]
 pub fn script_options(prefix: [u8; 8]) -> Option<Vec<OptionRow>> {
-    let blob = match crate::rules::runtime::compiled_in(prefix) {
+    let blob = match crate::rules_builtins::compiled_in(prefix) {
         Some(b) => b.blob.clone(),
         None => crate::game_variants::store()
             .lock()

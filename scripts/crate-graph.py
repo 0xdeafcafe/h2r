@@ -296,12 +296,7 @@ SPLIT_ALLOW = {("forge", "rules"), ("theater", "rules"), ("theater", "forge"), (
 
 # Open breaks B1-B18 of the split design: id -> "src>dst" module edges still
 # present. Delete a break's entry when it lands.
-SPLIT_BREAKS = {
-    "B9 rules gate/header": "lobby_mode>rules rules_gate>rules rules_header>rules "
-        "community_variants>rules "
-        "superbounce_mode>rules game_variants>rules variant_page>rules live_glue>rules loaded_map>rules "
-        "sim_rounds>rules layout_glue>theater_ui lobby_mode>theater_ui",
-}
+SPLIT_BREAKS = {}
 
 
 def split_crate(mod):

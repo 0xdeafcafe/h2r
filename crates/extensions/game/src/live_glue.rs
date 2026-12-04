@@ -96,7 +96,7 @@ pub fn capabilities() -> Vec<String> {
     #[allow(unused_mut)]
     let mut c: Vec<String> = CAPABILITIES.iter().map(|c| c.to_string()).collect();
     #[cfg(feature = "rules")]
-    if hooks::Switches::from_env().is_ok_and(|s| crate::rules::feature::enabled(&s)) {
+    if hooks::Switches::from_env().is_ok_and(|s| crate::mode_hooks::rules_enabled(&s)) {
         c.push(live_proto::capability::RULES.to_string());
     }
     c

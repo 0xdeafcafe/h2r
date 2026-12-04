@@ -182,7 +182,7 @@ pub fn check(key: &Key, sources: &dyn Sources) -> Verdict {
         return Verdict::Clear;
     }
     let siege = is_siege(prefix);
-    let census = match sources.census(key.map, key.forge_map.as_deref(), crate::rules::census::layout_script(&ir)) {
+    let census = match sources.census(key.map, key.forge_map.as_deref(), layout_script(&ir)) {
         Ok(c) => c,
         Err(e) if siege => return Verdict::Blocked(vec![format!("Siege cannot read this map's objectives: {e}")]),
         Err(e) => {
@@ -247,7 +247,7 @@ fn siege_census(map: u32, file: Option<&str>) -> Option<bool> {
     let sources = SOURCES.get()?.as_ref();
     let prefix = crate::community_variants::listed_named("Siege")?.ext().script.prefix;
     let (ir, _) = ::rules::verify::load(&sources.blob(prefix)?).ok()?;
-    let census = sources.census(map, file, crate::rules::census::layout_script(&ir)).ok()?;
+    let census = sources.census(map, file, layout_script(&ir)).ok()?;
     Some(siege_objectives(&census))
 }
 
@@ -301,7 +301,7 @@ pub(crate) fn map_filter_using<'a>(
     }
     let teams = if record.team_play() { TEAMS } else { &[] };
     let siege = is_siege(prefix);
-    let layout = crate::rules::census::layout_script(&ir);
+    let layout = layout_script(&ir);
     Some(move |id| sources.census(id, None, layout).is_ok_and(|census|
         map_problems(&ir, &census, teams, siege).is_empty()
     ))
@@ -316,7 +316,7 @@ pub fn script_of(block: &[u8; ext::LEN], engine: i32) -> Option<[u8; 8]> {
         Mode::Rules => Some(script.prefix),
         Mode::None => {
             let e = u8::try_from(engine).ok()?;
-            let b = crate::rules::runtime::builtins().iter().find(|b| b.engine == e)?;
+            let b = crate::rules_builtins::builtins().iter().find(|b| b.engine == e)?;
             let mut p = [0; 8];
             p.copy_from_slice(&b.id.0[..8]);
             Some(p)
@@ -347,7 +347,7 @@ pub fn key_of(map: u32, forge_map: Option<String>, record: Option<&[u8; RECORD_L
         forge_map,
         script: script_of(&block, engine),
         engine,
-        team_play: word(RECORD_FLAGS) & crate::rules::guest::TEAM_PLAY != 0,
+        team_play: word(RECORD_FLAGS) & guest_layout::game::TEAM_PLAY != 0,
     }
 }
 
@@ -403,6 +403,47 @@ pub fn annotate(s: &mut wire::State) {
 
 // ---- the lobby's gate ----
 
+/// The layout `ir`'s script reads, by the name `rules::builtin::layout`
+/// keys it: Siege, found by the label it declares for its sites.
+pub fn layout_script(ir: &::rules::ir::Ir) -> Option<&'static str> {
+    ir.labels.iter().any(|l| l.text == "siege_site").then_some("siege")
+}
+
+/// The built-in layout of `script` on the map `map` (its short name) as a
+/// document over a map whose block counts are `counts`: its label ops on
+/// entries the map has. An op on an entry the map lacks is skipped, which
+/// is what a placeholder index (a place not yet read off the map) is, so a
+/// layout never blocks a map. None for a script or map with no layout.
+pub fn layout_doc(
+    script: Option<&str>,
+    map: &str,
+    counts: &std::collections::BTreeMap<forge_doc::BlockKind, u32>,
+) -> Option<forge_doc::ForgeDoc> {
+    let json = ::rules::builtin::layout(script?, &map.to_ascii_lowercase())?;
+    let mut doc = match forge_doc::ForgeDoc::from_bytes(json.as_bytes(), &forge_doc::Limits::default()) {
+        Ok(doc) => doc,
+        Err(e) => {
+            logging::warn!(target: "rules", "the built-in layout of {map} does not read, the map keeps its own labels: {e}");
+            return None;
+        }
+    };
+    retain_present(&mut doc, counts);
+    Some(doc)
+}
+
+/// Drops `doc`'s label ops on base entries a map of block counts `counts`
+/// lacks, and sets the format the rest need.
+pub(crate) fn retain_present(doc: &mut forge_doc::ForgeDoc, counts: &std::collections::BTreeMap<forge_doc::BlockKind, u32>) {
+    use forge_doc::{Edit, Endpoint, Forge};
+    doc.ops.retain(|op| match &op.edit {
+        Edit::Forge(Forge::Label { target: Endpoint::Base { block, index, .. }, .. }) => {
+            counts.get(block).is_some_and(|n| index < n)
+        }
+        _ => true,
+    });
+    doc.format = doc.required_format();
+}
+
 #[cfg(not(test))]
 static GATE: Mutex<Gate> = Mutex::new(Gate {
     key: None,
@@ -442,11 +483,11 @@ pub fn refresh(input: Option<Input>) {
     let Some(sources) = SOURCES.get() else {
         return;
     };
-    if !crate::rules::feature::installed() {
+    if !crate::mode_hooks::rules_installed() {
         clear();
         return;
     }
-    let host = crate::rules::feature::blocked();
+    let host = crate::mode_hooks::rules_blocked();
     with_lobby(|g| g.refresh(input, host, &**sources));
 }
 
@@ -495,7 +536,7 @@ impl Sources for InGame {
         let layout = match doc {
             Some(_) => None,
             None => crate::map_select::short_name_of(map_id)
-                .and_then(|name| crate::rules::census::layout_doc(script, &name, &rows.counts)),
+                .and_then(|name| layout_doc(script, &name, &rows.counts)),
         };
         let mut census = Census::of_game(&rows, doc.as_ref().or(layout.as_ref())).map_err(|e| format!("{path}: {e}"))?;
         census.sounds = rows.sounds.clone();
@@ -503,6 +544,6 @@ impl Sources for InGame {
     }
 
     fn blob(&self, prefix: [u8; 8]) -> Option<Vec<u8>> {
-        crate::rules::feature::local_blob(prefix)
+        crate::mode_hooks::rules_local_blob(prefix)
     }
 }

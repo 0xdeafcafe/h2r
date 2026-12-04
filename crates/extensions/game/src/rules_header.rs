@@ -7,7 +7,7 @@ use ::rules::ir::Ir;
 use ::rules::types::Type;
 use variants::ext::{Ext, LEN, Mode, Script};
 
-use crate::rules::runtime;
+use crate::rules_builtins;
 
 /// The capability a script requires for the superbounce mode: its HUD,
 /// its marks over the map and its medals.
@@ -20,11 +20,11 @@ pub fn asks_superbounce(ir: &Ir) -> bool {
 }
 
 /// The script a record's prefix names, when this machine has it: a
-/// compiled-in one ([`runtime::compiled_in`]: ports, examples and the
+/// compiled-in one ([`rules_builtins::compiled_in`]: ports, examples and the
 /// listed scripts) or the
 /// game-variant store's.
 fn named(prefix: [u8; 8]) -> Option<Ir> {
-    let blob = match runtime::compiled_in(prefix) {
+    let blob = match rules_builtins::compiled_in(prefix) {
         Some(b) => b.blob.clone(),
         None => crate::game_variants::store()
             .lock()
@@ -85,7 +85,7 @@ mod tests {
         .encode()
     }
 
-    fn prefix(b: &runtime::Builtin) -> [u8; 8] {
+    fn prefix(b: &rules_builtins::Builtin) -> [u8; 8] {
         let mut p = [0; 8];
         p.copy_from_slice(&b.id.0[..8]);
         p
@@ -95,14 +95,14 @@ mod tests {
     fn every_compiled_in_script_files_under_its_declared_type() {
         let sb = ::rules::compile(::rules::builtin::SUPERBOUNCE).unwrap();
         let practice = ::rules::compile(::rules::builtin::BOUNCE_PRACTICE).unwrap();
-        for b in runtime::builtins().iter().chain(runtime::examples()).chain(runtime::listed()) {
+        for b in rules_builtins::builtins().iter().chain(rules_builtins::examples()).chain(rules_builtins::listed()) {
             let (ir, _) = ::rules::verify::load(&b.blob).unwrap();
             let asks = ir.id() == sb.id() || ir.id() == practice.id();
             assert_eq!(asks_superbounce(&ir), asks, "{}", ir.header.name);
             let block = rules_block(prefix(b));
             assert_eq!(script_type(Ext::in_effect(&block).script), Some(ir.header.game_type));
         }
-        assert!(runtime::examples().iter().any(|b| b.id == sb.id()));
+        assert!(rules_builtins::examples().iter().any(|b| b.id == sb.id()));
         assert_eq!(script_type(Script::default()), None);
         assert_eq!(script_type(Ext::in_effect(&rules_block([9; 8])).script), None);
     }
@@ -117,7 +117,7 @@ mod tests {
         assert!(!script_asks_superbounce(Script::default()));
         let port = Script {
             mode: Mode::Rules,
-            prefix: prefix(&runtime::builtins()[0]),
+            prefix: prefix(&rules_builtins::builtins()[0]),
             options: 0,
         };
         assert!(!script_asks_superbounce(port));

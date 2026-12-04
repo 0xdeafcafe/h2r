@@ -999,7 +999,7 @@ mod gate {
     #[test]
     fn siege_picker_and_start_check_the_same_selected_record_and_objectives() {
         let siege = crate::community_variants::listed_named("Siege").unwrap();
-        let blob = crate::rules::feature::local_blob(siege.ext().script.prefix).unwrap();
+        let blob = crate::mode_hooks::rules_local_blob(siege.ext().script.prefix).unwrap();
         let (ir, _) = ::rules::verify::load(&blob).unwrap();
         let mut guest = lobby(MAP, siege.ext().script.prefix, true);
         guest.put(VARIANT, siege.record.bytes());
@@ -1034,7 +1034,7 @@ mod gate {
     #[test]
     fn siege_starts_on_a_site_or_a_final_stand_and_nothing_less() {
         let siege = crate::community_variants::listed_named("Siege").unwrap();
-        let blob = crate::rules::feature::local_blob(siege.ext().script.prefix).unwrap();
+        let blob = crate::mode_hooks::rules_local_blob(siege.ext().script.prefix).unwrap();
         let (ir, _) = ::rules::verify::load(&blob).unwrap();
         let mut guest = lobby(MAP, siege.ext().script.prefix, true);
         guest.put(VARIANT, siege.record.bytes());
@@ -1064,7 +1064,7 @@ mod gate {
     #[test]
     fn no_layout_keeps_builtin_labels() {
         let siege = crate::community_variants::listed_named("Siege").unwrap();
-        let blob = crate::rules::feature::local_blob(siege.ext().script.prefix).unwrap();
+        let blob = crate::mode_hooks::rules_local_blob(siege.ext().script.prefix).unwrap();
         let (ir, _) = ::rules::verify::load(&blob).unwrap();
         let mut guest = lobby(MAP, siege.ext().script.prefix, true);
         guest.put(VARIANT, siege.record.bytes());
@@ -1088,7 +1088,7 @@ mod gate {
             flags: vec![FlagRow { kind: engine::objectives::kind::TERRITORY, team: 0 }],
             ..MapRows::default()
         };
-        assert!(crate::rules::census::layout_doc(Some("siege"), "lockout", &rows.counts).is_none());
+        assert!(crate::rules_gate::layout_doc(Some("siege"), "lockout", &rows.counts).is_none());
         let things = forge_doc::labelled(&rows, None).unwrap();
         assert_eq!(things.len(), 1);
         assert_eq!(things[0].label.text, "territory");

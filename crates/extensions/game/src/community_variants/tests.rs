@@ -313,7 +313,7 @@ fn superbounce_is_filed_under_party_games_by_its_script() {
     assert_eq!(ext.script.mode, variants::ext::Mode::Rules);
     assert_eq!(ext.script.prefix[..], ir.id().0[..8]);
     assert_eq!(ext.script.options, ir.default_options());
-    let found = crate::rules::runtime::compiled_in(ext.script.prefix).unwrap();
+    let found = crate::rules_builtins::compiled_in(ext.script.prefix).unwrap();
     assert_eq!(found.id, ir.id());
     assert!(crate::rules_header::script_asks_superbounce(ext.script));
     // Its block files a renamed copy under Party Games through the script's
@@ -453,7 +453,7 @@ fn every_listed_record_gets_its_block_at_load() {
             continue;
         }
         assert_eq!(script.mode, variants::ext::Mode::Rules, "{}", l.name);
-        let found = crate::rules::runtime::compiled_in(script.prefix).expect("compiled in");
+        let found = crate::rules_builtins::compiled_in(script.prefix).expect("compiled in");
         assert_eq!(found.id.0[..8], script.prefix, "{}", l.name);
         assert_eq!(record_type(&g, r), Some(l.game_type), "{}", l.name);
     }

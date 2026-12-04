@@ -82,8 +82,6 @@ use sim_state::SimEvent;
 use crate::firefight::runtime::read_players;
 use forge_doc::LabelledThing;
 
-/// The compiled-in scripts.
-mod builtins;
 /// The game the VM reads and changes at one moment.
 mod guest_game;
 /// What the authority's script publishes after each tick.
@@ -91,7 +89,8 @@ mod publish;
 /// The tick boundary's async body.
 pub(crate) mod work;
 
-pub use self::builtins::{Builtin, builtins, compiled_in, examples, listed, matchmaking};
+// Moved down to `crate::rules_builtins`; the path stays for the rules modules.
+pub use crate::rules_builtins::{Builtin, builtins, compiled_in, examples, listed, matchmaking};
 pub use guest_game::GuestGame;
 use publish::ShowCue;
 pub use work::{Refused, make_calls, run_work};

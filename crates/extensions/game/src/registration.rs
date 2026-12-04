@@ -107,7 +107,17 @@ pub fn register_mode_hooks() {
     mh::set_forge(mh::Forge { staged_nav: crate::forge_glue::nav::staged });
     // The rules runtime's census (`crate::rules::census`).
     #[cfg(feature = "rules")]
-    mh::set_rules(mh::Rules { census_things: crate::rules::census::things });
+    mh::set_rules(mh::Rules {
+        census_things: crate::rules::census::things,
+        installed: crate::rules::feature::installed,
+        blocked: crate::rules::feature::blocked,
+        local_blob: crate::rules::feature::local_blob,
+        enabled: crate::rules::feature::enabled,
+        bounces: crate::rules::feature::bounces,
+        map_tags: crate::rules::world::map_tags::activate,
+        player_score: |m, slot| crate::rules::guest::player_score(m, slot).ok(),
+        team_score: |m, team| crate::rules::guest::team_score(m, team).ok(),
+    });
     crate::forge_view::set_monitor(crate::forge_controls::monitor);
     crate::forge_view::set_pieces(crate::forge_view::Pieces {
         active: crate::forge_glue::pieces_world::active,
@@ -125,6 +135,11 @@ pub fn register_mode_hooks() {
         active: crate::theater::forge_film::active,
         draws: |bodies, rgb| crate::theater::forge_film::draws(bodies, rgb),
     });
+}
+
+/// What the rows that open Theater's Films page call: core names no Theater.
+fn films_opener(theater: Option<&crate::theater_ui::Theater>) -> Option<crate::mode_hooks::OpenFilms> {
+    theater.cloned().map(|t| -> crate::mode_hooks::OpenFilms { Arc::new(move |controller, player| t.open(controller, player)) })
 }
 
 /// The light host's switch defaults.
@@ -405,7 +420,7 @@ pub fn register_core_film(
     features
         .add(&crate::h1_recordings::Playback)
         .map_err(|e| anyhow::anyhow!("recorded animation playback: {e}"))?;
-    layout_glue::install(rt, features, i.model, i.theater.clone()).context("installing the button layouts")?;
+    layout_glue::install(rt, features, i.model, films_opener(i.theater.as_ref())).context("installing the button layouts")?;
     campaign_menu::install(rt, features, i.campaigns).context("installing the campaigns")?;
     let ui_navigation = Arc::new(ui_back::Navigation::default());
     features
@@ -662,7 +677,7 @@ pub fn register_core_film(
         crate::lobby_mode::install(
             features,
             crate::lobby_mode::LobbyMode {
-                theater: i.theater,
+                theater: films_opener(i.theater.as_ref()),
                 offer,
                 store: Some(Arc::clone(store)),
                 data: i.data_root.to_path_buf(),

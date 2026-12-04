@@ -629,7 +629,7 @@ pub fn install(
     rt: &runtime::Runtime,
     registry: &mut hooks::Registry,
     model: Option<Arc<Model>>,
-    theater: Option<crate::theater_ui::Theater>,
+    theater: Option<crate::mode_hooks::OpenFilms>,
 ) -> anyhow::Result<()> {
     registry.add(&LayoutGuestCalls)?;
     let has = |list, kind| {
@@ -1560,8 +1560,8 @@ pub fn install(
                     let player = crate::skulls_menu::profile_of(&*mem, controller);
                     mem.set_u32(theater_menu::LAST_ROW, shown as u32)?;
                     drop(mem);
-                    if let Some(theater) = &theater {
-                        theater.open(controller, player);
+                    if let Some(open) = &theater {
+                        open(controller, player);
                     }
                     return open_screen(cpu, ctx, mask, loader, "theater: opening Films");
                 }

@@ -49,11 +49,10 @@ pub fn take() -> Vec<Snapshot> {
 /// script's `player_score` and team score make.
 #[cfg(feature = "rules")]
 pub fn read(m: &dyn guest_layout::GuestMemory, tick: u32) -> Snapshot {
-    use crate::rules::guest;
     let players = crate::mode_hooks::firefight_players(m);
     let mut rows: Vec<(u8, u8, i32)> = players
         .iter()
-        .map(|&(slot, team)| (slot, team, guest::player_score(m, slot).unwrap_or(0)))
+        .map(|&(slot, team)| (slot, team, crate::mode_hooks::rules_player_score(m, slot)))
         .collect();
     rows.sort_unstable();
     let mut teams: Vec<u8> = rows.iter().map(|r| r.1).collect();
@@ -65,7 +64,7 @@ pub fn read(m: &dyn guest_layout::GuestMemory, tick: u32) -> Snapshot {
         players: rows,
         teams: teams
             .into_iter()
-            .map(|t| (t, guest::team_score(m, t).unwrap_or(0)))
+            .map(|t| (t, crate::mode_hooks::rules_team_score(m, t)))
             .collect(),
     }
 }

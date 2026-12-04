@@ -793,7 +793,7 @@ fn after_rows(h: hooks::HookRef<'_>) {
 /// The Map Variant row, the rows by mode, the header, X's GAME MODE picker,
 /// the start refusal and the leave.
 pub struct LobbyMode {
-    pub theater: Option<crate::theater_ui::Theater>,
+    pub theater: Option<crate::mode_hooks::OpenFilms>,
     pub offer: Offer,
     /// The settings store Firefight's choices live in.
     pub store: Option<Arc<Store>>,
@@ -855,9 +855,9 @@ fn row_chosen(c: &mut Call, me: &LobbyMode, request_at: u32) -> Result<Flow, Gue
         (action, player, stack, lobby_map)
     };
     if action == Some(THEATER_ACTION) {
-        if let (Some(theater), Some(player)) = (&me.theater, player) {
+        if let (Some(open), Some(player)) = (&me.theater, player) {
             let profile = crate::skulls_menu::profile_of(&*c.ctx.runtime().memory(), player);
-            theater.open(player, profile);
+            open(player, profile);
         }
         return h1row::open_from_setup(c, request_at, h1row::SetupPress { action, player, stack },
             crate::ui_kit::screen_ids::FILMS, "theater");

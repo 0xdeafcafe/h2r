@@ -72,7 +72,7 @@ impl EditorSources {
             crate::markers_world::play_stale();
             // The map's tag paths, for a script's tag reads.
             #[cfg(feature = "rules")]
-            crate::rules::world::map_tags::activate(&vfs, file.as_deref());
+            crate::mode_hooks::rules_map_tags(&vfs, file.as_deref());
         }
         if !self.binding.has_ever_bound() {
             return;

@@ -94,7 +94,7 @@ pub fn port_saves(store: &mut Store, saves: &SaveStore, script: &PortScript) -> 
 fn port_saved(store: &Store, v: &GameVariant, name: &str, script: &PortScript) -> Result<Bundle, String> {
     let saved = v.ext().script;
     if saved.mode == variants::ext::Mode::Rules && *script == PortScript::Builtin {
-        let blob = crate::rules::runtime::compiled_in(saved.prefix)
+        let blob = crate::rules_builtins::compiled_in(saved.prefix)
             .map(|b| b.blob.as_slice())
             .or_else(|| store.script(saved.prefix))
             .ok_or_else(|| format!("no local rules script with prefix {}", super::hex(&saved.prefix)))?;

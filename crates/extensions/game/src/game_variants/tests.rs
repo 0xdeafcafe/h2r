@@ -170,7 +170,7 @@ fn saved_variants_port_once_and_the_saves_are_left_alone() {
     let (mut fresh, _) = Store::open(&root.join("other"));
     let report = port::port_saves(&mut fresh, &saves, &PortScript::Builtin);
     assert!(report.ported >= 2, "{report:?}");
-    let slayer = crate::rules::runtime::builtins()
+    let slayer = crate::rules_builtins::builtins()
         .iter()
         .find(|b| b.engine == 2)
         .unwrap();

@@ -20,6 +20,10 @@ use guest_layout::memory::GuestMemory;
 use crate::bounce_model::Award;
 use crate::firefight_options::Source;
 
+/// Opens Theater's Films page for a controller and its profile
+/// (`crate::theater_ui::Theater::open`); the rows that open it hold one.
+pub type OpenFilms = Arc<dyn Fn(u32, Option<String>) + Send + Sync>;
+
 /// The future of [`Firefight::end_game`].
 pub type EndGame<'a> = Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send + 'a>>;
 
@@ -65,6 +69,22 @@ pub struct Forge {
 pub struct Rules {
     /// The labelled things of the loaded game with no layout.
     pub census_things: fn(&dyn GuestMemory) -> Result<Vec<forge_doc::LabelledThing>, String>,
+    /// Whether the rules runtime is installed in this run.
+    pub installed: fn() -> bool,
+    /// Why the running game's start is blocked, if it is.
+    pub blocked: fn() -> Option<Vec<String>>,
+    /// The script blob on this machine whose hash starts with the prefix.
+    pub local_blob: fn([u8; 8]) -> Option<Vec<u8>>,
+    /// Whether the feature is on under the switches.
+    pub enabled: fn(&hooks::Switches) -> bool,
+    /// One tick of the superbounce chain, heard by a running script.
+    pub bounces: fn(&dyn GuestMemory, &[crate::bounce_model::Body], &[(u8, crate::bounce_model::Physics)], &[crate::bounce_model::Award]),
+    /// The loaded map's tag paths, for a script's tag reads.
+    pub map_tags: fn(&Arc<std::sync::Mutex<vfs::Vfs>>, Option<&str>),
+    /// A player's score, read as a script's `player_score` reads it.
+    pub player_score: fn(&dyn GuestMemory, u8) -> Option<i32>,
+    /// A team's score, read as a script's team score reads it.
+    pub team_score: fn(&dyn GuestMemory, u8) -> Option<i32>,
 }
 
 static FIREFIGHT: OnceLock<Firefight> = OnceLock::new();
@@ -191,4 +211,71 @@ pub fn census_things(m: &dyn GuestMemory) -> Result<Vec<forge_doc::LabelledThing
             "no rules hooks registered (the rules install)"
         ),
     }
+}
+
+#[cfg(feature = "rules")]
+fn rules() -> Option<&'static Rules> {
+    #[cfg(test)]
+    installed();
+    RULES.get()
+}
+
+/// Whether the rules runtime is installed in this run: false with none.
+#[cfg(feature = "rules")]
+pub fn rules_installed() -> bool {
+    rules().is_some_and(|h| (h.installed)())
+}
+
+/// Why the running game's start is blocked: none with no runtime.
+#[cfg(feature = "rules")]
+pub fn rules_blocked() -> Option<Vec<String>> {
+    rules().and_then(|h| (h.blocked)())
+}
+
+/// The script blob on this machine whose hash starts with `prefix`.
+#[cfg(feature = "rules")]
+pub fn rules_local_blob(prefix: [u8; 8]) -> Option<Vec<u8>> {
+    match rules() {
+        Some(h) => (h.local_blob)(prefix),
+        None => logging::gap!(None, "no rules hooks registered (the rules install)"),
+    }
+}
+
+/// Whether the rules feature is on under `switches`: false with none.
+#[cfg(feature = "rules")]
+pub fn rules_enabled(switches: &hooks::Switches) -> bool {
+    rules().is_some_and(|h| (h.enabled)(switches))
+}
+
+/// One tick of the superbounce chain, for a running script to hear.
+#[cfg(feature = "rules")]
+pub fn rules_bounces(
+    m: &dyn GuestMemory,
+    bodies: &[crate::bounce_model::Body],
+    physics: &[(u8, crate::bounce_model::Physics)],
+    awards: &[crate::bounce_model::Award],
+) {
+    if let Some(h) = rules() {
+        (h.bounces)(m, bodies, physics, awards);
+    }
+}
+
+/// The loaded map's tag paths, for a script's tag reads.
+#[cfg(feature = "rules")]
+pub fn rules_map_tags(vfs: &Arc<std::sync::Mutex<vfs::Vfs>>, path: Option<&str>) {
+    if let Some(h) = rules() {
+        (h.map_tags)(vfs, path);
+    }
+}
+
+/// A player's score, 0 where it cannot be read.
+#[cfg(feature = "rules")]
+pub fn rules_player_score(m: &dyn GuestMemory, slot: u8) -> i32 {
+    rules().and_then(|h| (h.player_score)(m, slot)).unwrap_or(0)
+}
+
+/// A team's score, 0 where it cannot be read.
+#[cfg(feature = "rules")]
+pub fn rules_team_score(m: &dyn GuestMemory, team: u8) -> i32 {
+    rules().and_then(|h| (h.team_score)(m, team)).unwrap_or(0)
 }

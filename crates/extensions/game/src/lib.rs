@@ -98,6 +98,8 @@ pub mod match_seed;
 pub mod rules;
 // The lobby's start gate and what a script's header asks, below the lobby modules that read them.
 #[cfg(feature = "rules")]
+pub mod rules_builtins;
+#[cfg(feature = "rules")]
 pub mod rules_gate;
 #[cfg(feature = "rules")]
 pub mod rules_header;

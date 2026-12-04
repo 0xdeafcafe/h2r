@@ -1585,7 +1585,7 @@ fn on_tick(o: &hooks::Obs) {
         crate::superbounce_ghost::tick(m, tick, &players, &awards, map.as_deref(), &spots, chosen);
         // A rules script hears the tick's touchdowns, launches and ends
         // of runs, then each bounce on the tick it is filed.
-        crate::rules::feature::bounces(m, &bodies, &physics, &awards);
+        crate::mode_hooks::rules_bounces(m, &bodies, &physics, &awards);
         // The Pogo Stick's riders, on the chain's verdicts
         // (docs/live/superbounce/pogo-stick.md, "Phases and tricks").
         // The local players' pistons are heard (pogo_sound.rs).

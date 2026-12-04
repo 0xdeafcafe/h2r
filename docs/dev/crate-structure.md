@@ -76,7 +76,10 @@ on an allowlisted edge that is gone: a landed break loses its entry.
 Core reaches the modes through two tables their installs fill, both put in
 by `registration::register_mode_hooks`: `crates/extensions/game/src/mode_hooks.rs`
 holds what core calls on Firefight, the Superbounce mode and its verifier,
-the Forge's staged nav and the rules runtime's census (a hook not put in is a `logging::gap!` and the
+the Forge's staged nav and the rules runtime (its census, install state,
+local script blobs, the bounce feed, map tags and scores; the compiled-in
+scripts and the start gate's layouts are core's, `rules_builtins.rs` and
+`rules_gate.rs`) and the Films opener the Theater rows hold (a hook not put in is a `logging::gap!` and the
 call does nothing); `forge_view.rs` holds whether the local player flies
 the Forge monitor, the monitor's HUD user, the bodies a film's monitor
 records give, the Block-out pieces the markers' source draws and, under `gpu`, what the native HUD and object stages read of
