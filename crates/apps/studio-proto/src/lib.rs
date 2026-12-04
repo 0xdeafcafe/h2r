@@ -185,6 +185,9 @@ pub mod method {
     pub const WORLD_SOURCE: &str = "world.source";
     pub const WORLD_MOVE: &str = "world.move";
     pub const BENCH_ENGINE: &str = "bench.engine";
+    // The World's projection of the game's picture (api/world.rs;
+    // docs/apps/studio/inspect.md, "Views"): `render.mode` on the paired game.
+    pub const INSPECT_MODE: &str = "inspect.mode";
     // Scoped patches: the write target's list, the maps picker's counts,
     // rescope, revert, toggle and the build receipt (api/patches.rs;
     // docs/apps/studio/tag-workspace.md, "Patches").

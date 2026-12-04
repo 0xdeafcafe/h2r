@@ -221,6 +221,10 @@ impl PlayUi {
             }
             None => {}
         }
+        if self.level_game && self.play.engine_offered() {
+            ui.same_line();
+            views_switch(ui, app);
+        }
         if self.level_game
             && let Some(why) = app.world_shown().why
         {
@@ -710,6 +714,39 @@ fn bots_picker(ui: &Ui, play: &mut Play) {
 }
 
 /// The panel toolbar's camera: Player, Free or Editor (`play::camera`).
+/// The World's projection of the game's picture: `Preview | Lighting & art
+/// | Full` as one segmented control, and under a projection with a fold of
+/// modes the menu of them (docs/apps/studio/inspect.md, "Views"). Picking a
+/// projection draws its base mode, a row of the fold another; the game gets
+/// `render.mode` once a frame (`Play::engine_pump`).
+fn views_switch(ui: &Ui, app: &mut App) {
+    use crate::play::engine::{Ask, PROJECTIONS, projection_of};
+    let mode = app.pairing.engine.mode.clone().unwrap_or_else(|| "lit".to_owned());
+    let shown = projection_of(&mode);
+    let labels: Vec<&str> = PROJECTIONS.iter().map(|(label, _)| *label).collect();
+    let mut pick: Option<String> = None;
+    if let Some(i) = super::controls::segmented(ui, &labels, "world-projection", shown)
+        && i != shown
+    {
+        pick = Some(PROJECTIONS[i].1[0].to_owned());
+    }
+    let fold = PROJECTIONS[shown].1;
+    if fold.len() > 1 {
+        ui.same_line();
+        if let Some(_list) = super::controls::menu(ui, &mode.replace('_', " "), "world-mode", "The modes of this projection") {
+            for name in fold {
+                if ui.selectable_config(name.replace('_', " ")).selected(*name == mode).build() {
+                    pick = Some((*name).to_owned());
+                }
+            }
+        }
+    }
+    if let Some(name) = pick {
+        app.pairing.engine.mode = (name != "lit").then(|| name.clone());
+        app.pairing.engine.asks.push(Ask::Mode(name));
+    }
+}
+
 fn camera_picker(ui: &Ui, app: &mut App) {
     let mode = app.pairing.view.mode();
     ui.set_next_item_width(124.0);

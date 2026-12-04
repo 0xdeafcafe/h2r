@@ -177,6 +177,7 @@ One World and the Engine bench ([frame.md](../frame.md), "One World"):
 | `world.source {source}` | choose `game` or `draft` |
 | `world.move {address, to, package?}` | a gizmo move of the placement `address` to `[x, y, z]`: a `set` patch of `<list>[<index>].position` over the level Here only, via `patches.add`; the answer is its `patch` and `receipt` with `scope`. REFUSED for another level's placement |
 | `bench.engine {pass?, reset?}` | the paired game's `passes` (id, label, on, scheduled), `overrides` and `perf.rows` (frame, busy, each phase: `mean_ms`, `p95_ms`, `max_ms`), the game's `render.passes` and `profile.capture` answers. `pass {id, mode: off\|solo\|on}` and `reset` are `render.pass.set` and `render.pass.reset`; REFUSED with no game paired |
+| `inspect.mode {name?}` | the World's view mode: `mode`, its `projection` (`preview`, `lighting_art`, `full`) and the `modes`. `name` is `render.mode` on the paired game (`wireframe`, `normals`, `depth`, `overdraw`, `lightmap`, `lightmap_density`, `lightmap_seams`, `lights`; `lit` or null resets), sent once a frame; REFUSED with no game paired, the game's own refusal (`lights`) reads in `bench.engine`'s `note` |
 
 ```sh
 h2 studio world.move '{"address":"place:lockout/weapons/0","to":[12.4,-3.1,0.85]}'

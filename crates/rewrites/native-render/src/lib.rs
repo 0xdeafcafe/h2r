@@ -182,6 +182,8 @@ pub mod particles;
 pub mod passes;
 // The executed frame graph as a tree and its private overrides (`render.passes`).
 pub mod pass_tree;
+// The view's debug mode (`render.mode`): wireframe, normals, depth, overdraw, lightmap.
+pub mod debug_mode;
 // Live structure switches (`render.toggle`'s `structure.*`), and the ray
 // `render.pick` casts at the drawn world.
 pub mod structure_toggles;

@@ -11,6 +11,8 @@
 mod clouds_gpu;
 #[path = "cull_gpu.rs"]
 mod cull_gpu;
+#[path = "debug_mode_gpu.rs"]
+mod debug_mode_gpu;
 #[path = "decals_gpu.rs"]
 mod decals_gpu;
 #[path = "edits_gpu.rs"]

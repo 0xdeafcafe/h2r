@@ -61,6 +61,7 @@ fn render_pipeline(
     layouts: [&wgpu::BindGroupLayout; 3],
     color: wgpu::TextureFormat,
     depth: wgpu::TextureFormat,
+    overdraw: bool,
 ) -> wgpu::RenderPipeline {
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("native models"),
@@ -91,8 +92,9 @@ fn render_pipeline(
         },
         depth_stencil: Some(wgpu::DepthStencilState {
             format: depth,
-            depth_write_enabled: Some(true),
-            depth_compare: Some(wgpu::CompareFunction::LessEqual),
+            // Overdraw counts every write: no depth test, no depth write.
+            depth_write_enabled: Some(!overdraw),
+            depth_compare: Some(if overdraw { wgpu::CompareFunction::Always } else { wgpu::CompareFunction::LessEqual }),
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),
         }),
@@ -103,7 +105,14 @@ fn render_pipeline(
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format: color,
-                blend: None,
+                blend: overdraw.then_some(wgpu::BlendState {
+                    color: wgpu::BlendComponent {
+                        src_factor: wgpu::BlendFactor::One,
+                        dst_factor: wgpu::BlendFactor::One,
+                        operation: wgpu::BlendOperation::Add,
+                    },
+                    alpha: wgpu::BlendComponent::REPLACE,
+                }),
                 write_mask: wgpu::ColorWrites::ALL,
             })],
         }),
@@ -130,7 +139,13 @@ pub struct GpuModels {
     sampler: wgpu::Sampler,
     white: wgpu::TextureView,
     shader: wgpu::ShaderModule,
-    pipelines: HashMap<(wgpu::TextureFormat, wgpu::TextureFormat), wgpu::RenderPipeline>,
+    /// Per colour and depth format, and whether it counts overdraw.
+    pipelines: HashMap<(wgpu::TextureFormat, wgpu::TextureFormat, bool), wgpu::RenderPipeline>,
+    /// The debug mode this pass draws in, when not the view's
+    /// ([`crate::debug_mode::current`]): a test's own.
+    pub debug_mode: Option<crate::debug_mode::DebugMode>,
+    /// The mode the last [`prepare`](Self::prepare) drew.
+    drawing: crate::debug_mode::DebugMode,
     current: FrameObjects,
     pub lighting: Lighting,
     /// A polygon offset every draw takes, in world units
@@ -273,6 +288,8 @@ impl GpuModels {
             white,
             shader,
             pipelines: HashMap::new(),
+            debug_mode: None,
+            drawing: crate::debug_mode::DebugMode::Lit,
             current: FrameObjects::default(),
             lighting: Lighting::DEFAULT,
             depth_offset: None,
@@ -451,9 +468,10 @@ impl GpuModels {
             crate::vr_cull::note_objects(objects.len(), self.current.culled as usize);
         }
         let l = self.lighting;
+        self.drawing = self.debug_mode.unwrap_or_else(crate::debug_mode::current);
         let u = FrameUniform {
             view_proj,
-            depth: [depth.full_scale, 1.0 / camera.far, f32::from(u8::from(depth.floor)), 0.0],
+            depth: [depth.full_scale, 1.0 / camera.far, f32::from(u8::from(depth.floor)), self.drawing.code()],
             ambient: [l.ambient[0], l.ambient[1], l.ambient[2], 1.0],
             light: [l.direction[0], l.direction[1], l.direction[2], l.diffuse],
             offset: frame_offset(self.depth_offset),
@@ -484,8 +502,9 @@ impl GpuModels {
 
     fn pipeline(&mut self, device: &wgpu::Device, color: wgpu::TextureFormat, depth: wgpu::TextureFormat) {
         let (shader, layouts) = (&self.shader, [&self.frame_layout, &self.model_layout, &self.material_layout]);
-        self.pipelines.entry((color, depth)).or_insert_with(|| {
-            render_pipeline(device, shader, layouts, color, depth)
+        let overdraw = self.drawing == crate::debug_mode::DebugMode::Overdraw;
+        self.pipelines.entry((color, depth, overdraw)).or_insert_with(|| {
+            render_pipeline(device, shader, layouts, color, depth, overdraw)
         });
     }
 
@@ -505,7 +524,7 @@ impl GpuModels {
             return 0;
         }
         self.pipeline(device, color_format, depth_format);
-        let pipeline = &self.pipelines[&(color_format, depth_format)];
+        let pipeline = &self.pipelines[&(color_format, depth_format, self.drawing == crate::debug_mode::DebugMode::Overdraw)];
         let keep = wgpu::Operations {
             load: wgpu::LoadOp::Load,
             store: wgpu::StoreOp::Store,
