@@ -1,0 +1,124 @@
+//! The render side of our additions to the game: the glue that hands the guest's frame to
+//! the native renderer, the HUD and overlay draws, the loading screen, relighting, the
+//! VR grip and tuning packages, the sky clouds package and the debug views. It sits above
+//! `game-core` and below `game`, which re-exports it, and below `game-h1`.
+//!
+//! The core's modules answer to `crate::x` here through a private glob, so a render
+//! module names them as it did inside `game`.
+#![recursion_limit = "256"]
+
+use game_core::*;
+
+pub mod render_glue;
+#[cfg(feature = "gpu")]
+pub mod vr_grip_package;
+pub mod vr_tuning_package;
+pub mod sky_clouds_package;
+pub mod debug_views;
+pub mod render_scratch;
+// The flare state held by the render between frames (docs/rewrites/sim-bridge/sim-render-split.md, slice 6).
+pub mod flare_store;
+pub mod h1_cinematics;
+#[cfg(feature = "gpu")]
+pub mod hud_native;
+#[cfg(feature = "gpu")]
+pub mod hud_overlay;
+#[cfg(feature = "gpu")]
+pub mod loading_host;
+#[cfg(feature = "gpu")]
+pub mod instance_draw;
+pub mod lights_agent;
+#[cfg(all(feature = "gpu", feature = "movie-player"))]
+pub mod movie_display_glue;
+#[cfg(feature = "gpu")]
+#[cfg(feature = "gpu")]
+pub mod native_decals_glue;
+#[cfg(feature = "gpu")]
+pub mod native_decorators_glue;
+#[cfg(feature = "gpu")]
+#[cfg(feature = "gpu")]
+pub mod native_first_person_glue;
+#[cfg(feature = "gpu")]
+pub mod native_first_person_load;
+#[cfg(feature = "gpu")]
+pub mod native_fog_glue;
+#[cfg(feature = "gpu")]
+pub mod native_gels_glue;
+#[cfg(feature = "gpu")]
+pub mod native_gels_scene;
+#[cfg(feature = "gpu")]
+pub mod native_layers_glue;
+#[cfg(feature = "gpu")]
+pub mod native_hud_glue;
+#[cfg(feature = "gpu")]
+pub mod modal_blur_glue;
+#[cfg(feature = "gpu")]
+pub mod native_cinematic_glue;
+#[cfg(feature = "gpu")]
+pub mod native_lights_glue;
+#[cfg(feature = "gpu")]
+pub mod native_shadow_chain;
+#[cfg(feature = "gpu")]
+pub mod native_shadows_draw;
+#[cfg(feature = "gpu")]
+#[cfg(feature = "gpu")]
+pub mod native_shadows_glue;
+#[cfg(feature = "gpu")]
+pub mod native_objects_glue;
+#[cfg(feature = "gpu")]
+pub mod native_particles_glue;
+#[cfg(feature = "gpu")]
+pub mod native_effect_items;
+#[cfg(feature = "gpu")]
+pub mod native_particles_admission;
+#[cfg(feature = "gpu")]
+pub mod native_particle_systems;
+#[cfg(feature = "gpu")]
+pub mod native_post_glue;
+#[cfg(feature = "gpu")]
+pub mod native_post_load;
+#[cfg(feature = "gpu")]
+mod native_refusals;
+#[cfg(feature = "gpu")]
+pub mod native_targets_glue;
+#[cfg(feature = "gpu")]
+pub mod native_flare_draw_glue;
+#[cfg(feature = "gpu")]
+pub mod native_fog_fans_glue;
+#[cfg(feature = "gpu")]
+pub mod native_fog_quad_glue;
+#[cfg(feature = "gpu")]
+pub mod native_flare_query_glue;
+#[cfg(feature = "gpu")]
+#[cfg(feature = "gpu")]
+pub mod native_ocean_glue;
+#[cfg(feature = "gpu")]
+pub mod native_water_glue;
+#[cfg(feature = "gpu")]
+pub mod native_world_glue;
+#[cfg(feature = "gpu")]
+pub mod render_census;
+#[cfg(feature = "gpu")]
+pub(crate) mod relight;
+#[cfg(feature = "gpu")]
+pub mod native_world_layers_glue;
+#[cfg(feature = "gpu")]
+pub mod scene_glue;
+#[cfg(feature = "gpu")]
+pub mod render_object;
+#[cfg(feature = "gpu")]
+pub mod render_object_shaders;
+#[cfg(feature = "gpu")]
+pub mod render_particles;
+#[cfg(feature = "gpu")]
+pub mod render_lights;
+#[cfg(feature = "gpu")]
+pub mod render_flares;
+#[cfg(feature = "gpu")]
+pub mod render_effects;
+#[cfg(feature = "gpu")]
+pub mod render_pick;
+#[cfg(feature = "gpu")]
+pub mod render_target;
+#[cfg(feature = "desktop-runtime")]
+pub mod render_probe;

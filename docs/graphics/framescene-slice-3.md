@@ -1,7 +1,7 @@
 # FrameScene slice 3: no remainder in the opaque block
 
 Status: Built. Slice 3 of [framescene.md](../rewrites/frame-scene/frame-scene.md) (section 10): objects, lights and layer passes are in the scene, each former refusal reason is a part or a named cause.
-Code: `crates/rewrites/scene-extract/src/layout/{object_walk,light_passes,aux_depth}.rs`, `crates/rewrites/frame-scene/src`, `crates/rewrites/native-render/src/object_program_gpu.rs`, `crates/extensions/game/src/native_objects_glue.rs`.
+Code: `crates/rewrites/scene-extract/src/layout/{object_walk,light_passes,aux_depth}.rs`, `crates/rewrites/frame-scene/src`, `crates/rewrites/native-render/src/object_program_gpu.rs`, `crates/extensions/game-render/src/native_objects_glue.rs`.
 
 | Part | What is in the scene | Named causes |
 |---|---|---|

@@ -101,7 +101,7 @@ subsystem is `clean` with `checked` large enough for the scenario.
 `sim.lights` (read, no parameters) lists the dynamic lights at the tick
 boundary, from the guest's lights array (`[0x4e030c]`, `0x110` bytes an
 element) beside the sim's light table (`sim_objects::store::LIGHTS`,
-the world's lights store). Code: `crates/extensions/game/src/lights_agent.rs`.
+the world's lights store). Code: `crates/extensions/game-render/src/lights_agent.rs`.
 
 | Field | Meaning |
 |---|---|

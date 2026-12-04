@@ -68,13 +68,14 @@ new crate. Core uses no leaf, a leaf uses core and, among leaves, only
 `h1`→`render`, `forge`→`rules`, `theater`→`rules` and `theater`→`forge`;
 the top crate uses anything.
 
-Leaf crates so far, each a pure move of the modules the table gives it, with a
+The leaf crates, each a pure move of the modules the table gives it, with a
 private `use game_core::*;` at its root and a `pub use` in the `game` façade:
 
 | Crate | Holds |
 |---|---|
 | `game-vr` | the headset: head pose and eye stream, hand aim, grip and interact hooks, VR capture |
-| `game-h1` | Halo 1: command atoms, conversations, flags, glow, lightning, particle physics, recordings, squads, HUD text (`h1_script_builtins` waits in `game` for `game-render`) |
+| `game-render` | the render glue (`render_glue`, `scene_glue`, the `native_*` and `render_*` modules), HUD and overlay draws, the loading screen, relighting, the live instances' draws, the VR grip, VR tuning and sky clouds packages, the flare store, `h1_cinematics` and the debug views |
+| `game-h1` | Halo 1: command atoms, conversations, flags, glow, lightning, particle physics, recordings, squads, HUD text and the script builtins, which call `h1_cinematics` through a second private glob over `game-render` |
 | `game-superbounce` | the Superbounce mode, the Pogo Stick, the practice bot and teabag |
 | `game-rules` | the rules script runtime, the Firefight host, `actor_net` and `objective_hud`; `game` takes it behind its `rules` feature |
 | `game-forge` | the `forge_*` modules and `monitor_model`; it reads `game-rules` through a second private glob |

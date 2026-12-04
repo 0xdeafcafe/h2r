@@ -1919,7 +1919,7 @@ Changing a switch, range or lifetime affects subsequent genuine images.
 A captured image keeps its geometry, including the object poses and
 traces sampled for it. The overlay projects the sample with the image's
 split-screen cameras and draws hidden edges at full strength. The source
-and capture code live in `crates/extensions/game/src/debug_views.rs` and
+and capture code live in `crates/extensions/game-render/src/debug_views.rs` and
 `crates/extensions/agent/src/debug_views/mod.rs`. See
 [Drawing world-space lines over the frame](../../extensions/agent/agent-api-edit.md#drawing-world-space-lines-over-the-frame).
 
@@ -3647,7 +3647,7 @@ Single lines whose names or values the page no longer carries.
 - `count` totals the run, not one present; the per-window counters are in
 - the log. `producer` is the producer of the first draw (`Particle`,
 - `Dynamic`, `Immediate`).
-- The method is the host's (`crates/extensions/game/src/native_particles_admission.rs`,
+- The method is the host's (`crates/extensions/game-render/src/native_particles_admission.rs`,
 - `add_refusals_method`; the name is `agent_proto::method::RENDER_PARTICLES_REFUSALS`).
 - feature (`crates/extensions/game-core/src/coop_look.rs`). With no parameters it returns
 - the most recent 256 rendered local views, oldest first; `{"after":123}`

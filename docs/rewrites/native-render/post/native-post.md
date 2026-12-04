@@ -1,7 +1,7 @@
 # Native post: the colour pass glow and the screen effects
 
 Status: Built. The colour pass and the screen effect are Rust; pixel identity with the guest's draws needs a live check.
-Code: `crates/rewrites/render-bridge/src/native_post.rs`, `crates/extensions/game/src/native_post_glue.rs`, `crates/rewrites/native-render/src/glow.rs`, `screen_gpu.rs`, `crates/rewrites/engine/src/colour_pass.rs`, `glow.rs`, `screen_effect.rs`. Tests: `crates/rewrites/engine/tests/colour_pass_differential.rs`, `glow_differential.rs`, `crates/rewrites/render-bridge/tests/native_post.rs`, the glue's `post_slots_name_the_view_and_table_roles`, `a_calls_ranges_and_slots_are_its_strips_and_targets`, `a_screen_pass_rasters_from_its_template` (`native_post_glue.rs`).
+Code: `crates/rewrites/render-bridge/src/native_post.rs`, `crates/extensions/game-render/src/native_post_glue.rs`, `crates/rewrites/native-render/src/glow.rs`, `screen_gpu.rs`, `crates/rewrites/engine/src/colour_pass.rs`, `glow.rs`, `screen_effect.rs`. Tests: `crates/rewrites/engine/tests/colour_pass_differential.rs`, `glow_differential.rs`, `crates/rewrites/render-bridge/tests/native_post.rs`, the glue's `post_slots_name_the_view_and_table_roles`, `a_calls_ranges_and_slots_are_its_strips_and_targets`, `a_screen_pass_rasters_from_its_template` (`native_post_glue.rs`).
 Switch: `impl.render.native` (on), listed in [switches.md](../../../runtime/switches.md).
 
 The colour pass `0x000214f0` and the screen effect `0x0002d140` are implemented in Rust (`hooks` `implement`): no guest body runs. Each body makes the guest's choices and its guest-visible writes, and the host draws what the guest would as one native pass on the frame graph's targets. 

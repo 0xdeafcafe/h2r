@@ -1,7 +1,7 @@
 # 60 and 120 fps
 
 Status: Partly built. The native display loop blends cameras, objects, first-person viewmodels and lights between scenes. Particles and effect geometry placed by blended positions, 120 measured in game and variable refresh are design.
-Code: `crates/extensions/lockstep`, `crates/platform/xapi/src/tap.rs`, `crates/apps/app/src/fps.rs`, `crates/rewrites/frame-scene/src/display.rs`, `crates/rewrites/native-render/src/frame_graph/display_rate.rs`, `crates/extensions/game/src/render_glue.rs`, `crates/extensions/game-core/src/lockstep_glue.rs`. Tests: sections 6, 7 and 9.
+Code: `crates/extensions/lockstep`, `crates/platform/xapi/src/tap.rs`, `crates/apps/app/src/fps.rs`, `crates/rewrites/frame-scene/src/display.rs`, `crates/rewrites/native-render/src/frame_graph/display_rate.rs`, `crates/extensions/game-render/src/render_glue.rs`, `crates/extensions/game-core/src/lockstep_glue.rs`. Tests: sections 6, 7 and 9.
 Switch: `H2_FPS`, `H2_LOCKSTEP*`, `H2_INPUT_RECORD`, `H2_INPUT_REPLAY`, listed in [switches.md](../../runtime/switches.md).
 
 The rule: **the guest tick stays 30 Hz at every display rate.** Super bounces are a physics and collision quirk of the 30 Hz tick, so the simulation stays bit-identical to 30 Hz play and only what is drawn runs faster. Every community attempt that raised the tick lost super bounces; the ones that kept a 30 Hz tick and interpolated the picture kept them ([notes/high-framerate.md](notes/high-framerate.md) has the record). The native renderer draws at 60 and 120 from sealed scenes. See [FrameScene](../../rewrites/frame-scene/frame-scene.md).

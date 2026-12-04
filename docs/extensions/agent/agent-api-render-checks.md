@@ -247,7 +247,7 @@ h2 agent render.parity '{"arm": true}'
   sealed frame, by the stage of the native gather that decided it. Types
   in `crates/extensions/agent-proto/src/render.rs`
   (`RenderObject`, `RenderObjectStage`, `object_stage`); the source is
-  `crates/extensions/game/src/render_object.rs` (`agent::render::set_object_source`),
+  `crates/extensions/game-render/src/render_object.rs` (`agent::render::set_object_source`),
   reading the guest's state now and the frame's verdicts from
   `render_bridge::object_ledger`, a page the object stage and each view's
   gather write while a frame builds and the seal publishes. `id` is a
@@ -269,7 +269,7 @@ h2 agent render.parity '{"arm": true}'
   | `cluster` | The header's cluster against the view's visible clusters (`info`); `data` has `visible_cluster_list` (the reached cluster indices) and `start_cluster` (the walk's start, `0xffff` for none), so a probe can replay the view. |
   | `object_list` | The view's object list. A `fail` names the cause: culled by the view's clip (portal windows, the view sphere or none) from which cluster, with the sphere tested; dropped by a full list; dropped by the first-partition type flag; the view's no-objects flag; or not referenced by any of the reached clusters (nothing tested it). The causes come from `scene_extract::visibility::objects::object_set_explained`. `data` carries `visible_cluster_list` and `start_cluster` as in `cluster`. |
   | `records` | What the object stage did with a listed object: left to another stage (the first-person owner, Forge's parked control), no render records (`NoRecords`: suppressed by it or an ancestor being deleted or hidden, no render model, LOD opacity 0 from the model's own distances (hlmt disappear distance `+0x28` tested before begin-fade `+0x2c`, as `0x0004baf0`; never its pixel size), or no permutation or region selected; or records that belong only to its attachments), left out because the stage returned before any object (no object load for the map, the loader finished without models, the models still loading) or because the held marker replaced it, extraction refused (stale pose, function overlay, any other named refusal), model not resident, the builder's refusal, or the instance made with its sections, parts and where they draw. |
-  | `parts` | The instance's opaque (layer 3) parts in the scene; with none, the stage's cause, including each part the stage dropped and why. `data.list` has one row per part: `section`, `part`, `layer`, `shader` and `template` by tag name (`shader_datum` the datum), `implementation` (the index the record picked), `layer3_implementations` (how many the pass declares), the picked implementation's `vertex_shader`, its texture `stages` (`stage`, `source`: `bitmap`, `default`, `lightmap`, `engine:N`, `unset` or `none`; `bitmap` by tag name; `bound`) and the engine `inputs` it reads with where each lands. `every_stage_bound` is false when a stage has nothing to bind (an `unset` slot, or a bitmap the map does not hold); the stage then `fail`s and `parts_with_unbound_stage` counts those parts. The material is resolved from the loaded map's tags as the native load resolves it (`crates/extensions/game/src/render_object_shaders.rs`); the GPU's own bind is not read, and a map whose tags do not read gives `error` and a null `every_stage_bound` for the part. |
+  | `parts` | The instance's opaque (layer 3) parts in the scene; with none, the stage's cause, including each part the stage dropped and why. `data.list` has one row per part: `section`, `part`, `layer`, `shader` and `template` by tag name (`shader_datum` the datum), `implementation` (the index the record picked), `layer3_implementations` (how many the pass declares), the picked implementation's `vertex_shader`, its texture `stages` (`stage`, `source`: `bitmap`, `default`, `lightmap`, `engine:N`, `unset` or `none`; `bitmap` by tag name; `bound`) and the engine `inputs` it reads with where each lands. `every_stage_bound` is false when a stage has nothing to bind (an `unset` slot, or a bitmap the map does not hold); the stage then `fail`s and `parts_with_unbound_stage` counts those parts. The material is resolved from the loaded map's tags as the native load resolves it (`crates/extensions/game-render/src/render_object_shaders.rs`); the GPU's own bind is not read, and a map whose tags do not read gives `error` and a null `every_stage_bound` for the part. |
   | `lighting` | What the object is lit with (`info`; `unknown` when the instance carries no lighting): `sample_point` (body `+0x30`, the bounding sphere's centre, which `0x0003dfe0` samples; `origin` is body `+0x64`, which the sample never reads), `cinematic` (body `+4` bit 24, `object_uses_cinematic_lighting`) and `source` (`scene_block` or `sample`), the lights the instance draws with (`ambient`, `primary_colour`, `primary_direction`, `secondary_colour`, `secondary_direction`: the lighting's `+0x10`, `+0x30`, `+0x3c`, `+0x48`, `+0x54`), the lightmap sample (`+0x1c`), the colour slots (`colour_count`, `colour_slots`, `implementation_byte`), and the scene block's lights read now (`scene_block`: ambient, both lights, falloff). `sun_receive` (the Dynamic launch's live-sun term is compiled into lit passes) and `direct_share` (the share of the record that term scales by the shadow). `scene_block_copied` says whether the lighting's `+0x10..+0x64` equals the block's `+0x1c..+0x70`, which a cinematic-lit object must; the detail names a mismatch and an all-zero light (an object that draws black). |
   | `gpu` | What the objects stage's encode did with the object's draws, from the tap in `crates/rewrites/native-render/src/object_tap.rs`. The ask arms the handle (`object_tap::arm`); nothing is recorded for any other object, and arming another handle drops the records. The first ask answers `unknown` (`data.was_armed` false); ask again after a frame has encoded the pass. Then `pass` when a draw made packets, `fail` when every draw was dropped (and, when no earlier stage failed, `stopped_at` is `gpu`). `data.draws` has one row per planned draw of the object in the view: `pass` (`objects:view0:opaque`, `:late`, `:mirror` in the ocean's mirror; `:plan` for a draw whose plan was refused, `:held` for a pass held for a pipeline not yet resident, and `:planned` for a part the scene holds that no encode made a packet for, all before the encode). The rows are one whole frame: every encode of every pass and view adds to the set, and the next scene frame replaces it, `outcome` (`encoded`, `dropped` or `planned`) and `reason`, `target` (texels), `part`, `implementation`, `program`, `buffer`, `packets`, `ranges` (`[first_index, index_count]` per packet), `base_vertex` (0: indexed packets read from vertex 0), `part_indices`, `palette` (`[first, count]` rows in the scene's node palette), `cull`, `front_face`, `depth_write` and `depth_compare` (the pipeline's own, as the encode builds it on the pass's depth format; a draw held before any encode reports the plan's), `blend`, `alpha_test`, `color_writes`, `stencil` and `stipple`. Types: `RenderObjectGpu`, `RenderObjectGpuDraw`. Layer and sorted passes are not tapped. |
 
@@ -283,7 +283,7 @@ h2 agent render.parity '{"arm": true}'
   (`RenderTargetParams`, `RenderTargetReply`); the reader is
   `crates/rewrites/native-render/src/target_tap.rs`, answered by the frame
   walk (`frame_graph.rs`, `Walk::tap`), and the source is
-  `crates/extensions/game/src/render_target.rs`
+  `crates/extensions/game-render/src/render_target.rs`
   (`agent::render::set_target_source`). The call waits for that frame in
   wall time (30 s, not ticks: a headless game ticks far faster than the
   render thread draws) and replaces an earlier `render.target` still
@@ -311,7 +311,7 @@ h2 agent render.parity '{"arm": true}'
   published to the frame graph, in draw order, with what their particles
   hold. Types in `crates/extensions/agent-proto/src/render.rs`
   (`RenderParticlesParams`, `RenderParticles`, `RenderParticleSystem`); the
-  source is `crates/extensions/game/src/render_particles.rs`
+  source is `crates/extensions/game-render/src/render_particles.rs`
   (`agent::render::set_particles_source`), computed on request on the CPU
   from the published set (`native_render::particle_ranges` evaluates size,
   alpha and colour as the update's `evaluate` does). A set with no particle
@@ -341,7 +341,7 @@ h2 agent render.parity '{"arm": true}'
 - **`render.pick`.** What is under one point of a view in the last sealed
   frame, nearest first. Types in `crates/extensions/agent-proto/src/render.rs`
   (`RenderPickParams`, `RenderPick`, `PickHit`, `PickPart`); the source is
-  `crates/extensions/game/src/render_pick.rs` (`agent::render::set_pick_source`).
+  `crates/extensions/game-render/src/render_pick.rs` (`agent::render::set_pick_source`).
   `x` and `y` are window pixels from the top left, or fractions of the
   window when both are at most 1 (`unit` says which when it matters:
   `pixels` or `fraction`). The window is the one the UI is drawn at
@@ -415,7 +415,7 @@ h2 agent render.parity '{"arm": true}'
   [d3d-visibility.md](../../graphics/d3d-visibility.md)): every in-use
   entry, with its occlusion test and what its view's last flare pass made
   of it. Types in `crates/extensions/agent-proto/src/render_flares.rs`;
-  the source is `crates/extensions/game/src/render_flares.rs`
+  the source is `crates/extensions/game-render/src/render_flares.rs`
   (`agent::render::set_flares_source`), over the array as the last frame
   left it (`scene_extract::flares` on `game::flare_store`'s render copy:
   between frames the guest's region holds the simulation's bytes, which
@@ -458,7 +458,7 @@ h2 agent render.parity '{"arm": true}'
   (light volume samples, lens flare reflections) and weather plates of
   the last sealed frame's views, as the ribbon stage draws them. Types in
   `crates/extensions/agent-proto/src/render_effects.rs`; the source is
-  `crates/extensions/game/src/render_effects.rs`
+  `crates/extensions/game-render/src/render_effects.rs`
   (`agent::render::set_effects_source`). Particles are
   `render.particles`'.
 

@@ -18,6 +18,8 @@ game-h1 = { path = "../game-h1", default-features = false }
 game-rules = { path = "../game-rules", default-features = false, optional = true }
 # The Forge's modules (docs/dev/crate-structure.md); they answer to `game::x` through `pub use game_forge::*`.
 game-forge = { path = "../game-forge", default-features = false }
+# The render glue, HUD draws, relighting and render packages (docs/dev/crate-structure.md); they answer to `game::x` through `pub use game_render::*`.
+game-render = { path = "../game-render", default-features = false }
 # Theater's modules (docs/dev/crate-structure.md); they answer to `game::x` through `pub use game_theater::*`.
 game-theater = { path = "../game-theater", default-features = false }
 mem-watch.workspace = true
@@ -88,24 +90,7 @@ ui-raster = { path = "../../formats/ui-raster" }
 variants = { path = "../../formats/variants" }
 anyhow.workspace = true
 gfx = { path = "../../platform/gfx", default-features = false }
-# The frame's view and stage types the glue hands the native renderer.
-frame-types = { path = "../../platform/frame-types" }
-png = { workspace = true }
-# The native post's A/B readback (native_post_glue).
-wgpu = { version = "30", optional = true }
-# New maps' list previews from mainmenu.map's level pictures (new_maps).
-assets = { path = "../../platform/assets" }
 native-render = { path = "../../rewrites/native-render", optional = true }
-# The starter materials' tag paths (content/blockout/materials.yaml), for the live instances' base maps (instance_draw.rs).
-blockout-build = { path = "../../tools/blockout-build" }
-# The frame step's scene (docs/rewrites/frame-scene/frame-scene.md); pure, no GPU.
-frame-scene = { path = "../../rewrites/frame-scene" }
-# Widget rectangles as the UI draw reads them (the pointer's hit test, pointer_tap.rs).
-scene-extract = { path = "../../rewrites/scene-extract" }
-# The HUD walk the overlay stage draws the HUD from (hud_overlay.rs,
-# docs/rewrites/native-render/post/native-post-hud.md "The HUD on the overlay").
-hud-edit = { path = "../../tools/hud-edit", optional = true }
-shaders = { path = "../../formats/shaders", optional = true }
 serde.workspace = true
 # Screens' presentation in YAML (ui_kit::data).
 serde_yaml_ng.workspace = true
@@ -166,12 +151,12 @@ perf = { path = "../../tools/perf", optional = true }
 # Invented UI map templates for the package parity tests.
 ui-fixture = ["game-core/ui-fixture"]
 default = ["gpu", "movie-playback", "local-io", "test-maps", "rules"]
-desktop-runtime = ["game-core/desktop-runtime", "game-superbounce/desktop-runtime", "game-h1/desktop-runtime", "game-vr/desktop-runtime", "render-bridge/native-render", "recomp/desktop-runtime", "game-rules?/desktop-runtime", "game-forge/desktop-runtime", "game-theater/desktop-runtime"]
-gpu = ["game-core/gpu", "game-superbounce/gpu", "game-h1/gpu", "game-vr/gpu", "desktop-runtime", "gfx/gpu", "agent/render-overrides", "dep:wgpu", "dep:native-render", "dep:shaders", "dep:hot-render", "dep:hud-edit", "head-eyes", "game-rules?/gpu", "game-forge/gpu", "game-theater/gpu"]
+desktop-runtime = ["game-core/desktop-runtime", "game-superbounce/desktop-runtime", "game-h1/desktop-runtime", "game-vr/desktop-runtime", "render-bridge/native-render", "recomp/desktop-runtime", "game-rules?/desktop-runtime", "game-forge/desktop-runtime", "game-theater/desktop-runtime", "game-render/desktop-runtime"]
+gpu = ["game-core/gpu", "game-superbounce/gpu", "game-h1/gpu", "game-vr/gpu", "desktop-runtime", "gfx/gpu", "agent/render-overrides", "dep:native-render", "dep:hot-render", "head-eyes", "game-rules?/gpu", "game-forge/gpu", "game-theater/gpu", "game-render/gpu"]
 # The disc's movies played (movies_glue.rs, docs/platform/bink-hle/bink-hle.md): the
 # Bink HLE's player and its .bik decoder, which build for wasm32 too. The
 # decoder is GPL-3.0-or-later (crates/platform/bink-hle/Cargo.toml).
-movie-player = ["game-core/movie-player", "bink-hle/playback"]
+movie-player = ["game-core/movie-player", "game-render/movie-player", "bink-hle/playback"]
 # The native hosts' movies: the player, and transcodes installed by
 # `h2 movies` as the fallback for a movie the disc lacks.
 movie-playback = ["game-core/movie-playback", "desktop-runtime", "movie-player", "bink-hle/transcode", "dep:movies"]
@@ -183,7 +168,7 @@ perf = ["game-core/perf", "dep:perf"]
 test-maps = ["game-core/test-maps"]
 # The rules host runtime (rules/, docs/formats/rules/rules-engine.md): compiled
 # in; the `rules` entry of H2_FEATURES turns it on.
-rules = ["game-core/rules", "dep:rules", "dep:game-rules", "game-rules/rules"]
+rules = ["game-core/rules", "dep:rules", "dep:game-rules", "game-rules/rules", "game-render/rules"]
 # The eye stream's H.264 encode of the presented frame (head_eyes.rs,
 # docs/extensions/game/vr-head-look.md "The eye stream"): a sidecar
 # ffmpeg, raw RGBA in on its stdin and Annex-B out on its stdout (the

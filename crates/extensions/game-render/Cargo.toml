@@ -1,0 +1,73 @@
+[package]
+name = "game-render"
+description = "The render side of our additions to the game: the glue from the guest's frame to the native renderer, the HUD and overlay draws, the loading screen, relighting, the VR grip and tuning packages and the debug views, above game-core and below game (docs/dev/crate-structure.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+# The core every render module reads (docs/dev/crate-structure.md); its modules answer to `crate::x` here through a private glob.
+# `rules`: game-core does not build without it, so `-p game-render` alone asks for it too.
+game-core = { path = "../game-core", default-features = false, features = ["rules"] }
+# The shapes Forge draws for a game type's parts (markers_world.rs).
+game-markers = { path = "../../formats/game-markers" }
+# Rules scripts: the verifier and VM the host runtime runs (rules/).
+rules = { workspace = true, optional = true }
+guest-layout = { path = "../../hooking/guest-layout" }
+# The native renderer's and the native simulation's guest halves
+# (docs/dev/crate-structure.md, S3).
+render-bridge = { path = "../../rewrites/render-bridge", default-features = false }
+sim-bridge = { path = "../../rewrites/sim-bridge" }
+film = { path = "../../live/film" }
+# Our settings (setting_defs, the ui model).
+settings = { path = "../../formats/settings" }
+hooks = { path = "../../hooking/hooks", default-features = false }
+engine = { path = "../../rewrites/engine", features = ["runtime-glue"] }
+font = { path = "../../formats/font" }
+# Our added game variant choices (variant_options, docs/extensions/game/game-options.md).
+variants = { path = "../../formats/variants" }
+gfx = { path = "../../platform/gfx", default-features = false }
+# The frame's view and stage types the glue hands the native renderer.
+frame-types = { path = "../../platform/frame-types" }
+png = { workspace = true }
+# The native post's A/B readback (native_post_glue).
+wgpu = { version = "30", optional = true }
+# New maps' list previews from mainmenu.map's level pictures (new_maps).
+assets = { path = "../../platform/assets" }
+native-render = { path = "../../rewrites/native-render", optional = true }
+# The starter materials' tag paths (content/blockout/materials.yaml), for the live instances' base maps (instance_draw.rs).
+blockout-build = { path = "../../tools/blockout-build" }
+# The frame step's scene (docs/rewrites/frame-scene/frame-scene.md); pure, no GPU.
+frame-scene = { path = "../../rewrites/frame-scene" }
+# Widget rectangles as the UI draw reads them (the pointer's hit test, pointer_tap.rs).
+scene-extract = { path = "../../rewrites/scene-extract" }
+# The HUD walk the overlay stage draws the HUD from (hud_overlay.rs,
+# docs/rewrites/native-render/post/native-post-hud.md "The HUD on the overlay").
+hud-edit = { path = "../../tools/hud-edit", optional = true }
+shaders = { path = "../../formats/shaders", optional = true }
+bink-hle = { path = "../../platform/bink-hle", default-features = false }
+input = { path = "../../platform/input", default-features = false }
+# Phantom bots (docs/live/bots/bots.md).
+bots = { path = "../../live/bots" }
+timeline = { path = "../../runtime/timeline" }
+# The agent API (H2_AGENT; docs/extensions/agent/agent-api.md).
+agent = { path = "../agent", default-features = false }
+agent-proto = { path = "../agent-proto" }
+
+[features]
+# Each feature turns on the same feature of the core, and this crate's own deps.
+# `gpu` by default, as `game`'s defaults have it, so `-p game-render` alone
+# builds and tests what the game runs; `game` takes this crate with
+# default-features = false and passes its own.
+default = ["gpu"]
+desktop-runtime = ["game-core/desktop-runtime", "render-bridge/native-render"]
+gpu = ["game-core/gpu", "desktop-runtime", "gfx/gpu", "agent/render-overrides", "dep:wgpu", "dep:native-render", "dep:shaders", "dep:hud-edit"]
+movie-player = ["game-core/movie-player", "bink-hle/playback"]
+rules = ["game-core/rules", "dep:rules"]
+
+[dev-dependencies]
+# Core's shared test helpers for the render modules' tests.
+game-core = { path = "../game-core", default-features = false, features = ["testing"] }
+
+[lints]
+workspace = true
