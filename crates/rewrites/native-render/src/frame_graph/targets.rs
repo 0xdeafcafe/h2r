@@ -237,10 +237,11 @@ pub struct Targets {
     previous_colour: Option<Target>,
     scene: std::sync::Weak<frame_scene::FrameScene>,
     depth: Option<Target>,
-    game: std::collections::HashMap<Home, Target>,
+    /// Each with the draw it was last used in ([`Self::end_draw`]).
+    game: std::collections::HashMap<Home, (Target, u64)>,
     /// The depth a colour-only bind of a game target draws its stages
     /// with, by size.
-    unbound_depth: std::collections::HashMap<(u32, u32), Target>,
+    unbound_depth: std::collections::HashMap<(u32, u32), (Target, u64)>,
     /// Anti-Aliasing: Edge's pipelines and textures, made at its first use.
     smaa: Option<crate::smaa::Smaa>,
     /// The Glamour post layer, made at its first use.
@@ -257,11 +258,22 @@ pub struct Targets {
     /// A stereo draw's two-layer scene colour and depth, kept with the
     /// left eye's targets ([`Self::stereo_layers`]).
     stereo: Option<(crate::stereo::single_pass::Layered, crate::stereo::single_pass::Layered)>,
+    /// Draws ended on this set ([`Self::end_draw`]).
+    tick: u64,
+    /// The draw the reflection copies and the stereo layers were last used
+    /// in, and the set as a whole.
+    reflection_used: u64,
+    stereo_used: u64,
+    last_used: u64,
 }
+
+/// Draws a size-bound target may go unused before it is freed: a minute at
+/// 30 Hz. A target made again after that is cleared, as a new one is.
+pub const IDLE_DRAWS: u64 = 1800;
 
 impl Targets {
     pub fn new(scale: RenderScale) -> Self {
-        Self { scale, shadow_floor: 1, colour: None, previous_colour: None, scene: Default::default(), depth: None, game: Default::default(), unbound_depth: Default::default(), smaa: None, glamour: None, clouds: None, reflection: None, glass_view: None, stereo: None }
+        Self { scale, shadow_floor: 1, colour: None, previous_colour: None, scene: Default::default(), depth: None, game: Default::default(), unbound_depth: Default::default(), smaa: None, glamour: None, clouds: None, reflection: None, glass_view: None, stereo: None, tick: 0, reflection_used: 0, stereo_used: 0, last_used: 0 }
     }
 
     /// The two display buffers at 0x00509354 alternate on a game present.
@@ -289,7 +301,22 @@ impl Targets {
     /// Moves to `scale`; the targets are made again at their next use.
     pub fn set_scale(&mut self, scale: RenderScale) {
         if scale != self.scale {
-            *self = Self { shadow_floor: self.shadow_floor, ..Self::new(scale) };
+            // The post layers' pipelines, noise and tables do not depend on
+            // the scale and each makes its own sized textures again when
+            // the scene's size changes, so a scale that changes every draw
+            // (the scope's lens, a dynamic resolution) does not remake
+            // them. Everything keyed by the old size is dropped.
+            let kept = Self {
+                shadow_floor: self.shadow_floor,
+                smaa: self.smaa.take(),
+                glamour: self.glamour.take(),
+                clouds: self.clouds.take(),
+                glass_view: self.glass_view.take(),
+                tick: self.tick,
+                last_used: self.last_used,
+                ..Self::new(scale)
+            };
+            *self = kept;
         }
     }
 
@@ -329,6 +356,10 @@ impl Targets {
     /// [`TargetRef::None`].
     pub fn get(&mut self, device: &wgpu::Device, r: TargetRef) -> Option<Target> {
         let size = self.size();
+        if !matches!(r, TargetRef::None | TargetRef::PreviousDisplay) {
+            self.last_used = self.tick;
+        }
+        let tick = self.tick;
         match r {
             TargetRef::None => None,
             TargetRef::PreviousDisplay => self.previous_colour.clone(),
@@ -346,13 +377,14 @@ impl Targets {
                     _ => (Home::Entry(shape.index), 0),
                 };
                 let size = self.entry_size(&shape);
-                let t = self.game.entry(home).or_insert_with(|| {
+                let (t, used) = self.game.entry(home).or_insert_with(|| {
                     let label = match home {
                         Home::Entry(n) => format!("game target {n:#x}"),
                         Home::Slot(g) => format!("game slot {g:#x}"),
                     };
-                    Target::new(device, &label, size, shape.format.native(), u32::from(shape.levels))
+                    (Target::new(device, &label, size, shape.format.native(), u32::from(shape.levels)), tick)
                 });
+                *used = tick;
                 Some(if level == 0 { t.clone() } else { t.at_level(level) })
             }
         }
@@ -364,6 +396,8 @@ impl Targets {
     /// size changes.
     pub(crate) fn reflection(&mut self, device: &wgpu::Device) -> gfx::external::ReflectionCopies {
         let size = self.size();
+        self.reflection_used = self.tick;
+        self.last_used = self.tick;
         if let Some((at, copies)) = &self.reflection
             && *at == size
         {
@@ -453,6 +487,8 @@ impl Targets {
     ) -> (crate::stereo::single_pass::Layered, crate::stereo::single_pass::Layered) {
         use crate::stereo::single_pass::Layered;
         let size = self.size();
+        self.stereo_used = self.tick;
+        self.last_used = self.tick;
         if let Some(layers) = self.stereo.as_ref().filter(|(colour, _)| colour.size == size) {
             return layers.clone();
         }
@@ -485,7 +521,61 @@ impl Targets {
         if size == self.size() {
             return self.get(device, TargetRef::SceneDepth).expect("scene depth");
         }
-        self.unbound_depth.entry(size).or_insert_with(|| Target::new(device, "unbound depth", size, DEPTH_FORMAT, 1)).clone()
+        let tick = self.tick;
+        let (t, used) = self.unbound_depth.entry(size).or_insert_with(|| (Target::new(device, "unbound depth", size, DEPTH_FORMAT, 1), tick));
+        *used = tick;
+        t.clone()
+    }
+
+    /// Ends one draw on this set: frees what no draw has used for
+    /// [`IDLE_DRAWS`] draws, so a size the draws left behind does not stay.
+    pub(crate) fn end_draw(&mut self) {
+        self.tick += 1;
+        let now = self.tick;
+        let live = |used: u64| now - used <= IDLE_DRAWS;
+        self.game.retain(|_, (_, used)| live(*used));
+        self.unbound_depth.retain(|_, (_, used)| live(*used));
+        if !live(self.reflection_used) {
+            self.reflection = None;
+        }
+        if !live(self.stereo_used) {
+            self.stereo = None;
+        }
+    }
+
+    /// Draws since this set's targets were last asked for.
+    pub(crate) fn idle_draws(&self) -> u64 {
+        self.tick - self.last_used
+    }
+
+    /// Adds this set's live textures to `out`, by kind: `scene` (colour,
+    /// previous colour, depth), `game`, `unbound_depth`, `reflection`
+    /// (and the glass view), `stereo` and `clouds`.
+    pub(crate) fn add_stats(&self, out: &mut std::collections::BTreeMap<&'static str, crate::target_stats::Kind>) {
+        use crate::target_stats::{Kind, texture_bytes};
+        let mut add = |kind: &'static str, bytes: u64| {
+            let k: &mut Kind = out.entry(kind).or_default();
+            k.count += 1;
+            k.bytes += bytes;
+        };
+        for t in [&self.colour, &self.previous_colour, &self.depth].into_iter().flatten() {
+            add("scene", texture_bytes(t.format, t.size, t.texture.mip_level_count(), 1));
+        }
+        for (t, _) in self.game.values() {
+            add("game", texture_bytes(t.format, t.size, t.texture.mip_level_count(), 1));
+        }
+        for (t, _) in self.unbound_depth.values() {
+            add("unbound_depth", texture_bytes(t.format, t.size, 1, 1));
+        }
+        if let Some((size, _)) = &self.reflection {
+            add("reflection", texture_bytes(COLOUR_FORMAT, *size, 1, 1) + texture_bytes(DEPTH_FORMAT, *size, 1, 1));
+        }
+        if let Some((colour, depth)) = &self.stereo {
+            add("stereo", texture_bytes(colour.format, colour.size, 1, 2) + texture_bytes(depth.format, depth.size, 1, 2));
+        }
+        if let Some(clouds) = &self.clouds {
+            add("clouds", clouds.bytes());
+        }
     }
 }
 
@@ -582,5 +672,64 @@ mod tests {
         assert_eq!(wide.game_size(game(5).unwrap().size), (1280, 720));
         assert_eq!(level_size(three.game_size(game(0xd).unwrap().size), 2), (192, 192));
         assert_eq!(level_size((3, 1), 2), (1, 1));
+    }
+
+    /// Skips without an adapter.
+    fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
+        let ctx = gfx::GfxContext::headless().ok()?;
+        Some((ctx.device.clone(), ctx.queue.clone()))
+    }
+
+    fn live(t: &Targets) -> (u64, u64) {
+        let mut table = crate::target_stats::Table::new();
+        t.add_stats(&mut table);
+        table.values().fold((0, 0), |(n, b), k| (n + k.count, b + k.bytes))
+    }
+
+    /// A scale that changes every draw (the scope's lens, dynamic
+    /// resolution) leaves only the current scale's targets alive.
+    #[test]
+    fn a_scale_that_changes_every_draw_keeps_the_target_count_bounded() {
+        let Some((device, _queue)) = device() else {
+            eprintln!("no wgpu adapter; skipping");
+            return;
+        };
+        let mut t = Targets::new(RenderScale::ONE);
+        let mut most = (0, 0);
+        for draw in 0..40u32 {
+            t.set_scale(RenderScale::from(1 + draw % 4));
+            t.get(&device, TargetRef::SceneColour);
+            t.get(&device, TargetRef::SceneDepth);
+            t.get(&device, TargetRef::Game(7));
+            t.get(&device, TargetRef::Game(9));
+            t.unbound_depth(&device, (100 + draw, 100));
+            t.end_draw();
+            let now = live(&t);
+            most = (now.0.max(most.0), now.1.max(most.1));
+        }
+        assert!(most.0 <= 5, "one scale's targets at a time, got {most:?}");
+        let four = RenderScale::from(4);
+        t.set_scale(four);
+        assert_eq!(live(&t), (0, 0), "a new scale holds nothing until its first use");
+    }
+
+    /// A target no draw uses for [`IDLE_DRAWS`] draws is freed; one in use stays.
+    #[test]
+    fn an_idle_target_is_freed_and_a_used_one_stays() {
+        let Some((device, _queue)) = device() else {
+            eprintln!("no wgpu adapter; skipping");
+            return;
+        };
+        let mut t = Targets::new(RenderScale::ONE);
+        t.get(&device, TargetRef::Game(7));
+        t.get(&device, TargetRef::Game(9));
+        t.unbound_depth(&device, (10, 10));
+        for _ in 0..IDLE_DRAWS + 1 {
+            t.get(&device, TargetRef::Game(7));
+            t.end_draw();
+        }
+        assert_eq!(t.game.len(), 1, "only the used entry is left");
+        assert!(t.game.contains_key(&Home::Entry(7)));
+        assert!(t.unbound_depth.is_empty());
     }
 }

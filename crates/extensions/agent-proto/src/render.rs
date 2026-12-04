@@ -601,6 +601,20 @@ pub struct RenderStats {
     /// without the native renderer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub uploads: Option<UploadStats>,
+    /// The renderer's size-bound targets by kind (`scene`, `game`,
+    /// `unbound_depth`, `reflection`, `stereo`, `clouds`; `sets` counts the
+    /// live target sets, with no bytes), summed over the display's, each
+    /// eye's and the scope's. Absent without the native renderer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub targets: Option<BTreeMap<String, TargetKindStats>>,
+}
+
+/// One kind of `render.stats`' `targets`: live textures and their bytes
+/// (every mip level and layer).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TargetKindStats {
+    pub count: u64,
+    pub bytes: u64,
 }
 
 /// `render.stats`' `uploads`: what the upload rings (`gfx::ring`) handed

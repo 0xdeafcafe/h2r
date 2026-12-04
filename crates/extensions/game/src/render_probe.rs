@@ -167,6 +167,10 @@ pub fn sources() -> agent::render::RenderSources {
         uploads: Box::new(uploads),
         #[cfg(not(feature = "gpu"))]
         uploads: Box::new(|| None),
+        #[cfg(feature = "gpu")]
+        targets: Box::new(targets),
+        #[cfg(not(feature = "gpu"))]
+        targets: Box::new(|| None),
     }
 }
 
@@ -176,6 +180,17 @@ pub fn sources() -> agent::render::RenderSources {
 fn uploads() -> Option<agent_proto::UploadStats> {
     let (writes, bytes) = gfx::ring::flushed();
     Some(agent_proto::UploadStats { writes, bytes })
+}
+
+#[cfg(feature = "gpu")]
+/// The renderer's live targets by kind (`native_render::target_stats`):
+/// `render.stats`' `targets`.
+fn targets() -> Option<std::collections::BTreeMap<String, agent_proto::TargetKindStats>> {
+    native_render::target_stats::snapshot().map(|t| {
+        t.into_iter()
+            .map(|(k, v)| (k.to_string(), agent_proto::TargetKindStats { count: v.count, bytes: v.bytes }))
+            .collect()
+    })
 }
 
 /// The water's counts (`render_bridge::water_stats`): `render.stats`'

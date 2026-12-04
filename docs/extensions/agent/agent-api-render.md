@@ -583,6 +583,19 @@ The object-shadow list, row gather and caster each count calls to their own
 entry ([native-light-gather.md](../../rewrites/native-render/lighting/native-light-gather.md), L7).
 `counters` is `null` where the frame-stats window is not running.
 
+`targets` is the renderer's size-bound textures by kind, each `{count,
+bytes}` (every mip level and layer): `scene` (colour, previous colour,
+depth), `game` (the game's render-target table), `unbound_depth`,
+`reflection`, `stereo` (the two-layer colour and depth), `clouds` (march,
+front and history), and `sets`, the live target sets (the display's, each
+eye's, the scope's scratch set; no bytes). The sets add up: a VR run shows
+two eye sets, and a scope adds a third. Targets are made at the set's
+scale and dropped when it changes; one unused for 1800 draws is freed, and
+the eyes' sets and the scope's are freed 120 draws after the last stereo
+draw (`native-render/src/renderer.rs`, `frame_graph/targets.rs`). Read it
+twice around a headset stop to see them go: `h2 agent render.stats | jq .targets`.
+Absent without the native renderer.
+
 `effects` counts effects, particle systems and lens flares since the game
 started; it is absent without the native renderer
 ([native-particles.md](../../rewrites/native-render/objects/native-particles.md)).

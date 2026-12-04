@@ -12,6 +12,10 @@ use crate::options::RenderOptions;
 use crate::render_scale::RenderScale;
 use crate::stage::Frame;
 
+/// Draws without a stereo walk before the eyes' targets are freed (two
+/// seconds at 60 Hz), and draws a scope's scratch set may go unused.
+pub(crate) const EYES_GRACE_DRAWS: u64 = 120;
+
 pub struct Renderer {
     ctx: gfx::GfxContext,
     /// The display's size in pixels.
@@ -40,6 +44,9 @@ pub struct Renderer {
     /// The scratch targets a headset scope's zoomed walk draws on
     /// (`frame_graph::walk_eyes`), made when a zoomed view first draws.
     scope: Option<Targets>,
+    /// Draws since the last stereo one: the eyes' targets and the scope's
+    /// are freed after [`EYES_GRACE_DRAWS`].
+    flat_draws: u64,
     options: RenderOptions,
     uploads: gfx::ring::UploadPool,
     blitter: gfx::blit::Blitter,
@@ -116,6 +123,7 @@ impl Renderer {
             output,
             targets: Targets::new(scale_for(output)),
             eyes: None,
+            flat_draws: 0,
             eyes_immersive: false,
             eye_draw: None,
             eye_hud: false,
@@ -169,6 +177,33 @@ impl Renderer {
     /// Frames that went untimed because every query slot was in flight.
     pub fn gpu_timing_skipped(&self) -> u64 {
         self.timer.skipped()
+    }
+
+    /// A draw that is not stereo: after [`EYES_GRACE_DRAWS`] of them (the
+    /// headset stopped, not a menu's pause) the eyes' targets and the
+    /// scope's scratch set are freed, with the clouds' and the stereo
+    /// layers' textures in them.
+    fn release_eyes(&mut self) {
+        self.flat_draws += 1;
+        if self.flat_draws > EYES_GRACE_DRAWS && (self.eyes.is_some() || self.scope.is_some()) {
+            self.eyes = None;
+            self.scope = None;
+        }
+    }
+
+    /// The live targets by kind, for `render.stats`
+    /// ([`crate::target_stats`]).
+    fn publish_target_stats(&self) {
+        let mut table = crate::target_stats::Table::new();
+        let sets = [Some(&self.targets), self.scope.as_ref()]
+            .into_iter()
+            .flatten()
+            .chain(self.eyes.iter().flatten());
+        for set in sets {
+            set.add_stats(&mut table);
+            table.entry("sets").or_default().count += 1;
+        }
+        crate::target_stats::publish(table);
     }
 
     /// The display's new size: its targets are made again at the scale
@@ -244,11 +279,26 @@ impl Renderer {
             for eye in eyes.iter_mut() {
                 eye.set_scale(scale);
             }
+            self.flat_draws = 0;
             let mut scope = frame_graph::ScopeGear { targets: &mut self.scope, blitter: &mut self.blitter };
-            frame_graph::walk_eyes(&gpu, eyes, &mut scope, f, &cameras, self.options, pose.as_ref(), gfx::timing::Source::Display)
+            let walked = frame_graph::walk_eyes(&gpu, eyes, &mut scope, f, &cameras, self.options, pose.as_ref(), gfx::timing::Source::Display);
+            for eye in eyes.iter_mut() {
+                eye.end_draw();
+            }
+            if let Some(s) = self.scope.as_mut() {
+                s.end_draw();
+                if s.idle_draws() > EYES_GRACE_DRAWS {
+                    self.scope = None;
+                }
+            }
+            walked
         } else {
-            frame_graph::walk(&gpu, &mut self.targets, f, &cameras, self.options, gfx::timing::Source::Display)
+            self.release_eyes();
+            let walked = frame_graph::walk(&gpu, &mut self.targets, f, &cameras, self.options, gfx::timing::Source::Display);
+            self.targets.end_draw();
+            walked
         };
+        self.publish_target_stats();
         self.timing = timing;
         self.eye_draw = draw;
         self.eye_hud = draw.is_some() && crate::immersive::last_layered().hud;
@@ -630,5 +680,33 @@ mod tests {
         let want = gfx::nv12::reference(size, &rgba);
         assert_eq!(nv12.len(), want.len());
         assert!(nv12.iter().zip(&want).all(|(a, b)| a.abs_diff(*b) <= 1), "NV12 differs from the reference");
+    }
+
+    /// Stopping the headset frees the eyes' targets and the scope's after
+    /// the grace; a stereo draw in between restarts it. Skips without an
+    /// adapter.
+    #[test]
+    fn flat_draws_after_the_headset_stops_free_the_eye_targets() {
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            eprintln!("no wgpu adapter; skipping");
+            return;
+        };
+        let mut renderer = Renderer::with_options(ctx, (640, 360), RenderOptions::default());
+        let scale = eye_scale((640, 360), Some((1920, 1920)));
+        let make = |renderer: &mut Renderer| {
+            renderer.eyes = Some([Targets::new(scale), Targets::new(scale)]);
+            renderer.scope = Some(Targets::new(scale));
+        };
+        make(&mut renderer);
+        for _ in 0..EYES_GRACE_DRAWS {
+            renderer.release_eyes();
+        }
+        assert!(renderer.eyes.is_some() && renderer.scope.is_some(), "a pause inside the grace keeps them");
+        renderer.release_eyes();
+        assert!(renderer.eyes.is_none() && renderer.scope.is_none(), "past the grace both are freed");
+        make(&mut renderer);
+        renderer.flat_draws = 0;
+        renderer.release_eyes();
+        assert!(renderer.eyes.is_some(), "a stereo draw restarts the count");
     }
 }
