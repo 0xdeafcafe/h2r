@@ -7,7 +7,7 @@ license.workspace = true
 publish = false
 
 [package.metadata.h2]
-doc = ["halo1/text.md", "halo1/script-builtins.md", "dev/crate-structure.md"]
+doc = ["tools/h1/campaign/text.md", "extensions/h1-runtime/script-builtins.md", "dev/crate-structure.md"]
 
 [dependencies]
 # `FourCC` for the HUD text tag's group.

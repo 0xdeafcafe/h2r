@@ -10,7 +10,7 @@
 //! reach: `game_won`, `game_safe_to_save`,
 //! `ai_erase_all`, `ai_scene`, `ai_trigger_test`,
 //! `unit_get_custom_animation_time` and `play_credits` reach guest code
-//! with no port yet (docs/formats/hs/hs_vm.md, "The gaps left").
+//! with no port yet (docs/formats/hs/hs_vm.md, "Builtins in Rust").
 use super::{Body, Host, HostResult, NONE, Spec, VOID, answer, handle};
 use hs::vm::Cell;
 

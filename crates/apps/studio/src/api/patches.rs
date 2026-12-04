@@ -1,4 +1,4 @@
-//! `patches.*` (docs/apps/studio/tag-workspace.md, "Patches"): the write
+//! `patches.*` (docs/tools/workspace/tag-workspace.md, "Patches"): the write
 //! target's patch list, the maps picker's counts before anything is
 //! written, rescope, revert and toggle, and the build receipt of what each
 //! map gets. A write goes through `App::patches_edit`, which lowers the

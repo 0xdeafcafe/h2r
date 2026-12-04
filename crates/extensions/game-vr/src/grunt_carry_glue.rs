@@ -52,7 +52,7 @@ pub const SWEEP_HEIGHTS: [f32; 2] = [0.03, 0.3];
 /// The harness point of each supported biped, by tag path: the offset
 /// from the body's origin, world units. A biped not listed offers no grab.
 /// The Grunt's is provisional until the live check in
-/// docs/extensions/game/vr-grunt-carry.md ("Live checks") reads the
+/// docs/extensions/game/vr-grunt-carry.md ("Not verified") reads the
 /// model's back marker.
 pub const ANCHORS: &[(&str, V)] = &[("objects\\characters\\grunt\\grunt", [-0.06, 0.0, 0.32])];
 

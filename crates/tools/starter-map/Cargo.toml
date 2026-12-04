@@ -7,7 +7,7 @@ license.workspace = true
 publish = false
 
 [package.metadata.h2]
-doc = ["editor/editor.md"]
+doc = ["apps/studio/editor.md"]
 status = "in progress"
 
 [dependencies]

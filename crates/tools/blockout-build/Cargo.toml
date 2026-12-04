@@ -7,7 +7,7 @@ license.workspace = true
 publish = false
 
 [package.metadata.h2]
-doc = ["editor/blockout.md"]
+doc = ["apps/studio/blockout.md"]
 status = "in progress"
 
 [dependencies]

@@ -7,7 +7,7 @@ license.workspace = true
 publish = false
 
 [package.metadata.h2]
-doc = ["game/forge-nav.md"]
+doc = ["tools/forge-nav/forge-nav.md"]
 status = "in progress"
 
 [dependencies]

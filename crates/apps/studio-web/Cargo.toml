@@ -8,7 +8,7 @@ publish = false
 
 [package.metadata.h2]
 status = "in progress"
-doc = ["editor/web-editor.md"]
+doc = ["apps/studio-web/web-editor.md"]
 
 [lib]
 # The module the page at /editor/ loads (web/halo2/editor/index.html),

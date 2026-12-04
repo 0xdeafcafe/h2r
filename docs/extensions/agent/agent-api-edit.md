@@ -590,7 +590,7 @@ The window still expires the plate and marks on wall time
 
 A paired editor's `game.preview` and `game.audio` are clients of this API
 on a second connection to the paired game's socket
-([editor agent API](../../apps/studio/agent-api/agent-api.md#previewing-content-in-the-paired-game);
+([editor agent API](../../apps/studio/agent-api/agent-api.md#previewing-in-the-session);
 `crates/apps/studio/src/api/preview/run.rs`). They add no game method. A
 preview calls `session.methods`, then `sim.give` or `sim.spawn` (or
 `cheat.set hide_hud`), `session.wait`, `world.object`, `world.query`,

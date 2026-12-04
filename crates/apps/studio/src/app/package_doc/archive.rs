@@ -1,5 +1,5 @@
 //! `.h2pkg`: a local package as one file, and a file read back as a package
-//! (docs/apps/studio/tag-workspace.md, "Packages"; the container is
+//! (docs/tools/workspace/tag-workspace.md, "Packages"; the container is
 //! `workspace::h2pkg`). [`pack`] is the sender's side; [`read`] checks an
 //! archive and says what it holds before anything is written; [`install`]
 //! writes it under `<data>/packages/` and leaves it off until it is ticked.

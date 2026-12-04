@@ -1,4 +1,4 @@
-//! The `.h2pkg` archive (docs/apps/studio/tag-workspace.md, "Packages"): one
+//! The `.h2pkg` archive (docs/tools/workspace/tag-workspace.md, "Packages"): one
 //! package folder as one file, to send to a friend and drop on Studio. Text
 //! and our own sources only: the package's `package.toml`, `package.lock`,
 //! `patches.yaml` and the files its manifest names. A package never holds
