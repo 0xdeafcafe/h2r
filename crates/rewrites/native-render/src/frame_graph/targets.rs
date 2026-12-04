@@ -708,8 +708,8 @@ mod tests {
             most = (now.0.max(most.0), now.1.max(most.1));
         }
         assert!(most.0 <= 5, "one scale's targets at a time, got {most:?}");
-        let four = RenderScale::from(4);
-        t.set_scale(four);
+        let seven = RenderScale::from(7);
+        t.set_scale(seven);
         assert_eq!(live(&t), (0, 0), "a new scale holds nothing until its first use");
     }
 
