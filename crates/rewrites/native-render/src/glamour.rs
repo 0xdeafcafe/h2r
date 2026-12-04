@@ -26,7 +26,7 @@ pub const PASSES: u64 = 7;
 
 const BLOOM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
-/// What the layer is tuned to (docs/rewrites/native-render/post/glamour.md, "Look").
+/// What the layer is tuned to (docs/rewrites/native-render/post/glamour.md, "Tuning").
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Look {
     /// The luma above which a pixel blooms, and the width of the knee below it.
