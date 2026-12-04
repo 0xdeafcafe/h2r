@@ -5,6 +5,7 @@
 //! kind of asset. Document edits go back to [`App`] as [`Action`]s.
 
 mod bar;
+pub(crate) mod controls;
 mod chain_row;
 mod console;
 pub mod interact;
@@ -1184,14 +1185,22 @@ impl Studio {
                         place = entry_menu(ui, session, kind, None, actions).or(place);
                     }
                     let Some(_node) = node else { continue };
-                    // Only the rows in view are built: a block can hold
-                    // hundreds of placements.
-                    for row in ListClipper::new(shown.len()).begin(ui).iter() {
-                        let i = shown[row];
+                    // A chip says only what the row's place does not
+                    // (docs/apps/studio/frame.md, "Controls"): the tag
+                    // type shows on a row only when its block mixes types.
+                    let tag_of = |i: usize| scenario.object_tag(kind, i).filter(|r| !r.is_none());
+                    let block_type = outliner::common_group(shown.iter().map(|&i| tag_of(i).map(|r| r.group)))
+                        .map(crate::app::kinds::group_id)
+                        .unwrap_or_default();
+                    let folds = outliner::folds(&shown, |i| tag_of(i).map(|r| r.id));
+                    let draw_row = |i: usize, actions: &mut Vec<Action>, place: &mut Option<_>| {
                         let label = outliner::label(scenario, kind, i);
-                        if let Some(reference) = scenario.object_tag(kind, i).filter(|r| !r.is_none()) {
-                            theme::link_badge(ui, crate::play::LinkTone::View, &crate::app::kinds::group_id(reference.group));
-                            ui.same_line();
+                        if let Some(reference) = tag_of(i) {
+                            let chip = crate::app::kinds::group_id(reference.group);
+                            if chip != block_type {
+                                controls::row_chip(ui, &chip, &block_type);
+                                ui.same_line();
+                            }
                         }
                         let issue = inspector::issues(app).placement_row(kind, i);
                         // A row drags (the whole selection when it is part
@@ -1237,7 +1246,43 @@ impl Studio {
                         }
                         actions.extend(dropped);
                         if let Some(_p) = ui.begin_popup_context_item() {
-                            place = entry_menu(ui, session, kind, Some(i), actions).or(place);
+                            *place = entry_menu(ui, session, kind, Some(i), actions).or(*place);
+                        }
+                    };
+                    if folds.iter().all(|(_, rows)| rows.len() == 1) {
+                        // Only the rows in view are built: a block can
+                        // hold hundreds of placements.
+                        for row in ListClipper::new(shown.len()).begin(ui).iter() {
+                            draw_row(shown[row], actions, &mut place);
+                        }
+                        continue;
+                    }
+                    // One tag placed many times is one row ("frag_grenade
+                    // ×8"): it opens to the numbered placements, and a
+                    // click on it selects them all.
+                    for (id, rows) in &folds {
+                        let (Some(id), [_, _, ..]) = (id, rows.as_slice()) else {
+                            for &i in rows {
+                                draw_row(i, actions, &mut place);
+                            }
+                            continue;
+                        };
+                        let all: Vec<_> = rows.iter().map(|&i| (kind, i)).collect();
+                        let name = scenario.tag_name(*id).unwrap_or("?");
+                        let open = ui
+                            .tree_node_config(format!("fold-{kind:?}-{}", id.0))
+                            .label(format!("{name} \u{d7}{}", rows.len()))
+                            .open_on_arrow(true)
+                            .span_avail_width(true)
+                            .selected(all.iter().all(|e| session.is_selected(*e)))
+                            .push();
+                        if ui.is_item_clicked() && !ui.is_item_toggled_open() {
+                            actions.push(Action::SelectMany(all));
+                        }
+                        if let Some(_open) = open {
+                            for &i in rows {
+                                draw_row(i, actions, &mut place);
+                            }
                         }
                     }
                 }

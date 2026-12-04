@@ -13,6 +13,33 @@ pub(super) fn placement_matches(query: &str, scene: &Scenario, kind: BlockKind, 
     matches(query, block, &format!("{name} {palette}"), index)
 }
 
+/// The tag group every row shares, if they share one: the type a block's
+/// rows stand for, which their chips then leave out.
+pub fn common_group<G: PartialEq>(mut rows: impl Iterator<Item = Option<G>>) -> Option<G> {
+    let first = rows.next()??;
+    rows.all(|g| g.as_ref() == Some(&first)).then_some(first)
+}
+
+/// The shown rows folded by the tag each places, in first-seen order:
+/// a tag placed many times is one fold. A row with no tag is a fold alone.
+pub fn folds<K: Eq + std::hash::Hash + Copy>(shown: &[usize], tag: impl Fn(usize) -> Option<K>) -> Vec<(Option<K>, Vec<usize>)> {
+    let mut out: Vec<(Option<K>, Vec<usize>)> = Vec::new();
+    let mut at: std::collections::HashMap<K, usize> = std::collections::HashMap::new();
+    for &i in shown {
+        match tag(i) {
+            Some(k) => match at.get(&k) {
+                Some(&f) => out[f].1.push(i),
+                None => {
+                    at.insert(k, out.len());
+                    out.push((Some(k), vec![i]));
+                }
+            },
+            None => out.push((None, vec![i])),
+        }
+    }
+    out
+}
+
 /// What a click on entry `(kind, index)` selects: Ctrl/Cmd adds or takes
 /// it away, Shift takes the run from the primary selection to it (in the
 /// same block, the shown entries only), anything else selects it alone.
@@ -63,6 +90,17 @@ mod tests {
         assert!(!matches("weap sniper", "Weapons", "0: battle_rifle", 0));
         assert!(matches("#12", "Netgame flags", "12", 12));
         assert!(!matches("#12", "Netgame flags", "3", 3));
+    }
+
+    #[test]
+    fn one_tag_placed_many_times_folds_and_a_shared_type_is_the_blocks() {
+        let tags = [Some(7), Some(7), None, Some(3), Some(7)];
+        let f = folds(&[0, 1, 2, 3, 4], |i| tags[i]);
+        assert_eq!(f, vec![(Some(7), vec![0, 1, 4]), (None, vec![2]), (Some(3), vec![3])]);
+        assert_eq!(common_group([Some("eqip"), Some("eqip")].into_iter()), Some("eqip"));
+        assert_eq!(common_group([Some("eqip"), Some("weap")].into_iter()), None);
+        assert_eq!(common_group([Some("eqip"), None].into_iter()), None);
+        assert_eq!(common_group(std::iter::empty::<Option<&str>>()), None);
     }
 
     #[test]

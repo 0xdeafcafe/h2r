@@ -356,3 +356,35 @@ fn the_geometry_checks_find_what_a_broken_frame_draws() {
         "{got:?}"
     );
 }
+
+/// docs/apps/studio/frame.md, "Controls": in every fixture and workspace,
+/// every labelled widget of the global bar, the chain row, the Bench header
+/// and the drawer row is one of `ui::controls`' kinds, each control looks
+/// like its kind (a ▾ only on a menu, a … only on a picker), no two
+/// controls on screen share a name, and no row shows a chip equal to its
+/// group's type. `ui::controls::tests` shows the check
+/// finding each of these in a broken frame.
+#[test]
+fn ui_gate_every_control_looks_like_its_kind_and_no_two_share_a_name() {
+    let Some((_turn, mut h)) = headless() else {
+        return;
+    };
+    let tmp = Temp::new("ui-gate-controls");
+    let mut found: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for scenario in SCENARIOS {
+        let (mut app, _game) = build(&mut h, &tmp, scenario);
+        for (name, tool, scope) in workspaces() {
+            app.dispatch(Action::SetTool(tool));
+            app.set_scope(scope);
+            h.frames(&mut app, 6).unwrap();
+            assert!(!h.controls.is_empty(), "{scenario:?} {name}: no controls recorded");
+            for f in crate::ui::controls::check(&h.scene.items, &h.controls) {
+                found.entry(f).or_default().push(format!("{scenario:?} {name}"));
+            }
+            for f in crate::ui::controls::check_chips(&h.chips) {
+                found.entry(f).or_default().push(format!("{scenario:?} {name}"));
+            }
+        }
+    }
+    assert!(found.is_empty(), "{found:#?}");
+}

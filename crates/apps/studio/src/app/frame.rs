@@ -127,7 +127,8 @@ pub const TAG_LENSES: [&str; 4] = ["fields", "bytes", "live", "patches"];
 /// The lenses a type has of its own, beside `primary` and a tag's four
 /// (docs/apps/studio/benches.md): `mouth` on a sound or a line of dialogue,
 /// `rig` on a model or an animation, `light` on a level and on a light's
-/// documents.
+/// documents, `vr` (the VR poses) on a weapon, `scripts` and `cinematics`
+/// on a scenario (the level's way in).
 pub fn own_lenses(a: &Address) -> &'static [&'static str] {
     match a {
         Address::Map(_) => &["light"],
@@ -136,7 +137,9 @@ pub fn own_lenses(a: &Address) -> &'static [&'static str] {
             match group_name(&group).as_str() {
                 "snd!" | "udlg" => &["mouth"],
                 "hlmt" | "mode" | "jmad" => &["rig"],
-                "scnr" | "sbsp" | "ltmp" | "sky " | "fog " | "fpch" | "ligh" => &["light"],
+                "weap" => &["vr"],
+                "scnr" => &["light", "scripts", "cinematics"],
+                "sbsp" | "ltmp" | "sky " | "fog " | "fpch" | "ligh" => &["light"],
                 _ => &[],
             }
         }
@@ -318,6 +321,9 @@ pub struct Frame {
     pub selection_seen: Option<(scenario_edit::BlockKind, usize)>,
     /// The front document as `sync_bench` last saw it.
     pub front_seen: Option<super::Doc>,
+    /// The open level as `sync_bench` last saw it: a level newly open
+    /// starts the chain at its scenario.
+    pub level_seen: Option<String>,
 }
 
 /// Here's share of the window: the divider's three stops (` cycles them).

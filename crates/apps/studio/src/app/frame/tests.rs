@@ -98,6 +98,12 @@ fn a_type_takes_its_own_lenses_and_no_others() {
         ("tag:sbsp:levels\\alpha", "light", true),
         ("tag:ligh:levels\\lamp", "light", true),
         ("tag:weap:objects\\rifle", "light", false),
+        ("tag:weap:objects\\rifle", "vr", true),
+        ("tag:bitm:objects\\pixels", "vr", false),
+        ("game:session", "vr", false),
+        ("tag:scnr:levels\\alpha", "scripts", true),
+        ("tag:scnr:levels\\alpha", "cinematics", true),
+        ("tag:sbsp:levels\\alpha", "scripts", false),
         // The tag's four stay, the level's do not.
         ("tag:snd!:sound\\line", "bytes", true),
         ("map:alpha", "bytes", false),

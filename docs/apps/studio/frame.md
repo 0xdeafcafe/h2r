@@ -1,8 +1,8 @@
 # The frame: Here, Chain, Bench
 
 Status: built. The window is one fixed frame: the global bar, the chain row, Here and the Bench either side of one divider, and the Drawer. The chain, the chip, the peek, the edit strip, `chain.*`, `node.peek`, the Links column, the Library, the Live lens, the Timeline, scoped patches, the World's Game or Draft source and the Engine bench work as below. Not built: the Forge variant as a Bench lens (it is still an editor of its own, drawn in the Bench).
-Code: `crates/apps/studio/src/app/frame.rs`, `app/frame/sync.rs`, `app/places.rs`, `api/chain.rs`, `api/nodes.rs` (`node.peek`), `api/bench.rs`, `app/world.rs`, `api/world.rs`, `play/engine.rs`, `ui/frame.rs`, `ui/library.rs`, `app/graph.rs`, `ui/engine.rs`, `ui/bench.rs`, `ui/chain_row.rs`, `ui/bar.rs`, `app/shortcuts.rs`.
-Tests: `app::graph::tests` (`a_tag_in_three_maps_is_one_row_with_two_variants`, `files_that_are_one_asset_are_one_variant`), `api::tests::nodes_tests` (the Library and the graph list a tag once with its variants), `app::frame::tests`, `api::tests::chain_tests`, `api::tests::bench_tests`, `app::bench_stage::tests`, `api::bench_compare::tests`, `api::preview::tests` (the stage switch), `api::tests::world_tests` (the drag included), `app::world::tests`, `play::engine::tests`, `headless::frame_shots` (each screen below drawn to a PNG in `<temp>/studio-frame-shots/`), `headless::tests::the_library_lists_the_tree_and_a_double_click_hops_to_a_row`.
+Code: `crates/apps/studio/src/app/frame.rs`, `app/frame/sync.rs`, `app/places.rs`, `api/chain.rs`, `api/nodes.rs` (`node.peek`), `api/bench.rs`, `app/world.rs`, `api/world.rs`, `play/engine.rs`, `ui/frame.rs`, `ui/frame/stage_lens.rs`, `ui/library.rs`, `app/graph.rs`, `ui/engine.rs`, `ui/bench.rs`, `ui/chain_row.rs`, `ui/bar.rs`, `ui/controls.rs`, `ui/outliner.rs`, `app/shortcuts.rs`.
+Tests: `app::graph::tests` (`a_tag_in_three_maps_is_one_row_with_two_variants`, `files_that_are_one_asset_are_one_variant`), `api::tests::nodes_tests` (the Library and the graph list a tag once with its variants), `app::frame::tests`, `api::tests::chain_tests`, `api::tests::bench_tests`, `app::bench_stage::tests`, `api::bench_compare::tests`, `api::preview::tests` (the stage switch), `api::tests::world_tests` (the drag included), `app::world::tests`, `play::engine::tests`, `headless::frame_shots` (each screen below drawn to a PNG in `<temp>/studio-frame-shots/`, each checked against "Controls"), `headless::gate::ui_gate_every_control_looks_like_its_kind_and_no_two_share_a_name`, `ui::controls::tests`, `ui::outliner::tests`, `headless::tests::the_library_lists_the_tree_and_a_double_click_hops_to_a_row`.
 Switch: none.
 
 One window shape for every asset: a global bar, **Here** (the level you
@@ -12,8 +12,8 @@ adds a link; nothing closes.
 
 | Part | Scope | State |
 |---|---|---|
-| Global bar | global | **Studio** (the palette, Cmd+K), **Packages**, **Writes to**, the changes that wait on a reload and the game pill; `chain.get` `global` names the write target, the waiting count and the game |
-| Chain | your path | **Here** and its level menu, then the links (`ui/chain_row.rs`) |
+| Global bar | global | **Go to…** (the command bar, Cmd+K), **Writes to ▾** (the write target and the package stack), the changes that wait on a reload and the game pill; `chain.get` `global` names the write target, the waiting count and the game. Nothing on it is needed to start editing a level |
+| Chain | your path | **Here** and its **Levels ▾** menu, then the links (`ui/chain_row.rs`); navigation only |
 | Here | the level, or the repository | the World with the Outline; on the Repository, the Library |
 | Bench | one asset | the editor of the chain's link in front: a header (type, name, reach, origin, the edit strip, the lenses), the body, the Links column when there is room |
 | Drawer | global | Library, Patches, Problems, Generate, Console |
@@ -23,17 +23,18 @@ adds a link; nothing closes.
 ```
 +---------------------------------------------------------------+
 | File Edit View Help                                           |
-| Studio Cmd+K | PACKAGES 11/11 on | WRITES TO scratch   game > |
-| HERE example v  > [P] scenery #0 > [T] blaster   EDITS GO TO  |
+| Go to… | Writes to scratch ▾             • game ▾  > || Edit |
+| Here: example  Levels ▾ > [L] fixture > [P] scenery #0 > [T]  |
 +-------------------------+---+---------------------------------+
-| World                   | | | [T] TAG DATA blaster   reach    |
-|                         | | | EDITS GO TO ...                 |
-|                         | | | Fields Bytes Live Patches       |
+| Game Draft  tools       | | | [T] TAG DATA blaster   reach    |
+| World                   | | | EDITS GO TO ...                 |
+|                         | | | New from this  Bring into       |
+|                         | | | Fields VR poses Bytes Live ...  |
 +-------------------------+ | +----------------------+----------+
 | OUTLINE                 | | | body                 | LINKS    |
 +-------------------------+---+----------------------+----------+
 | (the open drawer tab)                                         |
-| Library | Patches (0) | Problems (0) | Generate | Console     |
+| Library  All patches (0)  Problems (0)  Generate  Console     |
 +---------------------------------------------------------------+
 ```
 
@@ -61,6 +62,55 @@ copy, else the first map in reach, read only.
 
 `chain.layout {here?: 75|50|20, drawer?: "library"|"patches"|"problems"|"generate"|"console"|""}`
 sets the divider and the drawer; `chain.get` answers them as `layout`.
+
+## Controls
+
+Every control of a bar, a header, a strip or the drawer row is one of
+these kinds, drawn by its helper in `ui/controls.rs`. One kind has one look
+and one meaning; nothing else on those rows is clickable.
+
+| Kind | Looks like | Means | Helper |
+|---|---|---|---|
+| Navigation tab, segmented control | no frame; the selected one filled and underlined | go to a place, pick a view | `tab`, `segmented` (a chain link: `tab_coloured`, its type's colour) |
+| Action | a framed button with a verb, no mark | do it now | `action` |
+| Menu, dropdown | ends in **▾** | opens a list | `menu` (a status pill that opens a list: `menu_pill`) |
+| Picker | ends in **…** | opens a dialog; never `< x >` arrow rows | `picker` |
+| Status read-out | text, no frame; not clickable. One that opens something is a menu | says a state | `readout` |
+| Toggle | a checkbox or a switch | on or off | `toggle`, `switch` |
+| Tool | an icon, its name in the tooltip; filled when on; a corner mark when it opens a list | the World's tool strip only | `tool` |
+
+| Rule | |
+|---|---|
+| Names | no two controls on screen share a name (the text without its mark or count, any case): the drawer's **All patches** is not the Bench's **Patches** lens |
+| Actions | never in the middle of a navigation row: a row of tabs holds tabs only |
+| Global bar | left: **Go to…**, **Writes to ▾**, then the reload read-out and **Reload map**; right: the game pill (a menu: pair, the Engine bench, the patches that wait), the transport actions and the **Aim** and **Edit** switches |
+| Chain row | navigation only: **Here** (a tab), **Levels ▾**, the links (tabs). The edit strip is the Bench header's |
+| Bench header | line 1 and 2 read-outs (type, name, reach, origin; where edits go), then the actions (**New from this**, **Bring into**), then the lenses as one segmented control on a line of their own |
+| Drawer row | its tabs, then the status read-out at the right |
+| Chips | a chip in a list says only what the row's place does not: inside a group of one type there is no type chip (`controls::row_chip`, `check_chips`). The Outline, the Library with a Type chosen and command-bar results of one kind leave it out |
+| Folded rows | one tag placed many times is one Outline row, `frag_grenade ×8` (`outliner::folds`); it opens to the numbered placements, and a click on it selects them all |
+
+The UI gate (`headless::gate`, every fixture and workspace) and each frame
+shot run `controls::check` and `controls::check_chips`: a labelled widget
+of the global bar, the chain row, the Bench header or the drawer row drawn
+without a kind, a control whose look is not its kind's (a ▾ off a menu, a
+… off a picker, ASCII `...`, `< x >`), two controls with one name, or a
+chip equal to its group's type fails them.
+
+## Opening a level
+
+Opening a level is the way in to editing it (`App::open_level`,
+`app/frame/sync.rs`): Here is the whole map, the camera framed on the
+level's bounds from above at an angle (`Session::frame_all`), and the
+chain's first link is the level's scenario (`scnr`) on the Bench. Its
+**Scenario** lens lists the placements by kind (the Outline's groups,
+spawns and objectives among them); **Scripts** and **Cinematics** are its
+next lenses, then the tag's own. A click on anything in the picture or the
+Outline is a hop from the scenario; clearing the pick, or Back, returns to
+it.
+
+The empty states say what each part is for, one line each: Here: the map.
+Bench: what you opened. Library: every tag.
 
 ## Library
 
@@ -226,8 +276,8 @@ The global bar (`ui/package_bar.rs`) carries the package part of the frame:
 
 | Control | Does |
 |---|---|
-| **Writes to `<package>`** | names the package every edit is written to. With none chosen it is the local package `scratch`, made on the first write; nothing asks first. The menu lists the local packages, `scratch (default)` and **New package...** |
-| **Packages (n on)** | the stack in load order: a box per package (`core` and `ui` are always on), Up and Down, Export, how many of its patches are on, and which fields it overrides or is overridden in (the later package wins). **Import...** reads a `.h2pkg` |
+| **Writes to `<package>` ▾** | names the package every edit is written to. With none chosen it is the local package `scratch`, made on the first write; nothing asks first. The menu lists the local packages, `scratch (default)`, **New package…** and **Package stack: n of m on**, which opens the Packages bench (`[K]`) |
+| Packages bench | the stack in load order: a box per package (`core` and `ui` are always on), Up and Down, Export, how many of its patches are on, and which fields it overrides or is overridden in (the later package wins). **Import…** reads a `.h2pkg` |
 | N changes wait on a reload | a package or patch turned on or off, or a patch whose op is `reload`, is not in the running game until its map is read again. **Reload map** reads it again and clears the count; it is off with no paired game |
 | Import dialog | the archive's preflight, before anything is written: patches that apply, are skipped by their guard or lack their tag over this tree's maps, what it requires that is missing, and whether it replaces a package. **Import** writes it off in the set; it runs once ticked |
 
@@ -252,7 +302,7 @@ the paired game's own frames, or Studio's Draft render. The choice is
 | Game | on another level | Draft | `Game is on <map>`; **Bring the game here** is offered only when Studio started the game (`rights.stop`) |
 | Draft | any | Draft | |
 
-The **Game** and **Draft** radios at the head of the World window
+The **Game** and **Draft** segmented control at the head of the World window
 (`PlayUi::level_view_switch`, `ui/play.rs`) and `world.source` set it; `world.get` reads it with `why`, `bring` and the
 game's map.
 

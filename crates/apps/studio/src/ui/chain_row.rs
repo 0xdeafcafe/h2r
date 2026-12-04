@@ -1,17 +1,20 @@
-//! The chain row of the bar (docs/apps/studio/frame.md, "Chain"): Here, then
-//! one chip per hop, the one whose bench shows in its type's colour. A click
-//! on a link restores it (nothing closes); hovering a link is the peek; the
-//! bench's edit strip ends the row. The row only reads the chain: hops come
-//! from `chain.open` and the references' own clicks.
+//! The chain row of the bar (docs/apps/studio/frame.md, "Chain"): Here and
+//! its Levels menu, then one tab per hop, the one whose bench shows filled
+//! and underlined in its type's colour. A click on a link restores it
+//! (nothing closes); hovering a link is the peek. The row is navigation
+//! only ("Controls"): no actions and no read-outs; the edit strip is the
+//! Bench header's. The row only reads the chain: hops come from
+//! `chain.open` and the references' own clicks.
 
-use dear_imgui_rs::{Condition, StyleColor, Ui, WindowFlags};
+use dear_imgui_rs::{Condition, Ui, WindowFlags};
 
 use crate::app::App;
 use crate::app::frame::{self, NodeType};
+use super::controls;
 use crate::theme;
 
 /// Draw the row from the cursor, `avail` points wide.
-pub(super) fn draw(ui: &Ui, app: &mut App, avail: f32) {
+pub(super) fn draw(ui: &Ui, app: &mut App) {
     let index = app.index().ok();
     let ix = index.as_deref();
     let here = app.loaded_map().map(str::to_owned);
@@ -21,19 +24,13 @@ pub(super) fn draw(ui: &Ui, app: &mut App, avail: f32) {
 
     // Here: the open level, or the repository when none is open. Its menu
     // changes level or picks the Repository.
-    let label = format!("HERE {}###chain-here", here.as_deref().unwrap_or("Repository"));
-    let tone = at_here.then(|| ui.push_style_color(StyleColor::Button, theme::ACCENT));
-    if ui.button(&label) {
+    let label = format!("Here: {}", here.as_deref().unwrap_or("Repository"));
+    if controls::tab(ui, &label, "chain-here", at_here) {
         app.frame.chain.restore(None);
     }
-    drop(tone);
     ui.set_item_tooltip("Here: the level you stand in, or the repository when none is open");
-    ui.same_line_with_spacing(0.0, 1.0);
-    if ui.arrow_button("##chain-here-menu", dear_imgui_rs::Direction::Down) {
-        ui.open_popup("##chain-here-levels");
-    }
-    ui.set_item_tooltip("Change level, or stand in the Repository");
-    if let Some(_p) = ui.begin_popup("##chain-here-levels") {
+    ui.same_line_with_spacing(0.0, 2.0);
+    if let Some(_p) = controls::menu(ui, "Levels", "chain-here-menu", "Change level, or stand in the Repository") {
         here_menu(ui, app, here.as_deref());
     }
 
@@ -48,30 +45,13 @@ pub(super) fn draw(ui: &Ui, app: &mut App, avail: f32) {
         let text = format!("[{}] {}", t.mark, frame::short_name(&link.address));
         // The link whose bench shows keeps its colour; those behind it
         // (and those ahead, after a back) are drawn in grey.
-        let colour = if cursor == Some(i) { t.colour() } else { theme::DIM };
-        if theme::chip(ui, colour, &text, &format!("chain-link-{i}")) {
+        if controls::tab_coloured(ui, &text, &format!("chain-link-{i}"), cursor == Some(i), t.colour()) {
             app.frame.chain.restore(Some(i));
         }
         if ui.is_item_hovered() {
             app.frame.hovered = Some(link.address.clone());
             let p = frame::peek(&link.address, ix, &link.scope, package.as_deref(), here.as_deref());
             ui.set_item_tooltip(frame::peek_text(&p));
-        }
-    }
-
-    // The edit strip of the bench in front: where an edit would go.
-    if let Some(link) = app.frame.chain.current() {
-        if let Some(strip) = frame::edit_strip(&link.address, ix, &link.scope, package.as_deref()) {
-            let text = strip["text"].as_str().unwrap_or("").to_owned();
-            let width = ui.calc_text_size(&text)[0];
-            ui.same_line();
-            if ui.cursor_pos()[0] + width < avail {
-                if strip["level_scoped"] == true {
-                    ui.text_colored(theme::WARN, &text);
-                } else {
-                    ui.text_disabled(&text);
-                }
-            }
         }
     }
 }

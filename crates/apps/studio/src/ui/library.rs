@@ -85,7 +85,7 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, id: &str, _actions: &mut
         Some(Ok(v)) => (v["total"].as_u64().unwrap_or(0), v["all"].as_u64().unwrap_or(0), v["maps"].as_u64().unwrap_or(0)),
         _ => (0, 0, 0),
     };
-    ui.text(format!("LIBRARY   every tag of every map: {maps} maps, {all} tags"));
+    ui.text(format!("Library: every tag of every map ({maps} maps, {all} tags)"));
     ui.same_line();
     ui.text_disabled("Cmd+L");
     ui.set_next_item_width((ui.content_region_avail()[0] * 0.4).max(160.0));
@@ -145,7 +145,14 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, id: &str, _actions: &mut
             let t = NodeType::of(&a);
             ui.table_next_row();
             ui.table_next_column();
-            ui.text_colored(t.colour(), format!("[{}]", t.mark));
+            // A chip says only what the row's place does not
+            // (docs/apps/studio/frame.md, "Controls"): with a Type chosen,
+            // every row is of it.
+            let mark = t.mark.to_string();
+            if mark != TYPES[st.ty].0 {
+                ui.text_colored(t.colour(), format!("[{mark}]"));
+                super::controls::record_chip(&mark, TYPES[st.ty].0);
+            }
             ui.table_next_column();
             let label = format!(
                 "{} {}##lib-{id}-{address}",

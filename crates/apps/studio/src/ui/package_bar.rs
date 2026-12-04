@@ -1,10 +1,11 @@
 //! The package part of the global bar (docs/apps/studio/frame.md, "The global
-//! bar"): **Writes to** names the package edits go to (`scratch` when none is
-//! chosen), **Packages** is the stack in load order with each package's
-//! switch, order, export and what overrides what, and **Import...** reads a
-//! `.h2pkg` and shows its preflight before anything is written. When the
-//! running game does not have a change until its map is reloaded, the bar
-//! says how many and offers **Reload map**.
+//! bar"): **Writes to ▾** names the package edits go to (`scratch` when none
+//! is chosen) and lists the others, with how many packages are on and the
+//! way to the Packages bench, where the stack is in load order with each
+//! package's switch, order, export and what overrides what, and
+//! **Import…** reads a `.h2pkg` and shows its preflight before anything is
+//! written. When the running game does not have a change until its map is
+//! reloaded, the bar says how many and offers **Reload map**.
 //!
 //! The reads and writes are `app::package_stack`'s; this file draws them.
 use dear_imgui_rs::Ui;
@@ -15,8 +16,6 @@ use crate::play::pair::Request;
 use crate::play::{Apply, LinkView};
 use crate::theme;
 
-const WRITES: &str = "##bar-writes-popup";
-const STACK: &str = "##bar-packages-popup";
 const IMPORT: &str = "Import package##bar-import";
 
 /// What the stack asks of the app this frame.
@@ -30,23 +29,17 @@ enum Ask {
     Choose(String),
 }
 
-/// The bar's package labels, as drawn.
-fn labels(app: &App) -> (String, String) {
-    let listed = &app.package_set().listed;
-    let on = listed.iter().filter(|l| l.on).count();
-    (
-        format!("WRITES TO {}###bar-writes", app.write_target_name()),
-        format!("PACKAGES {on}/{} on###bar-packages", listed.len()),
-    )
+/// The Writes to menu's text, as drawn (before its ▾).
+fn writes_label(app: &App) -> String {
+    format!("Writes to {}", app.write_target_name())
 }
 
-/// The width the bar's package buttons take, with the spacing between them.
+/// The width the bar's package controls take, with the spacing between them.
 pub(super) fn width(ui: &Ui, app: &App) -> f32 {
-    let (writes, packages) = labels(app);
     let style = ui.clone_style();
     let pad = style.frame_padding()[0] * 2.0 + style.item_spacing()[0];
-    let text = |s: &str| ui.calc_text_size(s.split("###").next().unwrap_or(s))[0] + pad;
-    let mut w = text(&writes) + text(&packages);
+    let text = |s: &str| ui.calc_text_size(s)[0] + pad;
+    let mut w = super::controls::menu_width(ui, &writes_label(app));
     if app.waiting_count() > 0 {
         w += text(&waiting_text(app.waiting_count())) + text("Reload map");
     }
@@ -66,27 +59,10 @@ pub(super) fn draw(
     dialogs: bool,
     actions: &mut Vec<Action>,
 ) {
-    let (writes, packages) = labels(app);
     let mut ask: Option<Ask> = None;
     ui.same_line();
-    if ui.button(&packages) {
-        ui.open_popup(STACK);
-    }
-    ui.set_item_tooltip("Packages in load order: a later package wins a field");
-    if let Some(_popup) = ui.begin_popup(STACK) {
-        stack(ui, app, &mut ask);
-        if ui.button("Open the Packages bench##bar-packages-bench") {
-            let target = app.write_target_name();
-            super::frame::hop(app, crate::app::graph::Address::Other { kind: "pkg".into(), rest: target });
-            ui.close_current_popup();
-        }
-    }
-    ui.same_line();
-    if ui.button(&writes) {
-        ui.open_popup(WRITES);
-    }
-    ui.set_item_tooltip("The package edits are written to");
-    if let Some(_popup) = ui.begin_popup(WRITES) {
+    let tip = "The package edits are written to, and the package stack";
+    if let Some(_popup) = super::controls::menu(ui, &writes_label(app), "bar-writes", tip) {
         ui.text_disabled("Edits go to");
         let target = app.edit_target();
         if ui.menu_item_enabled_selected_no_shortcut("scratch (default)###writes-scratch", target.is_none(), true) {
@@ -102,17 +78,24 @@ pub(super) fn draw(
             }
         }
         ui.separator();
-        if ui.menu_item("New package...") {
+        if ui.menu_item("New package…") {
             ask = Some(Ask::NewPackage);
+        }
+        ui.separator();
+        let listed = &app.package_set().listed;
+        let on = listed.iter().filter(|l| l.on).count();
+        if ui.menu_item(format!("Package stack: {on} of {} on", listed.len())) {
+            let target = app.write_target_name();
+            super::frame::hop(app, crate::app::graph::Address::Other { kind: "pkg".into(), rest: target });
         }
     }
     let waiting = app.waiting_count();
     if waiting > 0 {
         ui.same_line();
-        ui.text_colored(theme::WARN, waiting_text(waiting));
+        super::controls::readout(ui, &waiting_text(waiting), Some(theme::WARN));
         ui.same_line();
         let off = ui.begin_disabled_with_cond(!view.paired);
-        if ui.button("Reload map###bar-reload") {
+        if super::controls::action(ui, "Reload map", "bar-reload") {
             play.play.request(Request::Apply(Apply::Reload));
         }
         drop(off);

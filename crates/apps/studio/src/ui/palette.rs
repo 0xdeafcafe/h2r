@@ -177,8 +177,13 @@ impl PaletteUi {
                 if self.entries.is_empty() {
                     ui.text_disabled("No results");
                 }
+                // Results all of one kind (`#` tags, `@` objects) leave
+                // the kind's chip out (docs/apps/studio/frame.md, "Controls").
+                let mut kinds = self.entries.iter().map(|e| field(e, "kind"));
+                let first = kinds.next().unwrap_or("");
+                let group = if kinds.all(|k| k == first) { first.to_owned() } else { String::new() };
                 for (i, entry) in self.entries.iter().enumerate() {
-                    if row(ui, entry, i, self.selected == i) {
+                    if row(ui, entry, i, self.selected == i, &group) {
                         self.focus = true;
                         self.selected = i;
                         self.error = None;
@@ -247,11 +252,11 @@ fn fields(entry: &Value) -> &[Value] {
     entry["fields"].as_array().map(Vec::as_slice).unwrap_or(&[])
 }
 
-fn row(ui: &Ui, entry: &Value, i: usize, selected: bool) -> bool {
-    let kind = field(entry, "kind");
+fn row(ui: &Ui, entry: &Value, i: usize, selected: bool, group: &str) -> bool {
+    let kind = if field(entry, "kind") == group { "" } else { field(entry, "kind") };
     let shortcut = field(entry, "shortcut");
     let label = field(entry, "label");
-    let glyph = match kind {
+    let glyph = match field(entry, "kind") {
         "tag" => icon::BOX,
         "placement" | "object" => icon::CROSSHAIR,
         "map" | "level" => icon::MAP,
@@ -295,15 +300,18 @@ fn row(ui: &Ui, entry: &Value, i: usize, selected: bool) -> bool {
             label.lines().next().unwrap_or(""),
         );
     }
-    draw.add_rect(
-        [chip_x, text_y],
-        [chip_right, text_y + ui.text_line_height()],
-        theme::RAISED,
-    )
-    .rounding(3.0)
-    .filled(true)
-    .build();
-    draw.add_text([chip_x + 4.0, text_y], theme::DIM, kind);
+    if !kind.is_empty() {
+        draw.add_rect(
+            [chip_x, text_y],
+            [chip_right, text_y + ui.text_line_height()],
+            theme::RAISED,
+        )
+        .rounding(3.0)
+        .filled(true)
+        .build();
+        draw.add_text([chip_x + 4.0, text_y], theme::DIM, kind);
+        super::controls::record_chip(kind, group);
+    }
     draw.add_text([key_x, text_y], theme::DIM, shortcut);
     clicked
 }
