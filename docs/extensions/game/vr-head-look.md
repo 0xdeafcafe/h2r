@@ -201,10 +201,22 @@ map it holds, so for the run the game's `coagulation` is the range. An `H2_MAP_D
 | Floor | three plates, 20.48 u wide, 61.44 u long, lit by the sun and sky fill; walls 0.64 u high along the sides, 0.96 u behind the spawn, 2.56 u at the far end |
 | Spawn | four Slayer spawns at the south end, facing down the range, around the origin |
 | Bench | a block 0.6 u deep, 9.6 u across the lane and 0.34 u high (about a metre), 2 u ahead of the spawn |
-| Weapons | netgame equipment on the bench: every multiplayer weapon the base's tag list holds that a player picks up (14: battle rifle, SMG, magnum, shotgun, sniper rifle, rocket launcher, brute shot, plasma pistol, plasma rifle, brute plasma rifle, needler, carbine, beam rifle, energy sword), 0.6 u apart along y, centred on the lane, the first at the player's left |
+| Weapons | the template lists every multiplayer weapon the base's tag list holds that a player picks up (14: battle rifle, SMG, magnum, shotgun, sniper rifle, rocket launcher, brute shot, plasma pistol, plasma rifle, brute plasma rifle, needler, carbine, beam rifle, energy sword) as netgame equipment, and the game does not spawn it. `h2 vr` makes the weapons itself (below) |
 | Targets | at 10, 25 and 45 u from the spawn, a wall between two pillars each |
 | Cover and vehicle | four crates a Forge session can move; a Warthog at 51 u (a multiplayer map needs a vehicle) |
 | Enemies | none: a multiplayer map has no squads, and the Firefight kit's `place_squad` places into a Firefight game's zones, which this Slayer game has none of |
+
+Once gameplay starts, `h2 vr` places the weapons through the agent API in
+the same process (`vr_cmd::keep_bench`): `edit.tags {group: weap}`, then one
+`sim.spawn` per `weap` tag the map holds, by name in name order, on the
+bench (`range::bench_places`: x 2.3, top at z 0.34, 0.6 u apart along y
+centred on the lane, the first at the player's left, closer together only
+when the list would not fit the 9.6 u of bench). A watcher thread then asks
+`world.query {kind: weapon}` every 10 s and makes a weapon again
+(`range::respawn_plan`) for each place whose object is not lying within 0.5 u
+of it: multiplayer cleans weapons off the floor after about 30 s, and a
+weapon in a player's hand is not listed, so it counts as taken. It stops when
+the game's socket closes.
 
 If the map cannot be built (no disc, a base missing a tag), `h2 vr` says
 why and plays the campaign level below instead.
@@ -292,6 +304,7 @@ instead of deriving them (`native-render/src/immersive.rs`, `stereo::active`,
 | Piece | Rule |
 |---|---|
 | Eye camera | the base camera times the tracked eye: XR x, y, -z are the base's right, up, forward; position = base + metres / 3.048; orientation = the tracked quaternion's axes in that basis, so roll and lean are kept |
+| Eye height | the eye's height over the base camera is the head's height over the recentre origin (`head_pose_server::unorigin`), so the pose server limits it: `eye_lift_for` holds it between `eye_height.below_m` under the camera (0.67 m: the retail standing camera, 0.64 u, less the crouching one, 0.42 u, at 3.048 m a unit, so the eye stops at a crouched unit's eye height) and `eye_height.above_m` over it (0.5 m). A head past a limit moves the head, both eyes and the hands by the same lift, so what the hands do against the head is unchanged. The limit is read from the standing camera, so a unit already crouched may see its eye as low as the crouch height under it. The unit itself is not moved toward the head: the body follows the head's yaw and pitch only (`head_look_glue::overtake`) |
 | Lens | `projection_xy = [2/(r-l), 2/(u-d), (r+l)/(r-l), (u+d)/(u-d)]` over the four field-of-view tangents; the retail near, far and W-depth and the guest viewport are kept |
 | Targets | each eye its own size, the headset's per-eye extent (`set_sample`, default 2064x2208, a Quest 3's recommended extent, `frame_types::vr_resolution::RECOMMENDED_EYE`): the stream's eye (capped by `EYE_CAP`) times the tuning's `stream.render_scale` (1 by default, so the encoded size; "Frame budget"), squeezed back to the stream's eye on the way out ("Foveated encoding"), independent of the window; the window preview blits them into its halves |
 | One pose per present | `Renderer::draw` latches the sample once (`immersive::latch_for_draw`) for both eyes |
@@ -1443,6 +1456,7 @@ runs unchanged.
 | `haptics` | the pitch band, gate, rumble tones and floor | `input::haptics` |
 | `bench` | the desktop test headset's eye separation and field of view | `game_vr::head_pose_server` |
 | `chase_look` | a chase camera's deadzone and swing | `game_vr::head_pose_server` |
+| `eye_height` | how far the eye may go under and over the unit's camera, metres (`below_m`, `above_m`) | `game_vr::head_pose_server::eye_lift_for` |
 | `cull` | the reprojection latency and the floor and ceiling of the cull margin | `native_render::immersive` (`reprojection_margin`) |
 | `hand_pose` | the grip's place with no weapon root, the fist of a weapon with no grip | `native_render::hand_pose` |
 | `arm_ik` | the arms' IK: the shoulders, the elbow pole and its bias, reach and stretch, the two-handed span and fore-grip reach, the free wrist, the retail layers' weights, settle time and travel ([Arms from the hands](#arms-from-the-hands)) | `native_render::hand_pose::arms` |

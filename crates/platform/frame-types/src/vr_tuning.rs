@@ -39,6 +39,7 @@ pub struct VrTuning {
     pub haptics: Haptics,
     pub bench: Bench,
     pub chase_look: ChaseLook,
+    pub eye_height: EyeHeight,
     pub hand_pose: HandPose,
     pub arm_ik: ArmIk,
     pub cull: Cull,
@@ -61,6 +62,7 @@ impl Default for VrTuning {
             haptics: Haptics::default(),
             bench: Bench::default(),
             chase_look: ChaseLook::default(),
+            eye_height: EyeHeight::default(),
             hand_pose: HandPose::default(),
             arm_ik: ArmIk::default(),
             cull: Cull::default(),
@@ -125,6 +127,8 @@ impl VrTuning {
             ("haptics.min_freq", self.haptics.min_freq),
             ("haptics.max_freq", self.haptics.max_freq),
             ("bench.ipd_m", self.bench.ipd_m),
+            ("eye_height.below_m", self.eye_height.below_m),
+            ("eye_height.above_m", self.eye_height.above_m),
             ("arm_ik.two_hand_span", self.arm_ik.two_hand_span),
             ("arm_ik.layer_settle_s", self.arm_ik.layer_settle_s),
             ("arm_ik.layer_max", self.arm_ik.layer_max),
@@ -809,6 +813,28 @@ impl Default for Cull {
     }
 }
 
+/// How far the head may take the eye up or down from the unit's camera
+/// (`game_vr::head_pose_server::eye_lift`): the head's height over the
+/// recentre origin is the eye's offset from the camera, so a recentre taken
+/// with the head high, or an origin from an earlier stance, would otherwise
+/// put the eye through the floor.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct EyeHeight {
+    /// The most the eye goes below the camera, metres: the retail standing
+    /// camera (0.64 u) less the crouching one (0.42 u) at 3.048 m a unit, so
+    /// the eye stops at a crouched unit's eye height.
+    pub below_m: f32,
+    /// The most the eye goes above the camera, metres.
+    pub above_m: f32,
+}
+
+impl Default for EyeHeight {
+    fn default() -> Self {
+        Self { below_m: 0.67, above_m: 0.5 }
+    }
+}
+
 /// A chase camera's look from the head's yaw.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -911,6 +937,7 @@ mod tests {
         assert_eq!(t.stream.render_scale, 1.0);
         assert_eq!((t.bench.ipd_m, t.bench.fov), (0.064, [-0.92, 0.92, 0.85, -0.85]));
         assert_eq!((t.chase_look.deadzone_deg, t.chase_look.k), (15.0, 0.3));
+        assert_eq!((t.eye_height.below_m, t.eye_height.above_m), (0.67, 0.5));
         assert_eq!((t.cull.latency_ms, t.cull.floor_deg, t.cull.ceiling_deg), (133.0, 2.0, 25.0));
         assert_eq!(t.hand_pose.grip_in_camera, [0.13, -0.05, -0.06]);
         assert_eq!(t.hand_pose.typical_fist_cm, [-1, -4, -3]);

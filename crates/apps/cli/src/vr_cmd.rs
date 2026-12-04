@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 mod range;
 mod range_map;
 
-use range::{Pose, Squad, TagRow};
+use range::{Lying, Pose, Slot, Squad, TagRow};
 
 const USAGE: &str = "usage:
   h2 vr [<disc.iso>] [--level MAP] [--range] [--no-adb] [<h2 play arguments>...]
@@ -55,6 +55,8 @@ const AUTOSAVE: Duration = Duration::from_secs(30);
 /// How long the range waits for the game's socket and then for gameplay.
 const SOCKET_WAIT: Duration = Duration::from_secs(1800);
 const GAMEPLAY_WAIT: Duration = Duration::from_secs(600);
+/// How often the range map's bench is checked for weapons that are gone.
+const BENCH_EVERY: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Default, PartialEq)]
 struct Options {
@@ -276,10 +278,22 @@ pub fn run(args: Vec<String>) -> Result<()> {
     // The range map has its weapons on the bench and no squads to place; a
     // campaign level has the weapons and enemies laid at run time.
     if opts.range && !opts.range_map {
+        let socket = socket.clone();
         let _ = std::thread::Builder::new().name("vr-range".into()).spawn(move || {
             match build_range(&socket) {
                 Ok(report) => eprintln!("{report}"),
                 Err(e) => eprintln!("h2 vr: the weapon range was not built: {e:#}"),
+            }
+        });
+    }
+
+    // The range map's netgame equipment does not spawn: the weapons are
+    // made on the bench once play starts and made again as they go.
+    if opts.range && opts.range_map {
+        let _ = std::thread::Builder::new().name("vr-bench".into()).spawn(move || {
+            match keep_bench(&socket) {
+                Ok(report) => eprintln!("{report}"),
+                Err(e) => eprintln!("h2 vr: the bench is no longer kept: {e:#}"),
             }
         });
     }
@@ -376,6 +390,92 @@ fn squads(v: &Value) -> Vec<Squad> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// Waits for gameplay.
+fn wait_gameplay(c: &mut Client) -> Result<()> {
+    let until = std::time::Instant::now() + GAMEPLAY_WAIT;
+    loop {
+        let s = call(c, method::STATUS, Value::Null)?;
+        if in_gameplay(&s["at"]) {
+            return Ok(());
+        }
+        if std::time::Instant::now() >= until {
+            bail!("no level in gameplay after {GAMEPLAY_WAIT:?}");
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
+/// The weapons `world.query` lists lying in the world.
+fn lying_weapons(v: &Value) -> Vec<Lying> {
+    v["objects"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|o| {
+                    let pos = o["pos"].as_array()?;
+                    Some(Lying {
+                        id: o["id"].as_str()?.to_owned(),
+                        pos: [pos.first()?.as_f64()?, pos.get(1)?.as_f64()?, pos.get(2)?.as_f64()?],
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The range map's weapons: one `sim.spawn` per `weap` tag on the bench
+/// once gameplay starts, then every [`BENCH_EVERY`] a spawn again of each
+/// that is gone (multiplayer cleans weapons off the floor; one in a
+/// player's hand counts as gone), until the game ends.
+fn keep_bench(socket: &Path) -> Result<String> {
+    let mut c = connect(socket)?;
+    wait_gameplay(&mut c)?;
+    let tags = call(&mut c, "edit.tags", json!({"group": "weap", "limit": 1000}))?;
+    let weapons = range::weapon_list(&tag_rows(&tags));
+    let mut slots: Vec<Slot> = weapons
+        .iter()
+        .zip(range::bench_places(weapons.len()))
+        .map(|(w, pos)| Slot { tag: w.tag.clone(), pos, object: None })
+        .collect();
+    let all: Vec<usize> = (0..slots.len()).collect();
+    let laid = lay(&mut c, &mut slots, &all);
+    eprintln!(
+        "h2 vr: weapon range bench, {laid} of {} weapons, left to right; made again as they go, until the game ends",
+        slots.len()
+    );
+    loop {
+        std::thread::sleep(BENCH_EVERY);
+        let listed = match c.call("world.query", json!({"kind": ["weapon"], "fields": ["pos"], "limit": 500})) {
+            Ok(v) => v,
+            // The game refused this one; the next round asks again.
+            Err(CallError::Rpc(_)) => continue,
+            // The socket is gone: the game ended.
+            Err(_) => return Ok("h2 vr: the game ended; the bench is no longer kept".into()),
+        };
+        let gone = range::respawn_plan(&slots, &lying_weapons(&listed));
+        if !gone.is_empty() {
+            lay(&mut c, &mut slots, &gone);
+        }
+    }
+}
+
+/// Makes the weapons of the slots in `which` and notes each one's object;
+/// how many were made.
+fn lay(c: &mut Client, slots: &mut [Slot], which: &[usize]) -> usize {
+    let mut laid = 0;
+    for &i in which {
+        let slot = &mut slots[i];
+        match call(c, "sim.spawn", json!({"tag": slot.tag, "pos": slot.pos, "yaw": 0.0})) {
+            Ok(v) => {
+                slot.object = v["object"].as_str().map(range::handle);
+                laid += 1;
+            }
+            Err(_) => slot.object = None,
+        }
+    }
+    laid
 }
 
 /// Waits for gameplay, then lays the range out; the report is the list of
@@ -493,6 +593,16 @@ mod tests {
             headset("* daemon not running; starting now\n* daemon started\nList of devices attached\nA\tdevice\n"),
             Headset::Ready(1)
         );
+    }
+
+    #[test]
+    fn the_bench_watcher_reads_the_lying_weapons() {
+        let got = lying_weapons(&json!({"objects": [
+            {"id": "weapon.e54d02cd", "kind": "weapon", "pos": [2.3, 1.0, 0.39]},
+            {"id": "weapon.1", "kind": "weapon"},
+        ]}));
+        assert_eq!(got, [Lying { id: "weapon.e54d02cd".into(), pos: [2.3, 1.0, 0.39] }]);
+        assert!(lying_weapons(&json!({})).is_empty());
     }
 
     #[test]

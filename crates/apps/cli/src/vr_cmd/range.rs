@@ -82,6 +82,73 @@ pub fn weapon_places(p: &Pose, n: usize) -> Vec<[f64; 3]> {
         .collect()
 }
 
+/// The range map's bench (`content/new-map/range.yaml`, the `bench` brush):
+/// 0.6 u deep from x 2.0, 9.6 u across, centred on y 0, its top at z 0.34.
+pub const BENCH_X: f64 = 2.3;
+pub const BENCH_LENGTH: f64 = 9.6;
+pub const BENCH_TOP: f64 = 0.34;
+/// How far above the bench top a weapon is made, so it settles on it.
+pub const BENCH_DROP: f64 = 0.05;
+/// How far from its place a bench weapon may lie and still count as there
+/// (world units, along the floor).
+pub const BENCH_HOLD: f64 = 0.5;
+
+/// Where each of `n` weapons goes on the bench: along y, centred on the
+/// lane, [`SPACING`] apart or closer when `n` would not fit the bench's
+/// length, the first at the player's left (+y).
+pub fn bench_places(n: usize) -> Vec<[f64; 3]> {
+    if n == 0 {
+        return Vec::new();
+    }
+    let step = SPACING.min(BENCH_LENGTH / n as f64);
+    let half = (n - 1) as f64 * step / 2.0;
+    (0..n).map(|i| [BENCH_X, half - i as f64 * step, BENCH_TOP + BENCH_DROP]).collect()
+}
+
+/// One place on the bench: the weapon that belongs there and the object
+/// last made for it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Slot {
+    pub tag: String,
+    pub pos: [f64; 3],
+    /// The object's handle as `sim.spawn` answered it, normalised by
+    /// [`handle`]; `None` before the first spawn or after a failed one.
+    pub object: Option<String>,
+}
+
+/// An object id (`weapon.e54d02cd`, `0xe54d02cd` or `e54d02cd`) as its
+/// bare lower-case handle, so a `sim.spawn` answer and a `world.query` id
+/// compare equal.
+pub fn handle(id: &str) -> String {
+    let tail = id.rsplit('.').next().unwrap_or(id);
+    tail.trim_start_matches("0x").to_ascii_lowercase()
+}
+
+/// A weapon `world.query` lists as lying in the world: a weapon a unit
+/// holds is not listed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Lying {
+    pub id: String,
+    pub pos: [f64; 3],
+}
+
+/// The slots to make a weapon for again: those with no object, whose
+/// object is no longer lying in the world (cleaned off the floor, or in a
+/// hand: a held weapon counts as taken), or lies away from the bench.
+pub fn respawn_plan(slots: &[Slot], lying: &[Lying]) -> Vec<usize> {
+    slots
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| {
+            let Some(object) = &s.object else { return true };
+            !lying.iter().any(|l| {
+                handle(&l.id) == *object && (l.pos[0] - s.pos[0]).hypot(l.pos[1] - s.pos[1]) <= BENCH_HOLD
+            })
+        })
+        .map(|(i, _)| i)
+        .collect()
+}
+
 /// One squad of `sim.ai.squads`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Squad {
@@ -208,6 +275,65 @@ mod tests {
     fn a_single_weapon_is_straight_ahead() {
         let places = weapon_places(&facing(0.0), 1);
         assert!((places[0][1] - 20.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_bench_row_is_centred_on_the_lane_and_spaced() {
+        assert!(bench_places(0).is_empty());
+        assert_eq!(bench_places(1), [[BENCH_X, 0.0, BENCH_TOP + BENCH_DROP]]);
+        let row = bench_places(14);
+        assert_eq!(row.len(), 14);
+        assert!((row[0][1] - 3.9).abs() < 1e-9, "the first at the left: {:?}", row[0]);
+        assert!((row[13][1] + 3.9).abs() < 1e-9);
+        for pair in row.windows(2) {
+            assert!((pair[0][1] - pair[1][1] - SPACING).abs() < 1e-9);
+        }
+        assert!(row.iter().all(|p| p[0] == BENCH_X && p[2] > BENCH_TOP));
+    }
+
+    #[test]
+    fn a_long_list_is_spread_over_the_bench_not_off_it() {
+        let row = bench_places(40);
+        let step = row[0][1] - row[1][1];
+        assert!(step < SPACING && step > 0.0);
+        assert!(row.iter().all(|p| p[1].abs() <= BENCH_LENGTH / 2.0));
+        assert!((row[0][1] + row[39][1]).abs() < 1e-9, "still centred");
+    }
+
+    fn slot(i: usize, object: Option<&str>) -> Slot {
+        Slot { tag: format!("0x{i}"), pos: [BENCH_X, i as f64 * SPACING, 0.39], object: object.map(handle) }
+    }
+
+    #[test]
+    fn handles_compare_across_the_games_spellings() {
+        assert_eq!(handle("weapon.E54D02CD"), "e54d02cd");
+        assert_eq!(handle("0xe54d02cd"), "e54d02cd");
+        assert_eq!(handle("e54d02cd"), "e54d02cd");
+    }
+
+    #[test]
+    fn a_weapon_still_on_the_bench_is_left_alone() {
+        let slots = [slot(0, Some("aa")), slot(1, Some("bb"))];
+        let lying = [
+            Lying { id: "weapon.000000aa".into(), pos: slots[0].pos },
+            Lying { id: "weapon.000000bb".into(), pos: [slots[1].pos[0] + 0.1, slots[1].pos[1] - 0.1, 0.4] },
+        ];
+        assert!(respawn_plan(&slots, &lying).is_empty());
+    }
+
+    #[test]
+    fn a_weapon_cleaned_up_or_never_made_is_made_again() {
+        let slots = [slot(0, Some("aa")), slot(1, None), slot(2, Some("cc"))];
+        let lying = [Lying { id: "weapon.000000cc".into(), pos: slots[2].pos }];
+        assert_eq!(respawn_plan(&slots, &lying), [0, 1]);
+    }
+
+    #[test]
+    fn a_weapon_in_a_hand_or_dropped_away_counts_as_taken() {
+        let slots = [slot(0, Some("aa")), slot(1, Some("bb"))];
+        // `aa` is held, so not listed; `bb` was dropped across the range.
+        let lying = [Lying { id: "weapon.000000bb".into(), pos: [30.0, 2.0, 0.0] }];
+        assert_eq!(respawn_plan(&slots, &lying), [0, 1]);
     }
 
     #[test]
