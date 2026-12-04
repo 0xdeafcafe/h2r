@@ -64,6 +64,13 @@ impl Gestures {
         *self = Self::default();
     }
 
+    /// A new tracking origin invalidates motion episodes, but not grip
+    /// levels or the melee refractory period.
+    pub fn recentre(&mut self) {
+        self.run = [None, None];
+        self.flick_down = None;
+    }
+
     /// One pose sample at `now`, the time since the session's tick 0 (tick
     /// time, never a clock: [`crate::hand_admit`]); `left_grip` is the left
     /// grip's pressed state.

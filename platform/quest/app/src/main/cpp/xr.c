@@ -127,6 +127,16 @@ static const char *xrstr(XrResult r) {
         }                                                                     \
     } while (0)
 
+static const struct {
+    const char *path;
+    const char *extension;
+} touch_profiles[] = {
+    {"/interaction_profiles/oculus/touch_controller", NULL},
+    {"/interaction_profiles/meta/touch_controller_plus", XR_META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME},
+    {"/interaction_profiles/facebook/touch_controller_pro", XR_FB_TOUCH_CONTROLLER_PRO_EXTENSION_NAME},
+};
+static bool touch_profile_enabled[sizeof touch_profiles / sizeof touch_profiles[0]];
+
 static int make_instance(void) {
     // Android needs the loader told about the JVM before anything else:
     // its runtime discovery queries the broker through this context.
@@ -156,9 +166,13 @@ static int make_instance(void) {
     strcpy(info.applicationInfo.engineName, "none");
     info.applicationInfo.apiVersion = XR_CURRENT_API_VERSION;
 
-    // The passthrough extension is asked of the runtime, not of the
-    // loader: instance extensions are enumerated before the instance.
+    // Enumerate the runtime's optional extensions before creating the instance.
+    const char *exts[2 + sizeof touch_profiles / sizeof touch_profiles[0]];
+    uint32_t ext_count = 0;
+    exts[ext_count++] = XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME;
     bool passthrough = false;
+    memset(touch_profile_enabled, 0, sizeof touch_profile_enabled);
+    touch_profile_enabled[0] = true;
     uint32_t next = 0;
     XrResult er = xrEnumerateInstanceExtensionProperties(NULL, 0, &next, NULL);
     LOGI("xr: %u instance extensions (%d)", next, (int)er);
@@ -172,21 +186,24 @@ static int make_instance(void) {
                                                        props) == XR_SUCCESS)
                 for (unsigned i = 0; i < got; i++) {
                     LOGI("xr: ext %s", props[i].extensionName);
-                    if (strstr(props[i].extensionName, "passthrough") ||
-                        strstr(props[i].extensionName, "Passthrough")) {
-                        LOGI("xr: has %s", props[i].extensionName);
-                        if (!strcmp(props[i].extensionName,
-                                    XR_FB_PASSTHROUGH_EXTENSION_NAME))
-                            passthrough = true;
+                    if (!passthrough && !strcmp(props[i].extensionName,
+                                                XR_FB_PASSTHROUGH_EXTENSION_NAME)) {
+                        passthrough = true;
+                        exts[ext_count++] = XR_FB_PASSTHROUGH_EXTENSION_NAME;
+                    }
+                    for (size_t p = 1; p < sizeof touch_profiles / sizeof touch_profiles[0]; p++) {
+                        const char *extension = touch_profiles[p].extension;
+                        if (!touch_profile_enabled[p] && !strcmp(props[i].extensionName, extension)) {
+                            touch_profile_enabled[p] = true;
+                            exts[ext_count++] = extension;
+                        }
                     }
                 }
             free(props);
         }
     }
 
-    const char *exts[] = {XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME,
-                          XR_FB_PASSTHROUGH_EXTENSION_NAME};
-    info.enabledExtensionCount = 1 + (passthrough ? 1 : 0);
+    info.enabledExtensionCount = ext_count;
     info.enabledExtensionNames = exts;
 
     CHK(xrCreateInstance(&info, &g_instance));
@@ -401,18 +418,15 @@ static int make_actions(void) {
         make_action(&g_haptic, "rumble", XR_ACTION_TYPE_VIBRATION_OUTPUT, true))
         return -1;
 
-    // Bindings are suggested before the sets attach: after attaching,
-    // suggestions are refused. The controller profile's name moved with
-    // the hardware generations, so each is tried and none is fatal.
-    static const char *profiles[] = {
-        "/interaction_profiles/oculus/touch_controller",
-        "/interaction_profiles/by/meta/quest_controller",
-        "/interaction_profiles/by/meta/touch_plus",
-    };
+    // Suggest the base profile and any OpenXR 1.0 Touch extensions enabled
+    // by make_instance, before attaching the action set.
     static const char *const side[2] = {"left", "right"};
     bool bound = false;
-    for (unsigned p = 0; p < 3; p++) {
-        XrPath profile = path_of(profiles[p]);
+    for (size_t p = 0; p < sizeof touch_profiles / sizeof touch_profiles[0]; p++) {
+        if (!touch_profile_enabled[p])
+            continue;
+        const char *profile_path = touch_profiles[p].path;
+        XrPath profile = path_of(profile_path);
         if (profile == XR_NULL_PATH)
             continue;
         XrActionSuggestedBinding bindings[32];
@@ -448,7 +462,7 @@ static int make_actions(void) {
         if (r == XR_SUCCESS)
             bound = true;
         else
-            LOGW("bindings on %s: %d %s", profiles[p], (int)r, xrstr(r));
+            LOGW("bindings on %s: %d %s", profile_path, (int)r, xrstr(r));
     }
     if (!bound)
         LOGW("no controller binding; hands and pad stay neutral");

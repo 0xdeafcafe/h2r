@@ -235,6 +235,9 @@ impl Admission {
                 out.dropped += 1;
                 continue;
             }
+            if self.newest.is_some_and(|(epoch, _)| s.epoch > epoch) {
+                self.gestures.recentre();
+            }
             self.newest = Some(s.key());
             self.at = Some(tick);
             out.fresh += 1;
@@ -327,6 +330,35 @@ mod tests {
         assert!(!repeat.fired.melee);
         assert_eq!(repeat.dropped, 3);
         assert_eq!(repeat.hands, Some(current));
+    }
+
+    #[test]
+    fn recentre_cannot_finish_a_fast_run_from_the_old_origin() {
+        let mut a = Admission::default();
+        let mut old = rest();
+        old[1] = hand([0.0, 0.0, 0.0], [0.0, 0.0, -3.0]);
+        assert!(!a.step(1, vec![sample(1, old)]).fired.melee);
+        let mut shifted = old;
+        shifted[1].grip.p[2] = -1.0;
+        let mut next = sample(2, shifted);
+        next.epoch = 1;
+        assert!(!a.step(2, vec![next]).fired.melee, "a new origin is not a swing");
+        shifted[1].grip.p[2] -= 0.15;
+        let mut swing = sample(3, shifted);
+        swing.epoch = 1;
+        assert!(a.step(3, vec![swing]).fired.melee, "a new run still fires");
+    }
+
+    #[test]
+    fn recentre_preserves_held_grip_without_firing_reload() {
+        let near = [hand([0.0; 3], [0.0; 3]), hand([0.05, 0.0, 0.0], [0.0; 3])];
+        let mut a = Admission::default();
+        let mut held = sample(1, near);
+        held.left_grip = true;
+        assert!(a.step(1, vec![held]).fired.reload);
+        held.epoch = 1;
+        held.id = 2;
+        assert!(!a.step(2, vec![held]).fired.reload);
     }
 
     /// The right hand thrusting forward at 3 m/s from sample `from`.
