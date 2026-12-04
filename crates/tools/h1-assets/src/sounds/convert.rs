@@ -201,8 +201,12 @@ pub fn flags(sound: &Sound) -> u16 {
 }
 
 /// Reads what a Halo 2 sound needs out of `sound`, whose samples are in
-/// `file` (the decompressed Halo 1 map).
-pub fn convert_sound(sound: &Sound, file: &[u8]) -> Result<ConvertedSound> {
+/// `file` (the decompressed Halo 1 map, or the [`h1map::H1Map`], which
+/// also finds a Custom Edition map's samples in `sounds.map`).
+pub fn convert_sound(
+    sound: &Sound,
+    file: &(impl crate::sounds::h1::SampleSource + ?Sized),
+) -> Result<ConvertedSound> {
     let channels = sound.channels()?;
     let compression = match sound.compression {
         Compression::XboxAdpcm => 1u8,
@@ -581,7 +585,7 @@ pub fn read_source_sounds(
             continue;
         }
         let sound = Sound::read(h1, tag)
-            .and_then(|s| convert_sound(&s, h1.bytes()))
+            .and_then(|s| convert_sound(&s, h1))
             .map_err(|e| Error::Invalid(format!("{}: {name}: {e}", h1.header().name)))?;
         if let Some(target) = sound.promotion.as_ref().and_then(|p| p.target.as_ref()) {
             pending.push_back(target.clone());

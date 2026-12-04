@@ -31,6 +31,12 @@ BSP regions and before the tag data: one run per map (beavercreek
 data. Xbox Halo 1 has no `bitmaps.map`; every image's pixels are in the map
 that uses them (shared bitmaps are stored once per map).
 
+**CE-V:** a Custom Edition image with flag `0x100` ([`FLAG_EXTERNAL`](map-format.md#custom-edition))
+has its pixels in `bitmaps.map`: `+0x18` is a file offset in it and `+0x1c`
+the size. Every image on `bloodgulch` and `dangercanyon` is external, and
+every `bitm` tag is itself a resource of `bitmaps.map`. `Bitmap::read`,
+`Bitmap::pixels` and `H1Map::image_pixels` read both builds the same way.
+
 ## `bitm` header (`0x6c` bytes)
 
 | Offset | Type | Field | Evidence |

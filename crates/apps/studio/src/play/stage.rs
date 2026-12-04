@@ -569,6 +569,7 @@ impl Play {
             map_variant_file: None,
             size: None,
             hold: false,
+            lighting: app.pairing.engine.lighting.and_then(|l| l.launch_env()).map(str::to_owned),
         })
     }
 }

@@ -8,7 +8,7 @@
 //! confirms.
 
 use tags::bytes::{f32_at, u16_at, u32_at};
-use h1map::{Block, Group, H1Map, Tag, TagId, TagRef};
+use h1map::{Block, Group, H1Map, ResourceKind, Tag, TagId, TagRef, Version};
 
 use crate::sounds::{Error, Result};
 
@@ -24,6 +24,8 @@ pub const PERMUTATION_LEN: usize = 0x7c;
 pub const PITCH_RANGES: usize = 0x98;
 /// The permutations block in a pitch range.
 pub const PERMUTATIONS: usize = 0x3c;
+/// [`DataRef::flags`] bit 0: the data is in `sounds.map`.
+pub const DATA_EXTERNAL: u32 = 1;
 /// "No next permutation".
 pub const NO_NEXT: u16 = 0xffff;
 
@@ -60,15 +62,22 @@ impl Compression {
 pub struct DataRef {
     /// Bytes.
     pub size: u32,
-    /// Flags (`+4`); zero on every Xbox sound.
+    /// Flags (`+4`); zero on every Xbox sound. Bit 0 ([`DATA_EXTERNAL`]):
+    /// the bytes are in `sounds.map` (Custom Edition).
     pub flags: u32,
-    /// `+8`: for samples, a file offset in the decompressed map.
+    /// `+8`: for samples, a file offset in the decompressed map, or in
+    /// `sounds.map` when [`DataRef::external`].
     pub file_offset: u32,
     /// `+0xc`: a tag data address, when the bytes are in the tag data.
     pub address: u32,
 }
 
 impl DataRef {
+    /// Whether the bytes are in `sounds.map`, not the map.
+    pub fn external(&self) -> bool {
+        self.flags & DATA_EXTERNAL != 0
+    }
+
     fn read(b: &[u8], at: usize) -> Self {
         Self {
             size: u32_at(b, at),
@@ -179,7 +188,13 @@ impl Sound {
             )));
         }
         let h = map.read(tag.data_address, HEADER_LEN)?;
-        let mut sound = Self::parse(h, |block, len| Ok(map.block(block, len)?))?;
+        // Custom Edition keeps the pitch ranges and permutations in
+        // sounds.map; Xbox has them in the tag data.
+        let blocks = map.sound_blocks(tag)?;
+        let mut sound = Self::parse(h, |block, len| match &blocks {
+            Some(space) => Ok(space.block(block, len)?),
+            None => Ok(map.block(block, len)?),
+        })?;
         if let Some(id) = sound.promotion_id() {
             let target = map.tag(id)?;
             if sound.promotion.group != SND || target.group != SND {
@@ -317,14 +332,49 @@ impl Sound {
     }
 }
 
-/// A permutation's encoded samples in a decompressed map file.
-pub fn samples<'f>(file: &'f [u8], p: &Permutation) -> Result<&'f [u8]> {
-    let at = p.samples.file_offset as usize;
-    file.get(at..at + p.samples.size as usize)
-        .ok_or(Error::H1(h1map::Error::Bounds {
-            what: "sound samples",
-            offset: u64::from(p.samples.file_offset),
-            size: u64::from(p.samples.size),
-            limit: file.len() as u64,
-        }))
+/// Where permutations' samples are: the bytes of a decompressed Xbox map
+/// (every sample is in it), or an [`H1Map`], which also reads a Custom
+/// Edition map's `sounds.map`.
+pub trait SampleSource {
+    /// A permutation's encoded samples.
+    fn permutation_samples(&self, p: &Permutation) -> Result<&[u8]>;
+}
+
+impl SampleSource for [u8] {
+    fn permutation_samples(&self, p: &Permutation) -> Result<&[u8]> {
+        let at = p.samples.file_offset as usize;
+        self.get(at..at.saturating_add(p.samples.size as usize))
+            .ok_or(Error::H1(h1map::Error::Bounds {
+                what: "sound samples",
+                offset: u64::from(p.samples.file_offset),
+                size: u64::from(p.samples.size),
+                limit: self.len() as u64,
+            }))
+    }
+}
+
+impl SampleSource for Vec<u8> {
+    fn permutation_samples(&self, p: &Permutation) -> Result<&[u8]> {
+        self.as_slice().permutation_samples(p)
+    }
+}
+
+impl SampleSource for H1Map {
+    fn permutation_samples(&self, p: &Permutation) -> Result<&[u8]> {
+        if self.version() == Version::CustomEdition && p.samples.external() {
+            Ok(self.resource_bytes(
+                ResourceKind::Sounds,
+                p.samples.file_offset,
+                p.samples.size,
+            )?)
+        } else {
+            self.bytes().permutation_samples(p)
+        }
+    }
+}
+
+/// A permutation's encoded samples in `file`: a decompressed map file, or
+/// an [`H1Map`] (see [`SampleSource`]).
+pub fn samples<'f, F: SampleSource + ?Sized>(file: &'f F, p: &Permutation) -> Result<&'f [u8]> {
+    file.permutation_samples(p)
 }

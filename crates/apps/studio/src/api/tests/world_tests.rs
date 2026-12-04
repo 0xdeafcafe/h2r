@@ -159,3 +159,29 @@ fn inspect_mode_forwards_the_view_mode_to_the_game_and_reads_it_back() {
     );
     assert_eq!(code_of(api.call(&mut app, m::INSPECT_MODE, json!({"name": "sepia"}))), code::INVALID_PARAMS);
 }
+
+#[test]
+fn world_lighting_keeps_the_choice_and_leaves_it_for_the_game() {
+    use crate::play::engine::Lighting;
+    let t = Temp::new("world-lighting");
+    let (mut app, mut api) = ready(&t);
+
+    let v = call(&mut api, &mut app, m::WORLD_LIGHTING, json!({}));
+    assert!(v["mode"].is_null(), "no choice yet: {v}");
+    let names: Vec<&str> = v["modes"].as_array().unwrap().iter().map(|r| r["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["retail", "vibey", "dynamic"]);
+    assert_eq!(v["modes"][2]["live"], false, "Dynamic is launch only");
+
+    // With no game the choice is kept for the next start; the pump sends
+    // each choice to the game, in order.
+    let v = call(&mut api, &mut app, m::WORLD_LIGHTING, json!({"mode": "vibey"}));
+    assert_eq!((v["mode"].as_str(), v["paired"].as_bool()), (Some("vibey"), Some(false)));
+    game_on(&mut app, "example");
+    call(&mut api, &mut app, m::WORLD_LIGHTING, json!({"mode": "Dynamic"}));
+    assert_eq!(app.pairing.engine.lighting, Some(Lighting::Dynamic));
+    assert_eq!(
+        app.pairing.engine.asks,
+        [Ask::Lighting(Lighting::Vibey), Ask::Lighting(Lighting::Dynamic)]
+    );
+    assert_eq!(code_of(api.call(&mut app, m::WORLD_LIGHTING, json!({"mode": "e3"}))), code::INVALID_PARAMS);
+}
