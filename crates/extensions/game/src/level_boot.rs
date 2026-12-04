@@ -857,6 +857,7 @@ pub fn install(
     req: Option<Request>,
     watch: bool,
     show_campaign_loading: bool,
+    local_profile: bool,
 ) -> Result<()> {
     if req.is_none() && !watch {
         return Ok(());
@@ -870,7 +871,7 @@ pub fn install(
     if loading_widget::eligible(&req, show_campaign_loading) {
         rt.memory().set_u8(REQUEST_TAKEN, loading_widget::ARMED)?;
         logging::info!(target: "level_boot", "widget: armed for {} (waiting for the shell's root-screen request at 0x1484df)", req.name);
-        registry.add(&loading_widget::CampaignWidget(req))
+        registry.add(&loading_widget::CampaignWidget(req, local_profile))
             .map_err(|e| anyhow::anyhow!("campaign loading widget: {e}"))?;
         return Ok(());
     }
@@ -901,6 +902,7 @@ impl hooks::Feature for LoadedMark {
     }
     fn build(&self, b: &mut hooks::Builder) -> std::result::Result<(), hooks::BuildError> {
         b.calls_guest_slice(GUEST_CALLS);
+        loading_widget::declare_profile_calls(b);
         let req = self.0.clone();
         b.game().on_start("loaded mark", move |o| {
             if loaded_at().is_some() {
@@ -960,7 +962,7 @@ fn request_level(cpu: &mut CpuAbi, ctx: &mut ExecCtx, req: Arc<Request>) -> Resu
         req.campaign as i32,
         req.map as i32
     );
-    let entry = Entry { ret_pc, esp: cpu.esp, esi: cpu.esi, pop: 4 };
+    let entry = Entry { ret_pc, esp: cpu.esp, esi: cpu.esi };
     let todo = steps_for(&req).into();
     run_from(cpu, ctx, req, todo, entry)
 }
@@ -971,7 +973,6 @@ struct Entry {
     ret_pc: u32,
     esp: u32,
     esi: u32,
-    pop: u32,
 }
 
 fn run_from(
@@ -993,13 +994,6 @@ fn run_from(
         };
         if let Some(written) = written {
             if !written {
-                if entry.pop == 0 {
-                    // The widget already owns the menu. Its caller closes it.
-                    logging::warn!(target: "level_boot", "could not write the requested campaign options");
-                    cpu.esi = entry.esi;
-                    cpu.esp = entry.esp.wrapping_add(4);
-                    return Ok(TransferAbi::ret(entry.ret_pc));
-                }
                 // The hook is spent, so this reaches the original.
                 logging::warn!(target: "level_boot", "could not write the options; loading the main menu");
                 cpu.esi = entry.esi;
@@ -1033,7 +1027,7 @@ fn run_from(
                 Step::Queue => {
                     logging::info!(target: "level_boot", "options queued");
                     cpu.esi = entry.esi;
-                    cpu.esp = entry.esp.wrapping_add(4 + entry.pop);
+                    cpu.esp = entry.esp.wrapping_add(8);
                     return Ok(TransferAbi::ret(entry.ret_pc));
                 }
                 _ => {}
@@ -1043,7 +1037,7 @@ fn run_from(
     }
     // Not reached: the last step is the queue.
     cpu.esi = entry.esi;
-    cpu.esp = entry.esp.wrapping_add(4 + entry.pop);
+    cpu.esp = entry.esp.wrapping_add(8);
     Ok(TransferAbi::ret(entry.ret_pc))
 }
 

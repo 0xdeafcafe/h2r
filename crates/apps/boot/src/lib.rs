@@ -1004,6 +1004,7 @@ fn run_configured(
             packages: &packages,
             level,
             show_campaign_loading: opts.d3d && host_graphics && !replaying && !lockstep_on,
+            level_local_profile: host.level_local_profile,
             perf_level: perf_from == Some(level_boot::PerfFrom::Level),
             bots,
         },

@@ -6,11 +6,20 @@ Switch: `H2_LEVEL`, `H2_DIFFICULTY` (unset), listed in [switches.md](../../runti
 
 `h2 play disc/halo2.iso --level 03a_oldmombasa [--difficulty heroic]`, or
 `H2_LEVEL=03a_oldmombasa [H2_DIFFICULTY=heroic]` for `h2 run` (and `h2
-play`), starts the requested campaign level without asking for a profile or menu selection. The difficulty is `easy`, `normal` (the
-default), `heroic` or `legendary`. The game gets one default local player,
-as it does for the main menu itself.
+play`), starts the requested campaign level without asking for a menu selection.
+The difficulty is `easy`, `normal` (the default), `heroic` or `legendary`.
 
-A rendered retail campaign opens screen `0xd1` on the main-menu map. Its widget owns the loading clock, progress and transition.
+A rendered retail campaign opens screen `0xd1` on the main-menu map. Its
+widget owns the loading clock, progress and transition.
+
+In `h2 play`, the launch uses controller one's last saved Halo 2 profile,
+then the first saved profile
+in the selected data directory, then a new saved profile named Player.
+The game uses that profile's settings and local player identity for the
+pause menu. If sign-in fails, the log says why and the level starts with
+the default player.
+
+`h2 play --editor` uses the default player and routes Start to the editor.
 [Loading screen](../../rewrites/native-render/ui/native-menus-overlay.md#the-loading-screen-in-rust).
 Code: `crates/extensions/game/src/level_boot.rs`.
 
@@ -79,13 +88,13 @@ them through the same `0x18e790`.
 
 A rendered player launch with a retail campaign and map ID mounts the main-menu map. At `0x1484df` the shell has built its root-screen request. The level boot writes the requested map, campaign and difficulty to the selection globals and selects loader `0x2b1467` on window 5, slot 4 for local player one. The loader opens screen `0xd1`.
 
-Its init at `0x2c529c` passes the widget progress float to `0x28980`, its update at `0x2c552e` advances the float from the cache and UI clock, and its close tail calls `0x28950`. The widget reaches campaign start at `0x2c551b` once the cache and progress are ready. That call builds the direct launch options with the default player. The one-shot state lives beside the options in guest RAM.
+Its init at `0x2c529c` passes the widget progress float to `0x28980`, its update at `0x2c552e` advances the float from the cache and UI clock, and its close tail calls `0x28950`. The widget reaches campaign start at `0x2c551b` once the cache and progress are ready. The direct launch signs in through the profile UI's calls (`editor_bots::profile::sign_in_local`) and fills its options' player records through the retail campaign player builder (`0x23654b`). The one-shot state and profile scratch space live beside the options in guest RAM.
 
-The widget needs a signed-in local player. While the menu game (mode 3) has no player slot with bit 4 (`[0x54e8e0 + n*0xc70]`, counted by `0x18f911`), the network-screen sync (`0x199b08`, return `0x19b302`) calls `request_mainmenu(0)` and the root request puts press-start over the screen. Retail reaches the difficulty menu only after a Start press, so the direct launch sets bit 4 of player one's slot when it opens the widget.
+The widget needs a signed-in local player. While the menu game (mode 3) has no player slot with bit 4 (`[0x54e8e0 + n*0xc70]`, counted by `0x18f911`), the network-screen sync (`0x199b08`, return `0x19b302`) calls `request_mainmenu(0)` and the root request puts press-start over the screen. When the widget opens before a profile is available, level boot sets the bit temporarily and clears it before the profile UI's sign-in.
 
 The widget logs each step on target `level_boot`, all prefixed `widget:`: `armed` at install, one `shell root request at 0x1484df` line per root request (latch state, window, slot, loader), `opening the loading widget`, `campaign start reached` or `campaign start left to the menu` (latch and selected campaign and map), and `a loading screen closed` with the latch. A run that stays on the menu without `opening the loading widget` never had an armed latch at a root request; one that opened it and then shows `closed before the campaign start` lost the widget to another loading screen or screen request.
 
-A launch without a renderer, a sim, lockstep run, recorded options block, multiplayer map or campaign outside the retail selector queues its options at the first `request_mainmenu` call. Subsequent menu requests use the regular shell. Both paths use the engine's cache slots, new-map callbacks and BSP activation.
+A launch without a renderer, a sim, lockstep run, recorded options block, multiplayer map or campaign outside the retail selector queues its options at the first `request_mainmenu` call. New options in this path use a default local player. Subsequent menu requests use the regular shell. Both paths use the engine's cache slots, new-map callbacks and BSP activation.
 
 ### Multiplayer
 
@@ -164,7 +173,8 @@ membership changes at their existing boundaries.
 | `0x00138640` | `OPTIONS_PLAYERS` | stdcall `(count, options)`, `ret 8`: `count` default local players (`+0x268`, `+0x2cc`, entries at `+0x2d4`, `0xe4` each) |
 | `0x0018e790` | `OPTIONS_QUEUE` | copy options (EAX) to the pending block `0x4ed3a8`, set pending `0x4ed39d` |
 | `0x001484df` | shell root screen request | selects the campaign loading widget for a direct retail campaign |
-| `0x0023643f` | menu campaign start | queues the requested one-player options when the direct launch widget finishes |
+| `0x0023643f` | menu campaign start | queues the requested campaign options when the direct launch widget finishes |
+| `0x0023654b` | campaign player builder | fills the options' local player records from signed-in profiles |
 | `0x0006ec80` | session game start | builds options from the network session for every multiplayer start; the multiplayer fields we write follow its local branch |
 | `0x0019d220` | `VARIANT_DEFAULTS` | stdcall `(variant out, goof game type)`, `ret 8`: a default `0x130`-byte variant for the type (0 Slayer); code only, the name lookup is skipped while `0x4e034c` is null; `game.load` hides `matg` for the call when the running map's `matg +0x16c` tag has a null at data `+4` (a campaign map), which the lookup at `0x19d2d7` would read |
 | `0x00138180` | `OPTIONS_CHECK` | stdcall `(options)`, `ret 4`: the game's options validator, AL=1 when valid; called and reported, not enforced |

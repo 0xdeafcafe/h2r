@@ -90,11 +90,12 @@ variable would: it wins over the variable and the file and locks its row
 (`h2 settings list` shows them; docs/formats/settings/settings-menu.md).
 --editor starts the game for a tool to hold (Studio's own game): it needs
 --level, has no window unless --window is given, and is a local game with no
-Live, film or --input-timeline (docs/apps/studio/game-view.md). --level MAP (or H2_LEVEL) starts that level instead of the main menu, with one
-default player: no title, profile or menus. MAP is a map file name from the
-disc: a campaign level (03a_oldmombasa) at --difficulty (or H2_DIFFICULTY;
-normal by default), or a multiplayer map (ascension) as a local Slayer game
-with the default variant. --game-variant FILE supplies a portable .h2variant
+Live, film or --input-timeline (docs/apps/studio/game-view.md). --level MAP (or
+H2_LEVEL) starts that level instead of the main menu. A retail campaign level
+(03a_oldmombasa) uses the last saved local profile, the first saved profile,
+or a new Player profile, and starts at --difficulty (or H2_DIFFICULTY; normal
+by default). A multiplayer map (ascension) starts a local Slayer game with
+the default variant and player. --game-variant FILE supplies a portable .h2variant
 for an --editor multiplayer level. A name the disc lacks lists them (docs/apps/app/level-boot.md).
 --bots N (1 to 15) seats that many Clankers in an --editor multiplayer level at
 --bot-difficulty (normal by default; mixed is Normal, Heroic and Easy in turn).
@@ -424,6 +425,7 @@ fn hosted(
         trace_limit: Some(TRACE_LIMIT),
         // `run` sets it from --level or H2_LEVEL, resolved before the window.
         level: None,
+        level_local_profile: false,
         input,
         keyboard,
         icons: Some(icons),
@@ -993,6 +995,7 @@ pub(crate) fn run_with_theater(
         host.film_auto = film_auto;
         host.film_out = film_out;
         host.level = level;
+        host.level_local_profile = editor.is_none();
         host.on_vfs = on_vfs;
         // The menu sees every pad first, and hides them from the game while
         // it is open.

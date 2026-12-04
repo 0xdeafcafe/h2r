@@ -213,6 +213,7 @@ pub fn register_game(features: &mut hooks::Registry, host: Host<'_>) -> anyhow::
             packages,
             level: None,
             show_campaign_loading: presents,
+            level_local_profile: false,
             perf_level: false,
             bots: xa.is_some(),
         },

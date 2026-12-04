@@ -152,6 +152,8 @@ pub struct Host {
     /// Start this campaign level in place of the main menu (`level_boot`,
     /// docs/apps/app/level-boot.md). `None` reads `H2_LEVEL` and `H2_DIFFICULTY`.
     pub level: Option<crate::level_boot::Request>,
+    /// Sign in a saved local profile during a direct campaign launch.
+    pub level_local_profile: bool,
     /// Receives the kernel clock after servicing a slice and after an audio-only
     /// idle advance, before the scheduler retries. Returning false ends the run
     /// (outcome `HostStop`).

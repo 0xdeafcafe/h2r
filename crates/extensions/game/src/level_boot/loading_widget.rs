@@ -2,7 +2,10 @@
 //! It needs the main-menu map resident for the widget tag and its rasterizer art.
 
 use super::*;
+use crate::editor_bots::profile;
 use engine::frame_services::net_levels::CHANGED;
+use guest_layout::entry::{Cx, EntryError, GuestCall, Ret};
+use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points;
 use hooks::{BuildError, Builder, Feature, Flow, Manifest, SnapshotPolicy};
 
@@ -13,6 +16,24 @@ const LOADER: u32 = points::UI_LOADING_WIDGET_LOAD.base;
 const SESSION_DIFFICULTY: u32 = 0x0051_0994;
 const RESTORE_CHECKPOINT: u32 = 0x0054_e7cc;
 const SELECTED_DIFFICULTY: u32 = 0x0054_e7c8;
+const PROFILE_SCRATCH: u32 = BUFFER + 0x1200;
+const PLAYER_COUNT: u32 = PROFILE_SCRATCH + profile::SCRATCH_LEN;
+const TEMPORARY_SIGN_IN: u32 = REQUEST_TAKEN + 1;
+/// Retail campaign start's builder: EDX is the options' player records, the
+/// stack arguments point to the 6-byte player identifier and player count.
+const CAMPAIGN_PLAYERS: u32 = 0x0023_654b;
+const OPTIONS_PLAYER_MODE: u32 = BUFFER + 0x268;
+const OPTIONS_PLAYER_ID: u32 = BUFFER + 0x26c;
+const OPTIONS_PLAYER_MASK: u32 = BUFFER + 0x2cc;
+const OPTIONS_LOCAL_ID: u32 = BUFFER + 0x2cd;
+const OPTIONS_PLAYER_RECORDS: u32 = BUFFER + 0x2d4;
+
+/// Keep these callees in the shared image even when a plan has no concrete
+/// level request and therefore cannot install the loading widget.
+pub(super) fn declare_profile_calls(b: &mut Builder) {
+    b.calls_guest_at(CAMPAIGN_PLAYERS, "build players from signed-in campaign profiles");
+    b.calls_guest_slice(profile::GUEST_CALLS);
+}
 
 pub(super) fn eligible(req: &Request, rendered: bool) -> bool {
     rendered
@@ -44,13 +65,23 @@ const SIGNED_IN: u32 = 0x10;
 /// (0x18f911 counts them), and that root request puts press-start over the
 /// widget on every open. The difficulty menu is only reachable after a Start
 /// press, so retail's launch always has one; a direct launch signs player one in
-/// the same way. The slot's profile name stays empty (the campaign start gives
-/// the direct launch its default player).
+/// temporarily while the widget runs. The real sign-in replaces it before
+/// the campaign's players are built.
 fn sign_in_player_one(mem: &mut runtime::Guest) -> Result<(), GuestFault> {
     let flags = mem.u32(PLAYER_ONE_FLAGS)?;
     if flags & SIGNED_IN == 0 {
         logging::info!(target: "level_boot", "widget: no signed-in player (slot flags {flags:#x}); signing player one in so the shell does not return to press-start");
         mem.set_u32(PLAYER_ONE_FLAGS, flags | SIGNED_IN)?;
+        mem.set_u8(TEMPORARY_SIGN_IN, 1)?;
+    }
+    Ok(())
+}
+
+fn clear_temporary_sign_in(mem: &mut dyn GuestMemory) -> Result<(), MemFault> {
+    if mem.u8(TEMPORARY_SIGN_IN)? != 0 {
+        let flags = mem.u32(PLAYER_ONE_FLAGS)?;
+        mem.set_u32(PLAYER_ONE_FLAGS, flags & !SIGNED_IN)?;
+        mem.set_u8(TEMPORARY_SIGN_IN, 0)?;
     }
     Ok(())
 }
@@ -123,7 +154,59 @@ fn choose_widget(
     Ok(())
 }
 
-pub(super) struct CampaignWidget(pub Arc<Request>);
+async fn start_campaign(cx: Cx, writes: Writes, local_profile: bool) -> Result<Ret, EntryError> {
+    let player = if local_profile {
+        cx.write(clear_temporary_sign_in)?;
+        match profile::sign_in_local(&cx, PROFILE_SCRATCH, "Player").await {
+            Ok(player) => Some(player),
+            Err(e) => {
+                logging::warn!(target: "level_boot", "local profile sign-in failed; starting with the default player: {e}");
+                None
+            }
+        }
+    } else {
+        None
+    };
+    cx.call(GuestCall::new(OPTIONS_NEW).esi(BUFFER)).await?;
+    cx.write(|m| writes.0.iter().try_for_each(|(at, bytes)| m.write(*at, bytes)))?;
+    match player {
+        Some(player) => {
+            logging::info!(target: "level_boot", "controller 0 signed in as {:?} ({:?})", player.name, player.source);
+            cx.call(
+                GuestCall::new(CAMPAIGN_PLAYERS)
+                    // Its prologue pushes ECX twice to reserve scratch.
+                    .ecx(0)
+                    .edx(OPTIONS_PLAYER_RECORDS)
+                    .args([OPTIONS_PLAYER_ID, PLAYER_COUNT]),
+            )
+            .await?;
+            cx.write(|m| {
+                let mut id = [0; 6];
+                m.read(OPTIONS_PLAYER_ID, &mut id)?;
+                m.write(OPTIONS_LOCAL_ID, &id)?;
+                m.set_u32(OPTIONS_PLAYER_MODE, 1)?;
+                m.set_u8(OPTIONS_PLAYER_MASK, 1)?;
+                let split = m.u32(PLAYER_COUNT)? > 1;
+                m.set_u8(BUFFER + OPT_SPLIT, u8::from(split))?;
+                m.set_u8(BUFFER + OPT_SINGLE, u8::from(!split))
+            })?;
+        }
+        None => {
+            cx.call(GuestCall::new(OPTIONS_PLAYERS).args([1, BUFFER])).await?;
+        }
+    }
+    let checked = cx.call(GuestCall::new(OPTIONS_CHECK).args([BUFFER])).await?;
+    if checked.eax as u8 != 0 {
+        logging::info!(target: "level_boot", "the game's options check passes");
+    } else {
+        logging::info!(target: "level_boot", "the game's options check (0x138180) rejects the options; queueing them anyway");
+    }
+    cx.call(GuestCall::new(OPTIONS_QUEUE).eax(BUFFER)).await?;
+    logging::info!(target: "level_boot", "options queued");
+    Ok(Ret::new(0, 0))
+}
+
+pub(super) struct CampaignWidget(pub Arc<Request>, pub bool);
 
 impl Feature for CampaignWidget {
     fn manifest(&self) -> Manifest {
@@ -148,13 +231,13 @@ impl Feature for CampaignWidget {
             },
         );
         let level = Arc::clone(&self.0);
+        let local_profile = self.1;
         b.raw()
             .before(
                 &points::CAMPAIGN_START,
                 "queue the direct launch options",
                 move |c| {
                     let mut mem = c.ctx.runtime().memory();
-                    let ret_pc = mem.u32(c.cpu.esp)?;
                     let (latch, campaign, map) = (
                         mem.u8(REQUEST_TAKEN)?,
                         mem.u32(crate::campaigns::SELECTED_CAMPAIGN)?,
@@ -175,17 +258,12 @@ impl Feature for CampaignWidget {
                     logging::info!(target: "level_boot", "widget: campaign start reached; queueing the direct launch options");
                     mem.set_u8(REQUEST_TAKEN, SPENT)?;
                     drop(mem);
-                    // The widget has finished the cache request and reached the same
-                    // start call as a difficulty-menu press. A direct launch has one
-                    // default player, even without a signed-in profile.
-                    let entry = Entry {
-                        ret_pc,
-                        esp: c.cpu.esp,
-                        esi: c.cpu.esi,
-                        pop: 0,
-                    };
-                    let todo = steps_for(&level).into();
-                    run_from(c.cpu, c.ctx, Arc::clone(&level), todo, entry).map(Flow::Return)
+                    let mut writes = Writes::default();
+                    if !fill_options(&mut writes, BUFFER, &level) {
+                        logging::warn!(target: "level_boot", "could not write the requested campaign options");
+                        return c.ret(0).map(Flow::Return);
+                    }
+                    c.answer_async(move |cx| Box::pin(start_campaign(cx, writes, local_profile)))
                 },
             )
             .after_feature(crate::campaigns::FEATURE);
@@ -218,7 +296,7 @@ mod tests {
         let level = super::super::tests::request(Difficulty::Heroic);
         let mut registry = hooks::Registry::new(hooks::Switches::defaults());
         registry
-            .add(&CampaignWidget(Arc::new(level.clone())))
+            .add(&CampaignWidget(Arc::new(level.clone()), true))
             .unwrap();
         let plan = registry.build(&hooks::Base).unwrap();
         assert!(
@@ -270,10 +348,18 @@ mod tests {
     fn opening_the_widget_signs_player_one_in_and_keeps_other_flags() {
         let mut m = runtime::Guest::new();
         m.map_zeroed(PLAYER_ONE_FLAGS & !0xfff, 0x1000, Permissions::RW).unwrap();
+        m.map_zeroed(BUFFER, 0x2000, Permissions::RW).unwrap();
         m.set_u32(PLAYER_ONE_FLAGS, 0x0000_0101).unwrap();
         sign_in_player_one(&mut m).unwrap();
         assert_eq!(m.u32(PLAYER_ONE_FLAGS).unwrap(), 0x0000_0111);
+        assert_eq!(m.u8(TEMPORARY_SIGN_IN).unwrap(), 1);
+        clear_temporary_sign_in(&mut m).unwrap();
+        assert_eq!(m.u32(PLAYER_ONE_FLAGS).unwrap(), 0x0000_0101);
+        assert_eq!(m.u8(TEMPORARY_SIGN_IN).unwrap(), 0);
+
+        m.set_u32(PLAYER_ONE_FLAGS, 0x0000_0111).unwrap();
         sign_in_player_one(&mut m).unwrap();
+        clear_temporary_sign_in(&mut m).unwrap();
         assert_eq!(m.u32(PLAYER_ONE_FLAGS).unwrap(), 0x0000_0111);
     }
 

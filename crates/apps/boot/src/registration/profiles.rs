@@ -731,6 +731,7 @@ fn registry_over(
             packages: nowhere,
             level: None,
             show_campaign_loading: !case.light,
+            level_local_profile: !case.light,
             perf_level: case.level,
             bots: case.xapi,
         },

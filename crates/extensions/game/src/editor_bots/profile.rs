@@ -1,7 +1,6 @@
-//! Controller 0's profile in Studio's game with bots
-//! (docs/apps/studio/game-view.md, "Bots"): a lobby seats only a signed-in
-//! profile, so the host signs one in before Create, with the profile UI's
-//! own calls, as a person picking it on the players screen does.
+//! Controller 0's local profile for Studio's bot lobby and a direct campaign
+//! launch. Both use the profile UI's own calls, as when a person picks a
+//! profile on the players screen.
 //!
 //! The profile is, in turn:
 //!
@@ -10,7 +9,7 @@
 //!    file;
 //! 2. else the first saved profile in the data dir ([`SAVED_FILES`],
 //!    content type 0, built-ins left out);
-//! 3. else a new saved profile named [`STUDIO`], made as the profile UI's
+//! 3. else a new saved profile with the caller's default name, made as the profile UI's
 //!    create makes one ([`CREATE_PROFILE`], `0x238553`).
 //!
 //! Signing in is the non-Live branch of the menus' "sign this saved
@@ -100,7 +99,7 @@ pub enum Source {
     Last,
     /// The first saved profile in the data dir.
     Saved,
-    /// A new profile named [`STUDIO`].
+    /// A new saved profile.
     Created,
 }
 
@@ -167,10 +166,19 @@ async fn find(cx: &Cx, scratch: u32) -> Result<Option<(u32, Source)>, EntryError
     Ok(listed.into_iter().find(|&h| saved(h)).map(|h| (h, Source::Saved)))
 }
 
-/// Signs controller 0's profile in before the lobby opens (the module
-/// doc's order). Nothing is done when a profile is signed in on it already.
+/// Signs controller 0 into Studio's bot lobby.
 /// `scratch` is [`SCRATCH_LEN`] bytes of guest memory of ours.
 pub async fn sign_in(cx: &Cx, scratch: u32) -> Result<SignedIn, EntryError> {
+    sign_in_local(cx, scratch, STUDIO).await
+}
+
+/// Signs controller 0's local profile in. An already signed-in profile
+/// takes precedence over the saved profiles and the supplied new name.
+pub(crate) async fn sign_in_local(
+    cx: &Cx,
+    scratch: u32,
+    default_name: &str,
+) -> Result<SignedIn, EntryError> {
     if cx.read(|m| guest::signed_in(m, PORT)).map_err(fault)? {
         let name = cx.read(|m| slot_name(m, PORT)).map_err(fault)?;
         return Ok(SignedIn { source: Source::Already, name });
@@ -180,7 +188,7 @@ pub async fn sign_in(cx: &Cx, scratch: u32) -> Result<SignedIn, EntryError> {
         None => {
             let name = scratch + NAME;
             cx.write(|m| {
-                let units: Vec<u8> = STUDIO
+                let units: Vec<u8> = default_name
                     .encode_utf16()
                     .chain([0])
                     .flat_map(u16::to_le_bytes)
@@ -194,7 +202,7 @@ pub async fn sign_in(cx: &Cx, scratch: u32) -> Result<SignedIn, EntryError> {
                 .eax;
             if file == NO_FILE {
                 return Err(refused(format!(
-                    "editor bots: the game could not make the {STUDIO:?} profile"
+                    "the game could not make the {default_name:?} profile"
                 )));
             }
             (file, Source::Created)
@@ -209,7 +217,7 @@ pub async fn sign_in(cx: &Cx, scratch: u32) -> Result<SignedIn, EntryError> {
         != 0;
     if !loaded {
         return Err(refused(format!(
-            "editor bots: saved profile {file:#x} did not load"
+            "saved profile {file:#x} did not load"
         )));
     }
     cx.call(GuestCall::new(REMEMBER).eax(PORT).args([record + RECORD_BLOCK + BLOCK_NAME]))
@@ -217,7 +225,7 @@ pub async fn sign_in(cx: &Cx, scratch: u32) -> Result<SignedIn, EntryError> {
     cx.call(GuestCall::new(RECORD_SIGN_IN).esi(record).ebx(0)).await?;
     if !cx.read(|m| guest::signed_in(m, PORT)).map_err(fault)? {
         return Err(refused(
-            "editor bots: retail did not sign the profile in on controller 0",
+            "the game did not sign the profile in on controller 0",
         ));
     }
     let name = cx.read(|m| slot_name(m, PORT)).map_err(fault)?;

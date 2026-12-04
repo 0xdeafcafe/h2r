@@ -79,6 +79,8 @@ pub struct CoreInputs<'a> {
     pub level: Option<level_boot::Request>,
     /// A player run with a renderer can open the campaign loading widget.
     pub show_campaign_loading: bool,
+    /// Use the saved local profile on a direct player campaign launch.
+    pub level_local_profile: bool,
     /// `H2_PERF_FROM=level`: wait for the level-loaded mark.
     pub perf_level: bool,
     /// Install bots and the Clankers page (requires XAPI pads).
@@ -417,8 +419,15 @@ pub fn register_core_film(
         .as_mut()
         .and_then(|level| level.variant.as_mut())
         .and_then(|variant| variant.script.take());
-    level_boot::install(rt, features, level, i.perf_level, i.show_campaign_loading && !non_player)
-        .context("installing the level boot")?;
+    level_boot::install(
+        rt,
+        features,
+        level,
+        i.perf_level,
+        i.show_campaign_loading && !non_player,
+        i.level_local_profile,
+    )
+    .context("installing the level boot")?;
     // Campaign skulls kept per profile: a pickup is remembered and a
     // campaign start turns on the profile's chosen skulls (docs/extensions/game/skulls.md).
     // Headless runs (no settings store) leave skulls as retail. Hooks on

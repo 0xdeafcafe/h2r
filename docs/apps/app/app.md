@@ -126,8 +126,8 @@ prompts; `auto`, the default, follows the device last used, see
 guest time in place of live input), `--tier auto|fast|clang` ([BOOT.md](../../runtime/boot.md)), `--movies DIR` / `--no-movies`, `--no-halo1`, `--film FILE`, `--follow`, `--tile`, `--title` (see `play_cmd.rs` for the last three), `--status` (frame rates once a second,
 the slice count every 1000 slices), `--frame-stats` (frame-time stats, below),
 `--level MAP [--difficulty easy|normal|heroic|legendary]` (start that
-campaign level, or a local Slayer game on that multiplayer map, in place of
-the main menu, no title, profile or menus; a bad
+campaign level with a local profile, or a local Slayer game on that
+multiplayer map, in place of the main menu; a bad
 name lists the disc's levels before anything is built; `H2_LEVEL` and
 `H2_DIFFICULTY` do the same, see [level-boot.md](level-boot.md)), `--editor [--window]` (the game a tool holds, Studio's own game: it needs `--level`, creates its window hidden unless `--window` is given, records no film, never pauses on a focus change, and refuses the Live flags, `--film` and `--input-timeline`; `play_cmd/editor.rs`, [game-view.md](../studio/game-view.md)), `--set
 KEY=VALUE` (any of our settings for this run, ahead of its variable and
