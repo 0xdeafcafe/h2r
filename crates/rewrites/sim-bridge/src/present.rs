@@ -81,13 +81,12 @@ mod tests {
     use super::*;
     use guest_layout::entry::{self, Regs};
     use engine::sim_tick::{self, SYSTEMS};
-    use guest_layout::testing::FakeGuest;
+    
     use hooks::Switches;
     use std::sync::Mutex;
 
     const STACK: u32 = 0x0030_0000;
     const TIME: u32 = 0x0052_0000;
-    const CLOCK: u32 = 0x0052_0100;
     const USERS: u32 = 0x0053_0000;
 
     fn run(mode: Present, mapped: &[u32]) -> Vec<u32> {
@@ -102,7 +101,7 @@ mod tests {
         }
         let ledger: &'static Mutex<sim_tick::Ledger> = Box::leak(Box::new(Mutex::new(sim_tick::Ledger::new())));
         let f = move |cx: guest_layout::entry::Cx| -> hooks::EntryFuture { Box::pin(sim_tick::run_with(cx, ledger, mode, sim_tick::Bodies::NONE)) };
-        let callee = |c: &guest_layout::entry::GuestCall, m: &mut dyn guest_layout::memory::GuestMemory| {
+        let callee = |_c: &guest_layout::entry::GuestCall, _m: &mut dyn guest_layout::memory::GuestMemory| {
             Regs::default()
         };
         let r = entry::testing::run(&f, g, Regs { esp: STACK, ..Default::default() }, callee);

@@ -154,7 +154,7 @@ impl<'a> TableObject<'a> {
     fn node_block(&self) -> Option<(usize, usize)> {
         let size = u32::from(self.rec.field(ObjectCore::NODES_SIZE));
         let offset = self.rec.field(ObjectCore::NODES_OFFSET);
-        (offset > 0 && size >= NODE_MATRIX_SIZE).then(|| (offset as usize, (size / NODE_MATRIX_SIZE) as usize))
+        (offset > 0 && size >= NODE_MATRIX_SIZE).then_some((offset as usize, (size / NODE_MATRIX_SIZE) as usize))
     }
 
     pub fn node_count(&self) -> usize {

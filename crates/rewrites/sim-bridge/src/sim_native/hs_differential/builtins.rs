@@ -378,34 +378,6 @@ fn populate(o: &mut Oracle) -> World {
     World { objects: handles, lists, ai, players: player_handles }
 }
 
-/// The body words the object, unit and device flag builtins read and write,
-/// seeded with a pattern so a store, or a bit cleared, shows; and the
-/// references among them: each body's definition datum, the four item words
-/// and the two hand-slot bytes.
-fn seed_bodies(m: &mut Shim<'_>, handles: [u32; 3]) {
-    for i in 0..3u32 {
-        let body = BODIES + i * BODY_SIZE;
-        for (at, len) in [(4u32, 4u32), (0x134, 8), (0x1cc, 4), (0x23c, 0x14), (0x104, 2)] {
-            for k in 0..len {
-                m.set_u8(body + at + k, ((i * 0x35 + at + k) as u8).wrapping_mul(0x9d).wrapping_add(0x11)).unwrap();
-            }
-        }
-        // Definitions: object 0's stays the volume tests' datum.
-        if i > 0 {
-            m.set_u32(body, 0x8000_0000 + i).unwrap();
-        }
-        // Items: slot 0 object 1, slot 1 none, slot 2 object 2, slot 3 object 0.
-        for (slot, item) in [handles[1], u32::MAX, handles[2], handles[0]].into_iter().enumerate() {
-            m.set_u32(body + 0x218 + slot as u32 * 4, item).unwrap();
-        }
-        // Hand slots: the first names slot 1 (empty) and the second slot 2,
-        // except on object 2, whose first names slot 0 and second is empty.
-        let hands: [u8; 2] = if i == 2 { [0, 0xff] } else { [1, 2] };
-        m.set_u8(body + 0x212, hands[0]).unwrap();
-        m.set_u8(body + 0x213, hands[1]).unwrap();
-    }
-}
-
 /// Three floats at `at`.
 fn put3(m: &mut Shim<'_>, at: u32, v: [f32; 3]) {
     for (i, word) in v.map(f32::to_bits).into_iter().enumerate() {

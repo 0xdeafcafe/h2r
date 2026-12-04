@@ -60,7 +60,7 @@ fn chain<'a>(cx: &'a AiCx, character: u32, what: &str, addr: u32) -> Vec<&'a Cha
     out
 }
 
-fn block_of<'a>(tag: &'a CharImage, off: u32, addr: u32) -> &'a RawBlock {
+fn block_of(tag: &CharImage, off: u32, addr: u32) -> &RawBlock {
     tag.blocks.get(&off).unwrap_or_else(|| panic!("sim-ai: ({addr:#x}): +{off:#x} is not a character block"))
 }
 

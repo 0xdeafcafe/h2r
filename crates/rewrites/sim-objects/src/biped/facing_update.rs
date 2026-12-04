@@ -68,7 +68,7 @@ pub async fn facing_update<H: Callout>(h: &mut H, entry: u32, object: u32, recor
                 h.write_u32(entry.wrapping_sub(0x88), edi);  // e01f2
                 edi = h.read_u32(ecx.wrapping_add(ebp).wrapping_add(0x8));  // e01f3
                 edx = h.read_u32(edi);  // e01f7
-                esi = (u32::from(h.read_u16(edi.wrapping_add(0x12a))) as u16 as i16 as i32 as u32);  // e01f9
+                esi = u32::from(h.read_u16(edi.wrapping_add(0x12a))) as u16 as i16 as i32 as u32;  // e01f9
                 let (r, nf) = x86::logic(edx & 0xffff, 32); fl = nf;  // e0200
                 edx = r;  // e0200
                 let (r, nf) = x86::shl(edx, 0x4, 32, fl); fl = nf;  // e0206
@@ -77,18 +77,18 @@ pub async fn facing_update<H: Callout>(h: &mut H, entry: u32, object: u32, recor
                 eax = (eax & 0xffff_ff00) | ((u32::from(h.read_u8(edi.wrapping_add(0x3dc)))) & 0xff);  // e020d
                 let (r, nf) = x86::add(esi, edi, 32); fl = nf;  // e0213
                 esi = r;  // e0213
-                let (r, nf) = x86::sub((eax & 0xff), 0x3, 8); fl = nf;  // e0215
+                let (r, nf) = x86::sub(eax & 0xff, 0x3, 8); fl = nf;  // e0215
                 h.write_u32(entry.wrapping_sub(0x70), ecx);  // e0217
                 h.write_u8(entry.wrapping_sub(0x77), (0x0) as u8);  // e021b
                 pc = if fl.zf { 0xe09b6 } else { 0xe0226 };
             }
             0xe0226 => {
-                let (r, nf) = x86::sub((eax & 0xff), 0x6, 8); fl = nf;  // e0226
+                let (r, nf) = x86::sub(eax & 0xff, 0x6, 8); fl = nf;  // e0226
                 h.write_u8(entry.wrapping_sub(0x77), (0x1) as u8);  // e0228
                 pc = if fl.zf { 0xe09b6 } else { 0xe0233 };
             }
             0xe0233 => {
-                let (r, nf) = x86::sub((eax & 0xff), 0x2, 8); fl = nf;  // e0233
+                let (r, nf) = x86::sub(eax & 0xff, 0x2, 8); fl = nf;  // e0233
                 pc = if !fl.zf { 0xe02a1 } else { 0xe0237 };
             }
             0xe0237 => {
@@ -133,7 +133,7 @@ pub async fn facing_update<H: Callout>(h: &mut H, entry: u32, object: u32, recor
                 pc = 0xe09b6;
             }
             0xe02a1 => {
-                let (r, nf) = x86::sub((eax & 0xff), 0x5, 8); fl = nf;  // e02a1
+                let (r, nf) = x86::sub(eax & 0xff, 0x5, 8); fl = nf;  // e02a1
                 pc = if fl.zf { 0xe09b6 } else { 0xe02a9 };
             }
             0xe02a9 => {
@@ -338,7 +338,7 @@ pub async fn facing_update<H: Callout>(h: &mut H, entry: u32, object: u32, recor
             }
             0xe0519 => {
                 ecx = (ecx & 0xffff_ff00) | ((u32::from(h.read_u8(edi.wrapping_add(0x34a)))) & 0xff);  // e0519
-                let (r, nf) = x86::sub((ecx & 0xff), 0x1, 8); fl = nf;  // e051f
+                let (r, nf) = x86::sub(ecx & 0xff, 0x1, 8); fl = nf;  // e051f
                 edx = h.read_u32(entry.wrapping_sub(0x70));  // e0522
                 pc = if fl.zf { 0xe05b4 } else { 0xe052c };
             }
@@ -385,7 +385,7 @@ pub async fn facing_update<H: Callout>(h: &mut H, entry: u32, object: u32, recor
             }
             0xe0597 => {
                 ecx = args[1];  // e0597
-                let (r, nf) = x86::neg((eax & 0xff), 8); fl = nf;  // e059e
+                let (r, nf) = x86::neg(eax & 0xff, 8); fl = nf;  // e059e
                 eax = (eax & 0xffff_ff00) | ((r) & 0xff);  // e059e
                 let (r, nf) = x86::sbb(eax, eax, fl, 32); fl = nf;  // e05a0
                 eax = r;  // e05a0
@@ -679,9 +679,9 @@ pub async fn facing_update<H: Callout>(h: &mut H, entry: u32, object: u32, recor
                 eax = r.eax;  // e0965
                 x.r[0] = f32::from_bits(r.xmm0 as u32);  // e0965
                 }
-                eax = (u32::from(h.read_u16(edi.wrapping_add(0x10c))) as u16 as i16 as i32 as u32);  // e096a
-                edx = (u32::from(h.read_u16(edi.wrapping_add(0x112))) as u16 as i16 as i32 as u32);  // e0971
-                esi = (u32::from(h.read_u16(edi.wrapping_add(0x10e))) as u16 as i16 as i32 as u32);  // e0978
+                eax = u32::from(h.read_u16(edi.wrapping_add(0x10c))) as u16 as i16 as i32 as u32;  // e096a
+                edx = u32::from(h.read_u16(edi.wrapping_add(0x112))) as u16 as i16 as i32 as u32;  // e0971
+                esi = u32::from(h.read_u16(edi.wrapping_add(0x10e))) as u16 as i16 as i32 as u32;  // e0978
                 let (r, nf) = x86::shr(eax, 0x5, 32, fl); fl = nf;  // e097f
                 eax = r;  // e097f
                 let (r, nf) = x86::add(edx, edi, 32); fl = nf;  // e0982
@@ -758,11 +758,11 @@ pub async fn facing_update<H: Callout>(h: &mut H, entry: u32, object: u32, recor
                 edx = (edx & 0xffff_0000) | (((u32::from(h.read_u8(eax.wrapping_add(0x212))) as u8 as i8 as i32 as u32)) & 0xffff);  // e0a13
                 let (r, nf) = x86::logic(ecx | 0xffffffff, 32); fl = nf;  // e0a1b
                 ecx = r;  // e0a1b
-                let (r, nf) = x86::sub((edx & 0xffff), 0xffff, 16); fl = nf;  // e0a1e
+                let (r, nf) = x86::sub(edx & 0xffff, 0xffff, 16); fl = nf;  // e0a1e
                 pc = if fl.zf { 0xe0a2e } else { 0xe0a24 };
             }
             0xe0a24 => {
-                ecx = ((edx & 0xffff) as u16 as i16 as i32 as u32);  // e0a24
+                ecx = (edx & 0xffff) as u16 as i16 as i32 as u32;  // e0a24
                 ecx = h.read_u32(eax.wrapping_add(ecx.wrapping_mul(4)).wrapping_add(0x218));  // e0a27
                 pc = 0xe0a2e;
             }

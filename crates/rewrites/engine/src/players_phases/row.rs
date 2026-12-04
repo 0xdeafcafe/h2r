@@ -191,6 +191,8 @@ impl Host for Gx<'_, '_> {
         self.c.entry_esp()
     }
 
+    // Written out so the future's `Send` is stated where the trait asks it.
+    #[allow(clippy::manual_async_fn)]
     fn call(&self, call: GuestCall) -> impl std::future::Future<Output = Result<Regs, EntryError>> + Send {
         async move {
             // The store is the truth: the guest callee reads the block as
@@ -233,7 +235,7 @@ impl Gx<'_, '_> {
                 .iter()
                 .find(|c| c.entry == call.target)
                 .unwrap_or_else(|| panic!("first_person calls {:#x}, which it did not declare", call.target));
-            let mut a = self
+            let a = self
                 .a
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())

@@ -1295,7 +1295,7 @@ impl<'a> Walk<'a> {
                         Slice::Low8 | Slice::Low16 => Some((bits, v.deps, st.regs[i].clone())),
                         // A write to bits 8 to 15 leaves bits 0 to 7.
                         Slice::High8 => match st.low[i].take() {
-                            Some((b, lv, _)) if b == 8 => Some((8, lv, st.regs[i].clone())),
+                            Some((8, lv, _)) => Some((8, lv, st.regs[i].clone())),
                             _ => None,
                         },
                     };
@@ -1624,12 +1624,12 @@ impl<'a> Walk<'a> {
             kernel: ordinal,
             value: None,
         });
-        let callees = match (ordinal, targets) {
+        
+        match (ordinal, targets) {
             (Some(o), _) => vec![Callee::Kernel(o)],
             (None, Some(ts)) => ts.into_iter().map(|t| self.callee(t)).collect(),
             (None, None) => vec![Callee::Unknown(Reason::IndirectCallee, None)],
-        };
-        callees
+        }
     }
 
     fn callee(&self, t: u32) -> Callee<'a> {
@@ -1952,9 +1952,7 @@ impl<'a> Walk<'a> {
                     st.set_by[r.index()] = (r == Gpr::Eax).then_some((site, None));
                     st.forget_cmp_reg(r);
                 }
-                for f in &mut st.flags {
-                    *f = Flg { deps: 0, cmp: None, known: None };
-                }
+                st.flags.fill(Flg { deps: 0, cmp: None, known: None });
                 st.regs[esp()] = match self.cx.kernel.get(ordinal) {
                     Some(&n) => moved(&pre.regs[esp()], 4 + i64::from(n)).with_deps(pre.regs[esp()].deps & DEP_ASSUMED),
                     None => self.pinned_esp(&pre, site),

@@ -147,19 +147,13 @@ fn outside_the_leash_it_walks_back_and_is_free_within() {
     assert_eq!(wide.plan(&p, &me, Some(weights(1.0, 0.5))), None);
     let me = me_at([8.5, 0.0, 0.0]);
     let p = perception(me, vec![seen(HUMAN, [0.0, 0.0, 0.0])]);
-    assert!(matches!(
-        wide.plan(&p, &me, Some(weights(1.0, 0.5))),
-        Some(_)
-    ));
+    assert!(wide.plan(&p, &me, Some(weights(1.0, 0.5))).is_some());
     let me = me_at([5.0, 0.0, 0.0]);
     let p = perception(me, vec![seen(HUMAN, [0.0, 0.0, 0.0])]);
     assert_eq!(wide.plan(&p, &me, Some(weights(0.0, 0.5))), None);
     let me = me_at([6.0, 0.0, 0.0]);
     let p = perception(me, vec![seen(HUMAN, [0.0, 0.0, 0.0])]);
-    assert!(matches!(
-        wide.plan(&p, &me, Some(weights(0.0, 0.5))),
-        Some(_)
-    ));
+    assert!(wide.plan(&p, &me, Some(weights(0.0, 0.5))).is_some());
 }
 
 #[test]

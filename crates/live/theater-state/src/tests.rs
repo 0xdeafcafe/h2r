@@ -117,7 +117,7 @@ fn defs() -> Defs {
         looks: vec![Looks {
             size: 0.1,
             material: EffectMaterial { bitmap: 0xe800_0001, image: 0, blend: 3, flags: 0, map_flags: 0 },
-            colour: 0xff_ffa0_40,
+            colour: 0xffff_a040,
         }],
     }])
 }

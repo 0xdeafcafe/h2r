@@ -225,12 +225,12 @@ pub fn f2631f0(a: i16, b: i16) -> i32 {
 /// up to `0x7fff` while the reference's byte `+0x27` is 1 or more, else clears it.
 pub fn f263670(cx: &mut AiCx, reference: u32) {
     let (countdown, o27, track) = {
-        let r = l2::prop_ref(&cx.ai, reference);
+        let r = l2::prop_ref(cx.ai, reference);
         (rd16(&r.bytes, 0x1e) as i16, r.o27() as i8, r.track())
     };
     if countdown > 0 {
         let left = (countdown as u16).wrapping_sub(1);
-        let r = l2::prop_ref_mut(&mut cx.ai, reference);
+        let r = l2::prop_ref_mut(cx.ai, reference);
         wr16(&mut r.bytes, 0x1e, left);
         if left == 0 {
             r.set_o1c(-1);
@@ -238,7 +238,7 @@ pub fn f263670(cx: &mut AiCx, reference: u32) {
     }
     let obs = perception::f25d690(cx, reference);
     {
-        let b = obs.bytes_mut(&mut cx.ai);
+        let b = obs.bytes_mut(cx.ai);
         if b[0x5e] != 0 {
             let n = rd16(b, 0x5c).wrapping_add(1);
             wr16(b, 0x5c, n);
@@ -524,17 +524,17 @@ pub async fn f263210(cx: &mut AiCx<'_>, actor: Handle) {
         if slot == NONE {
             continue;
         }
-        if !ref_live(cx, slot) || l2::prop_ref(&cx.ai, slot).track() == NONE {
+        if !ref_live(cx, slot) || l2::prop_ref(cx.ai, slot).track() == NONE {
             set_slot(cx, actor, i, NONE);
             continue;
         }
         let (object, prop, kind) = {
-            let r = l2::prop_ref(&cx.ai, slot);
+            let r = l2::prop_ref(cx.ai, slot);
             (r.object(), r.prop(), r.o18())
         };
         mark(cx, object, stamp);
-        let level = l2::prop(&cx.ai, prop).oc();
-        l2::prop_ref_mut(&mut cx.ai, slot).set_o1a(level);
+        let level = l2::prop(cx.ai, prop).oc();
+        l2::prop_ref_mut(cx.ai, slot).set_o1a(level);
         if level > 0 && l2::kind_row(kind, 0x263210).1 == 2 {
             list.push((slot, level));
         } else {
@@ -544,15 +544,15 @@ pub async fn f263210(cx: &mut AiCx<'_>, actor: Handle) {
     while chain != NONE {
         let reference = chain;
         let (state, next, object, prop, kind) = {
-            let r = l2::prop_ref(&cx.ai, reference);
+            let r = l2::prop_ref(cx.ai, reference);
             (r.o24(), r.next(), r.object(), r.prop(), r.o18())
         };
         chain = next;
         if state < 1 || !mark(cx, object, stamp) {
             continue;
         }
-        let level = l2::prop(&cx.ai, prop).oc();
-        l2::prop_ref_mut(&mut cx.ai, reference).set_o1a(level);
+        let level = l2::prop(cx.ai, prop).oc();
+        l2::prop_ref_mut(cx.ai, reference).set_o1a(level);
         if l2::kind_row(kind, 0x263210).1 != 2 || list.len() as i16 >= 50 {
             continue;
         }
@@ -570,19 +570,19 @@ pub async fn f263210(cx: &mut AiCx<'_>, actor: Handle) {
     let mut view: Eye = [0; 14];
     while next < count {
         let reference = list[next].0;
-        if l2::prop_ref(&cx.ai, reference).track() == NONE {
+        if l2::prop_ref(cx.ai, reference).track() == NONE {
             let mut made = make_track(cx);
-            l2::prop_ref_mut(&mut cx.ai, reference).set_track(made);
+            l2::prop_ref_mut(cx.ai, reference).set_track(made);
             if made == NONE && !tried {
                 if perception::f25db60(cx) {
                     made = make_track(cx);
-                    l2::prop_ref_mut(&mut cx.ai, reference).set_track(made);
+                    l2::prop_ref_mut(cx.ai, reference).set_track(made);
                 }
                 tried = true;
             }
             if made != NONE {
-                perception::init_new_track(l2::track_mut(&mut cx.ai, made));
-                let object = l2::prop_ref(&cx.ai, reference).object();
+                perception::init_new_track(l2::track_mut(cx.ai, made));
+                let object = l2::prop_ref(cx.ai, reference).object();
                 perception::f2640c0(cx, object, &mut view).await;
                 let point = [view[3], view[4], view[5]].map(f32::from_bits);
                 if perception::f2641c0(cx, actor, point, &mut eye).await {
@@ -590,7 +590,7 @@ pub async fn f263210(cx: &mut AiCx<'_>, actor: Handle) {
                 }
             }
         }
-        if l2::prop_ref(&cx.ai, reference).track() != NONE {
+        if l2::prop_ref(cx.ai, reference).track() != NONE {
             set_slot(cx, actor, kept, reference);
             kept += 1;
         }
@@ -605,9 +605,9 @@ pub async fn f263210(cx: &mut AiCx<'_>, actor: Handle) {
         cx.actor_mut(actor).set_slots_5c(slots);
     }
     for &(reference, _) in &list[next.min(count)..] {
-        if l2::prop_ref(&cx.ai, reference).track() != NONE {
+        if l2::prop_ref(cx.ai, reference).track() != NONE {
             perception::f25c780(cx, actor, reference);
-            let r = l2::prop_ref_mut(&mut cx.ai, reference);
+            let r = l2::prop_ref_mut(cx.ai, reference);
             r.set_o24(0);
             r.set_o10(0.0);
         }
@@ -652,7 +652,7 @@ pub async fn f262ba0(cx: &mut AiCx<'_>, actor: Handle) {
     while current != NONE {
         let reference = current;
         let (next, state_before) = {
-            let r = l2::prop_ref(&cx.ai, reference);
+            let r = l2::prop_ref(cx.ai, reference);
             (r.next(), r.o24())
         };
         let mut seen = false;
@@ -662,30 +662,30 @@ pub async fn f262ba0(cx: &mut AiCx<'_>, actor: Handle) {
             let a = cx.actor(actor);
             (a.o338(), a.selected(), a.o50())
         };
-        let level = l2::prop_ref(&cx.ai, reference).o0c();
+        let level = l2::prop_ref(cx.ai, reference).o0c();
         if !once && level >= floor && selected != 0 {
             seen = true;
             observed = true;
-            l2::prop_ref_mut(&mut cx.ai, reference).set_o0c(0);
+            l2::prop_ref_mut(cx.ai, reference).set_o0c(0);
             once = true;
         } else {
-            let r = l2::prop_ref_mut(&mut cx.ai, reference);
+            let r = l2::prop_ref_mut(cx.ai, reference);
             let mut level = level.wrapping_add(kind_row2(r.o18(), 0x262ba0));
             if reference == target {
                 level = level.wrapping_add(0x19);
             }
             r.set_o0c(level);
         }
-        let level = l2::prop_ref(&cx.ai, reference).o0c();
+        let level = l2::prop_ref(cx.ai, reference).o0c();
         if level > best {
             best = level;
         }
         if reference == target {
-            l2::prop_ref_mut(&mut cx.ai, reference).set_o1a(3);
+            l2::prop_ref_mut(cx.ai, reference).set_o1a(3);
             seen = true;
         }
         if seen {
-            let object = l2::prop_ref(&cx.ai, reference).object();
+            let object = l2::prop_ref(cx.ai, reference).object();
             perception::f2640c0(cx, object, &mut view).await;
             let point = [view[3], view[4], view[5]].map(f32::from_bits);
             if !perception::f2641c0(cx, actor, point, &mut eye).await {
@@ -697,7 +697,7 @@ pub async fn f262ba0(cx: &mut AiCx<'_>, actor: Handle) {
         step(cx, actor, reference, target).await;
         // The state changed: the reference is scored again.
         let (state, track) = {
-            let r = l2::prop_ref(&cx.ai, reference);
+            let r = l2::prop_ref(cx.ai, reference);
             (r.o24(), r.track())
         };
         if state != state_before && track != NONE {
@@ -707,8 +707,8 @@ pub async fn f262ba0(cx: &mut AiCx<'_>, actor: Handle) {
         if seen {
             f264330(cx, actor, reference, &eye, Some(&view), false).await;
         }
-        let noted = rd8(perception::f25d690(cx, reference).bytes(&cx.ai), 0x68) != 0;
-        if noted && l2::prop_ref(&cx.ai, reference).o24() >= 1 {
+        let noted = rd8(perception::f25d690(cx, reference).bytes(cx.ai), 0x68) != 0;
+        if noted && l2::prop_ref(cx.ai, reference).o24() >= 1 {
             perception::f25ac00(cx, reference, actor).await;
         }
         current = next;
@@ -740,28 +740,28 @@ pub async fn f262ba0(cx: &mut AiCx<'_>, actor: Handle) {
 /// `262ba0`'s switch on the reference's state (a jump table at `0x2631dc`; any state past 4 does nothing).
 async fn step(cx: &mut AiCx<'_>, actor: Handle, reference: u32, target: u32) {
     let (state, prop, kind, o26, o27, track) = {
-        let r = l2::prop_ref(&cx.ai, reference);
+        let r = l2::prop_ref(cx.ai, reference);
         (r.o24(), r.prop(), r.o18(), r.o26() as i8, r.o27(), r.track())
     };
     match state {
         0 => {
-            if l2::prop(&cx.ai, prop).o4() == 1 && l2::kind_row(kind, 0x262ba0).0 == 0 {
+            if l2::prop(cx.ai, prop).o4() == 1 && l2::kind_row(kind, 0x262ba0).0 == 0 {
                 perception::f25c230(cx, actor, reference, 0).await;
-                l2::prop_ref_mut(&mut cx.ai, reference).set_o10(ONE);
+                l2::prop_ref_mut(cx.ai, reference).set_o10(ONE);
             } else if o26 <= 0 {
-                l2::prop_ref_mut(&mut cx.ai, reference).set_o10(0.0);
+                l2::prop_ref_mut(cx.ai, reference).set_o10(0.0);
             } else if tick_rate(cx, actor, reference, o26).await {
                 perception::f25c230(cx, actor, reference, 0).await;
                 if (o27 as i8) < 1 && perception::f25da40(cx, reference) {
                     perception::f25c860(cx, reference).await;
                 }
-                l2::prop_ref_mut(&mut cx.ai, reference).set_o10(ONE);
+                l2::prop_ref_mut(cx.ai, reference).set_o10(ONE);
             }
         }
         4 => {
             if o27 == 0 {
                 perception::f25c860(cx, reference).await;
-                l2::prop_ref_mut(&mut cx.ai, reference).set_o10(0.0);
+                l2::prop_ref_mut(cx.ai, reference).set_o10(0.0);
             } else if tick_rate(cx, actor, reference, o26).await {
                 perception::f25c230(cx, actor, reference, -1).await;
             }
@@ -772,12 +772,12 @@ async fn step(cx: &mut AiCx<'_>, actor: Handle, reference: u32, target: u32) {
             } else if o27 as i8 > 0 {
                 perception::f25c230(cx, actor, reference, -1).await;
             } else {
-                let object = l2::prop_ref(&cx.ai, reference).object();
+                let object = l2::prop_ref(cx.ai, reference).object();
                 let here = x::obj::fb9dd0(cx, object).await;
                 let lost = match (track != NONE).then(|| rd16(l2::tb(cx, track), 0xa0)).filter(|&w| w != 0) {
                     Some(_) => {
                         let obs = perception::f25d690(cx, reference);
-                        let b = obs.bytes(&cx.ai);
+                        let b = obs.bytes(cx.ai);
                         let dy = rdf(b, 8) - here[1];
                         let dx = rdf(b, 4) - here[0];
                         dy * dy + dx * dx > ONE
@@ -793,7 +793,7 @@ async fn step(cx: &mut AiCx<'_>, actor: Handle, reference: u32, target: u32) {
             if o27 == 0 && perception::f25d610(cx, reference) {
                 if perception::f25da40(cx, reference) {
                     let block = perception::f25d740(cx, reference);
-                    l2::prop_ref_mut(&mut cx.ai, reference).set_o24(2);
+                    l2::prop_ref_mut(cx.ai, reference).set_o24(2);
                     if let Some(t) = block {
                         let ticks = l2::ticks(cx, GRACE);
                         wr16(l2::tb(cx, t), 0xa0, ticks as u16);
@@ -830,7 +830,7 @@ async fn step(cx: &mut AiCx<'_>, actor: Handle, reference: u32, target: u32) {
                 }
             }
             if o27 as i8 > 0 {
-                let r = l2::prop_ref_mut(&mut cx.ai, reference);
+                let r = l2::prop_ref_mut(cx.ai, reference);
                 r.set_o24(4);
                 r.set_o10(0.0);
             } else if let Some(t) = block {
@@ -861,7 +861,7 @@ fn g8_block(cx: &mut AiCx, track: u32, at: usize) -> u8 {
 /// observation pass this tick (`2683f0`); whether it reached 1.
 async fn tick_rate(cx: &mut AiCx<'_>, actor: Handle, reference: u32, mode: i8) -> bool {
     let rate = x::ai::f2683f0(cx, reference, actor, i16::from(mode)).await;
-    let r = l2::prop_ref_mut(&mut cx.ai, reference);
+    let r = l2::prop_ref_mut(cx.ai, reference);
     let total = r.o10() + rate;
     r.set_o10(total);
     !(total < ONE)
@@ -873,7 +873,7 @@ async fn tick_rate(cx: &mut AiCx<'_>, actor: Handle, reference: u32, mode: i8) -
 pub async fn f264210(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
     let obs = perception::f25d690(cx, reference);
     let point = {
-        let b = obs.bytes(&cx.ai);
+        let b = obs.bytes(cx.ai);
         [rdf(b, 4), rdf(b, 8), rdf(b, 12)]
     };
     let mut eye: Eye = [0; 14];

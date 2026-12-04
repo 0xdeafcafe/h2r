@@ -383,9 +383,9 @@ pub async fn f26f990(cx: &mut AiCx<'_>, handle: u32, unit: u32, step: f32, to: u
             len = 0.0;
         } else {
             let inverse = ONE / len;
-            dx = inverse * dx;
-            dy = inverse * dy;
-            dz = inverse * dz;
+            dx *= inverse;
+            dy *= inverse;
+            dz *= inverse;
         }
         let along = x.add(
             x.add(x.mul(ld(dz), ld(word(record, 0x50))), x.mul(ld(dy), ld(word(record, 0x4c)))),

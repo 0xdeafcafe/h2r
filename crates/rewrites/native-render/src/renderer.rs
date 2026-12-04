@@ -186,7 +186,9 @@ impl Renderer {
     /// A draw that is not stereo: after [`EYES_GRACE_DRAWS`] of them (the
     /// headset stopped, not a menu's pause) the eyes' targets and the
     /// scope's scratch set are freed, with the clouds' and the stereo
-    /// layers' textures in them.
+    /// layers' textures in them. The draw does the same by field (`gpu`
+    /// borrows `self.ctx`); the tests drive it through here.
+    #[cfg(test)]
     fn release_eyes(&mut self) {
         self.flat_draws += 1;
         if self.flat_draws > EYES_GRACE_DRAWS && (self.eyes.is_some() || self.scope.is_some()) {

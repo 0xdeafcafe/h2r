@@ -58,18 +58,18 @@ fn clump_handles(cx: &AiCx) -> Vec<Handle> {
 /// `26b630` (stack 0 a clump, stack 1 and 2 the callback's other words; `ax`): the clump's count of actors (`+0x3e`) is
 /// cleared; the answer is `0xffff`.
 pub fn f26b630(cx: &mut AiCx, clump: u32) -> u16 {
-    l2::clump_mut(&mut cx.ai, clump).set_actors(0);
+    l2::clump_mut(cx.ai, clump).set_actors(0);
     0xffff
 }
 
 /// `26b660` (stack 0 a clump, stack 1 and 2 the callback's other words; `ax`): a clump whose stamp (`+0x28`) is more
 /// than thirty seconds old has its byte `+0x30` cleared and answers 0; any other answers `0xffff`.
 pub fn f26b660(cx: &mut AiCx, clump: u32) -> u16 {
-    let stamp = l2::clump(&cx.ai, clump).o28();
+    let stamp = l2::clump(cx.ai, clump).o28();
     let age = cx.tick.tick.wrapping_sub(stamp) as i32 as f32 * cx.tick.dt;
     // `[0x45dcfc]` is 30.0.
     if age > f32::from_bits(0x41f0_0000) {
-        l2::clump_mut(&mut cx.ai, clump).set_o30(0);
+        l2::clump_mut(cx.ai, clump).set_o30(0);
         0
     } else {
         0xffff
@@ -107,16 +107,16 @@ pub fn f26b750(cx: &mut AiCx, block: u32) -> u32 {
 pub fn f26b770(cx: &mut AiCx, clump: u32) {
     if clump != NONE {
         let tick = cx.tick.tick;
-        l2::clump_mut(&mut cx.ai, clump).set_o40(tick);
+        l2::clump_mut(cx.ai, clump).set_o40(tick);
     }
 }
 
 /// `26b8a0` (`ecx` a prop, `ebx` a holder word): whether one of the prop's references (the chain at its `+0x18`, each
 /// next at `+0x34`) is in state 1 or 2 and is held by something other than the word (its `+4`).
 pub fn f26b8a0(cx: &AiCx, prop: u32, holder: u32) -> bool {
-    let mut at = l2::prop(&cx.ai, prop).first_ref();
+    let mut at = l2::prop(cx.ai, prop).first_ref();
     while at != NONE {
-        let r = l2::prop_ref(&cx.ai, at);
+        let r = l2::prop_ref(cx.ai, at);
         let next = r.next_of_prop();
         if (1..=2).contains(&r.o24()) && r.actor() != holder {
             return true;
@@ -134,7 +134,7 @@ pub async fn f26b900(cx: &mut AiCx<'_>, prop: u32, holder: u32, clump: u32) -> b
     if f26b8a0(cx, prop, holder) {
         return true;
     }
-    let own = x::game::f20f040(cx, i32::from(l2::clump(&cx.ai, clump).team()) as u32).await;
+    let own = x::game::f20f040(cx, i32::from(l2::clump(cx.ai, clump).team()) as u32).await;
     if cx.ai.globals.enabled() == 0 {
         return false;
     }
@@ -142,11 +142,11 @@ pub async fn f26b900(cx: &mut AiCx<'_>, prop: u32, holder: u32, clump: u32) -> b
         if h.raw() == clump {
             continue;
         }
-        let team = u32::from(l2::clump(&cx.ai, h.raw()).team() as u16);
+        let team = u32::from(l2::clump(cx.ai, h.raw()).team() as u16);
         if x::game::f20f040(cx, team).await != own {
             continue;
         }
-        let object = l2::prop(&cx.ai, prop).object();
+        let object = l2::prop(cx.ai, prop).object();
         let found = crate::perception::f26b230(cx, h.raw(), object);
         if found != NONE && f26b8a0(cx, found, NONE) {
             return true;
@@ -171,7 +171,7 @@ pub async fn f26ba40(cx: &mut AiCx<'_>, clump: u32, holder: u32, prop: u32) -> b
 /// `26b900` not finding the prop held. Else no player's slot has been noticed within the last second (its `+0xc`
 /// against the tick rate) and none of the clump's actors holds a prop reference in state 1 or 2 (its `+0x338`).
 pub async fn f26ba60(cx: &mut AiCx<'_>, prop: u32, holder: u32, clump: u32) -> bool {
-    let p = l2::prop(&cx.ai, prop);
+    let p = l2::prop(cx.ai, prop);
     if p.o34() != 0 {
         return false;
     }
@@ -182,7 +182,7 @@ pub async fn f26ba60(cx: &mut AiCx<'_>, prop: u32, holder: u32, clump: u32) -> b
     if clump == NONE {
         return false;
     }
-    let team = l2::clump(&cx.ai, clump).team();
+    let team = l2::clump(cx.ai, clump).team();
     let apart = if team == -1 {
         true
     } else {
@@ -217,12 +217,12 @@ pub async fn f26ba60(cx: &mut AiCx<'_>, prop: u32, holder: u32, clump: u32) -> b
     if !quiet {
         return false;
     }
-    let mut at = l2::clump(&cx.ai, clump).first_actor();
+    let mut at = l2::clump(cx.ai, clump).first_actor();
     while at != NONE {
         let a = cx.actor(Handle::from_raw(at));
         let next = a.next_in_clump();
         let held = a.o338();
-        if held != NONE && (1..=2).contains(&l2::prop_ref(&cx.ai, held).o24()) {
+        if held != NONE && (1..=2).contains(&l2::prop_ref(cx.ai, held).o24()) {
             return false;
         }
         at = next;
@@ -234,17 +234,17 @@ pub async fn f26ba60(cx: &mut AiCx<'_>, prop: u32, holder: u32, clump: u32) -> b
 /// sums of the words at `+0x10` and at `+0x3e` (this clump's own among them); 1 when a fifth of the first is above the
 /// second, else 0 when four fifths of it is, else 2. While the AI is off nothing is summed.
 pub async fn f26bc60(cx: &mut AiCx<'_>, clump: u32) -> u32 {
-    let own = x::game::f20f040(cx, i32::from(l2::clump(&cx.ai, clump).team()) as u32).await;
+    let own = x::game::f20f040(cx, i32::from(l2::clump(cx.ai, clump).team()) as u32).await;
     let (mut a, mut b) = (0.0f32, 0.0f32);
     if cx.ai.globals.enabled() != 0 {
         for h in clump_handles(cx) {
-            let c = l2::clump(&cx.ai, h.raw());
+            let c = l2::clump(cx.ai, h.raw());
             let (team, o10, actors) = (u32::from(c.team() as u16), c.count(), c.actors());
             if x::game::f20f040(cx, team).await != own {
                 continue;
             }
-            a = f32::from(o10) + a;
-            b = f32::from(actors) + b;
+            a += f32::from(o10);
+            b += f32::from(actors);
         }
     }
     // `[0x45dc5c]` is 0.2 and `[0x44ae88]` is 0.8.
@@ -260,7 +260,7 @@ pub async fn f26bc60(cx: &mut AiCx<'_>, clump: u32) -> u32 {
 /// `26bda0` (`eax` a clump, stack 0 a pointer to the iterator block): the block's `+4` takes the clump's first actor
 /// (`+0x18`).
 pub fn f26bda0(cx: &AiCx, clump: u32, chain: &mut Chain) {
-    chain[1] = l2::clump(&cx.ai, clump).first_actor();
+    chain[1] = l2::clump(cx.ai, clump).first_actor();
 }
 
 /// `26bdd0` (`edx` the iterator block; the actor's record or 0): the next actor of the chain, none at the end: the block's
@@ -289,7 +289,7 @@ pub fn f26be30(cx: &AiCx, chain: &mut Chain) -> Option<u32> {
         return None;
     }
     chain[0] = at;
-    chain[1] = l2::prop_ref(&cx.ai, at).next();
+    chain[1] = l2::prop_ref(cx.ai, at).next();
     Some(at)
 }
 

@@ -10,7 +10,7 @@ impl GuestRead for Counted {
     fn read_u32(&self, addr: u32) -> Option<u32> {
         assert_eq!(addr & 3, 0, "an unaligned word read");
         self.0.set(self.0.get() + 1);
-        (addr < 0x1000).then_some((addr / 4 & 0xff) * 0x0101_0101)
+        (addr < 0x1000).then_some(((addr / 4) & 0xff) * 0x0101_0101)
     }
 }
 

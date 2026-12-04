@@ -148,12 +148,7 @@ fn set_velocity_frame(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
 /// seconds clamped to `0..=5` (`comiss`: a NaN and a negative zero stay),
 /// times the tick rate, `fistp`, added to the tick.
 fn disable_adhesion(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
-    let mut seconds = f32::from_bits(args[0].0);
-    if 0.0 > seconds {
-        seconds = 0.0;
-    } else if seconds > ADHESION_LIMIT {
-        seconds = ADHESION_LIMIT;
-    }
+    let seconds = f32::from_bits(args[0].0).clamp(0.0, ADHESION_LIMIT);
     let rate = f32::from(h.ticks_per_second()?);
     let now = h.game_time()?;
     h.set_adhesion_until(fistp(rate * seconds).wrapping_add(now))?;

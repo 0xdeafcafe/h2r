@@ -137,7 +137,7 @@ fn the_element_matches_the_lifted_142360() {
     let mut rng = Rng(0x0142_3600_5eed_0002);
     for n in 0..400 {
         let m = rng.rotation();
-        let mut frame = vec![0u32; 13];
+        let mut frame = [0u32; 13];
         frame[0] = f32::from_bits(0x3f80_0000 + (rng.next() % 1000)).to_bits();
         for (i, v) in m.iter().enumerate() {
             frame[1 + i] = v.to_bits();

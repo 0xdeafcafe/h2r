@@ -86,7 +86,6 @@ use addr as a;
 /// The globals the input reads.
 mod at {
     pub const OBJECTS: u32 = 0x004e_0300;
-    pub const TAG_ENTRIES: u32 = 0x004e_3b44;
     pub const UNITS: u32 = 0x0051_e9b8;
     pub const CLOCK: u32 = 0x0051_e9c4;
     pub const ZERO_VECTOR: u32 = 0x0046_87a4;

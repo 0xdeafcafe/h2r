@@ -387,6 +387,9 @@ pub trait Target {
     fn float(&mut self, op: FBin, ty: Ty, a: Self::Val, b: Self::Val) -> Self::Val;
     fn sqrt(&mut self, ty: Ty, a: Self::Val) -> Self::Val;
     fn promote(&mut self, a: Self::Val) -> Self::Val;
+    /// An integer converted to the float type `to` (cvtsi2sd and kin): an
+    /// emitted instruction, so it takes the builder.
+    #[allow(clippy::wrong_self_convention)]
     fn from_int(&mut self, to: Ty, a: Self::Val) -> Self::Val;
     fn fcmp(&mut self, op: FCmp, ty: Ty, a: Self::Val, b: Self::Val) -> Self::Val;
     fn select(&mut self, ty: Ty, c: Self::Val, a: Self::Val, b: Self::Val) -> Self::Val;

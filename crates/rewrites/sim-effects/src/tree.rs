@@ -10,6 +10,7 @@
 
 use guest_layout::object::header;
 use sim_objects::{ObjectCore, ObjectTable};
+#[cfg(test)]
 use sim_world::Handle;
 
 use crate::table::NONE;

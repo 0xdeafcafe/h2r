@@ -189,6 +189,28 @@ pub fn rep_movsd<H: crate::damage::guest::GuestMem + ?Sized>(
     (edi, esi)
 }
 
+/// `adc`: `a + b + CF`.
+pub fn adc(a: u32, b: u32, old: Fl, bits: u32) -> (u32, Fl) {
+    let (a, b) = (a & mask(bits), b & mask(bits));
+    let wide = u64::from(a) + u64::from(b) + u64::from(old.cf);
+    let r = wide as u32 & mask(bits);
+    let of = sign(a, bits) == sign(b, bits) && sign(r, bits) != sign(a, bits);
+    result(r, bits, wide >> bits != 0, of)
+}
+
+/// `sbb`: `a - b - CF`.
+pub fn sbb(a: u32, b: u32, old: Fl, bits: u32) -> (u32, Fl) {
+    let (a, b) = (a & mask(bits), b & mask(bits));
+    let r = a.wrapping_sub(b).wrapping_sub(u32::from(old.cf)) & mask(bits);
+    let of = sign(a, bits) != sign(b, bits) && sign(r, bits) != sign(a, bits);
+    result(r, bits, u64::from(a) < u64::from(b) + u64::from(old.cf), of)
+}
+
+/// `not`.
+pub fn not(a: u32, bits: u32) -> u32 {
+    !a & mask(bits)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -198,7 +220,7 @@ mod tests {
         let (_, f) = sub(1, 2, 32);
         assert!(f.cf && f.sf && !f.zf && f.jl() && f.jbe() && !f.ja());
         let (_, f) = sub(0x80, 1, 8);
-        assert!(f.of && !f.sf && f.jg() == false && f.jl());
+        assert!(f.of && !f.sf && !f.jg() && f.jl());
         let (_, f) = sub(5, 5, 32);
         assert!(f.zf && f.jle() && f.jge());
     }
@@ -221,26 +243,4 @@ mod tests {
         let (r, f) = inc(0xff, 8, Fl { cf: true, ..Fl::default() });
         assert_eq!((r, f.cf, f.zf), (0, true, true));
     }
-}
-
-/// `adc`: `a + b + CF`.
-pub fn adc(a: u32, b: u32, old: Fl, bits: u32) -> (u32, Fl) {
-    let (a, b) = (a & mask(bits), b & mask(bits));
-    let wide = u64::from(a) + u64::from(b) + u64::from(old.cf);
-    let r = wide as u32 & mask(bits);
-    let of = sign(a, bits) == sign(b, bits) && sign(r, bits) != sign(a, bits);
-    result(r, bits, wide >> bits != 0, of)
-}
-
-/// `sbb`: `a - b - CF`.
-pub fn sbb(a: u32, b: u32, old: Fl, bits: u32) -> (u32, Fl) {
-    let (a, b) = (a & mask(bits), b & mask(bits));
-    let r = a.wrapping_sub(b).wrapping_sub(u32::from(old.cf)) & mask(bits);
-    let of = sign(a, bits) != sign(b, bits) && sign(r, bits) != sign(a, bits);
-    result(r, bits, u64::from(a) < u64::from(b) + u64::from(old.cf), of)
-}
-
-/// `not`.
-pub fn not(a: u32, bits: u32) -> u32 {
-    !a & mask(bits)
 }

@@ -82,7 +82,7 @@ mod tests {
         )
         .unwrap();
         // Its own datum is itself; nothing else is named.
-        assert_eq!(built.tag.references(), [k.clone()]);
+        assert_eq!(built.tag.references(), std::slice::from_ref(&k));
         assert!(built.templates.is_empty());
 
         let dir = tempfile::tempdir().unwrap();

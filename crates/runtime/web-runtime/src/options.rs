@@ -241,7 +241,7 @@ mod tests {
             "live=ftp://x".to_owned(),
             "live=https://x".to_owned(),
             "live_accounts=5b5d".to_owned(),
-            format!("live=https://x live_seed=ab"),
+            "live=https://x live_seed=ab".to_string(),
             format!("live=https://x live_seed={seed} live_accounts=5"),
         ] {
             assert!(Options::parse(&bad).is_err(), "{bad}");

@@ -549,8 +549,7 @@ pub fn command_thread_new(cx: &Cx, script: u32) -> Result<u32, EntryError> {
         refresh(m)?;
         let mut e = GuestEngine::new(m)?;
         let made = with(|r| r.vm.create_command_thread(&mut e, script as u16))
-            .map(|made| made.unwrap_or_else(|er| panic!("hs_runtime: command thread: {er}")))
-            .flatten();
+            .and_then(|made| made.unwrap_or_else(|er| panic!("hs_runtime: command thread: {er}")));
         e.finish(made)?;
         let Some(slot) = made else { return Ok(u32::MAX) };
         with(|r| -> Result<u32, MemFault> {
@@ -818,7 +817,7 @@ async fn sound_and_resume(
 fn cell_address(m: &dyn GuestMemory, word: u16) -> Result<Option<u32>, MemFault> {
     let index = i32::from(word & 0x7fff) + if word & 0x8000 != 0 { 0 } else { EXTERNALS as i32 };
     let cells = DatumArray::at(m.u32(GLOBALS)?);
-    Ok(cells.get_absolute(m, index)?)
+    cells.get_absolute(m, index)
 }
 
 fn store_cell(m: &mut dyn GuestMemory, at: u32, ty: HsType, value: Cell) -> Result<(), MemFault> {

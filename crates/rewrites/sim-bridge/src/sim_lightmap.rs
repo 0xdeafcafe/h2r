@@ -105,7 +105,7 @@ fn install_record(b: &mut Builder) {
             };
             let object = site.object(cpu);
             if let Some(fill) = Fill::new(&*mem, object, cpu.eax)? {
-                lightmap::tick_sample(cpu, &mut *mem, entry, fill)?;
+                lightmap::tick_sample(cpu, &mut mem, entry, fill)?;
             }
             Ok(TransferAbi::ret(ret))
         })

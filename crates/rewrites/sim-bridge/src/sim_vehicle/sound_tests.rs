@@ -113,7 +113,7 @@ fn answers(v: &[(u32, Option<(u32, u32)>)]) -> &'static [Answer] {
 }
 
 fn check(s: &Snd, what: &str) -> bool {
-    let t = (STACK - FRAME_BYTES) as u32;
+    let t = STACK - FRAME_BYTES;
     let l = |o: u32| t + o;
     let mut w = Writes::new();
     put(&mut w, points::OBJECTS.base, ARRAY);

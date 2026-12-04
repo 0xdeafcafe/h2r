@@ -181,7 +181,7 @@ mod tests {
         let mut prev = friction_gain(0.0);
         for i in 1..=300 {
             let g = friction_gain(cone * i as f32 / 200.0);
-            assert!(g <= 1.0 && g >= 0.55 - 1e-6, "{g}");
+            assert!((0.55 - 1e-6..=1.0).contains(&g), "{g}");
             assert!(g >= prev - 1e-6 && g - prev < 0.02, "continuous and rising: {prev} -> {g}");
             prev = g;
         }

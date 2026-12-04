@@ -473,7 +473,7 @@ impl Phantoms {
         let mut given = 0;
         for slot in slots {
             if self
-                .supply(cx.clone(), slot, scratch, |sample| build(sample))
+                .supply(cx.clone(), slot, scratch, &mut build)
                 .await?
             {
                 given += 1;

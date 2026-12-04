@@ -85,7 +85,7 @@ pub struct Plan {
 /// (disc: campaign in level order, then multiplayer by name; CE: by name).
 pub fn plan(disc: Vec<Source>, ce: Vec<Source>) -> Plan {
     let mut sources = disc;
-    sources.sort_by_key(|s| order_key(s));
+    sources.sort_by_key(order_key);
     let mut ce = ce;
     ce.sort_by(|a, b| a.stem.cmp(&b.stem));
     let mut skipped = Vec::new();

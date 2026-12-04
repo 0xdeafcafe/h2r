@@ -34,7 +34,7 @@ use wgpu::util::DeviceExt;
 
 use crate::particle_set::{self, SpriteBitmap};
 use crate::program::ViewInputs;
-use crate::ribbon_draw::{self, PLATE_BLEND, PLATE_STRIDE, QUAD_STRIDE, RIBBON_STRIDE, RibbonDraw};
+use crate::ribbon_draw::{self, PLATE_BLEND, PLATE_STRIDE, RIBBON_STRIDE, RibbonDraw};
 use crate::weather_scene::{self, Placed};
 use crate::stage::{FrameOp, Stage, StageWork};
 

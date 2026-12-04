@@ -247,7 +247,7 @@ pub(crate) fn advance(c: &AimConstants, r: &Profile, t: f32, v: f32, p: f32) -> 
         if t > 0.0 {
             if r.dur2 > 0.0 {
                 let d = if t > r.dur2 { r.dur2 } else { t };
-                at = (d * speed) + at;
+                at += d * speed;
                 t -= d;
             }
             if t > 0.0 {

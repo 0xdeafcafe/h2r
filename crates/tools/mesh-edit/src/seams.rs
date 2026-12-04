@@ -300,9 +300,8 @@ fn topology(soup: &Soup, tol: &Tolerances) -> Topology {
         let mut p = tri.map(id);
         let collapsed = p[0] == p[1] || p[1] == p[2] || p[0] == p[2];
         p.sort_unstable();
-        if collapsed || soup.area(t as u32) <= tol.weld * tol.weld {
-            degenerate[t] = true;
-        } else if seen.insert(p, t as u32).is_some() {
+        // A collapsed or tiny triangle, or a second copy of one already seen.
+        if collapsed || soup.area(t as u32) <= tol.weld * tol.weld || seen.insert(p, t as u32).is_some() {
             degenerate[t] = true;
         }
     }
@@ -404,7 +403,7 @@ pub fn analyse(soup: &Soup, tol: &Tolerances) -> Vec<Finding> {
     open_edges(soup, &topo, tol, &mut out);
     joints(soup, &topo, tol, &mut out);
     bleed(soup, &topo, tol, &mut out);
-    out.sort_by(|a, b| (a.kind, a.triangle).cmp(&(b.kind, b.triangle)));
+    out.sort_by_key(|a| (a.kind, a.triangle));
     out
 }
 
@@ -574,7 +573,7 @@ fn joints(soup: &Soup, topo: &Topology, tol: &Tolerances, out: &mut Vec<Finding>
     }
 }
 
-fn find(parent: &mut Vec<u32>, x: u32) -> u32 {
+fn find(parent: &mut [u32], x: u32) -> u32 {
     let mut r = x;
     while parent[r as usize] != r {
         r = parent[r as usize];

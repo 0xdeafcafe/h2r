@@ -776,6 +776,8 @@ impl Ai {
         block!(swarm_globals, at::SWARM_GLOBALS);
         block!(flock_globals, at::FLOCK_GLOBALS);
         block!(script_globals, at::SCRIPT_GLOBALS);
+        // The macro counts on past the last block.
+        let _ = block_index;
         // The spawners: five records in one block, read as one span when the memory allows it,
         // else a record at a time.
         let spawners = g.pointer(at::SWARM_SPAWNERS)?;

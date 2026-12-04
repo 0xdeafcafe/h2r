@@ -561,7 +561,7 @@ impl Val {
     }
 
     fn from_pairs(mut pairs: Vec<(Base, Si)>, deps: Deps) -> Val {
-        pairs.sort_by(|a, b| a.0.cmp(&b.0));
+        pairs.sort_by_key(|a| a.0);
         let mut out: Vec<(Base, Si)> = Vec::with_capacity(pairs.len());
         for (b, s) in pairs {
             match out.last_mut() {

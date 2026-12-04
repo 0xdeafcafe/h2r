@@ -40,9 +40,7 @@ pub fn camera_kind(m: &dyn GuestMemory, user: u32) -> Result<u32, MemFault> {
         }
         KIND_ONE => 1,
         KIND_TWO => 2,
-        KIND_TWO_GATED => {
-            if m.u8(KIND_TWO_GATE)? != 0 { 2 } else { 3 }
-        }
+        KIND_TWO_GATED if m.u8(KIND_TWO_GATE)? != 0 => 2,
         _ => 3,
     })
 }

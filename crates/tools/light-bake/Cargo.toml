@@ -17,3 +17,6 @@ bytemuck = { version = "1", features = ["derive"] }
 wgpu = "30"
 # The headless device the tracer's test and `h2 lighting rays` run on.
 gfx = { path = "../../platform/gfx" }
+
+[lints]
+workspace = true

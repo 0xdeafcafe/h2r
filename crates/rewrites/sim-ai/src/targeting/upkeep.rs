@@ -168,7 +168,7 @@ fn clear(cx: &mut AiCx, actor: Handle) {
 fn held_point(cx: &mut AiCx, actor: Handle) -> Option<[f32; 3]> {
     let reference = cx.actor(actor).o338();
     match perception::f25d700(cx, reference) {
-        Some(t) => Some(rd_vec(l2::track_block(l2::track(&cx.ai, t)), 0x2c)),
+        Some(t) => Some(rd_vec(l2::track_block(l2::track(cx.ai, t)), 0x2c)),
         None => {
             crate::gap!((), "the target's track is gone for a state above 6", 0x267f24u32);
             None
@@ -187,13 +187,13 @@ async fn look(cx: &mut AiCx<'_>, actor: Handle) {
         clumps::queries::f26be00(cx, actor.raw(), &mut chain);
         while let Some(reference) = clumps::queries::f26be30(cx, &mut chain) {
             let (prop, object) = {
-                let r = l2::prop_ref(&cx.ai, reference);
+                let r = l2::prop_ref(cx.ai, reference);
                 (r.prop(), r.object())
             };
             let obs = perception::f25d690(cx, reference);
-            let block = obs.bytes(&cx.ai).to_vec();
+            let block = obs.bytes(cx.ai).to_vec();
             let (hostile, o22, asking) = {
-                let p = l2::prop(&cx.ai, prop);
+                let p = l2::prop(cx.ai, prop);
                 (p.o23(), p.o22(), p.o25())
             };
             if hostile != 0 || rd8(&block, 0x5e) != 0 || o22 != 0 || (asking == 0 && rd32(&block, 0x3c) != NONE) {

@@ -24,7 +24,6 @@ use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
 
 use crate::callout::Callout;
-use crate::damage::guest::GuestMem;
 use crate::x80::f32_from_f80;
 use crate::xmm::Xmm;
 
@@ -83,7 +82,7 @@ pub async fn state3_step<H: Callout>(h: &mut H, entry: u32, object: u32) -> u8 {
     h.enter(a.wrapping_sub(4));
     let l = move |o: u32| a.wrapping_add(o);
     let mut x = Xmm::new();
-    let (mut eax, mut ecx, mut edx, mut esi, mut edi);
+    let (mut eax, mut ecx, mut edx, mut esi, edi);
     let mut ebp = object;
     let mut res = 0u8;
 
@@ -236,7 +235,7 @@ pub async fn state3_step<H: Callout>(h: &mut H, entry: u32, object: u32) -> u8 {
     x.r[6] = h.f32_at(l(0x28));  // e1229
     eax = ebp.wrapping_add(ebp.wrapping_mul(2));  // e122f
     ebp = h.read_u32(edi.wrapping_add(0x74));  // e1233
-    eax = eax << 5;  // e1236
+    eax <<= 5;  // e1236
     h.write_u32(l(0x2c), ecx);  // e1239
     ecx = h.read_u32(edi.wrapping_add(0x70));  // e123d
     x.r[5] = h.f32_at(l(0x2c));  // e1240
@@ -413,7 +412,7 @@ pub async fn state3_step<H: Callout>(h: &mut H, entry: u32, object: u32) -> u8 {
     x.r[6] = h.f32_at(l(0x34));  // e14d1
     x.r[4] = 0.0;  // e14d7
     ecx = h.read_u32(l(0x10));  // e14da
-    edi = edi;  // e14de
+    // e14de: mov edi, edi
             }
             first_pass = false;
     edx = h.read_u32(edi.wrapping_add(0x70));  // e14e0

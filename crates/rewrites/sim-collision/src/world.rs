@@ -875,6 +875,25 @@ impl CollisionWorld {
     }
 }
 
+/// Bumped when the collision BSPs in guest memory may have changed: map
+/// load, structure switch, snapshot load.
+pub static EPOCH: Epoch = Epoch::new();
+
+/// The process-wide collision world.
+pub static WORLD: std::sync::LazyLock<CollisionWorld> =
+    std::sync::LazyLock::new(|| CollisionWorld::with_shared_store(&EPOCH));
+
+/// Drop every decoded BSP.
+pub fn invalidate() {
+    EPOCH.bump();
+    WORLD.clear();
+}
+
+/// The process-wide world's counters.
+pub fn stats() -> Stats {
+    WORLD.stats()
+}
+
 #[cfg(test)]
 mod gate_tests {
     use super::*;
@@ -898,23 +917,4 @@ mod gate_tests {
         assert_eq!((v.matched, v.mismatched, v.exits_matched), (2, 1, 1));
         assert_eq!(v.first_mismatch.as_deref(), Some("ECX"));
     }
-}
-
-/// Bumped when the collision BSPs in guest memory may have changed: map
-/// load, structure switch, snapshot load.
-pub static EPOCH: Epoch = Epoch::new();
-
-/// The process-wide collision world.
-pub static WORLD: std::sync::LazyLock<CollisionWorld> =
-    std::sync::LazyLock::new(|| CollisionWorld::with_shared_store(&EPOCH));
-
-/// Drop every decoded BSP.
-pub fn invalidate() {
-    EPOCH.bump();
-    WORLD.clear();
-}
-
-/// The process-wide world's counters.
-pub fn stats() -> Stats {
-    WORLD.stats()
 }

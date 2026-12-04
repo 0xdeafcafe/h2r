@@ -340,7 +340,8 @@ fn install_events(b: &mut Builder) {
 
 /// Install `table`'s bodies under `label`, each call admitted only inside
 /// the table's float environment (else the original runs), for a table
-/// that is not the object update's (`crate::sim_sound`).
+/// that is not the object update's; the tests install their own tables.
+#[cfg(test)]
 pub(crate) fn install_table(
     b: &mut Builder,
     table: &'static Table,

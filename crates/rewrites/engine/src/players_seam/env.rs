@@ -128,48 +128,6 @@ pub fn entity_flags(m: &mut dyn GuestMemory, entity: u32, flags: u32) -> Result<
     m.set_u32(at, word | flags)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use guest_layout::testing::FakeGuest;
-
-    const N: u32 = 0x0070_0000;
-    const T: u32 = 0x0071_0000;
-    const U: u32 = 0x0072_0000;
-    const WORD: u32 = T + 0x2098 + (5 << 5) + 0x20;
-
-    /// A network session of mode `mode` whose slot 5 is in use.
-    fn guest(mode: u32) -> FakeGuest {
-        let mut g = FakeGuest::new();
-        g.map(NETWORK & !0xfff, 0x1000).map(N, 0x1000).map(T, 0x4000).map(U, 0x1000);
-        g.put_u32(NETWORK, N).put_u32(N + 8, mode).put_u32(N + 4, T).put_u32(T + 0x20a4, U);
-        g.put_u8(U + 5 * 8 + 0x44, 4);
-        g
-    }
-
-    /// A used slot of a mode 4 session takes the flags, ORed in.
-    #[test]
-    fn entity_flags_or_into_a_used_slot() {
-        let mut g = guest(4);
-        g.put_u32(WORD, 0x1);
-        entity_flags(&mut g, 0xabc0_0000 | 5, 0x100).unwrap();
-        assert_eq!(g.u32(WORD).unwrap(), 0x101);
-    }
-
-    /// Another mode, or a slot not in use, changes nothing.
-    #[test]
-    fn entity_flags_leave_other_modes_and_unused_slots() {
-        for mode in [0, 3, 5] {
-            let mut g = guest(mode);
-            entity_flags(&mut g, 5, 0x100).unwrap();
-            assert_eq!(g.u32(WORD).unwrap(), 0, "mode {mode}");
-        }
-        let mut g = guest(4);
-        entity_flags(&mut g, 6, 0x100).unwrap();
-        assert_eq!(g.u32(T + 0x2098 + (6 << 5) + 0x20).unwrap(), 0);
-    }
-}
-
 /// Encode the damage reply's shared initial record in the caller's frame.
 pub fn write_damage_reply(m: &mut dyn GuestMemory, reply: u32, tag: u32) -> Result<(), MemFault> {
     use sim_effects::damage::{INIT_ONE, INIT_WORD_7C, INIT_WORD_22, initial_record};
@@ -227,4 +185,46 @@ pub fn refresh_respawn_status(m: &mut dyn GuestMemory, st: &mut Stores<'_>) -> R
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use guest_layout::testing::FakeGuest;
+
+    const N: u32 = 0x0070_0000;
+    const T: u32 = 0x0071_0000;
+    const U: u32 = 0x0072_0000;
+    const WORD: u32 = T + 0x2098 + (5 << 5) + 0x20;
+
+    /// A network session of mode `mode` whose slot 5 is in use.
+    fn guest(mode: u32) -> FakeGuest {
+        let mut g = FakeGuest::new();
+        g.map(NETWORK & !0xfff, 0x1000).map(N, 0x1000).map(T, 0x4000).map(U, 0x1000);
+        g.put_u32(NETWORK, N).put_u32(N + 8, mode).put_u32(N + 4, T).put_u32(T + 0x20a4, U);
+        g.put_u8(U + 5 * 8 + 0x44, 4);
+        g
+    }
+
+    /// A used slot of a mode 4 session takes the flags, ORed in.
+    #[test]
+    fn entity_flags_or_into_a_used_slot() {
+        let mut g = guest(4);
+        g.put_u32(WORD, 0x1);
+        entity_flags(&mut g, 0xabc0_0000 | 5, 0x100).unwrap();
+        assert_eq!(g.u32(WORD).unwrap(), 0x101);
+    }
+
+    /// Another mode, or a slot not in use, changes nothing.
+    #[test]
+    fn entity_flags_leave_other_modes_and_unused_slots() {
+        for mode in [0, 3, 5] {
+            let mut g = guest(mode);
+            entity_flags(&mut g, 5, 0x100).unwrap();
+            assert_eq!(g.u32(WORD).unwrap(), 0, "mode {mode}");
+        }
+        let mut g = guest(4);
+        entity_flags(&mut g, 6, 0x100).unwrap();
+        assert_eq!(g.u32(T + 0x2098 + (6 << 5) + 0x20).unwrap(), 0);
+    }
 }

@@ -773,7 +773,7 @@ fn a_tag_start_admits_its_sound_and_starts_its_loop_on_its_own_handle() {
     with_gate(&mut g, true);
     let regs = Regs { ecx: CUSTOM, xmm0: u128::from(2.0f32.to_bits()), ..regs() };
     let r = run_body(&t, Body::StartLayerNew, g, regs, no_calls);
-    let ret = r.result.as_ref().unwrap().clone();
+    let ret = *r.result.as_ref().unwrap();
     assert_eq!(ret.pop, 4);
     let start = Handle::from_raw(ret.eax);
     // The component's record: flags 0x95 with bit 5, the start's table.

@@ -527,7 +527,7 @@ fn cmd_prune(ws: &Workspace, o: &Opts) -> Result<bool> {
     let (total, files, inc) = sweep::sweep(&target, &packages, o.dry_run);
     println!("{}: {} superseded units, {} other entries ({} MiB), {} MiB of idle incremental", target.display(), total.units, files.entries, files.bytes >> 20, inc >> 20);
     let mut top: Vec<(&String, &(usize, u64))> = total.by_package.iter().collect();
-    top.sort_by(|a, b| b.1.1.cmp(&a.1.1));
+    top.sort_by_key(|e| std::cmp::Reverse(e.1.1));
     for (name, (n, b)) in top.into_iter().take(12) {
         println!("  {name:<28} {n:>5} units {:>8} MiB", b >> 20);
     }
