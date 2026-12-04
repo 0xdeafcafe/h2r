@@ -283,11 +283,11 @@ impl Rasteriser {
                     module: &module,
                     entry_point: Some("vs"),
                     compilation_options: Default::default(),
-                    buffers: &[wgpu::VertexBufferLayout {
+                    buffers: &[Some(wgpu::VertexBufferLayout {
                         array_stride: std::mem::size_of::<GpuVertex>() as u64,
                         step_mode: wgpu::VertexStepMode::Vertex,
                         attributes: &ATTRIBUTES,
-                    }],
+                    })],
                 },
                 primitive: wgpu::PrimitiveState {
                     cull_mode: None,
@@ -557,8 +557,11 @@ mod tests {
                 }
                 assert_eq!((g.tri, g.chart), (w.tri, w.chart), "page {p} texel {i}");
                 for k in 0..3 {
+                    // The GPU snaps vertices to its sub-pixel grid: a
+                    // position may part by about 1/80 of a texel (here
+                    // 3e-4), so the bar is a tenth of a texel.
                     assert!(
-                        (g.position[k] - w.position[k]).abs() < 1e-4,
+                        (g.position[k] - w.position[k]).abs() < 2e-3,
                         "page {p} texel {i} position {:?} vs {:?}",
                         g.position,
                         w.position
