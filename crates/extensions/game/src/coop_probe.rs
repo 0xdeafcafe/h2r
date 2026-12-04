@@ -493,6 +493,34 @@ const REVERT_PENDING: u32 = 0x0054_7f72;
 const LOST: (u32, u32) = (0x1121, 0x1124);
 /// `players_globals`: `+4` every player dead, `+5` some player dead.
 const PLAYERS_GLOBALS: u32 = 0x004e_8c20;
+/// The scripts' time globals (`hs_runtime::host::TIME`): `+8` the tick
+/// they see.
+const TIME: u32 = 0x0051_0c54;
+/// The reverted tick (`hs_runtime::host::REVERTED_TICK`): a script's
+/// `game_reverted` is true while it equals the scripts' tick. Each
+/// campaign map's `cinematic_skip_start` saves before the cutscene and
+/// answers `(not (game_reverted))`, and `cinematic_skip_stop` reverts
+/// after it: so the cutscene plays again unless the two are equal on the
+/// tick the restored script asks.
+const REVERTED_TICK: u32 = 0x004e_6090;
+/// The save request's level and the tick it was asked at
+/// (`hs_runtime::host::SAVE_LEVEL`, `SAVE_TICK`); level 4 is the
+/// cinematic skip's.
+const SAVE_LEVEL: u32 = 0x0047_01ec;
+const SAVE_TICK: u32 = 0x0047_01f4;
+
+/// What a script's `game_reverted` goes by, for the log: the scripts' tick
+/// and the reverted tick, then the save request's level and tick.
+pub fn reverted_line<M: Gm + ?Sized>(m: &M) -> String {
+    let signed = |v: Option<u32>| v.map_or_else(|| "?".to_owned(), |v| (v as i32).to_string());
+    format!(
+        "scripts: tick {}, reverted tick {}; save level {}, save tick {}",
+        signed(m.u32(TIME).and_then(|t| m.u32(t.wrapping_add(8)))),
+        signed(m.u32(REVERTED_TICK)),
+        signed(m.u32(SAVE_LEVEL)),
+        signed(m.u32(SAVE_TICK)),
+    )
+}
 
 /// Who asked for the checkpoint revert, as `GAME_STATE_REVERT` is entered:
 /// the engine's revert flags, the lost countdown and the players' dead
@@ -1598,6 +1626,14 @@ fn on_tick(st: &Mutex<State>, g: &runtime::Guest) {
             }
         }
         s.last_sim = Some(now);
+    }
+    // The first ticks of a game, and the first after a revert: what the
+    // scripts' `game_reverted` goes by.
+    if let Some(t) = tick
+        && t <= 8
+        && s.last_tick != Some(t)
+    {
+        say(&format!("tick {t}: {}", reverted_line(g)));
     }
     let now = Instant::now();
     if s.log.is_some()
