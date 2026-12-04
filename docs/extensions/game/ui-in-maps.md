@@ -141,7 +141,7 @@ the entry; the build writes the slots (`SettingsDoc::rows`).
 - **E** The wigl and the wgtz per scenario type: `0x1482e8` picks the `wgtz` at `+0x84` (main menu, type 2), `+0x8c` (type 0) or `+0x94` (type 1) of the interface block at `matg +0x110`.
 - **V** (read at the disc, [ui.md](../../formats/tags/ui.md), "Validation") every map has exactly one `wigl`; most have one `wgtz`; `shared` and `single_player_shared` have two, both naming the map's `wigl`; the Controls screen (39) is in `mainmenu` only, the in-game Controller Settings (200) in `shared`, `single_player_shared` and the levels, the large dialog (240) in `mainmenu`, `shared` and `single_player_shared`.
 - **Code** `list_class::construct_on` is the Controls constructor's steps on any screen id; with 39 it is that constructor.
-- **Test** `ui_kit::inject::tests::generated_screens_decode_and_pass_the_ui_cross_checks`, `..::a_list_screen_s_tag_is_the_copy_the_class_used_to_make`, `..::the_rebuilt_map_round_trips`.
+- **Test** `game::core_whole_game_tests::ui_kit_inject::generated_screens_decode_and_pass_the_ui_cross_checks`, `..::a_list_screen_s_tag_is_the_copy_the_class_used_to_make`, `..::the_rebuilt_map_round_trips`.
 - **Test** `ui_kit::retail_edits::tests::each_edit_lands_in_the_screen_tag`, `..::a_duplicate_grows_the_block_inside_the_tag_and_passes_the_checks`, `..::the_edited_map_round_trips`, `..::a_pane_diff_gives_back_the_edits_that_made_it`, and `workspace::screen_tests::the_package_builds_the_same_tags_on_every_ui_map`; with a disc, `..::the_shipped_edits_apply_to_the_disc_mainmenu` (block 48 of the lobby's pane 0 at its rect, named `lobby_mode_change`, the map passing the `h2 ui --all` checks).
 
 ## Not verified

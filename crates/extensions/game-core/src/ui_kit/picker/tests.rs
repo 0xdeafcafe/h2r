@@ -204,7 +204,7 @@ fn the_picker_is_low_level_settings_inside() {
 }
 
 /// `low_level_settings` as the disc has it (held to the disc by
-/// `ui_kit::screens::tests::preview_and_check_against_the_disc`): the
+/// `game::core_whole_game_tests::ui_kit_screens::preview_and_check_against_the_disc`): the
 /// large dialog's header and panel, its own list and description.
 #[test]
 fn the_value_picker_geometry_is_the_large_dialogs_with_its_own_list() {

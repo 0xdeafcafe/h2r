@@ -115,7 +115,7 @@ pub fn set_forge(h: Forge) {
 }
 
 /// A unit test has no install: it puts the hooks in as boot does.
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 fn installed() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(crate::register_leaf_screens);
@@ -124,7 +124,7 @@ fn installed() {
 /// Sets where a sim match's Firefight choices come from; false when the
 /// Firefight runtime is not installed.
 pub fn firefight_set_options(source: Box<Source>) -> bool {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     installed();
     match FIREFIGHT.get() {
         Some(h) => (h.set_options)(source),
@@ -134,7 +134,7 @@ pub fn firefight_set_options(source: Box<Source>) -> bool {
 
 /// The players in the game as `(roster slot, team)`.
 pub fn firefight_players(m: &dyn GuestMemory) -> Vec<(u8, u8)> {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     installed();
     match FIREFIGHT.get() {
         Some(h) => (h.players)(m),
@@ -144,7 +144,7 @@ pub fn firefight_players(m: &dyn GuestMemory) -> Vec<(u8, u8)> {
 
 /// Ends the game through the engine's own game end.
 pub async fn firefight_end_game(cx: &Cx) -> anyhow::Result<()> {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     installed();
     match FIREFIGHT.get() {
         Some(h) => (h.end_game)(cx).await,
@@ -156,7 +156,7 @@ pub async fn firefight_end_game(cx: &Cx) -> anyhow::Result<()> {
 }
 
 fn superbounce() -> Option<&'static Superbounce> {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     installed();
     SUPERBOUNCE.get().or_else(|| {
         logging::gap!(None, "no Superbounce hooks registered (the Superbounce install)")
@@ -190,7 +190,7 @@ pub fn verify_calls() -> Option<agent::sim::calls::Shared> {
 
 /// The Forge's staged nav mesh for base map `name`.
 pub fn staged_nav(name: &str) -> Option<Arc<bots::cache::MapData>> {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     installed();
     match FORGE.get() {
         Some(h) => (h.staged_nav)(name),
@@ -202,7 +202,7 @@ pub fn staged_nav(name: &str) -> Option<Arc<bots::cache::MapData>> {
 /// runtime's census.
 #[cfg(feature = "rules")]
 pub fn census_things(m: &dyn GuestMemory) -> Result<Vec<forge_doc::LabelledThing>, String> {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     installed();
     match RULES.get() {
         Some(h) => (h.census_things)(m),
@@ -215,7 +215,7 @@ pub fn census_things(m: &dyn GuestMemory) -> Result<Vec<forge_doc::LabelledThing
 
 #[cfg(feature = "rules")]
 fn rules() -> Option<&'static Rules> {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     installed();
     RULES.get()
 }

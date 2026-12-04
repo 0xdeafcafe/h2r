@@ -1435,3 +1435,12 @@ fn volumes_lists_only_barriers_and_offers_placement() {
     assert_eq!(volumes.rows[0].act, Act::Choose(Choice::PlaceBarrier));
     assert_eq!(volumes.rows[1].act, Act::Choose(Choice::FlyTo(forge::OpId(2))));
 }
+
+/// Core checks screen docs against its own list of the Forge sheets
+/// (`ui_kit::screen_ids::FORGE_SHEETS`); it names exactly the screens
+/// Forge registers.
+#[test]
+fn core_names_exactly_the_forge_sheets() {
+    let ours: Vec<&str> = super::Kind::ALL.iter().map(|k| k.screen()).collect();
+    assert_eq!(ours, crate::ui_kit::screen_ids::FORGE_SHEETS);
+}

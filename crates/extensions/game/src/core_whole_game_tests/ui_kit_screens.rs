@@ -1,0 +1,347 @@
+//! Every screen drawn and checked (moved from `game-core`'s `ui_kit::screens::tests`): it needs the leaves' screens.
+
+use crate::ui_kit::screens::test_support::*;
+use crate::ui_kit::screens::{NAMES, sample, states};
+use crate::ui_kit::spec::{Finding, ScreenSpec, check_fallback};
+
+/// Every screen, without the disc: ids in families, presses handled.
+/// Widths are the disc test's (`preview_and_check_against_the_disc`).
+#[test]
+fn every_screen_passes_the_fallback_checks_but_the_known_ones() {
+    for name in NAMES {
+        let s = sample(name).unwrap();
+        let f: Vec<Finding> = check_fallback(&s)
+            .into_iter()
+            .filter(|f| !matches!(f, Finding::Wide { .. } | Finding::Description { .. }))
+            .collect();
+        assert_eq!(f, vec![], "{name}: {f:#?}");
+    }
+}
+
+/// Without a disc: every screen in every state drawn from the synthetic
+/// source, a PNG and a JSON each, and the sheet.
+#[test]
+fn every_state_draws_without_a_disc() {
+    let dir = std::env::temp_dir().join(format!("h2-ui-sheet-{}", std::process::id()));
+    let from = crate::ui_kit::preview::From::Synthetic;
+    let sheet = crate::ui_kit::preview::write_sheet(&from, &dir).unwrap();
+    assert!(sheet.exists());
+    // One picture per screen and state, none overwritten by another
+    // screen built from the same spec (skulls and skulls.h1).
+    let mut stems = Vec::new();
+    for name in NAMES {
+        for (state, _) in states(name).unwrap() {
+            let stem = format!("{name}-{state}");
+            assert!(dir.join(format!("{stem}.png")).exists(), "{stem}");
+            stems.push(stem);
+        }
+    }
+    let n = stems.len();
+    stems.sort();
+    stems.dedup();
+    assert_eq!(stems.len(), n, "every state's files are its own");
+    let json: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(dir.join("signin-code-code-wrong.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(json["state"], "code-wrong");
+    assert!(
+        json["widgets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w["id"] == "title")
+    );
+    // And every state passes the layout checks that need no art.
+    let mut issues = Vec::new();
+    for name in NAMES {
+        let all = states(name).unwrap();
+        assert!(!all.is_empty(), "{name}");
+        for (state, spec) in all {
+            let (v, _) = from.draw(&spec, &state).unwrap();
+            let r = crate::ui_kit::layout::check(
+                &v,
+                from.source(),
+                &crate::ui_kit::layout::Rules::for_spec(&spec),
+            );
+            issues.extend(
+                r.issues
+                    .iter()
+                    .filter(|i| !known(name, i))
+                    .map(|i| format!("{name}/{state}: {i}")),
+            );
+        }
+    }
+    assert!(issues.is_empty(), "{issues:#?}");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// With the disc (`disc/halo2.iso`, or `H2_DISC`): every screen checked
+/// against the real list geometry and fonts, and, with
+/// `H2_UI_PREVIEW_DIR` set, drawn there. Skipped without a disc.
+#[test]
+fn preview_and_check_against_the_disc() {
+    let iso = std::env::var_os("H2_DISC")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../disc/halo2.iso")
+        });
+    if !iso.exists() {
+        eprintln!("no disc at {}; skipped", iso.display());
+        return;
+    }
+    let disc = crate::ui_kit::preview::Disc::open(&iso).unwrap();
+    // The geometry without a disc is the disc's, layout for layout.
+    for name in ["coop", "skulls"] {
+        let place = sample(name).unwrap().list;
+        let d = disc.geometry(place).unwrap();
+        let f = crate::ui_kit::view::Geometry::fallback(place);
+        assert_eq!(f, d, "{name}: Geometry::fallback differs from the disc");
+    }
+    for base in [
+        crate::ui_kit::dialog::DialogBase::Large,
+        crate::ui_kit::dialog::DialogBase::QuickOptions,
+        crate::ui_kit::dialog::DialogBase::ValuePicker,
+    ] {
+        assert_eq!(
+            crate::ui_kit::dialog::DialogGeometry::fallback_for(base),
+            disc.dialog_geometry_for(base).unwrap(),
+            "DialogGeometry::fallback_for({base:?}) differs from the disc"
+        );
+    }
+    // The value picker's description block and list are
+    // `low_level_settings`' own.
+    {
+        use crate::ui_kit::dialog::{
+            PICKER_ANIMATION, PICKER_HELP_TEXT, PICKER_LIST, PICKER_LIST_ROWS,
+            VALUE_PICKER_SCREEN_ID,
+        };
+        let picker = disc
+            .screen(VALUE_PICKER_SCREEN_ID)
+            .expect("low_level_settings");
+        assert_eq!(picker.header_layout(), 2, "the large dialog's header");
+        let pane = &picker.panes[0];
+        assert_eq!(pane.animation.0, PICKER_ANIMATION);
+        let help = &pane.text_blocks[0];
+        let r = help.rect;
+        assert_eq!([r.top, r.left, r.bottom, r.right], PICKER_HELP_TEXT.rect);
+        assert_eq!(help.font, PICKER_HELP_TEXT.font);
+        assert_eq!(help.text_color, PICKER_HELP_TEXT.colour);
+        assert_eq!(help.animation.0, PICKER_HELP_TEXT.animation);
+        let list = &pane.lists[0];
+        assert_eq!(list.skin, PICKER_LIST.skin);
+        assert_eq!([list.anchor.x, list.anchor.y], PICKER_LIST.anchor);
+        assert_eq!(list.visible_items as usize, PICKER_LIST_ROWS);
+    }
+    // Quick Options' help line, name line and list, which our settings
+    // dialogs' header and rows use, are its tag's own, and those pages
+    // are laid out as Quick Options on the disc's geometry too.
+    {
+        use crate::ui_kit::dialog::{
+            QUICK_ANIMATION, QUICK_HELP_TEXT, QUICK_LIST, QUICK_LIST_ROWS,
+            QUICK_OPTIONS_SCREEN_ID,
+        };
+        let quick = disc.screen(QUICK_OPTIONS_SCREEN_ID).expect("quick_options");
+        let pane = &quick.panes[0];
+        assert_eq!(pane.animation.0, QUICK_ANIMATION);
+        let help = &pane.text_blocks[0];
+        let r = help.rect;
+        assert_eq!([r.top, r.left, r.bottom, r.right], QUICK_HELP_TEXT.rect);
+        assert_eq!(help.font, QUICK_HELP_TEXT.font);
+        assert_eq!(help.text_color, QUICK_HELP_TEXT.colour);
+        assert_eq!(help.animation.0, QUICK_HELP_TEXT.animation);
+        assert_eq!(
+            help.flags & 3,
+            1,
+            "left-justified, as TextBlock::bytes writes"
+        );
+        // The variant-name line, where a settings dialog of ours names
+        // what its window changes.
+        let name = &pane.text_blocks[1];
+        let r = name.rect;
+        let q = crate::ui_kit::dialog::QUICK_NAME_TEXT;
+        assert_eq!([r.top, r.left, r.bottom, r.right], q.rect);
+        assert_eq!((name.font, name.animation.0), (q.font, q.animation));
+        assert!(
+            name.text_color.iter().all(|c| (c - 1.0).abs() < 0.02),
+            "white: {:?}",
+            name.text_color
+        );
+        // A settings dialog's about block is the help line's own
+        // block, in its font, colour and animation.
+        {
+            use crate::ui_kit::dialog::SETTINGS_ABOUT_TEXT as ABOUT;
+            assert_eq!(ABOUT.rect, [help.rect.top, help.rect.left, help.rect.bottom, help.rect.right]);
+            assert_eq!(
+                (ABOUT.font, ABOUT.colour, ABOUT.animation),
+                (help.font, help.text_color, help.animation.0)
+            );
+        }
+        let list = &pane.lists[0];
+        assert_eq!(list.skin, QUICK_LIST.skin);
+        assert_eq!([list.anchor.x, list.anchor.y], QUICK_LIST.anchor);
+        assert_eq!(list.visible_items as usize, QUICK_LIST_ROWS);
+        // Its game type picture, where our pages show their icons:
+        // the block, and `mp_games2`'s icons, 40 x 40 each.
+        {
+            use crate::ui_kit::dialog::{
+                QUICK_PICTURE, QUICK_PICTURE_DEPTH, QUICK_PICTURE_SIZE, icon,
+            };
+            assert_eq!(QUICK_PICTURE.screen_id, QUICK_OPTIONS_SCREEN_ID as u32);
+            assert_eq!(QUICK_PICTURE.pane, 0);
+            let pic = &pane.bitmaps[QUICK_PICTURE.bitmap as usize];
+            assert_eq!([pic.top_left.x, pic.top_left.y], QUICK_PICTURE.at);
+            assert_eq!(pic.animation.0, QUICK_PICTURE.animation);
+            assert_eq!(pic.image, QUICK_PICTURE.image);
+            assert_eq!(pic.render_depth_bias, QUICK_PICTURE_DEPTH);
+            assert_eq!(
+                crate::ui_kit::dialog::DialogBase::QuickOptions.content_bitmaps(),
+                [QUICK_PICTURE.bitmap as u16],
+                "the base's own picture is left out; ours goes there"
+            );
+            for i in 0..icon::COUNT {
+                let img = disc
+                    .image(pic.bitmap, i as i16)
+                    .unwrap_or_else(|| panic!("mp_games2 has no image {i}"));
+                assert_eq!(img.height as u16, QUICK_PICTURE_SIZE[1], "image {i}");
+                assert!(
+                    (img.width as u16).abs_diff(QUICK_PICTURE_SIZE[0]) <= 1,
+                    "image {i}: {} wide",
+                    img.width
+                );
+            }
+            assert!(disc.image(pic.bitmap, icon::COUNT as i16).is_none());
+            // Our settings dialogs' copy in the disc's font: the name
+            // and the about one line each, each row's help two at most.
+            use crate::ui_kit::dialog::{QUICK_NAME_TEXT, SETTINGS_ABOUT_TEXT, SETTINGS_HELP_TEXT};
+            let lines = |text: &str, b: crate::list_class::TextBlock| {
+                let width = i32::from(b.rect[3]) - i32::from(b.rect[1]);
+                crate::ui_kit::spec::wrap(text, width, &|t| disc.fonts.width(b.font, t)).len()
+            };
+            for name in QUICK_PAGES {
+                let s = sample(name).unwrap();
+                assert_eq!(lines(&s.texts[0].text, QUICK_NAME_TEXT), 1, "{name}: the name");
+                assert_eq!(lines(&s.texts[1].text, SETTINGS_ABOUT_TEXT), 1, "{name}: the about");
+                for r in s.rows {
+                    let help = r.description.unwrap_or_default();
+                    assert!(lines(&help, SETTINGS_HELP_TEXT) <= 2, "{name}: {help:?}");
+                }
+            }
+        }
+        for name in QUICK_PAGES {
+            assert_quick_options_inside(&crate::ui_kit::preview::From::Disc(&disc), name);
+        }
+    }
+    // A mod's page: the pregame lobby's own blocks (pane 0), and the
+    // page laid out as the lobby on the disc's geometry too.
+    {
+        use crate::mods_screen::page_layout as l;
+        let lobby = disc
+            .screen(l::LOBBY_SCREEN_ID as i16)
+            .expect("pregame_lobby");
+        let pane = &lobby.panes[0];
+        let body = &pane.text_blocks[0];
+        let r = body.rect;
+        assert_eq!([r.top, r.left, r.right], [135, -258, 45]);
+        assert_eq!(l::BODY.rect[..2], [r.top, r.left]);
+        // The lobby's status text is conduit-13 (font 4); the page sets
+        // its body in conduit-12 (font 1) on purpose, so the body and its hint fit.
+        assert_eq!((body.font, l::BODY.font), (4, 1));
+        assert_eq!(
+            (body.text_color, body.animation.0),
+            (l::BODY.colour, l::BODY.animation)
+        );
+        assert_eq!(body.render_depth_bias, l::TEXT_BIAS);
+        // The table column's first row: a value (right) and a name.
+        let value = &pane.text_blocks[11];
+        let r = value.rect;
+        assert_eq!(
+            [r.top, r.left, r.bottom],
+            [l::row_rect(0)[0], 118, l::row_rect(0)[2]]
+        );
+        assert_eq!(value.flags & 3, 2, "right-justified");
+        assert_eq!(value.text_color, l::PALE_BLUE);
+        let next = &pane.text_blocks[12];
+        assert_eq!(value.rect.top - next.rect.top, l::ROW_STEP);
+        for (spec, size) in l::ART.iter().zip(l::ART_SIZES) {
+            let b = &pane.bitmaps[spec.bitmap as usize];
+            assert_eq!([b.top_left.x, b.top_left.y], spec.at);
+            assert_eq!(b.animation.0, spec.animation);
+            assert_eq!(b.image, spec.image);
+            let _ = size;
+        }
+        let pic = &pane.bitmaps[l::PICTURE.bitmap as usize];
+        assert_eq!(pic.animation.0, l::PICTURE.animation);
+        assert_eq!(pic.image, l::PICTURE.image);
+        assert_lobby_inside(&crate::ui_kit::preview::From::Disc(&disc));
+    }
+    // Every state passes the layout checks on the disc's art and fonts,
+    // the art ones included, with our art where the package appends it.
+    let art = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/ui/art");
+    assert!(disc.add_package_art(&art) > 0, "no art in {}", art.display());
+    let mut issues = Vec::new();
+    for name in NAMES {
+        for (state, spec) in states(name).unwrap() {
+            let v = disc.view(&spec, &state).unwrap();
+            let r = crate::ui_kit::layout::check(
+                &v,
+                &disc,
+                &crate::ui_kit::layout::Rules::for_spec(&spec),
+            );
+            assert!(r.skipped.is_empty(), "{name}/{state}: {:?}", r.skipped);
+            for n in &r.notes {
+                eprintln!("note: {name}/{state}: {n}");
+            }
+            issues.extend(
+                r.issues
+                    .iter()
+                    .filter(|i| !known(name, i))
+                    .map(|i| format!("{name}/{state}: {i}")),
+            );
+        }
+    }
+    for i in &issues {
+        logging::info!(target: "layout", "{i}");
+    }
+    // The sheet first, so a finding can be looked at.
+    if let Some(dir) = std::env::var_os("H2_UI_SHEET_DIR") {
+        let from = crate::ui_kit::preview::From::Disc(&disc);
+        let path =
+            crate::ui_kit::preview::write_sheet(&from, std::path::Path::new(&dir)).unwrap();
+        eprintln!("wrote {}", path.display());
+    }
+    assert!(issues.is_empty(), "{} layout findings", issues.len());
+    let out = std::env::var_os("H2_UI_PREVIEW_DIR").map(std::path::PathBuf::from);
+    let mut report = Vec::new();
+    for name in NAMES {
+        let s = sample(name).unwrap();
+        let g = disc.geometry(s.list).unwrap();
+        eprintln!(
+            "{name}: list at {:?}, {} visible, items {} high, label {:?} font {} ({:?}), value {:?}",
+            g.anchor,
+            g.visible,
+            g.item_height,
+            g.label.0,
+            g.label.1,
+            disc.fonts.file(g.label.1).map(|f| f.0),
+            g.value
+        );
+        for f in disc.check(&s).unwrap() {
+            report.push(format!("{name}: {f}"));
+        }
+        if let Some(dir) = &out {
+            std::fs::create_dir_all(dir).unwrap();
+            for focus in [0, s.rows.len().saturating_sub(1)] {
+                let f = ScreenSpec { focus, ..s.clone() };
+                let path = dir.join(format!("{name}-focus{focus}.png"));
+                disc.render(&f).unwrap().write_png(&path).unwrap();
+                eprintln!("wrote {}", path.display());
+            }
+        }
+    }
+    for r in &report {
+        logging::info!(target: "finding", "{r}");
+    }
+    assert!(report.is_empty(), "{} findings", report.len());
+}
+

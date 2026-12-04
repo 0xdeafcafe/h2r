@@ -32,7 +32,7 @@ use crate::ui_kit::spec::ListPlace;
 pub mod settings;
 pub mod tag;
 
-#[cfg(any(test, feature = "ui-fixture"))]
+#[cfg(any(test, feature = "ui-fixture", feature = "testing"))]
 pub mod fixture;
 
 #[cfg(test)]
