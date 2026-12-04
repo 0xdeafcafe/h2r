@@ -29,6 +29,20 @@ pub fn display_camera(mut camera: RenderCamera, factor: f32) -> RenderCamera {
     camera
 }
 
+/// [`margin_camera`] with `margin` held short of the widest the lens can
+/// take (each half-angle under 88 degrees), so a large margin widens the
+/// lens as far as it goes where [`margin_camera`] would refuse and leave
+/// it as it was.
+pub fn margin_camera_clamped(camera: RenderCamera, margin: f32) -> RenderCamera {
+    let p = camera.projection();
+    let [xs, ys, ..] = camera.projection_xy.unwrap_or([p[0][0], p[1][1], 0.0, 0.0]);
+    if !(xs.is_finite() && xs > 0.0 && ys.is_finite() && ys > 0.0) {
+        return camera;
+    }
+    let half = (1.0 / xs).atan().max((1.0 / ys).atan());
+    margin_camera(camera, margin.min(88f32.to_radians() - half))
+}
+
 /// The camera's lens widened to cover the camera turned on the spot by up
 /// to `margin` radians either way (the head-look present-rate refresh,
 /// `head_present`): each half-angle grows by `margin` — a point of the

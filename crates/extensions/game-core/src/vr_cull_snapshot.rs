@@ -32,6 +32,7 @@ fn counts(c: EyeCounts) -> VrCullCounts {
     VrCullCounts {
         objects: c.objects,
         in_eye: c.in_eye,
+        in_margin: c.in_margin,
         kept: c.kept,
         culled: c.objects - c.kept,
         wrongly_culled: c.wrongly_culled,
@@ -61,6 +62,8 @@ pub fn frame(r: &Record) -> VrCullFrame {
         gather_eyes: r.gather_eyes.as_ref().map(|e| [camera(&e[0]), camera(&e[1])]),
         cull_camera: camera(&r.cull_camera),
         cull_is_cover: r.cull_is_cover,
+        margin_rad: r.margin,
+        head_speed_rad_s: r.head_speed,
         visibility: r.visibility.map(str::to_owned),
         eyes: r.eyes.iter().map(eye).collect(),
     }
@@ -115,6 +118,7 @@ mod tests {
             counts: counted.then_some(EyeCounts {
                 objects: 10,
                 in_eye: 6,
+                in_margin: 7,
                 kept: 5,
                 wrongly_culled: 1,
                 clusters: 4,
@@ -133,6 +137,8 @@ mod tests {
             gather_eyes: Some([cam(-0.03), cam(0.03)]),
             cull_camera: cam(9.0),
             cull_is_cover: true,
+            margin: 0.1,
+            head_speed: 1.0,
             visibility: Some("rust"),
             eyes: [e(-0.03), e(0.03)],
         }

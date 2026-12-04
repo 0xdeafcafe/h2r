@@ -196,6 +196,8 @@ struct State {
     walk_eyes: Option<WalkEyes>,
     /// Two-eye draws begun, the [`WalkEyes::draw`] of the newest.
     eye_draws: u64,
+    /// How fast the head turns ([`HeadSpeed`]).
+    head_speed: HeadSpeed,
     /// The pickup the retail action chose ([`set_pickup`]).
     pickup: Option<PickupCue>,
     /// What the newest walk did with it ([`place_pickup`]).
@@ -319,11 +321,14 @@ pub struct WalkEyes {
     /// One camera whose frustum holds both eyes' ([`cover`]), made once
     /// per draw: the fit for the cascades ([`walk_cover_or`]).
     pub cover: RenderCamera,
-    /// In an immersive draw, the [`cover`] widened by [`CULL_MARGIN`]
+    /// In an immersive draw, the [`cover`] widened by `margin`
     /// ([`cull_cover`]): every frustum test of the draw's walks
-    /// ([`cull_camera_or`]). `None` in a stereo draw, which culls by the
-    /// planned camera.
+    /// ([`cull_camera_or`], [`cull_camera_for`]). `None` in a stereo draw,
+    /// which culls by the planned camera.
     pub cull: Option<RenderCamera>,
+    /// The reprojection margin the cull cover was widened by, radians
+    /// ([`current_margin`] when the draw began).
+    pub margin: f32,
 }
 
 /// What an immersive walk drew from: the retail camera, the base the eyes
@@ -357,7 +362,7 @@ pub fn has_aim_point() -> bool {
 }
 
 static STATE: Mutex<State> =
-    Mutex::new(State { sample: None, drawn_cinematic: false, drawn_main_menu: false, chase: false, menu: false, cinematic: false, zoomed: false, hud_colour: None, scopes: [None; 2], extent: DEFAULT_EXTENT, encoded: DEFAULT_EXTENT, aim: None, aim_left: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE, rig: None, retail_position: None, drawn_rig: None, walk_camera: None, walk_eyes: None, eye_draws: 0, pickup: None, pickup_drawn: PickupDrawn::NONE });
+    Mutex::new(State { sample: None, drawn_cinematic: false, drawn_main_menu: false, chase: false, menu: false, cinematic: false, zoomed: false, hud_colour: None, scopes: [None; 2], extent: DEFAULT_EXTENT, encoded: DEFAULT_EXTENT, aim: None, aim_left: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE, rig: None, retail_position: None, drawn_rig: None, walk_camera: None, walk_eyes: None, eye_draws: 0, head_speed: HeadSpeed::NONE, pickup: None, pickup_drawn: PickupDrawn::NONE });
 
 /// Which parts of an immersive frame are drawn on layers of their own
 /// instead of into the eyes (docs/extensions/game/vr-head-look.md, "HUD in
@@ -435,6 +440,10 @@ fn lock() -> std::sync::MutexGuard<'static, State> {
 /// keeps the last valid size. A missing sample ends the immersive draw.
 pub fn set_sample(sample: Option<Sample>) {
     let mut state = lock();
+    match sample {
+        Some(s) => state.head_speed.note(s.received_at, s.draw_pose.head.0),
+        None => state.head_speed = HeadSpeed::NONE,
+    }
     state.sample = sample.map(|mut sample| {
         if sample.extent.0 > 0 && sample.extent.1 > 0 {
             state.extent = sample.extent;
@@ -751,9 +760,66 @@ pub fn pose_eyes(base: &RenderCamera, pose: &ImmersivePose) -> [RenderCamera; 2]
 /// sits at the eyes, but a lens needs a positive near.
 pub const COVER_NEAR_FLOOR: f32 = 1e-3;
 
-/// What [`cull_cover`] widens the drawn eyes' cover by on every side,
-/// radians, past the eyes' own overscan: the box tests' rounding.
-pub const CULL_MARGIN: f32 = 2.0 * std::f32::consts::PI / 180.0;
+/// How fast the head turns, from the headset's newest poses: the rate of
+/// the turn between two samples, held at its peak and let go slowly, so a
+/// flick keeps its margin through the pause after it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HeadSpeed {
+    last: Option<(std::time::Instant, [f32; 4])>,
+    /// Radians a second.
+    pub speed: f32,
+}
+
+impl HeadSpeed {
+    pub const NONE: HeadSpeed = HeadSpeed { last: None, speed: 0.0 };
+    /// Seconds over which a fall in the turn rate is followed.
+    pub const RELEASE: f32 = 0.15;
+
+    /// Takes the head orientation `q` (`[x, y, z, w]`) sampled at `at`. A
+    /// sample no later than the last, or one that is not a rotation, is
+    /// ignored.
+    pub fn note(&mut self, at: std::time::Instant, q: [f32; 4]) {
+        let len = q.iter().map(|v| v * v).sum::<f32>().sqrt();
+        if !(len.is_finite() && len > 1e-3) {
+            return;
+        }
+        let q = q.map(|v| v / len);
+        if let Some((then, last)) = self.last {
+            let dt = at.saturating_duration_since(then).as_secs_f32();
+            if dt < 1e-3 {
+                return;
+            }
+            let d = (0..4).map(|i| q[i] * last[i]).sum::<f32>().abs().min(1.0);
+            let now = 2.0 * d.acos() / dt;
+            self.speed = if now >= self.speed {
+                now
+            } else {
+                self.speed + (now - self.speed) * (1.0 - (-dt / Self::RELEASE).exp())
+            };
+        }
+        self.last = Some((at, q));
+    }
+}
+
+/// The margin, radians, a cull widens the drawn eyes' cover by on every
+/// side: the head's angular `speed` (radians a second) over the headset's
+/// reprojection latency, within the tuning's floor and ceiling
+/// (`vr_tuning::Cull`).
+pub fn reprojection_margin(speed: f32, cull: &frame_types::vr_tuning::Cull) -> f32 {
+    let (lo, hi) = (cull.floor_deg.to_radians(), cull.ceiling_deg.to_radians());
+    let m = if speed.is_finite() { speed.max(0.0) * cull.latency_ms * 1e-3 } else { hi };
+    m.max(lo).min(hi.max(lo))
+}
+
+/// The head's angular speed now, radians a second ([`HeadSpeed`]).
+pub fn head_angular_speed() -> f32 {
+    lock().head_speed.speed
+}
+
+/// [`reprojection_margin`] for the head's speed now and the tuning in force.
+pub fn current_margin() -> f32 {
+    reprojection_margin(head_angular_speed(), &frame_types::vr_tuning::get().cull)
+}
 
 /// One camera whose frustum holds both eyes' frusta: looking along the
 /// eyes' mean forward, symmetric, with the tangents that bound every
@@ -807,11 +873,11 @@ pub fn cover(eyes: &[RenderCamera; 2]) -> RenderCamera {
 
 /// The camera a walk's frustum tests read: the [`cover`] of the eyes as
 /// drawn (their tracked poses and overscanned fields, the pair
-/// `frame_graph::walk_eyes` draws), widened by [`CULL_MARGIN`]. One
-/// volume for both eyes and the scope ring inside them
-/// (docs/extensions/game/vr-head-look.md, "Culling").
-pub fn cull_cover(eyes: &[RenderCamera; 2]) -> RenderCamera {
-    crate::camera::margin_camera(cover(eyes), CULL_MARGIN)
+/// `frame_graph::walk_eyes` draws), widened by `margin` radians
+/// ([`reprojection_margin`]). One volume for both eyes and the scope ring
+/// inside them (docs/extensions/game/vr-head-look.md, "Culling").
+pub fn cull_cover(eyes: &[RenderCamera; 2], margin: f32) -> RenderCamera {
+    crate::camera::margin_camera_clamped(cover(eyes), margin)
 }
 
 /// The gather base: the director in the main menu and cinematics.
@@ -1188,6 +1254,19 @@ pub fn cull_camera_or(planned: RenderCamera) -> RenderCamera {
     lock().walk_eyes.and_then(|w| w.cull).unwrap_or(planned)
 }
 
+/// `camera` for a frustum test a stage makes from the camera of an eye
+/// (or a scope's ring) in the walk in progress: in an immersive two-eye
+/// draw, the drawn eyes' cull cover, so the test keeps what either eye
+/// shows and what the headset's reprojection may reveal. Any other camera
+/// (a texture camera, a shadow view, the first person's) is its own.
+pub fn cull_camera_for(camera: RenderCamera) -> RenderCamera {
+    let s = lock();
+    match s.walk_eyes {
+        Some(WalkEyes { cull: Some(cull), eyes, .. }) if s.walk_camera == Some(camera) || eyes.contains(&camera) => cull,
+        _ => camera,
+    }
+}
+
 /// Begins a two-eye draw of `eyes`: until [`end_eye_draw`], every walk
 /// of the draw plans its eye-independent work from both eyes
 /// ([`walk_eyes`]); an `immersive` draw's frustum tests read its cull
@@ -1195,11 +1274,12 @@ pub fn cull_camera_or(planned: RenderCamera) -> RenderCamera {
 /// Returns the draw's number.
 pub fn begin_eye_draw(eyes: [RenderCamera; 2], immersive: bool) -> u64 {
     let cover = cover(&eyes);
-    let cull = immersive.then(|| crate::camera::margin_camera(cover, CULL_MARGIN));
+    let margin = current_margin();
+    let cull = immersive.then(|| crate::camera::margin_camera_clamped(cover, margin));
     let mut s = lock();
     s.eye_draws += 1;
     let draw = s.eye_draws;
-    s.walk_eyes = Some(WalkEyes { eyes, draw, cover, cull });
+    s.walk_eyes = Some(WalkEyes { eyes, draw, cover, cull, margin });
     draw
 }
 
@@ -1593,7 +1673,7 @@ mod tests {
         begin_eye_draw(pair, true);
         let cull = cull_camera_or(retail);
         end_eye_draw();
-        assert_eq!(cull, cull_cover(&pair));
+        assert_eq!(cull, cull_cover(&pair, current_margin()));
         for b in &boxes {
             assert!(sides(&cull, b) && whole(&cull, b), "kept: {b:?}");
         }
@@ -2278,7 +2358,7 @@ mod tests {
         let planned = eyes_test_camera();
         let eyes = [RenderCamera { position: [0.0, 0.03, 0.0], ..planned }, RenderCamera { position: [0.0, -0.03, 0.0], ..planned }];
         let first = begin_eye_draw(eyes, true);
-        assert_eq!(walk_eyes(), Some(WalkEyes { eyes, draw: first, cover: cover(&eyes), cull: Some(cull_cover(&eyes)) }));
+        assert_eq!(walk_eyes(), Some(WalkEyes { eyes, draw: first, cover: cover(&eyes), cull: Some(cull_cover(&eyes, current_margin())), margin: current_margin() }));
         assert_eq!(sights_or(planned), eyes.to_vec());
         assert_eq!(walk_cover_or(planned), cover(&eyes));
         end_eye_draw();
@@ -2301,5 +2381,117 @@ mod tests {
             near: 0.1,
             far: 100.0,
         }
+    }
+
+    /// Both eyes' four corner rays, at every depth from the near plane out,
+    /// lie inside the cover and inside the cull cover, with the eyes' fields
+    /// asymmetric and set apart by the IPD.
+    #[test]
+    fn the_cover_holds_both_asymmetric_eye_frusta_to_their_corners() {
+        use crate::cull::Frustum;
+        use crate::world::Aabb;
+        let _g = frame_types::world_scale::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        frame_types::world_scale::set(1.0);
+        let mut pose = pose();
+        // The right eye's field is the left's mirrored: the two differ.
+        let [l, r, u, d] = fov();
+        pose.eyes[1].2 = [-r, -l, u, d];
+        let pair = eyes(&retail(), &pose);
+        let tiny = |p: [f32; 3]| Aabb { min: p.map(|v| v - 0.001), max: p.map(|v| v + 0.001) };
+        let (cover, cull) = (cover(&pair), cull_cover(&pair, 0.0));
+        for (n, e) in pair.iter().enumerate() {
+            for ndc in [[-0.999, -0.999], [0.999, -0.999], [-0.999, 0.999], [0.999, 0.999]] {
+                let (o, dir) = e.ray(ndc);
+                for t in [e.near * 1.01, 0.5, 5.0, 100.0] {
+                    let b = tiny(axpy(t, dir, o));
+                    for (name, c) in [("cover", &cover), ("cull", &cull)] {
+                        assert!(Frustum::from_view_projection(&c.view_projection()).may_see(&b), "{name} holds eye {n} at {ndc:?} {t}");
+                        assert!(Frustum::sides(&c.view_projection()).may_see(&b), "{name} sides hold eye {n} at {ndc:?} {t}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// The reprojection margin is the head's angular speed times the
+    /// latency, within the tuning's floor and ceiling; the speed is read
+    /// from the head's turn between samples and held at its peak.
+    #[test]
+    fn the_margin_grows_with_angular_speed_within_its_floor_and_ceiling() {
+        let t = frame_types::vr_tuning::Cull { latency_ms: 100.0, floor_deg: 2.0, ceiling_deg: 25.0 };
+        let deg = |m: f32| m.to_degrees();
+        assert!((deg(reprojection_margin(0.0, &t)) - 2.0).abs() < 1e-3, "at rest the floor");
+        // 100 deg/s over 100 ms is 10 degrees.
+        assert!((deg(reprojection_margin(100f32.to_radians(), &t)) - 10.0).abs() < 1e-3);
+        let (a, b, c) = (
+            reprojection_margin(60f32.to_radians(), &t),
+            reprojection_margin(120f32.to_radians(), &t),
+            reprojection_margin(240f32.to_radians(), &t),
+        );
+        assert!(a < b && b < c, "grows with speed");
+        assert!((deg(reprojection_margin(1000f32.to_radians(), &t)) - 25.0).abs() < 1e-3, "clamped");
+        assert!((deg(reprojection_margin(f32::NAN, &t)) - 25.0).abs() < 1e-3, "an unreadable speed takes the ceiling");
+        let slow = frame_types::vr_tuning::Cull { latency_ms: 50.0, ..t };
+        assert!(reprojection_margin(100f32.to_radians(), &slow) < reprojection_margin(100f32.to_radians(), &t));
+
+        let turn = |deg: f32| {
+            let h = deg.to_radians() * 0.5;
+            [0.0, h.sin(), 0.0, h.cos()]
+        };
+        let t0 = std::time::Instant::now();
+        let mut head = HeadSpeed::NONE;
+        head.note(t0, turn(0.0));
+        assert_eq!(head.speed, 0.0, "one sample has no speed");
+        head.note(t0 + std::time::Duration::from_millis(100), turn(9.0));
+        assert!((head.speed.to_degrees() - 90.0).abs() < 0.5, "9 degrees in 100 ms is 90 deg/s: {}", head.speed.to_degrees());
+        let peak = head.speed;
+        head.note(t0 + std::time::Duration::from_millis(200), turn(9.0));
+        assert!(head.speed < peak && head.speed > 0.0, "it falls off slowly, not at once");
+        head.note(t0 + std::time::Duration::from_millis(200), turn(40.0));
+        assert!(head.speed < peak, "a sample no later than the last is ignored");
+    }
+
+    /// A cull cover widened by the margin keeps what the eyes turned by the
+    /// margin would show; the stages' camera (`cull_camera_for`) is the
+    /// cover for an eye's own camera in an immersive draw, and its own
+    /// otherwise.
+    #[test]
+    fn a_stage_culls_an_eyes_camera_by_the_cover_and_other_cameras_by_their_own() {
+        use crate::cull::Frustum;
+        use crate::world::Aabb;
+        let _g = frame_types::world_scale::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        frame_types::world_scale::set(1.0);
+        let pair = eyes(&retail(), &pose());
+        // A box 8 degrees past the cover's side edge, 10 units out.
+        let c0 = cover(&pair);
+        let edge = (1.0 / c0.projection_xy.unwrap_or([1.0, 1.0, 0.0, 0.0])[0]).atan();
+        let (o, f, up) = (c0.position, c0.forward, c0.up);
+        let right = cross(f, up);
+        let a = edge + 8f32.to_radians();
+        let dir = axpy(a.sin(), right, axpy(a.cos(), f, [0.0; 3]));
+        let b = {
+            let p = axpy(10.0, dir, o);
+            Aabb { min: p.map(|v| v - 0.01), max: p.map(|v| v + 0.01) }
+        };
+        let kept = |c: &RenderCamera| Frustum::sides(&c.view_projection()).may_see(&b);
+        assert!(!kept(&cull_cover(&pair, 2f32.to_radians())), "2 degrees of margin does not reach it");
+        assert!(kept(&cull_cover(&pair, 12f32.to_radians())), "12 degrees does");
+
+        begin_eye_draw(pair, true);
+        let cull = walk_eyes().and_then(|w| w.cull).unwrap();
+        set_walk_camera(Some(pair[1]));
+        assert_eq!(cull_camera_for(pair[0]), cull, "an eye's camera");
+        assert_eq!(cull_camera_for(pair[1]), cull, "the eye walking");
+        let zoomed = RenderCamera { fov: 0.2, projection_xy: None, ..pair[0] };
+        set_walk_camera(Some(zoomed));
+        assert_eq!(cull_camera_for(zoomed), cull, "a scope ring's camera");
+        let other = RenderCamera { near: 0.5, ..retail() };
+        assert_eq!(cull_camera_for(other), other, "a texture camera is its own");
+        set_walk_camera(None);
+        end_eye_draw();
+        assert_eq!(cull_camera_for(pair[0]), pair[0], "outside a draw");
+        begin_eye_draw(pair, false);
+        assert_eq!(cull_camera_for(pair[0]), pair[0], "a stereo draw");
+        end_eye_draw();
     }
 }
