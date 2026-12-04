@@ -32,6 +32,7 @@ pub mod fixture;
 pub mod flood;
 pub mod fresh;
 pub mod globals;
+pub mod h1_shaders;
 pub mod lens;
 pub mod level;
 pub mod materials;

@@ -19,6 +19,8 @@ mod disc_maps;
 mod fresh;
 #[path = "h1_clusters.rs"]
 mod h1_clusters;
+#[path = "h1_shaders.rs"]
+mod h1_shaders;
 #[path = "h2_globals.rs"]
 mod h2_globals;
 #[path = "h2_sbsp.rs"]

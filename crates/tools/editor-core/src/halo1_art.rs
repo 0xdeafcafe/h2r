@@ -89,74 +89,37 @@ pub struct H1Art {
 
 const BITM: Group = Group::new(b"bitm");
 
-/// Halo 1 shader groups, with where each names the map the viewport draws.
-/// Every offset is past the 0x28-byte `shdr` header. V: on bloodgulch,
-/// sidewinder, hangemhigh, damnation and beavercreek every tag of the
-/// group has a `bitm` reference that resolves there (senv 71, soso 478,
-/// schi 101, sotr 108, sgla 30, smet 35, spla 5, swat 2); the block
-/// offsets and strides of schi and sotr resolve on bloodgulch.
+/// Halo 1 shader groups, with the map the viewport draws, read through
+/// `h1_contract::shaders` (the layouts are checked on every shader tag of
+/// the disc by its `tests/disc.rs`). A tag the contract refuses has no
+/// base map: it is listed among [`H1Art::untextured`] rather than guessed.
 pub fn shader_look(map: &H1Map, shader: TagId) -> Option<H1Look> {
+    use h1_contract::shaders::{self as c, Group as G};
     let tag = map.tag(shader).ok()?;
     let d = map.tag_data(tag).ok()?;
-    let at_ref = |bytes: &[u8], at: usize| -> Option<TagId> {
-        let r = TagRef::read(bytes, at)?;
-        (r.group == BITM && !r.id.is_none()).then_some(r.id)
-    };
-    let u16_at = |at: usize| -> Option<u16> {
-        Some(u16::from_le_bytes(d.get(at..at + 2)?.try_into().ok()?))
-    };
-    let group = tag.group;
-    let g = |c: &[u8; 4]| group == Group::new(c);
-    // The first element's map of a maps block: `stride` bytes each, the
-    // map reference at `at`.
-    let first_map = |block_at: usize, stride: usize, at: usize| -> Option<TagId> {
-        let b = Block::read(d, block_at)?;
-        if b.count == 0 {
-            return None;
-        }
-        at_ref(map.block(b, stride).ok()?, at)
-    };
-    let (base, blend) = if g(b"senv") {
-        // +0x28 flags (bit 0 alpha tested), +0x88 base map.
-        let tested = u16_at(0x28)? & 1 != 0;
-        (
-            at_ref(d, 0x88),
-            if tested {
-                H1Blend::Mask
-            } else {
-                H1Blend::Opaque
+    let group = G::from_code(&tag.group.0.to_be_bytes())?;
+    let resolve = |b: c::BlockField, stride: usize| {
+        map.block(
+            Block {
+                count: b.count,
+                address: b.address,
             },
+            stride,
         )
-    } else if g(b"soso") {
-        // +0xa4 base map.
-        (at_ref(d, 0xa4), H1Blend::Opaque)
-    } else if g(b"schi") {
-        // +0x54 maps block, 0xdc each, the map at +0x6c.
-        (first_map(0x54, 0xdc, 0x6c), H1Blend::Translucent)
-    } else if g(b"scex") {
-        // As schi's: +0x54 four-stage maps, +0x60 two-stage maps. No
-        // multiplayer map has one; not checked on the disc.
-        (
-            first_map(0x54, 0xdc, 0x6c).or_else(|| first_map(0x60, 0xdc, 0x6c)),
-            H1Blend::Translucent,
-        )
-    } else if g(b"sotr") {
-        // Xbox's generic transparent shader: +0x54 maps block, 0x64 each,
-        // the map at +0x1c.
-        (first_map(0x54, 0x64, 0x1c), H1Blend::Translucent)
-    } else if g(b"swat") || g(b"smet") {
-        // +0x4c base map (water) or map (meter).
-        (at_ref(d, 0x4c), H1Blend::Translucent)
-    } else if g(b"sgla") {
-        // +0xac, else +0x158 (some glass names only the second).
-        (
-            at_ref(d, 0xac).or_else(|| at_ref(d, 0x158)),
-            H1Blend::Translucent,
-        )
-    } else if g(b"spla") {
-        (at_ref(d, 0xd4), H1Blend::Translucent)
-    } else {
-        return None;
+        .ok()
+    };
+    let base = c::maps(group, d, &resolve)
+        .ok()
+        .and_then(|m| m.base)
+        .map(|r| TagId(r.id));
+    let blend = match group {
+        // The flags of an environment shader: bit 0 alpha-tested.
+        G::Environment => match c::environment::Environment::read(d) {
+            Ok(e) if e.alpha_tested() => H1Blend::Mask,
+            _ => H1Blend::Opaque,
+        },
+        G::Model => H1Blend::Opaque,
+        _ => H1Blend::Translucent,
     };
     Some(H1Look { base, blend })
 }

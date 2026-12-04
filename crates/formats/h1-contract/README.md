@@ -19,11 +19,17 @@ beside.
 - `src/script_fields.rs`, `src/unit_builtins.rs`: script slots and
   function names.
 - `src/shader.rs`: shader markers.
+- `src/shaders/`: one reader per Halo 1 shader group (`senv`, `soso`,
+  `sotr`, `schi`/`scex`, `swat`, `sgla`, `smet`, `spla`): offsets, blocks,
+  reference slots and typed fields, shared by the converter, the renderer
+  and Studio.
 
 ## Tests
 
-The crate has no tests of its own; the converters and hooks that use it do.
-(`cargo check -p h1-contract`).
+`src/shaders/tests.rs` reads invented tags. `tests/disc.rs` (ignored) reads
+every shader tag of the Halo 1 disc (`$H1_ISO`) and of Custom Edition maps
+(`$H1_CE_DIR`): `cargo xtask test -p h1-contract --disc -E 'test(shader)'`.
+The other modules are checked by the converters and hooks that use them.
 
 ## Docs
 
