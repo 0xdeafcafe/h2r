@@ -495,7 +495,12 @@ fn plain_light() -> native_render::light_look::LightLook {
         vertex_shader: map::TagId(0xe000_0002),
         textures: [LightStage::Empty; 4],
         stage_states: Vec::new(),
-        pixel_shader: shaders::PixelShaderDef::default().to_bytes(),
+        pixel_shader: shaders::psh::PixelShaderDef {
+            final_inputs_abcd: shaders::psh::bits::REG_V0 as u32,
+            final_inputs_efg: ((shaders::psh::bits::REG_V0 | shaders::psh::bits::CHAN_ALPHA) as u32) << 8,
+            ..Default::default()
+        }
+        .to_bytes(),
         vertex_constants: Vec::new(),
         vertex_defaults: Vec::new(),
         vector_bindings: Vec::new(),
@@ -971,6 +976,14 @@ fn a_fog_draw_in_stereo_equals_two_single_eye_draws() {
     ]);
     let mut look = plain_look();
     look.textures[0] = Stage::Bitmap { bitmap: map::TagId(7), image: 1 };
+    // The final combiner shows t0, so the pass draws the texture's colour.
+    look.pixel_shader = shaders::psh::PixelShaderDef {
+        final_inputs_abcd: shaders::psh::bits::REG_T0 as u32,
+        final_inputs_efg: ((shaders::psh::bits::REG_T0 | shaders::psh::bits::CHAN_ALPHA) as u32) << 8,
+        texture_modes: shaders::psh::bits::texture_modes([shaders::psh::bits::TEX_PROJECT2D, 0, 0, 0]),
+        ..Default::default()
+    }
+    .to_bytes();
     let state = native_render::base_look::state();
     let pass = FogPass { look, state, fog: FogWords::default(), planar: None, frames: [None; 4], inherits_cull: false };
     let fog = FogProgram::compile(&pass, &code).expect("the fog pass compiles");
