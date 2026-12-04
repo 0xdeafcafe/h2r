@@ -318,6 +318,9 @@ pub fn session_view(m: &dyn guest_layout::GuestMemory) -> agent_proto::sim::Sess
         players: s.map(|s| s.players),
         protocol: s.map(|s| protocol_name(s.protocol).into()),
         campaign: s.map(|s| s.is_campaign()),
+        campaign_id: s.map(|s| s.campaign as i32),
+        map_id: s.map(|s| s.map as i32),
+        difficulty: s.map(|s| u32::from(s.difficulty)),
         ..Default::default()
     }
 }
@@ -417,6 +420,75 @@ mod tests {
             let v = session_view(&g);
             assert_eq!((v.kind, v.sim_mode), (kind, Some(mode)));
             assert_eq!(v.host, None, "no squad session");
+            assert_eq!(
+                (v.campaign_id, v.map_id, v.difficulty),
+                (None, None, None),
+                "no squad session"
+            );
         }
+    }
+
+    /// The session view names what the lobby holds, the campaign, its map
+    /// and the difficulty, as the co-op lobby's publisher reads them
+    /// (`coop_live::Lobby::sync_retail`: a session is a campaign once its
+    /// difficulty is set). A run could not say why a lobby advertised
+    /// nothing until it could read these.
+    #[test]
+    fn the_sim_session_names_the_campaign_it_holds() {
+        use crate::coop_probe::layout;
+        use guest_layout::points::{NETWORK_READY, SQUAD_SESSION};
+        let s = 0x8000_0000;
+        let mut g = guest_layout::testing::FakeGuest::new();
+        g.map(NETWORK_READY.base, 1)
+            .put_u8(NETWORK_READY.base, 1)
+            .map(SQUAD_SESSION.base, 4)
+            .put_u32(SQUAD_SESSION.base, s)
+            .map(s, 0x8000)
+            .put_u32(s + layout::STATE, 5)
+            .put_u32(s + layout::HOST_PEER, 0)
+            .put_u32(s + layout::LOCAL_PEER, 0)
+            .put_u32(s + layout::PEERS, 3)
+            .put_u32(s + layout::PLAYERS, 3)
+            .put_u32(s + layout::PROTOCOL, 1)
+            .put_u32(s + layout::CAMPAIGN, u32::MAX)
+            .put_u32(s + layout::MAP, u32::MAX)
+            .put_u16(s + layout::DIFFICULTY, crate::coop_probe::NO_DIFFICULTY);
+        let held = |g: &guest_layout::testing::FakeGuest| {
+            let v = session_view(g);
+            let j = serde_json::to_value(&v).unwrap();
+            (
+                v.campaign,
+                j["campaign_id"].clone(),
+                j["map_id"].clone(),
+                j["difficulty"].clone(),
+            )
+        };
+        // A lobby nobody gave a level to: not a campaign, nothing held.
+        assert_eq!(
+            held(&g),
+            (
+                Some(false),
+                serde_json::json!(-1),
+                serde_json::json!(-1),
+                serde_json::json!(65535)
+            )
+        );
+        // Cairo Station (map 105) on Normal.
+        g.put_u32(s + layout::CAMPAIGN, 1)
+            .put_u32(s + layout::MAP, 105)
+            .put_u16(s + layout::DIFFICULTY, 1);
+        assert_eq!(
+            held(&g),
+            (
+                Some(true),
+                serde_json::json!(1),
+                serde_json::json!(105),
+                serde_json::json!(1)
+            )
+        );
+        // A level alone is not a campaign: the difficulty is what says so.
+        g.put_u16(s + layout::DIFFICULTY, crate::coop_probe::NO_DIFFICULTY);
+        assert_eq!(held(&g).0, Some(false));
+        assert_eq!(held(&g).2, serde_json::json!(105), "the map is still held");
     }
 }

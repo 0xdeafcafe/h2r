@@ -13,11 +13,13 @@ pub mod autonav;
 pub mod bounce_route;
 pub mod brain;
 pub mod cache;
+pub mod coop;
 pub mod decisions;
 pub mod drill;
 pub mod emote;
 pub mod experience;
 pub mod firefight;
+
 pub mod glass;
 pub mod glitches;
 pub mod goto;
@@ -719,6 +721,18 @@ impl Brain {
             firefight::normalise(p, ctx);
         }
         self.mind.set_firefight(ff);
+        // A co-op campaign (crate::coop): the campaign's actors join the
+        // others as enemies, the players' friends left out, and every
+        // player is a teammate. A fault reading actors leaves none.
+        let co = coop::current();
+        if let (Some(_), Some(team)) = (&co, observation.perception.me.map(|me| me.team)) {
+            let p = &mut observation.perception;
+            if coop::read_enemies(f.guest, &mut p.others).is_err() {
+                p.others.retain(|o| !firefight::is_actor(o.id));
+            }
+            coop::normalise(p, team);
+        }
+        self.mind.set_coop(co);
         if let Some(name) = name_change {
             self.mind.bounces = glitches::bounces(&name);
             self.mind.experience.enter(&name);

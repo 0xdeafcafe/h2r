@@ -10,7 +10,7 @@ colour walks the run, with no trail, ring or button glyph. Showing one
 is the `superbounce-ghost` feature, off by default
 ([switches](../../runtime/switches.md)); runs are recorded and kept either
 way. It is
-`crates/extensions/game/src/superbounce_ghost.rs`; the file format is
+`crates/extensions/game-superbounce/src/superbounce_ghost.rs`; the file format is
 `superbounce::ghost` (`crates/live/superbounce/src/ghost.rs`).
 
 **Recording.** The mode's tick hands every player's reads and the medal
@@ -461,7 +461,7 @@ No game was run for this section.
 
 The spots across the whole level, on the flashlight, and the nearby ones
 on the motion tracker. Built and not run in a game. Code:
-`crates/extensions/game/src/superbounce_view.rs` (the button, the pulse,
+`crates/extensions/game-superbounce/src/superbounce_view.rs` (the button, the pulse,
 the tracker, the drawing, the agent methods),
 `crates/live/superbounce/src/view.rs` (the line-of-sight test, the floors
 for the map, the pairing). Tests: `superbounce_view_tests.rs` beside it,

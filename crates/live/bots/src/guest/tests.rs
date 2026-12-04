@@ -186,6 +186,22 @@ fn outside_a_multiplayer_game_the_bot_sees_nothing() {
     assert_eq!(perceive(&g, machine(1)).unwrap(), Perception::default());
 }
 
+/// A co-op campaign reads as a multiplayer game does, while the brains
+/// hold one (crate::coop): the same three players, seen alike.
+#[test]
+fn a_co_op_campaign_reads_like_a_multiplayer_game() {
+    let mut g = three();
+    let multiplayer = perceive(&g, machine(1)).unwrap();
+    assert!(multiplayer.me.is_some() && multiplayer.others.len() == 2);
+    g.put_u32(GAME + OPTIONS, 1); // campaign
+    crate::coop::set_context(Some(crate::coop::Context::default()));
+    let campaign = perceive(&g, machine(1)).unwrap();
+    crate::coop::set_context(None);
+    assert_eq!(campaign, multiplayer);
+    // Without a co-op campaign held, the campaign stays closed.
+    assert_eq!(perceive(&g, machine(1)).unwrap(), Perception::default());
+}
+
 // ---- the objective (section 3.7) ----
 
 mod objective_reads {

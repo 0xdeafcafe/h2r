@@ -10,7 +10,7 @@ assumption that the probe's path works, Co-op over Live itself
 ([section 10](live-coop-live.md#10-co-op-over-live-built)).
 
 The owner has Co-op over Live working in the game (2026-11-17).
-More than two players (up to 16, behind `coop.max_players`) is built on
+More than two players (up to 16, `coop.max_players` lowering it) is built on
 tests and traced in [section 13](live-coop-join.md#13-more-than-two-players).
 Join in progress (a friend joins a running campaign, nobody reverts) is
 traced and its protocol built on tests in

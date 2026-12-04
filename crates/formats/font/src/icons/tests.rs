@@ -822,6 +822,45 @@ fn a_font_that_uses_the_sets_code_units_is_left_alone() {
 }
 
 #[test]
+fn the_menu_layers_keycaps_go_beside_the_sets() {
+    let data = button_font();
+    let font = Font::parse(&data).unwrap();
+    assert_eq!(menu_key_unit(0xe101), Some(0xe292), "B");
+    assert_eq!(menu_key_unit(0xe100), None, "A keeps its binding's cap");
+    assert_eq!(menu_key_unit(0x41), None);
+    // Clear of every set and of the medals that follow them.
+    for (unit, _) in MENU_KEY_UNITS {
+        for (_, base) in ALIAS_BASES {
+            assert!(!(base..base + BUTTON_UNITS.len() as u16).contains(&unit));
+        }
+        assert!(unit < crate::medals::SUPERBOUNCE);
+    }
+    let menu = KeyLabels::from([(Button::B, KeyIcon::Key("ESC".into()))]);
+    let reps = menu_replacements(&font, &menu);
+    assert_eq!(reps.len(), 1);
+    assert_eq!(reps[0].unit, 0xe292);
+    let b = font.glyph(0xe101).unwrap().record;
+    assert_eq!((reps[0].height, reps[0].y_offset), (b.height, Some(b.y_offset)));
+    // The cap is the keyboard set's picture of that label.
+    let cap = icon(IconSet::Keyboard, Button::B, b.height, &menu).unwrap();
+    assert_eq!(reps[0].pixels, cap.pixels);
+    // With the sets, one font holds both B caps.
+    let mut all = replacements(&font, &keys());
+    all.extend(reps);
+    let patched = apply(&data, &all).unwrap();
+    let patched = Font::parse(&patched).unwrap();
+    patched.validate().unwrap();
+    assert_ne!(patched.glyph_index(0xe292), patched.glyph_index(0xe241));
+    // Nothing to label, nothing added; a font using the unit is left alone.
+    assert!(menu_replacements(&font, &KeyLabels::new()).is_empty());
+    let mut taken = data.clone();
+    let real = font.glyph_index(0xe100).to_le_bytes();
+    let o = crate::CHARMAP_OFFSET + 0xe292 * 4;
+    taken[o..o + 4].copy_from_slice(&real);
+    assert!(menu_replacements(&Font::parse(&taken).unwrap(), &menu).is_empty());
+}
+
+#[test]
 fn shared_real_aliases_are_not_mistaken_for_filler() {
     let mut data = button_font();
     let real = Font::parse(&data)

@@ -575,7 +575,7 @@ fn a_larger_co_op_stays_joinable_and_due_up_to_its_limit() {
 #[test]
 fn the_limit_is_the_hosts_setting_and_a_guest_follows_the_host() {
     let arm = Arm::session();
-    assert_eq!(arm.max_players(), MAX_PLAYERS, "retail by default");
+    assert_eq!(arm.max_players(), CEILING, "the engine's own by default");
     assert_eq!(arm.set_max_players(4), 4);
     assert_eq!(arm.set_max_players(1), MAX_PLAYERS, "held to 2");
     assert_eq!(arm.set_max_players(99), CEILING, "held to 16");
@@ -590,8 +590,8 @@ fn the_limit_is_the_hosts_setting_and_a_guest_follows_the_host() {
     assert_eq!(arm.limit_for(&guest), CEILING);
     assert_eq!(
         Arm::forced(None).max_players(),
-        MAX_PLAYERS,
-        "the probe stays at two"
+        CEILING,
+        "the probe follows it"
     );
 }
 
@@ -938,6 +938,7 @@ fn the_co_op_features_block_snapshots_only_while_armed() {
             crate::coop_jip::FEATURE,
             LIVE_ID,
             crate::coop_players::FEATURE,
+            crate::coop_roster::FEATURE,
         ]
     );
     arm.disarm();
@@ -1025,4 +1026,201 @@ fn a_host_alone_starts_a_co_op_game_for_friends_to_join() {
 fn only_a_live_co_op_arm_starts_alone() {
     assert!(Arm::session().solo_start(), "join in progress is on by default");
     assert!(!Arm::forced(None).solo_start(), "the probe keeps retail's start");
+}
+
+/// The options check wants exactly the listed players the "more than one
+/// player" byte promises, one without it and two with it, and the session
+/// start gives up on a game it refuses: a squad of three or more is shown
+/// its first two listed players, and a console alone, shown two at the
+/// start for the byte, is shown the byte clear. All of it goes back, and
+/// the lines say what the options hold.
+#[test]
+fn the_options_check_is_shown_the_players_its_rule_wants() {
+    use crate::level_boot::{
+        MODE_CAMPAIGN, MODE_MULTIPLAYER, OPT_CAMPAIGN, OPT_MAP, OPT_MODE, OPT_PATH, OPT_PATH_LEN,
+        OPT_SPLIT,
+    };
+    const O: u32 = 0x2000;
+    const PATH: &str = "scenarios\\solo\\01a_tutorial\\01a_tutorial";
+    let entry = |index: usize| O + options::PLAYERS + index as u32 * options::PLAYER;
+    let build = |mode: u32, co_op: u8, listed: usize| {
+        let mut m = Fake::default();
+        m.set_u32(O + OPT_MODE, mode);
+        m.set_u32(O + OPT_CAMPAIGN, 1);
+        m.set_u32(O + OPT_MAP, 105);
+        m.0.insert(O + OPT_SPLIT, co_op);
+        for i in 0..OPT_PATH_LEN {
+            m.0.insert(O + OPT_PATH + i, 0);
+        }
+        for (i, b) in PATH.bytes().enumerate() {
+            m.0.insert(O + OPT_PATH + i as u32, b);
+        }
+        for index in 0..CEILING as usize {
+            m.0.insert(entry(index), u8::from(index < listed));
+        }
+        m
+    };
+    let described = |listed: usize| {
+        format!(
+            "options check: mode {MODE_CAMPAIGN}, campaign 1, map 105, {listed} listed, \
+             co-op byte 1: {PATH}"
+        )
+    };
+
+    // Three listed with the byte: the third is hidden until the check answers.
+    let mut m = build(MODE_CAMPAIGN, 1, 3);
+    let (patch, lines) = hide_players(&mut m, O).unwrap();
+    let patch = patch.expect("three players need hiding");
+    assert!(
+        lines
+            == [
+                described(3),
+                "options check: 3 players: showing the first two until it answers".to_owned()
+            ],
+        "{lines:?}"
+    );
+    assert!(apply_options_patch(&mut m, &patch));
+    assert_eq!(m.u8(entry(0)), Some(1));
+    assert_eq!(m.u8(entry(1)), Some(1));
+    assert_eq!(m.u8(entry(2)), Some(0));
+    assert_eq!(m.u8(O + OPT_SPLIT), Some(1), "two listed keep the byte");
+    assert!(restore_options(&mut m, &patch));
+    assert_eq!(m.u8(entry(2)), Some(1), "back");
+
+    // The whole squad: fourteen hidden, each back where it was.
+    let mut m = build(MODE_CAMPAIGN, 1, 16);
+    m.0.insert(entry(15), 7);
+    let (patch, _) = hide_players(&mut m, O).unwrap();
+    let patch = patch.unwrap();
+    assert_eq!(patch.hidden.len(), 14);
+    assert!(apply_options_patch(&mut m, &patch));
+    for index in 2..16 {
+        assert_eq!(m.u8(entry(index)), Some(0));
+    }
+    assert!(restore_options(&mut m, &patch));
+    assert_eq!(m.u8(entry(15)), Some(7));
+    assert_eq!(m.u8(entry(2)), Some(1));
+
+    // Alone with the co-op byte (the solo start's two shown): the byte is
+    // shown clear, and put back.
+    let mut m = build(MODE_CAMPAIGN, 1, 1);
+    let (patch, lines) = hide_players(&mut m, O).unwrap();
+    let patch = patch.expect("one player with the byte needs the byte clear");
+    assert!(patch.hidden.is_empty());
+    assert_eq!(lines[0], described(1), "{lines:?}");
+    assert!(
+        lines[1].contains("1 player with the co-op byte: showing the byte clear"),
+        "{lines:?}"
+    );
+    assert!(apply_options_patch(&mut m, &patch));
+    assert_eq!(m.u8(O + OPT_SPLIT), Some(0));
+    assert_eq!(m.u8(entry(0)), Some(1));
+    assert!(restore_options(&mut m, &patch));
+    assert_eq!(m.u8(O + OPT_SPLIT), Some(1));
+
+    // Retail's own options pass as they are, said and not touched: one
+    // alone without the byte, two with it, a multiplayer game's, none listed.
+    for (mode, co_op, listed) in [
+        (MODE_CAMPAIGN, 0, 1),
+        (MODE_CAMPAIGN, 1, 2),
+        (MODE_CAMPAIGN, 0, 2),
+        (MODE_MULTIPLAYER, 0, 8),
+        (MODE_CAMPAIGN, 0, 0),
+    ] {
+        let mut m = build(mode, co_op, listed);
+        let (patch, lines) = hide_players(&mut m, O).unwrap();
+        assert!(patch.is_none(), "{mode} {co_op} {listed}");
+        assert_eq!(lines.len(), 1, "{mode} {co_op} {listed}: {lines:?}");
+        assert!(lines[0].starts_with("options check: mode "), "{lines:?}");
+    }
+    // Options that cannot be read: nothing.
+    assert_eq!(hide_players(&mut Fake::default(), O), None);
+}
+
+/// Who asked for a checkpoint revert: the line carries the engine's revert
+/// flags (a script's `game_revert` sets the now flag with both kinds, a
+/// lost game sets it alone), the lost countdown and the players' dead
+/// bytes, each a question mark when it cannot be read.
+#[test]
+fn a_checkpoint_revert_says_what_asked_for_it() {
+    const G: u32 = 0x3000;
+    const P: u32 = 0x4000;
+    let mut m = Fake::default();
+    m.set_u32(points::GAME_GLOBALS.base, G);
+    m.set_u32(PLAYERS_GLOBALS, P);
+    m.0.insert(G + LOST.0, 1);
+    m.set_u32(G + LOST.1, 7);
+    m.0.insert(P + 4, 0);
+    m.0.insert(P + 5, 1);
+    m.0.insert(REVERT_NOW, 1);
+    m.0.insert(REVERT_KINDS[0], 1);
+    m.0.insert(REVERT_KINDS[1], 1);
+    m.0.insert(REVERT_PENDING, 0);
+    assert_eq!(
+        revert_line(&m),
+        "checkpoint revert: flags now 1, kinds 11, pending 0; lost 1, its countdown 7; \
+         players dead: all 0, some 1"
+    );
+    // A lost game: the now flag alone.
+    m.0.insert(REVERT_KINDS[0], 0);
+    m.0.insert(REVERT_KINDS[1], 0);
+    assert!(
+        revert_line(&m).starts_with("checkpoint revert: flags now 1, kinds 00, pending 0; lost 1"),
+        "{}",
+        revert_line(&m)
+    );
+    // Nothing to read: question marks.
+    assert_eq!(
+        revert_line(&Fake::default()),
+        "checkpoint revert: flags now ?, kinds ??, pending ?; lost ?, its countdown ?; \
+         players dead: all ?, some ?"
+    );
+}
+
+/// What a script's `game_reverted` goes by: the scripts' tick against the
+/// reverted tick, with the save request's level and tick; each unreadable
+/// word a question mark.
+#[test]
+fn the_scripts_tick_and_the_reverted_tick_are_said_for_the_first_ticks() {
+    const T: u32 = 0x5000;
+    let mut m = Fake::default();
+    m.set_u32(TIME, T);
+    m.set_u32(T + 8, 7);
+    m.set_u32(REVERTED_TICK, 7);
+    m.set_u32(SAVE_LEVEL, 4);
+    m.set_u32(SAVE_TICK, 6);
+    assert_eq!(
+        reverted_line(&m),
+        "scripts: tick 7, reverted tick 7; save level 4, save tick 6"
+    );
+    assert_eq!(
+        reverted_line(&Fake::default()),
+        "scripts: tick ?, reverted tick ?; save level ?, save tick ?"
+    );
+}
+
+/// Right after a revert: the reverted tick it stamped (or -1 while its
+/// callbacks never ran), the refused byte it sets when a check turns the
+/// slot down, and the re-save path's byte; each unreadable word a question
+/// mark.
+#[test]
+fn a_reverts_aftermath_says_whether_the_slot_was_taken() {
+    let mut m = Fake::default();
+    m.set_u32(REVERTED_TICK, 1);
+    m.0.insert(REVERT_REFUSED, 0);
+    m.0.insert(REVERT_RESAVED, 0);
+    assert_eq!(
+        aftermath_line(&m),
+        "revert aftermath: reverted tick 1, refused 0, resaved 0"
+    );
+    m.set_u32(REVERTED_TICK, u32::MAX);
+    m.0.insert(REVERT_REFUSED, 1);
+    assert_eq!(
+        aftermath_line(&m),
+        "revert aftermath: reverted tick -1, refused 1, resaved 0"
+    );
+    assert_eq!(
+        aftermath_line(&Fake::default()),
+        "revert aftermath: reverted tick ?, refused ?, resaved ?"
+    );
 }

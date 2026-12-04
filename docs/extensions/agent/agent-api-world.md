@@ -82,7 +82,7 @@ another object answers `GONE` and never another object's data.
   Bipeds also get `standing_fits`: whether a standing capsule fits at the
   origin, the test that decides whether letting go of crouch clears
   `crouch_request`. It is the superbounce mode's capsule test against the
-  loaded map's collision (`crates/extensions/game/src/superbounce_capsule.rs`),
+  loaded map's collision (`crates/extensions/game-superbounce/src/superbounce_capsule.rs`),
   so it is there only while that mode is on and its scan is ready
   ([superbounce.md](../../live/superbounce/superbounce-landings.md#charge)).
   Poll `object player.0` on one `h2 agent -` connection and keep one reply
@@ -380,7 +380,7 @@ printf '%s\n' claim 'havok.pair.set {"object":"player.0","word":"fffffffd"}' | h
 `superbounce.state` (access: read; it takes no parameters and refuses any
 with `INVALID_PARAMS`) answers from the state the
 `superbounce` feature publishes each tick
-(`crates/extensions/game/src/superbounce_mode.rs`; wire types in
+(`crates/extensions/game-superbounce/src/superbounce_mode.rs`; wire types in
 `crates/extensions/agent-proto/src/superbounce.rs`; registered in
 `crates/extensions/game/src/agent_methods.rs`). The mode is described in
 [superbounce.md](../../live/superbounce/superbounce.md#the-superbounce-game-type).
@@ -451,7 +451,7 @@ h2 agent superbounce.medal_test '{"bounced":true}'
 `superbounce.assist` (access: read; no parameters) says what the hold-X fall
 assist did at its last pad read
 ([superbounce.md](../../live/superbounce/superbounce.md#hold-x-the-fall-assist);
-`crates/extensions/game/src/superbounce_assist.rs`).
+`crates/extensions/game-superbounce/src/superbounce_assist.rs`).
 
 | Field | Meaning |
 |---|---|
@@ -500,7 +500,7 @@ h2 agent superbounce.assist
 the loaded map's spots in the game, run tick by tick on one seat by an
 agent ticker (`Agent::add_ticker`), and answers at once with the plan
 ([superbounce.md](../../live/superbounce/superbounce.md#verifying-spots);
-`crates/extensions/game/src/superbounce_verify.rs`; wire types
+`crates/extensions/game-superbounce/src/superbounce_verify.rs`; wire types
 `agent_proto::superbounce::Verify*`). One batch runs at a time. It needs
 the mode on and its scan ready, except over explicit `points`; the
 `player.<n>` seat needs the `superbounce-assist` feature's pad tap, and
@@ -552,7 +552,7 @@ h2 agent superbounce.verify '{"kind":"drop","prime":"none","spots":[0]}'
 
 `superbounce.view` (access: read; no parameters) says what the bounce
 view shows ([superbounce.md](../../live/superbounce/superbounce.md#the-bounce-view);
-`crates/extensions/game/src/superbounce_view.rs`; wire types in
+`crates/extensions/game-superbounce/src/superbounce_view.rs`; wire types in
 `crates/extensions/agent-proto/src/superbounce_view.rs`), as of the last
 tick, timed now:
 
@@ -584,7 +584,7 @@ map's ghost runs: recorded runs that bounced off a spot, the best of
 each spot, kept in `<map>.ghosts` in the bots directory
 ([superbounce.md](../../live/superbounce/superbounce.md#ghost-runs)). Wire types in
 `crates/extensions/agent-proto/src/superbounce.rs`; the game side is
-`crates/extensions/game/src/superbounce_ghost.rs`.
+`crates/extensions/game-superbounce/src/superbounce_ghost.rs`.
 
 | Field | Meaning |
 |---|---|
@@ -628,7 +628,7 @@ the files applied: `total`, `crouch`, `slot`, `crease`, `vee`, `busy`,
 `likely`, `proven`, `failed` and `marked`), `verified_entries`,
 `learned_entries`, `ghosts_before`, `ghosts_after` and `mode_updated`.
 Refused with no map and no `map`, or with no bots directory. Game side:
-`crates/extensions/game/src/superbounce_reload.rs`,
+`crates/extensions/game-superbounce/src/superbounce_reload.rs`,
 `bots::spots::reload_in`.
 
 `superbounce.tune {bounce_speed?, catch?, launch_gain?}` (access: act)
@@ -657,7 +657,7 @@ h2 agent superbounce.tune '{"bounce_speed":null,"catch":null,"launch_gain":null}
 
 `pogo.state` (access: read; no parameters) says what the Pogo Stick is
 doing ([pogo-stick.md](../../live/superbounce/pogo-stick.md);
-`crates/extensions/game/src/pogo_agent.rs`; wire types in
+`crates/extensions/game-superbounce/src/pogo_agent.rs`; wire types in
 `crates/extensions/agent-proto/src/pogo.rs`), as of the last tick:
 
 | Field | Meaning |

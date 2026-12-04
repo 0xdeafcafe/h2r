@@ -1,0 +1,83 @@
+[package]
+name = "game-theater"
+description = "Theater's side of our additions to the game: the film recorder and player, the playback screens and HUD, and the Forge monitor's film, above game-forge and below game (docs/live/theater-state/theater.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+# The core every Theater module reads (docs/dev/crate-structure.md); its modules answer to `crate::x` here through a private glob.
+# `rules`: every mode runs on the rules engine, and game-core does not
+# build without it, so `-p game-theater` alone asks for it too.
+game-core = { path = "../game-core", default-features = false, features = ["rules"] }
+# Theater reads the rules runtime and Firefight (`crate::rules::x`, `crate::firefight::x`) and the Forge's modules (`crate::forge_glue::x`).
+game-rules = { path = "../game-rules", default-features = false, features = ["rules"] }
+game-forge = { path = "../game-forge", default-features = false }
+forge.workspace = true
+sim-world.workspace = true
+guest-layout = { path = "../../hooking/guest-layout" }
+recomp = { path = "../../runtime/recomp" }
+render-bridge = { path = "../../rewrites/render-bridge", default-features = false }
+sim-bridge = { path = "../../rewrites/sim-bridge" }
+sim-sound.workspace = true
+film = { path = "../../live/film" }
+# Start points: the stored arena frames (theater/start_point.rs).
+zstd = "0.11"
+runtime.workspace = true
+kernel.workspace = true
+vfs.workspace = true
+content.workspace = true
+tags.workspace = true
+sim-state.workspace = true
+sim-effects.workspace = true
+# The state track Theater plays: captured each tick into the film file.
+theater-state.workspace = true
+map.workspace = true
+settings = { path = "../../formats/settings" }
+hooks = { path = "../../hooking/hooks", default-features = false }
+engine = { path = "../../rewrites/engine", features = ["runtime-glue"] }
+chrono = { version = "0.4", default-features = false, features = ["alloc"] }
+font = { path = "../../formats/font" }
+variants = { path = "../../formats/variants" }
+anyhow.workspace = true
+gfx = { path = "../../platform/gfx", default-features = false }
+png = { workspace = true }
+wgpu = { version = "30", optional = true }
+native-render = { path = "../../rewrites/native-render", optional = true }
+frame-scene = { path = "../../rewrites/frame-scene" }
+serde.workspace = true
+xapi = { path = "../../platform/xapi" }
+live-hle = { path = "../../live/live-hle" }
+live-telemetry = { path = "../../live/live-telemetry" }
+hud-kit-core.workspace = true
+live-proto.workspace = true
+input = { path = "../../platform/input", default-features = false }
+bots = { path = "../../live/bots" }
+background.workspace = true
+# Sim mode's match, tuning and report files (docs/live/sim-bench/sim.md).
+sim-bench = { path = "../../live/sim-bench" }
+timeline = { path = "../../runtime/timeline" }
+logging.workspace = true
+# The determinism harness (H2_LOCKSTEP, H2_INPUT_RECORD, H2_INPUT_REPLAY).
+lockstep = { path = "../lockstep" }
+agent = { path = "../agent", default-features = false }
+agent-proto = { path = "../agent-proto" }
+# Our debug menu (docs/extensions/debug-menu/debug-menu.md).
+debug-menu = { path = "../debug-menu" }
+serde_json.workspace = true
+
+[features]
+# Each feature turns on the same feature of the core, the rules and Forge crates, and this crate's own deps.
+# `gpu` by default, as `game`'s defaults have it, so `-p game-theater` alone
+# builds and tests what the game runs; `game` takes this crate with
+# default-features = false and passes its own.
+default = ["gpu"]
+desktop-runtime = ["game-core/desktop-runtime", "game-rules/desktop-runtime", "game-forge/desktop-runtime", "render-bridge/native-render"]
+gpu = ["game-core/gpu", "game-rules/gpu", "game-forge/gpu", "desktop-runtime", "gfx/gpu", "dep:wgpu", "dep:native-render"]
+
+[dev-dependencies]
+# Core's shared test helpers for Theater's tests.
+game-core = { path = "../game-core", default-features = false, features = ["testing"] }
+
+[lints]
+workspace = true

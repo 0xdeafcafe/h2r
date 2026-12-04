@@ -406,6 +406,8 @@ pub struct Mind {
     practice: practice::Practice,
     /// Firefight's match and the bot's way home (`crate::firefight`).
     pub(crate) firefight: crate::firefight::State,
+    /// The co-op campaign it assists in (`crate::coop`).
+    pub(crate) coop: crate::coop::State,
     /// The start-of-match warm-up (`mind::warmup`).
     pub warmup: warmup::Warmup,
     /// The seed it was made with: the warm-up's length without a name.
@@ -555,6 +557,7 @@ impl Mind {
             deadly: Vec::new(),
             practice: practice::Practice::new(seed),
             firefight: Default::default(),
+            coop: crate::coop::State::new(seed ^ 0xc0_0f),
             warmup: warmup::Warmup::Over,
             seed,
         }
@@ -657,6 +660,7 @@ impl Mind {
         self.cancel_order("died");
         self.vehicles.reset();
         self.firefight.release();
+        self.coop.release();
         self.tick = None;
     }
 
@@ -664,6 +668,12 @@ impl Mind {
     /// Firefight with `None`.
     pub fn set_firefight(&mut self, ctx: Option<std::sync::Arc<crate::firefight::Context>>) {
         self.firefight.set(ctx);
+    }
+
+    /// Assists in the co-op campaign `ctx` (`crate::coop`), or outside
+    /// one with `None`.
+    pub fn set_coop(&mut self, ctx: Option<std::sync::Arc<crate::coop::Context>>) {
+        self.coop.set(ctx);
     }
 
     /// A glance at the tracker when one is due, taken with `chance` (the
@@ -922,6 +932,15 @@ impl Mind {
         if warming {
             intent.chosen = None;
         }
+        // A co-op Clanker (crate::coop) leaves a person's fight to them:
+        // no target this tick, so no shot, throw or melee at it either,
+        // while it keeps its place and takes its own enemies.
+        else if intent
+            .chosen
+            .is_some_and(|o| self.coop.defers(&o, p, &me, weights))
+        {
+            intent.chosen = None;
+        }
         // Team knowledge (crate::decisions::radio): a teammate's contact
         // call is where a fight is, at any range. Kept as a roam sighting
         // it makes roaming converge on it (§3.2), which the support walk
@@ -967,6 +986,7 @@ impl Mind {
             Some(a) => {
                 let (st, errands, tick) = (&self.stuck, &self.errands, p.tick);
                 let ff = &self.firefight;
+                let co = &self.coop;
                 arms::plan_with_personality(
                     &Situation {
                         arms: &a,
@@ -993,6 +1013,7 @@ impl Mind {
                         st.blocked(pk.position, tick)
                             || errands.refused(pk.id, tick)
                             || ff.blocks(pk.position, p, &me, weights)
+                            || co.leaves(pk, p, &me)
                             || p.objective
                                 .as_ref()
                                 .and_then(|o| o.hill.as_ref())

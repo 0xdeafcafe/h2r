@@ -1,7 +1,7 @@
 # Rules engine: scripted game types
 
 Status: Design, partly built: the `rules` formats crate runs on a fake game in tests and in the web workbench, and the host runtime on invented guest memory in tests only. Decisions by the user, 2026-11-21.
-Code: `crates/formats/rules` (language, verifier, IR codec, capabilities, VM); `crates/extensions/game/src/rules` (the host runtime). Tests: `cargo test -p rules`, `cargo test -p game rules::`.
+Code: `crates/formats/rules` (language, verifier, IR codec, capabilities, VM); `crates/extensions/game-rules/src/rules` (the host runtime). Tests: `cargo test -p rules`, `cargo test -p game rules::`.
 Switch: `rules` in `H2_FEATURES`, on by default (`-rules` turns it off) ([switches.md](../../runtime/switches.md)); the `rules` cargo feature of `game` and `boot` compiles it in.
 
 One scriptable engine runs every multiplayer game type. A game type is a
@@ -213,7 +213,7 @@ Each phase lands by itself and ends on its exit criteria.
 | 1 | `SimExt` side arena (forge-design.md slice F7; sim-rewrite.md section 2) | a test record survives checkpoint, revert, snapshot and a film keyframe, and changes the sim hash |
 | 2 | Forge labels | labels round-trip through the document and the edit log (built); the built-in flag-type table resolves on a disc map (`#[ignore]` test, not built) |
 | 3 | Language, verifier, IR, VM, host runtime, capabilities | the compiler and verifier pass their suites; a fuzzer finds no panic in the verifier or VM; a script scores a fake game through the `Game`-style trait; a call or grant outside `requires` is refused, and a blob naming an unknown capability is refused by that name |
-| 4 | Firefight port | the host runtime runs the definition's script (`FirefightHost`), and `firefight.state` reads its `Command` log and `State`. Built in tests: `crates/extensions/game/src/rules/firefight/tests` replays every scenario through a fresh script for the same commands |
+| 4 | Firefight port | the host runtime runs the definition's script (`FirefightHost`), and `firefight.state` reads its `Command` log and `State`. Built in tests: `crates/extensions/game-rules/src/rules/firefight/tests` replays every scenario through a fresh script for the same commands |
 | 5 | Slayer port | parity on every retail Slayer built-in on three maps; a script Slayer game played on Live |
 | 6 | The other six ports, in the order Juggernaut, Oddball, King, CTF with Assault, Territories | parity per engine; the API rows each needs are named points |
 | 7 | AI squads for any script | a script outside Firefight places, orders and erases squads on a kit map; `on squad_dead` fires on the tick the count reaches 0 in a test over the fake squad entry |

@@ -239,7 +239,7 @@ campaign gate of its own in `engine::points::skull_gates`, so its byte is
 the whole of its reach until a run shows the reader (docs/formats/firefight/firefight.md,
 "Lives, rounds and skulls"). A round's skulls
 (`a_round_switches_its_skulls_on`) and multipliers (`multipliers_multiply`)
-are in `crates/extensions/game/src/rules/firefight/tests/skulls.rs`.
+are in `crates/extensions/game-rules/src/rules/firefight/tests/skulls.rs`.
 
 ### The campaign gate
 

@@ -335,7 +335,7 @@ another object answers `GONE` and never another object's data.
   Bipeds also get `standing_fits`: whether a standing capsule fits at the
   origin, the test that decides whether letting go of crouch clears
   `crouch_request`. It is the superbounce mode's capsule test against the
-  loaded map's collision (`crates/extensions/game/src/superbounce_capsule.rs`),
+  loaded map's collision (`crates/extensions/game-superbounce/src/superbounce_capsule.rs`),
   so it is there only while that mode is on and its scan is ready
   ([superbounce.md](../../live/superbounce/superbounce-landings.md#charge)).
   Poll `object player.0` on one `h2 agent -` connection and keep one reply
@@ -2554,7 +2554,7 @@ path in offsets from `at`), `at` (the centre marker in world units) and
 `reports` (this zone reports its enters and leaves; a hill's other
 corners name the same zone and report none)
 ([gametype-markers.md](../../formats/game-markers/gametype-markers.md), "In a script";
-`Runtime::zones` in `crates/extensions/game/src/rules/runtime.rs`).
+`Runtime::zones` in `crates/extensions/game-rules/src/rules/runtime.rs`).
 
 ### Rules scripts: reload detail
 
@@ -2640,7 +2640,7 @@ main menu and the game returns to it. A co-op or networked session refuses
 ### Theater transport: start point methods prose
 
 The start point methods are in `crates/extensions/agent-proto/src/theater.rs`
-and `crates/extensions/game/src/theater/start_point_agent.rs`, over the
+and `crates/extensions/game-theater/src/theater/start_point_agent.rs`, over the
 envelope in `theater/start_point.rs` and the state read and write in
 `theater/start_point_state.rs`. They serve the experiments of slice 15 in
 [theater-design.md](../../live/theater-state/theater-design.md): capture at tick N, run on,
@@ -3374,7 +3374,7 @@ Single lines whose names or values the page no longer carries.
 - `crates/live/live-telemetry/src/havok_agents.rs`). It exists to test
 - `superbounce.state` (access: read; it takes no parameters and refuses any
 - with `INVALID_PARAMS`) answers from the state the
-- (`crates/extensions/game/src/superbounce_mode.rs`; wire types in
+- (`crates/extensions/game-superbounce/src/superbounce_mode.rs`; wire types in
 - `crates/extensions/agent-proto/src/superbounce.rs`; registered in
 - `crates/extensions/game-core/src/agent_glue.rs`). The mode is described in
 | `active` | the mode is on: the game's script requires `hud.superbounce` (Superbounce, Bounce Practice) and `superbounce.set` has not forced it off. Everything below is empty or `idle` while it is off |
@@ -3410,7 +3410,7 @@ Single lines whose names or values the page no longer carries.
 - one does. The answer is `{"player", "chain", "medals", "line"}`: the slot,
 - 0, with both or neither of `chain` and `bounced`, or with `monster` and
 - `superbounce.assist` (access: read; no parameters) says what the hold-X fall
-- `crates/extensions/game/src/superbounce_assist.rs`).
+- `crates/extensions/game-superbounce/src/superbounce_assist.rs`).
 | `active` | the superbounce mode is on; the assist works only then |
 | `enabled` | the player's `superbounce.fall_assist` setting is on; the assist is opt in and never steers while it is off |
 | `test_hold` | `superbounce.assist_test` is holding the button |
@@ -3437,7 +3437,7 @@ Single lines whose names or values the page no longer carries.
 - off with `settings.set`, live.
 - `superbounce.verify {kind, ...}` (access: act) starts a batch of trials of
 - agent ticker (`Agent::add_ticker`), and answers at once with the plan
-- `crates/extensions/game/src/superbounce_verify.rs`; wire types
+- `crates/extensions/game-superbounce/src/superbounce_verify.rs`; wire types
 - `agent_proto::superbounce::Verify*`). One batch runs at a time. It needs
 - the mode on and its scan ready, except over explicit `points`; the
 - `player.<n>` seat needs the `superbounce-assist` feature's pad tap, and
@@ -3462,7 +3462,7 @@ Single lines whose names or values the page no longer carries.
 - `cancelled`), `job`, `kind`, `seat`, `map`, `done` and `total` trials,
 - `current` (the trial and its phase), `spots`, `results` (each spot's
 - `superbounce.view` (access: read; no parameters) says what the bounce
-- `crates/extensions/game/src/superbounce_view.rs`; wire types in
+- `crates/extensions/game-superbounce/src/superbounce_view.rs`; wire types in
 - `crates/extensions/agent-proto/src/superbounce_view.rs`), as of the last
 | `active` | the superbounce mode is on; everything below is empty while off |
 | `mode` | `none`, `pulse` (a tap's pulse still shows) or `hold` |
@@ -3480,7 +3480,7 @@ Single lines whose names or values the page no longer carries.
 - `superbounce.ghosts` (access: read; no parameters) lists the loaded
 - each spot, kept in `<map>.ghosts` in the bots directory
 - `crates/extensions/agent-proto/src/superbounce.rs`; the game side is
-- `crates/extensions/game/src/superbounce_ghost.rs`.
+- `crates/extensions/game-superbounce/src/superbounce_ghost.rs`.
 | `active` | the mode is on |
 | `map` | the map the runs are for, once the mode has ticked on one |
 | `file` | the ghosts file's path, once there is a bots directory |
@@ -3498,7 +3498,7 @@ Single lines whose names or values the page no longer carries.
 - `.learned`, `.verified` and `.ghosts` from the bots directory, for the
 - loaded map without `map`, and republishes them the way a map load does,
 - Refused with no map and no `map`, or with no bots directory. Game side:
-- `crates/extensions/game/src/superbounce_reload.rs`,
+- `crates/extensions/game-superbounce/src/superbounce_reload.rs`,
 - `bots::spots::reload_in`.
 - `superbounce.tune {bounce_speed?, catch?, launch_gain?}` (access: act)
 - seam needs (`superbounce::speed::BOUNCE_SPEED`, above 0), the catch
@@ -3507,7 +3507,7 @@ Single lines whose names or values the page no longer carries.
 - process. The answer is `bounce_speed`, `catch` and `launch_gain`, each
 - `{value, source}` with `source` `default` or `override`.
 - `pogo.state` (access: read; no parameters) says what the Pogo Stick is
-- `crates/extensions/game/src/pogo_agent.rs`; wire types in
+- `crates/extensions/game-superbounce/src/pogo_agent.rs`; wire types in
 - `crates/extensions/agent-proto/src/pogo.rs`), as of the last tick:
 | `active` | the superbounce mode is on; `riders` is empty while off |
 | `option`, `style` | the script's `pogo` and `pogo_style` options as the variant set them: whether a spawn is given a stick, and which look (`unsc`, `covenant`, `forerunner`) |
@@ -4255,7 +4255,7 @@ Single lines whose names or values the page no longer carries.
 | `rules.state` (read) | `{}` or omitted | `{running, refused?, script?, version?, hash?, source?, carrier?, scoring?, options?, authority?, stopped?, budget?, pending, errors, last_reload?, blocked?, labelled?}` |
 | `rules.zones` (read) | `{}` or omitted | `{zones: [{id, label, number?, shape: "area" \| "corners" \| "default", area, at, reports}]}` |
 | `rules.reload` (act) | `{ir_b64 \| source, mode?: auto \| in_place \| restart}` | `{mode: in_place \| restarted, hash, reasons, tick}` |
-- `crates/extensions/game/src/rules/reload.rs`). Give the blob
+- `crates/extensions/game-rules/src/rules/reload.rs`). Give the blob
 - (`ir_b64`, the IR's bytes in base64, as Studio sends it) or the
 - `crates/extensions/agent/src/variants.rs` checks the params, holds the
 - (`game::variant_quick::AgentSource`, over

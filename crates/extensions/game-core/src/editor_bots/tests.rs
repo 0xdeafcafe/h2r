@@ -132,9 +132,12 @@ fn bots_add_is_refused_outside_a_hosted_multiplayer_game() {
     // and no lobby is up, and the game is not a distributed host's.
     let e = admit(Err(local.clone()), Err(NotNow::Wait)).unwrap_err();
     assert!(e.contains("this console hosts") && e.contains("a local game"), "{e}");
-    // The main menu: no game and no lobby.
+    // The main menu: no game and no lobby. The gate names where bots do
+    // join: a multiplayer game or lobby, or a co-op campaign this console
+    // hosts.
     let e = admit(Err(NotNow::Wait), Err(NotNow::Wait)).unwrap_err();
     assert!(e.contains("no multiplayer game or pregame lobby"), "{e}");
+    assert!(e.contains("a co-op campaign it hosts"), "{e}");
     // A lobby another console hosts.
     let e = admit(Err(NotNow::Wait), Err(NotNow::NotHost("this console does not host it".into()))).unwrap_err();
     assert!(e.contains("does not host it"), "{e}");

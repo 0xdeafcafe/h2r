@@ -514,7 +514,7 @@ units, and `drawn` that the line puts pixels down.
 
 ### The runtime, for this HUD
 
-`crates/extensions/game/src/superbounce_hud.rs` registers the HUD and
+`crates/extensions/game-superbounce/src/superbounce_hud.rs` registers the HUD and
 feeds it each tick from `superbounce_mode`'s state through one adapter,
 `superbounce_hud::view`:
 

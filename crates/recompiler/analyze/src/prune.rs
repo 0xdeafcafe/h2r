@@ -19,6 +19,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt::Write as _;
 
+use iced_x86::{Instruction, OpKind, Register};
 use xbe::Xbe;
 
 use crate::cfg::{CallTarget, CfgBuilder};
@@ -87,6 +88,12 @@ pub struct Graph {
     /// Stored code addresses found only in [`METADATA_SECTIONS`]: blobs and
     /// build tables, never code-pointer tables.
     pub blob_only: BTreeSet<u32>,
+    /// The counter of the base-displacement rule ([`BASE_DISP_RULE`]): by
+    /// function, the displacements it did not read as held code addresses,
+    /// where each lands on a function entry or an instruction start and no
+    /// other operand of the function holds the same value. Empty when the
+    /// rule is off.
+    pub base_disp_dropped: BTreeMap<u32, BTreeSet<u32>>,
 }
 
 /// Data sections that hold no code pointers: the Dolby encoder's tables, the
@@ -163,16 +170,80 @@ impl Keep {
     }
 }
 
+/// Whether `insn`'s memory operand is a displacement off a base register
+/// with no index register (`[reg+disp32]`, `lea r,[reg+disp32]`, from a
+/// ModRM with mod 01 or 10 and no SIB index). Such a displacement is a
+/// structure offset: a code address reaches code as an immediate, as an
+/// absolute `[disp32]` or through an indexed table `[idx*4+table]`, and the
+/// data words of a table are roots of their own (`Graph::stored`). Retail:
+/// eleven instructions of the actor-record code held offsets that equal
+/// instruction starts inside the present `0x13f10`.
+/// The XBE section [`BASE_DISP_RULE`] applies to: the game's own code.
+pub const OWN_CODE_SECTION: &str = ".text";
+
+pub const BASE_DISP_RULE: &str = "in the game's own .text, a base-register displacement with no index is not a held code address";
+
+fn base_only_memory(insn: &Instruction) -> bool {
+    insn.memory_base() != Register::None && insn.memory_index() == Register::None
+}
+
+/// The operands of `insn` that can hold a code address, as `(value,
+/// base_disp)`: immediates and displacements. `base_disp` marks a
+/// displacement the [`BASE_DISP_RULE`] reads as a number.
+fn operands(insn: &Instruction) -> Vec<(u32, bool)> {
+    let mut out = Vec::new();
+    for i in 0..insn.op_count() {
+        match insn.op_kind(i) {
+            OpKind::Memory => out.push((insn.memory_displacement32(), base_only_memory(insn))),
+            OpKind::Immediate32 => out.push((insn.immediate32(), false)),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Immediates that equal a code address by coincidence, as (instruction
+/// address, operand value): the graph does not read them as a held code
+/// address ([`Node::refs`]). Each is one instruction proved a number.
+/// Displacements off a base register are covered by [`BASE_DISP_RULE`].
+///
+/// | Instruction | Bytes | In |
+/// |---|---|---|
+/// | `0x001f8ef5` `add eax, 0x140d4` | `05 d4 40 01 00` | `0x1f8a70`: a field's address, after a null test |
+/// | `0x001cec3a` `push 0x1409b` | `68 9b 40 01 00` | `0x1cec30`: the size argument of the allocator's virtual `allocate` (`call [eax]`, slot 0 of the vtable at `0x453308` is `0x11ca20`, which pushes the argument as the allocation size) |
+pub const NOT_CODE_REFS: &[(u32, u32)] = &[(0x001f_8ef5, 0x0001_40d4), (0x001c_ec3a, 0x0001_409b)];
+
 impl Graph {
-    /// The graph of every function `analysis` found in `xbe`.
+    /// The graph of every function `analysis` found in `xbe`, less
+    /// [`NOT_CODE_REFS`] and the displacements of [`BASE_DISP_RULE`].
     pub fn build(xbe: &Xbe, analysis: &Analysis) -> Self {
+        Self::build_with(xbe, analysis, NOT_CODE_REFS, true)
+    }
+
+    /// [`Graph::build`] that reads each operand in `not_code` (instruction
+    /// address, value) as a number, not a held code address, and applies
+    /// [`BASE_DISP_RULE`] only when `base_disp` is set.
+    pub fn build_with(xbe: &Xbe, analysis: &Analysis, not_code: &[(u32, u32)], base_disp: bool) -> Self {
         let builder = CfgBuilder::new(analysis, xbe);
         let mut g = Graph {
             data_ranges: xbe.sections.iter().filter(|s| !is_code_section(s)).map(|s| (s.va, s.va.wrapping_add(s.vsize))).collect(),
             ..Graph::default()
         };
+        // The rule reads the game's own code only: the sections named
+        // `.text`. The statically linked libraries (D3D, DSOUND, XPP, ...)
+        // are hand-written or link-time-generated code, where a base plus a
+        // displacement that is a code address may be a real pointer.
+        let own_code: Vec<(u32, u32)> = xbe
+            .sections
+            .iter()
+            .filter(|s| is_code_section(s) && s.name == OWN_CODE_SECTION)
+            .map(|s| (s.va, s.va.wrapping_add(s.vsize)))
+            .collect();
+        let in_own_code = |pc: u32| own_code.iter().any(|&(a, b)| (a..b).contains(&pc));
+        let mut base_disps: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
         for (&entry, f) in &analysis.functions {
             let mut node = Node { source: f.source, targets: BTreeSet::new(), refs: BTreeSet::new(), data_refs: BTreeSet::new(), data_addrs: BTreeSet::new(), bytes: 0 };
+            let mut disp: BTreeSet<u32> = BTreeSet::new();
             let Some(cfg) = builder.build(entry) else {
                 g.functions.insert(entry, node);
                 continue;
@@ -182,7 +253,13 @@ impl Graph {
                 node.targets.extend(block.edges.iter().filter(|e| e.exits).filter_map(|e| e.target));
                 for &pc in &block.insns {
                     if let Some(insn) = builder.code().decode(pc) {
-                        node.refs.extend(crate::dispatch::references(&insn));
+                        for (v, is_disp) in operands(&insn).into_iter().filter(|&(v, _)| !not_code.contains(&(pc, v))) {
+                            if is_disp && base_disp && in_own_code(pc) {
+                                disp.insert(v);
+                            } else {
+                                node.refs.insert(v);
+                            }
+                        }
                     }
                 }
             }
@@ -193,6 +270,9 @@ impl Graph {
             for &i in &cfg.interior_entries {
                 g.interior.insert(i, entry);
                 g.jump_targets.insert(i);
+            }
+            if !disp.is_empty() {
+                base_disps.insert(entry, disp);
             }
             g.functions.insert(entry, node);
         }
@@ -283,12 +363,31 @@ impl Graph {
         }
         g.blob_only = in_blob.difference(&in_other).copied().collect();
         let mut functions = std::mem::take(&mut g.functions);
-        for node in functions.values_mut() {
+        let mut dropped: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
+        for (&owner, node) in &mut functions {
             let refs = std::mem::take(&mut node.refs);
-            node.data_addrs = refs.iter().copied().filter(|&v| in_data(v)).collect();
-            node.data_refs = refs.iter().copied().filter(|v| g.stored_at.contains_key(v)).collect();
+            // The data views read every operand, the rule or not: a table a
+            // library names by a base displacement is still its table.
+            let disp = base_disps.get(&owner);
+            let every: BTreeSet<u32> = refs.iter().chain(disp.into_iter().flatten()).copied().collect();
+            node.data_addrs = every.iter().copied().filter(|&v| in_data(v)).collect();
+            node.data_refs = every.iter().copied().filter(|v| g.stored_at.contains_key(v)).collect();
+            if let Some(disp) = disp {
+                let lost: BTreeSet<u32> = disp
+                    .iter()
+                    .copied()
+                    .filter(|v| !refs.contains(v))
+                    .filter(|&v| {
+                        g.interior.contains_key(&v) || matches!(analysis.claim(v), Some(('I', Some(_)))) || analysis.functions.contains_key(&v)
+                    })
+                    .collect();
+                if !lost.is_empty() {
+                    dropped.insert(owner, lost);
+                }
+            }
             node.refs = refs.into_iter().filter(|&v| lands(&mut g, v)).collect();
         }
+        g.base_disp_dropped = dropped;
         g.functions = functions;
         g
     }
@@ -1232,6 +1331,99 @@ mod tests {
         assert!(g.stored.contains(&0x11010), "{:?}", g.stored);
         assert!(!g.stored.contains(&0x11015), "{:?}", g.stored);
         assert_eq!(g.interior.get(&0x11015), Some(&0x11010));
+    }
+
+    /// An operand named in `not_code`, by instruction and value, is no held
+    /// code address; the same operand at another instruction, or another
+    /// value at that instruction, still is.
+    #[test]
+    fn a_listed_operand_is_a_number_not_a_held_address() {
+        // 0x11000: call 0x11010; call 0x11030; ret
+        // 0x11010: mov eax, 0x11035; mov edx, 0x11035; ret
+        // 0x11030: mov eax, 1; inc eax (0x11035); ret
+        let mut code = vec![0xCCu8; 0x40];
+        code[..11].copy_from_slice(&[0xE8, 0x0B, 0, 0, 0, 0xE8, 0x26, 0, 0, 0, 0xC3]);
+        code[0x10..0x1B].copy_from_slice(&[0xB8, 0x35, 0x10, 0x01, 0, 0xBA, 0x35, 0x10, 0x01, 0, 0xC3]);
+        code[0x30..0x37].copy_from_slice(&[0xB8, 1, 0, 0, 0, 0x40, 0xC3]);
+        let data = crate::tests::xbe_with(&code);
+        let xbe = Xbe::parse(&data).unwrap();
+        let a = crate::analyze(&xbe).unwrap();
+        let plain = Graph::build_with(&xbe, &a, &[], true);
+        assert_eq!(plain.functions[&0x11010].refs, set(&[0x11035]), "both operands hold it");
+        let g = Graph::build_with(&xbe, &a, &[(0x11010, 0x11035)], true);
+        assert_eq!(g.functions[&0x11010].refs, set(&[0x11035]), "the second instruction still holds it");
+        let g = Graph::build_with(&xbe, &a, &[(0x11010, 0x11035), (0x11015, 0x11035)], true);
+        assert!(g.functions[&0x11010].refs.is_empty(), "{:?}", g.functions[&0x11010].refs);
+        let g = Graph::build_with(&xbe, &a, &[(0x11010, 0x11036)], true);
+        assert_eq!(g.functions[&0x11010].refs, set(&[0x11035]), "another value at the address is not listed");
+    }
+
+    /// The base-displacement rule on each operand form. `0x11010` holds
+    /// `0x11081..=0x11086`, instruction starts inside `0x11080`, one form
+    /// each:
+    ///
+    /// | Value | Form | With the rule |
+    /// |---|---|---|
+    /// | `0x11081` | `mov ecx, [ecx+d32]` | number |
+    /// | `0x11082` | `mov ecx, [d32]` | held |
+    /// | `0x11083` | `mov ecx, [eax*4+d32]` | held |
+    /// | `0x11084` | `mov ecx, [ebx+eax*4+d32]` | held |
+    /// | `0x11085` | `mov ecx, imm32` | held |
+    /// | `0x11086` | `lea ecx, [ecx+d32]` | number |
+    fn operand_forms_image() -> Vec<u8> {
+        let mut code = vec![0xCCu8; 0x100];
+        let mut put = |va: u32, bytes: &[u8]| {
+            let o = (va - 0x11000) as usize;
+            code[o..o + bytes.len()].copy_from_slice(bytes);
+        };
+        // call 0x11010; call 0x11080; ret
+        put(0x11000, &[0xE8, 0x0B, 0, 0, 0, 0xE8, 0x76, 0, 0, 0, 0xC3]);
+        let body: [&[u8]; 6] = [
+            &[0x8B, 0x89, 0x81, 0x10, 0x01, 0x00],
+            &[0x8B, 0x0D, 0x82, 0x10, 0x01, 0x00],
+            &[0x8B, 0x0C, 0x85, 0x83, 0x10, 0x01, 0x00],
+            &[0x8B, 0x8C, 0x83, 0x84, 0x10, 0x01, 0x00],
+            &[0xB9, 0x85, 0x10, 0x01, 0x00],
+            &[0x8D, 0x89, 0x86, 0x10, 0x01, 0x00],
+        ];
+        let mut at = 0x11010;
+        for insn in body {
+            put(at, insn);
+            at += insn.len() as u32;
+        }
+        put(at, &[0xC3]);
+        // eight `inc eax`, then ret: instruction starts 0x11080..=0x11087
+        put(0x11080, &[0x40; 8]);
+        put(0x11088, &[0xC3]);
+        crate::tests::xbe_with(&code)
+    }
+
+    /// The same image with its code section named as a library's: the rule
+    /// does not apply there, so every form stays a held address.
+    #[test]
+    fn the_rule_leaves_a_library_section_alone() {
+        let mut data = operand_forms_image();
+        // The section's name is at file offset 0x280 in the test image.
+        data[0x280..0x286].copy_from_slice(b"D3D\0\0\0");
+        let xbe = Xbe::parse(&data).unwrap();
+        let a = crate::analyze(&xbe).unwrap();
+        let g = Graph::build_with(&xbe, &a, &[], true);
+        assert_eq!(g.functions[&0x11010].refs, set(&[0x11081, 0x11082, 0x11083, 0x11084, 0x11085, 0x11086]));
+        assert!(g.base_disp_dropped.is_empty());
+    }
+
+    #[test]
+    fn a_displacement_off_a_base_register_alone_is_a_number() {
+        let data = operand_forms_image();
+        let xbe = Xbe::parse(&data).unwrap();
+        let a = crate::analyze(&xbe).unwrap();
+        let off = Graph::build_with(&xbe, &a, &[], false);
+        assert_eq!(off.functions[&0x11010].refs, set(&[0x11081, 0x11082, 0x11083, 0x11084, 0x11085, 0x11086]));
+        assert!(off.base_disp_dropped.is_empty());
+        let on = Graph::build_with(&xbe, &a, &[], true);
+        assert_eq!(on.functions[&0x11010].refs, set(&[0x11082, 0x11083, 0x11084, 0x11085]), "{:?}", on.functions[&0x11010].refs);
+        assert_eq!(on.base_disp_dropped[&0x11010], set(&[0x11081, 0x11086]));
+        assert_eq!(on.base_disp_dropped.len(), 1);
     }
 
     /// Library `[0x8000, 0x9000)`. The entry 0x1000 calls 0x8000, which

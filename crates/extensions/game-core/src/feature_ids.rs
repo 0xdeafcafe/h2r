@@ -12,3 +12,6 @@ pub const FORGE: &str = "forge";
 
 /// Superbounce's Pogo Stick (`pogo_mode`); `H2_FEATURES=-pogo` turns it off.
 pub const POGO: &str = "pogo";
+
+/// Rules scripts (`rules::feature`, in `game-rules`).
+pub const RULES: &str = "rules";

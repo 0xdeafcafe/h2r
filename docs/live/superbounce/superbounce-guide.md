@@ -9,7 +9,7 @@ geometry so the line-up is seen and not guessed, and before the jump a
 cue on the box that says what to do to get there. They are world marks
 of the readout HUD, built in the HUD kit
 ([hud-kit.md](superbounce-guide.md#the-approach-guide)); the rules are
-`crates/extensions/game/src/superbounce_guide.rs`, pure, run by the mode
+`crates/extensions/game-superbounce/src/superbounce_guide.rs`, pure, run by the mode
 each tick (`superbounce_guide::guide_with_phase`, into the state's
 `guide`; the state's `phase` also feeds the readout when the guide is
 off).
@@ -325,7 +325,7 @@ asks for X. The setting is read live (`follow_setting`); the
 leaves the tap out whatever the setting says. It works on input, not
 physics: the assist replaces the left stick
 the guest reads and takes X out of it, and writes nothing to the world. It
-is `crates/extensions/game/src/superbounce_assist.rs`; `superbounce.assist`
+is `crates/extensions/game-superbounce/src/superbounce_assist.rs`; `superbounce.assist`
 and `superbounce.assist_test`
 ([agent-api.md](../../extensions/agent/agent-api-world.md#superbounce-the-superbounce-game-type))
 show it and hold the button without a pad.
@@ -419,7 +419,7 @@ run.
 ### The flight model
 
 Every landing the mode predicts is flown one game tick at a time on one
-model (`crates/extensions/game/src/superbounce_flight.rs`): the approach
+model (`crates/extensions/game-superbounce/src/superbounce_flight.rs`): the approach
 guide's [impact](#the-approach-guide) and [takeoff](#the-takeoff), the
 [fall assist](#hold-x-the-fall-assist)'s gate and stick, the
 [landing](superbounce-landings.md#landings) a fall is headed for and the

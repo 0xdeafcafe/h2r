@@ -320,7 +320,8 @@ pub struct PointerTap {
 
 impl PointerTap {
     pub fn new(inner: Option<Box<dyn InputTap>>, source: Box<dyn PointerSource>) -> Self {
-        let start = std::time::Instant::now();
+        // The host's clock: std's Instant panics in the browser.
+        let start = timeline::host_clock::Instant::now();
         Self::with_clock(inner, source, Box::new(move || start.elapsed().as_millis() as u64))
     }
 

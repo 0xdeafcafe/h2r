@@ -78,6 +78,12 @@ pub const ID_LEN: usize = 12;
 /// telemetry reads them.
 pub const OPTIONS: u32 = 8;
 pub const MODE_MULTIPLAYER: u32 = 2;
+/// The campaign mode (co-op's game starts with it; `0x6ec80` builds the
+/// campaign options when the session has no multiplayer variant).
+pub const MODE_CAMPAIGN: u32 = 1;
+/// The main menu's mode: `mainmenu.map` runs as a game of its own, with
+/// a game-time record that ticks, also under a lobby.
+pub const MODE_MAIN_MENU: u32 = 3;
 pub const VARIANT_FLAGS: u32 = 0x134 + 0x48;
 /// The game-time record's ticks per second (`[GAME_TIME] + 2`).
 pub(crate) const GAME_TIME_RATE: u32 = 2;
@@ -197,7 +203,10 @@ pub fn breakable(m: &dyn GuestMemory, bsp: u32) -> R<Option<Breakable>> {
 /// A fast same-tick check before reusing a phantom's sampled pad.
 pub(crate) fn same_live_unit(m: &dyn GuestMemory, machine: [u8; 6], slot: u32, unit: u32) -> bool {
     let check = || -> R<bool> {
-        if game_mode(m) != Some(MODE_MULTIPLAYER) {
+        let mode = game_mode(m);
+        let reads = mode == Some(MODE_MULTIPLAYER)
+            || (mode == Some(MODE_CAMPAIGN) && crate::coop::current().is_some());
+        if !reads {
             return Ok(false);
         }
         let Some(array) = players::array(m)? else {
@@ -413,7 +422,13 @@ pub(crate) fn perception_with(
         sites.clear();
     }
     let globals = m.u32(points::GAME_GLOBALS.base)?;
-    if globals == 0 || m.u32(globals + OPTIONS)? != MODE_MULTIPLAYER {
+    // A co-op campaign reads as a multiplayer game does, while the brains
+    // hold one (crate::coop): its people, Clankers and pickups are the
+    // same records.
+    let mode = (globals != 0).then(|| m.u32(globals + OPTIONS)).transpose()?;
+    let reads = matches!(mode, Some(MODE_MULTIPLAYER))
+        || (mode == Some(MODE_CAMPAIGN) && crate::coop::current().is_some());
+    if !reads {
         out.observations.supplies = None;
         return Ok(());
     }

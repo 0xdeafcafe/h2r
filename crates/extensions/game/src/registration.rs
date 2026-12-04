@@ -43,11 +43,6 @@ pub fn register_screens() {
     crate::forge_screens::register_screens();
 }
 
-/// The future of Firefight's game end, as core asks for it
-/// (`crate::mode_hooks::Firefight::end_game`).
-fn firefight_end_game(cx: &guest_layout::entry::Cx) -> crate::mode_hooks::EndGame<'_> {
-    Box::pin(crate::firefight::guest::end_game(cx))
-}
 
 /// Puts the frame writer where the render glue and the presents ask for it
 /// (`crate::frame_sink`). [`register_core_film`] calls it before the first
@@ -74,24 +69,9 @@ pub fn register_frame_sink() {
 /// before any feature runs.
 pub fn register_mode_hooks() {
     use crate::mode_hooks as mh;
-    // Firefight (`crate::firefight::feature::install_with`).
-    mh::set_firefight(mh::Firefight {
-        set_options: |source| match crate::firefight::feature::AgentSource::installed().0 {
-            Some(shared) => {
-                shared.lock().set_options(source);
-                true
-            }
-            None => false,
-        },
-        players: |m| {
-            crate::firefight::runtime::read_players(m)
-                .unwrap_or_default()
-                .into_iter()
-                .map(|(p, _)| (p.slot, p.team))
-                .collect()
-        },
-        end_game: firefight_end_game,
-    });
+    // Firefight and the rules runtime's census (`game_rules::register_mode_hooks`).
+    #[cfg(feature = "rules")]
+    game_rules::register_mode_hooks();
     // The Superbounce mode and its verifier (`crate::superbounce_mode::install`).
     mh::set_superbounce(mh::Superbounce {
         collect_awards: crate::superbounce_mode::collect_awards,
@@ -105,19 +85,6 @@ pub fn register_mode_hooks() {
     // Local Forge (`crate::forge_glue::install`) and Theater's film of its
     // monitors (`crate::theater::forge_film`).
     mh::set_forge(mh::Forge { staged_nav: crate::forge_glue::nav::staged });
-    // The rules runtime's census (`crate::rules::census`).
-    #[cfg(feature = "rules")]
-    mh::set_rules(mh::Rules {
-        census_things: crate::rules::census::things,
-        installed: crate::rules::feature::installed,
-        blocked: crate::rules::feature::blocked,
-        local_blob: crate::rules::feature::local_blob,
-        enabled: crate::rules::feature::enabled,
-        bounces: crate::rules::feature::bounces,
-        map_tags: crate::rules::world::map_tags::activate,
-        player_score: |m, slot| crate::rules::guest::player_score(m, slot).ok(),
-        team_score: |m, team| crate::rules::guest::team_score(m, team).ok(),
-    });
     crate::forge_view::set_monitor(crate::forge_controls::monitor);
     crate::forge_view::set_pieces(crate::forge_view::Pieces {
         active: crate::forge_glue::pieces_world::active,
@@ -1313,7 +1280,7 @@ pub fn register_late_for_profile(
         // coop.max_players: the host's co-op limit (docs/live/coop/live-coop.md 12).
         if let (Some(arm), Some(store)) = (&arm, &i.settings) {
             let n = arm.set_max_players(i64::from(crate::setting_defs::coop_max_players(store)));
-            if n != coop_probe::MAX_PLAYERS {
+            if n != coop_probe::CEILING {
                 eprintln!("coop-live: co-op takes up to {n} players (coop.max_players)");
             }
             // coop.join_in_progress: the host lets friends join a running

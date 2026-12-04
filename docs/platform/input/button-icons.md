@@ -1,7 +1,7 @@
 # Button icons for the device in use
 
 Status: Built. Unit tested on synthetic fonts; the game's own text path is under "Not verified".
-Code: `crates/extensions/game-core/src/icons.rs`, `crates/formats/font/src/icons/`, `crates/platform/input/src/active.rs`. Tests: listed under "Tests".
+Code: `crates/extensions/game-core/src/icons.rs`, `crates/extensions/game-core/src/title_prompt.rs`, `crates/formats/font/src/icons/`, `crates/platform/input/src/active.rs`. Tests: listed under "Tests".
 Switch: `H2_ICONS` (`--icons`), see [switches.md](../../runtime/switches.md).
 
 Halo 2 draws button prompts ("Press X to pick up", the menu legends, the
@@ -167,6 +167,42 @@ The mapping is:
   control with nothing bound shows a dash cap, rather than suggesting a
   physical button that cannot be pressed.
 
+### Menu keys
+
+While a menu owns the pad (`input::pointer::menu_up`), the keyboard pad
+presses B with Escape and Backspace and A with Enter
+([input.md](input.md), "Menu keys"). The keyboard set follows it: Back (B)
+shows an ESC cap there, at U+E292. The labels come from
+`game::icons::menu_key_labels` (the first menu key of each button the
+layer relabels); `font::icons::menu_replacements` draws them beside the
+sets (`font::icons::MENU_KEY_UNITS`). In gameplay B shows its binding (V).
+
+A keeps its binding's cap (SPACE) in menus. Space selects everywhere,
+gameplay included, and it is the key the title names, so the prompts and
+the title agree; Enter selects as well but is not shown. A pad in a menu
+keeps its own glyphs, and the Theater's playback page (`Icons::keyboard`)
+has no menu layer.
+
+### The title prompt
+
+The title screen's "PRESS START TO CONTINUE" is string `start_screen_0`
+(`0x0e001811`, the first of the two strings of the `unic`
+`ui\screens\game_shell\start_screen\start_screen` in `mainmenu.map`;
+`h2 strings mainmenu --tag ui\screens\game_shell\start_screen\start_screen`).
+The screen also takes A. So while the keyboard set is showing,
+`game::title_prompt` answers that id through the localized-string lookup's
+providers (`community_variants`' hook on `0x1a0180`) with "PRESS SPACE TO
+CONTINUE".
+
+The word is A's keycap label from the bindings
+(`Icons::keyboard_select_word`). A mouse button on A gives its glyph,
+U+E100, which draws the mouse; nothing bound to A keeps the retail text.
+
+The answer is given only in the main menu's map, since string ids are
+numbered per map, and with the game's language English (`0x47ff38` is 0).
+The text is English, so other languages, and a language not yet chosen,
+keep the retail prompt. A pad keeps "START".
+
 ## How it works
 
 Two parts, both in `crates/extensions/game-core/src/icons.rs`.
@@ -185,6 +221,7 @@ own, in the unused part of the icon range:
 | keyboard and mouse | U+E240 to U+E251 |
 | Apple TV remote | U+E260 to U+E271 |
 | Steam Controller | U+E280 to U+E291 |
+| keyboard in a menu (Back) | U+E292 |
 
 The superbounce medals take U+E2A0 to U+E2A6, and the Incel medal
 ([teabag.md](../../extensions/game/teabag.md)) U+E2A7, in `conduit-13` and
@@ -282,6 +319,9 @@ icons over its own keyboard and pads ([web-runtime.md](../../runtime/web-runtime
 - The hook addresses are for the 1.0 image; a title update that moves the font
   code needs them found again ([title-updates.md](../../formats/map/title-updates.md)).
 - Keyboard labels are English key names. A long label is cut at 12 characters.
+- The title prompt is English only. A title screen that looks its string
+  up once, before the language is cached, keeps the retail text for that
+  showing.
 - All 32 fonts, including the Asian fonts, were patched and fully decoded
   offline; every original glyph's pixels were checked unchanged. Asian
   language screens have not been run.
@@ -294,6 +334,12 @@ All use synthetic fonts and in-memory files.
 - `game` `hud_overlay::menu_text::tests::a_button_prompt_follows_the_input_in_use`:
   one string lays out the keycap on the keyboard and the pad's glyph on a
   controller.
+- `game` `icons::tests`: Back shows ESC on the keyboard in a menu and V's
+  cap in gameplay, a pad and the Theater page keep theirs, a font without
+  room for the menu cap keeps the binding's cap, and the select word is
+  A's label. `title_prompt::tests`: the prompt names the key only for the
+  title's id, in the main menu, in English, on the keyboard.
+- `font::icons::tests::the_menu_layers_keycaps_go_beside_the_sets`.
 
 - `font::encode`: every byte kind, run splitting at 63, the eight run alphas,
   literals, and a pseudo-random round trip through the decoder.
@@ -336,4 +382,7 @@ The synthetic tests do not need disc data. The offline all-font audit and
 visual comparison read the user's disc at runtime and commit no pixels.
 A run is needed to show that the game's own text path reaches the hooks,
 accepts the longer font files and displays the new records; CPU font renders
-and synthetic dispatch tests cannot establish that integration.
+and synthetic dispatch tests cannot establish that integration. Not run
+either: the ESC cap in a menu, the title's "PRESS SPACE TO CONTINUE"
+(whether the title screen looks its string up after the language is
+cached), and whether the title screen counts as a menu (`menu_up`).

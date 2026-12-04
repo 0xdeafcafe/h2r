@@ -297,7 +297,7 @@ it.
 
 ### The Waves screens
 
-Built (FA5), in `crates/extensions/game/src/forge_screens/waves.rs`. Four
+Built (FA5), in `crates/extensions/game-forge/src/forge_screens/waves.rs`. Four
 list pages on the in-game Controller Settings host, each within its
 sixteen lines, opened one above the other so B goes back. A row with a
 set of values opens `kit.picker.game`; the name opens the keyboard. A

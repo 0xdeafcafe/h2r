@@ -1039,7 +1039,7 @@ impl Supervisor {
             };
             match ev {
                 Event::Line(i, line) => {
-                    let line = without_level(&line).to_string();
+                    let line = coop_verdict::as_step_spelled(without_level(&line));
                     let secs = self.start.elapsed().as_secs_f64();
                     let (tag, _, log, _) = &mut self.games[i];
                     writeln!(log, "{line}")?;
@@ -1196,5 +1196,19 @@ mod level_tests {
         assert_eq!(super::without_level(" INFO agent: listening on x"), "agent: listening on x");
         assert_eq!(super::without_level("ui: screen none (slot 4"), "ui: screen none (slot 4");
         assert_eq!(super::without_level(" WARN object_functions: x"), "object_functions: x");
+    }
+
+    /// A game reads its co-op lines the way it logs them: under its log
+    /// target, behind a level. The harness writes them as the checklist,
+    /// the driver and the docs name them, so a run is judged on them.
+    #[test]
+    fn a_co_op_line_under_its_log_target_is_kept_as_the_steps_name_it() {
+        let raw = " INFO coop_live: hosting a co-op campaign in the game's own lobby";
+        let line = crate::coop_verdict::as_step_spelled(super::without_level(raw));
+        assert_eq!(
+            line,
+            "coop-live: hosting a co-op campaign in the game's own lobby"
+        );
+        assert!(crate::coop_verdict::wanted(&line));
     }
 }

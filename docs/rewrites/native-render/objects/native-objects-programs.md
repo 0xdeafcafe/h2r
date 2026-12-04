@@ -15,7 +15,7 @@ Switch: `impl.render.native` (on), listed in [switches.md](../../../runtime/swit
 
 ## Shading
 
-Opaque parts are drawn with the game's own vertex program and pixel shader (see "Object programs"). `model_gpu::GpuModels` and `models.wgsl` draw the base map times a fixed ambient plus one directional term (`ambient + diffuse · max(n·l, 0)`); only the theater viewer uses that pass (`crates/extensions/game/src/theater/host_view.rs`). The sorted handler submits transparent parts (kind 4) at its indexed emitter ([native-transparents.md](../world/native-transparents.md)).
+Opaque parts are drawn with the game's own vertex program and pixel shader (see "Object programs"). `model_gpu::GpuModels` and `models.wgsl` draw the base map times a fixed ambient plus one directional term (`ambient + diffuse · max(n·l, 0)`); only the theater viewer uses that pass (`crates/extensions/game-theater/src/theater/host_view.rs`). The sorted handler submits transparent parts (kind 4) at its indexed emitter ([native-transparents.md](../world/native-transparents.md)).
 
 Base maps go through the world's stage decoder (`StageDecoder`, one per map's model worker). A palettized one (P8, P8 bump) is expanded through the device palette bound when the map's first object was asked for, at the stage its material binds it (the first layer-3 implementation that names the bitmap; stage 0 otherwise), as the D3D path samples it. The objects draw only while the palettes the expansions used stay bound (checked at each layer-3 view); a stage without a full palette refuses the material.
 

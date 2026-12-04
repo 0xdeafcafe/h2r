@@ -13,12 +13,14 @@ impl Mind {
         map: Option<&MapData>,
     ) -> (Option<Goal>, Intent) {
         // An outside order (rules-world-api.md, "Bots") is the goal while
-        // it stands, in place of Firefight's, a script's goals' and the
-        // objective's.
-        // Firefight's (crate::firefight) holds the bot near its home base.
+        // it stands, in place of the co-op campaign's, Firefight's, a
+        // script's goals' and the objective's.
+        // A co-op Clanker's (crate::coop) holds it around the people it
+        // assists; Firefight's (crate::firefight) near its home base.
         let weights = self.profile_weights();
+        let coop = self.coop.plan(p, &me, weights);
         let firefight = self.firefight.plan(p, &me, weights);
-        let ordered = self.decisions.ordered_goal(p).or(firefight);
+        let ordered = self.decisions.ordered_goal(p).or(coop).or(firefight);
         let goal = ordered.or_else(|| {
             // A rules script's places for the bot's team are its objective
             // while there are any (objective::script), planned as a retail

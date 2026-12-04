@@ -81,7 +81,7 @@ screens' Rounds, Squads and Problems lists) and on the in-game
 Controller Settings host (Properties, Tool settings, the Forge menu,
 Controls, Map limits, the Waves screens' WAVES, ROUND, WAVE and SQUAD
 pages, Enemy types), opened over the running world
-(`crates/extensions/game/src/forge_screens.rs`,
+(`crates/extensions/game-forge/src/forge_screens.rs`,
 [forge-firefight-ui.md](../forge/forge-firefight-ui.md), "The screens" and "The
 Waves screens"). A value row opens `kit.picker.game` over them. Their
 preview pages are `forge.objects`, `forge.properties`, `forge.tools`,

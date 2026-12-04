@@ -139,6 +139,11 @@ pub(super) const NOT_NEEDED: &[NotNeeded] = &[
         "ebx: push ebx at 0x1237e0 saves it; mov ebx,esi at 0x1237e5 writes it before any read; esi: push esi at 0x1237e1 saves it; mov esi,eax at 0x1237e2 writes it before any read; edi: push edi at 0x1237e4 saves it; mov edi,[esi+0Ch] at 0x1237fc writes it; before that the entry edi reaches only 0x123680 and 0x16ba40, whose live in lists no edi; pop at 0x12389f-0x1238a3. The walk's own reads follow 0x1234a0's call to 0x13d370, whose unbounded stack-argument dependency is mapped onto the saved slots",
     ),
     n(
+        0x000123b0,
+        ECX,
+        "ecx: both paths write it before any use: the mode-3 path does mov cl,al at 0x123c2, and sbb ecx,ecx at 0x123c9 reads it only to cancel it (0 or -1 by the carry); the other path's mov ecx,eax at 0x123d8 is a full write; the callees 0x330310/0x330339 push ecx only to reserve stack slots",
+    ),
+    n(
         0x0012c770,
         EAX,
         "eax: mov ax,[ebp+0Eh] at 0x12c775 is a partial write and only ah is tested (0x12c779/0x12c782). Every later use writes eax first (or eax,-1 at 0x12c790, mov eax,[esp+14h] at 0x12c7ec, mov eax,ebx at 0x13d836 in the callee). The early return at 0x12c80f is a void ret 4",

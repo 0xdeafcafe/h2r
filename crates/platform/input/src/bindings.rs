@@ -209,6 +209,20 @@ impl Default for Bindings {
     }
 }
 
+/// The menu key layer (`docs/platform/input/input.md`, "Menu keys"): while
+/// a menu owns the pad ([`crate::pointer::menu_up`]) and no text field is
+/// focused, these keys press these controls *instead of* what the
+/// bindings give them. Escape and Backspace go back, Enter selects; Escape
+/// does not press Start there. Every other key keeps its bindings in menus,
+/// so V still goes back and Space still selects.
+pub const MENU_KEYS: [(&str, Control); 3] =
+    [("escape", Control::B), ("backspace", Control::B), ("enter", Control::A)];
+
+/// The control the menu layer gives canonical key `key`, if it has one.
+pub fn menu_control(key: &str) -> Option<Control> {
+    MENU_KEYS.iter().find(|(k, _)| *k == key).map(|(_, c)| *c)
+}
+
 impl Bindings {
     /// Parse a TOML table on top of the defaults.
     pub fn from_toml(text: &str) -> Result<Self, BindingError> {
@@ -250,6 +264,16 @@ mod tests {
         assert_eq!(b.inputs(Control::LeftStickUp).len(), 1);
         // Right stick is driven by the mouse by default.
         assert!(b.inputs(Control::RightStickUp).is_empty());
+    }
+
+    #[test]
+    fn menu_keys_are_canonical_names() {
+        for (key, _) in MENU_KEYS {
+            assert_eq!(canonical_key(key).as_deref(), Some(key));
+        }
+        assert_eq!(menu_control("escape"), Some(Control::B));
+        assert_eq!(menu_control("enter"), Some(Control::A));
+        assert_eq!(menu_control("v"), None);
     }
 
     #[test]

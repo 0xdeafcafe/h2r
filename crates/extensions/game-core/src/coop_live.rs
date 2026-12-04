@@ -36,7 +36,7 @@
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 
 use guest_layout::entry::{Cx, EntryError, EntryFuture, GuestCall, Ret};
@@ -549,6 +549,9 @@ struct Inner {
     /// What the retail lobby's host last advertised: (campaign, map,
     /// difficulty) of the session.
     advertised: Option<(u32, u32, u16)>,
+    /// Why the retail lobby's publisher last stood down, said when it
+    /// changes ([`Lobby::unsaid_line`]); None once it advertised.
+    unsaid: Option<&'static str>,
 }
 
 /// What the HLE does for the lobby; a trait so tests run without one.
@@ -1077,6 +1080,18 @@ impl Lobby {
             )
         })
     }
+    /// Whether to log why the retail lobby's host has no level to
+    /// advertise: true when the reason is not the one said last. The
+    /// checklist (docs/live/coop/live-coop.md, section 12) waits for the
+    /// advertised line: this says what stands in its way.
+    fn unsaid_line(&self, why: &'static str) -> bool {
+        let mut i = self.lock();
+        if i.unsaid == Some(why) {
+            return false;
+        }
+        i.unsaid = Some(why);
+        true
+    }
     /// The Co-op Campaign row in the retail lobby mode: host. The lobby
     /// sets the level and difficulty itself, so the hooks arm with none.
     pub fn open_retail(&self) {
@@ -1118,6 +1133,14 @@ impl Lobby {
             return;
         }
         let Some(s) = s.filter(|s| s.is_campaign() && s.is_host()) else {
+            let why = match s {
+                None => "no squad session",
+                Some(s) if !s.is_campaign() => "the session holds no campaign",
+                Some(_) => "this console does not host the session",
+            };
+            if self.unsaid_line(why) {
+                logging::info!(target: "coop_live", "the lobby's level is not advertised: {why}");
+            }
             return;
         };
         let key = (s.campaign, s.map, s.difficulty);
@@ -1135,6 +1158,7 @@ impl Lobby {
             }
             i.difficulty = u8::try_from(s.difficulty).unwrap_or(0).min(3);
             i.advertised = Some(key);
+            i.unsaid = None;
         }
         logging::info!(
             target: "coop_live", "the lobby holds {} on {}; advertised",
@@ -1235,11 +1259,38 @@ pub fn ours_of(host: &[u8]) -> Vec<usize> {
         .collect()
 }
 
-/// The lobby of this run, once installed.
-static LOBBY: OnceLock<Arc<Lobby>> = OnceLock::new();
+/// The lobby of this run, once installed; which registration's is
+/// [`take_lobby`]'s to say.
+static LOBBY: Mutex<Option<Arc<Lobby>>> = Mutex::new(None);
 
-pub fn lobby() -> Option<&'static Arc<Lobby>> {
-    LOBBY.get()
+/// The lobby of this run: the one the Live menu's Co-op row and the lobby
+/// tabs host from, and so the one whose arm the plan's co-op hooks answer.
+pub fn lobby() -> Option<Arc<Lobby>> {
+    LOBBY.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Puts a registration's lobby in `slot`, and says whether it is the run's
+/// ([`lobby`]). A registration is [`install`], and it runs for more than
+/// the plan that plays: the lift's own plan is cut from boot's profile
+/// plans (`boot::registration::profiles`), built in a play process before
+/// the hosted run (the fast tier cuts its module there), and the windowed
+/// profile registers co-op over Live too. Those early plan builds have no
+/// disc path. So a registration that knows the disc takes the slot over
+/// from the one before, and one that does not fills an empty slot only:
+/// the first registration must not be the run's by being first, or the
+/// Co-op row arms a lobby whose arm is not the plan's, and the plan's
+/// lobby never learns that it hosts.
+pub(crate) fn take_lobby(
+    slot: &mut Option<Arc<Lobby>>,
+    mine: Arc<Lobby>,
+    disc_known: bool,
+) -> bool {
+    if disc_known || slot.is_none() {
+        *slot = Some(mine);
+        true
+    } else {
+        false
+    }
 }
 
 /// A co-op guest's host skulls, for the campaign start (`crate::skulls`).
@@ -1862,7 +1913,8 @@ fn pinger(lobby: std::sync::Weak<Lobby>, stop: Arc<AtomicBool>) {
 }
 
 /// Builds the lobby (the disc's levels), its three screens and the feature,
-/// and starts the guest watcher. Live off: nothing.
+/// and, for the run's lobby ([`take_lobby`]), starts the guest watcher.
+/// Live off: nothing.
 pub fn install(
     registry: &mut hooks::Registry,
     hle: Option<Arc<live_hle::Hle>>,
@@ -1909,7 +1961,11 @@ pub fn install(
     });
     let live: Arc<dyn Live> = hle;
     let lobby = Arc::new(Lobby::new(levels, arm, Some(Arc::clone(&live)), skulls));
-    let _ = LOBBY.set(Arc::clone(&lobby));
+    let runs = take_lobby(
+        &mut LOBBY.lock().unwrap_or_else(|e| e.into_inner()),
+        Arc::clone(&lobby),
+        known,
+    );
     for c in classes(&lobby) {
         registry
             .add(&c)
@@ -1920,7 +1976,11 @@ pub fn install(
             lobby: Arc::clone(&lobby),
         })
         .map_err(|e| anyhow::anyhow!("coop-live: {e}"))?;
-    start_watchers(Arc::downgrade(&lobby), live)?;
+    // The pinger and the guest watcher are the run's lobby's: no menu row
+    // reaches another registration's.
+    if runs {
+        start_watchers(Arc::downgrade(&lobby), live)?;
+    }
     Ok(true)
 }
 

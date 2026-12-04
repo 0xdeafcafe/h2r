@@ -609,8 +609,8 @@ immutable sample of world-space edges, with an anchor, colour, dash
 flag, optional label and style for each group. A sample can live as long as
 its image or carry its own lease. Only the editor sample contributes
 to `editor.marks` status. The superbounce game type is another source, and
-its bounce view a third; their samples stay image-lived (`crates/extensions/game/src/superbounce_mode.rs`,
-`crates/extensions/game/src/superbounce_view.rs`;
+its bounce view a third; their samples stay image-lived (`crates/extensions/game-superbounce/src/superbounce_mode.rs`,
+`crates/extensions/game-superbounce/src/superbounce_view.rs`;
 `crates/extensions/game-core/src/run_opts.rs`,
 `crates/extensions/game-core/src/world_lines.rs`,
 `crates/platform/gfx/src/world_lines.rs`).
@@ -644,7 +644,7 @@ polygons and text, in guest pixels of the 640 by 480 image with the
 host's HUD fit already applied. The window scales them with the image,
 as the guest's own HUD is scaled, after the world lines. The superbounce
 bounce view draws its tracker blips and map this way
-(`crates/extensions/game/src/superbounce_view.rs`).
+(`crates/extensions/game-superbounce/src/superbounce_view.rs`).
 
 The window draws every edge as an anti-aliased screen-space quad, with the
 core, halo and dashes in the fragment shader, and the ribbons, arrowheads

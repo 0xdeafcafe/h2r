@@ -57,7 +57,10 @@ tick 56 at 30 Hz if the phantom's own fade has cleared.
 
 `bots::think`. The simulation's gather (`0x84990`) asks for one phantom's
 pad at a time, on the game thread. Read and think used to run whole at each
-slot.
+slot. A co-op campaign has no gather: the push after the player-control
+preparation asks for every Clanker's through the same supply
+([live-coop-clankers.md](../../coop/live-coop-clankers.md), "The pad in a
+synchronous world").
 
 In a Clankers sample on Waterworks the brains took about 62% of the game
 thread. Three modes, set with `Phantoms::set_think_mode`, or from the

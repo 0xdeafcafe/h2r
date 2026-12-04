@@ -900,7 +900,7 @@ of (crouch)", "Walk out to stand up"); and the game's navpoint over a
 crouch spot while not primed, with the distance in metres, and over the
 chosen strip while primed, with the drop in metres
 ([Floor marks](../../live/superbounce/superbounce.md#floor-marks)).
-`crates/extensions/game/src/superbounce_hud.rs` registers it with the
+`crates/extensions/game-superbounce/src/superbounce_hud.rs` registers it with the
 kit and feeds it each tick from the mode's state (`view`); with the mode
 off every element is hidden. Launch and drop are on the strips' labels
 in the world and in the agent API, not on the HUD.
@@ -971,7 +971,7 @@ the navpoint and the tutorial step (`superbounce_hud::in_air`); the
 readout's target navpoints and charge segments stay. The
 world keeps the chosen strip's rings and line and the lock-on, and no
 label. The mode draws no prompt over a strip:
-`crates/extensions/game/src/superbounce_prompts.rs` keeps `prompt_for`'s
+`crates/extensions/game-superbounce/src/superbounce_prompts.rs` keeps `prompt_for`'s
 table (`Hold X`, `Guiding`, `Jump`, `Drop 3 m`) and its label rules,
 which nothing draws.
 
@@ -1060,7 +1060,7 @@ marked points as `targets`
 
 In the flight after a bounce the readout shows where that flight can
 bounce again, the best seam first
-(`crates/extensions/game/src/superbounce_second.rs`).
+(`crates/extensions/game-superbounce/src/superbounce_second.rs`).
 
 **When.** The first local player is in the air and their
 [chain](../../live/superbounce/superbounce.md#medals) is live (`window`): from the launch to the next
@@ -2487,7 +2487,7 @@ Single lines whose names or values the page no longer carries.
 | speed | moving | an arrow for the way of travel against the aim and the horizontal speed in metres a second, `(arrow) 7.2 m/s`; while falling, the fall speed after it |
 | fall | airborne and falling toward a strip (the state's `landing`) | a bar, the touchdown speed the fall gives over the speed the strip needs, full when fast enough; beside it `On seam` when the landing with the stick held as it is ([the flight model](../../live/superbounce/superbounce-guide.md#the-flight-model)) is caught and drifting the seam's way, `(arrow) Drift` when it is caught and is not, `Out of reach` (no arrow, the bar kept) when it is off the seam and the stick cannot bring it in (the prediction's `Course::Miss`), else an arrow for the way to push and how far the landing is from the seam's [landing point](../../live/superbounce/superbounce-spots.md#the-landing-point), `(arrow) 0.40 m`; no percentage follows |
 | miss | after a landing by a strip that did not bounce: held three seconds, then until the next real fall toward a strip (falling at 1 unit/s or faster with a landing predicted), five seconds at most; a bounce takes it down at once. A hop, a jump or a step off a kerb in those three seconds leaves it, as does a landing with no line to give. Between lives its clock stops, so it stays through the respawn countdown | `Not primed`, `Missed seam by 0.31 m` (the origin's distance to the edge), `Too slow: 12.4 of 16.5 m/s` (the speed in and the strip's need), `No bounce: on seam at 17.2 m/s`, or `Fell through at 17.2 m/s`, which outranks the others: it replaces any line, and only a bounce replaces it. In the hold another miss replaces the line only with a higher speed in |
-- from `crates/extensions/game/src/superbounce_world.rs` (`frame`,
+- from `crates/extensions/game-superbounce/src/superbounce_world.rs` (`frame`,
 - `targets`, `figures`, and the lock-on's `LockMarks`): a bold ring on the
 - subset of the scan (`superbounce_mode::marked`, applied where the map's
 - a strip is marked by its `verified` flag (`superbounce_mode::verified`:
@@ -2508,9 +2508,9 @@ Single lines whose names or values the page no longer carries.
 - `crates/extensions/game-core/src/video_screen.rs`), holding X in the air
 - asks for X. The setting is read live (`follow_setting`); the
 - `superbounce-assist` feature in `H2_FEATURES` stays the kill switch, which
-- is `crates/extensions/game/src/superbounce_assist.rs`; `superbounce.assist`
+- is `crates/extensions/game-superbounce/src/superbounce_assist.rs`; `superbounce.assist`
 - and `superbounce.assist_test`
-- model (`crates/extensions/game/src/superbounce_flight.rs`): the approach
+- model (`crates/extensions/game-superbounce/src/superbounce_flight.rs`): the approach
 - 1. the fall speed gains 4.171 / 30 units/s (`FALL_GRAVITY`, the sim's
 - fall model, `sim_bench::drops`);
 - (`AIR_TOP`) by at most 0.035 units/s (`AIR_ACCEL`, 1.05 units/s²);
@@ -2518,7 +2518,7 @@ Single lines whose names or values the page no longer carries.
 - one catch) is built in `crates/live/superbounce`. The state is built:
 - `superbounce_mode::State` carries `charge`, `verb`,
 - `nav_target`, `landing`, `last_landing`, `off_spot`, `still_ticks` and
-- `standing_fits` (Code: `crates/extensions/game/src/superbounce_charge.rs`
+- `standing_fits` (Code: `crates/extensions/game-superbounce/src/superbounce_charge.rs`
 - `superbounce_capsule.rs` for the capsule test, `superbounce_assist.rs`'s
 - `predict` for the predicted landing), and `superbounce.state` returns
 - "Lock-on") is built in `superbounce_world.rs`.

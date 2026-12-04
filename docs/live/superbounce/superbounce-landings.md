@@ -16,7 +16,7 @@ The scanner's part (the stricter crouch rule, the strip's edge and the
 one catch) is built in `crates/live/superbounce`. The state is built:
 `superbounce_mode::State` carries `charge`, `verb`,
 `nav_target`, `landing`, `last_landing`, `off_spot`, `still_ticks` and
-`standing_fits` (Code: `crates/extensions/game/src/superbounce_charge.rs`
+`standing_fits` (Code: `crates/extensions/game-superbounce/src/superbounce_charge.rs`
 for the tracker and the landing classifier,
 `superbounce_capsule.rs` for the capsule test, `superbounce_assist.rs`'s
 `predict` for the predicted landing), and `superbounce.state` returns
@@ -166,7 +166,7 @@ tries each kept spot in the game and writes the map's verified file
 
 While not primed, the crouch spot the navpoint is over (the nearest, by
 its stand point) carries the marker, drawn by the window's world-line
-pass (`crates/extensions/game/src/superbounce_world.rs`, the geometry;
+pass (`crates/extensions/game-superbounce/src/superbounce_world.rs`, the geometry;
 `crates/apps/app/src/overlay/marks.rs`, the drawing):
 
 - **The marker.** One ring of the capsule's radius (0.175) round
@@ -411,7 +411,7 @@ No game was run for this section.
 `superbounce.verify` tries the loaded map's scanned spots in the running
 game and says which work
 ([agent-api.md](../../extensions/agent/agent-api-world.md#superbounce-the-superbounce-game-type)).
-It is `crates/extensions/game/src/superbounce_verify.rs`: the plan in
+It is `crates/extensions/game-superbounce/src/superbounce_verify.rs`: the plan in
 `plan.rs`, a trial tick by tick in `trial.rs`, the verdicts in
 `summary.rs`.
 

@@ -1768,6 +1768,151 @@ fn layer_end_has_no_external_interior_entries() {
     assert!(found.is_empty(), "layer-end interior references: {found:?}");
 }
 
+/// The present and the disc-error picture blit are replaced in every
+/// profile. The blit has no hook: it is a `replaces_guest_at` declaration
+/// (`render_unreached::LIST_BUILDERS`), and the present's Rust places the
+/// picture itself (`render_frame::publish`).
+#[test]
+fn the_present_and_its_blit_are_replaced_in_every_profile() {
+    use guest_layout::points::{RENDER_PRESENT, RENDER_PRESENT_BLIT};
+    let replaced = super::lift_replaced();
+    for point in [&RENDER_PRESENT, &RENDER_PRESENT_BLIT] {
+        assert!(replaced.entries.contains_key(&point.base), "{} is kept in some profile", point.name);
+    }
+    for plan in super::profiles::profile_plans() {
+        assert!(plan.chains[&RENDER_PRESENT.base].implement.as_ref().unwrap().replaces_guest());
+        assert!(!plan.chains.contains_key(&RENDER_PRESENT_BLIT.base), "the blit has a hook: it is declared, not implemented");
+    }
+}
+
+/// What can still enter the present `0x13f10` and its blit `0x13d80` from
+/// outside, with the graph reading `NOT_CODE_REFS` as numbers: the present
+/// by its four callers' calls, the blit by the present's one call and one
+/// Bink coefficient word. Interior words in `.rdata` are numbers that equal
+/// an instruction start (`prune::Graph::build`): they are not roots.
+#[test]
+#[ignore = "needs the retail default.xbe in $H2_XBE"]
+fn the_present_and_its_blit_have_no_other_holders() {
+    let data = std::fs::read(std::env::var_os("H2_XBE").expect("set H2_XBE")).unwrap();
+    let x = xbe::Xbe::parse(&data).unwrap();
+    let a = analyze::analyze(&x).unwrap();
+    let graph = analyze::prune::Graph::build(&x, &a);
+    let present = 0x0001_3f10..0x0001_41ba;
+    let blit = 0x0001_3d80..0x0001_3f0f;
+    let mut found = Vec::new();
+    for (&owner, node) in &graph.functions {
+        for &target in node.targets.iter().chain(&node.refs) {
+            let (to, entry, inside) = if blit.contains(&target) {
+                ("blit", 0x0001_3d80, &blit)
+            } else if present.contains(&target) {
+                ("present", 0x0001_3f10, &present)
+            } else {
+                continue;
+            };
+            if inside.contains(&owner) && owner != entry {
+                continue;
+            }
+            found.push(format!("{owner:#x} -> {to} {target:#x}"));
+        }
+    }
+    // The present's entry: the frame step and the frame loops call it (four
+    // call sites, in at most four functions).
+    let callers: Vec<&String> = found.iter().filter(|f| f.ends_with("present 0x13f10")).collect();
+    let others: Vec<&String> = found.iter().filter(|f| !f.ends_with("present 0x13f10")).collect();
+    assert!((1..=4).contains(&callers.len()), "present callers: {callers:?}");
+    // The blit's only holder is the present itself.
+    assert_eq!(others, ["0x13f10 -> blit 0x13d80"], "other holders: {others:?}");
+    let words: Vec<u32> =
+        graph.stored_at.iter().filter(|&(_, &v)| v == 0x0001_3d80 || v == 0x0001_3f10).map(|(&at, _)| at).collect();
+    assert_eq!(words, [0x0043_c298], "stored words naming the entries");
+    // The false holds are ignored: the actor record's `[reg+0x1409b..0x140d4]` operands (`NOT_CODE_REFS`).
+    // Nothing else holds them: `others` above is every function that still does.
+    assert!(graph.functions[&0x0027_2020].refs.iter().all(|v| !present.contains(v)));
+}
+
+/// The base-displacement rule (`analyze::prune::BASE_DISP_RULE`) changes the
+/// image's kept set by exactly the present and its blit. The default
+/// profile's replaced list is cut twice, with the rule off and on; every
+/// function that leaves the kept set must be named in `EXPECTED`, or have
+/// been first reached through one that is (the callees only the present
+/// reached). Any other drop fails and is named with how the walk reached it.
+#[test]
+#[ignore = "needs the retail default.xbe in $H2_XBE"]
+fn the_base_displacement_rule_drops_only_the_named_functions() {
+    // The present and its blit: the rule removes the only holders (the
+    // actor-record offsets that equal instruction starts in the present).
+    const EXPECTED: &[(u32, &str)] = &[
+        (0x0001_3f10, "RENDER_PRESENT: replaced in every profile; held only by actor-record offsets"),
+        (0x0001_3d80, "RENDER_PRESENT_BLIT: called only by the present"),
+        // Functions whose only hold was a field offset that equals an
+        // instruction start inside them. No call, stored word or immediate
+        // names them, so nothing runs them.
+        (0x0001_dd20, "held only by `mov [esi+0x1dd44], ebx` (89 9e 44 dd 01 00 at 0x816a5), one of a run of field initialisers `[esi+0x1dd4c]`.. in the routine at 0x8166e"),
+        (0x0002_e540, "held only by `mov byte [esi+0x2e85c], 1` (c6 86 5c e8 02 00 01 at 0x230cde), beside `mov byte [esi+0x6c], 1`, in the routine at 0x230c8d"),
+    ];
+    let data = std::fs::read(std::env::var_os("H2_XBE").expect("set H2_XBE")).unwrap();
+    let x = xbe::Xbe::parse(&data).unwrap();
+    let a = analyze::analyze(&x).unwrap();
+    let mut replaced = super::lift_replaced();
+    replaced.entries.retain(|addr, _| a.functions.contains_key(addr));
+    replaced.declared.retain(|addr, _| a.functions.contains_key(addr));
+    let cut = |rule: bool| {
+        let graph = analyze::prune::Graph::build_with(&x, &a, analyze::prune::NOT_CODE_REFS, rule);
+        let entries: std::collections::BTreeSet<u32> = replaced.entries.keys().copied().collect();
+        let libs = analyze::prune::libraries(&x);
+        let in_library = |at: u32| libs.iter().any(|l| l.ranges.iter().any(|&(s, e)| (s..e).contains(&at)));
+        let declared: std::collections::BTreeSet<u32> =
+            replaced.declared.keys().copied().filter(|&at| in_library(at)).collect();
+        let keep = analyze::prune::keep_libraries(&graph, &entries, &declared, &replaced.calls, emit::pruned::COLD, &libs).keep;
+        (graph, keep)
+    };
+    let (_, before) = cut(false);
+    let (graph, after) = cut(true);
+    let counted: usize = graph.base_disp_dropped.values().map(|v| v.len()).sum();
+    eprintln!(
+        "base-displacement rule: {counted} displacements in {} functions read as numbers; kept {} -> {}",
+        graph.base_disp_dropped.len(),
+        before.kept.len(),
+        after.kept.len(),
+    );
+    let left: Vec<u32> = before.kept.difference(&after.kept).copied().collect();
+    // A function that leaves is explained when it is named, or when the walk
+    // first reached it through a named function (the present's callees
+    // that nothing else reaches).
+    let through_named = |f: u32| {
+        let mut at = f;
+        while let Some(w) = before.why.get(&at) {
+            match *w {
+                analyze::prune::Why::From { caller, .. } | analyze::prune::Why::Held { caller, .. } => {
+                    if EXPECTED.iter().any(|(e, _)| *e == caller) {
+                        return true;
+                    }
+                    at = caller;
+                }
+                _ => return false,
+            }
+        }
+        false
+    };
+    let unnamed: Vec<String> = left
+        .iter()
+        .filter(|&&f| !EXPECTED.iter().any(|(e, _)| *e == f) && !through_named(f))
+        .map(|f| format!("{f:#x} ({})", analyze::prune::why(&graph, &before, *f)))
+        .collect();
+    assert!(unnamed.is_empty(), "the rule drops functions not named in EXPECTED: {unnamed:?}");
+    // Each named function is out of the kept set with the rule: by the rule
+    // itself, or (the blit) by its own declaration, which cuts it either way.
+    for (entry, why) in EXPECTED {
+        assert!(!after.kept.contains(entry), "{entry:#x} ({why}) is still kept");
+    }
+    assert!(after.kept.difference(&before.kept).next().is_none(), "the rule only removes");
+    // The D3D library is outside the rule (`OWN_CODE_SECTION`): 0x3ff240's
+    // `[ecx+0x401a88]` and `[ecx+0x40186c]` still hold 0x401690.
+    for f in [0x0040_1690, 0x0040_1230, 0x0040_11e0, 0x003f_9f00] {
+        assert!(after.kept.contains(&f), "{f:#x} left the kept set: the rule reached a library section");
+    }
+}
+
 /// The render front-end entries the GPU stages replace are replaced in the
 /// host as well (`render_bridge::render_unreached`): one image serves every
 /// profile, so an entry the host kept would keep its callers' tables and

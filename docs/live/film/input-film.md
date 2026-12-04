@@ -1,7 +1,7 @@
 # The input film
 
 Status: Partly built. This page is the encoding of the exact-replay film that the determinism test plays; Theater plays the state track ([theater-design.md](../theater-state/theater-design.md#the-state-track)). The per-update action capture, the action-column codec, the film file's tick chunks with the update's tail, start points and the side stream's frames are built; the tunnel frame that carries the side stream is not ([theater-design.md](../theater-state/theater-design.md#slices)).
-Code: `crates/extensions/game/src/theater/actions.rs` (`capture`, `apply`, `capture_body`, `apply_body`), `crates/live/film/src/columns.rs` (`ChunkEncoder`, `ChunkDecoder`, `FieldStats`), `crates/live/film/src/file.rs` (`FilmWriter`, `FilmReader`), `crates/live/film/src/side.rs`. Tests: `crates/extensions/game/src/theater/actions.rs` (`gathered_actions_follow_sparse_player_slots_and_replay_ignores_pad_only_rows`, `capture_and_apply_leave_the_head_and_stamp_untouched`), `crates/live/film/src/columns/tests.rs` (the tails), `crates/live/film/src/file/tests.rs`.
+Code: `crates/extensions/game-theater/src/theater/actions.rs` (`capture`, `apply`, `capture_body`, `apply_body`), `crates/live/film/src/columns.rs` (`ChunkEncoder`, `ChunkDecoder`, `FieldStats`), `crates/live/film/src/file.rs` (`FilmWriter`, `FilmReader`), `crates/live/film/src/side.rs`. Tests: `crates/extensions/game-theater/src/theater/actions.rs` (`gathered_actions_follow_sparse_player_slots_and_replay_ignores_pad_only_rows`, `capture_and_apply_leave_the_head_and_stamp_untouched`), `crates/live/film/src/columns/tests.rs` (the tails), `crates/live/film/src/file/tests.rs`.
 Switch: none.
 
 The exact-replay film is how to make a game happen again: the game
@@ -395,7 +395,7 @@ first update, and so does a recording started during a game.
   film's id. A joiner's film stays on the joiner's machine; the joiner
   can instead fetch the earlier chunks and hold the whole game from its
   game start.
-- **The envelope.** `crates/extensions/game/src/theater/start_point.rs`
+- **The envelope.** `crates/extensions/game-theater/src/theater/start_point.rs`
   writes and reads the tagged form: lengths, arena hash and identifiers,
   the SHA-256 of both stored frames, and an HMAC-SHA-256 over all of it.
   The reader checks the tag, the digest, its own arena size and the film's

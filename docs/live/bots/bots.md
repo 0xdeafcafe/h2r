@@ -76,8 +76,11 @@ The game decides whether each swing, shot, throw or pickup succeeds.
 Read a running host with `h2 agent bots.stats`. Uploaded simulations
 show their results in Clanker Training.
 
-Custom games on System Link or Xbox Live, Clankermatch and headless sims
-all use phantom peers. A match has up to 16 players, subject to the
+Custom games on System Link or Xbox Live, Clankermatch, headless sims
+and a co-op campaign this console hosts all use phantom peers; in a
+campaign they assist the people
+([live-coop-clankers.md](../coop/live-coop-clankers.md)).
+A match has up to 16 players, subject to the
 session and playlist limits. A playerless sim has room for 15 bots
 because its host occupies one peer slot. See [the phantom path](#5-way-in-2-phantom-peers).
 

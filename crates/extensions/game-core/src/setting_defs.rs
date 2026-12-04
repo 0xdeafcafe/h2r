@@ -432,21 +432,21 @@ pub static VR_WORLD_SCALE: Def = Def {
 /// The most players a co-op campaign over Live takes, one per console
 /// (`crate::coop_probe`, docs/live/coop/live-coop.md section 12). Only the host's
 /// value counts: it lifts the session's, the lobby's and the start's
-/// limits to it. 2 is retail co-op.
+/// limits to it. 16 (the engine's own) without the setting.
 pub static COOP_MAX_PLAYERS: Def = Def {
     key: "coop.max_players",
     label: "Co-op Players",
     help: "The most players a co-op campaign you host over Xbox Live takes, one \
-           per console: 2 (the game's own) up to 16. Above 2 is experimental: \
-           players 3 and up start beside the others and the levels' scripts \
-           only know two players (docs/live/coop/live-coop.md section 13). Applies \
-           at the next launch.",
+           per console: up to 16 (the engine's own), 2 (the game's) when lowered. \
+           Above 2 is experimental: players 3 and up start beside the others and \
+           the levels' scripts only know two players \
+           (docs/live/coop/live-coop.md section 13). Applies at the next launch.",
     kind: Kind::Int {
         valid: 2..=16,
         steps: &[2, 3, 4, 8, 16],
         unit: Unit::Plain,
     },
-    default: Value::Int(2),
+    default: Value::Int(16),
     env: Some("H2_COOP_MAX_PLAYERS"),
     flag: None,
     aliases: &[],
@@ -461,7 +461,7 @@ pub static COOP_MAX_PLAYERS: Def = Def {
 pub fn coop_max_players(store: &Store) -> u32 {
     match store.get(COOP_MAX_PLAYERS.key) {
         Some(Value::Int(n)) => crate::coop_probe::clamp_players(n),
-        _ => crate::coop_probe::MAX_PLAYERS,
+        _ => crate::coop_probe::CEILING,
     }
 }
 
@@ -1418,11 +1418,11 @@ mod tests {
     }
 
     #[test]
-    fn co_op_takes_two_players_unless_the_host_asks_for_more() {
+    fn co_op_takes_sixteen_players_unless_the_host_asks_for_fewer() {
         let data = tmp("coop-max");
         let (s, p) = with_env(&data, &[]);
         assert!(p.is_empty(), "{p:?}");
-        assert_eq!(coop_max_players(&s), 2, "retail co-op by default");
+        assert_eq!(coop_max_players(&s), 16, "the engine's own by default");
         assert_eq!(COOP_MAX_PLAYERS.scope, Scope::Sim);
         assert_eq!(COOP_MAX_PLAYERS.apply, Apply::Restart);
         std::fs::write(settings::path_in(&data), "[coop]\nmax_players = 4\n").unwrap();

@@ -45,6 +45,10 @@ const METHODS: &[&str] = &[
     "profile.trips",
     "profile.faults",
     "profile.stores",
+    "profile.counters",
+    "profile.capture",
+    "profile.gpu",
+    "render.stats",
 ];
 
 /// Method groups the browser answers, by prefix: reads of the game at a
@@ -60,7 +64,7 @@ fn why(method: &str) -> String {
     let what = if matches!(method, "session.pause" | "session.step") {
         "the page's step loop can't hold the game inside a tick; read at ticks with session.wait"
     } else if method.starts_with("render.") || method.starts_with("frame.") {
-        "its captures and frame records are files or GPU readbacks the page has no way to answer yet"
+        "its captures and frame records are files or GPU readbacks the page has no way to answer yet (render.stats, the counters, it answers)"
     } else if method.starts_with("state.") {
         "machine snapshots are boot's"
     } else if method.starts_with("trace.")
@@ -121,6 +125,10 @@ mod tests {
             "profile.trips",
             "profile.faults",
             "profile.stores",
+            "profile.counters",
+            "profile.capture",
+            "profile.gpu",
+            "render.stats",
         ] {
             assert_eq!(browser_gate(m), Ok(()), "{m}");
         }
@@ -134,7 +142,7 @@ mod tests {
             ("render.capture", "GPU readbacks"),
             ("state.save", "snapshots"),
             ("input.record", "files"),
-            ("profile.capture", "files"),
+            ("profile.sample.start", "files"),
             ("host.metrics", "native host"),
             ("edit.set", "\"The browser game\""),
         ] {

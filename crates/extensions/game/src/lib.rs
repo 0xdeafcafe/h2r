@@ -8,19 +8,19 @@
 pub use game_core::*;
 // The VR modules answer to `game::x` too.
 pub use game_vr::*;
+// The Superbounce and Pogo Stick modules (docs/dev/crate-structure.md); they answer to `game::x` through `pub use game_superbounce::*`.
+pub use game_superbounce::*;
+// The Halo 1 modules (docs/dev/crate-structure.md); they answer to `game::x` through `pub use game_h1::*`.
+pub use game_h1::*;
+// The rules runtime, the Firefight host and the actors' net modules answer to `game::x` too.
+#[cfg(feature = "rules")]
+pub use game_rules::*;
+// The Forge's modules answer to `game::x` too.
+pub use game_forge::*;
+// Theater's modules answer to `game::x` too.
+pub use game_theater::*;
 
-pub mod actor_net;
 pub mod agent_methods;
-pub mod forge_controls;
-pub mod forge_glue;
-pub mod forge_hud;
-pub mod forge_readout;
-pub mod forge_screens;
-pub mod forge_place_at_start;
-pub mod forge_record;
-pub mod forge_spare_clips;
-pub mod forge_spawn_weight;
-mod forge_map;
 mod agent_route;
 pub mod render_glue;
 #[cfg(feature = "gpu")]
@@ -28,28 +28,13 @@ pub mod vr_grip_package;
 pub mod vr_tuning_package;
 pub mod sky_clouds_package;
 pub mod debug_views;
-pub mod firefight;
-// Rules scripts on the authoritative machine (docs/formats/rules/rules-engine.md).
-#[cfg(feature = "rules")]
-pub mod rules;
 pub mod render_scratch;
 // The flare state held by the render between frames (docs/rewrites/sim-bridge/sim-render-split.md, slice 6).
 pub mod flare_store;
 mod guest_calls;
 pub use guest_calls::GUEST_CALL_LISTS;
-pub mod h1_recordings;
-pub mod h1_conversation;
-pub mod h1_particle_physics;
-pub mod h1_flag;
-pub mod h1_glow;
-pub mod h1_lightning;
-pub mod h1_sound_promotion;
 pub mod h1_cinematics;
 pub mod h1_script_builtins;
-pub mod h1_squad_storage;
-pub mod hs_runtime;
-pub mod h1_ai_control;
-pub mod h1_command_atoms;
 #[cfg(feature = "gpu")]
 pub mod hud_native;
 #[cfg(feature = "gpu")]
@@ -58,9 +43,7 @@ pub mod hud_overlay;
 pub mod loading_host;
 #[cfg(feature = "gpu")]
 pub mod instance_draw;
-pub mod h1_hud_text;
 pub mod lights_agent;
-pub mod monitor_model;
 #[cfg(all(feature = "gpu", feature = "movie-player"))]
 pub mod movie_display_glue;
 #[cfg(feature = "gpu")]
@@ -182,43 +165,9 @@ static INSTALL_LEAVES_FOR_TESTS: extern "C" fn() = {
     install
 };
 pub mod plan;
-pub mod player_bot;
-pub mod player_goto;
 pub mod snapshot_probe;
-pub mod pogo;
-pub mod pogo_agent;
-pub mod pogo_camera;
-pub mod pogo_mode;
-pub mod pogo_pose;
-pub mod pogo_pose_glue;
-pub mod pogo_ride;
-pub mod pogo_sound;
 // `audio.meter`: the host mixer's output level (docs/platform/audio/audio.md).
 pub mod mixer_meter;
-pub mod pogo_skeleton;
-pub mod superbounce_assist;
-pub mod superbounce_capsule;
-pub mod superbounce_charge;
-pub mod superbounce_flight;
-pub mod superbounce_ghost;
-pub mod superbounce_guide;
-pub mod objective_hud;
-pub mod superbounce_hud;
-pub mod superbounce_prompts;
-pub mod superbounce_readout;
-pub mod superbounce_reload;
-pub mod superbounce_seams;
-pub mod superbounce_second;
-pub mod superbounce_targets;
-pub mod superbounce_world;
-pub mod superbounce_mode;
-pub mod superbounce_verify;
-pub mod superbounce_view;
-pub mod teabag;
-pub mod theater;
-pub mod theater_ui;
-#[path = "actor_net/link.rs"]
-pub mod actor_net_link;
 
 // The announcer against the superbounce HUD: both crates, so the test lives here.
 #[cfg(test)]

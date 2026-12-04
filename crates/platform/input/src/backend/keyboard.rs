@@ -30,13 +30,18 @@
 //!   the keys, the triggers take the larger pull, the move stick the larger
 //!   deflection, and their look adds to the mouse's. Using them marks the
 //!   last-used device as a pad, so the game shows pad prompts.
+//! * Menu keys ([`crate::bindings::MENU_KEYS`]): while a menu owns the pad
+//!   and no text field is focused, Escape and Backspace press B and Enter
+//!   presses A, in place of their bindings (Escape is not Start there). A
+//!   key's meaning is fixed when it goes down and kept until it comes up,
+//!   so a key held while a menu opens or closes presses nothing new.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 use timeline::host_clock::Instant;
 
 use crate::backend::HostBackend;
-use crate::bindings::{Bindings, Control, Input, MouseButton, canonical_key};
+use crate::bindings::{Bindings, Control, Input, MouseButton, canonical_key, menu_control};
 use crate::gamepad::Rumble;
 use crate::host::{HostButton, HostButtons, HostPad, HostPadId, HostPadState};
 
@@ -47,6 +52,10 @@ use crate::touch::{TouchFrame, TouchPad, TouchTuning};
 /// Where the pad gets the time (wall clock by default; tests inject one).
 pub type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
 
+/// Whether a menu owns the pad ([`crate::pointer::menu_up`] by default;
+/// tests inject one).
+pub type MenuFlag = Arc<dyn Fn() -> bool + Send + Sync>;
+
 /// Cloneable handle to one virtual keyboard+mouse pad. Clone it before
 /// boxing the backend into [`InputManager::add_backend`](crate::InputManager::add_backend):
 /// the platform layer keeps one clone to feed events, the manager owns the
@@ -55,6 +64,8 @@ pub type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
 pub struct KeyboardMouse {
     inner: Arc<Mutex<Inner>>,
     clock: Clock,
+    /// Turns the menu key layer on (see the module docs).
+    menu: MenuFlag,
     /// Last-used device of the pad this keyboard is part of.
     active: crate::active::ActiveDevice,
 }
@@ -103,7 +114,10 @@ struct Inner {
     bindings: Bindings,
     text: TextState,
     activity: u64,
-    keys: HashSet<String>,
+    /// Held keys, each with the layer it went down in: `true` when the
+    /// menu layer gave it its meaning (it presses its
+    /// [`menu_control`] only), `false` when its bindings did.
+    keys: HashMap<String, bool>,
     mouse: HashSet<MouseButton>,
     /// Mouse motion the guest has not read yet (`crate::look`).
     look: LookMotion,
@@ -131,9 +145,12 @@ impl Inner {
 
     fn held(&self, c: Control) -> bool {
         self.bindings.inputs(c).iter().any(|i| match i {
-            Input::Key(k) => self.keys.contains(k),
+            Input::Key(k) => self.keys.get(k) == Some(&false),
             Input::Mouse(m) => self.mouse.contains(m),
-        })
+        }) || self
+            .keys
+            .iter()
+            .any(|(k, &menu)| menu && menu_control(k) == Some(c))
     }
 }
 
@@ -149,7 +166,7 @@ impl KeyboardMouse {
                 bindings,
                 text: TextState::default(),
                 activity: 0,
-                keys: HashSet::new(),
+                keys: HashMap::new(),
                 mouse: HashSet::new(),
                 look: LookMotion::default(),
                 enabled: true,
@@ -158,8 +175,16 @@ impl KeyboardMouse {
                 touch: TouchPad::default(),
             })),
             clock,
+            menu: Arc::new(crate::pointer::menu_up),
             active: Default::default(),
         }
+    }
+
+    /// The same pad asking `menu` whether a menu owns the pad, in place of
+    /// [`crate::pointer::menu_up`].
+    pub fn with_menu_flag(mut self, menu: MenuFlag) -> Self {
+        self.menu = menu;
+        self
     }
 
     /// The last-used device of the pad this keyboard belongs to. The combined
@@ -208,7 +233,7 @@ impl KeyboardMouse {
         if i.text.target == target {
             return;
         }
-        let mut keys: Vec<_> = i.keys.drain().collect();
+        let mut keys: Vec<_> = i.keys.drain().map(|(k, _)| k).collect();
         keys.extend(i.text.held.drain());
         i.text.blocked.extend(keys);
         i.text.events.clear();
@@ -271,18 +296,34 @@ impl KeyboardMouse {
         true
     }
 
-    /// Key pressed. Returns false if the name is not a known key.
+    /// Key pressed. Returns false if the name is not a known key. A menu
+    /// key pressed while a menu owns the pad takes its menu meaning (see
+    /// the module docs); a repeat keeps the meaning of the first press.
     pub fn key_down(&self, name: &str) -> bool {
+        self.press_key(name, true)
+    }
+
+    /// [`key_down`](Self::key_down); `layered` false keeps the bindings'
+    /// meaning whatever is on screen.
+    fn press_key(&self, name: &str, layered: bool) -> bool {
         let Some(key) = canonical_key(name) else {
             return false;
         };
+        // Asked before the lock: the flag is the host's.
+        let menu_up = layered && menu_control(&key).is_some() && (self.menu)();
         let mut i = self.lock();
-        let bound = i
-            .bindings
-            .bind
-            .values()
-            .any(|inputs| inputs.contains(&Input::Key(key.clone())));
-        if i.keys.insert(key) && i.enabled && bound {
+        if i.keys.contains_key(&key) {
+            return true;
+        }
+        let menu = menu_up && i.text.target.is_none();
+        let bound = menu
+            || i
+                .bindings
+                .bind
+                .values()
+                .any(|inputs| inputs.contains(&Input::Key(key.clone())));
+        i.keys.insert(key, menu);
+        if i.enabled && bound {
             i.activity = i.activity.wrapping_add(1);
             self.active.set(crate::active::DeviceKind::Keyboard);
         }
@@ -302,8 +343,8 @@ impl KeyboardMouse {
 
     /// Holds or releases `control` as if its first bound key were pressed,
     /// for a host's own on-screen buttons (iOS's Start and Back, which the
-    /// system's touch controls cannot provide). False when no key is bound
-    /// to it.
+    /// system's touch controls cannot provide). The menu layer does not
+    /// apply: Start stays Start in a menu. False when no key is bound to it.
     pub fn press_control(&self, control: Control, down: bool) -> bool {
         let key = self.lock().bindings.bind.get(&control).and_then(|inputs| {
             inputs.iter().find_map(|i| match i {
@@ -312,7 +353,7 @@ impl KeyboardMouse {
             })
         });
         match key {
-            Some(k) if down => self.key_down(&k),
+            Some(k) if down => self.press_key(&k, false),
             Some(k) => self.key_up(&k),
             None => false,
         }
@@ -806,7 +847,7 @@ mod text_tests {
             Some(TextAction::Insert("w".into()))
         ));
         kb.key_down("KeyW");
-        assert!(kb.lock().keys.contains("w"));
+        assert!(kb.lock().keys.contains_key("w"));
     }
     #[test]
     fn commits_are_bmp_printable_bounded_and_focus_loss_clears_pending_work() {
@@ -828,5 +869,131 @@ mod text_tests {
         kb.release_all();
         assert!(kb.take_text(7).is_empty());
         assert!(kb.text_active());
+    }
+}
+
+#[cfg(test)]
+mod menu_tests {
+    use super::*;
+    use crate::gamepad::{AnalogButton, Buttons};
+    use crate::host::ConvertConfig;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    fn gp(k: &KeyboardMouse) -> crate::gamepad::Gamepad {
+        k.state().to_gamepad(&ConvertConfig::default(), false)
+    }
+
+    /// A pad with the default bindings and a menu flag the test sets.
+    fn pad() -> (KeyboardMouse, Arc<AtomicBool>) {
+        let up = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&up);
+        let k = KeyboardMouse::new(Bindings::default())
+            .with_menu_flag(Arc::new(move || flag.load(Ordering::Relaxed)));
+        (k, up)
+    }
+
+    fn a(k: &KeyboardMouse) -> bool {
+        gp(k).analog(AnalogButton::A) != 0
+    }
+    fn b(k: &KeyboardMouse) -> bool {
+        gp(k).analog(AnalogButton::B) != 0
+    }
+    fn start(k: &KeyboardMouse) -> bool {
+        gp(k).buttons.contains(Buttons::START)
+    }
+
+    #[test]
+    fn escape_in_a_menu_goes_back_and_does_not_press_start() {
+        let (k, up) = pad();
+        up.store(true, Ordering::Relaxed);
+        k.key_down("Escape");
+        assert!(b(&k), "Escape is B in a menu");
+        assert!(!start(&k), "and not Start");
+        k.key_up("Escape");
+        assert!(!b(&k));
+        k.key_down("Backspace");
+        assert!(b(&k), "Backspace is B in a menu");
+        k.key_up("Backspace");
+        assert!(!b(&k));
+        // V keeps its binding in menus.
+        k.key_down("V");
+        assert!(b(&k));
+    }
+
+    #[test]
+    fn escape_in_gameplay_is_start() {
+        let (k, _) = pad();
+        k.key_down("Escape");
+        assert!(start(&k));
+        assert!(!b(&k));
+        k.key_up("Escape");
+        // Enter and Backspace are unbound by default: nothing in gameplay.
+        k.key_down("Enter");
+        k.key_down("Backspace");
+        assert_eq!(gp(&k), gp(&KeyboardMouse::new(Bindings::default())));
+    }
+
+    #[test]
+    fn enter_selects_in_a_menu_and_counts_as_keyboard_activity() {
+        let (k, up) = pad();
+        up.store(true, Ordering::Relaxed);
+        let before = k.activity_serial();
+        k.key_down("Enter");
+        assert!(a(&k), "Enter is A in a menu");
+        assert_eq!(k.activity_serial(), before + 1, "a menu key is activity");
+        assert_eq!(
+            k.active_device().get(),
+            Some(crate::active::DeviceKind::Keyboard)
+        );
+        // Space keeps its binding in menus.
+        k.key_up("Enter");
+        assert!(!a(&k));
+        k.key_down("Space");
+        assert!(a(&k));
+    }
+
+    #[test]
+    fn a_held_key_keeps_its_meaning_across_a_menu_change() {
+        let (k, up) = pad();
+        // Escape opens the pause menu: Start, held while the menu comes up.
+        k.key_down("Escape");
+        up.store(true, Ordering::Relaxed);
+        k.key_down("Escape"); // autorepeat
+        assert!(start(&k), "still the Start that went down");
+        assert!(!b(&k), "no stray Back when the menu comes up");
+        k.key_up("Escape");
+        assert!(!start(&k));
+        // In the menu Escape goes back; held while the menu closes it stays
+        // B and never becomes Start.
+        k.key_down("Escape");
+        up.store(false, Ordering::Relaxed);
+        k.key_down("Escape");
+        assert!(b(&k) && !start(&k));
+        k.key_up("Escape");
+        assert!(!b(&k) && !start(&k));
+    }
+
+    #[test]
+    fn a_focused_text_field_wins_over_the_menu_layer() {
+        let (k, up) = pad();
+        up.store(true, Ordering::Relaxed);
+        k.set_text_target(Some(3));
+        assert!(k.text_key(Some("Escape"), true, false, Some(TextAction::Cancel)));
+        assert!(k.text_key(Some("Enter"), true, false, Some(TextAction::Accept)));
+        assert!(!b(&k) && !a(&k), "captured keys never reach the pad");
+        assert_eq!(k.take_text(3), vec![TextAction::Cancel, TextAction::Accept]);
+        // A menu key that reaches the pad while the field is focused keeps
+        // its bindings: Escape is Start, not the menu's B.
+        k.text_key(Some("Escape"), false, false, None);
+        k.key_down("Escape");
+        assert!(start(&k) && !b(&k));
+    }
+
+    #[test]
+    fn a_hosts_start_button_stays_start_in_a_menu() {
+        let (k, up) = pad();
+        up.store(true, Ordering::Relaxed);
+        assert!(k.press_control(Control::Start, true));
+        assert!(start(&k) && !b(&k));
     }
 }

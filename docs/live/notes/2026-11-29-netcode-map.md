@@ -236,7 +236,7 @@ sent whole or not at all.
 | Dedicated host | `h2 serve --system-link --host-light`, `h2 host run`; [dedicated-host.md](../live-server/dedicated-host/dedicated-host.md), [host-halving.md](../live-server/dedicated-host/host-halving.md) | Retail's distributed server on a machine with no local player. About 11 ms a tick | Code |
 | Phantom peers | `crates/live/bots/src/phantom` | Bots enter as remote machines with no channel; their actions go in through retail's own slot store (`0x847d0`) | Code |
 | Replication admission | `crates/extensions/game-core/src/replication_admission.rs` | A version gate added to retail's game description and join request, so mixed builds never exchange entities | Code |
-| Actor channel | `crates/live/actor-net`, `crates/extensions/game/src/actor_net` | A second host-to-client stream beside retail's, for what retail never replicates (AI posture, dialogue, mode state), with its own keys, budget and digest | Code |
+| Actor channel | `crates/live/actor-net`, `crates/extensions/game-rules/src/actor_net` | A second host-to-client stream beside retail's, for what retail never replicates (AI posture, dialogue, mode state), with its own keys, budget and digest | Code |
 | Creature entity | [creature-entity.md](../actor-net/notes/creature-entity.md) | Entity type 17 in a spare slot of retail's registry | Code |
 | Co-op lockstep | `crates/live/coop`, `crates/extensions/game-core/src/coop_live.rs`, `coop_jip.rs`, `coop_look.rs` | Replaces retail's synchronous transport for campaign: a pad schedule with input delay, tick hashes, join by state transfer, look prediction for the view only | Code |
 | Determinism traces | `crates/extensions/lockstep` | Ours. Proves two runs are the same tick by tick | Code |

@@ -76,7 +76,7 @@ refusing and comparing arms. Marked so far:
 | the weapon leaf queries (`WEAPON_DEF_FLAG_3` to `WEAPON_BARREL_EFFECT`, 16 points from `0x100f00` to `0x1029d0`, and `GAME_STATE_TEST` `0x159d40`) and the damage section queries (`DAMAGE_INFO` to `DAMAGE_ANY_SET`, 8 points from `0xd5260` to `0xd74b0`) | `sim-native` typed entries (`sim_weapon_leaves`, `sim_damage_leaves`) | each reads guest memory and answers `eax`; none calls the guest. `sim_damage_update` and `sim_damage_appliers` run `d5b60` as a Rust function, so no list declares it |
 | the barrel fire's callees (`WEAPON_HELD_BY` `0x101f20`, `WEAPON_OWNER`, `WEAPON_IN_HANDS`, `WEAPON_ENTRY_SHAPE`, `WEAPON_SEAT_TEST`, `WEAPON_START_EFFECT`, `WEAPON_HOLDER_EFFECT`, `WEAPON_SPREAD_ROTATE`, `WEAPON_SET_STATE`, `WEAPON_SHOT_RECORD`, `BARREL_PROJECTILE`, `OBJECT_SUPPORT_VELOCITY`) | `sim-native` typed entries (`sim_weapon_fire`) | typed Rust over the guest memory; the unported callees they call are declared in the module's `GUEST_CALLS`, and the typed ones are reached through their hooks, so they are not listed |
 | the weapon barrel and magazine writers (`WEAPON_BARREL_MARK_4` to `WEAPON_MAGAZINE_BEGIN`, 5 points from `0x100390` to `0x102cc0`) and the damage appliers `DAMAGE_SHIELD_DEPLETED` (`0xd6a70`), `DAMAGE_DESTROYED` (`0xd6bc0`), `DAMAGE_CHILDREN_DETACHED` (`0xd6b60`), `DAMAGE_UNIT_DESTROYED` (`0xe6460`) | `sim-native` typed entries (`sim_weapon_writers`, `sim_damage_appliers`) | typed Rust over the body's typed part; each module's `GUEST_CALLS` declares the callees still lifted (`0x1008f0`, `0x1058b0`, `0x105a80`, `0x1039a0`, `0x100b80`, `0xa7cd0`; `0x176780`, `0xba7f0`, `0xd6800`, `0xdae60`, `0xb8540`, `0x108fd0`, `0xb9dd0`, `0x1e0fe0`) |
-| the guest's scene-pass list builders: `RENDER_SCENE_PASSES`, `RENDER_LIGHT_PASSES`, `SCENE_ITEMS`, `LAYER_DRAW`, `LAYER_ENTRIES`, `LAYER_BUILD`, `WORLD_GEOMETRY_BUILD` (`render_unreached::LIST_BUILDERS`) | `render-list-builders-gone` (`render_bridge::render_unreached`, registered in every profile) | the Rust frame builds the world, object and transparent lists itself ([native-renderer.md](../../rewrites/native-render/native-renderer.md#render-front-end-plan)) and never calls the guest's scene passes, so no profile reaches the bodies; declared with `replaces_guest_at`. `RENDER_GAME_VIEW` and `SCENE_TRANSPARENTS` have exposed interior sites and are not in the list |
+| the guest's scene-pass list builders: `RENDER_SCENE_PASSES`, `RENDER_LIGHT_PASSES`, `SCENE_ITEMS`, `LAYER_DRAW`, `LAYER_ENTRIES`, `LAYER_BUILD`, `WORLD_GEOMETRY_BUILD`, and the present's disc-error picture blit `RENDER_PRESENT_BLIT` `0x13d80` (`render_unreached::LIST_BUILDERS`) | `render-list-builders-gone` (`render_bridge::render_unreached`, registered in every profile) | the Rust frame builds the world, object and transparent lists itself ([native-renderer.md](../../rewrites/native-render/native-renderer.md#render-front-end-plan)) and never calls the guest's scene passes, so no profile reaches the bodies; declared with `replaces_guest_at`. The blit's only caller is the present `0x13f10`, which Rust makes in every profile and whose picture `render_frame::publish` places natively. `RENDER_GAME_VIEW` and `SCENE_TRANSPARENTS` have exposed interior sites and are not in the list |
 | `LAYER_END` (`0x445d0`) | `cache-flush` (`render_bridge::cache_flush`) | the Rust body handles its four guest callouts with runner continuations, retaining the callee roots without registering the retail return PCs as image resumes |
 | `OBJECT_TRANSFORM_COMPOSE`, `OBJECT_ROOT_TRANSFORM`, `OBJECT_POSE_MATRIX`, `SIM_UNIT_POSE`, `SIM_MARKER_TRANSFORMS` (where no subsystem body owns the point) | `sim-native`, `ENTRIES` (`crates/rewrites/sim-bridge/src/sim_native.rs`) | the Rust answers every call and the entries have no resume site; `engine/tests/sim_native_differential.rs` checks each against the lifted body, so nothing compares at run time |
 | the animation group: the pose bodies `SIM_UNIT_POSE` (`0x112070`), `UNIT_AIM_UPDATE`, `FIRST_PERSON_FILTER_UPDATE` and the 113 manager and graph rows (`manager::bodies`, the named graph lookup `1dd560` included) | `sim-native` (`sim_native.rs`, `install_anim_bodies`) | every row answers from Rust, names no resume site and continues after a guest callee in a runner continuation (`port_callout::finish`); the marker lookup `b8d30` is whole in Rust (its parent resolver `b8ca0` and test `10cf50` included), so no row and no marker segment returns into left-out text |
@@ -91,8 +91,8 @@ refusing and comparing arms. Marked so far:
 | the collision entries (`COLLISION_*`, `SIM_COLLISION_QUERY`, `COLLISION_MOPP_RAY`) | `sim-native` (`sim_native.rs`, `install_collision`) | every arm answers in Rust; an environment or any other cause the bodies cannot answer is a gap (logs once, neutral answer; panics under `H2_GAPS=panic`) naming `collision: <entry>: <cause>`. The sphere pretest answers every caller |
 | `SIM_ANIMATION_STREAM`, `SIM_MARKER_TRANSFORMS`, `SIM_MARKER_GROUP` (`1d8f00`), `SIM_MARKER_FILL` (`1d90b0`), `ANIM_GRAPH_MATRICES` (`install_anim_points`) | `sim-native` (`sim_native.rs`) | the kernels answer every call and finish by return; a declined plan is `unimplemented!` naming the entry |
 | `FUNCTION_EVALUATE` (`0x13b390`), `RENDER_STATE_RECORD` (`0x3ddd0`) | `sim-native` (`sim_objects.rs`, `install_curve_arm`), `sim-lightmap-store` (`sim_lightmap.rs`) | Rust answers every call and neither entry has a resume site |
-| the retail engines' own rule bodies: Slayer's four overridden slots (`SLAYER_KILL` and `+0x14`, `+0x18`, `+0x24`), and the per-player, per-tick, kill, kill-value, state and enemy-test slots of CTF and Assault, Oddball, King of the Hill, Juggernaut and Territories (`RETAIL_RULE_BODIES`, 21 entries) | `rules` (`crates/extensions/game/src/rules/engine_object.rs`) | every multiplayer record starts on the script index, whose engine object holds none of them, and one that cannot play is blocked by name there (`rules::record::move_onto_script_index`); declared with `replaces_guest_at`, and row 6 stops by name on any other engine index (`engine::game_seam::rows`). The engine's update `0x15c150` is kept: the row's one callee runs its shared steps, which are not rules. Each engine's `+0x00` code, `+0x9c` entity type and `+0x8c` trait query stay: the replication and `rules::roles` reach them. `-rules` refuses to boot a pruned image |
-| `HS_NEW_MAP`, `HS_EVALUATE_CONSOLE`, `HS_EVALUATE_IMMEDIATE`, `HS_COMMAND_THREAD_NEW`, `HS_COMMAND_THREAD_RUN` | `hs-runtime` (`crates/extensions/game/src/hs_runtime.rs`) | the Rust VM owns the five entries; the console path re-enters `HS_NEW_MAP` through its hook, never its body |
+| the retail engines' own rule bodies: Slayer's four overridden slots (`SLAYER_KILL` and `+0x14`, `+0x18`, `+0x24`), and the per-player, per-tick, kill, kill-value, state and enemy-test slots of CTF and Assault, Oddball, King of the Hill, Juggernaut and Territories (`RETAIL_RULE_BODIES`, 21 entries) | `rules` (`crates/extensions/game-rules/src/rules/engine_object.rs`) | every multiplayer record starts on the script index, whose engine object holds none of them, and one that cannot play is blocked by name there (`rules::record::move_onto_script_index`); declared with `replaces_guest_at`, and row 6 stops by name on any other engine index (`engine::game_seam::rows`). The engine's update `0x15c150` is kept: the row's one callee runs its shared steps, which are not rules. Each engine's `+0x00` code, `+0x9c` entity type and `+0x8c` trait query stay: the replication and `rules::roles` reach them. `-rules` refuses to boot a pruned image |
+| `HS_NEW_MAP`, `HS_EVALUATE_CONSOLE`, `HS_EVALUATE_IMMEDIATE`, `HS_COMMAND_THREAD_NEW`, `HS_COMMAND_THREAD_RUN` | `hs-runtime` (`crates/extensions/game-h1/src/hs_runtime.rs`) | the Rust VM owns the five entries; the console path re-enters `HS_NEW_MAP` through its hook, never its body |
 | the 22 engine leaves (`guest_layout::abi::OVERRIDES`: datum arrays, tag lookup, locale lookup) | `engine-leaves` (`crates/hooking/hooks/src/leaves.rs`) | each adapter runs `runtime_glue::invoke` and returns; a per-leaf switch turned off refuses to boot a pruned image |
 | the rest of the collision group's 66 cross-group entries, `BSP_SWITCH` and the MOPP walks `0x2ff8b0`, `0x3009e0` | `sim-native` (`sim_native.rs`, `install_collision` and the lane installers `collision_ports.rs`, `collision_locations.rs`, `collision_lists.rs`, `collision_geometry.rs`, `collision_ray_walk.rs`, `collision_light_lists.rs`, `display_layout_ports.rs`, `install_thunks`) | every entry is a register-exact Rust port in `sim_collision::{bsp, mopp, queries, clusters}`; guest callouts (the listener callbacks, the grow, the ray's vtable callbacks) run as call transfers resumed at their retail sites and are declared with `calls_guest` or `calls_guest_at`; no arm runs its own guest body. `engine/tests/sim_collision_differential.rs` checks each against the lifted body |
  A feature that refuses to build
@@ -171,6 +171,39 @@ tables hold hundreds of them), and none of those enters the function from
 outside. The slots of a switch's jump table (`Analysis::jump_tables`) are
 not stored words either: the function that reads them has an edge for each
 case.
+
+A function's held references (`Node::refs`, `Why::Held`) are the immediates
+and displacements of its instructions that land on a function entry or an
+instruction start (`dispatch::references`, filtered by `Graph::build`):
+
+| Operand | Read as a held address |
+|---|---|
+| `imm32` (`push`, `mov r, imm`, `add`) | yes |
+| `[disp32]`, no base register | yes |
+| `[idx*s+disp32]`, `[base+idx*s+disp32]`: an index register | yes |
+| `[base+disp32]`, `lea r,[base+disp32]`: a base register, no index (ModRM mod 01 or 10), in the game's own `.text` (`OWN_CODE_SECTION`) | **no**: a structure offset (`analyze::prune::BASE_DISP_RULE`) |
+| the same form in any other code section (D3D, DSOUND, XPP and the rest, by the XBE section header) | yes: library code, where the offset may be a real pointer (D3D `0x3ff240` reads `[ecx+0x401a88]` and `[ecx+0x40186c]`, which would be fields of a 4 MB object; `0x401690` stays kept) |
+
+A code address reaches code as an immediate, an absolute word or an indexed
+table; the table's words are roots of their own (`Graph::stored`), and the
+data views (`Node::data_refs`, `data_addrs`) still read every operand. The
+rule's counter is `Graph::base_disp_dropped` (function to the values read as
+numbers). Retail: eleven actor-record instructions (`0x272020`, `0x2c41b0`,
+`0x260670`, `0x1f8a70`, `0x1cec30`) held offsets that equal instruction
+starts inside the present `0x13f10`, which kept the present and, through it,
+the blit `0x13d80`. The ignored registration test
+`the_base_displacement_rule_drops_only_the_named_functions` cuts the default
+profile's replaced list with the rule off and on and fails on any function
+that leaves other than the present, the blit, `0x1dd20`, `0x2e540` (each held only by a field store in the game's code) and what only they reach, and when `0x401690`, `0x401230`, `0x4011e0` or `0x3f9f00` leaves.
+
+An immediate that equals a code address by coincidence is listed in
+`NOT_CODE_REFS` by instruction address and value (`Graph::build_with` takes
+the list): `add eax, 0x140d4` at `0x1f8ef5` (a field's address after a null
+test) and `push 0x1409b` at `0x1cec3a`, the size argument of the allocator's
+`allocate` (`[0x468758]`'s vtable `0x453308`, slot 0 `0x11ca20`, which pushes
+the argument as the size). Add an entry only after reading the instruction
+and what its operand is; `the_present_and_its_blit_have_no_other_holders`
+lists every function that still holds the present or its blit.
 
 A direct call or branch to an interior entry still reaches the body
 and keeps the whole owner. The XBE entry is never cut, so its words still
