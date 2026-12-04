@@ -34,17 +34,18 @@ group scnr 0x3e0 align 4
   0x58 block scenery_palette 0x28 align 4 -- scenario-edit/src/layout.rs (BLOCKS and palette)
     0x0 tagref object groups=scen -- scenario-edit/src/layout.rs; scenario-editor.md §2
     0x8 unknown 0x20
-  0x60 block block_60 0x54 align 4
-    0x0 unknown 0x34
-    0x34 string string_34
+  0x60 block bipeds 0x54 align 4 -- tags/src/object/mod.rs (OBJECT_TYPES, bipd); the placement as vehicles'
+    0x0 struct placement scnr_object_placement
+    0x24 unknown 0x10
+    0x34 string variant -- the vehicles' variant name at the same offset; workspace/src/sandbox_source.rs
     0x38 unknown 0x1c
-  0x68 block block_68 0x28 align 4
-    0x0 tagref tagref_0
+  0x68 block bipeds_palette 0x28 align 4 -- tags/src/object/mod.rs (OBJECT_TYPES, bipd)
+    0x0 tagref object groups=bipd
     0x8 unknown 0x20
   0x70 block vehicles 0x54 align 4 -- scenario-edit/src/layout.rs (BLOCKS); E object type table 0x00468630
     0x0 struct placement scnr_object_placement
     0x24 unknown 0x10
-    0x34 string string_34
+    0x34 string variant -- the variant name a placed vehicle takes; workspace/src/sandbox_source.rs
     0x38 unknown 0x1c
   0x78 block vehicles_palette 0x28 align 4 -- scenario-edit/src/layout.rs (BLOCKS and palette)
     0x0 tagref object groups=vehi -- scenario-edit/src/layout.rs; scenario-editor.md §2
@@ -226,8 +227,8 @@ group scnr 0x3e0 align 4
       0x6 unknown 0x2
       0x8 block block_8 0x4 align 4
         0x0 string string_0
-  0x178 block block_178 0x8 align 4
-    0x0 tagref tagref_0
+  0x178 block character_palette 0x8 align 4 -- agent/src/sim/ai.rs (CHARACTER_PALETTE): the chars squads draw from
+    0x0 tagref character groups=char
   0x180 unknown 0x30
   0x1b0 data script_strings align 4 -- hs/src/scenario.rs; formats/haloscript.md
   0x1b8 block scripts 0x28 align 4 -- hs/src/scenario.rs; formats/haloscript.md

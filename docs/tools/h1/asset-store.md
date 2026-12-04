@@ -1,6 +1,6 @@
 # Halo 1 in the tag store: assets once, levels built on load
 
-Status: Design, slices 1, 2 and 3 built. The store layout, source order, dedup rules, inputs hash, level entries and revision are `crates/tools/h1store`; the sandbox table is `crates/tools/workspace/src/sandbox.rs`; the per-asset converters of "Assets into the store" are the `store` modules of `h1-assets` and `h1convert`. The objects, levels, build on load and settings are not built. "What it replaces" names the code that does the job today, and "Slices" is the build order.
+Status: Design, slices 1, 2, 3 and 6 built. The store layout, source order, dedup rules, inputs hash, level entries and revision are `crates/tools/h1store`; the sandbox table is `crates/tools/workspace/src/sandbox.rs`; the per-asset converters of "Assets into the store" are the `store` modules of `h1-assets` and `h1convert`. The build on load is `crates/tools/workspace/src/level_sandbox.rs` and `sandbox_source.rs`, with the vfs backend `crates/runtime/vfs/src/level_map.rs`. The objects, levels and settings are not built. "What it replaces" names the code that does the job today, and "Slices" is the build order.
 Code: `crates/tools/h1store`, `crates/tools/workspace/src/sandbox.rs`, `crates/tools/h1-assets/src/**/store.rs`, `crates/tools/h1convert/src/store.rs`. It stands on `crates/formats/tags/src/repo/` (`TagRepo`, `closure`, `build::to_tag_set`), `crates/tools/workspace/src/level.rs` (`assemble`, images by `LevelId`) and `crates/tools/h1map` (`H1Map`, Xbox and Custom Edition).
 Switch: none. One setting, `game.sandbox` ("Settings").
 
@@ -224,27 +224,49 @@ flowchart TD
   G --> S
 ```
 
-`workspace::level::assemble` gains the sandbox. With the native sandbox
-and no package over a retail level, the level is still the disc's bytes
-with no image. Every other case is an image under `<data>/store/images/`,
-kept by its `LevelId`.
+`workspace::level_sandbox::assemble_sandbox` is `assemble` with the
+sandbox. With the native sandbox (or one with an empty prefix) over a
+retail level that has a skeleton and no Halo 1 entry, it delegates to
+`level::assemble`: the level is still the disc's bytes with no image. Every
+other case is an image `<images>/<LevelId>.{img,extents}` with a
+`<LevelId>.entry` beside it (level, sandbox, `health`, `hud`, the store
+revision, the starting items), kept by its `LevelId`; a hit needs both the
+image and the entry.
+
+The build reads a Halo 1 level through `h1store::View` (its variants) and a
+Halo 2 level through `TagRepo::for_map`, wraps the source in
+`SandboxSource`, and builds with `build::from_source`, which has no retail
+manifest and fails with the missing keys and who names them. The swaps:
+each placement of a kind (`bipd`, `vehi`, `weap`, `eqip`, `scen`, `mach`,
+`ligh`, `ssce`, `bloc`, netgame equipment) takes its role's row in the
+target sandbox; a placement with a name stays when the target's `keep`
+has `scripted`; a role the target maps to `none` drops its placements, the
+palette entries left empty are removed and the indices renumbered; the
+character palette takes the target's `char`; the globals' player units
+(campaign, multiplayer) and the multiplayer globals' weapon and vehicle
+lists take the role rows. A role with no row fails with the role and the
+sandbox file. After the closure the build makes the per-build parts from
+the stored payloads: the `ugh!` gestalt over the reached sounds, the locale
+rows (a second build patches the `matg` descriptor) and each sky's model
+scale from its nearest payload and the level's size.
 
 | In the key (`content::LevelInputs`) | Changes when |
 |---|---|
 | scenario key | another level |
-| sandbox id and the SHA-256 of its resolved rows (each row's key and content hash) | another sandbox, an edited table, a changed sandbox tag |
+| sandbox id and the SHA-256 of the resolved rows of every sandbox (each row's key and content hash) | another sandbox, an edited table, a changed sandbox tag |
 | `<store>/halo1/revision` (Halo 1 levels and Halo 1 sandbox) | any import that changed a tag or a level entry |
 | `extract.toml` identity and versions | Halo 2 extracted again |
 | the package set, as today | a package over the level |
-| builder version | the layout code |
+| builder version and the sandbox build version | the layout code |
 
 A changed input is a new id, so a stale image is never served; nothing is
-compared at load beyond the key. `h2 import halo1` and `h2 tags extract`
-delete images whose recorded store revision is not the current one.
+compared at load beyond the key. `level_sandbox::sweep` (run by
+`h2 import halo1` and `h2 tags extract`) deletes images whose recorded
+store revision is not the current one.
 
 The build runs on the opening thread, behind the loading screen. The lobby
 starts it when the map or the sandbox is chosen
-(`workspace::level::warm`), so the open is usually a hit. `closure.missing`
+(`level_sandbox::warm`), so the open is usually a hit. `closure.missing`
 that is not empty fails the build with the keys; the open fails with that
 text and the game returns to the menu. A network game's peers build the
 same image: the `LevelId` travels as a retail level's identity does
@@ -281,7 +303,7 @@ things a sandbox changes beside its tags.
 h2 import halo1 [iso] [--ce DIR]... [--data DIR] [--disc H2ISO] [--force] [--only <level>]...
 h2 h1 store status [--data DIR]      # sources, levels, keys per group, variants, CE keys skipped
 h2 h1 store errors [--data DIR]      # errors.txt, by level
-h2 tags build <store> <scenario> --sandbox <id> --out <map>   # the load path's build, to a file
+h2 tags build <store> <scenario> --sandbox <id> [--sandboxes DIR] --out <map>   # the load path's build, to a file
 ```
 
 | Part | Behaviour |
@@ -424,10 +446,10 @@ cases before the old path is deleted (slice 7).
   Verify: the six maps load and the parity cases that apply pass.
 - **S** A stored `snd!` carries what the per-build gestalt needs. The
   payload round trip is tested (`ConvertedSound::to_payload`); the gestalt
-  is built in slice 6. Verify: a built map's sound reads back through
+  is built per level by `level_sandbox`. Verify: a built map's sound reads back through
   `tags::DecodedTag` with its samples.
 - **S** A stored `unic` and `sky ` carry what the build needs for the
-  locale table and the model scale; slice 6 builds both. Verify: a built
+  locale table and the model scale; `level_sandbox` builds both. Verify: a built
   map's text reads back through `tags::localization`.
 - **S** Build time on a miss is short enough to sit behind the loading
   screen. Verify: time the first load of the largest campaign level, as a
@@ -524,7 +546,13 @@ two at a time.
   level; CE maps add the PC-only levels and skip the rest; a second import
   converts nothing.
 
-### 6. Build on load
+### 6. Build on load (built)
+
+Not in it: a package set is in the key but is not laid over a built level;
+a `none` character-palette row is an error (squads cannot be dropped);
+levels served by the level backend are not listed in the maps directory
+unless the inner backend lists them; the setting, health and HUD wiring are
+slice 7.
 
 - **Files:** `crates/tools/workspace/src/level.rs` (`assemble` with a
   sandbox, `SandboxSource` over the `TagRepo`, `warm`, the key's new inputs in `content::LevelInputs`, image

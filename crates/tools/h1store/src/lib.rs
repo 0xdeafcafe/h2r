@@ -20,9 +20,9 @@ mod level;
 pub mod sources;
 mod store;
 
-pub use bridge::{Built, Refs};
+pub use bridge::{Built, Refs, payload_of};
 pub use error::{Error, Result};
 pub use inputs::{Inputs, InputsHash};
 pub use level::LevelEntry;
 pub use sources::{LevelKind, Plan, Skipped, Source, SourceKind};
-pub use store::{Action, IndexEntry, Outcome, Store};
+pub use store::{Action, IndexEntry, Outcome, Store, View};

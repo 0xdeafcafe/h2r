@@ -1,0 +1,652 @@
+//! The sandbox swap as a tag source (docs/tools/h1/asset-store.md, "Build
+//! on load").
+//!
+//! [`SandboxSource`] reads a store's tags for one level and one target
+//! sandbox. Every tag passes through as the store has it except three:
+//!
+//! | Tag | What the build changes |
+//! |---|---|
+//! | the scenario (`scnr`) | each placed object and each character palette entry swapped by role ([`Resolved::object`], [`Resolved::character`]); netgame item spawns the same |
+//! | the globals (`matg`) | the player units of the level's mode (`player_representations`), when the unit is not the target sandbox's own |
+//! | the multiplayer globals (`mulg`) | each weapon and vehicle list entry swapped by role |
+//!
+//! A swap that has a target tag points the palette entry (or a new one) at
+//! it; one that drops removes the placement. An object a script names
+//! (`name_index` set) stays the level's own when the target's `keep` says
+//! `scripted`. A palette entry the swap left with no placement is removed and
+//! the placements are numbered again, as is each `object_names` entry that
+//! named a placement. A role with no row, alias or `none` in the target is an
+//! error naming the role and the sandbox file; nothing falls back to another
+//! game's tag.
+use std::collections::{BTreeSet, HashMap};
+
+use map::FourCC;
+use tags::defs::{Record, Str, Target, Val, decode, encode};
+use tags::repo::{Body, Error, LooseTag, RawRes, Result, TagKey, TagSource, Value};
+
+use crate::edit::def_of;
+use crate::sandbox::{CharSwap, Resolved, Swap};
+
+/// A scenario's placeable object kinds: the object type's index
+/// (`tags::object::OBJECT_TYPES`), the placement block and its palette.
+struct Kind {
+    ty: i64,
+    group: &'static [u8; 4],
+    placements: &'static str,
+    palette: &'static str,
+}
+
+const KINDS: &[Kind] = &[
+    Kind { ty: 0, group: b"bipd", placements: "bipeds", palette: "bipeds_palette" },
+    Kind { ty: 1, group: b"vehi", placements: "vehicles", palette: "vehicles_palette" },
+    Kind { ty: 2, group: b"weap", placements: "weapons", palette: "weapons_palette" },
+    Kind { ty: 3, group: b"eqip", placements: "equipment", palette: "equipment_palette" },
+    Kind { ty: 6, group: b"scen", placements: "scenery", palette: "scenery_palette" },
+    Kind { ty: 7, group: b"mach", placements: "machines", palette: "machines_palette" },
+    Kind { ty: 9, group: b"ligh", placements: "light_fixtures", palette: "light_fixture_palette" },
+    Kind { ty: 10, group: b"ssce", placements: "sound_scenery", palette: "sound_scenery_palette" },
+    Kind { ty: 11, group: b"bloc", placements: "crates", palette: "crates_palette" },
+];
+
+/// What the swap did, for the report and the tests.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Applied {
+    /// Placements moved to the target's tag.
+    pub swapped: usize,
+    /// Placements and netgame items removed.
+    pub dropped: usize,
+    /// Placements a script names, left as the level has them.
+    pub kept: usize,
+    /// Character palette entries moved to the target's `char`.
+    pub characters: usize,
+    /// Player units (globals) set.
+    pub players: usize,
+    /// Weapon and vehicle list entries (multiplayer globals) swapped.
+    pub list_entries: usize,
+}
+
+/// The scenario and globals of a level, read from `inner` with the swaps
+/// of sandbox `target` applied (module docs).
+pub struct SandboxSource<S> {
+    inner: S,
+    resolved: Resolved,
+    target: String,
+    scenario: TagKey,
+    globals: TagKey,
+    applied: Applied,
+    done: HashMap<TagKey, LooseTag>,
+}
+
+fn invalid(why: impl Into<String>) -> Error {
+    Error::Invalid(why.into())
+}
+
+impl<S: TagSource> SandboxSource<S> {
+    /// `inner` for the level whose scenario and globals are given, in the
+    /// build for sandbox `target`.
+    pub fn new(
+        inner: S,
+        resolved: Resolved,
+        target: &str,
+        scenario: TagKey,
+        globals: TagKey,
+    ) -> Result<Self> {
+        if resolved.get(target).is_none() {
+            return Err(invalid(format!(
+                "sandbox {target:?} is not one of the set's ({})",
+                resolved
+                    .sandboxes
+                    .iter()
+                    .map(|s| s.id.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )));
+        }
+        Ok(Self {
+            inner,
+            resolved,
+            target: target.to_owned(),
+            scenario,
+            globals,
+            applied: Applied::default(),
+            done: HashMap::new(),
+        })
+    }
+
+    /// What the swaps did so far (the tags read).
+    pub fn applied(&self) -> &Applied {
+        &self.applied
+    }
+
+    /// The source under the swaps.
+    pub fn inner_mut(&mut self) -> &mut S {
+        &mut self.inner
+    }
+
+    fn fail(&self, key: &TagKey, why: impl std::fmt::Display) -> Error {
+        invalid(format!("sandbox {}: {key}: {why}", self.target))
+    }
+
+    fn rec_of(&self, tag: &LooseTag) -> Result<Record> {
+        let def = def_of(tag.key.group).map_err(|e| self.fail(&tag.key, e))?;
+        decode(def, tag).map_err(|e| self.fail(&tag.key, format!("reading the tag: {e}")))
+    }
+
+    fn tag_of(&self, key: &TagKey, old: &LooseTag, rec: &Record) -> Result<LooseTag> {
+        let def = def_of(key.group).map_err(|e| self.fail(key, e))?;
+        let Body::Tree(t) = &old.body else {
+            return Err(self.fail(key, "an alias has no bytes of its own"));
+        };
+        let mut out = encode(def, key.clone(), rec, t.region)
+            .map_err(|e| self.fail(key, format!("writing the tag: {e}")))?;
+        if let Body::Tree(nt) = &mut out.body {
+            nt.losses = t.losses.clone();
+        }
+        Ok(out)
+    }
+
+    fn scenario_type(&mut self) -> Result<Option<i64>> {
+        let key = self.scenario.clone();
+        let Some(tag) = self.inner.read(&key)? else {
+            return Ok(None);
+        };
+        let rec = self.rec_of(&tag)?;
+        Ok(match rec.get("scenario_type") {
+            Some(Val::Int(n)) => Some(*n),
+            _ => None,
+        })
+    }
+
+    /// The sandbox a tag belongs to by its path: the one whose non-empty
+    /// prefix starts it, else the one with no prefix.
+    fn owner(&self, key: &TagKey) -> Option<&str> {
+        let by_prefix = self
+            .resolved
+            .sandboxes
+            .iter()
+            .filter(|s| !s.prefix.is_empty() && key.path.starts_with(&s.prefix))
+            .map(|s| s.id.as_str())
+            .next();
+        by_prefix.or_else(|| {
+            self.resolved
+                .sandboxes
+                .iter()
+                .find(|s| s.prefix.is_empty())
+                .map(|s| s.id.as_str())
+        })
+    }
+
+    fn object(&self, key: &TagKey) -> Result<Swap> {
+        self.resolved
+            .object(&self.target, key, false)
+            .map_err(|e| invalid(format!("sandbox {}: {e}", self.target)))
+    }
+
+    fn character(&self, key: &TagKey) -> Result<CharSwap> {
+        self.resolved
+            .character(&self.target, key)
+            .map_err(|e| invalid(format!("sandbox {}: {e}", self.target)))
+    }
+
+    fn keeps_scripted(&self) -> bool {
+        self.resolved
+            .get(&self.target)
+            .is_some_and(|s| s.keep.iter().any(|k| k == "scripted"))
+    }
+
+    // ---- the scenario ----
+
+    fn swap_scenario(&mut self, tag: LooseTag) -> Result<LooseTag> {
+        let key = tag.key.clone();
+        let mut rec = self.rec_of(&tag)?;
+        let keep_scripted = self.keeps_scripted();
+        // Placement numbers removed, per object type, for `object_names`.
+        let mut removed: HashMap<i64, Vec<usize>> = HashMap::new();
+        for kind in KINDS {
+            let Some(gone) = self.swap_kind(&key, &mut rec, kind, keep_scripted)? else {
+                continue;
+            };
+            if !gone.is_empty() {
+                removed.insert(kind.ty, gone);
+            }
+        }
+        self.renumber_names(&mut rec, &removed);
+        self.swap_netgame(&key, &mut rec)?;
+        self.swap_character_palette(&key, &mut rec)?;
+        self.tag_of(&key, &tag, &rec)
+    }
+
+    /// One object kind's placements and palette. Returns the numbers of the
+    /// placements removed, `None` when the scenario has no such block.
+    fn swap_kind(
+        &mut self,
+        key: &TagKey,
+        rec: &mut Record,
+        kind: &Kind,
+        keep_scripted: bool,
+    ) -> Result<Option<Vec<usize>>> {
+        let (Some(Val::Block(palette)), Some(Val::Block(placed))) = (
+            rec.get(kind.palette).cloned(),
+            rec.get(kind.placements).cloned(),
+        ) else {
+            return Ok(None);
+        };
+        let mut palette = palette;
+        let mut placed = placed;
+        // What each palette entry becomes, by its tag.
+        let mut plan: Vec<Option<(Plan, Option<String>)>> = Vec::new();
+        for entry in &palette {
+            let plan_of = match palette_ref(entry) {
+                None => None,
+                Some((_, k)) if kind.group == b"bipd" => Some(match self.character(&k)? {
+                    CharSwap::Itself => (Plan::Itself, None),
+                    CharSwap::Drop => (Plan::Drop, None),
+                    CharSwap::Replace { biped, .. } => (Plan::To(biped), None),
+                }),
+                Some((_, k)) => Some(match self.object(&k)? {
+                    Swap::Itself => (Plan::Itself, None),
+                    Swap::Drop => (Plan::Drop, None),
+                    Swap::Replace { key, variant } => (Plan::To(key), variant),
+                }),
+            };
+            plan.push(plan_of);
+        }
+        let used_before: BTreeSet<usize> = placed
+            .iter()
+            .filter_map(|p| placement(p).and_then(|r| palette_index(r)))
+            .collect();
+        let mut gone = Vec::new();
+        let mut kept_rows: Vec<Record> = Vec::new();
+        for (n, mut p) in placed.drain(..).enumerate() {
+            let Some(r) = placement(&p) else {
+                kept_rows.push(p);
+                continue;
+            };
+            let (Some(pi), name) = (palette_index(r), name_index(r)) else {
+                kept_rows.push(p);
+                continue;
+            };
+            let Some(Some((what, variant))) = plan.get(pi).cloned() else {
+                kept_rows.push(p);
+                continue;
+            };
+            if matches!(what, Plan::Itself) {
+                kept_rows.push(p);
+                continue;
+            }
+            if keep_scripted && name >= 0 {
+                self.applied.kept += 1;
+                kept_rows.push(p);
+                continue;
+            }
+            match what {
+                Plan::Itself => unreachable!("kept above"),
+                Plan::Drop => {
+                    self.applied.dropped += 1;
+                    gone.push(n);
+                }
+                Plan::To(to) => {
+                    let at = match palette
+                        .iter()
+                        .position(|e| palette_ref(e).is_some_and(|(_, k)| k == to))
+                    {
+                        Some(i) => i,
+                        None => {
+                            let mut fresh = palette[pi].clone();
+                            set_palette_ref(&mut fresh, &to);
+                            palette.push(fresh);
+                            palette.len() - 1
+                        }
+                    };
+                    set_placement_index(&mut p, at);
+                    if let Some(v) = &variant {
+                        set_variant(&mut p, v).map_err(|e| {
+                            self.fail(key, format!("{} placement {n}: {e}", kind.placements))
+                        })?;
+                    }
+                    self.applied.swapped += 1;
+                    kept_rows.push(p);
+                }
+            }
+        }
+        // A palette entry the swap emptied goes; the others keep their order.
+        let used_after: BTreeSet<usize> = kept_rows
+            .iter()
+            .filter_map(|p| placement(p).and_then(|r| palette_index(r)))
+            .collect();
+        let emptied: BTreeSet<usize> = used_before
+            .iter()
+            .copied()
+            .filter(|i| !used_after.contains(i))
+            .collect();
+        let mut remap: HashMap<usize, usize> = HashMap::new();
+        let mut kept_palette = Vec::new();
+        for (i, e) in palette.into_iter().enumerate() {
+            if emptied.contains(&i) {
+                continue;
+            }
+            remap.insert(i, kept_palette.len());
+            kept_palette.push(e);
+        }
+        for p in &mut kept_rows {
+            if let Some(i) = placement(p).and_then(|r| palette_index(r))
+                && let Some(&to) = remap.get(&i)
+            {
+                set_placement_index(p, to);
+            }
+        }
+        rec.set(kind.palette, Val::Block(kept_palette))
+            .map_err(|e| self.fail(key, e))?;
+        rec.set(kind.placements, Val::Block(kept_rows))
+            .map_err(|e| self.fail(key, e))?;
+        Ok(Some(gone))
+    }
+
+    /// `object_names` entries of removed placements point nowhere; the
+    /// others follow their placement's new number.
+    fn renumber_names(&self, rec: &mut Record, removed: &HashMap<i64, Vec<usize>>) {
+        let Some(Val::Block(names)) = rec.get_mut("object_names") else {
+            return;
+        };
+        for n in names {
+            let (Some(Val::Int(ty)), Some(Val::Int(at))) =
+                (n.get("object_type"), n.get("placement_index"))
+            else {
+                continue;
+            };
+            let (ty, at) = (*ty, *at);
+            let Some(gone) = removed.get(&ty) else {
+                continue;
+            };
+            if at < 0 {
+                continue;
+            }
+            let at = at as usize;
+            let new = if gone.contains(&at) {
+                -1
+            } else {
+                (at - gone.iter().filter(|&&g| g < at).count()) as i64
+            };
+            let _ = n.set("placement_index", Val::Int(new));
+        }
+    }
+
+    /// Netgame item spawns name a weapon, vehicle or collection.
+    fn swap_netgame(&mut self, key: &TagKey, rec: &mut Record) -> Result<()> {
+        let Some(Val::Block(items)) = rec.get("netgame_equipment").cloned() else {
+            return Ok(());
+        };
+        let mut out = Vec::new();
+        for mut item in items {
+            let Some(Val::Ref { target: Target::Key(k), .. }) = item.get("item").cloned() else {
+                out.push(item);
+                continue;
+            };
+            match self.object(&k)? {
+                Swap::Itself => out.push(item),
+                Swap::Drop => self.applied.dropped += 1,
+                Swap::Replace { key: to, .. } => {
+                    set_ref(&mut item, "item", &to);
+                    self.applied.swapped += 1;
+                    out.push(item);
+                }
+            }
+        }
+        rec.set("netgame_equipment", Val::Block(out))
+            .map_err(|e| self.fail(key, e))
+    }
+
+    /// The characters squads draw from. A cast with a `char` here is that
+    /// `char`; one with none keeps the level's own. A cast the target has
+    /// `none` for cannot be dropped from the palette without taking its
+    /// squads: that is an error.
+    fn swap_character_palette(&mut self, key: &TagKey, rec: &mut Record) -> Result<()> {
+        let Some(Val::Block(mut palette)) = rec.get("character_palette").cloned() else {
+            return Ok(());
+        };
+        for entry in &mut palette {
+            let Some(Val::Ref { target: Target::Key(k), .. }) = entry.get("character").cloned()
+            else {
+                continue;
+            };
+            match self.character(&k)? {
+                CharSwap::Itself => {}
+                CharSwap::Replace { char: None, .. } => {}
+                CharSwap::Replace { char: Some(c), .. } => {
+                    set_ref(entry, "character", &c);
+                    self.applied.characters += 1;
+                }
+                CharSwap::Drop => {
+                    return Err(self.fail(
+                        key,
+                        format!(
+                            "the character {k} is `none` in the target: its squads cannot be \
+                             dropped by this build"
+                        ),
+                    ));
+                }
+            }
+        }
+        rec.set("character_palette", Val::Block(palette))
+            .map_err(|e| self.fail(key, e))
+    }
+
+    // ---- the globals ----
+
+    fn swap_globals(&mut self, tag: LooseTag) -> Result<LooseTag> {
+        let key = tag.key.clone();
+        let mode = self.scenario_type()?;
+        let target = self
+            .resolved
+            .get(&self.target)
+            .expect("checked in new")
+            .clone();
+        // Elements 0 and 1 are the campaign's, 2 and 3 the multiplayer's.
+        let (elements, unit) = match mode {
+            Some(0) => ([0, 1], target.player_campaign.clone()),
+            Some(1) => ([2, 3], target.player_multiplayer.clone()),
+            _ => return Ok(tag),
+        };
+        let mut rec = self.rec_of(&tag)?;
+        let Some(Val::Block(mut reps)) = rec.get("player_representations").cloned() else {
+            return Ok(tag);
+        };
+        let mut set = 0;
+        for i in elements {
+            let Some(e) = reps.get_mut(i) else { continue };
+            let Some(Val::Ref { target: Target::Key(old), .. }) = e.get("unit").cloned() else {
+                continue;
+            };
+            if self.owner(&old) != Some(self.target.as_str()) {
+                set_ref(e, "unit", &unit);
+                set += 1;
+            }
+        }
+        if set == 0 {
+            return Ok(tag);
+        }
+        self.applied.players += set;
+        rec.set("player_representations", Val::Block(reps))
+            .map_err(|e| self.fail(&key, e))?;
+        self.tag_of(&key, &tag, &rec)
+    }
+
+    // ---- the multiplayer globals ----
+
+    /// The weapon list (`+0x68`) and the vehicle list (`+0x70`) of the
+    /// universal element: 8-byte tag references.
+    fn swap_lists(&mut self, mut tag: LooseTag) -> Result<LooseTag> {
+        let key = tag.key.clone();
+        let Body::Tree(tree) = &mut tag.body else {
+            return Ok(tag);
+        };
+        let child = |tree: &tags::repo::Tree, node: usize, at: u32| -> Option<usize> {
+            tree.nodes.get(node)?.fields.iter().find_map(|(o, v)| match v {
+                Value::Block(c) if *o == at => Some(*c as usize),
+                _ => None,
+            })
+        };
+        let Some(universal) = child(tree, 0, 0x8) else {
+            return Ok(tag);
+        };
+        let mut plans: Vec<(usize, u32, Swap)> = Vec::new();
+        for list in [0x68u32, 0x70] {
+            let Some(n) = child(tree, universal, list) else {
+                continue;
+            };
+            for (o, v) in &tree.nodes[n].fields {
+                if let Value::Ref(k) = v {
+                    plans.push((n, *o, self.object_in(&k.clone())?));
+                }
+            }
+        }
+        let mut changes = 0;
+        for (n, o, swap) in plans {
+            let node = &mut tree.nodes[n];
+            let at = node.fields.iter().position(|(f, _)| *f == o).expect("listed");
+            match swap {
+                Swap::Itself => {}
+                Swap::Replace { key: to, .. } => {
+                    node.fields[at].1 = Value::Ref(to.clone());
+                    // The group word sits before the datum.
+                    node.bytes[(o - 4) as usize..o as usize]
+                        .copy_from_slice(&to.group.as_u32().to_le_bytes());
+                    changes += 1;
+                }
+                Swap::Drop => {
+                    node.fields.remove(at);
+                    node.bytes[(o - 4) as usize..(o + 4) as usize].fill(0xff);
+                    changes += 1;
+                }
+            }
+        }
+        self.applied.list_entries += changes;
+        let _ = key;
+        Ok(tag)
+    }
+
+    fn object_in(&self, key: &TagKey) -> Result<Swap> {
+        self.object(key)
+    }
+}
+
+/// What a palette entry's placements become.
+#[derive(Clone, Debug)]
+enum Plan {
+    Itself,
+    Drop,
+    To(TagKey),
+}
+
+fn palette_ref(entry: &Record) -> Option<(usize, TagKey)> {
+    entry.fields.iter().enumerate().find_map(|(i, (_, v))| match v {
+        Val::Ref { target: Target::Key(k), .. } => Some((i, k.clone())),
+        _ => None,
+    })
+}
+
+fn set_palette_ref(entry: &mut Record, to: &TagKey) {
+    if let Some((i, _)) = palette_ref(entry) {
+        entry.fields[i].1 = Val::Ref {
+            group: to.group.as_u32(),
+            target: Target::Key(to.clone()),
+        };
+    }
+}
+
+fn set_ref(rec: &mut Record, field: &str, to: &TagKey) {
+    if let Some(v) = rec.get_mut(field) {
+        *v = Val::Ref {
+            group: to.group.as_u32(),
+            target: Target::Key(to.clone()),
+        };
+    }
+}
+
+/// The record that holds `palette_index` and `name_index`: the `placement`
+/// struct, or the element itself.
+fn placement(p: &Record) -> Option<&Record> {
+    match p.get("placement") {
+        Some(Val::Struct(r)) => Some(r),
+        _ => p.get("palette_index").map(|_| p),
+    }
+}
+
+fn placement_mut(p: &mut Record) -> Option<&mut Record> {
+    if matches!(p.get("placement"), Some(Val::Struct(_))) {
+        match p.get_mut("placement") {
+            Some(Val::Struct(r)) => Some(r),
+            _ => None,
+        }
+    } else {
+        Some(p)
+    }
+}
+
+fn palette_index(r: &Record) -> Option<usize> {
+    match r.get("palette_index") {
+        Some(Val::Int(n)) if *n >= 0 => Some(*n as usize),
+        _ => None,
+    }
+}
+
+fn name_index(r: &Record) -> i64 {
+    match r.get("name_index") {
+        Some(Val::Int(n)) => *n,
+        _ => -1,
+    }
+}
+
+fn set_placement_index(p: &mut Record, to: usize) {
+    if let Some(r) = placement_mut(p)
+        && let Some(v) = r.get_mut("palette_index")
+    {
+        *v = Val::Int(to as i64);
+    }
+}
+
+fn set_variant(p: &mut Record, variant: &str) -> std::result::Result<(), String> {
+    match p.get_mut("variant") {
+        Some(v) => {
+            *v = Val::String(Str::Text(variant.to_owned()));
+            Ok(())
+        }
+        None => Err(format!(
+            "the sandbox names variant {variant:?} and this placement block has no variant field"
+        )),
+    }
+}
+
+impl<S: TagSource> TagSource for SandboxSource<S> {
+    fn keys(&self) -> Vec<TagKey> {
+        self.inner.keys()
+    }
+
+    fn read(&mut self, key: &TagKey) -> Result<Option<LooseTag>> {
+        if let Some(t) = self.done.get(key) {
+            return Ok(Some(t.clone()));
+        }
+        let Some(tag) = self.inner.read(key)? else {
+            return Ok(None);
+        };
+        let out = if key == &self.scenario && key.group == FourCC(*b"scnr") {
+            self.swap_scenario(tag)?
+        } else if key == &self.globals && key.group == FourCC(*b"matg") {
+            self.swap_globals(tag)?
+        } else if key.group == FourCC(*b"mulg") {
+            self.swap_lists(tag)?
+        } else {
+            return Ok(Some(tag));
+        };
+        self.done.insert(key.clone(), out.clone());
+        Ok(Some(out))
+    }
+
+    fn raw(&mut self, raw: &RawRes) -> Result<Vec<u8>> {
+        self.inner.raw(raw)
+    }
+
+    fn groups(&self) -> Vec<map::TagGroup> {
+        self.inner.groups()
+    }
+}

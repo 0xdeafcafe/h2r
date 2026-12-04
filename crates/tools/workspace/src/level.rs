@@ -162,6 +162,7 @@ pub fn level_id(level: &str, base: Sha256, packages: &[Loaded]) -> LevelId {
         skeleton: Some(base),
         assets: Vec::new(),
         packages: packages.iter().map(|p| p.package.id).collect(),
+        built: None,
     })
 }
 
@@ -355,7 +356,7 @@ fn write_settlement(images: &Path, key: &Sha256, refused: &[Refusal]) -> Result<
 }
 
 /// The store's stem for `key` (lower case), matched without regard to case.
-fn find_stem(store: &Path, key: &str) -> Option<String> {
+pub(crate) fn find_stem(store: &Path, key: &str) -> Option<String> {
     if StoreFile::exists(store, key) {
         return Some(key.to_owned());
     }
@@ -371,7 +372,7 @@ fn find_stem(store: &Path, key: &str) -> Option<String> {
 }
 
 /// Store `bytes` in `raw_root` by hash unless it is there; the hash (hex).
-fn put_raw(raw_root: &Path, bytes: &[u8]) -> Result<String, String> {
+pub(crate) fn put_raw(raw_root: &Path, bytes: &[u8]) -> Result<String, String> {
     let hash = Sha256::of(bytes).to_string();
     let path = raw_root.join(&hash[..2]).join(&hash);
     if !path.is_file() {
@@ -382,7 +383,7 @@ fn put_raw(raw_root: &Path, bytes: &[u8]) -> Result<String, String> {
 }
 
 /// Mark an image used now, for [`trim`].
-fn touch(path: &Path) {
+pub(crate) fn touch(path: &Path) {
     if let Ok(f) = std::fs::File::options().append(true).open(path) {
         let _ = f.set_modified(std::time::SystemTime::now());
     }

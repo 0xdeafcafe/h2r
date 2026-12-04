@@ -307,6 +307,16 @@ impl Store {
         &self.revision
     }
 
+    /// The revision of the store at `root` as `commit` last wrote it, read
+    /// with nothing opened or created; `None` when the store has none (no
+    /// Halo 1 import).
+    pub fn read_revision(root: &Path) -> Option<String> {
+        std::fs::read_to_string(root.join("halo1").join("revision"))
+            .ok()
+            .map(|t| t.trim().to_owned())
+            .filter(|t| !t.is_empty())
+    }
+
     /// The index lines of a key, main file first.
     pub fn entries(&self, key: &TagKey) -> &[IndexEntry] {
         self.index.get(key).map_or(&[], Vec::as_slice)
@@ -544,10 +554,28 @@ impl Store {
 }
 
 /// A level's view of the repository: its variants read in place of the main
-/// files.
-struct View<'a> {
+/// files ([`Store::view`]). The build on load reads a Halo 1 level through it.
+pub struct View<'a> {
     repo: &'a mut TagRepo,
     variants: &'a BTreeMap<TagKey, String>,
+}
+
+impl<'a> View<'a> {
+    /// `repo` with `variants` read in place of the main files.
+    pub fn new(repo: &'a mut TagRepo, variants: &'a BTreeMap<TagKey, String>) -> Self {
+        View { repo, variants }
+    }
+}
+
+impl Store {
+    /// The tags `entry`'s level reads: its variants in place of the main
+    /// files.
+    pub fn view<'a>(&'a mut self, entry: &'a LevelEntry) -> View<'a> {
+        View {
+            repo: &mut self.repo,
+            variants: &entry.variants,
+        }
+    }
 }
 
 impl TagSource for View<'_> {

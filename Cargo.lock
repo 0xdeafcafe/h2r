@@ -10878,6 +10878,7 @@ dependencies = [
  "gfx",
  "h1-assets",
  "h1convert",
+ "h1store",
  "hud-kit-core",
  "indexmap",
  "live-proto",

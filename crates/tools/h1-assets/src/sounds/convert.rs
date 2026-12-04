@@ -387,7 +387,7 @@ impl ConvertedSound {
         Ok(sound)
     }
 
-    fn add_samples(self, gestalt: &mut SoundGestalt, set: &mut TagSet) -> Result<Converted> {
+    pub(crate) fn add_samples(self, gestalt: &mut SoundGestalt, set: &mut TagSet) -> Result<Converted> {
         let mut header = self.header;
         let playback = gestalt.push(blocks::PLAYBACKS, &self.playback, true);
         put_u16(&mut header, snd::PLAYBACK, index16("playback", playback)?);

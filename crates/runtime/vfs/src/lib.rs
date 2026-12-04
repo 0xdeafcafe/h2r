@@ -26,6 +26,7 @@ pub mod sim_store;
 mod state;
 mod status;
 mod stream;
+pub mod level_map;
 pub mod store_map;
 mod types;
 mod variants;

@@ -1,0 +1,822 @@
+//! Levels built from the tag store for one sandbox
+//! (docs/tools/h1/asset-store.md, "Build on load").
+//!
+//! [`assemble_sandbox`] is [`crate::level::assemble`] for a (level, sandbox)
+//! pair. A level of the store is either a retail Halo 2 map (its manifest and
+//! skeleton: `h2 tags extract`) or a Halo 1 level (its entry under
+//! `<store>/halo1/levels/`: `h2 import halo1`). The pair is built from the
+//! store's loose tags with no retail map under it:
+//!
+//! ```text
+//! TagRepo (or the level's variants) -> SandboxSource (the swaps) -> closure
+//!   -> to_tag_set -> per-build parts (sound gestalt, locale table, sky scale)
+//!   -> TagSet::build -> split -> <images>/<LevelId>.{img,extents,entry}
+//! ```
+//!
+//! | Pair | Result |
+//! |---|---|
+//! | a Halo 2 level, native sandbox | [`crate::level::assemble`]: the disc's bytes, or the packages' image |
+//! | any other pair | the built image, kept by its [`LevelId`] |
+//!
+//! The [`LevelId`] names its inputs ([`content::BuiltInputs`]): the scenario's
+//! key, the sandbox's id and the hash of its resolved rows (each row's key and
+//! the content hash of its tag), the store's Halo 1 revision, the identity of
+//! `extract.toml`, the builder version and the package set. A changed input
+//! is a new id, so a stale image is never served; nothing is compared at
+//! open beyond the id. [`sweep`] drops images whose recorded revision is not
+//! the store's.
+//!
+//! The per-build parts are made from the resources the stored tags carry
+//! (`h1_assets::{sounds,text,sky}::store::place`): each reached `snd!` joins
+//! the map's `ugh!` gestalt, each `unic` mints its rows into the locale table,
+//! and each sky takes the model scale for the level's size from its BSPs'
+//! world bounds. A key the closure needs that the store lacks fails the build
+//! naming it; no Halo 2 tag takes its place.
+//!
+//! The image's entry (`<images>/<id>.entry`) names the sandbox the image was
+//! built for, with its `health` and `hud`: what `health::set_mode` and the HUD
+//! read.
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use content::package::PackageId;
+use content::{BuiltInputs, Hasher, LevelId, LevelInputs, MapId, Sha256};
+use h1_assets::sounds::SoundGestalt;
+use h1_assets::text::convert::Locales;
+use map::build::{Block, TagPayload, TagSet};
+use map::{CacheType, FourCC};
+use serde::{Deserialize, Serialize};
+use tags::repo::build::from_source;
+use tags::repo::skeleton::Extents;
+use tags::repo::{BuildOptions, LooseTag, RawRes, TagKey, TagRepo, TagSource};
+
+use crate::build::Loaded;
+use crate::builders::BUILDERS_VERSION;
+use crate::level::{Image, image_paths, open_image, put_raw, split, touch, write_image};
+use crate::sandbox::{Game, Resolved};
+use crate::sandbox_source::{Applied, SandboxSource};
+
+pub use vfs::level_map::NATIVE;
+
+/// The version of this build's own steps (the swaps, the per-build parts):
+/// part of every built image's id.
+pub const SANDBOX_BUILD_VERSION: u32 = 1;
+/// Extension of an image's entry.
+pub const ENTRY_EXT: &str = "entry";
+
+/// What an image was built for: read by the game when it loads the image.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageEntry {
+    /// The level (the store's stem).
+    pub level: String,
+    /// The sandbox the image was built for.
+    pub sandbox: String,
+    /// That sandbox's health model.
+    pub health: String,
+    /// That sandbox's HUD.
+    pub hud: String,
+    /// `<store>/halo1/revision` the image was built from; empty when it
+    /// read no Halo 1 tag.
+    pub revision: String,
+    /// The keys of the sandbox's `starting` roles, in its order.
+    pub starting: Vec<String>,
+}
+
+fn game_word(g: Game) -> &'static str {
+    match g {
+        Game::Halo1 => "halo1",
+        Game::Halo2 => "halo2",
+    }
+}
+
+/// `<images>/<id>.entry`.
+pub fn entry_path(images: &Path, id: &LevelId) -> PathBuf {
+    images.join(format!("{id}.{ENTRY_EXT}"))
+}
+
+/// The entry of the image `id`, if it has one that reads.
+pub fn read_entry(images: &Path, id: &LevelId) -> Option<ImageEntry> {
+    serde_json::from_slice(&std::fs::read(entry_path(images, id)).ok()?).ok()
+}
+
+/// A level of the store: where its scenario and the build's options come
+/// from.
+#[derive(Clone, Debug)]
+pub struct LevelRef {
+    /// The store's stem (lower case).
+    pub stem: String,
+    pub scenario: TagKey,
+    pub globals: TagKey,
+    pub cache_type: CacheType,
+    /// The map's internal name.
+    pub name: String,
+    /// The Halo 1 level's native sandbox; `None` for a retail Halo 2 map.
+    pub halo1: Option<String>,
+    /// Keys read from a variant file instead of the main one.
+    pub variants: BTreeMap<TagKey, String>,
+    header: Option<Vec<u8>>,
+    low_detail: Option<Vec<u8>>,
+    index_word_14: u32,
+}
+
+/// The globals every build starts from when the level names none.
+pub const DEFAULT_GLOBALS: &str = "globals\\globals";
+
+/// The level `stem` of the store at `store`: a retail Halo 2 map (its
+/// manifest) or a Halo 1 level (its entry); neither is an error.
+pub fn level_ref(store: &Path, stem: &str) -> Result<LevelRef, String> {
+    let stem = stem.to_ascii_lowercase();
+    let repo = TagRepo::open(store).map_err(|e| format!("level {stem}: {e}"))?;
+    let globals = TagKey::new(FourCC(*b"matg"), DEFAULT_GLOBALS);
+    if repo.has_manifest(&stem) {
+        let m = repo.manifest(&stem).map_err(|e| format!("level {stem}: {e}"))?;
+        let scenario = m
+            .scenario
+            .clone()
+            .ok_or_else(|| format!("level {stem}: its manifest names no scenario"))?;
+        let low_detail = match &m.low_detail {
+            Some(h) => Some(repo.raw_by_hash(h).map_err(|e| format!("level {stem}: {e}"))?),
+            None => None,
+        };
+        let variants = m
+            .tags
+            .iter()
+            .filter_map(|(k, v)| Some((k.clone(), v.clone()?)))
+            .collect();
+        return Ok(LevelRef {
+            globals: m.globals.clone().unwrap_or(globals),
+            cache_type: m.cache_type(),
+            name: m.name.clone(),
+            halo1: None,
+            variants,
+            header: repo.header(&stem).ok(),
+            low_detail,
+            index_word_14: m.index_word_14,
+            scenario,
+            stem,
+        });
+    }
+    let entry = h1store::LevelEntry::read(store, &stem)
+        .map_err(|e| format!("level {stem}: {e}"))?
+        .ok_or_else(|| {
+            format!(
+                "the store at {} has no level {stem} (no manifest, no Halo 1 entry)",
+                store.display()
+            )
+        })?;
+    Ok(LevelRef {
+        scenario: entry.scenario.clone(),
+        globals,
+        cache_type: match entry.kind {
+            h1store::LevelKind::Campaign => CacheType::Campaign,
+            h1store::LevelKind::Multiplayer => CacheType::Multiplayer,
+        },
+        name: stem.clone(),
+        halo1: Some(entry.sandbox.clone()),
+        variants: entry.variants.clone(),
+        header: None,
+        low_detail: None,
+        index_word_14: 0,
+        stem,
+    })
+}
+
+/// The level whose scenario is `scenario` (with or without its group), or
+/// whose stem it is.
+pub fn level_ref_of(store: &Path, scenario: &str) -> Result<LevelRef, String> {
+    let repo = TagRepo::open(store).map_err(|e| format!("{e}"))?;
+    if let Ok(Some(stem)) = repo.map_of_scenario(scenario) {
+        return level_ref(store, &stem);
+    }
+    let dir = store.join("halo1").join("levels");
+    for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let Some(stem) = name.strip_suffix(".toml") else {
+            continue;
+        };
+        if let Ok(Some(entry)) = h1store::LevelEntry::read(store, stem)
+            && entry.scenario.path.eq_ignore_ascii_case(scenario)
+        {
+            return level_ref(store, stem);
+        }
+    }
+    level_ref(store, scenario)
+}
+
+/// What to assemble.
+pub struct Request<'a> {
+    /// The tag store's root (`<data>/tags`).
+    pub store: &'a Path,
+    /// The images' folder.
+    pub images: &'a Path,
+    /// The level's stem.
+    pub level: &'a str,
+    /// A sandbox id of `sandboxes`, or [`NATIVE`].
+    pub sandbox: &'a str,
+    /// The set's sandboxes, resolved against the store.
+    pub sandboxes: &'a Resolved,
+    /// The game's set, in load order.
+    pub packages: &'a [Loaded],
+}
+
+/// A level under a sandbox, assembled.
+#[derive(Debug, Clone)]
+pub struct Assembled {
+    pub level: String,
+    /// The sandbox the level is for (never [`NATIVE`]).
+    pub sandbox: String,
+    pub id: LevelId,
+    /// The image; `None` when the level is the disc's bytes.
+    pub image: Option<Image>,
+    /// The retail identity, when nothing is laid over a retail level.
+    pub map_id: Option<MapId>,
+    /// Whether this call built the image.
+    pub built: bool,
+    pub applied: Applied,
+    /// What the image was built for.
+    pub entry: Option<ImageEntry>,
+}
+
+/// The sandbox id `sandbox` names for `level`: its own game's for
+/// [`NATIVE`].
+pub fn target_of(req_sandbox: &str, level: &LevelRef, set: &Resolved) -> Result<String, String> {
+    if req_sandbox != NATIVE {
+        return match set.get(req_sandbox) {
+            Some(s) => Ok(s.id.clone()),
+            None => Err(format!(
+                "level {}: sandbox {req_sandbox:?} is not offered (offered: {})",
+                level.stem,
+                set.sandboxes
+                    .iter()
+                    .map(|s| s.id.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )),
+        };
+    }
+    match &level.halo1 {
+        Some(id) => Ok(id.clone()),
+        None => set
+            .sandboxes
+            .iter()
+            .find(|s| s.prefix.is_empty())
+            .map(|s| s.id.clone())
+            .ok_or_else(|| format!("level {}: no sandbox has no prefix (Halo 2's)", level.stem)),
+    }
+}
+
+fn canon_hash(tag: &LooseTag) -> Sha256 {
+    Sha256::of(tags::repo::canonical(tag).join("\n").as_bytes())
+}
+
+/// The hash of the resolved rows of every sandbox: each sandbox's rows and
+/// each row's tag by its content hash.
+pub fn rows_hash(set: &Resolved, repo: &mut TagRepo) -> Result<Sha256, String> {
+    let mut h = Hasher::default();
+    for s in &set.sandboxes {
+        h.update(format!("{s:?}").as_bytes());
+        for (row, key) in s.named() {
+            let tag = repo
+                .read(&key)
+                .map_err(|e| format!("{}: {row}: {key}: {e}", s.file))?
+                .ok_or_else(|| format!("{}: {row}: {key} is not in the store", s.file))?;
+            h.update(row.as_bytes());
+            h.update(key.to_string().as_bytes());
+            h.update(&canon_hash(&tag).0);
+        }
+    }
+    Ok(h.finish())
+}
+
+fn extract_identity(repo: &TagRepo) -> String {
+    match repo.extract_record() {
+        Ok(Some(r)) => Sha256::of(r.to_text().as_bytes()).to_string(),
+        _ => "none".to_owned(),
+    }
+}
+
+/// The inputs of the built image of `level` under sandbox `target`.
+pub fn built_inputs(
+    store: &Path,
+    set: &Resolved,
+    level: &LevelRef,
+    target: &str,
+) -> Result<BuiltInputs, String> {
+    let mut repo = TagRepo::open(store).map_err(|e| format!("level {}: {e}", level.stem))?;
+    let prefixed = set
+        .get(target)
+        .is_some_and(|s| !s.prefix.is_empty());
+    let revision = if level.halo1.is_some() || prefixed {
+        h1store::Store::read_revision(store).unwrap_or_default()
+    } else {
+        String::new()
+    };
+    Ok(BuiltInputs {
+        scenario: format!("{}:{}", level.scenario.group, level.scenario.path),
+        sandbox: target.to_owned(),
+        rows: rows_hash(set, &mut repo)?,
+        revision,
+        extract: format!(
+            "{}; build {SANDBOX_BUILD_VERSION}",
+            extract_identity(&repo)
+        ),
+    })
+}
+
+/// The id of the built image of `level` under `target`.
+pub fn built_id(level: &LevelRef, built: BuiltInputs, packages: &[Loaded]) -> LevelId {
+    LevelId::of(&LevelInputs {
+        builders: BUILDERS_VERSION,
+        level: level.stem.clone(),
+        skeleton: None,
+        assets: Vec::new(),
+        packages: packages.iter().map(|p| p.package.id).collect::<Vec<PackageId>>(),
+        built: Some(built),
+    })
+}
+
+// ---- the build ----
+
+/// Forwards a borrowed source, so one swap type serves any source.
+struct Dyn<'a>(&'a mut dyn TagSource);
+
+impl TagSource for Dyn<'_> {
+    fn keys(&self) -> Vec<TagKey> {
+        self.0.keys()
+    }
+    fn read(&mut self, key: &TagKey) -> tags::repo::Result<Option<LooseTag>> {
+        self.0.read(key)
+    }
+    fn raw(&mut self, raw: &RawRes) -> tags::repo::Result<Vec<u8>> {
+        self.0.raw(raw)
+    }
+    fn groups(&self) -> Vec<map::TagGroup> {
+        self.0.groups()
+    }
+}
+
+/// A map built from the store.
+#[derive(Debug)]
+pub struct BuiltFile {
+    pub bytes: Vec<u8>,
+    /// Each raw resource the build placed: (file offset, length).
+    pub raw: Vec<(u64, u64)>,
+    pub memory: u32,
+    pub tags: usize,
+    pub applied: Applied,
+    pub sounds: usize,
+    pub strings: usize,
+    pub skies: usize,
+}
+
+/// Build `level` under sandbox `target` of `set` from the store's tags.
+/// The map is not kept: [`assemble_sandbox`] keeps it as an image.
+pub fn build_file(
+    store: &Path,
+    set: &Resolved,
+    level: &LevelRef,
+    target: &str,
+) -> Result<BuiltFile, String> {
+    let fail = |e: &dyn std::fmt::Display| format!("level {} under sandbox {target}: {e}", level.stem);
+    let mut repo = if level.halo1.is_some() {
+        TagRepo::open(store)
+    } else {
+        TagRepo::for_map(store, &level.stem)
+    }
+    .map_err(|e| fail(&e))?;
+    let strings = repo.strings().map_err(|e| fail(&e))?;
+    let opts = BuildOptions {
+        cache_type: level.cache_type,
+        name: level.name.clone(),
+        scenario: level.scenario.clone(),
+        globals: level.globals.clone(),
+        strings,
+        header_template: level.header.clone(),
+        low_detail: level.low_detail.clone(),
+        index_word_14: level.index_word_14,
+    };
+    let roots = [level.globals.clone(), level.scenario.clone()];
+    let variants = level.variants.clone();
+    let mut view;
+    let inner: &mut dyn TagSource = if level.halo1.is_some() {
+        view = h1store::View::new(&mut repo, &variants);
+        &mut view
+    } else {
+        &mut repo
+    };
+    let mut src = SandboxSource::new(
+        Dyn(inner),
+        set.clone(),
+        target,
+        level.scenario.clone(),
+        level.globals.clone(),
+    )
+    .map_err(|e| fail(&e))?;
+    let (mut tagset, report, closure) = from_source(&mut src, &roots, &opts).map_err(|e| fail(&e))?;
+    let parts = settle(&mut tagset, &closure.tags, &mut src).map_err(|e| fail(&e))?;
+    let (mut bytes, mut layout) = tagset.build().map_err(|e| fail(&e))?;
+    if let Some((locales, index, blob)) = &parts.locales {
+        let globals = tagset.globals;
+        let Some(TagPayload::Built(block)) = tagset.tag_mut(globals).map(|t| &mut t.payload)
+        else {
+            return Err(fail(&"the globals are not built"));
+        };
+        locales.patch_matg(block, layout.raw[index.0], layout.raw[blob.0]);
+        let first = layout.raw.clone();
+        (bytes, layout) = tagset.build().map_err(|e| fail(&e))?;
+        if first != layout.raw {
+            return Err(fail(&"patching the locale descriptor moved the raw resources"));
+        }
+    }
+    let bound = map::writer::max_metadata_size(level.cache_type).map_err(|e| fail(&e))?;
+    if layout.memory_size > bound {
+        return Err(fail(&format!(
+            "tag memory {:#x} is over the bound {bound:#x} for the cache type",
+            layout.memory_size
+        )));
+    }
+    let raw = layout
+        .raw
+        .iter()
+        .zip(&tagset.raw)
+        .map(|(&at, r)| (u64::from(at), r.bytes.len() as u64))
+        .collect();
+    let applied = src.applied().clone();
+    Ok(BuiltFile {
+        bytes,
+        raw,
+        memory: layout.memory_size,
+        tags: report.tags,
+        applied,
+        sounds: parts.sounds,
+        strings: parts.strings,
+        skies: parts.skies,
+    })
+}
+
+/// What [`settle`] made.
+struct Parts {
+    sounds: usize,
+    strings: usize,
+    skies: usize,
+    /// The locale table and the two raw resources holding it, to patch into
+    /// the globals once the layout is known.
+    locales: Option<(Locales, map::build::RawId, map::build::RawId)>,
+}
+
+const SND: FourCC = FourCC(*b"snd!");
+const UNIC: FourCC = FourCC(*b"unic");
+const SKY: FourCC = FourCC(*b"sky ");
+
+/// The farthest one point of the level can be from another: the diagonal of
+/// the box round the BSPs' world bounds. 0 with no BSP.
+fn level_reach(tags: &[LooseTag]) -> Result<f32, String> {
+    let mut lo = [f32::INFINITY; 3];
+    let mut hi = [f32::NEG_INFINITY; 3];
+    for t in tags.iter().filter(|t| t.key.group == FourCC(*b"sbsp")) {
+        let def = crate::edit::def_of(t.key.group)?;
+        let rec = tags::defs::decode(def, t).map_err(|e| format!("{}: {e}", t.key))?;
+        for (a, name) in ["x_bounds", "y_bounds", "z_bounds"].iter().enumerate() {
+            let Some(tags::defs::Val::List(v)) = rec.get(name) else {
+                continue;
+            };
+            let (Some(tags::defs::Val::Float(l)), Some(tags::defs::Val::Float(h))) =
+                (v.first(), v.get(1))
+            else {
+                continue;
+            };
+            if l.is_finite() && h.is_finite() && l <= h {
+                lo[a] = lo[a].min(*l);
+                hi[a] = hi[a].max(*h);
+            }
+        }
+    }
+    if (0..3).any(|a| lo[a] > hi[a]) {
+        return Ok(0.0);
+    }
+    Ok((0..3).map(|a| (hi[a] - lo[a]).powi(2)).sum::<f32>().sqrt())
+}
+
+/// The built block of tag `key` in `set`, taken out to be changed with the
+/// set (put it back with [`put_block`]).
+fn take_block(set: &mut TagSet, key: &TagKey) -> Result<(map::TagId, Block), String> {
+    let id = set
+        .find(key.group, &key.path)
+        .ok_or_else(|| format!("{key} is not in the built set"))?;
+    let entry = set.tag_mut(id).expect("found");
+    match std::mem::replace(&mut entry.payload, TagPayload::Empty) {
+        TagPayload::Built(b) => Ok((id, b)),
+        other => {
+            entry.payload = other;
+            Err(format!("{key} is not a built tag"))
+        }
+    }
+}
+
+fn put_block(set: &mut TagSet, id: map::TagId, block: Block) {
+    set.tag_mut(id).expect("taken from it").payload = TagPayload::Built(block);
+}
+
+/// The per-build parts: from the resources each stored `snd!`, `unic` and
+/// `sky ` carries, the sound gestalt, the locale table and the skies' model
+/// scale. A Halo 1 tag whose payload is not there or does not read is an
+/// error naming it.
+fn settle<S: TagSource>(
+    set: &mut TagSet,
+    tags: &[LooseTag],
+    src: &mut SandboxSource<S>,
+) -> Result<Parts, String> {
+    let reach = level_reach(tags)?;
+    let mut gestalt = SoundGestalt::from_set(set).map_err(|e| format!("the sound gestalt: {e}"))?;
+    let mut locales = Locales::new();
+    let (mut sounds, mut strings, mut skies) = (0, 0, 0);
+    for t in tags {
+        let g = t.key.group;
+        if ![SND, UNIC, SKY].contains(&g) {
+            continue;
+        }
+        let ours = h1store::key::is_halo1(&t.key);
+        let Some(res) = h1store::payload_of(t) else {
+            if ours {
+                return Err(format!("{}: the stored tag has no payload to build from", t.key));
+            }
+            continue;
+        };
+        let bytes = src
+            .raw(res)
+            .map_err(|e| format!("{}: its payload: {e}", t.key))?;
+        let (id, mut block) = take_block(set, &t.key)?;
+        let why = |what: &str| format!("{}: {what}", t.key);
+        match g {
+            SND => {
+                h1_assets::sounds::store::place(&bytes, &mut gestalt, set, &mut block)
+                    .map_err(|e| why(&e.to_string()))?;
+                sounds += 1;
+            }
+            UNIC => {
+                let rows = h1_assets::text::store::rows_of(&bytes)
+                    .ok_or_else(|| why("the payload is not a string list's rows"))?;
+                h1_assets::text::store::place(&rows, &mut locales, set, &mut block)
+                    .map_err(|e| why(&e.to_string()))?;
+                strings += rows.len();
+            }
+            _ => {
+                h1_assets::sky::store::place(&bytes, reach, &mut block)
+                    .ok_or_else(|| why("a sky shorter than its model scale"))?;
+                skies += 1;
+            }
+        }
+        put_block(set, id, block);
+    }
+    if sounds > 0 {
+        gestalt
+            .install(set, h1_assets::sounds::gestalt::DEFAULT_NAME)
+            .map_err(|e| format!("the sound gestalt: {e}"))?;
+    }
+    let locales = (!locales.is_empty()).then(|| {
+        let index = set.add_raw(locales.index(), 4);
+        let blob = set.add_raw(locales.blob().to_vec(), 4);
+        (locales, index, blob)
+    });
+    Ok(Parts {
+        sounds,
+        strings,
+        skies,
+        locales,
+    })
+}
+
+// ---- assembling ----
+
+/// Whether `level` is a retail Halo 2 map of the store (a skeleton, no
+/// Halo 1 entry) asked for in its own game: [`NATIVE`], or the sandbox with
+/// no prefix.
+fn retail_native(store: &Path, set: &Resolved, level: &str, sandbox: &str) -> Result<bool, String> {
+    let stem = level.to_ascii_lowercase();
+    if h1store::LevelEntry::read(store, &stem)
+        .map_err(|e| err(&stem, e))?
+        .is_some()
+    {
+        return Ok(false);
+    }
+    if crate::level::find_stem(store, &stem).is_none() {
+        return Ok(false);
+    }
+    Ok(sandbox == NATIVE || set.get(sandbox).is_some_and(|s| s.prefix.is_empty()))
+}
+
+fn err(level: &str, e: impl std::fmt::Display) -> String {
+    format!("level {level}: {e}")
+}
+
+/// The image of `req.level` under `req.sandbox`: a hit, or built and kept.
+/// See the module docs.
+pub fn assemble_sandbox(req: &Request<'_>) -> Result<Assembled, String> {
+    // A retail Halo 2 level in its own game is the disc's bytes (or the
+    // packages' image), as before.
+    if retail_native(req.store, req.sandboxes, req.level, req.sandbox)? {
+        let l = crate::level::assemble(req.store, req.images, req.packages, req.level)?;
+        let id = l.id;
+        let sandbox = req
+            .sandboxes
+            .sandboxes
+            .iter()
+            .find(|s| s.prefix.is_empty())
+            .map(|s| s.id.clone())
+            .unwrap_or_default();
+        return Ok(Assembled {
+            level: l.name,
+            sandbox,
+            id,
+            image: l.image,
+            map_id: l.map_id,
+            built: l.report.is_some(),
+            applied: Applied::default(),
+            entry: None,
+        });
+    }
+    let level = level_ref(req.store, req.level)?;
+    let target = target_of(req.sandbox, &level, req.sandboxes)?;
+    let inputs = built_inputs(req.store, req.sandboxes, &level, &target)?;
+    let revision = inputs.revision.clone();
+    let id = built_id(&level, inputs, req.packages);
+    let raw_root = req.store.join("raw");
+    let entry_of = |s: &crate::sandbox::Sandbox| -> Result<ImageEntry, String> {
+        let starting = s
+            .starting
+            .iter()
+            .filter_map(|role| match s.roles.get(role) {
+                Some(crate::sandbox::Row::Tag(p)) => Some(p.key.to_string()),
+                _ => None,
+            })
+            .collect();
+        Ok(ImageEntry {
+            level: level.stem.clone(),
+            sandbox: s.id.clone(),
+            health: game_word(s.health).into(),
+            hud: game_word(s.hud).into(),
+            revision: revision.clone(),
+            starting,
+        })
+    };
+    let sandbox = req
+        .sandboxes
+        .get(&target)
+        .ok_or_else(|| err(&level.stem, format!("sandbox {target} is not in the set")))?;
+    if let (Some((image, _)), Some(entry)) = (
+        open_image(req.images, &raw_root, &id),
+        read_entry(req.images, &id),
+    ) {
+        touch(&image.extents);
+        return Ok(Assembled {
+            level: level.stem,
+            sandbox: target,
+            id,
+            image: Some(image),
+            map_id: None,
+            built: false,
+            applied: Applied::default(),
+            entry: Some(entry),
+        });
+    }
+    let built = build_file(req.store, req.sandboxes, &level, &target)?;
+    let (skel, ext) = split(&built.bytes, &Extents::default(), &built.raw, &mut |b| {
+        put_raw(&raw_root, b)
+    })
+    .map_err(|e| err(&level.stem, e))?;
+    let entry = entry_of(sandbox)?;
+    std::fs::create_dir_all(req.images).map_err(|e| err(&level.stem, e))?;
+    content::store::write_atomic(
+        &entry_path(req.images, &id),
+        &serde_json::to_vec(&entry).map_err(|e| err(&level.stem, e))?,
+    )
+    .map_err(|e| err(&level.stem, e))?;
+    let image = write_image(req.images, &id, &skel, &ext).map_err(|e| err(&level.stem, e))?;
+    Ok(Assembled {
+        level: level.stem,
+        sandbox: target,
+        id,
+        image: Some(image),
+        map_id: None,
+        built: true,
+        applied: built.applied,
+        entry: Some(entry),
+    })
+}
+
+/// Start the build for (level, sandbox) now, so the open that follows is a
+/// hit: what the lobby calls when the map or the sandbox is chosen. Returns
+/// the assembly, or why it failed.
+pub fn warm(req: &Request<'_>) -> Result<Assembled, String> {
+    assemble_sandbox(req)
+}
+
+/// Delete the images whose recorded store revision is not `revision`
+/// (`<store>/halo1/revision`, `None` when the store has none): what
+/// `h2 import halo1` and `h2 tags extract` do after they change the store.
+/// An image that read no Halo 1 tag records an empty revision and stays.
+/// Returns the ids deleted.
+pub fn sweep(images: &Path, revision: Option<&str>) -> Vec<LevelId> {
+    let mut gone = Vec::new();
+    let Ok(dir) = std::fs::read_dir(images) else {
+        return gone;
+    };
+    let ids: BTreeSet<LevelId> = dir
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            name.strip_suffix(&format!(".{ENTRY_EXT}"))?.parse().ok()
+        })
+        .collect();
+    for id in ids {
+        let Some(entry) = read_entry(images, &id) else {
+            continue;
+        };
+        if entry.revision.is_empty() || Some(entry.revision.as_str()) == revision {
+            continue;
+        }
+        let (sp, xp) = image_paths(images, &id);
+        // The table first: without it the image is not used.
+        if std::fs::remove_file(&xp).is_ok() {
+            let _ = std::fs::remove_file(&sp);
+            let _ = std::fs::remove_file(entry_path(images, &id));
+            gone.push(id);
+        }
+    }
+    gone
+}
+
+// ---- the vfs level backend's builds ----
+
+/// The levels of the store under every sandbox, for
+/// [`vfs::level_map::LevelMapBackend`].
+pub struct SandboxLevels {
+    store: PathBuf,
+    images: PathBuf,
+    sandboxes: Resolved,
+    packages: Arc<[Loaded]>,
+}
+
+impl SandboxLevels {
+    /// The levels of the store at `store`, images under `images`.
+    pub fn new(
+        store: PathBuf,
+        images: PathBuf,
+        sandboxes: Resolved,
+        packages: impl Into<Arc<[Loaded]>>,
+    ) -> Self {
+        Self {
+            store,
+            images,
+            sandboxes,
+            packages: packages.into(),
+        }
+    }
+
+    /// Shared, as the backend takes it.
+    pub fn shared(self) -> vfs::level_map::SharedBuilds {
+        vfs::level_map::SharedBuilds(Arc::new(std::sync::Mutex::new(self)))
+    }
+
+    fn request<'a>(&'a self, level: &'a str, sandbox: &'a str) -> Request<'a> {
+        Request {
+            store: &self.store,
+            images: &self.images,
+            level,
+            sandbox,
+            sandboxes: &self.sandboxes,
+            packages: &self.packages,
+        }
+    }
+
+    fn image_of(a: Assembled) -> Option<vfs::store_map::LevelImage> {
+        a.image.map(|i| vfs::store_map::LevelImage {
+            id: a.id.to_string(),
+            skeleton: i.skeleton,
+            extents: i.extents,
+        })
+    }
+}
+
+impl vfs::level_map::LevelBuilds for SandboxLevels {
+    fn id(&mut self, level: &str, sandbox: &str) -> Result<Option<String>, String> {
+        let req = self.request(level, sandbox);
+        if retail_native(&self.store, &self.sandboxes, level, sandbox)? {
+            return Ok(Self::image_of(assemble_sandbox(&req)?).map(|i| i.id));
+        }
+        let l = level_ref(&self.store, level)?;
+        let target = target_of(sandbox, &l, &self.sandboxes)?;
+        let inputs = built_inputs(&self.store, &self.sandboxes, &l, &target)?;
+        Ok(Some(built_id(&l, inputs, &self.packages).to_string()))
+    }
+
+    fn image(
+        &mut self,
+        level: &str,
+        sandbox: &str,
+    ) -> Result<Option<vfs::store_map::LevelImage>, String> {
+        let a = assemble_sandbox(&self.request(level, sandbox))?;
+        Ok(Self::image_of(a))
+    }
+}
