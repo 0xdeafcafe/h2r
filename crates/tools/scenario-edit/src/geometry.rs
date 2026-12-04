@@ -1029,6 +1029,34 @@ impl Camera {
         }
         c
     }
+    /// [`Self::frame`], then drawn back or in until the bounds' corners
+    /// reach `fill` (0..1) of the picture's half-width or half-height at
+    /// `aspect`, whichever they reach first.
+    pub fn frame_fill(bounds: &Bounds, aspect: f32, fill: f32) -> Self {
+        let mut c = Self::frame(bounds);
+        if bounds.is_empty() {
+            return c;
+        }
+        let corners: Vec<Vec3> = (0..8)
+            .map(|k| {
+                std::array::from_fn(|a| if k >> a & 1 == 1 { bounds.max[a] } else { bounds.min[a] })
+            })
+            .collect();
+        for _ in 0..8 {
+            let mut extent = 0.0f32;
+            for &p in &corners {
+                match c.project(p, aspect) {
+                    Some([u, v]) => extent = extent.max((2.0 * u - 1.0).abs()).max((2.0 * v - 1.0).abs()),
+                    None => extent = extent.max(4.0),
+                }
+            }
+            if extent <= 1e-4 {
+                break;
+            }
+            c.distance = (c.distance * extent / fill).max(1.0);
+        }
+        c
+    }
     pub fn forward(&self) -> Vec3 {
         if let Some(exact) = &self.exact {
             return normalize(exact.forward);

@@ -59,9 +59,17 @@ impl App {
         if level != self.frame.level_seen {
             self.frame.level_seen = level.clone();
             self.frame.level_started = None;
-            if level.is_some() {
-                self.session.frame_all();
-            }
+            self.frame.level_framed = false;
+        }
+        // Framed on the first frame the level has anything to frame: the
+        // placements load after the level is open, and framing on an empty
+        // level leaves the camera at its default, far off.
+        if level.is_some()
+            && !self.frame.level_framed
+            && (!self.session.markers().is_empty() || !self.session.world().0.is_empty())
+        {
+            self.frame.level_framed = true;
+            self.session.frame_all();
         }
         if level == self.frame.level_started {
             return;

@@ -331,23 +331,32 @@ fn paint_grid(list: &DrawListMut<'_>, s: &Screen<'_>, doc: &blockout_build::Docu
     }
 }
 
+/// Sideways room kept between two labels, points.
+const LABEL_GAP: f32 = 6.0;
+
 /// Where each label (anchor x, wanted y, width) is drawn so none overlaps
-/// another: in order of height, a label that would sit within `line` of an
-/// earlier one it overlaps sideways moves down below it. One y per label,
+/// another or an `avoid` rectangle (x0, y0, x1, y1: the picked brush's
+/// handles): in order of height, a label that would sit within `line` of an
+/// earlier one it overlaps sideways, or on an avoided rectangle, moves down
+/// below it. `line` is the text's height plus its padding. One y per label,
 /// in the order given.
-fn stack_labels(labels: &[(f32, f32, f32)], line: f32) -> Vec<f32> {
+fn stack_labels(labels: &[(f32, f32, f32)], line: f32, avoid: &[[f32; 4]]) -> Vec<f32> {
     let mut order: Vec<usize> = (0..labels.len()).collect();
     order.sort_by(|&a, &b| labels[a].1.total_cmp(&labels[b].1));
     let mut placed: Vec<(usize, f32)> = Vec::new();
     for i in order {
         let (x, mut y, w) = labels[i];
         loop {
-            let hit = placed.iter().find(|&&(j, yj)| {
+            let label = placed.iter().find_map(|&(j, yj)| {
                 let (xj, _, wj) = labels[j];
-                x < xj + wj && xj < x + w && (y - yj).abs() < line
+                (x < xj + wj + LABEL_GAP && xj < x + w + LABEL_GAP && (y - yj).abs() < line).then_some(yj + line)
             });
-            match hit {
-                Some(&(_, yj)) => y = yj + line,
+            let handle = avoid
+                .iter()
+                .find(|a| x < a[2] + LABEL_GAP && a[0] < x + w + LABEL_GAP && y < a[3] + 2.0 && a[1] < y + line - 3.0)
+                .map(|a| a[3] + 2.0);
+            match label.into_iter().chain(handle).reduce(f32::max) {
+                Some(next) => y = next,
                 None => break,
             }
         }
@@ -360,10 +369,15 @@ fn stack_labels(labels: &[(f32, f32, f32)], line: f32) -> Vec<f32> {
     out
 }
 
+/// The square a face handle takes on screen around `p`.
+fn handle_rect(p: [f32; 2]) -> [f32; 4] {
+    [p[0] - 4.0, p[1] - 4.0, p[0] + 4.0, p[1] + 4.0]
+}
+
 /// The figures and the ring of the gauges, stood where the cursor meets the
 /// grid. Their labels are stacked so none overlaps another, a leader line
 /// joining a moved one to its figure.
-fn paint_gauges(ui: &Ui, list: &DrawListMut<'_>, s: &Screen<'_>, g: &blockout_build::Gauges, at: Vec3) {
+fn paint_gauges(ui: &Ui, list: &DrawListMut<'_>, s: &Screen<'_>, g: &blockout_build::Gauges, at: Vec3, avoid: &[[f32; 4]]) {
     let o = blockout_build::gauges::overlay(g, at);
     // (anchor on screen, colour, text)
     let mut labels: Vec<([f32; 2], [f32; 4], String)> = Vec::new();
@@ -388,10 +402,10 @@ fn paint_gauges(ui: &Ui, list: &DrawListMut<'_>, s: &Screen<'_>, g: &blockout_bu
             labels.push((p, RING, format!("{} {:.0} u", r.name, r.radius * 100.0)));
         }
     }
-    let line_h = ui.calc_text_size("Ag")[1] + 3.0;
+    let line_h = ui.calc_text_size("Ag")[1] + 5.0;
     let wanted: Vec<(f32, f32, f32)> =
         labels.iter().map(|(p, _, t)| (p[0] + 4.0, p[1] - 14.0, ui.calc_text_size(t)[0])).collect();
-    let ys = stack_labels(&wanted, line_h);
+    let ys = stack_labels(&wanted, line_h, avoid);
     for ((anchor, colour, text), (&(x, y0, w), y)) in labels.iter().zip(wanted.iter().zip(ys)) {
         if (y - y0).abs() > 0.5 {
             list.add_line([anchor[0], anchor[1]], [x, y + line_h * 0.5], *colour).thickness(1.0).build();
@@ -412,7 +426,14 @@ pub(crate) fn overlay(ui: &Ui, app: &App, camera: &Camera, origin: [f32; 2], siz
 
     paint_grid(&list, &s, doc);
     if let Some(g) = &b.gauges {
-        paint_gauges(ui, &list, &s, g, b.cursor.unwrap_or([0.0; 3]));
+        // The picked brush's handles are drawn after the gauges: the labels keep off them.
+        let handles: Vec<[f32; 4]> = b
+            .selected
+            .as_deref()
+            .and_then(|id| doc.brush(id))
+            .map(|br| bo::handles(br).into_iter().filter_map(|h| s.at(h.centre)).map(handle_rect).collect())
+            .unwrap_or_default();
+        paint_gauges(ui, &list, &s, g, b.cursor.unwrap_or([0.0; 3]), &handles);
     }
 
     // Cuts are not in the built faces: shown as wire.
@@ -429,7 +450,9 @@ pub(crate) fn overlay(ui: &Ui, app: &App, camera: &Camera, origin: [f32; 2], siz
         wire_box(&list, &s, brush_corners(br), ACCENT, 2.0);
         for h in bo::handles(br) {
             if let Some(p) = s.at(h.centre) {
-                list.add_rect([p[0] - 4.0, p[1] - 4.0], [p[0] + 4.0, p[1] + 4.0], ACCENT).filled(true).build();
+                let r = handle_rect(p);
+                list.add_rect([r[0], r[1]], [r[2], r[3]], ACCENT).filled(true).build();
+                controls::record_overlay_block("face handle", [r[0], r[1]], [r[2] - r[0], r[3] - r[1]]);
             }
         }
     }
@@ -525,11 +548,26 @@ mod tests {
     #[test]
     fn gauge_labels_stack_so_none_overlaps() {
         // Three labels at one anchor, a fourth far to the side.
-        let ys = stack_labels(&[(10.0, 50.0, 80.0), (10.0, 52.0, 70.0), (10.0, 51.0, 90.0), (400.0, 51.0, 60.0)], 15.0);
+        let ys = stack_labels(&[(10.0, 50.0, 80.0), (10.0, 52.0, 70.0), (10.0, 51.0, 90.0), (400.0, 51.0, 60.0)], 15.0, &[]);
         let mut near = [ys[0], ys[1], ys[2]];
         near.sort_by(f32::total_cmp);
         assert!(near[1] - near[0] >= 15.0 && near[2] - near[1] >= 15.0, "{ys:?}");
         assert_eq!(ys[3], 51.0, "a label clear sideways stays put");
+    }
+
+    #[test]
+    fn gauge_labels_keep_off_the_handles() {
+        // A handle square where the first label wants to be, and a second
+        // handle that the first label's move down must not land on.
+        let handles = [[8.0, 44.0, 16.0, 56.0], [8.0, 61.0, 16.0, 73.0]];
+        let ys = stack_labels(&[(10.0, 50.0, 80.0), (10.0, 52.0, 70.0)], 15.0, &handles);
+        for (k, &(x, w)) in [(10.0f32, 80.0f32), (10.0, 70.0)].iter().enumerate() {
+            for a in &handles {
+                let clear = x + w + LABEL_GAP <= a[0] || a[2] + LABEL_GAP <= x || ys[k] + 12.0 <= a[1] || a[3] <= ys[k];
+                assert!(clear, "label {k} at {} sits on a handle: {ys:?}", ys[k]);
+            }
+        }
+        assert!((ys[0] - ys[1]).abs() >= 15.0, "{ys:?}");
     }
 
     #[test]
