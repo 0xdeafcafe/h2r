@@ -559,7 +559,6 @@ pub struct HandInteract;
 impl hooks::Feature for HandInteract {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new(FEATURE, "Pick up the marked weapon with the left hand in the headset")
-            .off_by_default()
             .doc("docs/extensions/game/vr-head-look.md")
     }
 

@@ -1041,7 +1041,7 @@ loss, clears, gesture suppression).
 Code: `crates/extensions/game-vr/src/hand_interact.rs` (the state, the scene,
 the glue), `input::hand_command` (commands and authority),
 `input::backend::headset::Headset::hold_pickup` and `hold_fire_off`. Agent API: `interact` in
-[`vr.rig`](../agent/agent-api-input.md). Switch: `hand-interact` (opt-in)
+[`vr.rig`](../agent/agent-api-input.md). Switch: `hand-interact` (on; `H2_FEATURES=-hand-interact` turns it off)
 ([switches](../../runtime/switches.md)).
 
 The left grip within `GRAB_M` (15 cm) of the weapon the [pickup cue](#the-pickup-cue)
