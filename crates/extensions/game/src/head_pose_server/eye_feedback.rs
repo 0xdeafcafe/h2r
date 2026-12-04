@@ -61,9 +61,9 @@ impl Window {
     }
 
     pub fn rate_after_lag(&self, now: Instant) -> Option<u32> {
-        // Changing ffmpeg's bitrate requires a fresh encoder. Reserve
-        // that pause for congestion recovery.
-        (!self.room() && now.duration_since(self.outstanding[0].1) >= LATE)
+        // Changing ffmpeg's bitrate requires a fresh encoder. At the floor,
+        // wait for room instead of restarting at the same rate.
+        (self.mbps > MIN_MBPS && !self.room() && now.duration_since(self.outstanding[0].1) >= LATE)
             .then_some((self.mbps * 3 / 4).max(MIN_MBPS))
     }
 
@@ -123,5 +123,20 @@ mod tests {
             assert_eq!(window.rate_after_lag(time), None);
         }
         assert_eq!(window.mbps, DEFAULT_IMMERSIVE_MBPS);
+    }
+
+    #[test]
+    fn a_late_window_at_the_minimum_does_not_restart_the_encoder() {
+        let now = Instant::now();
+        let mut window = Window::new();
+        window.restarted(MIN_MBPS);
+        for seq in 1..=WINDOW as u64 {
+            window.sent(seq, now);
+        }
+        assert_eq!(window.rate_after_lag(now + LATE), None);
+        assert!(!window.room());
+        assert!(window.stalled(now + STALLED));
+        window.ack(WINDOW as u64);
+        assert!(window.room());
     }
 }

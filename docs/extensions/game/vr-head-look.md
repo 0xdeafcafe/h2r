@@ -598,10 +598,10 @@ if ring eviction drops a picture the next delta needs.
 The immersive encoder starts at 60 Mbit/s. When all three slots have
 been outstanding and the oldest has waited 180 ms, the Mac waits for
 receipt, discards pending encoded pictures and restarts the encoder at
-three quarters of the old rate, down to 20 Mbit/s. A healthy link keeps
-its bitrate for the rest of the connection because a rate change restarts
-the encoder. With no receipt for an outstanding unit for two seconds,
-the stream ends and the app reconnects.
+three quarters of the old rate, down to 20 Mbit/s. At the floor the
+writer waits for receipts when the window is full and keeps the encoder running.
+A healthy link keeps its bitrate for the rest of the connection. With no receipt
+for an outstanding unit for two seconds, the stream ends and the app reconnects.
 
 A client without feedback uses 60 Mbit/s.
 
