@@ -20,9 +20,51 @@
 //! [`Warp`] is the whole frame (two eyes side by side) and the CPU
 //! sampler the GPU pass (`nv12.wgsl`) is tested against.
 
-/// Drawn pixels per encoded pixel on each axis, the eye targets' growth
-/// over the stream's eye. The centre's pixel density grows by the same.
+/// The reference foveated scale: drawn pixels per encoded pixel on each
+/// axis, the eye targets' growth over the stream's eye. The centre's
+/// pixel density grows by the same. The scale a stream draws at is the VR
+/// tuning's `stream.render_scale` (`render_extent_at`); this is the value
+/// the sizes in the tests and the docs' tables are worked at.
 pub const RENDER_SCALE: f32 = 1.4;
+
+/// The GPU's time for a frame at the reference scale in the player's
+/// session (`vr.stream.status` timing, p50, the pose's latch to the
+/// frame's `gpu_done`: 35 ms minus the 4 ms to latch), over the two eyes'
+/// drawn pixels (3600x3750 each at VR Resolution 125, 27 million).
+pub const MEASURED_GPU_MS: f32 = 31.0;
+/// The drawn pixels, both eyes, in millions, `MEASURED_GPU_MS` was
+/// measured at.
+pub const MEASURED_MEGAPIXELS: f32 = 27.0;
+/// The part of a frame that does not scale with the drawn size (the
+/// compose, the NV12 pass and the copy, all at the encoded size), taken
+/// as 2 ms until a live run splits it out.
+pub const FIXED_GPU_MS: f32 = 2.0;
+/// One 72 Hz frame, in milliseconds.
+pub const FRAME_72_MS: f32 = 1000.0 / 72.0;
+
+/// The largest drawn-over-encoded scale whose GPU time fits `budget_ms`
+/// for a stream eye of `encoded` pixels, from the measured cost per drawn
+/// megapixel ([`MEASURED_GPU_MS`], [`FIXED_GPU_MS`]): the GPU time is
+/// `FIXED_GPU_MS` plus that cost times both eyes' drawn pixels, which grow
+/// with the square of the scale. Clamped to `1..=max`: below 1 the eye
+/// would be drawn smaller than it is encoded.
+pub fn scale_for_budget(encoded: [u32; 2], budget_ms: f32, max: f32) -> f32 {
+    let per_megapixel = (MEASURED_GPU_MS - FIXED_GPU_MS) / MEASURED_MEGAPIXELS;
+    let encoded_megapixels = 2.0 * encoded[0] as f32 * encoded[1] as f32 / 1.0e6;
+    if encoded_megapixels <= 0.0 {
+        return 1.0;
+    }
+    let drawable = ((budget_ms - FIXED_GPU_MS) / per_megapixel).max(0.0);
+    (drawable / encoded_megapixels).sqrt().clamp(1.0, max.max(1.0))
+}
+
+/// The GPU's time for a frame drawn at `scale` over a stream eye of
+/// `encoded` pixels, by the same model as [`scale_for_budget`].
+pub fn gpu_ms_at(encoded: [u32; 2], scale: f32) -> f32 {
+    let per_megapixel = (MEASURED_GPU_MS - FIXED_GPU_MS) / MEASURED_MEGAPIXELS;
+    let drawn = 2.0 * encoded[0] as f32 * encoded[1] as f32 * scale * scale / 1.0e6;
+    FIXED_GPU_MS + per_megapixel * drawn
+}
 /// The linear centre's half-width, a fraction of the eye's half-span in
 /// the drawn picture's (tangent) coordinates: `abs(x) <= CENTRE` keeps
 /// every drawn pixel.
@@ -36,7 +78,16 @@ pub const EDGE_RATIO: f32 = 4.0;
 /// encoded pixels line up (their difference splits evenly). Zero stays
 /// zero.
 pub fn render_extent(encoded: [u32; 2]) -> [u32; 2] {
-    encoded.map(|v| if v == 0 { 0 } else { (((v as f32 * RENDER_SCALE) / 2.0).round() as u32 * 2).max(v) })
+    render_extent_at(encoded, RENDER_SCALE)
+}
+
+/// [`render_extent`] at `scale` (the VR tuning's `stream.render_scale`); a
+/// scale of 1 or less is the encoded size, which is sent unwarped.
+pub fn render_extent_at(encoded: [u32; 2], scale: f32) -> [u32; 2] {
+    if !scale.is_finite() || scale <= 1.0 {
+        return encoded;
+    }
+    encoded.map(|v| if v == 0 { 0 } else { (((v as f32 * scale) / 2.0).round() as u32 * 2).max(v) })
 }
 
 /// The warp parameters one frame carries (its render record): each axis's
@@ -282,6 +333,55 @@ mod tests {
     fn stock() -> (Foveation, [u32; 2]) {
         let render = render_extent(ENCODED);
         (Foveation::between(render, ENCODED), render)
+    }
+
+    /// The eye the player's session encodes at VR Resolution 125 and 100.
+    const AT_125: [u32; 2] = [2580, 2688];
+    const AT_100: [u32; 2] = [2064, 2142];
+
+    #[test]
+    fn a_scale_of_one_draws_the_encoded_size_and_sends_it_unwarped() {
+        assert_eq!(render_extent_at(AT_125, 1.0), AT_125);
+        assert_eq!(render_extent_at([2063, 2141], 1.0), [2063, 2141], "odd sizes stay");
+        assert_eq!(render_extent_at(AT_125, 0.5), AT_125);
+        assert_eq!(render_extent_at(AT_125, f32::NAN), AT_125);
+        assert_eq!(render_extent_at(AT_125, RENDER_SCALE), render_extent(AT_125));
+        assert_eq!(render_extent_at(AT_125, RENDER_SCALE), [3612, 3764]);
+        assert!(Foveation::between(AT_125, AT_125).is_none());
+        assert_eq!(render_extent_at([0, 2142], 1.4), [0, 2998]);
+    }
+
+    #[test]
+    fn the_cost_model_gives_the_measured_frame_at_the_measured_size() {
+        let at_1_4 = gpu_ms_at(AT_125, RENDER_SCALE);
+        assert!((at_1_4 - MEASURED_GPU_MS).abs() < 1.0, "{at_1_4} ms against the session's 31");
+        assert!(gpu_ms_at(AT_125, 1.0) < at_1_4 / 1.8);
+    }
+
+    #[test]
+    fn the_budget_picks_the_largest_scale_that_fits() {
+        // 72 Hz at VR Resolution 125: even the encoded size is over, so the
+        // pick is the floor, 1.
+        let fits = scale_for_budget(AT_125, FRAME_72_MS, 2.0);
+        assert_eq!(fits, 1.0);
+        assert!(gpu_ms_at(AT_125, 1.0) > FRAME_72_MS, "and it still misses by {} ms", gpu_ms_at(AT_125, 1.0) - FRAME_72_MS);
+        // At VR Resolution 100 there is room for a little foveation, and
+        // what is picked fits.
+        let s = scale_for_budget(AT_100, FRAME_72_MS, 2.0);
+        assert!(s > 1.05 && s < 1.2, "{s}");
+        assert!(gpu_ms_at(AT_100, s) <= FRAME_72_MS + 0.01);
+        assert!(gpu_ms_at(AT_100, s + 0.02) > FRAME_72_MS);
+        // A looser budget allows more, up to the cap; none is a floor.
+        assert_eq!(scale_for_budget(AT_100, 1000.0, 2.0), 2.0);
+        assert_eq!(scale_for_budget(AT_100, 0.0, 2.0), 1.0);
+        assert_eq!(scale_for_budget([0, 0], FRAME_72_MS, 2.0), 1.0);
+    }
+
+    #[test]
+    fn the_shipped_tuning_default_is_what_the_budget_picks_at_the_default_resolution() {
+        let shipped = frame_types::vr_tuning::Stream::default().render_scale;
+        let picked = scale_for_budget(AT_125, FRAME_72_MS, frame_types::vr_tuning::Stream::MAX_RENDER_SCALE);
+        assert_eq!(shipped, picked);
     }
 
     #[test]

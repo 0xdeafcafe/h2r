@@ -75,6 +75,76 @@ pub fn properties(mbps: u32) -> Vec<(Key, Value, bool)> {
     ]
 }
 
+/// Frames inside the encoder at once. Two overlap one frame's encode
+/// with the next one's submit (the hardware's per-frame latency, about
+/// 30 ms at the stream's size, then bounds the rate by half, not whole);
+/// more would only queue frames the inbox's newest-wins slot would
+/// otherwise have replaced.
+pub const MAX_IN_FLIGHT: u32 = 2;
+
+/// How long [`InFlight::begin`] waits for a frame to leave before it
+/// takes the encoder to have lost one (a frame the encoder dropped
+/// still calls the output callback, so this is a safety net only).
+pub const STALL: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// The frames submitted to the session and not yet answered by its
+/// output callback. The encoder thread [`begin`](Self::begin)s a frame
+/// before submitting it, which blocks while [`MAX_IN_FLIGHT`] are inside;
+/// the callback [`end`](Self::end)s each, a dropped one too.
+pub struct InFlight {
+    max: u32,
+    inside: std::sync::Mutex<u32>,
+    left: std::sync::Condvar,
+    stalls: std::sync::atomic::AtomicU64,
+}
+
+impl InFlight {
+    pub fn new(max: u32) -> Self {
+        Self { max: max.max(1), inside: std::sync::Mutex::new(0), left: std::sync::Condvar::new(), stalls: 0.into() }
+    }
+
+    /// Takes a place for one frame, waiting up to `stall` for one to
+    /// leave when `max` are inside. After `stall` the count is reset (a
+    /// callback was lost) and the frame goes in. `true` when it did not
+    /// have to wait.
+    pub fn begin(&self, stall: std::time::Duration) -> bool {
+        let mut inside = self.inside.lock().unwrap_or_else(|e| e.into_inner());
+        let mut free = *inside < self.max;
+        if !free {
+            let (guard, timeout) = self
+                .left
+                .wait_timeout_while(inside, stall, |n| *n >= self.max)
+                .unwrap_or_else(|e| e.into_inner());
+            inside = guard;
+            if timeout.timed_out() {
+                *inside = 0;
+                self.stalls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+            free = false;
+        }
+        *inside += 1;
+        free
+    }
+
+    /// A frame has left (its output callback ran, or its submit failed).
+    pub fn end(&self) {
+        let mut inside = self.inside.lock().unwrap_or_else(|e| e.into_inner());
+        *inside = inside.saturating_sub(1);
+        self.left.notify_one();
+    }
+
+    /// Frames inside now.
+    #[cfg(test)]
+    pub fn len(&self) -> u32 {
+        *self.inside.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Times [`begin`](Self::begin) gave up waiting.
+    pub fn stalls(&self) -> u64 {
+        self.stalls.load(std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
 /// The HEVC access-unit delimiter, `pic_type` 2 (any slice type): the NAL
 /// ffmpeg's `hevc_metadata=aud=insert` put ahead of every frame.
 pub const AUD: [u8; 7] = [0, 0, 0, 1, 0x46, 0x01, 0x50];
@@ -153,6 +223,37 @@ mod tests {
             );
             assert_eq!(*essential, !optional, "{key:?}");
         }
+    }
+
+    #[test]
+    fn two_frames_are_inside_the_encoder_and_a_third_waits_for_one_to_leave() {
+        use std::sync::Arc;
+        use std::time::Duration;
+        let gate = Arc::new(InFlight::new(MAX_IN_FLIGHT));
+        assert!(gate.begin(STALL));
+        assert!(gate.begin(STALL), "the second goes in beside the first");
+        assert_eq!(gate.len(), 2);
+        let leaver = {
+            let gate = gate.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(30));
+                gate.end();
+            })
+        };
+        assert!(!gate.begin(Duration::from_secs(5)), "the third had to wait");
+        leaver.join().unwrap();
+        assert_eq!((gate.len(), gate.stalls()), (2, 0));
+    }
+
+    #[test]
+    fn a_lost_callback_stalls_the_gate_once_and_frames_go_on() {
+        let gate = InFlight::new(1);
+        assert!(gate.begin(STALL));
+        assert!(!gate.begin(std::time::Duration::from_millis(5)));
+        assert_eq!((gate.len(), gate.stalls()), (1, 1), "the lost frame is forgotten, the new one counted");
+        gate.end();
+        gate.end();
+        assert_eq!(gate.len(), 0, "never below zero");
     }
 
     #[test]

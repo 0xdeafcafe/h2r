@@ -44,6 +44,7 @@ pub struct VrTuning {
     pub cull: Cull,
     pub grunt_throw: GruntThrow,
     pub menu: Menu,
+    pub stream: Stream,
 }
 
 impl Default for VrTuning {
@@ -65,6 +66,7 @@ impl Default for VrTuning {
             cull: Cull::default(),
             grunt_throw: GruntThrow::default(),
             menu: Menu::default(),
+            stream: Stream::default(),
         }
     }
 }
@@ -221,7 +223,45 @@ impl VrTuning {
         {
             return Err("menu.trigger_release must be above 0 and below trigger_press, which is at most 1".into());
         }
+        if !(Stream::MIN_RENDER_SCALE..=Stream::MAX_RENDER_SCALE).contains(&self.stream.render_scale) {
+            return Err(format!(
+                "stream.render_scale must be in {}..{}, not {}",
+                Stream::MIN_RENDER_SCALE,
+                Stream::MAX_RENDER_SCALE,
+                self.stream.render_scale
+            ));
+        }
         self.arm_ik.check()
+    }
+}
+
+/// The eye stream's draw size (docs/extensions/game/vr-head-look.md,
+/// "Foveated encoding", "Frame rate"). The encoded eye is set by the VR
+/// Resolution setting; this is how much larger each eye is drawn than it
+/// is encoded.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Stream {
+    /// Drawn pixels per encoded pixel on each axis. 1 draws the encoded
+    /// size and sends it unwarped; above 1 draws larger and squeezes the
+    /// edges into the encoded eye (`gfx::foveation`), which raises the
+    /// centre's sharpness and the GPU's time by the square of the number
+    /// (1.4 is about twice the pixels). The default is the largest that
+    /// fits the GPU in a 72 Hz frame at the default VR Resolution
+    /// (`gfx::foveation::scale_for_budget`).
+    pub render_scale: f32,
+}
+
+impl Stream {
+    /// The smallest scale (the encoded size) and the largest the warp can
+    /// close its curve at (`gfx::foveation::Axis::new`).
+    pub const MIN_RENDER_SCALE: f32 = 1.0;
+    pub const MAX_RENDER_SCALE: f32 = 2.0;
+}
+
+impl Default for Stream {
+    fn default() -> Self {
+        Self { render_scale: 1.0 }
     }
 }
 
@@ -805,6 +845,16 @@ mod tests {
 
     /// The shipped values, as the constants they replaced held them.
     #[test]
+    fn the_stream_render_scale_is_one_to_two_and_a_file_can_set_it() {
+        let t = VrTuning::parse("stream:\n  render_scale: 1.4\n").unwrap();
+        assert_eq!(t.stream.render_scale, 1.4);
+        for bad in ["0.9", "2.5", ".nan"] {
+            let e = VrTuning::parse(&format!("stream:\n  render_scale: {bad}\n")).unwrap_err();
+            assert!(e.contains("stream.render_scale"), "{bad}: {e}");
+        }
+    }
+
+    #[test]
     fn the_defaults_are_the_constants_they_replaced() {
         let t = VrTuning::default();
         assert_eq!((t.hud.distance_m, t.hud.width_deg, t.hud.height_deg, t.hud.aim_stub), (0.6, 70.0, 55.8, 30.0));
@@ -836,6 +886,7 @@ mod tests {
         let h = t.haptics;
         assert_eq!((h.min_freq, h.max_freq, h.gate), (60.0, 1000.0, 0.01));
         assert_eq!((h.heavy_freq, h.light_freq, h.rumble_floor), (35.0, 90.0, 0.02));
+        assert_eq!(t.stream.render_scale, 1.0);
         assert_eq!((t.bench.ipd_m, t.bench.fov), (0.064, [-0.92, 0.92, 0.85, -0.85]));
         assert_eq!((t.chase_look.deadzone_deg, t.chase_look.k), (15.0, 0.3));
         assert_eq!((t.cull.latency_ms, t.cull.floor_deg, t.cull.ceiling_deg), (133.0, 2.0, 25.0));

@@ -334,7 +334,7 @@ fn draw_sample(
         local_pose: local_pose(next, fovs),
         // Each eye is drawn larger than it is encoded and squeezed into
         // the stream's eye (foveated encoding, `gfx::foveation`).
-        extent: { let [rw, rh] = gfx::foveation::render_extent([w, h]); (rw, rh) },
+        extent: { let [rw, rh] = gfx::foveation::render_extent_at([w, h], frame_types::vr_tuning::get().stream.render_scale); (rw, rh) },
         encoded: (w, h),
         generation,
         overscan_degrees,
