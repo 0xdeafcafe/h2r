@@ -1,7 +1,7 @@
 //! The VR resolution: one process-wide percentage on the headset eye's
 //! size (docs/extensions/game/vr-head-look.md, "Resolution"). 100 is the
 //! headset's own recommended per-eye extent (a Quest 3's 2064x2208,
-//! [`RECOMMENDED_EYE`]); the Graphics page's "VR Resolution" row sets it,
+//! [`RECOMMENDED_EYE`]) and [`DEFAULT`] is 125; the Graphics page's "VR Resolution" row sets it,
 //! and `game_vr::head_pose_server` scales the stream's eye by it.
 
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -15,9 +15,12 @@ pub const MIN: u32 = 50;
 /// The largest percentage [`set`] takes.
 pub const MAX: u32 = 150;
 
-static PERCENT: AtomicU32 = AtomicU32::new(100);
+/// The percentage before [`set`], and the Graphics row's default.
+pub const DEFAULT: u32 = 125;
 
-/// The percentage now; 100 until [`set`].
+static PERCENT: AtomicU32 = AtomicU32::new(DEFAULT);
+
+/// The percentage now; [`DEFAULT`] until [`set`].
 pub fn get() -> u32 {
     PERCENT.load(Ordering::Relaxed)
 }
@@ -41,10 +44,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_default_eye_is_the_quest_3s_recommended_size() {
+    fn the_recommended_eye_is_the_quest_3s_and_the_default_is_125_percent() {
         assert_eq!(RECOMMENDED_EYE, [2064, 2208]);
-        assert_eq!(get(), 100);
-        assert_eq!(scaled(RECOMMENDED_EYE, get()), RECOMMENDED_EYE);
+        assert_eq!(scaled(RECOMMENDED_EYE, 100), RECOMMENDED_EYE);
+        assert_eq!((DEFAULT, get()), (125, 125));
     }
 
     #[test]

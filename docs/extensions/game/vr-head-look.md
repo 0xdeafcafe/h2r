@@ -691,7 +691,7 @@ otherwise carry a stale epoch and be dropped. The wait for the first key
 (`EYES_KEY_TIMEOUT`, 5 s) does not end the stream while that request is
 still pending (`head_pose_server::key_wait_over`). A stream that has had no unit from the encoder for `EYES_SILENT` (3 s) asks for a fresh session and key, as a gap does. Units of an older epoch than the client's restart are skipped; newer ones are kept.
 
-The immersive encoder starts at `head_eyes::default_mbps` (100 Mbit/s at a VR Resolution of 100, scaled by the pixels, 40 to 150). When all three slots have
+The immersive encoder starts at `head_eyes::default_mbps` (150 Mbit/s at the default VR Resolution of 125, scaled by the pixels, 40 to 150). When all three slots have
 been outstanding and the oldest has waited 180 ms, the Mac waits for
 receipt, discards pending encoded pictures and restarts the encoder at
 three quarters of the old rate, down to 20 Mbit/s. At the floor the
@@ -1500,7 +1500,7 @@ run on the headset checks the stream's VUI.
 #### The sidecar
 
 The immersive sidecar encodes with VideoToolbox HEVC (`hevc_videotoolbox`,
-Main profile, `head_eyes::default_mbps` (100 Mbps at the recommended eye, backed off by the feedback window when the link queues); the encoder picks the level and tier):
+Main profile, `head_eyes::default_mbps` (150 Mbps at the default VR Resolution of 125, backed off by the feedback window when the link queues); the encoder picks the level and tier):
 `-realtime 0 -prio_speed 1 -bf 0 -flags +low_delay -max_ref_frames 1`, no lookahead, a
 key every 72 frames, an access-unit delimiter (HEVC type 35) ahead of every
 frame from `hevc_metadata=aud=insert`, `-fps_mode passthrough`, `-f hevc`.
@@ -1753,11 +1753,11 @@ ceiling and the highest level constant. Read them with
 chosen against those lines.
 
 The VR Resolution row (Settings > Video > Graphics, `graphics.vr_resolution`,
-`H2_VR_RESOLUTION`, 50, 75, 100 or 125 percent, default 100) scales the
+`H2_VR_RESOLUTION`, 50, 75, 100 or 125 percent, default 125) scales the
 headset's recommended per-eye extent (2064x2208 on a Quest 3) and `EYE_CAP`
 by the same percentage (`head_pose_server::eye_extent`, `eye_cap`), and the
-default bitrate by its square. It is live; the rate follows at the next
-encoder restart. Above 100 is past what the encoder bench held.
+default bitrate by its square (150 Mbit/s at 125, 96 at 100, held to 40 to 150). It is live; the rate follows at the next
+encoder restart. 125 is the bench's 150 Mbit/s case.
 `vr.stream.status` `timing` breaks a frame's time into stages
 ([agent-api-input.md](../agent/agent-api-input.md)).
 

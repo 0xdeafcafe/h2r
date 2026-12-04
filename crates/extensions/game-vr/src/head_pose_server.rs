@@ -1614,14 +1614,19 @@ pub mod tests {
 
     #[test]
     fn the_eye_extent_fits_the_stream() {
+        let at100 = |e| fit_extent(e, 100);
+        assert_eq!(at100([0, 0]), [0, 0]);
+        assert_eq!(at100([1680, 1760]), [1680, 1760]);
+        // Quest 3's recommended 2064x2208 fits whole at 100; the
+        // overscanned extent scales down to the width cap, aspect kept.
+        assert_eq!(at100([2064, 2208]), [2064, 2208]);
+        assert_eq!(at100([3096, 3312]), [2064, 2208]);
+        assert_eq!(at100([4000, 2000]), [2064, 1032]);
+        assert_eq!(at100([1000, 4000]), [576, 2304]);
+        // The default is 125: the eye and its cap are a quarter wider.
         assert_eq!(eye_extent([0, 0]), [0, 0]);
-        assert_eq!(eye_extent([1680, 1760]), [1680, 1760]);
-        // Quest 3's recommended 2064x2208 fits whole; the overscanned
-        // extent scales down to the width cap with its aspect kept.
-        assert_eq!(eye_extent([2064, 2208]), [2064, 2208]);
-        assert_eq!(eye_extent([3096, 3312]), [2064, 2208]);
-        assert_eq!(eye_extent([4000, 2000]), [2064, 1032]);
-        assert_eq!(eye_extent([1000, 4000]), [576, 2304]);
+        assert_eq!(eye_extent([2064, 2208]), [2580, 2760]);
+        assert_eq!(eye_extent([3096, 3312]), [2580, 2760]);
         // The VR Resolution row scales the eye and its cap.
         assert_eq!(fit_extent([2064, 2208], 50), [1032, 1104]);
         assert_eq!(fit_extent([3096, 3312], 75), [1548, 1656]);
@@ -1655,7 +1660,8 @@ pub mod tests {
         assert!((w as f32 / 1000.0 - ratio).abs() < 1e-3);
         // and the stream cap still holds
         let [cw, ch] = eye_extent(overscan_extent([2064, 2208], [-0.9, 0.9, 0.9, -0.9]));
-        assert!(cw <= EYE_CAP[0] && ch <= EYE_CAP[1] && cw % 2 == 0 && ch % 2 == 0);
+        let cap = eye_cap(::frame_types::vr_resolution::get());
+        assert!(cw <= cap[0] && ch <= cap[1] && cw % 2 == 0 && ch % 2 == 0);
     }
 
     #[cfg(feature = "gpu")]

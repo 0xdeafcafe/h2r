@@ -156,12 +156,12 @@ pub static CLOUDS: Def = row!(
 /// "Resolution"). Not one of the preset's rows: it costs pixels on the
 /// headset and the encoder, not a look, so the presets leave it.
 pub static VR_RESOLUTION: Def = Def {
-    default: Value::Int(100),
+    default: Value::Int(frame_types::vr_resolution::DEFAULT as i64),
     ..row!(
         "graphics.vr_resolution",
         "VR Resolution",
         "How many pixels each eye of the headset stream has, against the headset's own recommended size. \
-         Lower is lighter on the Mac and the Wi-Fi; above 100 is untested on the encoder. Live.",
+         Lower is lighter on the Mac and the Wi-Fi; 125 is the default. Live.",
         "H2_VR_RESOLUTION",
         None,
         [choice(50, "50", "50%"), choice(75, "75", "75%"), choice(100, "100", "100%"), choice(125, "125", "125%")]
@@ -398,10 +398,10 @@ mod tests {
     fn every_row_defaults_to_retail_and_is_render_only() {
         let s = store();
         for def in DEFS {
-            // Glamour alone defaults to On; VR Resolution is a size, 100 percent, and a row of its own.
+            // Glamour alone defaults to On; VR Resolution is a size, 125 percent, and a row of its own.
             let default = match def.key {
                 k if k == GLAMOUR.key => 1,
-                k if k == VR_RESOLUTION.key => 100,
+                k if k == VR_RESOLUTION.key => 125,
                 _ => 0,
             };
             assert_eq!(def.default, Value::Int(default), "{}", def.key);
