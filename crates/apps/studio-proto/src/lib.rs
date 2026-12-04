@@ -622,7 +622,14 @@ pub mod method {
     pub const HUD_MOVE: &str = "hud.move";
     pub const HUD_RENDER: &str = "hud.render";
     pub const HUD_CHECK: &str = "hud.check";
-    pub const HUD_SAVE_AS: &str = "hud.save_as";
+    pub const HUD_STATE: &str = "hud.state";
+    // The HUD kit's elements of ours (docs/apps/studio/benches.md, "1. HUD";
+    // api/hud_kit.rs).
+    pub const HUD_KIT_LIST: &str = "hud.kit.list";
+    pub const HUD_KIT_READ: &str = "hud.kit.read";
+    pub const HUD_KIT_SET: &str = "hud.kit.set";
+    pub const HUD_KIT_NEW: &str = "hud.kit.new";
+    pub const HUD_KIT_RENDER: &str = "hud.kit.render";
     pub const MODEL_LIST: &str = "model.list";
     pub const MODEL_READ: &str = "model.read";
     pub const MODEL_PHYSICS_SHAPES: &str = "model.physics.shapes";

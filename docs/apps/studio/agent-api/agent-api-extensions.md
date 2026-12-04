@@ -245,10 +245,35 @@ the window and the API stay one path.
   state's screen mode; `hud.render` and `hud.check` draw at a `state`
   (mode, shield, body, grenade, frags, plasmas, rounds, heat, battery,
   zoomed, gate, words, inputs; `Action::HudState`) and give the PNG and
-  the checks' findings; `hud.save_as` is `Action::HudSaveAs`, never over
-  the source or into Git. `doc.*` with `"doc": "hud"` undoes, redoes,
-  diffs (patches by widget and field) and saves the same session. String
+  the checks' findings. An edit is a patch of the write target: after
+  `hud.set`, `hud.move`, a field panel write, an undo or a redo,
+  `App::hud_sync_patches` makes the `set` patches (label `HUD`, over the
+  tag's default maps, `from` the map's value) for each field that differs
+  from the map, and a field back at the map's value has none; a drag
+  waits for its last step. No method writes a map, and `hud.save_as` is
+  gone (`doc.save` and `doc.save_as` of the HUD are `REFUSED`, pointing at
+  `patches.list`). `doc.*` with `"doc": "hud"` undoes, redoes and diffs
+  (patches by widget and field) the same session. `hud.state {state?}`
+  reads or sets the state the picture draws at, with no map open. String
   IDs are the Tags tool's to edit (`REFUSED`).
+- **The HUD bench's kit elements (benches.md, "1. HUD").** `api/hud_kit.rs`
+  registers `HudKit` over the checkout's `content/<package>/huds/*.hud.yaml`:
+  `hud.kit.list` (name, package, file, elements, a file's reading error),
+  `hud.kit.read {hud}` (each element's place, art, `why` and `differs`, the
+  fields that depart from the retail widget its art copies: anchor and
+  registration, read from the kit's synthetic map), `hud.kit.set {hud,
+  element, field, value}` (a dotted path as `at.full` or `why`; the file is
+  read as a kit HUD before it is written, so a value the kit refuses is
+  `REFUSED` and the file stays; the comment lines at the top of the file are
+  kept, comments between elements are not), `hud.kit.new {hud, id, template,
+  kind?, package?}` (an element made from the template `<hud>:<widget>`,
+  copying its anchor, offsets and registration; no blank element; a new HUD
+  needs `package` and is listed as a `hud` item of its manifest) and
+  `hud.kit.render {hud, state?, mode?, out?}` (the Draft: the kit's preview
+  over the retail player HUD, a PNG outside Git). `check.run`'s `hud.kit`
+  adds `hud.kit.differs` for a departure of a checkout HUD with no `why:`
+  (the HUDs the build carries are checked against the disc by `h2 hud
+  sheet`).
 - **Modeling (studio-modeling, landed in part).** `api/geometry.rs`:
   `geometry.list` gives the open map's structure clusters and instanced
   definitions, every `coll` BSP (`coll_bsp:…`) and, with `model`, a render

@@ -1,6 +1,6 @@
 # Benches: HUD, screens, cutscenes, motion, lip sync, effects and light
 
-Status: B0, B1 and B2 are built (the shared registry, the stage switch and the diff, the host reloads). Of the Screen bench, the game methods `ui.open` and `hud.inputs.set` and the Studio methods `ui.setting.list`, `ui.screen.new`, `ui.flow`, `ui.rule.check` and `ui.rule.fix` are written (not yet compiled or run); the frame lens, the Draft/Game/Diff strip and the HUD bench's patch edits are design. Seven Bench bodies for the frame of [frame.md](frame.md). Each re-homes a tool that is built; the **Have** rows name it and the slices name what is not built.
+Status: B0, B1 and B2 are built (the shared registry, the stage switch and the diff, the host reloads). Written, not yet compiled or run: the HUD and Screen benches' frame lens (`ui/frame/stage_lens.rs`: the Draft | Game | Diff strip, Draft by default, and the `nhdt`, `wgit`, `hud:` and `screen:` arms of `link_body` and `sync_bench`); the old HUD and UI screens entries of the View menu are gone; HUD edits as patches (H1, `App::hud_sync_patches`; `hud.save_as` is removed); the kit methods `hud.kit.list`, `read`, `set`, `new` and `render` and the `differs` and `why` check (H2); `hud.state`; and, from the Screen bench, `ui.open`, `hud.inputs.set`, `ui.setting.list`, `ui.screen.new`, `ui.flow`, `ui.rule.check` and `ui.rule.fix`. Not built: Game and Diff start no job from the strip (`bench.stage` does), `ui.screenshot`, `h2 ui compare` and `ui.data` (U5), the Draft of what hud-editor.md's "Not modelled" lists (H4), generated icons into a sprite (H5), and the old HUD and UI Screens tools' windows, which the benches still use for their pictures and rails
 Code: `crates/apps/studio/src/ui/` (`hud.rs`, `ui_screens/`, `cinematics.rs`, `anim/`, `sound.rs`, `voices/`, `sky.rs`, `layers.rs`, `modeling/`, `image_gen/`, `vr_grip.rs`), `app/frame.rs` (`NodeType::of_group`), `app/live.rs` (`Fanout`), `app/bench_stage.rs`, `api/preview.rs` (`game.preview`, `bench.stage`), `api/bench_compare.rs` (`bench.compare`), `game-core/src/ui_reload.rs` and `hud_kit.rs` (the reloads). Tests: each slice names its proof.
 Switch: none.
 
@@ -120,7 +120,7 @@ same inputs in the own game (`hud.inputs.set`, which touches no sim state); `gam
 | API | Methods |
 |---|---|
 | Have | `hud.list`, `hud.read`, `hud.set`, `hud.move`, `hud.render`, `hud.check`, `check.run` (`hud`, `hud.kit`), `game.preview {what: "hud"}`, `image.*` |
-| Add to Studio | `hud.kit.list`, `hud.kit.read`, `hud.kit.set`, `hud.kit.new {template}`, `hud.state`, `bench.compare` |
+| Add to Studio | Built: `hud.kit.list`, `hud.kit.read`, `hud.kit.set`, `hud.kit.new {template}`, `hud.kit.render`, `hud.state`, `bench.compare` |
 | Add to the game | `hud.kit.reload`, `hud.inputs.set` |
 
 | Slice | What | Proof |
@@ -194,7 +194,7 @@ capture. Diff is per widget, from the rectangles `ui.screenshot` writes
 |---|---|
 | Have | `ui.screens`, `ui.widgets`, `ui.render`, `ui.sheet`, `ui.check`, `ui.consistency`, `ui.select`, `ui.move`, `ui.set_rect`, `ui.set_text`, `ui.set_string`, `ui.set_image`, `ui.set_skin`, `ui.hide`, `ui.duplicate`, `ui.animate`, `ui.undo`, `ui.redo`, `ui.edits`, `ui.apply_edits`, `ui.export_edits`, `ui.save` (ours), `ui.setting.add`, `ui.press`, `ui.pick`, `package.check`, `game.preview {what: "ui"}` |
 | Add to Studio | `ui.screen.new`, `ui.setting.list`, `ui.flow`, `ui.rule.fix` |
-| Add to the game | `ui.open`, `ui.reload`, `ui.screenshot`, `ui.data` |
+| Add to the game | Built: `ui.open`, `ui.reload`. Not built: `ui.screenshot`, `ui.data` |
 
 | Slice | What | Proof |
 |---|---|---|

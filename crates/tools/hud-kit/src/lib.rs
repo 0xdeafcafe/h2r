@@ -32,7 +32,7 @@ pub mod templates;
 
 pub use compile::{AsHudEdit, Compiled, compile};
 pub use hud_edit::Mode;
-pub use hud_kit_core::{model, views};
+pub use hud_kit_core::{data, model, views};
 pub use model::{
     Anchor, Art, Describe, Element, Font, Hud, HudRef, Justify, Kind, Origin, PillPart, Place,
     Pulse, Style, Value, Values,

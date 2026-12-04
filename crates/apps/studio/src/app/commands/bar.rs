@@ -181,8 +181,6 @@ fn add_shell(app: &App, add: &mut impl FnMut(BarEntry, i32)) {
             "outliner" => "Open editor: Map",
             "variants-list" => "Open editor: Game variants",
             "playlists-list" => "Open editor: Playlists",
-            "screens-list" => "Open editor: UI screens",
-            "hud-list" => "Open editor: HUD",
             "textures-list" => "Open editor: Textures",
             _ => "Focus panel",
         };

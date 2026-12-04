@@ -52,6 +52,7 @@ mod shell_tests;
 mod command_tests;
 mod ui_export_tests;
 mod ui_bench_tests;
+mod hud_kit_tests;
 mod ui_setting_tests;
 mod shader_tests;
 mod siege_tests;
@@ -750,6 +751,10 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             m::TAG_EXPORT,
             json!({"tag": "itmc", "out": t.path("out/kit.h2tag").display().to_string()}),
         ),
+        // The kit methods' examples meet a kit HUD of a temporary checkout.
+        m::HUD_KIT_LIST | m::HUD_KIT_READ | m::HUD_KIT_SET | m::HUD_KIT_NEW | m::HUD_KIT_RENDER => {
+            hud_kit_tests::kit_example(api, app, t);
+        }
         m::UI_SELECT
         | m::UI_MOVE
         | m::UI_SET_RECT
@@ -2815,7 +2820,7 @@ fn methods_describe_their_params_results_and_examples() {
     }
     // The HUD tool's provider answers all of hud.*.
     assert!(!planned.contains(&"hud"));
-    for name in [m::HUD_LIST, m::HUD_READ, m::HUD_SET, m::HUD_MOVE, m::HUD_RENDER, m::HUD_CHECK, m::HUD_SAVE_AS] {
+    for name in [m::HUD_LIST, m::HUD_READ, m::HUD_SET, m::HUD_MOVE, m::HUD_RENDER, m::HUD_CHECK, m::HUD_STATE] {
         assert!(list.iter().any(|v| v["name"] == name && v["status"] == "ready"), "{name}");
     }
     // The models provider answers its four; colours and emblem stay planned.
@@ -3610,20 +3615,18 @@ fn hud_read_check_move_set_render_and_save_through_the_hud_tool() {
         code_of(api.call(&mut app, m::HUD_RENDER, json!({"state": {"shield": 2}}))),
         code::INVALID_PARAMS
     );
-    // The save: never over the source; the saved map has the edits.
-    assert_eq!(
-        code_of(api.call(&mut app, m::HUD_SAVE_AS, json!({"path": t.path("hudtest.map").display().to_string()}))),
-        code::REFUSED
-    );
-    let out = t.path("out/hud.map");
-    call(&mut api, &mut app, m::HUD_SAVE_AS, json!({"path": out.display().to_string()}));
-    assert!(!app.tool_dirty(crate::ToolKind::Hud));
-    // (No scenario in it, so the scenario tool's open logs an error.)
-    app.dispatch(Action::OpenSource(out));
-    call(&mut api, &mut app, m::HUD_LIST, json!({"map": "hud"}));
-    let back = call(&mut api, &mut app, m::HUD_READ, json!({"state": {"mode": "full"}}));
-    assert_eq!(stray_of(&back)["fields"]["x0"], 60);
-    assert_eq!(stray_of(&back)["fields"]["anchor"], 3);
+    // The edits are patches of the write target, one `set` of the field
+    // that moved with the map's value as its guard; no method writes a map.
+    let patches = call(&mut api, &mut app, m::PATCHES_LIST, json!({}));
+    let rows = patches["patches"].as_array().unwrap();
+    assert!(rows.iter().any(|p| p["label"] == "HUD" && p["tag"].as_str().unwrap().starts_with("nhdt:")), "{patches}");
+    // The state strip reads and sets the state the picture draws at.
+    let st = call(&mut api, &mut app, m::HUD_STATE, json!({"state": {"shield": 0.25}}));
+    assert_eq!(st["state"]["shield"], 0.25);
+    assert_eq!(app.hud.state.shield, 0.25);
+    assert_eq!(call(&mut api, &mut app, m::HUD_STATE, json!({}))["state"]["shield"], 0.25);
+    // Undo takes the patch of the move back out.
+    call(&mut api, &mut app, m::DOC_UNDO, json!({"doc": "hud"}));
 }
 
 #[test]
