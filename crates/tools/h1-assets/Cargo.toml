@@ -19,6 +19,8 @@ h1-contract.workspace = true
 [dev-dependencies]
 xiso.workspace = true
 tempfile = "3"
+font = { path = "../../formats/font" }
+png.workspace = true
 
 [[test]]
 name = "bitmaps_real_disc"
@@ -35,6 +37,10 @@ path = "tests/sounds/looping_disc.rs"
 [[test]]
 name = "sounds_real_disc"
 path = "tests/sounds/real_disc.rs"
+
+[[test]]
+name = "glyph_preview_disc"
+path = "tests/glyphs/preview_disc.rs"
 
 [[example]]
 name = "text_dump"
