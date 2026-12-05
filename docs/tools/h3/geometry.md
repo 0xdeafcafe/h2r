@@ -1,0 +1,127 @@
+# Halo 3 structure geometry and collision into a Halo 2 `sbsp`
+
+Status: Built for slice 4 of [import.md](import.md); the disc tests are written and compiled, not yet run. Lightmap pages (slice 5) and material families (slice 6) are not in it.
+Code: `crates/tools/h3convert/src` (`structure::convert`, `Converted::to_store`; `geometry`, `collision`), with `h3map::resource::MapSet::read_resource`. Tests: `crates/tools/h3convert/src/tests.rs`, `crates/tools/h3map/src/tests.rs`.
+Switch: none. The disc tests are the disc tier (`cargo xtask test --disc -p h3convert`).
+
+`h3convert` reads a level's structure BSP from a Halo 3 map and writes it as a Halo 2 `sbsp` and `ltmp` for the tag store, through the structure writer the Halo 1 levels use ([asset-store-levels.md](../h1/asset-store-levels.md)). Render geometry comes from the lighting tag, collision from the structure BSP's own resource; the MOPP code is built afresh. Material references are placeholder keys under the prefix the caller passes (`halo3\`).
+
+```mermaid
+flowchart LR
+  scnr[scnr structure_bsps] --> sbsp[sbsp]
+  scnr --> sldt[sLdT lightmap_bsp_s]
+  sldt -->|zone_asset_datum| geo[render_geometry resource]
+  sbsp -->|zone_tag_resources_asset_datum| res[structure resource]
+  geo --> meshes[clusters' and definitions' meshes]
+  res --> coll[structure collision BSP]
+  res --> defs[instanced geometry definitions]
+  meshes --> sections[Halo 2 sections, instances baked in]
+  coll --> mopp[mopp::build_structure]
+  defs --> inst[Halo 2 definitions, placements, cluster instance MOPPs]
+  sections & coll & mopp & inst --> out[sbsp + ltmp as h1store::Built]
+```
+
+## Resources
+
+A resource is an entry of `zone`; its structs are in the zone's definition data, its bulk bytes in a page ([map-format.md](map-format.md)).
+
+| Piece | Where | Rule |
+|---|---|---|
+| Definition bytes | zone `+0x13c` data reference; entry `+0x14` offset, `+0x18` size | `MapSet::read_resource` reads them once |
+| Root struct | entry `+0x24`, a fixup address | must be a definition offset |
+| Fixups | entry `+0x28` block of 8-byte (definition offset, address) | address top nibble: 2 definition, 4 primary page, 6 secondary page; any other is an error (`Target::decode`) |
+| Page bytes | entry `+0x22` segment: primary page `+0`, secondary `+2`, their offsets `+4`, `+8` | pages inflate once into `MapSet::cache` |
+| A block in a definition | 12 bytes: count, address (a fixup), a word not read | a count with no fixup is an error (`ResourceData::block`) |
+
+## Render geometry
+
+The structure BSP's own render geometry resource is an empty zone slot; the level draws the lighting tag's `lightmap_bsp_s` element for the BSP (its meshes carry the lightmap coordinates). Its mesh indices are the structure's: `clusters.mesh_index` and a definition's mesh index name the same meshes.
+
+| Resource struct | Fields (big-endian) |
+|---|---|
+| root | `+0x00`, `+0x0c` PC vertex and index buffers (empty; non-empty is refused); `+0x18` Xenon vertex buffers, `+0x24` Xenon index buffers, each element a 12-byte wrapper whose first word points at the buffer struct |
+| vertex buffer, `0x1c` | `+0` count, `+4` declaration `u16`, `+6` stride `u16`, `+8` byte size (count × stride, checked), `+0x14` data |
+| index buffer, `0x18` | `+0` primitive type, `+4` byte size, `+0x10` data, `u16` indices |
+
+| Declaration | Stride | Vertex |
+|---|---|---|
+| 1, world (`DECL_WORLD`) | 32 | `f32` position ×3, `f32` texture coordinate ×2, normal, tangent, binormal as `DHEN3N` |
+| 2, rigid (`DECL_RIGID`) | 24 | `i16` position ×4 and texture coordinate ×2, normalised and expanded over the mesh's `compression_info` bounds, then the three `DHEN3N` vectors |
+| 4, lightmap (`DECL_LIGHTMAP`) | 4 | `u16` ×2 normalised to `[0, 1]` |
+| other (per-vertex lighting) | | not read; a mesh naming one is an error |
+
+`DHEN3N` is x in bits 0-9 over 511, y in 10-20 and z in 21-31 over 1023 (`geometry::dhen3n`); Halo 2 packs 11:11:10 the other way round (`structure::pack_normal`). Index buffers are lists (primitive 3) or strips (5, `0xffff` restarting, degenerate triangles dropped); a part is an index range of one material.
+
+| Halo 3 | Halo 2 |
+|---|---|
+| cluster `c`'s mesh (world) | section of cluster `c` |
+| each placement's definition mesh (rigid) | moved by the placement (`position + scale (x forward + y left + z up)`, frames turned and renormalised) and baked into the section of the cluster whose box holds the placement's sphere centre, else the nearest (`structure::cluster_of`) |
+| a cluster's triangles past one section (65,535 vertices) | extra clusters after Halo 3's, drawn by the all-visible rows, no collision leaves |
+| part materials | one Halo 1 writer mesh per piece and material; `fix_winding` turns all triangles if most disagree with their normals |
+| lightmap coordinates (the mesh's, or the placement's own buffer through `per_instance_lightmap_texcoords`) | stream `0x1f` of each section; `Piece::lightmap_texture` keeps the Halo 3 lightmap texture each piece addresses, for slice 5 |
+
+## Collision
+
+`collision::decode` reads a BSP's eight blocks and checks it against the Rust walk's bounds (`h1convert::collision::check_bounds`). The trees are Halo 2's; three layouts differ.
+
+| Block | Halo 3 element | Halo 2 element |
+|---|---|---|
+| 3D node, 8 | one big-endian `u64`: plane bits 0-15, back child 16-39, front 40-63 | the same `u64`, little-endian |
+| leaf, 8 → 4 | flags `u8`, a zero byte, reference count `u16`, first reference `u32` | flags `u8`, count `u8`, first `u16` |
+| surface, 12 → 8 | plane, first edge, material `i16`, breakable set `i16`, breakable surface `i16`, flags `u8`, a byte not read | plane, first edge, flags, breakable surface `u8`, material `u16` |
+
+Planes, 2D references, 2D nodes, edges and vertices keep their fields. A count or index Halo 2's narrower field cannot hold is an error. Surface flag bits 0-5 carry over; bit 6 and above have no Halo 2 field. A surface with material -1 gets one extra collision material with no shader.
+
+| Halo 3 | Halo 2 |
+|---|---|
+| structure resource root `+0x00`, the structure BSP (exactly one) | `sbsp+0x14`; `sbsp+0x1e0` is `mopp::build_structure` over it |
+| `leaves` (cluster per collision leaf) | `sbsp+0x2c`, each leaf's cluster |
+| root `+0x0c`, definitions (`0xb8`: checksum `+0`, sphere `+4`, BSP `+0x14`, mesh `+0xb0`, compression `+0xb2`) | `sbsp+0x138` definitions (`0xc8`): no render geometry (subpart count 0, so the renderer skips them), checksum `+0x54`, sphere `+0x58`, the BSP at `+0x70` |
+| `instanced_geometry_instances` | `sbsp+0x140` placements (`0x58`): the first `0x34` bytes' fields, sphere `+0x3c` |
+| placement flag bit 3 (collidable) | the placement is a key (its index) of the instance MOPP (`+0xa8`) of each Halo 3 cluster whose box its sphere's box reaches |
+
+Instance collision cannot join the structure BSP: Halo 2's surface and edge indices are 15 and 16 bits, and the instances hold more surfaces and edges than the structure.
+
+## Interfaces
+
+| Call | Gives |
+|---|---|
+| `structure::convert(set, bsp, prefix)` | `Converted`: sections, pieces, collision, MOPP, definitions, placements, materials, source counts |
+| `Converted::to_store()` | `[sbsp, ltmp]` as `h1store::Built`, both in the BSP region; every material a `Ref` to `<prefix><render method path>` (`shad`) |
+| `geometry::read_buffers`, `decode_mesh` | a resource's buffers, a mesh's vertices and parts |
+| `collision::read_blocks`, `decode`, `worst_plane_fit` | a BSP in Halo 2's layout; the largest ring-vertex distance from its surface's plane |
+
+What the import still needs before a Halo 3 level is a store level: `h1store::key` builds only `halo1\` keys and `h1store::bridge::Built::new` sorts every key not under `halo1\` into `templates`; both take the prefix as a parameter at slice 7. Collision materials write Halo 2 global material 0 and keep Halo 3's index in `CollisionMaterial::global_material` for the sandbox slice.
+
+## Rules and limits
+
+- One structure collision BSP per resource; more is `Error::Unsupported`.
+- Halo 3 part types are not mapped; a part's Halo 2 kind comes from its render method's group (`rmd ` decal, `rmhg` transparent, others opaque).
+- No portals or visibility: every cluster sees every cluster. No sound clusters or palettes beyond the writer's defaults. No decorators, water or per-vertex lighting.
+- The `ltmp` has every cluster unlit; slice 5 writes the SH data.
+
+## Evidence
+
+| Claim | Label | Where |
+|---|---|---|
+| Fixup address spaces, segment fields, the two resources and their roots | V (read with a script on the owner's disc) | `disc_guardian_converts_with_the_source_s_triangles_and_vertices` reads through them |
+| The sbsp's render geometry slot is empty; the lighting tag's resource holds the cluster and definition meshes | V (script) | the same test |
+| Vertex declarations and `DHEN3N`: unit frames, the tangent along increasing u | V (script) | `dhen3n_reads_each_axis_and_sign` |
+| Rigid positions expand as `min + (s / 32767 + 1) / 2 (max - min)`: the largest coordinate meets the bound | V (script) | `rigid_vertices_expand_over_the_compression_bounds` |
+| Node child order: the spawn is in an open leaf, a point far below is solid | V (script) | `disc_guardian_answers_downward_queries_above_the_floor` |
+| Placement transform: every definition collision vertex, moved, lies in the placement's world sphere | V (script) | `a_placement_moves_points_and_turns_directions` |
+| Leaf flags in the first byte, the second zero | V (script) | `a_leaf_halo_2_cannot_hold_is_an_error` |
+| Buffers, meshes, strips, BSP layouts and store tags on invented data | Test | `crates/tools/h3convert/src/tests.rs` |
+
+## Not verified
+
+- The disc tests have not run as Rust tests: `cargo xtask test --disc -p h3convert`.
+- That the engine traces instances through the cluster instance MOPPs built here, and that Havok collides with them (bipeds and vehicles on instance floors); `sbsp+0x140` bytes `+0x38`, `+0x4c` to `+0x58` and a definition's `+0x68` and `+0xb0` on are left zero.
+- The lightmap coordinate format (unsigned against signed normalised) and what each coordinate addresses; slice 5 checks them against the lighting data.
+- The sbsp's `render_geometry_zone_asset_datum_2` names the slot after an empty one; it is not used.
+- Surface flag bit 6 and the surface's last byte; the leaf's second byte.
+- Halo 3 part types and transparent sorting.
+
+## Related
+
+[import.md](import.md), [map-format.md](map-format.md), [tags.md](tags.md), [structure-bsp.md](../../formats/tags/structure-bsp.md), [mopp.md](../../formats/mopp/mopp.md), [asset-store-levels.md](../h1/asset-store-levels.md).

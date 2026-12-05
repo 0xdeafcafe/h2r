@@ -456,6 +456,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [map-format.md](tools/h3/map-format.md): `h3map`, the cache map reader: disc partition, header, sections, tag index and names, `zone` resources and `play` pages from a map or its shared maps (built)
 - [tags.md](tools/h3/tags.md): typed tag definitions for 16 groups (`bitm`, `sbsp`, `sLdT`, `scnr`, `mode`, `rm*`, `skya`, `coll`, `phmo`, `scen`) as text files, read into named values and written back to the same bytes (built; disc tier not yet run)
 - [bitmaps.md](tools/h3/bitmaps.md): `h3map` reads a `bitm` image's pixels (datum, resource, segment, page), untiles them (Xenos 2D tiling, mip tail, word swap), and `h3-assets` converts them to Halo 2 `bitm` under `halo3\` (partly built: interleaved, array and volume images refused by name)
+- [geometry.md](tools/h3/geometry.md): `h3convert`, a Halo 3 structure BSP into a Halo 2 `sbsp`: render geometry from the lighting tag's resource with instances baked into clusters, collision in Halo 2's layout, a fresh MOPP, instanced collision as definitions and placements (built; disc tier not yet run)
 
 ## Halo 1 (`halo1/`)
 
