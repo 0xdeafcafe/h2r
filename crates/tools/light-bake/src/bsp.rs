@@ -9,10 +9,17 @@
 //! direct light is never added: the live sun is lit per texel at draw
 //! time from the sun layers, and only sun light that arrives by a bounce
 //! is in `ambient`. Placed lights reach the bundle through that solve.
+//!
+//! [`bake_bsp`] runs the paths on the GPU ([`crate::gpu_paths`]) when the
+//! input carries the sky as a table ([`BspInput::sky_table`]); a page the
+//! device cannot hold, or a scene it cannot carry, runs on the CPU
+//! ([`paths::bake_page`]) with one line saying why. [`bake_with_tail`]
+//! runs them on the CPU with any [`Tail`]: it is the oracle.
 use crate::accumulate::{SunInput, sun_layer};
 use crate::finish::{self, Options};
 use crate::flat;
 use crate::gpu::Tracer;
+use crate::gpu_paths::{self, PathTracer, SkyTable};
 use crate::mask::Masks;
 use crate::paths::{self, Dark, Lights, Look, Plan, Scene, SolvedTail, Tail};
 use crate::receivers::{Mesh, Rasteriser};
@@ -132,6 +139,9 @@ pub struct BspInput<'a> {
     /// Radiance of the sky along a direction that leaves the level from
     /// `origin`: `sky(origin, direction)`.
     pub sky: &'a (dyn Fn(V3, V3) -> V3 + Sync),
+    /// The same sky as the GPU's paths read it; `None` keeps the paths on
+    /// the CPU, which read `sky`.
+    pub sky_table: Option<SkyTable<'a>>,
 }
 
 /// What a bake made and what it took.
@@ -145,6 +155,8 @@ pub struct Baked {
     pub seconds: f64,
     /// What ended the paths: `solved` or `dark`.
     pub tail: &'static str,
+    /// Pages whose paths ran on the GPU; the rest ran on the CPU.
+    pub gpu_pages: usize,
 }
 
 /// The provisional state hash: the BSP's checksums, the tier, the page
@@ -179,7 +191,8 @@ pub fn state_hash(
 
 /// Bakes one BSP. `cache` is its transport and the fitted baseline's
 /// surfel radiance (`cache::Baseline::surfels` as `Solved::surfel`);
-/// without it the paths end dark, with one line on stderr saying so.
+/// without it the paths end dark, with one line on stderr saying so. The
+/// paths run on the GPU when `input.sky_table` is given, else on the CPU.
 pub fn bake_bsp(
     input: &BspInput,
     tier: Tier,
@@ -187,32 +200,42 @@ pub fn bake_bsp(
     queue: &wgpu::Queue,
     cache: Option<(&Transport, &Solved)>,
 ) -> Result<Baked> {
-    match cache {
-        Some((transport, solved)) => bake_with_tail(
-            input,
-            tier,
-            device,
-            queue,
-            &SolvedTail::new(transport, solved),
-            "solved",
-        ),
+    let solved_tail = cache.map(|(transport, solved)| SolvedTail::new(transport, solved));
+    let (tail, tail_name): (&dyn Tail, &'static str) = match &solved_tail {
+        Some(t) => (t as &dyn Tail, "solved"),
         None => {
             eprintln!(
                 "light bake: {} BSP {} has no transport.h2gi; its paths end dark",
                 input.map, input.bsp
             );
-            bake_with_tail(input, tier, device, queue, &Dark, "dark")
+            (&Dark as &dyn Tail, "dark")
         }
-    }
+    };
+    bake(input, tier, device, queue, tail, Some(cache), tail_name)
 }
 
-/// [`bake_bsp`] with the paths' tail given.
+/// [`bake_bsp`] with the paths' tail given, the paths on the CPU.
 pub fn bake_with_tail(
     input: &BspInput,
     tier: Tier,
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     tail: &dyn Tail,
+    tail_name: &'static str,
+) -> Result<Baked> {
+    bake(input, tier, device, queue, tail, None, tail_name)
+}
+
+/// The bake. `gpu` is `Some(cache)` to run the paths on the GPU, ending in
+/// that cache's solve; `tail` is the CPU's, for the pages the GPU cannot
+/// take.
+fn bake(
+    input: &BspInput,
+    tier: Tier,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    tail: &dyn Tail,
+    gpu: Option<Option<(&Transport, &Solved)>>,
     tail_name: &'static str,
 ) -> Result<Baked> {
     let started = Instant::now();
@@ -244,8 +267,33 @@ pub fn bake_with_tail(
         tail,
         sky: input.sky,
     };
+    let where_ = format!("light bake: {} BSP {}", input.map, input.bsp);
+    let path_tracer = match (gpu, &input.sky_table) {
+        (None, _) => None,
+        (Some(_), None) => {
+            eprintln!("{where_}: no sky table; the paths run on the CPU");
+            None
+        }
+        (Some(cache), Some(sky)) => {
+            let inputs = gpu_paths::Inputs {
+                world: input.world,
+                sources: &sources,
+                lights: &lights,
+                looks: &looks,
+                tail: cache,
+                sky,
+            };
+            match PathTracer::new(&tracer, &inputs) {
+                Ok(p) => Some(p),
+                Err(e) => {
+                    eprintln!("{where_}: {e:#}; the paths run on the CPU");
+                    None
+                }
+            }
+        }
+    };
     let density = tier.density();
-    let (mut texels, mut samples) = (0u64, 0u64);
+    let (mut texels, mut samples, mut gpu_pages) = (0u64, 0u64, 0usize);
     let mut pages = Vec::new();
     for spec in input.pages {
         let size = spec.size.map(|s| s * density);
@@ -266,7 +314,16 @@ pub fn bake_with_tail(
                 )
             })
             .collect();
-        let baked = paths::bake_page(&scene, input.mesh, &page, tier.plan(), None);
+        let on_gpu = path_tracer.as_ref().and_then(|p| {
+            p.bake_page(input.mesh, &page, tier.plan(), None)
+                .inspect_err(|e| {
+                    eprintln!("{where_}: page {}: {e:#}; its paths run on the CPU", spec.index)
+                })
+                .ok()
+        });
+        gpu_pages += usize::from(on_gpu.is_some());
+        let baked = on_gpu
+            .unwrap_or_else(|| paths::bake_page(&scene, input.mesh, &page, tier.plan(), None));
         samples += baked.samples;
         pages.push(finish::finish(&page, &baked, &layers, Options::default()));
     }
@@ -306,5 +363,6 @@ pub fn bake_with_tail(
         samples,
         seconds: started.elapsed().as_secs_f64(),
         tail: tail_name,
+        gpu_pages,
     })
 }
