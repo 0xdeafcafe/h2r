@@ -72,7 +72,7 @@ The Xbox 360 `default.xex` of Halo 3 is a second program in the same Ghidra inst
 
 | Command | Does |
 |---|---|
-| `scripts/ghidra-h3.sh [--project-dir DIR] [--out FILE] [--no-analysis] [--export-only] XEX` | imports `XEX` into the project `h3` (default `disc/ghidra/h3`), runs auto-analysis, then `ExportFunctions.java` writes the functions TSV (default `disc/halo3-ghidra-functions.tsv`). `--no-analysis` imports only. `--export-only` reopens the existing program with `-noanalysis` and writes the TSV again. |
+| `scripts/ghidra-h3.sh [--project-dir DIR] [--out FILE] [--no-analysis] [--export-only] XEX` | imports `XEX` into the project `h3` (default `disc/ghidra/h3`), runs auto-analysis, then `ExportFunctions.java` writes the functions TSV (default `disc/ghidra/halo3-functions.tsv`). `--no-analysis` imports only. `--export-only` reopens the existing program with `-noanalysis` and writes the TSV again. |
 
 The loader gets no PDB or MAP; names in the TSV are the loader's `Function_XXXXXXXX` and Ghidra's own. An import without analysis already defines the 15831 functions the XEX header lists. The script runs `analyzeHeadless` with `GHIDRA_HEADLESS_MAXMEM` (default 8G) and a JDK 21 or later; stop a resident `scripts/ghidra` first, since two processes cannot open one project.
 

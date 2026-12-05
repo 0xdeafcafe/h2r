@@ -3,14 +3,14 @@
 # installed by scripts/setup-ghidra.sh), analyses it, and writes the function
 # list as a TSV. No PDB or MAP is ever given to the loader.
 #   scripts/ghidra-h3.sh [--project-dir DIR] [--out FILE] [--no-analysis] [--export-only] XEX
-# Defaults: project disc/ghidra/h3, output disc/halo3-ghidra-functions.tsv.
+# Defaults: project disc/ghidra/h3, output disc/ghidra/halo3-functions.tsv.
 # Analysis is long. --export-only reopens a project that already holds the XEX
 # (no import, no analysis) and writes the TSV again.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 project_dir="$root/disc/ghidra/h3"
-out="$root/disc/halo3-ghidra-functions.tsv"
+out="$root/disc/ghidra/halo3-functions.tsv"
 analysis=1
 export_only=0
 xex=""
@@ -20,7 +20,7 @@ usage() {
 usage: scripts/ghidra-h3.sh [--project-dir DIR] [--out FILE] [--no-analysis] [--export-only] XEX
   XEX               path to Halo 3's default.xex
   --project-dir DIR Ghidra project folder (default disc/ghidra/h3); the project is named h3
-  --out FILE        functions TSV (default disc/halo3-ghidra-functions.tsv)
+  --out FILE        functions TSV (default disc/ghidra/halo3-functions.tsv)
   --no-analysis     import only (loader smoke test)
   --export-only     reopen the project's existing program and write the TSV
 Env: GHIDRA_HEADLESS_MAXMEM (default 8G), JAVA_HOME (JDK 21+).
@@ -64,4 +64,6 @@ else
   "$headless" "$project_dir" h3 -import "$xex" -overwrite ${flags[@]+"${flags[@]}"} \
     -scriptPath "$scripts" -postScript ExportFunctions.java "$out"
 fi
+# Ghidra exits 0 when a post-script fails; the TSV is the proof it ran.
+[[ -s "$out" ]] || { echo "no functions written to $out" >&2; exit 1; }
 echo "functions: $out"
