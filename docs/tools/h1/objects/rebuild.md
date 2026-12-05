@@ -104,8 +104,9 @@ unplaced name.
   `0x000eebcb`), and `object_new` then deletes the vehicle, so every
   vehicle has one. It is Halo 1's collision as Havok shapes (Physics
   models from Halo 1, below): one rigid body on the object (node -1)
-  holding every collision node's solid cells, placed by the model's
-  default pose, of Halo 1's `phys` mass. A vehicle with no solid collision
+  holding one convex piece per collision node (the node's solid cells
+  enclosed, below), placed by the model's default pose, of Halo 1's
+  `phys` mass. A vehicle with no solid collision
   (a10's fighterbomber and Halo ring have no `coll`) takes the stand-in
   from `rebuild::sphere_physics`: one body (node -1), one 0.05 world unit
   sphere of 1000 kg on the origin, one material and one region.
@@ -289,9 +290,21 @@ A device's mass is its cells' volume at 1000 kg per cubic metre
 (`convert::DENSITY`, per cubic world unit). A body of more than 64 cells
 (`physics::MAX_PIECES`; no built body on the ten levels reaches it, the
 most is b30's falling box with 62) keeps one enclosing piece
-per node instead: the intersection of the cells' own faces that hold
-every corner and of 26 axis, edge and corner planes moved out to the
-farthest corner. Not done: the `block_30` pairs retail doors hold
+per node instead (`physics::enclosed`): the intersection of the cells'
+own faces that hold every corner and of 26 axis, edge and corner planes
+moved out to the farthest corner.
+
+A vehicle's body always holds one enclosing piece per collision node.
+Every piece resting on the level is a convex
+agent of its own, up to four manifold points each (`0x00302c70`), and
+all of them go on the one contact constraint of the body and the level.
+A hull of dozens of cells on the ground passes the 251 points a contact
+constraint holds in retail (the manager's add refuses a point past 250
+properties, `0x00318c22`) and grows its island's solver block past what
+the step's allocator gives; its island is then left unsolved and the
+vehicle neither rests nor drives. Retail vehicles hold a handful of
+shapes (coagulation: the scorpion a hull and two treads, the warthog a
+hull and a bumper box; [rebuild-vehicles.md](rebuild-vehicles.md)). Not done: the `block_30` pairs retail doors hold
 (adjacent bodies' nodes, D), constraints, and Halo 1's `phys` mass
 points.
 

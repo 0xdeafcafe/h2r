@@ -990,7 +990,8 @@ fn reach(points: impl Iterator<Item = [f32; 3]>) -> (f32, f32) {
 
 /// The scorpion's treads are in its body, above its hull's lowest point,
 /// as retail's are; the warthog's tires stay out, as retail's do; the
-/// ghost has no wheel nodes. Which by the base: the retail scorpion's
+/// ghost has no wheel nodes. Each body holds at most one piece per
+/// collision node. Which by the base: the retail scorpion's
 /// physics model has tread shapes, the warthog's no wheel shape
 /// ([`h1objects::rebuild::member_wheel_shapes`]).
 ///
@@ -1021,7 +1022,7 @@ fn wheels_and_treads_are_solid_above_the_hull() {
             .iter()
             .flat_map(|p| p.vertices.iter().copied()),
     );
-    println!("retail scorpion phmo: widest {y}, lowest {z}");
+    println!("retail scorpion phmo: widest {y}, lowest {z}, {} polyhedra", retail.polyhedra.len());
     assert!(y > 1.0 && z > 0.2, "retail scorpion: {y} {z}");
     // The base's vehicles with wheel shapes: the scorpion, not the warthog.
     let d = def(b"vehi");
@@ -1124,6 +1125,15 @@ fn wheels_and_treads_are_solid_above_the_hull() {
         println!(
             "{name}: Halo 1 hull widest {hull_y} lowest {floor}, wheels widest {wheel_y}; built widest {y} lowest {z}; {:?}",
             rep.physics
+        );
+        // One piece per collision node at most: a node's cells are one
+        // enclosing piece, so the body meets the level as few convex
+        // agents as a retail vehicle's handful of shapes.
+        let nodes = coll.nodes.iter().filter(|n| !n.bsps.is_empty()).count();
+        assert!(
+            p.polyhedra.len() <= nodes,
+            "{name}: {} pieces for {nodes} collision nodes",
+            p.polyhedra.len()
         );
         // Nothing of the body below the hull's lowest point...
         assert!(

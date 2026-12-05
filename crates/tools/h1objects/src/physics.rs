@@ -442,6 +442,12 @@ pub fn enclosing(hulls: &[Hull]) -> Option<Hull> {
     hull(&planes)
 }
 
+/// `cells` as the one [`enclosing`] piece, or as they are when no piece
+/// encloses them (no corner).
+pub fn enclosed(cells: Vec<Hull>) -> Vec<Hull> {
+    enclosing(&cells).map_or(cells, |h| vec![h])
+}
+
 /// The radius of the sphere about the corners' box centre holding every
 /// corner of `pieces`, as [`crate::rebuild::physics_model`] writes a
 /// body's bounding sphere (`+0x14`).

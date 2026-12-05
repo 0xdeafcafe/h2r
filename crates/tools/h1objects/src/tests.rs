@@ -1200,6 +1200,29 @@ fn solid_cells_are_the_bsp_s_solid_space() {
     assert!(!inside(&e, [1.9, 1.9, 0.5]));
 }
 
+/// A vehicle's collision node becomes one piece (`Converter::built_physics`
+/// through `physics::enclosed`): the L's two cells as one convex piece
+/// that holds every corner and keeps the cells' floor, so the body touches
+/// the ground as one convex agent where the cells were two. No cell gives
+/// nothing to enclose and stays empty.
+#[test]
+fn a_vehicle_node_s_cells_become_one_enclosing_piece() {
+    let cells = crate::physics::solid_cells(&l_shape());
+    assert_eq!(cells.len(), 2);
+    let floor = |hs: &[crate::physics::Hull]| {
+        hs.iter().flat_map(|h| h.vertices.iter()).map(|v| v[2]).fold(f32::INFINITY, f32::min)
+    };
+    let one = crate::physics::enclosed(cells.clone());
+    assert_eq!(one.len(), 1);
+    for h in &cells {
+        for v in &h.vertices {
+            assert!(inside(&one[0], *v));
+        }
+    }
+    assert!((floor(&one) - floor(&cells)).abs() < 1e-4);
+    assert!(crate::physics::enclosed(Vec::new()).is_empty());
+}
+
 #[test]
 fn built_physics_model_round_trips_with_every_piece() {
     use crate::physics::{Hull, Transform};
