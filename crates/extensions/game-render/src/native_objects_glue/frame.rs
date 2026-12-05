@@ -157,9 +157,13 @@ impl Glue {
         mem: &dyn GuestMemory,
         handles: &[u32],
         lod: render_bridge::native_scene_lists::LodDetail,
+        records: &frame_scene::ObjectRecords,
         builder: &mut SceneBuilder,
     ) {
-        let owner = mem.u32(0x004c_1bd0).expect("one_frame: first-person owner");
+        // The view's globals, as the sim published them after the view's
+        // lighting step (`native_scene_lists::publish_records`).
+        let globals = &records.view;
+        let owner = globals.first_person_owner;
         // `render.object`'s page of this view (`render_bridge::object_ledger`).
         let view = builder.view().map(|v| v.key.to_string()).unwrap_or_default();
         // Every object handed in leaves a note: `noted` tracks which have
@@ -247,7 +251,7 @@ impl Glue {
         let mut seen = HashSet::new();
         for &handle in &drawn {
             let records =
-                match render_bridge::native_scene_lists::frame_models(mem, handle, lod, mounted, &section_parts) {
+                match render_bridge::native_scene_lists::frame_models(mem, globals, handle, lod, mounted, &section_parts) {
                     Ok(records) => records,
                     // No tick has built this pose yet (the first frames of a
                     // level, before a tick's end): a named gap, drawn when a
@@ -274,7 +278,7 @@ impl Glue {
                     }
                 };
             if records.is_empty() {
-                let why = render_bridge::native_scene_lists::why_no_records(mem, handle, lod);
+                let why = render_bridge::native_scene_lists::why_no_records(mem, globals, handle, lod);
                 note(handle, DrawNote::NoRecords(why.sentence()));
             }
             extracted.extend(
@@ -316,7 +320,7 @@ impl Glue {
         let mut slot = 0;
         let mut candidates = Vec::new();
         // The Halo 1 parts the walk handed over, for the family's stages.
-        let mut h1 = H1Draws::new(mem, builder.view().map(|v| v.camera.position));
+        let mut h1 = H1Draws::new(globals.time, builder.view().map(|v| v.camera.position));
         let h1_parts = Arc::clone(&models.h1);
         let h1_resident = h1_parts.lock().unwrap_or_else(|e| e.into_inner());
         for (object, model, sections) in &extracted {
@@ -529,7 +533,7 @@ impl Glue {
         let mut plan = ObjectPlanInputs {
             view: 0,
             instances: first_instance..end_instance,
-            time: native_render::layer_pass::render_time(&crate::native_world_glue::ReadMemory(mem)),
+            time: globals.time,
             // While the cinematic's reflection tint is set, a reflective
             // model draws from the variant built for it.
             tint: crate::h1_cinematics::reflection_tint(mem),
@@ -615,8 +619,7 @@ struct H1Draws {
 }
 
 impl H1Draws {
-    fn new(mem: &dyn GuestMemory, eye: Option<[f32; 3]>) -> Self {
-        let time = native_render::layer_pass::render_time(&crate::native_world_glue::ReadMemory(mem));
+    fn new(time: Option<f64>, eye: Option<[f32; 3]>) -> Self {
         Self { at: eye.zip(time.map(|t| t as f32)), opaque: Vec::new(), sorted: Vec::new() }
     }
 
