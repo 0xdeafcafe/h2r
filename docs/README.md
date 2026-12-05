@@ -71,6 +71,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [app-follow.md](apps/app/app-follow.md): app: `h2 play --follow` and `--watch`
 - [level-boot.md](apps/app/level-boot.md): `h2 play --level` / `H2_LEVEL`: start a campaign level or a local multiplayer game directly
 - [kernel-imports.md](runtime/kernel/kernel-imports.md): work list of every kernel import Halo 2 uses, with signatures
+- [scheduler.md](runtime/kernel/scheduler.md): kernel: the slice loop, the wake pass and its fixed wake order
 - [xapi.md](platform/xapi/xapi.md): which XAPI services are replaced (`crates/platform/xapi`) and which stay generated, native saves included
 - [xapi-saves.md](platform/xapi/xapi-saves.md): XAPI: generated and native saves, the N: volume
 - [xapi-inventory.md](platform/xapi/xapi-inventory.md): XAPI: runtime registration and the inventory of matched and inferred entries
