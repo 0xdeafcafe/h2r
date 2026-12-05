@@ -18,7 +18,7 @@
 //! the anchor node alone, drawn with a shader the converter names (the
 //! base's `mc_emblem`). It goes into each detail level's geometry of the
 //! permutation it was placed on. Design and evidence:
-//! `docs/tools/h1/objects/models.md`, "The emblem".
+//! `docs/tools/h1/objects/models-animation.md`, "The emblem".
 
 use crate::models::h1::{Model, Part, ShaderRef, Vertex, strip_triangles};
 use crate::models::mode::world_transforms;
