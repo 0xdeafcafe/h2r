@@ -472,6 +472,7 @@ impl PackageRewrite {
         source: &mut dyn Source,
     ) -> Result<Option<RebuiltOver>, String> {
         let name = name.to_ascii_lowercase();
+        let identity = source.identity();
         let shared = Shared::new(source);
         let original = Base::from(&shared);
         let base_len = original.len();
@@ -489,7 +490,7 @@ impl PackageRewrite {
             merge(&self.served, &name, record);
             return Ok(None);
         }
-        let base = self.base_id(&name, original)?;
+        let base = self.base_id(&name, original, identity.as_deref())?;
         // What the map takes. A read that found packages off for it remembers
         // them by the key over every package asked for. Otherwise the cache
         // under that key is tried first: a map built with a package refused
@@ -597,12 +598,29 @@ impl PackageRewrite {
 
     /// What names the base map in the keys. With a cache, the map's SHA-256:
     /// the cache outlives the process and the map can change between runs.
-    /// Without one (the browser), its name and length: the keys only name
-    /// the map within this process (`settled`), so hashing every byte of it,
-    /// tens to hundreds of megabytes on each open, buys nothing.
-    fn base_id(&self, name: &str, original: Base<'_>) -> Result<Sha256, String> {
-        if self.cache.is_some() {
-            return original.sha256().map_err(|e| format!("reading the map: {e}"));
+    /// A base whose source names its bytes (`identity`, a host file's path,
+    /// region, length, time and inode) is hashed once: the hash is kept
+    /// under the cache by that name (`base-ids/`), and a later process
+    /// reads it instead of the map. Without a cache (the browser), its name
+    /// and length: the keys only name the map within this process
+    /// (`settled`), so hashing every byte of it, tens to hundreds of
+    /// megabytes on each open, buys nothing.
+    pub(crate) fn base_id(&self, name: &str, original: Base<'_>, identity: Option<&str>) -> Result<Sha256, String> {
+        if let Some(cache) = &self.cache {
+            let kept = identity.map(|id| (id, cache.join(BASE_IDS_DIR).join(Sha256::of(id.as_bytes()).to_string())));
+            if let Some((id, file)) = &kept
+                && let Some(sha) = read_base_id(file, id)
+            {
+                return Ok(sha);
+            }
+            let sha = original.sha256().map_err(|e| format!("reading the map: {e}"))?;
+            if let Some((id, file)) = &kept {
+                let text = format!("{id}\n{sha}\n");
+                if let Err(e) = file.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| content::store::write_atomic(file, text.as_bytes())) {
+                    eprintln!("packages: could not keep the hash of {name}: {e}");
+                }
+            }
+            return Ok(sha);
         }
         let mut h = content::Hasher::default();
         h.update(b"H2 package base, uncached v1\0");
@@ -616,6 +634,18 @@ impl PackageRewrite {
             eprintln!("packages: {name} is served without its packages: {why}");
         }
     }
+}
+
+/// Where [`PackageRewrite`]'s cache keeps each base map's hash by its
+/// source's identity.
+const BASE_IDS_DIR: &str = "base-ids";
+
+/// The hash kept in `file` for the source named `identity`, if the file
+/// names that source.
+fn read_base_id(file: &Path, identity: &str) -> Option<Sha256> {
+    let text = std::fs::read_to_string(file).ok()?;
+    let (named, sha) = text.split_once('\n')?;
+    (named == identity).then(|| sha.trim().parse().ok())?
 }
 
 /// The packages of `packages` (load order) with an item for `target`,

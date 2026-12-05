@@ -146,6 +146,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [snapshots-state.md](runtime/snapshot/snapshots-state.md): machine snapshots: kernel and machine state, devices, the `state.*` wiring
 - [snapshots-quiescence.md](runtime/snapshot/snapshots-quiescence.md): machine snapshots: the quiescence probe
 - [cache-slots.md](runtime/cache-slots.md): the campaign cache-slot integration test
+- [cache-slots-host-copy.md](runtime/cache-slots-host-copy.md): the host's payload copy and N: kept across launches
 - [quest.md](apps/h2host/quest.md): design for Halo 2 running natively on the Meta Quest 3 (aarch64 Android, wgpu on OpenXR's Vulkan device, `H2_EMIT_TARGET=android`): build chain, risks, stages
 - [tvos.md](apps/h2host/tvos.md): building and deploying to Apple TV (`platform/tvos`, `H2_EMIT_TARGET=tvos`)
 - [windows.md](apps/app/windows.md): cross-building the runtime and the game module as a Windows DLL from a Mac (`x86_64-pc-windows-msvc`)

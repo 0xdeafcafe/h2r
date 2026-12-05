@@ -73,7 +73,7 @@ pub mod vr_grip;
 pub mod vr_record;
 pub use client::{CallError, Client, ConnectionShutdown};
 pub use endpoint::Endpoint;
-pub use load::{LoadParams, LoadRecord, LoadSegment, Loads, SetsMs};
+pub use load::{LaunchStep, LoadParams, LoadRecord, LoadSegment, Loads, SetsMs};
 pub use pad::{AtTick, Now, PAD_BUTTONS, PadParams, PadStep};
 pub use vr_record::{
     VrAimSample, VrAimSummary, VrRecordSaveParams, VrRecordStatus, VrRecordingInfo, VrRecordingsReply, VrReplayParams,

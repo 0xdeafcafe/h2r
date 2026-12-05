@@ -149,6 +149,19 @@ swap fails and clears caches and pending metadata after both swaps succeed.
 Cleanup of the old trees is best effort. A tree left aside stays outside
 the guest namespace for the next mount to sweep.
 
+`Vfs::format_cache_device(device)` is the format of N: at boot. With
+`Config::keep_cache_slots` it keeps the slot files whose recorded source
+(`Vfs::note_slot_source`) still has the same `Backend::identity`, through
+`Backend::format_keeping` (default: a plain format, nothing kept).
+`HostBackend::format_keeping` moves those files and their records into
+`.<root>-kept` beside the volume, formats, and moves them back
+([N: kept across launches](../cache-slots-host-copy.md#n-kept-across-launches)).
+`Backend::identity` names a file's bytes across processes without reading
+them: by default the `host_file` region with its file's length, time and
+inode; `RewriteBackend` adds its overlay's id. `content::patch::Source::identity`
+carries it to a rewrite, whose package cache keeps each base map's
+SHA-256 by it (`<data>/packages/cache/base-ids/`), so a base is hashed once.
+
 `Vfs::guard_writes(scratch)` guards every mounted volume's writes while a
 film plays, and `Vfs::end_guard` ends it. `HostBackend::guard_writes` first
 lands queued writes and pending write metadata, clones the data and metadata

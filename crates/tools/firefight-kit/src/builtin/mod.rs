@@ -27,7 +27,7 @@ pub mod zanzibar;
 
 pub use ensure::{
     DiscMaps, MAPS, Outcome, REFUSED, Report, Target, ensure, ensure_with, pending, pending_with,
-    refusal, refusal_line, targets,
+    refusal, refusal_line, targets, why_pending,
 };
 pub use report::layout_report;
 

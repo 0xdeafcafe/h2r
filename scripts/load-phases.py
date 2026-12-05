@@ -17,7 +17,13 @@ process's first frame-stats use, after the module loads):
 
 Widget frames are those with `native_ui_loading_frames` > 0;
 `level_boot`'s "loaded at present N" line names the level's start.
-docs/runtime/notes/2026-12-05-load-cpu-waits.md.
+
+From run.log's `launch:` line (`timeline::launch`, timed from `main`):
+
+- launch:    process start to the first game tick (the menu ticking);
+- each timed launch step, as `<step>=<seconds>`.
+
+See docs/runtime/notes/2026-12-05-load-cpu-waits.md.
 """
 
 import csv
@@ -36,14 +42,23 @@ def num(x):
 def phases(run: Path):
     rows = list(csv.DictReader(open(run / "frames.csv")))
     loaded = None
+    launch = {}
     log = run / "run.log"
     if log.exists():
-        m = re.search(r"loaded at present (\d+)", log.read_text(errors="replace"))
+        text = log.read_text(errors="replace")
+        m = re.search(r"loaded at present (\d+)", text)
         loaded = int(m.group(1)) if m else None
+        m = re.search(r"^launch: the game ticks at ([\d.]+) s(.*)$", text, re.M)
+        if m:
+            launch["launch_s"] = float(m.group(1))
+            for step in m.group(2).split("; "):
+                t = re.match(r"(.+?) ([\d.]+) s at [\d.]+ s$", step.strip())
+                if t:
+                    launch[t.group(1).replace(" ", "_")] = float(t.group(2))
     start = lambda r: num(r["end_ms"]) - num(r["total_us"]) / 1000
     widget = [i for i, r in enumerate(rows) if num(r.get("native_ui_loading_frames")) > 0]
     if not widget:
-        return {"run": run.name, "error": "no loading-widget frames"}
+        return {"run": run.name, "error": "no loading-widget frames", **launch}
     first = widget[0]
     # The widget's run of frames: until the first frame without it.
     last = first
@@ -70,6 +85,7 @@ def phases(run: Path):
         "activate_s": num(act["total_us"]) / 1e6,
         "menu_to_gameplay_s": (num(act["end_ms"]) - start(o)) / 1000,
         "loaded_at_present": loaded,
+        **launch,
     }
 
 

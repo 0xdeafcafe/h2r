@@ -45,7 +45,12 @@ pub fn start(disc: &Path, data: &Path) {
     if pending.is_empty() {
         return;
     }
-    eprintln!("firefight: preparing the kits for {}", pending.join(", "));
+    // Each with why it is built, so a kit built on every launch says so.
+    let why: Vec<String> = pending
+        .iter()
+        .map(|m| format!("{m} ({})", builtin::why_pending(&maps, m).unwrap_or_default()))
+        .collect();
+    eprintln!("firefight: preparing the kits for {} in {}", why.join(", "), maps.display());
     boot::lobby_start::kit_build_started();
     let disc = disc.to_owned();
     let tree = boot::store_status::root(data);
