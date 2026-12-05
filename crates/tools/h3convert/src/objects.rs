@@ -87,6 +87,11 @@ pub const PLATFORM: u32 = 1;
 /// man cannon's or lift's push) does not happen.
 pub const CRATE_STATIC: &str = "static: its Halo 3 physics (phantoms/push) is not converted";
 
+/// The loss of a crate whose collision model did not convert, placed as
+/// scenery that is seen but not touched.
+pub const CRATE_COLLISION_LEFT_OUT: &str =
+    "no collision: its collision model did not convert (named on the collision model), so it is placed as scenery";
+
 /// The loss of a crate with no collision model, placed as scenery that
 /// is seen and not touched ([`halo2_group`]).
 pub const CRATE_NO_COLLISION: &str =
@@ -767,6 +772,16 @@ pub fn convert_object<R: Read + Seek>(
                 },
             }
         }
+    };
+    // A crate whose collision model did not convert (its loss is named on
+    // the collision's key) has nothing to stand on: it is placed as
+    // scenery, seen but not touched.
+    let group: &[u8; 4] = if group == b"bloc" && coll.is_none() {
+        losses.retain(|(k, why)| !(*k == source && why == CRATE_STATIC));
+        losses.push((source.clone(), CRATE_COLLISION_LEFT_OUT.into()));
+        b"scen"
+    } else {
+        group
     };
     // A crate stands on a physics model built from its collision, at the
     // collision's path.

@@ -284,8 +284,9 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
         "jittery_holo_05",
     ] {
         let named = l.unmapped.iter().any(|(k, w)| {
-            (k.path.ends_with(name) && w.contains(h3convert::objects::CRATE_NO_COLLISION))
-                || w.contains(&format!("{name}.bloc: {}", h3convert::objects::CRATE_NO_COLLISION))
+            [h3convert::objects::CRATE_NO_COLLISION, h3convert::objects::CRATE_COLLISION_LEFT_OUT].iter().any(|loss| {
+                (k.path.ends_with(name) && w.contains(loss)) || w.contains(&format!("{name}.bloc: {loss}"))
+            })
         });
         assert!(named, "{name} is placed as scenery with its loss named: {:?}", l.unmapped);
     }
