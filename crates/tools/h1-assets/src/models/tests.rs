@@ -332,8 +332,14 @@ fn compare_animation(src: &h1::Animation, clip: &tags::anim_sample::AnimationCli
                 want.translation != [0.0; 3],
                 want.scale != 1.0,
             ];
-            let carried =
-                |c: usize| src.has(c, n) || src.kind == h1::AnimType::Base || non_identity[c];
+            // An overlay keeps only its animated channels (its default
+            // data is the rest pose, jmad::overlay_default_channels); a
+            // replacement also carries its non-identity defaults.
+            let carried = |c: usize| {
+                src.has(c, n)
+                    || src.kind == h1::AnimType::Base
+                    || (src.kind == h1::AnimType::Replacement && non_identity[c])
+            };
             assert_eq!(
                 [got.has_rotation, got.has_translation, got.has_scale],
                 [carried(0), carried(1), carried(2)]
@@ -766,6 +772,36 @@ fn synthetic_model_round_trips_through_the_h2_decoder() {
     assert!(d.max_weight < 3e-3, "{d:?}");
 }
 
+/// Markers an object adds (a vehicle's powered mass points) are written
+/// beside the model's own; one of a name the model has is not added.
+#[test]
+fn added_markers_are_written_beside_the_models_own() {
+    let (img, at) = synthetic_model();
+    let mut m = h1::Model::read(&img, at).unwrap();
+    let own = m.markers.clone();
+    let point = h1::Marker {
+        name: "tire_front_left".into(),
+        instances: vec![h1::MarkerInstance {
+            region: 0,
+            permutation: 0,
+            node: 0,
+            translation: [0.5, 0.25, -0.125],
+            rotation: [0.0, 0.0, 0.0, 1.0],
+        }],
+    };
+    let clash = h1::Marker {
+        name: own[0].name.clone(),
+        instances: Vec::new(),
+    };
+    m.add_markers(&[point.clone(), clash]);
+    assert_eq!(m.markers.len(), own.len() + 1);
+    assert_eq!(m.markers[..own.len()], own[..]);
+    assert_eq!(m.markers[own.len()], point);
+    let out = convert_model(&m, "thing", &ModelOptions::default()).unwrap();
+    let (bytes, ids) = build(vec![(out, "invented\\thing")]);
+    compare_model(&m, bytes, ids[0]);
+}
+
 /// A Halo 1 strip behind one repeat of its first index, read with Halo 2's
 /// parity, is the triangles Halo 1's parity reads, in order and wound
 /// alike: across degenerate joins, on a strip of either length parity, and
@@ -914,12 +950,49 @@ fn synthetic_graph_round_trips_through_the_h2_decoder() {
     let (img, at) = synthetic_graph();
     let g = h1::Graph::read(&img, at).unwrap();
     let (out, report) = jmad::convert_graph(&g, None).unwrap();
-    assert_eq!(report.carried_default_channels, 3);
+    assert_eq!(report.carried_default_channels, 0);
+    assert_eq!(report.dropped_overlay_defaults, 3);
     assert_eq!(report.names[0].1, "combat:rifle:move_front");
     assert_eq!(report.names[1].1, "combat:rifle:aim_still");
     let (bytes, ids) = build(vec![(out, "invented\\graph")]);
     for (name, e) in check_graph(&g, &[], bytes, ids[0]) {
         assert!(e[0] < 2e-4 && e[1] == 0.0 && e[2] == 0.0, "{name}: {e:?}");
+    }
+}
+
+/// A converted overlay changes only the channels Halo 1 animates in it:
+/// its default data (the rest pose on every retail overlay) added over a
+/// pose would move each undriven node by its rest transform again (the
+/// scorpion drawn apart in the air).
+#[test]
+fn an_overlay_leaves_its_undriven_channels_as_the_pose_has_them() {
+    let (img, at) = synthetic_graph();
+    let g = h1::Graph::read(&img, at).unwrap();
+    let overlay = &g.animations[1];
+    assert_eq!(overlay.kind, h1::AnimType::Overlay);
+    assert_eq!(jmad::overlay_default_channels(overlay, g.nodes.len()), 3);
+    let (out, _) = jmad::convert_graph(&g, None).unwrap();
+    let (bytes, ids) = build(vec![(out, "invented\\graph")]);
+    let mut map = Map::from_reader(Cursor::new(bytes.clone())).unwrap();
+    let graph = AnimationGraph::read(&mut map, ids[0]).unwrap();
+    let resource = graph.read_resource(0, &mut Raw(bytes)).unwrap();
+    let base = graph.clip_from_shared(0, &resource).unwrap().sample_frame(0).unwrap();
+    let clip = graph.clip_from_shared(1, &resource).unwrap();
+    for f in 0..clip.frame_count() {
+        let delta = clip.sample_frame(f).unwrap();
+        let mut pose = base.clone();
+        pose.add_overlay(&delta, 1.0).unwrap();
+        for (n, (got, under)) in pose.nodes.iter().zip(&base.nodes).enumerate() {
+            if !overlay.has(0, n) {
+                assert_eq!(got.rotation, under.rotation, "frame {f} node {n}");
+            }
+            if !overlay.has(1, n) {
+                assert_eq!(got.translation, under.translation, "frame {f} node {n}");
+            }
+            if !overlay.has(2, n) {
+                assert_eq!(got.scale, under.scale, "frame {f} node {n}");
+            }
+        }
     }
 }
 
@@ -1388,7 +1461,7 @@ fn real_graphs_round_trip() {
             std::array::from_fn(|k| w[k].max(e[k]))
         });
         println!(
-            "{path}: {} animations, {} frames; max error rotation {:.2e} rad, translation {:.2e}, scale {:.2e}; variants {}, root movement {}, carried overlay defaults {}, zero rotations {}",
+            "{path}: {} animations, {} frames; max error rotation {:.2e} rad, translation {:.2e}, scale {:.2e}; variants {}, root movement {}, replacement defaults carried {}, overlay defaults dropped {}, zero rotations {}",
             g.animations.len(),
             g.animations
                 .iter()
@@ -1400,6 +1473,7 @@ fn real_graphs_round_trip() {
             report.variants.len(),
             report.movement.len(),
             report.carried_default_channels,
+            report.dropped_overlay_defaults,
             report.zero_rotations
         );
         for (name, e) in errors.iter().take(4) {
@@ -1659,7 +1733,7 @@ fn retail_overlay_defaults_round_trip_on_all_23_maps() {
             };
             let (out, report) = jmad::convert_graph(&source, skeleton.as_deref())
                 .unwrap_or_else(|e| panic!("{}: {e}", context()));
-            defaults += report.carried_default_channels;
+            defaults += report.dropped_overlay_defaults;
             let (bytes, ids) = build(vec![(out, &tag.name)]);
             let mut built = Map::from_reader(Cursor::new(&bytes)).unwrap();
             let graph = AnimationGraph::read(&mut built, ids[0]).unwrap();

@@ -5,7 +5,7 @@
 //! |---|---|---|
 //! | `bitm` | `h1_assets::bitmaps::store::to_store` | `.bitm` |
 //! | `snd!`, `lsnd`, `snde` | `h1_assets::sounds::store` | `.snd!`, `.lsnd`, `.snde` |
-//! | `mode` | `h1_assets::models::store::model_to_store` | `.mode` |
+//! | `mode` | `h1_assets::models::store::model_to_store`, with the markers its objects add ([`Env::model_markers`]) | `.mode` |
 //! | `antr` | `h1_assets::models::store::graph_to_store` (a graph with no nodes of its own: the object stage, `h1objects::to_store`) | `.jmad` |
 //! | `sky ` | `h1_assets::sky::store::to_store` | `.sky ` |
 //! | `ustr`, `hmt ` | `h1_assets::text::store` | `.unic` |
@@ -17,6 +17,8 @@
 //! handles, and any conversion error, is recorded for the key
 //! ([`h1store::Store::record_error`]) and returned: a named error with the
 //! map, the group and the path, and no Halo 2 tag put in its place.
+
+use std::collections::HashMap;
 
 use h1_assets::sky::store::{SkyUse, used_by_skies};
 use h1_assets::store::{Ctx, Error, Result, Stored};
@@ -40,6 +42,13 @@ pub struct Env {
     /// The shader groups stored as they are
     /// ([`h1_shaders::NATIVE_GROUPS`]).
     pub native: Vec<ShaderGroup>,
+    /// The markers the map's objects add to their models, by the model's
+    /// Halo 1 tag: a vehicle's powered mass points, which its friction and
+    /// hover points and its graph's suspension name
+    /// (`h1objects::convert::vehicle_model_markers`, which the import
+    /// driver fills in: this crate does not see the objects). Empty from
+    /// [`Env::new`].
+    pub model_markers: HashMap<h1map::TagId, Vec<h1_assets::models::h1::Marker>>,
 }
 
 impl Env {
@@ -49,6 +58,7 @@ impl Env {
             templates,
             sky: used_by_skies(ctx)?,
             native: h1_shaders::NATIVE_GROUPS.to_vec(),
+            model_markers: HashMap::new(),
         })
     }
 }
@@ -106,6 +116,7 @@ fn convert(ctx: &mut Ctx<'_>, tag: &Tag, env: &Env) -> Result<Vec<Stored>> {
             tag,
             env.sky.models.contains(&tag.id),
             &h1_shaders::codes(&env.native),
+            env.model_markers.get(&tag.id).map_or(&[], Vec::as_slice),
         )?],
         "antr" => {
             // A graph with no nodes of its own takes its skeleton (and a

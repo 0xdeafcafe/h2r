@@ -13,11 +13,21 @@ use crate::store::{Ctx, Result, Stored, datum, shader_key};
 /// `sky` is the model of a sky ([`crate::sky::store::SkyUse`]): drawn as
 /// strips, with the edge-on triangles dropped. `native` are the shader
 /// group codes stored as they are: a material whose shader is of one names
-/// `halo1\<shader path>.<its group>` ([`shader_key`]).
-pub fn model_to_store(ctx: &mut Ctx<'_>, tag: &Tag, sky: bool, native: &[[u8; 4]]) -> Result<Stored> {
+/// `halo1\<shader path>.<its group>` ([`shader_key`]). `markers` are what
+/// the objects showing the model add to it (a vehicle's powered mass
+/// points, `h1objects::convert::vehicle_model_markers`), each kept unless
+/// the model has a marker of its name ([`h1::Model::add_markers`]).
+pub fn model_to_store(
+    ctx: &mut Ctx<'_>,
+    tag: &Tag,
+    sky: bool,
+    native: &[[u8; 4]],
+    markers: &[h1::Marker],
+) -> Result<Stored> {
     let key = ctx.key(tag, b"mode")?;
     let at = tag_address(ctx.map, tag, b"mode").map_err(|e| ctx.fail(tag, e))?;
     let mut model = h1::Model::read(ctx.map, at).map_err(|e| ctx.fail(tag, e))?;
+    model.add_markers(markers);
     let mut refs = Refs::new();
     let mut shaders = Vec::new();
     for s in &model.shaders {

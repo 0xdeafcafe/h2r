@@ -697,17 +697,138 @@ struct PoweredPoint {
     position: [f32; 3],
 }
 
-/// Adds a marker per powered point to a Halo 1 model before conversion:
-/// named as the point, on its node, one instance per permutation of the
-/// first region (D: so whichever permutation the object shows carries
-/// it), no rotation.
-fn add_point_markers(model: &mut h1_assets::models::h1::Model, points: &[PoweredPoint]) {
-    let perms = model.regions.first().map_or(1, |r| r.permutations.len().max(1));
-    for p in points {
-        if model.markers.iter().any(|m| m.name == p.point.marker) {
-            continue;
+/// Halo 1's powered mass points of `obj` on its model `model`
+/// ([`Converter::powered_points`]): each as a marker on the root node and a
+/// Halo 2 point.
+fn powered_points(
+    source: &H1Map,
+    obj: &h1::Object,
+    model: &h1_assets::models::h1::Model,
+) -> Result<Vec<PoweredPoint>> {
+    let Some(p) = obj.physics else {
+        return Ok(Vec::new());
+    };
+    let phys = h1::Physics::read(source, source.tag(p)?)?;
+    let coll = match obj.collision {
+        Some(c) => Some(h1::Collision::read(source, source.tag(c)?)?),
+        None => None,
+    };
+    let world = h1_assets::models::mode::world_transforms(
+        &model
+            .nodes
+            .iter()
+            .map(|n| (n.parent, n.rotation, n.translation))
+            .collect::<Vec<_>>(),
+    );
+    let mut out: Vec<PoweredPoint> = Vec::new();
+    for m in phys.mass_points.iter().filter(|m| m.powered_mass_point >= 0) {
+        let flags = phys
+            .powered_flags
+            .get(m.powered_mass_point as usize)
+            .copied();
+        if !matches!(flags, Some(1 | 0x40)) {
+            return Err(h1convert::Error::no_rebuild(
+                &source.header().name,
+                &source.tag(p)?.name,
+                format!(
+                    "mass point {} has unsupported powered group flags {flags:?}",
+                    m.name
+                ),
+            )
+            .into());
         }
-        model.markers.push(h1_assets::models::h1::Marker {
+        // Every point rides the root node, not its own. A wheel's or
+        // tread's node turns and rises with the spin and suspension
+        // animations, and a contact point that moves with it pushes
+        // the vehicle about. A hover point on any other node lifts
+        // nothing: the converted ghost's back point ("hull back
+        // seat", on its seat node) gave no lift at any strength, so
+        // the ghost rode nose up on its tail with a driver, and the
+        // same point moved live to node 0 at the same place held it
+        // level (game run, 2026-11-19). V: every friction and hover
+        // marker of every retail vehicle is on node 0
+        // (`tests/vehicle_rebuild_disc.rs`,
+        // `every_powered_point_rides_the_root_node`).
+        let node = 0;
+        // The region is unchanged by that: a gripping point's is the
+        // root node's collision region (as through version 92), any
+        // other point's its own node's.
+        let grips = flags == Some(h1::POWERED_GROUND_FRICTION);
+        let own = if grips {
+            0
+        } else if (m.model_node as usize) < model.nodes.len() && m.model_node >= 0 {
+            m.model_node
+        } else {
+            0
+        };
+        // The marker keeps no rotation, as the retail scorpion's
+        // treads (V), which drive this way. The retail warthog's
+        // wheels face out along their axles, but Halo 1's scorpion
+        // treads grip too, so one rule would turn them as well, and
+        // no game run has shown the turn helping the warthog (a live
+        // edit before it spawned left its path unchanged to the
+        // hundredth, as a phmo edit did, so the engine likely reads
+        // both at load).
+        let (r, t) = world
+            .get(node as usize)
+            .copied()
+            .unwrap_or(([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], [0.0; 3]));
+        let d: [f32; 3] = std::array::from_fn(|a| m.position[a] - t[a]);
+        // The inverse of a rotation is its transpose.
+        let local = std::array::from_fn(|a| (0..3).map(|k| r[k][a] * d[k]).sum());
+        let node_name = model.nodes.get(own as usize).map(|n| n.name.as_str());
+        let region = coll
+            .as_ref()
+            .and_then(|c| {
+                let n = c.nodes.iter().find(|n| Some(n.name.as_str()) == node_name)?;
+                c.regions.get(usize::try_from(n.region).ok()?)
+            })
+            .map(|r| crate::coll::sid_name(&r.name))
+            .unwrap_or_default();
+        let marker = crate::coll::sid_name(&m.name);
+        if out.iter().any(|p| p.point.marker == marker) {
+            return Err(h1convert::Error::no_rebuild(
+                &source.header().name,
+                &source.tag(p)?.name,
+                format!("duplicate powered mass point marker {marker}"),
+            )
+            .into());
+        }
+        let region_index = model
+            .regions
+            .iter()
+            .position(|r| !region.is_empty() && crate::coll::sid_name(&r.name) == region)
+            .map_or(-1, |i| i as i16);
+        out.push(PoweredPoint {
+            point: crate::rebuild::Point {
+                sphere: [m.position[0], m.position[1], m.position[2], m.radius],
+                hover: phys
+                    .powered_flags
+                    .get(m.powered_mass_point as usize)
+                    .is_some_and(|flags| *flags & (1 << 6) != 0),
+                marker,
+                region,
+                region_index,
+            },
+            node,
+            position: local,
+        });
+    }
+    Ok(out)
+}
+
+/// A marker per powered point, for a Halo 1 model before conversion
+/// ([`h1_assets::models::h1::Model::add_markers`]): named as the point, on
+/// its node, one instance per permutation of the first region (D: so
+/// whichever permutation the object shows carries it), no rotation.
+fn point_markers(
+    model: &h1_assets::models::h1::Model,
+    points: &[PoweredPoint],
+) -> Vec<h1_assets::models::h1::Marker> {
+    let perms = model.regions.first().map_or(1, |r| r.permutations.len().max(1));
+    points
+        .iter()
+        .map(|p| h1_assets::models::h1::Marker {
             name: p.point.marker.clone(),
             instances: (0..perms)
                 .map(|k| h1_assets::models::h1::MarkerInstance {
@@ -718,8 +839,70 @@ fn add_point_markers(model: &mut h1_assets::models::h1::Model, points: &[Powered
                     rotation: [0.0, 0.0, 0.0, 1.0],
                 })
                 .collect(),
-        });
+        })
+        .collect()
+}
+
+/// The markers each vehicle of `source` adds to its render model, by the
+/// model's Halo 1 tag: its powered mass points ([`point_markers`]), which
+/// its friction and hover points and its graph's suspension name.
+///
+/// The tag store converts a `mode` once, as an asset
+/// (`h1_assets::models::store::model_to_store`), apart from the object that
+/// shows it; the asset stage adds these so the stored model is the one
+/// [`Converter`] builds for the vehicle. A vehicle with a texture override
+/// shows a model of another name (`<model>_texture_<n>`), which the asset
+/// stage does not make, and a scripted prop is built as another group
+/// ([`scripted_props::replacement_group`]); neither adds anything here. A vehicle whose points do
+/// not convert is an error naming it; its own conversion fails the same
+/// way, so no stored tag shows its model without them.
+pub fn vehicle_model_markers(
+    source: &H1Map,
+) -> (
+    HashMap<h1map::TagId, Vec<h1_assets::models::h1::Marker>>,
+    Vec<Error>,
+) {
+    let mut out: HashMap<h1map::TagId, Vec<h1_assets::models::h1::Marker>> = HashMap::new();
+    let mut errors = Vec::new();
+    for tag in source
+        .tags()
+        .iter()
+        .filter(|t| {
+            t.group == h1map::Group::new(b"vehi")
+                && scripted_props::replacement_group(&t.name).is_none()
+        })
+    {
+        let markers = (|| -> Result<Option<(h1map::TagId, Vec<_>)>> {
+            let unit = Unit::read(source, tag)?;
+            let Some(mode) = unit.object.model else {
+                return Ok(None);
+            };
+            if unit.object.texture_override != 0 {
+                return Ok(None);
+            }
+            let (model, _) =
+                h1_assets::models::model_from_map(source, source.tag(mode)?, &ModelOptions::default())?;
+            let points = powered_points(source, &unit.object, &model)?;
+            Ok(Some((mode, point_markers(&model, &points))))
+        })();
+        match markers {
+            Ok(Some((mode, markers))) => {
+                let have = out.entry(mode).or_default();
+                for m in markers {
+                    if !have.iter().any(|h| h.name == m.name) {
+                        have.push(m);
+                    }
+                }
+            }
+            Ok(None) => {}
+            Err(e) => errors.push(Error::Invalid(format!(
+                "{}: vehi {}: powered mass point markers: {e}",
+                source.header().name,
+                tag.name
+            ))),
+        }
     }
+    (out, errors)
 }
 
 /// The `hlmt` field a rebuilt biped's converted dialogue goes in: the
@@ -1371,7 +1554,8 @@ impl<'a> Converter<'a> {
                 // its friction or hover points name (crate::rebuild::Point).
                 if h1::OBJECT_TYPES.get(obj.object_type as usize) == Some(&b"vehi") {
                     let points = self.powered_points(obj, &h1_model)?;
-                    add_point_markers(&mut h1_model, &points);
+                    let markers = point_markers(&h1_model, &points);
+                    h1_model.add_markers(&markers);
                 }
                 let mut shaders =
                     self.model_shaders(rep, &h1_model, rounds, obj.texture_override)?;
@@ -2772,116 +2956,7 @@ impl<'a> Converter<'a> {
         obj: &h1::Object,
         model: &h1_assets::models::h1::Model,
     ) -> Result<Vec<PoweredPoint>> {
-        let Some(p) = obj.physics else {
-            return Ok(Vec::new());
-        };
-        let phys = h1::Physics::read(self.h1, self.h1_tag(p)?)?;
-        let coll = match obj.collision {
-            Some(c) => Some(h1::Collision::read(self.h1, self.h1_tag(c)?)?),
-            None => None,
-        };
-        let world = h1_assets::models::mode::world_transforms(
-            &model
-                .nodes
-                .iter()
-                .map(|n| (n.parent, n.rotation, n.translation))
-                .collect::<Vec<_>>(),
-        );
-        let mut out: Vec<PoweredPoint> = Vec::new();
-        for m in phys.mass_points.iter().filter(|m| m.powered_mass_point >= 0) {
-            let flags = phys
-                .powered_flags
-                .get(m.powered_mass_point as usize)
-                .copied();
-            if !matches!(flags, Some(1 | 0x40)) {
-                return Err(h1convert::Error::no_rebuild(
-                    &self.h1.header().name,
-                    &self.h1_tag(p)?.name,
-                    format!(
-                        "mass point {} has unsupported powered group flags {flags:?}",
-                        m.name
-                    ),
-                )
-                .into());
-            }
-            // Every point rides the root node, not its own. A wheel's or
-            // tread's node turns and rises with the spin and suspension
-            // animations, and a contact point that moves with it pushes
-            // the vehicle about. A hover point on any other node lifts
-            // nothing: the converted ghost's back point ("hull back
-            // seat", on its seat node) gave no lift at any strength, so
-            // the ghost rode nose up on its tail with a driver, and the
-            // same point moved live to node 0 at the same place held it
-            // level (game run, 2026-11-19). V: every friction and hover
-            // marker of every retail vehicle is on node 0
-            // (`tests/vehicle_rebuild_disc.rs`,
-            // `every_powered_point_rides_the_root_node`).
-            let node = 0;
-            // The region is unchanged by that: a gripping point's is the
-            // root node's collision region (as through version 92), any
-            // other point's its own node's.
-            let grips = flags == Some(h1::POWERED_GROUND_FRICTION);
-            let own = if grips {
-                0
-            } else if (m.model_node as usize) < model.nodes.len() && m.model_node >= 0 {
-                m.model_node
-            } else {
-                0
-            };
-            // The marker keeps no rotation, as the retail scorpion's
-            // treads (V), which drive this way. The retail warthog's
-            // wheels face out along their axles, but Halo 1's scorpion
-            // treads grip too, so one rule would turn them as well, and
-            // no game run has shown the turn helping the warthog (a live
-            // edit before it spawned left its path unchanged to the
-            // hundredth, as a phmo edit did, so the engine likely reads
-            // both at load).
-            let (r, t) = world
-                .get(node as usize)
-                .copied()
-                .unwrap_or(([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], [0.0; 3]));
-            let d: [f32; 3] = std::array::from_fn(|a| m.position[a] - t[a]);
-            // The inverse of a rotation is its transpose.
-            let local = std::array::from_fn(|a| (0..3).map(|k| r[k][a] * d[k]).sum());
-            let node_name = model.nodes.get(own as usize).map(|n| n.name.as_str());
-            let region = coll
-                .as_ref()
-                .and_then(|c| {
-                    let n = c.nodes.iter().find(|n| Some(n.name.as_str()) == node_name)?;
-                    c.regions.get(usize::try_from(n.region).ok()?)
-                })
-                .map(|r| crate::coll::sid_name(&r.name))
-                .unwrap_or_default();
-            let marker = crate::coll::sid_name(&m.name);
-            if out.iter().any(|p| p.point.marker == marker) {
-                return Err(h1convert::Error::no_rebuild(
-                    &self.h1.header().name,
-                    &self.h1_tag(p)?.name,
-                    format!("duplicate powered mass point marker {marker}"),
-                )
-                .into());
-            }
-            let region_index = model
-                .regions
-                .iter()
-                .position(|r| !region.is_empty() && crate::coll::sid_name(&r.name) == region)
-                .map_or(-1, |i| i as i16);
-            out.push(PoweredPoint {
-                point: crate::rebuild::Point {
-                    sphere: [m.position[0], m.position[1], m.position[2], m.radius],
-                    hover: phys
-                        .powered_flags
-                        .get(m.powered_mass_point as usize)
-                        .is_some_and(|flags| *flags & (1 << 6) != 0),
-                    marker,
-                    region,
-                    region_index,
-                },
-                node,
-                position: local,
-            });
-        }
-        Ok(out)
+        powered_points(self.h1, obj, model)
     }
 
     /// The Halo 2 biped a Halo 1 biped takes its references from: the
