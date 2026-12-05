@@ -537,7 +537,7 @@ fn an_invented_structure_goes_to_store_tags() {
 // ---------------------------------------------------------------------------
 // The owner's disc.
 
-fn iso_path() -> Option<std::path::PathBuf> {
+pub(crate) fn iso_path() -> Option<std::path::PathBuf> {
     if let Ok(p) = std::env::var("H3_ISO") {
         return Some(p.into());
     }
@@ -550,7 +550,7 @@ fn iso_path() -> Option<std::path::PathBuf> {
     .find(|p| p.exists())
 }
 
-fn guardian() -> Option<structure::Converted> {
+pub(crate) fn guardian() -> Option<structure::Converted> {
     guardian_with_tags().map(|(c, _)| c)
 }
 

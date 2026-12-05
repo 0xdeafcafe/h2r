@@ -87,7 +87,7 @@ The native `shader` family fuses the two into one forward pass per option set (t
 | Need | Families | Source |
 |---|---|---|
 | Albedo pass: albedo and normal targets | `rmsh`, `rmtr`, `rmhg` | the albedo entry point of each option set on the level |
-| SH lightmap lighting (8 + 2 slice arrays, compression constants) | `rmsh`, `rmtr` | static_per_pixel; the lightmap bundle of [gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-lightmaps.md) |
+| SH lightmap lighting (8 + 2 slice arrays, compression constants) | `rmsh`, `rmtr` | static_per_pixel, decoded in [lighting.md](lighting.md); the bundle's evaluator ([gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-lightmaps.md), "The evaluator") |
 | Per-object SH (10 constants + dominant light) | objects, instances | static_sh |
 | Two-lobe Phong, Fresnel, area specular | `rmsh` (56 level materials), `rmtr` diffuse_plus_specular | static_per_pixel |
 | Dynamic cube maps, blend, roughness LOD | `rmsh` dynamic (53) | static_per_pixel |
@@ -112,4 +112,3 @@ The native `shader` family fuses the two into one forward pass per option set (t
 - The string-id set table is from Assembly's retail description; only Guardian's names were checked.
 - Which decal materials the level places (`decs` is not typed).
 - The two interpolators the lighting pass multiplies and adds are read as fog from their use, not from the vertex shader.
-- The SH slice layout of `lightprobe_texture_array` (coefficient order and packing): the next step, against [gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-lightmaps.md).

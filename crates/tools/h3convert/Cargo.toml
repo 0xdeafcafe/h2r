@@ -1,6 +1,6 @@
 [package]
 name = "h3convert"
-description = "Halo 3 (Xbox 360) tags converted to Halo 2 tags for the tag store: the structure BSP's render geometry and collision"
+description = "Halo 3 (Xbox 360) tags converted to Halo 2 tags for the tag store: the structure BSP's render geometry and collision, and its lighting as a lightmap bundle"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -17,6 +17,12 @@ map.workspace = true
 mopp = { path = "../../formats/mopp" }
 tags.workspace = true
 thiserror.workspace = true
+# The lightmap bundle a BSP's lighting is written into (lighting.rs).
+content.workspace = true
+
+[dev-dependencies]
+# The false-colour page of the lighting disc test.
+png.workspace = true
 
 [lints]
 workspace = true

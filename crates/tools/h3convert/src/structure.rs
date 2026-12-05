@@ -228,12 +228,12 @@ pub struct Converted {
     pub flipped: bool,
 }
 
-fn int(s: &Struct, name: &str) -> Result<i64> {
+pub(crate) fn int(s: &Struct, name: &str) -> Result<i64> {
     s.int(name)
         .ok_or_else(|| invalid(format!("{} has no {name}", s.def.name)))
 }
 
-fn block<'a>(s: &'a Struct, name: &str) -> Result<&'a [Struct]> {
+pub(crate) fn block<'a>(s: &'a Struct, name: &str) -> Result<&'a [Struct]> {
     s.block(name)
         .ok_or_else(|| invalid(format!("{} has no block {name}", s.def.name)))
 }
@@ -245,7 +245,7 @@ fn floats<const N: usize>(s: &Struct, name: &str) -> Result<[f32; N]> {
 }
 
 /// The resource the datum `field` of `owner` names, checked to be owned by it.
-fn resource_of(zone: &Zone, owner: H3Id, datum: u32, what: &str) -> Result<usize> {
+pub(crate) fn resource_of(zone: &Zone, owner: H3Id, datum: u32, what: &str) -> Result<usize> {
     let index = (datum & 0xffff) as usize;
     let e = zone.resources.get(index).ok_or_else(|| {
         invalid(format!(

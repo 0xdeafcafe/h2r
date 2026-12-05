@@ -1,7 +1,7 @@
 # GPU lightmaps: a bake of our own, and lights you can edit
 
 Status: Design. Slice 1 (Rays) is built and its ray rate is not yet measured: run `h2 lighting rays` on the M1 Max ("The tracer"). Slice 2 is started: steps 2 (Receivers) and 4 (Sun) of "The bake" are built and tested on invented levels; the rest of slices 2 to 8 is not built. The CPU transport, solve, fit and fill it reuses are built and not yet run on the owner's disc ([live-gi.md](live-gi.md), slice G1).
-Code: `crates/tools/light-bake` (`bvh.rs`, `flat.rs` the storage buffers, `mask.rs` the alpha test, `gpu.rs` and `trace.wgsl` the compute tracer, `rays.rs`, `rooms.rs` the invented levels, `receivers.rs` and `receivers.wgsl` the lightmap-space raster and its CPU reference, `sun.rs` the sun's visibility, `paths.rs` the paths, `accumulate.rs` the sums, and the CPU core `transport.rs`, `solve.rs`, `fit.rs`, `cache.rs`), `crates/apps/cmd-live/src/lighting/gi/rays.rs` (the bench). Planned: the compute passes in `crates/tools/light-bake`, `crates/formats/content/src/lightmap.rs` (the bundle), `crates/extensions/game-render/src/relight.rs` (the loader), `crates/formats/shaders/src/psh/wgsl.rs` (the layer-3 arm) and `crates/apps/studio/src/api/lighting.rs`. `crates/formats/content/src/lightmap_bundle.rs` (the `.h2lm` writer and reader).
+Code: `crates/tools/light-bake` (`bvh.rs`, `flat.rs` the storage buffers, `mask.rs` the alpha test, `gpu.rs` and `trace.wgsl` the compute tracer, `rays.rs`, `rooms.rs` the invented levels, `receivers.rs` and `receivers.wgsl` the lightmap-space raster and its CPU reference, `sun.rs` the sun's visibility, `paths.rs` the paths, `accumulate.rs` the sums, and the CPU core `transport.rs`, `solve.rs`, `fit.rs`, `cache.rs`), `crates/apps/cmd-live/src/lighting/gi/rays.rs` (the bench). Planned: the compute passes in `crates/tools/light-bake`, `crates/formats/content/src/lightmap.rs` (the bundle), `crates/extensions/game-render/src/relight.rs` (the loader), `crates/formats/shaders/src/psh/wgsl.rs` (the layer-3 arm) and `crates/apps/studio/src/api/lighting.rs`. `crates/formats/content/src/lightmap_bundle.rs` (the `.h2lm` writer and reader, both bases), `crates/formats/content/src/lightmap_bundle/irradiance.rs` and `shaders::psh::LIGHTMAP_WGSL` (the evaluator, `crates/formats/shaders/tests/lightmap.rs`).
 Switch: none built. The design adds a Lightmaps row to the Graphics page ([graphics-options.md](../post/graphics-options.md)).
 
 A bake that runs on the GPU in seconds and writes a new set of lightmaps
@@ -80,8 +80,20 @@ bundle keeps what makes a page findable and replaces what it stores:
 | `ambient` | `Rgb9e5Ufloat` | irradiance on the flat normal from everything but the suns' direct light: sky, every bounce, glow, baked fixtures, the fill | 4 |
 | `red`, `green`, `blue` | `Rgba8Snorm` x 3 | that channel's linear SH over its `ambient`, in the texel's tangent frame; `w` spare | 12 |
 | `sun n`, one per sky light that lights the BSP | `Rgba8Snorm` | `xyz` the direction to the sun in the tangent frame, `w` its baked visibility `V` | 4 |
-| vertex streams | the retail streams' formats (`2e`, `2f`, `30`) | colour and one luminance-weighted vector for geometry lit per vertex, plus `V` per vertex | |
-| manifest | text | map and structure checksums, BSP, state hash, tier, each sun's sky and light index, digests | |
+| vertex streams, `v<n>.<layer>` | the page layers' formats, one texel a vertex in the mesh's vertex order | the same layers for geometry lit per vertex; the loader turns them into what the pass reads | as the layers |
+| manifest | text | basis, map and structure checksums, BSP, state hash, tier, each sun's sky and light index, the pages, streams and charts, digests | |
+
+A bundle is in one of two bases (`content::lightmap_bundle::Basis`); the
+table above is Halo 2's. A Halo 3 import ([lighting.md](../../../tools/h3/lighting.md))
+keeps Halo 3's own:
+
+| | `halo2` | `halo3` |
+|---|---|---|
+| Layers | `ambient`, `red`, `green`, `blue`, `sun<n>` | `sh0` to `sh3`, `Rgba16Float`: linear SH coefficient `k` of red, green, blue in `rgb`; the dominant light's red, green, blue in `w` of `sh0` to `sh2` |
+| Normal's frame | tangent | world |
+| Suns | their own layers | folded into the SH; none listed |
+| Charts | the retail charts, by the cluster's lightmap page | `charts`: each cluster or instance names a page (its lightmap coordinates address the whole page) or a vertex stream |
+| Bytes a texel | 16 + 4 a sun | 32 |
 
 - **Tangent space.** A vector is stored in the frame the vertex program
   already interpolates, so the pixel program needs no new varying and the
@@ -97,13 +109,15 @@ bundle keeps what makes a page findable and replaces what it stores:
   BSP's `transport.h2gi`. Both hold pixels derived from the owner's disc
   and stay out of Git and out of packages.
 - **Built.** `content::lightmap_bundle` (`crates/formats/content/src/lightmap_bundle.rs`)
-  writes and reads the file: the magic `H2LM`, a version, the manifest as
-  TOML (checksums, BSP, state hash, tier, scale 1, 2 or 4, each sun's sky,
-  light and direction, and every layer's name, size and SHA-256), then the
-  layer blobs. `Bundle::read` refuses a wrong magic, version, size or digest,
-  each with its own `BundleError`. `rgb9e5_pack` and `snorm8_pack` store the
-  layers; `path_for` gives the file's path. The vertex streams are not in it
-  yet.
+  writes and reads the file: the magic `H2LM`, version 2, the manifest as
+  TOML (basis, checksums, BSP, state hash, tier, scale 1, 2 or 4, each sun's
+  sky, light and direction, the pages, vertex streams and charts, and every
+  layer's name, size and SHA-256), then the layer blobs: pages first, then
+  streams. `Bundle::read` refuses a wrong magic, version, size or digest,
+  each with its own `BundleError`, and a bundle mixing the bases or a chart
+  naming a page or stream it lacks. `Bundle::halo2` builds a Halo 2 bundle;
+  `rgb9e5_pack`, `snorm8_pack` and `f16_pack` store the layers;
+  `HALO2_VECTOR_SCALE` is `s`; `path_for` gives the file's path.
 
 ### What layer 3 draws
 
@@ -130,6 +144,25 @@ Objects keep the game's lighting inputs
 ([native-objects.md](../objects/native-objects.md), "Object lighting"): the
 query under an object samples the bundle's `ambient` and sun layers
 instead of the retail page.
+
+### The evaluator
+
+The arm's lighting is one WGSL function for both bases,
+`xps_lightmap_irradiance` in `shaders::psh::LIGHTMAP_WGSL` (beside
+`SUN_WGSL` in `crates/formats/shaders/src/psh/wgsl.rs`). The arm samples
+a texel's four layers and passes them with the unit normal; the function
+returns irradiance `E`.
+
+| `basis` | `t0`, `t1`, `t2`, `t3` | `n` | `E` |
+|---|---|---|---|
+| 0, Halo 2 | `ambient`, `red`, `green`, `blue` | tangent frame | `light_c(n)` above, one sun (`xps_lightmap_sun` adds more) |
+| 1, Halo 3 | `sh0` to `sh3` | world | Halo 3's `static_per_pixel` diffuse light times pi ([lighting.md](../../../tools/h3/lighting.md)) |
+
+A Halo 2 pass puts `E` where it read the lightmap colour; a Halo 3 family
+divides by pi, as Halo 3's shader does. The CPU reference is
+`content::lightmap_bundle::irradiance(bundle, texel, normal, sun_colours)`
+(`Sample::irradiance`); `crates/formats/shaders/tests/lightmap.rs` runs
+the WGSL on the GPU against it for both bases. Not yet called by any pass.
 
 ## The bake
 
