@@ -436,6 +436,9 @@ fn compile_with_sun(
     // march misses ([`planar_scope`]).
     let _planar = planar_scope(planar_stages(&look.textures));
     let t = translate_program(&parts, psh::translate, Unsupplied::UnusedDiffuse)?;
+    if let Some(found) = &t.arm_bump {
+        note_arm_bump(look, found);
+    }
     if sun_stage.is_some() && !t.wgsl.contains("xps_sun_lit(xps_frag") {
         return Err("the lightmap stage is not a plain projective fetch, which the live sun replaces".into());
     }
@@ -1336,6 +1339,9 @@ pub(crate) struct Translated {
     pub inputs: u16,
     pub def: PixelShaderDef,
     pub pixel_options: PixelOptions,
+    /// With the layer-3 arm: its bump stage, or why the pass lights the
+    /// flat normal ([`psh::bump_dot`]). `None` without the arm.
+    pub arm_bump: Option<Result<u8, String>>,
 }
 
 /// The vertex program and pixel shader through `shaders`, and the uniforms
@@ -1413,7 +1419,8 @@ fn translate_program(
         sharp_shadow: p.sharp_shadow,
         // Under [`bundle_scope`] the lit stage draws the bundle instead.
         sun_stage: if BUNDLE.get() { None } else { p.sun_stage },
-        lightmap_arm: if BUNDLE.get() { p.sun_stage.map(|stage| psh::LightmapArm { stage, bump: None }) } else { None },
+        // Its bump and dot are found below, once the stages' signs are known.
+        lightmap_arm: if BUNDLE.get() { p.sun_stage.map(|stage| psh::LightmapArm { stage, bump: None, dot: None }) } else { None },
         sun_receive: p.sun_receive,
         local_shadow: LOCAL.get(),
         // A pass compiled in a marching layer ([`march_scope`]) marches
@@ -1446,6 +1453,18 @@ fn translate_program(
             options.border[n] = border_axes(s);
         }
     }
+    // The arm lights the bump normal where the pass's bump term is a
+    // replaceable dot with the lighting vector, else the flat normal.
+    let arm_bump = match options.lightmap_arm {
+        Some(arm) => {
+            let found = arm_bump_dot(&program, &def, p, &options, arm.stage);
+            if let Ok(f) = &found {
+                options.lightmap_arm = Some(psh::LightmapArm { bump: Some(f.bump), dot: Some(f.dot), ..arm });
+            }
+            Some(found.map(|f| f.bump))
+        }
+        None => None,
+    };
     let ps = translate_pixel(&def, &options);
     if !ps.warnings.is_empty() {
         return Err(format!("pixel shader: {}", ps.warnings.join("; ")));
@@ -1518,7 +1537,102 @@ fn translate_program(
         inputs,
         def,
         pixel_options: options,
+        arm_bump,
     })
+}
+
+/// Each pass family (`spas` tag and implementation) the layer-3 arm has
+/// compiled, and whether it lit the bump normal.
+static ARM_FAMILIES: std::sync::Mutex<std::collections::BTreeMap<(u32, usize), bool>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// Logs once per pass family whether the arm lights its bump normal
+/// ([`Translated::arm_bump`]), with the running count.
+fn note_arm_bump(look: &PassLook, found: &Result<u8, String>) {
+    let (bumped, total) = {
+        let mut all = ARM_FAMILIES.lock().unwrap_or_else(|e| e.into_inner());
+        if all.insert((look.pass.0, look.implementation), found.is_ok()).is_some() {
+            return;
+        }
+        (all.values().filter(|b| **b).count(), all.len())
+    };
+    let family = format!("pass {:#010x} implementation {}", look.pass.0, look.implementation);
+    match found {
+        Ok(stage) => logging::info!(
+            target: "native_render",
+            "lightmap arm: {family}: the bump at stage {stage} is lit at its normal ({bumped} of {total} pass families)"
+        ),
+        Err(why) => logging::info!(
+            target: "native_render",
+            "lightmap arm: {family}: lit on the flat normal, {why} ({bumped} of {total} pass families take the bump)"
+        ),
+    }
+}
+
+/// How many pass families the layer-3 arm has compiled this run, and how
+/// many of them light the bump normal: `(bumped, total)`.
+pub fn arm_bump_families() -> (usize, usize) {
+    let all = ARM_FAMILIES.lock().unwrap_or_else(|e| e.into_inner());
+    (all.values().filter(|b| **b).count(), all.len())
+}
+
+/// The world vertex's lighting vector register ([`INPUTS`]: `v5`).
+pub const LIGHTING_VECTOR_INPUT: u8 = 5;
+
+/// The pixel registers a world program carries the lighting vector `v5` in
+/// (docs/rewrites/native-render/lighting/gpu-lightmaps.md, "What layer 3
+/// draws"): the colours (`oD0`/`oB0` as `v0`, `oD1`/`oB1` as `v1`) and the
+/// pass-through coordinates (`oT<k>` of a `passthru` stage) its value
+/// reaches.
+pub(crate) fn lighting_vector_registers(
+    program: &vsh::Program,
+    provided_inputs: u16,
+    def: &PixelShaderDef,
+) -> Result<Vec<psh::Reg>, String> {
+    if provided_inputs != INPUT_MASK {
+        return Err("not a world vertex".into());
+    }
+    let from_vector = |r: vsh::SrcReg| matches!(r, vsh::SrcReg::Input(LIGHTING_VECTOR_INPUT)).then_some(LIGHTING_VECTOR_INPUT);
+    if live_source_read(program, from_vector, |_| true).is_some() {
+        return Err("the lighting vector reaches the position, an address or a constant".into());
+    }
+    let reaches = |out: &[vsh::OutReg]| live_source_read(program, from_vector, |o| !out.contains(&o)).is_some();
+    let modes = def.decode().texture_modes;
+    let mut regs = Vec::new();
+    if reaches(&[vsh::OutReg::D0, vsh::OutReg::B0]) {
+        regs.push(psh::Reg::V0);
+    }
+    if reaches(&[vsh::OutReg::D1, vsh::OutReg::B1]) {
+        regs.push(psh::Reg::V1);
+    }
+    for k in 0..4u8 {
+        if modes[usize::from(k)] == psh::TexMode::Passthru && reaches(&[vsh::OutReg::T(k)]) {
+            regs.push(psh::Reg::T(k));
+        }
+    }
+    if regs.is_empty() {
+        return Err("no interpolant carries the lighting vector".into());
+    }
+    Ok(regs)
+}
+
+/// [`psh::bump_dot`] for a pass compiled with the arm at `stage`: its
+/// bump stage must be bound as a 2D texture.
+fn arm_bump_dot(
+    program: &vsh::Program,
+    def: &PixelShaderDef,
+    p: &PassParts<'_>,
+    options: &PixelOptions,
+    stage: u8,
+) -> Result<psh::BumpDot, String> {
+    let vector = lighting_vector_registers(program, p.provided_inputs, def)?;
+    let rgb = psh::bits::SIGN_R | psh::bits::SIGN_G | psh::bits::SIGN_B;
+    let signed = (0..4).filter(|&n| options.color_sign[n] & rgb == rgb).fold(0u8, |m, n| m | (1 << n));
+    let found = psh::bump_dot(def, stage, &vector, signed)?;
+    if p.dims[usize::from(found.bump)] != Some(TextureDim::D2) {
+        return Err(format!("the bump stage {} is not bound as a 2D texture", found.bump));
+    }
+    Ok(found)
 }
 
 /// A linked stereo program's fragment as two entry points

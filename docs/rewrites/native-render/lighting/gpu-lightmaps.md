@@ -1,7 +1,7 @@
 # GPU lightmaps: a bake of our own, and lights you can edit
 
-Status: Design. Slice 1 (Rays) is built and its ray rate is not yet measured: run `h2 lighting rays` on the M1 Max ("The tracer"). Slice 2 is built on the CPU and the GPU tracer: steps 2 (Receivers), 4 (Sun), 5 (Paths), 6 (Accumulate) and 7 (Finish) of "The bake" run end to end as `light_bake::bake_bsp`, and `h2 lighting lightmaps` writes a BSP's `.h2lm` bundle; step 3 runs as the CPU transport, solve, fit and fill ([live-gi.md](live-gi.md), slice G1). Slice 3 is partly built: the loader, the layer-3 arm under Retail, Vibey and Dynamic and the Lightmaps row are built and tested on an invented wall; the bump normal, vertex streams, the object query and the `render.capture` pairs on three levels are not. Slices 4 to 8 are not built, and no disc BSP has been baked or timed.
-Code: `crates/tools/light-bake` (`bvh.rs`, `flat.rs` the storage buffers, `mask.rs` the alpha test, `gpu.rs` and `trace.wgsl` the compute tracer, `rays.rs`, `rooms.rs` the invented levels, `receivers.rs` and `receivers.wgsl` the lightmap-space raster and its CPU reference, `sun.rs` the sun's visibility, `paths.rs` the paths, `accumulate.rs` the sums, and the CPU core `transport.rs`, `solve.rs`, `fit.rs`, `cache.rs`), `crates/apps/cmd-live/src/lighting/gi/rays.rs` (the bench). `crates/formats/content/src/lightmap_bundle.rs` (the `.h2lm` writer and reader, both bases), `crates/formats/content/src/lightmap_bundle/irradiance.rs` and `shaders::psh::LIGHTMAP_WGSL` (the evaluator, `crates/formats/shaders/tests/lightmap.rs`). Layer 3: `crates/extensions/game-render/src/relight.rs` (`load_bundle`, the loader), `crates/extensions/game-render/src/native_world_glue.rs` (its order at BSP load), `shaders::psh::PixelOptions::lightmap_arm` in `crates/formats/shaders/src/psh/wgsl.rs` (the arm, `crates/formats/shaders/tests/lightmap_arm.rs`), `crates/rewrites/native-render/src/bundle_world.rs` (the layers on the GPU), `program::bundle_scope` and `program::ProgramSet::install_bundle` in `crates/rewrites/native-render/src/program.rs`, the Lightmaps row in `crates/rewrites/native-render/src/options.rs` and `crates/extensions/game-core/src/graphics_options.rs`. Planned: the compute passes in `crates/tools/light-bake` and `crates/apps/studio/src/api/lighting.rs`.
+Status: Design. Slice 1 (Rays) is built and its ray rate is not yet measured: run `h2 lighting rays` on the M1 Max ("The tracer"). Slice 2 is built on the CPU and the GPU tracer: steps 2 (Receivers), 4 (Sun), 5 (Paths), 6 (Accumulate) and 7 (Finish) of "The bake" run end to end as `light_bake::bake_bsp`, and `h2 lighting lightmaps` writes a BSP's `.h2lm` bundle; step 3 runs as the CPU transport, solve, fit and fill ([live-gi.md](live-gi.md), slice G1). Slice 3 is partly built: the loader, the layer-3 arm under Retail, Vibey and Dynamic, the bump normal per pass, the object query and the Lightmaps row are built and tested on invented passes, walls and bundles; vertex streams and the `render.capture` pairs on three levels are not, and which disc passes take the bump has not been counted on a run. Slices 4 to 8 are not built, and no disc BSP has been baked or timed.
+Code: `crates/tools/light-bake` (`bvh.rs`, `flat.rs` the storage buffers, `mask.rs` the alpha test, `gpu.rs` and `trace.wgsl` the compute tracer, `rays.rs`, `rooms.rs` the invented levels, `receivers.rs` and `receivers.wgsl` the lightmap-space raster and its CPU reference, `sun.rs` the sun's visibility, `paths.rs` the paths, `accumulate.rs` the sums, and the CPU core `transport.rs`, `solve.rs`, `fit.rs`, `cache.rs`), `crates/apps/cmd-live/src/lighting/gi/rays.rs` (the bench). `crates/formats/content/src/lightmap_bundle.rs` (the `.h2lm` writer and reader, both bases), `crates/formats/content/src/lightmap_bundle/irradiance.rs` and `shaders::psh::LIGHTMAP_WGSL` (the evaluator, `crates/formats/shaders/tests/lightmap.rs`). Layer 3: `crates/extensions/game-render/src/relight.rs` (`load_bundle`, the loader), `crates/extensions/game-render/src/native_world_glue.rs` (its order at BSP load), `shaders::psh::PixelOptions::lightmap_arm` in `crates/formats/shaders/src/psh/wgsl.rs` (the arm, `crates/formats/shaders/tests/lightmap_arm.rs`), `crates/rewrites/native-render/src/bundle_world.rs` (the layers on the GPU), `program::bundle_scope`, `program::ProgramSet::install_bundle` and `program::lighting_vector_registers` in `crates/rewrites/native-render/src/program.rs`, `shaders::psh::bump_dot` in `crates/formats/shaders/src/psh/arm.rs` (the bump per pass), `engine::sim_lightmap::bundle` in `crates/rewrites/engine/src/sim_lightmap/bundle.rs` and `relight::ObjectLight` (the object query), the Lightmaps row in `crates/rewrites/native-render/src/options.rs` and `crates/extensions/game-core/src/graphics_options.rs`. Planned: the compute passes in `crates/tools/light-bake` and `crates/apps/studio/src/api/lighting.rs`.
 Switch: the Lightmaps row, `graphics.lightmaps` (`H2_LIGHTMAPS`: `retail`, `rebaked`; [graphics-options.md](../post/graphics-options.md)).
 
 A bake that runs on the GPU in seconds and writes a new set of lightmaps
@@ -140,13 +140,18 @@ pass sampled the lightmap: it samples the page's `ambient`, `red`,
 the lightmap stage's sampler and calls `xps_lightmap_irradiance`. The
 page's alpha stays the retail page's.
 
-`LightmapArm::bump` names an
-earlier stage whose texel is the bump normal; the world's passes give
-none yet, so every pass takes `light(z)`, which is what a retail lightmap
-colour is. Which of the 147 passes replace their dot of the bump map with
-the vertex lighting vector by `light(n)` is not read yet (**S**). With
-`shade = sun.w` Dynamic draws the Retail image exactly, so the closure
-rule of dynamic-lighting.md holds by construction and needs no fit.
+A retail pass lights its bump as a factor on the lightmap colour: one combiner dots the bump texel with the tangent-space lighting vector (stream `30`, which the vertex program turns into the tangent frame and writes to an interpolant), and the product chain multiplies the lightmap by it. Where that dot is replaceable the arm takes the bump: `LightmapArm::bump` names the bump stage, whose texel is `n` in the tangent frame (the bundle's vectors' frame), and `LightmapArm::dot` the combiner output, which is 1 where the bundle draws and retail's dot where the page draws. So `page * dot(b, L)` becomes `light(n)`. Elsewhere the pass takes `light(z)`, which is what a retail lightmap colour is.
+
+`program::lighting_vector_registers` finds the interpolants `v5` (the world vertex's lighting vector) reaches; `psh::bump_dot` then decides:
+
+| The pass | Arm |
+|---|---|
+| One RGB dot of `t<b>` (a plain 2D fetch before the lightmap, bound 2D) with a lighting vector register, the bump read `expand_normal` (unsigned) or `signed_identity` (signed), the dot's register read only as an unmapped factor of products that meet the lightmap's before the colour | `light(n)`, the dot 1 |
+| No such dot, or two | `light(z)` |
+| The dot summed, muxed, biased, dotted again, copied to alpha, read as blue, read with an expand, the final combiner's blend or `D` | `light(z)` |
+| The dot's product never meets the lightmap, or meets it twice | `light(z)` |
+
+The compile logs each pass family (`spas` tag and implementation) once: `lightmap arm: pass ... : the bump at stage b is lit at its normal` or `lit on the flat normal, <rule>`, with the running count of families that take the bump (`program::arm_bump_families`). With `shade = sun.w` Dynamic draws the Retail image exactly, so the closure rule of dynamic-lighting.md holds by construction and needs no fit.
 
 The game's side:
 
@@ -157,10 +162,7 @@ The game's side:
 | Upload | `native_render::bundle_world`, `ProgramSet::install_bundle` | each bundle page the world's batches sample, by its retail page number: `ambient` `Rgb9e5Ufloat`, the vectors and the sun `Rgba8Snorm`, every mip. Two groups a batch: the sun shaded by `V` (Retail, Vibey) and by the cascades (Dynamic). Installed only when every lit part draws natively, as the split is |
 | Draw | `ProgramSet::lit_batch_binding` | Rebaked: the bundle's group for the Lighting value. Retail, and a BSP without a bundle: the retail group, whose black layers and block (`bundle_world::retail`, `w` 0) draw the page |
 
-Objects keep the game's lighting inputs
-([native-objects.md](../objects/native-objects.md), "Object lighting"): the
-query under an object samples the bundle's `ambient` and sun layers
-instead of the retail page.
+Objects keep the game's lighting inputs ([native-objects.md](../objects/native-objects.md), "Object lighting"): the frame's one sample under an object (`0x0003dfe0`, as retail) reads, where the page's texel was, the bundle's `ambient` plus the first sun's `k * max(0, sun.z) * V` at the same page and coordinates, point sampled at mip 0 (`relight::ObjectLight`, `light(z)`). The sample's result, normal and base colour stay retail's. `engine::sim_lightmap::bundle` holds it while the BSP's bundle draws and answers only under Rebaked and only in the render's refresh, so the tick's samples, and `sim.hashes`, are the same under both values of the row.
 
 ### The evaluator
 
@@ -502,7 +504,7 @@ The game ([agent-api.md](../../../extensions/agent/agent-api.md)):
 |---|---|---|
 | 1 | **Rays** (built, `h2 lighting rays`; the rate not yet measured). The `light-bake` crate from `gi/`'s core; the BVH in storage buffers; the compute tracer with alpha tests; a bench verb | The same million rays on invented rooms hit what `Bvh::closest` hits. The M1 Max's ray rate in `notes/`. Go at 50 M rays a second or more |
 | 2 | **The bake.** Receivers by raster, the sun layer, paths with transport tails, SH, the noise bar, denoise, seams, mips, the bundle; the tiers; the CLI verb | Invented rooms: a closed white box's irradiance within 1% of the closed form; a penumbra as wide as the disc; the GPU within 3% of `light_bake::solve`. Time per tier on three owner BSPs in `notes/` |
-| 3 | **The game reads it** (partly built: the loader and its order, the arm under Retail, Vibey and Dynamic on the flat normal, the Lightmaps row; `shaders` `tests/lightmap_arm.rs`, `game::relight::tests`). The loader and its order, the layer-3 arm under Retail, Vibey and Dynamic, the bump normal per pass, vertex streams, the object query, the Lightmaps row | GPU tests on an invented wall, occluder and bump: the draw equals the layers' sum; Dynamic with `S = V` equals Retail; a refused bundle draws retail, named once. `render.capture` pairs on three levels; `sim.hashes` equal across the row |
+| 3 | **The game reads it** (partly built: the loader and its order, the arm under Retail, Vibey and Dynamic, the bump normal per pass, the object query, the Lightmaps row; `shaders` `tests/lightmap_arm.rs`, `game::relight::tests`, `engine::sim_lightmap::sample::tests`). The loader and its order, the layer-3 arm under Retail, Vibey and Dynamic, the bump normal per pass, vertex streams, the object query, the Lightmaps row | GPU tests on an invented wall, occluder and bump: the draw equals the layers' sum; Dynamic with `S = V` equals Retail; a refused bundle draws retail, named once. `render.capture` pairs on three levels; `sim.hashes` equal across the row |
 | 4 | **The item and the queue.** `Kind::Lightmap`, the recipe, the state hash, the cache, `content/lighting`, the game's bake queue | Workspace tests: an item scoped to one map reaches only it; a patched sky changes the hash; a `.h2pkg` carries the recipe and refuses a bundle; a second data root bakes to the same hash |
 | 5 | **Edits as patches.** `lighting.sun.set`, light add and remove, baked fixtures, the Outline rows, the gizmos, the inspector | Socket tests: each edit's patch (op, tag, `from`, scope); undo removes it; a sky held by two maps is patched for the level and the other map is not stale |
 | 6 | **The live re-bake.** The stale check, Drag, Settle and Standard in the game and in Studio under the budget, Dynamic's sun from the scene | Invented: Drag's sun layer within a bar of Standard's. Game: after `lighting.sun.set`, `render.capture` shows the moved shadow next frame in Dynamic and within three in Retail; `render.stats` holds the budget; `h2 lab` frame time through a drag |
@@ -548,8 +550,7 @@ Risks, largest first:
 
 - Every time and size on this page. Nothing is measured.
 - That a compute BVH tracer reaches the planning rate on an M1 Max.
-- Which of the 147 passes take the per-channel vector, and how each
-  combines its bump term with the lightmap.
+- How many of the disc's pass families take the bump (the compile's log line on a run), and that each one's dot is the stream `30` vector's and not another vector the vertex program mixes into the same interpolant.
 - That the game reads a sky light's yaw, pitch, colour and power each
   frame, so a live `set` moves the flare and the objects' sun.
 - That `not_automatically` on a fixture stops the game creating its

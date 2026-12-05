@@ -169,7 +169,13 @@ pub fn refresh<M: Memory, J: Collide<M>>(
         let out = rec.wrapping_add(0x30);
         let byte = u32::from(unlit);
         object::push_args(r, at, SAMPLE_RETURN, &[byte, out]).map_err(fault)?;
-        if object::sample(r, at, object, [byte, out]).map_err(fault)? {
+        // The render's sample: our lightmap bundle where it is drawn
+        // (`crate::sim_lightmap::bundle`).
+        let sampled_now = {
+            let _render = crate::sim_lightmap::bundle::render_scope();
+            object::sample(r, at, object, [byte, out]).map_err(fault)?
+        };
+        if sampled_now {
             sampled = true;
             let mut m = Guest(&mut *r.g);
             m.set_u8(rec.wrapping_add(2), 1)?;
