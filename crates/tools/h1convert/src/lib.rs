@@ -6,15 +6,15 @@
 //!   is how a conversion is checked against its source.
 //! - [`surface_query`]: the engine's vector test with surface lookup over
 //!   either game's BSP, to check a conversion surface for surface.
-//! - [`sandbox`]: Halo 1 multiplayer items to their nearest Halo 2 ones.
-//! - [`placements`]: spawns, flags and item spawns for the Halo 2 sandbox.
+//! - [`placements`]: spawn points and netgame flags.
 //! - [`apply`]: a plan written into a base map's scenario.
 //! - [`structure`]: the converted structure BSP and lightmap.
 //! - [`clusters`]: Halo 1's clusters, portals and per-cluster lightmaps.
 //! - [`shaders`]: the base shader each Halo 1 shader draws with.
 //! - [`slots`]: tag-index slots a conversion may reuse for new tags.
-//! - [`convert`]: a whole map, onto a base, with its package manifest.
-//! - [`fresh`]: the same map with nothing of the base pinned.
+//! - [`convert`]: a map's conversion onto a base, short of writing a map.
+//! - [`fresh`]: that conversion as a set with nothing of the base pinned, for
+//!   the tag store ([`level`]).
 //! - [`scenery_collision`]: placed solid scenery merged into the level's
 //!   collision.
 //!
@@ -38,7 +38,6 @@ pub mod level;
 pub mod materials;
 pub mod placements;
 pub mod query;
-pub mod sandbox;
 pub mod scenery_collision;
 pub mod scratch;
 pub mod shad;
@@ -90,12 +89,6 @@ pub enum Error {
     /// The structure has more surfaces than its MOPP code can key.
     #[error("{0} structure surfaces; Havok MOPP code keys at most 65536")]
     TooManySurfaces(usize),
-    /// The Halo 1 sandbox asked of [`convert::prepare`], which has no Halo 1
-    /// objects: [`convert::halo1::prepare_halo1`] builds it.
-    #[error(
-        "the Halo 1 sandbox needs Halo 1's objects (convert::halo1); or convert with the Halo 2 sandbox"
-    )]
-    Halo1Sandbox,
     /// A fresh map couldn't be assembled.
     #[error("fresh map: {0}")]
     Fresh(String),

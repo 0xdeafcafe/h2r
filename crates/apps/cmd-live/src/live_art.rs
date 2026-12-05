@@ -1453,7 +1453,7 @@ pub fn extract(disc: &Disc, out: &Path) -> Result<Report> {
 /// [--installed DIR] [--halo1 ISO]`: the retail disc's art, the map pack's
 /// maps from its disc and from where `h2 import-mappack` installed them
 /// under the runtime data root `installed`, the Halo 1 maps `h2 import
-/// halo1` converted there (`halo1` imports what is missing first), and the
+/// halo1` converted there (`halo1` runs the store import first), and the
 /// mods installed there as map packages (`crate::live_mods`).
 pub fn run(
     disc_path: PathBuf,
@@ -1472,23 +1472,31 @@ pub fn run(
     if let Some(root) = installed {
         disc.add_maps(crate::live_mappack::installed(&root));
         if let Some(iso) = halo1 {
-            // The same import `h2 play` runs: only what its stamp says is
-            // missing or stale is converted.
+            // The same import `h2 play` runs: a source the store has is
+            // skipped. One that cannot run (no Halo 2 in the store) is said
+            // and the art goes on.
             let mut say = |s: String| eprintln!("halo1: {s}");
-            let sum = crate::h1_import::import(
-                &crate::h1_import::Request {
-                    h1_iso: &iso,
-                    h2_disc: &disc_path,
+            let ce = crate::h1_cmd::default_ce_dirs(&disc_path);
+            match crate::h1_store_import::import(
+                &crate::h1_store_import::Request {
+                    iso: Some(&iso),
+                    ce: &ce,
                     data: &root,
+                    h2_disc: &disc_path,
                     force: false,
+                    only: &[],
+                    need_halo2: true,
                     dry_run: false,
                 },
                 &mut say,
-            )?;
-            eprintln!(
-                "halo1: {} converted, {} failed, {} already there",
-                sum.converted, sum.failed, sum.skipped
-            );
+            ) {
+                Ok(sum) => eprintln!(
+                    "halo1: {} level(s) listed, {} not listed",
+                    sum.entered(),
+                    sum.refused()
+                ),
+                Err(e) => eprintln!("halo1: not imported: {e:#}"),
+            }
         }
         disc.add_halo1(crate::live_halo1::installed(&root));
     }

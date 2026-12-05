@@ -56,18 +56,14 @@ printf 'Parity serve logs: %s\n' "$work"
 stored() {
     [ -r "$H2_DATA/tags/halo1/levels/$1.toml" ] || { printf 'Missing store level %s: run h2 import halo1\n' "$1" >&2; exit 1; }
 }
-# Each case is one store level built for one sandbox (`game.sandbox`,
-# docs/tools/h1/asset-store.md "Settings"): Halo 1's own, then Halo 2's.
+# Each case is one store level built for its own game's sandbox
+# (`game.sandbox`, docs/tools/h1/asset-store.md "Settings").
+sandbox=native
 stored bloodgulch
 export H2_LEVEL=bloodgulch
-for pair in h1:native h2:halo2; do
-    case_sandbox=${pair%%:*}
-    sandbox=${pair#*:}
-    trial "bloodgulch-$case_sandbox" "$H2_DATA" --round-only
-    trial "bloodgulch-$case_sandbox" "$H2_DATA" --objects-only
-done
+trial bloodgulch-h1 "$H2_DATA" --round-only
+trial bloodgulch-h1 "$H2_DATA" --objects-only
 stored a30
 export H2_LEVEL=a30
-sandbox=native
 trial a30 "$H2_DATA" --objects-only
 exit "$failed"

@@ -55,7 +55,7 @@ characters:
   bugger:              none                      # no insect in Halo 1: the spawn is dropped
 aliases:
   # Halo 2 weapons and casts Halo 1 lacks, sent to the nearest of its own by
-  # role (the first choice of h1convert::sandbox's weapon list).
+  # role.
   weapon.rifle.battle:   weapon.rifle.automatic
   weapon.carbine:        weapon.pistol
   weapon.beam.rifle:     weapon.sniper

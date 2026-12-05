@@ -92,7 +92,6 @@ fn hooks_take_retail_encodings() {
         names: &names,
         placed: &[true, true],
         volumes: &volumes,
-        parked: 10,
         squads: &squads,
         groups: &groups,
     };
@@ -102,7 +101,7 @@ fn hooks_take_retail_encodings() {
     );
     assert_eq!(hook_value(&hook("unit", "lz_cship"), &t), Some(0xffff_0000));
     assert_eq!(hook_value(&hook("object", "none"), &t), Some(u32::MAX));
-    assert_eq!(hook_value(&hook("trigger_volume", "second"), &t), Some(11));
+    assert_eq!(hook_value(&hook("trigger_volume", "second"), &t), Some(1));
     assert_eq!(
         hook_value(&hook("short", "unit_exit_vehicle:0"), &t),
         Some(0xffff_0000)
