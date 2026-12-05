@@ -88,6 +88,61 @@ fn a_cube_fetch_with_the_bit_marches_the_screen_first() {
     assert!(!other.ssr);
 }
 
+/// A water pass: stage 0 the planar mirror (a plain projective 2D fetch of
+/// target 0x15), stage 1 the cube, the output the cube's stage.
+fn water_def() -> PixelShaderDef {
+    PixelShaderDef {
+        texture_modes: texture_modes([TEX_PROJECT2D, TEX_CUBEMAP, TEX_NONE, TEX_NONE]),
+        final_inputs_abcd: inputs(0, 0, 0, REG_T1),
+        final_inputs_efg: final_efg(0, 0, REG_T1 | CHAN_ALPHA, 0),
+        ..Default::default()
+    }
+}
+
+fn water_options(ssr_planar: u8) -> PixelOptions {
+    PixelOptions {
+        texture_dims: [Some(TextureDim::D2), Some(TextureDim::Cube), None, None],
+        ssr: 0b10,
+        ssr_planar,
+        ..Default::default()
+    }
+}
+
+/// Under Full a water pass (a planar stage beside the cube) answers a miss
+/// with the mirror's fetch; a layer-8 pass with no planar stage keeps the
+/// cube.
+#[test]
+fn a_water_pass_falls_back_to_the_planar_mirror_and_another_to_the_cube() {
+    let water = psh::translate(&water_def(), &water_options(0b01));
+    assert!(water.warnings.is_empty(), "{:?}", water.warnings);
+    common::check(&water.module());
+    let m = water.module();
+    assert!(m.contains("fn xps_ssr_fetch_planar(cube: vec4f, planar: vec4f, r: vec3f)"), "{m}");
+    assert!(m.contains("t1 = xps_ssr_fetch_planar(textureSampleBias(xps_tex1, xps_samp1, i.t1.xyz"), "{m}");
+    // The mirror is stage 0's own fetch, at stage 0's coordinates.
+    assert!(m.contains("textureSampleBias(xps_tex0, xps_samp0, (i.t0.xy / i.t0.w) * xps.tex_scale[0].xy"), "{m}");
+    // The march still runs first and a hit still wins.
+    assert!(m.contains("let h = xps_ssr_trace(r);\n    var c = mix(planar.rgb, h.rgb, h.a);"), "{m}");
+
+    let other = psh::translate(&water_def(), &water_options(0));
+    let m = other.module();
+    assert!(!m.contains("xps_ssr_fetch_planar"), "{m}");
+    assert!(m.contains("t1 = xps_ssr_fetch(textureSampleBias(xps_tex1, xps_samp1, i.t1.xyz"), "{m}");
+    assert!(m.contains("mix(cube.rgb, h.rgb, h.a)"), "{m}");
+
+    // A planar bit on a stage that is not a plain 2D fetch, or in a program
+    // that marks no cube, is no bit.
+    let on_cube = psh::translate(&water_def(), &water_options(0b10));
+    assert!(!on_cube.module().contains("xps_ssr_fetch_planar"));
+    let unmarked = PixelOptions { ssr: 0, ..water_options(0b01) };
+    assert_eq!(
+        psh::translate(&water_def(), &unmarked).module(),
+        psh::translate(&water_def(), &PixelOptions { ssr_planar: 0, ..unmarked }).module()
+    );
+    // Left out of persisted keys at zero.
+    assert!(!serde_json::to_string(&water_options(0)).unwrap().contains("ssr_planar"));
+}
+
 /// The stages a caller marks are the ones that fetch a cube reflection.
 #[test]
 fn the_reflection_stages_are_the_cube_fetches() {

@@ -432,6 +432,9 @@ fn compile_with_sun(
         // `layers_load::load_with`).
         view: ViewGiven::game_view("material pass"),
     };
+    // A water pass that reads the planar mirror falls back to it where the
+    // march misses ([`planar_scope`]).
+    let _planar = planar_scope(planar_stages(&look.textures));
     let t = translate_program(&parts, psh::translate, Unsupplied::UnusedDiffuse)?;
     if sun_stage.is_some() && !t.wgsl.contains("xps_sun_lit(xps_frag") {
         return Err("the lightmap stage is not a plain projective fetch, which the live sun replaces".into());
@@ -1147,6 +1150,43 @@ pub(crate) fn lightmap_scope(mask: u8) -> LightmapScope {
     LightmapScope(LIGHTMAP.replace(mask))
 }
 
+thread_local! {
+    /// The stages (bit `n` for stage `n`) of the passes this thread now
+    /// compiles that fetch the ocean's planar mirror ([`planar_scope`]).
+    static PLANAR: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+}
+
+/// Holds [`planar_scope`]'s value until it is dropped.
+pub(crate) struct PlanarScope(u8);
+
+impl Drop for PlanarScope {
+    fn drop(&mut self) {
+        PLANAR.set(self.0);
+    }
+}
+
+/// Until the result is dropped, the passes this thread compiles take the
+/// stages in `mask` as the planar mirror
+/// (`shaders::psh::PixelOptions::ssr_planar`): where Reflections: Full
+/// marches a cube fetch of the same pass and misses, the mirror answers.
+pub(crate) fn planar_scope(mask: u8) -> PlanarScope {
+    PlanarScope(PLANAR.replace(mask))
+}
+
+/// The stages of `textures` that sample the ocean's planar mirror, target
+/// [`PLANAR_TARGET`], as the engine textures bind it (a water pass's own
+/// reflection stage).
+pub(crate) fn planar_stages(textures: &[Stage; 4]) -> u8 {
+    use crate::screen_look::{Bound, EngineWords, bound};
+    (0..4)
+        .filter(|&n| matches!(textures[n], Stage::Engine(id) if bound(id, &EngineWords::LAYER) == Bound::Target(PLANAR_TARGET)))
+        .fold(0, |m, n| m | (1 << n))
+}
+
+/// The game target the ocean's reflection is drawn into (`0x15`,
+/// `render_bridge::water_end::ocean::reflection::REFLECTION`).
+pub(crate) const PLANAR_TARGET: u32 = 0x15;
+
 /// The view dimension a bound texture layout declares for stage `n` of a
 /// program translated with `layered`: `D2Array` for a layered stage, else
 /// `dim`'s own.
@@ -1351,6 +1391,7 @@ fn translate_program(
         // A pass compiled in a marching layer ([`march_scope`]) marches
         // the view's copies for its reflections.
         ssr: if MARCH.get() { psh::ssr::reflection_stages(&def, p.dims) } else { 0 },
+        ssr_planar: if MARCH.get() { PLANAR.get() } else { 0 },
         layered: (0..4).filter(|&n| p.dims[n] == Some(psh::TextureDim::D2)).fold(0, |m, n| m | (LAYERED.get() & (1 << n))),
         bicubic: (0..4).filter(|&n| p.dims[n] == Some(psh::TextureDim::D2)).fold(0, |m, n| m | (LIGHTMAP.get() & (1 << n))),
         ..Default::default()
@@ -4299,6 +4340,20 @@ impl ProgramSet {
 mod tests {
     use super::*;
     use tags::material::Origin;
+
+    /// A water pass's reflection stage (engine texture 19, target `0x15`)
+    /// is the planar stage; a bitmap, the refraction (20, `0x16`) and an
+    /// empty stage are not, so a non-water layer-8 pass keeps its cube.
+    #[test]
+    fn only_the_stage_that_samples_the_ocean_mirror_is_planar() {
+        let water = [Stage::Bitmap { bitmap: map::TagId(1), image: 0 }, Stage::Engine(20), Stage::Empty, Stage::Engine(19)];
+        assert_eq!(planar_stages(&water), 0b1000);
+        let other = [Stage::Bitmap { bitmap: map::TagId(1), image: 0 }, Stage::Engine(20), Stage::Empty, Stage::Empty];
+        assert_eq!(planar_stages(&other), 0);
+        // Compiled outside the marched layer the bit is not carried.
+        let _scope = planar_scope(0b1000);
+        assert_eq!(PLANAR.get(), 0b1000);
+    }
 
     #[test]
     fn the_inputs_follow_the_vertex_fields_and_registers() {
