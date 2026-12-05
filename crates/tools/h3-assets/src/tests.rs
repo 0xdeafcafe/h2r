@@ -393,6 +393,10 @@ fn disc_largest_guardian_bitmaps_store_at_declared_size() {
         }
     }
     rows.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    // The lines go to stderr and, when `H3_BITMAP_SIZES_OUT` names a file,
+    // there too: a passing test's stderr is not shown.
+    let mut report = String::new();
+    macro_rules! say { ($($t:tt)*) => {{ let line = format!($($t)*); eprintln!("{line}"); report.push_str(&line); report.push('\n'); }} }
     let mut failures = Vec::new();
     let mut checked = 0usize;
     for (n, (_, name, id, i, bm, place)) in rows.iter().enumerate() {
@@ -407,8 +411,8 @@ fn disc_largest_guardian_bitmaps_store_at_declared_size() {
             }
             Err(e) => (format!("unread: {e}"), String::new()),
         };
-        if n < 10 || name.contains("bark") {
-            eprintln!(
+        if n < 10 || name.contains("bark") || name.contains("tree") {
+            say!(
                 "{name} image {i}: declared {}x{} {} {:?}, mips {}, high_size {}, low_size {}; {place}; level 0 read {read}; stored {stored}",
                 img.width, img.height, img.format.name(), img.kind, img.mip_count, img.high_size, img.low_size
             );
@@ -425,9 +429,12 @@ fn disc_largest_guardian_bitmaps_store_at_declared_size() {
             _ => {}
         }
     }
-    eprintln!("{checked} readable 2D images checked");
+    say!("{checked} readable 2D images checked");
     for f in &failures {
-        eprintln!("FAIL {f}");
+        say!("FAIL {f}");
+    }
+    if let Some(out) = std::env::var_os("H3_BITMAP_SIZES_OUT") {
+        std::fs::write(out, &report).expect("write the size report");
     }
     assert!(failures.is_empty(), "{} failures (listed above)", failures.len());
     assert!(checked > 500);
