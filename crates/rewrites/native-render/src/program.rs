@@ -1183,6 +1183,31 @@ pub(crate) fn planar_stages(textures: &[Stage; 4]) -> u8 {
         .fold(0, |m, n| m | (1 << n))
 }
 
+thread_local! {
+    /// Whether the passes this thread now compiles are a water surface
+    /// the frame graph mirrors ([`lake_scope`]).
+    static LAKE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Holds [`lake_scope`]'s value until it is dropped.
+pub(crate) struct LakeScope(bool);
+
+impl Drop for LakeScope {
+    fn drop(&mut self) {
+        LAKE.set(self.0);
+    }
+}
+
+/// Until the result is dropped, the passes this thread compiles in the
+/// marched layer ([`march_scope`]) are a lake's
+/// (`shaders::psh::PixelOptions::ssr_mirror`, `crate::frame_graph::lake`):
+/// where the march misses, the view's lake mirror answers, and the cube
+/// where the view has none. Like the march's bit, it is made whatever the
+/// Reflections row is: with no mirror drawn the program is the cube's.
+pub(crate) fn lake_scope(water: bool) -> LakeScope {
+    LakeScope(LAKE.replace(water))
+}
+
 /// The game target the ocean's reflection is drawn into (`0x15`,
 /// `render_bridge::water_end::ocean::reflection::REFLECTION`).
 pub(crate) const PLANAR_TARGET: u32 = 0x15;
@@ -1392,6 +1417,9 @@ fn translate_program(
         // the view's copies for its reflections.
         ssr: if MARCH.get() { psh::ssr::reflection_stages(&def, p.dims) } else { 0 },
         ssr_planar: if MARCH.get() { PLANAR.get() } else { 0 },
+        // A water pass the frame graph mirrors ([`lake_scope`]) falls back
+        // to the view's lake mirror.
+        ssr_mirror: MARCH.get() && LAKE.get(),
         layered: (0..4).filter(|&n| p.dims[n] == Some(psh::TextureDim::D2)).fold(0, |m, n| m | (LAYERED.get() & (1 << n))),
         bicubic: (0..4).filter(|&n| p.dims[n] == Some(psh::TextureDim::D2)).fold(0, |m, n| m | (LIGHTMAP.get() & (1 << n))),
         ..Default::default()

@@ -191,8 +191,10 @@ fn the_view_uniform_is_the_size_the_shader_declares() {
     };
     let bytes = view.to_bytes();
     assert_eq!(bytes.len(), ssr::UNIFORM_SIZE);
-    // XpsSsr: basis (3), proj, rect, march, reach, spare: eight vec4f.
-    assert_eq!(bytes.len(), 8 * 16);
+    // XpsSsr: basis (3), proj, rect, march, reach, centre, and the lake
+    // row only a lake program's struct declares: nine vec4f.
+    assert_eq!(bytes.len(), 9 * 16);
+    assert!(bytes[128..].iter().all(|b| *b == 0), "no lake mirrors by default");
     let f = |at: usize| f32::from_le_bytes(bytes[4 * at..4 * at + 4].try_into().unwrap());
     assert_eq!([f(12), f(13), f(14), f(15)], [1.0, 1.0, 16.0, 0.05]);
     assert_eq!([f(20), f(21)], [32.0, 4.0], "steps and bisections");
@@ -353,8 +355,32 @@ fn draw_scene(gpu: &common::Gpu, box_ndc: [f32; 4]) -> Scene {
 /// The mirror drawn over the scene's copies: the pixel at `(x, y)` as
 /// RGBA8.
 fn mirror_pixel(gpu: &common::Gpu, scene: &Scene, ssr_bit: u8, ray: [f32; 3], at: (u32, u32)) -> [u8; 4] {
-    let d = &gpu.device;
     let ps = psh::translate(&def(TEX_CUBEMAP), &options(ssr_bit, TextureDim::Cube));
+    let view = View {
+        basis: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        tangent: [1.0, 1.0],
+        centre: [0.0, 0.0],
+        depth_scale: SCALE,
+        rect: [0.0, 0.0, SIZE as f32, SIZE as f32],
+        near: 0.05,
+        march: March::default(),
+    };
+    draw_mirror(gpu, scene, &ps, ray, &view.to_bytes(), None, at)
+}
+
+/// The program `ps` drawn as the mirror over the scene's copies with the
+/// view uniform `view_bytes` and, for a lake program, the two lake mirrors:
+/// the pixel at `(x, y)` as RGBA8.
+fn draw_mirror(
+    gpu: &common::Gpu,
+    scene: &Scene,
+    ps: &psh::PixelShader,
+    ray: [f32; 3],
+    view_bytes: &[u8],
+    lakes: Option<[&wgpu::TextureView; 2]>,
+    at: (u32, u32),
+) -> [u8; 4] {
+    let d = &gpu.device;
     let src = mirror_source(&ps.module(), ps.ssr, ray);
     common::check(&src);
     let module = d.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -408,35 +434,30 @@ fn mirror_pixel(gpu: &common::Gpu, scene: &Scene, ssr_bit: u8, ray: [f32; 3], at
             wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
         ],
     });
-    let view = View {
-        basis: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
-        tangent: [1.0, 1.0],
-        centre: [0.0, 0.0],
-        depth_scale: SCALE,
-        rect: [0.0, 0.0, SIZE as f32, SIZE as f32],
-        near: 0.05,
-        march: March::default(),
-    };
     let view_buffer = d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: None,
-        contents: &view.to_bytes(),
+        contents: view_bytes,
         usage: wgpu::BufferUsages::UNIFORM,
     });
     let group2 = ps.ssr.then(|| {
+        let mut entries = vec![
+            wgpu::BindGroupEntry {
+                binding: ssr::COLOUR_BINDING,
+                resource: wgpu::BindingResource::TextureView(&scene.colour),
+            },
+            wgpu::BindGroupEntry {
+                binding: ssr::DEPTH_BINDING,
+                resource: wgpu::BindingResource::TextureView(&scene.depth),
+            },
+            wgpu::BindGroupEntry { binding: ssr::VIEW_BINDING, resource: view_buffer.as_entire_binding() },
+        ];
+        for (binding, view) in ssr::LAKE_BINDINGS.into_iter().zip(lakes.into_iter().flatten()) {
+            entries.push(wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(view) });
+        }
         d.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &pipeline.get_bind_group_layout(ssr::GROUP),
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: ssr::COLOUR_BINDING,
-                    resource: wgpu::BindingResource::TextureView(&scene.colour),
-                },
-                wgpu::BindGroupEntry {
-                    binding: ssr::DEPTH_BINDING,
-                    resource: wgpu::BindingResource::TextureView(&scene.depth),
-                },
-                wgpu::BindGroupEntry { binding: ssr::VIEW_BINDING, resource: view_buffer.as_entire_binding() },
-            ],
+            entries: &entries,
         })
     });
     let size = wgpu::Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 };
@@ -556,4 +577,114 @@ fn the_march_cost_is_in_the_uniform() {
     let fine = View { march: March { stride: 0.0, ..one }, ..view };
     let bytes = fine.to_bytes();
     assert_eq!(f32::from_le_bytes(bytes[88..92].try_into().unwrap()), 1.0);
+}
+
+// --- The lake mirrors (`PixelOptions::ssr_mirror`) ---
+
+fn lake_options(ssr: u8, ssr_mirror: bool) -> PixelOptions {
+    PixelOptions { ssr_mirror, ..options(ssr, TextureDim::Cube) }
+}
+
+/// Without the bit a marked program is the one it always was: the goldens
+/// of the march hold, the module declares no mirror, and the bit is left
+/// out of persisted keys. The bit on a program that marks no cube is no
+/// bit.
+#[test]
+fn a_program_without_the_lake_bit_is_unchanged() {
+    for ssr in [0, 1] {
+        let plain = psh::translate(&def(TEX_CUBEMAP), &options(ssr, TextureDim::Cube)).module();
+        assert_eq!(plain, psh::translate(&def(TEX_CUBEMAP), &lake_options(ssr, false)).module());
+        assert!(!plain.contains("xps_ssr_lake"), "{plain}");
+        assert!(!plain.contains("lake: vec4f"), "{plain}");
+    }
+    let unmarked = psh::translate(&def(TEX_CUBEMAP), &lake_options(0, true)).module();
+    assert_eq!(unmarked, psh::translate(&def(TEX_CUBEMAP), &options(0, TextureDim::Cube)).module());
+    assert!(!serde_json::to_string(&lake_options(1, false)).unwrap().contains("ssr_mirror"));
+    assert!(serde_json::to_string(&lake_options(1, true)).unwrap().contains("ssr_mirror"));
+}
+
+/// With the bit the marked fetch is the lake's: the march first, then the
+/// view's mirror, then the cube; the struct gains its lake row and the
+/// group its two mirrors. A water pass with the ocean's planar stage keeps
+/// that stage's fallback.
+#[test]
+fn a_lake_pass_falls_back_to_the_views_mirror() {
+    golden("ssr_lake.wgsl", &{
+        let ps = psh::translate(&def(TEX_CUBEMAP), &lake_options(1, true));
+        assert!(ps.warnings.is_empty(), "{:?}", ps.warnings);
+        common::check(&ps.module());
+        ps.module()
+    });
+    let ps = psh::translate(&def(TEX_CUBEMAP), &lake_options(1, true));
+    assert!(ps.ssr);
+    let m = ps.module();
+    assert!(m.contains("    centre: vec4f,\n    lake: vec4f,\n}"), "{m}");
+    assert!(m.contains("@group(2) @binding(3) var xps_ssr_lake0: texture_2d<f32>;"), "{m}");
+    assert!(m.contains("@group(2) @binding(4) var xps_ssr_lake1: texture_2d<f32>;"), "{m}");
+    assert!(m.contains("t0 = xps_ssr_fetch_lake(textureSampleBias(xps_tex0, xps_samp0, i.t0.xyz"), "{m}");
+    assert!(m.contains("var c = mix(select(cube.rgb, mirror.rgb, lake.z > 0.5), h.rgb, h.a);"), "{m}");
+    let ocean = psh::translate(&water_def(), &PixelOptions { ssr_mirror: true, ..water_options(0b01) }).module();
+    assert!(ocean.contains("xps_ssr_fetch_planar(") && !ocean.contains("xps_ssr_lake"), "{ocean}");
+    // The lake row: the heights, the count, the distortion; the camera's
+    // height in `centre.z`.
+    let lakes = ssr::Lakes { heights: [2.0, -1.0], count: 2, eye_z: 9.0, distortion: ssr::LAKE_DISTORTION };
+    let bytes = flat_view().to_bytes_with(&lakes);
+    let f = |at: usize| f32::from_le_bytes(bytes[4 * at..4 * at + 4].try_into().unwrap());
+    assert_eq!(f(30), 9.0, "centre.z");
+    assert_eq!([f(32), f(33), f(34), f(35)], [2.0, -1.0, 2.0, ssr::LAKE_DISTORTION]);
+    let too_many = flat_view().to_bytes_with(&ssr::Lakes { count: 7, ..lakes });
+    assert_eq!(f32::from_le_bytes(too_many[136..140].try_into().unwrap()), 2.0, "at most two");
+}
+
+/// A pixel of the far side of a lake seen from above: the camera looks
+/// down at the water, a tall box stands above and behind the top of the
+/// screen, so it is off screen and the march cannot find it, but the
+/// view's lake mirror (drawn from the camera reflected about the water)
+/// holds it at that pixel. Planar (no march steps) and Full (a march that
+/// misses) take the box's colour; Retail (no mirror) the cube.
+#[test]
+fn a_lakes_far_side_shows_the_box_above_the_screen_and_retail_the_cube() {
+    let Some(gpu) = common::gpu() else {
+        eprintln!("no GPU adapter; skipping");
+        return;
+    };
+    const BLUE: [u8; 4] = [0, 0, 255, 255];
+    const BOX: [u8; 4] = [255, 255, 0, 255];
+    const WATER: [u8; 4] = [40, 40, 40, 255];
+    // The far side of the water is the top of the screen.
+    const FAR: (u32, u32) = (41, 6);
+    // The mirror target as the frame graph draws it: the box's reflection
+    // over the top rows of the view, the rest the water's own clear.
+    let texels: Vec<[u8; 4]> = (0..SIZE * SIZE).map(|n| if n / SIZE < 20 { BOX } else { WATER }).collect();
+    let mirror = gpu.texture(wgpu::TextureViewDimension::D2, [SIZE, SIZE, 1], &texels);
+    let other = gpu.texture(wgpu::TextureViewDimension::D2, [1, 1, 1], &[WATER]);
+    // The flat water's reflection of the view ray through that pixel: no
+    // lean, so the mirror is read at the pixel itself. World up is the
+    // basis' third column, (0, 0, 1).
+    let ndc = [(FAR.0 as f32 + 0.5) / SIZE as f32 * 2.0 - 1.0, 1.0 - (FAR.1 as f32 + 0.5) / SIZE as f32 * 2.0];
+    let n = (ndc[0] * ndc[0] + ndc[1] * ndc[1] + 1.0).sqrt();
+    let ray = [ndc[0] / n, ndc[1] / n, -1.0 / n];
+    let lake = psh::translate(&def(TEX_CUBEMAP), &lake_options(1, true));
+    let scene = draw_scene(&gpu, [1.2, 1.4, -0.2, 0.2]);
+    let view = |march: March, count: u32| {
+        let lakes = ssr::Lakes { heights: [MIRROR_W, 1000.0], count, eye_z: 0.0, distortion: ssr::LAKE_DISTORTION };
+        View { march, ..flat_view_at(SCALE) }.to_bytes_with(&lakes)
+    };
+    let planar = view(March { steps: 0, ..March::default() }, 1);
+    let full = view(March::default(), 1);
+    let retail = view(March { steps: 0, ..March::default() }, 0);
+    assert_eq!(draw_mirror(&gpu, &scene, &lake, ray, &planar, Some([&mirror, &other]), FAR), BOX, "Planar: the box");
+    assert_eq!(draw_mirror(&gpu, &scene, &lake, ray, &full, Some([&mirror, &other]), FAR), BOX, "Full: the march misses, the box");
+    assert_eq!(draw_mirror(&gpu, &scene, &lake, ray, &retail, Some([&mirror, &other]), FAR), BLUE, "Retail: the cube");
+    // The second mirror answers for a fragment nearer its height.
+    let second = {
+        let lakes = ssr::Lakes { heights: [1000.0, MIRROR_W], count: 2, eye_z: 0.0, distortion: ssr::LAKE_DISTORTION };
+        View { march: March { steps: 0, ..March::default() }, ..flat_view_at(SCALE) }.to_bytes_with(&lakes)
+    };
+    assert_eq!(draw_mirror(&gpu, &scene, &lake, ray, &second, Some([&other, &mirror]), FAR), BOX, "the nearer plane's mirror");
+}
+
+/// [`flat_view`] over the GPU run's target, with `scale` its depth scale.
+fn flat_view_at(scale: f32) -> View {
+    View { depth_scale: scale, rect: [0.0, 0.0, SIZE as f32, SIZE as f32], ..flat_view() }
 }

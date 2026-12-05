@@ -1,11 +1,16 @@
-//! The ocean's mirror (docs/rewrites/native-render/post/graphics-options.md, "Reflections";
-//! `render_bridge::water_end::ocean::reflection`): with Reflections at
-//! Planar the view's opaque world and objects are drawn again into target
-//! `0x15` under the camera the reflection mirrored, before its sky.
+//! The planar mirrors (docs/rewrites/native-render/post/graphics-options.md, "Reflections"):
+//! with Reflections at Planar or Full the view's opaque world and objects
+//! are drawn again under the view's camera reflected about a water plane.
+//! The ocean's (`render_bridge::water_end::ocean::reflection`) draws into
+//! target `0x15`, before its sky; a lake's ([`super::lake`]) into a
+//! target of the view's size, with the sky.
 //!
 //! The view is the retail one with three changes ([`inputs`]):
 //!
-//! - `c[0..12]` are the words the reflection's `0x00012fa0` made.
+//! - `c[0..12]` are the mirrored view's words: for the ocean the ones the
+//!   reflection's `0x00012fa0` made, moved onto the camera the view is
+//!   drawn with ([`rebased`]: a display frame's blend, a VR eye); for a
+//!   lake the view's own reflected about the plane ([`reflected`]).
 //! - `c[2]`, the z row, is a clip-plane row: the world's side of the water
 //!   plane at `height` is z in `[0, w]`. The programs are W-buffered, so
 //!   their z only clips (`shaders::vsh`, `xvs_fixup`); this makes that clip
@@ -21,6 +26,8 @@
 //! the view's depth w, so z stays under w for any field of view under
 //! about 150 degrees and the far side of the clip is the range's own.
 
+use frame_scene::{Mat4, RenderCamera, mul, transform};
+
 use crate::program::ViewInputs;
 
 /// The W-buffer range start that marks an oblique clip: no real range
@@ -35,14 +42,15 @@ const SHARE: f32 = 0.25;
 
 /// `request` (the view's inputs on the mirror's target) as the mirrored
 /// view gives them: `words` for `c[0..12]`, the clip row for `c[2]`, the
-/// reflection target's guest size and the oblique range.
-pub fn inputs(request: &ViewInputs, words: &[u32; 48], height: f32) -> ViewInputs {
+/// guest size `guest` (the ocean's reflection target's, [`GUEST`]; `None`
+/// keeps the view's, a lake's) and the oblique range.
+pub fn inputs(request: &ViewInputs, words: &[u32; 48], height: f32, guest: Option<(u32, u32)>) -> ViewInputs {
     let mut view = *request;
     for (register, row) in view.constants.iter_mut().zip(words.chunks_exact(4)) {
         *register = std::array::from_fn(|i| f32::from_bits(row[i]));
     }
     view.constants[2] = clip_row(&view.constants[3], height);
-    view.guest_size = GUEST;
+    view.guest_size = guest.unwrap_or(request.guest_size);
     let hi = request.w_clip.map_or(request.z_scale, |(range, _)| range[1]);
     view.w_clip = Some(([OBLIQUE_LO, hi], false));
     view
@@ -65,6 +73,101 @@ pub fn frustum(words: &[u32; 48], height: f32) -> crate::cull::Frustum {
     }
 }
 
+/// [`frustum`] of a mirrored view's inputs ([`inputs`]): the sides and
+/// front of its x, y and w rows, and its clip row `c[2]` (the water's
+/// side of the plane). What a stage drawing in a mirror culls its parts
+/// and objects by.
+pub fn frustum_of(view: &ViewInputs) -> crate::cull::Frustum {
+    let c = &view.constants;
+    let (x, y, w) = (c[0], c[1], c[3]);
+    let add = |a: [f32; 4], b: [f32; 4]| -> [f32; 4] { std::array::from_fn(|i| a[i] + b[i]) };
+    let sub = |a: [f32; 4], b: [f32; 4]| -> [f32; 4] { std::array::from_fn(|i| a[i] - b[i]) };
+    crate::cull::Frustum { planes: [add(w, x), sub(w, x), add(w, y), sub(w, y), w, c[2]] }
+}
+
+/// The reflection about the plane `z = height`, column-major.
+fn reflection(height: f32) -> Mat4 {
+    [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, -1.0, 0.0], [0.0, 0.0, 2.0 * height, 1.0]]
+}
+
+/// The inverse of a rigid world-to-view matrix ([`RenderCamera::view`]).
+fn rigid_inverse(m: &Mat4) -> Mat4 {
+    let t = [m[3][0], m[3][1], m[3][2]];
+    let mut out = [[0.0; 4]; 4];
+    for c in 0..3 {
+        for r in 0..3 {
+            out[c][r] = m[r][c];
+        }
+    }
+    for r in 0..3 {
+        out[3][r] = -(m[r][0] * t[0] + m[r][1] * t[1] + m[r][2] * t[2]);
+    }
+    out[3][3] = 1.0;
+    out
+}
+
+/// `row` (a clip row over world points) applied after `m`: `row · m`.
+fn row_times(row: [f32; 4], m: &Mat4) -> [f32; 4] {
+    std::array::from_fn(|j| (0..4).map(|k| row[k] * m[j][k]).sum())
+}
+
+/// The view's own `c[0..12]` (`constants`, as the frame graph gives the
+/// view's stages) reflected about the plane `z = height`: the words of a
+/// lake's mirror. The clip rows `c[0..3]` take the reflected point
+/// (`row · M`), the camera's basis `c[4..6]` turns its world z, its
+/// position `c[7]` is its reflection, and the viewport `c[8..11]` is the
+/// view's. The mirrored camera is the view's as drawn: a display frame's
+/// blend, each VR eye its own.
+pub fn reflected(constants: &[[f32; 4]], height: f32) -> [u32; 48] {
+    let m = reflection(height);
+    let mut c: [[f32; 4]; 12] = std::array::from_fn(|r| constants.get(r).copied().unwrap_or([0.0; 4]));
+    for row in &mut c[0..4] {
+        *row = row_times(*row, &m);
+    }
+    for row in &mut c[4..7] {
+        row[2] = -row[2];
+    }
+    c[7][2] = 2.0 * height - c[7][2];
+    let mut words = [0u32; 48];
+    for (w, v) in words.iter_mut().zip(c.iter().flatten()) {
+        *w = v.to_bits();
+    }
+    words
+}
+
+/// The ocean's mirrored `words` (made by the guest from `sealed`, the
+/// view's camera as the scene was sealed) moved onto `drawn`, the camera
+/// the view is drawn with: the guest's mirrored view is `K · Vs · M` (`M`
+/// the reflection about `z = height`), and the drawn one `K · Vd · M`, so
+/// each clip row is taken through `M · Vs⁻¹ · Vd · M`, and the camera's
+/// basis and position `c[4..7]` through its inverse. The guest's
+/// projection and viewport stay, which the water's own fetch of the
+/// target is made for. The same camera keeps the words bit for bit.
+pub fn rebased(words: &[u32; 48], sealed: &RenderCamera, drawn: &RenderCamera, height: f32) -> [u32; 48] {
+    if sealed == drawn {
+        return *words;
+    }
+    let m = reflection(height);
+    let (vs, vd) = (sealed.view(), drawn.view());
+    let to_drawn = mul(&m, &mul(&rigid_inverse(&vs), &mul(&vd, &m)));
+    let back = mul(&m, &mul(&rigid_inverse(&vd), &mul(&vs, &m)));
+    let mut c: [[f32; 4]; 12] = std::array::from_fn(|r| std::array::from_fn(|i| f32::from_bits(words[4 * r + i])));
+    for row in &mut c[0..4] {
+        *row = row_times(*row, &to_drawn);
+    }
+    for row in &mut c[4..7] {
+        let v = transform(&back, [row[0], row[1], row[2], 0.0]);
+        row[..3].copy_from_slice(&v[..3]);
+    }
+    let p = transform(&back, [c[7][0], c[7][1], c[7][2], 1.0]);
+    c[7][..3].copy_from_slice(&p[..3]);
+    let mut out = [0u32; 48];
+    for (w, v) in out.iter_mut().zip(c.iter().flatten()) {
+        *w = v.to_bits();
+    }
+    out
+}
+
 /// The z row for the plane at world height `height`, given the w row
 /// `w`: z is [`SHARE`] of the height above the plane, in depth units.
 pub fn clip_row(w: &[f32; 4], height: f32) -> [f32; 4] {
@@ -85,9 +188,9 @@ pub fn flip_winding(winding: wgpu::FrontFace) -> wgpu::FrontFace {
 impl super::Walk<'_, '_> {
     /// Draws the stages of `ops` (the frame before the mirror) that
     /// [`Stage::mirrors`](crate::stage::Stage::mirrors) in game view
-    /// `view`'s opaque slot, under the mirrored view, on the bound colour
-    /// with a cleared depth of its size. The bound pair is the
-    /// reflection's, a colour with no depth.
+    /// `view`'s opaque slot, under the ocean's mirrored view `words`, on
+    /// the bound colour with a cleared depth of its size. The bound pair
+    /// is the reflection's, a colour with no depth.
     pub(super) fn mirror(
         &mut self,
         ops: &mut [crate::stage::FrameOp],
@@ -112,8 +215,74 @@ impl super::Walk<'_, '_> {
             if slot.view != view || slot.slot != frame_types::Slot::Opaque || !stage.mirrors() {
                 continue;
             }
-            self.stage_with(*slot, &mut **stage, inputs, Some((words, height)));
+            self.stage_with(*slot, &mut **stage, inputs, Some((words, height, Some(GUEST))));
         }
+    }
+
+    /// Draws lake mirror `lake` ([`super::lake`]) into its target: game
+    /// view `view`'s opaque stages that mirror, then its sky, under the
+    /// view's camera reflected about the plane at `lake.height`
+    /// ([`reflected`]), at the view's guest size, on the lake's colour of
+    /// the scene's size and its own depth, cleared first to `clear`.
+    pub(super) fn lake_mirror(
+        &mut self,
+        ops: &mut [crate::stage::FrameOp],
+        lake: &super::lake::LakeMirror,
+        clear: [f32; 4],
+        inputs: &dyn Fn(frame_types::SlotAt, (u32, u32)) -> ViewInputs,
+    ) {
+        let size = self.targets.size();
+        let (colour, depth) = self.targets.lake(self.gpu.device, lake.slot);
+        self.clear_lake(&colour, &depth, clear);
+        let request = inputs(frame_types::SlotAt { slot: frame_types::Slot::Opaque, view: lake.view }, size);
+        let words = reflected(&request.constants, lake.height);
+        self.into_target = Some((colour, depth));
+        for sky in [false, true] {
+            for op in ops.iter_mut() {
+                let crate::stage::FrameOp::Stage { slot, stage } = op else { continue };
+                if slot.view != lake.view || !slot.slot.in_game_view() || !stage.mirrors() {
+                    continue;
+                }
+                let is_sky = stage.pass() == Some(crate::passes::Pass::Sky);
+                let take = if sky { is_sky } else { slot.slot == frame_types::Slot::Opaque && !is_sky };
+                if take {
+                    self.stage_with(*slot, &mut **stage, inputs, Some((&words, lake.height, None)));
+                }
+            }
+        }
+        self.into_target = None;
+    }
+
+    /// Clears a lake mirror's colour to `clear` and its depth to the far
+    /// plane.
+    fn clear_lake(&mut self, colour: &super::Target, depth: &super::Target, clear: [f32; 4]) {
+        let scope = self.open(gfx::timing::StageKey { mirrored: true, ..gfx::timing::StageKey::frame("lake clear") });
+        let stencil = depth.format.has_stencil_aspect().then_some(wgpu::Operations {
+            load: wgpu::LoadOp::Clear(0),
+            store: wgpu::StoreOp::Store,
+        });
+        let [r, g, b, a] = clear.map(f64::from);
+        let _ = self.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("lake mirror clear"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &colour.view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }), store: wgpu::StoreOp::Store },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &depth.view,
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                stencil_ops: stencil,
+            }),
+            timestamp_writes: gfx::timing::pass_stamps("lake mirror clear").render(),
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        if let Some(scope) = scope {
+            scope.close(None);
+        }
+        self.report.render_passes += 1;
     }
 
     /// Clears `depth` to the far plane and the stencil to 0, leaving the
@@ -172,12 +341,93 @@ mod tests {
 
     #[test]
     fn the_mirror_takes_the_words_the_oblique_row_and_the_targets_size() {
-        let v = inputs(&request(3.0), &words([3.0, 4.0, 0.0, 7.0]), 2.0);
+        let v = inputs(&request(3.0), &words([3.0, 4.0, 0.0, 7.0]), 2.0, Some(GUEST));
         assert_eq!(v.constants[0][0], 1.0, "c[0] from the words");
         assert_eq!(v.constants[3], [3.0, 4.0, 0.0, 7.0]);
         assert_eq!(v.guest_size, GUEST);
         assert_eq!((v.size, v.z_scale), ((1280, 960), 100.0), "the target's own size and depth scale");
         assert_eq!(v.w_clip, Some(([OBLIQUE_LO, 90.0], false)), "the range's far end is the view's");
+        let lake = inputs(&request(3.0), &words([3.0, 4.0, 0.0, 7.0]), 2.0, None);
+        assert_eq!(lake.guest_size, (640, 480), "a lake's mirror keeps the view's guest size");
+    }
+
+    /// A camera at `position` looking along `forward`, z up.
+    fn camera(position: [f32; 3], forward: [f32; 3]) -> RenderCamera {
+        RenderCamera {
+            position,
+            forward,
+            up: [0.0, 0.0, 1.0],
+            fov: 1.2,
+            projection_xy: None,
+            viewport: [0, 0, 480, 640],
+            near: 0.1,
+            far: 500.0,
+        }
+    }
+
+    fn clip(rows: &[[f32; 4]], p: [f32; 3]) -> [f32; 4] {
+        std::array::from_fn(|r| rows[r][0] * p[0] + rows[r][1] * p[1] + rows[r][2] * p[2] + rows[r][3])
+    }
+
+    fn rows_of(words: &[u32; 48]) -> Vec<[f32; 4]> {
+        (0..12).map(|r| std::array::from_fn(|i| f32::from_bits(words[4 * r + i]))).collect()
+    }
+
+    fn near(a: [f32; 4], b: [f32; 4]) -> bool {
+        a.iter().zip(b).all(|(x, y)| (x - y).abs() <= 1e-3 * (1.0 + y.abs()))
+    }
+
+    /// A lake's words are the view's own with the point reflected: a point
+    /// above the water lands, through them, where its reflection lands
+    /// through the view's; the camera's position is reflected and its
+    /// viewport kept.
+    #[test]
+    fn a_lakes_words_are_the_views_reflected_about_the_plane() {
+        let view = ViewInputs::from_camera(&camera([0.0, 0.0, 10.0], [1.0, 0.0, -0.5]), (640, 480));
+        let mut constants = view.constants;
+        constants[7] = [0.0, 0.0, 10.0, 767.8125];
+        let h = 2.0;
+        let w = reflected(&constants, h);
+        let rows = rows_of(&w);
+        let p = [30.0, 4.0, 25.0];
+        let image = [30.0, 4.0, 2.0 * h - 25.0];
+        assert!(near(clip(&rows, p), clip(&constants, image)));
+        assert_eq!(rows[7][2], 2.0 * h - 10.0, "the camera's reflection");
+        assert_eq!((rows[10], rows[11]), (constants[10], constants[11]), "the view's viewport");
+    }
+
+    /// The ocean's words follow the drawn camera: words made from the
+    /// sealed camera, moved onto a drawn one, are the words made from the
+    /// drawn one; the same camera keeps them bit for bit.
+    #[test]
+    fn the_oceans_words_move_onto_the_drawn_camera() {
+        let h = 1.0;
+        let sealed = camera([0.0, 0.0, 10.0], [1.0, 0.0, -0.4]);
+        let drawn = camera([0.5, -0.3, 10.2], [1.0, 0.1, -0.45]);
+        let words_of = |c: &RenderCamera| {
+            let mut constants = ViewInputs::from_camera(c, (512, 256)).constants;
+            crate::program::set_game_view_block(&mut constants, c);
+            reflected(&constants, h)
+        };
+        let moved = rebased(&words_of(&sealed), &sealed, &drawn, h);
+        let want = rows_of(&words_of(&drawn));
+        let got = rows_of(&moved);
+        for p in [[20.0, 3.0, 6.0], [5.0, -8.0, 1.5], [60.0, 10.0, 30.0]] {
+            assert!(near(clip(&got, p), clip(&want, p)), "{p:?}: {:?} {:?}", clip(&got, p), clip(&want, p));
+        }
+        assert!(near(got[7], want[7]), "the camera's position {:?} {:?}", got[7], want[7]);
+        assert_eq!(rebased(&words_of(&sealed), &sealed, &sealed, h), words_of(&sealed));
+    }
+
+    /// The mirror's volume of its inputs is the words' volume.
+    #[test]
+    fn the_volume_of_the_inputs_is_the_words() {
+        let view = ViewInputs::from_camera(&camera([0.0, 0.0, 10.0], [1.0, 0.0, -0.5]), (640, 480));
+        let w = reflected(&view.constants, 2.0);
+        let v = inputs(&view, &w, 2.0, None);
+        assert_eq!(frustum_of(&v).planes[..5], frustum(&w, 2.0).planes[..5]);
+        let up = frustum_of(&v).planes[5];
+        assert!(up[2] > 0.0 && (up[3] / up[2] + 2.0).abs() < 1e-4, "the water's side of z = 2: {up:?}");
     }
 
     /// A box above the plane clips in, a box below it clips out, and a

@@ -92,6 +92,44 @@ impl Aabb {
     }
 }
 
+/// A flat, horizontal water surface the frame graph mirrors
+/// (`frame_graph::lake`): a world part of a water template's material
+/// with a layer-8 pass, whose vertices all lie at one height, so every
+/// triangle of it is in the plane `z = height`
+/// ([`crate::layers_load::LayerData::water`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WaterPlane {
+    /// World z of the surface.
+    pub height: f32,
+    /// The part's bounds, flat at `height`.
+    pub bounds: Aabb,
+}
+
+/// How far apart, in world units, a water part's lowest and highest
+/// vertices may be for it to be one horizontal plane.
+pub const WATER_FLAT: f32 = 0.01;
+
+impl WaterPlane {
+    /// The plane of a part whose vertices' bounds are `bounds`: flat
+    /// within [`WATER_FLAT`] and with area across x and y. A sloped or
+    /// vertical part (a waterfall, a stream's bank) is none.
+    pub fn of(bounds: &Aabb) -> Option<Self> {
+        if bounds.is_empty() {
+            return None;
+        }
+        let flat = bounds.max[2] - bounds.min[2] <= WATER_FLAT;
+        let spread = bounds.max[0] > bounds.min[0] && bounds.max[1] > bounds.min[1];
+        (flat && spread).then(|| Self { height: 0.5 * (bounds.min[2] + bounds.max[2]), bounds: *bounds })
+    }
+}
+
+/// Whether a shader template is a water one: a template in a `water`
+/// folder (`shaders\shader_templates\water\...`), the family the ocean,
+/// pool and lake templates are in.
+pub fn is_water_template(name: &str) -> bool {
+    name.split(['\\', '/']).any(|part| part.eq_ignore_ascii_case("water"))
+}
+
 /// What a draw belongs to in the BSP (the scene's type).
 pub use frame_scene::Owner;
 

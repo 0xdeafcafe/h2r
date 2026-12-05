@@ -14,6 +14,7 @@ pub mod display_rate;
 pub mod observe;
 mod bodies;
 mod contact;
+pub mod lake;
 mod markers;
 pub mod mirror;
 pub mod particles;
@@ -319,6 +320,7 @@ fn graph_stages(
     cameras: &Cameras,
     options: &RenderOptions,
     contact_pipes: Option<&std::sync::Arc<crate::contact_ao::Pipes>>,
+    lakes: &[lake::LakeMirror],
 ) -> HashMap<usize, Vec<(SlotAt, Box<dyn Stage>)>> {
     let Frame { ops, scene, .. } = frame;
     let mut after: HashMap<usize, Vec<(SlotAt, Box<dyn Stage>)>> = HashMap::new();
@@ -333,7 +335,7 @@ fn graph_stages(
     if options.ambient_occlusion == AmbientOcclusion::Contact {
         add(contact::plan(ops, cameras, scene, contact_pipes, crate::glamour::contact_strength(glamour)));
     }
-    add(reflections::plan(ops, cameras, *options, reflections::march()));
+    add(reflections::plan(ops, cameras, *options, reflections::march(), lakes));
     add(shadows::plan(ops, cameras, scene, options.shadows, options.lighting, crate::sun_world::cascades_live(), glamour));
     add(particles::plan(frame, cameras));
     add(ribbons::plan(ops, cameras, scene));
@@ -381,6 +383,12 @@ struct Walk<'a, 'g> {
     /// ([`stereo_run`]): the two-layer targets its stages draw on, in
     /// place of the bound scene targets.
     stereo: Option<stereo_run::Attachments>,
+    /// While a lake's mirror is drawn ([`Walk::lake_mirror`]): its colour
+    /// and depth, in place of the bound targets.
+    into_target: Option<(Target, Target)>,
+    /// The frame draws lake mirrors ([`lake`]): the scene's stages get the
+    /// march's group (the view uniform and the mirrors) at any row.
+    lakes: bool,
 }
 
 /// The frame's observer and where it is in the frame's passes.
@@ -419,6 +427,8 @@ impl<'a, 'g> Walk<'a, 'g> {
             timing: gpu.timer.begin(gpu.device, source),
             source,
             stereo: None,
+            into_target: None,
+            lakes: false,
         }
     }
 
@@ -839,7 +849,7 @@ impl<'a, 'g> Walk<'a, 'g> {
         slot: SlotAt,
         stage: &mut dyn Stage,
         view: &dyn Fn(SlotAt, (u32, u32)) -> ViewInputs,
-        mirrored: Option<(&[u32; 48], f32)>,
+        mirrored: Option<(&[u32; 48], f32, Option<(u32, u32)>)>,
     ) {
         if stage.lighting_only().is_some_and(|m| m != self.options.lighting) {
             return;
@@ -854,22 +864,28 @@ impl<'a, 'g> Walk<'a, 'g> {
             return;
         }
         let (colour, depth) = self.bound;
-        let Some(c) = self.target(colour) else {
-            logging::error_once!(target: "native_render", "frame graph: stage {} with no colour bound; it draws nothing", stage.name());
-            return;
-        };
-        // A colour-only bind (the overlay, the ocean's reflection) gives
-        // its stages a depth of the colour's size: the scene's for the
-        // scene's colour.
-        let d = match depth {
-            TargetRef::None => self.targets.unbound_depth(self.gpu.device, c.size),
-            depth => match self.target(depth) {
-                Some(d) => d,
-                None => {
-                    logging::error_once!(target: "native_render", "frame graph: stage {} with no depth; it draws nothing", stage.name());
-                    return;
-                }
-            },
+        // A lake's mirror draws on its own targets, whatever is bound.
+        let (c, d) = if let Some((c, d)) = self.into_target.clone() {
+            (c, d)
+        } else {
+            let Some(c) = self.target(colour) else {
+                logging::error_once!(target: "native_render", "frame graph: stage {} with no colour bound; it draws nothing", stage.name());
+                return;
+            };
+            // A colour-only bind (the overlay, the ocean's reflection) gives
+            // its stages a depth of the colour's size: the scene's for the
+            // scene's colour.
+            let d = match depth {
+                TargetRef::None => self.targets.unbound_depth(self.gpu.device, c.size),
+                depth => match self.target(depth) {
+                    Some(d) => d,
+                    None => {
+                        logging::error_once!(target: "native_render", "frame graph: stage {} with no depth; it draws nothing", stage.name());
+                        return;
+                    }
+                },
+            };
+            (c, d)
         };
         let sampled = self.sampled(&*stage, (colour, depth));
         // A multiview run's stage draws on the two-layer targets.
@@ -878,16 +894,28 @@ impl<'a, 'g> Walk<'a, 'g> {
             None => (c, d),
         };
         // Reflections: Full's copies are the scene's: a stage on another
-        // target of another size has none, nor does a multiview run's.
-        let scene_view = colour == TargetRef::SceneColour && c.size == self.targets.size() && self.stereo.is_none();
-        let reflections = if !scene_view {
+        // target of another size has none, nor does a multiview run's or a
+        // lake mirror's.
+        let scene_view = colour == TargetRef::SceneColour
+            && c.size == self.targets.size()
+            && self.stereo.is_none()
+            && self.into_target.is_none();
+        let mut reflections = if !scene_view {
             None
         } else if self.options.reflections == Reflections::Full {
             Some(self.targets.reflection(self.gpu.device))
         } else {
-            // Glamour's glass boost reads the view uniform alone.
-            (self.options.glamour == Glamour::On).then(|| self.targets.glass_view(self.gpu.device))
+            // Glamour's glass boost and the lake mirrors read the view
+            // uniform without copies.
+            (self.options.glamour == Glamour::On || self.lakes).then(|| self.targets.glass_view(self.gpu.device))
         };
+        // The lake mirrors the frame drew, which the layer-8 water reads.
+        if self.lakes
+            && let Some(copies) = reflections.as_mut()
+            && let Some(mirrors) = self.targets.lake_views()
+        {
+            copies.mirrors = mirrors;
+        }
         let attachments = ExternalAttachments {
             uploads: self.arena.clone(),
             device: self.gpu.device.clone(),
@@ -913,7 +941,7 @@ impl<'a, 'g> Walk<'a, 'g> {
         let timed = if stage.marches() && attachments.reflections.is_some() { "reflection_march" } else { stage.name() };
         let key = gfx::timing::StageKey { stage: timed, view: slot.view, slot: slot.slot.name(), mirrored: mirrored.is_some() };
         let inputs = match mirrored {
-            Some((words, height)) => mirror::inputs(&inputs, words, height),
+            Some((words, height, guest)) => mirror::inputs(&inputs, words, height, guest),
             None => inputs,
         };
         let vibey_only = stage.lighting_only() == Some(crate::lighting::Lighting::Vibey);
@@ -1453,6 +1481,10 @@ struct Stepped<'a, 'g> {
     /// The map's cloud layer, and the game views it draws over (by their last op).
     clouds: Option<frame_types::sky_clouds::SkyClouds>,
     cloud_views: Vec<(usize, u8)>,
+    /// The lake mirrors, by the op they follow ([`lake::plan`]), and the
+    /// colour their targets are cleared to (the frame's opening clear's).
+    lakes: Vec<lake::LakeMirror>,
+    lake_clear: [f32; 4],
 }
 
 impl<'a, 'g> Stepped<'a, 'g> {
@@ -1487,11 +1519,13 @@ impl<'a, 'g> Stepped<'a, 'g> {
         // The live sun's sweeps run on this tick (`sun_live`), not the wall clock.
         crate::sun_live::note_tick(frame.scene.id.tick);
         let observer = frame.observe.take().map(|make| make(frame.scene.id, options));
-        let extra = graph_stages(frame, cameras, &options, contact_pipes);
+        let lakes = lake::plan(&frame.ops, cameras, options);
+        let extra = graph_stages(frame, cameras, &options, contact_pipes, &lakes);
         let Frame { scene, ops, .. } = frame;
         // A walk an observer watches keeps its counts whatever its report.
         let reported = reported || observer.is_some();
         let mut walk = Walk::new(gpu, targets, options, scene.id, observer, source);
+        walk.lakes = !lakes.is_empty();
         // Vibey chooses its lights from every view's candidates, as the stages
         // beyond the guest's were chosen when the frame was built.
         walk.report.vibey = (reported && options.lighting == crate::lighting::Lighting::Vibey)
@@ -1508,6 +1542,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
         let (colour, depth) = FRAME_TARGETS;
         let clear = Clear { color: scene.clear_colour.or(FRAME_CLEAR.color), ..FRAME_CLEAR };
         walk.clear(colour, depth, clear);
+        let lake_clear = clear.color.unwrap_or([0.0, 0.0, 0.0, 1.0]);
         // Edge anti-aliasing smooths the scene after the last game view's last
         // op and its graph stages, before the HUD and the UI draw.
         let smooth_after = (options.anti_aliasing == AntiAliasing::Edge)
@@ -1521,7 +1556,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
         let grade_after = (options.glamour == Glamour::On)
             .then(|| last_stages(ops, Slot::in_game_view).into_iter().map(|(i, _)| i).max())
             .flatten();
-        Self { walk, extra, smooth_after, grade_after, clouds, cloud_views }
+        Self { walk, extra, smooth_after, grade_after, clouds, cloud_views, lakes, lake_clear }
     }
 
     /// Ops `range` of `frame` with `cameras`: each op, then what the graph
@@ -1536,6 +1571,14 @@ impl<'a, 'g> Stepped<'a, 'g> {
             if let FrameOp::Mirror { view: mirrored, words, height } = &ops[i] {
                 let (mirrored, words, height) = (*mirrored, **words, *height);
                 if self.walk.options.reflections != Reflections::Retail {
+                    // The guest mirrored the view's camera as the scene was
+                    // sealed; the mirror follows the camera this walk draws
+                    // (a display frame's blend, a VR eye's).
+                    let sealed = scene.views.iter().find(|v| v.key.kind == ViewKind::Game && v.key.view == mirrored).map(|v| v.camera);
+                    let words = match (sealed, cameras.get(mirrored)) {
+                        (Some(sealed), Some(drawn)) => mirror::rebased(&words, &sealed, &drawn, height),
+                        _ => words,
+                    };
                     self.walk.mirror(&mut ops[..i], mirrored, &words, height, &view);
                 }
             } else {
@@ -1543,6 +1586,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
                     stage.set_model_rows(&scene.rows);
                     stage.set_casters(&**scene, self.walk.options.shadows);
                     stage.set_aux_depth(cameras.aux_swaps());
+                    stage.set_bounds(&**scene);
                 }
                 self.walk.op(&mut ops[i], &view);
             }
@@ -1550,9 +1594,13 @@ impl<'a, 'g> Stepped<'a, 'g> {
         }
     }
 
-    /// What the graph draws after op `i`: its own stages there, then the
-    /// edge pass and the grade where they follow it.
-    fn after(&mut self, i: usize, ops: &[FrameOp], cameras: &Cameras, view: &dyn Fn(SlotAt, (u32, u32)) -> ViewInputs) {
+    /// What the graph draws after op `i`: the lake mirrors there, its own
+    /// stages there, then the edge pass and the grade where they follow it.
+    fn after(&mut self, i: usize, ops: &mut [FrameOp], cameras: &Cameras, view: &dyn Fn(SlotAt, (u32, u32)) -> ViewInputs) {
+        let lakes: Vec<lake::LakeMirror> = self.lakes.iter().filter(|m| m.at == i).copied().collect();
+        for m in &lakes {
+            self.walk.lake_mirror(ops, m, self.lake_clear, view);
+        }
         for (slot, mut stage) in self.extra.remove(&i).unwrap_or_default() {
             self.walk.stage(slot, &mut *stage, view);
         }
@@ -1577,7 +1625,10 @@ impl<'a, 'g> Stepped<'a, 'g> {
 
     /// Whether anything of the graph's own follows op `i`.
     fn follows(&self, i: usize) -> bool {
-        self.extra.get(&i).is_some_and(|s| !s.is_empty()) || self.smooth_after == Some(i) || self.grade_after == Some(i)
+        self.extra.get(&i).is_some_and(|s| !s.is_empty())
+            || self.smooth_after == Some(i)
+            || self.grade_after == Some(i)
+            || self.lakes.iter().any(|m| m.at == i)
     }
 
     fn finish(self, frame: &Frame) -> (FrameReport, Option<gfx::timing::ActiveFrame>) {
