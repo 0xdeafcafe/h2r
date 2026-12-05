@@ -567,6 +567,33 @@ pub fn import_stores(stores: StoreSet, world: &mut World, m: &mut dyn guest_layo
     Ok(())
 }
 
+/// The envelope open's import of [`TICK_ENTRY`], as [`import_stores`] makes it, and the page
+/// runs the players' and the game's reads came from (what the close asks the write watch about,
+/// [`crate::envelope_watch`]).
+pub fn import_tick_entry(world: &mut World, m: &mut dyn guest_layout::memory::GuestMemory) -> Result<Vec<(u32, u32)>, MemFault> {
+    import_stores(StoreSet::of(&[StoreId::Objects]), world, &mut *m)?;
+    let reads = crate::envelope_watch::Reads::new(&*m);
+    import_players(world, &reads);
+    {
+        let _t = engine::seam_static!("world import game", "read", "").time();
+        engine::game_seam::import(&reads, &sim_game::GAME)?;
+    }
+    Ok(reads.into_spans())
+}
+
+/// The envelope close's import of [`TICK_ENTRY`]: the objects (watched reads of their own), and
+/// the players and the game records unless the guest wrote none of the bytes the open read them
+/// from since ([`crate::envelope_watch::vouches`]), when the world already holds them.
+pub fn import_tick_close(world: &mut World, m: &mut dyn guest_layout::memory::GuestMemory) -> Result<(), MemFault> {
+    import_stores(StoreSet::of(&[StoreId::Objects]), world, &mut *m)?;
+    if crate::envelope_watch::vouches(&mut *m) {
+        return Ok(());
+    }
+    import_players(world, &*m);
+    let _t = engine::seam_static!("world import game", "read", "").time();
+    engine::game_seam::import(&*m, &sim_game::GAME)
+}
+
 /// Refresh the frame's players and the stores the object import carries.
 /// Frame entry can run before the game timers exist, so it refreshes the
 /// player store directly.

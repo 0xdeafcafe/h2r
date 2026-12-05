@@ -107,6 +107,18 @@ flag is set, as `game_tick` calls them (the frame's services, docs/rewrites/sim-
 "Outside the World"). The other rows of this table still import their record at
 each run, as below.
 
+The envelope's open reads `TICK_ENTRY` (the objects, the players and the game
+records) from the guest in whole (`world::import_tick_entry`), and the close, run as
+its own row (`sim_tick::ENVELOPE_CLOSE_ROW`, entry `RECORD_AFTER`), reads it again
+(`world::import_tick_close`) for what the guest wrote since. The objects' read is
+watched either way. The players and the game records are read again only when the
+guest wrote some of the pages they were read from: the open notes the spans its
+imports read (`envelope_watch::Reads`) and arms a write watch over them after its
+last import, and the close drains it (`envelope_watch::vouches`), keeping the world's
+copy when the previous drain was the open's and none of those pages was written. A
+memory with no watch, an open that armed nothing and a nested open import as before.
+The run flag is read after the phases and after the close as it always was.
+
 Each phase's state is a typed record in its owning crate, with `Record`
 write and read, a section `VERSION`, a process static and a `Store` the World
 attaches (`sim_bridge::world::with_all_stores`). The glue imports the record
