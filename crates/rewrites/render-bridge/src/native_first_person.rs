@@ -570,9 +570,18 @@ pub(crate) fn frame_draw(mem: &mut dyn GuestMemory, key: frame_scene::ViewKey, c
         let appended = crate::sim_view::with_sim_owned(&*mem, |m| {
             crate::native_scene_lists::append_viewmodels(m, camera, mounted, parts, set.as_deref(), &passes, builder)
         });
+        // The VR own body's model, asked for before its row is written
+        // (`own_body::prepare`), so the view never waits on it.
+        if let Some(model) = crate::native_scene_lists::own_body_wanted() {
+            host.want(model);
+        }
         if let Err(why) = appended {
             let Some(model) = missing.get() else {
-                // A gap: the arms and weapon draw as nothing.
+                // A gap: the arms and weapon draw as nothing. A VR own
+                // body drawn in it is not drawn again this load.
+                if let Some(set) = set.as_deref() {
+                    crate::native_scene_lists::refuse_own_body(set.generation, &why);
+                }
                 crate::gap::once(format_args!("one_frame: first-person sections: {why}"));
                 skipped(Skipped::Sections);
                 return;

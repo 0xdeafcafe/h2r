@@ -44,10 +44,10 @@ pub struct NativeSet {
     /// Retail VR measurements by weapon definition index and arm membership by model node.
     pub weapon_grips: HashMap<u16, native_render::hand_pose::Grip>,
     pub arm_sides: HashMap<u32, Vec<Option<native_render::hand_pose::Side>>>,
-    /// Each loaded model's nodes as parts of a look-down body, by name
-    /// (`None` for an unnamed node): what the VR own body hides
-    /// (`native_render::hand_pose::body`).
-    pub body_parts: HashMap<u32, Vec<Option<native_render::hand_pose::body::BodyPart>>>,
+    /// Each loaded model as a look-down body: its nodes' parts and
+    /// parents and its skin, what the VR own body folds away and keeps
+    /// clear of the eye (`native_render::hand_pose::body::BodyRig`).
+    pub body_rigs: HashMap<u32, std::sync::Arc<native_render::hand_pose::body::BodyRig>>,
     /// The first-person item's section geometry from that same mount.
     pub section_parts: engine::render::light_gather::first_person_items::MountedParts,
 }

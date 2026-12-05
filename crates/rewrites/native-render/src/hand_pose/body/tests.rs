@@ -1,0 +1,275 @@
+use super::*;
+
+fn near(a: V, b: V, eps: f32) -> bool {
+    a.iter().zip(&b).all(|(x, y)| (x - y).abs() < eps)
+}
+
+fn at(position: V) -> NodeMatrix {
+    NodeMatrix { position, ..NodeMatrix::IDENTITY }
+}
+
+/// The nodes of a unit standing at (5, 5) facing +x, world units: name,
+/// parent and where it stands. The finger and the ankle have names that
+/// say nothing of their limb; the mandible hangs from the head, as an
+/// Elite's do.
+const SKELETON: [(&str, i16, V); 16] = [
+    ("pelvis", -1, [5.0, 5.0, 0.33]),
+    ("spine", 0, [5.0, 5.0, 0.38]),
+    ("spine1", 1, [5.0, 5.0, 0.46]),
+    ("neck", 2, [5.0, 5.0, 0.55]),
+    ("head", 3, [5.0, 5.0, 0.58]),
+    ("l_mandible", 4, [5.03, 5.01, 0.57]),
+    ("r_clavicle", 2, [5.0, 4.97, 0.54]),
+    ("r_upperarm", 6, [5.0, 4.93, 0.53]),
+    ("r_forearm", 7, [5.0, 4.93, 0.44]),
+    ("r_index_low", 8, [5.0, 4.93, 0.36]),
+    ("l_clavicle", 2, [5.0, 5.03, 0.54]),
+    ("l_upperarm", 10, [5.0, 5.07, 0.53]),
+    ("", 11, [5.0, 5.07, 0.44]),
+    ("l_thigh", 0, [5.0, 5.03, 0.31]),
+    ("l_calf", 13, [5.0, 5.03, 0.17]),
+    ("l_ankle", 14, [5.0, 5.03, 0.03]),
+];
+
+const PELVIS: usize = 0;
+const SPINE1: usize = 2;
+const NECK: usize = 3;
+const HEAD: usize = 4;
+const MANDIBLE: usize = 5;
+const R_UPPERARM: usize = 7;
+const R_FINGER: usize = 9;
+const L_UPPERARM: usize = 11;
+const L_UNNAMED: usize = 12;
+const L_ANKLE: usize = 15;
+
+fn pose_nodes() -> Vec<NodeMatrix> {
+    SKELETON.iter().map(|(_, _, p)| at(*p)).collect()
+}
+
+/// The skin: one vertex 1 cm in front of each node, wholly its; a
+/// vertex shared half and half by the chest and the neck, the chest and
+/// the right upper arm, and the chest and the head; and a collar
+/// vertex of the chest's 2 cm above the neck, which hangs nearer the eye
+/// than `near_eye` until the body is lowered.
+fn skin() -> Vec<(V, [u16; 4], [f32; 4])> {
+    let mut v: Vec<(V, [u16; 4], [f32; 4])> = SKELETON
+        .iter()
+        .enumerate()
+        .map(|(i, (_, _, p))| ([p[0] + 0.01, p[1], p[2]], [i as u16, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]))
+        .collect();
+    for other in [NECK, R_UPPERARM, HEAD] {
+        let (a, b) = (SKELETON[SPINE1].2, SKELETON[other].2);
+        v.push(([(a[0] + b[0]) / 2.0 + 0.02, (a[1] + b[1]) / 2.0, (a[2] + b[2]) / 2.0], [SPINE1 as u16, other as u16, 0, 0], [0.5, 0.5, 0.0, 0.0]));
+    }
+    let neck = SKELETON[NECK].2;
+    v.push(([neck[0], neck[1], neck[2] + 0.02], [SPINE1 as u16, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]));
+    v
+}
+
+/// The rig of [`SKELETON`] with its rest pose the unit's pose.
+fn rig_with(skin: Vec<(V, [u16; 4], [f32; 4])>) -> BodyRig {
+    let names: Vec<Option<&str>> = SKELETON.iter().map(|(n, _, _)| (!n.is_empty()).then_some(*n)).collect();
+    let parents: Vec<i16> = SKELETON.iter().map(|(_, p, _)| *p).collect();
+    let inverse: Vec<NodeMatrix> = SKELETON.iter().map(|(_, _, p)| at([-p[0], -p[1], -p[2]])).collect();
+    BodyRig::new(&names, &parents, &inverse, skin)
+}
+
+fn rig() -> BodyRig {
+    rig_with(skin())
+}
+
+/// A headset at (1, 2, 0.62) looking along +y, the heading +y.
+fn anchor() -> BodyAnchor {
+    let head = NodeMatrix { forward: [0.0, 1.0, 0.0], left: [-1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0], ..at([1.0, 2.0, 0.62]) };
+    BodyAnchor { head, heading: [0.0, 1.0, 0.0] }
+}
+
+/// Every vertex of `rig`'s skin as `nodes` draw it.
+fn drawn(rig: &BodyRig, nodes: &[NodeMatrix]) -> Vec<V> {
+    rig.skin
+        .iter()
+        .map(|v| {
+            let mut p = [0.0; 3];
+            for &(node, w, local) in &v.influences[..usize::from(v.count)] {
+                let q = nodes[usize::from(node)].point(local);
+                for k in 0..3 {
+                    p[k] += w * q[k];
+                }
+            }
+            p
+        })
+        .collect()
+}
+
+#[test]
+fn node_names_sort_into_head_neck_arms_legs_and_torso() {
+    use BodyPart::*;
+    let cases = [("head", Head), ("neck", Neck), ("l_upperarm", Arm { left: true }), ("r_forearm", Arm { left: false }),
+        ("r_index_low", Arm { left: false }), ("l_clavicle", Torso), ("r_thigh", Leg), ("l_calf", Leg), ("l_toe", Leg),
+        ("l_ankle", Leg), ("pelvis", Torso), ("spine1", Torso), ("base", Torso)];
+    for (name, part) in cases {
+        assert_eq!(BodyPart::from_node_name(name), part, "{name}");
+    }
+}
+
+#[test]
+fn a_node_under_a_head_arm_or_leg_is_that_part_whatever_its_name() {
+    let rig = rig();
+    assert_eq!(rig.nodes[MANDIBLE].part, Some(BodyPart::Head), "an Elite's mandible goes with its head, not an arm");
+    assert_eq!(rig.nodes[L_UNNAMED].part, Some(BodyPart::Arm { left: true }), "an unnamed node under the left arm");
+    assert_eq!(rig.nodes[R_FINGER].part, Some(BodyPart::Arm { left: false }));
+    assert_eq!(rig.nodes[L_ANKLE].part, Some(BodyPart::Leg));
+    assert_eq!(rig.nodes[NECK].part, Some(BodyPart::Neck));
+    assert_eq!(rig.nodes[SPINE1].part, Some(BodyPart::Torso));
+    assert_eq!(rig.nodes[MANDIBLE].parent, Some(HEAD));
+    assert_eq!(rig.nodes[PELVIS].parent, None);
+}
+
+#[test]
+fn the_skin_is_kept_in_each_nodes_rest_frame_and_renormalised() {
+    // A third influence names no node and is dropped.
+    let rig = rig_with(vec![([5.0, 5.0, 0.5], [SPINE1 as u16, NECK as u16, 99, 0], [0.25, 0.25, 0.5, 0.0])]);
+    let v = rig.skin[0];
+    assert_eq!(v.count, 2);
+    assert!((v.influences[0].1 - 0.5).abs() < 1e-6 && (v.influences[1].1 - 0.5).abs() < 1e-6);
+    assert!(near(v.influences[0].2, [0.0, 0.0, 0.04], 1e-5), "{:?}", v.influences[0].2);
+    // Skinned by the rest pose, it is back where it was.
+    assert!(near(drawn(&rig, &pose_nodes())[0], [5.0, 5.0, 0.5], 1e-5));
+}
+
+#[test]
+fn the_body_hangs_below_and_behind_the_eye_facing_the_heading() {
+    let t = OwnBody::default();
+    let rig = rig();
+    let mut nodes = pose_nodes();
+    let before = nodes.clone();
+    let posed = pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [true, true], &t).unwrap();
+    let m = posed.moved;
+    // The neck lands under and behind the eye, lowered by the drop.
+    let neck = m.point(before[NECK].position);
+    assert!(near(neck, [1.0, 2.0 - t.neck_behind_eye, 0.62 - t.neck_below_eye - posed.drop], 1e-5), "{neck:?}");
+    // The unit's forward (+x) now points along the heading (+y).
+    assert!(near(m.vector([1.0, 0.0, 0.0]), [0.0, 1.0, 0.0], 1e-6));
+    // The legs keep the unit's pose relative to the neck and draw.
+    let ankle = nodes[L_ANKLE].position;
+    assert!(near(ankle, [neck[0] - 0.03, neck[1], neck[2] - 0.52], 1e-5), "{ankle:?}");
+    for i in [PELVIS, SPINE1, L_ANKLE] {
+        assert_eq!(nodes[i].scale, 1.0, "node {i} draws");
+        assert!(near(nodes[i].position, m.point(before[i].position), 1e-5), "node {i} moved rigidly");
+    }
+}
+
+#[test]
+fn the_head_and_the_ik_arms_fold_onto_the_joint_they_hang_from() {
+    let rig = rig();
+    let mut nodes = pose_nodes();
+    let before = nodes.clone();
+    let m = pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [true, true], &OwnBody::default()).unwrap().moved;
+    let folded = |i: usize, onto: usize| {
+        let n = nodes[i];
+        assert_eq!((n.scale, n.forward, n.left, n.up), (0.0, [0.0; 3], [0.0; 3], [0.0; 3]), "node {i} has no axes");
+        assert!(near(n.position, m.point(before[onto].position), 1e-5), "node {i} on node {onto}");
+    };
+    // The head, its mandible and the neck: on the neck.
+    for i in [NECK, HEAD, MANDIBLE] {
+        folded(i, NECK);
+    }
+    // Each arm, fingers and unnamed nodes too: on its shoulder.
+    for i in [R_UPPERARM, R_UPPERARM + 1, R_FINGER] {
+        folded(i, R_UPPERARM);
+    }
+    for i in [L_UPPERARM, L_UNNAMED] {
+        folded(i, L_UPPERARM);
+    }
+}
+
+#[test]
+fn skin_shared_with_a_folded_node_tapers_to_its_joint_with_no_spike() {
+    let rig = rig();
+    let mut nodes = pose_nodes();
+    let rest = drawn(&rig, &pose_nodes());
+    let m = pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [true, true], &OwnBody::default()).unwrap().moved;
+    let now = drawn(&rig, &nodes);
+    // The three half-and-half vertices follow the skin list's per-node ones.
+    let shared = SKELETON.len();
+    for (k, joint) in [(0, NECK), (1, R_UPPERARM), (2, NECK)] {
+        let rigid = m.point(rest[shared + k]);
+        let joint = m.point(SKELETON[joint].2);
+        let moved = length(sub(now[shared + k], rigid));
+        assert!(moved <= length(sub(rigid, joint)) * 0.5 + 1e-5, "vertex {k} moved {moved}, past halfway to its joint");
+    }
+}
+
+#[test]
+fn an_arm_the_ik_does_not_draw_is_the_bodys() {
+    let rig = rig();
+    let mut nodes = pose_nodes();
+    pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [true, false], &OwnBody::default()).unwrap();
+    assert_eq!((nodes[R_UPPERARM].scale, nodes[L_UPPERARM].scale, nodes[L_UNNAMED].scale), (0.0, 1.0, 1.0), "right folded, left drawn");
+}
+
+#[test]
+fn the_body_is_lowered_until_none_of_its_skin_is_near_the_eye() {
+    let t = OwnBody::default();
+    let rig = rig();
+    let eye = anchor().head.position;
+    // Placed with no drop, the body's neck would sit at the eye.
+    for t in [t, OwnBody { neck_below_eye: 0.0, neck_behind_eye: 0.0, max_drop: 0.2, ..t }] {
+        let mut nodes = pose_nodes();
+        let posed = pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [true, true], &t).unwrap();
+        assert!(posed.drop > 0.0, "the collar hung within near_eye: lowered {}", posed.drop);
+        let nearest = drawn(&rig, &nodes).iter().map(|p| length(sub(*p, eye))).fold(f32::INFINITY, f32::min);
+        assert!(nearest >= t.near_eye, "a vertex {nearest} from the eye");
+        assert!((nearest - posed.nearest).abs() < 1e-5 && nearest < t.near_eye + 0.001, "lowered no more than it needs: {nearest}");
+    }
+}
+
+#[test]
+fn a_body_that_would_need_more_than_max_drop_is_not_posed() {
+    let t = OwnBody { neck_below_eye: 0.0, neck_behind_eye: 0.0, max_drop: 0.01, ..OwnBody::default() };
+    let mut nodes = pose_nodes();
+    let before = nodes.clone();
+    let why = pose(&mut nodes, &rig(), [1.0, 0.0, 0.0], &anchor(), [true, true], &t).unwrap_err();
+    assert!(matches!(why, NotPosed::TooNear { needed } if needed > 0.01), "{why:?}");
+    assert_eq!(nodes, before);
+}
+
+#[test]
+fn clearance_is_the_first_drop_no_point_is_near_at() {
+    let r = 0.066;
+    let down = [0.0, 0.0, -1.0];
+    // Below and farther than r: nothing to do.
+    assert_eq!(clearance([[0.0, 0.0, -0.1]], down, r), 0.0);
+    // Straight below and within r: lowered to r.
+    assert!((clearance([[0.0, 0.0, -0.046]], down, r) - 0.02).abs() < 1e-6);
+    // Above the eye: lowered past it, to r below.
+    assert!((clearance([[0.0, 0.0, 0.01]], down, r) - 0.076).abs() < 1e-6);
+    // One point clears at 0.02 and another only comes near from 0.084:
+    // 0.02 is free.
+    assert!((clearance([[0.0, 0.0, -0.046], [0.0, 0.0, 0.15]], down, r) - 0.02).abs() < 1e-6);
+    // Overlapping intervals chain.
+    assert!((clearance([[0.0, 0.0, -0.046], [0.0, 0.0, -0.06], [0.0, 0.0, 0.05]], down, r) - 0.116).abs() < 1e-5);
+}
+
+#[test]
+fn follow_height_zero_keeps_the_body_on_the_sims_feet() {
+    // A body with no skin near the eye: only the ankle's vertex.
+    let rig = rig_with(vec![(SKELETON[L_ANKLE].2, [L_ANKLE as u16, 0, 0, 0], [1.0, 0.0, 0.0, 0.0])]);
+    let t = OwnBody { follow_height: 0.0, ..OwnBody::default() };
+    let mut nodes = pose_nodes();
+    let before = nodes.clone();
+    let posed = pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [true, true], &t).unwrap();
+    assert_eq!(posed.drop, 0.0);
+    assert!((posed.moved.point(before[L_ANKLE].position)[2] - before[L_ANKLE].position[2]).abs() < 1e-6, "the foot keeps its height");
+}
+
+#[test]
+fn a_body_with_no_neck_or_head_or_another_node_count_is_left_alone() {
+    let mut nodes = vec![at([0.0; 3]); 2];
+    let before = nodes.clone();
+    let rig = BodyRig::new(&[Some("pelvis"), Some("l_thigh")], &[-1, 0], &[NodeMatrix::IDENTITY; 2], []);
+    assert_eq!(pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [true, true], &OwnBody::default()), Err(NotPosed::NoNeck));
+    assert_eq!(nodes, before);
+    let mut nodes = vec![at([0.0; 3]); 3];
+    assert_eq!(pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [true, true], &OwnBody::default()), Err(NotPosed::NoNeck));
+}
