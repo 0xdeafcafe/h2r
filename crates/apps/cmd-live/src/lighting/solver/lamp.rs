@@ -455,7 +455,7 @@ mod tests {
         assert_eq!(notes.len(), 1);
         assert!(notes[0].contains("fx\\gel_p8") && notes[0].contains("P8") && notes[0].contains("flat"), "{notes:?}");
         notes.clear();
-        assert!(gel_decodes("fx\\gel_anim", 4, PixelFormat::A8R8G8B8, TextureKind::D2, &mut notes));
+        assert!(gel_decodes("fx\\gel_anim", 4, PixelFormat::Argb8888, TextureKind::D2, &mut notes));
         assert!(notes[0].contains("4 frames") && notes[0].contains("frame 0"), "{notes:?}");
         // A lamp with no gel loaded (what a flat result gives) is lit as the plain cone.
         let lamp = placement().lamp("spot".into(), &spot_definition()).unwrap();
