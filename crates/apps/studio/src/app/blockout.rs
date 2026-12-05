@@ -727,6 +727,9 @@ impl App {
         } else {
             self.blockout.drag = None;
         }
+        if self.blockout.on != on {
+            self.frame.world.asked = if on { super::world::Source::Draft } else { super::world::Source::Game };
+        }
         self.blockout.on = on;
         Ok(())
     }

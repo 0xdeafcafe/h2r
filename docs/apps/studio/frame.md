@@ -124,7 +124,7 @@ scrolls. The level's scenario is the chip itself, so the row does not repeat it 
 
 The scenario viewport frames the open map and takes the full height of its pane.
 The initial split gives it 75 percent of the editing width. Select, Move,
-Rotate, Place and Overlays sit in its toolbar. More opens secondary tools.
+Rotate, Add placement and Overlays sit in its toolbar. More opens secondary tools.
 **Run mission** or **Start round** starts the test from the scenario. The session
 menu in the global bar carries pause, resume and stop controls across tabs.
 
@@ -338,7 +338,13 @@ window waits the same way (`App::patches_write`).
 ## One World
 
 The scenario viewport keeps showing the open map while Studio's game starts.
-It shows the game's frames once they match this scenario. **Run mission** or
+It shows the game's frames once they match this scenario. Opening geometry
+or entering Block-out brings the local editor forward while the test keeps
+running. **Play here** in Block-out brings the test forward at the camera's
+ground point.
+
+The local viewport smooths 3D edges with SMAA before drawing controls, labels,
+and editing handles (`scenario_edit::render::Viewport::antialiased`). **Run mission** or
 **Start round** starts simulation. Projection and lighting options affect the
 picture. A launch failure preserves the editor camera and selection and puts
 retry and details next to the run action. The trace and render comparison

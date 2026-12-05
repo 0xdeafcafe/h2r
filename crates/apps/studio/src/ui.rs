@@ -1358,6 +1358,9 @@ impl Studio {
                     );
                     let _off = ui.begin_disabled_with_cond(!can_edit);
                     toolbar::draw(ui, app, viewport, actions, &mut self.hint, r.pos[0] + r.size[0] - 8.0);
+                    if !engine_picture && !app.blockout.on {
+                        modeling::viewport_tools(ui, app, viewport, actions);
+                    }
                 }
                 if engine_picture {
                     play.level_game(ui, app, gpu, viewport, &mut self.hint);

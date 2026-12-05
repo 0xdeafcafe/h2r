@@ -6,8 +6,8 @@
 //!
 //! | Step | Does |
 //! |---|---|
-//! | Looks | each material is a `shad` tag path (`blockout_build::Built::report.materials`) or `dev`; [`scenario_edit::scene::shader_looks`] reads its base map, scale and detail maps from the document's base map, else from the map its set was picked from (`materials.yaml`, `maps`); a shader neither holds draws the measured grid |
-//! | Surfaces | the build's faces and their world-aligned texture coordinates (one tile 2.56 world units); the dev grid is the stage's ruler, a tile every unit |
+//! | Looks | `dev` and unresolved shaders use the viewport's neutral surface. [`scenario_edit::scene::shader_looks`] reads resolved shaders from the base map or the map named in `materials.yaml`. |
+//! | Surfaces | the build's faces and world-aligned texture coordinates share one 2.56-world-unit tile scale. |
 //! | Quick | `content_kit::stage::light::bake` over the faces with the template's `lights` block: the sun with its shadows and the sky fill, one page, each face's coordinates in it |
 //!
 //! Draft (the viewport's angle-shaded faces, `blockout::draft_vertices`) is
@@ -20,16 +20,11 @@ use std::sync::mpsc;
 use blockout_build::{Built, Starter};
 use content_kit::stage::layout::{Layout, Light, Player};
 use content_kit::stage::light::{self, Baked};
-use content_kit::stage::texture;
 use scenario_edit::MapSource;
 use scenario_edit::geometry::WorldPart;
 use scenario_edit::scene::{Blend, Image, Look, Scene};
 
 use crate::app::App;
-
-/// One texture tile, world units: the build's texture coordinates run 0 to 1
-/// over it (`blockout_build::build`).
-const TILE: f32 = 2.56;
 
 /// The looks of a build's materials, in `report.materials` order, and the
 /// scene holding their textures.
@@ -93,7 +88,7 @@ pub(crate) struct Report {
     pub shaders: usize,
     /// Those drawn with their own picture.
     pub textured: usize,
-    /// Shader paths no map held (drawn as the measured grid).
+    /// Shader paths no map held (shown with the neutral surface).
     pub missing: Vec<String>,
     /// The Quick page's side in texels; `None` when the bake failed.
     pub quick: Option<u32>,
@@ -177,20 +172,12 @@ pub(crate) fn resolve(built: &Built, sources: &Sources) -> Resolution {
     Resolution { scene, looks }
 }
 
-fn picture(img: &texture::Image) -> Image {
-    Image { width: img.width, height: img.height, rgba: img.pixels.clone() }
-}
-
 /// The scene the viewport draws for `built`: the faces under each
 /// material's look, lit by `baked` when there is one.
 pub(crate) fn assemble(built: &Built, from: Resolution, baked: Option<&Baked>) -> Textured {
     let Resolution { mut scene, looks } = from;
     let paths = &built.report.materials;
-    // The measured grid, a tile every world unit.
-    let ruler = picture(&texture::ruler());
-    scene.lifts.push(1.0);
-    scene.textures.push(ruler);
-    let dev = Look { scale: [TILE, TILE], ..Look::plain(Some(scene.textures.len() - 1)) };
+    let dev = Look::plain(None);
     // The Quick page, one texture every batch is lit by.
     let page = baked.map(|b| {
         let rgba = b
@@ -419,7 +406,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_shader_no_map_holds_draws_the_measured_grid_and_is_named() {
+    fn an_unresolved_shader_uses_the_neutral_surface_and_is_named() {
         let built = courtyard_with(&[("floor", "starter/human_floor")]);
         let from = resolve(&built, &Sources::default());
         assert!(from.looks.iter().all(Option::is_none));
@@ -427,18 +414,15 @@ pub(crate) mod tests {
         assert_eq!(t.report.textured, 0);
         assert!(t.report.missing.iter().any(|p| p.ends_with("panel_floor_rubber")), "{:?}", t.report.missing);
         assert!(t.scene.world.batches.iter().all(|b| b.lightmap.is_none()), "no Quick page: sun-lit");
-        // The grid repeats every world unit: texture coordinates run a tile
-        // (2.56) to 1, so the look scales them by the tile.
-        assert!(t.scene.world.batches.iter().all(|b| b.scale == [TILE, TILE]));
+        assert!(t.scene.world.batches.iter().all(|b| b.texture.is_none()));
     }
 
     #[test]
-    fn dev_brushes_keep_the_grid_look_beside_textured_ones() {
+    fn dev_brushes_keep_the_neutral_surface_beside_textured_ones() {
         let built = courtyard_with(&[("floor", "starter/human_floor"), ("wall", "dev")]);
         let t = make(&built, fixture_resolution(&built));
-        let grid = t.scene.world.batches.iter().filter(|b| b.scale == [TILE, TILE]).count();
-        let own = t.scene.world.batches.iter().filter(|b| b.scale == [1.0, 1.0]).count();
-        assert!(grid >= 1 && own >= 1, "grid {grid}, textured {own}");
+        assert!(t.scene.world.batches.iter().any(|b| b.texture.is_none()));
+        assert!(t.scene.world.batches.iter().any(|b| b.texture.is_some()));
     }
 
     #[test]

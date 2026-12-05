@@ -812,6 +812,7 @@ pub struct Viewport {
     bind: wgpu::BindGroup,
     world: Option<(wgpu::Buffer, u32)>,
     markers: Option<(wgpu::Buffer, u32)>,
+    construction_grid: Option<(wgpu::Buffer, u32)>,
     overlays: BTreeMap<LayerId, OverlayGeometry>,
     /// The block-out's built structure drawn with real surfaces
     /// ([`Self::set_brushed`]), through the scene's batch pipelines.
@@ -833,10 +834,18 @@ pub struct Viewport {
     /// again when the models are uploaded again (another Lighting mode).
     native_placed: Vec<Marker>,
     native_selected: Vec<(crate::BlockKind, usize)>,
+    edge_antialiasing: Option<native_render::smaa::Smaa>,
     target: Option<Target>,
 }
 
 impl Viewport {
+    /// The interactive editor smooths the composited 3D image before adding UI.
+    pub fn antialiased(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+        let mut viewport = Self::new(device);
+        viewport.edge_antialiasing = Some(native_render::smaa::Smaa::new(device, queue));
+        viewport
+    }
+
     pub fn new(device: &wgpu::Device) -> Self {
         let glyph = format!("{:.1}", crate::geometry::GLYPH_NATIVE_DISTANCE);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -1246,6 +1255,7 @@ impl Viewport {
             bind,
             world: None,
             markers: None,
+            construction_grid: None,
             overlays: BTreeMap::new(),
             brushed: None,
             layers: Layers::default(),
@@ -1256,6 +1266,7 @@ impl Viewport {
             native_objects: None,
             native_placed: Vec::new(),
             native_selected: Vec::new(),
+            edge_antialiasing: None,
             target: None,
         }
     }
@@ -1452,6 +1463,10 @@ impl Viewport {
     }
     pub fn set_layers(&mut self, layers: &Layers) {
         self.layers.clone_from(layers);
+    }
+
+    pub fn set_construction_grid(&mut self, device: &wgpu::Device, lines: &[Vertex]) {
+        self.construction_grid = Self::upload(device, lines);
     }
 
     /// Replace one layer's triangle list and line list. Their geometry
@@ -1866,7 +1881,8 @@ impl Viewport {
                 pass.draw_indexed(indices.clone(), 0, 0..1);
             }
         }
-        let has_overlays = self.overlays.keys().any(|&id| self.layers.visible(id));
+        let grid = self.construction_grid.as_ref().filter(|_| self.layers.construction_grid);
+        let has_overlays = grid.is_some() || self.overlays.keys().any(|&id| self.layers.visible(id));
         let native_world = self.layers.visible(LayerId::Structure) && !self.native.is_empty();
         let objects_native = self.layers.visible(LayerId::Objects)
             && !self.native.is_empty()
@@ -2000,7 +2016,15 @@ impl Viewport {
                 multiview_mask: None,
             });
             pass.set_bind_group(0, &self.bind, &[]);
+            if let Some((lines, count)) = grid {
+                pass.set_pipeline(&self.overlay_lines.visible);
+                pass.set_vertex_buffer(0, lines.slice(..));
+                pass.draw(0..*count, 0..1);
+            }
             self.draw_overlays(&mut pass);
+        }
+        if let Some(edge_antialiasing) = &mut self.edge_antialiasing {
+            edge_antialiasing.apply_to(device, &mut enc, &target.color, &target.ui_view);
         }
         queue.submit([enc.finish()]);
         resized

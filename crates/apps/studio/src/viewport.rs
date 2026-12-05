@@ -268,6 +268,7 @@ pub struct ViewportView {
     overlay_rev: Option<u64>,
     /// The block-out preview last uploaded: its revision and whether the mode shows it.
     blockout_rev: Option<(u64, bool)>,
+    blockout_grid: Option<(u64, i32)>,
     /// The block-out's textured, Quick-lit preview, made off the frame; the
     /// Draft stands until it is ready (docs/apps/studio/blockout.md, "Lighting").
     pub(crate) blockout_textured: blockout_textured::Preview,
@@ -338,6 +339,7 @@ impl ViewportView {
             linked: BTreeSet::new(),
             overlay_rev: None,
             blockout_rev: None,
+            blockout_grid: None,
             blockout_textured: Default::default(),
             playtest_rev: None,
             layers: None,
@@ -415,7 +417,7 @@ impl ViewportView {
         camera: &geometry::Camera,
         size_px: [u32; 2],
     ) -> Option<TextureId> {
-        let vp = self.vp.get_or_insert_with(|| Viewport::new(gpu.device));
+        let vp = self.vp.get_or_insert_with(|| Viewport::antialiased(gpu.device, gpu.queue));
         let session = &app.session;
         // The map's textured world and models when it has them (built once
         // per map and kept on the GPU until another map opens), else the
@@ -540,6 +542,13 @@ impl ViewportView {
             vp.set_brushed(gpu.device, gpu.queue, Some(&done.scene));
             blockout::upload(vp, gpu.device, &app.blockout, false);
             self.blockout_textured.shown = Some(done.report);
+        }
+        let doc = app.blockout.doc().filter(|_| app.blockout.on);
+        let grid = doc.map(|doc| (blockout_rev.0, blockout::grid_stride(doc, camera, size_px[1])));
+        if self.blockout_grid != grid {
+            let lines = doc.zip(grid).map_or_else(Vec::new, |(doc, (_, stride))| blockout::grid_lines(doc, stride));
+            vp.set_construction_grid(gpu.device, &lines);
+            self.blockout_grid = grid;
         }
         let resized = vp.render(gpu.device, gpu.queue, camera, size_px);
         let view = vp.ui_view()?;

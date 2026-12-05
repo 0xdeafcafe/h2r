@@ -351,6 +351,8 @@ impl Preset {
 pub struct Layers {
     hidden: BTreeSet<LayerId>,
     pub xray: bool,
+    /// Show the construction plane while editing a blockout.
+    pub construction_grid: bool,
     /// Captions for every marker and volume, not only the hovered, the
     /// selected and the edited game type's kinds.
     pub all_labels: bool,
@@ -365,6 +367,7 @@ impl Default for Layers {
                 .chain(LayerId::PLAYTEST)
                 .collect(),
             xray: false,
+            construction_grid: true,
             all_labels: false,
         }
     }

@@ -813,6 +813,35 @@ mod tests {
         assert_eq!((snap.grid_step, snap.angle_step), (1.0, 45.0));
     }
 
+    #[test]
+    fn the_viewport_mesh_tools_apply_an_extrude_to_the_open_bsp() {
+        use crate::app::bsp_areas::AreaAction;
+        use crate::script::{Button, Step};
+        use geometry_edit::mesh_edit::{MeshOp, SelectMode};
+
+        let Some((_turn, mut h)) = headless() else { return };
+        let source = crate::app::map_cards_tests::Temp::new("viewport-mesh-tools");
+        let path = source.0.join("invented.map");
+        std::fs::write(&path, fixture::fixture_with_textured_bsp()).unwrap();
+        let mut app = App::new();
+        app.set_data_root(source.0.join("data"));
+        app.dispatch(Action::OpenSource(path));
+        let target = app.bsp_groups()[0].clusters[0].target;
+        app.dispatch(Action::Area(AreaAction::Edit(target)));
+        let click = |label: &str| Step::Click(label.into(), Button::Left);
+        h.frames(&mut app, 4).unwrap();
+        h.step(&mut app, &click("###viewport-mesh-Face")).unwrap();
+        let mesh = app.modeling.session.mesh(target).unwrap();
+        assert_eq!(mesh.selection().mode(), SelectMode::Face);
+        let original = mesh.vert_count();
+        for action in crate::app::modeling::step(target, vec![MeshOp::SelectAll]) {
+            app.dispatch(action);
+        }
+        h.frames(&mut app, 2).unwrap();
+        h.step(&mut app, &click("###viewport-mesh-Extrude")).unwrap();
+        assert!(app.modeling.session.mesh(target).unwrap().vert_count() > original);
+    }
+
     /// The own game's start switches the viewport to the live picture.
     #[test]
     fn the_viewport_switches_to_game_when_the_own_game_starts() {

@@ -22,8 +22,6 @@ use crate::ui::controls;
 use crate::app::blockout::{self as bo, Drag};
 use crate::app::blockout_tools::{self as tools, Gesture};
 
-const GRID: [f32; 4] = [1.0, 1.0, 1.0, 0.07];
-const GRID_MAJOR: [f32; 4] = [1.0, 1.0, 1.0, 0.16];
 const ACCENT: [f32; 4] = [0.30, 0.62, 1.0, 1.0];
 const GHOST: [f32; 4] = [1.0, 1.0, 1.0, 0.9];
 const CUT: [f32; 4] = [1.0, 0.45, 0.35, 0.95];
@@ -32,8 +30,8 @@ const VEHICLE: [f32; 4] = [1.0, 0.78, 0.30, 0.95];
 const RING: [f32; 4] = [0.55, 0.90, 0.60, 0.55];
 const CHIP_TEXT: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 const CHIP_FILL: [f32; 4] = [0.05, 0.06, 0.08, 0.82];
-/// The most grid lines drawn on an axis; a finer grid is drawn every few steps.
-const MAX_LINES: i32 = 120;
+/// Maximum density along either construction-plane axis.
+const GRID_LINES: f32 = 64.0;
 /// How near a face handle the pointer is to take it, pixels.
 const HANDLE_REACH: f32 = 9.0;
 /// How far a press moves before it is a drag, pixels.
@@ -264,15 +262,8 @@ pub(crate) fn draft_vertices(built: &blockout_build::Built) -> (Vec<Vertex>, Vec
         }
         let n = f.normal;
         let lit = 0.42 + 0.58 * (n[0] * light[0] + n[1] * light[1] + n[2] * light[2]).max(0.0);
-        let base = if n[2] > 0.5 {
-            [0.46, 0.55, 0.43]
-        } else if n[2] < -0.5 {
-            [0.36, 0.38, 0.45]
-        } else {
-            [0.60, 0.56, 0.50]
-        };
         let vertex = |p: Vec3, color: [f32; 3]| Vertex { position: p, normal: n, color, alpha: 1.0, center: p };
-        let color = base.map(|c| c * lit);
+        let color = [0.33, 0.35, 0.38].map(|c| c * lit);
         for k in 1..f.points.len() - 1 {
             for p in [f.points[0], f.points[k], f.points[k + 1]] {
                 tris.push(vertex(p, color));
@@ -287,21 +278,29 @@ pub(crate) fn draft_vertices(built: &blockout_build::Built) -> (Vec<Vertex>, Vec
     (tris, lines)
 }
 
-/// Uploads the preview as the Block-out layer: the built faces and their
-/// edges, or nothing while the mode is off or the document does not build.
-/// `faces` false leaves out the Draft's faces (the textured preview draws
-/// them), keeping the edges.
+/// Upload the solid preview while the textured version is being prepared.
 pub(crate) fn upload(vp: &mut scenario_edit::render::Viewport, device: &wgpu::Device, b: &bo::Blockout, faces: bool) {
     let (tris, lines) = match &b.preview.built {
-        Some(built) if b.on => draft_vertices(built),
+        Some(built) if b.on && faces => draft_vertices(built),
         _ => (Vec::new(), Vec::new()),
     };
-    let tris = if faces { tris } else { Vec::new() };
     vp.set_layer_overlay(device, scenario_edit::layers::LayerId::Blockout, &tris, &lines);
 }
 
-/// The block-out grid on the ground under the level.
-fn paint_grid(list: &DrawListMut<'_>, s: &Screen<'_>, doc: &blockout_build::Document) {
+fn power_of_two_at_least(value: f32) -> i32 {
+    value.max(1.0).log2().ceil().clamp(0.0, 24.0).exp2() as i32
+}
+
+/// Keep about 12 pixels between adjacent lines at the camera's focus.
+/// Multiples of the snap step stay aligned as the view zooms.
+pub(crate) fn grid_stride(doc: &blockout_build::Document, camera: &Camera, height: u32) -> i32 {
+    let view_height = camera.distance * (camera.fov_y * 0.5).tan() * 2.0;
+    let step = f32::from(doc.grid.max(1)) / 100.0;
+    power_of_two_at_least(12.0 * view_height / (height.max(1) as f32 * step))
+}
+
+/// A quiet construction plane drawn in world space with the scene's depth.
+pub(crate) fn grid_lines(doc: &blockout_build::Document, stride: i32) -> Vec<Vertex> {
     let (mut lo, mut hi) = ([-5.0f32, -5.0f32], [5.0f32, 5.0f32]);
     for b in &doc.brushes {
         let bounds = b.bounds();
@@ -310,25 +309,29 @@ fn paint_grid(list: &DrawListMut<'_>, s: &Screen<'_>, doc: &blockout_build::Docu
             hi[k] = hi[k].max(bounds[k][1] + 1.0);
         }
     }
-    let step = f32::from(doc.grid) / 100.0;
-    let lines = |k: usize| ((hi[k] - lo[k]) / step).ceil() as i32;
-    let stride = lines(0).max(lines(1)) / MAX_LINES + 1;
-    let first = |k: usize| (lo[k] / step).floor() as i32 / stride * stride;
-    let last = |k: usize| (hi[k] / step).ceil() as i32;
-    let mut i = first(0);
-    while i <= last(0) {
-        let x = i as f32 * step;
-        let major = (i / stride) % 4 == 0;
-        line(list, s, [x, lo[1], 0.0], [x, hi[1], 0.0], if major { GRID_MAJOR } else { GRID }, 1.0);
-        i += stride;
+    let step = f32::from(doc.grid.max(1)) / 100.0;
+    let span = (hi[0] - lo[0]).max(hi[1] - lo[1]);
+    let stride = stride.max(power_of_two_at_least(span / (GRID_LINES * step)));
+    let interval = step * stride as f32;
+    let mut vertices = Vec::new();
+    for axis in 0..2 {
+        let first = (lo[axis] / interval).floor() as i32;
+        let last = (hi[axis] / interval).ceil() as i32;
+        for line in first..=last {
+            let (color, alpha) = match line {
+                0 if axis == 0 => ([0.23, 0.39, 0.32], 0.34),
+                0 => ([0.47, 0.28, 0.27], 0.34),
+                n if n % 4 == 0 => ([0.40, 0.45, 0.51], 0.24),
+                _ => ([0.36, 0.40, 0.45], 0.12),
+            };
+            for edge in [lo, hi] {
+                let mut position = [edge[0], edge[1], -0.01];
+                position[axis] = line as f32 * interval;
+                vertices.push(Vertex { position, center: position, normal: [0.0, 0.0, 1.0], color, alpha });
+            }
+        }
     }
-    let mut j = first(1);
-    while j <= last(1) {
-        let y = j as f32 * step;
-        let major = (j / stride) % 4 == 0;
-        line(list, s, [lo[0], y, 0.0], [hi[0], y, 0.0], if major { GRID_MAJOR } else { GRID }, 1.0);
-        j += stride;
-    }
+    vertices
 }
 
 /// Sideways room kept between two labels, points.
@@ -415,7 +418,7 @@ fn paint_gauges(ui: &Ui, list: &DrawListMut<'_>, s: &Screen<'_>, g: &blockout_bu
     }
 }
 
-/// The grid, the gauges, the Draft preview and the picked brush over the
+/// The gauges, the Draft preview and the picked brush over the
 /// picture `camera` drew, in block-out mode.
 pub(crate) fn overlay(ui: &Ui, app: &App, camera: &Camera, origin: [f32; 2], size: [f32; 2]) {
     let b = &app.blockout;
@@ -424,7 +427,6 @@ pub(crate) fn overlay(ui: &Ui, app: &App, camera: &Camera, origin: [f32; 2], siz
     let list = ui.get_window_draw_list();
     let _clip = list.push_clip_rect(origin, [origin[0] + size[0], origin[1] + size[1]], true);
 
-    paint_grid(&list, &s, doc);
     if let Some(g) = &b.gauges {
         // The picked brush's handles are drawn after the gauges: the labels keep off them.
         let handles: Vec<[f32; 4]> = b
@@ -535,6 +537,24 @@ pub(crate) fn overlay(ui: &Ui, app: &App, camera: &Camera, origin: [f32; 2], siz
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn construction_lines_share_the_snap_origin_and_thin_as_the_camera_recedes() {
+        let doc = starter_map::Template::named("courtyard").unwrap().structure.unwrap();
+        let close = Camera { distance: 4.0, ..Camera::default() };
+        let far = Camera { distance: 200.0, ..close };
+        let nearest = grid_stride(&doc, &close, 720);
+        let farthest = grid_stride(&doc, &far, 720);
+        assert!(nearest < farthest);
+        let detailed = grid_lines(&doc, nearest);
+        let sparse = grid_lines(&doc, farthest);
+        assert!(detailed.len() > sparse.len());
+        for line in sparse.chunks_exact(2) {
+            let axis = usize::from(line[0].position[0] != line[1].position[0]);
+            let steps = line[0].position[axis] / (f32::from(doc.grid) / 100.0);
+            assert!((steps - steps.round()).abs() < 0.001);
+        }
+    }
 
     fn built() -> blockout_build::Built {
         let doc = starter_map::Template::named("courtyard")

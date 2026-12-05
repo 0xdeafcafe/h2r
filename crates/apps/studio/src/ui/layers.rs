@@ -54,6 +54,9 @@ fn controls(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
             }
         }
     }
+    if app.blockout.on {
+        changed |= ui.checkbox("Construction grid", &mut layers.construction_grid);
+    }
     changed |= ui.checkbox("X-ray", &mut layers.xray);
     ui.set_item_tooltip("Draw occluded overlays at quarter strength");
     changed |= ui.checkbox("All labels", &mut layers.all_labels);

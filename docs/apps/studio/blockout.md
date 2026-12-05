@@ -54,10 +54,17 @@ viewport to open its inspector. **Find placements** lists brushes under
 **Block-out**, with a search that matches brush names and groups.
 See [One World](frame.md#one-world) for the viewport controls.
 
+The construction grid is drawn on the floor plane and hidden by geometry
+in front of it. Its marked axes stay at the origin. As you zoom out, the
+grid shows fewer subdivisions.
+
+Use **Overlays → Construction grid** to
+hide it. The grid size still sets the snap spacing for brushes.
+
 ```text
 ┌ Viewport ───────────────────────────┬ Brush ──────────────────┐
 │ Start round   Find placements       │ Ramp                    │
-│ Block-out   Brush ▾   Cut   Show ▾  │ Shape       Ramp        │
+│ Block-out   Brush ▾   Cut   Overlays…│ Shape       Ramp        │
 │                                     │ Size        512 × 256   │
 │     Grid          Ramp and handles │ Material    Floor       │
 │                                     │ Group       Red base    │
@@ -422,9 +429,10 @@ role, and the map each set was picked from.
 | Covenant | `07a_highcharity` | `floor`, `wall`, `trim`, `metal`, `panel`, `rock`, `glass`, `light` |
 | Forerunner | `08a_deltacliffs` (also 06a, 07a) | `floor`, `wall`, `trim`, `metal`, `panel`, `tech`, `glass`, `light` |
 
-A shader outside the sets is `shad:<tag path>`; `dev` is the stage's
-measured grid, and a face set back to it keeps that look. Terrain takes
-these by rule when its slice lands: cliffs the set's rock, ground its
+A shader outside the sets is `shad:<tag path>`. The `dev` material uses
+the stage's measured grid in builds and a neutral surface in Studio.
+
+Terrain takes these by rule when its slice lands: cliffs the set's rock, ground its
 `ground`, water the base's by key. One material a triangle, hard edges;
 team trims take the team's colour. A slot is rebound in the level's bench
 to any shader of the base by key, or to a bitmap ([pixels.md](pixels.md)).
@@ -433,13 +441,12 @@ to any shader of the base by key, or to a bitmap ([pixels.md](pixels.md)).
 built faces into a `scenario_edit::scene::Scene`, each under its material's
 `Look` (the shader's base map, scale and detail maps), read by
 `scene::shader_looks` from the document's base map, else from the map its
-set was picked from (`Starter::map_of_path`); a shader neither holds draws
-the grid and is named in the report. `Viewport::set_brushed` draws that
+set was picked from (`Starter::map_of_path`). An unresolved shader uses a
+neutral surface and is named in the report. `Viewport::set_brushed` draws that
 scene through the batch pipelines a retail level's structure uses. The
 texture coordinates are the build's: world position over a 2.56 unit tile
 along the face's dominant axis, so touching brushes read the same texel
-either side of their join. The dev grid is the stage's ruler, a tile every
-unit. There is no bump pass, so a shader's bump map is not drawn.
+either side of their join. Bump maps are outside this preview pipeline.
 
 **Picking a material.** The brush's bench has a Material menu (the grid and
 the three sets by name, a tooltip for each role) sets every face role; a

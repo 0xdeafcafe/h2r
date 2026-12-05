@@ -20,6 +20,18 @@ use crate::app::modeling::{self as model, BrushSettings, ModelAction};
 mod physics;
 mod tools;
 
+pub(super) fn viewport_tools(ui: &Ui, app: &App, viewport: &mut crate::viewport::ViewportView, actions: &mut Vec<Action>) {
+    let Some(target) = crate::viewport::mesh_tool::mesh_target(app) else {
+        return;
+    };
+    let Some(mesh) = app.modeling.session.mesh(target) else {
+        return;
+    };
+    if let Some(key) = tools::viewport_row(ui, mesh) {
+        viewport.mesh_command(app, target, key, actions);
+    }
+}
+
 /// What the section keeps between frames.
 pub struct ModelingPanel {
     /// The open map's targets (`World rev`, list), read when the section

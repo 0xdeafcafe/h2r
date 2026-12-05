@@ -851,6 +851,12 @@ pages open read-only.
 
 ## The tools in the window
 
+Open an editable BSP area to show **Vertices**, **Edges**, **Faces**,
+**Loop cut**, **Extrude**, **Inset**, and **Bevel** above the viewport.
+Choose components in the scene and apply the operation with the current
+settings. The Modeling inspector holds distances, widths, cut counts, and
+the rest of the mesh tools.
+
 ### Picking an area
 
 Which cluster or instanced geometry to edit is one choice with one
