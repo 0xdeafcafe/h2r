@@ -25,15 +25,7 @@ flowchart LR
 
 ## Resources
 
-A resource is an entry of `zone`; its structs are in the zone's definition data, its bulk bytes in a page ([map-format.md](map-format.md)).
-
-| Piece | Where | Rule |
-|---|---|---|
-| Definition bytes | zone `+0x13c` data reference; entry `+0x14` offset, `+0x18` size | `MapSet::read_resource` reads them once |
-| Root struct | entry `+0x24`, a fixup address | must be a definition offset |
-| Fixups | entry `+0x28` block of 8-byte (definition offset, address) | address top nibble: 2 definition, 4 primary page, 6 secondary page; any other is an error (`Target::decode`) |
-| Page bytes | entry `+0x22` segment: primary page `+0`, secondary `+2`, their offsets `+4`, `+8` | pages inflate once into `MapSet::cache` |
-| A block in a definition | 12 bytes: count, address (a fixup), a word not read | a count with no fixup is an error (`ResourceData::block`) |
+A resource is an entry of `zone`; `MapSet::read_resource` reads its definition bytes, root and fixups ([map-format.md](map-format.md), "Pages"). Byte offsets of the zone entry, fixups and segments: [notes/2026-12-05-geometry-evidence.md](notes/2026-12-05-geometry-evidence.md).
 
 ## Render geometry
 
@@ -70,18 +62,7 @@ Declarations 9, 10, 11 and 14 are side streams (`geometry::side_stream`): `decod
 
 ### Checking the render geometry
 
-Collision is an independent copy of each shape: an instance definition's collision BSP sits on its render mesh, and a cluster's structure collision on its world mesh. The checks compare the decoded render geometry against it, and the written `sbsp` against the conversion.
-
-| Check | How |
-|---|---|
-| Rigid values are unsigned | Guardian's rigid buffers hold the bounds' ends, 0 and `0xffff`, as 5,738 and 2,716 of 171,078 position values; a signed encoding's ends, `0x8001` and `0x7fff`, are 5 and 581 |
-| Each definition's render mesh lies on its collision | mean distance of 40 sampled vertices from the collision surfaces: 0.002 units over Guardian's 185 definitions with both (the worst 0.07); a signed reading gives 0.87 (90th percentile 2.4), since a value past `0x7fff` lands on the far side of the bounds and an edge across the middle spans the whole mesh |
-| A known part | definition 169 (mesh 169, compression 169): 1,340 triangles, a third of its parts' index counts; render bounds equal its collision bounds |
-| Every part's triangles | a third of its index count, every mesh (lists) |
-| The written sections | each cluster section read back through `tags::geometry` (`readback::cluster_section`) draws the converted section's triangles in order, every part a list |
-| By eye | `cargo run --release -p h3convert --example h3_geometry_view -- <dir> [cluster] [placement]` draws a cluster's collision, Halo 3 render mesh with its baked placements and written section, and one placement's collision and render mesh, top-down and from the side |
-
-Numbers: [notes/2026-12-05-rigid-vertex-encoding.md](notes/2026-12-05-rigid-vertex-encoding.md).
+Collision is an independent copy of each shape, so the checks compare the decoded render geometry against it and the written `sbsp` against the conversion; the numbers are in [notes/2026-12-05-geometry-evidence.md](notes/2026-12-05-geometry-evidence.md) and [notes/2026-12-05-rigid-vertex-encoding.md](notes/2026-12-05-rigid-vertex-encoding.md). By eye: `cargo run --release -p h3convert --example h3_geometry_view -- <dir> [cluster] [placement]` draws a cluster's collision, Halo 3 render mesh with baked placements and written section, and one placement's collision and render mesh.
 
 ## Collision
 
@@ -131,7 +112,7 @@ The game finds an instance two ways, and the converter writes both:
 
 The cluster instance MOPPs are not Havok's: a placement the level MOPP does not key has no contacts, and a biped falls through it while rays still hit it. `Converted::level_mopp` builds the level MOPP over the structure's surfaces (type 1) and each collidable placement whose definition has collision, as the world box of the definition's collision vertices under the placement.
 
-The engine reaches an instance's Havok shape through the definition: the query's key filter hands the transform shape the collection at `[definition + 0xb4]` with its tree at `+0x40` ([collision-queries-entries.md](../../rewrites/sim-collision/collision-queries-entries.md), entry J's collection table). That is a block at `definition+0xb0` of one `0x70` slot, the same slot a `coll` permutation carries per BSP ([collision.md](../../formats/tags/collision.md), "BSP physics"): a Havok shape over the definition's BSP (box at `+0x10` and `+0x20`, the MOPP wrapper at `+0x40`, the code at `+0x64` keying each surface by index, the tag's own datum at `+0x30`). `write_instances` writes one per definition with `h1convert::bsp_physics::slot` (shared with `h1objects::coll`), so the Halo 2 sim collides with an instance as it does with retail instanced geometry: the cluster's instance MOPP names the placement, the placement's transform takes the ray into the definition, the definition's BSP and slot answer. The Havok instance transform has no scale (entry J), so a collidable placement whose scale is not 1 (141 of Guardian's 479) takes a copy of its definition scaled to match (`Definition::scaled`: vertices and plane and 2D-node distances times the scale; the MOPP and slot are built from the copy), one per distinct (definition, scale), and is written with scale 1. The render geometry is baked at the placement's scale and is not touched. `Converted::scaled_definitions` counts the copies.
+The engine reaches an instance's Havok shape through the definition's BSP physics slot, one `0x70` slot a definition written by `write_instances` with `h1convert::bsp_physics::slot`; the sim collides with an instance as with retail instanced geometry. A collidable placement whose scale is not 1 (141 of Guardian's 479) takes a scaled copy of its definition (`Definition::scaled`, counted by `Converted::scaled_definitions`) and is written with scale 1; the render geometry is baked at the placement's scale. The engine path and slot layout: [notes/2026-12-05-geometry-evidence.md](notes/2026-12-05-geometry-evidence.md), "Instance physics".
 
 ### Losses
 
@@ -163,11 +144,6 @@ An extra cluster has no collision leaf, so the camera is never in it, and no Hal
 
 The six planes are appended to the structure collision BSP's planes after the MOPP is built; no node or surface names them. A camera inside the box is behind every face, so a face it sees is a `Back` portal crossed from the parent, and wherever the flood reaches the parent it reaches the extra cluster through the faces in that window. The extra cluster's own list is empty, so the flood goes no further from it.
 
-| Guardian | Count |
-|---|---|
-| Halo 3 clusters, portals | 26, 51 (all flags 0) |
-| cluster 1 (the outdoor cluster, the respawn points' cluster) | about 130,000 vertices with its baked instances: the extra clusters' parent |
-
 ## Interfaces
 
 | Call | Gives |
@@ -193,23 +169,7 @@ The six planes are appended to the structure collision BSP's planes after the MO
 
 ## Evidence
 
-| Claim | Label | Where |
-|---|---|---|
-| Fixup address spaces, segment fields, the two resources and their roots | V (read with a script on the owner's disc) | `disc_guardian_converts_with_the_source_s_triangles_and_vertices` reads through them |
-| The sbsp's render geometry slot is empty; the lighting tag's resource holds the cluster and definition meshes | V (script) | the same test |
-| Vertex declarations and `DHEN3N`: unit frames, the tangent along increasing u | V (script) | `dhen3n_reads_each_axis_and_sign` |
-| Rigid positions and texture coordinates expand as `min + u / 65535 (max - min)` | Test (disc) | `disc_guardian_rigid_positions_are_unsigned`, `disc_guardian_instance_meshes_lie_on_their_collision`, `disc_guardian_definition_169_matches_its_collision`; on invented data `rigid_vertices_expand_over_the_compression_bounds`, `rigid_values_either_side_of_0x8000_stay_neighbours` |
-| The written sections read back through the game's section reader draw the converted triangles | Test (disc) | `disc_guardian_written_sections_read_back_as_converted` |
-| Node child order: the spawn is in an open leaf, a point far below is solid | V (script) | `disc_guardian_answers_downward_queries_above_the_floor` |
-| Placement transform: every definition collision vertex, moved, lies in the placement's world sphere | V (script) | `a_placement_moves_points_and_turns_directions` |
-| Leaf flags in the first byte, the second zero | V (script) | `a_leaf_halo_2_cannot_hold_is_an_error` |
-| Havok reaches an instance only through a type 2 key of the level MOPP | E (lifted `0x001eea50`: keys with `key & 0xe0000000 == 0x40000000` go to placement `key & 0xffff`, its definition (`sbsp+0x13c`, `+0x34`) and the definition's surface count at `+0x98` against `0x2000`) |
-| The level MOPP keys each collidable placement at its floor | Test | `the_level_mopp_keys_each_collidable_placement`, `disc_guardian_resolves_instances_through_the_written_sbsp` |
-| An instance resolves through the written placement, cluster MOPP, definition BSP and BSP physics slot | Test | `a_query_resolves_an_instance_through_the_written_sbsp`, `disc_guardian_resolves_instances_through_the_written_sbsp` |
-| Collision materials index Halo 2's globals; unmapped names are errors | Test | `global_materials_map_by_an_explicit_table_and_unmapped_ones_are_named_errors`, `a_collision_material_is_written_with_its_halo_2_global_material`, `disc_guardian_collision_materials_map_to_halo_2_global_materials` |
-| Buffers, meshes, strips, BSP layouts and store tags on invented data | Test | `crates/tools/h3convert/src/tests.rs` |
-| Portal layout: `cluster_portals` and each cluster's `portals`; Guardian's 51 portals name 26 clusters, plane indices 0 to 39, all flags 0; polygons wind counter-clockwise seen from the front cluster's side (42 of 51 by cluster box centres) | V (script) | `disc_guardian_s_portals_reach_every_cluster` |
-| Link portals: the written structure links an extra cluster from its parent; every link plane faces out of the world; Halo 3 polygons wind to their plane; one off its plane is an error | Test | `an_extra_cluster_is_linked_from_its_parent_by_the_link_box_s_faces`, `a_halo_3_portal_keeps_its_clusters_and_winds_to_its_plane` |
+Each claim with its label (V verified against the file, E engine code, S suspected, Test) and the test that checks it: [notes/2026-12-05-geometry-evidence.md](notes/2026-12-05-geometry-evidence.md).
 
 ## Not verified
 

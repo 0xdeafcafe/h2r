@@ -81,17 +81,7 @@ A level's `play` names the shared maps its pages use; `disc::open_set` opens tho
 
 ## Evidence
 
-| Claim | Label | Where |
-|---|---|---|
-| Container, masks, index, names parse for a multiplayer map | V | `disc_guardian_opens` |
-| `shared.map`, `campaign.map` have no tags, `mainmenu.map` does | V | `disc_resource_only_maps_open` |
-| Every page of a multiplayer map inflates to its recorded size, from itself and both shared maps | V | `disc_every_guardian_page_decompresses_to_its_recorded_size` |
-| Resource owners resolve by index and salt | V | `disc_guardian_opens` |
-| Fixup spaces, segment fields, definition data | V (script); Test | [geometry.md](geometry.md); `resource_data_follows_blocks_into_definition_and_page` |
-| Layout of the synthetic container, page checks, bounds | Test | `crates/tools/h3map/src/tests.rs` |
-| XGD2 partition offset | Test, V | `xiso::tests::finds_xgd2_partition`, `disc_lists_the_maps` |
-
-Field layouts were re-derived from the retail files. Assembly's retail Halo 3 plugins and Blamite were read for names only; no code is copied. Leaked-build sources and blam-tags' Xbox 360 cache code are not used.
+Each claim with its label (V verified against the file, E engine code, S suspected, Test) and the test that checks it: [notes/2026-12-05-map-format-evidence.md](notes/2026-12-05-map-format-evidence.md).
 
 ## Not verified
 

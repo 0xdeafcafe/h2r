@@ -83,33 +83,13 @@ Their placements are not placed and each is named.
 
 ### Unmapped entries
 
-| Left out | Why it is named |
-|---|---|
-| `*_respawn_zone` scenery | Halo 2 weighs starting locations by position and has no spawn zones |
-| Juggernaut, VIP and Infection goals | no Halo 2 netgame flag or mode |
-| an objective of asymmetric games only (`symmetric_placement` 2; Guardian has a second set of five territories) | Halo 2's modes read one objective set; the symmetric one is written |
-| sound scenery, giants and bipeds, effect scenery | each named with its reason; bipeds are slice 13, sound slice 9 |
-| an item whose role Halo 2 lacks | no row, or `none`, in `halo2.sandbox.yaml` |
-| an item whose Halo 2 tag no multiplayer collection holds alone, or several do | the spawner places only from a collection |
-| a starting weapon with no collection | its slot is left empty |
-| a second starting profile | Halo 2's multiplayer maps hold one starting equipment entry; the first is written |
-| starting grenade counts | Halo 2's starting equipment holds no counts; the game variant gives grenades |
-| an item in no Halo 2 mode, or in more than four | the four game-type slots |
-| a team other than red, blue, neutral | no checked Halo 2 value |
-| fields a written placement loses | `symmetric_placement`, `unique_spawn`, `not_initially_placed`, remapping policy, teleporter channel, a flag's mode bits, an item's boundary shape |
-
-Each is recorded under its Halo 3 tag's key and the level's stem (`h2 h1 store errors` lists them), one line per key with the counts. The level does not reach those keys, so they refuse nothing.
+Each left-out entry is recorded under its Halo 3 tag's key and the level's stem (`h2 h1 store errors` lists them), one line per key with counts; the level does not reach those keys, so they refuse nothing. The list with reasons: [notes/2026-12-05-scenario-evidence.md](notes/2026-12-05-scenario-evidence.md), "Unmapped entries".
 
 ### The base map's copies
 
 The store keeps one main file per key, the first map's copy in extraction order, and the shared caches come first: the main file of a key `mainmenu` holds is the menu's copy ([tag-repo.md](../../formats/tags/tag-repo.md), "Variants"). For the keys a multiplayer level reads those are stubs:
 
-| Key | `mainmenu`'s main file | a multiplayer map's copy |
-|---|---|---|
-| `multiplayer\multiplayer_globals.mulg` | 487 bytes: no runtime block | 83 KB |
-| `globals\globals.matg` | the menu's globals | the multiplayer globals (`ef44da291b5e` on `beavercreek`) |
-| `ui\hud\masterchief.nhdt` | 128 bytes: no widgets | 2.4 KB |
-| `objects\characters\masterchief\masterchief_mp.bipd`, the sounds, `sound\sound_gestalt` | the menu's | the map's own, indexing its own gestalt |
+Measured on Guardian: [notes/2026-12-05-guardian-game-start.md](notes/2026-12-05-guardian-game-start.md). The keys a multiplayer level reads (`multiplayer\multiplayer_globals.mulg`, `globals\globals.matg`, `ui\hud\masterchief.nhdt`, the player biped, sounds and `sound\sound_gestalt`) are stubs in `mainmenu`'s main files and complete in a multiplayer map's copy.
 
 A level built from the main files loads, but its game never starts: no biped, no item, the game engine is not the authority (`rules: idle`), and `hud_kit` finds no text widget in `ui\hud\masterchief` and no `ui\hud\scoreboard`. So the level's entry names, as its variants, every key the base map (`base`, `beavercreek`) holds as a variant, then the import's own, which win (`h3_store_level::entry_variants`); the build on load reads each named variant in place of the main file (`h1store::View`), as it reads the import's own. Guardian's entry names 2,159 of `beavercreek`'s variants. A re-import writes them again from the store's current manifests.
 
@@ -135,15 +115,7 @@ A step that cannot run refuses the level with a named error under the scenario's
 
 ## Tests
 
-| Test | Tier |
-|---|---|
-| `scenario_tests.rs`: starts, flags, items, the starting equipment (`the_first_starting_profile_is_the_starting_equipment`), scenery and machine placements, the skies block, decals named, unmapped names, hill corners, item slots, the root | unit |
-| `objects_tests.rs`, `model_tests.rs`: the object, `hlmt`, `coll`, `sky ` and `mode` layouts | unit |
-| `h3_store_level_tests.rs`: level content (`[sky]` included), `losses_key`, the rows of every Guardian item, the bases, the entry's variants (`the_entry_reads_the_base_map_s_copies_not_the_menu_s_main_files`), the collections (`an_item_names_the_multiplayer_collection_that_holds_it_alone`) | unit |
-| `h1_assets::sounds::tests::an_extra_info_in_a_shared_cache_reads_back_as_its_word` | unit |
-| `scenario_tests::disc_guardian_s_scenario_converts_with_its_starts_flags_and_items` | disc (`$H3_ISO`) |
-| `h3_store_import_tests::disc_guardian_imports_into_a_temp_store` (refused with no Halo 2) | disc |
-| `h3_store_import_tests::disc_guardian_enters_and_builds_under_both_sandboxes`: the entry names `beavercreek`'s globals, one sky and scenery placed, the objects' losses under `losses_key`, each build reaches `ui\hud\scoreboard` | disc, with a store holding Halo 2 extracted and Halo 1 imported (`$H2_TAGS`, default `<data>/tags`), linked into a temporary store |
+Test list and tiers: [notes/2026-12-05-scenario-evidence.md](notes/2026-12-05-scenario-evidence.md).
 
 ## Not verified
 
