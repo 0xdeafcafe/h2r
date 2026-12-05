@@ -1,26 +1,15 @@
-//! Object lighting cache lookup, the frame's light samples and the render
-//! setup's lighting copies.
+//! Object lighting cache lookup and the render setup's lighting copies.
+//! The view's light samples before the setup are the game thread's
+//! (`light_pass`).
 
 use super::staged::Staged;
 use super::*;
 use engine::light_constants::{Error, Fpu};
 use engine::render::object_lighting;
-use std::sync::Mutex;
 
 const LIGHTING_CACHE: u32 = 0x0050_9434;
 const DEFAULT_LIGHTING: u32 = 0x004d_e2f4;
 const ACTIVE_BSP: u32 = 0x004e_0348;
-/// The view being drawn (`0x004ba050`) and the lighting record's saved
-/// palette (`+0x4c`), its frame token (`+0x50`) and per-view LOD bytes
-/// (`+0xbc`), as the setup's palette reuse reads them.
-const VIEW_INDEX: u32 = 0x004b_a050;
-const PALETTE: u32 = 0x4c;
-const PALETTE_TOKEN: u32 = 0x50;
-const VIEW_LOD: u32 = 0xbc;
-/// A view's LOD byte that is unset.
-const LOD_ABSENT: u8 = u8::MAX;
-/// The lighting record's last-used frame, which `0x0004bac2` stamps.
-const LAST_USED: u32 = 0xc;
 
 /// The float state the setup runs under: it refuses any other
 /// (`setup`'s `fp_supported` and x87 control checks).
@@ -39,8 +28,12 @@ fn refused(e: Error) -> Refusal {
 /// The object's lighting record (`0x0003ddd0`,
 /// [`object_lighting::record`]): its own, a new one or the oldest taken
 /// over. A full cache with nothing old enough gives none, which the guest
-/// body owns.
+/// body owns. An overlay that holds the walk's records (the frame path)
+/// answers from them ([`walk_record`]) and never reads the cache.
 pub(super) fn cache(m: &mut Staged<'_>, handle: u32) -> Result<u32> {
+    if m.records().is_some() {
+        return walk_record(m, handle);
+    }
     let header = ptr(m, LIGHTING_CACHE)?;
     let pool = Pool::read(m, header, 0x100)?;
     let record = object_lighting::record(m, handle, SETUP_FPU).map_err(refused)?;
@@ -52,6 +45,30 @@ pub(super) fn cache(m: &mut Staged<'_>, handle: u32) -> Result<u32> {
     at(pool.data, (record & 0xffff) * pool.stride)
 }
 
+/// `handle`'s record in the walk's own ([`super::cache_store`]): the one
+/// the walk made, else the record the sim published, else a new one as
+/// `0x0003ddd0` makes it. An object the sim did not publish has none.
+fn walk_record(m: &mut Staged<'_>, handle: u32) -> Result<u32> {
+    let records = m.records().ok_or(Refusal::Layout)?;
+    if let Some(entry) = records.find(handle) {
+        return Ok(entry);
+    }
+    let published = records
+        .published()
+        .get(handle)
+        .ok_or(Refusal::Lighting(LightingRefusal::Unpublished { object: handle }))?;
+    let made = published.cache.as_ref().map(super::cache_store::image);
+    let records = m.records_mut().ok_or(Refusal::Layout)?;
+    if let Some(bytes) = made {
+        return records.insert(handle, bytes);
+    }
+    let entry = records.insert(handle, Box::new([0; super::cache_store::RECORD as usize]))?;
+    let body = Pool::read(m, ptr(m, OBJECTS)?, 12)?.body(m, handle)?;
+    object_lighting::init(m, entry, handle, SETUP_FPU).map_err(refused)?;
+    object_lighting::colours_at(m, body, entry, SETUP_FPU).map_err(refused)?;
+    Ok(entry)
+}
+
 pub(super) fn refresh(
     m: &mut Staged<'_>,
     handle: u32,
@@ -61,8 +78,9 @@ pub(super) fn refresh(
     frame: u32,
     pixels: f32,
 ) -> Result<()> {
+    // `0x0003dd10` on the object's record, which `entry` is (`cache`).
     if m.u8(at(definition, 0x1c)?)? & 1 != 0 {
-        object_lighting::colours(m, handle, true, SETUP_FPU).map_err(refused)?;
+        object_lighting::colours_at(m, body, entry, SETUP_FPU).map_err(refused)?;
     }
     let source = if m.u8(at(body, 7)?)? & 1 != 0 {
         at(ptr(m, DEFAULT_LIGHTING)?, 0x1c)?
@@ -82,7 +100,7 @@ pub(super) fn refresh(
         } else {
             let root = lights::root_owner(m, handle)?;
             if root == handle {
-                let cause = match pass_result(frame, handle) {
+                let cause = match super::light_pass::pass_result(frame, handle) {
                     Some(Ok(())) => return Ok(()),
                     Some(Err(cause)) => cause,
                     None => SampleCause::NotRun,
@@ -120,257 +138,6 @@ pub(super) fn refresh(
     let light = m.bytes(source, 0x54)?;
     m.write(at(entry, 0x54)?, &light)?;
     Ok(())
-}
-
-/// The frame's pass: which roots `0x0003dfe0` refreshed on `frame`, and
-/// why it stopped for the others.
-struct Pass {
-    frame: u32,
-    roots: Vec<(u32, std::result::Result<(), SampleCause>)>,
-}
-
-static PASS: Mutex<Pass> = Mutex::new(Pass {
-    frame: NONE,
-    roots: Vec::new(),
-});
-
-fn pass_result(frame: u32, handle: u32) -> Option<std::result::Result<(), SampleCause>> {
-    let pass = PASS.lock().unwrap_or_else(|e| e.into_inner());
-    if pass.frame != frame {
-        return None;
-    }
-    pass.roots
-        .iter()
-        .rev()
-        .find(|(h, _)| *h == handle)
-        .map(|(_, r)| *r)
-}
-
-pub(super) fn record_pass(frame: u32, handle: u32, result: std::result::Result<(), SampleCause>) {
-    let mut pass = PASS.lock().unwrap_or_else(|e| e.into_inner());
-    if pass.frame != frame {
-        pass.frame = frame;
-        pass.roots.clear();
-    }
-    pass.roots.push((handle, result));
-}
-
-/// Where the pass's `0x0003dfe0` frame sits below the caller's ESP: past
-/// the scratch the one_frame entry uses there (`stack - 80` and up).
-pub const SAMPLE_FRAME_DEPTH: u32 = 0x100;
-
-/// The light samples of one view's setup, before `frame_models`: for each
-/// handle the setup draws (not suppressed, opacity above 0 at the reach
-/// distance, as `model_records` fades it) that is a
-/// root lit by its own record (body `+7` bit 0 clear, no BSP light
-/// `+0xd0`), its record (`0x0003ddd0`) and `0x0003dfe0` over it, as
-/// `0x0003db00` makes them at `0x0003db67` and `0x0003db98`, with the
-/// pixels the setup gives it. The call's frame is at `esp` (its return
-/// address there); the centre sample's rays run entry J under `cpu`'s
-/// float state. A root the port stops on is left for the setup, whose
-/// `SampleDue` names the cause; a handle that does not read is an error.
-pub fn sample_roots(
-    g: &mut Guest,
-    cpu: &CpuAbi,
-    handles: &[u32],
-    esp: u32,
-) -> std::result::Result<(), String> {
-    let reach = frame_types::draw_reach::objects();
-    let (frame, roots, drawn) = sample_targets(&*g, handles, reach).map_err(|why| format!("{why:?}"))?;
-    run_samples(g, cpu, esp, frame, roots)?;
-    // 0x0004bac2: once the setup has drawn an object, its record's last-used
-    // frame is this frame, which the next frame's refresh reads (+0xc: a
-    // record used the frame before blends, an older one copies).
-    for handle in drawn {
-        stamp_used(&mut *g, handle, frame).map_err(|why| format!("{why:?}"))?;
-    }
-    Ok(())
-}
-
-/// The roots' samples (`0x0003dfe0` over each root's record), as
-/// [`sample_roots`] and [`sample_first_person`] make them.
-fn run_samples(
-    g: &mut Guest,
-    cpu: &CpuAbi,
-    esp: u32,
-    frame: u32,
-    roots: Vec<(u32, f32)>,
-) -> std::result::Result<(), String> {
-    use engine::render::object_lighting::refresh;
-    use engine::sim_lightmap::{self as lightmap, Gap, Store, object};
-    let fpu = Fpu {
-        mxcsr: cpu.mxcsr,
-        x87_control: cpu.x87.control,
-    };
-    let view = g.i32(VIEW_INDEX).map_err(|f| format!("{f:?}"))?;
-    let store = if roots.is_empty() {
-        None
-    } else {
-        match lightmap::ensure(g) {
-            Ok(store) => Some(store),
-            Err(Gap::NoStructure) => Some(std::sync::Arc::new(Store::empty())),
-            Err(_) => None,
-        }
-    };
-    for (handle, pixels) in roots {
-        // 0x0004b7ae..0x0004b7c3: a root whose palette the setup reuses
-        // this frame never reaches 0x0003db00, so its record is not
-        // refreshed.
-        let reused = own_record(&*g, handle)
-            .and_then(|own| own.map_or(Ok(false), |entry| palette_reused(&*g, entry, frame, view)))
-            .map_err(|why| format!("{why:?}"))?;
-        if reused {
-            record_pass(frame, handle, Ok(()));
-            continue;
-        }
-        let Some(store) = store.as_ref() else {
-            record_pass(frame, handle, Err(SampleCause::Store));
-            continue;
-        };
-        let record = match object_lighting::record(&mut *g, handle, fpu) {
-            Ok(NONE) => continue,
-            Ok(record) => record,
-            Err(e) => {
-                record_pass(frame, handle, Err(SampleCause::Port(e)));
-                continue;
-            }
-        };
-        let c = *cpu;
-        let j = |g: &mut Guest, esp| object::collide(&c, g, esp);
-        let mut r = object::Run::new(&mut *g, store, fpu, j);
-        let args = [record, handle];
-        let done = object::push_args(&mut r, esp, refresh::RETURN, &args)
-            .map_err(|f| {
-                Error::Memory(MemFault {
-                    addr: f.addr,
-                    len: f.len as u32,
-                    write: true,
-                })
-            })
-            .and_then(|()| refresh::refresh(&mut r, esp, args, pixels.to_bits()));
-        record_pass(frame, handle, done.map(|_| ()).map_err(SampleCause::Port));
-    }
-    Ok(())
-}
-
-/// The pixel size a first-person sample is taken at: past every period
-/// threshold, so the arms and weapon take the shortest period.
-const FIRST_PERSON_PIXELS: f32 = 1.0e6;
-
-/// The roots the first person's arms and weapon are lit by: each lighting
-/// owner of the pose gather's rows and the owner itself, taken to its
-/// root, that is lit by its own record. The first person's owner is hidden
-/// from its own view, so the view's visible objects never name it
-/// ([`sample_targets`] skips what is suppressed); without this its record
-/// is never sampled and the weapon, which copies its root's sample, is lit
-/// by nothing.
-fn first_person_targets(m: &dyn GuestMemory) -> Result<(u32, Vec<(u32, f32)>)> {
-    let objects = Pool::read(m, ptr(m, OBJECTS)?, 12)?;
-    let owner = m.u32(sections::FIRST_PERSON_OWNER)?;
-    let count = (m.u16(sections::FIRST_PERSON_COUNT)? as i16).max(0) as u32;
-    let mut handles = vec![owner];
-    for i in 0..count.min(sections::MODEL_LIMIT) {
-        handles.push(m.u32(at(
-            sections::FIRST_PERSON_MODELS,
-            i * sections::FIRST_PERSON_STRIDE + 4,
-        )?)?);
-    }
-    let mut roots: Vec<(u32, f32)> = Vec::new();
-    for handle in handles.into_iter().filter(|h| *h != NONE) {
-        let root = lights::root_owner(m, handle)?;
-        let body = objects.body(m, root)?;
-        if m.u8(at(body, 7)?)? & 1 != 0
-            || m.u16(at(body, 0xd0)?)? != u16::MAX
-            || roots.iter().any(|(h, _)| *h == root)
-        {
-            continue;
-        }
-        roots.push((root, FIRST_PERSON_PIXELS));
-    }
-    Ok((m.u32(FRAME)?, roots))
-}
-
-/// The light samples of the first person's lighting roots, before its
-/// setup ([`first_person_targets`]); the frame at `esp` as for
-/// [`sample_roots`]. Nothing to sample is not an error.
-pub fn sample_first_person(g: &mut Guest, cpu: &CpuAbi, esp: u32) -> std::result::Result<(), String> {
-    let (frame, roots) = first_person_targets(&*g).map_err(|why| format!("{why:?}"))?;
-    run_samples(g, cpu, esp, frame, roots)
-}
-
-/// The lighting record the object's body names (`+0xcc`) when that record
-/// names the object back (`0x0004ba96..0x0004bab8`); none is made here.
-fn own_record(m: &dyn GuestMemory, handle: u32) -> Result<Option<u32>> {
-    let objects = Pool::read(m, ptr(m, OBJECTS)?, 12)?;
-    let named = m.u32(at(objects.body(m, handle)?, 0xcc)?)?;
-    if named == NONE {
-        return Ok(None);
-    }
-    let pool = Pool::read(m, ptr(m, LIGHTING_CACHE)?, 0x100)?;
-    let entry = at(pool.data, (named & 0xffff) * pool.stride)?;
-    Ok((m.u32(at(entry, 4)?)? == handle).then_some(entry))
-}
-
-/// The setup reuses the record's saved palette this frame
-/// (`0x0004b7ae`; `sections::prepare_model`'s `reusable`): its view's LOD
-/// is set, a palette is saved and its token is this frame's and view's.
-/// The setup stores that token only for a palette of the object's initial,
-/// unvaried LOD, so the pass does not repeat that test.
-fn palette_reused(m: &dyn GuestMemory, entry: u32, frame: u32, view: i32) -> Result<bool> {
-    if !(0..4).contains(&view) {
-        return Ok(false);
-    }
-    let token = frame & 0x3fff_ffff | (view as u32) << 30;
-    Ok(m.u8(at(entry, VIEW_LOD + view as u32)?)? != LOD_ABSENT
-        && m.u32(at(entry, PALETTE)?)? != NONE
-        && m.u32(at(entry, PALETTE_TOKEN)?)? == token)
-}
-
-/// `0x0004bab2..0x0004bac2`: the record's last-used frame is `frame`, when
-/// it names the object.
-fn stamp_used(m: &mut dyn GuestMemory, handle: u32, frame: u32) -> Result<()> {
-    if let Some(entry) = own_record(&*m, handle)? {
-        m.set_u32(at(entry, LAST_USED)?, frame)?;
-    }
-    Ok(())
-}
-
-/// The render frame, the roots [`sample_roots`] refreshes with each one's
-/// pixels, and every handle the setup draws, its fades taken at the
-/// distance over `reach` (LOD Distance's, `draw_reach::objects`).
-pub(super) fn sample_targets(
-    m: &dyn GuestMemory,
-    handles: &[u32],
-    reach: f32,
-) -> Result<(u32, Vec<(u32, f32)>, Vec<u32>)> {
-    let objects = Pool::read(m, ptr(m, OBJECTS)?, 12)?;
-    let tags = ptr(m, TAGS)?;
-    let mut roots = Vec::new();
-    let mut drawn = Vec::new();
-    for &handle in handles {
-        let body = objects.body(m, handle)?;
-        if sections::suppressed(m, objects, handle)? {
-            continue;
-        }
-        let (_, radius, pixels, distance) = projected(m, SceneView::Guest, body)?;
-        // The setup that draws it (`model_records`) fades it at the reach
-        // distance: one it draws past retail's disappear distance is
-        // sampled and stamped too, or its refresh finds the sample due
-        // and it is not drawn (`LightingRefusal::SampleDue`).
-        if lod_bytes(m, SceneView::Guest, tags, handle, body, reach_distance(distance, reach), radius)?.0 == 0 {
-            continue;
-        }
-        drawn.push(handle);
-        if lights::root_owner(m, handle)? != handle
-            || m.u8(at(body, 7)?)? & 1 != 0
-            || m.u16(at(body, 0xd0)?)? != u16::MAX
-            || roots.iter().any(|(h, _)| *h == handle)
-        {
-            continue;
-        }
-        roots.push((handle, pixels));
-    }
-    Ok((m.u32(FRAME)?, roots, drawn))
 }
 
 /// What `0x0003dfe0` does with a root's record this frame, as far as the
@@ -546,123 +313,7 @@ mod tests {
     }
 
     const HANDLE: u32 = 0x0001_0000;
-    const OBJECT_HEADER: u32 = 0x3000;
-    const OBJECT_DATA: u32 = 0x3100;
-    const CACHE_HEADER: u32 = 0x3200;
-    const RECORDS: u32 = 0x4000;
-    const SLOT_BODY: u32 = 0x3300;
 
-    /// One live object whose body names the record at index 0, whose owner
-    /// is `owner`.
-    fn world(owner: u32) -> FakeGuest {
-        let mut m = FakeGuest::new();
-        m.map(OBJECTS, 4)
-            .map(LIGHTING_CACHE, 4)
-            .map(OBJECT_HEADER, 0x100)
-            .map(OBJECT_DATA, 0x20)
-            .map(CACHE_HEADER, 0x100)
-            .map(RECORDS, 0x200)
-            .map(SLOT_BODY, 0x200)
-            .put_u32(OBJECTS, OBJECT_HEADER)
-            .put_u32(OBJECT_HEADER + 0x38, 1)
-            .put_u32(OBJECT_HEADER + 0x24, 12)
-            .put_u32(OBJECT_HEADER + 0x44, OBJECT_DATA)
-            .put_u16(OBJECT_DATA, 1)
-            .put_u32(OBJECT_DATA + 8, SLOT_BODY)
-            .put_u32(SLOT_BODY + 0xcc, HANDLE)
-            .put_u32(LIGHTING_CACHE, CACHE_HEADER)
-            .put_u32(CACHE_HEADER + 0x38, 1)
-            .put_u32(CACHE_HEADER + 0x24, 0x100)
-            .put_u32(CACHE_HEADER + 0x44, RECORDS)
-            .put_u32(RECORDS + 4, owner)
-            .put_u32(RECORDS + LAST_USED, NONE);
-        m
-    }
-
-    /// The first person's owner is hidden from its own view, so the lighting
-    /// roots of its arms and weapon are read from the pose gather's rows and
-    /// the owner, not the view's visible objects.
-    #[test]
-    fn the_first_persons_lighting_root_is_sampled_though_its_view_hides_it() {
-        let mut m = world(HANDLE);
-        m.map(sections::FIRST_PERSON_OWNER, 0x20)
-            .map(FRAME, 4)
-            .put_u32(FRAME, 9)
-            .put_u32(SLOT_BODY + 0x14, NONE)
-            .put_u16(SLOT_BODY + 0xd0, u16::MAX)
-            .put_u32(sections::FIRST_PERSON_OWNER, HANDLE)
-            .put_u16(sections::FIRST_PERSON_COUNT, 0);
-        let want = Ok((9, vec![(HANDLE, FIRST_PERSON_PIXELS)]));
-        assert_eq!(first_person_targets(&m), want);
-        // A row's owner names it too, once, with the owner unset.
-        m.put_u32(sections::FIRST_PERSON_OWNER, NONE)
-            .put_u16(sections::FIRST_PERSON_COUNT, 1)
-            .put_u32(sections::FIRST_PERSON_MODELS + 4, HANDLE);
-        assert_eq!(first_person_targets(&m), want);
-        // A root lit by a BSP light is not sampled (the setup copies it).
-        m.put_u16(SLOT_BODY + 0xd0, 0);
-        assert_eq!(first_person_targets(&m), Ok((9, vec![])));
-        // No first person: nothing.
-        m.put_u16(sections::FIRST_PERSON_COUNT, 0);
-        assert_eq!(first_person_targets(&m), Ok((9, vec![])));
-    }
-
-    /// `0x0004bac2`: a drawn object's own record is stamped with the
-    /// frame, so the next frame's `0x0003dfe0` finds it used the frame
-    /// before and blends.
-    #[test]
-    fn a_drawn_object_stamps_its_records_last_used_frame() {
-        let mut m = world(HANDLE);
-        stamp_used(&mut m, HANDLE, 77).unwrap();
-        assert_eq!(m.u32(RECORDS + LAST_USED).unwrap(), 77);
-    }
-
-    /// `0x0004baba`: a record that names another owner is left alone,
-    /// and an object with no record (`+0xcc` -1) gets none.
-    #[test]
-    fn a_record_of_another_owner_or_none_is_not_stamped() {
-        let mut m = world(0x0002_0000);
-        stamp_used(&mut m, HANDLE, 77).unwrap();
-        assert_eq!(m.u32(RECORDS + LAST_USED).unwrap(), NONE);
-        let mut m = world(HANDLE);
-        m.put_u32(SLOT_BODY + 0xcc, NONE);
-        stamp_used(&mut m, HANDLE, 77).unwrap();
-        assert_eq!(m.u32(RECORDS + LAST_USED).unwrap(), NONE);
-        assert_eq!(own_record(&m, HANDLE), Ok(None));
-    }
-
-    /// `0x0004b7ae` and `0x0004ba21`: a palette saved this frame for this
-    /// view is reused, so the setup does not refresh the record.
-    #[test]
-    fn a_palette_saved_this_frame_for_this_view_is_reused() {
-        let frame = 0x8000_0123;
-        let token = |view: u32| frame & 0x3fff_ffff | view << 30;
-        let mut m = world(HANDLE);
-        m.put_u32(RECORDS + PALETTE, 0x40)
-            .put_u32(RECORDS + PALETTE_TOKEN, token(2))
-            .put_u8(RECORDS + VIEW_LOD + 2, 1);
-        assert_eq!(palette_reused(&m, RECORDS, frame, 2), Ok(true));
-        assert_eq!(
-            palette_reused(&m, RECORDS, frame, 1),
-            Ok(false),
-            "another view"
-        );
-        assert_eq!(
-            palette_reused(&m, RECORDS, frame + 1, 2),
-            Ok(false),
-            "another frame"
-        );
-        assert_eq!(palette_reused(&m, RECORDS, frame, -1), Ok(false), "no view");
-        m.put_u32(RECORDS + PALETTE, NONE);
-        assert_eq!(
-            palette_reused(&m, RECORDS, frame, 2),
-            Ok(false),
-            "no palette"
-        );
-        m.put_u32(RECORDS + PALETTE, 0x40)
-            .put_u8(RECORDS + VIEW_LOD + 2, LOD_ABSENT);
-        assert_eq!(palette_reused(&m, RECORDS, frame, 2), Ok(false), "no LOD");
-    }
     /// `0x0004ba21`: an object whose body `+7` bit 0 is set (the script's
     /// `object_uses_cinematic_lighting`) takes the scene block's lights
     /// (`0x003db22`: `[0x004de2f4] + 0x1c`, `0x54` bytes) into its record's

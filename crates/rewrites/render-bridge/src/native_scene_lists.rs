@@ -279,6 +279,10 @@ enum LightingRefusal {
     LightingRead { lighting: u32, owner: u32 },
     /// A first-person part's render record `record` has no object owner.
     FirstPersonOwner { record: u16 },
+    /// The frame path reached `object`, whose record the sim did not
+    /// publish (`publish_records`): its lighting record and geometry
+    /// answer are not there to read.
+    Unpublished { object: u32 },
 }
 
 /// Why the frame's `0x0003dfe0` pass left a root's record due.
@@ -383,6 +387,9 @@ impl std::fmt::Debug for LightingRefusal {
                     f,
                     "first person: render record {record} has no object owner"
                 )
+            }
+            Self::Unpublished { object } => {
+                write!(f, "unpublished: the sim published no record for object {object:#010x}")
             }
         }
     }

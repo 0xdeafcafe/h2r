@@ -42,9 +42,11 @@ Retail keeps two rows per object and view (`[0x004ba050]` 0 to 3) in the object'
 
 The hysteresis (`0x0004c450`, `sections::hysteresis`) compares the saved tier with the chooser's. The chooser's tier `i` covers distances above cut `i` and up to cut `i - 1` (`hlmt +0x34`, farthest first), and its fraction runs from 0 at the far cut to 1 at the near cut. A saved tier one finer is kept while the fraction is below `[0x0044ae88]` (0.8); a saved tier one coarser while it is above `[0x0045dc5c]` (0.2). Any other saved tier, or none, gives the chooser's.
 
-`frame_models` runs the setup on an overlay it drops after each object, so the record itself never changes. `setup::lod_carry` carries the rows on the render side instead, per view and per object, keyed by the full handle (index and salt). Before the setup reads the record, `Carry::seed` gives the overlay the rows the object's last frame left. After the walk, `Carry::keep` takes back what the setup wrote. Nothing writes the sim or the guest.
+`frame_models` never touches the lighting cache. Each walk holds its objects' records itself (`setup::cache_store`, [frame-scene.md](../../frame-scene/frame-scene.md), "6.1 Object planning on the render thread"), made from what the sim published and dropped with the walk.
 
-A reused handle has a new salt, so it starts from the record's own bytes, as a new record does. A row goes once its handle names no live object, and every row goes with the map (`native_map_work::generation`). One retail case is not carried: a full lighting cache hands its oldest record to another object (`0x0003ddd0`), which starts fresh. The display views and first person carry nothing.
+`setup::lod_carry` carries the two rows across frames on the render side, per view and per object, keyed by the full handle (index and salt). Before the setup reads a record, `Carry::seed` gives the walk's record the rows the object's last frame left. After the walk, `Carry::keep` takes back what the setup wrote. Nothing writes the sim or the guest.
+
+A reused handle has a new salt, so it starts from its published record's bytes, or a new record's, as in retail. A row goes once its handle names no live object, and every row goes with the map (`native_map_work::generation`). One retail case is not carried: a full lighting cache hands its oldest record to another object (`0x0003ddd0`), which starts fresh. The display views and first person carry nothing.
 
 #### The entry and the run
 

@@ -4342,6 +4342,52 @@ mod tests {
         assert_eq!(build.input.programs.len(), 4, "{:?}", build.refused);
     }
 
+    /// A model's program sources are its tags' alone: built again (a
+    /// fresh load, the pass memo cleared) they are the same text, so the
+    /// shader cache (`shader_cache::module`, keyed by the source) parses
+    /// each once per map. Nothing per frame, per object or per record
+    /// (the frame path's lighting records, their window) is in them.
+    #[test]
+    fn a_models_program_sources_are_the_same_on_every_load() {
+        use crate::object_program::tests::{lit, rigid_program};
+        let mut bytes = Vec::new();
+        for k in 0..3 {
+            for v in [k as f32, 0.0, 0.0, 0.5, 0.5, 0.0, 0.0, 1.0] {
+                bytes.extend(v.to_le_bytes());
+            }
+        }
+        let section = |index: u16| LitSection {
+            index,
+            geometry: 0,
+            influences: 0,
+            decompression: [[1.0; 4]; 3],
+            streams: vec![Some((1, StreamData { bytes: &bytes, stride: 32 }))],
+            vertex_count: 3,
+            parts: vec![(0, 0, vec![[0, 1, 2]])],
+            subparts: HashMap::new(),
+            listed: HashMap::new(),
+        };
+        let opaque = |index: usize| {
+            let mut imp = lit();
+            imp.index = index;
+            imp.render_states = vec![state(RenderStateType::AlphaBlendEnable, 0), state(RenderStateType::ZWriteEnable, 1)];
+            imp
+        };
+        let materials = HashMap::from([(0, LitMaterial { material: material(vec![opaque(0), opaque(1)]), shader: ShaderValues::default(), properties: Vec::new() })]);
+        let sources = || {
+            crate::object_program::clear_pass_memo();
+            let mut vertex = |_: map::TagId, _: u16, _: u8| Ok::<_, String>((rigid_program(), vec![0u16, 3, 2]));
+            let mut image = |_: usize, _: map::TagId, _: u32| -> Option<Image> { None };
+            let sections = [section(0), section(1), section(2)];
+            let build = lit_model(&sections, &materials, &formats(), &EngineStages::default(), &mut vertex, &mut image);
+            build.input.programs.iter().map(|p| p.pass.program.wgsl.clone()).collect::<Vec<_>>()
+        };
+        let first = sources();
+        assert_eq!(first.len(), 2, "one program per implementation");
+        assert!(first.iter().all(|s| !s.is_empty()));
+        assert_eq!(sources(), first, "a second load of the model makes the same sources");
+    }
+
     #[test]
     fn programs_with_one_module_share_one_source_copy() {
         let mut shared = Shared::default();

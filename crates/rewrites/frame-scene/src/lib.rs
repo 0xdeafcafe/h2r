@@ -66,7 +66,7 @@ pub use object::{
     ObjectPlanInputs, Owner, SectionFade, StreamBytes, StructureLitSection, StructureStream, StructureStreams,
 };
 pub use object_state::{
-    CacheRecord, LightClass, ObjectRecord, ObjectRecords, ViewProjection, ViewRecord,
+    CacheRecord, ItemView, LightClass, ObjectRecord, ObjectRecords, RectCamera, ViewProjection, ViewRecord,
 };
 pub use overlay::{
     ClipRect, Combiner, Overlay, OverlayBlend, OverlayBlur, OverlayCamera, OverlayCounts,
