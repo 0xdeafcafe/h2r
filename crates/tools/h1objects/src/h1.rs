@@ -669,9 +669,9 @@ pub struct Seat {
     /// Pitch auto-level and range, then yaw range (raw float words).
     pub camera_angles: [u32; 5],
     /// `0x7c` the yaw rate and `0x80` the pitch rate, the two floats
-    /// before the camera marker (raw words, radians a second). E: Halo
-    /// 1's seat order, acceleration scale, yaw rate, pitch rate, camera
-    /// marker; the camera marker sits at `0x84`.
+    /// before the camera marker (raw words, degrees a second: E, the
+    /// player's look update `0x000f99bc` multiplies them by pi/180). Zero
+    /// leaves the player's own rate (`rebuild::seat_rate_bounds`).
     pub rates: [u32; 2],
     /// `0x04` the label scripts name the seat by (`W-driver`, `CT-driver`),
     /// 32 characters.

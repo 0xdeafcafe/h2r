@@ -55,7 +55,7 @@ seats take the last of their kind, a missing kind takes the first seat
 
 | From the counterpart | From Halo 1 |
 |---|---|
-| entry prompt, HUD interface, AI role, built-in gunner (`SEAT_PROMPT_FIELDS`); relative-velocity limit (`SEAT_ENTRY_FIELDS`) | turn rates, as the upper bounds of `yaw_rate_bounds` and `pitch_rate_bounds` (`h1::Seat::rates`, `+0x7c`, `+0x80`, inferred from the camera marker at `+0x84`) |
+| entry prompt, HUD interface, AI role, built-in gunner (`SEAT_PROMPT_FIELDS`); relative-velocity limit (`SEAT_ENTRY_FIELDS`) | look turn rates, as both ends of `yaw_rate_bounds` and `pitch_rate_bounds` (`h1::Seat::rates`, `+0x7c`, `+0x80`; `rebuild::seat_rate_bounds`, [rebuild-vehicles.md](rebuild-vehicles.md#look-rates-0x440x5c)) |
 
 Every seat boards as Halo 1's do: reach 1.0, no facing or look test, and
 an entry marker at Halo 1's entry point where the model has none
