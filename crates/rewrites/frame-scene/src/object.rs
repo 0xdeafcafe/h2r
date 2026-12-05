@@ -134,6 +134,103 @@ pub struct ObjectFrame {
     pub defaults: Option<Defaults>,
 }
 
+/// What the render thread's planning of one view's layer-3 objects reads
+/// beyond the scene's instances, parts and rows, taken by value on the
+/// game thread when the objects are extracted
+/// (docs/rewrites/frame-scene/frame-scene.md, "6.1 Object planning on the
+/// render thread"). With it the planner names no guest memory.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct ObjectPlanInputs {
+    /// The view, by index in [`crate::FrameScene::views`] (a key can be
+    /// recorded twice).
+    pub view: u32,
+    /// The instances the objects stage pushed, by index in
+    /// [`crate::FrameScene::instances`]: the planner draws these and no
+    /// others of the view (the first person's are its own stage's).
+    pub instances: std::ops::Range<u32>,
+    /// The render clock in seconds (`layer_pass::render_time`); `None`
+    /// when it did not read.
+    pub time: Option<f64>,
+    /// The cinematic's reflection tint, while a script sets it.
+    pub tint: Option<[f32; 4]>,
+    /// The material bank's register 2 at the layer's entry (`c[20]`);
+    /// `None` when it did not read.
+    pub row20: Option<[u32; 4]>,
+    /// The stipple rows of each faded record that masks anything, by
+    /// instance and section (layer 3 draws under the stipple).
+    pub fades: Vec<SectionFade>,
+    /// Each section lit by the structure's lightmap placement, with the
+    /// streams the placement gives it.
+    pub structure_lit: Vec<StructureLitSection>,
+    /// The stream format table's bytes (`object_streams::StreamFormats`);
+    /// `None` when it did not read, or no part needs it.
+    pub stream_formats: Option<Vec<u8>>,
+    /// The bytes of each structure stream a draw gathers, by its guest
+    /// address and length.
+    pub stream_bytes: Vec<StreamBytes>,
+}
+
+impl ObjectPlanInputs {
+    /// The stipple rows `instance`'s `section` draws with, when faded.
+    pub fn fade(&self, instance: u32, section: u16) -> Option<[u32; 32]> {
+        self.fades.iter().find(|f| f.instance == instance && f.section == section).map(|f| f.rows)
+    }
+
+    /// The lightmap placement of `instance`'s `section`, and its streams.
+    pub fn structure_lit(&self, instance: u32, section: u16) -> Option<&StructureLitSection> {
+        self.structure_lit.iter().find(|s| s.instance == instance && s.section == section)
+    }
+
+    /// The `len` bytes at `data` the game thread took, exactly.
+    pub fn bytes(&self, data: u32, len: usize) -> Option<&[u8]> {
+        self.stream_bytes.iter().find(|b| b.data == data && b.bytes.len() == len).map(|b| b.bytes.as_slice())
+    }
+}
+
+/// A faded record's stipple rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct SectionFade {
+    /// The instance's handle ([`crate::InstanceKey`]'s value).
+    pub instance: u32,
+    pub section: u16,
+    pub rows: [u32; 32],
+}
+
+/// A section whose record names a lightmap placement.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct StructureLitSection {
+    pub instance: u32,
+    pub section: u16,
+    pub placement: u16,
+    /// The streams the placement gives the section, or why they did not
+    /// read (`scene_extract::layout::structure_lit::streams`).
+    pub streams: Result<StructureStreams, String>,
+}
+
+/// The streams a structure-lit draw adds: each `None` where the block
+/// leaves it out.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct StructureStreams {
+    pub colour: Option<StructureStream>,
+    pub lighting: Option<StructureStream>,
+}
+
+/// One added stream: its declared type, its stride and the guest address
+/// of the section's first vertex.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct StructureStream {
+    pub kind: u8,
+    pub stride: u8,
+    pub data: u32,
+}
+
+/// Bytes of guest memory taken by value.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct StreamBytes {
+    pub data: u32,
+    pub bytes: Vec<u8>,
+}
+
 /// What a draw belongs to in the BSP.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 pub enum Owner {
@@ -153,6 +250,27 @@ mod tests {
         assert!(f.is_empty() && f.get(7).is_none());
         assert!(f.insert(7, 0.5) && f.insert(9, 2.0) && f.insert(7, 3.0));
         assert_eq!((f.get(7), f.get(9), f.get(8)), (Some(0.5), Some(2.0), None));
+    }
+
+    #[test]
+    fn plan_inputs_answer_by_instance_section_and_exact_bytes() {
+        let inputs = ObjectPlanInputs {
+            fades: vec![SectionFade { instance: 7, section: 1, rows: [3; 32] }],
+            structure_lit: vec![StructureLitSection {
+                instance: 7,
+                section: 2,
+                placement: 5,
+                streams: Ok(StructureStreams::default()),
+            }],
+            stream_bytes: vec![StreamBytes { data: 0x8000_1000, bytes: vec![1, 2, 3, 4] }],
+            ..Default::default()
+        };
+        assert_eq!(inputs.fade(7, 1), Some([3; 32]));
+        assert_eq!(inputs.fade(7, 2), None);
+        assert_eq!(inputs.structure_lit(7, 2).map(|s| s.placement), Some(5));
+        assert!(inputs.structure_lit(8, 2).is_none());
+        assert_eq!(inputs.bytes(0x8000_1000, 4), Some(&[1, 2, 3, 4][..]));
+        assert_eq!(inputs.bytes(0x8000_1000, 8), None, "only the length taken");
     }
 
     #[test]

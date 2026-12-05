@@ -513,6 +513,10 @@ pub struct FrameScene {
     /// The visual effect parts created since the last scene
     /// ([`crate::effect::PartEvent`]).
     pub part_events: Vec<crate::effect::PartEvent>,
+    /// What the render thread's planning of each view's layer-3 objects
+    /// reads besides the instances and parts
+    /// ([`crate::ObjectPlanInputs`]).
+    pub object_plans: Vec<crate::ObjectPlanInputs>,
 }
 
 fn slice<'a, T>(v: &'a [T], r: &Range<u32>) -> &'a [T] {
@@ -552,6 +556,7 @@ impl FrameScene {
         self.post_effects.clear();
         self.overlay.clear();
         self.part_events.clear();
+        self.object_plans.clear();
     }
 
     pub fn view(&self, key: ViewKey) -> Option<&View> {
@@ -620,6 +625,14 @@ impl FrameScene {
         let i = order.binary_search_by_key(&slot, |&p| self.parts[p as usize].slot).ok()?;
         let part = &self.parts[order[i] as usize];
         Some((self.instances.get(part.instance as usize)?, part))
+    }
+
+    /// The view, instances and inputs the objects stage's plan `index`
+    /// draws ([`crate::ObjectPlanInputs`]).
+    pub fn object_plan(&self, index: u32) -> Option<(&View, &[Instance], &crate::ObjectPlanInputs)> {
+        let inputs = self.object_plans.get(index as usize)?;
+        let view = self.views.get(inputs.view as usize)?;
+        Some((view, slice(&self.instances, &inputs.instances), inputs))
     }
 
     /// The instance of `view` with `key`.

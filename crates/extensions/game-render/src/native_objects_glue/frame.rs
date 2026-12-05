@@ -6,7 +6,8 @@
 //! with the structure's.
 use super::*;
 use frame_scene::{
-    InstanceInput, ItemKey, LayerItem, LayerOwner, LayerPass, Lighting, SceneBuilder,
+    InstanceInput, ItemKey, LayerItem, LayerOwner, LayerPass, Lighting, ObjectPlanInputs, SceneBuilder, SectionFade,
+    StreamBytes, StructureLitSection, StructureStream, StructureStreams,
 };
 use gfx::state::{
     CompareFunc, CullMode, DepthBufferMode, FillMode, FrontFace, RenderStateType as R,
@@ -310,6 +311,8 @@ impl Glue {
         native_render::instance_models::note_ambient(
             extracted.iter().find_map(|(object, _, _)| object.lighting.as_ref().and_then(native_render::instance_models::ambient_of)),
         );
+        // Where this stage's instances start: layer 3's plan draws these.
+        let (_, first_instance) = builder.open_at().expect("one_frame: objects outside a view");
         let mut slot = 0;
         let mut candidates = Vec::new();
         // The Halo 1 parts the walk handed over, for the family's stages.
@@ -512,17 +515,30 @@ impl Glue {
 
         let scene = builder.scene().expect("one_frame: objects outside a scene");
         let view = builder.view().expect("one_frame: objects outside a view");
-        let entry = opaque_states();
+        let (_, end_instance) = builder.open_at().expect("one_frame: objects outside a view");
         // Layers 1 and 17 bind the material bank's c[18] row.
         let mut layer_entry = ObjectLayerEntry {
             states: opaque_states(),
             c18: entry_states(mem).0.c18,
         };
-        let time =
-            native_render::layer_pass::render_time(&crate::native_world_glue::ReadMemory(mem));
-        let mut draws = Vec::new();
-        // Per layer, its draws and, for the sorted list's, the candidate
-        // each draw came from.
+        // What the render thread's planning of layer 3 reads, taken here by
+        // value (docs/rewrites/frame-scene/frame-scene.md, "6.1 Object
+        // planning on the render thread"); the planner is `plan.rs`.
+        let mut plan = ObjectPlanInputs {
+            view: 0,
+            instances: first_instance..end_instance,
+            time: native_render::layer_pass::render_time(&crate::native_world_glue::ReadMemory(mem)),
+            // While the cinematic's reflection tint is set, a reflective
+            // model draws from the variant built for it.
+            tint: crate::h1_cinematics::reflection_tint(mem),
+            // Hardware `c[20]` through the parts: the bank's register 2,
+            // then what each drawn pass that declares it leaves.
+            row20: layer_entry.c18.row20(),
+            fades: layer3_fades(mem, &fades),
+            ..ObjectPlanInputs::default()
+        };
+        // Per layer besides 3, its draws and, for the sorted list's, the
+        // candidate each draw came from.
         let mut layered: Vec<(u8, Vec<(u32, PlannedDraw)>, Vec<usize>)> = Vec::new();
         {
             let mut lit = models.lit.lock().unwrap_or_else(|e| e.into_inner());
@@ -530,78 +546,8 @@ impl Glue {
                 render_bridge::gap::once("one_frame: mounted object geometry unavailable");
                 return;
             };
-            // While the cinematic's reflection tint is set, a reflective
-            // model draws from the variant built for it.
-            let tint = crate::h1_cinematics::reflection_tint(mem);
-            // The stream format table, read for the first structure-lit
-            // part; a gathered stream's bytes, from guest memory.
-            let read = crate::native_world_glue::ReadMemory(mem);
-            let mut formats = None;
-            let bytes = |at: u32, len: usize| mem.bytes(at, len).ok();
-            // Hardware `c[20]` through the parts: the bank's register 2,
-            // then what each drawn pass that declares it leaves.
-            let mut row20 = layer_entry.c18.row20();
-            native_render::object_tap::begin_frame(scene.id.frame);
-            for instance in scene.instances_of(view) {
-                if native_render::object_tap::armed() == Some(instance.key.0) {
-                    // Every part the scene holds for it: kept as planned
-                    // until an encode's packet replaces it.
-                    for part in scene.parts_of(instance) {
-                        native_render::object_tap::note_planned(
-                            &format!("objects:view{}:planned", view.key.view),
-                            part.key.part as usize,
-                            part.key.implementation,
-                        );
-                    }
-                }
-                let model = Some(models.drawn_model(instance.model, tint))
-                    .filter(|&m| lit.has(m))
-                    .unwrap_or(instance.model);
-                for part in scene.parts_of(instance) {
-                    let placement = placements
-                        .get(&(instance.key.0, part.key.section))
-                        .copied()
-                        .unwrap_or(native_render::structure_lit::NO_PLACEMENT);
-                    let structure_lit =
-                        native_render::structure_lit::adds_streams(part.key.implementation, placement);
-                    let planned = lit
-                        .plan_part_of(
-                            model,
-                            scene,
-                            instance,
-                            part,
-                            &entry,
-                            time,
-                            view.structure_parameters.as_ref(),
-                            structure_lit,
-                            row20,
-                        )
-                        .and_then(|mut draw| {
-                            if structure_lit {
-                                super::structure_lit_streams(
-                                    &*lit, model, &mut draw, &read, &mut formats, &bytes, placement, part.key.section,
-                                )?;
-                            }
-                            Ok(draw)
-                        });
-                    let mut draw = match planned {
-                        Ok(draw) => draw,
-                        Err(why) => {
-                            if native_render::object_tap::armed() == Some(instance.key.0) {
-                                native_render::object_tap::note_plan_refusal(
-                                    &format!("objects:view{}:plan", view.key.view),
-                                    format!("part {} implementation {}: the plan refused it: {why}", part.key.part, part.key.implementation),
-                                );
-                            }
-                            log_render_gap(format!("model {:#x} part {:?}: {why}", instance.model, part.key));
-                            continue;
-                        }
-                    };
-                    draw.stipple = fade_rows(mem, &fades, instance.key, part.key.section, 3);
-                    row20 = lit.row20_after(model, row20, &draw);
-                    draws.push((model, draw));
-                }
-            }
+            let first = first_instance as usize..end_instance as usize;
+            take_structure_lit(&mut plan, mem, &models, lit, scene, &scene.instances[first], &placements);
             for (layer, index, owners) in &passes {
                 let pass = &scene.layer_passes[*index as usize];
                 let mut planned = Vec::new();
@@ -630,8 +576,7 @@ impl Glue {
                 layered.push((*layer, planned, from));
             }
             let (gpu, colour, depth) = crate::native_world_glue::pipeline_target();
-            for set in std::iter::once(&draws).chain(layered.iter().map(|(_, planned, _)| planned))
-            {
+            for set in layered.iter().map(|(_, planned, _)| planned) {
                 if set.is_empty() {
                     continue;
                 }
@@ -654,6 +599,10 @@ impl Glue {
         let token = crate::native_world_glue::view_token(scene.id.frame, u32::from(view_index));
         let layer_models: Arc<dyn crate::native_layers_glue::LayerModels> =
             Arc::<Models>::clone(&models);
+        // The ops the planned layer 3 draws between: layer 1 before it (it
+        // fills the accumulation target layer 3 samples), the Halo 1
+        // opaque parts and the later layers after it.
+        let mut before = Vec::new();
         let mut later = Vec::new();
         // The sorted layers (15, 18, 19, 21) are one list in slot 9.
         let mut sorted_planned = Vec::new();
@@ -671,15 +620,14 @@ impl Glue {
             }
             let texaccum = frame_accumulation(&planned);
             if layer == 1 {
-                // Layer 1 fills the accumulation target before layer 3.
-                crate::native_layers_glue::push_object_layer(
+                before.extend(crate::native_layers_glue::object_layer_ops(
                     view_index,
                     token,
                     layer,
                     Arc::clone(&layer_models),
                     planned,
                     texaccum,
-                );
+                ));
             } else {
                 later.push((layer, planned, texaccum));
             }
@@ -703,23 +651,11 @@ impl Glue {
                 },
             );
         }
-        if !draws.is_empty() {
-            let texaccum = frame_accumulation(&draws);
-            push_objects(
-                u32::from(view_index),
-                ObjectsPass {
-                    slot: ViewSlot::OpaqueBase,
-                    view: 0,
-                    models: Arc::clone(&models),
-                    draws,
-                    texaccum,
-                },
-            );
-        }
+        let mut after = Vec::new();
         // The Halo 1 opaque parts draw after layer 3's, depth-tested
         // against them on the same W-buffer.
         if !h1.opaque.is_empty() {
-            native_render::stage::frame_builder().push(native_render::stage::FrameOp::Stage {
+            after.push(native_render::stage::FrameOp::Stage {
                 slot: frame_types::SlotAt { slot: frame_types::Slot::Opaque, view: view_index },
                 stage: Box::new(native_render::h1::objects::ObjectStage {
                     objects: Arc::clone(&h1_parts),
@@ -729,15 +665,28 @@ impl Glue {
             });
         }
         for (layer, planned, texaccum) in later {
-            crate::native_layers_glue::push_object_layer(
+            after.extend(crate::native_layers_glue::object_layer_ops(
                 view_index,
                 token,
                 layer,
                 Arc::clone(&layer_models),
                 planned,
                 texaccum,
-            );
+            ));
         }
+        // Layer 3 is planned where the render thread takes the scene
+        // (`native_render::Frame::plan`), from the scene's instances and
+        // parts and the inputs above, with the frame's sim tables kept
+        // alive beside it.
+        let plan = builder.push_object_plan(plan).expect("one_frame: objects outside a view");
+        native_render::stage::frame_builder().push(native_render::stage::FrameOp::Plan(Box::new(super::plan::ObjectsPlan {
+            models: Arc::clone(&models),
+            plan,
+            view: view_index,
+            before,
+            after,
+            world: sim_bridge::frame_world::installed(),
+        })));
     }
 }
 
@@ -842,6 +791,70 @@ fn fade_rows(
     (rows != [u32::MAX; 32]).then_some(rows)
 }
 
+/// Layer 3's stipple rows for each faded record that masks anything
+/// ([`fade_rows`]), by value for the render thread's plan.
+fn layer3_fades(mem: &dyn GuestMemory, fades: &HashMap<(u32, u16), u8>) -> Vec<SectionFade> {
+    let mut out: Vec<SectionFade> = fades
+        .keys()
+        .filter_map(|&(instance, section)| {
+            let rows = fade_rows(mem, fades, InstanceKey(instance), section, 3)?;
+            Some(SectionFade { instance, section, rows })
+        })
+        .collect();
+    out.sort_by_key(|f| (f.instance, f.section));
+    out
+}
+
+/// The structure streams layer 3's structure-lit parts gather
+/// (`super::structure_lit_streams`), taken by value for the render
+/// thread's plan: each placed section's streams, the stream format table,
+/// and each stream's bytes for the vertices of the buffer the part's draw
+/// takes ([`LitObjects::structure_lit_vertices`]).
+fn take_structure_lit(
+    plan: &mut ObjectPlanInputs, mem: &dyn GuestMemory, models: &Models, lit: &LitObjects, scene: &frame_scene::FrameScene,
+    instances: &[frame_scene::Instance], placements: &HashMap<(u32, u16), u16>,
+) {
+    use native_render::structure_lit::{adds_streams, streams};
+    let read = crate::native_world_glue::ReadMemory(mem);
+    let stream = |s: scene_extract::layout::structure_lit::Stream| StructureStream { kind: s.kind, stride: s.stride, data: s.data };
+    for instance in instances {
+        let model = Some(models.drawn_model(instance.model, plan.tint))
+            .filter(|&m| lit.has(m))
+            .unwrap_or(instance.model);
+        for part in scene.parts_of(instance) {
+            let (handle, section) = (instance.key.0, part.key.section);
+            let Some(&placement) = placements.get(&(handle, section)) else { continue };
+            if !adds_streams(part.key.implementation, placement) {
+                continue;
+            }
+            let at = match plan.structure_lit.iter().position(|s| s.instance == handle && s.section == section) {
+                Some(at) => at,
+                None => {
+                    let streams = streams(&read, placement, section)
+                        .map(|s| StructureStreams { colour: s.colour.map(stream), lighting: s.lighting.map(stream) });
+                    plan.structure_lit.push(StructureLitSection { instance: handle, section, placement, streams });
+                    plan.structure_lit.len() - 1
+                }
+            };
+            if plan.stream_formats.is_none() {
+                plan.stream_formats = StreamFormats::read(&read).map(|f| f.bytes());
+            }
+            let Some(streams) = plan.structure_lit[at].streams.as_ref().ok().copied() else { continue };
+            let Some(count) = lit.structure_lit_vertices(model, &part.key, part.level) else { continue };
+            for s in [streams.colour, streams.lighting].into_iter().flatten() {
+                let len = count.checked_mul(usize::from(s.stride)).filter(|&n| n <= native_render::object_program_gpu::MAX_PRT_BYTES);
+                let Some(len) = len else { continue };
+                if plan.bytes(s.data, len).is_some() {
+                    continue;
+                }
+                if let Ok(bytes) = mem.bytes(s.data, len) {
+                    plan.stream_bytes.push(StreamBytes { data: s.data, bytes });
+                }
+            }
+        }
+    }
+}
+
 /// The sorted list's object entries: `planned` (each draw with its
 /// model) grouped by the candidate `from` names for each, in candidate
 /// order, each keyed by `key`.
@@ -869,7 +882,7 @@ pub(crate) fn sorted_entries(
 
 /// Notes an armed object's draws in `set` as dropped before the encode
 /// (`render.object`'s `gpu` stage, [`native_render::object_tap`]).
-fn tap_held(set: &[(u32, PlannedDraw)], view: u8, why: &str) {
+pub(super) fn tap_held(set: &[(u32, PlannedDraw)], view: u8, why: &str) {
     let Some(armed) = native_render::object_tap::armed() else { return };
     let label = format!("objects:view{view}:held");
     for (_, d) in set.iter().filter(|(_, d)| d.instance.0 == armed) {

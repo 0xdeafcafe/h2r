@@ -35,7 +35,7 @@ The first-person owner goes through the first-person producer. The frame produce
 
 Each record's parts come with the layers their items draw in ("The layers a part draws in" below). The item walk (`setup::record_parts`, `first_person_items::mounted_records_by`) reads each record's section parts from the mounted model (`ModelCoverage::section_parts`, built by `native_scene_lists::section_parts`), not from the guest's geometry cache at `mode` section `+0x34`, which `one_frame` never fills: a model only the native loader read, such as a weapon on the ground or a grenade, has no parts there. A record of a model with no coverage takes no parts, and the producer names the model.
 
-The producer pushes a part's layer 3 as a scene part, reads the scene's instances in view order and calls `LitObjects::plan_part_of`; its other layers are layer items planned with `LitObjects::plan_layer_item`. Unsupported model extraction, a layer with no stage and a part or pass that does not plan panic with the object or material gap.
+The producer pushes a part's layer 3 as a scene part and hands the render thread a plan of its instances (`native_objects_glue/plan.rs`), which calls `LitObjects::plan_part_of` for each part in view order from the sealed scene and the inputs the producer took by value ([frame-scene.md](../../frame-scene/frame-scene.md), "6.1 Object planning on the render thread"); its other layers are layer items planned on the game thread with `LitObjects::plan_layer_item`. Unsupported model extraction, a layer with no stage and a part or pass that does not plan panic with the object or material gap.
 
 What the producer takes, and what it panics on:
 
@@ -67,10 +67,10 @@ A record in a hologram group (cookie 3) is made as `0x00044c90` makes it for `0x
 | Layer bit | Where it draws | Stage |
 |---|---|---|
 | 3 | slot 1, the opaque pass | a scene part, `ObjectsPass` (`plan_part_of`) |
-| 1 | slot 1, before layer 3, into the accumulation target | `native_layers_glue::push_object_layer` |
-| 5, 8, 20, 7 | slot 1, after layer 3, in that order (5 draws the PRT variant for an item with a PRT stream and the plain one without; a plain variant whose `prt` vertex program reads the PRT registers `v5`, `v6` the item's streams lack is retail's skipped draw, below) | `push_object_layer` |
-| 2 | after the lights | `push_object_layer` (`layer_slot`) |
-| 17 | with the transparents | `push_object_layer` (`layer_slot`) |
+| 1 | slot 1, before layer 3, into the accumulation target | `native_layers_glue::object_layer_ops`, emitted by the layer-3 plan before its stage |
+| 5, 8, 20, 7 | slot 1, after layer 3, in that order (5 draws the PRT variant for an item with a PRT stream and the plain one without; a plain variant whose `prt` vertex program reads the PRT registers `v5`, `v6` the item's streams lack is retail's skipped draw, below) | `object_layer_ops`, emitted by the layer-3 plan after its stage |
+| 2 | after the lights | `object_layer_ops` (`layer_slot`) |
+| 17 | with the transparents | `object_layer_ops` (`layer_slot`) |
 | 15, 18, 19, 21 | slot 9, the sorted list, one order with the structure's | `native_layers_glue::queue_transparents`, drawn by the view's layer 15 |
 | 10, 11, 14 | the shadow stage's groups | `native_lights_glue/host/shadow.rs` gathers the open view's object parts (`ObjectRow`, `object_membership`) per light; no item here |
 | 12, 13 | the light stage's sphere draws | `native_lights_glue/host.rs` `open_objects` takes the open view's scene parts the light's sphere meets; no item here |

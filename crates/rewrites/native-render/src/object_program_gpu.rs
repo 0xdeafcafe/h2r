@@ -503,7 +503,7 @@ pub const OVERRIDE_LAYERS: [u8; 3] = [CAMO_LAYER, CAMO_MODULATE_LAYER, HOLOGRAM_
 pub const PRT_LAYER: u8 = 5;
 
 /// Most bytes a PRT draw's stream is read from guest memory.
-const MAX_PRT_BYTES: usize = 16 << 20;
+pub const MAX_PRT_BYTES: usize = 16 << 20;
 
 /// The PRT stream type the layer-5 variants compile for (10 bytes a
 /// vertex, `0x00024490`): a draw whose stream is of another type draws
@@ -2346,6 +2346,18 @@ impl LitObjects {
             Some(PrtVertices { formats: extra.iter().map(|e| e.format).collect(), vertices: Arc::new(vertices) }),
         ));
         Ok(())
+    }
+
+    /// The vertices of the buffer a structure-lit draw of `key` at shader
+    /// `level` in model `index` draws from: how many of each structure
+    /// stream [`Self::fill_structure_lit`] gathers for it, so the frame
+    /// step can take those bytes by value. `None` when the model or part is
+    /// not uploaded or has no such implementation.
+    pub fn structure_lit_vertices(&self, index: u32, key: &ItemKey, level: u8) -> Option<usize> {
+        let m = self.models.get(&index)?;
+        let p = m.parts.get(part_at(&m.part_index, key.section, key.part, level)?)?;
+        let (_, buffer) = part_implementation(p, key.implementation, true).ok()?;
+        Some(m.buffers.get(buffer)?.vertex_count)
     }
 
     pub fn planned_pass(&self, index: u32, draw: &PlannedDraw) -> Option<&ObjectPass> {
