@@ -163,6 +163,13 @@ fn own_sample(
     };
     match light_sample(m, entry, body, frame, pixels)? {
         Sample::Kept => Ok(()),
+        // The frame path keeps a record that has been sampled before: its
+        // last valid lighting draws the object while the sample retries,
+        // rather than the object vanishing for the frames between samples.
+        // A record never sampled has no lighting to keep (and the guest's
+        // own setup, without records, is refused as the guest's body owns
+        // the sample).
+        Sample::Due { .. } if m.records().is_some() && m.u8(at(entry, 2)?)? != 0 => Ok(()),
         Sample::Due { period } => Err(Refusal::Lighting(LightingRefusal::SampleDue {
             object: handle,
             record: entry,
@@ -485,6 +492,24 @@ mod tests {
             panic!("a root the step did not refresh is due");
         };
         assert!(cause == SampleCause::Store && period == 3);
+    }
+
+    /// A root the lighting step did not reach keeps the last valid
+    /// lighting of a record sampled before (the object draws while the
+    /// sample retries); a record never sampled is still refused.
+    #[test]
+    fn the_frame_paths_refresh_keeps_a_sampled_records_lighting_while_due() {
+        let m = fixture(30, 1, 0, 0);
+        let records = published(LightClass::Own, None, Some(LightPass::NoStore));
+        let mut staged = Staged::new(&m).holding(super::super::cache_store::Records::new(&records));
+        assert_eq!(light_sample(&m, ENTRY, BODY, 40, 200.0), Ok(Sample::Due { period: 3 }));
+        assert_eq!(refresh(&mut staged, HANDLE, BODY, BODY + 0x100, ENTRY, 40, 200.0), Ok(()));
+        let m = fixture(NONE, 0, 0, 0);
+        let mut staged = Staged::new(&m).holding(super::super::cache_store::Records::new(&records));
+        assert!(matches!(
+            refresh(&mut staged, HANDLE, BODY, BODY + 0x100, ENTRY, 40, 200.0),
+            Err(Refusal::Lighting(LightingRefusal::SampleDue { .. }))
+        ));
     }
 
     #[test]

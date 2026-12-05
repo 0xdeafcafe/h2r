@@ -64,9 +64,10 @@ pub static PRESET: Def = row!(
 pub static LIGHTING: Def = row!(
     "graphics.lighting",
     "Lighting",
-    "Retail is the game's own lights. Vibey is retail lighting plus a live sun and its shadows, in the spirit of the 2003 E3 demo, \
-     with the 16 best lights per pixel: about 1 ms a frame more at 4x on a base M3 (an estimate). \
-     Dynamic is Vibey plus the live sun over split lightmaps, the sun's shadow on objects and shadows from the lights.",
+    "Retail is the game's own lights. Vibey lights each pixel with the renderer's 16 best lights, the first-person set and the flashlight \
+     included, in the spirit of the 2003 E3 demo: about 1 ms a frame more at 4x on a base M3 (an estimate). \
+     Dynamic takes the sun out of the level's baked light and lights it live, with the sun's moving shadow on the level and on objects. \
+     It is its own mode: it does not add Vibey's lights.",
     "H2_LIGHTING",
     Some(lighting_env),
     [choice(0, "retail", "Retail"), choice(1, "vibey", "Vibey"), choice(2, "dynamic", "Dynamic")],

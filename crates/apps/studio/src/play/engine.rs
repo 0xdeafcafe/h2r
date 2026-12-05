@@ -155,7 +155,7 @@ impl Lighting {
     pub fn blurb(self) -> &'static str {
         match self {
             Self::Retail => "the game's own lights; changes live",
-            Self::Vibey => "a live sun with shadows and the 16 best lights per pixel; changes live",
+            Self::Vibey => "the 16 best lights per pixel; changes live",
             Self::Dynamic => "the live sun over split lightmaps; changes live",
         }
     }

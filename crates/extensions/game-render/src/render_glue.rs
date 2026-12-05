@@ -296,19 +296,19 @@ pub type LiveOptions = native_render::frame_owner::Options;
 /// The Graphics rows (`crate::graphics_options`, docs/rewrites/native-render/post/graphics-options.md)
 /// for the frame owner: with a store, the rows' live values, so a change
 /// lands between frames; without one, the variables read once. A value
-/// a row does not know is the row's default. The relight review
+/// a row does not know is the row's default (a bad variable is logged once). The relight review
 /// values of `H2_LIGHTING` are launch values with no row, so they stay as
 /// the launch set them.
-pub fn render_options(settings: Option<&Arc<settings::Store>>) -> Result<LiveOptions, String> {
-    let launch = native_render::RenderOptions::from_env()?;
+pub fn render_options(settings: Option<&Arc<settings::Store>>) -> LiveOptions {
+    let launch = native_render::RenderOptions::from_env();
     let Some(store) = settings else {
-        return Ok(Box::new(move || launch));
+        return Box::new(move || launch);
     };
     crate::graphics_options::install(store);
     install_vr_world_scale(store);
     install_vr_resolution(store);
     let rows = graphics_rows(store);
-    Ok(Box::new(move || rows(launch)))
+    Box::new(move || rows(launch))
 }
 
 #[cfg(feature = "gpu")]

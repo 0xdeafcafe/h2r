@@ -1147,7 +1147,7 @@ fn run_configured(
     let fps = render_glue::frame_rate(host.settings.as_ref());
     // The Graphics rows (docs/rewrites/native-render/post/graphics-options.md).
     #[cfg(feature = "gpu")]
-    let render_options = render_glue::render_options(host.settings.as_ref()).map_err(anyhow::Error::msg)?;
+    let render_options = render_glue::render_options(host.settings.as_ref());
     // No window: a headless run, which skips the movies by default.
     #[cfg(feature = "gpu")]
     let headless = host.presenter.is_none() || boot_gfx;

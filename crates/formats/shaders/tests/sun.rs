@@ -101,6 +101,16 @@ fn a_receiving_pass_scales_the_diffuse_by_the_shadow_in_group_three() {
     assert!(psh::sun_receive_wgsl().contains("fn xps_sun_receive("));
 }
 
+/// An object's receive is the world's `I + D * S`: the direct share is
+/// scaled by the lit fraction and the sun's strength together, so a
+/// strength of 0 leaves only the indirect share however much is lit.
+#[test]
+fn the_receive_scales_the_direct_share_by_the_lit_fraction_and_strength() {
+    let text = psh::sun_receive_wgsl();
+    assert!(text.contains("return (1.0 - s) + s * lit * strength;"), "{text}");
+    assert!(!text.contains("1.0 - s * (1.0 - lit)"), "the strength must not ride beside the shadow factor");
+}
+
 #[test]
 fn a_pass_that_does_not_receive_is_retails_program_byte_for_byte() {
     let plain = PixelOptions { texture_dims: [Some(TextureDim::D2), None, None, None], ..Default::default() };
