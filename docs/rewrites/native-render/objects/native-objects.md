@@ -161,6 +161,21 @@ Because the load walks every object tag, a multiplayer map uploads a few thousan
 
 Below the sets, `native_render::shader_cache::module` keeps one `wgpu::ShaderModule` per process, device and 128-bit source key, so a source naga has parsed is not parsed again by another set, layout, world program or decal program; threads asking for the same source at once share one parse. `render.scene` lists `native_shader_module_parsed`, `_reused` (parses avoided) and `_refused`. The module is cached, not the naga IR: wgpu has no on-disk shader cache on Metal, and the pipeline archive (`pipelines.rs`) already persists the compiled variants.
 
+The object load parses its sources side by side. Each parse is a few tenths of a second of naga on one core, and a map has a few hundred distinct sources, so one thread making them as its models upload is most of the load's time. `load_objects` reads the models of the next 32 definitions ahead of their upload (`native_objects_glue::LoadAhead`) and hands each model's distinct sources (`LitModelInput::program_sources`) to a `shader_cache::Prewarm`. Its workers make the modules into the same cache, so the upload, which keeps the definitions' order, finds each module made or being made:
+
+```
+loader:   read d0..d32 ─ upload d0 ─ read d33 ─ upload d1 ─ read d34 ─ …
+                │ sources               │                   │
+workers:  [parse][parse][parse]…  (H2_SHADER_THREADS, default cores − 2, at most 8)
+```
+
+- Each source is still parsed once: a worker skips a slot that is made, and an upload that reaches a source first parses it itself.
+- The first ask of a source a worker made counts as neither parsed nor reused, so the counters read as they do with no workers.
+- Each worker allocates under a heap tag of its own (`render.shader_module.<n>`), so the workers do not share one tag's counters on naga's many small allocations.
+- `H2_SHADER_THREADS=0` turns the read-ahead off: each model is read and uploaded in turn and its asker parses each source.
+
+The measurement is in [notes/2026-12-05-parallel-shader-modules.md](../notes/2026-12-05-parallel-shader-modules.md).
+
 The compile before the upload is shared the same way: `object_program::object_pass_with` keeps each result (a refusal too) by its inputs (pass tag, resolved implementation, animated properties, vertex program words, supplied registers, fetch modes, lightmap and blend flags) in a `PassMemo` for the length of the object load (`load_objects` empties it at its start and end). The models of a map repeat the same implementations over the same vertex programs, and each camouflage and hologram shader compiles over every model, so without it each was translated again per model. `render.scene` lists `native_object_pass_compiled` and `native_object_pass_reused`. A taken material's refused implementation logs once per implementation and reason, not once per model.
 
 Each program keeps only its own bind group. A stage whose image is missing gets a black texel that is never shared.
