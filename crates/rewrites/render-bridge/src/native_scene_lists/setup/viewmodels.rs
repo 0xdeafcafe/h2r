@@ -8,6 +8,7 @@ use native_render::hand_pose::{self, Kind};
 use crate::native_objects::NativeSet;
 
 mod own_body;
+pub(crate) use own_body::{refuse_drawn as refuse_own_body, wanted as own_body_wanted};
 
 /// The first person's layers besides 3 whose object items its view draws,
 /// in the order their stages are pushed: 1 before layer 3 (it writes the
@@ -214,10 +215,10 @@ fn extract(
     let pixels = 0.5 * height * camera.projection()[1][1].abs() * radius / depth
         * m.f32(SIZE_FACTOR)? * m.f32(OBJECT_SIZE_SCALE)?;
     let scene = Scene { tags: ptr(m, TAGS)?, objects, frame: m.u32(FRAME)?, vis: MAIN_VIS,
-        kind: 0, retry: false, lod: LodDetail::Highest, private: true, geometry: Some(mounted) };
+        kind: 0, retry: false, lod: LodDetail::Highest, private: true, geometry: Some(mounted), view: SceneView::Guest };
     let state = ObjectState {
         centre, radius, pixels, distance: depth, opacity: u8::MAX, lock_pose: false,
-        flags: section_flags(m, MAIN_VIS, scene.tags, 0xf000)?, mode: 1 | 0x208, clip_mask: u16::MAX,
+        flags: section_flags(m, SceneView::Guest, MAIN_VIS, scene.tags, 0xf000)?, mode: 1 | 0x208, clip_mask: u16::MAX,
         group: 31, group_cookie: NONE, group_counter: 0, attachment: NONE,
         mirror_alpha: 0., effect_alpha: 0., group_depth: 0., mirror_mode: false,
     };

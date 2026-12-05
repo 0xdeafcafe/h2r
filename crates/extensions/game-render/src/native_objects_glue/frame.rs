@@ -157,9 +157,13 @@ impl Glue {
         mem: &dyn GuestMemory,
         handles: &[u32],
         lod: render_bridge::native_scene_lists::LodDetail,
+        records: &frame_scene::ObjectRecords,
         builder: &mut SceneBuilder,
     ) {
-        let owner = mem.u32(0x004c_1bd0).expect("one_frame: first-person owner");
+        // The view's globals, as the sim published them after the view's
+        // lighting step (`native_scene_lists::publish_records`).
+        let globals = &records.view;
+        let owner = globals.first_person_owner;
         // `render.object`'s page of this view (`render_bridge::object_ledger`).
         let view = builder.view().map(|v| v.key.to_string()).unwrap_or_default();
         // Every object handed in leaves a note: `noted` tracks which have
@@ -247,7 +251,7 @@ impl Glue {
         let mut seen = HashSet::new();
         for &handle in &drawn {
             let records =
-                match render_bridge::native_scene_lists::frame_models(mem, handle, lod, mounted, &section_parts) {
+                match render_bridge::native_scene_lists::frame_models(mem, globals, handle, lod, mounted, &section_parts) {
                     Ok(records) => records,
                     // No tick has built this pose yet (the first frames of a
                     // level, before a tick's end): a named gap, drawn when a
@@ -274,7 +278,7 @@ impl Glue {
                     }
                 };
             if records.is_empty() {
-                let why = render_bridge::native_scene_lists::why_no_records(mem, handle, lod);
+                let why = render_bridge::native_scene_lists::why_no_records(mem, globals, handle, lod);
                 note(handle, DrawNote::NoRecords(why.sentence()));
             }
             extracted.extend(
@@ -316,7 +320,7 @@ impl Glue {
         let mut slot = 0;
         let mut candidates = Vec::new();
         // The Halo 1 parts the walk handed over, for the family's stages.
-        let mut h1 = H1Draws::new(mem, builder.view().map(|v| v.camera.position));
+        let mut h1 = H1Draws::new(globals.time, builder.view().map(|v| v.camera.position));
         let h1_parts = Arc::clone(&models.h1);
         let h1_resident = h1_parts.lock().unwrap_or_else(|e| e.into_inner());
         for (object, model, sections) in &extracted {
@@ -516,18 +520,20 @@ impl Glue {
         let scene = builder.scene().expect("one_frame: objects outside a scene");
         let view = builder.view().expect("one_frame: objects outside a view");
         let (_, end_instance) = builder.open_at().expect("one_frame: objects outside a view");
-        // Layers 1 and 17 bind the material bank's c[18] row.
-        let mut layer_entry = ObjectLayerEntry {
+        // Layers 1 and 17 bind the material bank's c[18] row; the plan
+        // carries it from item to item through the layers in order.
+        let layer_entry = ObjectLayerEntry {
             states: opaque_states(),
             c18: entry_states(mem).0.c18,
         };
-        // What the render thread's planning of layer 3 reads, taken here by
-        // value (docs/rewrites/frame-scene/frame-scene.md, "6.1 Object
-        // planning on the render thread"); the planner is `plan.rs`.
+        // What the render thread's planning of the layers reads, taken here
+        // by value (docs/rewrites/frame-scene/frame-scene.md, "6.1 Object
+        // planning on the render thread"); the planner is `plan.rs`. Layer
+        // 1's stipple rows are layer 3's (`fade_rows`).
         let mut plan = ObjectPlanInputs {
             view: 0,
             instances: first_instance..end_instance,
-            time: native_render::layer_pass::render_time(&crate::native_world_glue::ReadMemory(mem)),
+            time: globals.time,
             // While the cinematic's reflection tint is set, a reflective
             // model draws from the variant built for it.
             tint: crate::h1_cinematics::reflection_tint(mem),
@@ -537,125 +543,44 @@ impl Glue {
             fades: layer3_fades(mem, &fades),
             ..ObjectPlanInputs::default()
         };
-        // Per layer besides 3, its draws and, for the sorted list's, the
-        // candidate each draw came from.
-        let mut layered: Vec<(u8, Vec<(u32, PlannedDraw)>, Vec<usize>)> = Vec::new();
         {
-            let mut lit = models.lit.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(lit) = lit.as_mut() else {
+            let lit = models.lit.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(lit) = lit.as_ref() else {
                 render_bridge::gap::once("one_frame: mounted object geometry unavailable");
                 return;
             };
             let first = first_instance as usize..end_instance as usize;
             take_structure_lit(&mut plan, mem, &models, lit, scene, &scene.instances[first], &placements);
-            for (layer, index, owners) in &passes {
-                let pass = &scene.layer_passes[*index as usize];
-                let mut planned = Vec::new();
-                let mut from = Vec::new();
-                for (item, &owner) in scene.items_of(pass).iter().zip(owners) {
-                    let mut made = match lit.plan_layer_item(item.model, *layer, scene, pass, item, &layer_entry) {
-                        Ok(made) => made,
-                        // Retail's draw returns before drawing: nothing to match.
-                        Err(native_render::object_program_gpu::LayerPlanRefusal::InputsUnsupplied(_)) => continue,
-                        Err(why) => {
-                            log_render_gap(format!("model {:#x} section {} part {} shader {:#x} layer {layer} pass {}: {why:?}",
-                                item.model, item.key.section, item.key.part, item.key.shader, item.pass));
-                            continue;
-                        }
-                    };
-                    // A pass that writes c[18] leaves its row for the
-                    // items after it that inherit the register.
-                    if let LayerOwner::Object(key) = item.owner {
-                        let rows = fade_rows(mem, &fades, key, item.key.section, *layer);
-                        made.iter_mut().for_each(|draw| draw.stipple = rows);
-                    }
-                    layer_entry.c18 = lit.c18_after(item.model, layer_entry.c18, &made);
-                    from.extend(std::iter::repeat_n(owner, made.len()));
-                    planned.extend(made.into_iter().map(|draw| (item.model, draw)));
-                }
-                layered.push((*layer, planned, from));
-            }
-            let (gpu, colour, depth) = crate::native_world_glue::pipeline_target();
-            for set in layered.iter().map(|(_, planned, _)| planned) {
-                if set.is_empty() {
-                    continue;
-                }
-                match lit.frame_pipelines_ready(&gpu, colour, depth, set) {
-                    Ok(true) => {}
-                    Ok(false) => {
-                        tap_held(set, view.key.view, "an object pipeline is not resident yet: the whole objects pass is held for the frame");
-                        render_bridge::frame_wait::hold("objects");
-                        return;
-                    }
-                    Err(why) => {
-                        tap_held(set, view.key.view, &format!("object pipeline: {why}: the whole objects pass is dropped for the frame"));
-                        log_render_gap(format!("object pipeline: {why}"));
-                        return;
-                    }
-                }
-            }
         }
         let view_index = view.key.view;
         let token = crate::native_world_glue::view_token(scene.id.frame, u32::from(view_index));
         let layer_models: Arc<dyn crate::native_layers_glue::LayerModels> =
             Arc::<Models>::clone(&models);
-        // The ops the planned layer 3 draws between: layer 1 before it (it
-        // fills the accumulation target layer 3 samples), the Halo 1
-        // opaque parts and the later layers after it.
-        let mut before = Vec::new();
-        let mut later = Vec::new();
-        // The sorted layers (15, 18, 19, 21) are one list in slot 9.
-        let mut sorted_planned = Vec::new();
-        let mut sorted_from = Vec::new();
-        for (layer, planned, from) in layered {
-            // Every item of the pass refused (each logged above): no
-            // stage, as the first person's layers.
-            if planned.is_empty() {
-                continue;
-            }
-            if is_sorted(layer) {
-                sorted_planned.extend(planned);
-                sorted_from.extend(from);
-                continue;
-            }
-            let texaccum = frame_accumulation(&planned);
-            if layer == 1 {
-                before.extend(crate::native_layers_glue::object_layer_ops(
-                    view_index,
-                    token,
-                    layer,
-                    Arc::clone(&layer_models),
-                    planned,
-                    texaccum,
-                ));
-            } else {
-                later.push((layer, planned, texaccum));
-            }
-        }
+        // The sorted layers' (15, 18, 19, 21) entries, one per candidate,
+        // keyed here; the plan makes their draws.
+        let (sorted_of, entries) = sorted_entries(&passes, candidates.len(), |i| {
+            (candidates[i].sorted.expect("one_frame: a sorted candidate's key"), candidates[i].model)
+        });
+        let sorted = (!entries.is_empty()).then(|| Arc::new(crate::native_layers_glue::SortedCell::default()));
         // The Halo 1 transparents join Halo 2's entries in the one list.
-        if !sorted_planned.is_empty() || !h1.sorted.is_empty() {
-            let texaccum = frame_accumulation(&sorted_planned);
-            let entries = sorted_entries(sorted_planned, &sorted_from, |i| {
-                candidates[i]
-                    .sorted
-                    .expect("one_frame: a sorted candidate's key")
-            });
+        if !entries.is_empty() || !h1.sorted.is_empty() {
             crate::native_layers_glue::queue_transparents(
                 crate::native_layers_glue::ObjectTransparents {
                     token,
                     models: Some(Arc::clone(&layer_models)),
-                    texaccum,
+                    texaccum: None,
                     entries,
+                    planned: sorted.clone(),
                     h1: std::mem::take(&mut h1.sorted),
                     h1_objects: Some(Arc::clone(&h1_parts)),
                 },
             );
         }
-        let mut after = Vec::new();
         // The Halo 1 opaque parts draw after layer 3's, depth-tested
         // against them on the same W-buffer.
+        let mut h1_opaque = Vec::new();
         if !h1.opaque.is_empty() {
-            after.push(native_render::stage::FrameOp::Stage {
+            h1_opaque.push(native_render::stage::FrameOp::Stage {
                 slot: frame_types::SlotAt { slot: frame_types::Slot::Opaque, view: view_index },
                 stage: Box::new(native_render::h1::objects::ObjectStage {
                     objects: Arc::clone(&h1_parts),
@@ -664,27 +589,18 @@ impl Glue {
                 }),
             });
         }
-        for (layer, planned, texaccum) in later {
-            after.extend(crate::native_layers_glue::object_layer_ops(
-                view_index,
-                token,
-                layer,
-                Arc::clone(&layer_models),
-                planned,
-                texaccum,
-            ));
-        }
-        // Layer 3 is planned where the render thread takes the scene
-        // (`native_render::Frame::plan`), from the scene's instances and
-        // parts and the inputs above, with the frame's sim tables kept
-        // alive beside it.
+        // Every layer is planned where the render thread takes the scene
+        // (`native_render::Frame::plan`), from the scene's instances, parts,
+        // layer passes and items and the inputs above, with the frame's sim
+        // tables kept alive beside it.
         let plan = builder.push_object_plan(plan).expect("one_frame: objects outside a view");
         native_render::stage::frame_builder().push(native_render::stage::FrameOp::Plan(Box::new(super::plan::ObjectsPlan {
             models: Arc::clone(&models),
             plan,
             view: view_index,
-            before,
-            after,
+            token,
+            layers: super::plan::LayerPlans { passes, entry: layer_entry, sorted_of, sorted },
+            h1: h1_opaque,
             world: sim_bridge::frame_world::installed(),
         })));
     }
@@ -703,8 +619,7 @@ struct H1Draws {
 }
 
 impl H1Draws {
-    fn new(mem: &dyn GuestMemory, eye: Option<[f32; 3]>) -> Self {
-        let time = native_render::layer_pass::render_time(&crate::native_world_glue::ReadMemory(mem));
+    fn new(time: Option<f64>, eye: Option<[f32; 3]>) -> Self {
         Self { at: eye.zip(time.map(|t| t as f32)), opaque: Vec::new(), sorted: Vec::new() }
     }
 
@@ -855,29 +770,50 @@ fn take_structure_lit(
     }
 }
 
-/// The sorted list's object entries: `planned` (each draw with its
-/// model) grouped by the candidate `from` names for each, in candidate
-/// order, each keyed by `key`.
+/// The sorted list's object entries before their draws are planned: one
+/// per candidate of a sorted layer's pass in `passes` (each `(layer, pass
+/// index, the candidate of each item)`), in the passes' then the items'
+/// order, keyed and modelled by `key`; and, for each of the `candidates`,
+/// its entry's index. Every candidate takes its entry, whether or not its
+/// passes plan a draw: the game's list holds an entry for each layer-15
+/// item, and one whose draw returns early still takes its place in the
+/// order.
 pub(crate) fn sorted_entries(
-    planned: Vec<(u32, PlannedDraw)>,
-    from: &[usize],
-    key: impl Fn(usize) -> SortKey,
-) -> Vec<crate::native_layers_glue::SortedObject> {
-    let mut out: Vec<(usize, crate::native_layers_glue::SortedObject)> = Vec::new();
-    for ((model, draw), &owner) in planned.into_iter().zip(from) {
-        match out.last_mut() {
-            Some((last, entry)) if *last == owner => entry.draws.push(draw),
-            _ => out.push((
-                owner,
-                crate::native_layers_glue::SortedObject {
-                    key: key(owner),
-                    model,
-                    draws: vec![draw],
-                },
-            )),
+    passes: &[(u8, u32, Vec<usize>)],
+    candidates: usize,
+    key: impl Fn(usize) -> (SortKey, u32),
+) -> (Vec<Option<usize>>, Vec<crate::native_layers_glue::SortedObject>) {
+    let mut of = vec![None; candidates];
+    let mut entries = Vec::new();
+    for (layer, _, owners) in passes {
+        if !is_sorted(*layer) {
+            continue;
+        }
+        for &owner in owners {
+            let Some(slot) = of.get_mut(owner) else { continue };
+            if slot.is_none() {
+                let (key, model) = key(owner);
+                *slot = Some(entries.len());
+                entries.push(crate::native_layers_glue::SortedObject { key, model, draws: Vec::new() });
+            }
         }
     }
-    out.into_iter().map(|(_, entry)| entry).collect()
+    (of, entries)
+}
+
+/// The sorted draws the plan made (each with its model, and the candidate
+/// `from` names for it) by entry, as `of` gives each candidate's
+/// ([`sorted_entries`]): `entries` lists, each in plan order.
+pub(crate) fn sorted_draws(
+    planned: Vec<(u32, PlannedDraw)>, from: &[usize], of: &[Option<usize>], entries: usize,
+) -> Vec<Vec<PlannedDraw>> {
+    let mut out: Vec<Vec<PlannedDraw>> = (0..entries).map(|_| Vec::new()).collect();
+    for ((_, draw), &owner) in planned.into_iter().zip(from) {
+        if let Some(list) = of.get(owner).copied().flatten().and_then(|e| out.get_mut(e)) {
+            list.push(draw);
+        }
+    }
+    out
 }
 
 /// Notes an armed object's draws in `set` as dropped before the encode
@@ -1000,6 +936,27 @@ mod tests {
             layer_bits(opaque).map(placed).collect::<Vec<_>>(),
             [Some(Placed::Opaque)]
         );
+    }
+
+    /// Each candidate of a sorted layer's pass takes one entry, in the
+    /// passes' then the items' order (a candidate's several passes share
+    /// it); the other layers' candidates take none.
+    #[test]
+    fn each_sorted_candidate_takes_one_entry_in_pass_order() {
+        let key = |depth| SortKey { class: 0, depth, tie: 0, plane: None, position: [0.0; 3] };
+        let passes = vec![(1, 0, vec![0]), (15, 1, vec![2, 2, 1]), (18, 2, vec![3]), (17, 3, vec![4])];
+        let (of, entries) = sorted_entries(&passes, 5, |i| (key(i as f32), 0x100 + i as u32));
+        assert_eq!(of, [None, Some(1), Some(0), Some(2), None]);
+        let got: Vec<_> = entries.iter().map(|e| (e.key.depth, e.model, e.draws.len())).collect();
+        assert_eq!(got, [(2.0, 0x102, 0), (1.0, 0x101, 0), (3.0, 0x103, 0)]);
+    }
+
+    /// No draws planned: every entry's list is empty, one per entry.
+    #[test]
+    fn no_sorted_draws_leave_each_entry_empty() {
+        let lists = sorted_draws(Vec::new(), &[], &[Some(0), None, Some(1)], 2);
+        assert_eq!(lists.len(), 2);
+        assert!(lists.iter().all(Vec::is_empty));
     }
 
     /// The sorted list's items draw the template's level 0, the other

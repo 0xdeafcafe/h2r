@@ -554,10 +554,10 @@ mod pipelined_tests {
         assert!(rx.try_recv().expect("answered at once").is_err());
     }
 
-    /// A read tagged with an older pose than one handed over first is
-    /// answered with an error; the newer one carries its rows.
+    /// Both reads carry their rows when the second is asked with a lower
+    /// pose id: the ids started again.
     #[test]
-    fn a_read_tagged_older_than_one_delivered_is_answered_stale() {
+    fn a_lower_tag_asked_after_a_higher_one_starts_a_new_run_and_is_delivered() {
         let Ok(ctx) = GfxContext::headless() else { return };
         let reader = PipelinedReader::new(ctx.device.clone());
         let (tx, rx) = mpsc::channel();
@@ -569,8 +569,10 @@ mod pipelined_tests {
         let first = rx.recv_timeout(Duration::from_secs(10)).expect("answered");
         let second = rx.recv_timeout(Duration::from_secs(10)).expect("answered");
         assert_eq!((first.0, first.1.unwrap()), (9, vec![1; 64]));
-        assert_eq!(second.0, 5);
-        assert!(second.1.is_err());
+        // A later read with a lower pose id is a new run of ids (a
+        // reconnect, a replay, a posed rig), not an older picture
+        // (`inflight::Ring::admit`).
+        assert_eq!((second.0, second.1.unwrap()), (5, vec![2; 64]));
     }
 
     struct Landing {

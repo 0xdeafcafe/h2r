@@ -556,17 +556,17 @@ pub struct OwnBody {
     /// the body follows (0: the body stays on the sim's feet, 1: the neck
     /// keeps `neck_below_eye` under the eye).
     pub follow_height: f32,
-    /// Nothing of the body is drawn nearer the eye than this (0.066 is
-    /// 0.2 m).
+    /// No vertex of the body's skin is drawn nearer the eye than this
+    /// (0.066 is 0.2 m): the body is lowered until none is.
     pub near_eye: f32,
-    /// How far a node's skin reaches around it: a node nearer the eye than
-    /// `near_eye` plus this is collapsed.
-    pub node_reach: f32,
+    /// The most it is lowered for that (0.05 is 15 cm). A body that would
+    /// need more is not drawn that frame.
+    pub max_drop: f32,
 }
 
 impl Default for OwnBody {
     fn default() -> Self {
-        Self { enabled: true, neck_below_eye: 0.065, neck_behind_eye: 0.03, follow_height: 1.0, near_eye: 0.066, node_reach: 0.03 }
+        Self { enabled: false, neck_below_eye: 0.065, neck_behind_eye: 0.03, follow_height: 1.0, near_eye: 0.066, max_drop: 0.05 }
     }
 }
 
@@ -576,7 +576,7 @@ impl OwnBody {
             ("own_body.neck_below_eye", self.neck_below_eye),
             ("own_body.neck_behind_eye", self.neck_behind_eye),
             ("own_body.near_eye", self.near_eye),
-            ("own_body.node_reach", self.node_reach),
+            ("own_body.max_drop", self.max_drop),
         ];
         for (name, v) in non_negative {
             if !(v.is_finite() && v >= 0.0) {
@@ -1117,8 +1117,8 @@ mod tests {
         assert_eq!((k.forearm_twist, k.fade_stretch_from, k.fade_behind, k.fade_pole_from_dps, k.fade_pole_to_dps), (0.5, 0.5, 0.03, 360.0, 900.0));
         assert_eq!((k.fade_in_s, k.fade_out_s, k.collapse_below), (0.25, 0.05, 0.1));
         let b = t.own_body;
-        assert!(b.enabled);
-        assert_eq!((b.neck_below_eye, b.neck_behind_eye, b.follow_height, b.near_eye, b.node_reach), (0.065, 0.03, 1.0, 0.066, 0.03));
+        assert!(!b.enabled);
+        assert_eq!((b.neck_below_eye, b.neck_behind_eye, b.follow_height, b.near_eye, b.max_drop), (0.065, 0.03, 1.0, 0.066, 0.05));
         let g = t.grunt_throw;
         assert_eq!((g.cap_mps, g.gain, g.spin_gain, g.spin_cap), (10.0, 1.0, 1.0, 14.0));
         assert_eq!((g.assist_cone_deg, g.assist_strength, g.assist_max_deg, g.assist_range_m), (12.0, 0.5, 6.0, 25.0));

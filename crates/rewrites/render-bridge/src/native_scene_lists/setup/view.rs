@@ -1,0 +1,423 @@
+//! The view globals the setup reads, and the records the sim publishes for
+//! object extraction once a view's lighting step has run
+//! (docs/rewrites/frame-scene/frame-scene.md, "6.1 Object planning on the
+//! render thread").
+//!
+//! [`publish`] runs on the game thread right after the lighting step
+//! (`one_frame::game::sample_lighting`) and takes the view's globals
+//! ([`frame_scene::ViewRecord`]) and each visible object's and
+//! attachment's lighting class and cache record
+//! ([`frame_scene::ObjectRecord`]) by value. The frame step's extraction
+//! (`frame_models`) reads the view's globals from the record
+//! ([`SceneView::Record`]), never from the arena; the guest's own setup
+//! call and the display views read them where the guest keeps them
+//! ([`SceneView::Guest`]).
+
+use super::*;
+use frame_scene::object_state::{
+    CacheRecord, LightClass, ObjectRecord as PublishedObject, ObjectRecords, RECORD_LIGHTING_BYTES, SAMPLE_BYTES,
+    ViewProjection, ViewRecord,
+};
+
+const VIEW_INDEX: u32 = 0x004b_a050;
+const LIGHTING_CACHE: u32 = 0x0050_9434;
+
+/// Where a setup takes its view globals from.
+#[derive(Clone, Copy)]
+pub(in crate::native_scene_lists) enum SceneView<'a> {
+    /// Where the guest keeps them: the guest's own setup call, the display
+    /// views and the lighting step itself.
+    Guest,
+    /// The view's published record: the frame step's extraction. The
+    /// record holds the main view's globals only.
+    Record(&'a ViewRecord),
+}
+
+impl SceneView<'_> {
+    pub(super) fn frame(self, m: &dyn GuestMemory) -> Result<u32> {
+        match self {
+            Self::Guest => Ok(m.u32(FRAME)?),
+            Self::Record(view) => Ok(view.frame),
+        }
+    }
+
+    pub(super) fn index(self, m: &dyn GuestMemory) -> Result<i32> {
+        match self {
+            Self::Guest => Ok(m.i32(VIEW_INDEX)?),
+            Self::Record(view) => Ok(view.index),
+        }
+    }
+
+    pub(super) fn first_person_owner(self, m: &dyn GuestMemory) -> Result<u32> {
+        match self {
+            Self::Guest => Ok(m.u32(sections::FIRST_PERSON_OWNER)?),
+            Self::Record(view) => Ok(view.first_person_owner),
+        }
+    }
+
+    pub(super) fn projection(self, m: &dyn GuestMemory) -> Result<ViewProjection> {
+        match self {
+            Self::Guest => projection(m),
+            Self::Record(view) => Ok(view.projection),
+        }
+    }
+
+    pub(super) fn force_full_lod(self, m: &dyn GuestMemory) -> Result<u8> {
+        match self {
+            Self::Guest => Ok(m.u8(FORCE_FULL_LOD)?),
+            Self::Record(view) => Ok(view.force_full_lod),
+        }
+    }
+
+    /// `vis`'s flags (`+0x2a60`). A record holds the main view's only.
+    pub(super) fn vis_flags(self, m: &dyn GuestMemory, vis: u32) -> Result<u32> {
+        match self {
+            Self::Guest => Ok(m.u32(at(vis, VIS_FLAGS)?)?),
+            Self::Record(view) if vis == MAIN_VIS => Ok(view.vis_flags),
+            Self::Record(_) => Err(Refusal::Layout),
+        }
+    }
+
+    pub(super) fn category(self, m: &dyn GuestMemory) -> Result<u32> {
+        match self {
+            Self::Guest => Ok(m.u32(VIEW_CATEGORY)?),
+            Self::Record(view) => Ok(view.category),
+        }
+    }
+
+    pub(super) fn sky(self, m: &dyn GuestMemory) -> Result<u32> {
+        match self {
+            Self::Guest => Ok(m.u32(VIEW_SKY_DATUM)?),
+            Self::Record(view) => Ok(view.sky),
+        }
+    }
+
+    pub(super) fn sky_fade_fraction(self, m: &dyn GuestMemory) -> Result<f32> {
+        match self {
+            Self::Guest => Ok(m.f32(SKY_FADE_FRACTION)?),
+            Self::Record(view) => Ok(view.sky_fade_fraction),
+        }
+    }
+
+    pub(super) fn sky_flat_ambient(self, m: &dyn GuestMemory) -> Result<u8> {
+        match self {
+            Self::Guest => Ok(m.u8(SKY_FLAT_AMBIENT)?),
+            Self::Record(view) => Ok(view.sky_flat_ambient),
+        }
+    }
+
+    /// `vis`'s eye (`+0x2a68`) and the camera's forward vector.
+    pub(super) fn eye_forward(self, m: &dyn GuestMemory, vis: u32) -> Result<([f32; 3], [f32; 3])> {
+        match self {
+            Self::Guest => Ok((m.vec3(at(vis, VIS_CAMERA_POSITION)?)?, m.vec3(CAMERA_FORWARD)?)),
+            Self::Record(view) if vis == MAIN_VIS => Ok((view.eye, view.forward)),
+            Self::Record(_) => Err(Refusal::Layout),
+        }
+    }
+}
+
+/// The projection globals `projected` reads, where the guest keeps them.
+fn projection(m: &dyn GuestMemory) -> Result<ViewProjection> {
+    let [x, y, z, w] = PROJECTION_DEPTH;
+    Ok(ViewProjection {
+        camera: m.vec3(CAMERA)?,
+        distance_scale: m.f32(CAMERA_DISTANCE_SCALE)?,
+        depth_row: [m.f32(x)?, m.f32(y)?, m.f32(z)?, m.f32(w)?],
+        pixel_scale: m.f32(PIXEL_SCALE)?,
+        object_size_scale: m.f32(OBJECT_SIZE_SCALE)?,
+    })
+}
+
+/// The render clock as the layer inputs read it.
+struct Clock<'a>(&'a dyn GuestMemory);
+
+impl scene_extract::GuestRead for Clock<'_> {
+    fn read_u32(&self, addr: u32) -> Option<u32> {
+        self.0.u32(addr).ok()
+    }
+}
+
+/// The main view's globals as extraction reads them, now; why not when
+/// they do not read.
+pub fn view_record(m: &dyn GuestMemory) -> std::result::Result<ViewRecord, String> {
+    read_view(m).map_err(|why| format!("{why:?}"))
+}
+
+fn read_view(m: &dyn GuestMemory) -> Result<ViewRecord> {
+    let (eye, forward) = SceneView::Guest.eye_forward(m, MAIN_VIS)?;
+    Ok(ViewRecord {
+        frame: m.u32(FRAME)?,
+        index: m.i32(VIEW_INDEX)?,
+        projection: projection(m)?,
+        force_full_lod: m.u8(FORCE_FULL_LOD)?,
+        vis_flags: m.u32(at(MAIN_VIS, VIS_FLAGS)?)?,
+        eye,
+        forward,
+        first_person_owner: m.u32(sections::FIRST_PERSON_OWNER)?,
+        category: m.u32(VIEW_CATEGORY)?,
+        sky: m.u32(VIEW_SKY_DATUM)?,
+        sky_fade_fraction: m.f32(SKY_FADE_FRACTION)?,
+        sky_flat_ambient: m.u8(SKY_FLAT_AMBIENT)?,
+        time: scene_extract::layout::layer_inputs::render_time(&Clock(m)),
+    })
+}
+
+/// `handle`'s record: its parent, its light class as the refresh picks it
+/// (`lighting::refresh`) and the cache record its body names when that
+/// record names it back (none is made here).
+fn object_record(m: &dyn GuestMemory, objects: Pool, handle: u32) -> Result<PublishedObject> {
+    let body = objects.body(m, handle)?;
+    let parent = m.u32(at(body, 0x14)?)?;
+    let structure = m.u16(at(body, 0xd0)?)?;
+    let class = if m.u8(at(body, 7)?)? & 1 != 0 {
+        LightClass::Scene
+    } else if structure != u16::MAX {
+        LightClass::Structure(structure)
+    } else {
+        match lights::root_owner(m, handle)? {
+            root if root == handle => LightClass::Own,
+            root => LightClass::Child { root },
+        }
+    };
+    let named = m.u32(at(body, 0xcc)?)?;
+    let cache = if named == NONE {
+        None
+    } else {
+        let pool = Pool::read(m, ptr(m, LIGHTING_CACHE)?, 0x100)?;
+        let entry = at(pool.data, (named & 0xffff) * pool.stride)?;
+        if m.u32(at(entry, 4)?)? == handle { Some(cache_record(m, named, entry)?) } else { None }
+    };
+    Ok(PublishedObject { handle, parent, class, cache })
+}
+
+fn cache_record(m: &dyn GuestMemory, handle: u32, entry: u32) -> Result<CacheRecord> {
+    let mut sample = [0u8; SAMPLE_BYTES];
+    m.read(at(entry, 0x1c)?, &mut sample)?;
+    let mut lighting = [0u8; RECORD_LIGHTING_BYTES];
+    m.read(at(entry, 0x44)?, &mut lighting)?;
+    let mut lod = [0u8; 4];
+    m.read(at(entry, 0xbc)?, &mut lod)?;
+    let mut history = [[0u8; 16]; 4];
+    for (view, bytes) in history.iter_mut().enumerate() {
+        m.read(at(entry, 0xc0 + 0x10 * view as u32)?, bytes)?;
+    }
+    Ok(CacheRecord {
+        handle,
+        owner: m.u32(at(entry, 4)?)?,
+        sampled_at: m.u32(at(entry, 8)?)?,
+        used_at: m.u32(at(entry, 0xc)?)?,
+        sampled: m.u8(at(entry, 2)?)?,
+        lit: m.u8(at(entry, 3)?)?,
+        sample,
+        lighting,
+        lod,
+        history,
+    })
+}
+
+/// The view's records, after its lighting step: its globals
+/// ([`view_record`]) and a record for each of `handles` and each of their
+/// attachments (body `+0x10`, then each child's `+0xc`). A handle that
+/// does not read, or an attachment chain that loops, is an error.
+pub fn publish(m: &dyn GuestMemory, handles: &[u32]) -> std::result::Result<ObjectRecords, String> {
+    publish_records(m, handles).map_err(|why| format!("{why:?}"))
+}
+
+fn publish_records(m: &dyn GuestMemory, handles: &[u32]) -> Result<ObjectRecords> {
+    let view = read_view(m)?;
+    let objects = Pool::read(m, ptr(m, OBJECTS)?, 12)?;
+    let mut out: Vec<PublishedObject> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut pending: Vec<u32> = handles.iter().rev().copied().collect();
+    while let Some(handle) = pending.pop() {
+        if !seen.insert(handle) {
+            continue;
+        }
+        if out.len() > objects.end as usize {
+            return Err(Refusal::Layout);
+        }
+        out.push(object_record(m, objects, handle)?);
+        let mut child = m.u32(at(objects.body(m, handle)?, 0x10)?)?;
+        let mut children = Vec::new();
+        for _ in 0..objects.end {
+            if child == NONE {
+                break;
+            }
+            children.push(child);
+            child = m.u32(at(objects.body(m, child)?, 0xc)?)?;
+        }
+        if child != NONE {
+            return Err(Refusal::Layout);
+        }
+        pending.extend(children.into_iter().rev());
+    }
+    Ok(ObjectRecords::new(view, out))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use guest_layout::testing::FakeGuest;
+
+    const POOL: u32 = 0x11000;
+    const SLOTS: u32 = 0x11100;
+    const CACHE: u32 = 0x19000;
+    const ENTRIES: u32 = CACHE + 0x100;
+    const ROOT: u32 = 0x7100_0000;
+    const CHILD: u32 = 0x7100_0001;
+    const LAMP: u32 = 0x7100_0002;
+
+    /// Three objects: a root lit by its own record, its attachment, and a
+    /// structure-lit object with no record of its own; the main view's
+    /// globals set.
+    fn guest() -> FakeGuest {
+        let mut m = FakeGuest::new();
+        m.map(0x004b_9000, 0x2000)
+            .map(0x004c_1000, 0x1000)
+            .map(MAIN_VIS, 0x3000)
+            .map(0x0048_5000, 0x1000)
+            .put_u32(FRAME, 23)
+            .put_u32(VIEW_INDEX, 1)
+            .put_f32(CAMERA, 4.0)
+            .put_f32(CAMERA_FORWARD, 1.0)
+            .put_f32(CAMERA_DISTANCE_SCALE, 2.0)
+            .put_f32(PROJECTION_DEPTH[3], 1.0)
+            .put_f32(PIXEL_SCALE, 10.0)
+            .put_f32(OBJECT_SIZE_SCALE, 1.5)
+            .put_u8(FORCE_FULL_LOD, 1)
+            .put_u32(MAIN_VIS + VIS_FLAGS, 0x80)
+            .put_f32(MAIN_VIS + VIS_CAMERA_POSITION + 8, 3.0)
+            .put_u32(sections::FIRST_PERSON_OWNER, NONE)
+            .put_u32(VIEW_CATEGORY, 3)
+            .put_u32(VIEW_SKY_DATUM, 0xe100_0002)
+            .put_f32(SKY_FADE_FRACTION, 0.25)
+            .put_u8(SKY_FLAT_AMBIENT, 1)
+            .put(0x0048_58a0, &2.5f64.to_le_bytes())
+            .put_u32(OBJECTS, POOL)
+            .put_u32(POOL + 0x24, 12)
+            .put_u32(POOL + 0x38, 3)
+            .put_u32(POOL + 0x44, SLOTS)
+            .put_u32(LIGHTING_CACHE, CACHE)
+            .put_u32(CACHE + 0x24, 0x100)
+            .put_u32(CACHE + 0x38, 2)
+            .put_u32(CACHE + 0x44, ENTRIES);
+        for (i, (handle, first, next, parent, structure)) in [
+            (ROOT, CHILD, NONE, NONE, u16::MAX),
+            (CHILD, NONE, NONE, ROOT, u16::MAX),
+            (LAMP, NONE, NONE, NONE, 4),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let index = i as u32;
+            let body = 0x12000 + 0x1000 * index;
+            m.put_u16(SLOTS + 12 * index, (handle >> 16) as u16)
+                .put_u32(SLOTS + 12 * index + 8, body)
+                .put_u32(body + 0xc, next)
+                .put_u32(body + 0x10, first)
+                .put_u32(body + 0x14, parent)
+                .put_u16(body + 0xd0, structure)
+                .put_u32(body + 0xcc, if index < 2 { 0x7a00_0000 | index } else { NONE });
+            if index < 2 {
+                let entry = ENTRIES + 0x100 * index;
+                m.put_u32(entry + 4, handle)
+                    .put_u8(entry + 3, 1)
+                    .put_u32(entry + 0xc, 22)
+                    .put_u32(entry + 0x44, handle)
+                    .put_u32(entry + 0x4c, NONE)
+                    .put_u32(entry + 0xbc, 0xff02_ffff)
+                    .put_u8(entry + 0xc0 + 0x10, 7);
+            }
+        }
+        m
+    }
+
+    #[test]
+    fn the_view_record_holds_the_globals_the_setup_reads() {
+        let m = guest();
+        let view = view_record(&m).unwrap();
+        assert_eq!(view.frame, 23);
+        assert_eq!(view.index, 1);
+        assert_eq!(view.projection.camera, [4.0, 0.0, 0.0]);
+        assert_eq!(view.projection.distance_scale, 2.0);
+        assert_eq!(view.projection.depth_row, [0.0, 0.0, 0.0, 1.0]);
+        assert_eq!(view.projection.pixel_scale, 10.0);
+        assert_eq!(view.projection.object_size_scale, 1.5);
+        assert_eq!(view.force_full_lod, 1);
+        assert_eq!(view.vis_flags, 0x80);
+        assert_eq!(view.eye, [0.0, 0.0, 3.0]);
+        assert_eq!(view.forward, [1.0, 0.0, 0.0]);
+        assert_eq!(view.first_person_owner, NONE);
+        assert_eq!((view.category, view.sky, view.sky_fade_fraction, view.sky_flat_ambient), (3, 0xe100_0002, 0.25, 1));
+        assert_eq!(view.time, Some(2.5));
+    }
+
+    /// The record answers what the guest would, and reads nothing: the
+    /// same answers hold with the guest's view globals unmapped.
+    #[test]
+    fn a_record_view_answers_from_the_record_and_reads_no_guest() {
+        let m = guest();
+        let view = view_record(&m).unwrap();
+        let empty = FakeGuest::new();
+        let record = SceneView::Record(&view);
+        assert_eq!(record.frame(&empty).unwrap(), SceneView::Guest.frame(&m).unwrap());
+        assert_eq!(record.index(&empty).unwrap(), SceneView::Guest.index(&m).unwrap());
+        assert_eq!(record.first_person_owner(&empty).unwrap(), SceneView::Guest.first_person_owner(&m).unwrap());
+        assert_eq!(record.projection(&empty).unwrap(), SceneView::Guest.projection(&m).unwrap());
+        assert_eq!(record.force_full_lod(&empty).unwrap(), SceneView::Guest.force_full_lod(&m).unwrap());
+        assert_eq!(record.vis_flags(&empty, MAIN_VIS).unwrap(), SceneView::Guest.vis_flags(&m, MAIN_VIS).unwrap());
+        assert_eq!(record.eye_forward(&empty, MAIN_VIS).unwrap(), SceneView::Guest.eye_forward(&m, MAIN_VIS).unwrap());
+        assert_eq!(record.category(&empty).unwrap(), SceneView::Guest.category(&m).unwrap());
+        assert_eq!(record.sky(&empty).unwrap(), SceneView::Guest.sky(&m).unwrap());
+        assert_eq!(record.sky_fade_fraction(&empty).unwrap(), SceneView::Guest.sky_fade_fraction(&m).unwrap());
+        assert_eq!(record.sky_flat_ambient(&empty).unwrap(), SceneView::Guest.sky_flat_ambient(&m).unwrap());
+        // The record is the main view's: another view's globals are not in it.
+        assert!(record.vis_flags(&empty, MAIN_VIS + 0x4000).is_err());
+        assert!(record.eye_forward(&empty, MAIN_VIS + 0x4000).is_err());
+    }
+
+    #[test]
+    fn publish_takes_each_visible_object_and_its_attachments_with_their_light_class() {
+        let m = guest();
+        let records = publish(&m, &[ROOT, LAMP]).unwrap();
+        assert_eq!(records.len(), 3);
+        assert_eq!(records.view.frame, 23);
+        let root = records.get(ROOT).unwrap();
+        assert_eq!(root.class, LightClass::Own);
+        assert_eq!(root.parent, NONE);
+        let cache = root.cache.unwrap();
+        assert_eq!((cache.handle, cache.owner, cache.lit, cache.used_at), (0x7a00_0000, ROOT, 1, 22));
+        assert_eq!(cache.lod_of(0), None);
+        assert_eq!(cache.lod_of(1), None);
+        assert_eq!(cache.lod_of(2), Some(2));
+        assert_eq!(cache.history[1][0], 7);
+        assert_eq!(cache.lighting_word(0), Some(ROOT));
+        assert_eq!(cache.palette(), NONE);
+        let child = records.get(CHILD).unwrap();
+        assert_eq!(child.class, LightClass::Child { root: ROOT });
+        assert_eq!(child.parent, ROOT);
+        assert_eq!(child.cache.map(|c| c.handle), Some(0x7a00_0001));
+        let lamp = records.get(LAMP).unwrap();
+        assert_eq!(lamp.class, LightClass::Structure(4));
+        assert_eq!(lamp.cache, None);
+    }
+
+    /// A record the body names but that names another object is not the
+    /// object's (`0x0004ba96`): none is published, and none is made.
+    #[test]
+    fn a_record_owned_by_another_object_is_not_published() {
+        let mut m = guest();
+        m.put_u32(ENTRIES + 4, LAMP);
+        let records = publish(&m, &[ROOT]).unwrap();
+        assert_eq!(records.get(ROOT).unwrap().cache, None);
+        assert_eq!(m.u32(ENTRIES + 4).unwrap(), LAMP);
+    }
+
+    #[test]
+    fn an_attachment_chain_that_loops_is_an_error() {
+        let mut m = guest();
+        // The child names itself as its next sibling.
+        m.put_u32(0x13000 + 0xc, CHILD);
+        assert!(publish(&m, &[ROOT]).is_err());
+    }
+}

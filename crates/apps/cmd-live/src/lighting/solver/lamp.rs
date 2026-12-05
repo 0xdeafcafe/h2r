@@ -129,12 +129,12 @@ pub(in crate::lighting) fn baked<R: Read + Seek>(
             Ok((definition, (lamp, gel))) => {
                 let mut cone = lamp.cone;
                 if let (Some(cone), Some(id)) = (cone.as_mut(), gel) {
-                    if !gels.contains_key(&id) {
-                        let loaded = load_gel(map, files, id, &mut notes)?;
-                        gels.insert(id, loaded);
-                    }
-                    cone.gel = gels[&id].clone();
-                } else if let (None, Some(id)) = (&cone, gel) {
+                    let loaded = match gels.entry(id) {
+                        std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+                        std::collections::hash_map::Entry::Vacant(e) => e.insert(load_gel(map, files, id, &mut notes)?),
+                    };
+                    cone.gel = loaded.clone();
+                } else if cone.is_none() && gel.is_some() {
                     // A sphere's stage 3 is the attenuation volume, not the gel.
                     let note = format!("{}: a sphere light's gel is not sampled by retail's pass; ignored", lamp.name);
                     if !notes.contains(&note) {

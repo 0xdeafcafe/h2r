@@ -217,10 +217,10 @@ async fn game_view(
                 // effects update, but nothing is lit or drawn.
                 if crate::native_world::has_host() {
                     let t = ledger::time(Ft::Lighting);
-                    game::sample_lighting(rt, cpu, &visible.objects, stack);
+                    let records = game::sample_lighting(rt, cpu, &visible.objects, stack);
                     drop(t);
                     let t = ledger::time(Ft::DrawView);
-                    cx.write(|m| game::draw_view(m, key, camera, fpu, stack, &visible))?;
+                    cx.write(|m| game::draw_view(m, key, camera, fpu, stack, &visible, records.as_ref()))?;
                     drop(t);
                     let _t = ledger::time(Ft::EffectsDraw);
                     // The sorted dispatch's particle entries (0x1e370 ->

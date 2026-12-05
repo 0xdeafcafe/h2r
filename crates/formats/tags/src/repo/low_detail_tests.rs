@@ -202,7 +202,7 @@ fn pictures_of_two_maps_make_the_build_region() {
 fn a_retail_rebuild_with_its_own_region_keeps_its_bytes() {
     let own = region(0x400, 7);
     let r = LowDetail::new(own.clone());
-    let tags = vec![
+    let tags = [
         bitmap("x\\a", &[(0x100, 0x80), (0x200, 0x100)]),
         bitmap("x\\b", &[(0x380, 0x80)]),
     ];

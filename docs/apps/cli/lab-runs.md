@@ -43,7 +43,10 @@ A result whose `path` (or `result.path`) is a file or folder under the
 lab's data root, the run's scratch directory or the run's own directory,
 such as `host.screenshot`, `theater.screenshot` or `render.capture_clip`, is
 copied by the host into `runs/<id>/shots/` under its own name (at most
-512 MiB), and the result gains `"lab_path": "shots/<name>"`. A path outside
+512 MiB), and the result gains `"lab_path": "shots/<name>"`. A
+`render.scene '{"dump":true}'` result's `dump`, written under the game's
+cache directory (`scenes/`), is copied the same way and gains
+`"lab_dump"` (`relay_shots`, `crates/apps/cmd-dev/src/lab/host.rs`). A path outside
 those directories is left as it is. `h2 lab fetch` brings `shots/` with the
 run.
 

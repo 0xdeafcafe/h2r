@@ -201,12 +201,19 @@ pub(super) fn gather_view(
 /// setup reads their records (docs/rewrites/native-render/objects/native-objects.md, "Object
 /// setup"). The centre sample's rays query the collision world, so this
 /// runs on the runtime's guest, between the entry's memory closures.
+///
+/// Then the records object extraction reads in place of the arena: the
+/// view's globals and each visible object's and attachment's light class
+/// and cache record, by value (`native_scene_lists::publish_records`;
+/// docs/rewrites/frame-scene/frame-scene.md, "6.1 Object planning on the
+/// render thread"). `None` when they do not read, a gap logged once: the
+/// view's objects then draw nothing.
 pub(super) fn sample_lighting(
     rt: &runtime::Runtime,
     cpu: &runtime::CpuAbi,
     objects: &[u32],
     stack: u32,
-) {
+) -> Option<frame_scene::ObjectRecords> {
     let esp = stack.wrapping_sub(crate::native_scene_lists::SAMPLE_FRAME_DEPTH);
     let mut g = rt.memory();
     crate::native_scene_lists::sample_roots(&mut g, cpu, objects, esp)
@@ -217,6 +224,9 @@ pub(super) fn sample_lighting(
     if let Err(why) = crate::native_scene_lists::sample_first_person(&mut g, cpu, esp) {
         crate::gap::once(format_args!("one_frame: first-person light samples: {why}"));
     }
+    crate::native_scene_lists::publish_records(&*g, objects)
+        .map_err(|why| crate::gap::once(format_args!("one_frame: the view's object records do not read: {why}")))
+        .ok()
 }
 
 pub(super) fn draw_view(
@@ -226,8 +236,9 @@ pub(super) fn draw_view(
     fpu: Fpu,
     stack: u32,
     visible: &scene_extract::visibility::GameSections,
+    records: Option<&frame_scene::ObjectRecords>,
 ) -> Result<bool, MemFault> {
-    let markers = crate::native_objects::frame_objects(mem, &visible.objects);
+    let markers = crate::native_objects::frame_objects(mem, &visible.objects, records);
     crate::native_decals::draw(mem, 0..=0);
     crate::native_lights::draw_view(mem, visible.start, &visible.clusters, &visible.placements, &visible.clip, fpu);
     crate::native_decals::draw(mem, 1..=1);

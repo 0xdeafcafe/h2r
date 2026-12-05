@@ -11,7 +11,9 @@
 //! What the render thread plans from the sealed scene ([`PLANNERS`]) reads
 //! no guest memory and no sim table at all: everything it needs is in the
 //! scene by value (docs/rewrites/frame-scene/frame-scene.md, "6.1 Object
-//! planning on the render thread").
+//! planning on the render thread"). The object extraction that still runs
+//! on the game thread ([`EXTRACTION`]) names guest memory on no more lines
+//! than it does, file by file.
 
 use std::path::{Path, PathBuf};
 
@@ -60,7 +62,41 @@ const ROOTS: &[&str] = &[
 ];
 
 /// The files that plan on the render thread (paths from `crates/`).
-const PLANNERS: &[&str] = &["extensions/game-render/src/native_objects_glue/plan.rs"];
+const PLANNERS: &[&str] = &[
+    "extensions/game-render/src/native_objects_glue/plan.rs",
+    "extensions/game-render/src/native_layers_glue/sorted_plan.rs",
+];
+
+/// The object extraction the frame step still runs on the game thread
+/// (`native_scene_lists::frame_models`, the item build it calls, and the
+/// objects stage that drives it; docs/rewrites/frame-scene/frame-scene.md,
+/// "6.1 Object planning on the render thread"), with how many lines of
+/// each name guest memory or the readers over it ([`GUEST_NAMES`]). The
+/// extraction leaves the game thread as these reach zero: a line gone
+/// lowers its count here, a new line is a failure, and a file at zero
+/// leaves the list for [`PLANNERS`]. The records the extraction reads in
+/// place of the arena are published on the game thread after the lighting
+/// step (`native_scene_lists/setup/view.rs`, `publish`), which stays there
+/// by design and is not listed.
+const EXTRACTION: &[(&str, usize)] = &[
+    ("rewrites/render-bridge/src/native_scene_lists.rs", 18),
+    ("rewrites/render-bridge/src/native_scene_lists/setup.rs", 15),
+    ("rewrites/render-bridge/src/native_scene_lists/setup/adjust.rs", 6),
+    ("rewrites/render-bridge/src/native_scene_lists/setup/explain.rs", 5),
+    ("rewrites/render-bridge/src/native_scene_lists/setup/functions.rs", 7),
+    ("rewrites/render-bridge/src/native_scene_lists/setup/lighting.rs", 7),
+    ("rewrites/render-bridge/src/native_scene_lists/setup/overlay.rs", 7),
+    ("rewrites/render-bridge/src/native_scene_lists/setup/palette.rs", 9),
+    ("rewrites/render-bridge/src/native_scene_lists/setup/residency.rs", 3),
+    ("rewrites/render-bridge/src/native_scene_lists/setup/sections.rs", 9),
+    ("rewrites/render-bridge/src/native_scene_lists/setup/staged.rs", 4),
+    ("rewrites/render-bridge/src/native_scene_lists/records.rs", 9),
+    ("rewrites/render-bridge/src/native_scene_lists/objects.rs", 17),
+    ("rewrites/render-bridge/src/native_scene_lists/object_lod.rs", 1),
+    ("rewrites/engine/src/render/light_gather/items.rs", 16),
+    ("rewrites/engine/src/render/light_gather/first_person_items.rs", 23),
+    ("extensions/game-render/src/native_objects_glue/frame.rs", 6),
+];
 
 /// What a planner may not name: guest memory, the readers over it, and
 /// the sim's tables.
@@ -203,6 +239,27 @@ fn the_render_threads_planner_names_no_guest_memory() {
     assert!(
         problems.is_empty(),
         "the render thread's planner reads only the sealed scene:\n{}",
+        problems.join("\n")
+    );
+}
+
+#[test]
+fn the_object_extractions_guest_reads_only_fall() {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut problems = Vec::new();
+    for (file, allowed) in EXTRACTION {
+        let text = std::fs::read_to_string(crates.join(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
+        let lines = naming(&text, GUEST_NAMES);
+        if lines.len() > *allowed {
+            let at: Vec<usize> = lines.iter().map(|(n, _)| *n).collect();
+            problems.push(format!("{file}: {} lines name guest memory (allowed {allowed}), at {at:?}", lines.len()));
+        } else if lines.len() < *allowed {
+            problems.push(format!("{file}: down to {} lines, lower its allowance from {allowed}", lines.len()));
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "the object extraction leaves guest memory, never takes more of it:\n{}",
         problems.join("\n")
     );
 }

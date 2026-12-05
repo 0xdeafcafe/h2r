@@ -151,6 +151,14 @@ pub struct PixelOptions {
     /// keys.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub ssr: u8,
+    /// Stages (bit `i` for stage `i`) that fetch the ocean's planar mirror
+    /// (target `0x15`, a plain projective 2D fetch). A marked cube
+    /// reflection ([`Self::ssr`]) in a program with one takes that fetch,
+    /// not the cube, where the march misses ([`super::ssr::WGSL_PLANAR`]).
+    /// Zero (the default) is the cube's fallback and is left out of
+    /// persisted keys.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub ssr_planar: u8,
     /// The stage that fetches the world's lightmap, when the pass draws
     /// the live sun (docs/rewrites/native-render/lighting/dynamic-lighting.md, "The frame"). Its
     /// plain 2D fetch is the indirect page `I`; the program also reads
@@ -1079,8 +1087,19 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
         options.ssr & (1 << i) != 0 && super::ssr::is_reflection(c.texture_modes[i], textures[i])
     };
     let ssr_used = (0..4).any(ssr_stage);
+    // The planar mirror a miss falls back to: the first marked stage that
+    // is a plain projective 2D fetch.
+    let ssr_planar = (0..4).find(|&i| {
+        options.ssr_planar & (1 << i) != 0
+            && c.texture_modes[i] == TexMode::Project2d
+            && textures[i] == Some(TextureDim::D2)
+    });
+    let ssr_planar = if ssr_used { ssr_planar } else { None };
     if ssr_used {
         s.push_str(super::ssr::WGSL);
+        if ssr_planar.is_some() {
+            s.push_str(super::ssr::WGSL_PLANAR);
+        }
     }
     // The fragment's position, which the sun lookup and the march both read.
     if ssr_used || sun_frag {
@@ -1163,8 +1182,23 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
             }
         };
         // A reflection the screen is marched for first (`PixelOptions::ssr`).
-        let reflect = |i: usize, cube: String, r: &str| {
-            if ssr_stage(i) { format!("xps_ssr_fetch({cube}, {r})") } else { cube }
+        let reflect = |i: usize, cube: String, r: &str| match (ssr_stage(i), ssr_planar) {
+            (false, _) => cube,
+            (true, None) => format!("xps_ssr_fetch({cube}, {r})"),
+            // The mirror's fetch as its own stage makes it: a miss shows
+            // the planar reflection, not the cube.
+            (true, Some(j)) => {
+                let layer = if layered[j] { ", xps_eye" } else { "" };
+                let bias = if options.explicit_lod {
+                    ", 0.0".to_string()
+                } else {
+                    format!(", clamp(xps.lod_bias[{j}], -16.0, 15.99)")
+                };
+                let planar = format!(
+                    "{func}(xps_tex{j}, xps_samp{j}, (i.t{j}.xy / i.t{j}.w) * xps.tex_scale[{j}].xy{layer}{bias})"
+                );
+                format!("xps_ssr_fetch_planar({cube}, {planar}, {r})")
+            }
         };
         let _ = writeln!(s, "    // texture stage {i}: {}", mode.name());
         let valid_stage = match mode {

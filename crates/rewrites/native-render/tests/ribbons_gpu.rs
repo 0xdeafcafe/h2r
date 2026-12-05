@@ -61,6 +61,13 @@ fn bitmap(ctx: &gfx::GfxContext, rgba: [u8; 4]) -> wgpu::TextureView {
 /// `material` over a grey target, as the ribbon stage draws an item; the
 /// centre texel.
 fn centre(ctx: &gfx::GfxContext, material: &EffectMaterial, vertices: &[u8], texel: [u8; 4]) -> [u8; 4] {
+    centre_after(ctx, material, vertices, texel, false)
+}
+
+/// [`centre`], the draw's uniform and strip each a range of a buffer that
+/// holds another item's bytes ahead of it (`behind`), as the stage packs
+/// its items; or each a buffer of its own.
+fn centre_after(ctx: &gfx::GfxContext, material: &EffectMaterial, vertices: &[u8], texel: [u8; 4], behind: bool) -> [u8; 4] {
     let (colour, depth) = (attachment(ctx, COLOR), attachment(ctx, DEPTH));
     let (cv, dv) = (colour.create_view(&Default::default()), depth.create_view(&Default::default()));
     let draw = RibbonDraw::new(&ctx.device, COLOR, DEPTH, material.blend, RIBBON_STRIDE, true).unwrap();
@@ -68,11 +75,21 @@ fn centre(ctx: &gfx::GfxContext, material: &EffectMaterial, vertices: &[u8], tex
         ctx.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents, usage })
     };
     let view = init("view", native_render::particle_set::view(&camera()).as_bytes(), wgpu::BufferUsages::UNIFORM);
-    let uniform = init("draw", bytemuck::bytes_of(&ribbon_draw::draw_uniform(material, None)), wgpu::BufferUsages::UNIFORM);
-    let buffer = init("vertices", vertices, wgpu::BufferUsages::VERTEX);
+    let own = bytemuck::bytes_of(&ribbon_draw::draw_uniform(material, None)).to_vec();
+    // Another item's bytes first: a uniform at the next aligned offset,
+    // a strip right after the other's.
+    let align = ctx.device.limits().min_uniform_buffer_offset_alignment as usize;
+    let (uniform_at, strip_at) = if behind { (align, 7 * RIBBON_STRIDE as usize) } else { (0, 0) };
+    let mut uniforms = vec![0x5a; uniform_at];
+    uniforms.extend_from_slice(&own);
+    let mut strips = vec![0xa5; strip_at];
+    strips.extend_from_slice(vertices);
+    let uniform = init("draw", &uniforms, wgpu::BufferUsages::UNIFORM);
+    let buffer = init("vertices", &strips, wgpu::BufferUsages::VERTEX);
     let texture = bitmap(ctx, texel);
     let sampler = ribbon_draw::sampler(&ctx.device, material);
-    let group = draw.bind(&ctx.device, &view, &uniform, &texture, &sampler);
+    let binding = wgpu::BufferBinding { buffer: &uniform, offset: uniform_at as u64, size: std::num::NonZeroU64::new(own.len() as u64) };
+    let group = draw.bind(&ctx.device, &view, binding, &texture, &sampler);
     let mut encoder = ctx.device.create_command_encoder(&Default::default());
     {
         let grey = f64::from(GREY) / 255.0;
@@ -96,7 +113,7 @@ fn centre(ctx: &gfx::GfxContext, material: &EffectMaterial, vertices: &[u8], tex
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        draw.draw(&mut pass, &group, &buffer, (vertices.len() / RIBBON_STRIDE as usize) as u32);
+        draw.draw(&mut pass, &group, buffer.slice(strip_at as u64..), (vertices.len() / RIBBON_STRIDE as usize) as u32);
     }
     ctx.queue.submit([encoder.finish()]);
     ctx.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
@@ -149,4 +166,24 @@ fn a_three_stage_contrail_adds_its_colour_over_the_scene() {
     let px = centre(&ctx, &material, &strip(&billboard(material, 0xffff_2025)), [200, 200, 200, 255]);
     assert!(px[..3].iter().all(|&c| c >= GREY), "additive never darkens: {px:?}");
     assert!(px[0] > 250, "red added: {px:?}");
+}
+
+/// An item packed behind another's bytes (the stage's one uniform buffer
+/// and one vertex buffer) draws the texel it draws from buffers of its own.
+#[test]
+fn a_packed_draw_is_the_draw_of_its_own_buffers() {
+    let Ok(ctx) = gfx::GfxContext::headless() else {
+        eprintln!("no GPU adapter; skipped");
+        return;
+    };
+    for material in [
+        EffectMaterial { bitmap: 1, image: 0, blend: 3, flags: 0, map_flags: 0 },
+        EffectMaterial { bitmap: 1, image: 0, blend: 0, flags: 2, map_flags: 0 },
+    ] {
+        let vertices = strip(&billboard(material, 0xc040_80ff));
+        let own = centre_after(&ctx, &material, &vertices, [220, 180, 90, 255], false);
+        let packed = centre_after(&ctx, &material, &vertices, [220, 180, 90, 255], true);
+        assert_eq!(packed, own, "blend {}", material.blend);
+        assert_ne!(own, [GREY, GREY, GREY, 255], "the item drew");
+    }
 }
