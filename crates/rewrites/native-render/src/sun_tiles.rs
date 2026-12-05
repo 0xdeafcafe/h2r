@@ -295,6 +295,45 @@ pub fn tile_rows(c: [f32; 3], r: f32, l: [f32; 3]) -> [[f32; 4]; 4] {
     ]
 }
 
+/// Retail's fade of an object shadow with distance behind its caster
+/// (docs/rewrites/native-render/lighting/native-shadows.md, "Distance fade"),
+/// as the tile's depth `z` ramp: `[where it starts, 1 / its width]`.
+///
+/// `0x00032350` stores the depth plane's near and far distances in the
+/// shadow definition's `+0x2c` and `+0x30` (`0x00032539`, `0x00032557`):
+/// with `A` the caster's extent along the shadow's forward vector
+/// (`0x00031f50`) and `m` the larger of the forward vector's |x| and |y|,
+/// near is `A * k - A + m` and far is `A * k + m`, `k` the float at
+/// `0x0045dc0c` (2.0 on the disc). `0x00048ee0` turns them into
+/// the vertex constant `c[45]` (`engine::shadow_constants`, "The depth
+/// plane"), the distance along forward from the caster's position scaled to
+/// 0 at near and 1 at far. With `A` the sphere's radius, that distance in
+/// tile depth is `z = 0.5 + 0.5 s / r`, so the ramp starts at
+/// `1 + 0.5 m / r` and is half a tile deep: everything within the sphere
+/// is at full strength and the shadow is gone one radius past its far
+/// side.
+///
+/// `l` is the unit vector towards the light, so forward is its negative.
+pub fn depth_fade_range(l: [f32; 3], radius: f32) -> [f32; 2] {
+    const K: f32 = 2.0;
+    let m = l[0].abs().max(l[1].abs());
+    let a = radius;
+    let (near, far) = (a * K - a + m, a * K + m);
+    let to_z = |s: f32| 0.5 + 0.5 * s / radius;
+    let (zn, zf) = (to_z(near), to_z(far));
+    [zn, 1.0 / (zf - zn)]
+}
+
+/// The strength a receiver at tile depth `z` keeps under `range`
+/// ([`depth_fade_range`]): 1 up to the ramp's start, 0 at its end, and 1
+/// for a zero `range[1]` (no fade). The receiver program does the same.
+pub fn depth_fade(z: f32, range: [f32; 2]) -> f32 {
+    if range[1] <= 0.0 {
+        return 1.0;
+    }
+    1.0 - ((z - range[0]) * range[1]).clamp(0.0, 1.0)
+}
+
 fn morton(i: u64) -> (u32, u32) {
     let compact = |mut x: u64| {
         x &= 0x5555_5555_5555_5555;
@@ -457,6 +496,27 @@ mod tests {
         assert!(!tile.meets([4.0, 0.0, 5.0], 0.5));
         // Off to the side.
         assert!(!tile.meets([0.0, 5.0, 1.0], 0.5));
+    }
+
+    /// Retail's depth plane (`0x00032539`: near `A + m`, far `2A + m` for
+    /// `A` the radius and `m` the larger of |x| and |y| of forward): full
+    /// strength through the sphere (one radius behind the centre), none
+    /// two radii behind it, a straight ramp between.
+    #[test]
+    fn the_shadow_fades_from_the_spheres_far_side_to_one_radius_past_it() {
+        // Straight down: m = 0.
+        let range = depth_fade_range([0.0, 0.0, 1.0], 2.0);
+        assert!((range[0] - 1.0).abs() < 1e-6, "starts at the sphere's far side: {range:?}");
+        assert!((range[1] - 2.0).abs() < 1e-6, "half a tile deep: {range:?}");
+        assert_eq!(depth_fade(0.0, range), 1.0, "the near side");
+        assert_eq!(depth_fade(1.0, range), 1.0, "the far side");
+        assert!((depth_fade(1.25, range) - 0.5).abs() < 1e-6);
+        assert_eq!(depth_fade(1.5, range), 0.0, "two radii behind the centre: the ramp's end");
+        assert_eq!(depth_fade(40.0, range), 0.0, "a ground far behind is lit");
+        // A slanted light moves the ramp back by half m over the radius.
+        let slanted = depth_fade_range(normalize([3.0, 0.0, 4.0]).unwrap(), 2.0);
+        assert!((slanted[0] - (1.0 + 0.5 * 0.6 / 2.0)).abs() < 1e-5, "{slanted:?}");
+        assert_eq!(depth_fade(5.0, [0.0, 0.0]), 1.0, "no ramp: no fade");
     }
 
     #[test]

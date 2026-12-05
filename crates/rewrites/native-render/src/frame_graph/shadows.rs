@@ -39,6 +39,7 @@ use crate::program::ViewInputs;
 use crate::stage::{FrameOp, Stage, StageWork};
 use crate::options::Shadows;
 use crate::sun_casters::{self, CasterMesh, DRAW_THRESHOLD, ReceiverMesh, SharedModels, SharedWorld, WorldReceivers};
+use crate::sun_tap;
 use crate::sun_tiles::{ATLAS_EDGE, SunCaster, SunPlan, SunWork, floats_hash};
 use crate::sun_tiles_gpu::{ReceiverPass, SunFrame, SunMesh, SunReceiver, SunShadows, TilePass};
 
@@ -259,6 +260,8 @@ impl FrameShadows {
         let models = &*self.models;
         let mut casters = Vec::new();
         let mut meshes = Vec::new();
+        // Each caster's skinned mesh, kept to measure for `render.sun_tiles`.
+        let mut shapes: Vec<Shape> = Vec::new();
         for (n, view) in self.views.iter().enumerate() {
             let height = view.rect.3 * size.1 / GUEST.1;
             for (_, c) in scene.nearby_casters.iter().filter(|(i, c)| *i == view.index && casts(c.strength)) {
@@ -266,8 +269,12 @@ impl FrameShadows {
                 if !posed(&c.nodes) {
                     continue;
                 }
-                let Some(mesh) = upload(device, &sun_casters::skin(model, &c.nodes)) else { continue };
+                // Triangles reaching past the sphere the tile is fitted to are left out.
+                let skinned = sun_casters::skin_within(model, &c.nodes, Some(c.sphere));
+                sun_casters::report_skin(c.definition, &skinned);
+                let Some(mesh) = upload(device, &skinned.mesh) else { continue };
                 let caster = sun_caster(view.index, c, &self.sights[n], height, self.glamour);
+                shapes.push(Shape { id: caster.id, handle: c.handle, definition: c.definition, sphere: c.sphere, dropped: skinned.far, mesh: skinned.mesh });
                 meshes.push((caster.id, mesh));
                 casters.push((n, caster));
             }
@@ -281,7 +288,9 @@ impl FrameShadows {
             logging::error_once!(target: "native_render", "frame graph: object shadow tiles {why:?}; the tiles are not drawn");
             None
         });
+        let atlas_edge = held.atlas_edge();
         drop(held);
+        sun_tap::publish(snapshot(scene.id.frame, atlas_edge, &plan, &shapes));
         let mut receivers = vec![Vec::new(); self.views.len()];
         for (n, caster) in &casters {
             if !plan.tiles.iter().any(|t| t.id == caster.id) {
@@ -300,6 +309,48 @@ impl FrameShadows {
         }
         Prepared { shadows, plan, tiles, receivers }
     }
+}
+
+/// A caster's skinned mesh and what it came from.
+struct Shape {
+    id: u64,
+    handle: u32,
+    definition: u32,
+    sphere: ([f32; 3], f32),
+    /// Triangles the skin's guard left out.
+    dropped: u32,
+    mesh: CasterMesh,
+}
+
+/// `plan`'s tiles as `render.sun_tiles` reports them.
+fn snapshot(frame: u64, atlas_edge: u32, plan: &SunPlan, shapes: &[Shape]) -> sun_tap::Snapshot {
+    let tiles = plan
+        .tiles
+        .iter()
+        .map(|t| {
+            let shape = shapes.iter().find(|s| s.id == t.id);
+            sun_tap::TileFacts {
+                id: t.id,
+                handle: shape.map_or(t.id as u32, |s| s.handle),
+                definition: shape.map_or(0, |s| s.definition),
+                rect: t.rect,
+                sphere: [t.centre[0], t.centre[1], t.centre[2], t.radius],
+                towards_light: t.towards_light,
+                strength: t.strength,
+                redrawn: t.redraw,
+                mesh: shape.map(|s| sun_tap::mesh_facts(&s.mesh, &t.rows, s.sphere, s.dropped)),
+            }
+        })
+        .collect();
+    sun_tap::Snapshot { frame, atlas_edge, tiles }
+}
+
+/// The sun tiles' atlas on `device`, once the stage has made one.
+pub(crate) fn atlas_for(device: &wgpu::Device) -> Option<wgpu::Texture> {
+    let all = SHADOWS.lock().unwrap_or_else(|e| e.into_inner());
+    let (_, s) = all.iter().find(|(d, _)| d == device)?;
+    let s = s.lock().unwrap_or_else(|e| e.into_inner());
+    Some(s.atlas().clone())
 }
 
 /// What `caster`'s tile is multiplied onto in view `v`: the structure

@@ -54,6 +54,7 @@ h2 agent render.parity '{"arm": true}'
 | `render.census` | read | `{reset?, pages?, top?}`: start again after answering; count reads per 4 KiB page from now on (`true`) or stop (`false`); at most `top` pages (default 16) | `{frames, reads, per_frame, off_thread, live_reads, rows: [{step, region, reads, bytes, per_frame}], pages_armed, pages?: [{page, region, reads}]}` |
 | `render.object` | read | `{id, view?}`: an id as `world.object` takes it, or a bare `0x` handle | `{id, handle, frame, tick, view, outcome, stopped_at?, reason?, stages}` |
 | `render.particles` | read | `{filter?, limit?}`: a case-insensitive substring of the `prt3` path; at most `limit` systems (default 50) | `{total, systems: [{index, prt3?, datum, template, blend, live, births, drawn, stage?, skipped?, invisible, size, alpha, colour, age, normalized_age, bbox, nearest?}]}` |
+| `render.sun_tiles` | read | `{png?}`: also write each tile's atlas region as a PNG | `{frame, atlas_edge, tiles: [{id, handle, definition, rect, sphere, towards_light, strength, redrawn, mesh?: {triangles, bounds, longest_edge, far_vertices, dropped_far_triangles}, path?}]}` |
 | `render.pick` | read | `{x, y, unit?, view?, limit?, lights?}`: a window point, pixels or `0..1` fractions; `lights: true` also names the dynamic lights that lit it | `{frame, view, window, origin, direction, hits: [{kind, distance, point, cluster?, instance?, bsp?, material?, part?, triangle?, bary?, vertices?, shader?, parts?, id?, handle?, definition?, tested}], lights?: [{n, position, layer, contribution, rgb}], notes?}` |
 | `render.lights.mask` | read | `{n}`: a light's number (`light.skip<N>`) | `{n, position, path, width, height, lit, skipped}`: a PNG, white where light `n` left colour in the next frame that walks |
 | `render.flares` | read | `{view?, lens?}`: a view `0..4`; a substring of the lens tag's name | `{on, frame, array_frame, current_view?, count, query_set, read_set, entries: [{index, view, class, owner, first_person, active, datum, lens?, lens_flags, position, byte, visibility, area, slots: [{set, ended, state, count?}], last_pass?: {frame, stopped?, visibility, own, brightness, reflections: [{index, brightness, radius, colour}], skipped, late_glow}}], passes: [{view, frame, lenses, reflections, late_glows}], dropped?}` |
@@ -337,6 +338,39 @@ h2 agent render.parity '{"arm": true}'
 
   ```sh
   h2 agent render.particles '{"filter": "hyperspace_ripple"}'
+  ```
+
+- **`render.sun_tiles`.** The object shadows' tiles in the last frame that
+  planned any: where each sits in the depth atlas, whose shadow it is, the
+  light it was drawn along, and the shape of the caster mesh drawn into it.
+  Read-only, from CPU state the object-shadow stage publishes
+  (`native_render::sun_tap`, `frame_graph::shadows`); the source is
+  `crates/extensions/game-render/src/render_sun_tiles.rs`
+  (`agent::render::set_sun_tiles_source`), types in
+  `crates/extensions/agent-proto/src/render.rs` (`RenderSunTilesParams`,
+  `RenderSunTiles`, `RenderSunTile`, `SunTileMesh`). It answers an error
+  until a frame has planned a tile (Shadows Off or no caster plans none).
+
+  | Field | Meaning |
+  |---|---|
+  | `frame`, `atlas_edge` | the sealed frame the plan was made for; the atlas's side in texels |
+  | `id`, `handle`, `definition` | the planner's key (scene view in the high 32 bits, object handle in the low); the caster's handle, as `world.object` names it; its object definition datum |
+  | `rect` | `[x, y, width, height]` in atlas texels |
+  | `sphere`, `towards_light`, `strength` | the caster's bounding sphere (centre, radius), the unit vector the tile is drawn along (towards the light) and its final strength |
+  | `redrawn` | the tile was cleared and drawn this frame, not kept from an earlier one |
+  | `mesh.triangles`, `mesh.bounds`, `mesh.longest_edge` | the caster mesh as drawn: its triangle count, its box in tile space (x and y -1..1 and z 0..1 across the sphere; `[min, max]`) and its longest edge in world units |
+  | `mesh.far_vertices`, `mesh.dropped_far_triangles` | vertices of the drawn mesh beyond 1.5 radii of the sphere (none while the guard holds), and the triangles `sun_casters::skin_within` left out for one |
+  | `path` | with `png`, the tile's atlas region as a grey PNG, white the cleared far plane |
+
+  A bound far outside -1..1 in x or y, or a `longest_edge` several radii
+  long, is a triangle skinned wrongly: its depth draws as a straight stripe
+  across the tile. `png: true` waits for the next frame that walks and reads
+  the whole atlas back (64 MB), so it is slow; the files are named
+  `sun-tile-<pid>-<n>-<id>.png` under the game's cache dir (`frames/`),
+  where `h2 lab` copies them.
+
+  ```sh
+  h2 agent render.sun_tiles '{"png": true}'
   ```
 
 - **`render.census`.** The frame step's guest reads that its `FrameWorld`
