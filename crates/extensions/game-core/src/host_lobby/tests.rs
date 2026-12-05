@@ -7,6 +7,7 @@ fn maps() -> Catalogue {
         name: "Lockout".into(),
         path: r"scenarios\multi\lockout\lockout".into(),
         sort: 0,
+        custom: false,
     }])
 }
 
@@ -69,6 +70,7 @@ fn a_map_name_shared_by_two_packages_requires_the_scenario_path() {
         name: "Arena".into(),
         path: format!("t:\\$C\\{id}\\arena"),
         sort: 0,
+        custom: false,
     }));
     let p = OpenParams {
         synchronous: false,

@@ -1,7 +1,7 @@
 # Multiplayer map selection
 
-Status: Built. The category dialog, the separate mod slots, the live refresh, the pane's list of modes and a map's page of variants are in the code; the game checks under "Game verification" are open.
-Code: `crates/extensions/game-core/src/map_select.rs` (`map_select::MapSelect`, `Catalogue`, `page`), `crates/extensions/game-core/src/map_modes.rs` (the modes each map and map variant supports). Tests: `crates/extensions/game-core/src/map_select/tests.rs`, `crates/extensions/game-core/src/map_modes/tests.rs`.
+Status: Built. The category dialog, the separate mod slots, Custom Maps, the live refresh, the pane's list of modes and a map's page of variants are in the code; the game checks under "Game verification" are open.
+Code: `crates/extensions/game-core/src/map_select.rs` (`map_select::MapSelect`, `Catalogue`, `page`), `crates/extensions/game-core/src/map_select/watch.rs` (the maps folder watcher), `crates/extensions/game-core/src/map_select/agent_api.rs` (`maps.list`, `maps.rescan`), `crates/extensions/game-core/src/map_modes.rs` (the modes each map and map variant supports). Tests: `crates/extensions/game-core/src/map_select/tests.rs`, `crates/extensions/game-core/src/map_select/watch.rs`, `crates/extensions/game-core/src/new_maps/tests.rs` (`a_studio_map_is_marked_custom_and_lists_under_custom_maps`), `crates/extensions/game-core/src/map_modes/tests.rs`.
 Switch: none.
 
 Game Setup's **Change Map** uses the game's Select Map dialog to show
@@ -15,7 +15,8 @@ with saved map variants it opens [the map's page](#a-map-with-variants).
 Select Map            Halo 2                 Lockout
   Halo 2      (A) ->    Lockout     (A) ->     Lockout
   Map Pack              Midship                Castle Keep
-  Mods                  Ascension              Lockout Towers
+  Custom Maps           Ascension              Lockout Towers
+  Mods
         (B) <-                (B) <-
 ```
 
@@ -23,7 +24,8 @@ Select Map            Halo 2                 Lockout
 |---|---|---|
 | Halo 2 | Maps from the Halo 2 disc | The game's order |
 | Map Pack | Maps installed by `h2 import-mappack` | The game's order |
-| Mods | Community packages, including mods based on disc and Map Pack maps | Name, then list ID |
+| Custom Maps | Maps made in Studio on this machine ([the rule](#custom-maps)) | Name, then list ID |
+| Mods | Community packages, downloads and imports, including mods based on disc and Map Pack maps | Name, then list ID |
 | Halo: CE | Converted Halo 1 maps | Name, then list ID |
 
 The pregame picker opens the catalogue even with a single category. A full
@@ -170,6 +172,74 @@ installed and can appear when a slot becomes available.
 Installed mods appear in their own slots when space allows. See [generated offers](../../formats/content/maps-new-maps.md#package-offers) for slot
 allocation, IDs and load paths.
 
+## Custom Maps
+
+A map package is in **Custom Maps** when its manifest says Studio made it:
+`[package] tool = "studio"` ([maps.md §1](../../formats/content/maps.md#1-one-idea-a-map-is-a-base-plus-layers)).
+Every other content map stays where its path puts it: Mods, or Halo: CE
+for a converted `h1_` map.
+
+| Who writes the package | `tool` | Category |
+|---|---|---|
+| File > New map and block-out builds (`starter_map::write`) | `studio` | Custom Maps |
+| An opened map package saved again in Studio (`Session::rewrite_package`) | kept from the package | as before |
+| A Live download (`live_hle::maps`) | dropped | Mods |
+| `h2 live maps import`, mod packs, content-package `map` items, test maps | none | Mods |
+
+The install copies the flag into the offer's marker
+(`new_maps::Marker::custom`), so the list reads it per offer without the
+package (`new_maps::is_custom`, `map_select::Map::custom`). The path alone
+never says Custom Maps (`category_of`). A Live host advertises a custom
+map as a mod: the browser has no Custom Maps category.
+
+**Live, without a restart.**
+
+```text
+Studio writes <data>/maps/<dir>/ ──> watcher sees the manifest change (1 s poll, settled one poll)
+         │                                    │
+         └─ paired: maps.rescan at once ──────┤
+                                              v
+                    new_maps::install ─> catalogue read again ─> VFS map packages reloaded
+                                              v
+              next main-menu tick: obsolete slots released, content scan, array rebuilt
+```
+
+| Change | When the game shows it |
+|---|---|
+| New Custom Map, removed one, renamed one | the next time Select Map opens (the picker snapshots the catalogue when it opens; an open list keeps its rows until it is opened again) |
+| A map's contents edited and saved | its next load. The new bytes are a new `MapId`, so a new list ID: pick it again in Select Map, or `maps.load` its new `map_id` |
+| The loaded map edited live (block-out instances, `edit.*`) | at once, as before ([realtime-edits.md](../../apps/studio/realtime-edits.md)); the package written afterwards follows the row above |
+
+The watcher (`map_select::watch_packages`, started by the boot) polls
+`<data>/maps` once a second (`watch::PERIOD`): each package directory
+with its `manifest.toml`'s length and change time. It refreshes when the
+folder differs from what the list was last read from and held still for
+one poll (`watch::Watch::poll`). `maps.rescan` does the same at once;
+Studio calls it on the paired game after each map it writes
+(`play::send_maps_rescan`). Both go through
+`map_select::publish_packages`.
+
+## The map list over the agent API
+
+The multiplayer map list by category, as the next Select Map lists it.
+Host methods registered by
+`crates/extensions/game-core/src/map_select/agent_api.rs`
+(`map_select::install_agent`, from the boot).
+
+| Method | Access | Params and result |
+|---|---|---|
+| `maps.list` | read | `{}` → `{generation, categories: [{category, label, maps: [{id, name, map, path, map_id}]}]}`. Categories in the screen's order, empty ones left out: `halo2`, `mappack`, `custom` (Custom Maps: Studio's maps), `mods`, `halo1`. `map_id` is the package's full hash (`maps.load`'s) for a package, `null` for a disc or Map Pack map. `generation` goes up with each refresh. UNAVAILABLE before the boot read the list |
+| `maps.rescan` | act | `{}` → as `maps.list`, after `<data>/maps` is read again: the offers installed again, the list refreshed, the VFS's map packages reloaded (`map_select::publish_packages`). The watcher does the same within two seconds of a write; this is for a caller that just wrote (Studio). UNAVAILABLE before the boot prepared the list and the VFS |
+
+Check a map Studio made: `h2 studio maps.custom` names it with its
+`map_id`; `h2 agent maps.rescan` (or `maps.list` a second or two later)
+lists that `map_id` under `custom`.
+
+```sh
+h2 studio map.new '{"name":"Yard"}'     # custom: true, map_id
+h2 agent maps.list | jq '.categories[] | select(.category == "custom")'
+```
+
 ## Names, descriptions and pictures
 
 The generated record contains the package's names and descriptions
@@ -187,7 +257,8 @@ retains its own name, description and bitmap. See
 
 ## Changes during a session
 
-A Live download or removal updates the generated offers. The next
+A Live download or removal, a map written under `<data>/maps`
+([Custom Maps](#custom-maps)) or `maps.rescan` updates the generated offers. The next
 main-menu tick releases obsolete generated slots and runs the game's
 content scan and multiplayer array builder. The refresh runs after the
 agent and skulls wrappers and before co-op lobby setup. A joining console
@@ -315,7 +386,9 @@ confirm retail Lockout and a Map Pack base load from their original
 categories. Pick a mod with an image and check Select Map, Game Setup
 and the lobby. Check a second mod without an image for the base preview.
 Download a mod while in the menu and verify it appears without a
-restart. With two Live clients, join a host whose selected mod is absent
+restart. With the game running, build a map in Studio (`map.new`) and
+check `maps.list` names it under `custom` with Studio's `map_id`
+(`maps.custom`); open Change Map and check the **Custom Maps** row. With two Live clients, join a host whose selected mod is absent
 on the guest and start the match. Switch the host back to retail and
 verify the next advertisement clears the mod's content ID.
 

@@ -509,6 +509,19 @@ struct Marker {
     source: String,
     map: String,
     map_id: MapId,
+    /// The package is a Studio map (`[package] tool = "studio"`): the map
+    /// select lists it under Custom Maps (`map_select::Category::Custom`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    custom: bool,
+}
+
+/// Whether the offer `dir` holds a Studio map: its marker says so
+/// ([`Marker::custom`], from the package's `[package] tool`).
+pub fn is_custom(dir: &Path) -> bool {
+    std::fs::read_to_string(dir.join(MARKER))
+        .ok()
+        .and_then(|text| toml::from_str::<Marker>(&text).ok())
+        .is_some_and(|m| m.custom)
 }
 
 /// The full package identity of the offer whose record names `file`.
@@ -553,6 +566,7 @@ fn install_one(
         source: p.dir_name().to_owned(),
         map: map.to_owned(),
         map_id: p.id,
+        custom: p.manifest.package.studio_made(),
     };
     write_file(&dir.join(MARKER), toml::to_string(&marker)?.as_bytes())?;
     write_file(&dir.join(LVL), &lvl)?;

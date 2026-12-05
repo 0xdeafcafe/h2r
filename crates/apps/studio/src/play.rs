@@ -1043,6 +1043,7 @@ impl Play {
         // Revalidate queued controls against the newest map, session and local unit.
         self.take_requests(app, now);
         self.send_rules_reload(app);
+        self.send_maps_rescan(app);
         self.send_script_preview(app, now);
         self.send_shader_overrides(app);
         self.drive_camera(app);
@@ -1526,6 +1527,9 @@ impl Play {
             (Purpose::Forge, result) => self.forge_propose_answer(app, result),
             (Purpose::ForgeThings, result) => self.forge_things_answer(app, result),
             (Purpose::Other, _) if method == agent_proto::editor::method::MARKS => {}
+            (Purpose::Other, Ok(v)) if method == agent_proto::method::MAPS_RESCAN => {
+                app.info(custom_maps_line(&v));
+            }
             (_, Err(e)) => self.feedback.problem(app, format!("{method}: {e}")),
             (Purpose::Other, Ok(v)) => app.info(format!("{method}: {v}")),
         }
@@ -1589,6 +1593,22 @@ impl Play {
 
     /// Sends the script editor's queued reload (`app.rules.outbox`) as
     /// `rules.reload`, or says why it can't go.
+    /// Studio wrote a map package: the paired game reads `<data>/maps`
+    /// again (`maps.rescan`), so the map is in its Custom Maps at once
+    /// (docs/extensions/game/map-select.md, "Custom Maps"). Without a
+    /// game, or one without the method, the game's own watcher or its next
+    /// boot reads it.
+    fn send_maps_rescan(&mut self, app: &mut App) {
+        if !app.game_maps_stale || (self.is_paired() && self.methods.is_none()) {
+            // Paired, the method list not in yet: ask once it is.
+            return;
+        }
+        app.game_maps_stale = false;
+        if self.is_paired() && self.has_method(agent_proto::method::MAPS_RESCAN) {
+            self.call(agent_proto::method::MAPS_RESCAN, Value::Null, Purpose::Other);
+        }
+    }
+
     fn send_rules_reload(&mut self, app: &mut App) {
         let Some(params) = app.rules.outbox.take() else {
             return;
@@ -1843,6 +1863,23 @@ impl Play {
             self.call(method::CLAIM, Value::Null, Purpose::Control("claim"));
             self.controller = true;
         }
+    }
+}
+
+/// The console line for the game's `maps.rescan` answer: its Custom Maps
+/// by name.
+pub(crate) fn custom_maps_line(answer: &Value) -> String {
+    let names: Vec<&str> = answer["categories"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|c| c["category"] == "custom")
+        .flat_map(|c| c["maps"].as_array().into_iter().flatten())
+        .filter_map(|m| m["name"].as_str())
+        .collect();
+    match names.as_slice() {
+        [] => "the game's map list: no Custom Maps".to_owned(),
+        _ => format!("the game's Custom Maps: {}", names.join(", ")),
     }
 }
 

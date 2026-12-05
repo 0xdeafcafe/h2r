@@ -493,6 +493,17 @@ side is `REFUSED`, no map `NO_DOCUMENT`. Tests: `api/tests/siege_tests.rs`.
 
 ## New maps
 
+`maps.custom {}` (`api/new_map.rs`) lists the data directory's Custom
+Maps: each package under `maps/` whose manifest says Studio made it
+(`[package] tool = "studio"`), as `{maps_dir, maps: [{dir, name, map,
+map_id, derived}]}`. The game lists the same packages under Custom Maps
+in Select Map, and its `maps.list` names the same `map_id`s under
+`custom` ([map-select.md](../../../extensions/game/map-select.md#custom-maps)).
+After each map package Studio writes (File > New map, `blockout.build`,
+an opened package saved again) it calls `maps.rescan` on the paired game,
+so the map is listed at once; a game without a pairing finds it with its
+watcher.
+
 `map.new {name, kind?, template?, replace?}` (`api/new_map.rs`) is File > New map
 ([editor.md](../editor.md), "New maps"). It builds a starter map over the open
 Halo 2 source and writes it as a derived package, waits for the build, then
@@ -505,8 +516,9 @@ opens the map.
 | `template` | `courtyard` (default), `empty` or `range` (the weapon range for `h2 vr --range`): a template of `content/new-map`; its `structure` is the block-out document built into the level, its `pieces` are placed crates |
 | `replace` | overwrite a package of that name |
 
-It answers `{name, kind, dir, map_id, scenario, opened}`. Pass `map_id`
-to the game's `maps.load`.
+It answers `{custom, name, kind, dir, map_id, scenario, opened}`.
+`custom` is true: the package says Studio made it, so the game lists it
+under Custom Maps. Pass `map_id` to the game's `maps.load`.
 
 | Code | When |
 |---|---|

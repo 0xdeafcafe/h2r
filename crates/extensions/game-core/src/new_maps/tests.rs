@@ -890,3 +890,33 @@ fn slot_overflow_keeps_all_sources_and_only_registers_the_offers_that_fit() {
     assert_eq!(next.overflow, 1);
     assert_ne!(next.installed, r.installed);
 }
+
+#[test]
+fn a_studio_map_is_marked_custom_and_lists_under_custom_maps() {
+    use crate::map_select::Category;
+    let t = Temp::new("custom");
+    let data = &t.0;
+    package(data, "yard", "yard", &body(5), "tool = \"studio\"");
+    package(data, "snow", "snow", &body(6), "");
+    let mut d = disc();
+    let r = install(data, &mut d).unwrap();
+    assert_eq!(r.installed.len(), 2, "{:?}", r.skipped);
+    let cfg = vfs::Config::new(data, HALO2_TITLE);
+    let offer = |r: &Report, map: &str| r.installed.iter().find(|(m, ..)| m == map).unwrap().1;
+    assert!(is_custom(&cfg.content_dir(offer(&r, "yard"))));
+    assert!(!is_custom(&cfg.content_dir(offer(&r, "snow"))));
+    let slots = d.slots.clone();
+    let names = |c: Category| {
+        let cat = crate::map_select::read(&slots, &content_root(data));
+        cat.maps(c).iter().map(|m| m.short_name()).collect::<Vec<_>>()
+    };
+    assert_eq!(names(Category::Custom), ["yard"]);
+    assert_eq!(names(Category::Mods), ["snow"]);
+    // The same map without the tool (as a download writes it): the same
+    // offer, and a mod.
+    package(data, "yard", "yard", &body(5), "");
+    let again = install(data, &mut d).unwrap();
+    assert_eq!(offer(&again, "yard"), offer(&r, "yard"));
+    assert!(names(Category::Custom).is_empty());
+    assert_eq!(names(Category::Mods), ["snow", "yard"]);
+}
