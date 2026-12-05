@@ -516,14 +516,53 @@ pub fn sight_diameter(sights: &[RenderCamera], height: u32, centre: [f32; 3], ra
     })
 }
 
+/// A caster triangle with a vertex farther than this many radii from its
+/// sphere's centre is left out of its mesh ([`skin_within`]).
+pub const FAR_RADII: f32 = 1.5;
+
+/// What [`skin_within`] made of a model.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Skinned {
+    pub mesh: CasterMesh,
+    /// Triangles left out for a vertex [`placed`] cannot place.
+    pub unplaced: u32,
+    /// Triangles left out for a vertex beyond [`FAR_RADII`] radii of the
+    /// sphere.
+    pub far: u32,
+}
+
 /// `model` skinned by `nodes`: its opaque parts in world space. A
 /// triangle with a vertex [`placed`] cannot place is left out (logged
 /// once): skinned, it would reach to the world origin, a long
 /// streak of shadow across the view.
 pub fn skin(source: &Model, nodes: &[NodeMatrix]) -> CasterMesh {
-    let mut mesh = CasterMesh::default();
+    let skinned = skin_within(source, nodes, None);
+    log_unplaced(skinned.unplaced);
+    skinned.mesh
+}
+
+fn log_unplaced(unplaced: u32) {
+    if unplaced != 0 {
+        logging::error_once!(
+            target: "native_render",
+            "object shadows: a skinned mesh has triangles weighted on a node matrix the scene does not hold or no build wrote (all axes zero); {unplaced} left out of its shadow, not drawn to the world origin"
+        );
+    }
+}
+
+/// [`skin`] for a caster whose tile is fitted to `sphere` (centre,
+/// radius): a triangle with a vertex beyond [`FAR_RADII`] radii of it is
+/// also left out and counted. The tile's depth covers the sphere alone, so
+/// such a triangle is clipped, and a long one (a vertex weighted wrongly,
+/// a stretched part) draws a straight stripe of coverage across the tile
+/// that the receivers read as a long dark band. Nothing is logged here;
+/// the caller reports what was left out ([`report_skin`]).
+pub fn skin_within(source: &Model, nodes: &[NodeMatrix], sphere: Option<([f32; 3], f32)>) -> Skinned {
+    let reach = sphere
+        .filter(|(c, r)| r.is_finite() && *r > 0.0 && c.iter().all(|v| v.is_finite()))
+        .map(|(c, r)| (c, (FAR_RADII * r).powi(2)));
+    let mut out = Skinned::default();
     let mut remap = vec![u32::MAX; source.vertices.len()];
-    let mut unplaced = 0u32;
     for draw in &source.draws {
         let start = draw.first_index as usize;
         let end = start
@@ -534,28 +573,61 @@ pub fn skin(source: &Model, nodes: &[NodeMatrix]) -> CasterMesh {
                 continue;
             }
             if !tri.iter().all(|&i| placed(source, &source.vertices[i as usize], nodes)) {
-                unplaced += 1;
+                out.unplaced += 1;
                 continue;
+            }
+            if let Some((c, limit)) = reach {
+                let beyond = tri.iter().any(|&i| {
+                    let p = source.skin(&source.vertices[i as usize], nodes);
+                    // A vertex that skins to a NaN is far.
+                    !((0..3).map(|k| (p[k] - c[k]).powi(2)).sum::<f32>() <= limit)
+                });
+                if beyond {
+                    out.far += 1;
+                    continue;
+                }
             }
             for &i in tri {
                 let slot = &mut remap[i as usize];
                 if *slot == u32::MAX {
                     let v = &source.vertices[i as usize];
-                    *slot = mesh.positions.len() as u32;
-                    mesh.positions.push(source.skin(v, nodes));
-                    mesh.normals.push(skin_normal(source, v, nodes));
+                    *slot = out.mesh.positions.len() as u32;
+                    out.mesh.positions.push(source.skin(v, nodes));
+                    out.mesh.normals.push(skin_normal(source, v, nodes));
                 }
-                mesh.indices.push(*slot);
+                out.mesh.indices.push(*slot);
             }
         }
     }
-    if unplaced != 0 {
-        logging::error_once!(
-            target: "native_render",
-            "object shadows: a skinned mesh has triangles weighted on a node matrix the scene does not hold or no build wrote (all axes zero); {unplaced} left out of its shadow, not drawn to the world origin"
+    out
+}
+
+/// Models whose far triangles have been reported, by definition datum.
+static REPORTED: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
+
+/// Whether `definition`'s far triangles are reported now: the first time
+/// only, per model.
+fn first_report(definition: u32) -> bool {
+    let mut seen = REPORTED.lock().unwrap_or_else(|e| e.into_inner());
+    if seen.contains(&definition) {
+        return false;
+    }
+    seen.push(definition);
+    true
+}
+
+/// Reports what [`skin_within`] left out of `definition`'s caster mesh:
+/// the unplaced triangles (once for any model) and, once per model, the
+/// far ones as a gap naming it.
+pub fn report_skin(definition: u32, skinned: &Skinned) {
+    log_unplaced(skinned.unplaced);
+    if skinned.far != 0 && first_report(definition) {
+        logging::gap!(
+            (),
+            "object shadows: model {definition:#010x} has {} triangles with a vertex beyond {FAR_RADII} radii of its caster's sphere; they are left out of its shadow",
+            skinned.far
         );
     }
-    mesh
 }
 
 /// Whether every node `v` is weighted on has a matrix in `nodes` that a
@@ -629,7 +701,9 @@ pub fn gather(scene: &FrameScene, view: u32, height: u32, models: &dyn CasterMod
             if weight.partial_cmp(&DRAW_THRESHOLD) != Some(std::cmp::Ordering::Greater) {
                 return Err(CasterRefusal::Faint);
             }
-            let mesh = skin(loaded, nodes);
+            let skinned = skin_within(loaded, nodes, Some(sphere));
+            report_skin(definition, &skinned);
+            let mesh = skinned.mesh;
             if mesh.indices.is_empty() {
                 return Err(CasterRefusal::Empty);
             }
@@ -733,6 +807,57 @@ mod tests {
         // A node scaled to nothing is written: its triangle stays, at the node.
         let hidden = NodeMatrix { scale: 0.0, ..at(20.0) };
         assert_eq!(skin(&model, &[at(10.0), hidden]).indices.len(), 6);
+    }
+
+    /// The triangle model with a second triangle whose far corner is
+    /// `reach` along x from the first's origin.
+    fn long_triangle_model(reach: f32) -> Model {
+        let mut model = triangle_model();
+        let mut far = model.vertices[1];
+        far.position = [reach, 0.0, 0.0];
+        model.vertices.push(far);
+        model.indices.extend([0, 2, 3]);
+        model.draws[0].index_count = 6;
+        model
+    }
+
+    /// A triangle with a vertex beyond 1.5 radii of the caster's sphere is
+    /// left out and counted: a tile covers the sphere alone, and the
+    /// triangle would draw a straight stripe across it. One inside, or any
+    /// at all without a sphere, is kept.
+    #[test]
+    fn a_triangle_beyond_one_and_a_half_radii_of_the_sphere_is_dropped_and_counted() {
+        let model = long_triangle_model(100.0);
+        let nodes = [NodeMatrix::IDENTITY];
+        // A unit sphere on the near triangle: the far corner is 100 away.
+        let kept = skin_within(&model, &nodes, Some(([0.3, 0.3, 0.0], 1.0)));
+        assert_eq!((kept.mesh.indices.len(), kept.far, kept.unplaced), (3, 1, 0));
+        assert!(kept.mesh.positions.iter().all(|p| p[0] <= 1.0), "{:?}", kept.mesh.positions);
+        assert_eq!(skin_within(&model, &nodes, None).mesh.indices.len(), 6, "no sphere, no guard");
+        assert_eq!(skin(&model, &nodes).indices.len(), 6);
+        // A sphere that holds both triangles: 1.5 radii of 70 reaches 100.
+        let big = skin_within(&model, &nodes, Some(([50.0, 0.0, 0.0], 70.0)));
+        assert_eq!((big.mesh.indices.len(), big.far), (6, 0));
+        // The line is 1.5 radii exactly: kept at it, dropped past it.
+        let edge = long_triangle_model(1.5);
+        assert_eq!(skin_within(&edge, &nodes, Some(([0.0; 3], 1.0))).far, 0);
+        assert_eq!(skin_within(&edge, &nodes, Some(([0.0; 3], 0.99))).far, 1);
+        // A sphere that is not one guards nothing.
+        for bad in [([0.0; 3], 0.0), ([0.0; 3], f32::NAN), ([f32::NAN, 0.0, 0.0], 1.0)] {
+            assert_eq!(skin_within(&model, &nodes, Some(bad)).far, 0, "{bad:?}");
+        }
+    }
+
+    /// A model's far triangles are reported once, whatever count a later
+    /// frame finds.
+    #[test]
+    fn far_triangles_are_reported_once_per_model() {
+        assert!(first_report(0xe5ff_0001));
+        assert!(!first_report(0xe5ff_0001));
+        assert!(first_report(0xe5ff_0002), "another model");
+        // Nothing to report: no gap (a gap panics under the test runner).
+        report_skin(0xe5ff_0003, &Skinned::default());
+        assert!(first_report(0xe5ff_0003), "a clean model has not been reported");
     }
 
     fn camera() -> RenderCamera {

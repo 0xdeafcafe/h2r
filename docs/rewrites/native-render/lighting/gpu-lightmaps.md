@@ -521,6 +521,7 @@ Risks, largest first:
 | Final after an idle edit | off; on after 30 s | off |
 | Objects | one sample under them, as retail; SH probes, turned back into retail's ambient and two stand-in lights | the sample; probes after the bake meets the retail bar |
 | Quest | SH at retail page size (scale 1); retail pages | SH at scale 1 |
+| Turning the live sun | the sun's facing lit live per texel from the stored normal, `max(0, dot(sun, n))`; the authored sun's facing baked into a direct page | lit live: the bake stores no sun term, so a wall the sun turns onto lights up |
 
 ## Not verified
 

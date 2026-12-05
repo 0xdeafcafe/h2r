@@ -444,21 +444,25 @@ on, 5,511 ms off, at 33 ms ticks; `fast_fade_limits_the_step_and_weighs_the_musi
 `a_hastened_stop_fades_the_loop_over_the_hosts_length_once`,
 `a_stale_hastened_stop_leaves_the_stop_retails`.
 
-**Expected.** run.log has once a load:
+**Measured** on lab-mac at 4be70eb4c6 (05a, `H2_OPT=2`, jobs 0003, 0005
+and 0007 after the host's job ids restarted; `scripts/load-phases.py`):
+
+| Run | Launch to first tick | Open | Widget window | Activate | Menu to gameplay |
+|---|---|---|---|---|---|
+| off (`H2_FEATURES=-load.fast-fade`, 0003) | 5.68 s | 0.48 s | 5.65 s (331 frames) | 2.63 s | 8.76 s |
+| on (0005) | 4.32 s | 0.44 s | 0.53 s (31 frames) | 2.50 s | 3.48 s |
+| on (0007) | 2.42 s | 0.42 s | 0.53 s (31 frames) | 2.37 s | 3.31 s |
+
+Each on run logs, once:
 
 ```text
 INFO loading: load.fast-fade: the widget paces by a 500 ms menu music fade, not the scenario's 5500 ms; the level starts once loaded
 ```
 
-and `sound.loop_stops_hastened` (`sim.ledger`) is 1 when the menu music
-was playing at the open, 0 when the bench opened the widget before it
-started. With slots kept (the second and third runs), `copy_s`
-falls from 5.85 to 6.04 s to about 1.0 s (the 0.5 s fade and the 0.35 to
-0.5 s round 4 shows beyond its 5.5 s fade), and menu to gameplay from
-8.4 s to about 3.4 s (open 0.4 s, widget 1.0 s, activation 2.0 s). The
-off arm matches round 4. If the widget still runs past 1 s, the
-remainder is the part of round 4's window outside the fade: read
-`frames.csv` between the open and the campaign start.
+The widget's window is the 0.5 s fade and nothing else; the first
+present is the menu (`first_present_s` equals `menu_end_s`). What is left
+of 05a's 3.3 s is activation (about 2.4 s, the objects set loaded one
+definition at a time, ranked item 1) and the widget's open.
 
 ```sh
 out=$TMPDIR/load-r5

@@ -1291,6 +1291,68 @@ pub struct RenderParticles {
     pub systems: Vec<RenderParticleSystem>,
 }
 
+/// `render.sun_tiles`: the object-shadow tiles of the last frame
+/// (docs/extensions/agent/agent-api-render-checks.md, "render.sun_tiles").
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RenderSunTilesParams {
+    /// Also write each tile's atlas region as a grey PNG (white is the
+    /// cleared far plane) and name it in the tile's `path`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub png: bool,
+}
+
+/// The caster mesh of one tile, as drawn into it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SunTileMesh {
+    pub triangles: u32,
+    /// The mesh's box in tile space (x, y across the tile, z its depth,
+    /// the sphere's diameter being 0..1 in z, -1..1 in x and y): min
+    /// corner, max corner.
+    pub bounds: [[f32; 3]; 2],
+    /// The longest triangle edge in world units.
+    pub longest_edge: f32,
+    /// Vertices of the drawn mesh farther than 1.5 radii from the sphere's
+    /// centre (none, once the skin's guard has dropped those triangles).
+    pub far_vertices: u32,
+    /// Triangles the guard dropped for a vertex beyond 1.5 radii.
+    pub dropped_far_triangles: u32,
+}
+
+/// One tile of the last frame's plan.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RenderSunTile {
+    /// The caster's key: the scene view in the high 32 bits, the object
+    /// handle in the low.
+    pub id: u64,
+    pub handle: String,
+    /// The object definition tag datum.
+    pub definition: String,
+    /// `[x, y, width, height]` in the atlas's texels.
+    pub rect: [u32; 4],
+    /// The caster's sphere: centre, radius.
+    pub sphere: [f32; 4],
+    pub towards_light: [f32; 3],
+    pub strength: f32,
+    /// The tile was cleared and drawn this frame, not kept from an earlier.
+    pub redrawn: bool,
+    /// Absent when the caster's mesh was not made this frame.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mesh: Option<SunTileMesh>,
+    /// With `png`: the atlas region as a PNG.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
+
+/// `render.sun_tiles`' answer.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RenderSunTiles {
+    /// The sealed frame the plan was made for.
+    pub frame: u64,
+    pub atlas_edge: u32,
+    pub tiles: Vec<RenderSunTile>,
+}
+
 /// `render.target`: one render target of the next frame that walks, as a PNG
 /// (docs/extensions/agent/agent-api-render-checks.md, "render.target").
 /// Exactly one of `target` and `engine_texture`.
