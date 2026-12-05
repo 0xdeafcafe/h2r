@@ -98,6 +98,7 @@ pub use render::{
     ParityReply, PassRecord, RenderStats, SceneCarried, SceneCarriedCensus, SceneCensusActivation,
     SceneCensusCheckpoint, SceneEntries, SceneEntryRecord, SceneLateRecord, SceneOpCounts,
     RenderParticleSystem, RenderParticles, RenderParticlesParams, ParticleRange,
+    RenderCensus, RenderCensusPage, RenderCensusParams, RenderCensusRow,
     RenderObject, RenderObjectGpu, RenderObjectGpuDraw, RenderObjectParams, RenderObjectStage, PickHit, PickLight, PickPart, RenderLightsMaskParams, RenderLightsMaskReply, RenderPick, RenderPickParams, RenderTargetParams, RenderTargetReply, pick_kind, SceneParams, object_stage, SceneAtmosphere, ScenePostFunction, ScenePostRecord, SceneReadUse, SceneReply, SceneSideTarget, SceneTargetUse,
     SceneUses, SceneViewRecord, SnapRecord, SpawnViewParams, TargetKindStats, UiStats, UploadStats, ViewParams, VrCullStats, ViewRequest, WaterStats,
     frame_stage_counter, stalled_stages,
@@ -474,6 +475,10 @@ pub mod method {
     pub const RENDER_CAPTURE_CLIP_STATUS: &str = "render.capture_clip.status";
     /// The last sealed `FrameScene`'s counts ([`crate::SceneParams`]).
     pub const RENDER_SCENE: &str = "render.scene";
+    /// The frame step's guest reads outside its `FrameWorld` snapshot, by
+    /// frame-ledger step and region ([`crate::RenderCensusParams`],
+    /// [`crate::RenderCensus`]).
+    pub const RENDER_CENSUS: &str = "render.census";
     /// Why one object is or is not drawn in the last sealed frame, stage by
     /// stage ([`crate::RenderObjectParams`], [`crate::RenderObject`]).
     pub const RENDER_OBJECT: &str = "render.object";

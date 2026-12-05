@@ -1155,6 +1155,68 @@ pub struct RenderObject {
     pub views: Vec<RenderObject>,
 }
 
+/// `render.census`: the frame step's guest reads that its `FrameWorld`
+/// snapshot did not answer (docs/extensions/agent/agent-api-render-checks.md,
+/// "render.census").
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RenderCensusParams {
+    /// Start the census again after answering.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reset: bool,
+    /// Count reads per 4 KiB page from now on (`true`) or stop (`false`);
+    /// absent leaves it as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pages: Option<bool>,
+    /// At most this many pages in the answer (default 16).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top: Option<u32>,
+}
+
+/// One frame-ledger step's reads of one region.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RenderCensusRow {
+    /// The frame-ledger step (`sim_frame_<step>_ns`'s name), or `none`.
+    pub step: String,
+    /// `image`, `arena`, `physical` or `other`.
+    pub region: String,
+    pub reads: u64,
+    pub bytes: u64,
+    /// `reads` over the census's frames.
+    pub per_frame: f64,
+}
+
+/// One 4 KiB page's reads while pages were armed.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RenderCensusPage {
+    /// The page's guest address, `0x` hex.
+    pub page: String,
+    pub region: String,
+    pub reads: u64,
+}
+
+/// `render.census`' answer.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RenderCensus {
+    /// Frames begun since the census started.
+    pub frames: u64,
+    /// Every row's reads, and per frame.
+    pub reads: u64,
+    pub per_frame: f64,
+    /// Reads made on a thread other than the frame step's (the render
+    /// thread); zero is the goal.
+    pub off_thread: u64,
+    /// Frame readers that found no `FrameWorld` installed and read the
+    /// sim's tables under their locks (`frame_world::live_reads`), since
+    /// the process started.
+    pub live_reads: u64,
+    pub rows: Vec<RenderCensusRow>,
+    pub pages_armed: bool,
+    /// The most-read pages, most first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pages: Vec<RenderCensusPage>,
+}
+
 /// `render.particles`: the particle systems in the last published set
 /// (docs/extensions/agent/agent-api-render-checks.md, "render.particles").
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

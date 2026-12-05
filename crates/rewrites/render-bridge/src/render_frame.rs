@@ -274,6 +274,7 @@ fn run(me: &RenderFrame, frame: Frame, step: Step, cpu: &mut CpuAbi, ctx: &mut E
     use engine::frame_ledger::{self as ledger, Step as Ft};
     if step == Step::Start {
         ledger::begin_frame(ctx.thread_id);
+        engine::read_census::mark_frame_thread();
     }
     let rt = Arc::clone(ctx.runtime());
     if step == Step::Start {
