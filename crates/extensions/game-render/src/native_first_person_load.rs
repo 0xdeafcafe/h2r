@@ -46,6 +46,22 @@ pub struct Models {
     uploads: Mutex<Option<LitObjects>>,
     pub palettes: Mutex<StagePalettes>,
     pub failed: Mutex<HashMap<u32, String>>,
+    /// What the worker is doing (`vr.body`'s `load.phase`): empty while
+    /// it sleeps, else `lane` (waiting for the models' load lane),
+    /// `opening`, `loading 0x...`, or `stopped: ...`.
+    pub phase: Mutex<String>,
+    /// The tag each datum the worker left out resolved to
+    /// (`native_map::tag_of`), as `group datum name`, or why none did.
+    pub resolved: Mutex<HashMap<u32, String>>,
+    /// How many asks for each datum the worker has answered (loaded or
+    /// left out): [`send_again`] sends nothing while an ask is unanswered.
+    pub answered: Mutex<HashMap<u32, u32>>,
+}
+
+impl Models {
+    pub fn set_phase(&self, phase: impl Into<String>) {
+        *self.phase.lock().unwrap_or_else(|e| e.into_inner()) = phase.into();
+    }
 }
 
 impl Drop for Models {
@@ -68,7 +84,23 @@ pub struct MapState {
     /// live edit of its `mode` asks the worker for it again under the
     /// same key.
     pub requested: HashMap<u16, u32>,
+    /// How often each model was sent to the worker, by index
+    /// ([`send_again`]).
+    pub sent: HashMap<u16, u32>,
     pub worker: Option<ModelWorker>,
+}
+
+/// The most times one model is sent to the worker in a load.
+pub const MOST_SENDS: u32 = 2;
+
+/// Whether `Host::want` sends a model it has sent `sends` times again: only
+/// once the worker has answered every send (`answered`), the model is
+/// neither in the live set (`loaded`) nor built and waiting (`pending`),
+/// the map load is over (`map_loaded`), and it has gone fewer than
+/// [`MOST_SENDS`] times. A model asked every frame while the worker is
+/// busy, or during a map load, is sent once, never again and again.
+pub fn send_again(sends: u32, answered: u32, loaded: bool, pending: bool, map_loaded: bool) -> bool {
+    sends > 0 && answered >= sends && !loaded && !pending && map_loaded && sends < MOST_SENDS
 }
 
 pub struct ModelWorker {
@@ -144,11 +176,21 @@ pub fn spawn_worker(
     // Each batch is the first model asked for and every other already
     // waiting; a `Stop` ends the loader (and its summary line).
     let mut read_grips = false;
+    let phase = {
+        let models = models.clone();
+        move |phase: String| {
+            if let Some(models) = models.upgrade() {
+                models.set_phase(phase);
+            }
+        }
+    };
     background::serve("native-first-person load", rx, move |batch| {
         let _lifetime = &lifetime;
         let Summary { loaded, refused, .. } = &mut summary;
-        {
+        let flow = {
+            phase("lane".into());
             let Some(_load) = native_map::begin_load(timeline::setup::Stage::Objects, &current) else {
+                phase("stopped: the map moved on while waiting for the load lane".into());
                 return background::Flow::Stop;
             };
             let Some(models) = models.upgrade() else { return background::Flow::Stop };
@@ -164,6 +206,7 @@ pub fn spawn_worker(
                 Ok(opened) => opened,
                 Err(e) => {
                     logging::warn!(target: "native_first_person", "{name}: map not opened ({e}); first person not drawn");
+                    models.set_phase(format!("stopped: map not opened ({e})"));
                     return background::Flow::Stop;
                 }
             };
@@ -193,8 +236,10 @@ pub fn spawn_worker(
             let mut asked = HashSet::new();
             for definition in batch {
                 if !current() {
+                    models.set_phase("stopped: the map moved on");
                     return background::Flow::Stop;
                 }
+                models.set_phase(format!("loading {definition:#010x}"));
                 // A model asked for again is a live edit's reload
                 // (docs/apps/studio/realtime-edits.md, "The native refresh"): the
                 // map is opened again, so the geometry is read as the raw
@@ -246,8 +291,13 @@ pub fn spawn_worker(
                         }
                         {
                             let mut lit = models.lit.lock().unwrap_or_else(|e| e.into_inner());
-                            let Some(lit) = lit.as_mut() else { return background::Flow::Stop };
+                            let Some(lit) = lit.as_mut() else {
+                                models.set_phase("stopped: no lit table");
+                                return background::Flow::Stop;
+                            };
                             if !uploads.move_model_into(definition, lit) {
+                                logging::warn!(target: "native_first_person", "{name}: mode {definition:#010x} did not move into the lit table; the loader stops");
+                                models.set_phase(format!("stopped: {definition:#010x} did not move into the lit table"));
                                 return background::Flow::Stop;
                             }
                         }
@@ -256,10 +306,14 @@ pub fn spawn_worker(
                             let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
                             let Some(current) = st.as_mut().filter(|s| {
                                 s.generation == set.generation && s.map_generation == render_bridge::native_map_work::generation()
-                            }) else { return background::Flow::Stop };
+                            }) else {
+                                models.set_phase("stopped: the map moved on");
+                                return background::Flow::Stop;
+                            };
                             models.failed.lock().unwrap_or_else(|e| e.into_inner()).remove(&definition);
                             current.next = Some((timeline::frames(), Arc::clone(&set)));
                         }
+                        *models.answered.lock().unwrap_or_else(|e| e.into_inner()).entry(definition).or_default() += 1;
                         *loaded += 1;
                         if hooks::native_verbose() {
                             logging::warn!(
@@ -268,16 +322,34 @@ pub fn spawn_worker(
                         }
                     }
                     Err(why) => {
+                        let resolved = match native_map::tag_of(&opened.map, definition).map(|id| opened.map.tag(id)) {
+                            Some(Ok(tag)) => format!(
+                                "{} {:#010x} {}",
+                                String::from_utf8_lossy(&tag.group.0),
+                                tag.id.0,
+                                tag.name.as_deref().unwrap_or("?")
+                            ),
+                            Some(Err(e)) => format!("unreadable ({e})"),
+                            None => "no tag with its index".into(),
+                        };
+                        models.resolved.lock().unwrap_or_else(|e| e.into_inner()).insert(definition, resolved);
                         models.failed.lock().unwrap_or_else(|e| e.into_inner()).insert(definition, why.to_string());
+                        *models.answered.lock().unwrap_or_else(|e| e.into_inner()).entry(definition).or_default() += 1;
                         *refused += 1;
-                        if hooks::native_verbose() {
-                            logging::warn!(target: "native_first_person", "{name}: definition {definition:#010x} left out ({why})");
-                        }
+                        // Always said: a model left out is never drawn,
+                        // and `Host::want` faults on it.
+                        logging::warn_once!(
+                            target: "native_first_person",
+                            key: u64::from(definition),
+                            "{name}: definition {definition:#010x} left out ({why})"
+                        );
                     }
                 }
             }
-        }
-        background::Flow::Continue
+            models.set_phase(String::new());
+            background::Flow::Continue
+        };
+        flow
     }).ok()?;
     Some(worker)
 }
@@ -814,6 +886,27 @@ mod publication_tests {
         assert!(first.normalization && first.lightmap.is_none());
     }
 
+    /// A model asked every frame is sent once while the worker has not
+    /// answered, and never during a map load; once answered and still not
+    /// in the set it goes once more, and no more after that.
+    #[test]
+    fn a_model_asked_again_is_sent_at_most_once_until_the_worker_answers() {
+        // Unanswered: never again, map loaded or not.
+        assert!(!send_again(1, 0, false, false, true));
+        assert!(!send_again(1, 0, false, false, false));
+        // Answered but the map is still loading: not now.
+        assert!(!send_again(1, 1, false, false, false));
+        // Answered, loaded or waiting to swap in: nothing to send.
+        assert!(!send_again(1, 1, true, false, true));
+        assert!(!send_again(1, 1, false, true, true));
+        // Answered, after the load, and missing: once more.
+        assert!(send_again(1, 1, false, false, true));
+        // The second send is the last.
+        assert!(!send_again(MOST_SENDS, MOST_SENDS, false, false, true));
+        // Never sent: `want`'s first send, not this.
+        assert!(!send_again(0, 0, false, false, true));
+    }
+
     #[test]
     fn the_previous_model_set_draws_until_the_next_swap() {
         let mut state = MapState {
@@ -825,6 +918,7 @@ mod publication_tests {
             next: None,
             tried: HashSet::new(),
             requested: HashMap::new(),
+            sent: HashMap::new(),
             worker: None,
         };
         Arc::make_mut(&mut state.set).definitions.insert(4, 2);

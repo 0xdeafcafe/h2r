@@ -179,6 +179,7 @@ impl Host for Glue {
                     next: None,
                     tried: Default::default(),
                     requested: Default::default(),
+                    sent: Default::default(),
                     worker,
                 });
                 drop(state);
@@ -266,11 +267,50 @@ impl Host for Glue {
             panic!("one_frame: first-person model {model:#x} loader stopped");
         }
         state.requested.insert(model as u16, model);
-        if state.tried.insert(model as u16)
+        let index = model as u16;
+        let first = state.tried.insert(index);
+        // Answered by the worker, yet not in the set: sent once more
+        // (`native_first_person_load::send_again`). An unanswered ask is
+        // never repeated, so a model asked every frame while the worker
+        // is busy costs one load, not one per frame.
+        let lost = !first && native_first_person_load::send_again(
+            state.sent.get(&index).copied().unwrap_or(0),
+            state.models.answered.lock().unwrap_or_else(|e| e.into_inner()).get(&model).copied().unwrap_or(0),
+            state.set.definitions.contains_key(&index),
+            state.next.as_ref().is_some_and(|(_, next)| next.definitions.contains_key(&index)),
+            render_bridge::map_load::loaded(),
+        );
+        if (first || lost)
             && let Some(worker) = &state.worker
         {
+            if lost {
+                logging::warn_once!(
+                    target: "native_first_person",
+                    key: u64::from(model),
+                    "{}: first-person model {model:#010x} was asked for and never loaded; asked again",
+                    state.name
+                );
+            }
+            *state.sent.entry(index).or_default() += 1;
             let _ = worker.send(model);
         }
+    }
+
+    fn model_load(&self, model: u32) -> Option<native_render::hand_pose::body::ModelLoad> {
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let state = state.as_ref()?;
+        let index = model as u16;
+        Some(native_render::hand_pose::body::ModelLoad {
+            asked: state.requested.contains_key(&index),
+            tried: state.tried.contains(&index),
+            sends: state.sent.get(&index).copied().unwrap_or(0),
+            loaded: state.set.definitions.contains_key(&index),
+            pending: state.next.as_ref().is_some_and(|(_, next)| next.definitions.contains_key(&index)),
+            failed: state.models.failed.lock().unwrap_or_else(|e| e.into_inner()).get(&model).cloned(),
+            worker: state.worker.as_ref().is_some_and(|w| w.running()),
+            phase: state.models.phase.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+            tag: state.models.resolved.lock().unwrap_or_else(|e| e.into_inner()).get(&model).cloned(),
+        })
     }
 
     /// The first person's parts from the scene, drawn in slot 10
