@@ -42,6 +42,8 @@ pub struct VrBodyPart {
     pub eye_min: Option<[f32; 3]>,
     pub eye_max: Option<[f32; 3]>,
     pub vertices: usize,
+    /// Its triangles the near clip cut.
+    pub clipped: usize,
 }
 
 /// The first-person loader's state for the body's model.
@@ -90,8 +92,8 @@ pub struct VrBodyReply {
     /// pose waits to be evaluated, so the node block may be stale.
     pub unit_flags: Option<u32>,
     /// The unit's forward, the eye, the body heading, the neck pivot the
-    /// head turns on (world, before the drop), the drop and the nearest
-    /// skinned vertex to the eye.
+    /// head turns on (world), and the nearest drawn skinned vertex to the
+    /// eye before the near clip.
     pub facing: Option<[f32; 3]>,
     pub eye: Option<[f32; 3]>,
     pub heading: Option<[f32; 3]>,
@@ -106,10 +108,11 @@ pub struct VrBodyReply {
     /// view direction to it.
     pub sternum_eye: Option<[f32; 3]>,
     pub sternum_angle: Option<f32>,
-    pub drop: Option<f32>,
     pub nearest: Option<f32>,
-    /// The nearest vertex to the eye of the parts drawn (not folded away),
-    /// world units (0.039 is 0.12 m).
+    /// The triangles the near clip cut this extract (`near_eye`).
+    pub clipped: usize,
+    /// The nearest vertex to the eye of the parts drawn (not folded away,
+    /// not cut by the near clip), world units (0.049 is 0.15 m).
     pub nearest_drawn: Option<f32>,
     /// The move from the unit's pose to the drawn body.
     pub moved: Option<VrFrame>,

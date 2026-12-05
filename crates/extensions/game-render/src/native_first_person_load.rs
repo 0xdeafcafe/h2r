@@ -575,8 +575,11 @@ fn load_model(opened: &mut Opened, definition: u32) -> Result<CpuModel, load::Er
     if geometry.nodes.iter().any(|node| model_load::inverse_bind(&node.wire.unknown_028[..]).is_none()) {
         return Err("a node's inverse rest frame is not finite".into());
     }
-    let rig = body_rig(&geometry);
+    let mut rig = body_rig(&geometry);
     let drops = rig.as_ref().map(|rig| BodyDrops::new(rig, &geometry));
+    if let (Some(rig), Some(drops)) = (rig.as_mut(), drops.as_ref()) {
+        drops.set_cells(rig, &geometry);
+    }
     let input = compiled_parts(lit_parts(opened, &geometry, drops.as_ref()))?;
     let normalization = opened.normalization.clone().flatten();
     Ok(CpuModel {
@@ -627,6 +630,9 @@ pub(crate) fn body_rig(geometry: &RenderModelGeometry) -> Option<native_render::
         .collect::<Option<_>>()?;
     let vertices = geometry.sections.iter().flat_map(section_skin);
     let mut rig = BodyRig::new(&names, &parents, &inverse_rest, vertices);
+    for section in &geometry.sections {
+        rig.add_section_skin(&inverse_rest, section_skin(section));
+    }
     for (index, section) in geometry.sections.iter().enumerate() {
         let (Ok(index), skin) = (u16::try_from(index), section_skin(section).collect::<Vec<_>>()) else { continue };
         for (p, part) in section.geometry.parts.iter().enumerate() {
@@ -736,6 +742,17 @@ impl BodyDrops {
         !t.iter().any(|&i| vertices.get(usize::from(i)).is_some_and(|&(in_arm, elsewhere)| if arm { in_arm } else { elsewhere }))
     }
 
+    /// Gives `rig` the near clip's cells: each drawn part's triangles it
+    /// keeps, in the order `lit_parts` makes them subparts.
+    pub(crate) fn set_cells(&self, rig: &mut native_render::hand_pose::body::BodyRig, geometry: &RenderModelGeometry) {
+        for (s, section) in geometry.sections.iter().enumerate() {
+            for (p, part) in section.geometry.parts.iter().enumerate().filter(|(_, p)| p.is_drawn()) {
+                let cells = Self::filter(Some(self), s, p as u8, section.geometry.part_triangles(part));
+                rig.set_cells(s as u16, p as u8, cells);
+            }
+        }
+    }
+
     /// `triangles` of part `part` of section `section` without those it
     /// drops.
     fn filter(drops: Option<&Self>, section: usize, part: u8, triangles: Vec<[u16; 3]>) -> Vec<[u16; 3]> {
@@ -818,6 +835,16 @@ fn lit_parts(
                 .enumerate()
                 .filter(|(_, part)| part.is_drawn())
                 .filter_map(|(index, part)| {
+                    // A body model's part draws its triangles one subpart
+                    // each, the own body's near clip's cells
+                    // (`BodyRig::near_clip`), in place of its own subparts.
+                    if drops.is_some() {
+                        let cells = BodyDrops::filter(drops, section_index, index as u8, geometry.part_triangles(part));
+                        if u16::try_from(cells.len()).is_ok() {
+                            let triangles = cells.into_iter().map(|t| vec![t]).collect();
+                            return Some((index as u8, native_render::object_program_gpu::LitSubparts { first: 0, triangles, listed: None }));
+                        }
+                    }
                     let mut subparts = native_render::object_program_gpu::lit_subparts(&geometry.indices, &geometry.subparts, part)?;
                     for triangles in &mut subparts.triangles {
                         *triangles = BodyDrops::filter(drops, section_index, index as u8, std::mem::take(triangles));
@@ -831,6 +858,9 @@ fn lit_parts(
                 .iter()
                 .enumerate()
                 .filter(|(_, part)| part.is_drawn())
+                // A body model's parts draw their triangles as decoded:
+                // the own body's records choose its cells.
+                .filter(|_| drops.is_none())
                 .filter_map(|(index, part)| {
                     let listed = native_render::object_program_gpu::lit_listed(&geometry.indices, part)?;
                     Some((index as u8, BodyDrops::filter(drops, section_index, index as u8, listed)))

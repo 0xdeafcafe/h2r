@@ -103,6 +103,20 @@ pub struct BodyRig {
     /// units: `[forward, up]` ([`BodyRig::eye_of`]). `None` with too little
     /// head skin: the tuning's `eye_forward` and `eye_above` stand in.
     pub eye_from_neck: Option<[f32; 2]>,
+    /// Each section's vertices by index, as the near clip skins them;
+    /// `None` for one naming no node.
+    pub section_skin: Vec<Vec<Option<SkinVertex>>>,
+}
+
+/// A part the near clip cut ([`BodyRig::near_clip`]): its `count`
+/// cells, those `visible`, and how many it clipped.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Clip {
+    pub section: u16,
+    pub part: u8,
+    pub count: u16,
+    pub visible: Vec<u16>,
+    pub clipped: usize,
 }
 
 /// One part of a section of the rig: the vertices its indices name.
@@ -111,6 +125,10 @@ pub struct RigPart {
     pub section: u16,
     pub part: u8,
     pub skin: Vec<SkinVertex>,
+    /// The triangles the part draws, by section vertex, in the order of
+    /// the near clip's cells ([`BodyRig::near_clip`]): the loader draws
+    /// each as one subpart of the part. Empty with none set.
+    pub cells: Vec<[u16; 3]>,
 }
 
 /// The skin vertex of `position` (model space) with `indices` and
@@ -186,7 +204,7 @@ impl BodyRig {
             skin = skin.into_iter().step_by(step).collect();
         }
         let collar = Self::collar_of(&nodes, &skin);
-        Self { nodes, skin, sections: Vec::new(), parts: Vec::new(), collar, eye_from_neck }
+        Self { nodes, skin, sections: Vec::new(), parts: Vec::new(), collar, eye_from_neck, section_skin: Vec::new() }
     }
 
     /// Where the eyes sit from the neck node, `[forward, up]` in the rest
@@ -292,6 +310,53 @@ impl BodyRig {
         total > 0.0 && hidden > 0.5 * total
     }
 
+    /// Adds the next section's vertices by index, as [`BodyRig::new`]
+    /// takes them, for the near clip.
+    pub fn add_section_skin(&mut self, inverse_rest: &[NodeMatrix], vertices: impl IntoIterator<Item = (V, [u16; 4], [f32; 4])>) {
+        let skin = vertices.into_iter().map(|(position, indices, weights)| skin_vertex(inverse_rest, position, indices, weights)).collect();
+        self.section_skin.push(skin);
+    }
+
+    /// Gives part `part` of section `section` its triangles, the near
+    /// clip's cells.
+    pub fn set_cells(&mut self, section: u16, part: u8, cells: Vec<[u16; 3]>) {
+        if let Some(p) = self.parts.iter_mut().find(|p| p.section == section && p.part == part) {
+            p.cells = cells;
+        }
+    }
+
+    /// The near clip: of each drawn part (not folded away) with cells,
+    /// the cells (triangles) none of whose vertices `nodes` put nearer
+    /// `eye` than `near`. Only the parts that lose a cell are listed; a
+    /// part of more cells than a subpart mask counts is not clipped. The
+    /// body hangs where the neck pivot puts it, and what reaches the eye
+    /// is not drawn, rather than the body moved away.
+    pub fn near_clip(&self, nodes: &[NodeMatrix], eye: V, near: f32) -> Vec<Clip> {
+        let folded = self.folded_parts(nodes);
+        let mut near_of: Vec<Option<Vec<bool>>> = vec![None; self.section_skin.len()];
+        let mut out = Vec::new();
+        for p in &self.parts {
+            if p.cells.is_empty() || folded.contains(&(p.section, p.part)) {
+                continue;
+            }
+            let Ok(count) = u16::try_from(p.cells.len()) else { continue };
+            let Some(slot) = near_of.get_mut(usize::from(p.section)) else { continue };
+            let flags = slot.get_or_insert_with(|| {
+                self.section_skin[usize::from(p.section)]
+                    .iter()
+                    .map(|v| v.as_ref().is_some_and(|v| length(sub(skin_point(v, nodes), eye)) < near))
+                    .collect()
+            });
+            let visible: Vec<u16> = (0..count)
+                .filter(|&k| !p.cells[usize::from(k)].iter().any(|&i| flags.get(usize::from(i)).copied().unwrap_or(false)))
+                .collect();
+            if visible.len() < p.cells.len() {
+                out.push(Clip { section: p.section, part: p.part, count, clipped: p.cells.len() - visible.len(), visible });
+            }
+        }
+        out
+    }
+
     /// Adds part `part` of section `section`, whose vertices are
     /// (model-space position, model node indices, weights) as
     /// [`BodyRig::new`] takes them. Each part keeps at most
@@ -311,7 +376,7 @@ impl BodyRig {
             let step = skin.len().div_ceil(SKIN_LIMIT);
             skin = skin.into_iter().step_by(step).collect();
         }
-        self.parts.push(RigPart { section, part, skin });
+        self.parts.push(RigPart { section, part, skin, cells: Vec::new() });
     }
 
     /// The parts most of whose skin weight hangs on folded nodes (scale 0
@@ -457,31 +522,6 @@ fn folded(at: V) -> NodeMatrix {
     NodeMatrix { scale: 0.0, forward: [0.0; 3], left: [0.0; 3], up: [0.0; 3], position: at }
 }
 
-/// The least `s >= 0` that moves every point of `points` (each relative to
-/// the eye) `s` along the unit `d` to at least `r` from the eye. Each
-/// point is too near over one open interval of `s` (the roots of
-/// `|q + s·d|² = r²`); the answer is the first `s` in none of them.
-pub fn clearance(points: impl IntoIterator<Item = V>, d: V, r: f32) -> f32 {
-    let mut near: Vec<(f32, f32)> = points
-        .into_iter()
-        .filter_map(|q| {
-            let b = dot(q, d);
-            let disc = b * b - (dot(q, q) - r * r);
-            (disc > 0.0).then(|| (-b - disc.sqrt(), -b + disc.sqrt()))
-        })
-        .filter(|&(_, to)| to > 0.0)
-        .collect();
-    near.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut s = 0.0f32;
-    for (from, to) in near {
-        if from > s {
-            break;
-        }
-        s = s.max(to);
-    }
-    s
-}
-
 /// Why [`pose`] drew no body.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum NotPosed {
@@ -490,22 +530,16 @@ pub enum NotPosed {
     /// The heading or the unit's facing is vertical, or the move is not
     /// finite.
     NoHeading,
-    /// Its skin would come within `near_eye` of the eye unless it were
-    /// lowered `needed`, more than `max_drop`.
-    TooNear { needed: f32 },
 }
 
 /// The own body as [`pose`] left it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Posed {
-    /// The rigid move from the unit's pose to the drawn body, its drop
-    /// included.
+    /// The rigid move from the unit's pose to the drawn body.
     pub moved: NodeMatrix,
-    /// How far it was lowered below the neck pivot to clear the eye.
-    pub drop: f32,
     /// The neck pivot ([`neck_pivot`]), world, before the drop.
     pub pivot: V,
-    /// The nearest of its skin to the eye once lowered.
+    /// The nearest of its drawn skin to the eye, before the near clip.
     pub nearest: f32,
 }
 
@@ -520,9 +554,8 @@ pub struct Posed {
 ///    with none), each arm onto its shoulder joint, so the skin they share
 ///    with it tapers there instead of reaching for a far point, and the
 ///    neck's skin closes over the collar's opening;
-/// 3. the whole body lowered the least that keeps every vertex of its
-///    skin at least `near_eye` from the eye ([`clearance`]), at most
-///    `max_drop`.
+/// 3. nothing moved for the eye: what reaches within `near_eye` of it is
+///    cut by the near clip ([`BodyRig::near_clip`]).
 ///
 /// The nodes are left untouched when it returns an error.
 pub fn pose(nodes: &mut [NodeMatrix], rig: &BodyRig, facing: V, anchor: &BodyAnchor, hide_arms: [bool; 2], t: &OwnBody) -> Result<Posed, NotPosed> {
@@ -576,21 +609,9 @@ pub fn pose(nodes: &mut [NodeMatrix], rig: &BodyRig, facing: V, anchor: &BodyAnc
             .map(|(p, _)| sub(p, eye))
             .collect()
     };
-    let points = relative(&posed);
-    let down = [0.0, 0.0, -1.0];
-    // A hair past the sphere, so the nearest vertex is not on it.
-    let drop = clearance(points.iter().copied(), down, t.near_eye);
-    let drop = if drop > 0.0 { drop + 1e-4 } else { 0.0 };
-    if drop > t.max_drop {
-        return Err(NotPosed::TooNear { needed: drop });
-    }
-    let nearest = points.iter().map(|q| length([q[0], q[1], q[2] - drop])).fold(f32::INFINITY, f32::min);
-    for node in &mut posed {
-        node.position[2] -= drop;
-    }
+    let nearest = relative(&posed).iter().map(|q| length(*q)).fold(f32::INFINITY, f32::min);
     nodes.copy_from_slice(&posed);
-    let moved = NodeMatrix { position: [m.position[0], m.position[1], m.position[2] - drop], ..m };
-    Ok(Posed { moved, drop, nearest, pivot })
+    Ok(Posed { moved: m, nearest, pivot })
 }
 
 #[cfg(test)]
@@ -603,21 +624,22 @@ pub fn skinned(rig: &BodyRig, nodes: &[NodeMatrix]) -> Vec<V> {
     skin_points(&rig.skin, nodes)
 }
 
+/// A vertex as `nodes` draw it (world).
+fn skin_point(v: &SkinVertex, nodes: &[NodeMatrix]) -> V {
+    let mut p = [0.0; 3];
+    for &(node, w, local) in &v.influences[..usize::from(v.count)] {
+        let Some(n) = nodes.get(usize::from(node)) else { continue };
+        let q = n.point(local);
+        for k in 0..3 {
+            p[k] += w * q[k];
+        }
+    }
+    p
+}
+
 /// Every vertex of `skin` as `nodes` draw it (world).
 fn skin_points(skin: &[SkinVertex], nodes: &[NodeMatrix]) -> Vec<V> {
-    skin.iter()
-        .map(|v| {
-            let mut p = [0.0; 3];
-            for &(node, w, local) in &v.influences[..usize::from(v.count)] {
-                let Some(n) = nodes.get(usize::from(node)) else { continue };
-                let q = n.point(local);
-                for k in 0..3 {
-                    p[k] += w * q[k];
-                }
-            }
-            p
-        })
-        .collect()
+    skin.iter().map(|v| skin_point(v, nodes)).collect()
 }
 
 /// The newest own-body extract, for `vr.body`
@@ -664,8 +686,9 @@ pub struct Report {
     /// from the view direction to it.
     pub sternum_eye: Option<V>,
     pub sternum_angle: Option<f32>,
-    pub drop: Option<f32>,
     pub nearest: Option<f32>,
+    /// The triangles the near clip cut this extract (`near_eye`).
+    pub clipped: usize,
     /// The nearest vertex to the eye of the parts the walk draws (those
     /// not folded away), world units; `None` with no part read.
     pub nearest_drawn: Option<f32>,
@@ -743,6 +766,8 @@ pub struct ReportPart {
     pub eye_min: Option<V>,
     pub eye_max: Option<V>,
     pub vertices: usize,
+    /// Its triangles the near clip cut.
+    pub clipped: usize,
 }
 
 /// One node of [`Report`].
@@ -807,7 +832,7 @@ pub fn report() -> Option<Report> {
 /// drawn `drawn`, the skin's bounds relative to the eye of `head` (world
 /// axes), and each part with its region, its fold and its bounds in eye
 /// space (`head`'s forward, left and up).
-pub fn describe(report: &mut Report, rig: &BodyRig, unit: &[NodeMatrix], drawn: &[NodeMatrix], head: &NodeMatrix, heading: V) {
+pub fn describe(report: &mut Report, rig: &BodyRig, unit: &[NodeMatrix], drawn: &[NodeMatrix], head: &NodeMatrix, heading: V, near: f32, clips: &[Clip]) {
     let eye = head.position;
     report.sections = rig.sections.clone();
     report.nodes = rig
@@ -850,12 +875,17 @@ pub fn describe(report: &mut Report, rig: &BodyRig, unit: &[NodeMatrix], drawn: 
             let on_folded = |n: u16| drawn.get(usize::from(n)).is_some_and(|d| d.scale == 0.0);
             let skin: Vec<SkinVertex> = p.skin.iter().filter(|v| folded || weight_on(v, on_folded) <= 0.5).copied().collect();
             let points = skin_points(&skin, drawn);
+            // A vertex within `near` draws in no triangle: the near clip
+            // cut every one it is in.
             if !folded {
                 for q in &points {
                     let d = length(sub(*q, eye));
-                    nearest_drawn = Some(nearest_drawn.map_or(d, |n| n.min(d)));
+                    if d >= near {
+                        nearest_drawn = Some(nearest_drawn.map_or(d, |n| n.min(d)));
+                    }
                 }
             }
+            let clipped = clips.iter().find(|c| c.section == p.section && c.part == p.part).map_or(0, |c| c.clipped);
             let range = bounds(points.iter().map(|q| {
                 let d = sub(*q, eye);
                 [dot(d, axes[0]), dot(d, axes[1]), dot(d, axes[2])]
@@ -870,10 +900,12 @@ pub fn describe(report: &mut Report, rig: &BodyRig, unit: &[NodeMatrix], drawn: 
                 eye_min: range.map(|r| r.0),
                 eye_max: range.map(|r| r.1),
                 vertices: points.len(),
+                clipped,
             }
         })
         .collect();
     report.nearest_drawn = nearest_drawn;
+    report.clipped = clips.iter().map(|c| c.clipped).sum();
     let in_eye = |p: V| {
         let d = sub(p, eye);
         [dot(d, axes[0]), dot(d, axes[1]), dot(d, axes[2])]

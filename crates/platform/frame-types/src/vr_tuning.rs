@@ -558,17 +558,15 @@ pub struct OwnBody {
     /// the body follows (0: the body stays on the sim's feet, 1: the neck
     /// is on the pivot).
     pub follow_height: f32,
-    /// No vertex of the body's skin is drawn nearer the eye than this
-    /// (0.066 is 0.2 m): the body is lowered until none is.
+    /// No triangle of the body with a vertex nearer the eye than this
+    /// (0.066 is 0.2 m) is drawn: the near clip cuts it, and the body stays
+    /// where the neck pivot hangs it.
     pub near_eye: f32,
-    /// The most it is lowered for that (0.05 is 15 cm). A body that would
-    /// need more is not drawn that frame.
-    pub max_drop: f32,
 }
 
 impl Default for OwnBody {
     fn default() -> Self {
-        Self { enabled: false, eye_forward: 0.0295, eye_above: 0.0361, follow_height: 1.0, near_eye: 0.066, max_drop: 0.05 }
+        Self { enabled: false, eye_forward: 0.0295, eye_above: 0.0361, follow_height: 1.0, near_eye: 0.066 }
     }
 }
 
@@ -578,7 +576,6 @@ impl OwnBody {
             ("own_body.eye_forward", self.eye_forward),
             ("own_body.eye_above", self.eye_above),
             ("own_body.near_eye", self.near_eye),
-            ("own_body.max_drop", self.max_drop),
         ];
         for (name, v) in non_negative {
             if !(v.is_finite() && v >= 0.0) {
@@ -1120,7 +1117,7 @@ mod tests {
         assert_eq!((k.fade_in_s, k.fade_out_s, k.collapse_below), (0.25, 0.05, 0.1));
         let b = t.own_body;
         assert!(!b.enabled);
-        assert_eq!((b.eye_forward, b.eye_above, b.follow_height, b.near_eye, b.max_drop), (0.0295, 0.0361, 1.0, 0.066, 0.05));
+        assert_eq!((b.eye_forward, b.eye_above, b.follow_height, b.near_eye), (0.0295, 0.0361, 1.0, 0.066));
         let g = t.grunt_throw;
         assert_eq!((g.cap_mps, g.gain, g.spin_gain, g.spin_cap), (10.0, 1.0, 1.0, 14.0));
         assert_eq!((g.assist_cone_deg, g.assist_strength, g.assist_max_deg, g.assist_range_m), (12.0, 0.5, 6.0, 25.0));

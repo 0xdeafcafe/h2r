@@ -73,8 +73,9 @@ fn drawn(rig: &BodyRig, nodes: &[NodeMatrix]) -> Vec<[f32; 3]> {
 /// read as the loader reads it ([`body_rig`]): its node names, parents and
 /// parts are printed; it has a neck or head, legs, a torso and both arms,
 /// and a skin. Stood in its rest pose under a headset with the default
-/// tuning (the arms the IK's), it poses: no vertex within `near_eye` of
-/// the eye, legs reaching at least 0.4 world units below it, and every
+/// tuning (the arms the IK's), it poses, its nearest vertex printed (the
+/// near clip, not the pose, keeps the eye clear): legs reaching at least
+/// 0.4 world units below it, and every
 /// vertex of folded nodes alone on one point (nothing loose).
 #[test]
 #[ignore = "needs the disc (H2_DISC)"]
@@ -142,16 +143,10 @@ fn the_retail_look_down_bodies_fold_their_head_and_arms_and_clear_the_eye() {
             let mut nodes = rest.clone();
             let posed = body::pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor, [true, true], &t)
                 .unwrap_or_else(|why| panic!("{tag}: not posed: {why:?}"));
-            println!("  lowered {:.4}, nearest vertex {:.4} from the eye", posed.drop, posed.nearest);
+            // The body is not moved for the eye: what reaches it is cut by
+            // the near clip, so only its nearest is printed.
+            println!("  nearest vertex {:.4} from the eye", posed.nearest);
             let points = drawn(&rig, &nodes);
-            // Of the vertices that draw (not mostly on folded nodes).
-            let nearest = points
-                .iter()
-                .zip(&rig.skin)
-                .filter(|(_, v)| v.influences[..usize::from(v.count)].iter().filter(|i| nodes[usize::from(i.0)].scale == 0.0).map(|i| i.1).sum::<f32>() <= 0.5)
-                .map(|(p, _)| distance(*p, eye))
-                .fold(f32::INFINITY, f32::min);
-            assert!(nearest >= t.near_eye, "{tag}: a vertex {nearest} from the eye");
             let lowest = points.iter().map(|p| p[2]).fold(f32::INFINITY, f32::min);
             assert!(eye[2] - lowest > 0.4, "{tag}: the feet {} below the eye", eye[2] - lowest);
             // A vertex of folded nodes alone sits on a fold point.
@@ -180,8 +175,9 @@ fn the_retail_look_down_bodies_fold_their_head_and_arms_and_clear_the_eye() {
 /// skips them; the parts left draw the torso, the belt (the pelvis) and
 /// the legs, each below the eye; each part's
 /// region, permutation and bounds in eye space are printed, as `vr.body`
-/// reports them; no vertex comes within `near_eye` of the eye and the feet
-/// reach at least 0.4 world units below it. Looking 60 and 80 degrees
+/// reports them; no drawn vertex is within `near_eye` of the eye once the
+/// near clip has cut, and the feet reach at least 0.4 world units below
+/// it. Looking 60 and 80 degrees
 /// down (and level), the neck pivot lies behind the eye along the view and
 /// no drawn vertex is within 0.15 m, and looking down the nearest drawn
 /// torso vertex is the chest's front; no drawn triangle has a vertex
@@ -200,7 +196,8 @@ fn the_third_person_bipeds_draw_their_torso_belt_and_legs_and_fold_their_head_an
             .map(|t| t.id)
             .unwrap_or_else(|| panic!("{name}: no {tag}"));
         let geometry = RenderModelGeometry::read_in(&mut map, id, &mut raw, None).unwrap();
-        let rig = body_rig(&geometry).unwrap_or_else(|| panic!("{tag}: no head or neck node"));
+        let mut rig = body_rig(&geometry).unwrap_or_else(|| panic!("{tag}: no head or neck node"));
+        BodyDrops::new(&rig, &geometry).set_cells(&mut rig, &geometry);
         println!("{name} {tag}: {} nodes, {} sections, {} parts", rig.nodes.len(), geometry.sections.len(), rig.parts.len());
         // The sections its third-person object draws.
         let mut drawn_sections = Vec::new();
@@ -227,9 +224,10 @@ fn the_third_person_bipeds_draw_their_torso_belt_and_legs_and_fold_their_head_an
         let mut nodes = rest.clone();
         let posed = body::pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor, [true, true], &t)
             .unwrap_or_else(|why| panic!("{tag}: not posed: {why:?}"));
-        println!("  lowered {:.4}, nearest vertex {:.4} from the eye", posed.drop, posed.nearest);
+        println!("  nearest vertex {:.4} from the eye", posed.nearest);
         let mut report = body::Report::default();
-        body::describe(&mut report, &rig, &rest, &nodes, &head, [0.0, 1.0, 0.0]);
+        let level_clips = rig.near_clip(&nodes, head.position, t.near_eye);
+        body::describe(&mut report, &rig, &rest, &nodes, &head, [0.0, 1.0, 0.0], t.near_eye, &level_clips);
         let folded = rig.folded_parts(&nodes);
         // Each drawn part's vertices by their heaviest node's part.
         let mut seen = std::collections::BTreeSet::new();
@@ -310,14 +308,39 @@ fn the_third_person_bipeds_draw_their_torso_belt_and_legs_and_fold_their_head_an
             let mut at = rest.clone();
             let posed = body::pose(&mut at, &rig, [1.0, 0.0, 0.0], &BodyAnchor { head: look, heading }, [true, true], &t)
                 .unwrap_or_else(|why| panic!("{tag}: not posed at {pitch}: {why:?}"));
+            let clips = rig.near_clip(&at, look.position, t.near_eye);
             let mut seen = body::Report { neck_pivot: Some(posed.pivot), ..body::Report::default() };
-            body::describe(&mut seen, &rig, &rest, &at, &look, heading);
+            body::describe(&mut seen, &rig, &rest, &at, &look, heading, t.near_eye, &clips);
             let nearest = seen.nearest_drawn.unwrap_or_else(|| panic!("{tag}: no drawn part"));
             let pivot = seen.neck_pivot_eye.unwrap();
             println!(
-                "  {pitch} degrees down: lowered {:.4}, pivot in eye space {pivot:?}, nearest drawn {nearest:.4} ({:.3} m), sternum {:?} at {:?} degrees",
-                posed.drop, nearest * 3.048, seen.sternum_eye, seen.sternum_angle
+                "  {pitch} degrees down: pivot in eye space {pivot:?}, nearest skin {:.4}, nearest drawn {nearest:.4} ({:.3} m), {} triangles clipped, sternum {:?} at {:?} degrees",
+                posed.nearest, nearest * 3.048, seen.clipped, seen.sternum_eye, seen.sternum_angle
             );
+            // What the near clip cut: the vertices of drawn parts within
+            // `near_eye`, nearest first, by their heaviest node and region,
+            // in eye space (forward, left, up).
+            let mut close: Vec<(f32, String, String, [f32; 3])> = Vec::new();
+            for (p, part) in rig.parts.iter().zip(&seen.parts).filter(|(_, r)| !r.folded) {
+                for v in &p.skin {
+                    let q = drawn(&BodyRig { skin: vec![*v], ..BodyRig::default() }, &at)[0];
+                    let d = distance(q, look.position);
+                    if d >= t.near_eye {
+                        continue;
+                    }
+                    let k = (0..usize::from(v.count)).max_by(|&a, &b| v.influences[a].1.total_cmp(&v.influences[b].1)).unwrap();
+                    let node = usize::from(v.influences[k].0);
+                    let name = geometry.nodes[node].name.clone().unwrap_or_else(|| format!("#{node}"));
+                    let e = sub3(q, look.position);
+                    let in_eye = [e[0] * look.forward[0] + e[1] * look.forward[1] + e[2] * look.forward[2], e[0] * look.left[0] + e[1] * look.left[1] + e[2] * look.left[2], e[0] * look.up[0] + e[1] * look.up[1] + e[2] * look.up[2]];
+                    close.push((d, name, format!("{}/{}", part.region, part.permutation), in_eye));
+                }
+            }
+            close.sort_by(|a, b| a.0.total_cmp(&b.0));
+            for (d, name, region, e) in close.iter().take(12) {
+                println!("    near: {d:.4} node {name} region {region} eye {e:?}");
+            }
+            println!("    {} vertices within near_eye", close.len());
             assert!(pivot[0] < 0.0, "{tag}: at {pitch} the pivot {pivot:?} is not behind the eye");
             assert!(nearest > 0.15 / 3.048, "{tag}: at {pitch} degrees a drawn vertex {nearest} from the eye");
             if pitch < 60.0 {
@@ -337,6 +360,7 @@ fn the_third_person_bipeds_draw_their_torso_belt_and_legs_and_fold_their_head_an
                 .filter(|p| !folded_now.contains(&(p.section, p.part)))
                 .flat_map(|p| p.skin.iter())
                 .filter(|v| on_folded(v) <= 0.5 && torso(v))
+                .filter(|v| distance(drawn(&BodyRig { skin: vec![**v], ..BodyRig::default() }, &at)[0], look.position) >= t.near_eye)
                 .copied()
                 .collect();
             let points = drawn(&BodyRig { skin, ..BodyRig::default() }, &at);

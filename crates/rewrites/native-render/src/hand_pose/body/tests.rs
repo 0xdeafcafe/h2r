@@ -146,9 +146,9 @@ fn the_body_hangs_below_and_behind_the_eye_facing_the_heading() {
     let before = nodes.clone();
     let posed = pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [true, true], &t).unwrap();
     let m = posed.moved;
-    // The neck lands under and behind the eye, lowered by the drop.
+    // The neck lands on the pivot under and behind the level eye.
     let neck = m.point(before[NECK].position);
-    assert!(near(neck, [1.0, 2.0 - t.eye_forward, 0.62 - t.eye_above - posed.drop], 1e-5), "{neck:?}");
+    assert!(near(neck, [1.0, 2.0 - t.eye_forward, 0.62 - t.eye_above], 1e-5), "{neck:?}");
     // The unit's forward (+x) now points along the heading (+y).
     assert!(near(m.vector([1.0, 0.0, 0.0]), [0.0, 1.0, 0.0], 1e-6));
     // The legs keep the unit's pose relative to the neck and draw.
@@ -239,48 +239,43 @@ fn an_arm_the_ik_does_not_draw_is_the_bodys() {
     assert_eq!((nodes[R_UPPERARM].scale, nodes[L_UPPERARM].scale, nodes[L_UNNAMED].scale), (0.0, 1.0, 1.0), "right folded, left drawn");
 }
 
+/// The near clip: the body stays where the pivot hangs it, and the cells
+/// (one triangle each) with a vertex within `near_eye` of the eye are not
+/// drawn, the rest are. A folded part, one with no cells and one that
+/// loses none are not listed. `vr.body` counts what it cut, and its
+/// `nearest_drawn` is never within `near_eye`.
 #[test]
-fn the_body_is_lowered_until_none_of_its_skin_is_near_the_eye() {
-    let t = OwnBody { eye_above: 0.065, eye_forward: 0.03, ..OwnBody::default() };
-    let rig = rig();
-    let eye = anchor().head.position;
-    // Placed with no drop, the collar would hang within near_eye; the
-    // second puts the body's neck at the eye.
-    for t in [t, OwnBody { eye_above: 0.0, eye_forward: 0.0, max_drop: 0.2, ..t }] {
-        let mut nodes = pose_nodes();
-        let posed = pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [true, true], &t).unwrap();
-        assert!(posed.drop > 0.0, "the collar hung within near_eye: lowered {}", posed.drop);
-        let nearest = drawn(&rig, &nodes).iter().map(|p| length(sub(*p, eye))).fold(f32::INFINITY, f32::min);
-        assert!(nearest >= t.near_eye, "a vertex {nearest} from the eye");
-        assert!((nearest - posed.nearest).abs() < 1e-5 && nearest < t.near_eye + 0.001, "lowered no more than it needs: {nearest}");
+fn the_near_clip_cuts_the_triangles_that_reach_the_eye_and_moves_nothing() {
+    // The neck on the eye: the clavicles' vertices are 3 cm from it.
+    let t = OwnBody { eye_above: 0.0, eye_forward: 0.0, ..OwnBody::default() };
+    let mut rig = rig_with_parts();
+    let inverse: Vec<NodeMatrix> = SKELETON.iter().map(|(_, _, p)| at([-p[0], -p[1], -p[2]])).collect();
+    let one = |i: usize| -> (V, [u16; 4], [f32; 4]) {
+        let p = SKELETON[i].2;
+        ([p[0] + 0.01, p[1], p[2]], [i as u16, u16::MAX, u16::MAX, u16::MAX], [1.0, 0.0, 0.0, 0.0])
+    };
+    for _ in 0..2 {
+        rig.add_section_skin(&inverse, (0..SKELETON.len()).map(one));
     }
-}
-
-#[test]
-fn a_body_that_would_need_more_than_max_drop_is_not_posed() {
-    let t = OwnBody { eye_above: 0.0, eye_forward: 0.0, max_drop: 0.01, ..OwnBody::default() };
+    let c = |a: usize, b: usize, d: usize| [a as u16, b as u16, d as u16];
+    // The collar's (the chest and both clavicles), the leg's, the spine's.
+    rig.set_cells(0, 0, vec![c(SPINE1, 6, 10), c(13, 14, L_ANKLE), c(PELVIS, 1, SPINE1)]);
+    // The helmet folds: never clipped.
+    rig.set_cells(1, 0, vec![c(HEAD, MANDIBLE, HEAD)]);
     let mut nodes = pose_nodes();
     let before = nodes.clone();
-    let why = pose(&mut nodes, &rig(), [1.0, 0.0, 0.0], &anchor(), [true, true], &t).unwrap_err();
-    assert!(matches!(why, NotPosed::TooNear { needed } if needed > 0.01), "{why:?}");
-    assert_eq!(nodes, before);
-}
-
-#[test]
-fn clearance_is_the_first_drop_no_point_is_near_at() {
-    let r = 0.066;
-    let down = [0.0, 0.0, -1.0];
-    // Below and farther than r: nothing to do.
-    assert_eq!(clearance([[0.0, 0.0, -0.1]], down, r), 0.0);
-    // Straight below and within r: lowered to r.
-    assert!((clearance([[0.0, 0.0, -0.046]], down, r) - 0.02).abs() < 1e-6);
-    // Above the eye: lowered past it, to r below.
-    assert!((clearance([[0.0, 0.0, 0.01]], down, r) - 0.076).abs() < 1e-6);
-    // One point clears at 0.02 and another only comes near from 0.084:
-    // 0.02 is free.
-    assert!((clearance([[0.0, 0.0, -0.046], [0.0, 0.0, 0.15]], down, r) - 0.02).abs() < 1e-6);
-    // Overlapping intervals chain.
-    assert!((clearance([[0.0, 0.0, -0.046], [0.0, 0.0, -0.06], [0.0, 0.0, 0.05]], down, r) - 0.116).abs() < 1e-5);
+    let posed = pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [true, true], &t).unwrap();
+    assert!(near(posed.moved.point(before[NECK].position), posed.pivot, 1e-6), "nothing lowered");
+    assert!(near(posed.pivot, anchor().head.position, 1e-6));
+    let eye = anchor().head.position;
+    let clips = rig.near_clip(&nodes, eye, t.near_eye);
+    assert_eq!(clips, vec![Clip { section: 0, part: 0, count: 3, visible: vec![1, 2], clipped: 1 }]);
+    // Far enough, nothing is cut.
+    assert_eq!(rig.near_clip(&nodes, eye, 0.01), Vec::new());
+    let mut r = Report::default();
+    describe(&mut r, &rig, &pose_nodes(), &nodes, &anchor().head, anchor().heading, t.near_eye, &clips);
+    assert_eq!((r.clipped, r.parts[0].clipped, r.parts[1].clipped), (1, 1, 0));
+    assert!(r.nearest_drawn.is_some_and(|n| n >= t.near_eye), "{:?}", r.nearest_drawn);
 }
 
 #[test]
@@ -291,7 +286,6 @@ fn follow_height_zero_keeps_the_body_on_the_sims_feet() {
     let mut nodes = pose_nodes();
     let before = nodes.clone();
     let posed = pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [true, true], &t).unwrap();
-    assert_eq!(posed.drop, 0.0);
     assert!((posed.moved.point(before[L_ANKLE].position)[2] - before[L_ANKLE].position[2]).abs() < 1e-6, "the foot keeps its height");
 }
 
@@ -314,7 +308,7 @@ fn the_report_names_each_nodes_part_fold_and_positions_and_bounds_the_skin() {
     let a = anchor();
     pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &a, [true, true], &OwnBody::default()).unwrap();
     let mut r = Report { outcome: "drawn", ..Report::default() };
-    describe(&mut r, &rig, &unit, &nodes, &a.head, a.heading);
+    describe(&mut r, &rig, &unit, &nodes, &a.head, a.heading, OwnBody::default().near_eye, &[]);
     assert_eq!(r.nodes.len(), SKELETON.len());
     assert_eq!((r.nodes[HEAD].part, r.nodes[HEAD].folded), (Some(BodyPart::Head), true));
     assert_eq!((r.nodes[PELVIS].part, r.nodes[PELVIS].folded, r.nodes[PELVIS].parent), (Some(BodyPart::Torso), false, None));
@@ -412,7 +406,7 @@ fn the_report_names_each_parts_region_and_bounds_it_in_eye_space() {
     let a = anchor();
     pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &a, [true, true], &OwnBody::default()).unwrap();
     let mut r = Report { outcome: "drawn", ..Report::default() };
-    describe(&mut r, &rig, &unit, &nodes, &a.head, a.heading);
+    describe(&mut r, &rig, &unit, &nodes, &a.head, a.heading, OwnBody::default().near_eye, &[]);
     let legs = &r.parts[0];
     assert_eq!((legs.region.as_str(), legs.permutation.as_str(), legs.folded, legs.drawn, legs.vertices), ("body", "base", false, false, 5));
     let (lo, hi) = (legs.eye_min.unwrap(), legs.eye_max.unwrap());
@@ -487,19 +481,18 @@ fn a_vertex_mostly_on_the_head_neck_or_arms_outside_an_arm_part_is_dropped() {
     assert!(!rig.arm_part(0, 0) && !rig.arm_part(1, 0) && !rig.arm_part(5, 0));
 }
 
-/// Only vertices that draw decide the drop: the head's skin, folded onto
+/// Only vertices that draw are the nearest: the head's skin, folded onto
 /// the neck joint (this skin shares none with the chest, so no collar),
-/// sits within `near_eye` of the eye, and the body is not lowered for it.
-/// `vr.body`'s `nearest_drawn` skips it too.
+/// sits within `near_eye` of the eye, and neither the pose's `nearest`
+/// nor `vr.body`'s `nearest_drawn` is it.
 #[test]
-fn the_skin_of_folded_nodes_does_not_lower_the_body() {
+fn the_skin_of_folded_nodes_is_not_the_nearest_drawn() {
     let one = |i: usize| -> (V, [u16; 4], [f32; 4]) { (SKELETON[i].2, [i as u16, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]) };
     let rig = rig_with(vec![one(PELVIS), one(L_ANKLE), one(HEAD)]);
     assert_eq!(rig.collar, None);
     let t = OwnBody { eye_above: 0.03, eye_forward: 0.0, ..OwnBody::default() };
     let mut nodes = pose_nodes();
     let posed = pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [true, true], &t).unwrap();
-    assert_eq!(posed.drop, 0.0, "nearest {}", posed.nearest);
     assert!(posed.nearest > t.near_eye);
     let eye = anchor().head.position;
     assert!(length(sub(nodes[HEAD].position, eye)) < t.near_eye, "the folded head is near the eye");
@@ -508,7 +501,7 @@ fn the_skin_of_folded_nodes_does_not_lower_the_body() {
     with_parts.add_part(&inverse, 0, 0, [one(PELVIS), one(L_ANKLE), one(HEAD)]);
     with_parts.sections = vec!["body/base/4".into()];
     let mut report = Report::default();
-    describe(&mut report, &with_parts, &pose_nodes(), &nodes, &anchor().head, anchor().heading);
+    describe(&mut report, &with_parts, &pose_nodes(), &nodes, &anchor().head, anchor().heading, t.near_eye, &[]);
     assert!((report.nearest_drawn.unwrap() - posed.nearest).abs() < 1e-5, "{:?} {}", report.nearest_drawn, posed.nearest);
     assert_eq!(report.parts[0].vertices, 2, "the head's vertex is not drawn");
 }
@@ -527,7 +520,7 @@ fn looking_down(down: f32) -> BodyAnchor {
 /// always behind the eye along the view.
 #[test]
 fn the_body_hangs_upright_from_the_neck_the_head_pivots_on() {
-    // A skin far below the eye: no drop.
+    // A skin far below the eye.
     let mut rig = rig_with(vec![(SKELETON[L_ANKLE].2, [L_ANKLE as u16, 0, 0, 0], [1.0, 0.0, 0.0, 0.0])]);
     rig.eye_from_neck = Some([0.03, 0.036]);
     let t = OwnBody::default();
@@ -544,7 +537,6 @@ fn the_body_hangs_upright_from_the_neck_the_head_pivots_on() {
         let mut nodes = pose_nodes();
         let before = nodes.clone();
         let posed = pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &a, [true, true], &t).unwrap();
-        assert_eq!(posed.drop, 0.0);
         assert!(near(posed.pivot, pivot, 1e-6));
         assert!(near(posed.moved.point(before[NECK].position), pivot, 1e-5), "{down}: the neck on the pivot");
         assert!(near(posed.moved.up, [0.0, 0.0, 1.0], 1e-6) && near(posed.moved.forward, [0.0, 1.0, 0.0], 1e-6), "{down}: upright, facing the heading");
@@ -605,7 +597,7 @@ fn the_report_gives_the_pivot_and_the_sternum_in_eye_space() {
         let mut nodes = pose_nodes();
         let posed = pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &a, [true, true], &OwnBody::default()).unwrap();
         let mut r = Report { neck_pivot: Some(posed.pivot), ..Report::default() };
-        describe(&mut r, &rig, &pose_nodes(), &nodes, &a.head, a.heading);
+        describe(&mut r, &rig, &pose_nodes(), &nodes, &a.head, a.heading, OwnBody::default().near_eye, &[]);
         let p = r.neck_pivot_eye.unwrap();
         assert!(near(p, [-0.03, 0.0, -0.036], 1e-5), "{down}: the pivot in eye space {p:?}");
         // The chest vertex, 4 cm ahead of the neck, not the belly's 6 cm

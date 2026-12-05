@@ -22,6 +22,10 @@ pub(super) struct Drawn {
     /// The parts (section, part) folded away whole: the helmet and the
     /// third-person arms the IK arms replace. The walk skips them.
     pub folded_parts: Vec<(u16, u8)>,
+    /// The parts the near clip cut, each with the cells (one triangle a
+    /// subpart, `native_first_person_load`) it keeps: the walk draws
+    /// those alone (`BodyRig::near_clip`).
+    pub clips: Vec<native_render::hand_pose::body::Clip>,
 }
 
 /// The body model the newest extract wanted and the set had not loaded:
@@ -250,15 +254,17 @@ fn pose_body(
         Err(why) => {
             report.outcome = "not_posed";
             report.detail = Some(format!("{why:?}"));
-            hand_pose::body::describe(report, rig, &unit, &unit, &anchor.head, anchor.heading);
+            hand_pose::body::describe(report, rig, &unit, &unit, &anchor.head, anchor.heading, t.near_eye, &[]);
             crate::gap::once(format_args!("own body: model {model:#x} not posed: {why:?}"));
             return Ok(None);
         }
     };
-    report.drop = Some(posed.drop);
     report.nearest = Some(posed.nearest);
     report.moved = Some(posed.moved);
-    hand_pose::body::describe(report, rig, &unit, &nodes, &anchor.head, anchor.heading);
+    // The near clip: the triangles that reach within `near_eye` of the
+    // eye are not drawn; the body stays where the pivot hangs it.
+    let clips = rig.near_clip(&nodes, anchor.head.position, t.near_eye);
+    hand_pose::body::describe(report, rig, &unit, &nodes, &anchor.head, anchor.heading, t.near_eye, &clips);
     if !write_row(scratch, &row, owner, index)? {
         report.outcome = "no_row_left";
         return Ok(None);
@@ -270,7 +276,7 @@ fn pose_body(
     report.outcome = "drawn";
     DRAWN.store(model, Ordering::Relaxed);
     let folded_parts = rig.folded_parts(&nodes);
-    Ok(Some(Drawn { model, index, moved: posed.moved, nodes, folded_parts }))
+    Ok(Some(Drawn { model, index, moved: posed.moved, nodes, folded_parts, clips }))
 }
 
 #[cfg(test)]

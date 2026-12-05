@@ -40,7 +40,7 @@ pub fn from_report(r: native_render::hand_pose::body::Report) -> VrBodyReply {
         neck_pivot_eye: r.neck_pivot_eye,
         sternum_eye: r.sternum_eye,
         sternum_angle: r.sternum_angle,
-        drop: r.drop,
+        clipped: r.clipped,
         nearest: r.nearest,
         nearest_drawn: r.nearest_drawn,
         moved: r.moved.as_ref().map(crate::vr_rig::wire_frame),
@@ -77,6 +77,7 @@ pub fn from_report(r: native_render::hand_pose::body::Report) -> VrBodyReply {
                 eye_min: p.eye_min,
                 eye_max: p.eye_max,
                 vertices: p.vertices,
+                clipped: p.clipped,
             })
             .collect(),
         load: r.load.map(|l| VrBodyLoad {
@@ -118,7 +119,7 @@ mod tests {
             model_nodes: Some(51),
             rig_nodes: 51,
             unit_nodes: Some(51),
-            drop: Some(0.01),
+            clipped: 12,
             nodes: vec![
                 ReportNode { part: Some(BodyPart::Arm { left: true }), parent: Some(3), folded: true, unit: [1.0, 2.0, 3.0], unit_scale: 1.0, drawn: [4.0, 5.0, 6.0] },
                 ReportNode { part: None, parent: None, folded: false, unit: [0.0; 3], unit_scale: 0.0, drawn: [0.0; 3] },
@@ -139,6 +140,7 @@ mod tests {
                 eye_min: Some([-0.1, -0.2, -0.6]),
                 eye_max: Some([0.3, 0.2, -0.2]),
                 vertices: 672,
+                clipped: 4,
             }],
             load: Some(ModelLoad {
                 asked: true,
@@ -172,12 +174,13 @@ mod tests {
                 eye_min: Some([-0.1, -0.2, -0.6]),
                 eye_max: Some([0.3, 0.2, -0.2]),
                 vertices: 672,
+                clipped: 4,
             }]
         );
         let json = serde_json::to_value(&r).unwrap();
         assert_eq!(json["nodes"][0]["part"], "left_arm");
         assert_eq!((json["parts"][0]["region"].as_str(), json["parts"][0]["drawn"].as_bool()), (Some("legs"), Some(true)));
-        assert_eq!(json["drop"], serde_json::json!(0.01f32));
+        assert_eq!((json["clipped"].as_u64(), json["parts"][0]["clipped"].as_u64()), (Some(12), Some(4)));
         let load = r.load.unwrap();
         assert_eq!((load.asked, load.tried, load.sends, load.loaded, load.pending), (true, true, 2, false, false));
         assert_eq!((load.failed.as_deref(), load.worker, load.phase.as_str()), (Some("no such mode tag"), true, "lane"));

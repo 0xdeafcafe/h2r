@@ -443,6 +443,11 @@ fn extract(
         if own.is_some() {
             body_parts.push((key.section, key.part));
         }
+        // The own body's parts draw their cells (one triangle a subpart,
+        // `native_first_person_load::BodyDrops`) the near clip keeps, and
+        // the whole part when it cut none: never a record's own choice.
+        let clip = own.and_then(|o| o.clips.iter().find(|c| c.section == key.section && c.part == key.part))
+            .map(|c| frame_scene::Subparts::of(0, c.count, c.visible.iter().copied()));
         let section = parts.get(&model).and_then(|sections| sections.get(usize::from(key.section)))
             .ok_or(Refusal::ObjectModel(ObjectModelRefusal::FirstPersonItems))?;
         let mut rows = object_nodes::node_rows(&mem, address)
@@ -458,7 +463,9 @@ fn extract(
                     record: part.record.into(),
                 })
             })?;
+            let subparts = if own.is_some() { clip.clone() } else { subparts };
             let emissions = match &subparts {
+                _ if own.is_some() => None,
                 Some(chosen) => Some(
                     object_walk::mounted_emissions(chosen, &section.subparts, flags.contains(frame_scene::PartFlags::STRIP))
                         .map_err(|_| Refusal::Layout)?,
@@ -488,6 +495,7 @@ fn extract(
             // toggle's rows and clip (`View::aux_depth`), and layer 3's
             // parts take them too (`native_first_person_glue`), so layer
             // 3's `Equal` test meets layer 1's depth.
+            let subparts = if own.is_some() { clip.clone() } else { subparts };
             let level = if layer == SORTED_LAYER { 0 } else { u8::try_from(part.level).map_err(|_| Refusal::Layout)? };
             candidates.push(Candidate { layer, handle, model, key, level, lighting, flags, subparts, rows: rows.clone() });
         }

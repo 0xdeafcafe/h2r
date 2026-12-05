@@ -191,16 +191,14 @@ arm_ik:
 # head pivots on, the eyes eye_forward (0.0295 is 9 cm) forward of it and
 # eye_above (0.0361 is 11 cm) above it in the head's frame when the model's
 # head skin does not give them (follow_height of the height difference
-# taken), its head and the IK's arms folded away, and lowered (at most
-# max_drop) until no vertex of its skin is within near_eye (0.066 is
-# 0.2 m) of the eye.
+# taken), its head and the IK's arms folded away, and no triangle with a
+# vertex within near_eye (0.066 is 0.2 m) of the eye drawn.
 own_body:
   enabled: false
   eye_forward: 0.0295
   eye_above: 0.0361
   follow_height: 1.0
   near_eye: 0.066
-  max_drop: 0.05
 # Throwing a carried Grunt. Unlike the rest of this item these change the
 # simulation (where the body goes), so peers in one match share one package.
 # cap_mps: the fastest a throw leaves the hand; gain and spin_gain scale the

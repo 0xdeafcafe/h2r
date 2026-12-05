@@ -1432,12 +1432,13 @@ by default (`own_body.enabled: false` in `content/vr/tuning.vr.yaml`).
 ```text
 unit's render model (hlmt +4) + unit's world nodes (body +0x116)
   -> first-person row: over retail's look-down row, else after the rows
-  -> place: neck under and behind the eye, turned to the body heading
+  -> place: neck on the pivot the headset's head turns on, upright,
+     turned to the body heading
   -> fold: head + neck onto the collar, each IK arm onto its shoulder
-  -> skin the rig's vertices; lower the body the least that keeps
-     every vertex near_eye from the eye (at most max_drop, else no body)
+  -> near clip: the triangles with a vertex within near_eye of the eye
   -> private pose -> palette -> the object's permutation of each region
-  -> the walk skips the folded parts (helmet, arms) -> first-person view
+  -> the walk skips the folded parts (helmet, arms) and draws each
+     part's unclipped triangles -> first-person view
 ```
 
 | Piece | Rule |
@@ -1452,7 +1453,7 @@ unit's render model (hlmt +4) + unit's world nodes (body +0x116)
 | Folded | The head (and all under it) and the neck; each arm on a side the first-person arms draw (`Placement::arm_drawn`). A folded node has no axes and scale 0 (`body::pose`). The head and neck sit on the collar (`BodyRig::collar_of`): of the skin vertices they share with the torso, the mean place in the frame of the torso node most hang on (the Chief's `spine1`), or, for a model whose neck shares no skin with the chest (the Chief's), the mean of the chest's vertices in triangles that touch the neck (`BodyRig::seam_collar`). An arm sits on its upper arm's joint. Skin a folded node shares with a drawn node tapers to that point; skin of folded nodes alone collapses to it. |
 | Hidden parts | A part more than half of whose skin weight hangs on folded nodes (`BodyRig::folded_parts`: the helmet, the head, the third-person arms and the straps that join them to the chest) is not drawn: the walk skips it (`Drawn::folded_parts`). The torso, the belt and the legs draw. |
 | Dropped triangles | The set loads a body model's parts without every triangle with a vertex more than half on the head and neck, or, outside the arms' own parts (`BodyRig::arm_part`), on them and the arms (`BodyRig::drops`, `native_first_person_load::BodyDrops`): such a vertex would sit on a folded node with no axes and shade black, and the neck's ring drew as a dark funnel into the collar. The set loads a body model only as the own body. A strip part's subparts drawn as a list by a record without bit 9 keep their indices. |
-| Clear of the eye | The rig's skin, skinned by the posed nodes as the palette skins it, decides a drop: the least lowering that keeps every vertex at least `near_eye` (0.066, 0.2 m) from the eye (`body::clearance`). Over `max_drop` the body is not drawn that frame (a gap, logged once). Only vertices that draw count, here and in `vr.body`'s `nearest_drawn` (the nearest vertex of the parts drawn). |
+| Near clip | The body is never moved for the eye: the pivot fixes where it hangs. The set loads each body part's triangles one subpart each (`native_first_person_load::BodyDrops::set_cells`, `BodyRig::set_cells`), in place of the part's own subparts, and draws a strip part's triangles as decoded. Each extract skins each drawn part's section vertices with the posed nodes and keeps the triangles none of whose vertices is within `near_eye` (0.066, 0.2 m) of the eye (`BodyRig::near_clip`); the walk draws those alone (`Subparts` over the cells, for the part's layer 3 and its items), the whole part when it cut none, and never a record's own subpart choice. A part of more than 65535 triangles is not clipped. `vr.body` counts the cut triangles (`clipped`, per part too), and its `nearest_drawn` is the nearest drawn vertex outside `near_eye`. |
 | Draw | Its rows are the world's: the gun's `X` does not move them (`placement_of`), and it blends in world space as the third-person object does. |
 | Failure | A body that does not pose writes nothing. A first-person extract that fails with a body drawn and no model missing refuses that body for the load (`own_body::refuse_drawn`, a gap): the next frames draw the arms and gun without it. |
 | Off | `own_body.enabled: false`: retail's look-down row, if any, is hidden during placement. A Halo 1 player's model has Halo 1 shaders, which the first-person pass does not draw. |
@@ -1469,8 +1470,8 @@ The tests are `hand_pose::body::tests` (the node names and inherited
 parts, the skin in rest frames, the neck pivot under the turned head
 and the body hung upright from it facing the heading, the eye's offset
 from the head skin, the folds onto the neck and shoulders, shared skin
-tapering with no spike, the drop that clears the eye and its `max_drop`,
-`clearance`, `follow_height`, a body with no neck, the collar and the
+tapering with no spike, the near clip's cut triangles with nothing
+moved, `follow_height`, a body with no neck, the collar and the
 head folded onto it, the parts folded away, the vertices dropped with
 their triangles, the folded skin left out of the clearance, each part's
 region and eye-space bounds, the pivot and sternum in eye space),
@@ -1485,7 +1486,8 @@ and, with the disc, `native_first_person_load::body_tests`
 the `fp_body` rigs; `the_third_person_bipeds_draw_their_torso_belt_and_legs_and_fold_their_head_and_arms`:
 the Chief's and the Arbiter's bipeds, each part's region, fold and
 eye-space bounds printed, the helmet, head and arms folded, the torso and
-legs drawn below the eye, the eye cleared and the feet reached; posed for
+legs drawn below the eye and the feet reached, the vertices the near
+clip cuts printed by node, region and eye-space place; posed for
 a head level and 60 and 80 degrees down, the neck pivot lies behind the
 eye along the view and no drawn vertex comes within 0.15 m, and at 60 and
 80 the nearest drawn torso vertex is the chest's front; no drawn triangle
