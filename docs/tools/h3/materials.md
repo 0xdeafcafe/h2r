@@ -32,17 +32,18 @@ Sampler `s<n>` is texture fetch constant `tf<n>`; a pixel shader's bool `b<n>` a
 
 ## The stored material
 
-A level `rmsh` or `rmtr` a native family covers is stored under its own key of group `rmsh` (`tags::h3_shader`), a fixed 0x120-byte root naming the converted maps: up to three layers of base, detail and bump map, and the terrain's blend map. Every other material stays a copy of Halo 2's `shaders\invalid` under a `shad` key, named in the import's errors with the category that refused it.
+A level `rmsh` or `rmtr` a native family covers is stored under its own key of group `rmsh` (`tags::h3_shader`), a fixed 0x170-byte root naming the converted maps: up to three layers of base, detail and bump map, the terrain's blend map, and a standard material's self-illumination. Every other material stays a copy of Halo 2's `shaders\invalid` under a `shad` key, named in the import's errors with the category that refused it.
 
 | Offset | Field | From |
 |---|---|---|
 | `0x00` | `u16` family (1 standard, 2 terrain) | group and picks (`h3convert::shader::family_for`) |
-| `0x02` | `u16` flags: bit `i` layer `i` draws its bump map, bit `4 + i` layer `i` drawn; the layers run to the last drawn | `bump_mapping`, `material_<i>` |
+| `0x02` | `u16` flags: bit `i` layer `i` draws its bump map, bit `4 + i` layer `i` drawn (the layers run to the last drawn), bit 8 self-illuminated, bit 9 `illum_detail` | `bump_mapping`, `material_<i>`, `self_illumination` |
 | `0x04` | `i32` lightmap page, -1 none | the key's chart |
 | `0x08` | `albedo_color` (terrain: `global_albedo_tint.x` in red, green, blue; 1 in alpha), 4 `f32` | `postprocess[0].float_constants` by the template's names |
 | `0x18` | blend map transform (scale x, y, offset x, y) | `blend_map`'s transform constant |
 | `0x28` | `u64` blend map key, 0 none | `blend_map` |
 | `0x30 + 0x50 i` | layer `i`: base, detail, bump transforms (3 x 16 bytes); base, detail, bump keys (3 x `u64`); `diffuse_coefficient` | standard: `base_map`, `detail_map`, `bump_map`; terrain: `base_map_m_<i>`, `detail_map_m_<i>`, `bump_map_m_<i>`, `diffuse_coefficient_m_<i>` |
+| `0x120` | self-illumination: colour (4 `f32`), map and detail map transforms, their keys (2 x `u64`), intensity | `self_illum_color`, `self_illum_map`, `self_illum_detail_map`, `self_illum_intensity` |
 
 A key is FNV-1a 64 of the lower-cased bitmap path (`tags::h3_shader::map_key`), from `postprocess[0].textures`. A material's key is its path plus `@page<p>` or `@vertex` (`h3convert::shader::Chart`): one slot per chart ([lighting.md](lighting.md), "Draw to chart"). The level step (`halo3_shader`) finds the `rmsh` or `rmtr` by name (`h3convert::shader::find`) and writes the root. A built map carries no Halo 3 bitmap.
 
@@ -65,7 +66,7 @@ A map the pack cannot read (cube, array, interleaved, no pixels) is named in the
 
 ## The standard family
 
-Picks drawn (`h3convert::shader::STANDARD`): `albedo=default`, `bump_mapping=standard`, `off` or `detail`, `alpha_test=none`, `self_illumination=off`, `blend_mode=opaque`, `parallax=off`, `simple` or `interpolated`; any `specular_mask`, `material_model`, `environment_mapping`. `bump_mapping=detail` draws its `bump_map` alone and parallax draws flat (`APPROXIMATED`, named in the import's losses). It covers the commonest set (27 level materials) and the other level sets with these picks.
+Picks drawn (`h3convert::shader::STANDARD`): `albedo=default`, `bump_mapping=standard`, `off` or `detail`, `alpha_test=none`, `self_illumination=off`, `simple` or `illum_detail`, `blend_mode=opaque`, `parallax=off`, `simple` or `interpolated`; any `specular_mask`, `material_model`, `environment_mapping`. `bump_mapping=detail` draws its `bump_map` alone and parallax draws flat (`APPROXIMATED`, named in the import's losses). It covers the commonest set (27 level materials) and the other level sets with these picks.
 
 One forward pass a material (`native_render::h3::STANDARD`, CPU reference `h3::reference::shade`):
 
@@ -103,6 +104,19 @@ A surface can draw near black in this family and be right: `guardian_outside_pan
 | Per-vertex SH | the bundle's mean lit texel ([lighting.md](lighting.md), "Draw to chart") |
 
 Culling is off, depth writes `LessEqual`, as Halo 1's world families.
+
+### Self-illumination
+
+static_per_pixel of the self-illuminated sets (`disc_the_level_rmsh_variants_and_rmhg_pixel_shaders_disassemble`; sets 15 `simple` and 58 `illum_detail` alone, the same arm in 10, 41, 82, 86) adds a glow to the lit colour before the fog interpolators and the exposure:
+
+```text
+glow  = tfetch(self_illum_map, uv * self_illum_map_xform)                         tf0
+        * tfetch(self_illum_detail_map, ...) * 4.59479                            illum_detail only (c254.y)
+        * self_illum_color * self_illum_intensity.x * g_alt_exposure.x            c234, c98, c12
+out   = sqrt(max((diffuse + glow) * exposure, 0))
+```
+
+The standard family draws one layer, so the glow's two maps take layer 1's base and detail slots of the batch (`h3::world::batch_uniform`); CPU reference `h3::reference::self_illumination`. `g_alt_exposure` is the camera's and is not read: **S**, 1 (`ALT_EXPOSURE`).
 
 ## The terrain family
 
@@ -146,7 +160,7 @@ Where every weight is 0 the family draws black and lights the interpolated norma
 | Two-lobe Phong, Fresnel, area specular | `rmsh` (56 level), `rmtr` diffuse_plus_specular | static_per_pixel |
 | Dynamic cube maps, blend, roughness LOD | `rmsh` dynamic (53) | static_per_pixel |
 | Simple lights loop | every lit family | static_per_pixel, dynamic_light |
-| Self-illumination, parallax, alpha test, pre-multiplied blend | `rmsh` (about a sixth of the level) | matching option sets |
+| Parallax, alpha test, pre-multiplied blend | `rmsh` | matching option sets |
 | Morph blend of up to three materials | `rmtr` | albedo, static_per_pixel |
 | Additive halogram with edge fade | `rmhg` (1 on the level) | albedo, static entry points |
 | Decal with alpha blend | `rmd ` | `default` |
@@ -168,3 +182,4 @@ Rolled up in [import.md](import.md), "What's left".
 - Exposure (**S**): retail's `g_exposure` comes from the camera's auto exposure, whose settings are not read; `auto_exposure` stands for it with one value a level. The output's `sqrt` follows `ldr_gamma2` into Halo 2's frame.
 - `disc_guardian_renders_through_the_standard_family` writes `diagnostics.txt` beside its pictures: each native material's family, `albedo_color`, blend map and layers (coefficient, bump, transforms), each map's curve and mean texel before and after it, the bundle's mean light, the exposure, the pack's size and the coverage by triangle area per option set.
 - Culling: Halo 3's cull mode per material is not read.
+- `g_alt_exposure` (**S**): the self-illumination's exposure, set by the camera, taken as 1.

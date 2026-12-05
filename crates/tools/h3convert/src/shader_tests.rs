@@ -43,7 +43,7 @@ fn the_standard_family_covers_the_commonest_level_set_and_names_what_it_refuses(
     for (c, o) in [
         ("albedo", "two_detail"),
         ("alpha_test", "simple"),
-        ("self_illumination", "simple"),
+        ("self_illumination", "multilayer_additive"),
         ("blend_mode", "alpha_blend"),
     ] {
         assert_eq!(family(&picks(&[(c, o)])), Err(format!("{c}={o}")));
@@ -107,6 +107,36 @@ fn a_stored_material_takes_the_postprocess_values_by_name() {
     // No values: the defaults (identity transforms, white, coefficient 1).
     let bare = stored(Family::Standard, &picks(&[]), &Params::default(), Chart::None);
     assert_eq!(bare.shader, Halo3Shader { layers: vec![Layer { bump: true, ..Default::default() }], ..Default::default() });
+}
+
+#[test]
+fn a_stored_self_illumination_names_its_maps_and_values() {
+    let params = Params {
+        floats: vec![
+            ("self_illum_color".into(), [1.0, 0.5, 0.25, 1.0]),
+            ("self_illum_intensity".into(), [3.0, 0.0, 0.0, 0.0]),
+            ("self_illum_map_xform".into(), [2.0, 2.0, 0.0, 0.0]),
+        ],
+        textures: vec![
+            ("base_map".into(), Some("a\\base".into()), None),
+            ("self_illum_map".into(), Some("a\\glow".into()), Some(2)),
+            ("self_illum_detail_map".into(), Some("a\\glow_detail".into()), None),
+        ],
+    };
+    assert_eq!(family_for(RMSH, &picks(&[("self_illumination", "simple")])), Ok(Family::Standard));
+    assert_eq!(family_for(RMSH, &picks(&[("self_illumination", "illum_detail")])), Ok(Family::Standard));
+    let simple = stored(Family::Standard, &picks(&[("self_illumination", "simple")]), &params, Chart::None);
+    let s = simple.shader.self_illum.clone().expect("self-illuminated");
+    assert!(!s.detail);
+    assert_eq!((s.color, s.intensity, s.transforms[0]), ([1.0, 0.5, 0.25, 1.0], 3.0, [2.0, 2.0, 0.0, 0.0]));
+    assert_eq!(s.maps, [Some(tags::h3_shader::map_key("a\\glow")), None], "simple reads no detail map");
+    assert_eq!(simple.bitmaps.last().map(String::as_str), Some("a\\glow"));
+    let detail = stored(Family::Standard, &picks(&[("self_illumination", "illum_detail")]), &params, Chart::None);
+    assert!(detail.shader.self_illum.as_ref().is_some_and(|s| s.detail && s.maps[1].is_some()));
+    // The bitmaps follow map_keys, the self-illumination's last.
+    let keys: Vec<u64> = detail.shader.map_keys().collect();
+    assert_eq!(keys, detail.bitmaps.iter().map(|p| tags::h3_shader::map_key(p)).collect::<Vec<_>>());
+    assert_eq!(stored(Family::Standard, &picks(&[]), &params, Chart::None).shader.self_illum, None);
 }
 
 fn terrain_picks(materials: [&str; 4]) -> Picks {

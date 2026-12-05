@@ -24,6 +24,7 @@
 //! | `0x18` | the blend map's transform: scale x, y, offset x, y |
 //! | `0x28` | `u64` key of the blend map, 0 for none |
 //! | `0x30 + 0x50 i` | layer `i`: the base, detail and bump transforms (3 x 16 bytes), the base, detail and bump keys (3 x `u64`, [`map_key`], 0 for none), `diffuse_coefficient` (`f32`), 4 zero bytes |
+//! | `0x120` | self-illumination (flag bit 8; bit 9 `illum_detail`): `self_illum_color` (4 `f32`), the map's and the detail map's transforms, their keys (2 x `u64`), `self_illum_intensity` (`f32`), 12 zero bytes |
 //!
 //! Everything little-endian.
 
@@ -32,11 +33,12 @@ use map::FourCC;
 /// The group of a stored Halo 3 shader.
 pub const GROUP: FourCC = FourCC(*b"rmsh");
 /// The root's size.
-pub const ROOT: usize = 0x120;
+pub const ROOT: usize = 0x170;
 /// The most layers a material has.
 pub const LAYERS: usize = 3;
 const LAYER: usize = 0x30;
 const LAYER_SIZE: usize = 0x50;
+const SELF_ILLUM: usize = 0x120;
 
 /// The key of the Halo 3 bitmap at `path` (its Halo 3 tag path, no
 /// `halo3\` prefix): FNV-1a, 64 bits, over the lower-cased path; never 0.
@@ -108,6 +110,27 @@ impl Default for Layer {
     }
 }
 
+/// A standard material's self-illumination: the map times the colour
+/// times the intensity, `illum_detail` also times the detail map (times
+/// the detail multiplier), added to the lit colour.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SelfIllum {
+    /// `self_illumination=illum_detail`: the detail map is read.
+    pub detail: bool,
+    /// The self-illumination map's and detail map's keys ([`map_key`]).
+    pub maps: [Option<u64>; 2],
+    /// Their transforms: scale x, y, offset x, y.
+    pub transforms: [[f32; 4]; 2],
+    pub color: [f32; 4],
+    pub intensity: f32,
+}
+
+impl Default for SelfIllum {
+    fn default() -> Self {
+        Self { detail: false, maps: [None; 2], transforms: [[1.0, 1.0, 0.0, 0.0]; 2], color: [1.0; 4], intensity: 1.0 }
+    }
+}
+
 /// A stored Halo 3 shader's fields.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Halo3Shader {
@@ -122,6 +145,8 @@ pub struct Halo3Shader {
     /// The terrain's blend map key and transform.
     pub blend: Option<u64>,
     pub blend_transform: [f32; 4],
+    /// The standard family's self-illumination.
+    pub self_illum: Option<SelfIllum>,
 }
 
 impl Default for Halo3Shader {
@@ -133,6 +158,7 @@ impl Default for Halo3Shader {
             layers: vec![Layer::default()],
             blend: None,
             blend_transform: [1.0, 1.0, 0.0, 0.0],
+            self_illum: None,
         }
     }
 }
@@ -183,6 +209,13 @@ impl Halo3Shader {
             layers,
             blend: key_at(b, 0x28),
             blend_transform: vec4_at(b, 0x18),
+            self_illum: (flags & 1 << 8 != 0).then(|| SelfIllum {
+                detail: flags & 1 << 9 != 0,
+                color: vec4_at(b, SELF_ILLUM),
+                transforms: [vec4_at(b, SELF_ILLUM + 0x10), vec4_at(b, SELF_ILLUM + 0x20)],
+                maps: [key_at(b, SELF_ILLUM + 0x30), key_at(b, SELF_ILLUM + 0x38)],
+                intensity: f32_at(b, SELF_ILLUM + 0x40),
+            }),
         })
     }
 
@@ -197,6 +230,12 @@ impl Halo3Shader {
             }
             if l.bump {
                 flags |= 1 << i;
+            }
+        }
+        if let Some(s) = &self.self_illum {
+            flags |= 1 << 8;
+            if s.detail {
+                flags |= 1 << 9;
             }
         }
         b[2..4].copy_from_slice(&flags.to_le_bytes());
@@ -220,12 +259,25 @@ impl Halo3Shader {
             }
             b[at + 0x48..at + 0x4c].copy_from_slice(&l.diffuse_coefficient.to_le_bytes());
         }
+        if let Some(s) = &self.self_illum {
+            put(&mut b, SELF_ILLUM, s.color);
+            put(&mut b, SELF_ILLUM + 0x10, s.transforms[0]);
+            put(&mut b, SELF_ILLUM + 0x20, s.transforms[1]);
+            for (k, m) in s.maps.iter().enumerate() {
+                b[SELF_ILLUM + 0x30 + 8 * k..SELF_ILLUM + 0x38 + 8 * k].copy_from_slice(&m.unwrap_or(0).to_le_bytes());
+            }
+            b[SELF_ILLUM + 0x40..SELF_ILLUM + 0x44].copy_from_slice(&s.intensity.to_le_bytes());
+        }
         b
     }
 
-    /// Every map key the material names: the blend map, then each layer's.
+    /// Every map key the material names: the blend map, each layer's, then
+    /// the self-illumination's.
     pub fn map_keys(&self) -> impl Iterator<Item = u64> + '_ {
-        self.blend.into_iter().chain(self.layers.iter().flat_map(|l| l.maps.into_iter().flatten()))
+        self.blend
+            .into_iter()
+            .chain(self.layers.iter().flat_map(|l| l.maps.into_iter().flatten()))
+            .chain(self.self_illum.iter().flat_map(|s| s.maps.into_iter().flatten()))
     }
 }
 
@@ -283,6 +335,26 @@ mod tests {
         let mut tail = t;
         tail.layers[2] = Layer { drawn: false, ..Default::default() };
         assert_eq!(Halo3Shader::parse(&tail.to_bytes()).unwrap().layers.len(), 2);
+    }
+
+    #[test]
+    fn a_self_illumination_reads_back() {
+        for detail in [false, true] {
+            let s = Halo3Shader {
+                self_illum: Some(SelfIllum {
+                    detail,
+                    maps: [Some(40), detail.then_some(41)],
+                    transforms: [[2.0, 2.0, 0.0, 0.5], [8.0, 8.0, 0.25, 0.0]],
+                    color: [1.0, 0.5, 0.25, 1.0],
+                    intensity: 3.0,
+                }),
+                ..Default::default()
+            };
+            let back = Halo3Shader::parse(&s.to_bytes()).unwrap();
+            assert_eq!(back, s);
+            assert_eq!(back.map_keys().collect::<Vec<_>>(), if detail { vec![40, 41] } else { vec![40] });
+        }
+        assert_eq!(Halo3Shader::parse(&Halo3Shader::default().to_bytes()).unwrap().self_illum, None);
     }
 
     #[test]

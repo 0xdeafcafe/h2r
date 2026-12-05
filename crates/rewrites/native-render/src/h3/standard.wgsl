@@ -24,6 +24,12 @@ struct Batch {
     bump: vec4<f32>,
     base_curve: vec4<f32>,
     detail_curve: vec4<f32>,
+    // A standard material's self-illumination (its maps in layer 1's
+    // slots, `h3::world::batch_uniform`): self_illum_color; x the
+    // intensity, y the detail multiplier (1 for `simple`), z 1 when it
+    // draws, w g_alt_exposure.x.
+    illum_color: vec4<f32>,
+    illum: vec4<f32>,
 };
 
 @group(1) @binding(0) var<uniform> batch: Batch;
@@ -163,6 +169,9 @@ fn fs_main(v: V) -> Out {
         n,
     );
     let diffuse = albedo * (e / 3.14159265) * coefficient;
-    let colour = sqrt(max(diffuse * batch.params.x, vec3<f32>(0.0)));
+    // static_per_pixel's self-illumination, added before the exposure
+    // (`h3::reference::self_illumination`); layer 1's samples are its maps.
+    let emit = l1.albedo * batch.illum.y * batch.illum_color.rgb * batch.illum.x * batch.illum.w * batch.illum.z;
+    let colour = sqrt(max((diffuse + emit) * batch.params.x, vec3<f32>(0.0)));
     return Out(vec4<f32>(colour, 1.0), depth);
 }

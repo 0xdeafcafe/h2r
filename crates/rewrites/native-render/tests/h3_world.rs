@@ -12,9 +12,9 @@ use content::lightmap_bundle::{Basis, Bundle, Manifest, Sample, ShLevel, ShPage,
 use content::texture_pack::Curve;
 use map::TagId;
 use native_render::gpu::Image;
-use native_render::h3::reference::{self, Pixel, PixelLayer};
+use native_render::h3::reference::{self, Pixel, PixelLayer, PixelSelfIllum};
 use native_render::h3::world::{H3Look, H3World, mean_texel};
-use tags::h3_shader::{Family, Halo3Shader, Layer};
+use tags::h3_shader::{Family, Halo3Shader, Layer, SelfIllum};
 
 #[test]
 fn h3_world_wgsl_validates() {
@@ -182,7 +182,19 @@ fn expected(shader: &Halo3Shader, light: Sample, maps: &Maps) -> [u8; 3] {
         })
         .collect();
     let blend = (shader.family == Family::Terrain).then(|| unit(get(shader.blend, [255; 4]).0));
+    let self_illum = shader.self_illum.as_ref().map(|s| {
+        let (map, mc) = get(s.maps[0], [255; 4]);
+        let (detail, dc) = get(s.maps[1], [128, 128, 128, 255]);
+        PixelSelfIllum {
+            map: unit(map),
+            detail: s.detail.then(|| unit(detail)),
+            curves: [mc, dc],
+            color: [s.color[0], s.color[1], s.color[2]],
+            intensity: s.intensity,
+        }
+    });
     let p = Pixel {
+        self_illum,
         layers,
         blend,
         frame: [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]],
@@ -296,6 +308,34 @@ fn h3_world_a_terrain_mixes_its_layers_by_the_blend_map() {
 }
 
 #[test]
+fn h3_world_a_self_illuminated_part_adds_its_glow() {
+    // A dim lit part: the glow is most of the colour.
+    let mut m = maps([Curve::Gamma2; 2]);
+    m.insert(60, ([90, 180, 240, 255], Curve::Srgb));
+    m.insert(61, ([150, 120, 128, 255], Curve::Gamma2));
+    let b = bundle(&[SH], 1);
+    let dark = Halo3Shader { page: Some(0), albedo_color: [0.1, 0.1, 0.1, 1.0], layers: vec![standard(false, 1.0, KEYS.map(Some))], ..Default::default() };
+    let Some(plain) = draw(dark.clone(), Some(&b), &m) else { return };
+    let mut seen = vec![plain];
+    for detail in [false, true] {
+        let lit = Halo3Shader {
+            self_illum: Some(SelfIllum {
+                detail,
+                maps: [Some(60), Some(61)],
+                color: [0.9, 0.6, 0.3, 1.0],
+                intensity: 0.4,
+                ..Default::default()
+            }),
+            ..dark.clone()
+        };
+        let Some(got) = draw(lit.clone(), Some(&b), &m) else { return };
+        close(got, expected(&lit, sample(&SH), &m), if detail { "illum_detail" } else { "simple" });
+        seen.push(got);
+    }
+    assert!(seen[1] != seen[0] && seen[2] != seen[1], "the glow adds, the detail map changes it: {seen:?}");
+}
+
+#[test]
 fn h3_world_the_uniform_block_carries_the_material() {
     use native_render::h3::world::batch_uniform;
     let s = Halo3Shader {
@@ -320,11 +360,20 @@ fn h3_world_the_uniform_block_carries_the_material() {
     assert_eq!(&u[52..56], &[1.0, 0.0, 0.0, 0.0], "bump");
     assert_eq!((u[56], u[60]), (2.0, 0.0), "the curves");
     // A bump flag with no bump map bound draws flat; a terrain says so.
-    let flat = batch_uniform(&Halo3Shader { family: Family::Terrain, ..s }, false, 1.0, curves, [false; 3]);
+    let flat = batch_uniform(&Halo3Shader { family: Family::Terrain, ..s.clone() }, false, 1.0, curves, [false; 3]);
     assert_eq!((flat[5], flat[6], flat[52]), (0.0, 1.0, 0.0));
     let mut gap = Halo3Shader { family: Family::Terrain, layers: vec![Layer::default(); 3], ..Default::default() };
     gap.layers[1].drawn = false;
     assert_eq!(batch_uniform(&gap, true, 1.0, curves, [false; 3])[7], 5.0, "layers 0 and 2 drawn");
+    // Self-illumination: its transforms in layer 1's base and detail slots.
+    let glow = Halo3Shader {
+        self_illum: Some(SelfIllum { detail: true, transforms: [[3.0; 4], [5.0; 4]], color: [0.5, 0.25, 0.125, 1.0], intensity: 2.0, ..Default::default() }),
+        ..s.clone()
+    };
+    let g = batch_uniform(&glow, true, 1.0, curves, [false; 3]);
+    assert_eq!((&g[24..28], &g[28..32]), (&[3.0; 4][..], &[5.0; 4][..]));
+    assert_eq!(&g[64..72], &[0.5, 0.25, 0.125, 1.0, 2.0, 4.59479, 1.0, 1.0]);
+    assert_eq!(&u[64..72], &[0.0; 8], "no glow");
 }
 
 #[test]

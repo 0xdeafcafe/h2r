@@ -48,6 +48,33 @@ pub struct Pixel {
     pub light: Sample,
     pub albedo_color: [f32; 3],
     pub exposure: f32,
+    pub self_illum: Option<PixelSelfIllum>,
+}
+
+/// A standard material's self-illumination inputs at a pixel.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PixelSelfIllum {
+    /// The map's and the detail map's texels, as stored, and their curves;
+    /// `simple` reads no detail (`None`).
+    pub map: [f32; 3],
+    pub detail: Option<[f32; 3]>,
+    pub curves: [Curve; 2],
+    pub color: [f32; 3],
+    pub intensity: f32,
+}
+
+/// `g_alt_exposure.x`, the self-illumination's own exposure, before
+/// `g_exposure`: the camera sets it, and it is not read (**S**: 1).
+pub const ALT_EXPOSURE: f32 = 1.0;
+
+/// The self-illumination's colour, linear, before the exposure:
+/// static_per_pixel's `map * (detail * 4.59479) * self_illum_color *
+/// self_illum_intensity * g_alt_exposure.x` (`illum_detail`; `simple`
+/// has no detail).
+pub fn self_illumination(s: &PixelSelfIllum) -> [f32; 3] {
+    let map = degamma(s.map, s.curves[0]);
+    let detail = s.detail.map_or([1.0; 3], |d| degamma(d, s.curves[1]).map(|x| x * DETAIL_MULTIPLIER));
+    std::array::from_fn(|c| map[c] * detail[c] * s.color[c] * s.intensity * ALT_EXPOSURE)
 }
 
 fn normalize(v: [f32; 3]) -> [f32; 3] {
@@ -82,7 +109,8 @@ pub fn weights(layers: &[PixelLayer], blend: Option<[f32; 3]>) -> [f32; 3] {
 /// normals, normalized. static_per_pixel lights it with the SH's diffuse
 /// light at that normal over pi, times the layers' diffuse coefficients
 /// mixed by the same weights (`mad r2.w, w1, diffuse_coefficient_m_1,
-/// w0`), times the exposure, then the gamma-2 encode (`ldr_gamma2`).
+/// w0`), adds the self-illumination ([`self_illumination`]), times the
+/// exposure, then the gamma-2 encode (`ldr_gamma2`).
 pub fn shade(p: &Pixel) -> [f32; 3] {
     let w = weights(&p.layers, p.blend);
     let mut albedo = [0.0f32; 3];
@@ -107,9 +135,10 @@ pub fn shade(p: &Pixel) -> [f32; 3] {
     let n = normalize(n);
     let normal = normalize(std::array::from_fn(|k| t[0] * tg[k] + t[1] * b[k] + t[2] * n[k]));
     let e = p.light.irradiance(normal, &[]);
+    let emit = p.self_illum.as_ref().map_or([0.0; 3], self_illumination);
     std::array::from_fn(|c| {
         let albedo = albedo[c] * DETAIL_MULTIPLIER * p.albedo_color[c];
         let diffuse = albedo * e[c] / std::f32::consts::PI * coefficient;
-        (diffuse * p.exposure).max(0.0).sqrt()
+        ((diffuse + emit[c]) * p.exposure).max(0.0).sqrt()
     })
 }
