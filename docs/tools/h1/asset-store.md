@@ -522,6 +522,10 @@ a multiplayer map is a variant by the dedup rules.
 - No silent fallback to a Halo 2 tag: an unhandled Halo 1 tag is a named
   error, a sandbox row that matches nothing or two tags is a named error,
   a role with no row, alias or `none` is a named error naming role and file.
+  A row whose tag the store lacks is dropped and named in the build's
+  lines; a placed object of its role is then that error, while an entry of
+  the globals' universal weapon or vehicle lists for it leaves the list
+  (`Resolved::list_entry`, `crates/tools/workspace/src/sandbox.rs`).
 - Halo 2's engine everywhere; Halo 1's health model is the one exception.
 - No game data in git: the sandbox files hold role names and tag paths,
   the store is under the data root.

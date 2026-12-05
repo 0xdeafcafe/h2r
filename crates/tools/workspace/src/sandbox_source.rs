@@ -574,7 +574,9 @@ impl<S: TagSource> SandboxSource<S> {
     }
 
     fn object_in(&self, key: &TagKey) -> Result<Swap> {
-        self.object(key)
+        self.resolved
+            .list_entry(&self.target, key)
+            .map_err(|e| invalid(format!("sandbox {}: {e}", self.target)))
     }
 }
 
