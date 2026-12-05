@@ -2289,10 +2289,12 @@ fn the_mixer_half_of_a_render_runs_without_the_guest_lock() {
 /// next `DirectSoundDoWork` applies them.
 #[test]
 fn realtime_output_leaves_completions_to_the_guest_thread() {
-    let (mut w, _status_of, seen) = status_world();
+    let (mut w, status_of, seen) = status_world();
     let stream = stream_of(&mut w, 8);
     for event in 0xc1..=0xc4u32 {
-        let _ = tone_packet(&mut w, stream, 1024, 4096, event);
+        let status = tone_packet(&mut w, stream, 1024, 4096, event);
+        // `StatusAtSignal` only records events it knows the status of.
+        status_of.lock().unwrap().push((event, status));
     }
     let _dpc = w.hle.completion_dpc();
     let probes = Arc::new(std::sync::atomic::AtomicU32::new(0));
@@ -2328,7 +2330,10 @@ fn realtime_output_leaves_completions_to_the_guest_thread() {
     assert!(seen.lock().unwrap().is_empty(), "the output thread applied a completion");
     // The guest's DoWork (the DPC's call) applies what the quanta finished.
     w.ok(0x0037_b844, &[]);
-    assert!(!seen.lock().unwrap().is_empty(), "DoWork did not complete the packets");
+    let seen = seen.lock().unwrap().clone();
+    assert!(!seen.is_empty(), "DoWork did not complete the packets");
+    assert_eq!(seen[0], (0xc1, XMEDIAPACKET_STATUS_SUCCESS), "status written before the signal");
+    assert!(w.hle.take_signal_failures().is_empty());
     drop(output);
     w.hle.set_mix_probe(None);
 }
