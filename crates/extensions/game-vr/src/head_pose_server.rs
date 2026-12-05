@@ -825,8 +825,11 @@ impl PosterGuard {
 impl Drop for PosterGuard {
     fn drop(&mut self) {
         if self.0 && POSTERS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst) == 1 {
-            crate::vr_record::save_session();
+            // Release first: saving the ring writes a file and lists the
+            // recordings directory (decoding each file), which can take
+            // seconds, and a pulled headset's input must not wait on it.
             clear_immersive();
+            crate::vr_record::save_session();
         }
     }
 }
