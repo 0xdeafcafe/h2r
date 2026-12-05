@@ -19,7 +19,7 @@ use crate::camera::Camera;
 use crate::light::LightCandidate;
 use crate::node::NodeMatrix;
 use crate::layer::LayerOwner;
-use crate::scene::{AuxDepth, FrameScene, Instance, InstanceKey, Row, View, ViewKey, ViewKind};
+use crate::scene::{AuxDepth, FrameScene, Instance, InstanceKey, PartFlags, Row, View, ViewKey, ViewKind};
 
 /// Scenes published further apart than this are never blended.
 pub const MAX_GAP: Duration = Duration::from_millis(45);
@@ -447,6 +447,15 @@ fn space(va: &View, vb: &View, blended: &Camera) -> Option<Space> {
     })
 }
 
+/// The frame a part or item blends in: the first-person view's camera
+/// space for what draws through the view's auxiliary rows
+/// ([`PartFlags::AUX_DEPTH`]: the arms and weapon, rows relative to the
+/// camera), the world for the rest (the look-down body, rows written from
+/// the unit's world-space nodes).
+fn frame_of(space: Option<&Space>, flags: PartFlags) -> Option<&Space> {
+    space.filter(|_| flags.contains(PartFlags::AUX_DEPTH))
+}
+
 /// Blends `a` to `b` in `space`: both into its frame, blended, back out
 /// by the blended frame. `None` when either does not decompose or the
 /// motion is a jump.
@@ -491,6 +500,12 @@ fn blend_instances(a: &FrameScene, b: &FrameScene, va: &View, vb: &View, camera:
             continue;
         };
         let (na, nb) = (a.nodes_of(ia), b.nodes_of(ib));
+        // An instance's nodes follow its parts: camera space when any part
+        // draws through the auxiliary rows.
+        let nodes_space = frame_of(
+            space.as_ref(),
+            b.parts_of(ib).iter().fold(PartFlags::NONE, |f, p| f | p.flags),
+        );
         let blended: Option<Vec<NodeMatrix>> = (!ib.teleported
             && ia.model == ib.model
             && na.len() == nb.len())
@@ -498,7 +513,7 @@ fn blend_instances(a: &FrameScene, b: &FrameScene, va: &View, vb: &View, camera:
             na.iter()
                 .zip(nb)
                 .map(|(x, y)| {
-                    blend_affine(&Affine::from_node(x), &Affine::from_node(y), t, space.as_ref())?
+                    blend_affine(&Affine::from_node(x), &Affine::from_node(y), t, nodes_space)?
                         .to_node()
                 })
                 .collect()
@@ -518,7 +533,7 @@ fn blend_instances(a: &FrameScene, b: &FrameScene, va: &View, vb: &View, camera:
         }
         for pb in b.parts_of(ib) {
             let pa = a.parts_of(ia).iter().find(|p| p.key == pb.key && p.layer == pb.layer);
-            let rows = pa.and_then(|pa| blend_rows(a.rows_of(pa), b.rows_of(pb), t, space.as_ref()));
+            let rows = pa.and_then(|pa| blend_rows(a.rows_of(pa), b.rows_of(pb), t, frame_of(space.as_ref(), pb.flags)));
             match rows {
                 Some(rows) => {
                     let start = pb.rows.start as usize;
@@ -571,7 +586,7 @@ fn blend_layer_items(a: &FrameScene, b: &FrameScene, va: &View, vb: &View, camer
                 .instance(vb, owner)
                 .filter(|ib| moved(ib))
                 .and_then(|_| earlier.get(&key).and_then(|v| v.get(nth)))
-                .and_then(|ra| blend_rows(ra, b.rows_of_item(item), t, space.as_ref()));
+                .and_then(|ra| blend_rows(ra, b.rows_of_item(item), t, frame_of(space.as_ref(), item.flags)));
             match rows {
                 Some(rows) => {
                     let start = item.rows.start as usize;
