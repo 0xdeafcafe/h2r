@@ -59,6 +59,7 @@ pub(in crate::lighting) fn run(mut args: impl Iterator<Item = String>) -> Result
         sources,
         receivers,
         targets,
+        flagged,
         lookup,
         warnings,
         glow_names,
@@ -74,7 +75,11 @@ pub(in crate::lighting) fn run(mut args: impl Iterator<Item = String>) -> Result
         cluster_of: Some(&cluster_of),
     })?;
     let traced = started.elapsed();
-    let fitted = fit::fit(&world, &t, &sources, &targets, &fit::Config::default());
+    let config = fit::Config {
+        flagged,
+        ..fit::Config::default()
+    };
+    let fitted = fit::fit(&world, &t, &sources, &targets, &config);
     let solved = started.elapsed();
     let key = cache::Key {
         map: map.header().name.clone(),
@@ -136,6 +141,17 @@ pub(in crate::lighting) fn run(mut args: impl Iterator<Item = String>) -> Result
             ),
         ),
         ("gain, transfer", format!("{} {:?}", r.gain, r.transfer)),
+        ("over-cost (held-out pick of 1, 2, 4)", r.over_cost.to_string()),
+        (
+            "left out of fit and error",
+            format!(
+                "{} of {} receivers: {} noisy halved texels, {} low-link (weights under 0.5)",
+                r.left_out,
+                t.receivers.len(),
+                r.flagged,
+                r.low_link
+            ),
+        ),
         (
             "explained share (fill off)",
             format!("{:.1}%", 100.0 * r.held_out.explained),

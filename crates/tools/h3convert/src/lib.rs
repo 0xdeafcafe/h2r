@@ -1,0 +1,49 @@
+//! Halo 3 (Xbox 360) tags converted to Halo 2 tags for the tag store
+//! (docs/tools/h3/import.md, docs/tools/h3/geometry.md).
+//!
+//! - [`geometry`]: a `render_geometry` resource's vertex and index buffers,
+//!   and its meshes decoded to positions, frames, texture and lightmap
+//!   coordinates and triangles.
+//! - [`collision`]: a Halo 3 collision BSP read from a resource, in Halo 2's
+//!   layout.
+//! - [`structure`]: a level's structure BSP (`sbsp`, with its lighting
+//!   tag's geometry) as a Halo 2 `sbsp` and `ltmp` for the store.
+//!
+//! No game data is in this crate or its tests: the unit tests build invented
+//! buffers and BSPs, and the disc tests (the disc tier) read `$H3_ISO`.
+#![forbid(unsafe_code)]
+
+pub mod collision;
+pub mod geometry;
+pub mod structure;
+
+#[cfg(test)]
+mod tests;
+
+/// Why a conversion failed.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    /// The Halo 3 map could not be read.
+    #[error(transparent)]
+    Map(#[from] h3map::Error),
+    /// A tag or resource is not as the conversion needs; the text names it.
+    #[error("{0}")]
+    Invalid(String),
+    /// A vertex declaration, index buffer type or field value this
+    /// conversion has no reading for.
+    #[error("unsupported: {0}")]
+    Unsupported(String),
+    /// A Halo 1 conversion step the structure writer shares failed.
+    #[error(transparent)]
+    Convert(#[from] h1convert::Error),
+    /// The converted tag could not be laid out for the store.
+    #[error(transparent)]
+    Store(#[from] h1store::Error),
+}
+
+/// Result alias for this crate.
+pub type Result<T> = std::result::Result<T, Error>;
+
+pub(crate) fn invalid(s: impl Into<String>) -> Error {
+    Error::Invalid(s.into())
+}

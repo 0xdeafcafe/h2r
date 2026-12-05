@@ -90,6 +90,23 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   `recordings` (`vr.recordings`), `replay {file}` (`vr.replay`), `replay_stop`
   (`vr.replay.stop`) and `status`, which reads `{on, status, line, error, usb, busy, pose,
   recordings, picked, replay, shot}`. Steps answer `{"requested":true}` on a connected session. VR stays available while live tag editing waits for the map identity or checksum.
+- **VR bench.** `vr.bench.*` queue one step of the Game panel's VR bench
+  ([game-view.md](../game-view.md#vr-bench)) and answer `{"requested":true}`;
+  the controls are `REFUSED` with no game session. `give {weapon}` (a name of
+  `weapons` or a `weap` tag path; `sim.give` to `player.0`), `mirror {on}`,
+  `source {mode: live|replay|none, file?, speed?}`, `replay {op: play|stop,
+  file?, speed?}`, `hold {class?: one_hand|two_hand|shoulder, slot?: a|b,
+  support_in_m?, support_out_m?, shoulder?: [f, o, u], damping_cutoff_hz?,
+  damping_beta?}` (at least one value; `vr.tuning.set`), `save`, `ab {op:
+  toggle|show|copy, slot?, from?, to?}` and `verdict {choice:
+  better|same|worse, note?}`. The reads need the window or `--serve`:
+  `status` answers `{weapons, equipped, mirror, source: {mode, file, speed,
+  playing}, tuning_read, class, active, a, b, in_force, verdicts, line,
+  error}` (a hold is `{support_in_m, support_out_m, shoulder,
+  damping_cutoff_hz, damping_beta}`), `weapons` answers `{weapons: [{name,
+  tag, class}]}` and `verdicts {weapon?, since?, limit?}` reads
+  `content/vr/bench/verdicts.jsonl`, oldest first, as `{path, count,
+  verdicts: [{weapon, class, a, b, active, choice, note?, recording, t}]}`.
 - **Grip inspector.** `game.grip {op}` queues one step of the Game panel's
   Grip section ([game-view.md](../game-view.md#the-grip-edit)): `open {path?}`
   reads a `vr-grip` file (default `content/vr/grips/shotgun.grip.yaml` found

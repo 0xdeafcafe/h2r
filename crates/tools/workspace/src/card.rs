@@ -398,7 +398,7 @@ pub fn build_native(
     let sandboxes = resolved_sandboxes(store, set)?;
     let l = level_ref(store, level)?;
     let target = target_of(NATIVE, &l, &sandboxes)?;
-    let kind = l.halo1.is_some().then(|| match l.cache_type {
+    let kind = l.halo1.is_some().then_some(match l.cache_type {
         map::CacheType::Campaign => LevelKind::Campaign,
         _ => LevelKind::Multiplayer,
     });

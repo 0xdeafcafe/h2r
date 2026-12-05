@@ -1,6 +1,7 @@
 //! The retail first-person rig placed at the controller grip, with the physical muzzle offset preserved.
 
 pub mod arms;
+pub mod body;
 mod defaults;
 mod edit;
 pub mod package;
@@ -56,6 +57,11 @@ struct Layers {
     gun: arms::Layer,
     left_gun: arms::Layer,
     left_hand: arms::Layer,
+    /// The body heading the arms hang from, and each arm's pole and
+    /// confidence ([`arms::Torso`]), stepped once an extract.
+    torso: arms::Torso,
+    /// The headset and that heading this extract ([`body_anchor`]).
+    anchor: Option<BodyAnchor>,
     at: Option<std::time::Instant>,
     /// Seconds from the extract before the newest one.
     dt: f32,
@@ -103,6 +109,21 @@ static STATE: Mutex<State> =
         grip: None,
         root: None,
     });
+
+/// The headset and the arms' body heading the newest extract posed with:
+/// what the player's own body is placed by (`body::place`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BodyAnchor {
+    /// The head (the retail camera with no headset), world.
+    pub head: NodeMatrix,
+    /// The body heading across the floor (unit).
+    pub heading: [f32; 3],
+}
+
+/// The newest extract's [`BodyAnchor`]; `None` with no hand at the gun.
+pub fn body_anchor() -> Option<BodyAnchor> {
+    lock().layers.as_ref().and_then(|l| l.anchor)
+}
 
 /// What the newest first-person extract applied: the retail camera the rows
 /// were composed in, the transform `X`, and where `X` carries the retail
@@ -293,6 +314,14 @@ pub fn current_grip(camera: &Camera, weapon_root: Option<&NodeMatrix>, grip: &Gr
         let now = std::time::Instant::now();
         layers.dt = layers.at.map_or(0.0, |at| now.duration_since(at).as_secs_f32());
         layers.at = Some(now);
+        // The body heading lags the head and leans toward the hands.
+        let t = frame_types::vr_tuning::get().arm_ik;
+        let head = head.and_then(|h| hand_frame(camera, &h)).or_else(|| camera_frame(camera));
+        let hands = [hand, left].map(|h| h.and_then(|h| hand_frame(camera, &h)).map(|f| f.position));
+        layers.anchor = head.and_then(|head| {
+            layers.torso.step(&head, hands, layers.dt, &t)?;
+            Some(BodyAnchor { head, heading: layers.torso.heading()? })
+        });
         // The retail gun's own motion (recoil, melee, switch) laid on the
         // tracked grip; with no weapon root there is no retail gun.
         let dt = layers.dt;
@@ -393,7 +422,12 @@ pub fn pose_arms(camera: &Camera, placement: &mut Placement, nodes: &mut [NodeMa
         left_drawn: placement.arm_drawn(true),
         right_drawn: placement.arm_drawn(false),
     };
-    let posed = arms::pose_with(&scene, &t, nodes, sides);
+    let posed = {
+        let mut s = lock();
+        let layers = s.layers.get_or_insert_with(Layers::default);
+        let dt = layers.dt;
+        arms::pose_with(&scene, &t, &mut layers.torso, dt, nodes, sides)
+    };
     placement.set_arm_ik(posed.left, posed.right);
     posed
 }
@@ -759,7 +793,13 @@ mod tests {
         let w = |i: usize| p.x.compose(&nodes[i]).position;
         assert!(near(w(3), hand), "the hand stays at the gun");
         // With no headset the retail camera is the head: the shoulder hangs behind and below it.
-        let shoulder = arms::shoulder(&camera_frame(&cam).unwrap(), false, &frame_types::vr_tuning::get().arm_ik).unwrap();
+        // The body heading leans toward the hand (`arms::Torso`).
+        let head = camera_frame(&cam).unwrap();
+        let anchor = body_anchor().unwrap();
+        assert_eq!(anchor.head, head);
+        let body = frame(anchor.heading, [0.0, 0.0, 1.0], head.position).unwrap();
+        assert!(anchor.heading[1] < 0.0, "toward the right hand: {:?}", anchor.heading);
+        let shoulder = arms::shoulder(&head, &body, false, &frame_types::vr_tuning::get().arm_ik).unwrap();
         assert!(near(w(1), shoulder) && shoulder[0] < 0.0 && shoulder[2] < 1.0);
         set_gun_hand(None);
     }

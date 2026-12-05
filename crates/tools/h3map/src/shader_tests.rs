@@ -1,0 +1,222 @@
+//! String ids, shader tags and the material census: hermetic checks, then
+//! the owner's disc.
+
+use xenos_ucode::ShaderKind;
+
+use crate::material::{self, FAMILIES};
+use crate::shader::{self, kind_of, object_size};
+use crate::tests::image;
+use crate::{FourCc, def, disc, string_index};
+
+fn fourcc(s: &str) -> FourCc {
+    FourCc::new(s).unwrap()
+}
+
+#[test]
+fn string_ids_map_set_and_index_to_the_global_table() {
+    // Set 0 below its split indexes the table directly.
+    assert_eq!(string_index(0x0000_0001), Some(1));
+    assert_eq!(string_index(0x0000_04b6), Some(0x4b6));
+    // Set 0 from the split continues after the other sets.
+    assert_eq!(string_index(0x0000_04b7), Some(0xc11));
+    assert_eq!(string_index(0x0000_0611), Some(0x611 - 0x4b7 + 0xc11));
+    // Other sets start where the table puts them; the length byte is ignored.
+    assert_eq!(string_index(0x0001_0000), Some(0x4b7));
+    assert_eq!(string_index(0x2a08_0003), Some(0xc07));
+    assert_eq!(string_index(0x0009_0000), None);
+}
+
+#[test]
+fn shader_groups_have_definitions_and_kinds() {
+    for (code, kind) in [("pixl", ShaderKind::Pixel), ("vtsh", ShaderKind::Vertex)] {
+        let g = def::group(fourcc(code)).unwrap();
+        assert_eq!(g.root.size, 0x20);
+        assert!(
+            g.root.index("entry_points").is_some() && g.root.index("compiled_shaders").is_some()
+        );
+        assert_eq!(kind_of(fourcc(code)), Some(kind));
+    }
+    assert_eq!(kind_of(fourcc("rmsh")), None);
+    assert_eq!(
+        (
+            object_size(ShaderKind::Pixel),
+            object_size(ShaderKind::Vertex)
+        ),
+        (0x28, 0x368)
+    );
+    assert_eq!(material::ENTRY_POINTS[5], "static_sh");
+}
+
+// ---------------------------------------------------------------------------
+// The owner's disc.
+
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_every_guardian_shader_disassembles_with_no_unknown_opcodes() {
+    let Some(img) = image() else { return };
+    let mut m = disc::open_map(img, "maps/guardian.map").unwrap();
+    let (mut shaders, mut nulls, mut sampler_misses) = (0usize, 0usize, 0usize);
+    let mut by_kind = [0usize; 2];
+    for code in ["pixl", "vtsh"] {
+        for id in m.tags_of_group(fourcc(code)) {
+            let name = m.tag_name(id).unwrap_or("?").to_owned();
+            let (_, compiled) = m
+                .compiled_shaders(id)
+                .unwrap_or_else(|e| panic!("{code} {name}: {e}"));
+            for (i, c) in compiled.into_iter().enumerate() {
+                let Some(c) = c else {
+                    nulls += 1;
+                    continue;
+                };
+                let p = c
+                    .program()
+                    .unwrap_or_else(|e| panic!("{code} {name} [{i}]: {e}"));
+                let unknown = p.unknowns();
+                assert!(
+                    unknown.is_empty(),
+                    "{code} {name} [{i}]: {}",
+                    unknown
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect::<Vec<_>>()
+                        .join("; ")
+                );
+                assert!(!p.clauses.is_empty(), "{code} {name} [{i}]: no exec clause");
+                // Every texture fetch constant should be a sampler the
+                // constant table names (counted, not asserted: the register
+                // to fetch-constant mapping is not verified).
+                let samplers: Vec<u32> = c
+                    .constants
+                    .iter()
+                    .filter(|k| k.register_set & 3 == 3)
+                    .flat_map(|k| k.register_start..k.register_start + k.register_count.max(1))
+                    .collect();
+                sampler_misses += p
+                    .texture_constants()
+                    .iter()
+                    .filter(|t| !samplers.contains(t))
+                    .count();
+                c.text(|s| m.string_id(s).map(str::to_owned)).unwrap();
+                by_kind[(c.kind == ShaderKind::Vertex) as usize] += 1;
+                shaders += 1;
+            }
+        }
+    }
+    eprintln!(
+        "{shaders} shaders ({} pixel, {} vertex), {nulls} null, {sampler_misses} texture fetches on no named sampler",
+        by_kind[0], by_kind[1]
+    );
+    assert!(by_kind[0] > 1500 && by_kind[1] > 50);
+}
+
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_census_of_guardians_four_material_families() {
+    let Some(img) = image() else { return };
+    let mut m = disc::open_map(img, "maps/guardian.map").unwrap();
+    for family in FAMILIES {
+        let c = material::census(&mut m, fourcc(family)).unwrap();
+        eprintln!("{c}");
+        assert!(c.materials > 0 && !c.sets.is_empty(), "{family}");
+        assert_eq!(c.other_definitions, 0, "{family}");
+        assert!(
+            !c.categories.is_empty() && c.categories.iter().all(|k| !k.options.is_empty()),
+            "{family}"
+        );
+        for k in &c.categories {
+            assert_eq!(
+                k.picks.iter().sum::<usize>(),
+                c.materials,
+                "{family} {}: every material picks one option",
+                k.name
+            );
+        }
+        for s in &c.sets {
+            assert_eq!(
+                s.other_templates,
+                0,
+                "{family} {}: one template a set",
+                c.describe(s)
+            );
+            assert!(
+                s.template.pixel_shader.is_some(),
+                "{family} {}: a pixel shader",
+                c.describe(s)
+            );
+            assert!(
+                !s.template.entry_points.is_empty(),
+                "{family} {}",
+                c.describe(s)
+            );
+        }
+    }
+    let rmsh = material::census(&mut m, fourcc("rmsh")).unwrap();
+    let names: Vec<&str> = rmsh.categories.iter().map(|k| k.name.as_str()).collect();
+    for want in [
+        "albedo",
+        "bump_mapping",
+        "alpha_test",
+        "material_model",
+        "environment_mapping",
+        "self_illumination",
+    ] {
+        assert!(names.contains(&want), "rmsh category {want}: {names:?}");
+    }
+    // The level's own surfaces are mostly rmsh; the commonest set is on it.
+    assert!(rmsh.level > 0 && rmsh.sets[0].level > 0);
+    let eps: Vec<&str> = rmsh.sets[0]
+        .template
+        .entry_points
+        .iter()
+        .map(|e| e.0)
+        .collect();
+    for want in ["albedo", "static_per_pixel", "static_sh", "dynamic_light"] {
+        assert!(
+            eps.contains(&want),
+            "the common rmsh set offers {want}: {eps:?}"
+        );
+    }
+}
+
+/// The most common `rmsh` option set's pixel shaders for `static_per_pixel`
+/// and `static_sh`, as text. Written to `$H3_UCODE_OUT` if it is set.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_the_common_rmsh_static_pixel_shaders_disassemble() {
+    let Some(img) = image() else { return };
+    let mut m = disc::open_map(img, "maps/guardian.map").unwrap();
+    let c = material::census(&mut m, fourcc("rmsh")).unwrap();
+    let set = &c.sets[0];
+    let pixl = set.template.pixel_shader.unwrap();
+    let (tag, compiled) = m.compiled_shaders(pixl).unwrap();
+    let mut out = format!(
+        "; rmsh option set [{}] ({} materials): {}\n",
+        set.options
+            .iter()
+            .map(i16::to_string)
+            .collect::<Vec<_>>()
+            .join(" "),
+        set.materials,
+        c.describe(set)
+    );
+    for ep in ["static_per_pixel", "static_sh"] {
+        let e = material::ENTRY_POINTS
+            .iter()
+            .position(|&n| n == ep)
+            .unwrap();
+        let range = shader::pixel_entry_point(&tag, e);
+        assert_eq!(range.len(), 1, "{ep}: one compiled shader");
+        for i in range {
+            let s = compiled[i].as_ref().unwrap();
+            out += &format!("\n; ===== entry point {ep}: compiled shader {i} =====\n");
+            out += &s.text(|x| m.string_id(x).map(str::to_owned)).unwrap();
+        }
+    }
+    assert!(out.contains("tfetch2D") && out.contains("oC0"));
+    if let Ok(path) = std::env::var("H3_UCODE_OUT") {
+        std::fs::write(&path, &out).unwrap();
+        eprintln!("wrote {path}");
+    } else {
+        eprintln!("{out}");
+    }
+}

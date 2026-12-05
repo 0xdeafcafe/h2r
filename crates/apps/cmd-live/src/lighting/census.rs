@@ -464,7 +464,7 @@ pub(super) fn report(
         for &shader in &shaders {
             glowing.push(super::gi::disc::shader_params(map, shader)?.is_some_and(|p| p.glows()));
         }
-        let (placed, baked, _) = super::solver::lamp::baked(map, index)?;
+        let (placed, baked, _, _) = super::solver::lamp::baked(map, files, index)?;
         let census = Census { glowing: &glowing, placements: placed, baked_spheres: baked.len() };
         let group = group_report(&bsp, g, &pages, &mut Raw(files), &lights, &census)
             .with_context(|| format!("BSP {index} geometry census"))?;

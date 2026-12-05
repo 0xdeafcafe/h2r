@@ -4146,11 +4146,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "h3convert"
+version = "0.1.0"
+dependencies = [
+ "h1convert",
+ "h1store",
+ "h3map",
+ "map",
+ "mopp",
+ "tags",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "h3map"
 version = "0.1.0"
 dependencies = [
  "flate2",
  "thiserror 2.0.21",
+ "xenos-ucode",
  "xiso",
 ]
 
@@ -11319,6 +11333,13 @@ name = "xcursor"
 version = "0.3.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "163b33ed8786455e2fa5d72f554057ce3f3182425434f756cd39c99839d88e23"
+
+[[package]]
+name = "xenos-ucode"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "xiso"

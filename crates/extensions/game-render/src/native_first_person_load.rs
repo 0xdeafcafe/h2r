@@ -31,6 +31,7 @@ use native_render::stage_images::{LayeredImages, MapStageSource};
 struct CpuModel {
     nodes: usize,
     arm_sides: Vec<Option<native_render::hand_pose::Side>>,
+    body_parts: Vec<Option<native_render::hand_pose::body::BodyPart>>,
     node_maps: Vec<Vec<u8>>,
     section_parts: Vec<SectionParts>,
     lit: LitModelInput,
@@ -215,16 +216,17 @@ pub fn spawn_worker(
                     if !uploads.add_model(&device, &queue, definition, cpu.lit) {
                         return Err("GPU refused the model's programs or textures".into());
                     }
-                    Ok((cpu.nodes, cpu.arm_sides, cpu.node_maps, cpu.section_parts, parts))
+                    Ok((cpu.nodes, (cpu.arm_sides, cpu.body_parts), cpu.node_maps, cpu.section_parts, parts))
                 });
                 // Flush writes even if a later program in the upload failed.
                 queue.submit([]);
                 match result {
-                    Ok((nodes, arm_sides, node_maps, section_parts, parts)) => {
+                    Ok((nodes, (arm_sides, body_parts), node_maps, section_parts, parts)) => {
                         let part_count = parts.len();
                         let next = Arc::make_mut(&mut set);
                         next.definitions.insert(definition as u16, nodes);
                         next.arm_sides.insert(definition, arm_sides);
+                        next.body_parts.insert(definition, body_parts);
                         next.node_maps.insert(definition, node_maps);
                         next.section_parts.insert(definition, section_parts);
                         next.parts.retain(|&(model, _, _), _| model != definition as u16);
@@ -503,6 +505,7 @@ fn load_model(opened: &mut Opened, definition: u32) -> Result<CpuModel, load::Er
     Ok(CpuModel {
         nodes,
         arm_sides: geometry.nodes.iter().map(|n| n.name.as_deref().and_then(native_render::hand_pose::Side::from_node_name)).collect(),
+        body_parts: geometry.nodes.iter().map(|n| n.name.as_deref().map(native_render::hand_pose::body::BodyPart::from_node_name)).collect(),
         node_maps: geometry.sections.iter().map(|section| section.node_map.clone()).collect(),
         section_parts: geometry.sections.iter().map(|s| SectionParts {
             has_subparts: !s.geometry.subparts.is_empty(),
