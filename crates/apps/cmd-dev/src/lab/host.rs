@@ -2256,10 +2256,12 @@ fn copy_shot(path: &Path, allowed: &[PathBuf], shots: &Path) -> Option<String> {
     let mut files = Vec::new();
     let mut total = 0u64;
     let mut pending = vec![PathBuf::new()];
+    // `real.join("")` would end in a slash, which a file refuses.
+    let at = |rel: &Path| if rel.as_os_str().is_empty() { real.clone() } else { real.join(rel) };
     while let Some(rel) = pending.pop() {
-        let meta = fs::symlink_metadata(real.join(&rel)).ok()?;
+        let meta = fs::symlink_metadata(at(&rel)).ok()?;
         if meta.is_dir() {
-            for item in fs::read_dir(real.join(&rel)).ok()? {
+            for item in fs::read_dir(at(&rel)).ok()? {
                 pending.push(rel.join(item.ok()?.file_name()));
             }
         } else if meta.is_file() {
@@ -2271,14 +2273,14 @@ fn copy_shot(path: &Path, allowed: &[PathBuf], shots: &Path) -> Option<String> {
         }
     }
     let dest = shots.join(&name);
-    fs::create_dir_all(&dest.parent()?).ok()?;
+    fs::create_dir_all(dest.parent()?).ok()?;
     if real.is_dir() {
         fs::create_dir_all(&dest).ok()?;
     }
     for rel in files {
         let to = if rel.as_os_str().is_empty() { dest.clone() } else { dest.join(&rel) };
         fs::create_dir_all(to.parent()?).ok()?;
-        fs::copy(real.join(&rel), to).ok()?;
+        fs::copy(at(&rel), to).ok()?;
     }
     Some(name)
 }
