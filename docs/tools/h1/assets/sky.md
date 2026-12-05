@@ -26,157 +26,33 @@ tests read `$H1_ISO` and `$H2_ISO` at run time.
 
 ## The Halo 1 `sky ` tag
 
-Root `0xd0` bytes, then its blocks: `size = 0xd0 + functions x 0x24 + lights x 0x74`
-on every tag. **V**
-
-| Offset | Field | Evidence |
-|---|---|---|
-| `000` | render model (`mode`); null on 6 of 31 | V |
-| `010` | animation graph (`antr`); set only on the two `sky\sky_x10\space_x10` skies | V |
-| `020`-`047` | zeros | V |
-| `048` | 20 lighting scalars (`f32`), below | V |
-| `098` | fog reference (`fog `); null on all 31 | V |
-| `0b8` | shader functions block; two skies carry one `0x24` element, kept uninterpreted | V |
-| `0c4` | sky lights block, `0x74` elements, 0-7 per sky | V |
-
-Census: 31 skies on 22 of 24 maps, 25 with a model, 2 with a graph, 0 with
-fog, 48 lights; `c40` carries `b40`'s sky unreferenced. Root sizes `0xd0`,
-`0x144`, `0x1b8`, `0x1dc`, `0x3fc`.
+Root `0xd0` bytes, then a shader functions block and a sky lights block (`0x74` elements, 0-7 per sky). 31 skies on 22 of 24 maps. Root offsets, census and the light record: [reference](notes/2026-12-05-sky-reference.md#the-halo-1-sky--tag).
 
 ### The lighting scalars (`+0x48`, `f32 x 20`)
 
-Kept whole in `h1_assets::sky::h1::Sky`. Positions are ours; ranges **V**.
-
-| Index | Seen as |
-|---|---|
-| `0-2` | RGB, the first ambient colour (also `Sky::ambient_second_rgb` reads `4-6`) |
-| `3` | fraction, 0-0.55 |
-| `4-11` | **fog A** (outdoor): RGB `4-6`, zeros `7, 8`, density `9` (0-1), start `10` (0-5), opaque distance `11` (8-10,000; 0 on five skies) |
-| `12-19` | **fog B** (indoor): RGB `12-14`, zeros `15, 16`, density `17` (0.1-1), start `18` (0-40), opaque distance `19` (18-120) |
-
-Both runs have the shape of Halo 2's sky fog blocks (colour, density,
-start, opaque distance); padding is zero, density a fraction and start no
-farther than the opaque distance on every retail sky.
+Twenty floats kept whole in `h1_assets::sky::h1::Sky`: the first ambient colour (`0-2`), a fraction (`3`), **fog A** (`4-11`) and **fog B** (`12-19`), each colour, density, start and opaque distance, the shape of Halo 2's sky fog blocks. Ranges: [The lighting scalars (`+0x48`, `f32 x 20`)](notes/2026-12-05-sky-reference.md#the-lighting-scalars-0x48-f32-x-20).
 
 #### Fog A is the outdoor fog, fog B the indoor one
 
-A structure cluster names a sky at `+0x00` (`i16`, `-1` for none; clusters
-are `0x68` bytes at `sbsp +0x134`). **V** over every BSP on the disc:
-
-- **Fog A opaque at 0** on five skies (a10's `space` and `space_x10`, d40's
-  `space_x10`, c20's `interior atmosphere`, the menu's `sky_ui`): black,
-  density 1, start and opaque 0. Every cluster of those spaces names them
-  and the shots are not black, so Halo 1 draws no fog there. Halo 2 would
-  draw total black: `0x001301c0` raises the opaque distance to the start
-  plus `0.0001` (`0x45DBDC`) and a density above `0.9999` (`0x45DC78`) to 1
-  (**E**).
-- **Fog B is not drawn outdoors.** Most multiplayer skies carry an untuned
-  fog B (purple `0.196, 0.173, 0.329` or black, opaque at 120), and on
-  those maps every cluster names the sky (Blood Gulch: 30 clusters, level
-  wider than 120, `level_reach` 194) with no purple wall. c20's clusters
-  name no sky and its only real fog is B (blue, density 0.1, 10 to 30). B
-  is the fog of skyless clusters.
-
-The converter writes fog A as `fog_a` when density is above zero and the
-opaque distance is past the start (`Sky::outdoor_fog`), and no `fog_b`:
-Halo 2 blends `fog_b` from the same skies as `fog_a` (`0x00131030`), so it
-would lay the indoor fog over the outdoors.
+A cluster names a sky at `+0x00`. Fog A is drawn outdoors (opaque 0 means Halo 1 draws no fog; Halo 2 would draw black, so the converter drops it); fog B is the fog of skyless clusters and is not drawn outdoors. The converter writes fog A as `fog_a` when density is above zero and the opaque distance is past the start (`Sky::outdoor_fog`), and no `fog_b`, because Halo 2 blends `fog_b` from the same skies as `fog_a` (`0x00131030`). Evidence: [Fog A is the outdoor fog, fog B the indoor one](notes/2026-12-05-sky-reference.md#fog-a-is-the-outdoor-fog-fog-b-the-indoor-one).
 
 #### Indoor fog
 
-**Halo 1 (E).** `0x000531b0` takes the camera's leaf (`sbsp +0xe4`,
-cluster at `+0x08`) and its cluster's sky; `0x000581a0` picks the fog: a
-sky index takes that scenario sky's fog A (run at `sky +0x58`); `-1` takes
-the **first** scenario sky's fog B.
+Halo 1 picks fog A of a cluster's sky, or fog B of the first scenario sky for `-1` (`0x000531b0`, `0x000581a0`). Halo 2 replaces a cluster's sky fog with element `[+0x6f]` of the scenario's atmosphere block (`scnr +0x340`, `0xf4` bytes; `h1_assets::sky::atmosphere`). A campaign level whose first sky has a fog B gets one element, `h1_indoor`: fog B as the first fog, fade distance 0, a null `fpch`.
 
-**Halo 2 (E).** `0x0012efb0` reads cluster `+0x6f`: not `0xff`, it takes
-element `[+0x6f]` of the scenario's atmosphere block (`scnr +0x340`,
-`0xf4` bytes) in place of the cluster's sky fog. Offsets and addresses are
-in `h1_assets::sky::atmosphere`.
-
-| Element | Meaning | Sky counterpart |
-|---|---|---|
-| `+0x00` | name (string id) | |
-| `+0x04` RGB | first fog colour | `fog_a` `+0x00` |
-| `+0x10` | fade distance: weight is 1 - distance / this, clamped to 10; 0 or less, the engine default | sky `+0x44` |
-| `+0x18`, `+0x1c`, `+0x20` | density, start, opaque distance | `fog_a` `+0x0c`..`+0x14` |
-| `+0x24` RGB, `+0x34`..`+0x3c` | second fog | `fog_b` |
-| `+0x44`..`+0x58` | third group, accumulated apart | |
-| `+0x88`..`+0xd4` | patchy fog (`fpch` at `+0xd0`), when `+0xa4` > 0 | sky `+0x60`, `+0x64` |
-| `+0xe0`..`+0xec` | when `+0xe0` > 0 | sky `+0x68`..`+0x74` |
-| `+0xf0` (u16) | copied out for the camera's cluster | |
-
-V (every Halo 2 map): 10 maps fill the block, 34 elements, clusters index
-it inside its bounds (`real_h2_disc_atmosphere_fog_reads_where_the_converter_writes`).
-
-**Conversion.** A campaign level whose first sky has a fog B gets one
-element, `h1_indoor`: fog B as the first fog, fade distance 0, a null
-`fpch`. Clusters naming no Halo 1 sky get `+0x6f` 0; the rest keep `0xff`.
-Multiplayer levels keep the base's scenario, which has no atmosphere
-block.
+Clusters naming no Halo 1 sky get `+0x6f` 0, the rest `0xff`. Multiplayer levels keep the base's scenario, which has no atmosphere block. Element layout and addresses: [Indoor fog](notes/2026-12-05-sky-reference.md#indoor-fog).
 
 ### Halo 2's sky fog (`+0x48`, `+0x50`, `+0x58`)
 
-`0x00131030` (from `0x0012f673`) adds, for each sky weighted by view
-coverage, element 0 of `+0x48`, `+0x50` and `+0x58` into three
-accumulators; `0x0012fb1b` divides by the summed weight and writes the view
-atmosphere state (`fog_a` `+0x1c..+0x30`, `fog_b` `+0x34..+0x48`, `+0x58`
-`+0x4c..+0x58`). **E**: `0x18`-byte elements with RGB at `+0` and scalars
-at `+0xc` (density), `+0x10` (start), `+0x14` (opaque distance); `+0x58`'s
-are `0x10` bytes, RGB and one scalar. `0x001301c0` zeroes a density under a
-threshold, else clamps colour to 0..1, raises opaque to at least start plus
-a constant and density to at most 1. The shader that consumes the state is
-not traced.
+`0x00131030` adds element 0 of each of the three blocks, weighted by view coverage, into accumulators that `0x0012fb1b` divides and writes as the view atmosphere state. The shader that consumes the state is not traced. Layouts: [Halo 2's sky fog (`+0x48`, `+0x50`, `+0x58`)](notes/2026-12-05-sky-reference.md#halo-2s-sky-fog-0x48-0x50-0x58).
 
 ### The sky light record (`0x74` bytes)
 
-| Offset | Field | Evidence |
-|---|---|---|
-| `00` | lens flare reference (`lens`), 16 bytes; often null | V |
-| `10` | `u32`: `0x006e7500` on every light with a flare, else 0; not interpreted | V |
-| `14-4b` | zeros | V |
-| `4c` | `u32` flags, 1 or 3 | V |
-| `50` | colour (RGB) | V |
-| `5c` | power (0.3-1.8) | V |
-| `60` | falloff distance (`50.0` on all 48) | V |
-| `64` | zero | V |
-| `68`, `6c` | direction yaw, pitch, radians | V |
-| `70` | cutoff angle, radians (0.0035-0.35) | V |
+Lens flare reference at `00`, flags `4c`, colour `50`, power `5c`, falloff `60`, yaw and pitch `68`/`6c`, cutoff `70`. Offsets and ranges: [The sky light record (`0x74` bytes)](notes/2026-12-05-sky-reference.md#the-sky-light-record-0x74-bytes).
 
 ## The Halo 2 `sky ` tag
 
-Root `0xac` bytes; block elements follow. Read by `h1_assets::sky::h2`.
-
-| Offset | Field | Evidence |
-|---|---|---|
-| `00` | render model (`mode`), 8 bytes | E `0x0003ea60`; V |
-| `08` | a reference, null on every retail sky; group unknown | V |
-| `10` | `u32` varying per sky (0, 2, 6, 13, 18, 34, 35, 38); not interpreted | V |
-| `14` | uniform model scale | E `0x0003ebd0`; V 400.0, 1000.0 |
-| `18` | camera translation scale | E `0x0003ebd0`; V -1.0, 1.0 |
-| `1c` | bitmap layers, `0xc` elements: `bitm` reference + scalar; 70 of 91 have one | V |
-| `34` | fallback object-lighting colour (RGB) | E `0x000d1a30`; V |
-| `44` | scalar, set by one sky (5.0) | V |
-| `48` | fog block A, `0x18` elements; 68 of 91 | E `0x00131030`; V |
-| `50` | fog block B, same element; 13 of 91 | E `0x00131030`; V |
-| `58` | block of `0x10` elements: RGB and a scalar | E `0x00131030` |
-| `78` | sky lights block, `0x34` elements | E `0x0003eec0`, `0x000d1a30`; V |
-| `80` | rotation angle, radians (0.0 on 90 of 91) | E `0x0003ebd0`, `0x0003eec0`; V |
-
-Zeros on retail at `24-33` and `60-77`. Three retail skies point their
-lights block into another `sky ` tag's payload; the reader resolves
-elements by address through the map.
-
-Light record (`0x34`): `0c` yaw, `10` pitch (E `0x0003eec0`), `14` `lens`
-reference (8 bytes), `2c` parameters block (one `0x28` element), zeros at
-`00-0b` and `1c-2b` (V).
-
-Light parameters (`0x28`): `00` flags (15 on 49 of 71 lights; 12, 13, 0
-also), `08` colour, `14` power, `18` falloff (50.0, 80.0), `24` cutoff
-radians (0.035-0.35), zeros at `04`, `1c`, `20` (V).
-
-Census: 91 identities on 28 maps, 71 lights (67 skies with one, two with
-two, 22 with none), 13 with fog B.
+Root `0xac` bytes; read by `h1_assets::sky::h2`. 91 identities on 28 maps, 71 lights, 13 with fog B. Field offsets, light records and census: [reference](notes/2026-12-05-sky-reference.md#the-halo-2-sky--tag).
 
 ## The conversion
 
@@ -203,69 +79,19 @@ colour's fraction (scalar `3`), each light's `0x006e7500` word and flags.
 
 ### The model scale
 
-Halo 1 sky models are authored full size (5,600 to 98,000 units out) but
-some have surfaces near the camera: a30's ground is 68 units below it, d20's
-100, d40's 138, Damnation's 54. Halo 1 draws the sky first so they never
-show over the level. Halo 2 draws the sky after layers 1 to 6
-(`0x0003ede0` at `0x0002c0bc`), depth-tested, centred on the camera at
-translation scale 1 (E `0x0003ebd0`), so a30's ground cut through the level.
-
-`model_scale` takes `nearest_surface` (the least distance from the
-model's origin to any triangle, skipping triangles whose plane passes
-within one unit of the origin) and `level_reach` (the diagonal of the box
-around every structure BSP's bounds) and returns `reach / nearest`, or 1
-when already that far. Scaling about the camera leaves the picture
-unchanged. 10 of the 25 skies with a model are scaled (a30's two 7.5 and
-12.2, a50's `skynight1` 3.0, d20's 3.0 and 4.0, d40's four 17.9,
-Damnation's 1.5); the largest reaches about a million units, retail Halo 2
-reaches 2.8 million. `real_h1_disc_every_sky_stays_behind_its_level`
-checks every sky.
+Halo 1 sky models are authored full size but some have surfaces near the camera (a30's ground is 68 units below it). Halo 1 draws the sky first so they never show; Halo 2 draws it after layers 1 to 6, depth-tested, so they would cut through the level. `model_scale` takes `nearest_surface` and `level_reach` (the diagonal of the box around every structure BSP's bounds) and returns `reach / nearest`, or 1 when already that far. Scaling about the camera leaves the picture unchanged. 10 of the 25 skies with a model are scaled. `real_h1_disc_every_sky_stays_behind_its_level` checks every sky. Figures and addresses: [The model scale](notes/2026-12-05-sky-reference.md#the-model-scale).
 
 ### Strips
 
-The sky pass draws every part of the model as a triangle strip whatever
-the part's flags: `0x0004c690` (from `0x0003ede0`) pushes primitive 6 at
-`0x0004c974` with the part's first index (`+6`) and count (`+8`). **E**.
-Object models go through another draw that honours the list flag `0x8`
-([map-format.md](../../../formats/map/map-format.md), "Render-model geometry").
-
-Written as lists, the ring's long triangles would join into white slabs
-and streaks over the level. A sky's model is converted with
-`ModelOptions::strips`: each part is Halo 1's strip behind one repeat of
-its first index (`h1_assets::models::h1::h2_strip`). Halo 1's strips have
-the opposite parity to Halo 2's ([models.md](../objects/models.md),
-"Strips"); the repeat shifts every window by one, so Halo 2 reads Halo 1's
-triangles in order and wound alike. Each strip part keeps an empty
-placeholder subpart, as retail's do. `bloodgulch_ring.rs` checks the
-ring's material and that every sky part is a strip.
+The Halo 2 sky pass draws every part as a triangle strip whatever the part's flags (`0x0004c690`). A sky's model is converted with `ModelOptions::strips`: each part is Halo 1's strip behind one repeat of its first index (`h1_assets::models::h1::h2_strip`), with an empty placeholder subpart. `bloodgulch_ring.rs` checks the ring's material and that every sky part is a strip. Evidence: [Strips](notes/2026-12-05-sky-reference.md#strips).
 
 ### Edge-on triangles
 
-`drop_edge_on` removes the triangles `nearest_surface` skips. In Halo 1
-they are lines on screen. In Halo 2 the eye is never exactly on their
-plane (the sky is moved to the camera and the view origin differs in the
-last bits), so one that spans the nearest point becomes a wall in front of
-the level. Dropping them moves no nearest surface, so no model scale.
-a50's `skynight0` has 12, b30's clear afternoon 20, Damnation's dusk 1;
-a10's skies none (every surface is 6,829+ units out).
+`drop_edge_on` removes the triangles `nearest_surface` skips: in Halo 2 one that spans the nearest point becomes a wall in front of the level. Dropping them moves no nearest surface, so no model scale. Counts per sky: [Edge-on triangles](notes/2026-12-05-sky-reference.md#edge-on-triangles).
 
 ### The model's shaders
 
-Material `k` of the converted model is Halo 1's model shader `k`.
-`h1convert::sky_shaders` rebuilds its `shad` from the tag definition with
-the source bitmaps and UV transforms. Halo 1's sky shaders are `schi`
-(transparent chicago), `sotr` (transparent generic) and `swat` (water):
-
-| Field | `schi` | `sotr` |
-|---|---|---|
-| framebuffer blend, u16 (0 alpha blend, 3 add) | `+0x2c` | `+0x2c` |
-| maps block (count, address) | `+0x54` | `+0x54` |
-| map element size | `0xdc` | `0x64` |
-| map's bitmap reference | `+0x6c` | `+0x1c` |
-| map's u and v scale, f32 | `+0x54`, `+0x58` | `+0x04`, `+0x08` |
-
-A `swat` sky shader is its base map (`+0x4c`) at scale 1. All three draw
-through the base's sky shaders (Coagulation's):
+Material `k` of the converted model is Halo 1's model shader `k`. `h1convert::sky_shaders` rebuilds its `shad` from the tag definition with the source bitmaps and UV transforms. Halo 1's sky shaders are `schi`, `sotr` and `swat`; all three draw through the base's sky shaders (Coagulation's):
 
 | Halo 1 shader | Halo 2 template | Bitmaps |
 |---|---|---|
@@ -273,45 +99,9 @@ through the base's sky shaders (Coagulation's):
 | `schi`, two maps, a 1x1 mask then a tiled one (cloud layers) | `two_alpha_clouds` | mask on stage 1, tile on stage 2 |
 | anything else | `sky_one_alpha_env` | least tiled map on stage 3 |
 
-When a base lacks `two_alpha_clouds`, the converter installs one shared
-`stem` and `spas` from their definitions (Coagulation and Beaver Creek
-have the layer-15 pass; Delta Approach has its
-`transparent_generic_reflection` vertex shader). The program binds the
-mask to stage 1 and c[20:22], the tile to stage 2 and c[22:24], multiplies
-RGB and alpha, and blends by that alpha with depth writes off; the H2 draw
-reads layer and pass ranges at `0x00016bf4` and bindings at `0x00016f60`,
-`0x00017000`. The existing cloud transform scrolls the tile.
+The sky's picture is the least tiled map. A dome picture whose alpha is not the shader's is drawn opaque (`H1SkyShader::opaque_picture`) through a copy named `<bitmap> opaque` with alpha set to 255 (`h1_assets::bitmaps::convert::force_opaque`); `sky_pictures_disc` checks every sky. When a base lacks `two_alpha_clouds`, the converter installs one shared `stem` and `spas`.
 
-The sky's picture is the **least tiled map**: every multi-map sky shader on
-the disc has one map at 1x1 (the dusk, night and clear-day domes, the
-horizon land); the rest tile detail over it (stars 8 to 18x, ground 12 to
-30x). Halo 1's `A8` cloud masks sample white with their alpha, so
-`two_alpha_clouds`' `rgb = t1 x t2` keeps the tile's colour.
-
-A `schi` map's `u16` pair at `+0x2c` says how the next map combines with
-the maps before, colour then alpha: 0 keeps, 1 takes the next, 2 multiplies,
-3 doubles a multiply, 4 adds (our names, from every `schi` sky shader on
-the disc).
-
-Every dome stacks star layers then the picture, alpha function 0,
-so its alpha is the first star map's (opaque), `sky_shaders::alpha_reach`.
-Blood Gulch's and b30's `sky clear blue` picture is A8R8G8B8 with a star
-mask as alpha (mean 53 of 255), and `sky_one_alpha_env` draws `t3.rgb x
-t3.a`, so the sky drew black. A dome picture whose alpha is not the
-shader's is drawn opaque (`H1SkyShader::opaque_picture`) through a copy
-named `<bitmap> opaque` (`h1convert::sky::opaque_name`) with alpha set to
-255 (`h1_assets::bitmaps::convert::force_opaque`: DXT3 explicit alpha,
-DXT5 endpoints, or the alpha byte, nibble or bit). Pictures whose alpha is
-the shader's keep it: planets and rings (`sotr`), the horizon land cut-out
-(alpha function 1), single-map clouds. `sky_pictures_disc` checks every sky.
-
-UV vectors come in pairs `[su,0,0,0]`, `[0,sv,0,0]`; pair `p` scales
-bitmap parameter `p`. The copies set each swapped parameter's pair to
-Halo 1's scale; `sky_one_alpha_env`'s three pairs all take the picture's.
-Not carried over: the masked star layers of the night and dusk domes,
-Halo 1's per-map colour functions and `schi` animation. Only bitmaps a
-copy draws are added (`SkyTemplates::drawn`); a dome's star detail map is
-left out.
+Not carried over: the masked star layers of the night and dusk domes, per-map colour functions and `schi` animation. Field offsets, the cloud program, alpha handling and UV vectors: [The model's shaders](notes/2026-12-05-sky-reference.md#the-models-shaders).
 
 ## Commands
 
